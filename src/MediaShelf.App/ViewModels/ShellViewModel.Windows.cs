@@ -78,7 +78,7 @@ public sealed partial class ShellViewModel
 
     internal ShellViewModel CreateDetachedShell()
     {
-        var shell = new ShellViewModel(_library, _opener, _dialogs, _thumbnails, _settings, _clipboard, _dataDirectory, _players, _games, _flashPlayer)
+        var shell = new ShellViewModel(_library, _opener, _dialogs, _thumbnails, _settings, _clipboard, _dataDirectory, _players, _games, _flashPlayer, _drives)
         {
             IsDetachedWindow = true,
             RefreshFoldersOnOpen = RefreshFoldersOnOpen,

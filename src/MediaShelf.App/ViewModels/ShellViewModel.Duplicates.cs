@@ -664,12 +664,13 @@ public partial class ShellViewModel
     {
         if (row is null)
             return;
-        StatusText = _opener.Open(row.File.FullPath) switch
+        var (name, path) = (row.Name, row.File.FullPath);
+        OpenInBackground(() => _opener.Open(path), result => result switch // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
         {
-            OpenResult.Opened => $"「{row.Name}」を開きました",
-            OpenResult.NotFound => $"見つかりません: {row.File.FullPath}",
-            _ => $"開けませんでした: {row.File.FullPath}",
-        };
+            OpenResult.Opened => $"「{name}」を開きました",
+            OpenResult.NotFound => $"見つかりません: {path}",
+            _ => $"開けませんでした: {path}",
+        });
     }
 
     [RelayCommand]
@@ -677,12 +678,13 @@ public partial class ShellViewModel
     {
         if (row is null)
             return;
-        StatusText = _opener.Reveal(row.File.FullPath) switch
+        var (name, path) = (row.Name, row.File.FullPath);
+        OpenInBackground(() => _opener.Reveal(path), result => result switch // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
         {
-            OpenResult.Opened => $"「{row.Name}」の場所を開きました",
-            OpenResult.NotFound => $"見つかりません: {row.File.FullPath}",
-            _ => $"場所を開けませんでした: {row.File.FullPath}",
-        };
+            OpenResult.Opened => $"「{name}」の場所を開きました",
+            OpenResult.NotFound => $"見つかりません: {path}",
+            _ => $"場所を開けませんでした: {path}",
+        });
     }
 
     /// <summary>「N 件をごみ箱へ移す…」: 確認のあとで、残すファイルと読み比べてから 1 件ずつごみ箱へ移す。</summary>

@@ -79,6 +79,9 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private readonly LibraryService _library;
     private readonly IFileOpener _opener;
+
+    /// <summary>裏で読んだドライブの一覧・名前・空き（2026-11-20 フリーズ対策 #3。分けた窓とも同じものを使う）。</summary>
+    private readonly DriveCache _drives;
     private readonly IDialogService _dialogs;
     private readonly ThumbnailService? _thumbnails;
     private readonly SemaphoreSlim _thumbnailGate = new(ThumbnailConcurrency);
@@ -111,9 +114,11 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public ShellViewModel(LibraryService library, IFileOpener opener, IDialogService dialogs,
         ThumbnailService? thumbnails = null, ViewSettingsStore? settings = null, IClipboardService? clipboard = null,
-        string? dataDirectory = null, IMediaPlayerFactory? players = null, IGameLauncher? games = null, string? flashPlayer = null)
+        string? dataDirectory = null, IMediaPlayerFactory? players = null, IGameLauncher? games = null, string? flashPlayer = null,
+        DriveCache? drives = null)
     {
         _library = library;
+        _drives = drives ?? DriveCache.Inline(); // テスト・見本の画面は前と同じく、使うところで読む（アプリは AppComposition が裏で読むものを渡す）
         _players = players;
         _games = games;
         _flashPlayer = flashPlayer;
@@ -259,7 +264,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
-    public bool ShowEmpty => IsGalleryPage && IsEmpty;
+    public bool ShowEmpty => IsGalleryPage && IsEmpty && !(IsFolderMode && _diskPending); // 2026-11-20: フォルダー画面は読み終わるまで出さない
 
     /// <summary>設定画面: アプリのデータ（DB・設定・サムネイル・操作の記録）の場所。</summary>
     public string DataDirectory => _dataDirectory ?? "";
@@ -628,7 +633,8 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsEmpty => Items.Count == 0;
 
-    public string CountText => (IsFolderMode && _folders.Count > 0
+    public string CountText => IsFolderMode && _diskPending && Items.Count == 0 ? "" // 2026-11-20 フリーズ対策 #3: 読み終わるまで「0 ファイル」と出さない
+        : (IsFolderMode && _folders.Count > 0
         ? Works.Count == 0 ? $"{_folders.Count:N0} フォルダー" : $"{_folders.Count:N0} フォルダー・{Works.Count:N0} ファイル" // v0.78.0: 作品がない階層では「0 件」を出さない
         : IsInGroup ? $"{OpenGroupLabel}: {Items.Count:N0} 件（全 {Works.Count:N0} 件）"
         : Items.Count > 0 && Items[0] is GroupCard ? $"{Items.Count:N0} グループ・{Works.Count:N0} 件"
@@ -1247,7 +1253,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void UpdateBreadcrumbs()
     {
-        UiActivity.Mark("UpdateBreadcrumbs"); // 2026-11-20 フリーズ対策の見張り（ドライブの名前を問い合わせる。#3）
+        UiActivity.Mark("UpdateBreadcrumbs"); // 2026-11-20 フリーズ対策の見張り（#3。ドライブの名前は裏で読んだ値を使う）
         // 2026-11-13: PC › ドライブ › フォルダー…
         var crumbs = new List<Breadcrumb> { new("PC", FolderLocation.Top) };
         if (_location.IsDisk && Path.GetPathRoot(_location.Path) is { Length: > 0 } drive)
@@ -1354,9 +1360,12 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand]
     private void OpenFolderInExplorer(FolderItem? folder)
     {
+        var title = folder?.Title ?? "";
+        string Said(OpenResult result) => result == OpenResult.Opened ? $"「{title}」を開きました" : $"「{title}」を開けませんでした";
         if (folder is { Location.IsDisk: true })
         {
-            StatusText = _opener.Open(folder.Location.Path) == OpenResult.Opened ? $"「{folder.Title}」を開きました" : $"「{folder.Title}」を開けませんでした";
+            var disk = folder.Location.Path;
+            OpenInBackground(() => _opener.Open(disk), Said); // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
             return;
         }
         if (folder?.Location.RootId is not { } rootId)
@@ -1368,7 +1377,7 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         }
         var path = Path.Combine(rootPath, folder.Location.Path);
-        StatusText = _opener.Open(path) == OpenResult.Opened ? $"「{folder.Title}」を開きました" : $"「{folder.Title}」を開けませんでした";
+        OpenInBackground(() => _opener.Open(path), Said);
     }
 
     private string? RootPathOf(WorkRow row) => RootPathOf(row.Work);
@@ -1610,13 +1619,14 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (!TryResolvePath(ref row, out var path))
             return;
-        StatusText = _opener.Open(path) switch
+        var title = row.Title;
+        OpenInBackground(() => _opener.Open(path), result => result switch // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
         {
-            OpenResult.Opened => $"「{row.Title}」を開きました",
-            OpenResult.NotFound => $"「{row.Title}」が見つかりません。再走査してください",
+            OpenResult.Opened => $"「{title}」を開きました",
+            OpenResult.NotFound => $"「{title}」が見つかりません。再走査してください",
             OpenResult.Blocked => "実行ファイルは「既定のアプリで開く」では開きません（ゲームは「起動」で起動します）",
-            _ => $"「{row.Title}」を開けませんでした",
-        };
+            _ => $"「{title}」を開けませんでした",
+        });
     }
 
     /// <summary>右クリックの「ブラウザで開く」: ブラウザで開く形式の作品の HTML を既定のブラウザで開く（ユーザーが選んだときだけ）。</summary>
@@ -1625,17 +1635,14 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (!TryResolvePath(ref row, out _))
             return;
-        if (_library.BrowserPageOf(row.Work, _roots) is not { } page)
+        // 2026-11-20 フリーズ対策 #3: HTML を探す（DB を読む）のと、確かめて起動するのは裏で
+        var (title, work, roots) = (row.Title, row.Work, _roots);
+        OpenInBackground(() => _library.BrowserPageOf(work, roots) is { } page ? _opener.Open(page) : OpenResult.NotFound, result => result switch
         {
-            StatusText = $"「{row.Title}」の HTML が見つかりません。再走査してください";
-            return;
-        }
-        StatusText = _opener.Open(page) switch
-        {
-            OpenResult.Opened => $"「{row.Title}」をブラウザで開きました",
-            OpenResult.NotFound => $"「{row.Title}」の HTML が見つかりません。再走査してください",
-            _ => $"「{row.Title}」をブラウザで開けませんでした",
-        };
+            OpenResult.Opened => $"「{title}」をブラウザで開きました",
+            OpenResult.NotFound => $"「{title}」の HTML が見つかりません。再走査してください",
+            _ => $"「{title}」をブラウザで開けませんでした",
+        });
     }
 
     /// <summary>右クリックの「ファイルの場所を開く」。エクスプローラーで作品を選んだ状態にする（ファイルは開かない）。</summary>
@@ -1644,12 +1651,13 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (!TryResolvePath(ref row, out var path))
             return;
-        StatusText = _opener.Reveal(path) switch
+        var title = row.Title;
+        OpenInBackground(() => _opener.Reveal(path), result => result switch // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
         {
-            OpenResult.Opened => $"「{row.Title}」の場所を開きました",
-            OpenResult.NotFound => $"「{row.Title}」が見つかりません。再走査してください",
-            _ => $"「{row.Title}」の場所を開けませんでした",
-        };
+            OpenResult.Opened => $"「{title}」の場所を開きました",
+            OpenResult.NotFound => $"「{title}」が見つかりません。再走査してください",
+            _ => $"「{title}」の場所を開けませんでした",
+        });
     }
 
     [RelayCommand]

@@ -43,15 +43,27 @@ public sealed partial class ShellViewModel
         IReadOnlyList<DiskEntry> entries;
         if (_location.RootId is null)
         {
-            entries = ReadDrives();
+            // 2026-11-20 フリーズ対策 #3: ドライブは裏で読んだ値を出す。読んでいない・古ければ裏で読み直し、変わっていたら並べ直す
+            var drives = ReadDrives();
+            _listDrives = drives;
+            entries = DriveEntries(drives);
+            _diskPending = !_drives.HasRead;
+            if (!_drivesTask.IsCompleted)
+            {
+                _diskTask = _drivesTask; // FolderLoading で読み終わりを待てるように
+                if (_diskPending)
+                    ShowDrivesLoading();
+            }
         }
         else if (string.Equals(_diskPath, _location.Path, StringComparison.OrdinalIgnoreCase))
         {
             entries = _diskEntries;
+            _diskPending = false;
         }
         else
         {
             entries = [];
+            _diskPending = true;
             if (!string.Equals(_diskLoading, _location.Path, StringComparison.OrdinalIgnoreCase))
                 _diskTask = LoadDiskAsync(_location.Path);
         }
@@ -190,49 +202,121 @@ public sealed partial class ShellViewModel
     /// </summary>
     private IReadOnlyList<WorkRow> ViewedSource => IsFolderMode ? [.. ShownWorks.Select(r => LibraryRowOf(r) ?? r)] : ShownWorks;
 
-    /// <summary>使えるドライブ（名前と空きを添える）。</summary>
-    private static List<DiskEntry> ReadDrives()
+    /// <summary>
+    /// 使えるドライブ（名前と空きを添える）。2026-11-20 フリーズ対策 #3: 画面のスレッドではドライブに問い合わせず、裏で読んだ値（DriveCache）を使う
+    /// （前はここで名前・空きを問い合わせていて、止まっている HDD が回り出すまで画面が止まっていた。見張りの記録で最長 8.94 秒）。
+    /// まだ読んでいない・読んでから 30 秒たったら裏で読み直し、変わっていたら出しているドライブの一覧・左のツリー・場所の帯を作り直す。
+    /// </summary>
+    private IReadOnlyList<DriveSnapshot> ReadDrives()
     {
-        UiActivity.Mark("ReadDrives"); // 2026-11-20 フリーズ対策の見張り（止まっている HDD は回り出すまで返らない。#3）
-        var drives = new List<DiskEntry>();
-        foreach (var drive in DriveInfo.GetDrives().OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+        UiActivity.Mark("ReadDrives"); // 2026-11-20 フリーズ対策の見張り（裏で読んだ値を使う。読み直しは裏で。#3）
+        if (!_drives.InBackground)
+        {
+            if (_drives.IsStale)
+                _ = _drives.RefreshAsync(); // テスト・見本の画面: ここで読み、読んだ値をそのまま使う（並べ直さない）
+        }
+        else if (_drives.IsStale || _drives.IsReading)
+            _ = RefreshDrivesAsync(); // 古ければ裏で読み直す。ほかで読んでいる途中（起動したときの読み込みなど）なら、読み終わるのを待って出し直す
+        return _drives.Drives;
+    }
+
+    /// <summary>
+    /// フォルダー画面に出す中身をまだ読み終えていない（ドライブを一度も読み終えていない・開いたフォルダーを読んでいる途中）。
+    /// その間は「条件に合う作品はありません」も「0 ファイル」も出さない（2026-11-20 フリーズ対策 #3）。
+    /// </summary>
+    private bool _diskPending;
+
+    private IDisposable? _drivesLoading;
+
+    /// <summary>
+    /// ドライブを一度も読み終えていないうちにドライブの一覧を出したら、読み終わるまで「ドライブを読み込んでいます…」と出す
+    /// （読み直している途中（_drivesTask）だけ呼ぶ。読み直しの終わりで閉じる）。
+    /// </summary>
+    private void ShowDrivesLoading() => _drivesLoading ??= BeginLoading("ドライブを読み込んでいます…");
+
+    /// <summary>ドライブの一覧の行（名前と空きを添える）。</summary>
+    private static List<DiskEntry> DriveEntries(IEnumerable<DriveSnapshot> drives) =>
+        [.. drives.Select(d => new DiskEntry(d.Root, d.Label, true, d.TotalBytes, DateTime.MinValue,
+            $"空き {WorkRow.FormatSize(d.FreeBytes)} / {WorkRow.FormatSize(d.TotalBytes)}"))];
+
+    /// <summary>この窓のドライブの一覧・左のツリーを作ったときのドライブ（読み直した値と比べて、変わっていたら作り直す）。</summary>
+    private IReadOnlyList<DriveSnapshot>? _listDrives, _treeDrives;
+
+    /// <summary>ドライブを読み直している途中（終わったら完了）。</summary>
+    private Task _drivesTask = Task.CompletedTask;
+
+    /// <summary>ドライブを読み終わるまで（テスト用）。</summary>
+    public Task DrivesLoading => _drivesTask;
+
+    /// <summary>
+    /// ドライブを裏で読み直し（ほかで読んでいる途中ならそれを待ち）、変わっていたら、出しているドライブの一覧・左のツリーの「PC」・場所の帯を作り直す
+    /// （分けた窓とは読んだ値を分け合うので、読む前の値ではなく、この窓でそれぞれを作ったときの値と比べる）。
+    /// </summary>
+    private Task RefreshDrivesAsync()
+    {
+        if (!_drivesTask.IsCompleted)
+            return _drivesTask;
+        return _drivesTask = Run();
+
+        async Task Run()
         {
             try
             {
-                if (!drive.IsReady || drive.DriveType is DriveType.CDRom or DriveType.NoRootDirectory or DriveType.Unknown)
-                    continue;
-                var root = drive.RootDirectory.FullName;
-                var detail = $"空き {WorkRow.FormatSize(drive.TotalFreeSpace)} / {WorkRow.FormatSize(drive.TotalSize)}";
-                drives.Add(new DiskEntry(root, DriveLabel(root), true, drive.TotalSize, DateTime.MinValue, detail));
+                do
+                    await _drives.RefreshAsync();
+                while (_drives.IsStale); // 読んでいる間に抜き差しがあった（読み落としたかもしれない）ら、もう一度読む
+                ShowDrives();
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            finally
             {
+                _drivesLoading?.Dispose(); // ShowDrivesLoading で出した「ドライブを読み込んでいます…」
+                _drivesLoading = null;
             }
         }
-        return drives;
     }
 
-    /// <summary>ドライブの名前（「MAIN (E:)」。名前がなければ「ローカル ディスク (C:)」）。</summary>
-    private static string DriveLabel(string root)
+    /// <summary>読んだドライブを画面に出す（それぞれを作ったときの値と比べて、変わったところだけ）。</summary>
+    private void ShowDrives()
     {
-        var letter = root.TrimEnd('\\');
-        try
+        var now = _drives.Drives;
+        // ドライブの一覧（空きも出すので、空きが変わっただけでも並べ直す。数件なのですぐ終わる）。読み終える前に出していたら、必ず出し直す
+        if (IsFolderMode && _location.RootId is null && (_diskPending || _listDrives is null || !now.SequenceEqual(_listDrives)))
+            ApplyFilter();
+        // 左のツリーの「PC」（抜き差し・名前の変更。空きだけなら作り直さない。開いた枝が閉じるため）
+        if (_diskTree is not null && _treeDrives is not null && !SameDriveNames(now, _treeDrives))
+            ResetDiskTree();
+        // 場所の帯のドライブの名前（帯の 2 つめ）だけを直す（UpdateBreadcrumbs は開いたフォルダーを読み直すので呼ばない）
+        if (IsFolderMode && _location.IsDisk && Breadcrumbs is [var top, var drive, ..]
+            && DriveLabel(drive.Location.Path) is var label && label != drive.Label)
         {
-            var label = new DriveInfo(root).VolumeLabel;
-            return $"{(string.IsNullOrWhiteSpace(label) ? "ローカル ディスク" : label)} ({letter})";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        {
-            return letter;
+            Breadcrumbs = [top, drive with { Label = label }, .. Breadcrumbs.Skip(2)];
+            UpdateTabTitle();
         }
     }
+
+    private static bool SameDriveNames(IReadOnlyList<DriveSnapshot> a, IReadOnlyList<DriveSnapshot> b) =>
+        a.Select(d => (d.Root, d.Label)).SequenceEqual(b.Select(d => (d.Root, d.Label)));
+
+    /// <summary>
+    /// ドライブの抜き差しがあった（画面が WM_DEVICECHANGE を受けたら呼ぶ）。フォルダー画面を出していれば、すぐ裏で読み直す。
+    /// 出していなければ、次にドライブを使うときに読み直す。
+    /// </summary>
+    public void OnDrivesChanged()
+    {
+        _drives.Invalidate();
+        if (IsFolderMode || _diskTree is not null)
+            _ = RefreshDrivesAsync();
+    }
+
+    /// <summary>ドライブの名前（「MAIN (E:)」。名前がなければ「ローカル ディスク (C:)」）。裏で読んだ値で、まだ読んでいなければドライブ文字だけ（問い合わせない）。</summary>
+    private string DriveLabel(string root) => _drives.LabelOf(root);
 
     /// <summary>パスの表示名（ドライブの一番上ならドライブの名前）。</summary>
-    private static string DiskName(string path) =>
+    private string DiskName(string path) =>
         Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } name ? name : DriveLabel(path);
 
-    /// <summary>フォルダーの直下（隠し・システムのものは除く）。</summary>
-    private static (IReadOnlyList<DiskEntry> Entries, string? Error) ReadFolder(string path)
+    /// <summary>フォルダーの直下（隠し・システムのものは除く。裏のスレッドで呼ぶ）。</summary>
+    private (IReadOnlyList<DiskEntry> Entries, string? Error) ReadFolder(string path)
     {
         var entries = new List<DiskEntry>();
         try

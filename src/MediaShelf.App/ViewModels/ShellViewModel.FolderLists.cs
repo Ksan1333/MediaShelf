@@ -35,10 +35,20 @@ public partial class ShellViewModel
 
     partial void OnR18FolderRowsChanged(IReadOnlyList<FolderListRow> value) => OnPropertyChanged(nameof(HasNoR18FolderRows));
 
+    /// <summary>あると確かめた @tmp のフォルダー（裏で確かめた結果。2026-11-20 フリーズ対策 #3）。</summary>
+    private IReadOnlySet<MediaFolder> _tempFolders = new HashSet<MediaFolder>();
+
+    private int _tempFoldersVersion;
+
+    private Task _tempFoldersTask = Task.CompletedTask;
+
+    /// <summary>@tmp のフォルダーの有無を確かめ終わるまで（テスト・画面の書き出し用）。</summary>
+    public Task FolderChecks => _tempFoldersTask;
+
     /// <summary>読み込んだフォルダー設定から 2 つの一覧を作る（外したルートのものは出さない）。</summary>
     private void RefreshFolderListRows()
     {
-        UiActivity.Mark("RefreshFolderListRows"); // 2026-11-20 フリーズ対策の見張り（@tmp の有無を問い合わせる。#3）
+        UiActivity.Mark("RefreshFolderListRows"); // 2026-11-20 フリーズ対策の見張り（@tmp の有無は裏で確かめる。#3）
         var known = _roots.Select(r => r.Root.Id).ToHashSet();
         List<FolderListRow> Rows(Func<FolderSetting, bool> match) => _policies.All
             .Where(s => known.Contains(s.RootId) && match(s))
@@ -47,21 +57,43 @@ public partial class ShellViewModel
             .OrderBy(r => r.Text, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
         InboxFolderRows = Rows(s => s.Handling == FolderHandling.Inbox);
-        var manual = InboxFolderRows.Select(r => r.Folder).ToHashSet();
-        // 2026-11-14: 登録したフォルダーのすぐ下に加えて、メディアの対象フォルダーのすぐ下の @tmp も出す（どの深さの @tmp も新着の整理）
+        // 2026-11-14: 登録したフォルダーのすぐ下に加えて、メディアの対象フォルダーのすぐ下の @tmp も出す（どの深さの @tmp も新着の整理）。
+        // 2026-11-20 フリーズ対策 #3: あるかどうかは裏で確かめる（前はここで 1 つずつ問い合わせていて、止まっている HDD が回り出すまで画面が止まっていた）。
+        // 確かめ終わるまでは前に確かめた結果で出し、変わっていたら出し直す
         var online = _roots.Where(r => r.CurrentPath is not null).ToDictionary(r => r.Root.Id, r => r.CurrentPath!);
-        AutoInboxFolderRows = online.Keys.Select(id => new MediaFolder(id, ""))
+        var candidates = online.Keys.Select(id => new MediaFolder(id, ""))
             .Concat(_media.SelectMany(m => m.Folders))
             .Where(f => online.ContainsKey(f.RootId))
             .Select(f => new MediaFolder(f.RootId, f.RelativePath.Length == 0 ? FolderPolicyResolver.TempFolderName
                 : f.RelativePath.TrimEnd('\\') + "\\" + FolderPolicyResolver.TempFolderName))
             .Distinct()
-            .Where(f => SafeDirectoryExists(System.IO.Path.Combine(online[f.RootId], f.RelativePath)))
-            .Where(f => !manual.Contains(f))
+            .Select(f => (Folder: f, Path: System.IO.Path.Combine(online[f.RootId], f.RelativePath)))
+            .ToList();
+        ShowTempFolderRows(candidates.Select(c => c.Folder));
+        R18FolderRows = Rows(s => s.AgeRating == AgeRating.R18);
+        _tempFoldersTask = CheckTempFoldersAsync(candidates);
+    }
+
+    /// <summary>候補の @tmp のうち、あると確かめたものを「新着の整理」の自動の一覧に出す（手で足したフォルダーと同じものは出さない）。</summary>
+    private void ShowTempFolderRows(IEnumerable<MediaFolder> candidates)
+    {
+        var manual = InboxFolderRows.Select(r => r.Folder).ToHashSet();
+        AutoInboxFolderRows = candidates
+            .Where(f => _tempFolders.Contains(f) && !manual.Contains(f))
             .Select(f => new FolderListRow(f, DescribeMediaFolder(f)))
             .OrderBy(r => r.Text, StringComparer.CurrentCultureIgnoreCase)
             .ToList();
-        R18FolderRows = Rows(s => s.AgeRating == AgeRating.R18);
+    }
+
+    /// <summary>@tmp の候補があるかを裏で確かめ、前と変わっていたら一覧を出し直す（あとから始めた確かめが先に済んだら、古い結果は捨てる）。</summary>
+    private async Task CheckTempFoldersAsync(IReadOnlyList<(MediaFolder Folder, string Path)> candidates)
+    {
+        var version = ++_tempFoldersVersion;
+        var found = await _drives.QueryAsync(() => candidates.Where(c => SafeDirectoryExists(c.Path)).Select(c => c.Folder).ToHashSet());
+        if (version != _tempFoldersVersion || found.SetEquals(_tempFolders))
+            return;
+        _tempFolders = found;
+        ShowTempFolderRows(candidates.Select(c => c.Folder));
     }
 
     private static bool SafeDirectoryExists(string path)

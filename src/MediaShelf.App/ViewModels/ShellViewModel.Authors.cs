@@ -144,14 +144,10 @@ public sealed partial class ShellViewModel
     {
         if (author is null)
             return;
-        var opened = 0;
-        foreach (var (rootId, path) in AuthorFolderList(author.Key).Take(5))
-        {
-            if (_roots.FirstOrDefault(r => r.Root.Id == rootId) is { State: RootState.Online, CurrentPath: { } rootPath }
-                && _opener.Open(System.IO.Path.Combine(rootPath, path)) == OpenResult.Opened)
-                opened++;
-        }
-        StatusText = opened > 0 ? $"「{author.Name}」のフォルダーを開きました" : $"「{author.Name}」のフォルダーを開けませんでした（ドライブが接続されていないかもしれません）";
+        var (name, paths) = (author.Name, OnlineFolderPaths(AuthorFolderList(author.Key).Take(5)));
+        // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
+        OpenInBackground(() => paths.Count(p => _opener.Open(p) == OpenResult.Opened),
+            opened => opened > 0 ? $"「{name}」のフォルダーを開きました" : $"「{name}」のフォルダーを開けませんでした（ドライブが接続されていないかもしれません）");
     }
 
     /// <summary>作者のカードの右クリック「この作者を再走査」: その作者のフォルダーだけを走査し直す。</summary>

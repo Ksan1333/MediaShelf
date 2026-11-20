@@ -124,14 +124,18 @@ public sealed partial class ShellViewModel
 
     private ObservableCollection<SideTreeNode> BuildDiskTree()
     {
-        Services.UiActivity.Mark("BuildDiskTree"); // 2026-11-20 フリーズ対策の見張り（フォルダーの有無を問い合わせる。#3）
+        Services.UiActivity.Mark("BuildDiskTree"); // 2026-11-20 フリーズ対策の見張り（#3）
         var tree = new ObservableCollection<SideTreeNode>();
-        var roots = _roots.Where(r => r.CurrentPath is { } path && Directory.Exists(path))
+        // 2026-11-20 フリーズ対策 #3: 登録したフォルダーの有無は、読み込んだときに裏で確かめた状態を使う（前はここで問い合わせていた）。
+        // ドライブは裏で読んだ値（ReadDrives）。まだ読んでいなければ、読み終わったときに作り直す
+        var roots = _roots.Where(r => r is { State: Services.RootState.Online, CurrentPath: not null })
             .Select(r => FolderNode(r.CurrentPath!, DiskName(r.CurrentPath!)))
             .ToList();
         if (roots.Count > 0)
             tree.Add(GroupNode("登録したフォルダー", roots, "ライブラリに登録したフォルダー"));
-        var drives = ReadDrives().Select(d => new SideTreeNode(SideNodeKind.Drive, d.Name, d.Path, loadChildren: () => SubfolderNodesAsync(d.Path), toolTip: d.Detail)).ToList();
+        var snapshot = ReadDrives();
+        _treeDrives = snapshot;
+        var drives = DriveEntries(snapshot).Select(d => new SideTreeNode(SideNodeKind.Drive, d.Name, d.Path, loadChildren: () => SubfolderNodesAsync(d.Path), toolTip: d.Detail)).ToList();
         tree.Add(GroupNode("PC", drives, "この PC のドライブ"));
         return tree;
     }

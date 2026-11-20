@@ -121,12 +121,18 @@ public static class AppComposition
     public static ThumbnailService CreateThumbnails(string dataDirectory) =>
         new(Path.Combine(dataDirectory, "thumbs"), new WindowsShellThumbnailProvider());
 
-    public static ShellViewModel CreateShell(string dataDirectory, LibraryService library, ThumbnailService thumbnails) =>
-        new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails,
+    public static ShellViewModel CreateShell(string dataDirectory, LibraryService library, ThumbnailService thumbnails)
+    {
+        // 2026-11-20 フリーズ対策 #3: ドライブの一覧・名前・空きは、起動したときから裏で読んでおく（フォルダー画面を開いたときに待たない）
+        var drives = new DriveCache();
+        _ = drives.RefreshAsync();
+        return new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails,
             new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")), dataDirectory: dataDirectory,
             players: new MpvPlayerFactory(), games: new ProcessGameLauncher(),
-            flashPlayer: Path.Combine(AppContext.BaseDirectory, "ruffle", "ruffle.exe")) // ADR 0005
+            flashPlayer: Path.Combine(AppContext.BaseDirectory, "ruffle", "ruffle.exe"), // ADR 0005
+            drives: drives)
         {
             RefreshFoldersOnOpen = true, // 2026-11-13: 開いたフォルダーの変化を読む（テスト・見本の画面では読まない）
         };
+    }
 }

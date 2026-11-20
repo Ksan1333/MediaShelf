@@ -63,10 +63,11 @@ public sealed partial class ShellViewModel
                 await RenameLooseAsync(single);
                 break;
             case "reveal" when single is not null:
-                StatusText = Said(_opener.Reveal(single.Work.SourcePath), single, "の場所を開きました", "の場所を開けませんでした");
+                // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
+                OpenInBackground(() => _opener.Reveal(single.Work.SourcePath), result => Said(result, single, "の場所を開きました", "の場所を開けませんでした"));
                 break;
             case "open-with" when single is not null:
-                StatusText = Said(_opener.OpenWith(single.Work.SourcePath), single, "を開くアプリを選びます", "を開くアプリを選べませんでした");
+                OpenInBackground(() => _opener.OpenWith(single.Work.SourcePath), result => Said(result, single, "を開くアプリを選びます", "を開くアプリを選べませんでした"));
                 break;
             case "properties" when single is not null:
                 StatusText = Said(_opener.ShowProperties(single.Work.SourcePath), single, "のプロパティを開きました", "のプロパティを開けませんでした");

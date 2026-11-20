@@ -223,8 +223,8 @@ public partial class ShellViewModel
                 return;
             }
         }
-        // アプリ内で開けない形式（と、画像の入っていない ZIP）は既定のアプリで開く
-        StatusText = _opener.Open(path) switch
+        // アプリ内で開けない形式（と、画像の入っていない ZIP）は既定のアプリで開く（2026-11-20 フリーズ対策 #3: 確かめと起動は裏で）
+        StatusText = await _drives.QueryAsync(() => _opener.Open(path)) switch
         {
             OpenResult.Opened => $"「{title}」を開きました",
             OpenResult.NotFound => $"「{title}」が見つかりません",

@@ -233,15 +233,16 @@ public sealed partial class ShellViewModel
         var folders = AuthorFolderList(key)
             .Where(f => label is null || AuthorMediaLabel(f.RootId, new AuthorFolder(f.Path, name)) == label)
             .Take(5).ToList();
-        var opened = 0;
-        foreach (var (rootId, path) in folders)
-        {
-            if (_roots.FirstOrDefault(r => r.Root.Id == rootId) is { State: RootState.Online, CurrentPath: { } rootPath }
-                && _opener.Open(System.IO.Path.Combine(rootPath, path)) == OpenResult.Opened)
-                opened++;
-        }
-        StatusText = opened > 0 ? $"「{name}」のフォルダーを開きました" : $"「{name}」のフォルダーを開けませんでした（ドライブが接続されていないかもしれません）";
+        var paths = OnlineFolderPaths(folders);
+        // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
+        OpenInBackground(() => paths.Count(p => _opener.Open(p) == OpenResult.Opened),
+            opened => opened > 0 ? $"「{name}」のフォルダーを開きました" : $"「{name}」のフォルダーを開けませんでした（ドライブが接続されていないかもしれません）");
     }
+
+    /// <summary>つながっているルートのフォルダーの絶対パス（フォルダーを開くときに使う。問い合わせない）。</summary>
+    private List<string> OnlineFolderPaths(IEnumerable<(string RootId, string Path)> folders) =>
+        [.. folders.Select(f => _roots.FirstOrDefault(r => r.Root.Id == f.RootId) is { State: RootState.Online, CurrentPath: { } rootPath }
+            ? System.IO.Path.Combine(rootPath, f.Path) : null).OfType<string>()];
 
     /// <summary>左の一覧の画面を開く（アーティストの画面と集めるの画面を行き来する）。</summary>
     public void ShowNavPage(string label)

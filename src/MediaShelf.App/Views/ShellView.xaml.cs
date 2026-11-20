@@ -31,6 +31,7 @@ public partial class ShellView : UserControl
         // 窓のボタン（タブの帯の右上）: 最大化と元に戻すの絵を窓の状態に合わせる
         Loaded += (_, _) =>
         {
+            HookDeviceChanges();
             if (Window.GetWindow(this) is not { } window)
                 return;
             window.StateChanged -= OnWindowStateChanged;
@@ -60,6 +61,36 @@ public partial class ShellView : UserControl
     }
 
     private nint _videoWindow;
+
+    private System.Windows.Interop.HwndSource? _deviceSource;
+
+    private const int WmDeviceChange = 0x0219;
+    private const int DbtDeviceArrival = 0x8000;
+    private const int DbtDeviceRemoveComplete = 0x8004;
+    private const int DbtDevTypVolume = 2;
+
+    /// <summary>
+    /// 2026-11-20 フリーズ対策 #3: ドライブの抜き差し（WM_DEVICECHANGE のボリュームの追加・取り外し）を受けたら、ドライブを裏で読み直してもらう
+    /// （ドライブの一覧・名前・空きは画面のスレッドで問い合わせず、裏で読んだ値を使うため）。
+    /// </summary>
+    private void HookDeviceChanges()
+    {
+        if (PresentationSource.FromVisual(this) is not System.Windows.Interop.HwndSource source || ReferenceEquals(source, _deviceSource))
+            return;
+        _deviceSource?.RemoveHook(OnDeviceMessage);
+        _deviceSource = source;
+        source.AddHook(OnDeviceMessage);
+    }
+
+    private nint OnDeviceMessage(nint hwnd, int msg, nint wParam, nint lParam, ref bool handled)
+    {
+        // lParam は DEV_BROADCAST_HDR（dbch_size・dbch_devicetype・dbch_reserved）。ボリューム（ドライブ文字）の追加・取り外しだけを見る
+        if (msg == WmDeviceChange && (wParam == DbtDeviceArrival || wParam == DbtDeviceRemoveComplete)
+            && lParam != 0 && System.Runtime.InteropServices.Marshal.ReadInt32(lParam, 4) == DbtDevTypVolume
+            && DataContext is ShellViewModel shell)
+            shell.OnDrivesChanged();
+        return 0;
+    }
 
     /// <summary>バックアップの左のツリー・帯で選んだ節まで送る（2026-11-14）。今の状態なら一番上へ。</summary>
     private void ScrollToBackupSection(string section)
