@@ -462,9 +462,21 @@ public sealed partial class ShellViewModel
     private MediaShelf.Core.Model.MediaDefinition? CurrentMedia => SelectedNav?.Media
         ?? (_openMedia is { } id ? ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == id)?.Media : null);
 
-    private string TopFolderLabel(WorkRow row)
+    /// <summary>メディアを見ていないときの、親フォルダーの見出しの元の印（行に覚えた見出しの key）。</summary>
+    private static readonly object NoTopFolderMedia = new();
+
+    /// <summary>
+    /// 親フォルダーの見出し。media は今のメディア（呼ぶ側で 1 回だけ求める。CurrentMedia は作品ごとに探すと重い）。
+    /// 2026-11-20 フリーズ対策 #2: 行に覚えておき、メディアの対象フォルダーが変わったときだけ求め直す（6 万件で並べ替えのたびに 100 ms かかっていた）。
+    /// </summary>
+    private static string TopFolderLabel(WorkRow row, MediaShelf.Core.Model.MediaDefinition? media)
     {
-        var bases = CurrentMedia?.Folders.Where(f => f.RootId == row.Work.RootId).Select(f => f.RelativePath).ToList() ?? [];
-        return AutoGrouping.TopFolderLabel(row.Work.SourcePath, bases, row.RootName);
+        var key = (object?)media?.Folders ?? NoTopFolderMedia;
+        if (row.TryGetTopFolderLabel(key, out var label))
+            return label;
+        var bases = media?.Folders.Where(f => f.RootId == row.Work.RootId).Select(f => f.RelativePath).ToList() ?? [];
+        label = AutoGrouping.TopFolderLabel(row.Work.SourcePath, bases, row.RootName);
+        row.SetTopFolderLabel(key, label);
+        return label;
     }
 }

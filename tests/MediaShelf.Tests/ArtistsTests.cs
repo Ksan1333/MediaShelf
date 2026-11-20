@@ -56,11 +56,18 @@ public sealed class ArtistsTests : IDisposable
         var before = Shell(owned: false);
         Assert.True(before.IsAuthorCardsPage);
         Assert.False(before.IsArtistsPage);
+        Assert.Equal(before.AuthorItems, before.VisibleAuthorItems);
 
+        var changed = new List<string?>();
+        before.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
         CollectImport.MarkOwned(new Store(Path.Combine(_temp.Combine("data"), CollectImport.FileName)));
         before.RefreshArtistsAvailable();
         Assert.True(before.IsArtistsPage);
         Assert.False(before.IsAuthorCardsPage);
+        // 2026-11-20 フリーズ対策 #2: 隠れた作者のカードの画面には並べない（作者のカードを作り直すたびに、隠れたカードまで作り直していた）
+        Assert.NotEmpty(before.AuthorItems);
+        Assert.Empty(before.VisibleAuthorItems);
+        Assert.Contains(nameof(ShellViewModel.VisibleAuthorItems), changed);
     }
 
     [Fact]
@@ -90,6 +97,54 @@ public sealed class ArtistsTests : IDisposable
 
         Assert.Equal(["架空サークルQ"], shell.TmpAuthors(["架空の投稿者"]).Select(t => t.Name));
     }
+
+    /// <summary>
+    /// 2026-11-20 フリーズ対策 #2: 画面のスレッドでは、作者別を開いても作者の索引・カード・未登録の作者を画面のスレッドで作らない
+    /// （裏で作ってから差し替え、AuthorsRebuilt で知らせる）。作っているあいだは前のカード（初めては空）。
+    /// 作っているあいだに作品を読み直したら、前の結果は捨てて今の作品で作り直す。作っているあいだに作者の詳しい欄が索引を使うときは、
+    /// 画面のスレッドでもう一度作らず、裏の索引ができるのを待って使う。
+    /// </summary>
+    [Fact]
+    public void OnTheUiThread_AuthorsAreBuiltInTheBackground_ThenAnnounced() => UiThread.Run(async () =>
+    {
+        var shell = Shell(owned: true);
+        var rebuilt = 0;
+        shell.AuthorsRebuilt += (_, _) => rebuilt++;
+        Assert.True(shell.IsBuildingAuthors);
+        Assert.Empty(shell.AuthorItems); // まだ裏で作っている
+
+        await shell.WhenAuthorsBuilt();
+
+        Assert.False(shell.IsBuildingAuthors);
+        Assert.Equal(1, rebuilt);
+        Assert.NotNull(shell.AuthorItems.Single(a => a.Name == "架空作家G").Cover);
+        Assert.Equal(["架空の投稿者", "架空サークルQ"], shell.TmpAuthors([]).Select(t => t.Name));
+
+        // 作品を読み直す（作品の一覧が替わる）→ 裏で作り直す。作っているあいだにもう一度読み直したら、前の結果は使わない
+        var root = _library.GetRoots().Single();
+        var folder = Path.Combine(root.CurrentPath!, "30_manga", "作者^架空作家H");
+        File.Copy(Path.Combine(folder, "架空の読み切り.zip"), Path.Combine(folder, "架空の読み切り 2.zip"));
+        _library.ScanRoot(root);
+        shell.Reload();
+        var stale = shell.WhenAuthorsBuilt();
+        shell.Reload(); // 前の分を裏で作っているあいだ（画面のスレッドは空いていない）に、もう一度読み直す
+        await stale;
+        await shell.WhenAuthorsBuilt();
+
+        Assert.Equal(2, shell.AuthorItems.Single(a => a.Name == "架空作家H").Count);
+        Assert.Equal(2, rebuilt); // 捨てた結果では知らせない
+
+        // 作っているあいだに作者の詳しい欄（メディア別のカード）を出す: 裏の索引ができるのを待って、今の作品で返す
+        File.Copy(Path.Combine(folder, "架空の読み切り.zip"), Path.Combine(folder, "架空の読み切り 3.zip"));
+        _library.ScanRoot(root);
+        shell.Reload();
+        Assert.True(shell.IsBuildingAuthors);
+        var key = shell.AuthorItems.Single(a => a.Name == "架空作家H").Key; // カードはまだ前のまま
+        Assert.Equal(3, shell.AuthorMedia(key).Sum(m => m.Count));
+        await shell.WhenAuthorsBuilt();
+        Assert.Equal(3, shell.AuthorItems.Single(a => a.Name == "架空作家H").Count);
+        Assert.Equal(3, rebuilt);
+    });
 
     /// <summary>
     /// 2026-11-12 ユーザー希望「未登録の作者をタップしたらその人の作品が見れるようにしてほしい。でないとどんな人か分からない」:
@@ -163,6 +218,7 @@ public sealed class ArtistsTests : IDisposable
     public void OpeningAWorkFromTheDetail_UsesTheDetailsOrderInTheViewer() => UiThread.Run(async () =>
     {
         var shell = Shell(owned: true);
+        await shell.WhenAuthorsBuilt(); // 画面のスレッドでは、作者のカードは裏で作る（2026-11-20 #2）
         var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
         var shown = shell.AuthorMediaWorks(key, "65_fan").Reverse().ToList(); // 欄の並び（名前の逆順でも、その順で送る）
 
@@ -260,6 +316,42 @@ public sealed class ArtistsTests : IDisposable
         page.SelectArtist("架空作家H");
         Assert.False(page.ShowsMediaWorks);
         return 0;
+    });
+
+    /// <summary>
+    /// 2026-11-20 フリーズ対策 #2: 作者のカードを作り直したとき・画面に出たときの読み直しは、集めるの作者とタグ（collect.db）を裏で読み、
+    /// 手元の作者の索引を裏で作っていればできるのを待ってから一覧を作る（そのあいだ画面のスレッドは待たない）。
+    /// そのあいだに同期の読み直しをしたら、裏で読んだ古い結果は使わない。
+    /// </summary>
+    [Fact]
+    public void ArtistPage_ReadsCollectDbInTheBackground() => UiThread.Run(async () =>
+    {
+        var shell = Shell(owned: true);
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        var page = (MediaShelf.App.Collect.ArtistsPage)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
+        var store = new Store(Path.Combine(_temp.Combine("data"), CollectImport.FileName));
+        store.SaveCreator(null, new CreatorDraft("架空の新しい作者", null, null, false, ["架空のタグ甲"], []));
+        Task Background() => (Task)typeof(MediaShelf.App.Collect.ArtistsPage)
+            .GetMethod("ReloadInBackgroundAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, null)!;
+
+        // 作者別を開いたところ（手元の作者の索引は裏で作っている）で、画面に出たときの読み直し
+        Assert.True(shell.IsBuildingAuthors);
+        var reload = Background();
+        Assert.Empty(page.Rows); // まだ裏で読んでいる
+        await reload;
+        Assert.False(shell.IsBuildingAuthors);
+        Assert.Contains(page.Rows, r => r.Name == "架空の新しい作者");
+        Assert.Equal(6, page.Rows.Single(r => r.Name == "架空作家G").LocalCount); // 手元の作品の数は、索引ができてから数えた
+        Assert.Equal(1, page.Rows.Single(r => r.Name == "架空作家H").LocalCount); // 手元のフォルダーだけの作者も出る
+
+        // 裏で読んでいるあいだに同期の読み直しをした: そちらが新しいので、裏の結果では作り直さない
+        var stale = Background();
+        store.SaveCreator(null, new CreatorDraft("架空のもう一人", null, null, false, [], []));
+        page.Reload();
+        Assert.Contains(page.Rows, r => r.Name == "架空のもう一人");
+        var rows = page.Rows;
+        await stale;
+        Assert.Same(rows, page.Rows);
     });
 
     private static System.Windows.UIElement FirstText(System.Windows.DependencyObject root)

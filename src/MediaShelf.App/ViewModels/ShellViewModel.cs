@@ -676,6 +676,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsAuthorsPage));
         OnPropertyChanged(nameof(IsArtistsPage));
         OnPropertyChanged(nameof(IsAuthorCardsPage));
+        OnPropertyChanged(nameof(VisibleAuthorItems)); // 作者のカードの画面のときだけ並べる
         NotifyBackgroundMenu();
         OnPropertyChanged(nameof(IsAuthorView));
         OnPropertyChanged(nameof(IsTagView));
@@ -944,12 +945,13 @@ public sealed partial class ShellViewModel : ObservableObject
 
         else
         {
+            var media = _effectiveGroupBy == GroupBy.TopFolder ? CurrentMedia : null; // 作品ごとに探さない（2026-11-20 フリーズ対策 #2）
             foreach (var row in _filtered)
                 row.GroupLabel = _effectiveGroupBy switch
                 {
                     GroupBy.Kind => row.KindLabel,
                     GroupBy.Folder => row.LocationLabel,
-                    GroupBy.TopFolder => TopFolderLabel(row),
+                    GroupBy.TopFolder => TopFolderLabel(row, media),
                     _ => "",
                 };
         }
@@ -1058,30 +1060,35 @@ public sealed partial class ShellViewModel : ObservableObject
         // タグの件数は DB で数えず（230 万件を数えると 1 秒）、差し替えた一覧から数える（2026-11-12）
         // 一覧の差し替えとタグの数え上げ（24 万件・タグ数百万個）も裏で行う。前は画面のスレッドで数え直していて、
         // ビューアでお気に入りを押すたびに一瞬止まっていた（2026-11-13 ユーザー指摘「お気に入りを押すと一瞬止まるのやめてほしい」）
+        // 2026-11-20 フリーズ対策 #2: 今の画面の一覧は作り直さず、変えた作品の行をその場で差し替える（出る・出ない・並びが変わる作品だけを入れ直す）。
+        // タブの件数も数え直さず、変えた作品の分だけ足し引きする（15 万件の画面で保存すると 150〜220 ms 止まっていた）
         var before = _allWorks;
-        var (updated, tags, next, index) = await Task.Run(() =>
+        var (changes, tags, next, index) = await Task.Run(() =>
         {
-            var updated = _library.ListWorks(ids);
-            var byId = updated.ToDictionary(w => w.Id);
-            List<WorkSummary> next = [.. before.Select(w => byId.TryGetValue(w.Id, out var u) ? u : w)];
-            return (byId, _library.GetTagInfosWithoutCounts(), next, WorkTagIndex.Build(next));
+            var changes = Changes(before, _library.ListWorks(ids));
+            var next = ReplaceInOrder(before, changes);
+            return (changes, _library.GetTagInfosWithoutCounts(), next, WorkTagIndex.Build(next));
         });
         Interlocked.Increment(ref _worksVersion);
         if (ReferenceEquals(before, _allWorks))
         {
-            _allWorks = next;
+            SetAllWorks(next, changes);
             Volatile.Write(ref _tagIndex, index);
         }
-        else // 裏で読んでいるあいだに一覧が変わった: 今の一覧に差し替える（数え上げは CurrentTagIndex がし直す）
-            _allWorks = _allWorks.Select(w => updated.TryGetValue(w.Id, out var u) ? u : w).ToList();
-        RaisePageTabs(); // v0.66.0: タブの件数
-        foreach (var id in ids)
-            _rowCache.Remove(id);
+        else
+        {
+            // 裏で読んでいるあいだに一覧が変わった: 今の一覧で組み直して差し替える（数え上げは CurrentTagIndex がし直す）
+            changes = Changes(_allWorks, [.. changes.Select(c => c.After).OfType<WorkSummary>()]);
+            SetAllWorks(ReplaceInOrder(_allWorks, changes), changes);
+        }
         TagItems = MakeTagItems(CountTags(tags));
         RefreshTagFilters();
         RefreshMediaFilters();
-        ApplyFilter();
-        RestoreSelection(ids);
+        // 一覧・カードを作り直さず、選択も前のまま（同じ行・同じカード）なら選び直さない。中身で変わる文字だけ出し直す
+        if (ApplyWorkChanges(changes) || !CanApplyByDiff || !SelectionStays(ids))
+            RestoreSelection(ids);
+        else
+            OnSelectedContentChanged();
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }
 
@@ -1091,14 +1098,12 @@ public sealed partial class ShellViewModel : ObservableObject
         var tags = await Task.Run(_library.GetTagInfosWithoutCounts);
         var next = FirstIndexOf(ids);
         Interlocked.Increment(ref _worksVersion);
-        _allWorks = _allWorks.Where(w => !ids.Contains(w.Id)).ToList();
-        RaisePageTabs(); // v0.66.0: タブの件数
-        foreach (var id in ids)
-            _rowCache.Remove(id);
+        List<WorkChange> changes = [.. _allWorks.Where(w => ids.Contains(w.Id)).Select(w => new WorkChange(w, null))];
+        SetAllWorks(ReplaceInOrder(_allWorks, changes), changes); // 2026-11-20 フリーズ対策 #2: タブの件数は除いた作品の分だけ引く
         TagItems = MakeTagItems(CountTags(tags));
         RefreshTagFilters();
         RefreshMediaFilters();
-        ApplyFilter();
+        ApplyWorkChanges(changes); // 除いた作品だけを今の一覧から外す
         OnSelectionChanged();
         SelectNextAfterRemoval(next);
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
@@ -1206,24 +1211,15 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         if (SelectedNav?.Filter is not { } filter)
             return;
-        var text = SearchKeys.Normalize(SearchText.Trim());
-        // 2026-11-13: 新着の整理には検索欄・絞り込みを出さないので、ほかの画面で入れた検索・絞り込みも効かせない
-        var useFilters = ShowGalleryFilterBar || IsFolderMode;
-        if (!useFilters)
-            text = "";
         if (IsFolderMode)
         {
             // 2026-11-13: フォルダー画面は PC のフォルダーをそのまま見る（ライブラリの作品は使わない）
-            ApplyDisk(text);
+            ApplyDisk(SearchKeys.Normalize(SearchText.Trim()));
             ApplyGrouping();
             return;
         }
-        var matched = _allWorks
-            .Where(filter)
-            .Where(OpenMediaFilter is { } inMedia && UsesMediaCards ? inMedia : _ => true) // v0.69.0: 「すべて」で入ったメディアのカード
-            .Select(RowFor)
-            .Where(row => text.Length == 0 || row.MatchesKey(text))
-            .Where(useFilters ? MakeRowFilter() : _ => true);
+        var (workShown, rowShown) = ShownFilters(filter); // 差分の反映（ApplyWorkChanges）と同じ決め方
+        var matched = _allWorks.Where(workShown).Select(RowFor).Where(rowShown);
         _folders = [];
         _filtered = Sort(matched);
         ApplyGrouping();

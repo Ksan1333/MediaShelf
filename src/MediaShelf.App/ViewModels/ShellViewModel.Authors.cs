@@ -45,10 +45,16 @@ public sealed partial class ShellViewModel
     [NotifyPropertyChangedFor(nameof(VisibleAuthorItems))]
     public partial string AuthorSearchText { get; set; } = "";
 
+    /// <summary>
+    /// 作者のカードの画面（集めるを引き継ぐ前の作者別）に並べる作者。ほかの画面では空（2026-11-20 フリーズ対策 #2: アーティストの画面でも、
+    /// 隠れているこの画面のカード（作者 160 人で 160 枚）を作者のカードを作り直すたびに作り直していて、15 万件で保存するたびに、窓全体の組み直しで 0.2〜0.3 秒止まっていた）。
+    /// </summary>
     public IReadOnlyList<AuthorItem> VisibleAuthorItems
     {
         get
         {
+            if (!IsAuthorCardsPage)
+                return [];
             var typed = AuthorFolders.Key(AuthorSearchText ?? "");
             var group = AuthorGroup; // 2026-11-13: 左のツリーで選んだメディアの作者だけ
             return typed.Length == 0 && group == AllAuthorsGroup ? AuthorItems
@@ -62,25 +68,89 @@ public sealed partial class ShellViewModel
     private readonly Dictionary<(string RootId, string Path), string> _authorMediaLabels = [];
 
     /// <summary>作者のカードを作り直す（作者の画面を開いたとき・作品を読み直したとき）。</summary>
-    /// <returns>作り直したら true（作品もメディアの設定も前と同じなら、前のままで false）。</returns>
+    /// <returns>
+    /// 作り直したら true（作品もメディアの設定も前と同じなら、前のままで false）。裏で作り始めたときも false で、できたら AuthorsRebuilt で知らせる。
+    /// </returns>
     private bool BuildAuthors()
     {
         // 作品もメディアの設定も前と同じなら、前の索引とカードのまま
         // （2026-11-12 ユーザー指摘「作者別ページを開くと重い」: 開くたびに全作品から作り直していた）
         if (ReferenceEquals(_authorItemsWorks, _allWorks) && ReferenceEquals(_authorItemsMedia, _media))
             return false;
-        UiActivity.Mark("BuildAuthors"); // 2026-11-20 フリーズ対策の見張り（全作品から作者のカードを作り直す。#2）
-        // メディアの設定が変わっていれば見出しも変わるので、作者の索引ごと作り直す
-        _authorMediaLabels.Clear();
-        _authorIndex = null;
-        (_authorItemsWorks, _authorItemsMedia) = (_allWorks, _media);
-        AuthorItems = AuthorIndex()
-            .Where(a => !IsTmpAuthorKey(a.Key)) // 未登録の作者（@tmp\名前）は作者別の下の欄に別に出す
-            .Select(a => new AuthorItem(a.Key, AuthorFolders.Find(a.Value[0].Work.SourcePath)?.Name ?? a.Key, a.Value.Count,
-                a.Value.Select(w => w.Label).Distinct(StringComparer.Ordinal).Order(NaturalStringComparer.Instance).ToList()) { Cover = RowFor(a.Value[0].Work) })
-            .OrderBy(a => a.Name, NaturalStringComparer.Instance)
-            .ToList();
-        return true;
+        if (HasCurrentAuthorIndex)
+        {
+            ApplyAuthorItems(); // 索引はもうある（作者の画面などで作った）: カードだけ作る
+            return true;
+        }
+        if (SynchronizationContext.Current is not System.Windows.Threading.DispatcherSynchronizationContext)
+        {
+            // テスト（画面のスレッドでない。xUnit は自分の SynchronizationContext を置く）: その場で作る
+            UiActivity.Mark("BuildAuthors");
+            AuthorIndex();
+            ApplyAuthorItems();
+            return true;
+        }
+        // 2026-11-20 フリーズ対策 #2（仕様書 11.7）: 全作品（15 万件）から作者の索引・カード・未登録の作者を作るのは裏で行い、できたら差し替える。
+        // そのあいだは前のカードのまま（初めて開いたときは空）。前は画面のスレッドで作っていて、作者別を開くと止まっていた（記録 2026-11-20 18:59 の 0.95 秒）
+        if (IsBuildingCurrentAuthors)
+            return false; // 裏で作っているところ
+        _authorsBuild = BuildAuthorsLaterAsync(_allWorks, _media, _roots);
+        return false;
+    }
+
+    /// <summary>裏で作っている作者の索引（もとにした作品の一覧・メディアの設定と、作る処理）。作っていなければ既定値。</summary>
+    private (IReadOnlyList<WorkSummary>? Works, IReadOnlyList<MediaDefinition>? Media, Task<AuthorsSnapshot>? Snapshot) _authorsBuilding;
+
+    private Task _authorsBuild = Task.CompletedTask;
+
+    /// <summary>作者の索引を裏で作っている（できたら AuthorsRebuilt で知らせる）。</summary>
+    public bool IsBuildingAuthors => _authorsBuilding.Snapshot is not null;
+
+    /// <summary>今の作品の一覧とメディアの設定の索引を、裏で作っている。</summary>
+    private bool IsBuildingCurrentAuthors =>
+        _authorsBuilding.Snapshot is not null && ReferenceEquals(_authorsBuilding.Works, _allWorks) && ReferenceEquals(_authorsBuilding.Media, _media);
+
+    /// <summary>裏で作っている作者のカードができるまで待つ（作者別の画面・テスト用。作っていなければすぐ終わる）。</summary>
+    public Task WhenAuthorsBuilt() => _authorsBuild;
+
+    private async Task BuildAuthorsLaterAsync(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots)
+    {
+        UiActivity.Mark("BuildAuthors"); // 2026-11-20 フリーズ対策の見張り（裏で作り始めた。#2）
+        var build = Task.Run(() => AuthorsSnapshotOf(works, media, roots));
+        _authorsBuilding = (works, media, build);
+        AuthorsSnapshot snapshot;
+        bool latest;
+        using (BeginLoading("作者の一覧を作っています…"))
+        {
+            try
+            {
+                snapshot = await build;
+            }
+            finally
+            {
+                latest = ReferenceEquals(_authorsBuilding.Snapshot, build);
+                if (latest)
+                    _authorsBuilding = default;
+            }
+        }
+        if (!ReferenceEquals(works, _allWorks) || !ReferenceEquals(media, _media))
+        {
+            // 作っているあいだに作品・メディアの設定が変わった: 作者別を見ていれば作り直す（あとから作り始めた分があれば、そちらが差し替える）
+            if (latest && IsAuthorsPage && BuildAuthors())
+                RaiseAuthorsRebuilt();
+            return;
+        }
+        if (!HasCurrentAuthorIndex) // 作っているあいだに作者の詳しい欄などが待って受け取っていれば、もう入っている
+            UseAuthorIndex(snapshot);
+        ApplyAuthorItems();
+        RaiseAuthorsRebuilt();
+    }
+
+    /// <summary>今の作者の索引から、作者のカードを作る（カードの絵の行は画面のスレッドで作る）。</summary>
+    private void ApplyAuthorItems()
+    {
+        (_authorItemsWorks, _authorItemsMedia) = (_authorIndexSource, _authorIndexMedia);
+        AuthorItems = [.. _authorItemSpecs.Select(a => new AuthorItem(a.Key, a.Name, a.Count, a.Labels) { Cover = RowFor(a.Cover) })];
     }
 
     /// <summary>作者のカード（AuthorItems）を作ったときの作品の一覧とメディアの設定（どちらも変わると別の一覧になる）。</summary>
@@ -92,13 +162,17 @@ public sealed partial class ShellViewModel
     /// 作者のフォルダーを、作者の画面でどのメディアとして出すか: そのフォルダーを含む、いちばん深い対象フォルダーのメディアの名前
     /// （隠していないメディア・自分のメディアを先に）。ルート全体を対象にしたメディアしかなければ、作者のフォルダーの親のフォルダーの名前（例 5_fan）。
     /// </summary>
-    private string AuthorMediaLabel(string rootId, AuthorFolder folder)
+    private string AuthorMediaLabel(string rootId, AuthorFolder folder) => AuthorMediaLabelOf(rootId, folder, _media, _roots, _authorMediaLabels);
+
+    /// <summary>AuthorMediaLabel を、メディアの設定・ルート・覚える先を渡して求める（裏のスレッドで作者の索引を作るときにも使う）。</summary>
+    private static string AuthorMediaLabelOf(string rootId, AuthorFolder folder, IReadOnlyList<MediaDefinition> allMedia,
+        IReadOnlyList<RootStatus> roots, Dictionary<(string RootId, string Path), string> labels)
     {
-        if (_authorMediaLabels.TryGetValue((rootId, folder.Path), out var cached))
+        if (labels.TryGetValue((rootId, folder.Path), out var cached))
             return cached;
         MediaDefinition? best = null;
         var bestLength = -1;
-        foreach (var media in _media.OrderBy(m => m.Hidden).ThenBy(m => m.IsBuiltin))
+        foreach (var media in allMedia.OrderBy(m => m.Hidden).ThenBy(m => m.IsBuiltin))
         {
             foreach (var target in media.Folders)
             {
@@ -113,8 +187,8 @@ public sealed partial class ShellViewModel
         var parent = slash < 0 ? "" : System.IO.Path.GetFileName(folder.Path[..slash]);
         var label = best is not null && (bestLength > 0 || parent.Length == 0) ? best.Name
             : parent.Length > 0 ? parent
-            : _roots.FirstOrDefault(r => r.Root.Id == rootId)?.Root.DisplayName ?? "";
-        _authorMediaLabels[(rootId, folder.Path)] = label;
+            : roots.FirstOrDefault(r => r.Root.Id == rootId)?.Root.DisplayName ?? "";
+        labels[(rootId, folder.Path)] = label;
         return label;
     }
 

@@ -112,16 +112,50 @@ public partial class ArtistsPage : UserControl
         this.avatars = avatars;
         this.siteIcons = siteIcons;
         this.mover = mover;
-        mover.Moved += id => { if (IsVisible && Selected?.Data?.Id == id) ShowDetail(); };
+        // 作品を移したら詳しい欄を出し直す（手元の作者の索引を裏で作り直しているときは、できたら AuthorsRebuilt で読み直すので、ここでは待たない）
+        mover.Moved += id => { if (IsVisible && Selected?.Data?.Id == id && !shell.IsBuildingAuthors) ShowDetail(); };
         loading = true;
         SelectByTag(OrderBox, store.GetSetting(SettingKeys.CreatorSort) ?? nameof(CreatorSort.Name));
         SelectByTag(ReviewBox, store.GetSetting(SettingKeys.CreatorReview) ?? nameof(CreatorReviewFilter.All));
         loading = false;
         UpdatePills();
         // 作品を読み直したら（走査・保存したものの取り込み）、手元の作品の数を読み直す
-        shell.AuthorsRebuilt += (_, _) => { if (IsVisible) Reload(); else dirty = true; };
+        shell.AuthorsRebuilt += (_, _) => { if (IsVisible) ReloadInBackground(); else dirty = true; };
         // 開くたびに読み直す（サイトの画面で見つけた作品の新着の数など）。手元の作者の索引は ShellViewModel が使い回すので軽い
-        IsVisibleChanged += (_, e) => { if (e.NewValue is false) dirty = true; else if (dirty) Reload(); };
+        IsVisibleChanged += (_, e) => { if (e.NewValue is false) dirty = true; else if (dirty) ReloadInBackground(); };
+    }
+
+    /// <summary>読み直しの番号（裏で読んでいるあいだに次の読み直しが始まったら、前の結果は使わない）。</summary>
+    int reloadVersion;
+
+    /// <summary>
+    /// 一覧を読み直す（作者のカードを作り直したとき・画面に出たとき）。2026-11-20 フリーズ対策 #2（仕様書 11.7）: 集めるの作者とタグ（collect.db）は
+    /// 裏で読んでから一覧を作る。前は画面のスレッドで読んでいて、作者別を開くと止まっていた（記録 2026-11-20 18:59 の 0.95 秒）。
+    /// </summary>
+    async void ReloadInBackground() => await ReloadInBackgroundAsync(); // 例外は今までどおり画面のスレッドに出す
+
+    async Task ReloadInBackgroundAsync()
+    {
+        if (SynchronizationContext.Current is not System.Windows.Threading.DispatcherSynchronizationContext)
+        {
+            Reload(); // テスト（画面のスレッドでない。xUnit は自分の SynchronizationContext を置く）: その場で読む
+            return;
+        }
+        var version = ++reloadVersion;
+        dirty = false;
+        var (creators, tags) = await Task.Run(() => (store.GetCreators(), store.GetCreatorTags()));
+        // 手元の作者の索引を裏で作っていれば（作者別を開いた・作品が変わった）、できるまで待ってから一覧を作る
+        // （詳しい欄のメディアが、画面のスレッドで索引を待たないように）。できたら AuthorsRebuilt でまた読み直すので、そのときはこちらはやめる
+        while (shell.IsBuildingAuthors && version == reloadVersion)
+            await shell.WhenAuthorsBuilt();
+        if (version != reloadVersion)
+            return;
+        if (!shell.IsArtistsPage)
+        {
+            dirty = true; // 待っているあいだにほかの画面へ移った: 次に出たときに読み直す
+            return;
+        }
+        Reload(null, creators, tags);
     }
 
     static void SelectByTag(ComboBox box, string tag) =>
@@ -174,14 +208,19 @@ public partial class ArtistsPage : UserControl
     /// <summary>一覧を読み直す（選んでいた作者はそのまま）。</summary>
     public void Reload(string? select = null)
     {
-        UiActivity.Mark("ArtistsPage.Reload"); // 2026-11-20 フリーズ対策の見張り（collect.db を読んで作者の一覧を作り直す。#2）
+        ++reloadVersion; // 裏で読んでいる読み直しの結果は使わない（こちらが新しい）
+        Reload(select, store.GetCreators(), store.GetCreatorTags());
+    }
+
+    /// <summary>読んだ集めるの作者（creators）とタグ（creatorTags）で一覧を作り直す。</summary>
+    void Reload(string? select, List<CreatorSummary> creators, List<string> creatorTags)
+    {
+        UiActivity.Mark("ArtistsPage.Reload"); // 2026-11-20 フリーズ対策の見張り（作者の一覧を作り直す。#2）
         dirty = false;
         loading = true;
-        List<CreatorSummary> creators;
         try
         {
             select ??= Selected?.Key;
-            creators = store.GetCreators();
             var local = shell.AuthorItems.ToDictionary(a => a.Key, StringComparer.Ordinal);
             all = ArtistLinks.Merge(creators, local.Values.Select(a => a.Name))
                 .Select(a => new ArtistRow(a, local.GetValueOrDefault(a.Key)))
@@ -190,7 +229,7 @@ public partial class ArtistsPage : UserControl
                 avatars.Apply(row);
             var tag = TagBox.SelectedItem as string;
             var tags = new List<string> { AllTags };
-            tags.AddRange(store.GetCreatorTags());
+            tags.AddRange(creatorTags);
             TagBox.ItemsSource = tags;
             TagBox.SelectedItem = tag != null && tags.Contains(tag) ? tag : AllTags;
             ShowAll.Content = $"すべて {all.Count:N0}";

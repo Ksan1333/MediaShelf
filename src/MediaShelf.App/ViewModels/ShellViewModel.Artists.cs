@@ -51,6 +51,7 @@ public sealed partial class ShellViewModel
         _artistsAvailable = null;
         OnPropertyChanged(nameof(IsArtistsPage));
         OnPropertyChanged(nameof(IsAuthorCardsPage));
+        OnPropertyChanged(nameof(VisibleAuthorItems));
         NotifyBackgroundMenu();
     }
 
@@ -81,23 +82,70 @@ public sealed partial class ShellViewModel
     /// <summary>索引を作ったときの作品の一覧（作品を読み直す・差し替えると別の一覧になる）。</summary>
     private IReadOnlyList<WorkSummary>? _authorIndexSource;
 
+    /// <summary>索引を作ったときのメディアの設定（変わると、作者のフォルダーのメディアの名前も変わる）。</summary>
+    private IReadOnlyList<MediaDefinition>? _authorIndexMedia;
+
+    /// <summary>索引と一緒に作った作者のカードの中身（カードの絵の行は画面のスレッドで作る。ApplyAuthorItems）。</summary>
+    private IReadOnlyList<AuthorItemSpec> _authorItemSpecs = [];
+
+    /// <summary>今の作品の一覧とメディアの設定の索引がある。</summary>
+    private bool HasCurrentAuthorIndex =>
+        _authorIndex is not null && ReferenceEquals(_authorIndexSource, _allWorks) && ReferenceEquals(_authorIndexMedia, _media);
+
     private Dictionary<string, List<AuthorWork>> AuthorIndex()
     {
-        if (_authorIndex is { } index && ReferenceEquals(_authorIndexSource, _allWorks))
-            return index;
-        index = new Dictionary<string, List<AuthorWork>>(StringComparer.Ordinal);
-        foreach (var work in _allWorks)
+        if (HasCurrentAuthorIndex)
+            return _authorIndex!;
+        UiActivity.Mark("AuthorIndex"); // 2026-11-20 フリーズ対策の見張り（画面のスレッドで作者の索引を作る・裏で作っている索引を待つ。#2）
+        // 今の作品の索引を裏で作っていれば、できるのを待つ（同じものを画面のスレッドでもう一度作らない。裏の処理は画面のスレッドを使わない）
+        var snapshot = IsBuildingCurrentAuthors
+            ? _authorsBuilding.Snapshot!.GetAwaiter().GetResult()
+            : AuthorsSnapshotOf(_allWorks, _media, _roots);
+        UseAuthorIndex(snapshot);
+        return snapshot.Index;
+    }
+
+    /// <summary>作者のカードの中身（作者のキー・名前・作品数・メディアの名前・カードの絵の作品）。</summary>
+    private readonly record struct AuthorItemSpec(string Key, string Name, int Count, IReadOnlyList<string> Labels, WorkSummary Cover);
+
+    /// <summary>まだ登録していない作者の集計（TmpAuthors で、登録した作者を除いて並べる）。</summary>
+    private sealed record TmpAuthorTotal(string Key, string Name, int Count, IReadOnlyList<string> Places);
+
+    /// <summary>作品の一覧 1 つから作った作者の索引・メディアの名前・作者のカードの中身・未登録の作者の集計。</summary>
+    private sealed record AuthorsSnapshot(IReadOnlyList<WorkSummary> Works, IReadOnlyList<MediaDefinition> Media,
+        Dictionary<string, List<AuthorWork>> Index, Dictionary<(string RootId, string Path), string> Labels,
+        IReadOnlyList<AuthorItemSpec> Items, IReadOnlyList<TmpAuthorTotal> TmpAuthors);
+
+    /// <summary>
+    /// 作品の一覧から作者の索引などを作る（2026-11-20 フリーズ対策 #2: 裏のスレッドで作れるよう、画面の状態は読まない）。
+    /// 作者のフォルダー（作者^名前）。なければ、まだ登録していない作者（@tmp\名前。キーは TmpAuthorKey）。
+    /// </summary>
+    private static AuthorsSnapshot AuthorsSnapshotOf(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots)
+    {
+        var labels = new Dictionary<(string RootId, string Path), string>();
+        var index = new Dictionary<string, List<AuthorWork>>(StringComparer.Ordinal);
+        var tmpAuthors = new Dictionary<string, (string Name, int Count, HashSet<string> Places)>(StringComparer.Ordinal);
+        foreach (var work in works)
         {
-            // 作者のフォルダー（作者^名前）。なければ、まだ登録していない作者（@tmp\名前。キーは TmpAuthorKey）
             string key, label;
             if (AuthorFolders.Find(work.SourcePath) is { } folder)
-                (key, label) = (folder.Key, AuthorMediaLabel(work.RootId, folder));
+                (key, label) = (folder.Key, AuthorMediaLabelOf(work.RootId, folder, media, roots, labels));
             else if (TmpAuthorFolder(work.SourcePath) is { } tmp)
             {
                 // メディアの名前は @tmp のフォルダーで決める（どのメディアにも入らなければ @tmp の上のフォルダーの名前。例 65_fan）
                 folder = tmp;
                 key = TmpAuthorKey(tmp.Name);
-                label = AuthorMediaLabel(work.RootId, new AuthorFolder(tmp.Path[..tmp.Path.LastIndexOf('\\')], tmp.Name));
+                var place = tmp.Path[..tmp.Path.LastIndexOf('\\')];
+                label = AuthorMediaLabelOf(work.RootId, new AuthorFolder(place, tmp.Name), media, roots, labels);
+                // 未登録の作者の集計（名前は最初に見つけた表記）
+                var tmpKey = AuthorFolders.Key(tmp.Name);
+                if (tmpAuthors.TryGetValue(tmpKey, out var author))
+                {
+                    author.Places.Add(place);
+                    tmpAuthors[tmpKey] = author with { Count = author.Count + 1 };
+                }
+                else
+                    tmpAuthors[tmpKey] = (tmp.Name, 1, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { place });
             }
             else
                 continue;
@@ -108,9 +156,31 @@ public sealed partial class ShellViewModel
         // 作品は名前（パス）の順にしておく（メディアの作品・カードの絵がこの順）
         foreach (var list in index.Values)
             list.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.Work.SourcePath, b.Work.SourcePath));
-        (_authorIndex, _authorIndexSource) = (index, _allWorks);
-        return index;
+        List<AuthorItemSpec> items = [.. index
+            .Where(a => !IsTmpAuthorKey(a.Key)) // 未登録の作者（@tmp\名前）は作者別の下の欄に別に出す
+            .Select(a => new AuthorItemSpec(a.Key, AuthorFolders.Find(a.Value[0].Work.SourcePath)?.Name ?? a.Key, a.Value.Count,
+                [.. a.Value.Select(w => w.Label).Distinct(StringComparer.Ordinal).Order(NaturalStringComparer.Instance)], a.Value[0].Work))
+            .OrderBy(a => a.Name, NaturalStringComparer.Instance)];
+        List<TmpAuthorTotal> totals = [.. tmpAuthors.Select(a =>
+            new TmpAuthorTotal(a.Key, a.Value.Name, a.Value.Count, [.. a.Value.Places.Order(NaturalStringComparer.Instance)]))];
+        return new AuthorsSnapshot(works, media, index, labels, items, totals);
     }
+
+    /// <summary>作った索引を使う（メディアの名前の覚えも、その索引を作ったときのものに入れ替える）。</summary>
+    private void UseAuthorIndex(AuthorsSnapshot snapshot)
+    {
+        _authorMediaLabels.Clear();
+        foreach (var (key, label) in snapshot.Labels)
+            _authorMediaLabels[key] = label;
+        (_authorIndex, _authorIndexSource, _authorIndexMedia) = (snapshot.Index, snapshot.Works, snapshot.Media);
+        _authorItemSpecs = snapshot.Items;
+        (_tmpAuthors, _tmpAuthorsSource) = (snapshot.TmpAuthors, snapshot.Works);
+    }
+
+    /// <summary>まだ登録していない作者の集計と、それを作ったときの作品の一覧。</summary>
+    private IReadOnlyList<TmpAuthorTotal> _tmpAuthors = [];
+
+    private IReadOnlyList<WorkSummary>? _tmpAuthorsSource;
 
     /// <summary>作者のフォルダーを、メディアごとにまとめる（作者の画面の「メディア別」）。メディアの名前の順。</summary>
     public IReadOnlyList<ArtistMediaFolder> AuthorMedia(string key)
@@ -166,31 +236,25 @@ public sealed partial class ShellViewModel
     /// </summary>
     public IReadOnlyList<TmpAuthor> TmpAuthors(IEnumerable<string> registeredNames)
     {
-        UiActivity.Mark("TmpAuthors"); // 2026-11-20 フリーズ対策の見張り（全作品を見る。#2）
         var registered = registeredNames.Select(AuthorFolders.Key).ToHashSet(StringComparer.Ordinal);
-        var authors = new Dictionary<string, (string Name, int Count, HashSet<string> Places)>(StringComparer.Ordinal);
-        foreach (var work in _allWorks)
+        return [.. TmpAuthorTotals()
+            .Where(a => !registered.Contains(a.Key))
+            .Select(a => new TmpAuthor(a.Name, a.Count, a.Places))
+            .OrderByDescending(a => a.Count).ThenBy(a => a.Name, NaturalStringComparer.Instance)];
+    }
+
+    /// <summary>
+    /// まだ登録していない作者の集計（作者の索引と同じ決め方: 作者^名前のフォルダーの中は、その作者の作品）。2026-11-20 フリーズ対策 #2:
+    /// 作者の索引と一緒に（作者別を開いたときは裏で）作って使い回す。前は作者別を読み直すたびに、画面のスレッドで全作品を見ていた。
+    /// </summary>
+    private IReadOnlyList<TmpAuthorTotal> TmpAuthorTotals()
+    {
+        if (!ReferenceEquals(_tmpAuthorsSource, _allWorks))
         {
-            // 作者の索引（AuthorIndex）と同じ決め方: 作者^名前のフォルダーの中は、その作者の作品
-            if (AuthorFolders.Find(work.SourcePath) is not null || TmpAuthorFolder(work.SourcePath) is not { } folder)
-                continue;
-            var name = folder.Name;
-            var key = AuthorFolders.Key(name);
-            if (registered.Contains(key))
-                continue;
-            var place = folder.Path[..folder.Path.LastIndexOf('\\')];
-            if (authors.TryGetValue(key, out var author))
-            {
-                author.Places.Add(place);
-                authors[key] = author with { Count = author.Count + 1 };
-            }
-            else
-                authors[key] = (name, 1, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { place });
+            UiActivity.Mark("TmpAuthors"); // 2026-11-20 フリーズ対策の見張り（#2）
+            AuthorIndex(); // 作者の索引と一緒に作る（裏で作っていれば、できるのを待つ）
         }
-        return authors.Values
-            .Select(a => new TmpAuthor(a.Name, a.Count, [.. a.Places.Order(NaturalStringComparer.Instance)]))
-            .OrderByDescending(a => a.Count).ThenBy(a => a.Name, NaturalStringComparer.Instance)
-            .ToList();
+        return _tmpAuthors;
     }
 
     /// <summary>集めるで、登録していない作者の作品を入れるフォルダー。</summary>

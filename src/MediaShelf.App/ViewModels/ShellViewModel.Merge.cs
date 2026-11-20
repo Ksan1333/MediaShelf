@@ -40,9 +40,10 @@ public sealed partial class ShellViewModel
     /// （行を作り直し、今の画面に出るかを見るのに使う）。Reload なら全体を読み直す。
     /// </summary>
     private sealed record WorksMerged(bool Reload, List<WorkSummary>? Works, List<WorkSummary> Touched, WorkTagIndex? Index,
-        IReadOnlyList<TagInfo>? Tags, Dictionary<string, int>? RootCounts, IReadOnlyList<RootStatus>? Roots, FolderPolicyResolver? Policies)
+        IReadOnlyList<TagInfo>? Tags, Dictionary<string, int>? RootCounts, IReadOnlyList<RootStatus>? Roots, FolderPolicyResolver? Policies,
+        List<WorkChange> Changes)
     {
-        public static readonly WorksMerged ReloadAll = new(true, null, [], null, null, null, null, null);
+        public static readonly WorksMerged ReloadAll = new(true, null, [], null, null, null, null, null, []);
     }
 
     /// <summary>入れ替えたあと、起動のキャッシュを書くまで待つ時間（その間に次の入れ替えがあれば、それとまとめて書く。書くのに約 0.7 秒・150 MB かかる）。</summary>
@@ -86,10 +87,7 @@ public sealed partial class ShellViewModel
         }
         if (merged.Works is { } works)
         {
-            _allWorks = works;
-            foreach (var work in merged.Touched)
-                _rowCache.Remove(work.Id);
-            RaisePageTabs(); // タブの件数
+            SetAllWorks(works, merged.Changes); // 2026-11-20 フリーズ対策 #2: タブの件数は、入れ替えた作品の分だけ足し引きする
             RefreshRootRows(merged.RootCounts);
         }
         if (merged.Index is { } index && ReferenceEquals(index.Works, _allWorks))
@@ -100,10 +98,11 @@ public sealed partial class ShellViewModel
             RefreshTagFilters();
             RefreshMediaFilters();
         }
-        if ((merged.Works is not null && ShowsAnyOf(merged.Touched)) || (merged.Policies is not null && IsFolderMode) || (change.Tags && IsTagsPage))
-            ApplyFilter();
-        else if (merged.Works is not null && IsHomePage)
-            StartHomeStats(); // 段はそのまま。上の数（作品・新着の整理など）だけ数え直す
+        // 2026-11-20 フリーズ対策 #2: 今の画面の一覧は、入れ替えた作品だけを差し込む・外す（全部を作り直さない）。
+        // フォルダーの設定が変わったフォルダー画面・タグの一覧が変わったタグ別は、行を直してから全部を作り直す
+        var rebuild = (merged.Policies is not null && IsFolderMode) || (change.Tags && IsTagsPage);
+        if (merged.Works is not null || rebuild)
+            ApplyWorkChanges(merged.Changes, rebuild);
         if (merged.Works is { } written)
             UpdateWorksCacheLater(written, MergedCacheDelay); // 次の起動のキャッシュにも入れる（続けて変えている間はまとめる）
         PublishLibrary(merged.Works is null ? [] : [.. merged.Touched.Select(w => w.Id)]); // 2026-11-18: タブを分けた窓にも知らせる
@@ -182,6 +181,7 @@ public sealed partial class ShellViewModel
         var next = new List<WorkSummary>(before.Count + fresh.Count);
         var touched = new List<WorkSummary>();
         var insert = new List<WorkSummary>();
+        var changes = new List<WorkChange>();
         foreach (var work in before)
         {
             if (fresh.Remove(work.Id, out var now))
@@ -193,13 +193,18 @@ public sealed partial class ShellViewModel
                 }
                 touched.Add(work);
                 insert.Add(now); // 名前が変わっていれば並びの位置も変わるので、あとで入れ直す
+                changes.Add(new WorkChange(work, now));
             }
             else if (InScope(work))
+            {
                 touched.Add(work); // 範囲から消えた（見つからない・ごみ箱へ移した・範囲の外へ移った）
+                changes.Add(new WorkChange(work, null));
+            }
             else
                 next.Add(work);
         }
         insert.AddRange(fresh.Values); // 増えた作品
+        changes.AddRange(fresh.Values.Select(w => new WorkChange(null, w)));
 
         List<WorkSummary>? works = null;
         WorkTagIndex? index = null;
@@ -219,7 +224,7 @@ public sealed partial class ShellViewModel
             tags = LibraryService.WithCounts(_library.GetTagInfosWithoutCounts(),
                 index.Counts.ToDictionary(c => TagNames.Key(c.Name), c => c.Count, StringComparer.Ordinal));
         }
-        return new WorksMerged(false, works, touched, index, tags, counts, roots, policies);
+        return new WorksMerged(false, works, touched, index, tags, counts, roots, policies, changes);
     }
 
     /// <summary>

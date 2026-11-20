@@ -191,7 +191,45 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     public partial bool IsPicked { get; set; }
 
-    public WorkSummary Work { get; } = work;
+    public WorkSummary Work { get; private set; } = work;
+
+    /// <summary>
+    /// 同じ作品（同じルートの同じファイル）の新しい内容に差し替える（お気に入り・タグ・年齢区分・名前の値などを変えたとき。2026-11-20 フリーズ対策 #2）。
+    /// 行はそのまま使うので、一覧を作り直さずに済む（カードもサムネイルも作り直さない）。作品から求めて覚えていた値は捨て、表示はすべて読み直してもらう。
+    /// </summary>
+    internal void Replace(WorkSummary work)
+    {
+        Work = work;
+        _seriesKey = null;
+        _groupFolder = null;
+        _sortDate = null;
+        _searchKey = null;
+        _tagKeys = null;
+        _locationLabel = null;
+        _topFolder = default;
+        OnPropertyChanged(string.Empty);
+    }
+
+    /// <summary>この行に差し替えられる作品か（同じ作品で、場所・大きさ・サムネイルの元が同じ。違えば行を作り直す）。</summary>
+    internal bool CanReplaceWith(WorkSummary work) =>
+        work.Id == Work.Id && work.RootId == Work.RootId && work.SourcePath == Work.SourcePath && work.Unit == Work.Unit
+        && work.Kind == Work.Kind && work.SizeBytes == Work.SizeBytes && work.ModifiedAt == Work.ModifiedAt
+        && work.ThumbnailPath == Work.ThumbnailPath && work.ThumbnailMode == Work.ThumbnailMode && work.Reason == Work.Reason;
+
+    private (object? Key, string Label) _topFolder;
+
+    /// <summary>
+    /// 親フォルダーごとにまとめるときの見出しを覚えていれば返す（2026-11-20 フリーズ対策 #2: 求めるのに 6 万件で 100 ms かかっていたので、
+    /// 同じメディアのあいだは覚えておく）。key は見出しが変わる元（今のメディアの対象フォルダーの一覧）で、違う key なら覚えていない扱い。
+    /// </summary>
+    internal bool TryGetTopFolderLabel(object key, out string label)
+    {
+        label = _topFolder.Label;
+        return ReferenceEquals(_topFolder.Key, key);
+    }
+
+    internal void SetTopFolderLabel(object key, string label) => _topFolder = (key, label);
+
     public override string Title => Work.Title;
 
     private string? _seriesKey;

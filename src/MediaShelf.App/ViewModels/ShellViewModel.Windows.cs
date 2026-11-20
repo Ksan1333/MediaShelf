@@ -245,15 +245,14 @@ public sealed partial class ShellViewModel
             if (ids is not null && ReferenceEquals(_roots, source._roots) && ReferenceEquals(_policies, source._policies)
                 && ReferenceEquals(FolderFormatList, source.FolderFormatList))
             {
-                _allWorks = source._allWorks;
+                // 2026-11-20 フリーズ対策 #2: 元の窓と同じ差分の処理（変わった作品の行だけを差し替え・入れ直し、タブの件数は足し引きする）
+                var changes = AdoptedChanges(source, ids);
+                SetAllWorks(source._allWorks, changes);
                 Volatile.Write(ref _tagIndex, index);
-                foreach (var id in ids)
-                    _rowCache.Remove(id);
-                RaisePageTabs();
                 TagItems = MakeTagItems(tags);
                 RefreshTagFilters();
                 RefreshMediaFilters();
-                ApplyFilter();
+                ApplyWorkChanges(changes);
                 if (IsHomePage)
                     _ = RefreshHomeAsync();
                 return;

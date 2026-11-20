@@ -148,16 +148,15 @@ public sealed partial class ShellViewModel
             return;
         }
         Interlocked.Increment(ref _worksVersion);
-        var byId = updated.ToDictionary(w => w.Id);
-        _allWorks = _allWorks.Select(w => byId.TryGetValue(w.Id, out var u) ? u : w).ToList();
-        foreach (var id in ids)
-            _rowCache.Remove(id);
-        RaisePageTabs();
+        // 2026-11-20 フリーズ対策 #2（見張りの記録で、新着の整理のビューアで移すたびに 0.5〜1 秒止まっていた）: 作品の一覧（15 万件）を 1 件ずつ見て
+        // 差し替える・タブの件数（要確認は作品ごとにメディアの定義と照らす）を数え直す・今の画面の一覧を作り直す、をやめ、移した作品の分だけ直す
+        var changes = Changes(_allWorks, updated, moved);
+        SetAllWorks(ReplaceInOrder(_allWorks, changes), changes);
         // 入れた先にフォルダー（フォルダーの作品・作ったフォルダー）が増えたかもしれないので、中のフォルダーと探す一覧は次に開くときに読み直す
         foreach (var top in Destinations)
             top.Forget();
         _destinationIndex = null;
-        ApplyFilter();
+        ApplyWorkChanges(changes); // 新着の整理から出た作品を外す（ほかの行・カードはそのまま）
         if (IsHomePage)
             _ = RefreshHomeAsync();
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる

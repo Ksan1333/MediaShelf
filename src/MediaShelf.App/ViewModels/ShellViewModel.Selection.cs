@@ -190,7 +190,7 @@ public sealed partial class ShellViewModel
     /// <summary>再読み込みのあと、同じ作品を選び直す（最初の 1 件が起点）。</summary>
     private void RestoreSelection(IReadOnlyCollection<string> workIds)
     {
-        var rows = Works.Where(w => workIds.Contains(w.Work.Id)).ToList();
+        var rows = ShownRowsOf(workIds); // 2026-11-20 #2: 差分で直せる画面では、行の参照で探す（ID の文字列を 1 件ずつ読まない）
         if (Items.Count > 0 && Items[0] is GroupCard { IsMediaCard: true })
         {
             // v0.69.0: メディアのカードからまとめて変えたときは、その作品が入るメディアのカードを選び直す
