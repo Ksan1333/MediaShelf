@@ -63,6 +63,11 @@ public sealed partial class SideTreeNode : ObservableObject
 
     public bool HasGlyph => Glyph is not null;
 
+    /// <summary>2 行目の小さい文字（重複の「フォルダーの組」の「12 組・3.4 GB」。2026-11-20 重複画面の段階③）。</summary>
+    public string? SubHeader { get; init; }
+
+    public bool HasSubHeader => SubHeader is not null;
+
     /// <summary>子。読み終えたら集まりごと差し替える（タグの「すべて」は 1 万個を超え、1 個ずつ足すと画面の更新が 1 万回走って重い。2026-11-13）。</summary>
     [ObservableProperty]
     public partial ObservableCollection<SideTreeNode> Children { get; private set; } = [];

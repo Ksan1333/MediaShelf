@@ -20,8 +20,8 @@ public enum DuplicatePlace
     Outside,
 }
 
-/// <summary>自動で選ぶ規則のうち外せるもの（保管はいつも有効）。有効・無効は設定に覚える（2026-11-20 重複画面の段階②）。</summary>
-public sealed record DuplicateRuleSet(bool Library = true, bool CopyName = true, bool Date = true)
+/// <summary>自動で選ぶ規則のうち外せるもの（保管はいつも有効）。有効・無効は設定に覚える（2026-11-20 重複画面の段階②。残す側は段階③）。</summary>
+public sealed record DuplicateRuleSet(bool KeepSide = true, bool Library = true, bool CopyName = true, bool Date = true)
 {
     public static DuplicateRuleSet All { get; } = new();
 }
@@ -36,8 +36,8 @@ public sealed record DuplicateChoice(IReadOnlyList<DuplicateFile> Keep, bool IsD
 /// <summary>
 /// 重複の組で、どれを残すかを規則で決める（2026-11-20 ユーザー希望「重複画面が操作しづらい」「日時が一番古いのを残すボタンを付けるとか、フォルダごとに決定するとか」。
 /// 重複画面の操作改善の仕様書の段階②）。自動で行うのは選ぶところまでで、ごみ箱へ移すのは今どおり確認画面のあと。
-/// 規則は上から順に当てる: 1 保管（いつも）→ 3 ライブラリの中（整理対象 → 新着の整理 → 外）→ 4 名前にコピーの印がないもの → 5 日時が一番古いもの。
-/// （2 の「残す側のフォルダー」は段階③で足す。）規則に合う候補が 1 件以上あり、候補の全部ではないときだけ候補を絞り、1 件になったら止める。
+/// 規則は上から順に当てる: 1 保管（いつも）→ 2 残す側のフォルダーの中（段階③）→ 3 ライブラリの中（整理対象 → 新着の整理 → 外）→ 4 名前にコピーの印がないもの
+/// → 5 日時が一番古いもの。規則に合う候補が 1 件以上あり、候補の全部ではないときだけ候補を絞り、1 件になったら止める。
 /// </summary>
 public static partial class DuplicateRules
 {
@@ -45,6 +45,7 @@ public static partial class DuplicateRules
     public static readonly TimeSpan SameTime = TimeSpan.FromSeconds(2);
 
     public const string KeptReason = "保管";
+    public const string KeepSideReason = "残す側";
     public const string NameReason = "名前";
     public const string ModifiedReason = "日時（更新）";
     public const string CreatedReason = "日時（作成）";
@@ -59,7 +60,7 @@ public static partial class DuplicateRules
     /// 規則を上から当て、残す候補を決める。files は組の全部のファイル。候補が 1 件になるか、残った候補が全部保管のファイルになったら
     /// そこで止める（保管のファイルはこの画面では選べないので、それ以上絞っても選ぶものは変わらない。理由は「保管」のまま）。
     /// </summary>
-    public static DuplicateChoice Decide(IReadOnlyList<DuplicateFile> files, DuplicateRuleSet rules)
+    public static DuplicateChoice Decide(IReadOnlyList<DuplicateFile> files, DuplicateRuleSet rules, Func<DuplicateFile, bool>? isKeepSide = null)
     {
         IReadOnlyList<DuplicateFile> candidates = files;
         string? reason = null;
@@ -77,6 +78,9 @@ public static partial class DuplicateRules
 
         // 1. 保管フォルダーのファイル（外せない）
         Narrow(() => [.. candidates.Where(f => f.IsKept)], KeptReason);
+        // 2. 残す側のフォルダーの中のファイル（探すフォルダーのチップで決める。2026-11-20 段階③）
+        if (rules.KeepSide && isKeepSide is not null)
+            Narrow(() => [.. candidates.Where(isKeepSide)], KeepSideReason);
         // 3. ライブラリの中: 整理対象 → 新着の整理 → ライブラリの外（この順番は 2026-11-20 に利用者が決めた）
         if (rules.Library && !Done())
         {

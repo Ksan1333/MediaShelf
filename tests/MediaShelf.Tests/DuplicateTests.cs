@@ -326,7 +326,7 @@ public sealed class DuplicateTests : IDisposable
         shell.ClearDuplicateSelectionCommand.Execute(null);
         Assert.False(shell.HasDuplicateSelection);
 
-        shell.SelectDuplicateFolderCommand.Execute(Row(copy));
+        await shell.SelectDuplicateFolderCommand.ExecuteAsync(Row(copy)); // 2026-11-20 段階③: 安全の確かめを通すので待つ
         Assert.True(Row(copy).IsChecked);
         Assert.Contains("1 件選びました", shell.StatusText);
         Assert.Contains("1 組は選んでいません", shell.StatusText);
@@ -967,6 +967,240 @@ public sealed class DuplicateTests : IDisposable
         var again = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(path));
         Assert.False(again.DuplicateRuleCopyName);
         Assert.True(again.DuplicateRuleLibrary && again.DuplicateRuleDate);
+    }
+
+    // ---- フォルダーで決める（2026-11-20 重複画面の操作改善の仕様書の段階③） ----
+
+    /// <summary>規則 2: 残す側のフォルダーの中のファイルを、ライブラリの中のファイルより先に残す。規則 2 を外すとライブラリの規則で決まる。保管はいつも先。</summary>
+    [Fact]
+    public void Rules_KeepTheFileInAKeepSideFolder()
+    {
+        var keepSide = Dup(@"E:\整理済み\a.jpg", DuplicatePlace.Outside);
+        var library = Dup(@"E:\架空\写真\a.jpg");
+        static bool IsKeepSide(DuplicateFile f) => f.FullPath.StartsWith(@"E:\整理済み\", StringComparison.Ordinal);
+
+        var choice = DuplicateRules.Decide([library, keepSide], DuplicateRuleSet.All, IsKeepSide);
+        Assert.Equal(keepSide, Assert.Single(choice.Keep));
+        Assert.Equal("残す側", choice.Reason);
+
+        var off = DuplicateRules.Decide([library, keepSide], new DuplicateRuleSet(KeepSide: false), IsKeepSide);
+        Assert.Equal(library, Assert.Single(off.Keep));
+        Assert.Equal("ライブラリ（整理対象）", off.Reason);
+
+        var kept = Dup(@"E:\架空\保管\a.jpg", kept: true);
+        var withKept = DuplicateRules.Decide([library, keepSide, kept], DuplicateRuleSet.All, IsKeepSide);
+        Assert.Equal(kept, Assert.Single(withKept.Keep));
+        Assert.Equal("保管", withKept.Reason);
+    }
+
+    /// <summary>
+    /// フォルダーの組の数え方: X\作品\Disc1 と Y\作品\Disc1 のように末尾の名前が同じ間は 1 つ上どうしにまとめ、探したフォルダーで止める。
+    /// D:\Downloads\作品X\Disc1 と E:\Lib\作者^A\作品X\Disc1 は D:\Downloads と E:\Lib\作者^A に。片方がもう片方の中になるところでは止める。
+    /// フォルダーが 1 つだけの組は「同じフォルダーの中」。3 つのフォルダーにまたがる組は 3 つの組み合わせに入る。大きさの大きい順に並べる。
+    /// </summary>
+    [Fact]
+    public void FolderPairs_GroupCopiedFoldersIntoOnePair()
+    {
+        string[] roots = [@"E:\架空\X", @"E:\架空\Y", @"E:\架空\Z", @"D:\Downloads", @"E:\Lib", @"E:\架空\P"];
+        (IReadOnlyList<string> Files, long Size)[] groups =
+        [
+            ([@"E:\架空\X\作品\Disc1\01.mp3", @"E:\架空\Y\作品\Disc1\01.mp3"], 100),
+            ([@"E:\架空\X\作品\Disc2\02.mp3", @"E:\架空\Y\作品\Disc2\02.mp3"], 200),
+            ([@"E:\架空\X\作品\Disc1\03.mp3", @"E:\架空\Y\作品\Disc1\03.mp3", @"E:\架空\Z\作品\Disc1\03.mp3"], 50),
+            ([@"D:\Downloads\作品X\Disc1\a.mp3", @"E:\Lib\作者^A\作品X\Disc1\a.mp3"], 1000),
+            ([@"E:\架空\Z\a.jpg", @"E:\架空\Z\a (1).jpg"], 30),
+            ([@"E:\架空\P\写真\b.jpg", @"E:\架空\P\写真\写真\b.jpg"], 10),
+        ];
+
+        var index = DuplicateFolderPairs.Of(groups, roots);
+
+        Assert.Equal(
+            [
+                (@"D:\Downloads", @"E:\Lib\作者^A", 1, 1000L),
+                (@"E:\架空\X", @"E:\架空\Y", 3, 350L),
+                (@"E:\架空\X", @"E:\架空\Z", 1, 50L),
+                (@"E:\架空\Y", @"E:\架空\Z", 1, 50L),
+                (@"E:\架空\P\写真", @"E:\架空\P\写真\写真", 1, 10L),
+            ],
+            index.Pairs.Select(p => (p.A, p.B, p.Groups, p.Size)));
+        Assert.Equal(1, index.SameFolderGroups);
+        Assert.Equal(30, index.SameFolderSize);
+        var xy = index.Pairs[1];
+        Assert.Equal([xy.Key], index.KeysOf[0]);
+        Assert.Equal(3, index.KeysOf[2].Count);
+        Assert.Equal([DuplicateFolderPairs.SameFolderKey], index.KeysOf[4]);
+        Assert.Equal(1, DuplicateFolderPairs.SideOf(@"E:\架空\Y\作品\Disc1\03.mp3", xy));
+        Assert.Equal(-1, DuplicateFolderPairs.SideOf(@"E:\架空\Z\作品\Disc1\03.mp3", xy));
+        var nested = index.Pairs[4];
+        Assert.Equal(0, DuplicateFolderPairs.SideOf(@"E:\架空\P\写真\b.jpg", nested));
+        Assert.Equal(1, DuplicateFolderPairs.SideOf(@"E:\架空\P\写真\写真\b.jpg", nested)); // 両方の中なら深いほう
+        Assert.Equal("作者^A", DuplicateFolderPairs.NameOf(@"E:\Lib\作者^A"));
+        Assert.Equal(@"D:\", DuplicateFolderPairs.NameOf(@"D:\"));
+    }
+
+    /// <summary>
+    /// 残す側のフォルダー: 探すフォルダーのチップで切り替え、その中で選んでいたファイルの選択を外す。自動で選ぶときは、残す側のファイルを
+    /// ライブラリのファイルより先に残し、残す側のファイルは選ばない（残す側どうしの重複は決まっていない組）。1 件ずつ手でなら選べるが、
+    /// 右クリックでまとめては選ばない。設定に覚え、チップを外すと印も消える。
+    /// </summary>
+    [Fact]
+    public async Task Page_KeepSideFolderIsKept_AndNotSelectedInBulk()
+    {
+        var keepFolder = _temp.Combine("E", "整理済み");
+        var p = Bytes(3100, 61);
+        var q = Bytes(3200, 62);
+        var keepP = Write(Path.Combine(keepFolder, "p.jpg"), p);
+        var libraryP = Write(Path.Combine(_root, "写真", "p.jpg"), p);
+        var keepQ = Write(Path.Combine(keepFolder, "q.jpg"), q);
+        var keepQCopy = Write(Path.Combine(keepFolder, "q (1).jpg"), q);
+        var libraryQ = Write(Path.Combine(_root, "写真", "q.jpg"), q);
+        Assert.Null(_library.AddRoot(_root).Error);
+        var settings = _temp.Combine("data", "settings.json");
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(settings));
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.AddDuplicateFolderPath(keepFolder);
+        shell.FindDuplicates();
+        DuplicateFileRow Row(string file) => shell.DuplicateGroups.SelectMany(g => g.Files).Single(f => f.File.FullPath == file);
+        Row(keepP).IsChecked = true;
+
+        shell.ToggleDuplicateKeepFolderCommand.Execute(keepFolder);
+
+        Assert.False(Row(keepP).IsChecked);
+        Assert.Equal("「整理済み」を残す側にしました（この中で選んでいた 1 件の選択を外しました）", shell.StatusText);
+        Assert.Equal(DuplicateDecision.Open, Row(keepP).Group.Decision);
+        Assert.True(Row(keepP).IsKeepSide);
+        Assert.True(Row(keepP).ShowKeepSideBadge);
+        Assert.False(Row(libraryP).IsKeepSide);
+        Assert.True(shell.DuplicateFolders.Single(c => c.Path == keepFolder).IsKeepSide);
+        Assert.Equal([keepFolder], new ViewSettingsStore(settings).Load().DuplicateKeepFolders!);
+
+        await shell.AutoSelectDuplicatesAsync();
+
+        Assert.True(Row(libraryP).IsChecked);
+        Assert.False(Row(keepP).IsChecked);
+        Assert.EndsWith(" ・ 理由: 残す側", Row(keepP).Group.HeaderText);
+        Assert.True(Row(keepP).ShowKeepSideBadge);
+        Assert.False(Row(keepP).ShowKeepBadge); // 札は 1 つだけ（「残す側」が先）
+        Assert.True(Row(libraryQ).IsChecked);
+        Assert.False(Row(keepQCopy).IsChecked); // 残す側どうしの重複は、まとめては選ばない
+        Assert.EndsWith(" ・ 決まっていない: 残す側", Row(keepQ).Group.HeaderText);
+
+        await shell.SelectDuplicateFolderCommand.ExecuteAsync(Row(keepQ));
+        Assert.Equal("残す側のフォルダーのファイルは、まとめては選びません（1 件ずつなら選べます）", shell.StatusText);
+        Assert.False(Row(keepQCopy).IsChecked);
+        Row(keepQCopy).IsChecked = true; // 1 件ずつなら選べる
+        Assert.True(Row(keepQCopy).IsChecked);
+
+        var again = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(settings));
+        Assert.True(again.DuplicateFolders.Single(c => c.Path == keepFolder).IsKeepSide);
+        again.RemoveDuplicateFolderCommand.Execute(keepFolder);
+        Assert.Null(new ViewSettingsStore(settings).Load().DuplicateKeepFolders);
+    }
+
+    /// <summary>
+    /// フォルダーの組: 左のツリーの「フォルダーの組」に、X\作品\Disc1 と Y\作品\Disc1 をまとめた「X ⇔ Y」を出す。選ぶとその組み合わせの組に絞り、
+    /// 「『X』を残す」で Y の側だけを選ぶ（3 つ目のフォルダー Z のファイルは変えない）。「すべての種類」を選ぶと絞り込みを外す。
+    /// 「同じフォルダーの中」は、組のファイルが全部同じフォルダーにある組。
+    /// </summary>
+    [Fact]
+    public async Task Page_FolderPairsFilterTheGroups_AndKeepOneSide()
+    {
+        string In(string root, params string[] names) => _temp.Combine(["E", root, .. names]);
+        var one = Bytes(4000, 71);
+        var two = Bytes(4100, 72);
+        var three = Bytes(4200, 73);
+        var same = Bytes(4300, 74);
+        foreach (var root in new[] { "X", "Y" })
+        {
+            Write(In(root, "作品", "Disc1", "01.mp3"), one);
+            Write(In(root, "作品", "Disc2", "02.mp3"), two);
+        }
+        foreach (var root in new[] { "X", "Y", "Z" })
+            Write(In(root, "作品", "Disc1", "03.mp3"), three);
+        Write(In("Z", "a.jpg"), same);
+        Write(In("Z", "a (1).jpg"), same);
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        foreach (var root in new[] { "X", "Y", "Z" })
+            shell.AddDuplicateFolderPath(In(root));
+        shell.FindDuplicates();
+        Assert.Equal(4, shell.DuplicateGroups.Count);
+
+        var pairs = shell.DuplicateTree.Single(n => n.Header == "フォルダーの組");
+        Assert.Equal(["同じフォルダーの中", "X ⇔ Y", "X ⇔ Z", "Y ⇔ Z"], pairs.Children.Select(n => n.Header));
+        var xy = pairs.Children[1];
+        Assert.StartsWith("3 組・", xy.SubHeader);
+        Assert.Contains(In("X"), xy.ToolTip!);
+
+        shell.OpenSideNode(xy);
+
+        Assert.Equal(3, shell.DuplicateGroups.Count);
+        Assert.True(xy.IsSelected);
+        Assert.False(shell.DuplicateTree[0].IsSelected);
+        Assert.True(shell.HasDuplicatePairSides);
+        Assert.Equal("『X』を残す", shell.DuplicatePairKeepAText);
+        Assert.Equal("『Y』を残す", shell.DuplicatePairKeepBText);
+
+        await shell.KeepDuplicatePairSideCommand.ExecuteAsync("A");
+
+        var rows = shell.DuplicateGroups.SelectMany(g => g.Files).ToList();
+        Assert.Equal(7, rows.Count);
+        Assert.All(rows, r => Assert.Equal(r.File.FullPath.StartsWith(In("Y"), StringComparison.OrdinalIgnoreCase), r.IsChecked));
+        Assert.Equal("『Y』の 3 件を選びました", shell.StatusText);
+        var spanning = rows.Single(r => r.File.FullPath == In("Z", "作品", "Disc1", "03.mp3")).Group;
+        Assert.EndsWith(" ・ 決まっていない: ほかのフォルダーにもある", spanning.HeaderText);
+        Assert.All(shell.DuplicateGroups.Where(g => g != spanning), g => Assert.EndsWith(" ・ 理由: フォルダーの組", g.HeaderText));
+
+        shell.OpenSideNode(shell.DuplicateTree[0]); // 「すべての種類」
+        Assert.Equal(4, shell.DuplicateGroups.Count);
+        Assert.False(shell.HasDuplicatePairSides);
+        Assert.False(xy.IsSelected);
+
+        shell.OpenSideNode(pairs.Children[0]); // 「同じフォルダーの中」
+        Assert.Equal(["a (1).jpg", "a.jpg"], Assert.Single(shell.DuplicateGroups).Files.Select(f => f.Name).Order());
+        Assert.False(shell.HasDuplicatePairSides);
+    }
+
+    /// <summary>
+    /// 右クリック「このフォルダーを残す（ほかの場所を選ぶ）」: このフォルダーにファイルがある全部の組で、ほかのフォルダーのファイルを選ぶ。
+    /// このフォルダーにファイルのない組と、「この組は全部残す」にした組は変えない。
+    /// </summary>
+    [Fact]
+    public async Task Page_KeepThisFolderSelectsTheOtherPlaces()
+    {
+        var a = Bytes(3300, 81);
+        var b = Bytes(3400, 82);
+        var c = Bytes(3500, 83);
+        var d = Bytes(3600, 84);
+        var keepA = Write(_temp.Combine("E", "残す", "a.jpg"), a);
+        var otherA = Write(_temp.Combine("E", "写し", "a.jpg"), a);
+        Write(_temp.Combine("E", "残す", "b.jpg"), b);
+        var otherB = Write(_temp.Combine("E", "写し", "b.jpg"), b);
+        var olderB = Write(_temp.Combine("E", "写し", "古い", "b.jpg"), b);
+        var otherC = Write(_temp.Combine("E", "写し", "c.jpg"), c);
+        Write(_temp.Combine("E", "写し", "古い", "c.jpg"), c);
+        Write(_temp.Combine("E", "残す", "d.jpg"), d);
+        var otherD = Write(_temp.Combine("E", "写し", "d.jpg"), d);
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_temp.Combine("E", "残す"));
+        shell.AddDuplicateFolderPath(_temp.Combine("E", "写し"));
+        shell.FindDuplicates();
+        DuplicateFileRow Row(string file) => shell.DuplicateGroups.SelectMany(g => g.Files).Single(f => f.File.FullPath == file);
+        shell.KeepAllDuplicatesCommand.Execute(Row(otherD));
+
+        await shell.KeepDuplicateFolderCommand.ExecuteAsync(Row(keepA));
+
+        Assert.False(Row(keepA).IsChecked);
+        Assert.True(Row(otherA).IsChecked);
+        Assert.True(Row(otherB).IsChecked);
+        Assert.True(Row(olderB).IsChecked);
+        Assert.All(Row(otherC).Group.Files, f => Assert.False(f.IsChecked)); // このフォルダーにない組
+        Assert.All(Row(otherD).Group.Files, f => Assert.False(f.IsChecked)); // 全部残すにした組
+        Assert.EndsWith(" ・ 理由: フォルダーを残す", Row(keepA).Group.HeaderText);
+        Assert.EndsWith(" ・ 全部残す", Row(otherD).Group.HeaderText);
+        Assert.Equal("「残す」を残し、ほかの場所の 3 件を選びました（「全部残す」にした 1 組はそのまま）", shell.StatusText);
     }
 
     private sealed class Opener : IFileOpener

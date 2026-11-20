@@ -1235,7 +1235,12 @@
                     </Grid.ColumnDefinitions>
                     <TextBlock x:Name="Glyph" Width="22" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13"
                                Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
-                    <TextBlock x:Name="Name" Grid.Column="1" MaxWidth="170" Text="{Binding Header}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="Name" MaxWidth="170" Text="{Binding Header}" TextTrimming="CharacterEllipsis" />
+                        <!-- 2026-11-20 重複画面の段階③: 2 行目の小さい文字（フォルダーの組の「12 組・3.4 GB」） -->
+                        <TextBlock x:Name="Sub" MaxWidth="170" Margin="0,1,0,0" Text="{Binding SubHeader}" FontSize="13" Foreground="{StaticResource SubtleTextBrush}"
+                                   TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+                    </StackPanel>
                     <TextBlock Grid.Column="2" Margin="6,0,0,0" Text="{Binding CountText}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
                 </Grid>
                 <HierarchicalDataTemplate.Triggers>
@@ -1258,6 +1263,15 @@
                     <DataTrigger Binding="{Binding HasGlyph}" Value="True">
                         <Setter TargetName="Glyph" Property="Text" Value="{Binding Glyph}" />
                         <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding HasSubHeader}" Value="True">
+                        <Setter TargetName="Sub" Property="Visibility" Value="Visible" />
+                        <!-- 2 段目の行（重複の左のツリーは幅 220）。入りきらない名前は「…」で切り、ツールチップに全部 -->
+                        <Setter TargetName="Name" Property="MaxWidth" Value="136" />
+                        <Setter TargetName="Sub" Property="MaxWidth" Value="136" />
+                        <Setter TargetName="Name" Property="FontWeight" Value="Normal" />
+                        <Setter TargetName="Glyph" Property="VerticalAlignment" Value="Top" />
+                        <Setter TargetName="Glyph" Property="Margin" Value="0,2,0,0" />
                     </DataTrigger>
                     <!-- 2026-11-20: フォルダー画面でファイルをドラッグしてこの行の上にあるとき（落とすとここへ移す） -->
                     <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
@@ -1869,7 +1883,8 @@
                     <StackPanel Orientation="Horizontal" MinHeight="30">
                         <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="重複" Command="{Binding SetDuplicateKindCommand}" CommandParameter="すべて" />
                         <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
-                        <Button Style="{StaticResource CrumbButton}" Content="{Binding DuplicateKind}" Command="{Binding SetDuplicateKindCommand}" CommandParameter="{Binding DuplicateKind}" />
+                        <!-- 2026-11-20 重複画面の段階③: 左のツリーで選んだもの（種類か、フォルダーの組）。今いる場所なので押しても変わらない -->
+                        <Button Style="{StaticResource CrumbButton}" Content="{Binding DuplicateCrumbText}" />
                     </StackPanel>
                 </Border>
                 <!-- 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 設定にも同じ帯（設定 › 節） -->
@@ -3448,10 +3463,19 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate DataType="{x:Type vm:DuplicateFolderChip}">
-                                                <Border Margin="0,0,6,6" Padding="10,3,4,3" CornerRadius="10" Background="{StaticResource Surface2Brush}" ToolTip="{Binding ToolTip}">
+                                                <Border x:Name="Chip" Margin="0,0,6,6" Padding="4,3,4,3" CornerRadius="10" Background="{StaticResource Surface2Brush}" ToolTip="{Binding ToolTip}">
                                                     <StackPanel Orientation="Horizontal">
-                                                        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="12" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" Text="&#xE8B7;" />
+                                                        <!-- 2026-11-20 重複画面の段階③: 左の切り替え「残す側」（この中のファイルは自動では選ばない。保管の鍵とは別の印のピン） -->
+                                                        <Button x:Name="KeepSideToggle" Margin="0,0,6,0" Padding="6,2" Style="{StaticResource FilterButton}" Tag="{Binding IsKeepSide}"
+                                                                ToolTip="{Binding KeepSideToolTip}" AutomationProperties.Name="残す側"
+                                                                CommandParameter="{Binding Path}" Command="{Binding Data.ToggleDuplicateKeepFolderCommand, Source={StaticResource Shell}}">
+                                                            <TextBlock FontFamily="{StaticResource IconFont}" FontSize="12" Text="&#xE718;" />
+                                                        </Button>
                                                         <TextBlock MaxWidth="420" FontSize="13" VerticalAlignment="Center" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                                        <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{StaticResource BgBrush}"
+                                                                Visibility="{Binding IsKeepSide, Converter={StaticResource BoolToVisibility}}">
+                                                            <TextBlock FontSize="13" Foreground="{StaticResource Accent2Brush}" Text="残す側" />
+                                                        </Border>
                                                         <!-- 2026-11-20 重複画面の段階①: 完全バックアップの先（かその中）は探さない。チップは消さず、× で外してもらう -->
                                                         <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{StaticResource BgBrush}"
                                                                 Visibility="{Binding IsBackupTarget, Converter={StaticResource BoolToVisibility}}">
@@ -3461,6 +3485,11 @@
                                                                 CommandParameter="{Binding Path}" Command="{Binding Data.RemoveDuplicateFolderCommand, Source={StaticResource Shell}}" />
                                                     </StackPanel>
                                                 </Border>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsKeepSide}" Value="True">
+                                                        <Setter TargetName="Chip" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
@@ -3521,6 +3550,7 @@
                                     <ContextMenu Style="{StaticResource DarkContextMenu}">
                                         <MenuItem Header="上から順に当てて、残すファイルを決めます" IsEnabled="False" />
                                         <MenuItem Header="保管フォルダーのファイル（いつも）" IsCheckable="True" IsChecked="True" IsEnabled="False" />
+                                        <MenuItem Header="残す側のフォルダーの中のファイル（探すフォルダーのピン）" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding DuplicateRuleKeepSide}" />
                                         <MenuItem Header="ライブラリの中（整理対象 → 新着の整理 → ライブラリの外）" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding DuplicateRuleLibrary}" />
                                         <MenuItem Header="名前にコピーの印がないもの（「 (1)」「 - コピー」など）" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding DuplicateRuleCopyName}" />
                                         <MenuItem Header="日時が一番古いもの（更新日時 → 作成日時）" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding DuplicateRuleDate}" />
@@ -3536,6 +3566,20 @@
                                     ToolTip="選んだファイルを、残すファイルと読み比べてからごみ箱へ移す（確認の画面のあとで）" />
                         </StackPanel>
                     </Grid>
+
+                    <!-- 2026-11-20 重複画面の段階③: 左のツリーでフォルダーの組を選んでいる間だけ、どちらの側を残すかのボタン（絞った組の全部のページに効く） -->
+                    <Border x:Name="DuplicatePairBar" Margin="0,0,0,6" Padding="12,8" CornerRadius="12" Background="{StaticResource AccentSoftBrush}"
+                            Visibility="{Binding HasDuplicatePairSides, Converter={StaticResource BoolToVisibility}}">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding CanChangeDuplicateFolders}">
+                                <Button x:Name="DuplicatePairKeepA" Style="{StaticResource FilterButton}" Content="{Binding DuplicatePairKeepAText}" CommandParameter="A"
+                                        Command="{Binding KeepDuplicatePairSideCommand}" ToolTip="こちらを残し、もう片方の側のファイルを選ぶ（保管・残す側のファイルと、作品の一部は選ばない）" />
+                                <Button x:Name="DuplicatePairKeepB" Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="{Binding DuplicatePairKeepBText}" CommandParameter="B"
+                                        Command="{Binding KeepDuplicatePairSideCommand}" ToolTip="こちらを残し、もう片方の側のファイルを選ぶ（保管・残す側のファイルと、作品の一部は選ばない）" />
+                            </StackPanel>
+                            <TextBlock Margin="0,0,12,0" VerticalAlignment="Center" FontSize="13" Text="{Binding DuplicatePairText}" TextWrapping="Wrap" />
+                        </DockPanel>
+                    </Border>
                 </StackPanel>
 
                 <!-- ページ送り（下に固定） -->
@@ -3588,6 +3632,7 @@
                                                                         <Separator />
                                                                         <MenuItem Header="これだけ残す（組のほかを選ぶ）" CommandParameter="{Binding}" Command="{Binding Data.KeepOnlyDuplicateCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="この組は全部残す" CommandParameter="{Binding}" Command="{Binding Data.KeepAllDuplicatesCommand, Source={StaticResource Shell}}" />
+                                                                        <MenuItem Header="このフォルダーを残す（ほかの場所を選ぶ）" CommandParameter="{Binding}" Command="{Binding Data.KeepDuplicateFolderCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="このフォルダーの重複をすべて選ぶ" CommandParameter="{Binding}" Command="{Binding Data.SelectDuplicateFolderCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="このフォルダーの選択を外す" CommandParameter="{Binding}" Command="{Binding Data.UnselectDuplicateFolderCommand, Source={StaticResource Shell}}" />
                                                                         <Separator />
@@ -3619,6 +3664,11 @@
                                                                         </Border>
                                                                         <Border x:Name="RecycleBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource DangerBrush}" Visibility="Collapsed">
                                                                             <TextBlock FontSize="12" Foreground="White" Text="ごみ箱へ" />
+                                                                        </Border>
+                                                                        <!-- 2026-11-20 重複画面の段階③: 残す側のフォルダーの中（まとめては選ばない）。ごみ箱へ・保管の札とは重ならず、「残す」より先に出す -->
+                                                                        <Border x:Name="KeepSideBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource Accent2Brush}"
+                                                                                Visibility="{Binding ShowKeepSideBadge, Converter={StaticResource BoolToVisibility}}" ToolTip="残す側のフォルダーのファイル（自動・まとめては選びません）">
+                                                                            <TextBlock FontSize="12" Foreground="Black" Text="残す側" />
                                                                         </Border>
                                                                         <!-- 2026-11-20 重複画面の段階②: 組のほかのファイルを選んでいて、自分は選んでいない（残る）。ごみ箱へ・保管の札とは重ならない -->
                                                                         <Border x:Name="KeepBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource SuccessBrush}"

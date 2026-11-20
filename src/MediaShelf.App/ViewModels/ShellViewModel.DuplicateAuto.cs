@@ -23,12 +23,12 @@ public partial class ShellViewModel
         ShowDuplicates();
     }
 
-    /// <summary>操作の帯の「すべて N」「決まっていない N」「決まった N」（今の種類の絞り込みの中の数）。</summary>
+    /// <summary>操作の帯の「すべて N」「決まっていない N」「決まった N」（今の左のツリーの絞り込み（種類・フォルダーの組）の中の数）。</summary>
     public IReadOnlyList<DuplicateKindOption> DuplicateDecisionOptions
     {
         get
         {
-            var rows = DuplicateKindRows().ToList();
+            var rows = DuplicateFilteredRows().ToList();
             var decided = rows.Count(g => g.IsDecided);
             return
             [
@@ -53,6 +53,10 @@ public partial class ShellViewModel
 
     // ---- 規則（有効・無効は設定に覚える。保管はいつも有効） ----
 
+    /// <summary>規則 2: 残す側のフォルダーの中のファイルを残す（2026-11-20 重複画面の段階③）。外しても、残す側のファイルは自動では選ばない。</summary>
+    [ObservableProperty]
+    public partial bool DuplicateRuleKeepSide { get; set; } = true;
+
     /// <summary>規則 3: ライブラリの中のファイルを残す（整理対象 → 新着の整理 → ライブラリの外。この順番は 2026-11-20 利用者が決めた）。</summary>
     [ObservableProperty]
     public partial bool DuplicateRuleLibrary { get; set; } = true;
@@ -65,18 +69,23 @@ public partial class ShellViewModel
     [ObservableProperty]
     public partial bool DuplicateRuleDate { get; set; } = true;
 
+    partial void OnDuplicateRuleKeepSideChanged(bool value) => SaveSettings();
+
     partial void OnDuplicateRuleLibraryChanged(bool value) => SaveSettings();
 
     partial void OnDuplicateRuleCopyNameChanged(bool value) => SaveSettings();
 
     partial void OnDuplicateRuleDateChanged(bool value) => SaveSettings();
 
-    private DuplicateRuleSet DuplicateRulesNow => new(DuplicateRuleLibrary, DuplicateRuleCopyName, DuplicateRuleDate);
+    private DuplicateRuleSet DuplicateRulesNow =>
+        new(KeepSide: DuplicateRuleKeepSide, Library: DuplicateRuleLibrary, CopyName: DuplicateRuleCopyName, Date: DuplicateRuleDate);
 
     /// <summary>設定ファイルに書く外した規則の名前（全部有効なら null）。</summary>
     private List<string>? DuplicateRulesOff()
     {
         List<string> off = [];
+        if (!DuplicateRuleKeepSide)
+            off.Add("keep-side");
         if (!DuplicateRuleLibrary)
             off.Add("library");
         if (!DuplicateRuleCopyName)
@@ -88,19 +97,23 @@ public partial class ShellViewModel
 
     private void LoadDuplicateRules(IReadOnlyCollection<string>? off)
     {
+        DuplicateRuleKeepSide = off?.Contains("keep-side") != true;
         DuplicateRuleLibrary = off?.Contains("library") != true;
         DuplicateRuleCopyName = off?.Contains("copy-name") != true;
         DuplicateRuleDate = off?.Contains("date") != true;
     }
 
-    /// <summary>自動で選んでいる間（作品とのつながりを読む間）は、行の選び・探し直し・フォルダーの変更をさせない。</summary>
+    /// <summary>
+    /// 自動で選んでいる間・まとめて選んでいる間（作品とのつながりを読む間。2026-11-20 段階③からフォルダーでまとめて選ぶ操作も）は、
+    /// 行の選び・探し直し・フォルダーの変更をさせない。
+    /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanChangeDuplicateFolders), nameof(CanFindDuplicates))]
     public partial bool IsAutoSelectingDuplicates { get; private set; }
 
     /// <summary>
     /// 「この順で選ぶ」: 今の絞り込み（種類・決まっていない／決まった）に入っている全部のページの組へ、規則をまとめて当てる。手で選んだ組は飛ばし、
-    /// 前に自動で選んだ組は選び直す。候補から外れたファイルを選び（決まっていない組でも、外れたものは選ぶ。保管は選ばない）、そのあと
+    /// 前に自動で選んだ組は選び直す。候補から外れたファイルを選び（決まっていない組でも、外れたものは選ぶ。保管・残す側は選ばない）、そのあと
     /// 安全の確かめ（作品ごと消えて手で付けた情報が消えるもの・作品の一部だけが外れるもの）を通す。作品とのつながりは画面のスレッドの外で DB から 1 回で読む。
     /// 終わったら状態の行に「412 組で決まりました・88 組は決まっていません（同じ日時 60・作品の一部 20・手で付けた情報 8）」のように出す。
     /// </summary>
@@ -118,41 +131,30 @@ public partial class ShellViewModel
             return;
         }
         var rules = DuplicateRulesNow;
-        var choices = targets.Select(g => (Group: g, Choice: DuplicateRules.Decide([.. g.Files.Select(f => f.File)], rules))).ToList();
+        var keepSide = _duplicateRows.SelectMany(g => g.Files).Where(f => f.IsKeepSide).Select(f => f.File).ToHashSet();
+        var choices = targets.Select(g => (Group: g, Choice: DuplicateRules.Decide([.. g.Files.Select(f => f.File)], rules, keepSide.Contains))).ToList();
         var picks = choices
             .SelectMany(c => c.Group.Files
-                .Where(f => !f.IsKept && !c.Choice.Keep.Contains(f.File))
+                .Where(f => !f.IsKept && !f.IsKeepSide && !c.Choice.Keep.Contains(f.File))
                 .Select(f => (f.File, Group: (IReadOnlyList<DuplicateFile>)[.. c.Group.Files.Select(x => x.File)])))
             .ToList();
         var targetSet = targets.ToHashSet();
         var otherSelected = _duplicateRows.Where(g => !targetSet.Contains(g)).SelectMany(g => g.Files).Where(f => f.IsChecked).Select(f => f.File.FullPath).ToList();
 
-        IsAutoSelectingDuplicates = true;
-        IReadOnlyDictionary<string, string> rejected;
-        try
-        {
-            var paths = targets.SelectMany(g => g.Files).Select(f => f.File.FullPath).Concat(otherSelected).ToList();
-            var links = await Task.Run(() => _library.ReadDuplicateWorkLinks(paths));
-            rejected = DuplicateRules.Unsafe(picks, otherSelected, links);
-        }
-        catch (Microsoft.Data.Sqlite.SqliteException ex)
-        {
-            // 作品が作品ごと消えるかを確かめられないときは選ばない
-            StatusText = $"作品とのつながりを読めなかったので、選んでいません: {ex.Message}";
+        // 作品が作品ごと消えるかを確かめられないときは選ばない（状態の行に出る）
+        if (await CheckDuplicatePicksAsync(picks, otherSelected) is not { } rejected)
             return;
-        }
-        finally
-        {
-            IsAutoSelectingDuplicates = false;
-        }
 
         var selected = 0;
         foreach (var (group, choice) in choices)
         {
             string? unsafeReason = null;
+            var keepSideLeft = false;
             foreach (var file in group.Files)
             {
-                var pick = !file.IsKept && !choice.Keep.Contains(file.File);
+                var wanted = !file.IsKept && !choice.Keep.Contains(file.File);
+                var pick = wanted && !file.IsKeepSide; // 残す側のファイルは、まとめては選ばない（規則 2 を外していても）
+                keepSideLeft |= wanted && file.IsKeepSide;
                 if (pick && rejected.TryGetValue(file.File.FullPath, out var reason))
                 {
                     // 手で付けた情報が消えるほうを先に知らせる
@@ -163,11 +165,10 @@ public partial class ShellViewModel
                     selected++;
                 file.SetChecked(pick);
             }
-            // 安全の確かめで選びを外した組は、ふつうは決まっていない組になり、その訳を出す。残す候補が保管のファイルだけで、外したファイルが
-            // 1 件なら選べるものが残らないので決まった組のまま（理由は規則と確かめの両方。「保管・作品の一部」）
-            var reasonText = unsafeReason is null ? choice.Reason
-                : group.Files.Count(f => !f.IsChecked && !f.IsKept) <= 1 ? $"{choice.Reason}・{unsafeReason}" : unsafeReason;
-            group.SetDecision(DuplicateDecision.Auto, reasonText);
+            // 安全の確かめで選びを外した組（残す側で選ばなかった組も）は、ふつうは決まっていない組になり、その訳を出す。残す候補が保管のファイルだけで、
+            // 外したファイルが 1 件なら選べるものが残らないので決まった組のまま（理由は規則と確かめの両方。「保管・作品の一部」）
+            var skipped = unsafeReason ?? (keepSideLeft ? DuplicateRules.KeepSideReason : null);
+            group.SetDecision(DuplicateDecision.Auto, DecisionReason(group.IsDecidedBySelection, choice.Reason, skipped));
             group.MoveKeptFirst();
         }
         // まとめて決めたので、「決まっていない」で絞っているときは決まった組をすぐ外す（1 組ずつ決めたときと違い、押し間違えるおそれがない）

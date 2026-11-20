@@ -1,4 +1,6 @@
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -6,6 +8,7 @@ namespace MediaShelf.App.ViewModels;
 // フォルダー・タグ別・メディア別・作者別と同じ見た目（SideTreeNode・帯）。
 // バックアップ: 今の状態・途中で止まった操作・完全バックアップ（組ごと）・中身が合わないファイル。選ぶとその節まで送る。
 // 重複: 「重複」の下に種類（すべて・画像・動画…。数つき）。選ぶとその種類に絞る。
+//       2026-11-20 重複画面の段階③: 同じ階層に「フォルダーの組」（子に組み合わせ）。選ぶとその組み合わせの組に絞る。
 public sealed partial class ShellViewModel
 {
     // 2026-11-14 ユーザー指摘（見出し・帯・ツリーに「バックアップ」が 3 回並ぶ）: 今の状態の節は「今の状態」と呼ぶ
@@ -99,13 +102,13 @@ public sealed partial class ShellViewModel
     private IReadOnlyList<SideTreeNode>? _duplicateTree;
     private string _duplicateTreeKey = "";
 
-    /// <summary>重複の左のツリー（「重複」の下に種類。探す前は「重複」だけ）。</summary>
+    /// <summary>重複の左のツリー（「すべての種類」の下に種類、「フォルダーの組」の下に組み合わせ。探す前は「すべての種類」だけ）。</summary>
     public IReadOnlyList<SideTreeNode> DuplicateTree => _duplicateTree ??= BuildDuplicateTree();
 
-    /// <summary>組・種類の数が変わったら作り直し、種類を変えただけなら選んだ印だけ付け替える。</summary>
+    /// <summary>組・種類の数（とフォルダーの組み合わせ）が変わったら作り直し、絞り込みを変えただけなら選んだ印だけ付け替える。</summary>
     private void RaiseDuplicateTree()
     {
-        var key = HasDuplicateResult ? string.Join("|", DuplicateKindOptions.Select(o => $"{o.Label}:{o.Count}")) : "";
+        var key = HasDuplicateResult ? string.Join("|", DuplicateKindOptions.Select(o => $"{o.Label}:{o.Count}")) + $"|pairs:{_duplicatePairsVersion}" : "";
         if (_duplicateTree is null || key != _duplicateTreeKey)
         {
             _duplicateTreeKey = key;
@@ -113,13 +116,21 @@ public sealed partial class ShellViewModel
             OnPropertyChanged(nameof(DuplicateTree));
         }
         else
+            MarkDuplicateTree(_duplicateTree);
+    }
+
+    /// <summary>今の絞り込みの行に選んだ印を付ける（ツリーで選べるのは 1 つだけ: フォルダーの組を選んでいる間は種類に印を付けない）。</summary>
+    private void MarkDuplicateTree(IEnumerable<SideTreeNode> nodes)
+    {
+        foreach (var node in nodes)
         {
-            foreach (var hub in _duplicateTree)
+            node.IsSelected = node.Key switch
             {
-                hub.IsSelected = DuplicateKind == "すべて";
-                foreach (var child in hub.Children)
-                    child.IsSelected = child.Key == DuplicateKind;
-            }
+                DuplicatesHubLabel => DuplicateKind == "すべて" && _duplicatePairKey is null,
+                { } key when key.StartsWith(DuplicateFolderPairs.Prefix, StringComparison.Ordinal) => key == _duplicatePairKey,
+                var key => _duplicatePairKey is null && key == DuplicateKind,
+            };
+            MarkDuplicateTree(node.Children);
         }
     }
 
@@ -134,13 +145,45 @@ public sealed partial class ShellViewModel
                 foreach (var option in DuplicateKindOptions.Where(o => o.Label != "すべて"))
                     hub.Children.Add(new SideTreeNode(SideNodeKind.Group, option.Label, option.Label, option.Count, toolTip: $"{option.Label}の重複だけを出す")
                     {
-                        IsSelected = option.IsSelected,
                         Glyph = option.Label switch { "画像" => "", "動画" => "", "音声" => "", _ => "" },
                     });
             }
-            hub.IsSelected = DuplicateKind == "すべて";
-            return [hub];
+            List<SideTreeNode> roots = [hub];
+            if (HasDuplicateResult && _duplicateRows.Count > 0)
+                roots.Add(BuildDuplicatePairNode());
+            MarkDuplicateTree(roots);
+            return roots;
         }
+    }
+
+    /// <summary>
+    /// 「フォルダーの組」（2026-11-20 重複画面の段階③）: 子に「同じフォルダーの中」と、大きい順に 30 の組み合わせ（「A ⇔ B」と「N 組・X GB」）、
+    /// 残りは「ほか N 組み合わせ」として数だけ。
+    /// </summary>
+    private SideTreeNode BuildDuplicatePairNode()
+    {
+        var index = DuplicatePairIndex;
+        var node = new SideTreeNode(SideNodeKind.Group, "フォルダーの組", DuplicateFolderPairs.AllKey, index.Pairs.Count,
+            toolTip: $"重複のあるフォルダーの組み合わせ {index.Pairs.Count:N0}（大きい順）。選ぶと、その両方にファイルがある組だけを出します")
+        { IsExpanded = true, Glyph = "" };
+        if (index.SameFolderGroups > 0)
+            node.Children.Add(new SideTreeNode(SideNodeKind.Group, "同じフォルダーの中", DuplicateFolderPairs.SameFolderKey,
+                toolTip: "組のファイルが全部同じフォルダーにある組（「自動で選ぶ」の名前と日時の規則で決めます）")
+            {
+                Glyph = "",
+                SubHeader = $"{index.SameFolderGroups:N0} 組・{MoveExecutor.FormatBytes(index.SameFolderSize)}",
+            });
+        foreach (var pair in index.Pairs.Take(MaxDuplicatePairs))
+            node.Children.Add(new SideTreeNode(SideNodeKind.Group, DuplicatePairHeader(pair), pair.Key, toolTip: DuplicatePairToolTip(pair))
+            {
+                Glyph = "",
+                SubHeader = $"{pair.Groups:N0} 組・{MoveExecutor.FormatBytes(pair.Size)}",
+            });
+        if (index.Pairs.Count > MaxDuplicatePairs)
+            node.Children.Add(new SideTreeNode(SideNodeKind.Group, $"ほか {index.Pairs.Count - MaxDuplicatePairs:N0} 組み合わせ", DuplicateFolderPairs.MoreKey,
+                toolTip: $"大きい順に {MaxDuplicatePairs} の組み合わせだけを出しています")
+            { Glyph = "" });
+        return node;
     }
 
 
@@ -154,7 +197,10 @@ public sealed partial class ShellViewModel
         }
         if (IsDuplicatesPage && node.Key is { } kind)
         {
-            SetDuplicateKind(kind == DuplicatesHubLabel ? "すべて" : kind);
+            if (kind.StartsWith(DuplicateFolderPairs.Prefix, StringComparison.Ordinal))
+                SetDuplicatePair(kind); // 2026-11-20 段階③: フォルダーの組
+            else
+                SetDuplicateKind(kind == DuplicatesHubLabel ? "すべて" : kind);
             return true;
         }
         return false;

@@ -372,9 +372,21 @@ public static class SnapshotScenario
                     }
                     foreach (var root in library.GetRoots().Where(r => r.CurrentPath is not null))
                         shell.AddDuplicateFolderPath(root.CurrentPath!);
+                    if (options.Dialog is "duplicates-pair" or "duplicates-keep-side" && library.GetRoots().FirstOrDefault(r => r.CurrentPath is not null) is { } pictures)
+                    {
+                        // 2026-11-20 重複画面の段階③: 撮ったままのフォルダーを探すフォルダーに足して残す側にした状態（自動で選ぶとき先に残す）
+                        var camera = Path.GetFullPath(Path.Combine(pictures.CurrentPath!, "60_picture", "@camera"));
+                        shell.AddDuplicateFolderPath(camera);
+                        shell.ToggleDuplicateKeepFolderCommand.Execute(camera);
+                    }
                     shell.FindDuplicates();
                     // 2026-11-20 重複画面の段階②: 「自動で選ぶ」を押した状態（「残す」の札・決め方の理由・決まっていない組の数）。前はスマホの写しのフォルダーを選んだ状態
                     Wait(shell.AutoSelectDuplicatesAsync());
+                    // 同じ日の段階③: 左のツリーで一番大きいフォルダーの組を選んだ状態（帯の「『A』を残す」「『B』を残す」）
+                    if (options.Dialog == "duplicates-pair"
+                        && shell.DuplicateTree.FirstOrDefault(n => n.Key == DuplicateFolderPairs.AllKey) is { } pairs
+                        && pairs.Children.FirstOrDefault(n => n.Key is { } key && key != DuplicateFolderPairs.SameFolderKey) is { } first)
+                        shell.OpenSideNode(first);
                     shell.LoadDuplicateThumbnails();
                     if (options.Preview)
                         shell.ShowFindingForSnapshot(); // v1.12.0: -Preview は探している途中（手順・割合・残り時間）
