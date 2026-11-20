@@ -13,12 +13,13 @@ namespace MediaShelf.App.ViewModels;
 /// <summary>入れる先の項目の種類（v0.81.0）。</summary>
 public enum DestinationKind
 {
-    /// <summary>フォルダー（メニューを開くと「ここに入れる」「新しいフォルダーを作って入れる…」と中のフォルダー）。</summary>
+    /// <summary>
+    /// フォルダー（メニューを開くと「ここに入れる」と中のフォルダー）。中にフォルダーがないとわかったフォルダー（いちばん下）は、
+    /// 下の段を出さず、押すとすぐそこへ移す（<see cref="MoveDestination.IsLeaf"/>。2026-11-20）。
+    /// </summary>
     Folder,
     /// <summary>「ここに入れる」（押すとそのフォルダーへ移す）。</summary>
     Here,
-    /// <summary>「新しいフォルダーを作って入れる…」（名前を聞いて、そのフォルダーの中に作って移す）。</summary>
-    NewFolder,
     /// <summary>読み込み中の目印（押せない）。</summary>
     Placeholder,
     /// <summary>メディアのまとまり（「動画 ▾」。中はそのメディアのフォルダー）。</summary>
@@ -30,14 +31,25 @@ public enum DestinationKind
 }
 
 /// <summary>
-/// 「入れる先」の 1 つ（v0.79.0。v0.81.0 でメディアごとのまとまり・最近使った先・探した先・新しいフォルダーを足した）。
+/// 「入れる先」の 1 つ（v0.79.0。v0.81.0 でメディアごとのまとまり・最近使った先・探した先を足した）。
 /// フォルダーの項目は、メニューを開いたときに中のフォルダーを裏で読む（UI スレッドでフォルダーを読まない）。
-/// 押せるのは IsAction の項目（ここに入れる・新しいフォルダー・最近・探した先）だけ。
+/// 押せるのは IsAction の項目（ここに入れる・いちばん下のフォルダー・最近・探した先）だけ。
+/// 2026-11-20（ユーザー希望「入れる先で新しいフォルダを追加はなくていい。最下層のフォルダをタップしたら、自動でそこに入れるようにしたい」）:
+/// 「新しいフォルダーを作って入れる…」をなくした。中のフォルダーを読んだら、そのそれぞれにさらに中のフォルダーがあるかも裏で確かめ、
+/// ないもの（いちばん下）は下の段を出さずに、押すとすぐそこへ移す項目にする（メディアのまとまりは、開いたときにその対象フォルダーを確かめる）。
 /// </summary>
 public sealed partial class MoveDestination : ObservableObject
 {
+    /// <summary>中のフォルダーを読むときに、続けて「いちばん下か」を確かめる時間（ここまでに確かめたものは、出したときから押せる）。</summary>
+    private static readonly TimeSpan LeafCheckBeforeShowing = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>残りを確かめるときに、一度に裏で読むフォルダーの数（確かめたものから順に押せるようにする）。</summary>
+    private const int LeafCheckBatch = 32;
+
     private readonly Func<string, string?>? _fullPathOf;
     private Task? _loading;
+    private bool _leaf;
+    private int _version; // 中の項目を作り直すたびに増やす（古い項目を確かめた結果は捨てる）
 
     private MoveDestination(DestinationKind kind, string header, string rootId, string relativePath, string folderText, string pathText,
         ICommand command, Func<string, string?>? fullPathOf)
@@ -51,11 +63,7 @@ public sealed partial class MoveDestination : ObservableObject
         Command = command;
         _fullPathOf = fullPathOf;
         if (kind == DestinationKind.Folder)
-        {
-            Children.Add(Here());
-            Children.Add(NewFolderItem());
-            Children.Add(Make(DestinationKind.Placeholder, "読み込み中…"));
-        }
+            ResetChildren();
     }
 
     /// <summary>一番上の入れる先（メディアの対象フォルダー）。fullPathOf はルートからの相対パスを今のフルパスにする（つながっていなければ null）。</summary>
@@ -88,18 +96,16 @@ public sealed partial class MoveDestination : ObservableObject
 
     partial void OnIsExpandedChanged(bool value)
     {
-        if (value)
+        // まとまりは作ったときから開いておくので、ここでは中を確かめない（入れる先を作り直すたびにドライブを読まない）
+        if (value && Kind == DestinationKind.Folder)
             _ = EnsureLoadedAsync();
     }
 
     /// <summary>ツリーに出す名前（一番上のフォルダーは「メディア: 」を付けない。まとまりの下に出すので）。</summary>
     public string TreeHeader => Kind == DestinationKind.Folder && Header.IndexOf(": ", StringComparison.Ordinal) is > 0 and var i ? Header[(i + 2)..] : Header;
 
-    /// <summary>ツリーに出す項目（フォルダー・まとまり・読み込み中）。「ここに入れる」「新しいフォルダー…」はツリーでは右クリックに出す。</summary>
+    /// <summary>ツリーに出す項目（フォルダー・まとまり・読み込み中）。「ここに入れる」はツリーでは右クリックに出す。</summary>
     public bool IsTreeNode => Kind is DestinationKind.Folder or DestinationKind.Group or DestinationKind.Placeholder;
-
-    /// <summary>このフォルダーの「新しいフォルダーを作って入れる…」（ツリーの右クリック）。</summary>
-    public MoveDestination? NewFolderEntry => Children.FirstOrDefault(c => c.IsNewFolder);
 
     /// <summary>メニュー・ボタンに出す名前。</summary>
     public string Header { get; }
@@ -123,19 +129,20 @@ public sealed partial class MoveDestination : ObservableObject
 
     public bool IsHere => Kind == DestinationKind.Here;
 
-    public bool IsNewFolder => Kind == DestinationKind.NewFolder;
-
     public bool IsPlaceholder => Kind == DestinationKind.Placeholder;
 
+    /// <summary>中にフォルダーがないとわかったフォルダー（いちばん下）。下の段を出さず、押すとすぐそこへ移す（2026-11-20）。</summary>
+    public bool IsLeaf => _leaf;
+
     /// <summary>押すと移す項目（メニューで Command を付ける）。</summary>
-    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.NewFolder or DestinationKind.Recent or DestinationKind.Found;
+    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.Recent or DestinationKind.Found || _leaf;
 
     public bool IsEnabled => !IsPlaceholder;
 
     /// <summary>移す先になれる（押せる項目と、フォルダーそのもの）。まとまり・読み込み中は移す先にならない。</summary>
     public bool CanMoveHere => IsAction || Kind == DestinationKind.Folder;
 
-    /// <summary>メニューの中身（フォルダー: 「ここに入れる」「新しいフォルダー…」と中のフォルダー。まとまり: フォルダー）。</summary>
+    /// <summary>メニューの中身（フォルダー: 「ここに入れる」と中のフォルダー。いちばん下のフォルダーは空。まとまり: フォルダー）。</summary>
     public ObservableCollection<MoveDestination> Children { get; } = [];
 
     private MoveDestination Make(DestinationKind kind, string header) =>
@@ -143,15 +150,31 @@ public sealed partial class MoveDestination : ObservableObject
 
     private MoveDestination Here() => Make(DestinationKind.Here, "ここに入れる");
 
-    private MoveDestination NewFolderItem() => Make(DestinationKind.NewFolder, "新しいフォルダーを作って入れる…");
+    /// <summary>開く前の中身（「ここに入れる」と「読み込み中…」）。</summary>
+    private void ResetChildren()
+    {
+        Children.Clear();
+        Children.Add(Here());
+        Children.Add(Make(DestinationKind.Placeholder, "読み込み中…"));
+    }
 
-    /// <summary>中のフォルダーを裏で読んで、メニューに足す（一度だけ）。隠し・システム・リンクのフォルダーは出さない。</summary>
-    public Task EnsureLoadedAsync() => _loading ??= LoadAsync();
+    /// <summary>
+    /// 中のフォルダーを裏で読んで、メニューに足す（一度だけ）。隠し・システム・リンクのフォルダーは出さない。
+    /// まとまりは、中のフォルダー（メディアの対象フォルダー）がいちばん下かを確かめる（開くたび）。いちばん下のフォルダーは読むものがない。
+    /// </summary>
+    public Task EnsureLoadedAsync()
+    {
+        if (Kind == DestinationKind.Group)
+            return _loading is { IsCompleted: false } running ? running : _loading = CheckLeavesAsync([.. Children]);
+        if (_leaf)
+            return Task.CompletedTask;
+        return _loading ??= LoadAsync();
+    }
 
-    /// <summary>読んだ中のフォルダーを忘れる（v1.4.2: 移したあと。次にメニューを開いたときに読み直す）。</summary>
+    /// <summary>読んだ中のフォルダーを忘れる（v1.4.2: 移したあと。次にメニューを開いたときに読み直す）。いちばん下のフォルダーはそのまま。</summary>
     public void Forget()
     {
-        if (Kind != DestinationKind.Folder || _loading is null)
+        if (Kind != DestinationKind.Folder || _leaf || _loading is null)
             return;
         if (IsExpanded)
         {
@@ -159,23 +182,35 @@ public sealed partial class MoveDestination : ObservableObject
             return;
         }
         _loading = null;
-        Children.Clear();
-        Children.Add(Here());
-        Children.Add(NewFolderItem());
-        Children.Add(Make(DestinationKind.Placeholder, "読み込み中…"));
+        _version++;
+        ResetChildren();
     }
 
     private async Task LoadAsync()
     {
         if (Kind != DestinationKind.Folder)
             return;
+        var version = ++_version;
         var full = _fullPathOf?.Invoke(RelativePath);
-        var names = full is null ? [] : await Task.Run(() => ListFolders(full));
+        var read = full is null ? FolderRead.None : await Task.Run(() => ReadFolder(full));
+        if (version != _version)
+            return; // 読んでいる間に忘れた・読み直した
         Children.Clear();
         Children.Add(Here());
-        Children.Add(NewFolderItem());
-        foreach (var name in names)
-            Children.Add(SubFolder(name));
+        var unknown = new List<MoveDestination>();
+        for (var i = 0; i < read.Names.Count; i++)
+        {
+            var sub = SubFolder(read.Names[i]);
+            Children.Add(sub);
+            if (read.Leaves[i] is { } leaf)
+                sub.ApplyLeafCheck(leaf);
+            else
+                unknown.Add(sub);
+        }
+        // ツリーで開いたら中にフォルダーがなかった: 開くしるしを消す（メニューでは開いた段を消さないよう、そのまま「ここに入れる」を出す）
+        if (full is not null && read.Names.Count == 0 && IsExpanded)
+            BecomeLeaf();
+        await CheckLeavesAsync(unknown);
     }
 
     /// <summary>中のフォルダー name の項目。</summary>
@@ -186,27 +221,118 @@ public sealed partial class MoveDestination : ObservableObject
             PathText + " › " + name, Command, _fullPathOf);
     }
 
-    /// <summary>中のフォルダーを読み直す。残っているフォルダーは同じ項目を使い（開いたまま）、その中も読み直す。</summary>
+    /// <summary>中のフォルダーを読み直す（ツリーで開いているとき）。残っているフォルダーは同じ項目を使い（開いたまま）、その中も読み直す。</summary>
     private async Task ReloadInPlaceAsync()
     {
+        var version = ++_version;
         var full = _fullPathOf?.Invoke(RelativePath);
-        var names = full is null ? [] : await Task.Run(() => ListFolders(full));
+        var read = full is null ? FolderRead.None : await Task.Run(() => ReadFolder(full));
+        if (version != _version)
+            return;
         var old = Children.Where(c => c.Kind == DestinationKind.Folder)
             .DistinctBy(c => c.Header, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(c => c.Header, StringComparer.OrdinalIgnoreCase);
         Children.Clear();
         Children.Add(Here());
-        Children.Add(NewFolderItem());
-        foreach (var name in names)
+        var unknown = new List<MoveDestination>();
+        for (var i = 0; i < read.Names.Count; i++)
         {
-            if (old.TryGetValue(name, out var keep))
+            if (old.TryGetValue(read.Names[i], out var child))
             {
-                Children.Add(keep);
-                keep.Forget();
-                continue;
+                Children.Add(child);
+                child.Forget(); // 開いたままなら、その中も読み直す
             }
-            Children.Add(SubFolder(name));
+            else
+            {
+                child = SubFolder(read.Names[i]);
+                Children.Add(child);
+            }
+            if (read.Leaves[i] is { } leaf)
+                child.ApplyLeafCheck(leaf);
+            else
+                unknown.Add(child);
         }
+        if (full is not null && read.Names.Count == 0)
+            BecomeLeaf();
+        await CheckLeavesAsync(unknown);
+    }
+
+    /// <summary>
+    /// folders のうち、中にフォルダーがないもの（いちばん下）を裏で確かめて、押すとすぐ移す項目にする（2026-11-20）。
+    /// 確かめたものから順に変える。開いて中を読んだフォルダーは変えない（開いている下の段を消さない）。
+    /// </summary>
+    private async Task CheckLeavesAsync(IReadOnlyList<MoveDestination> folders)
+    {
+        var version = _version;
+        for (var start = 0; start < folders.Count; start += LeafCheckBatch)
+        {
+            var batch = folders.Skip(start).Take(LeafCheckBatch)
+                .Select(f => (Folder: f, Full: f.Kind == DestinationKind.Folder ? f._fullPathOf?.Invoke(f.RelativePath) : null))
+                .Where(b => b.Full is not null)
+                .ToList();
+            if (batch.Count == 0)
+                continue;
+            var leaves = await Task.Run(() => batch.Select(b => !HasFolders(b.Full!)).ToList());
+            if (version != _version)
+                return; // 中を読み直した（この項目はもう出していない）
+            for (var i = 0; i < batch.Count; i++)
+                batch[i].Folder.ApplyLeafCheck(leaves[i]);
+        }
+    }
+
+    /// <summary>確かめた結果を当てる（leaf: 中にフォルダーがない）。開いて中を読んだフォルダーはそのまま。</summary>
+    private void ApplyLeafCheck(bool leaf)
+    {
+        if (Kind != DestinationKind.Folder || (!_leaf && _loading is not null))
+            return;
+        if (leaf)
+            BecomeLeaf();
+        else
+            BecomeFolder();
+    }
+
+    /// <summary>いちばん下のフォルダーにする: 下の段を出さず、押すとすぐ移す。</summary>
+    private void BecomeLeaf()
+    {
+        if (_leaf)
+            return;
+        _leaf = true;
+        _version++;
+        Children.Clear();
+        OnPropertyChanged(nameof(IsLeaf));
+        OnPropertyChanged(nameof(IsAction));
+    }
+
+    /// <summary>中にフォルダーができた: 開くフォルダーに戻す（ツリーで開いていれば中を読む）。</summary>
+    private void BecomeFolder()
+    {
+        if (!_leaf)
+            return;
+        _leaf = false;
+        _loading = null;
+        _version++;
+        ResetChildren();
+        OnPropertyChanged(nameof(IsLeaf));
+        OnPropertyChanged(nameof(IsAction));
+        if (IsExpanded)
+            _ = EnsureLoadedAsync();
+    }
+
+    /// <summary>読んだ中のフォルダーの名前と、それぞれがいちばん下か（時間内に確かめられなかったものは null）。</summary>
+    private readonly record struct FolderRead(IReadOnlyList<string> Names, bool?[] Leaves)
+    {
+        public static FolderRead None => new([], []);
+    }
+
+    /// <summary>中のフォルダーを読み、はじめのほうから時間の許すかぎり「いちばん下か」も確かめる（裏のスレッドで呼ぶ）。</summary>
+    private static FolderRead ReadFolder(string full)
+    {
+        var names = ListFolders(full);
+        var leaves = new bool?[names.Count];
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < names.Count && watch.Elapsed < LeafCheckBeforeShowing; i++)
+            leaves[i] = !HasFolders(Path.Combine(full, names[i]));
+        return new FolderRead(names, leaves);
     }
 
     internal static IReadOnlyList<string> ListFolders(string path)
@@ -214,7 +340,7 @@ public sealed partial class MoveDestination : ObservableObject
         try
         {
             return new DirectoryInfo(path).EnumerateDirectories()
-                .Where(d => (d.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) == 0)
+                .Where(IsListed)
                 .Select(d => d.Name)
                 .Order(NaturalStringComparer.Instance)
                 .ToList();
@@ -224,11 +350,29 @@ public sealed partial class MoveDestination : ObservableObject
             return [];
         }
     }
+
+    /// <summary>中に（隠し・システム・リンクでない）フォルダーがあるか。読めなければない（いちばん下）とする（読めないフォルダーは中も出せないので）。</summary>
+    internal static bool HasFolders(string path)
+    {
+        try
+        {
+            return new DirectoryInfo(path).EnumerateDirectories().Any(IsListed);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>入れる先に出すフォルダー（隠し・システム・リンクは出さない）。</summary>
+    private static bool IsListed(DirectoryInfo folder) =>
+        (folder.Attributes & (FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint)) == 0;
 }
 
 // 受信箱の「入れる先」（v0.79.0。2026-11-06 ユーザー決定）: メディアに登録したフォルダー（とその中のフォルダー）を選ぶと、確認なしですぐ移す。番号のキーは付けない。
 // v0.81.0（2026-11-06 ユーザー回答）: 帯はメディアごとの「動画 ▾」にまとめ、最近使った先を先頭に出し、名前で探せるようにし、
 // 「新しいフォルダーを作って入れる…」を足した。移し方は前と同じ（上書きしない・別ドライブはコピーして SHA-256 で照合してから元を消す・ジャーナル。§5.11）。
+// 2026-11-20（ユーザー希望）: 「新しいフォルダーを作って入れる…」はなくし、いちばん下のフォルダーは押すとすぐ移すようにした（MoveDestination.IsLeaf）。
 public sealed partial class ShellViewModel
 {
     /// <summary>最近使った入れる先の数。</summary>
@@ -523,9 +667,6 @@ public sealed partial class ShellViewModel
         var targets = ActionTargets;
         if (destination is null || !destination.CanMoveHere || targets.Count == 0)
             return;
-        string? newFolder = null;
-        if (destination.IsNewFolder && (newFolder = AskNewFolder(destination)) is null)
-            return;
         var free = ClaimViewedTargets(targets);
         if (free.Count == 0)
             return;
@@ -544,21 +685,13 @@ public sealed partial class ShellViewModel
             StatusText = blocked.First(b => b is not null)!;
             return;
         }
-        await ChangeViewedAsync(movable, settle => MoveTargetsAsync(free, destination, newFolder, settle));
+        await ChangeViewedAsync(movable, settle => MoveTargetsAsync(free, destination, settle));
         RebindViewedRows();
     }
 
-    /// <summary>「新しいフォルダーを作って入れる…」: 作るフォルダーの名前を聞く（キャンセルは null）。同じ名前のフォルダーがあればその中へ入れる。</summary>
-    private string? AskNewFolder(MoveDestination destination) =>
-        _dialogs.PromptText("新しいフォルダーを作って入れる",
-            $"「{destination.FolderText}」の中に作るフォルダーの名前（同じ名前のフォルダーがあれば、その中へ入れます）",
-            "", "作って移す", [], name => name.Trim().Length == 0 ? "名前を入れてください" : WorkFileOperations.ValidateName(name.Trim()))?.Trim();
-
-    private async Task MoveTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination, string? newFolder = null, Func<Task>? afterReload = null)
+    private async Task MoveTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination, Func<Task>? afterReload = null)
     {
         if (targets.Count == 0 || IsExecuting)
-            return;
-        if (destination.IsNewFolder && newFolder is null && (newFolder = AskNewFolder(destination)) is null)
             return;
         var blocked = await Task.Run(() => targets.Select(t => _library.MoveBlockReason(t.Work)).ToList());
         var allowed = targets.Where((_, i) => blocked[i] is null).Select(t => t.Work).ToList();
@@ -568,7 +701,7 @@ public sealed partial class ShellViewModel
             return;
         }
         var next = FirstIndexOf(allowed.Select(w => w.Id).ToHashSet());
-        await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count, newFolder, afterReload);
+        await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count, afterReload);
         if (destination.Kind == DestinationKind.Found)
             DestinationQuery = "";
     }
@@ -583,7 +716,7 @@ public sealed partial class ShellViewModel
     /// <summary>ドラッグで移す作品: row が複数選択の一部なら選んだ作品すべて、そうでなければ row だけ。</summary>
     public IReadOnlyList<WorkRow> DragTargetsOf(WorkRow row) => TargetsOf(row);
 
-    /// <summary>ツリーのフォルダーに落とした作品を移す（新しいフォルダーの項目なら名前を聞く）。</summary>
+    /// <summary>ツリーのフォルダーに落とした作品を移す。</summary>
     public Task DropOnDestinationAsync(IReadOnlyList<WorkRow> rows, MoveDestination destination) =>
         destination.CanMoveHere && destination.Kind != DestinationKind.Placeholder ? MoveTargetsAsync(rows, destination) : Task.CompletedTask;
 }

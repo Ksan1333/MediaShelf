@@ -60,7 +60,7 @@
                      Text="{Binding DestinationQuery, UpdateSourceTrigger=PropertyChanged, Delay=150}" KeyDown="OnDestinationSearchKey"
                      ToolTip="入れる先の中のフォルダーを名前で探します（Enter でいちばん上へ移す・Esc で消す）" />
             <TextBlock DockPanel.Dock="Left" Margin="2,10,10,0" VerticalAlignment="Top" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="入れる先"
-                       ToolTip="押すと、作品をそのフォルダーへすぐ移します（上書きしません）。見ている作品を移すと次の作品を出します。メディアの ▾ で中のフォルダー・新しいフォルダーを選べます" />
+                       ToolTip="押すと、作品をそのフォルダーへすぐ移します（上書きしません）。見ている作品を移すと次の作品を出します。メディアの ▾ で中のフォルダーを選べます（中にフォルダーがないフォルダーは、押すとすぐ移します）" />
             <!-- 入れる先が多くても、見ている画面を押しつぶさない（3 段まで。残りはスクロール）。探した先はいちばん上に出す -->
             <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel>
@@ -124,7 +124,7 @@
                             <Button Style="{StaticResource DestinationButton}" Click="OnDestinationGroupClick">
                                 <Button.ToolTip>
                                     <TextBlock>
-                                        <Run Text="{Binding Header, Mode=OneWay}" /><Run Text="のフォルダーへ移す（中のフォルダー・新しいフォルダーも選べる）" />
+                                        <Run Text="{Binding Header, Mode=OneWay}" /><Run Text="のフォルダーへ移す（中のフォルダーも選べる。中にフォルダーがないフォルダーは押すとすぐ移す）" />
                                     </TextBlock>
                                 </Button.ToolTip>
                                 <Button.ContextMenu>

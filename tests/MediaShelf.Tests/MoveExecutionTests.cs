@@ -103,10 +103,12 @@ public sealed class MoveExecutionTests : IDisposable
         top.IsExpanded = true; // 開くと中のフォルダーを読む
         await top.EnsureLoadedAsync();
         var anime = top.Children.Single(c => c.Kind == DestinationKind.Folder && c.Header == "20_anime");
-        Assert.All(top.Children.Where(c => c.IsHere || c.IsNewFolder), c => Assert.False(c.IsTreeNode)); // ツリーでは右クリックに出す
+        Assert.All(top.Children.Where(c => c.IsHere), c => Assert.False(c.IsTreeNode)); // ツリーでは右クリックに出す
         anime.IsExpanded = true;
         await anime.EnsureLoadedAsync();
         var sub = anime.Children.Single(c => c.Kind == DestinationKind.Folder && c.Header == "架空アニメ");
+        Assert.True(sub.IsLeaf); // 中にフォルダーがない: ツリーでは開くしるしを出さない（2026-11-20）
+        Assert.Empty(sub.Children);
 
         var first = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
         var second = shell.Works.Single(w => w.Work.SourcePath == @"10_video\ABC-123 架空の品番作品 (1).mp4");
@@ -357,35 +359,51 @@ public sealed class MoveExecutionTests : IDisposable
     }
 
 
+    /// <summary>
+    /// 入れる先の中のフォルダーのメニュー。2026-11-20（ユーザー希望「入れる先で新しいフォルダを追加はなくていい。最下層のフォルダをタップしたら、
+    /// 自動でそこに入れるようにしたい」）: 新しいフォルダーの項目はなく、中にフォルダーがないフォルダー（いちばん下）は下の段を出さずに、押すとすぐ移す。
+    /// </summary>
     [Fact]
-    public async Task InboxDestination_SubfolderMenu_ListsFolders_AndMovesIntoTheChosenOne()
+    public async Task InboxDestination_SubfolderMenu_ListsFolders_AndALeafMovesAtOnce()
     {
         Directory.CreateDirectory(Full(@"20_anime\作品A"));
+        Directory.CreateDirectory(Full(@"20_anime\作品B\第1期"));
+        Directory.CreateDirectory(Full(@"20_anime\作品C\.hidden"));
+        File.SetAttributes(Full(@"20_anime\作品C\.hidden"), FileAttributes.Directory | FileAttributes.Hidden);
         Directory.CreateDirectory(Full(@"20_anime\.hidden"));
         File.SetAttributes(Full(@"20_anime\.hidden"), FileAttributes.Directory | FileAttributes.Hidden);
-        var existing = Directory.GetDirectories(Full("20_anime")).Select(d => Path.GetFileName(d)).Where(n => n is not ("作品A" or ".hidden")).ToList();
+        var existing = Directory.GetDirectories(Full("20_anime")).Select(d => Path.GetFileName(d))
+            .Where(n => n is not ("作品A" or "作品B" or "作品C" or ".hidden")).ToList();
         var shell = InboxShell(new Dialogs());
         var anime = Anime(shell);
-        Assert.True(anime.Children[0].IsHere);
-        Assert.True(anime.Children[1].IsNewFolder); // v0.81.0
-        Assert.True(anime.Children[2].IsPlaceholder); // 開くまで読まない
+        Assert.Equal([DestinationKind.Here, DestinationKind.Placeholder], anime.Children.Select(c => c.Kind)); // 開くまで読まない。新しいフォルダーの項目はない
 
         await anime.EnsureLoadedAsync();
 
         Assert.Equal("ここに入れる", anime.Children[0].Header);
         // 隠しフォルダーは出さない。名前は自然な順
-        Assert.Equal([.. existing.Append("作品A").Order(NaturalStringComparer.Instance)], anime.Children.Where(c => !c.IsHere && !c.IsNewFolder).Select(c => c.Header));
-        var sub = anime.Children.Single(c => c.Header == "作品A");
-        Assert.EndsWith(@"20_anime\作品A", sub.FolderText);
-        await sub.EnsureLoadedAsync();
-        var here = sub.Children.Single(c => c.IsHere);
-        Assert.Equal(@"20_anime\作品A", here.RelativePath);
+        Assert.Equal([.. existing.Concat(["作品A", "作品B", "作品C"]).Order(NaturalStringComparer.Instance)], anime.Children.Where(c => !c.IsHere).Select(c => c.Header));
+        // 中にフォルダーがない（隠しフォルダーしかない）フォルダーは、いちばん下: 下の段を出さず、押すとすぐ移す
+        var leaf = anime.Children.Single(c => c.Header == "作品A");
+        Assert.True(leaf.IsLeaf);
+        Assert.True(leaf.IsAction);
+        Assert.Empty(leaf.Children);
+        Assert.EndsWith(@"20_anime\作品A", leaf.FolderText);
+        Assert.True(anime.Children.Single(c => c.Header == "作品C").IsLeaf);
+        // 中にフォルダーがあるフォルダーは、今までどおり開くと「ここに入れる」と中のフォルダー
+        var folder = anime.Children.Single(c => c.Header == "作品B");
+        Assert.False(folder.IsLeaf);
+        Assert.False(folder.IsAction);
+        await folder.EnsureLoadedAsync();
+        Assert.Equal(["ここに入れる", "第1期"], folder.Children.Select(c => c.Header));
+        Assert.True(folder.Children[1].IsLeaf);
 
         shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
-        await shell.MoveToCommand.ExecuteAsync(here);
+        await shell.MoveToCommand.ExecuteAsync(leaf);
 
         Assert.True(File.Exists(Full(@"20_anime\作品A\星見サークル; 夜明けの記録.mp4")));
         Assert.True(File.Exists(Full(@"20_anime\作品A\星見サークル; 夜明けの記録.ja.srt")));
+        Assert.Contains(@"20_anime\作品A」へ移しました", shell.StatusText);
     }
 
     [Fact]
@@ -449,9 +467,10 @@ public sealed class MoveExecutionTests : IDisposable
         var anime = Anime(shell);
         await anime.EnsureLoadedAsync();
         var sub = anime.Children.Single(c => c.Header == "作品A");
+        Assert.True(sub.IsLeaf); // 中にフォルダーがないので、押すとすぐ移す
         shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
 
-        await shell.MoveToCommand.ExecuteAsync(sub.Children.First(c => c.IsHere));
+        await shell.MoveToCommand.ExecuteAsync(sub);
 
         var recent = Assert.Single(shell.RecentDestinations);
         Assert.Equal("アニメ: 20_anime › 作品A", recent.Header);
@@ -517,25 +536,66 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Empty(shell.DestinationResults);
     }
 
-    /// <summary>v0.81.0（「新しいフォルダーを作って入れる」）: 名前を聞いて、入れる先の中に作って移す。使えない名前は止め、キャンセルなら移さない。</summary>
+    /// <summary>
+    /// 2026-11-20: メディアのまとまり（「動画 ▾」）は、開いたときに対象フォルダーがいちばん下かを確かめる（作ったときには読まない。
+    /// 入れる先を作り直すたびに、止まっているドライブを起こさないため）。いちばん下の対象フォルダーは押すとすぐ移し、中にフォルダーができたら開くフォルダーに戻す。
+    /// </summary>
     [Fact]
-    public async Task NewFolder_AsksForAName_CreatesItInsideTheDestination_AndMoves()
+    public async Task DestinationGroup_ChecksItsFoldersWhenOpened_AndALeafFolderMovesAtOnce()
     {
-        var dialogs = new Dialogs { NewFolderName = null };
-        var shell = InboxShell(dialogs);
+        Directory.CreateDirectory(Full("95_sorted"));
+        _library.AddMediaDefinition("仕分け", "tv", MediaKind.Video, ["mp4"], [new MediaFolder(_rootId, "95_sorted"), new MediaFolder(_rootId, "30_manga")], null);
+        var shell = InboxShell(new Dialogs());
+        var group = shell.DestinationGroups.Single(g => g.Header == "仕分け");
+        var sorted = group.Children.Single(c => c.RelativePath == "95_sorted");
+        var manga = group.Children.Single(c => c.RelativePath == "30_manga");
+        Assert.False(sorted.IsLeaf); // 作っただけでは読まない
+
+        await group.EnsureLoadedAsync();
+
+        Assert.True(sorted.IsLeaf);
+        Assert.True(sorted.IsAction);
+        Assert.Empty(sorted.Children);
+        Assert.False(manga.IsLeaf); // 中にフォルダーがある
+        Assert.Equal([DestinationKind.Here, DestinationKind.Placeholder], manga.Children.Select(c => c.Kind));
+        // ビューアの帯（見ている作品を移す）のまとまりも同じ
+        var action = shell.ActionDestinationGroups.Single(g => g.Header == "仕分け");
+        await action.EnsureLoadedAsync();
+        Assert.True(action.Children.Single(c => c.RelativePath == "95_sorted").IsLeaf);
+
         shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
-        var newFolder = Anime(shell).Children.Single(c => c.IsNewFolder);
+        await shell.MoveToCommand.ExecuteAsync(sorted);
+        Assert.True(File.Exists(Full(@"95_sorted\星見サークル; 夜明けの記録.mp4")));
 
-        await shell.MoveToCommand.ExecuteAsync(newFolder); // キャンセル
-        Assert.True(File.Exists(Full(VideoPath)));
-        Assert.NotNull(dialogs.LastValidation); // 「a:b」は使えない名前として止める
+        // 中にフォルダーができたら、次に開いたときに開くフォルダーに戻す
+        Directory.CreateDirectory(Full(@"95_sorted\第1期"));
+        await group.EnsureLoadedAsync();
+        Assert.False(sorted.IsLeaf);
+        Assert.False(sorted.IsAction);
+        Assert.Equal([DestinationKind.Here, DestinationKind.Placeholder], sorted.Children.Select(c => c.Kind));
+    }
 
-        dialogs.NewFolderName = " 架空の新しい監督 ";
-        await shell.MoveToCommand.ExecuteAsync(newFolder);
-        Assert.True(File.Exists(Full(@"20_anime\架空の新しい監督\星見サークル; 夜明けの記録.mp4")));
-        Assert.True(File.Exists(Full(@"20_anime\架空の新しい監督\星見サークル; 夜明けの記録.ja.srt")));
-        Assert.Equal("アニメ: 20_anime › 架空の新しい監督", Assert.Single(shell.RecentDestinations).Header);
-        Assert.Contains(@"20_anime\架空の新しい監督」へ移しました", shell.StatusText);
+    /// <summary>
+    /// 2026-11-20: 新着の整理のツリーで開いたフォルダーに中のフォルダーがなければ、開くしるしを消す（いちばん下にする）。
+    /// メニューで開いたとき（ツリーで開いていない）は、開いた段を消さないよう「ここに入れる」を出す。
+    /// </summary>
+    [Fact]
+    public async Task FolderTree_AFolderWithoutSubfolders_BecomesALeafWhenOpened()
+    {
+        Directory.CreateDirectory(Full("95_sorted"));
+        _library.AddMediaDefinition("仕分け", "tv", MediaKind.Video, ["mp4"], [new MediaFolder(_rootId, "95_sorted")], null);
+        var shell = InboxShell(new Dialogs());
+        var top = shell.DestinationGroups.Single(g => g.Header == "仕分け").Children.Single();
+
+        top.IsExpanded = true;
+        await top.EnsureLoadedAsync();
+
+        Assert.True(top.IsLeaf);
+        Assert.Empty(top.Children);
+        var menu = shell.ActionDestinationGroups.Single(g => g.Header == "仕分け").Children.Single();
+        await menu.EnsureLoadedAsync();
+        Assert.False(menu.IsLeaf);
+        Assert.True(Assert.Single(menu.Children).IsHere);
     }
 
     [Fact]
@@ -553,7 +613,7 @@ public sealed class MoveExecutionTests : IDisposable
     }
 
     [Fact]
-    public void DestinationMenu_PassesItsStyleToTheNextLevel_AndOnlyHereCanBePressed() => UiThread.Run(async () =>
+    public void DestinationMenu_PassesItsStyleToTheNextLevel_AndOnlyHereAndLeavesCanBePressed() => UiThread.Run(async () =>
     {
         Directory.CreateDirectory(Full(@"20_anime\作品A"));
         var shell = InboxShell(new Dialogs());
@@ -564,11 +624,17 @@ public sealed class MoveExecutionTests : IDisposable
         ShellViewModel.OpenDestinationSubmenu(item);
         await Anime(shell).EnsureLoadedAsync();
 
-        Assert.Same(style, item.ItemContainerStyle); // 中の階層も同じ書式（「ここに入れる」だけ押せる）
-        Assert.Null(item.Command); // フォルダーの行は押しても移さない（中を開くだけ）
+        Assert.Same(style, item.ItemContainerStyle); // 中の階層も同じ書式（「ここに入れる」といちばん下のフォルダーだけ押せる）
+        Assert.Null(item.Command); // 中にフォルダーがあるフォルダーの行は押しても移さない（中を開くだけ）
         var here = new System.Windows.Controls.MenuItem { Style = style, DataContext = Anime(shell).Children[0] };
+        var leaf = Anime(shell).Children.Single(c => c.Header == "作品A");
+        var leafItem = new System.Windows.Controls.MenuItem { Style = style, DataContext = leaf };
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
         Assert.Same(shell.MoveToCommand, here.Command);
+        // 2026-11-20: 中にフォルダーがないフォルダーは下の段を出さず、押すとすぐそこへ移す
+        Assert.Same(shell.MoveToCommand, leafItem.Command);
+        Assert.Same(leaf, leafItem.CommandParameter);
+        Assert.False(leafItem.HasItems);
         Assert.Equal("アニメ: 20__anime", item.Header); // _ をアクセスキーにしない
     });
 
@@ -1143,16 +1209,7 @@ public sealed class MoveExecutionTests : IDisposable
             return ConfirmResult;
         }
 
-        /// <summary>「新しいフォルダーを作って入れる」で入れる名前（null はキャンセル）。</summary>
-        public string? NewFolderName { get; set; }
-
-        public string? LastValidation { get; private set; }
-
         public string? PromptText(string heading, string message, string initial, string confirmText,
-            IReadOnlyList<string> suggestions, Func<string, string?> validate)
-        {
-            LastValidation = validate("a:b");
-            return NewFolderName;
-        }
+            IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
     }
 }

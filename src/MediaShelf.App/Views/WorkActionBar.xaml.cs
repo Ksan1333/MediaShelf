@@ -22,11 +22,14 @@ public partial class WorkActionBar : UserControl
     /// <summary>
     /// 受信箱で開いたときの入れる先の「動画 ▾」（v1.4.0）: そのメディアのフォルダーのメニューをボタンの上に出す。
     /// メニューの DataContext はボタンのまとまり（MoveDestination）のまま。
+    /// 2026-11-20: 開くたびに、メディアのフォルダーがいちばん下か（中にフォルダーがないか）を裏で確かめる（いちばん下なら押すとすぐ移す）。
     /// </summary>
     private void OnDestinationGroupClick(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { ContextMenu: { } menu } button)
             return;
+        if (button.DataContext is ViewModels.MoveDestination group)
+            _ = group.EnsureLoadedAsync();
         menu.PlacementTarget = button;
         menu.Placement = PlacementMode.Top;
         menu.IsOpen = true;

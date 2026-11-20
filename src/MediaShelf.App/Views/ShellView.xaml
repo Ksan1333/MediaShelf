@@ -2190,8 +2190,8 @@
                                 <StackPanel x:Name="Row" Orientation="Horizontal" Margin="0,3" Background="Transparent" ToolTip="{Binding FolderText}">
                                     <StackPanel.ContextMenu>
                                         <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                            <!-- 2026-11-20 ユーザー希望「入れる先で新しいフォルダを追加はなくていい」: 「新しいフォルダーを作って入れる…」はなくした -->
                                             <MenuItem Style="{StaticResource DarkMenuItem}" Header="選んだ作品をここに入れる" Command="{Binding Command}" CommandParameter="{Binding}" />
-                                            <MenuItem Style="{StaticResource DarkMenuItem}" Header="新しいフォルダーを作って入れる…" Command="{Binding Command}" CommandParameter="{Binding NewFolderEntry}" />
                                         </ContextMenu>
                                     </StackPanel.ContextMenu>
                                     <TextBlock x:Name="Glyph" Width="22" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13"
@@ -2221,7 +2221,7 @@
                                 <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                                 <Setter Property="Padding" Value="4,1" />
                                 <Style.Triggers>
-                                    <!-- 「ここに入れる」「新しいフォルダー…」はツリーに出さない（右クリックに出す） -->
+                                    <!-- 「ここに入れる」はツリーに出さない（右クリックに出す）。中にフォルダーがないフォルダーは開くしるしを出さない -->
                                     <DataTrigger Binding="{Binding IsTreeNode}" Value="False">
                                         <Setter Property="Visibility" Value="Collapsed" />
                                     </DataTrigger>

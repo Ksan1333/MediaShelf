@@ -865,14 +865,15 @@
     </Style>
 
     <!-- 「入れる先」のメニューの 1 行（v0.79.0。DataContext は MoveDestination）。中のフォルダーは開いたときに読む
-         （メニューに MenuItem.SubmenuOpened を付けて ShellViewModel.OpenDestinationSubmenu を呼ぶ。中の階層にも同じ書式を渡す）。「ここに入れる」だけが押せる（すぐ移す） -->
+         （メニューに MenuItem.SubmenuOpened を付けて ShellViewModel.OpenDestinationSubmenu を呼ぶ。中の階層にも同じ書式を渡す）。
+         押せる（すぐ移す）のは「ここに入れる」と、中にフォルダーがないフォルダー（2026-11-20）など IsAction の行だけ -->
     <Style x:Key="DestinationMenuItem" TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}">
         <Setter Property="Header" Value="{Binding MenuHeader}" />
         <Setter Property="ItemsSource" Value="{Binding Children}" />
         <Setter Property="IsEnabled" Value="{Binding IsEnabled}" />
         <Setter Property="ToolTip" Value="{Binding FolderText}" />
         <Style.Triggers>
-            <!-- v0.81.0: 押せるのは ここに入れる・新しいフォルダー・最近・探した先 -->
+            <!-- v0.81.0: 押せるのは ここに入れる・最近・探した先。2026-11-20: 新しいフォルダーをなくし、いちばん下のフォルダーを足した -->
             <DataTrigger Binding="{Binding IsAction}" Value="True">
                 <Setter Property="Command" Value="{Binding Command}" />
                 <Setter Property="CommandParameter" Value="{Binding}" />
