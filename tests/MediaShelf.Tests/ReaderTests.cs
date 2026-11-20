@@ -735,14 +735,17 @@ public sealed class ReaderTests : IDisposable
 
     // ---- 一覧から開く ----
 
-    private (LibraryService Library, ShellViewModel Shell, string Settings) DemoShell()
+    /// <param name="prepare">走査の前に架空のライブラリ（引数はそのフォルダー）へファイルを足す。</param>
+    private (LibraryService Library, ShellViewModel Shell, string Settings) DemoShell(Action<string>? prepare = null)
     {
         var volumes = new FakeVolumeCatalog();
         volumes.Set("vol-e", _temp.Combine("E"));
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
         var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
-        library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
+        var root = DemoLibrary.Create(_temp.Combine("E"));
+        prepare?.Invoke(root);
+        library.AddRoot(root);
         library.ScanRoot(library.GetRoots().Single());
         var settings = _temp.Combine("data", "settings.json");
         var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings)));
@@ -1300,6 +1303,103 @@ public sealed class ReaderTests : IDisposable
             shell.CloseViewerCommand.Execute(null);
         }
     });
+
+    /// <summary>
+    /// 2026-11-20 ユーザー指摘「ビュワーで一覧をクリックすると一覧が一番上に戻ってしまう」: 左の一覧で別の作品を選んで開いても、一覧のスクロールの位置は動かさない。
+    /// 本物の ShellView で確かめる（サイドバーの列が Auto だと、下の行が Auto の Grid はビューアを開き直すたびにサイドバーを高さ無限で測り、一覧が一番上に戻っていた）。
+    /// </summary>
+    [Fact]
+    public void ViewerList_KeepsItsScrollWhenAnotherWorkIsPicked() => UiThread.Run(async () =>
+    {
+        var (_, shell, _) = DemoShell(root =>
+        {
+            // 左の一覧がスクロールするだけの数のマンガ（架空のマンガの ZIP を写す）
+            var zip = Path.Combine(root, @"30_manga\架空作者 (架空サークル)\202401 架空のまんが 第1巻.zip");
+            for (var i = 0; i < 30; i++)
+                File.Copy(zip, Path.Combine(root, $"架空の写し {i:D2}.zip"));
+        });
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ドキュメント");
+        var books = shell.Works.Where(w => w.Work.Kind == MediaKind.Manga).ToList();
+        Assert.True(books.Count >= 30);
+        await shell.OpenCommand.ExecuteAsync(books[^1]);
+
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
+        var list = (System.Windows.Controls.ListBox)view.FindName("ViewerItemList");
+        window.Show();
+        try
+        {
+            await Settle(view);
+            var scroller = Descendant<System.Windows.Controls.ScrollViewer>(list)!;
+            Assert.True(scroller.ScrollableHeight > 0);
+            scroller.ScrollToVerticalOffset(scroller.ScrollableHeight / 2);
+            await Settle(view);
+            var before = scroller.VerticalOffset;
+            Assert.True(before > 0);
+
+            // 一覧の中で全部見えている、今は見ていない作品を選ぶ（押したのと同じ。見えていない作品は見える位置まで動かすので選ばない）
+            var target = shell.ViewerItems.First(row =>
+            {
+                if (row == shell.ViewerCurrent || list.ItemContainerGenerator.ContainerFromItem(row) is not System.Windows.FrameworkElement item || !item.IsVisible)
+                    return false;
+                var bounds = item.TransformToAncestor(scroller).TransformBounds(new System.Windows.Rect(item.RenderSize));
+                return bounds.Top >= 0 && bounds.Bottom <= scroller.ViewportHeight;
+            });
+            list.SelectedItem = target;
+            for (var i = 0; i < 100 && shell.Viewer?.Title != target.Title; i++)
+                await Task.Delay(20);
+            Assert.Equal(target.Title, shell.Viewer?.Title);
+            await Settle(view);
+
+            Assert.Equal(before, scroller.VerticalOffset, 1);
+            Assert.Same(target, list.SelectedItem);
+        }
+        finally
+        {
+            window.Close();
+            shell.CloseViewerCommand.Execute(null);
+        }
+    });
+
+    /// <summary>サイドバーの列は Auto でなくなったので、サイドバーを閉じたら列の幅も 0 にし、開いたら戻す。</summary>
+    [Fact]
+    public void SidebarColumn_FollowsTheSidebar() => UiThread.Run(async () =>
+    {
+        var (_, shell, _) = DemoShell();
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
+        var column = (System.Windows.Controls.ColumnDefinition)view.FindName("SidebarColumn");
+        var sidebar = (System.Windows.FrameworkElement)view.FindName("Sidebar");
+        window.Show();
+        try
+        {
+            await Settle(view);
+            Assert.Equal(sidebar.ActualWidth + sidebar.Margin.Left + sidebar.Margin.Right, column.ActualWidth, 1);
+
+            shell.ToggleSidebarCommand.Execute(null);
+            await Settle(view);
+            Assert.True(shell.IsSidebarCollapsed);
+            Assert.Equal(0, column.ActualWidth);
+
+            shell.ToggleSidebarCommand.Execute(null);
+            await Settle(view);
+            Assert.Equal(232, column.ActualWidth, 1);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    private static async Task Settle(System.Windows.FrameworkElement view)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            view.UpdateLayout();
+            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
+        }
+        view.UpdateLayout();
+    }
 
     private static T? Descendant<T>(System.Windows.DependencyObject parent) where T : System.Windows.DependencyObject
     {

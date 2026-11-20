@@ -1326,7 +1326,24 @@
     <Grid>
         <Grid.ColumnDefinitions>
             <!-- 2026-11-13: サイドバーを閉じると幅 0（タブの帯の左端のボタン・Ctrl+B） -->
-            <ColumnDefinition Width="Auto" />
+            <!-- 2026-11-20 ユーザー指摘「ビュワーで一覧をクリックすると一覧が一番上に戻ってしまう」: 幅を Auto にしない（サイドバーの幅 224＋左の余白 8）。
+                 下の行（ミニプレイヤー）が Auto なので、Auto の列だと Grid が測り直すたびにサイドバーを一度「高さ無限」で測り、
+                 そのときビューアの左の一覧のスクロールが一番上に戻っていた（右のビューアを開き直すたびに測り直す）。 -->
+            <ColumnDefinition x:Name="SidebarColumn">
+                <ColumnDefinition.Style>
+                    <Style TargetType="ColumnDefinition">
+                        <Setter Property="Width" Value="232" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                <Setter Property="Width" Value="0" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
+                                <Setter Property="Width" Value="0" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ColumnDefinition.Style>
+            </ColumnDefinition>
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
