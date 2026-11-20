@@ -9,6 +9,24 @@ export type Verdict = "fired" | "cracked" | "bisque";
 export type ImageFilter = "all" | "fired" | "rejected";
 
 /** 窯出しの絞り込み: 判定、タグ（すべて含むもの）、焼いた日（"YYYY-MM-DD"、この PC の時刻）。 */
+/** 分析の LoRA の、★ごとの画像の 1 段（2026-11-20） */
+export interface LoraShotRow {
+  /** 6 = 神、1〜5 = その★、0 = ★なし（焼き上がり）、-1 = 棄却（ひび割れ・素焼きで★なし） */
+  star: number;
+  /** その★の枚数（画像のファイルがあるもの） */
+  count: number;
+  /** 新しい順 */
+  images: ImageRecord[];
+}
+
+/** 分析の LoRA の、★ごとの画像 */
+export interface LoraShots {
+  /** 神・★5〜★1・★なし・棄却の順（画像のない★は入らない） */
+  rows: LoraShotRow[];
+  /** その LoRA で焼いたが、画像のファイルを消したもの（並べない） */
+  missing: number;
+}
+
 export interface ImageQuery {
   filter: ImageFilter;
   tags: string[];
@@ -1179,6 +1197,9 @@ export const api = {
   cancelRun: (baseUrl: string) => call<void>("cancel_run", { baseUrl }),
   isRunning: () => call<boolean>("is_running"),
   queryImages: (query: ImageQuery, limit = 200, offset = 0) => call<ImageRecord[]>("query_images", { query, limit, offset }),
+  /** 分析の LoRA の、★ごとの画像（新しい順）。model があればそのモデルのものだけ（分析の絞り込み）、star があればその★だけを offset 枚目から（もっと見る） */
+  loraShots: (lora: string, model: string | null, star: number | null, offset: number, limit: number) =>
+    call<LoraShots>("lora_shots", { lora, model, star, offset, limit }),
   imageFacets: (query: ImageQuery) => call<ImageFacets>("image_facets", { query }),
   imageCounts: () => call<Counts>("image_counts"),
   /** 窯出しに並べるもの（焼いた画像と作例）。すべて＝焼き上がりと作例 */

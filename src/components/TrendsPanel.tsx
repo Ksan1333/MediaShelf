@@ -4,9 +4,48 @@
 // 2026-11-20: 縦に 15 枚並んでいたカードを、頭の数の札と 6 つのタブ（まとめ・効き目・LoRA・言葉・設定・移り変わり）に分け、
 // 長い説明は「数え方」にたたんだ。LoRA には焼成の画面と同じジャンル（手で決めたもの → 自動で決めたもの）を添え、ジャンルごとにもまとめる。
 // LoRA ごとの棄却率（compat）と LoRA ごとの★（trend の loras）は同じ画像から数えた同じ LoRA の数なので、1 つの表にした。
-import { createContext, useCallback, useContext, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { api, type BadPair, type Effect, type EffectModel, type FeatureKind, type FirePreset, type Period, type StrengthRow, type TrendGroup, type Trends, type TrendSummary } from "../lib/api";
+// 2026-11-20: 「LoRA ごとの成績」の名前を押すと開き、その LoRA で焼いた画像を★ごと（神・★5〜★1・★なし・棄却）に横一列に並べる
+// （LoraShotsView。押すと窯出しのビュワーで開き、閉じたら★を付け直したものを並べ直す）。
+import {
+  createContext,
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+} from "react";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { Icon } from "./icons";
+import { fmtShot } from "./OutDetail";
+import { openMenu, toast, type MenuItem } from "./Overlay";
+import { copyText } from "./viewerKit";
+import {
+  api,
+  fileUrl,
+  thumbUrl,
+  type BadPair,
+  type Effect,
+  type EffectModel,
+  type FeatureKind,
+  type FirePreset,
+  type ImageRecord,
+  type LoraShotRow,
+  type LoraShots,
+  type Period,
+  type StrengthRow,
+  type TrendGroup,
+  type Trends,
+  type TrendSummary,
+} from "../lib/api";
 import { compareGenres, genreLabel } from "../lib/genre";
+
+/** 画像を窯出しのビュワーで開く（並べた画像・はじめの画像・閉じたとき）。窯出しの画面が渡す */
+export type ViewImages = (images: ImageRecord[], startId: number, onClosed: () => void) => void;
 
 const fmt = (n: number | null, digits = 1) => (n === null ? "—" : Number.isInteger(n) ? String(n) : n.toFixed(digits));
 const shortName = (n: string) => n.split(/[\\/]/).pop()?.replace(/\.safetensors$/i, "") ?? n;
@@ -457,11 +496,21 @@ const LORA_ROWS = 12;
 type GenrePick = string | undefined;
 const genreKey = (g: string | null) => g ?? "";
 
-function LoraTab({ t }: { t: Trends }) {
+function LoraTab({ t, model, onView }: { t: Trends; model: string | null; onView?: ViewImages }) {
   const genreOf = useContext(GenreCtx);
   const [pick, setPick] = useState<GenrePick>(undefined);
   const [sort, setSort] = useState<LoraSort>("reject");
   const [all, setAll] = useState(false);
+  // 画像を開いている LoRA（いくつでも開ける）
+  const uid = useId();
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (raw: string) =>
+    setOpened((cur) => {
+      const next = new Set(cur);
+      if (next.has(raw)) next.delete(raw);
+      else next.add(raw);
+      return next;
+    });
   const badBy = new Map(t.compat.loras.map((l) => [l.key, l]));
   const stats: LoraStat[] = t.loras.map((g) => {
     const c = badBy.get(stemKey(g.key));
@@ -561,8 +610,8 @@ function LoraTab({ t }: { t: Trends }) {
             </div>
           </div>
         }
-        lead={`その LoRA を入れて焼いた画像の、そのままの割合です（ほかの要素の影響は分けていません）。全体の棄却率は ${pct(c.baseRate)}（${num(c.total)} 枚中 ${num(c.rejected)} 枚）。`}
-        how="棄却は、ひび割れ・素焼きになった画像です。5 枚以上焼いて、棄却率が半分以上かつ全体より 20 ポイント以上高いものを「棄却されやすい」としています。ほかの要素の影響を分けた見積もりは「効き目」のタブにあります。"
+        lead={`その LoRA を入れて焼いた画像の、そのままの割合です（ほかの要素の影響は分けていません）。全体の棄却率は ${pct(c.baseRate)}（${num(c.total)} 枚中 ${num(c.rejected)} 枚）。LoRA の名前を押すと、その LoRA で焼いた画像を★ごとに並べます。`}
+        how="棄却は、ひび割れ・素焼きになった画像です。5 枚以上焼いて、棄却率が半分以上かつ全体より 20 ポイント以上高いものを「棄却されやすい」としています。ほかの要素の影響を分けた見積もりは「効き目」のタブにあります。名前を押して並べる画像は、表の枚数と同じものから、画像のファイルを消したものを除いたものです（ほかの LoRA と一緒に入れた画像も入ります）。"
       >
         <table className="table trends-table">
           <thead>
@@ -575,15 +624,28 @@ function LoraTab({ t }: { t: Trends }) {
             </tr>
           </thead>
           <tbody>
-            {shown.map((s) => {
+            {shown.map((s, i) => {
               const rej = s.count - s.kept;
+              const open = opened.has(s.raw);
+              const shotsId = `${uid}-shots-${i}`;
               return (
-                <tr key={s.raw} className={s.bad ? "bad" : undefined}>
+                <Fragment key={s.raw}>
+                <tr className={[s.bad ? "bad" : "", open ? "open" : ""].filter(Boolean).join(" ") || undefined}>
                   <th scope="row">
-                    <span className="eff-name" title={s.raw}>
-                      <span className="eff-name-text">{s.name}</span>
-                      <GenreChip name={s.raw} />
-                    </span>
+                    <button
+                      type="button"
+                      className="trends-lora-open"
+                      aria-expanded={open}
+                      aria-controls={open ? shotsId : undefined}
+                      title={`${s.raw}\n${open ? "押すと、画像をたたみます" : "押すと、この LoRA で焼いた画像を★ごとに並べます"}`}
+                      onClick={() => toggle(s.raw)}
+                    >
+                      <Icon name="chevron" size={16} className="trends-lora-chev" />
+                      <span className="eff-name">
+                        <span className="eff-name-text">{s.name}</span>
+                        <GenreChip name={s.raw} />
+                      </span>
+                    </button>
                   </th>
                   <td className="trends-r trends-num">{num(s.count)}</td>
                   <td>
@@ -601,6 +663,14 @@ function LoraTab({ t }: { t: Trends }) {
                   </td>
                   <td className="trends-r trends-num">{s.avg !== null ? `★${s.avg.toFixed(1)}` : <span className="muted">—</span>}</td>
                 </tr>
+                {open && (
+                  <tr className="trends-shots-row">
+                    <td colSpan={5} id={shotsId}>
+                      <LoraShotsView lora={s.raw} name={s.name} model={model} onView={onView} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -629,6 +699,153 @@ function LoraTab({ t }: { t: Trends }) {
 
       <BadPairs compat={c} />
     </>
+  );
+}
+
+// ---- LoRA で焼いた画像を★ごとに（2026-11-20） ----
+
+/** ★ごとの段の名前（6 = 神、1〜5 = ★、0 = ★なし、-1 = 棄却） */
+const SHOT_STARS: Record<number, { label: string; title: string }> = {
+  6: { label: "神", title: "神を付けた画像" },
+  5: { label: "★5", title: "★5 を付けた画像" },
+  4: { label: "★4", title: "★4 を付けた画像" },
+  3: { label: "★3", title: "★3 を付けた画像" },
+  2: { label: "★2", title: "★2 を付けた画像" },
+  1: { label: "★1", title: "★1 を付けた画像" },
+  0: { label: "★なし", title: "★をまだ付けていない焼き上がり" },
+  [-1]: { label: "棄却", title: "ひび割れ・素焼きになった画像（★を付けたものは、その★の段に並べます）" },
+};
+/** はじめに★ごとに並べる枚数と、「もっと見る」で足す枚数 */
+const SHOTS_FIRST = 30;
+const SHOTS_MORE = 60;
+
+function LoraShotsView({ lora, name, model, onView }: { lora: string; name: string; model: string | null; onView?: ViewImages }) {
+  const [data, setData] = useState<LoraShots | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingStar, setLoadingStar] = useState<number | null>(null);
+  // ビュワーを閉じたら読み直す（★を付け直した画像は、新しい★の段へ）。「もっと見る」で読んだ枚数までは読み直す
+  const [nonce, setNonce] = useState(0);
+  const want = useRef(SHOTS_FIRST);
+  useEffect(() => {
+    let alive = true;
+    api
+      .loraShots(lora, model, null, 0, want.current)
+      .then((d) => {
+        if (!alive) return;
+        setData(d);
+        setError(null);
+      })
+      .catch((e) => alive && setError(String(e)));
+    return () => {
+      alive = false;
+    };
+  }, [lora, model, nonce]);
+  const reload = () => setNonce((n) => n + 1);
+
+  async function loadMore(row: LoraShotRow) {
+    setLoadingStar(row.star);
+    try {
+      const d = await api.loraShots(lora, model, row.star, row.images.length, SHOTS_MORE);
+      const got = d.rows[0];
+      if (got) want.current = Math.max(want.current, row.images.length + got.images.length);
+      setData((cur) =>
+        cur && {
+          ...cur,
+          rows: cur.rows.map((r) => {
+            if (r.star !== row.star || !got) return r;
+            const have = new Set(r.images.map((x) => x.id));
+            return { ...r, count: got.count, images: [...r.images, ...got.images.filter((x) => !have.has(x.id))] };
+          }),
+        },
+      );
+    } catch (e) {
+      toast(`画像を読めませんでした: ${String(e)}`, "bad");
+    } finally {
+      setLoadingStar(null);
+    }
+  }
+
+  const view = (row: LoraShotRow, img: ImageRecord) => onView?.(row.images, img.id, reload);
+  const shotMenu = (e: ReactMouseEvent, row: LoraShotRow, img: ImageRecord) => {
+    const items: MenuItem[] = [
+      { label: "ビュワーで見る", onSelect: () => view(row, img), disabled: !onView },
+      { label: "プロンプトをコピー", onSelect: () => copyText(img.positive, "プロンプト"), disabled: !img.positive },
+      "separator",
+      {
+        label: "エクスプローラーで場所を開く",
+        onSelect: () => void revealItemInDir(img.upscaled ?? img.path).catch((err) => toast(`エクスプローラーで開けませんでした: ${String(err)}`, "bad")),
+      },
+    ];
+    openMenu(e, items);
+  };
+
+  if (error) return <p className="error trends-shots-note">{error}</p>;
+  if (!data) return <p className="muted trends-shots-note">画像を読んでいます…</p>;
+  if (data.rows.length === 0)
+    return (
+      <p className="muted trends-shots-note">
+        {data.missing > 0 ? `この LoRA で焼いた画像は、ファイルを消したもの（${data.missing} 枚）だけです。` : "この LoRA で焼いた画像はありません。"}
+      </p>
+    );
+  return (
+    <div className="trends-shots" role="group" aria-label={`「${name}」で焼いた画像（★ごと）`}>
+      {data.rows.map((row) => {
+        const meta = SHOT_STARS[row.star] ?? { label: `★${row.star}`, title: "" };
+        const tone = row.star >= 6 ? " god" : row.star > 0 ? " star" : row.star < 0 ? " ash" : "";
+        return (
+          <div key={row.star} className="trends-shot-row">
+            <div className="trends-shot-head" title={meta.title}>
+              <span className={`trends-shot-star${tone}`}>{meta.label}</span>
+              <span className="trends-shot-count trends-num">{row.count} 枚</span>
+            </div>
+            <ul className="trends-shot-strip" aria-label={`${meta.label}（${row.count} 枚）`}>
+              {row.images.map((img) => (
+                <li key={img.id}>
+                  <button
+                    type="button"
+                    className="trends-shot"
+                    style={{ aspectRatio: img.width > 0 && img.height > 0 ? `${img.width} / ${img.height}` : "3 / 4" }}
+                    title={`${meta.label}・${fmtShot(img.createdAt)}\n押すとビュワーで開きます（右クリックでほかの操作）`}
+                    aria-label={`${meta.label}・${fmtShot(img.createdAt)} の画像をビュワーで開く`}
+                    onClick={() => view(row, img)}
+                    onContextMenu={(e) => shotMenu(e, row, img)}
+                  >
+                    {/* 縮小版を出す（作れなければ元の画像） */}
+                    <img
+                      src={thumbUrl(img.path)}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                      onError={(e) => {
+                        const el = e.currentTarget;
+                        const full = fileUrl(img.path);
+                        if (el.src !== full) el.src = full;
+                      }}
+                    />
+                  </button>
+                </li>
+              ))}
+              {row.images.length < row.count && (
+                <li>
+                  <button type="button" className="trends-shot-more" onClick={() => void loadMore(row)} disabled={loadingStar === row.star}>
+                    {loadingStar === row.star ? (
+                      "読んでいます…"
+                    ) : (
+                      <>
+                        もっと見る
+                        <span className="trends-shot-rest">あと {row.count - row.images.length} 枚</span>
+                      </>
+                    )}
+                  </button>
+                </li>
+              )}
+            </ul>
+          </div>
+        );
+      })}
+      {data.missing > 0 && <p className="muted trends-shots-note">画像のファイルを消した {data.missing} 枚は並べていません（表の枚数には入っています）。</p>}
+    </div>
   );
 }
 
@@ -883,7 +1100,7 @@ function Kpi({ label, value, sub }: { label: string; value: string; sub?: string
   );
 }
 
-export function TrendsPanel({ onUse }: { onUse: (preset: FirePreset) => void }) {
+export function TrendsPanel({ onUse, onView }: { onUse: (preset: FirePreset) => void; onView?: ViewImages }) {
   const [threshold, setThreshold] = useState(4);
   const [model, setModel] = useState<string | null>(() => load<string>(MODEL_KEY));
   const [tab, setTabState] = useState<TabId>(() => {
@@ -981,7 +1198,7 @@ export function TrendsPanel({ onUse }: { onUse: (preset: FirePreset) => void }) 
       </>
     );
   } else if (tab === "lora") {
-    body = <LoraTab t={t} />;
+    body = <LoraTab t={t} model={model} onView={onView} />;
   } else if (tab === "words") {
     body = (
       <>

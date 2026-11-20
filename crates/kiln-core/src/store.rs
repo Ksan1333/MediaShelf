@@ -414,6 +414,28 @@ pub struct OutQuery {
     pub stars: Vec<i64>,
 }
 
+/// 分析の LoRA の、★ごとの画像の 1 段（2026-11-20）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoraShotRow {
+    /// 6 = 神、1〜5 = その★、0 = ★なし（焼き上がり）、-1 = 棄却（ひび割れ・素焼きで★なし）
+    pub star: i64,
+    /// その★の枚数（画像のファイルがあるもの）
+    pub count: u32,
+    /// 新しい順に、頼まれた位置から頼まれた枚数
+    pub images: Vec<ImageRecord>,
+}
+
+/// 分析の LoRA の、★ごとの画像（`Store::lora_shots`）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoraShots {
+    /// 神・★5〜★1・★なし・棄却の順（画像のない★は入れない）
+    pub rows: Vec<LoraShotRow>,
+    /// その LoRA で焼いたが、画像のファイルを消したもの（並べない。傾向の枚数には入っている）
+    pub missing: u32,
+}
+
 /// 窯出しに並べる 1 件（焼いた画像か作例）。
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -1530,6 +1552,65 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// 分析の LoRA の、★ごとの画像（新しい順。2026-11-20）。`lora` は画像の `loras` に入れた名前そのまま（傾向の LoRA の鍵と同じ）。
+    /// 傾向と同じく、生成に失敗したものと、まだ見ていない夜なべの★のない焼き上がりは除く。画像のファイルを消したものは並べず、数だけ返す。
+    /// `model` があれば、そのモデルで焼いたものだけ（分析のモデルの絞り込みと同じく、区切りと英字の大文字小文字をそろえて比べる）。
+    /// `star` があればその★だけ（もっと見る）、なければ★ごとに、新しい順で `offset` 枚目から `limit` 枚。
+    pub fn lora_shots(&self, lora: &str, model: Option<&str>, star: Option<i64>, offset: u32, limit: u32) -> Result<LoraShots> {
+        use crate::explore::GOD;
+        let model = model.map(|m| m.trim().replace('\\', "/").to_ascii_lowercase()).filter(|m| !m.is_empty());
+        // `loras` が壊れた JSON でも、ほかの画像を読めるように空の並びとして扱う
+        let from = format!(
+            "FROM images i WHERE instr(i.reasons, '生成に失敗') = 0 AND NOT {UNSEEN_IMAGE}
+               AND EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(i.loras) THEN i.loras ELSE '[]' END) j WHERE j.value = :lora)
+               AND (:model IS NULL OR lower(replace(trim(i.checkpoint), '\\', '/')) = :model)"
+        );
+        let missing: u32 = self.conn.query_row(
+            &format!("SELECT COUNT(*) {from} AND i.file_deleted = 1"),
+            rusqlite::named_params! { ":lora": lora, ":model": model },
+            |r| r.get(0),
+        )?;
+        let sql = format!(
+            "WITH m AS (
+               SELECT i.id, i.created_at,
+                      CASE WHEN i.rating >= {GOD} THEN {GOD} WHEN i.rating > 0 THEN i.rating WHEN i.verdict = 'fired' THEN 0 ELSE -1 END AS star
+               {from} AND i.file_deleted = 0
+             ), r AS (
+               SELECT id, star,
+                      ROW_NUMBER() OVER (PARTITION BY star ORDER BY created_at DESC, id DESC) AS rn,
+                      COUNT(*) OVER (PARTITION BY star) AS n
+               FROM m
+             )
+             SELECT id, star, n FROM r WHERE rn > :offset AND rn <= :offset + :limit AND (:star IS NULL OR star = :star) ORDER BY star DESC, rn"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let picked = stmt
+            .query_map(
+                rusqlite::named_params! { ":lora": lora, ":model": model, ":offset": offset, ":limit": limit, ":star": star },
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)),
+            )?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let ids: Vec<i64> = picked.iter().map(|p| p.0).collect();
+        let mut recs: std::collections::HashMap<i64, ImageRecord> = if ids.is_empty() {
+            std::collections::HashMap::new()
+        } else {
+            let json = serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into());
+            self.list_images_where("id IN (SELECT value FROM json_each(?3))", json, ids.len() as u32, 0)?
+                .into_iter()
+                .map(|r| (r.id, r))
+                .collect()
+        };
+        let mut rows: Vec<LoraShotRow> = Vec::new();
+        for (id, s, n) in picked {
+            let Some(rec) = recs.remove(&id) else { continue };
+            match rows.last_mut() {
+                Some(row) if row.star == s => row.images.push(rec),
+                _ => rows.push(LoraShotRow { star: s, count: n as u32, images: vec![rec] }),
+            }
+        }
+        Ok(LoraShots { rows, missing })
     }
 
     /// まだ見ていない夜なべの★のない焼き上がりの数（分析で数えなかった枚数）
@@ -2687,6 +2768,76 @@ mod tests {
         assert_eq!(s.explore_images(Some(run)).unwrap()[1].rating, GOD);
         assert_eq!(s.explore_runs().unwrap()[0].left, 1);
         assert!(!s.set_marks(9999, &[BROKEN.into()]).unwrap());
+    }
+
+    #[test]
+    fn lora_shots_groups_images_by_star() {
+        use crate::explore::GOD;
+        let s = Store::open_in_memory().unwrap();
+        let none: Vec<String> = vec![];
+        let failed = vec!["生成に失敗: timeout".to_string()];
+        let style = vec![r"Illustrious\Style.safetensors".to_string(), "other.safetensors".to_string()];
+        let other = vec!["other.safetensors".to_string()];
+        let add = |path: &str, verdict: &str, loras: &[String], at: i64, rating: u8| {
+            let id = s.add_image(&NewImage { loras, ..img(path, verdict, &none, at) }).unwrap();
+            if rating > 0 {
+                s.set_rating(id, rating).unwrap();
+            }
+            id
+        };
+        let god = add("g.png", "fired", &style, 10, GOD as u8);
+        let five_old = add("5a.png", "fired", &style, 20, 5);
+        let five_new = add("5b.png", "fired", &style, 30, 5);
+        let unrated = add("0.png", "fired", &style, 40, 0);
+        let rejected = add("x.png", "cracked", &style, 50, 0);
+        let rated_rejected = add("x2.png", "cracked", &style, 60, 2);
+        // ほかの LoRA だけのもの・生成に失敗したもの・ファイルを消したものは並べない（消したものは数える）
+        add("o.png", "fired", &other, 70, 5);
+        s.add_image(&NewImage { loras: &style, ..img("f.png", "cracked", &failed, 80) }).unwrap();
+        let gone = add("d.png", "fired", &style, 90, 4);
+        s.mark_files_deleted(&[gone]).unwrap();
+        // 別のモデルで焼いたもの（分析でモデルを選んだら、そのモデルのものだけ）
+        let sdxl = s.add_image(&NewImage { checkpoint: Some(r"SDXL\B.safetensors"), loras: &style, ..img("m.png", "fired", &none, 110) }).unwrap();
+        // 壊れた loras があっても読める
+        let broken = add("b.png", "fired", &none, 100, 0);
+        s.conn.execute("UPDATE images SET loras = 'not json' WHERE id = ?1", [broken]).unwrap();
+
+        let got = s.lora_shots(r"Illustrious\Style.safetensors", None, None, 0, 10).unwrap();
+        let rows: Vec<(i64, u32, Vec<i64>)> = got.rows.iter().map(|r| (r.star, r.count, r.images.iter().map(|i| i.id).collect())).collect();
+        assert_eq!(
+            rows,
+            vec![
+                (GOD, 1, vec![god]),
+                (5, 2, vec![five_new, five_old]),
+                (2, 1, vec![rated_rejected]),
+                (0, 2, vec![sdxl, unrated]),
+                (-1, 1, vec![rejected]),
+            ]
+        );
+        assert_eq!(got.missing, 1);
+        let by_model = s.lora_shots(r"Illustrious\Style.safetensors", Some(" sdxl/b.SAFETENSORS "), None, 0, 10).unwrap();
+        assert_eq!(by_model.rows.iter().map(|r| (r.star, r.count, r.images[0].id)).collect::<Vec<_>>(), vec![(0, 1, sdxl)]);
+        assert_eq!(by_model.missing, 0);
+        let a_only = s.lora_shots(r"Illustrious\Style.safetensors", Some("a.safetensors"), None, 0, 10).unwrap();
+        assert_eq!(a_only.rows.iter().map(|r| r.count).sum::<u32>(), 6);
+        assert_eq!(a_only.missing, 1);
+        assert_eq!(got.rows[1].images[0].path, "5b.png");
+
+        // ★ごとに limit 枚まで。もっと見るは、その★だけを offset から
+        let first = s.lora_shots(r"Illustrious\Style.safetensors", None, None, 0, 1).unwrap();
+        assert_eq!(first.rows.iter().map(|r| (r.star, r.count, r.images.len())).collect::<Vec<_>>(), vec![(GOD, 1, 1), (5, 2, 1), (2, 1, 1), (0, 2, 1), (-1, 1, 1)]);
+        let more = s.lora_shots(r"Illustrious\Style.safetensors", None, Some(5), 1, 10).unwrap();
+        assert_eq!(more.rows.len(), 1);
+        assert_eq!((more.rows[0].star, more.rows[0].count, more.rows[0].images[0].id), (5, 2, five_old));
+        assert!(s.lora_shots(r"Illustrious\Style.safetensors", None, Some(5), 2, 10).unwrap().rows.is_empty());
+
+        // 名前は焼いたときのまま（フォルダーの区切りや大文字小文字が違えば別のもの）。知らない LoRA は空
+        assert!(s.lora_shots("Illustrious/Style.safetensors", None, None, 0, 10).unwrap().rows.is_empty());
+        let none_got = s.lora_shots("nothing.safetensors", None, None, 0, 10).unwrap();
+        assert!(none_got.rows.is_empty() && none_got.missing == 0);
+        // ほかの LoRA と一緒に入れた画像も、その LoRA の画像として並べる（style の 7 枚と other だけの 1 枚）
+        let o = s.lora_shots("other.safetensors", None, None, 0, 10).unwrap();
+        assert_eq!(o.rows.iter().map(|r| r.count).sum::<u32>(), 8);
     }
 
     #[test]

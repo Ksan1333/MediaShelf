@@ -158,6 +158,24 @@ fn is_running(state: State<'_, AppState>) -> bool {
     state.running.load(Ordering::SeqCst)
 }
 
+/// 分析の LoRA の、★ごとの画像（2026-11-20）。model があればそのモデルのものだけ（分析の絞り込み）、star があればその★だけ（もっと見る）
+#[tauri::command]
+fn lora_shots(
+    state: State<'_, AppState>,
+    lora: String,
+    model: Option<String>,
+    star: Option<i64>,
+    offset: u32,
+    limit: u32,
+) -> Result<kiln_core::store::LoraShots, String> {
+    state
+        .store
+        .lock()
+        .unwrap()
+        .lora_shots(&lora, model.as_deref(), star, offset, limit.min(500))
+        .map_err(|e| e.to_string())
+}
+
 /// 窯出しの絞り込み（タグ・日付）。
 #[tauri::command]
 fn query_images(
@@ -2012,6 +2030,7 @@ pub fn run() {
             cancel_run,
             is_running,
             query_images,
+            lora_shots,
             image_facets,
             image_counts,
             out_items,

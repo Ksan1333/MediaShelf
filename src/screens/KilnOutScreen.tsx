@@ -352,7 +352,10 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   // 選んだ焼いた画像 2 枚を並べて比べているか
   const [comparing, setComparing] = useState(false);
   // 焼いた画像のビュワーで見ている（ids があれば、選んだ画像だけを並べる）
-  const [viewing, setViewing] = useState<{ startId: number; ids: number[] | null } | null>(null);
+  // own: 一覧にない画像（分析の LoRA の画像など）を、渡された並びのまま見ている（2026-11-20）
+  const [viewing, setViewing] = useState<{ startId: number; ids: number[] | null; own?: boolean } | null>(null);
+  const [ownImages, setOwnImages] = useState<ImageRecord[]>([]);
+  const ownClosed = useRef<(() => void) | null>(null);
 
   useEffect(() => setExportOptions(settings.export), [settings.export]);
 
@@ -487,13 +490,29 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   const viewPickedImages = () => pickedImages[0] && setViewing({ startId: pickedImages[0].id, ids: pickedImages.map((i) => i.id) });
   const viewPickedRefs = () => openRefViewer({ items: pickedRefs, startId: pickedRefs[0]?.id ?? null, onChanged: reload, onClosed: reload });
   const viewerImages = useMemo(() => {
+    if (viewing?.own) return ownImages;
     if (!viewing?.ids) return images;
     const ids = new Set(viewing.ids);
     return images.filter((i) => ids.has(i.id));
-  }, [images, viewing]);
+  }, [images, viewing, ownImages]);
+  /** 一覧にない画像（分析の LoRA の画像など）を、そのままの並びでビュワーで開く。閉じたら onClosed を呼ぶ */
+  function viewOwn(list: ImageRecord[], startId: number, onClosed?: () => void) {
+    if (list.length === 0) return;
+    setOwnImages(list);
+    ownClosed.current = onClosed ?? null;
+    setViewing({ startId, ids: null, own: true });
+  }
 
   /** ビュワーを閉じた: 一覧で、最後に見ていた画像を選ぶ（選んだ画像だけを見ていたときは、選んだものをそのまま） */
   function closeViewer(lastId: number | null) {
+    if (viewing?.own) {
+      // 一覧にない画像を見ていた: 一覧の選択は変えず、開いた側に知らせる（★を付け直したものを並べ直す）
+      setViewing(null);
+      const done = ownClosed.current;
+      ownClosed.current = null;
+      done?.();
+      return;
+    }
     const all = viewing?.ids == null;
     setViewing(null);
     if (!all || lastId == null) return;
@@ -511,7 +530,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
       items: list,
       startId: list[index]?.id ?? null,
       onChanged: reload,
-      onClosed: () => back && setViewing({ startId: img.id, ids: back.ids }),
+      onClosed: () => back && setViewing({ ...back, startId: img.id }),
     });
   }
 
@@ -520,6 +539,8 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
   /** 一覧の画像の中身を書き換える（★・判定・アップスケール・レビュー） */
   function patchImage(id: number, fields: Partial<ImageRecord>) {
     setItems((cur) => cur.map((it) => (it.kind === "image" && it.id === id ? { ...it, ...fields } : it)));
+    // 一覧にない画像をビュワーで見ているときも、同じように変える
+    setOwnImages((cur) => (cur.some((i) => i.id === id) ? cur.map((i) => (i.id === id ? { ...i, ...fields } : i)) : cur));
   }
 
   async function changeVerdict(img: ImageRecord, verdict: Verdict) {
@@ -1224,7 +1245,7 @@ export function KilnOutScreen({ connected, settings, onSettingsSaved, onRegenera
       ) : tab === "explore" ? (
         <ExploreReview onUse={onRegenerate} active={tab === "explore"} />
       ) : tab === "trends" ? (
-        <TrendsPanel onUse={onRegenerate} />
+        <TrendsPanel onUse={onRegenerate} onView={viewOwn} />
       ) : tab === "refs" ? (
         <RefsPanel onUse={onRegenerate} onOpenSite={onOpenSite} models={models} />
       ) : tab === "recipes" ? (
