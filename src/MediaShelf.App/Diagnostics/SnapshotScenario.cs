@@ -379,9 +379,21 @@ public static class SnapshotScenario
                         shell.AddDuplicateFolderPath(camera);
                         shell.ToggleDuplicateKeepFolderCommand.Execute(camera);
                     }
+                    if (options.Dialog is "duplicates-ignore" or "duplicates-ignored" && library.GetRoots().FirstOrDefault(r => r.CurrentPath is not null) is { } excludedRoot
+                        && Directory.EnumerateDirectories(excludedRoot.CurrentPath!).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } excludedFolder)
+                        shell.AddDuplicateExcludedFolderPaths([excludedFolder]); // 2026-11-21: 除外するフォルダーのチップ
                     shell.FindDuplicates();
                     // 2026-11-20 重複画面の段階②: 「自動で選ぶ」を押した状態（「残す」の札・決め方の理由・決まっていない組の数）。前はスマホの写しのフォルダーを選んだ状態
                     Wait(shell.AutoSelectDuplicatesAsync());
+                    if (options.Dialog is "duplicates-ignore" or "duplicates-ignored" && shell.DuplicateGroups.FirstOrDefault() is { } ignored)
+                    {
+                        // 2026-11-21: 1 つ目の組を無視した状態（薄く出す）と、2 つ目の組をごみ箱へ移している状態。-Dialog duplicates-ignored は「無視した」で絞った状態
+                        shell.IgnoreDuplicateGroupCommand.Execute(ignored.Files[0]);
+                        if (options.Dialog == "duplicates-ignore" && shell.DuplicateGroups.Skip(1).FirstOrDefault() is { } busy)
+                            busy.IsBusy = true;
+                        else
+                            shell.SetDuplicateDecisionFilterCommand.Execute(ShellViewModel.DuplicateIgnoredFilter);
+                    }
                     // 同じ日の段階③: 左のツリーで一番大きいフォルダーの組を選んだ状態（帯の「『A』を残す」「『B』を残す」）
                     if (options.Dialog == "duplicates-pair"
                         && shell.DuplicateTree.FirstOrDefault(n => n.Key == DuplicateFolderPairs.AllKey) is { } pairs

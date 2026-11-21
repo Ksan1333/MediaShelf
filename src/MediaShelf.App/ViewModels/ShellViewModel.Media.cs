@@ -270,19 +270,21 @@ public partial class ShellViewModel
     private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media)
     {
         return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder,
-            () => PickMediaFolder("走査から外すフォルダーを選ぶ（対象フォルダーの中）"));
+            () => PickMediaFolders("走査から外すフォルダーを選ぶ（対象フォルダーの中）"));
     }
 
     /// <summary>
     /// 対象フォルダーを選ぶ。登録の中なら（登録, 相対パス）。v0.62.0: 外なら「まだ登録していない」印を付けて返し、「決める」で登録する。
     /// 除外するフォルダーも同じように選ぶ（対象フォルダーの中でなければ、保存の前の検査で知らせる）。
     /// </summary>
-    private MediaFolder? PickMediaFolder() => PickMediaFolder("メディアの対象フォルダーを選ぶ");
+    private IReadOnlyList<MediaFolder> PickMediaFolder() => PickMediaFolders("メディアの対象フォルダーを選ぶ");
 
-    private MediaFolder? PickMediaFolder(string title)
+    /// <summary>2026-11-21: 複数選べる（見つからないフォルダーは除く）。</summary>
+    private IReadOnlyList<MediaFolder> PickMediaFolders(string title) =>
+        [.. _dialogs.PickFolders(title).Select(ToPickedMediaFolder).OfType<MediaFolder>()];
+
+    private MediaFolder? ToPickedMediaFolder(string path)
     {
-        if (_dialogs.PickFolder(title) is not { } path)
-            return null;
         if (ToMediaFolder(path) is { } folder)
             return folder;
         if (!System.IO.Path.IsPathFullyQualified(path) || !System.IO.Directory.Exists(path))

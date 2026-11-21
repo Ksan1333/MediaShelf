@@ -80,7 +80,9 @@ public sealed record ViewSettings(
     Dictionary<string, CardSize>? CardSizes = null,
     bool SidebarCollapsed = false,
     List<string>? DuplicateRulesOff = null,
-    List<string>? DuplicateKeepFolders = null)
+    List<string>? DuplicateKeepFolders = null,
+    List<string>? DuplicateExcludedFolders = null,
+    List<IgnoredDuplicateState>? IgnoredDuplicates = null)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -203,3 +205,9 @@ public sealed class ViewSettingsStore(string path)
 
 /// <summary>最近使った入れる先（v0.81.0）。Path はルートからの相対パス。</summary>
 public sealed record RecentDestinationState(string RootId, string Path);
+
+/// <summary>
+/// 無視した重複の組（2026-11-21 ユーザー希望「重複で無視する組みを選べるようにしたい」）。Hash は中身、Paths は無視したときの組のファイル（フルパス）。
+/// 次に探したとき、同じ中身で、ファイルがみな Paths の中にある組は出さない（コピーが新しく増えたら、また出す）。
+/// </summary>
+public sealed record IgnoredDuplicateState(string Hash, List<string> Paths);

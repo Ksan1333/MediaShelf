@@ -60,9 +60,19 @@ public sealed record DuplicateRemovalEffect(int FilesLeavingWorks, int WorksLosi
     /// <summary>手で付けた情報のある作品が作品ごと消えるか（確認のボタンを「作品ごとごみ箱へ移す」にする）。</summary>
     public bool RemovesManualInfo => RemovedWorks.Any(w => w.Manual != ManualWorkInfo.None);
 
-    public static DuplicateRemovalEffect Of(IEnumerable<string> removing, DuplicateWorkLinks links)
+    /// <summary>
+    /// alreadyRemoving は先に確かめて、まだ移し終えていないファイル（2026-11-21: ごみ箱へ移している間にもう一度押せるようにした）。数には入れないが、作品のファイルの数からは引く
+    /// （同じ作品の残りを両方で移すと作品ごと消える）。links には、そのファイルの分も読んでおく（移し終えたものは DB から消えているので数えない）。
+    /// </summary>
+    public static DuplicateRemovalEffect Of(IEnumerable<string> removing, DuplicateWorkLinks links, IEnumerable<string>? alreadyRemoving = null)
     {
         var paths = removing.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var own = paths.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var earlier = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var path in (alreadyRemoving ?? []).Distinct(StringComparer.OrdinalIgnoreCase).Where(p => !own.Contains(p)))
+            if (links.WorksOf.TryGetValue(path, out var linked))
+                foreach (var work in linked)
+                    earlier[work.Id] = earlier.GetValueOrDefault(work.Id) + 1;
         var works = new Dictionary<string, (LinkedWork Work, int Removed)>(StringComparer.Ordinal);
         var outside = 0;
         foreach (var path in paths)
@@ -75,7 +85,7 @@ public sealed record DuplicateRemovalEffect(int FilesLeavingWorks, int WorksLosi
             foreach (var work in linked)
                 works[work.Id] = (work, works.GetValueOrDefault(work.Id).Removed + 1);
         }
-        var removed = works.Values.Where(w => w.Removed >= w.Work.FileCount).Select(w => w.Work.Id).ToHashSet(StringComparer.Ordinal);
+        var removed = works.Values.Where(w => w.Removed + earlier.GetValueOrDefault(w.Work.Id) >= w.Work.FileCount).Select(w => w.Work.Id).ToHashSet(StringComparer.Ordinal);
         var leaving = paths.Count(p => links.WorksOf.TryGetValue(p, out var linked) && linked.Any(w => !removed.Contains(w.Id)));
         return new DuplicateRemovalEffect(leaving, works.Count - removed.Count,
             [.. works.Values.Where(w => removed.Contains(w.Work.Id)).Select(w => w.Work).OrderBy(w => w.Title, ExplorerOrder.Instance).ThenBy(w => w.Id, StringComparer.Ordinal)],
@@ -106,9 +116,16 @@ public sealed partial class LibraryService
     /// 大きさが同じものだけを読み、読んだ結果は覚えて次から読み直さない。
     /// 2026-11-20 重複画面の段階①: 完全バックアップの先は探さない（先は元と同じ中身なので全部が重複に出る。間違えて元の側を消すと、次のバックアップで
     /// 先の側も消える）。選んだフォルダーが先かその中なら使わず、選んだフォルダーの中にある先はたどらない（どちらも BackupTargets に入れる）。
+    /// 2026-11-21 ユーザー希望「除外フォルダを選びたい」: excluded（除外するフォルダー）の中はたどらない。選んだフォルダーが別の選んだフォルダーの中でも、
+    /// 除外したフォルダーの中なら外側からはたどらないので、それはそれで探す（わざわざ選んだフォルダーなので）。
     /// </summary>
-    public DuplicateScan FindDuplicates(IReadOnlyList<string> folders, IProgress<DuplicateProgress>? progress = null, CancellationToken cancellationToken = default)
+    public DuplicateScan FindDuplicates(IReadOnlyList<string> folders, IProgress<DuplicateProgress>? progress = null, CancellationToken cancellationToken = default) =>
+        FindDuplicates(folders, [], progress, cancellationToken);
+
+    public DuplicateScan FindDuplicates(IReadOnlyList<string> folders, IReadOnlyList<string> excluded, IProgress<DuplicateProgress>? progress = null,
+        CancellationToken cancellationToken = default)
     {
+        var excludedSet = excluded.Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f))).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = new List<string>();
         var bases = new List<string>();
         var targets = MirrorTargetFolders();
@@ -122,7 +139,7 @@ public sealed partial class LibraryService
             else
                 missing.Add(folder);
         }
-        bases = bases.Where(b => !bases.Any(other => other != b && IsUnderFolder(b, other))).ToList();
+        bases = bases.Where(b => !bases.Any(other => other != b && IsUnderFolder(b, other) && !IsInsideAny(b, excludedSet.Where(e => IsUnderFolder(e, other))))).ToList();
         var targetSet = targets.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         // ① フォルダーをたどる
@@ -156,7 +173,7 @@ public sealed partial class LibraryService
                         {
                             if (targetSet.Contains(sub.FullName))
                                 skipped.Add(sub.FullName); // 完全バックアップの先（その下はたどらない）
-                            else
+                            else if (!excludedSet.Contains(sub.FullName)) // 除外するフォルダー（その下はたどらない）
                                 stack.Push(sub);
                         }
                         else if (entry is FileInfo file && file.Length > 0)

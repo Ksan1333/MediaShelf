@@ -16,8 +16,8 @@ namespace MediaShelf.Tests;
 /// </summary>
 public sealed class MediaDialogLookTests
 {
-    private static readonly MediaEditOptions Own = new(true, () => null, f => f.RelativePath);
-    private static readonly MediaEditOptions Builtin = new(false, () => null, f => f.RelativePath);
+    private static readonly MediaEditOptions Own = new(true, () => [], f => f.RelativePath);
+    private static readonly MediaEditOptions Builtin = new(false, () => [], f => f.RelativePath);
 
     [Theory]
     [InlineData(true)]

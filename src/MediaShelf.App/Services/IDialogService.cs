@@ -26,6 +26,12 @@ public interface IDialogService
 {
     string? PickFolder(string title);
 
+    /// <summary>
+    /// フォルダーを複数選ぶ（2026-11-21 ユーザー希望「フォルダを足す画面で複数フォルダを選びたい」。Ctrl・Shift で何個でも選べる）。
+    /// キャンセルは空。この画面を持たないもの（テストなど）は PickFolder の 1 つだけを返す。
+    /// </summary>
+    IReadOnlyList<string> PickFolders(string title) => PickFolder(title) is { } path ? [path] : [];
+
     /// <summary>新しい名前を尋ねる。入力のたびに preview で検証し、エラーがあれば決定できない。キャンセルは null。</summary>
     string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview);
 
@@ -92,8 +98,9 @@ public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.
 /// <summary>
 /// メディアの編集画面の作り（v0.55.0）。PickFolder はフォルダーを選ぶ（ルートの外・キャンセルは null）、DescribeFolder は画面に出す場所。
 /// </summary>
-public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<MediaShelf.Core.Model.MediaFolder?> PickFolder,
-    Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder, Func<MediaShelf.Core.Model.MediaFolder?>? PickExcludedFolder = null);
+public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<IReadOnlyList<MediaShelf.Core.Model.MediaFolder>> PickFolder,
+    Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder, Func<IReadOnlyList<MediaShelf.Core.Model.MediaFolder>>? PickExcludedFolder = null);
+// 2026-11-21: PickFolder・PickExcludedFolder は複数選べる（キャンセルは空）。
 
 public sealed class WpfDialogService : IDialogService
 {
@@ -101,6 +108,12 @@ public sealed class WpfDialogService : IDialogService
     {
         var dialog = new OpenFolderDialog { Title = title, Multiselect = false };
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
+    }
+
+    public IReadOnlyList<string> PickFolders(string title)
+    {
+        var dialog = new OpenFolderDialog { Title = title + "（Ctrl・Shift で複数選べます）", Multiselect = true };
+        return dialog.ShowDialog() == true ? [.. dialog.FolderNames] : [];
     }
 
     public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview)

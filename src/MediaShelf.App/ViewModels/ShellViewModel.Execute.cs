@@ -200,9 +200,34 @@ public sealed partial class ShellViewModel
     {
         if (row is null)
             return;
-        var error = await Task.Run(() => _library.CleanUpInterrupted(row.Operation));
+        string? error;
+        try
+        {
+            error = await Task.Run(() => _library.CleanUpInterrupted(row.Operation));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = $"操作の記録に書けませんでした（もう一度押してください）: {ex.Message}";
+        }
         StatusText = error ?? $"片付けました: {row.Summary}";
+        if (error is null)
+            RemoveInterruptedRow(row);
         await LoadInterruptedAsync();
+    }
+
+    /// <summary>
+    /// 片付けた・確かめた行をすぐ一覧から外す（2026-11-21 ユーザー指摘「片づける押してもカードが消えない」: 読み直しは記録をほかの処理が開いていると
+    /// 黙って前の一覧のままにするので、押した行が残って見えた。読み直せたときは、読んだ一覧で置き換わる）。
+    /// </summary>
+    private void RemoveInterruptedRow(InterruptedRow row)
+    {
+        lock (_interruptedFill)
+        {
+            if (Interrupted.FirstOrDefault(r => r.Operation.Id == row.Operation.Id) is { } shown)
+                Interrupted.Remove(shown);
+        }
+        OnPropertyChanged(nameof(HasInterrupted));
+        RaiseBackupTree();
     }
 
     /// <summary>中断した操作の「確認した」: 一覧から外す（ファイルには触れない）。</summary>
@@ -211,7 +236,16 @@ public sealed partial class ShellViewModel
     {
         if (row is null)
             return;
-        await Task.Run(() => _library.ResolveInterrupted(row.Operation));
+        try
+        {
+            await Task.Run(() => _library.ResolveInterrupted(row.Operation));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            StatusText = $"操作の記録に書けませんでした（もう一度押してください）: {ex.Message}";
+            return;
+        }
+        RemoveInterruptedRow(row);
         await LoadInterruptedAsync();
     }
 }

@@ -120,7 +120,7 @@ public sealed class RegisterFolderTests : IDisposable
         var shell = Shell(dialogs);
         dialogs.OnEdit = (initial, options) =>
         {
-            var picked = options!.PickFolder()!;
+            var picked = options!.PickFolder().Single();
             Assert.StartsWith("pending:", picked.RootId); // まだ登録しない
             Assert.Contains("決めると足して走査します", options.DescribeFolder(picked));
             Assert.Empty(_library.GetRoots());
@@ -164,7 +164,7 @@ public sealed class RegisterFolderTests : IDisposable
     {
         var dialogs = new Dialogs { Folder = Path.Combine(_top, "90_other") };
         var shell = Shell(dialogs);
-        dialogs.OnEdit = (initial, options) => initial with { Name = "ファン", Folders = [options!.PickFolder()!], Extensions = ["mp4"] };
+        dialogs.OnEdit = (initial, options) => initial with { Name = "ファン", Folders = [options!.PickFolder().Single()], Extensions = ["mp4"] };
         await shell.AddMediaCommand.ExecuteAsync(null);
         Assert.Contains(_library.ListWorks(), w => w.Title == "架空のメモ");
 
@@ -196,7 +196,7 @@ public sealed class RegisterFolderTests : IDisposable
         Assert.Single(_library.GetRoots());
 
         // 音声の対象を上のフォルダーにする → 動画の対象は中の場所のまま、作品は同じ
-        dialogs.OnEdit = (initial, options) => initial with { Folders = [options!.PickFolder()!] };
+        dialogs.OnEdit = (initial, options) => initial with { Folders = [options!.PickFolder().Single()] };
         await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "音声"));
 
         var root = Assert.Single(_library.GetRoots());

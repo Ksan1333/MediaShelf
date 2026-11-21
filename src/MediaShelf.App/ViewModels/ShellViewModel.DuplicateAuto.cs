@@ -11,7 +11,7 @@ namespace MediaShelf.App.ViewModels;
 /// </summary>
 public partial class ShellViewModel
 {
-    public static readonly IReadOnlyList<string> DuplicateDecisionFilters = ["すべて", "決まっていない", "決まった"];
+    public static readonly IReadOnlyList<string> DuplicateDecisionFilters = ["すべて", "決まっていない", "決まった", DuplicateIgnoredFilter];
 
     /// <summary>決まっていない・決まった組だけを出す（種類の絞り込みと両方かける）。</summary>
     [ObservableProperty]
@@ -19,6 +19,8 @@ public partial class ShellViewModel
 
     partial void OnDuplicateDecisionFilterChanged(string value)
     {
+        if (value == DuplicateIgnoredFilter && _duplicatePairKey is not null)
+            _duplicatePairKey = null; // 無視した組はフォルダーの組で絞らない（2026-11-21）
         _duplicatePage = 0;
         ShowDuplicates();
     }
@@ -30,12 +32,17 @@ public partial class ShellViewModel
         {
             var rows = DuplicateFilteredRows().ToList();
             var decided = rows.Count(g => g.IsDecided);
-            return
+            List<DuplicateKindOption> options =
             [
                 new("すべて", DuplicateDecisionFilter == "すべて", rows.Count),
                 new("決まっていない", DuplicateDecisionFilter == "決まっていない", rows.Count - decided),
                 new("決まった", DuplicateDecisionFilter == "決まった", decided),
             ];
+            // 2026-11-21: 無視した組（種類の絞り込みの中の数。1 組もなければ出さない）
+            var ignored = DuplicateIgnoredKindRows().Count();
+            if (ignored > 0 || DuplicateDecisionFilter == DuplicateIgnoredFilter)
+                options.Add(new(DuplicateIgnoredFilter, DuplicateDecisionFilter == DuplicateIgnoredFilter, ignored));
+            return options;
         }
     }
 
@@ -108,7 +115,7 @@ public partial class ShellViewModel
     /// 行の選び・探し直し・フォルダーの変更をさせない。
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanChangeDuplicateFolders), nameof(CanFindDuplicates))]
+    [NotifyPropertyChangedFor(nameof(CanChangeDuplicateFolders), nameof(CanFindDuplicates), nameof(CanSelectDuplicates))]
     public partial bool IsAutoSelectingDuplicates { get; private set; }
 
     /// <summary>
@@ -120,9 +127,9 @@ public partial class ShellViewModel
     [RelayCommand]
     public async Task AutoSelectDuplicatesAsync()
     {
-        if (!CanChangeDuplicateFolders)
+        if (!CanSelectDuplicates)
             return;
-        var shown = _duplicateShown.ToList();
+        var shown = _duplicateShown.Where(g => !IsUntouchable(g)).ToList(); // ごみ箱へ移している組・無視した組は変えない（2026-11-21）
         var targets = shown.Where(g => g.Decision != DuplicateDecision.Manual).ToList();
         var manual = shown.Count - targets.Count;
         if (targets.Count == 0)

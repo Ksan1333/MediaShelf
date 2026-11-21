@@ -198,6 +198,8 @@ public sealed partial class ShellViewModel : ObservableObject
         _duplicateFolders.AddRange(view.DuplicateFolders ?? []); // v1.12.0: 重複を探すフォルダー
         LoadDuplicateRules(view.DuplicateRulesOff); // 2026-11-20 重複画面の段階②: 自動で選ぶの外した規則
         LoadDuplicateKeepFolders(view.DuplicateKeepFolders); // 同じ日の段階③: 残す側のフォルダー（探すフォルダーを読んだあと）
+        LoadDuplicateExcludedFolders(view.DuplicateExcludedFolders); // 2026-11-21: 重複を探さないフォルダー（探すフォルダーを読んだあと）
+        LoadIgnoredDuplicates(view.IgnoredDuplicates); // 同じ日: 無視した重複の組
         if (settings is not null)
             LoadTileColors(view); // v1.12.0: ライブラリのアイコンの色（設定ファイルのない画面＝テストでは、共通の色の表に触らない）
         var legacyLibraryItems = LoadMedia(view);
@@ -459,7 +461,9 @@ public sealed partial class ShellViewModel : ObservableObject
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,
             SidebarCollapsed: IsSidebarCollapsed,
             DuplicateRulesOff: DuplicateRulesOff(),
-            DuplicateKeepFolders: _duplicateKeepFolders.Count > 0 ? [.. _duplicateKeepFolders] : null));
+            DuplicateKeepFolders: _duplicateKeepFolders.Count > 0 ? [.. _duplicateKeepFolders] : null,
+            DuplicateExcludedFolders: _duplicateExcludedFolders.Count > 0 ? [.. _duplicateExcludedFolders] : null,
+            IgnoredDuplicates: IgnoredDuplicatesState()));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -1505,19 +1509,28 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanAddRoot))]
     private async Task AddRootAsync()
     {
-        var folder = _dialogs.PickFolder("ライブラリに追加するフォルダー");
-        if (folder is null)
-            return;
-        // v0.62.0: 重なるフォルダーは断らずに 1 つの登録にまとめる（中なら何もしない）。基本メディアにも出す
-        if (await RegisterFolderAsync(folder, addToBuiltinMedia: true) is not { Root: { } root } result)
-            return;
-        if (!result.IsNew)
+        // 2026-11-21 ユーザー希望「フォルダを足す画面で複数フォルダを選びたい」: 選んだものを順に登録し、新しく足した分をまとめて走査する
+        var folders = _dialogs.PickFolders("ライブラリに追加するフォルダー");
+        var added = new List<string>();
+        var already = new List<string>();
+        foreach (var folder in folders)
         {
-            StatusText = $"「{folder}」はもう足してあります";
+            // v0.62.0: 重なるフォルダーは断らずに 1 つの登録にまとめる（中なら何もしない）。基本メディアにも出す
+            if (await RegisterFolderAsync(folder, addToBuiltinMedia: true) is not { Root: { } root } result)
+                continue;
+            if (!result.IsNew)
+                already.Add(folder);
+            else if (!added.Contains(root.Id))
+                added.Add(root.Id);
+        }
+        if (added.Count == 0)
+        {
+            if (already.Count > 0)
+                StatusText = already.Count == 1 ? $"「{already[0]}」はもう足してあります" : $"選んだ {already.Count:N0} 個のフォルダーはもう足してあります";
             return;
         }
         await ReloadAsync();
-        await ScanRootsAsync([root.Id]);
+        await ScanRootsAsync(added);
     }
 
     private bool CanAddRoot() => !IsScanning;

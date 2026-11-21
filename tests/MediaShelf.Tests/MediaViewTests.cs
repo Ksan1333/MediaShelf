@@ -247,7 +247,7 @@ public sealed class MediaViewTests : IDisposable
     {
         var (names, advanced, value) = StaRunner.Run(() =>
         {
-            var options = new MediaEditOptions(true, () => null, f => f.RelativePath);
+            var options = new MediaEditOptions(true, () => [], f => f.RelativePath);
             var request = new MediaEditRequest("架空のメディア", "picture", MediaKind.Image, ["jpg"], [new MediaFolder("root", "")], null,
                 ListGroupBy: GroupBy.Kind, ListDisplay: GroupDisplay.Sections);
             var editor = new MediaEditor(request, null, _ => null, options);

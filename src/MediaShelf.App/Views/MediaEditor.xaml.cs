@@ -202,10 +202,17 @@ public partial class MediaEditor : UserControl
 
     private void OnAddFolder(object sender, RoutedEventArgs e)
     {
-        if (_options?.PickFolder() is not { } folder || _folders.Any(f => f.Folder == folder))
-            return;
-        _folders.Add(Entry(folder));
-        Refresh();
+        // 2026-11-21: 複数選べる（もう入っているものは足さない）
+        var added = false;
+        foreach (var folder in _options?.PickFolder() ?? [])
+        {
+            if (_folders.Any(f => f.Folder == folder))
+                continue;
+            _folders.Add(Entry(folder));
+            added = true;
+        }
+        if (added)
+            Refresh();
     }
 
     private void OnRemoveFolder(object sender, RoutedEventArgs e)
@@ -222,10 +229,16 @@ public partial class MediaEditor : UserControl
 
     private void OnAddExcluded(object sender, RoutedEventArgs e)
     {
-        if ((_options?.PickExcludedFolder ?? _options?.PickFolder)?.Invoke() is not { } folder || _excluded.Any(f => f.Folder == folder))
-            return;
-        _excluded.Add(Entry(folder));
-        Refresh();
+        var added = false;
+        foreach (var folder in (_options?.PickExcludedFolder ?? _options?.PickFolder)?.Invoke() ?? [])
+        {
+            if (_excluded.Any(f => f.Folder == folder))
+                continue;
+            _excluded.Add(Entry(folder));
+            added = true;
+        }
+        if (added)
+            Refresh();
     }
 
     private void OnRemoveExcluded(object sender, RoutedEventArgs e)

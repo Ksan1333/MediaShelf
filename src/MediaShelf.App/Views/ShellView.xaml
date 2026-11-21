@@ -3504,8 +3504,35 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <Button Margin="0,0,0,6" Style="{StaticResource FilterButton}" Content="＋ フォルダーを足す…" Command="{Binding AddDuplicateFolderCommand}"
-                                            ToolTip="重複を探すフォルダーを選ぶ（ライブラリに登録していないフォルダーでもよい）" />
+                                            ToolTip="重複を探すフォルダーを選ぶ（ライブラリに登録していないフォルダーでもよい。Ctrl・Shift で複数選べる）" />
+                                    <!-- 2026-11-21 ユーザー希望「除外フォルダを選びたい」: 探すフォルダーの中で、探さないフォルダー -->
+                                    <Button x:Name="AddDuplicateExcludedButton" Margin="6,0,0,6" Style="{StaticResource FilterButton}" Content="＋ 除外するフォルダー…"
+                                            Command="{Binding AddDuplicateExcludedFolderCommand}" Visibility="{Binding HasDuplicateFolders, Converter={StaticResource BoolToVisibility}}"
+                                            ToolTip="探すフォルダーの中で、重複を探さないフォルダーを選ぶ（Ctrl・Shift で複数選べる）" />
                                 </WrapPanel>
+                                <!-- 除外するフォルダー（チップ。× で外す） -->
+                                <ItemsControl x:Name="DuplicateExcludedList" ItemsSource="{Binding DuplicateExcludedFolders}" Focusable="False" IsEnabled="{Binding CanChangeDuplicateFolders}"
+                                              Visibility="{Binding HasDuplicateExcludedFolders, Converter={StaticResource BoolToVisibility}}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:DuplicateExcludedChip}">
+                                            <Border Margin="0,0,6,6" Padding="8,3,4,3" CornerRadius="10" Background="{StaticResource Surface2Brush}" ToolTip="{Binding ToolTip}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Border Margin="0,0,6,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{StaticResource BgBrush}">
+                                                        <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Text="除外" />
+                                                    </Border>
+                                                    <TextBlock MaxWidth="420" FontSize="13" VerticalAlignment="Center" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                                    <Button Margin="6,0,0,0" Padding="6,1" Style="{StaticResource FilterButton}" Content="×" ToolTip="除外をやめる（次に探すときは、この中も探す）"
+                                                            CommandParameter="{Binding Path}" Command="{Binding Data.RemoveDuplicateExcludedFolderCommand, Source={StaticResource Shell}}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -3550,7 +3577,7 @@
                         </WrapPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
                             <!-- 2026-11-20 重複画面の段階②: 規則の順に残すファイルを決め、ほかを選ぶ（今の絞り込みの全部のページの組。ごみ箱へ移すのは確認のあと） -->
-                            <Button x:Name="DuplicateAutoButton" Style="{StaticResource FilterButton}" Click="OnDropDownClick" IsEnabled="{Binding CanChangeDuplicateFolders}"
+                            <Button x:Name="DuplicateAutoButton" Style="{StaticResource FilterButton}" Click="OnDropDownClick" IsEnabled="{Binding CanSelectDuplicates}"
                                     ToolTip="規則の順に残すファイルを決め、組のほかのファイルを選ぶ（今の絞り込みの全部のページ。手で選んだ組は変えない）">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="自動で選ぶ…" />
@@ -3581,7 +3608,7 @@
                     <Border x:Name="DuplicatePairBar" Margin="0,0,0,6" Padding="12,8" CornerRadius="12" Background="{StaticResource AccentSoftBrush}"
                             Visibility="{Binding HasDuplicatePairSides, Converter={StaticResource BoolToVisibility}}">
                         <DockPanel>
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding CanChangeDuplicateFolders}">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" IsEnabled="{Binding CanSelectDuplicates}">
                                 <Button x:Name="DuplicatePairKeepA" Style="{StaticResource FilterButton}" Content="{Binding DuplicatePairKeepAText}" CommandParameter="A"
                                         Command="{Binding KeepDuplicatePairSideCommand}" ToolTip="こちらを残し、もう片方の側のファイルを選ぶ（保管・残す側のファイルと、作品の一部は選ばない）" />
                                 <Button x:Name="DuplicatePairKeepB" Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="{Binding DuplicatePairKeepBText}" CommandParameter="B"
@@ -3642,6 +3669,11 @@
                                                                         <Separator />
                                                                         <MenuItem Header="これだけ残す（組のほかを選ぶ）" CommandParameter="{Binding}" Command="{Binding Data.KeepOnlyDuplicateCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="この組は全部残す" CommandParameter="{Binding}" Command="{Binding Data.KeepAllDuplicatesCommand, Source={StaticResource Shell}}" />
+                                                                        <!-- 2026-11-21 ユーザー希望「重複で無視する組みを選べるようにしたい」: 覚えておき、次に探しても出さない -->
+                                                                        <MenuItem Header="この組を無視する（次から出さない）" CommandParameter="{Binding}" Command="{Binding Data.IgnoreDuplicateGroupCommand, Source={StaticResource Shell}}"
+                                                                                  Visibility="{Binding Group.CanIgnore, Converter={StaticResource BoolToVisibility}}" />
+                                                                        <MenuItem Header="この組の無視をやめる" CommandParameter="{Binding}" Command="{Binding Data.UnignoreDuplicateGroupCommand, Source={StaticResource Shell}}"
+                                                                                  Visibility="{Binding Group.IsIgnored, Converter={StaticResource BoolToVisibility}}" />
                                                                         <MenuItem Header="このフォルダーを残す（ほかの場所を選ぶ）" CommandParameter="{Binding}" Command="{Binding Data.KeepDuplicateFolderCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="このフォルダーの重複をすべて選ぶ" CommandParameter="{Binding}" Command="{Binding Data.SelectDuplicateFolderCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="このフォルダーの選択を外す" CommandParameter="{Binding}" Command="{Binding Data.UnselectDuplicateFolderCommand, Source={StaticResource Shell}}" />
@@ -3717,6 +3749,10 @@
                                         <!-- 2026-11-20 重複画面の段階②: 今の絞り込みに合わなくなった組は、ページを送るか絞り込みを選び直すまで薄く出す -->
                                         <DataTrigger Binding="{Binding IsDimmed}" Value="True">
                                             <Setter TargetName="GroupCard" Property="Opacity" Value="0.45" />
+                                        </DataTrigger>
+                                        <!-- 2026-11-21: ごみ箱へ移している組（選びは変えられない。見出しに「ごみ箱へ移しています」） -->
+                                        <DataTrigger Binding="{Binding IsBusy}" Value="True">
+                                            <Setter TargetName="GroupCard" Property="Opacity" Value="0.6" />
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>

@@ -1203,6 +1203,227 @@ public sealed class DuplicateTests : IDisposable
         Assert.Equal("「残す」を残し、ほかの場所の 3 件を選びました（「全部残す」にした 1 組はそのまま）", shell.StatusText);
     }
 
+    // ---- 除外するフォルダー・無視する組・移している間に選ぶ（2026-11-21 ユーザー希望） ----
+
+    /// <summary>
+    /// 「＋ フォルダーを足す…」はいくつも選べる。除外するフォルダーは探すフォルダーの中だけ足せ、その中は探さない。設定に覚え、探すフォルダーを外すと消える。
+    /// </summary>
+    [Fact]
+    public async Task Page_ExcludedFoldersAreNotSearched()
+    {
+        var (photo, copy, kept, _) = Library();
+        var outside = Directory.CreateDirectory(_temp.Combine("E", "外")).FullName;
+        var path = _temp.Combine("data", "settings.json");
+        var dialogs = new Dialogs();
+        var shell = new ShellViewModel(_library, new Opener(), dialogs, settings: new ViewSettingsStore(path));
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+
+        dialogs.Picks = [_root, outside];
+        await shell.AddDuplicateFolderCommand.ExecuteAsync(null);
+        Assert.Equal([_root, outside], shell.DuplicateFolders.Select(c => c.Path));
+
+        dialogs.Picks = [_temp.Combine("E")]; // 探すフォルダーの外
+        Assert.Equal("除外するフォルダーは、探すフォルダーの中のフォルダーを選んでください", Try(() => shell.AddDuplicateExcludedFolderCommand.Execute(null), shell));
+        Assert.False(shell.HasDuplicateExcludedFolders);
+
+        var phone = Path.GetDirectoryName(copy)!;
+        dialogs.Picks = [phone];
+        shell.AddDuplicateExcludedFolderCommand.Execute(null);
+        Assert.Equal([phone], shell.DuplicateExcludedFolders.Select(c => c.Path));
+        Assert.Equal([phone], new ViewSettingsStore(path).Load().DuplicateExcludedFolders);
+
+        shell.FindDuplicates();
+        var group = Assert.Single(shell.DuplicateGroups);
+        Assert.Equal(new[] { photo, kept }.Order(StringComparer.Ordinal), group.Files.Select(f => f.File.FullPath).Order(StringComparer.Ordinal));
+        Assert.Contains("除外したフォルダー 1 か所の中は探していません", shell.DuplicateDetail);
+
+        // 次に開いたときも同じ
+        var again = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(path));
+        Assert.Equal([phone], again.DuplicateExcludedFolders.Select(c => c.Path));
+
+        // 探すフォルダーを外すと、その中の除外も消える
+        shell.RemoveDuplicateFolderCommand.Execute(_root);
+        Assert.False(shell.HasDuplicateExcludedFolders);
+        Assert.Null(new ViewSettingsStore(path).Load().DuplicateExcludedFolders);
+    }
+
+    /// <summary>除外したフォルダーの中でも、探すフォルダーにわざわざ選んだフォルダーは探す（外側からはたどらないので 2 度は数えない）。</summary>
+    [Fact]
+    public void Finder_SearchesAChosenFolderInsideAnExcludedOne()
+    {
+        var bytes = Bytes(5000, 31);
+        var a = Write(Path.Combine(_root, "A", "x.jpg"), bytes);
+        Write(Path.Combine(_root, "A", "B", "x.jpg"), bytes);
+        var c = Write(Path.Combine(_root, "A", "B", "C", "x.jpg"), bytes);
+
+        var scan = _library.FindDuplicates([Path.Combine(_root, "A"), Path.Combine(_root, "A", "B", "C")], [Path.Combine(_root, "A", "B")]);
+
+        var set = Assert.Single(scan.Sets);
+        Assert.Equal(new[] { a, c }.Order(StringComparer.Ordinal), set.Files.Select(f => f.FullPath).Order(StringComparer.Ordinal));
+        Assert.Equal(2, scan.Files);
+    }
+
+    /// <summary>
+    /// 右クリックの「この組を無視する」: 選びを外して薄く出し、選べなくする。覚えておき、次に探しても出さず（「無視した」で見られる）、
+    /// 「無視をやめる」で元の並びに戻る。同じ中身のコピーが新しく増えたら、また出す。
+    /// </summary>
+    [Fact]
+    public void Page_IgnoredGroupsAreRememberedAndCanBeRestored()
+    {
+        Library();
+        var small = Bytes(3000, 5);
+        var c1 = Write(Path.Combine(_root, "x", "c.jpg"), small);
+        var c2 = Write(Path.Combine(_root, "y", "c.jpg"), small);
+        var path = _temp.Combine("data", "settings.json");
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(path));
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+        Assert.Equal("重複 2 組（5 件）", shell.DuplicateTitle);
+        var pair = shell.DuplicateGroups.Single(g => g.Set.Size == 3000);
+        pair.Files[0].IsChecked = true;
+
+        shell.IgnoreDuplicateGroupCommand.Execute(pair.Files[1]);
+
+        Assert.True(pair.IsIgnored);
+        Assert.All(pair.Files, f => Assert.False(f.IsChecked));
+        Assert.True(pair.IsDimmed); // ページを送るまでは薄く出す
+        Assert.EndsWith(" ・ 無視している", pair.HeaderText);
+        Assert.Equal("重複 1 組（3 件）", shell.DuplicateTitle);
+        Assert.Equal("無視した組です。右クリックの「無視をやめる」で戻してから選んでください", Try(() => pair.Files[0].IsChecked = true, shell));
+        Assert.False(pair.Files[0].IsChecked);
+        var saved = Assert.Single(new ViewSettingsStore(path).Load().IgnoredDuplicates!);
+        Assert.Equal(new[] { c1, c2 }.Order(StringComparer.OrdinalIgnoreCase), saved.Paths);
+
+        // 次に開いて探しても出さない（「無視した」で見られる）
+        var again = new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(path));
+        again.SelectedNav = again.NavItems.Single(n => n.Label == "重複");
+        again.FindDuplicates();
+        Assert.Equal("重複 1 組（3 件）", again.DuplicateTitle);
+        Assert.Contains("無視した 1 組は出していません", again.DuplicateDetail);
+        Assert.Contains(again.DuplicateDecisionOptions, o => o.Label == ShellViewModel.DuplicateIgnoredFilter && o.Count == 1);
+        Assert.DoesNotContain(again.DuplicateGroups, g => g.Set.Size == 3000);
+        again.SetDuplicateDecisionFilterCommand.Execute(ShellViewModel.DuplicateIgnoredFilter);
+        var ignored = Assert.Single(again.DuplicateGroups);
+        Assert.True(ignored.IsIgnored);
+
+        // 無視をやめると、探したときの並び（大きい順）に戻り、設定からも消える
+        again.UnignoreDuplicateGroupCommand.Execute(ignored.Files[0]);
+        Assert.False(ignored.IsIgnored);
+        Assert.Null(new ViewSettingsStore(path).Load().IgnoredDuplicates);
+        again.SetDuplicateDecisionFilterCommand.Execute("すべて");
+        Assert.Equal("重複 2 組（5 件）", again.DuplicateTitle);
+        Assert.Same(ignored, again.DuplicateGroups[1]);
+
+        // もう一度無視してから、同じ中身のコピーが増えると、また出す
+        again.IgnoreDuplicateGroupCommand.Execute(ignored.Files[0]);
+        Write(Path.Combine(_root, "z", "c.jpg"), small);
+        again.FindDuplicates();
+        Assert.Equal("重複 2 組（6 件）", again.DuplicateTitle);
+    }
+
+    /// <summary>
+    /// ごみ箱へ移している間も、ほかの組は選べ、もう一度「ごみ箱へ移す」を押せる（2026-11-21 ユーザー指摘「重複削除中に新たな重複削除ができない」）。
+    /// 移している組は選びを変えられず、あとから押した分は確認のあと、前の分が終わってから移す。探し直し・フォルダーの変更は終わるまでできない。
+    /// </summary>
+    [Fact]
+    public void Page_CanSelectAndRecycleMoreWhileRecycling() => UiThread.Run(async () =>
+    {
+        var photoA = Bytes(3000, 21);
+        var photoB = Bytes(4000, 22);
+        var a1 = Write(Path.Combine(_root, "一", "a.jpg"), photoA);
+        var a2 = Write(Path.Combine(_root, "二", "a.jpg"), photoA);
+        var b1 = Write(Path.Combine(_root, "一", "b.jpg"), photoB);
+        var b2 = Write(Path.Combine(_root, "二", "b.jpg"), photoB);
+        var dialogs = new Dialogs();
+        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+        var groupA = shell.DuplicateGroups.Single(g => g.Set.Size == 3000);
+        var groupB = shell.DuplicateGroups.Single(g => g.Set.Size == 4000);
+        static DuplicateFileRow Row(DuplicateGroupRow group, string path) => group.Files.Single(f => f.File.FullPath == path);
+        Row(groupA, a2).IsChecked = true;
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        _recycleBin.BeforeMove = path =>
+        {
+            if (path == a2)
+            {
+                entered.Set();
+                release.Wait(TimeSpan.FromSeconds(30));
+            }
+        };
+
+        var first = shell.RecycleDuplicatesCommand.ExecuteAsync(null);
+        Assert.True(await Task.Run(() => entered.Wait(TimeSpan.FromSeconds(30))));
+
+        Assert.True(shell.IsRecyclingDuplicates);
+        Assert.True(groupA.IsBusy);
+        Assert.EndsWith(" ・ ごみ箱へ移しています", groupA.HeaderText);
+        Assert.True(shell.CanSelectDuplicates);
+        Assert.False(shell.CanFindDuplicates);
+        Assert.False(shell.CanChangeDuplicateFolders);
+        Assert.False(shell.HasDuplicateSelection); // 移している分は数えない
+        Assert.Equal("この組はごみ箱へ移しています。終わってから選んでください", Try(() => Row(groupA, a2).IsChecked = false, shell));
+        Assert.True(Row(groupA, a2).IsChecked);
+
+        Row(groupB, b2).IsChecked = true;
+        Assert.True(shell.HasDuplicateSelection);
+        var second = shell.RecycleDuplicatesCommand.ExecuteAsync(null);
+        Assert.True(groupB.IsBusy);
+        for (var i = 0; i < 500 && !shell.Activities.Any(a => a.Text.Contains("順番を待っています", StringComparison.Ordinal)); i++)
+            await Task.Delay(20);
+        Assert.Contains(shell.Activities, a => a.Text.Contains("順番を待っています", StringComparison.Ordinal));
+        Assert.Equal([@"　－ 架空の写真\二　1 件（3.9 KB）"], dialogs.Details!.Skip(1).Take(1)); // あとから押した分の確認
+
+        release.Set();
+        await Task.WhenAll(first, second);
+
+        Assert.Equal([a2, b2], _recycleBin.Recycled);
+        Assert.True(File.Exists(a1) && File.Exists(b1));
+        Assert.False(shell.IsRecyclingDuplicates);
+        Assert.Empty(shell.Activities);
+        Assert.Equal("重複はありません", shell.DuplicateTitle);
+    });
+
+    /// <summary>先に確かめて移している最中のファイルも、作品のファイルの数から引く（同じ作品の残りを両方で移すと、作品ごと消える）。</summary>
+    [Fact]
+    public void RemovalEffect_CountsFilesThatAreAlreadyBeingRecycled()
+    {
+        var work = new LinkedWork("w1", "架空の作品", 2, ManualWorkInfo.None);
+        var links = new DuplicateWorkLinks(new Dictionary<string, IReadOnlyList<LinkedWork>>(StringComparer.OrdinalIgnoreCase)
+        {
+            [@"E:\作品\1.jpg"] = [work],
+            [@"E:\作品\2.jpg"] = [work],
+        });
+
+        var alone = DuplicateRemovalEffect.Of([@"E:\作品\2.jpg"], links);
+        Assert.Empty(alone.RemovedWorks);
+        Assert.Equal(1, alone.FilesLeavingWorks);
+
+        var after = DuplicateRemovalEffect.Of([@"E:\作品\2.jpg"], links, [@"E:\作品\1.jpg"]);
+        Assert.Equal(["w1"], after.RemovedWorks.Select(w => w.Id));
+        Assert.Equal(0, after.FilesLeavingWorks);
+    }
+
+    /// <summary>ライブラリに追加するフォルダーも、いくつも選べる（選んだものをまとめて走査する）。</summary>
+    [Fact]
+    public void AddRoot_RegistersEveryPickedFolder() => UiThread.Run(async () =>
+    {
+        var first = Directory.CreateDirectory(_temp.Combine("E", "一つ目")).FullName;
+        var second = Directory.CreateDirectory(_temp.Combine("E", "二つ目")).FullName;
+        Write(Path.Combine(first, "a.jpg"), Bytes(1000, 41));
+        Write(Path.Combine(second, "b.jpg"), Bytes(1000, 42));
+        var dialogs = new Dialogs { Picks = [first, second] };
+        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+
+        await shell.AddRootCommand.ExecuteAsync(null);
+
+        Assert.Equal(new[] { first, second }.Order(StringComparer.OrdinalIgnoreCase),
+            _library.GetRoots().Select(r => Path.TrimEndingDirectorySeparator(r.CurrentPath!)).Order(StringComparer.OrdinalIgnoreCase));
+    });
+
     private sealed class Opener : IFileOpener
     {
         public List<string> Opened { get; } = [];
@@ -1223,6 +1444,11 @@ public sealed class DuplicateTests : IDisposable
         public string? ConfirmText { get; private set; }
 
         public string? PickFolder(string title) => null;
+
+        /// <summary>フォルダーを選ぶ画面で選んだことにするフォルダー（2026-11-21: 複数選べる）。</summary>
+        public IReadOnlyList<string> Picks { get; set; } = [];
+
+        public IReadOnlyList<string> PickFolders(string title) => Picks;
 
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 

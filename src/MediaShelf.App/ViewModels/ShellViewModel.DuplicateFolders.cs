@@ -148,6 +148,8 @@ public partial class ShellViewModel
         }
         if (key == _duplicatePairKey && DuplicateKind == "すべて")
             return; // 選んだままの行（ツリーの印を付け直したときなど）
+        if (DuplicateDecisionFilter == DuplicateIgnoredFilter)
+            DuplicateDecisionFilter = "すべて"; // 無視した組はフォルダーの組で絞らない（2026-11-21）
         _duplicatePairKey = key;
         _duplicatePage = 0;
         if (DuplicateKind != "すべて")
@@ -211,12 +213,12 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task KeepDuplicatePairSideAsync(string? side)
     {
-        if (SelectedDuplicatePair is not { } pair || side is not ("A" or "B") || !CanChangeDuplicateFolders)
+        if (SelectedDuplicatePair is not { } pair || side is not ("A" or "B") || !CanSelectDuplicates)
             return;
         var keep = side == "A" ? 0 : 1;
         var picks = new List<(DuplicateGroupRow Group, IReadOnlyList<DuplicateFileRow> Files)>();
         var keptAll = 0;
-        foreach (var group in _duplicateShown)
+        foreach (var group in _duplicateShown.Where(g => !IsUntouchable(g))) // ごみ箱へ移している組は変えない（2026-11-21）
         {
             if (group.KeepAll)
             {
@@ -245,11 +247,11 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task KeepDuplicateFolderAsync(DuplicateFileRow? row)
     {
-        if (row is null || !CanChangeDuplicateFolders)
+        if (row is null || !CanSelectDuplicates)
             return;
         var picks = new List<(DuplicateGroupRow Group, IReadOnlyList<DuplicateFileRow> Files)>();
         var keptAll = 0;
-        foreach (var group in _duplicateRows)
+        foreach (var group in _duplicateRows.Where(g => !g.IsBusy))
         {
             if (!group.Files.Any(f => f.FolderKey == row.FolderKey && !f.IsChecked))
                 continue;

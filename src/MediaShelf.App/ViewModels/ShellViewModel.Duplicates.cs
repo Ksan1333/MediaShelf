@@ -219,9 +219,39 @@ public sealed class DuplicateGroupRow : ObservableObject
     /// </summary>
     public DuplicateFileRow? Cover => Files.Count == 0 ? null : Files[0];
 
-    public string HeaderText => DecisionText is { Length: > 0 } decision
-        ? $"{SizeText} ・ {decision}"
+    public string HeaderText => IsBusy ? $"{SizeText} ・ ごみ箱へ移しています"
+        : DecisionText is { Length: > 0 } decision ? $"{SizeText} ・ {decision}"
         : SizeText;
+
+    /// <summary>無視した組（2026-11-21 ユーザー希望「重複で無視する組みを選べるようにしたい」。覚えておき、次に探しても出さない）。</summary>
+    public bool IsIgnored { get; private set; }
+
+    /// <summary>右クリックの「この組を無視する」を出すか。</summary>
+    public bool CanIgnore => !IsIgnored;
+
+    private bool _isBusy;
+
+    /// <summary>
+    /// ごみ箱へ移している（順番を待っている）組（2026-11-21 ユーザー指摘「重複削除中に新たな重複削除ができない」: 移している間もほかの組は選べるようにしたので、
+    /// 移している組だけは選びを変えさせない）。
+    /// </summary>
+    public bool IsBusy
+    {
+        get => _isBusy;
+        internal set
+        {
+            if (SetProperty(ref _isBusy, value))
+                OnPropertyChanged(nameof(HeaderText));
+        }
+    }
+
+    internal void SetIgnored(bool ignored)
+    {
+        IsIgnored = ignored;
+        OnPropertyChanged(nameof(IsIgnored));
+        OnPropertyChanged(nameof(CanIgnore));
+        Refresh();
+    }
 
     private string SizeText =>
         $"{Files.Count:N0} 件 ・ 1 件 {MoveExecutor.FormatBytes(Set.Size)} ・ 1 件だけ残すと {MoveExecutor.FormatBytes(Set.Size * (Files.Count - 1))} 空く";
@@ -245,7 +275,7 @@ public sealed class DuplicateGroupRow : ObservableObject
     internal bool IsDecidedBySelection => Files.Count(f => !f.IsChecked && !f.IsKept) <= 1;
 
     /// <summary>見出しのうしろの決め方（「理由: ライブラリ（整理対象）」「決まっていない: 同じ日時」「手で決めた」など）。</summary>
-    public string DecisionText => Decision switch
+    public string DecisionText => IsIgnored ? "無視している" : Decision switch
     {
         DuplicateDecision.Auto => IsDecided ? $"理由: {Reason}" : $"決まっていない: {Reason}",
         DuplicateDecision.Manual => KeepAll ? "全部残す"
@@ -366,12 +396,23 @@ public partial class ShellViewModel
     /// <summary>探している・移している間はフォルダーを変えられない。</summary>
     public bool CanChangeDuplicateFolders => !IsFindingDuplicates && !IsRecyclingDuplicates && !IsAutoSelectingDuplicates;
 
+    /// <summary>
+    /// 選ぶ操作（自動で選ぶ・「『A』を残す」・右クリックのまとめて選ぶ操作・無視する・ごみ箱へ移す）ができるか。2026-11-21 ユーザー指摘「重複削除中に新たな重複削除が
+    /// できない気がする。〇〇を残すボタンを推せない」: ごみ箱へ移している間もできる（移している組は IsBusy で触らせない。次に移す分は前の分のあとで移す）。
+    /// </summary>
+    public bool CanSelectDuplicates => !IsFindingDuplicates && !IsAutoSelectingDuplicates;
+
     [RelayCommand]
     private async Task AddDuplicateFolder()
     {
-        if (!CanChangeDuplicateFolders || _dialogs.PickFolder("重複を探すフォルダー") is not { } path)
+        if (!CanChangeDuplicateFolders)
             return;
-        AddDuplicateFolderPath(path, await LoadDuplicateBackupTargetsAsync()); // 完全バックアップの先かを、今の場所で確かめる
+        var picked = _dialogs.PickFolders("重複を探すフォルダー"); // 2026-11-21: 複数選べる
+        if (picked.Count == 0)
+            return;
+        var targets = await LoadDuplicateBackupTargetsAsync(); // 完全バックアップの先かを、今の場所で確かめる
+        foreach (var path in picked)
+            AddDuplicateFolderPath(path, targets);
     }
 
     /// <summary>
@@ -389,6 +430,7 @@ public partial class ShellViewModel
             return;
         }
         _duplicateFolders.Add(full);
+        _duplicateExcludedFolders.RemoveAll(f => string.Equals(f, full, StringComparison.OrdinalIgnoreCase)); // わざわざ探すフォルダーにしたので、除外はやめる
         OnDuplicateFoldersChanged();
     }
 
@@ -405,12 +447,16 @@ public partial class ShellViewModel
     /// <summary>フォルダーを変えたら前の結果は消す（別の範囲の結果を残すと紛らわしいので）。</summary>
     private void OnDuplicateFoldersChanged()
     {
+        DropDuplicateExcludedOutsideFolders(); // 外した探すフォルダーの中の除外は、もう要らない（2026-11-21）
         _duplicateScan = null;
         _duplicateRows.Clear();
+        _duplicateIgnoredRows.Clear();
         _duplicatePage = 0;
         ResetDuplicatePairs();
         OnPropertyChanged(nameof(DuplicateFolders));
         OnPropertyChanged(nameof(HasDuplicateFolders));
+        OnPropertyChanged(nameof(DuplicateExcludedFolders));
+        OnPropertyChanged(nameof(HasDuplicateExcludedFolders));
         ShowDuplicates();
         SaveSettings();
     }
@@ -438,6 +484,7 @@ public partial class ShellViewModel
     public partial string DuplicateProgressDetail { get; private set; } = "";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanChangeDuplicateFolders), nameof(CanFindDuplicates))]
     public partial bool IsRecyclingDuplicates { get; private set; }
 
     [ObservableProperty]
@@ -524,6 +571,10 @@ public partial class ShellViewModel
                 parts.Add($"見つからないフォルダー {scan.MissingFolders.Count:N0} 件は探していません（{scan.MissingFolders[0]}）");
             if (scan.BackupTargets.Count > 0)
                 parts.Add($"完全バックアップの先 {scan.BackupTargets.Count:N0} か所は探していません（元と同じ中身なので、元のフォルダーで探してください）");
+            if (_duplicateExcludedFolders.Count > 0)
+                parts.Add($"除外したフォルダー {_duplicateExcludedFolders.Count:N0} か所の中は探していません");
+            if (_duplicateIgnoredRows.Count > 0)
+                parts.Add($"無視した {_duplicateIgnoredRows.Count:N0} 組は出していません（「{DuplicateIgnoredFilter}」で見られます）");
             return string.Join("。", parts) + "。";
         }
     }
@@ -544,7 +595,8 @@ public partial class ShellViewModel
 
     public bool CanNextDuplicatePage => (_duplicatePage + 1) * DuplicatePageSize < _duplicateShown.Count;
 
-    private IEnumerable<DuplicateFileRow> CheckedDuplicates => _duplicateRows.SelectMany(g => g.Files).Where(f => f.IsChecked);
+    /// <summary>選んだファイル（ごみ箱へ移している組のものは除く。2026-11-21）。</summary>
+    private IEnumerable<DuplicateFileRow> CheckedDuplicates => _duplicateRows.Where(g => !g.IsBusy).SelectMany(g => g.Files).Where(f => f.IsChecked);
 
     public bool HasDuplicateSelection => CheckedDuplicates.Any();
 
@@ -587,6 +639,7 @@ public partial class ShellViewModel
             return;
         }
         var folders = _duplicateFolders.ToList();
+        var excluded = _duplicateExcludedFolders.ToList();
         var cancel = new CancellationTokenSource();
         _duplicateCancel = cancel;
         IsFindingDuplicates = true;
@@ -608,7 +661,7 @@ public partial class ShellViewModel
                 activity.Percent = p.TotalFiles == 0 ? null : Percent(p);
                 activity.Detail = DuplicateProgressDetail;
             });
-            var scan = await Task.Run(() => _library.FindDuplicates(folders, progress, cancel.Token));
+            var scan = await Task.Run(() => _library.FindDuplicates(folders, excluded, progress, cancel.Token));
             ApplyDuplicateScan(scan);
             StatusText = scan.Cancelled ? "重複を探すのを中止しました（次は続きから探します）" : DuplicateTitle;
         }
@@ -625,7 +678,7 @@ public partial class ShellViewModel
     /// <summary>テスト・画面書き出し用: その場で探す。</summary>
     public void FindDuplicates()
     {
-        ApplyDuplicateScan(_library.FindDuplicates(_duplicateFolders));
+        ApplyDuplicateScan(_library.FindDuplicates(_duplicateFolders, _duplicateExcludedFolders));
         RaiseDuplicateState();
     }
 
@@ -706,6 +759,7 @@ public partial class ShellViewModel
     {
         _duplicateScan = scan;
         _duplicateRows.Clear();
+        _duplicateIgnoredRows.Clear();
         foreach (var set in scan.Sets)
         {
             var group = new DuplicateGroupRow(set);
@@ -715,7 +769,13 @@ public partial class ShellViewModel
                 row.SetKeepSide(IsInDuplicateKeepFolder(file.FullPath));
                 group.Files.Add(row);
             }
-            _duplicateRows.Add(group);
+            if (IsIgnoredDuplicate(set)) // 2026-11-21: 無視した組は「無視した」でだけ出す
+            {
+                group.SetIgnored(true);
+                _duplicateIgnoredRows.Add(group);
+            }
+            else
+                _duplicateRows.Add(group);
         }
         _duplicatePage = 0;
         ResetDuplicatePairs();
@@ -728,7 +788,9 @@ public partial class ShellViewModel
     /// </summary>
     private void ShowDuplicates(IReadOnlyList<DuplicateGroupRow>? anchorFrom = null)
     {
-        _duplicateShown = [.. DuplicateFilteredRows().Where(MatchesDuplicateDecisionFilter)];
+        _duplicateShown = DuplicateDecisionFilter == DuplicateIgnoredFilter
+            ? [.. DuplicateIgnoredKindRows()] // 無視した組（フォルダーの組の絞り込みはかけない）
+            : [.. DuplicateFilteredRows().Where(MatchesDuplicateDecisionFilter)];
         if (anchorFrom is not null)
         {
             var position = new Dictionary<DuplicateGroupRow, int>(_duplicateShown.Count);
@@ -749,11 +811,16 @@ public partial class ShellViewModel
     private IEnumerable<DuplicateGroupRow> DuplicateKindRows() =>
         DuplicateKind == "すべて" ? _duplicateRows : _duplicateRows.Where(g => g.KindLabel == DuplicateKind);
 
+    /// <summary>無視した組のうち、種類の絞り込みに合うもの（2026-11-21）。</summary>
+    private IEnumerable<DuplicateGroupRow> DuplicateIgnoredKindRows() =>
+        DuplicateKind == "すべて" ? _duplicateIgnoredRows : _duplicateIgnoredRows.Where(g => g.KindLabel == DuplicateKind);
+
     /// <summary>左のツリーの絞り込み（種類か、フォルダーの組。2026-11-20 段階③）に合う組。</summary>
     private IEnumerable<DuplicateGroupRow> DuplicateFilteredRows() => DuplicateKindRows().Where(MatchesDuplicatePair);
 
-    private bool MatchesDuplicateDecisionFilter(DuplicateGroupRow group) => DuplicateDecisionFilter switch
+    private bool MatchesDuplicateDecisionFilter(DuplicateGroupRow group) => group.IsIgnored ? DuplicateDecisionFilter == DuplicateIgnoredFilter : DuplicateDecisionFilter switch
     {
+        DuplicateIgnoredFilter => false,
         "決まっていない" => !group.IsDecided,
         "決まった" => group.IsDecided,
         _ => true,
@@ -774,6 +841,7 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(DuplicateKindOptions));
         OnPropertyChanged(nameof(CanFindDuplicates));
         OnPropertyChanged(nameof(CanChangeDuplicateFolders));
+        OnPropertyChanged(nameof(CanSelectDuplicates));
         OnPropertyChanged(nameof(DuplicateCrumbText));
         OnPropertyChanged(nameof(HasDuplicatePairSides));
         OnPropertyChanged(nameof(DuplicatePairText));
@@ -807,6 +875,16 @@ public partial class ShellViewModel
         if (IsAutoSelectingDuplicates)
         {
             StatusText = "自動で選んでいます。終わってから選んでください";
+            return false;
+        }
+        if (row.Group.IsBusy)
+        {
+            StatusText = "この組はごみ箱へ移しています。終わってから選んでください";
+            return false;
+        }
+        if (value && row.Group.IsIgnored)
+        {
+            StatusText = "無視した組です。右クリックの「無視をやめる」で戻してから選んでください";
             return false;
         }
         if (value && row.IsKept)
@@ -844,7 +922,7 @@ public partial class ShellViewModel
     [RelayCommand]
     private void KeepOnlyDuplicate(DuplicateFileRow? row)
     {
-        if (row is null || IsAutoSelectingDuplicates)
+        if (row is null || IsAutoSelectingDuplicates || RefuseUntouchable(row.Group))
             return;
         foreach (var file in row.Group.Files)
             file.SetChecked(file != row && !file.IsKept);
@@ -859,7 +937,7 @@ public partial class ShellViewModel
     [RelayCommand]
     private void KeepAllDuplicates(DuplicateFileRow? row)
     {
-        if (row is null || IsAutoSelectingDuplicates)
+        if (row is null || IsAutoSelectingDuplicates || RefuseUntouchable(row.Group))
             return;
         foreach (var file in row.Group.Files)
             file.SetChecked(false);
@@ -876,7 +954,7 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task SelectDuplicateFolderAsync(DuplicateFileRow? row)
     {
-        if (row is null || !CanChangeDuplicateFolders)
+        if (row is null || !CanSelectDuplicates)
             return;
         if (row.IsKeepSide)
         {
@@ -885,7 +963,7 @@ public partial class ShellViewModel
         }
         int skipped = 0, keptAll = 0;
         var picks = new List<(DuplicateGroupRow Group, IReadOnlyList<DuplicateFileRow> Files)>();
-        foreach (var group in _duplicateRows)
+        foreach (var group in _duplicateRows.Where(g => !g.IsBusy))
         {
             var inFolder = group.Files.Where(f => f.FolderKey == row.FolderKey && !f.IsKept && !f.IsKeepSide).ToList();
             if (inFolder.Count == 0)
@@ -915,7 +993,7 @@ public partial class ShellViewModel
     {
         if (row is null || IsAutoSelectingDuplicates)
             return;
-        foreach (var group in _duplicateRows.Where(g => g.Files.Any(f => f.FolderKey == row.FolderKey && f.IsChecked)))
+        foreach (var group in _duplicateRows.Where(g => !g.IsBusy && g.Files.Any(f => f.FolderKey == row.FolderKey && f.IsChecked)))
         {
             foreach (var file in group.Files.Where(f => f.FolderKey == row.FolderKey))
                 file.SetChecked(false);
@@ -930,7 +1008,7 @@ public partial class ShellViewModel
     {
         if (IsAutoSelectingDuplicates)
             return;
-        foreach (var group in _duplicateRows)
+        foreach (var group in _duplicateRows.Where(g => !g.IsBusy)) // ごみ箱へ移している組はそのまま（2026-11-21）
         {
             foreach (var file in group.Files)
                 file.SetChecked(false);
@@ -973,13 +1051,27 @@ public partial class ShellViewModel
         });
     }
 
-    /// <summary>「N 件をごみ箱へ移す…」: 確認のあとで、残すファイルと読み比べてから 1 件ずつごみ箱へ移す。</summary>
-    [RelayCommand]
+    /// <summary>ごみ箱へ移している（順番を待っている）ファイル（2026-11-21。あとから移す分の確認で、作品ごと消えるかの数に入れる）。</summary>
+    private readonly HashSet<string> _duplicateRecyclingPaths = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>ごみ箱へ移す操作は 1 つずつ（あとから押した分は、前の分が終わってから移す。2026-11-21）。</summary>
+    private readonly SemaphoreSlim _duplicateRecycleGate = new(1, 1);
+
+    /// <summary>確認・順番待ち・移している最中のごみ箱へ移す操作の数。</summary>
+    private int _duplicateRecycleBatches;
+
+    /// <summary>
+    /// 「N 件をごみ箱へ移す…」: 確認のあとで、残すファイルと読み比べてから 1 件ずつごみ箱へ移す。
+    /// 2026-11-21 ユーザー指摘「重複削除中に新たな重複削除ができない気がする。〇〇を残すボタンを推せない」: 移している間もほかの組を選べ、もう一度押せる
+    /// （移している組は IsBusy にして選びを変えさせない。あとから押した分は確認を出し、前の分が終わってから移す。探し直し・フォルダーの変更は全部終わるまでできない）。
+    /// </summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task RecycleDuplicatesAsync()
     {
-        if (!CanChangeDuplicateFolders)
+        if (!CanSelectDuplicates)
             return;
-        var removals = _duplicateRows
+        var batch = _duplicateRows.Where(g => !g.IsBusy && g.Files.Any(f => f.IsChecked && !f.IsKept)).ToList();
+        var removals = batch
             .SelectMany(g => g.Files.Where(f => f.IsChecked && !f.IsKept)
                 .Select(f => new DuplicateRemoval(f.File, g.Files.Where(k => !k.IsChecked).Select(k => k.File).ToList())))
             .Where(r => r.Keep.Count > 0)
@@ -990,16 +1082,23 @@ public partial class ShellViewModel
             return;
         }
 
-        IsRecyclingDuplicates = true; // 作品への影響を数えている間も、探し直し・フォルダーの変更をさせない
-        DuplicateRecycleResult result;
+        var earlier = _duplicateRecyclingPaths.ToList(); // 先に押して、まだ移し終えていない分
+        var paths = removals.Select(r => r.File.FullPath).ToList();
+        foreach (var group in batch)
+            group.IsBusy = true; // 作品への影響を数えている間・確認の間も、この組の選びは変えさせない
+        _duplicateRecyclingPaths.UnionWith(paths);
+        _duplicateRecycleBatches++;
+        IsRecyclingDuplicates = true; // 探し直し・フォルダーの変更をさせない
+        RaiseDuplicateSelection();
+        DuplicateRecycleResult? result = null;
         try
         {
             // 2026-11-20 重複画面の段階①: 確認画面には、先頭 40 件のパスではなく、フォルダーごとの件数と作品への影響を出す（まとめて選ぶと数千件になるため）。
-            // 作品とのつながりは、画面のスレッドの外で DB をまとめて 1 回読む
+            // 作品とのつながりは、画面のスレッドの外で DB をまとめて 1 回読む（2026-11-21: 先に押して移している分も読み、同じ作品の残りを両方で移すと作品ごと消えることも出す）
             DuplicateWorkLinks links;
             try
             {
-                links = await Task.Run(() => _library.ReadDuplicateWorkLinks(removals.Select(r => r.File.FullPath)));
+                links = await Task.Run(() => _library.ReadDuplicateWorkLinks(paths.Concat(earlier)));
             }
             catch (Microsoft.Data.Sqlite.SqliteException ex)
             {
@@ -1007,7 +1106,7 @@ public partial class ShellViewModel
                 StatusText = $"作品とのつながりを読めなかったので、ごみ箱へ移していません: {ex.Message}";
                 return;
             }
-            var effect = DuplicateRemovalEffect.Of(removals.Select(r => r.File.FullPath), links);
+            var effect = DuplicateRemovalEffect.Of(paths, links, earlier);
             if (!_dialogs.Confirm("重複ファイルをごみ箱へ移す",
                     $"選んだ {removals.Count:N0} 件（{MoveExecutor.FormatBytes(removals.Sum(r => r.File.Size))}）を、それぞれのドライブのごみ箱へ移します。"
                     + "移す直前に残すファイルと中身を読み比べ、同じと確かめられたものだけを移します。ごみ箱から戻せます。",
@@ -1016,31 +1115,60 @@ public partial class ShellViewModel
                     effect.RemovesManualInfo ? "作品ごとごみ箱へ移す" : "ごみ箱へ移す"))
                 return;
 
-            // 2026-11-20 重複画面の段階①: 右下のパネルの「中止」で途中でやめられる（移し終えたものはそのまま。ごみ箱から戻せる）
+            // 2026-11-20 重複画面の段階①: 右下のパネルの「中止」で途中でやめられる（移し終えたものはそのまま。ごみ箱から戻せる）。
+            // 2026-11-21: 中止は操作ごと（順番を待っている分は、待っている間に中止すると 1 件も移さない）
             var cancel = new CancellationTokenSource();
-            _duplicateCancel = cancel;
-            var activity = BeginActivity("重複ファイルをごみ箱へ移しています…", CancelDuplicatesCommand);
+            var waiting = _duplicateRecycleGate.CurrentCount == 0;
+            var activity = BeginActivity(waiting ? $"重複ファイル {removals.Count:N0} 件をごみ箱へ移す順番を待っています（前の分のあとで移します）" : "重複ファイルをごみ箱へ移しています…",
+                new RelayCommand(() =>
+                {
+                    try
+                    {
+                        cancel.Cancel();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                }));
             try
             {
-                var progress = new ThrottledProgress<(int Done, int Total, string Current)>(p =>
+                await _duplicateRecycleGate.WaitAsync(cancel.Token);
+                try
                 {
-                    activity.Text = $"重複ファイルをごみ箱へ移しています（{p.Done:N0} / {p.Total:N0} 件）";
-                    activity.Detail = p.Current;
-                    activity.Percent = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
-                });
-                result = await Task.Run(() => _library.RecycleDuplicates(removals, progress, cancel.Token));
+                    activity.Text = "重複ファイルをごみ箱へ移しています…";
+                    var progress = new ThrottledProgress<(int Done, int Total, string Current)>(p =>
+                    {
+                        activity.Text = $"重複ファイルをごみ箱へ移しています（{p.Done:N0} / {p.Total:N0} 件）";
+                        activity.Detail = p.Current;
+                        activity.Percent = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
+                    });
+                    result = await Task.Run(() => _library.RecycleDuplicates(removals, progress, cancel.Token));
+                }
+                finally
+                {
+                    _duplicateRecycleGate.Release();
+                }
+            }
+            catch (OperationCanceledException) when (result is null)
+            {
+                StatusText = $"ごみ箱へ移すのをやめました（順番を待っていた {removals.Count:N0} 件は移していません）";
             }
             finally
             {
                 EndActivity(activity);
-                _duplicateCancel = null;
                 cancel.Dispose();
             }
         }
         finally
         {
-            IsRecyclingDuplicates = false;
+            foreach (var group in batch)
+                group.IsBusy = false;
+            _duplicateRecyclingPaths.ExceptWith(paths);
+            IsRecyclingDuplicates = --_duplicateRecycleBatches > 0;
+            RaiseDuplicateSelection();
         }
+        if (result is null)
+            return;
         ApplyRecycleResult(result);
         // 作品の一覧からも除く。2026-11-17: 除いた作品だけを入れ替える（前はライブラリ全体を読み直していた。
         // ファイルが減っただけの作品は、DB の作品の内容（大きさなど）が変わらないので読み直さなくてよい）

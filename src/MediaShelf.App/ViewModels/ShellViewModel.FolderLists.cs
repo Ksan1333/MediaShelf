@@ -129,8 +129,13 @@ public partial class ShellViewModel
 
     private async Task AddFolderSettingAsync(string title, Func<FolderSetting, FolderSetting> change, string message)
     {
-        if (_dialogs.PickFolder(title) is not { } path)
-            return;
+        // 2026-11-21: 複数選べる（1 つずつ同じように付ける）
+        foreach (var path in _dialogs.PickFolders(title))
+            await AddFolderSettingAtAsync(path, change, message);
+    }
+
+    private async Task AddFolderSettingAtAsync(string path, Func<FolderSetting, FolderSetting> change, string message)
+    {
         // v0.62.0: 登録の外なら登録して（基本メディアにも出す）、設定を付けてから走査する
         var folder = ToMediaFolder(path);
         RegisterFolderResult? registered = null;
