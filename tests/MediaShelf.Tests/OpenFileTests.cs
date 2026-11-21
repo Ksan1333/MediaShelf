@@ -152,16 +152,17 @@ public sealed class OpenFileTests : IDisposable
             File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, name + ext));
         File.WriteAllText(Path.Combine(folder, "メモ.txt"), "画像ではない");
 
-        // ライブラリの外: 同じ投稿の画像だけを名前順（1, 2, 10）に並べ、開いた画像から。左の一覧にもその投稿の画像だけを出す
+        // ライブラリの外: 同じフォルダーの画像をすべて（2026-11-21 から投稿で絞らない）エクスプローラーと同じ名前の順（1, 2, 10）に並べ、開いた画像から
         shell.ShowHome();
         await shell.OpenFileAsync(Path.Combine(folder, "20261109-架空の投稿_2" + ext));
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
-        Assert.Equal(3, viewer.PageCount);
-        Assert.Equal(1, viewer.CurrentPage);
-        Assert.Equal(["20261109-架空の投稿_1" + ext, "20261109-架空の投稿_2" + ext, "20261109-架空の投稿_10" + ext], shell.ViewerItems.Select(r => r.Title)); // ファイル名は拡張子まで出す
+        Assert.Equal(5, viewer.PageCount);
+        Assert.Equal(3, viewer.CurrentPage);
+        Assert.Equal(["20261108-別の投稿_1" + ext, "20261108-別の投稿_2" + ext, "20261109-架空の投稿_1" + ext, "20261109-架空の投稿_2" + ext, "20261109-架空の投稿_10" + ext],
+            shell.ViewerItems.Select(r => r.Title)); // ファイル名は拡張子まで出す
         Assert.Equal("20261109-架空の投稿_2" + ext, shell.ViewerCurrent?.Title);
         viewer.Next();
-        Assert.Equal(2, viewer.CurrentPage);
+        Assert.Equal(4, viewer.CurrentPage);
         Assert.Equal("20261109-架空の投稿_10" + ext, shell.ViewerCurrent?.Title); // 送ると左の一覧の選択もついてくる
         Assert.True(ShellViewModel.IsLoose(shell.ViewerCurrent!.Work));
         Assert.False(shell.HasActionWork);
@@ -193,14 +194,14 @@ public sealed class OpenFileTests : IDisposable
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         Assert.Equal(4, viewer.PageCount);
         Assert.Equal("山.jpg", shell.ViewerCurrent?.Title);
-        Assert.StartsWith("同じフォルダーの画像（4）", shell.ViewerItemsText, StringComparison.Ordinal);
+        Assert.StartsWith("同じフォルダーのメディア（4）", shell.ViewerItemsText, StringComparison.Ordinal);
 
         // 1 枚だけの投稿も、同じフォルダーの画像を並べる
         Assert.Equal(4, ShellViewModel.ImagesBeside(Path.Combine(folder, "20261109-架空の投稿_1.png")).Images.Count);
     }
 
     [Fact]
-    public async Task OpenFile_LibraryImage_ShowsOnlyThePost()
+    public async Task OpenFile_LibraryImage_ShowsTheWholeFolder()
     {
         var (library, shell, root) = DemoShell();
         var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
@@ -217,12 +218,14 @@ public sealed class OpenFileTests : IDisposable
         Assert.NotNull(work);
         Assert.Equal(WorkUnit.File, work.Unit); // この見本では 1 枚ずつの作品
 
+        // 2026-11-21: 同じ投稿で絞らず、同じフォルダーのメディアをすべて並べる（ライブラリの 1 ファイルの作品はその作品の行）
         await shell.OpenFileAsync(opened);
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
-        Assert.Equal(2, viewer.PageCount);
-        Assert.Equal(1, viewer.CurrentPage);
-        Assert.Equal(["20261109-架空の投稿_1", "20261109-架空の投稿_2"], shell.ViewerItems.Select(r => Path.GetFileNameWithoutExtension(r.Work.SourcePath)));
+        var media = ShellViewModel.FolderMediaBeside(opened, (_, _) => null);
+        Assert.Equal(media.Count(p => FileClassifier.Classify(p) == FileCategory.Image), viewer.PageCount);
+        Assert.Equal(media.Select(Path.GetFileName), shell.ViewerItems.Select(r => Path.GetFileName(r.Work.SourcePath)));
         Assert.Equal(work.Id, shell.ViewerCurrent?.Work.Id);
+        Assert.Equal(media.Where(p => FileClassifier.Classify(p) == FileCategory.Image).ToList().IndexOf(opened), viewer.CurrentPage);
         Assert.True(shell.HasActionWork); // ライブラリの作品なので、下の帯の操作はできる
     }
 
@@ -242,19 +245,20 @@ public sealed class OpenFileTests : IDisposable
         shell.Reload();
         shell.ShowHome();
 
-        // 投稿は束（1 投稿 1 作品）。Hiroi から 2 枚目を開くと、その投稿を番号順に見られ、左の一覧には同じフォルダーの投稿が並ぶ
+        // 投稿はライブラリでは束（1 投稿 1 作品）だが、外から開いたときはフォルダーのファイルをそのまま並べる（2026-11-21「純粋に同じフォルダにあるメディアをすべて」）
         var opened = Path.Combine(folder, "20261109-架空の投稿_2" + ext);
         await shell.OpenFileAsync(opened);
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
-        Assert.Equal(3, viewer.PageCount);
-        Assert.Equal(WorkUnit.Group, shell.ViewerCurrent?.Work.Unit);
-        Assert.Equal(["20261108-前の投稿", "20261109-架空の投稿", "20261110-次の投稿"], shell.ViewerItems.Select(r => Path.GetFileName(r.Work.SourcePath)));
-        Assert.StartsWith("同じフォルダーの投稿（3）", shell.ViewerItemsText, StringComparison.Ordinal);
+        Assert.Equal(6, viewer.PageCount);
+        Assert.Equal(3, viewer.CurrentPage);
+        Assert.Equal(6, shell.ViewerItems.Count);
+        Assert.StartsWith("同じフォルダーのメディア（6）", shell.ViewerItemsText, StringComparison.Ordinal);
 
-        // 左の一覧で次の投稿を選ぶと、その投稿を開き、一覧は絞ったまま
-        shell.ViewerCurrent = shell.ViewerItems[2];
-        await WaitUntil(() => shell.Viewer is { } v && v != viewer && shell.ViewerCurrent?.Title == shell.ViewerItems[2].Title);
-        Assert.Equal(3, shell.ViewerItems.Count);
+        // 左の一覧で選ぶと、そのページへ移り、一覧はそのまま
+        shell.ViewerCurrent = shell.ViewerItems[5];
+        Assert.Equal(5, viewer.CurrentPage);
+        Assert.Same(viewer, shell.Viewer);
+        Assert.Equal(6, shell.ViewerItems.Count);
     }
 
     private static async Task WaitUntil(Func<bool> condition)
@@ -565,8 +569,10 @@ public sealed class OpenFileTests : IDisposable
         Assert.True(shell.HasActionWork); // ライブラリの作品としては開く
         Assert.False(shell.ShowWorkInfo);
         Assert.False(shell.IsWorkInfoVisible);
-        Assert.StartsWith("同じフォルダーのマンガ（3）", shell.ViewerItemsText, StringComparison.Ordinal); // 第1巻.zip・第2巻.cbz・画集.pdf
-        Assert.Equal(3, shell.ViewerItems.Count);
+        // 2026-11-21: 同じフォルダーのメディアをすべて（マンガだけでない）
+        var media = ShellViewModel.FolderMediaBeside(Path.Combine(root, first.SourcePath), (_, _) => null);
+        Assert.StartsWith($"同じフォルダーのメディア（{media.Count}）", shell.ViewerItemsText, StringComparison.Ordinal);
+        Assert.Equal(media.Select(Path.GetFileName), shell.ViewerItems.Select(r => Path.GetFileName(r.Work.SourcePath)));
     }
 
     [Fact]
@@ -585,7 +591,7 @@ public sealed class OpenFileTests : IDisposable
         Assert.NotNull(shell.Viewer);
         Assert.Equal("い.cbz", shell.ViewerCurrent?.Title);
         Assert.Equal(["あ.zip", "い.cbz", "う.zip"], shell.ViewerItems.Select(r => r.Title));
-        Assert.StartsWith("同じフォルダーのマンガ（3）", shell.ViewerItemsText, StringComparison.Ordinal);
+        Assert.StartsWith("同じフォルダーのメディア（3）", shell.ViewerItemsText, StringComparison.Ordinal);
 
         // 左の一覧で選ぶとその ZIP を開き、一覧は同じフォルダーのまま
         var viewer = shell.Viewer;
@@ -610,12 +616,76 @@ public sealed class OpenFileTests : IDisposable
         Assert.True(shell.IsVideoOpen);
         Assert.Equal("ABC-124 架空の作品.mkv", shell.ActionWork?.Title); // 品番も拡張子も消さない
         Assert.Equal(["ABC-123 架空の作品.mp4", "ABC-124 架空の作品.mkv", "ABC-125 架空の作品.mp4"], shell.ViewerItems.Select(r => r.Title));
-        Assert.StartsWith("同じフォルダーの動画（3）", shell.ViewerItemsText, StringComparison.Ordinal);
+        Assert.StartsWith("同じフォルダーのメディア（3）", shell.ViewerItemsText, StringComparison.Ordinal);
 
         shell.ViewerCurrent = shell.ViewerItems[0];
         await WaitUntil(() => shell.ActionWork?.Title == "ABC-123 架空の作品.mp4");
         Assert.True(shell.IsVideoOpen);
         Assert.Equal(3, shell.ViewerItems.Count);
+    }
+
+    [Fact]
+    public async Task OpenFile_MixedFolder_ListsAllMedia_AndSwitchesBetweenKinds()
+    {
+        // 2026-11-21 ユーザー希望「エクスプローラーなどから直接メディアクリックして開いた場合は純粋に同じフォルダにあるメディアをすべて表示する形式にして」
+        var (library, shell, root) = DemoShell(players: new PlaybackTests.FakeFactory());
+        var image = library.ListWorks().First(w => w.Unit == WorkUnit.File && FileClassifier.Classify(w.SourcePath) == FileCategory.Image);
+        var zip = library.ListWorks().Single(w => w.SourcePath.EndsWith("第1巻.zip", StringComparison.Ordinal));
+        var folder = _temp.Combine("外", "いろいろ");
+        Directory.CreateDirectory(folder);
+        File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, "1 画像.png"));
+        File.WriteAllBytes(Path.Combine(folder, "2 動画.mp4"), new byte[64]);
+        File.Copy(Path.Combine(root, zip.SourcePath), Path.Combine(folder, "3 まんが.zip"));
+        File.Copy(Path.Combine(root, image.SourcePath), Path.Combine(folder, "10 画像.jpg"));
+        File.WriteAllBytes(Path.Combine(folder, "4 音声.mp3"), new byte[64]);
+        File.WriteAllText(Path.Combine(folder, "メモ.txt"), "メディアではない");
+
+        await shell.OpenFileAsync(Path.Combine(folder, "10 画像.jpg"));
+        string[] all = ["1 画像.png", "2 動画.mp4", "3 まんが.zip", "4 音声.mp3", "10 画像.jpg"];
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(2, viewer.PageCount); // 画像どうしは前後へ送れる
+        Assert.Equal(1, viewer.CurrentPage);
+        Assert.Equal(all, shell.ViewerItems.Select(r => r.Title));
+
+        // 動画を選ぶと動画を再生し、一覧はそのまま
+        shell.ViewerCurrent = shell.ViewerItems[1];
+        await WaitUntil(() => shell.IsVideoOpen && shell.ActionWork?.Title == "2 動画.mp4");
+        Assert.Equal(all, shell.ViewerItems.Select(r => r.Title));
+
+        // ZIP を選ぶとビューアで開き、一覧はそのまま
+        shell.ViewerCurrent = shell.ViewerItems[2];
+        await WaitUntil(() => shell.Viewer is not null && shell.ViewerCurrent?.Title == "3 まんが.zip");
+        Assert.Equal(all, shell.ViewerItems.Select(r => r.Title));
+
+        // 画像へ戻ると、一覧の画像を一覧の順で送れる
+        shell.ViewerCurrent = shell.ViewerItems[0];
+        await WaitUntil(() => shell.Viewer is { PageCount: 2, CurrentPage: 0 });
+        Assert.Equal(all, shell.ViewerItems.Select(r => r.Title));
+    }
+
+    [Fact]
+    public void FolderMediaBeside_FollowsTheExplorerWindowOrder()
+    {
+        var folder = _temp.Combine("外", "並び");
+        Directory.CreateDirectory(folder);
+        foreach (var name in new[] { "a.png", "b.mp4", "c.zip", "d.pdf", "e.mp3", "f.txt", ".隠し.png" })
+            File.WriteAllBytes(Path.Combine(folder, name), new byte[8]);
+        var opened = Path.Combine(folder, "c.zip");
+
+        // 窓がなければ、エクスプローラーと同じ名前の順。メディアでないものは出さない
+        Assert.Equal([".隠し.png", "a.png", "b.mp4", "c.zip", "d.pdf", "e.mp3"], ShellViewModel.FolderMediaBeside(opened, (_, _) => null).Select(Path.GetFileName));
+
+        // 窓の順（更新日時の新しい順など）があればその順。フォルダー・メディアでないものは飛ばし、窓に出ていないもの（隠しファイル）は名前の順で後ろ
+        string? askedFolder = null, askedFile = null;
+        var order = ShellViewModel.FolderMediaBeside(opened, (f, file) =>
+        {
+            (askedFolder, askedFile) = (f, file);
+            return [Path.Combine(folder, "サブフォルダー"), Path.Combine(folder, "E.MP3"), Path.Combine(folder, "f.txt"), Path.Combine(folder, "c.zip"),
+                Path.Combine(folder, "a.png"), Path.Combine(folder, "d.pdf"), Path.Combine(folder, "b.mp4")];
+        });
+        Assert.Equal(["e.mp3", "c.zip", "a.png", "d.pdf", "b.mp4", ".隠し.png"], order.Select(Path.GetFileName));
+        Assert.Equal(folder, askedFolder);
+        Assert.Equal(opened, askedFile);
     }
 
     [Fact]

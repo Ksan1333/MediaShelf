@@ -127,8 +127,12 @@ public sealed partial class ShellViewModel
         (string, Dictionary<string, IReadOnlyList<string>?>)? Media(MediaShelf.Core.Model.MediaDefinition media) =>
             Folders($"「{media.Name}」", media.Folders.Select(f => (f.RootId, f.RelativePath)));
 
-        if (known.Count == 0 || IsInboxPage)
+        if (known.Count == 0)
             return null;
+        // 2026-11-21 ユーザー希望「新着の整理で走査できるようにしてほしい」: 新着の整理（要確認のタブも）は新着の整理のフォルダーだけ。
+        // どのフォルダーを読むかはディスクを見て決めるので（まだ作品のない @tmp も読む）、ここでは空の一覧にしておき、走査を始めるときに InboxFolders で決める
+        if (IsInboxPage || SelectedNav?.Host == "新着の整理")
+            return (InboxScopeName, known.ToDictionary(id => id, _ => (IReadOnlyList<string>?)[], StringComparer.Ordinal));
         if (IsHomePage)
             return ("すべて", All());
         if (IsAuthorsPage)
@@ -176,7 +180,8 @@ public sealed partial class ShellViewModel
     public bool ShowRescanMedia => !IsScanning && RescanScope() is not null;
 
     public string RescanMediaToolTip => RescanScope() is { } scope
-        ? scope.Roots.Values.All(v => v is null) ? (scope.Name == "すべて" ? "すべての登録フォルダーを走査し直す" : $"{scope.Name}の登録フォルダーを走査し直す")
+        ? scope.Name == InboxScopeName ? "新着の整理のフォルダー（@tmp と、新着の整理にしたフォルダー）だけを走査し直す"
+        : scope.Roots.Values.All(v => v is null) ? (scope.Name == "すべて" ? "すべての登録フォルダーを走査し直す" : $"{scope.Name}の登録フォルダーを走査し直す")
         : $"{scope.Name}のフォルダーだけを走査し直す（{string.Join("・", scope.Roots.SelectMany(r => r.Value!.Take(5).Select(p => Describe(r.Key, p))).Take(5))}{(scope.Roots.Values.Sum(v => v?.Count ?? 0) > 5 ? " ほか" : "")}）"
         : "";
 
@@ -189,8 +194,39 @@ public sealed partial class ShellViewModel
     {
         if (IsScanning || RescanScope() is not { } scope)
             return;
+        if (scope.Name == InboxScopeName)
+        {
+            await RescanInboxAsync();
+            return;
+        }
         _scanOnly = [.. scope.Roots.Keys];
         _scanFolders = scope.Roots.Where(r => r.Value is not null).ToDictionary(r => r.Key, r => r.Value!, StringComparer.Ordinal);
+        await ScanAllCommand.ExecuteAsync(null);
+    }
+
+    private const string InboxScopeName = "新着の整理";
+
+    /// <summary>
+    /// 新着の整理のフォルダーだけを走査し直す（2026-11-21）。読むのは、つながっているルートの @tmp（ルートとメディアの対象フォルダーのすぐ下）・
+    /// 新着の整理にしたフォルダー・すでに新着の整理の作品があるフォルダー。ディスクを見るのは画面のスレッドの外。
+    /// </summary>
+    private async Task RescanInboxAsync()
+    {
+        var known = _allWorks.Where(w => w.Policy.Handling == FolderHandling.Inbox && w.Policy.HandlingFrom is not null)
+            .GroupBy(w => w.RootId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Select(w => w.Policy.HandlingFrom!).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.Ordinal);
+        var roots = _roots.Where(r => r.State == RootState.Online).ToList();
+        var folders = await Task.Run(() => roots
+            .Select(r => (r.Root.Id, Folders: _library.InboxFolders(r, known.GetValueOrDefault(r.Root.Id) ?? [])))
+            .Where(x => x.Folders.Count > 0)
+            .ToDictionary(x => x.Id, x => x.Folders, StringComparer.Ordinal));
+        if (folders.Count == 0)
+        {
+            StatusText = "新着の整理のフォルダーが見つかりません。登録したフォルダーやメディアの対象フォルダーのすぐ下に「@tmp」フォルダーを作ると、そこが新着の整理になります";
+            return;
+        }
+        _scanOnly = [.. folders.Keys];
+        _scanFolders = folders;
         await ScanAllCommand.ExecuteAsync(null);
     }
 

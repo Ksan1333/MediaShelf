@@ -2,6 +2,7 @@ using System.IO;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
@@ -455,6 +456,35 @@ public sealed class GroupViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
         Assert.False(shell.ShowRescanMedia); // タグの一覧は作品のフォルダーと結びつかない
     }
+
+    /// <summary>2026-11-21 ユーザー希望「新着の整理で走査できるようにしてほしい」: 新着の整理の画面では、新着の整理のフォルダーだけを走査し直す。</summary>
+    [Fact]
+    public void Rescan_OnTheInbox_ReadsOnlyTheInboxFolders() => UiThread.Run(async () =>
+    {
+        var demo = DemoLibrary.Create(_temp.Combine("E"));
+        _library.AddRoot(demo);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        shell.Reload();
+        var before = _library.ListWorks().Count;
+
+        // まだ作品のない @tmp（ルートのすぐ下）に新しい動画。ほかの場所にも足すが、そちらは読まない
+        Directory.CreateDirectory(Path.Combine(demo, "@tmp"));
+        File.WriteAllBytes(Path.Combine(demo, "@tmp", "新しく入った架空の動画.mp4"), new byte[64]);
+        File.WriteAllBytes(Path.Combine(demo, "10_video", "あとで足した架空の動画.mp4"), new byte[64]);
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        Assert.True(shell.ShowRescanMedia);
+        Assert.StartsWith("新着の整理のフォルダー", shell.RescanMediaToolTip);
+        await shell.RescanMediaCommand.ExecuteAsync(null);
+
+        var works = _library.ListWorks();
+        Assert.Equal(before + 1, works.Count);
+        var added = Assert.Single(works, w => w.SourcePath.EndsWith("新しく入った架空の動画.mp4", StringComparison.Ordinal));
+        Assert.Equal(FolderHandling.Inbox, added.Policy.Handling);
+        Assert.DoesNotContain(works, w => w.SourcePath.EndsWith("あとで足した架空の動画.mp4", StringComparison.Ordinal));
+        Assert.Contains(shell.Works, r => r.Work.Id == added.Id); // 新着の整理の一覧に出る
+    });
 
     /// <summary>2026-11-11 ユーザー希望「サイズは各画面で別々にしてほしい」。</summary>
     [Fact]

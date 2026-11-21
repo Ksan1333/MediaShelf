@@ -62,6 +62,19 @@ public partial class ShellViewModel
             return;
         }
         using var loading = BeginLoading($"「{name}」を開いています…");
+        // メディアのファイル（画像・動画・音声・ZIP・PDF）は、同じフォルダーのメディアをすべて、エクスプローラーの窓と同じ順に左の一覧へ並べて開く
+        // （2026-11-21 ユーザー希望「エクスプローラーなどから直接メディアクリックして開いた場合は純粋に同じフォルダにあるメディアをすべて表示する形式にして。
+        // 並び順はエクスプローラーに準拠する」。前は種類ごと・同じ投稿の画像だけを並べていた）
+        if (File.Exists(full) && MediaCategories.Contains(FileClassifier.Classify(full)))
+        {
+            if (libraryLoading is { IsCompleted: false } && LibraryService.IsInRoots(full, await Task.Run(_library.GetRoots)))
+            {
+                StatusText = $"ライブラリを読み込んでいます。読み込み終わったら「{name}」を開きます";
+                await libraryLoading;
+            }
+            await OpenWithFolderMediaAsync(full);
+            return;
+        }
         if (libraryLoading is { IsCompleted: false })
         {
             var roots = await Task.Run(_library.GetRoots);
@@ -98,6 +111,88 @@ public partial class ShellViewModel
             return;
         }
         await OpenLooseAsync(full, name, withSiblings: true);
+    }
+
+    /// <summary>外から開いたときに、同じフォルダーから並べるメディアの種類。</summary>
+    private static readonly FileCategory[] MediaCategories =
+        [FileCategory.Image, FileCategory.Video, FileCategory.Audio, FileCategory.Archive, FileCategory.Pdf];
+
+    /// <summary>エクスプローラーの窓の表示の順を待つ長さ（応えなければ名前の順にする）。</summary>
+    private static readonly TimeSpan ExplorerOrderTimeout = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
+    /// 外から開いたメディアのファイルを、同じフォルダーのメディアすべてを左の一覧に並べて開く。
+    /// ライブラリにある 1 ファイルの作品はその作品として（続きから・しおりも使う）、ほかはライブラリの外のファイルとして開く。
+    /// </summary>
+    private async Task OpenWithFolderMediaAsync(string path)
+    {
+        var paths = await Task.Run(() => FolderMediaBeside(path));
+        var library = _allWorks.Count == 0 ? [] : LibraryService.FileWorksInFolder(Path.GetDirectoryName(path)!, _allWorks, _roots);
+        var rows = paths.Select(p => library.TryGetValue(p, out var work) ? RowFor(work) : LooseRow(p, isFolder: false, LooseKindOf(p))).ToList();
+        var opened = rows.Find(r => string.Equals(FullPathOf(r), path, StringComparison.OrdinalIgnoreCase));
+        if (opened is null)
+        {
+            opened = LooseRow(path, isFolder: false, LooseKindOf(path));
+            rows.Insert(0, opened);
+        }
+        if (Works.Contains(opened))
+            SelectedItem = opened;
+        // 開く処理は、開く作品が入っている絞った一覧をそのまま使う（KeptViewerList）
+        (_viewerList, _viewerListLabel) = (rows, "同じフォルダーのメディア");
+        if (IsLoose(opened.Work))
+            await OpenLooseAsync(path, Path.GetFileName(path));
+        else
+            await OpenAsync(opened);
+        if (!IsMediaListVisible)
+            (_viewerList, _viewerListLabel) = (null, ""); // ビューア・動画で開かなかった（音声・既定のアプリ）
+        else
+            UpdateViewerItems();
+    }
+
+    /// <summary>行のファイルのフルパス（ライブラリの作品はルートと合わせる。ドライブがなければ null）。</summary>
+    private string? FullPathOf(WorkRow row) =>
+        IsLoose(row.Work) ? row.Work.SourcePath : RootPathOf(row) is { } root ? Path.Combine(root, row.Work.SourcePath) : null;
+
+    /// <summary>ライブラリの外のファイルの種類（ZIP・PDF はマンガ）。</summary>
+    private static MediaKind LooseKindOf(string path) => FileClassifier.Classify(path) switch
+    {
+        FileCategory.Image => MediaKind.Image,
+        FileCategory.Video => MediaKind.Video,
+        FileCategory.Audio => MediaKind.Audio,
+        _ => MediaKind.Manga,
+    };
+
+    /// <summary>
+    /// ファイルと同じフォルダーにあるメディア（画像・動画・音声・ZIP・PDF）すべてのフルパス。
+    /// 順は、そのフォルダーを出しているエクスプローラーの窓の表示の順（並べ方・グループもその窓のまま）。窓がなければエクスプローラーと同じ名前の順。
+    /// </summary>
+    public static List<string> FolderMediaBeside(string path, Func<string, string?, IReadOnlyList<string>?>? viewOrder = null)
+    {
+        var folder = Path.GetDirectoryName(path)!;
+        List<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(folder).Where(p => MediaCategories.Contains(FileClassifier.Classify(p))).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [path];
+        }
+        var byName = ExplorerOrder.Sort(files, Path.GetFileName);
+        var view = (viewOrder ?? ((f, file) => MediaShelf.Platform.ExplorerViewOrder.Read(f, file, ExplorerOrderTimeout)))(folder, path);
+        if (view is null)
+            return byName;
+        // 窓の順に並べ、窓に出ていないもの（隠しファイル・窓を読んだあとにできたものなど）は名前の順で後ろに足す
+        var actual = files.ToDictionary(p => p, p => p, StringComparer.OrdinalIgnoreCase);
+        var ordered = new List<string>(files.Count);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in view)
+        {
+            if (actual.TryGetValue(p, out var file) && seen.Add(file))
+                ordered.Add(file);
+        }
+        ordered.AddRange(byName.Where(seen.Add));
+        return ordered;
     }
 
     /// <summary>ライブラリの動画・マンガと同じフォルダーにある、同じ種類の作品と左の一覧の見出し（動画・マンガ以外は null）。</summary>
@@ -169,6 +264,13 @@ public partial class ShellViewModel
     {
         var isFolder = Directory.Exists(path);
         var category = isFolder ? FileCategory.Other : FileClassifier.Classify(path);
+        // 外から開いた同じフォルダーのメディアの一覧の中の画像: 一覧の画像を一覧の並びのまま前後へ送る（2026-11-21）
+        if (category == FileCategory.Image && _viewerList?.FirstOrDefault(r => IsLoose(r.Work) && string.Equals(r.Work.SourcePath, path, StringComparison.OrdinalIgnoreCase)) is { } listed)
+        {
+            OpenImages(listed);
+            StatusText += "・ライブラリの外のファイル";
+            return;
+        }
         if (category == FileCategory.Image)
         {
             // 同じ投稿の画像（なければ同じフォルダーの画像）を名前順に並べ、開いた画像から前後へ送れるようにして左の一覧にも出す

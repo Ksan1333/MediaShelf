@@ -263,6 +263,24 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     }
 
     /// <summary>
+    /// 新着の整理のフォルダー（ルートからの相対。今あるものだけ）: 扱いを新着の整理にしたフォルダー、ルートと隠していないメディアの対象フォルダーのすぐ下の @tmp、
+    /// known（すでに新着の整理の作品がある、もっと深い @tmp など）。新着の整理の画面の再走査で読む（2026-11-21 ユーザー希望「新着の整理で走査できるようにしてほしい」）。
+    /// ディスクを見るので画面のスレッドでは呼ばない。
+    /// </summary>
+    public IReadOnlyList<string> InboxFolders(RootStatus root, IEnumerable<string> known)
+    {
+        if (root.State != RootState.Online || root.CurrentPath is not { } path)
+            return [];
+        var rootId = root.Root.Id;
+        var candidates = store.GetFolderSettings().Where(s => s.RootId == rootId && s.Handling == FolderHandling.Inbox).Select(s => s.RelativePath)
+            .Concat(store.GetMediaDefinitions().Where(m => !m.Hidden).SelectMany(m => m.Folders).Where(f => f.RootId == rootId)
+                .Select(f => f.RelativePath).Prepend("")
+                .Select(f => f.Trim('\\', '/').Length == 0 ? FolderPolicyResolver.TempFolderName : Path.Combine(f.Trim('\\', '/'), FolderPolicyResolver.TempFolderName)))
+            .Concat(known);
+        return NormalizeFolders(candidates).Where(f => Directory.Exists(Path.Combine(path, f))).ToList();
+    }
+
+    /// <summary>
     /// 走査する範囲（2026-11-14）。Starts は読み始めるフォルダー（"" はルート全体）、Skipped は読まないフォルダー（除外するフォルダー）、
     /// Contains はパス（ルートからの相対）が範囲の中か、Skip は走査でそのフォルダーを飛ばすか。
     /// </summary>
@@ -1027,6 +1045,33 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         return roots.Any(r => RelativeToRoot(full, r) is not null);
+    }
+
+    /// <summary>
+    /// フォルダー（フルパス）の直下にある、1 ファイルの作品（キーはファイルのフルパス）。
+    /// エクスプローラーから開いたファイルと同じフォルダーのファイルを並べるとき、ライブラリにあるものはその作品として開く（2026-11-21）。
+    /// </summary>
+    public static Dictionary<string, WorkSummary> FileWorksInFolder(string folder, IEnumerable<WorkSummary> works, IReadOnlyList<RootStatus> roots)
+    {
+        var result = new Dictionary<string, WorkSummary>(StringComparer.OrdinalIgnoreCase);
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        var list = works as IReadOnlyCollection<WorkSummary> ?? works.ToList();
+        foreach (var root in roots)
+        {
+            if (root is not { State: RootState.Online, CurrentPath: { } rootPath })
+                continue;
+            var relative = string.Equals(full, Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootPath)), StringComparison.OrdinalIgnoreCase)
+                ? "" : RelativeToRoot(full, root);
+            if (relative is null)
+                continue;
+            foreach (var work in list)
+            {
+                if (work.RootId == root.Root.Id && work.Unit == WorkUnit.File
+                    && string.Equals(Path.GetDirectoryName(work.SourcePath) ?? "", relative, StringComparison.OrdinalIgnoreCase))
+                    result.TryAdd(Path.Combine(full, Path.GetFileName(work.SourcePath)), work);
+            }
+        }
+        return result;
     }
 
     /// <summary>フルパスの、ルートからの相対パス（ルートの中になければ・ルートが接続していなければ null）。</summary>
