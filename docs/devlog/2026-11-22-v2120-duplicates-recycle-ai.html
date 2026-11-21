@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-22 v2.12.0 重複の画面のフォルダー・ごみ箱へ移した分を DB が使用中でも失わない・AI の年齢区分・フォルダー画面から AI - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.12.0 重複の画面のフォルダー・ごみ箱へ移した分を DB が使用中でも失わない・AI の年齢区分・フォルダー画面から AI</h1>
+  <p class="meta">2026-11-22 ・ コミット <code>f3647a2</code> まで</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>2026-11-21〜22 のユーザーの指摘・希望と、11-21 22:46 に落ちた回の調べをまとめて出す版。ユーザーの言葉は「重複で無視する組みを選べるようにしたい」「除外フォルダを選びたい」「手で決めたとかいう謎の理由」「AI分析でSFWかR-15かR-18か自動でタグ付けして保存するようにしてほしい」「フォルダを足す画面で複数フォルダを選びたい」「片づける推してもカードが消えない」「フォルダ別でもAI分析できるようにしてほしい」など（すべては CHANGELOG）。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-11-22-v2120-duplicates-folder.png" alt="重複の画面。左のツリーの「フォルダー」で「架空アニメ」を選び、帯に「『架空アニメ』を残す」「『架空アニメ』の重複を選ぶ」。場所の列はドライブからのフルパス"><figcaption>重複の画面で、左のツリーの「フォルダー」の一番大きいフォルダーを選んだ状態。そのフォルダーのある組を組み合わせをまたいでまとめて出し、帯のボタンで一度に選ぶ。場所の列はドライブからのフルパスで、入りきらないときは頭を「…」にする（--demo --page 重複 --dialog duplicates-folder）</figcaption></figure>
+    <figure><img src="img/2026-11-22-v2120-ai-age.png" alt="画像の一覧（リスト）。年齢区分の列に「一般（AI）」「R18（AI）」「R15（AI）」と、手で決めた「R15」"><figcaption>AI が決めた年齢区分は「（AI）」を添えて出す。4 行目の「R15」は手で決めた区分で、AI より先に効く（--demo --page 画像 --list --dialog ai-age）</figcaption></figure>
+    <figure><img src="img/2026-11-22-v2120-folder-file-menu.png" alt="フォルダー画面で画像を 3 枚選んだときのファイルの右クリック。「開く」「プログラムから開く…」の下に「AI でタグを付ける（3 件）」"><figcaption>フォルダー画面のファイルの右クリック。ライブラリに入っている画像なら、その作品に AI でタグを付ける（--demo --page フォルダー --folder "60_picture\架空のCG集" --dialog disk-file-menu）</figcaption></figure>
+    <figure><img src="img/2026-11-22-v2120-folder-tree-menu.png" alt="フォルダー画面の左のツリーの「デモライブラリ」の右クリック。「「デモライブラリ」の 25 件をまとめて変更」「AI でタグを付ける（8 件）」など、一覧のフォルダーのカードと同じメニュー"><figcaption>左のツリーのフォルダーの右クリック。一覧のフォルダーのカードと同じく、中の作品にまとめて付ける。フォルダーの設定と名前の変更は出さない（--demo --page フォルダー --folder 60_picture --dialog card-menu-tree）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li>重複の画面: 同じフォルダーがいくつもの組み合わせに出てくると、組み合わせごとに「残す」を押すしかなかった。「A ⇔ B」に 3 つ目のフォルダーのファイルも並んだ。場所は探したフォルダーから見た表記で、どこのフォルダーか分かりにくかった。「『A』を残す」が先に選んでいた組を飛ばし、見出しに「手で決めた」と出ていた。無視したい組・探したくないフォルダーを覚えておけず、ごみ箱へ移している間は次の操作ができなかった。</li>
+      <li>11-21 22:46 に落ちた回: Windows の記録では、画面のスレッドの WPF の UI オートメーションの処理の中でスタックがあふれていた（ダンプはなく、何が繰り返したかは分からない）。その回は DB が 13 分以上ずっと使用中で、重複をごみ箱へ移すたびに、ライブラリから外す DB の更新が約 90 秒待って失敗し、移したファイル 155 件がライブラリに残った。何が DB を使っていたかは crash.log に残っていなかった。</li>
+      <li>AI のタグ付けで年齢区分を決めていなかった（MediaShelf Pocket は決めている）。フォルダー画面のファイルの右クリックはファイルの操作だけで、AI でタグを付けられなかった。左のツリーのフォルダーには右クリックのメニューがなかった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>直し方</h2>
+    <ul>
+      <li>重複: 左のツリーの「フォルダー」（組み合わせをまたいで「『A』を残す」「『A』の重複を選ぶ」）。組をちょうど 1 つの組み合わせに入れる。組の無視（設定の <code>IgnoredDuplicates</code>）と除外するフォルダー（<code>DuplicateExcludedFolders</code>）。場所はドライブからのフルパス。「残す」は残すほうで選んでいたはじめの 1 件を外してからほかの側を選び、理由は操作の名前で出す。ごみ箱へ移している間も、移している組のほかは選べる。</li>
+      <li>ごみ箱へ移した分: 移す前に <code>journal\pending-recycle.json</code> に覚え、DB が使用中で外せなかった分は 2 分ごと・次に移した分で書けたとき・起動のときに外す（もうなく、ドライブがつながっているファイルだけ）。前の版で残った分は、初めて起動したときに操作の記録から一度だけ探す（設定の <code>RecycleJournalChecked</code>）。外す DB の更新は 1 回だけ試す。</li>
+      <li>crash.log: DB に書けなかったとき、<code>CatalogDatabase</code> が覚えている開いたままのつなぎ（開いた処理・スレッド・秒数）を書く。AI のタグ付けと重複のごみ箱の始めと終わりも書く。</li>
+      <li>AI の年齢区分: MediaShelf Pocket と同じ決め方（<code>AgeRatingClassifier</code>）。DB スキーマ v36（<code>works.ai_age_rating</code>）。手で決めた区分 → AI → フォルダーの既定。</li>
+      <li>フォルダー画面の AI: ファイルの行をライブラリのその作品に置き換えて相手にする（<code>ShellViewModel.AiTargetsOf</code>）。ライブラリに入っていないファイルは除き、それだけなら押せない項目で知らせる。左のツリーのフォルダーは一覧のフォルダーのカードと同じメニュー（フォルダーの設定は選んだ項目に付け、名前を変えたあとはツリーを読み直さないので、この 2 つは一覧のカードからだけ）。付けたあとは、そのファイルの行を選び直す（前は一覧にないライブラリの作品の行を探して、選びが外れていた）。</li>
+      <li>そのほか: フォルダーを足す画面で複数のフォルダーを選べる。途中で止まった操作のカードは、片付けたらすぐ一覧から外す。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+MediaShelf.exe --render-snapshot out.png --demo --page 重複 --dialog duplicates-folder
+MediaShelf.exe --render-snapshot out.png --demo --page 画像 --list --dialog ai-age
+MediaShelf.exe --render-snapshot out.png --demo --page フォルダー --folder "60_picture\架空のCG集" --dialog disk-file-menu
+MediaShelf.exe --render-snapshot out.png --demo --page フォルダー --folder 60_picture --dialog card-menu-tree
+MediaShelf.exe --render-snapshot out.png --demo --page フォルダー --folder 60_picture --dialog card-menu</pre>
+    <p>DB をわざと使用中にして（別のつなぎで書き込みの鍵を持つ）ごみ箱へ移し、ファイルは移ってライブラリに残ること・鍵を放したあとで外れること・ごみ箱から戻したファイルは外さないこと・前の版の操作の記録から残った分を探して外すことをテストで確かめた。フォルダー画面のファイル・一覧のフォルダーのカード・左のツリーのフォルダーから付けること、ライブラリに入っていないファイルを除くこと、付けたあとも選んだファイルを選んだままにすることもテストで確かめた。一覧のフォルダーのカードの右クリックには、今までどおりフォルダーの設定と名前の変更が出ることを描いて確かめた。この PC では、入れ替えたインストール版（b48b234）を起動したときに前の版で残った 155 件を外したことを、crash.log と DB（読むだけ）で確かめた。全体のテストの結果は Release ノート（docs/RELEASE_NOTES.md）に書いた。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>テストが通る。重複の画面・一覧の年齢区分・フォルダー画面の右クリック（ファイル・左のツリー・一覧のカード）を描いて確かめた。</li><li>この PC で前の版の残り 155 件を外した（crash.log の「重複のごみ箱で移したのに DB に残っていた 155 件をライブラリから外した」。DB には 0 件）。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>11-21 22:46 に落ちた原因（ダンプがない）。</li><li>crash.log の「DB に書けなかった」の行は、実機ではまだ出ていない。</li><li>状態の行の文言とフォルダー画面の右クリックは、テストと画面の書き出しで確かめただけで、実際の窓では見ていない。</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>確認してほしいこと</h2>
+    <ul>
+      <li>フォルダー画面で画像を選んで右クリックし、「AI でタグを付ける」でタグと年齢区分が付くか（メディア別・タグ別の画面で見える）。</li>
+      <li>また落ちたり、ごみ箱へ移すのに時間がかかったりしたら、crash.log の「DB に書けなかった」の行に何が書かれているか。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
