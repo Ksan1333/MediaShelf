@@ -10,6 +10,8 @@
     <!-- ADR 0007: AI のタグ（WD タガー）を PC の中で動かす -->
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.31.0" />
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <!-- 11.6: 画面が止まったときに、画面のスレッドのスタックを自分のプロセスのスナップショットから読む -->
+    <PackageVersion Include="Microsoft.Diagnostics.Runtime" Version="3.1.512801" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />

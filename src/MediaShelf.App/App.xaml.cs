@@ -50,7 +50,8 @@ public partial class App : Application
         var library = AppComposition.CreateLibrary(dataDirectory, AppComposition.MigrationBackupDirectory);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
         // 2026-11-20 フリーズ対策の見張り: 画面のスレッドが 0.5 秒以上止まったら、直前の操作などを crash.log に 1 行残す（仕様書の 11.6）
-        _stallMonitor = new UiStallMonitor(Dispatcher, () => new UiStallContext(Collect.Downloads.DownloadService.Running, shell.IsBackupInProgress));
+        _stallMonitor = new UiStallMonitor(Dispatcher, () => new UiStallContext(Collect.Downloads.DownloadService.Running, shell.IsBackupInProgress),
+            sampleStack: UiStackSampler.Read);
         _stallMonitor.Start();
         UiActivity.Mark("起動");
         // 2026-11-13: 画面の処理で思わぬ例外が出ても、作業の途中でアプリごと終わらないようにする（前は受け止めるところがなく、そのまま終了していた。

@@ -45,6 +45,7 @@
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" />
     <PackageReference Include="Microsoft.Web.WebView2" />
+    <PackageReference Include="Microsoft.Diagnostics.Runtime" />
   </ItemGroup>
 
   <ItemGroup>

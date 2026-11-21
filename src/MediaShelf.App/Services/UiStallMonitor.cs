@@ -15,12 +15,16 @@ public readonly record struct UiStallContext(int Downloads, bool BackupRunning);
 /// 500ms 以上かかったら、止まった長さ・直前の操作（<see cref="UiActivity.Mark"/>）・その間の GC の停止時間と gen2 の回数・
 /// ダウンロード中の数・バックアップ中かを書く。返らないまま 10 秒たつごとに「続いている」も書く（止まったまま強制終了されても残るように）。
 /// 時間はスリープ・休止状態の間は進まない時計で測る（スリープをはさんだ合図を、止まったと数えない）。
+/// 2026-11-21: 止まったまま <see cref="DefaultSampleAfter"/> たったら、画面のスレッドのスタックを読んで「画面の停止の場所」の行も書く
+/// （1 回の停止につき 1 回・起動 1 回につき <see cref="DefaultMaxSamples"/> 回まで。印のない停止の原因を記録から突き止めるため）。
 /// </summary>
 public sealed class UiStallMonitor : IDisposable
 {
     public static readonly TimeSpan DefaultInterval = TimeSpan.FromMilliseconds(100);
     public static readonly TimeSpan DefaultThreshold = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan DefaultStillEvery = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan DefaultSampleAfter = TimeSpan.FromMilliseconds(800);
+    public const int DefaultMaxSamples = 30;
 
     private readonly Dispatcher _dispatcher;
     private readonly Func<UiStallContext>? _context;
@@ -28,6 +32,9 @@ public sealed class UiStallMonitor : IDisposable
     private readonly TimeSpan _interval;
     private readonly TimeSpan _threshold;
     private readonly TimeSpan _stillEvery;
+    private readonly Func<int, IReadOnlyList<string>?>? _sampleStack;
+    private readonly TimeSpan _sampleAfter;
+    private int _samplesLeft;
     private readonly ManualResetEvent _stop = new(false);
     private readonly AutoResetEvent _replied = new(false); // 閉じない（止めたあとに届いた合図が Set しても落ちないように）
     private readonly Action _ping;
@@ -41,9 +48,14 @@ public sealed class UiStallMonitor : IDisposable
 
     /// <param name="context">止まったときだけ、画面のスレッドで呼ぶ。</param>
     /// <param name="write">書く先（既定は crash.log）。裏のスレッドで呼ぶ。</param>
+    /// <param name="sampleStack">止まっている最中に、画面のスレッド（マネージドのスレッド ID）のスタックを読む（null なら読まない）。裏のスレッドで呼ぶ。</param>
     public UiStallMonitor(Dispatcher dispatcher, Func<UiStallContext>? context = null, Action<string>? write = null,
-        TimeSpan? interval = null, TimeSpan? threshold = null, TimeSpan? stillEvery = null)
+        TimeSpan? interval = null, TimeSpan? threshold = null, TimeSpan? stillEvery = null,
+        Func<int, IReadOnlyList<string>?>? sampleStack = null, TimeSpan? sampleAfter = null, int maxSamples = DefaultMaxSamples)
     {
+        _sampleStack = sampleStack;
+        _sampleAfter = sampleAfter ?? DefaultSampleAfter;
+        _samplesLeft = maxSamples;
         _dispatcher = dispatcher;
         _context = context;
         _write = write ?? CrashLog.Write;
@@ -91,15 +103,23 @@ public sealed class UiStallMonitor : IDisposable
             if (operation.Status == DispatcherOperationStatus.Aborted)
                 return; // 画面のスレッドが終わった
             var nextStill = _stillEvery;
+            var sampled = _sampleStack is null || _samplesLeft <= 0;
             while (true)
             {
-                var timeout = nextStill - (Now() - sentAt);
+                var timeout = (sampled ? nextStill : TimeSpan.FromTicks(Math.Min(nextStill.Ticks, _sampleAfter.Ticks))) - (Now() - sentAt);
                 var index = WaitHandle.WaitAny(handles, timeout < TimeSpan.Zero ? TimeSpan.Zero : timeout);
                 if (index == 0)
                     break;
                 if (index == 1 || operation.Status == DispatcherOperationStatus.Aborted)
                     return;
                 var waited = Now() - sentAt;
+                if (!sampled && waited >= _sampleAfter)
+                {
+                    sampled = true;
+                    _samplesLeft--;
+                    _write(UiStackSampler.Describe(waited, _sampleStack!(_dispatcher.Thread.ManagedThreadId)));
+                    continue;
+                }
                 if (waited < nextStill)
                     continue;
                 // 止まり続けている: 画面のスレッドでは読めないので、様子（ダウンロード・バックアップ）は書かない

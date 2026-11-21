@@ -85,6 +85,37 @@ public sealed class UiStallMonitorTests
         Assert.EndsWith("・ダウンロード中 0 件・バックアップなし", back);
     }
 
+    /// <summary>2026-11-21: 止まっている最中に画面のスレッドのスタックを本物のスナップショットから読み、止めているメソッドを書く（1 回の停止につき 1 回）。</summary>
+    [Fact]
+    public void WritesWhereTheUiThreadIsStopped_FromItsStack()
+    {
+        var lines = new ConcurrentQueue<string>();
+        UiThread.Run(async () =>
+        {
+            using var monitor = new UiStallMonitor(Dispatcher.CurrentDispatcher, null, lines.Enqueue,
+                interval: Ping, threshold: TimeSpan.FromMilliseconds(300), sampleStack: UiStackSampler.Read, sampleAfter: TimeSpan.FromMilliseconds(400));
+            monitor.Start();
+            await Task.Delay(150);
+            StopTheUiThreadForTheTest();
+            await WaitFor(() => lines.Any(l => l.StartsWith("画面の停止 ", StringComparison.Ordinal)));
+        });
+        var places = lines.Where(l => l.StartsWith("画面の停止の場所", StringComparison.Ordinal)).ToList();
+        var place = Assert.Single(places);
+        Assert.Contains("アプリの中では MediaShelf.Tests.UiStallMonitorTests.StopTheUiThreadForTheTest", place);
+        Assert.Contains("Thread.Sleep", place);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static void StopTheUiThreadForTheTest() => Thread.Sleep(2000);
+
+    [Fact]
+    public void DescribesTheStackInOneLine()
+    {
+        Assert.Equal("画面の停止の場所（止まって 1.00 秒）: アプリの中では MediaShelf.App.A.B・スタック System.X.Y ← MediaShelf.App.A.B ← System.Z.W",
+            UiStackSampler.Describe(TimeSpan.FromSeconds(1), ["System.X.Y", "MediaShelf.App.A.B", "System.Z.W"]));
+        Assert.Equal("画面の停止の場所（止まって 0.80 秒）: 読めませんでした", UiStackSampler.Describe(TimeSpan.FromMilliseconds(800), null));
+    }
+
     [Fact]
     public void WritesNothingAfterItIsStopped()
     {
