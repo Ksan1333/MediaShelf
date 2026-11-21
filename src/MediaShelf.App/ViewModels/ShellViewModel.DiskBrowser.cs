@@ -184,6 +184,13 @@ public sealed partial class ShellViewModel
     private WorkRow? LibraryRowOf(WorkRow row) =>
         IsFolderMode && IsLoose(row.Work) && row.Work.Unit == WorkUnit.File && DiskWorks().TryGetValue(row.Work.SourcePath, out var work) ? RowFor(work) : null;
 
+    /// <summary>今のフォルダーのファイルの行のうち、ライブラリでその作品（ID）に当たる行（一覧の並び。作品を変えたあとの選び直しに使う。2026-11-22）。</summary>
+    private List<WorkRow> DiskRowsOfWorks(IReadOnlyCollection<string> ids)
+    {
+        var paths = DiskWorks().Where(p => ids.Contains(p.Value.Id)).Select(p => p.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return paths.Count == 0 ? [] : [.. Works.Where(w => IsLoose(w.Work) && paths.Contains(w.Work.SourcePath))];
+    }
+
     /// <summary>
     /// 行が一覧に出ている形（フォルダー画面では、ライブラリの作品の行・開くときに作ったファイルの行を、一覧のそのファイルの行にする）。
     /// ビューアを閉じたときに一覧で選ぶ行。

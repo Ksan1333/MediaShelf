@@ -179,6 +179,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(CanTagWithAiMenu));
         OnPropertyChanged(nameof(CanShowAiPromptMenu));
         OnPropertyChanged(nameof(HasAiTagsInTargets));
+        OnPropertyChanged(nameof(AiTargetsOnlyOutsideLibrary));
+        OnPropertyChanged(nameof(ShowAiInDiskFileMenu));
         OnPropertyChanged(nameof(DeleteMenuText));
         OnPropertyChanged(nameof(GroupSelectionText));
         OnPropertyChanged(nameof(CountText));
@@ -191,6 +193,18 @@ public sealed partial class ShellViewModel
     private void RestoreSelection(IReadOnlyCollection<string> workIds)
     {
         var rows = ShownRowsOf(workIds); // 2026-11-20 #2: 差分で直せる画面では、行の参照で探す（ID の文字列を 1 件ずつ読まない）
+        if (IsFolderMode && rows.Count == 0)
+        {
+            // 2026-11-22: フォルダー画面の一覧は PC のファイルの行（ライブラリの作品の行は出ない）。ライブラリの作品を変えたとき（フォルダー画面から AI で
+            // タグを付けたなど）は、そのファイルの行を選び直す。今のフォルダーのファイルでなければ（フォルダーのカードの中の作品など）、選んでいたものをそのままにする
+            // （前は選びが外れていた）
+            rows = DiskRowsOfWorks(workIds);
+            if (rows.Count == 0)
+            {
+                OnSelectionChanged();
+                return;
+            }
+        }
         if (Items.Count > 0 && Items[0] is GroupCard { IsMediaCard: true })
         {
             // v0.69.0: メディアのカードからまとめて変えたときは、その作品が入るメディアのカードを選び直す

@@ -464,6 +464,29 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 2026-11-22 ユーザー希望「フォルダ別でもAI分析できるようにしてほしい」: ライブラリに入っているファイルなら、その作品に AI でタグを付ける。
+                     ライブラリに入っていないファイルだけなら、押せない項目で付けられないことを知らせる -->
+                <Separator Visibility="{Binding PlacementTarget.Tag.ShowAiInDiskFileMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="{Binding PlacementTarget.Tag.TagWithAiMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.CanTagWithAiMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.TagWithAiCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="AI でタグを付ける（ライブラリに入っていないファイルには付けられません）" IsEnabled="False"
+                          Visibility="{Binding PlacementTarget.Tag.AiTargetsOnlyOutsideLibrary, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="AI のタグと年齢区分を外す" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="パスのコピー" CommandParameter="copy-path" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -614,9 +637,10 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <!-- フォルダーの設定（§5.1。前はフォルダーのメニューにじかに並べていた）。中のフォルダー・作品が受け継ぐ -->
+                <!-- フォルダーの設定（§5.1。前はフォルダーのメニューにじかに並べていた）。中のフォルダー・作品が受け継ぐ。
+                     設定は選んだフォルダーに付けるので、一覧のカードからだけ（2026-11-22: 左のツリーのフォルダーから開いたときは出さない） -->
                 <MenuItem Header="フォルダーの設定"
-                          Visibility="{Binding PlacementTarget.Tag.CardIsFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                          Visibility="{Binding PlacementTarget.Tag.CardCanChangeFolderSettings, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" />
                     </MenuItem.Icon>

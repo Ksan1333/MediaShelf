@@ -287,6 +287,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(CanTagWithAiMenu));
         OnPropertyChanged(nameof(CanShowAiPromptMenu));
         OnPropertyChanged(nameof(HasAiTagsInTargets));
+        OnPropertyChanged(nameof(AiTargetsOnlyOutsideLibrary));
+        OnPropertyChanged(nameof(ShowAiInDiskFileMenu));
     }
 
     /// <summary>今の画面の一覧に出る作品の決め方（ApplyFilter と差分の反映で同じものを使う）。Work は作品で、Row は行で見る分。</summary>

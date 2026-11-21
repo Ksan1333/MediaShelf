@@ -47,8 +47,17 @@ public sealed partial class ShellViewModel
 
     public bool CardHasTagAliases => _menuCard is TagItem { HasAliases: true };
 
-    /// <summary>名前を変えられるフォルダー（登録したフォルダーそのものとドライブは除く）。</summary>
-    public bool CardCanRenameFolder => _menuCard is FolderItem folder && CanRenameFolder(folder);
+    /// <summary>名前を変えられるフォルダー（登録したフォルダーそのものとドライブは除く。一覧のカードからだけ: MenuFolderIsSelected）。</summary>
+    public bool CardCanRenameFolder => _menuCard is FolderItem folder && MenuFolderIsSelected && CanRenameFolder(folder);
+
+    /// <summary>「フォルダーの設定」を出す（設定は選んだフォルダーに付けるので、一覧のカードからだけ: MenuFolderIsSelected）。</summary>
+    public bool CardCanChangeFolderSettings => MenuFolderIsSelected;
+
+    /// <summary>
+    /// 右クリックしたフォルダーが一覧で選んだ項目（一覧のカード）。左のツリーのフォルダーから開いたメニュー（2026-11-22）では偽:
+    /// フォルダーの設定は選んだ項目に付け、名前を変えたあとはツリーを読み直さないので、どちらも一覧のカードからだけにする。
+    /// </summary>
+    private bool MenuFolderIsSelected => _menuCard is FolderItem folder && ReferenceEquals(SelectedItem, folder);
 
     /// <summary>エクスプローラーで開ける（フォルダー・作者）。</summary>
     public bool CardCanReveal => _menuCard is FolderItem or AuthorItem or AuthorMediaCard;
@@ -66,9 +75,13 @@ public sealed partial class ShellViewModel
     /// <summary>作者のキーから作者のカード（アーティストの画面の一覧の右クリック）。</summary>
     public AuthorItem? AuthorItemFor(string key) => AuthorItems.FirstOrDefault(a => a.Key == key);
 
-    /// <summary>左のツリーの作者・タグの行のカード（右クリックで CardMenu を出す）。ほかの行は null。</summary>
+    /// <summary>
+    /// 左のツリーの作者・タグの行のカード（右クリックで CardMenu を出す）。ほかの行は null。2026-11-22 ユーザー希望「フォルダ別でもAI分析できるようにしてほしい」:
+    /// フォルダー画面のツリーのフォルダー・ドライブも、一覧のフォルダーのカードと同じメニュー（中の作品に AI でタグを付けるなど）。
+    /// </summary>
     public object? CardForTreeNode(SideTreeNode node) => node.Kind switch
     {
+        SideNodeKind.Folder or SideNodeKind.Drive when IsFolderMode && node.Key is { } path => DiskFolder(new DiskEntry(path, node.Header, IsFolder: true, 0, default)),
         SideNodeKind.Author when node.Key is { } key => AuthorItemFor(key),
         SideNodeKind.Tag when node.Key is { } name => BaseTagItems.FirstOrDefault(t => t.Name == name) ?? TagItems.FirstOrDefault(t => t.Name == name),
         SideNodeKind.Group when node.Key is { } group && (IsTagsPage || IsTagView) && TagGroups.Contains(group) => new TagGroupCard(group),
@@ -85,7 +98,7 @@ public sealed partial class ShellViewModel
         foreach (var name in new[]
         {
             nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
-            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
+            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
         })
             OnPropertyChanged(name);

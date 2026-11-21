@@ -616,7 +616,7 @@ public static class SnapshotScenario
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
                 siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
-            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu")
+            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "disk-file-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
@@ -697,6 +697,24 @@ public static class SnapshotScenario
             target = view;
             menu = (System.Windows.Controls.ContextMenu)view.FindResource("GalleryMenu");
             card = shell;
+        }
+        else if (options.Dialog == "disk-file-menu")
+        {
+            // 2026-11-22: フォルダー画面のファイル（PC のファイルの行）の右クリック。画像をすべて選んだ状態（「AI でタグを付ける（N 件）」）
+            var images = shell.Items.OfType<WorkRow>().Where(r => r.IsDiskFile && r.Work.Kind == MediaKind.Image).ToList();
+            if (images.Count == 0)
+                throw new InvalidOperationException("一覧に画像がありません（--page フォルダー --folder で画像のあるフォルダーを開く）");
+            shell.SelectedItem = images[0];
+            foreach (var image in images)
+                image.IsSelected = true;
+            shell.NotifyListSelectionChanged();
+            target = Descendants(view).OfType<System.Windows.FrameworkElement>().FirstOrDefault(e => ReferenceEquals(e.DataContext, images[0])
+                && (e.ContextMenu is not null || LazyMenu.GetKey(e) is not null))
+                ?? throw new InvalidOperationException("右クリックのメニューのある画像の行がありません。");
+            LazyMenu.Ensure(target);
+            menu = target.ContextMenu!;
+            target.ContextMenu = null; // 枠に入れるので、行からは外す（PlacementTarget は行のまま）
+            card = target.DataContext;
         }
         else if (options.Dialog == "artist-work-menu")
         {

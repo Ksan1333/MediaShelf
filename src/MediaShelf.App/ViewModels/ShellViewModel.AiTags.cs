@@ -98,13 +98,47 @@ public sealed partial class ShellViewModel
             && !MediaExtensions.IsExternalFile(work)); // v0.56.0: rar・psd などは Windows のサムネイル（アイコンのこともある）なので読まない
 
     /// <summary>右クリックの「AI でタグを付ける」を出すか（対象に画像・写真・マンガがあるとき）。</summary>
-    public bool CanTagWithAiMenu => TargetsOf(null).Any(t => IsAiTagTarget(t.Work));
+    public bool CanTagWithAiMenu => AiTargetsOf(null).Any(t => IsAiTagTarget(t.Work));
 
-    public string TagWithAiMenuText =>
-        TargetsOf(null).Count(t => IsAiTagTarget(t.Work)) is > 1 and var count ? $"AI でタグを付ける（{count:N0} 件）" : "AI でタグを付ける";
+    /// <summary>「AI でタグを付ける（3 件）」。フォルダー画面でライブラリに入っていない画像も選んでいたら「（1 件・ライブラリに入っていない 2 件は除く）」。</summary>
+    public string TagWithAiMenuText
+    {
+        get
+        {
+            var count = AiTargetsOf(null).Count(t => IsAiTagTarget(t.Work));
+            var outside = AiTargetsOutsideLibrary(null);
+            return outside > 0 ? $"AI でタグを付ける（{count:N0} 件・ライブラリに入っていない {outside:N0} 件は除く）"
+                : count > 1 ? $"AI でタグを付ける（{count:N0} 件）"
+                : "AI でタグを付ける";
+        }
+    }
 
     /// <summary>右クリックの「AI のタグと年齢区分を外す」を出すか（対象に AI が足したタグか、AI が決めた年齢区分があるとき）。</summary>
-    public bool HasAiTagsInTargets => TargetsOf(null).Any(t => HasAiResult(t.Work));
+    public bool HasAiTagsInTargets => AiTargetsOf(null).Any(t => HasAiResult(t.Work));
+
+    /// <summary>
+    /// フォルダー画面のファイルの右クリック: 選んだ画像がどれもライブラリに入っていない（AI のタグと年齢区分は DB の作品に残すので付けられない）。
+    /// 押せない「AI でタグを付ける（ライブラリに入っていないファイルには付けられません）」で知らせる。
+    /// </summary>
+    public bool AiTargetsOnlyOutsideLibrary => !CanTagWithAiMenu && AiTargetsOutsideLibrary(null) > 0;
+
+    /// <summary>フォルダー画面のファイルの右クリックに AI の項目が 1 つでも出る（その前の区切りを出す）。</summary>
+    public bool ShowAiInDiskFileMenu => CanTagWithAiMenu || AiTargetsOnlyOutsideLibrary || HasAiTagsInTargets;
+
+    /// <summary>
+    /// AI の操作の相手（2026-11-22 ユーザー希望「フォルダ別でもAI分析できるようにしてほしい」）。フォルダー画面のファイル（PC のファイルの行）は、
+    /// ライブラリのその作品にする。AI のタグと年齢区分は DB の作品に残すので、ライブラリに入っていないファイル（登録したフォルダーの外・まだ走査していない）は除く。
+    /// フォルダー画面のフォルダー（一覧のカード・左のツリー）は、中の作品（PrepareCardMenu）。
+    /// </summary>
+    private IReadOnlyList<WorkRow> AiTargetsOf(WorkRow? row)
+    {
+        var targets = TargetsOf(row);
+        return targets.Any(t => IsLoose(t.Work)) ? [.. targets.Select(t => IsLoose(t.Work) ? LibraryRowOf(t) : t).OfType<WorkRow>()] : targets;
+    }
+
+    /// <summary>フォルダー画面で選んだ画像のうち、ライブラリに入っていないファイルの数（AI のタグを付けられない）。</summary>
+    private int AiTargetsOutsideLibrary(WorkRow? row) =>
+        IsFolderMode ? TargetsOf(row).Count(t => IsLoose(t.Work) && IsAiTagTarget(t.Work) && LibraryRowOf(t) is null) : 0;
 
     private static bool HasAiResult(WorkSummary work) => work.HasAiTags || work.AiAgeRating is not null;
 
@@ -150,15 +184,17 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 右クリックの「AI でタグを付ける」。選んだ作品のうち画像・写真・マンガ（表紙）に、裏で 1 枚ずつ付ける（状態欄に進み具合と「中止」）。
-    /// 一度付けた名前は作品ごとに覚えるので、手で外したタグは付け直さない。
+    /// 一度付けた名前は作品ごとに覚えるので、手で外したタグは付け直さない。フォルダー画面のファイルは、ライブラリのその作品に付ける（AiTargetsOf）。
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanTagWithAi))]
     private async Task TagWithAiAsync(WorkRow? row)
     {
-        var targets = TargetsOf(row).Select(t => t.Work).Where(IsAiTagTarget).ToList();
+        var targets = AiTargetsOf(row).Select(t => t.Work).Where(IsAiTagTarget).ToList();
         if (targets.Count == 0)
         {
-            StatusText = "AI でタグを付けられるのは、画像（GIF・写真を含む）と、ドキュメント（表紙）の作品です";
+            StatusText = AiTargetsOutsideLibrary(row) > 0
+                ? "AI のタグと年齢区分はライブラリの作品に残すので、ライブラリに入っていないファイルには付けられません（フォルダーをライブラリに追加して走査すると付けられます）"
+                : "AI でタグを付けられるのは、画像（GIF・写真を含む）と、ドキュメント（表紙）の作品です";
             return;
         }
         await RunAiTaggingAsync(targets, automatic: false);
@@ -415,7 +451,7 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private async Task RemoveAiTagsAsync(WorkRow? row)
     {
-        var works = TargetsOf(row).Select(t => t.Work).Where(HasAiResult).ToList();
+        var works = AiTargetsOf(row).Select(t => t.Work).Where(HasAiResult).ToList();
         if (works.Count == 0)
             return;
         var ids = works.Select(w => w.Id).ToHashSet();
