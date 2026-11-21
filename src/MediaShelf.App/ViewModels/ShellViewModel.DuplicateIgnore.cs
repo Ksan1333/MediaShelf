@@ -63,7 +63,8 @@ public partial class ShellViewModel
             var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             if (_duplicateExcludedFolders.Contains(full, StringComparer.OrdinalIgnoreCase))
                 continue;
-            if (!IsStrictlyInsideDuplicateFolder(full))
+            // 探すフォルダーそのもの（探すフォルダーの中に選んだ別の探すフォルダー）は除外にしない（足しても、そこは探す）
+            if (!IsStrictlyInsideDuplicateFolder(full) || _duplicateFolders.Contains(full, StringComparer.OrdinalIgnoreCase))
             {
                 outside++;
                 continue;

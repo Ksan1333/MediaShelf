@@ -1247,6 +1247,24 @@ public sealed class DuplicateTests : IDisposable
         Assert.Null(new ViewSettingsStore(path).Load().DuplicateExcludedFolders);
     }
 
+    /// <summary>探すフォルダーの中に選んだ別の探すフォルダーは、除外に足さない（足しても、そこは探すので）。</summary>
+    [Fact]
+    public async Task Page_ASearchFolderIsNotAddedAsAnExclusion()
+    {
+        var (_, copy, _, _) = Library();
+        var dialogs = new Dialogs();
+        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        var phone = Path.GetDirectoryName(copy)!;
+        dialogs.Picks = [_root, phone];
+        await shell.AddDuplicateFolderCommand.ExecuteAsync(null);
+        Assert.Equal([_root, phone], shell.DuplicateFolders.Select(c => c.Path));
+
+        dialogs.Picks = [phone + Path.DirectorySeparatorChar];
+        Assert.Equal("除外するフォルダーは、探すフォルダーの中のフォルダーを選んでください", Try(() => shell.AddDuplicateExcludedFolderCommand.Execute(null), shell));
+        Assert.False(shell.HasDuplicateExcludedFolders);
+    }
+
     /// <summary>除外したフォルダーの中でも、探すフォルダーにわざわざ選んだフォルダーは探す（外側からはたどらないので 2 度は数えない）。</summary>
     [Fact]
     public void Finder_SearchesAChosenFolderInsideAnExcludedOne()
