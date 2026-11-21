@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-21 v2.11.0 完全バックアップの作り直し・重複の自動で選ぶ・フリーズ対策・外から開いたメディアの並び - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.11.0 完全バックアップの作り直し・重複の自動で選ぶ・フリーズ対策・外から開いたメディアの並び</h1>
+  <p class="meta">2026-11-21 ・ コミット <code>ab1a843</code> まで</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>2026-11-20〜21 の、完全バックアップの改善（段階①〜⑤）・重複画面の改修（段階①〜③）・フリーズ対策（見張りと #2・#3）の仕様書の作業と、ユーザーの指摘・希望をまとめて出す版。ユーザーの言葉は「完全バックアップの確認画面がわかりにくい」「ギャラリーの名前での並び順などがエクスプローラーの並び方と一致しない」「ビュワーで一覧をクリックすると一覧が一番上に戻ってしまう」「進捗バーがビュワーでも出るのがうざい」「エクスプローラーなどから直接メディアクリックして開いた場合は純粋に同じフォルダにあるメディアをすべて表示する形式にして（並び順はエクスプローラーに準拠する）」「新着の整理で走査できるようにしてほしい」「修正して」（フリーズ）。詳しくは CHANGELOG の 2.11.0・仕様書 6.3・6.8・6.21・6.22・6.23・7.8・11.6・11.7。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-11-21-v2110-mirror-confirm.png" alt="完全バックアップの確認の画面。バックアップ元とバックアップ先、コピーする・バックアップ先の中で移動する・置き換える・ごみ箱フォルダーへ移動する・そのままの件数と大きさ"><figcaption>完全バックアップの確認の画面。何をするかを、コピー・移動・置き換え・ごみ箱フォルダーへの移動・そのままに分けて、件数と大きさで出す（--demo --page バックアップ --dialog mirror）</figcaption></figure>
+    <figure><img src="img/2026-11-21-v2110-duplicates-pair.png" alt="重複の画面。左のツリーにフォルダーの組、右に「『架空アニメ』を残す」「『架空の夏休み』を残す」の帯と、残す側にしたチップ"><figcaption>重複の画面。自動で選んだあと、左のツリーの「フォルダーの組」で一番大きい組を選んだ状態。探すフォルダーの 1 つを「残す側」にしている（--demo --page 重複 --dialog duplicates-pair。書き出しの名前が受け付けられていなかったのを、この版で直した）</figcaption></figure>
+    <figure><img src="img/2026-11-21-v2110-open-folder-media.png" alt="ビューア。左の一覧に「同じフォルダーのメディア」として同じフォルダーの ZIP・PDF などが並ぶ"><figcaption>ほかのアプリから渡されたファイルを開いたとき。左の一覧に「同じフォルダーのメディア」を種類を問わず並べる（--demo --open-file）</figcaption></figure>
+    <figure><img src="img/2026-11-21-v2110-inbox-rescan.png" alt="新着の整理の画面の右上に「再走査」のボタン"><figcaption>新着の整理の右上の「再走査」。新着の整理のフォルダーだけを読む（--demo --page 新着の整理）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li>完全バックアップは、名前を変えた・移したものを丸ごとコピーし直し、余りを先に Windows のごみ箱へ移していた。写したあとの照合の間は進み具合が止まって見えた。</li>
+      <li>重複の画面は、残すファイルを 1 組ずつ手で決めるしかなく、完全バックアップの先まで探してすべてが重複に出ていた。</li>
+      <li>フリーズは、見張りの記録（crash.log の「画面の停止」）で、保存のたびの一覧の作り直し（#2）と、外付け HDD への問い合わせ（#3）が大半だった。11-21 の記録では 16 件・約 25 秒に減ったが、直前の操作の印からでは止めている場所を決められない停止が残った。</li>
+      <li>外から開いたファイルは、同じ種類・同じ投稿のものしか並ばず、並びも名前の順だけだった。</li>
+      <li>右下の進み具合のパネルが、ビューアの上にも重なっていた。新着の整理の画面には再走査のボタンがなかった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>直し方</h2>
+    <ul>
+      <li>完全バックアップ: 突き合わせを作り直し（同じ場所・前回のファイル ID・大きさと日時などの規則で移したものを見つける）、名前を変える → 中身が違うもの → 足りないもの → 余り の順に行う。足りないものは 1 ファイルずつ一時の名前で写して照合してから置き、古いもの・余りはバックアップ先の中の <code>.mediashelf-trash</code> へ移す。組ごとの除外（DB スキーマ v35）と、同じドライブの組をまとめて比べる「すべてバックアップ」。</li>
+      <li>重複: 規則（保管 → ライブラリの中 → 残す側 → コピーの印 → 日時）で残すファイルを決める「自動で選ぶ…」と、作品ごと消えるファイルを選ばない安全の確かめ。「フォルダーの組」（<code>DuplicateFolderPairs</code>）と「残す側」。</li>
+      <li>フリーズ: 見張り（<code>UiStallMonitor</code>）が 0.8 秒以上止まったら、自分のプロセスのスナップショットを ClrMD で読み、画面のスレッドのスタックを「画面の停止の場所」の行に書く（<code>UiStackSampler</code>）。ドライブ・フォルダーの有無は裏で読んだ値を使い、保存のあとは一覧を差分で入れ替え、作者別の索引は裏で作る。</li>
+      <li>外から開いたメディア（<code>OpenWithFolderMediaAsync</code>）: 同じフォルダーのメディアを種類を問わず並べ、並びはそのフォルダーを出しているエクスプローラーの窓の表示の順（<code>ExplorerViewOrder</code>。シェルの窓の <code>IFolderView.Items</code>）。窓がなければ名前の順（<code>ExplorerOrder</code>）。</li>
+      <li>進み具合のパネルは、ビューア・プレイヤーを出している間は隠す。新着の整理の再走査は、<code>LibraryService.InboxFolders</code> で読むフォルダーを決める。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+MediaShelf.exe --render-snapshot out.png --demo --page バックアップ --dialog mirror
+MediaShelf.exe --render-snapshot out.png --demo --page 重複 --dialog duplicates-pair
+MediaShelf.exe --render-snapshot out.png --demo --open-file "デモライブラリ\…"
+MediaShelf.exe --render-snapshot out.png --demo --page 新着の整理</pre>
+    <p>わざと画面のスレッドを止めて、止めているメソッドの名前が「画面の停止の場所」の行に出ることをテストで確かめた。エクスプローラーの窓の順を渡したときの並びと、窓がないときの名前の順もテストで確かめた。全体のテストの結果は Release ノート（docs/RELEASE_NOTES.md）に書いた。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>テストが通る。確認の画面・重複の画面・外から開いたときの左の一覧・新着の整理の再走査を描いて確かめた。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>本物のエクスプローラーの窓から並びを読む部分は、窓を開くのが画面の操作になるため試していない（読めなければ名前の順になる）。</li><li>「画面の停止の場所」の行は、実機で止まったときにはまだ出ていない。</li><li>起動のたびの約 1 秒・集めるの画面を初めて開いたときの約 4 秒・完全バックアップ中の印のない停止は、まだ直していない（この版の記録で場所を突き止めてから直す）。</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>確認してほしいこと</h2>
+    <ul>
+      <li>エクスプローラーで並べ替えたフォルダーから画像を開いたとき、左の一覧が同じ順になるか。</li>
+      <li>しばらく使ったあと、crash.log に「画面の停止の場所」の行が出ているか（出ていれば、それを元に止まる処理を直す）。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
