@@ -150,21 +150,25 @@ public sealed partial class ShellViewModel
             }
             List<SideTreeNode> roots = [hub];
             if (HasDuplicateResult && _duplicateRows.Count > 0)
+            {
                 roots.Add(BuildDuplicatePairNode());
+                if (DuplicatePairIndex.Folders.Count > 0)
+                    roots.Add(BuildDuplicateFolderNode()); // 2026-11-21
+            }
             MarkDuplicateTree(roots);
             return roots;
         }
     }
 
     /// <summary>
-    /// 「フォルダーの組」（2026-11-20 重複画面の段階③）: 子に「同じフォルダーの中」と、大きい順に 30 の組み合わせ（「A ⇔ B」と「N 組・X GB」）、
+    /// 「フォルダーの組」（2026-11-20 重複画面の段階③）: 子に「同じフォルダーの中」と、大きい順に 30 の組み合わせ（「A ⇔ B」「A ⇔ B ⇔ C」と「N 組・X GB」）、
     /// 残りは「ほか N 組み合わせ」として数だけ。
     /// </summary>
     private SideTreeNode BuildDuplicatePairNode()
     {
         var index = DuplicatePairIndex;
         var node = new SideTreeNode(SideNodeKind.Group, "フォルダーの組", DuplicateFolderPairs.AllKey, index.Pairs.Count,
-            toolTip: $"重複のあるフォルダーの組み合わせ {index.Pairs.Count:N0}（大きい順）。選ぶと、その両方にファイルがある組だけを出します")
+            toolTip: $"重複のあるフォルダーの組み合わせ {index.Pairs.Count:N0}（大きい順）。選ぶと、ファイルがちょうどその組み合わせのフォルダーにある組だけを出します")
         { IsExpanded = true, Glyph = "" };
         if (index.SameFolderGroups > 0)
             node.Children.Add(new SideTreeNode(SideNodeKind.Group, "同じフォルダーの中", DuplicateFolderPairs.SameFolderKey,
@@ -182,6 +186,32 @@ public sealed partial class ShellViewModel
         if (index.Pairs.Count > MaxDuplicatePairs)
             node.Children.Add(new SideTreeNode(SideNodeKind.Group, $"ほか {index.Pairs.Count - MaxDuplicatePairs:N0} 組み合わせ", DuplicateFolderPairs.MoreKey,
                 toolTip: $"大きい順に {MaxDuplicatePairs} の組み合わせだけを出しています")
+            { Glyph = "" });
+        return node;
+    }
+
+    /// <summary>
+    /// 「フォルダー」（2026-11-21 ユーザー希望「2016というフォルダが色んな組にあってめんどい。まとめてやりたい」）: いくつもの組み合わせに出てくるフォルダーを
+    /// 大きい順に 30（「2016」と「M 組・X GB・N の組み合わせ」）、残りは「ほか N フォルダー」として数だけ。
+    /// </summary>
+    private SideTreeNode BuildDuplicateFolderNode()
+    {
+        var folders = DuplicatePairIndex.Folders;
+        var shown = folders.Take(MaxDuplicatePairs).ToList();
+        var node = new SideTreeNode(SideNodeKind.Group, "フォルダー", DuplicateFolderPairs.FoldersKey, folders.Count,
+            toolTip: $"いくつもの組み合わせに出てくるフォルダー {folders.Count:N0}（大きい順）。選ぶと、そのフォルダーのある組をまとめて出し、"
+                + "「残す」か「重複を選ぶ」で組み合わせをまたいでまとめて決められます")
+        { IsExpanded = true, Glyph = "" };
+        foreach (var (folder, label) in shown.Zip(DuplicateFolderLabels(shown)))
+            node.Children.Add(new SideTreeNode(SideNodeKind.Group, label, folder.Key, toolTip: DuplicateFolderToolTip(folder))
+            {
+                Glyph = "",
+                // 組の数と大きさを先に（ツリーの幅に入りきらないとき、うしろの組み合わせの数が切れる）
+                SubHeader = $"{folder.Groups:N0} 組・{MoveExecutor.FormatBytes(folder.Size)}・{folder.Pairs:N0} の組み合わせ",
+            });
+        if (folders.Count > MaxDuplicatePairs)
+            node.Children.Add(new SideTreeNode(SideNodeKind.Group, $"ほか {folders.Count - MaxDuplicatePairs:N0} フォルダー", DuplicateFolderPairs.FolderMoreKey,
+                toolTip: $"大きい順に {MaxDuplicatePairs} のフォルダーだけを出しています")
             { Glyph = "" });
         return node;
     }

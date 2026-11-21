@@ -372,7 +372,12 @@ public static class SnapshotScenario
                 if (shell.IsDuplicatesPage)
                 {
                     // v1.12.0: 探した結果と、スマホの写しのフォルダーを選んだ状態（探すフォルダーは見本のライブラリ）
-                    shell.DuplicateFolderDisplay = path => @"E:\" + Path.GetFileName(path);
+                    // 2026-11-21: 場所はフルパスで出すので、見本のライブラリの上のフォルダーから見た表記を「E:\」の下に見せる（利用者のフォルダー名を写さない）
+                    var demoTop = library.GetRoots().Where(r => r.CurrentPath is not null)
+                        .Select(r => Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(r.CurrentPath!))).FirstOrDefault();
+                    shell.DuplicateFolderDisplay = path => demoTop is not null && LibraryService.IsInsideAny(path, [demoTop])
+                        ? Path.Combine(@"E:\", Path.GetRelativePath(demoTop, path))
+                        : @"E:\" + Path.GetFileName(path);
                     if (options.Dialog == "duplicates-backup-target" && library.GetRoots().FirstOrDefault(r => r.CurrentPath is not null) is { } mirrored)
                     {
                         // 2026-11-20 重複画面の段階①: 前に足した探すフォルダーが、あとで完全バックアップの先になった見本（チップに印を付けて探さない）
@@ -383,7 +388,8 @@ public static class SnapshotScenario
                     }
                     foreach (var root in library.GetRoots().Where(r => r.CurrentPath is not null))
                         shell.AddDuplicateFolderPath(root.CurrentPath!);
-                    if (options.Dialog is "duplicates-pair" or "duplicates-keep-side" && library.GetRoots().FirstOrDefault(r => r.CurrentPath is not null) is { } pictures)
+                    if (options.Dialog is "duplicates-pair" or "duplicates-keep-side" or "duplicates-folder"
+                        && library.GetRoots().FirstOrDefault(r => r.CurrentPath is not null) is { } pictures)
                     {
                         // 2026-11-20 重複画面の段階③: 撮ったままのフォルダーを探すフォルダーに足して残す側にした状態（自動で選ぶとき先に残す）
                         var camera = Path.GetFullPath(Path.Combine(pictures.CurrentPath!, "60_picture", "@camera"));
@@ -410,6 +416,11 @@ public static class SnapshotScenario
                         && shell.DuplicateTree.FirstOrDefault(n => n.Key == DuplicateFolderPairs.AllKey) is { } pairs
                         && pairs.Children.FirstOrDefault(n => n.Key is { } key && key != DuplicateFolderPairs.SameFolderKey) is { } first)
                         shell.OpenSideNode(first);
+                    // 2026-11-21: 左のツリーの「フォルダー」の一番大きいフォルダーを選んだ状態（帯の「『A』を残す」「『A』の重複を選ぶ」）
+                    if (options.Dialog == "duplicates-folder"
+                        && shell.DuplicateTree.FirstOrDefault(n => n.Key == DuplicateFolderPairs.FoldersKey) is { } folders
+                        && folders.Children.FirstOrDefault() is { } firstFolder)
+                        shell.OpenSideNode(firstFolder);
                     shell.LoadDuplicateThumbnails();
                     if (options.Preview)
                         shell.ShowFindingForSnapshot(); // v1.12.0: -Preview は探している途中（手順・割合・残り時間）

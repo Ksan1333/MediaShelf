@@ -22,14 +22,14 @@ public sealed partial class DuplicateFileRow : ObservableObject
     private bool _thumbnailRequested;
 
     public DuplicateFileRow(DuplicateFile file, DuplicateGroupRow group, Func<DuplicateFileRow, bool, bool> canCheck, Action<DuplicateFileRow> checkedChanged,
-        Action<DuplicateFileRow> requestThumbnail)
+        Action<DuplicateFileRow> requestThumbnail, string? folderText = null)
     {
         File = file;
         _checkedChanged = checkedChanged;
         Group = group;
         _canCheck = canCheck;
         _requestThumbnail = requestThumbnail;
-        FolderText = FolderTextOf(file);
+        FolderText = folderText ?? FolderTextOf(file);
         FolderKey = (Path.GetDirectoryName(file.FullPath) ?? "").ToUpperInvariant();
         DateText = long.TryParse(file.Stamp, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks)
             ? new DateTime(ticks, DateTimeKind.Utc).ToLocalTime().ToString("yyyy/MM/dd HH:mm", CultureInfo.InvariantCulture)
@@ -43,15 +43,14 @@ public sealed partial class DuplicateFileRow : ObservableObject
 
     public string Name => Path.GetFileName(File.FullPath);
 
-    /// <summary>探したフォルダーの名前から見たフォルダー（「03.5_X\100ANDRO」）。</summary>
+    /// <summary>ファイルのあるフォルダーのフルパス（「E:\写真\スマホ\100ANDRO」。画面書き出しでは差し替えた表記）。</summary>
     public string FolderText { get; }
 
-    /// <summary>ファイルのあるフォルダーを、探したフォルダーの名前から見た表記にする（行と、ごみ箱へ移す確認の一覧で同じ表記）。</summary>
-    public static string FolderTextOf(DuplicateFile file)
-    {
-        var directory = Path.GetDirectoryName(file.RelativePath) ?? "";
-        return directory.Length == 0 ? file.BaseName : file.BaseName + "\\" + directory;
-    }
+    /// <summary>
+    /// ファイルのあるフォルダーのフルパス（行と、ごみ箱へ移す確認の一覧で同じ表記）。2026-11-21 ユーザー指摘「ファイルパスが途中から始まってて
+    /// どのフォルダか特定しにくい。E:\pixiv\2025ではなく2025みたいになってる」で、探したフォルダーの名前から見た表記（「2025\…」）をやめた。
+    /// </summary>
+    public static string FolderTextOf(DuplicateFile file) => Path.GetDirectoryName(file.FullPath) ?? file.FullPath;
 
     /// <summary>同じフォルダーかを見る鍵（「このフォルダーの重複をすべて選ぶ」）。</summary>
     public string FolderKey { get; }
@@ -274,12 +273,15 @@ public sealed class DuplicateGroupRow : ObservableObject
     /// <summary>選ばれていないファイル（保管を除く）が 1 件以下（「全部残す」の印は見ない）。</summary>
     internal bool IsDecidedBySelection => Files.Count(f => !f.IsChecked && !f.IsKept) <= 1;
 
-    /// <summary>見出しのうしろの決め方（「理由: ライブラリ（整理対象）」「決まっていない: 同じ日時」「手で決めた」など）。</summary>
+    /// <summary>
+    /// 見出しのうしろの決め方（「理由: ライブラリ（整理対象）」「決まっていない: 同じ日時」「手で選んだ」など）。行を押して決めた組は「手で選んだ」
+    /// （2026-11-21 まで「手で決めた」。ユーザー指摘「手で決めたとかいう謎の理由」で、まとめて選ぶ操作・「これだけ残す」は操作の名前を理由に出すようにした）。
+    /// </summary>
     public string DecisionText => IsIgnored ? "無視している" : Decision switch
     {
         DuplicateDecision.Auto => IsDecided ? $"理由: {Reason}" : $"決まっていない: {Reason}",
         DuplicateDecision.Manual => KeepAll ? "全部残す"
-            : IsDecided ? (Reason is null ? "手で決めた" : $"理由: {Reason}")
+            : IsDecided ? (Reason is null ? "手で選んだ" : $"理由: {Reason}")
             : Reason is null ? "手で選んだ（まだ決まっていない）" : $"決まっていない: {Reason}",
         _ => "",
     };
@@ -765,7 +767,8 @@ public partial class ShellViewModel
             var group = new DuplicateGroupRow(set);
             foreach (var file in set.Files)
             {
-                var row = new DuplicateFileRow(file, group, CanCheckDuplicate, OnDuplicateRowToggled, RequestDuplicateThumbnail);
+                var row = new DuplicateFileRow(file, group, CanCheckDuplicate, OnDuplicateRowToggled, RequestDuplicateThumbnail,
+                    DuplicateFolderText(DuplicateFileRow.FolderTextOf(file)));
                 row.SetKeepSide(IsInDuplicateKeepFolder(file.FullPath));
                 group.Files.Add(row);
             }
@@ -845,8 +848,7 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(DuplicateCrumbText));
         OnPropertyChanged(nameof(HasDuplicatePairSides));
         OnPropertyChanged(nameof(DuplicatePairText));
-        OnPropertyChanged(nameof(DuplicatePairKeepAText));
-        OnPropertyChanged(nameof(DuplicatePairKeepBText));
+        OnPropertyChanged(nameof(DuplicatePairActions));
         RaiseDuplicateTree();
         RaiseDuplicateSelection();
     }
@@ -926,9 +928,12 @@ public partial class ShellViewModel
             return;
         foreach (var file in row.Group.Files)
             file.SetChecked(file != row && !file.IsKept);
-        row.Group.SetDecision(DuplicateDecision.Manual);
+        row.Group.SetDecision(DuplicateDecision.Manual, DuplicateKeepOnlyReason); // 見出しは「理由: これだけ残す」（2026-11-21）
         RaiseDuplicateSelection();
     }
+
+    /// <summary>右クリック「これだけ残す」で決めた組の理由（2026-11-21。前は「手で決めた」）。</summary>
+    public const string DuplicateKeepOnlyReason = "これだけ残す";
 
     /// <summary>
     /// 右クリック「この組は全部残す」（2026-11-20 重複画面の段階②）: 組の選びを全部外し、決まった組にする（わざと 2 件以上持ちたい組を、
@@ -948,8 +953,10 @@ public partial class ShellViewModel
 
     /// <summary>
     /// 右クリック「このフォルダーの重複をすべて選ぶ」: すべての組から、このフォルダーにあるファイルを選ぶ。
-    /// 組のファイルが全部このフォルダーにあるときは、その組は選ばない（どれを残すか決められないため）。
-    /// まとめて選ぶ操作なので、残す側のファイルは選ばず、安全の確かめを通す（2026-11-20 重複画面の段階③）。
+    /// 組のファイルが全部このフォルダーにあるときは、その組は選ばない（どれを残すか決められないため）。ほかの場所のファイルを全部選んでいた組は、
+    /// そのはじめの 1 件を外して選ぶ（2026-11-21。前は飛ばしていた）。
+    /// まとめて選ぶ操作なので、残す側のファイルは選ばず、安全の確かめを通す（2026-11-20 重複画面の段階③）。決めた組の理由は「フォルダーの重複を選ぶ」
+    /// （2026-11-21。前は「手で決めた」で、何で決めたか分からなかった）。
     /// </summary>
     [RelayCommand]
     private async Task SelectDuplicateFolderAsync(DuplicateFileRow? row)
@@ -962,8 +969,8 @@ public partial class ShellViewModel
             return;
         }
         int skipped = 0, keptAll = 0;
-        var picks = new List<(DuplicateGroupRow Group, IReadOnlyList<DuplicateFileRow> Files)>();
-        foreach (var group in _duplicateRows.Where(g => !g.IsBusy))
+        var picks = new List<DuplicatePick>();
+        foreach (var group in _duplicateRows.Where(g => !IsUntouchable(g)))
         {
             var inFolder = group.Files.Where(f => f.FolderKey == row.FolderKey && !f.IsKept && !f.IsKeepSide).ToList();
             if (inFolder.Count == 0)
@@ -973,18 +980,20 @@ public partial class ShellViewModel
                 keptAll++;
                 continue;
             }
-            if (group.Files.All(f => inFolder.Contains(f) || f.IsChecked))
+            var keeping = group.Files.Where(f => !inFolder.Contains(f)).ToList(); // ほかの場所（このフォルダーの保管・残す側のファイルも残る）
+            if (keeping.Count == 0)
             {
                 skipped++;
                 continue;
             }
-            if (inFolder.Where(f => !f.IsChecked).ToList() is { Count: > 0 } adding)
-                picks.Add((group, adding));
+            if (DuplicatePick.Of(group, [.. inFolder.Where(f => !f.IsChecked)], keeping) is { } pick)
+                picks.Add(pick);
         }
-        if (await SelectDuplicatesInBulkAsync(picks, null) is not { } result)
+        if (await SelectDuplicatesInBulkAsync(picks, DuplicatePickFolderReason, DuplicatePickManyReason) is not { } result)
             return;
         StatusText = $"「{row.FolderText}」の重複を {result.Selected:N0} 件選びました"
-            + Notes(skipped > 0 ? $"組のファイルが全部このフォルダーにある {skipped:N0} 組は選んでいません" : null, result.RejectedNote, KeptAllNote(keptAll));
+            + Notes(skipped > 0 ? $"組のファイルが全部このフォルダーにある {skipped:N0} 組は選んでいません" : null,
+                RestoredNote(result.Restored), result.RejectedNote, KeptAllNote(keptAll));
     }
 
     /// <summary>右クリック「このフォルダーの選択を外す」。</summary>
@@ -1110,7 +1119,7 @@ public partial class ShellViewModel
             if (!_dialogs.Confirm("重複ファイルをごみ箱へ移す",
                     $"選んだ {removals.Count:N0} 件（{MoveExecutor.FormatBytes(removals.Sum(r => r.File.Size))}）を、それぞれのドライブのごみ箱へ移します。"
                     + "移す直前に残すファイルと中身を読み比べ、同じと確かめられたものだけを移します。ごみ箱から戻せます。",
-                    DuplicateConfirmDetails(removals, effect),
+                    DuplicateConfirmDetails(removals, effect, DuplicateFolderDisplay),
                     // 手で付けた情報のある作品が作品ごと消えるときは、ボタンでも分かるようにする（ごみ箱から戻しても作品の情報は戻らない）
                     effect.RemovesManualInfo ? "作品ごとごみ箱へ移す" : "ごみ箱へ移す"))
                 return;
@@ -1181,11 +1190,13 @@ public partial class ShellViewModel
     /// 残る作品から外れるファイル、作品ごと消える作品（手で付けた情報のある作品は名前を 10 件まで、消える情報を添えて）、作品に入っていないファイル。
     /// 件数が 0 の行は出さない。
     /// </summary>
-    public static List<string> DuplicateConfirmDetails(IReadOnlyList<DuplicateRemoval> removals, DuplicateRemovalEffect effect)
+    public static List<string> DuplicateConfirmDetails(IReadOnlyList<DuplicateRemoval> removals, DuplicateRemovalEffect effect,
+        Func<string, string>? folderDisplay = null)
     {
         const int MaxFolders = 15, MaxWorks = 10;
         var folders = removals
-            .GroupBy(r => DuplicateFileRow.FolderTextOf(r.File), StringComparer.OrdinalIgnoreCase)
+            .GroupBy(r => DuplicateFileRow.FolderTextOf(r.File) is var folder && folderDisplay is not null ? folderDisplay(folder) : folder,
+                StringComparer.OrdinalIgnoreCase)
             .Select(g => (Folder: g.Key, Count: g.Count(), Size: g.Sum(r => r.File.Size)))
             .OrderByDescending(f => f.Count).ThenByDescending(f => f.Size).ThenBy(f => f.Folder, ExplorerOrder.Instance)
             .ToList();
