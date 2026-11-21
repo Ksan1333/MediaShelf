@@ -26,6 +26,33 @@ public sealed class CatalogStoreTests : IDisposable
         new(path, WorkUnit.File, MediaKind.Video, title ?? Path.GetFileNameWithoutExtension(path), "動画ファイル", false,
             [new CandidateAsset(path, size, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc), AssetRole.Video, 0)]);
 
+    /// <summary>
+    /// 開いている DB のつなぎ（2026-11-22。「DB が使用中」で書けなかったとき、何が開いたままかを crash.log に残す）。
+    /// 開いた処理の名前・スレッド・開いている秒数。決めた長さより短いもの・閉じたものは出さない。
+    /// </summary>
+    [Fact]
+    public void DescribeOpenConnections_ListsOnlyConnectionsOpenLongerThanTheLimit()
+    {
+        var database = new CatalogDatabase(_temp.Combine("open", "library.db"));
+        database.Migrate();
+        Assert.Empty(database.DescribeOpenConnections(TimeSpan.Zero)); // 移行で開いたつなぎは閉じている
+
+        using (database.Open("走査の代わり"))
+        {
+            var open = Assert.Single(database.DescribeOpenConnections(TimeSpan.Zero));
+            Assert.StartsWith($"走査の代わり（スレッド {Environment.CurrentManagedThreadId}・この処理・", open);
+            Assert.EndsWith(" 秒）", open);
+            Assert.Empty(database.DescribeOpenConnections(TimeSpan.FromMinutes(1)));
+            string? other = null;
+            var thread = new Thread(() => other = database.DescribeOpenConnections(TimeSpan.Zero).Single());
+            thread.Start();
+            thread.Join();
+            Assert.StartsWith($"走査の代わり（スレッド {Environment.CurrentManagedThreadId}・", other);
+            Assert.DoesNotContain("この処理", other); // 別のスレッドから見ると、開いた処理のスレッドだけ
+        }
+        Assert.Empty(database.DescribeOpenConnections(TimeSpan.Zero));
+    }
+
     [Fact]
     public void Rescan_KeepsIdsAndDoesNotDuplicate()
     {

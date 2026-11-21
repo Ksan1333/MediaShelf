@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using MediaShelf.App.Collect;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Data;
@@ -100,6 +101,15 @@ public sealed record DuplicateRecycleFailure(DuplicateFile File, string Reason);
 
 public sealed record DuplicateRecycleResult(IReadOnlyList<DuplicateFile> Recycled, IReadOnlyList<DuplicateRecycleFailure> Failed,
     IReadOnlyList<string> RemovedWorkIds, bool Cancelled, string? DatabaseError);
+
+/// <summary>
+/// 重複のごみ箱で移したのに DB に残っていたファイルを直した結果（2026-11-22）。Checked は確かめたファイル、Removed はライブラリから外したファイル、
+/// Waiting はドライブがつながっていないので、つながってから直すファイル。DatabaseError は DB に書けなかった（覚えたまま、あとでまた試す）。
+/// </summary>
+public sealed record RecycleReconcileResult(int Checked, int Removed, IReadOnlyList<string> RemovedWorkIds, int Waiting, string? DatabaseError)
+{
+    public static readonly RecycleReconcileResult None = new(0, 0, [], 0, null);
+}
 
 /// <summary>
 /// 重複ファイル（v1.12.0。2026-11-10 ユーザー希望「重複ファイルがないか探して一覧に出す」「その UI 上で削除することができるようにしたい」
@@ -321,6 +331,11 @@ public sealed partial class LibraryService
         var libraryRoots = LibraryRootsOnline();
         var policies = GetFolderPolicies();
         var cancelled = false;
+        // 2026-11-22: 移す前に、DB から外す予定として覚える（DB が使用中で外せなかった・途中で落ちたときに、あとで ReconcileRecycledDuplicates が直す。
+        // 移さなかったファイルはまだあるので、直すときに覚えから外れる）
+        var planned = removals.Select(r => r.File.FullPath).ToList();
+        RememberPendingRecycles(planned);
+        CrashLog.Write($"重複のごみ箱: {removals.Count:N0} 件を移し始めた"); // 2026-11-22: 落ちたときに、移している最中か・DB の更新中かを見分ける
         for (var i = 0; i < removals.Count; i++)
         {
             if (cancellationToken.IsCancellationRequested)
@@ -348,26 +363,179 @@ public sealed partial class LibraryService
                 failed.Add(new DuplicateRecycleFailure(file, reason));
         }
         progress?.Report((removals.Count, removals.Count, ""));
+        CrashLog.Write($"重複のごみ箱: 移し終えた（移した {recycled.Count:N0} 件・移さなかった {failed.Count:N0} 件{(cancelled ? "・途中でやめた" : "")}）");
 
         IReadOnlyList<string> removedWorks = [];
         string? databaseError = null;
-        if (recycled.Count > 0)
+        try
         {
+            // 2026-11-22: 1 回だけ試す（使用中なら 30 秒ほどであきらめ、覚えた分をあとで直す）。前は 3 回・90 秒ほど待ち、そのあいだ次に押した分も待たせていた
+            // （2026-11-21 22:17〜22:30 に AI のタグ付けと同時に移したとき、毎回 90 秒待って失敗し、移したファイルが DB に残った）
+            var watch = Stopwatch.StartNew();
+            (_, removedWorks) = ForgetRecycled(recycled.Select(f => f.FullPath).ToList(), libraryRoots);
+            ForgetPendingRecycles(planned);
+            if (recycled.Count > 0)
+                CrashLog.Write($"重複のごみ箱: ライブラリから外した（作品ごと外した {removedWorks.Count:N0} 作品・{watch.Elapsed.TotalSeconds:0.0} 秒）");
+        }
+        catch (SqliteException ex)
+        {
+            LogDatabaseFailure($"重複のごみ箱で移した {recycled.Count:N0} 件をライブラリから外す", ex);
+            databaseError = (IsDatabaseBusy(ex) ? "DB が使用中で" : "DB に書けず") + "、まだライブラリから外せていません（あとで自動で外します）";
+        }
+        return new DuplicateRecycleResult(recycled, failed, removedWorks, cancelled, databaseError);
+    }
+
+    /// <summary>操作の記録で、重複のごみ箱の操作の名前。</summary>
+    public const string DuplicateRecycleOperation = "duplicate-recycle";
+
+    /// <summary>
+    /// ごみ箱へ移したファイルを DB から外す（読んだ結果を忘れ、ライブラリのファイルなら作品から外す。ほかのファイルがない作品は作品ごと外す）。
+    /// 外したファイルの数と、作品ごと外した作品。DB に書けなければ SqliteException（1 回だけ試す）。
+    /// </summary>
+    private (int Files, IReadOnlyList<string> RemovedWorks) ForgetRecycled(IReadOnlyList<string> paths, List<(string RootId, string Path)> libraryRoots)
+    {
+        if (paths.Count == 0)
+            return (0, []);
+        store.ForgetContentHashes(paths.Select(p => p.ToUpperInvariant()).ToList());
+        var places = new List<(string RootId, string RelativePath)>();
+        foreach (var path in paths)
+        {
+            if (LibraryPlace(libraryRoots, path) is { } place)
+                places.Add(place);
+        }
+        var assets = store.FindAssetIds(places);
+        return (assets.Count, assets.Count > 0 ? store.RemoveAssets(assets) : []);
+    }
+
+    /// <summary>
+    /// ごみ箱へ移す（移した）のに、まだ DB から外していないファイルの覚え（2026-11-22）。移す前に書き、DB から外せたら消す。
+    /// DB が使用中で外せなかった・途中で落ちたときは残り、ReconcileRecycledDuplicates が直す。操作の記録の隣に置く（記録がなければ覚えない）。
+    /// </summary>
+    private string? PendingRecyclesPath => journal is null ? null : Path.Combine(Path.GetDirectoryName(journal.FilePath)!, "pending-recycle.json");
+
+    private readonly Lock _pendingRecyclesGate = new();
+
+    /// <summary>覚えているファイル（読めなければ空）。</summary>
+    public IReadOnlyCollection<string> PendingRecycles()
+    {
+        lock (_pendingRecyclesGate)
+            return ReadPendingRecycles();
+    }
+
+    private HashSet<string> ReadPendingRecycles()
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (PendingRecyclesPath is not { } path || !File.Exists(path))
+            return set;
+        try
+        {
+            set.UnionWith(System.Text.Json.JsonSerializer.Deserialize<List<string>>(File.ReadAllText(path)) ?? []);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            CrashLog.Write($"重複のごみ箱の覚えを読めなかった: {ex.Message}");
+        }
+        return set;
+    }
+
+    private void RememberPendingRecycles(IEnumerable<string> paths) => ChangePendingRecycles(set => set.UnionWith(paths));
+
+    private void ForgetPendingRecycles(IEnumerable<string> paths) => ChangePendingRecycles(set => set.ExceptWith(paths));
+
+    /// <summary>覚えを書き換える（なくなったらファイルを消す）。書けなくても、移す・外す処理は止めない（crash.log に残す）。</summary>
+    private void ChangePendingRecycles(Action<HashSet<string>> change)
+    {
+        if (PendingRecyclesPath is not { } path)
+            return;
+        lock (_pendingRecyclesGate)
+        {
+            var set = ReadPendingRecycles();
+            var before = set.Count;
+            change(set);
+            // 足すか外すだけなので、数が同じなら何も変わっていない（ふだんの「覚えがなく、外すものもない」はここで終わり、ファイルを書かない）。
+            // 空なのにファイルがある（読めなかった）ときは消す
+            if (set.Count == before && (set.Count > 0 || !File.Exists(path)))
+                return;
             try
             {
-                RetryWhileBusy(() => store.ForgetContentHashes(recycled.Select(f => f.FullPath.ToUpperInvariant()).ToList()));
-                var assets = recycled
-                    .Select(f => LibraryPlace(libraryRoots, f.FullPath) is { } place ? store.FindAssetId(place.RootId, place.RelativePath) : null)
-                    .OfType<string>().ToList();
-                if (assets.Count > 0)
-                    RetryWhileBusy(() => removedWorks = store.RemoveAssets(assets));
+                if (set.Count == 0)
+                {
+                    File.Delete(path);
+                    return;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                var temp = path + ".tmp";
+                File.WriteAllText(temp, System.Text.Json.JsonSerializer.Serialize(set.Order(StringComparer.OrdinalIgnoreCase).ToList(), PendingJsonOptions));
+                File.Move(temp, path, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                CrashLog.Write($"重複のごみ箱の覚えを書けなかった: {ex.Message}");
+            }
+        }
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions PendingJsonOptions = new()
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // 日本語のパスを読めるまま残す
+    };
+
+    /// <summary>
+    /// 重複のごみ箱で移したのに DB に残っているファイルを、ライブラリから外す（2026-11-22）。fromJournal なら操作の記録の「ごみ箱へ移した」の全部
+    /// （この版より前に DB に残った分。起動のとき一度だけ）、でなければ覚えておいた分（DB が使用中で外せなかった・途中で落ちた分）。
+    /// ファイルがもうなく、そのドライブがつながっているものだけを、移したときと同じように外す。またあるファイル（ごみ箱から戻した・移さなかった）は覚えから外し、
+    /// ドライブがつながっていないものは覚えたまま次に回す。DB に書けなければ覚えたまま（記録から読んだ分も覚える）で、DatabaseError を返す。
+    /// </summary>
+    public RecycleReconcileResult ReconcileRecycledDuplicates(bool fromJournal = false)
+    {
+        if (journal is null)
+            return RecycleReconcileResult.None;
+        IEnumerable<string> listed = fromJournal
+            ? journal.ReadDone(DuplicateRecycleOperation).SelectMany(e => e.Moves).Select(m => m.From).Where(p => !string.IsNullOrEmpty(p))
+            : PendingRecycles();
+        var paths = listed.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (paths.Count == 0)
+            return RecycleReconcileResult.None;
+        // ディスクを見るのは、ファイルを変える操作を待たせないように、ロックの外で
+        var (gone, there, waiting) = (new List<string>(), new List<string>(), new List<string>());
+        foreach (var path in paths)
+        {
+            if (File.Exists(path))
+                there.Add(path);
+            else if (Path.GetPathRoot(path) is { Length: > 0 } drive && Directory.Exists(drive))
+                gone.Add(path);
+            else
+                waiting.Add(path);
+        }
+        return ChangingFiles(() =>
+        {
+            // ロックを待つ間に移されたファイル（同時に移していた分。その DB の更新が失敗していれば覚えに残っている）は、外す側へ
+            foreach (var path in there.Where(p => !File.Exists(p)).ToList())
+            {
+                there.Remove(path);
+                gone.Add(path);
+            }
+            int removed;
+            IReadOnlyList<string> removedWorks;
+            try
+            {
+                (removed, removedWorks) = ForgetRecycled(gone, LibraryRootsOnline());
             }
             catch (SqliteException ex)
             {
-                databaseError = $"ごみ箱へ移しましたが、DB の更新に失敗しました（再走査で「見つからない」になります）: {ex.Message}";
+                LogDatabaseFailure($"重複のごみ箱で移した分をあとでライブラリから外す（{gone.Count:N0} 件）", ex);
+                if (fromJournal)
+                    RememberPendingRecycles(gone.Concat(waiting));
+                return new RecycleReconcileResult(paths.Count, 0, [], waiting.Count, ex.Message);
             }
-        }
-        return new DuplicateRecycleResult(recycled, failed, removedWorks, cancelled, databaseError);
+            ForgetPendingRecycles(gone.Concat(there));
+            if (fromJournal && waiting.Count > 0)
+                RememberPendingRecycles(waiting);
+            if (removed > 0 || waiting.Count > 0)
+                CrashLog.Write($"重複のごみ箱で移したのに DB に残っていた {removed:N0} 件をライブラリから外した（確かめた {paths.Count:N0} 件・"
+                    + $"ドライブがつながっていないので次に回す {waiting.Count:N0} 件{(fromJournal ? "・操作の記録から" : "")}）");
+            return new RecycleReconcileResult(paths.Count, removed, removedWorks, waiting.Count, null);
+        });
     }
 
     /// <summary>1 ファイルをごみ箱へ移す。移さなかったら理由を返す。</summary>
@@ -408,11 +576,11 @@ public sealed partial class LibraryService
 
         var id = Guid.NewGuid().ToString("D");
         var moves = new List<PlannedMove> { new(file.FullPath, "") };
-        journal.Append(new JournalEntry(id, UtcNow(), "duplicate-recycle", "planned", moves));
+        journal.Append(new JournalEntry(id, UtcNow(), DuplicateRecycleOperation, "planned", moves));
         var error = recycleBin.MoveToRecycleBin([file.FullPath]);
         if (error is null && File.Exists(file.FullPath))
             error = "ごみ箱へ移せませんでした";
-        journal.Append(new JournalEntry(id, UtcNow(), "duplicate-recycle", error is null ? "done" : "failed", moves, error));
+        journal.Append(new JournalEntry(id, UtcNow(), DuplicateRecycleOperation, error is null ? "done" : "failed", moves, error));
         return error;
     }
 }

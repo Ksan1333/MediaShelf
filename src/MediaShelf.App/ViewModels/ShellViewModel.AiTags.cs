@@ -3,6 +3,7 @@ using System.Net.Http;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.AiTagging;
+using MediaShelf.App.Collect;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
@@ -236,6 +237,8 @@ public sealed partial class ShellViewModel
             activity.Percent = works.Count == 0 ? 0 : 100.0 * state.Done / works.Count;
         });
         IProgress<(int Done, bool Waiting)> report = progress;
+        // 2026-11-22: 始めと終わりを crash.log に残す（11-21 22:46 に落ちたとき、AI のタグ付けと重複のごみ箱を同時に使っていた。次に何かあったときに重なりを見分ける）
+        CrashLog.Write($"AI のタグ付けを始めた（{works.Count:N0} 作品{(automatic ? "・登録した作品" : "")}）");
         var (done, added, failed) = (0, 0, 0);
         var savedRatings = new Dictionary<string, AgeRating>(); // 保存した年齢区分（裏で書き、終えてから数える）
         string? error = null;
@@ -305,6 +308,8 @@ public sealed partial class ShellViewModel
             _aiTagCancel.Dispose();
             _aiTagCancel = null;
         }
+        CrashLog.Write($"AI のタグ付けを終えた（{done:N0} / {works.Count:N0} 作品・付けた {added:N0} 件"
+            + (error is not null ? $"・モデルを読めなかった: {error}" : saveError is not null ? $"・保存できなかった: {saveError}" : "") + "）");
         var stopped = done < works.Count ? $"（{done:N0} / {works.Count:N0} 件で止めました）" : "";
         var failedText = failed > 0 ? $"・読めない画像 {failed:N0} 件（{firstFailure}）" : "";
         var skippedText = skipped > 0 ? $"・付け済みの {skipped:N0} 件は飛ばしました" : "";
@@ -335,7 +340,8 @@ public sealed partial class ShellViewModel
     private int SaveAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tags, IReadOnlyDictionary<string, AgeRating> ratings,
         CancellationToken cancel, Action? waiting = null)
     {
-        var deadline = DateTime.UtcNow + AiSaveWaitLimit;
+        var started = DateTime.UtcNow;
+        var deadline = started + AiSaveWaitLimit;
         // SQLite は使用中だと中で最大 30 秒ほど待ってから例外にするので、2 秒を超えたら待っていると出す（v0.53.3）
         using var slow = waiting is null ? null : new Timer(_ => waiting(), null, TimeSpan.FromSeconds(2), Timeout.InfiniteTimeSpan);
         while (true)
@@ -344,10 +350,17 @@ public sealed partial class ShellViewModel
             {
                 return _library.ApplyAiTags(tags, ratings);
             }
-            catch (Microsoft.Data.Sqlite.SqliteException ex) when (IsDatabaseBusy(ex) && DateTime.UtcNow < deadline
+            catch (Microsoft.Data.Sqlite.SqliteException ex) when (IsDatabaseBusy(ex) && Log(ex) && DateTime.UtcNow < deadline
                 && Notify(waiting) && !cancel.WaitHandle.WaitOne(TimeSpan.FromSeconds(1)))
             {
             }
+        }
+
+        // 2026-11-22: 使用中で書けなかったたびに crash.log へ（開いたままの DB のつなぎも。何が DB を使っていたかを、あとで見分けるため）
+        bool Log(Microsoft.Data.Sqlite.SqliteException ex)
+        {
+            _library.LogDatabaseFailure($"AI のタグの保存（{tags.Count:N0} 作品・待って {(DateTime.UtcNow - started).TotalSeconds:0} 秒）", ex);
+            return true;
         }
 
         static bool Notify(Action? waiting)

@@ -25,13 +25,14 @@ public sealed class DuplicateTests : IDisposable
     private readonly CatalogStore _store;
     private readonly LibraryService _library;
     private readonly string _root;
+    private readonly OperationJournal _journal;
 
     public DuplicateTests()
     {
         _volumes.Set("vol-e", _temp.Combine("E"));
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
-        var journal = new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl"));
+        var journal = _journal = new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl"));
         _store = new CatalogStore(database);
         _library = new LibraryService(_store, _volumes, new DirectoryWalker(new ZipInspector()), _recycleBin, journal);
         _root = Directory.CreateDirectory(_temp.Combine("E", "架空の写真")).FullName;
@@ -285,6 +286,180 @@ public sealed class DuplicateTests : IDisposable
 
         Assert.StartsWith("このドライブにはごみ箱がありません", Assert.Single(result.Failed).Reason);
         Assert.True(File.Exists(copy));
+    }
+
+    // ---- DB が使用中のとき（2026-11-22）----
+
+    /// <summary>DB の書き込みを 1 秒だけ待つライブラリ（使用中のまま待ちきれない場合を試す）。</summary>
+    private (LibraryService Library, string DatabasePath) BusyLibrary(string name)
+    {
+        var path = _temp.Combine(name, "library.db");
+        var database = new CatalogDatabase(path) { BusyWaitSeconds = 1 };
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()), _recycleBin,
+            new OperationJournal(_temp.Combine(name, "journal", "operations.jsonl")));
+        return (library, path);
+    }
+
+    /// <summary>写真が「カメラ」と「スマホの写し」に 1 枚ずつ（どちらも 1 枚だけの作品）。</summary>
+    private (string Photo, string Copy) TwoCopies(LibraryService library)
+    {
+        var photo = Write(Path.Combine(_root, "カメラ", "a.jpg"), Bytes(5000, 3));
+        var copy = Write(Path.Combine(_root, "スマホの写し", "a.jpg"), Bytes(5000, 3));
+        Assert.Null(library.AddRoot(_root).Error);
+        library.ScanRoot(library.GetRoots().Single());
+        return (photo, copy);
+    }
+
+    /// <summary>ほかの接続（AI のタグの保存などの代わり）で DB の書き込みを押さえる。Dispose で放す。</summary>
+    private static Microsoft.Data.Sqlite.SqliteConnection HoldWriteLock(string databasePath)
+    {
+        var connection = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath,
+            Pooling = false,
+        }.ToString());
+        connection.Open();
+        using var begin = connection.CreateCommand();
+        begin.CommandText = "BEGIN IMMEDIATE;";
+        begin.ExecuteNonQuery();
+        return connection;
+    }
+
+    private static bool InCopyFolder(WorkSummary work) => work.SourcePath.StartsWith("スマホの写し", StringComparison.Ordinal);
+
+    /// <summary>
+    /// 2026-11-21 22:17〜22:46 の再現（AI のタグ付けと同時に重複をごみ箱へ移し、DB がずっと使用中だった）: ファイルはごみ箱へ移し、
+    /// ライブラリから外せなかった分を覚えておく。DB が空いたら、覚えた分を外す（1 枚だけの作品は作品ごと）。
+    /// </summary>
+    [Fact]
+    public void Recycle_WhileTheDatabaseIsBusy_RemembersTheFiles_AndRemovesThemFromTheLibraryLater()
+    {
+        var (library, databasePath) = BusyLibrary("busy");
+        var (photo, copy) = TwoCopies(library);
+        var set = library.FindDuplicates([_root]).Sets.Single();
+        var removal = new DuplicateRemoval(set.Files.Single(f => f.FullPath == copy), [set.Files.Single(f => f.FullPath == photo)]);
+
+        DuplicateRecycleResult result;
+        using (HoldWriteLock(databasePath))
+            result = library.RecycleDuplicates([removal]);
+
+        Assert.Equal([copy], result.Recycled.Select(f => f.FullPath));
+        Assert.False(File.Exists(copy));
+        Assert.Equal("DB が使用中で、まだライブラリから外せていません（あとで自動で外します）", result.DatabaseError);
+        Assert.Empty(result.RemovedWorkIds);
+        Assert.Equal([copy], library.PendingRecycles());
+        Assert.Contains(library.ListWorks(), InCopyFolder); // まだライブラリに残っている
+
+        var later = library.ReconcileRecycledDuplicates();
+
+        Assert.Null(later.DatabaseError);
+        Assert.Equal((1, 1, 0), (later.Checked, later.Removed, later.Waiting));
+        Assert.Single(later.RemovedWorkIds);
+        Assert.Empty(library.PendingRecycles());
+        Assert.False(File.Exists(_temp.Combine("busy", "journal", "pending-recycle.json")));
+        Assert.DoesNotContain(library.ListWorks(), InCopyFolder);
+        Assert.Contains(library.ListWorks(), w => w.SourcePath.StartsWith("カメラ", StringComparison.Ordinal));
+        Assert.Equal(RecycleReconcileResult.None, library.ReconcileRecycledDuplicates()); // 覚えた分はもうない
+    }
+
+    /// <summary>DB が使用中のまま試し直しても、覚えたまま（ファイルが残っている作品は外さない）。移せなかったファイルは覚えない。</summary>
+    [Fact]
+    public void Reconcile_WhileTheDatabaseIsStillBusy_KeepsRemembering()
+    {
+        var (library, databasePath) = BusyLibrary("still-busy");
+        var (photo, copy) = TwoCopies(library);
+        var set = library.FindDuplicates([_root]).Sets.Single();
+        var removal = new DuplicateRemoval(set.Files.Single(f => f.FullPath == copy), [set.Files.Single(f => f.FullPath == photo)]);
+
+        using (HoldWriteLock(databasePath))
+        {
+            library.RecycleDuplicates([removal]);
+            var retry = library.ReconcileRecycledDuplicates();
+            Assert.NotNull(retry.DatabaseError);
+            Assert.Equal(0, retry.Removed);
+        }
+
+        Assert.Equal([copy], library.PendingRecycles());
+        Assert.Contains(library.ListWorks(), InCopyFolder);
+        // 移す前に読み比べて違った（移さなかった）ファイルは、覚えから外れる
+        var unmoved = library.RecycleDuplicates([new DuplicateRemoval(set.Files.Single(f => f.FullPath == photo), [])]);
+        Assert.Single(unmoved.Failed);
+        Assert.Equal([copy], library.PendingRecycles());
+    }
+
+    /// <summary>
+    /// 前の版で DB に残った分（2026-11-21 の 155 件）: 操作の記録の「ごみ箱へ移した」から一度だけ探して外す。
+    /// ごみ箱から戻したファイルは外さず、つながっていないドライブのファイルは覚えて次に回す。ほかの操作の記録は見ない。
+    /// </summary>
+    [Fact]
+    public void Reconcile_FromTheJournal_RemovesFilesRecycledByAnOlderVersion_ButNotRestoredOnes()
+    {
+        var (photo, copy, _, _) = Library();
+        var restored = Path.Combine(_root, "カメラ", "b.jpg");
+        var offline = $@"{FreeDriveLetter()}:\架空の写真\c.jpg";
+        void Done(string id, string operation, string path) =>
+            _journal.Append(new JournalEntry(id, DateTime.UtcNow, operation, "done", [new PlannedMove(path, "")]));
+        // 前の版: ごみ箱へ移したが、DB が使用中で更新できなかった（記録だけが残る）
+        _journal.Append(new JournalEntry("1", DateTime.UtcNow, LibraryService.DuplicateRecycleOperation, "planned", [new PlannedMove(copy, "")]));
+        Done("1", LibraryService.DuplicateRecycleOperation, copy);
+        Done("2", LibraryService.DuplicateRecycleOperation, restored); // あとでごみ箱から戻した
+        Done("3", LibraryService.DuplicateRecycleOperation, offline);
+        Done("4", "recycle", photo); // ほかの操作（作品をごみ箱へ）。ファイルはあるが、見ない
+        File.Delete(copy);
+        var works = _library.ListWorks().Count;
+
+        var result = _library.ReconcileRecycledDuplicates(fromJournal: true);
+
+        Assert.Null(result.DatabaseError);
+        Assert.Equal((3, 1, 1), (result.Checked, result.Removed, result.Waiting));
+        Assert.Single(result.RemovedWorkIds);
+        Assert.Equal(works - 1, _library.ListWorks().Count);
+        Assert.DoesNotContain(_library.ListWorks(), InCopyFolder);
+        Assert.True(File.Exists(photo) && File.Exists(restored));
+        Assert.Equal([offline], _library.PendingRecycles()); // ドライブがつながってから外す
+
+        var again = _library.ReconcileRecycledDuplicates();
+        Assert.Equal((1, 0, 1), (again.Checked, again.Removed, again.Waiting));
+        Assert.Equal([offline], _library.PendingRecycles());
+    }
+
+    /// <summary>使っていないドライブ文字（Z から探す）。</summary>
+    private static char FreeDriveLetter() =>
+        Enumerable.Range('G', 'Z' - 'G' + 1).Select(c => (char)c).Reverse().First(c => !Directory.Exists($@"{c}:\"));
+
+    /// <summary>
+    /// 画面: DB が使用中でライブラリから外せなかったら、状態の欄にそう出して、あとで試し直す。
+    /// 空いてから試すと、作品の一覧からも除き、件数を出す（試し直しの待ちはやめる）。
+    /// </summary>
+    [Fact]
+    public async Task Page_WhenTheDatabaseIsBusy_RecyclesNow_AndRemovesFromTheLibraryLater()
+    {
+        var (library, databasePath) = BusyLibrary("busy-page");
+        var (_, copy) = TwoCopies(library);
+        var shell = TestShell.Flat(new ShellViewModel(library, new Opener(), new Dialogs()));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell); // 写真は「すべて」に出ないので出しておく
+        Assert.Contains(shell.Works, r => InCopyFolder(r.Work));
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+        shell.DuplicateGroups.Single().Files.Single(f => f.File.FullPath == copy).IsChecked = true;
+
+        using (HoldWriteLock(databasePath))
+            await shell.RecycleDuplicatesCommand.ExecuteAsync(null);
+
+        Assert.Equal([copy], _recycleBin.Recycled);
+        Assert.Equal("ごみ箱へ移しました: 1 件（4.9 KB）。DB が使用中で、まだライブラリから外せていません（あとで自動で外します）", shell.StatusText);
+        Assert.True(shell.IsRecycleRetryScheduled);
+        Assert.Empty(shell.DuplicateGroups); // 組からは消す（ファイルはもうない）
+
+        await shell.ReconcileRecycledDuplicatesAsync();
+
+        Assert.Equal("前にごみ箱へ移した 1 件を、ライブラリからも外しました（DB が使用中で外せていなかった分）", shell.StatusText);
+        Assert.False(shell.IsRecycleRetryScheduled);
+        Assert.Empty(library.PendingRecycles());
+        Assert.DoesNotContain(library.ListWorks(), InCopyFolder);
     }
 
     // ---- 画面 ----

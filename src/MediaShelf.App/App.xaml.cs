@@ -118,6 +118,8 @@ public partial class App : Application
             await shell.ResumePendingRescansAsync();
             // 自動のタグ（v0.40.0）: 前の版で取り込んだ作品にも付ける。一度付けた名前は付け直さない
             await shell.ApplyAutoTagsAsync();
+            // 2026-11-22: 重複のごみ箱で移したのに、DB が使用中だった・途中で落ちたために DB に残ったファイルを、ライブラリから外す
+            await shell.ReconcileRecycledDuplicatesAsync();
         }
 
         // エクスプローラーなどからファイルを渡されて起動した: ビュワーだけのモード。起動時の読み込みなどはしない

@@ -1,3 +1,6 @@
+using System.Data;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using Microsoft.Data.Sqlite;
 
 namespace MediaShelf.Data;
@@ -8,7 +11,7 @@ namespace MediaShelf.Data;
 /// </summary>
 public sealed class CatalogDatabase
 {
-    private readonly string _connectionString;
+    private string? _connectionString;
     private readonly IReadOnlyList<string> _migrations;
 
     public CatalogDatabase(string databasePath) : this(databasePath, Schema.Migrations)
@@ -19,29 +22,81 @@ public sealed class CatalogDatabase
     {
         DatabasePath = Path.GetFullPath(databasePath);
         _migrations = migrations;
-        // プールしない（テストや移行時にファイルを確実に解放するため）
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = DatabasePath,
-            Pooling = false,
-            ForeignKeys = true,
-        }.ToString();
     }
 
     public string DatabasePath { get; }
 
     public int SchemaVersion => _migrations.Count;
 
-    public SqliteConnection Open()
+    /// <summary>
+    /// 書き込みが使用中のとき、1 回の書き込みで待つ長さ（秒。既定 30）。テストでは短くする（使用中のまま待ちきれない場合を試す。2026-11-22）。
+    /// </summary>
+    internal int BusyWaitSeconds { get; init; } = 30;
+
+    // プールしない（テストや移行時にファイルを確実に解放するため）
+    private string ConnectionString => _connectionString ??= new SqliteConnectionStringBuilder
     {
-        var connection = new SqliteConnection(_connectionString);
+        DataSource = DatabasePath,
+        Pooling = false,
+        ForeignKeys = true,
+        DefaultTimeout = BusyWaitSeconds,
+    }.ToString();
+
+    /// <param name="caller">開いた処理の名前（「DB が使用中」で書けなかったとき、開いたままの処理として crash.log に出す）。</param>
+    public SqliteConnection Open([CallerMemberName] string caller = "")
+    {
+        var connection = new SqliteConnection(ConnectionString);
         connection.Open();
-        // 2026-11-12 ユーザー希望「全体的に動作を軽量化」: ファイルをメモリに写して読む（1.7 GB の DB で、索引で引く読み出しが 5〜7 倍速くなった。
-        // 読むたびの OS の呼び出しがなくなるため）。DB はいつも C: の作業用の場所にあるので、ドライブが外れて読めなくなることはない
-        // 2026-11-19: 256MB に抑えることを試したが、自分のライブラリの写しで作品の一覧の読み出しが 1.8 秒 → 6.1 秒と遅くなったのでやめた。
-        // 写したページは OS がいつでも捨てられるファイルのキャッシュで、プライベートのメモリは増えない（ワーキングセットに数えられるだけ）
-        Execute(connection, $"PRAGMA busy_timeout = 5000; PRAGMA mmap_size = {MmapSize};");
+        try
+        {
+            // 2026-11-12 ユーザー希望「全体的に動作を軽量化」: ファイルをメモリに写して読む（1.7 GB の DB で、索引で引く読み出しが 5〜7 倍速くなった。
+            // 読むたびの OS の呼び出しがなくなるため）。DB はいつも C: の作業用の場所にあるので、ドライブが外れて読めなくなることはない
+            // 2026-11-19: 256MB に抑えることを試したが、自分のライブラリの写しで作品の一覧の読み出しが 1.8 秒 → 6.1 秒と遅くなったのでやめた。
+            // 写したページは OS がいつでも捨てられるファイルのキャッシュで、プライベートのメモリは増えない（ワーキングセットに数えられるだけ）
+            Execute(connection, $"PRAGMA busy_timeout = {Math.Min(5000, BusyWaitSeconds * 500)}; PRAGMA mmap_size = {MmapSize};");
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+        Track(connection, caller);
         return connection;
+    }
+
+    /// <summary>
+    /// 開いている DB のつなぎ（2026-11-22）。「DB が使用中」で書けなかったとき、このアプリの中でどの処理が開いたままかを crash.log に残すため
+    /// （2026-11-21 22:17〜22:46 に、重複のごみ箱の DB の更新が 13 分以上ずっと使用中で失敗していたが、何が使っていたかは分からなかった）。
+    /// </summary>
+    /// 弱い参照で持つ（閉じ忘れたつなぎを、この記録のせいで残し続けない）。
+    private readonly ConditionalWeakTable<SqliteConnection, OpenedConnection> _opened = new();
+
+    private sealed record OpenedConnection(string Caller, int ThreadId, long Timestamp);
+
+    private void Track(SqliteConnection connection, string caller)
+    {
+        _opened.AddOrUpdate(connection, new OpenedConnection(caller, Environment.CurrentManagedThreadId, Stopwatch.GetTimestamp()));
+        connection.StateChange += (_, e) =>
+        {
+            if (e.CurrentState == ConnectionState.Closed)
+                _opened.Remove(connection);
+        };
+    }
+
+    /// <summary>
+    /// minAge より長く開いているつなぎ（長く開いている順。「ApplyAiTags（スレッド 12・35.2 秒）」）。呼んだスレッドで開いたものには「この処理」と添える
+    /// （使用中で待っている側のつなぎと、握っている側を見分けるため）。
+    /// </summary>
+    public IReadOnlyList<string> DescribeOpenConnections(TimeSpan minAge)
+    {
+        var now = Stopwatch.GetTimestamp();
+        var thread = Environment.CurrentManagedThreadId;
+        return _opened.Select(pair => pair.Value)
+            .Select(o => (o.Caller, o.ThreadId, Age: Stopwatch.GetElapsedTime(o.Timestamp, now)))
+            .Where(o => o.Age >= minAge)
+            .OrderByDescending(o => o.Age)
+            .Select(o => $"{o.Caller}（スレッド {o.ThreadId}{(o.ThreadId == thread ? "・この処理" : "")}・{o.Age.TotalSeconds:0.0} 秒）")
+            .ToList();
     }
 
     /// <summary>DB をメモリに写す大きさの上限（約 2GB）。</summary>

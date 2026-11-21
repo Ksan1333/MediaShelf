@@ -57,7 +57,35 @@ public sealed class OperationJournal(string path)
     /// <summary>ほかのプログラムが開いているために開けなかったか（ERROR_SHARING_VIOLATION・ERROR_LOCK_VIOLATION）。</summary>
     private static bool IsSharingViolation(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
 
-    public IReadOnlyList<JournalEntry> ReadAll()
+    public IReadOnlyList<JournalEntry> ReadAll() =>
+        ReadLines(_ => true).Select(l => JsonSerializer.Deserialize<JournalEntry>(l, Options)!).ToList();
+
+    /// <summary>
+    /// operation の done の行だけを読む（2026-11-22。重複のごみ箱で移したのに DB に残った分を、記録から直すため）。
+    /// 記録は数十 MB になるので、行を全部は解析しない。読めない行（書いている途中で落ちた行など）は飛ばす。
+    /// </summary>
+    public IReadOnlyList<JournalEntry> ReadDone(string operation)
+    {
+        var operationText = "\"Operation\":" + JsonSerializer.Serialize(operation, Options);
+        var entries = new List<JournalEntry>();
+        foreach (var line in ReadLines(l => l.Contains(operationText, StringComparison.Ordinal) && l.Contains("\"State\":\"done\"", StringComparison.Ordinal)))
+        {
+            JournalEntry? entry;
+            try
+            {
+                entry = JsonSerializer.Deserialize<JournalEntry>(line, Options);
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+            if (entry is { Moves: not null } && entry.Operation == operation && entry.State == "done")
+                entries.Add(entry);
+        }
+        return entries;
+    }
+
+    private List<string> ReadLines(Func<string, bool> keep)
     {
         if (!File.Exists(FilePath))
             return [];
@@ -71,10 +99,10 @@ public sealed class OperationJournal(string path)
             using var reader = new StreamReader(stream);
             while (reader.ReadLine() is { } line)
             {
-                if (line.Length > 0)
+                if (line.Length > 0 && keep(line))
                     lines.Add(line);
             }
         }
-        return lines.Select(l => JsonSerializer.Deserialize<JournalEntry>(l, Options)!).ToList();
+        return lines;
     }
 }

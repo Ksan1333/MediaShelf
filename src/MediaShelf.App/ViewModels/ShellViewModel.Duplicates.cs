@@ -1179,6 +1179,8 @@ public partial class ShellViewModel
         if (result is null)
             return;
         ApplyRecycleResult(result);
+        // 2026-11-22: DB が使用中でライブラリから外せなかった分は、あとで試し直す（書けたなら、前に外せなかった分も今試す）
+        AfterRecycleBatch(result);
         // 作品の一覧からも除く。2026-11-17: 除いた作品だけを入れ替える（前はライブラリ全体を読み直していた。
         // ファイルが減っただけの作品は、DB の作品の内容（大きさなど）が変わらないので読み直さなくてよい）
         if (result.Recycled.Count > 0)

@@ -382,9 +382,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     /// <summary>
     /// ファイルを変えたあとの DB の更新。ここで失敗するとファイルと DB が食い違うので、DB が使用中（AI のタグの保存など）なら空くまで待ってやりなおす。
-    /// SQLite は 1 回で 30 秒ほど待つ。
+    /// SQLite は 1 回で 30 秒ほど待つ。使用中で書けなかったたびに crash.log へ残す（2026-11-22。開いたままの DB のつなぎも）。
     /// </summary>
-    private static void RetryWhileBusy(Action update)
+    private void RetryWhileBusy(Action update, [System.Runtime.CompilerServices.CallerMemberName] string caller = "")
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -393,10 +393,32 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                 update();
                 return;
             }
-            catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6 && attempt < 3)
+            catch (SqliteException ex) when (IsDatabaseBusy(ex))
             {
+                LogDatabaseFailure($"{caller}（{attempt} 回目）", ex);
+                if (attempt >= 3)
+                    throw;
             }
         }
+    }
+
+    /// <summary>SQLITE_BUSY（5）・SQLITE_LOCKED（6）。</summary>
+    public static bool IsDatabaseBusy(SqliteException ex) => ex.SqliteErrorCode is 5 or 6;
+
+    /// <summary>
+    /// DB に書けなかったことを crash.log に残す（2026-11-22）。使用中なら、このアプリで開いたままの DB のつなぎ（開いた処理・スレッド・開いている秒数）も添える。
+    /// 2026-11-21 22:17〜22:46 に、AI のタグ付けと重複のごみ箱を同時に使っていた間、DB が 13 分以上ずっと使用中だったが、何が使っていたかは残っていなかった。
+    /// </summary>
+    internal void LogDatabaseFailure(string what, SqliteException ex) =>
+        MediaShelf.App.Collect.CrashLog.Write($"DB に書けなかった: {what}・{ex.Message}" + (IsDatabaseBusy(ex) ? $"・{DescribeDatabaseUse()}" : ""));
+
+    /// <summary>このアプリの中で minAge（既定 1 秒）より長く開いている DB のつなぎ（長い順に 8 つまで）。</summary>
+    public string DescribeDatabaseUse(TimeSpan? minAge = null)
+    {
+        var open = store.DescribeOpenConnections(minAge ?? TimeSpan.FromSeconds(1));
+        return open.Count == 0
+            ? "このアプリで開いたままの DB のつなぎはなし（ほかのプロセスが使っているかも）"
+            : $"このアプリで開いている DB のつなぎ: {string.Join("、", open.Take(8))}" + (open.Count > 8 ? $" ほか {open.Count - 8} 件" : "");
     }
 
     /// <summary>読んだファイルの数に、前のフォルダーの分を足してその場で知らせる。</summary>

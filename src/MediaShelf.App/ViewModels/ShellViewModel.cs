@@ -200,6 +200,7 @@ public sealed partial class ShellViewModel : ObservableObject
         LoadDuplicateKeepFolders(view.DuplicateKeepFolders); // 同じ日の段階③: 残す側のフォルダー（探すフォルダーを読んだあと）
         LoadDuplicateExcludedFolders(view.DuplicateExcludedFolders); // 2026-11-21: 重複を探さないフォルダー（探すフォルダーを読んだあと）
         LoadIgnoredDuplicates(view.IgnoredDuplicates); // 同じ日: 無視した重複の組
+        _recycleJournalChecked = view.RecycleJournalChecked; // 2026-11-22: ごみ箱へ移したのに DB に残った分を、操作の記録から確かめたか
         if (settings is not null)
             LoadTileColors(view); // v1.12.0: ライブラリのアイコンの色（設定ファイルのない画面＝テストでは、共通の色の表に触らない）
         var legacyLibraryItems = LoadMedia(view);
@@ -463,7 +464,8 @@ public sealed partial class ShellViewModel : ObservableObject
             DuplicateRulesOff: DuplicateRulesOff(),
             DuplicateKeepFolders: _duplicateKeepFolders.Count > 0 ? [.. _duplicateKeepFolders] : null,
             DuplicateExcludedFolders: _duplicateExcludedFolders.Count > 0 ? [.. _duplicateExcludedFolders] : null,
-            IgnoredDuplicates: IgnoredDuplicatesState()));
+            IgnoredDuplicates: IgnoredDuplicatesState(),
+            RecycleJournalChecked: _recycleJournalChecked));
     }
 
     // ---- 並べ替え（§5.3） ----

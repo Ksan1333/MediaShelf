@@ -2753,6 +2753,27 @@ public sealed class CatalogStore(CatalogDatabase database)
         return command.ExecuteScalar() as string;
     }
 
+    /// <summary>登録の中のファイルの行の ID（あるものだけ）。まとめて 1 つのつなぎで引く（2026-11-22。数千件を直すとき、1 件ずつ開かない）。</summary>
+    public IReadOnlyList<string> FindAssetIds(IReadOnlyCollection<(string RootId, string RelativePath)> places)
+    {
+        if (places.Count == 0)
+            return [];
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT id FROM assets WHERE root_id = $root AND path_key = $key;");
+        var (pRoot, pKey) = (command.Parameters.Add("$root", SqliteType.Text), command.Parameters.Add("$key", SqliteType.Text));
+        var ids = new List<string>();
+        foreach (var (rootId, relativePath) in places)
+        {
+            (pRoot.Value, pKey.Value) = (rootId, PathKey(relativePath));
+            if (command.ExecuteScalar() is string id)
+                ids.Add(id);
+        }
+        return ids;
+    }
+
+    /// <summary>minAge より長く開いている DB のつなぎ（「DB が使用中」で書けなかったとき crash.log に残す。2026-11-22）。</summary>
+    public IReadOnlyList<string> DescribeOpenConnections(TimeSpan minAge) => database.DescribeOpenConnections(minAge);
+
     /// <summary>
     /// 登録の中のファイル（ルート＋相対パス）が入っている作品と、その作品のファイルの数・手で付けた情報を、まとめて 1 回で読む
     /// （2026-11-20 重複画面の段階①。ファイルごとに問い合わせない）。作品に入っていないファイルは Links に出ない。
