@@ -498,8 +498,10 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     /// <summary>
     /// AI が読み取ったタグを付ける（v0.51.0。v0.68.0 から「AI:」なし・信頼率つき）。作品ごとに覚え、手で外したものは付け直さない。付けた数を返す。
+    /// ratings は AI が決めた年齢区分（2026-11-21）。
     /// </summary>
-    public int ApplyAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tagsByWork) => store.ApplyAiTags(tagsByWork);
+    public int ApplyAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tagsByWork,
+        IReadOnlyDictionary<string, AgeRating>? ratings = null) => store.ApplyAiTags(tagsByWork, ratings);
 
     /// <summary>作品の AI のタグの信頼率（タグのキー → 0〜1。前の版で付けた分は null）。v0.68.0</summary>
     public IReadOnlyDictionary<string, double?> GetAiTagScores(string workId) => store.GetAiTagScores(workId);
@@ -523,8 +525,11 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     public bool DeleteMediaDefinition(string id) => store.DeleteMediaDefinition(id);
 
-    /// <summary>AI が足したタグをまとめて外す（ids が null ならすべての作品）。覚えも消すので、もう一度付ければ付く。</summary>
+    /// <summary>AI が足したタグと、AI が決めた年齢区分をまとめて外す（ids が null ならすべての作品）。覚えも消すので、もう一度付ければ付く。</summary>
     public int RemoveAiTags(IReadOnlyCollection<string>? ids = null) => store.RemoveAiTags(ids);
+
+    /// <summary>AI で読んで年齢区分を決めた作品（2026-11-21。AI で読み直さない。「AI のタグと年齢区分を外す」で消える）。</summary>
+    public IReadOnlySet<string> GetAiRatedWorkIds() => store.GetAiRatedWorkIds();
 
     /// <summary>AI のタグを付けた作品（付けた覚えのある作品。手で外しても残る。「AI のタグを外す」で消える）。v0.54.0</summary>
     public IReadOnlySet<string> GetAiTaggedWorkIds() => store.GetAiTaggedWorkIds();

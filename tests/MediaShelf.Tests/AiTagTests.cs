@@ -6,6 +6,8 @@ using MediaShelf.App.AiTagging;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
@@ -97,8 +99,35 @@ public sealed class AiTagTests : IDisposable
         var tags = WdTagger.Select(labels, [0.99f, 0.36f, 0.34f, 0.9f, 0.84f]);
 
         Assert.Equal(["架空のキャラ", "long_hair"], tags.Select(t => t.Name));
+        Assert.Equal([new AiTagScore("general", 0.99f)], WdTagger.Ratings(labels, [0.99f, 0.36f, 0.34f, 0.9f, 0.84f])); // 年齢区分は別に返す（2026-11-21）
         Assert.Throws<InvalidDataException>(() => WdTagger.Select(labels, [0.5f]));
         Assert.Throws<InvalidDataException>(() => WdTagLabel.Parse(new StringReader("name,count\n")));
+    }
+
+    /// <summary>
+    /// 年齢区分（2026-11-21。MediaShelf Pocket と同じ決め方）: 60% 以上のタグの名前の完全一致（大文字・空白はそろえる）と、
+    /// いちばん確からしいモデルの年齢区分のタグ（0.3 を超えたときだけ）の、高いほう。どちらにも当たらなければ一般。
+    /// </summary>
+    [Fact]
+    public void AgeRating_UsesExactTagNames_AndTheModelRating_LikeMediaShelfPocket()
+    {
+        static AiTagScore T(string name, float score) => new(name, score);
+
+        // Pocket の前の版は部分一致で「collar」が「collarbone」に当たっていた。似た名前・ふつうのタグでは上げない
+        Assert.Equal(AgeRating.General, AgeRatingClassifier.Classify([T("long_hair", 0.9f), T("collarbone", 0.9f), T("bikini_armor", 0.9f), T("blush", 0.9f)], []));
+        Assert.Equal(AgeRating.R15, AgeRatingClassifier.Classify([T("cleavage", 0.7f)], []));
+        Assert.Equal(AgeRating.R18, AgeRatingClassifier.Classify([T("cleavage", 0.7f), T("Completely Nude", 0.65f)], []));
+        Assert.Equal(AgeRating.General, AgeRatingClassifier.Classify([T("nipples", 0.59f)], [])); // 60% 未満のタグは見ない
+        Assert.Equal(AgeRating.R18, AgeRatingClassifier.Classify([T("nipples", 0.6f)], []));
+
+        Assert.Equal(AgeRating.R18, AgeRatingClassifier.Classify([],
+            [T("general", 0.1f), T("sensitive", 0.2f), T("questionable", 0.25f), T("explicit", 0.45f)]));
+        Assert.Equal(AgeRating.R15, AgeRatingClassifier.Classify([], [T("sensitive", 0.3f), T("questionable", 0.31f)]));
+        Assert.Equal(AgeRating.General, AgeRatingClassifier.Classify([], [T("explicit", 0.3f)])); // 0.3 ちょうどは使わない
+        Assert.Equal(AgeRating.General, AgeRatingClassifier.Classify([], [T("sensitive", 0.9f)])); // sensitive は一般
+        Assert.Equal(AgeRating.R15, AgeRatingClassifier.Classify([T("bikini", 0.8f)], [T("general", 0.9f)])); // 高いほう
+        Assert.Equal(AgeRating.R18, AgeRatingClassifier.Classify([T("bikini", 0.8f)], [T("rating:explicit", 0.9f)])); // 古い書き方も読む
+        Assert.Null(AgeRatingClassifier.ForRatingTag("long_hair"));
     }
 
     [Fact]
@@ -232,7 +261,7 @@ public sealed class AiTagTests : IDisposable
 
     // ---- 右クリックで付ける ----
 
-    private ShellViewModel Shell(FakeTagger? tagger = null)
+    private ShellViewModel Shell(IImageTagger? tagger = null)
     {
         var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs(),
             thumbnails: new ThumbnailService(_temp.Combine("thumbs"), new CoverShell()), dataDirectory: _temp.Combine("data")));
@@ -286,7 +315,7 @@ public sealed class AiTagTests : IDisposable
         var covers = tagger.Seen.Where(p => p.Contains("ai-covers", StringComparison.Ordinal)).ToList();
         Assert.Equal(targets.Count(t => t.Work.Kind == MediaShelf.Core.Model.MediaKind.Manga), covers.Count);
         Assert.All(covers, c => Assert.False(File.Exists(c)));
-        Assert.Equal($"AI のタグを {targets.Count * 2} 件付けました", shell.StatusText);
+        Assert.Equal($"AI のタグを {targets.Count * 2} 件付け、年齢区分を {targets.Count} 件決めました（一般 {targets.Count}）", shell.StatusText);
         Assert.All(targets, t => Assert.Equal(["smile のような何か", "長い髪"], TagsOf(t.Work.Id).Order(StringComparer.Ordinal)));
         Assert.All(rows.Except(targets), r => Assert.DoesNotContain("長い髪", TagsOf(r.Work.Id))); // 対象でない作品には付けない
         Assert.False(shell.IsAiTagging);
@@ -298,14 +327,93 @@ public sealed class AiTagTests : IDisposable
         await shell.TagWithAiCommand.ExecuteAsync(shell.Works.Single(w => w.Work.Id == first));
         Assert.Equal(["smile のような何か"], TagsOf(first));
         Assert.Empty(tagger.Seen);
-        Assert.Equal($"選んだ {targets.Count} 件は、すべて AI のタグを付け済みです（付け直すときは、右クリックの「AI のタグを外す」のあとにもう一度）", shell.StatusText);
+        Assert.Equal($"選んだ {targets.Count} 件は、すべて AI のタグと年齢区分を付け済みです（付け直すときは、右クリックの「AI のタグと年齢区分を外す」のあとにもう一度）", shell.StatusText);
 
         // 付け済みと、まだの作品を一緒に選ぶと、まだの作品だけを読む
         Assert.Equal(2, _library.RemoveAiTags([targets[1].Work.Id])); // その作品の AI のタグ 2 つ
         var again = SelectAll(shell, w => ShellViewModel.IsAiTagTarget(w.Work));
         await shell.TagWithAiCommand.ExecuteAsync(again[0]);
         Assert.Single(tagger.Seen);
-        Assert.Equal($"AI のタグを 2 件付けました・付け済みの {targets.Count - 1} 件は飛ばしました", shell.StatusText);
+        Assert.Equal($"AI のタグを 2 件付け、年齢区分を 1 件決めました（一般 1）・付け済みの {targets.Count - 1} 件は飛ばしました", shell.StatusText);
+    }
+
+    /// <summary>
+    /// 2026-11-21（ユーザー希望「AI分析でSFWかR-15かR-18か自動でタグ付けして保存するようにしてほしい」）: AI で読むと年齢区分も決めて保存する。
+    /// AI の区分はフォルダーの既定より先（同日のユーザー決定「AI を優先する」）、手で決めた区分よりあと。一覧の区分・ぼかし・右クリックの項目に出る。
+    /// 「AI のタグと年齢区分を外す」で外すと、フォルダーの既定に戻る。
+    /// </summary>
+    [Fact]
+    public async Task TagWithAi_DecidesTheAgeRating_BeforeTheFolderDefault_ButAfterYourOwn()
+    {
+        var rootPath = _library.GetRoots().Single().CurrentPath!;
+        var rootId = _library.GetRoots().Single().Root.Id;
+        _library.SetFolderSetting(new FolderSetting(rootId, "", null, AgeRating.R18)); // ライブラリ全体の既定は R18
+        var answers = new Dictionary<string, AiImageAnalysis>(StringComparer.OrdinalIgnoreCase);
+        var tagger = new RatingTagger(path => answers.TryGetValue(path, out var answer) ? answer
+            : new([new("long_hair", 0.9f)], [new("general", 0.9f), new("explicit", 0.05f)]));
+        var shell = TestShell.ShowAllMedia(Shell(tagger));
+        var images = shell.Works.Select(w => w.Work).Where(w => ShellViewModel.IsAiTagTarget(w) && w.Kind != MediaKind.Manga).Take(4).ToList();
+        Assert.Equal(4, images.Count);
+        var (explicitTag, questionable, manual, general) = (images[0], images[1], images[2], images[3]);
+        answers[Path.Combine(rootPath, explicitTag.SourcePath)] = new([new("long_hair", 0.9f), new("nipples", 0.8f)], [new("general", 0.6f)]);
+        answers[Path.Combine(rootPath, questionable.SourcePath)] = new([new("long_hair", 0.9f)], [new("general", 0.2f), new("questionable", 0.7f)]);
+        _library.SetWorkAgeRating(manual, AgeRating.R15); // 手で決めた区分
+        shell.Reload();
+        var rows = SelectAll(shell, w => ShellViewModel.IsAiTagTarget(w.Work));
+        Assert.Equal("R18（フォルダー）", shell.Works.Single(w => w.Work.Id == general.Id).AgeLabel);
+
+        await shell.TagWithAiCommand.ExecuteAsync(rows[0]);
+
+        Assert.Contains($"年齢区分を {rows.Count} 件決めました（R18 1・R15 1・一般 {rows.Count - 2}。手で決めた区分のある 1 件は、そちらを使います）", shell.StatusText);
+        AgeRating? Ai(WorkSummary work) => _library.ListWorks([work.Id]).Single().AiAgeRating;
+        Assert.Equal((AgeRating.R18, AgeRating.R15, AgeRating.General, AgeRating.General), (Ai(explicitTag), Ai(questionable), Ai(manual), Ai(general)));
+        WorkRow Row(WorkSummary work) => shell.Works.Single(w => w.Work.Id == work.Id);
+        Assert.Equal(("R18（AI）", "R15（AI）", "R15", "一般（AI）"), (Row(explicitTag).AgeLabel, Row(questionable).AgeLabel, Row(manual).AgeLabel, Row(general).AgeLabel));
+        Assert.Equal(AgeRating.General, Row(general).Work.EffectiveAgeRating); // フォルダーの R18 より AI の一般が先
+        Assert.Equal(AgeRating.R15, Row(manual).Work.EffectiveAgeRating); // 手で決めた区分は AI より先
+        Assert.Equal("AI の判定に従う（一般）", Row(manual).InheritedAgeText);
+        Assert.True(Row(explicitTag).IsBlurred); // 既定は R18 をぼかす
+        Assert.False(Row(general).IsBlurred);
+        Assert.All(shell.Works.Where(w => !ShellViewModel.IsAiTagTarget(w.Work) && w.Work.Kind != MediaKind.Manga), w => Assert.Equal("R18（フォルダー）", w.AgeLabel));
+        Assert.DoesNotContain(TagsOf(explicitTag.Id), t => t.Contains("general", StringComparison.Ordinal)); // 年齢区分のタグはタグにしない
+
+        // 外すと、フォルダーの既定に戻る
+        foreach (var row in shell.Works)
+            row.IsSelected = false;
+        shell.NotifyListSelectionChanged();
+        await shell.RemoveAiTagsCommand.ExecuteAsync(Row(general));
+        Assert.Equal("AI のタグを 1 件外しました・AI が決めた年齢区分を 1 件外しました", shell.StatusText);
+        Assert.Null(Ai(general));
+        Assert.Equal("R18（フォルダー）", Row(general).AgeLabel);
+        Assert.Equal("フォルダーに従う（R18）", Row(general).InheritedAgeText);
+        Assert.True(Row(general).IsBlurred);
+    }
+
+    /// <summary>
+    /// 2026-11-21: 前の版で AI のタグだけを付けた作品（年齢区分がない）は、もう一度「AI でタグを付ける」を選ぶと読み直して区分を決める。
+    /// 付けた覚えのあるタグは付け直さない（手で外したタグも戻らない）。
+    /// </summary>
+    [Fact]
+    public async Task TagWithAi_ReadsWorksTaggedByAnOlderVersionAgain_OnlyToDecideTheAgeRating()
+    {
+        var tagger = new FakeTagger();
+        var shell = TestShell.ShowAllMedia(Shell(tagger));
+        var work = shell.Works.Select(w => w.Work).First(w => ShellViewModel.IsAiTagTarget(w) && w.Kind != MediaKind.Manga);
+        _library.ApplyAiTags(new Dictionary<string, IReadOnlyList<(string Name, double Score)>> { [work.Id] = [("長い髪", 0.9), ("smile のような何か", 0.7)] });
+        Assert.Null(_library.SetTagsForWorks(_library.ListWorks([work.Id]), ["smile のような何か"], [])); // 「長い髪」は手で外した
+        shell.Reload();
+        Assert.Null(shell.Works.Single(w => w.Work.Id == work.Id).Work.AiAgeRating);
+
+        await shell.TagWithAiCommand.ExecuteAsync(shell.Works.Single(w => w.Work.Id == work.Id));
+
+        Assert.Single(tagger.Seen);
+        Assert.Equal("AI のタグを 0 件付け、年齢区分を 1 件決めました（一般 1）", shell.StatusText);
+        Assert.Equal(["smile のような何か"], TagsOf(work.Id));
+        Assert.Equal(AgeRating.General, _library.ListWorks([work.Id]).Single().AiAgeRating);
+
+        // 区分を決めたあとは読み直さない
+        await shell.TagWithAiCommand.ExecuteAsync(shell.Works.Single(w => w.Work.Id == work.Id));
+        Assert.Single(tagger.Seen);
     }
 
     /// <summary>
@@ -418,7 +526,7 @@ public sealed class AiTagTests : IDisposable
         await shell.RemoveAiTagsCommand.ExecuteAsync(shell.Works.Single(w => w.Work.Id == id));
 
         Assert.Equal(["自分のタグ"], TagsOf(id));
-        Assert.Equal("AI のタグを 2 件外しました", shell.StatusText);
+        Assert.Equal("AI のタグを 2 件外しました・AI が決めた年齢区分を 1 件外しました", shell.StatusText);
         await shell.TagWithAiCommand.ExecuteAsync(shell.Works.Single(w => w.Work.Id == id));
         Assert.Equal(3, TagsOf(id).Count); // まとめて外したあとは、指示すれば付け直す
 
@@ -482,7 +590,7 @@ public sealed class AiTagTests : IDisposable
         await shell.TagWithAiCommand.ExecuteAsync(rows[0]);
         await release;
 
-        Assert.Equal($"AI のタグを {rows.Count * 2} 件付けました", shell.StatusText);
+        Assert.Equal($"AI のタグを {rows.Count * 2} 件付け、年齢区分を {rows.Count} 件決めました（一般 {rows.Count}）", shell.StatusText);
         // v0.53.3: 待っている間は「1 / 1」のまま止まって見えないよう、待っていると出す
         Assert.Contains(statuses, s => s.StartsWith("AI のタグを保存するのを待っています（ライブラリが使用中・走査中など）", StringComparison.Ordinal));
         Assert.All(rows, r => Assert.Contains("長い髪", TagsOf(r.Work.Id)));
@@ -538,8 +646,12 @@ public sealed class AiTagTests : IDisposable
         using var tagger = new WdTagger(directory);
 
         var tags = tagger.Tag(path);
+        var analysis = tagger.Analyze(path); // 2026-11-21: 年齢区分のタグも読む
 
         Assert.NotEmpty(tags);
+        Assert.Equal(tags, analysis.Tags);
+        Assert.Equal(["general", "sensitive", "questionable", "explicit"], analysis.Ratings.Select(r => r.Name));
+        Assert.Equal(AgeRating.General, AgeRatingClassifier.Classify(analysis.Tags, analysis.Ratings)); // 架空の丸の絵は一般
         Assert.All(tags, t => Assert.InRange(t.Score, WdTagger.GeneralThreshold, 1f));
         Assert.Contains(tags, t => t.Name == "monochrome");
 
@@ -555,8 +667,11 @@ public sealed class AiTagTests : IDisposable
         var red = tagger.Tag(redPath);
         Assert.Contains(red, t => t.Name.StartsWith("red_", StringComparison.Ordinal));
         Assert.DoesNotContain(red, t => t.Name.StartsWith("blue_", StringComparison.Ordinal));
-        File.WriteAllLines(Path.Combine(Path.GetDirectoryName(directory)!, "wd-real-tags.txt"),
-            [.. tags.Select(t => $"{t.Name} {t.Score:F3}"), "--", .. red.Select(t => $"{t.Name} {t.Score:F3}")]);
+        // 読んだタグは見返せるように一時フォルダーに書く（前はモデルの隣に書いていた。アプリが使っているモデルのフォルダーを渡しても、そこには書かない）
+        var report = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", "wd-real-tags.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(report)!);
+        File.WriteAllLines(report,
+            [.. tags.Select(t => $"{t.Name} {t.Score:F3}"), "--", .. analysis.Ratings.Select(t => $"{t.Name} {t.Score:F3}"), "--", .. red.Select(t => $"{t.Name} {t.Score:F3}")]);
     }
 
     /// <summary>PDF の表紙（Windows のサムネイル）の代わりに、小さな画像を返す。</summary>
@@ -640,6 +755,23 @@ public sealed class AiTagTests : IDisposable
             if (FailFirst && Seen.Count == 1)
                 throw new InvalidDataException("画像を読めません");
             return [new("long_hair", 0.9f), new("smile_のような何か", 0.7f), new("ちょうど60%", 0.6f)]; // v0.68.0: 60% 以下は付けない
+        }
+
+        public void Dispose() { }
+    }
+
+    /// <summary>年齢区分のタグも返す偽のタガー（渡されたパスで返すものを決める。2026-11-21）。</summary>
+    private sealed class RatingTagger(Func<string, AiImageAnalysis> analyze) : IImageTagger
+    {
+        public List<string> Seen { get; } = [];
+
+        public IReadOnlyList<AiTagScore> Tag(string imagePath) => Analyze(imagePath).Tags;
+
+        public AiImageAnalysis Analyze(string imagePath)
+        {
+            lock (Seen)
+                Seen.Add(imagePath);
+            return analyze(imagePath);
         }
 
         public void Dispose() { }

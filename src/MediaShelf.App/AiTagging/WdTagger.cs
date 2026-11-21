@@ -11,13 +11,22 @@ namespace MediaShelf.App.AiTagging;
 /// <summary>AI が画像から読み取ったタグ（Danbooru の書き方の英語）と確からしさ（0〜1）。</summary>
 public sealed record AiTagScore(string Name, float Score);
 
+/// <summary>
+/// 1 枚の画像を読んだ結果（2026-11-21）。Tags はしきい値を超えた一般・キャラクターのタグ、Ratings はモデルの年齢区分のタグ
+/// （general・sensitive・questionable・explicit）とその確からしさ（年齢区分を決めるのに使い、タグにはしない）。
+/// </summary>
+public sealed record AiImageAnalysis(IReadOnlyList<AiTagScore> Tags, IReadOnlyList<AiTagScore> Ratings);
+
 /// <summary>画像からタグを読み取る（テストでは偽物に替える）。読めない画像は例外にする。</summary>
 public interface IImageTagger : IDisposable
 {
     IReadOnlyList<AiTagScore> Tag(string imagePath);
+
+    /// <summary>タグと、モデルの年齢区分のタグを読む（2026-11-21）。年齢区分を読まない偽物は、タグだけを返す。</summary>
+    AiImageAnalysis Analyze(string imagePath) => new(Tag(imagePath), []);
 }
 
-/// <summary>selected_tags.csv の 1 行。分類は 0 = 一般、4 = キャラクター、9 = 年齢区分（使わない）。</summary>
+/// <summary>selected_tags.csv の 1 行。分類は 0 = 一般、4 = キャラクター、9 = 年齢区分（タグにはせず、年齢区分を決めるのに使う）。</summary>
 public sealed record WdTagLabel(string Name, int Category)
 {
     public const int General = 0;
@@ -45,7 +54,7 @@ public sealed record WdTagLabel(string Name, int Category)
 /// <summary>
 /// WD タガー v3（SmilingWolf/wd-vit-tagger-v3、Apache-2.0）を ONNX Runtime で PC の中で動かす（v0.51.0、ADR 0007）。
 /// 入力は 1×高さ×幅×3 の BGR（0〜255 の float）。画像は白で正方形に埋めてから縮める。出力はタグごとの確からしさ。
-/// 画像は外へ送らない。年齢区分のタグ（general / sensitive / ...）は使わない。
+/// 画像は外へ送らない。年齢区分のタグ（general / sensitive / ...）はタグにせず、作品の年齢区分を決めるのに使う（2026-11-21。<see cref="AgeRatingClassifier"/>）。
 /// </summary>
 public sealed class WdTagger : IImageTagger
 {
@@ -72,14 +81,16 @@ public sealed class WdTagger : IImageTagger
         _size = dims.Length == 4 && dims[1] > 0 ? dims[1] : 448;
     }
 
-    public IReadOnlyList<AiTagScore> Tag(string imagePath)
+    public IReadOnlyList<AiTagScore> Tag(string imagePath) => Analyze(imagePath).Tags;
+
+    public AiImageAnalysis Analyze(string imagePath)
     {
         using var bitmap = Decode(imagePath);
         var pixels = Preprocess(bitmap, _size);
         var tensor = new DenseTensor<float>(pixels, [1, _size, _size, 3]);
         using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, tensor)]);
         var scores = results.First().AsEnumerable<float>().ToArray();
-        return Select(_labels, scores);
+        return new(Select(_labels, scores), Ratings(_labels, scores));
     }
 
     /// <summary>
@@ -159,6 +170,20 @@ public sealed class WdTagger : IImageTagger
                 tags.Add(new(labels[i].Name, scores[i]));
         }
         return tags.OrderByDescending(t => t.Score).ToList();
+    }
+
+    /// <summary>年齢区分のタグ（分類 9: general・sensitive・questionable・explicit）とその確からしさ（2026-11-21）。</summary>
+    public static IReadOnlyList<AiTagScore> Ratings(IReadOnlyList<WdTagLabel> labels, IReadOnlyList<float> scores)
+    {
+        if (scores.Count != labels.Count)
+            throw new InvalidDataException($"モデルの出力の数（{scores.Count}）がタグの数（{labels.Count}）と合いません");
+        var ratings = new List<AiTagScore>();
+        for (var i = 0; i < labels.Count; i++)
+        {
+            if (labels[i].Category == WdTagLabel.Rating)
+                ratings.Add(new(labels[i].Name, scores[i]));
+        }
+        return ratings;
     }
 
     public void Dispose() => _session.Dispose();

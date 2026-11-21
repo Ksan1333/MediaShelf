@@ -1156,9 +1156,10 @@ public sealed class CatalogStore(CatalogDatabase database)
     /// <summary>
     /// AI のタグを付ける（v0.68.0。「AI:」は付けない。ai_tags に信頼率と、足したかを残す）。作品ごとに、まだ AI が付けたことのない
     /// 名前だけを付ける（手で外したタグは付け直さない）。同じ名前のタグが前から付いていれば足さず、信頼率だけを残す。別名は統合先のタグにする。
-    /// 作品に足した数を返す。
+    /// ratings は AI が決めた年齢区分（2026-11-21。works.ai_age_rating に書く。手で決めた区分はそのまま）。作品に足したタグの数を返す。
     /// </summary>
-    public int ApplyAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tagsByWork)
+    public int ApplyAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tagsByWork,
+        IReadOnlyDictionary<string, AgeRating>? ratings = null)
     {
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
@@ -1226,9 +1227,34 @@ public sealed class CatalogStore(CatalogDatabase database)
                 remember.ExecuteNonQuery();
             }
         }
+        if (ratings is { Count: > 0 })
+        {
+            using var rate = Command(connection, transaction, "UPDATE works SET ai_age_rating = $rating WHERE id = $work;");
+            var (pRateWork, pRating) = (rate.Parameters.Add("$work", SqliteType.Text), rate.Parameters.Add("$rating", SqliteType.Text));
+            foreach (var (workId, rating) in ratings)
+            {
+                (pRateWork.Value, pRating.Value) = (workId, EnumText.ToText(rating));
+                rate.ExecuteNonQuery();
+            }
+        }
         DeleteUnusedTags(connection, transaction);
         transaction.Commit();
         return added;
+    }
+
+    /// <summary>
+    /// AI で読んで年齢区分を決めた作品（2026-11-21）。AI で読み直さない作品。これより前の版で AI のタグだけを付けた作品は入らない
+    /// （もう一度読んで区分を決める。タグは付けた覚えがあるので増えない）。
+    /// </summary>
+    public IReadOnlySet<string> GetAiRatedWorkIds()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT id FROM works WHERE ai_age_rating IS NOT NULL;");
+        using var reader = command.ExecuteReader();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read())
+            ids.Add(reader.GetString(0));
+        return ids;
     }
 
     /// <summary>AI のタグを付けた覚えのある作品（v0.54.0。v0.68.0 から ai_tags）。手で外したタグの覚えも含む。</summary>
@@ -1261,7 +1287,8 @@ public sealed class CatalogStore(CatalogDatabase database)
 
     /// <summary>
     /// AI が足したタグを作品からまとめて外す（v0.51.0。v0.68.0 から ai_tags で見分ける）。workIds が null ならすべての作品。
-    /// 前から自分で付けていた同じ名前のタグは外さない。付けた覚えも消すので、あとでもう一度付けるよう指示すれば付け直す。外した数を返す。
+    /// 前から自分で付けていた同じ名前のタグは外さない。付けた覚えも消すので、あとでもう一度付けるよう指示すれば付け直す。外したタグの数を返す。
+    /// AI が決めた年齢区分も消す（2026-11-21。手で決めた区分はそのまま。区分はフォルダーの既定に戻る）。
     /// </summary>
     public int RemoveAiTags(IReadOnlyCollection<string>? workIds = null)
     {
@@ -1273,8 +1300,10 @@ public sealed class CatalogStore(CatalogDatabase database)
                             WHERE a.work_id = work_tags.work_id AND t.id = work_tags.tag_id AND a.added = 1);
             """);
         using var forget = Command(connection, transaction, "DELETE FROM ai_tags WHERE ($all OR work_id = $work);");
+        using var unrate = Command(connection, transaction,
+            "UPDATE works SET ai_age_rating = NULL WHERE ($all OR id = $work) AND ai_age_rating IS NOT NULL;");
         var removed = 0;
-        foreach (var command in new[] { unlink, forget })
+        foreach (var command in new[] { unlink, forget, unrate })
         {
             command.Parameters.AddWithValue("$all", workIds is null);
             command.Parameters.Add("$work", SqliteType.Text).Value = "";
@@ -1283,8 +1312,10 @@ public sealed class CatalogStore(CatalogDatabase database)
         {
             unlink.Parameters["$work"].Value = workId;
             forget.Parameters["$work"].Value = workId;
+            unrate.Parameters["$work"].Value = workId;
             removed += unlink.ExecuteNonQuery();
             forget.ExecuteNonQuery();
+            unrate.ExecuteNonQuery();
         }
         DeleteUnusedTags(connection, transaction);
         transaction.Commit();
@@ -2322,7 +2353,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                    (SELECT p.total_ms FROM play_time p WHERE p.work_id = w.id),
                    w.main_ext,
                    EXISTS (SELECT 1 FROM ai_tags a JOIN tags t ON t.name_key = a.tag_key JOIN work_tags wt ON wt.tag_id = t.id AND wt.work_id = a.work_id
-                           WHERE a.work_id = w.id AND a.added = 1)
+                           WHERE a.work_id = w.id AND a.added = 1),
+                   w.ai_age_rating
             FROM {WorksSource(idsJson)} JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1 AND w.rowid >= $from AND w.rowid < $to AND ($missing = 1 OR w.availability <> 'missing');
             """);
@@ -2360,6 +2392,7 @@ public sealed class CatalogStore(CatalogDatabase database)
                 PlayTime = reader.IsDBNull(20) ? TimeSpan.Zero : TimeSpan.FromMilliseconds(reader.GetInt64(20)),
                 MainExtension = reader.IsDBNull(21) ? null : reader.GetString(21),
                 HasAiTags = reader.GetInt64(22) != 0,
+                AiAgeRating = reader.IsDBNull(23) ? null : EnumText.Parse<AgeRating>(reader.GetString(23)),
             }));
         }
         return rawWorks;

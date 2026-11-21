@@ -19,6 +19,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--tabs（画面のタブを 3 つにした状態。2 つ目・3 つ目は「動画」「受信箱」。v0.71.0）]
 /// [--detached（--page で開いた画面のタブを別の窓に分けた状態。2026-11-18）]
 /// [--dialog undo|undo-menu（ごみ箱へ移したあと Ctrl+Z で戻せる状態の状態欄・一覧の余白の右クリック）|drop-target（フォルダー画面でファイルをドラッグしてフォルダーの上にあるとき）。2026-11-20]
+/// [--dialog ai-age（AI が決めた年齢区分の見本。--page 画像 --list と組み合わせる。2026-11-21）]
 /// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)
 {
@@ -89,7 +90,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>作者別のアーティストの画面（段階4）の見本: 「--page 作者別 --settings-tab アーティスト」。</summary>
     public static readonly IReadOnlyList<string> ArtistTabs = ["アーティスト", "アーティストのメディア", "アーティストの未登録"];
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "mirror", "mirror-end", "mirror-excludes", "mirror-excludes-error", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-list", "media-files", "media-video", "naming-advanced", "activities", "tile-colors", "tile-color-menu", "ai-prompt", "loose-menu", "creator", "card-menu", "card-menu-tree", "artist-merge", "artist-merge-flip", "background-menu", "artist-work-menu", "viewer-favorite", "undo", "undo-menu", "drop-target", "duplicates-backup-target", "duplicates-keep-side", "duplicates-pair", "duplicates-recycle", "duplicates-ignore", "duplicates-ignored"];
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "mirror", "mirror-end", "mirror-excludes", "mirror-excludes-error", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-list", "media-files", "media-video", "naming-advanced", "activities", "tile-colors", "tile-color-menu", "ai-prompt", "loose-menu", "creator", "card-menu", "card-menu-tree", "artist-merge", "artist-merge-flip", "background-menu", "artist-work-menu", "viewer-favorite", "undo", "undo-menu", "drop-target", "duplicates-backup-target", "duplicates-keep-side", "duplicates-pair", "duplicates-recycle", "duplicates-ignore", "duplicates-ignored", "ai-age"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)

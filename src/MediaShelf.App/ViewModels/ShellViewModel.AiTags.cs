@@ -14,6 +14,8 @@ namespace MediaShelf.App.ViewModels;
 // 翻訳対応表にないタグは英語のまま）。画像は PC の外へ送らない。手で外したタグは付け直さない（自動のタグと同じ覚え方）。
 // v0.53.0: 対象は画像（GIF を含む）・写真・マンガの表紙（2026-11-03 ユーザー決定「AI訳は画像とgifと漫画のサムネのみを対象に行いたい」、
 // 写真も含める）。マンガはサムネイルと同じ作り方の表紙（ZIP の最初の画像・PDF の表紙）を読む。GIF は 1 コマ目を読む。
+// 2026-11-21: 読んだときに年齢区分（一般・R15・R18）も決めて保存する（ユーザー希望「AI分析でSFWかR-15かR-18か自動でタグ付けして保存するようにしてほしい。
+// ロジックはMediaShelfPocketを参考にして」。決め方は AgeRatingClassifier）。手で決めた区分には負け、フォルダーの既定には勝つ（同日のユーザー決定）。
 public sealed partial class ShellViewModel
 {
     /// <summary>まとめて保存する作品の数（途中で止めても、そこまでのタグは残す）。</summary>
@@ -100,8 +102,10 @@ public sealed partial class ShellViewModel
     public string TagWithAiMenuText =>
         TargetsOf(null).Count(t => IsAiTagTarget(t.Work)) is > 1 and var count ? $"AI でタグを付ける（{count:N0} 件）" : "AI でタグを付ける";
 
-    /// <summary>右クリックの「AI のタグを外す」を出すか（対象に AI が足したタグがあるとき）。</summary>
-    public bool HasAiTagsInTargets => TargetsOf(null).Any(t => t.Work.HasAiTags);
+    /// <summary>右クリックの「AI のタグと年齢区分を外す」を出すか（対象に AI が足したタグか、AI が決めた年齢区分があるとき）。</summary>
+    public bool HasAiTagsInTargets => TargetsOf(null).Any(t => HasAiResult(t.Work));
+
+    private static bool HasAiResult(WorkSummary work) => work.HasAiTags || work.AiAgeRating is not null;
 
     /// <summary>設定の「モデルを入れる」。Hugging Face から版を固定して取り、SHA-256 で確かめる。</summary>
     [RelayCommand(CanExecute = nameof(CanInstallAiModel))]
@@ -193,17 +197,18 @@ public sealed partial class ShellViewModel
     private async Task RunAiTaggingAsync(IReadOnlyList<WorkSummary> targets, bool automatic)
     {
         // v0.54.0: AI のタグを付けた作品は読み直さない（2026-11-04 ユーザー決定「すでにAIタグ付けしたものは再度タグ付けしないようにしたい」）。
-        // 付け直すときは「AI のタグを外す」（付けた覚えも消す）のあとにもう一度
-        var tagged = await Task.Run(_library.GetAiTaggedWorkIds);
-        var works = targets.Where(w => !tagged.Contains(w.Id)).ToList();
+        // 付け直すときは「AI のタグと年齢区分を外す」（付けた覚えも消す）のあとにもう一度。
+        // 2026-11-21: 年齢区分を決めた作品を「付け済み」とする（前の版で AI のタグだけを付けた作品は、もう一度読んで区分を決める。タグは増えない）
+        var rated = await Task.Run(_library.GetAiRatedWorkIds);
+        var works = targets.Where(w => !rated.Contains(w.Id)).ToList();
         var skipped = targets.Count - works.Count;
         if (works.Count == 0)
         {
             if (automatic)
                 return;
             StatusText = targets.Count == 1
-                ? "この作品は AI のタグを付け済みです（付け直すときは、右クリックの「AI のタグを外す」のあとにもう一度）"
-                : $"選んだ {targets.Count:N0} 件は、すべて AI のタグを付け済みです（付け直すときは、右クリックの「AI のタグを外す」のあとにもう一度）";
+                ? "この作品は AI のタグと年齢区分を付け済みです（付け直すときは、右クリックの「AI のタグと年齢区分を外す」のあとにもう一度）"
+                : $"選んだ {targets.Count:N0} 件は、すべて AI のタグと年齢区分を付け済みです（付け直すときは、右クリックの「AI のタグと年齢区分を外す」のあとにもう一度）";
             return;
         }
         RefreshAiModelState();
@@ -232,6 +237,7 @@ public sealed partial class ShellViewModel
         });
         IProgress<(int Done, bool Waiting)> report = progress;
         var (done, added, failed) = (0, 0, 0);
+        var savedRatings = new Dictionary<string, AgeRating>(); // 保存した年齢区分（裏で書き、終えてから数える）
         string? error = null;
         string? saveError = null;
         string? firstFailure = null;
@@ -241,16 +247,29 @@ public sealed partial class ShellViewModel
             {
                 using var tagger = AiTaggerFactory(directory);
                 var pending = new Dictionary<string, IReadOnlyList<(string Name, double Score)>>();
+                var ratings = new Dictionary<string, AgeRating>();
                 var (done, added, failed) = (0, 0, 0);
+                int Save(Action waiting)
+                {
+                    var count = SaveAiTags(pending, ratings, cancel, waiting);
+                    foreach (var (id, rating) in ratings)
+                        savedRatings[id] = rating;
+                    pending.Clear();
+                    ratings.Clear();
+                    return count;
+                }
                 foreach (var work in works)
                 {
                     if (cancel.IsCancellationRequested)
                         break;
                     try
                     {
+                        var analysis = AnalyzeOne(tagger, work, rootPaths[work.Id]);
                         // v0.68.0: 信頼率が 60% 以下のタグは付けない。信頼率も残す
-                        pending[work.Id] = TagOne(tagger, work, rootPaths[work.Id]).Where(t => t.Score > AiTagNames.MinScore)
+                        pending[work.Id] = analysis.Tags.Where(t => t.Score > AiTagNames.MinScore)
                             .Select(t => (names.TagFor(t.Name), (double)t.Score)).ToList();
+                        // 2026-11-21: 年齢区分も決める（タグの表とモデルの年齢区分のタグから。MediaShelf Pocket と同じ決め方）
+                        ratings[work.Id] = AgeRatingClassifier.Classify(analysis.Tags, analysis.Ratings);
                     }
                     catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
                         or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or ArgumentException or OutOfMemoryException)
@@ -261,14 +280,11 @@ public sealed partial class ShellViewModel
                     done++;
                     var waitingAt = done; // v0.53.3: 保存を待っている間は、待っていると出す（「1 / 1」のまま止まって見えていた）
                     if (pending.Count >= AiTagBatch)
-                    {
-                        added += SaveAiTags(pending, cancel, () => report.Report((waitingAt, true)));
-                        pending.Clear();
-                    }
+                        added += Save(() => report.Report((waitingAt, true)));
                     report.Report((done, false));
                 }
                 if (pending.Count > 0)
-                    added += SaveAiTags(pending, cancel, () => report.Report((done, true)));
+                    added += Save(() => report.Report((done, true)));
                 return (done, added, failed);
             });
         }
@@ -293,18 +309,31 @@ public sealed partial class ShellViewModel
         var failedText = failed > 0 ? $"・読めない画像 {failed:N0} 件（{firstFailure}）" : "";
         var skippedText = skipped > 0 ? $"・付け済みの {skipped:N0} 件は飛ばしました" : "";
         StatusText = error is not null ? $"AI のモデルを読めませんでした: {error}"
-            : saveError is not null ? $"AI のタグを途中で保存できませんでした: {saveError}（それまでに付けたタグは残っています）"
-            : (automatic ? $"登録した {works.Count:N0} 件に " : "") + $"AI のタグを {added:N0} 件付けました{failedText}{skippedText}{stopped}";
+            : saveError is not null ? $"AI のタグを途中で保存できませんでした: {saveError}（それまでに付けたタグと年齢区分は残っています）"
+            : (automatic ? $"登録した {works.Count:N0} 件に " : "") + $"AI のタグを {added:N0} 件付け{RatingsText(works, savedRatings)}{failedText}{skippedText}{stopped}";
         await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
+    }
+
+    /// <summary>「、年齢区分を 5 件決めました（R18 1・一般 4）」。決めた作品がなければ「ました」だけ。手で決めた区分の作品は数を添える（そちらを使う）。</summary>
+    private static string RatingsText(IReadOnlyList<WorkSummary> works, IReadOnlyDictionary<string, AgeRating> ratings)
+    {
+        if (ratings.Count == 0)
+            return "ました";
+        var counts = string.Join("・", new[] { AgeRating.R18, AgeRating.R15, AgeRating.General }
+            .Select(r => (Rating: r, Count: ratings.Values.Count(v => v == r))).Where(c => c.Count > 0)
+            .Select(c => $"{AgeLabels.For(c.Rating)} {c.Count:N0}"));
+        var manual = works.Count(w => w.AgeRatingIsManual && ratings.ContainsKey(w.Id));
+        return $"、年齢区分を {ratings.Count:N0} 件決めました（{counts}" + (manual > 0 ? $"。手で決めた区分のある {manual:N0} 件は、そちらを使います）" : "）");
     }
 
     private bool CanTagWithAi(WorkRow? row) => !IsAiTagging;
 
     /// <summary>
-    /// 付けたタグを保存する。DB が使用中（走査の書き込み中など）なら、空くまで 1 秒ずつ待ってやりなおす（v0.53.2: 起動時の走査し直しと
+    /// 付けたタグと決めた年齢区分を保存する。DB が使用中（走査の書き込み中など）なら、空くまで 1 秒ずつ待ってやりなおす（v0.53.2: 起動時の走査し直しと
     /// 重なると「database is locked」でアプリが落ちていた）。待ちきれない・止めたときは SqliteException のまま返す。
     /// </summary>
-    private int SaveAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tags, CancellationToken cancel, Action? waiting = null)
+    private int SaveAiTags(IReadOnlyDictionary<string, IReadOnlyList<(string Name, double Score)>> tags, IReadOnlyDictionary<string, AgeRating> ratings,
+        CancellationToken cancel, Action? waiting = null)
     {
         var deadline = DateTime.UtcNow + AiSaveWaitLimit;
         // SQLite は使用中だと中で最大 30 秒ほど待ってから例外にするので、2 秒を超えたら待っていると出す（v0.53.3）
@@ -313,7 +342,7 @@ public sealed partial class ShellViewModel
         {
             try
             {
-                return _library.ApplyAiTags(tags);
+                return _library.ApplyAiTags(tags, ratings);
             }
             catch (Microsoft.Data.Sqlite.SqliteException ex) when (IsDatabaseBusy(ex) && DateTime.UtcNow < deadline
                 && Notify(waiting) && !cancel.WaitHandle.WaitOne(TimeSpan.FromSeconds(1)))
@@ -332,16 +361,16 @@ public sealed partial class ShellViewModel
     private static bool IsDatabaseBusy(Microsoft.Data.Sqlite.SqliteException ex) => ex.SqliteErrorCode is 5 or 6;
 
     /// <summary>
-    /// 1 作品を読む。画像・写真はそのファイルを、マンガは表紙（サムネイルと同じ作り方）を一時ファイルにして読み、すぐ消す。
+    /// 1 作品を読む（タグと、モデルの年齢区分のタグ）。画像・写真はそのファイルを、マンガは表紙（サムネイルと同じ作り方）を一時ファイルにして読み、すぐ消す。
     /// SourcePath はルートからの相対パスなので、ルートの今のパスと合わせて読む（v0.53.1）。
     /// ルートがつながっていない・表紙を作れないときは IOException（「読めない画像」に数える）。
     /// </summary>
-    private IReadOnlyList<AiTagScore> TagOne(IImageTagger tagger, WorkSummary work, string? rootPath)
+    private AiImageAnalysis AnalyzeOne(IImageTagger tagger, WorkSummary work, string? rootPath)
     {
         if (rootPath is null)
             throw new IOException("ルートがつながっていません");
         if (work.Kind != MediaKind.Manga)
-            return tagger.Tag(Path.Combine(rootPath, work.SourcePath));
+            return tagger.Analyze(Path.Combine(rootPath, work.SourcePath));
         if (_thumbnails is null)
             throw new IOException("マンガの表紙を読めません");
         var cover = _thumbnails.RenderCover(work, rootPath, AiCoverWidth)
@@ -355,7 +384,7 @@ public sealed partial class ShellViewModel
             encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(cover));
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
                 encoder.Save(stream);
-            return tagger.Tag(temp);
+            return tagger.Analyze(temp);
         }
         finally
         {
@@ -366,27 +395,37 @@ public sealed partial class ShellViewModel
     [RelayCommand(CanExecute = nameof(IsAiTagging))]
     private void CancelAiTagging() => _aiTagCancel?.Cancel();
 
-    /// <summary>右クリックの「AI のタグを外す」（選んだ作品の、AI が足したタグをまとめて外す）。もう一度 AI で付ければ付く。</summary>
+    /// <summary>
+    /// 右クリックの「AI のタグと年齢区分を外す」（選んだ作品の、AI が足したタグと AI が決めた年齢区分をまとめて外す。2026-11-21 から年齢区分も）。
+    /// もう一度 AI で付ければ付く。
+    /// </summary>
     [RelayCommand]
     private async Task RemoveAiTagsAsync(WorkRow? row)
     {
-        var ids = TargetsOf(row).Where(t => t.Work.HasAiTags).Select(t => t.Work.Id).ToHashSet();
-        if (ids.Count == 0)
+        var works = TargetsOf(row).Select(t => t.Work).Where(HasAiResult).ToList();
+        if (works.Count == 0)
             return;
+        var ids = works.Select(w => w.Id).ToHashSet();
+        var unrated = works.Count(w => w.AiAgeRating is not null);
         var removed = await Task.Run(() => _library.RemoveAiTags(ids));
-        StatusText = $"AI のタグを {removed:N0} 件外しました";
+        StatusText = $"AI のタグを {removed:N0} 件外しました" + UnratedText(unrated);
         await RefreshWorksAsync(ids);
     }
 
-    /// <summary>設定の「AI のタグをすべて外す」（すべての作品。確かめてから）。</summary>
+    private static string UnratedText(int count) => count > 0 ? $"・AI が決めた年齢区分を {count:N0} 件外しました" : "";
+
+    /// <summary>設定の「AI のタグと年齢区分をすべて外す」（すべての作品。確かめてから）。</summary>
     [RelayCommand]
     private async Task RemoveAllAiTagsAsync()
     {
-        if (!_dialogs.Confirm("AI のタグをすべて外す", "すべての作品から、AI が付けたタグを外します。ファイルには触れません。",
-                ["自分で付けたタグ・自動のタグはそのままです（AI と同じ名前のタグを前から付けていた作品も、そのまま残します）。", "もう一度「AI でタグを付ける」を選べば、また付けます。"], "すべて外す"))
+        if (!_dialogs.Confirm("AI のタグと年齢区分をすべて外す", "すべての作品から、AI が付けたタグと、AI が決めた年齢区分を外します。ファイルには触れません。",
+                ["自分で付けたタグ・自動のタグ・手で決めた年齢区分はそのままです（AI と同じ名前のタグを前から付けていた作品も、そのまま残します）。",
+                 "AI が決めた年齢区分を外した作品は、フォルダーの既定の年齢区分に戻ります。",
+                 "もう一度「AI でタグを付ける」を選べば、また付けます。"], "すべて外す"))
             return;
+        var unrated = _allWorks.Count(w => w.AiAgeRating is not null);
         var removed = await Task.Run(() => _library.RemoveAiTags());
-        StatusText = removed > 0 ? $"AI のタグを {removed:N0} 件外しました" : "AI のタグは付いていませんでした";
+        StatusText = removed > 0 || unrated > 0 ? $"AI のタグを {removed:N0} 件外しました" + UnratedText(unrated) : "AI のタグは付いていませんでした";
         await ReloadAsync();
     }
 

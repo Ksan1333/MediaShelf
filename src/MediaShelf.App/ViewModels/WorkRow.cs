@@ -420,10 +420,14 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     public bool HasState => StateLabel.Length > 0;
 
-    /// <summary>実際に使う年齢区分（作品の値、なければフォルダーの既定）。フォルダーから受け継いだ値には印を付ける。</summary>
-    public override string AgeLabel => IsDiskFile && Work.Policy.AgeRating == AgeRating.Unrated ? "" : Work.AgeRatingIsManual || Work.Policy.AgeRating == AgeRating.Unrated
-        ? AgeLabels.For(Work.EffectiveAgeRating)
-        : AgeLabels.For(Work.EffectiveAgeRating) + "（フォルダー）";
+    /// <summary>
+    /// 実際に使う年齢区分（作品に手で決めた値 → AI が決めた値 → フォルダーの既定）。AI が決めた値・フォルダーから受け継いだ値には印を付ける（AI は 2026-11-21 から）。
+    /// </summary>
+    public override string AgeLabel =>
+        Work.AgeRatingIsManual ? AgeLabels.For(Work.AgeRating)
+        : Work.AiAgeRating is { } ai ? AgeLabels.For(ai) + "（AI）"
+        : Work.Policy.AgeRating == AgeRating.Unrated ? IsDiskFile ? "" : AgeLabels.For(AgeRating.Unrated)
+        : AgeLabels.For(Work.Policy.AgeRating) + "（フォルダー）";
 
     /// <summary>保管フォルダーの作品は、名前の変更・削除をしない。</summary>
     public bool CanEditFiles => !Work.IsKept;
@@ -442,7 +446,10 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool IsAgeGeneral => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.General;
     public bool IsAgeR15 => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.R15;
     public bool IsAgeR18 => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.R18;
-    public string InheritedAgeText => $"フォルダーに従う（{AgeLabels.For(Work.Policy.AgeRating)}）";
+    /// <summary>手で決めた区分をやめる項目。AI が区分を決めていればそれを、なければフォルダーの既定を使う（2026-11-21 から AI が先）。</summary>
+    public string InheritedAgeText => Work.AiAgeRating is { } ai
+        ? $"AI の判定に従う（{AgeLabels.For(ai)}）"
+        : $"フォルダーに従う（{AgeLabels.For(Work.Policy.AgeRating)}）";
 
     /// <summary>年齢区分によるぼかし（§5.9）。設定に合わせて一覧側が切り替える。</summary>
     [ObservableProperty]

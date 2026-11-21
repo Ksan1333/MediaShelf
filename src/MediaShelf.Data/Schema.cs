@@ -594,6 +594,12 @@ internal static class Schema
         """
         ALTER TABLE mirror_pairs ADD COLUMN excludes TEXT NOT NULL DEFAULT '';
         """,
+
+        // v36（2026-11-21 ユーザー希望「AI分析でSFWかR-15かR-18か自動でタグ付けして保存するようにしてほしい」）: AI が画像から決めた年齢区分
+        // （general・r15・r18。まだ AI で読んでいなければ NULL）。手で決めた区分（age_rating ＋ field_locks）には負け、フォルダーの既定には勝つ
+        """
+        ALTER TABLE works ADD COLUMN ai_age_rating TEXT;
+        """,
     ];
 
 }

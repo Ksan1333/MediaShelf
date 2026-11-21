@@ -228,6 +228,7 @@ public sealed class PartialRefreshTests : IDisposable
             ModifiedAt = at,
             ReviewedAt = at,
             PlayTime = TimeSpan.FromMinutes(1),
+            AiAgeRating = AgeRating.R15, // 2026-11-21
         };
         Assert.True(ShellViewModel.SameContent(work, work with { Tags = [.. work.Tags], Facts = [.. work.Facts] }));
 
@@ -248,7 +249,7 @@ public sealed class PartialRefreshTests : IDisposable
         int i => i + 1,
         DateTime d => d.AddSeconds(1),
         TimeSpan t => t + TimeSpan.FromSeconds(1),
-        Enum e => Enum.GetValues(type).Cast<object>().First(v => !v.Equals(e)),
+        Enum e => Enum.GetValues(Nullable.GetUnderlyingType(type) ?? type).Cast<object>().First(v => !v.Equals(e)), // AgeRating? なども
         IReadOnlyList<string> list => list.Append("x").ToList(),
         IReadOnlyList<NameFact> facts => facts.Append(new NameFact("x", "y", "z")).ToList(),
         FolderPolicy policy => policy with { AgeRating = policy.AgeRating == AgeRating.R18 ? AgeRating.General : AgeRating.R18 },

@@ -82,7 +82,7 @@ public sealed record WorkSummary(
     /// <summary>ユーザーが付けたタグ（名前順）。名前から読み取ったタグ候補は Facts の tag にある。</summary>
     public IReadOnlyList<string> Tags { get; init; } = [];
 
-    /// <summary>AI が足したタグが付いているか（v0.68.0。右クリックの「AI のタグを外す」を出すのに使う）。</summary>
+    /// <summary>AI が足したタグが付いているか（v0.68.0。右クリックの「AI のタグと年齢区分を外す」を出すのに使う）。</summary>
     public bool HasAiTags { get; init; }
 
     /// <summary>名前から読み取ったタグ候補のうち、まだ付けていないもの。</summary>
@@ -96,14 +96,20 @@ public sealed record WorkSummary(
     /// <summary>作品のファイルの最新の更新日時（並べ替えの「更新日」）。ファイルの記録がなければ null。</summary>
     public DateTime? ModifiedAt { get; init; }
 
-    /// <summary>作品に直接付けた年齢区分か（false なら AgeRating は使わず、フォルダーの既定を受け継ぐ）。</summary>
+    /// <summary>作品に直接付けた年齢区分か（false なら AgeRating は使わず、AI が決めた区分かフォルダーの既定を使う）。</summary>
     public bool AgeRatingIsManual { get; init; }
+
+    /// <summary>
+    /// AI が画像から決めた年齢区分（2026-11-21。一般・R15・R18。まだ AI で読んでいなければ null）。
+    /// 手で決めた区分には負け、フォルダーの既定には勝つ（同日のユーザー決定「AI を優先する」）。
+    /// </summary>
+    public AgeRating? AiAgeRating { get; init; }
 
     /// <summary>フォルダー設定を受け継いだ結果（§5.1）。一覧を読むときに LibraryService が付ける。</summary>
     public FolderPolicy Policy { get; init; } = FolderPolicy.Default;
 
-    /// <summary>実際に使う年齢区分。作品に直接付けた値がフォルダーの既定より優先される（§5.9）。</summary>
-    public AgeRating EffectiveAgeRating => AgeRatingIsManual ? AgeRating : Policy.AgeRating;
+    /// <summary>実際に使う年齢区分。作品に直接付けた値 → AI が決めた値 → フォルダーの既定の順に使う（§5.9。AI は 2026-11-21 から）。</summary>
+    public AgeRating EffectiveAgeRating => AgeRatingIsManual ? AgeRating : AiAgeRating ?? Policy.AgeRating;
 
     /// <summary>保管フォルダーの作品（名前の変更・削除をしない）。</summary>
     public bool IsKept => Policy.Handling == FolderHandling.Keep;

@@ -24,7 +24,8 @@ public sealed class ExcludedRow(ExcludedWork excluded, string rootName)
 // 「ライブラリから解除」（ファイルは残す）。v0.79.0 で計画の行の作者の入力はなくした（年齢区分は v0.79.0 で外し、v0.80.0 でユーザー希望により戻した）。
 public sealed partial class ShellViewModel
 {
-    private static readonly string[] AgeOptions = ["フォルダーに従う", "未分類", "一般", "R15", "R18"];
+    // 2026-11-21: 手で決めない項目は、AI が決めた区分（なければフォルダーの既定）を使うので「AI・フォルダーに従う」
+    private static readonly string[] AgeOptions = ["AI・フォルダーに従う", "未分類", "一般", "R15", "R18"];
     private static readonly string?[] AgeValues = ["inherit", "unrated", "general", "r15", "r18"];
 
     /// <summary>受信箱: 選んだ作品を右に大きく出す（1 件ずつ確認する表示）。</summary>
@@ -68,7 +69,8 @@ public sealed partial class ShellViewModel
         var first = targets[0].Work;
         var current = !first.AgeRatingIsManual ? AgeOptions[0] : AgeLabels.For(first.AgeRating);
         var label = targets.Count > 1 ? $"{targets.Count:N0} 件" : $"「{targets[0].Title}」";
-        var choice = _dialogs.Choose($"{label}の年齢区分", "選んだ年齢区分は再走査でも消えません。「フォルダーに従う」で、フォルダーの既定に戻します。",
+        var choice = _dialogs.Choose($"{label}の年齢区分",
+            "選んだ年齢区分は再走査でも消えません。「AI・フォルダーに従う」で手で決めた区分をやめ、AI が決めた区分（なければフォルダーの既定）に戻します。",
             AgeOptions, AgeOptions.Contains(current) ? current : AgeOptions[0], "決定");
         if (choice is null)
             return;

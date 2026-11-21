@@ -178,7 +178,7 @@ public sealed class CleanupTests : IDisposable
         Assert.Equal(AgeRating.R18, work.AgeRating);
         Assert.True(work.AgeRatingIsManual);
 
-        dialogs.Choice = "フォルダーに従う";
+        dialogs.Choice = "AI・フォルダーに従う"; // 2026-11-21: AI が決めた区分（なければフォルダーの既定）に戻す
         await shell.ChooseAgeRatingCommand.ExecuteAsync(null);
         Assert.False(_library.ListWorks().Single(w => w.Id == row.Work.Id).AgeRatingIsManual);
     }

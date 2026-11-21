@@ -221,6 +221,17 @@ public static class SnapshotScenario
                         .Select((w, i) => (w.Id, Tags: (IReadOnlyList<(string, double)>)[.. sample.Skip(i % 2).Take(4).Select(s => (names.TagFor(s.Name), s.Score))]))
                         .ToDictionary(p => p.Id, p => p.Tags));
                 }
+                // AI の年齢区分の見本（2026-11-21）: 60_picture の既定を R18 にし、画像に AI が決めた区分を付ける（1 件は手で R15 に決めてある）
+                if (options.Dialog == "ai-age")
+                {
+                    library.SetFolderSetting(new FolderSetting(added.Root.Id, "60_picture", null, AgeRating.R18));
+                    var rated = library.ListWorks().Where(w => ShellViewModel.IsAiTagTarget(w) && w.Kind != MediaKind.Manga).ToList();
+                    AgeRating[] decided = [AgeRating.General, AgeRating.R18, AgeRating.R15, AgeRating.General];
+                    library.ApplyAiTags(rated.ToDictionary(w => w.Id, _ => (IReadOnlyList<(string, double)>)[]),
+                        rated.Select((w, i) => (w.Id, Rating: decided[i % decided.Length])).ToDictionary(p => p.Id, p => p.Rating));
+                    if (rated.Skip(3).FirstOrDefault() is { } manual)
+                        library.SetWorkAgeRating(manual, AgeRating.R15);
+                }
                 // ホームの見本（v0.57.0）: 途中まで観た動画・読んだマンガ・聴いた音声
                 if (options.Page == "ホーム")
                 {
@@ -410,6 +421,9 @@ public static class SnapshotScenario
                     MaskMirrorPaths(shell);
                 }
             }
+            if (options.Dialog == "ai-age"
+                && shell.Works.FirstOrDefault(w => w.Work.AiAgeRating == AgeRating.General && !w.Work.AgeRatingIsManual) is { } aiRated)
+                shell.SelectedItem = aiRated; // 右の欄の年齢区分に「一般（AI）」
             if (options.History)
             {
                 // 名前を変えた作品を選ぶ（v0.70.0 から前の名前は画面に出さない）

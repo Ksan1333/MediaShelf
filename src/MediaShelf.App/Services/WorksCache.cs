@@ -18,7 +18,8 @@ public static class WorksCache
 
     // 形式か並び（CatalogStore.WorkOrder）を変えたら上げる（古いキャッシュは読まずに DB から読む）。
     // 2: 2026-11-20 並びをエクスプローラーと同じにした（前の並びのキャッシュを出すと、差分で入れる位置の二分探索が合わない）
-    private const int Version = 2;
+    // 3: 2026-11-21 AI が決めた年齢区分（AiAgeRating）を足した
+    private const int Version = 3;
     private static ReadOnlySpan<byte> Magic => "MSWC"u8;
 
     /// <summary>作品の一覧をバイト列にする（同じ一覧なら同じバイト列。DB と同じかを比べるのにも使う）。</summary>
@@ -51,6 +52,7 @@ public static class WorksCache
                 w.Write((byte)work.Kind);
                 w.Write7BitEncodedInt(Ref(work.Title));
                 w.Write((byte)work.AgeRating);
+                w.Write((byte)(work.AiAgeRating is { } ai ? (int)ai + 1 : 0)); // 0 は AI で読んでいない
                 w.Write7BitEncodedInt(Ref(work.Reason));
                 w.Write((byte)work.Availability);
                 w.Write(work.SizeBytes);
@@ -129,6 +131,7 @@ public static class WorksCache
                 var kind = (MediaKind)r.ReadByte();
                 var title = Required();
                 var ageRating = (AgeRating)r.ReadByte();
+                var aiAgeRating = r.ReadByte() is var ai and > 0 ? (AgeRating?)(ai - 1) : null;
                 var reason = Text();
                 var availability = (Availability)r.ReadByte();
                 var size = r.ReadInt64();
@@ -156,6 +159,7 @@ public static class WorksCache
                     IsFavorite = (flags & 2) != 0,
                     HasAiTags = (flags & 4) != 0,
                     AgeRatingIsManual = (flags & 8) != 0,
+                    AiAgeRating = aiAgeRating,
                     CreatedAt = created,
                     ModifiedAt = modified,
                     ReviewedAt = reviewed,

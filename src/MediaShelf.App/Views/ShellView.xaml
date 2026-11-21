@@ -161,7 +161,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D2;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="AI のタグを外す" CommandParameter="{Binding}"
+                <MenuItem Header="AI のタグと年齢区分を外す" CommandParameter="{Binding}"
                           Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -224,7 +224,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="AI のタグを外す"
+                <MenuItem Header="AI のタグと年齢区分を外す"
                           Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -531,7 +531,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="AI のタグを外す"
+                <MenuItem Header="AI のタグと年齢区分を外す"
                           Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -2893,10 +2893,10 @@
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="画像・ドキュメントを右クリック →「AI でタグを付ける」。読み取りはこの PC の中だけで、画像は外へ送りません。" />
+                                       Text="画像・ドキュメントを右クリック →「AI でタグを付ける」。タグと一緒に年齢区分（一般・R15・R18）も決めます（手で決めた区分がいちばん先で、フォルダーの既定より AI が先）。読み取りはこの PC の中だけで、画像は外へ送りません。" />
                             <!-- v0.79.0（2026-11-06 ユーザー希望「登録するときに自動でAIを走らせて付ける。設定でONOFF」） -->
                             <CheckBox Margin="0,12,0,0" IsChecked="{Binding AiTagWhenRegistered}"
-                                      Content="登録したとき（走査で新しく見つけたとき）に、画像・ドキュメントへ自動で AI のタグを付ける" />
+                                      Content="登録したとき（走査で新しく見つけたとき）に、画像・ドキュメントへ自動で AI のタグと年齢区分を付ける" />
                             <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Text="モデルを入れたときだけ、裏で 1 件ずつ付けます。" />
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <TextBlock Text="モデル" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
@@ -2913,7 +2913,7 @@
                                         Visibility="{Binding IsInstallingAiModel, Converter={StaticResource BoolToVisibility}}" />
                                 <Button Style="{StaticResource GhostButton}" Content="モデルの場所を開く" Command="{Binding OpenAiModelFolderCommand}"
                                         Visibility="{Binding IsAiModelInstalled, Converter={StaticResource BoolToVisibility}}" />
-                                <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content="AI のタグをすべて外す" Command="{Binding RemoveAllAiTagsCommand}" />
+                                <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content="AI のタグと年齢区分をすべて外す" Command="{Binding RemoveAllAiTagsCommand}" />
                             </StackPanel>
                             <TextBlock Margin="90,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
                                        Text="Hugging Face の SmilingWolf/wd-vit-tagger-v3（Apache-2.0）を、押したときだけ取ってきます。" />
