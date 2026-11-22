@@ -597,7 +597,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var delete = Command(connection, transaction, """
             DELETE FROM works
             WHERE id = $id
-              AND favorite = 0
+              AND favorite = 0 AND rating = 0 AND color_label IS NULL
               AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
@@ -617,7 +617,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var delete = Command(connection, transaction, """
             DELETE FROM works
             WHERE id = $id
-              AND favorite = 0
+              AND favorite = 0 AND rating = 0 AND color_label IS NULL
               AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
@@ -663,8 +663,12 @@ public sealed class CatalogStore(CatalogDatabase database)
                 SELECT p.new_id, a.tag_key, a.score, a.added, a.created_at FROM carry_pairs p JOIN ai_tags a ON a.work_id = p.old_id;
             UPDATE works SET favorite = 1
                 WHERE id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.favorite = 1);
+            UPDATE works SET rating = (SELECT MAX(o.rating) FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE p.new_id = works.id)
+                WHERE rating = 0 AND id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.rating > 0);
+            UPDATE works SET color_label = (SELECT o.color_label FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE p.new_id = works.id AND o.color_label IS NOT NULL LIMIT 1)
+                WHERE color_label IS NULL AND id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.color_label IS NOT NULL);
             DELETE FROM work_tags WHERE work_id IN (SELECT old_id FROM carry_pairs);
-            UPDATE works SET favorite = 0 WHERE id IN (SELECT old_id FROM carry_pairs);
+            UPDATE works SET favorite = 0, rating = 0, color_label = NULL WHERE id IN (SELECT old_id FROM carry_pairs);
             DELETE FROM carry_pairs;
             """);
         carry.Parameters.AddWithValue("$scan", scanId);
@@ -970,6 +974,29 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$ms", (long)Math.Max(0, played.TotalMilliseconds));
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
         command.ExecuteNonQuery();
+    }
+
+    /// <summary>★評価を付ける（2026-11-22。0 で外す）。</summary>
+    public void SetRating(IReadOnlyCollection<string> workIds, int rating) =>
+        UpdateWorks(workIds, "UPDATE works SET rating = $value WHERE id = $id;", Math.Clamp(rating, 0, 5));
+
+    /// <summary>色ラベルを付ける（2026-11-22。None で外す）。</summary>
+    public void SetColorLabel(IReadOnlyCollection<string> workIds, ColorLabel label) =>
+        UpdateWorks(workIds, "UPDATE works SET color_label = $value WHERE id = $id;", label == ColorLabel.None ? DBNull.Value : EnumText.ToText(label));
+
+    private void UpdateWorks(IReadOnlyCollection<string> workIds, string sql, object value)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, sql);
+        command.Parameters.AddWithValue("$value", value);
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        foreach (var id in workIds)
+        {
+            pId.Value = id;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
     }
 
     public void SetFavorite(IReadOnlyCollection<string> workIds, bool favorite)
@@ -2517,7 +2544,9 @@ public sealed class CatalogStore(CatalogDatabase database)
                    w.main_ext,
                    EXISTS (SELECT 1 FROM ai_tags a JOIN tags t ON t.name_key = a.tag_key JOIN work_tags wt ON wt.tag_id = t.id AND wt.work_id = a.work_id
                            WHERE a.work_id = w.id AND a.added = 1),
-                   w.ai_age_rating
+                   w.ai_age_rating,
+                   w.rating,
+                   w.color_label
             FROM {WorksSource(idsJson)} JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1 AND w.rowid >= $from AND w.rowid < $to AND ($missing = 1 OR w.availability <> 'missing');
             """);
@@ -2556,6 +2585,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                 MainExtension = reader.IsDBNull(21) ? null : reader.GetString(21),
                 HasAiTags = reader.GetInt64(22) != 0,
                 AiAgeRating = reader.IsDBNull(23) ? null : EnumText.Parse<AgeRating>(reader.GetString(23)),
+                Rating = (int)reader.GetInt64(24),
+                ColorLabel = reader.IsDBNull(25) ? ColorLabel.None : EnumText.Parse<ColorLabel>(reader.GetString(25)),
             }));
         }
         return rawWorks;

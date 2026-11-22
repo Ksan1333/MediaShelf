@@ -215,6 +215,11 @@ public static class SnapshotScenario
                         throw new InvalidOperationException(historyError);
                 }
                 library.SetFavorite(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録") || w.Title.Contains("架空の音声作品") || w.Title.Contains("旅行記")).ToList(), true);
+                // ★評価・色ラベルの見本（2026-11-22）
+                library.SetRating(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録")).ToList(), 5);
+                library.SetRating(library.ListWorks().Where(w => w.Title.Contains("旅行記")).ToList(), 3);
+                library.SetColorLabel(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録")).ToList(), ColorLabel.Red);
+                library.SetColorLabel(library.ListWorks().Where(w => w.Title.Contains("架空の音声作品")).ToList(), ColorLabel.Blue);
                 // 自動のタグの見本（v0.40.0）: タグの管理画面だけ
                 var tagPage = options.Page is { } p && (p == ShellViewModel.TagsLabel || p.StartsWith(ShellViewModel.TagViewPrefix, StringComparison.Ordinal));
                 if (tagPage)

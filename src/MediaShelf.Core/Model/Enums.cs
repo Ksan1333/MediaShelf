@@ -31,6 +31,19 @@ public enum AgeRating
     R18,
 }
 
+/// <summary>作品の色ラベル（2026-11-22 ユーザー希望「★評価・色ラベル」。None は付けていない）。</summary>
+public enum ColorLabel
+{
+    None,
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Gray,
+}
+
 /// <summary>作品・ファイルの所在。オフライン（ドライブ未接続）はルート単位で判定する。</summary>
 public enum Availability
 {

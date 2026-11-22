@@ -620,6 +620,12 @@ internal static class Schema
         ) WITHOUT ROWID;
         CREATE INDEX ix_file_ai_results_parent ON file_ai_results (volume_guid, parent_key);
         """,
+
+        // v38（2026-11-22 ユーザー希望「★評価・色ラベル」）: 作品の★評価（0 は付けていない、1〜5）と色ラベル（red・orange・yellow・green・blue・purple・gray。付けていなければ NULL）
+        """
+        ALTER TABLE works ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE works ADD COLUMN color_label TEXT;
+        """,
     ];
 
 }

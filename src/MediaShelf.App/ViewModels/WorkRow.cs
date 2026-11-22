@@ -26,6 +26,12 @@ public abstract partial class GalleryItem : ObservableObject
     public virtual string AgeLabel => "";
     public virtual string HandlingLabel => "";
     public virtual string FavoriteMark => "";
+
+    /// <summary>リストの「評価」列（★の数。2026-11-22）。</summary>
+    public virtual string RatingText => "";
+
+    /// <summary>リストの「ラベル」列（色ラベルの名前。2026-11-22）。</summary>
+    public virtual string ColorLabelText => "";
     public virtual string TagsText => "";
 
     [ObservableProperty]
@@ -358,6 +364,25 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     private HashSet<string>? _tagKeys;
 
     public bool IsFavorite => Work.IsFavorite;
+
+    // ---- ★評価・色ラベル（2026-11-22 ユーザー希望「★評価・色ラベル」）----
+    public int Rating => Work.Rating;
+    public bool HasRating => Work.Rating > 0;
+
+    /// <summary>カードの左下の札（「★3」）。</summary>
+    public string RatingBadge => Work.Rating > 0 ? $"★{Work.Rating}" : "";
+
+    public override string RatingText => Work.Rating > 0 ? new string('★', Work.Rating) + new string('☆', 5 - Work.Rating) : "";
+
+    /// <summary>右クリックの評価のチェック（"0"〜"5"）。</summary>
+    public string RatingKey => Work.Rating.ToString(CultureInfo.InvariantCulture);
+
+    public ColorLabel ColorLabel => Work.ColorLabel;
+    public bool HasColorLabel => Work.ColorLabel != ColorLabel.None;
+    public override string ColorLabelText => HasColorLabel ? Views.ColorLabelVisuals.NameOf(Work.ColorLabel) : "";
+
+    /// <summary>右クリックの色ラベルのチェック（"none"・"red" など）。</summary>
+    public string ColorLabelKey => EnumText.ToText(Work.ColorLabel);
     public override string FavoriteMark => Work.IsFavorite ? "★" : "";
     public string FavoriteMenuText => Work.IsFavorite ? "お気に入りから外す" : "お気に入りに追加";
 

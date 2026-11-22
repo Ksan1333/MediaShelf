@@ -1044,6 +1044,12 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     // ---- お気に入り・タグ（§5.3） ----
 
+    /// <summary>★評価（2026-11-22。0 で外す）。</summary>
+    public void SetRating(IReadOnlyCollection<WorkSummary> works, int rating) => store.SetRating(works.Select(w => w.Id).ToList(), rating);
+
+    /// <summary>色ラベル（2026-11-22。None で外す）。</summary>
+    public void SetColorLabel(IReadOnlyCollection<WorkSummary> works, ColorLabel label) => store.SetColorLabel(works.Select(w => w.Id).ToList(), label);
+
     public void SetFavorite(IReadOnlyCollection<WorkSummary> works, bool favorite) =>
         store.SetFavorite(works.Select(w => w.Id).ToList(), favorite);
 

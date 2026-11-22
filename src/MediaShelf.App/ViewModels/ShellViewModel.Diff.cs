@@ -313,6 +313,7 @@ public sealed partial class ShellViewModel
         SortBy.Modified => row.Work.ModifiedAt ?? row.Work.CreatedAt,
         SortBy.Size => row.Work.SizeBytes,
         SortBy.Kind => row.Kind,
+        SortBy.Rating => row.Work.Rating,
         _ => null,
     };
 
@@ -352,6 +353,7 @@ public sealed partial class ShellViewModel
             SortBy.Modified => By(r => r.Work.ModifiedAt ?? r.Work.CreatedAt),
             SortBy.Size => By(r => r.Work.SizeBytes),
             SortBy.Kind => By(r => Array.IndexOf(KindOrder, r.Kind)),
+            SortBy.Rating => By(r => r.Work.Rating),
             _ => desc ? Comparer<WorkRow>.Create((a, b) => Name(b, a)) : Comparer<WorkRow>.Create(Name),
         };
     }

@@ -10,7 +10,7 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     /// <summary>作品そのものの絞り込み（お気に入り・年齢区分・メディア）をしているか（タグ・検索は含めない）。</summary>
-    public bool HasWorkFilter => FavoritesOnly || IsAgeFiltered || HasMediaFilter;
+    public bool HasWorkFilter => FavoritesOnly || IsAgeFiltered || HasMediaFilter || IsRatingFiltered;
 
     /// <summary>絞り込みに合う作品だけで数えたタグ（絞り込んでいなければ・数えている途中なら null）。</summary>
     private IReadOnlyList<TagItem>? _filteredTagItems;
@@ -29,12 +29,15 @@ public sealed partial class ShellViewModel
     private Func<WorkSummary, bool> MakeWorkFilter()
     {
         var favoritesOnly = FavoritesOnly;
+        var (minRating, colors) = (MinRating, _colorFilter.Count == 0 ? null : _colorFilter.ToHashSet());
         var media = MediaFilters.Where(m => m.IsChecked).Select(m => m.Contains).ToList();
         var (general, r15, r18, unrated) = (ShowGeneral, ShowR15, ShowR18, ShowUnrated);
         return work =>
         {
             if (favoritesOnly && !work.IsFavorite)
                 return false;
+            if (work.Rating < minRating || (colors is not null && !colors.Contains(work.ColorLabel)))
+                return false; // 2026-11-22: ★評価・色ラベル
             if (media.Count > 0 && !media.Exists(contains => contains(work)))
                 return false;
             return work.EffectiveAgeRating switch

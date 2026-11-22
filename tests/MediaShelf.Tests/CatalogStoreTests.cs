@@ -117,6 +117,36 @@ public sealed class CatalogStoreTests : IDisposable
         Assert.Equal(Availability.Online, works["作品"].Availability);
     }
 
+    /// <summary>★評価・色ラベル（2026-11-22）: 読み書きでき、作品がまとまっても引き継ぎ、付けた作品は見つからなくても消さない。</summary>
+    [Fact]
+    public void RatingAndColorLabel_AreStored_CarriedOver_AndKept()
+    {
+        _store.ApplyScan(_rootId, [Video(@"作品\data\a.mp4"), Video(@"作品\data\b.mp4"), Video(@"単体.mp4")], [], DateTime.UtcNow);
+        var old = _store.ListWorks().ToDictionary(w => w.SourcePath);
+        _store.SetRating([old[@"作品\data\a.mp4"].Id], 2);
+        _store.SetRating([old[@"作品\data\b.mp4"].Id], 4);
+        _store.SetColorLabel([old[@"作品\data\b.mp4"].Id], ColorLabel.Green);
+        _store.SetRating([old["単体.mp4"].Id], 9); // 5 までにそろえる
+        _store.SetColorLabel([old["単体.mp4"].Id], ColorLabel.Purple);
+        Assert.Equal(5, _store.ListWorks().Single(w => w.SourcePath == "単体.mp4").Rating);
+        Assert.Equal(ColorLabel.Purple, _store.ListWorks().Single(w => w.SourcePath == "単体.mp4").ColorLabel);
+
+        var folder = new WorkCandidate("作品", WorkUnit.Folder, MediaKind.Video, "作品", "フォルダー", false,
+            [.. new[] { "a", "b" }.Select((n, i) => new CandidateAsset($@"作品\data\{n}.mp4", 100, DateTime.UtcNow, AssetRole.Video, i))]);
+        _store.ApplyScan(_rootId, [folder], [], DateTime.UtcNow); // 単体.mp4 は見つからなくなる
+
+        var works = _store.ListWorks().ToDictionary(w => w.SourcePath);
+        Assert.False(works.ContainsKey(@"作品\data\a.mp4"));
+        Assert.Equal(4, works["作品"].Rating); // 高いほう
+        Assert.Equal(ColorLabel.Green, works["作品"].ColorLabel);
+        Assert.Equal(Availability.Missing, works["単体.mp4"].Availability); // 評価を付けた作品は消さない
+
+        _store.SetColorLabel([works["作品"].Id], ColorLabel.None);
+        _store.SetRating([works["作品"].Id], 0);
+        var cleared = _store.ListWorks().Single(w => w.SourcePath == "作品");
+        Assert.Equal((0, ColorLabel.None), (cleared.Rating, cleared.ColorLabel));
+    }
+
     private static WorkCandidate Bundle(string path, WorkUnit unit, params string[] files) =>
         new(path, unit, MediaKind.Manga, path, "束", false,
             [.. files.Select((f, i) => new CandidateAsset(f, 100, DateTime.UtcNow, AssetRole.Image, i))]);
@@ -517,7 +547,7 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        Assert.Equal(37, database.SchemaVersion);
+        Assert.Equal(38, database.SchemaVersion);
     }
 
     /// <summary>

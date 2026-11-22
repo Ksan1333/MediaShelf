@@ -135,7 +135,7 @@ public partial class ShellView : UserControl
 
     /// <summary>v0.60.0: 詳細（リスト）の見出しと並べ替えの対応。ここにない列（作者・タグなど）は押しても並べ替えない。</summary>
     private static readonly (string Header, Services.SortBy Sort)[] SortableColumns =
-        [("種類", Services.SortBy.Kind), ("タイトル", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size)];
+        [("種類", Services.SortBy.Kind), ("タイトル", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size), ("評価", Services.SortBy.Rating)];
 
     /// <summary>上の「並べ替え」ボタン: 一覧の右クリックと同じメニュー（表示・並べ替え・グループ）をボタンの下に出す。</summary>
     private void OnViewMenuClick(object sender, RoutedEventArgs e)
@@ -406,6 +406,9 @@ public partial class ShellView : UserControl
             (ModifierKeys.None, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.DeleteCommand,
             (ModifierKeys.Shift, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.PermanentDeleteCommand,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
+            // 2026-11-22: ★評価（Ctrl+1〜5、Ctrl+0 で外す）
+            (ModifierKeys.Control, >= Key.D0 and <= Key.D5 or >= Key.NumPad0 and <= Key.NumPad5) when !typing && !folder && shell.SelectedWork is not null
+                => new ParameterCommand(shell.SetRatingCommand, ((key >= Key.NumPad0 ? key - Key.NumPad0 : key - Key.D0)).ToString(System.Globalization.CultureInfo.InvariantCulture)),
             // 2026-11-20 ユーザー指摘「削除の取り消しができない」: エクスプローラーと同じ Ctrl+Z で、ごみ箱へ移した・移した操作を戻す（入力中は文字の取り消し）
             (ModifierKeys.Control, Key.Z) when !typing && !e.IsRepeat => shell.UndoCommand,
             _ => null,

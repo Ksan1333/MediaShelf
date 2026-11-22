@@ -517,6 +517,7 @@ public sealed partial class ShellViewModel : ObservableObject
         SortBy.Modified => "更新日",
         SortBy.Size => "容量",
         SortBy.Kind => "種類",
+        SortBy.Rating => "評価",
         _ => "名前",
     };
 
@@ -576,6 +577,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SortBy.Modified => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.ModifiedAt ?? r.Work.CreatedAt)],
             SortBy.Size => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.SizeBytes)],
             SortBy.Kind => [.. rows.OrderBy(FolderRank).ThenBy(r => Array.IndexOf(KindOrder, r.Kind))],
+            SortBy.Rating => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.Rating)],
             _ => [.. rows],
         };
         if (SortDescending)

@@ -237,6 +237,59 @@ public sealed class ListDiffTests : IDisposable
         AssertSameAsRebuilt(shell, "お気に入りのみ");
     }
 
+    /// <summary>★評価・色ラベル（2026-11-22）: 付けると同じ行のまま変わり、絞り込み・並べ替えに効く。</summary>
+    [Fact]
+    public async Task RatingAndColorLabel_FilterAndSort()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
+        shell.GroupBy = GroupBy.None;
+        var total = shell.Works.Count;
+        var (a, b, c) = (shell.Works[0], shell.Works[1], shell.Works[2]);
+        shell.SelectedItem = a;
+        await shell.SetRatingCommand.ExecuteAsync("5");
+        shell.SelectedItem = b;
+        await shell.SetRatingCommand.ExecuteAsync("3");
+        await shell.SetColorLabelCommand.ExecuteAsync("red");
+        shell.SelectedItem = c;
+        await shell.SetColorLabelCommand.ExecuteAsync("blue");
+
+        Assert.Equal(5, a.Work.Rating);
+        Assert.Equal("★★★★★", a.RatingText);
+        Assert.Equal(ColorLabel.Red, b.Work.ColorLabel);
+        Assert.Equal("赤", b.ColorLabelText);
+
+        shell.MinRating = 3;
+        Assert.Equal([a, b], shell.Works.OrderBy(w => w.Title).ToList().Where(w => w == a || w == b).ToList());
+        Assert.Equal(2, shell.Works.Count);
+        Assert.True(shell.HasActiveFilter);
+        Assert.Equal("★3 以上", shell.RatingFilterLabel);
+        shell.MinRating = 0;
+        shell.ToggleColorFilterCommand.Execute("red");
+        Assert.Single(shell.Works);
+        shell.ToggleColorFilterCommand.Execute("blue");
+        Assert.True(shell.IsRatingFiltered, "filtered");
+        Assert.Equal("赤・青", shell.RatingFilterLabel);
+        Assert.Equal(ColorLabel.Blue, c.Work.ColorLabel);
+        Assert.Equal(2, shell.Works.Count);
+        Assert.Contains(b, shell.Works);
+        Assert.Contains(c, shell.Works);
+        shell.ClearFiltersCommand.Execute(null);
+        Assert.Equal(total, shell.Works.Count);
+        Assert.False(shell.IsRatingFiltered);
+
+        shell.SortBy = SortBy.Rating;
+        shell.SortDescending = true;
+        Assert.Same(a, shell.Works[0]);
+        Assert.Same(b, shell.Works[1]);
+        AssertSameAsRebuilt(shell, "評価の順");
+
+        shell.SelectedItem = a;
+        await shell.SetRatingCommand.ExecuteAsync("0");
+        Assert.Equal(0, a.Work.Rating);
+        AssertSameAsRebuilt(shell, "評価を外した");
+    }
+
     [Fact]
     public async Task AgeRating_ChangesTheBlurOfTheSameRow()
     {

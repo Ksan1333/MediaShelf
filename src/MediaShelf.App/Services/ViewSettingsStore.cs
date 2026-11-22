@@ -20,7 +20,7 @@ public enum GroupBy { None, Kind, Folder, Root, Auto, TopFolder, Tree, Year, Mon
 public enum GroupDisplay { Sections, Collapsed, Folders }
 
 /// <summary>並べ替えの基準（§5.3。最終利用日はアプリ内で開けるようになってから）。</summary>
-public enum SortBy { Name, Date, Added, Modified, Size, Kind }
+public enum SortBy { Name, Date, Added, Modified, Size, Kind, Rating } // Rating（★評価）は 2026-11-22
 
 /// <summary>ぼかしの強さ。</summary>
 public enum BlurStrength { Weak, Medium, Strong }

@@ -188,6 +188,75 @@
                     <MenuItem Header="R18" IsChecked="{Binding IsAgeR18, Mode=OneWay}" CommandParameter="r18"
                               Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
+                <!-- ★評価・色ラベル（2026-11-22 ユーザー希望。Ctrl+0〜5 でも評価を付ける） -->
+                <MenuItem Header="評価">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="★★★★★" InputGestureText="Ctrl+5" CommandParameter="5" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=5}"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★★★★☆" InputGestureText="Ctrl+4" CommandParameter="4" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=4}"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★★★☆☆" InputGestureText="Ctrl+3" CommandParameter="3" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=3}"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★★☆☆☆" InputGestureText="Ctrl+2" CommandParameter="2" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=2}"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★☆☆☆☆" InputGestureText="Ctrl+1" CommandParameter="1" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=1}"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <Separator />
+                    <MenuItem Header="評価を外す" InputGestureText="Ctrl+0" CommandParameter="0"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
+                <MenuItem Header="色ラベル">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="赤" CommandParameter="red" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=red}"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#FF453A" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="橙" CommandParameter="orange" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=orange}"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#FF9F0A" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="黄" CommandParameter="yellow" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=yellow}"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#FFD60A" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="緑" CommandParameter="green" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=green}"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#30D158" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="青" CommandParameter="blue" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=blue}"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#0A84FF" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="紫" CommandParameter="purple" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=purple}"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#BF5AF2" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="灰" CommandParameter="gray" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=gray}"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#98989D" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="色ラベルを外す" CommandParameter="none"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
             </ContextMenu>
 
             <!-- 「フォルダーにまとめる」のグループのカードの右クリック（v0.59.0。2026-11-04 ユーザー希望）。中の作品すべてをまとめて変える。
@@ -256,6 +325,75 @@
                               Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                     <MenuItem Header="R18" CommandParameter="r18"
                               Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
+                <!-- ★評価・色ラベル（2026-11-22 ユーザー希望。Ctrl+0〜5 でも評価を付ける） -->
+                <MenuItem Header="評価">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="★★★★★" InputGestureText="Ctrl+5" CommandParameter="5"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★★★★☆" InputGestureText="Ctrl+4" CommandParameter="4"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★★★☆☆" InputGestureText="Ctrl+3" CommandParameter="3"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★★☆☆☆" InputGestureText="Ctrl+2" CommandParameter="2"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★☆☆☆☆" InputGestureText="Ctrl+1" CommandParameter="1"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <Separator />
+                    <MenuItem Header="評価を外す" InputGestureText="Ctrl+0" CommandParameter="0"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
+                <MenuItem Header="色ラベル">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="赤" CommandParameter="red"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#FF453A" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="橙" CommandParameter="orange"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#FF9F0A" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="黄" CommandParameter="yellow"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#FFD60A" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="緑" CommandParameter="green"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#30D158" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="青" CommandParameter="blue"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#0A84FF" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="紫" CommandParameter="purple"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#BF5AF2" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="灰" CommandParameter="gray"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#98989D" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="色ラベルを外す" CommandParameter="none"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
                 <Separator />
                 <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
@@ -581,6 +719,75 @@
                     <MenuItem Header="R18" CommandParameter="r18"
                               Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
+                <!-- ★評価・色ラベル（2026-11-22 ユーザー希望。Ctrl+0〜5 でも評価を付ける） -->
+                <MenuItem Header="評価">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="★★★★★" InputGestureText="Ctrl+5" CommandParameter="5"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★★★★☆" InputGestureText="Ctrl+4" CommandParameter="4"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★★★☆☆" InputGestureText="Ctrl+3" CommandParameter="3"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★★☆☆☆" InputGestureText="Ctrl+2" CommandParameter="2"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="★☆☆☆☆" InputGestureText="Ctrl+1" CommandParameter="1"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <Separator />
+                    <MenuItem Header="評価を外す" InputGestureText="Ctrl+0" CommandParameter="0"
+                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
+                <MenuItem Header="色ラベル">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="赤" CommandParameter="red"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#FF453A" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="橙" CommandParameter="orange"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#FF9F0A" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="黄" CommandParameter="yellow"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#FFD60A" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="緑" CommandParameter="green"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#30D158" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="青" CommandParameter="blue"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#0A84FF" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="紫" CommandParameter="purple"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#BF5AF2" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="灰" CommandParameter="gray"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <Ellipse Width="12" Height="12" Fill="#98989D" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <Separator />
+                    <MenuItem Header="色ラベルを外す" CommandParameter="none"
+                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
                           ItemsSource="{Binding PlacementTarget.Tag.DestinationMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -834,13 +1041,23 @@
                                     Visibility="{Binding HasState, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="{Binding StateLabel}" FontSize="11" FontWeight="SemiBold" Foreground="Black" />
                             </Border>
-                            <!-- お気に入りは左下に星 -->
-                            <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" CornerRadius="11" Width="22" Height="22"
-                                    Background="{StaticResource BadgeBrush}" ToolTip="お気に入り"
-                                    Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
-                            </Border>
+                            <!-- お気に入りは左下に星。2026-11-22: その右に★評価の札と色ラベルの点 -->
+                            <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" Orientation="Horizontal">
+                                <Border CornerRadius="11" Width="22" Height="22" Margin="0,0,4,0"
+                                        Background="{StaticResource BadgeBrush}" ToolTip="お気に入り"
+                                        Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
+                                </Border>
+                                <Border CornerRadius="11" Height="22" Padding="7,0" Margin="0,0,4,0" Background="{StaticResource BadgeBrush}" ToolTip="評価"
+                                        Visibility="{Binding HasRating, Converter={StaticResource BoolToVisibility}}">
+                                    <TextBlock Text="{Binding RatingBadge}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
+                                </Border>
+                                <Border CornerRadius="11" Width="22" Height="22" Background="{StaticResource BadgeBrush}" ToolTip="{Binding ColorLabelText}"
+                                        Visibility="{Binding HasColorLabel, Converter={StaticResource BoolToVisibility}}">
+                                    <Ellipse Width="12" Height="12" Fill="{Binding ColorLabel, Converter={x:Static views:ColorLabelVisuals.Brush}}" />
+                                </Border>
+                            </StackPanel>
                             <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。
                                  2026-11-22 ユーザー希望「年齢区分をラベルで出してほしい」: 札は区分の分かる作品すべてに、区分ごとの色で出す
                                  （設定で出さないにしたら、前と同じくぼかした作品だけ。下の Triggers） -->
@@ -1193,6 +1410,8 @@
                               IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Size}}" />
                     <MenuItem Header="種類" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Kind}"
                               IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Kind}}" />
+                    <MenuItem Header="評価" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Rating}"
+                              IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Rating}}" />
                     <Separator />
                     <MenuItem Header="昇順" Command="{Binding SortAscendingCommand}" IsChecked="{Binding IsSortAscending, Mode=OneWay}" />
                     <MenuItem Header="降順" Command="{Binding SortDescendingOrderCommand}" IsChecked="{Binding SortDescending, Mode=OneWay}" />
@@ -2052,6 +2271,68 @@
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
+                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding IsRatingFiltered}"
+                            ToolTip="★評価・色ラベルで絞り込みます（絞り込むまでは星だけ。狭い窓でも 1 行に収める）">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="{Binding RatingFilterLabel}" Style="{StaticResource CollapseWhenEmpty}" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button.ContextMenu>
+                            <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                <MenuItem Header="評価" IsEnabled="False" />
+                                <MenuItem Header="すべて" CommandParameter="0" Command="{Binding SetMinRatingCommand}"
+                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=0}" />
+                                <MenuItem Header="★ 以上" CommandParameter="1" Command="{Binding SetMinRatingCommand}"
+                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=1}" />
+                                <MenuItem Header="★★ 以上" CommandParameter="2" Command="{Binding SetMinRatingCommand}"
+                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=2}" />
+                                <MenuItem Header="★★★ 以上" CommandParameter="3" Command="{Binding SetMinRatingCommand}"
+                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=3}" />
+                                <MenuItem Header="★★★★ 以上" CommandParameter="4" Command="{Binding SetMinRatingCommand}"
+                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=4}" />
+                                <MenuItem Header="★★★★★ 以上" CommandParameter="5" Command="{Binding SetMinRatingCommand}"
+                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=5}" />
+                                <Separator />
+                                <MenuItem Header="色ラベル（どれか）" IsEnabled="False" />
+                                <MenuItem Header="赤" StaysOpenOnClick="True" CommandParameter="red" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterRed, Mode=OneWay}">
+                                    <MenuItem.Icon>
+                                        <Ellipse Width="12" Height="12" Fill="#FF453A" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="橙" StaysOpenOnClick="True" CommandParameter="orange" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterOrange, Mode=OneWay}">
+                                    <MenuItem.Icon>
+                                        <Ellipse Width="12" Height="12" Fill="#FF9F0A" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="黄" StaysOpenOnClick="True" CommandParameter="yellow" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterYellow, Mode=OneWay}">
+                                    <MenuItem.Icon>
+                                        <Ellipse Width="12" Height="12" Fill="#FFD60A" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="緑" StaysOpenOnClick="True" CommandParameter="green" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterGreen, Mode=OneWay}">
+                                    <MenuItem.Icon>
+                                        <Ellipse Width="12" Height="12" Fill="#30D158" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="青" StaysOpenOnClick="True" CommandParameter="blue" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterBlue, Mode=OneWay}">
+                                    <MenuItem.Icon>
+                                        <Ellipse Width="12" Height="12" Fill="#0A84FF" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="紫" StaysOpenOnClick="True" CommandParameter="purple" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterPurple, Mode=OneWay}">
+                                    <MenuItem.Icon>
+                                        <Ellipse Width="12" Height="12" Fill="#BF5AF2" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                                <MenuItem Header="灰" StaysOpenOnClick="True" CommandParameter="gray" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterGray, Mode=OneWay}">
+                                    <MenuItem.Icon>
+                                        <Ellipse Width="12" Height="12" Fill="#98989D" />
+                                    </MenuItem.Icon>
+                                </MenuItem>
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
                     <!-- 2026-11-13 ユーザー希望「上部メニューのタグを推すとやっぱり重い。タグボタンは消して検索できるようにしよう」: 「タグ」ボタン（全タグのメニュー）をなくし、
                          検索欄に 2 文字以上入れるとタグの候補を出す（GallerySearchBox の下の TagSuggestPopup） -->
                     <!-- 2026-11-13 ユーザー希望「ギャラリーの上メニューで共通で拡張子を消してメディアボタンをいれてほしい」: 隠していないメディアを並べ、チェックしたメディアの作品だけを出す
@@ -2502,6 +2783,8 @@
                             <!-- v0.60.0: 1280 幅で年齢区分まで収まる幅にした。種類・タイトル・日付・容量の見出しを押すと並べ替える（▲▼ は ShellView.xaml.cs） -->
                             <GridView x:Name="WorkGrid" ColumnHeaderContainerStyle="{StaticResource DarkHeader}">
                                 <GridViewColumn Header="★" Width="30" DisplayMemberBinding="{Binding FavoriteMark}" />
+                                <GridViewColumn Header="評価" Width="96" DisplayMemberBinding="{Binding RatingText}" />
+                                <GridViewColumn Header="ラベル" Width="52" DisplayMemberBinding="{Binding ColorLabelText}" />
                                 <GridViewColumn Header="種類" Width="84" DisplayMemberBinding="{Binding KindLabel}" />
                                 <GridViewColumn x:Name="TitleColumn" Header="タイトル" Width="220" DisplayMemberBinding="{Binding Title}" />
                                 <GridViewColumn Header="作者" Width="120" DisplayMemberBinding="{Binding Author}" />

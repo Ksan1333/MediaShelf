@@ -105,6 +105,12 @@ public sealed record WorkSummary(
     /// </summary>
     public AgeRating? AiAgeRating { get; init; }
 
+    /// <summary>★評価（2026-11-22。0 は付けていない、1〜5）。</summary>
+    public int Rating { get; init; }
+
+    /// <summary>色ラベル（2026-11-22。None は付けていない）。</summary>
+    public ColorLabel ColorLabel { get; init; }
+
     /// <summary>フォルダー設定を受け継いだ結果（§5.1）。一覧を読むときに LibraryService が付ける。</summary>
     public FolderPolicy Policy { get; init; } = FolderPolicy.Default;
 
