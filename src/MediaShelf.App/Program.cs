@@ -27,14 +27,34 @@ public static class Program
             return;
         }
 
-        // ほかのアプリから開くファイルを頼まれた（v1.13.0）: MediaShelf がもう動いていれば、そちらに渡して終わる
-        // （画面の書き出し（--render-snapshot）では、動いている MediaShelf に触れない）
-        if (!args.Contains("--render-snapshot") && Services.OpenFileChannel.PathFromArgs(args) is { } path && Services.OpenFileChannel.TrySend(path))
-            return;
+        // 2026-11-22 ユーザー希望「2 回目に起動したときは、新しく開かずに 1 つ目の窓を前に出す」: MediaShelf は 1 つだけ動かす（SingleInstance）。
+        // もう動いていれば、そちらの窓を前に出して（ほかのアプリから開くファイルを頼まれたとき（v1.13.0）は、そのファイルを渡して）終わる。
+        // 画面の書き出し（--render-snapshot）では、動いている MediaShelf に触れない
+        Services.SingleInstance? instance = null;
+        if (!args.Contains("--render-snapshot"))
+        {
+            instance = Services.SingleInstance.Claim(Services.OpenFileChannel.PathFromArgs(args) ?? Services.OpenFileChannel.ActivateMessage);
+            if (instance.Result != Services.SingleInstanceResult.Owner)
+            {
+                if (instance.Result == Services.SingleInstanceResult.NoAnswer)
+                    System.Windows.MessageBox.Show(
+                        "MediaShelf はもう動いていますが、応答がありません。\n\n少し待ってからもう一度開くか、タスク マネージャーで MediaShelf を終了してから開いてください。",
+                        "MediaShelf", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+                instance.Dispose();
+                return;
+            }
+        }
 
-        var app = new App();
-        app.InitializeComponent();
-        app.Run();
+        try
+        {
+            var app = new App();
+            app.InitializeComponent();
+            app.Run();
+        }
+        finally
+        {
+            instance?.Dispose(); // 閉じたらすぐ、次の起動が動けるようにする（プロセスが終わるのを待たせない）
+        }
     }
 
     private static void RemoveFileAssociation()

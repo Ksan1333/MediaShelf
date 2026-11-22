@@ -342,6 +342,168 @@ public sealed class CatalogDatabaseTests : IDisposable
         Assert.Contains("library.db.v1.20261001000000.bak", moved);
     }
 
+    // ---- 版を上げている間の進み具合と中止（2026-11-22 ユーザー指摘「なんか起動しないんだけど」）----
+
+    /// <summary>移す段（1 つ目は 5 万行を入れて、複製が何回かに分かれる大きさにする）。</summary>
+    private static readonly string[] ProgressMigrations =
+    [
+        "CREATE TABLE t1 (x INTEGER, s TEXT); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000) INSERT INTO t1 SELECT i, printf('%0200d', i) FROM n;",
+        "CREATE TABLE t2 (y INTEGER);",
+        "CREATE TABLE t3 (z INTEGER);",
+    ];
+
+    [Fact]
+    public void Migrate_ReportsTheBackupCopy_ThenTheUpgrade()
+    {
+        var path = _temp.Combine("library.db");
+        new CatalogDatabase(path, ProgressMigrations[..1]).Migrate();
+        var reports = new List<MigrationProgress>();
+
+        new CatalogDatabase(path, ProgressMigrations).Migrate(new SyncProgress<MigrationProgress>(reports.Add));
+
+        // 準備（WAL を書き戻す）→ 複製（バイト）→ 移す段（2 つ）の順。どれも版 1 → 3
+        Assert.Equal((MigrationStage.BackingUp, 0L, 0L), (reports[0].Stage, reports[0].Done, reports[0].Total));
+        Assert.Equal(_temp.Path, reports[0].BackupDirectory);
+        var copy = reports.Where(r => r.Stage == MigrationStage.BackingUp && r.Total > 0).ToList();
+        var backup = Assert.Single(Directory.GetFiles(_temp.Path, "library.db.v1.*.bak"));
+        Assert.True(copy.Count >= 3, $"複製の知らせが {copy.Count} 回"); // 写し始め・途中・写し終わり
+        Assert.Equal(0, copy[0].Done);
+        Assert.All(copy, r => Assert.Equal(new FileInfo(backup).Length, r.Total));
+        Assert.Equal(copy[^1].Total, copy[^1].Done);
+        Assert.Equal(copy.Select(r => r.Done).Order(), copy.Select(r => r.Done));
+        Assert.Equal([(0L, 2L), (1L, 2L)], reports.Where(r => r.Stage == MigrationStage.Upgrading).Select(r => (r.Done, r.Total)));
+        Assert.Equal(MigrationStage.Upgrading, reports[^1].Stage);
+        Assert.All(reports, r => Assert.Equal((1, 3), (r.FromVersion, r.ToVersion)));
+        // 複製は移す前の DB（版 1・5 万行）そのもので、写している途中の名前は残らない
+        Assert.Equal((1L, 50000L), ReadVersionAndRows(backup));
+        Assert.Empty(Directory.GetFiles(_temp.Path, "*" + CatalogDatabase.CopyingSuffix));
+        Assert.Equal(3L, ReadVersionAndRows(path).Version);
+    }
+
+    [Fact]
+    public void Migrate_NewDatabaseOrUpToDate_ReportsNothing()
+    {
+        var path = _temp.Combine("library.db");
+        var reports = new List<MigrationProgress>();
+        new CatalogDatabase(path, ProgressMigrations).Migrate(new SyncProgress<MigrationProgress>(reports.Add)); // 新しい DB（複製しない）
+        new CatalogDatabase(path, ProgressMigrations).Migrate(new SyncProgress<MigrationProgress>(reports.Add)); // 上げなくてよい
+        Assert.Empty(reports);
+    }
+
+    [Fact]
+    public void Migrate_StoppedWhileCopying_LeavesTheDatabaseAsItWas()
+    {
+        var path = _temp.Combine("library.db");
+        new CatalogDatabase(path, ProgressMigrations[..1]).Migrate();
+        using var cancel = new CancellationTokenSource();
+        var progress = new SyncProgress<MigrationProgress>(p =>
+        {
+            if (p.Stage == MigrationStage.BackingUp && p.Done > 0)
+                cancel.Cancel(); // 写している途中で「やめて閉じる」
+        });
+
+        Assert.Throws<OperationCanceledException>(() => new CatalogDatabase(path, ProgressMigrations).Migrate(progress, cancel.Token));
+
+        // DB は版 1 のまま、半端な複製は残さない
+        Assert.Equal((1L, 50000L), ReadVersionAndRows(path));
+        Assert.Empty(Directory.GetFiles(_temp.Path, "*.bak*"));
+        // 次の起動では、もう一度複製を取ってから上げる
+        new CatalogDatabase(path, ProgressMigrations).Migrate();
+        Assert.Equal(3L, ReadVersionAndRows(path).Version);
+        Assert.Single(Directory.GetFiles(_temp.Path, "library.db.v1.*.bak"));
+    }
+
+    [Fact]
+    public void Migrate_RemovesAHalfCopyLeftByAnEarlierStart()
+    {
+        // 前の起動が複製を写す途中で終わった（落ちた・終わらされた）
+        var path = _temp.Combine("library.db");
+        new CatalogDatabase(path, ProgressMigrations[..1]).Migrate();
+        File.WriteAllText(_temp.Combine("library.db.v1.20261001000000.bak" + CatalogDatabase.CopyingSuffix), "途中まで");
+        File.WriteAllText(_temp.Combine("other.db.v1.20261001000000.bak" + CatalogDatabase.CopyingSuffix), "ほかの DB"); // ほかの DB のものは消さない
+
+        new CatalogDatabase(path, ProgressMigrations).Migrate();
+
+        Assert.Equal(["other.db.v1.20261001000000.bak" + CatalogDatabase.CopyingSuffix],
+            Directory.GetFiles(_temp.Path, "*" + CatalogDatabase.CopyingSuffix).Select(Path.GetFileName));
+        Assert.Single(Directory.GetFiles(_temp.Path, "library.db.v1.*.bak"));
+    }
+
+    [Fact]
+    public void Migrate_WaitsForAnotherMigration_AndCanBeStoppedWhileWaiting()
+    {
+        var path = _temp.Combine("library.db");
+        new CatalogDatabase(path, ProgressMigrations[..1]).Migrate();
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        // ほかの MediaShelf が同じ DB を移している（移す処理のミューテックスを持っている）
+        var other = new Thread(() =>
+        {
+            using var mutex = new Mutex(false, CatalogDatabase.MigrationMutexName(path));
+            mutex.WaitOne();
+            held.Set();
+            release.Wait();
+            mutex.ReleaseMutex();
+        });
+        other.Start();
+        held.Wait();
+        try
+        {
+            // 待っている間に「やめて閉じる」: DB は変えない
+            using (var cancel = new CancellationTokenSource())
+            {
+                var stopped = new SyncProgress<MigrationProgress>(p =>
+                {
+                    if (p.Stage == MigrationStage.Waiting)
+                        cancel.Cancel();
+                });
+                Assert.Throws<OperationCanceledException>(() => new CatalogDatabase(path, ProgressMigrations).Migrate(stopped, cancel.Token));
+            }
+            Assert.Equal(1L, ReadVersionAndRows(path).Version);
+
+            // 待ち続ければ、移し終わったあとで上げる
+            var reports = new System.Collections.Concurrent.ConcurrentQueue<MigrationProgress>();
+            Exception? failed = null;
+            var waiting = new Thread(() =>
+            {
+                try { new CatalogDatabase(path, ProgressMigrations).Migrate(new SyncProgress<MigrationProgress>(reports.Enqueue)); }
+                catch (Exception ex) { failed = ex; }
+            });
+            waiting.Start();
+            Assert.True(SpinWait.SpinUntil(() => !reports.IsEmpty, TimeSpan.FromSeconds(10)));
+            Assert.Equal(MigrationStage.Waiting, Assert.Single(reports).Stage);
+            Assert.True(waiting.IsAlive);
+            release.Set();
+            Assert.True(waiting.Join(TimeSpan.FromSeconds(30)));
+            Assert.Null(failed);
+            Assert.Equal(3L, ReadVersionAndRows(path).Version);
+            Assert.Equal([MigrationStage.Waiting, MigrationStage.BackingUp, MigrationStage.Upgrading], reports.Select(r => r.Stage).Distinct());
+        }
+        finally
+        {
+            release.Set();
+            other.Join();
+        }
+    }
+
+    private static (long Version, long Rows) ReadVersionAndRows(string databasePath)
+    {
+        using var connection = new Microsoft.Data.Sqlite.SqliteConnection(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = databasePath, Mode = Microsoft.Data.Sqlite.SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+        connection.Open();
+        using var version = connection.CreateCommand();
+        version.CommandText = "PRAGMA user_version;";
+        using var rows = connection.CreateCommand();
+        rows.CommandText = "SELECT COUNT(*) FROM t1;";
+        return ((long)version.ExecuteScalar()!, (long)rows.ExecuteScalar()!);
+    }
+
+    /// <summary>知らせを呼んだスレッドですぐ受け取る（Progress&lt;T&gt; は別のスレッドで遅れて受け取る）。</summary>
+    private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
     [Fact]
     public void Migrate_RefusesNewerSchema()
     {

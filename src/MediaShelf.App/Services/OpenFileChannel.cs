@@ -9,10 +9,16 @@ namespace MediaShelf.App.Services;
 /// ほかのアプリから「このファイルを開いて」と頼まれたときの受け渡し（<c>MediaShelf.exe --open-file &lt;パス&gt;</c>。v1.13.0）。
 /// MediaShelf がもう動いていれば、名前付きパイプでパスを渡して、新しい MediaShelf は画面を出さずに終わる
 /// （同じライブラリを 2 つの MediaShelf で開かない）。動いていなければ、ふつうに起動してから開く。
+/// 2026-11-22: ふつうの 2 回目の起動も、ここで「前に出て」（<see cref="ActivateMessage"/>）を送って終わる（<see cref="SingleInstance"/>）。
 /// </summary>
 public static class OpenFileChannel
 {
     public const string Argument = "--open-file";
+
+    /// <summary>
+    /// 2 回目の起動が送る「窓を前に出して」（2026-11-22）。パスに使えない文字（&lt; &gt;）で囲み、開くファイルのパスと見分ける。
+    /// </summary>
+    public const string ActivateMessage = "<activate>";
 
     /// <summary>パイプの名前（利用者ごと。ほかの利用者の MediaShelf には渡さない）。テストでは別の名前を使う。</summary>
     public static string DefaultPipeName => "MediaShelf.OpenFile." + Environment.UserName;

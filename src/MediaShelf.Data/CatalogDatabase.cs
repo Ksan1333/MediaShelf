@@ -136,26 +136,46 @@ public sealed class CatalogDatabase
     /// 2026-11-15 ユーザー指摘「MediaShelf が立ち上がらない」: 版を上げる最初の起動は 1.7GB の複製に時間がかかり、画面が出ないうちにもう一度起動すると、
     /// 2 つ目が移している途中の DB に書こうとして「attempt to write a readonly database」で落ちていた。
     /// 同じ DB を移すのは 1 つずつにする（2 つ目は 1 つ目が終わるのを待ち、版が上がっていればそのまま使う）。
+    /// 2026-11-22 ユーザー指摘「なんか起動しないんだけど」: 版を上げる前の複製（2.1GB をバックアップの保存先の E: へ 4 分半）の間、画面に何も出ていなかった。
+    /// 進み具合を <paramref name="progress"/> に知らせる（既にある DB の版を上げるときと、ほかの MediaShelf を待つときだけ。呼んだスレッドで知らせる）。
+    /// 中止（<paramref name="cancel"/>）は、待っている間と複製を取っている間だけ受け付け、DB は変えずに OperationCanceledException を投げる。
+    /// 複製を取り終えたあとは最後まで移す。
     /// </summary>
-    public void Migrate()
+    public void Migrate(IProgress<MigrationProgress>? progress = null, CancellationToken cancel = default)
     {
         using var mutex = new Mutex(false, MigrationMutexName(DatabasePath));
-        try
+        if (!TakeMutex(mutex, TimeSpan.Zero, cancel))
         {
-            mutex.WaitOne();
-        }
-        catch (AbandonedMutexException)
-        {
-            // 前のプロセスが移す途中で終わった。移す処理はトランザクションごとなので、そのまま続ける
+            progress?.Report(new MigrationProgress(MigrationStage.Waiting) { ToVersion = _migrations.Count });
+            TakeMutex(mutex, Timeout.InfiniteTimeSpan, cancel);
         }
         try
         {
-            MigrateCore();
+            MigrateCore(progress, cancel);
             EnsureWorksChangeTracking();
         }
         finally
         {
             mutex.ReleaseMutex();
+        }
+    }
+
+    /// <summary>移す処理のミューテックスを wait まで待って取る。取れたら true。待っている間に中止されたら OperationCanceledException。</summary>
+    private static bool TakeMutex(Mutex mutex, TimeSpan wait, CancellationToken cancel)
+    {
+        try
+        {
+            var taken = cancel.CanBeCanceled
+                ? WaitHandle.WaitAny([mutex, cancel.WaitHandle], wait) == 0 // 両方そろったときは 0（ミューテックスを取った）が返る
+                : mutex.WaitOne(wait);
+            if (!taken)
+                cancel.ThrowIfCancellationRequested();
+            return taken;
+        }
+        catch (AbandonedMutexException)
+        {
+            // 前のプロセスが移す途中で終わった（ミューテックスはこちらが取った）。移す処理はトランザクションごとなので、そのまま続ける
+            return true;
         }
     }
 
@@ -264,7 +284,7 @@ public sealed class CatalogDatabase
         return @"Local\MediaShelf.Migrate." + hash;
     }
 
-    private void MigrateCore()
+    private void MigrateCore(IProgress<MigrationProgress>? progress, CancellationToken cancel)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
         MoveOldMigrationBackups();
@@ -279,18 +299,26 @@ public sealed class CatalogDatabase
             if (current == _migrations.Count)
                 return;
             if (existed && current > 0)
+            {
+                // 既にある DB の版を上げる: ここから進み具合を知らせる（WAL を DB に書き戻すのも、複製を取る準備に数える）
+                progress?.Report(new MigrationProgress(MigrationStage.BackingUp)
+                    { FromVersion = current, ToVersion = _migrations.Count, BackupDirectory = MigrationBackupDirectory });
                 Execute(connection, "PRAGMA wal_checkpoint(TRUNCATE);");
+            }
         }
 
         var backedUp = existed && current > 0 && current < _migrations.Count;
         if (backedUp)
-            BackupBeforeMigration(current);
+            BackupBeforeMigration(current, progress, cancel);
 
         using (var connection = Open())
         {
             Execute(connection, "PRAGMA journal_mode = WAL;");
             for (var version = current; version < _migrations.Count; version++)
             {
+                if (backedUp)
+                    progress?.Report(new MigrationProgress(MigrationStage.Upgrading, version - current, _migrations.Count - current)
+                        { FromVersion = current, ToVersion = _migrations.Count });
                 using var transaction = connection.BeginTransaction();
                 Execute(connection, _migrations[version], transaction);
                 Execute(connection, $"PRAGMA user_version = {version + 1};", transaction);
@@ -354,12 +382,64 @@ public sealed class CatalogDatabase
             ? (version, parts[1]) : null;
     }
 
-    private void BackupBeforeMigration(int version)
+    /// <summary>写している途中の複製の名前の後ろに付ける文字（写し終えたら外す）。</summary>
+    internal const string CopyingSuffix = ".copying";
+
+    /// <summary>複製を写すとき 1 回に読み書きする大きさ。</summary>
+    private const int BackupChunkBytes = 4 << 20;
+
+    /// <summary>
+    /// 移す前に DB を丸ごと複製する（library.db.v{版}.{日時}.bak）。
+    /// 2026-11-22: 進み具合を知らせ、途中で中止できるように自分で写す（前は File.Copy で、置き場が USB の HDD だと 2.1GB に 4 分半かかる間、何も分からなかった）。
+    /// 一時の名前（.copying）で写し終えてから名前を付けるので、途中で止まっても半端な複製が .bak として残らない
+    /// （前の起動が写す途中で終わって残った .copying は、ここで消す。同じ DB を移すのは 1 つずつなので、ほかに写している人はいない）。
+    /// </summary>
+    private void BackupBeforeMigration(int version, IProgress<MigrationProgress>? progress, CancellationToken cancel)
     {
         var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmss");
-        Directory.CreateDirectory(MigrationBackupDirectory);
-        var backup = Path.Combine(MigrationBackupDirectory, $"{Path.GetFileName(DatabasePath)}.v{version}.{stamp}.bak");
-        File.Copy(DatabasePath, backup, overwrite: false);
+        var directory = MigrationBackupDirectory;
+        Directory.CreateDirectory(directory);
+        var name = Path.GetFileName(DatabasePath);
+        foreach (var stale in Directory.GetFiles(directory, $"{name}.v*.bak{CopyingSuffix}"))
+        {
+            try { File.Delete(stale); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+        var backup = Path.Combine(directory, $"{name}.v{version}.{stamp}.bak");
+        var copying = backup + CopyingSuffix;
+        try
+        {
+            using (var from = new FileStream(DatabasePath, FileMode.Open, FileAccess.Read, FileShare.Read, 0, FileOptions.SequentialScan))
+            using (var to = new FileStream(copying, FileMode.CreateNew, FileAccess.Write, FileShare.None, 0))
+            {
+                var total = from.Length;
+                var buffer = new byte[BackupChunkBytes];
+                long done = 0;
+                Report();
+                int read;
+                while ((read = from.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    to.Write(buffer, 0, read);
+                    done += read;
+                    Report();
+                }
+
+                void Report() => progress?.Report(new MigrationProgress(MigrationStage.BackingUp, done, total)
+                    { FromVersion = version, ToVersion = _migrations.Count, BackupDirectory = directory });
+            }
+            cancel.ThrowIfCancellationRequested();
+            File.Move(copying, backup);
+        }
+        catch
+        {
+            // 中止した・写せなかった: 半端な複製を残さない（DB はまだ変えていない）
+            try { File.Delete(copying); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     internal static void Execute(SqliteConnection connection, string sql, SqliteTransaction? transaction = null)

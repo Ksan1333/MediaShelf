@@ -40,6 +40,12 @@ public partial class App : Application
             return;
         }
 
+        // 2026-11-22 ユーザー希望「2 回目に起動したときは、新しく開かずに 1 つ目の窓を前に出す」: 2 回目の起動（Program の SingleInstance）からの
+        // 「前に出て」と、ほかのアプリから開くファイル（v1.13.0）を、起動の最初から受け取る。データを写す・DB を更新している間はその窓を前に出し、
+        // 届いたファイルは窓ができてから開く（前は窓を出したあとで待ち受け始め、それまでに開いたファイルはもう 1 つの MediaShelf で開いていた）
+        var messages = new InstanceMessages(BringToFront);
+        OpenFileChannel.Listen(message => Dispatcher.InvokeAsync(() => messages.ReceiveAsync(message)), _listening.Token);
+
         var (storedDirectory, moved) = AppComposition.ResolveDataDirectory(AppComposition.PreviousDataDirectory, AppComposition.DefaultDataDirectory);
         var copied = AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, storedDirectory);
         // .ksanhub が別のドライブ（USB の HDD など）にあれば、SSD に写したもので動かし、終わるたびに書き戻す（2026-11-12）。
@@ -47,7 +53,16 @@ public partial class App : Application
         var placement = await Views.DataMirrorWindow.PrepareAsync(this, storedDirectory, allowSeed: OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is null);
         var dataDirectory = placement.WorkDirectory;
         MediaShelf.App.Collect.CrashLog.Start(MediaShelf.App.Collect.CollectView.CollectFolder(dataDirectory));
-        var library = AppComposition.CreateLibrary(dataDirectory, AppComposition.MigrationBackupDirectory);
+        // 2026-11-22 ユーザー指摘「なんか起動しないんだけど」: DB の版を上げるときは、裏で上げて窓に進み具合を出す
+        // （前は画面のスレッドで上げ、上げる前の複製（2.1GB を E: へ 4 分半）の間なにも出ていなかった）。中止されたら閉じる（DB は変えていない）
+        var database = AppComposition.CreateDatabase(dataDirectory, AppComposition.MigrationBackupDirectory);
+        if (!await Views.DatabaseUpgradeWindow.MigrateAsync(this, database))
+        {
+            MediaShelf.App.Collect.CrashLog.Write("終了処理 DB の更新をやめたので閉じる");
+            Shutdown();
+            return;
+        }
+        var library = AppComposition.CreateLibrary(dataDirectory, database);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
         // 2026-11-20 フリーズ対策の見張り: 画面のスレッドが 0.5 秒以上止まったら、直前の操作などを crash.log に 1 行残す（仕様書の 11.6）
         _stallMonitor = new UiStallMonitor(Dispatcher, () => new UiStallContext(Collect.Downloads.DownloadService.Running, shell.IsBackupInProgress),
@@ -135,17 +150,14 @@ public partial class App : Application
             await shell.OpenFileAsync(openPath!);
 
         MainWindow.Show();
-        // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）
-        var window = MainWindow;
-        OpenFileChannel.Listen(path => Dispatcher.InvokeAsync(async () =>
+        // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）。
+        // 窓ができるまでに届いたものは、ここで開く（2026-11-22。窓を前に出すのは InstanceMessages）
+        _ = messages.ReadyAsync(async path =>
         {
-            if (window.WindowState == WindowState.Minimized)
-                window.WindowState = WindowState.Normal;
-            window.Activate();
             // ビュワーだけのモードの間は、ライブラリを読み込まずにそのファイルだけを開く
             await shell.OpenFileAsync(path, shell.IsViewerOnly ? null : reload);
             await shell.LeaveViewerOnlyIfNothingOpenAsync();
-        }), _listening.Token);
+        });
         Exit += (_, _) =>
         {
             MediaShelf.App.Collect.CrashLog.Write("終了処理 アプリを終える");
@@ -161,5 +173,19 @@ public partial class App : Application
             return;
         }
         await StartLibrary();
+    }
+
+    /// <summary>
+    /// 出ている窓を前に出す（2 回目の起動・ほかのアプリからファイルを開くよう頼まれたとき）。
+    /// 起動の途中はデータを写す・DB を更新している窓、そのあとはメインの窓（2026-11-22）。
+    /// </summary>
+    private void BringToFront()
+    {
+        var window = MainWindow is { IsVisible: true } main ? main : Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible);
+        if (window is null)
+            return; // まだ窓を出していない（このあと出す窓は前に出る）
+        if (window.WindowState == WindowState.Minimized)
+            window.WindowState = WindowState.Normal;
+        window.Activate();
     }
 }

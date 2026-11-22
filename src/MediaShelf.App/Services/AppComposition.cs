@@ -74,10 +74,20 @@ public static class AppComposition
         MediaShelf.Collecting.KsanHome.AppBackups(
             MediaShelf.Collecting.KsanHome.Of(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), "mediashelf");
 
+    /// <summary>ライブラリの DB（まだ移さない）。</summary>
+    public static CatalogDatabase CreateDatabase(string dataDirectory, string? migrationBackupDirectory = null) =>
+        new(Path.Combine(dataDirectory, "library.db")) { BackupDirectory = migrationBackupDirectory };
+
     public static LibraryService CreateLibrary(string dataDirectory, string? migrationBackupDirectory = null)
     {
-        var database = new CatalogDatabase(Path.Combine(dataDirectory, "library.db")) { BackupDirectory = migrationBackupDirectory };
+        var database = CreateDatabase(dataDirectory, migrationBackupDirectory);
         database.Migrate();
+        return CreateLibrary(dataDirectory, database);
+    }
+
+    /// <summary>移し終えた DB でライブラリを作る（アプリは、版を上げるときの窓を出して裏で移してから呼ぶ。2026-11-22）。</summary>
+    public static LibraryService CreateLibrary(string dataDirectory, CatalogDatabase database)
+    {
         return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector()),
             new WindowsRecycleBin(), new OperationJournal(Path.Combine(dataDirectory, "journal", "operations.jsonl")))
         {

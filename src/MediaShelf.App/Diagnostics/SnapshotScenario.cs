@@ -18,6 +18,14 @@ public static class SnapshotScenario
 {
     public static void Run(SnapshotOptions options)
     {
+        // 2026-11-22: DB の版を上げている間の窓（ライブラリは要らない）
+        if (options.Dialog is "db-upgrade" or "db-upgrade-stop" or "db-upgrade-error")
+        {
+            var sample = Views.DatabaseUpgradeWindow.Sample(confirming: options.Dialog == "db-upgrade-stop", failed: options.Dialog == "db-upgrade-error");
+            var upgrade = SnapshotDialogs.Render(sample, out var upgradeWidth, out var upgradeHeight);
+            SnapshotRenderer.RenderToPng(upgrade, upgradeWidth, upgradeHeight, options.Scale, options.OutputPath);
+            return;
+        }
         var temp = Path.Combine(Path.GetTempPath(), "MediaShelf.Snapshot", Guid.NewGuid().ToString("N"));
         try
         {
