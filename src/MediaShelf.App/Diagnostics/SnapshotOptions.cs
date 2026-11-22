@@ -6,7 +6,7 @@ namespace MediaShelf.App.Diagnostics;
 
 /// <summary>
 /// コマンドライン: --render-snapshot &lt;out.png&gt; [--size 1280x800] [--scale 1.0] [--demo]
-/// [--card-size small|medium|large] [--group-by none|kind|folder|topfolder|auto|tree（none 以外はメディアの画面にも当てる。2026-11-22）] [--list]
+/// [--card-size small|medium|large] [--group-by none|kind|folder|topfolder|auto|tree|year|month|day|age（none 以外はメディアの画面にも当てる。2026-11-22）] [--list]
 /// [--page サイドバーの項目名（例: 設定・フォルダー）] [--folder フォルダー画面で開く場所（最初のルートからの相対パス。"." はルートの一番上）]
 /// [--sort name|date|added|modified|size|kind] [--desc]
 /// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error|game-exe|zip-extract（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
@@ -25,6 +25,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--dialog duplicates-folder（重複の画面で、左のツリーの「フォルダー」の一番大きいフォルダーを選んだ状態。--page 重複 と組み合わせる。2026-11-21）]
 /// [--dialog disk-file-menu（フォルダー画面で画像をすべて選んだときの、ファイルの右クリック。--page フォルダー --folder と組み合わせる。2026-11-22）]
 /// [--dialog registered-folders（フォルダー画面の左のツリーの「登録したフォルダー」の見本。ルートは R18 にしただけの上のフォルダーで、メディアの対象はその中。--page フォルダー と組み合わせる。2026-11-22）]
+/// [--dialog group-collapsed（見出しで分けた一覧の、最初の見出しを畳んだ状態。--page 動画 --group-by age などと組み合わせる。2026-11-22）]
 /// [--dialog loose-ai（ライブラリの外のファイルを AI で読んだ結果の見本。架空のCG集にまだ走査していない画像を 2 枚足す。--page フォルダー --folder 60_picture架空のCG集 と組み合わせる。2026-11-22）]
 /// </summary>
 public sealed record SnapshotOptions(string OutputPath, int Width, int Height, double Scale, bool Demo = false)
@@ -99,7 +100,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>作者別のアーティストの画面（段階4）の見本: 「--page 作者別 --settings-tab アーティスト」。</summary>
     public static readonly IReadOnlyList<string> ArtistTabs = ["アーティスト", "アーティストのメディア", "アーティストの未登録"];
 
-    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "mirror", "mirror-end", "mirror-excludes", "mirror-excludes-error", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-list", "media-files", "media-video", "naming-advanced", "activities", "tile-colors", "tile-color-menu", "ai-prompt", "loose-menu", "creator", "card-menu", "card-menu-tree", "artist-merge", "artist-merge-flip", "background-menu", "artist-work-menu", "viewer-favorite", "undo", "undo-menu", "drop-target", "external-drop", "external-drop-move", "db-upgrade", "db-upgrade-stop", "db-upgrade-error", "duplicates-backup-target", "duplicates-keep-side", "duplicates-pair", "duplicates-recycle", "duplicates-ignore", "duplicates-ignored", "ai-age", "duplicates-folder", "disk-file-menu", "registered-folders", "loose-ai"];
+    public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "mirror", "mirror-end", "mirror-excludes", "mirror-excludes-error", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-list", "media-files", "media-video", "naming-advanced", "activities", "tile-colors", "tile-color-menu", "ai-prompt", "loose-menu", "creator", "card-menu", "card-menu-tree", "artist-merge", "artist-merge-flip", "background-menu", "artist-work-menu", "viewer-favorite", "undo", "undo-menu", "drop-target", "external-drop", "external-drop-move", "db-upgrade", "db-upgrade-stop", "db-upgrade-error", "duplicates-backup-target", "duplicates-keep-side", "duplicates-pair", "duplicates-recycle", "duplicates-ignore", "duplicates-ignored", "ai-age", "duplicates-folder", "disk-file-menu", "registered-folders", "loose-ai", "group-collapsed"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
     public static bool TryParse(IReadOnlyList<string> args, out SnapshotOptions? options, out string? error)

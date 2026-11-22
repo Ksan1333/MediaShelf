@@ -627,8 +627,8 @@ public abstract record GalleryRow;
 
 public sealed record CardRow(IReadOnlyList<GalleryItem> Items) : GalleryRow;
 
-/// <summary>グループの見出し行。Kind は種類でまとめたときだけ設定する（色の点に使う）。</summary>
-public sealed record GroupHeaderRow(string Label, int Count, bool IsCollapsed, MediaKind? Kind) : GalleryRow
+/// <summary>グループの見出し行。Kind は種類でまとめたときだけ設定する（色の点に使う）。Age は年齢区分でまとめたときだけ（札と同じ色の点。2026-11-22）。</summary>
+public sealed record GroupHeaderRow(string Label, int Count, bool IsCollapsed, MediaKind? Kind, AgeRating? Age = null) : GalleryRow
 {
     public string CountText => $"{Count:N0}";
 }

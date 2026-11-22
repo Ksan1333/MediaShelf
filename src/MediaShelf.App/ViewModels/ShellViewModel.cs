@@ -319,7 +319,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public string ViewMode => IsGridView ? CardSize.ToString() : "Details";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(GroupByLabel))]
+    [NotifyPropertyChangedFor(nameof(GroupByLabel), nameof(CanChooseGroupDisplay))]
     public partial GroupBy GroupBy { get; set; }
 
     /// <summary>設定画面に出す今の表示（日本語）。</summary>
@@ -339,6 +339,10 @@ public sealed partial class ShellViewModel : ObservableObject
         GroupBy.Folder => "フォルダー",
         GroupBy.TopFolder => "いちばん上のフォルダー",
         GroupBy.Tree => "フォルダーの階層",
+        GroupBy.Year => "年ごと",
+        GroupBy.Month => "月ごと",
+        GroupBy.Day => "日ごと",
+        GroupBy.Age => "年齢区分",
         _ => "なし",
     };
 
@@ -825,7 +829,8 @@ public sealed partial class ShellViewModel : ObservableObject
     private GroupBy ListGroupBy => !IsInboxTree ? GroupBy : _commonView.GroupBy is GroupBy.Tree ? GroupBy.Auto : _commonView.GroupBy;
 
     /// <summary>一覧の見せ方（新着の整理のメディアのカードの中でフォルダーの階層の代わりに共通の表示を使うときは、その見せ方。ListGroupBy）。</summary>
-    private GroupDisplay ListGroupDisplay => IsInboxTree ? _commonView.GroupDisplay : GroupDisplay;
+    /// <remarks>2026-11-22: 日時・年齢区分はいつも見出しで分ける（SectionGroups）。</remarks>
+    private GroupDisplay ListGroupDisplay => IsSectionOnlyGroup(ListGroupBy) ? GroupDisplay.Sections : IsInboxTree ? _commonView.GroupDisplay : GroupDisplay;
 
     /// <summary>新着の整理で、メディアの表示がフォルダーの階層（共通の表示の分け方・見せ方を使う）。</summary>
     private bool IsInboxTree => GroupBy == GroupBy.Tree && IsInboxPage;
@@ -941,7 +946,8 @@ public sealed partial class ShellViewModel : ObservableObject
                 cut |= budget <= 0 && !collapsed;
                 if (cut)
                     continue;
-                rows.Add(new GroupHeaderRow(group.Key, items.Count, collapsed, _effectiveGroupBy == GroupBy.Kind ? items[0].Kind : null));
+                rows.Add(new GroupHeaderRow(group.Key, items.Count, collapsed, _effectiveGroupBy == GroupBy.Kind ? items[0].Kind : null,
+                    _effectiveGroupBy == GroupBy.Age ? items[0].EffectiveAgeRating : null));
                 if (!collapsed)
                     AddCardRows(rows, items, columns, ref budget);
             }
@@ -1035,7 +1041,10 @@ public sealed partial class ShellViewModel : ObservableObject
         MediaShelf.Core.Model.MediaDefinition? media = null;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
             AutoGrouping.Assign(_filtered);
-
+        else if (IsSectionOnlyGroup(_effectiveGroupBy) && !IsFolderMode)
+        {
+            // 2026-11-22 日時・年齢区分: 見出しは並べるときに付ける（GroupBySections）
+        }
         else
         {
             media = _effectiveGroupBy is GroupBy.TopFolder or GroupBy.Tree ? CurrentMedia : null; // 作品ごとに探さない（2026-11-20 フリーズ対策 #2）
@@ -1054,6 +1063,7 @@ public sealed partial class ShellViewModel : ObservableObject
             GroupBy.None => _filtered.ToList(),
             GroupBy.Tree when treeFolders => _filtered.ToList(),
             GroupBy.Kind => _filtered.OrderBy(r => Array.IndexOf(KindOrder, r.Kind)).ToList(),
+            GroupBy.Year or GroupBy.Month or GroupBy.Day or GroupBy.Age => GroupBySections(_filtered, _effectiveGroupBy),
             _ => GroupInOrder(_filtered),
         };
         if (IsGrouped && treeFolders)
@@ -1089,6 +1099,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(GroupCrumbs));
         OnPropertyChanged(nameof(GroupBackToolTip));
         OnPropertyChanged(nameof(CountText));
+        OnPropertyChanged(nameof(CanToggleAllGroups));
         UpdateTabTitle(); // v0.71.0: グループに入る・出る
     }
 
@@ -1557,6 +1568,7 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         if (!_toggledGroups.Add(header.Label))
             _toggledGroups.Remove(header.Label);
+        GroupToggleVersion++; // リスト表示の見出しも同じ状態
         BuildRows();
     }
 

@@ -512,6 +512,8 @@ public static class SnapshotScenario
                 shell.SeedUndo($"「{sample}」をごみ箱へ移した");
                 shell.StatusText = $"「{sample}」をごみ箱へ移しました（Ctrl+Z で元に戻せます）";
             }
+            if (options.Dialog == "group-collapsed" && shell.Works.FirstOrDefault() is { } firstRow)
+                shell.ToggleGroupLabelCommand.Execute(firstRow.GroupLabel); // 2026-11-22: 最初の見出しを畳む（カードもリストも同じ状態）
             if (options.Dialog == "drop-target")
                 ShowDropTargetSample(shell); // 2026-11-20: フォルダー画面でファイルをドラッグして、フォルダーの上にあるとき
             if (options.Dialog is "external-drop" or "external-drop-move")

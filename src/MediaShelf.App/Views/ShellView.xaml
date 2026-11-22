@@ -1110,6 +1110,9 @@
                                    Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
                         <Ellipse x:Name="Dot" Width="9" Height="9" Margin="0,0,9,0" VerticalAlignment="Center"
                                  Fill="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}" />
+                        <!-- 2026-11-22: 年齢区分でまとめたときは、カードの札と同じ色の点 -->
+                        <Ellipse x:Name="AgeDot" Width="9" Height="9" Margin="0,0,9,0" VerticalAlignment="Center"
+                                 Fill="{Binding Age, Converter={x:Static views:AgeVisuals.Badge}}" />
                         <TextBlock Text="{Binding Label}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                         <Border CornerRadius="9" Padding="8,1" Margin="10,0,0,0" Background="{StaticResource AccentSoftBrush}" VerticalAlignment="Center">
                             <TextBlock Text="{Binding CountText}" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Accent2Brush}" />
@@ -1123,6 +1126,9 @@
                     </DataTrigger>
                     <DataTrigger Binding="{Binding Kind}" Value="{x:Null}">
                         <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Age}" Value="{x:Null}">
+                        <Setter TargetName="AgeDot" Property="Visibility" Value="Collapsed" />
                     </DataTrigger>
                 </DataTemplate.Triggers>
             </DataTemplate>
@@ -1211,12 +1217,34 @@
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.TopFolder}}" />
                     <MenuItem Header="フォルダー" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Folder}"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Folder}}" />
-                    <!-- グループの見せ方（v0.58.0）。「なし」はグループを無視して並べる -->
+                    <!-- 2026-11-22: 日時（年・月・日ごと）と年齢区分。いつも開け閉めできる見出しで分ける（ShellViewModel.SectionGroups） -->
+                    <Separator />
+                    <MenuItem Header="日時（年ごと）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Year}"
+                              ToolTip="作品の日付（投稿日・発行日・撮影日）、なければファイルの更新日で分けます。並べ替えが追加日・更新日ならその日時で分けます"
+                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Year}}" />
+                    <MenuItem Header="日時（月ごと）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Month}"
+                              ToolTip="作品の日付（投稿日・発行日・撮影日）、なければファイルの更新日で分けます。並べ替えが追加日・更新日ならその日時で分けます"
+                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Month}}" />
+                    <MenuItem Header="日時（日ごと）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Day}"
+                              ToolTip="作品の日付（投稿日・発行日・撮影日）、なければファイルの更新日で分けます。並べ替えが追加日・更新日ならその日時で分けます"
+                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Day}}" />
+                    <MenuItem Header="年齢区分" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Age}"
+                              ToolTip="カードの札と同じ区分（手で決めた区分 → AI → フォルダーの既定）で、一般・R15・R18・未分類に分けます"
+                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Age}}" />
+                    <!-- グループの見せ方（v0.58.0）。「なし」はグループを無視して並べる。日時・年齢区分はいつも見出し（押せなくする） -->
                     <Separator />
                     <MenuItem Header="見出しで分ける" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Sections}"
+                              IsEnabled="{Binding CanChooseGroupDisplay}"
                               IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Sections}}" />
                     <MenuItem Header="フォルダーにまとめる" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Folders}"
+                              IsEnabled="{Binding CanChooseGroupDisplay}"
                               IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Folders}}" />
+                    <!-- 2026-11-22: 見出しをまとめて開け閉めする（見出しで分けているときだけ） -->
+                    <Separator Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="すべての見出しを開く" Command="{Binding ExpandAllGroupsCommand}"
+                              Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="すべての見出しを畳む" Command="{Binding CollapseAllGroupsCommand}"
+                              Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
                 </MenuItem>
                 <Separator Visibility="{Binding BackgroundHasSizes, Converter={StaticResource BoolToVisibility}}" />
                 <!-- v0.72.0: 見出しの「再走査」「フォルダーを追加」のボタンはなくした（2026-11-05 ユーザー希望）。走査し直すのはここと設定の「すべて再走査」。フォルダーは設定のメディアの歯車から足す -->
@@ -2442,15 +2470,46 @@
                               VirtualizingPanel.IsVirtualizingWhenGrouping="True">
                         <ListView.GroupStyle>
                             <GroupStyle>
-                                <GroupStyle.HeaderTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" Margin="12,14,0,6">
-                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
-                                            <TextBlock Text="{Binding ItemCount}" Margin="10,0,0,0" FontSize="12" VerticalAlignment="Center"
-                                                       Foreground="{StaticResource Accent2Brush}" />
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </GroupStyle.HeaderTemplate>
+                                <!-- 2026-11-22: 見出しを押すと開け閉めする（カードの見出しと同じ状態。ShellViewModel.SectionGroups） -->
+                                <GroupStyle.ContainerStyle>
+                                    <Style TargetType="GroupItem">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="GroupItem">
+                                                    <StackPanel>
+                                                        <Border Background="Transparent" Cursor="Hand" Padding="8,14,0,6">
+                                                            <Border.InputBindings>
+                                                                <MouseBinding Gesture="LeftClick" CommandParameter="{Binding Name}"
+                                                                              Command="{Binding Data.ToggleGroupLabelCommand, Source={StaticResource Shell}}" />
+                                                            </Border.InputBindings>
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock x:Name="Chevron" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" Width="18"
+                                                                           VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                                                                <TextBlock Text="{Binding ItemCount}" Margin="10,0,0,0" FontSize="12" VerticalAlignment="Center"
+                                                                           Foreground="{StaticResource Accent2Brush}" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <ItemsPresenter x:Name="Rows" />
+                                                    </StackPanel>
+                                                    <ControlTemplate.Triggers>
+                                                        <DataTrigger Value="True">
+                                                            <DataTrigger.Binding>
+                                                                <MultiBinding Converter="{x:Static views:GroupCollapsedConverter.Instance}">
+                                                                    <Binding Path="Name" />
+                                                                    <Binding Path="Data" Source="{StaticResource Shell}" />
+                                                                    <Binding Path="Data.GroupToggleVersion" Source="{StaticResource Shell}" />
+                                                                </MultiBinding>
+                                                            </DataTrigger.Binding>
+                                                            <Setter TargetName="Chevron" Property="Text" Value="&#xE76C;" />
+                                                            <Setter TargetName="Rows" Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </GroupStyle.ContainerStyle>
                             </GroupStyle>
                         </ListView.GroupStyle>
                         <ListView.InputBindings>

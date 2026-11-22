@@ -82,7 +82,7 @@ public sealed class SnapshotOptionsTests
     [InlineData("--render-snapshot", "a.png", "--size", "abc")]
     [InlineData("--render-snapshot", "a.png", "--scale", "0")]
     [InlineData("--render-snapshot", "a.png", "--card-size", "huge")]
-    [InlineData("--render-snapshot", "a.png", "--group-by", "9")]
+    [InlineData("--render-snapshot", "a.png", "--group-by", "99")] // 2026-11-22: 9 は日ごと（GroupBy.Day）になった
     [InlineData("--render-snapshot", "a.png", "--dialog", "open")]
     [InlineData("--render-snapshot", "a.png", "--sort", "random")]
     public void InvalidArguments_Fail(params string[] args)

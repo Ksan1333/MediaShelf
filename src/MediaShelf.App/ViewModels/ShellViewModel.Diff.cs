@@ -371,6 +371,8 @@ public sealed partial class ShellViewModel
             GroupBy.TopFolder => TopFolderLabel(row, CurrentMedia),
             // 2026-11-22: フォルダーの階層（作品の入っているフォルダー。見出しで分けるときは道筋の見出し）
             GroupBy.Tree => GroupDisplay == GroupDisplay.Folders ? TreePlaceOf(row, CurrentMedia).Folder : TreeHeading(row, CurrentMedia),
+            // 2026-11-22: 日時・年齢区分（年齢区分を変えた・AI で決めた作品は見出しを移る）
+            GroupBy.Year or GroupBy.Month or GroupBy.Day or GroupBy.Age => SectionGroupLabel(row, _effectiveGroupBy),
             _ => old,
         };
     }

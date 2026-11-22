@@ -11,8 +11,9 @@ public enum CardSize { Small, Medium, Large }
 /// <summary>一覧のグループ化の基準。Auto は「おまかせ」（シリーズ・親フォルダー・ゲームの種類。AutoGrouping）。</summary>
 /// <remarks>Root（登録したフォルダー）は v0.70.0 でなくした。古い設定ファイルを読めるように値だけ残し、読み込み時に Auto へ置き換える。
 /// TopFolder（v0.74.0）は「いちばん上のフォルダー」: メディアの対象フォルダーのすぐ下のフォルダー（作家・ジャンルのフォルダー）ごと。
-/// Tree（2026-11-22）は「フォルダーの階層」: エクスプローラーと同じく、フォルダーのカードに入っていく（メディアの既定。ShellViewModel.FolderTree）。</remarks>
-public enum GroupBy { None, Kind, Folder, Root, Auto, TopFolder, Tree }
+/// Tree（2026-11-22）は「フォルダーの階層」: エクスプローラーと同じく、フォルダーのカードに入っていく（メディアの既定。ShellViewModel.FolderTree）。
+/// Year・Month・Day・Age（2026-11-22）は日時（年・月・日ごと）と年齢区分: いつも開け閉めできる見出しで分ける（ShellViewModel.SectionGroups）。</remarks>
+public enum GroupBy { None, Kind, Folder, Root, Auto, TopFolder, Tree, Year, Month, Day, Age }
 
 /// <summary>グループの見せ方（v0.58.0）: 見出しで分ける・フォルダーにまとめる（入って中を見る）。</summary>
 /// <remarks>Collapsed（見出しを畳んで並べる）は v0.70.0 でなくした。値だけ残し、読み込み時に Sections へ置き換える。</remarks>
