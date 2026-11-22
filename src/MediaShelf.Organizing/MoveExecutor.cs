@@ -103,7 +103,14 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
     /// <summary>別のボリュームへの移動か（コピーして照合してから元を消すやり方になる）。</summary>
     public bool IsCrossVolume(IReadOnlyList<PlannedMove> moves) => moves.Count > 0 && !_environment.SameVolume(moves[0].From, moves[0].To);
 
-    public MoveResult Execute(IReadOnlyList<PlannedMove> moves, IProgress<long>? progress = null, CancellationToken cancellationToken = default)
+    public MoveResult Execute(IReadOnlyList<PlannedMove> moves, IProgress<long>? progress = null, CancellationToken cancellationToken = default) =>
+        ExecuteInPhases(moves, CopyBytesOnly(progress), cancellationToken);
+
+    /// <summary>
+    /// <see cref="Execute(IReadOnlyList{PlannedMove}, IProgress{long}?, CancellationToken)"/> と同じ。別のボリュームへの移動の進み具合を、
+    /// 写す・確定させる・照合するの段階ごとに渡す（2026-11-22 エクスプローラーから落としたものを入れる）。
+    /// </summary>
+    public MoveResult ExecuteInPhases(IReadOnlyList<PlannedMove> moves, IProgress<CopyProgress>? progress, CancellationToken cancellationToken = default)
     {
         if (moves.Count == 0)
             return new MoveResult("移すものがありません");
@@ -116,7 +123,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
             if (Exists(move.To + PartialSuffix))
                 return new MoveResult($"移動先に前回の途中のコピー「{Path.GetFileName(move.To + PartialSuffix)}」があります。整理の画面の「中断した操作」で片付けてください");
         }
-        return IsCrossVolume(moves) ? CopyThenRemove(moves, CopyBytesOnly(progress), cancellationToken) : Rename(moves);
+        return IsCrossVolume(moves) ? CopyThenRemove(moves, progress, cancellationToken) : Rename(moves);
     }
 
     /// <summary>写した大きさだけを受け取る呼び出し元のために、コピーの段階の報告だけを渡す。</summary>

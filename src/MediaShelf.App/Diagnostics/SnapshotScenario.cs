@@ -506,6 +506,8 @@ public static class SnapshotScenario
             }
             if (options.Dialog == "drop-target")
                 ShowDropTargetSample(shell); // 2026-11-20: フォルダー画面でファイルをドラッグして、フォルダーの上にあるとき
+            if (options.Dialog is "external-drop" or "external-drop-move")
+                ShowExternalDropSample(shell, temp, options.Dialog == "external-drop-move"); // 2026-11-22: エクスプローラーからファイルをドラッグしている
             if (options.Dialog == "tile-colors")
             {
                 // v1.12.0: アイコンの色を選んだ見本（動画を緑、すべてを紫。設定の色のメニューと同じ命令）
@@ -684,6 +686,20 @@ public static class SnapshotScenario
             if (Directory.Exists(temp))
                 Directory.Delete(temp, recursive: true);
         }
+    }
+
+    /// <summary>
+    /// エクスプローラーからファイルをドラッグして、一覧のフォルダー・メディアのカードの上にある見本（2026-11-22。ファイルは変えない）。
+    /// move なら同じドライブから（移す）、そうでなければ別のドライブ（架空の Z:）から（写す）。
+    /// </summary>
+    private static void ShowExternalDropSample(ShellViewModel shell, string temp, bool move)
+    {
+        Wait(shell.PrepareExternalDragAsync());
+        var pointed = (object?)shell.Items.OfType<FolderItem>().FirstOrDefault() ?? shell.Items.OfType<GroupCard>().FirstOrDefault(c => c.IsMediaCard);
+        var file = move ? Path.Combine(temp, "架空のダウンロード", "架空の画像.png") : @"Z:\架空のダウンロード\架空の画像.png";
+        var plan = shell.UpdateExternalDrag([file], pointed, new DropKeys());
+        if (plan.Target is GalleryItem target)
+            target.IsDropTarget = true; // 画面では View が目立たせる
     }
 
     /// <summary>

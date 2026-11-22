@@ -2542,6 +2542,27 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         recycleBin is null ? "ごみ箱が使えません" : recycleBin.Restore(fullPaths, deletedAfterUtc);
 
     /// <summary>
+    /// エクスプローラーから落としたファイル・フォルダーを入れる（2026-11-22 ユーザー希望「エクスプローラーからファイルをドラッグアンドドロップして入れることができるようにしてほしい(MediaShelfに)」）。
+    /// from（フルパス）を to（フルパス。まだないこと）へ写すか移す。整理で移すのと同じ部品（<see cref="MoveExecutor"/>）で、同じドライブへ移すときは名前の付け替え、
+    /// 別のドライブへは先の隣に一時の名前で写して照合してから先の名前にする（移すときは、そのあと元を消す）。先のフォルダーがなければ作る。上書きはしない。
+    /// ジャーナルに残すので、強制終了などで止まったものは整理の画面の「中断した操作」で片付けられる。
+    /// inLibrary は from か to が登録したフォルダーの中にあるとき（走査の書き込みと重ねない）。結果の Error が null なら成功。
+    /// </summary>
+    public MoveResult ImportItem(string from, string to, bool move, bool inLibrary, IProgress<CopyProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        MoveResult Run()
+        {
+            if (journal is null)
+                return new MoveResult("ファイル操作の記録先が設定されていません");
+            var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
+            PlannedMove[] moves = [new(from, to)];
+            return move ? executor.ExecuteInPhases(moves, progress, cancellationToken) : executor.Copy(moves, progress, cancellationToken);
+        }
+        return inLibrary ? ChangingFiles(Run) : Run();
+    }
+
+    /// <summary>
     /// ファイル（フォルダー画面のファイル）を folder の中へ移す（2026-11-20 ユーザー指摘「フォルダなのにファイルを一覧のフォルダに移動できない」）。
     /// 名前は変えない。移す先に同じ名前のものがあれば移さない（上書きしない）。移した先のパスか、移せなかった理由を返す。
     /// </summary>

@@ -5,7 +5,9 @@
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              xmlns:svc="clr-namespace:MediaShelf.App.Services"
              xmlns:core="clr-namespace:MediaShelf.Core.Model;assembly=MediaShelf.Core"
-             FontSize="14" PreviewKeyDown="OnPreviewKeyDown" PreviewMouseDown="OnPreviewMouseDown" PreviewMouseMove="OnHoverMove" MouseLeave="OnHoverLeave">
+             FontSize="14" PreviewKeyDown="OnPreviewKeyDown" PreviewMouseDown="OnPreviewMouseDown" PreviewMouseMove="OnHoverMove" MouseLeave="OnHoverLeave"
+             AllowDrop="True" PreviewDragEnter="OnExternalDragOver" PreviewDragOver="OnExternalDragOver" PreviewDragLeave="OnExternalDragLeave"
+             PreviewDrop="OnExternalDrop" DragOver="OnUnhandledDrag" Drop="OnUnhandledDrag">
     <!-- 仮UI（P1-1c）。画面構成は §4、細部は後日ユーザー指定 -->
     <UserControl.Resources>
         <ResourceDictionary>
@@ -1078,6 +1080,13 @@
                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
                         <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
                         <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
+                        <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                    </DataTrigger>
+                    <!-- 2026-11-22: エクスプローラーからファイルをドラッグしてこのメディアのカードの上にあるとき（落とすとこのメディアの新着の整理へ入れる）。
+                         枠はメディアの色の地とアイコンの上にあるので、地は塗らない -->
+                    <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                        <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Accent2Brush}" />
+                        <Setter TargetName="Frame" Property="BorderThickness" Value="3" />
                         <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
                     </DataTrigger>
                 </DataTemplate.Triggers>
@@ -4000,6 +4009,52 @@
         <views:LoadingIndicator x:Name="LoadingPill" Grid.Column="1" Grid.ColumnSpan="3" IsPill="True" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,56,0,0"
                                 Panel.ZIndex="100" Foreground="{StaticResource TextBrush}"
                                 IsActive="{Binding IsLoading, Mode=OneWay}" Text="{Binding LoadingText, Mode=OneWay}" />
+
+        <!-- 2026-11-22: エクスプローラーからファイルをドラッグしている間、落としたら何をするか（どこへ移動・コピーするか）を下に出す（ShellView.ExternalDrop.cs）。
+             押せない（落とす先の判定にも入らない） -->
+        <Border x:Name="ExternalDropPill" Grid.Column="1" Grid.ColumnSpan="3" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="16,0,16,52"
+                MaxWidth="720" Panel.ZIndex="101" IsHitTestVisible="False" CornerRadius="14" Padding="14,10,18,10" BorderThickness="1.5"
+                Background="{StaticResource Surface2Brush}"
+                Visibility="{Binding IsExternalDragging, Converter={StaticResource BoolToVisibility}}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{StaticResource Accent2Brush}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding ExternalDrop.CanDrop}" Value="False">
+                            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <TextBlock FontFamily="{StaticResource IconFont}" FontSize="20" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <!-- コピー -->
+                            <Setter Property="Text" Value="&#xE8C8;" />
+                            <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ExternalDrop.IsMove}" Value="True">
+                                    <Setter Property="Text" Value="&#xE8DE;" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding ExternalDrop.CanDrop}" Value="False">
+                                    <Setter Property="Text" Value="&#xE711;" />
+                                    <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ExternalDrop.Text}" FontWeight="SemiBold" FontSize="14" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding ExternalDrop.Detail}" FontSize="13" Margin="0,2,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Grid>
+        </Border>
 
         <!-- 整理の画面で作品にマウスを乗せると出す小さいビューア（v0.29.0）。映像のウィンドウを入れるので透過なし -->
         <Popup x:Name="HoverPopup" Placement="Top" AllowsTransparency="False" StaysOpen="True" Focusable="False" VerticalOffset="-6">
