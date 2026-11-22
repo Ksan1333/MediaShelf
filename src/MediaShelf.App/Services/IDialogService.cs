@@ -35,6 +35,9 @@ public interface IDialogService
     /// <summary>新しい名前を尋ねる。入力のたびに preview で検証し、エラーがあれば決定できない。キャンセルは null。</summary>
     string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview);
 
+    /// <summary>名前をまとめて変更する決まりを尋ねる（2026-11-22。入力のたびに preview で変更内容を作る）。キャンセルは null。</summary>
+    BulkRenameRule? PromptBulkRename(string heading, string sampleName, Func<BulkRenameRule, RenamePreview> preview) => null;
+
     /// <summary>確認する（削除など）。決定なら true。</summary>
     bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText);
 
@@ -120,6 +123,12 @@ public sealed class WpfDialogService : IDialogService
     {
         var dialog = new RenameDialog(heading, currentName, extension, preview) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.NewName : null;
+    }
+
+    public BulkRenameRule? PromptBulkRename(string heading, string sampleName, Func<BulkRenameRule, RenamePreview> preview)
+    {
+        var dialog = new BulkRenameDialog(heading, sampleName, preview) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Rule : null;
     }
 
     public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)

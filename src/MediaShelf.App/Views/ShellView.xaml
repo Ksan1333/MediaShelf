@@ -117,6 +117,14 @@
                     </MenuItem>
                 </MenuItem>
                 <Separator />
+                <!-- 2026-11-22: 2 つ以上選んでいるときは、名前をまとめて変更（置換・連番） -->
+                <MenuItem Header="{Binding PlacementTarget.Tag.BulkRenameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="F2"
+                          Visibility="{Binding PlacementTarget.Tag.CanBulkRename, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.BulkRenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="名前の変更" InputGestureText="F2" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -659,6 +667,14 @@
                 </MenuItem>
                 <MenuItem Header="名前のコピー" CommandParameter="copy-name" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
+                <!-- 2026-11-22: 2 つ以上選んでいるときは、名前をまとめて変更（置換・連番） -->
+                <MenuItem Header="{Binding PlacementTarget.Tag.BulkRenameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="F2"
+                          Visibility="{Binding PlacementTarget.Tag.CanBulkRename, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.BulkRenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="名前の変更…" InputGestureText="F2" CommandParameter="rename" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />

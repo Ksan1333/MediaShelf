@@ -303,6 +303,7 @@ public static class SnapshotScenario
             {
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
+                "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
                 "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" => new SnapshotDialogs(null),
                 "duplicates-recycle" => new SnapshotDialogs(null), // 2026-11-20 重複画面の段階①: ごみ箱へ移す確認（フォルダーごとの件数と作品への影響）
@@ -1036,6 +1037,13 @@ public static class SnapshotScenario
         }
         var row = shell.Works.FirstOrDefault(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal))
             ?? throw new InvalidOperationException("--dialog には --demo が必要です");
+
+        static Task SelectAllAndBulkRename(ShellViewModel shell)
+        {
+            foreach (var work in shell.Items.OfType<WorkRow>().Take(6))
+                shell.ToggleSelectCommand.Execute(work);
+            return shell.BulkRenameCommand.ExecuteAsync(null);
+        }
         var tag = shell.TagItems.FirstOrDefault(t => t.Name == "お気に入りの声");
         var task = options.Dialog switch
         {
@@ -1054,6 +1062,7 @@ public static class SnapshotScenario
             // 2026-11-20 段階⑤: 1 つ目の組の除外の設定（--page バックアップ で組を作る）
             "mirror-excludes" or "mirror-excludes-error" => shell.EditMirrorExcludesCommand.ExecuteAsync(shell.Mirrors.FirstOrDefault()),
             "duplicates-recycle" => shell.RecycleDuplicatesCommand.ExecuteAsync(null), // --page 重複 で自動で選んだファイル（2026-11-20 段階②から）
+            "bulk-rename" => SelectAllAndBulkRename(shell),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

@@ -27,6 +27,15 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return null;
     }
 
+    public BulkRenameRule? PromptBulkRename(string heading, string sampleName, Func<BulkRenameRule, RenamePreview> preview)
+    {
+        var dialog = new BulkRenameDialog(heading, sampleName, preview);
+        if (renameTo is not null)
+            dialog.UseNumbering(renameTo); // 連番にした状態（プレビュー）を描く
+        Captured = dialog;
+        return null;
+    }
+
     public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
     {
         // 完全バックアップの確認の一時フォルダー（ユーザー名を含む）を架空のドライブにする

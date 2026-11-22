@@ -191,6 +191,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(HasAiTagsInTargets));
         OnPropertyChanged(nameof(ShowAiInDiskFileMenu));
         OnPropertyChanged(nameof(DeleteMenuText));
+        OnPropertyChanged(nameof(BulkRenameMenuText));
+        OnPropertyChanged(nameof(CanBulkRename));
         OnPropertyChanged(nameof(GroupSelectionText));
         OnPropertyChanged(nameof(CountText));
         RenameCommand.NotifyCanExecuteChanged();
