@@ -86,6 +86,8 @@ public sealed partial class ShellViewModel
             RefreshFolderListRows();
             BuildDestinations();
         }
+        if (merged.Roots is not null || merged.Policies is not null)
+            ResetDiskTreeIfFoldersChanged(); // 2026-11-22: 新着の整理にした・やめたフォルダー
         if (merged.Works is { } works)
         {
             SetAllWorks(works, merged.Changes); // 2026-11-20 フリーズ対策 #2: タブの件数は、入れ替えた作品の分だけ足し引きする

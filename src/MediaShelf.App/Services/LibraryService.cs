@@ -217,6 +217,13 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         // 2026-11-08 ユーザー指摘「名前を変更したときにすぐ反映されない。再走査しろと言われる」: 読み終えてから DB に書くまでの間に名前を変える・移す・消すと、
         // 古い一覧を書き戻して古い名前の作品が戻っていた。その間にファイルを変えたら読み直す。何度も重なったら、最後は読む間も変更を待ってもらう
         var scope = ScanScope(root);
+        if (scope is { Starts.Count: 0 })
+        {
+            // 2026-11-22 ユーザー指摘「年齢区分でR18にしてるだけのフォルダが走査対象になってたり」: 読む場所のない登録（どのメディアの対象フォルダーでも
+            // 新着の整理でもない。R18 にするためだけに裏で登録したフォルダーなど）はディスクを読まない。前に取り込んだ範囲の外の作品だけは外す
+            RemoveOutsideScope(root, scope);
+            return new ScanSummary(root.Root.Id, 0, 0, 0, 0);
+        }
         var summary = Scan(root, scope?.Starts, scope, progress, cancellationToken);
         RemoveOutsideScope(root, scope);
         return summary;
@@ -241,7 +248,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             .Where(m => m.Folders.Count > 0)
             .ToList();
         var always = store.GetFolderSettings().Where(s => s.RootId == rootId && s.Handling == FolderHandling.Inbox).Select(s => s.RelativePath).ToList();
-        if (root.CurrentPath is { } path && Directory.Exists(Path.Combine(path, FolderPolicyResolver.TempFolderName)))
+        // 2026-11-22: ルートのすぐ下の @tmp は、そのルートにメディアの対象フォルダーか新着の整理のフォルダーがあるときだけ読む
+        // （R18 にするためだけに裏で登録したフォルダーは、中に @tmp があっても走査しない）
+        if ((own.Count > 0 || always.Count > 0) && root.CurrentPath is { } path && Directory.Exists(Path.Combine(path, FolderPolicyResolver.TempFolderName)))
             always.Add(FolderPolicyResolver.TempFolderName);
         var inbox = NormalizeFolders(always);
 
@@ -263,6 +272,13 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     }
 
     /// <summary>
+    /// ルート全体を走査するときに実際に読むフォルダー（ルートからの相対。null ならルート全体、空なら何も読まない）。
+    /// 走査中の表示に、ルートの名前ではなく読む場所を出すのに使う（2026-11-22。ディスクを見るので画面のスレッドでは呼ばない）。
+    /// </summary>
+    public IReadOnlyList<string>? ScanTargets(RootStatus root) =>
+        root.State != RootState.Online || root.CurrentPath is null ? null : ScanScope(root)?.Starts;
+
+    /// <summary>
     /// 新着の整理のフォルダー（ルートからの相対。今あるものだけ）: 扱いを新着の整理にしたフォルダー、ルートと隠していないメディアの対象フォルダーのすぐ下の @tmp、
     /// known（すでに新着の整理の作品がある、もっと深い @tmp など）。新着の整理の画面の再走査で読む（2026-11-21 ユーザー希望「新着の整理で走査できるようにしてほしい」）。
     /// ディスクを見るので画面のスレッドでは呼ばない。
@@ -272,10 +288,13 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         if (root.State != RootState.Online || root.CurrentPath is not { } path)
             return [];
         var rootId = root.Root.Id;
-        var candidates = store.GetFolderSettings().Where(s => s.RootId == rootId && s.Handling == FolderHandling.Inbox).Select(s => s.RelativePath)
-            .Concat(store.GetMediaDefinitions().Where(m => !m.Hidden).SelectMany(m => m.Folders).Where(f => f.RootId == rootId)
-                .Select(f => f.RelativePath).Prepend("")
-                .Select(f => f.Trim('\\', '/').Length == 0 ? FolderPolicyResolver.TempFolderName : Path.Combine(f.Trim('\\', '/'), FolderPolicyResolver.TempFolderName)))
+        var manual = store.GetFolderSettings().Where(s => s.RootId == rootId && s.Handling == FolderHandling.Inbox).Select(s => s.RelativePath).ToList();
+        var mediaFolders = store.GetMediaDefinitions().Where(m => !m.Hidden).SelectMany(m => m.Folders).Where(f => f.RootId == rootId).Select(f => f.RelativePath).ToList();
+        // 2026-11-22: ルートのすぐ下の @tmp は、メディアの対象フォルダーか新着の整理のフォルダーのあるルートだけ（ScanScope と同じ）
+        if (mediaFolders.Count > 0 || manual.Count > 0)
+            mediaFolders.Insert(0, "");
+        var candidates = manual
+            .Concat(mediaFolders.Select(f => f.Trim('\\', '/').Length == 0 ? FolderPolicyResolver.TempFolderName : Path.Combine(f.Trim('\\', '/'), FolderPolicyResolver.TempFolderName)))
             .Concat(known);
         return NormalizeFolders(candidates).Where(f => Directory.Exists(Path.Combine(path, f))).ToList();
     }

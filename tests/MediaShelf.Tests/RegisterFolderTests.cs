@@ -100,18 +100,115 @@ public sealed class RegisterFolderTests : IDisposable
         Assert.Equal([new MediaFolder("r", "10_video"), new MediaFolder("s", "")],
             ShellViewModel.NormalizeMediaFolders([new("r", "10_video"), new("r", @"10_video\架空"), new("s", ""), new("s", "x"), new("r", "10_VIDEO")]));
 
+    /// <summary>
+    /// 2026-11-22 ユーザー指摘「年齢区分でR18にしてるだけのフォルダが走査対象になってたり登録フォルダになってたりと変」:
+    /// 登録の外のフォルダーを R18 にしても、メディアの対象にせず走査もしない（前は基本メディアの対象に入れて走査していた）。
+    /// フォルダー画面の左のツリーの「登録したフォルダー」にも出ず、すべて再走査でも読まない。R18 をやめたら、作品も設定もない裏の登録は聞かずに外す。
+    /// </summary>
     [Fact]
-    public void OutsideFolder_ForR18_IsRegisteredAndScanned() => UiThread.Run(async () =>
+    public void OutsideFolder_ForR18_IsNotScanned_NorListedAsARegisteredFolder() => UiThread.Run(async () =>
     {
+        Write(@"90_other\@tmp\架空の新着.mp4");
+        _library.AddRoot(Path.Combine(_top, "10_video")); // メディアの対象フォルダー（基本メディア）
         var dialogs = new Dialogs { Folder = Path.Combine(_top, "90_other") };
         var shell = Shell(dialogs);
 
         await shell.AddR18FolderCommand.ExecuteAsync(null);
 
-        Assert.Single(shell.R18FolderRows);
-        Assert.Equal(AgeRating.R18, Work("架空のメモ").EffectiveAgeRating);
-        Assert.Contains("走査しました", shell.StatusText);
+        var row = Assert.Single(shell.R18FolderRows);
+        Assert.Equal(2, _library.GetRoots().Count); // 年齢区分を覚える場所として裏で登録する
+        Assert.DoesNotContain("走査", shell.StatusText);
+        Assert.DoesNotContain(_library.GetMediaDefinitions(), m => m.Folders.Any(f => f.RootId == row.Folder.RootId)); // メディアの対象にしない
+        Assert.Empty(_library.ListWorks());
+        Assert.Equal(["10_video"], RegisteredTreeFolders(shell));
+        await shell.FolderChecks;
+        Assert.Empty(shell.AutoInboxFolderRows); // すぐ下の @tmp も新着の整理にしない
+
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        Assert.Equal(["架空の動画"], _library.ListWorks().Select(w => w.Title)); // R18 にしただけのフォルダーは読まない
+        Assert.StartsWith("走査完了: 作品 1（新規 1、", shell.StatusText);
+
+        // フォルダー画面でも、そのフォルダーを走査し直すボタンは出さない（読む場所がない）
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+        shell.NavigateTo(FolderLocation.OnDisk(Path.Combine(_top, "90_other")));
+        await shell.FolderLoading;
+        Assert.False(shell.ShowRescanMedia);
+        shell.NavigateTo(FolderLocation.OnDisk(Path.Combine(_top, "10_video")));
+        await shell.FolderLoading;
+        Assert.True(shell.ShowRescanMedia);
+
+        await shell.RemoveR18FolderCommand.ExecuteAsync(row);
+        Assert.Empty(dialogs.Confirmed); // 作品も設定もない登録は聞かずに外す
+        Assert.Single(_library.GetRoots());
+        Assert.Empty(shell.R18FolderRows);
     });
+
+    /// <summary>
+    /// 2026-11-22: 左のツリーの「登録したフォルダー」は、メディアの対象フォルダーと新着の整理にしたフォルダー。R18 にしただけの上のフォルダー
+    /// （メディアの対象フォルダーを中に持つ裏の登録）は出さない。同じ名前が並ぶときは親フォルダーの名前を添え、フルパスはツールチップに出す。
+    /// </summary>
+    [Fact]
+    public void DiskTree_ListsMediaAndInboxFolders_NotTheR18Folder() => UiThread.Run(async () =>
+    {
+        var other = _temp.Combine("E", "Other", "10_video");
+        Directory.CreateDirectory(other);
+        var root = _library.RegisterFolder(_top, addToBuiltinMedia: false).Root!;
+        var otherRoot = _library.RegisterFolder(other, addToBuiltinMedia: false).Root!;
+        _library.SetFolderSetting(new FolderSetting(root.Id, "", null, AgeRating.R18));
+        _library.SetFolderSetting(new FolderSetting(root.Id, "90_other", FolderHandling.Inbox, null));
+        _library.AddMediaDefinition("架空の動画", "palette", MediaKind.Video, [".mp4"], [new MediaFolder(root.Id, "10_video"), new MediaFolder(otherRoot.Id, "")], null);
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+
+        Assert.Equal(["10_video（Media）", "90_other", "10_video（Other）"], RegisteredTreeFolders(shell));
+        var group = shell.DiskTree.Single(n => n.Header == "登録したフォルダー");
+        Assert.Equal([Path.Combine(_top, "10_video"), Path.Combine(_top, "90_other"), other], group.Children.Select(n => n.Key));
+        Assert.Equal(other, group.Children[2].ToolTip);
+        Assert.False(shell.HasNoRoots);
+
+        // メディアの対象フォルダーを変えたら、ツリーも作り直す
+        var tree = shell.DiskTree;
+        dialogs.OnEdit = (initial, _) => initial with { Folders = [new MediaFolder(root.Id, "10_video")] };
+        await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "架空の動画"));
+        Assert.NotSame(tree, shell.DiskTree);
+        Assert.Equal(["10_video", "90_other"], RegisteredTreeFolders(shell));
+    });
+
+    /// <summary>R18 にしただけの裏の登録は、すぐ下に @tmp があっても走査せず、新着の整理のフォルダーにもしない（2026-11-22）。</summary>
+    [Fact]
+    public void R18OnlyRegistration_DoesNotScanItsTmp()
+    {
+        Write(@"90_other\@tmp\架空の新着.mp4");
+        _library.AddRoot(Path.Combine(_top, "10_video"));
+        var root = _library.RegisterFolder(Path.Combine(_top, "90_other"), addToBuiltinMedia: false).Root!;
+        _library.SetFolderSetting(new FolderSetting(root.Id, "", null, AgeRating.R18));
+        var status = _library.GetRoots().Single(r => r.Root.Id == root.Id);
+
+        var targets = _library.ScanTargets(status);
+        Assert.NotNull(targets);
+        Assert.Empty(targets); // 何も読まない（null はルート全体）
+        Assert.Equal(new ScanSummary(root.Id, 0, 0, 0, 0), _library.ScanRoot(status));
+        Assert.Empty(_library.InboxFolders(status, []));
+        Assert.Empty(_library.ListWorks());
+
+        // 新着の整理にすれば読む（すぐ下の @tmp も新着の整理のフォルダー）
+        _library.SetFolderSetting(new FolderSetting(root.Id, "", FolderHandling.Inbox, AgeRating.R18));
+        Assert.Null(_library.ScanTargets(status));
+        Assert.Equal(["", "@tmp"], _library.InboxFolders(status, []));
+    }
+
+    /// <summary>走査中に出す場所（2026-11-22: ルートの名前ではなく実際に読むフォルダー。4 か所からは「ほか N か所」）。</summary>
+    [Fact]
+    public void ScanPlaceText_NamesTheFoldersToRead()
+    {
+        Assert.Equal("「架空」", ShellViewModel.ScanPlaceText("架空", [""]));
+        Assert.Equal(@"「架空\1_anime・架空\2_manga」", ShellViewModel.ScanPlaceText("架空", ["1_anime", @"2_manga\"]));
+        Assert.Equal(@"「架空\1_anime・架空\1_av」ほか 3 か所", ShellViewModel.ScanPlaceText("架空", ["1_anime", "1_av", "2_manga", "3_game", "@tmp"]));
+    }
+
+    /// <summary>フォルダー画面の左のツリーの「登録したフォルダー」の名前（なければ空）。</summary>
+    private static List<string> RegisteredTreeFolders(ShellViewModel shell) =>
+        shell.DiskTree.SingleOrDefault(n => n.Header == "登録したフォルダー")?.Children.Select(n => n.Header).ToList() ?? [];
 
     [Fact]
     public void MediaFolder_OutsideTheLibrary_IsRegisteredOnDecide_OnlyForThatMedia() => UiThread.Run(async () =>

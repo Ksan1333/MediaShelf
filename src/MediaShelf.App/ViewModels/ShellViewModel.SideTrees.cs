@@ -133,12 +133,17 @@ public sealed partial class ShellViewModel
         Services.UiActivity.Mark("BuildDiskTree"); // 2026-11-20 フリーズ対策の見張り（#3）
         var tree = new ObservableCollection<SideTreeNode>();
         // 2026-11-20 フリーズ対策 #3: 登録したフォルダーの有無は、読み込んだときに裏で確かめた状態を使う（前はここで問い合わせていた）。
-        // ドライブは裏で読んだ値（ReadDrives）。まだ読んでいなければ、読み終わったときに作り直す
-        var roots = _roots.Where(r => r is { State: Services.RootState.Online, CurrentPath: not null })
-            .Select(r => FolderNode(r.CurrentPath!, DiskName(r.CurrentPath!)))
+        // ドライブは裏で読んだ値（ReadDrives）。まだ読んでいなければ、読み終わったときに作り直す。
+        // 2026-11-22 ユーザー指摘「年齢区分でR18にしてるだけのフォルダが…登録フォルダになってたりと変」: 裏の登録（ルート）ではなく、
+        // メディアの対象フォルダーと新着の整理にしたフォルダーを出す（同じ名前が並ぶときは親フォルダーの名前を添える。フルパスはツールチップ）
+        var paths = RegisteredFolderPaths();
+        _treeFolders = paths;
+        var names = paths.Select(p => DiskName(p)).ToList();
+        var registered = paths.Select((p, i) => FolderNode(p, names.Count(n => string.Equals(n, names[i], StringComparison.OrdinalIgnoreCase)) > 1
+                && System.IO.Path.GetDirectoryName(p) is { } parent ? $"{names[i]}（{DiskName(parent)}）" : names[i], toolTip: p))
             .ToList();
-        if (roots.Count > 0)
-            tree.Add(GroupNode("登録したフォルダー", roots, "ライブラリに登録したフォルダー"));
+        if (registered.Count > 0)
+            tree.Add(GroupNode("登録したフォルダー", registered, "メディアの対象フォルダーと、新着の整理にしたフォルダー"));
         var snapshot = ReadDrives();
         _treeDrives = snapshot;
         var drives = DriveEntries(snapshot).Select(d => new SideTreeNode(SideNodeKind.Drive, d.Name, d.Path, loadChildren: () => SubfolderNodesAsync(d.Path), toolTip: d.Detail)).ToList();
@@ -153,6 +158,16 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(DiskTree));
     }
 
+    /// <summary>左のツリーを作ったときの「登録したフォルダー」（メディア・新着の整理・ルートが変わったら比べる）。</summary>
+    private IReadOnlyList<string>? _treeFolders;
+
+    /// <summary>メディアの対象フォルダー・新着の整理・ルートのつながりが変わって、左のツリーの「登録したフォルダー」が変わるなら作り直す（2026-11-22）。</summary>
+    private void ResetDiskTreeIfFoldersChanged()
+    {
+        if (_diskTree is not null && _treeFolders is not null && !_treeFolders.SequenceEqual(RegisteredFolderPaths(), StringComparer.OrdinalIgnoreCase))
+            ResetDiskTree();
+    }
+
     private static SideTreeNode GroupNode(string header, IReadOnlyList<SideTreeNode> children, string? toolTip = null)
     {
         var node = new SideTreeNode(SideNodeKind.Group, header, header, toolTip: toolTip) { IsExpanded = true };
@@ -161,8 +176,8 @@ public sealed partial class ShellViewModel
         return node;
     }
 
-    private static SideTreeNode FolderNode(string path, string name) =>
-        new(SideNodeKind.Folder, name, path, loadChildren: () => SubfolderNodesAsync(path));
+    private static SideTreeNode FolderNode(string path, string name, string? toolTip = null) =>
+        new(SideNodeKind.Folder, name, path, loadChildren: () => SubfolderNodesAsync(path), toolTip: toolTip);
 
     /// <summary>フォルダーの直下のフォルダー（隠し・システムのものは除く。名前の順）。読めなければ空。</summary>
     private static async Task<IReadOnlyList<SideTreeNode>> SubfolderNodesAsync(string path)

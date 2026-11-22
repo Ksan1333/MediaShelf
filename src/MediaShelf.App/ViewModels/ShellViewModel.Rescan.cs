@@ -147,8 +147,9 @@ public sealed partial class ShellViewModel
             return Media(media);
         if (IsFolderMode)
         {
-            // 2026-11-13: PC のフォルダーを見る。登録したフォルダーの中なら、そのフォルダーをライブラリに読み直せる
-            if (!_location.IsDisk || LibraryLocationOf(_location.Path) is not { RootId: { } rootId } library)
+            // 2026-11-13: PC のフォルダーを見る。登録したフォルダーの中なら、そのフォルダーをライブラリに読み直せる。
+            // 2026-11-22: 走査する範囲（メディアの対象フォルダー・新着の整理）と重ならないフォルダー（R18 にしただけのフォルダーなど）では出さない
+            if (!_location.IsDisk || LibraryLocationOf(_location.Path) is not { RootId: { } rootId } library || !OverlapsScanScope(rootId, library.Path))
                 return null;
             return Folders($"「{DiskName(_location.Path)}」", [(rootId, library.Path)]);
         }

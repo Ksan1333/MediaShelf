@@ -102,18 +102,79 @@ public partial class ShellViewModel
         return key != parentKey && (parentKey.Length == 0 || key.StartsWith(parentKey + "\\", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// 走査する登録か（隠していないメディアの対象フォルダーか、新着の整理にしたフォルダーがある）。R18 にするためだけに裏で登録したフォルダーは偽
+    /// （2026-11-22 ユーザー指摘「年齢区分でR18にしてるだけのフォルダが走査対象になってたり登録フォルダになってたりと変」）。
+    /// </summary>
+    private bool IsScanTargetRoot(string rootId) =>
+        _media.Any(m => !m.Hidden && m.Folders.Any(f => f.RootId == rootId))
+        || _policies.All.Any(s => s.RootId == rootId && s.Handling == FolderHandling.Inbox);
+
+    /// <summary>
+    /// どのメディアにも対象フォルダーがない（メディアを使う前の登録）。このときは、これまでどおりルート全体を走査する（LibraryService.ScanScope と同じ）。
+    /// </summary>
+    private bool HasNoScanScope => !_media.Any(m => !m.Hidden && m.Folders.Count > 0);
+
+    /// <summary>
+    /// ルートの中のフォルダーが走査する範囲と重なるか（走査するフォルダーの中か、中に走査するフォルダーがある）。フォルダー画面の再走査のボタンを出すかに使う
+    /// （2026-11-22: R18 にしただけのフォルダーなど、走査しても何も読まない場所では出さない）。
+    /// </summary>
+    private bool OverlapsScanScope(string rootId, string relativePath)
+    {
+        if (HasNoScanScope)
+            return true;
+        var starts = _media.Where(m => !m.Hidden).SelectMany(m => m.Folders).Where(f => f.RootId == rootId).Select(f => f.RelativePath)
+            .Concat(_policies.All.Where(s => s.RootId == rootId && s.Handling == FolderHandling.Inbox).Select(s => s.RelativePath))
+            .ToList();
+        if (starts.Count > 0)
+            starts.Add(FolderPolicyResolver.TempFolderName); // ルートのすぐ下の @tmp
+        return starts.Any(s => CatalogStore.IsUnder(relativePath, s) || CatalogStore.IsUnder(s, relativePath));
+    }
+
+    /// <summary>
+    /// 「登録したフォルダー」（フォルダー画面の左のツリー。2026-11-22 から）: 隠していないメディアの対象フォルダーと、新着の整理にしたフォルダーの、
+    /// つながっているもの（ほかのフォルダーの中にあるものは外側にまとめる。フルパス・エクスプローラーと同じ名前の順）。
+    /// 前は裏の登録（ルート）をそのまま出していて、R18 にしただけのフォルダーも「登録したフォルダー」に並んでいた。
+    /// </summary>
+    private List<string> RegisteredFolderPaths()
+    {
+        var online = _roots.Where(r => r is { State: RootState.Online, CurrentPath: not null }).ToDictionary(r => r.Root.Id, r => r.CurrentPath!, StringComparer.Ordinal);
+        var paths = _media.Where(m => !m.Hidden).SelectMany(m => m.Folders)
+            .Concat(_policies.All.Where(s => s.Handling == FolderHandling.Inbox).Select(s => new MediaFolder(s.RootId, s.RelativePath)))
+            .Where(f => online.ContainsKey(f.RootId))
+            .Select(f => System.IO.Path.TrimEndingDirectorySeparator(f.RelativePath.Trim('\\', '/') is { Length: > 0 } relative
+                ? System.IO.Path.Combine(online[f.RootId], relative) : online[f.RootId]))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return [.. paths.Where(p => !paths.Any(o => !ReferenceEquals(o, p) && p.StartsWith(o.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)))
+            .Order(Comparer<string>.Create(ExplorerOrder.ComparePaths))];
+    }
+
     /// <summary>登録が、どのメディアの対象フォルダー・受信箱・R18 のフォルダーにも使われていないか。</summary>
     private bool IsRootUnused(string rootId) =>
         !_media.Any(m => m.Folders.Any(f => f.RootId == rootId))
         && !_policies.All.Any(s => s.RootId == rootId && (s.Handling == FolderHandling.Inbox || s.AgeRating == AgeRating.R18));
 
-    /// <summary>使われなくなった登録ごとに、記録も消して外すか確かめる（外さなければそのまま残す）。</summary>
+    /// <summary>
+    /// 使われなくなった登録ごとに、記録も消して外すか確かめる（外さなければそのまま残す）。
+    /// 2026-11-22: 作品もフォルダーの設定もない登録（R18 にするためだけに裏で登録したフォルダーの R18 をやめたときなど）は、消える記録がないので聞かずに外す。
+    /// </summary>
     private async Task OfferRemoveUnusedRootsAsync(IEnumerable<string> candidates)
     {
         foreach (var id in candidates.Distinct().ToList())
         {
             if (!IsRootUnused(id) || Roots.FirstOrDefault(r => r.Id == id) is not { } root)
                 continue;
+            if (root.WorkCount == 0 && !_policies.All.Any(s => s.RootId == id))
+            {
+                var status = StatusText;
+                await Task.Run(() => _library.RemoveRoot(id));
+                if (_pendingRescans.Remove(id) | _recentDestinations.RemoveAll(r => r.RootId == id) > 0)
+                    SaveSettings();
+                await ReloadAsync();
+                StatusText = status;
+                continue;
+            }
             var message = StatusText;
             if (!await ConfirmAndRemoveRootAsync(root, $"「{root.Name}」は、どのメディアにも使われなくなりました。記録も消して外しますか？", "記録も消して外す"))
                 StatusText = message;

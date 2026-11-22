@@ -232,7 +232,11 @@ public sealed partial class ShellViewModel : ObservableObject
     public ObservableCollection<RootRow> Roots { get; } = [];
 
     /// <summary>ルートが 1 つもない（設定の「ルート」に案内を出す）。</summary>
-    public bool HasNoRoots => Roots.Count == 0;
+    /// <summary>
+    /// 走査するフォルダーがない（設定の「まだフォルダーがありません」）。2026-11-22: 裏の登録（ルート）ではなく、メディアの対象フォルダーで見る
+    /// （R18 にするためだけに裏で登録したフォルダーしかなければ、まだフォルダーはない）。
+    /// </summary>
+    public bool HasNoRoots => !_media.Any(m => m.Folders.Count > 0);
 
     [ObservableProperty]
     public partial NavItem SelectedNav { get; set; }
@@ -1196,6 +1200,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RaisePageTabs(); // v0.66.0: タブの件数
         _policies = data.Policies;
         RefreshFolderListRows();
+        ResetDiskTreeIfFoldersChanged(); // 2026-11-22: 左のツリーの「登録したフォルダー」はメディアの対象フォルダーと新着の整理
         // v1.4.2: 読み込み済みのサムネイルは、同じ作品（場所と大きさが同じ）の新しい行に引き継ぐ（全部を読み直してもカードがちらつかない）
         _thumbnailCarry = _rowCache.Values
             .Where(r => r.LoadedThumbnail is not null)
@@ -1574,6 +1579,16 @@ public sealed partial class ShellViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>
+    /// 走査中に出す場所（「「@KX\1_anime・@KX\1_av」」、4 か所からは「「@KX\1_anime・@KX\1_av」ほか 5 か所」。"" はルートの名前だけ）。
+    /// 2026-11-22: ルート全体の走査でも、ルートの名前ではなく実際に読むフォルダーを出す。
+    /// </summary>
+    public static string ScanPlaceText(string rootName, IReadOnlyList<string> folders)
+    {
+        var places = folders.Select(f => f.Trim('\\') is { Length: > 0 } relative ? rootName + "\\" + relative : rootName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return places.Count <= 3 ? $"「{string.Join("・", places)}」" : $"「{string.Join("・", places.Take(2))}」ほか {places.Count - 2:N0} か所";
+    }
+
     [RelayCommand(IncludeCancelCommand = true)]
     private async Task ScanAllAsync(CancellationToken cancellationToken)
     {
@@ -1596,9 +1611,14 @@ public sealed partial class ShellViewModel : ObservableObject
             {
                 // v0.54.0: 進み具合は走査の欄に出す（AI のタグなどの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
                 var part = folders?.GetValueOrDefault(root.Root.Id);
-                var name = part is null ? root.Root.DisplayName : string.Join("・", part.Select(f => f.Length == 0 ? root.Root.DisplayName : root.Root.DisplayName + "\\" + f));
-                var activity = BeginActivity($"「{name}」を走査中…");
-                var progress = new ThrottledProgress<int>(count => activity.Text = $"「{name}」を走査中… {count:N0} ファイル");
+                // 2026-11-22 ユーザー指摘「年齢区分でR18にしてるだけのフォルダが走査対象になってたり」: ルート全体の走査でも、ルートの名前ではなく実際に読む場所
+                // （メディアの対象フォルダー・新着の整理）を出す。読む場所のない登録（R18 にしただけのフォルダーなど）は「走査中」を出さない（ディスクも読まない）
+                if (part is null && root.State != RootState.Online && !HasNoScanScope && !IsScanTargetRoot(root.Root.Id))
+                    continue; // つながっていない、読む場所のない登録は「未接続」にも数えない
+                var targets = part ?? await Task.Run(() => _library.ScanTargets(root), cancellationToken);
+                var place = ScanPlaceText(root.Root.DisplayName, targets ?? [""]);
+                var activity = part is null && targets is { Count: 0 } ? null : BeginActivity($"{place}を走査中…");
+                var progress = activity is null ? null : new ThrottledProgress<int>(count => activity.Text = $"{place}を走査中… {count:N0} ファイル");
                 ScanSummary? summary;
                 try
                 {
@@ -1607,7 +1627,8 @@ public sealed partial class ShellViewModel : ObservableObject
                 }
                 finally
                 {
-                    EndActivity(activity);
+                    if (activity is not null)
+                        EndActivity(activity);
                 }
                 if (summary is null)
                 {

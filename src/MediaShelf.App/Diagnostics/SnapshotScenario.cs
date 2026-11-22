@@ -244,6 +244,26 @@ public static class SnapshotScenario
                 // 遊んだ時間の見本（v0.37.0）
                 if (library.ListWorks().FirstOrDefault(w => w.Title.Contains("架空のゲーム", StringComparison.Ordinal)) is { } game)
                     library.AddPlayTime(game, TimeSpan.FromMinutes(192));
+                // 2026-11-22: フォルダー画面の左のツリーの「登録したフォルダー」の見本（--dialog registered-folders）。ルートは R18 にしただけの上のフォルダーで、
+                // 基本メディアの対象はその中のフォルダー。新着の整理にしたフォルダーも並び、R18 にしただけの別のフォルダー（裏の登録）は出ない
+                if (options.Dialog == "registered-folders")
+                {
+                    foreach (var (id, folder) in new[] { (BuiltinMedia.Video, "10_video"), (BuiltinMedia.Document, "30_manga"), (BuiltinMedia.Audio, "40_voice"),
+                                 (BuiltinMedia.Game, "50_game"), (BuiltinMedia.Image, "60_picture") })
+                    {
+                        var media = library.GetMediaDefinitions().Single(m => m.Id == id);
+                        library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, [new MediaFolder(added.Root.Id, folder)], null);
+                        library.UpdateMediaDefinition(media.Id, media.Name, media.Icon, hidden: false); // 新しい DB ではゲーム・画像は隠してある
+                    }
+                    library.SetFolderSetting(new FolderSetting(added.Root.Id, "", null, AgeRating.R18));
+                    library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
+                    var r18Only = Path.Combine(temp, "架空のR18フォルダー");
+                    Directory.CreateDirectory(r18Only);
+                    if (library.RegisterFolder(r18Only, addToBuiltinMedia: false).Root is { } extra)
+                        library.SetFolderSetting(new FolderSetting(extra.Id, "", null, AgeRating.R18));
+                    foreach (var status in library.GetRoots())
+                        library.ScanRoot(status);
+                }
             }
 
             using var shellThumbnails = new WindowsShellThumbnailProvider();

@@ -64,7 +64,8 @@ public partial class ShellViewModel
         // 2026-11-20 フリーズ対策 #3: あるかどうかは裏で確かめる（前はここで 1 つずつ問い合わせていて、止まっている HDD が回り出すまで画面が止まっていた）。
         // 確かめ終わるまでは前に確かめた結果で出し、変わっていたら出し直す
         var online = _roots.Where(r => r.CurrentPath is not null).ToDictionary(r => r.Root.Id, r => r.CurrentPath!);
-        var candidates = online.Keys.Select(id => new MediaFolder(id, ""))
+        // 2026-11-22: ルートのすぐ下の @tmp は、メディアの対象フォルダーか新着の整理のフォルダーのあるルートだけ（R18 にしただけのフォルダーは走査しないので出さない）
+        var candidates = online.Keys.Where(IsScanTargetRoot).Select(id => new MediaFolder(id, ""))
             .Concat(_media.SelectMany(m => m.Folders))
             .Where(f => online.ContainsKey(f.RootId))
             .Select(f => new MediaFolder(f.RootId, f.RelativePath.Length == 0 ? FolderPolicyResolver.TempFolderName
@@ -113,41 +114,49 @@ public partial class ShellViewModel
 
     [RelayCommand]
     private Task AddInboxFolder() => AddFolderSettingAsync("新着の整理にするフォルダーを選ぶ",
-        s => s with { Handling = FolderHandling.Inbox }, "新着の整理にしました（中の新しい作品が左の「新着の整理」に出ます）");
+        s => s with { Handling = FolderHandling.Inbox }, "新着の整理にしました（中の新しい作品が左の「新着の整理」に出ます）", asScanTarget: true);
 
     [RelayCommand]
     private Task RemoveInboxFolder(FolderListRow? row) => ChangeFolderSettingAsync(row?.Folder,
         s => s with { Handling = null }, "新着の整理をやめました（扱いは親フォルダーに従います）");
 
+    /// <summary>
+    /// R18 にするフォルダーを足す。2026-11-22 ユーザー指摘「年齢区分でR18にしてるだけのフォルダが走査対象になってたり登録フォルダになってたりと変」:
+    /// 年齢区分を付けるだけで、メディアの対象フォルダーにはせず、走査もしない（前は登録の外のフォルダーを基本メディアの対象に入れて走査していた）。
+    /// </summary>
     [RelayCommand]
     private Task AddR18Folder() => AddFolderSettingAsync("R18 にするフォルダーを選ぶ",
-        s => s with { AgeRating = AgeRating.R18 }, "既定の年齢区分を R18 にしました（中の作品に受け継がれます）");
+        s => s with { AgeRating = AgeRating.R18 }, "既定の年齢区分を R18 にしました（中の作品に受け継がれます）", asScanTarget: false);
 
     [RelayCommand]
     private Task RemoveR18Folder(FolderListRow? row) => ChangeFolderSettingAsync(row?.Folder,
         s => s with { AgeRating = null }, "既定の年齢区分を親フォルダーに従うようにしました");
 
-    private async Task AddFolderSettingAsync(string title, Func<FolderSetting, FolderSetting> change, string message)
+    private async Task AddFolderSettingAsync(string title, Func<FolderSetting, FolderSetting> change, string message, bool asScanTarget)
     {
         // 2026-11-21: 複数選べる（1 つずつ同じように付ける）
         foreach (var path in _dialogs.PickFolders(title))
-            await AddFolderSettingAtAsync(path, change, message);
+            await AddFolderSettingAtAsync(path, change, message, asScanTarget);
     }
 
-    private async Task AddFolderSettingAtAsync(string path, Func<FolderSetting, FolderSetting> change, string message)
+    /// <summary>
+    /// フォルダーに設定を付ける。登録の外のフォルダーは、設定を覚える場所として裏で登録する（v0.62.0）。
+    /// asScanTarget（新着の整理）なら基本メディアにも出して走査する。そうでなければ（R18。2026-11-22 から）メディアの対象にせず、走査もしない
+    /// （どのメディアの対象フォルダーでも新着の整理でもないので、「登録したフォルダー」の一覧にも出ず、すべて再走査でも読まない）。
+    /// </summary>
+    private async Task AddFolderSettingAtAsync(string path, Func<FolderSetting, FolderSetting> change, string message, bool asScanTarget)
     {
-        // v0.62.0: 登録の外なら登録して（基本メディアにも出す）、設定を付けてから走査する
         var folder = ToMediaFolder(path);
         RegisterFolderResult? registered = null;
         if (folder is null)
         {
-            if (await RegisterFolderAsync(path, addToBuiltinMedia: true) is not { Root: { } root } result)
+            if (await RegisterFolderAsync(path, addToBuiltinMedia: asScanTarget) is not { Root: { } root } result)
                 return;
             registered = result;
             folder = new MediaFolder(root.Id, result.RelativePath);
         }
         await ChangeFolderSettingAsync(folder, change, message);
-        if (registered is { IsNew: true, Root: { } newRoot })
+        if (asScanTarget && registered is { IsNew: true, Root: { } newRoot })
         {
             var status = StatusText;
             await ScanRootsAsync([newRoot.Id]);
