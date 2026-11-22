@@ -830,12 +830,20 @@ public sealed partial class ShellViewModel : ObservableObject
     /// 一覧を分ける基準。2026-11-22: 新着の整理のメディアのカードの中はフォルダーの階層にせず、新着の整理で選んだ分け方と見せ方
     /// （共通の表示。分け方もフォルダーの階層ならおまかせ）でまとめる（メディアの既定をフォルダーの階層にする前と同じ）。
     /// </summary>
-    private GroupBy ListGroupBy => !IsInboxTree ? GroupBy : _commonView.GroupBy is GroupBy.Tree ? GroupBy.Auto : _commonView.GroupBy;
+    private GroupBy ListGroupBy => !IsInboxTree ? GroupBy
+        : IsInboxFan ? GroupBy.TopFolder // 2026-11-22: 新着の整理のファンサイトは作者ごとの見出し（InboxAuthorLabel）
+        : _commonView.GroupBy is GroupBy.Tree ? GroupBy.Auto : _commonView.GroupBy;
+
+    /// <summary>
+    /// 新着の整理のファンサイトのカードの中（2026-11-22 ユーザー指摘「fan サイトの整理が難しい。表示形式が作品ごとで、どの作者の作品かわかりづらい」・
+    /// 同日の回答「作者ごとの見出しで分ける」）。共通の表示の分け方にかかわらず、投稿を @tmp の下の作者のフォルダーごとの見出しで分ける。
+    /// </summary>
+    private bool IsInboxFan => IsInboxTree && CurrentMedia?.BuiltinKey == BuiltinMedia.Fan;
 
     /// <summary>一覧の見せ方（新着の整理のメディアのカードの中でフォルダーの階層の代わりに共通の表示を使うときは、その見せ方。ListGroupBy）。</summary>
     /// <remarks>2026-11-22: 日時・年齢区分はいつも見出しで分ける（SectionGroups）。
     /// 2026-11-22: 見せ方を選ぶメニューはなくした。フォルダーの階層はいつもフォルダーのカードに入る形（GroupDisplay は前の値・新着の整理の中のまとめ方だけに使う）。</remarks>
-    private GroupDisplay ListGroupDisplay => IsSectionOnlyGroup(ListGroupBy) ? GroupDisplay.Sections : IsInboxTree ? _commonView.GroupDisplay
+    private GroupDisplay ListGroupDisplay => IsSectionOnlyGroup(ListGroupBy) || IsInboxFan ? GroupDisplay.Sections : IsInboxTree ? _commonView.GroupDisplay
         : ListGroupBy == GroupBy.Tree ? GroupDisplay.Folders : GroupDisplay;
 
     /// <summary>新着の整理で、メディアの表示がフォルダーの階層（共通の表示の分け方・見せ方を使う）。</summary>
@@ -1054,12 +1062,13 @@ public sealed partial class ShellViewModel : ObservableObject
         else
         {
             media = _effectiveGroupBy is GroupBy.TopFolder or GroupBy.Tree ? CurrentMedia : null; // 作品ごとに探さない（2026-11-20 フリーズ対策 #2）
+            var inboxFan = IsInboxFan;
             foreach (var row in _filtered)
                 row.GroupLabel = _effectiveGroupBy switch
                 {
                     GroupBy.Kind => row.KindLabel,
                     GroupBy.Folder => row.LocationLabel,
-                    GroupBy.TopFolder => TopFolderLabel(row, media),
+                    GroupBy.TopFolder => inboxFan ? AutoGrouping.InboxAuthorLabel(row.Work.SourcePath, row.Work.Unit == WorkUnit.Folder) ?? TopFolderLabel(row, media) : TopFolderLabel(row, media),
                     GroupBy.Tree => treeFolders ? TreePlaceOf(row, media).Folder : TreeHeading(row, media), // 作品の入っているフォルダー
                     _ => "",
                 };

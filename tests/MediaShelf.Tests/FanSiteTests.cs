@@ -94,6 +94,43 @@ public sealed class FanSiteTests : IDisposable
     [InlineData("12345678_架空の投稿", null)]
     public void DateOf_ReadsLeadingDate(string key, string? date) => Assert.Equal(date, FolderFormats.DateOf(key));
 
+    /// <summary>
+    /// 新着の整理のファンサイト（2026-11-22 ユーザー指摘「fan サイトの整理が難しい。表示形式が作品ごとで、どの作者の作品かわかりづらい」・
+    /// 同日の回答「作者ごとの見出しで分ける」）: 共通の表示がグループなしでも、投稿を @tmp の下の作者のフォルダーごとの見出しで分ける。
+    /// </summary>
+    [Fact]
+    public void InboxFan_GroupsPostsByAuthorFolder() => UiThread.Run(async () =>
+    {
+        for (var i = 0; i < 2; i++)
+            Write($@"fan\@tmp\架空の作家A\20251109-架空の投稿_{i}.jpg");
+        Write(@"fan\@tmp\作者^架空の作家B\20251108-架空の別の投稿_0.png");
+        Write(@"fan\@tmp\20251107-架空の直下の投稿_0.png");
+        Directory.CreateDirectory(_rootPath);
+        _library.AddRoot(_rootPath);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell();
+        var fan = Fan;
+        Assert.True(await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [new MediaFolder(RootId, "fan")], null)));
+        shell.GroupBy = GroupBy.None; // 共通の表示はグループなし（実際の設定と同じ）
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == fan.Name));
+
+        Assert.Equal(3, shell.Works.Count);
+        Assert.Equal(new[] { "架空の作家A", "架空の作家B", AutoGrouping.NoAuthorFolderLabel }.Order(StringComparer.Ordinal),
+            shell.Rows.OfType<GroupHeaderRow>().Select(h => h.Label).Order(StringComparer.Ordinal));
+    });
+
+    [Theory]
+    [InlineData(@"5_fan\@tmp\hi\20251109-投稿", false, "hi")]
+    [InlineData(@"5_fan\@tmp\作者^架空\20251109-投稿_1.png", false, "架空")]
+    [InlineData(@"5_fan\@tmp\20251109-投稿.png", false, "作者のフォルダーなし")]
+    [InlineData(@"5_fan\@tmp\hi", true, "hi")] // 投稿が 1 つだけの作者のフォルダーは、フォルダーごと 1 つの作品になる
+    [InlineData(@"5_fan\@tmp\a\@tmp\b\投稿.png", false, "b")]
+    [InlineData(@"5_fan\架空\投稿.png", false, null)]
+    public void InboxAuthorLabel_IsTheFolderUnderTmp(string path, bool isFolder, string? label) =>
+        Assert.Equal(label, AutoGrouping.InboxAuthorLabel(path, isFolder));
+
     [Fact]
     public void ChoosingFolders_GroupsPosts_AndShowsOneRowPerPost() => UiThread.Run(async () =>
     {

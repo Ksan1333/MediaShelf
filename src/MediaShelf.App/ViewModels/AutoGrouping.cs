@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.RegularExpressions;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Scanning;
 
@@ -109,6 +110,32 @@ public static partial class AutoGrouping
             && Path.GetDirectoryName(parent) is { Length: > 0 } upper)
             parent = upper;
         return parent ?? "";
+    }
+
+    /// <summary>作者のフォルダーがない（@tmp の直下にある）投稿の見出し。</summary>
+    public const string NoAuthorFolderLabel = "作者のフォルダーなし";
+
+    /// <summary>
+    /// 新着の整理のファンサイトの投稿の見出し（2026-11-22 ユーザー指摘「fan サイトの整理が難しい。表示形式が作品ごとで、どの作者の作品かわかりづらい」・
+    /// 同日の回答「作者ごとの見出しで分ける」）: いちばん深い @tmp のすぐ下のフォルダー（作者のフォルダー）の名前。「作者^」の目印は外す。
+    /// @tmp の直下にある投稿は「作者のフォルダーなし」。@tmp の中でなければ null（ほかの見出しを使う）。
+    /// </summary>
+    /// <param name="isFolder">作品がフォルダー（投稿が 1 つだけの作者のフォルダーは、フォルダーごと 1 つの作品になる。@tmp の直下ならその名前）。</param>
+    public static string? InboxAuthorLabel(string sourcePath, bool isFolder)
+    {
+        var parts = sourcePath.Replace('/', '\\').Trim('\\').Split('\\');
+        var tmp = Array.FindLastIndex(parts, p => string.Equals(p, FolderPolicyResolver.TempFolderName, StringComparison.OrdinalIgnoreCase));
+        if (tmp < 0)
+            return null;
+        if (parts.Length - tmp < 2)
+            return null; // @tmp そのもの
+        if (parts.Length - tmp == 2 && !isFolder)
+            return NoAuthorFolderLabel; // @tmp\投稿
+        var author = parts[tmp + 1];
+        foreach (var prefix in new[] { AuthorFolders.Prefix, "作者＾" })
+            if (author.StartsWith(prefix, StringComparison.Ordinal) && author.Length > prefix.Length)
+                return author[prefix.Length..];
+        return author;
     }
 
     /// <summary>
