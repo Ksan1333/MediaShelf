@@ -1203,20 +1203,10 @@
                     </MenuItem.Icon>
                     <MenuItem Header="なし（グループに分けない）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.None}"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.None}}" />
-                    <MenuItem Header="おまかせ（シリーズ・親フォルダー・ゲームの種類）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Auto}"
-                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Auto}}" />
-                    <Separator />
-                    <!-- 2026-11-22: エクスプローラーと同じく、フォルダーのカードに入っていく（メディアの既定） -->
+                    <!-- 2026-11-22 ユーザー希望「いまあるグループ化のよくわからん項目はすべて消してさっきのだけ残して」: おまかせ・種類・いちばん上のフォルダー・フォルダーと
+                         見せ方（見出しで分ける・フォルダーにまとめる）をなくした。残すのは なし・フォルダーの階層（エクスプローラーのように入る）・日時・年齢区分 -->
                     <MenuItem Header="フォルダーの階層（エクスプローラーのように入る）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Tree}"
-                              ToolTip="メディアの一覧の既定。新着の整理のメディアのカードの中では使わず、新着の整理で選んだ分け方でまとめます"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Tree}}" />
-                    <MenuItem Header="種類" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Kind}"
-                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Kind}}" />
-                    <!-- v0.74.0: 対象フォルダーのすぐ下のフォルダー（作家・ジャンル）ごと -->
-                    <MenuItem Header="いちばん上のフォルダー（作家・ジャンルなど）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.TopFolder}"
-                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.TopFolder}}" />
-                    <MenuItem Header="フォルダー" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Folder}"
-                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Folder}}" />
                     <!-- 2026-11-22: 日時（年・月・日ごと）と年齢区分。いつも開け閉めできる見出しで分ける（ShellViewModel.SectionGroups） -->
                     <Separator />
                     <MenuItem Header="日時（年ごと）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Year}"
@@ -1231,14 +1221,6 @@
                     <MenuItem Header="年齢区分" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Age}"
                               ToolTip="カードの札と同じ区分（手で決めた区分 → AI → フォルダーの既定）で、一般・R15・R18・未分類に分けます"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Age}}" />
-                    <!-- グループの見せ方（v0.58.0）。「なし」はグループを無視して並べる。日時・年齢区分はいつも見出し（押せなくする） -->
-                    <Separator />
-                    <MenuItem Header="見出しで分ける" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Sections}"
-                              IsEnabled="{Binding CanChooseGroupDisplay}"
-                              IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Sections}}" />
-                    <MenuItem Header="フォルダーにまとめる" Command="{Binding SetGroupDisplayCommand}" CommandParameter="{x:Static svc:GroupDisplay.Folders}"
-                              IsEnabled="{Binding CanChooseGroupDisplay}"
-                              IsChecked="{Binding GroupDisplay, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupDisplay.Folders}}" />
                     <!-- 2026-11-22: 見出しをまとめて開け閉めする（見出しで分けているときだけ） -->
                     <Separator Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
                     <MenuItem Header="すべての見出しを開く" Command="{Binding ExpandAllGroupsCommand}"
@@ -2959,25 +2941,10 @@
                     <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="フォルダー・作品の右クリック →「年齢区分」でも付けられます。未分類はぼかしません。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <!-- v0.61.0: 設定でフォルダーを選ぶ（フォルダー画面の右クリックと同じ設定。中のフォルダーも受け継ぐ） -->
-                            <TextBlock Margin="0,4,0,4" Text="R18 にするフォルダー（中の作品の既定が R18 になります）" FontWeight="SemiBold" />
-                            <ItemsControl ItemsSource="{Binding R18FolderRows}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:FolderListRow}">
-                                        <DockPanel Margin="0,0,0,6">
-                                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="外す" CommandParameter="{Binding}"
-                                                    Command="{Binding DataContext.RemoveR18FolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                            <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}" />
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="R18 のフォルダーはまだありません。"
-                                       Visibility="{Binding HasNoR18FolderRows, Converter={StaticResource BoolToVisibility}}" />
-                            <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Command="{Binding AddR18FolderCommand}" />
+                            <!-- v0.61.0 の「R18 にするフォルダー」の欄は 2026-11-22 になくした（ユーザー希望「R18にするフォルダの設定を消してください」）。
+                                 フォルダーの年齢区分はフォルダーの右クリック →「年齢区分」で付ける -->
                             <!-- 2026-11-22 ユーザー希望「年齢区分をラベルで出してほしい」 -->
-                            <CheckBox IsChecked="{Binding ShowAgeBadges}" Content="カードの右上に年齢区分（一般・R15・R18）の札を出す" Margin="0,16,0,0" />
+                            <CheckBox IsChecked="{Binding ShowAgeBadges}" Content="カードの右上に年齢区分（一般・R15・R18）の札を出す" Margin="0,4,0,0" />
                             <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
                                        Text="未分類の作品には出しません。札にマウスを乗せると、どこで決まった区分か（AI・フォルダー）を出します。出さないにしても、ぼかしたカードには出します。" />
                             <CheckBox IsChecked="{Binding BlurEnabled}" Content="年齢区分に合わせてサムネイルをぼかす" Margin="0,12,0,10" />

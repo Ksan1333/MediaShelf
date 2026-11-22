@@ -236,7 +236,10 @@ public sealed class FolderTreeTests : IDisposable
         return Task.CompletedTask;
     });
 
-    /// <summary>右クリックで前のまとめ方に戻すと、そのメディアに覚える。見出しで分けるときは、いちばん下のフォルダーの見出し。</summary>
+    /// <summary>
+    /// 2026-11-22: 見せ方のメニューはなくし、フォルダーの階層はいつもフォルダーのカードに入る形（前の設定の「見出しで分ける」でも）。
+    /// 右クリックで日時・年齢区分を選ぶと、そのメディアに覚える。
+    /// </summary>
     [Fact]
     public void OtherGroupingsStaySelectable() => UiThread.Run(() =>
     {
@@ -245,15 +248,14 @@ public sealed class FolderTreeTests : IDisposable
         OpenMedia(shell, BookMedia);
 
         shell.SetGroupDisplayCommand.Execute(GroupDisplay.Sections);
-        Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i));
-        Assert.Equal(5, shell.Items.Count);
+        Assert.Contains(shell.Items, i => i is GroupCard);
 
-        shell.SetGroupDisplayCommand.Execute(GroupDisplay.Folders);
-        shell.SetGroupByCommand.Execute(GroupBy.TopFolder);
-        Assert.Equal(GroupBy.TopFolder, shell.GroupBy);
+        shell.SetGroupByCommand.Execute(GroupBy.Year);
+        Assert.Equal(GroupBy.Year, shell.GroupBy);
+        Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i));
         var again = Shell();
         OpenMedia(again, BookMedia);
-        Assert.Equal(GroupBy.TopFolder, again.GroupBy);
+        Assert.Equal(GroupBy.Year, again.GroupBy);
         return Task.CompletedTask;
     });
 
@@ -287,10 +289,10 @@ public sealed class FolderTreeTests : IDisposable
 
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "音声");
         Assert.Equal(GroupBy.Tree, shell.GroupBy);
-        shell.SetGroupByCommand.Execute(GroupBy.Kind);
+        shell.SetGroupByCommand.Execute(GroupBy.Age);
         var again = Shell(); // 2 回目からはそろえない
         again.SelectedNav = again.NavItems.Single(n => n.Label == "音声");
-        Assert.Equal(GroupBy.Kind, again.GroupBy);
+        Assert.Equal(GroupBy.Age, again.GroupBy);
         return Task.CompletedTask;
     });
 

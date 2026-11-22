@@ -47,7 +47,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// </summary>
 public sealed record ViewSettings(
     CardSize CardSize = CardSize.Medium,
-    GroupBy GroupBy = GroupBy.Auto,
+    GroupBy GroupBy = GroupBy.Tree,
     bool IsGridView = true,
     bool BlurEnabled = true,
     AgeRating BlurFrom = AgeRating.R18,
@@ -141,7 +141,7 @@ public sealed record MediaViewSettings(
     bool IsGridView = true,
     SortBy SortBy = SortBy.Name,
     bool SortDescending = false,
-    GroupBy GroupBy = GroupBy.Auto,
+    GroupBy GroupBy = GroupBy.Tree,
     GroupDisplay GroupDisplay = GroupDisplay.Folders);
 
 /// <summary>表示設定を JSON ファイルに保存する。読めない・壊れている場合は既定値を使う。</summary>
@@ -195,7 +195,9 @@ public sealed class ViewSettingsStore(string path)
         MediaViews = settings.MediaViews?.ToDictionary(p => p.Key, p => p.Value with { GroupBy = Supported(p.Value.GroupBy), GroupDisplay = Supported(p.Value.GroupDisplay) }),
     };
 
-    public static GroupBy Supported(GroupBy value) => value == GroupBy.Root ? GroupBy.Auto : value;
+    /// <remarks>2026-11-22 ユーザー希望「いまあるグループ化のよくわからん項目はすべて消してさっきのだけ残して」: 選べるのは なし・フォルダーの階層・日時（年・月・日）・年齢区分だけ。
+    /// なくしたもの（おまかせ・種類・フォルダー・いちばん上のフォルダー・登録したフォルダー）はフォルダーの階層にする。</remarks>
+    public static GroupBy Supported(GroupBy value) => value is GroupBy.Root or GroupBy.Auto or GroupBy.Kind or GroupBy.Folder or GroupBy.TopFolder ? GroupBy.Tree : value;
 
     public static GroupDisplay Supported(GroupDisplay value) => value == GroupDisplay.Collapsed ? GroupDisplay.Sections : value;
 

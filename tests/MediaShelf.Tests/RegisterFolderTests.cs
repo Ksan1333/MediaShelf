@@ -101,49 +101,6 @@ public sealed class RegisterFolderTests : IDisposable
             ShellViewModel.NormalizeMediaFolders([new("r", "10_video"), new("r", @"10_video\架空"), new("s", ""), new("s", "x"), new("r", "10_VIDEO")]));
 
     /// <summary>
-    /// 2026-11-22 ユーザー指摘「年齢区分でR18にしてるだけのフォルダが走査対象になってたり登録フォルダになってたりと変」:
-    /// 登録の外のフォルダーを R18 にしても、メディアの対象にせず走査もしない（前は基本メディアの対象に入れて走査していた）。
-    /// フォルダー画面の左のツリーの「登録したフォルダー」にも出ず、すべて再走査でも読まない。R18 をやめたら、作品も設定もない裏の登録は聞かずに外す。
-    /// </summary>
-    [Fact]
-    public void OutsideFolder_ForR18_IsNotScanned_NorListedAsARegisteredFolder() => UiThread.Run(async () =>
-    {
-        Write(@"90_other\@tmp\架空の新着.mp4");
-        _library.AddRoot(Path.Combine(_top, "10_video")); // メディアの対象フォルダー（基本メディア）
-        var dialogs = new Dialogs { Folder = Path.Combine(_top, "90_other") };
-        var shell = Shell(dialogs);
-
-        await shell.AddR18FolderCommand.ExecuteAsync(null);
-
-        var row = Assert.Single(shell.R18FolderRows);
-        Assert.Equal(2, _library.GetRoots().Count); // 年齢区分を覚える場所として裏で登録する
-        Assert.DoesNotContain("走査", shell.StatusText);
-        Assert.DoesNotContain(_library.GetMediaDefinitions(), m => m.Folders.Any(f => f.RootId == row.Folder.RootId)); // メディアの対象にしない
-        Assert.Empty(_library.ListWorks());
-        Assert.Equal(["10_video"], RegisteredTreeFolders(shell));
-        await shell.FolderChecks;
-        Assert.Empty(shell.AutoInboxFolderRows); // すぐ下の @tmp も新着の整理にしない
-
-        await shell.ScanAllCommand.ExecuteAsync(null);
-        Assert.Equal(["架空の動画"], _library.ListWorks().Select(w => w.Title)); // R18 にしただけのフォルダーは読まない
-        Assert.StartsWith("走査完了: 作品 1（新規 1、", shell.StatusText);
-
-        // フォルダー画面でも、そのフォルダーを走査し直すボタンは出さない（読む場所がない）
-        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
-        shell.NavigateTo(FolderLocation.OnDisk(Path.Combine(_top, "90_other")));
-        await shell.FolderLoading;
-        Assert.False(shell.ShowRescanMedia);
-        shell.NavigateTo(FolderLocation.OnDisk(Path.Combine(_top, "10_video")));
-        await shell.FolderLoading;
-        Assert.True(shell.ShowRescanMedia);
-
-        await shell.RemoveR18FolderCommand.ExecuteAsync(row);
-        Assert.Empty(dialogs.Confirmed); // 作品も設定もない登録は聞かずに外す
-        Assert.Single(_library.GetRoots());
-        Assert.Empty(shell.R18FolderRows);
-    });
-
-    /// <summary>
     /// 2026-11-22: 左のツリーの「登録したフォルダー」は、メディアの対象フォルダーと新着の整理にしたフォルダー。R18 にしただけの上のフォルダー
     /// （メディアの対象フォルダーを中に持つ裏の登録）は出さない。同じ名前が並ぶときは親フォルダーの名前を添え、フルパスはツールチップに出す。
     /// </summary>
@@ -250,31 +207,6 @@ public sealed class RegisterFolderTests : IDisposable
         }
         Assert.Null(stuck);
         Assert.Equal(12, _library.GetMediaDefinitions().Count(m => !m.IsBuiltin));
-    });
-
-    /// <summary>
-    /// 2026-11-04 ユーザー指摘「メディアの内容でフォルダ登録したのになぜか外された。年齢区分で@KXを追加したから外された？」:
-    /// 自分のメディアの対象フォルダーを含む上のフォルダーを R18 で足しても、メディアの対象フォルダーはそのまま（新しい登録の中の場所）。
-    /// </summary>
-    [Fact]
-    public void AddingAnUpperFolderForR18_KeepsTheMediaFolder() => UiThread.Run(async () =>
-    {
-        var dialogs = new Dialogs { Folder = Path.Combine(_top, "90_other") };
-        var shell = Shell(dialogs);
-        dialogs.OnEdit = (initial, options) => initial with { Name = "ファン", Folders = [options!.PickFolder().Single()], Extensions = ["mp4"] };
-        await shell.AddMediaCommand.ExecuteAsync(null);
-        Assert.Contains(_library.ListWorks(), w => w.Title == "架空のメモ");
-
-        dialogs.Folder = _top;
-        await shell.AddR18FolderCommand.ExecuteAsync(null);
-
-        var root = Assert.Single(_library.GetRoots());
-        var fan = shell.MediaRows.Single(r => r.Name == "ファン");
-        Assert.Equal([new MediaFolder(root.Root.Id, "90_other")], fan.Media.Folders); // 画面が覚えている対象も新しい場所
-        // 開いてそのまま決めても外れない（前は消えた登録を書き戻して外れていた）
-        dialogs.OnEdit = (initial, _) => initial;
-        await MediaEditing.EditAsync(shell, dialogs, fan);
-        Assert.Equal([new MediaFolder(root.Root.Id, "90_other")], _library.GetMediaDefinitions().Single(m => m.Name == "ファン").Folders);
     });
 
     [Fact]

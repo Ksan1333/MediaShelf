@@ -319,7 +319,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public string ViewMode => IsGridView ? CardSize.ToString() : "Details";
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(GroupByLabel), nameof(CanChooseGroupDisplay))]
+    [NotifyPropertyChangedFor(nameof(GroupByLabel))]
     public partial GroupBy GroupBy { get; set; }
 
     /// <summary>設定画面に出す今の表示（日本語）。</summary>
@@ -829,8 +829,10 @@ public sealed partial class ShellViewModel : ObservableObject
     private GroupBy ListGroupBy => !IsInboxTree ? GroupBy : _commonView.GroupBy is GroupBy.Tree ? GroupBy.Auto : _commonView.GroupBy;
 
     /// <summary>一覧の見せ方（新着の整理のメディアのカードの中でフォルダーの階層の代わりに共通の表示を使うときは、その見せ方。ListGroupBy）。</summary>
-    /// <remarks>2026-11-22: 日時・年齢区分はいつも見出しで分ける（SectionGroups）。</remarks>
-    private GroupDisplay ListGroupDisplay => IsSectionOnlyGroup(ListGroupBy) ? GroupDisplay.Sections : IsInboxTree ? _commonView.GroupDisplay : GroupDisplay;
+    /// <remarks>2026-11-22: 日時・年齢区分はいつも見出しで分ける（SectionGroups）。
+    /// 2026-11-22: 見せ方を選ぶメニューはなくした。フォルダーの階層はいつもフォルダーのカードに入る形（GroupDisplay は前の値・新着の整理の中のまとめ方だけに使う）。</remarks>
+    private GroupDisplay ListGroupDisplay => IsSectionOnlyGroup(ListGroupBy) ? GroupDisplay.Sections : IsInboxTree ? _commonView.GroupDisplay
+        : ListGroupBy == GroupBy.Tree ? GroupDisplay.Folders : GroupDisplay;
 
     /// <summary>新着の整理で、メディアの表示がフォルダーの階層（共通の表示の分け方・見せ方を使う）。</summary>
     private bool IsInboxTree => GroupBy == GroupBy.Tree && IsInboxPage;
@@ -1558,7 +1560,8 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void SetGroupBy(GroupBy groupBy) => GroupBy = ViewSettingsStore.Supported(groupBy);
+    // 2026-11-22: メニューに出すのは なし・フォルダーの階層・日時・年齢区分だけ。なくした分け方は設定を読むときにフォルダーの階層にする（ViewSettingsStore.Supported）
+    private void SetGroupBy(GroupBy groupBy) => GroupBy = groupBy == GroupBy.Root ? GroupBy.Tree : groupBy;
 
     /// <summary>グループ見出しのクリックで折りたたむ／開く。</summary>
     [RelayCommand]

@@ -130,17 +130,15 @@ public sealed class FanSiteTests : IDisposable
         var outside = _library.ListWorks().Where(w => w.SourcePath.StartsWith("写真", StringComparison.Ordinal)).ToList();
         Assert.Equal([("架空の写真", Availability.Online)], outside.Select(w => (w.Title, w.Availability)));
 
-        // 見出しで分けると、作者の見出しの下に投稿の行
-        shell.GroupDisplay = GroupDisplay.Sections;
+        // 見出しで分けると（2026-11-22 から見出しで分けるのは日時・年齢区分）、見出しの下に投稿の行
+        shell.SetGroupByCommand.Execute(GroupBy.Year);
         Assert.True(shell.IsPostView);
         Assert.False(shell.ShowCardList);
         Assert.False(shell.ShowDetailList);
         Assert.NotNull(shell.ListItems);
         var rows = shell.Works.OrderBy(r => r.Title, StringComparer.Ordinal).ToList();
         Assert.Equal(["架空の冬の投稿", "架空の夏の投稿", "架空の新しい投稿", "架空の秋の投稿"], rows.Select(r => r.Title).Order(StringComparer.Ordinal));
-        // おまかせは作家（対象フォルダーのすぐ下のフォルダー）ごとに分ける（2026-11-11 ユーザー希望）
-        Assert.Equal("別の架空の作家", rows.Single(r => r.Title == "架空の冬の投稿").GroupLabel);
-        Assert.All(rows.Where(r => r.Title != "架空の冬の投稿"), r => Assert.Equal("架空の作家", r.GroupLabel));
+        Assert.All(rows, r => Assert.EndsWith("年", r.GroupLabel)); // 投稿の日付の年ごと
 
         await shell.WhenPostFilesLoaded();
         var summer = rows.Single(r => r.Title == "架空の夏の投稿");
@@ -152,7 +150,7 @@ public sealed class FanSiteTests : IDisposable
         // 変えた表示はファンサイトに覚え、次も同じ
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別");
         shell.SelectedNav = shell.NavItems.Single(n => n.Media?.Id == fan.Id);
-        Assert.Equal(GroupDisplay.Sections, shell.GroupDisplay);
+        Assert.Equal(GroupBy.Year, shell.GroupBy);
 
         // 対象から外すと、自動で付けた形式も外す
         await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [], null));

@@ -73,7 +73,6 @@ public sealed class SectionGroupTests : IDisposable
         Assert.Equal(["2024年", "2023年"], Headers(shell));
         Assert.Equal([3, 1], shell.Rows.OfType<GroupHeaderRow>().Select(h => h.Count));
         Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i));
-        Assert.False(shell.CanChooseGroupDisplay);
         Assert.True(shell.CanToggleAllGroups);
 
         shell.GroupBy = GroupBy.Month;

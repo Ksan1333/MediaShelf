@@ -289,9 +289,9 @@ public sealed class GalleryViewTests : IDisposable
     public void Settings_WithoutGroupingVersion_TurnTheOldDefaultNoneIntoAuto_ButKeepAnExplicitChoice()
     {
         var old = _temp.WriteFile(@"data\old.json", """{ "GroupBy": "None" }""");
-        Assert.Equal(GroupBy.Auto, new ViewSettingsStore(old).Load().GroupBy);
+        Assert.Equal(GroupBy.Tree, new ViewSettingsStore(old).Load().GroupBy); // おまかせ（2026-11-22 でなくした）はフォルダーの階層
         var oldKind = _temp.WriteFile(@"data\old-kind.json", """{ "GroupBy": "Kind", "ViewDefaultsVersion": 2 }""");
-        Assert.Equal(GroupBy.Kind, new ViewSettingsStore(oldKind).Load().GroupBy);
+        Assert.Equal(GroupBy.Tree, new ViewSettingsStore(oldKind).Load().GroupBy); // 種類も 2026-11-22 でなくした
 
         var path = _temp.Combine("data", "settings.json");
         Shell(new ViewSettingsStore(path)).GroupBy = GroupBy.None;
@@ -344,12 +344,11 @@ public sealed class GalleryViewTests : IDisposable
         var store = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
         var first = Shell(store);
         first.SetCardSizeCommand.Execute(CardSize.Large);
-        first.SetGroupByCommand.Execute(GroupBy.Folder);
+        first.SetGroupByCommand.Execute(GroupBy.Month);
 
         var second = Shell(store);
 
-        Assert.Equal((CardSize.Large, GroupBy.Folder, true), (second.CardSize, second.GroupBy, second.IsGridView));
-        Assert.All(second.Items, i => Assert.IsType<GroupCard>(i)); // v0.69.0: 既定は「フォルダーにまとめる」
+        Assert.Equal((CardSize.Large, GroupBy.Month, true), (second.CardSize, second.GroupBy, second.IsGridView));
     }
 
     [Fact]

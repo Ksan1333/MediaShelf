@@ -223,7 +223,7 @@ public partial class ShellViewModel
     private async Task AddMedia()
     {
         var initial = new MediaEditRequest(NewMediaName(), "palette", MediaKind.Image, MediaExtensions.DefaultsOf(MediaKind.Image), [], null,
-            ListGroupBy: GroupBy.TopFolder, ListDisplay: GroupDisplay.Folders); // 2026-11-12: 新しいメディアも、作者などのフォルダーごとが既定
+            ListGroupBy: GroupBy.Tree, ListDisplay: GroupDisplay.Folders); // 2026-11-22: 新しいメディアもフォルダーの階層が既定（ほかの分け方はなくした）
         var request = _dialogs.EditMedia("メディアを足す", initial, null, r => ValidateMediaEdit(r, null), MediaEditOptionsFor(null));
         if (request is not null && await SaveMediaAsync(null, request)
             && _media.FirstOrDefault(m => string.Equals(m.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase)) is { } added)

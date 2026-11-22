@@ -141,9 +141,9 @@ public sealed class GroupViewTests : IDisposable
                   "MediaViews": { "動画": { "CardSize": "Small", "IsGridView": true, "SortBy": "Name", "SortDescending": false, "GroupBy": "Root", "GroupDisplay": "Collapsed" } } }
                 """);
             var settings = new ViewSettingsStore(path).Load();
-            Assert.Equal(GroupBy.Auto, settings.GroupBy);
+            Assert.Equal(GroupBy.Tree, settings.GroupBy); // 2026-11-22: なくした分け方はフォルダーの階層
             Assert.Equal(GroupDisplay.Sections, settings.GroupDisplay);
-            Assert.Equal(GroupBy.Auto, settings.MediaViews!["動画"].GroupBy);
+            Assert.Equal(GroupBy.Tree, settings.MediaViews!["動画"].GroupBy);
             Assert.Equal(GroupDisplay.Sections, settings.MediaViews["動画"].GroupDisplay);
             Assert.Equal(CardSize.Large, settings.CardSize); // ほかの設定は消えない
         }
@@ -159,7 +159,7 @@ public sealed class GroupViewTests : IDisposable
         Demo();
         var shell = Shell();
         shell.SetGroupByCommand.Execute(GroupBy.Root);
-        Assert.Equal(GroupBy.Auto, shell.GroupBy);
+        Assert.Equal(GroupBy.Tree, shell.GroupBy);
         shell.SetGroupDisplayCommand.Execute(GroupDisplay.Collapsed);
         Assert.Equal(GroupDisplay.Sections, shell.GroupDisplay);
     }
@@ -302,8 +302,9 @@ public sealed class GroupViewTests : IDisposable
     public void Xaml_OffersTheDisplayStyles_AndLoadsMoreOnScroll()
     {
         var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
-        foreach (var display in new[] { "Sections", "Folders" })
-            Assert.Contains($"CommandParameter=\"{{x:Static svc:GroupDisplay.{display}}}\"", xaml);
+        Assert.DoesNotContain("SetGroupDisplayCommand", xaml); // 2026-11-22: 見せ方のメニューはなくした
+        foreach (var removed in new[] { "Auto", "Kind", "Folder", "TopFolder" })
+            Assert.DoesNotContain($"svc:GroupBy.{removed}}}", xaml);
         Assert.DoesNotContain("GroupDisplay.Collapsed", xaml); // v0.70.0 でなくした
         Assert.DoesNotContain("GroupBy.Root", xaml);
         Assert.DoesNotContain("Header=\"判定根拠\"", xaml);
@@ -339,7 +340,7 @@ public sealed class GroupViewTests : IDisposable
         var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs()); // 既定のまま
         shell.Reload();
 
-        Assert.Equal((GroupBy.Auto, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay)); // 2026-11-22: 既定はフォルダーの階層
         Assert.Equal("メディア別", shell.SelectedNav.Label);
         var cards = shell.Items.Cast<GroupCard>().ToList();
         Assert.All(cards, c => Assert.True(c.IsMediaCard));
@@ -538,8 +539,8 @@ public sealed class GroupViewTests : IDisposable
 
         var loaded = store.Load();
 
-        Assert.Equal((GroupBy.Auto, GroupDisplay.Folders), (loaded.GroupBy, loaded.GroupDisplay));
-        Assert.Equal((GroupBy.Auto, GroupDisplay.Folders, CardSize.Large), (loaded.MediaViews!["m1"].GroupBy, loaded.MediaViews["m1"].GroupDisplay, loaded.MediaViews["m1"].CardSize));
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (loaded.GroupBy, loaded.GroupDisplay)); // 2026-11-22: おまかせはフォルダーの階層
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders, CardSize.Large), (loaded.MediaViews!["m1"].GroupBy, loaded.MediaViews["m1"].GroupDisplay, loaded.MediaViews["m1"].CardSize));
         store.Save(loaded with { GroupDisplay = GroupDisplay.Sections });
         Assert.Equal(GroupDisplay.Sections, store.Load().GroupDisplay); // 一度そろえたあとの変更は覚える
     }

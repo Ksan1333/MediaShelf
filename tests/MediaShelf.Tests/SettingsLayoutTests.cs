@@ -77,25 +77,6 @@ public sealed class SettingsLayoutTests : IDisposable
     }
 
     [Fact]
-    public async Task R18Folders_SetTheDefaultRating_AndKeepOtherFolderSettings()
-    {
-        var (shell, dialogs) = Shell();
-        dialogs.Folder = Path.Combine(_rootPath, "20_adult");
-        await shell.AddInboxFolderCommand.ExecuteAsync(null);
-        await shell.AddR18FolderCommand.ExecuteAsync(null);
-
-        Assert.Equal(AgeRating.R18, Work("架空の大人の動画").EffectiveAgeRating);
-        Assert.Equal(AgeRating.Unrated, Work("架空の動画").EffectiveAgeRating);
-        Assert.Single(shell.R18FolderRows);
-
-        await shell.RemoveR18FolderCommand.ExecuteAsync(shell.R18FolderRows[0]);
-
-        Assert.Empty(shell.R18FolderRows);
-        Assert.Equal(AgeRating.Unrated, Work("架空の大人の動画").EffectiveAgeRating);
-        Assert.Single(shell.InboxFolderRows); // 同じフォルダーの新着の整理はそのまま
-    }
-
-    [Fact]
     public void Xaml_PutsMediaFirst_AndDropsTranslationAndNamingCards()
     {
         var shell = Xaml("Views", "ShellView.xaml");

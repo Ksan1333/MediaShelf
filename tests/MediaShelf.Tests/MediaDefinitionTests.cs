@@ -163,7 +163,7 @@ public sealed class MediaDefinitionTests : IDisposable
     public void ListGrouping_ChosenInTheMediaSettings_IsUsedForThatMedia() => OnUi(async () =>
     {
         Library();
-        var dialogs = new MediaDialogs { Change = r => r with { ListGroupBy = App.Services.GroupBy.Kind, ListDisplay = App.Services.GroupDisplay.Sections } };
+        var dialogs = new MediaDialogs { Change = r => r with { ListGroupBy = App.Services.GroupBy.Age, ListDisplay = App.Services.GroupDisplay.Sections } };
         var shell = Shell(dialogs);
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "音声");
@@ -172,14 +172,14 @@ public sealed class MediaDefinitionTests : IDisposable
         await MediaEditing.EditAsync(shell, dialogs, shell.MediaRows.Single(r => r.Name == "音声"));
 
         Assert.Equal(before, dialogs.LastInitial!.ListGroupBy); // 画面には今の分け方を出す
-        Assert.Equal(App.Services.GroupBy.Kind, shell.GroupBy);
-        Assert.Equal("種類ごと", shell.MediaRows.Single(r => r.Name == "音声").ListText);
+        Assert.Equal(App.Services.GroupBy.Age, shell.GroupBy);
+        Assert.Equal("年齢区分ごと（見出し）", shell.MediaRows.Single(r => r.Name == "音声").ListText);
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
-        Assert.NotEqual(App.Services.GroupBy.Kind, shell.GroupBy); // ほかのメディアは変わらない
+        Assert.NotEqual(App.Services.GroupBy.Age, shell.GroupBy); // ほかのメディアは変わらない
         var again = Shell();
         again.Reload();
         again.SelectedNav = again.NavItems.Single(n => n.Label == "音声");
-        Assert.Equal(App.Services.GroupBy.Kind, again.GroupBy);
+        Assert.Equal(App.Services.GroupBy.Age, again.GroupBy);
     });
 
     [Fact]

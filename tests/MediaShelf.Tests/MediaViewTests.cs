@@ -195,11 +195,11 @@ public sealed class MediaViewTests : IDisposable
 
         // 2 回目からはそろえない（変えた分を覚える）
         shell.SelectedNav = Nav(shell, "音声");
-        shell.SetGroupByCommand.Execute(GroupBy.Kind);
+        shell.SetGroupByCommand.Execute(GroupBy.Age);
         var again = Shell();
         again.Reload();
         again.SelectedNav = Nav(again, "音声");
-        Assert.Equal(GroupBy.Kind, again.GroupBy);
+        Assert.Equal(GroupBy.Age, again.GroupBy);
         return Task.CompletedTask;
     });
 

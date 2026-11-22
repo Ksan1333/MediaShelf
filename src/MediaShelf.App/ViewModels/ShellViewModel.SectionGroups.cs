@@ -23,9 +23,6 @@ public sealed partial class ShellViewModel
     /// <summary>見せ方を使わず、いつも見出しで分ける基準か（日時・年齢区分）。</summary>
     internal static bool IsSectionOnlyGroup(GroupBy groupBy) => IsDateGroup(groupBy) || groupBy == GroupBy.Age;
 
-    /// <summary>今の基準で見せ方（見出しで分ける・フォルダーにまとめる）を選べるか（メニューの見せ方の段を押せなくする）。</summary>
-    public bool CanChooseGroupDisplay => !IsSectionOnlyGroup(GroupBy) && GroupBy != GroupBy.None;
-
     /// <summary>見出しを開け閉めできる一覧か（右クリックの「すべての見出しを開く／畳む」を出す）。</summary>
     public bool CanToggleAllGroups => IsSectionGrouped && IsGalleryPage;
 

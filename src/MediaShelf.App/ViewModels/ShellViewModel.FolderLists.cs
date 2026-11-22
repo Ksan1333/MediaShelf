@@ -18,9 +18,6 @@ public partial class ShellViewModel
     [ObservableProperty]
     private IReadOnlyList<FolderListRow> _inboxFolderRows = [];
 
-    [ObservableProperty]
-    private IReadOnlyList<FolderListRow> _r18FolderRows = [];
-
     /// <summary>自動で新着の整理になる、登録したフォルダーのすぐ下の @tmp（あるものだけ。2026-11-12 設定に並べる）。</summary>
     [ObservableProperty]
     private IReadOnlyList<FolderListRow> _autoInboxFolderRows = [];
@@ -29,11 +26,8 @@ public partial class ShellViewModel
 
     partial void OnAutoInboxFolderRowsChanged(IReadOnlyList<FolderListRow> value) => OnPropertyChanged(nameof(HasNoInboxFolderRows));
 
-    public bool HasNoR18FolderRows => R18FolderRows.Count == 0;
-
     partial void OnInboxFolderRowsChanged(IReadOnlyList<FolderListRow> value) => OnPropertyChanged(nameof(HasNoInboxFolderRows));
 
-    partial void OnR18FolderRowsChanged(IReadOnlyList<FolderListRow> value) => OnPropertyChanged(nameof(HasNoR18FolderRows));
 
     /// <summary>あると確かめた @tmp のフォルダー（裏で確かめた結果。2026-11-20 フリーズ対策 #3）。</summary>
     private IReadOnlySet<MediaFolder> _tempFolders = new HashSet<MediaFolder>();
@@ -74,7 +68,6 @@ public partial class ShellViewModel
             .Select(f => (Folder: f, Path: System.IO.Path.Combine(online[f.RootId], f.RelativePath)))
             .ToList();
         ShowTempFolderRows(candidates.Select(c => c.Folder));
-        R18FolderRows = Rows(s => s.AgeRating == AgeRating.R18);
         _tempFoldersTask = CheckTempFoldersAsync(candidates);
     }
 
@@ -120,17 +113,7 @@ public partial class ShellViewModel
     private Task RemoveInboxFolder(FolderListRow? row) => ChangeFolderSettingAsync(row?.Folder,
         s => s with { Handling = null }, "新着の整理をやめました（扱いは親フォルダーに従います）");
 
-    /// <summary>
-    /// R18 にするフォルダーを足す。2026-11-22 ユーザー指摘「年齢区分でR18にしてるだけのフォルダが走査対象になってたり登録フォルダになってたりと変」:
-    /// 年齢区分を付けるだけで、メディアの対象フォルダーにはせず、走査もしない（前は登録の外のフォルダーを基本メディアの対象に入れて走査していた）。
-    /// </summary>
-    [RelayCommand]
-    private Task AddR18Folder() => AddFolderSettingAsync("R18 にするフォルダーを選ぶ",
-        s => s with { AgeRating = AgeRating.R18 }, "既定の年齢区分を R18 にしました（中の作品に受け継がれます）", asScanTarget: false);
-
-    [RelayCommand]
-    private Task RemoveR18Folder(FolderListRow? row) => ChangeFolderSettingAsync(row?.Folder,
-        s => s with { AgeRating = null }, "既定の年齢区分を親フォルダーに従うようにしました");
+    // 2026-11-22: 設定画面の「R18 にするフォルダー」の欄はなくした（ユーザー希望「R18にするフォルダの設定を消してください」）。フォルダーの年齢区分はフォルダーの右クリックで付ける
 
     private async Task AddFolderSettingAsync(string title, Func<FolderSetting, FolderSetting> change, string message, bool asScanTarget)
     {
