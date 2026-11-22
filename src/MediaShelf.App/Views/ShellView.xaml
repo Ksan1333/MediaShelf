@@ -44,7 +44,7 @@
                 </MenuItem>
                 <MenuItem Header="中身を表示" CommandParameter="{Binding}"
                           Visibility="{Binding HasContents, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.ShowContentsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                          Command="{Binding PlacementTarget.Tag.ShowListContentsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" />
                     </MenuItem.Icon>
@@ -1396,11 +1396,18 @@
                             <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
                                 <Setter Property="Width" Value="0" />
                             </DataTrigger>
+                            <!-- 2026-11-22: ギャラリーと並べている間は、サイドバー（ビューアのメディアの一覧。左のギャラリーと同じ作品）を出さず、画面を半分ずつにする -->
+                            <DataTrigger Binding="{Binding IsSplitShown}" Value="True">
+                                <Setter Property="Width" Value="0" />
+                            </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </ColumnDefinition.Style>
             </ColumnDefinition>
-            <ColumnDefinition Width="*" />
+            <ColumnDefinition x:Name="MainColumn" Width="*" />
+            <!-- ギャラリーと並べる（2026-11-22）: 並べているときだけ幅を持つ（区切りと右のビューア。幅は画面の ApplySplitLayout が決める） -->
+            <ColumnDefinition x:Name="SplitterColumn" Width="0" />
+            <ColumnDefinition x:Name="ViewerColumn" Width="0" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -1442,6 +1449,10 @@
                         <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
                             <Setter Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
+                        <!-- 2026-11-22: ギャラリーと並べている間はサイドバーを出さないので、つまみも出さない -->
+                        <DataTrigger Binding="{Binding IsSplitShown}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </Button.Style>
@@ -1459,6 +1470,10 @@
                         </DataTrigger>
                         <!-- 2026-11-18 ユーザー指定「分離したタブにはサイドバーは表示しない」 -->
                         <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                        <!-- 2026-11-22: ギャラリーと並べている間は出さない（左のギャラリーが一覧の代わり） -->
+                        <DataTrigger Binding="{Binding IsSplitShown}" Value="True">
                             <Setter Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
                     </Style.Triggers>
@@ -1731,8 +1746,8 @@
             </ItemsControl>
         </Border>
 
-        <!-- メイン -->
-        <DockPanel Grid.Column="1">
+        <!-- メイン（ギャラリーと並べているときは左の列だけ） -->
+        <DockPanel x:Name="MainContent" Grid.Column="1">
             <!-- 状態表示 -->
             <Border DockPanel.Dock="Bottom" Height="36" Background="{StaticResource TopBarBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
                 <DockPanel Margin="24,0" VerticalAlignment="Center">
@@ -3936,12 +3951,35 @@
             </Grid>        </DockPanel>
 
 
-        <!-- アプリ内のビューア（マンガ・画像）。ビューアだけのときは一覧の上に重ねる（サイドバーにはメディアの一覧。全画面のときはサイドバーも覆う） -->
+        <!-- アプリ内のビューア（マンガ・画像）。ビューアだけのときは一覧の上に重ねる（サイドバーにはメディアの一覧。全画面のときはサイドバーも覆う）。
+             ギャラリーと並べているときは右の列（ViewerColumn）に出す（列は画面の ApplySplitLayout が決める） -->
         <views:ViewerView x:Name="Viewer" Grid.Column="1" DataContext="{Binding FullViewer}" MouseRightButtonUp="OnViewerRightClick"
                           Visibility="{Binding DataContext.IsViewerFull, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
+        <!-- ギャラリーと並べる（2026-11-22）: 左のギャラリーと右のビューアの区切り。ドラッグして幅を変える（幅は覚える） -->
+        <GridSplitter x:Name="SplitDivider" Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      ResizeBehavior="PreviousAndNext" ResizeDirection="Columns" ShowsPreview="False" Focusable="False" Cursor="SizeWE"
+                      DragCompleted="OnSplitDividerDragCompleted" AutomationProperties.Name="ギャラリーとビューアの区切り"
+                      Visibility="{Binding IsSplitShown, Converter={StaticResource BoolToVisibility}}">
+            <GridSplitter.Template>
+                <ControlTemplate TargetType="GridSplitter">
+                    <Border Background="{StaticResource BgBrush}">
+                        <Rectangle x:Name="Line" Width="2" HorizontalAlignment="Center" Fill="{StaticResource BorderBrush}" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Line" Property="Fill" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Line" Property="Fill" Value="{StaticResource AccentBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </GridSplitter.Template>
+        </GridSplitter>
+
         <!-- 音声のシート（作品の中身）。下のミニプレイヤーの上から引き出す。表示・非表示はシートが決める -->
-        <views:AudioSheetView Grid.ColumnSpan="2" />
+        <views:AudioSheetView Grid.ColumnSpan="4" />
 
         <!-- 動画のプレイヤー。映像のウィンドウを使い回すため、閉じても画面には置いたままにする -->
         <!-- 動画はサイドバー（メディアの一覧）を残して重ねる。全画面ではすべてを覆う -->
@@ -3955,11 +3993,11 @@
         </Border>
 
         <!-- 音声のミニプレイヤー -->
-        <views:MiniPlayerView Grid.Row="1" Grid.ColumnSpan="2" DataContext="{Binding Player}"
+        <views:MiniPlayerView Grid.Row="1" Grid.ColumnSpan="4" DataContext="{Binding Player}"
                               Visibility="{Binding DataContext.ShowMiniPlayerBar, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 読み込み中の印（2026-11-12）。作品を開く・ライブラリやホームを読むなど、0.3 秒以上かかるときだけ上の真ん中に出す。押せない -->
-        <views:LoadingIndicator x:Name="LoadingPill" Grid.Column="1" IsPill="True" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,56,0,0"
+        <views:LoadingIndicator x:Name="LoadingPill" Grid.Column="1" Grid.ColumnSpan="3" IsPill="True" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,56,0,0"
                                 Panel.ZIndex="100" Foreground="{StaticResource TextBrush}"
                                 IsActive="{Binding IsLoading, Mode=OneWay}" Text="{Binding LoadingText, Mode=OneWay}" />
 

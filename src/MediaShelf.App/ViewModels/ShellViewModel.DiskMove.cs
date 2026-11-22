@@ -38,6 +38,18 @@ public sealed partial class ShellViewModel
     {
         if (!CanDropDiskFiles(rows, folder))
             return;
+        if (IsBesideViewer)
+        {
+            // 2026-11-22: ギャラリーと並べた左のギャラリーから。見ているファイルなら、ビューアの帯と同じく先に次の作品を開いてから移す（開いているファイルを放す）
+            await ChangeViewedAsync([.. rows.Select(r => LibraryRowOf(r) ?? r)], _ => MoveDiskFilesAsync(rows, folder));
+            RebindViewedRows();
+            return;
+        }
+        await MoveDiskFilesAsync(rows, folder);
+    }
+
+    private async Task MoveDiskFilesAsync(IReadOnlyList<WorkRow> rows, string folder)
+    {
         var roots = _roots;
         var busy = BusyWorkIds();
         var into = LibraryLocationOf(folder);

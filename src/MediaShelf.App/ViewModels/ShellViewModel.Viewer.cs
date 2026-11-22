@@ -12,6 +12,7 @@ namespace MediaShelf.App.ViewModels;
 // マンガは続きから（開いたページを保存）。画像は表示中の一覧の画像を前後に移る。
 // ビューアは一覧の上に重ねて開き、サイドバーにメディアの一覧を出す（v0.23.0）。動画だけのときもサイドバーにメディアの一覧（動画を含む。v0.27.0）。
 // 一覧の横に並べる「並べて表示」（v0.23.0〜v0.34.0）は v0.35.0 で外した（2026-10-30 ユーザー決定: 不要。単クリックは小さいビューア）。
+// 2026-11-22 から、開いたビューア・動画の帯の「ギャラリーと並べる」で左にギャラリーを並べられる（ShellViewModel.ViewerSplit）。
 public sealed partial class ShellViewModel
 {
     private ReaderOptions _readerOptions = new(true, true, true);
@@ -224,7 +225,12 @@ public sealed partial class ShellViewModel
     private void Click(GalleryItem? item)
     {
         Select(item);
-        if (item is WorkRow row && ClickToPreview && IsGalleryPage && !IsLoose(row.Work))
+        if (item is WorkRow clicked && IsGalleryActive)
+        {
+            ShowInSplitViewer(clicked); // 2026-11-22: ギャラリーと並べているときは、右のビューアに出す（小さいビューアは出さない）
+            return;
+        }
+        if (item is WorkRow row && ClickToPreview && IsGalleryPage && !IsLoose(row.Work) && !IsMediaListVisible)
             ClickPreviewRequested?.Invoke(row);
     }
 

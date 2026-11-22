@@ -175,6 +175,9 @@ public sealed partial class ShellViewModel
         });
         if (name is null || name == current)
             return;
+        // 2026-11-22: ギャラリーと並べているとき、見ているファイルがこのフォルダーの中にあれば、ビューアを閉じてから変える（開いているファイルを放す）
+        if (IsBesideViewer && (library is { RootId: not null } ? check.FullPath : folder.Location.Path) is { Length: > 0 } fullPath)
+            CloseViewedInside(fullPath);
         var error = await Task.Run(() => library is { RootId: { } rootId, Path: var path }
             ? _library.RenameFolder(rootId, path, name, roots)
             : Plan(name) is { Target: { } target } ? LibraryService.RenameLoose(folder.Location.Path, target) : Plan(name).Error);

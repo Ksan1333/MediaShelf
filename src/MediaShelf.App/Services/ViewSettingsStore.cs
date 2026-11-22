@@ -40,6 +40,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// MediaViews に入れたメディアはその表示を使う。
 /// AI のタグ（v0.79.0）: AiTagWhenRegistered は登録した（走査で新しく見つけた）画像・ドキュメントに AI でタグを付ける（v0.80.0 から既定は付ける。2026-11-06 ユーザー希望「最初から入れてほしい」。モデルが要る）。v0.79.0 の AiTagWhenRegistered、v0.78.0 までの InboxMoveImmediately・ConfirmImmediateMove は v0.81.0 で消した（古いファイルにあっても読まない）。
 /// 入れる先（v0.81.0）: RecentDestinations は最近使った入れる先（ルートの ID と相対パス。新しい順に 5 つまで）。
+/// ギャラリーと並べる（2026-11-22）: SplitWithGallery はビューア・動画を開いている間に左にギャラリーを並べる（既定は並べない）、SplitRatio は右のビューアの幅の割合。
 /// 古い設定ファイルに無い項目は既定値になる。使わなくなった項目（一括命名の規則・翻訳・ローカル AI のつなぎ先・サイドバーの項目・画面のタブ・
 /// AI のタグの訳）は 2026-11-11 に消した（ユーザー希望「使ってない設定があれば整理して」）。古いファイルにあっても読まず、次に保存したときに消える。
 /// </summary>
@@ -85,7 +86,9 @@ public sealed record ViewSettings(
     List<string>? DuplicateExcludedFolders = null,
     List<IgnoredDuplicateState>? IgnoredDuplicates = null,
     bool RecycleJournalChecked = false,
-    bool ShowAgeBadges = true)
+    bool ShowAgeBadges = true,
+    bool SplitWithGallery = false,
+    double SplitRatio = 0.5)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]

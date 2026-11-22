@@ -56,6 +56,7 @@ public partial class ShellView : UserControl
                     ShowArtists(shell);
                 if (shell.IsSettingsPage)
                     ShowCollectSettings(shell);
+                ApplySplitLayout(); // 2026-11-22: 画面を作る前にギャラリーと並べてビューアを開いていたとき
             }
         };
     }
@@ -276,6 +277,8 @@ public partial class ShellView : UserControl
             ScrollToSettingsSection(shell.SettingsSection);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
+        if (e.PropertyName is nameof(ShellViewModel.IsSplitShown) or nameof(ShellViewModel.SplitRatio))
+            ApplySplitLayout();
         if (e.PropertyName == nameof(ShellViewModel.DuplicatePageText))
             DuplicateScroll.ScrollToTop(); // v1.12.0: ページを替えたら上から見る
         if (e.PropertyName == nameof(ShellViewModel.HoverPreview))
@@ -313,7 +316,9 @@ public partial class ShellView : UserControl
             e.Handled = true; // 名前を変えている間: 後ろの一覧を操作しない
             return;
         }
-        if (shell.IsMediaListVisible)
+        // 2026-11-22: ギャラリーと並べていて最後に左のギャラリーを押したときは、キーは左のギャラリーに効かせる（ふだんの一覧と同じ）
+        var galleryKeys = shell.IsGalleryActive;
+        if (shell.IsMediaListVisible && !galleryKeys)
         {
             if (Keyboard.FocusedElement is TextBoxBase)
                 return; // 帯の「入れる先を探す」に入力中
@@ -323,7 +328,7 @@ public partial class ShellView : UserControl
                 return;
             }
         }
-        if (shell.IsVideoFull && shell.Player is { } video)
+        if (shell.IsVideoFull && shell.Player is { } video && !galleryKeys)
         {
             OnPlayerKey(shell, video, key);
             e.Handled = true; // 動画だけのときは一覧を操作しない
@@ -345,10 +350,17 @@ public partial class ShellView : UserControl
             tabCommand.Execute(null);
             return;
         }
-        if (shell.Viewer is { } viewer)
+        if (shell.Viewer is { } viewer && !galleryKeys)
         {
             OnViewerKey(shell, viewer, key);
             e.Handled = true; // ビューアを出しているときは一覧を操作しない
+            return;
+        }
+        if (galleryKeys && key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBoxBase)
+        {
+            // 並べた左のギャラリーで Esc: 右で押したのと同じく、ビューア・動画を閉じる
+            e.Handled = true;
+            (shell.IsVideoFull ? shell.ClosePlayerCommand : shell.CloseViewerCommand).Execute(null);
             return;
         }
         if (shell.IsContentsOpen)
@@ -573,18 +585,68 @@ public partial class ShellView : UserControl
     /// </summary>
     private void UpdateVideoArea()
     {
-        if (DataContext is not ShellViewModel shell)
-            return;
-        var full = IsFullScreen;
-        if (VideoPlayer.Margin == default && double.IsNaN(VideoPlayer.Width) && Grid.GetColumn(VideoPlayer) == (full ? 0 : 1))
-            return;
         VideoPlayer.ClearValue(WidthProperty);
         VideoPlayer.ClearValue(HeightProperty);
         VideoPlayer.ClearValue(HorizontalAlignmentProperty);
         VideoPlayer.ClearValue(VerticalAlignmentProperty);
         VideoPlayer.Margin = default;
-        Grid.SetColumn(VideoPlayer, full ? 0 : 1);
-        Grid.SetColumnSpan(VideoPlayer, full ? 2 : 1);
+        ApplySplitLayout();
+    }
+
+    /// <summary>並べたときの左のギャラリー・右のビューアのいちばん狭い幅。</summary>
+    private const double MinSplitGalleryWidth = 280;
+    private const double MinSplitViewerWidth = 320;
+
+    /// <summary>
+    /// ギャラリーと並べる（2026-11-22）: 並べているときは、右の列（ViewerColumn）にビューア・動画・名前の変更の幕を移し、左の列（一覧）との間に区切りを出す。
+    /// 幅は割合（SplitRatio）で決め、窓の大きさを変えても割合を保つ。全画面ではビューアがすべてを覆う（並べない）。
+    /// 動画の映像のウィンドウ（HwndHost）は親を変えると作り直されるので、同じ Grid の中で列だけを変える。
+    /// </summary>
+    private void ApplySplitLayout()
+    {
+        var shell = DataContext as ShellViewModel;
+        var split = shell is { IsSplitShown: true } && !_viewerFullScreen;
+        var ratio = ShellViewModel.ClampSplitRatio(shell?.SplitRatio ?? ShellViewModel.DefaultSplitRatio);
+        MainColumn.Width = new GridLength(split ? 1 - ratio : 1, GridUnitType.Star);
+        MainColumn.MinWidth = split ? MinSplitGalleryWidth : 0;
+        SplitterColumn.Width = new GridLength(split ? 8 : 0);
+        ViewerColumn.Width = split ? new GridLength(ratio, GridUnitType.Star) : new GridLength(0);
+        ViewerColumn.MinWidth = split ? MinSplitViewerWidth : 0;
+        var (column, span) = _viewerFullScreen ? (0, 4) : split ? (3, 1) : (1, 1);
+        foreach (var element in new FrameworkElement[] { Viewer, VideoPlayer, ViewedCurtain })
+        {
+            Grid.SetColumn(element, column);
+            Grid.SetColumnSpan(element, span);
+        }
+    }
+
+    /// <summary>区切りをドラッグし終えた: 右のビューアの幅の割合を覚える（星の値を割合に戻す）。</summary>
+    private void OnSplitDividerDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (DataContext is not ShellViewModel shell)
+            return;
+        var gallery = MainColumn.ActualWidth;
+        var viewer = ViewerColumn.ActualWidth;
+        if (gallery + viewer > 0)
+            shell.SplitRatio = ShellViewModel.ClampSplitRatio(viewer / (gallery + viewer));
+        ApplySplitLayout();
+    }
+
+    /// <summary>ギャラリーと並べているとき、押した側（左のギャラリーか、右のビューア・サイドバーか）を覚える（キーをそちらに効かせる）。</summary>
+    private void TrackSplitSide(ShellViewModel shell, DependencyObject source)
+    {
+        if (IsWithin(source, MainContent))
+            shell.SetGalleryActive(true);
+        else if (IsWithin(source, Viewer) || IsWithin(source, VideoPlayer) || IsWithin(source, Sidebar))
+            shell.SetGalleryActive(false);
+    }
+
+    private static bool IsWithin(DependencyObject? node, DependencyObject area)
+    {
+        for (; node is not null; node = ParentOf(node))
+            if (ReferenceEquals(node, area))
+                return true;
+        return false;
     }
 
     private WindowState _restoreState;
@@ -614,6 +676,8 @@ public partial class ShellView : UserControl
     /// <summary>マウスの戻る・進むボタン（フォルダー画面）。</summary>
     private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (DataContext is ShellViewModel { IsSplitShown: true } split && e.OriginalSource is DependencyObject pressed)
+            TrackSplitSide(split, pressed); // 2026-11-22: ギャラリーと並べているとき、キーは押した側に効かせる
         if (e.ChangedButton == MouseButton.Middle && DataContext is ShellViewModel tabs && OnMiddleClick(tabs, e.OriginalSource as DependencyObject))
         {
             e.Handled = true;
@@ -896,18 +960,18 @@ public partial class ShellView : UserControl
         return null;
     }
 
-    /// <summary>全画面ではビューアがサイドバーも覆う（全画面でないときはサイドバーにメディアの一覧を出す）。</summary>
+    /// <summary>
+    /// 全画面ではビューアがサイドバーも覆う（全画面でないときはサイドバーにメディアの一覧を出す）。
+    /// ギャラリーと並べていても、全画面の間はビューアだけにする（戻すと並べた形に戻る）。
+    /// </summary>
     private void SetViewerArea(bool fullScreen)
     {
         VideoPlayer.IsImmersive = fullScreen;
         _viewerFullScreen = fullScreen;
         PlaceViewerBelowTabs();
-        Grid.SetColumn(Viewer, fullScreen ? 0 : 1);
-        Grid.SetColumnSpan(Viewer, fullScreen ? 2 : 1);
-        Grid.SetColumn(VideoPlayer, fullScreen ? 0 : 1);
-        Grid.SetColumnSpan(VideoPlayer, fullScreen ? 2 : 1);
-        Grid.SetColumn(ViewedCurtain, fullScreen ? 0 : 1);
-        Grid.SetColumnSpan(ViewedCurtain, fullScreen ? 2 : 1);
+        if (fullScreen && DataContext is ShellViewModel shell)
+            shell.SetGalleryActive(false); // 全画面のキーはビューアに効かせる
+        ApplySplitLayout();
     }
 
     /// <summary>絞り込みバーのボタン: 左クリックでボタンの下にメニューを開く。</summary>

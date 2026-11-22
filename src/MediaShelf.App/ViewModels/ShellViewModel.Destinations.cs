@@ -652,20 +652,26 @@ public sealed partial class ShellViewModel
     {
         if (destination is null || !destination.CanMoveHere)
             return Task.CompletedTask;
-        // ビューア・動画の帯の「探した先」もこのコマンド（見ている作品・左の一覧で選んだ作品を移す）
-        return IsMediaListVisible ? ActionMoveToAsync(destination) : MoveTargetsAsync(TargetsOf(null), destination);
+        // ビューア・動画の帯の「探した先」もこのコマンド（見ている作品・左の一覧で選んだ作品を移す）。
+        // 2026-11-22: ギャラリーと並べていて最後に左のギャラリーを押したなら、ギャラリーで選んだ作品を移す（見ている作品なら先に次の作品を開く）
+        return !IsMediaListVisible ? MoveTargetsAsync(TargetsOf(null), destination)
+            : IsGalleryActive ? MoveViewedTargetsAsync(TargetsOf(null), destination)
+            : ActionMoveToAsync(destination);
     }
 
+    /// <summary>ビューア・プレイヤーの「入れる先」（帯・右クリック）。相手は ActionTargets。</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task ActionMoveToAsync(MoveDestination? destination) =>
+        destination is null ? Task.CompletedTask : MoveViewedTargetsAsync(ActionTargets, destination);
+
     /// <summary>
-    /// ビューア・プレイヤーの「入れる先」（帯・右クリック）。相手は ActionTargets。
+    /// ビューア・プレイヤーを出したまま targets を移す（帯・右クリック。2026-11-22 から、ギャラリーと並べた左のギャラリーからも）。
     /// 2026-11-08 ユーザー希望「ビュワーにいたまま」: 見ている作品を移すときは、先に次の作品を開いてから裏で移す（閉じない）。続けて押すと順に移す。
     /// 保管フォルダーの作品とゲームは移せないので、その作品を見ているときは次へ進まない。
     /// </summary>
-    [RelayCommand(AllowConcurrentExecutions = true)]
-    private async Task ActionMoveToAsync(MoveDestination? destination)
+    private async Task MoveViewedTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination)
     {
-        var targets = ActionTargets;
-        if (destination is null || !destination.CanMoveHere || targets.Count == 0)
+        if (!destination.CanMoveHere || targets.Count == 0)
             return;
         var free = ClaimViewedTargets(targets);
         if (free.Count == 0)
@@ -716,7 +722,9 @@ public sealed partial class ShellViewModel
     /// <summary>ドラッグで移す作品: row が複数選択の一部なら選んだ作品すべて、そうでなければ row だけ。</summary>
     public IReadOnlyList<WorkRow> DragTargetsOf(WorkRow row) => TargetsOf(row);
 
-    /// <summary>ツリーのフォルダーに落とした作品を移す。</summary>
+    /// <summary>ツリーのフォルダーに落とした作品を移す（2026-11-22: ギャラリーと並べているときは、見ている作品なら先に次の作品を開く）。</summary>
     public Task DropOnDestinationAsync(IReadOnlyList<WorkRow> rows, MoveDestination destination) =>
-        destination.CanMoveHere && destination.Kind != DestinationKind.Placeholder ? MoveTargetsAsync(rows, destination) : Task.CompletedTask;
+        !destination.CanMoveHere || destination.Kind == DestinationKind.Placeholder ? Task.CompletedTask
+        : IsBesideViewer ? MoveViewedTargetsAsync(rows, destination)
+        : MoveTargetsAsync(rows, destination);
 }

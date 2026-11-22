@@ -17,6 +17,11 @@ public sealed partial class ShellViewModel
 
     partial void OnIsSidebarCollapsedChanged(bool value) => SaveSettings();
 
+    /// <remarks>ギャラリーと並べている間（2026-11-22）はサイドバーを出さないので、切り替えない（つまみも隠している）。</remarks>
     [RelayCommand]
-    private void ToggleSidebar() => IsSidebarCollapsed = !IsSidebarCollapsed;
+    private void ToggleSidebar()
+    {
+        if (!IsSplitShown)
+            IsSidebarCollapsed = !IsSidebarCollapsed;
+    }
 }

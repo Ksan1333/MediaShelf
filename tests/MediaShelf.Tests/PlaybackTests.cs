@@ -942,6 +942,27 @@ public sealed class PlaybackTests : IDisposable
         Assert.True(shell.IsNavVisible);
     }
 
+    /// <summary>
+    /// 2026-11-22 ギャラリーと並べる: 左のギャラリーの右クリックの「中身を表示」は、ビューアの帯と同じく見ているビューアを閉じてから出す。
+    /// 並べていないときに作品を開いて出す音声のメニュー（下の OpeningAnother_StopsThePreviousPlayback）では、今の再生を止めない。
+    /// </summary>
+    [Fact]
+    public async Task Split_ShowContentsFromTheGallery_ClosesTheViewerFirst()
+    {
+        var (_, shell, _) = DemoShell(new FakeFactory());
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のまんが 第1巻"));
+        Assert.NotNull(shell.Viewer);
+        shell.SplitWithGallery = true;
+        shell.SetGalleryActive(true);
+
+        await shell.ShowListContentsCommand.ExecuteAsync(Row(shell, "架空の音声作品"));
+
+        Assert.Null(shell.Viewer);
+        Assert.False(shell.IsSplitShown);
+        Assert.IsType<WorkContentsViewModel>(shell.Contents);
+        Assert.True(shell.IsSheetExpanded);
+    }
+
     [Fact]
     public async Task OpeningAnother_StopsThePreviousPlayback()
     {

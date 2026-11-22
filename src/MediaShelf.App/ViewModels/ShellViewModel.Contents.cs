@@ -78,6 +78,24 @@ public sealed partial class ShellViewModel
             IsSheetExpanded = true;
     }
 
+    /// <summary>
+    /// 一覧の右クリックの「中身を表示」（2026-11-22）。ギャラリーと並べた左のギャラリーからは、ビューアの帯の「中身を表示」と同じく、
+    /// 見ているビューア・動画を閉じてから出す。作品を開いて出す音声のメニュー（ShowContentsAsync）では閉じない（「続きから再生」を押すまで今の再生を続ける）。
+    /// </summary>
+    [RelayCommand]
+    private async Task ShowListContentsAsync(WorkRow? row)
+    {
+        row ??= SelectedItem as WorkRow;
+        if (row is null || !HasContents(row.Work))
+            return;
+        if (IsBesideViewer)
+        {
+            ClearPicks();
+            CloseViewed();
+        }
+        await ShowContentsAsync(row);
+    }
+
     private async Task<bool> LoadContentsAsync(WorkRow row)
     {
         if (await BuildContentsAsync(row) is not { } contents)

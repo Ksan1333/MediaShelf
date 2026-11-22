@@ -84,6 +84,11 @@ public sealed partial class ShellViewModel
     [RelayCommand(CanExecute = nameof(CanPermanentDelete))]
     private async Task PermanentDeleteAsync(WorkRow? row)
     {
+        if (IsBesideViewer)
+        {
+            await ChangeBesideViewerAsync(TargetsOf(row), PreparePermanentDeleteAsync); // 2026-11-22: ギャラリーと並べた左のギャラリーから
+            return;
+        }
         if (await PreparePermanentDeleteAsync(TargetsOf(row)) is { } change)
             await change.Run();
     }
@@ -142,6 +147,13 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private async Task ExcludeFromLibraryAsync(WorkRow? row)
     {
+        if (IsBesideViewer)
+        {
+            // 2026-11-22: ギャラリーと並べた左のギャラリーから。見ている作品なら、ビューアの帯と同じく先に次の作品を開く
+            await RunViewedChangeAsync(PrepareExclude(TargetsOf(row)));
+            RebindViewedRows();
+            return;
+        }
         if (PrepareExclude(TargetsOf(row)) is { } change)
             await change.Run();
     }

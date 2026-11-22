@@ -191,6 +191,8 @@ public sealed partial class ShellViewModel : ObservableObject
         IsSidebarCollapsed = view.SidebarCollapsed;
         AllowPermanentDelete = view.AllowPermanentDelete;
         ClickToPreview = view.ClickToPreview;
+        SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
+        SplitRatio = ClampSplitRatio(view.SplitRatio);
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
@@ -473,7 +475,9 @@ public sealed partial class ShellViewModel : ObservableObject
             DuplicateExcludedFolders: _duplicateExcludedFolders.Count > 0 ? [.. _duplicateExcludedFolders] : null,
             IgnoredDuplicates: IgnoredDuplicatesState(),
             RecycleJournalChecked: _recycleJournalChecked,
-            ShowAgeBadges: ShowAgeBadges));
+            ShowAgeBadges: ShowAgeBadges,
+            SplitWithGallery: SplitWithGallery,
+            SplitRatio: SplitRatio));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -895,6 +899,9 @@ public sealed partial class ShellViewModel : ObservableObject
         SelectedWork = newValue as WorkRow;
         OnSelectionChanged();
         EnsureShown(newValue);
+        // 2026-11-22: ギャラリーと並べているとき、左のギャラリーで選んだ作品を右のビューアに出す（エクスプローラーのプレビューと同じ）
+        if (newValue is WorkRow row && IsGalleryActive && !_extendingSelection && !_syncingSelection)
+            ShowInSplitViewer(row);
     }
 
     partial void OnSelectedWorkChanged(WorkRow? value)
@@ -1438,6 +1445,8 @@ public sealed partial class ShellViewModel : ObservableObject
     private async Task OpenItemAsync(GalleryItem? item)
     {
         item ??= SelectedItem;
+        if (item is WorkRow)
+            _galleryActive = false; // 2026-11-22: ギャラリーと並べているとき、開いたらキーは右のビューアに効かせる
         if (item is FolderItem folder)
             NavigateTo(folder.Location);
         else if (item is GroupCard { MediaId: { } mediaId })
@@ -1717,6 +1726,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (!TryResolvePath(ref row, out _))
             return;
+        _galleryActive = false; // 2026-11-22: ギャラリーと並べているとき、開いたらキーは右のビューアに効かせる
         EnterTreeFolderOf(row); // 2026-11-22: フォルダーの階層で今のフォルダーにない作品なら、そのフォルダーに入る（ビューアの一覧もそのフォルダー）
         // ゲームは確認の画面・展開（右下のパネル）があるので出さない
         using var loading = row.Work.Kind == MediaKind.Game ? null : BeginLoading($"「{row.Title}」を開いています…");
@@ -1804,6 +1814,13 @@ public sealed partial class ShellViewModel : ObservableObject
     private async Task RenameAsync(WorkRow? row)
     {
         row ??= SelectedWork;
+        if (row is not null && IsBesideViewer)
+        {
+            // 2026-11-22: ギャラリーと並べた左のギャラリーから。見ている作品なら、ビューアの帯と同じくファイルを放してから変えて開き直す
+            await RenameViewedAsync(row);
+            RebindViewedRows();
+            return;
+        }
         if (row is not null && AskRename(row) is { } name)
             await ApplyRenameAsync(row, name);
     }
@@ -1856,6 +1873,11 @@ public sealed partial class ShellViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanDelete))]
     private async Task DeleteAsync(WorkRow? row)
     {
+        if (IsBesideViewer)
+        {
+            await ChangeBesideViewerAsync(TargetsOf(row), PrepareDeleteAsync); // 2026-11-22: ギャラリーと並べた左のギャラリーから
+            return;
+        }
         if (await PrepareDeleteAsync(TargetsOf(row)) is { } change)
             await change.Run();
     }

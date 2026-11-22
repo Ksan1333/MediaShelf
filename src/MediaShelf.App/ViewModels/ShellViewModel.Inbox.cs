@@ -47,13 +47,14 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 作品を外した（移す・ごみ箱へ）あと、同じ位置の作品を選んで続けて仕分けられるようにする（v1.4.0: 入っているグループの中で）。
     /// 2026-11-20（ユーザー希望「整理画面と同じような操作感」）: 新着の整理だけでなく、フォルダー・メディア別・作者別・タグ別でも同じ。
-    /// ビューアを出している間は、ビューアが見ている作品を選ぶので変えない。選んだうち外さなかった作品（保管の作品・移せなかった作品）があれば、
+    /// ビューアを出している間は、ビューアが見ている作品を選ぶので変えない（2026-11-22: ギャラリーと並べて左のギャラリーで操作したときは選び、
+    /// 右のビューアもその作品に移る）。選んだうち外さなかった作品（保管の作品・移せなかった作品）があれば、
     /// それを選んだままにする（外さなかったことが分かるように）。
     /// </summary>
     private void SelectNextAfterRemoval(int index)
     {
         var works = ShownWorks;
-        if (index < 0 || works.Count == 0 || IsMediaListVisible || !IsGalleryPage || works.Any(w => w.IsSelected))
+        if (index < 0 || works.Count == 0 || (IsMediaListVisible && !IsGalleryActive) || !IsGalleryPage || works.Any(w => w.IsSelected))
             return;
         SelectedItem = works[Math.Min(index, works.Count - 1)];
         OnSelectionChanged();

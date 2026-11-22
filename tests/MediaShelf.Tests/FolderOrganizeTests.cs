@@ -258,6 +258,39 @@ public sealed class FolderOrganizeTests : IDisposable
         Assert.True(ShellViewModel.KindsAreContiguous([]));
     }
 
+    /// <summary>
+    /// 2026-11-22 ギャラリーと並べる: フォルダー画面でも、左のギャラリーで選んだファイルを右のビューアに出す。左で見ているファイルを消すと、
+    /// 先に次の画像を出してから消す（開いているファイルを放す。ビューアは閉じない）。
+    /// </summary>
+    [Fact]
+    public async Task Split_InTheFolderScreen_SelectingShowsIt_AndDeletingTheViewedOpensTheNext()
+    {
+        var (shell, dialogs) = await FolderScreen(CgFolder);
+        Assert.Equal(["001.png", "002.png", "003.png"], Names(shell.Works));
+        await shell.OpenItemCommand.ExecuteAsync(shell.Works[0]);
+        shell.SplitWithGallery = true;
+        Assert.True(shell.IsSplitShown);
+        Assert.Equal("001.png", NameOf(shell.SelectedItem as WorkRow)); // 見ている画像をギャラリーでも選ぶ
+
+        shell.SetGalleryActive(true);
+        shell.SelectedItem = shell.Works[1];
+        var deadline = Environment.TickCount64 + 10_000;
+        while (NameOf(shell.ViewerCurrent) != "002.png")
+        {
+            Assert.True(Environment.TickCount64 < deadline, "ビューアが選んだ画像に移りませんでした");
+            await Task.Delay(5);
+        }
+
+        await shell.DiskFileActionCommand.ExecuteAsync("delete");
+
+        Assert.Null(dialogs.Confirmed);
+        Assert.False(File.Exists(Path.Combine(CgFolder, "002.png")));
+        Assert.NotNull(shell.Viewer);
+        Assert.Equal("003.png", NameOf(shell.ViewerCurrent));
+        Assert.Equal(["001.png", "003.png"], Names(shell.Works));
+        Assert.Equal("003.png", NameOf(shell.SelectedItem as WorkRow));
+    }
+
     private sealed class NullOpener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;

@@ -539,13 +539,24 @@ public sealed partial class ShellViewModel
     {
         if (action is null || DiskTargets(SelectedItem as WorkRow) is not { Count: > 0 } targets)
             return;
+        // 2026-11-22: ギャラリーと並べた左のギャラリーから。見ている作品なら、ビューアの帯と同じく先に次の作品を開いてから変える（開いているファイルを放す）。
+        // 見ているファイルの入ったフォルダーを変えるときは、ビューアを閉じる
+        var beside = IsBesideViewer;
+        if (beside && action is "delete" or "permanent" or "rename")
+            foreach (var folder in targets.Where(t => t.Work.Unit != WorkUnit.File))
+                CloseViewedInside(folder.Work.SourcePath);
         switch (action)
         {
             case "delete":
                 // 2026-11-20 ユーザー指摘「整理画面と同じような操作感にしてほしい」: 確認なしでごみ箱へ移し（Ctrl+Z で戻せる）、すぐ一覧から外して同じ位置の項目を選ぶ。
                 // ライブラリの作品のファイルは作品として消す（ほかの画面の一覧からも外し、戻すとタグなども戻る）
                 var next = FirstIndexOf(targets.Select(t => t.Work.Id).ToHashSet());
-                if (await PrepareDeleteAsync([.. targets.Select(t => LibraryRowOf(t) ?? t)]) is { } change)
+                if (beside)
+                {
+                    await ChangeBesideViewerAsync([.. targets.Select(t => LibraryRowOf(t) ?? t)], PrepareDeleteAsync);
+                    SelectNextAfterRemoval(next);
+                }
+                else if (await PrepareDeleteAsync([.. targets.Select(t => LibraryRowOf(t) ?? t)]) is { } change)
                 {
                     await change.Run();
                     SelectNextAfterRemoval(next);
@@ -553,14 +564,24 @@ public sealed partial class ShellViewModel
                 return;
             case "permanent" when targets.Select(LibraryRowOf).OfType<WorkRow>().ToList() is { Count: > 0 } works:
                 // ライブラリの作品は作品として消す（DB からも外す）。ほかのファイルはファイルとして消す
-                if (await PreparePermanentDeleteAsync(works) is { } permanent)
+                if (beside)
+                    await ChangeBesideViewerAsync(works, PreparePermanentDeleteAsync);
+                else if (await PreparePermanentDeleteAsync(works) is { } permanent)
                     await permanent.Run();
                 if (targets.Where(t => LibraryRowOf(t) is null).ToList() is { Count: > 0 } rest)
                     await LooseActionAsync(action, rest);
                 return;
             case "rename" when targets is [var single] && LibraryRowOf(single) is { } work:
                 // ライブラリの作品は作品として名前を変える（タグ・お気に入り・続きの位置を保つ）
-                if (CanEditFiles(work) && AskRename(work) is { } name)
+                if (!CanEditFiles(work))
+                    return;
+                if (beside)
+                {
+                    await RenameViewedAsync(work);
+                    RebindViewedRows();
+                    await RereadFolderAsync();
+                }
+                else if (AskRename(work) is { } name)
                 {
                     await ApplyRenameAsync(work, name);
                     await RereadFolderAsync();

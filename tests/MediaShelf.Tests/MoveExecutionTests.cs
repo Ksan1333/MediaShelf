@@ -921,7 +921,7 @@ public sealed class MoveExecutionTests : IDisposable
     // ---- ビューアにいたまま整理する（2026-11-08 ユーザー希望）----
 
     /// <summary>受信箱の画像を、グループに分けず開いた画面（入れる先は「保存先」）。</summary>
-    private async Task<(ShellViewModel Shell, MoveDestination Here, List<WorkRow> Rows)> ViewerInInbox(Dialogs? dialogs = null)
+    private async Task<(ShellViewModel Shell, MoveDestination Here, List<WorkRow> Rows)> ViewerInInbox(Dialogs? dialogs = null, bool inGroup = false)
     {
         _library.SetFolderSetting(new FolderSetting(_rootId, "60_picture", FolderHandling.Inbox, null));
         Directory.CreateDirectory(Full("80_sorted"));
@@ -929,6 +929,8 @@ public sealed class MoveExecutionTests : IDisposable
         var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs ?? new Dialogs()));
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        if (inGroup) // 画面で開くときと同じく、グループのカードに入ってから開く（ギャラリーと並べたとき、左に作品が並ぶ）
+            await shell.OpenItemCommand.ExecuteAsync(shell.Items.OfType<GroupCard>().Single());
         var rows = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
         Assert.True(rows.Count >= 4, string.Join(" / ", rows.Select(r => r.Work.SourcePath)));
         await shell.OpenItemCommand.ExecuteAsync(rows[0]);
@@ -1190,6 +1192,118 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.True(_library.ListWorks().Single(w => w.Id == rows[2].Work.Id).SourcePath.Contains("別の名前", StringComparison.Ordinal));
         Assert.Equal(viewedId, shell.ViewerCurrent!.Work.Id);
         Assert.True(shell.IsViewerOpen);
+    }
+
+    /// <summary>
+    /// 2026-11-22 ユーザー希望「ビュワーを開いてるときに画面半分をギャラリーの画面にして整理しやすくもしたい」: ギャラリーと並べると、
+    /// 見ている作品をギャラリーでも選び、ギャラリーで選んだ作品を右のビューアに出す（Ctrl で足した選択ではビューアを変えない）。ビューアで送るとギャラリーもついてくる。
+    /// 並べている間はサイドバー（メディアの一覧）を隠すので、そこで選んだ作品は残さず、サイドバーも切り替えない。
+    /// </summary>
+    [Fact]
+    public async Task Split_GalleryAndViewerFollowEachOther()
+    {
+        var (shell, _, rows) = await ViewerInInbox(inGroup: true);
+        shell.TogglePickCommand.Execute(ListRow(shell, rows[3]));
+        Assert.True(shell.HasPicks);
+        Assert.False(shell.IsSplitShown);
+
+        shell.SplitWithGallery = true;
+
+        Assert.True(shell.IsSplitShown);
+        Assert.False(shell.HasPicks);
+        Assert.False(shell.IsGalleryActive); // 開いた直後のキーはビューアに効く
+        Assert.Equal(rows[0].Work.Id, shell.SelectedWork?.Work.Id);
+        shell.ToggleSidebarCommand.Execute(null);
+        Assert.False(shell.IsSidebarCollapsed);
+
+        shell.SetGalleryActive(true); // 左のギャラリーを押した
+        shell.SelectedItem = rows[2];
+        await WaitFor(() => shell.ActionWork?.Work.Id == rows[2].Work.Id && shell.IsViewerOpen);
+        Assert.True(shell.IsGalleryActive);
+
+        shell.ToggleSelectCommand.Execute(rows[3]); // Ctrl+クリックで足す
+        Assert.Equal(rows[2].Work.Id, shell.ActionWork!.Work.Id);
+        Assert.Equal(2, shell.Items.Count(i => i.IsSelected));
+
+        shell.SetGalleryActive(false); // 右のビューアを押して送った
+        var before = shell.ActionWork!.Work.Id;
+        shell.Viewer!.Next();
+        await WaitFor(() => shell.ActionWork?.Work.Id != before);
+        Assert.Equal(shell.ActionWork!.Work.Id, shell.SelectedWork?.Work.Id);
+        Assert.Single(shell.Items, i => i.IsSelected);
+
+        shell.CloseViewerCommand.Execute(null);
+        Assert.False(shell.IsSplitShown);
+        Assert.True(shell.SplitWithGallery); // 次に開いたときも並べる
+    }
+
+    /// <summary>並べたギャラリーから移すと、ギャラリーで選んだ作品を移す。見ている作品が入っていれば、先に残った作品を出す（閉じない）。</summary>
+    [Fact]
+    public async Task Split_MovingFromTheGallery_MovesTheGallerySelection()
+    {
+        var (shell, here, rows) = await ViewerInInbox(inGroup: true);
+        shell.SplitWithGallery = true;
+        shell.SetGalleryActive(true);
+        shell.ToggleSelectCommand.Execute(rows[2]);
+
+        await shell.MoveToCommand.ExecuteAsync(here);
+
+        Assert.True(File.Exists(Sorted(rows[0])));
+        Assert.True(File.Exists(Sorted(rows[2])));
+        Assert.False(File.Exists(Sorted(rows[1])));
+        Assert.True(shell.IsViewerOpen);
+        Assert.Equal(rows[1].Work.Id, shell.ViewerCurrent!.Work.Id);
+        Assert.DoesNotContain("移せません", shell.StatusText, StringComparison.Ordinal);
+    }
+
+    /// <summary>並べたギャラリーで見ている作品を消す・名前を変えても閉じない（消すときは先に次の作品を出す）。ビューアを押したあとは、帯と同じく見ている作品が相手。</summary>
+    [Fact]
+    public async Task Split_DeleteAndRenameFromTheGallery_KeepTheViewerOpen()
+    {
+        var dialogs = new Dialogs { RenameTo = "並べて変えた名前" };
+        var (shell, here, rows) = await ViewerInInbox(dialogs, inGroup: true);
+        shell.SplitWithGallery = true;
+        shell.SetGalleryActive(true);
+        var path = Full(rows[0].Work.SourcePath);
+
+        await shell.DeleteCommand.ExecuteAsync(null); // ギャラリーで選んでいる（見ている）作品を Del
+        Assert.False(File.Exists(path));
+        Assert.True(shell.IsViewerOpen);
+        Assert.Equal(rows[1].Work.Id, shell.ViewerCurrent!.Work.Id);
+        Assert.Equal(rows[1].Work.Id, shell.SelectedWork?.Work.Id); // ギャラリーも次の作品を選ぶ
+        Assert.False(shell.IsViewedHolding);
+
+        await shell.RenameCommand.ExecuteAsync(null);
+        Assert.True(shell.IsViewerOpen);
+        Assert.Equal(rows[1].Work.Id, shell.ViewerCurrent!.Work.Id);
+        Assert.Contains("並べて変えた名前", shell.ViewerCurrent.Work.SourcePath, StringComparison.Ordinal);
+
+        shell.SetGalleryActive(false);
+        shell.ToggleSelectCommand.Execute(shell.Works.Single(w => w.Work.Id == rows[3].Work.Id)); // ギャラリーで選んでいても、ビューアを押したあとは見ている作品だけを移す
+        await shell.MoveToCommand.ExecuteAsync(here);
+        Assert.True(File.Exists(Full(@"80_sorted\並べて変えた名前" + Path.GetExtension(rows[1].Work.SourcePath))));
+        Assert.False(File.Exists(Sorted(rows[3])));
+        Assert.True(shell.IsViewerOpen);
+    }
+
+    /// <summary>並べるかどうかと区切りの位置は設定に覚える（割合は使える範囲に収める）。</summary>
+    [Fact]
+    public void Split_IsRemembered()
+    {
+        var path = _temp.Combine("data", "settings.json");
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(path)));
+        Assert.False(shell.SplitWithGallery);
+        Assert.Equal(ShellViewModel.DefaultSplitRatio, shell.SplitRatio);
+
+        shell.SplitWithGallery = true;
+        shell.SplitRatio = 0.35;
+        var again = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(path)));
+        Assert.True(again.SplitWithGallery);
+        Assert.Equal(0.35, again.SplitRatio, 3);
+
+        Assert.Equal(0.8, ShellViewModel.ClampSplitRatio(0.95));
+        Assert.Equal(0.2, ShellViewModel.ClampSplitRatio(0.01));
+        Assert.Equal(ShellViewModel.DefaultSplitRatio, ShellViewModel.ClampSplitRatio(double.NaN));
     }
 
     private sealed class FakeMoveEnvironment : IMoveEnvironment

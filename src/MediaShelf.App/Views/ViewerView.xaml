@@ -118,7 +118,29 @@
                         <TextBlock Margin="8,0,0,0" Text="一覧に戻る" />
                     </StackPanel>
                 </Button>
-                <!-- 「一覧と並べる」「ビューアだけ」のボタンは v0.34.0 で外した（2026-10-30 ユーザー決定: 不要） -->
+                <!-- 「一覧と並べる」「ビューアだけ」のボタンは v0.34.0 で外した（2026-10-30 ユーザー決定: 不要）。
+                     2026-11-22 ユーザー希望「ビュワーを開いてるときに画面半分をギャラリーの画面にして整理しやすくもしたい」: 左にギャラリーを並べる（並べるかどうかと幅は覚える） -->
+                <Button DockPanel.Dock="Left" Margin="8,0,0,0" Style="{StaticResource FilterButton}" AutomationProperties.Name="ギャラリーと並べる"
+                        Tag="{Binding DataContext.SplitWithGallery, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
+                        Command="{Binding DataContext.ToggleSplitWithGalleryCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
+                        ToolTip="{Binding DataContext.SplitToolTip, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
+                        Visibility="{Binding DataContext.CanSplitWithGallery, RelativeSource={RelativeSource AncestorType=views:ShellView}, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE90C;" VerticalAlignment="Center" />
+                        <!-- 並べているとき（ビューアが狭い）は印だけにする -->
+                        <TextBlock Margin="6,0,0,0" Text="ギャラリーと並べる">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding DataContext.IsSplitShown, RelativeSource={RelativeSource AncestorType=views:ShellView}}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Button>
                 <StackPanel Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560"
                                ToolTip="{Binding Title}" />

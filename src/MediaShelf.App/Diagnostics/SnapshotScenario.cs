@@ -540,7 +540,11 @@ public static class SnapshotScenario
             }
             else if (options.Open is { } open && !artists) // アーティストの画面では --open は選ぶ作者の名前
             {
+                if (options.Split)
+                    shell.SplitWithGallery = true; // 2026-11-22: ギャラリーと並べる（覚えた設定で開いたのと同じ）
                 OpenViewer(shell, open, options.OpenNext, options.Play);
+                if (options.Split)
+                    shell.LoadAllThumbnails(); // 左のギャラリーのサムネイル
                 if (options.Dialog == "viewer-favorite")
                     Wait(shell.WorkActionCommand.ExecuteAsync("favorite")); // 2026-11-13: 帯のお気に入り（星を塗る）
             }
