@@ -134,9 +134,12 @@ public sealed partial class ShellViewModel
         {
             var errors = await Task.Run(() =>
             {
-                var list = works.Select(r => _library.Unrecycle(r.Work, r.Plan, since)).ToList();
+                // ファイル・フォルダーを先に戻す（2026-11-22: フォルダーを消したときは、中の作品を作品ごとに、残りをフォルダーごとにごみ箱へ移す。
+                // 作品を先に戻すとフォルダーが先にでき、フォルダーの残り（作品でないファイル）が戻らない）
+                var list = new List<string?>();
                 if (files.Count > 0)
                     list.Add(_library.RestoreLoose(files, since));
+                list.AddRange(works.Select(r => _library.Unrecycle(r.Work, r.Plan, since)));
                 return list;
             });
             if (ids.Count > 0)

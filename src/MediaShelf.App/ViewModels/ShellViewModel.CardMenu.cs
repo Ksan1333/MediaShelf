@@ -97,7 +97,7 @@ public sealed partial class ShellViewModel
             SelectedItem = folder; // フォルダーの設定は選んだフォルダーに付ける（右クリックで選ぶのと同じ）
         foreach (var name in new[]
         {
-            nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
+            nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardCanDeleteFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
             nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
         })

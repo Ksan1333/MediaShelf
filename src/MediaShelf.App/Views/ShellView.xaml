@@ -886,6 +886,14 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 2026-11-22 ユーザー希望「フォルダー画面でフォルダーを削除できるようにしてほしい」: 確認なしでごみ箱へ（Ctrl+Z で戻せる） -->
+                <MenuItem Header="ごみ箱へ" InputGestureText="Delete"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanDeleteFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.DeleteCardFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <!-- フォルダーの設定（§5.1。前はフォルダーのメニューにじかに並べていた）。中のフォルダー・作品が受け継ぐ。
                      設定は選んだフォルダーに付けるので、一覧のカードからだけ（2026-11-22: 左のツリーのフォルダーから開いたときは出さない） -->
                 <MenuItem Header="フォルダーの設定"

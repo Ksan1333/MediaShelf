@@ -402,6 +402,8 @@ public partial class ShellView : UserControl
             // 2026-11-22: 2 つ以上選んでいれば、名前をまとめて変更（置換・連番）
             (ModifierKeys.None, Key.F2) when !typing && shell.IsGalleryPage && shell.IsMultiSelected => shell.BulkRenameCommand,
             (ModifierKeys.None, Key.F2) when folder && !typing && shell.IsDiskSingle => new ParameterCommand(shell.DiskFileActionCommand, "rename"),
+            // 2026-11-22 ユーザー希望「フォルダー画面でフォルダーを削除できるようにしてほしい」
+            (ModifierKeys.None, Key.Delete) when folder && !typing && shell.HasDiskFolderSelection => shell.DeleteSelectedFoldersCommand,
             (ModifierKeys.None, Key.Delete) when folder && !typing && shell.IsDiskSingle | shell.IsMultiSelected => new ParameterCommand(shell.DiskFileActionCommand, "delete"),
             (ModifierKeys.Shift, Key.Delete) when folder && !typing && shell.AllowPermanentDelete => new ParameterCommand(shell.DiskFileActionCommand, "permanent"),
             (ModifierKeys.None, Key.F2) when !folder && !typing && shell.SelectedWork is not null => shell.RenameCommand,

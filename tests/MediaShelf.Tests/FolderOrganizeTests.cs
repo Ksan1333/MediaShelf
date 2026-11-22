@@ -93,6 +93,49 @@ public sealed class FolderOrganizeTests : IDisposable
         Assert.False(shell.CanUndo);
     }
 
+    /// <summary>
+    /// フォルダー画面でフォルダーを Delete（2026-11-22 ユーザー希望「フォルダー画面でフォルダーを削除できるようにしてほしい」）:
+    /// 確認なしでフォルダーごとごみ箱へ移し、中の作品もライブラリから外す。Ctrl+Z でフォルダーも作品も同じ記録のまま戻る。
+    /// </summary>
+    [Fact]
+    public async Task DeleteFolder_InTheFolderScreen_RemovesItsWorks_AndCanBeUndone()
+    {
+        var parent = Path.GetDirectoryName(CgFolder)!;
+        File.WriteAllText(Path.Combine(CgFolder, "メモ.txt"), "作品ではないファイル");
+        var (shell, dialogs) = await FolderScreen(parent);
+        var work = WorkAt(Path.Combine("60_picture", "架空のCG集", "002.png"));
+        shell.ClickCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == "架空のCG集"));
+        Assert.True(shell.HasDiskFolderSelection);
+
+        await shell.DeleteSelectedFoldersCommand.ExecuteAsync(null);
+
+        Assert.Null(dialogs.Confirmed);
+        Assert.False(Directory.Exists(CgFolder));
+        Assert.DoesNotContain(shell.Items.OfType<FolderItem>(), f => f.Title == "架空のCG集"); // 読み直さなくても残らない
+        Assert.DoesNotContain(_library.ListWorks(includeMissing: false), w => w.Id == work.Id);
+        Assert.Contains("ごみ箱へ移しました（Ctrl+Z で元に戻せます）", shell.StatusText);
+
+        await shell.UndoCommand.ExecuteAsync(null);
+
+        Assert.True(File.Exists(Path.Combine(CgFolder, "002.png")));
+        Assert.True(File.Exists(Path.Combine(CgFolder, "メモ.txt")));
+        Assert.Contains(_library.ListWorks(includeMissing: false), w => w.Id == work.Id); // 同じ作品（タグなどの記録）のまま戻る
+    }
+
+    /// <summary>登録したフォルダーそのもの（とその上）は消さない。</summary>
+    [Fact]
+    public async Task DeleteFolder_RefusesTheRegisteredFolder()
+    {
+        var (shell, _) = await FolderScreen(Path.GetDirectoryName(_root)!);
+        shell.ClickCommand.Execute(shell.Items.OfType<FolderItem>().Single(f => f.Title == Path.GetFileName(_root)));
+
+        await shell.DeleteSelectedFoldersCommand.ExecuteAsync(null);
+
+        Assert.True(Directory.Exists(_root));
+        Assert.Contains("登録したフォルダー", shell.StatusText);
+        Assert.False(shell.CanUndo);
+    }
+
     /// <summary>ライブラリの外のファイル（フォルダー画面でしか見えないファイル）も、確認なしで消して Ctrl+Z で戻せる。</summary>
     [Fact]
     public async Task Delete_OutsideTheLibrary_CanBeUndone()
