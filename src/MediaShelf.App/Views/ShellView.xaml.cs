@@ -44,6 +44,7 @@ public partial class ShellView : UserControl
             {
                 shell.PropertyChanged += OnShellChanged;
                 shell.ClickPreviewRequested += OnClickPreview;
+                shell.RevealItemRequested += OnRevealItem;
                 shell.BackupSectionRequested += ScrollToBackupSection;
                 shell.SettingsSectionRequested += ScrollToSettingsSection;
                 if (shell.SettingsSection != ShellViewModel.SettingsSections[0])

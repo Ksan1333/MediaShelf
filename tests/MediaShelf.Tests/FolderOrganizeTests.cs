@@ -136,6 +136,56 @@ public sealed class FolderOrganizeTests : IDisposable
         Assert.False(shell.CanUndo);
     }
 
+    /// <summary>
+    /// 2026-11-22 ユーザー指摘「削除したときに画面がその高さのままで、削除したファイルに追従しない」:
+    /// 一覧の外（下のほう）の項目を消すと、選び直した次の項目が見える位置まで一覧がスクロールする。
+    /// </summary>
+    [Fact]
+    public void Delete_ScrollsTheListToTheNextItem() => UiThread.Run(async () =>
+    {
+        var folder = _temp.Combine("たくさん");
+        Directory.CreateDirectory(folder);
+        for (var i = 0; i < 80; i++)
+            File.Copy(Path.Combine(CgFolder, "001.png"), Path.Combine(folder, $"{i:D3}.png"));
+        var (shell, _) = await FolderScreen(folder);
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        void Layout()
+        {
+            view.Measure(new System.Windows.Size(1280, 800));
+            view.Arrange(new System.Windows.Rect(0, 0, 1280, 800));
+            view.UpdateLayout();
+        }
+        Layout();
+        var list = (System.Windows.Controls.ItemsControl)view.FindName("CardList");
+        Assert.True(shell.ShowCardList);
+        var scroller = FindScroller(list)!;
+        Assert.Equal(0, scroller.VerticalOffset);
+        shell.SelectCommand.Execute(shell.Works.Single(r => NameOf(r) == "075.png")); // 画面の外の項目（キーなどで選んだ）
+
+        await shell.DiskFileActionCommand.ExecuteAsync("delete");
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
+        Layout();
+
+        Assert.Equal("076.png", NameOf(shell.SelectedItem as WorkRow));
+        Assert.True(scroller.VerticalOffset > 0, "一覧がスクロールしていない");
+        var rows = (IReadOnlyList<GalleryRow>)list.ItemsSource;
+        var index = rows.ToList().FindIndex(r => r is CardRow c && c.Items.Contains(shell.SelectedItem!));
+        var container = (System.Windows.FrameworkElement)list.ItemContainerGenerator.ContainerFromIndex(index);
+        var top = container.TransformToAncestor(scroller).Transform(new System.Windows.Point(0, 0)).Y;
+        Assert.InRange(top, -1, scroller.ViewportHeight - container.ActualHeight + 1); // はみ出した分だけ動かすので、下の端にちょうど入る
+    });
+
+    private static System.Windows.Controls.ScrollViewer? FindScroller(System.Windows.DependencyObject parent)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(parent, i);
+            if ((child as System.Windows.Controls.ScrollViewer ?? FindScroller(child)) is { } found)
+                return found;
+        }
+        return null;
+    }
+
     /// <summary>ライブラリの外のファイル（フォルダー画面でしか見えないファイル）も、確認なしで消して Ctrl+Z で戻せる。</summary>
     [Fact]
     public async Task Delete_OutsideTheLibrary_CanBeUndone()

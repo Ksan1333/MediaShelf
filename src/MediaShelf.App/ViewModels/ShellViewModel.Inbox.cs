@@ -58,7 +58,12 @@ public sealed partial class ShellViewModel
             return;
         SelectedItem = works[Math.Min(index, works.Count - 1)];
         OnSelectionChanged();
+        // 2026-11-22 ユーザー指摘「削除したときに画面がその高さのままで、削除したファイルに追従しない」: 選んだ項目まで一覧をスクロールする
+        RevealItemRequested?.Invoke(SelectedItem);
     }
+
+    /// <summary>この項目が見える位置まで一覧をスクロールしてほしい（画面の側が受ける）。</summary>
+    public event Action<GalleryItem>? RevealItemRequested;
 
     /// <summary>受信箱のフォルダーがあるか（受信箱の画面の説明に使う）。</summary>
     public bool HasInboxFolders => _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox);
