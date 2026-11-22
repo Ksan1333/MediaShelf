@@ -89,6 +89,62 @@ public sealed class MoveExecutionTests : IDisposable
 
     private static MoveDestination Anime(ShellViewModel shell) => shell.Destinations.Single(d => d.Header == "アニメ: 20_anime");
 
+    /// <summary>
+    /// 2026-11-22 ユーザー指摘「整理で移動したとき、フォルダごと移動してる節がある。中身のファイルだけを移動してほしい」・回答「新着の整理の移動だけ・本はそのまま」:
+    /// 新着の整理のフォルダーの作品は、中身だけを入れる先へ移し、空になった元のフォルダーは消す。入れる先を走査して中身を作品にする。
+    /// </summary>
+    [Fact]
+    public async Task InboxFolderWork_MovesOnlyItsContents()
+    {
+        _library.SetFolderSetting(new FolderSetting(_rootId, "40_voice", FolderHandling.Inbox, null));
+        var shell = InboxShell(new Dialogs());
+        var folder = shell.Works.Single(w => w.Work.SourcePath == AudioFolder);
+        Assert.True(LibraryService.MovesContents(folder.Work, _library.GetRoots()));
+        shell.SelectedItem = folder;
+
+        await shell.MoveToCommand.ExecuteAsync(Anime(shell));
+
+        Assert.False(Directory.Exists(Full(AudioFolder))); // 空になった元のフォルダーは消す
+        Assert.True(File.Exists(Full(@"20_anime\cover.jpg")));
+        Assert.True(File.Exists(Full(@"20_anime\mp3\01 はじまり.mp3")));
+        Assert.False(Directory.Exists(Full(@"20_anime\[RJ00000001] 架空の音声作品"))); // フォルダーごとは移さない
+        Assert.DoesNotContain(_library.ListWorks(), w => w.Id == folder.Work.Id);
+        Assert.Contains(_library.ListWorks(), w => w.SourcePath.StartsWith(@"20_anime\mp3", StringComparison.OrdinalIgnoreCase)
+            || w.SourcePath.Equals(@"20_anime\mp3", StringComparison.OrdinalIgnoreCase)); // 入れる先を走査して作品にした
+        Assert.Contains("へ移しました", shell.StatusText);
+    }
+
+    /// <summary>画像だけのフォルダー（1 冊の本）は、新着の整理でもフォルダーのまま移す。新着の整理でなければ今までどおりフォルダーごと。</summary>
+    [Fact]
+    public void MovesContents_KeepsImageBooksAndNonInboxFoldersWhole()
+    {
+        var book = _temp.Combine("本");
+        Directory.CreateDirectory(book);
+        File.WriteAllBytes(Path.Combine(book, "001.png"), [1]);
+        File.WriteAllBytes(Path.Combine(book, "002.jpg"), [1]);
+        File.WriteAllText(Path.Combine(book, "readme.txt"), "説明");
+        Assert.True(MovePlanner.IsImageBook(book));
+        File.WriteAllBytes(Path.Combine(book, "おまけ.mp4"), [1]);
+        Assert.False(MovePlanner.IsImageBook(book));
+
+        Assert.False(LibraryService.MovesContents(Work(AudioFolder), _library.GetRoots())); // 新着の整理ではない
+    }
+
+    /// <summary>入れる先に同じ名前のものがあれば、何も移さない（上書きしない）。</summary>
+    [Fact]
+    public void MoveFolderContents_NeverOverwrites()
+    {
+        _library.SetFolderSetting(new FolderSetting(_rootId, "40_voice", FolderHandling.Inbox, null));
+        Directory.CreateDirectory(Full("20_anime"));
+        File.WriteAllText(Full(@"20_anime\cover.jpg"), "先にある");
+
+        var result = _library.MoveFolderContentsTo(Work(AudioFolder), _rootId, "20_anime", _library.GetRoots());
+
+        Assert.Contains("同じ名前の「cover.jpg」", result.Error);
+        Assert.True(File.Exists(Full(AudioFolder + @"\mp3\01 はじまり.mp3")));
+        Assert.Equal("先にある", File.ReadAllText(Full(@"20_anime\cover.jpg")));
+    }
+
     /// <summary>2026-11-12: 新着の整理の左のツリー。複数選んだ作品をフォルダーに落とすと、全部そこへ移す。開いたフォルダーは移したあとも開いたまま。</summary>
     [Fact]
     public async Task FolderTree_DropsSelectedWorksIntoASubfolder_AndKeepsTheTreeOpen()

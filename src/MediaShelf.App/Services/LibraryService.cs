@@ -1385,6 +1385,59 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return result;
     }
 
+    /// <summary>
+    /// 新着の整理で移すとき、フォルダーの作品は中身だけを移すか（2026-11-22 ユーザー指摘「整理で移動したとき、フォルダごと移動してる節がある。
+    /// 中身のファイルだけを移動してほしい」・同日の回答「新着の整理の移動だけ・本はそのまま」）。画像だけのフォルダー（1 冊の本）はフォルダーのまま。
+    /// </summary>
+    public static bool MovesContents(WorkSummary work, IReadOnlyList<RootStatus> roots) =>
+        work.Unit == WorkUnit.Folder && work.Policy.Handling == FolderHandling.Inbox
+        && RootPathOf(work, roots) is { } root && !MovePlanner.IsImageBook(Path.Combine(root, work.SourcePath));
+
+    /// <summary>
+    /// フォルダーの作品の中身（直下のファイル・フォルダー）だけを入れる先へ移す。空になった元のフォルダーは消し、作品は DB から外す
+    /// （中身は呼ぶ側が入れる先を走査して作品にする。結果の ContentsMovedTo）。上書きはしない。
+    /// </summary>
+    public MoveResult MoveFolderContentsTo(WorkSummary work, string rootId, string relativePath, IReadOnlyList<RootStatus> roots,
+        bool busy = false, IProgress<long>? progress = null, CancellationToken cancellationToken = default, string? newFolder = null) =>
+        ChangingFiles(() =>
+        {
+            if (journal is null)
+                return new MoveResult("ファイル操作の記録先が設定されていません");
+            if (busy)
+                return new MoveResult("再生中・表示中のため延期しました（閉じてからもう一度実行してください）");
+            if (MoveBlockReason(work) is { } blocked)
+                return new MoveResult(blocked);
+            var root = roots.FirstOrDefault(r => r.Root.Id == rootId);
+            var folder = root is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, relativePath) : null;
+            var preview = MovePlanner.PlanContents(RootPathOf(work, roots), work.SourcePath, folder, newFolder, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+            if (!preview.IsValid)
+                return new MoveResult(preview.Error);
+            var result = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied }.Execute(preview.Moves, progress, cancellationToken);
+            if (!result.Succeeded)
+                return result;
+            var source = Path.Combine(RootPathOf(work, roots)!, work.SourcePath);
+            string? leftover = result.Leftover;
+            try
+            {
+                if (Directory.Exists(source) && !Directory.EnumerateFileSystemEntries(source).Any())
+                    Directory.Delete(source);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                leftover ??= $"空になった元のフォルダー「{Path.GetFileName(source)}」を消せませんでした: {ex.Message}";
+            }
+            try
+            {
+                RetryWhileBusy(() => store.RemoveWork(work.Id));
+            }
+            catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
+            {
+                leftover ??= $"中身は移しましたが、DB の更新に失敗しました（再走査で反映されます）: {ex.Message}";
+            }
+            var target = newFolder is null ? relativePath : Path.Combine(relativePath, newFolder);
+            return new MoveResult(null, leftover) { ContentsMovedTo = target };
+        });
+
     /// <summary>中断した操作（ジャーナルが途中で終わっているもの）。</summary>
     public IReadOnlyList<InterruptedOperation> FindInterrupted() => journal is null ? [] : JournalRecovery.Find(journal);
 

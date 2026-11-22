@@ -68,7 +68,11 @@ public sealed partial class ShellViewModel
                     MoveResult result;
                     try
                     {
-                        result = _library.MoveWorkTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes);
+                        // 2026-11-22 ユーザー指摘「整理で移動したとき、フォルダごと移動してる節がある。中身のファイルだけを移動してほしい」・回答「新着の整理の移動だけ・本はそのまま」:
+                        // 新着の整理のフォルダーの作品は、中身だけを入れる先へ移す（画像だけのフォルダー＝1 冊の本はフォルダーのまま）
+                        result = LibraryService.MovesContents(work, roots)
+                            ? _library.MoveFolderContentsTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes)
+                            : _library.MoveWorkTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes);
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
@@ -108,7 +112,18 @@ public sealed partial class ShellViewModel
         StatusText = text;
         if (moved.Count > 0)
             RememberDestination(destination.RootId, destination.RelativePath);
+        var contents = moved.Where(m => m.Result.ContentsMovedTo is not null).ToList();
         await AfterMovesAsync(nextIndex, afterReload, [.. moved.Select(m => m.Work)], failed.Count > 0);
+        if (contents.Count > 0)
+        {
+            // 中身だけを移したフォルダーの作品はなくなった（DB から外した）。入れる先を走査して、移した中身を作品にする
+            var folders = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+            {
+                [destination.RootId] = Collapse(contents.Select(m => m.Result.ContentsMovedTo!)),
+            };
+            await ScanDroppedAsync(folders, where);
+            StatusText = text; // 走査の知らせで、移した結果の文を上書きしない
+        }
     }
 
     /// <summary>移したあと: 一覧を直して次を選ぶ → afterReload（ビューアを開き直す）。</summary>

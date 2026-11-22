@@ -69,6 +69,11 @@ public sealed record FilesCopyResult(IReadOnlyList<FileCopyOutcome> Outcomes, bo
 public sealed record MoveResult(string? Error, string? Leftover = null)
 {
     public bool Succeeded => Error is null;
+
+    /// <summary>
+    /// フォルダーの作品の中身だけを移した（2026-11-22。作品はなくなり、入れる先のフォルダーを走査し直す）。入れる先のルートからの相対パス。
+    /// </summary>
+    public string? ContentsMovedTo { get; init; }
 }
 
 /// <summary>

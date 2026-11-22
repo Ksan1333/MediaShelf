@@ -81,6 +81,78 @@ public static class MovePlanner
         return new MovePreview(to, moves, crossVolume, null);
     }
 
+    /// <summary>
+    /// フォルダーの作品の中身（直下のファイル・フォルダー）だけを入れる先へ移す計画（2026-11-22 ユーザー指摘「整理で移動したとき、フォルダごと移動してる節がある。
+    /// 中身のファイルだけを移動してほしい」・同日の回答「新着の整理の移動だけ・本はそのまま」）。上書きはしない。To は入れる先のフォルダー。
+    /// </summary>
+    public static MovePreview PlanContents(string? sourceRoot, string sourcePath, string? destFolder, string? subfolder, ISet<string> claimed)
+    {
+        if (sourceRoot is null)
+            return MovePreview.Invalid("作品のドライブが接続されていません");
+        if (destFolder is null)
+            return MovePreview.Invalid("移動先のドライブが接続されていません");
+        if (subfolder is not null && WorkFileOperations.ValidateName(subfolder) is { } nameError)
+            return MovePreview.Invalid($"新しいフォルダーの名前「{subfolder}」: {nameError}");
+        var folder = subfolder is null ? destFolder : Path.Combine(destFolder, subfolder);
+        var from = Path.Combine(sourceRoot, sourcePath);
+        if (string.Equals(Path.TrimEndingDirectorySeparator(from), Path.TrimEndingDirectorySeparator(folder), StringComparison.OrdinalIgnoreCase))
+            return MovePreview.Invalid("すでに移動先にあります", folder);
+        if (IsUnder(folder, from))
+            return MovePreview.Invalid("作品のフォルダーの中へは移せません", folder);
+        if (!Directory.Exists(from))
+            return MovePreview.Invalid("作品が見つかりません。再走査してください", folder);
+        var moves = Directory.EnumerateFileSystemEntries(from).Order(StringComparer.OrdinalIgnoreCase)
+            .Select(entry => new PlannedMove(entry, Path.Combine(folder, Path.GetFileName(entry)))).ToList();
+        if (moves.Count == 0)
+            return MovePreview.Invalid("フォルダーが空です", folder);
+        foreach (var move in moves)
+        {
+            var name = Path.GetFileName(move.To);
+            if (move.To.Length >= 260)
+                return MovePreview.Invalid("移動先のパスが長すぎます（260 文字以上になるとほかのアプリで開けないことがあります）", folder);
+            if (File.Exists(move.To) || Directory.Exists(move.To))
+                return MovePreview.Invalid($"移動先に同じ名前の「{name}」があります（上書きしません）", folder);
+            if (claimed.Contains(move.To))
+                return MovePreview.Invalid($"計画のほかの作品と移動先の「{name}」が重なります", folder);
+        }
+        foreach (var move in moves)
+            claimed.Add(move.To);
+        var crossVolume = !string.Equals(Path.GetPathRoot(from), Path.GetPathRoot(folder), StringComparison.OrdinalIgnoreCase);
+        return new MovePreview(folder, moves, crossVolume, null);
+    }
+
+    /// <summary>
+    /// 画像だけのフォルダー（マンガ・CG 集など 1 冊の本）か。中のフォルダーがなく、画像が 1 つ以上あり、ほかは説明・付属のファイルだけ。
+    /// 新着の整理で移すとき、本はフォルダーのまま移す（中身をばらさない）。
+    /// </summary>
+    public static bool IsImageBook(string folder)
+    {
+        try
+        {
+            if (Directory.EnumerateDirectories(folder).Any())
+                return false;
+            var images = 0;
+            foreach (var file in Directory.EnumerateFiles(folder))
+            {
+                switch (FileClassifier.Classify(file))
+                {
+                    case FileCategory.Image:
+                        images++;
+                        break;
+                    case FileCategory.Other or FileCategory.Metadata or FileCategory.Ignored:
+                        break;
+                    default:
+                        return false;
+                }
+            }
+            return images > 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return true; // 読めなければ今までどおりフォルダーごと移す
+        }
+    }
+
     private static bool IsUnder(string path, string folder)
     {
         var p = Path.TrimEndingDirectorySeparator(path);
