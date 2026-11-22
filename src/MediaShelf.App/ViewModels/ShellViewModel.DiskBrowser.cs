@@ -13,7 +13,8 @@ namespace MediaShelf.App.ViewModels;
 // ファイルを開くとアプリの中で見る・再生する（ライブラリの作品ならその作品として開く）。アプリの中で開けない形式は既定のアプリで開く。
 public sealed partial class ShellViewModel
 {
-    private sealed record DiskEntry(string Path, string Name, bool IsFolder, long Size, DateTime ModifiedUtc, string? Detail = null);
+    /// <summary>フォルダー画面の項目。Ai はライブラリの外のファイルを AI で読んだ結果（今のファイルと同じときだけ。2026-11-22）。</summary>
+    private sealed record DiskEntry(string Path, string Name, bool IsFolder, long Size, DateTime ModifiedUtc, string? Detail = null, FileAiResult? Ai = null);
 
     /// <summary>_diskEntries を読んだ場所（null なら次に出すときに読み直す）。</summary>
     private string? _diskPath;
@@ -71,10 +72,28 @@ public sealed partial class ShellViewModel
         // ドライブの一覧はドライブ文字の順（C: から）
         var folders = shown.Where(e => e.IsFolder).Select(DiskFolder);
         _folders = (_location.RootId is null ? folders : SortFolders(folders)).ToList();
-        // 登録したフォルダーの中なら、フォルダーの年齢区分を受け継ぐ（ぼかしの設定が効くように）
-        var policy = _location.IsDisk && LibraryLocationOf(_location.Path) is { RootId: { } rootId, Path: var path } ? _policies.Resolve(rootId, path) : FolderPolicy.Default;
+        var policy = DiskPolicy();
         _filtered = Sort(shown.Where(e => !e.IsFolder).Select(e => DiskRow(e, policy)));
         UpdateBreadcrumbs();
+    }
+
+    /// <summary>開いているフォルダーのファイルの行の設定（登録したフォルダーの中なら、フォルダーの年齢区分を受け継ぐ。ぼかしの設定が効くように）。</summary>
+    private FolderPolicy DiskPolicy() =>
+        _location.IsDisk && LibraryLocationOf(_location.Path) is { RootId: { } rootId, Path: var path } ? _policies.Resolve(rootId, path) : FolderPolicy.Default;
+
+    /// <summary>
+    /// 今のフォルダーのファイルの行に、ライブラリの作品の値（年齢区分・タグ）と AI で読んだ結果を出し直す（行はそのまま。一覧も並べ直さない。2026-11-22）。
+    /// </summary>
+    private void RefreshDiskRowValues()
+    {
+        if (!IsFolderMode || !_location.IsDisk || !string.Equals(_diskPath, _location.Path, StringComparison.OrdinalIgnoreCase))
+            return;
+        var policy = DiskPolicy();
+        foreach (var entry in _diskEntries)
+        {
+            if (!entry.IsFolder && _diskRows.ContainsKey(entry.Path))
+                DiskRow(entry, policy);
+        }
     }
 
     /// <summary>フォルダーの中身を裏で読む。読めなければ（アクセスが拒否された・なくなった）状態欄で知らせる。</summary>
@@ -85,7 +104,15 @@ public sealed partial class ShellViewModel
         try
         {
             using var loading = BeginLoading($"「{DiskName(path)}」を読み込んでいます…");
-            var (entries, error) = await Task.Run(() => ReadFolder(path));
+            // 2026-11-22: 初めて開くときに、ライブラリの外のファイルの AI の結果があるフォルダーも読む（フォルダーの右クリックの「外す」に使う）
+            var readFolders = !_fileAiFoldersRead;
+            var (entries, error, aiFolders) = await Task.Run(() =>
+            {
+                var (entries, error) = ReadFolder(path);
+                return (entries, error, readFolders ? ReadFileAiFolders() : null);
+            });
+            if (aiFolders is not null)
+                (_fileAiFolders, _fileAiFoldersRead) = (aiFolders, true);
             if (version != _diskVersion || !IsFolderMode || !string.Equals(_location.Path, path, StringComparison.OrdinalIgnoreCase))
                 return;
             if (!string.Equals(_diskPath, path, StringComparison.OrdinalIgnoreCase))
@@ -311,6 +338,7 @@ public sealed partial class ShellViewModel
     public void OnDrivesChanged()
     {
         _drives.Invalidate();
+        _fileAiFoldersRead = false; // AI の結果があるフォルダーは、ドライブ文字が変わるかもしれないので、次にフォルダーを開いたときに読み直す
         if (IsFolderMode || _diskTree is not null)
             _ = RefreshDrivesAsync();
     }
@@ -331,6 +359,9 @@ public sealed partial class ShellViewModel
             var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
             foreach (var info in new DirectoryInfo(path).EnumerateFileSystemInfos("*", options))
                 entries.Add(new DiskEntry(info.FullName, info.Name, info is DirectoryInfo, info is FileInfo file ? file.Length : 0, info.LastWriteTimeUtc));
+            // 2026-11-22: ライブラリの外のファイルを AI で読んだ結果（読んだあとに変わっていないファイルだけ。年齢区分の札・ぼかし・タグに出す）
+            if (ReadFileAiIn(path) is { Count: > 0 } ai)
+                entries = [.. entries.Select(e => e.IsFolder ? e : e with { Ai = MatchingAi(ai, e.Path, e.Size, e.ModifiedUtc) })];
             // 2026-11-20 ユーザー指摘「ギャラリーの名前での並び順などがエクスプローラーの並び方と一致しない」: 読んだ順（NTFS の順。「10」が「2」より先）のままにせず、
             // エクスプローラーと同じ名前の順にしておく（ファイルの行の並べ替えは、名前順ならこの順のまま、ほかの基準でも同じ値ならこの順）
             return (ExplorerOrder.Sort(entries, e => e.Name), null);
@@ -342,6 +373,32 @@ public sealed partial class ShellViewModel
         catch (Exception ex) when (ex is IOException or ArgumentException or System.Security.SecurityException)
         {
             return (entries, $"「{DiskName(path)}」を開けません: {ex.Message}");
+        }
+    }
+
+    /// <summary>フォルダーの直下のファイルの AI の結果（裏のスレッドで。DB を読めなければ出さない）。</summary>
+    private IReadOnlyDictionary<string, FileAiResult> ReadFileAiIn(string path)
+    {
+        try
+        {
+            return _library.GetFileAiResultsIn(path);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return new Dictionary<string, FileAiResult>();
+        }
+    }
+
+    /// <summary>AI の結果があるフォルダー（裏のスレッドで。DB を読めなければ空）。</summary>
+    private IReadOnlySet<string> ReadFileAiFolders()
+    {
+        try
+        {
+            return _library.GetFileAiFolders();
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         }
     }
 
@@ -361,25 +418,58 @@ public sealed partial class ShellViewModel
         };
     }
 
-    /// <summary>ファイルの行（ライブラリの外のファイルと同じく DB にはない。サムネイルはパスと更新日時で作る）。</summary>
+    /// <summary>
+    /// ファイルの行（ライブラリの外のファイルと同じく DB にはない。サムネイルはパスと更新日時で作る）。2026-11-22: ライブラリの 1 つのファイルの作品なら
+    /// その作品の年齢区分（手で決めた・AI）とタグを、ライブラリの外のファイルなら AI で読んだ結果を添える（年齢区分の札・ぼかし・リストのタグ）。
+    /// 年齢区分・タグ・フォルダーの設定だけが変わったときは、行をそのまま差し替える（サムネイル・選択はそのまま）。
+    /// </summary>
     private WorkRow DiskRow(DiskEntry entry, FolderPolicy policy)
     {
-        if (_diskRows.TryGetValue(entry.Path, out var cached) && cached.Work.SizeBytes == entry.Size && cached.Work.UpdatedAt == entry.ModifiedUtc
-            && cached.Work.Policy == policy)
-            return cached;
-        var work = new WorkSummary(LooseRootId + entry.Path, LooseRootId, entry.Path, WorkUnit.File, KindOfFile(entry.Name), entry.Name,
-            AgeRating.Unrated, false, null, Availability.Online, entry.Size, entry.ModifiedUtc)
+        var work = DiskWork(entry, policy);
+        if (_diskRows.TryGetValue(entry.Path, out var cached) && cached.Work.SizeBytes == entry.Size && cached.Work.UpdatedAt == entry.ModifiedUtc)
         {
-            CreatedAt = entry.ModifiedUtc,
-            ModifiedAt = entry.ModifiedUtc,
-            Policy = policy,
-        };
+            if (!SameRatingAndTags(cached.Work, work))
+            {
+                cached.Replace(work);
+                cached.IsBlurred = ShouldBlur(work);
+            }
+            return cached;
+        }
         Action<WorkRow>? request = _thumbnails is null ? null : r => _ = LoadThumbnailAsync(r);
         var row = new WorkRow(work, Path.GetPathRoot(entry.Path)?.TrimEnd('\\') ?? "", RootState.Online, request, _thumbnailBudget);
         (row.IsBlurred, row.BlurRadius) = (ShouldBlur(work), BlurRadius);
         _diskRows[entry.Path] = row;
         return row;
     }
+
+    /// <summary>ファイルの行の作品（DB にはない作品。DiskRow）。</summary>
+    private WorkSummary DiskWork(DiskEntry entry, FolderPolicy policy)
+    {
+        var library = DiskWorks().GetValueOrDefault(entry.Path);
+        var ai = library is null ? entry.Ai : null;
+        return LooseFileWork(entry.Path, entry.Name, entry.Size, entry.ModifiedUtc) with
+        {
+            AgeRating = library?.AgeRating ?? AgeRating.Unrated,
+            Policy = policy,
+            AgeRatingIsManual = library?.AgeRatingIsManual ?? false,
+            AiAgeRating = library is not null ? library.AiAgeRating : ai?.Rating,
+            Tags = library?.Tags ?? (ai is null ? [] : [.. ai.Tags.Select(t => t.Name).Order(StringComparer.Ordinal)]),
+            HasAiTags = library?.HasAiTags ?? ai is { Tags.Count: > 0 },
+        };
+    }
+
+    /// <summary>PC のファイルを、DB にない作品にする（フォルダー画面のファイルの行・フォルダーの中から AI で読むファイル）。</summary>
+    private static WorkSummary LooseFileWork(string path, string name, long size, DateTime modifiedUtc) =>
+        new(LooseRootId + path, LooseRootId, path, WorkUnit.File, KindOfFile(name), name, AgeRating.Unrated, false, null, Availability.Online, size, modifiedUtc)
+        {
+            CreatedAt = modifiedUtc,
+            ModifiedAt = modifiedUtc,
+        };
+
+    /// <summary>行に出す年齢区分・タグ・フォルダーの設定が同じか（違えば行を差し替える）。</summary>
+    private static bool SameRatingAndTags(WorkSummary a, WorkSummary b) =>
+        a.Policy == b.Policy && a.AgeRating == b.AgeRating && a.AgeRatingIsManual == b.AgeRatingIsManual && a.AiAgeRating == b.AiAgeRating
+        && a.HasAiTags == b.HasAiTags && a.Tags.SequenceEqual(b.Tags, StringComparer.Ordinal);
 
     /// <summary>ファイルの種類（拡張子で決める。中身は読まない）。</summary>
     private static MediaKind KindOfFile(string name) => FileClassifier.Classify(name) switch

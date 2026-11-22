@@ -1154,6 +1154,7 @@ public sealed partial class ShellViewModel : ObservableObject
         TagItems = MakeTagItems(CountTags(tags));
         RefreshTagFilters();
         RefreshMediaFilters();
+        RefreshDiskRowValues(); // 2026-11-22: フォルダー画面のファイルの行にも、ライブラリの作品の年齢区分・タグを出し直す（行はそのまま）
         // 一覧・カードを作り直さず、選択も前のまま（同じ行・同じカード）なら選び直さない。中身で変わる文字だけ出し直す
         if (ApplyWorkChanges(changes) || !CanApplyByDiff || !SelectionStays(ids))
             RestoreSelection(ids);
@@ -1615,7 +1616,8 @@ public sealed partial class ShellViewModel : ObservableObject
             var roots = (await Task.Run(_library.GetRoots, cancellationToken)).Where(r => only is null || only.Contains(r.Root.Id)).ToList();
             // v0.79.0: 走査の前からあった作品（新しく登録した作品だけに AI のタグを付けるため。一覧を読む前の走査でも DB から数える）。
             // 2026-11-17: ID だけを読む（前は見つからない作品を含めて、すべての作品をタグごと読んでいた）
-            var before = AiTagWhenRegistered ? await Task.Run(_library.ListWorkIds, cancellationToken) : null;
+            // 2026-11-22: ライブラリの外で AI で読んであった結果を、走査で入った作品へ移すのにも使う（登録したときの AI の設定を切っていても読む）
+            var before = await Task.Run(() => AiTagWhenRegistered || _library.HasFileAiResults() ? _library.ListWorkIds() : null, cancellationToken);
             int works = 0, added = 0, missing = 0, issues = 0, skipped = 0;
             var scanned = new List<(RootStatus Root, IReadOnlyCollection<string> Folders)>();
             foreach (var root in roots)

@@ -474,12 +474,6 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="AI でタグを付ける（ライブラリに入っていないファイルには付けられません）" IsEnabled="False"
-                          Visibility="{Binding PlacementTarget.Tag.AiTargetsOnlyOutsideLibrary, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
-                    </MenuItem.Icon>
-                </MenuItem>
                 <MenuItem Header="AI のタグと年齢区分を外す" CommandParameter="{Binding}"
                           Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">

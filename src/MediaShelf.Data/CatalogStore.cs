@@ -1322,6 +1322,169 @@ public sealed class CatalogStore(CatalogDatabase database)
         return removed;
     }
 
+    // ---- ライブラリの外のファイルの AI の結果（2026-11-22 ユーザー希望「登録してないフォルダもAI分析できるようにしてくれ」。Schema v37）----
+
+    private const string FileAiSelect = "SELECT volume_guid, path, size_bytes, mtime_ticks, age_rating, tags_json FROM file_ai_results";
+
+    /// <summary>結果を残す（同じファイルの前の結果は置き換える）。</summary>
+    public void SaveFileAiResults(IReadOnlyCollection<FileAiResult> results)
+    {
+        if (results.Count == 0)
+            return;
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var upsert = Command(connection, transaction, """
+            INSERT INTO file_ai_results (volume_guid, path_key, path, parent_key, size_bytes, mtime_ticks, age_rating, tags_json, analyzed_at)
+            VALUES ($volume, $key, $path, $parent, $size, $mtime, $rating, $tags, $now)
+            ON CONFLICT (volume_guid, path_key) DO UPDATE SET path = excluded.path, parent_key = excluded.parent_key, size_bytes = excluded.size_bytes,
+                mtime_ticks = excluded.mtime_ticks, age_rating = excluded.age_rating, tags_json = excluded.tags_json, analyzed_at = excluded.analyzed_at;
+            """);
+        var (pVolume, pKey, pPath, pParent) = (upsert.Parameters.Add("$volume", SqliteType.Text), upsert.Parameters.Add("$key", SqliteType.Text),
+            upsert.Parameters.Add("$path", SqliteType.Text), upsert.Parameters.Add("$parent", SqliteType.Text));
+        var (pSize, pMtime, pRating, pTags) = (upsert.Parameters.Add("$size", SqliteType.Integer), upsert.Parameters.Add("$mtime", SqliteType.Integer),
+            upsert.Parameters.Add("$rating", SqliteType.Text), upsert.Parameters.Add("$tags", SqliteType.Text));
+        upsert.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        foreach (var result in results)
+        {
+            (pVolume.Value, pKey.Value, pPath.Value, pParent.Value) = (result.VolumeId, PathKey(result.Path), result.Path, PathKey(Path.GetDirectoryName(result.Path) ?? ""));
+            (pSize.Value, pMtime.Value, pRating.Value) = (result.SizeBytes, result.ModifiedUtc.ToUniversalTime().Ticks, EnumText.ToText(result.Rating));
+            pTags.Value = System.Text.Json.JsonSerializer.Serialize(result.Tags.Select(t => new object[] { t.Name, t.Score }));
+            upsert.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>フォルダーの直下のファイルの結果（folder はマウント先からの相対パス。"" はいちばん上。ボリュームの分からない場所はフルパス）。</summary>
+    public IReadOnlyList<FileAiResult> GetFileAiResultsIn(string volumeId, string folder)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, FileAiSelect + " WHERE volume_guid = $volume AND parent_key = $parent;");
+        command.Parameters.AddWithValue("$volume", volumeId);
+        command.Parameters.AddWithValue("$parent", PathKey(folder));
+        return ReadFileAiResults(command);
+    }
+
+    /// <summary>決まったファイルの結果（結果のないファイルは返さない）。</summary>
+    public IReadOnlyList<FileAiResult> GetFileAiResults(IReadOnlyCollection<(string VolumeId, string Path)> files)
+    {
+        if (files.Count == 0)
+            return [];
+        using var connection = database.Open();
+        using var command = Command(connection, null, FileAiSelect + " WHERE volume_guid = $volume AND path_key = $key;");
+        var (pVolume, pKey) = (command.Parameters.Add("$volume", SqliteType.Text), command.Parameters.Add("$key", SqliteType.Text));
+        var results = new List<FileAiResult>();
+        foreach (var (volume, path) in files)
+        {
+            (pVolume.Value, pKey.Value) = (volume, PathKey(path));
+            results.AddRange(ReadFileAiResults(command));
+        }
+        return results;
+    }
+
+    /// <summary>結果が 1 つでもあるか（走査のあと、作品へ移す結果を探すかに使う）。</summary>
+    public bool HasFileAiResults()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT EXISTS (SELECT 1 FROM file_ai_results);");
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+    }
+
+    /// <summary>結果のあるファイルの場所（すべて。フォルダーの右クリックに「AI のタグと年齢区分を外す」を出すかに使う）。</summary>
+    public IReadOnlyList<(string VolumeId, string Path)> GetFileAiPaths()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT volume_guid, path FROM file_ai_results;");
+        using var reader = command.ExecuteReader();
+        var paths = new List<(string, string)>();
+        while (reader.Read())
+            paths.Add((reader.GetString(0), reader.GetString(1)));
+        return paths;
+    }
+
+    /// <summary>決まったファイルの結果を消す（消した数）。</summary>
+    public int RemoveFileAiResults(IReadOnlyCollection<(string VolumeId, string Path)> files)
+    {
+        if (files.Count == 0)
+            return 0;
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, "DELETE FROM file_ai_results WHERE volume_guid = $volume AND path_key = $key;");
+        var (pVolume, pKey) = (command.Parameters.Add("$volume", SqliteType.Text), command.Parameters.Add("$key", SqliteType.Text));
+        var removed = 0;
+        foreach (var (volume, path) in files)
+        {
+            (pVolume.Value, pKey.Value) = (volume, PathKey(path));
+            removed += command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+        return removed;
+    }
+
+    /// <summary>フォルダーの中（下のフォルダーも）の結果を消す（folder が "" ならそのボリュームのすべて。消した数）。</summary>
+    public int RemoveFileAiResultsUnder(string volumeId, string folder)
+    {
+        var key = PathKey(folder);
+        using var connection = database.Open();
+        using var command = Command(connection, null, key.Length == 0
+            ? "DELETE FROM file_ai_results WHERE volume_guid = $volume;"
+            : "DELETE FROM file_ai_results WHERE volume_guid = $volume AND path_key >= $from AND path_key < $to;");
+        command.Parameters.AddWithValue("$volume", volumeId);
+        if (key.Length > 0)
+        {
+            command.Parameters.AddWithValue("$from", key + "\\");
+            command.Parameters.AddWithValue("$to", key + "]"); // 「\」の次の文字（キーは大文字なので、中のパスはすべてこの間）
+        }
+        return command.ExecuteNonQuery();
+    }
+
+    /// <summary>すべての結果を消す（消した数）。</summary>
+    public int RemoveAllFileAiResults()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "DELETE FROM file_ai_results;");
+        return command.ExecuteNonQuery();
+    }
+
+    private static List<FileAiResult> ReadFileAiResults(SqliteCommand command)
+    {
+        using var reader = command.ExecuteReader();
+        var results = new List<FileAiResult>();
+        while (reader.Read())
+        {
+            using var tags = System.Text.Json.JsonDocument.Parse(reader.GetString(5));
+            results.Add(new FileAiResult(reader.GetString(0), reader.GetString(1), reader.GetInt64(2), new DateTime(reader.GetInt64(3), DateTimeKind.Utc),
+                EnumText.Parse<AgeRating>(reader.GetString(4)),
+                [.. tags.RootElement.EnumerateArray().Select(t => (t[0].GetString() ?? "", t[1].GetDouble()))]));
+        }
+        return results;
+    }
+
+    /// <summary>
+    /// フォルダー（ルートからの相対パス。"" はルート全体）の中（下も）で、ライブラリの作品に入っているファイル（ルートからの相対パス。2026-11-22）。
+    /// フォルダー画面のフォルダーから AI でタグを付けるとき、作品のファイル（マンガのページ・投稿の画像など）を、ライブラリの外のファイルとして読まないために使う。
+    /// </summary>
+    public IReadOnlySet<string> GetWorkFilePathsUnder(string rootId, string folder)
+    {
+        var key = PathKey(folder);
+        using var connection = database.Open();
+        using var command = Command(connection, null, $"""
+            SELECT a.relative_path FROM assets a
+            WHERE a.root_id = $root {(key.Length == 0 ? "" : "AND a.path_key >= $from AND a.path_key < $to")}
+                AND EXISTS (SELECT 1 FROM work_assets wa WHERE wa.asset_id = a.id);
+            """);
+        command.Parameters.AddWithValue("$root", rootId);
+        if (key.Length > 0)
+        {
+            command.Parameters.AddWithValue("$from", key + "\\");
+            command.Parameters.AddWithValue("$to", key + "]");
+        }
+        using var reader = command.ExecuteReader();
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.Read())
+            paths.Add(reader.GetString(0));
+        return paths;
+    }
+
     private static void DeleteUnusedTags(SqliteConnection connection, SqliteTransaction transaction)
     {
         using var orphans = Command(connection, transaction, """

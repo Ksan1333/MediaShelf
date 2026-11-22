@@ -232,6 +232,25 @@ public static class SnapshotScenario
                     if (rated.Skip(3).FirstOrDefault() is { } manual)
                         library.SetWorkAgeRating(manual, AgeRating.R15);
                 }
+                // ライブラリの外のファイルの AI の見本（2026-11-22）: 架空のCG集（既定は R18）に、まだ走査していない画像を 2 枚足して AI で読んだ結果（R18・一般）を残し、
+                // 作品の画像にも AI の区分を付ける（フォルダー画面のファイルの行に、作品の区分と、ライブラリの外のファイルの区分が並ぶ）
+                if (options.Dialog == "loose-ai")
+                {
+                    var folder = Path.Combine(root, @"60_picture\架空のCG集");
+                    var results = new List<(string, long, DateTime, AgeRating, IReadOnlyList<(string, double)>)>();
+                    foreach (var (name, rating) in new[] { ("004 まだ走査していない.png", AgeRating.R18), ("005 まだ走査していない.png", AgeRating.General) })
+                    {
+                        var copy = Path.Combine(folder, name);
+                        File.Copy(Path.Combine(folder, "001.png"), copy);
+                        var info = new FileInfo(copy);
+                        results.Add((copy, info.Length, info.LastWriteTimeUtc, rating, [("長い髪", 0.9)]));
+                    }
+                    library.SaveFileAiResults(results);
+                    var pictures = library.ListWorks().Where(w => w.SourcePath.StartsWith(@"60_picture\架空のCG集\", StringComparison.Ordinal)).ToList();
+                    AgeRating[] decided = [AgeRating.General, AgeRating.R15, AgeRating.R18];
+                    library.ApplyAiTags(pictures.ToDictionary(w => w.Id, _ => (IReadOnlyList<(string, double)>)[]),
+                        pictures.Select((w, i) => (w.Id, Rating: decided[i % decided.Length])).ToDictionary(p => p.Id, p => p.Rating));
+                }
                 // ホームの見本（v0.57.0）: 途中まで観た動画・読んだマンガ・聴いた音声
                 if (options.Page == "ホーム")
                 {

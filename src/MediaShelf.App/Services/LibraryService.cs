@@ -575,6 +575,155 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// <summary>AI のタグを付けた作品（付けた覚えのある作品。手で外しても残る。「AI のタグを外す」で消える）。v0.54.0</summary>
     public IReadOnlySet<string> GetAiTaggedWorkIds() => store.GetAiTaggedWorkIds();
 
+    // ---- ライブラリの外のファイルの AI の結果（2026-11-22 ユーザー希望「登録してないフォルダもAI分析できるようにしてくれ」）----
+    // DB にはボリューム GUID ＋ マウント先からの相対パスで残す（ドライブ文字が変わっても使える。ルートと同じ）。ここではフルパスで受け渡す。
+    // ドライブに問い合わせるので、どれも裏のスレッドで呼ぶ。
+
+    /// <summary>フルパスの、結果を引く場所を求める関数（同じフォルダーのファイルは 1 回だけ問い合わせる。ボリュームが分からなければ "" とフルパス）。</summary>
+    private Func<string, (string VolumeId, string Path)> FileAiPlaces()
+    {
+        var folders = new Dictionary<string, (string VolumeId, string Path)>(StringComparer.OrdinalIgnoreCase);
+        return fullPath =>
+        {
+            var full = Path.TrimEndingDirectorySeparator(fullPath);
+            if (Path.GetDirectoryName(full) is not { } folder)
+                return FileAiPlace(full);
+            if (!folders.TryGetValue(folder, out var place))
+                folders[folder] = place = FileAiPlace(folder);
+            var name = Path.GetFileName(full);
+            return (place.VolumeId, place.Path.Length == 0 ? name : place.Path.TrimEnd('\\') + "\\" + name);
+        };
+    }
+
+    private (string VolumeId, string Path) FileAiPlace(string fullPath) =>
+        volumes.TryLocate(fullPath, out var volume, out var relative) ? (volume.VolumeId, relative) : ("", Path.TrimEndingDirectorySeparator(fullPath));
+
+    /// <summary>AI で読んだ結果を残す（FullPath・大きさ・更新日時は読んだファイルの値）。</summary>
+    public void SaveFileAiResults(IReadOnlyCollection<(string FullPath, long SizeBytes, DateTime ModifiedUtc, AgeRating Rating,
+        IReadOnlyList<(string Name, double Score)> Tags)> results)
+    {
+        var place = FileAiPlaces();
+        store.SaveFileAiResults([.. results.Select(r =>
+        {
+            var (volume, path) = place(r.FullPath);
+            return new FileAiResult(volume, path, r.SizeBytes, r.ModifiedUtc, r.Rating, r.Tags);
+        })]);
+    }
+
+    /// <summary>フォルダーの直下のファイルの結果（フルパス → 結果）。</summary>
+    public IReadOnlyDictionary<string, FileAiResult> GetFileAiResultsIn(string folderFullPath)
+    {
+        var (volume, folder) = FileAiPlace(folderFullPath);
+        var results = new Dictionary<string, FileAiResult>(StringComparer.OrdinalIgnoreCase);
+        foreach (var result in store.GetFileAiResultsIn(volume, folder))
+            results[Path.Combine(folderFullPath, Path.GetFileName(result.Path))] = result;
+        return results;
+    }
+
+    /// <summary>ファイルの結果（渡したフルパス → 結果。結果のないファイルは入れない）。</summary>
+    public IReadOnlyDictionary<string, FileAiResult> GetFileAiResults(IEnumerable<string> fullPaths)
+    {
+        var place = FileAiPlaces();
+        var byPlace = new Dictionary<(string, string), string>();
+        foreach (var fullPath in fullPaths)
+        {
+            var (volume, path) = place(fullPath);
+            byPlace[(volume, CatalogStore.PathKey(path))] = fullPath;
+        }
+        var results = new Dictionary<string, FileAiResult>(StringComparer.OrdinalIgnoreCase);
+        foreach (var result in store.GetFileAiResults([.. byPlace.Keys.Select(k => (k.Item1, k.Item2))]))
+        {
+            if (byPlace.TryGetValue((result.VolumeId, CatalogStore.PathKey(result.Path)), out var fullPath))
+                results[fullPath] = result;
+        }
+        return results;
+    }
+
+    /// <summary>ファイルの結果を消す（消した数）。</summary>
+    public int RemoveFileAiResults(IEnumerable<string> fullPaths)
+    {
+        var place = FileAiPlaces();
+        return store.RemoveFileAiResults([.. fullPaths.Select(p => place(p))]);
+    }
+
+    /// <summary>フォルダーの中（下のフォルダーも）の結果を消す（消した数）。</summary>
+    public int RemoveFileAiResultsUnder(string folderFullPath)
+    {
+        var (volume, folder) = FileAiPlace(folderFullPath);
+        return store.RemoveFileAiResultsUnder(volume, folder);
+    }
+
+    /// <summary>すべての結果を消す（消した数）。</summary>
+    public int RemoveAllFileAiResults() => store.RemoveAllFileAiResults();
+
+    /// <summary>結果が 1 つでもあるか。</summary>
+    public bool HasFileAiResults() => store.HasFileAiResults();
+
+    /// <summary>
+    /// 結果のあるファイルが入っているフォルダー（今つながっているドライブの上のフルパス。上のフォルダーもすべて。末尾の \ はドライブのいちばん上だけ）。
+    /// フォルダー画面のフォルダー（一覧のカード・左のツリー）の右クリックに「AI のタグと年齢区分を外す」を出すかに使う。
+    /// </summary>
+    public IReadOnlySet<string> GetFileAiFolders()
+    {
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var paths = store.GetFileAiPaths();
+        if (paths.Count == 0)
+            return folders;
+        var mounts = volumes.GetMountedVolumes().ToDictionary(v => v.VolumeId, v => v.MountPath, StringComparer.OrdinalIgnoreCase);
+        foreach (var (volume, path) in paths)
+        {
+            var full = volume.Length == 0 ? path : mounts.TryGetValue(volume, out var mount) ? Path.Combine(mount, path) : null;
+            for (var folder = full is null ? null : Path.GetDirectoryName(full); folder is not null && folders.Add(folder); folder = Path.GetDirectoryName(folder))
+            {
+            }
+        }
+        return folders;
+    }
+
+    /// <summary>
+    /// フォルダー（ルートからの相対パス。"" はルート全体）の中（下も）で、ライブラリの作品に入っているファイル（ルートからの相対パス。2026-11-22）。
+    /// </summary>
+    public IReadOnlySet<string> GetWorkFilePathsUnder(string rootId, string folder) => store.GetWorkFilePathsUnder(rootId, folder);
+
+    /// <summary>
+    /// 走査でライブラリに入った作品（1 つのファイルの作品）に、ライブラリの外だったときに AI で読んだ結果があれば、作品へ移して結果を消す
+    /// （タグと年齢区分。読み直さない。大きさと更新日時が読んだときと同じファイルだけ。2026-11-22）。移した作品の ID を返す。
+    /// </summary>
+    public IReadOnlySet<string> CarryFileAiResultsToWorks(IReadOnlyCollection<WorkSummary> works)
+    {
+        var carried = new HashSet<string>(StringComparer.Ordinal);
+        var roots = store.GetRoots().ToDictionary(r => r.Id);
+        var places = new Dictionary<(string Volume, string Key), WorkSummary>();
+        foreach (var work in works)
+        {
+            if (work.Unit == WorkUnit.File && roots.TryGetValue(work.RootId, out var root))
+                places[(root.VolumeId, CatalogStore.PathKey(Path.Combine(root.RelativeRoot, work.SourcePath)))] = work;
+        }
+        if (places.Count == 0)
+            return carried;
+        var found = store.GetFileAiResults([.. places.Keys.Select(k => (k.Volume, k.Key))]);
+        var tags = new Dictionary<string, IReadOnlyList<(string Name, double Score)>>(StringComparer.Ordinal);
+        var ratings = new Dictionary<string, AgeRating>(StringComparer.Ordinal);
+        var used = new List<(string VolumeId, string Path)>();
+        foreach (var result in found)
+        {
+            if (!places.TryGetValue((result.VolumeId, CatalogStore.PathKey(result.Path)), out var work))
+                continue;
+            used.Add((result.VolumeId, result.Path)); // 移せない（ファイルが変わった）結果も、作品になったので消す（作品として読み直す）
+            // 走査が残す更新日時はミリ秒までなので、1 秒の違いまでは同じファイルとみなす
+            if (result.SizeBytes != work.SizeBytes || work.ModifiedAt is not { } modified
+                || Math.Abs((modified.ToUniversalTime() - result.ModifiedUtc).TotalSeconds) >= 1)
+                continue;
+            tags[work.Id] = result.Tags;
+            ratings[work.Id] = result.Rating;
+            carried.Add(work.Id);
+        }
+        if (tags.Count > 0)
+            store.ApplyAiTags(tags, ratings);
+        store.RemoveFileAiResults(used);
+        return carried;
+    }
+
     /// <summary>作品の一覧。フォルダー設定（扱い・既定の年齢区分）を受け継いだ結果を付ける。</summary>
     /// <summary>作品の一覧。ids を渡すとその作品だけを読む。</summary>
     public IReadOnlyList<WorkSummary> ListWorks(IReadOnlyCollection<string>? ids = null, bool includeMissing = true) =>

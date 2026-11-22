@@ -128,6 +128,10 @@ public sealed partial class ShellViewModel
             case TagGroupCard group:
                 var keys = BaseTagItems.Where(t => InTagGroup(t, group.Group)).Select(t => TagNames.Key(t.Name)).ToHashSet(StringComparer.Ordinal);
                 return _allWorks.Where(w => w.Tags.Any(t => keys.Contains(TagNames.Key(t))));
+            case FolderItem { Location.IsDisk: true } disk when IsFolderMode:
+                // 2026-11-22: フォルダー画面のフォルダーは、その中（下も）にあるライブラリの作品すべて（中にある登録したフォルダーの作品も。
+                // フォルダーそのものが作品ならそれも）。前は登録したフォルダーの中のフォルダーだけで、ドライブ・その上のフォルダーでは 0 件だった
+                return WorksUnderDiskFolder(disk.Location.Path);
             case FolderItem { SettingLocation: { RootId: { } rootId, Path: var path } }:
                 var prefix = path.Length == 0 ? "" : path.TrimEnd('\\') + "\\";
                 return _allWorks.Where(w => w.RootId == rootId

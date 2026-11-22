@@ -287,7 +287,6 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(CanTagWithAiMenu));
         OnPropertyChanged(nameof(CanShowAiPromptMenu));
         OnPropertyChanged(nameof(HasAiTagsInTargets));
-        OnPropertyChanged(nameof(AiTargetsOnlyOutsideLibrary));
         OnPropertyChanged(nameof(ShowAiInDiskFileMenu));
     }
 

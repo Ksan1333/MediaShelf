@@ -355,7 +355,48 @@ public sealed class CatalogDatabaseTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("library.db"));
         database.Migrate();
-        Assert.Equal(36, database.SchemaVersion);
+        Assert.Equal(37, database.SchemaVersion);
+    }
+
+    /// <summary>
+    /// 2026-11-22（Schema v37）: ライブラリの外のファイルの AI の結果。ボリュームと相対パス（大文字・小文字と / は同じ場所）で残し、同じファイルは置き換える。
+    /// フォルダーの直下・フォルダーの下（名前が前で同じ隣のフォルダーは入れない）・すべてを消せる。大きさと更新日時が読んだときのままかを見分ける。
+    /// </summary>
+    [Fact]
+    public void FileAiResults_RoundTrip_AndRemoveByFolder()
+    {
+        var database = new CatalogDatabase(_temp.Combine("ai", "library.db"));
+        database.Migrate();
+        var store = new CatalogStore(database);
+        var modified = new DateTime(2026, 11, 22, 1, 2, 3, DateTimeKind.Utc).AddTicks(1234567);
+        Assert.False(store.HasFileAiResults());
+        store.SaveFileAiResults([
+            new FileAiResult("vol-x", @"架空\一.png", 10, modified, AgeRating.R18, [("長い髪", 0.9), ("笑顔", 0.65)]),
+            new FileAiResult("vol-x", @"架空\下\二.png", 20, modified, AgeRating.General, []),
+            new FileAiResult("vol-x", @"架空の別\三.png", 30, modified, AgeRating.R15, [("帽子", 0.7)]),
+            new FileAiResult("", @"C:\架空\四.png", 40, modified, AgeRating.General, [("空", 0.8)]),
+        ]);
+
+        var one = Assert.Single(store.GetFileAiResultsIn("vol-x", "架空"));
+        Assert.Equal(("vol-x", @"架空\一.png", 10L, AgeRating.R18), (one.VolumeId, one.Path, one.SizeBytes, one.Rating));
+        Assert.Equal([("長い髪", 0.9), ("笑顔", 0.65)], one.Tags);
+        Assert.True(one.Matches(10, modified) && one.Matches(10, modified.ToLocalTime()));
+        Assert.False(one.Matches(11, modified) || one.Matches(10, modified.AddSeconds(1)));
+        Assert.Empty(store.GetFileAiResultsIn("vol-y", "架空")); // ほかのボリューム
+        Assert.Single(store.GetFileAiResults([("vol-x", "架空/下/二.PNG")]));
+        Assert.Single(store.GetFileAiResultsIn("", @"c:\架空"));
+
+        store.SaveFileAiResults([new FileAiResult("vol-x", @"架空\一.png", 11, modified, AgeRating.General, [])]);
+        var replaced = Assert.Single(store.GetFileAiResultsIn("vol-x", "架空"));
+        Assert.Equal((11L, AgeRating.General, 0), (replaced.SizeBytes, replaced.Rating, replaced.Tags.Count));
+        Assert.Equal(4, store.GetFileAiPaths().Count);
+
+        Assert.Equal(2, store.RemoveFileAiResultsUnder("vol-x", "架空")); // 「架空の別」は「架空」の下ではない
+        Assert.Equal([@"C:\架空\四.png", @"架空の別\三.png"], store.GetFileAiPaths().Select(p => p.Path).Order(StringComparer.Ordinal));
+        Assert.Equal(1, store.RemoveFileAiResults([("", @"c:\架空\四.png")]));
+        Assert.True(store.HasFileAiResults());
+        Assert.Equal(1, store.RemoveAllFileAiResults());
+        Assert.False(store.HasFileAiResults());
     }
 
     /// <summary>v0.81.0: v25 の DB（移動先プリセット・計画・タグの規則があった）を移すと、表と列が消える。</summary>

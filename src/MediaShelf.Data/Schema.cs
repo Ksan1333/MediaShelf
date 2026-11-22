@@ -600,6 +600,26 @@ internal static class Schema
         """
         ALTER TABLE works ADD COLUMN ai_age_rating TEXT;
         """,
+
+        // v37（2026-11-22 ユーザー希望「登録してないフォルダもAI分析できるようにしてくれ」）: ライブラリに入っていないファイルを AI で読んだ結果
+        // （タグと信頼率・年齢区分）。作品がないのでファイルの場所で覚える: ボリューム GUID ＋ マウント先からの相対パス（ボリュームの分からない場所は
+        // volume_guid が '' でフルパス）。parent_key はフォルダーの部分（フォルダー画面で開いたフォルダーの結果を引く）。読んだときの大きさと更新日時
+        // （mtime_ticks は UTC の Ticks）が今のファイルと違えば使わない。あとで走査してライブラリに入ったら作品へ移して消す
+        """
+        CREATE TABLE file_ai_results (
+            volume_guid TEXT NOT NULL,
+            path_key    TEXT NOT NULL,
+            path        TEXT NOT NULL,
+            parent_key  TEXT NOT NULL,
+            size_bytes  INTEGER NOT NULL,
+            mtime_ticks INTEGER NOT NULL,
+            age_rating  TEXT NOT NULL,
+            tags_json   TEXT NOT NULL,
+            analyzed_at TEXT NOT NULL,
+            PRIMARY KEY (volume_guid, path_key)
+        ) WITHOUT ROWID;
+        CREATE INDEX ix_file_ai_results_parent ON file_ai_results (volume_guid, parent_key);
+        """,
     ];
 
 }

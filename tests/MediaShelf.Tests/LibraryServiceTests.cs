@@ -31,6 +31,43 @@ public sealed class LibraryServiceTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
+    /// <summary>
+    /// 2026-11-22: ライブラリの外のファイルの AI の結果は、ボリュームとマウント先からの相対パスで残す（ドライブ文字が変わっても、同じファイルの結果を引ける）。
+    /// ボリュームの分からない場所はフルパスのまま。結果のあるフォルダー（上のフォルダーも）を、今つながっている場所で返す。
+    /// </summary>
+    [Fact]
+    public void FileAiResults_FollowTheVolume_WhenTheDriveLetterChanges()
+    {
+        _volumes.Set("vol-x", _temp.Combine("X"));
+        var modified = new DateTime(2026, 11, 22, 1, 2, 3, DateTimeKind.Utc);
+        var unknown = _temp.Combine("ボリュームの外", "二.png");
+        _library.SaveFileAiResults([
+            (_temp.Combine("X", "架空のフォルダー", "一.png"), 10, modified, AgeRating.R18, [("長い髪", 0.9)]),
+            (unknown, 20, modified, AgeRating.General, []),
+        ]);
+        var folders = _library.GetFileAiFolders();
+        Assert.Contains(_temp.Combine("X", "架空のフォルダー"), folders);
+        Assert.Contains(_temp.Combine("X"), folders); // 上のフォルダーも
+        Assert.Contains(_temp.Combine("ボリュームの外"), folders);
+
+        // 同じボリュームが別の場所につながった（ドライブ文字が変わった）
+        _volumes.Set("vol-x", _temp.Combine("Y"));
+        var moved = _temp.Combine("Y", "架空のフォルダー");
+        var (path, result) = Assert.Single(_library.GetFileAiResultsIn(moved));
+        Assert.Equal(Path.Combine(moved, "一.png"), path);
+        Assert.Equal((AgeRating.R18, 10L), (result.Rating, result.SizeBytes));
+        Assert.Equal([("長い髪", 0.9)], result.Tags);
+        Assert.Empty(_library.GetFileAiResultsIn(_temp.Combine("X", "架空のフォルダー")));
+        Assert.Contains(moved, _library.GetFileAiFolders());
+        Assert.DoesNotContain(_temp.Combine("X", "架空のフォルダー"), _library.GetFileAiFolders());
+        Assert.Equal([Path.Combine(moved, "一.png"), unknown],
+            _library.GetFileAiResults([Path.Combine(moved, "一.png"), unknown]).Keys.Order(StringComparer.Ordinal));
+
+        Assert.Equal(1, _library.RemoveFileAiResultsUnder(_temp.Combine("Y")));
+        Assert.Equal(1, _library.RemoveFileAiResults([unknown]));
+        Assert.False(_library.HasFileAiResults());
+    }
+
     [Fact]
     public void DemoLibrary_EndToEnd_DetectsEveryMediaKind()
     {

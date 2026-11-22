@@ -530,8 +530,12 @@ public sealed class AiTagTests : IDisposable
         await shell.TagWithAiCommand.ExecuteAsync(shell.Works.Single(w => w.Work.Id == id));
         Assert.Equal(3, TagsOf(id).Count); // まとめて外したあとは、指示すれば付け直す
 
+        // 2026-11-22: 設定の「すべて外す」は、ライブラリの外のファイルを AI で読んだ結果も消す
+        _library.SaveFileAiResults([(_temp.Combine("ライブラリの外", "架空の画像.png"), 10, DateTime.UtcNow, AgeRating.General, [("長い髪", 0.9)])]);
         await shell.RemoveAllAiTagsCommand.ExecuteAsync(null);
         Assert.Equal(["自分のタグ"], TagsOf(id));
+        Assert.False(_library.HasFileAiResults());
+        Assert.Equal("AI のタグを 2 件外しました・AI が決めた年齢区分を 1 件外しました・ライブラリの外のファイル 1 件の AI のタグと年齢区分を外しました", shell.StatusText);
     }
 
     [Fact]
@@ -766,7 +770,7 @@ public sealed class AiTagTests : IDisposable
         Assert.Equal(3, files.Count); // 001.png・002.png・003.png
 
         Assert.True(shell.CanTagWithAiMenu && shell.ShowAiInDiskFileMenu);
-        Assert.False(shell.AiTargetsOnlyOutsideLibrary || shell.HasAiTagsInTargets);
+        Assert.False(shell.HasAiTagsInTargets);
         Assert.Equal("AI でタグを付ける（3 件）", shell.TagWithAiMenuText);
 
         await shell.TagWithAiCommand.ExecuteAsync(files[0]);
@@ -806,14 +810,16 @@ public sealed class AiTagTests : IDisposable
 
         var card = shell.Items.OfType<FolderItem>().Single(f => f.Title == "架空のCG集");
         shell.PrepareCardMenu(card);
-        Assert.Equal("AI でタグを付ける（3 件）", shell.TagWithAiMenuText);
+        // 2026-11-22: 中を探すのは押してから（ライブラリに入っていない画像も読む）なので、件数ではなく「中の画像・ドキュメントすべて」
+        Assert.Equal("AI でタグを付ける（中の画像・ドキュメントすべて）", shell.TagWithAiMenuText);
         Assert.True(shell.CardCanChangeFolderSettings && shell.CardCanRenameFolder);
+        Assert.False(shell.HasAiTagsInTargets);
         shell.EndCardMenu(card);
 
         var treeCard = Assert.IsType<FolderItem>(shell.CardForTreeNode(node));
         shell.PrepareCardMenu(treeCard);
         Assert.True(shell.CanTagWithAiMenu && shell.CardIsFolder && shell.CardCanReveal);
-        Assert.Equal("AI でタグを付ける（5 件）", shell.TagWithAiMenuText);
+        Assert.Equal("AI でタグを付ける（中の画像・ドキュメントすべて）", shell.TagWithAiMenuText);
         Assert.False(shell.CardCanChangeFolderSettings || shell.CardCanRenameFolder);
 
         await shell.TagWithAiCommand.ExecuteAsync(null);
@@ -826,39 +832,204 @@ public sealed class AiTagTests : IDisposable
     });
 
     /// <summary>
-    /// ライブラリに入っていないファイル（登録したフォルダーの外・まだ走査していない）には付けられない（AI のタグと年齢区分は DB の作品に残す）。
-    /// それだけを選ぶと押せない項目で知らせ、ライブラリの中のファイルと一緒に選ぶと、中のファイルにだけ付ける（項目に除く数を出す）。
+    /// 2026-11-22（ユーザー希望「登録してないフォルダもAI分析できるようにしてくれ」）: ライブラリに入っていないファイル（登録したフォルダーの外）にも付ける。
+    /// 結果はファイルの場所で残し、フォルダー画面のファイルの行の年齢区分（札・ぼかし）とタグに出す。開き直しても残り、付け済みなら読み直さず、
+    /// 読んだあとに変わったファイルは読み直す。外すと消える。
     /// </summary>
     [Fact]
-    public void FolderPage_FilesOutsideTheLibrary_AreLeftOut_AndTheMenuSaysSo() => UiThread.Run(async () =>
+    public void FolderPage_FilesOutsideTheLibrary_AreTagged_AndKeepTheirResults() => UiThread.Run(async () =>
     {
-        var tagger = new FakeTagger();
+        var tagger = new RatingTagger(path => path.EndsWith("架空の画像.png", StringComparison.OrdinalIgnoreCase)
+            ? new([new("long_hair", 0.9f), new("nipples", 0.8f)], [new("general", 0.6f)])
+            : new([new("long_hair", 0.9f)], [new("general", 0.9f)]));
         var shell = Shell(tagger);
         var rootPath = _library.GetRoots().Single().CurrentPath!;
         var picture = Path.Combine(rootPath, "60_picture", "架空のCG集", "001.png");
         var outside = _temp.Combine("ライブラリの外");
         Directory.CreateDirectory(outside);
         File.Copy(picture, Path.Combine(outside, "架空の画像.png"));
+        File.Copy(Path.Combine(rootPath, "60_picture", "架空のCG集", "002.png"), Path.Combine(outside, "架空の二枚目.png"));
+        File.WriteAllText(Path.Combine(outside, "メモ.txt"), "架空のメモ");
 
         await OpenFolderPageAsync(shell, outside);
-        var file = Assert.Single(SelectDiskFiles(shell));
-        Assert.False(shell.CanTagWithAiMenu);
-        Assert.True(shell.AiTargetsOnlyOutsideLibrary && shell.ShowAiInDiskFileMenu);
-        await shell.TagWithAiCommand.ExecuteAsync(file);
-        Assert.Empty(tagger.Seen);
-        Assert.StartsWith("AI のタグと年齢区分はライブラリの作品に残すので、ライブラリに入っていないファイルには付けられません", shell.StatusText);
+        var files = SelectDiskFiles(shell);
+        Assert.Equal(3, files.Count);
+        Assert.True(shell.CanTagWithAiMenu && shell.ShowAiInDiskFileMenu);
+        Assert.False(shell.HasAiTagsInTargets);
+        Assert.Equal("AI でタグを付ける（2 件）", shell.TagWithAiMenuText); // テキストは読まない
 
-        // 登録したフォルダーの中でも、まだ走査していないファイルは除く
-        File.Copy(picture, Path.Combine(Path.GetDirectoryName(picture)!, "004.png"));
-        await OpenFolderPageAsync(shell, Path.GetDirectoryName(picture)!);
+        await shell.TagWithAiCommand.ExecuteAsync(files[0]);
+
+        Assert.Equal(2, tagger.Seen.Count);
+        Assert.All(tagger.Seen, p => Assert.StartsWith(outside, p, StringComparison.OrdinalIgnoreCase));
+        Assert.Equal("AI のタグを 3 件付け、年齢区分を 2 件決めました（R18 1・一般 1）", shell.StatusText);
+        WorkRow Row(string name) => shell.Items.OfType<WorkRow>().Single(r => r.Title == name);
+        Assert.Equal(("R18（AI）", "一般（AI）", ""), (Row("架空の画像.png").AgeLabel, Row("架空の二枚目.png").AgeLabel, Row("メモ.txt").AgeLabel));
+        Assert.True(Row("架空の画像.png").IsBlurred && Row("架空の画像.png").HasAgeBadge); // 既定は R18 をぼかす
+        Assert.False(Row("架空の二枚目.png").IsBlurred);
+        Assert.Equal(["長い髪"], Row("架空の二枚目.png").Work.Tags);
+        Assert.Same(files[0], shell.SelectedItem); // 行はそのまま（選んだまま）
+        Assert.All(files, f => Assert.True(f.IsSelected));
+        Assert.True(shell.HasAiTagsInTargets);
+
+        // 開き直しても残る（ファイルの場所で残す）。付け済みのファイルは読み直さない
+        await OpenFolderPageAsync(shell, rootPath);
+        await OpenFolderPageAsync(shell, outside);
+        Assert.Equal("R18（AI）", Row("架空の画像.png").AgeLabel);
+        tagger.Seen.Clear();
+        var again = SelectDiskFiles(shell);
+        await shell.TagWithAiCommand.ExecuteAsync(again[0]);
+        Assert.Empty(tagger.Seen);
+        Assert.Equal("選んだ 2 件は、すべて AI のタグと年齢区分を付け済みです（付け直すときは、右クリックの「AI のタグと年齢区分を外す」のあとにもう一度）", shell.StatusText);
+
+        // 読んだあとに変わったファイルは、前の結果を使わず、もう一度読む
+        File.SetLastWriteTimeUtc(Path.Combine(outside, "架空の二枚目.png"), new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+        await OpenFolderPageAsync(shell, rootPath);
+        await OpenFolderPageAsync(shell, outside);
+        Assert.Equal("", Row("架空の二枚目.png").AgeLabel);
+        again = SelectDiskFiles(shell);
+        await shell.TagWithAiCommand.ExecuteAsync(again[0]);
+        Assert.Single(tagger.Seen);
+        Assert.Equal("一般（AI）", Row("架空の二枚目.png").AgeLabel);
+
+        // 外すと消える
+        await shell.RemoveAiTagsCommand.ExecuteAsync(again[0]);
+        Assert.Equal("ライブラリの外のファイル 2 件の AI のタグと年齢区分を外しました", shell.StatusText);
+        Assert.Equal(("", ""), (Row("架空の画像.png").AgeLabel, Row("架空の二枚目.png").AgeLabel));
+        Assert.False(Row("架空の画像.png").IsBlurred);
+        Assert.False(_library.HasFileAiResults());
+    });
+
+    /// <summary>
+    /// 登録したフォルダーの中の、まだ走査していないファイルにも付ける（ライブラリの作品のファイルは作品に、まだのファイルはファイルの場所で残す）。
+    /// フォルダー画面のファイルの行には、ライブラリの作品の区分も出す。あとで走査して作品になると、結果を作品へ移す（読み直さない）。
+    /// </summary>
+    [Fact]
+    public void FolderPage_UnscannedFile_IsTagged_AndItsResultMovesToTheWorkWhenScanned() => UiThread.Run(async () =>
+    {
+        var tagger = new FakeTagger();
+        var shell = Shell(tagger);
+        var rootPath = _library.GetRoots().Single().CurrentPath!;
+        var folder = Path.Combine(rootPath, "60_picture", "架空のCG集");
+        var added = Path.Combine(folder, "004.png");
+        File.Copy(Path.Combine(folder, "001.png"), added);
+
+        await OpenFolderPageAsync(shell, folder);
         var files = SelectDiskFiles(shell);
         Assert.Equal(4, files.Count);
-        Assert.True(shell.CanTagWithAiMenu);
-        Assert.False(shell.AiTargetsOnlyOutsideLibrary);
-        Assert.Equal("AI でタグを付ける（3 件・ライブラリに入っていない 1 件は除く）", shell.TagWithAiMenuText);
+        Assert.Equal("AI でタグを付ける（4 件）", shell.TagWithAiMenuText);
         await shell.TagWithAiCommand.ExecuteAsync(files[0]);
-        Assert.Equal(3, tagger.Seen.Count);
-        Assert.DoesNotContain(tagger.Seen, p => p.EndsWith("004.png", StringComparison.OrdinalIgnoreCase));
+
+        Assert.Equal(4, tagger.Seen.Count);
+        Assert.Equal("AI のタグを 8 件付け、年齢区分を 4 件決めました（一般 4）", shell.StatusText);
+        Assert.Equal(3, _library.ListWorks().Count(w => w.SourcePath.StartsWith(@"60_picture\架空のCG集\", StringComparison.Ordinal) && w.AiAgeRating is not null));
+        Assert.True(_library.HasFileAiResults()); // 004.png はファイルの場所で残す
+        Assert.All(files, f => Assert.Equal("一般（AI）", f.AgeLabel)); // ライブラリの作品のファイルの行にも、作品の区分を出す
+
+        // 走査して作品になったら、結果を作品へ移す（読み直さない）
+        tagger.Seen.Clear();
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        await shell.RegisteredAiTagging;
+        Assert.Empty(tagger.Seen);
+        var work = _library.ListWorks().Single(w => w.SourcePath.EndsWith("004.png", StringComparison.Ordinal));
+        Assert.Equal(AgeRating.General, work.AiAgeRating);
+        Assert.Contains("長い髪", work.Tags); // 走査が付けるフォルダーのタグもある
+        Assert.Contains("smile のような何か", work.Tags);
+        Assert.True(work.HasAiTags);
+        Assert.False(_library.HasFileAiResults());
+    });
+
+    /// <summary>
+    /// 登録したフォルダーの外のフォルダー（一覧のカード）から、中（下のフォルダーも）の画像・ドキュメント（ZIP は表紙）に付ける。隠しファイル・テキストは読まない。
+    /// 付け済みなら知らせ、フォルダーの右クリックから外せる。
+    /// </summary>
+    [Fact]
+    public void FolderPage_FolderOutsideTheLibrary_TagsTheFilesInside_AndCanRemoveThem() => UiThread.Run(async () =>
+    {
+        var tagger = new FakeTagger();
+        var shell = Shell(tagger);
+        var rootPath = _library.GetRoots().Single().CurrentPath!;
+        var picture = Path.Combine(rootPath, "60_picture", "架空のCG集", "001.png");
+        var outside = _temp.Combine("ライブラリの外");
+        Directory.CreateDirectory(Path.Combine(outside, "下のフォルダー"));
+        File.Copy(picture, Path.Combine(outside, "一.png"));
+        File.Copy(picture, Path.Combine(outside, "下のフォルダー", "二.png"));
+        File.Copy(Path.Combine(rootPath, "30_manga", "架空作者 (架空サークル)", "202401 架空のまんが 第1巻.zip"), Path.Combine(outside, "下のフォルダー", "三.zip"));
+        var hidden = Path.Combine(outside, "隠し.png");
+        File.Copy(picture, hidden);
+        File.SetAttributes(hidden, FileAttributes.Hidden);
+        File.WriteAllText(Path.Combine(outside, "メモ.txt"), "架空のメモ");
+
+        await OpenFolderPageAsync(shell, _temp.Path);
+        var card = shell.Items.OfType<FolderItem>().Single(f => f.Title == "ライブラリの外");
+        shell.PrepareCardMenu(card);
+        Assert.True(shell.CanTagWithAiMenu);
+        Assert.False(shell.HasAiTagsInTargets);
+        Assert.Equal("AI でタグを付ける（中の画像・ドキュメントすべて）", shell.TagWithAiMenuText);
+        await shell.TagWithAiCommand.ExecuteAsync(null);
+        shell.EndCardMenu(card);
+
+        Assert.Equal(3, tagger.Seen.Count); // 一.png・下のフォルダー\二.png・三.zip の表紙
+        Assert.Single(tagger.Seen, p => p.Contains("ai-covers", StringComparison.Ordinal));
+        Assert.DoesNotContain(tagger.Seen, p => p.EndsWith("隠し.png", StringComparison.Ordinal));
+        Assert.Equal("AI のタグを 6 件付け、年齢区分を 3 件決めました（一般 3）", shell.StatusText);
+
+        // もう一度: 付け済み。フォルダーの右クリックから外せる
+        tagger.Seen.Clear();
+        shell.PrepareCardMenu(card);
+        Assert.True(shell.HasAiTagsInTargets);
+        await shell.TagWithAiCommand.ExecuteAsync(null);
+        Assert.Empty(tagger.Seen);
+        Assert.Equal("「ライブラリの外」の中の 3 件は、すべて AI のタグと年齢区分を付け済みです（付け直すときは、右クリックの「AI のタグと年齢区分を外す」のあとにもう一度）",
+            shell.StatusText);
+        await shell.RemoveAiTagsCommand.ExecuteAsync(null);
+        shell.EndCardMenu(card);
+        Assert.Equal("ライブラリの外のファイル 3 件の AI のタグと年齢区分を外しました", shell.StatusText);
+        Assert.False(_library.HasFileAiResults());
+        shell.PrepareCardMenu(card);
+        Assert.False(shell.HasAiTagsInTargets);
+        shell.EndCardMenu(card);
+    });
+
+    /// <summary>
+    /// 登録したフォルダーの中のフォルダーから付けるとき、ライブラリの作品のファイル（音声作品の表紙・音声の ZIP など）は、ライブラリの外のファイルとして読まない。
+    /// まだ走査していない画像は読む。
+    /// </summary>
+    [Fact]
+    public void FolderPage_FolderInTheLibrary_LeavesTheFilesOfWorksToTheirWorks() => UiThread.Run(async () =>
+    {
+        var tagger = new FakeTagger();
+        var shell = Shell(tagger);
+        var rootPath = _library.GetRoots().Single().CurrentPath!;
+        var added = Path.Combine(rootPath, "40_voice", "架空の新しい画像.png");
+        File.Copy(Path.Combine(rootPath, "60_picture", "架空のCG集", "001.png"), added);
+        await OpenFolderPageAsync(shell, rootPath);
+        var card = shell.Items.OfType<FolderItem>().Single(f => f.Title == "40_voice");
+        shell.PrepareCardMenu(card);
+        await shell.TagWithAiCommand.ExecuteAsync(null);
+        shell.EndCardMenu(card);
+        Assert.Equal([added], tagger.Seen);
+    });
+
+    /// <summary>ライブラリの外のファイルをビューアで開くと、情報の欄に AI で読んだタグを信頼率の高い順に出す（2026-11-22）。</summary>
+    [Fact]
+    public void FolderPage_FileOutsideTheLibrary_ShowsItsAiTagsInTheInfoPanel() => UiThread.Run(async () =>
+    {
+        var shell = Shell(new FakeTagger());
+        var rootPath = _library.GetRoots().Single().CurrentPath!;
+        var outside = _temp.Combine("ライブラリの外");
+        Directory.CreateDirectory(outside);
+        File.Copy(Path.Combine(rootPath, "60_picture", "架空のCG集", "001.png"), Path.Combine(outside, "架空の画像.png"));
+        await OpenFolderPageAsync(shell, outside);
+        var file = Assert.Single(SelectDiskFiles(shell));
+        await shell.TagWithAiCommand.ExecuteAsync(file);
+
+        shell.ShowWorkInfoOnOpen = true;
+        await shell.OpenItemCommand.ExecuteAsync(file); // フォルダー画面でファイルを開く（ダブルクリック・Enter）
+        await shell.WhenWorkInfoLoaded();
+
+        Assert.NotNull(shell.Viewer);
+        Assert.Equal([("長い髪", "90%"), ("smile のような何か", "70%")], shell.WorkInfoTags.Select(t => (t.Name, t.ScoreText)));
     });
 
     private sealed class FakeTagger : IImageTagger

@@ -126,6 +126,18 @@ public sealed record WorkSummary(
 
 public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);
 
+/// <summary>
+/// ライブラリに入っていないファイルを AI で読んだ結果（2026-11-22 ユーザー希望「登録してないフォルダもAI分析できるようにしてくれ」）。
+/// 作品がないのでファイルの場所で覚える: VolumeId はボリューム GUID、Path はマウント先からの相対パス（ボリュームの分からない場所は VolumeId が "" で
+/// Path がフルパス）。大きさと更新日時は読んだときの値（変わったファイルの結果は使わない）。Tags は付けるタグの名前（訳したあと）と信頼率。
+/// </summary>
+public sealed record FileAiResult(string VolumeId, string Path, long SizeBytes, DateTime ModifiedUtc, AgeRating Rating,
+    IReadOnlyList<(string Name, double Score)> Tags)
+{
+    /// <summary>読んだときと同じファイルか（大きさと更新日時が同じ）。</summary>
+    public bool Matches(long sizeBytes, DateTime modifiedUtc) => SizeBytes == sizeBytes && ModifiedUtc.Ticks == modifiedUtc.ToUniversalTime().Ticks;
+}
+
 /// <summary>続きから（§5.4〜5.6）。Page は 0 始まり、PositionMs は再生位置。UpdatedAt は最後に開いた日時（UTC）。</summary>
 public sealed record WorkProgress(int? Page, long? PositionMs, DateTime UpdatedAt);
 

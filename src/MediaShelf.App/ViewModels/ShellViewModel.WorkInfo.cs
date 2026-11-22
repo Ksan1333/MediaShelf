@@ -103,13 +103,22 @@ public sealed partial class ShellViewModel
 
     private async Task LoadWorkInfoAsync(WorkRow row, string? fullPath, int load)
     {
-        var (stamp, scores) = await Task.Run(() => (WorkInfo.ReadStamp(fullPath), _library.GetAiTagScores(row.Work.Id)));
+        // 2026-11-22: ライブラリの外のファイルは、AI で読んだ結果（ファイルの場所で残したもの）のタグと信頼率を出す
+        var loose = IsLoose(row.Work) && row.Work.Unit == MediaShelf.Core.Model.WorkUnit.File;
+        var (stamp, scores, fileAi) = await Task.Run(() => (WorkInfo.ReadStamp(fullPath),
+            loose ? null : _library.GetAiTagScores(row.Work.Id),
+            loose ? _library.GetFileAiResults([row.Work.SourcePath]).GetValueOrDefault(row.Work.SourcePath) : null));
         if (load != _workInfoLoad)
             return;
         WorkInfoRows = WorkInfo.Build(row, fullPath, stamp);
+        if (fileAi is not null && fileAi.Matches(row.Work.SizeBytes, row.Work.UpdatedAt))
+        {
+            WorkInfoTags = [.. fileAi.Tags.OrderByDescending(t => t.Score).Select(t => new WorkInfoTag(t.Name, t.Score))];
+            return;
+        }
         // AI のタグは信頼率の高い順に前へ、ほかのタグは名前順のまま後ろへ
         WorkInfoTags = [.. row.Work.Tags
-            .Select(t => new WorkInfoTag(t, scores.TryGetValue(TagNames.Key(t), out var score) ? score : null))
+            .Select(t => new WorkInfoTag(t, scores is not null && scores.TryGetValue(TagNames.Key(t), out var score) ? score : null))
             .OrderByDescending(t => t.Score ?? -1)];
     }
 
