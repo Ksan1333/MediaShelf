@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-22 v2.13.0 エクスプローラーのような整理・★評価と色ラベル・詳細ペインと EXIF・動画カードのスクラブ・グループ化の整理 - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.13.0 エクスプローラーのような整理・★評価と色ラベル・詳細ペインと EXIF・動画カードのスクラブ・グループ化の整理</h1>
+  <p class="meta">2026-11-22 ・ コミット <code>9b44f72</code> まで</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>ユーザーの考え「MediaShelf はエクスプローラーのような操作感で整理をしやすく、閲覧機能も豊富なソフトにしたい」から、足りない機能を挙げ、ユーザーが選んだもの（「整理の 1, 2, 3, 4, 5, 7、閲覧の 1, 3 を実装して」）を入れる版。あわせて「ギャラリーのグループ化は日時（年ごと、月ごと、日ごと）、年齢区分でできるようにしてほしく、そのグループは開閉可能なセクションに分けてほしい」「いまあるグループ化のよくわからん項目はすべて消してさっきのだけ残して」「R18にするフォルダの設定を消してください」。同じ日のほかの直し（エクスプローラーから落として入れる・MediaShelf は 1 つだけ・DB の版上げの窓など）も含む。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-11-22-v2130-details-pane.png" alt="動画の一覧を年ごとの見出しで分け、右に詳細ペイン。選んだ「夜明けの記録」の絵・★5・赤のラベル・ファイル名・場所・種類"><figcaption>年ごとの見出しと詳細ペイン（★評価と色ラベルの札）。</figcaption></figure>
+    <figure><img src="img/2026-11-22-v2130-rating-list.png" alt="リスト表示に「評価」「ラベル」の列。★★★☆☆、★★★★★ と 赤"><figcaption>リストの「評価」「ラベル」の列。</figcaption></figure>
+    <figure><img src="img/2026-11-22-v2130-bulk-rename.png" alt="「6 件の名前をまとめて変更」の窓。連番で「架空の動画 ###」、変更内容に「元 → 架空の動画 001」などが並ぶ"><figcaption>名前をまとめて変更（連番）。</figcaption></figure>
+    <figure><img src="img/2026-11-22-v2130-scrub.png" alt="動画のカード「ABC-123 架空の品番作品」に、途中のコマと下の位置の棒が出ている"><figcaption>動画カードのスクラブ（マウスが 6 割あたり。コマは架空の試験パターンの動画から取った）。</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>問題の判断</h2>
+    <ul>
+      <li>ファイルの整理は MediaShelf の中でできることが少なく、エクスプローラーへ行き来していた（クリップボード・新しいフォルダー・まとめて名前の変更がない。ほかのアプリで変えたら再走査を押すまで出ない）。</li>
+      <li>作品に自分の評価を付ける手段がお気に入りしかなく、選んだ作品の情報はビューアを開かないと見られなかった。動画は中身をサムネイル 1 枚でしか見られなかった。</li>
+      <li>グループで表示の分け方が多く、何に分けるのか分かりにくかった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>直し方</h2>
+    <ul>
+      <li>グループ化: なし・フォルダーの階層・日時（年・月・日）・年齢区分だけにした。前の設定のなくした分け方はフォルダーの階層に読み替える。日時と年齢区分はいつも開け閉めできる見出し。</li>
+      <li>★評価・色ラベル: DB スキーマ v38（<code>works.rating</code>・<code>works.color_label</code>）。まとめ方が変わったら新しい作品へ引き継ぎ、付けた作品はファイルが見つからなくても消さない。</li>
+      <li>詳細ペイン: 選びに合わせて裏で情報を読む（<code>ShellViewModel.DetailsPane</code>）。EXIF は WPF の BitmapMetadata で読む（<code>Services/ImageDetails.cs</code>）。</li>
+      <li>クリップボード: エクスプローラーと同じ形（ファイルの一覧と「Preferred DropEffect」）。貼るのはエクスプローラーから落としたときと同じ部品。</li>
+      <li>名前をまとめて変更: 置換か連番の決まりで「元 → 新」を作り、ぶつかる・空になる名前は決定できない。ライブラリの作品は 1 件の名前の変更と同じ部品で作品として変える。</li>
+      <li>自動反映: FileSystemWatcher で、フォルダー画面は開いているフォルダー、ライブラリは登録したフォルダーの中を見張り、少し待ってから変わったフォルダーだけを走査する。</li>
+      <li>スクラブ: mpv の vo=image で 10 コマを JPEG に取り出してデータの場所の <code>scrub</code> に覚え、マウスの横位置でコマを替える（<code>Playback/VideoFrames.cs</code>）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+MediaShelf.exe --render-snapshot out.png --demo --page 動画 --group-by year --dialog details-pane --size 1200x700
+MediaShelf.exe --render-snapshot out.png --demo --page 動画 --group-by age --list --size 1200x600
+MediaShelf.exe --render-snapshot out.png --demo --page 動画 --group-by age --dialog bulk-rename
+MediaShelf.exe --render-snapshot out.png --demo --page 動画 --group-by age --dialog scrub --size 960x600</pre>
+    <p>名前をまとめて変更（作品は作品として・付属の字幕も・ぶつかる名前を断る）、自動反映（本物の FileSystemWatcher で足した・消したファイルが出ること・登録したフォルダーの中で変わったフォルダーだけを走査すること）、スクラブ（本物の mpv でコマを取り出し、2 回目は取り出し直さないこと）、クリップボード（切り取りは移して空にする）をテストで確かめた。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>テストが通る。カード・リスト・詳細ペイン・名前をまとめて変更・スクラブを画面を出さずに描いて確かめた。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実際の窓でのマウス操作（スクラブ・右クリックのサブメニュー）。エクスプローラーとの貼り付けのやり取り。本物のカメラの写真の EXIF。本物の動画のコマの取り出しの速さ。ほかのアプリで変えたときの自動反映。</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>確認してほしいこと</h2>
+    <ul>
+      <li>エクスプローラーでコピーしたファイルを MediaShelf に Ctrl+V で貼れるか、その逆もできるか。</li>
+      <li>動画のカードの上でマウスを左右に動かして、コマが出るまでの時間が気にならないか。</li>
+      <li>ほかのアプリでファイルを足したとき、数秒で一覧に出るか。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
