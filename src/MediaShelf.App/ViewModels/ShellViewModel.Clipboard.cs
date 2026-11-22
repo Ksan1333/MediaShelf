@@ -1,0 +1,152 @@
+using System.IO;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+
+namespace MediaShelf.App.ViewModels;
+
+// ---- 切り取り・コピー・貼り付けと新しいフォルダー（2026-11-22 ユーザー希望「整理の 1: 切り取り・コピー・貼り付け（Ctrl+X/C/V）」
+// 「整理の 2: 一覧の中で『新しいフォルダー』（Ctrl+Shift+N）」）----
+// Ctrl+C・Ctrl+X は選んだ作品・ファイル・フォルダーを Windows のクリップボードに置く（エクスプローラーと同じ形なので、エクスプローラーにも貼れる）。
+// Ctrl+V はクリップボードのファイル・フォルダーを、エクスプローラーから落としたときと同じ先へ入れる（フォルダー画面は開いているフォルダー、
+// ほかの画面は新着の整理のフォルダー）。切り取ったものは移し（上書きしない。作品は作品として移す）、コピーしたものはコピーする。Ctrl+Z で戻せる。
+// Ctrl+Shift+N はフォルダー画面の開いているフォルダーに新しいフォルダーを作る（名前を聞く）。
+public sealed partial class ShellViewModel
+{
+    /// <summary>ファイルのクリップボード（テストでは差し替える）。</summary>
+    public IFileClipboard FileClipboard { get; set; } = new SystemFileClipboard();
+
+    /// <summary>右クリック・キーの対象のファイル・フォルダーのフルパス（ドライブがつながっていないものは除く）。</summary>
+    private List<string> SelectedFilePaths()
+    {
+        var paths = new List<string>();
+        var items = Items.Where(i => i.IsSelected).ToList();
+        if (SelectedItem is { } anchor && !items.Contains(anchor))
+            items.Add(anchor);
+        foreach (var item in items)
+        {
+            switch (item)
+            {
+                case FolderItem { Location: { IsDisk: true, Path.Length: > 0 } location }:
+                    paths.Add(location.Path);
+                    break;
+                case WorkRow row:
+                    if ((IsLoose(row.Work) ? row.Work.SourcePath : _library.FullPathOf(row.Work, _roots)) is { Length: > 0 } path)
+                        paths.Add(path);
+                    break;
+                case GroupCard:
+                    foreach (var work in WorksInSelectedGroups())
+                        if (_library.FullPathOf(work.Work, _roots) is { Length: > 0 } inside)
+                            paths.Add(inside);
+                    break;
+            }
+        }
+        return [.. paths.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>Ctrl+C（cut が false）・Ctrl+X（true）。</summary>
+    [RelayCommand]
+    private void CopyToClipboard(string? mode)
+    {
+        var cut = mode == "cut";
+        var paths = SelectedFilePaths();
+        if (paths.Count == 0)
+        {
+            StatusText = "コピーするものを選んでください（ドライブがつながっていない作品はコピーできません）";
+            return;
+        }
+        if (!FileClipboard.SetFiles(paths, cut))
+        {
+            StatusText = "クリップボードを使えませんでした（ほかのアプリが使っています）。もう一度試してください";
+            return;
+        }
+        var label = paths.Count > 1 ? $"{paths.Count:N0} 個" : $"「{Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0]))}」";
+        StatusText = cut ? $"{label}を切り取りました（Ctrl+V で貼ると移します）" : $"{label}をコピーしました（Ctrl+V で貼れます）";
+    }
+
+    /// <summary>Ctrl+V: クリップボードのファイル・フォルダーを入れる（エクスプローラーから落としたときと同じ先）。</summary>
+    [RelayCommand]
+    private async Task PasteFromClipboardAsync()
+    {
+        if (FileClipboard.GetFiles() is not { } content)
+        {
+            StatusText = "クリップボードにファイル・フォルダーがありません";
+            return;
+        }
+        var destination = ResolveDrop(null, IsFolderMode ? null : await InboxDropsRead());
+        _inboxDrops = null;
+        if (destination.Problem is { } problem)
+        {
+            StatusText = problem;
+            return;
+        }
+        var (folder, name, creates) = (destination.Folder, destination.Name, destination.Creates);
+        if (folder is null)
+        {
+            if (ChooseInboxDrop(destination.Choices, content.Paths.Count) is not { } chosen)
+                return;
+            (folder, name, creates) = (chosen.Path, InboxDropName(chosen.MediaId), !chosen.Exists);
+        }
+        if (DropProblem(content.Paths, folder) is { } bad)
+        {
+            StatusText = bad == "同じフォルダーにあります" ? "同じフォルダーには貼れません（ほかのフォルダーを開いてから貼ってください）" : bad;
+            return;
+        }
+        await ImportDroppedAsync(content.Paths, folder, name, content.Cut, creates);
+        if (content.Cut && content.Paths.All(p => !File.Exists(p) && !Directory.Exists(p)))
+            FileClipboard.Clear(); // 切り取ったものを移し終えたら空にする（エクスプローラーと同じ。もう一度貼っても何も起きない）
+    }
+
+    /// <summary>Ctrl+Shift+N: フォルダー画面の開いているフォルダーに新しいフォルダーを作る（名前を聞く）。</summary>
+    [RelayCommand]
+    private async Task NewFolderAsync()
+    {
+        if (!IsFolderMode || _location is not { IsDisk: true, Path.Length: > 0 } location)
+        {
+            StatusText = "新しいフォルダーは、フォルダー画面でフォルダーを開いてから作れます";
+            return;
+        }
+        var parent = location.Path;
+        var initial = UniqueFolderName(parent, "新しいフォルダー");
+        var name = _dialogs.PromptText("新しいフォルダー", $"「{DiskName(parent)}」の中に作るフォルダーの名前", initial, "作る", [],
+            text => NewFolderProblem(parent, text));
+        if (name is null)
+            return;
+        var path = Path.Combine(parent, name.Trim());
+        try
+        {
+            Directory.CreateDirectory(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            StatusText = $"フォルダーを作れませんでした: {e.Message}";
+            return;
+        }
+        await RereadFolderAsync();
+        if (Items.OfType<FolderItem>().FirstOrDefault(f => string.Equals(f.Location.Path, path, StringComparison.OrdinalIgnoreCase)) is { } created)
+            SelectedItem = created;
+        StatusText = $"フォルダー「{name.Trim()}」を作りました";
+    }
+
+    /// <summary>作れない名前の理由（よければ null）。</summary>
+    internal static string? NewFolderProblem(string parent, string? text)
+    {
+        var name = text?.Trim() ?? "";
+        if (name.Length == 0)
+            return "名前を入れてください";
+        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return "\\ / : * ? \" < > | は名前に使えません";
+        if (name is "." or ".." || name.EndsWith('.'))
+            return "最後を「.」にはできません";
+        var path = Path.Combine(parent, name);
+        return Directory.Exists(path) || File.Exists(path) ? "同じ名前のフォルダー・ファイルがあります" : null;
+    }
+
+    /// <summary>「新しいフォルダー」「新しいフォルダー (2)」…のうち、まだないもの。</summary>
+    internal static string UniqueFolderName(string parent, string baseName)
+    {
+        var name = baseName;
+        for (var n = 2; Directory.Exists(Path.Combine(parent, name)) || File.Exists(Path.Combine(parent, name)); n++)
+            name = $"{baseName} ({n})";
+        return name;
+    }
+}

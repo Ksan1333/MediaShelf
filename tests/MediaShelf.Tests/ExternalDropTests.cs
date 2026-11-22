@@ -405,8 +405,116 @@ public sealed class ExternalDropTests : IDisposable
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
     }
 
+    // ---- 切り取り・コピー・貼り付けと新しいフォルダー（2026-11-22 ユーザー希望「整理の 1」「整理の 2」）----
+
+    /// <summary>Windows のクリップボードの代わり（置いたものを覚える）。</summary>
+    private sealed class FakeClipboard : IFileClipboard
+    {
+        public FileClipboardContent? Content { get; set; }
+
+        public bool SetFiles(IReadOnlyList<string> paths, bool cut)
+        {
+            Content = new FileClipboardContent([.. paths], cut);
+            return true;
+        }
+
+        public FileClipboardContent? GetFiles() => Content;
+
+        public void Clear() => Content = null;
+    }
+
+    /// <summary>フォルダー画面で切り取って別のフォルダーに貼ると移す（Ctrl+Z で戻せる）。移し終えたらクリップボードを空にする。</summary>
+    [Fact]
+    public async Task CutAndPaste_MovesTheFile_AndEmptiesTheClipboard()
+    {
+        var file = Outside("架空の切り取る動画.mp4");
+        var clipboard = new FakeClipboard();
+        var shell = await FolderScreen(Path.GetDirectoryName(file)!);
+        shell.FileClipboard = clipboard;
+        shell.SelectedItem = shell.Items.OfType<WorkRow>().Single(r => r.Work.SourcePath == file);
+
+        shell.CopyToClipboardCommand.Execute("cut");
+        Assert.Equal([file], clipboard.Content!.Paths);
+        Assert.True(clipboard.Content.Cut);
+        Assert.Equal("「架空の切り取る動画.mp4」を切り取りました（Ctrl+V で貼ると移します）", shell.StatusText);
+
+        shell.NavigateTo(FolderLocation.OnDisk(Full("10_video")));
+        await shell.FolderLoading;
+        await shell.PasteFromClipboardCommand.ExecuteAsync(null);
+
+        Assert.False(File.Exists(file));
+        Assert.True(File.Exists(Full(@"10_video\架空の切り取る動画.mp4")));
+        Assert.Null(clipboard.Content);
+        Assert.True(shell.CanUndo);
+    }
+
+    /// <summary>コピーして貼ると、同じドライブでも写す（元は残る）。同じフォルダーには貼れない。</summary>
+    [Fact]
+    public async Task CopyAndPaste_CopiesEvenOnTheSameDrive_ButNotIntoTheSameFolder()
+    {
+        var file = Outside("架空のコピーする動画.mp4");
+        var clipboard = new FakeClipboard { Content = new FileClipboardContent([file], false) };
+        var shell = await FolderScreen(Path.GetDirectoryName(file)!);
+        shell.FileClipboard = clipboard;
+
+        await shell.PasteFromClipboardCommand.ExecuteAsync(null);
+        Assert.Contains("同じフォルダーには貼れません", shell.StatusText);
+
+        shell.NavigateTo(FolderLocation.OnDisk(Full("10_video")));
+        await shell.FolderLoading;
+        await shell.PasteFromClipboardCommand.ExecuteAsync(null);
+
+        Assert.True(File.Exists(file)); // 元は残る
+        Assert.True(File.Exists(Full(@"10_video\架空のコピーする動画.mp4")));
+        Assert.NotNull(clipboard.Content); // コピーはもう一度貼れる
+    }
+
+    /// <summary>何も選んでいない・クリップボードが空のときは知らせるだけ。</summary>
+    [Fact]
+    public async Task NothingToCopyOrPaste_OnlyTells()
+    {
+        var shell = await FolderScreen(Full("10_video"));
+        shell.FileClipboard = new FakeClipboard();
+        shell.SelectedItem = null;
+        shell.CopyToClipboardCommand.Execute("copy");
+        Assert.Contains("選んでください", shell.StatusText);
+        await shell.PasteFromClipboardCommand.ExecuteAsync(null);
+        Assert.Equal("クリップボードにファイル・フォルダーがありません", shell.StatusText);
+    }
+
+    /// <summary>Ctrl+Shift+N: 開いているフォルダーに「新しいフォルダー」を作り、選ぶ。2 つ目は「新しいフォルダー (2)」を勧める。使えない名前は断る。</summary>
+    [Fact]
+    public async Task NewFolder_IsCreatedInTheOpenFolder_AndSelected()
+    {
+        var dialogs = new Dialogs();
+        var shell = await FolderScreen(Full("10_video"), dialogs);
+
+        await shell.NewFolderCommand.ExecuteAsync(null);
+        Assert.Equal("新しいフォルダー", dialogs.Prompted);
+        Assert.True(Directory.Exists(Full(@"10_video\新しいフォルダー")));
+        Assert.Equal(Full(@"10_video\新しいフォルダー"), Assert.IsType<FolderItem>(shell.SelectedItem).Location.Path);
+
+        await shell.NewFolderCommand.ExecuteAsync(null);
+        Assert.Equal("新しいフォルダー (2)", dialogs.Prompted);
+        Assert.True(Directory.Exists(Full(@"10_video\新しいフォルダー (2)")));
+        Assert.Equal("同じ名前のフォルダー・ファイルがあります", dialogs.Validate!("新しいフォルダー"));
+        Assert.NotNull(dialogs.Validate!("a:b"));
+        Assert.Null(dialogs.Validate!("架空の新しい名前"));
+    }
+
     private sealed class Dialogs : IDialogService
     {
+        /// <summary>名前を聞く画面に最初に入れてあった名前と、名前の確かめ方（最後に出したとき）。</summary>
+        public string? Prompted { get; private set; }
+
+        public Func<string, string?>? Validate { get; private set; }
+
+        public string? PromptText(string heading, string message, string initial, string confirmText, IReadOnlyList<string> suggestions, Func<string, string?> validate)
+        {
+            (Prompted, Validate) = (initial, validate);
+            return initial;
+        }
+
         /// <summary>選ぶ画面で選ぶもの（出した選択肢から。null はやめる）。</summary>
         public Func<IReadOnlyList<string>, string?> Pick { get; set; } = _ => null;
 

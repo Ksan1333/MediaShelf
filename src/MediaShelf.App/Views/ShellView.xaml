@@ -87,6 +87,17 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
+                <!-- 2026-11-22 ユーザー希望「切り取り・コピー・貼り付け（Ctrl+X/C/V）」: エクスプローラーと同じ形でクリップボードに置く -->
+                <MenuItem Header="切り取り" InputGestureText="Ctrl+X" CommandParameter="cut" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C6;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ファイルをコピー" InputGestureText="Ctrl+C" CommandParameter="copy" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <!-- v0.60.0: メニューが長いので、コピーは 1 つにまとめた -->
                 <MenuItem Header="コピー">
                     <MenuItem.Icon>
@@ -630,6 +641,17 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
+                <!-- 2026-11-22 ユーザー希望「切り取り・コピー・貼り付け（Ctrl+X/C/V）」: エクスプローラーと同じ形でクリップボードに置く -->
+                <MenuItem Header="切り取り" InputGestureText="Ctrl+X" CommandParameter="cut" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C6;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ファイルをコピー" InputGestureText="Ctrl+C" CommandParameter="copy" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="パスのコピー" CommandParameter="copy-path" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
@@ -1375,6 +1397,19 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}" />
+                <!-- 2026-11-22: 貼り付け（Ctrl+V。エクスプローラーから落としたときと同じ先）・新しいフォルダー（フォルダー画面だけ） -->
+                <MenuItem Header="貼り付け" InputGestureText="Ctrl+V" Command="{Binding PasteFromClipboardCommand}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE77F;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="新しいフォルダー…" InputGestureText="Ctrl+Shift+N" Command="{Binding NewFolderCommand}"
+                          Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
                 <!-- v0.64.0 このメディアだけの表示。v0.65.0: メディアを開いているときは、変えるとそのメディアに覚える -->
                 <MenuItem Header="{Binding MediaViewNote}" IsEnabled="False"
                           Visibility="{Binding UsesMediaView, Converter={StaticResource BoolToVisibility}}" />
