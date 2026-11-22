@@ -82,6 +82,7 @@ public sealed partial class ShellViewModel
         {
             IsDetachedWindow = true,
             RefreshFoldersOnOpen = RefreshFoldersOnOpen,
+            WatchFileChanges = WatchFileChanges,
         };
         shell.AdoptLibrary(this, null);
         shell.StatusText = ""; // 作ったときの「フォルダーを追加すると…」は、一覧を受け取った分けた窓には当てはまらない

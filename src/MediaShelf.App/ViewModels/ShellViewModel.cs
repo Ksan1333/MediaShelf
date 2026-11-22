@@ -1257,6 +1257,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (!_roots.Select(r => r.CurrentPath).SequenceEqual(data.Roots.Select(r => r.CurrentPath)))
             ResetDiskTree(); // 2026-11-13: フォルダー画面の左のツリーの「登録したフォルダー」
         _roots = data.Roots;
+        RestartRootWatchers(); // 2026-11-22: 登録したフォルダーの変化を見張る
         RefreshMediaRows(); // 対象フォルダーの表示はルートの名前を使う
         _allWorks = data.Works;
         RaisePageTabs(); // v0.66.0: タブの件数
@@ -1390,6 +1391,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Breadcrumbs = crumbs;
         OnPropertyChanged(nameof(CurrentLocation));
         RaiseRescanScope(); // フォルダーの画面は開いているフォルダーを走査し直す
+        RestartFolderWatcher(); // 2026-11-22: 開いているフォルダーの変化を見張る
         _ = RefreshOpenFolderAsync(); // 2026-11-13: 開いたフォルダーの中身が変わっていたら、そのフォルダーだけを読み直す
         OnPropertyChanged(nameof(CanGoBack));
         OnPropertyChanged(nameof(CanGoForward));

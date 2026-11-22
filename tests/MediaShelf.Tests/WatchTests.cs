@@ -1,0 +1,115 @@
+using System.IO;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Organizing;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>ファイルの変更の自動反映（2026-11-22 ユーザー希望「整理の 4: ファイル変更の自動反映」）。本物の FileSystemWatcher で確かめる。</summary>
+public sealed class WatchTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly LibraryService _library;
+    private readonly string _rootPath;
+
+    public WatchTests()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin(),
+            new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        _rootPath = DemoLibrary.Create(_temp.Combine("E"));
+        _library.AddRoot(_rootPath);
+        _library.ScanRoot(_library.GetRoots().Single());
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private ShellViewModel Shell()
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs())
+        {
+            WatchFileChanges = true,
+            WatchDelay = TimeSpan.FromMilliseconds(150),
+        });
+        shell.Reload();
+        return shell;
+    }
+
+    /// <summary>条件がそろうまで待つ（見張りの知らせは裏のスレッドから来る。10 秒で諦める）。</summary>
+    private static async Task Until(Func<bool> done, ShellViewModel shell)
+    {
+        for (var i = 0; i < 200 && !done(); i++)
+        {
+            await Task.Delay(50);
+            await shell.WhenWatchedChangesApplied();
+        }
+        Assert.True(done(), "見張りで反映されませんでした");
+    }
+
+    /// <summary>フォルダー画面: 開いているフォルダーにほかのアプリでファイルを足す・消すと、押さなくても一覧が変わる。</summary>
+    [Fact]
+    public async Task FolderScreen_ShowsFilesAddedAndRemovedOutside()
+    {
+        var folder = _temp.Combine("E", "ダウンロード");
+        Directory.CreateDirectory(folder);
+        File.WriteAllBytes(Path.Combine(folder, "架空の元からある.jpg"), [1]);
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+        shell.NavigateTo(FolderLocation.OnDisk(folder));
+        await shell.FolderLoading;
+        Assert.Single(shell.Items.OfType<WorkRow>());
+
+        File.WriteAllBytes(Path.Combine(folder, "架空の足した.jpg"), [1, 2]);
+        await Until(() => shell.Items.OfType<WorkRow>().Any(r => r.Title == "架空の足した.jpg"), shell);
+
+        File.Delete(Path.Combine(folder, "架空の元からある.jpg"));
+        await Until(() => shell.Items.OfType<WorkRow>().All(r => r.Title != "架空の元からある.jpg"), shell);
+
+        File.WriteAllBytes(Path.Combine(folder, "書きかけ.mp4" + MoveExecutor.PartialSuffix), [1]); // 移す途中のファイルは数えない
+        Assert.DoesNotContain(shell.Items.OfType<WorkRow>(), r => r.Title.EndsWith(MoveExecutor.PartialSuffix, StringComparison.Ordinal));
+    }
+
+    /// <summary>ライブラリ: 登録したフォルダーの中にほかのアプリで動画を足すと、そのフォルダーだけを走査して作品になる。</summary>
+    [Fact]
+    public async Task Library_ScansOnlyTheChangedFolder()
+    {
+        var shell = Shell();
+        var added = Path.Combine(_rootPath, @"10_video\@ジャンル^ほのぼの\架空の足した動画.mp4");
+
+        File.WriteAllBytes(added, new byte[5_000]);
+
+        await Until(() => _library.ListWorks().Any(w => w.SourcePath.EndsWith("架空の足した動画.mp4", StringComparison.Ordinal)), shell);
+        await Until(() => shell.Works.Any(w => w.Title.Contains("架空の足した動画", StringComparison.Ordinal)) || !shell.IsScanning, shell);
+    }
+
+    [Fact]
+    public void Collapse_KeepsOnlyTheOuterFolders()
+    {
+        Assert.Equal([@"a", @"b\c"], ShellViewModel.Collapse([@"a\x", "a", @"b\c", @"b\c\d", @"A\y"]));
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+}

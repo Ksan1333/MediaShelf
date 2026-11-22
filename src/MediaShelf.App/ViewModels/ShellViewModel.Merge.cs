@@ -79,7 +79,10 @@ public sealed partial class ShellViewModel
             return; // 何も変わっていない
         Interlocked.Increment(ref _worksVersion);
         if (merged.Roots is { } roots)
+        {
             _roots = roots;
+            RestartRootWatchers(); // 2026-11-22
+        }
         if (merged.Policies is { } policies)
         {
             _policies = policies;
