@@ -632,15 +632,45 @@
         </Setter>
     </Style>
 
-    <!-- 細いスクロールバー -->
+    <!-- スクロールバー（2026-11-23 ユーザー指摘「ギャラリーのスクロールバーが小さくてつまみにくい」: 幅 10 → 16、つまみの見た目 6 → 10（乗せると 12）、
+         押せるのはバーの幅いっぱい、つまみの長さは 40 以上（ScrollThumbMinimum。前は作品が多いと数 px になった）） -->
+    <views:ScrollThumbMinimum x:Key="ScrollThumbMinimum" MinimumLength="40" />
     <Style x:Key="ThumbStyle" TargetType="Thumb">
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <Border x:Name="Bd" CornerRadius="4" Background="{StaticResource Surface3Brush}" />
+                    <Grid Background="Transparent">
+                        <Border x:Name="Bd" CornerRadius="5" Margin="3,0" Background="{StaticResource MutedBrush}" />
+                    </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource MutedBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource TextBrush}" />
+                            <Setter TargetName="Bd" Property="Margin" Value="2,0" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource TextBrush}" />
+                            <Setter TargetName="Bd" Property="Margin" Value="2,0" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="HorizontalThumbStyle" TargetType="Thumb">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Bd" CornerRadius="5" Margin="0,3" Background="{StaticResource MutedBrush}" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource TextBrush}" />
+                            <Setter TargetName="Bd" Property="Margin" Value="0,2" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource TextBrush}" />
+                            <Setter TargetName="Bd" Property="Margin" Value="0,2" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -648,17 +678,27 @@
         </Setter>
     </Style>
     <Style TargetType="ScrollBar">
-        <Setter Property="Width" Value="10" />
-        <Setter Property="MinWidth" Value="10" />
+        <Setter Property="Width" Value="16" />
+        <Setter Property="MinWidth" Value="16" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
-                    <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="2">
-                        <Track.Thumb>
-                            <Thumb Style="{StaticResource ThumbStyle}" />
-                        </Track.Thumb>
-                    </Track>
+                    <Grid Background="Transparent">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True" Margin="0,2">
+                            <Track.ViewportSize>
+                                <MultiBinding Converter="{StaticResource ScrollThumbMinimum}">
+                                    <Binding Path="ViewportSize" RelativeSource="{RelativeSource TemplatedParent}" />
+                                    <Binding Path="Minimum" RelativeSource="{RelativeSource TemplatedParent}" />
+                                    <Binding Path="Maximum" RelativeSource="{RelativeSource TemplatedParent}" />
+                                    <Binding Path="ActualHeight" RelativeSource="{RelativeSource Self}" />
+                                </MultiBinding>
+                            </Track.ViewportSize>
+                            <Track.Thumb>
+                                <Thumb Style="{StaticResource ThumbStyle}" />
+                            </Track.Thumb>
+                        </Track>
+                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -666,16 +706,26 @@
             <Trigger Property="Orientation" Value="Horizontal">
                 <Setter Property="Width" Value="Auto" />
                 <Setter Property="MinWidth" Value="0" />
-                <Setter Property="Height" Value="10" />
-                <Setter Property="MinHeight" Value="10" />
+                <Setter Property="Height" Value="16" />
+                <Setter Property="MinHeight" Value="16" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ScrollBar">
-                            <Track x:Name="PART_Track" Margin="2">
-                                <Track.Thumb>
-                                    <Thumb Style="{StaticResource ThumbStyle}" />
-                                </Track.Thumb>
-                            </Track>
+                            <Grid Background="Transparent">
+                                <Track x:Name="PART_Track" Margin="2,0">
+                                    <Track.ViewportSize>
+                                        <MultiBinding Converter="{StaticResource ScrollThumbMinimum}">
+                                            <Binding Path="ViewportSize" RelativeSource="{RelativeSource TemplatedParent}" />
+                                            <Binding Path="Minimum" RelativeSource="{RelativeSource TemplatedParent}" />
+                                            <Binding Path="Maximum" RelativeSource="{RelativeSource TemplatedParent}" />
+                                            <Binding Path="ActualWidth" RelativeSource="{RelativeSource Self}" />
+                                        </MultiBinding>
+                                    </Track.ViewportSize>
+                                    <Track.Thumb>
+                                        <Thumb Style="{StaticResource HorizontalThumbStyle}" />
+                                    </Track.Thumb>
+                                </Track>
+                            </Grid>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
