@@ -10,12 +10,21 @@ namespace MediaShelf.App.ViewModels;
 // ・フォルダー画面: 開いているフォルダー（直下）を見張り、変わったら少し待ってから読み直す（一覧は空にしない）。登録したフォルダーの中なら、
 //   開いたときと同じくそのフォルダーだけを走査し直す。
 // ・ライブラリ: つながっている登録したフォルダーを（中のフォルダーも）見張り、変わったフォルダーをためて、少し待ってからそこだけを走査する
-//   （ほかの走査中なら終わってから）。MediaShelf 自身が移した・コピーしたときも同じく走査するが、変わったフォルダーだけなので軽い。
+//   （ほかの走査中なら終わってから）。
+// ・MediaShelf 自身が消した・移した・名前を変えた変更は拾わない（その操作の間と、終わってから OwnChangeGrace の間の変更。2026-11-22 ユーザー指摘
+//   「fan サイトの整理が難しい。毎回走査がはじまってないか？」: 前は自分の変更でも変わったフォルダーを走査し、消すたびに走査が始まって、
+//   その書き込みを次の削除が待っていた）。自分の操作のあとは一覧をその場で直している。その間にほかのアプリで変えたものは、次に開いたとき・走査したときに反映する。
 // 見張りがあふれた（一度に大量に変わった）ときは、その回は諦める（次に開いたとき・走査したときに反映される）。
 public sealed partial class ShellViewModel
 {
     /// <summary>ファイルの変更を見張るか（アプリでだけ true。テスト・見本の画面では見張らない）。</summary>
     public bool WatchFileChanges { get; init; }
+
+    /// <summary>MediaShelf 自身がファイルを変え終わってから、見張りの変更を自分のものとみなす時間（変更の知らせは少し遅れて届く）。</summary>
+    public static readonly TimeSpan OwnChangeGrace = TimeSpan.FromSeconds(2);
+
+    /// <summary>MediaShelf 自身の変更の知らせか（拾わない）。</summary>
+    private bool IsOwnChange => _library.OwnChanges.IsActiveOrRecent(OwnChangeGrace);
 
     /// <summary>変わってから反映するまで待つ時間（続けて変わる間は待ち直す）。</summary>
     public TimeSpan WatchDelay { get; init; } = TimeSpan.FromSeconds(1.5);
@@ -112,7 +121,7 @@ public sealed partial class ShellViewModel
 
     private void OnFolderChanged(string folder, FileSystemEventArgs e)
     {
-        if (IsTemporary(e.FullPath))
+        if (IsTemporary(e.FullPath) || IsOwnChange)
             return;
         var delay = Restart(ref _folderWatchDelay);
         _ = Task.Delay(WatchDelay, delay.Token).ContinueWith(t =>
@@ -124,7 +133,7 @@ public sealed partial class ShellViewModel
 
     private void OnRootChanged(string rootId, string rootPath, FileSystemEventArgs e)
     {
-        if (IsTemporary(e.FullPath))
+        if (IsTemporary(e.FullPath) || IsOwnChange)
             return;
         // 変わったもののフォルダーを走査する（足されたフォルダー・名前を変えたフォルダーはそのフォルダー）。
         // 登録したフォルダーそのもの（全体）は走査しない（20 万件では重い。全体は「再走査」で）

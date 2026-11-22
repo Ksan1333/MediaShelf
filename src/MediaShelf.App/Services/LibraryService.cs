@@ -383,9 +383,13 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// <summary>作品のファイルを変えた回数（走査の読み始めと比べる）。</summary>
     private long _fileChanges;
 
+    /// <summary>MediaShelf 自身がファイルを変えている間（ファイルの変更の自動反映が、自分の変更で走査し直さないように）。</summary>
+    public OwnFileChanges OwnChanges { get; } = new();
+
     /// <summary>作品のファイルを変える操作を行う。走査の書き込みの間は待つので、DB が使用中で失敗しない。</summary>
     private T ChangingFiles<T>(Func<T> change)
     {
+        using var own = OwnChanges.Begin();
         lock (_fileChangeGate)
         {
             try
@@ -2133,6 +2137,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// </summary>
     public string? RecycleLoose(string full)
     {
+        using var own = OwnChanges.Begin();
         if (!File.Exists(full) && !Directory.Exists(full))
             return "見つかりません";
         if (recycleBin is null)
@@ -2545,7 +2550,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     /// <summary>ライブラリの外のファイル・フォルダー（フォルダー画面のファイルなど）をごみ箱から元の場所へ戻す（2026-11-20）。失敗したら理由を返す。</summary>
     public string? RestoreLoose(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc) =>
-        recycleBin is null ? "ごみ箱が使えません" : recycleBin.Restore(fullPaths, deletedAfterUtc);
+        recycleBin is null ? "ごみ箱が使えません" : OwnChanges.Run(() => recycleBin.Restore(fullPaths, deletedAfterUtc));
 
     /// <summary>
     /// エクスプローラーから落としたファイル・フォルダーを入れる（2026-11-22 ユーザー希望「エクスプローラーからファイルをドラッグアンドドロップして入れることができるようにしてほしい(MediaShelfに)」）。

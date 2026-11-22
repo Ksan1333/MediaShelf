@@ -126,7 +126,7 @@ public sealed partial class ShellViewModel
         _picked.ExceptWith(ids);
 
         var failed = await Task.Run(() => paths
-            .Select(p => (Path: p, Error: LibraryService.DeleteLoosePermanently(p)))
+            .Select(p => (Path: p, Error: _library.OwnChanges.Run(() => LibraryService.DeleteLoosePermanently(p))))
             .Where(r => r.Error is not null)
             .ToList());
         var done = paths.Count - failed.Count;
@@ -201,7 +201,7 @@ public sealed partial class ShellViewModel
         {
             if (isViewed && images is null)
                 CloseViewed(); // ZIP・PDF・動画は開いているファイルを放してから変える
-            var error = await Task.Run(() => LibraryService.RenameLoose(path, newPath));
+            var error = await Task.Run(() => _library.OwnChanges.Run(() => LibraryService.RenameLoose(path, newPath)));
             var finalRow = error is null ? renamed : row;
             if (images is not null)
             {

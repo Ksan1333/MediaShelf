@@ -109,6 +109,36 @@ public sealed class WatchTests : IDisposable
         await Until(() => _library.ListWorks().Any(w => w.SourcePath.EndsWith("架空の読書中に足した.mp4", StringComparison.Ordinal)), shell);
     }
 
+    /// <summary>
+    /// MediaShelf 自身が消した変更では走査しない（2026-11-22 ユーザー指摘「fan サイトの整理が難しい。毎回走査がはじまってないか？」:
+    /// 消すたびに変わったフォルダーを走査し、その書き込みを次の削除が待っていた）。そのあとのほかのアプリの変更は今までどおり拾う。
+    /// </summary>
+    [Fact]
+    public async Task Library_IgnoresItsOwnChanges()
+    {
+        var shell = Shell();
+        var scans = 0;
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ShellViewModel.IsScanning) && shell.IsScanning)
+                scans++;
+        };
+        var work = shell.Works.First(w => w.Title.Contains("架空のまんが 第1巻", StringComparison.Ordinal));
+        shell.SelectCommand.Execute(work);
+
+        await shell.DeleteCommand.ExecuteAsync(work);
+        Assert.DoesNotContain(shell.Works, w => w.Work.Id == work.Work.Id);
+        await Task.Delay(1500); // 見張りの知らせが届いて、走査するなら始まるまで
+        await shell.WhenWatchedChangesApplied();
+
+        Assert.Equal(0, scans);
+        Assert.True(_library.OwnChanges.IsActiveOrRecent(TimeSpan.FromMinutes(1)));
+
+        await Task.Delay(ShellViewModel.OwnChangeGrace);
+        File.WriteAllBytes(Path.Combine(_rootPath, @"10_video\@ジャンル^ほのぼの\架空の消したあとに足した.mp4"), new byte[5_000]);
+        await Until(() => _library.ListWorks().Any(w => w.SourcePath.EndsWith("架空の消したあとに足した.mp4", StringComparison.Ordinal)), shell);
+    }
+
     [Fact]
     public void Collapse_KeepsOnlyTheOuterFolders()
     {

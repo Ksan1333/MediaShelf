@@ -180,7 +180,7 @@ public sealed partial class ShellViewModel
             CloseViewedInside(fullPath);
         var error = await Task.Run(() => library is { RootId: { } rootId, Path: var path }
             ? _library.RenameFolder(rootId, path, name, roots)
-            : Plan(name) is { Target: { } target } ? LibraryService.RenameLoose(folder.Location.Path, target) : Plan(name).Error);
+            : Plan(name) is { Target: { } target } ? _library.OwnChanges.Run(() => LibraryService.RenameLoose(folder.Location.Path, target)) : Plan(name).Error);
         StatusText = error ?? $"フォルダーの名前を「{name}」に変更しました";
         // 2026-11-17: 中の作品（ID はそのまま。パスが変わる）とフォルダーの設定だけを読み直す（前はライブラリ全体を読み直していた）
         if (library is { RootId: { } renamedRoot, Path: var renamedPath })

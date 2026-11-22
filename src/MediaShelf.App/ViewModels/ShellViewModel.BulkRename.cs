@@ -115,7 +115,7 @@ public sealed partial class ShellViewModel
         {
             var full = item.LoosePath!;
             var (error, target) = LibraryService.PlanLooseRename(full, name);
-            return target is null ? (string.IsNullOrEmpty(error) ? null : error) : LibraryService.RenameLoose(full, target);
+            return target is null ? (string.IsNullOrEmpty(error) ? null : error) : _library.OwnChanges.Run(() => LibraryService.RenameLoose(full, target));
         }
         var plan = _library.PlanRename(item.Row!.Work, roots, name);
         return plan.IsValid ? _library.Rename(item.Row.Work, plan) : plan.Error;

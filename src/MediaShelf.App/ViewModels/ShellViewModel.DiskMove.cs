@@ -115,7 +115,7 @@ public sealed partial class ShellViewModel
             var (error, target) = _library.MoveOutOfLibrary(work, from, folder);
             return new DiskMove(row, work, from, target, error, Relocated: false);
         }
-        var (looseError, looseTarget) = LibraryService.MoveLoose(from, folder);
+        var (looseError, looseTarget) = _library.OwnChanges.Run(() => LibraryService.MoveLoose(from, folder));
         return new DiskMove(row, null, from, looseTarget, looseError, Relocated: false);
     }
 
@@ -155,6 +155,6 @@ public sealed partial class ShellViewModel
         }
         if (move.Work is { } outside)
             return _library.MoveBackIntoLibrary(outside, to, move.From);
-        return LibraryService.MoveLoose(to, Path.GetDirectoryName(move.From)!).Error;
+        return _library.OwnChanges.Run(() => LibraryService.MoveLoose(to, Path.GetDirectoryName(move.From)!)).Error;
     }
 }
