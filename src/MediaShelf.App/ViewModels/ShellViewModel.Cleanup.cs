@@ -2,9 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
-using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 

@@ -1,5 +1,3 @@
-using Xunit;
-
 namespace MediaShelf.Collecting.Tests;
 
 public class CreatorLinkTests

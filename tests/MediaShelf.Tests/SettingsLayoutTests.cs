@@ -2,10 +2,8 @@ using System.IO;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
-using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
-using MediaShelf.Organizing;
 using MediaShelf.Scanning;
 
 namespace MediaShelf.Tests;

@@ -1,4 +1,3 @@
-using System.IO;
 using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.Organizing;

@@ -31,7 +31,4 @@ public static class NameFields
     public const string DuplicateOf = "duplicate_of";
 
     public const string ManualPattern = "manual";
-
-    /// <summary>手動編集の保護（field_locks）に使う名前。</summary>
-    public static string LockName(string field) => "fact:" + field;
 }

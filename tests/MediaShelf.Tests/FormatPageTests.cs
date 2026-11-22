@@ -31,8 +31,6 @@ public sealed class FormatPageTests : IDisposable
     private ShellViewModel Shell(IDialogService? dialogs = null) =>
         new(_library, new NullOpener(), dialogs ?? new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
 
-    private static IReadOnlyList<string> Labels(ShellViewModel shell) => shell.NavItems.Select(n => n.Label).ToList();
-
     /// <summary>架空のライブラリ: ファンサイトの形式のフォルダー（投稿 2 件）、マンガ 2 冊（作者 A・B）、動画 1 本。</summary>
     private void Library()
     {

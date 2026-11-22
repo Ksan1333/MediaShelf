@@ -1,6 +1,3 @@
-using MediaShelf.Collecting;
-using Xunit;
-
 namespace MediaShelf.Collecting.Tests;
 
 public class DataFolderTests : IDisposable

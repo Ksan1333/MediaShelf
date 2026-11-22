@@ -1,6 +1,5 @@
 using System.IO;
 using System.Text.RegularExpressions;
-using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
@@ -1194,9 +1193,6 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     }
 
     public void SetPatternEnabled(string patternId, bool enabled) => store.SetBuiltinPatternEnabled(patternId, enabled);
-
-    /// <summary>無効にした組み込みパターンの ID。</summary>
-    public IReadOnlySet<string> GetDisabledPatterns() => store.GetNamingPatterns().DisabledBuiltins.ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>ユーザー定義パターンを登録する。正規表現が不正ならエラー文を返す。</summary>
     public string? AddUserPattern(string name, string regex)
@@ -2738,13 +2734,6 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     public void RestoreExcludedWork(ExcludedWork excluded) => store.RestoreExcludedWork(excluded.RootId, excluded.PathKey);
 
     // ---- 作者・サークルの入力 ----
-
-    /// <summary>作者・サークルを手動で入れる（再走査で自動の値に戻さない）。circle が null ならサークルは空にする。</summary>
-    public void SetAuthor(WorkSummary work, string author, string? circle)
-    {
-        store.SetFactsManually(work.Id, NameFields.Author, author.Length > 0 ? [author] : []);
-        store.SetFactsManually(work.Id, NameFields.Circle, circle is { Length: > 0 } ? [circle] : []);
-    }
 
     private IEnumerable<string> AssetPaths(WorkSummary work) => store.GetWorkAssets(work.Id).Select(a => a.RelativePath);
 

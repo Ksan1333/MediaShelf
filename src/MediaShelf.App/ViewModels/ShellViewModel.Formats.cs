@@ -1,6 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;

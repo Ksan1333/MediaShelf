@@ -1,5 +1,4 @@
 using MediaShelf.App.Services;
-using Xunit;
 
 namespace MediaShelf.Tests;
 

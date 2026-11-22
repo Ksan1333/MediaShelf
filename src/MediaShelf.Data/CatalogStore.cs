@@ -2937,16 +2937,6 @@ public sealed class CatalogStore(CatalogDatabase database)
         transaction.Commit();
     }
 
-    /// <summary>登録の中のファイルの行の ID（なければ null）。</summary>
-    public string? FindAssetId(string rootId, string relativePath)
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null, "SELECT id FROM assets WHERE root_id = $root AND path_key = $key;");
-        command.Parameters.AddWithValue("$root", rootId);
-        command.Parameters.AddWithValue("$key", PathKey(relativePath));
-        return command.ExecuteScalar() as string;
-    }
-
     /// <summary>登録の中のファイルの行の ID（あるものだけ）。まとめて 1 つのつなぎで引く（2026-11-22。数千件を直すとき、1 件ずつ開かない）。</summary>
     public IReadOnlyList<string> FindAssetIds(IReadOnlyCollection<(string RootId, string RelativePath)> places)
     {

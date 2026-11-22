@@ -5,7 +5,6 @@ using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Scanning;
-using Microsoft.Data.Sqlite;
 
 namespace MediaShelf.Tests;
 

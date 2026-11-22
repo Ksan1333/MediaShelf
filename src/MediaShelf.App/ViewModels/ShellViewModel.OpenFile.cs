@@ -80,7 +80,7 @@ public partial class ShellViewModel
             var roots = await Task.Run(_library.GetRoots);
             if (!LibraryService.IsInRoots(full, roots))
             {
-                await OpenLooseAsync(full, name, withSiblings: true);
+                await OpenLooseAsync(full, withSiblings: true);
                 return;
             }
             StatusText = $"ライブラリを読み込んでいます。読み込み終わったら「{name}」を開きます";
@@ -110,7 +110,7 @@ public partial class ShellViewModel
             }
             return;
         }
-        await OpenLooseAsync(full, name, withSiblings: true);
+        await OpenLooseAsync(full, withSiblings: true);
     }
 
     /// <summary>外から開いたときに、同じフォルダーから並べるメディアの種類。</summary>
@@ -140,7 +140,7 @@ public partial class ShellViewModel
         // 開く処理は、開く作品が入っている絞った一覧をそのまま使う（KeptViewerList）
         (_viewerList, _viewerListLabel) = (rows, "同じフォルダーのメディア");
         if (IsLoose(opened.Work))
-            await OpenLooseAsync(path, Path.GetFileName(path));
+            await OpenLooseAsync(path);
         else
             await OpenAsync(opened);
         if (!IsMediaListVisible)
@@ -256,11 +256,11 @@ public partial class ShellViewModel
             OpenImages(listed);
             return Task.CompletedTask;
         }
-        return OpenLooseAsync(row.Work.SourcePath, Path.GetFileName(row.Work.SourcePath));
+        return OpenLooseAsync(row.Work.SourcePath);
     }
 
     /// <summary>withSiblings: ほかのアプリから開いたとき、同じフォルダーの同じ種類のファイルを左の一覧に並べる。</summary>
-    private async Task OpenLooseAsync(string path, string name, bool withSiblings = false)
+    private async Task OpenLooseAsync(string path, bool withSiblings = false)
     {
         var isFolder = Directory.Exists(path);
         var category = isFolder ? FileCategory.Other : FileClassifier.Classify(path);

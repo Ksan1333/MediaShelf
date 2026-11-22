@@ -30,12 +30,6 @@ public static partial class StreamCapture
         return StreamKind.None;
     }
 
-    /// <summary>
-    /// 拾った通信から保存に使うものを選ぶ。HLS → DASH → mp4 の順。HLS は画質の一覧（master）を優先し、
-    /// なければ最初に拾ったもの（yt-dlp は master なら最高画質を選ぶ）。
-    /// </summary>
-    public static CapturedStream? PickBest(IReadOnlyList<CapturedStream> captured) => Ranked(captured).FirstOrDefault();
-
     /// <summary>保存を試す順（HLS → DASH → mp4。同じ種類なら画質の一覧（master）、次に拾った順）。</summary>
     public static List<CapturedStream> Ranked(IReadOnlyList<CapturedStream> captured) =>
         captured.Select((c, i) => (c, i)).Where(x => x.c.Kind != StreamKind.None)

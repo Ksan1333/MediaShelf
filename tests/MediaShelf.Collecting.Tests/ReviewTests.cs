@@ -85,7 +85,6 @@ public class ReviewTests
         db.Store.Import([TestDb.Candidate(R34, 1), TestDb.Candidate(Hitomi, 2)]);
         foreach (var source in new[] { R34, Hitomi })
         {
-            Assert.False(Sources.IsAutoSaveEnabled(source));
             var b = db.Store.OpenBatch(new ReviewQuery(source, ReviewFilter.Unreviewed, SortKey.Newest));
             var r = db.Store.Confirm(b.Id, b.Items.Select(i => i.ExternalId).ToList());
             Assert.Equal((1, 0), (r.Manual, r.Queued));

@@ -1,5 +1,3 @@
-using System.IO;
-
 namespace MediaShelf.Organizing;
 
 /// <summary>1 つのファイルを読み比べた結果。</summary>

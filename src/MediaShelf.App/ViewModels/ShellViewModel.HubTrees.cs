@@ -13,9 +13,6 @@ public sealed partial class ShellViewModel
 {
     // ---- メディア別 ----
 
-    /// <summary>メディア別のツリーの「メディア別」（カードの一覧へ戻る）の行の Key。</summary>
-    public const string MediaHubNodeKey = "media-hub";
-
     private ObservableCollection<SideTreeNode>? _mediaTree;
 
     /// <summary>メディア別の左のツリー（初めて出すときに作る。メディアの設定が変わったら作り直す）。</summary>

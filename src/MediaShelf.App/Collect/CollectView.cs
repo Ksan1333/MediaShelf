@@ -194,7 +194,7 @@ public sealed class CollectView : UserControl
                 artists.Reload();
             mover.Request(creator.Id); // 増えたアカウントの作品も、作者のフォルダーへ移す
         });
-        Artists = new ArtistsPage(shell, store, downloads, SetStatus, OpenFromArtists, StartBulk, avatars, new SiteIconLoader(icons), mover);
+        Artists = new ArtistsPage(shell, store, SetStatus, OpenFromArtists, StartBulk, avatars, new SiteIconLoader(icons), mover);
         downloadsPage = new DownloadsPage(store, downloads, SetStatus) { OpenSaved = path => _ = shell.OpenFileAsync(path) };
 
         for (var i = 0; i < SiteList.Length; i++)

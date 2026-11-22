@@ -47,7 +47,7 @@ public static class JournalRecovery
         var remaining = new List<InterruptedOperation>();
         foreach (var operation in Find(journal))
         {
-            if (!IsAutoResolvable(operation) || !RemoveCopyPartials(operation))
+            if (!IsAutoResolvable(operation) || DeletePartials(operation.Last.Moves.Select(m => m.To + MoveExecutor.PartialSuffix)).Count > 0)
             {
                 remaining.Add(operation);
                 continue;
@@ -57,11 +57,11 @@ public static class JournalRecovery
         return remaining;
     }
 
-    /// <summary>コピーの途中のもの（先の隣の *.mediashelf-partial）を消す。すべて消せたら true。</summary>
-    private static bool RemoveCopyPartials(InterruptedOperation operation)
+    /// <summary>途中のコピー（*.mediashelf-partial で終わるものだけ）を消す。消せなかったものを返す（ないものは消せたことにする）。</summary>
+    private static List<string> DeletePartials(IEnumerable<string> partials)
     {
-        var ok = true;
-        foreach (var partial in operation.Last.Moves.Select(m => m.To + MoveExecutor.PartialSuffix))
+        var failed = new List<string>();
+        foreach (var partial in partials.Where(p => p.EndsWith(MoveExecutor.PartialSuffix, StringComparison.Ordinal)))
         {
             try
             {
@@ -72,10 +72,10 @@ public static class JournalRecovery
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                ok = false;
+                failed.Add(partial);
             }
         }
-        return ok;
+        return failed;
     }
 
     private static InterruptedOperation Classify(JournalEntry last)
@@ -133,21 +133,7 @@ public static class JournalRecovery
             return "自動では片付けられません";
         if (operation.Last.Moves.Any(m => !Exists(m.From)))
             return "元のファイルが見つからないので、途中のコピーは消しません";
-        var failed = new List<string>();
-        foreach (var partial in operation.Partials.Where(p => p.EndsWith(MoveExecutor.PartialSuffix, StringComparison.Ordinal)))
-        {
-            try
-            {
-                if (Directory.Exists(partial))
-                    Directory.Delete(partial, recursive: true);
-                else if (File.Exists(partial))
-                    File.Delete(partial);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                failed.Add(partial);
-            }
-        }
+        var failed = DeletePartials(operation.Partials);
         if (failed.Count > 0)
             return $"途中のコピーを消せませんでした: {string.Join("、", failed)}";
         Resolve(operation, journal, "途中のコピーを消しました");

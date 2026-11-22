@@ -1,6 +1,5 @@
 using System.IO;
 using MediaShelf.App.Services;
-using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 
 namespace MediaShelf.App.ViewModels;
@@ -214,7 +213,7 @@ public sealed partial class ShellViewModel
             }
             else if (isViewed)
             {
-                await OpenLooseAsync(finalRow.Work.SourcePath, Path.GetFileName(finalRow.Work.SourcePath));
+                await OpenLooseAsync(finalRow.Work.SourcePath);
             }
             StatusText = error is null
                 ? $"名前を「{Path.GetFileName(newPath)}」に変更しました" + (wasVideo && isViewed ? "（はじめから再生します）" : "")

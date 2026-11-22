@@ -1,4 +1,3 @@
-using MediaShelf.Collecting;
 using System.Diagnostics;
 using System.IO;
 

@@ -32,9 +32,6 @@ public partial class ShellViewModel
     /// <summary>設定の「メディア」の行（左の一覧と同じ並び）。</summary>
     public IReadOnlyList<MediaRow> MediaRows { get; private set; } = [];
 
-    /// <summary>選べるアイコン（D20 の 16 個）。</summary>
-    public static IReadOnlyList<MediaIcons.Icon> MediaIconChoices => MediaIcons.All;
-
     /// <summary>
     /// DB から読み、v0.48.0 の設定（LibraryItems）があれば「左の一覧に出す」に読み替える（一度だけ）。読み替えたら true（設定を保存し直す）。
     /// </summary>

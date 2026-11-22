@@ -1,4 +1,3 @@
-using MediaShelf.Collecting;
 namespace MediaShelf.App.Collect;
 
 /// <summary>

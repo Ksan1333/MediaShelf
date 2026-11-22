@@ -81,9 +81,6 @@ public sealed partial class ShellViewModel
     [NotifyCanExecuteChangedFor(nameof(TagWithAiCommand), nameof(CancelAiTaggingCommand))]
     public partial bool IsAiTagging { get; private set; }
 
-    /// <summary>v0.61.0: 訳はアプリの Danbooru 対応表だけを使う（設定で書く訳の行はやめた。前に保存した行は読まない）。</summary>
-    private void LoadAiTagSettings(ViewSettings view) => RefreshAiModelState();
-
     private void RefreshAiModelState() =>
         IsAiModelInstalled = AiModelDirectory is { } directory && AiTagModel.IsInstalled(directory, AiModelFiles);
 

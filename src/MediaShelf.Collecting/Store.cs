@@ -382,8 +382,8 @@ public sealed partial class Store
             Exec(c, "UPDATE item SET reviewed_at=COALESCE(reviewed_at, $now) WHERE source=$s AND external_id=$id",
                 ("$now", now), ("$s", source), ("$id", id));
 
-        int queued = 0, manual = 0, already = 0;
-        var state = Sources.IsAutoSaveEnabled(source) ? JobState.Queued : JobState.Manual;
+        int manual = 0, already = 0;
+        // 確定しても保存ジョブは自動で動かさない（保存は利用者がサイト上の「保存」ボタンを押した作品だけを 1 件ずつ）。自動で動かす数（Queued）はいつも 0
         foreach (var id in shown.Where(selected.Contains))
         {
             Exec(c, "UPDATE batch_item SET selected=1 WHERE batch_id=$b AND external_id=$id", ("$b", batchId), ("$id", id));
@@ -391,13 +391,12 @@ public sealed partial class Store
             int inserted = saved ? 0 : Exec(c, """
                 INSERT INTO job(source, external_id, state, created_at, updated_at) VALUES($s, $id, $st, $now, $now)
                 ON CONFLICT(source, external_id) DO NOTHING
-                """, ("$s", source), ("$id", id), ("$st", ToDb(state)), ("$now", now));
+                """, ("$s", source), ("$id", id), ("$st", ToDb(JobState.Manual)), ("$now", now));
             if (inserted == 0) already++;
-            else if (state == JobState.Manual) manual++;
-            else queued++;
+            else manual++;
         }
         tx.Commit();
-        return new(shown.Count, queued, manual, already);
+        return new(shown.Count, 0, manual, already);
     }
 
     /// <summary>手動で保存し終えた作品のジョブを完了にする。</summary>

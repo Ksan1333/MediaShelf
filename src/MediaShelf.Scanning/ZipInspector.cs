@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using MediaShelf.Core.Model;
 
 namespace MediaShelf.Scanning;

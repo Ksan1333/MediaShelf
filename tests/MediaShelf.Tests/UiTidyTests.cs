@@ -1,7 +1,6 @@
 using System.IO;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
-using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Scanning;
@@ -94,14 +93,6 @@ public sealed class UiTidyTests : IDisposable
         Assert.EndsWith("フォルダー", shell.CountText);
         return Task.CompletedTask;
     });
-
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "MediaShelf.slnx")))
-            dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("リポジトリが見つかりません");
-    }
 
     private sealed class NullOpener : IFileOpener
     {

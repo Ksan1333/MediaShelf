@@ -1,11 +1,8 @@
 using System.ComponentModel;
-using System.Diagnostics;
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Collect.Ui;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
@@ -86,7 +83,6 @@ public partial class ArtistsPage : UserControl
 
     readonly ShellViewModel shell;
     readonly Store store;
-    readonly DownloadService downloads;
     readonly Action<string> status;
     readonly Action<string> openUrl;
     readonly Action<string, string, string> bulk;
@@ -99,13 +95,12 @@ public partial class ArtistsPage : UserControl
 
     /// <param name="openUrl">URL を集めるの画面で開く（対応サイトはそのサイトの画面、ほかは「URL から保存」）。</param>
     /// <param name="bulk">サイトの画面の「全部保存」を呼ぶ（提供元・作者ページの URL・名前）。</param>
-    public ArtistsPage(ShellViewModel shell, Store store, DownloadService downloads, Action<string> status, Action<string> openUrl,
+    public ArtistsPage(ShellViewModel shell, Store store, Action<string> status, Action<string> openUrl,
         Action<string, string, string> bulk, CreatorAutoFill avatars, SiteIconLoader siteIcons, CreatorWorksMover mover)
     {
         InitializeComponent();
         this.shell = shell;
         this.store = store;
-        this.downloads = downloads;
         this.status = status;
         this.openUrl = openUrl;
         this.bulk = bulk;
@@ -1042,9 +1037,6 @@ public partial class ArtistsPage : UserControl
 
     /// <summary>並べている作品すべて（まだ欄に出していないものも。テスト用）。</summary>
     public IReadOnlyList<WorkRow> MediaWorks => mediaWorksAll;
-
-    /// <summary>欄に出している作品の数（テスト用）。</summary>
-    public int MediaWorksShownCount => mediaWorksShown.Count;
 
     /// <summary>次の分を欄に足す。テストからも呼ぶ。</summary>
     public void ShowMoreMediaWorks()

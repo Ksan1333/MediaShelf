@@ -1003,12 +1003,6 @@ public static class SnapshotScenario
         task.GetAwaiter().GetResult();
     }
 
-    /// <summary>すぐ終わる（画面を開くだけの）コマンドを、ほかの確認画面と同じく Task として扱う。</summary>
-    private static Task Run(System.Windows.Input.ICommand command, object? parameter = null)
-    {
-        command.Execute(parameter);
-        return Task.CompletedTask;
-    }
 
     /// <summary>メディアの設定（設定の行で開くのと同じ中身）を、描くために窓に入れる。</summary>
     private static Task ShowMediaEditor(ShellViewModel shell, SnapshotDialogs dialogs, MediaRow row)

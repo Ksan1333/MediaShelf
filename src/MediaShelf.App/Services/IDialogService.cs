@@ -1,5 +1,4 @@
 ﻿using System.Windows;
-using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using MediaShelf.Core.Catalog;
 using Microsoft.Win32;

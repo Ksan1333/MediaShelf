@@ -1,5 +1,4 @@
 using CommunityToolkit.Mvvm.Input;
-using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Platform;
 
 namespace MediaShelf.App.ViewModels;
@@ -64,7 +63,4 @@ public sealed partial class ShellViewModel
 
     /// <summary>この項目が見える位置まで一覧をスクロールしてほしい（画面の側が受ける）。</summary>
     public event Action<GalleryItem>? RevealItemRequested;
-
-    /// <summary>受信箱のフォルダーがあるか（受信箱の画面の説明に使う）。</summary>
-    public bool HasInboxFolders => _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox);
 }

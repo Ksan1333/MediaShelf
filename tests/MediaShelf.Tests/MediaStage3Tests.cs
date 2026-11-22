@@ -37,8 +37,6 @@ public sealed class MediaStage3Tests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    private string RootId => _library.GetRoots().Single().Root.Id;
-
     private void Write(string relative, byte[]? bytes = null)
     {
         var path = Path.Combine(_rootPath, relative);

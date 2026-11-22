@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.IO;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Organizing;

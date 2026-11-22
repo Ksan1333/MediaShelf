@@ -104,7 +104,6 @@ internal static partial class LibMpv
     public static partial nint mpv_wait_event(nint handle, double timeout);
 
     public const int ErrorLoadingFailed = -13;
-    public const int ErrorUnsupported = -18;
     public const int ErrorGeneric = -20;
 
     /// <summary>include/mpv/stream_cb.h の mpv_stream_cb_info。関数は mpv の読み込みのスレッドから呼ばれる。</summary>

@@ -36,12 +36,6 @@ public static partial class Sources
         _ => source,
     };
 
-    /// <summary>
-    /// 確定時に保存ジョブを自動実行してよいか。一覧の巡回や一括の自動保存は行わず、
-    /// 保存は利用者がサイト上の「保存」ボタンを押した作品だけを1件ずつ処理する。
-    /// </summary>
-    public static bool IsAutoSaveEnabled(string source) => false;
-
     public static string? Normalize(string? value) => value?.Trim().ToLowerInvariant() switch
     {
         "rule34video" or "rule34video.com" => Rule34Video,

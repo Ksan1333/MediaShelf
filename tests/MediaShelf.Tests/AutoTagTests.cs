@@ -1,5 +1,4 @@
 using System.IO;
-using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;

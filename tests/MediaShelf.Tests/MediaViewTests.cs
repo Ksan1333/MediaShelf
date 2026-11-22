@@ -1,5 +1,4 @@
 using System.IO;
-using System.Windows.Controls;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;

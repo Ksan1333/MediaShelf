@@ -119,8 +119,6 @@ public sealed class InlineVideo : UserControl
         Unloaded += (_, _) => Stop();
     }
 
-    public bool IsPlaying => _playing;
-
     private void Load()
     {
         Stop();

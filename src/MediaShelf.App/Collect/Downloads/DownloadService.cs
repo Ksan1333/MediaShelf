@@ -88,8 +88,6 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         ProgressChanged?.Invoke(job.Source, job.Id);
     }
 
-    public int ActiveCount => Jobs.Count(j => j.IsActive);
-
     public void Attach(CoreWebView2Environment env, IntPtr hwnd)
     {
         // アプリを閉じたら外の道具も止める（App がないとき・ほかのスレッドの App のとき（テスト）は付けない。集めるの画面も同じものを付けている）

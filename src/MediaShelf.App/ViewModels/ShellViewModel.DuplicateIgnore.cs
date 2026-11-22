@@ -175,8 +175,6 @@ public partial class ShellViewModel
         SaveSettings();
     }
 
-    public int DuplicateIgnoredCount => _duplicateIgnoredRows.Count;
-
     /// <summary>探したときの並びで、組を入れる場所（_duplicateRows の中）。</summary>
     private int DuplicateRowPosition(DuplicateGroupRow group)
     {

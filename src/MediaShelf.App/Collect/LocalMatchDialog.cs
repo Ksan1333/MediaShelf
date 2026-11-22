@@ -1,4 +1,3 @@
-using MediaShelf.Collecting;
 using System.Windows;
 using System.Windows.Controls;
 

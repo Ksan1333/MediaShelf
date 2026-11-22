@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-using System.Linq;
 using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;

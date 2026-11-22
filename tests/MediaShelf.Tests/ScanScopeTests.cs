@@ -5,7 +5,6 @@ using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
-using MediaShelf.Reading;
 using MediaShelf.Scanning;
 
 namespace MediaShelf.Tests;

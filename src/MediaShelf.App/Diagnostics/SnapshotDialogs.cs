@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using MediaShelf.App.Services;
-using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using MediaShelf.Core.Catalog;
 

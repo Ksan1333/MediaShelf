@@ -595,12 +595,5 @@ public sealed partial class ShellViewModel
             await RereadFolderAsync();
     }
 
-    /// <summary>右クリックの先頭に出す、フォルダー画面の操作の相手。</summary>
-    public string DiskTargetText => DiskTargets(SelectedItem as WorkRow) switch
-    {
-        [var single] => single.Title,
-        var targets => $"{targets.Count:N0} 個の項目を選択中",
-    };
-
     public bool IsDiskSingle => DiskTargets(SelectedItem as WorkRow).Count == 1;
 }

@@ -1,5 +1,4 @@
 using System.Net;
-using MediaShelf.Collecting;
 
 namespace MediaShelf.Collecting.Tests;
 

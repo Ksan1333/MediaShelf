@@ -233,16 +233,6 @@ public sealed record TagInfo(string Id, string Name, int Count, IReadOnlyList<st
 /// </summary>
 public sealed record TagOriginCounts(IReadOnlyDictionary<string, int> Auto, IReadOnlyDictionary<string, int> Ai)
 {
-    /// <summary>
-    /// タグ別に出すタグか: AI が足した作品があるか、自分で付けた作品があるか（付いている数が自動・AI の数より多い）。
-    /// 作品のない、統合した別名だけのタグ（自分で統合したもの）も出す。
-    /// 自動で付けたあと手で外した作品も自動の数に入っているので、ごくまれに自分で付けたタグを数え落とすことがある（作品ごとに見分けると 50 秒かかるので、数で見分ける）。
-    /// </summary>
-    public bool IsChosen(string key, int count, bool hasAliases) =>
-        Ai.ContainsKey(key)
-        || count - Auto.GetValueOrDefault(key) - Ai.GetValueOrDefault(key) > 0
-        || (count == 0 && hasAliases);
-
     /// <summary>AI が足した作品があるタグ（タグ別の「AI タグ」。2026-11-13）。</summary>
     public bool IsAi(string key) => Ai.ContainsKey(key);
 

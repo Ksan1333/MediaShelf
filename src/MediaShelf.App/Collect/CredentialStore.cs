@@ -1,4 +1,3 @@
-using MediaShelf.Collecting;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using FILETIME = System.Runtime.InteropServices.ComTypes.FILETIME;

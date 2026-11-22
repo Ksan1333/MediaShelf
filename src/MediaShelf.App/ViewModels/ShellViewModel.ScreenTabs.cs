@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using MediaShelf.App.Services;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -199,19 +198,6 @@ public sealed partial class ShellViewModel
         _activeTab.Glyph = host.Glyph;
         _activeTab.TileKey = host;
         _activeTab.Path = path;
-    }
-
-    /// <summary>今のタブでないタブの名前（項目の名前とグループ・フォルダーの名前だけ。開くと正しい名前にする）。</summary>
-    private static void DescribeTab(ScreenTab tab, NavItem? nav)
-    {
-        var label = nav?.Label ?? "ホーム";
-        var last = tab.OpenGroup is { Length: > 0 } group ? group
-            : tab.Location.RootId is not null && tab.Location.Path.Length > 0 ? System.IO.Path.GetFileName(tab.Location.Path)
-            : null;
-        tab.Title = last ?? label;
-        tab.Glyph = nav?.Glyph ?? "";
-        tab.TileKey = nav;
-        tab.Path = last is null ? label : $"{label} › {last}";
     }
 
     private void RefreshTabClose()

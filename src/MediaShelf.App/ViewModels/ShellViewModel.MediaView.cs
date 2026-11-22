@@ -82,9 +82,6 @@ public sealed partial class ShellViewModel
     /// <summary>右クリックの先頭に出す一文（メディアを開いているときだけ）。</summary>
     public string MediaViewNote => ViewNav?.Media is { } media ? $"表示は「{media.Name}」だけに覚えます" : "";
 
-    /// <summary>このメディアだけの表示（まだ変えていなければ null）。</summary>
-    public MediaViewSettings? MediaViewOf(string mediaId) => _mediaViews.GetValueOrDefault(mediaId);
-
     private MediaViewSettings CurrentView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);
 
     private void LoadMediaViews(ViewSettings view)

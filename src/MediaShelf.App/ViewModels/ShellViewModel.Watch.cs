@@ -1,6 +1,5 @@
 using System.IO;
 using MediaShelf.App.Services;
-using MediaShelf.Core.Catalog;
 using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;

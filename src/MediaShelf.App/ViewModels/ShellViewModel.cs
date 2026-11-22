@@ -12,7 +12,6 @@ using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Games;
 using MediaShelf.Playback;
-using MediaShelf.Scanning.Naming;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -211,7 +210,7 @@ public sealed partial class ShellViewModel : ObservableObject
         var groupingDefaults = view.ViewDefaultsVersion < ViewSettings.FolderGroupingDefaultsVersion && ApplyFolderGroupingDefaults();
         groupingDefaults |= view.ViewDefaultsVersion < ViewSettings.FolderTreeDefaultsVersion && ApplyFolderTreeDefaults(); // 2026-11-22: フォルダーの階層
         _autoTagsReady = true;
-        LoadAiTagSettings(view);
+        RefreshAiModelState(); // v0.61.0: 訳はアプリの Danbooru 対応表だけを使う（設定で書く訳の行は読まない）
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
         _titleRulesVersion = view.TitleRulesVersion;
         _scanScopeVersion = view.ScanScopeVersion;
