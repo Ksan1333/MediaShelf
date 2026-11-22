@@ -32,11 +32,32 @@ public sealed partial class Store
             Exec(c, "UPDATE creator SET checked_at=updated_at WHERE id NOT IN (SELECT creator_id FROM creator_tag WHERE tag='AI追加')");
         // DLsite のサークルのページを「Web」でなく DLsite のアカウント（RG12345）として扱うようにしたので、前に登録したものも直す
         MigrateDlsiteAccounts(c);
+        // hitomi.la の作者の URL を日本語の一覧にそろえる（2026-11-22 ユーザー希望「今の登録も書き換える」。1 回だけ）
+        if (Scalar(c, "SELECT value FROM meta WHERE key='hitomi_url_rule'") as string != "japanese")
+        {
+            MigrateHitomiUrls(c);
+            Exec(c, "INSERT INTO meta(key,value) VALUES('hitomi_url_rule','japanese') ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+        }
         // 作者のプロフィールのリンクの読み方を変えたので、前の読み方で調べた作者も調べ直す（2：X のプロフィールのリンクを全部足す）
         if (Scalar(c, "SELECT value FROM meta WHERE key='creator_links_rule'") as string != "2")
         {
             Exec(c, "UPDATE creator SET links_checked_at=NULL");
             Exec(c, "INSERT INTO meta(key,value) VALUES('creator_links_rule','2') ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+        }
+    }
+
+    /// <summary>登録した hitomi.la のアカウントの URL を「-japanese.html」にする（見分ける名前はそのまま）。</summary>
+    static void MigrateHitomiUrls(SqliteConnection c)
+    {
+        var rows = new List<(long Creator, string Account, string Url)>();
+        using (var cmd = Cmd(c, "SELECT creator_id, account_id, url FROM creator_account WHERE source=$h", ("$h", Sources.Hitomi)))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) rows.Add((r.GetInt64(0), r.GetString(1), r.GetString(2)));
+        foreach (var (creator, account, url) in rows)
+        {
+            if (CreatorAccounts.Parse(url) is not { Source: Sources.Hitomi } a || a.Url == url) continue;
+            Exec(c, "UPDATE creator_account SET url=$u WHERE creator_id=$c AND source=$h AND account_id=$a",
+                ("$u", a.Url), ("$c", creator), ("$h", Sources.Hitomi), ("$a", account));
         }
     }
 

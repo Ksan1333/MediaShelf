@@ -323,6 +323,16 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
         }
         var paw = await LoadPawchiveAsync();
         if (paw != null) found.AddRange(paw.Find(c.Name, c.Accounts.Concat(found)));
+        // hitomi.la・Rule34Video を名前で検索し、検索結果の 1 ページ目に名前が同じ作者のページがあれば足す（2026-11-22 ユーザー希望）。
+        // 見つけたアカウントの名前も探す名前に入れるので、X のユーザー名などで見つかったものから、もう一方のサイトも探せる
+        var known = c with { Accounts = [.. c.Accounts, .. found] };
+        foreach (var page in CreatorSiteSearch.PagesFor(known))
+        {
+            if (found.Exists(f => f.Source == page.Source)) continue; // 先の名前で見つかった
+            var matched = CreatorSiteSearch.Match(page.Source, await downloads.ReadSearchResultLinksAsync(page.Url, CancellationToken.None), page.Term);
+            found.AddRange(matched);
+            downloads.Log($"作者「{c.Name}」を {CreatorAccounts.SiteName(page.Source)} で「{page.Term}」と探した → {(matched.Count == 0 ? "なし" : string.Join("・", matched.Select(m => m.Url)))}");
+        }
         var added = store.AddFoundCreatorAccounts(c.Id, found);
         if (added.Count > 0)
         {

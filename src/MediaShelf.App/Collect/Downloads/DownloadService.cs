@@ -2094,6 +2094,57 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         return new(avatar, links);
     }
 
+    /// <summary>同じサイトの中のリンクを全部返す（検索結果のページを読む）。</summary>
+    const string SameSiteLinksScript = """
+        (() => [...new Set([...document.querySelectorAll('a[href]')].map(a => a.href).filter(h => h.startsWith(location.origin)))])()
+        """;
+
+    /// <summary>
+    /// 検索結果のページ（1 ページ目だけ。次のページへは送らない）を見えないブラウザで開き、ページの中の同じサイトへのリンクを返す
+    /// （2026-11-22: 作者を足したときに hitomi.la・Rule34Video で探す。hitomi.la の検索結果はページのスクリプトが描くので、作者のページへのリンクが出るまで待つ）。
+    /// </summary>
+    public async Task<List<string>> ReadSearchResultLinksAsync(string searchUrl, CancellationToken ct)
+    {
+        var links = new List<string>();
+        if (environment is null) return links;
+        var controller = await environment.CreateCoreWebView2ControllerAsync(hostWindow);
+        try
+        {
+            controller.IsVisible = true;
+            controller.Bounds = new System.Drawing.Rectangle(-4000, -4000, 1280, 900);
+            var core = controller.CoreWebView2;
+            core.IsMuted = true;
+            core.Settings.AreDefaultScriptDialogsEnabled = false;
+            core.NewWindowRequested += (_, a) => a.Handled = true;
+            ExternalLaunch.BlockAll(core);
+            core.DownloadStarting += (_, a) => a.Cancel = true;
+            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, searchUrl)) a.Cancel = true; };
+            core.FrameNavigationStarting += (_, a) => { if (!StreamCapture.IsSameSite(a.Uri, searchUrl) && !a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) a.Cancel = true; };
+            await NavigateAsync(core, searchUrl, ct);
+            var stable = 0;
+            for (var i = 0; i < 10; i++)
+            {
+                await Task.Delay(1000, ct);
+                var now = JsonSerializer.Deserialize<List<string>>(await core.ExecuteScriptAsync(SameSiteLinksScript)) ?? [];
+                var users = now.Count(l => CreatorAccounts.Parse(l) is { Source: Sources.Hitomi or Sources.Rule34Video });
+                // 作者のページへのリンクが出て、2 秒続けて数が変わらなくなったら読み終わり
+                stable = users > 0 && now.Count == links.Count ? stable + 1 : 0;
+                links = now;
+                if (stable >= 2) break;
+            }
+            Log($"検索 {Short(searchUrl)} → リンク {links.Count}件");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or JsonException or System.Runtime.InteropServices.COMException)
+        {
+            Log($"検索 {Short(searchUrl)} 失敗：{ex.GetType().Name} {ex.Message}");
+        }
+        finally
+        {
+            controller.Close();
+        }
+        return links;
+    }
+
     /// <summary>「全部保存」で作品を集めている途中の仕事（ダウンロードの一覧の上に出す）。画面の側（UI のスレッド）で出し入れする。</summary>
     public System.Collections.ObjectModel.ObservableCollection<CollectTask> Collecting { get; } = [];
 

@@ -18,7 +18,7 @@ public class CreatorAccountTests
     [InlineData("https://rule34video.com/models/Some-Name/", Sources.Rule34Video, "models/some-name", "https://rule34video.com/models/some-name/")]
     [InlineData("https://rule34video.com/members/123", Sources.Rule34Video, "members/123", "https://rule34video.com/members/123/")]
     [InlineData("https://hitomi.la/artist/some%20name-japanese.html", Sources.Hitomi, "artist/some%20name", "https://hitomi.la/artist/some%20name-japanese.html")]
-    [InlineData("https://hitomi.la/group/a-b-all.html", Sources.Hitomi, "group/a-b", "https://hitomi.la/group/a-b-all.html")]
+    [InlineData("https://hitomi.la/group/a-b-all.html", Sources.Hitomi, "group/a-b", "https://hitomi.la/group/a-b-japanese.html")] // 2026-11-22: いつも日本語の一覧
     public void 対応サイトの作者ページを見分ける(string url, string source, string account, string? canonical)
     {
         var a = CreatorAccounts.Parse(url);

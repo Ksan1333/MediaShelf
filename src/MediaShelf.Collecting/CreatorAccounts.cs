@@ -26,6 +26,9 @@ public static partial class CreatorAccounts
         _ => Sources.DisplayName(source),
     };
 
+    /// <summary>hitomi.la の作家・サークルの日本語の作品の一覧（name は URL のままの名前。「some%20name」）。</summary>
+    public static string HitomiJapaneseUrl(string kind, string name) => $"https://hitomi.la/{kind}/{name}-japanese.html";
+
     /// <summary>成人向けのサイトか（そのサイトのアカウントから作者を登録するとき、R-18 を初めから選んでおく）。</summary>
     public static bool IsAdultSite(string source) => source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive or Fanza;
 
@@ -123,9 +126,10 @@ public static partial class CreatorAccounts
                 m = HitomiUser().Match(path);
                 if (m.Success)
                 {
-                    var (kind, name, lang) = (m.Groups[1].Value.ToLowerInvariant(), m.Groups[2].Value.ToLowerInvariant(), m.Groups[3].Value.ToLowerInvariant());
-                    // 見分けるのは名前だけ（言語が違っても同じ作者）。URL は登録したときの言語のまま開く
-                    return new(Sources.Hitomi, $"{kind}/{name}", $"https://hitomi.la/{kind}/{name}-{lang}.html");
+                    var (kind, name) = (m.Groups[1].Value.ToLowerInvariant(), m.Groups[2].Value.ToLowerInvariant());
+                    // 見分けるのは名前だけ（言語が違っても同じ作者）。URL はいつも日本語の一覧にする
+                    // （2026-11-22 ユーザー希望「日本語の URL にして（hitomi.la 限定）」。前は登録したときの言語のまま）
+                    return new(Sources.Hitomi, $"{kind}/{name}", HitomiJapaneseUrl(kind, name));
                 }
                 break;
         }
