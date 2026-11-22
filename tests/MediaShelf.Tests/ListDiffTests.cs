@@ -290,6 +290,38 @@ public sealed class ListDiffTests : IDisposable
         AssertSameAsRebuilt(shell, "評価を外した");
     }
 
+    /// <summary>詳細ペイン（2026-11-22）: 選んだ作品の情報を出し、評価を変えると出し直す。複数選択は件数、しまうと空。</summary>
+    [Fact]
+    public async Task DetailsPane_FollowsTheSelection()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
+        shell.GroupBy = GroupBy.None;
+        Assert.Null(shell.DetailsWork);
+
+        shell.DetailsPaneOn = true;
+        Assert.Null(shell.DetailsWork);
+        Assert.Contains("作品を選ぶ", shell.DetailsEmptyText);
+        var row = shell.Works[1];
+        shell.SelectedItem = row;
+        await shell.WhenDetailsLoaded();
+        Assert.Same(row, shell.DetailsWork);
+        Assert.Contains(shell.DetailsRows, r => r.Label == "ファイル名");
+        Assert.Contains(shell.DetailsRows, r => r.Label == "容量");
+
+        await shell.SetRatingCommand.ExecuteAsync("4");
+        Assert.Contains(shell.DetailsRows, r => r.Label == "年齢区分");
+        Assert.Equal("★★★★☆", shell.DetailsWork!.RatingText);
+
+        shell.SelectAllCommand.Execute(null);
+        Assert.Null(shell.DetailsWork);
+        Assert.Contains("件を選択中", shell.DetailsEmptyText);
+
+        shell.DetailsPaneOn = false;
+        Assert.Null(shell.DetailsWork);
+        Assert.Empty(shell.DetailsRows);
+    }
+
     [Fact]
     public async Task AgeRating_ChangesTheBlurOfTheSameRow()
     {

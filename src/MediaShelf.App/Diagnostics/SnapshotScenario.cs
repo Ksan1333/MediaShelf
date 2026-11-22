@@ -519,6 +519,13 @@ public static class SnapshotScenario
             }
             if (options.Dialog == "group-collapsed" && shell.Works.FirstOrDefault() is { } firstRow)
                 shell.ToggleGroupLabelCommand.Execute(firstRow.GroupLabel); // 2026-11-22: 最初の見出しを畳む（カードもリストも同じ状態）
+            if (options.Dialog == "details-pane")
+            {
+                // 2026-11-22: 詳細ペイン（評価・色ラベルの付いた見本を選ぶ）
+                shell.DetailsPaneOn = true;
+                shell.SelectedItem = shell.Works.FirstOrDefault(w => w.Work.Rating > 0) ?? shell.Works.FirstOrDefault();
+                Wait(shell.WhenDetailsLoaded());
+            }
             if (options.Dialog == "drop-target")
                 ShowDropTargetSample(shell); // 2026-11-20: フォルダー画面でファイルをドラッグして、フォルダーの上にあるとき
             if (options.Dialog is "external-drop" or "external-drop-move")

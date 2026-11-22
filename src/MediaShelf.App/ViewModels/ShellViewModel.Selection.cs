@@ -196,6 +196,7 @@ public sealed partial class ShellViewModel
         RenameCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged();
         PermanentDeleteCommand.NotifyCanExecuteChanged();
+        RefreshDetails(); // 2026-11-22: 詳細ペイン
     }
 
     /// <summary>再読み込みのあと、同じ作品を選び直す（最初の 1 件が起点）。</summary>

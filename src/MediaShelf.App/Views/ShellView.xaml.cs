@@ -406,6 +406,8 @@ public partial class ShellView : UserControl
             (ModifierKeys.None, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.DeleteCommand,
             (ModifierKeys.Shift, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.PermanentDeleteCommand,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
+            // 2026-11-22: 詳細ペイン（エクスプローラーと同じ Alt+Shift+P）
+            (ModifierKeys.Alt | ModifierKeys.Shift, Key.P) when shell.IsGalleryPage => shell.ToggleDetailsPaneCommand,
             // 2026-11-22: ★評価（Ctrl+1〜5、Ctrl+0 で外す）
             (ModifierKeys.Control, >= Key.D0 and <= Key.D5 or >= Key.NumPad0 and <= Key.NumPad5) when !typing && !folder && shell.SelectedWork is not null
                 => new ParameterCommand(shell.SetRatingCommand, ((key >= Key.NumPad0 ? key - Key.NumPad0 : key - Key.D0)).ToString(System.Globalization.CultureInfo.InvariantCulture)),

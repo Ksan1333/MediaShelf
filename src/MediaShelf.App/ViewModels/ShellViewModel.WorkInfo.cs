@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
@@ -105,12 +106,15 @@ public sealed partial class ShellViewModel
     {
         // 2026-11-22: ライブラリの外のファイルは、AI で読んだ結果（ファイルの場所で残したもの）のタグと信頼率を出す
         var loose = IsLoose(row.Work) && row.Work.Unit == MediaShelf.Core.Model.WorkUnit.File;
+        // 2026-11-22 ユーザー希望「画像の情報（EXIF：カメラ・撮影日・大きさ）の表示」: 画像のファイルは EXIF も（大きさはページの行に出すので除く）
+        var image = row.Work.Unit == MediaShelf.Core.Model.WorkUnit.File && row.Kind == MediaShelf.Core.Model.MediaKind.Image;
+        var exif = image ? await Task.Run(() => ImageDetails.Read(fullPath).Where(r => r.Label != "画像の大きさ").ToList()) : [];
         var (stamp, scores, fileAi) = await Task.Run(() => (WorkInfo.ReadStamp(fullPath),
             loose ? null : _library.GetAiTagScores(row.Work.Id),
             loose ? _library.GetFileAiResults([row.Work.SourcePath]).GetValueOrDefault(row.Work.SourcePath) : null));
         if (load != _workInfoLoad)
             return;
-        WorkInfoRows = WorkInfo.Build(row, fullPath, stamp);
+        WorkInfoRows = [.. WorkInfo.Build(row, fullPath, stamp), .. exif];
         if (fileAi is not null && fileAi.Matches(row.Work.SizeBytes, row.Work.UpdatedAt))
         {
             WorkInfoTags = [.. fileAi.Tags.OrderByDescending(t => t.Score).Select(t => new WorkInfoTag(t.Name, t.Score))];

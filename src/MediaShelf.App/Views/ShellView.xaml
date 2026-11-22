@@ -1378,6 +1378,12 @@
                 <!-- v0.64.0 このメディアだけの表示。v0.65.0: メディアを開いているときは、変えるとそのメディアに覚える -->
                 <MenuItem Header="{Binding MediaViewNote}" IsEnabled="False"
                           Visibility="{Binding UsesMediaView, Converter={StaticResource BoolToVisibility}}" />
+                <!-- 2026-11-22: 詳細ペイン（選んだ作品の情報を右に出したまま） -->
+                <MenuItem Header="詳細ペイン" InputGestureText="Alt+Shift+P" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A0;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="表示" Visibility="{Binding BackgroundHasSizes, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" />
@@ -2699,6 +2705,88 @@
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
+                    </DockPanel>
+                </Border>
+                <!-- 2026-11-22 ユーザー希望「詳細ペイン（選んだ作品の情報とプレビューを右に出しっぱなし）」: エクスプローラーの詳細ウィンドウと同じく、
+                     選んだ作品の絵と情報（画像は EXIF も）を右に出したままにする。Alt+Shift+P・一覧の右クリックで出す・しまう。新着の整理の「大きく表示」中はそちら -->
+                <Border Grid.Column="1" Width="340" Margin="0,0,24,16" CornerRadius="16" Padding="16,12,16,16"
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding DetailsPaneOn}" Value="True" />
+                                        <Condition Binding="{Binding ShowDetailPane}" Value="False" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,4" Command="{Binding ToggleDetailsPaneCommand}"
+                                    ToolTip="詳細ペインをしまう（Alt+Shift+P）" FontFamily="{StaticResource IconFont}" Content="&#xE711;" AutomationProperties.Name="詳細ペインをしまう" />
+                            <TextBlock Text="詳細" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <Grid>
+                            <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="{Binding DetailsEmptyText}"
+                                       Visibility="{Binding HasNoDetailsWork, Converter={StaticResource BoolToVisibility}}" />
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"
+                                          Visibility="{Binding HasDetailsWork, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel>
+                                    <Grid Height="220" ClipToBounds="True" DataContext="{Binding DetailsWork}">
+                                        <Border CornerRadius="10" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
+                                            <TextBlock FontFamily="{StaticResource IconFont}" FontSize="56" Opacity="0.85"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
+                                                       Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
+                                        </Border>
+                                        <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality">
+                                            <Image.Style>
+                                                <Style TargetType="Image">
+                                                    <Setter Property="Effect">
+                                                        <Setter.Value>
+                                                            <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsBlurred}" Value="False">
+                                                            <Setter Property="Effect" Value="{x:Null}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Image.Style>
+                                        </Image>
+                                    </Grid>
+                                    <TextBlock Margin="0,12,0,0" Text="{Binding DetailsWork.Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,6,0,10">
+                                        <TextBlock Text="{Binding DetailsWork.RatingText}" Foreground="{StaticResource FavoriteBrush}" Margin="0,0,8,0"
+                                                   Style="{StaticResource CollapseWhenEmpty}" />
+                                        <Ellipse Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,4,0"
+                                                 Fill="{Binding DetailsWork.ColorLabel, Converter={x:Static views:ColorLabelVisuals.Brush}}"
+                                                 Visibility="{Binding DetailsWork.HasColorLabel, Converter={StaticResource BoolToVisibility}}" />
+                                        <TextBlock Text="{Binding DetailsWork.ColorLabelText}" Foreground="{StaticResource MutedBrush}" Style="{StaticResource CollapseWhenEmpty}" />
+                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding DetailsRows}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type vm:InfoRow}">
+                                                <StackPanel Margin="0,0,0,8">
+                                                    <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{StaticResource MutedBrush}" />
+                                                    <TextBlock Margin="0,1,0,0" Text="{Binding Value}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <StackPanel Visibility="{Binding Visibility, ElementName=DetailsTags}">
+                                        <TextBlock Text="タグ" FontSize="13" Foreground="{StaticResource MutedBrush}" />
+                                    </StackPanel>
+                                    <TextBlock x:Name="DetailsTags" Margin="0,1,0,0" Text="{Binding DetailsWork.TagsText}" TextWrapping="Wrap" Style="{StaticResource CollapseWhenEmpty}" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
                     </DockPanel>
                 </Border>
                 <!-- カード表示（行単位で仮想化） -->

@@ -194,6 +194,7 @@ public sealed partial class ShellViewModel : ObservableObject
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         SplitRatio = ClampSplitRatio(view.SplitRatio);
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
+        DetailsPaneOn = view.ShowDetailsPane; // 2026-11-22: 詳細ペイン
         AutoNextWork = view.AutoNextWork;
         AutoTagging = view.AutoTags;
         AiTagWhenRegistered = view.AiTagWhenRegistered;
@@ -481,7 +482,8 @@ public sealed partial class ShellViewModel : ObservableObject
             RecycleJournalChecked: _recycleJournalChecked,
             ShowAgeBadges: ShowAgeBadges,
             SplitWithGallery: SplitWithGallery,
-            SplitRatio: SplitRatio));
+            SplitRatio: SplitRatio,
+            ShowDetailsPane: DetailsPaneOn));
     }
 
     // ---- 並べ替え（§5.3） ----
