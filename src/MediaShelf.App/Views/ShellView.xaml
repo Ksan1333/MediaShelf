@@ -422,6 +422,14 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 2026-11-23 ユーザー希望「ファンのグループを右クリックして削除できるようにしたい（アーティストごととか）」: 中の作品をまとめてごみ箱へ（Ctrl+Z で戻せる） -->
+                <Separator />
+                <MenuItem Header="ごみ箱へ"
+                          Command="{Binding PlacementTarget.Tag.DeleteSelectedGroupsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
+                    </MenuItem.Icon>
+                </MenuItem>
             </ContextMenu>
 
             <!-- ビューア・マンガ・動画の右クリック（v0.72.0。2026-11-05 ユーザー希望「右クリックメニューをギャラリーのとこでも」）。
@@ -1383,6 +1391,17 @@
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
                                       Command="{Binding Data.ToggleGroupCommand, Source={StaticResource Shell}}" />
                     </Border.InputBindings>
+                    <!-- 2026-11-23 ユーザー希望「ファンのグループを右クリックして削除できるようにしたい（アーティストごととか）」: 見出しの下の作品をまとめてごみ箱へ -->
+                    <Border.ContextMenu>
+                        <ContextMenu Style="{StaticResource DarkContextMenu}">
+                            <MenuItem Header="{Binding Converter={x:Static views:GroupHeaderMenu.DeleteText}}" CommandParameter="{Binding}"
+                                      Command="{Binding Data.DeleteHeaderGroupCommand, Source={StaticResource Shell}}">
+                                <MenuItem.Icon>
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
+                                </MenuItem.Icon>
+                            </MenuItem>
+                        </ContextMenu>
+                    </Border.ContextMenu>
                     <DockPanel>
                         <TextBlock x:Name="Chevron" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="11" Width="20"
                                    Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />

@@ -1,3 +1,4 @@
+using MediaShelf.Organizing;
 using System.IO;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
@@ -21,7 +22,8 @@ public sealed class FanSiteTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
-        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()),
+            new FakeRecycleBin { Holding = _temp.Combine("recycle-bin") }, new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
         _rootPath = _temp.Combine("E", "Library");
         _volumes.Set("vol-e", _temp.Combine("E"));
     }
@@ -119,6 +121,62 @@ public sealed class FanSiteTests : IDisposable
         Assert.Equal(3, shell.Works.Count);
         Assert.Equal(new[] { "架空の作家A", "架空の作家B", AutoGrouping.NoAuthorFolderLabel }.Order(StringComparer.Ordinal),
             shell.Rows.OfType<GroupHeaderRow>().Select(h => h.Label).Order(StringComparer.Ordinal));
+    });
+
+    /// <summary>
+    /// 2026-11-23 ユーザー希望「ファンのグループを右クリックして削除できるようにしたい（アーティストごととか）」: 作者の見出しの右クリックの「ごみ箱へ」で、
+    /// その作者の投稿をまとめてごみ箱へ移し、空になった作者のフォルダーも消す。ほかの作者はそのまま。Ctrl+Z で戻せる。
+    /// </summary>
+    [Fact]
+    public void InboxFan_DeletesAnAuthorGroup_AndCanBeUndone() => UiThread.Run(async () =>
+    {
+        for (var i = 0; i < 2; i++)
+            Write($@"fan\@tmp\架空の作家A\20251109-架空の投稿_{i}.jpg");
+        for (var i = 0; i < 2; i++)
+            Write($@"fan\@tmp\架空の作家A\20251110-架空の次の投稿_{i}.jpg");
+        Write(@"fan\@tmp\架空の作家B\20251108-架空の別の投稿_0.png");
+        Write(@"fan\@tmp\架空の作家B\20251108-架空の別の投稿_1.png");
+        Directory.CreateDirectory(_rootPath);
+        _library.AddRoot(_rootPath);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell();
+        var fan = Fan;
+        Assert.True(await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [new MediaFolder(RootId, "fan")], null)));
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == fan.Name));
+        var header = shell.Rows.OfType<GroupHeaderRow>().Single(h => h.Label == "架空の作家A");
+        Assert.Equal("「架空の作家A」の 2 件をごみ箱へ", ShellViewModel.GroupDeleteText(header));
+
+        await shell.DeleteHeaderGroupCommand.ExecuteAsync(header);
+
+        Assert.False(Directory.Exists(Path.Combine(_rootPath, @"fan\@tmp\架空の作家A"))); // 空になった作者のフォルダーも消す
+        Assert.True(Directory.Exists(Path.Combine(_rootPath, @"fan\@tmp"))); // @tmp は残す
+        Assert.Equal(["架空の作家B"], shell.Rows.OfType<GroupHeaderRow>().Select(h => h.Label));
+        Assert.True(shell.CanUndo);
+
+        await shell.UndoCommand.ExecuteAsync(null);
+
+        Assert.True(File.Exists(Path.Combine(_rootPath, @"fan\@tmp\架空の作家A\20251109-架空の投稿_0.jpg")));
+        Assert.Contains(shell.Rows.OfType<GroupHeaderRow>(), h => h.Label == "架空の作家A");
+    });
+
+    /// <summary>ファンサイトの作者のフォルダーのカード（グループのカード）の右クリックの「ごみ箱へ」で、その作者の投稿をまとめて消す。</summary>
+    [Fact]
+    public void FanMedia_DeletesAnAuthorCard() => UiThread.Run(async () =>
+    {
+        Library();
+        var shell = Shell();
+        var fan = Fan;
+        Assert.True(await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [new MediaFolder(RootId, "fan")], null)));
+        shell.SelectedNav = shell.NavItems.Single(n => n.Media?.Id == fan.Id);
+        var card = shell.Items.OfType<GroupCard>().Single(c => c.Label == "別の架空の作家");
+        shell.ContextSelectCommand.Execute(card);
+
+        await shell.DeleteSelectedGroupsCommand.ExecuteAsync(null);
+
+        Assert.False(Directory.Exists(Path.Combine(_rootPath, @"fan\別の架空の作家")));
+        Assert.True(Directory.Exists(Path.Combine(_rootPath, @"fan\架空の作家")));
+        Assert.DoesNotContain(shell.Items.OfType<GroupCard>(), c => c.Label == "別の架空の作家");
     });
 
     [Theory]
