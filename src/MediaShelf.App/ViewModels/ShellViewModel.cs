@@ -206,6 +206,7 @@ public sealed partial class ShellViewModel : ObservableObject
             LoadTileColors(view); // v1.12.0: ライブラリのアイコンの色（設定ファイルのない画面＝テストでは、共通の色の表に触らない）
         var legacyLibraryItems = LoadMedia(view);
         var groupingDefaults = view.ViewDefaultsVersion < ViewSettings.FolderGroupingDefaultsVersion && ApplyFolderGroupingDefaults();
+        groupingDefaults |= view.ViewDefaultsVersion < ViewSettings.FolderTreeDefaultsVersion && ApplyFolderTreeDefaults(); // 2026-11-22: フォルダーの階層
         _autoTagsReady = true;
         LoadAiTagSettings(view);
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
@@ -335,6 +336,7 @@ public sealed partial class ShellViewModel : ObservableObject
         GroupBy.Kind => "種類",
         GroupBy.Folder => "フォルダー",
         GroupBy.TopFolder => "いちばん上のフォルダー",
+        GroupBy.Tree => "フォルダーの階層",
         _ => "なし",
     };
 
@@ -699,6 +701,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public string CountText => IsFolderMode && _diskPending && Items.Count == 0 ? "" // 2026-11-20 フリーズ対策 #3: 読み終わるまで「0 ファイル」と出さない
         : (IsFolderMode && _folders.Count > 0
         ? Works.Count == 0 ? $"{_folders.Count:N0} フォルダー" : $"{_folders.Count:N0} フォルダー・{Works.Count:N0} ファイル" // v0.78.0: 作品がない階層では「0 件」を出さない
+        : IsTreeView ? TreeCountText() // 2026-11-22: フォルダーの階層は「N フォルダー・M 件（全 K 件）」
         : IsInGroup ? $"{OpenGroupLabel}: {Items.Count:N0} 件（全 {Works.Count:N0} 件）"
         : Items.Count > 0 && Items[0] is GroupCard ? $"{Items.Count:N0} グループ・{Works.Count:N0} 件"
         : IsFolderMode ? $"{Works.Count:N0} ファイル"
@@ -809,7 +812,19 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnColumnCountChanged(int value) => BuildRows();
 
-    private bool IsGrouped => GroupBy != GroupBy.None && !IsFolderMode && !IsTagJump && !IsAuthorView && !IsTagView; // タグの画面は平らに並べる
+    private bool IsGrouped => ListGroupBy != GroupBy.None && !IsFolderMode && !IsTagJump && !IsAuthorView && !IsTagView; // タグの画面は平らに並べる
+
+    /// <summary>
+    /// 一覧を分ける基準。2026-11-22: 新着の整理のメディアのカードの中はフォルダーの階層にせず、新着の整理で選んだ分け方と見せ方
+    /// （共通の表示。分け方もフォルダーの階層ならおまかせ）でまとめる（メディアの既定をフォルダーの階層にする前と同じ）。
+    /// </summary>
+    private GroupBy ListGroupBy => !IsInboxTree ? GroupBy : _commonView.GroupBy is GroupBy.Tree ? GroupBy.Auto : _commonView.GroupBy;
+
+    /// <summary>一覧の見せ方（新着の整理のメディアのカードの中でフォルダーの階層の代わりに共通の表示を使うときは、その見せ方。ListGroupBy）。</summary>
+    private GroupDisplay ListGroupDisplay => IsInboxTree ? _commonView.GroupDisplay : GroupDisplay;
+
+    /// <summary>新着の整理で、メディアの表示がフォルダーの階層（共通の表示の分け方・見せ方を使う）。</summary>
+    private bool IsInboxTree => GroupBy == GroupBy.Tree && IsInboxPage;
 
     /// <summary>実際に使っているグループの基準（おまかせで種類が混ざっていれば Kind）。</summary>
     private GroupBy _effectiveGroupBy;
@@ -1003,30 +1018,40 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         // おまかせ:種類が混ざっていれば種類で、1 つの種類ならシリーズ・親フォルダー・ゲームの種類でまとめる
         // v1.15.0（2026-11-11 ユーザー希望「アーティスト名ごとにグループ分けして、その中に作品を出したい」）: ファンサイトのおまかせは作家（対象フォルダーのすぐ下のフォルダー）ごと
-        _effectiveGroupBy = GroupBy == GroupBy.Auto && IsFanMedia ? GroupBy.TopFolder
-            : GroupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind : GroupBy;
+        var groupBy = ListGroupBy; // 2026-11-22: 新着の整理ではフォルダーの階層を使わない
+        _effectiveGroupBy = groupBy == GroupBy.Auto && IsFanMedia ? GroupBy.TopFolder
+            : groupBy == GroupBy.Auto && AutoGrouping.IsMixed(_filtered) ? GroupBy.Kind
+            // 2026-11-22 フォルダーの階層: 見出しで分けるときは、いちばん上からのフォルダーの道筋の見出し
+            : groupBy == GroupBy.Tree && !IsGrouped ? GroupBy.None
+            : groupBy;
+        var treeFolders = _effectiveGroupBy == GroupBy.Tree && ListGroupDisplay == GroupDisplay.Folders;
+        MediaShelf.Core.Model.MediaDefinition? media = null;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
             AutoGrouping.Assign(_filtered);
 
         else
         {
-            var media = _effectiveGroupBy == GroupBy.TopFolder ? CurrentMedia : null; // 作品ごとに探さない（2026-11-20 フリーズ対策 #2）
+            media = _effectiveGroupBy is GroupBy.TopFolder or GroupBy.Tree ? CurrentMedia : null; // 作品ごとに探さない（2026-11-20 フリーズ対策 #2）
             foreach (var row in _filtered)
                 row.GroupLabel = _effectiveGroupBy switch
                 {
                     GroupBy.Kind => row.KindLabel,
                     GroupBy.Folder => row.LocationLabel,
                     GroupBy.TopFolder => TopFolderLabel(row, media),
+                    GroupBy.Tree => treeFolders ? TreePlaceOf(row, media).Folder : TreeHeading(row, media), // 作品の入っているフォルダー
                     _ => "",
                 };
         }
         Works = IsFolderMode ? _filtered.ToList() : _effectiveGroupBy switch
         {
             GroupBy.None => _filtered.ToList(),
+            GroupBy.Tree when treeFolders => _filtered.ToList(),
             GroupBy.Kind => _filtered.OrderBy(r => Array.IndexOf(KindOrder, r.Kind)).ToList(),
             _ => GroupInOrder(_filtered),
         };
-        if (IsGrouped && GroupDisplay == GroupDisplay.Folders)
+        if (IsGrouped && treeFolders)
+            Items = BuildTreeItems(media); // 2026-11-22: 今のフォルダーのすぐ下のフォルダーのカードと、じかに入っている作品
+        else if (IsGrouped && ListGroupDisplay == GroupDisplay.Folders)
         {
             // v0.58.0 フォルダーにまとめる: グループを 1 枚のカードにし、ダブルクリックで中に入る
             if (_openGroup is not null && Works.Any(r => r.GroupLabel == _openGroup))
@@ -1055,6 +1080,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(OpenGroupLabel));
         OnPropertyChanged(nameof(GroupCrumbText));
         OnPropertyChanged(nameof(GroupCrumbs));
+        OnPropertyChanged(nameof(GroupBackToolTip));
         OnPropertyChanged(nameof(CountText));
         UpdateTabTitle(); // v0.71.0: グループに入る・出る
     }
@@ -1417,7 +1443,7 @@ public sealed partial class ShellViewModel : ObservableObject
         else if (item is GroupCard { MediaId: { } mediaId })
             OpenMediaCard(mediaId); // v0.69.0: 「すべて」のメディアのカード
         else if (item is GroupCard card)
-            OpenGroup(card.Label);
+            OpenGroup(card.GroupKey); // 2026-11-22: フォルダーの階層のカードはフォルダー（同じ名前のフォルダーがあっても見分ける）
         else if (item is WorkRow disk && IsFolderMode && IsLoose(disk.Work))
             await OpenDiskFileAsync(disk); // 2026-11-13: フォルダー画面のファイル
         else if (item is WorkRow row)
@@ -1691,6 +1717,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (!TryResolvePath(ref row, out _))
             return;
+        EnterTreeFolderOf(row); // 2026-11-22: フォルダーの階層で今のフォルダーにない作品なら、そのフォルダーに入る（ビューアの一覧もそのフォルダー）
         // ゲームは確認の画面・展開（右下のパネル）があるので出さない
         using var loading = row.Work.Kind == MediaKind.Game ? null : BeginLoading($"「{row.Title}」を開いています…");
         if (CanOpenInApp(row.Work) || await IsVideoPostWithPicturesAsync(row))

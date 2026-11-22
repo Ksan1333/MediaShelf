@@ -107,8 +107,9 @@ public sealed class FanSiteTests : IDisposable
         Assert.Equal(FolderFormats.FanPostsId, _library.GetFolderPolicies().Own(RootId, "fan")!.FormatId); // 投稿ごとの形式を自動で付ける
         shell.GroupBy = GroupBy.None; // 共通の表示はグループなし（実際の設定と同じ）
         shell.SelectedNav = shell.NavItems.Single(n => n.Media?.Id == fan.Id);
-        // まだ表示を変えていないファンサイトは、作者のフォルダーのカードで開き、入ると投稿の行（2026-11-11 ユーザー希望）
-        Assert.Equal((GroupBy.TopFolder, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        // まだ表示を変えていないファンサイトは、作者のフォルダーのカードで開き、入ると投稿の行（2026-11-11 ユーザー希望）。
+        // 2026-11-22 からはフォルダーの階層（いちばん上は作者のフォルダーのカード）
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
         Assert.Equal(["別の架空の作家", "架空の作家"], shell.Items.OfType<GroupCard>().Select(g => g.Label).Order(StringComparer.Ordinal));
         Assert.False(shell.IsPostView);
         shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(g => g.Label == "架空の作家"));

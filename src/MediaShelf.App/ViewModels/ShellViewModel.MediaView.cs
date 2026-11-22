@@ -53,6 +53,23 @@ public sealed partial class ShellViewModel
         return changed;
     }
 
+    /// <summary>
+    /// メディアのまとめ方を 1 回だけ「フォルダーの階層」にそろえる（設定ファイルの版が 4 より前のとき。2026-11-22 ユーザー希望
+    /// 「全てのメディア別をフォルダで分け入れるようにしてください。（エクスプローラーみたいな感じ」）。ゲーム・画像も含めたすべてのメディアで、
+    /// 覚えていた表示のまとめ方だけを変える（並べ替え・大きさなどほかの表示は変えない。まだ表示を変えていないメディアは、既定がフォルダーの階層）。
+    /// 右クリックの「グループで表示」で前のまとめ方に戻すと、そのメディアに覚える。そろえたら true。
+    /// </summary>
+    private bool ApplyFolderTreeDefaults()
+    {
+        var changed = false;
+        foreach (var id in _mediaViews.Keys.ToList())
+        {
+            _mediaViews[id] = _mediaViews[id] with { GroupBy = GroupBy.Tree, GroupDisplay = GroupDisplay.Folders };
+            changed = true;
+        }
+        return changed || _media.Count > 0;
+    }
+
     /// <summary>今の表示を覚えるメディア（メディア以外の項目なら null で、共通の表示を変える）。</summary>
     private string? _viewMediaId;
 
@@ -81,13 +98,18 @@ public sealed partial class ShellViewModel
             _cardSizes[key] = size;
     }
 
-    /// <summary>メディアの表示（覚えた表示、まだなければ共通の表示）。メディアでなければ共通の表示。</summary>
+    /// <summary>
+    /// メディアの表示（覚えた表示、まだなければ共通の表示をフォルダーの階層にしたもの）。メディアでなければ共通の表示。
+    /// 2026-11-22 ユーザー希望「全てのメディア別をフォルダで分け入れるようにしてください。（エクスプローラーみたいな感じ」: まだ表示を変えていないメディアは、
+    /// フォルダーの階層（対象フォルダーの中のフォルダーのカードに入っていく）で開く。
+    /// </summary>
     private MediaViewSettings ViewOfMedia(MediaShelf.Core.Model.MediaDefinition? media) =>
         media is not null && _mediaViews.TryGetValue(media.Id, out var own) ? own
+            : media is null ? _commonView
             // v1.15.0（2026-11-11 ユーザー希望「まず作者でフォルダが分かれてるからそれをフォルダとして表示して、開いたら作品ごとに表示」）:
-            // ファンサイトは、まだ表示を変えていなければ作者（対象フォルダーのすぐ下のフォルダー）のカードで開き、入ると投稿の行
-            : media?.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Fan ? _commonView with { GroupBy = GroupBy.TopFolder, GroupDisplay = GroupDisplay.Folders, SortBy = SortBy.Date, SortDescending = false } // 同日「並び順は日付順」
-            : _commonView;
+            // ファンサイトは、まだ表示を変えていなければ作者のフォルダーのカードで開き、入ると投稿の行（同日「並び順は日付順」）
+            : media.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Fan ? _commonView with { GroupBy = GroupBy.Tree, GroupDisplay = GroupDisplay.Folders, SortBy = SortBy.Date, SortDescending = false }
+            : _commonView with { GroupBy = GroupBy.Tree, GroupDisplay = GroupDisplay.Folders };
 
     /// <summary>
     /// 設定のメディアの画面で選んだ「一覧での分け方」を、そのメディアの表示に覚える（2026-11-12）。

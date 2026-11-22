@@ -116,7 +116,13 @@ public sealed class GalleryViewTests : IDisposable
         return groups;
     }
 
-    private static void Show(ShellViewModel shell, string nav) => shell.SelectedNav = shell.NavItems.Single(n => n.Label == nav);
+    /// <summary>メディアの画面を出し、おまかせの見出しで分ける（2026-11-22 からメディアの既定はフォルダーの階層なので、メディアの画面で選ぶ）。</summary>
+    private static void Show(ShellViewModel shell, string nav)
+    {
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == nav);
+        shell.GroupBy = GroupBy.Auto;
+        shell.GroupDisplay = GroupDisplay.Sections;
+    }
 
     [Fact]
     public void Auto_IsTheDefault_AndGroupsMixedKindsByKind()

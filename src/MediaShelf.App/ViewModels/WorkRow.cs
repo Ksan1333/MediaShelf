@@ -174,6 +174,8 @@ public enum GroupCrumbTarget
     Authors,
     /// <summary>タグ別のカードへ（Key のまとまり）。</summary>
     Tags,
+    /// <summary>フォルダーの階層のフォルダーへ（Key のフォルダー。null ならいちばん上。2026-11-22）。</summary>
+    TreeFolder,
 }
 
 /// <summary>グループの帯の 1 区切り（2026-11-14 ユーザー希望「パンくずリストの各地点をタップして戻れるように」）。</summary>
@@ -210,6 +212,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
         _tagKeys = null;
         _locationLabel = null;
         _topFolder = default;
+        _treePlace = default;
         OnPropertyChanged(string.Empty);
     }
 
@@ -232,6 +235,20 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     }
 
     internal void SetTopFolderLabel(object key, string label) => _topFolder = (key, label);
+
+    private (object? Key, string Folder, string Base) _treePlace;
+
+    /// <summary>
+    /// フォルダーの階層（2026-11-22）での、作品の入っているフォルダーと、いちばん上のフォルダー（メディアの対象フォルダー・ルート）を覚えていれば返す。
+    /// key は TryGetTopFolderLabel と同じく、今のメディアの対象フォルダーの一覧（違う key なら覚えていない扱い）。
+    /// </summary>
+    internal bool TryGetTreePlace(object key, out (string Folder, string Base) place)
+    {
+        place = (_treePlace.Folder, _treePlace.Base);
+        return ReferenceEquals(_treePlace.Key, key);
+    }
+
+    internal void SetTreePlace(object key, (string Folder, string Base) place) => _treePlace = (key, place.Folder, place.Base);
 
     public override string Title => Work.Title;
 
@@ -642,8 +659,17 @@ public sealed class GroupCard(string label, int count, long sizeBytes, MediaKind
     public NavItem? MediaNav { get; init; }
     /// <summary>メディアのカードの絵（メディアのアイコン。「その他」はフォルダー）。</summary>
     public string MediaGlyph => MediaNav?.Glyph ?? "\uE8B7";
+    /// <summary>
+    /// フォルダーの階層（2026-11-22）のフォルダーのカードなら、そのフォルダー（「ルートの Id|ルートからの相対パス」）。ほかのカードは null。
+    /// 名前（Label）は同じでも、違うフォルダーなら見分ける（入る・選び直すときはこちらを使う）。
+    /// </summary>
+    public string? FolderKey { get; init; }
+    public bool IsTreeFolder => FolderKey is not null;
+    /// <summary>カードを見分ける値（フォルダーの階層のカードはフォルダー、ほかは見出し）。</summary>
+    public string GroupKey => FolderKey ?? Label;
+    public long SizeBytes => sizeBytes;
     public override string Title => Label.Length > 0 ? Label : "（なし）";
-    public override string KindLabel => IsMediaCard ? "メディア" : "グループ"; // v0.69.0: 「すべて」のメディアのカードは「メディア」
+    public override string KindLabel => IsMediaCard ? "メディア" : IsTreeFolder ? "フォルダー" : "グループ"; // v0.69.0: 「すべて」のメディアのカードは「メディア」
     public override bool IsFolder => true;
     public override string SizeText => WorkRow.FormatSize(sizeBytes);
     public override string Reason => $"{Count:N0} 件";

@@ -306,10 +306,13 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// フォルダーにまとめて入っているときに、row のグループへ入り直す。
     /// おまかせのシリーズは移すと名前が変わり、読み直しでグループから出てしまうので、入っていたかどうか（wasInGroup）も渡せる。
+    /// 2026-11-22: フォルダーの階層では、今のフォルダーに並んでいなければ、その作品のフォルダーへ入る（いちばん上のフォルダーにいるときも）。
     /// </summary>
     private void EnterGroupOf(WorkRow row, bool wasInGroup = false)
     {
-        if ((_openGroup is not null || wasInGroup) && IsGrouped && GroupDisplay == GroupDisplay.Folders && _openGroup != row.GroupLabel)
+        if (IsTreeView)
+            EnterTreeFolderOf(row);
+        else if ((_openGroup is not null || wasInGroup) && IsGrouped && ListGroupDisplay == GroupDisplay.Folders && _openGroup != row.GroupLabel)
             OpenGroup(row.GroupLabel);
     }
 

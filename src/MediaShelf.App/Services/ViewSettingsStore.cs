@@ -10,8 +10,9 @@ public enum CardSize { Small, Medium, Large }
 
 /// <summary>一覧のグループ化の基準。Auto は「おまかせ」（シリーズ・親フォルダー・ゲームの種類。AutoGrouping）。</summary>
 /// <remarks>Root（登録したフォルダー）は v0.70.0 でなくした。古い設定ファイルを読めるように値だけ残し、読み込み時に Auto へ置き換える。
-/// TopFolder（v0.74.0）は「いちばん上のフォルダー」: メディアの対象フォルダーのすぐ下のフォルダー（作家・ジャンルのフォルダー）ごと。</remarks>
-public enum GroupBy { None, Kind, Folder, Root, Auto, TopFolder }
+/// TopFolder（v0.74.0）は「いちばん上のフォルダー」: メディアの対象フォルダーのすぐ下のフォルダー（作家・ジャンルのフォルダー）ごと。
+/// Tree（2026-11-22）は「フォルダーの階層」: エクスプローラーと同じく、フォルダーのカードに入っていく（メディアの既定。ShellViewModel.FolderTree）。</remarks>
+public enum GroupBy { None, Kind, Folder, Root, Auto, TopFolder, Tree }
 
 /// <summary>グループの見せ方（v0.58.0）: 見出しで分ける・フォルダーにまとめる（入って中を見る）。</summary>
 /// <remarks>Collapsed（見出しを畳んで並べる）は v0.70.0 でなくした。値だけ残し、読み込み時に Sections へ置き換える。</remarks>
@@ -103,11 +104,16 @@ public sealed record ViewSettings(
     /// 3: メディアのまとめ方を、作者などのフォルダーごと（いちばん上のフォルダー）にした版（2026-11-11 ユーザー希望
     /// 「音声メディアのまとめかたは 04_voice/作者^あああ みたいなフォルダごとにグループ化してほしい。…画像は一番下のフォルダで分けて」）。
     /// 2 までの設定ファイルは、ゲーム以外のメディアの表示を 1 回だけそろえる（画像はいちばん下のフォルダー）。
+    /// 4: メディアのまとめ方を「フォルダーの階層」（エクスプローラーのようにフォルダーに入っていく）にした版（2026-11-22 ユーザー希望
+    /// 「全てのメディア別をフォルダで分け入れるようにしてください。（エクスプローラーみたいな感じ」）。3 までの設定ファイルは、すべてのメディアの表示を 1 回だけそろえる。
     /// </summary>
-    public const int CurrentViewDefaultsVersion = 3;
+    public const int CurrentViewDefaultsVersion = 4;
 
     /// <summary>メディアのまとめ方をフォルダーごとにそろえた版。</summary>
     public const int FolderGroupingDefaultsVersion = 3;
+
+    /// <summary>メディアのまとめ方を「フォルダーの階層」にそろえた版。</summary>
+    public const int FolderTreeDefaultsVersion = 4;
 
     /// <summary>
     /// 1: 単クリックの小さいビューアの既定を切にした版（v1.9.0。2026-11-09 ユーザー「邪魔な気もする」「試してほしい」）。

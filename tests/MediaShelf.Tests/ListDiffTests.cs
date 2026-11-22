@@ -148,6 +148,8 @@ public sealed class ListDiffTests : IDisposable
     {
         var shell = Shell();
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
+        shell.GroupBy = GroupBy.Auto; // 見出しで分けた一覧（2026-11-22 からメディアの既定はフォルダーの階層なので、メディアの画面で選ぶ）
+        shell.GroupDisplay = GroupDisplay.Sections;
         var items = shell.Items;
         var works = shell.Works;
         var row = shell.Works[5];
@@ -162,6 +164,43 @@ public sealed class ListDiffTests : IDisposable
         Assert.Equal("★", row.FavoriteMark);
         Assert.Same(row, shell.SelectedItem);
         AssertSameAsRebuilt(shell, "お気に入り");
+    }
+
+    /// <summary>
+    /// 2026-11-22 フォルダーの階層: お気に入りは行の中身だけ差し替え、今のフォルダーの一覧を作り直さない。
+    /// 走査で別のフォルダーへ移ったら、フォルダーのカード（件数・大きさ・表紙）も作り直した一覧と同じになる。
+    /// </summary>
+    [Fact]
+    public async Task FolderTree_SavingAFavoriteKeepsTheFolder_AndAMoveRecountsTheCards()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "動画");
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        while (!shell.Items.OfType<WorkRow>().Any())
+            shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().First());
+        var items = shell.Items;
+        var row = items.OfType<WorkRow>().First();
+        shell.SelectedItem = row;
+
+        await shell.ToggleFavoriteCommand.ExecuteAsync(row);
+
+        Assert.Same(items, shell.Items);
+        Assert.True(row.Work.IsFavorite);
+        Assert.Same(row, shell.SelectedItem);
+        AssertSameAsRebuilt(shell, "フォルダーの階層でお気に入り");
+
+        // いちばん上のフォルダーで、走査により別の作者のフォルダーへ移った（前の場所からなくなり、新しい場所に増えた）
+        while (shell.IsInGroup)
+            shell.GoUpCommand.Execute(null);
+        var gone = _candidates.Single(c => c.SourcePath == row.Work.SourcePath);
+        var path = @"10_video\架空の分類1\架空の別の作者\" + Path.GetFileName(gone.SourcePath);
+        _candidates[_candidates.IndexOf(gone)] = gone with { SourcePath = path, Assets = [.. gone.Assets.Select(a => a with { RelativePath = path })] };
+        _store.ApplyScan(_rootId, _candidates, [], DateTime.UtcNow);
+        var now = _library.ListWorks().Single(w => w.SourcePath == path);
+        await Merge(shell, [row.Work.Id, now.Id]);
+
+        Assert.EndsWith(@"10_video\架空の分類1\架空の別の作者", shell.Works.Single(w => w.Work.Id == now.Id).GroupLabel);
+        AssertSameAsRebuilt(shell, "フォルダーの階層で移した");
     }
 
     [Fact]

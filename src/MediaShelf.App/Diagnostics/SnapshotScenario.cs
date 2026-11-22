@@ -367,6 +367,12 @@ public static class SnapshotScenario
                 else
                     shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == (page == "集める" ? "サイト" : page))
                         ?? throw new InvalidOperationException("サイドバーにない項目: " + page);
+                // 2026-11-22: メディアの画面は、表示を変えていなければフォルダーの階層で開く。--group-by（none 以外）を付けたら、メディアの画面にも当てる
+                if (options.GroupBy != GroupBy.None && shell.UsesMediaView)
+                {
+                    shell.GroupBy = options.GroupBy;
+                    shell.GroupDisplay = options.GroupDisplay;
+                }
                 // 2026-11-13: フォルダー画面は PC のフォルダー。--folder は登録したフォルダーからの相対パス（"." はその一番上）
                 if (shell.IsFolderMode && options.Folder is { } folder && library.GetRoots().FirstOrDefault() is { CurrentPath: { } rootPath })
                 {

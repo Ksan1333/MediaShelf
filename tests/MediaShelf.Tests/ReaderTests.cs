@@ -922,9 +922,9 @@ public sealed class ReaderTests : IDisposable
     public async Task ShowTagGallery_FromInsideAGroup_LeavesTheGroupAndShowsTheWholeMedia()
     {
         var (library, shell, _) = DemoShell();
-        shell.GroupBy = GroupBy.Folder;
-        shell.GroupDisplay = GroupDisplay.Folders;
         shell.SelectedNav = shell.NavItems.First(n => n.IsMedia);
+        shell.GroupBy = GroupBy.Folder; // メディアの画面で選ぶ（2026-11-22 からメディアの既定はフォルダーの階層）
+        shell.GroupDisplay = GroupDisplay.Folders;
         var media = shell.SelectedNav;
         var rows = shell.Works.ToList();
         var first = rows[0];
@@ -1061,25 +1061,37 @@ public sealed class ReaderTests : IDisposable
         again.CloseViewerCommand.Execute(null);
     }
 
-    [Fact]
-    public async Task Image_OpensInApp_AndMovesThroughTheImagesInTheList()
+    /// <summary>
+    /// 一覧の画像を順に見る。2026-11-22: メディアはフォルダーの階層で開くので、今のフォルダーに並んでいない画像を開くと、その画像のフォルダーに入り、
+    /// そのフォルダーの画像だけを順に見る（平らに並べたときは一覧の画像すべて）。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Image_OpensInApp_AndMovesThroughTheImagesInTheList(bool flat)
     {
         var (_, shell, _) = DemoShell();
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
+        Assert.Equal(GroupBy.Tree, shell.GroupBy);
+        if (flat)
+            shell.SetGroupByCommand.Execute(GroupBy.None);
         var images = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
-        Assert.True(images.Count >= 2);
+        var listed = flat ? images : images.Where(r => r.GroupLabel == images[0].GroupLabel).ToList();
+        Assert.True(listed.Count >= 2);
+        Assert.Equal(flat, shell.Items.Contains(images[0]));
 
         await shell.OpenCommand.ExecuteAsync(images[0]);
 
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         Assert.False(viewer.IsBook);
-        Assert.Equal($"1 / {images.Count}", viewer.PageText);
+        Assert.Equal($"1 / {listed.Count}", viewer.PageText);
+        Assert.Equal(!flat, shell.IsInGroup);
         await viewer.LoadTask;
         Assert.NotNull(Assert.Single(viewer.DisplayedPages).Image);
         viewer.Next();
-        Assert.Equal(images[1].Title, viewer.Title);
+        Assert.Equal(listed[1].Title, viewer.Title);
         shell.CloseViewerCommand.Execute(null);
-        Assert.Same(images[1], shell.SelectedItem); // 最後に見ていた画像を選ぶ
+        Assert.Same(listed[1], shell.SelectedItem); // 最後に見ていた画像を選ぶ
     }
 
     // ---- 並べて表示（v0.23.0）----

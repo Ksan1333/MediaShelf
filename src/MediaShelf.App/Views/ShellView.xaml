@@ -204,6 +204,14 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 2026-11-22: フォルダーの階層のカードは、そのフォルダーをエクスプローラーで開ける -->
+                <MenuItem Header="エクスプローラーで開く" CommandParameter="{Binding}"
+                          Visibility="{Binding IsTreeFolder, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.RevealTreeFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                           Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -1183,6 +1191,10 @@
                     <MenuItem Header="おまかせ（シリーズ・親フォルダー・ゲームの種類）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Auto}"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Auto}}" />
                     <Separator />
+                    <!-- 2026-11-22: エクスプローラーと同じく、フォルダーのカードに入っていく（メディアの既定） -->
+                    <MenuItem Header="フォルダーの階層（エクスプローラーのように入る）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Tree}"
+                              ToolTip="メディアの一覧の既定。新着の整理のメディアのカードの中では使わず、新着の整理で選んだ分け方でまとめます"
+                              IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Tree}}" />
                     <MenuItem Header="種類" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Kind}"
                               IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Kind}}" />
                     <!-- v0.74.0: 対象フォルダーのすぐ下のフォルダー（作家・ジャンル）ごと -->
@@ -2168,7 +2180,7 @@
                 <Border x:Name="GroupBar" Grid.Row="4" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding ShowGroupBar, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="グループの一覧へ戻る (Backspace / Alt+←)" Command="{Binding CloseGroupCommand}" />
+                        <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="{Binding GroupBackToolTip}" Command="{Binding CloseGroupCommand}" />
                         <!-- 2026-11-14 ユーザー希望「パンくずリストの各地点をタップできるようにしてタップした地点に戻れるように」: 区切りごとのボタン（最後は今いるところ） -->
                         <ItemsControl ItemsSource="{Binding GroupCrumbs}" Margin="6,0,0,0" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel>

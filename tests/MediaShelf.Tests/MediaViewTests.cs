@@ -63,22 +63,23 @@ public sealed class MediaViewTests : IDisposable
         var common = Current(shell);
         Assert.Equal(CardSize.Medium, common.CardSize);
 
-        // まだ変えていないメディアは共通の表示で開く
+        // まだ変えていないメディアは共通の表示で開く。グループはフォルダーの階層（2026-11-22 ユーザー希望「全てのメディア別をフォルダで分け入れるように」）
+        var mediaDefault = common with { GroupBy = GroupBy.Tree, GroupDisplay = GroupDisplay.Folders };
         shell.SelectedNav = Nav(shell, "音声");
-        Assert.Equal(common, Current(shell));
+        Assert.Equal(mediaDefault, Current(shell));
         Assert.True(shell.UsesMediaView);
         Assert.Equal("表示は「音声」だけに覚えます", shell.MediaViewNote);
 
         shell.SetCardSizeCommand.Execute(CardSize.Large); // 右クリックの「大アイコン」
         shell.SetSortByCommand.Execute(SortBy.Size);
         shell.SetGroupByCommand.Execute(GroupBy.None);
-        var audio = common with { CardSize = CardSize.Large, SortBy = SortBy.Size, GroupBy = GroupBy.None };
+        var audio = mediaDefault with { CardSize = CardSize.Large, SortBy = SortBy.Size, GroupBy = GroupBy.None };
         Assert.Equal(audio, Current(shell));
         Assert.Equal(2, shell.Works.Count);
 
         // ほかのメディア・メディア別は共通のまま。大きさも画面ごと（2026-11-11 ユーザー希望「サイズは各画面で別々に」）
         shell.SelectedNav = Nav(shell, "動画");
-        Assert.Equal(common, Current(shell));
+        Assert.Equal(mediaDefault, Current(shell));
         shell.SelectedNav = Nav(shell, "メディア別");
         Assert.Equal(common, Current(shell));
         Assert.False(shell.UsesMediaView);
@@ -88,7 +89,7 @@ public sealed class MediaViewTests : IDisposable
         // すべてで変えると共通が変わる（音声は覚えたまま）
         shell.SetSortByCommand.Execute(SortBy.Added);
         shell.SelectedNav = Nav(shell, "動画");
-        Assert.Equal(common with { SortBy = SortBy.Added }, Current(shell));
+        Assert.Equal(mediaDefault with { SortBy = SortBy.Added }, Current(shell));
         shell.SelectedNav = Nav(shell, "音声");
         Assert.Equal(audio, Current(shell));
         return Task.CompletedTask;
@@ -161,6 +162,7 @@ public sealed class MediaViewTests : IDisposable
     /// <summary>
     /// 2026-11-11 ユーザー希望「音声メディアのまとめかたは 04_voice/作者^あああ みたいなフォルダごとにグループ化してほしい。…画像は一番下のフォルダで分けて」:
     /// 前の版の設定ファイルは、ゲーム以外のメディアを 1 回だけ「いちばん上のフォルダー」、画像を「フォルダー」にそろえる。ほかの表示は変えない。
+    /// 2026-11-22: 続けて、どのメディアも 1 回だけ「フォルダーの階層」にそろえる（ゲームも。並べ替えなどはそのまま）。
     /// </summary>
     [Fact]
     public void OldSettings_GroupMediaByTheirFoldersOnce() => UiThread.Run(() =>
@@ -183,13 +185,13 @@ public sealed class MediaViewTests : IDisposable
         var shell = Shell();
         shell.Reload();
         shell.SelectedNav = Nav(shell, "音声");
-        Assert.Equal((GroupBy.TopFolder, GroupDisplay.Folders, SortBy.Size), (shell.GroupBy, shell.GroupDisplay, shell.SortBy));
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders, SortBy.Size), (shell.GroupBy, shell.GroupDisplay, shell.SortBy));
         shell.SelectedNav = Nav(shell, "動画");
-        Assert.Equal(GroupBy.TopFolder, shell.GroupBy);
+        Assert.Equal(GroupBy.Tree, shell.GroupBy);
         var saved = new ViewSettingsStore(SettingsPath).Load();
         Assert.Equal(ViewSettings.CurrentViewDefaultsVersion, saved.ViewDefaultsVersion);
-        Assert.Equal(GroupBy.Folder, saved.MediaViews!["image"].GroupBy); // 画像はいちばん下のフォルダー
-        Assert.Equal(GroupBy.None, saved.MediaViews["game"].GroupBy);     // ゲームはそのまま
+        Assert.Equal(GroupBy.Tree, saved.MediaViews!["image"].GroupBy);
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (saved.MediaViews["game"].GroupBy, saved.MediaViews["game"].GroupDisplay));
 
         // 2 回目からはそろえない（変えた分を覚える）
         shell.SelectedNav = Nav(shell, "音声");
@@ -228,7 +230,8 @@ public sealed class MediaViewTests : IDisposable
 
         await shell.OpenItemCommand.ExecuteAsync(audio);
 
-        Assert.Equal((GroupBy.TopFolder, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        // 2026-11-22 からはフォルダーの階層（作者などのフォルダーのカードから入る）
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
         var labels = shell.Items.OfType<GroupCard>().Select(c => c.Label).ToList();
         Assert.Contains("作者^架空A", labels);
         Assert.Contains("作者^架空B", labels);

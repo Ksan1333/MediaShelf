@@ -395,13 +395,14 @@ public sealed class GroupViewTests : IDisposable
         Assert.Equal("動画", shell.OpenGroupLabel);
         Assert.Equal("メディア別", shell.GroupCrumbText);
         Assert.Equal(video.Count, shell.Works.Count);
-        // メディアの画面と同じ: おまかせでまとめたカード
+        // メディアの画面と同じ: フォルダーの階層のカード（2026-11-22。それまではおまかせでまとめたカード）
         var mediaNav = shell.NavItems.Single(n => n.IsMedia && n.Label == "動画");
         var groups = shell.Items.Cast<GroupCard>().ToList();
-        Assert.All(groups, g => Assert.False(g.IsMediaCard));
+        Assert.All(groups, g => Assert.True(g.IsTreeFolder));
         shell.OpenItemCommand.Execute(groups[0]);
         Assert.Equal($"動画 › {groups[0].Title}", shell.OpenGroupLabel);
-        Assert.All(shell.Items, i => Assert.True(i is WorkRow row && mediaNav.Filter!(row.Work)));
+        Assert.Contains(shell.Items, i => i is WorkRow);
+        Assert.All(shell.Items, i => Assert.True(i is WorkRow row ? mediaNav.Filter!(row.Work) : ((GroupCard)i).IsTreeFolder));
 
         shell.GoUpCommand.Execute(null);
         Assert.Equal("動画", shell.OpenGroupLabel);
@@ -430,7 +431,11 @@ public sealed class GroupViewTests : IDisposable
         Assert.All(shell.Items, i => Assert.True(((GroupCard)i).IsMediaCard));
 
         shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().First(c => c.Label == "動画"));
-        Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i)); // 入ると、そのメディアの作品（まとめない設定のまま）
+        // 入ると、そのメディアの表示。まだ変えていないメディアはフォルダーの階層（2026-11-22 ユーザー希望「全てのメディア別をフォルダで分け入れるように」）
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        Assert.All(shell.Items, i => Assert.True(i is WorkRow || ((GroupCard)i).IsTreeFolder));
+        shell.SetGroupByCommand.Execute(GroupBy.None); // 中でまとめないにすれば、そのメディアの作品が並ぶ
+        Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i));
     }
 
     /// <summary>2026-11-11 ユーザー希望「現在開いている画面に表示されてるメディアを対象に」: 再走査の範囲は今の画面で決まる。</summary>

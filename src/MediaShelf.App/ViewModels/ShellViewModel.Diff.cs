@@ -271,7 +271,8 @@ public sealed partial class ShellViewModel
     private bool SelectionStays(IReadOnlyCollection<string> ids)
     {
         var rows = ShownRowsOf(ids);
-        IReadOnlyList<GalleryItem> wanted = Items.Count > 0 && Items[0] is GroupCard { IsMediaCard: true }
+        IReadOnlyList<GalleryItem> wanted = IsTreeView ? TreeItemsOf(rows) // 2026-11-22: フォルダーの階層（RestoreSelection と同じ決め方）
+            : Items.Count > 0 && Items[0] is GroupCard { IsMediaCard: true }
             ? [.. Items.OfType<GroupCard>().Where(c => rows.Any(r => MediaCardFilter(c.MediaId!)(r.Work)))]
             : Items.Count > 0 && Items[0] is GroupCard
             ? [.. Items.OfType<GroupCard>().Where(c => rows.Any(r => string.Equals(r.GroupLabel, c.Label, StringComparison.Ordinal)))]
@@ -368,6 +369,8 @@ public sealed partial class ShellViewModel
             GroupBy.Kind => row.KindLabel,
             GroupBy.Folder => row.LocationLabel,
             GroupBy.TopFolder => TopFolderLabel(row, CurrentMedia),
+            // 2026-11-22: フォルダーの階層（作品の入っているフォルダー。見出しで分けるときは道筋の見出し）
+            GroupBy.Tree => GroupDisplay == GroupDisplay.Folders ? TreePlaceOf(row, CurrentMedia).Folder : TreeHeading(row, CurrentMedia),
             _ => old,
         };
     }

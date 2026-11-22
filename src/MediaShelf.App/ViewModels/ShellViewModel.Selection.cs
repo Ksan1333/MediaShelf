@@ -46,7 +46,8 @@ public sealed partial class ShellViewModel
         row ??= SelectedWork;
         if (row is null)
             return [];
-        return row.IsSelected && IsMultiSelected ? SelectedWorks : [row];
+        // 2026-11-22: フォルダーの階層では、作品といっしょに選んだフォルダーのカードの中の作品も対象
+        return row.IsSelected && IsMultiSelected ? IsTreeView ? WorksInSelectedGroups() : SelectedWorks : [row];
     }
 
     /// <summary>
@@ -64,6 +65,8 @@ public sealed partial class ShellViewModel
             var filters = selected.Where(c => c.IsMediaCard).Select(c => MediaCardFilter(c.MediaId!)).ToList();
             return Works.Where(w => filters.Any(f => f(w.Work))).ToList();
         }
+        if (IsTreeView)
+            return WorksInTreeSelection(selected); // 2026-11-22: フォルダーの階層のカードは、下の階層も含めた中の作品（いっしょに選んだ作品も）
         var labels = selected.Select(c => c.Label).ToHashSet(StringComparer.Ordinal);
         return Works.Where(w => labels.Contains(w.GroupLabel)).ToList();
     }
@@ -75,6 +78,13 @@ public sealed partial class ShellViewModel
         {
             var cards = Items.OfType<GroupCard>().Where(c => c.IsSelected).ToList();
             var count = WorksInSelectedGroups().Count;
+            if (IsTreeView)
+            {
+                var works = Items.OfType<WorkRow>().Count(r => r.IsSelected);
+                return cards.Count <= 1 && works == 0 ? $"このフォルダーの {count:N0} 件をまとめて変更"
+                    : works == 0 ? $"{cards.Count:N0} フォルダーの {count:N0} 件をまとめて変更"
+                    : $"{cards.Count:N0} フォルダーと {works:N0} 件（計 {count:N0} 件）をまとめて変更";
+            }
             return cards.Count > 1 ? $"{cards.Count:N0} グループの {count:N0} 件をまとめて変更" : $"このグループの {count:N0} 件をまとめて変更";
         }
     }
@@ -203,6 +213,16 @@ public sealed partial class ShellViewModel
                 OnSelectionChanged();
                 return;
             }
+        }
+        if (IsTreeView)
+        {
+            // 2026-11-22 フォルダーの階層: 今のフォルダーにじかにある作品はその作品、下の階層の作品はそこへ向かうフォルダーのカードを選び直す
+            var items = TreeItemsOf(rows);
+            SelectedItem = items.FirstOrDefault();
+            foreach (var item in items)
+                item.IsSelected = true;
+            OnSelectionChanged();
+            return;
         }
         if (Items.Count > 0 && Items[0] is GroupCard { IsMediaCard: true })
         {

@@ -115,12 +115,13 @@ public partial class ShellViewModel
     /// <summary>設定の行に出す、一覧での分け方（2026-11-12）。</summary>
     private static string ListViewText(MediaViewSettings view) => view.GroupBy switch
     {
+        GroupBy.Tree => view.GroupDisplay == GroupDisplay.Folders ? "フォルダーの階層" : "フォルダーごと（見出し）", // 2026-11-22
         GroupBy.TopFolder => "作者などのフォルダーごと",
         GroupBy.Folder or GroupBy.Root => "いちばん下のフォルダーごと",
         GroupBy.Kind => "種類ごと",
         GroupBy.None => "分けない",
         _ => "おまかせ",
-    } + (view.GroupBy is GroupBy.None or GroupBy.Kind ? "" : view.GroupDisplay == GroupDisplay.Folders ? "（カード）" : "（見出し）");
+    } + (view.GroupBy is GroupBy.None or GroupBy.Kind or GroupBy.Tree ? "" : view.GroupDisplay == GroupDisplay.Folders ? "（カード）" : "（見出し）");
 
     /// <summary>設定の行に出す対象フォルダー（D13: 0 個なら何も出ない）。</summary>
     private string FolderSummary(MediaDefinition media) => media.Folders.Count switch

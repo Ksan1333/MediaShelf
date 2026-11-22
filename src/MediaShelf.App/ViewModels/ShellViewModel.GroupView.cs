@@ -54,7 +54,7 @@ public sealed partial class ShellViewModel
     private void SetGroupDisplay(GroupDisplay display) => GroupDisplay = ViewSettingsStore.Supported(display);
 
     /// <summary>見出しで分けるときだけ、一覧に見出しを入れる。</summary>
-    private bool IsSectionGrouped => IsGrouped && GroupDisplay != GroupDisplay.Folders;
+    private bool IsSectionGrouped => IsGrouped && ListGroupDisplay != GroupDisplay.Folders; // 新着の整理のフォルダーの階層は共通の見せ方（ListGroupDisplay）
 
     /// <summary>見出しが畳まれているか（見出しを押したものだけ畳む）。</summary>
     private bool IsGroupCollapsed(string label) => _toggledGroups.Contains(label);
@@ -65,18 +65,23 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 今見ている一覧の作品（v1.4.0。2026-11-07 ユーザー希望「ビュワーを開いたら全ファイルが一覧に出ちゃうので、その時のフォルダのファイルのみ」）。
     /// フォルダーにまとめたグループに入っていれば、そのグループの作品だけ。ビューアの一覧・画像の前後・次の巻・次の話・仕分けたあとの次に使う。
+    /// 2026-11-22: フォルダーの階層では、今のフォルダーに並んでいる作品（下の階層のフォルダーの中の作品は入れない）。
     /// </summary>
-    private IReadOnlyList<WorkRow> ShownWorks => _openGroup is { } group ? Works.Where(r => r.GroupLabel == group).ToList() : Works;
+    private IReadOnlyList<WorkRow> ShownWorks => IsTreeView ? [.. Items.OfType<WorkRow>()]
+        : _openGroup is { } group ? Works.Where(r => r.GroupLabel == group).ToList() : Works;
 
     /// <summary>グループの帯（← すべてのグループ › 名前）を出すか。作品の一覧の画面だけ（v1.0.2: 設定・タグなどの画面に出ていた）。</summary>
     public bool ShowGroupBar => (IsInGroup || IsAuthorView || IsTagView) && IsGalleryPage;
 
     public string OpenGroupLabel => IsTagView ? TagViewName
         : IsAuthorView ? _openGroup is null ? AuthorViewName : GroupName(_openGroup)
-        : _openMedia is null ? GroupName(_openGroup)
-        : _openGroup is null ? OpenMediaLabel : $"{OpenMediaLabel} › {GroupName(_openGroup)}";
+        : _openMedia is null ? OpenGroupName(_openGroup)
+        : _openGroup is null ? OpenMediaLabel : $"{OpenMediaLabel} › {OpenGroupName(_openGroup)}";
 
     private static string GroupName(string? group) => group is { Length: > 0 } label ? label : group is null ? "" : "（なし）";
+
+    /// <summary>入っているグループの名前（フォルダーの階層ならフォルダーの名前）。</summary>
+    private string OpenGroupName(string? group) => IsTreeView && group is not null ? TreeLabel(group) : GroupName(group);
 
     /// <summary>グループの帯の「戻る先」の名前（v0.69.0: 「すべて」のメディアのカードの中なら「すべて」）。</summary>
     public string GroupCrumbText => IsTagView ? TagsLabel
@@ -109,6 +114,13 @@ public sealed partial class ShellViewModel
                 if (_openGroup is not null)
                     crumbs.Add(new(GroupName(_openGroup), GroupCrumbTarget.Current));
             }
+            else if (IsTreeView)
+            {
+                // 2026-11-22 フォルダーの階層: メディア別 › メディア › フォルダー › … › 今のフォルダー（どの区切りへも戻れる）
+                if (_openMedia is not null)
+                    crumbs.Add(new(IsInboxPage ? "新着の整理" : MediaHubLabel, GroupCrumbTarget.MediaCards));
+                AddTreeCrumbs(crumbs, _openMedia is not null ? OpenMediaLabel : SelectedNav?.Label ?? "");
+            }
             else if (_openMedia is not null)
             {
                 crumbs.Add(new(IsInboxPage ? "新着の整理" : MediaHubLabel, GroupCrumbTarget.MediaCards));
@@ -135,9 +147,11 @@ public sealed partial class ShellViewModel
                 CloseGroup();
                 break;
             case GroupCrumbTarget.MediaCards when _openMedia is not null:
-                if (_openGroup is not null)
-                    CloseGroup(); // グループから出てから
+                _openGroup = null; // グループ・フォルダーの中からでも（フォルダーの階層は 1 つずつ戻らない）
                 CloseGroup(); // メディアのカードから出る（そのメディアのカードを選ぶ）
+                break;
+            case GroupCrumbTarget.TreeFolder when IsTreeView:
+                OpenTreeFolder(crumb.Key); // 2026-11-22: フォルダーの階層のそのフォルダー（null ならいちばん上）へ
                 break;
             case GroupCrumbTarget.Authors when IsAuthorView:
                 CloseAuthorView();
@@ -255,11 +269,16 @@ public sealed partial class ShellViewModel
         }
         if (_openGroup is not { } label)
             return;
+        if (IsTreeView)
+        {
+            OpenTreeFolder(TreeUp(label)); // 2026-11-22: フォルダーの階層は 1 つ上のフォルダーへ（入っていたフォルダーのカードを選ぶ）
+            return;
+        }
         _openGroup = null;
         ResetShown();
         SelectedItem = null;
         ApplyGrouping();
-        if (Items.OfType<GroupCard>().FirstOrDefault(c => c.Label == label) is { } card)
+        if (Items.OfType<GroupCard>().FirstOrDefault(c => c.GroupKey == label) is { } card)
         {
             EnsureShown(card);
             SelectedItem = card;

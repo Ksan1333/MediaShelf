@@ -126,10 +126,11 @@ public sealed class WorksCacheTests : IDisposable
         var third = Shell();
         Assert.True(await third.ShowCachedLibraryAsync());
         third.SelectedNav = third.NavItems.Single(n => n.Label == "動画");
-        Assert.False(third.Items.OfType<WorkRow>().Single(r => r.Work.Id == video.Id).Work.IsFavorite); // キャッシュは前のまま
+        // 2026-11-22: メディアはフォルダーの階層で開く（いちばん上はフォルダーのカード）ので、作品の行は一覧の作品から探す
+        Assert.False(third.Works.Single(r => r.Work.Id == video.Id).Work.IsFavorite); // キャッシュは前のまま
         var changed = DateTime.UtcNow.AddSeconds(-2);
         await third.ReloadAsync();
-        Assert.True(third.Items.OfType<WorkRow>().Single(r => r.Work.Id == video.Id).Work.IsFavorite); // 読み直したら差し替える
+        Assert.True(third.Works.Single(r => r.Work.Id == video.Id).Work.IsFavorite); // 読み直したら差し替える
         await WaitForCacheAsync(changed);
         Assert.True(WorksCache.Deserialize(WorksCache.ReadFile(Data)!.Payload)!.Single(w => w.Id == video.Id).IsFavorite);
     });
@@ -176,7 +177,7 @@ public sealed class WorksCacheTests : IDisposable
         await changed.ReloadAsync();
         Assert.Equal(1, changed.FullLoadCount);
         changed.SelectedNav = changed.NavItems.Single(n => n.Label == "動画");
-        Assert.Equal("架空の書き換え", changed.Items.OfType<WorkRow>().Single(r => r.Work.Id == target.Id).Work.Title);
+        Assert.Equal("架空の書き換え", changed.Works.Single(r => r.Work.Id == target.Id).Work.Title);
         await WaitForCacheAsync(written);
 
         // 書き直したキャッシュは新しい印付きなので、次は読み直さない
@@ -185,7 +186,7 @@ public sealed class WorksCacheTests : IDisposable
         await next.ReloadAsync();
         Assert.Equal(0, next.FullLoadCount);
         next.SelectedNav = next.NavItems.Single(n => n.Label == "動画");
-        Assert.Equal("架空の書き換え", next.Items.OfType<WorkRow>().Single(r => r.Work.Id == target.Id).Work.Title);
+        Assert.Equal("架空の書き換え", next.Works.Single(r => r.Work.Id == target.Id).Work.Title);
     });
 
     /// <summary>前の版のキャッシュ（印のない形）も読めて、DB と比べてから使う。</summary>

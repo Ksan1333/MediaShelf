@@ -184,8 +184,11 @@ public sealed partial class ShellViewModel
         }
         else if (IsGalleryPage && IsInGroup)
         {
-            title = _openGroup is not null ? GroupName(_openGroup) : OpenMediaLabel;
-            path = $"{host.Label} › {OpenGroupLabel}";
+            title = _openGroup is not null ? OpenGroupName(_openGroup) : OpenMediaLabel;
+            // 2026-11-22: フォルダーの階層は帯の区切りと同じ道筋（メディア別 › メディア › フォルダー › …）
+            path = IsTreeView && GroupCrumbs is { Count: > 0 } crumbs && crumbs[0].Label == host.Label ? string.Join(" › ", crumbs.Select(c => c.Label))
+                : IsTreeView && GroupCrumbs is { Count: > 0 } inner ? string.Join(" › ", [host.Label, .. inner.Select(c => c.Label)])
+                : $"{host.Label} › {OpenGroupLabel}";
         }
         else
         {
@@ -248,7 +251,7 @@ public sealed partial class ShellViewModel
         {
             FolderItem folder => new ScreenTab { NavLabel = nav, Location = folder.Location },
             GroupCard { MediaId: { } media } => new ScreenTab { NavLabel = nav, OpenMedia = media, Search = SearchText ?? "" },
-            GroupCard group => new ScreenTab { NavLabel = nav, OpenMedia = _openMedia, OpenGroup = group.Label, Search = SearchText ?? "" },
+            GroupCard group => new ScreenTab { NavLabel = nav, OpenMedia = _openMedia, OpenGroup = group.GroupKey, Search = SearchText ?? "" }, // フォルダーの階層はフォルダー
             _ => null,
         };
         if (tab is not null)

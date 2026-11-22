@@ -1,0 +1,327 @@
+using System.IO;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// メディアの一覧の「フォルダーの階層」（2026-11-22 ユーザー希望「全てのメディア別をフォルダで分け入れるようにしてください。（エクスプローラーみたいな感じ」）。
+/// フォルダーのカードに入っていき、戻る・帯の区切りで上へ戻る。ファイル名・フォルダー名はすべて架空。
+/// </summary>
+public sealed class FolderTreeTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly FakeVolumeCatalog _volumes = new();
+    private readonly LibraryService _library;
+
+    public FolderTreeTests()
+    {
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private string SettingsPath => _temp.Combine("data", "settings.json");
+
+    private const string BookMedia = "架空の本";
+
+    /// <summary>架空の本（PDF）を作者のフォルダー・シリーズのフォルダーに入れ、「架空の本」のメディア（対象フォルダーは folders）を作る。</summary>
+    private void Library(params string[] folders)
+    {
+        var rootPath = _temp.Combine("E", "Library");
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        foreach (var relative in new[]
+        {
+            @"30_book\作者^架空A\架空の本 一.pdf",
+            @"30_book\作者^架空A\シリーズ甲\架空の本 甲1.pdf",
+            @"30_book\作者^架空A\シリーズ甲\架空の本 甲2.pdf",
+            @"30_book\作者^架空B\架空の本 乙.pdf",
+            @"30_book\架空の本 単品.pdf",
+            @"35_comic\作者^架空C\架空の本 丙.pdf",
+            @"10_video\架空の動画.mp4",
+        })
+        {
+            var path = Path.Combine(rootPath, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, [1, 2, 3]);
+        }
+        _library.AddRoot(rootPath);
+        var root = Assert.Single(_library.GetRoots());
+        _library.ScanRoot(root);
+        _library.AddMediaDefinition(BookMedia, "book", MediaKind.Manga, ["pdf"],
+            [.. (folders.Length == 0 ? ["30_book"] : folders).Select(f => new MediaFolder(root.Root.Id, f))], null);
+    }
+
+    private ShellViewModel Shell()
+    {
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(SettingsPath));
+        shell.Reload();
+        shell.ColumnCount = 4;
+        return shell;
+    }
+
+    /// <summary>メディア別のカードからメディアに入る。</summary>
+    private static void OpenMedia(ShellViewModel shell, string name)
+    {
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == ShellViewModel.MediaHubLabel);
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == name));
+    }
+
+    private static GroupCard Card(ShellViewModel shell, string label) => shell.Items.OfType<GroupCard>().Single(c => c.Label == label);
+
+    /// <summary>並んでいるもの（フォルダーは「名前/」）。</summary>
+    private static string[] Shown(ShellViewModel shell) =>
+        [.. shell.Items.Select(i => i is GroupCard card ? card.Label + "/" : i.Title)];
+
+    private static string[] Crumbs(ShellViewModel shell) => [.. shell.GroupCrumbs.Select(c => c.Label)];
+
+    [Fact]
+    public void Media_IsBrowsedByFolders_LikeExplorer() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+
+        OpenMedia(shell, BookMedia);
+
+        // まだ表示を変えていないメディアはフォルダーの階層。対象フォルダーが 1 つなら、その中から始める（フォルダーが先）
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (shell.GroupBy, shell.GroupDisplay));
+        Assert.Equal(["作者^架空A/", "作者^架空B/", "架空の本 単品"], Shown(shell));
+        Assert.Equal(3, Card(shell, "作者^架空A").Count); // 下の階層の作品も数える
+        Assert.Equal("フォルダー", Card(shell, "作者^架空A").KindLabel);
+        Assert.Equal("2 フォルダー・1 件（全 5 件）", shell.CountText);
+        Assert.Equal([ShellViewModel.MediaHubLabel, BookMedia], Crumbs(shell));
+
+        shell.OpenItemCommand.Execute(Card(shell, "作者^架空A"));
+        Assert.Equal(["シリーズ甲/", "架空の本 一"], Shown(shell));
+        Assert.Equal([ShellViewModel.MediaHubLabel, BookMedia, "作者^架空A"], Crumbs(shell));
+        Assert.Equal($"{BookMedia} › 作者^架空A", shell.OpenGroupLabel);
+        Assert.Equal("1 つ上のフォルダーへ戻る (Backspace / Alt+←)", shell.GroupBackToolTip);
+
+        shell.OpenItemCommand.Execute(Card(shell, "シリーズ甲"));
+        Assert.Equal(["架空の本 甲1", "架空の本 甲2"], Shown(shell));
+        Assert.Equal([ShellViewModel.MediaHubLabel, BookMedia, "作者^架空A", "シリーズ甲"], Crumbs(shell));
+        Assert.True(shell.GroupCrumbs[^1].IsCurrent);
+        Assert.Equal("シリーズ甲", shell.ActiveTab.Title);
+        Assert.Equal($"{ShellViewModel.MediaHubLabel} › {BookMedia} › 作者^架空A › シリーズ甲", shell.ActiveTab.Path);
+
+        // 戻る（Backspace）は 1 つ上のフォルダー。入っていたフォルダーのカードを選ぶ
+        shell.CloseGroupCommand.Execute(null);
+        Assert.Equal(["シリーズ甲/", "架空の本 一"], Shown(shell));
+        Assert.Same(Card(shell, "シリーズ甲"), shell.SelectedItem);
+
+        // 帯の区切り（メディアの名前）でいちばん上へ。入っていたフォルダーへ向かうカードを選ぶ
+        shell.OpenItemCommand.Execute(Card(shell, "シリーズ甲"));
+        shell.GoToGroupCrumbCommand.Execute(shell.GroupCrumbs[1]);
+        Assert.Equal(["作者^架空A/", "作者^架空B/", "架空の本 単品"], Shown(shell));
+        Assert.Same(Card(shell, "作者^架空A"), shell.SelectedItem);
+
+        // いちばん上から戻ると、メディアのカードの一覧（そのメディアのカードを選ぶ）
+        shell.CloseGroupCommand.Execute(null);
+        Assert.True(shell.Items.OfType<GroupCard>().All(c => c.IsMediaCard));
+        Assert.Equal(BookMedia, ((GroupCard)shell.SelectedItem!).Label);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>メディア別の区切りは、どの階層からでもメディアのカードの一覧へ戻る（1 つずつ戻らない）。</summary>
+    [Fact]
+    public void MediaHubCrumb_LeavesTheMediaFromAnyDepth() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+        OpenMedia(shell, BookMedia);
+        shell.OpenItemCommand.Execute(Card(shell, "作者^架空A"));
+        shell.OpenItemCommand.Execute(Card(shell, "シリーズ甲"));
+
+        shell.GoToGroupCrumbCommand.Execute(shell.GroupCrumbs[0]);
+
+        Assert.True(shell.Items.OfType<GroupCard>().All(c => c.IsMediaCard));
+        Assert.False(shell.IsInGroup);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>フォルダーのカードの右クリックは、下の階層も含めた中の作品にまとめて行う。そのあともカードを選んだまま。</summary>
+    [Fact]
+    public void FolderCardMenu_ActsOnAllWorksBelow() => UiThread.Run(async () =>
+    {
+        Library();
+        var shell = Shell();
+        OpenMedia(shell, BookMedia);
+        var card = Card(shell, "作者^架空A");
+        shell.SelectCommand.Execute(card);
+
+        Assert.Equal("このフォルダーの 3 件をまとめて変更", shell.GroupSelectionText);
+        Assert.Equal("お気に入りに追加（3 件）", shell.FavoriteMenuText);
+        await shell.ToggleFavoriteCommand.ExecuteAsync(null);
+
+        var favorites = _library.ListWorks().Where(w => w.IsFavorite).Select(w => w.Title).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal(["架空の本 一", "架空の本 甲1", "架空の本 甲2"], favorites);
+        Assert.Equal(["作者^架空A/", "作者^架空B/", "架空の本 単品"], Shown(shell));
+        Assert.Equal("作者^架空A", (shell.SelectedItem as GroupCard)?.Label);
+
+        // 作品といっしょに選んだときは、その作品も入れる
+        shell.ToggleSelectCommand.Execute(shell.Items.OfType<WorkRow>().Single());
+        Assert.Equal("1 フォルダーと 1 件（計 4 件）をまとめて変更", shell.GroupSelectionText);
+    });
+
+    /// <summary>検索欄に入れたら、今のフォルダーの中（下の階層も）で合う作品を平らに並べる（エクスプローラーの検索と同じ）。</summary>
+    [Fact]
+    public void Search_ListsMatchingWorksFlat() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+        OpenMedia(shell, BookMedia);
+
+        shell.SearchText = "甲";
+        Assert.Equal(["架空の本 甲1", "架空の本 甲2"], Shown(shell));
+
+        shell.SearchText = "";
+        Assert.Equal(["作者^架空A/", "作者^架空B/", "架空の本 単品"], Shown(shell));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>降順はエクスプローラーと同じく、作品が先でフォルダーが後ろ（名前も逆）。</summary>
+    [Fact]
+    public void DescendingOrder_PutsFoldersLast() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+        OpenMedia(shell, BookMedia);
+
+        shell.SortDescendingOrderCommand.Execute(null);
+
+        Assert.Equal(["架空の本 単品", "作者^架空B/", "作者^架空A/"], Shown(shell));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>対象フォルダーが 2 つあれば、いちばん上はそのフォルダーのカード。帯にもそのフォルダーが出る。</summary>
+    [Fact]
+    public void TwoTargetFolders_StartWithTheirCards() => UiThread.Run(() =>
+    {
+        Library("30_book", "35_comic");
+        var shell = Shell();
+        OpenMedia(shell, BookMedia);
+
+        Assert.Equal(["30_book/", "35_comic/"], Shown(shell));
+        Assert.Equal("2 フォルダー（全 6 件）", shell.CountText);
+
+        shell.OpenItemCommand.Execute(Card(shell, "35_comic"));
+        Assert.Equal(["作者^架空C/"], Shown(shell));
+        Assert.Equal([ShellViewModel.MediaHubLabel, BookMedia, "35_comic"], Crumbs(shell));
+        shell.OpenItemCommand.Execute(Card(shell, "作者^架空C"));
+        Assert.Equal([ShellViewModel.MediaHubLabel, BookMedia, "35_comic", "作者^架空C"], Crumbs(shell));
+
+        shell.CloseGroupCommand.Execute(null);
+        shell.CloseGroupCommand.Execute(null);
+        Assert.Equal(["30_book/", "35_comic/"], Shown(shell));
+        Assert.Equal("35_comic", (shell.SelectedItem as GroupCard)?.Label);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>ルート全体が対象のメディアで作品がみな 1 つのフォルダーの下にあれば、そのフォルダーから始める（「10_video」のカードだけを挟まない）。</summary>
+    [Fact]
+    public void WholeRootMedia_StartsWhereTheWorksAre() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+
+        OpenMedia(shell, "動画");
+
+        Assert.Equal(["架空の動画"], Shown(shell));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>右クリックで前のまとめ方に戻すと、そのメディアに覚える。見出しで分けるときは、いちばん下のフォルダーの見出し。</summary>
+    [Fact]
+    public void OtherGroupingsStaySelectable() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+        OpenMedia(shell, BookMedia);
+
+        shell.SetGroupDisplayCommand.Execute(GroupDisplay.Sections);
+        Assert.All(shell.Items, i => Assert.IsType<WorkRow>(i));
+        Assert.Equal(5, shell.Items.Count);
+
+        shell.SetGroupDisplayCommand.Execute(GroupDisplay.Folders);
+        shell.SetGroupByCommand.Execute(GroupBy.TopFolder);
+        Assert.Equal(GroupBy.TopFolder, shell.GroupBy);
+        var again = Shell();
+        OpenMedia(again, BookMedia);
+        Assert.Equal(GroupBy.TopFolder, again.GroupBy);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>
+    /// 前の版の設定ファイル（版 3）は、覚えていたメディアの表示のまとめ方を 1 回だけフォルダーの階層にそろえる（ゲームも）。並べ替えなどは変えない。
+    /// そのあと変えた分は覚える。
+    /// </summary>
+    [Fact]
+    public void OldSettings_SwitchEveryMediaToTheFolderTreeOnce() => UiThread.Run(() =>
+    {
+        Library();
+        var first = Shell();
+        var audioId = first.MediaRows.Single(r => r.Name == "音声").Media.Id;
+        const string gameId = "game";
+        var store = new ViewSettingsStore(SettingsPath);
+        store.Save(store.Load() with
+        {
+            ViewDefaultsVersion = 3,
+            MediaViews = new()
+            {
+                [audioId] = new MediaViewSettings(SortBy: SortBy.Size, GroupBy: GroupBy.TopFolder),
+                [gameId] = new MediaViewSettings(GroupBy: GroupBy.None, GroupDisplay: GroupDisplay.Sections),
+            },
+        });
+
+        var shell = Shell();
+        var saved = new ViewSettingsStore(SettingsPath).Load();
+        Assert.Equal(ViewSettings.CurrentViewDefaultsVersion, saved.ViewDefaultsVersion);
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders, SortBy.Size), (saved.MediaViews![audioId].GroupBy, saved.MediaViews[audioId].GroupDisplay, saved.MediaViews[audioId].SortBy));
+        Assert.Equal((GroupBy.Tree, GroupDisplay.Folders), (saved.MediaViews[gameId].GroupBy, saved.MediaViews[gameId].GroupDisplay));
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "音声");
+        Assert.Equal(GroupBy.Tree, shell.GroupBy);
+        shell.SetGroupByCommand.Execute(GroupBy.Kind);
+        var again = Shell(); // 2 回目からはそろえない
+        again.SelectedNav = again.NavItems.Single(n => n.Label == "音声");
+        Assert.Equal(GroupBy.Kind, again.GroupBy);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>フォルダーのカードを新しいタブで開くと、そのタブはそのフォルダーの中。</summary>
+    [Fact]
+    public void FolderCard_OpensInANewTab() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+        OpenMedia(shell, BookMedia);
+
+        shell.OpenItemInNewTabCommand.Execute(Card(shell, "作者^架空A"));
+
+        Assert.Equal(["シリーズ甲/", "架空の本 一"], Shown(shell));
+        Assert.Equal("作者^架空A", shell.ActiveTab.Title);
+        return Task.CompletedTask;
+    });
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+    }
+}

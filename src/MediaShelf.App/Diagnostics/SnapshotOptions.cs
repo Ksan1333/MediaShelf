@@ -6,7 +6,7 @@ namespace MediaShelf.App.Diagnostics;
 
 /// <summary>
 /// コマンドライン: --render-snapshot &lt;out.png&gt; [--size 1280x800] [--scale 1.0] [--demo]
-/// [--card-size small|medium|large] [--group-by none|kind|folder|root|auto] [--list]
+/// [--card-size small|medium|large] [--group-by none|kind|folder|topfolder|auto|tree（none 以外はメディアの画面にも当てる。2026-11-22）] [--list]
 /// [--page サイドバーの項目名（例: 設定・フォルダー）] [--folder フォルダー画面で開く場所（最初のルートからの相対パス。"." はルートの一番上）]
 /// [--sort name|date|added|modified|size|kind] [--desc]
 /// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error|game-exe|zip-extract（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
