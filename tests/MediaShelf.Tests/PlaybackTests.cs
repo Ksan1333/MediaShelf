@@ -126,6 +126,29 @@ public sealed class PlaybackTests : IDisposable
         Assert.False(player.IsPaused);
     }
 
+    /// <summary>2026-11-22 動画カードのスクラブ: 途中のコマを位置ごとに JPEG に書く（日本語のパス・ウィンドウなし）。</summary>
+    [Fact]
+    public void VideoFrames_WritesAFramePerPosition()
+    {
+        var video = _temp.Combine("日本語 フォルダー", "架空の動画.mkv");
+        Directory.CreateDirectory(Path.GetDirectoryName(video)!);
+        TestMedia.WriteVideo(video, seconds: 4);
+        var outputs = new[] { 0.1, 0.5, 0.9 }.Select((_, i) => _temp.Combine("コマ", i + ".jpg")).ToArray();
+        Directory.CreateDirectory(_temp.Combine("コマ"));
+
+        var written = VideoFrames.Extract(video, [0.1, 0.5, 0.9], outputs, width: 160);
+
+        Assert.Equal(3, written);
+        foreach (var output in outputs)
+        {
+            var image = new System.Windows.Media.Imaging.JpegBitmapDecoder(new Uri(output), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames[0];
+            Assert.Equal(160, image.PixelWidth);
+            Assert.Equal(90, image.PixelHeight);
+        }
+        Assert.Empty(Directory.GetDirectories(_temp.Combine("コマ"))); // 途中のフォルダーは消す
+        Assert.NotEqual(File.ReadAllBytes(outputs[0]), File.ReadAllBytes(outputs[2])); // 違う位置のコマ
+    }
+
     [Fact]
     public async Task Mpv_SavesTheCurrentFrame_WithoutAWindow()
     {

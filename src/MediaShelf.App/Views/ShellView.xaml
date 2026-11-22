@@ -1029,7 +1029,7 @@
             <DataTemplate DataType="{x:Type vm:WorkRow}">
                 <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
                         Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
-                        Background="Transparent"
+                        Background="Transparent" MouseLeave="OnCardScrubLeave"
                         Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="WorkMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
@@ -1046,7 +1046,7 @@
                                       Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
                     </Border.InputBindings>
                     <StackPanel>
-                        <Grid Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}">
+                        <Grid Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}" MouseMove="OnCardScrubMove" Background="Transparent">
                             <Border CornerRadius="12" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
                                 <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" FontSize="40" Opacity="0.85"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -1068,6 +1068,21 @@
                                     <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
                                 </Image.Effect>
                             </Image>
+                            <!-- 2026-11-22 動画カードのスクラブ: マウスの横位置のコマと、位置を示す細い棒 -->
+                            <Border CornerRadius="12" ClipToBounds="True" IsHitTestVisible="False"
+                                    Visibility="{Binding HasScrubFrame, Converter={StaticResource BoolToVisibility}}">
+                                <Border.Background>
+                                    <ImageBrush ImageSource="{Binding ScrubFrame}" Stretch="UniformToFill" />
+                                </Border.Background>
+                                <Grid VerticalAlignment="Bottom" Height="3" Margin="10,0,10,6">
+                                    <Rectangle Fill="#66FFFFFF" RadiusX="1.5" RadiusY="1.5" />
+                                    <Rectangle Fill="{StaticResource AccentBrush}" RadiusX="1.5" RadiusY="1.5" RenderTransformOrigin="0,0.5">
+                                        <Rectangle.RenderTransform>
+                                            <ScaleTransform ScaleX="{Binding ScrubPosition}" />
+                                        </Rectangle.RenderTransform>
+                                    </Rectangle>
+                                </Grid>
+                            </Border>
                             <Border x:Name="Frame" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
                             <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Style="{StaticResource ThumbBadge}"
                                     Visibility="{Binding Data.ShowKindBadges, Source={StaticResource Shell}, Converter={StaticResource BoolToVisibility}}">

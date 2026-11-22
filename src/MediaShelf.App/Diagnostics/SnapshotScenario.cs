@@ -350,7 +350,18 @@ public static class SnapshotScenario
                 }
             }
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
-                new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect ? data : null);
+                new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect ? data : null)
+            {
+                // 2026-11-22 動画カードのスクラブ: 見本の動画は中身のないファイルなので、架空の試験パターンの動画からコマを取り出す
+                ScrubVideoCards = options.Dialog == "scrub",
+                FrameExtractor = (_, positions, outputs, cancel) =>
+                {
+                    var sample = Path.Combine(temp, "scrub-sample.mkv");
+                    if (!File.Exists(sample))
+                        MediaShelf.Playback.TestMedia.WriteVideo(sample, seconds: 6, width: 480, height: 270, hue: 160);
+                    return MediaShelf.Playback.VideoFrames.Extract(sample, positions, outputs, 320, cancel);
+                },
+            };
             // 複数選択の見本は、メディアの違う 3 作品を 1 画面に並べたいので、「メディア別」もカードにせず平らに並べる
             shell.MediaHubShowsCards = !options.Multi;
             shell.CardSize = options.CardSize;
@@ -526,6 +537,11 @@ public static class SnapshotScenario
                 shell.DetailsPaneOn = true;
                 shell.SelectedItem = shell.Works.FirstOrDefault(w => w.Work.Rating > 0) ?? shell.Works.FirstOrDefault();
                 Wait(shell.WhenDetailsLoaded());
+            }
+            if (options.Dialog == "scrub" && shell.Works.FirstOrDefault(w => w.Title.StartsWith("ABC-123", StringComparison.Ordinal)) is { } scrubRow)
+            {
+                shell.ScrubCard(scrubRow, 0.62); // 2026-11-22: 動画のカードの 6 割あたりにマウスがある
+                Wait(shell.WhenScrubLoaded());
             }
             if (options.Dialog == "drop-target")
                 ShowDropTargetSample(shell); // 2026-11-20: フォルダー画面でファイルをドラッグして、フォルダーの上にあるとき

@@ -497,6 +497,20 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     [ObservableProperty]
     public partial bool IsBlurred { get; set; }
 
+    /// <summary>動画のカードのスクラブで出すコマ（null ならサムネイル。2026-11-22）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasScrubFrame))]
+    public partial ImageSource? ScrubFrame { get; set; }
+
+    public bool HasScrubFrame => ScrubFrame is not null;
+
+    /// <summary>スクラブのマウスの位置（0〜1。カードの下の細い棒）。</summary>
+    [ObservableProperty]
+    public partial double ScrubPosition { get; set; }
+
+    /// <summary>出しているコマの番号（-1 はなし）。</summary>
+    public int ScrubIndex { get; set; } = -1;
+
     /// <summary>ぼかしの強さ（設定の弱・中・強）。</summary>
     [ObservableProperty]
     public partial double BlurRadius { get; set; }

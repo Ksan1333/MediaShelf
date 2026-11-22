@@ -143,6 +143,7 @@ public static class AppComposition
             drives: drives)
         {
             RefreshFoldersOnOpen = true, // 2026-11-13: 開いたフォルダーの変化を読む（テスト・見本の画面では読まない）
+            ScrubVideoCards = true, // 2026-11-22: 動画のカードの上でマウスを左右に動かすとコマを出す
             WatchFileChanges = true, // 2026-11-22: ファイルの変更を見張って自動で反映する（テスト・見本の画面では見張らない）
         };
     }

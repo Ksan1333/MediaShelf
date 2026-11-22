@@ -55,6 +55,20 @@ public partial class ShellView
 
     private void OnHoverLeave(object sender, MouseEventArgs e) => CancelPendingHover();
 
+    /// <summary>2026-11-22 動画カードのスクラブ: サムネイルの上のマウスの横位置を知らせる。</summary>
+    private void OnCardScrubMove(object sender, MouseEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: WorkRow row, ActualWidth: > 0 } thumb && DataContext is ShellViewModel shell
+            && e.LeftButton == MouseButtonState.Released)
+            shell.ScrubCard(row, e.GetPosition(thumb).X / thumb.ActualWidth);
+    }
+
+    private void OnCardScrubLeave(object sender, MouseEventArgs e)
+    {
+        if (DataContext is ShellViewModel shell)
+            shell.EndScrub();
+    }
+
     private void CancelPendingHover()
     {
         _hoverOpenTimer.Stop();
