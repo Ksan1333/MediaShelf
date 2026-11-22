@@ -150,6 +150,8 @@ public sealed partial class ShellViewModel
 
     partial void OnViewerChanged(ViewerViewModel? value)
     {
+        if (value is null)
+            ResumeWatchedChanges(); // 2026-11-22: 読んでいる間に待たせたファイルの変更を反映する
         OnPropertyChanged(nameof(IsNavVisible));
         UpdateViewerItems();
         UpdateTabTitle(); // 2026-11-12: タブの名前は見ている作品

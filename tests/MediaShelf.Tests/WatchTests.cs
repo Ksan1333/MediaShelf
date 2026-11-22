@@ -91,6 +91,24 @@ public sealed class WatchTests : IDisposable
         await Until(() => shell.Works.Any(w => w.Title.Contains("架空の足した動画", StringComparison.Ordinal)) || !shell.IsScanning, shell);
     }
 
+    /// <summary>マンガを読んでいる間は走査を待たせ（裏の一覧を差し替えると画面が止まる。2026-11-22 ユーザー指摘「ページを送るのにすごくおもい」）、閉じたら走査する。</summary>
+    [Fact]
+    public async Task Library_WaitsWhileReading_AndScansAfterClosing()
+    {
+        var shell = Shell();
+        var manga = shell.Works.First(w => w.Title.Contains("架空のまんが 第1巻", StringComparison.Ordinal));
+        await shell.OpenItemCommand.ExecuteAsync(manga);
+        Assert.NotNull(shell.Viewer);
+
+        File.WriteAllBytes(Path.Combine(_rootPath, @"10_video\@ジャンル^ほのぼの\架空の読書中に足した.mp4"), new byte[5_000]);
+        await Task.Delay(1500);
+        await shell.WhenWatchedChangesApplied();
+        Assert.DoesNotContain(_library.ListWorks(), w => w.SourcePath.EndsWith("架空の読書中に足した.mp4", StringComparison.Ordinal));
+
+        shell.CloseViewerCommand.Execute(null);
+        await Until(() => _library.ListWorks().Any(w => w.SourcePath.EndsWith("架空の読書中に足した.mp4", StringComparison.Ordinal)), shell);
+    }
+
     [Fact]
     public void Collapse_KeepsOnlyTheOuterFolders()
     {

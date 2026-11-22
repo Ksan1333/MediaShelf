@@ -34,6 +34,9 @@ public sealed partial class ShellViewModel
 
     private Task _watchTask = Task.CompletedTask;
 
+    /// <summary>ビューアを開いている間に変わった、開いているフォルダー（閉じたら読み直す）。</summary>
+    private string? _folderChangePending;
+
     /// <summary>見張りで変わったものを反映し終わるまで待つ（テスト用）。</summary>
     public Task WhenWatchedChangesApplied() => _watchTask;
 
@@ -102,6 +105,8 @@ public sealed partial class ShellViewModel
         var name = Path.GetFileName(path);
         return name.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase)
             || name.EndsWith(".crdownload", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+            || name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".ytdl", StringComparison.OrdinalIgnoreCase) // yt-dlp の途中
+            || name.Contains(".part-Frag", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".download", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("~$", StringComparison.Ordinal);
     }
 
@@ -163,6 +168,11 @@ public sealed partial class ShellViewModel
     {
         if (!IsFolderMode || !string.Equals(_location.Path, folder, StringComparison.OrdinalIgnoreCase))
             return;
+        if (IsReadingOrWatching)
+        {
+            _folderChangePending = folder; // 閉じたら読み直す（読んでいる間は裏の一覧を差し替えない）
+            return;
+        }
         await RereadFolderAsync();
         await RefreshOpenFolderAsync();
     }
@@ -178,8 +188,40 @@ public sealed partial class ShellViewModel
         }
         if (folders.Count == 0)
             return;
+        if (IsReadingOrWatching)
+        {
+            // 2026-11-22 ユーザー指摘「ドキュメントを開くと、ページを送るのにすごくおもい」: 読んでいる・見ている間に走査して一覧を差し替えると、
+            // 裏のギャラリーを組み直して画面が 0.5〜2.5 秒止まる（crash.log の ApplyWorkChanges）。閉じるまで待たせる
+            lock (_watchLock)
+            {
+                foreach (var (rootId, list) in folders)
+                {
+                    if (!_changedFolders.TryGetValue(rootId, out var set))
+                        _changedFolders[rootId] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    set.UnionWith(list);
+                }
+            }
+            return;
+        }
         // 開いているフォルダー画面の変化は、上の見張りで走査する（同じフォルダーを 2 回走査しない）
         await ScanDroppedAsync(folders, "変わったフォルダー");
+    }
+
+    /// <summary>ビューア・動画を開いている間（ファイルの変更の反映を閉じるまで待たせる）。</summary>
+    private bool IsReadingOrWatching => Viewer is not null || Player is not null;
+
+    /// <summary>ビューア・動画を閉じた: 待たせていた変更があれば反映する。</summary>
+    private void ResumeWatchedChanges()
+    {
+        if (!WatchFileChanges || IsReadingOrWatching)
+            return;
+        bool pending;
+        lock (_watchLock)
+            pending = _changedFolders.Count > 0;
+        if (pending)
+            OnUi(() => _watchTask = ApplyRootChangesAsync());
+        if (Interlocked.Exchange(ref _folderChangePending, null) is { } folder)
+            OnUi(() => _watchTask = ApplyFolderChangeAsync(folder));
     }
 
     /// <summary>ほかのフォルダーの中にあるフォルダーは、外のフォルダーを走査すれば済むので外す。</summary>

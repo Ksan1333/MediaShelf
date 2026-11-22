@@ -282,11 +282,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         var job = new DownloadJob(source, id ?? "", url ?? args.DownloadOperation.Uri, title ?? Path.GetFileNameWithoutExtension(args.ResultFilePath));
         job.Thumbnail = thumbs.TryLoad(source, job.Id);
         var deferral = args.GetDeferral();
-        dispatcher.BeginInvoke(() =>
+        dispatcher.BeginInvoke(async () =>
         {
             try
             {
-                var target = ChooseTarget(job, Path.GetExtension(args.ResultFilePath), Path.GetFileName(args.ResultFilePath));
+                var target = await ChooseTargetAsync(job, Path.GetExtension(args.ResultFilePath), Path.GetFileName(args.ResultFilePath));
                 if (target is null) { args.Cancel = true; return; }
                 args.ResultFilePath = target;
                 args.Handled = true;
@@ -494,11 +494,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.DownloadStarting += (_, a) =>
             {
                 var deferral = a.GetDeferral();
-                dispatcher.BeginInvoke(() =>
+                dispatcher.BeginInvoke(async () =>
                 {
                     try
                     {
-                        var target = ChooseTarget(job, Path.GetExtension(a.ResultFilePath), null, author);
+                        var target = await ChooseTargetAsync(job, Path.GetExtension(a.ResultFilePath), null, author);
                         if (target is null)
                         {
                             a.Cancel = true;
@@ -2357,7 +2357,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// <summary>拾った動画を yt-dlp で保存し、保存したファイルを返す。容量不足で一時停止したときは null。</summary>
     async Task<string?> SaveCapturedAsync(DownloadJob job, string exe, string ffmpeg, Captured captured)
     {
-        var target = ChooseTarget(job, ".mp4", null);
+        var target = await ChooseTargetAsync(job, ".mp4", null);
         if (target is null) { job.State = DownloadState.Canceled; return null; }
         string? lastError = null;
         // 候補を順に試す。生配信（広告など）は yt-dlp が飛ばしてファイルが出ないので、次の候補へ
@@ -2696,6 +2696,15 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// 保存先のファイルパスを決める。「毎回保存先を選ぶ」ならダイアログを出す。キャンセルなら null。
     /// <paramref name="author"/> は作品のページで分かった作者の表示名（登録した作者につながらないときのフォルダ名）。
     /// </summary>
+    /// <summary>
+    /// 保存先を決める。毎回聞く設定でなければ、保存先のフォルダーを作るのは裏のスレッドで行う（2026-11-22: 完全バックアップ中で E: が混んでいたとき、
+    /// 画面のスレッドの Directory.CreateDirectory が 70 秒止まった。crash.log の「画面の停止の場所」）。
+    /// </summary>
+    async Task<string?> ChooseTargetAsync(DownloadJob job, string extension, string? suggested, string? author = null) =>
+        store.GetSetting(SettingKeys.AskSavePath) == "true"
+            ? ChooseTarget(job, extension, suggested, author)
+            : await Task.Run(() => ChooseTarget(job, extension, suggested, author));
+
     string? ChooseTarget(DownloadJob job, string extension, string? suggested, string? author = null)
     {
         if (string.IsNullOrEmpty(extension)) extension = job.Source == Sources.Hitomi ? ".zip" : ".mp4";
