@@ -293,6 +293,28 @@ public sealed class FolderPolicyTests : IDisposable
         Assert.False(shell.DeleteCommand.CanExecute(shell.Works[0]));
     }
 
+    /// <summary>
+    /// 2026-11-22 ユーザー希望「ギャラリーで年齢区分でグループ化できるというか年齢区分をラベルで出してほしいような気がする」:
+    /// カードの右上の年齢区分の札は、区分の分かる作品に出す（未分類には出さない。色は区分ごと）。出す・出さないは設定に覚える（既定は出す）。
+    /// </summary>
+    [Fact]
+    public async Task AgeBadges_ShowTheRating_AndTheSettingIsRemembered()
+    {
+        var path = _temp.Combine("data", "settings.json");
+        var shell = Shell(new ViewSettingsStore(path));
+        shell.SelectedWork = shell.Works.Single(w => w.Title == "夜明けの記録");
+        Assert.True(shell.ShowAgeBadges);
+        Assert.False(shell.SelectedWork!.HasAgeBadge); // 未分類には出さない
+
+        await shell.SetWorkAgeRatingCommand.ExecuteAsync("r15");
+        var row = shell.SelectedWork!;
+        Assert.Equal((true, "R15", AgeRating.R15, "年齢区分: R15"), (row.HasAgeBadge, row.AgeShortLabel, row.EffectiveAgeRating, row.AgeBadgeToolTip));
+        Assert.NotEqual(MediaShelf.App.Views.AgeVisuals.ColorOf(AgeRating.R18), MediaShelf.App.Views.AgeVisuals.ColorOf(AgeRating.R15));
+
+        shell.ShowAgeBadges = false;
+        Assert.False(Shell(new ViewSettingsStore(path)).ShowAgeBadges);
+    }
+
     [Fact]
     public void BlurSettings_AreRemembered_AndOldFilesGetDefaults()
     {

@@ -837,10 +837,12 @@
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
                             </Border>
-                            <!-- 右上: ぼかしている作品の年齢区分と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった） -->
+                            <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。
+                                 2026-11-22 ユーザー希望「年齢区分をラベルで出してほしい」: 札は区分の分かる作品すべてに、区分ごとの色で出す
+                                 （設定で出さないにしたら、前と同じくぼかした作品だけ。下の Triggers） -->
                             <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Orientation="Horizontal">
-                                <Border CornerRadius="9" Padding="7,2" VerticalAlignment="Center" Background="{StaticResource AccentBrush}"
-                                        Visibility="{Binding IsBlurred, Converter={StaticResource BoolToVisibility}}">
+                                <Border x:Name="AgeBadge" CornerRadius="9" Padding="7,2" VerticalAlignment="Center" Visibility="Collapsed"
+                                        Background="{Binding EffectiveAgeRating, Converter={x:Static views:AgeVisuals.Badge}}" ToolTip="{Binding AgeBadgeToolTip}">
                                     <TextBlock Text="{Binding AgeShortLabel}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
                                 </Border>
                                 <Border x:Name="SelectionMark" Width="22" Height="22" Margin="4,0,0,0" CornerRadius="11" Background="{StaticResource AccentBrush}"
@@ -880,6 +882,16 @@
                     <DataTrigger Binding="{Binding IsSelected}" Value="True">
                         <Setter TargetName="SelectionMark" Property="Visibility" Value="Visible" />
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding IsBlurred}" Value="True">
+                        <Setter TargetName="AgeBadge" Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding Data.ShowAgeBadges, Source={StaticResource Shell}}" Value="True" />
+                            <Condition Binding="{Binding HasAgeBadge}" Value="True" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter TargetName="AgeBadge" Property="Visibility" Value="Visible" />
+                    </MultiDataTrigger>
                     <DataTrigger Binding="{Binding HasThumbnail}" Value="True">
                         <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
                         <Setter TargetName="Photo" Property="Visibility" Value="Visible" />
@@ -2875,7 +2887,11 @@
                             <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,0,6" Text="R18 のフォルダーはまだありません。"
                                        Visibility="{Binding HasNoR18FolderRows, Converter={StaticResource BoolToVisibility}}" />
                             <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Command="{Binding AddR18FolderCommand}" />
-                            <CheckBox IsChecked="{Binding BlurEnabled}" Content="年齢区分に合わせてサムネイルをぼかす" Margin="0,16,0,10" />
+                            <!-- 2026-11-22 ユーザー希望「年齢区分をラベルで出してほしい」 -->
+                            <CheckBox IsChecked="{Binding ShowAgeBadges}" Content="カードの右上に年齢区分（一般・R15・R18）の札を出す" Margin="0,16,0,0" />
+                            <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
+                                       Text="未分類の作品には出しません。札にマウスを乗せると、どこで決まった区分か（AI・フォルダー）を出します。出さないにしても、ぼかしたカードには出します。" />
+                            <CheckBox IsChecked="{Binding BlurEnabled}" Content="年齢区分に合わせてサムネイルをぼかす" Margin="0,12,0,10" />
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="対象" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
                                 <Button Style="{StaticResource ChoiceButton}" Content="R18" Command="{Binding SetBlurFromCommand}" CommandParameter="{x:Static core:AgeRating.R18}"

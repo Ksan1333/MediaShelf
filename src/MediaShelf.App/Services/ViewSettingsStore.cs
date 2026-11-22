@@ -83,7 +83,8 @@ public sealed record ViewSettings(
     List<string>? DuplicateKeepFolders = null,
     List<string>? DuplicateExcludedFolders = null,
     List<IgnoredDuplicateState>? IgnoredDuplicates = null,
-    bool RecycleJournalChecked = false)
+    bool RecycleJournalChecked = false,
+    bool ShowAgeBadges = true)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]

@@ -459,8 +459,17 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     [ObservableProperty]
     public partial double BlurRadius { get; set; }
 
-    /// <summary>ぼかしたカードの右上に出す区分（R18 など）。</summary>
+    /// <summary>カードの右上の札に出す区分（R18 など）。</summary>
     public string AgeShortLabel => AgeLabels.For(Work.EffectiveAgeRating);
+
+    /// <summary>札の色を決める区分（手で決めた値 → AI → フォルダーの既定）。</summary>
+    public AgeRating EffectiveAgeRating => Work.EffectiveAgeRating;
+
+    /// <summary>年齢区分の札を出せるか（未分類には出さない。2026-11-22）。出すかは設定（ShellViewModel.ShowAgeBadges）とぼかしで決める。</summary>
+    public bool HasAgeBadge => Work.EffectiveAgeRating != AgeRating.Unrated;
+
+    /// <summary>札にマウスを乗せたときに出す、どこで決まった区分か（「年齢区分: R18（AI）」）。</summary>
+    public string AgeBadgeToolTip => $"年齢区分: {AgeLabel}";
 
     public ImageSource? Thumbnail
     {

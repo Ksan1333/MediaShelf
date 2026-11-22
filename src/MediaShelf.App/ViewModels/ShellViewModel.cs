@@ -180,6 +180,7 @@ public sealed partial class ShellViewModel : ObservableObject
         BlurFrom = view.BlurFrom;
         BlurStrength = view.BlurStrength;
         RevealOnHover = view.RevealOnHover;
+        ShowAgeBadges = view.ShowAgeBadges;
         SortBy = view.SortBy;
         SortDescending = view.SortDescending;
         LoadMediaViews(view); // v0.64.0: 上の代入で覚えた途中の値を、読んだ共通の表示で置き換える
@@ -469,7 +470,8 @@ public sealed partial class ShellViewModel : ObservableObject
             DuplicateKeepFolders: _duplicateKeepFolders.Count > 0 ? [.. _duplicateKeepFolders] : null,
             DuplicateExcludedFolders: _duplicateExcludedFolders.Count > 0 ? [.. _duplicateExcludedFolders] : null,
             IgnoredDuplicates: IgnoredDuplicatesState(),
-            RecycleJournalChecked: _recycleJournalChecked));
+            RecycleJournalChecked: _recycleJournalChecked,
+            ShowAgeBadges: ShowAgeBadges));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -630,6 +632,15 @@ public sealed partial class ShellViewModel : ObservableObject
     partial void OnBlurFromChanged(AgeRating value) => OnBlurChanged();
     partial void OnBlurStrengthChanged(BlurStrength value) => OnBlurChanged();
     partial void OnRevealOnHoverChanged(bool value) => SaveSettings();
+
+    /// <summary>
+    /// カードの右上に年齢区分の札（一般・R15・R18。区分ごとの色）を出す（2026-11-22 ユーザー希望「ギャラリーで年齢区分でグループ化できるというか
+    /// 年齢区分をラベルで出してほしいような気がする」。既定は出す）。未分類には出さない。出さないにしても、ぼかしたカードには前と同じく出す。
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ShowAgeBadges { get; set; } = true;
+
+    partial void OnShowAgeBadgesChanged(bool value) => SaveSettings();
 
     private void OnBlurChanged()
     {
