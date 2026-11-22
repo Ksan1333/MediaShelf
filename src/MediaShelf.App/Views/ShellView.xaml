@@ -3857,7 +3857,15 @@
                             BorderBrush="{StaticResource WarningBrush}" BorderThickness="1"
                             Visibility="{Binding HasInterrupted, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
-                            <TextBlock FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}" Text="途中で止まった操作があります" />
+                            <DockPanel>
+                                <!-- 2026-11-23 ユーザー指摘「途中で止まった操作が１件ずつしか出ないのが気になる」: まとめて片付ける -->
+                                <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="すべて片付ける"
+                                        ToolTip="片付けられるものは途中のコピーを消し、ほかは確認したことにして一覧から外す（元のファイルには触れない）"
+                                        Visibility="{Binding HasManyInterrupted, Converter={StaticResource BoolToVisibility}}"
+                                        Command="{Binding ResolveAllInterruptedCommand}" />
+                                <TextBlock FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center"
+                                           Text="{Binding Interrupted.Count, StringFormat=途中で止まった操作があります（{0} 件）}" />
+                            </DockPanel>
                             <ItemsControl ItemsSource="{Binding Interrupted}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:InterruptedRow}">

@@ -1280,7 +1280,7 @@ public sealed class MirrorTests : IDisposable
 
         Assert.Throws<InvalidOperationException>(() => crashing.RunMirror(Plan()));
         Assert.NotEmpty(Partials()); // 落ちると途中のコピーが残る
-        Assert.Contains(_library.FindInterrupted(), o => o.CanCleanUp);
+        Assert.Contains(JournalRecovery.Find(_journal), o => o.CanCleanUp);
 
         var preview = Plan();
         Assert.Empty(Partials()); // 比べる前に片付けた
@@ -1442,10 +1442,43 @@ public sealed class MirrorTests : IDisposable
 
         Assert.Equal(["1.sav", "2.sav", "3.sav", "4.sav", "5.sav" + MoveExecutor.PartialSuffix],
             Directory.GetFiles(Path.Combine(to, "中")).Select(Path.GetFileName).Order(StringComparer.Ordinal));
-        var interrupted = Assert.Single(_library.FindInterrupted(), o => o.CanCleanUp);
+        var interrupted = Assert.Single(JournalRecovery.Find(_journal), o => o.CanCleanUp);
         Assert.Equal([Path.Combine(to, "中", "5.sav" + MoveExecutor.PartialSuffix)], interrupted.Partials);
         Assert.Null(JournalRecovery.CleanUp(interrupted, _journal));
         Assert.Equal(4, Directory.GetFiles(Path.Combine(to, "中")).Length);
+    }
+
+    /// <summary>
+    /// 2026-11-23 ユーザー指摘「バックアップで途中で止まった操作がありますが高頻度で出る」: バックアップへのコピーの途中で落ちた分は、
+    /// 「途中で止まった操作」に出さずに自動で片付ける（途中のコピーを消して記録に resolved を書く。元には触れない）。ほかの操作は今までどおり出す。
+    /// </summary>
+    [Fact]
+    public void FindInterrupted_CleansUpBackupCopiesByItself()
+    {
+        var from = Directory.CreateDirectory(_temp.Combine("元")).FullName;
+        var to = _temp.Combine("先");
+        foreach (var name in new[] { "1.sav", "2.sav", "3.sav" })
+            Write(Path.Combine(from, name), [1, 2]);
+        var moves = new[] { "1.sav", "2.sav", "3.sav" }.Select(n => new PlannedMove(Path.Combine(from, n), Path.Combine(to, n))).ToList();
+        var copied = 0;
+        var executor = new MoveExecutor(_journal)
+        {
+            AfterFileCopied = _ =>
+            {
+                if (++copied == 2)
+                    throw new InvalidOperationException("強制終了のまね");
+            },
+        };
+        Assert.Throws<InvalidOperationException>(() => executor.CopyFiles(moves));
+        _journal.Append(new JournalEntry("other", DateTime.UtcNow, "move", "planned", [new PlannedMove(Path.Combine(from, "1.sav"), Path.Combine(to, "x.sav"))]));
+        Assert.Equal(2, JournalRecovery.Find(_journal).Count);
+
+        var shown = _library.FindInterrupted();
+
+        Assert.Equal("other", Assert.Single(shown).Id);
+        Assert.Empty(Directory.GetFiles(to, "*" + MoveExecutor.PartialSuffix));
+        Assert.Equal(3, Directory.GetFiles(from).Length); // 元はそのまま
+        Assert.Single(JournalRecovery.Find(_journal)); // 記録でも片付いた
     }
 
     /// <summary>2026-11-20 段階②: 写せないファイル（使用中・先にもうある）は、その 1 件だけを失敗にして、ほかは写す。上書きはしない。</summary>

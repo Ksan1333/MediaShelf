@@ -29,6 +29,55 @@ public static class JournalRecovery
         return result;
     }
 
+    /// <summary>
+    /// 自動で片付ける操作か（2026-11-23 ユーザー指摘「バックアップで途中で止まった操作が高頻度で出る」）: バックアップへのコピー（"copy"）は元に触れず、
+    /// 先には照合が済んだものだけを先の名前にするので、途中で止まっても（バックアップ中にアプリを閉じた・強制終了した）残るのは途中のコピーだけ。
+    /// 元がすべて残っていれば、途中のコピーを消すだけで、次のバックアップがもう一度写す。ユーザーに確かめてもらうことはない。
+    /// </summary>
+    public static bool IsAutoResolvable(InterruptedOperation operation) =>
+        operation.Last.Operation == "copy" && operation.Last.Moves.Count > 0
+        && operation.Last.Moves.All(m => Path.IsPathRooted(m.From) && Exists(m.From));
+
+    /// <summary>
+    /// 途中で止まったバックアップへのコピーを片付けて、記録に resolved を書く（<see cref="IsAutoResolvable"/>）。残りの操作を返す（画面に出すもの）。
+    /// 途中のコピーを消せなかったものは残す（次に見るときにまた試す）。
+    /// </summary>
+    public static IReadOnlyList<InterruptedOperation> FindAndAutoResolve(OperationJournal journal)
+    {
+        var remaining = new List<InterruptedOperation>();
+        foreach (var operation in Find(journal))
+        {
+            if (!IsAutoResolvable(operation) || !RemoveCopyPartials(operation))
+            {
+                remaining.Add(operation);
+                continue;
+            }
+            Resolve(operation, journal, "バックアップへのコピーの途中で止まった分を自動で片付けました（次のバックアップでもう一度写します）");
+        }
+        return remaining;
+    }
+
+    /// <summary>コピーの途中のもの（先の隣の *.mediashelf-partial）を消す。すべて消せたら true。</summary>
+    private static bool RemoveCopyPartials(InterruptedOperation operation)
+    {
+        var ok = true;
+        foreach (var partial in operation.Last.Moves.Select(m => m.To + MoveExecutor.PartialSuffix))
+        {
+            try
+            {
+                if (Directory.Exists(partial))
+                    Directory.Delete(partial, recursive: true);
+                else if (File.Exists(partial))
+                    File.Delete(partial);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                ok = false;
+            }
+        }
+        return ok;
+    }
+
     private static InterruptedOperation Classify(JournalEntry last)
     {
         var what = last.Operation switch

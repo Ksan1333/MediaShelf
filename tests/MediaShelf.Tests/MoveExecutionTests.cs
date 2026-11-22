@@ -391,6 +391,31 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.True(Execute(Work(VideoPath)).Succeeded);
     }
 
+    /// <summary>
+    /// 2026-11-23 ユーザー指摘「途中で止まった操作が１件ずつしか出ないのが気になる」: 見出しに件数を出し、2 件以上なら「すべて片付ける」でまとめて外す
+    /// （片付けられるものは途中のコピーを消し、ほかは確認したことにする。元には触れない）。
+    /// </summary>
+    [Fact]
+    public void Recovery_ResolvesAllAtOnce() => UiThread.Run(async () =>
+    {
+        var to = Full(@"20_anime\星見サークル; 夜明けの記録.mp4");
+        File.WriteAllText(to + MoveExecutor.PartialSuffix, "途中まで");
+        _journal.Append(new JournalEntry("op-1", DateTime.UtcNow, "copy-move", "planned", [new PlannedMove(Full(VideoPath), to)]));
+        _journal.Append(new JournalEntry("op-2", DateTime.UtcNow, "rename", "planned", [new PlannedMove(@"a\b.mp4", @"a\c.mp4")]));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs()));
+        shell.LoadInterrupted();
+        Assert.Equal((2, true), (shell.Interrupted.Count, shell.HasManyInterrupted));
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsBackup);
+
+        await shell.ResolveAllInterruptedCommand.ExecuteAsync(null);
+
+        Assert.Empty(shell.Interrupted);
+        Assert.False(shell.HasInterrupted);
+        Assert.Empty(PartialFiles());
+        Assert.True(File.Exists(Full(VideoPath)));
+        Assert.Empty(_library.FindInterrupted());
+    });
+
     [Fact]
     public void Recovery_ClassifiesWhatHappened()
     {

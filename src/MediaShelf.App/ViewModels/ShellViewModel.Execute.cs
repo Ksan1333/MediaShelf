@@ -37,6 +37,9 @@ public sealed partial class ShellViewModel
 
     public bool HasInterrupted => Interrupted.Count > 0;
 
+    /// <summary>2 件以上あるときに「すべて片付ける」を出す（2026-11-23 ユーザー指摘「途中で止まった操作が 1 件ずつしか出ないのが気になる」）。</summary>
+    public bool HasManyInterrupted => Interrupted.Count > 1;
+
     /// <summary>再生中・表示中の作品（移動を延期する）。</summary>
     private HashSet<string> BusyWorkIds() =>
         new[] { _playerWork?.Work.Id, _viewerWork?.Work.Id }.OfType<string>().ToHashSet();
@@ -206,6 +209,7 @@ public sealed partial class ShellViewModel
                 Interrupted.Add(new InterruptedRow(operation));
         }
         OnPropertyChanged(nameof(HasInterrupted));
+        OnPropertyChanged(nameof(HasManyInterrupted));
         RaiseBackupTree();
     }
 
@@ -242,6 +246,7 @@ public sealed partial class ShellViewModel
                 Interrupted.Remove(shown);
         }
         OnPropertyChanged(nameof(HasInterrupted));
+        OnPropertyChanged(nameof(HasManyInterrupted));
         RaiseBackupTree();
     }
 
@@ -262,5 +267,53 @@ public sealed partial class ShellViewModel
         }
         RemoveInterruptedRow(row);
         await LoadInterruptedAsync();
+    }
+
+    /// <summary>
+    /// 「すべて片付ける」（2026-11-23 ユーザー指摘「途中で止まった操作が 1 件ずつしか出ないのが気になる」）: 1 件ずつ押さずに、片付けられるものは途中のコピーを消し、
+    /// ほかは確認したことにしてまとめて外す（元のファイルには触れない）。外せなかったものは残す。
+    /// </summary>
+    [RelayCommand]
+    private async Task ResolveAllInterruptedAsync()
+    {
+        var rows = Interrupted.ToList();
+        if (rows.Count == 0)
+            return;
+        var errors = await Task.Run(() =>
+        {
+            var failed = new List<string>();
+            foreach (var row in rows)
+            {
+                try
+                {
+                    if (row.CanCleanUp)
+                    {
+                        if (_library.CleanUpInterrupted(row.Operation) is { } error)
+                            failed.Add($"{row.Summary}: {error}");
+                    }
+                    else
+                        _library.ResolveInterrupted(row.Operation);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    failed.Add($"{row.Summary}: {ex.Message}");
+                }
+            }
+            return failed;
+        });
+        StatusText = errors.Count == 0 ? $"途中で止まった操作 {rows.Count} 件を片付けました" : $"片付けられなかったものがあります: {string.Join(" / ", errors)}";
+        await LoadInterruptedAsync();
+    }
+
+    /// <summary>閉じるとき: 進んでいるバックアップを止める（2026-11-23。写している分を片付けて、記録に「取り消した」を残せるように）。</summary>
+    public void CancelBackupForExit()
+    {
+        try
+        {
+            _backupCancel?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 }

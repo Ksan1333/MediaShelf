@@ -100,6 +100,7 @@ public partial class App : Application
                 System.Diagnostics.Process.GetCurrentProcess().Kill();
             });
             MediaShelf.App.Collect.CrashLog.Write("終了処理 窓を閉じる");
+            shell.CancelBackupForExit();
             Views.TabWindows.CloseDetached(MainWindow); // 分けた窓も閉じる（それぞれ再生を止めて位置を保存する）
             shell.StopPlaybackForExit();
             MediaShelf.App.Collect.CrashLog.Write("終了処理 再生を止めて保存した");

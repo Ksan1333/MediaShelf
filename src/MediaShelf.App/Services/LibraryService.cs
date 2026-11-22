@@ -1439,7 +1439,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         });
 
     /// <summary>中断した操作（ジャーナルが途中で終わっているもの）。</summary>
-    public IReadOnlyList<InterruptedOperation> FindInterrupted() => journal is null ? [] : JournalRecovery.Find(journal);
+    /// 途中で止まったバックアップへのコピーは自動で片付けて出さない（2026-11-23 ユーザー指摘「バックアップで途中で止まった操作が高頻度で出る」）。
+    public IReadOnlyList<InterruptedOperation> FindInterrupted() => journal is null ? [] : JournalRecovery.FindAndAutoResolve(journal);
 
     /// <summary>中断した操作の途中のコピーを消して片付ける。</summary>
     public string? CleanUpInterrupted(InterruptedOperation operation) =>
