@@ -803,7 +803,7 @@ public sealed class MoveExecutionTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         shell.GroupBy = GroupBy.Folder;
         shell.GroupDisplay = GroupDisplay.Folders;
-        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == "保存先")); // v1.15.0: 新着の整理はメディアのカードから
+        TestShell.EnterInboxMedia(shell, c => c.Label == "保存先"); // v1.15.0: 新着の整理はメディアのカードから（1 枚なら開いたときに入っている）
         var cards = shell.Items.Cast<GroupCard>().ToList();
         Assert.True(cards.Count >= 2, string.Join(" / ", shell.Works.Select(w => w.Work.SourcePath)));
         var camera = cards.FirstOrDefault(c => c.Label.Contains("camera", StringComparison.Ordinal)) ?? throw new Xunit.Sdk.XunitException(string.Join(" / ", cards.Select(c => c.Label)));
@@ -1011,7 +1011,7 @@ public sealed class MoveExecutionTests : IDisposable
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         if (inGroup) // 画面で開くときと同じく、グループのカードに入ってから開く（ギャラリーと並べたとき、左に作品が並ぶ）
-            await shell.OpenItemCommand.ExecuteAsync(shell.Items.OfType<GroupCard>().Single());
+            TestShell.EnterInboxMedia(shell); // 2026-11-23: カードが 1 枚なら開いたときに入っている
         var rows = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
         Assert.True(rows.Count >= 4, string.Join(" / ", rows.Select(r => r.Work.SourcePath)));
         await shell.OpenItemCommand.ExecuteAsync(rows[0]);

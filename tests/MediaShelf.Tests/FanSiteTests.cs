@@ -116,7 +116,7 @@ public sealed class FanSiteTests : IDisposable
         shell.GroupBy = GroupBy.None; // 共通の表示はグループなし（実際の設定と同じ）
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
-        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == fan.Name));
+        TestShell.EnterInboxMedia(shell, c => c.Label == fan.Name);
 
         Assert.Equal(3, shell.Works.Count);
         Assert.Equal(new[] { "架空の作家A", "架空の作家B", AutoGrouping.NoAuthorFolderLabel }.Order(StringComparer.Ordinal),
@@ -143,7 +143,7 @@ public sealed class FanSiteTests : IDisposable
         var fan = Fan;
         Assert.True(await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [new MediaFolder(RootId, "fan")], null)));
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
-        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == fan.Name));
+        TestShell.EnterInboxMedia(shell, c => c.Label == fan.Name);
         var header = shell.Rows.OfType<GroupHeaderRow>().Single(h => h.Label == "架空の作家A");
         Assert.Equal("「架空の作家A」の 2 件をごみ箱へ", ShellViewModel.GroupDeleteText(header));
 

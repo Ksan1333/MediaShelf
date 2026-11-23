@@ -40,6 +40,9 @@ public interface IDialogService
     /// <summary>確認する（削除など）。決定なら true。</summary>
     bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText);
 
+    /// <summary>知らせるだけの画面（「閉じる」だけ。2026-11-23 状態欄の「くわしく」）。</summary>
+    void ShowInfo(string heading, string message, IReadOnlyList<string> details) { }
+
     /// <summary>
     /// 完全バックアップの確認（2026-11-20。することごとに色と記号の付いた行で出す）。決定なら true。
     /// この画面を持たないもの（テストなど）は、1 行ずつの一覧にして Confirm に渡す。
@@ -128,6 +131,13 @@ public sealed class WpfDialogService : IDialogService
     {
         var dialog = new BulkRenameDialog(heading, sampleName, preview) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Rule : null;
+    }
+
+    public void ShowInfo(string heading, string message, IReadOnlyList<string> details)
+    {
+        var dialog = ConfirmDialog.Info(heading, message, details);
+        dialog.Owner = Application.Current?.MainWindow;
+        dialog.ShowDialog();
     }
 
     public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)

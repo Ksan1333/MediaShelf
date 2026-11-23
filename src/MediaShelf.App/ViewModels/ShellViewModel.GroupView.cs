@@ -12,10 +12,16 @@ namespace MediaShelf.App.ViewModels;
 // - グループの見せ方: 見出しで分ける（今まで）・フォルダーにまとめる（v0.70.0 で「見出しを畳んで並べる」をなくした）。「グループなし」は GroupBy.None
 public sealed partial class ShellViewModel
 {
-    /// <summary>一度に足すカードの数。</summary>
+    /// <summary>一度に足すカードの数（タグ別の一覧など、まだ少しずつ出すところで使う）。</summary>
     public const int ShownPageSize = 200;
 
-    private int _shownLimit = ShownPageSize;
+    /// <summary>
+    /// 作品の一覧に並べる数。2026-11-23 ユーザー指摘「ギャラリーが最初からすべての高さ分表示してない」: 前は 200 枚ずつ並べ、下までスクロールしたら足していたので、
+    /// スクロールバーが一覧の一部の高さしか表さなかった。行は仮想化しているので（画面に出る行だけ作る）、最初から全部を並べる。
+    /// </summary>
+    private const int AllShown = int.MaxValue;
+
+    private int _shownLimit = AllShown;
 
     private ObservableCollection<GalleryItem>? _listSource;
 
@@ -167,7 +173,7 @@ public sealed partial class ShellViewModel
     public bool HasMoreToShow => Rows.Count > 0 && Rows[^1] is MoreRow;
 
     /// <summary>最初の枚数に戻す（次の BuildRows で使う）。</summary>
-    private void ResetShown() => _shownLimit = ShownPageSize;
+    private void ResetShown() => _shownLimit = AllShown;
 
     /// <summary>下までスクロールした・「さらに表示」: 次の ShownPageSize 枚を足す。</summary>
     [RelayCommand]
@@ -245,6 +251,7 @@ public sealed partial class ShellViewModel
         {
             // v0.69.0: 「すべて」のメディアのカードから出る
             _openMedia = null;
+            _inboxStayOnCards = UsesInboxMediaCards;
             ApplyOpenMediaView();
             ResetShown();
             SelectedItem = null;
@@ -313,6 +320,9 @@ public sealed partial class ShellViewModel
     // メディアの対象フォルダーの中の @tmp（1_av\@tmp など）の作品は、そのフォルダーのメディアだけに出す（2026-11-15。InboxMediaOwners）。
     // メディアのフォルダーの外（ライブラリの一番上の @tmp など）の作品は、種類・拡張子で合うメディアすべてのカードに出す（例: mp4 は「AV」にも「エロアニメ」にも出て、入ったカードの入れる先へ移せる）。どれにも合わなければ「その他」。
     // カードに入ると、そのメディアの作品だけが並び、入れる先もそのメディアのフォルダーだけになる。
+
+    /// <summary>新着の整理で、戻るでメディアのカードの一覧へ出た（カードが 1 枚でも中に入らない）。項目を選び直したら戻す。</summary>
+    private bool _inboxStayOnCards;
 
     /// <summary>新着の整理をメディアのカードで並べるか。</summary>
     private bool UsesInboxMediaCards => IsInboxPage && !IsTagJump;

@@ -16,6 +16,15 @@ public partial class ConfirmDialog : Window
             OkButton.Style = (Style)FindResource("DangerButton");
     }
 
+    /// <summary>知らせるだけの画面（2026-11-23。状態欄の「くわしく」）: 「閉じる」だけを出す。</summary>
+    public static ConfirmDialog Info(string heading, string message, IReadOnlyList<string> details)
+    {
+        var dialog = new ConfirmDialog(heading, message, details, "閉じる");
+        dialog.OkButton.Visibility = Visibility.Collapsed;
+        dialog.CancelButton.Content = "閉じる";
+        return dialog;
+    }
+
     /// <summary>実行ボタンの言葉から、消す・外す操作かを見分ける（ごみ箱へ移動・完全に削除・登録を外す など）。</summary>
     public static bool IsDestructive(string confirmText) =>
         confirmText.Contains("削除", StringComparison.Ordinal) || confirmText.Contains("ごみ箱", StringComparison.Ordinal)

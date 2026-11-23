@@ -1129,10 +1129,13 @@
                                 </Border>
                             </StackPanel>
                         </Grid>
-                        <!-- ファイル名の欄（小さめ・1 行。大きさはカードの大中小に合わせる） -->
+                        <!-- ファイル名の欄（小さめ・2 行まで。2026-11-23。大きさはカードの大中小に合わせる） -->
                         <StackPanel Margin="4,6,4,6">
                             <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
                                        FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}"
+                                       TextWrapping="Wrap" LineStackingStrategy="BlockLineHeight"
+                                       LineHeight="{Binding Data.CardTitleLineHeight, Source={StaticResource Shell}}"
+                                       Height="{Binding Data.CardTitleHeight, Source={StaticResource Shell}}"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
                             <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                        FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
@@ -2086,7 +2089,11 @@
                     </Button>
                     <Ellipse DockPanel.Dock="Left" Width="7" Height="7" Fill="{StaticResource AccentBrush}" VerticalAlignment="Center" />
                     <!-- v1.12.0: 進んでいる作業と「中止」は右下のパネル（ActivityPanel）に移した。ここは知らせだけ -->
-                    <TextBlock Margin="10,0,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <!-- 2026-11-23: 長い結果は要点だけを出し、「くわしく」で全部を見る。切れた文はマウスを乗せると全部出る -->
+                    <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="12,3" Style="{StaticResource FilterButton}" Content="くわしく"
+                            Command="{Binding ShowStatusDetailsCommand}" Visibility="{Binding HasStatusDetails, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Margin="10,0,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                               ToolTip="{Binding StatusText}" />
                 </DockPanel>
             </Border>
 
@@ -2954,7 +2961,7 @@
                                 <GridViewColumn Header="評価" Width="96" DisplayMemberBinding="{Binding RatingText}" />
                                 <GridViewColumn Header="ラベル" Width="52" DisplayMemberBinding="{Binding ColorLabelText}" />
                                 <GridViewColumn Header="種類" Width="84" DisplayMemberBinding="{Binding KindLabel}" />
-                                <GridViewColumn x:Name="TitleColumn" Header="タイトル" Width="220" DisplayMemberBinding="{Binding DisplayName}" />
+                                <GridViewColumn x:Name="TitleColumn" Header="名前" Width="220" DisplayMemberBinding="{Binding DisplayName}" />
                                 <GridViewColumn Header="作者" Width="120" DisplayMemberBinding="{Binding Author}" />
                                 <GridViewColumn x:Name="TagsColumn" Header="タグ" Width="130" DisplayMemberBinding="{Binding TagsText}" />
                                 <GridViewColumn Header="日付" Width="90" DisplayMemberBinding="{Binding DateText}" />
@@ -3089,7 +3096,8 @@
                  目次を押すとその節へスクロールし、スクロールすると目次の印がいま見ている節に動く。最大化したときは目次と本文を真ん中に置く -->
             <!-- 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 目次をバックアップと同じ左のツリーにし、本文は右まで広げる（上に帯「設定 › 節」） -->
             <DockPanel x:Name="SettingsPage" Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
-            <Border x:Name="SettingsTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16" Width="220" VerticalAlignment="Top">
+            <!-- 2026-11-23: 目次は細く（節の名前は 5 文字まで） -->
+            <Border x:Name="SettingsTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16" Width="168" VerticalAlignment="Top">
                 <TreeView x:Name="SettingsTree" Style="{StaticResource SideTree}" ItemsSource="{Binding SettingsTree}" AutomationProperties.Name="設定の節" />
             </Border>
             <ScrollViewer x:Name="SettingsScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto" ScrollChanged="OnSettingsScrolled"

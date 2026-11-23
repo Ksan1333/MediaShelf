@@ -136,7 +136,7 @@ public partial class ShellView : UserControl
 
     /// <summary>v0.60.0: 詳細（リスト）の見出しと並べ替えの対応。ここにない列（作者・タグなど）は押しても並べ替えない。</summary>
     private static readonly (string Header, Services.SortBy Sort)[] SortableColumns =
-        [("種類", Services.SortBy.Kind), ("タイトル", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size), ("評価", Services.SortBy.Rating)];
+        [("種類", Services.SortBy.Kind), ("名前", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size), ("評価", Services.SortBy.Rating)];
 
     /// <summary>上の「並べ替え」ボタン: 一覧の右クリックと同じメニュー（表示・並べ替え・グループ）をボタンの下に出す。</summary>
     private void OnViewMenuClick(object sender, RoutedEventArgs e)
@@ -255,8 +255,15 @@ public partial class ShellView : UserControl
     /// <summary>設定の「集める」の節。引き継いだあと、初めて設定を開いたときに作る（引き継ぐ前は案内だけ）。</summary>
     private void ShowCollectSettings(ShellViewModel shell)
     {
-        if (CollectSettingsHost.Content is not null || shell.DataDirectory.Length == 0 || shell.IsDetachedWindow)
+        if (CollectSettingsHost.Content is not null)
             return;
+        if (shell.DataDirectory.Length == 0 || shell.IsDetachedWindow)
+        {
+            // 2026-11-23: 説明だけの空の節にしない（見本の画面・別のウィンドウでは設定を読み書きしない）
+            CollectSettingsEmpty.Text = shell.IsDetachedWindow ? "集めるの設定は、最初のウィンドウの設定で変えられます。" : "この画面では集めるの設定を読み込んでいません。";
+            CollectSettingsEmpty.Visibility = Visibility.Visible;
+            return;
+        }
         var panel = MediaShelf.App.Collect.CollectView.CreateSettings(shell, shell.DataDirectory, () => _collect?.RefreshFolders());
         CollectSettingsHost.Content = panel;
         CollectSettingsEmpty.Visibility = panel is null ? Visibility.Visible : Visibility.Collapsed;

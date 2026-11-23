@@ -295,14 +295,26 @@ public sealed partial class ShellViewModel
                 cancelled |= result.Cancelled;
             }
             // 2026-11-23: 消したもの・置き換えた古い方は、終わったあと Windows のごみ箱へ（入らないものだけごみ箱フォルダーに残る）
-            StatusText = $"完全バックアップ{(cancelled ? "を中止しました" : "")}: コピーした {copied:N0} 件・置き換えた {replaced:N0} 件"
-                + (binned > 0 || trashFolders.Count == 0 ? $"・ごみ箱へ {binned:N0} 件" : "")
-                + (trashFolders.Count == 0 ? ""
-                    : binned > 0 ? $"・一部はごみ箱フォルダー（{BackupSync.TrashFolderName}）に残しました（{trashNote}）"
-                    : $"・ごみ箱フォルダーへ {recycled:N0} 件（Windows のごみ箱へ入れられません: {trashNote}）")
-                + (renamed > 0 ? $"・バックアップ先の中で移動した {renamed:N0} 件" : "")
-                + (failed > 0 ? $"・できなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "")
-                + (ready.Sum(p => p.Plan!.Unreadable.Count) is > 0 and var unreadable ? $"・読めないので比べていない {unreadable:N0} 件" : "");
+            // 2026-11-23: 状態欄には要点だけ（前は 1 行に全部を詰めて切れていた）。理由・できなかったものは「くわしく」で見る
+            var unreadable = ready.Sum(p => p.Plan!.Unreadable.Count);
+            var details = new List<string>
+            {
+                $"コピーした {copied:N0} 件（{MoveExecutor.FormatBytes(copiedBytes)}）",
+                $"置き換えた {replaced:N0} 件",
+                $"Windows のごみ箱へ入れた {binned:N0} 件",
+            };
+            if (trashFolders.Count > 0)
+                details.Add($"ごみ箱フォルダー（{BackupSync.TrashFolderName}）に残した {recycled - binned:N0} 件（Windows のごみ箱へ入れられません: {trashNote}）: {string.Join("、", trashFolders)}");
+            if (renamed > 0)
+                details.Add($"バックアップ先の中で移動した {renamed:N0} 件");
+            if (unreadable > 0)
+                details.Add($"読めないので比べていない {unreadable:N0} 件");
+            if (failed > 0)
+                details.AddRange([$"できなかった {failed:N0} 件:", .. errors.Take(200).Select(e => "　" + e)]);
+            details.Add($"かかった時間 {watch.Elapsed:h\\:mm\\:ss}");
+            SetStatus($"完全バックアップ{(cancelled ? "を中止しました" : "")}: コピー {copied:N0} 件・置き換え {replaced:N0} 件"
+                + (trashFolders.Count == 0 ? $"・ごみ箱へ {binned:N0} 件" : $"・ごみ箱へ {binned:N0} 件・ごみ箱フォルダーに残した {recycled - binned:N0} 件")
+                + (failed > 0 ? $"・できなかった {failed:N0} 件" : ""), details);
             // 実機で前の方式と比べられるよう、結果を 1 行残す（移動した数・コピーせずに済んだ大きさ・コピーした大きさ・ごみ箱フォルダーへ移した数・かかった時間）
             MediaShelf.App.Collect.CrashLog.Write($"完全バックアップ{(cancelled ? " 中止" : "")} 移動した {renamed:N0} 件（コピーせずに済んだ {MoveExecutor.FormatBytes(ready.Sum(p => p.Plan!.SavedBytes))}）"
                 + $"・コピーした {copied:N0} 件・置き換えた {replaced:N0} 件（{MoveExecutor.FormatBytes(copiedBytes)}）・ごみ箱フォルダーへ {recycled:N0} 件（Windows のごみ箱へ {binned:N0} 件）・できなかった {failed:N0} 件・{watch.Elapsed:h\\:mm\\:ss}"

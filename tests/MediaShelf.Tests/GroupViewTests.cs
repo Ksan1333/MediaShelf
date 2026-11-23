@@ -60,44 +60,37 @@ public sealed class GroupViewTests : IDisposable
 
     private static int CardCount(ShellViewModel shell) => shell.Rows.OfType<CardRow>().Sum(r => r.Items.Count);
 
+    /// <summary>
+    /// 2026-11-23 ユーザー指摘「ギャラリーが最初からすべての高さ分表示してない」: 前は 200 件ずつ並べ、下までスクロールしたら足していた。
+    /// 今は最初から全部を並べる（行は仮想化しているので、画面に出る行だけ作る）。
+    /// </summary>
     [Fact]
-    public void LargeList_ShowsFirstPage_ThenMoreOnRequest()
+    public void LargeList_ShowsEverythingFromTheStart()
     {
         Videos(450);
         var shell = Shell();
         shell.GroupBy = GroupBy.None;
 
         Assert.Equal(450, shell.Works.Count);
-        Assert.Equal(ShellViewModel.ShownPageSize, CardCount(shell));
-        Assert.True(shell.HasMoreToShow);
-        Assert.Equal(250, Assert.IsType<MoreRow>(shell.Rows[^1]).Remaining);
-        var firstRow = shell.Rows[0];
-
-        shell.ShowMoreCommand.Execute(null);
-        Assert.Equal(400, CardCount(shell));
-        Assert.Same(firstRow, shell.Rows[0]); // 前の行は残す（スクロールの位置が飛ばない）
-
-        shell.ShowMoreCommand.Execute(null);
         Assert.Equal(450, CardCount(shell));
         Assert.False(shell.HasMoreToShow);
         Assert.DoesNotContain(shell.Rows, r => r is MoreRow);
+        Assert.Equal(Enumerable.Repeat(4, 112).Append(2), shell.Rows.OfType<CardRow>().Select(r => r.Items.Count)); // 4 列で 450 件
     }
 
     [Fact]
-    public void ShownCount_ResetsOnSearchAndNavigation_ButNotOnRefresh()
+    public void SearchAndNavigation_StillShowEverything()
     {
         Videos(450);
         var shell = Shell();
         shell.GroupBy = GroupBy.None;
-        shell.ShowMoreCommand.Execute(null);
-        Assert.Equal(400, CardCount(shell));
 
         shell.SearchText = "架空の動画";
-        Assert.Equal(ShellViewModel.ShownPageSize, CardCount(shell));
+        Assert.Equal(shell.Works.Count, CardCount(shell));
 
-        shell.ShowMoreCommand.Execute(null);
         shell.SelectedNav = shell.NavItems.First(n => n.Label == "動画");
-        Assert.Equal(ShellViewModel.ShownPageSize, CardCount(shell));
+        Assert.Equal(shell.Works.Count, CardCount(shell));
+        Assert.DoesNotContain(shell.Rows, r => r is MoreRow);
     }
 
     [Fact]
@@ -113,20 +106,15 @@ public sealed class GroupViewTests : IDisposable
     }
 
     [Fact]
-    public void GroupedList_StopsAtThePage_AndCountsOnlyOpenGroups()
+    public void GroupedList_ShowsEveryGroupFromTheStart()
     {
         Videos(450);
         var shell = Shell();
         shell.GroupBy = GroupBy.Folder; // 3 つのフォルダー × 150 本
 
-        Assert.Equal(ShellViewModel.ShownPageSize, CardCount(shell));
-        Assert.Equal(2, shell.Rows.OfType<GroupHeaderRow>().Count()); // 3 つ目の見出しは足したときに出す
-        Assert.Equal(250, Assert.IsType<MoreRow>(shell.Rows[^1]).Remaining);
-
-        shell.ShowMoreCommand.Execute(null);
-        shell.ShowMoreCommand.Execute(null);
         Assert.Equal(450, CardCount(shell));
         Assert.Equal(3, shell.Rows.OfType<GroupHeaderRow>().Count());
+        Assert.DoesNotContain(shell.Rows, r => r is MoreRow);
     }
 
     [Fact]

@@ -318,6 +318,8 @@ public sealed class ExternalDropTests : IDisposable
         var dialogs = new Dialogs { Pick = options => options.Single(o => o.Contains("70_youtube", StringComparison.Ordinal)) };
         var shell = Shell(dialogs);
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
+        if (shell.IsInGroup)
+            shell.CloseGroupCommand.Execute(null); // 2026-11-23: メディアのカードが 1 枚だと開いたときに入るので、カードの一覧へ出て確かめる
         await shell.PrepareExternalDragAsync();
         var first = Outside("架空の新しい動画.mp4");
 

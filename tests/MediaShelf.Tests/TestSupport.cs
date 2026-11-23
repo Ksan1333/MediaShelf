@@ -111,6 +111,15 @@ internal static class TestShell
     }
 
     /// <summary>
+    /// 新着の整理のメディアのカードに入る。2026-11-23 からカードが 1 枚だけなら開いたときにもう入っているので、そのときは何もしない。
+    /// </summary>
+    public static void EnterInboxMedia(MediaShelf.App.ViewModels.ShellViewModel shell, Func<MediaShelf.App.ViewModels.GroupCard, bool>? which = null)
+    {
+        if (shell.Items.OfType<MediaShelf.App.ViewModels.GroupCard>().FirstOrDefault(c => c.MediaId is not null && (which?.Invoke(c) ?? true)) is { } card)
+            shell.OpenItemCommand.Execute(card);
+    }
+
+    /// <summary>
     /// v0.72.0 から「すべて」は、隠したメディア（既定で画像・ゲーム）だけに入る作品を出さない。
     /// すべての作品を並べて確かめるテストは、読み込んだあとに隠したメディアを出しておく。
     /// </summary>

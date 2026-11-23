@@ -299,16 +299,25 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial ICollectionView? ListItems { get; private set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ViewMode), nameof(ViewModeLabel), nameof(CardTitleFontSize), nameof(CardSubtitleFontSize), nameof(BackgroundViewMode))]
+    [NotifyPropertyChangedFor(nameof(ViewMode), nameof(ViewModeLabel), nameof(CardTitleFontSize), nameof(CardTitleLineHeight), nameof(CardTitleHeight), nameof(CardSubtitleFontSize), nameof(BackgroundViewMode))]
     public partial CardSize CardSize { get; set; }
 
-    /// <summary>カード下のファイル名の欄は小さめにする（ユーザー指定 2026-10-29）。タイトルは 1 行で、全文はツールチップ。</summary>
+    /// <summary>
+    /// カード下のファイル名の欄は小さめにする（ユーザー指定 2026-10-29）。全文はツールチップ。
+    /// 2026-11-23: ファイル名をそのまま出すようにして 1 行では切れやすくなったので、2 行まで折り返す（短い名前でも 2 行分の高さを取り、カードの高さをそろえる）。
+    /// </summary>
     public double CardTitleFontSize => CardSize switch
     {
         CardSize.Small => 11,
         CardSize.Large => 13,
         _ => 12,
     };
+
+    /// <summary>カードの名前の 1 行の高さ。</summary>
+    public double CardTitleLineHeight => Math.Round(CardTitleFontSize * 1.4);
+
+    /// <summary>カードの名前の欄の高さ（2 行分）。</summary>
+    public double CardTitleHeight => CardTitleLineHeight * 2;
 
     public double CardSubtitleFontSize => CardSize == CardSize.Small ? 10 : 11;
 
@@ -699,6 +708,47 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     public partial string StatusText { get; set; }
 
+    /// <summary>
+    /// 状態欄の「くわしく」で出す行（2026-11-23 状態欄の文が長くて切れていた）。状態欄には要点だけを出し、くわしくは押して見る。
+    /// 状態欄の文が変わったら消す（SetStatus で一緒に決める）。
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStatusDetails))]
+    public partial IReadOnlyList<string> StatusDetails { get; private set; } = [];
+
+    public bool HasStatusDetails => StatusDetails.Count > 0;
+
+    private bool _settingStatus;
+
+    partial void OnStatusTextChanged(string value)
+    {
+        if (!_settingStatus)
+            StatusDetails = [];
+    }
+
+    /// <summary>状態欄に要点を出し、くわしくを「くわしく」で見られるようにする。</summary>
+    internal void SetStatus(string summary, IReadOnlyList<string> details)
+    {
+        _settingStatus = true;
+        try
+        {
+            StatusText = summary;
+            StatusDetails = details;
+        }
+        finally
+        {
+            _settingStatus = false;
+        }
+    }
+
+    /// <summary>状態欄の「くわしく」。</summary>
+    [RelayCommand]
+    private void ShowStatusDetails()
+    {
+        if (StatusDetails.Count > 0)
+            _dialogs.ShowInfo("くわしく", StatusText, StatusDetails);
+    }
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowRescanMedia))]
     [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RemoveRootCommand), nameof(RenameCommand), nameof(DeleteCommand))]
@@ -727,6 +777,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnSelectedNavChanged(NavItem value)
     {
+        _inboxStayOnCards = false; // 2026-11-23: 新着の整理を開き直したら、カードが 1 枚ならまた中に入る
         _tagJumpKey = null; // v0.69.1: 項目を切り替えたら、タグから来た一覧ではなくなる（タグを押したときは、このあとで付け直す）
         // 2026-11-13 ユーザー希望「タグが他の画面に行っても保持されるがこれはOFFで」: 項目を切り替えたら、タグの絞り込み（含む・除く）を外す。
         // タグから来た一覧（ShowTagJump）は、このあとでそのタグを付け直す
@@ -985,8 +1036,10 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         for (var i = 0; i < items.Count && budget > 0; i += columns)
         {
-            var take = Math.Min(columns, budget);
-            var row = items.Skip(i).Take(take).ToArray();
+            // 2026-11-23: Skip は頭から数え直すので（28 万件で行の数 × 位置）、位置で取り出す
+            var row = new GalleryItem[Math.Min(Math.Min(columns, budget), items.Count - i)];
+            for (var j = 0; j < row.Length; j++)
+                row[j] = items[i + j];
             budget -= row.Length;
             rows.Add(new CardRow(row));
         }
@@ -1037,7 +1090,15 @@ public sealed partial class ShellViewModel : ObservableObject
             _openGroup = null;
             _effectiveGroupBy = GroupBy.Auto;
             Works = _filtered.ToList();
-            Items = BuildMediaCards();
+            var cards = BuildMediaCards();
+            // 2026-11-23: 新着の整理でメディアのカードが 1 枚だけなら、開いたときからその中の作品を並べる（カードを押す手間をなくす）。
+            // 戻るでカードの一覧へ出たときは、出たままにする（項目を選び直すまで）
+            if (UsesInboxMediaCards && !_inboxStayOnCards && cards is [GroupCard { MediaId: { } only }])
+            {
+                OpenMediaCard(only);
+                return;
+            }
+            Items = cards;
             RaiseGroupState();
             return;
         }
