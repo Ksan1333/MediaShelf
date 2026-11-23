@@ -100,7 +100,7 @@ public sealed partial class ShellViewModel
             return;
         if (!_dialogs.Confirm("完全バックアップを足す",
                 "バックアップ先をバックアップ元とまったく同じにします。行うたびに、中身が違うものはバックアップ元のもので置き換え、バックアップ元にないものと置き換えた古い方は、"
-                + $"バックアップ先の中のごみ箱フォルダー（{BackupSync.TrashFolderName}）へ移します（Windows のごみ箱は使いません）。"
+                + $"Windows のごみ箱へ移します（ごみ箱が使えない・ごみ箱の上限より大きいものは、バックアップ先の中のごみ箱フォルダー（{BackupSync.TrashFolderName}）に残します）。"
                 + "行うのはボタンを押したときだけで、毎回 先に一覧を見せます。",
                 [$"バックアップ元: {source}", $"バックアップ先: {target}"], "足す"))
             return;
@@ -248,7 +248,8 @@ public sealed partial class ShellViewModel
                 return;
             }
 
-            int copied = 0, replaced = 0, recycled = 0, failed = 0, renamed = 0;
+            int copied = 0, replaced = 0, recycled = 0, binned = 0, failed = 0, renamed = 0;
+            string? trashNote = null;
             long copiedBytes = 0;
             var errors = new List<string>();
             var trashFolders = new List<string>();
@@ -284,6 +285,8 @@ public sealed partial class ShellViewModel
                 copied += result.Copied;
                 replaced += result.Replaced;
                 recycled += result.Recycled;
+                binned += result.RecycledToBin;
+                trashNote ??= result.TrashNote;
                 renamed += result.Renamed;
                 failed += result.Failed;
                 copiedBytes += result.CopiedBytes;
@@ -291,13 +294,18 @@ public sealed partial class ShellViewModel
                 trashFolders.AddRange(result.TrashFolders);
                 cancelled |= result.Cancelled;
             }
-            StatusText = $"完全バックアップ{(cancelled ? "を中止しました" : "")}: コピーした {copied:N0} 件・置き換えた {replaced:N0} 件・ごみ箱フォルダーへ {recycled:N0} 件"
+            // 2026-11-23: 消したもの・置き換えた古い方は、終わったあと Windows のごみ箱へ（入らないものだけごみ箱フォルダーに残る）
+            StatusText = $"完全バックアップ{(cancelled ? "を中止しました" : "")}: コピーした {copied:N0} 件・置き換えた {replaced:N0} 件"
+                + (binned > 0 || trashFolders.Count == 0 ? $"・ごみ箱へ {binned:N0} 件" : "")
+                + (trashFolders.Count == 0 ? ""
+                    : binned > 0 ? $"・一部はごみ箱フォルダー（{BackupSync.TrashFolderName}）に残しました（{trashNote}）"
+                    : $"・ごみ箱フォルダーへ {recycled:N0} 件（Windows のごみ箱へ入れられません: {trashNote}）")
                 + (renamed > 0 ? $"・バックアップ先の中で移動した {renamed:N0} 件" : "")
                 + (failed > 0 ? $"・できなかった {failed:N0} 件（{errors.FirstOrDefault()}）" : "")
                 + (ready.Sum(p => p.Plan!.Unreadable.Count) is > 0 and var unreadable ? $"・読めないので比べていない {unreadable:N0} 件" : "");
             // 実機で前の方式と比べられるよう、結果を 1 行残す（移動した数・コピーせずに済んだ大きさ・コピーした大きさ・ごみ箱フォルダーへ移した数・かかった時間）
             MediaShelf.App.Collect.CrashLog.Write($"完全バックアップ{(cancelled ? " 中止" : "")} 移動した {renamed:N0} 件（コピーせずに済んだ {MoveExecutor.FormatBytes(ready.Sum(p => p.Plan!.SavedBytes))}）"
-                + $"・コピーした {copied:N0} 件・置き換えた {replaced:N0} 件（{MoveExecutor.FormatBytes(copiedBytes)}）・ごみ箱フォルダーへ {recycled:N0} 件・できなかった {failed:N0} 件・{watch.Elapsed:h\\:mm\\:ss}"
+                + $"・コピーした {copied:N0} 件・置き換えた {replaced:N0} 件（{MoveExecutor.FormatBytes(copiedBytes)}）・ごみ箱フォルダーへ {recycled:N0} 件（Windows のごみ箱へ {binned:N0} 件）・できなかった {failed:N0} 件・{watch.Elapsed:h\\:mm\\:ss}"
                 + (trashFolders.Count > 0 ? $"・ごみ箱フォルダー {string.Join("、", trashFolders)}" : ""));
         }
         finally
@@ -374,7 +382,7 @@ public sealed partial class ShellViewModel
                 "中身が違うファイルです。バックアップ元のものをコピーして読み比べてから入れ替え、古い方はごみ箱フォルダーへ移動します。"));
         if (plan.ExtraFiles > 0)
             rows.Add(new(MirrorAction.Trash, "ごみ箱フォルダーへ移動する", $"{plan.ExtraFiles:N0} 件", MoveExecutor.FormatBytes(plan.ExtraBytes),
-                $"バックアップ元にないものです。消さずに、バックアップ先の中のごみ箱フォルダー（{BackupSync.TrashFolderName}）へ移動するので、あとから戻せます。"));
+                $"バックアップ元にないものです。Windows のごみ箱へ移すので、あとから戻せます（ごみ箱に入らないものは、バックアップ先の中のごみ箱フォルダー（{BackupSync.TrashFolderName}）に残します）。"));
         if (plan.Folders.Count > 0)
             rows.Add(new(MirrorAction.Folder, "フォルダーを作る", $"{plan.Folders.Count:N0} 件", null, "バックアップ先にないフォルダーを作ります。"));
         if (plan.Partials.Count > 0)

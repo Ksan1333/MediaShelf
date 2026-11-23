@@ -51,6 +51,12 @@ public sealed record MirrorResult(int Copied, int Replaced, int Recycled, int Fa
     /// <summary>写した大きさ（置き換えた分も。名前を変えただけのものは数えない）。</summary>
     public long CopiedBytes { get; init; }
 
+    /// <summary>ごみ箱フォルダーへ移したもののうち、終わったあと Windows のごみ箱へ入れたファイルの数（2026-11-23）。</summary>
+    public int RecycledToBin { get; init; }
+
+    /// <summary>Windows のごみ箱へ入れずにごみ箱フォルダーに残したものがあれば、その理由（2026-11-23）。</summary>
+    public string? TrashNote { get; init; }
+
     /// <summary>かかった時間。</summary>
     public TimeSpan Elapsed { get; init; }
 
@@ -1870,11 +1876,22 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             }
             return false;
         }
+        var binned = 0;
+        string? trashNote = null;
         MirrorResult Result(bool cancelled = false)
         {
             for (var m = 0; m < members.Count; m++)
             {
                 trashes[m].RemoveRunFolderIfEmpty(); // 場所を空けるためにずらしたものを、すべて移し終えたとき
+                // 2026-11-23 ユーザー希望「バックアップで削除したとき、.mediatrash に入れずゴミ箱に入れて」: この回にごみ箱フォルダーへ移したもの
+                // （バックアップ元にないもの・置き換えた古い方）を、終わったら Windows のごみ箱へ入れる。入らないもの（ごみ箱が使えない・上限より大きい）は残す
+                if (trashes[m].RunFolder is { } run)
+                {
+                    var (count, note) = RecycleTrashRun(run);
+                    binned += count;
+                    trashNote ??= note;
+                    trashes[m].RemoveRunFolderIfEmpty();
+                }
                 var member = members[m];
                 var prefix = group.Prefixes[m];
                 if (!cancelled)
@@ -1887,6 +1904,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             {
                 CopiedBytes = copiedBytes,
                 Elapsed = watch.Elapsed,
+                RecycledToBin = binned,
+                TrashNote = trashNote,
                 TrashFolder = trashFolders.FirstOrDefault(),
                 TrashFolders = trashFolders,
             };
@@ -2115,6 +2134,40 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     /// <summary>バックアップ先のごみ箱フォルダーの中の回（古い順）。</summary>
     public IReadOnlyList<BackupTrashRun> GetMirrorTrash(string target) => BackupTrash.List(target);
+
+    /// <summary>
+    /// 完全バックアップの 1 回分のごみ箱フォルダー（.mediashelf-trash\&lt;日時&gt;）の中のファイルを、Windows のごみ箱へ入れる（2026-11-23）。
+    /// ファイルごとに入れる（ごみ箱で名前が見え、1 つずつ戻せる）。ごみ箱が使えない・上限より大きいものはそのまま残す。
+    /// 入れた数と、残したものがあればその理由を返す（失敗ではないので、できなかったものには数えない）。
+    /// </summary>
+    private (int Count, string? Note) RecycleTrashRun(string run)
+    {
+        if (recycleBin is null || !Directory.Exists(run))
+            return (0, null);
+        var files = new List<string>();
+        var kept = 0;
+        string? reason = null;
+        try
+        {
+            foreach (var file in new DirectoryInfo(run).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                if (recycleBin.CheckFits(file.FullName, file.Length) is { } why)
+                {
+                    kept++;
+                    reason ??= why;
+                }
+                else
+                    files.Add(file.FullName);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (0, $"入れるものを読めませんでした: {ex.Message}");
+        }
+        if (files.Count > 0 && recycleBin.MoveToRecycleBin(files) is { } error)
+            return (files.Count(f => !File.Exists(f)), error);
+        return (files.Count, kept > 0 ? reason : null);
+    }
 
     /// <summary>
     /// バックアップ先のごみ箱フォルダーの 1 回分を完全に削除する（空きが足りないとき、聞いてから。戻せない）。消せなければ理由。

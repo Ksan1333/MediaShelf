@@ -20,19 +20,22 @@ public sealed class MirrorTests : IDisposable
     private readonly TempDirectory _temp = new();
     private readonly FakeVolumeCatalog _volumes = new();
     private readonly FakeRecycleBin _recycleBin;
+    private readonly IRecycleBin _bin;
     private readonly CatalogDatabase _database;
     private readonly OperationJournal _journal;
     private readonly LibraryService _library;
     private readonly string _source;
     private readonly string _target;
 
-    public MirrorTests() : this(new FakeRecycleBin())
+    /// <summary>2026-11-23 から、消したものは終わったあと Windows のごみ箱へ入れる。ここのテストの多くはごみ箱フォルダーの動きを見るので、ごみ箱が使えないドライブにする。</summary>
+    public MirrorTests() : this(new FakeRecycleBin { Unavailable = "このドライブにはごみ箱がありません" })
     {
     }
 
-    private MirrorTests(FakeRecycleBin recycleBin)
+    private MirrorTests(IRecycleBin recycleBin)
     {
-        _recycleBin = recycleBin;
+        _bin = recycleBin;
+        _recycleBin = recycleBin as FakeRecycleBin ?? new FakeRecycleBin();
         _volumes.Set("vol-e", _temp.Combine("E"));
         _volumes.Set("vol-d", _temp.Combine("D"));
         _database = new CatalogDatabase(_temp.Combine("data", "library.db"));
@@ -45,7 +48,7 @@ public sealed class MirrorTests : IDisposable
 
     /// <summary>同じ DB・ジャーナルを使う別の LibraryService（1 ファイル写すたびに呼ぶ処理・空き容量・ファイル ID を差し替える）。</summary>
     private LibraryService NewLibrary(Action<string>? afterFileCopied = null, IMoveEnvironment? environment = null, IFileIdReader? fileIds = null) =>
-        new(new CatalogStore(_database), _volumes, new DirectoryWalker(new ZipInspector()), _recycleBin, _journal)
+        new(new CatalogStore(_database), _volumes, new DirectoryWalker(new ZipInspector()), _bin, _journal)
         {
             AfterFileCopied = afterFileCopied,
             MoveEnvironment = environment ?? FileSystemMoveEnvironment.Instance,
@@ -784,6 +787,55 @@ public sealed class MirrorTests : IDisposable
         Assert.Empty(temp._recycleBin.Recycled);
     }
 
+    /// <summary>
+    /// 2026-11-23 ユーザー希望「バックアップで削除したとき、.mediatrash に入れずゴミ箱に入れて」: ごみ箱が使えるドライブでは、
+    /// バックアップ元にないもの・置き換えた古い方を、終わったあと Windows のごみ箱へ入れ、ごみ箱フォルダーは残さない。上限より大きいものはごみ箱フォルダーに残す。
+    /// </summary>
+    [Fact]
+    public void Run_SendsRemovedFilesToTheWindowsRecycleBin()
+    {
+        var bin = new SizedRecycleBin { MaxBytes = 2 };
+        using var temp = new MirrorTests(bin);
+        Write(Path.Combine(temp._source, "a.sav"), [1]);
+        Write(Path.Combine(temp._source, "変わった.sav"), [5, 5]);
+        Write(Path.Combine(temp._target, "変わった.sav"), [0]);
+        Write(Path.Combine(temp._target, @"中\要らない.sav"), [9, 9]);
+        Write(Path.Combine(temp._target, "大きい.sav"), [7, 7, 7]); // ごみ箱の上限（2 バイト）より大きい
+        Assert.Null(temp._library.AddMirrorPair(temp._source, temp._target));
+
+        var result = temp._library.RunMirror(temp.Plan());
+
+        Assert.Equal(0, result.Failed);
+        Assert.Equal(2, result.RecycledToBin);
+        Assert.Equal(["変わった.sav", "要らない.sav"], bin.Recycled.Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.Equal("ごみ箱の上限より大きいため", result.TrashNote);
+        Assert.Equal([7, 7, 7], File.ReadAllBytes(Path.Combine(temp.TrashRun(), "大きい.sav"))); // 入らないものだけ残す
+        Assert.False(File.Exists(Path.Combine(temp.TrashRun(), "変わった.sav")));
+        Assert.Equal(Tree(temp._source), temp.Backup());
+    }
+
+    /// <summary>上限より大きいものは入らないごみ箱（ほかは FakeRecycleBin と同じく消す）。</summary>
+    private sealed class SizedRecycleBin : IRecycleBin
+    {
+        public long MaxBytes { get; init; }
+
+        public List<string> Recycled { get; } = [];
+
+        public string? CheckAvailable(string fullPath) => null;
+
+        public string? CheckFits(string fullPath, long bytes) => bytes > MaxBytes ? "ごみ箱の上限より大きいため" : null;
+
+        public string? MoveToRecycleBin(IReadOnlyList<string> fullPaths)
+        {
+            foreach (var path in fullPaths)
+            {
+                Recycled.Add(path);
+                File.Delete(path);
+            }
+            return null;
+        }
+    }
+
     [Fact]
     public async Task Shell_AddsAMirror_ShowsTheListBeforeRunning_AndHomeBacksUpEverything()
     {
@@ -809,7 +861,7 @@ public sealed class MirrorTests : IDisposable
 
         // ホームの「すべてバックアップ」（バックアップ先がなく完全バックアップだけ）
         await shell.BackupEverythingCommand.ExecuteAsync(null);
-        Assert.Equal("完全バックアップ: コピーした 1 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件", shell.StatusText);
+        Assert.Equal("完全バックアップ: コピーした 1 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件（Windows のごみ箱へ入れられません: このドライブにはごみ箱がありません）", shell.StatusText);
         Assert.Equal(Tree(_source), Backup());
         Assert.Contains(dialogs.LastDetails, d => d.Contains("ごみ箱フォルダーへ移動する 1 件（1 B）", StringComparison.Ordinal)); // 件数と大きさ
 
@@ -975,7 +1027,7 @@ public sealed class MirrorTests : IDisposable
             && d.EndsWith("（別の組のバックアップ先から移動する）", StringComparison.Ordinal));
         Assert.Contains(dialogs.LastDetails, d => d == $"　移動　{Path.Combine(_target, "移したセーブ.sav")} → 移したセーブ.sav　… 名前・大きさ・更新日時が同じ（別の組のバックアップ先から移動する）");
         Assert.DoesNotContain(dialogs.LastDetails, d => d.Contains("ごみ箱フォルダーへ　移した", StringComparison.Ordinal) || d.Contains("コピー　移した", StringComparison.Ordinal));
-        Assert.Equal("完全バックアップ: コピーした 0 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件・バックアップ先の中で移動した 2 件", shell.StatusText);
+        Assert.Equal("完全バックアップ: コピーした 0 件・置き換えた 0 件・ごみ箱フォルダーへ 1 件（Windows のごみ箱へ入れられません: このドライブにはごみ箱がありません）・バックアップ先の中で移動した 2 件", shell.StatusText);
         Assert.Empty(copied); // コピーしない
         Assert.Equal(Tree(_source), Backup());
         Assert.Equal(Tree(otherSource), Tree(otherTarget));

@@ -38,6 +38,42 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         return SHQueryRecycleBinW(root, ref info) == 0 ? null : "このドライブではごみ箱が使えないため、削除しません";
     }
 
+    /// <summary>
+    /// ごみ箱の上限（ドライブごとの設定 MaxCapacity。なければ Windows の既定のドライブの 5%）を超えるもの・「すぐに削除する」（NukeOnDelete）のドライブは入れない
+    /// （Windows が「完全に削除しますか」を聞いてきて、裏に隠れたまま止まることがある。2026-11-23 完全バックアップで消したものを Windows のごみ箱へ入れるため）。
+    /// </summary>
+    public string? CheckFits(string fullPath, long bytes)
+    {
+        if (CheckAvailable(fullPath) is { } unavailable)
+            return unavailable;
+        var root = Path.GetPathRoot(Path.GetFullPath(fullPath))!;
+        long? maxBytes = null;
+        var buffer = new char[64];
+        if (GetVolumeNameForVolumeMountPointW(root, buffer, buffer.Length)
+            && new string(buffer).TrimEnd('\0') is var volume && volume.IndexOf('{') is var open and >= 0 && volume.IndexOf('}') is var close and > 0)
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                @"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + volume[open..(close + 1)]);
+            if (key?.GetValue("NukeOnDelete") is int nuke && nuke != 0)
+                return "このドライブのごみ箱は「すぐに削除する」設定のため";
+            if (key?.GetValue("MaxCapacity") is int megabytes && megabytes > 0)
+                maxBytes = megabytes * 1024L * 1024L;
+        }
+        try
+        {
+            maxBytes ??= new DriveInfo(root).TotalSize / 20;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return "ドライブの大きさが分からないため";
+        }
+        return bytes > maxBytes ? "ごみ箱の上限より大きいため" : null;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeNameForVolumeMountPointW(string mountPoint, char[] volumeName, int length);
+
     /// <summary>シェルの操作は STA で行う（完全削除の警告ダイアログが出ることがあるため）。呼び出し元のスレッドは問わない。</summary>
     public string? MoveToRecycleBin(IReadOnlyList<string> fullPaths)
     {
