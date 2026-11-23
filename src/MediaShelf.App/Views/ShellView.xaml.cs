@@ -387,7 +387,7 @@ public partial class ShellView : UserControl
         var inbox = shell.IsInboxPage && !typing && shell.SelectedWork is not null;
         ICommand? command = (Keyboard.Modifiers, key) switch
         {
-            // 受信箱（§5.10）: T タグ（Del ごみ箱へは下の共通の操作。Shift+Delete の完全削除は設定で許可したときだけ）。
+            // 受信箱（§5.10）: T タグ（Del ごみ箱へは下の共通の操作。完全削除は 2026-11-23 になくした）。
             // v0.79.0: K 残す・→ 次へ・1〜9 の移動先はなくした（入れる先はボタンか右クリックで選ぶ。番号は付けない）。R 年齢区分は v0.80.0 で戻した
             (ModifierKeys.None, Key.T) when inbox => shell.EditTagsCommand,
             (ModifierKeys.None, Key.R) when inbox => shell.ChooseAgeRatingCommand,
@@ -406,10 +406,8 @@ public partial class ShellView : UserControl
             // 2026-11-22 ユーザー希望「フォルダー画面でフォルダーを削除できるようにしてほしい」
             (ModifierKeys.None, Key.Delete) when folder && !typing && shell.HasDiskFolderSelection => shell.DeleteSelectedFoldersCommand,
             (ModifierKeys.None, Key.Delete) when folder && !typing && shell.IsDiskSingle | shell.IsMultiSelected => new ParameterCommand(shell.DiskFileActionCommand, "delete"),
-            (ModifierKeys.Shift, Key.Delete) when folder && !typing && shell.AllowPermanentDelete => new ParameterCommand(shell.DiskFileActionCommand, "permanent"),
             (ModifierKeys.None, Key.F2) when !folder && !typing && shell.SelectedWork is not null => shell.RenameCommand,
             (ModifierKeys.None, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.DeleteCommand,
-            (ModifierKeys.Shift, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.PermanentDeleteCommand,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
             // 2026-11-22: 切り取り・コピー・貼り付け・新しいフォルダー（エクスプローラーと同じキー）
             (ModifierKeys.Control, Key.X) when !typing && shell.IsGalleryPage && !e.IsRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "cut"),
@@ -478,7 +476,7 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>
-    /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・Shift+Delete 完全に削除・F2 名前の変更・T タグ・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除・
+    /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・F2 名前の変更・T タグ・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除・
     /// Ctrl+Z 元に戻す（2026-11-20）。相手は下の帯と同じ（左の一覧で選んだ作品、なければ見ている作品）。押しっぱなしで続けて消さない・戻さない。
     /// </summary>
     private static bool OnViewedOrganizeKey(ShellViewModel shell, Key key, bool isRepeat)
@@ -489,7 +487,6 @@ public partial class ShellView : UserControl
             (ModifierKeys.Control, Key.A) => (shell.PickAllCommand, null),
             (ModifierKeys.Control, Key.Z) when !isRepeat => (shell.UndoCommand, null),
             (ModifierKeys.None, Key.Delete) when !isRepeat => (shell.WorkActionCommand, "delete"),
-            (ModifierKeys.Shift, Key.Delete) when !isRepeat && shell.AllowPermanentDelete => (shell.WorkActionCommand, "permanent"),
             (ModifierKeys.None, Key.F2) when !isRepeat && (shell.IsActionSingle || shell.IsLooseSingle) => (shell.WorkActionCommand, "rename"),
             (ModifierKeys.None, Key.T) when !isRepeat => (shell.WorkActionCommand, "tags"),
             // ライブラリの外のファイル（v1.14.0）: エクスプローラーと同じ Alt+Enter プロパティ・Ctrl+Shift+C パスのコピー

@@ -18,7 +18,7 @@ public sealed class ExcludedRow(ExcludedWork excluded, string rootName)
     public string DateText => Excluded.ExcludedAtUtc.ToLocalTime().ToString("yyyy/MM/dd HH:mm");
 }
 
-// P3-3: 受信箱の R（年齢区分）・1 件ずつ大きく見るプレビュー、完全削除（設定で許可したときだけ）、
+// P3-3: 受信箱の R（年齢区分）・1 件ずつ大きく見るプレビュー（完全削除は 2026-11-23 になくした）、
 // 「ライブラリから解除」（ファイルは残す）。v0.79.0 で計画の行の作者の入力はなくした（年齢区分は v0.79.0 で外し、v0.80.0 でユーザー希望により戻した）。
 public sealed partial class ShellViewModel
 {
@@ -36,16 +36,6 @@ public sealed partial class ShellViewModel
     public string InboxPreviewText => IsInboxPreview ? "大きく表示をやめる" : "大きく表示";
 
     partial void OnIsInboxPreviewChanged(bool value) => SaveSettings();
-
-    /// <summary>設定: アプリ内の完全削除を許可する（§5.13。既定は許可しない）。</summary>
-    [ObservableProperty]
-    public partial bool AllowPermanentDelete { get; set; }
-
-    partial void OnAllowPermanentDeleteChanged(bool value)
-    {
-        SaveSettings();
-        PermanentDeleteCommand.NotifyCanExecuteChanged();
-    }
 
     /// <summary>設定の画面: ライブラリから解除した作品。</summary>
     public ObservableCollection<ExcludedRow> ExcludedWorks { get; } = [];
@@ -74,72 +64,6 @@ public sealed partial class ShellViewModel
             return;
         await SetWorkAgeRatingAsync(AgeValues[Array.IndexOf(AgeOptions, choice)]);
     }
-
-    /// <summary>
-    /// 右クリックの「完全に削除…」（Shift+Delete）。設定で許可したときだけ使える。ごみ箱を通さないので元に戻せない。
-    /// 確認の画面に件数・容量を出す。保管フォルダーの作品は消さない。
-    /// </summary>
-    [RelayCommand(CanExecute = nameof(CanPermanentDelete))]
-    private async Task PermanentDeleteAsync(WorkRow? row)
-    {
-        if (IsBesideViewer)
-        {
-            await ChangeBesideViewerAsync(TargetsOf(row), PreparePermanentDeleteAsync); // 2026-11-22: ギャラリーと並べた左のギャラリーから
-            return;
-        }
-        if (await PreparePermanentDeleteAsync(TargetsOf(row)) is { } change)
-            await change.Run();
-    }
-
-    /// <summary>完全削除の計画を作って確認する（取り消した・消せる作品がないときは null）。ファイルを変えるのは Run。</summary>
-    private async Task<PreparedChange?> PreparePermanentDeleteAsync(IReadOnlyList<WorkRow> requested)
-    {
-        if (!AllowPermanentDelete)
-            return null;
-        var targets = requested.Where(t => !t.Work.IsKept).ToList();
-        if (targets.Count == 0)
-        {
-            StatusText = "保管フォルダーの作品は削除しません";
-            return null;
-        }
-        var roots = _roots;
-        var plans = await Task.Run(() => targets.Select(r => (Row: r, Plan: _library.PlanPermanentDelete(r.Work, roots))).ToList());
-        var ready = plans.Where(p => p.Plan.IsValid).ToList();
-        if (ready.Count == 0)
-        {
-            StatusText = $"削除できる作品がありません（「{plans[0].Row.Title}」: {plans[0].Plan.Error}）";
-            return null;
-        }
-        var items = ready.Sum(p => p.Plan.Paths.Count);
-        var size = WorkRow.FormatSize(ready.Sum(p => p.Plan.TotalBytes));
-        var message = (ready.Count == 1 ? $"「{ready[0].Row.Title}」" : $"{ready.Count:N0} 件の作品") +
-            $"を完全に削除します（{items:N0} 項目・{size}）。ごみ箱には入らず、元に戻せません。";
-        var skipped = plans.Where(p => !p.Plan.IsValid).ToList();
-        if (skipped.Count > 0)
-            message += $"削除できない {skipped.Count:N0} 件は除きます。";
-        if (!_dialogs.Confirm("完全に削除", message, [.. ready.SelectMany(p => p.Plan.Paths), .. skipped.Select(p => $"（削除しない）{p.Row.Title}: {p.Plan.Error}")],
-                "完全に削除"))
-            return null;
-
-        return new PreparedChange([.. ready.Select(p => p.Row)], async () =>
-        {
-            var results = await Task.Run(() => ready.Select(p => (p.Row, p.Plan, Error: _library.PermanentDelete(p.Row.Work, p.Plan))).ToList());
-            var failed = results.Where(r => r.Error is not null).ToList();
-            var removed = results.Where(r => r.Error is null).Select(r => r.Row).ToList();
-            StatusText = failed.Count == 0
-                ? $"{removed.Count:N0} 件を完全に削除しました"
-                : $"{removed.Count:N0} 件を完全に削除しました。{failed.Count:N0} 件は削除できませんでした（「{failed[0].Row.Title}」: {failed[0].Error}）";
-            if (SelectedWork is { } selected && removed.Contains(selected))
-                SelectedWork = null;
-            ForgetDiskPaths([.. results.Where(r => r.Error is null).SelectMany(r => r.Plan.Paths.Select(p => Path.Combine(r.Plan.RootPath, p)))]);
-            if (failed.Count > 0)
-                await ReloadAsync();
-            else
-                await RemoveWorksAsync(removed.Select(r => r.Work.Id).ToHashSet());
-        });
-    }
-
-    private bool CanPermanentDelete(WorkRow? row) => AllowPermanentDelete && !IsScanning && TargetsOf(row).Any(t => !t.Work.IsKept);
 
     /// <summary>右クリックの「ライブラリから解除」: 一覧から外し、再走査でも取り込まない。ファイルは消さない（設定の画面から戻せる）。</summary>
     [RelayCommand]

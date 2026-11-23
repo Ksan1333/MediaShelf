@@ -909,7 +909,7 @@ public sealed class PlaybackTests : IDisposable
             Assert.Contains(items, i => (i.CommandParameter as string) == "tags");
             Assert.Contains(items, i => (i.Header as string) == "年齢区分");
             Assert.Contains(items, i => (i.Header as string) == "入れる先");
-            foreach (var action in new[] { "prompt", "reveal", "external", "contents", "browser", "exe", "return", "copy-path", "copy-title", "permanent", "exclude" })
+            foreach (var action in new[] { "prompt", "reveal", "external", "contents", "browser", "exe", "return", "copy-path", "copy-title", "exclude" })
                 Assert.Contains(items, i => (i.CommandParameter as string) == action);
             return Task.CompletedTask;
         });

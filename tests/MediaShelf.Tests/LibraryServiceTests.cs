@@ -150,6 +150,7 @@ public sealed class LibraryServiceTests : IDisposable
         _volumes.Set("vol-e", _temp.Combine("E"));
         _library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
         _library.ScanRoot(_library.GetRoots().Single());
+        Assert.Null(_library.SetTagsForWorks([_library.ListWorks().First(w => w.Title != "夜明けの記録")], ["架空のタグ"], [])); // タグを読む確かめ用（2026-11-23 から自動のタグはない）
         var shell = TestShell.Flat(new ShellViewModel(_library, new RecordingOpener([]), new NoDialogs()));
         shell.Reload();
         TestShell.ShowAllMedia(shell);

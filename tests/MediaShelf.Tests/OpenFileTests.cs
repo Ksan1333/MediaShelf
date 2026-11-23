@@ -110,7 +110,6 @@ public sealed class OpenFileTests : IDisposable
         await shell.OpenFileAsync(outside);
         Assert.True(shell.IsViewerFull, shell.StatusText);
         await shell.ResumePendingRescansAsync();
-        await shell.ApplyAutoTagsAsync();
         Assert.True(shell.IsViewerFull, shell.StatusText);
     }
 

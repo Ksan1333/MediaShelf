@@ -544,7 +544,7 @@ public sealed partial class ShellViewModel
         // 2026-11-22: ギャラリーと並べた左のギャラリーから。見ている作品なら、ビューアの帯と同じく先に次の作品を開いてから変える（開いているファイルを放す）。
         // 見ているファイルの入ったフォルダーを変えるときは、ビューアを閉じる
         var beside = IsBesideViewer;
-        if (beside && action is "delete" or "permanent" or "rename")
+        if (beside && action is "delete" or "rename")
             foreach (var folder in targets.Where(t => t.Work.Unit != WorkUnit.File))
                 CloseViewedInside(folder.Work.SourcePath);
         switch (action)
@@ -564,15 +564,6 @@ public sealed partial class ShellViewModel
                     SelectNextAfterRemoval(next);
                 }
                 return;
-            case "permanent" when targets.Select(LibraryRowOf).OfType<WorkRow>().ToList() is { Count: > 0 } works:
-                // ライブラリの作品は作品として消す（DB からも外す）。ほかのファイルはファイルとして消す
-                if (beside)
-                    await ChangeBesideViewerAsync(works, PreparePermanentDeleteAsync);
-                else if (await PreparePermanentDeleteAsync(works) is { } permanent)
-                    await permanent.Run();
-                if (targets.Where(t => LibraryRowOf(t) is null).ToList() is { Count: > 0 } rest)
-                    await LooseActionAsync(action, rest);
-                return;
             case "rename" when targets is [var single] && LibraryRowOf(single) is { } work:
                 // ライブラリの作品は作品として名前を変える（タグ・お気に入り・続きの位置を保つ）
                 if (!CanEditFiles(work))
@@ -591,7 +582,7 @@ public sealed partial class ShellViewModel
                 return;
         }
         await LooseActionAsync(action, targets);
-        if (action is "rename" or "permanent")
+        if (action is "rename")
             await RereadFolderAsync();
     }
 

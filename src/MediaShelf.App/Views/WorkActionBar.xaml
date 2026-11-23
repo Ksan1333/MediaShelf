@@ -263,8 +263,6 @@
                         <MenuItem Header="タイトルをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-title"
                                   Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
                         <Separator />
-                        <MenuItem Header="完全に削除…" Command="{Binding WorkActionCommand}" CommandParameter="permanent"
-                                  Visibility="{Binding AllowPermanentDelete, Converter={StaticResource BoolToVisibility}}" />
                         <MenuItem Header="ライブラリから解除（ファイルは残す）" Command="{Binding WorkActionCommand}" CommandParameter="exclude" />
                     </ContextMenu>
                 </Button.ContextMenu>

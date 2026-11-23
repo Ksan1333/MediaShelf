@@ -197,7 +197,6 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(CountText));
         RenameCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged();
-        PermanentDeleteCommand.NotifyCanExecuteChanged();
         RefreshDetails(); // 2026-11-22: 詳細ペイン
     }
 

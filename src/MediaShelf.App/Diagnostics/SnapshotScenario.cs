@@ -220,10 +220,7 @@ public static class SnapshotScenario
                 library.SetRating(library.ListWorks().Where(w => w.Title.Contains("旅行記")).ToList(), 3);
                 library.SetColorLabel(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録")).ToList(), ColorLabel.Red);
                 library.SetColorLabel(library.ListWorks().Where(w => w.Title.Contains("架空の音声作品")).ToList(), ColorLabel.Blue);
-                // 自動のタグの見本（v0.40.0）: タグの管理画面だけ
                 var tagPage = options.Page is { } p && (p == ShellViewModel.TagsLabel || p.StartsWith(ShellViewModel.TagViewPrefix, StringComparison.Ordinal));
-                if (tagPage)
-                    library.ApplyAutoTags();
                 // AI のタグの見本（v0.51.0）: 画像・写真に、AI が読み取った形のタグ（本物のモデルは動かさない。表にない 1 つは英語のまま）
                 // v0.68.0: 「AI:」は付けない。信頼率つき。--info でも付ける（情報の欄のメーター）
                 if (tagPage || options.Page == "画像" || options.Tag is not null || options.Info)
@@ -410,7 +407,6 @@ public static class SnapshotScenario
                     shell.SettingsSection = settingsTab;
                 if (shell.IsSettingsPage)
                 {
-                    shell.AllowPermanentDelete = options.Demo;
                     shell.LoadExcluded();
                     MaskRootPaths(shell);
                     if (options.Open is { } media && shell.MediaRows.FirstOrDefault(r => r.Name == media) is { } mediaRow)

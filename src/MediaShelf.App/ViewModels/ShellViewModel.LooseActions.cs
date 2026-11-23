@@ -36,7 +36,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// ライブラリの外のファイルの操作。action は open-with / reveal / copy-path / copy-name / rename / delete / permanent / properties。
+    /// ライブラリの外のファイルの操作。action は open-with / reveal / copy-path / copy-name / rename / delete / properties。
     /// それ以外（タグなど DB の操作）は何もしない。
     /// </summary>
     private async Task LooseActionAsync(string action, IReadOnlyList<WorkRow> targets)
@@ -51,9 +51,6 @@ public sealed partial class ShellViewModel
                 // 2026-11-20: 確認なしでごみ箱へ移し（Ctrl+Z で戻せる）、見ているファイルなら先に次を開く（ShellViewModel.ViewedOrganize）
                 await PrepareAndRunViewedChangeAsync(targets, PrepareDeleteAsync);
                 await LeaveViewerOnlyIfNothingOpenAsync();
-                break;
-            case "permanent" when AllowPermanentDelete:
-                await DeleteLoosePermanentlyAsync(targets);
                 break;
             case "copy-name" when single is not null:
                 Copy(Path.GetFileName(single.Work.SourcePath), "名前");
@@ -91,75 +88,6 @@ public sealed partial class ShellViewModel
     /// <summary>見ている画像（画像のビューアでなければ null）。</summary>
     private WorkRow? CurrentLooseImage =>
         IsLooseImageList && Viewer!.CurrentPage < _viewerImages.Count ? _viewerImages[Viewer.CurrentPage] : null;
-
-    /// <summary>
-    /// 完全に削除する（ごみ箱へ移すのは PrepareDeleteAsync。2026-11-20 から確認なし・取り消せる）。確認してから、見ている画像が消えるなら
-    /// 先に次の画像へ移り（なければ閉じて）、それからファイルを消す。動画・ZIP・PDF などは閉じてから消す。
-    /// 何も開いていなくなったら、ふつうの MediaShelf として動き始める。
-    /// </summary>
-    private async Task DeleteLoosePermanentlyAsync(IReadOnlyList<WorkRow> targets)
-    {
-        var paths = targets.Select(t => t.Work.SourcePath).ToList();
-        var label = targets.Count == 1 ? $"「{Path.GetFileName(paths[0])}」" : $"{targets.Count:N0} 個の項目";
-        if (!_dialogs.Confirm("完全に削除", $"{label}を完全に削除します。ごみ箱には入らず、元に戻せません。", paths, "完全に削除"))
-            return;
-
-        var ids = targets.Select(t => t.Work.Id).ToHashSet();
-        var listLabel = _viewerListLabel;
-        var images = IsLooseImageList ? _viewerImages.ToList() : null;
-        if (images is not null)
-        {
-            var current = CurrentLooseImage;
-            var remaining = images.Where(r => !ids.Contains(r.Work.Id)).ToList();
-            if (remaining.Count == 0)
-                CloseViewed();
-            else if (current is not null && ids.Contains(current.Work.Id))
-                OpenImages(NextRemaining(images, remaining, current), remaining, listLabel);
-            else if (current is not null)
-                OpenImages(current, remaining, listLabel);
-        }
-        else if (ActionWork is { } viewed && ids.Contains(viewed.Work.Id))
-        {
-            CloseViewed(); // 開いているファイルを放してから消す
-        }
-        _picked.ExceptWith(ids);
-
-        var failed = await Task.Run(() => paths
-            .Select(p => (Path: p, Error: _library.OwnChanges.Run(() => LibraryService.DeleteLoosePermanently(p))))
-            .Where(r => r.Error is not null)
-            .ToList());
-        var done = paths.Count - failed.Count;
-        const string verb = "完全に削除しました";
-        StatusText = failed.Count == 0
-            ? (targets.Count == 1 ? $"{label}を{verb}" : $"{done:N0} 個の項目を{verb}")
-            : $"{done:N0} 個の項目を{verb}。{failed.Count:N0} 個は消せませんでした（「{Path.GetFileName(failed[0].Path)}」: {failed[0].Error}）";
-
-        // 消せなかった画像は並びに戻す
-        if (images is not null && failed.Count > 0)
-        {
-            var survivors = images.Where(r => File.Exists(r.Work.SourcePath)).ToList();
-            var status = StatusText;
-            if (survivors.Count > 0 && (CurrentLooseImage ?? survivors[0]) is { } keep)
-                OpenImages(survivors.Find(r => r.Work.Id == keep.Work.Id) ?? survivors[0], survivors, listLabel);
-            StatusText = status;
-        }
-        // フォルダー画面: 消したファイルをすぐ一覧から外す（2026-11-20）
-        ForgetDiskPaths([.. paths.Where(p => failed.All(f => f.Path != p))]);
-        if (IsFolderMode)
-            ApplyFilter();
-        SyncPickMarks();
-        if (Viewer is null && !IsVideoOpen)
-            await LeaveViewerOnlyAsync();
-    }
-
-    /// <summary>消える画像の次（なければ前）に残る画像。</summary>
-    private static WorkRow NextRemaining(List<WorkRow> images, List<WorkRow> remaining, WorkRow current)
-    {
-        var at = images.FindIndex(r => r.Work.Id == current.Work.Id);
-        return images.Skip(at + 1).FirstOrDefault(remaining.Contains)
-            ?? images.Take(Math.Max(at, 0)).LastOrDefault(remaining.Contains)
-            ?? remaining[0];
-    }
 
     /// <summary>
     /// 名前の変更（F2）。ファイルは拡張子を変えない。見ているファイルなら放してから変えて、同じものを開き直す（画像は並びの中で差し替える）。

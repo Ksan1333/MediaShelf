@@ -92,7 +92,6 @@ public sealed class CollectIntakeTests : IDisposable
         _library.AddRoot(_rootPath);
         _library.ScanRoot(_library.GetRoots().Single());
         var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
-        await shell.ApplyAutoTagsAsync(); // 起動のときと同じく、前からある作品には自動のタグを付けてある
         shell.Reload();
         shell.SavedIntakeDelay = TimeSpan.FromMilliseconds(10);
         var video = shell.Works.Single(r => r.Title == "架空の動画 2");
@@ -146,7 +145,6 @@ public sealed class CollectIntakeTests : IDisposable
         _library.AddRoot(_rootPath);
         _library.ScanRoot(_library.GetRoots().Single());
         var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
-        await shell.ApplyAutoTagsAsync();
         shell.Reload();
         shell.SavedIntakeDelay = TimeSpan.FromMilliseconds(10);
         shell.SetMediaShown(BuiltinMedia.Image, true); // 画像は初期で隠すメディア
@@ -178,7 +176,6 @@ public sealed class CollectIntakeTests : IDisposable
         _library.ScanRoot(_library.GetRoots().Single());
         _library.SetFavorite(_library.ListWorks(), true);
         var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
-        await shell.ApplyAutoTagsAsync();
         shell.Reload();
         shell.SavedIntakeDelay = TimeSpan.FromMilliseconds(10);
         shell.ShowHome();

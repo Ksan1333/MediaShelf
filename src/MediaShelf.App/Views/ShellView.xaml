@@ -137,13 +137,6 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="完全に削除…" InputGestureText="Shift+Delete" CommandParameter="{Binding}"
-                          Visibility="{Binding PlacementTarget.Tag.AllowPermanentDelete, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.PermanentDeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
-                    </MenuItem.Icon>
-                </MenuItem>
                 <MenuItem Header="ライブラリから解除（ファイルは残す）" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.ExcludeFromLibraryCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -499,8 +492,6 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="完全に削除…" Command="{Binding WorkActionCommand}" CommandParameter="permanent"
-                          Visibility="{Binding AllowPermanentDelete, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="ライブラリから解除（ファイルは残す）" Command="{Binding WorkActionCommand}" CommandParameter="exclude" />
                 <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
                 <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
@@ -549,8 +540,6 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="完全に削除…" InputGestureText="Shift+Delete" Command="{Binding WorkActionCommand}" CommandParameter="permanent"
-                          Visibility="{Binding AllowPermanentDelete, Converter={StaticResource BoolToVisibility}}" />
                 <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
                 <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
                           Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
@@ -693,8 +682,6 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="完全に削除…" InputGestureText="Shift+Delete" CommandParameter="permanent" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                          Visibility="{Binding PlacementTarget.Tag.AllowPermanentDelete, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
                 <MenuItem Header="プロパティ" InputGestureText="Alt+Enter" CommandParameter="properties" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
@@ -3440,14 +3427,6 @@
                     <StackPanel x:Name="SettingsSectionTag">
                     <TextBlock Text="タグ" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFF2C66D" />
                     <!-- タグ（v0.40.0） -->
-                    <TextBlock Text="自動のタグ" Style="{StaticResource SettingsHeading}" />
-                    <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <CheckBox IsChecked="{Binding AutoTagging}" Content="走査のときに、作者・サークル・シリーズ・親フォルダー・名前の【】[] から自動でタグを付ける" />
-                            <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Text="手で外した自動のタグは付け直しません。" />
-                        </StackPanel>
-                    </Border>
-
                     <!-- AI で画像にタグ（v0.51.0。WD タガーを PC の中で動かす。ADR 0007） -->
                     <TextBlock Text="AI で画像にタグ" Style="{StaticResource SettingsHeading}" />
                     <Border Style="{StaticResource SettingsCard}">
@@ -3491,8 +3470,7 @@
                     <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="削除はそのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
-                            <CheckBox IsChecked="{Binding AllowPermanentDelete}" Content="アプリ内の完全削除を許可する（右クリック「完全に削除…」・Shift+Delete。元に戻せません）" />
-                            <TextBlock Margin="0,16,0,6" Text="ライブラリから解除した作品（ファイルは残っています。再走査しても一覧に出しません）" FontWeight="SemiBold" />
+                            <TextBlock Margin="0,0,0,6" Text="ライブラリから解除した作品（ファイルは残っています。再走査しても一覧に出しません）" FontWeight="SemiBold" />
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="ありません。作品を右クリック →「ライブラリから解除」で一覧から外せます。"
                                        Visibility="{Binding HasNoExcludedWorks, Converter={StaticResource BoolToVisibility}}" />
                             <ItemsControl ItemsSource="{Binding ExcludedWorks}">

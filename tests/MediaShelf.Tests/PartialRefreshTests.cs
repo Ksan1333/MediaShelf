@@ -57,7 +57,6 @@ public sealed class PartialRefreshTests : IDisposable
     private async Task<ShellViewModel> OpenAsync()
     {
         var shell = NewShell();
-        await shell.ApplyAutoTagsAsync(); // 起動のときと同じく、前からある作品には自動のタグを付けてある
         shell.Reload();
         return shell;
     }

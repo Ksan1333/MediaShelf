@@ -38,7 +38,7 @@ public sealed partial class ShellViewModel
     public bool ActionIsFavorite => ActionTargets is { Count: > 0 } targets && targets.All(t => IsFavoriteShown(t.Work));
 
     /// <summary>
-    /// 帯のボタン。action は favorite / tags / rename / reveal / external / delete / permanent / exclude / return /
+    /// 帯のボタン。action は favorite / tags / rename / reveal / external / delete / exclude / return /
     /// copy-path / copy-title / contents / browser / exe、年齢区分は age:inherit などで指定する。入れる先は ActionMoveToCommand。
     /// 相手は ActionTargets（1 件だけの操作は、2 件以上を選んでいるときは何もしない。ボタンも隠す）。
     /// 続けて押せるよう、前の操作の途中でもボタンを押せないようにしない。
@@ -74,9 +74,6 @@ public sealed partial class ShellViewModel
                 break;
             case "return":
                 await WithTargets(targets, () => ReturnToInboxAsync(null));
-                break;
-            case "permanent":
-                await PrepareAndRunViewedChangeAsync(targets, PreparePermanentDeleteAsync);
                 break;
             case "exclude":
                 await RunViewedChangeAsync(PrepareExclude(targets));

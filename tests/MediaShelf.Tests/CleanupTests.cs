@@ -103,45 +103,6 @@ public sealed class CleanupTests : IDisposable
     }
 
     [Fact]
-    public async Task PermanentDelete_IsOffByDefault_AndOnlyWorksWhenAllowed()
-    {
-        var shell = Shell(new Dialogs { ConfirmResult = true });
-        var row = Select(shell, _library.ListWorks().Single(w => w.SourcePath == VideoPath).Title);
-
-        Assert.False(shell.AllowPermanentDelete);
-        Assert.False(shell.PermanentDeleteCommand.CanExecute(null));
-        await shell.PermanentDeleteCommand.ExecuteAsync(null);
-        Assert.True(File.Exists(Path.Combine(_rootPath, VideoPath)));
-
-        shell.AllowPermanentDelete = true;
-        Assert.True(shell.PermanentDeleteCommand.CanExecute(row));
-        await shell.PermanentDeleteCommand.ExecuteAsync(null);
-
-        Assert.False(File.Exists(Path.Combine(_rootPath, VideoPath)));
-        Assert.False(File.Exists(Path.Combine(_rootPath, SubtitlePath))); // 付属の字幕も
-        Assert.Empty(_recycleBin.Recycled); // ごみ箱は通さない
-        Assert.DoesNotContain(shell.Works, w => w.Work.SourcePath == VideoPath);
-        var entries = _journal.ReadAll();
-        Assert.Equal(["planned", "done"], entries.Where(e => e.Operation == "delete").Select(e => e.State));
-    }
-
-    [Fact]
-    public async Task PermanentDelete_Cancelled_KeepsTheFiles_AndKeptFoldersAreNeverDeleted()
-    {
-        var shell = Shell(new Dialogs { ConfirmResult = false });
-        shell.AllowPermanentDelete = true;
-        Select(shell, _library.ListWorks().Single(w => w.SourcePath == VideoPath).Title);
-        await shell.PermanentDeleteCommand.ExecuteAsync(null);
-        Assert.True(File.Exists(Path.Combine(_rootPath, VideoPath)));
-
-        _library.SetFolderSetting(new FolderSetting(_rootId, "10_video", FolderHandling.Keep, null));
-        var kept = _library.ListWorks().Single(w => w.SourcePath == VideoPath);
-        Assert.False(_library.PlanPermanentDelete(kept, _library.GetRoots()).IsValid);
-        Assert.Contains("保管", _library.PermanentDelete(kept, _library.PlanPermanentDelete(kept, _library.GetRoots())));
-        Assert.True(File.Exists(Path.Combine(_rootPath, VideoPath)));
-    }
-
-    [Fact]
     public async Task Delete_IsRefused_OnADriveWithoutARecycleBin()
     {
         using var test = new RecycleUnavailable();

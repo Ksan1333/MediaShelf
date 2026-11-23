@@ -132,8 +132,6 @@ public partial class App : Application
                 shell.StatusText = imported;
             // 形式・音楽フォルダーを変えたあと走査し終えていないルートを走査する（v0.52.0）
             await shell.ResumePendingRescansAsync();
-            // 自動のタグ（v0.40.0）: 前の版で取り込んだ作品にも付ける。一度付けた名前は付け直さない
-            await shell.ApplyAutoTagsAsync();
             // 2026-11-22: 重複のごみ箱で移したのに、DB が使用中だった・途中で落ちたために DB に残ったファイルを、ライブラリから外す
             await shell.ReconcileRecycledDuplicatesAsync();
         }

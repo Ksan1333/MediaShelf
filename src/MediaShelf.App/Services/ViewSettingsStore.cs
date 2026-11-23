@@ -30,11 +30,11 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// ぼかし（§5.9）の既定: BlurFrom 以上の年齢区分をぼかし、マウスを乗せると見える（ユーザー決定 2026-10-29: R18）。
 /// マンガの読み方（§5.5）の既定: 右綴じの見開き、表紙は 1 ページだけで表示する。
 /// 再生（§5.4 / §5.6）: 音量（0〜100）を次の再生にも使う。
-/// 受信箱（§5.10）: InboxPreview は 1 件ずつ大きく見るプレビュー。削除（§5.13）: AllowPermanentDelete はアプリ内の完全削除（既定は許可しない）。
+/// 受信箱（§5.10）: InboxPreview は 1 件ずつ大きく見るプレビュー。アプリ内の完全削除は 2026-11-23 になくした（ユーザー希望）。
 /// 小さいビューア（v0.30.0）: ClickToPreview は作品の単クリックで小さいビューアを出す（v1.9.0 から既定は出さない）。
 /// 再生（v0.28.0）: AutoNextWork は作品の最後まで再生したら次の作品へ進む（既定は進まない）。
 /// ビューア（v0.31.0）: ReaderSlideshowSeconds はスライドショーの間隔（3 / 5 / 10 秒）。
-/// タグ（v0.40.0）: AutoTags は走査のときに自動でタグを付ける（既定は付ける。2026-10-30 ユーザー決定）。
+/// タグ（v0.40.0）: 走査のときの自動のタグは 2026-11-23 になくした（ユーザー希望。前に付けたタグは残る）。
 /// 標準のライブラリ（v0.48.0）: LibraryItems はサイドバーに出す標準の項目の名前（「すべて」はいつも出す）。null は既定（動画・マンガ・音声）。
 /// グループの見せ方（v0.58.0）: GroupDisplay（v0.69.0 から既定はフォルダーにまとめる。前は見出しで分ける）。
 /// メディアごとの表示（v0.64.0）: CardSize・IsGridView・SortBy・SortDescending・GroupBy・GroupDisplay は共通の表示で（v0.77.0 から CardSize はいつもこれ）、
@@ -61,11 +61,9 @@ public sealed record ViewSettings(
     double PlayerVolume = 100,
     int GroupingVersion = ViewSettings.CurrentGroupingVersion,
     bool InboxPreview = false,
-    bool AllowPermanentDelete = false,
     bool ClickToPreview = false,
     bool AutoNextWork = false,
     int ReaderSlideshowSeconds = 5,
-    bool AutoTags = true,
     List<string>? LibraryItems = null,
     List<string>? PendingRescans = null,
     GroupDisplay GroupDisplay = GroupDisplay.Folders,

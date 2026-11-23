@@ -60,7 +60,6 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
         Measure("  タグの索引を作る", () => WorkTagIndex.Build(shown));
         var someIds = shown.Take(3).Select(w => w.Id).ToList();
         Measure("  3 作品だけ読み直す（お気に入り・タグを変えたあと）", () => store.ListWorks(someIds));
-        Measure("  自動のタグを決める", () => shown.Count(w => MediaShelf.App.Services.AutoTags.For(w).Count > 0));
         var works = Measure("ListWorks", () => library.ListWorks());
         output.WriteLine($"  作品 {works.Count:N0} 件・メモリ {GC.GetTotalMemory(true) / 1048576:N0} MB");
         Measure("GetFolderPolicies", library.GetFolderPolicies);
@@ -91,7 +90,6 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
         Measure("ホームへ戻る", () => shell.SelectedNav = shell.NavItems.First(n => n.IsHome));
         Measure("ホーム（並べ）", Layout);
         await MeasureAsync("ResumePendingRescansAsync", shell.ResumePendingRescansAsync);
-        await MeasureAsync("ApplyAutoTagsAsync", shell.ApplyAutoTagsAsync);
     });
 
     /// <summary>

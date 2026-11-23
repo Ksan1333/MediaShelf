@@ -101,62 +101,6 @@ public sealed class StartupLoadTests : IDisposable
         Assert.Equal(CatalogDatabase.WorksTrackedTables.Length * 3L, (long)command.ExecuteScalar()!);
     }
 
-    /// <summary>起動したときの自動のタグは、前に当てたあと変わった作品・新しい作品にだけ当てる。規則の記録がなければ全部に当てる。</summary>
-    [Fact]
-    public void StartupAutoTags_OnlyTouchChangedWorks() => UiThread.Run(async () =>
-    {
-        var volumes = new FakeVolumeCatalog();
-        volumes.Set("vol-e", _temp.Combine("E"));
-        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
-        database.Migrate();
-        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
-        library.AddRoot(DemoLibrary.Create(_temp.Combine("E")));
-        library.ScanRoot(library.GetRoots().Single()); // 自動のタグは切ってある
-        var data = _temp.Combine("data");
-
-        ShellViewModel Shell()
-        {
-            var shell = new ShellViewModel(library, new NullOpener(), new Dialogs(), dataDirectory: data);
-            TestShell.Flat(shell);
-            shell.AutoTagging = true;
-            return shell;
-        }
-
-        var first = Shell();
-        await first.ReloadAsync();
-        await first.ApplyAutoTagsAsync();
-        Assert.True(File.Exists(Path.Combine(data, AutoTagState.FileName)));
-        var tagged = library.ListWorks().Sum(w => w.Tags.Count);
-        Assert.True(tagged > 10);
-
-        // 自動で付けた覚えとタグを消す: 全部に当て直せばまた付くが、作品は変わっていないので当てない
-        Sql(database, "DELETE FROM auto_tags; DELETE FROM work_tags;");
-        var second = Shell();
-        await second.ReloadAsync();
-        await second.ApplyAutoTagsAsync();
-        Assert.Equal(0, library.ListWorks().Sum(w => w.Tags.Count));
-
-        // 記録がなければ（規則が変わったのと同じ）全部に当てる
-        File.Delete(Path.Combine(data, AutoTagState.FileName));
-        var third = Shell();
-        await third.ReloadAsync();
-        await third.ApplyAutoTagsAsync();
-        Assert.Equal(tagged, library.ListWorks().Sum(w => w.Tags.Count));
-    });
-
-    [Fact]
-    public void AutoTagFingerprint_ChangesWithTheValuesTheRulesRead()
-    {
-        var work = new WorkSummary("id", "root", @"作者^架空\【架空】本.zip", WorkUnit.File, MediaKind.Manga, "本", AgeRating.Unrated, false, null,
-            Availability.Online, 1, DateTime.UnixEpoch) { Facts = [new NameFact("author", "架空", "P2")] };
-        var print = AutoTagState.Fingerprint(work);
-        Assert.Equal(print, AutoTagState.Fingerprint(work with { IsFavorite = true, SizeBytes = 99 })); // 規則が読まない値
-        Assert.NotEqual(print, AutoTagState.Fingerprint(work with { Title = "本 第2巻" }));
-        Assert.NotEqual(print, AutoTagState.Fingerprint(work with { SourcePath = @"別\【架空】本.zip" }));
-        Assert.NotEqual(print, AutoTagState.Fingerprint(work with { Facts = [new NameFact("author", "別の架空", "P2")] }));
-        Assert.NotEqual(print, AutoTagState.Fingerprint(work with { Unit = WorkUnit.Folder }));
-    }
-
     /// <summary>読み込んだサムネイルは上限の数だけ持ち、古いものは手放す。手放した行は、また読まれたら読み直しを頼む。</summary>
     [Fact]
     public void ThumbnailBudget_ReleasesTheOldest() => StaRunner.Run(() =>
@@ -317,7 +261,6 @@ public sealed class StartupLoadTimingTests(Xunit.Abstractions.ITestOutputHelper 
         {
             var shell = new ShellViewModel(library, new NullOpener(), new Dialogs(),
                 settings: new ViewSettingsStore(Path.Combine(dir, "settings.json")), dataDirectory: dir);
-            shell.AutoTagging = true;
             return shell;
         }
 
@@ -326,7 +269,6 @@ public sealed class StartupLoadTimingTests(Xunit.Abstractions.ITestOutputHelper 
         var first = Shell();
         await TimeAsync("1 回目 キャッシュを出す", first.ShowCachedLibraryAsync);
         await TimeAsync("1 回目 DB と比べる（全部読む）", first.ReloadAsync);
-        await TimeAsync("1 回目 自動のタグ（記録なし: 全部に当てる）", first.ApplyAutoTagsAsync);
         for (var i = 0; i < 100 && WorksCache.ReadFile(dir)?.Token is null; i++)
             await Task.Delay(100);
         output.WriteLine($"  全部読んだ回数 {first.FullLoadCount}・キャッシュの印 {(WorksCache.ReadFile(dir)?.Token is null ? "なし" : "あり")}");
@@ -336,7 +278,6 @@ public sealed class StartupLoadTimingTests(Xunit.Abstractions.ITestOutputHelper 
         var second = Shell();
         await TimeAsync("2 回目 キャッシュを出す", second.ShowCachedLibraryAsync);
         await TimeAsync("2 回目 DB と比べる（印を見るだけ）", second.ReloadAsync);
-        await TimeAsync("2 回目 自動のタグ（変わった作品だけ）", second.ApplyAutoTagsAsync);
         output.WriteLine($"  全部読んだ回数 {second.FullLoadCount}");
         GC.KeepAlive(second);
     });

@@ -188,14 +188,12 @@ public sealed partial class ShellViewModel : ObservableObject
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
         IsInboxPreview = view.InboxPreview;
         IsSidebarCollapsed = view.SidebarCollapsed;
-        AllowPermanentDelete = view.AllowPermanentDelete;
         ClickToPreview = view.ClickToPreview;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         SplitRatio = ClampSplitRatio(view.SplitRatio);
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
         DetailsPaneOn = view.ShowDetailsPane; // 2026-11-22: 詳細ペイン
         AutoNextWork = view.AutoNextWork;
-        AutoTagging = view.AutoTags;
         AiTagWhenRegistered = view.AiTagWhenRegistered;
         _recentDestinations = [.. view.RecentDestinations ?? []];
         _duplicateFolders.AddRange(view.DuplicateFolders ?? []); // v1.12.0: 重複を探すフォルダー
@@ -209,7 +207,6 @@ public sealed partial class ShellViewModel : ObservableObject
         var legacyLibraryItems = LoadMedia(view);
         var groupingDefaults = view.ViewDefaultsVersion < ViewSettings.FolderGroupingDefaultsVersion && ApplyFolderGroupingDefaults();
         groupingDefaults |= view.ViewDefaultsVersion < ViewSettings.FolderTreeDefaultsVersion && ApplyFolderTreeDefaults(); // 2026-11-22: フォルダーの階層
-        _autoTagsReady = true;
         RefreshAiModelState(); // v0.61.0: 訳はアプリの Danbooru 対応表だけを使う（設定で書く訳の行は読まない）
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
         _titleRulesVersion = view.TitleRulesVersion;
@@ -460,9 +457,9 @@ public sealed partial class ShellViewModel : ObservableObject
             _commonView.CardSize, _commonView.GroupBy, _commonView.IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover,
             _commonView.SortBy, _commonView.SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
-            InboxPreview: IsInboxPreview, AllowPermanentDelete: AllowPermanentDelete,
+            InboxPreview: IsInboxPreview,
             ClickToPreview: ClickToPreview, AutoNextWork: AutoNextWork,
-            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds, AutoTags: AutoTagging,
+            ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds,
             LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,
             MediaViews: _mediaViews.Count > 0 ? new(_mediaViews) : null, ShowWorkInfo: ShowWorkInfoOnOpen,

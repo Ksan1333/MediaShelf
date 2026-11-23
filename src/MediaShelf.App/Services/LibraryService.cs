@@ -497,14 +497,6 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     private ScanSummary ApplyScanRead(RootStatus root, ScanRead read)
     {
         var summary = store.ApplyScan(root.Root.Id, read.Candidates, read.Issues, read.Started, read.Unreadable, read.Present, read.Scope);
-        if (AutoTagging)
-        {
-            // 走査したフォルダーの、ファイルがある作品だけに付ける（2026-11-12: 前はダウンロードを 1 つ取り込むたびに、見つからない作品も含めて
-            // 全 27 万件を読み直していて、ダウンロード中ずっと CPU を使っていた）
-            var ids = store.ListPresentWorkIds(root.Root.Id, read.Scope);
-            if (ids.Count > 0)
-                ApplyAutoTags(ListWorks(ids));
-        }
         return summary;
     }
 
@@ -522,28 +514,6 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                 stack.Push(sub);
         }
         return paths;
-    }
-
-    public bool AutoTagging { get; set; }
-
-    /// <summary>ルートの作品に自動のタグを付ける（一度付けた名前は付け直さない）。付けた数を返す。</summary>
-    public int ApplyAutoTags(string? rootId = null) =>
-        ApplyAutoTags(ListWorks(includeMissing: false).Where(w => rootId is null || w.RootId == rootId));
-
-    /// <summary>
-    /// 渡した作品に自動のタグを付ける（v1.14.1: 起動したときは、読み込み済みの一覧を渡して DB から読み直さない）。
-    /// 付けるタグのない作品は DB を見に行かない。
-    /// </summary>
-    public int ApplyAutoTags(IEnumerable<WorkSummary> works)
-    {
-        // 1 つのスレッドで決める（2026-11-12 に CPU のコアで分けて試したが、18 万件で 1.8 秒 → 3.3 秒と遅くなった）
-        var tagsByWork = new Dictionary<string, IReadOnlyList<string>>();
-        foreach (var work in works)
-        {
-            if (AutoTags.For(work) is { Count: > 0 } tags)
-                tagsByWork[work.Id] = tags;
-        }
-        return tagsByWork.Count == 0 ? 0 : store.ApplyAutoTags(tagsByWork);
     }
 
     /// <summary>
@@ -2253,25 +2223,6 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return error;
     }
 
-    /// <summary>ライブラリの外のファイル・フォルダーを完全に削除する（ごみ箱に入れない。v1.14.0）。失敗したら理由を返す。</summary>
-    public static string? DeleteLoosePermanently(string full)
-    {
-        try
-        {
-            if (Directory.Exists(full))
-                Directory.Delete(full, recursive: true);
-            else if (File.Exists(full))
-                File.Delete(full);
-            else
-                return "見つかりません";
-            return null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return ex.Message;
-        }
-    }
-
     /// <summary>ライブラリの外のファイル・フォルダーの名前を変える（v1.14.0）。newName はフォルダーなら名前、ファイルなら拡張子を除いた名前。</summary>
     public static (string? Error, string? NewPath) PlanLooseRename(string full, string newName)
     {
@@ -2743,38 +2694,6 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         }
         return null;
     });
-
-    /// <summary>完全削除の計画（設定で許可したときだけ。§5.13）。保管フォルダーの作品は作らない。</summary>
-    public DeletePlan PlanPermanentDelete(WorkSummary work, IReadOnlyList<RootStatus> roots)
-    {
-        if (KeptReason(work) is { } kept)
-            return DeletePlan.Invalid(kept);
-        return RootPathOf(work, roots) is { } rootPath
-            ? WorkFileOperations.PlanPermanentDelete(rootPath, work.SourcePath, work.Unit, AssetPaths(work))
-            : DeletePlan.Invalid("ドライブが接続されていません");
-    }
-
-    /// <summary>完全に削除し、作品を一覧から除く。失敗したら理由を返す。</summary>
-    public string? PermanentDelete(WorkSummary work, DeletePlan plan) => ChangingFiles(() => PermanentDeleteCore(work, plan));
-
-    private string? PermanentDeleteCore(WorkSummary work, DeletePlan plan)
-    {
-        if (journal is null)
-            return "ファイル操作の記録先が設定されていません";
-        if (KeptReason(work) is { } kept)
-            return kept;
-        if (WorkFileOperations.ExecutePermanentDelete(plan, journal) is { } error)
-            return error;
-        try
-        {
-            RetryWhileBusy(() => store.RemoveWork(work.Id));
-        }
-        catch (SqliteException ex)
-        {
-            return $"削除しましたが、DB の更新に失敗しました（再走査で「見つからない」になります）: {ex.Message}";
-        }
-        return null;
-    }
 
     // ---- ライブラリから解除（§5.13。ファイルは残す） ----
 
