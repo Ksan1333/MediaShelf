@@ -78,19 +78,20 @@ public sealed record FolderGrouping(GroupingRules Rules, int Depth = FolderGroup
         return new FolderGrouping(rules, rules.HasFlag(GroupingRules.Folder) ? depth : Leaf);
     }
 
-    /// <summary>画面に出す説明（例「フォルダー 1 つ（2 階層目）・番号だけ違う名前」）。</summary>
+    /// <summary>画面に出す説明（例「フォルダーごと（2 段目）・番号違い」。2026-11-23 ユーザー希望で短く）。</summary>
     public string Describe()
     {
         if (IsAuto)
-            return "おまかせ（今の判定）";
+            return "おまかせ";
         var parts = new List<string>();
         if (Has(GroupingRules.Folder))
-            parts.Add(Depth == Leaf ? "フォルダー 1 つ（いちばん下のフォルダーごと）" : $"フォルダー 1 つ（{Depth} 階層目）");
+            parts.Add(Depth == Leaf ? "フォルダーごと（いちばん下）" : $"フォルダーごと（{Depth} 段目）");
         if (Has(GroupingRules.NumberedNames))
-            parts.Add("番号だけ違う名前");
+            parts.Add("番号違い");
         if (Has(GroupingRules.ExtensionSiblings))
-            parts.Add("拡張子だけ違う名前");
-        parts.Add("ほかはファイル 1 つ");
+            parts.Add("拡張子違い");
+        if (parts.Count == 0)
+            parts.Add("ファイルごと");
         return string.Join("・", parts);
     }
 }

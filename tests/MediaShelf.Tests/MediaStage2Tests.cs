@@ -116,7 +116,7 @@ public sealed class MediaStage2Tests : IDisposable
         Assert.Equal(leaf, FolderGrouping.Parse("folder:leaf|siblings"));
         Assert.Equal(FolderGrouping.Auto, FolderGrouping.Parse("auto"));
         Assert.Null(FolderGrouping.Parse(null));
-        Assert.Equal("フォルダー 1 つ（2 階層目）・番号だけ違う名前・ほかはファイル 1 つ", depth2.Describe());
+        Assert.Equal("フォルダーごと（2 段目）・番号違い", depth2.Describe());
     }
 
     [Fact]
@@ -305,7 +305,7 @@ public sealed class MediaStage2Tests : IDisposable
         Assert.Equal(grouping, _library.GetFolderPolicies().Own(RootId, "CG")!.Grouping);
         Assert.Equal(["作品1", "作品2", "作品3"], Titles(shell, "CG"));
         Assert.Equal(grouping, _library.GetMediaDefinitions().Single(m => m.Name == "CG").Grouping);
-        Assert.Contains("フォルダー 1 つ（2 階層目）", shell.MediaRows.Single(r => r.Name == "CG").GroupingText);
+        Assert.Contains("フォルダーごと（2 段目）", shell.MediaRows.Single(r => r.Name == "CG").GroupingText);
     });
 
     [Fact]

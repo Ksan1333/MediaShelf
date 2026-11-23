@@ -35,7 +35,7 @@ public partial class MediaEditor : UserControl
     ];
 
     private static readonly IReadOnlyList<Choice<int>> DepthChoices =
-        [new(FolderGrouping.Leaf, "いちばん下のフォルダーごと"), .. Enumerable.Range(1, 5).Select(n => new Choice<int>(n, $"{n} 階層目"))];
+        [new(FolderGrouping.Leaf, "いちばん下"), .. Enumerable.Range(1, 5).Select(n => new Choice<int>(n, $"{n} 段目"))];
 
     private readonly Func<MediaEditRequest, string?> _validate;
     private readonly MediaEditRequest _initial;
@@ -110,10 +110,10 @@ public partial class MediaEditor : UserControl
     /// <summary>「フォルダー 1 つを 1 作品」の深さの例。</summary>
     private static string DepthExampleOf(int depth) => depth switch
     {
-        1 => "CG ＞ 作者A ＞ 作品1 ＞ 絵.jpg → 「作者A」のフォルダーがまるごと 1 作品（作品1 も中に入る）",
-        2 => "CG ＞ 作者A ＞ 作品1 ＞ 絵.jpg → 「作品1」のフォルダーが 1 作品",
-        FolderGrouping.Leaf => "CG ＞ 作者A ＞ 作品1 ＞ 差分 ＞ 絵.jpg → ファイルが直接入っている「差分」のフォルダーが 1 作品",
-        var n => $"CG の下の {n} 段目のフォルダーが 1 作品（それより下の中身も、その作品に入る）",
+        1 => "CG ＞ 作者A ＞ 作品1 ＞ 絵.jpg → 「作者A」が 1 作品",
+        2 => "CG ＞ 作者A ＞ 作品1 ＞ 絵.jpg → 「作品1」が 1 作品",
+        FolderGrouping.Leaf => "CG ＞ 作者A ＞ 作品1 ＞ 差分 ＞ 絵.jpg → 「差分」が 1 作品",
+        var n => $"CG の下の {n} 段目のフォルダーが 1 作品",
     };
 
     /// <summary>詳しい設定を開く・畳む。</summary>

@@ -221,21 +221,21 @@
                 ToolTip="ふだんは「おまかせ」のままで大丈夫です">
             <StackPanel Orientation="Horizontal">
                 <TextBlock x:Name="AdvancedChevron" FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="11" VerticalAlignment="Center" Margin="0,1,8,0" />
-                <TextBlock Text="詳しい設定: 何を 1 作品として数えるか（" VerticalAlignment="Center" /><TextBlock x:Name="AdvancedSummary" VerticalAlignment="Center" /><TextBlock Text="）" VerticalAlignment="Center" />
+                <TextBlock Text="詳しい設定: 作品のまとめ方（" VerticalAlignment="Center" /><TextBlock x:Name="AdvancedSummary" VerticalAlignment="Center" /><TextBlock Text="）" VerticalAlignment="Center" />
             </StackPanel>
         </Button>
         <StackPanel x:Name="AdvancedPanel" Margin="8,4,0,0" Visibility="Collapsed">
-            <TextBlock Style="{StaticResource Hint}" Text="画像の束などをフォルダー単位で 1 作品にしたいときに変えます。対象フォルダー（中も同じ）に付き、同じファイルはどのメディアでも同じ作品です。" />
+            <TextBlock Style="{StaticResource Hint}" Text="ふだんは「おまかせ」で大丈夫です。画像をフォルダーごとに 1 作品にしたいときなどに変えます。" />
             <RadioButton x:Name="AutoRadio" Style="{StaticResource Option}" GroupName="WorkUnit" Click="OnChanged">
                 <StackPanel>
                     <TextBlock Style="{StaticResource OptionTitle}" Text="おまかせ" />
-                    <TextBlock Style="{StaticResource OptionHint}" Text="ファイルの名前やフォルダーの形から自動で決めます（ZIP・動画は 1 ファイルで 1 作品、マンガの画像フォルダーは 1 冊など）。" />
+                    <TextBlock Style="{StaticResource OptionHint}" Text="自動で決めます。動画・ZIP は 1 ファイルで 1 作品、漫画の画像は 1 フォルダーで 1 冊です。" />
                 </StackPanel>
             </RadioButton>
             <RadioButton x:Name="FolderCheck" Style="{StaticResource Option}" GroupName="WorkUnit" Click="OnChanged">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource OptionTitle}" Text="フォルダー 1 つを 1 作品にする" />
-                    <TextBlock Style="{StaticResource OptionHint}" Text="どの深さのフォルダーを 1 作品にするかを選びます。それより下のフォルダーの中身も、その作品に入ります。" />
+                    <TextBlock Style="{StaticResource OptionTitle}" Text="フォルダーごとに 1 作品にする" />
+                    <TextBlock Style="{StaticResource OptionHint}" Text="何段目のフォルダーを 1 作品にするかを選びます。その中のものは全部その作品に入ります。" />
                 </StackPanel>
             </RadioButton>
             <StackPanel x:Name="DepthPanel" Margin="26,2,0,2">
@@ -247,9 +247,9 @@
                     </StackPanel>
                 </Border>
             </StackPanel>
-            <TextBlock Style="{StaticResource FieldLabel}" Text="ファイル名でもまとめる" />
-            <CheckBox x:Name="NumberedCheck" Style="{StaticResource Check}" Content="番号だけ違うファイルを 1 作品に（例: 絵__1.jpg・絵__2.jpg）" Click="OnChanged" />
-            <CheckBox x:Name="SiblingsCheck" Style="{StaticResource Check}" Content="拡張子だけ違うファイルを 1 作品に（例: 動画.mp4 と 動画.srt）" Click="OnChanged" />
+            <TextBlock Style="{StaticResource FieldLabel}" Text="名前の似たファイルをまとめる" />
+            <CheckBox x:Name="NumberedCheck" Style="{StaticResource Check}" Content="番号だけ違うもの（例: 絵__1.jpg と 絵__2.jpg）" Click="OnChanged" />
+            <CheckBox x:Name="SiblingsCheck" Style="{StaticResource Check}" Content="拡張子だけ違うもの（例: 動画.mp4 と 動画.srt）" Click="OnChanged" />
         </StackPanel>
 
         <!-- 保存・やめる -->
