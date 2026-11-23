@@ -230,6 +230,7 @@ public sealed partial class ShellViewModel
     /// <summary>まとめたグループに入る（ダブルクリック・Enter）。</summary>
     private void OpenGroup(string label)
     {
+        _treeDiskFolders.Remove(label); // 2026-11-23: フォルダーの階層は、入るたびに本物のフォルダーを読み直す
         _openGroup = label;
         ResetShown();
         SelectedItem = null;

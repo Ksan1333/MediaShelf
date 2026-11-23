@@ -28,7 +28,8 @@ public partial class ShellView
         _workDragRow = null;
         _workDragDeferredClick = false;
         // 新着の整理（左の入れる先のツリーへ）と、フォルダー画面（一覧のフォルダー・左のツリーへ。2026-11-20）でドラッグできる
-        if (DataContext is not ShellViewModel shell || !(shell.ShowFolderTree || shell.CanDragDiskFiles) || sender is not IInputElement area
+        // 2026-11-23: メディア別などのフォルダーの階層でも、作品をフォルダーのカードへドラッグして移せる
+        if (DataContext is not ShellViewModel shell || !(shell.ShowFolderTree || shell.CanDragDiskFiles || shell.CanDragLibraryWorks) || sender is not IInputElement area
             || WorkRowAt(e.OriginalSource as DependencyObject, sender as DependencyObject) is not { } row)
             return;
         _workDragRow = row;
@@ -202,16 +203,40 @@ public partial class ShellView
         return null;
     }
 
+    /// <summary>source から上へたどって、フォルダーの階層のフォルダーのカード（行）を探す（2026-11-23）。</summary>
+    private static string? TreeFolderKeyAt(DependencyObject? source, DependencyObject? stop)
+    {
+        for (var node = source; node is not null && !ReferenceEquals(node, stop); node = ParentOf(node))
+        {
+            if (node is FrameworkElement { DataContext: GroupCard { FolderKey: { } key } } element && (element is ListViewItem || element.Name == "Card"))
+                return key;
+        }
+        return null;
+    }
+
+    /// <summary>source から上へたどって、落とす先のカード（PC のフォルダー・フォルダーの階層のフォルダー）を探す。</summary>
+    private static GalleryItem? DropCardAt(DependencyObject? source, DependencyObject? stop)
+    {
+        for (var node = source; node is not null && !ReferenceEquals(node, stop); node = ParentOf(node))
+        {
+            if (node is FrameworkElement { DataContext: FolderItem or GroupCard { FolderKey: not null } } element && (element is ListViewItem || element.Name == "Card"))
+                return (GalleryItem)element.DataContext;
+        }
+        return null;
+    }
+
     /// <summary>落とす先のフォルダーのパス（PC のフォルダーのカード・行だけ）。</summary>
     private static string? DiskFolderPath(FolderItem? folder) => folder is { Location: { IsDisk: true, Path: { Length: > 0 } path } } ? path : null;
 
     private void OnGalleryDragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        var folder = FolderItemAt(e.OriginalSource as DependencyObject, sender as DependencyObject);
-        var ok = DataContext is ShellViewModel shell && DraggedRows(e) is { } rows && shell.CanDropDiskFiles(rows, DiskFolderPath(folder));
+        var source = e.OriginalSource as DependencyObject;
+        var card = DropCardAt(source, sender as DependencyObject);
+        var ok = DataContext is ShellViewModel shell && DraggedRows(e) is { } rows
+            && (shell.CanDropDiskFiles(rows, DiskFolderPath(card as FolderItem)) || shell.CanDropOnTreeFolder(rows, (card as GroupCard)?.FolderKey));
         e.Effects = ok ? DragDropEffects.Move : DragDropEffects.None;
-        SetGalleryDropTarget(ok ? folder : null);
+        SetGalleryDropTarget(ok ? card : null);
         if (sender is FrameworkElement area)
             AutoScroll(e, area);
     }
@@ -227,12 +252,16 @@ public partial class ShellView
     {
         e.Handled = true;
         var path = DiskFolderPath(FolderItemAt(e.OriginalSource as DependencyObject, sender as DependencyObject));
+        var treeKey = TreeFolderKeyAt(e.OriginalSource as DependencyObject, sender as DependencyObject);
         SetGalleryDropTarget(null);
-        if (DataContext is not ShellViewModel shell || DraggedRows(e) is not { } rows || path is null)
+        if (DataContext is not ShellViewModel shell || DraggedRows(e) is not { } rows || (path is null && treeKey is null))
             return;
         try
         {
-            await shell.DropDiskFilesAsync(rows, path);
+            if (path is not null)
+                await shell.DropDiskFilesAsync(rows, path);
+            else
+                await shell.DropOnTreeFolderAsync(rows, treeKey!);
         }
         catch (Exception ex)
         {

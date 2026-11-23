@@ -112,7 +112,8 @@ public sealed partial class ShellViewModel
         _treeBases = bases;
         // 入っていたフォルダーに作品がなくなったら（移した・絞り込んだ・メディアの対象フォルダーを変えた）、作品のある上のフォルダーへ
         var open = _openGroup;
-        while (open is not null && (!bases.Any(b => IsInTreeFolder(open, b)) || !Works.Any(r => IsInTreeFolder(r.GroupLabel, open))))
+        // 2026-11-23: 空のフォルダー（作品のない本物のフォルダー）には入ったままにする
+        while (open is not null && (!bases.Any(b => IsInTreeFolder(open, b)) || (!Works.Any(r => IsInTreeFolder(r.GroupLabel, open)) && !IsKnownTreeFolder(open))))
             open = TreeUp(open);
         if (open is not null && bases.Count == 1 && string.Equals(open, bases[0], StringComparison.OrdinalIgnoreCase))
             open = null; // いちばん上が 1 つなら、そのフォルダーはいちばん上（null）で表す
@@ -160,7 +161,8 @@ public sealed partial class ShellViewModel
                 list.Add(row);
             }
         }
-        var cards = SortTreeCards(order.Select(k => (TreeCard(k, TreeFolderName(k), children[k]), children[k])));
+        // 2026-11-23: 作品のない本物のフォルダー（空のフォルダー・作ったばかりのフォルダー）もカードにする（TreeEdit）
+        var cards = SortTreeCards(order.Select(k => (TreeCard(k, TreeFolderName(k), children[k]), children[k])).Concat(TreeDiskCards(folder, children)).ToList());
         // エクスプローラー（フォルダー画面）と同じく、昇順ならフォルダーが先、降順なら作品の後ろ
         return SortDescending ? [.. works, .. cards] : [.. cards, .. works];
     }
@@ -190,8 +192,8 @@ public sealed partial class ShellViewModel
         List<(GroupCard Card, List<WorkRow> Rows)> sorted = SortBy switch
         {
             SortBy.Size => [.. byName.OrderBy(c => c.Card.SizeBytes)],
-            SortBy.Added => [.. byName.OrderBy(c => c.Rows.Max(r => r.Work.CreatedAt))],
-            SortBy.Modified => [.. byName.OrderBy(c => c.Rows.Max(r => r.Work.ModifiedAt ?? r.Work.CreatedAt))],
+            SortBy.Added => [.. byName.OrderBy(c => c.Rows.Count == 0 ? DateTime.MinValue : c.Rows.Max(r => r.Work.CreatedAt))],
+            SortBy.Modified => [.. byName.OrderBy(c => c.Rows.Count == 0 ? DateTime.MinValue : c.Rows.Max(r => r.Work.ModifiedAt ?? r.Work.CreatedAt))],
             _ => byName,
         };
         if (SortDescending)
@@ -286,6 +288,8 @@ public sealed partial class ShellViewModel
     private void OpenTreeFolder(string? key)
     {
         var from = _openGroup;
+        if (key is not null)
+            _treeDiskFolders.Remove(key); // 2026-11-23: 入るたびに本物のフォルダーを読み直す
         _openGroup = key;
         ResetShown();
         SelectedItem = null;

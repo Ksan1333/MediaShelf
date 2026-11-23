@@ -1462,7 +1462,7 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="新しいフォルダー…" InputGestureText="Ctrl+Shift+N" Command="{Binding NewFolderCommand}"
-                          Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">
+                          Visibility="{Binding CanCreateFolder, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
                     </MenuItem.Icon>

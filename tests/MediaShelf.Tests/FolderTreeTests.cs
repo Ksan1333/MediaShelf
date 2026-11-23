@@ -4,6 +4,7 @@ using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
+using MediaShelf.Organizing;
 using MediaShelf.Scanning;
 
 namespace MediaShelf.Tests;
@@ -22,7 +23,8 @@ public sealed class FolderTreeTests : IDisposable
     {
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
-        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+        var journal = new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")); // 2026-11-23: 作品をフォルダーへ移すテスト
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin(), journal);
     }
 
     public void Dispose() => _temp.Dispose();
@@ -58,9 +60,9 @@ public sealed class FolderTreeTests : IDisposable
             [.. (folders.Length == 0 ? ["30_book"] : folders).Select(f => new MediaFolder(root.Root.Id, f))], null);
     }
 
-    private ShellViewModel Shell()
+    private ShellViewModel Shell(Dialogs? dialogs = null)
     {
-        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(SettingsPath));
+        var shell = new ShellViewModel(_library, new NullOpener(), dialogs ?? new Dialogs(), settings: new ViewSettingsStore(SettingsPath));
         shell.Reload();
         shell.ColumnCount = 4;
         return shell;
@@ -126,6 +128,55 @@ public sealed class FolderTreeTests : IDisposable
         Assert.True(shell.Items.OfType<GroupCard>().All(c => c.IsMediaCard));
         Assert.Equal(BookMedia, ((GroupCard)shell.SelectedItem!).Label);
         return Task.CompletedTask;
+    });
+
+    /// <summary>
+    /// 2026-11-23 ユーザー指摘「メディア別でもフォルダを下るように…エクスプローラーと程遠い」「ギャラリーのファイルをギャラリーのフォルダに移動」「フォルダを作れてホシイ」:
+    /// 作品のない本物のフォルダーもカードに出して入れ、そこに新しいフォルダーを作れ、作品をフォルダーのカードへドラッグして移せる（Ctrl+Z で戻せる）。
+    /// </summary>
+    [Fact]
+    public void EmptyFolders_NewFolder_AndDraggingWorksIntoFolders() => UiThread.Run(async () =>
+    {
+        Library();
+        var book = _temp.Combine("E", "Library", "30_book");
+        Directory.CreateDirectory(Path.Combine(book, "空のフォルダー"));
+        Directory.CreateDirectory(Path.Combine(book, ".隠し"));
+        var shell = Shell(new Dialogs { Answer = "新しい棚" });
+        OpenMedia(shell, BookMedia);
+        await shell.TreeFoldersLoading;
+        Assert.Equal(["空のフォルダー/", "作者^架空A/", "作者^架空B/", "架空の本 単品"], Shown(shell)); // エクスプローラーの名前の順
+        Assert.Equal(0, Card(shell, "空のフォルダー").Count);
+
+        // 空のフォルダーに入っても、上へ戻されない
+        shell.OpenItemCommand.Execute(Card(shell, "空のフォルダー"));
+        await shell.TreeFoldersLoading;
+        Assert.Empty(shell.Items);
+        Assert.Equal("空のフォルダー", Crumbs(shell)[^1]);
+
+        // 新しいフォルダー（名前を聞く）
+        Assert.True(shell.CanCreateFolder);
+        await shell.NewFolderCommand.ExecuteAsync(null);
+        Assert.True(Directory.Exists(Path.Combine(book, "空のフォルダー", "新しい棚")));
+        Assert.Equal(["新しい棚/"], Shown(shell));
+        Assert.Same(Card(shell, "新しい棚"), shell.SelectedItem);
+
+        // 作品をフォルダーのカードへ移す
+        shell.CloseGroupCommand.Execute(null);
+        await shell.TreeFoldersLoading;
+        var single = shell.Items.OfType<WorkRow>().Single(r => r.Title == "架空の本 単品");
+        var key = Card(shell, "空のフォルダー").FolderKey;
+        Assert.True(shell.CanDragLibraryWorks);
+        Assert.False(shell.CanDropOnTreeFolder([single], Card(shell, "空のフォルダー").FolderKey![..^@"\空のフォルダー".Length])); // 今あるフォルダーへは落とせない
+        Assert.True(shell.CanDropOnTreeFolder([single], key));
+        await shell.DropOnTreeFolderAsync([single], key!);
+        Assert.True(File.Exists(Path.Combine(book, "空のフォルダー", "架空の本 単品.pdf")), shell.StatusText);
+        Assert.Equal(["空のフォルダー/", "作者^架空A/", "作者^架空B/"], Shown(shell));
+        Assert.Equal(1, Card(shell, "空のフォルダー").Count);
+
+        // Ctrl+Z で元の場所へ
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(Path.Combine(book, "架空の本 単品.pdf")));
+        Assert.Contains("架空の本 単品", Shown(shell));
     });
 
     /// <summary>メディア別の区切りは、どの階層からでもメディアのカードの一覧へ戻る（1 つずつ戻らない）。</summary>
@@ -325,5 +376,11 @@ public sealed class FolderTreeTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+
+        /// <summary>名前を聞かれたときに返す名前（null なら取り消す）。</summary>
+        public string? Answer { get; init; }
+
+        public string? PromptText(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> suggestions, Func<string, string?> validate) => Answer is { } answer && validate(answer) is null ? answer : null;
     }
 }

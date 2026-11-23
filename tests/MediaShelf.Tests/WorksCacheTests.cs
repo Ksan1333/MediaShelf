@@ -107,6 +107,7 @@ public sealed class WorksCacheTests : IDisposable
         await WaitForCacheAsync(started);
         var count = first.Roots.Single().WorkCount;
         first.SelectedNav = first.NavItems.Single(n => n.Label == "動画");
+        await first.TreeFoldersLoading; // 2026-11-23: 作品のない本物のフォルダーのカードは裏で読んでから足す
         var videos = first.Items.Count;
 
         var second = Shell();
@@ -114,6 +115,7 @@ public sealed class WorksCacheTests : IDisposable
         Assert.True(second.IsShowingCachedWorks);
         Assert.Equal(count, second.Roots.Single().WorkCount);
         second.SelectedNav = second.NavItems.Single(n => n.Label == "動画");
+        await second.TreeFoldersLoading;
         Assert.Equal(videos, second.Items.Count);
         var shown = second.Items;
         await second.ReloadAsync();

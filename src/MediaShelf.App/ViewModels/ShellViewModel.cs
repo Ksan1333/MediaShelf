@@ -1129,6 +1129,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(GroupBackToolTip));
         OnPropertyChanged(nameof(CountText));
         OnPropertyChanged(nameof(CanToggleAllGroups));
+        OnPropertyChanged(nameof(CanCreateFolder)); // 2026-11-23: フォルダーの階層の中でもフォルダーを作れる
         UpdateTabTitle(); // v0.71.0: グループに入る・出る
     }
 

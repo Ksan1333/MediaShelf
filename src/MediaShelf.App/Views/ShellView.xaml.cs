@@ -415,7 +415,7 @@ public partial class ShellView : UserControl
             (ModifierKeys.Control, Key.X) when !typing && shell.IsGalleryPage && !e.IsRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "cut"),
             (ModifierKeys.Control, Key.C) when !typing && shell.IsGalleryPage && !e.IsRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "copy"),
             (ModifierKeys.Control, Key.V) when !typing && shell.IsGalleryPage && !e.IsRepeat => shell.PasteFromClipboardCommand,
-            (ModifierKeys.Control | ModifierKeys.Shift, Key.N) when !typing && folder && !e.IsRepeat => shell.NewFolderCommand,
+            (ModifierKeys.Control | ModifierKeys.Shift, Key.N) when !typing && (folder || shell.CanCreateFolder) && !e.IsRepeat => shell.NewFolderCommand, // 2026-11-23: フォルダーの階層でも
             // 2026-11-22: 詳細ペイン（エクスプローラーと同じ Alt+Shift+P）
             (ModifierKeys.Alt | ModifierKeys.Shift, Key.P) when shell.IsGalleryPage => shell.ToggleDetailsPaneCommand,
             // 2026-11-22: ★評価（Ctrl+1〜5、Ctrl+0 で外す）

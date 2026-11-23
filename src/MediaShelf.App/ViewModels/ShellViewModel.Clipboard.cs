@@ -96,13 +96,18 @@ public sealed partial class ShellViewModel
             FileClipboard.Clear(); // 切り取ったものを移し終えたら空にする（エクスプローラーと同じ。もう一度貼っても何も起きない）
     }
 
-    /// <summary>Ctrl+Shift+N: フォルダー画面の開いているフォルダーに新しいフォルダーを作る（名前を聞く）。</summary>
+    /// <summary>Ctrl+Shift+N: フォルダー画面の開いているフォルダーに新しいフォルダーを作る（名前を聞く）。2026-11-23: メディア別などのフォルダーの階層でも作れる。</summary>
     [RelayCommand]
     private async Task NewFolderAsync()
     {
+        if (!IsFolderMode && CanCreateFolder)
+        {
+            await NewTreeFolderAsync();
+            return;
+        }
         if (!IsFolderMode || _location is not { IsDisk: true, Path.Length: > 0 } location)
         {
-            StatusText = "新しいフォルダーは、フォルダー画面でフォルダーを開いてから作れます";
+            StatusText = "新しいフォルダーは、フォルダー画面か、メディア別などのフォルダーの中で作れます";
             return;
         }
         var parent = location.Path;
