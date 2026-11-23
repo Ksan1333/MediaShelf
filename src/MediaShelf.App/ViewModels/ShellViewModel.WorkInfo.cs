@@ -26,7 +26,7 @@ public sealed record WorkInfoTag(string Name, double? Score)
 // （タグとかファイル名とかサイズとか作成日時とかそのほかも）」）。見ている作品（ActionWork）の情報を右に出す。
 // 下の操作の帯の「情報」か I キーで出す・しまう。
 // v0.68.0: 開いたときに出すかは設定で選ぶ（2026-11-05 ユーザー希望「ビュワーを開いたら絶対表示するかそうでないかは選べるようにしたい」。
-// settings.json の ShowWorkInfo）。開いている間の「情報」・I は、その場だけ（設定は変えない）。タグを押すと、そのタグのギャラリーへ。
+// settings.json の ShowWorkInfo）。2026-11-23: 開いている間の「情報」・I で出し入れした状態も設定に覚える。タグを押すと、そのタグのギャラリーへ。
 public sealed partial class ShellViewModel
 {
     /// <summary>設定「ビューア・動画を開いたら情報の欄を出す」（v0.68.0）。</summary>
@@ -62,8 +62,16 @@ public sealed partial class ShellViewModel
 
     public bool HasWorkInfoTags => WorkInfoTags.Count > 0;
 
+    /// <summary>
+    /// 「情報」・I で出す・しまう。2026-11-23 ユーザー指摘「情報を出したのに次回開いたときは消える。開いてるかの値を記憶してほしい」:
+    /// 出し入れした状態を設定「開いたら情報の欄を出す」にも覚え、次に開いたときもその状態で始める（ほかのアプリから開いたときは今までどおり出さない）。
+    /// </summary>
     [RelayCommand]
-    private void ToggleWorkInfo() => ShowWorkInfo = !ShowWorkInfo;
+    private void ToggleWorkInfo()
+    {
+        ShowWorkInfo = !ShowWorkInfo;
+        ShowWorkInfoOnOpen = ShowWorkInfo;
+    }
 
     private int _workInfoLoad;
     private bool _workInfoWasOpen;

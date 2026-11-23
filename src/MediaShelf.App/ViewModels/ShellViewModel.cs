@@ -823,7 +823,15 @@ public sealed partial class ShellViewModel : ObservableObject
 
     partial void OnColumnCountChanged(int value) => BuildRows();
 
-    private bool IsGrouped => ListGroupBy != GroupBy.None && !IsFolderMode && !IsTagJump && !IsAuthorView && !IsTagView; // タグの画面は平らに並べる
+    // タグの画面は平らに並べる。2026-11-23 ユーザー指摘「フォルダー画面でグループ化してもグループ化されない」: フォルダー画面も日時・年齢区分の見出しで分ける
+    // （フォルダーの階層は、フォルダー画面がもともとエクスプローラーのように入る形なので平らのまま）
+    private bool IsGrouped => ListGroupBy != GroupBy.None && (!IsFolderMode || IsSectionOnlyGroup(ListGroupBy)) && !IsTagJump && !IsAuthorView && !IsTagView;
+
+    /// <summary>フォルダー画面を日時・年齢区分の見出しで分けるときの、フォルダーをまとめる見出し（いちばん上に出す）。</summary>
+    public const string FolderGroupLabel = "フォルダー";
+
+    /// <summary>フォルダー画面を見出しで分けている。</summary>
+    private bool IsFolderSectioned => IsFolderMode && IsSectionGrouped;
 
     /// <summary>
     /// 一覧を分ける基準。2026-11-22: 新着の整理のメディアのカードの中はフォルダーの階層にせず、新着の整理で選んだ分け方と見せ方
@@ -949,9 +957,12 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             // Works はグループ順に並んでいるので、同じ見出しは連続している
             var cut = false;
-            foreach (var group in Works.GroupBy(r => r.GroupLabel))
+            IEnumerable<(string Key, List<GalleryItem> Items)> groups = Works.GroupBy(r => r.GroupLabel).Select(g => (g.Key, g.ToList<GalleryItem>()));
+            if (IsFolderSectioned && _folders.Count > 0)
+                groups = groups.Prepend((FolderGroupLabel, _folders.ToList<GalleryItem>())); // フォルダー画面: フォルダーはいちばん上の見出し
+            foreach (var group in groups)
             {
-                var items = group.ToList();
+                var items = group.Items;
                 var collapsed = IsGroupCollapsed(group.Key);
                 if (!collapsed)
                     total += items.Count;
@@ -959,8 +970,9 @@ public sealed partial class ShellViewModel : ObservableObject
                 cut |= budget <= 0 && !collapsed;
                 if (cut)
                     continue;
-                rows.Add(new GroupHeaderRow(group.Key, items.Count, collapsed, _effectiveGroupBy == GroupBy.Kind ? items[0].Kind : null,
-                    _effectiveGroupBy == GroupBy.Age ? items[0].EffectiveAgeRating : null));
+                var first = items[0] as WorkRow;
+                rows.Add(new GroupHeaderRow(group.Key, items.Count, collapsed, _effectiveGroupBy == GroupBy.Kind ? first?.Kind : null,
+                    _effectiveGroupBy == GroupBy.Age ? first?.EffectiveAgeRating : null));
                 if (!collapsed)
                     AddCardRows(rows, items, columns, ref budget);
             }
@@ -1054,7 +1066,7 @@ public sealed partial class ShellViewModel : ObservableObject
         MediaShelf.Core.Model.MediaDefinition? media = null;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
             AutoGrouping.Assign(_filtered);
-        else if (IsSectionOnlyGroup(_effectiveGroupBy) && !IsFolderMode)
+        else if (IsSectionOnlyGroup(_effectiveGroupBy))
         {
             // 2026-11-22 日時・年齢区分: 見出しは並べるときに付ける（GroupBySections）
         }
@@ -1072,7 +1084,7 @@ public sealed partial class ShellViewModel : ObservableObject
                     _ => "",
                 };
         }
-        Works = IsFolderMode ? _filtered.ToList() : _effectiveGroupBy switch
+        Works = IsFolderMode && !IsGrouped ? _filtered.ToList() : _effectiveGroupBy switch
         {
             GroupBy.None => _filtered.ToList(),
             GroupBy.Tree when treeFolders => _filtered.ToList(),
@@ -1097,7 +1109,10 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             _openGroup = null;
             // 2026-11-20: エクスプローラーと同じく、昇順ならフォルダーが先、降順ならファイルの後ろ
-            Items = !IsFolderMode ? [.. Works] : SortDescending ? [.. Works, .. _folders] : [.. _folders, .. Works];
+            // 2026-11-23: 見出しで分けるときは、フォルダーはいつもいちばん上の「フォルダー」の見出し
+            foreach (var folder in _folders)
+                folder.GroupLabel = IsFolderSectioned ? FolderGroupLabel : "";
+            Items = !IsFolderMode ? [.. Works] : SortDescending && !IsFolderSectioned ? [.. Works, .. _folders] : [.. _folders, .. Works];
         }
         RaiseGroupState();
     }

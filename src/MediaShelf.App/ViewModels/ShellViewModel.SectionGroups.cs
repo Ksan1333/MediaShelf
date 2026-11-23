@@ -60,6 +60,8 @@ public sealed partial class ShellViewModel
     {
         foreach (var row in Works)
             _toggledGroups.Add(row.GroupLabel);
+        if (IsFolderSectioned && _folders.Count > 0)
+            _toggledGroups.Add(FolderGroupLabel);
         GroupToggleVersion++;
         BuildRows();
     }

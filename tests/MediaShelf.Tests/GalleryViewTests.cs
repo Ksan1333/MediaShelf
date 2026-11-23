@@ -285,6 +285,20 @@ public sealed class GalleryViewTests : IDisposable
         Assert.True(Shell(new ViewSettingsStore(path)).ShowWorkInfoOnOpen);
     }
 
+    /// <summary>2026-11-23 ユーザー指摘「情報を出したのに次回開いたときは消える。開いてるかの値を記憶してほしい」: 「情報」・I で出し入れした状態を覚える。</summary>
+    [Fact]
+    public void WorkInfo_ToggledInTheViewer_IsRemembered()
+    {
+        var path = _temp.Combine("data", "info-toggle.json");
+        var shell = Shell(new ViewSettingsStore(path));
+        Assert.False(shell.ShowWorkInfoOnOpen);
+        shell.ToggleWorkInfoCommand.Execute(null);
+        Assert.True(shell.ShowWorkInfoOnOpen);
+        Assert.True(Shell(new ViewSettingsStore(path)).ShowWorkInfoOnOpen);
+        shell.ToggleWorkInfoCommand.Execute(null);
+        Assert.False(Shell(new ViewSettingsStore(path)).ShowWorkInfoOnOpen);
+    }
+
     [Fact]
     public void Settings_WithoutGroupingVersion_TurnTheOldDefaultNoneIntoAuto_ButKeepAnExplicitChoice()
     {
@@ -624,6 +638,41 @@ public sealed class GalleryViewTests : IDisposable
         Assert.Equal(shell.Works.Select(w => w.Work.SizeBytes).Order(), shell.Works.Select(w => w.Work.SizeBytes));
         Assert.IsType<FolderItem>(shell.Items.First());
         Assert.IsNotType<FolderItem>(shell.Items.Last());
+    }
+
+    /// <summary>
+    /// 2026-11-23 ユーザー指摘「フォルダー画面でグループ化してもグループ化されない」: フォルダー画面も日時・年齢区分の見出しで分ける。
+    /// フォルダーはいちばん上の「フォルダー」の見出し。フォルダーの階層・なしは今までどおり平らに並べる。
+    /// </summary>
+    [Fact]
+    public async Task FolderBrowser_GroupsByDateAndAge()
+    {
+        var shell = Shell();
+        shell.ColumnCount = 4;
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
+        await OpenOnDisk(shell, Path.Combine(RootPath, "10_video")); // ファイルとフォルダーがある
+        Assert.NotEmpty(shell.Items.OfType<FolderItem>());
+        Assert.NotEmpty(shell.Works);
+
+        shell.SetGroupByCommand.Execute(GroupBy.Year);
+        var headers = shell.Rows.OfType<GroupHeaderRow>().ToList();
+        Assert.NotEmpty(headers);
+        Assert.Equal(ShellViewModel.FolderGroupLabel, headers[0].Label);
+        Assert.Equal(shell.Items.OfType<FolderItem>().Count(), headers[0].Count);
+        Assert.True(headers.Count > 1);
+        Assert.All(headers.Skip(1), h => Assert.EndsWith("年", h.Label));
+        Assert.Equal(shell.Works.Count, headers.Skip(1).Sum(h => h.Count));
+        Assert.IsType<FolderItem>(shell.Items.First());
+
+        shell.SetGroupByCommand.Execute(GroupBy.Age);
+        Assert.Contains(shell.Rows.OfType<GroupHeaderRow>(), h => h.Label != ShellViewModel.FolderGroupLabel);
+
+        foreach (var flat in new[] { GroupBy.None, GroupBy.Tree })
+        {
+            shell.SetGroupByCommand.Execute(flat);
+            Assert.Empty(shell.Rows.OfType<GroupHeaderRow>());
+            Assert.All(shell.Items, i => Assert.Equal("", i.GroupLabel));
+        }
     }
 
     [Fact]

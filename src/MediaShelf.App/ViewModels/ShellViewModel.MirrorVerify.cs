@@ -104,7 +104,7 @@ public sealed partial class ShellViewModel
                 return;
             }
             var progress = BackupProgressReporter("中身の照合");
-            var result = await Task.Run(() => _library.RunMirrorVerify(preview, progress, cancel));
+            var result = await Task.Run(() => BackgroundIo.Run(() => _library.RunMirrorVerify(preview, progress, cancel))); // 2026-11-23: ビューア・動画の読み込みを先に通す
             StatusText = VerifyResultText(result, preview);
         }
         finally

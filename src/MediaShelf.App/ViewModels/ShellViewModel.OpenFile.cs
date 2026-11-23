@@ -126,13 +126,22 @@ public partial class ShellViewModel
     /// </summary>
     private async Task OpenWithFolderMediaAsync(string path)
     {
-        var paths = await Task.Run(() => FolderMediaBeside(path));
-        var library = _allWorks.Count == 0 ? [] : LibraryService.FileWorksInFolder(Path.GetDirectoryName(path)!, _allWorks, _roots);
-        var rows = paths.Select(p => library.TryGetValue(p, out var work) ? RowFor(work) : LooseRow(p, isFolder: false, LooseKindOf(p))).ToList();
+        // 2026-11-23 フリーズ対策（crash.log の「画面の停止の場所」: 完全バックアップ中に動画を開いて 24〜31 秒止まった。LooseRow の FileInfo.Exists）:
+        // ライブラリの外のファイルの行（大きさ・日時をディスクに聞く）は裏で作る。HDD が混んでいても画面は止めない
+        var (allWorks, roots) = (_allWorks, _roots);
+        var (paths, loose) = await Task.Run(() =>
+        {
+            var paths = FolderMediaBeside(path);
+            var library = allWorks.Count == 0 ? [] : LibraryService.FileWorksInFolder(Path.GetDirectoryName(path)!, allWorks, roots);
+            var loose = paths.Append(path).Distinct(StringComparer.OrdinalIgnoreCase).Where(p => !library.ContainsKey(p))
+                .ToDictionary(p => p, p => LooseRow(p, isFolder: false, LooseKindOf(p)), StringComparer.OrdinalIgnoreCase);
+            return (paths.Select(p => (p, library.GetValueOrDefault(p))).ToList(), loose);
+        });
+        var rows = paths.Select(p => p.Item2 is { } work ? RowFor(work) : loose[p.p]).ToList();
         var opened = rows.Find(r => string.Equals(FullPathOf(r), path, StringComparison.OrdinalIgnoreCase));
         if (opened is null)
         {
-            opened = LooseRow(path, isFolder: false, LooseKindOf(path));
+            opened = loose.GetValueOrDefault(path) ?? LooseRow(path, isFolder: false, LooseKindOf(path));
             rows.Insert(0, opened);
         }
         if (Works.Contains(opened))
@@ -274,8 +283,12 @@ public partial class ShellViewModel
         if (category == FileCategory.Image)
         {
             // 同じ投稿の画像（なければ同じフォルダーの画像）を名前順に並べ、開いた画像から前後へ送れるようにして左の一覧にも出す
-            var (paths, label) = await Task.Run(() => ImagesBeside(path));
-            var post = paths.Select(p => LooseRow(p, isFolder: false, MediaKind.Image)).ToList();
+            // 2026-11-23 フリーズ対策: 行（ファイルの大きさ・日時をディスクに聞く）も裏で作る
+            var (post, label) = await Task.Run(() =>
+            {
+                var (paths, label) = ImagesBeside(path);
+                return (paths.Select(p => LooseRow(p, isFolder: false, MediaKind.Image)).ToList(), label);
+            });
             var opened = post.Find(r => string.Equals(r.Work.SourcePath, path, StringComparison.OrdinalIgnoreCase)) ?? post[0];
             OpenImages(opened, post, label);
             StatusText += "・ライブラリの外のファイル";

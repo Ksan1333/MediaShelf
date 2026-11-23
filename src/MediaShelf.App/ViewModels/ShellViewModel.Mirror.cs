@@ -278,7 +278,7 @@ public sealed partial class ShellViewModel
                     break;
                 }
                 var progress = Offset(reporter, doneFiles, doneBytes, totalFiles, totalBytes);
-                var result = await Task.Run(() => _library.RunMirrorGroup(group, progress, cancel));
+                var result = await Task.Run(() => BackgroundIo.Run(() => _library.RunMirrorGroup(group, progress, cancel))); // 2026-11-23: ビューア・動画の読み込みを先に通す
                 doneFiles += group.Files;
                 doneBytes += group.Bytes;
                 copied += result.Copied;

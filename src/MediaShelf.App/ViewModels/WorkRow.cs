@@ -34,6 +34,9 @@ public abstract partial class GalleryItem : ObservableObject
     public virtual string ColorLabelText => "";
     public virtual string TagsText => "";
 
+    /// <summary>リスト表示のグループ見出し（グループ化していなければ空）。フォルダー画面の日時・年齢区分では、フォルダーは「フォルダー」の見出し。</summary>
+    public string GroupLabel { get; set; } = "";
+
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
 
@@ -419,9 +422,6 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
             ? RootName + " › " + parent.Replace(@"\", " › ")
             : RootName;
     private string? _locationLabel;
-
-    /// <summary>リスト表示のグループ見出し（グループ化していなければ空）。</summary>
-    public string GroupLabel { get; set; } = "";
 
     /// <summary>
     /// v0.60.0: 要確認の作品で、なぜ確認が要るか（カードの 3 行目）。要確認でなければ空。

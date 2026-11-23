@@ -852,9 +852,14 @@ public sealed class ReaderTests : IDisposable
         await viewer.LoadTask;
         Assert.Contains(shell.PartInfoRows, r => r.Value == "002.png");
 
-        // v0.68.0: 開いている間の出し入れは、その場だけ（設定は変えない）。次に開くと、また設定どおりしまっている
+        // 2026-11-23 ユーザー指摘「情報を出したのに次回開いたときは消える」: 開いている間の出し入れも覚え、次に開くと出したまま
         shell.CloseViewerCommand.Execute(null);
         Assert.False(shell.IsWorkInfoVisible); // 見ている作品がなければ出さない
+        Assert.True(shell.ShowWorkInfoOnOpen);
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のまんが 第1巻"));
+        Assert.True(shell.IsWorkInfoVisible);
+        shell.ToggleWorkInfoCommand.Execute(null); // しまうと、次に開いたときもしまっている
+        shell.CloseViewerCommand.Execute(null);
         Assert.False(shell.ShowWorkInfoOnOpen);
         await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のまんが 第1巻"));
         Assert.False(shell.IsWorkInfoVisible);
@@ -869,13 +874,13 @@ public sealed class ReaderTests : IDisposable
         await again.WhenWorkInfoLoaded();
         Assert.True(again.IsWorkInfoVisible);
         Assert.NotEmpty(again.WorkInfoRows);
-        again.ToggleWorkInfoCommand.Execute(null); // その場でしまえる
+        again.ToggleWorkInfoCommand.Execute(null); // その場でしまえる（しまったことも覚える）
         Assert.False(again.IsWorkInfoVisible);
         Assert.Empty(again.WorkInfoRows);
-        Assert.True(again.ShowWorkInfoOnOpen);
+        Assert.False(again.ShowWorkInfoOnOpen);
         again.CloseViewerCommand.Execute(null);
         await again.OpenCommand.ExecuteAsync(Row(again, "架空のまんが 第2巻"));
-        Assert.True(again.IsWorkInfoVisible); // 開き直すと、また出す
+        Assert.False(again.IsWorkInfoVisible); // 開き直しても、しまったまま
     }
 
     /// <summary>

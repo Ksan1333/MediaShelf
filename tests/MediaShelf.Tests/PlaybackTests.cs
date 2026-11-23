@@ -355,6 +355,28 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal("0:07 / 1:00", player.TimeText);
     }
 
+    /// <summary>
+    /// 2026-11-23 ユーザー指摘「動画ビュワーで毎回音量をセットしても勝手に変わる」: 開いたときの値をプレイヤーへ送り返さず、音量の設定も書き換えない
+    /// （前は mpv から音量が届く前の 100 を読んで、設定を 100 に戻していた）。
+    /// </summary>
+    [Fact]
+    public void Player_InitialVolume_IsNotReported()
+    {
+        var fake = new FakePlayer { Volume = 100 };
+        double? saved = null;
+        using var player = new PlayerViewModel(fake, "作品", Tracks(1), isVideo: false);
+        player.VolumeChanged += v => saved = v;
+        Assert.Null(saved);
+        Assert.Equal(100, player.Volume);
+    }
+
+    [Fact]
+    public void Mpv_Volume_IsTheGivenValue_BeforeEvents()
+    {
+        using var player = MpvPlayer.Create(Headless(volume: 35));
+        Assert.Equal(35, player.Volume);
+    }
+
     [Fact]
     public void Player_VolumeAndSpeed_GoToThePlayer()
     {

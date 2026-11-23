@@ -3396,7 +3396,7 @@
                                       Content="作品を単クリックしたら、作品の上に小さいビューアを出す（切のときは選ぶだけ。ダブルクリックで開く）" />
                             <!-- v0.68.0: 開いたときに情報の欄を出すか（2026-11-05 ユーザー希望） -->
                             <CheckBox IsChecked="{Binding ShowWorkInfoOnOpen}" Margin="0,8,0,0"
-                                      Content="ビューア・動画を開いたら、右に情報の欄を出す（開いている間は「情報」・I で出し入れ）" />
+                                      Content="ビューア・動画を開いたら、右に情報の欄を出す（開いている間に「情報」・I で出し入れすると、その状態を覚える）" />
                         </StackPanel>
                     </Border>
 
@@ -3645,6 +3645,17 @@
                                                 <Setter TargetName="TagGlyph" Property="Visibility" Value="Collapsed" />
                                                 <Setter TargetName="TagPhoto" Property="Visibility" Value="Visible" />
                                             </DataTrigger>
+                                            <!-- 2026-11-23 ユーザー指摘「タグ別で見た時にサムネがぼかされる（設定に準拠してほしい）」: 表紙の作品をぼかす設定のときだけぼかす（前はいつもぼかしていた） -->
+                                            <DataTrigger Binding="{Binding Cover.IsBlurred}" Value="False">
+                                                <Setter TargetName="TagPhoto" Property="Effect" Value="{x:Null}" />
+                                            </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsMouseOver, ElementName=TagCard}" Value="True" />
+                                                    <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter TargetName="TagPhoto" Property="Effect" Value="{x:Null}" />
+                                            </MultiDataTrigger>
                                             <Trigger SourceName="TagCard" Property="IsMouseOver" Value="True">
                                                 <Setter TargetName="TagCard" Property="Background" Value="{StaticResource SurfaceBrush}" />
                                             </Trigger>
@@ -3736,6 +3747,17 @@
                                             <Setter TargetName="AuthorGlyph" Property="Visibility" Value="Collapsed" />
                                             <Setter TargetName="AuthorPhoto" Property="Visibility" Value="Visible" />
                                         </DataTrigger>
+                                        <!-- 2026-11-23 ユーザー指摘「タグ別で見た時にサムネがぼかされる（設定に準拠してほしい）」: 表紙の作品をぼかす設定のときだけぼかす（前はいつもぼかしていた） -->
+                                        <DataTrigger Binding="{Binding Cover.IsBlurred}" Value="False">
+                                            <Setter TargetName="AuthorPhoto" Property="Effect" Value="{x:Null}" />
+                                        </DataTrigger>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsMouseOver, ElementName=AuthorCard}" Value="True" />
+                                                <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter TargetName="AuthorPhoto" Property="Effect" Value="{x:Null}" />
+                                        </MultiDataTrigger>
                                         <Trigger SourceName="AuthorCard" Property="IsMouseOver" Value="True">
                                             <Setter TargetName="AuthorCard" Property="Background" Value="{StaticResource SurfaceBrush}" />
                                         </Trigger>

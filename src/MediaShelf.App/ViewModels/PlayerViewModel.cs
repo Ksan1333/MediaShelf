@@ -57,8 +57,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         AudioTracks = [];
         SubtitleTracks = [];
         Chapters = [];
+        // 2026-11-23: 最初の値はプレイヤーから写すだけ（プレイヤーへ送り返さず、音量の設定も書き換えない）
+        _syncing = true;
         Volume = player.Volume;
         Speed = player.Speed;
+        _syncing = false;
         player.StateChanged += OnStateChanged;
         player.FileLoaded += () => Post(OnLoaded);
         player.Ended += end => Post(() => OnEnded(end));

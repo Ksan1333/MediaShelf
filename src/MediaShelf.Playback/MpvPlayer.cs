@@ -96,7 +96,9 @@ public sealed class MpvPlayer : IMediaPlayer
             LibMpv.mpv_terminate_destroy(handle);
             throw;
         }
-        return new MpvPlayer(handle);
+        // 2026-11-23 ユーザー指摘「動画ビュワーで毎回音量をセットしても勝手に変わる」: mpv から音量・速さが届く前でも、渡した値を今の値にする
+        // （前は 100 のままで、プレイヤーの画面がそれを読んで 100 に戻し、設定にも 100 を書いていた）
+        return new MpvPlayer(handle) { Volume = Math.Clamp(options.Volume, 0, 100), Speed = options.Speed };
     }
 
     private static IEnumerable<(string Name, string Value)> OptionsFor(PlayerOptions options)
