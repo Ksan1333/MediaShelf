@@ -187,7 +187,7 @@ public sealed partial class ShellViewModel
     private void StartPlayerCore(WorkRow row, IMediaPlayer media, IReadOnlyList<PlaylistItem> items, int index, double start, bool isVideo, Func<int, int?> resumeIndex)
     {
         var work = row.Work;
-        var player = new PlayerViewModel(media, row.Title, items, isVideo, index, start) { Work = row, AutoNextWork = AutoNextWork };
+        var player = new PlayerViewModel(media, row.DisplayName, items, isVideo, index, start) { Work = row, AutoNextWork = AutoNextWork };
         player.PlaylistFinished += () =>
         {
             if (AutoNextWork)

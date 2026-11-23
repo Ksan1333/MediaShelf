@@ -32,7 +32,7 @@ public sealed partial class ShellViewModel
             return;
         var request = ++_hoverOpen;
         var row = RowFor(work);
-        var title = row.Title;
+        var title = row.DisplayName;
         var detail = string.Join(" · ", new[] { row.KindLabel, row.SizeText }.Where(s => s.Length > 0));
         // マウスを乗せて外す設定なら、乗せて見るものなのでぼかさない
         var blur = row.IsBlurred && !RevealOnHover ? row.BlurRadius : 0;

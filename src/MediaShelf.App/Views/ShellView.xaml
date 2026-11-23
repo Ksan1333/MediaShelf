@@ -1144,9 +1144,9 @@
                         </Grid>
                         <!-- ファイル名の欄（小さめ・1 行。大きさはカードの大中小に合わせる） -->
                         <StackPanel Margin="4,6,4,6">
-                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
+                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
                                        FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}"
-                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
                             <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                        FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
                             <!-- v0.60.0: ホームの「続きから」で、どこまで進んだか -->
@@ -1960,7 +1960,7 @@
                         </ListBox.GroupStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:WorkRow}">
-                                <DockPanel ToolTip="{Binding Title}">
+                                <DockPanel ToolTip="{Binding DisplayName}">
                                     <Grid DockPanel.Dock="Left" Width="40" Height="40" ClipToBounds="True">
                                         <Border CornerRadius="6" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
                                             <TextBlock FontFamily="{StaticResource IconFont}" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -2019,7 +2019,7 @@
                                         </Border>
                                     </Grid>
                                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Title}" FontSize="13" TextTrimming="CharacterEllipsis">
+                                        <TextBlock Text="{Binding DisplayName}" FontSize="13" TextTrimming="CharacterEllipsis">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
                                                     <Style.Triggers>
@@ -2768,7 +2768,7 @@
                                         <TextBlock Text="{Binding KindLabel}" FontSize="11" FontWeight="Medium" Foreground="White" />
                                     </Border>
                                 </Grid>
-                                <TextBlock Margin="0,14,0,0" Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Margin="0,14,0,0" Text="{Binding DisplayName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock Margin="0,6,0,0" Text="{Binding LocationLabel}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
                                 <Grid Margin="0,12,0,0">
                                     <Grid.ColumnDefinitions>
@@ -2854,7 +2854,7 @@
                                             </Image.Style>
                                         </Image>
                                     </Grid>
-                                    <TextBlock Margin="0,12,0,0" Text="{Binding DetailsWork.Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Margin="0,12,0,0" Text="{Binding DetailsWork.DisplayName}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <StackPanel Orientation="Horizontal" Margin="0,6,0,10">
                                         <TextBlock Text="{Binding DetailsWork.RatingText}" Foreground="{StaticResource FavoriteBrush}" Margin="0,0,8,0"
                                                    Style="{StaticResource CollapseWhenEmpty}" />
@@ -2967,7 +2967,7 @@
                                 <GridViewColumn Header="評価" Width="96" DisplayMemberBinding="{Binding RatingText}" />
                                 <GridViewColumn Header="ラベル" Width="52" DisplayMemberBinding="{Binding ColorLabelText}" />
                                 <GridViewColumn Header="種類" Width="84" DisplayMemberBinding="{Binding KindLabel}" />
-                                <GridViewColumn x:Name="TitleColumn" Header="タイトル" Width="220" DisplayMemberBinding="{Binding Title}" />
+                                <GridViewColumn x:Name="TitleColumn" Header="タイトル" Width="220" DisplayMemberBinding="{Binding DisplayName}" />
                                 <GridViewColumn Header="作者" Width="120" DisplayMemberBinding="{Binding Author}" />
                                 <GridViewColumn x:Name="TagsColumn" Header="タグ" Width="130" DisplayMemberBinding="{Binding TagsText}" />
                                 <GridViewColumn Header="日付" Width="90" DisplayMemberBinding="{Binding DateText}" />
@@ -3047,7 +3047,7 @@
                                 </Grid>
                                 <!-- 題・日付・ファイルの一覧（2026-11-11 ユーザー希望「もっと薄く」: ファイルは 1 行だけ、はみ出す分は切る） -->
                                 <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
                                     <TextBlock Margin="0,1,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding PostInfoText}" TextTrimming="CharacterEllipsis" />
                                     <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding PostFileChips}" Focusable="False" ClipToBounds="True">
                                         <ItemsControl.ItemsPanel>

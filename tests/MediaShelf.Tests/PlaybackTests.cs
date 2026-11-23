@@ -1038,7 +1038,7 @@ public sealed class PlaybackTests : IDisposable
         first.NextWorkCommand.Execute(null);
         await WaitUntil(() => !ReferenceEquals(shell.Player, first), "次の話");
 
-        Assert.Equal(Row(shell, "架空アニメ - 02").Title, shell.Player!.Title);
+        Assert.Equal("架空アニメ - 02.mkv", shell.Player!.Title);
         shell.ClosePlayerCommand.Execute(null);
     }
 

@@ -322,7 +322,7 @@ public sealed partial class ShellViewModel
         DisposeViewer();
         (_viewerList, _viewerListLabel) = (list, label);
         var start = Math.Clamp(progress?.Page ?? 0, 0, source.Pages.Count - 1);
-        var viewer = new ViewerViewModel(row.Title, source, isBook: true, _readerOptions, start);
+        var viewer = new ViewerViewModel(row.DisplayName, source, isBook: true, _readerOptions, start);
         viewer.PageChanged += page => SaveProgress(work, page);
         viewer.LoadBookmarks(bookmarks);
         viewer.BookmarkChanged += (page, on) => SaveBookmark(work, page, on);
@@ -364,7 +364,7 @@ public sealed partial class ShellViewModel
             index = 0;
         }
         var paths = rows.Select(r => ImagePathOf(r)!).ToList();
-        var viewer = new ViewerViewModel(row.Title, new FilePageSource(paths, rows.Select(r => r.Title).ToList()), isBook: false, _readerOptions, index);
+        var viewer = new ViewerViewModel(row.DisplayName, new FilePageSource(paths, rows.Select(r => r.DisplayName).ToList()), isBook: false, _readerOptions, index);
         viewer.PageChanged += page =>
         {
             if (page < _viewerImages.Count)

@@ -175,7 +175,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     public WorkRow Work { get; }
 
-    public string Title => Work.Title;
+    public string Title => Work.DisplayName; // 2026-11-23: ファイル名そのもの（拡張子つき）
 
     // ---- 再生の画面（2026-11-12 ユーザー希望「音声はDlsiteみたいなUIで再生したい」）----
     // 左に大きなジャケット・作品名・作者・再生の操作、右に曲の木。この作品を再生中なら、左に再生の操作を出す（NowPlaying）。

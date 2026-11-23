@@ -28,7 +28,7 @@
             </DockPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Padding="16,4,16,16">
                 <StackPanel>
-                    <TextBlock Text="{Binding ActionWork.Title}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" />
+                    <TextBlock Text="{Binding ActionWork.DisplayName}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" />
                     <ItemsControl ItemsSource="{Binding WorkInfoRows}" ItemTemplate="{StaticResource InfoRowTemplate}" Focusable="False" />
                     <StackPanel Visibility="{Binding HasWorkInfoTags, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="タグ（押すと、そのタグの作品を一覧に出す）" FontSize="12" Foreground="{StaticResource MutedBrush}" />

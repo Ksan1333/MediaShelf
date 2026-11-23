@@ -13,6 +13,12 @@ namespace MediaShelf.App.ViewModels;
 public abstract partial class GalleryItem : ObservableObject
 {
     public abstract string Title { get; }
+
+    /// <summary>
+    /// ギャラリー・ビュワーに出す名前（2026-11-23 ユーザー希望「ファイル名を勝手にいじるのやめてほしい。拡張子は常につけて」）。
+    /// 作品は、名前の読み取りで頭の日付・作者などを除いた Title ではなく、ファイル・フォルダーの名前そのもの（拡張子つき）。
+    /// </summary>
+    public virtual string DisplayName => Title;
     public abstract string KindLabel { get; }
     public virtual string Author => "";
     public virtual string DateText => "";
@@ -260,6 +266,11 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     internal void SetTreePlace(object key, (string Folder, string Base) place) => _treePlace = (key, place.Folder, place.Base);
 
     public override string Title => Work.Title;
+
+    /// <summary>ファイル・フォルダーの名前そのもの（拡張子つき。名前が取れなければ Title）。</summary>
+    public override string DisplayName => _displayName ??= Path.GetFileName(Work.SourcePath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is { Length: > 0 } name ? name : Title;
+
+    private string? _displayName;
 
     private string? _seriesKey;
     private string? _groupFolder;

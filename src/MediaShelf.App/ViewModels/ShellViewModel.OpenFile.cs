@@ -477,7 +477,7 @@ public partial class ShellViewModel
             StopPlayer();
         DisposeViewer();
         (_viewerList, _viewerListLabel) = kept;
-        var viewer = new ViewerViewModel(row.Title, source, isBook: true, _readerOptions, 0);
+        var viewer = new ViewerViewModel(row.DisplayName, source, isBook: true, _readerOptions, 0);
         viewer.OptionsChanged += options =>
         {
             _readerOptions = options;

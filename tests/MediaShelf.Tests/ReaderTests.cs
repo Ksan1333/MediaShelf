@@ -1094,7 +1094,7 @@ public sealed class ReaderTests : IDisposable
         await viewer.LoadTask;
         Assert.NotNull(Assert.Single(viewer.DisplayedPages).Image);
         viewer.Next();
-        Assert.Equal(listed[1].Title, viewer.Title);
+        Assert.Equal(listed[1].DisplayName, viewer.Title);
         shell.CloseViewerCommand.Execute(null);
         Assert.Same(listed[1], shell.SelectedItem); // 最後に見ていた画像を選ぶ
     }
@@ -1363,9 +1363,9 @@ public sealed class ReaderTests : IDisposable
                 return bounds.Top >= 0 && bounds.Bottom <= scroller.ViewportHeight;
             });
             list.SelectedItem = target;
-            for (var i = 0; i < 100 && shell.Viewer?.Title != target.Title; i++)
+            for (var i = 0; i < 100 && shell.Viewer?.Title != target.DisplayName; i++)
                 await Task.Delay(20);
-            Assert.Equal(target.Title, shell.Viewer?.Title);
+            Assert.Equal(target.DisplayName, shell.Viewer?.Title);
             await Settle(view);
 
             Assert.Equal(before, scroller.VerticalOffset, 1);
