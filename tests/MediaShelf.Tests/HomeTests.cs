@@ -172,8 +172,11 @@ public sealed class HomeTests : IDisposable
 
         // 全体を読み直すと作品の行は新しくなる（段も新しく）。続く使った記録の読み直しでは、もう作り直さない
         await shell.ReloadAsync();
+        await shell.WhenHomeLoaded(); // 2026-11-23: 段は裏で選んでから作る
         var reloaded = shell.HomeSections;
         Assert.NotSame(sections, reloaded);
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
+        shell.ShowHome();
         await shell.WhenHomeLoaded();
         Assert.Same(reloaded, shell.HomeSections);
 

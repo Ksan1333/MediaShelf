@@ -63,6 +63,7 @@ public sealed partial class ShellViewModel
     public async Task WhenHomeLoaded()
     {
         await _homeTask;
+        await _homeBuildTask;
         await _homeStatsTask;
     }
 
@@ -94,11 +95,25 @@ public sealed partial class ShellViewModel
                 return;
             _activity = activity;
             if (IsHomePage)
-                BuildHome();
+                await BuildHomeAsync();
         }
     }
 
-    private bool IsInShownMedia(WorkSummary work) => _matchers.Count == 0 || _matchers.Any(m => !m.Media.Hidden && m.Contains(work));
+    private bool IsInShownMedia(WorkSummary work) => IsInShownMedia(_matchers, work);
+
+    private static bool IsInShownMedia(IReadOnlyList<MediaMatcher> matchers, WorkSummary work) =>
+        matchers.Count == 0 || matchers.Any(m => !m.Media.Hidden && m.Contains(work));
+
+    /// <summary>ホームの段を作っている裏の処理（テストは WhenHomeLoaded で待つ）。</summary>
+    private Task _homeBuildTask = Task.CompletedTask;
+
+    private int _homeBuild;
+
+    /// <summary>ホームの段に出す作品（裏で選んだもの）。</summary>
+    private sealed record HomePicks(List<WorkSummary> Favorites, int FavoriteCount, List<(WorkActivity Activity, WorkSummary Work)> Resume, List<WorkSummary> Recent);
+
+    /// <summary>ホームの段を作り直す（作品を選ぶのは裏で。終わるのを待たない）。</summary>
+    private void BuildHome() => _ = BuildHomeAsync();
 
     /// <summary>
     /// ホームの段を作る。段に出した作品を一覧（Works・Items）にも入れ、選ぶ・右クリック・開くを一覧と同じにする。
@@ -106,56 +121,87 @@ public sealed partial class ShellViewModel
     /// 前は作るたびに段を新しくしていて、カード（36 枚）を全部作り直すのに 0.2 秒ほど画面が止まっていた。ライブラリを読み直すと 2 回作っていた
     /// （一覧の作り直しと、使った記録の読み直し）うえ、ほかの画面からホームへ戻るたびにも作り直していた。
     /// 全作品（28 万件）の索引も作るたびに作っていたので、一覧を 1 回だけ見て、使った記録の作品とお気に入りを拾う。
+    /// 2026-11-23 ユーザー希望「ホーム画面の読み込み処理を裏側でやるようにして画面側でやらないようにして」: 全作品を見てお気に入り・続きから・最近使ったの作品を
+    /// 選ぶのは裏のスレッドで行い、画面のスレッドでは選んだ作品（各段 HomeLimit 件まで）の行を作って並べるだけにする。
+    /// 続けて呼ばれたら、最後の分だけを出す。
     /// </summary>
-    private void BuildHome()
+    private Task BuildHomeAsync()
     {
-        var activityIndex = new Dictionary<string, int>(_activity.Count, StringComparer.Ordinal);
-        for (var i = 0; i < _activity.Count; i++)
-            activityIndex.TryAdd(_activity[i].WorkId, i);
-        var usedWorks = new WorkSummary?[_activity.Count];
+        var build = ++_homeBuild;
+        _homeBuildTask = Run();
+        return _homeBuildTask;
+
+        async Task Run()
+        {
+            var works = _allWorks;
+            var activity = _activity;
+            var matchers = _matchers;
+            var picks = await Task.Run(() => PickHome(works, activity, matchers));
+            if (build != _homeBuild || !IsHomePage)
+                return;
+            ApplyHome(picks);
+        }
+    }
+
+    /// <summary>裏で: 全作品を 1 回だけ見て、使った記録の作品とお気に入りを拾い、段ごとに出す作品を選ぶ。</summary>
+    private static HomePicks PickHome(IReadOnlyList<WorkSummary> allWorks, IReadOnlyList<WorkActivity> activity, IReadOnlyList<MediaMatcher> matchers)
+    {
+        var activityIndex = new Dictionary<string, int>(activity.Count, StringComparer.Ordinal);
+        for (var i = 0; i < activity.Count; i++)
+            activityIndex.TryAdd(activity[i].WorkId, i);
+        var usedWorks = new WorkSummary?[activity.Count];
         // v1.14.1: お気に入りを先に見る（全作品をメディアに当てはめると 24 万件で時間がかかる）
         var favorites = new List<WorkSummary>();
-        foreach (var work in _allWorks)
+        foreach (var work in allWorks)
         {
             if (activityIndex.TryGetValue(work.Id, out var at))
                 usedWorks[at] = work;
-            if (work.IsFavorite && work.Availability != Availability.Missing && IsInShownMedia(work))
+            if (work.IsFavorite && work.Availability != Availability.Missing && IsInShownMedia(matchers, work))
                 favorites.Add(work);
         }
-        var used = _activity
-            .Select((a, i) => (Activity: a, Work: usedWorks[i]))
-            .Where(p => p.Work is not null && IsInShownMedia(p.Work))
+        var used = activity
+            .Select((a, i) => (Activity: a, Work: usedWorks[i]!))
+            .Where(p => p.Work is not null && IsInShownMedia(matchers, p.Work))
             .ToList();
         // 続きから: 途中まで見た動画・音声・本（1 枚の画像・ゲームは「最近使った」だけ）
-        var resumePairs = used
-            .Where(p => p.Activity.IsInProgress && p.Work!.Kind != MediaKind.Game && !IsImageFile(p.Work))
+        var resume = used
+            .Where(p => p.Activity.IsInProgress && p.Work.Kind != MediaKind.Game && !IsImageFile(p.Work))
             .Take(HomeLimit)
             .ToList();
+        var resumeIds = resume.Select(p => p.Work.Id).ToHashSet(StringComparer.Ordinal);
+        var recent = used
+            .Where(p => !resumeIds.Contains(p.Work.Id))
+            .Take(HomeLimit)
+            .Select(p => p.Work)
+            .ToList();
+        var favoriteTop = favorites
+            .Order(WorkOrdering.Comparer) // 2026-11-20: 一覧の名前順と同じ（エクスプローラーと同じ）
+            .Take(HomeLimit)
+            .ToList();
+        return new(favoriteTop, favorites.Count, resume, recent);
+    }
+
+    /// <summary>画面のスレッドで: 選んだ作品の行を作り、段と一覧を差し替える（中身が同じなら差し替えない）。</summary>
+    private void ApplyHome(HomePicks picks)
+    {
         // v0.60.0: 続きからのカードに、どこまで進んだかを出す（前に出した作品の分は消す）
-        var resume = resumePairs.Select(p => RowFor(p.Work!)).ToList();
+        var resume = picks.Resume.Select(p => RowFor(p.Work)).ToList();
         foreach (var row in _resumeRows)
         {
             if (!resume.Contains(row))
                 row.ResumeText = "";
         }
         for (var i = 0; i < resume.Count; i++)
-            resume[i].ResumeText = WorkRow.FormatResume(resumePairs[i].Work!.Kind, resumePairs[i].Activity.Page, resumePairs[i].Activity.PositionMs);
+            resume[i].ResumeText = WorkRow.FormatResume(picks.Resume[i].Work.Kind, picks.Resume[i].Activity.Page, picks.Resume[i].Activity.PositionMs);
         _resumeRows = resume;
-        var recentUsed = used
-            .Where(p => !resume.Any(r => r.Work.Id == p.Work!.Id))
-            .Take(HomeLimit)
-            .Select(p => RowFor(p.Work!))
-            .ToList();
-        var favoriteRows = favorites
-            .Order(WorkOrdering.Comparer) // 2026-11-20: 一覧の名前順と同じ（エクスプローラーと同じ）
-            .Take(HomeLimit)
-            .Select(RowFor)
-            .ToList();
+        var recentUsed = picks.Recent.Select(RowFor).ToList();
+        var favoriteRows = picks.Favorites.Select(RowFor).ToList();
+        var favoriteCount = picks.FavoriteCount;
 
         HomeSection[] sections =
         [
             new("お気に入り", "", "作品を右クリック →「お気に入りに追加」で、ここに出ます。", favoriteRows,
-                favorites.Count > HomeLimit ? $"すべて見る（{favorites.Count:N0} 件）" : "すべて見る", "favorites"),
+                favoriteCount > HomeLimit ? $"すべて見る（{favoriteCount:N0} 件）" : "すべて見る", "favorites"),
             new("続きから", "", "途中まで観た・聴いた・読んだ作品がここに出ます。", resume),
             new("最近使った", "", "開いた作品・起動したゲームがここに出ます。", recentUsed),
         ];
