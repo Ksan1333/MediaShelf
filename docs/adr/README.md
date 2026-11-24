@@ -11,4 +11,4 @@
 | [0005](0005-flash-ruffle.md) | Flash（SWF）のゲームは同梱の Ruffle で起動する | 採用（nightly-2026-10-15 を固定） |
 | [0006](0006-skiasharp-animated-webp.md) | 動く WebP の読み込みに SkiaSharp を使う | 採用（4.153.1） |
 | [0007](0007-onnxruntime-wd-tagger.md) | AI の画像タグに WD タガー v3 を ONNX Runtime で動かす | 採用（1.31.0・モデルの版を固定） |
-| [0008](0008-similar-images-mediapipe-embedder-onnx.md) | 似ている画像に MediaShelf Pocket と同じ画像のベクトル（MediaPipe の mobilenet_v3_small）を ONNX にして使い、アプリに入れて配る | 採用 |
+| [0008](0008-similar-images-mediapipe-embedder-onnx.md) | 似ている画像に MediaShelf Pocket と同じ画像のベクトル（MediaPipe の mobilenet_v3_small）を ONNX にして使い、アプリに入れて配る | 採用（v2.16.0・モデルを同梱） |
