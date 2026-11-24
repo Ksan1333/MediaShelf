@@ -907,9 +907,22 @@ public partial class ShellView : UserControl
             return;
         if (sender is FrameworkElement { DataContext: ViewModels.DuplicateFileRow row } && DataContext is ShellViewModel shell)
         {
-            shell.ClickDuplicateRow(row);
+            // 2026-11-24: 似ている画像のカードの絵を押したら開いて確かめる（選びは変えない）
+            if (e.OriginalSource is DependencyObject hit && IsInsideNamed(hit, "SimilarThumb", (DependencyObject)sender))
+                shell.OpenDuplicateFileCommand.Execute(row);
+            else
+                shell.ClickDuplicateRow(row);
             e.Handled = true;
         }
+    }
+
+    /// <summary>node から stop までの間に、名前が name の要素があるか。</summary>
+    private static bool IsInsideNamed(DependencyObject? node, string name, DependencyObject stop)
+    {
+        for (; node is not null && node != stop; node = node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
+            if (node is FrameworkElement { Name: var n } && n == name)
+                return true;
+        return false;
     }
 
     private static T? FindAncestor<T>(DependencyObject? node) where T : DependencyObject

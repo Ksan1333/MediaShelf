@@ -22,6 +22,9 @@
   <ItemGroup>
     <!-- 第三者ソフトウェアの表示。単一ファイルにまとめず exe の隣に置く -->
     <None Include="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- 似ている画像のモデル（2026-11-24。MediaShelf Pocket と同じ MediaPipe の mobilenet_v3_small を ONNX に変換したもの。ADR 0008） -->
+    <None Include="AiTagging\Models\image_embedder.onnx" Link="models\image_embedder.onnx"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <PropertyGroup>

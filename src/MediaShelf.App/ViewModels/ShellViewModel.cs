@@ -198,6 +198,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _recentDestinations = [.. view.RecentDestinations ?? []];
         _duplicateFolders.AddRange(view.DuplicateFolders ?? []); // v1.12.0: 重複を探すフォルダー
         LoadDuplicateRules(view.DuplicateRulesOff); // 2026-11-20 重複画面の段階②: 自動で選ぶの外した規則
+        FindSimilarImages = view.DuplicateSimilarImages; // 2026-11-24: 似ている画像も探すか
         LoadDuplicateKeepFolders(view.DuplicateKeepFolders); // 同じ日の段階③: 残す側のフォルダー（探すフォルダーを読んだあと）
         LoadDuplicateExcludedFolders(view.DuplicateExcludedFolders); // 2026-11-21: 重複を探さないフォルダー（探すフォルダーを読んだあと）
         LoadIgnoredDuplicates(view.IgnoredDuplicates); // 同じ日: 無視した重複の組
@@ -481,6 +482,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,
             SidebarCollapsed: IsSidebarCollapsed,
             DuplicateRulesOff: DuplicateRulesOff(),
+            DuplicateSimilarImages: FindSimilarImages,
             DuplicateKeepFolders: _duplicateKeepFolders.Count > 0 ? [.. _duplicateKeepFolders] : null,
             DuplicateExcludedFolders: _duplicateExcludedFolders.Count > 0 ? [.. _duplicateExcludedFolders] : null,
             IgnoredDuplicates: IgnoredDuplicatesState(),

@@ -205,6 +205,12 @@ public sealed record MirrorFileHistory(uint VolumeSerial, IReadOnlyList<MirrorFi
 public sealed record StoredContentHash(string Key, long Size, string ModifiedAt, string? Quick, string? Full);
 
 /// <summary>
+/// 重複を探すときに作った画像のベクトル（2026-11-24。Schema v39）。Key はパスを大文字にしたもの、Size・ModifiedAt は作ったときのファイル
+/// （content_hashes と同じ文字列）、Model は作ったモデル、Width・Height は画像のピクセル、Vector は長さ 1 にそろえたベクトル。
+/// </summary>
+public sealed record StoredImageVector(string Key, long Size, string ModifiedAt, string Model, int Width, int Height, float[] Vector);
+
+/// <summary>
 /// 中身の照合の記録。AtUtc・State・Detail は最後に止めた・終えたときのもの（State は BackupRun と同じ。partial は照合していないものがある）。
 /// Cursor があれば途中で、次はそのパスの次から行う（"" は始めたばかり）。
 /// </summary>

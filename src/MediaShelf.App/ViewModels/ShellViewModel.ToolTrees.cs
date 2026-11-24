@@ -142,13 +142,18 @@ public sealed partial class ShellViewModel
                 toolTip: "すべての種類の重複") { IsExpanded = true, Glyph = "" };
             if (HasDuplicateResult)
             {
-                foreach (var option in DuplicateKindOptions.Where(o => o.Label != "すべて"))
+                foreach (var option in DuplicateKindOptions.Where(o => o.Label is not ("すべて" or SimilarKind)))
                     hub.Children.Add(new SideTreeNode(SideNodeKind.Group, option.Label, option.Label, option.Count, toolTip: $"{option.Label}の重複だけを出す")
                     {
                         Glyph = option.Label switch { "画像" => "", "動画" => "", "音声" => "", _ => "" },
                     });
             }
             List<SideTreeNode> roots = [hub];
+            // 2026-11-24: 似ている画像（中身が違うので「すべての種類」には入れない）
+            if (HasDuplicateResult && _similarRows.Count > 0)
+                roots.Add(new SideTreeNode(SideNodeKind.Group, SimilarKind, SimilarKind, _similarRows.Count,
+                    toolTip: "AI（MediaShelf Pocket と同じ画像のベクトル）で一致度 90% 以上の画像の組。中身は違うので、1 件ずつ見て選んでください")
+                { Glyph = "" }); // 画像と同じ絵
             if (HasDuplicateResult && _duplicateRows.Count > 0)
             {
                 roots.Add(BuildDuplicatePairNode());

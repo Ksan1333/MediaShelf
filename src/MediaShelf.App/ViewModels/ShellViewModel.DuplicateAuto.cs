@@ -129,7 +129,8 @@ public partial class ShellViewModel
     {
         if (!CanSelectDuplicates)
             return;
-        var shown = _duplicateShown.Where(g => !IsUntouchable(g)).ToList(); // ごみ箱へ移している組・無視した組は変えない（2026-11-21）
+        // ごみ箱へ移している組・無視した組は変えない（2026-11-21）。似ている画像の組は中身が違うので規則では選ばない（2026-11-24）
+        var shown = _duplicateShown.Where(g => !IsUntouchable(g) && !g.IsSimilar).ToList();
         var targets = shown.Where(g => g.Decision != DuplicateDecision.Manual).ToList();
         var manual = shown.Count - targets.Count;
         if (targets.Count == 0)

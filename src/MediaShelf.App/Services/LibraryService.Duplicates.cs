@@ -23,6 +23,20 @@ public sealed record DuplicateFile(string FullPath, string BaseName, string Rela
     /// </summary>
     public DuplicatePlace Place { get; init; } = DuplicatePlace.Outside;
 
+    /// <summary>似ている画像の組で、組のほかの画像との一致度のうち一番高いもの（0〜1。2026-11-24。中身が同じ組では 0）。</summary>
+    public float Similarity { get; init; }
+
+    /// <summary>画像の幅・高さ（ピクセル。似ている画像の組だけ。2026-11-24。分からなければ 0）。</summary>
+    public int PixelWidth { get; init; }
+
+    public int PixelHeight { get; init; }
+
+    /// <summary>
+    /// 似ている画像の組で、このファイルと中身がまったく同じほかのファイル（2026-11-24。組には 1 枚だけ入れるので、ここに残りを持つ。
+    /// 中身が同じ組の側でこのファイルを移しても、どれかが残っていれば「残す画像」がある）。
+    /// </summary>
+    public IReadOnlyList<string> SameContent { get; init; } = [];
+
     /// <summary>更新日時（UTC。Stamp が読めなければ DateTime.MinValue）。</summary>
     public DateTime ModifiedUtc => long.TryParse(Stamp, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var ticks)
         && ticks >= DateTime.MinValue.Ticks && ticks <= DateTime.MaxValue.Ticks
@@ -39,7 +53,29 @@ public sealed record DuplicateSet(string Hash, long Size, IReadOnlyList<Duplicat
 /// 選んだフォルダーの中に先があればその先）。
 /// </summary>
 public sealed record DuplicateScan(IReadOnlyList<DuplicateSet> Sets, int Files, IReadOnlyList<string> Unreadable, bool Cancelled,
-    IReadOnlyList<string> MissingFolders, IReadOnlyList<string> BackupTargets);
+    IReadOnlyList<string> MissingFolders, IReadOnlyList<string> BackupTargets)
+{
+    /// <summary>似ている画像の組（2026-11-24。探さなかったときは空）。</summary>
+    public IReadOnlyList<SimilarImageSet> SimilarSets { get; init; } = [];
+
+    /// <summary>似ている画像を探したか（探さない設定・モデルがないときは false）。</summary>
+    public bool SearchedSimilar { get; init; }
+
+    /// <summary>似ている画像を探したときに比べた画像の数と、読めなかった画像の数。</summary>
+    public int SimilarImages { get; init; }
+
+    public int SimilarUnreadable { get; init; }
+
+    /// <summary>似ている画像を探せなかった訳（モデルがないなど。なければ null）。</summary>
+    public string? SimilarProblem { get; init; }
+}
+
+/// <summary>
+/// 似ている画像の組（2026-11-24 ユーザー希望「Pocket 版のベクトル分析で一致度 90% 以上のも候補に出してほしい」）。Files は一致度の高い順で、
+/// それぞれの Similarity・PixelWidth・PixelHeight が入る。中身がまったく同じファイルは 1 枚だけ入れる（ほかは中身が同じ組に出る）。
+/// Key は組を見分ける文字列（ファイルのパスを並べたもの）。
+/// </summary>
+public sealed record SimilarImageSet(string Key, IReadOnlyList<DuplicateFile> Files, float MinScore, float MaxScore);
 
 /// <summary>
 /// 重複のファイルと作品のつながり（2026-11-20 重複画面の段階①）。WorksOf はファイル（フルパス。大文字小文字を区別しない）が入っている作品で、
@@ -94,8 +130,11 @@ public sealed record DuplicateRemovalEffect(int FilesLeavingWorks, int WorksLosi
     }
 }
 
-/// <summary>ごみ箱へ移す 1 ファイルと、同じ中身で残すファイル（移す前にどれか 1 つと読み比べる）。</summary>
-public sealed record DuplicateRemoval(DuplicateFile File, IReadOnlyList<DuplicateFile> Keep);
+/// <summary>
+/// ごみ箱へ移す 1 ファイルと、同じ中身で残すファイル（移す前にどれか 1 つと読み比べる）。Similar は似ている画像の組のファイル（2026-11-24。中身は違うので
+/// 読み比べず、残すファイルがあることと、探したときから変わっていないことだけを確かめる）。
+/// </summary>
+public sealed record DuplicateRemoval(DuplicateFile File, IReadOnlyList<DuplicateFile> Keep, bool Similar = false);
 
 public sealed record DuplicateRecycleFailure(DuplicateFile File, string Reason);
 
@@ -133,6 +172,11 @@ public sealed partial class LibraryService
         FindDuplicates(folders, [], progress, cancellationToken);
 
     public DuplicateScan FindDuplicates(IReadOnlyList<string> folders, IReadOnlyList<string> excluded, IProgress<DuplicateProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        FindDuplicates(folders, excluded, false, progress, cancellationToken);
+
+    /// <summary>findSimilar なら、中身が同じファイルのあとで似ている画像も探す（2026-11-24。手順 4。<see cref="FindSimilarImages"/>）。</summary>
+    public DuplicateScan FindDuplicates(IReadOnlyList<string> folders, IReadOnlyList<string> excluded, bool findSimilar, IProgress<DuplicateProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
         var excludedSet = excluded.Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f))).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -236,18 +280,22 @@ public sealed partial class LibraryService
 
         var libraryRoots = LibraryRootsOnline();
         var policies = GetFolderPolicies();
-        var sets = result.Groups.Select(g => new DuplicateSet(g.Hash, g.Size, g.Files.Select(f =>
+        DuplicateFile FileOf(string key, string stamp)
         {
-            var (root, file) = byKey[f.Key];
+            var (root, file) = byKey[key];
             var handling = LibraryPlace(libraryRoots, file.FullName) is { } place ? policies.Resolve(place.RootId, place.RelativePath).Handling : (FolderHandling?)null;
             return new DuplicateFile(file.FullName, Path.GetFileName(root) is { Length: > 0 } name ? name : root, Path.GetRelativePath(root, file.FullName),
-                file.Length, f.Stamp, handling == FolderHandling.Keep, file.CreationTimeUtc)
+                file.Length, stamp, handling == FolderHandling.Keep, file.CreationTimeUtc)
             {
                 Place = handling switch { null => DuplicatePlace.Outside, FolderHandling.Inbox => DuplicatePlace.Inbox, _ => DuplicatePlace.Organize },
             };
-        }).ToList())).ToList();
+        }
+        var sets = result.Groups.Select(g => new DuplicateSet(g.Hash, g.Size, g.Files.Select(f => FileOf(f.Key, f.Stamp)).ToList())).ToList();
         unreadable.AddRange(result.Unreadable);
-        return new DuplicateScan(sets, found.Count, unreadable, result.Cancelled, missing, skipped);
+        var scan = new DuplicateScan(sets, found.Count, unreadable, result.Cancelled, missing, skipped);
+        if (!findSimilar || result.Cancelled)
+            return scan;
+        return FindSimilarImages(scan, candidates, result.Groups, FileOf, progress, cancellationToken);
     }
 
     /// <summary>
@@ -343,14 +391,14 @@ public sealed partial class LibraryService
                 cancelled = true;
                 break;
             }
-            var (file, keep) = (removals[i].File, removals[i].Keep);
+            var (file, keep, similar) = (removals[i].File, removals[i].Keep, removals[i].Similar);
             progress?.Report((i, removals.Count, file.FullPath));
             string? reason;
             try
             {
                 var kept = LibraryPlace(libraryRoots, file.FullPath) is { } place && policies.Resolve(place.RootId, place.RelativePath).Handling == FolderHandling.Keep;
                 reason = kept ? "保管フォルダーのファイルは移しません"
-                    : RecycleOneDuplicate(file, keep.Where(k => !removing.Contains(k.FullPath)).ToList(), cancellationToken);
+                    : RecycleOneDuplicate(file, KeepCandidates(keep, similar).Where(k => !removing.Contains(k.FullPath)).ToList(), cancellationToken, similar);
             }
             catch (OperationCanceledException)
             {
@@ -384,6 +432,13 @@ public sealed partial class LibraryService
         }
         return new DuplicateRecycleResult(recycled, failed, removedWorks, cancelled, databaseError);
     }
+
+    /// <summary>
+    /// 残すファイルの候補。似ている画像の組なら、残すファイルと中身がまったく同じほかのファイルも入れる（2026-11-24: 組には中身が同じファイルを 1 枚だけ
+    /// 入れるので、その 1 枚を中身が同じ組の側で同時に移しても、ほかの写しが残っていれば残す画像がある）。
+    /// </summary>
+    private static IEnumerable<DuplicateFile> KeepCandidates(IReadOnlyList<DuplicateFile> keep, bool similar) =>
+        similar ? keep.Concat(keep.SelectMany(k => k.SameContent.Select(path => k with { FullPath = path, SameContent = [] }))) : keep;
 
     /// <summary>操作の記録で、重複のごみ箱の操作の名前。</summary>
     public const string DuplicateRecycleOperation = "duplicate-recycle";
@@ -538,8 +593,11 @@ public sealed partial class LibraryService
         });
     }
 
-    /// <summary>1 ファイルをごみ箱へ移す。移さなかったら理由を返す。</summary>
-    private string? RecycleOneDuplicate(DuplicateFile file, IReadOnlyList<DuplicateFile> keep, CancellationToken cancellationToken)
+    /// <summary>
+    /// 1 ファイルをごみ箱へ移す。移さなかったら理由を返す。similar は似ている画像の組のファイル（2026-11-24）: 中身は違うので読み比べず、
+    /// 残すファイルが 1 つでもあることと、このファイルが探したときから変わっていない（大きさと更新日時が同じ）ことを確かめる。
+    /// </summary>
+    private string? RecycleOneDuplicate(DuplicateFile file, IReadOnlyList<DuplicateFile> keep, CancellationToken cancellationToken, bool similar = false)
     {
         if (recycleBin is null || journal is null)
             return "ごみ箱が使えません";
@@ -547,7 +605,16 @@ public sealed partial class LibraryService
             return "見つかりません（すでに移したか、消したようです）";
         string? lastProblem = null;
         DuplicateFile? same = null;
-        foreach (var other in keep)
+        if (similar)
+        {
+            var info = new FileInfo(file.FullPath);
+            if (info.Length != file.Size || info.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) != file.Stamp)
+                return "探したあとで変わっていました。移していません";
+            same = keep.FirstOrDefault(k => !string.Equals(Path.GetFullPath(k.FullPath), Path.GetFullPath(file.FullPath), StringComparison.OrdinalIgnoreCase)
+                && File.Exists(k.FullPath));
+            lastProblem = "残す画像が見つかりません";
+        }
+        foreach (var other in similar ? [] : keep)
         {
             if (string.Equals(Path.GetFullPath(other.FullPath), Path.GetFullPath(file.FullPath), StringComparison.OrdinalIgnoreCase))
                 continue;

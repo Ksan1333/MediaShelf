@@ -12218,6 +12218,15 @@ SOFTWARE.
 ================================================================================
 
 ================================================================================
+MediaPipe Image Embedder: MobileNet-V3 small（float32）（似ている画像。2026-11-24）
+  入手元: https://storage.googleapis.com/mediapipe-models/image_embedder/mobilenet_v3_small/float32/latest/mobilenet_v3_small.tflite
+  （SHA-256 bbbb4c51a55a53905af1daec995ca1aae355046f8839bb8c9f5ce9271394bc40。MediaShelf Pocket と同じモデル）を
+  tf2onnx 1.17 で ONNX に変換し、exe の隣の models\image_embedder.onnx として配る（重みは変えていない）。
+  ライセンス: Apache License 2.0（本文は上の PDFium の項にある Apache License 2.0 と同じ）。
+  Copyright Google LLC. モデルの説明: https://ai.google.dev/edge/mediapipe/solutions/vision/image_embedder
+================================================================================
+
+================================================================================
 CommunityToolkit.Mvvm 8.4.2（画面と処理のつなぎ）
   入手元: NuGet CommunityToolkit.Mvvm 8.4.2（https://github.com/CommunityToolkit/dotnet）
   ライセンス: MIT。本文はパッケージ内の License.md と ThirdPartyNotices.txt。

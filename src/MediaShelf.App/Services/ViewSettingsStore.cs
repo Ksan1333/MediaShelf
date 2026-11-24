@@ -88,7 +88,8 @@ public sealed record ViewSettings(
     bool ShowAgeBadges = true,
     bool SplitWithGallery = false,
     double SplitRatio = 0.5,
-    bool ShowDetailsPane = false)
+    bool ShowDetailsPane = false,
+    bool DuplicateSimilarImages = true)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]

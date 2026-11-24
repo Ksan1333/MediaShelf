@@ -303,7 +303,7 @@ public partial class ShellViewModel
     {
         var picks = new List<DuplicatePick>();
         var keptAll = 0;
-        foreach (var group in _duplicateShown.Where(g => !IsUntouchable(g))) // ごみ箱へ移している組は変えない（2026-11-21）
+        foreach (var group in _duplicateShown.Where(g => !IsUntouchable(g) && !g.IsSimilar)) // ごみ箱へ移している組は変えない（2026-11-21）。似ている画像の組も（2026-11-24）
         {
             if (group.KeepAll)
             {
@@ -339,7 +339,7 @@ public partial class ShellViewModel
         var index = DuplicatePairIndex;
         var picks = new List<DuplicatePick>();
         var keptAll = 0;
-        foreach (var group in _duplicateShown.Where(g => !IsUntouchable(g)))
+        foreach (var group in _duplicateShown.Where(g => !IsUntouchable(g) && !g.IsSimilar))
         {
             if (!_duplicatePairKeys.TryGetValue(group, out var key) || index.PairOf(key) is not { } pair)
                 continue;

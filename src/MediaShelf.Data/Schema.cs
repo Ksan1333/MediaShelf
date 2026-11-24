@@ -626,6 +626,21 @@ internal static class Schema
         ALTER TABLE works ADD COLUMN rating INTEGER NOT NULL DEFAULT 0;
         ALTER TABLE works ADD COLUMN color_label TEXT;
         """,
+
+        // v39（2026-11-24 ユーザー希望「MediaShelf の重複だが、Pocket 版のベクトル分析で一致度 90% 以上のも候補に出してほしい」）: 重複を探すときに作った
+        // 画像のベクトル（MediaShelf Pocket と同じ MobileNetV3 の 1024 個の float を長さ 1 にそろえ、半精度で詰めたもの）と画像の幅・高さ。content_hashes と同じく
+        // パス（大文字）で覚え、大きさと更新日時が同じ間は作り直さない。model は作ったモデル（変えたら作り直す）
+        """
+        CREATE TABLE image_vectors (
+            path_key    TEXT PRIMARY KEY,
+            size_bytes  INTEGER NOT NULL,
+            modified_at TEXT NOT NULL,
+            model       TEXT NOT NULL,
+            width       INTEGER NOT NULL,
+            height      INTEGER NOT NULL,
+            vector      BLOB NOT NULL
+        ) WITHOUT ROWID;
+        """,
     ];
 
 }

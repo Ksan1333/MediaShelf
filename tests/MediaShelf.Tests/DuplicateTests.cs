@@ -640,10 +640,11 @@ public sealed class DuplicateTests : IDisposable
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => match(pixels[y * 1280 + x] & 0xFFFFFF)));
         static bool Red(uint c) => ((c >> 16) & 0xFF) > 0xE0 && ((c >> 8) & 0xFF) < 0x80 && (c & 0xFF) < 0x80;
 
-        Assert.True(Count(518, 562, 190, 234, Red) > 500, "重複の札が描かれていない");
-        Assert.True(Count(1095, 1248, 290, 320, c => c == 0xFF453A) > 2000, "ごみ箱へ移すボタンが赤で描かれていない");
-        Assert.True(Count(500, 1250, 330, 2490, c => c == 0xFF453A) > 1500, "選んだカードの赤い枠・札が描かれていない");
-        Assert.True(Count(500, 1250, 330, 2490, c => c == 0xFFD60A) > 300, "保管の札が描かれていない");
+        // 2026-11-24: 探すフォルダーの行の下に「似ている画像も探す」が入り、帯から下が 38 ピクセルほど下がった
+        Assert.True(Count(518, 562, 222, 256, Red) > 500, "重複の札が描かれていない");
+        Assert.True(Count(1095, 1248, 330, 360, c => c == 0xFF453A) > 2000, "ごみ箱へ移すボタンが赤で描かれていない");
+        Assert.True(Count(500, 1250, 370, 2590, c => c == 0xFF453A) > 1500, "選んだカードの赤い枠・札が描かれていない");
+        Assert.True(Count(500, 1250, 370, 2590, c => c == 0xFFD60A) > 300, "保管の札が描かれていない");
     }
 
     // ---- 2026-11-20 重複画面の段階① ----
