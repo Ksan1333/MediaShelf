@@ -64,7 +64,8 @@ public static class TabDragReorder
             || list.DataContext is not ShellViewModel shell)
             return;
         var point = e.GetPosition(list);
-        var tornOut = IsTornOut(list, e);
+        // 2026-11-24: タブが 1 つだけの窓は、つかんで動かし始めたら窓ごとマウスについて動く（Chrome と同じ。TabWindows.MovesWholeWindow）
+        var tornOut = IsTornOut(list, e) || (TabWindows.MovesWholeWindow(shell) && (point - _start).Length >= SystemParameters.MinimumHorizontalDragDistance);
         if (!_dragging)
         {
             if (Math.Abs(point.X - _start.X) < SystemParameters.MinimumHorizontalDragDistance && !tornOut)

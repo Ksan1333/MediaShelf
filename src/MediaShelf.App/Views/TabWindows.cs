@@ -38,9 +38,15 @@ public static class TabWindows
             window.Close();
     }
 
-    /// <summary>このドラッグで、タブを帯の外へ出して窓を分けられるか（分けた窓のタブが 1 つだけなら、窓ごと動かす）。</summary>
+    /// <summary>
+    /// このドラッグで、タブを帯の外へ出して窓を分けられるか。タブが 1 つだけの窓は、窓ごと動かす
+    /// （2026-11-24 ユーザー希望「タブをつかんだらそのウィンドウが半透明になって、タブがマウスに追従して画面上を縦横無尽に動いてほしい」で、メインの窓も。Chrome と同じ）。
+    /// </summary>
     internal static bool CanTearOff(ShellViewModel shell, ScreenTab tab) =>
-        _group is not null && (shell.CanDetachTab(tab) || (shell.IsDetachedWindow && shell.ScreenTabs.Count == 1));
+        _group is not null && (shell.CanDetachTab(tab) || (shell.ScreenTabs.Count == 1 && !shell.IsViewerOnly));
+
+    /// <summary>窓のタブが 1 つだけで、タブをつかんで動かすと窓ごと動く。</summary>
+    internal static bool MovesWholeWindow(ShellViewModel shell) => _group is not null && shell.ScreenTabs.Count == 1 && !shell.IsViewerOnly;
 
     /// <summary>
     /// タブを帯の外へ出した。grab はつかんだ場所の、タブの左上からの位置。
@@ -57,8 +63,6 @@ public static class TabWindows
         var at = new Point(cursor.X / scale.DpiScaleX, cursor.Y / scale.DpiScaleY);
         if (shell.ScreenTabs.Count == 1)
         {
-            if (!shell.IsDetachedWindow)
-                return;
             if (source.WindowState == WindowState.Maximized)
                 source.WindowState = WindowState.Normal; // 最大化した窓は、元の大きさに戻してからつかむ（Chrome と同じ）
             source.UpdateLayout();
@@ -115,11 +119,14 @@ public static class TabWindows
 
     /// <summary>
     /// 左ボタンを離すまで、窓をマウスについて動かす（offset は窓の左上からつかんだ場所まで。DIP）。
-    /// 別の窓のタブの帯に重ねたら、その窓へタブを入れてドラッグを続ける。帯の外で離したら、そこに窓を置く。
+    /// 別の窓のタブの帯に重ねたら、その窓へタブを入れてドラッグを続ける（メインの窓は入れない。分けた窓だけ）。帯の外で離したら、そこに窓を置く。
+    /// 2026-11-24 ユーザー希望「タブをつかんだらそのウィンドウが半透明になって」: 動かしている間は窓を半透明にし、後ろが透けて見える（離したら戻す）。
     /// </summary>
     private static void Follow(Window window, ScreenTab tab, Vector offset, Point grab)
     {
         var button = SystemParameters.SwapButtons ? VkRButton : VkLButton;
+        var mergeable = window.DataContext is ShellViewModel { IsDetachedWindow: true };
+        SetTranslucent(window, true);
         EventHandler? onFrame = null;
         onFrame = (_, _) =>
         {
@@ -127,12 +134,13 @@ public static class TabWindows
             if (!GetCursorPos(out var cursor) || released || !window.IsVisible)
             {
                 CompositionTarget.Rendering -= onFrame;
+                SetTranslucent(window, false);
                 return;
             }
             var scale = VisualTreeHelper.GetDpi(window);
             window.Left = cursor.X / scale.DpiScaleX - offset.X;
             window.Top = cursor.Y / scale.DpiScaleY - offset.Y;
-            if (StripUnder(window, new Point(cursor.X, cursor.Y)) is { } target && Merge(window, target, new Point(cursor.X, cursor.Y)))
+            if (mergeable && StripUnder(window, new Point(cursor.X, cursor.Y)) is { } target && Merge(window, target, new Point(cursor.X, cursor.Y)))
             {
                 CompositionTarget.Rendering -= onFrame;
                 // 入った先の帯で、つかんだまま並べ替えを続ける（また帯の外へ出せば別の窓に分かれる）
@@ -158,6 +166,41 @@ public static class TabWindows
         target.Activate();
         return true;
     }
+
+    /// <summary>動かしている窓の透け具合（0〜255）。</summary>
+    private const byte DragAlpha = 170;
+
+    /// <summary>窓を半透明にする・戻す（WS_EX_LAYERED と SetLayeredWindowAttributes。WPF の AllowsTransparency は作ったあとでは変えられない）。</summary>
+    private static void SetTranslucent(Window window, bool on)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero)
+            return;
+        var style = GetWindowLong(handle, GwlExStyle);
+        if (on)
+        {
+            SetWindowLong(handle, GwlExStyle, style | WsExLayered);
+            SetLayeredWindowAttributes(handle, 0, DragAlpha, LwaAlpha);
+        }
+        else if ((style & WsExLayered) != 0)
+        {
+            SetLayeredWindowAttributes(handle, 0, 255, LwaAlpha);
+            SetWindowLong(handle, GwlExStyle, style & ~WsExLayered);
+        }
+    }
+
+    private const int GwlExStyle = -20;
+    private const int WsExLayered = 0x00080000;
+    private const int LwaAlpha = 0x2;
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, int flags);
 
     /// <summary>描き終わるまで窓を見せない（DWM の cloak。最初の描画が済んだら外す）。</summary>
     private static void Cloak(Window window)

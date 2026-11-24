@@ -98,7 +98,8 @@ public sealed class FanSiteTests : IDisposable
 
     /// <summary>
     /// 新着の整理のファンサイト（2026-11-22 ユーザー指摘「fan サイトの整理が難しい。表示形式が作品ごとで、どの作者の作品かわかりづらい」・
-    /// 同日の回答「作者ごとの見出しで分ける」）: 共通の表示がグループなしでも、投稿を @tmp の下の作者のフォルダーごとの見出しで分ける。
+    /// 同日の回答「作者ごとの見出しで分ける」）: 投稿を @tmp の下の作者のフォルダーごとに分ける。
+    /// 2026-11-24 から、作者で分けるのは新着の整理のまとめ方「作者別」（作者のカード）。メディア別のカードの中は分けない。
     /// </summary>
     [Fact]
     public void InboxFan_GroupsPostsByAuthorFolder() => UiThread.Run(async () =>
@@ -117,10 +118,12 @@ public sealed class FanSiteTests : IDisposable
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         TestShell.EnterInboxMedia(shell, c => c.Label == fan.Name);
-
         Assert.Equal(3, shell.Works.Count);
+        Assert.Empty(shell.Rows.OfType<GroupHeaderRow>()); // メディア別のカードの中は分けない
+
+        shell.SetInboxGroupingCommand.Execute("author");
         Assert.Equal(new[] { "架空の作家A", "架空の作家B", AutoGrouping.NoAuthorFolderLabel }.Order(StringComparer.Ordinal),
-            shell.Rows.OfType<GroupHeaderRow>().Select(h => h.Label).Order(StringComparer.Ordinal));
+            shell.Items.OfType<GroupCard>().Select(c => c.Label).Order(StringComparer.Ordinal));
     });
 
     /// <summary>
@@ -143,27 +146,24 @@ public sealed class FanSiteTests : IDisposable
         var fan = Fan;
         Assert.True(await shell.SaveMediaAsync(fan.Id, new MediaEditRequest(fan.Name, fan.Icon, fan.OpenAs, fan.Extensions, [new MediaFolder(RootId, "fan")], null)));
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
-        TestShell.EnterInboxMedia(shell, c => c.Label == fan.Name);
-        var header = shell.Rows.OfType<GroupHeaderRow>().Single(h => h.Label == "架空の作家A");
-        shell.PrepareCardMenu(header); // 2026-11-24: 見出しもグループのカードと同じメニュー（CardMenu）
-        Assert.Equal("「架空の作家A」の 2 件をまとめて変更", shell.CardSelectionText);
-        Assert.Equal("「架空の作家A」の 2 件をごみ箱へ", shell.CardDeleteText);
+        shell.SetInboxGroupingCommand.Execute("author"); // 2026-11-24: 作者で分けるのは「作者別」（作者のカード）
+        var card = shell.Items.OfType<GroupCard>().Single(c => c.Label == "架空の作家A");
+        shell.PrepareCardMenu(card); // グループのカードも見出しも同じメニュー（CardMenu）
+        Assert.Contains("架空の作家A", shell.CardDeleteText);
         Assert.True(shell.CardCanDelete);
-        Assert.False(shell.CardCanOpen); // 見出しは開く先がない
-        Assert.False(shell.CardCanOpenInNewTab);
 
         await shell.DeleteCardCommand.ExecuteAsync(null);
-        shell.EndCardMenu(header);
+        shell.EndCardMenu(card);
 
         Assert.False(Directory.Exists(Path.Combine(_rootPath, @"fan\@tmp\架空の作家A"))); // 空になった作者のフォルダーも消す
         Assert.True(Directory.Exists(Path.Combine(_rootPath, @"fan\@tmp"))); // @tmp は残す
-        Assert.Equal(["架空の作家B"], shell.Rows.OfType<GroupHeaderRow>().Select(h => h.Label));
+        Assert.Equal(["架空の作家B"], shell.Items.OfType<GroupCard>().Select(c => c.Label));
         Assert.True(shell.CanUndo);
 
         await shell.UndoCommand.ExecuteAsync(null);
 
         Assert.True(File.Exists(Path.Combine(_rootPath, @"fan\@tmp\架空の作家A\20251109-架空の投稿_0.jpg")));
-        Assert.Contains(shell.Rows.OfType<GroupHeaderRow>(), h => h.Label == "架空の作家A");
+        Assert.Contains(shell.Items.OfType<GroupCard>(), c => c.Label == "架空の作家A");
     });
 
     /// <summary>ファンサイトの作者のフォルダーのカード（グループのカード）の右クリックの「ごみ箱へ」で、その作者の投稿をまとめて消す。</summary>
