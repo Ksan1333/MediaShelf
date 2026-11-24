@@ -71,6 +71,8 @@ public sealed partial class ShellViewModel
 
     private void NotifyActionTargets()
     {
+        if (IsInboxPage || ActionAuthorDestinations.Count > 0)
+            RefreshAuthorDestinations(); // 2026-11-24: 仕分けの帯の先頭に、見ている作品の作者のフォルダー
         OnPropertyChanged(nameof(PickCount));
         OnPropertyChanged(nameof(HasPicks));
         OnPropertyChanged(nameof(PickText));

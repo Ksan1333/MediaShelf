@@ -198,6 +198,8 @@ public sealed partial class ShellViewModel
         RenameCommand.NotifyCanExecuteChanged();
         DeleteCommand.NotifyCanExecuteChanged();
         RefreshDetails(); // 2026-11-22: 詳細ペイン
+        if (IsInboxPage || AuthorDestinations.Count > 0)
+            RefreshAuthorDestinations(); // 2026-11-24: 入れる先の先頭に、選んだ作品の作者のフォルダー
     }
 
     /// <summary>再読み込みのあと、同じ作品を選び直す（最初の 1 件が起点）。</summary>

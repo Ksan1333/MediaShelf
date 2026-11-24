@@ -185,6 +185,7 @@ public sealed class CollectView : UserControl
         // アーティストの画面（段階4）: 作者のアイコン・アカウントの自動の足し・作品を作者のフォルダーへ移す
         var avatars = new CreatorAutoFill(folder, store, downloads);
         var mover = new CreatorWorksMover(store, downloads, SetStatus);
+        this.mover = mover;
         mover.PathsMoved += paths => Dispatcher.BeginInvoke(() => _ = shell.TakeInSavedAsync(paths));
         avatars.AccountsAdded += (creator, added) => Dispatcher.BeginInvoke(() =>
         {
@@ -446,6 +447,44 @@ public sealed class CollectView : UserControl
     void SetStatus(string text) => shell.StatusText = text;
 
     // ───────────── アーティストの画面とのやりとり ─────────────
+
+    CreatorWorksMover? mover;
+
+    /// <summary>
+    /// 新着の整理（ライブラリの側）の「作者を登録…」（2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい。
+    /// その時に、自動で X は探して埋めてほしい」）。同じ名前の作者がいればその名前を返す（窓は出さない）。
+    /// いなければ、X で名前をユーザー検索して（見えないブラウザ。集めるのサイトと同じログイン）いちばん上のアカウントを入れた「作者を追加」の窓を出す。
+    /// 登録した名前を返す（キャンセル・集めるを引き継いでいないときは null）。
+    /// </summary>
+    public async Task<string?> RegisterAuthorAsync(Window? owner, string name, bool adult)
+    {
+        if (store is null || downloads is null)
+            return null;
+        var key = name.Trim();
+        if (key.Length > 0 && store.GetCreators().FirstOrDefault(c => string.Equals(c.Name.Trim(), key, StringComparison.OrdinalIgnoreCase)) is { } existing)
+        {
+            SetStatus($"「{existing.Name}」はもう作者に登録してあります。");
+            return existing.Name;
+        }
+        AccountRef? x = null;
+        if (key.Length > 0)
+        {
+            await InitializeBrowsersAsync(); // 集めるの画面をまだ開いていなければ、ここでブラウザを起動する
+            if (downloads.BrowserReady)
+            {
+                SetStatus($"X で「{key}」を探しています…");
+                x = await downloads.FindXAccountAsync(key, CancellationToken.None);
+                SetStatus(x is null ? $"X で「{key}」のアカウントは見つかりませんでした（X にログインしていないと探せません）。" : $"X で {x.Url} が見つかりました。");
+            }
+        }
+        if (CreatorDialog.Add(owner, store, x, key, adult) is not { } id)
+            return null;
+        var saved = store.GetCreators().FirstOrDefault(c => c.Id == id)?.Name ?? key;
+        if (Artists is { IsVisible: true } artists)
+            artists.Reload();
+        mover?.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
+        return saved;
+    }
 
     /// <summary>サイトの画面・URL から保存の「作者に登録」。登録済みなら作者別でその作者を出す。</summary>
     void RegisterCreator(string url, string? title) =>

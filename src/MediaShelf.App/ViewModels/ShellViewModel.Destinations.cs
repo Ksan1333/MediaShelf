@@ -27,6 +27,8 @@ public enum DestinationKind
     Recent,
     /// <summary>名前で探した入れる先（押すとすぐ移す）。</summary>
     Found,
+    /// <summary>作品の作者のフォルダー（「作者^名前」。作品と同じ種類のメディアのもの。押すとすぐ移す。2026-11-24）。</summary>
+    Author,
 }
 
 /// <summary>
@@ -110,7 +112,7 @@ public sealed partial class MoveDestination : ObservableObject
     public string Header { get; }
 
     /// <summary>メニューの名前（_ をアクセスキーにしない）。</summary>
-    public string MenuHeader => (Kind == DestinationKind.Recent ? "最近: " : "") + Header.Replace("_", "__", StringComparison.Ordinal);
+    public string MenuHeader => (Kind == DestinationKind.Recent ? "最近: " : Kind == DestinationKind.Author ? "作者: " : "") + Header.Replace("_", "__", StringComparison.Ordinal);
 
     public string RootId { get; }
 
@@ -134,7 +136,7 @@ public sealed partial class MoveDestination : ObservableObject
     public bool IsLeaf => _leaf;
 
     /// <summary>押すと移す項目（メニューで Command を付ける）。</summary>
-    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.Recent or DestinationKind.Found || _leaf;
+    public bool IsAction => Kind is DestinationKind.Here or DestinationKind.Recent or DestinationKind.Found or DestinationKind.Author || _leaf;
 
     public bool IsEnabled => !IsPlaceholder;
 
@@ -471,11 +473,10 @@ public sealed partial class ShellViewModel
     private void BuildRecentDestinations()
     {
         RecentDestinations = MakeRecents(Destinations, MoveToCommand);
-        DestinationMenu = [.. RecentDestinations, .. DestinationGroups];
         var actionTops = MakeTops(ActionMoveToCommand);
         ActionRecentDestinations = MakeRecents(actionTops, ActionMoveToCommand);
         ActionDestinationGroups = MakeGroups(actionTops, ActionMoveToCommand);
-        ActionDestinationMenu = [.. ActionRecentDestinations, .. ActionDestinationGroups];
+        RefreshAuthorDestinations(); // 2026-11-24: 作品の作者のフォルダーを先頭に（DestinationMenu・ActionDestinationMenu も作る）
     }
 
     private List<MoveDestination> MakeTops(ICommand command)

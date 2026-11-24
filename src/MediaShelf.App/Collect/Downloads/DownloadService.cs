@@ -2143,6 +2143,54 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         return links;
     }
 
+    /// <summary>X のユーザー検索の結果の、ユーザーの欄のリンク（いちばん上から。左のメニューのログイン中のユーザーなどは含めない）。</summary>
+    const string XUserCellLinksScript = """
+        (() => [...document.querySelectorAll('[data-testid="UserCell"] a[href]')].map(a => a.href))()
+        """;
+
+    /// <summary>
+    /// X で名前をユーザー検索し、いちばん上のアカウントを返す（2026-11-24 ユーザー希望「作者を登録するときに、自動で X は探して埋めてほしい」）。
+    /// 見えないブラウザ（集めるのサイトと同じログインの状態）で開く。ログインしていない・見つからない・ブラウザがまだなら null。
+    /// </summary>
+    public async Task<AccountRef?> FindXAccountAsync(string name, CancellationToken ct)
+    {
+        name = name.Trim();
+        if (environment is null || name.Length == 0) return null;
+        var searchUrl = $"https://x.com/search?q={Uri.EscapeDataString(name)}&src=typed_query&f=user";
+        AccountRef? found = null;
+        var controller = await environment.CreateCoreWebView2ControllerAsync(hostWindow);
+        try
+        {
+            controller.IsVisible = true; // 非表示だと描かないことがあるので、画面の外に置いて表示しておく
+            controller.Bounds = new System.Drawing.Rectangle(-4000, -4000, 1280, 900);
+            var core = controller.CoreWebView2;
+            core.IsMuted = true;
+            core.Settings.AreDefaultScriptDialogsEnabled = false;
+            core.NewWindowRequested += (_, a) => a.Handled = true;
+            ExternalLaunch.BlockAll(core);
+            core.DownloadStarting += (_, a) => a.Cancel = true;
+            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, searchUrl)) a.Cancel = true; };
+            core.FrameNavigationStarting += (_, a) => { if (!StreamCapture.IsSameSite(a.Uri, searchUrl) && !a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) a.Cancel = true; };
+            await NavigateAsync(core, searchUrl, ct);
+            for (var i = 0; i < 10 && found is null; i++)
+            {
+                await Task.Delay(1000, ct);
+                var links = JsonSerializer.Deserialize<List<string>>(await core.ExecuteScriptAsync(XUserCellLinksScript)) ?? [];
+                found = links.Select(CreatorAccounts.Parse).FirstOrDefault(a => a is { Source: Sources.X });
+            }
+            Log($"X で「{name}」を探した → {found?.Url ?? "なし"}");
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or JsonException or System.Runtime.InteropServices.COMException)
+        {
+            Log($"X で「{name}」を探せない：{ex.GetType().Name} {ex.Message}");
+        }
+        finally
+        {
+            controller.Close();
+        }
+        return found;
+    }
+
     /// <summary>「全部保存」で作品を集めている途中の仕事（ダウンロードの一覧の上に出す）。画面の側（UI のスレッド）で出し入れする。</summary>
     public System.Collections.ObjectModel.ObservableCollection<CollectTask> Collecting { get; } = [];
 

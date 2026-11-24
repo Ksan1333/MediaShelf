@@ -55,6 +55,9 @@ public partial class ShellView : UserControl
                     ScrollToSettingsSection(shell.SettingsSection); // 画面を作る前に選んでいた節（前は目次の ListBox の選択が拾っていた）
                 UpdateSortHeaders(shell);
                 shell.VideoWindow = _videoWindow;
+                // 2026-11-24: 新着の整理の「作者を登録…」は、集めるの作者の登録（X を探して入れる）を使う
+                shell.AuthorRegistrar = (name, adult) => EnsureCollect(shell) is { } collect
+                    ? collect.RegisterAuthorAsync(Window.GetWindow(this), name, adult) : Task.FromResult<string?>(null);
                 if (shell.CollectPageName is { } collectPage)
                     ShowCollect(shell, collectPage);
                 if (shell.IsArtistsPage)

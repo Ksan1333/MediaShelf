@@ -106,9 +106,9 @@ sealed class CreatorDialog
     }
 
     /// <summary>新しく登録する（サイトの作者ページから登録するときは、そのアカウントと名前の候補を入れておく）。</summary>
-    public static long? Add(Window? owner, Store store, AccountRef? account = null, string? name = null) =>
+    public static long? Add(Window? owner, Store store, AccountRef? account = null, string? name = null, bool adult = false) =>
         Show(owner, store, null, new CreatorDraft(name ?? "", null, null, false, [], account is null ? [] : [account],
-            Adult: account is not null && CreatorAccounts.IsAdultSite(account.Source)), "作者を追加");
+            Adult: adult || (account is not null && CreatorAccounts.IsAdultSite(account.Source))), "作者を追加");
 
     public static long? Edit(Window? owner, Store store, CreatorSummary c) =>
         Show(owner, store, c.Id, new CreatorDraft(c.Name, c.Kind, c.Memo, c.Favorite, c.Tags, c.Accounts, c.Adult), "作者を編集");

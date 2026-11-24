@@ -89,6 +89,37 @@
                 <TextBlock VerticalAlignment="Center" Margin="0,0,0,4" FontSize="12" Foreground="{StaticResource MutedBrush}"
                            Visibility="{Binding HasNoDestinations, Converter={StaticResource BoolToVisibility}}"
                            Text="まだありません（設定の「メディア」でフォルダーを登録すると出ます）" />
+                <!-- 2026-11-24: 見ている作品の作者のフォルダー（作品のメディアの「作者^名前」。押すとすぐ移す）と「作者を登録」 -->
+                <ItemsControl ItemsSource="{Binding ActionAuthorDestinations}" VerticalAlignment="Center">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource DestinationButton}" Command="{Binding Command}" CommandParameter="{Binding}">
+                                <Button.ToolTip>
+                                    <TextBlock>
+                                        <Run Text="作者のフォルダー: " /><Run Text="{Binding FolderText, Mode=OneWay}" /><Run Text=" へすぐ移す" />
+                                    </TextBlock>
+                                </Button.ToolTip>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource BarIcon}" Text="&#xE77B;" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                                    <TextBlock Text="{Binding Header}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button Style="{StaticResource DestinationButton}" Command="{Binding RegisterAuthorCommand}"
+                        ToolTip="見ている作品の作者を、集めるの作者に登録します（X のアカウントを探して入れます）。作品のメディアに「作者^名前」のフォルダーを作り、ここに出します"
+                        Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource BarIcon}" Text="&#xE8FA;" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock Text="作者を登録" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <ItemsControl ItemsSource="{Binding ActionRecentDestinations}" VerticalAlignment="Center">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -231,6 +262,13 @@
                                   Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}">
                             <MenuItem.Icon>
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
+                            </MenuItem.Icon>
+                        </MenuItem>
+                        <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
+                        <MenuItem Header="作者を登録…" Command="{Binding RegisterAuthorCommand}"
+                                  Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
+                            <MenuItem.Icon>
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" />
                             </MenuItem.Icon>
                         </MenuItem>
                         <!-- AI 生成画像のプロンプト（v0.56.0。メディアの「AI 生成画像のプロンプトを読む」にチェックしたときだけ） -->

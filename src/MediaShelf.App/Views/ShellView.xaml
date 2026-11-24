@@ -71,6 +71,14 @@
                     </MenuItem.Icon>
                 </MenuItem>
 
+                <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
+                <MenuItem Header="作者を登録…" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.IsInboxPage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.RegisterAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="新着の整理に戻す（確認済みを外す）" CommandParameter="{Binding}"
                           Visibility="{Binding CanReturnToInbox, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.ReturnToInboxCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -305,6 +313,9 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
+                <MenuItem Header="作者を登録…" Command="{Binding RegisterAuthorCommand}"
+                          Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="新着の整理に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
                           Visibility="{Binding ActionSingle.CanReturnToInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                 <MenuItem Header="AI 生成の情報（プロンプト）" Command="{Binding WorkActionCommand}" CommandParameter="prompt"

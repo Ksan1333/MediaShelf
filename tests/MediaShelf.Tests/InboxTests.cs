@@ -3,6 +3,7 @@ using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
@@ -209,6 +210,41 @@ public sealed class InboxTests : IDisposable
         Assert.Equal(others, shell.Items.OfType<GroupCard>().Select(c => c.Label).ToList()); // ほかの作者はそのまま
     }
 
+    /// <summary>
+    /// 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい。…入れる先の候補に対応するメディア種別の作者のフォルダを出してほしい」:
+    /// 作者を登録すると、作品のメディアの対象フォルダーに「作者^名前」を作り、入れる先の先頭に出す。押すとそこへ移す。
+    /// （集めるを使っていないテストでは、名前だけを聞く。名前の候補は作品の作者）
+    /// </summary>
+    [Fact]
+    public void RegisterAuthor_MakesTheAuthorFolder_AndOffersItAsADestination() => UiThread.Run(async () =>
+    {
+        MakeInbox(@"30_manga\架空作者 (架空サークル)");
+        var dialogs = new Dialogs { PromptAnswer = "架空作者" };
+        var shell = Shell(dialogs);
+        var manga = _library.GetMediaDefinitions().Single(m => m.BuiltinKey == BuiltinMedia.Document); // ドキュメント（マンガ）のメディアの対象フォルダーは 30_manga（実際の設定と同じ形）
+        Assert.True(await shell.SaveMediaAsync(manga.Id, new MediaEditRequest(manga.Name, manga.Icon, manga.OpenAs, manga.Extensions, [new MediaFolder(_rootId, "30_manga")], null)));
+        ShowInbox(shell);
+        shell.SetInboxGroupingCommand.Execute("folder");
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().First());
+        var work = shell.Items.OfType<WorkRow>().First();
+        shell.SelectCommand.Execute(work);
+        Assert.Empty(shell.AuthorDestinations);
+
+        await shell.RegisterAuthorCommand.ExecuteAsync(work);
+
+        Assert.Equal("架空作者", dialogs.Asked); // 作品の作者を候補にする
+        var folder = Directory.GetDirectories(_temp.Combine("E"), "作者^架空作者", SearchOption.AllDirectories).Single();
+        Assert.EndsWith(@"30_manga\作者^架空作者", folder);
+        var author = Assert.Single(shell.AuthorDestinations);
+        Assert.Equal(DestinationKind.Author, author.Kind);
+        Assert.Same(author, shell.DestinationMenu[0]); // 入れる先の先頭
+        Assert.Equal("作者: " + author.Header, author.MenuHeader);
+
+        await shell.MoveToCommand.ExecuteAsync(author);
+
+        Assert.True(File.Exists(Path.Combine(folder, Path.GetFileName(work.Work.SourcePath))));
+    });
+
     [Fact]
     public async Task FolderMenu_OffersInbox_AndShowsItOnTheFolder()
     {
@@ -261,5 +297,17 @@ public sealed class InboxTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => ConfirmResult;
+
+        /// <summary>1 行の入力の答え（作者を登録の名前）。聞かれた初めの値を Asked に覚える。</summary>
+        public string? PromptAnswer { get; init; }
+
+        public string? Asked { get; private set; }
+
+        public string? PromptText(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> suggestions, Func<string, string?> validate)
+        {
+            Asked = initial;
+            return PromptAnswer;
+        }
     }
 }
