@@ -145,9 +145,15 @@ public sealed class FanSiteTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         TestShell.EnterInboxMedia(shell, c => c.Label == fan.Name);
         var header = shell.Rows.OfType<GroupHeaderRow>().Single(h => h.Label == "架空の作家A");
-        Assert.Equal("「架空の作家A」の 2 件をごみ箱へ", ShellViewModel.GroupDeleteText(header));
+        shell.PrepareCardMenu(header); // 2026-11-24: 見出しもグループのカードと同じメニュー（CardMenu）
+        Assert.Equal("「架空の作家A」の 2 件をまとめて変更", shell.CardSelectionText);
+        Assert.Equal("「架空の作家A」の 2 件をごみ箱へ", shell.CardDeleteText);
+        Assert.True(shell.CardCanDelete);
+        Assert.False(shell.CardCanOpen); // 見出しは開く先がない
+        Assert.False(shell.CardCanOpenInNewTab);
 
-        await shell.DeleteHeaderGroupCommand.ExecuteAsync(header);
+        await shell.DeleteCardCommand.ExecuteAsync(null);
+        shell.EndCardMenu(header);
 
         Assert.False(Directory.Exists(Path.Combine(_rootPath, @"fan\@tmp\架空の作家A"))); // 空になった作者のフォルダーも消す
         Assert.True(Directory.Exists(Path.Combine(_rootPath, @"fan\@tmp"))); // @tmp は残す
@@ -171,8 +177,14 @@ public sealed class FanSiteTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Media?.Id == fan.Id);
         var card = shell.Items.OfType<GroupCard>().Single(c => c.Label == "別の架空の作家");
         shell.ContextSelectCommand.Execute(card);
+        shell.PrepareCardMenu(card); // 2026-11-24: グループのカードもフォルダー・作者・タグと同じメニュー（CardMenu）
+        Assert.StartsWith("このフォルダーの ", shell.CardSelectionText); // ファンサイトはフォルダーの階層
+        Assert.StartsWith("「別の架空の作家」の ", shell.CardDeleteText);
+        Assert.True(shell.CardCanOpen);
+        Assert.True(shell.CardCanOpenInNewTab);
 
-        await shell.DeleteSelectedGroupsCommand.ExecuteAsync(null);
+        await shell.DeleteCardCommand.ExecuteAsync(null);
+        shell.EndCardMenu(card);
 
         Assert.False(Directory.Exists(Path.Combine(_rootPath, @"fan\別の架空の作家")));
         Assert.True(Directory.Exists(Path.Combine(_rootPath, @"fan\架空の作家")));

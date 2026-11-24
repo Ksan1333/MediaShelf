@@ -1,25 +1,12 @@
 using System.IO;
-using CommunityToolkit.Mvvm.Input;
 
 namespace MediaShelf.App.ViewModels;
 
 // ---- グループをまとめて削除する（2026-11-23 ユーザー希望「ファンのグループを右クリックして削除できるようにしたい（アーティストごととか）」）----
-// グループのカード（フォルダーの階層のフォルダー・作家ごとのまとまり）の右クリックと、見出し（新着の整理のファンサイトの作者など）の右クリックに「ごみ箱へ」。
+// まとまりの右クリック（CardMenu。グループのカード・見出し・作者・タグなど）の「ごみ箱へ」（ShellViewModel.CardMenu の DeleteCard）。
 // 中の作品をふつうの削除と同じく確認なしでごみ箱へ移し（Ctrl+Z で戻せる。保管フォルダーの作品は移さない）、空になった作品の親フォルダー（作者のフォルダー）は消す。
 public sealed partial class ShellViewModel
 {
-    /// <summary>見出しの右クリックのメニューの文（「「名前」の 3 件をごみ箱へ」）。</summary>
-    public static string GroupDeleteText(GroupHeaderRow header) => $"「{header.Label}」の {header.Count:N0} 件をごみ箱へ";
-
-    /// <summary>グループのカードの右クリックの「ごみ箱へ」: 選んだグループの中の作品をまとめて。</summary>
-    [RelayCommand]
-    private Task DeleteSelectedGroupsAsync() => DeleteGroupWorksAsync(WorksInSelectedGroups());
-
-    /// <summary>見出しの右クリックの「ごみ箱へ」: その見出しの下の作品をまとめて。</summary>
-    [RelayCommand]
-    private Task DeleteHeaderGroupAsync(GroupHeaderRow? header) =>
-        header is null ? Task.CompletedTask : DeleteGroupWorksAsync([.. Works.Where(w => w.GroupLabel == header.Label)]);
-
     private async Task DeleteGroupWorksAsync(IReadOnlyList<WorkRow> works)
     {
         if (works.Count == 0 || IsScanning)

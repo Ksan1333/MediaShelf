@@ -271,10 +271,11 @@ public sealed class GroupViewTests : IDisposable
     });
 
     [Fact]
-    public void Xaml_GroupCardsHaveTheirOwnMenu()
+    public void Xaml_GroupCardsShareTheCardMenu()
     {
         var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
-        var menu = xaml[xaml.IndexOf("x:Key=\"GroupMenu\"", StringComparison.Ordinal)..];
+        // 2026-11-24 ユーザー希望「全ての画面でできる操作を統一してほしい」: フォルダー・作者・タグと同じ CardMenu
+        var menu = xaml[xaml.IndexOf("x:Key=\"CardMenu\"", StringComparison.Ordinal)..];
         menu = menu[..menu.IndexOf("</ContextMenu>", StringComparison.Ordinal)];
         foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "SetWorkAgeRatingCommand", "TagWithAiCommand" })
             Assert.Contains(command, menu);
@@ -282,8 +283,12 @@ public sealed class GroupViewTests : IDisposable
         foreach (var command in new[] { "DeleteCommand", "MoveNowCommand", "RenameCommand" })
             Assert.DoesNotContain(command, menu);
         var card = xaml[xaml.IndexOf("DataType=\"{x:Type vm:GroupCard}\"", StringComparison.Ordinal)..];
-        Assert.Contains("views:LazyMenu.Key=\"GroupMenu\"", card[..800]); // v1.4.2: 右クリックしたときに作る（LazyMenu）
-        Assert.Contains("<DataTrigger Binding=\"{Binding KindLabel}\" Value=\"グループ\">", xaml); // リスト表示でも
+        Assert.Contains("views:LazyMenu.Key=\"CardMenu\"", card[..800]); // v1.4.2: 右クリックしたときに作る（LazyMenu）
+        var header = xaml[xaml.IndexOf("DataType=\"{x:Type vm:GroupHeaderRow}\"", StringComparison.Ordinal)..];
+        Assert.Contains("views:LazyMenu.Key=\"CardMenu\"", header[..800]); // 見出しも同じメニュー
+        var trigger = xaml.IndexOf("<DataTrigger Binding=\"{Binding KindLabel}\" Value=\"グループ\">", StringComparison.Ordinal);
+        Assert.Contains("{StaticResource CardMenu}", xaml[trigger..(trigger + 200)]); // リスト表示でも
+        Assert.DoesNotContain("GroupMenu\"", xaml);
     }
 
     [Fact]

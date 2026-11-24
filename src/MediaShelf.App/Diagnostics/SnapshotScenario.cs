@@ -842,7 +842,7 @@ public static class SnapshotScenario
         else
         {
             target = Descendants(view).OfType<System.Windows.FrameworkElement>().FirstOrDefault(e =>
-                e.DataContext is FolderItem or GroupCard or AuthorItem or TagItem
+                e.DataContext is FolderItem or GroupCard or GroupHeaderRow or AuthorItem or TagItem // 2026-11-24: 見出しも CardMenu
                 && (e.ContextMenu is not null || LazyMenu.GetKey(e) is not null))
                 ?? throw new InvalidOperationException("右クリックのメニューのあるカードがありません。");
             LazyMenu.Ensure(target);

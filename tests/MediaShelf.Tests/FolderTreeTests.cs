@@ -208,6 +208,12 @@ public sealed class FolderTreeTests : IDisposable
 
         Assert.Equal("このフォルダーの 3 件をまとめて変更", shell.GroupSelectionText);
         Assert.Equal("お気に入りに追加（3 件）", shell.FavoriteMenuText);
+        // 2026-11-24: フォルダー・作者・タグと同じメニュー（CardMenu）。フォルダーの階層のカードはエクスプローラーで開ける
+        shell.PrepareCardMenu(card);
+        Assert.Equal("このフォルダーの 3 件をまとめて変更", shell.CardSelectionText);
+        Assert.True(shell.CardCanReveal);
+        Assert.True(shell.CardCanDelete);
+        Assert.Equal("お気に入りに追加（3 件）", shell.FavoriteMenuText);
         await shell.ToggleFavoriteCommand.ExecuteAsync(null);
 
         var favorites = _library.ListWorks().Where(w => w.IsFavorite).Select(w => w.Title).Order(StringComparer.Ordinal).ToList();

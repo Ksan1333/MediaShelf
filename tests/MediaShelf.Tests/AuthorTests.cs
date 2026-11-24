@@ -315,13 +315,11 @@ public sealed class AuthorTests : IDisposable
             return menu[..menu.IndexOf("            </ContextMenu>", StringComparison.Ordinal)];
         }
         var card = Menu("CardMenu");
-        foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "TagWithAiCommand", "RemoveAiTagsCommand", "SetWorkAgeRatingCommand", "DestinationMenu" })
-        {
-            Assert.Contains(command, Menu("GroupMenu"));
+        foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "TagWithAiCommand", "RemoveAiTagsCommand", "SetWorkAgeRatingCommand", "SetRatingCommand", "SetColorLabelCommand", "DestinationMenu", "DeleteCardCommand" })
             Assert.Contains(command, card);
-        }
         Assert.DoesNotContain("DeleteCommand", card);
         Assert.DoesNotContain("x:Key=\"FolderMenu\"", xaml);
+        Assert.DoesNotContain("x:Key=\"GroupMenu\"", xaml); // 2026-11-24: メディア別などのグループのカードも同じ CardMenu
         foreach (var name in new[] { "x:Name=\"TagCard\"", "x:Name=\"AuthorCard\"" })
         {
             var at = xaml.IndexOf(name, StringComparison.Ordinal);

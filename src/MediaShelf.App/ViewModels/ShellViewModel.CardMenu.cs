@@ -10,15 +10,17 @@ public sealed record AuthorMediaCard(string Key, string Name, ArtistMediaFolder 
 /// <summary>タグ別の左の「すべて・AI タグ・自分で付けたタグ・フォルダータグ」のまとまり（右クリックで CardMenu）。</summary>
 public sealed record TagGroupCard(string Group);
 
-// フォルダー・作者・タグのカードの右クリック（2026-11-13 ユーザー希望「フォルダー、作者、タグでの右クリックメニューをメディア別と同じにしてほしい」）。
-// メディア別のカード（GroupMenu）と同じく、開く・新しいタブで開く・お気に入り・タグを編集・AI・年齢区分・入れる先を、カードの中の作品にまとめて行う。
-// そのあとに、それぞれだけの操作（エクスプローラーで開く・フォルダーの設定・作者の再走査・タグの名前の変更など）を置く（ShellView.xaml の CardMenu）。
+// まとまりの右クリック（ShellView.xaml の CardMenu）。2026-11-13 ユーザー希望「フォルダー、作者、タグでの右クリックメニューをメディア別と同じにしてほしい」。
+// 2026-11-24 ユーザー希望「全ての画面でできる操作を統一してほしい。フォルダー、メディア別、タグ別、作者別でグループを右クリックしたときの動きは共通化できる」:
+// 前はメディア別などのグループのカード（GroupMenu）・見出し（ごみ箱へだけ）と、フォルダー・作者・タグのカード（CardMenu）で別のメニューだったのを、CardMenu 1 つにした。
+// 開く・新しいタブで開く・お気に入り・タグを編集・AI・年齢区分・評価・色ラベル・入れる先・中の作品をごみ箱へを、どのまとまりでも中の作品にまとめて行い、
+// そのあとに、それぞれだけの操作（エクスプローラーで開く・フォルダーの設定・作者の再走査・タグの名前の変更など）を置く。
 //
 // 相手の作品はメニューを開いたときに決め（PrepareCardMenu）、閉じたあと少し遅らせて忘れる（EndCardMenu）。
 // メニューの項目は閉じてから実行されるので、閉じたときにすぐ忘れると相手がなくなる。
 public sealed partial class ShellViewModel
 {
-    /// <summary>右クリックしたカード（FolderItem・AuthorItem・TagItem）。</summary>
+    /// <summary>右クリックしたまとまり（FolderItem・GroupCard・GroupHeaderRow・AuthorItem・AuthorMediaCard・TagItem・TagGroupCard）。</summary>
     private object? _menuCard;
 
     /// <summary>右クリックしたカードの中の作品（メニューを開いている間だけ。TargetsOf が読む）。</summary>
@@ -26,10 +28,41 @@ public sealed partial class ShellViewModel
 
     /// <summary>メニューの先頭の「「名前」の N 件をまとめて変更」。</summary>
     /// <remarks>メニューの見出しでは「_」が下線の印になって消えるので、「__」にする（20_anime など）。</remarks>
-    public string CardSelectionText => _menuCard is null ? "" : $"「{CardTitle(_menuCard).Replace("_", "__", StringComparison.Ordinal)}」の {_cardTargets?.Count ?? 0:N0} 件をまとめて変更";
+    public string CardSelectionText => _menuCard switch
+    {
+        null => "",
+        GroupCard => GroupSelectionText, // 複数選んだグループ・フォルダーの階層でいっしょに選んだ作品も数える
+        _ => $"「{MenuTitle(_menuCard)}」の {_cardTargets?.Count ?? 0:N0} 件をまとめて変更",
+    };
 
-    /// <summary>それぞれだけの操作がある（タグのまとまりにはないので、その前の区切りも出さない）。</summary>
-    public bool CardHasOwnActions => _menuCard is not TagGroupCard;
+    /// <summary>「ごみ箱へ」の文字。フォルダー画面のフォルダーはフォルダーそのもの、ほかは中の作品をごみ箱へ移す。</summary>
+    public string CardDeleteText => _menuCard switch
+    {
+        _ when CardCanDeleteFolder => "ごみ箱へ",
+        GroupCard => Items.OfType<GroupCard>().Count(c => c.IsSelected) is > 1 and var n
+            ? $"{n:N0} グループの {_cardTargets?.Count ?? 0:N0} 件をごみ箱へ"
+            : $"「{MenuTitle(_menuCard)}」の {_cardTargets?.Count ?? 0:N0} 件をごみ箱へ",
+        { } card => $"「{MenuTitle(card)}」の {_cardTargets?.Count ?? 0:N0} 件をごみ箱へ",
+        _ => "ごみ箱へ",
+    };
+
+    /// <summary>メニューの見出しでは「_」が下線の印になって消えるので、「__」にする（20_anime など）。</summary>
+    private static string MenuTitle(object card) => CardTitle(card).Replace("_", "__", StringComparison.Ordinal);
+
+    /// <summary>
+    /// 「ごみ箱へ」で中の作品をまとめて移す（2026-11-23 のグループのカード・見出しの「ごみ箱へ」を、作者・タグのカードにも広げた）。
+    /// タグのまとまり（すべて・AI タグなど）は広すぎるので出さない。フォルダーのカードはフォルダー画面でフォルダーそのものを消す（CardCanDeleteFolder）。
+    /// </summary>
+    public bool CardCanDeleteWorks => _menuCard is GroupCard or GroupHeaderRow or AuthorItem or AuthorMediaCard or TagItem && _cardTargets is { Count: > 0 };
+
+    /// <summary>「ごみ箱へ」を出す。</summary>
+    public bool CardCanDelete => CardCanDeleteFolder || CardCanDeleteWorks;
+
+    /// <summary>それぞれだけの操作・ごみ箱へのどれかがある（なければ、その前の区切りも出さない）。</summary>
+    public bool CardHasOwnActions => CardCanReveal || CardIsAuthor || CardIsTag || CardCanRenameFolder || CardCanChangeFolderSettings || CardCanDelete;
+
+    /// <summary>「開く」を出す（見出しは押すと折りたたむだけで、開く先がない）。</summary>
+    public bool CardCanOpen => _menuCard is not GroupHeaderRow;
 
     public bool CardIsFolder => _menuCard is FolderItem;
 
@@ -37,7 +70,7 @@ public sealed partial class ShellViewModel
     public bool CardIsAuthor => _menuCard is AuthorItem or AuthorMediaCard;
 
     /// <summary>「新しいタブで開く」を出す（タグのまとまりは、タグ別の中で切り替えるだけなので出さない）。</summary>
-    public bool CardCanOpenInNewTab => _menuCard is not TagGroupCard;
+    public bool CardCanOpenInNewTab => _menuCard is not (TagGroupCard or GroupHeaderRow);
 
     public bool CardIsTag => _menuCard is TagItem;
 
@@ -58,8 +91,8 @@ public sealed partial class ShellViewModel
     /// </summary>
     private bool MenuFolderIsSelected => _menuCard is FolderItem folder && ReferenceEquals(SelectedItem, folder);
 
-    /// <summary>エクスプローラーで開ける（フォルダー・作者）。</summary>
-    public bool CardCanReveal => _menuCard is FolderItem or AuthorItem or AuthorMediaCard;
+    /// <summary>エクスプローラーで開ける（フォルダー・フォルダーの階層のカード・作者）。</summary>
+    public bool CardCanReveal => _menuCard is FolderItem or AuthorItem or AuthorMediaCard or GroupCard { IsTreeFolder: true };
 
     private static string CardTitle(object card) => card switch
     {
@@ -68,6 +101,8 @@ public sealed partial class ShellViewModel
         TagItem t => t.Name,
         AuthorMediaCard m => m.Media.Label, // 作者の画面の中なので、メディアの名前だけ（長いと見出しが切れる）
         TagGroupCard g => g.Group,
+        GroupCard g => g.Title,
+        GroupHeaderRow h => h.Label.Length > 0 ? h.Label : "（なし）", // グループのカードの Title と同じ
         _ => "",
     };
 
@@ -91,13 +126,22 @@ public sealed partial class ShellViewModel
     public void PrepareCardMenu(object? card)
     {
         _menuCard = card;
-        _cardTargets = card is null ? null : WorksInCard(card).Select(RowFor).ToList();
+        if (card is GroupCard group && !group.IsSelected && !ReferenceEquals(SelectedItem, group) && Items.Contains(group))
+            ContextSelect(group); // 右クリックで選ぶのと同じ（キーボードのメニューキーで開いたときも、そのカードを相手にする）
+        _cardTargets = card switch
+        {
+            null => null,
+            GroupCard => WorksInSelectedGroups(), // 右クリックで選んだカード（複数選択ならすべて）の中の作品
+            GroupHeaderRow header => [.. Works.Where(w => w.GroupLabel == header.Label)],
+            _ => [.. WorksInCard(card).Select(RowFor)],
+        };
         if (card is FolderItem folder && !ReferenceEquals(SelectedItem, folder) && Items.Contains(folder))
             SelectedItem = folder; // フォルダーの設定は選んだフォルダーに付ける（右クリックで選ぶのと同じ）
         foreach (var name in new[]
         {
             nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardCanDeleteFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
             nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
+            nameof(CardCanOpen), nameof(CardCanDelete), nameof(CardCanDeleteWorks), nameof(CardDeleteText),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
         })
             OnPropertyChanged(name);
@@ -193,8 +237,8 @@ public sealed partial class ShellViewModel
     {
         switch (card)
         {
-            case FolderItem folder:
-                await OpenItemAsync(folder);
+            case FolderItem or GroupCard:
+                await OpenItemAsync((GalleryItem)card);
                 break;
             case AuthorItem author:
                 OpenAuthor(author);
@@ -219,8 +263,8 @@ public sealed partial class ShellViewModel
     {
         switch (card)
         {
-            case FolderItem folder:
-                OpenItemInNewTab(folder);
+            case FolderItem or GroupCard:
+                OpenItemInNewTab((GalleryItem)card);
                 break;
             case AuthorItem author:
                 OpenAuthorInNewTab(author);
@@ -246,6 +290,9 @@ public sealed partial class ShellViewModel
         {
             case ("reveal", FolderItem folder):
                 OpenFolderInExplorer(folder);
+                break;
+            case ("reveal", GroupCard group):
+                RevealTreeFolder(group);
                 break;
             case ("rename-folder", FolderItem folder):
                 await RenameFolderAsync(folder);
@@ -276,4 +323,14 @@ public sealed partial class ShellViewModel
                 break;
         }
     }
+
+    /// <summary>
+    /// まとまりの右クリックの「ごみ箱へ」: フォルダー画面のフォルダーはフォルダーそのもの、ほかは中の作品をまとめて（確認なし。Ctrl+Z で戻せる。
+    /// 空になった作品の親フォルダー（作者のフォルダー）も消す: ShellViewModel.GroupDelete）。
+    /// </summary>
+    [RelayCommand]
+    private Task DeleteCardAsync() =>
+        CardCanDeleteFolder ? DeleteCardFolderAsync()
+        : CardCanDeleteWorks ? DeleteGroupWorksAsync(_cardTargets ?? [])
+        : Task.CompletedTask;
 }

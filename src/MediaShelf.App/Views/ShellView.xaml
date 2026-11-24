@@ -271,160 +271,6 @@
                 </MenuItem>
             </ContextMenu>
 
-            <!-- 「フォルダーにまとめる」のグループのカードの右クリック（v0.59.0。2026-11-04 ユーザー希望）。中の作品すべてをまとめて変える。
-                 削除・すぐ移動・名前の変更は、多くの作品をうっかり動かさないよう出さない（中に入って選ぶ） -->
-            <ContextMenu x:Key="GroupMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened">
-                <MenuItem Header="{Binding PlacementTarget.Tag.GroupSelectionText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" IsEnabled="False" />
-                <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
-                          Command="{Binding PlacementTarget.Tag.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
-                          Command="{Binding PlacementTarget.Tag.OpenItemInNewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <!-- 2026-11-22: フォルダーの階層のカードは、そのフォルダーをエクスプローラーで開ける -->
-                <MenuItem Header="エクスプローラーで開く" CommandParameter="{Binding}"
-                          Visibility="{Binding IsTreeFolder, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.RevealTreeFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <Separator />
-                <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                          Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{StaticResource Accent2Brush}" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="{Binding PlacementTarget.Tag.EditTagsMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                          Command="{Binding PlacementTarget.Tag.EditTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="{Binding PlacementTarget.Tag.TagWithAiMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                          Visibility="{Binding PlacementTarget.Tag.CanTagWithAiMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.TagWithAiCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE945;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="AI のタグと年齢区分を外す"
-                          Visibility="{Binding PlacementTarget.Tag.HasAiTagsInTargets, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.RemoveAiTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="年齢区分">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="フォルダーの設定に従う" CommandParameter="inherit"
-                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <Separator />
-                    <MenuItem Header="未分類" CommandParameter="unrated"
-                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="一般" CommandParameter="general"
-                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="R15" CommandParameter="r15"
-                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="R18" CommandParameter="r18"
-                              Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                </MenuItem>
-                <!-- ★評価・色ラベル（2026-11-22 ユーザー希望。Ctrl+0〜5 でも評価を付ける） -->
-                <MenuItem Header="評価">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="★★★★★" InputGestureText="Ctrl+5" CommandParameter="5"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★★★★☆" InputGestureText="Ctrl+4" CommandParameter="4"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★★★☆☆" InputGestureText="Ctrl+3" CommandParameter="3"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★★☆☆☆" InputGestureText="Ctrl+2" CommandParameter="2"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★☆☆☆☆" InputGestureText="Ctrl+1" CommandParameter="1"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <Separator />
-                    <MenuItem Header="評価を外す" InputGestureText="Ctrl+0" CommandParameter="0"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                </MenuItem>
-                <MenuItem Header="色ラベル">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="赤" CommandParameter="red"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#FF453A" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="橙" CommandParameter="orange"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#FF9F0A" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="黄" CommandParameter="yellow"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#FFD60A" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="緑" CommandParameter="green"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#30D158" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="青" CommandParameter="blue"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#0A84FF" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="紫" CommandParameter="purple"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#BF5AF2" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="灰" CommandParameter="gray"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#98989D" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <Separator />
-                    <MenuItem Header="色ラベルを外す" CommandParameter="none"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                </MenuItem>
-                <Separator />
-                <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
-                          ItemsSource="{Binding PlacementTarget.Tag.DestinationMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                          Visibility="{Binding PlacementTarget.Tag.HasDestinations, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <!-- 2026-11-23 ユーザー希望「ファンのグループを右クリックして削除できるようにしたい（アーティストごととか）」: 中の作品をまとめてごみ箱へ（Ctrl+Z で戻せる） -->
-                <Separator />
-                <MenuItem Header="ごみ箱へ"
-                          Command="{Binding PlacementTarget.Tag.DeleteSelectedGroupsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-            </ContextMenu>
-
             <!-- ビューア・マンガ・動画の右クリック（v0.72.0。2026-11-05 ユーザー希望「右クリックメニューをギャラリーのとこでも」）。
                  下の操作の帯（WorkActionBar）と同じ操作を、見ている作品（ActionWork）に行う。DataContext は ShellViewModel（開くときに渡す） -->
             <ContextMenu x:Key="ViewedWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened">
@@ -690,13 +536,15 @@
                 </MenuItem>
             </ContextMenu>
 
-            <!-- 2026-11-13 ユーザー希望「フォルダー、作者、タグでの右クリックメニューをメディア別と同じにしてほしい」:
-                 フォルダー・作者・タグのカードのメニュー。上はメディア別のカード（GroupMenu）と同じ項目で、カードの中の作品にまとめて行う
-                 （相手はメニューを開いたときに決める。ShellViewModel.CardMenu）。下にそれぞれだけの操作を置く -->
+            <!-- まとまりの右クリック（2026-11-13 ユーザー希望「フォルダー、作者、タグでの右クリックメニューをメディア別と同じにしてほしい」）。
+                 2026-11-24 ユーザー希望「全ての画面でできる操作を統一してほしい」: メディア別などのグループのカード・フォルダーの階層・グループの見出しも、
+                 フォルダー・作者・タグのカードと同じこのメニューにした（前は GroupMenu と見出しだけのメニューが別にあった）。
+                 上は共通の項目で、まとまりの中の作品にまとめて行う（相手はメニューを開いたときに決める。ShellViewModel.CardMenu）。下にそれぞれだけの操作と「ごみ箱へ」を置く -->
             <ContextMenu x:Key="CardMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened"
                          Opened="OnCardMenuOpened" Closed="OnCardMenuClosed">
                 <MenuItem Header="{Binding PlacementTarget.Tag.CardSelectionText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" IsEnabled="False" />
                 <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanOpen, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.OpenCardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
@@ -881,10 +729,11 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <!-- 2026-11-22 ユーザー希望「フォルダー画面でフォルダーを削除できるようにしてほしい」: 確認なしでごみ箱へ（Ctrl+Z で戻せる） -->
-                <MenuItem Header="ごみ箱へ" InputGestureText="Delete"
-                          Visibility="{Binding PlacementTarget.Tag.CardCanDeleteFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.DeleteCardFolderCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                <!-- 確認なしでごみ箱へ（Ctrl+Z で戻せる）。フォルダー画面のフォルダーはフォルダーそのもの（2026-11-22 ユーザー希望「フォルダー画面でフォルダーを削除できるようにしてほしい」）、
+                     ほかは中の作品をまとめて（2026-11-23 ユーザー希望「ファンのグループを右クリックして削除できるようにしたい（アーティストごととか）」） -->
+                <MenuItem Header="{Binding PlacementTarget.Tag.CardDeleteText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanDelete, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.DeleteCardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
                     </MenuItem.Icon>
@@ -999,9 +848,10 @@
                     <DataTrigger Binding="{Binding IsDiskFile}" Value="True">
                         <Setter Property="ContextMenu" Value="{StaticResource DiskFileMenu}" />
                     </DataTrigger>
-                    <!-- v0.59.0: 「フォルダーにまとめる」のグループは、中の作品をまとめて変えるメニュー -->
+                    <!-- v0.59.0: 「フォルダーにまとめる」のグループは、中の作品をまとめて変えるメニュー（2026-11-24: フォルダー・作者・タグと同じ CardMenu）。
+                         フォルダーの階層のカード・メディアのカードも IsFolder なので、上の CardMenu になる -->
                     <DataTrigger Binding="{Binding KindLabel}" Value="グループ">
-                        <Setter Property="ContextMenu" Value="{StaticResource GroupMenu}" />
+                        <Setter Property="ContextMenu" Value="{StaticResource CardMenu}" />
                     </DataTrigger>
                 </Style.Triggers>
             </Style>
@@ -1264,7 +1114,7 @@
                 <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
                         Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
                         Background="Transparent"
-                        Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="GroupMenu">
+                        Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="CardMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
                                       Command="{Binding Data.SelectCommand, Source={StaticResource Shell}}" />
@@ -1376,22 +1226,13 @@
 
             <!-- グループの見出し（クリックで折りたたみ） -->
             <DataTemplate DataType="{x:Type vm:GroupHeaderRow}">
-                <Border Background="Transparent" Cursor="Hand" Margin="0,6,16,14" Padding="0,4">
+                <!-- 2026-11-24 ユーザー希望「全ての画面でできる操作を統一してほしい」: 見出しの右クリックも、グループのカードと同じメニュー（見出しの下の作品にまとめて行う。前はごみ箱へだけ） -->
+                <Border Background="Transparent" Cursor="Hand" Margin="0,6,16,14" Padding="0,4"
+                        Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="CardMenu">
                     <Border.InputBindings>
                         <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
                                       Command="{Binding Data.ToggleGroupCommand, Source={StaticResource Shell}}" />
                     </Border.InputBindings>
-                    <!-- 2026-11-23 ユーザー希望「ファンのグループを右クリックして削除できるようにしたい（アーティストごととか）」: 見出しの下の作品をまとめてごみ箱へ -->
-                    <Border.ContextMenu>
-                        <ContextMenu Style="{StaticResource DarkContextMenu}">
-                            <MenuItem Header="{Binding Converter={x:Static views:GroupHeaderMenu.DeleteText}}" CommandParameter="{Binding}"
-                                      Command="{Binding Data.DeleteHeaderGroupCommand, Source={StaticResource Shell}}">
-                                <MenuItem.Icon>
-                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
-                                </MenuItem.Icon>
-                            </MenuItem>
-                        </ContextMenu>
-                    </Border.ContextMenu>
                     <DockPanel>
                         <TextBlock x:Name="Chevron" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="11" Width="20"
                                    Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
