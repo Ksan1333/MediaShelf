@@ -335,7 +335,16 @@ public sealed partial class ShellViewModel
     /// <summary>v0.69.0: カードは絵を読むので、作品の一覧と同じく 200 枚ずつ並べる。</summary>
     private int _tagShownLimit = ShownPageSize;
 
-    public IReadOnlyList<TagItem> VisibleTagItems => MatchingTagItems.Take(_tagShownLimit).ToList();
+    public IReadOnlyList<TagItem> VisibleTagItems
+    {
+        get
+        {
+            var matching = MatchingTagItems;
+            var shown = matching.Take(_tagShownLimit);
+            // 2026-11-24: 一番目にランダムのタグ（20 件以上）。本来の場所にも出す
+            return RandomTagItem(matching) is { } random ? [random with { IsRandom = true }, .. shown] : shown.ToList();
+        }
+    }
 
     public bool HasMoreTags => MatchingTagItems.Count > _tagShownLimit;
 
@@ -375,7 +384,7 @@ public sealed partial class ShellViewModel
     /// 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」で、
     /// 自動で付けたタグも「フォルダータグ」のまとまりに出すようにした（前は AI のタグと自分で付けたタグだけを出していた）。
     /// </summary>
-    private IReadOnlyList<TagItem> ChosenTagItems => TagGroup == AllTagsGroup ? BaseTagItems : BaseTagItems.Where(t => InTagGroup(t, TagGroup)).ToList();
+    private IReadOnlyList<TagItem> ChosenTagItems => TagGroup == AllTagsGroup && !HasCommonTags ? BaseTagItems : BaseTagItems.Where(t => InTagGroup(t, TagGroup)).ToList();
 
     partial void OnTagItemsChanged(IReadOnlyList<TagItem> value)
     {
@@ -592,9 +601,12 @@ public sealed record TagItem(TagInfo Info)
 
     public string Name => Info.Name;
     public string CountText => $"{Info.Count:N0} 件";
+
+    /// <summary>タグ別の一番目に出す、ランダムに選んだタグのカード（2026-11-24）。</summary>
+    public bool IsRandom { get; init; }
     public bool HasAliases => Info.Aliases.Count > 0;
     public string AliasText => HasAliases ? "別名: " + string.Join("、", Info.Aliases) : "";
 
     /// <summary>カードの 2 行目（v0.69.0）: 件数と別名。</summary>
-    public string CardSubtitle => HasAliases ? $"{CountText} · {AliasText}" : CountText;
+    public string CardSubtitle => (IsRandom ? "ランダム · " : "") + (HasAliases ? $"{CountText} · {AliasText}" : CountText);
 }

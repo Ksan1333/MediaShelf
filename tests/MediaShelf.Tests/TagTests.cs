@@ -635,6 +635,47 @@ public sealed class TagTests : IDisposable
     }
 
     /// <summary>
+    /// 2026-11-24 ユーザー希望「タグ別で余りにも一致件数が多すぎるというか一般的過ぎるタグは外したい」「20件以上登録されているタグをランダムで表示するものも混ぜてほしい」:
+    /// 設定の件数以上の作品に付いているタグは「多すぎるタグ」にだけ出す（作品からは外さない）。タグ別の一番目に、20 件以上のタグ（多すぎるタグは除く）から
+    /// ランダムに選んだタグを「ランダム」の印付きで出す（検索中は出さない）。
+    /// </summary>
+    [Fact]
+    public async Task TagsPage_HidesCommonTags_AndShowsARandomTagFirst()
+    {
+        var works = _library.ListWorks();
+        Assert.True(works.Count > ShellViewModel.RandomTagMinimum, $"作品 {works.Count} 件");
+        foreach (var (work, i) in works.Select((w, i) => (w, i)))
+            _library.SetWorkTags(work, i < ShellViewModel.RandomTagMinimum ? ["どこにでも", "二十"] : i == works.Count - 1 ? ["どこにでも", "少ない"] : ["どこにでも"]);
+        var shell = Shell();
+        await shell.WaitTagOriginsAsync();
+        shell.SetTagCommonLimit(works.Count);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+
+        Assert.Equal(["すべて", "AI タグ", "自分で付けたタグ", ShellViewModel.CommonTagsGroup], shell.TagTree.Select(n => n.Header));
+        var first = shell.VisibleTagItems[0];
+        Assert.True(first.IsRandom);
+        Assert.Equal("二十", first.Name);
+        Assert.StartsWith("ランダム · 20 件", first.CardSubtitle);
+        Assert.Equal(["二十", "少ない"], shell.VisibleTagItems.Skip(1).Select(t => t.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(first.Name, shell.VisibleTagItems[0].Name); // 出し直しても同じタグ
+
+        shell.OpenSideNode(shell.TagTree.Single(n => n.Key == ShellViewModel.CommonTagsGroup));
+        Assert.Equal(["どこにでも"], shell.VisibleTagItems.Select(t => t.Name));
+        Assert.Contains("どこにでも", Work("夜明けの記録").Tags); // 作品からは外さない
+
+        shell.OpenSideNode(shell.TagTree.Single(n => n.Key == ShellViewModel.AllTagsGroup));
+        shell.TagSearchText = "少";
+        Assert.Equal(["少ない"], shell.VisibleTagItems.Select(t => t.Name)); // 検索中はランダムを出さない
+        shell.TagSearchText = "";
+
+        // 隠さない: 多すぎるタグのまとまりはなくなり、ランダムの候補にもなる
+        shell.SetTagCommonLimit(0);
+        Assert.DoesNotContain(shell.TagTree, n => n.Key == ShellViewModel.CommonTagsGroup);
+        Assert.Contains(shell.VisibleTagItems.Skip(1), t => t.Name == "どこにでも");
+        Assert.Contains(shell.VisibleTagItems[0].Name, new[] { "どこにでも", "二十" });
+    }
+
+    /// <summary>
     /// 2026-11-24 ユーザー希望「フォルダーによる自動タグ付けは削除し、既存のも削除してほしい」: 自動で付けたタグを作品から外す。
     /// 自分で付けたタグ・AI のタグは残し、自動だけだったタグはタグごと消す。同じタグをほかの作品に自分で付けていれば、そちらは残す。
     /// </summary>

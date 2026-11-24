@@ -213,6 +213,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
         _titleRulesVersion = view.TitleRulesVersion;
         _autoTagsRemoved = view.AutoTagsRemoved;
+        _tagCommonLimit = view.TagCommonLimit;
         _scanScopeVersion = view.ScanScopeVersion;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
@@ -494,7 +495,8 @@ public sealed partial class ShellViewModel : ObservableObject
             SplitRatio: SplitRatio,
             ShowDetailsPane: DetailsPaneOn,
             InboxGrouping: _inboxGrouping,
-            AutoTagsRemoved: _autoTagsRemoved));
+            AutoTagsRemoved: _autoTagsRemoved,
+            TagCommonLimit: _tagCommonLimit));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -803,6 +805,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (IsSettingsPage)
             RefreshMediaRows(); // 2026-11-12: 右クリックで変えた一覧の分け方を、設定の行にも出す
         OnPropertyChanged(nameof(IsPlaceholderPage));
+        ResetRandomTag(); // 2026-11-24: タグ別を開くたびにランダムのタグを選び直す
         OnPropertyChanged(nameof(IsTagsPage));
         OnPropertyChanged(nameof(IsAuthorsPage));
         OnPropertyChanged(nameof(IsArtistsPage));

@@ -327,7 +327,7 @@ public sealed partial class ShellViewModel
     public const string AiTagsGroup = "AI タグ";
     public const string ManualTagsGroup = "自分で付けたタグ";
 
-    private static readonly string[] TagGroups = [AllTagsGroup, AiTagsGroup, ManualTagsGroup];
+    private static readonly string[] TagGroups = [AllTagsGroup, AiTagsGroup, ManualTagsGroup, CommonTagsGroup];
 
     private string _tagGroup = AllTagsGroup;
 
@@ -366,6 +366,9 @@ public sealed partial class ShellViewModel
     /// <summary>タグがそのまとまりに入るか（付け方を読む前は「すべて」にだけ入れる）。</summary>
     private bool InTagGroup(TagItem tag, string group)
     {
+        // 2026-11-24: 多すぎるタグは「多すぎるタグ」にだけ入れる
+        if (group == CommonTagsGroup || IsCommonTag(tag))
+            return group == CommonTagsGroup && IsCommonTag(tag);
         if (group == AllTagsGroup)
             return true;
         if (_tagOrigins is not { } origins)
@@ -407,12 +410,15 @@ public sealed partial class ShellViewModel
         TagTree.Clear();
         foreach (var group in TagGroups)
         {
+            if (group == CommonTagsGroup && !HasCommonTags)
+                continue;
             var tags = BaseTagItems.Where(t => InTagGroup(t, group)).ToList(); // 2026-11-13: 絞り込んでいれば合う作品のタグ
             var tip = group switch
             {
                 AllTagsGroup => "すべてのタグ",
                 AiTagsGroup => "AI が画像から付けたタグ",
                 ManualTagsGroup => "自分で付けたタグ（作品の右クリック →「タグを編集…」）",
+                CommonTagsGroup => $"{_tagCommonLimit:N0} 件以上の作品に付いているタグ（一般的すぎるので、ほかのまとまりには出しません。件数は設定の「タグ」で変えられます）",
                 _ => "自分で付けたタグ",
             };
             var loading = _tagOrigins is null && group != AllTagsGroup;

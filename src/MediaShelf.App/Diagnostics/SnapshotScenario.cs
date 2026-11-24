@@ -159,6 +159,13 @@ public static class SnapshotScenario
                     File.SetCreationTimeUtc(Path.Combine(root, @"60_picture\旅行\20240101_120005_2.jpg"), shot);
                     library.ScanRoot(library.GetRoots().Single());
                 }
+                // 2026-11-24: タグ別のランダムのタグと多すぎるタグの見本。全部の作品に「架空のよくあるタグ」、20 件に「架空の人気タグ」を付ける
+                if (options.Dialog == "tags-random")
+                {
+                    var all = library.ListWorks();
+                    foreach (var (work, i) in all.Select((w, i) => (w, i)))
+                        library.SetWorkTags(work, [.. work.Tags, "架空のよくあるタグ", .. i < ShellViewModel.RandomTagMinimum ? new[] { "架空の人気タグ" } : []]);
+                }
                 // 音楽フォルダーの見本（v0.25.0）: 音楽のフォルダーを開いて描くときだけ、架空のアルバムを足して音楽フォルダーにする
                 if (options.Folder?.StartsWith(DemoLibrary.MusicFolder, StringComparison.Ordinal) == true)
                 {
@@ -382,6 +389,8 @@ public static class SnapshotScenario
             if (options.Page is { } page)
             {
                 shell.LoadTagOriginsNow(); // タグ別は AI のタグと自分で付けたタグだけ（裏で読むのを待たずに描く）
+                if (options.Dialog == "tags-random")
+                    shell.SetTagCommonLimit(library.ListWorks().Count); // 全部の作品に付いたタグを「多すぎるタグ」に
                 if (MediaShelf.Core.Catalog.AuthorFolders.NameOf(page) is { } author)
                     shell.OpenAuthorByName(author); // v1.15.0: 「作者^名前」は作者の画面
                 else if (page.StartsWith(ShellViewModel.TagViewPrefix, StringComparison.Ordinal))

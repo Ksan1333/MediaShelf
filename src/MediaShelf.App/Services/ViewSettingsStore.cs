@@ -97,7 +97,8 @@ public sealed record ViewSettings(
     bool ShowDetailsPane = false,
     bool DuplicateSimilarImages = true,
     InboxGrouping InboxGrouping = InboxGrouping.Media,
-    bool AutoTagsRemoved = false)
+    bool AutoTagsRemoved = false,
+    int TagCommonLimit = 5_000)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
