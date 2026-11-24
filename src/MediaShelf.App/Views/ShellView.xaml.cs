@@ -843,8 +843,16 @@ public partial class ShellView : UserControl
         if (!ScreenTabStrip.IsVisible || PresentationSource.FromVisual(ScreenTabStrip) is null)
             return false;
         var point = ScreenTabStrip.PointFromScreen(screen);
-        return point.X >= 0 && point.Y >= 0 && point.X < ScreenTabStrip.ActualWidth && point.Y < ScreenTabStrip.ActualHeight;
+        // 上下はタブの並び（帯の下に寄せてあり、帯より低い）から測る。外す判定（TabDragReorder.IsTornOut）と同じ基準にして、入れた直後にまた外れないように
+        var y = ScreenTabBox.PointFromScreen(screen).Y;
+        return point.X >= 0 && point.X < ScreenTabStrip.ActualWidth && y >= -MergeMargin && y < ScreenTabBox.ActualHeight + MergeMargin;
     }
+
+    /// <summary>
+    /// 帯の上下に、これだけ外れていても帯に重ねたとみなす（2026-11-25 ユーザー希望「もっと早く、判定を緩くできないか？」。前は帯の内側ちょうどだけ）。
+    /// タブを外す距離（TabDragReorder.TearDistance の 14）より小さくして、入れた直後にまた外れないようにしている。
+    /// </summary>
+    private const double MergeMargin = 8;
 
     /// <summary>画面上の点（物理ピクセル）で離したタブを入れる位置（真ん中がその点より左にあるタブの数）。</summary>
     internal int TabInsertIndexAt(Point screen)

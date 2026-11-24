@@ -165,8 +165,11 @@ public static class TabDragReorder
             TabStripPanel.SettleDragged(item);
     }
 
-    /// <summary>帯から上下にこれだけ離れたら、タブを窓から引き出したとみなす。</summary>
-    private const double TearDistance = 32;
+    /// <summary>
+    /// 帯から上下にこれだけ離れたら、タブを窓から引き出したとみなす。2026-11-25 ユーザー希望「もっと早く、判定を緩くできないか？」: 32 から 14 にした
+    /// （Chrome は 15）。別の窓の帯に入る範囲（ShellView.MergeMargin の 8）より大きくして、入れた直後にまた外れないようにしている。
+    /// </summary>
+    private const double TearDistance = 14;
 
     /// <summary>マウスがタブの帯から上下に離れた、または窓の外に出た。</summary>
     private static bool IsTornOut(ListBox list, MouseEventArgs e)
