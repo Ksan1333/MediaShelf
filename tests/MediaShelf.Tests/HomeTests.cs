@@ -74,6 +74,41 @@ public sealed class HomeTests : IDisposable
     private static IReadOnlyList<string> Titles(ShellViewModel shell, string section) =>
         shell.HomeSections.Single(s => s.Title == section).Works.Select(w => w.Title).Order(StringComparer.Ordinal).ToList();
 
+    /// <summary>
+    /// 2026-11-24 ユーザー希望「ホーム画面がどうしても重いのでキャッシュしたものを出すようにして、裏で更新する」: 前回のホームの段と上の数を覚え、
+    /// 次に開いたときは使った記録を DB から読む前にそれを出す（数も「…」にしない）。裏で読み直したら今の記録で作り直す。
+    /// </summary>
+    [Fact]
+    public async Task Home_ShowsTheCachedSectionsFirst_ThenRefreshes()
+    {
+        Library();
+        _library.SaveProgress(Work("架空の動画"), 0, 754_000);
+        _library.SetFavorite([Work("架空のまんが")], true);
+        var data = _temp.Combine("data");
+        var first = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), dataDirectory: data));
+        first.Reload();
+        first.ShowHome();
+        await first.WhenHomeLoaded();
+        var cache = Path.Combine(data, ShellViewModel.HomeCacheFileName);
+        for (var i = 0; i < 50 && !File.Exists(cache); i++)
+            await Task.Delay(20);
+        Assert.True(File.Exists(cache));
+        await Task.Delay(100); // 数を書き足す分
+        Assert.True(File.ReadAllText(cache).Contains("754000", StringComparison.Ordinal), File.ReadAllText(cache));
+
+        // 記録を変えても、次のホームはまず前回の段を出す
+        _library.SaveProgress(Work("架空の見ていない動画"), 0, 5_000);
+        var second = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), dataDirectory: data));
+        second.Reload();
+        second.ShowHome();
+        for (var i = 0; i < 100 && second.HomeSections.Count == 0; i++)
+            await Task.Delay(10);
+        await second.WhenHomeLoaded();
+        Assert.Equal(["架空のまんが"], Titles(second, "お気に入り"));
+        Assert.Equal(["架空の動画", "架空の見ていない動画"], Titles(second, "続きから")); // 読み直したら今の記録
+        Assert.All(second.HomeStats, s => Assert.NotNull(s.Count));
+    }
+
     [Fact]
     public void Activity_CombinesResumePositionsAndPlayTime()
     {

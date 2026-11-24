@@ -79,8 +79,11 @@ public sealed partial class ShellViewModel
 
         async Task Load()
         {
+            // 2026-11-24 ユーザー希望「ホーム画面がどうしても重いのでキャッシュしたものを出すようにして、裏で更新する」: 前回のホームを先に出す
+            if (!_activityLoaded && HomeSections.Count == 0)
+                await ShowCachedHomeAsync();
             // 最初の読み込み（まだ段がない）だけ印を出す。読み直しは前の段を出したまま
-            using var loading = _activity.Count == 0 ? BeginLoading("ホームを読み込んでいます…") : null;
+            using var loading = !_activityLoaded && HomeSections.Count == 0 ? BeginLoading("ホームを読み込んでいます…") : null;
             await _progressSave; // 閉じたばかりの作品の位置を保存し終えてから読む
             IReadOnlyList<WorkActivity> activity;
             try
@@ -94,6 +97,7 @@ public sealed partial class ShellViewModel
             if (load != _homeLoad)
                 return;
             _activity = activity;
+            _activityLoaded = true;
             if (IsHomePage)
                 await BuildHomeAsync();
         }
@@ -133,6 +137,9 @@ public sealed partial class ShellViewModel
 
         async Task Run()
         {
+            // 前回のホームを出している間は、使った記録を読み終えるまで作り直さない（空の「続きから」で置き換えない）
+            if (!_activityLoaded && _homeFromCache)
+                return;
             var works = _allWorks;
             var activity = _activity;
             var matchers = _matchers;
@@ -140,6 +147,7 @@ public sealed partial class ShellViewModel
             if (build != _homeBuild || !IsHomePage)
                 return;
             ApplyHome(picks);
+            SaveHomeCache(picks);
         }
     }
 
@@ -245,7 +253,8 @@ public sealed partial class ShellViewModel
         var inAll = _nav.FirstOrDefault(n => n.Label == MediaHubLabel)?.Filter ?? (_ => false);
         var inbox = _nav.FirstOrDefault(n => n.IsInbox)?.Filter ?? (_ => false);
         var review = _nav.FirstOrDefault(n => n.Label == "要確認")?.Filter ?? (_ => false);
-        HomeStats = Stats(null, null, null, null);
+        // 2026-11-24: 数え終えるまでは前回の数を出す（「…」にしない）
+        HomeStats = _cachedHomeStats is [var a0, var i0, var r0, var f0] ? Stats(a0, i0, r0, f0) : Stats(null, null, null, null);
         var loading = BeginLoading("ホームの数を数えています…");
         _homeStatsTask = Count();
 
@@ -272,7 +281,11 @@ public sealed partial class ShellViewModel
                     return (a, i, r, f);
                 });
                 if (ReferenceEquals(_homeStatsKey.Works, works) && ReferenceEquals(_homeStatsKey.Matchers, matchers))
+                {
                     HomeStats = Stats(all, inboxCount, reviewCount, favorites);
+                    _cachedHomeStats = [all, inboxCount, reviewCount, favorites];
+                    SaveHomeCache(null);
+                }
             }
             finally
             {
