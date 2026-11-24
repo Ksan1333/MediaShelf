@@ -402,6 +402,9 @@ public static class SnapshotScenario
                     Wait(shell.FolderLoading);
                 }
                 shell.IsInboxPreview = options.Preview;
+                // 2026-11-24: 新着の整理のまとめ方（--page 新着の整理 --settings-tab author / folder）
+                if (shell.IsInboxPage && options.SettingsTab is "author" or "folder")
+                    shell.SetInboxGroupingCommand.Execute(options.SettingsTab);
                 shell.IsSidebarCollapsed = options.NoSidebar;
                 if (options.SettingsTab is { } settingsTab)
                     shell.SettingsSection = settingsTab;

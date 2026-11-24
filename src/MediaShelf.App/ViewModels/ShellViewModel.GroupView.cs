@@ -91,7 +91,8 @@ public sealed partial class ShellViewModel
     /// <summary>グループの帯の「戻る先」の名前（v0.69.0: 「すべて」のメディアのカードの中なら「すべて」）。</summary>
     public string GroupCrumbText => IsTagView ? TagsLabel
         : IsAuthorView ? _openGroup is null ? AuthorsLabel : AuthorViewName
-        : _openMedia is not null && _openGroup is null ? IsInboxPage ? "新着の整理" : MediaHubLabel : "すべてのグループ";
+        : _openMedia is not null && _openGroup is null ? IsInboxPage ? "新着の整理" : MediaHubLabel
+        : IsInboxCustomGrouping ? "新着の整理" : "すべてのグループ";
 
     /// <summary>
     /// グループの帯の区切り（2026-11-14 ユーザー希望「パンくずリストの各地点をタップできるようにしてタップした地点に戻れるように」）。
@@ -135,7 +136,7 @@ public sealed partial class ShellViewModel
             }
             else
             {
-                crumbs.Add(new("すべてのグループ", GroupCrumbTarget.GroupCards));
+                crumbs.Add(new(IsInboxCustomGrouping ? "新着の整理" : "すべてのグループ", GroupCrumbTarget.GroupCards)); // 2026-11-24: 新着の整理を作者別・フォルダー別でまとめたとき
                 crumbs.Add(new(GroupName(_openGroup), GroupCrumbTarget.Current));
             }
             return crumbs;
@@ -325,7 +326,7 @@ public sealed partial class ShellViewModel
     private bool _inboxStayOnCards;
 
     /// <summary>新着の整理をメディアのカードで並べるか。</summary>
-    private bool UsesInboxMediaCards => IsInboxPage && !IsTagJump;
+    private bool UsesInboxMediaCards => IsInboxPage && !IsTagJump && _inboxGrouping == InboxGrouping.Media; // 2026-11-24: まとめ方がメディア別のとき
 
     /// <summary>新着の作品が、メディアのカード（Id。OtherMediaId は「その他」）に入るかを決める。</summary>
     private Func<WorkSummary, string, bool> InboxMediaClassifier()

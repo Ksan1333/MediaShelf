@@ -154,6 +154,61 @@ public sealed class InboxTests : IDisposable
         Assert.Equal(second.Work.Id, ((WorkRow)shell.SelectedItem!).Work.Id);
     }
 
+    /// <summary>
+    /// 2026-11-24 ユーザー希望「メディア別でわけるか作者別で分けるかフォルダ別で分けるか選べるようにして」: 新着の整理を作者・フォルダーのカードで分ける。
+    /// カードに入ると中の作品が並ぶ。メディア別に戻すとメディアのカード。
+    /// </summary>
+    [Fact]
+    public void InboxGrouping_ByAuthorAndFolder()
+    {
+        MakeInbox("30_manga");
+        MakeInbox("20_anime");
+        var shell = Shell();
+        ShowInbox(shell);
+        Assert.True(shell.IsInboxByMedia);
+
+        shell.SetInboxGroupingCommand.Execute("author");
+        Assert.True(shell.IsInboxByAuthor);
+        var authors = shell.Items.OfType<GroupCard>().Select(c => c.Label).ToList();
+        Assert.Contains("架空作者", authors); // 作品の作者（「架空作者 (架空サークル)」のフォルダーの作品）
+        Assert.Contains("作者なし", authors);
+        Assert.All(shell.Items, i => Assert.IsType<GroupCard>(i));
+        var card = shell.Items.OfType<GroupCard>().Single(c => c.Label == "架空作者");
+        shell.OpenItemCommand.Execute(card);
+        var inside = shell.Items.OfType<WorkRow>().ToList();
+        Assert.Equal(card.Count, inside.Count);
+        Assert.All(inside, r => Assert.Equal("架空作者", r.Author));
+        Assert.Equal(["新着の整理", "架空作者"], shell.GroupCrumbs.Select(c => c.Label));
+
+        shell.SetInboxGroupingCommand.Execute("folder");
+        Assert.True(shell.IsInboxByFolder);
+        var folders = shell.Items.OfType<GroupCard>().ToList();
+        Assert.True(folders.Count >= 2);
+        Assert.All(shell.Items, i => Assert.IsType<GroupCard>(i));
+
+        shell.SetInboxGroupingCommand.Execute("media");
+        Assert.All(shell.Items.OfType<GroupCard>(), c => Assert.NotNull(c.MediaId));
+    }
+
+    /// <summary>2026-11-24 ユーザー指摘「新着を整理で削除できない」: カードを選んで Delete（右クリックの「ごみ箱へ」と同じ）で、中の作品をごみ箱へ。</summary>
+    [Fact]
+    public async Task InboxGroupCard_DeleteKey_RecyclesTheWorksInside()
+    {
+        MakeInbox("30_manga");
+        var shell = Shell();
+        ShowInbox(shell);
+        shell.SetInboxGroupingCommand.Execute("author");
+        var others = shell.Items.OfType<GroupCard>().Where(c => c.Label != "架空作者").Select(c => c.Label).ToList();
+        var card = shell.Items.OfType<GroupCard>().Single(c => c.Label == "架空作者");
+        shell.SelectCommand.Execute(card);
+
+        await shell.DeleteSelectedGroupsCommand.ExecuteAsync(null);
+
+        Assert.NotEmpty(_recycleBin.Recycled);
+        Assert.DoesNotContain(shell.Items.OfType<GroupCard>(), c => c.Label == "架空作者");
+        Assert.Equal(others, shell.Items.OfType<GroupCard>().Select(c => c.Label).ToList()); // ほかの作者はそのまま
+    }
+
     [Fact]
     public async Task FolderMenu_OffersInbox_AndShowsItOnTheFolder()
     {

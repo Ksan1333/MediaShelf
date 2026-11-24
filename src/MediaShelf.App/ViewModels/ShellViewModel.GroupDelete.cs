@@ -1,4 +1,5 @@
 using System.IO;
+using CommunityToolkit.Mvvm.Input;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -7,6 +8,13 @@ namespace MediaShelf.App.ViewModels;
 // 中の作品をふつうの削除と同じく確認なしでごみ箱へ移し（Ctrl+Z で戻せる。保管フォルダーの作品は移さない）、空になった作品の親フォルダー（作者のフォルダー）は消す。
 public sealed partial class ShellViewModel
 {
+    /// <summary>
+    /// Delete キー: 選んだグループのカード（メディア・作者・フォルダーのカード。複数選択ならすべて）の中の作品をごみ箱へ
+    /// （2026-11-24 ユーザー指摘「新着を整理で削除できない」。前はカードを選んで Delete を押しても何も起きなかった。右クリックの「ごみ箱へ」と同じ）。
+    /// </summary>
+    [RelayCommand]
+    private Task DeleteSelectedGroupsAsync() => DeleteGroupWorksAsync(WorksInSelectedGroups());
+
     private async Task DeleteGroupWorksAsync(IReadOnlyList<WorkRow> works)
     {
         if (works.Count == 0 || IsScanning)

@@ -1329,6 +1329,16 @@
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
+                <!-- 2026-11-24 ユーザー希望「メディア別でわけるか作者別で分けるかフォルダ別で分けるか選べるようにして。（上の menu、右メニューから）」:
+                     新着の整理のまとめ方（上の帯の切り替えと同じ。並べ替えのボタンのメニューにも出る） -->
+                <MenuItem Header="まとめ方" Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="メディア別" IsCheckable="True" IsChecked="{Binding IsInboxByMedia, Mode=OneWay}" Command="{Binding SetInboxGroupingCommand}" CommandParameter="media" />
+                    <MenuItem Header="作者別" IsCheckable="True" IsChecked="{Binding IsInboxByAuthor, Mode=OneWay}" Command="{Binding SetInboxGroupingCommand}" CommandParameter="author" />
+                    <MenuItem Header="フォルダー別" IsCheckable="True" IsChecked="{Binding IsInboxByFolder, Mode=OneWay}" Command="{Binding SetInboxGroupingCommand}" CommandParameter="folder" />
+                </MenuItem>
                 <!-- v0.64.0 このメディアだけの表示。v0.65.0: メディアを開いているときは、変えるとそのメディアに覚える -->
                 <MenuItem Header="{Binding MediaViewNote}" IsEnabled="False"
                           Visibility="{Binding UsesMediaView, Converter={StaticResource BoolToVisibility}}" />
@@ -2012,6 +2022,21 @@
                      （前は縦の真ん中で、新着の整理のように題名の下に画面の中のタブがあると下にずれていた） -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
                             Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}">
+                    <!-- 2026-11-24 ユーザー希望「メディア別でわけるか作者別で分けるかフォルダ別で分けるか選べるようにして。（上の menu、右メニューから）」: 新着の整理のまとめ方 -->
+                    <Border x:Name="InboxGroupingSwitch" CornerRadius="12" Background="{StaticResource Surface2Brush}" Padding="3" Margin="0,0,10,0"
+                            Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" AutomationProperties.Name="新着の整理のまとめ方">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource SegmentButton}" Width="NaN"
+                                    ToolTip="メディアのカードで分ける" Command="{Binding SetInboxGroupingCommand}" CommandParameter="media" Tag="{Binding IsInboxByMedia}">
+                                    <TextBlock Margin="12,0" FontFamily="{StaticResource UiFont}" FontSize="13" Text="メディア別" /></Button>
+                            <Button Style="{StaticResource SegmentButton}" Width="NaN"
+                                    ToolTip="作者のフォルダーのカードで分ける" Command="{Binding SetInboxGroupingCommand}" CommandParameter="author" Tag="{Binding IsInboxByAuthor}">
+                                    <TextBlock Margin="12,0" FontFamily="{StaticResource UiFont}" FontSize="13" Text="作者別" /></Button>
+                            <Button Style="{StaticResource SegmentButton}" Width="NaN"
+                                    ToolTip="作品の入っているフォルダーのカードで分ける" Command="{Binding SetInboxGroupingCommand}" CommandParameter="folder" Tag="{Binding IsInboxByFolder}">
+                                    <TextBlock Margin="12,0" FontFamily="{StaticResource UiFont}" FontSize="13" Text="フォルダー別" /></Button>
+                        </StackPanel>
+                    </Border>
                     <Border CornerRadius="12" Background="{StaticResource Surface2Brush}" Padding="3">
                         <StackPanel Orientation="Horizontal">
                             <Button Style="{StaticResource SegmentButton}" Content="&#xF0E2;" ToolTip="カード表示"

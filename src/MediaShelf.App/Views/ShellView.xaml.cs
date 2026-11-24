@@ -427,6 +427,8 @@ public partial class ShellView : UserControl
             (ModifierKeys.None, Key.Delete) when folder && !typing && shell.IsDiskSingle | shell.IsMultiSelected => new ParameterCommand(shell.DiskFileActionCommand, "delete"),
             (ModifierKeys.None, Key.F2) when !folder && !typing && shell.SelectedWork is not null => shell.RenameCommand,
             (ModifierKeys.None, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.DeleteCommand,
+            // 2026-11-24 ユーザー指摘「新着を整理で削除できない」: グループのカード（メディア・作者・フォルダー）を選んで Delete を押すと、中の作品をごみ箱へ
+            (ModifierKeys.None, Key.Delete) when !folder && !typing && !e.IsRepeat && shell.SelectedItem is GroupCard => shell.DeleteSelectedGroupsCommand,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
             // 2026-11-22: 切り取り・コピー・貼り付け・新しいフォルダー（エクスプローラーと同じキー）
             (ModifierKeys.Control, Key.X) when !typing && shell.IsGalleryPage && !e.IsRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "cut"),
@@ -442,6 +444,13 @@ public partial class ShellView : UserControl
             (ModifierKeys.Control, Key.Z) when !typing && !e.IsRepeat => shell.UndoCommand,
             _ => null,
         };
+        if (command is not null && !command.CanExecute(null) && key == Key.Delete && shell.IsScanning)
+        {
+            // 2026-11-24 ユーザー指摘「新着を整理で削除できない」: 走査中は削除を止めている。前は何も言わなかった
+            shell.StatusText = "走査中は削除できません。走査が終わってからもう一度押してください（右上の「中止」で走査を止められます）";
+            e.Handled = true;
+            return;
+        }
         if (command is null || !command.CanExecute(null))
             return;
         e.Handled = true;

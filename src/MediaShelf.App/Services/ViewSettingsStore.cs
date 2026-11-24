@@ -19,6 +19,12 @@ public enum GroupBy { None, Kind, Folder, Root, Auto, TopFolder, Tree, Year, Mon
 /// <remarks>Collapsed（見出しを畳んで並べる）は v0.70.0 でなくした。値だけ残し、読み込み時に Sections へ置き換える。</remarks>
 public enum GroupDisplay { Sections, Collapsed, Folders }
 
+/// <summary>
+/// 新着の整理のまとめ方（2026-11-24 ユーザー希望「メディア別でわけるか作者別で分けるかフォルダ別で分けるか選べるようにして」）。
+/// Media はメディアのカード（v1.15.0 からの既定）、Author は作者のフォルダーのカード、Folder は作品の入っているフォルダーのカード。
+/// </summary>
+public enum InboxGrouping { Media, Author, Folder }
+
 /// <summary>並べ替えの基準（§5.3。最終利用日はアプリ内で開けるようになってから）。</summary>
 public enum SortBy { Name, Date, Added, Modified, Size, Kind, Rating } // Rating（★評価）は 2026-11-22
 
@@ -89,7 +95,8 @@ public sealed record ViewSettings(
     bool SplitWithGallery = false,
     double SplitRatio = 0.5,
     bool ShowDetailsPane = false,
-    bool DuplicateSimilarImages = true)
+    bool DuplicateSimilarImages = true,
+    InboxGrouping InboxGrouping = InboxGrouping.Media)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
