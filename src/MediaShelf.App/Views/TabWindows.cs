@@ -121,34 +121,66 @@ public static class TabWindows
     /// 左ボタンを離すまで、窓をマウスについて動かす（offset は窓の左上からつかんだ場所まで。DIP）。
     /// 別の窓のタブの帯に重ねたら、その窓へタブを入れてドラッグを続ける（メインの窓は入れない。分けた窓だけ）。帯の外で離したら、そこに窓を置く。
     /// 2026-11-24 ユーザー希望「タブをつかんだらそのウィンドウが半透明になって」: 動かしている間は窓を半透明にし、後ろが透けて見える（離したら戻す）。
+    /// 2026-11-24 ユーザー指摘「タブを分離するときの動きがぎこちない。Chrome と全く同じにして。あとちょっと重い」: 前は描くたびにマウスの位置を読んで
+    /// Left・Top を 1 つずつ書き換えていた（1 回の動きで窓を 2 回動かし、マウスより 1 こま遅れる）。Chrome と同じく、Windows の窓を動かす処理
+    /// （タイトルバーをつかんで動かすのと同じ。WM_SYSCOMMAND の SC_DRAGMOVE）に任せる。マウスにぴったりついて動き、画面の端に寄せると
+    /// スナップ（上で最大化・左右で半分）も効く。帯に重なったかは動くたびの WM_MOVING で見て、重なったら動かす処理を終えて（WM_CANCELMODE）その窓へ入れる。
     /// </summary>
     private static void Follow(Window window, ScreenTab tab, Vector offset, Point grab)
     {
-        var button = SystemParameters.SwapButtons ? VkRButton : VkLButton;
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero || HwndSource.FromHwnd(handle) is not { } source)
+            return;
         var mergeable = window.DataContext is ShellViewModel { IsDetachedWindow: true };
-        SetTranslucent(window, true);
-        EventHandler? onFrame = null;
-        onFrame = (_, _) =>
+        MainWindow? target = null;
+        var targetAt = default(Point);
+        IntPtr Hook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            var released = (GetAsyncKeyState(button) & 0x8000) == 0;
-            if (!GetCursorPos(out var cursor) || released || !window.IsVisible)
+            if (message == WmMoving && mergeable && target is null && GetCursorPos(out var cursor)
+                && StripUnder(window, new Point(cursor.X, cursor.Y)) is { } under)
             {
-                CompositionTarget.Rendering -= onFrame;
+                target = under;
+                targetAt = new Point(cursor.X, cursor.Y);
+                PostMessage(hwnd, WmCancelMode, IntPtr.Zero, IntPtr.Zero); // 動かす処理を終える（Chrome の EndMoveLoop と同じ）
+            }
+            return IntPtr.Zero;
+        }
+        MoveTo(window, offset); // つかんだ場所をマウスの下に（動かす処理は、始めたときのマウスと窓の位置の差を保つ）
+        SetTranslucent(window, true);
+        source.AddHook(Hook);
+        try
+        {
+            if ((GetAsyncKeyState(SystemParameters.SwapButtons ? VkRButton : VkLButton) & 0x8000) != 0)
+            {
+                ReleaseCapture(); // WPF のマウスの捕まえを放してから（捕まえたままだと動かす処理がすぐ終わる）
+                SendMessage(handle, WmSysCommand, (IntPtr)ScDragMove, IntPtr.Zero); // 左ボタンを離すまで戻らない
+            }
+        }
+        finally
+        {
+            source.RemoveHook(Hook);
+            if (window.IsVisible)
                 SetTranslucent(window, false);
-                return;
-            }
-            var scale = VisualTreeHelper.GetDpi(window);
-            window.Left = cursor.X / scale.DpiScaleX - offset.X;
-            window.Top = cursor.Y / scale.DpiScaleY - offset.Y;
-            if (mergeable && StripUnder(window, new Point(cursor.X, cursor.Y)) is { } target && Merge(window, target, new Point(cursor.X, cursor.Y)))
-            {
-                CompositionTarget.Rendering -= onFrame;
-                // 入った先の帯で、つかんだまま並べ替えを続ける（また帯の外へ出せば別の窓に分かれる）
-                TabDragReorder.Continue(target.Shell.ScreenTabBox, tab, grab.X);
-            }
-        };
-        CompositionTarget.Rendering += onFrame;
+        }
+        if (target is not null && Merge(window, target, targetAt))
+            TabDragReorder.Continue(target.Shell.ScreenTabBox, tab, grab.X); // 入った先の帯で、つかんだまま並べ替えを続ける（また帯の外へ出せば別の窓に分かれる）
     }
+
+    private const int WmMoving = 0x0216;
+    private const int WmCancelMode = 0x001F;
+    private const int WmSysCommand = 0x0112;
+
+    /// <summary>SC_MOVE に HTCAPTION（2）を足したもの: タイトルバーをつかんだのと同じく、今のマウスの位置から動かす（WPF の DragMove と同じ）。</summary>
+    private const int ScDragMove = 0xF012;
+
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
 
     /// <summary>画面上の点（物理ピクセル）の下にタブの帯がある、ほかの窓。</summary>
     private static MainWindow? StripUnder(Window moving, Point screen) =>
