@@ -120,6 +120,8 @@ public sealed partial class ShellViewModel
             (_diskEntries, _diskPath) = (entries, path);
             if (error is not null)
                 StatusText = error;
+            else
+                SyncDiskTree(path, entries.Where(e => e.IsFolder).Select(e => (e.Path, e.Name))); // 2026-11-24: 左のツリーの同じフォルダーの行も
             ApplyFilter();
         }
         finally
@@ -138,6 +140,7 @@ public sealed partial class ShellViewModel
         _diskPath = null;
         _diskLoading = null;
         ApplyFilter();
+        _ = RefreshDiskTreeAsync(); // 2026-11-24: 左のツリーも読み直す（F5・作った・消した・移したあと）
     }
 
     /// <summary>
@@ -158,6 +161,7 @@ public sealed partial class ShellViewModel
             return;
         _diskEntries = entries;
         ApplyFilter();
+        await RefreshDiskTreeAsync(); // 2026-11-24: 作った・消した・移したフォルダーを左のツリーにも出す
     }
 
     /// <summary>消した・移したファイルを、ディスクを読み直さずに今の一覧から外す（2026-11-20 ユーザー指摘「削除したのにギャラリーで残留したまま」）。</summary>

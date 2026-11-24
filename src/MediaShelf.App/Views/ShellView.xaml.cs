@@ -34,6 +34,10 @@ public partial class ShellView : UserControl
             HookDeviceChanges();
             if (Window.GetWindow(this) is not { } window)
                 return;
+            // 2026-11-24 ユーザー指摘「フォルダー上で Ctrl+X や C、V がきかない」: キーは窓で受ける。前はこの画面（ShellView）で受けていたので、
+            // ダブルクリックでフォルダーに入るなどしてフォーカスのあった行が消え、フォーカスが窓に落ちると、カードを押してもキーが届かなかった
+            window.PreviewKeyDown -= OnPreviewKeyDown;
+            window.PreviewKeyDown += OnPreviewKeyDown;
             window.StateChanged -= OnWindowStateChanged;
             window.StateChanged += OnWindowStateChanged;
             OnWindowStateChanged(window, EventArgs.Empty);
@@ -391,7 +395,15 @@ public partial class ShellView : UserControl
             return;
         }
         var folder = shell.IsFolderMode;
-        var inbox = shell.IsInboxPage && !typing && shell.SelectedWork is not null;
+        // 2026-11-24 ユーザー指摘「フォルダー上で Ctrl+X や C、V がきかない」: 左のツリーで選んだフォルダーの切り取り・コピー（貼り付けは、開いているそのフォルダーへ）
+        if (folder && !typing && !e.IsRepeat && Keyboard.Modifiers == ModifierKeys.Control && key is Key.X or Key.C
+            && DiskTreeView.IsKeyboardFocusWithin && DiskTreeView.SelectedItem is SideTreeNode { FolderPath: { } treeFolder })
+        {
+            e.Handled = true;
+            shell.CopyFolderToClipboard(treeFolder, key == Key.X);
+            return;
+        }
+        var inbox =shell.IsInboxPage && !typing && shell.SelectedWork is not null;
         ICommand? command = (Keyboard.Modifiers, key) switch
         {
             // 受信箱（§5.10）: T タグ（Del ごみ箱へは下の共通の操作。完全削除は 2026-11-23 になくした）。
@@ -1028,10 +1040,13 @@ public partial class ShellView : UserControl
         menu.IsOpen = true;
     }
 
-    /// <summary>カードを押したら検索欄からフォーカスを外し、キー操作を一覧で受けられるようにする。</summary>
+    /// <summary>
+    /// カードを押したら検索欄からフォーカスを外し、キー操作を一覧で受けられるようにする。2026-11-24: 左のツリーにフォーカスが残っている・
+    /// どこにもないとき（ツリーで選んだフォルダーではなく、押したカードを Ctrl+X・Ctrl+C の相手にする）も。
+    /// </summary>
     private void OnGalleryMouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (Keyboard.FocusedElement is TextBoxBase)
+        if (Keyboard.FocusedElement is TextBoxBase || !Gallery.IsKeyboardFocusWithin)
             Gallery.Focus();
     }
 

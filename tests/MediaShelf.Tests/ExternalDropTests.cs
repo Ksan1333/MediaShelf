@@ -504,6 +504,81 @@ public sealed class ExternalDropTests : IDisposable
         Assert.Null(dialogs.Validate!("架空の新しい名前"));
     }
 
+    /// <summary>左のツリーで、ドライブの行からそのフォルダーの行まで開いていく（子を読む）。</summary>
+    private static async Task<SideTreeNode> TreeNode(ShellViewModel shell, string path)
+    {
+        static bool Under(string path, string folder) =>
+            (path.TrimEnd('\\') + "\\").StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        var node = shell.DiskTree.SelectMany(g => g.Children).Where(n => n.FolderPath is { } p && Under(path, p))
+            .OrderByDescending(n => n.FolderPath!.Length).First();
+        while (!string.Equals(node.FolderPath!.TrimEnd('\\'), path.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+        {
+            await node.LoadChildrenAsync();
+            node = node.Children.Where(n => n.FolderPath is { } p && Under(path, p)).OrderByDescending(n => n.FolderPath!.Length).First();
+        }
+        await node.LoadChildrenAsync();
+        return node;
+    }
+
+    private static string[] ChildNames(SideTreeNode node) => [.. node.Children.Select(c => c.Header)];
+
+    /// <summary>
+    /// 2026-11-24 ユーザー指摘「わざわざ移動して追加してもサイドバーに反映されない」: 開いているフォルダーに作ったフォルダーは、
+    /// 左のツリーの同じフォルダーの行（前に開いて子を読んだ行）にも出す。
+    /// </summary>
+    [Fact]
+    public async Task NewFolder_ShowsInTheSideTree()
+    {
+        var dialogs = new Dialogs();
+        var shell = await FolderScreen(Full("10_video"), dialogs);
+        var node = await TreeNode(shell, Full("10_video"));
+        Assert.DoesNotContain("新しいフォルダー", ChildNames(node));
+
+        await shell.NewFolderCommand.ExecuteAsync(null);
+
+        Assert.Contains("新しいフォルダー", ChildNames(node));
+        Assert.True(node.IsExpanded);
+    }
+
+    /// <summary>
+    /// 2026-11-24 ユーザー指摘「サイドバー右クリックでフォルダ追加とかできない」「フォルダー上で Ctrl+X や C、V がきかない」:
+    /// 左のツリーのフォルダーの右クリックで、そのフォルダーの中に新しいフォルダーを作り、切り取ったフォルダーをそのフォルダーへ貼れる。ツリーも追従する。
+    /// </summary>
+    [Fact]
+    public async Task SideTreeFolderMenu_CreatesCutsAndPastes()
+    {
+        var dialogs = new Dialogs();
+        var clipboard = new FakeClipboard();
+        var shell = await FolderScreen(Full("10_video"), dialogs);
+        shell.FileClipboard = clipboard;
+        var root = await TreeNode(shell, _rootPath);
+        var video = await TreeNode(shell, Full("10_video"));
+
+        // 開いていないフォルダー（登録したフォルダーの一番上）の行の右クリックで「新しいフォルダー…」
+        var rootCard = shell.CardForTreeNode(root);
+        shell.PrepareCardMenu(rootCard);
+        Assert.True(shell.CardIsDiskFolder);
+        Assert.True(shell.CardCanCopyFolder);
+        await shell.CardActionCommand.ExecuteAsync("new-folder");
+        shell.EndCardMenu(rootCard);
+        Assert.True(Directory.Exists(Full("新しいフォルダー")));
+        Assert.Contains("新しいフォルダー", ChildNames(root));
+
+        // 作ったフォルダーをツリーの行で切り取り（Ctrl+X と同じ）、10_video の行の右クリックの「このフォルダーに貼り付け」で移す
+        shell.CopyFolderToClipboard(Full("新しいフォルダー"), cut: true);
+        Assert.Equal([Full("新しいフォルダー")], clipboard.Content!.Paths);
+        var videoCard = shell.CardForTreeNode(video);
+        shell.PrepareCardMenu(videoCard);
+        await shell.CardActionCommand.ExecuteAsync("paste");
+        shell.EndCardMenu(videoCard);
+
+        Assert.True(Directory.Exists(Full(@"10_video\新しいフォルダー")));
+        Assert.False(Directory.Exists(Full("新しいフォルダー")));
+        Assert.DoesNotContain("新しいフォルダー", ChildNames(root));
+        Assert.Contains("新しいフォルダー", ChildNames(video));
+        Assert.Null(clipboard.Content); // 切り取ったものを移し終えたら空にする
+    }
+
     private sealed class Dialogs : IDialogService
     {
         /// <summary>名前を聞く画面に最初に入れてあった名前と、名前の確かめ方（最後に出したとき）。</summary>

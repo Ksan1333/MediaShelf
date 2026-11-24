@@ -59,7 +59,17 @@ public sealed partial class ShellViewModel
     public bool CardCanDelete => CardCanDeleteFolder || CardCanDeleteWorks;
 
     /// <summary>それぞれだけの操作・ごみ箱へのどれかがある（なければ、その前の区切りも出さない）。</summary>
-    public bool CardHasOwnActions => CardCanReveal || CardIsAuthor || CardIsTag || CardCanRenameFolder || CardCanChangeFolderSettings || CardCanDelete;
+    public bool CardHasOwnActions => CardIsDiskFolder || CardCanReveal ||CardIsAuthor || CardIsTag || CardCanRenameFolder || CardCanChangeFolderSettings || CardCanDelete;
+
+    /// <summary>
+    /// フォルダー画面のフォルダー（一覧のカード・左のツリーの行）に「新しいフォルダー…」「貼り付け」を出す（2026-11-24 ユーザー指摘
+    /// 「フォルダー画面でサイドバー右クリックでフォルダ追加とかできない」「フォルダー上で Ctrl+X や C、V がきかない」）。
+    /// </summary>
+    public bool CardIsDiskFolder => MenuDiskFolder is not null;
+
+    /// <summary>「切り取り」「コピー」を出す（ドライブそのものは除く）。</summary>
+    public bool CardCanCopyFolder => MenuDiskFolder is { } folder
+        && System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(folder.Location.Path)).Length > 0;
 
     /// <summary>「開く」を出す（見出しは押すと折りたたむだけで、開く先がない）。</summary>
     public bool CardCanOpen => _menuCard is not GroupHeaderRow;
@@ -141,7 +151,7 @@ public sealed partial class ShellViewModel
         {
             nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardCanDeleteFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
             nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
-            nameof(CardCanOpen), nameof(CardCanDelete), nameof(CardCanDeleteWorks), nameof(CardDeleteText),
+            nameof(CardCanOpen), nameof(CardCanDelete), nameof(CardCanDeleteWorks), nameof(CardDeleteText), nameof(CardIsDiskFolder), nameof(CardCanCopyFolder),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
         })
             OnPropertyChanged(name);
@@ -293,6 +303,16 @@ public sealed partial class ShellViewModel
                 break;
             case ("reveal", GroupCard group):
                 RevealTreeFolder(group);
+                break;
+            // 2026-11-24: フォルダー画面のフォルダー（一覧のカード・左のツリーの行）の新しいフォルダー・切り取り・コピー・貼り付け（エクスプローラーと同じ）
+            case ("new-folder", FolderItem folder) when IsFolderMode && folder.Location.IsDisk:
+                await CreateDiskFolderAsync(folder.Location.Path);
+                break;
+            case ("cut" or "copy", FolderItem folder) when IsFolderMode && folder.Location.IsDisk:
+                CopyFolderToClipboard(folder.Location.Path, action == "cut");
+                break;
+            case ("paste", FolderItem folder) when IsFolderMode && folder.Location.IsDisk:
+                await PasteIntoAsync(folder.Location.Path);
                 break;
             case ("rename-folder", FolderItem folder):
                 await RenameFolderAsync(folder);

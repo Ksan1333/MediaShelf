@@ -92,6 +92,9 @@ public sealed partial class ShellViewModel
                 CloseViewedInside(path); // 見ているファイルの入ったフォルダーなら、ビューアを閉じる
 
         if (await PrepareDeleteAsync(rows) is { } change)
+        {
             await change.Run();
+            await RefreshDiskTreeAsync(); // 2026-11-24: 消したフォルダーを左のツリーからも外す（左のツリーから消したときも）
+        }
     }
 }

@@ -47,8 +47,22 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void CopyToClipboard(string? mode)
     {
-        var cut = mode == "cut";
-        var paths = SelectedFilePaths();
+        PutOnClipboard(SelectedFilePaths(), mode == "cut");
+    }
+
+    /// <summary>左のツリーで選んだフォルダーの Ctrl+X・Ctrl+C（2026-11-24 ユーザー指摘「フォルダー上で Ctrl+X や C、V がきかない」）。</summary>
+    public void CopyFolderToClipboard(string path, bool cut)
+    {
+        if (Path.GetFileName(Path.TrimEndingDirectorySeparator(path)).Length == 0)
+        {
+            StatusText = "ドライブは切り取り・コピーできません";
+            return;
+        }
+        PutOnClipboard([path], cut);
+    }
+
+    private void PutOnClipboard(IReadOnlyList<string> paths, bool cut)
+    {
         if (paths.Count == 0)
         {
             StatusText = "コピーするものを選んでください（ドライブがつながっていない作品はコピーできません）";
@@ -65,11 +79,26 @@ public sealed partial class ShellViewModel
 
     /// <summary>Ctrl+V: クリップボードのファイル・フォルダーを入れる（エクスプローラーから落としたときと同じ先）。</summary>
     [RelayCommand]
-    private async Task PasteFromClipboardAsync()
+    private Task PasteFromClipboardAsync() => PasteIntoAsync(null);
+
+    /// <summary>クリップボードのファイル・フォルダーを入れる。into があればそのフォルダーへ（フォルダーの右クリックの「貼り付け」。2026-11-24）。</summary>
+    private async Task PasteIntoAsync(string? into)
     {
         if (FileClipboard.GetFiles() is not { } content)
         {
             StatusText = "クリップボードにファイル・フォルダーがありません";
+            return;
+        }
+        if (into is not null)
+        {
+            if (DropProblem(content.Paths, into) is { } intoProblem)
+            {
+                StatusText = intoProblem == "同じフォルダーにあります" ? "同じフォルダーには貼れません" : intoProblem;
+                return;
+            }
+            await ImportDroppedAsync(content.Paths, into, $"「{DiskName(into)}」", content.Cut, creates: false);
+            if (content.Cut && content.Paths.All(p => !File.Exists(p) && !Directory.Exists(p)))
+                FileClipboard.Clear();
             return;
         }
         var destination = ResolveDrop(null, IsFolderMode ? null : await InboxDropsRead());
@@ -110,7 +139,15 @@ public sealed partial class ShellViewModel
             StatusText = "新しいフォルダーは、フォルダー画面か、メディア別などのフォルダーの中で作れます";
             return;
         }
-        var parent = location.Path;
+        await CreateDiskFolderAsync(location.Path);
+    }
+
+    /// <summary>
+    /// PC のフォルダーの中に新しいフォルダーを作る（名前を聞く）。開いているフォルダーなら一覧で選び、
+    /// 左のツリーにも出してその行を開く（2026-11-24 ユーザー指摘「サイドバー右クリックでフォルダ追加とかできない」「サイドバーに反映されない」）。
+    /// </summary>
+    private async Task CreateDiskFolderAsync(string parent)
+    {
         var initial = UniqueFolderName(parent, "新しいフォルダー");
         var name = _dialogs.PromptText("新しいフォルダー", $"「{DiskName(parent)}」の中に作るフォルダーの名前", initial, "作る", [],
             text => NewFolderProblem(parent, text));
@@ -126,9 +163,17 @@ public sealed partial class ShellViewModel
             StatusText = $"フォルダーを作れませんでした: {e.Message}";
             return;
         }
-        await RereadFolderAsync();
-        if (Items.OfType<FolderItem>().FirstOrDefault(f => string.Equals(f.Location.Path, path, StringComparison.OrdinalIgnoreCase)) is { } created)
-            SelectedItem = created;
+        if (_location is { IsDisk: true } here && SamePath(here.Path, parent))
+        {
+            await RereadFolderAsync();
+            if (Items.OfType<FolderItem>().FirstOrDefault(f => string.Equals(f.Location.Path, path, StringComparison.OrdinalIgnoreCase)) is { } created)
+                SelectedItem = created;
+        }
+        else
+        {
+            await RefreshDiskTreeAsync();
+        }
+        ExpandDiskTree(parent);
         StatusText = $"フォルダー「{name.Trim()}」を作りました";
     }
 

@@ -47,6 +47,9 @@ public sealed partial class DuplicateFileRow : ObservableObject
         ? $"{MoveExecutor.FormatBytes(File.Size)} ・ {File.PixelWidth:N0}×{File.PixelHeight:N0}"
         : MoveExecutor.FormatBytes(File.Size);
 
+    /// <summary>ファイルの大きさ（行の列。2026-11-24 ユーザー指摘「サイズも出してほしい」）。</summary>
+    public string FileSizeText => MoveExecutor.FormatBytes(File.Size);
+
     /// <summary>更新日時（「更新 2024/01/02 10:00」）。</summary>
     public string SimilarDateText => DateText.Length > 0 ? $"更新 {DateText}" : "更新 不明";
 
@@ -230,6 +233,16 @@ public sealed class DuplicateGroupRow : ObservableObject
     public SimilarImageSet? Similar { get; }
 
     public bool IsSimilar => Similar is not null;
+
+    /// <summary>中身が同じ組（似ている画像の組ではない）。</summary>
+    public bool IsExact => Similar is null;
+
+    /// <summary>
+    /// ファイルごとに絵のカードを並べる（2026-11-24 ユーザー指摘「重複画面では両方のサムネイルを表示してほしい。また、サイズも出してほしい」）。
+    /// 似ている画像の組に加えて、中身が同じ画像・動画の組も。前は見本の絵を 1 つとファイルの行だった（2026-11-10「一つの要素で幅を取りすぎ」）。
+    /// 絵のないファイル（音声・書庫など）の組は、今までどおり行で並べる（行にも大きさを出す）。
+    /// </summary>
+    public bool UsesCards => IsSimilar || Files.Any(f => f.Category is FileCategory.Image or FileCategory.Video);
 
     public ObservableCollection<DuplicateFileRow> Files { get; } = [];
 
@@ -1381,7 +1394,7 @@ public partial class ShellViewModel
         if (_thumbnails is null)
             return;
         // 似ている画像の組はファイルごとに絵を出す（2026-11-24）
-        foreach (var file in DuplicateGroups.SelectMany(g => g.IsSimilar ? g.Files : g.Cover is { } cover ? [cover] : []))
+        foreach (var file in DuplicateGroups.SelectMany(g => g.UsesCards ? g.Files : g.Cover is { } cover ? [cover] : []))
             file.SetThumbnail(_thumbnails.LoadFile(file.File.FullPath, file.File.Stamp));
     }
 }

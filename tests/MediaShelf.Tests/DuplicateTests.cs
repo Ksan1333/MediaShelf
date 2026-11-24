@@ -494,6 +494,10 @@ public sealed class DuplicateTests : IDisposable
 
         // 2 件の組: 片方を選ぶと、もう片方は選べない
         var pair = shell.DuplicateGroups.Single(g => g.Set.Size == 3000);
+        // 2026-11-24 ユーザー指摘「重複画面では両方のサムネイルを表示してほしい。また、サイズも出してほしい」: 画像の組はファイルごとのカード
+        Assert.True(pair.UsesCards);
+        Assert.True(pair.IsExact);
+        Assert.All(pair.Files, f => Assert.NotEmpty(f.FileSizeText));
         pair.Files[0].IsChecked = true;
         Assert.Equal("組の全部は選べません。1 件は残してください", Try(() => pair.Files[1].IsChecked = true, shell));
         Assert.False(pair.Files[1].IsChecked);

@@ -113,6 +113,27 @@ public sealed partial class SideTreeNode : ObservableObject
     }
 
     public static SideTreeNode Placeholder(string text) => new(SideNodeKind.Placeholder, text);
+
+    /// <summary>子を読んだ（開いたことがある）。</summary>
+    public bool IsLoaded => _loaded;
+
+    /// <summary>
+    /// 子を新しい並びにする（2026-11-24 ユーザー指摘「フォルダーを追加してもサイドバーに反映されない」）。同じキー（パス）の行は使い回し、
+    /// 開いた・選んだ状態とその下を保つ。並びが変わらなければ何もしない。まだ子を読んでいなければ何もしない（開いたときに読む）。
+    /// </summary>
+    public void ReplaceChildren(IReadOnlyList<SideTreeNode> fresh)
+    {
+        if (!_loaded)
+            return;
+        var old = new Dictionary<string, SideTreeNode>(StringComparer.OrdinalIgnoreCase);
+        foreach (var child in Children)
+            if (child.Key is { } key)
+                old.TryAdd(key, child);
+        var next = fresh.Select(n => n.Key is { } key && old.TryGetValue(key, out var same) ? same : n).ToList();
+        if (next.SequenceEqual(Children))
+            return;
+        Children = new ObservableCollection<SideTreeNode>(next);
+    }
 }
 
 // ---- フォルダー画面・タグ別の左のツリー ----
@@ -182,22 +203,83 @@ public sealed partial class ShellViewModel
     /// <summary>フォルダーの直下のフォルダー（隠し・システムのものは除く。名前の順）。読めなければ空。</summary>
     private static async Task<IReadOnlyList<SideTreeNode>> SubfolderNodesAsync(string path)
     {
-        var folders = await Task.Run(() =>
-        {
-            try
-            {
-                var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
-                return new DirectoryInfo(path).EnumerateDirectories("*", options)
-                    .Select(d => (d.FullName, d.Name))
-                    .OrderBy(d => d.Name, ExplorerOrder.Instance) // 2026-11-20: エクスプローラーと同じ名前の順
-                    .ToList();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
-            {
-                return [];
-            }
-        });
+        var folders = await Task.Run(() => ReadSubfolders(path)) ?? [];
         return folders.Select(f => FolderNode(f.FullName, f.Name)).ToList();
+    }
+
+    /// <summary>フォルダーの直下のフォルダー（裏のスレッドで）。読めなければ null。</summary>
+    private static List<(string FullName, string Name)>? ReadSubfolders(string path)
+    {
+        try
+        {
+            var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+            return new DirectoryInfo(path).EnumerateDirectories("*", options)
+                .Select(d => (d.FullName, d.Name))
+                .OrderBy(d => d.Name, ExplorerOrder.Instance) // 2026-11-20: エクスプローラーと同じ名前の順
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    // ---- 左のツリーを今のディスクに合わせる（2026-11-24 ユーザー指摘「わざわざ移動して追加してもサイドバーに反映されない」）----
+    // 前はフォルダーの行の子を開いたときに 1 回だけ読み、そのあとフォルダーを作る・消す・移す・名前を変えても古いままだった。
+    // 一覧でフォルダーを読んだら同じフォルダーの行の子をそろえ（SyncDiskTree。ディスクは読み直さない）、
+    // 作る・消す・貼る・名前の変更・元に戻すのあとは、開いたことのある行の子を読み直す（RefreshDiskTreeAsync）。
+
+    /// <summary>子を読んだことのあるフォルダー・ドライブの行（ツリーを作っていなければなし）。</summary>
+    private IEnumerable<SideTreeNode> LoadedDiskNodes() => DiskNodes().Where(n => n.IsLoaded);
+
+    /// <summary>ツリーのフォルダー・ドライブの行すべて（作った分だけ）。</summary>
+    private IEnumerable<SideTreeNode> DiskNodes()
+    {
+        if (_diskTree is null)
+            yield break;
+        var stack = new Stack<SideTreeNode>(_diskTree);
+        while (stack.Count > 0)
+        {
+            var node = stack.Pop();
+            if (node.FolderPath is not null)
+                yield return node;
+            foreach (var child in node.Children)
+                stack.Push(child);
+        }
+    }
+
+    private static bool SamePath(string a, string b) =>
+        string.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>一覧で読んだフォルダーの中のフォルダーに、ツリーの同じフォルダーの行の子をそろえる。</summary>
+    private void SyncDiskTree(string path, IEnumerable<(string FullName, string Name)> folders)
+    {
+        var nodes = LoadedDiskNodes().Where(n => SamePath(n.FolderPath!, path)).ToList();
+        if (nodes.Count == 0)
+            return;
+        var list = folders.ToList();
+        foreach (var node in nodes)
+            node.ReplaceChildren([.. list.Select(f => FolderNode(f.FullName, f.Name))]);
+    }
+
+    /// <summary>開いたことのある行の子を、ディスクから読み直す（読めなかった行はそのまま）。</summary>
+    private async Task RefreshDiskTreeAsync()
+    {
+        var nodes = LoadedDiskNodes().ToList();
+        if (nodes.Count == 0)
+            return;
+        var paths = nodes.Select(n => n.FolderPath!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var read = await Task.Run(() => paths.ToDictionary(p => p, ReadSubfolders, StringComparer.OrdinalIgnoreCase));
+        foreach (var node in nodes)
+            if (read.TryGetValue(node.FolderPath!, out var folders) && folders is not null)
+                node.ReplaceChildren([.. folders.Select(f => FolderNode(f.FullName, f.Name))]);
+    }
+
+    /// <summary>そのフォルダーの行を開く（中に作ったフォルダーを見せる。まだ読んでいなければ開いたときに読む）。</summary>
+    private void ExpandDiskTree(string path)
+    {
+        foreach (var node in DiskNodes().Where(n => SamePath(n.FolderPath!, path)).ToList())
+            node.IsExpanded = true;
     }
 
     /// <summary>左のツリーの行を選んだ: フォルダー・ドライブならそこを開く。タグならその作品、タグのまとまりならそのタグを右に並べる。</summary>

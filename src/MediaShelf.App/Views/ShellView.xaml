@@ -5,7 +5,7 @@
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              xmlns:svc="clr-namespace:MediaShelf.App.Services"
              xmlns:core="clr-namespace:MediaShelf.Core.Model;assembly=MediaShelf.Core"
-             FontSize="14" PreviewKeyDown="OnPreviewKeyDown" PreviewMouseDown="OnPreviewMouseDown" PreviewMouseMove="OnHoverMove" MouseLeave="OnHoverLeave"
+             FontSize="14" PreviewMouseDown="OnPreviewMouseDown" PreviewMouseMove="OnHoverMove" MouseLeave="OnHoverLeave"
              AllowDrop="True" PreviewDragEnter="OnExternalDragOver" PreviewDragOver="OnExternalDragOver" PreviewDragLeave="OnExternalDragLeave"
              PreviewDrop="OnExternalDrop" DragOver="OnUnhandledDrag" Drop="OnUnhandledDrag">
     <!-- 仮UI（P1-1c）。画面構成は §4、細部は後日ユーザー指定 -->
@@ -679,6 +679,36 @@
                 </MenuItem>
                 <Separator Visibility="{Binding PlacementTarget.Tag.CardHasOwnActions, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
                 <!-- それぞれだけの操作 -->
+                <!-- 2026-11-24 ユーザー指摘「フォルダー画面でサイドバー右クリックでフォルダ追加とかできない」「フォルダー上で Ctrl+X や C、V がきかない」:
+                     フォルダー画面のフォルダー（一覧のカード・左のツリーの行）は、エクスプローラーと同じく新しいフォルダー・切り取り・コピー・そのフォルダーへの貼り付け -->
+                <MenuItem Header="新しいフォルダー…" CommandParameter="new-folder"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsDiskFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="切り取り" InputGestureText="Ctrl+X" CommandParameter="cut"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanCopyFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C6;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="コピー" InputGestureText="Ctrl+C" CommandParameter="copy"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanCopyFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="このフォルダーに貼り付け" CommandParameter="paste"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsDiskFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE77F;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="エクスプローラーで開く" CommandParameter="reveal"
                           Visibility="{Binding PlacementTarget.Tag.CardCanReveal, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -4129,6 +4159,8 @@
                                                                         <ColumnDefinition Width="2*" MinWidth="80" />
                                                                         <ColumnDefinition Width="5*" />
                                                                         <!-- 2026-11-14 ユーザー指摘（列のずれ）: 札のある行だけ場所・日付が左にずれていた。日付と札の列は幅を決めておく -->
+                                                                        <!-- 2026-11-24 ユーザー指摘「サイズも出してほしい」 -->
+                                                                        <ColumnDefinition Width="80" />
                                                                         <ColumnDefinition Width="132" />
                                                                         <ColumnDefinition Width="80" />
                                                                     </Grid.ColumnDefinitions>
@@ -4140,8 +4172,10 @@
                                                                     <!-- 入りきらないときは頭を切る（末尾のフォルダー名を残す）。2026-11-21: ドライブからのフルパスにし、指を乗せると全部を出す -->
                                                                     <views:HeadTrimmedText Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding FolderText}"
                                                                                            ToolTip="{Binding FolderText}" />
-                                                                    <TextBlock Grid.Column="3" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DateText}" />
-                                                                    <Grid Grid.Column="4" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                                                    <TextBlock Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="13"
+                                                                               Foreground="{StaticResource SubtleTextBrush}" Text="{Binding FileSizeText}" />
+                                                                    <TextBlock Grid.Column="4" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DateText}" />
+                                                                    <Grid Grid.Column="5" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right">
                                                                         <Border x:Name="KeptBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource WarningBrush}" Visibility="Collapsed"
                                                                                 ToolTip="保管フォルダーのファイルはごみ箱へ移しません">
                                                                             <TextBlock FontSize="12" Foreground="Black" Text="保管" />
@@ -4201,6 +4235,17 @@
                                                                         <Separator />
                                                                         <MenuItem Header="これだけ残す（組のほかを選ぶ）" CommandParameter="{Binding}" Command="{Binding Data.KeepOnlyDuplicateCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="この組は全部残す" CommandParameter="{Binding}" Command="{Binding Data.KeepAllDuplicatesCommand, Source={StaticResource Shell}}" />
+                                                                        <!-- 2026-11-24: 中身が同じ組もカードにしたので、行と同じ操作（無視・フォルダーでまとめて選ぶ）。似ている画像の組には出さない -->
+                                                                        <MenuItem Header="この組を無視する（次から出さない）" CommandParameter="{Binding}" Command="{Binding Data.IgnoreDuplicateGroupCommand, Source={StaticResource Shell}}"
+                                                                                  Visibility="{Binding Group.CanIgnore, Converter={StaticResource BoolToVisibility}}" />
+                                                                        <MenuItem Header="この組の無視をやめる" CommandParameter="{Binding}" Command="{Binding Data.UnignoreDuplicateGroupCommand, Source={StaticResource Shell}}"
+                                                                                  Visibility="{Binding Group.IsIgnored, Converter={StaticResource BoolToVisibility}}" />
+                                                                        <MenuItem Header="このフォルダーを残す（ほかの場所を選ぶ）" CommandParameter="{Binding}" Command="{Binding Data.KeepDuplicateFolderCommand, Source={StaticResource Shell}}"
+                                                                                  Visibility="{Binding Group.IsExact, Converter={StaticResource BoolToVisibility}}" />
+                                                                        <MenuItem Header="このフォルダーの重複をすべて選ぶ" CommandParameter="{Binding}" Command="{Binding Data.SelectDuplicateFolderCommand, Source={StaticResource Shell}}"
+                                                                                  Visibility="{Binding Group.IsExact, Converter={StaticResource BoolToVisibility}}" />
+                                                                        <MenuItem Header="このフォルダーの選択を外す" CommandParameter="{Binding}" Command="{Binding Data.UnselectDuplicateFolderCommand, Source={StaticResource Shell}}"
+                                                                                  Visibility="{Binding Group.IsExact, Converter={StaticResource BoolToVisibility}}" />
                                                                         <Separator />
                                                                         <MenuItem Header="選択をすべて外す" Command="{Binding Data.ClearDuplicateSelectionCommand, Source={StaticResource Shell}}" />
                                                                     </ContextMenu>
@@ -4213,7 +4258,8 @@
                                                                             <TextBlock x:Name="SimilarKindFallback" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13"
                                                                                        Foreground="{StaticResource MutedBrush}" Text="{Binding KindText}" />
                                                                             <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                                            <Border Margin="6" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="8" Background="#CC000000">
+                                                                            <Border Margin="6" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="8" Background="#CC000000"
+                                                                                    Visibility="{Binding Group.IsSimilar, Converter={StaticResource BoolToVisibility}}">
                                                                                 <TextBlock FontSize="13" FontWeight="SemiBold" Foreground="White" Text="{Binding SimilarScoreText}" />
                                                                             </Border>
                                                                         </Grid>
@@ -4279,8 +4325,9 @@
                                         <DataTrigger Binding="{Binding Cover.HasThumbnail}" Value="True">
                                             <Setter TargetName="KindFallback" Property="Visibility" Value="Collapsed" />
                                         </DataTrigger>
-                                        <!-- 2026-11-24: 似ている画像の組は、見本の絵を 1 つ出さず、ファイルごとのカードにする -->
-                                        <DataTrigger Binding="{Binding IsSimilar}" Value="True">
+                                        <!-- 2026-11-24: 似ている画像の組は、見本の絵を 1 つ出さず、ファイルごとのカードにする。
+                                             2026-11-24 ユーザー指摘「重複画面では両方のサムネイルを表示してほしい。また、サイズも出してほしい」: 中身が同じ画像・動画の組も -->
+                                        <DataTrigger Binding="{Binding UsesCards}" Value="True">
                                             <Setter TargetName="CoverBox" Property="Visibility" Value="Collapsed" />
                                             <Setter TargetName="ExactFileList" Property="Visibility" Value="Collapsed" />
                                             <Setter TargetName="SimilarFileList" Property="Visibility" Value="Visible" />
