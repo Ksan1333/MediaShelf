@@ -166,10 +166,12 @@ public static class TabDragReorder
     }
 
     /// <summary>
-    /// 帯から上下にこれだけ離れたら、タブを窓から引き出したとみなす。2026-11-25 ユーザー希望「もっと早く、判定を緩くできないか？」: 32 から 14 にした
-    /// （Chrome は 15）。別の窓の帯に入る範囲（ShellView.MergeMargin の 8）より大きくして、入れた直後にまた外れないようにしている。
+    /// タブの並び（帯の下に寄せてあり、下の端は帯の下の端と同じ）から上下にこれだけ離れたら、タブを窓から引き出したとみなす。
+    /// 2026-11-25 ユーザー希望「もっと早く、判定を緩くできないか？」で 32 から縮めた（Chrome は 15）。
+    /// 一度 14 にし、別の窓に入る範囲も帯の上下 8 まで広げたら「なんか引き出しが全然できなくなった」: 外す所と戻る所の間が 6 しかなく、
+    /// 外れた直後にマウスが少し上に揺れるだけで元の窓に戻っていた。Chrome と同じく、入るのは帯の内側だけ（ShellView.IsOverTabStrip）にし、間を 16 空ける。
     /// </summary>
-    private const double TearDistance = 14;
+    private const double TearDistance = 16;
 
     /// <summary>マウスがタブの帯から上下に離れた、または窓の外に出た。</summary>
     private static bool IsTornOut(ListBox list, MouseEventArgs e)
