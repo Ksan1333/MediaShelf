@@ -852,7 +852,10 @@ public sealed partial class ShellViewModel : ObservableObject
         ApplyViewFor(value); // v0.64.0: メディアだけの表示があれば、その表示にする
         LeaveGroups(); // v0.69.0: 「すべて」のメディアのカードからも出る
         ResetShown();
-        ApplyFilter();
+        // 2026-11-25 ユーザー指摘「タブを外すときキュッとなる」: タブを切り替えている間は、このあとタブの場所（入っているメディア・グループ）にしてから
+        // 一覧を作るので、ここでは作らない（前は 2 回作っていた。1 回目は入っていたメディアを外したままの一覧で、メディア別では全作品を当てはめ直していた）
+        if (!_switchingTab)
+            ApplyFilter();
         if (value.IsHome)
             _ = RefreshHomeAsync();
         UpdateTabTitle(); // v0.71.0
@@ -1406,6 +1409,8 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void ApplyFilter()
     {
+        if (_awaitingFirstTab)
+            return; // 2026-11-25: 分けた窓は、移したタブを入れるまで一覧を作らない（作ってもすぐ捨てる）
         UiActivity.Mark("ApplyFilter"); // 2026-11-20 フリーズ対策の見張り（今の画面の一覧を作り直す。#2）
         if (SelectedNav?.IsHome == true)
         {
@@ -1434,10 +1439,27 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         }
         var (workShown, rowShown) = ShownFilters(filter); // 差分の反映（ApplyWorkChanges）と同じ決め方
-        var matched = _allWorks.Where(workShown).Select(RowFor).Where(rowShown);
+        var matched = FilterWorks(_allWorks, workShown).Select(RowFor).Where(rowShown);
         _folders = [];
         _filtered = Sort(matched);
         ApplyGrouping();
+    }
+
+    /// <summary>
+    /// 作品を絞る（並びはそのまま）。2026-11-25 ユーザー指摘「タブを外すときキュッとなる」: メディア別などの絞り込みは作品ごとに全部のメディアに当てはめるので、
+    /// 本物の 51 万件で 0.2 秒ほどかかっていた。たくさんあるときは並列で当てはめる（絞り込みは作品を読むだけ。画面のスレッドはその間待つ）。
+    /// </summary>
+    private static IEnumerable<WorkSummary> FilterWorks(IReadOnlyList<WorkSummary> works, Func<WorkSummary, bool> keep)
+    {
+        if (works.Count < 20_000)
+            return works.Where(keep);
+        var kept = new bool[works.Count];
+        System.Threading.Tasks.Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, works.Count, 8_192), range =>
+        {
+            for (var at = range.Item1; at < range.Item2; at++)
+                kept[at] = keep(works[at]);
+        });
+        return works.Where((_, at) => kept[at]);
     }
 
     /// <summary>作品の一覧の項目（あれば使い回す）。</summary>

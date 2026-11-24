@@ -85,6 +85,7 @@ public static class TabWindows
         window.Left = at.X - 8 - grab.X;
         window.Top = at.Y - 8 - grab.Y;
         window.Closed += (_, _) => detached.ReleaseWindow();
+        BindBeforeShow(window);
         Cloak(window);
         window.Show();
         window.UpdateLayout();
@@ -106,6 +107,15 @@ public static class TabWindows
         }
         return new Vector(8 + grab.X, 8 + grab.Y);
     }
+
+    /// <summary>
+    /// 窓を出す前に、画面の結びつけ（Binding）を済ませる（2026-11-25 ユーザー指摘「まだ引き出す瞬間が少し重い。タブを外すとききゅっとなる」）。
+    /// WPF は結びつけを最初の並べ替えのあとで済ませるので、そのままだと最初の並べ替えでは、表示の切り替え（Visibility）がまだ既定の「見える」のままになる。
+    /// すると隠れているはずの設定・フォルダーのツリーなどの画面も全部作って並べてしまう（本物のデータで部品 6,585 個・1.5 秒。済ませてからなら 756 個・0.08 秒）。
+    /// 結びつけの仕事（DataBind の優先度）だけを先に回す（0.01 秒ほど）。
+    /// </summary>
+    internal static void BindBeforeShow(Window window) =>
+        window.Dispatcher.Invoke(static () => { }, System.Windows.Threading.DispatcherPriority.DataBind);
 
     /// <summary>窓を、マウスの下につかんだ場所が来るように動かす。</summary>
     private static void MoveTo(Window window, Vector offset)

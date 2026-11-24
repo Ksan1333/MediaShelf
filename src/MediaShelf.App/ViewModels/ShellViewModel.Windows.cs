@@ -75,11 +75,18 @@ public sealed partial class ShellViewModel
     /// <summary>ほかの窓の一覧を受け取っている間（受け取ったことを、また知らせ返さない）。</summary>
     private bool _adopting;
 
+    /// <summary>
+    /// 分けた窓で、移したタブをまだ入れていない（2026-11-25 ユーザー指摘「まだ引き出す瞬間が少し重い。タブを外すとききゅっとなる」）。
+    /// 前は作ったときに最初の画面（メディア別のカード）の一覧を作り、すぐに移したタブの画面に作り直していた（本物の 51 万件で 0.8 秒）。
+    /// </summary>
+    private bool _awaitingFirstTab;
+
     internal ShellViewModel CreateDetachedShell()
     {
         var shell = new ShellViewModel(_library, _opener, _dialogs, _thumbnails, _settings, _clipboard, _dataDirectory, _players, _games, _flashPlayer, _drives)
         {
             IsDetachedWindow = true,
+            _awaitingFirstTab = true,
             RefreshFoldersOnOpen = RefreshFoldersOnOpen,
             WatchFileChanges = WatchFileChanges,
             ScrubVideoCards = ScrubVideoCards,
@@ -138,6 +145,7 @@ public sealed partial class ShellViewModel
     public void AttachTab(TabTransfer transfer, int index = -1, bool replaceStart = false)
     {
         var tab = transfer.Tab;
+        _awaitingFirstTab = false; // ここから一覧を作る（ActivateTab の中で 1 回）
         var start = replaceStart ? ScreenTabs.ToList() : [];
         if (tab.Viewer is { } parked)
             tab.Viewer = parked with { Work = parked.Work is null ? null : OwnRow(parked.Work), Images = [.. parked.Images.Select(OwnRow)], List = parked.List?.Select(OwnRow).ToList() };

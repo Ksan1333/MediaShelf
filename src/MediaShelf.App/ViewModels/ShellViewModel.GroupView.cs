@@ -427,11 +427,72 @@ public sealed partial class ShellViewModel
             return cards;
         }
         var navs = ShownMediaNavs.ToList();
-        foreach (var nav in navs)
-            Add(nav.Media!.Id, nav.Label, Works.Where(r => nav.Filter!(r.Work)).ToList(), nav);
-        Add(OtherMediaId, OtherMediaLabel, Works.Where(r => !navs.Any(n => n.Filter!(r.Work))).ToList());
+        var (byMedia, other) = SplitByMedia(Works, navs);
+        for (var i = 0; i < navs.Count; i++)
+            Add(navs[i].Media!.Id, navs[i].Label, byMedia[i], navs[i]);
+        Add(OtherMediaId, OtherMediaLabel, other);
         SetMediaTreeCards([.. cards.OfType<GroupCard>().Select(c => (c.MediaId!, c.Label, c.Count))]); // 2026-11-13: 左のツリーもカードと同じメディアに
         return cards;
+    }
+
+    /// <summary>
+    /// 作品をメディアごとに分ける（並びは rows のまま。どのメディアにも入らない作品は other）。2026-11-25 ユーザー指摘「タブを外すときキュッとなる」:
+    /// 前はメディアごとに全作品を見て、さらに「そのほか」で全作品を全メディアに当てはめ直していた（本物の 51 万件で 0.36 秒）。
+    /// 作品ごとに 1 回ずつ全部のメディアに当てはめ、それを並列で行う（当てはめは読むだけ）。
+    /// </summary>
+    private static (List<WorkRow>[] ByMedia, List<WorkRow> Other) SplitByMedia(IReadOnlyList<WorkRow> rows, IReadOnlyList<NavItem> navs)
+    {
+        var filters = navs.Select(n => n.Filter!).ToArray();
+        var byMedia = filters.Select(_ => new List<WorkRow>()).ToArray();
+        var other = new List<WorkRow>();
+        if (filters.Length > 64 || rows.Count < 20_000)
+        {
+            foreach (var row in rows)
+            {
+                var any = false;
+                for (var i = 0; i < filters.Length; i++)
+                {
+                    if (filters[i](row.Work))
+                    {
+                        byMedia[i].Add(row);
+                        any = true;
+                    }
+                }
+                if (!any)
+                    other.Add(row);
+            }
+            return (byMedia, other);
+        }
+        var masks = new ulong[rows.Count];
+        System.Threading.Tasks.Parallel.ForEach(System.Collections.Concurrent.Partitioner.Create(0, rows.Count, 8_192), range =>
+        {
+            for (var at = range.Item1; at < range.Item2; at++)
+            {
+                var work = rows[at].Work;
+                var mask = 0UL;
+                for (var i = 0; i < filters.Length; i++)
+                {
+                    if (filters[i](work))
+                        mask |= 1UL << i;
+                }
+                masks[at] = mask;
+            }
+        });
+        for (var at = 0; at < masks.Length; at++)
+        {
+            var mask = masks[at];
+            if (mask == 0)
+            {
+                other.Add(rows[at]);
+                continue;
+            }
+            for (var i = 0; mask != 0; i++, mask >>= 1)
+            {
+                if ((mask & 1) != 0)
+                    byMedia[i].Add(rows[at]);
+            }
+        }
+        return (byMedia, other);
     }
 
     /// <summary>メディアのカードに入る（ダブルクリック・Enter）。</summary>

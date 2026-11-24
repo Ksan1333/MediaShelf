@@ -149,6 +149,7 @@ public partial class App : Application
         if (openedBeforeShow)
             await shell.OpenFileAsync(openPath!);
 
+        Views.TabWindows.BindBeforeShow(MainWindow); // 2026-11-25: 隠れている画面まで最初に並べない（TabWindows.BindBeforeShow）
         MainWindow.Show();
         // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）。
         // 窓ができるまでに届いたものは、ここで開く（2026-11-22。窓を前に出すのは InstanceMessages）
