@@ -251,6 +251,35 @@ public sealed class SimilarImageTests : IDisposable
         Assert.True(File.Exists(a) && File.Exists(c));
     }
 
+    /// <summary>
+    /// 2026-11-24 ユーザー希望「…これは似ている画像も同様です。あと無視も出来るようにしたい」: 似ている画像の行の下にフォルダーを出し、選ぶとその中に画像がある
+    /// 似ている画像の組だけを出す。似ている画像の組も無視でき、次に探しても出さない。
+    /// </summary>
+    [Fact]
+    public void Page_ShowsSimilarImagesByFolder_AndIgnoresThem()
+    {
+        Image("カメラ/a.jpg", 1, 0);
+        Image("編集/a_小さく.jpg", 1, 1);
+        var shell = Page();
+        shell.FindDuplicates();
+        var similar = Assert.Single(shell.DuplicateTree, n => n.Key == ShellViewModel.SimilarKind);
+        var top = Assert.Single(similar.Children);
+        Assert.Equal(["カメラ", "編集"], top.Children.Select(c => c.Header).Order(StringComparer.Ordinal));
+
+        shell.OpenSideNode(top.Children.Single(c => c.Header == "編集"));
+
+        Assert.True(shell.IsSimilarKindShown);
+        var group = Assert.Single(shell.DuplicateGroups);
+        Assert.True(group.IsSimilar);
+
+        shell.IgnoreDuplicateGroupCommand.Execute(group.Files[0]);
+        Assert.True(group.IsIgnored);
+
+        shell.FindDuplicates();
+        Assert.DoesNotContain(shell.DuplicateTree, n => n.Key == ShellViewModel.SimilarKind);
+        Assert.Contains(shell.DuplicateDecisionOptions, o => o.Label == ShellViewModel.DuplicateIgnoredFilter && o.Count == 1);
+    }
+
     // ---- 画面 ----
 
     private ShellViewModel Page(Dialogs? dialogs = null, Opener? opener = null)
@@ -296,7 +325,7 @@ public sealed class SimilarImageTests : IDisposable
         Assert.True(shell.IsSimilarKindShown);
         var group = Assert.Single(shell.DuplicateGroups);
         Assert.True(group.IsSimilar);
-        Assert.False(group.CanIgnore);
+        Assert.True(group.CanIgnore); // 2026-11-24 から似ている画像の組も無視できる
         Assert.StartsWith("似ている画像 2 件 ・ 一致度 98%", group.HeaderText);
         var row = group.Files.Single(f => f.File.FullPath == edited);
         Assert.Equal("2.0 KB ・ 101×51", row.SimilarSizeText);

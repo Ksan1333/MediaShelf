@@ -4290,7 +4290,7 @@
                                                                         <Separator />
                                                                         <MenuItem Header="これだけ残す（組のほかを選ぶ）" CommandParameter="{Binding}" Command="{Binding Data.KeepOnlyDuplicateCommand, Source={StaticResource Shell}}" />
                                                                         <MenuItem Header="この組は全部残す" CommandParameter="{Binding}" Command="{Binding Data.KeepAllDuplicatesCommand, Source={StaticResource Shell}}" />
-                                                                        <!-- 2026-11-24: 中身が同じ組もカードにしたので、行と同じ操作（無視・フォルダーでまとめて選ぶ）。似ている画像の組には出さない -->
+                                                                        <!-- 2026-11-24: 中身が同じ組もカードにしたので、行と同じ操作（無視・フォルダーでまとめて選ぶ）。無視は似ている画像の組にも出す（同日ユーザー希望「無視も出来るようにしたい」） -->
                                                                         <MenuItem Header="この組を無視する（次から出さない）" CommandParameter="{Binding}" Command="{Binding Data.IgnoreDuplicateGroupCommand, Source={StaticResource Shell}}"
                                                                                   Visibility="{Binding Group.CanIgnore, Converter={StaticResource BoolToVisibility}}" />
                                                                         <MenuItem Header="この組の無視をやめる" CommandParameter="{Binding}" Command="{Binding Data.UnignoreDuplicateGroupCommand, Source={StaticResource Shell}}"

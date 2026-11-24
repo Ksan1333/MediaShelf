@@ -138,6 +138,7 @@ public partial class ShellViewModel
     private void ResetDuplicatePairs()
     {
         _duplicatePairKey = null;
+        _duplicateDirKey = null;
         InvalidateDuplicatePairs();
     }
 
@@ -179,8 +180,9 @@ public partial class ShellViewModel
             RaiseDuplicateTree(); // 選んだ印を今の絞り込みに戻す
             return;
         }
-        if (key == _duplicatePairKey && DuplicateKind == "すべて")
-            return; // 選んだままの行（ツリーの印を付け直したときなど）
+        if (key == _duplicatePairKey && DuplicateKind == "すべて" && _duplicateDirKey is null)
+            return;
+        _duplicateDirKey = null; // 選んだままの行（ツリーの印を付け直したときなど）
         if (DuplicateDecisionFilter == DuplicateIgnoredFilter)
             DuplicateDecisionFilter = "すべて"; // 無視した組はフォルダーの組で絞らない（2026-11-21）
         _duplicatePairKey = key;
@@ -192,7 +194,7 @@ public partial class ShellViewModel
     }
 
     /// <summary>上の帯（「重複 › …」）の 2 つ目: 左のツリーで選んだもの（種類か、フォルダーの組か、フォルダー）。</summary>
-    public string DuplicateCrumbText => _duplicatePairKey switch
+    public string DuplicateCrumbText => SelectedDuplicateDir is { } selectedDir ? DuplicateFolderPairs.NameOf(selectedDir) : _duplicatePairKey switch
     {
         null => DuplicateKind,
         DuplicateFolderPairs.AllKey => "フォルダーの組",
@@ -204,10 +206,12 @@ public partial class ShellViewModel
     };
 
     /// <summary>帯の 2 行目（組み合わせかフォルダーで絞っている間だけ）。</summary>
-    public bool HasDuplicatePairSides => SelectedDuplicatePair is not null || SelectedDuplicateFolder is not null;
+    public bool HasDuplicatePairSides => SelectedDuplicatePair is not null || SelectedDuplicateFolder is not null || SelectedDuplicateDir is not null;
 
     public string DuplicatePairText =>
-        SelectedDuplicatePair is { } pair
+        SelectedDuplicateDir is { } dir
+            ? $"フォルダー: {DuplicateFolderText(dir)}（{_duplicateShown.Count:N0} 組）。この中（下のフォルダーも含む）にファイルがある組を全部出しています"
+        : SelectedDuplicatePair is { } pair
             ? $"フォルダーの組: {string.Join(" ⇔ ", pair.Sides.Select(DuplicateFolderText))}（{pair.Groups:N0} 組）。残すほうを押すと、ほかの側のファイルを選びます"
         : SelectedDuplicateFolder is { } folder
             ? $"フォルダー: {DuplicateFolderText(folder.Path)}（{folder.Pairs:N0} の組み合わせ・{folder.Groups:N0} 組）。"
@@ -221,6 +225,18 @@ public partial class ShellViewModel
     {
         get
         {
+            List<DuplicatePairAction> actions = [.. DuplicatePairSideActions()];
+            if ((SelectedDuplicatePair ?? (object?)SelectedDuplicateFolder ?? SelectedDuplicateDir) is not null && IgnoreAllAction() is { } ignore)
+                actions.Add(ignore); // 2026-11-24: 出している組をまとめて無視
+            return actions;
+        }
+    }
+
+    private IReadOnlyList<DuplicatePairAction> DuplicatePairSideActions()
+    {
+        {
+            if (SelectedDuplicateDir is not null)
+                return [];
             if (SelectedDuplicatePair is { } pair)
             {
                 var labels = SideLabels(pair.Sides);
@@ -283,7 +299,9 @@ public partial class ShellViewModel
     {
         if (action is null || !CanSelectDuplicates)
             return;
-        if (SelectedDuplicateFolder is { } folder)
+        if (action == DuplicateIgnoreAllAction)
+            IgnoreShownDuplicates();
+        else if (SelectedDuplicateFolder is { } folder)
         {
             if (action is DuplicateFolderKeepAction or DuplicateFolderPickAction)
                 await DecideDuplicateFolderAsync(folder, keep: action == DuplicateFolderKeepAction);

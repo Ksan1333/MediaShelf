@@ -260,7 +260,7 @@ public sealed class DuplicateGroupRow : ObservableObject
     public bool IsIgnored { get; private set; }
 
     /// <summary>右クリックの「この組を無視する」を出すか（似ている画像の組は無視の対象にしない）。</summary>
-    public bool CanIgnore => !IsIgnored && !IsSimilar;
+    public bool CanIgnore => !IsIgnored; // 2026-11-24: 似ている画像の組も無視できる
 
     private bool _isBusy;
 
@@ -553,6 +553,8 @@ public partial class ShellViewModel
 
     partial void OnDuplicateKindChanged(string value)
     {
+        if (!_settingDuplicateDir)
+            _duplicateDirKey = null; // 2026-11-24: 種類を選んだらフォルダーの絞り込みは外す
         if (value != "すべて")
             _duplicatePairKey = null; // ツリーで選べるのは 1 つだけ: 種類を選んだらフォルダーの組の絞り込みは外す（2026-11-20 段階③）
         _duplicatePage = 0;
@@ -575,8 +577,9 @@ public partial class ShellViewModel
     {
         if (kind is null || !DuplicateKinds.Contains(kind))
             return;
-        if (kind == DuplicateKind && _duplicatePairKey is not null)
+        if (kind == DuplicateKind && (_duplicatePairKey is not null || _duplicateDirKey is not null))
         {
+            _duplicateDirKey = null;
             // フォルダーの組で絞っている間に「すべての種類」を選んだ: 組み合わせの絞り込みを外す
             _duplicatePairKey = null;
             _duplicatePage = 0;
@@ -870,7 +873,13 @@ public partial class ShellViewModel
                 row.SetKeepSide(IsInDuplicateKeepFolder(file.FullPath));
                 group.Files.Add(row);
             }
-            _similarRows.Add(group);
+            if (IsIgnoredDuplicate(group.Set)) // 2026-11-24: 似ている画像の組も無視できる
+            {
+                group.SetIgnored(true);
+                _duplicateIgnoredRows.Add(group);
+            }
+            else
+                _similarRows.Add(group);
         }
         if (DuplicateKind == SimilarKind && _similarRows.Count == 0)
             DuplicateKind = "すべて";
@@ -920,7 +929,7 @@ public partial class ShellViewModel
     public bool IsSimilarKindShown => DuplicateKind == SimilarKind;
 
     /// <summary>左のツリーの絞り込み（種類か、フォルダーの組。2026-11-20 段階③）に合う組。</summary>
-    private IEnumerable<DuplicateGroupRow> DuplicateFilteredRows() => DuplicateKindRows().Where(MatchesDuplicatePair);
+    private IEnumerable<DuplicateGroupRow> DuplicateFilteredRows() => DuplicateKindRows().Where(g => MatchesDuplicatePair(g) && MatchesDuplicateDir(g));
 
     private bool MatchesDuplicateDecisionFilter(DuplicateGroupRow group) => group.IsIgnored ? DuplicateDecisionFilter == DuplicateIgnoredFilter : DuplicateDecisionFilter switch
     {

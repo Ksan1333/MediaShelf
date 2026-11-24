@@ -1330,7 +1330,7 @@ public sealed class DuplicateTests : IDisposable
         Assert.True(xy.IsSelected);
         Assert.False(shell.DuplicateTree[0].IsSelected);
         Assert.True(shell.HasDuplicatePairSides);
-        Assert.Equal(["『X』を残す", "『Y』を残す"], shell.DuplicatePairActions.Select(a => a.Text));
+        Assert.Equal(["『X』を残す", "『Y』を残す", "この 2 組を無視する"], shell.DuplicatePairActions.Select(a => a.Text)); // 無視は 2026-11-24
 
         await shell.DuplicatePairActionCommand.ExecuteAsync(shell.DuplicatePairActions[0].Parameter);
 
@@ -1344,7 +1344,7 @@ public sealed class DuplicateTests : IDisposable
         shell.OpenSideNode(xyz);
         var spanning = Assert.Single(shell.DuplicateGroups);
         Assert.Equal(3, spanning.Files.Count);
-        Assert.Equal(["『X』を残す", "『Y』を残す", "『Z』を残す"], shell.DuplicatePairActions.Select(a => a.Text));
+        Assert.Equal(["『X』を残す", "『Y』を残す", "『Z』を残す", "この 1 組を無視する"], shell.DuplicatePairActions.Select(a => a.Text));
         Assert.StartsWith($"フォルダーの組: {In("X")} ⇔ {In("Y")} ⇔ {In("Z")}（1 組）", shell.DuplicatePairText);
 
         await shell.DuplicatePairActionCommand.ExecuteAsync(shell.DuplicatePairActions[2].Parameter);
@@ -1404,7 +1404,7 @@ public sealed class DuplicateTests : IDisposable
         Assert.True(organized.IsSelected);
         Assert.Equal(In("整理"), shell.DuplicateCrumbText);
         Assert.StartsWith($"フォルダー: {In("整理")}（3 の組み合わせ・3 組）", shell.DuplicatePairText);
-        Assert.Equal(["『整理』を残す", "『整理』の重複を選ぶ"], shell.DuplicatePairActions.Select(a => a.Text));
+        Assert.Equal(["『整理』を残す", "『整理』の重複を選ぶ", "この 3 組を無視する"], shell.DuplicatePairActions.Select(a => a.Text)); // 無視は 2026-11-24
 
         await shell.DuplicatePairActionCommand.ExecuteAsync(ShellViewModel.DuplicateFolderKeepAction);
 
@@ -1653,6 +1653,57 @@ public sealed class DuplicateTests : IDisposable
         Write(Path.Combine(_root, "z", "c.jpg"), small);
         again.FindDuplicates();
         Assert.Equal("重複 2 組（6 件）", again.DuplicateTitle);
+    }
+
+    /// <summary>
+    /// 2026-11-24 ユーザー希望「重複で、全てのフォルダを表示し、そのフォルダをタップするとすべての対応してる重複を確認できる構成にして。…あと無視も出来るようにしたい」:
+    /// 左のツリーの「すべてのフォルダー」に、組のファイルがあるフォルダーを全部、階層で出す（1 つしかない中のフォルダーは 1 行にまとめる）。
+    /// フォルダーを選ぶと、その中（下も含む）にファイルがある組を全部出し、帯の「この N 組を無視する」でまとめて無視できる。
+    /// </summary>
+    [Fact]
+    public void Page_ShowsEveryFolder_AndIgnoresTheGroupsOfAFolder()
+    {
+        Library();
+        var one = Bytes(3072, 31);
+        var two = Bytes(4096, 32);
+        var three = Bytes(5120, 33);
+        Write(Path.Combine(_root, "組", "写真", "2016", "旅行", "a.jpg"), one);
+        Write(Path.Combine(_root, "組", "写真", "2016", "旅行", "b.jpg"), two);
+        Write(Path.Combine(_root, "組", "控え", "a.jpg"), one);
+        Write(Path.Combine(_root, "組", "控え", "b.jpg"), two);
+        Write(Path.Combine(_root, "組", "控え", "c.jpg"), three);
+        Write(Path.Combine(_root, "組", "別", "c.jpg"), three);
+        var dialogs = new Dialogs();
+        var shell = new ShellViewModel(_library, new Opener(), dialogs);
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(Path.Combine(_root, "組"));
+        shell.FindDuplicates();
+        var all = Assert.Single(shell.DuplicateTree, n => n.Key == ShellViewModel.DuplicateDirsKey);
+        Assert.Equal(3, all.Count);
+        var top = Assert.Single(all.Children); // 探したフォルダー
+        Assert.Equal("3 組・12.0 KB", top.SubHeader);
+        Assert.Equal([@"写真\2016\旅行", "別", "控え"], top.Children.Select(c => c.Header).Order(StringComparer.Ordinal));
+        var photo = top.Children.Single(c => c.Header.StartsWith("写真", StringComparison.Ordinal));
+        Assert.Equal("2 組・7.0 KB", photo.SubHeader);
+
+        shell.OpenSideNode(photo);
+
+        Assert.Equal(2, shell.DuplicateGroups.Count);
+        Assert.True(photo.IsSelected);
+        Assert.Equal("旅行", shell.DuplicateCrumbText);
+        Assert.True(shell.HasDuplicatePairSides);
+        var ignore = Assert.Single(shell.DuplicatePairActions);
+        Assert.Equal("この 2 組を無視する", ignore.Text);
+
+        shell.DuplicatePairActionCommand.Execute(ignore.Parameter);
+
+        Assert.Equal("組を無視する", dialogs.Heading);
+        Assert.Empty(shell.DuplicateGroups);
+        Assert.Equal("重複 1 組（2 件）", shell.DuplicateTitle);
+        // 種類を選ぶとフォルダーの絞り込みは外れる
+        shell.SetDuplicateKindCommand.Execute("すべて");
+        Assert.Single(shell.DuplicateGroups);
+        Assert.Equal(5120, shell.DuplicateGroups[0].Set.Size);
     }
 
     /// <summary>

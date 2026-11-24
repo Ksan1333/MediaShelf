@@ -486,6 +486,18 @@ public static class SnapshotScenario
                         && pairs.Children.FirstOrDefault(n => n.Key is { } key && key != DuplicateFolderPairs.SameFolderKey) is { } first)
                         shell.OpenSideNode(first);
                     // 2026-11-21: 左のツリーの「フォルダー」の一番大きいフォルダーを選んだ状態（帯の「『A』を残す」「『A』の重複を選ぶ」）
+                    // 2026-11-24: 「すべてのフォルダー」の一番下まで 1 つめのフォルダーを選んだ状態
+                    if (options.Dialog == "duplicates-dir"
+                        && shell.DuplicateTree.FirstOrDefault(n => n.Key == ShellViewModel.DuplicateDirsKey) is { Children: [var dirTop, ..] })
+                    {
+                        var leaf = dirTop;
+                        while (leaf.Children.Count > 0)
+                        {
+                            leaf.IsExpanded = true;
+                            leaf = leaf.Children[0];
+                        }
+                        shell.OpenSideNode(leaf);
+                    }
                     if (options.Dialog == "duplicates-folder"
                         && shell.DuplicateTree.FirstOrDefault(n => n.Key == DuplicateFolderPairs.FoldersKey) is { } folders
                         && folders.Children.FirstOrDefault() is { } firstFolder)

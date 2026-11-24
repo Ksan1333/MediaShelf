@@ -108,7 +108,7 @@ public sealed partial class ShellViewModel
     /// <summary>組・種類の数（とフォルダーの組み合わせ）が変わったら作り直し、絞り込みを変えただけなら選んだ印だけ付け替える。</summary>
     private void RaiseDuplicateTree()
     {
-        var key = HasDuplicateResult ? string.Join("|", DuplicateKindOptions.Select(o => $"{o.Label}:{o.Count}")) + $"|pairs:{_duplicatePairsVersion}" : "";
+        var key = HasDuplicateResult ? string.Join("|", DuplicateKindOptions.Select(o => $"{o.Label}:{o.Count}")) + $"|pairs:{_duplicatePairsVersion}|similar:{_similarRows.Count}" : "";
         if (_duplicateTree is null || key != _duplicateTreeKey)
         {
             _duplicateTreeKey = key;
@@ -126,9 +126,11 @@ public sealed partial class ShellViewModel
         {
             node.IsSelected = node.Key switch
             {
-                DuplicatesHubLabel => DuplicateKind == "すべて" && _duplicatePairKey is null,
+                DuplicatesHubLabel => DuplicateKind == "すべて" && _duplicatePairKey is null && _duplicateDirKey is null,
+                DuplicateDirsKey => false, // 2026-11-24: 「すべてのフォルダー」は「すべての種類」と同じなので、印は「すべての種類」に付ける
+                { } key when IsDuplicateDirKey(key) => key == _duplicateDirKey,
                 { } key when key.StartsWith(DuplicateFolderPairs.Prefix, StringComparison.Ordinal) => key == _duplicatePairKey,
-                var key => _duplicatePairKey is null && key == DuplicateKind,
+                var key => _duplicatePairKey is null && _duplicateDirKey is null && key == DuplicateKind,
             };
             MarkDuplicateTree(node.Children);
         }
@@ -151,11 +153,18 @@ public sealed partial class ShellViewModel
             List<SideTreeNode> roots = [hub];
             // 2026-11-24: 似ている画像（中身が違うので「すべての種類」には入れない）
             if (HasDuplicateResult && _similarRows.Count > 0)
-                roots.Add(new SideTreeNode(SideNodeKind.Group, SimilarKind, SimilarKind, _similarRows.Count,
-                    toolTip: "AI（MediaShelf Pocket と同じ画像のベクトル）で一致度 90% 以上の画像の組。中身は違うので、1 件ずつ見て選んでください")
-                { Glyph = "" }); // 画像と同じ絵
+            {
+                var similar = new SideTreeNode(SideNodeKind.Group, SimilarKind, SimilarKind, _similarRows.Count,
+                    toolTip: "AI（MediaShelf Pocket と同じ画像のベクトル）で一致度 90% 以上の画像の組。中身は違うので、1 件ずつ見て選んでください。"
+                        + "下のフォルダーを選ぶと、その中に画像がある組を全部出します")
+                { Glyph = "", IsExpanded = true }; // 画像と同じ絵
+                foreach (var child in BuildDuplicateDirNodes(_similarRows, SimilarDirPrefix)) // 2026-11-24: 似ている画像もフォルダーごとに
+                    similar.Children.Add(child);
+                roots.Add(similar);
+            }
             if (HasDuplicateResult && _duplicateRows.Count > 0)
             {
+                roots.Add(BuildDuplicateDirsNode()); // 2026-11-24: 全部のフォルダー
                 roots.Add(BuildDuplicatePairNode());
                 if (DuplicatePairIndex.Folders.Count > 0)
                     roots.Add(BuildDuplicateFolderNode()); // 2026-11-21
@@ -232,7 +241,9 @@ public sealed partial class ShellViewModel
         }
         if (IsDuplicatesPage && node.Key is { } kind)
         {
-            if (kind.StartsWith(DuplicateFolderPairs.Prefix, StringComparison.Ordinal))
+            if (IsDuplicateDirKey(kind))
+                SetDuplicateDir(kind); // 2026-11-24: フォルダーごと
+            else if (kind.StartsWith(DuplicateFolderPairs.Prefix, StringComparison.Ordinal))
                 SetDuplicatePair(kind); // 2026-11-20 段階③: フォルダーの組
             else
                 SetDuplicateKind(kind == DuplicatesHubLabel ? "すべて" : kind);

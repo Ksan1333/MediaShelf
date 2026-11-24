@@ -128,7 +128,7 @@ public partial class ShellViewModel
 
     /// <summary>無視した組か（同じ中身で、ファイルがみな無視したときの組の中にある）。</summary>
     private bool IsIgnoredDuplicate(DuplicateSet set) =>
-        _ignoredDuplicates.TryGetValue(set.Hash, out var list) && list.Any(paths => set.Files.All(f => paths.Contains(f.FullPath)));
+        _ignoredDuplicates.TryGetValue(IgnoreKeyOf(set), out var list) && list.Any(paths => set.Files.All(f => paths.Contains(f.FullPath)));
 
     /// <summary>
     /// 右クリック「この組を無視する（次から出さない）」。組の選びを外して覚え、次に探しても出さない。
@@ -140,13 +140,7 @@ public partial class ShellViewModel
         if (row is null || !CanSelectDuplicates || RefuseUntouchable(row.Group))
             return;
         var group = row.Group;
-        foreach (var file in group.Files)
-            file.SetChecked(false);
-        group.SetDecision(DuplicateDecision.Open);
-        group.SetIgnored(true);
-        AddIgnoredEntry(group.Set.Hash, group.Set.Files.Select(f => f.FullPath));
-        _duplicateRows.Remove(group);
-        _duplicateIgnoredRows.Add(group);
+        IgnoreGroupCore(group);
         InvalidateDuplicatePairs();
         StatusText = $"この組（{group.Files.Count:N0} 件）を無視しました。次に探しても出しません（「{DuplicateIgnoredFilter}」で見られます）";
         RaiseDuplicateState();
@@ -160,19 +154,56 @@ public partial class ShellViewModel
         if (row is null || !CanSelectDuplicates || !row.Group.IsIgnored)
             return;
         var group = row.Group;
-        if (_ignoredDuplicates.TryGetValue(group.Set.Hash, out var list))
+        if (_ignoredDuplicates.TryGetValue(IgnoreKeyOf(group.Set), out var list))
         {
             list.RemoveAll(paths => group.Set.Files.All(f => paths.Contains(f.FullPath)));
             if (list.Count == 0)
-                _ignoredDuplicates.Remove(group.Set.Hash);
+                _ignoredDuplicates.Remove(IgnoreKeyOf(group.Set));
         }
         group.SetIgnored(false);
         _duplicateIgnoredRows.Remove(group);
-        _duplicateRows.Insert(DuplicateRowPosition(group), group); // 探したときの並び（大きい順）の場所へ戻す
+        if (group.IsSimilar)
+            _similarRows.Insert(SimilarRowPosition(group), group);
+        else
+            _duplicateRows.Insert(DuplicateRowPosition(group), group); // 探したときの並び（大きい順）の場所へ戻す
         InvalidateDuplicatePairs();
         StatusText = $"この組（{group.Files.Count:N0} 件）の無視をやめました";
         RaiseDuplicateState();
         SaveSettings();
+    }
+
+    /// <summary>
+    /// 無視を覚える鍵。中身が同じ組は中身の SHA-256、似ている画像の組（2026-11-24）は「similar」（組の鍵はファイルのパスなので、
+    /// 次に探して組のファイルが減っても、覚えたファイルの中に収まれば無視したまま）。
+    /// </summary>
+    private const string SimilarIgnoreKey = "similar";
+
+    private static string IgnoreKeyOf(DuplicateSet set) => set.Hash.StartsWith("similar:", StringComparison.Ordinal) ? SimilarIgnoreKey : set.Hash;
+
+    /// <summary>組の選びを外して無視したことを覚え、一覧から「無視した」へ移す（状態の行・設定の保存は呼ぶ側）。</summary>
+    private void IgnoreGroupCore(DuplicateGroupRow group)
+    {
+        foreach (var file in group.Files)
+            file.SetChecked(false);
+        group.SetDecision(DuplicateDecision.Open);
+        group.SetIgnored(true);
+        AddIgnoredEntry(IgnoreKeyOf(group.Set), group.Set.Files.Select(f => f.FullPath));
+        if (!_duplicateRows.Remove(group))
+            _similarRows.Remove(group);
+        _duplicateIgnoredRows.Add(group);
+    }
+
+    /// <summary>探したときの並びで、似ている画像の組を入れる場所（_similarRows の中）。</summary>
+    private int SimilarRowPosition(DuplicateGroupRow group)
+    {
+        if (_duplicateScan is not { } scan || group.Similar is not { } similar)
+            return _similarRows.Count;
+        var order = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < scan.SimilarSets.Count; i++)
+            order[scan.SimilarSets[i].Key] = i;
+        var mine = order.GetValueOrDefault(similar.Key, int.MaxValue);
+        var at = _similarRows.FindIndex(g => g.Similar is { } other && order.GetValueOrDefault(other.Key, int.MaxValue) > mine);
+        return at < 0 ? _similarRows.Count : at;
     }
 
     /// <summary>探したときの並びで、組を入れる場所（_duplicateRows の中）。</summary>
