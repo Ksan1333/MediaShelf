@@ -320,14 +320,14 @@ public sealed partial class ShellViewModel
         }
     }
 
-    // ---- タグ別: タグを付け方（AI・自分・フォルダー）ごとのフォルダーに分けて出す ----
+    // ---- タグ別: タグを付け方（AI・自分）ごとのフォルダーに分けて出す ----
+    // 「フォルダータグ」のまとまりは 2026-11-24 になくした（ユーザー希望「タグ別でフォルダー別のは画面に出さないでほしい」。自動のタグは作品からも外した）
 
     public const string AllTagsGroup = "すべて";
     public const string AiTagsGroup = "AI タグ";
     public const string ManualTagsGroup = "自分で付けたタグ";
-    public const string FolderTagsGroup = "フォルダータグ";
 
-    private static readonly string[] TagGroups = [AllTagsGroup, AiTagsGroup, ManualTagsGroup, FolderTagsGroup];
+    private static readonly string[] TagGroups = [AllTagsGroup, AiTagsGroup, ManualTagsGroup];
 
     private string _tagGroup = AllTagsGroup;
 
@@ -374,7 +374,6 @@ public sealed partial class ShellViewModel
         return group switch
         {
             AiTagsGroup => origins.IsAi(key),
-            FolderTagsGroup => origins.IsAuto(key),
             ManualTagsGroup => origins.IsManual(key, tag.Info.Count, tag.HasAliases),
             _ => false,
         };
@@ -414,7 +413,7 @@ public sealed partial class ShellViewModel
                 AllTagsGroup => "すべてのタグ",
                 AiTagsGroup => "AI が画像から付けたタグ",
                 ManualTagsGroup => "自分で付けたタグ（作品の右クリック →「タグを編集…」）",
-                _ => "走査のときに、フォルダー名・ファイル名から自動で付けたタグ",
+                _ => "自分で付けたタグ",
             };
             var loading = _tagOrigins is null && group != AllTagsGroup;
             var node = new SideTreeNode(SideNodeKind.Group, group, group, loading ? null : tags.Count,

@@ -212,6 +212,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RefreshAiModelState(); // v0.61.0: 訳はアプリの Danbooru 対応表だけを使う（設定で書く訳の行は読まない）
         _pendingRescans.UnionWith(view.PendingRescans ?? []);
         _titleRulesVersion = view.TitleRulesVersion;
+        _autoTagsRemoved = view.AutoTagsRemoved;
         _scanScopeVersion = view.ScanScopeVersion;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
@@ -492,7 +493,8 @@ public sealed partial class ShellViewModel : ObservableObject
             SplitWithGallery: SplitWithGallery,
             SplitRatio: SplitRatio,
             ShowDetailsPane: DetailsPaneOn,
-            InboxGrouping: _inboxGrouping));
+            InboxGrouping: _inboxGrouping,
+            AutoTagsRemoved: _autoTagsRemoved));
     }
 
     // ---- 並べ替え（§5.3） ----

@@ -1522,6 +1522,45 @@ public sealed class CatalogStore(CatalogDatabase database)
     }
 
     /// <summary>タグの付け方ごとの数（自動・AI。<see cref="TagOriginCounts"/>）。実データ（自動 160 万・AI 73 万）で 2 秒ほど。</summary>
+    /// <summary>
+    /// 走査のときにフォルダー名・ファイル名から自動で付けたタグを、作品からすべて外す（2026-11-24 ユーザー希望「フォルダーによる自動タグ付けは削除し、既存のも削除してほしい」）。
+    /// 外すのは auto_tags に覚えている組（名前のキーか、統合した別名のキー）だけで、AI が足したタグ（ai_tags の added = 1）は残す。
+    /// 自動で付けたものだけだったタグ（どの作品にも付かず、別名もない）はタグごと消す。外した組の数を返す。
+    /// </summary>
+    public int RemoveAutoTags()
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        void Run(string sql)
+        {
+            using var command = Command(connection, transaction, sql);
+            command.CommandTimeout = 0;
+            command.ExecuteNonQuery();
+        }
+        Run("""
+            CREATE TEMP TABLE auto_pairs AS
+                SELECT a.work_id, t.id AS tag_id, t.name_key AS tag_key FROM auto_tags a JOIN tags t ON t.name_key = a.tag_key
+                UNION
+                SELECT a.work_id, ta.tag_id, t.name_key FROM auto_tags a JOIN tag_aliases ta ON ta.alias_key = a.tag_key JOIN tags t ON t.id = ta.tag_id;
+            """);
+        Run("DELETE FROM auto_pairs WHERE EXISTS (SELECT 1 FROM ai_tags ai WHERE ai.work_id = auto_pairs.work_id AND ai.tag_key = auto_pairs.tag_key AND ai.added = 1);");
+        int removed;
+        using (var delete = Command(connection, transaction, "DELETE FROM work_tags WHERE (work_id, tag_id) IN (SELECT work_id, tag_id FROM auto_pairs);"))
+        {
+            delete.CommandTimeout = 0;
+            removed = delete.ExecuteNonQuery();
+        }
+        Run("""
+            DELETE FROM tags WHERE id IN (SELECT DISTINCT tag_id FROM auto_pairs)
+                AND NOT EXISTS (SELECT 1 FROM work_tags wt WHERE wt.tag_id = tags.id)
+                AND NOT EXISTS (SELECT 1 FROM tag_aliases ta WHERE ta.tag_id = tags.id);
+            """);
+        Run("DELETE FROM auto_tags;");
+        Run("DROP TABLE auto_pairs;");
+        transaction.Commit();
+        return removed;
+    }
+
     public TagOriginCounts GetTagOriginCounts()
     {
         using var connection = database.Open();

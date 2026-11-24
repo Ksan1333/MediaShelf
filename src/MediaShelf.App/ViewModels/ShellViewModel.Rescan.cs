@@ -55,6 +55,35 @@ public sealed partial class ShellViewModel
         return count;
     }
 
+    /// <summary>フォルダーの自動のタグを外したか（settings.json の AutoTagsRemoved）。</summary>
+    private bool _autoTagsRemoved;
+
+    /// <summary>
+    /// フォルダー名・ファイル名から自動で付けたタグを、最初の起動で一度だけ作品から外す（2026-11-24 ユーザー希望「フォルダーによる自動タグ付けは削除し、既存のも削除してほしい」。
+    /// 自動のタグを付けるのは v2.15.0 でやめた）。一覧を読む前に呼ぶ。外した数を返す。
+    /// </summary>
+    public async Task<int> RemoveAutoTagsOnceAsync()
+    {
+        if (_autoTagsRemoved)
+            return 0;
+        int count;
+        try
+        {
+            StatusText = "フォルダーから自動で付けたタグを外しています…";
+            count = await Task.Run(_library.RemoveAutoTags);
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            StatusText = "";
+            return 0; // 次の起動でまた試す
+        }
+        _autoTagsRemoved = true;
+        _tagOrigins = null;
+        SaveSettings();
+        StatusText = count > 0 ? $"フォルダーから自動で付けたタグ {count:N0} 件を作品から外しました" : "";
+        return count;
+    }
+
     /// <summary>走査の範囲の版（settings.json）。1: メディアの対象フォルダーと新着の整理だけを走査する（2026-11-12）。</summary>
     private int _scanScopeVersion;
 

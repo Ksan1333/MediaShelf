@@ -594,8 +594,9 @@ public sealed class TagTests : IDisposable
     }
 
     /// <summary>
-    /// タグ別は、左のツリーで付け方ごとのまとまり（すべて・AI タグ・自分で付けたタグ・フォルダータグ）に分けて出す（2026-11-13 ユーザー希望）。
+    /// タグ別は、左のツリーで付け方ごとのまとまり（すべて・AI タグ・自分で付けたタグ）に分けて出す（2026-11-13 ユーザー希望）。
     /// 自動で付けたタグでも、ほかの作品に自分で付けていれば「自分で付けたタグ」にも入る。
+    /// 「フォルダータグ」は 2026-11-24 になくした（ユーザー希望「タグ別でフォルダー別のは画面に出さないでほしい」）。
     /// </summary>
     [Fact]
     public async Task TagsPage_GroupsTagsByOrigin()
@@ -619,20 +620,44 @@ public sealed class TagTests : IDisposable
             return shell.VisibleTagItems.Select(t => t.Name).ToHashSet();
         }
 
-        Assert.Equal(["すべて", "AI タグ", "自分で付けたタグ", "フォルダータグ"], shell.TagTree.Select(n => n.Header));
+        Assert.Equal(["すべて", "AI タグ", "自分で付けたタグ"], shell.TagTree.Select(n => n.Header));
         Assert.Equal(["AIが付けた", "両方", "手で付けた", "自動だけ"], Shown(ShellViewModel.AllTagsGroup).Order(StringComparer.Ordinal));
         Assert.Equal(["AIが付けた"], Shown(ShellViewModel.AiTagsGroup));
         Assert.Equal(["両方", "手で付けた"], Shown(ShellViewModel.ManualTagsGroup).Order(StringComparer.Ordinal));
-        Assert.Equal(["両方", "自動だけ"], Shown(ShellViewModel.FolderTagsGroup).Order(StringComparer.Ordinal));
         Assert.Equal("2 個", shell.TagCountText);
-        Assert.Equal(2, shell.TagTree.Single(n => n.Key == ShellViewModel.FolderTagsGroup).Count);
 
         // まとまりを開くとタグが並び、タグを選ぶとそのタグの作品を見る
-        var folderTags = shell.TagTree.Single(n => n.Key == ShellViewModel.FolderTagsGroup);
-        await folderTags.LoadChildrenAsync();
-        shell.OpenSideNode(folderTags.Children.Single(n => n.Header == "自動だけ"));
+        var manual = shell.TagTree.Single(n => n.Key == ShellViewModel.ManualTagsGroup);
+        await manual.LoadChildrenAsync();
+        shell.OpenSideNode(manual.Children.Single(n => n.Header == "手で付けた"));
         Assert.True(shell.IsTagView);
-        Assert.Equal("架空の旅行記", Assert.Single(shell.Works).Title);
+        Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
+    }
+
+    /// <summary>
+    /// 2026-11-24 ユーザー希望「フォルダーによる自動タグ付けは削除し、既存のも削除してほしい」: 自動で付けたタグを作品から外す。
+    /// 自分で付けたタグ・AI のタグは残し、自動だけだったタグはタグごと消す。同じタグをほかの作品に自分で付けていれば、そちらは残す。
+    /// </summary>
+    [Fact]
+    public void RemoveAutoTags_KeepsManualAndAiTags()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["手で付けた", "両方"]);
+        _store.ApplyAutoTags(new Dictionary<string, IReadOnlyList<string>>
+        {
+            [Work("架空の旅行記").Id] = ["自動だけ", "両方"],
+        });
+        _store.ApplyAiTags(new Dictionary<string, IReadOnlyList<(string Name, double Score)>>
+        {
+            [Work("架空の旅行記").Id] = [("AIが付けた", 0.9)],
+        });
+
+        Assert.Equal(2, _library.RemoveAutoTags());
+
+        Assert.Equal(["AIが付けた"], Work("架空の旅行記").Tags);
+        Assert.Equal(["両方", "手で付けた"], Work("夜明けの記録").Tags.Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(_library.GetTagInfos(), t => t.Name == "自動だけ");
+        Assert.Empty(_store.GetTagOriginCounts().Auto);
+        Assert.Equal(0, _library.RemoveAutoTags()); // 2 回目は何もしない
     }
 
     /// <summary>

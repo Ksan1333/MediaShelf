@@ -1073,6 +1073,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// <summary>タグの付け方ごとの数（タグ別に出すタグを選ぶ）。</summary>
     public TagOriginCounts GetTagOriginCounts() => store.GetTagOriginCounts();
 
+    /// <summary>フォルダー名・ファイル名から自動で付けたタグを、作品からすべて外す（2026-11-24。CatalogStore.RemoveAutoTags）。</summary>
+    public int RemoveAutoTags() => store.RemoveAutoTags();
+
     /// <summary>
     /// タグの一覧の件数を、DB で数えずに手元の作品から数える（起動のキャッシュから出すとき。2026-11-12）。
     /// 並びは DB で数えたときと同じ（件数の多い順、同じなら名前の順）。
