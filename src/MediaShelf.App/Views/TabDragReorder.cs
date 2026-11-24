@@ -106,6 +106,38 @@ public static class TabDragReorder
         e.Handled = true;
     }
 
+    /// <summary>
+    /// 別の窓から帯に入ってきたタブを、つかんだままのドラッグとして続ける（2026-11-24 ユーザー希望「もっと Chrome みたいにしたい」。TabWindows.Follow）。
+    /// grabX はつかんだ場所の、タブの左端からの横の位置。ボタンを離していたら何もしない。
+    /// </summary>
+    internal static void Continue(ListBox list, ScreenTab tab, double grabX)
+    {
+        End();
+        if (Mouse.LeftButton != MouseButtonState.Pressed)
+            return;
+        list.UpdateLayout();
+        if (list.ItemContainerGenerator.ContainerFromItem(tab) is not ListBoxItem item)
+            return;
+        _pressed = item;
+        _grab = Math.Clamp(grabX, 0, Math.Max(0, item.ActualWidth));
+        _start = Mouse.GetPosition(list);
+        _dragging = true;
+        TabStripPanel.DraggedItem = tab;
+        if (!item.CaptureMouse())
+        {
+            End();
+            return;
+        }
+        // 入ったタブを、すぐにマウスの下へ（次のマウスの動きを待たない）
+        if (VisualTreeHelper.GetParent(item) is Panel panel && item.ActualWidth > 0)
+        {
+            var left = Math.Clamp(Mouse.GetPosition(panel).X - _grab, 0, Math.Max(0, panel.ActualWidth - item.ActualWidth));
+            var shift = TabStripPanel.Shift(item);
+            shift.BeginAnimation(TranslateTransform.XProperty, null);
+            shift.X = left - VisualTreeHelper.GetOffset(item).X;
+        }
+    }
+
     private static void OnUp(object sender, MouseButtonEventArgs e)
     {
         if (_dragging)

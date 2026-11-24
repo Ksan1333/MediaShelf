@@ -134,8 +134,9 @@ public sealed class PocketLookTests : IDisposable
                 return match((int)(p >> 16 & 255), (int)(p >> 8 & 255), (int)(p & 255));
             }));
         // 2026-11-12: タブの帯を窓の上に移し、左の一覧はその下のカードにしたので 46px 下・8px 右
-        Assert.True(Any(115, 142, (r, g, b) => r < 40 && g is > 110 and < 170 && b > 230), "ホームの札が青でない");
-        Assert.True(Any(182, 208, (r, g, b) => r > 240 && g is > 140 and < 190 && b < 80), "フォルダーの札が橙でない");
+        // 2026-11-24: サイドバーの見出しカード（MediaShelf）をタブの帯の左端へ移したので 50px 上
+        Assert.True(Any(65, 92, (r, g, b) => r < 40 && g is > 110 and < 170 && b > 230), "ホームの札が青でない");
+        Assert.True(Any(132, 158, (r, g, b) => r > 240 && g is > 140 and < 190 && b < 80), "フォルダーの札が橙でない");
     }
 
     /// <summary>選んだカードには右上に強調色の丸と太い枠が出る（前は 1px の枠だけ）。3 件選ぶと、選んだカードだけ強調色が増える。</summary>
