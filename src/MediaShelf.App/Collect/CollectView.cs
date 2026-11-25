@@ -420,8 +420,12 @@ public sealed class CollectView : UserControl
             var browser = BrowserFolder(dataFolder);
             Directory.CreateDirectory(browser);
             environment = await CoreWebView2Environment.CreateAsync(null, browser, options);
-            // 保存のための見えないブラウザの親の窓（この画面を置いた窓。アプリではメインの窓）
-            var owner = PresentationSource.FromVisual(this) is HwndSource source ? source.Handle : new WindowInteropHelper(Window.GetWindow(this)).Handle;
+            // 保存のための見えないブラウザの親の窓。アプリではメインの窓（2026-11-25: この画面は分けた窓へも移るので、
+            // 置いた窓を親にすると、その窓を閉じたときに保存のブラウザも壊れる）。メインの窓がなければ（見本の画面・テスト）この画面を置いた窓
+            var main = Application.Current is { } app && app.Dispatcher.CheckAccess() && app.MainWindow is MainWindow mainWindow
+                ? new WindowInteropHelper(mainWindow).Handle : IntPtr.Zero;
+            var owner = main != IntPtr.Zero ? main
+                : PresentationSource.FromVisual(this) is HwndSource source ? source.Handle : new WindowInteropHelper(Window.GetWindow(this)).Handle;
             downloads.Attach(environment, owner);
             foreach (var (_, page) in pages)
                 StartBrowser(page); // 見えている画面だけ。ほかの画面は、見えたときに起動する

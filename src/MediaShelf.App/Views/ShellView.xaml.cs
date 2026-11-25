@@ -40,6 +40,9 @@ public partial class ShellView : UserControl
             window.PreviewKeyDown += OnPreviewKeyDown;
             window.StateChanged -= OnWindowStateChanged;
             window.StateChanged += OnWindowStateChanged;
+            // 2026-11-25: 集めるの画面を入れたまま窓を閉じると、サイトのブラウザ（子の窓）も一緒に壊れるので、閉じる前に外す（ほかの窓で出し直せる）
+            window.Closing -= OnWindowClosingReleaseCollect;
+            window.Closing += OnWindowClosingReleaseCollect;
             OnWindowStateChanged(window, EventArgs.Empty);
         };
         DataContextChanged += (_, e) =>
@@ -70,6 +73,12 @@ public partial class ShellView : UserControl
     }
 
     private nint _videoWindow;
+
+    private void OnWindowClosingReleaseCollect(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (!e.Cancel)
+            ReleaseCollect();
+    }
 
     private System.Windows.Interop.HwndSource? _deviceSource;
 
@@ -225,31 +234,106 @@ public partial class ShellView : UserControl
         }
     }
 
-    /// <summary>ビューア・動画のプレイヤーを閉じたら全画面を戻す。</summary>
     /// <summary>
     /// 集めるの画面（MediaPick の統合の段階3）。初めて開いたときに作る（サイトのブラウザを起動するので、使わない人には作らない）。
     /// 一度作ったら、ほかの画面へ移っても残す（ダウンロードを続け、サイトの表示も保つ）。
+    /// 2026-11-25 ユーザー指摘「サイト、ダウンロードだとタブを分離できない」: アプリに 1 つだけ持ち（窓ごとには作らない）、サイト・ダウンロードを出す窓の
+    /// CollectHost へ画面ごと移す（サイトのブラウザ〈WebView2 の子の窓〉も移る）。前に出していた窓には、移したことと「このウィンドウに出す」を出す。
+    /// 作るときは、メインの窓の ShellViewModel を渡す（状態欄・作者別との行き来はメインの窓）。
+    /// 窓のまとまり（ShellWindowGroup）に 1 つ持つ。まとまりのない画面（テスト・見本の画面）は画面ごとに持つ。
     /// </summary>
-    private MediaShelf.App.Collect.CollectView? _collect;
+    private MediaShelf.App.Collect.CollectView? _ownCollect;
+
+    private ShellView? _ownCollectHost;
+
+    private ShellWindowGroup? CollectGroup => (DataContext as ShellViewModel)?.Group;
+
+    private MediaShelf.App.Collect.CollectView? SharedCollect
+    {
+        get => CollectGroup is { } group ? group.CollectView as MediaShelf.App.Collect.CollectView : _ownCollect;
+        set
+        {
+            if (CollectGroup is { } group)
+                group.CollectView = value;
+            else
+                _ownCollect = value;
+        }
+    }
+
+    /// <summary>集めるの画面を今入れている画面。</summary>
+    private ShellView? SharedCollectHost
+    {
+        get => CollectGroup is { } group ? group.CollectViewHost as ShellView : _ownCollectHost;
+        set
+        {
+            if (CollectGroup is { } group)
+                group.CollectViewHost = value;
+            else
+                _ownCollectHost = value;
+        }
+    }
+
+    private MediaShelf.App.Collect.CollectView? _collect => SharedCollect;
 
     private void ShowCollect(ShellViewModel shell, string page)
     {
-        if (EnsureCollect(shell) is { } collect)
-            collect.Show(page);
+        if (EnsureCollect(shell) is not { } collect)
+            return;
+        if (!ReferenceEquals(SharedCollectHost, this))
+        {
+            SharedCollectHost?.ReleaseCollect();
+            CollectHost.Content = collect;
+            SharedCollectHost = this;
+        }
+        if (shell.Group is { } group)
+            group.CollectHolder = shell;
+        collect.Show(page);
+    }
+
+    /// <summary>集めるの画面をこの画面から外す（ほかの窓へ移す・この窓を閉じる）。外した場所には、移したことと「このウィンドウに出す」を出す。</summary>
+    private void ReleaseCollect()
+    {
+        if (!ReferenceEquals(SharedCollectHost, this))
+            return;
+        SharedCollectHost = null;
+        if (DataContext is ShellViewModel { Group: { } group } shell && ReferenceEquals(group.CollectHolder, shell))
+            group.CollectHolder = null;
+        CollectHost.Content = CollectElsewhere();
+    }
+
+    /// <summary>集めるの画面をほかの窓へ移したあと、この窓のサイト・ダウンロードのタブに出すもの。</summary>
+    private FrameworkElement CollectElsewhere()
+    {
+        var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(new TextBlock
+        {
+            Text = "サイト・ダウンロードは、別のウィンドウに出しています。",
+            FontSize = 14,
+            Foreground = TryFindResource("MutedBrush") as Brush ?? Brushes.Gray,
+            HorizontalAlignment = HorizontalAlignment.Center,
+        });
+        var button = new Button { Content = "このウィンドウに出す", Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
+        if (TryFindResource("PrimaryButton") is Style style)
+            button.Style = style;
+        button.Click += (_, _) =>
+        {
+            if (DataContext is ShellViewModel { CollectPageName: { } page } shell)
+                ShowCollect(shell, page);
+        };
+        panel.Children.Add(button);
+        return panel;
     }
 
     private MediaShelf.App.Collect.CollectView? EnsureCollect(ShellViewModel shell)
     {
-        if (_collect is null)
+        if (SharedCollect is null)
         {
-            if (shell.DataDirectory.Length == 0)
+            var owner = shell.Group?.Main ?? shell;
+            if (owner.DataDirectory.Length == 0)
                 return null; // 見本の画面（データ領域なし）では作らない
-            if (shell.IsDetachedWindow)
-                return null; // 2026-11-18: タブを分けた窓では作らない（ダウンロード・サイトのブラウザはメインの窓の 1 つだけ。開こうとしたらメインの窓で開く）
-            _collect = new MediaShelf.App.Collect.CollectView(shell, shell.DataDirectory);
-            CollectHost.Content = _collect;
+            SharedCollect = new MediaShelf.App.Collect.CollectView(owner, owner.DataDirectory);
         }
-        return _collect;
+        return SharedCollect;
     }
 
     /// <summary>アーティストの画面（作者別。段階4）。集めるの画面と同じものを使うので、集めるの画面を作ってから出す。</summary>

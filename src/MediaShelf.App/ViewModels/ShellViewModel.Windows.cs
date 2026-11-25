@@ -12,7 +12,8 @@ public sealed record TabTransfer(ScreenTab Tab, WorkRow? Video, Task Saved);
 /// <summary>
 /// 窓のまとまり（メインの窓と、タブを分けた窓。2026-11-18）。窓ごとに ShellViewModel を持ち、作品の一覧は読み直さずにメインの窓のものを共有する。
 /// どれかの窓で作品が変わったら（お気に入り・タグ・名前の変更・再走査など）、ほかの窓もその一覧を受け取り直す。
-/// 集める・設定・作者別（集めると同じ画面を使う）はメインの窓だけで開く（ダウンロードとサイトのブラウザを 2 つ動かさない）。
+/// 設定・作者別はメインの窓だけで開く。集める（サイト・ダウンロード）の画面はアプリに 1 つだけで、開いている窓へ画面ごと移す
+/// （2026-11-25 ユーザー指摘「サイト、ダウンロードだとタブを分離できない」→「分けられるようにする」。前はメインの窓だけで開いていた）。
 /// </summary>
 public sealed class ShellWindowGroup
 {
@@ -28,6 +29,14 @@ public sealed class ShellWindowGroup
     public ShellViewModel Main { get; }
 
     public IReadOnlyList<ShellViewModel> Shells => _shells;
+
+    /// <summary>集める（サイト・ダウンロード）の画面を今出している窓（ShellView が入れる。どこにも出していなければ null）。</summary>
+    public ShellViewModel? CollectHolder { get; set; }
+
+    /// <summary>このまとまりに 1 つだけの集めるの画面（ShellView が作って入れる。型は画面の側のもの）と、それを今入れている画面。</summary>
+    internal object? CollectView { get; set; }
+
+    internal object? CollectViewHost { get; set; }
 
     /// <summary>窓を前に出してほしい（分けた窓から、集める・設定をメインの窓で開いたとき）。</summary>
     public event Action<ShellViewModel>? ActivateRequested;
@@ -96,9 +105,12 @@ public sealed partial class ShellViewModel
         return shell;
     }
 
-    /// <summary>メインの窓だけで開く項目（集める・設定・作者別。作者別はアーティストの画面に集めるの画面を使う）。</summary>
+    /// <summary>
+    /// メインの窓だけで開く項目（設定・作者別。作者別はアーティストの画面を使う）。集める（サイト・ダウンロード）は 2026-11-25 から分けた窓でも開ける
+    /// （画面は 1 つだけで、開いた窓へ移す。ほかの窓がサイト・ダウンロードを出していれば、その窓を前に出す。OnSelectedNavChanged）。
+    /// </summary>
     private bool IsMainOnly(NavItem? nav) =>
-        nav is { IsCollect: true } or { IsSettings: true } || (nav is { IsAuthors: true } && ArtistsAvailable);
+        nav is { IsSettings: true } || (nav is { IsAuthors: true } && ArtistsAvailable);
 
     /// <summary>タブを帯の外へ出して、別の窓に分けられるか（タブが 2 つ以上・メインの窓だけの画面でない）。</summary>
     public bool CanDetachTab(ScreenTab tab) =>
@@ -285,10 +297,30 @@ public sealed partial class ShellViewModel
         SaveSettings();
     }
 
-    /// <summary>分けた窓で、メインの窓だけの項目（集める・設定・作者別）を選んだ: メインの窓の新しいタブで開き、この窓は前の画面に戻す。</summary>
+    /// <summary>
+    /// 分けた窓で、メインの窓だけの項目（設定・作者別）を選んだ: メインの窓の新しいタブで開き、この窓は前の画面に戻す。
+    /// サイト・ダウンロードを選んだとき、ほかの窓がサイト・ダウンロードを出していれば、その窓でその画面にして前に出し、この窓は前の画面に戻す
+    /// （2026-11-25。画面は 1 つだけなので。タブの切り替え・ほかの窓から移したタブでは戻さず、画面をこの窓へ移す）。
+    /// </summary>
     partial void OnSelectedNavChanged(NavItem oldValue, NavItem newValue)
     {
-        if (!IsDetachedWindow || Group is not { } group || !IsMainOnly(newValue))
+        if (Group is not { } group)
+            return;
+        if (newValue is { IsCollect: true } && oldValue is not { IsCollect: true } && !_switchingTab
+            && group.CollectHolder is { IsCollectPage: true } holder && !ReferenceEquals(holder, this) && group.Shells.Contains(holder))
+        {
+            var from = oldValue ?? _nav.First(n => n.IsHome);
+            var page = newValue.Label;
+            void ToHolder()
+            {
+                SelectedNav = from;
+                holder.ShowNavPage(page);
+                group.RequestActivate(holder);
+            }
+            Post(ToHolder, DispatcherPriority.Normal);
+            return;
+        }
+        if (!IsDetachedWindow || !IsMainOnly(newValue))
             return;
         var back = oldValue is not null && !IsMainOnly(oldValue) ? oldValue : _nav.First(n => n.IsHome);
         var label = newValue.Label;

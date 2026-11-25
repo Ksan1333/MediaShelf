@@ -688,9 +688,26 @@ public static class SnapshotScenario
                     shell.ActiveTab = pageTab;
                     Wait(shell.FolderLoading);
                 }
+                // 2026-11-25: 「collect-elsewhere」は、メインの窓のもう 1 つのタブも同じ集めるの画面にしておき、分けた窓へ集めるの画面が移ったあとの
+                // メインの窓（「別のウィンドウに出しています」）を描く
+                ShellView? elsewhere = null;
+                if (options.Dialog == "collect-elsewhere" && shell.IsCollectPage)
+                {
+                    var collectPage = shell.SelectedNav!.Label;
+                    shell.ActiveTab = shell.ScreenTabs.First(t => !ReferenceEquals(t, pageTab));
+                    shell.SelectedNav = shell.NavItems.First(n => n.Label == collectPage && n.Host is null);
+                    shell.ActiveTab = pageTab;
+                    elsewhere = new ShellView { DataContext = shell };
+                }
                 var detached = group.CreateDetached();
                 detached.AttachTab(shell.TakeTab(pageTab) ?? throw new InvalidOperationException("タブを分けられません"), replaceStart: true);
                 Wait(detached.FolderLoading);
+                if (elsewhere is not null)
+                {
+                    _ = new ShellView { DataContext = detached }; // 分けた窓が集めるの画面を受け取る
+                    SnapshotRenderer.RenderToPng(elsewhere, options.Width, options.Height, options.Scale, options.OutputPath);
+                    return;
+                }
                 shell = detached;
             }
             var shellView = new ShellView { DataContext = shell };

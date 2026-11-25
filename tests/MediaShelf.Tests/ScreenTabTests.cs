@@ -282,6 +282,37 @@ public sealed class ScreenTabTests : IDisposable
         Assert.Equal(before, File.Exists(path) ? File.ReadAllText(path) : "");
     }
 
+    [Fact]
+    public void CollectTabs_CanBeDetached_AndOpeningThemElsewhereBringsTheirWindowForward()
+    {
+        // 2026-11-25 ユーザー指摘「サイト、ダウンロードだとタブを分離できない」: サイト・ダウンロードのタブも分けられる
+        var main = Shell();
+        var group = new ShellWindowGroup(main);
+        ShellViewModel? activated = null;
+        group.ActivateRequested += shell => activated = shell;
+        main.NewTabCommand.Execute(null);
+        main.SelectedNav = Nav(main, "サイト");
+        Assert.True(main.CanDetachTab(main.ActiveTab));
+        var detached = group.CreateDetached();
+        detached.AttachTab(main.TakeTab(main.ActiveTab)!, replaceStart: true);
+        Assert.Equal("サイト", detached.SelectedNav.Label);
+        group.CollectHolder = detached; // 画面（ShellView）がサイトの画面をこの窓へ移した
+
+        // 画面は 1 つだけ: メインの窓でダウンロードを選ぶと、分けた窓をダウンロードにして前に出し、メインの窓は前の画面のまま
+        var before = main.SelectedNav.Label;
+        main.SelectedNav = Nav(main, "ダウンロード");
+        UiThread.Run(() => Task.CompletedTask); // 後回しにした切り替えを済ませる
+        Assert.Equal(before, main.SelectedNav.Label);
+        Assert.Equal("ダウンロード", detached.SelectedNav.Label);
+        Assert.Same(detached, activated);
+
+        // 分けた窓がほかの画面なら、メインの窓でそのまま開く（画面はメインの窓へ移る）
+        detached.SelectedNav = Nav(detached, "メディア別");
+        main.SelectedNav = Nav(main, "サイト");
+        UiThread.Run(() => Task.CompletedTask);
+        Assert.Equal("サイト", main.SelectedNav.Label);
+    }
+
     [Theory]
     [InlineData(1000, 3, 220)] // 入るうちは 220px
     [InlineData(600, 5, 120)] // 入らなければ同じ幅に縮める
