@@ -144,10 +144,18 @@ public static class TabWindows
         var mergeable = window.DataContext is ShellViewModel { IsDetachedWindow: true };
         MainWindow? target = null;
         var targetAt = default(Point);
+        // 2026-11-25 ユーザー指摘「2回目以降下に引っ張った時うまく動かなくなりました」: 1 回目に引き出した窓を元の窓の帯のすぐ下に置くと、
+        // 2 回目に引き出した瞬間、マウスがその窓のタブの帯の上にあり、新しい窓にならずにすぐその窓へ入っていた。
+        // 動かし始めたときにマウスの下にあった帯には、マウスが一度その帯から出るまで入らない
+        var startedOver = GetCursorPos(out var start) ? StripUnder(window, new Point(start.X, start.Y)) : null;
         IntPtr Hook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (message == WmMoving && mergeable && target is null && GetCursorPos(out var cursor)
-                && StripUnder(window, new Point(cursor.X, cursor.Y)) is { } under)
+            if (message != WmMoving || !mergeable || target is not null || !GetCursorPos(out var cursor))
+                return IntPtr.Zero;
+            var under = StripUnder(window, new Point(cursor.X, cursor.Y));
+            if (startedOver is not null && !ReferenceEquals(under, startedOver))
+                startedOver = null; // 帯から出た（または別の帯に移った）
+            if (under is not null && !ReferenceEquals(under, startedOver))
             {
                 target = under;
                 targetAt = new Point(cursor.X, cursor.Y);
