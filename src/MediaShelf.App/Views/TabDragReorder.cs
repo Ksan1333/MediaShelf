@@ -54,8 +54,27 @@ public static class TabDragReorder
             return;
         _pressed = ItemsControl.ContainerFromElement(list, source) as ListBoxItem;
         _start = e.GetPosition(list);
-        if (_pressed is not null)
-            _grab = e.GetPosition(_pressed).X;
+        if (_pressed is null)
+            return;
+        _grab = e.GetPosition(_pressed).X;
+        if (_pressed.DataContext is ScreenTab tab)
+            list.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => HoldPress(list, tab));
+    }
+
+    /// <summary>
+    /// 押したタブでマウスを捕まえる（押したあと、選ぶ処理が済んでから）。2026-11-25 ユーザー指摘「別のタブを開いているとき」タブが分離しない:
+    /// 前はドラッグが始まるまで捕まえていなかった（SelectOnPress が ListBox の捕まえを放す）。開いていないタブを押すと、その画面への切り替えで
+    /// 少し止まり、その間に真下へ引いたマウスがタブの並びの外へ出て、動きが届かず外す判定まで行かなかった。
+    /// 切り替えで項目の入れ物が作り直されていることがあるので、タブから入れ物を探し直す。
+    /// </summary>
+    private static void HoldPress(ListBox list, ScreenTab tab)
+    {
+        if (_pressed is null || _dragging || Mouse.LeftButton != MouseButtonState.Pressed || Mouse.Captured is not null)
+            return;
+        if (list.ItemContainerGenerator.ContainerFromItem(tab) is not ListBoxItem item)
+            return;
+        _pressed = item;
+        item.CaptureMouse();
     }
 
     private static void OnMove(object sender, MouseEventArgs e)
