@@ -452,12 +452,12 @@ public partial class SitePage : UserControl
         }
     }
 
-    /// <summary>作品のページに載っている、同じサイトの作者ページへのリンクを集めるスクリプト（関連作品・お気に入りなどの欄は除く）。</summary>
+    /// <summary>作品のページに載っている、同じサイトの作者ページへのリンクを集めるスクリプト（<see cref="CreatorFolders.AuthorLinkExclusions"/> の欄は除く）。</summary>
     static string AuthorLinksScript(string userPattern) => """
         (() => {
           const re = new RegExp(__PATTERN__), host = location.hostname.replace(/^www\./, ''), out = [];
           for (const a of document.querySelectorAll('a[href]')) {
-            if (a.closest('header, footer, aside, nav, [class*="related" i], [id*="related" i], [class*="recommend" i], [id*="recommend" i], [class*="fav" i], [id*="fav" i], [class*="comment" i]')) continue;
+            if (a.closest(__EXCLUDE__)) continue;
             try {
               const u = new URL(a.href);
               if (u.hostname.replace(/^www\./, '') === host && re.test(u.pathname)) out.push(u.origin + u.pathname);
@@ -465,7 +465,8 @@ public partial class SitePage : UserControl
           }
           return [...new Set(out)].slice(0, 50);
         })()
-        """.Replace("__PATTERN__", JsonSerializer.Serialize(userPattern));
+        """.Replace("__PATTERN__", JsonSerializer.Serialize(userPattern))
+        .Replace("__EXCLUDE__", JsonSerializer.Serialize(CreatorFolders.AuthorLinkExclusions));
 
     void OnRegisterCreator(object sender, RoutedEventArgs e)
     {

@@ -114,26 +114,36 @@ public static partial class CreatorFolders
     }
 
     /// <summary>
-    /// 作品のページに載っている、同じサイトの作者ページへのリンク（URL と文字）を集めるスクリプト（関連作品・お気に入り・コメントの欄は除く）。
+    /// 作品のページで、作者のリンクを拾わない欄（関連作品・おすすめ・お気に入り・コメント・横の欄）。
+    /// 横の欄は aside 要素でないこともある（Rule34Video の「Top Artists」は div.aside_wrap。2026-11-26 まではこれを拾い、
+    /// 全部の作品が人気の作者 10 人ほどにつながって、登録したいちばん古い作者（derpixon）のフォルダに保存されていた）。
+    /// </summary>
+    public const string AuthorLinkExclusions =
+        """header, footer, aside, nav, [class*="aside" i], [id*="aside" i], [class*="sidebar" i], [id*="sidebar" i], """ +
+        """[class*="related" i], [id*="related" i], [class*="recommend" i], [id*="recommend" i], [class*="fav" i], [id*="fav" i], [class*="comment" i]""";
+
+    /// <summary>
+    /// 作品のページに載っている、同じサイトの作者ページへのリンク（URL と文字）を集めるスクリプト（<see cref="AuthorLinkExclusions"/> の欄は除く）。
     /// 返す値：[{ url, text }]。
     /// </summary>
     public static string AuthorLinksScript(string userPattern) => """
         (() => {
-          const re = new RegExp(__PATTERN__), host = location.hostname.replace(/^www./, ''), out = [], seen = new Set();
+          const re = new RegExp(__PATTERN__), host = location.hostname.replace(/^www\./, ''), out = [], seen = new Set();
           for (const a of document.querySelectorAll('a[href]')) {
-            if (a.closest('header, footer, aside, nav, [class*="related" i], [id*="related" i], [class*="recommend" i], [id*="recommend" i], [class*="fav" i], [id*="fav" i], [class*="comment" i]')) continue;
+            if (a.closest(__EXCLUDE__)) continue;
             try {
               const u = new URL(a.href);
-              if (u.hostname.replace(/^www./, '') !== host || !re.test(u.pathname)) continue;
+              if (u.hostname.replace(/^www\./, '') !== host || !re.test(u.pathname)) continue;
               const url = u.origin + u.pathname;
               if (seen.has(url)) continue;
               seen.add(url);
-              out.push({ url, text: (a.textContent || '').replace(/s+/g, ' ').trim() });
+              out.push({ url, text: (a.textContent || '').replace(/\s+/g, ' ').trim() });
             } catch { }
           }
           return out.slice(0, 50);
         })()
-        """.Replace("__PATTERN__", System.Text.Json.JsonSerializer.Serialize(userPattern));
+        """.Replace("__PATTERN__", System.Text.Json.JsonSerializer.Serialize(userPattern))
+        .Replace("__EXCLUDE__", System.Text.Json.JsonSerializer.Serialize(AuthorLinkExclusions));
 
     /// <summary>
     /// 作品のファイル。保存済みとして覚えているのは最初のファイルだけなので、同じフォルダから同じ作品のファイルを探す

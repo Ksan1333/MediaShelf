@@ -177,6 +177,21 @@ public class CreatorFoldersTests
     }
 
     [Fact]
+    public void 作者のリンクを集めるスクリプトは_横の欄の人気の作者を拾わない()
+    {
+        // Rule34Video の「Top Artists」は aside 要素ではなく div.aside_wrap の中にある（2026-11-26 までこれを拾っていた）。
+        var script = CreatorFolders.AuthorLinksScript(BulkCollect.UserPattern(Sources.Rule34Video)!);
+        Assert.Contains("[class*=", CreatorFolders.AuthorLinkExclusions);
+        Assert.Contains("aside", CreatorFolders.AuthorLinkExclusions);
+        Assert.Contains("sidebar", CreatorFolders.AuthorLinkExclusions);
+        Assert.Contains(System.Text.Json.JsonSerializer.Serialize(CreatorFolders.AuthorLinkExclusions), script);
+        Assert.DoesNotContain("__EXCLUDE__", script);
+        // JavaScript の正規表現の書き損じ（\. と \s）がないこと。前は表示名の「s」が消えていた。
+        Assert.Contains(@"replace(/^www\./, '')", script);
+        Assert.Contains(@"replace(/\s+/g, ' ')", script);
+    }
+
+    [Fact]
     public void 移す先に同じ名前のファイルがある作品は動かさない()
     {
         using var db = new TestDb();
