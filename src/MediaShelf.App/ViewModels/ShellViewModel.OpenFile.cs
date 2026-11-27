@@ -320,6 +320,7 @@ public partial class ShellViewModel
             }
             return;
         }
+        string? inAppError = null;
         if (kind is MediaKind.Image or MediaKind.Manga)
         {
             var (source, error) = await Task.Run(() => OpenLooseBook(path, category, images));
@@ -335,16 +336,24 @@ public partial class ShellViewModel
                 StatusText = $"「{title}」をアプリ内で開けません: {error}";
                 return;
             }
+            inAppError = error;
         }
-        // アプリ内で開けない形式（と、画像の入っていない ZIP）は既定のアプリで開く（2026-11-20 フリーズ対策 #3: 確かめと起動は裏で）
+        // アプリ内で開けない形式（と、画像の入っていない書庫）は既定のアプリで開く（2026-11-20 フリーズ対策 #3: 確かめと起動は裏で）
         StatusText = await _drives.QueryAsync(() => _opener.Open(path)) switch
         {
             OpenResult.Opened => $"「{title}」を開きました",
             OpenResult.NotFound => $"「{title}」が見つかりません",
             OpenResult.Blocked => "実行ファイルは開きません",
+            // 既定のアプリが MediaShelf 自身（2026-11-28: 開き直しをくり返さない）
+            OpenResult.SelfAssociated => SelfAssociatedText(title, inAppError),
             _ => $"「{title}」を開けませんでした",
         };
     }
+
+    /// <summary>既定のアプリが MediaShelf なので、既定のアプリでは開かなかったときの文（2026-11-28）。</summary>
+    private static string SelfAssociatedText(string title, string? inAppError) =>
+        (inAppError is { Length: > 0 } ? $"「{title}」をアプリ内で開けません（{inAppError}）。" : $"「{title}」は既定のアプリで開けません。")
+        + "既定のアプリが MediaShelf なので、右クリックの「プログラムから開く…」でほかのアプリを選んでください";
 
     /// <summary>開いたライブラリの外のファイルと同じフォルダーのファイルを、左の一覧に並べる（2 つ以上あるとき）。</summary>
     private async Task ListLooseSiblingsAsync(WorkRow row)
@@ -454,7 +463,7 @@ public partial class ShellViewModel
         {
             return category switch
             {
-                FileCategory.Archive => (ZipPageSource.Open(path), null),
+                FileCategory.Archive => (BookArchive.Open(path), null), // ZIP・RAR・7z（2026-11-28）
                 FileCategory.Pdf => (PdfPageSource.Open(path), null),
                 _ => images.Count == 0 ? (null, "画像がありません")
                     : (new FilePageSource(images, images.Select(p => Path.GetFileName(p)).ToList()), null),

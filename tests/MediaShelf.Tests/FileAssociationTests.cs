@@ -68,6 +68,16 @@ public sealed class FileAssociationTests : IDisposable
                 Assert.Equal("\"C:\\Apps\\MediaShelf\\MediaShelf.exe\" --open-file \"%1\"", command!.GetValue(""));
             using (var with = root.OpenSubKey(@"Classes\.mkv\OpenWithProgids"))
                 Assert.Contains("MediaShelf.Video", with!.GetValueNames());
+            // RAR・7z（CBR・CB7）もドキュメント（2026-11-28。ADR 0009）
+            using (var capabilities = root.OpenSubKey(@"MediaShelf\Capabilities\FileAssociations"))
+            {
+                Assert.Equal("MediaShelf.Document", capabilities!.GetValue(".rar"));
+                Assert.Equal("MediaShelf.Document", capabilities.GetValue(".cbr"));
+                Assert.Equal("MediaShelf.Document", capabilities.GetValue(".7z"));
+                Assert.Equal("MediaShelf.Document", capabilities.GetValue(".cb7"));
+            }
+            using (var with = root.OpenSubKey(@"Classes\.rar\OpenWithProgids"))
+                Assert.Contains("MediaShelf.Document", with!.GetValueNames());
 
             // 画像だけを登録した前の版の登録は「登録していない」（押し直してもらう）
             root.DeleteSubKeyTree(@"Classes\MediaShelf.Video");
@@ -146,6 +156,52 @@ public sealed class FileAssociationTests : IDisposable
         shell.UnregisterImageOpenerCommand.Execute(null);
         Assert.False(shell.IsImageOpenerRegistered);
         Assert.Equal("エクスプローラーから開く登録を外しました", shell.StatusText);
+    }
+
+    [Fact]
+    public void RegistrationFromBeforeRarAnd7z_AsksToRegisterAgain_AndCanBeRemoved()
+    {
+        const string exe = @"C:\Apps\MediaShelf\MediaShelf.exe";
+        var volumes = new FakeVolumeCatalog();
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()));
+        var shell = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")))
+        {
+            AssociationRoot = Root,
+            AssociationExe = exe,
+            OpenUri = _ => { },
+        };
+        using (var root = Root())
+        {
+            Assert.False(FileAssociation.IsOutdated(root, exe)); // 登録していない
+            FileAssociation.Register(root, exe);
+            Assert.False(FileAssociation.IsOutdated(root, exe));
+
+            // 2026-11-28 より前の版の登録: ドキュメントは .zip・.cbz・.pdf だけ
+            foreach (var extension in new[] { ".rar", ".cbr", ".7z", ".cb7" })
+            {
+                using var with = root.OpenSubKey($@"Classes\{extension}\OpenWithProgids", writable: true);
+                with!.DeleteValue("MediaShelf.Document");
+            }
+            Assert.False(FileAssociation.IsRegistered(root, exe));
+            Assert.True(FileAssociation.IsOutdated(root, exe));
+            Assert.False(FileAssociation.IsOutdated(root, @"D:\別の場所\MediaShelf.exe"));
+        }
+        Assert.False(shell.IsImageOpenerRegistered);
+        Assert.True(shell.HasImageOpenerRegistration); // 「登録を外す」は出す
+        Assert.StartsWith("前の版で登録したままです。もう一度「MediaShelf で開けるようにする…」を押すと、RAR・7z", shell.ImageOpenerText, StringComparison.Ordinal);
+
+        shell.RegisterImageOpenerCommand.Execute(null);
+        Assert.True(shell.IsImageOpenerRegistered);
+        Assert.False(shell.IsImageOpenerOutdated);
+        using (var root = Root())
+        using (var with = root.OpenSubKey(@"Classes\.cb7\OpenWithProgids"))
+            Assert.Contains("MediaShelf.Document", with!.GetValueNames());
+
+        shell.UnregisterImageOpenerCommand.Execute(null);
+        Assert.False(shell.HasImageOpenerRegistration);
+        Assert.StartsWith("まだ登録していません", shell.ImageOpenerText, StringComparison.Ordinal);
     }
 
     private sealed class NullOpener : IFileOpener

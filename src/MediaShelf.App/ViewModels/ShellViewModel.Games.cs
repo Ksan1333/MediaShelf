@@ -140,8 +140,10 @@ public sealed partial class ShellViewModel
                 Launch(row, new GameLaunch(swf, Path.GetDirectoryName(swf)!, []), Path.GetFileName(swf));
             else if (GameCandidates.IsFlash(work.SourcePath))
                 StatusText = $"「{row.Title}」のドライブが接続されていません";
-            else
+            else if (LibraryService.IsZipGame(work))
                 await ExtractZipGameAsync(row); // 未展開の ZIP は、確かめてから展開する（起動はしない）
+            else
+                OpenExternal(row); // RAR・7z のゲーム（アプリでは展開しない。2026-11-28）・既定のアプリで開く形式は、既定のアプリで開く
             return;
         }
         if (_library.FullPathOf(work, _roots) is not { } folder)

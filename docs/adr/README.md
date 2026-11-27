@@ -12,3 +12,4 @@
 | [0006](0006-skiasharp-animated-webp.md) | 動く WebP の読み込みに SkiaSharp を使う | 採用（4.153.1） |
 | [0007](0007-onnxruntime-wd-tagger.md) | AI の画像タグに WD タガー v3 を ONNX Runtime で動かす | 採用（1.31.0・モデルの版を固定） |
 | [0008](0008-similar-images-mediapipe-embedder-onnx.md) | 似ている画像に MediaShelf Pocket と同じ画像のベクトル（MediaPipe の mobilenet_v3_small）を ONNX にして使い、アプリに入れて配る | 採用（v2.16.0・モデルを同梱） |
+| [0009](0009-sharpcompress-rar-7z.md) | RAR・7z の書庫の読み込みに SharpCompress を使う | 採用（v2.18.0・1.0.0） |

@@ -108,9 +108,9 @@ public static class BuiltinMedia
     /// </summary>
     public const string Fan = "fan";
 
-    /// <summary>ファンサイトの初期の拡張子（画像・動画・音声・ZIP・PDF）。</summary>
+    /// <summary>ファンサイトの初期の拡張子（画像・動画・音声・書庫（ZIP・RAR・7z。RAR・7z は 2026-11-28 から）・PDF）。</summary>
     public static readonly IReadOnlyList<string> FanExtensions =
-        ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "mp4", "mkv", "webm", "mov", "m4v", "mp3", "wav", "m4a", "zip", "pdf"];
+        ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "mp4", "mkv", "webm", "mov", "m4v", "mp3", "wav", "m4a", "zip", "rar", "7z", "pdf"];
 
     /// <summary>Optional は D11 の新しい形式（候補に出すが初期はチェックを外す。v0.56.0）。</summary>
     public sealed record Default(string Key, string Name, string Icon, MediaKind OpenAs, bool Hidden, IReadOnlyList<string> Extensions,
@@ -125,9 +125,10 @@ public static class BuiltinMedia
         new(Image, "画像", "picture", MediaKind.Image, true, ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff"],
             ["psd", "clip"]),
         new(Video, "動画", "film", MediaKind.Video, false, ["mp4", "mkv", "webm", "avi", "mov", "wmv", "mpg", "mpeg", "ts", "m2ts", "flv", "m4v"]),
-        new(Document, "ドキュメント", "book", MediaKind.Manga, false, ["zip", "cbz", "pdf"], ["rar", "7z", "epub"]),
-        new(Audio, "音声", "music", MediaKind.Audio, false, ["mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "wma", "zip"]),
-        new(Game, "ゲーム", "gamepad", MediaKind.Game, true, ["exe", "swf", "zip"], ["html"]),
+        // RAR・7z（と CBR・CB7）は 2026-11-28 から ZIP と同じ書庫（初期でチェック。ADR 0009）。アプリで読むのはマンガだけで、音声・ゲームは既定のアプリで開く
+        new(Document, "ドキュメント", "book", MediaKind.Manga, false, ["zip", "cbz", "rar", "cbr", "7z", "cb7", "pdf"], ["epub"]),
+        new(Audio, "音声", "music", MediaKind.Audio, false, ["mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "wma", "zip", "rar", "7z"]),
+        new(Game, "ゲーム", "gamepad", MediaKind.Game, true, ["exe", "swf", "zip", "rar", "7z"], ["html"]),
         new(Fan, "ファンサイト", "palette", MediaKind.Image, false, FanExtensions),
     ];
 

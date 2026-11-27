@@ -102,8 +102,9 @@ public sealed partial class ShellViewModel
     public static bool IsPlayable(WorkSummary work) => work.Kind switch
     {
         MediaKind.Video => work.Unit != WorkUnit.File || FileClassifier.Classify(work.SourcePath) == FileCategory.Video,
-        // 音声の ZIP は展開せずに中の曲を再生する
-        MediaKind.Audio => work.Unit != WorkUnit.File || FileClassifier.Classify(work.SourcePath) is FileCategory.Audio or FileCategory.Archive,
+        // 音声の ZIP は展開せずに中の曲を再生する。RAR・7z の中の音声は再生しない（既定のアプリで開く。2026-11-28。ADR 0009）
+        MediaKind.Audio => work.Unit != WorkUnit.File || FileClassifier.Classify(work.SourcePath) == FileCategory.Audio
+            || (FileClassifier.Classify(work.SourcePath) == FileCategory.Archive && ArchiveFormats.IsZip(work.SourcePath)),
         _ => false,
     };
 

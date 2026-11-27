@@ -4,4 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- ADR 0009: RAR・7z の書庫の目録と中身を読む（展開・書き込みはしない） -->
+    <PackageReference Include="SharpCompress" />
+  </ItemGroup>
+
 </Project>

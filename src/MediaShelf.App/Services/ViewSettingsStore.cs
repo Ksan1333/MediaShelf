@@ -100,7 +100,8 @@ public sealed record ViewSettings(
     InboxGrouping? FolderGrouping = null, // 2026-11-27: フォルダー画面のカードのまとめ方（null はエクスプローラーのまま）
     bool AutoTagsRemoved = false,
     int TagCommonLimit = 5_000,
-    Dictionary<string, FolderViewSettings>? FolderViews = null)
+    Dictionary<string, FolderViewSettings>? FolderViews = null,
+    int MediaFormatsVersion = 0) // 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]

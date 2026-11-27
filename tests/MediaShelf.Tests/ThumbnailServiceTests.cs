@@ -81,6 +81,33 @@ public sealed class ThumbnailServiceTests : IDisposable
     }
 
     [Fact]
+    public void RarAnd7z_UseTheFirstImageInNaturalOrder()
+    {
+        // 2026-11-28: RAR・7z も ZIP と同じ（ADR 0009）
+        var pages = new[] { ("10.png", 100), ("2.png", 200) }.Select(p =>
+        {
+            using var buffer = new MemoryStream();
+            WritePng(buffer, p.Item2, 50);
+            return new TestArchives.RarEntry(p.Item1, buffer.ToArray());
+        }).ToList();
+        TestArchives.Rar(_temp.Combine("lib", "book.cbr"), [.. pages, TestArchives.Text("notes.txt", "x")]);
+        TestArchives.Rar5(_temp.Combine("lib", "book5.rar"), pages, solid: true);
+
+        foreach (var name in new[] { "book.cbr", "book5.rar" })
+        {
+            var image = _service.Load(Work(name, ThumbnailMode.ZipFirstImage, name), _temp.Combine("lib"));
+            Assert.NotNull(image);
+            Assert.Equal(ThumbnailService.Width / 4, image.PixelHeight); // 2.png（幅 200 → 縦横比 4:1）
+        }
+
+        // 画像でない中身・パスワード付きの書庫は作らない（例外にしない）
+        TestArchives.SevenZip(_temp.Combine("lib", "text.7z"), SevenZipFixture.Solid);
+        TestArchives.SevenZip(_temp.Combine("lib", "locked.7z"), SevenZipFixture.EncryptedHeaders);
+        Assert.Null(_service.Load(Work("text.7z", ThumbnailMode.ZipFirstImage, "c"), _temp.Combine("lib")));
+        Assert.Null(_service.Load(Work("locked.7z", ThumbnailMode.ZipFirstImage, "d"), _temp.Combine("lib")));
+    }
+
+    [Fact]
     public void BrokenOrMissingFiles_ReturnNull()
     {
         _temp.WriteFile(@"lib\broken.png", "not an image");

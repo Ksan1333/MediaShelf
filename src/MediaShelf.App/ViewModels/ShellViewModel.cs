@@ -216,6 +216,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _autoTagsRemoved = view.AutoTagsRemoved;
         _tagCommonLimit = view.TagCommonLimit;
         _scanScopeVersion = view.ScanScopeVersion;
+        _mediaFormatsVersion = view.MediaFormatsVersion;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         InitScreenTabs(); // v0.71.0: 画面のタブ（2026-11-10 から前回のタブは開かない）
@@ -505,7 +506,8 @@ public sealed partial class ShellViewModel : ObservableObject
             FolderGrouping: _folderGrouping,
             AutoTagsRemoved: _autoTagsRemoved,
             TagCommonLimit: _tagCommonLimit,
-            FolderViews: _folderViews.Count > 0 ? new(_folderViews) : null));
+            FolderViews: _folderViews.Count > 0 ? new(_folderViews) : null,
+            MediaFormatsVersion: _mediaFormatsVersion));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -1925,6 +1927,7 @@ public sealed partial class ShellViewModel : ObservableObject
             OpenResult.Opened => $"「{title}」を開きました",
             OpenResult.NotFound => $"「{title}」が見つかりません。再走査してください",
             OpenResult.Blocked => "実行ファイルは「既定のアプリで開く」では開きません（ゲームは「起動」で起動します）",
+            OpenResult.SelfAssociated => SelfAssociatedText(title, null), // 既定のアプリが MediaShelf 自身（2026-11-28）
             _ => $"「{title}」を開けませんでした",
         });
     }

@@ -19,7 +19,7 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
     /// <summary>サムネイルの横幅（px）。カードは 2 倍密度でも粗くならない大きさにする。</summary>
     public const int Width = 400;
     private const int IconSize = 128;
-    /// <summary>ZIP 内の 1 画像の上限。展開爆弾対策（§5.5）。</summary>
+    /// <summary>書庫（ZIP・RAR・7z）の中の 1 画像の上限。展開爆弾対策（§5.5）。</summary>
     private const long MaxZipEntryBytes = 64L * 1024 * 1024;
 
     public BitmapSource? Load(WorkSummary work, string rootPath)
@@ -134,24 +134,20 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
         }
     }
 
+    /// <summary>
+    /// 書庫の中の最初の画像（名前の自然順。Shift_JIS の名前も正しく並べる）。ZIP のほか RAR・7z も（2026-11-28。ADR 0009）。
+    /// 名前は前からの ThumbnailMode.ZipFirstImage に合わせたまま。
+    /// </summary>
     private static BitmapSource? TryDecodeZipFirstImage(string path, int width)
     {
         try
         {
-            using var archive = ZipNames.OpenRead(path); // Shift_JIS の名前も正しく並べる
-            var entry = archive.Entries
-                .Where(e => FileClassifier.Classify(e.Name) == FileCategory.Image && e.Length is > 0 and <= MaxZipEntryBytes)
-                .OrderBy(e => e.FullName, NaturalStringComparer.Instance)
-                .FirstOrDefault();
-            if (entry is null)
+            if (BookArchive.ReadFirstImage(path, MaxZipEntryBytes) is not { } bytes)
                 return null;
-            using var memory = new MemoryStream((int)entry.Length);
-            using (var input = entry.Open())
-                input.CopyTo(memory);
-            memory.Position = 0;
+            using var memory = new MemoryStream(bytes, writable: false);
             return Decode(memory, width);
         }
-        catch (Exception ex) when (IsDecodeFailure(ex))
+        catch (Exception ex) when (ex is ReadingException || IsDecodeFailure(ex))
         {
             return null;
         }

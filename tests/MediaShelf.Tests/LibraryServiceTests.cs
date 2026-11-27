@@ -623,6 +623,49 @@ public sealed class ShellFileOpenerTests : IDisposable
 
     [Fact]
     public void Missing_IsNotFound() => Assert.Equal(OpenResult.NotFound, Opener().Open(_temp.Combine("none.mp4")));
+
+    [Theory]
+    [InlineData(@"C:\Users\架空\AppData\Local\MediaShelf\MediaShelf.exe")]
+    [InlineData("\"D:\\開発\\mediashelf.EXE\"")]
+    public void DefaultAppIsMediaShelf_IsNotStartedAgain(string executable)
+    {
+        // 2026-11-28: RAR を MediaShelf で開くようにした人が、音声の RAR を「既定のアプリで開く」と、MediaShelf が自分を開き直し続けないように
+        var asked = new List<string>();
+        var opener = new ShellFileOpener(info =>
+        {
+            _started.Add(info);
+            return null;
+        }, extension =>
+        {
+            asked.Add(extension);
+            return executable;
+        });
+
+        Assert.Equal(OpenResult.SelfAssociated, opener.Open(_temp.WriteFile("架空の音声.rar")));
+        Assert.Empty(_started);
+        Assert.Equal([".rar"], asked);
+    }
+
+    [Fact]
+    public void DefaultAppIsAnotherApp_Opens_AndFoldersDoNotAsk()
+    {
+        var asked = 0;
+        var opener = new ShellFileOpener(info =>
+        {
+            _started.Add(info);
+            return null;
+        }, _ =>
+        {
+            asked++;
+            return @"C:\Program Files\架空の解凍ソフト\Unpack.exe";
+        });
+
+        Assert.Equal(OpenResult.Opened, opener.Open(_temp.WriteFile("架空の音声.rar")));
+        Directory.CreateDirectory(_temp.Combine("架空のフォルダー"));
+        Assert.Equal(OpenResult.Opened, opener.Open(_temp.Combine("架空のフォルダー")));
+        Assert.Equal(2, _started.Count);
+        Assert.Equal(1, asked);
+    }
 }
 
 public sealed class WindowsVolumeCatalogTests

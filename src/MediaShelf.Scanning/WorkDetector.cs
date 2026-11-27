@@ -538,14 +538,18 @@ public static partial class WorkDetector
                 return (MediaKind.Game, AssetRole.Executable, "Flash（SWF）", false);
         }
 
+        // RAR・7z も ZIP と同じに分ける（2026-11-28。ADR 0009）。理由の文の「ZIP」をその形式の名前にする（ZIP の文は前のまま）
+        var label = ArchiveFormats.Label(file.Name);
         return file.Zip switch
         {
-            null => (MediaKind.Mixed, AssetRole.Attachment, "ZIP を読めなかった", true),
-            { Executables: > 0 } => (MediaKind.Game, AssetRole.Attachment, "EXE を含む ZIP（未展開）", false),
-            // 音声作品の ZIP（DLsite の RJ….zip など）。台本の画像・テキストが付いていても、画像より音声が多ければ音声
-            { Audio: > 0 } z when z.Audio >= z.Images => (MediaKind.Audio, AssetRole.AudioTrack, AudioZipReason, false),
-            { Images: > 0 } z when z.Images * 2 >= z.Total => (MediaKind.Manga, AssetRole.BookArchive, "画像中心の ZIP", false),
-            _ => (MediaKind.Mixed, AssetRole.Attachment, "中身が画像中心でない ZIP", true),
+            null => (MediaKind.Mixed, AssetRole.Attachment, $"{label} を読めなかった", true),
+            { Executables: > 0 } => (MediaKind.Game, AssetRole.Attachment, $"EXE を含む {label}（未展開）", false),
+            // 音声作品の ZIP（DLsite の RJ….zip など）。台本の画像・テキストが付いていても、画像より音声が多ければ音声。
+            // RAR・7z の中の音声はアプリでは再生しない（既定のアプリで開く）
+            { Audio: > 0 } z when z.Audio >= z.Images => (MediaKind.Audio, AssetRole.AudioTrack,
+                ArchiveFormats.IsZip(file.Name) ? AudioZipReason : $"音声の {label}（既定のアプリで開く）", false),
+            { Images: > 0 } z when z.Images * 2 >= z.Total => (MediaKind.Manga, AssetRole.BookArchive, $"画像中心の {label}", false),
+            _ => (MediaKind.Mixed, AssetRole.Attachment, $"中身が画像中心でない {label}", true),
         };
     }
 

@@ -114,12 +114,53 @@ public sealed partial class ShellViewModel
         return count;
     }
 
+    /// <summary>メディアの拡張子の版（settings.json）。1: zip を入れたメディアに rar・7z、cbz を入れたメディアに cbr・cb7 を足した（2026-11-28）。</summary>
+    private int _mediaFormatsVersion;
+
+    public const int CurrentMediaFormatsVersion = 1;
+
+    /// <summary>
+    /// RAR・7z を ZIP と同じ書庫として読むようにした版（2026-11-28 ユーザー「MediaShelfってrarひらけない？」→「すすめて」。ADR 0009）の最初の起動で、
+    /// zip を入れたメディアに rar・7z、cbz を入れたメディアに cbr・cb7 を一度だけ足す（ZIP と同じメディアに出す。要らなければメディアの設定で外せる）。
+    /// 前の版では RAR・7z のファイルを作品にしていなかったので、すべてのルートに走査し直しの印も付ける（起動の最後の
+    /// <see cref="ResumePendingRescansAsync"/> で走査する。途中で閉じたら次の起動で続ける）。一覧を読む前に呼ぶ。足したメディアの数を返す。
+    /// </summary>
+    public async Task<int> AddArchiveFormatsOnceAsync()
+    {
+        if (_mediaFormatsVersion >= CurrentMediaFormatsVersion)
+            return 0;
+        int count;
+        List<string> roots;
+        try
+        {
+            (count, roots) = await Task.Run(() => (_library.AddArchiveFormatsToMedia(), _library.GetRoots().Select(r => r.Root.Id).ToList()));
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException)
+        {
+            return 0; // 次の起動でまた試す
+        }
+        if (roots.Count > 0)
+        {
+            MarkRescan(roots);
+            _rescanReason = "RAR・7z のファイルを作品にするため";
+        }
+        _mediaFormatsVersion = CurrentMediaFormatsVersion;
+        SaveSettings();
+        if (count > 0)
+            ReloadMedia(); // 覚えているメディアの定義を読み直す（読み直さないと、次の起動まで RAR・7z がメディアに出ない）
+        return count;
+    }
+
     /// <summary>まだ走査し終えていないルート（印のあるルートと、形式を付けたあと走査していないルート）。</summary>
     public IReadOnlyList<string> RootsNeedingRescan() =>
         [.. _pendingRescans.Union(_library.GetRootsNeedingRescan()).Distinct()];
 
+    /// <summary>起動の最後に走査し直す理由（画面の下に出す。null ならフォルダーの形式の変更）。</summary>
+    private string? _rescanReason;
+
     /// <summary>
-    /// 起動したとき: 形式・音楽フォルダーを変えたあと走査し終えていないルートだけを走査する（つながっていないルートは次に持ち越す）。
+    /// 起動したとき: 形式・音楽フォルダーを変えたあと（と、RAR・7z を読めるようにした版の最初の起動のあと）走査し終えていないルートだけを走査する
+    /// （つながっていないルートは次に持ち越す）。
     /// </summary>
     public async Task ResumePendingRescansAsync()
     {
@@ -133,7 +174,8 @@ public sealed partial class ShellViewModel
         _scanOnly = [.. roots];
         await ScanAllCommand.ExecuteAsync(null);
         if (!StatusText.StartsWith("走査を中止", StringComparison.Ordinal))
-            StatusText = $"フォルダーの形式の変更を反映するため、{string.Join("・", names)}を走査しました。" + StatusText;
+            StatusText = $"{_rescanReason ?? "フォルダーの形式の変更を反映するため"}、{string.Join("・", names)}を走査しました。" + StatusText;
+        _rescanReason = null;
     }
 
     // ---- 今の画面の再走査 ----

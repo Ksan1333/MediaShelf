@@ -7,6 +7,11 @@ public enum OpenResult
     /// <summary>EXE・スクリプト等。「既定のアプリで開く」では実行しない。</summary>
     Blocked,
     Failed,
+    /// <summary>
+    /// 既定のアプリが MediaShelf 自身なので開かなかった（2026-11-28。アプリ内で開けないファイルを既定のアプリに渡すと、
+    /// MediaShelf がまた開いて既定のアプリに渡す…をくり返すため）。「プログラムから開く」でほかのアプリを選んでもらう。
+    /// </summary>
+    SelfAssociated,
 }
 
 /// <summary>ファイルを既定のアプリで、フォルダーをエクスプローラーで開く。ユーザー操作時だけ呼ぶ。</summary>

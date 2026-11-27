@@ -3556,7 +3556,7 @@
                     <!-- （2026-11-12 ユーザー提案）: 「名前の読み取り（パターン辞書）」の設定は外した。走査では組み込みの規則をそのまま使う（前に外した規則は外したまま） -->
                     <!-- v1.13.0（2026-11-11 ユーザー希望「エクスプローラーで画像を開いたらMediaShelfが開くようにしたい」） -->
                     <TextBlock Text="エクスプローラーから開く" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="エクスプローラーで画像・ドキュメント（ZIP・PDF）・動画を開いたときに MediaShelf で開けるようにします。そのときはライブラリを読み込まずにビュワーだけで開き、「一覧に戻る」か左上の MediaShelf を押すと、いつもの MediaShelf になります。画像は同じ投稿の画像を並べて開きます。" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="エクスプローラーで画像・ドキュメント（ZIP・RAR・7z・PDF）・動画を開いたときに MediaShelf で開けるようにします。そのときはライブラリを読み込まずにビュワーだけで開き、「一覧に戻る」か左上の MediaShelf を押すと、いつもの MediaShelf になります。画像は同じ投稿の画像を並べて開きます。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel>
                             <TextBlock Margin="0,8,0,0" Text="{Binding ImageOpenerText}" TextWrapping="Wrap" />
@@ -3564,7 +3564,7 @@
                                 <Button Style="{StaticResource GhostButton}" Content="MediaShelf で開けるようにする…" Command="{Binding RegisterImageOpenerCommand}"
                                         ToolTip="登録して、Windows の設定の「既定のアプリ」を開きます" />
                                 <Button Style="{StaticResource GhostButton}" Content="登録を外す" Margin="8,0,0,0" Command="{Binding UnregisterImageOpenerCommand}"
-                                        Visibility="{Binding IsImageOpenerRegistered, Converter={StaticResource BoolToVisibility}}" />
+                                        Visibility="{Binding HasImageOpenerRegistration, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
                         </StackPanel>
                     </Border>

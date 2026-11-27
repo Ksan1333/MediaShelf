@@ -7,6 +7,8 @@
     <PackageVersion Include="bblanchon.PDFium.Win32" Version="157.0.8100" />
     <PackageVersion Include="Velopack" Version="1.2.161" />
     <PackageVersion Include="SkiaSharp" Version="4.153.1" />
+    <!-- ADR 0009: RAR・7z の書庫を読む（ZIP は .NET の標準のまま） -->
+    <PackageVersion Include="SharpCompress" Version="1.0.0" />
     <!-- ADR 0007: AI のタグ（WD タガー）を PC の中で動かす -->
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.31.0" />
     <PackageVersion Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />

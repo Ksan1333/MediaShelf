@@ -19,11 +19,12 @@ public static class FileAssociation
     /// <summary>
     /// 種類ごとの ProgId と、MediaShelf で開けるようにする拡張子。
     /// 画像に加えて、ドキュメント（ZIP・PDF）と動画も（2026-11-11 ユーザー指摘「その画像やドキュメント、動画が開かない」）。
+    /// RAR・7z（CBR・CB7）も（2026-11-28。ADR 0009。前の版で登録した人には、登録し直してもらう。<see cref="IsOutdated"/>）。
     /// </summary>
     public static IReadOnlyList<(string ProgId, string Name, string[] Extensions)> Types { get; } =
     [
         ("MediaShelf.Image", "MediaShelf の画像", [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".avif", ".tif", ".tiff", ".heic", ".heif"]),
-        ("MediaShelf.Document", "MediaShelf のドキュメント", [".zip", ".cbz", ".pdf"]),
+        ("MediaShelf.Document", "MediaShelf のドキュメント", [".zip", ".cbz", ".rar", ".cbr", ".7z", ".cb7", ".pdf"]),
         ("MediaShelf.Video", "MediaShelf の動画", [".mp4", ".mkv", ".webm", ".avi", ".mov", ".wmv", ".mpg", ".mpeg", ".m2ts", ".flv", ".m4v"]),
     ];
 
@@ -132,12 +133,28 @@ public static class FileAssociation
             registered?.DeleteValue(AppName, throwOnMissingValue: false);
     }
 
-    /// <summary>この exe で、すべての種類を登録してあるか（画像だけを登録した前の版の登録は、登録し直してもらう）。</summary>
-    public static bool IsRegistered(RegistryKey software, string exe) => Types.All(type =>
+    /// <summary>
+    /// この exe で、すべての種類とその拡張子を登録してあるか（画像だけを登録した前の版・RAR・7z を足す前の版（2026-11-28）の登録は、登録し直してもらう）。
+    /// </summary>
+    public static bool IsRegistered(RegistryKey software, string exe) =>
+        Types.All(type => HasCommand(software, type.ProgId, exe) && type.Extensions.All(extension => Lists(software, extension, type.ProgId)));
+
+    /// <summary>この exe の登録はあるが、あとから足した種類・拡張子が入っていない（前の版で登録したまま）か。</summary>
+    public static bool IsOutdated(RegistryKey software, string exe) =>
+        Types.Any(type => HasCommand(software, type.ProgId, exe)) && !IsRegistered(software, exe);
+
+    private static bool HasCommand(RegistryKey software, string progId, string exe)
     {
-        using var open = software.OpenSubKey($@"Classes\{type.ProgId}\shell\open\command");
+        using var open = software.OpenSubKey($@"Classes\{progId}\shell\open\command");
         return string.Equals(open?.GetValue("") as string, CommandFor(exe), StringComparison.OrdinalIgnoreCase);
-    });
+    }
+
+    /// <summary>拡張子の「プログラムから開く」の候補に、その ProgId が入っているか。</summary>
+    private static bool Lists(RegistryKey software, string extension, string progId)
+    {
+        using var with = software.OpenSubKey($@"Classes\{extension}\OpenWithProgids");
+        return with is not null && with.GetValueNames().Contains(progId, StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>エクスプローラーに関連付けが変わったことを知らせる。</summary>
     public static void NotifyShell() => SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); // SHCNE_ASSOCCHANGED

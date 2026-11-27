@@ -14,7 +14,8 @@ namespace MediaShelf.Tests;
 
 /// <summary>
 /// v0.56.0: メディアの定義の段階 3（docs/design/media-definitions.md §9・§10）。拡張子の絞り込み（§7。D10）、
-/// 新しい形式（rar・7z・epub・psd・clip・html。D11）を一覧に出して既定のアプリで開く（D14）、AI 生成画像のプロンプトを読む。
+/// 新しい形式（epub・psd・clip・html。D11）を一覧に出して既定のアプリで開く（D14）、AI 生成画像のプロンプトを読む。
+/// rar・7z は 2026-11-28 から ZIP と同じ書庫（ADR 0009）なので、ここでの「既定のアプリで開く形式」の例は架空の mobi にした。
 /// ファイル名・プロンプトはすべて架空。
 /// </summary>
 public sealed class MediaStage3Tests : IDisposable
@@ -92,9 +93,9 @@ public sealed class MediaStage3Tests : IDisposable
     [Fact]
     public void NewFormats_AreCandidates_ButNotCheckedAtFirst()
     {
-        // D11: 足すが初期は OFF
-        Assert.Equal(["zip", "cbz", "pdf", "rar", "7z", "epub"], MediaExtensions.CandidatesOf(MediaKind.Manga));
-        Assert.Equal(["zip", "cbz", "pdf"], MediaExtensions.DefaultsOf(MediaKind.Manga));
+        // D11: 足すが初期は OFF。rar・7z（cbr・cb7）は 2026-11-28 から ZIP と同じ書庫なので初期で ON（ADR 0009）
+        Assert.Equal(["zip", "cbz", "rar", "cbr", "7z", "cb7", "pdf", "epub"], MediaExtensions.CandidatesOf(MediaKind.Manga));
+        Assert.Equal(["zip", "cbz", "rar", "cbr", "7z", "cb7", "pdf"], MediaExtensions.DefaultsOf(MediaKind.Manga));
         Assert.Contains("psd", MediaExtensions.CandidatesOf(MediaKind.Image));
         Assert.Contains("clip", MediaExtensions.CandidatesOf(MediaKind.Image));
         Assert.Contains("html", MediaExtensions.CandidatesOf(MediaKind.Game));
@@ -106,16 +107,17 @@ public sealed class MediaStage3Tests : IDisposable
     public void ScanFormats_ComeFromTheMediaExtensions_FirstMediaDecidesTheKind()
     {
         var document = new MediaDefinition("d", "ドキュメント", "book", MediaKind.Manga, "document", 2, false, ["zip", "rar", "epub"], []);
-        var cg = new MediaDefinition("c", "CG", "palette", MediaKind.Image, null, 5, false, ["png", "rar", "psd", "mobi"], []);
+        var cg = new MediaDefinition("c", "CG", "palette", MediaKind.Image, null, 5, false, ["png", "epub", "psd", "mobi"], []);
         var game = new MediaDefinition("g", "ゲーム", "gamepad", MediaKind.Game, "game", 4, false, ["exe", "html"], []);
 
         var formats = ScanFormats.From([cg, document, game]);
 
-        Assert.Equal(MediaKind.Manga, formats.KindOf("架空.rar")); // 並びが先のドキュメントの開き方
+        Assert.Equal(MediaKind.Manga, formats.KindOf("架空.epub")); // 並びが先のドキュメントの開き方
         Assert.Equal(MediaKind.Image, formats.KindOf("架空.PSD"));
         Assert.Equal(MediaKind.Image, formats.KindOf("架空.mobi")); // その他の拡張子も
         Assert.Null(formats.KindOf("架空.zip")); // 決まった種類はいつもどおり
-        Assert.Null(formats.KindOf("架空.7z")); // 入れていない
+        Assert.Null(formats.KindOf("架空.rar")); // RAR も 2026-11-28 から決まった種類（書庫）
+        Assert.Null(formats.KindOf("架空.lzh")); // 入れていない
         Assert.True(formats.HtmlGames);
         Assert.False(formats.SameAs(ScanFormats.None));
         Assert.True(ScanFormats.From([document]).SameAs(ScanFormats.From([document])));
@@ -125,7 +127,7 @@ public sealed class MediaStage3Tests : IDisposable
 
     private void NewFormatLibrary()
     {
-        Write(@"30_manga\架空の本.rar");
+        Write(@"30_manga\架空の本.mobi");
         Write(@"30_manga\架空の小説.epub");
         WriteBookZip(@"30_manga\架空の本2.zip");
         Write(@"60_picture\架空の絵.psd");
@@ -143,7 +145,7 @@ public sealed class MediaStage3Tests : IDisposable
         AddAndScan();
 
         var paths = Paths();
-        Assert.DoesNotContain(@"30_manga\架空の本.rar", paths);
+        Assert.DoesNotContain(@"30_manga\架空の本.mobi", paths);
         Assert.DoesNotContain(@"60_picture\架空の絵.psd", paths);
         Assert.DoesNotContain(@"50_game\架空のブラウザゲーム", paths);
         Assert.Contains(@"50_game\架空のブラウザゲーム\img\title.png", paths); // 今までどおり画像は 1 枚ずつ
@@ -157,19 +159,19 @@ public sealed class MediaStage3Tests : IDisposable
         var document = Media(BuiltinMedia.Document);
         var image = Media(BuiltinMedia.Image);
         var game = Media(BuiltinMedia.Game);
-        _library.SaveMediaDefinition(document.Id, document.Name, document.Icon, document.OpenAs, [.. document.Extensions, "rar", "epub"], document.Folders, null);
+        _library.SaveMediaDefinition(document.Id, document.Name, document.Icon, document.OpenAs, [.. document.Extensions, "mobi", "epub"], document.Folders, null);
         _library.SaveMediaDefinition(image.Id, image.Name, image.Icon, image.OpenAs, [.. image.Extensions, "psd"], image.Folders, null);
         _library.SaveMediaDefinition(game.Id, game.Name, game.Icon, game.OpenAs, [.. game.Extensions, "html"], game.Folders, null);
         _library.ScanRoot(Assert.Single(_library.GetRoots()));
 
         var works = _library.ListWorks().ToDictionary(w => w.SourcePath);
-        var rar = works[@"30_manga\架空の本.rar"];
-        Assert.Equal((MediaKind.Manga, WorkUnit.File, "rar", ThumbnailMode.Shell), (rar.Kind, rar.Unit, rar.Extension, rar.ThumbnailMode));
-        Assert.Equal("架空の本", rar.Title);
-        Assert.StartsWith(WorkDetector.ExternalFileReason, rar.Reason);
+        var mobi = works[@"30_manga\架空の本.mobi"];
+        Assert.Equal((MediaKind.Manga, WorkUnit.File, "mobi", ThumbnailMode.Shell), (mobi.Kind, mobi.Unit, mobi.Extension, mobi.ThumbnailMode));
+        Assert.Equal("架空の本", mobi.Title);
+        Assert.StartsWith(WorkDetector.ExternalFileReason, mobi.Reason);
         Assert.Equal(MediaKind.Manga, works[@"30_manga\架空の小説.epub"].Kind);
         Assert.Equal((MediaKind.Image, "psd"), (works[@"60_picture\架空の絵.psd"].Kind, works[@"60_picture\架空の絵.psd"].Extension));
-        Assert.True(MediaExtensions.IsExternalFile(rar));
+        Assert.True(MediaExtensions.IsExternalFile(mobi));
         Assert.False(MediaExtensions.IsExternalFile(works[@"60_picture\架空の絵.png"]));
 
         // HTML5 ゲーム: index.html のフォルダーが 1 作品（中の画像は 1 枚ずつにしない）
@@ -198,16 +200,16 @@ public sealed class MediaStage3Tests : IDisposable
         NewFormatLibrary();
         AddAndScan();
         var document = Media(BuiltinMedia.Document);
-        _library.SaveMediaDefinition(document.Id, document.Name, document.Icon, document.OpenAs, [.. document.Extensions, "rar"], document.Folders, null);
+        _library.SaveMediaDefinition(document.Id, document.Name, document.Icon, document.OpenAs, [.. document.Extensions, "mobi"], document.Folders, null);
         _library.ScanRoot(Assert.Single(_library.GetRoots()));
-        Assert.Contains(@"30_manga\架空の本.rar", Paths());
+        Assert.Contains(@"30_manga\架空の本.mobi", Paths());
 
         _library.SaveMediaDefinition(document.Id, document.Name, document.Icon, document.OpenAs, document.Extensions, document.Folders, null);
         var summary = _library.ScanRoot(Assert.Single(_library.GetRoots()))!;
 
-        Assert.DoesNotContain(@"30_manga\架空の本.rar", Paths()); // ファイルはあるので「見つからない」にしない
+        Assert.DoesNotContain(@"30_manga\架空の本.mobi", Paths()); // ファイルはあるので「見つからない」にしない
         Assert.Equal(0, summary.Missing);
-        Assert.True(File.Exists(Path.Combine(_rootPath, @"30_manga\架空の本.rar"))); // ファイルには触れない
+        Assert.True(File.Exists(Path.Combine(_rootPath, @"30_manga\架空の本.mobi"))); // ファイルには触れない
     }
 
     [Fact]
@@ -216,15 +218,15 @@ public sealed class MediaStage3Tests : IDisposable
         NewFormatLibrary();
         AddAndScan();
         var document = Media(BuiltinMedia.Document);
-        _library.SaveMediaDefinition(document.Id, document.Name, document.Icon, document.OpenAs, [.. document.Extensions, "rar"], document.Folders, null);
+        _library.SaveMediaDefinition(document.Id, document.Name, document.Icon, document.OpenAs, [.. document.Extensions, "mobi"], document.Folders, null);
         _library.ScanRoot(Assert.Single(_library.GetRoots()));
-        var rar = _library.ListWorks().Single(w => w.SourcePath == @"30_manga\架空の本.rar");
-        _library.SetFavorite([rar], true);
+        var mobi = _library.ListWorks().Single(w => w.SourcePath == @"30_manga\架空の本.mobi");
+        _library.SetFavorite([mobi], true);
 
         _library.SaveMediaDefinition(document.Id, document.Name, document.Icon, document.OpenAs, document.Extensions, document.Folders, null);
         _library.ScanRoot(Assert.Single(_library.GetRoots()));
 
-        Assert.True(_library.ListWorks().Single(w => w.Id == rar.Id).IsFavorite); // 手で付けたものは消さない（これまでどおり）
+        Assert.True(_library.ListWorks().Single(w => w.Id == mobi.Id).IsFavorite); // 手で付けたものは消さない（これまでどおり）
     }
 
     // ---- アプリ: 拡張子を入れると走査し、既定のアプリで開く ----
@@ -239,14 +241,14 @@ public sealed class MediaStage3Tests : IDisposable
         Assert.Equal(["架空の本2"], Titles(shell, "ドキュメント"));
 
         var document = Media(BuiltinMedia.Document);
-        Assert.True(await shell.SaveMediaAsync(document.Id, RequestOf(document, [.. document.Extensions, "rar"])));
+        Assert.True(await shell.SaveMediaAsync(document.Id, RequestOf(document, [.. document.Extensions, "mobi"])));
 
         Assert.Contains("走査して反映しました", shell.StatusText);
         Assert.Equal(["架空の本", "架空の本2"], Titles(shell, "ドキュメント"));
         var row = shell.Works.Single(w => w.Title == "架空の本");
         Assert.Equal("開く（既定のアプリ）", row.OpenMenuText);
         await shell.OpenCommand.ExecuteAsync(row);
-        Assert.Equal(Path.Combine(_rootPath, @"30_manga\架空の本.rar"), Assert.Single(opener.Opened));
+        Assert.Equal(Path.Combine(_rootPath, @"30_manga\架空の本.mobi"), Assert.Single(opener.Opened));
         Assert.False(ShellViewModel.CanOpenInApp(row.Work)); // アプリ内のビューアでは開かない
         Assert.False(ShellViewModel.IsAiTagTarget(row.Work));
     });

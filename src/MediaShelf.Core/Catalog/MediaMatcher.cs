@@ -117,8 +117,8 @@ public static class MediaExtensions
     }
 
     /// <summary>
-    /// 開き方ごとのチェックの候補（設計 §5。基本メディアの初期の拡張子のあとに、D11 の新しい形式 rar・7z・epub・psd・clip・html。v0.56.0）。
-    /// ほかの拡張子は「その他の拡張子」に書く。
+    /// 開き方ごとのチェックの候補（設計 §5。基本メディアの初期の拡張子のあとに、D11 の新しい形式 epub・psd・clip・html。v0.56.0）。
+    /// ほかの拡張子は「その他の拡張子」に書く。rar・7z は 2026-11-28 から ZIP と同じ書庫（初期でチェック。ADR 0009）。
     /// </summary>
     public static IReadOnlyList<string> CandidatesOf(MediaKind openAs) =>
         BuiltinMedia.ByOpenAs(openAs).SelectMany(d => d.Extensions.Concat(d.Optional ?? [])).Distinct().ToList();
@@ -128,10 +128,29 @@ public static class MediaExtensions
         BuiltinMedia.ByOpenAs(openAs).SelectMany(d => d.Extensions).Distinct().ToList();
 
     /// <summary>
-    /// アプリの中では開けない拡張子（v0.56.0。D14）: 動画・音声・画像・ZIP・PDF・EXE などの決まった種類でないもの（rar・7z・epub・psd・clip・html や、
+    /// アプリの中では開けない拡張子（v0.56.0。D14）: 動画・音声・画像・書庫（ZIP・RAR・7z）・PDF・EXE などの決まった種類でないもの（epub・psd・clip・html や、
     /// 「その他の拡張子」に書いたもの）。メディアの拡張子に入れたときだけ作品にし、既定のアプリで開く（HTML はフォルダーの HTML5 ゲーム）。
     /// </summary>
     public static bool IsExternal(string extension) => FileClassifier.Classify("x." + extension) == FileCategory.Other;
+
+    /// <summary>
+    /// RAR・7z を ZIP と同じ書庫にしたとき（2026-11-28。ADR 0009）の、メディアの拡張子: zip があれば rar・7z、cbz があれば cbr・cb7 を、
+    /// 今ある書庫の拡張子のすぐあとに足す（もうあるものは足さない。並びは組み込みの初期値と同じ rar・cbr・7z・cb7）。足すものがなければ元のまま。
+    /// </summary>
+    public static IReadOnlyList<string> WithArchiveFormats(IReadOnlyList<string> extensions)
+    {
+        var has = new HashSet<string>(extensions, StringComparer.OrdinalIgnoreCase);
+        var added = new[] { ("rar", "zip"), ("cbr", "cbz"), ("7z", "zip"), ("cb7", "cbz") }
+            .Where(p => has.Contains(p.Item2) && !has.Contains(p.Item1))
+            .Select(p => p.Item1)
+            .ToList();
+        if (added.Count == 0)
+            return extensions;
+        var list = extensions.ToList();
+        var at = list.FindLastIndex(e => FileClassifier.Classify("x." + e) == FileCategory.Archive) + 1;
+        list.InsertRange(at, added);
+        return list;
+    }
 
     /// <summary>HTML5 ゲーム（index.html のフォルダー）の拡張子。</summary>
     public static bool IsHtml(string extension) => extension is "html" or "htm";

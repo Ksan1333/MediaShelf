@@ -434,9 +434,14 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool HasTags => Work.Tags.Count > 0;
     public bool IsIconThumbnail => Work.ThumbnailMode == ThumbnailMode.Icon;
 
-    /// <summary>右クリックの先頭の項目（ゲームは「起動」、ZIP のままのゲームは「展開する…」）。</summary>
-    public string OpenMenuText => IsZipGame ? "展開する…" : IsHtmlGame ? "ブラウザで開く" : MediaExtensions.IsExternalFile(Work) ? "開く（既定のアプリ）"
+    /// <summary>右クリックの先頭の項目（ゲームは「起動」、ZIP のままのゲームは「展開する…」、RAR・7z のゲーム・音声は「開く（既定のアプリ）」）。</summary>
+    public string OpenMenuText => IsZipGame ? "展開する…" : IsHtmlGame ? "ブラウザで開く"
+        : MediaExtensions.IsExternalFile(Work) || OpensArchiveExternally ? "開く（既定のアプリ）"
         : Work.Kind == MediaKind.Game ? "起動" : "開く";
+
+    /// <summary>アプリでは開かない RAR・7z（ゲームは展開しない・音声は再生しない。既定のアプリで開く。2026-11-28。ADR 0009）。</summary>
+    private bool OpensArchiveExternally => Work.Kind is MediaKind.Game or MediaKind.Audio && Work.Unit == WorkUnit.File
+        && FileClassifier.Classify(Work.SourcePath) == FileCategory.Archive && !ArchiveFormats.IsZip(Work.SourcePath);
 
     /// <summary>HTML5 ゲーム（v0.56.0。index.html を既定のブラウザで開く）。</summary>
     public bool IsHtmlGame => Work.Reason == WorkDetector.HtmlGameReason;
@@ -495,8 +500,8 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
         RootState.Missing => "ルートなし",
         _ when Work.Availability == Availability.Missing => "見つからない",
         _ when Work.NeedsReview => "要確認",
-        // ZIP のままのゲームは起動しない（開くと展開を確かめる。v0.38.0）
-        _ when IsZipGame => "未展開",
+        // ZIP のままのゲームは起動しない（開くと展開を確かめる。v0.38.0）。RAR・7z のゲームも未展開（既定のアプリで開く）
+        _ when LibraryService.IsArchiveGame(Work) => "未展開",
         _ => "",
     };
 

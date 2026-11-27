@@ -545,6 +545,24 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     public bool DeleteMediaDefinition(string id) => store.DeleteMediaDefinition(id);
 
+    /// <summary>
+    /// zip を入れたメディアに rar・7z、cbz を入れたメディアに cbr・cb7 を足す（2026-11-28。ADR 0009。起動のときに一度だけ。
+    /// <see cref="MediaExtensions.WithArchiveFormats"/>）。対象フォルダーには触れない。足したメディアの数を返す。
+    /// </summary>
+    public int AddArchiveFormatsToMedia()
+    {
+        var count = 0;
+        foreach (var media in store.GetMediaDefinitions())
+        {
+            var extensions = MediaExtensions.WithArchiveFormats(media.Extensions);
+            if (ReferenceEquals(extensions, media.Extensions))
+                continue;
+            store.SetMediaExtensions(media.Id, extensions);
+            count++;
+        }
+        return count;
+    }
+
     /// <summary>AI が足したタグと、AI が決めた年齢区分をまとめて外す（ids が null ならすべての作品）。覚えも消すので、もう一度付ければ付く。</summary>
     public int RemoveAiTags(IReadOnlyCollection<string>? ids = null) => store.RemoveAiTags(ids);
 
@@ -746,7 +764,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
                 var path = Path.Combine(rootPath, work.SourcePath);
                 return FileClassifier.Classify(work.SourcePath) switch
                 {
-                    FileCategory.Archive => (ZipPageSource.Open(path), null),
+                    // ZIP・RAR・7z（2026-11-28。ADR 0009）
+                    FileCategory.Archive => (BookArchive.Open(path), null),
                     FileCategory.Pdf => (PdfPageSource.Open(path), null),
                     _ => (null, "この形式はまだアプリ内で開けません"),
                 };
@@ -785,6 +804,8 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             var path = Path.Combine(rootPath, work.SourcePath);
             if (!File.Exists(path))
                 return (null, "ファイルが見つかりません。再走査してください");
+            if (FileClassifier.Classify(path) == FileCategory.Archive && !ArchiveFormats.IsZip(path))
+                return (null, $"{ArchiveFormats.Label(path)} の中の音声はアプリでは再生できません（既定のアプリで開いてください）");
             return FileClassifier.Classify(path) == FileCategory.Archive
                 ? ZipPlaylist(path, store.GetPreferredVariant(work.Id))
                 : ([new PlaylistItem(path, Path.GetFileName(work.SourcePath))], null);
@@ -847,7 +868,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     /// <summary>
     /// 作品の中身の一覧（DLsite のようなフォルダーの画面用）。フォルダーの作品は走査で記録したファイル、
-    /// ZIP は中の目録（展開しない。全部が 1 つのフォルダーに入っていればそのフォルダーを省く）、ファイルの作品はそのファイル。
+    /// 書庫（ZIP・RAR・7z）は中の目録（展開しない。全部が 1 つのフォルダーに入っていればそのフォルダーを省く）、ファイルの作品はそのファイル。
     /// </summary>
     public (IReadOnlyList<ContentEntry>? Entries, string? Error) ListContents(WorkSummary work, IReadOnlyList<RootStatus> roots)
     {
@@ -855,7 +876,7 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             return (null, "ドライブが接続されていません");
         var path = Path.Combine(rootPath, work.SourcePath);
         if (work.Unit == WorkUnit.File && FileClassifier.Classify(path) == FileCategory.Archive)
-            return ZipContents(path);
+            return ArchiveContents(path);
         if (work.Unit == WorkUnit.File)
             return File.Exists(path)
                 ? ([new ContentEntry(Path.GetFileName(path), new FileInfo(path).Length, path)], null)
@@ -871,29 +892,30 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return entries.Count == 0 ? (null, "フォルダーの中にファイルがありません") : (entries, null);
     }
 
-    private static (IReadOnlyList<ContentEntry>? Entries, string? Error) ZipContents(string zipPath)
+    /// <summary>書庫（ZIP・RAR・7z）の中の目録（2026-11-28 から RAR・7z も。ADR 0009）。</summary>
+    private static (IReadOnlyList<ContentEntry>? Entries, string? Error) ArchiveContents(string archivePath)
     {
+        var label = ArchiveFormats.Label(archivePath);
         try
         {
-            using var archive = ZipNames.OpenRead(zipPath);
-            var files = archive.Entries
-                .Where(e => !ZipNames.IsDirectory(e))
+            using var archive = ArchiveReader.Open(archivePath);
+            var files = archive.Items
                 .Select(e => (Relative: e.FullName.Replace('/', '\\'), e.FullName, e.Length))
                 .DistinctBy(e => e.Relative, StringComparer.OrdinalIgnoreCase)
                 .ToList();
             if (files.Count == 0)
-                return (null, "ZIP の中にファイルがありません");
+                return (null, $"{label} の中にファイルがありません");
             var top = files[0].Relative.IndexOf('\\') is var slash and > 0 ? files[0].Relative[..(slash + 1)] : null;
             var common = top is not null && files.All(f => f.Relative.StartsWith(top, StringComparison.OrdinalIgnoreCase)) ? top.Length : 0;
-            return (files.Select(f => new ContentEntry(f.Relative[common..], f.Length, zipPath, f.FullName)).ToList(), null);
+            return (files.Select(f => new ContentEntry(f.Relative[common..], f.Length, archivePath, f.FullName)).ToList(), null);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            return (null, "ZIP を読めません（壊れているか、ほかのアプリが使っています）");
+            return (null, $"{label} を読めません（壊れているか、ほかのアプリが使っています）");
         }
     }
 
-    /// <summary>中身の画面のプレビュー用に、ファイル（ZIP の中なら展開せずにその項目）を読む。maxBytes より大きければ null。</summary>
+    /// <summary>中身の画面のプレビュー用に、ファイル（書庫の中なら展開せずにその項目）を読む。maxBytes より大きければ null。</summary>
     public static byte[]? ReadContent(ContentEntry entry, long maxBytes)
     {
         if (entry.SizeBytes > maxBytes)
@@ -902,15 +924,15 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         {
             if (entry.ZipEntry is null)
                 return File.ReadAllBytes(entry.FullPath);
-            using var archive = ZipNames.OpenRead(entry.FullPath);
-            if (archive.GetEntry(entry.ZipEntry) is not { } zipEntry || zipEntry.Length > maxBytes)
+            using var archive = ArchiveReader.Open(entry.FullPath);
+            if (archive.Items.FirstOrDefault(i => i.FullName == entry.ZipEntry) is not { } item || item.Length > maxBytes || item.Encrypted)
                 return null;
-            using var stream = zipEntry.Open();
-            using var buffer = new MemoryStream((int)zipEntry.Length);
+            using var stream = archive.OpenItem(item);
+            using var buffer = new MemoryStream((int)item.Length);
             stream.CopyTo(buffer);
             return buffer.ToArray();
         }
-        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
             return null;
         }
@@ -966,9 +988,12 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     // ---- ZIP のゲームの展開（v0.38.0。§5.8・2026-10-30 ユーザー決定: ZIP の隣に展開し、展開後はフォルダーのゲームとして扱う） ----
 
-    /// <summary>ZIP のままのゲーム（「未展開」と出すもの）。</summary>
-    public static bool IsZipGame(WorkSummary work) =>
+    /// <summary>書庫のままのゲーム（「未展開」と出すもの。ZIP・RAR・7z）。</summary>
+    public static bool IsArchiveGame(WorkSummary work) =>
         work.Kind == MediaKind.Game && work.Unit == WorkUnit.File && FileClassifier.Classify(work.SourcePath) == FileCategory.Archive;
+
+    /// <summary>ZIP のままのゲーム（アプリで展開できるもの）。RAR・7z のゲームはアプリでは展開せず、既定のアプリで開く（2026-11-28。ADR 0009）。</summary>
+    public static bool IsZipGame(WorkSummary work) => IsArchiveGame(work) && ArchiveFormats.IsZip(work.SourcePath);
 
     /// <summary>展開の計画を作って確かめる（ファイルは変えない）。</summary>
     public ExtractPlan PlanExtract(WorkSummary work, IReadOnlyList<RootStatus> roots)

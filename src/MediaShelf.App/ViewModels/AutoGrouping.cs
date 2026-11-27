@@ -11,13 +11,14 @@ namespace MediaShelf.App.ViewModels;
 /// 一覧が 1 つの種類だけなら、その種類に合った見出しでまとめる。種類が混ざっていれば種類でまとめる。
 /// - 動画・マンガ・音声など: 名前の末尾の話数・巻数（「- 01」「第2巻」「Vol.3」など）を除いた名前が 2 つ以上同じならシリーズ名、それ以外は親フォルダー名。
 /// - 画像・写真: 親フォルダー名（連番の名前ではまとめない）。
-/// - ゲーム: EXE のゲーム / Flash のゲーム / ZIP のゲーム（未展開）。
+/// - ゲーム: EXE のゲーム / Flash のゲーム / ZIP のゲーム（未展開）/ RAR・7z のゲーム（未展開。2026-11-28）。
 /// </summary>
 public static partial class AutoGrouping
 {
     public const string ExeGames = "EXE のゲーム";
     public const string FlashGames = "Flash のゲーム";
     public const string ZipGames = "ZIP のゲーム（未展開）";
+    public const string ArchiveGames = "RAR・7z のゲーム（未展開）";
 
     /// <summary>種類が混ざっている。混ざっていれば種類でまとめる。</summary>
     /// <remarks>v0.73.0: 画像とマンガは混ざっていないとみなす（マンガの作者フォルダーに、投稿の束と 1 枚の画像が並ぶため。どちらも親フォルダーでまとめる）。</remarks>
@@ -64,7 +65,9 @@ public static partial class AutoGrouping
     {
         var work = row.Work;
         if (work.Unit == WorkUnit.File)
-            return FileClassifier.Classify(work.SourcePath) == FileCategory.Flash ? FlashGames : ZipGames;
+            return FileClassifier.Classify(work.SourcePath) == FileCategory.Flash ? FlashGames
+                : ArchiveFormats.Of(work.SourcePath) is ArchiveFormat.Rar or ArchiveFormat.SevenZip ? ArchiveGames
+                : ZipGames;
         return work.Reason == WorkDetector.FlashFolderReason ? FlashGames : ExeGames;
     }
 

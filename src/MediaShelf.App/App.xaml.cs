@@ -125,6 +125,7 @@ public partial class App : Application
                 await shell.RefreshTitlesOnceAsync();
                 await shell.RemoveOutsideScopeOnceAsync(); // 2026-11-12: メディアのフォルダーの外で取り込んでいた作品を一度だけ片づける
                 await shell.RemoveAutoTagsOnceAsync(); // 2026-11-24: フォルダーから自動で付けたタグを一度だけ外す
+                await shell.AddArchiveFormatsOnceAsync(); // 2026-11-28: zip のメディアに rar・7z を一度だけ足す（ADR 0009）
                 await shell.ReloadAsync();
             }
             // MediaPick のデータを取り込む（統合の段階2）。ライブラリの読み込みと並べて、裏で済ませる

@@ -39,8 +39,32 @@ public partial class ShellViewModel
         }
     }
 
+    /// <summary>前の版で登録したまま（あとから足した RAR・7z などが入っていない。2026-11-28）。</summary>
+    public bool IsImageOpenerOutdated
+    {
+        get
+        {
+            if (AssociationExe is not { } exe)
+                return false;
+            try
+            {
+                using var root = AssociationRoot();
+                return root is not null && FileAssociation.IsOutdated(root, exe);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>「登録を外す」を出す（登録済み・前の版の登録のまま）。</summary>
+    public bool HasImageOpenerRegistration => IsImageOpenerRegistered || IsImageOpenerOutdated;
+
     public string ImageOpenerText => (IsImageOpenerRegistered
         ? "登録済みです。ファイルを右クリック →「プログラムから開く」に MediaShelf が出ます。いつも MediaShelf で開くには、Windows の設定の「既定のアプリ」→ MediaShelf で、種類（.jpg・.pdf・.mp4 など）ごとに選んでください。"
+        : IsImageOpenerOutdated
+        ? "前の版で登録したままです。もう一度「MediaShelf で開けるようにする…」を押すと、RAR・7z（.rar・.cbr・.7z・.cb7）も「プログラムから開く」と Windows の設定の「既定のアプリ」に出ます。"
         : "まだ登録していません。登録すると、画像・ドキュメント・動画を右クリック →「プログラムから開く」と、Windows の設定の「既定のアプリ」に MediaShelf が出ます（既定のアプリは Windows の決まりで、ご自身で選びます）。")
         + (AssociationExe is { } exe ? "\n開くのに使う MediaShelf: " + exe : "");
 
@@ -66,6 +90,8 @@ public partial class ShellViewModel
             return;
         }
         OnPropertyChanged(nameof(IsImageOpenerRegistered));
+        OnPropertyChanged(nameof(IsImageOpenerOutdated));
+        OnPropertyChanged(nameof(HasImageOpenerRegistration));
         OnPropertyChanged(nameof(ImageOpenerText));
         StatusText = "登録しました。開いた Windows の設定で、種類（.jpg・.pdf・.mp4 など）ごとに MediaShelf を選ぶと、エクスプローラーで開いたときに MediaShelf で開きます";
         try
@@ -98,6 +124,8 @@ public partial class ShellViewModel
             return;
         }
         OnPropertyChanged(nameof(IsImageOpenerRegistered));
+        OnPropertyChanged(nameof(IsImageOpenerOutdated));
+        OnPropertyChanged(nameof(HasImageOpenerRegistration));
         OnPropertyChanged(nameof(ImageOpenerText));
         StatusText = "エクスプローラーから開く登録を外しました";
     }

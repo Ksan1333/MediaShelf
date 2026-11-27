@@ -2801,6 +2801,16 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.ExecuteNonQuery();
     }
 
+    /// <summary>拡張子だけを変える（2026-11-28: RAR・7z を ZIP と同じメディアに足す一度だけの移行。対象フォルダーには触れない）。</summary>
+    public void SetMediaExtensions(string id, IReadOnlyList<string> extensions)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "UPDATE media_definitions SET extensions_json = $ext WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$ext", System.Text.Json.JsonSerializer.Serialize(extensions));
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>自分のメディアを足す（v0.55.0。D7。並びはいちばん下）。名前・アイコンは呼ぶ側で確かめる。</summary>
     public MediaDefinition AddMediaDefinition(string name, string icon, MediaKind openAs, IReadOnlyList<string> extensions,
         IReadOnlyList<MediaFolder> folders, FolderGrouping? grouping, bool readAiPrompt = false, IReadOnlyList<MediaFolder>? excludedFolders = null)

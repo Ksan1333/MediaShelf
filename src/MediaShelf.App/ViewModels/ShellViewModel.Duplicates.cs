@@ -124,7 +124,7 @@ public sealed partial class DuplicateFileRow : ObservableObject
         FileCategory.Image => "画像",
         FileCategory.Video => "動画",
         FileCategory.Audio => "音声",
-        FileCategory.Archive => "ZIP",
+        FileCategory.Archive => ArchiveFormats.Label(Name), // ZIP・RAR・7z
         FileCategory.Pdf => "PDF",
         _ => Path.GetExtension(Name).TrimStart('.').ToUpperInvariant(),
     };

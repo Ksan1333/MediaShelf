@@ -24,7 +24,8 @@ public static class FileClassifier
         (FileCategory.Video, [".mp4", ".mkv", ".webm", ".avi", ".mov", ".wmv", ".mpg", ".mpeg", ".ts", ".m2ts", ".flv", ".m4v"]),
         (FileCategory.Audio, [".mp3", ".wav", ".flac", ".m4a", ".ogg", ".opus", ".aac", ".wma"]),
         (FileCategory.Image, [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif", ".avif", ".tif", ".tiff"]),
-        (FileCategory.Archive, [".zip", ".cbz"]),
+        // RAR・7z（と漫画用の名前の CBR・CB7）も書庫（2026-11-28。ADR 0009。分割された RAR の一部は除く）
+        (FileCategory.Archive, [".zip", ".cbz", ".rar", ".cbr", ".7z", ".cb7"]),
         (FileCategory.Pdf, [".pdf"]),
         (FileCategory.Executable, [".exe", ".msi", ".com", ".scr"]),
         (FileCategory.Script, [".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".lnk", ".url", ".reg", ".msc", ".cpl", ".jar"]),
@@ -41,7 +42,9 @@ public static class FileClassifier
     {
         if (IgnoredNames.Contains(fileName))
             return FileCategory.Ignored;
-        return ByExtension.GetValueOrDefault(Path.GetExtension(fileName), FileCategory.Other);
+        var category = ByExtension.GetValueOrDefault(Path.GetExtension(fileName), FileCategory.Other);
+        // 分割された RAR の一部（「名前.part2.rar」）は 1 つだけでは読めないので、書庫にしない（作品にもしない）
+        return category == FileCategory.Archive && ArchiveFormats.IsSplitRar(fileName) ? FileCategory.Other : category;
     }
 
     /// <summary>「既定のアプリで開く」で開いてはいけない（実行される）ファイル。</summary>

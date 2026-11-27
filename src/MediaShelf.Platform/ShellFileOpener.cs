@@ -7,11 +7,13 @@ namespace MediaShelf.Platform;
 
 /// <summary>
 /// ファイルを既定のアプリで、フォルダーをエクスプローラーで開く。EXE・スクリプトは開かない（ゲーム起動は P2 の別経路）。
-/// プロセス起動はテストで差し替えられるように委譲する。
+/// 既定のアプリが MediaShelf 自身のファイルも開かない（<see cref="OpenResult.SelfAssociated"/>。2026-11-28）。
+/// プロセス起動と既定のアプリの調べ方はテストで差し替えられるように委譲する（start だけを渡したときは、既定のアプリを調べない）。
 /// </summary>
-public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = null) : IFileOpener
+public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = null, Func<string, string?>? defaultApp = null) : IFileOpener
 {
     private readonly Func<ProcessStartInfo, Process?> _start = start ?? Process.Start;
+    private readonly Func<string, string?> _defaultApp = defaultApp ?? (start is null ? DefaultExecutable : _ => null);
 
     public OpenResult Open(string fullPath)
     {
@@ -29,6 +31,10 @@ public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = nu
         {
             return OpenResult.Blocked;
         }
+        else if (IsSelf(_defaultApp(Path.GetExtension(fullPath))))
+        {
+            return OpenResult.SelfAssociated;
+        }
         else
         {
             info = new ProcessStartInfo(fullPath) { UseShellExecute = true };
@@ -36,6 +42,42 @@ public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = nu
 
         return Start(info);
     }
+
+    /// <summary>
+    /// 既定のアプリの EXE が MediaShelf か。インストール版の入り口（%LOCALAPPDATA%\MediaShelf\MediaShelf.exe）と本体（current の中）で
+    /// 場所が違うので、名前で比べる（開発のビルドも MediaShelf.exe）。
+    /// </summary>
+    private static bool IsSelf(string? executable) =>
+        !string.IsNullOrWhiteSpace(executable)
+        && Path.GetFileName(executable.Trim().Trim('"')).Equals("MediaShelf.exe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>拡張子（「.rar」）の既定のアプリの EXE のパス（エクスプローラーでダブルクリックしたときに開くもの）。分からなければ null。</summary>
+    private static string? DefaultExecutable(string extension)
+    {
+        if (string.IsNullOrEmpty(extension))
+            return null;
+        try
+        {
+            uint size = 0;
+            // 1 回目で長さを聞く（S_FALSE）。動詞は既定（ShellExecute と同じ）
+            if (AssocQueryString(AssocfInitIgnoreUnknown, AssocstrExecutable, extension, null, null, ref size) != 1 || size == 0)
+                return null;
+            var buffer = new char[size];
+            if (AssocQueryString(AssocfInitIgnoreUnknown, AssocstrExecutable, extension, null, buffer, ref size) != 0 || size == 0)
+                return null;
+            return new string(buffer, 0, (int)size - 1);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private const uint AssocfInitIgnoreUnknown = 0x400;
+    private const uint AssocstrExecutable = 2;
+
+    [System.Runtime.InteropServices.DllImport("shlwapi.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int AssocQueryString(uint flags, uint str, string pszAssoc, string? pszExtra, [System.Runtime.InteropServices.Out] char[]? pszOut, ref uint pcchOut);
 
     public OpenResult Reveal(string fullPath)
     {
