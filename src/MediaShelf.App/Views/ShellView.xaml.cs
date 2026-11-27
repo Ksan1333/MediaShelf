@@ -158,6 +158,13 @@ public partial class ShellView : UserControl
     /// 右上の「並べ替え」「グループ」「表示」のボタン: ボタンの Tag のメニューをボタンの下に出す
     /// （2026-11-27 ユーザー希望「並び替えとグループ化と表示で分けて」。前は 1 つのボタンで右クリックと同じメニューを出していた）。
     /// </summary>
+    /// <summary>
+    /// サイドバーの上の段（項目の一覧）は項目の高さで、区切り線はツールの最後の項目のすぐ下（2026-11-27 ユーザー希望
+    /// 「区切り線はツールの重複のすぐ下においてほしい」）。窓が低いときだけ、下のツリーに 120 残して一覧をスクロールにする。
+    /// </summary>
+    private void OnSidebarSplitSizeChanged(object sender, SizeChangedEventArgs e) =>
+        SideNavList.MaxHeight = Math.Max(100, e.NewSize.Height - 120);
+
     private void OnTopMenuClick(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string key } button || TryFindResource(key) is not ContextMenu menu)

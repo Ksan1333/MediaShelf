@@ -1845,13 +1845,14 @@
                 <!-- 2026-11-27 ユーザー希望「フォルダはサイドバーの下の方に移動してみて。つまり、サイドバーを一つにする。サイドバーの真ん中あたりで分割線」:
                      上に項目の一覧、区切り線（ドラッグで高さを変えられる）の下にツリー。ふだんはフォルダーのツリー（押すとフォルダーの画面で開く）、
                      タグ別・作者別ではそのツリー（メディア別もフォルダーのツリー。ユーザー回答「いつもフォルダーのツリー」） -->
-                <Grid x:Name="SidebarSplit" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}">
+                <!-- 同日ユーザー希望「区切り線はツールの重複のすぐ下においてほしい」: 上の段は項目の高さ（Auto）。窓が低いときは下の段に 120 残して上の段をスクロール（OnSidebarSplitSizeChanged） -->
+                <Grid x:Name="SidebarSplit" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}" SizeChanged="OnSidebarSplitSizeChanged">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="3*" MinHeight="100" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="2*" MinHeight="80" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" MinHeight="80" />
                 </Grid.RowDefinitions>
-                <ListBox Grid.Row="0" ItemsSource="{Binding NavView}" SelectedItem="{Binding SidebarNav}"
+                <ListBox x:Name="SideNavList" Grid.Row="0" ItemsSource="{Binding NavView}" SelectedItem="{Binding SidebarNav}"
                          views:SelectOnPress.IsEnabled="True"
                          BorderThickness="0" Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
