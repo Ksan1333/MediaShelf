@@ -4,7 +4,7 @@ namespace MediaShelf.App.ViewModels;
 //      サイドバーの真ん中あたりで分割線」。ユーザー回答「いつもフォルダーのツリー」）----
 // 前は画面の左にもう 1 つの欄（フォルダー・メディア別・作者・タグのツリー）を出していた。今はサイドバーの区切り線の下に出す。
 // ふだんはフォルダーのツリー（登録したフォルダーと PC。押すとフォルダーの画面で開く）。タグ別・タグの作品の画面はタグのツリー、
-// 作者別・作者の画面は作者のツリー（メディア別もフォルダーのツリー）、新着の整理は入れる先のツリー、重複は種類のツリー。
+// 作者別・作者の画面は作者のツリー（メディア別もフォルダーのツリー）、新着の整理は入れる先のツリー、重複は種類のツリー、バックアップは節のツリー。
 public sealed partial class ShellViewModel
 {
     public bool SidebarShowsTagTree => IsTagsPage || IsTagView;
@@ -16,13 +16,16 @@ public sealed partial class ShellViewModel
 
     public bool SidebarShowsDuplicateTree => IsDuplicatesPage;
 
-    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree;
+    /// <summary>バックアップの節のツリー（2026-11-27 ユーザー希望「バックアップのサイドバーもサイドバーに入れて」）。</summary>
+    public bool SidebarShowsBackupTree => IsBackupPage;
+
+    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree && !SidebarShowsBackupTree;
 
     /// <summary>
     /// サイドバーを閉じている間、下の段のツリーを画面の左に出すか（2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」）。
     /// 作品の一覧・タグ別・作者別・重複の画面だけ（設定・バックアップは自分のツリー、ホーム・集めるは出さない）。
     /// </summary>
-    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsDuplicatesPage);
+    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsDuplicatesPage || IsBackupPage);
 
     /// <summary>右上のボタン（カードとリスト・並べ替え・グループ・表示・再走査）を出す一覧の画面（2026-11-27 ユーザー希望「トップバーはすべての画面で共通にして」。回答「一覧の画面で同じ形」）。
     /// タグ別・作者別では、使えないボタンは淡色。</summary>
@@ -35,6 +38,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(SidebarShowsTagTree));
         OnPropertyChanged(nameof(SidebarShowsAuthorTree));
         OnPropertyChanged(nameof(SidebarShowsDuplicateTree));
+        OnPropertyChanged(nameof(SidebarShowsBackupTree));
         OnPropertyChanged(nameof(SidebarShowsDiskTree));
     }
 

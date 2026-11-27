@@ -188,6 +188,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
         IsInboxPreview = view.InboxPreview;
         _inboxGrouping = Enum.IsDefined(view.InboxGrouping) ? view.InboxGrouping : InboxGrouping.Media;
+        _folderGrouping = view.FolderGrouping is { } folderGrouping && Enum.IsDefined(folderGrouping) ? folderGrouping : null;
         IsSidebarCollapsed = view.SidebarCollapsed;
         ClickToPreview = view.ClickToPreview;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
@@ -501,6 +502,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SplitRatio: SplitRatio,
             ShowDetailsPane: DetailsPaneOn,
             InboxGrouping: _inboxGrouping,
+            FolderGrouping: _folderGrouping,
             AutoTagsRemoved: _autoTagsRemoved,
             TagCommonLimit: _tagCommonLimit,
             FolderViews: _folderViews.Count > 0 ? new(_folderViews) : null));
@@ -829,6 +831,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowMediaTree));
         OnPropertyChanged(nameof(ShowAuthorTreeInView));
         RaiseSidebarTree(); // 2026-11-27: サイドバーの下の段のツリー
+        RaiseCardGrouping(); // 2026-11-27: カードのまとめ方（フォルダー画面・新着の整理）
         SelectMediaInTree();
         SelectAuthorInTree();
         CloseTagSuggestions();
@@ -1100,6 +1103,11 @@ public sealed partial class ShellViewModel : ObservableObject
         if (IsAuthorView)
         {
             ApplyAuthorGrouping(); // v1.15.0: 作者の画面はメディアのフォルダーのカード
+            return;
+        }
+        if (ActiveCardGrouping is { } cardGrouping)
+        {
+            ApplyCardGrouping(cardGrouping); // 2026-11-27: フォルダー画面のカード・新着の整理のタグ別
             return;
         }
         if (UsesMediaCards && _openMedia is null)
@@ -1443,6 +1451,12 @@ public sealed partial class ShellViewModel : ObservableObject
         if (IsFolderMode)
         {
             // 2026-11-13: フォルダー画面は PC のフォルダーをそのまま見る（ライブラリの作品は使わない）
+            // 2026-11-27: カードのまとめ方を選んでいれば、このフォルダーの中のライブラリの作品をカードでまとめる（ShellViewModel.CardGrouping.cs）
+            if (ApplyFolderCards(SearchKeys.Normalize(SearchText.Trim())))
+            {
+                ApplyGrouping();
+                return;
+            }
             ApplyDisk(SearchKeys.Normalize(SearchText.Trim()));
             ApplyGrouping();
             return;

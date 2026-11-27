@@ -23,7 +23,7 @@ public enum GroupDisplay { Sections, Collapsed, Folders }
 /// 新着の整理のまとめ方（2026-11-24 ユーザー希望「メディア別でわけるか作者別で分けるかフォルダ別で分けるか選べるようにして」）。
 /// Media はメディアのカード（v1.15.0 からの既定）、Author は作者のフォルダーのカード、Folder は作品の入っているフォルダーのカード。
 /// </summary>
-public enum InboxGrouping { Media, Author, Folder }
+public enum InboxGrouping { Media, Author, Folder, Tag } // Tag は 2026-11-27（新着の整理・フォルダー画面のカードのまとめ方）
 
 /// <summary>並べ替えの基準（§5.3。最終利用日はアプリ内で開けるようになってから）。</summary>
 public enum SortBy { Name, Date, Added, Modified, Size, Kind, Rating } // Rating（★評価）は 2026-11-22
@@ -97,6 +97,7 @@ public sealed record ViewSettings(
     bool ShowDetailsPane = false,
     bool DuplicateSimilarImages = true,
     InboxGrouping InboxGrouping = InboxGrouping.Media,
+    InboxGrouping? FolderGrouping = null, // 2026-11-27: フォルダー画面のカードのまとめ方（null はエクスプローラーのまま）
     bool AutoTagsRemoved = false,
     int TagCommonLimit = 5_000,
     Dictionary<string, FolderViewSettings>? FolderViews = null)

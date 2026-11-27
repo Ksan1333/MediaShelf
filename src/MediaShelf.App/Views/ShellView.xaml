@@ -1479,14 +1479,19 @@
             </ContextMenu>
             <ContextMenu x:Key="GroupingMenu" Style="{StaticResource DarkContextMenu}">
                 <!-- 2026-11-27 ユーザー希望「グループ化もトップバーにおいて」（回答「新着の整理の分け方」）: 新着の整理のまとめ方（前は右上の切り替え） -->
-                <MenuItem Header="新着の整理のまとめ方" IsEnabled="False" Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" />
-                <MenuItem Header="メディア別（メディアのカードで分ける）" Command="{Binding SetInboxGroupingCommand}" CommandParameter="media" IsChecked="{Binding IsInboxByMedia, Mode=OneWay}"
-                          Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" />
-                <MenuItem Header="作者別（作者のフォルダーのカードで分ける）" Command="{Binding SetInboxGroupingCommand}" CommandParameter="author" IsChecked="{Binding IsInboxByAuthor, Mode=OneWay}"
-                          Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" />
-                <MenuItem Header="フォルダー別（作品の入っているフォルダーのカードで分ける）" Command="{Binding SetInboxGroupingCommand}" CommandParameter="folder" IsChecked="{Binding IsInboxByFolder, Mode=OneWay}"
-                          Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" />
-                <Separator />
+                <!-- 2026-11-27 ユーザー希望「フォルダでメディア別かアーティスト別かフォルダ別かタグ別か選べるようにして。これは新着の整理でも同様で」: フォルダー画面にも出し、タグ別を足した -->
+                <MenuItem Header="カードのまとめ方" IsEnabled="False" Visibility="{Binding ShowCardGroupingChoices, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="まとめない（エクスプローラーのまま）" Command="{Binding SetCardGroupingCommand}" CommandParameter="none" IsChecked="{Binding IsCardByNone, Mode=OneWay}"
+                          Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="メディア別（メディアのカードで分ける）" Command="{Binding SetCardGroupingCommand}" CommandParameter="media" IsChecked="{Binding IsCardByMedia, Mode=OneWay}"
+                          Visibility="{Binding ShowCardGroupingChoices, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="作者別（作者のフォルダーのカードで分ける）" Command="{Binding SetCardGroupingCommand}" CommandParameter="author" IsChecked="{Binding IsCardByAuthor, Mode=OneWay}"
+                          Visibility="{Binding ShowCardGroupingChoices, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="フォルダー別（作品の入っているフォルダーのカードで分ける）" Command="{Binding SetCardGroupingCommand}" CommandParameter="folder" IsChecked="{Binding IsCardByFolder, Mode=OneWay}"
+                          Visibility="{Binding ShowCardGroupingChoices, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="タグ別（タグのカードで分ける。タグが複数なら、そのすべてに入る）" Command="{Binding SetCardGroupingCommand}" CommandParameter="tag" IsChecked="{Binding IsCardByTag, Mode=OneWay}"
+                          Visibility="{Binding ShowCardGroupingChoices, Converter={StaticResource BoolToVisibility}}" />
+                <Separator Visibility="{Binding ShowCardGroupingChoices, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False"
                           Visibility="{Binding HasViewScopeNote, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="なし（グループに分けない）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.None}"
@@ -1554,6 +1559,24 @@
                 </Style.Triggers>
             </Style>
             <!-- 項目の一覧と下の段: ビューアの間はメディアの一覧に替わる。閉じている間はビューアでもアイコンの列を出す -->
+            <!-- 2026-11-27 ユーザー希望「タグ別の淡色をもっと分かりやすくして」: 右上のボタンが使えない画面では、はっきり薄く（押せないことが分かるように） -->
+            <Style x:Key="TopBarGhost" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Opacity" Value="0.4" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="TopBarSegment" TargetType="Border">
+                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Opacity" Value="0.3" />
+                        <Setter Property="ToolTip" Value="この画面では使えません" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
             <Style x:Key="SidebarNavPart" TargetType="FrameworkElement">
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding DataContext.IsNavVisible, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False">
@@ -2018,6 +2041,9 @@
                     </DockPanel>
                     <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding DuplicateTree}" AutomationProperties.Name="重複の種類"
                               Visibility="{Binding SidebarShowsDuplicateTree, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 2026-11-27 ユーザー希望「バックアップのサイドバーもサイドバーに入れて」: 前は画面の左の欄（BackupTreePane） -->
+                    <TreeView x:Name="BackupSideTree" Style="{StaticResource SideTree}" ItemsSource="{Binding BackupTree}" AutomationProperties.Name="バックアップの節"
+                              Visibility="{Binding SidebarShowsBackupTree, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
                 </Grid>
                 <!-- ビューアだけのとき: サイドバーにメディアの一覧（表示中の一覧でアプリ内で開ける作品）を出す。選ぶとその作品に移る -->
@@ -2273,7 +2299,7 @@
                             Visibility="{Binding ShowListTopBar, Converter={StaticResource BoolToVisibility}}">
                     <!-- 2026-11-24 の新着の整理のまとめ方の切り替え（メディア別・作者別・フォルダー別）は、2026-11-27 ユーザー希望「グループ化もトップバーにおいて」（回答「新着の整理の分け方」）で
                          グループのボタンのメニュー（GroupingMenu）の先頭へ移した -->
-                    <Border CornerRadius="12" Background="{StaticResource Surface2Brush}" Padding="3" IsEnabled="{Binding IsGalleryPage}">
+                    <Border CornerRadius="12" Background="{StaticResource Surface2Brush}" Padding="3" IsEnabled="{Binding IsGalleryPage}" Style="{StaticResource TopBarSegment}">
                         <StackPanel Orientation="Horizontal">
                             <Button Style="{StaticResource SegmentButton}" Content="&#xF0E2;" ToolTip="カード表示"
                                     Command="{Binding ShowGridCommand}" Tag="{Binding IsGridView}" />
@@ -2283,7 +2309,7 @@
                     </Border>
                     <!-- v0.60.0: 並べ替え・大きさ・グループを右クリックしなくても変えられるように。
                          2026-11-27 ユーザー希望「並び替えとグループ化と表示で分けて（プルダウンメニューを）」: 3 つのボタンに分け、押すとそれぞれのメニュー（Tag のメニュー） -->
-                    <Button x:Name="SortMenuButton" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Click="OnTopMenuClick" Tag="SortMenu" IsEnabled="{Binding IsGalleryPage}"
+                    <Button x:Name="SortMenuButton" Style="{StaticResource TopBarGhost}" Margin="10,0,0,0" Click="OnTopMenuClick" Tag="SortMenu" IsEnabled="{Binding IsGalleryPage}"
                             ToolTip="並べ替え" AutomationProperties.Name="並べ替え">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" VerticalAlignment="Center" />
@@ -2291,19 +2317,19 @@
                             <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="10" Text="&#xE70D;" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="GroupMenuButton" Style="{StaticResource GhostButton}" Margin="6,0,0,0" Click="OnTopMenuClick" Tag="GroupingMenu" IsEnabled="{Binding IsGalleryPage}"
+                    <Button x:Name="GroupMenuButton" Style="{StaticResource TopBarGhost}" Margin="6,0,0,0" Click="OnTopMenuClick" Tag="GroupingMenu" IsEnabled="{Binding IsGalleryPage}"
                             ToolTip="グループで表示" AutomationProperties.Name="グループで表示">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" VerticalAlignment="Center" />
-                            <!-- 新着の整理では、まとめ方（メディア別など）も出す -->
-                            <TextBlock Margin="8,0,0,0" Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
-                                <Run Text="{Binding InboxGroupingName, Mode=OneWay}" /><Run Text=" · " Foreground="{StaticResource MutedBrush}" />
+                            <!-- 新着の整理・フォルダー画面では、カードのまとめ方（メディア別など）も出す -->
+                            <TextBlock Margin="8,0,0,0" Visibility="{Binding HasCardGroupingName, Converter={StaticResource BoolToVisibility}}">
+                                <Run Text="{Binding CardGroupingName, Mode=OneWay}" /><Run Text=" · " Foreground="{StaticResource MutedBrush}" />
                             </TextBlock>
                             <TextBlock Margin="8,0,0,0" Text="{Binding GroupByLabel}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsInboxPage}" Value="True">
+                                            <DataTrigger Binding="{Binding HasCardGroupingName}" Value="True">
                                                 <Setter Property="Margin" Value="0" />
                                             </DataTrigger>
                                         </Style.Triggers>
@@ -2313,7 +2339,7 @@
                             <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="10" Text="&#xE70D;" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
-                    <Button x:Name="ViewMenuButton" Style="{StaticResource GhostButton}" Margin="6,0,0,0" Click="OnTopMenuClick" Tag="ViewMenu" IsEnabled="{Binding IsGalleryPage}"
+                    <Button x:Name="ViewMenuButton" Style="{StaticResource TopBarGhost}" Margin="6,0,0,0" Click="OnTopMenuClick" Tag="ViewMenu" IsEnabled="{Binding IsGalleryPage}"
                             ToolTip="表示（アイコンの大きさ・詳細・詳細ペイン）" AutomationProperties.Name="表示">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE890;" VerticalAlignment="Center" />
@@ -2322,21 +2348,33 @@
                         </StackPanel>
                     </Button>
                     <!-- 2026-11-11 ユーザー希望「メディアごとに再走査できるようにボタンをつけてほしい」: メディアの対象フォルダーのある登録フォルダーを走査し直す -->
-                    <Button Style="{StaticResource GhostButton}" Margin="10,0,0,0" Command="{Binding RescanMediaCommand}"
-                            ToolTip="{Binding RescanMediaToolTip}" AutomationProperties.Name="このメディアを再走査"
-                            Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" Text="再走査" />
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource GhostButton}" Margin="10,0,0,0" Command="{Binding ScanAllCancelCommand}"
-                            Visibility="{Binding IsScanning, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" VerticalAlignment="Center" />
-                            <TextBlock Margin="8,0,0,0" Text="中止" />
-                        </StackPanel>
-                    </Button>
+                    <!-- 2026-11-27 ユーザー希望「再走査ボタンが消えたりあったりする画面があって並びの位置が変わるの嫌だから、なんとかしてほしい」:
+                         再走査はいつも同じ場所に出し、使えないときは淡色。走査している間は同じ場所が「中止」になる（幅は再走査の分を取っておく） -->
+                    <Grid Margin="10,0,0,0">
+                        <Button x:Name="RescanButton" Command="{Binding RescanMediaCommand}" IsEnabled="{Binding ShowRescanMedia}"
+                                ToolTip="{Binding RescanMediaToolTip}" AutomationProperties.Name="この画面を再走査">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource TopBarGhost}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsScanning}" Value="True">
+                                            <Setter Property="Visibility" Value="Hidden" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" VerticalAlignment="Center" />
+                                <TextBlock Margin="8,0,0,0" Text="再走査" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource GhostButton}" Command="{Binding ScanAllCancelCommand}" HorizontalAlignment="Stretch"
+                                Visibility="{Binding IsScanning, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" VerticalAlignment="Center" />
+                                <TextBlock Margin="8,0,0,0" Text="中止" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
                 </StackPanel>
                 <!-- 2026-11-13 の、タグ別・作者別の題名の行の高さをそろえる空きと、作者別だけの再走査のボタンは、2026-11-27 から右上の共通のボタン（作者別では再走査だけ使える）にした -->
                 <!-- 2026-11-13: タグ別・作者別の検索欄も、ほかの画面と同じ位置・幅（題名の下）。説明は検索欄の右の ⓘ -->
@@ -3859,12 +3897,9 @@
             <!-- 2026-11-14 ユーザー希望「バックアップと重複画面のUIをなおして」: 左にほかの画面と同じツリー（節へ送る）。
                  「全画面にするとカードが左端に寄ってる」: 幅の上限（1000）をやめ、右まで広げる -->
             <DockPanel x:Name="BackupPage" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}">
-            <!-- 2026-11-14 ユーザー指摘（ツリーがほとんど空き地で、右が狭い）: 幅を詰め、高さは中身に合わせる -->
-            <Border x:Name="BackupTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16" Width="220" VerticalAlignment="Top">
-                <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding BackupTree}" AutomationProperties.Name="バックアップの節" />
-            </Border>
+            <!-- 2026-11-27: 節のツリーはサイドバーの下の段へ移した（BackupSideTree） -->
             <ScrollViewer x:Name="BackupScroll" VerticalScrollBarVisibility="Auto">
-                <Grid Margin="16,0,32,24">
+                <Grid Margin="32,0,32,24">
                 <StackPanel x:Name="BackupColumn">
                     <StackPanel.Resources>
                         <Style x:Key="BackupCard" TargetType="Border">
