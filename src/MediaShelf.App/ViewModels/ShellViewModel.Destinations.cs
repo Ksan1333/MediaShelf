@@ -388,7 +388,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>入れる先（メディアに登録したフォルダー。メディアの並び → 対象フォルダーの並び。同じフォルダーは 1 つだけ）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDestinations), nameof(HasNoDestinations), nameof(ShowFolderTree))]
+    [NotifyPropertyChangedFor(nameof(HasDestinations), nameof(HasNoDestinations), nameof(ShowFolderTree), nameof(SidebarShowsInboxTree), nameof(SidebarShowsDiskTree))]
     public partial IReadOnlyList<MoveDestination> Destinations { get; private set; } = [];
 
     /// <summary>受信箱の帯のメディアのまとまり（「動画 ▾」）。</summary>

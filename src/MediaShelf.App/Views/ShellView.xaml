@@ -1910,6 +1910,69 @@
                               Visibility="{Binding SidebarShowsAuthorTree, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり"
                               Visibility="{Binding SidebarShowsTagTree, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 2026-11-27 ユーザー希望「新着の整理、重複のときは内側のサイドバーを外側のサイドバーのフォルダに置き換えてほしい」:
+                         新着の整理は入れる先のツリー（2026-11-12。作品をドラッグしてフォルダーに落とすと、そこへ移す）、重複は種類のツリー -->
+                    <DockPanel Visibility="{Binding ShowFolderTree, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock DockPanel.Dock="Top" Margin="4,0,4,6" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                   Text="作品をフォルダーへドラッグすると移します（Ctrl・Shift で複数選べます）" />
+                        <TreeView x:Name="FolderTree" ItemsSource="{Binding DestinationGroups}" views:ScrollMemory.Key="inbox" Background="Transparent" BorderThickness="0"
+                                  Foreground="{StaticResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True"
+                                  DragOver="OnFolderTreeDragOver" DragLeave="OnFolderTreeDragLeave" Drop="OnFolderTreeDrop"
+                                  AutomationProperties.Name="入れる先のフォルダー">
+                            <TreeView.Resources>
+                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
+                                <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{StaticResource Surface3Color}" />
+                                <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                                <HierarchicalDataTemplate DataType="{x:Type vm:MoveDestination}" ItemsSource="{Binding Children}">
+                                    <StackPanel x:Name="Row" Orientation="Horizontal" Margin="0,3" Background="Transparent" ToolTip="{Binding FolderText}">
+                                        <StackPanel.ContextMenu>
+                                            <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                                <!-- 2026-11-20 ユーザー希望「入れる先で新しいフォルダを追加はなくていい」: 「新しいフォルダーを作って入れる…」はなくした -->
+                                                <MenuItem Style="{StaticResource DarkMenuItem}" Header="選んだ作品をここに入れる" Command="{Binding Command}" CommandParameter="{Binding}" />
+                                            </ContextMenu>
+                                        </StackPanel.ContextMenu>
+                                        <TextBlock x:Name="Glyph" Width="22" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13"
+                                                   Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="Name" Text="{Binding TreeHeader}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <HierarchicalDataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Group">
+                                            <Setter TargetName="Glyph" Property="Text" Value="&#xE8F1;" />
+                                            <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                            <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+                                            <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
+                                            <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Kind}" Value="Placeholder">
+                                            <Setter TargetName="Glyph" Property="Text" Value="" />
+                                            <Setter TargetName="Name" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                            <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
+                                            <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
+                                        </DataTrigger>
+                                    </HierarchicalDataTemplate.Triggers>
+                                </HierarchicalDataTemplate>
+                            </TreeView.Resources>
+                            <TreeView.ItemContainerStyle>
+                                <Style TargetType="TreeViewItem">
+                                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                    <Setter Property="Padding" Value="4,1" />
+                                    <Style.Triggers>
+                                        <!-- 「ここに入れる」はツリーに出さない（右クリックに出す）。中にフォルダーがないフォルダーは開くしるしを出さない -->
+                                        <DataTrigger Binding="{Binding IsTreeNode}" Value="False">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
+                                            <Setter Property="Focusable" Value="False" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TreeView.ItemContainerStyle>
+                        </TreeView>
+                    </DockPanel>
+                    <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding DuplicateTree}" AutomationProperties.Name="重複の種類"
+                              Visibility="{Binding SidebarShowsDuplicateTree, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
                 </Grid>
                 <!-- ビューアだけのとき: サイドバーにメディアの一覧（表示中の一覧でアプリ内で開ける作品）を出す。選ぶとその作品に移る -->
@@ -2661,71 +2724,7 @@
             <!-- 選んだ項目の画面（一覧・設定・準備中）。どの項目を選んでもすぐ切り替える -->
             <Grid>
             <DockPanel>
-            <!-- （2026-11-12 ユーザー希望）: 新着の整理の左に入れる先のツリー。作品をドラッグしてフォルダーに落とすと、そこへ移す -->
-            <!-- 2026-11-27: フォルダー・メディア別・作者・タグのツリーは、画面の左ではなくサイドバーの下の段に出す -->
-            <Border x:Name="FolderTreePane" DockPanel.Dock="Left" Width="260" Margin="32,0,0,16" CornerRadius="16" Padding="8,10"
-                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                    Visibility="{Binding ShowFolderTree, Converter={StaticResource BoolToVisibility}}">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Margin="8,0,8,8" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                               Text="作品をフォルダーへドラッグすると移します（Ctrl・Shift で複数選べます）" />
-                    <TreeView x:Name="FolderTree" ItemsSource="{Binding DestinationGroups}" views:ScrollMemory.Key="inbox" Background="Transparent" BorderThickness="0"
-                              Foreground="{StaticResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True"
-                              DragOver="OnFolderTreeDragOver" DragLeave="OnFolderTreeDragLeave" Drop="OnFolderTreeDrop"
-                              AutomationProperties.Name="入れる先のフォルダー">
-                        <TreeView.Resources>
-                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
-                            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{StaticResource TextColor}" />
-                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{StaticResource Surface3Color}" />
-                            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="{StaticResource TextColor}" />
-                            <HierarchicalDataTemplate DataType="{x:Type vm:MoveDestination}" ItemsSource="{Binding Children}">
-                                <StackPanel x:Name="Row" Orientation="Horizontal" Margin="0,3" Background="Transparent" ToolTip="{Binding FolderText}">
-                                    <StackPanel.ContextMenu>
-                                        <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                            <!-- 2026-11-20 ユーザー希望「入れる先で新しいフォルダを追加はなくていい」: 「新しいフォルダーを作って入れる…」はなくした -->
-                                            <MenuItem Style="{StaticResource DarkMenuItem}" Header="選んだ作品をここに入れる" Command="{Binding Command}" CommandParameter="{Binding}" />
-                                        </ContextMenu>
-                                    </StackPanel.ContextMenu>
-                                    <TextBlock x:Name="Glyph" Width="22" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13"
-                                               Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="Name" Text="{Binding TreeHeader}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <HierarchicalDataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding Kind}" Value="Group">
-                                        <Setter TargetName="Glyph" Property="Text" Value="&#xE8F1;" />
-                                        <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource MutedBrush}" />
-                                        <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
-                                        <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
-                                        <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Kind}" Value="Placeholder">
-                                        <Setter TargetName="Glyph" Property="Text" Value="" />
-                                        <Setter TargetName="Name" Property="Foreground" Value="{StaticResource MutedBrush}" />
-                                        <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
-                                        <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
-                                    </DataTrigger>
-                                </HierarchicalDataTemplate.Triggers>
-                            </HierarchicalDataTemplate>
-                        </TreeView.Resources>
-                        <TreeView.ItemContainerStyle>
-                            <Style TargetType="TreeViewItem">
-                                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                                <Setter Property="Padding" Value="4,1" />
-                                <Style.Triggers>
-                                    <!-- 「ここに入れる」はツリーに出さない（右クリックに出す）。中にフォルダーがないフォルダーは開くしるしを出さない -->
-                                    <DataTrigger Binding="{Binding IsTreeNode}" Value="False">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
-                                        <Setter Property="Focusable" Value="False" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TreeView.ItemContainerStyle>
-                    </TreeView>
-                </DockPanel>
-            </Border>
+            <!-- 2026-11-27: フォルダー・メディア別・作者・タグ・入れる先のツリーは、画面の左ではなくサイドバーの下の段に出す -->
             <Grid x:Name="Gallery" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}"
                   Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}"
                   Focusable="True" FocusVisualStyle="{x:Null}" PreviewMouseDown="OnGalleryMouseDown">
@@ -4047,11 +4046,8 @@
             <!-- v1.12.0（2026-11-10 ユーザー希望「重複ファイルがないか探して一覧に出す機能が欲しい。作ってもらった html みたいな UI で、その UI 上で削除することができるようにしたい」）:
                  上に状態と操作（固定）、下に中身が同じファイルの組ごとにカードを横に並べる。チェックしたものを確認のあとでごみ箱へ移す -->
             <DockPanel x:Name="DuplicatesPage" Visibility="{Binding IsDuplicatesPage, Converter={StaticResource BoolToVisibility}}">
-                <!-- 2026-11-14 ユーザー希望「ほかの画面とそろえる」: 左に種類のツリー（選ぶとその種類に絞る） -->
-                <Border x:Name="DuplicateTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16" Width="220" VerticalAlignment="Top">
-                    <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding DuplicateTree}" AutomationProperties.Name="重複の種類" />
-                </Border>
-                <StackPanel DockPanel.Dock="Top" Margin="16,8,32,0">
+                <!-- 2026-11-14 ユーザー希望「ほかの画面とそろえる」の種類のツリー（選ぶとその種類に絞る）は、2026-11-27 からサイドバーの下の段 -->
+                <StackPanel DockPanel.Dock="Top" Margin="32,8,32,0">
                     <Border x:Name="DuplicateStatusCard" CornerRadius="16" Padding="18,16" Background="{StaticResource SurfaceBrush}">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
@@ -4264,7 +4260,7 @@
                 </StackPanel>
 
                 <!-- ページ送り（下に固定） -->
-                <DockPanel DockPanel.Dock="Bottom" Margin="16,6,32,10" Visibility="{Binding HasDuplicatePages, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel DockPanel.Dock="Bottom" Margin="32,6,32,10" Visibility="{Binding HasDuplicatePages, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                         <Button Style="{StaticResource FilterButton}" Content="‹ 前へ" Command="{Binding PrevDuplicatePageCommand}" IsEnabled="{Binding CanPrevDuplicatePage}" />
                         <TextBlock Margin="14,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicatePageText}" />
@@ -4273,7 +4269,7 @@
                 </DockPanel>
 
                 <ScrollViewer x:Name="DuplicateScroll" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="16,0,32,16">
+                    <StackPanel Margin="32,0,32,16">
                         <TextBlock Margin="4,12" Foreground="{StaticResource SubtleTextBrush}" Text="この種類の重複はありません。" TextWrapping="Wrap"
                                    Visibility="{Binding IsDuplicateEmpty, Converter={StaticResource BoolToVisibility}}" />
                         <ItemsControl x:Name="DuplicateGroupList" ItemsSource="{Binding DuplicateGroups}" Focusable="False">

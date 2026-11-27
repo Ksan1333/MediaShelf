@@ -4,19 +4,25 @@ namespace MediaShelf.App.ViewModels;
 //      サイドバーの真ん中あたりで分割線」。ユーザー回答「いつもフォルダーのツリー」）----
 // 前は画面の左にもう 1 つの欄（フォルダー・メディア別・作者・タグのツリー）を出していた。今はサイドバーの区切り線の下に出す。
 // ふだんはフォルダーのツリー（登録したフォルダーと PC。押すとフォルダーの画面で開く）。タグ別・タグの作品の画面はタグのツリー、
-// 作者別・作者の画面は作者のツリー（メディア別もフォルダーのツリー）。
+// 作者別・作者の画面は作者のツリー（メディア別もフォルダーのツリー）、新着の整理は入れる先のツリー、重複は種類のツリー。
 public sealed partial class ShellViewModel
 {
     public bool SidebarShowsTagTree => IsTagsPage || IsTagView;
 
     public bool SidebarShowsAuthorTree => !SidebarShowsTagTree && (IsAuthorCardsPage || ShowAuthorTreeInView);
 
-    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree;
+    /// <summary>新着の整理の入れる先のツリー（同日ユーザー希望「新着の整理、重複のときは内側のサイドバーを外側のサイドバーのフォルダに置き換えてほしい」）。</summary>
+    public bool SidebarShowsInboxTree => ShowFolderTree;
+
+    public bool SidebarShowsDuplicateTree => IsDuplicatesPage;
+
+    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree;
 
     private void RaiseSidebarTree()
     {
         OnPropertyChanged(nameof(SidebarShowsTagTree));
         OnPropertyChanged(nameof(SidebarShowsAuthorTree));
+        OnPropertyChanged(nameof(SidebarShowsDuplicateTree));
         OnPropertyChanged(nameof(SidebarShowsDiskTree));
     }
 
