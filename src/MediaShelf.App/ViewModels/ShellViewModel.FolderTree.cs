@@ -269,8 +269,9 @@ public sealed partial class ShellViewModel
     /// </summary>
     private void AddTreeCrumbs(List<GroupCrumb> crumbs, string top)
     {
-        crumbs.Add(new(top, _openGroup is null ? GroupCrumbTarget.Current : GroupCrumbTarget.TreeFolder));
-        if (_openGroup is not { } open || _treeBases.FirstOrDefault(b => IsInTreeFolder(open, b)) is not { } start)
+        var here = _openGroup ?? (IsFolderScopedList ? _scopeFolder : null); // 2026-11-27: 日時などで分けているフォルダーの中も
+        crumbs.Add(new(top, here is null ? GroupCrumbTarget.Current : GroupCrumbTarget.TreeFolder));
+        if (here is not { } open || _treeBases.FirstOrDefault(b => IsInTreeFolder(open, b)) is not { } start)
             return;
         var path = new List<string>();
         if (_treeBases.Count > 1)
@@ -287,13 +288,10 @@ public sealed partial class ShellViewModel
     /// <summary>フォルダーへ移る（key が null ならいちばん上）。入っていたフォルダーへ向かうカードを選ぶ（エクスプローラーの「上へ」と同じ）。</summary>
     private void OpenTreeFolder(string? key)
     {
-        var from = _openGroup;
+        var from = _openGroup ?? _scopeFolder;
         if (key is not null)
             _treeDiskFolders.Remove(key); // 2026-11-23: 入るたびに本物のフォルダーを読み直す
-        _openGroup = key;
-        ResetShown();
-        SelectedItem = null;
-        ApplyGrouping();
+        MoveToFolderScope(key); // 2026-11-27: そのフォルダーに覚えた並べ替え・グループにする
         if (from is not null && Items.OfType<GroupCard>().FirstOrDefault(c => c.FolderKey is { } k && IsInTreeFolder(from, k)) is { } card)
         {
             EnsureShown(card);

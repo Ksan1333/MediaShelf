@@ -285,6 +285,19 @@ public sealed partial class ShellViewModel
     /// <summary>左のツリーの行を選んだ: フォルダー・ドライブならそこを開く。タグならその作品、タグのまとまりならそのタグを右に並べる。</summary>
     public void OpenSideNode(SideTreeNode? node)
     {
+        // 2026-11-27: サイドバーの下の段のフォルダーのツリーは、どの画面でも出ているので先に扱う（設定・バックアップの画面の節と取り違えない）
+        if (node is { Kind: SideNodeKind.Folder or SideNodeKind.Drive, Key: { } diskPath })
+        {
+            OpenDiskNodeFromSidebar(FolderLocation.OnDisk(diskPath));
+            return;
+        }
+        if (node is { Kind: SideNodeKind.Group, Key: "PC" } && _diskTree?.Contains(node) == true)
+        {
+            OpenDiskNodeFromSidebar(FolderLocation.Top); // ドライブの一覧
+            return;
+        }
+        if (node is not null && _diskTree?.Contains(node) == true)
+            return; // 「登録したフォルダー」の見出し
         // 2026-11-14: バックアップ・重複の左のツリー
         if (node is not null && (IsBackupPage || IsDuplicatesPage) && OpenToolNode(node))
             return;
@@ -301,12 +314,6 @@ public sealed partial class ShellViewModel
                 break;
             case { Kind: SideNodeKind.Author or SideNodeKind.Group } when IsAuthorCardsPage || IsAuthorView:
                 OpenAuthorNode(node);
-                break;
-            case { Kind: SideNodeKind.Folder or SideNodeKind.Drive, Key: { } path } when IsFolderMode:
-                NavigateTo(FolderLocation.OnDisk(path));
-                break;
-            case { Kind: SideNodeKind.Group, Key: "PC" } when IsFolderMode:
-                NavigateTo(FolderLocation.Top); // ドライブの一覧
                 break;
             case { Kind: SideNodeKind.Tag, Key: { } name }:
                 if (!(IsTagView && TagNames.Key(TagViewName) == TagNames.Key(name)))

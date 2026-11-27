@@ -743,7 +743,7 @@ public static class SnapshotScenario
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
                 siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
-            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "disk-file-menu")
+            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "disk-file-menu" or "sort-menu" or "group-menu" or "view-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
@@ -832,6 +832,15 @@ public static class SnapshotScenario
             more.ContextMenu = null; // 枠に入れるので、ボタンからは外す
             card = shell;
         }
+        else if (options.Dialog is "sort-menu" or "group-menu" or "view-menu")
+        {
+            // 2026-11-27: 一覧の右上の 3 つのボタン（並べ替え・グループ・表示）のメニュー
+            var key = options.Dialog switch { "sort-menu" => "SortMenu", "group-menu" => "GroupingMenu", _ => "ViewMenu" };
+            target = Descendants(view).OfType<System.Windows.Controls.Button>().FirstOrDefault(b => Equals(b.Tag, key))
+                ?? throw new InvalidOperationException("右上のボタンがありません: " + key);
+            menu = (System.Windows.Controls.ContextMenu)view.FindResource(key);
+            card = shell;
+        }
         else if (options.Dialog is "background-menu" or "undo-menu")
         {
             // 2026-11-13: 画面の背景の右クリック（どの画面でも GalleryMenu）
@@ -901,6 +910,7 @@ public static class SnapshotScenario
         // 隠す項目（Visibility のバインディング）は測ったあとに決まるので、もう一度測る
         menu.Arrange(new System.Windows.Rect(menu.DesiredSize));
         menu.UpdateLayout();
+        Views.MenuSeparators.Tidy(menu); // 2026-11-27: 開いたときと同じく、余った区切りを隠す
         menu.InvalidateMeasure();
         menu.Measure(new System.Windows.Size(options.Width, double.PositiveInfinity));
         var size = menu.DesiredSize;

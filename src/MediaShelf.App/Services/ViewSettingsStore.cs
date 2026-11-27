@@ -98,7 +98,8 @@ public sealed record ViewSettings(
     bool DuplicateSimilarImages = true,
     InboxGrouping InboxGrouping = InboxGrouping.Media,
     bool AutoTagsRemoved = false,
-    int TagCommonLimit = 5_000)
+    int TagCommonLimit = 5_000,
+    Dictionary<string, FolderViewSettings>? FolderViews = null)
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -153,6 +154,12 @@ public sealed record MediaViewSettings(
     GroupBy GroupBy = GroupBy.Tree,
     GroupDisplay GroupDisplay = GroupDisplay.Folders);
 
+/// <summary>
+/// フォルダーだけの並べ替えとグループ（2026-11-27 ユーザー希望「グループ化や並び替えの設定はそのフォルダだけに限定してそれは記憶して」）。
+/// フォルダーの階層で入ったフォルダーで変えたときに ViewSettings.FolderViews（フォルダー〔ルートの Id|相対パス〕→ 表示）へ入れる。
+/// </summary>
+public sealed record FolderViewSettings(SortBy SortBy = SortBy.Name, bool SortDescending = false, GroupBy GroupBy = GroupBy.Tree);
+
 /// <summary>表示設定を JSON ファイルに保存する。読めない・壊れている場合は既定値を使う。</summary>
 public sealed class ViewSettingsStore(string path)
 {
@@ -202,6 +209,7 @@ public sealed class ViewSettingsStore(string path)
         GroupBy = Supported(settings.GroupBy),
         GroupDisplay = Supported(settings.GroupDisplay),
         MediaViews = settings.MediaViews?.ToDictionary(p => p.Key, p => p.Value with { GroupBy = Supported(p.Value.GroupBy), GroupDisplay = Supported(p.Value.GroupDisplay) }),
+        FolderViews = settings.FolderViews?.ToDictionary(p => p.Key, p => p.Value with { GroupBy = Supported(p.Value.GroupBy) }),
     };
 
     /// <remarks>2026-11-22 ユーザー希望「いまあるグループ化のよくわからん項目はすべて消してさっきのだけ残して」: 選べるのは なし・フォルダーの階層・日時（年・月・日）・年齢区分だけ。

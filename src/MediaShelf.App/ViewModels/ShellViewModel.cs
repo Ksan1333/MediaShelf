@@ -442,6 +442,12 @@ public sealed partial class ShellViewModel : ObservableObject
             _tagJumpKey = null; // v0.69.1: グループを選び直したら、その通りに分ける
         _toggledGroups.Clear();
         var leftMedia = LeaveGroupsForViewChange();
+        if (!_applyingView && _scopeFolder is { } scope)
+        {
+            // 2026-11-27: フォルダーの中で選び直したら、そのフォルダーにいたまま（フォルダーの階層ならそのフォルダーの中、ほかの分け方ならそのフォルダーの中の作品）
+            _openGroup = value == GroupBy.Tree ? scope : null;
+            leftMedia = false;
+        }
         if (_applyingView)
             return; // 項目の切り替え中（このあと一覧を作り直す）
         ResetShown();
@@ -496,7 +502,8 @@ public sealed partial class ShellViewModel : ObservableObject
             ShowDetailsPane: DetailsPaneOn,
             InboxGrouping: _inboxGrouping,
             AutoTagsRemoved: _autoTagsRemoved,
-            TagCommonLimit: _tagCommonLimit));
+            TagCommonLimit: _tagCommonLimit,
+            FolderViews: _folderViews.Count > 0 ? new(_folderViews) : null));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -821,6 +828,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowGalleryFilterBar));
         OnPropertyChanged(nameof(ShowMediaTree));
         OnPropertyChanged(nameof(ShowAuthorTreeInView));
+        RaiseSidebarTree(); // 2026-11-27: サイドバーの下の段のツリー
         SelectMediaInTree();
         SelectAuthorInTree();
         CloseTagSuggestions();
@@ -1131,9 +1139,10 @@ public sealed partial class ShellViewModel : ObservableObject
             : groupBy == GroupBy.Tree && !IsGrouped ? GroupBy.None
             : groupBy;
         var treeFolders = _effectiveGroupBy == GroupBy.Tree && ListGroupDisplay == GroupDisplay.Folders;
+        var source = FolderScopedRows(_filtered, treeFolders); // 2026-11-27: フォルダーの中で日時などで分けているときは、そのフォルダーの中の作品だけ
         MediaShelf.Core.Model.MediaDefinition? media = null;
         if (_effectiveGroupBy == GroupBy.Auto && !IsFolderMode)
-            AutoGrouping.Assign(_filtered);
+            AutoGrouping.Assign(source);
         else if (IsSectionOnlyGroup(_effectiveGroupBy))
         {
             // 2026-11-22 日時・年齢区分: 見出しは並べるときに付ける（GroupBySections）
@@ -1142,8 +1151,8 @@ public sealed partial class ShellViewModel : ObservableObject
         {
             media = _effectiveGroupBy is GroupBy.TopFolder or GroupBy.Tree ? CurrentMedia : null; // 作品ごとに探さない（2026-11-20 フリーズ対策 #2）
             var inboxAuthors = IsInboxCustomGrouping && _inboxGrouping == InboxGrouping.Author;
-            var inboxFolders = IsInboxCustomGrouping && _inboxGrouping == InboxGrouping.Folder ? InboxFolderNames(_filtered) : null;
-            foreach (var row in _filtered)
+            var inboxFolders = IsInboxCustomGrouping && _inboxGrouping == InboxGrouping.Folder ? InboxFolderNames(source) : null;
+            foreach (var row in source)
                 row.GroupLabel = _effectiveGroupBy switch
                 {
                     GroupBy.Kind => row.KindLabel,
@@ -1155,13 +1164,13 @@ public sealed partial class ShellViewModel : ObservableObject
                     _ => "",
                 };
         }
-        Works = IsFolderMode && !IsGrouped ? _filtered.ToList() : _effectiveGroupBy switch
+        Works = IsFolderMode && !IsGrouped ? source.ToList() : _effectiveGroupBy switch
         {
-            GroupBy.None => _filtered.ToList(),
-            GroupBy.Tree when treeFolders => _filtered.ToList(),
-            GroupBy.Kind => _filtered.OrderBy(r => Array.IndexOf(KindOrder, r.Kind)).ToList(),
-            GroupBy.Year or GroupBy.Month or GroupBy.Day or GroupBy.Age => GroupBySections(_filtered, _effectiveGroupBy),
-            _ => GroupInOrder(_filtered),
+            GroupBy.None => source.ToList(),
+            GroupBy.Tree when treeFolders => source.ToList(),
+            GroupBy.Kind => source.OrderBy(r => Array.IndexOf(KindOrder, r.Kind)).ToList(),
+            GroupBy.Year or GroupBy.Month or GroupBy.Day or GroupBy.Age => GroupBySections(source, _effectiveGroupBy),
+            _ => GroupInOrder(source),
         };
         if (IsGrouped && treeFolders)
             Items = BuildTreeItems(media); // 2026-11-22: 今のフォルダーのすぐ下のフォルダーのカードと、じかに入っている作品

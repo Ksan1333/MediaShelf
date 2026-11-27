@@ -83,6 +83,47 @@ public sealed class FolderTreeTests : IDisposable
 
     private static string[] Crumbs(ShellViewModel shell) => [.. shell.GroupCrumbs.Select(c => c.Label)];
 
+    /// <summary>
+    /// 2026-11-27 ユーザー希望「グループ化や並び替えの設定はそのフォルダだけに限定してそれは記憶して」: フォルダーの中で変えた並べ替え・グループは
+    /// そのフォルダーだけに覚える。日時などで分けると、そのフォルダーの中（下の階層も）の作品だけを並べ、戻るで上のフォルダーへ。
+    /// </summary>
+    [Fact]
+    public void FolderView_IsRememberedOnlyForThatFolder() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+        OpenMedia(shell, BookMedia);
+        shell.OpenItemCommand.Execute(Card(shell, "作者^架空A"));
+        Assert.Equal("並べ替え・グループは「作者^架空A」だけに覚えます", shell.ViewScopeNote);
+
+        shell.GroupBy = GroupBy.Year;
+        Assert.Equal(GroupBy.Year, shell.GroupBy);
+        Assert.Equal(["架空の本 一", "架空の本 甲1", "架空の本 甲2"], shell.Works.Select(r => r.Title).Order().ToArray()); // 下の階層の作品も、このフォルダーの中だけ
+        Assert.Equal([ShellViewModel.MediaHubLabel, BookMedia, "作者^架空A"], Crumbs(shell));
+
+        // 戻ると上のフォルダー（メディアのいちばん上）。そこはメディアの表示（フォルダーの階層）のまま
+        shell.CloseGroupCommand.Execute(null);
+        Assert.Equal(GroupBy.Tree, shell.GroupBy);
+        Assert.Equal(["作者^架空A/", "作者^架空B/", "架空の本 単品"], Shown(shell));
+
+        // 覚えていないほかのフォルダーもメディアの表示。並べ替えを変えると、そのフォルダーだけに覚える
+        shell.OpenItemCommand.Execute(Card(shell, "作者^架空B"));
+        Assert.Equal((GroupBy.Tree, false), (shell.GroupBy, shell.SortDescending));
+        shell.SortDescending = true;
+        shell.CloseGroupCommand.Execute(null);
+        Assert.False(shell.SortDescending);
+
+        // 入り直す・アプリを開き直しても、そのフォルダーの表示
+        shell.OpenItemCommand.Execute(Card(shell, "作者^架空A"));
+        Assert.Equal(GroupBy.Year, shell.GroupBy);
+        var again = Shell();
+        OpenMedia(again, BookMedia);
+        Assert.Equal(GroupBy.Tree, again.GroupBy);
+        again.OpenItemCommand.Execute(Card(again, "作者^架空B"));
+        Assert.True(again.SortDescending);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void Media_IsBrowsedByFolders_LikeExplorer() => UiThread.Run(() =>
     {

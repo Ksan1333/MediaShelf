@@ -65,7 +65,7 @@ public sealed partial class ShellViewModel
     private bool IsGroupCollapsed(string label) => _toggledGroups.Contains(label);
 
     /// <summary>まとめたグループの中を見ている。</summary>
-    public bool IsInGroup => _openGroup is not null || _openMedia is not null;
+    public bool IsInGroup => _openGroup is not null || _openMedia is not null || IsFolderScopedList;
 
     /// <summary>
     /// 今見ている一覧の作品（v1.4.0。2026-11-07 ユーザー希望「ビュワーを開いたら全ファイルが一覧に出ちゃうので、その時のフォルダのファイルのみ」）。
@@ -80,6 +80,7 @@ public sealed partial class ShellViewModel
 
     public string OpenGroupLabel => IsTagView ? TagViewName
         : IsAuthorView ? _openGroup is null ? AuthorViewName : GroupName(_openGroup)
+        : IsFolderScopedList ? _openMedia is null ? TreeLabel(_scopeFolder!) : $"{OpenMediaLabel} › {TreeLabel(_scopeFolder!)}" // 2026-11-27: フォルダーの中を日時などで分けている
         : _openMedia is null ? OpenGroupName(_openGroup)
         : _openGroup is null ? OpenMediaLabel : $"{OpenMediaLabel} › {OpenGroupName(_openGroup)}";
 
@@ -120,7 +121,7 @@ public sealed partial class ShellViewModel
                 if (_openGroup is not null)
                     crumbs.Add(new(GroupName(_openGroup), GroupCrumbTarget.Current));
             }
-            else if (IsTreeView)
+            else if (IsTreeView || IsFolderScopedList) // 2026-11-27: フォルダーの中を日時などで分けているときも、フォルダーの道筋
             {
                 // 2026-11-22 フォルダーの階層: メディア別 › メディア › フォルダー › … › 今のフォルダー（どの区切りへも戻れる）
                 if (_openMedia is not null)
@@ -156,7 +157,7 @@ public sealed partial class ShellViewModel
                 _openGroup = null; // グループ・フォルダーの中からでも（フォルダーの階層は 1 つずつ戻らない）
                 CloseGroup(); // メディアのカードから出る（そのメディアのカードを選ぶ）
                 break;
-            case GroupCrumbTarget.TreeFolder when IsTreeView:
+            case GroupCrumbTarget.TreeFolder when IsTreeView || IsFolderScopedList:
                 OpenTreeFolder(crumb.Key); // 2026-11-22: フォルダーの階層のそのフォルダー（null ならいちばん上）へ
                 break;
             case GroupCrumbTarget.Authors when IsAuthorView:
@@ -238,6 +239,11 @@ public sealed partial class ShellViewModel
     private void OpenGroup(string label)
     {
         _treeDiskFolders.Remove(label); // 2026-11-23: フォルダーの階層は、入るたびに本物のフォルダーを読み直す
+        if (IsTreeView)
+        {
+            MoveToFolderScope(label); // 2026-11-27: そのフォルダーに覚えた並べ替え・グループにする
+            return;
+        }
         _openGroup = label;
         ResetShown();
         SelectedItem = null;
@@ -248,6 +254,11 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void CloseGroup()
     {
+        if (_openGroup is null && IsFolderScopedList && _scopeFolder is { } scoped)
+        {
+            OpenTreeFolder(TreeUp(scoped)); // 2026-11-27: フォルダーの中を日時などで分けているときは、1 つ上のフォルダーへ
+            return;
+        }
         if (_openGroup is null && _openMedia is { } media)
         {
             // v0.69.0: 「すべて」のメディアのカードから出る

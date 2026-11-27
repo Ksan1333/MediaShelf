@@ -154,10 +154,13 @@ public partial class ShellView : UserControl
     private static readonly (string Header, Services.SortBy Sort)[] SortableColumns =
         [("種類", Services.SortBy.Kind), ("名前", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size), ("評価", Services.SortBy.Rating)];
 
-    /// <summary>上の「並べ替え」ボタン: 一覧の右クリックと同じメニュー（表示・並べ替え・グループ）をボタンの下に出す。</summary>
-    private void OnViewMenuClick(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// 右上の「並べ替え」「グループ」「表示」のボタン: ボタンの Tag のメニューをボタンの下に出す
+    /// （2026-11-27 ユーザー希望「並び替えとグループ化と表示で分けて」。前は 1 つのボタンで右クリックと同じメニューを出していた）。
+    /// </summary>
+    private void OnTopMenuClick(object sender, RoutedEventArgs e)
     {
-        if (FindResource("GalleryMenu") is not ContextMenu menu || sender is not Button button)
+        if (sender is not Button { Tag: string key } button || TryFindResource(key) is not ContextMenu menu)
             return;
         menu.PlacementTarget = button;
         menu.Placement = PlacementMode.Bottom;

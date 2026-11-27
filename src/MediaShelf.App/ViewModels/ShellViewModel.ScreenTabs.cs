@@ -19,6 +19,9 @@ public sealed partial class ScreenTab : ObservableObject
     public List<FolderLocation> Forward { get; set; } = [];
     public string? OpenMedia { get; set; }
     public string? OpenGroup { get; set; }
+
+    /// <summary>表示を覚える今のフォルダー（フォルダーの階層で入ったフォルダー。2026-11-27）。</summary>
+    public string? ScopeFolder { get; set; }
     public string Search { get; set; } = "";
 
     /// <summary>
@@ -110,6 +113,7 @@ public sealed partial class ShellViewModel
         tab.Forward = [.. _forward.Reverse()];
         tab.OpenMedia = _openMedia;
         tab.OpenGroup = _openGroup;
+        tab.ScopeFolder = _scopeFolder;
         tab.Search = SearchText ?? "";
     }
 
@@ -136,6 +140,13 @@ public sealed partial class ShellViewModel
             if (_openMedia is not null)
                 ApplyOpenMediaView();
             _openGroup = tab.OpenGroup;
+            // 2026-11-27: タブのフォルダーに覚えた並べ替え・グループにする（新しいタブで開いたフォルダーのカードは OpenGroup がフォルダー）
+            var scope = tab.ScopeFolder ?? (tab.OpenGroup is { } group && group.Contains(TreeRootMark) ? group : null);
+            if (scope is not null)
+            {
+                SetFolderScope(scope);
+                _openGroup = GroupBy == Services.GroupBy.Tree ? scope : null;
+            }
             ResetShown();
             ApplyFilter();
             UpdateBreadcrumbs();
@@ -255,7 +266,7 @@ public sealed partial class ShellViewModel
         AddTab(new ScreenTab
         {
             NavLabel = tab.NavLabel, Location = tab.Location, Back = [.. tab.Back], Forward = [.. tab.Forward],
-            OpenMedia = tab.OpenMedia, OpenGroup = tab.OpenGroup, Search = tab.Search,
+            OpenMedia = tab.OpenMedia, OpenGroup = tab.OpenGroup, ScopeFolder = tab.ScopeFolder, Search = tab.Search,
         });
     }
 
@@ -370,7 +381,7 @@ public sealed partial class ShellViewModel
         AddTab(new ScreenTab
         {
             NavLabel = from.NavLabel, Location = from.Location, Back = [.. from.Back], Forward = [.. from.Forward],
-            OpenMedia = from.OpenMedia, OpenGroup = from.OpenGroup, Search = from.Search,
+            OpenMedia = from.OpenMedia, OpenGroup = from.OpenGroup, ScopeFolder = from.ScopeFolder, Search = from.Search,
         });
         await OpenViewerAsync(row);
     }

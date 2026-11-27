@@ -70,89 +70,6 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
                     </MenuItem.Icon>
                 </MenuItem>
-
-                <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
-                <MenuItem Header="作者を登録…" CommandParameter="{Binding}"
-                          Visibility="{Binding PlacementTarget.Tag.IsInboxPage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.RegisterAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="新着の整理に戻す（確認済みを外す）" CommandParameter="{Binding}"
-                          Visibility="{Binding CanReturnToInbox, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.ReturnToInboxCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <!-- v0.79.0（2026-11-06 ユーザー決定）: 入れる先 = メディアに登録したフォルダー。中のフォルダーへ階層でたどれ、押すと確認なしですぐ移す -->
-                <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
-                          ItemsSource="{Binding PlacementTarget.Tag.DestinationMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                          Visibility="{Binding PlacementTarget.Tag.HasDestinations, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <Separator />
-                <!-- 2026-11-22 ユーザー希望「切り取り・コピー・貼り付け（Ctrl+X/C/V）」: エクスプローラーと同じ形でクリップボードに置く -->
-                <MenuItem Header="切り取り" InputGestureText="Ctrl+X" CommandParameter="cut" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C6;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="ファイルをコピー" InputGestureText="Ctrl+C" CommandParameter="copy" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <!-- v0.60.0: メニューが長いので、コピーは 1 つにまとめた -->
-                <MenuItem Header="コピー">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="パスをコピー" CommandParameter="{Binding}"
-                              Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71B;" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="タイトルをコピー" CommandParameter="{Binding}"
-                              Command="{Binding PlacementTarget.Tag.CopyTitleCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                </MenuItem>
-                <Separator />
-                <!-- 2026-11-22: 2 つ以上選んでいるときは、名前をまとめて変更（置換・連番） -->
-                <MenuItem Header="{Binding PlacementTarget.Tag.BulkRenameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="F2"
-                          Visibility="{Binding PlacementTarget.Tag.CanBulkRename, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.BulkRenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="名前の変更" InputGestureText="F2" CommandParameter="{Binding}"
-                          Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="{Binding PlacementTarget.Tag.DeleteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="Delete" CommandParameter="{Binding}"
-                          Command="{Binding PlacementTarget.Tag.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="ライブラリから解除（ファイルは残す）" CommandParameter="{Binding}"
-                          Command="{Binding PlacementTarget.Tag.ExcludeFromLibraryCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BB;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="保管フォルダーの作品は変更できません" IsEnabled="False"
-                          Visibility="{Binding Work.IsKept, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
                 <!-- お気に入り・タグ（§5.3）。保管フォルダーの作品でも付けられる（ファイルは変えない） -->
                 <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
@@ -277,12 +194,108 @@
                     <MenuItem Header="色ラベルを外す" CommandParameter="none"
                               Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
+                <Separator />
+                <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
+                <MenuItem Header="作者を登録…" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.IsInboxPage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.RegisterAuthorCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="新着の整理に戻す（確認済みを外す）" CommandParameter="{Binding}"
+                          Visibility="{Binding CanReturnToInbox, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.ReturnToInboxCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <!-- v0.79.0（2026-11-06 ユーザー決定）: 入れる先 = メディアに登録したフォルダー。中のフォルダーへ階層でたどれ、押すと確認なしですぐ移す -->
+                <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
+                          ItemsSource="{Binding PlacementTarget.Tag.DestinationMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.HasDestinations, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
+                <!-- 2026-11-22 ユーザー希望「切り取り・コピー・貼り付け（Ctrl+X/C/V）」: エクスプローラーと同じ形でクリップボードに置く -->
+                <MenuItem Header="切り取り" InputGestureText="Ctrl+X" CommandParameter="cut" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C6;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ファイルをコピー" InputGestureText="Ctrl+C" CommandParameter="copy" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <!-- v0.60.0: メニューが長いので、コピーは 1 つにまとめた -->
+                <MenuItem Header="コピー">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="パスをコピー" CommandParameter="{Binding}"
+                              Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71B;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <MenuItem Header="タイトルをコピー" CommandParameter="{Binding}"
+                              Command="{Binding PlacementTarget.Tag.CopyTitleCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="{Binding PlacementTarget.Tag.DeleteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="Delete" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <!-- 2026-11-22: 2 つ以上選んでいるときは、名前をまとめて変更（置換・連番） -->
+                <MenuItem Header="{Binding PlacementTarget.Tag.BulkRenameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="F2"
+                          Visibility="{Binding PlacementTarget.Tag.CanBulkRename, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.BulkRenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="名前の変更" InputGestureText="F2" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="ライブラリから解除（ファイルは残す）" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.ExcludeFromLibraryCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BB;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="保管フォルダーの作品は変更できません" IsEnabled="False"
+                          Visibility="{Binding Work.IsKept, Converter={StaticResource BoolToVisibility}}" />
             </ContextMenu>
 
             <!-- ビューア・マンガ・動画の右クリック（v0.72.0。2026-11-05 ユーザー希望「右クリックメニューをギャラリーのとこでも」）。
                  下の操作の帯（WorkActionBar）と同じ操作を、見ている作品（ActionWork）に行う。DataContext は ShellViewModel（開くときに渡す） -->
             <ContextMenu x:Key="ViewedWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened">
                 <MenuItem Header="{Binding ActionTargetText}" IsEnabled="False" />
+                <Separator />
+                <MenuItem Header="中身を表示（ビューアを閉じる）" Command="{Binding WorkActionCommand}" CommandParameter="contents"
+                          Visibility="{Binding ActionSingle.HasContents, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <MenuItem Header="ブラウザで開く" Command="{Binding WorkActionCommand}" CommandParameter="browser"
+                          Visibility="{Binding ActionSingle.IsBrowserWork, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
+                <MenuItem Header="既定のアプリで開く" Command="{Binding WorkActionCommand}" CommandParameter="external"
+                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="場所を開く" Command="{Binding WorkActionCommand}" CommandParameter="reveal"
+                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="{Binding ActionFavoriteText}" Command="{Binding WorkActionCommand}" CommandParameter="favorite">
                     <MenuItem.Icon>
@@ -294,6 +307,9 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="AI 生成の情報（プロンプト）" Command="{Binding WorkActionCommand}" CommandParameter="prompt"
+                          Visibility="{Binding CanShowActionAiPrompt, Converter={StaticResource BoolToVisibility}}" />
+                <Separator />
                 <MenuItem Header="年齢区分">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
@@ -306,6 +322,12 @@
                     <MenuItem Header="R15" IsChecked="{Binding ActionSingle.IsAgeR15, Mode=OneWay, FallbackValue=False}" Command="{Binding WorkActionCommand}" CommandParameter="age:r15" />
                     <MenuItem Header="R18" IsChecked="{Binding ActionSingle.IsAgeR18, Mode=OneWay, FallbackValue=False}" Command="{Binding WorkActionCommand}" CommandParameter="age:r18" />
                 </MenuItem>
+                <Separator />
+                <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
+                <MenuItem Header="作者を登録…" Command="{Binding RegisterAuthorCommand}"
+                          Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="新着の整理に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
+                          Visibility="{Binding ActionSingle.CanReturnToInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                 <!-- v0.79.0: 入れる先。2026-11-08: 閉じずに、先に次の作品を出してから裏で移す -->
                 <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}" ItemsSource="{Binding ActionDestinationMenu}"
                           Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}">
@@ -313,32 +335,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
-                <MenuItem Header="作者を登録…" Command="{Binding RegisterAuthorCommand}"
-                          Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" />
-                <MenuItem Header="新着の整理に戻す（確認済みを外す）" Command="{Binding WorkActionCommand}" CommandParameter="return"
-                          Visibility="{Binding ActionSingle.CanReturnToInbox, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                <MenuItem Header="AI 生成の情報（プロンプト）" Command="{Binding WorkActionCommand}" CommandParameter="prompt"
-                          Visibility="{Binding CanShowActionAiPrompt, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
-                <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename"
-                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="場所を開く" Command="{Binding WorkActionCommand}" CommandParameter="reveal"
-                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="既定のアプリで開く" Command="{Binding WorkActionCommand}" CommandParameter="external"
-                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
-                <MenuItem Header="中身を表示（ビューアを閉じる）" Command="{Binding WorkActionCommand}" CommandParameter="contents"
-                          Visibility="{Binding ActionSingle.HasContents, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
-                <MenuItem Header="ブラウザで開く" Command="{Binding WorkActionCommand}" CommandParameter="browser"
-                          Visibility="{Binding ActionSingle.IsBrowserWork, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                 <MenuItem Header="パスをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path"
                           Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="タイトルをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-title"
@@ -347,6 +344,12 @@
                 <MenuItem Header="ごみ箱へ" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename"
+                          Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <MenuItem Header="ライブラリから解除（ファイルは残す）" Command="{Binding WorkActionCommand}" CommandParameter="exclude" />
@@ -386,15 +389,15 @@
                 <MenuItem Header="名前のコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-name"
                           Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}" />
                 <Separator />
+                <MenuItem Header="ごみ箱へ" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename"
                           Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="ごみ箱へ" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
@@ -485,9 +488,9 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <Separator />
                 <!-- 2026-11-22 ユーザー希望「フォルダ別でもAI分析できるようにしてほしい」: ライブラリに入っているファイルなら、その作品に AI でタグを付ける。
                      ライブラリに入っていないファイルだけなら、押せない項目で付けられないことを知らせる -->
-                <Separator Visibility="{Binding PlacementTarget.Tag.ShowAiInDiskFileMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="{Binding PlacementTarget.Tag.TagWithAiMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
                           Visibility="{Binding PlacementTarget.Tag.CanTagWithAiMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.TagWithAiCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -521,6 +524,11 @@
                 </MenuItem>
                 <MenuItem Header="名前のコピー" CommandParameter="copy-name" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 <Separator />
+                <MenuItem Header="ごみ箱へ" InputGestureText="Delete" CommandParameter="delete" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <!-- 2026-11-22: 2 つ以上選んでいるときは、名前をまとめて変更（置換・連番） -->
                 <MenuItem Header="{Binding PlacementTarget.Tag.BulkRenameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="F2"
                           Visibility="{Binding PlacementTarget.Tag.CanBulkRename, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
@@ -532,11 +540,6 @@
                 <MenuItem Header="名前の変更…" InputGestureText="F2" CommandParameter="rename" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="ごみ箱へ" InputGestureText="Delete" CommandParameter="delete" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <Separator />
@@ -568,6 +571,13 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="エクスプローラーで開く" CommandParameter="reveal"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanReveal, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <Separator />
                 <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                           Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -595,6 +605,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <Separator />
                 <MenuItem Header="年齢区分">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D7;" />
@@ -688,17 +699,28 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8DE;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <Separator Visibility="{Binding PlacementTarget.Tag.CardHasOwnActions, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
-                <!-- それぞれだけの操作 -->
-                <!-- 2026-11-24 ユーザー指摘「フォルダー画面でサイドバー右クリックでフォルダ追加とかできない」「フォルダー上で Ctrl+X や C、V がきかない」:
-                     フォルダー画面のフォルダー（一覧のカード・左のツリーの行）は、エクスプローラーと同じく新しいフォルダー・切り取り・コピー・そのフォルダーへの貼り付け -->
-                <MenuItem Header="新しいフォルダー…" CommandParameter="new-folder"
-                          Visibility="{Binding PlacementTarget.Tag.CardIsDiskFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                <MenuItem Header="この作者を再走査" CommandParameter="rescan"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsAuthor, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="タグの統合…" CommandParameter="merge"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEA3C;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="別名を外す" CommandParameter="aliases"
+                          Visibility="{Binding PlacementTarget.Tag.CardHasTagAliases, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
                 <MenuItem Header="切り取り" InputGestureText="Ctrl+X" CommandParameter="cut"
                           Visibility="{Binding PlacementTarget.Tag.CardCanCopyFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -720,54 +742,15 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE77F;" />
                     </MenuItem.Icon>
                 </MenuItem>
-                <MenuItem Header="エクスプローラーで開く" CommandParameter="reveal"
-                          Visibility="{Binding PlacementTarget.Tag.CardCanReveal, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                <Separator />
+                <!-- それぞれだけの操作 -->
+                <!-- 2026-11-24 ユーザー指摘「フォルダー画面でサイドバー右クリックでフォルダ追加とかできない」「フォルダー上で Ctrl+X や C、V がきかない」:
+                     フォルダー画面のフォルダー（一覧のカード・左のツリーの行）は、エクスプローラーと同じく新しいフォルダー・切り取り・コピー・そのフォルダーへの貼り付け -->
+                <MenuItem Header="新しいフォルダー…" CommandParameter="new-folder"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsDiskFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="この作者を再走査" CommandParameter="rescan"
-                          Visibility="{Binding PlacementTarget.Tag.CardIsAuthor, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="タグの名前の変更…" CommandParameter="rename"
-                          Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="タグの統合…" CommandParameter="merge"
-                          Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEA3C;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="別名を外す" CommandParameter="aliases"
-                          Visibility="{Binding PlacementTarget.Tag.CardHasTagAliases, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE894;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="タグを削除（作品とファイルはそのまま）" CommandParameter="delete"
-                          Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <!-- 2026-11-13 ユーザー希望「フォルダの名前を変えれるようにしたい」: 中の作品のタグ・お気に入りなどは引き継ぐ -->
-                <MenuItem Header="名前の変更…" CommandParameter="rename-folder"
-                          Visibility="{Binding PlacementTarget.Tag.CardCanRenameFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
-                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
                     </MenuItem.Icon>
                 </MenuItem>
                 <!-- 確認なしでごみ箱へ（Ctrl+Z で戻せる）。フォルダー画面のフォルダーはフォルダーそのもの（2026-11-22 ユーザー希望「フォルダー画面でフォルダーを削除できるようにしてほしい」）、
@@ -779,6 +762,29 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="タグを削除（作品とファイルはそのまま）" CommandParameter="delete"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="タグの名前の変更…" CommandParameter="rename"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <!-- 2026-11-13 ユーザー希望「フォルダの名前を変えれるようにしたい」: 中の作品のタグ・お気に入りなどは引き継ぐ -->
+                <MenuItem Header="名前の変更…" CommandParameter="rename-folder"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanRenameFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
                 <!-- フォルダーの設定（§5.1。前はフォルダーのメニューにじかに並べていた）。中のフォルダー・作品が受け継ぐ。
                      設定は選んだフォルダーに付けるので、一覧のカードからだけ（2026-11-22: 左のツリーのフォルダーから開いたときは出さない） -->
                 <MenuItem Header="フォルダーの設定"
@@ -1317,48 +1323,13 @@
             <!-- 一覧の右クリックメニュー（エクスプローラーの「表示」「グループで表示」に相当） -->
             <!-- 画面の背景の右クリック。どの画面でも同じメニューにし、その画面で使えない項目だけ隠す
                  （2026-11-13 ユーザー希望「背景への右クリックメニューも同じにしてほしい」。前は作者別・タグ別は別のメニュー CardsMenu だった）。
-                 表示はカードの並ぶ画面だけ、詳細（リスト）・並べ替え・グループは作品の一覧だけ（ShellViewModel.BackgroundMenu） -->
+                 表示はカードの並ぶ画面だけ、詳細（リスト）・並べ替え・グループは作品の一覧だけ（ShellViewModel.BackgroundMenu）。
+                 2026-11-27 ユーザー希望「右クリックメニューの並びはエクスプローラーとほぼ同じにして」: エクスプローラーの背景の右クリックと同じく
+                 表示・並べ替え・グループで表示・最新の情報に更新（再走査）→ 貼り付け・元に戻す → 新しいフォルダー の順。詳細ペインは「表示」の中 -->
             <ContextMenu x:Key="GalleryMenu" Style="{StaticResource DarkContextMenu}">
-                <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
-                <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
-                          Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <Separator Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}" />
-                <!-- 2026-11-22: 貼り付け（Ctrl+V。エクスプローラーから落としたときと同じ先）・新しいフォルダー（フォルダー画面だけ） -->
-                <MenuItem Header="貼り付け" InputGestureText="Ctrl+V" Command="{Binding PasteFromClipboardCommand}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE77F;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <MenuItem Header="新しいフォルダー…" InputGestureText="Ctrl+Shift+N" Command="{Binding NewFolderCommand}"
-                          Visibility="{Binding CanCreateFolder, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
-                    </MenuItem.Icon>
-                </MenuItem>
-                <Separator />
-                <!-- 2026-11-24 ユーザー希望「メディア別でわけるか作者別で分けるかフォルダ別で分けるか選べるようにして。（上の menu、右メニューから）」:
-                     新着の整理のまとめ方（上の帯の切り替えと同じ。並べ替えのボタンのメニューにも出る） -->
-                <MenuItem Header="まとめ方" Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="メディア別" IsCheckable="True" IsChecked="{Binding IsInboxByMedia, Mode=OneWay}" Command="{Binding SetInboxGroupingCommand}" CommandParameter="media" />
-                    <MenuItem Header="作者別" IsCheckable="True" IsChecked="{Binding IsInboxByAuthor, Mode=OneWay}" Command="{Binding SetInboxGroupingCommand}" CommandParameter="author" />
-                    <MenuItem Header="フォルダー別" IsCheckable="True" IsChecked="{Binding IsInboxByFolder, Mode=OneWay}" Command="{Binding SetInboxGroupingCommand}" CommandParameter="folder" />
-                </MenuItem>
                 <!-- v0.64.0 このメディアだけの表示。v0.65.0: メディアを開いているときは、変えるとそのメディアに覚える -->
-                <MenuItem Header="{Binding MediaViewNote}" IsEnabled="False"
-                          Visibility="{Binding UsesMediaView, Converter={StaticResource BoolToVisibility}}" />
-                <!-- 2026-11-22: 詳細ペイン（選んだ作品の情報を右に出したまま） -->
-                <MenuItem Header="詳細ペイン" InputGestureText="Alt+Shift+P" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A0;" />
-                    </MenuItem.Icon>
-                </MenuItem>
+                <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False"
+                          Visibility="{Binding HasViewScopeNote, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="表示" Visibility="{Binding BackgroundHasSizes, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" />
@@ -1373,6 +1344,12 @@
                     <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}"
                               Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}"
                               IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
+                    <Separator />
+                    <MenuItem Header="詳細ペイン" InputGestureText="Alt+Shift+P" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A0;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
                 </MenuItem>
                 <!-- 並べ替え（§5.3）。グループで表示しているときは、グループ内の順になる -->
                 <MenuItem Header="並べ替え" Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}">
@@ -1428,7 +1405,16 @@
                     <MenuItem Header="すべての見出しを畳む" Command="{Binding CollapseAllGroupsCommand}"
                               Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
                 </MenuItem>
-                <Separator Visibility="{Binding BackgroundHasSizes, Converter={StaticResource BoolToVisibility}}" />
+                <!-- 2026-11-24 ユーザー希望「メディア別でわけるか作者別で分けるかフォルダ別で分けるか選べるようにして。（上の menu、右メニューから）」:
+                     新着の整理のまとめ方（上の帯の切り替えと同じ。並べ替えのボタンのメニューにも出る） -->
+                <MenuItem Header="まとめ方" Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="メディア別" IsCheckable="True" IsChecked="{Binding IsInboxByMedia, Mode=OneWay}" Command="{Binding SetInboxGroupingCommand}" CommandParameter="media" />
+                    <MenuItem Header="作者別" IsCheckable="True" IsChecked="{Binding IsInboxByAuthor, Mode=OneWay}" Command="{Binding SetInboxGroupingCommand}" CommandParameter="author" />
+                    <MenuItem Header="フォルダー別" IsCheckable="True" IsChecked="{Binding IsInboxByFolder, Mode=OneWay}" Command="{Binding SetInboxGroupingCommand}" CommandParameter="folder" />
+                </MenuItem>
                 <!-- v0.72.0: 見出しの「再走査」「フォルダーを追加」のボタンはなくした（2026-11-05 ユーザー希望）。走査し直すのはここと設定の「すべて再走査」。フォルダーは設定のメディアの歯車から足す -->
                 <!-- 2026-11-11 ユーザー希望「現在開いている画面に表示されてるメディアを対象に」: 今の画面の範囲だけ走査し直す -->
                 <MenuItem Header="再走査" Command="{Binding RescanMediaCommand}" ToolTip="{Binding RescanMediaToolTip}"
@@ -1437,10 +1423,99 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <Separator />
+                <!-- 2026-11-22: 貼り付け（Ctrl+V。エクスプローラーから落としたときと同じ先）・新しいフォルダー（フォルダー画面だけ） -->
+                <MenuItem Header="貼り付け" InputGestureText="Ctrl+V" Command="{Binding PasteFromClipboardCommand}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE77F;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
+                <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
+                          Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator Visibility="{Binding CanCreateFolder, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="新しいフォルダー…" InputGestureText="Ctrl+Shift+N" Command="{Binding NewFolderCommand}"
+                          Visibility="{Binding CanCreateFolder, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <Separator />
                 <!-- v1.7.0: 受信箱の帯から移した（「ごみ箱へ」と同じ絵のボタンが並んでいて紛らわしかった） -->
                 <MenuItem Header="ごみ箱を開く" Command="{Binding OpenRecycleBinCommand}" ToolTip="エクスプローラーのごみ箱を開く（完全に消すときはごみ箱で行う）">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+
+            <!-- 2026-11-27 ユーザー希望「ギャラリー右上のmenuを変えて。並び替えとグループ化と表示で分けて（プルダウンメニューを）」:
+                 右上のボタンを「並べ替え」「グループ」「表示」の 3 つに分け、それぞれのメニュー（中身は右クリックの同じ名前の段と同じ）を出す。
+                 DataContext は ShellViewModel（ShellView.OnTopMenuClick が渡す） -->
+            <ContextMenu x:Key="SortMenu" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False"
+                          Visibility="{Binding HasViewScopeNote, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="名前" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Name}"
+                          IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Name}}" />
+                <MenuItem Header="日付（投稿日・発行日）" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Date}"
+                          IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Date}}" />
+                <MenuItem Header="追加日" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Added}"
+                          IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Added}}" />
+                <MenuItem Header="更新日" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Modified}"
+                          IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Modified}}" />
+                <MenuItem Header="容量" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Size}"
+                          IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Size}}" />
+                <MenuItem Header="種類" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Kind}"
+                          IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Kind}}" />
+                <MenuItem Header="評価" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Rating}"
+                          IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Rating}}" />
+                <Separator />
+                <MenuItem Header="昇順" Command="{Binding SortAscendingCommand}" IsChecked="{Binding IsSortAscending, Mode=OneWay}" />
+                <MenuItem Header="降順" Command="{Binding SortDescendingOrderCommand}" IsChecked="{Binding SortDescending, Mode=OneWay}" />
+            </ContextMenu>
+            <ContextMenu x:Key="GroupingMenu" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False"
+                          Visibility="{Binding HasViewScopeNote, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="なし（グループに分けない）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.None}"
+                          IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.None}}" />
+                <MenuItem Header="フォルダーの階層（エクスプローラーのように入る）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Tree}"
+                          IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Tree}}" />
+                <Separator />
+                <MenuItem Header="日時（年ごと）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Year}"
+                          ToolTip="作品の日付（投稿日・発行日・撮影日）、なければファイルの更新日で分けます。並べ替えが追加日・更新日ならその日時で分けます"
+                          IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Year}}" />
+                <MenuItem Header="日時（月ごと）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Month}"
+                          ToolTip="作品の日付（投稿日・発行日・撮影日）、なければファイルの更新日で分けます。並べ替えが追加日・更新日ならその日時で分けます"
+                          IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Month}}" />
+                <MenuItem Header="日時（日ごと）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Day}"
+                          ToolTip="作品の日付（投稿日・発行日・撮影日）、なければファイルの更新日で分けます。並べ替えが追加日・更新日ならその日時で分けます"
+                          IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Day}}" />
+                <MenuItem Header="年齢区分" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Age}"
+                          ToolTip="カードの札と同じ区分（手で決めた区分 → AI → フォルダーの既定）で、一般・R15・R18・未分類に分けます"
+                          IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.Age}}" />
+                <Separator Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="すべての見出しを開く" Command="{Binding ExpandAllGroupsCommand}"
+                          Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="すべての見出しを畳む" Command="{Binding CollapseAllGroupsCommand}"
+                          Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
+            </ContextMenu>
+            <ContextMenu x:Key="ViewMenu" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="大アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Large}"
+                          IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Large}" />
+                <MenuItem Header="中アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Medium}"
+                          IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Medium}" />
+                <MenuItem Header="小アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}"
+                          IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Small}" />
+                <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}"
+                          IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
+                <Separator />
+                <MenuItem Header="詳細ペイン" InputGestureText="Alt+Shift+P" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A0;" />
                     </MenuItem.Icon>
                 </MenuItem>
             </ContextMenu>
@@ -1650,9 +1725,7 @@
                             <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
                                 <Setter Property="Width" Value="0" />
                             </DataTrigger>
-                            <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
-                                <Setter Property="Width" Value="0" />
-                            </DataTrigger>
+                            <!-- 2026-11-27 ユーザー希望「タブを作ったらそのタブにはサイドバーが出るようにして」: 分けた窓にもサイドバーを出す -->
                             <!-- 2026-11-22: ギャラリーと並べている間は、サイドバー（ビューアのメディアの一覧。左のギャラリーと同じ作品）を出さず、画面を半分ずつにする -->
                             <DataTrigger Binding="{Binding IsSplitShown}" Value="True">
                                 <Setter Property="Width" Value="0" />
@@ -1702,10 +1775,6 @@
                             <Setter Property="Margin" Value="0,16,0,0" />
                             <Setter Property="Content" Value="&#xE76C;" />
                         </DataTrigger>
-                        <!-- 2026-11-18 ユーザー指定「分離したタブにはサイドバーは表示しない」: タブを分けた窓ではつまみも出さない -->
-                        <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
                         <!-- 2026-11-22: ギャラリーと並べている間はサイドバーを出さないので、つまみも出さない -->
                         <DataTrigger Binding="{Binding IsSplitShown}" Value="True">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -1723,10 +1792,6 @@
                 <Style TargetType="Border">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                        <!-- 2026-11-18 ユーザー指定「分離したタブにはサイドバーは表示しない」 -->
-                        <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
                             <Setter Property="Visibility" Value="Collapsed" />
                         </DataTrigger>
                         <!-- 2026-11-22: ギャラリーと並べている間は出さない（左のギャラリーが一覧の代わり） -->
@@ -1777,7 +1842,16 @@
                 <!-- ルートの一覧は v0.57.0 から設定の「ルート」だけに出す（サイドバーの項目が隠れるため。2026-11-04 ユーザー指定） -->
 
                 <Grid>
-                <ListBox ItemsSource="{Binding NavView}" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}" SelectedItem="{Binding SidebarNav}"
+                <!-- 2026-11-27 ユーザー希望「フォルダはサイドバーの下の方に移動してみて。つまり、サイドバーを一つにする。サイドバーの真ん中あたりで分割線」:
+                     上に項目の一覧、区切り線（ドラッグで高さを変えられる）の下にツリー。ふだんはフォルダーのツリー（押すとフォルダーの画面で開く）、
+                     タグ別・作者別ではそのツリー（メディア別もフォルダーのツリー。ユーザー回答「いつもフォルダーのツリー」） -->
+                <Grid x:Name="SidebarSplit" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="3*" MinHeight="100" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="2*" MinHeight="80" />
+                </Grid.RowDefinitions>
+                <ListBox Grid.Row="0" ItemsSource="{Binding NavView}" SelectedItem="{Binding SidebarNav}"
                          views:SelectOnPress.IsEnabled="True"
                          BorderThickness="0" Background="Transparent"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -1817,6 +1891,26 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                <GridSplitter x:Name="SidebarSplitter" Grid.Row="1" Height="11" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"
+                              Cursor="SizeNS" Focusable="False" ResizeBehavior="PreviousAndNext" ToolTip="ドラッグで高さを変えます">
+                    <GridSplitter.Template>
+                        <ControlTemplate TargetType="GridSplitter">
+                            <Border Background="Transparent">
+                                <Border Height="1" Margin="4,0" Background="{StaticResource Surface2Brush}" VerticalAlignment="Center" />
+                            </Border>
+                        </ControlTemplate>
+                    </GridSplitter.Template>
+                </GridSplitter>
+                <Grid Grid.Row="2">
+                    <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー"
+                              AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop"
+                              Visibility="{Binding SidebarShowsDiskTree, Converter={StaticResource BoolToVisibility}}" />
+                    <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり"
+                              Visibility="{Binding SidebarShowsAuthorTree, Converter={StaticResource BoolToVisibility}}" />
+                    <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり"
+                              Visibility="{Binding SidebarShowsTagTree, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
+                </Grid>
                 <!-- ビューアだけのとき: サイドバーにメディアの一覧（表示中の一覧でアプリ内で開ける作品）を出す。選ぶとその作品に移る -->
                 <DockPanel Visibility="{Binding IsMediaListVisible, Converter={StaticResource BoolToVisibility}}">
                     <!-- 2026-11-08 ユーザー希望「ビュワーの一覧からも操作したい（一括操作とかも）」: 左の丸・Ctrl・Shift で選び、下の帯・右クリックで選んだ作品に操作する。
@@ -2075,12 +2169,29 @@
                                     Command="{Binding ShowListCommand}" Tag="{Binding IsListView}" />
                         </StackPanel>
                     </Border>
-                    <!-- v0.60.0: 並べ替え・大きさ・グループを右クリックしなくても変えられるように（一覧の右クリックと同じメニューを出す） -->
-                    <Button x:Name="ViewMenuButton" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Click="OnViewMenuClick"
-                            ToolTip="並べ替え・大きさ・グループ" AutomationProperties.Name="並べ替えと表示">
+                    <!-- v0.60.0: 並べ替え・大きさ・グループを右クリックしなくても変えられるように。
+                         2026-11-27 ユーザー希望「並び替えとグループ化と表示で分けて（プルダウンメニューを）」: 3 つのボタンに分け、押すとそれぞれのメニュー（Tag のメニュー） -->
+                    <Button x:Name="SortMenuButton" Style="{StaticResource GhostButton}" Margin="10,0,0,0" Click="OnTopMenuClick" Tag="SortMenu"
+                            ToolTip="並べ替え" AutomationProperties.Name="並べ替え">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" VerticalAlignment="Center" />
                             <TextBlock Margin="8,0,0,0" Text="{Binding SortLabel}" />
+                            <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="10" Text="&#xE70D;" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="GroupMenuButton" Style="{StaticResource GhostButton}" Margin="6,0,0,0" Click="OnTopMenuClick" Tag="GroupingMenu"
+                            ToolTip="グループで表示" AutomationProperties.Name="グループで表示">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" VerticalAlignment="Center" />
+                            <TextBlock Margin="8,0,0,0" Text="{Binding GroupByLabel}" />
+                            <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="10" Text="&#xE70D;" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="ViewMenuButton" Style="{StaticResource GhostButton}" Margin="6,0,0,0" Click="OnTopMenuClick" Tag="ViewMenu"
+                            ToolTip="表示（アイコンの大きさ・詳細・詳細ペイン）" AutomationProperties.Name="表示">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE890;" VerticalAlignment="Center" />
+                            <TextBlock Margin="8,0,0,0" Text="{Binding ViewModeLabel}" />
                             <TextBlock Margin="6,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="10" Text="&#xE70D;" VerticalAlignment="Center" />
                         </StackPanel>
                     </Button>
@@ -2549,29 +2660,8 @@
             <!-- 選んだ項目の画面（一覧・設定・準備中）。どの項目を選んでもすぐ切り替える -->
             <Grid>
             <DockPanel>
-            <!-- 2026-11-13 ユーザー希望「フォルダ画面でも新着の整理みたいなフォルダの画面を出したい」: フォルダー画面の左に、登録したフォルダーと PC のドライブのツリー。
-                 開くと中のフォルダーを読み、行を選ぶとそのフォルダーを開く -->
-            <Border x:Name="DiskTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
-                    Visibility="{Binding ShowDiskTree, Converter={StaticResource BoolToVisibility}}">
-                <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー"
-                          AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop" />
-            </Border>
-            <!-- 2026-11-13 ユーザー希望「メディア別もサイドバー出すようにしよう」: メディア別の左に、隠していないメディアのツリー。選ぶとそのメディアのカードに入る -->
-            <Border x:Name="MediaTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
-                    Visibility="{Binding ShowMediaTree, Converter={StaticResource BoolToVisibility}}">
-                <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding MediaTree}" views:ScrollMemory.Key="media" AutomationProperties.Name="メディアのツリー" />
-            </Border>
-            <!-- 2026-11-13 ユーザー希望「作者別も似たようなUIに揃えられる？」: 作者の画面でも、作者別と同じ左のツリー -->
-            <Border x:Name="AuthorViewTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
-                    Visibility="{Binding ShowAuthorTreeInView, Converter={StaticResource BoolToVisibility}}">
-                <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり" />
-            </Border>
-            <!-- 2026-11-13 ユーザー希望「タグ画面ではタグを推すとサイドバーのタグが消えるので残して」: タグの作品の画面でも、タグ別と同じ左のツリー（今のタグを選んだ状態） -->
-            <Border x:Name="TagViewTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
-                    Visibility="{Binding ShowTagTreeInView, Converter={StaticResource BoolToVisibility}}">
-                <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり" />
-            </Border>
             <!-- （2026-11-12 ユーザー希望）: 新着の整理の左に入れる先のツリー。作品をドラッグしてフォルダーに落とすと、そこへ移す -->
+            <!-- 2026-11-27: フォルダー・メディア別・作者・タグのツリーは、画面の左ではなくサイドバーの下の段に出す -->
             <Border x:Name="FolderTreePane" DockPanel.Dock="Left" Width="260" Margin="32,0,0,16" CornerRadius="16" Padding="8,10"
                     Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                     Visibility="{Binding ShowFolderTree, Converter={StaticResource BoolToVisibility}}">
@@ -3492,9 +3582,6 @@
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">
                 <!-- 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」:
                      左に付け方ごとのフォルダー（すべて・AI タグ・自分で付けたタグ・フォルダータグ）。フォルダーを選ぶと右にそのタグを並べ、開くとタグの名前が並ぶ（押すとそのタグの作品） -->
-                <Border x:Name="TagTreePane" Style="{StaticResource SideTreePane}" Margin="0,0,32,0">
-                    <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり" />
-                </Border>
                 <Grid>
                     <TextBlock Text="まだタグはありません。作品を右クリック →「タグを編集…」で付けられます。" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0">
                         <TextBlock.Style>
@@ -3619,9 +3706,6 @@
                  ダブルクリックで作者の画面（メディアのフォルダーのカード → 作品） -->
             <DockPanel Margin="32,0,32,16" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">
                 <!-- 2026-11-13 ユーザー希望「作者別も似たようなUIに揃えられる？」: タグ別と同じく、左にメディアごとのまとまり（選ぶとそのメディアの作者だけ。開くと作者の名前） -->
-                <Border x:Name="AuthorTreePane" Style="{StaticResource SideTreePane}" Margin="0,0,32,0">
-                    <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり" />
-                </Border>
                 <Grid>
                     <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
                                Text="まだ作者のフォルダーはありません。フォルダー画面などで、作者のフォルダーの名前を「作者^名前」に変えてください。">

@@ -16,6 +16,7 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Views.MenuSeparators.Register(); // 2026-11-27: 右クリックメニューの余った区切りを、開くたびに隠す
 
         if (!SnapshotOptions.TryParse(e.Args, out var options, out var error))
         {

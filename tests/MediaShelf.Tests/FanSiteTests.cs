@@ -244,7 +244,8 @@ public sealed class FanSiteTests : IDisposable
         Assert.False(shell.ShowDetailList);
         Assert.NotNull(shell.ListItems);
         var rows = shell.Works.OrderBy(r => r.Title, StringComparer.Ordinal).ToList();
-        Assert.Equal(["架空の冬の投稿", "架空の夏の投稿", "架空の新しい投稿", "架空の秋の投稿"], rows.Select(r => r.Title).Order(StringComparer.Ordinal));
+        // 2026-11-27: 作者のフォルダーの中で分けたので、そのフォルダーの投稿だけ（「別の架空の作家」の冬の投稿は出さない）
+        Assert.Equal(["架空の夏の投稿", "架空の新しい投稿", "架空の秋の投稿"], rows.Select(r => r.Title).Order(StringComparer.Ordinal));
         Assert.All(rows, r => Assert.EndsWith("年", r.GroupLabel)); // 投稿の日付の年ごと
 
         await shell.WhenPostFilesLoaded();
@@ -254,9 +255,11 @@ public sealed class FanSiteTests : IDisposable
         Assert.StartsWith("2024/08/11 · 4 ファイル", summer.PostInfoText);
         Assert.Contains("2024-08-11_架空の夏の投稿_3.mp4", summer.PostFileChips);
 
-        // 変えた表示はファンサイトに覚え、次も同じ
+        // 変えた表示はその作者のフォルダーに覚え、次も同じ（2026-11-27 から。ファンサイトのいちばん上はフォルダーの階層のまま）
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別");
         shell.SelectedNav = shell.NavItems.Single(n => n.Media?.Id == fan.Id);
+        Assert.Equal(GroupBy.Tree, shell.GroupBy);
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(g => g.Label == "架空の作家"));
         Assert.Equal(GroupBy.Year, shell.GroupBy);
 
         // 対象から外すと、自動で付けた形式も外す

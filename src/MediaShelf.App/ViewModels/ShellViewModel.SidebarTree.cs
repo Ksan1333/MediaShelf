@@ -1,0 +1,31 @@
+namespace MediaShelf.App.ViewModels;
+
+// ---- サイドバーの下の段のツリー（2026-11-27 ユーザー希望「フォルダはサイドバーの下の方に移動してみて。つまり、サイドバーを一つにする。
+//      サイドバーの真ん中あたりで分割線」。ユーザー回答「いつもフォルダーのツリー」）----
+// 前は画面の左にもう 1 つの欄（フォルダー・メディア別・作者・タグのツリー）を出していた。今はサイドバーの区切り線の下に出す。
+// ふだんはフォルダーのツリー（登録したフォルダーと PC。押すとフォルダーの画面で開く）。タグ別・タグの作品の画面はタグのツリー、
+// 作者別・作者の画面は作者のツリー（メディア別もフォルダーのツリー）。
+public sealed partial class ShellViewModel
+{
+    public bool SidebarShowsTagTree => IsTagsPage || IsTagView;
+
+    public bool SidebarShowsAuthorTree => !SidebarShowsTagTree && (IsAuthorCardsPage || ShowAuthorTreeInView);
+
+    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree;
+
+    private void RaiseSidebarTree()
+    {
+        OnPropertyChanged(nameof(SidebarShowsTagTree));
+        OnPropertyChanged(nameof(SidebarShowsAuthorTree));
+        OnPropertyChanged(nameof(SidebarShowsDiskTree));
+    }
+
+    /// <summary>フォルダーのツリーの行を押した: フォルダーの画面でなければ、フォルダーの画面に移ってから開く。</summary>
+    private void OpenDiskNodeFromSidebar(FolderLocation location)
+    {
+        if (!IsFolderMode && _nav.FirstOrDefault(n => n.IsFolderBrowser) is { } folders)
+            SelectedNav = folders;
+        if (IsFolderMode)
+            NavigateTo(location);
+    }
+}

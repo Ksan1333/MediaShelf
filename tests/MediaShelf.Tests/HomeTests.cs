@@ -398,7 +398,7 @@ public sealed class HomeTests : IDisposable
     public void Sidebar_NoLongerListsRoots()
     {
         var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
-        var sidebar = xaml[..xaml.IndexOf("<ListBox ItemsSource=\"{Binding NavView}\"", StringComparison.Ordinal)];
+        var sidebar = xaml[..xaml.IndexOf("ItemsSource=\"{Binding NavView}\"", StringComparison.Ordinal)];
 
         Assert.DoesNotContain("{Binding Roots}", sidebar);
         Assert.DoesNotContain("{Binding Roots}", xaml); // v0.62.0: 設定の「登録したフォルダー」もなくした（足したフォルダーは裏で登録する）

@@ -93,6 +93,7 @@ public sealed partial class ShellViewModel
         _cardSizes.Clear();
         foreach (var (key, size) in view.CardSizes ?? [])
             _cardSizes[key] = size;
+        LoadFolderViews(view);
     }
 
     /// <summary>
@@ -137,6 +138,7 @@ public sealed partial class ShellViewModel
         var id = item?.Media?.Id;
         var target = ViewOfMedia(item?.Media);
         _viewMediaId = id;
+        _scopeFolder = null; // 2026-11-27: 項目を移ったら、フォルダーだけの表示から出る
         _applyingView = true;
         try
         {
@@ -153,6 +155,7 @@ public sealed partial class ShellViewModel
         }
         OnPropertyChanged(nameof(UsesMediaView));
         OnPropertyChanged(nameof(MediaViewNote));
+        RaiseViewScope();
     }
 
     /// <summary>右クリックなどで変えた表示を、今のメディア（メディアでなければ共通の表示）に覚える。項目の切り替え中は覚えない。</summary>
@@ -161,6 +164,8 @@ public sealed partial class ShellViewModel
         if (_applyingView)
             return;
         _cardSizes[SizeKey(ViewNav)] = CardSize; // 大きさは画面ごと（共通の表示の大きさは、まだ変えていない画面の既定として残す）
+        if (RememberFolderView())
+            return; // 2026-11-27: フォルダーの中で変えた並べ替え・グループは、そのフォルダーだけに覚える
         if (_viewMediaId is { } id)
             _mediaViews[id] = CurrentView;
         else
