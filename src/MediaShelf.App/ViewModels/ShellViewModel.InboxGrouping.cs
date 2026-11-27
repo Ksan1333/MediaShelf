@@ -25,6 +25,9 @@ public sealed partial class ShellViewModel
 
     public bool IsInboxByFolder => _inboxGrouping == InboxGrouping.Folder;
 
+    /// <summary>右上のグループのボタンに出すまとめ方の名前（2026-11-27。切り替えはグループのメニューの先頭）。</summary>
+    public string InboxGroupingName => _inboxGrouping switch { InboxGrouping.Author => "作者別", InboxGrouping.Folder => "フォルダー別", _ => "メディア別" };
+
     /// <summary>新着の整理のまとめ方を変える（value は media / author / folder）。</summary>
     [RelayCommand]
     private void SetInboxGrouping(string? value)
@@ -41,6 +44,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsInboxByMedia));
         OnPropertyChanged(nameof(IsInboxByAuthor));
         OnPropertyChanged(nameof(IsInboxByFolder));
+        OnPropertyChanged(nameof(InboxGroupingName));
         SaveSettings();
         if (!IsInboxPage)
             return;

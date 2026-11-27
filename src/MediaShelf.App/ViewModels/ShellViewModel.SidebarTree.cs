@@ -24,8 +24,13 @@ public sealed partial class ShellViewModel
     /// </summary>
     public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsDuplicatesPage);
 
+    /// <summary>右上のボタン（カードとリスト・並べ替え・グループ・表示・再走査）を出す一覧の画面（2026-11-27 ユーザー希望「トップバーはすべての画面で共通にして」。回答「一覧の画面で同じ形」）。
+    /// タグ別・作者別では、使えないボタンは淡色。</summary>
+    public bool ShowListTopBar => IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsArtistsPage;
+
     private void RaiseSidebarTree()
     {
+        OnPropertyChanged(nameof(ShowListTopBar));
         OnPropertyChanged(nameof(ShowInnerTree));
         OnPropertyChanged(nameof(SidebarShowsTagTree));
         OnPropertyChanged(nameof(SidebarShowsAuthorTree));
