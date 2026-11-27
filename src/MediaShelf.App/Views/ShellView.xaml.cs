@@ -379,6 +379,8 @@ public partial class ShellView : UserControl
     {
         if (ArtistsHost.Content is null && EnsureCollect(shell)?.Artists is { } artists)
             ArtistsHost.Content = artists;
+        // 2026-11-27: 検索の段は画面の検索バーの場所、作者の一覧はサイドバーの下の段へ
+        (ArtistsHost.Content as MediaShelf.App.Collect.ArtistsPage)?.PlaceParts(ArtistsSearchHost, ArtistsSideHost);
     }
 
     /// <summary>設定の「集める」の節。引き継いだあと、初めて設定を開いたときに作る（引き継ぐ前は案内だけ）。</summary>

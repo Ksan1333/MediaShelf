@@ -207,7 +207,8 @@ public sealed class ArtistsTests : IDisposable
             return 0;
         });
         var pixels = StaRunner.Run(() => Pixels(path));
-        Assert.Contains(Area(pixels, 600, 625, 130, 95), p => (p & 0xFFFFFF) != (pixels[640 * 1440 + 1000] & 0xFFFFFF)); // 作品のサムネイル
+        // 2026-11-27 ユーザー希望「作者一覧をサイドバーに移してしまうとか」: 作者の一覧はサイドバーの下の段、検索の段は検索バーの場所へ移し、詳細は左へ 292・上へ 48 ずれた
+        Assert.Contains(Area(pixels, 308, 577, 130, 95), p => (p & 0xFFFFFF) != (pixels[640 * 1440 + 1000] & 0xFFFFFF)); // 作品のサムネイル
     }
 
     /// <summary>
@@ -387,11 +388,12 @@ public sealed class ArtistsTests : IDisposable
         var g = StaRunner.Run(() => Pixels(registered));
         // 2026-11-13: ほかの画面とそろえた（左の欄は x=264〜524・y=150 から。アカウントは札にして「全部保存」はメニューへ）
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が下がった（右上の「作者を登録」は検索バーの段の右端）
-        Assert.Contains(Area(g, 274, 330, 8, 40), IsAccent); // 選んだ作者の青い枠（一覧の 1 行目）
-        Assert.Contains(Area(g, 670, 360, 110, 25), IsAccent); // 「確認済みにする」（未確認の作者）
-        Assert.Contains(Area(g, 1300, 203, 100, 27), IsAccent); // 右上の「作者を登録」
+        // 2026-11-27 ユーザー希望「作者一覧をサイドバーに移してしまうとか」: 作者の一覧はサイドバーの下の段、検索の段は検索バーの場所へ移し、詳細は左へ 292・上へ 48 ずれた
+        Assert.Contains(Area(g, 18, 655, 200, 55), IsAccent); // 選んだ作者の青い枠（サイドバーの一覧の 1 行目）
+        Assert.Contains(Area(g, 372, 312, 110, 27), IsAccent); // 「確認済みにする」（未確認の作者）
+        Assert.Contains(Area(g, 1300, 107, 100, 27), IsAccent); // 右上の「作者を登録」
         var h = StaRunner.Run(() => Pixels(folderOnly));
-        Assert.Contains(Area(h, 667, 295, 100, 50), IsAccent); // 「作者に登録」
+        Assert.Contains(Area(h, 369, 247, 110, 50), IsAccent); // 「作者に登録」
     }
 
     private static IEnumerable<uint> Area(uint[] pixels, int x, int y, int width, int height) =>

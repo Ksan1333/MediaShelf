@@ -1438,6 +1438,21 @@
                     </Trigger>
                 </Style.Triggers>
             </Style>
+            <!-- 2026-11-27 ユーザー希望「パンくずリストのレイアウトが微妙に異なる矢印がないとか」: どのパンくずの帯も、左に 戻る・進む・上へ、右に 最新の状態にする（使えないときは淡色） -->
+            <DataTemplate x:Key="PageArrows">
+                <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="戻る (Alt+←)" Command="{Binding PageBackCommand}" IsEnabled="{Binding CanPageBack}"
+                            AutomationProperties.Name="戻る" ToolTipService.ShowOnDisabled="True" />
+                    <Button Style="{StaticResource NavButton}" Content="&#xE72A;" ToolTip="進む (Alt+→)" Command="{Binding PageForwardCommand}" IsEnabled="{Binding CanPageForward}"
+                            AutomationProperties.Name="進む" ToolTipService.ShowOnDisabled="True" />
+                    <Button Style="{StaticResource NavButton}" Content="&#xE74A;" ToolTip="上へ (Alt+↑)" Command="{Binding PageUpCommand}" IsEnabled="{Binding CanPageUp}"
+                            AutomationProperties.Name="上へ" ToolTipService.ShowOnDisabled="True" />
+                </StackPanel>
+            </DataTemplate>
+            <DataTemplate x:Key="PageReload">
+                <Button Style="{StaticResource NavButton}" Content="&#xE72C;" ToolTip="最新の状態にする (F5)" Command="{Binding PageReloadCommand}" IsEnabled="{Binding CanPageReload}"
+                        AutomationProperties.Name="最新の状態にする" ToolTipService.ShowOnDisabled="True" />
+            </DataTemplate>
             <Style x:Key="TopBarSegment" TargetType="Border">
                 <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
                 <Style.Triggers>
@@ -1844,6 +1859,8 @@
                     <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー"
                               AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop"
                               Visibility="{Binding SidebarShowsDiskTree, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」: 作者の画面（ArtistsPage）の作者の一覧 -->
+                    <ContentControl x:Name="ArtistsSideHost" Focusable="False" Visibility="{Binding SidebarShowsArtistList, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり"
                               Visibility="{Binding SidebarShowsAuthorTree, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり"
@@ -2313,51 +2330,71 @@
                 <!-- 2026-11-13: 作者別にもタグ別と同じ帯（作者別 › まとまり） -->
                 <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}">
-                    <StackPanel Orientation="Horizontal" MinHeight="30">
+                    <DockPanel MinHeight="30">
+                        <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
+                        <ContentControl DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageReload}" />
+                    <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="作者別" Command="{Binding SelectAuthorGroupCommand}" CommandParameter="{x:Static vm:ShellViewModel.AllAuthorsGroup}" />
                         <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                         <Button Style="{StaticResource CrumbButton}" Content="{Binding AuthorGroup}" Command="{Binding SelectAuthorGroupCommand}" CommandParameter="{Binding AuthorGroup}" />
                     </StackPanel>
+                    </DockPanel>
                 </Border>
                 <!-- 2026-11-13 ユーザー希望「フォルダとタグのUIが一致してないので一致させてほしい」: タグ別にもフォルダー画面のアドレスバーと同じ帯（タグ別 › まとまり） -->
                 <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
-                    <StackPanel Orientation="Horizontal" MinHeight="30">
+                    <DockPanel MinHeight="30">
+                        <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
+                        <ContentControl DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageReload}" />
+                    <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="タグ別" Command="{Binding SelectTagGroupCommand}" CommandParameter="{x:Static vm:ShellViewModel.AllTagsGroup}" />
                         <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                         <Button Style="{StaticResource CrumbButton}" Content="{Binding TagGroup}" Command="{Binding SelectTagGroupCommand}" CommandParameter="{Binding TagGroup}" />
                     </StackPanel>
+                    </DockPanel>
                 </Border>
                 <!-- 2026-11-14 ユーザー希望「バックアップと重複画面のUIをなおして」（ほかの画面とそろえる）: バックアップ・重複にも同じ帯 -->
                 <Border x:Name="BackupBar" Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}">
-                    <StackPanel Orientation="Horizontal" MinHeight="30">
+                    <DockPanel MinHeight="30">
+                        <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
+                        <ContentControl DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageReload}" />
+                    <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="バックアップ" Command="{Binding SelectBackupSectionCommand}"
                                 CommandParameter="{x:Static vm:ShellViewModel.BackupStatusSection}" />
                         <TextBlock x:Name="BackupCrumbSep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                         <Button x:Name="BackupCrumb" Style="{StaticResource CrumbButton}" Content="{Binding BackupSection}" Command="{Binding SelectBackupSectionCommand}"
                                 CommandParameter="{Binding BackupSection}" />
                     </StackPanel>
+                    </DockPanel>
                 </Border>
                 <Border x:Name="DuplicateBar" Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding IsDuplicatesPage, Converter={StaticResource BoolToVisibility}}">
-                    <StackPanel Orientation="Horizontal" MinHeight="30">
+                    <DockPanel MinHeight="30">
+                        <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
+                        <ContentControl DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageReload}" />
+                    <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="重複" Command="{Binding SetDuplicateKindCommand}" CommandParameter="すべて" />
                         <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                         <!-- 2026-11-20 重複画面の段階③: 左のツリーで選んだもの（種類か、フォルダーの組）。今いる場所なので押しても変わらない -->
                         <Button Style="{StaticResource CrumbButton}" Content="{Binding DuplicateCrumbText}" />
                     </StackPanel>
+                    </DockPanel>
                 </Border>
                 <!-- 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 設定にも同じ帯（設定 › 節） -->
                 <Border x:Name="SettingsBar" Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
-                    <StackPanel Orientation="Horizontal" MinHeight="30">
+                    <DockPanel MinHeight="30">
+                        <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
+                        <ContentControl DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageReload}" />
+                    <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="設定" Command="{Binding SelectSettingsSectionCommand}"
                                 CommandParameter="{Binding Source={x:Static vm:ShellViewModel.SettingsSections}, Path=[0]}" />
                         <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                         <Button Style="{StaticResource CrumbButton}" Content="{Binding SettingsSection}" Command="{Binding SelectSettingsSectionCommand}"
                                 CommandParameter="{Binding SettingsSection}" />
                     </StackPanel>
+                    </DockPanel>
                 </Border>
                 <!-- 絞り込みバー（§5.3）: お気に入り・年齢区分・タグ（含む／除く）。ボタンを押すと下にメニューを開く -->
                 <!-- v0.72.0: 検索欄も同じ行に並べる（一覧を上から始める） -->
@@ -2491,7 +2528,8 @@
 
                 <!-- フォルダー画面のアドレスバー（エクスプローラーと同じく 戻る・進む・上へ ＋ パンくず） -->
                 <!-- 受信箱の操作（§5.10。仮 UI）。v0.79.0: 選んだ作品を「入れる先」へすぐ移すか、ごみ箱へ移す（確認なし。一覧からすぐ外れる） -->
-                <Border x:Name="InboxBand" Grid.Row="3" Margin="0,12,0,0" CornerRadius="16" Background="{StaticResource SurfaceBrush}" Padding="10,8"
+                <!-- 2026-11-27 ユーザー希望「新着の整理のトップバーがごちゃついている。新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 題名のすぐ下にタブ（行 1）、その下にこの帯（行 2）。淡色の検索バーは出さない -->
+                <Border x:Name="InboxBand" Grid.Row="2" Margin="0,12,0,0" CornerRadius="16" Background="{StaticResource SurfaceBrush}" Padding="10,8"
                         Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
                     <!-- v0.81.0（2026-11-06 ユーザー回答）: 1 段目 = 操作と「入れる先を探す」、2 段目 = 入れる先（最近使った先 → メディアごとの「動画 ▾」）、
                          探しているときは 3 段目に探した先。説明はマウスを乗せると出す -->
@@ -2554,14 +2592,9 @@
                 <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel>
-                        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                            <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="戻る (Alt+←)" Command="{Binding GoBackCommand}" IsEnabled="{Binding CanGoBack}" />
-                            <Button Style="{StaticResource NavButton}" Content="&#xE72A;" ToolTip="進む (Alt+→)" Command="{Binding GoForwardCommand}" IsEnabled="{Binding CanGoForward}" />
-                            <Button Style="{StaticResource NavButton}" Content="&#xE74A;" ToolTip="上へ (Alt+↑)" Command="{Binding GoUpCommand}" IsEnabled="{Binding CanGoUp}" />
-                        </StackPanel>
-                        <!-- 2026-11-13: 開いているフォルダーをディスクから読み直す -->
-                        <Button DockPanel.Dock="Right" Style="{StaticResource NavButton}" Content="&#xE72C;" ToolTip="最新の状態にする (F5)" Command="{Binding ReloadFolderCommand}"
-                                AutomationProperties.Name="最新の状態にする" />
+                        <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
+                        <!-- 2026-11-13: 開いているフォルダーをディスクから読み直す（2026-11-27 からほかの帯と同じ部品） -->
+                        <ContentControl DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageReload}" />
                         <ItemsControl ItemsSource="{Binding Breadcrumbs}" Margin="6,0,0,0" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
@@ -2586,8 +2619,8 @@
                     </DockPanel>
                 </Border>
                 <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認）。件数つき。
-                     2026-11-27: 題名の下から検索バーの下（行 2）へ移した（題名・検索バーの位置をほかの画面と同じにする） -->
-                <ListBox x:Name="PageTabBox" Grid.Row="2" Margin="0,12,0,0" HorizontalAlignment="Left" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
+                     2026-11-27: いったん検索バーの下へ移したが、同日ユーザー希望「新着の整理のトップバーがごちゃついている」で題名のすぐ下（行 1）に戻した -->
+                <ListBox x:Name="PageTabBox" Grid.Row="1" Margin="0,12,0,0" HorizontalAlignment="Left" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
                          Visibility="{Binding HasPageTabs, Converter={StaticResource BoolToVisibility}}"
                          Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource UnderlineTab}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="画面の中のタブ">
@@ -2626,8 +2659,14 @@
                     </Button>
                 </StackPanel>
                 <!-- 2026-11-27 ユーザー希望「後全ての画面でパンくずリストを出して」: ほかのパンくずがない画面は、画面の名前のパンくず（メディア別 › 動画 など） -->
+                <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」: 作者の画面（ArtistsPage）の検索・並べ方・絞り込み・作者を登録の段を、検索バーの場所に -->
+                <ContentControl x:Name="ArtistsSearchHost" Grid.Row="1" Margin="0,12,0,0" Focusable="False"
+                                Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
                 <Border x:Name="PlainCrumbBar" Grid.Row="4" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding ShowPlainCrumb, Converter={StaticResource BoolToVisibility}}">
+                    <DockPanel MinHeight="30">
+                    <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
+                    <ContentControl DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageReload}" />
                     <ItemsControl ItemsSource="{Binding PlainCrumbs}" Margin="6,0,0,0" VerticalAlignment="Center" MinHeight="30">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -2654,12 +2693,14 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    </DockPanel>
                 </Border>
                 <!-- 「フォルダーにまとめる」でグループに入っているとき（v0.58.0）。フォルダー画面のアドレスバーと同じ場所 -->
                 <Border x:Name="GroupBar" Grid.Row="4" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
                         Visibility="{Binding ShowGroupBar, Converter={StaticResource BoolToVisibility}}">
-                    <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="{Binding GroupBackToolTip}" Command="{Binding CloseGroupCommand}" />
+                    <DockPanel MinHeight="30">
+                        <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" ToolTip="{Binding GroupBackToolTip}" />
+                        <ContentControl DockPanel.Dock="Right" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageReload}" />
                         <!-- 2026-11-14 ユーザー希望「パンくずリストの各地点をタップできるようにしてタップした地点に戻れるように」: 区切りごとのボタン（最後は今いるところ） -->
                         <ItemsControl ItemsSource="{Binding GroupCrumbs}" Margin="6,0,0,0" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel>
@@ -2687,7 +2728,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                    </StackPanel>
+                    </DockPanel>
                 </Border>
             </Grid>
 

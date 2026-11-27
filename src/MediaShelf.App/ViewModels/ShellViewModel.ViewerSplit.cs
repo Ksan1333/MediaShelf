@@ -74,6 +74,8 @@ public sealed partial class ShellViewModel
             OnPropertyChanged(nameof(CanSplitWithGallery));
         if (e.PropertyName is nameof(IsMediaListVisible) or nameof(IsViewerOnly) or nameof(SplitWithGallery))
             UpdateSplitShown();
+        if (AffectsPageArrows(e.PropertyName))
+            RaisePageArrows();
     }
 
     private void UpdateSplitShown()

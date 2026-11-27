@@ -139,7 +139,7 @@
         ほかの画面（タグ別・メディア別）と同じく、題名の下の段に検索欄と絞り込み、その下の左に幅 260 の欄（左右の余白 32）。人数は題名の横（ShellViewModel.ArtistsCountText）。
         前は左の欄（幅 330。ドラッグで変えられた）の中に題名・検索・並べ方があった。
     -->
-    <Grid Margin="32,0,32,16">
+    <Grid x:Name="PageGrid" Margin="32,0,32,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -151,7 +151,9 @@
         </Grid.ColumnDefinitions>
 
         <!-- ───── 上の段：検索・並べ方・絞り込み・登録 ───── -->
-        <DockPanel Grid.ColumnSpan="3" Margin="0,0,0,13">
+        <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」:
+             MediaShelf の画面に置くときは、この段を画面の検索バーの場所へ、左の一覧をサイドバーの下の段へ移す（PlaceParts） -->
+        <DockPanel x:Name="TopBar" Grid.ColumnSpan="3" Margin="0,0,0,13">
             <ui:Button DockPanel.Dock="Right" Margin="10,0,0,0" Appearance="Primary" Icon="{ui:SymbolIcon PersonAdd24}" Content="作者を登録" Padding="10,6" Click="OnAdd" VerticalAlignment="Center"
                        ToolTip="作者を登録する（名前・アカウントの URL）" AutomationProperties.Name="作者を登録"/>
         <WrapPanel>
@@ -207,7 +209,7 @@
         </DockPanel>
 
         <!-- ───── 左：作者の一覧（ほかの画面の左のツリーと同じ枠） ───── -->
-        <Border Grid.Row="1" CornerRadius="16" Padding="8,10" BorderThickness="1"
+        <Border x:Name="ListPane" Grid.Row="1" CornerRadius="16" Padding="8,10" BorderThickness="1"
                 Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}">
             <DockPanel>
                 <WrapPanel DockPanel.Dock="Top" Margin="4,0,0,4">

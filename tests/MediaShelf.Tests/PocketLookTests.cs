@@ -163,7 +163,8 @@ public sealed class PocketLookTests : IDisposable
         // カードの文字の欄（すべて: y=255〜300、要確認: y=290〜355）
         int Count(uint[] pixels, int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(264, 980).Count(x => Yellow(pixels[y * 1280 + x])));
         Assert.Equal(0, Count(all, 255, 300));
-        Assert.True(Count(review, 290, 355) > 50, "要確認の画面に理由が描かれていない");
+        // 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 新着の整理には淡色の検索バーを出さなくなり、帯は 46 上がった
+        Assert.True(Count(review, 270, 360) > 50, "要確認の画面に理由が描かれていない");
     }
 
     /// <summary>「ごみ箱へ」と同じ絵の「ごみ箱を開く」を帯に並べない（一覧の右クリックへ移した）。</summary>

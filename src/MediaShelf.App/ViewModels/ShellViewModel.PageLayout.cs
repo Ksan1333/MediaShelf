@@ -11,8 +11,9 @@ public sealed record PageCrumb(string Label, NavItem? Target, bool IsCurrent);
 // その画面で使えないボタン・検索は淡色（押せない）。パンくずは画面ごとの帯（フォルダーのアドレスバー・タグ別・設定など）がなければ、画面の名前のパンくず。
 public sealed partial class ShellViewModel
 {
-    /// <summary>検索バーを、その画面で使えない形（淡色）で出す（一覧・タグ別・作者別のほか）。</summary>
-    public bool ShowPlaceholderSearch => !ShowGalleryFilterBar && !IsTagsPage && !IsAuthorCardsPage;
+    /// <summary>検索バーを、その画面で使えない形（淡色）で出す（一覧・タグ別・作者別のほか）。
+    /// 新着の整理（タブのある画面）は出さない（2026-11-27 ユーザー希望「新着の整理のトップバーがごちゃついている。新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」）。</summary>
+    public bool ShowPlaceholderSearch => !ShowGalleryFilterBar && !IsTagsPage && !IsAuthorCardsPage && !IsArtistsPage && !HasPageTabs; // 作者の画面は自分の検索の段（ArtistsPage.PlaceParts）
 
     /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。</summary>
     public bool ShowPlainCrumb => !(IsTagsPage || IsAuthorCardsPage || IsBackupPage || IsDuplicatesPage || IsSettingsPage || IsFolderMode || ShowGroupBar);
@@ -45,5 +46,90 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(ShowPlaceholderSearch));
         OnPropertyChanged(nameof(ShowPlainCrumb));
         OnPropertyChanged(nameof(PlainCrumbs));
+        RaisePageArrows();
     }
+
+    // ---- パンくずの帯の矢印（2026-11-27 ユーザー希望「パンくずリストのレイアウトが微妙に異なる矢印がないとか」）----
+    // どの帯も、左に 戻る・進む・上へ、右に 最新の状態にする を同じ形で出す（使えないときは淡色）。
+    // 上へ（と、フォルダー画面のほかの 戻る）は、1 つ前の区切りを押したのと同じ。進む・最新の状態にするはフォルダー画面だけ。
+
+    /// <summary>上へ（1 つ前の区切りへ）行けるか。</summary>
+    public bool CanPageUp =>
+        ShowGroupBar ? true
+        : IsFolderMode ? CanGoUp
+        : IsTagsPage ? TagGroup != AllTagsGroup
+        : IsAuthorCardsPage ? AuthorGroup != AllAuthorsGroup
+        : IsBackupPage ? BackupSection != BackupStatusSection
+        : IsDuplicatesPage ? DuplicateCrumbText != AllDuplicatesKind
+        : IsSettingsPage ? SettingsSection != SettingsSections[0]
+        : PlainCrumbs.Count > 1;
+
+    /// <summary>戻れるか（フォルダー画面は履歴、ほかは上へと同じ）。</summary>
+    public bool CanPageBack => IsFolderMode && !ShowGroupBar ? CanGoBack : CanPageUp;
+
+    public bool CanPageForward => IsFolderMode && CanGoForward;
+
+    public bool CanPageReload => IsFolderMode;
+
+    private const string AllDuplicatesKind = "すべて";
+
+    [RelayCommand]
+    private void PageUp()
+    {
+        if (ShowGroupBar)
+            CloseGroup();
+        else if (IsFolderMode)
+            GoUp();
+        else if (IsTagsPage)
+            SelectTagGroup(AllTagsGroup);
+        else if (IsAuthorCardsPage)
+            SelectAuthorGroup(AllAuthorsGroup);
+        else if (IsBackupPage)
+            SelectBackupSection(BackupStatusSection);
+        else if (IsDuplicatesPage)
+            SetDuplicateKind(AllDuplicatesKind);
+        else if (IsSettingsPage)
+            SelectSettingsSection(SettingsSections[0]);
+        else if (PlainCrumbs is { Count: > 1 } crumbs)
+            GoToPageCrumb(crumbs[^2]);
+        RaisePageArrows();
+    }
+
+    [RelayCommand]
+    private void PageBack()
+    {
+        if (IsFolderMode && !ShowGroupBar)
+            GoBack();
+        else
+            PageUp();
+        RaisePageArrows();
+    }
+
+    [RelayCommand]
+    private void PageForward()
+    {
+        if (IsFolderMode)
+            GoForward();
+        RaisePageArrows();
+    }
+
+    [RelayCommand]
+    private void PageReload()
+    {
+        if (IsFolderMode)
+            ReloadFolder();
+    }
+
+    private void RaisePageArrows()
+    {
+        OnPropertyChanged(nameof(CanPageUp));
+        OnPropertyChanged(nameof(CanPageBack));
+        OnPropertyChanged(nameof(CanPageForward));
+        OnPropertyChanged(nameof(CanPageReload));
+    }
+
+    /// <summary>矢印の状態が変わりうる値（OnPropertyChanged から呼ぶ）。</summary>
+    private static bool AffectsPageArrows(string? name) => name is nameof(SelectedNav) or nameof(Breadcrumbs) or nameof(GroupCrumbs) or nameof(ShowGroupBar)
+        or nameof(TagGroup) or nameof(AuthorGroup) or nameof(BackupSection) or nameof(SettingsSection) or nameof(DuplicateCrumbText)
+        or nameof(Items) or nameof(IsInGroup) or nameof(CanGoBack) or nameof(CanGoForward) or nameof(CanGoUp);
 }

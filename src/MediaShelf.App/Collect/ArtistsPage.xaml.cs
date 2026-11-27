@@ -241,7 +241,8 @@ public partial class ArtistsPage : UserControl
         if (TmpList.SelectedItem is null)
             tmpSelected = null;
         loading = false;
-        TmpHeader.Text = $"未登録の作者（{ShellViewModel.CollectTmpFolder}）· {tmp.Count:N0}";
+        _tmpCount = tmp.Count;
+        UpdateTmpHeader();
         TmpArea.Visibility = tmp.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ApplyFilter(select);
     }
@@ -1151,4 +1152,66 @@ public partial class ArtistsPage : UserControl
             Reload();
         ClearFilterFor(name);
     }
+
+    /// <summary>
+    /// 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」:
+    /// 上の段（検索・並べ方・絞り込み・作者を登録）を MediaShelf の画面の検索バーの場所へ、左の作者の一覧をサイドバーの下の段へ移す。
+    /// この画面には選んだ作者の詳細だけが残る（一覧の列の幅は 0 にする）。何度呼んでもよい（別の窓へ移すときも）。
+    /// </summary>
+    public void PlaceParts(ContentControl searchHost, ContentControl listHost)
+    {
+        MoveInto(TopBar, searchHost);
+        TopBar.Margin = new Thickness(0);
+        MoveInto(ListPane, listHost);
+        ListPane.Background = Brushes.Transparent;
+        ListPane.BorderThickness = new Thickness(0);
+        ListPane.Padding = new Thickness(0);
+        PageGrid.ColumnDefinitions[0].Width = new GridLength(0);
+        PageGrid.ColumnDefinitions[1].Width = new GridLength(0);
+        NoSelection.Text = "サイドバーの一覧から作者を選んでください。";
+        // サイドバーは低いので、未登録の作者は見出しを押して開く（はじめは閉じる。開いても 2 行ぶん）
+        if (!_tmpFoldable)
+        {
+            _tmpFoldable = true;
+            TmpList.Visibility = Visibility.Collapsed;
+            TmpList.MaxHeight = 110;
+            TmpHeader.Cursor = Cursors.Hand;
+            TmpHeader.ToolTip = "押すと開く・閉じる";
+            TmpHeader.MouseLeftButtonUp += (_, _) =>
+            {
+                TmpList.Visibility = TmpList.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                UpdateTmpHeader();
+            };
+            UpdateTmpHeader();
+        }
+    }
+
+    private bool _tmpFoldable;
+    private int _tmpCount;
+
+    private void UpdateTmpHeader()
+    {
+        var mark = !_tmpFoldable ? "" : TmpList.Visibility == Visibility.Visible ? "▾ " : "▸ ";
+        TmpHeader.Text = $"{mark}未登録の作者（{ShellViewModel.CollectTmpFolder}）· {_tmpCount:N0}";
+    }
+
+    private static void MoveInto(FrameworkElement element, ContentControl host)
+    {
+        if (ReferenceEquals(host.Content, element))
+            return;
+        switch (element.Parent)
+        {
+            case Panel panel:
+                panel.Children.Remove(element);
+                break;
+            case ContentControl control:
+                control.Content = null;
+                break;
+            case Decorator decorator:
+                decorator.Child = null;
+                break;
+        }
+        host.Content = element;
+    }
 }
+
