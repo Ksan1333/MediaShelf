@@ -104,10 +104,11 @@ public sealed class SnapshotRendererTests : IDisposable
         });
         static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x0A84FF;
         var first = StaRunner.Run(() => Pixels(welcome));
-        Assert.Contains(Enumerable.Range(300, 50).SelectMany(y => Enumerable.Range(264, 200).Select(x => first[y * 1280 + x])), IsAccent); // 「引き継いで始める」
+        // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が下がった
+        Assert.Contains(Enumerable.Range(395, 50).SelectMany(y => Enumerable.Range(264, 200).Select(x => first[y * 1280 + x])), IsAccent); // 「引き継いで始める」
         var second = StaRunner.Run(() => Pixels(sites));
-        Assert.Contains(Enumerable.Range(110, 30).SelectMany(y => Enumerable.Range(248, 100).Select(x => second[y * 1280 + x])), IsAccent); // 選んだサイトのタブ
-        Assert.DoesNotContain(Enumerable.Range(300, 50).SelectMany(y => Enumerable.Range(264, 200).Select(x => second[y * 1280 + x])), IsAccent); // 案内はもう出ない
+        Assert.Contains(Enumerable.Range(205, 40).SelectMany(y => Enumerable.Range(260, 100).Select(x => second[y * 1280 + x])), IsAccent); // 選んだサイトのタブ
+        Assert.DoesNotContain(Enumerable.Range(395, 50).SelectMany(y => Enumerable.Range(264, 200).Select(x => second[y * 1280 + x])), IsAccent); // 案内はもう出ない
     }
 
     /// <summary>
@@ -120,8 +121,9 @@ public sealed class SnapshotRendererTests : IDisposable
         var path = Path.Combine(_tempDir, "collect-failed.png");
         StaRunner.Run(() => { SnapshotScenario.Run(new SnapshotOptions(path, 1280, 800, 1.0, Demo: true) { Page = "ダウンロード", SettingsTab = "失敗" }); return 0; });
         var pixels = StaRunner.Run(() => Pixels(path));
-        Assert.Equal(0x1C1C1Eu, pixels[145 * 1280 + 600] & 0xFFFFFF); // 失敗のタブ（選んでいる）
-        Assert.Equal(0x000000u, pixels[145 * 1280 + 440] & 0xFFFFFF); // 完了のタブ（選んでいない）
+        // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、タブが下がった
+        Assert.Equal(0x1C1C1Eu, pixels[230 * 1280 + 600] & 0xFFFFFF); // 失敗のタブ（選んでいる）
+        Assert.Equal(0x000000u, pixels[230 * 1280 + 440] & 0xFFFFFF); // 完了のタブ（選んでいない）
     }
 
     /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>
@@ -160,9 +162,10 @@ public sealed class SnapshotRendererTests : IDisposable
         // v0.81.0: 受信箱の帯は 2 段（操作と探す欄・入れる先。y=200〜280）になり、グループの帯はその下（y=295〜330）
         // v1.15.0: 新着の整理はメディアのカードに入ると、入れる先（下の段）がそのメディアだけになる。上の段（操作と探す欄）は同じ
         // 2026-11-13: 新着の整理には検索欄・絞り込みの段を出さなくなったので、帯は 47 上がった
-        Assert.Equal(0, Diff(148, 183));
-        Assert.True(Diff(189, 221) > 200, "入れる先がメディアで絞られていない");
-        Assert.True(Diff(248, 283) > 200, "グループの帯が新着の整理の帯の下に出ていない");
+        // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、帯は 55 下がった
+        Assert.Equal(0, Diff(203, 238));
+        Assert.True(Diff(244, 276) > 200, "入れる先がメディアで絞られていない");
+        Assert.True(Diff(303, 338) > 200, "グループの帯が新着の整理の帯の下に出ていない");
     }
 
     /// <summary>
@@ -185,11 +188,12 @@ public sealed class SnapshotRendererTests : IDisposable
         var (a, b) = StaRunner.Run(() => (Pixels(media), Pixels(view)));
         int Diff(int left, int right, int top, int bottom) =>
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
+        // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、目次はサイドバーのツリー（メディアの行 y=591〜617・表示の行 y=644〜670）に移し、パンくず（y=150〜188）は検索バーの下
         Assert.Equal(0, Diff(0, 230, 80, 560));
-        Assert.True(Diff(520, 1240, 150, 300) > 2000, "右の頭が「表示」の節に替わっていない");
-        Assert.True(Diff(290, 470, 158, 182) > 200, "目次のメディアの印が外れていない");
-        Assert.True(Diff(290, 470, 211, 235) > 200, "目次の表示に印が付いていない");
-        Assert.True(Diff(320, 420, 100, 128) > 50, "帯の節の名前が替わっていない");
+        Assert.True(Diff(520, 1240, 200, 350) > 2000, "右の頭が「表示」の節に替わっていない");
+        Assert.True(Diff(30, 220, 591, 617) > 200, "目次のメディアの印が外れていない");
+        Assert.True(Diff(30, 220, 644, 670) > 200, "目次の表示に印が付いていない");
+        Assert.True(Diff(320, 420, 158, 180) > 50, "帯の節の名前が替わっていない");
     }
 
     /// <summary>
@@ -211,9 +215,10 @@ public sealed class SnapshotRendererTests : IDisposable
         var (a, b) = StaRunner.Run(() => (Pixels(plain), Pixels(search)));
         int Diff(int top, int bottom, int left, int right) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
         // 2026-11-13: 新着の整理には検索欄・絞り込みの段を出さなくなったので、帯は 47 上がった
-        Assert.Equal(0, Diff(145, 179, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
-        Assert.True(Diff(188, 215, 340, 1030) > 500, "見つかった先が描かれていない");
-        Assert.True(Diff(151, 183, 925, 1145) > 20, "探す欄に言葉が描かれていない");
+        // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、帯は 55 下がった
+        Assert.Equal(0, Diff(200, 236, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
+        Assert.True(Diff(244, 280, 340, 1030) > 500, "見つかった先が描かれていない");
+        Assert.True(Diff(206, 232, 925, 1145) > 20, "探す欄に言葉が描かれていない");
     }
 
     private static uint[] Pixels(string path)

@@ -22,6 +22,8 @@ public abstract partial class GalleryItem : ObservableObject
     public abstract string KindLabel { get; }
     public virtual string Author => "";
     public virtual string DateText => "";
+    /// <summary>一覧（リスト）の日付の列（2026-11-27。ふだんは DateText）。</summary>
+    public virtual string ListDateText => DateText;
     public abstract string SizeText { get; }
     public virtual string StateLabel => "";
     public virtual string Reason => "";
@@ -312,6 +314,24 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>投稿日・発行日（なければ撮影日の日付部分）。</summary>
     public override string DateText => IsDiskFile ? Work.UpdatedAt.ToLocalTime().ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)
         : Work.FirstFact(NameFields.Date) ?? Work.FirstFact(NameFields.ShotAt)?.Split('T')[0] ?? "";
+
+    /// <summary>
+    /// 一覧（リスト）の日付の列: 名前の日付がなければファイルの更新日（2026-11-27 ユーザー指摘「日付が出てない」。並べ替え・カードの 2 行目は今までどおり DateText）。
+    /// </summary>
+    public override string ListDateText => DateText is { Length: > 0 } date ? date.Replace('-', '/') : LatestDate([this]); // 日付の書き方は yyyy/MM/dd にそろえる
+
+    /// <summary>作品の中でいちばん新しい更新日（なければ追加日）。</summary>
+    internal static string LatestDate(IEnumerable<WorkRow> rows)
+    {
+        var latest = DateTime.MinValue;
+        foreach (var row in rows)
+        {
+            var at = row.Work.ModifiedAt ?? row.Work.CreatedAt;
+            if (at > latest)
+                latest = at;
+        }
+        return latest == DateTime.MinValue ? "" : latest.ToLocalTime().ToString("yyyy/MM/dd", CultureInfo.InvariantCulture);
+    }
 
     // ---- ファンサイトの投稿の行（v1.15.0） ----
 
@@ -725,6 +745,11 @@ public sealed class GroupCard(string label, int count, long sizeBytes, MediaKind
     public override string SizeText => WorkRow.FormatSize(sizeBytes);
     public override string Reason => $"{Count:N0} 件";
     public string Subtitle => $"{Count:N0} 件 · {SizeText}";
+
+    /// <summary>中の作品（一覧の日付の列に、いちばん新しい作品の日付を出す。2026-11-27）。</summary>
+    public IReadOnlyList<WorkRow> Rows { get; init; } = [];
+    private string? _listDate;
+    public override string ListDateText => _listDate ??= WorkRow.LatestDate(Rows);
 }
 
 /// <summary>年齢区分の表示名（§5.9）。</summary>

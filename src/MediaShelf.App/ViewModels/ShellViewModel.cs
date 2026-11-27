@@ -520,7 +520,16 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSortAscending => !SortDescending;
 
-    partial void OnSortByChanged(SortBy value) => OnSortChanged();
+    partial void OnSortByChanged(SortBy value)
+    {
+        // 2026-11-27 ユーザー希望「評価と色ラベルの概念はいらないです」: 前に覚えた「評価」の並べ替えは名前にする
+        if (value == SortBy.Rating)
+        {
+            SortBy = SortBy.Name;
+            return;
+        }
+        OnSortChanged();
+    }
     partial void OnSortDescendingChanged(bool value) => OnSortChanged();
 
     private void OnSortChanged()
@@ -807,6 +816,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsHoverPreviewPage));
         OnPropertyChanged(nameof(IsFolderMode));
         OnPropertyChanged(nameof(ShowWorkFilters));
+        OnPropertyChanged(nameof(CanUseMediaFilter));
         OnPropertyChanged(nameof(IsGalleryPage));
         OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(GroupCrumbs));
@@ -1209,6 +1219,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         UpdateDestinationScope(); // v1.15.0: 新着の整理のメディアのカードに入ったら、入れる先をそのメディアだけに
         OnPropertyChanged(nameof(IsInGroup));
+        OnPropertyChanged(nameof(ShowPlainCrumb)); // 2026-11-27: グループの帯が出る・消える
         RaiseRescanScope(); // メディア別のカードに入った・出た
         OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(OpenGroupLabel));

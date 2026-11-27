@@ -191,7 +191,7 @@ public sealed partial class ShellViewModel
             // 名前の順。「その他」「タグなし」「作者なし」はいちばん後ろ
             static bool Last(string label) => label is OtherMediaLabel or NoTagLabel or "作者なし";
             Items = [.. groups.OrderBy(g => Last(g.Key)).ThenBy(g => g.Key, GroupLabelOrder)
-                .Select(g => new GroupCard(g.Key, g.Value.Count, g.Value.Sum(r => r.Work.SizeBytes), null, g.Value[0]) { Covers = [.. g.Value.Take(4)] })];
+                .Select(g => new GroupCard(g.Key, g.Value.Count, g.Value.Sum(r => r.Work.SizeBytes), null, g.Value[0]) { Covers = [.. g.Value.Take(4)], Rows = g.Value })];
             _cardGroupPath = CardGroupPlace;
         }
         RaiseGroupState();

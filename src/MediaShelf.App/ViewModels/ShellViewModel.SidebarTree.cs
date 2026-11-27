@@ -19,13 +19,16 @@ public sealed partial class ShellViewModel
     /// <summary>バックアップの節のツリー（2026-11-27 ユーザー希望「バックアップのサイドバーもサイドバーに入れて」）。</summary>
     public bool SidebarShowsBackupTree => IsBackupPage;
 
-    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree && !SidebarShowsBackupTree;
+    /// <summary>設定の節のツリー（2026-11-27。前は設定の画面の左の欄）。</summary>
+    public bool SidebarShowsSettingsTree => IsSettingsPage;
+
+    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree && !SidebarShowsBackupTree && !SidebarShowsSettingsTree;
 
     /// <summary>
     /// サイドバーを閉じている間、下の段のツリーを画面の左に出すか（2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」）。
     /// 作品の一覧・タグ別・作者別・重複の画面だけ（設定・バックアップは自分のツリー、ホーム・集めるは出さない）。
     /// </summary>
-    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsDuplicatesPage || IsBackupPage);
+    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsDuplicatesPage || IsBackupPage || IsSettingsPage);
 
     /// <summary>右上のボタン（カードとリスト・並べ替え・グループ・表示・再走査）を出す一覧の画面（2026-11-27 ユーザー希望「トップバーはすべての画面で共通にして」。回答「一覧の画面で同じ形」）。
     /// タグ別・作者別では、使えないボタンは淡色。</summary>
@@ -39,6 +42,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(SidebarShowsAuthorTree));
         OnPropertyChanged(nameof(SidebarShowsDuplicateTree));
         OnPropertyChanged(nameof(SidebarShowsBackupTree));
+        OnPropertyChanged(nameof(SidebarShowsSettingsTree));
+        RaisePageLayout(); // 2026-11-27: 検索バー・パンくず
         OnPropertyChanged(nameof(SidebarShowsDiskTree));
     }
 

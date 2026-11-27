@@ -73,6 +73,7 @@ public sealed partial class ShellViewModel
     private void NotifyMediaFilter()
     {
         OnPropertyChanged(nameof(HasMediaChoices));
+        OnPropertyChanged(nameof(CanUseMediaFilter));
         OnPropertyChanged(nameof(HasMediaFilter));
         OnPropertyChanged(nameof(MediaFilterLabel));
         OnPropertyChanged(nameof(HasWorkFilter));

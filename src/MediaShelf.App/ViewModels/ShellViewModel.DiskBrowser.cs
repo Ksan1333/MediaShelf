@@ -37,6 +37,9 @@ public sealed partial class ShellViewModel
     /// <summary>お気に入り・年齢区分・タグ・拡張子の絞り込みを出すか（フォルダー画面は PC のファイルなので出さない）。</summary>
     public bool ShowWorkFilters => !IsFolderMode;
 
+    /// <summary>メディアの絞り込みを使えるか（2026-11-27: フォルダー画面では隠さず淡色にする）。</summary>
+    public bool CanUseMediaFilter => ShowWorkFilters && HasMediaChoices;
+
     /// <summary>今の場所の項目を並べる（読んでいなければ裏で読み、読み終わったら並べ直す）。</summary>
     private void ApplyDisk(string searchKey)
     {

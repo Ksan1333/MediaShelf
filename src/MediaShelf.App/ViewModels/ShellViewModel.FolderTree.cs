@@ -168,7 +168,7 @@ public sealed partial class ShellViewModel
     }
 
     private static GroupCard TreeCard(string key, string label, List<WorkRow> rows) =>
-        new(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { Covers = [.. rows.Take(4)], FolderKey = key };
+        new(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { Covers = [.. rows.Take(4)], FolderKey = key, Rows = rows };
 
     /// <summary>
     /// フォルダーのカードの並び（フォルダー画面の SortFolders と同じ決め方）。名前は Windows の比べ方、容量は中の作品の合計、

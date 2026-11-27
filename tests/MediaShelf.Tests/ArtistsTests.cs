@@ -386,11 +386,12 @@ public sealed class ArtistsTests : IDisposable
         static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x0A84FF;
         var g = StaRunner.Run(() => Pixels(registered));
         // 2026-11-13: ほかの画面とそろえた（左の欄は x=264〜524・y=150 から。アカウントは札にして「全部保存」はメニューへ）
-        Assert.Contains(Area(g, 274, 235, 8, 40), IsAccent); // 選んだ作者の青い枠（一覧の 1 行目）
-        Assert.Contains(Area(g, 670, 262, 110, 25), IsAccent); // 「確認済みにする」（未確認の作者）
-        Assert.Contains(Area(g, 1300, 108, 100, 30), IsAccent); // 右上の「作者を登録」
+        // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が下がった（右上の「作者を登録」は検索バーの段の右端）
+        Assert.Contains(Area(g, 274, 330, 8, 40), IsAccent); // 選んだ作者の青い枠（一覧の 1 行目）
+        Assert.Contains(Area(g, 670, 360, 110, 25), IsAccent); // 「確認済みにする」（未確認の作者）
+        Assert.Contains(Area(g, 1300, 203, 100, 27), IsAccent); // 右上の「作者を登録」
         var h = StaRunner.Run(() => Pixels(folderOnly));
-        Assert.Contains(Area(h, 667, 212, 100, 26), IsAccent); // 「作者に登録」
+        Assert.Contains(Area(h, 667, 295, 100, 50), IsAccent); // 「作者に登録」
     }
 
     private static IEnumerable<uint> Area(uint[] pixels, int x, int y, int width, int height) =>

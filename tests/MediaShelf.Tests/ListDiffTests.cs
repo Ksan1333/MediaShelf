@@ -278,11 +278,10 @@ public sealed class ListDiffTests : IDisposable
         Assert.Equal(total, shell.Works.Count);
         Assert.False(shell.IsRatingFiltered);
 
+        // 2026-11-27 ユーザー希望「評価と色ラベルの概念はいらないです」: 評価の並べ替えは選べなくなり、前に覚えていても名前の順にする
         shell.SortBy = SortBy.Rating;
-        shell.SortDescending = true;
-        Assert.Same(a, shell.Works[0]);
-        Assert.Same(b, shell.Works[1]);
-        AssertSameAsRebuilt(shell, "評価の順");
+        Assert.Equal(SortBy.Name, shell.SortBy);
+        AssertSameAsRebuilt(shell, "評価の並べ替えは名前に");
 
         shell.SelectedItem = a;
         await shell.SetRatingCommand.ExecuteAsync("0");

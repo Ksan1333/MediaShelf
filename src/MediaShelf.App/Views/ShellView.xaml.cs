@@ -153,7 +153,7 @@ public partial class ShellView : UserControl
 
     /// <summary>v0.60.0: 詳細（リスト）の見出しと並べ替えの対応。ここにない列（作者・タグなど）は押しても並べ替えない。</summary>
     private static readonly (string Header, Services.SortBy Sort)[] SortableColumns =
-        [("種類", Services.SortBy.Kind), ("名前", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size), ("評価", Services.SortBy.Rating)];
+        [("種類", Services.SortBy.Kind), ("名前", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size)];
 
     /// <summary>
     /// 右上の「並べ替え」「グループ」「表示」のボタン: ボタンの Tag のメニューをボタンの下に出す
@@ -246,17 +246,16 @@ public partial class ShellView : UserControl
         var optional = OptionalColumns;
         foreach (var column in optional.Where(c => c.Width > 0))
             _shownWidths[column] = WidthOf(column);
-        var fixedWidth = WorkGrid.Columns.Where(c => c != TitleColumn && c != TagsColumn && !optional.Contains(c)).Sum(WidthOf);
+        var fixedWidth = WorkGrid.Columns.Where(c => c != TitleColumn && !optional.Contains(c)).Sum(WidthOf);
         var available = WorkListView.ActualWidth - fixedWidth - SystemParameters.VerticalScrollBarWidth - 16; // 行の左右の余白とスクロールバー
-        // 2026-11-13: 1024 幅では「年齢区分」「扱い」が切れて横にスクロールした。タイトルとタグが最小の幅をとれないときは、扱い・状態・年齢区分・容量の順に隠す
+        // 2026-11-13: 1024 幅では「年齢区分」「扱い」が切れて横にスクロールした。タイトルが最小の幅をとれないときは、扱い・状態・年齢区分・容量の順に隠す
         var shown = optional.ToList();
         while (shown.Count > 0 && available - shown.Sum(Remembered) < 240)
             shown.RemoveAt(0);
         foreach (var column in optional)
             column.Width = shown.Contains(column) ? Remembered(column) : 0;
         var rest = available - shown.Sum(Remembered);
-        TitleColumn.Width = Math.Max(160, Math.Floor(rest * 2 / 3));
-        TagsColumn.Width = Math.Max(80, Math.Floor(rest - TitleColumn.Width));
+        TitleColumn.Width = Math.Max(160, Math.Floor(rest)); // 2026-11-27: タグの列をなくしたので、残りはすべて名前
 
         static double WidthOf(GridViewColumn column) => column.ActualWidth > 0 ? column.ActualWidth : column.Width;
         double Remembered(GridViewColumn column) => _shownWidths.TryGetValue(column, out var width) ? width : WidthOf(column);
@@ -565,9 +564,7 @@ public partial class ShellView : UserControl
             (ModifierKeys.Control | ModifierKeys.Shift, Key.N) when !typing && (folder || shell.CanCreateFolder) && !e.IsRepeat => shell.NewFolderCommand, // 2026-11-23: フォルダーの階層でも
             // 2026-11-22: 詳細ペイン（エクスプローラーと同じ Alt+Shift+P）
             (ModifierKeys.Alt | ModifierKeys.Shift, Key.P) when shell.IsGalleryPage => shell.ToggleDetailsPaneCommand,
-            // 2026-11-22: ★評価（Ctrl+1〜5、Ctrl+0 で外す）
-            (ModifierKeys.Control, >= Key.D0 and <= Key.D5 or >= Key.NumPad0 and <= Key.NumPad5) when !typing && !folder && shell.SelectedWork is not null
-                => new ParameterCommand(shell.SetRatingCommand, ((key >= Key.NumPad0 ? key - Key.NumPad0 : key - Key.D0)).ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            // 2026-11-22 の★評価（Ctrl+0〜5）は、2026-11-27 ユーザー希望「評価と色ラベルの概念はいらないです」でなくした
             // 2026-11-20 ユーザー指摘「削除の取り消しができない」: エクスプローラーと同じ Ctrl+Z で、ごみ箱へ移した・移した操作を戻す（入力中は文字の取り消し）
             (ModifierKeys.Control, Key.Z) when !typing && !e.IsRepeat => shell.UndoCommand,
             _ => null,

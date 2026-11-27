@@ -315,9 +315,12 @@ public sealed class AuthorTests : IDisposable
             return menu[..menu.IndexOf("            </ContextMenu>", StringComparison.Ordinal)];
         }
         var card = Menu("CardMenu");
-        foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "TagWithAiCommand", "RemoveAiTagsCommand", "SetWorkAgeRatingCommand", "SetRatingCommand", "SetColorLabelCommand", "DestinationMenu", "DeleteCardCommand" })
+        foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "TagWithAiCommand", "RemoveAiTagsCommand", "SetWorkAgeRatingCommand", "DestinationMenu", "DeleteCardCommand" })
             Assert.Contains(command, card);
         Assert.DoesNotContain("DeleteCommand", card);
+        // 2026-11-27 ユーザー希望「評価と色ラベルの概念はいらないです」: 右クリックに評価・色ラベルを出さない
+        Assert.DoesNotContain("SetRatingCommand", xaml);
+        Assert.DoesNotContain("SetColorLabelCommand", xaml);
         Assert.DoesNotContain("x:Key=\"FolderMenu\"", xaml);
         Assert.DoesNotContain("x:Key=\"GroupMenu\"", xaml); // 2026-11-24: メディア別などのグループのカードも同じ CardMenu
         foreach (var name in new[] { "x:Name=\"TagCard\"", "x:Name=\"AuthorCard\"" })

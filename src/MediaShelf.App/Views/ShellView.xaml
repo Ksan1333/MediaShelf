@@ -125,75 +125,6 @@
                     <MenuItem Header="R18" IsChecked="{Binding IsAgeR18, Mode=OneWay}" CommandParameter="r18"
                               Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
-                <!-- ★評価・色ラベル（2026-11-22 ユーザー希望。Ctrl+0〜5 でも評価を付ける） -->
-                <MenuItem Header="評価">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="★★★★★" InputGestureText="Ctrl+5" CommandParameter="5" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=5}"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★★★★☆" InputGestureText="Ctrl+4" CommandParameter="4" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=4}"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★★★☆☆" InputGestureText="Ctrl+3" CommandParameter="3" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=3}"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★★☆☆☆" InputGestureText="Ctrl+2" CommandParameter="2" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=2}"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★☆☆☆☆" InputGestureText="Ctrl+1" CommandParameter="1" IsChecked="{Binding RatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=1}"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <Separator />
-                    <MenuItem Header="評価を外す" InputGestureText="Ctrl+0" CommandParameter="0"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                </MenuItem>
-                <MenuItem Header="色ラベル">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="赤" CommandParameter="red" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=red}"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#FF453A" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="橙" CommandParameter="orange" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=orange}"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#FF9F0A" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="黄" CommandParameter="yellow" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=yellow}"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#FFD60A" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="緑" CommandParameter="green" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=green}"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#30D158" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="青" CommandParameter="blue" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=blue}"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#0A84FF" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="紫" CommandParameter="purple" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=purple}"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#BF5AF2" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="灰" CommandParameter="gray" IsChecked="{Binding ColorLabelKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=gray}"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#98989D" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <Separator />
-                    <MenuItem Header="色ラベルを外す" CommandParameter="none"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                </MenuItem>
                 <Separator />
                 <!-- 2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい」: 集めるの作者に登録し（X を探して入れる）、メディアに「作者^名前」のフォルダーを作る -->
                 <MenuItem Header="作者を登録…" CommandParameter="{Binding}"
@@ -622,75 +553,6 @@
                     <MenuItem Header="R18" CommandParameter="r18"
                               Command="{Binding PlacementTarget.Tag.SetWorkAgeRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
                 </MenuItem>
-                <!-- ★評価・色ラベル（2026-11-22 ユーザー希望。Ctrl+0〜5 でも評価を付ける） -->
-                <MenuItem Header="評価">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="★★★★★" InputGestureText="Ctrl+5" CommandParameter="5"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★★★★☆" InputGestureText="Ctrl+4" CommandParameter="4"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★★★☆☆" InputGestureText="Ctrl+3" CommandParameter="3"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★★☆☆☆" InputGestureText="Ctrl+2" CommandParameter="2"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <MenuItem Header="★☆☆☆☆" InputGestureText="Ctrl+1" CommandParameter="1"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                    <Separator />
-                    <MenuItem Header="評価を外す" InputGestureText="Ctrl+0" CommandParameter="0"
-                              Command="{Binding PlacementTarget.Tag.SetRatingCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                </MenuItem>
-                <MenuItem Header="色ラベル">
-                    <MenuItem.Icon>
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" />
-                    </MenuItem.Icon>
-                    <MenuItem Header="赤" CommandParameter="red"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#FF453A" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="橙" CommandParameter="orange"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#FF9F0A" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="黄" CommandParameter="yellow"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#FFD60A" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="緑" CommandParameter="green"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#30D158" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="青" CommandParameter="blue"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#0A84FF" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="紫" CommandParameter="purple"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#BF5AF2" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <MenuItem Header="灰" CommandParameter="gray"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
-                        <MenuItem.Icon>
-                            <Ellipse Width="12" Height="12" Fill="#98989D" />
-                        </MenuItem.Icon>
-                    </MenuItem>
-                    <Separator />
-                    <MenuItem Header="色ラベルを外す" CommandParameter="none"
-                              Command="{Binding PlacementTarget.Tag.SetColorLabelCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                </MenuItem>
                 <Separator />
                 <MenuItem Header="入れる先" ItemContainerStyle="{StaticResource DestinationMenuItem}"
                           ItemsSource="{Binding PlacementTarget.Tag.DestinationMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -1001,14 +863,6 @@
                                         Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
                                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
-                                </Border>
-                                <Border CornerRadius="11" Height="22" Padding="7,0" Margin="0,0,4,0" Background="{StaticResource BadgeBrush}" ToolTip="評価"
-                                        Visibility="{Binding HasRating, Converter={StaticResource BoolToVisibility}}">
-                                    <TextBlock Text="{Binding RatingBadge}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
-                                </Border>
-                                <Border CornerRadius="11" Width="22" Height="22" Background="{StaticResource BadgeBrush}" ToolTip="{Binding ColorLabelText}"
-                                        Visibility="{Binding HasColorLabel, Converter={StaticResource BoolToVisibility}}">
-                                    <Ellipse Width="12" Height="12" Fill="{Binding ColorLabel, Converter={x:Static views:ColorLabelVisuals.Brush}}" />
                                 </Border>
                             </StackPanel>
                             <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。
@@ -1368,8 +1222,6 @@
                               IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Size}}" />
                     <MenuItem Header="種類" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Kind}"
                               IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Kind}}" />
-                    <MenuItem Header="評価" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Rating}"
-                              IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Rating}}" />
                     <Separator />
                     <MenuItem Header="昇順" Command="{Binding SortAscendingCommand}" IsChecked="{Binding IsSortAscending, Mode=OneWay}" />
                     <MenuItem Header="降順" Command="{Binding SortDescendingOrderCommand}" IsChecked="{Binding SortDescending, Mode=OneWay}" />
@@ -1471,8 +1323,6 @@
                           IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Size}}" />
                 <MenuItem Header="種類" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Kind}"
                           IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Kind}}" />
-                <MenuItem Header="評価" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Rating}"
-                          IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Rating}}" />
                 <Separator />
                 <MenuItem Header="昇順" Command="{Binding SortAscendingCommand}" IsChecked="{Binding IsSortAscending, Mode=OneWay}" />
                 <MenuItem Header="降順" Command="{Binding SortDescendingOrderCommand}" IsChecked="{Binding SortDescending, Mode=OneWay}" />
@@ -1561,6 +1411,26 @@
             <!-- 項目の一覧と下の段: ビューアの間はメディアの一覧に替わる。閉じている間はビューアでもアイコンの列を出す -->
             <!-- 2026-11-27 ユーザー希望「タグ別の淡色をもっと分かりやすくして」: 右上のボタンが使えない画面では、はっきり薄く（押せないことが分かるように） -->
             <Style x:Key="TopBarGhost" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Opacity" Value="0.4" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <!-- 同日ユーザー希望「全ての画面で検索バーのレイアウトを一致させて」: 検索バーの絞り込みのボタン（使えない画面では淡色。間はどの画面も同じ） -->
+            <Style x:Key="BarFilter" TargetType="Button" BasedOn="{StaticResource FilterButton}">
+                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Opacity" Value="0.4" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="BarSearch" TargetType="TextBox" BasedOn="{StaticResource SearchBox}">
+                <Setter Property="Width" Value="200" />
+                <Setter Property="Margin" Value="0,0,10,0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
                 <Style.Triggers>
                     <Trigger Property="IsEnabled" Value="False">
@@ -2042,6 +1912,8 @@
                     <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding DuplicateTree}" AutomationProperties.Name="重複の種類"
                               Visibility="{Binding SidebarShowsDuplicateTree, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 2026-11-27 ユーザー希望「バックアップのサイドバーもサイドバーに入れて」: 前は画面の左の欄（BackupTreePane） -->
+                    <TreeView x:Name="SettingsSideTree" Style="{StaticResource SideTree}" ItemsSource="{Binding SettingsTree}" AutomationProperties.Name="設定の節"
+                              Visibility="{Binding SidebarShowsSettingsTree, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView x:Name="BackupSideTree" Style="{StaticResource SideTree}" ItemsSource="{Binding BackupTree}" AutomationProperties.Name="バックアップの節"
                               Visibility="{Binding SidebarShowsBackupTree, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
@@ -2276,27 +2148,13 @@
                     <TextBlock Text="{Binding ArtistsCountText}" Margin="10,0,0,3" VerticalAlignment="Bottom" Foreground="{StaticResource MutedBrush}"
                                Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
-                <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認）。件数つき -->
-                <ListBox x:Name="PageTabBox" Margin="0,10,0,0" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
-                         Visibility="{Binding HasPageTabs, Converter={StaticResource BoolToVisibility}}"
-                         Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource UnderlineTab}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="画面の中のタブ">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:PageTab}">
-                            <TextBlock Text="{Binding Text}" />
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
                 </StackPanel>
                 <!-- 2026-11-13 ユーザー希望「ギャラリー画面でのトップバーを一致させてほしい」: 右上のボタンは題名の行にそろえる
                      （前は縦の真ん中で、新着の整理のように題名の下に画面の中のタブがあると下にずれていた） -->
                 <!-- 2026-11-27 ユーザー希望「トップバーはすべての画面で共通にして」（回答「一覧の画面で同じ形」）: タグ別・作者別にも同じボタンを同じ位置に出し、
                      その画面で使えないボタン（カードとリスト・並べ替え・グループ・表示）は淡色にする -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top"
-                            Visibility="{Binding ShowListTopBar, Converter={StaticResource BoolToVisibility}}">
+                <!-- 同日ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面でも出す（使えない画面では淡色） -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
                     <!-- 2026-11-24 の新着の整理のまとめ方の切り替え（メディア別・作者別・フォルダー別）は、2026-11-27 ユーザー希望「グループ化もトップバーにおいて」（回答「新着の整理の分け方」）で
                          グループのボタンのメニュー（GroupingMenu）の先頭へ移した -->
                     <Border CornerRadius="12" Background="{StaticResource Surface2Brush}" Padding="3" IsEnabled="{Binding IsGalleryPage}" Style="{StaticResource TopBarSegment}">
@@ -2380,16 +2238,16 @@
                 <!-- 2026-11-13: タグ別・作者別の検索欄も、ほかの画面と同じ位置・幅（題名の下）。説明は検索欄の右の ⓘ -->
                 <StackPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
                             Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
-                    <TextBox x:Name="TagSearchBox" Width="200" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="タグ・別名で検索" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
+                    <TextBox x:Name="TagSearchBox" Style="{StaticResource BarSearch}" Tag="タグ・別名で検索" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                     <!-- 2026-11-13 ユーザー希望「タグ別のiアイコンは要らないです」: 使い方の ⓘ をなくした -->
                     <!-- 2026-11-13 ユーザー希望「タグ別でもお気に入りのみ、年齢区分、メディアを出してほしい」: 一覧と同じ絞り込み（合う作品のあるタグだけ、合う作品の数で出す） -->
-                    <Button Style="{StaticResource FilterButton}" Margin="10,0,0,0" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
+                    <Button Style="{StaticResource BarFilter}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
                             <TextBlock Margin="6,0,0,0" Text="お気に入りのみ" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource FilterButton}" Margin="10,0,0,0" Click="OnDropDownClick" Tag="{Binding IsAgeFiltered}">
+                    <Button Style="{StaticResource BarFilter}" Click="OnDropDownClick" Tag="{Binding IsAgeFiltered}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding AgeFilterLabel}" />
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
@@ -2404,7 +2262,7 @@
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <Button Style="{StaticResource FilterButton}" Margin="10,0,0,0" Click="OnDropDownClick" Tag="{Binding HasMediaFilter}" IsEnabled="{Binding HasMediaChoices}"
+                    <Button Style="{StaticResource BarFilter}" Click="OnDropDownClick" Tag="{Binding HasMediaFilter}" IsEnabled="{Binding HasMediaChoices}"
                             ToolTip="チェックしたメディアの作品だけを出します（複数チェックすると、どれかに入る作品）">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" VerticalAlignment="Center" />
@@ -2424,14 +2282,33 @@
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <Button Style="{StaticResource FilterButton}" Margin="10,0,0,0" Command="{Binding ClearFiltersCommand}" Content="絞り込みを解除"
+                    <Button Style="{StaticResource BarFilter}" Command="{Binding ClearFiltersCommand}" Content="絞り込みを解除"
                             Foreground="{StaticResource MutedBrush}"
                             Visibility="{Binding HasWorkFilter, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
                 <StackPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
                             Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}">
-                    <TextBox Width="200" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="作者の名前で検索" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
-                    <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" Text="&#xE946;" FontSize="15" Cursor="Help" Foreground="{StaticResource MutedBrush}" ToolTipService.ShowDuration="60000" AutomationProperties.Name="使い方" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" />
+                    <TextBox Style="{StaticResource BarSearch}" Tag="作者の名前で検索" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
+                    <!-- 同日: ほかの画面と同じ並び（作者別では絞り込みは使えないので淡色。前の ⓘ の説明は検索欄のツールチップへ） -->
+                    <Button Style="{StaticResource BarFilter}" IsEnabled="False" ToolTip="この画面では使えません">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="お気に入りのみ" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource BarFilter}" IsEnabled="False" ToolTip="この画面では使えません">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="年齢区分" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource BarFilter}" IsEnabled="False" ToolTip="この画面では使えません">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="メディア" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
                 <!-- 2026-11-13: 作者別にもタグ別と同じ帯（作者別 › まとまり） -->
                 <Border Grid.Row="3" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
@@ -2487,7 +2364,7 @@
                 <!-- 2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」: 新着の整理（要確認も）には出さない -->
                 <WrapPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
                            Visibility="{Binding ShowGalleryFilterBar, Converter={StaticResource BoolToVisibility}}">
-                    <TextBox x:Name="GallerySearchBox" Width="200" Margin="0,0,10,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}"
+                    <TextBox x:Name="GallerySearchBox" Style="{StaticResource BarSearch}"
                              ToolTip="タイトル・作者・タグ・ID で探します。2 文字以上入れるとタグの候補が出て、選ぶとそのタグで絞り込みます（↑↓ で選んで Enter）"
                              PreviewKeyDown="OnGallerySearchKeyDown" LostKeyboardFocus="OnGallerySearchLostFocus"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
@@ -2529,13 +2406,13 @@
                             </StackPanel>
                         </Border>
                     </Popup>
-                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
+                    <Button Style="{StaticResource BarFilter}" IsEnabled="{Binding ShowWorkFilters}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
                             <TextBlock Margin="6,0,0,0" Text="お気に入りのみ" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding IsAgeFiltered}">
+                    <Button Style="{StaticResource BarFilter}" IsEnabled="{Binding ShowWorkFilters}" Click="OnDropDownClick" Tag="{Binding IsAgeFiltered}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding AgeFilterLabel}" />
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
@@ -2550,73 +2427,11 @@
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
-                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding IsRatingFiltered}"
-                            ToolTip="★評価・色ラベルで絞り込みます（絞り込むまでは星だけ。狭い窓でも 1 行に収める）">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" VerticalAlignment="Center" />
-                            <TextBlock Margin="6,0,0,0" Text="{Binding RatingFilterLabel}" Style="{StaticResource CollapseWhenEmpty}" />
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <Button.ContextMenu>
-                            <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                <MenuItem Header="評価" IsEnabled="False" />
-                                <MenuItem Header="すべて" CommandParameter="0" Command="{Binding SetMinRatingCommand}"
-                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=0}" />
-                                <MenuItem Header="★ 以上" CommandParameter="1" Command="{Binding SetMinRatingCommand}"
-                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=1}" />
-                                <MenuItem Header="★★ 以上" CommandParameter="2" Command="{Binding SetMinRatingCommand}"
-                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=2}" />
-                                <MenuItem Header="★★★ 以上" CommandParameter="3" Command="{Binding SetMinRatingCommand}"
-                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=3}" />
-                                <MenuItem Header="★★★★ 以上" CommandParameter="4" Command="{Binding SetMinRatingCommand}"
-                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=4}" />
-                                <MenuItem Header="★★★★★ 以上" CommandParameter="5" Command="{Binding SetMinRatingCommand}"
-                                          IsChecked="{Binding MinRatingKey, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=5}" />
-                                <Separator />
-                                <MenuItem Header="色ラベル（どれか）" IsEnabled="False" />
-                                <MenuItem Header="赤" StaysOpenOnClick="True" CommandParameter="red" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterRed, Mode=OneWay}">
-                                    <MenuItem.Icon>
-                                        <Ellipse Width="12" Height="12" Fill="#FF453A" />
-                                    </MenuItem.Icon>
-                                </MenuItem>
-                                <MenuItem Header="橙" StaysOpenOnClick="True" CommandParameter="orange" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterOrange, Mode=OneWay}">
-                                    <MenuItem.Icon>
-                                        <Ellipse Width="12" Height="12" Fill="#FF9F0A" />
-                                    </MenuItem.Icon>
-                                </MenuItem>
-                                <MenuItem Header="黄" StaysOpenOnClick="True" CommandParameter="yellow" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterYellow, Mode=OneWay}">
-                                    <MenuItem.Icon>
-                                        <Ellipse Width="12" Height="12" Fill="#FFD60A" />
-                                    </MenuItem.Icon>
-                                </MenuItem>
-                                <MenuItem Header="緑" StaysOpenOnClick="True" CommandParameter="green" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterGreen, Mode=OneWay}">
-                                    <MenuItem.Icon>
-                                        <Ellipse Width="12" Height="12" Fill="#30D158" />
-                                    </MenuItem.Icon>
-                                </MenuItem>
-                                <MenuItem Header="青" StaysOpenOnClick="True" CommandParameter="blue" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterBlue, Mode=OneWay}">
-                                    <MenuItem.Icon>
-                                        <Ellipse Width="12" Height="12" Fill="#0A84FF" />
-                                    </MenuItem.Icon>
-                                </MenuItem>
-                                <MenuItem Header="紫" StaysOpenOnClick="True" CommandParameter="purple" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterPurple, Mode=OneWay}">
-                                    <MenuItem.Icon>
-                                        <Ellipse Width="12" Height="12" Fill="#BF5AF2" />
-                                    </MenuItem.Icon>
-                                </MenuItem>
-                                <MenuItem Header="灰" StaysOpenOnClick="True" CommandParameter="gray" Command="{Binding ToggleColorFilterCommand}" IsChecked="{Binding IsColorFilterGray, Mode=OneWay}">
-                                    <MenuItem.Icon>
-                                        <Ellipse Width="12" Height="12" Fill="#98989D" />
-                                    </MenuItem.Icon>
-                                </MenuItem>
-                            </ContextMenu>
-                        </Button.ContextMenu>
-                    </Button>
                     <!-- 2026-11-13 ユーザー希望「上部メニューのタグを推すとやっぱり重い。タグボタンは消して検索できるようにしよう」: 「タグ」ボタン（全タグのメニュー）をなくし、
                          検索欄に 2 文字以上入れるとタグの候補を出す（GallerySearchBox の下の TagSuggestPopup） -->
                     <!-- 2026-11-13 ユーザー希望「ギャラリーの上メニューで共通で拡張子を消してメディアボタンをいれてほしい」: 隠していないメディアを並べ、チェックしたメディアの作品だけを出す
                          （v0.56.0〜 は拡張子） -->
-                    <Button Style="{StaticResource FilterButton}" Visibility="{Binding ShowWorkFilters, Converter={StaticResource BoolToVisibility}}" Click="OnDropDownClick" Tag="{Binding HasMediaFilter}" IsEnabled="{Binding HasMediaChoices}"
+                    <Button Style="{StaticResource BarFilter}" Click="OnDropDownClick" Tag="{Binding HasMediaFilter}" IsEnabled="{Binding CanUseMediaFilter}"
                             ToolTip="チェックしたメディアの作品だけを出します（複数チェックすると、どれかに入る作品）">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" VerticalAlignment="Center" />
@@ -2769,6 +2584,76 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </DockPanel>
+                </Border>
+                <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認）。件数つき。
+                     2026-11-27: 題名の下から検索バーの下（行 2）へ移した（題名・検索バーの位置をほかの画面と同じにする） -->
+                <ListBox x:Name="PageTabBox" Grid.Row="2" Margin="0,12,0,0" HorizontalAlignment="Left" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
+                         Visibility="{Binding HasPageTabs, Converter={StaticResource BoolToVisibility}}"
+                         Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource UnderlineTab}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="画面の中のタブ">
+                    <ListBox.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:PageTab}">
+                            <TextBlock Text="{Binding Text}" />
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <!-- 2026-11-27 ユーザー希望「全ての画面で検索バーのレイアウトを一致させて」「ダウンロードやバックアップ重複もギャラリーと同じような表示に」:
+                     検索バーのない画面（ホーム・サイト・ダウンロード・新着の整理・バックアップ・重複・設定）にも、同じ並びを淡色で出す -->
+                <StackPanel Grid.Row="1" Margin="0,12,0,0" Orientation="Horizontal"
+                            Visibility="{Binding ShowPlaceholderSearch, Converter={StaticResource BoolToVisibility}}">
+                    <TextBox Style="{StaticResource BarSearch}" Tag="検索" IsEnabled="False" ToolTip="この画面では使えません" />
+                    <Button Style="{StaticResource BarFilter}" IsEnabled="False" ToolTip="この画面では使えません">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="お気に入りのみ" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource BarFilter}" IsEnabled="False" ToolTip="この画面では使えません">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="年齢区分" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource BarFilter}" IsEnabled="False" ToolTip="この画面では使えません">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" VerticalAlignment="Center" />
+                            <TextBlock Margin="6,0,0,0" Text="メディア" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <!-- 2026-11-27 ユーザー希望「後全ての画面でパンくずリストを出して」: ほかのパンくずがない画面は、画面の名前のパンくず（メディア別 › 動画 など） -->
+                <Border x:Name="PlainCrumbBar" Grid.Row="4" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
+                        Visibility="{Binding ShowPlainCrumb, Converter={StaticResource BoolToVisibility}}">
+                    <ItemsControl ItemsSource="{Binding PlainCrumbs}" Margin="6,0,0,0" VerticalAlignment="Center" MinHeight="30">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:PageCrumb}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" MinHeight="30">
+                                    <TextBlock x:Name="Sep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                    <Button x:Name="Crumb" Style="{StaticResource CrumbButton}" Content="{Binding Label}" CommandParameter="{Binding}"
+                                            Command="{Binding DataContext.GoToPageCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                    <TextBlock x:Name="Current" Text="{Binding Label}" Margin="6,0" VerticalAlignment="Center" FontWeight="SemiBold" Visibility="Collapsed" />
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding RelativeSource={RelativeSource PreviousData}}" Value="{x:Null}">
+                                        <Setter TargetName="Sep" Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                        <Setter TargetName="Crumb" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="Current" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                 </Border>
                 <!-- 「フォルダーにまとめる」でグループに入っているとき（v0.58.0）。フォルダー画面のアドレスバーと同じ場所 -->
                 <Border x:Name="GroupBar" Grid.Row="4" Margin="0,12,0,0" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Padding="4"
@@ -2955,12 +2840,7 @@
                                     </Grid>
                                     <TextBlock Margin="0,12,0,0" Text="{Binding DetailsWork.DisplayName}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" />
                                     <StackPanel Orientation="Horizontal" Margin="0,6,0,10">
-                                        <TextBlock Text="{Binding DetailsWork.RatingText}" Foreground="{StaticResource FavoriteBrush}" Margin="0,0,8,0"
-                                                   Style="{StaticResource CollapseWhenEmpty}" />
-                                        <Ellipse Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,4,0"
-                                                 Fill="{Binding DetailsWork.ColorLabel, Converter={x:Static views:ColorLabelVisuals.Brush}}"
-                                                 Visibility="{Binding DetailsWork.HasColorLabel, Converter={StaticResource BoolToVisibility}}" />
-                                        <TextBlock Text="{Binding DetailsWork.ColorLabelText}" Foreground="{StaticResource MutedBrush}" Style="{StaticResource CollapseWhenEmpty}" />
+                                        <!-- 2026-11-27 ユーザー希望「評価と色ラベルの概念はいらないです」: 評価・色ラベルを出さない -->
                                     </StackPanel>
                                     <ItemsControl ItemsSource="{Binding DetailsRows}" Focusable="False">
                                         <ItemsControl.ItemTemplate>
@@ -3062,18 +2942,15 @@
                         <ListView.View>
                             <!-- v0.60.0: 1280 幅で年齢区分まで収まる幅にした。種類・タイトル・日付・容量の見出しを押すと並べ替える（▲▼ は ShellView.xaml.cs） -->
                             <GridView x:Name="WorkGrid" ColumnHeaderContainerStyle="{StaticResource DarkHeader}">
-                                <GridViewColumn Header="★" Width="30" DisplayMemberBinding="{Binding FavoriteMark}" />
-                                <GridViewColumn Header="評価" Width="96" DisplayMemberBinding="{Binding RatingText}" />
-                                <GridViewColumn Header="ラベル" Width="52" DisplayMemberBinding="{Binding ColorLabelText}" />
+                                <!-- 2026-11-27 ユーザー希望「★、評価か、ラベルが出るがいらないです」「作者もいらないです。タグもいいです」: ★・評価・ラベル・作者・タグの列をなくした -->
                                 <GridViewColumn Header="種類" Width="84" DisplayMemberBinding="{Binding KindLabel}" />
                                 <GridViewColumn x:Name="TitleColumn" Header="名前" Width="220" DisplayMemberBinding="{Binding DisplayName}" />
-                                <GridViewColumn Header="作者" Width="120" DisplayMemberBinding="{Binding Author}" />
-                                <GridViewColumn x:Name="TagsColumn" Header="タグ" Width="130" DisplayMemberBinding="{Binding TagsText}" />
-                                <GridViewColumn Header="日付" Width="90" DisplayMemberBinding="{Binding DateText}" />
+                                <!-- 同日ユーザー指摘「日付が出てない」: 名前の日付がなければファイルの更新日（フォルダーは中でいちばん新しい作品） -->
+                                <GridViewColumn Header="日付" Width="96" DisplayMemberBinding="{Binding ListDateText}" />
                                 <GridViewColumn x:Name="SizeColumn" Header="容量" Width="76" DisplayMemberBinding="{Binding SizeText}" />
                                 <GridViewColumn x:Name="StateColumn" Header="状態" Width="76" DisplayMemberBinding="{Binding StateLabel}" />
                                 <GridViewColumn x:Name="AgeColumn" Header="年齢区分" Width="124" DisplayMemberBinding="{Binding AgeLabel}" />
-                                <GridViewColumn x:Name="HandlingColumn" Header="扱い" Width="64" DisplayMemberBinding="{Binding HandlingLabel}" />
+                                <GridViewColumn x:Name="HandlingColumn" Header="扱い" Width="110" DisplayMemberBinding="{Binding HandlingLabel}" />
                             </GridView>
                         </ListView.View>
                     </ListView>
@@ -3201,13 +3078,10 @@
                  目次を押すとその節へスクロールし、スクロールすると目次の印がいま見ている節に動く。最大化したときは目次と本文を真ん中に置く -->
             <!-- 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 目次をバックアップと同じ左のツリーにし、本文は右まで広げる（上に帯「設定 › 節」） -->
             <DockPanel x:Name="SettingsPage" Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
-            <!-- 2026-11-23: 目次は細く（節の名前は 5 文字まで） -->
-            <Border x:Name="SettingsTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16" Width="168" VerticalAlignment="Top">
-                <TreeView x:Name="SettingsTree" Style="{StaticResource SideTree}" ItemsSource="{Binding SettingsTree}" AutomationProperties.Name="設定の節" />
-            </Border>
+            <!-- 2026-11-27: 目次のツリーはサイドバーの下の段へ移した（SettingsSideTree。同日ユーザー希望「全ての画面のレイアウトを統一させたい」） -->
             <ScrollViewer x:Name="SettingsScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto" ScrollChanged="OnSettingsScrolled"
                           PreviewMouseWheel="OnSettingsUserScroll" PreviewMouseDown="OnSettingsUserScroll" PreviewKeyDown="OnSettingsUserScroll">
-                <StackPanel x:Name="SettingsColumn" Margin="16,0,32,24" LayoutUpdated="OnSettingsLayoutUpdated">
+                <StackPanel x:Name="SettingsColumn" Margin="32,0,32,24" LayoutUpdated="OnSettingsLayoutUpdated">
                     <StackPanel.Resources>
                         <Style x:Key="SettingsCard" TargetType="Border">
                             <Setter Property="CornerRadius" Value="16" />
@@ -3888,7 +3762,8 @@
             </DockPanel>
 
             <!-- 集める（MediaPick の統合の段階3。2026-11-11）: サイト・ダウンロード。中身は初めて開いたときに ShellView.xaml.cs で作る -->
-            <ContentControl x:Name="CollectHost" Focusable="False" Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
+            <!-- 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: 左右をほかの画面と同じ 32 に（中の画面の 16 と合わせて） -->
+            <ContentControl x:Name="CollectHost" Margin="16,-8,16,0" Focusable="False" Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- アーティストの画面（MediaPick の統合の段階4。2026-11-11）: 作者別。集めるを引き継いだあと、初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="ArtistsHost" Focusable="False" ContextMenu="{StaticResource GalleryMenu}" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
