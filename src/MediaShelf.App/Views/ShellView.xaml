@@ -1673,8 +1673,8 @@
                     </Button>
                 </StackPanel>
                 <!-- 2026-11-13: サイドバーを閉じる・開くボタンは、サイドバーの右上のつまみ（SidebarHandle）に移した -->
-                <!-- 2026-11-27 ユーザー希望「Youtubeみたいにしたい。ホームから全体的に下に下げて、三本戦とMediaShelfアイコンと文言を置く」: アプリの名前（押すとホームへ）は
-                     タブの帯の左端（2026-11-24〜）からサイドバーのいちばん上（≡ の右）へ移した（BrandButton） -->
+                <!-- 2026-11-27 ユーザー希望「Youtubeみたいにしたい。ホームから全体的に下に下げて、三本戦とMediaShelfアイコンと文言を置く」: アプリの名前は
+                     タブの帯の左端（2026-11-24〜）からサイドバーのいちばん上（≡ の右）へ移した（BrandMark。押しても何もしない） -->
                 <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Bottom" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
                          Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
@@ -1784,48 +1784,27 @@
                     </Style>
                 </DockPanel.Style>
                 <!-- 2026-11-27 ユーザー希望「Youtubeみたいにしたい。ホームから全体的に下に下げて、三本戦とMediaShelfアイコンと文言を置く。三本戦を推すと閉じて、
-                     閉じた状態でも三本戦分の幅は残り、各要素もアイコンだけ残るイメージ」: いちばん上に ≡ とアプリの名前（押すとホーム）。≡ で閉じる・開く -->
+                     閉じた状態でも三本戦分の幅は残り、各要素もアイコンだけ残るイメージ」: いちばん上に ≡ とアプリの名前。≡ で閉じる・開く -->
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
                     <Button x:Name="SidebarToggleButton" Style="{StaticResource GhostButton}" Width="44" Height="40" Padding="0" Focusable="False"
                             Command="{Binding ToggleSidebarCommand}" ToolTip="{Binding SidebarToggleText}" AutomationProperties.Name="{Binding SidebarToggleText}">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE700;" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Button>
-                    <Button x:Name="BrandButton" Margin="2,0,0,0" VerticalAlignment="Center"
-                            Command="{Binding GoHomeCommand}" ToolTip="ホームへ" AutomationProperties.Name="MediaShelf（ホームへ）" Cursor="Hand" Focusable="False">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Bd" CornerRadius="9" Padding="4,3,10,3" Background="Transparent">
-                                    <StackPanel Orientation="Horizontal">
-                                        <!-- 棚の図形はアプリのアイコンと同じ（Assets/AppLogo.xaml） -->
-                                        <Border Width="24" Height="24" CornerRadius="7">
-                                            <Border.Background>
-                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                    <GradientStop Offset="0" Color="#FF3D9DFF" />
-                                                    <GradientStop Offset="1" Color="#FF386EF1" />
-                                                </LinearGradientBrush>
-                                            </Border.Background>
-                                            <Image Margin="2" Source="{StaticResource AppLogoGlyph}" />
-                                        </Border>
-                                        <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Text="MediaShelf" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
-                                    </StackPanel>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                        <Button.Style>
-                            <Style TargetType="Button">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                    </Button>
+                    <!-- 同日ユーザー希望「サイドバーのMediaShelfをタップしても反応しないようにして」: 押せない表示だけ（ホームへはホームの項目で） -->
+                    <StackPanel x:Name="BrandMark" Orientation="Horizontal" Margin="6,0,0,0" VerticalAlignment="Center" Style="{StaticResource SidebarExpandedOnly}"
+                                AutomationProperties.Name="MediaShelf">
+                        <!-- 棚の図形はアプリのアイコンと同じ（Assets/AppLogo.xaml） -->
+                        <Border Width="24" Height="24" CornerRadius="7">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Offset="0" Color="#FF3D9DFF" />
+                                    <GradientStop Offset="1" Color="#FF386EF1" />
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Image Margin="2" Source="{StaticResource AppLogoGlyph}" />
+                        </Border>
+                        <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Text="MediaShelf" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                    </StackPanel>
                 </StackPanel>
 
                 <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Margin="12,4,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" Style="{StaticResource SidebarExpandedOnly}" />
@@ -1925,11 +1904,11 @@
                                     <TextBlock x:Name="Header" Text="{Binding Name}" Margin="12,10,0,3" FontSize="12" FontWeight="Bold"
                                                Foreground="{StaticResource MutedBrush}" />
                                     <DataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding Name}" Value="">
-                                            <Setter TargetName="Header" Property="Visibility" Value="Collapsed" />
-                                        </DataTrigger>
-                                        <!-- 閉じている間は見出しを出さない（アイコンだけ） -->
+                                        <!-- 閉じている間は見出しの文字を出さない（アイコンだけ）。同日ユーザー希望「サイドバーの閉じた時のアイコンの位置は閉じてないときと同じ高さにおいて」で、見出しの高さは残す -->
                                         <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                            <Setter TargetName="Header" Property="Visibility" Value="Hidden" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding Name}" Value="">
                                             <Setter TargetName="Header" Property="Visibility" Value="Collapsed" />
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
@@ -1948,7 +1927,8 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <GridSplitter x:Name="SidebarSplitter" Grid.Row="1" Height="11" Style="{StaticResource SidebarExpandedOnly}" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"
+                <!-- 同日ユーザー希望「サイドバーの分割線が重複のすぐ下にありすぎて違和感なので、少しスペースを設けて」: 線の上に 10 あける -->
+                <GridSplitter x:Name="SidebarSplitter" Grid.Row="1" Height="11" Margin="0,10,0,0" Style="{StaticResource SidebarExpandedOnly}" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"
                               Cursor="SizeNS" Focusable="False" ResizeBehavior="PreviousAndNext" ToolTip="ドラッグで高さを変えます">
                     <GridSplitter.Template>
                         <ControlTemplate TargetType="GridSplitter">
