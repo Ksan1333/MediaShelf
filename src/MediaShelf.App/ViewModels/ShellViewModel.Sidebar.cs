@@ -4,12 +4,13 @@ using CommunityToolkit.Mvvm.Input;
 namespace MediaShelf.App.ViewModels;
 
 // 左の一覧（サイドバー）を閉じる・開く（2026-11-13 ユーザー希望「サイドバーを閉じれるようにしてほしい」）。
-// タブの帯の左端のボタンか Ctrl+B で切り替える。閉じたままかどうかは設定に残し、次に起動したときも同じにする。
+// サイドバーのいちばん上の ≡ か Ctrl+B で切り替える。閉じたままかどうかは設定に残し、次に起動したときも同じにする。
+// 2026-11-27 ユーザー希望「Youtubeみたいにしたい」: 閉じても ≡ の幅の列を残し、項目はアイコンだけ出す。下の段のツリーは画面の中（ShowInnerTree）に出す。
 public sealed partial class ShellViewModel
 {
     /// <summary>左の一覧を閉じている。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SidebarToggleText))]
+    [NotifyPropertyChangedFor(nameof(SidebarToggleText), nameof(ShowInnerTree))]
     public partial bool IsSidebarCollapsed { get; set; }
 
     /// <summary>切り替えのボタンの説明。</summary>

@@ -1378,7 +1378,7 @@ public sealed class ReaderTests : IDisposable
         }
     });
 
-    /// <summary>サイドバーの列は Auto でなくなったので、サイドバーを閉じたら列の幅も 0 にし、開いたら戻す。</summary>
+    /// <summary>サイドバーの列は Auto でなくなったので、サイドバーを閉じたら列の幅も細く（2026-11-27 からはアイコンの列の 68。それまでは 0）し、開いたら戻す。</summary>
     [Fact]
     public void SidebarColumn_FollowsTheSidebar() => UiThread.Run(async () =>
     {
@@ -1396,7 +1396,8 @@ public sealed class ReaderTests : IDisposable
             shell.ToggleSidebarCommand.Execute(null);
             await Settle(view);
             Assert.True(shell.IsSidebarCollapsed);
-            Assert.Equal(0, column.ActualWidth);
+            Assert.Equal(68, column.ActualWidth, 1);
+            Assert.Equal(sidebar.ActualWidth + sidebar.Margin.Left + sidebar.Margin.Right, column.ActualWidth, 1);
 
             shell.ToggleSidebarCommand.Execute(null);
             await Settle(view);

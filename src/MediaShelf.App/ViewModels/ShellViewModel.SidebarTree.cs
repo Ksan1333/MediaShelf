@@ -18,8 +18,15 @@ public sealed partial class ShellViewModel
 
     public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree;
 
+    /// <summary>
+    /// サイドバーを閉じている間、下の段のツリーを画面の左に出すか（2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」）。
+    /// 作品の一覧・タグ別・作者別・重複の画面だけ（設定・バックアップは自分のツリー、ホーム・集めるは出さない）。
+    /// </summary>
+    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsDuplicatesPage);
+
     private void RaiseSidebarTree()
     {
+        OnPropertyChanged(nameof(ShowInnerTree));
         OnPropertyChanged(nameof(SidebarShowsTagTree));
         OnPropertyChanged(nameof(SidebarShowsAuthorTree));
         OnPropertyChanged(nameof(SidebarShowsDuplicateTree));

@@ -1521,6 +1521,40 @@
             </ContextMenu>
 
             <!-- 2026-11-13: フォルダー画面・タグ別の左のツリー（新着の整理のツリーと同じ見た目）。行を選ぶとそこを開く -->
+            <!-- 2026-11-27 サイドバーを閉じたとき（アイコンだけの列）の部品 -->
+            <Style x:Key="SidebarExpandedOnly" TargetType="FrameworkElement">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="SidebarLabel" TargetType="TextBlock">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <!-- 閉じている間は項目の名前をツールチップに出す -->
+            <Style x:Key="SidebarNavRow" TargetType="StackPanel">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                        <Setter Property="ToolTip" Value="{Binding Label}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <!-- 項目の一覧と下の段: ビューアの間はメディアの一覧に替わる。閉じている間はビューアでもアイコンの列を出す -->
+            <Style x:Key="SidebarNavPart" TargetType="FrameworkElement">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding DataContext.IsNavVisible, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                        <Setter Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
             <Style x:Key="SideTreePane" TargetType="Border">
                 <Setter Property="DockPanel.Dock" Value="Left" />
                 <Setter Property="Width" Value="260" />
@@ -1639,44 +1673,8 @@
                     </Button>
                 </StackPanel>
                 <!-- 2026-11-13: サイドバーを閉じる・開くボタンは、サイドバーの右上のつまみ（SidebarHandle）に移した -->
-                <!-- 2026-11-24 ユーザー希望「サイドバーの MediaShelf をタブの左端においてほしい」: アプリの名前（押すとホームへ。v1.13.0 のビュワーだけのモードなら、ふつうの MediaShelf として動き始める）。
-                     前はサイドバーのいちばん上の見出しカードだった。タブを分けた窓では出さない（Chrome の分けた窓と同じく、タブだけ） -->
-                <Button x:Name="BrandButton" DockPanel.Dock="Left" Margin="2,0,10,0" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
-                        Command="{Binding GoHomeCommand}" ToolTip="ホームへ" AutomationProperties.Name="MediaShelf（ホームへ）" Cursor="Hand" Focusable="False">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" CornerRadius="9" Padding="4,3,10,3" Background="Transparent">
-                                <StackPanel Orientation="Horizontal">
-                                    <!-- 棚の図形はアプリのアイコンと同じ（Assets/AppLogo.xaml） -->
-                                    <Border Width="24" Height="24" CornerRadius="7">
-                                        <Border.Background>
-                                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                                <GradientStop Offset="0" Color="#FF3D9DFF" />
-                                                <GradientStop Offset="1" Color="#FF386EF1" />
-                                            </LinearGradientBrush>
-                                        </Border.Background>
-                                        <Image Margin="2" Source="{StaticResource AppLogoGlyph}" />
-                                    </Border>
-                                    <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Text="MediaShelf" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
-                                </StackPanel>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                    <Button.Style>
-                        <Style TargetType="Button">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsDetachedWindow}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Button.Style>
-                </Button>
+                <!-- 2026-11-27 ユーザー希望「Youtubeみたいにしたい。ホームから全体的に下に下げて、三本戦とMediaShelfアイコンと文言を置く」: アプリの名前（押すとホームへ）は
+                     タブの帯の左端（2026-11-24〜）からサイドバーのいちばん上（≡ の右）へ移した（BrandButton） -->
                 <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Bottom" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
                          Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
@@ -1722,8 +1720,9 @@
                     <Style TargetType="ColumnDefinition">
                         <Setter Property="Width" Value="232" />
                         <Style.Triggers>
+                            <!-- 2026-11-27: 閉じてもアイコンだけの細い列（≡ の幅）を残す（YouTube と同じ） -->
                             <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
-                                <Setter Property="Width" Value="0" />
+                                <Setter Property="Width" Value="68" />
                             </DataTrigger>
                             <!-- 2026-11-27 ユーザー希望「タブを作ったらそのタブにはサイドバーが出るようにして」: 分けた窓にもサイドバーを出す -->
                             <!-- 2026-11-22: ギャラリーと並べている間は、サイドバー（ビューアのメディアの一覧。左のギャラリーと同じ作品）を出さず、画面を半分ずつにする -->
@@ -1745,54 +1744,19 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 2026-11-13 ユーザー希望「サイドバーを引っ込めるフックをサイドバーの最上部の右側に飛び出して表示してほしい」:
-             サイドバーの右上から飛び出したつまみ。押すと閉じ、閉じているときは窓の左端に残って押すと開く（Ctrl+B も同じ） -->
-        <Button x:Name="SidebarHandle" Grid.ColumnSpan="2" Panel.ZIndex="10" HorizontalAlignment="Left" VerticalAlignment="Top"
-                Width="16" Height="44" Cursor="Hand" Focusable="False"
-                Command="{Binding ToggleSidebarCommand}" ToolTip="{Binding SidebarToggleText}" AutomationProperties.Name="{Binding SidebarToggleText}">
-            <Button.Style>
-                <Style TargetType="Button">
-                    <Setter Property="Margin" Value="232,16,0,0" />
-                    <Setter Property="Content" Value="&#xE76B;" />
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="Bd" CornerRadius="0,8,8,0" Background="{StaticResource SurfaceBrush}">
-                                    <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" Text="{TemplateBinding Content}" FontSize="9"
-                                               Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
-                                        <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource TextBrush}" />
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
-                            <Setter Property="Margin" Value="0,16,0,0" />
-                            <Setter Property="Content" Value="&#xE76C;" />
-                        </DataTrigger>
-                        <!-- 2026-11-22: ギャラリーと並べている間はサイドバーを出さないので、つまみも出さない -->
-                        <DataTrigger Binding="{Binding IsSplitShown}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Button.Style>
-        </Button>
+        <!-- 2026-11-27 ユーザー希望「サイドバーの開閉のドラッグハンドルを消して、Youtubeみたいにしたい」: 右上から飛び出したつまみ（2026-11-13〜）はなくし、
+             サイドバーのいちばん上の ≡ で閉じる・開く（Ctrl+B も同じ） -->
 
         <!-- サイドバー -->
         <!-- v1.7.0: Pocket のサイドメニューと同じく、右の角を丸め、上から強調色が少しにじむ地。上にアプリの見出しカード -->
         <!-- 2026-11-12: タブの帯を上に移したので、左の一覧は今のタブ（黒）の中に浮かぶカードにする（タブの中に窓がある見え方） -->
-        <Border x:Name="Sidebar" Width="224" CornerRadius="16" Margin="8,4,0,8" Background="{StaticResource SurfaceBrush}">
+        <Border x:Name="Sidebar" CornerRadius="16" Margin="8,4,0,8" Background="{StaticResource SurfaceBrush}">
             <Border.Style>
                 <Style TargetType="Border">
+                    <Setter Property="Width" Value="224" />
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
-                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Setter Property="Width" Value="60" />
                         </DataTrigger>
                         <!-- 2026-11-22: ギャラリーと並べている間は出さない（左のギャラリーが一覧の代わり） -->
                         <DataTrigger Binding="{Binding IsSplitShown}" Value="True">
@@ -1808,13 +1772,66 @@
                         <GradientStop Offset="0.35" Color="#000A84FF" />
                     </LinearGradientBrush>
                 </Border.Background>
-            <DockPanel Margin="10,12,10,10">
-                <!-- 2026-11-24 ユーザー希望「サイドバーの MediaShelf をタブの左端においてほしい」: 見出しカード（押すとホーム）はタブの帯の左端（BrandButton）へ移した -->
+            <DockPanel>
+                <DockPanel.Style>
+                    <Style TargetType="DockPanel">
+                        <Setter Property="Margin" Value="10,8,10,10" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                <Setter Property="Margin" Value="8,8,8,10" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DockPanel.Style>
+                <!-- 2026-11-27 ユーザー希望「Youtubeみたいにしたい。ホームから全体的に下に下げて、三本戦とMediaShelfアイコンと文言を置く。三本戦を推すと閉じて、
+                     閉じた状態でも三本戦分の幅は残り、各要素もアイコンだけ残るイメージ」: いちばん上に ≡ とアプリの名前（押すとホーム）。≡ で閉じる・開く -->
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+                    <Button x:Name="SidebarToggleButton" Style="{StaticResource GhostButton}" Width="44" Height="40" Padding="0" Focusable="False"
+                            Command="{Binding ToggleSidebarCommand}" ToolTip="{Binding SidebarToggleText}" AutomationProperties.Name="{Binding SidebarToggleText}">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE700;" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Button>
+                    <Button x:Name="BrandButton" Margin="2,0,0,0" VerticalAlignment="Center"
+                            Command="{Binding GoHomeCommand}" ToolTip="ホームへ" AutomationProperties.Name="MediaShelf（ホームへ）" Cursor="Hand" Focusable="False">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" CornerRadius="9" Padding="4,3,10,3" Background="Transparent">
+                                    <StackPanel Orientation="Horizontal">
+                                        <!-- 棚の図形はアプリのアイコンと同じ（Assets/AppLogo.xaml） -->
+                                        <Border Width="24" Height="24" CornerRadius="7">
+                                            <Border.Background>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                    <GradientStop Offset="0" Color="#FF3D9DFF" />
+                                                    <GradientStop Offset="1" Color="#FF386EF1" />
+                                                </LinearGradientBrush>
+                                            </Border.Background>
+                                            <Image Margin="2" Source="{StaticResource AppLogoGlyph}" />
+                                        </Border>
+                                        <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Text="MediaShelf" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </StackPanel>
 
-                <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Margin="12,4,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Margin="12,4,0,0" FontSize="11" Foreground="{StaticResource MutedBrush}" Style="{StaticResource SidebarExpandedOnly}" />
                 <!-- 2026-11-10: 設定は一覧の下の段（2026-11-11 ガイドは削除）（見出し「アプリ」をやめて、一覧を短くした）。選び方は左の一覧と同じ -->
                 <Border DockPanel.Dock="Bottom" Margin="0,6,0,0" Padding="0,6,0,0" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Surface2Brush}"
-                        Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}">
+                        Style="{StaticResource SidebarNavPart}">
                     <ListBox x:Name="FooterNavList" ItemsSource="{Binding FooterNavs}" SelectedItem="{Binding FooterNav}" views:SelectOnPress.IsEnabled="True"
                              BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
                         <ListBox.ItemsPanel>
@@ -1822,6 +1839,12 @@
                         </ListBox.ItemsPanel>
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItem}">
+                                <Style.Triggers>
+                                    <!-- 2026-11-27: 閉じている間はアイコンだけなので、余白を左右同じに -->
+                                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                        <Setter Property="Padding" Value="5" />
+                                    </DataTrigger>
+                                </Style.Triggers>
                                 <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}" />
                                 <Setter Property="ContextMenu" Value="{StaticResource NavMenu}" />
                                 <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnNavRightButtonDown" />
@@ -1829,11 +1852,11 @@
                         </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:NavItem}">
-                                <StackPanel Orientation="Horizontal">
+                                <StackPanel Orientation="Horizontal" Style="{StaticResource SidebarNavRow}">
                                     <Border Style="{StaticResource NavTile}" Width="22" Height="22" CornerRadius="7" Background="{Binding Converter={x:Static views:NavTiles.Brush}}">
                                         <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="12" Text="{Binding Glyph}" />
                                     </Border>
-                                    <TextBlock Margin="8,0,0,0" Text="{Binding Label}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" />
+                                    <TextBlock Margin="8,0,0,0" Text="{Binding Label}" FontSize="13" FontWeight="Medium" VerticalAlignment="Center" Style="{StaticResource SidebarLabel}" />
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -1846,11 +1869,25 @@
                      上に項目の一覧、区切り線（ドラッグで高さを変えられる）の下にツリー。ふだんはフォルダーのツリー（押すとフォルダーの画面で開く）、
                      タグ別・作者別ではそのツリー（メディア別もフォルダーのツリー。ユーザー回答「いつもフォルダーのツリー」） -->
                 <!-- 同日ユーザー希望「区切り線はツールの重複のすぐ下においてほしい」: 上の段は項目の高さ（Auto）。窓が低いときは下の段に 120 残して上の段をスクロール（OnSidebarSplitSizeChanged） -->
-                <Grid x:Name="SidebarSplit" Visibility="{Binding IsNavVisible, Converter={StaticResource BoolToVisibility}}" SizeChanged="OnSidebarSplitSizeChanged">
+                <Grid x:Name="SidebarSplit" Style="{StaticResource SidebarNavPart}" SizeChanged="OnSidebarSplitSizeChanged">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" MinHeight="80" />
+                    <!-- 閉じている間はツリーを画面の中（InnerTreePane）に出すので、下の段はなし -->
+                    <RowDefinition>
+                        <RowDefinition.Style>
+                            <Style TargetType="RowDefinition">
+                                <Setter Property="Height" Value="*" />
+                                <Setter Property="MinHeight" Value="80" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                        <Setter Property="Height" Value="0" />
+                                        <Setter Property="MinHeight" Value="0" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </RowDefinition.Style>
+                    </RowDefinition>
                 </Grid.RowDefinitions>
                 <ListBox x:Name="SideNavList" Grid.Row="0" ItemsSource="{Binding NavView}" SelectedItem="{Binding SidebarNav}"
                          views:SelectOnPress.IsEnabled="True"
@@ -1859,6 +1896,12 @@
                     <!-- v0.71.0: 右クリックで「新しいタブで開く」（右クリックでは選ばない）、中クリックでも新しいタブに開く -->
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItem}">
+                            <Style.Triggers>
+                                <!-- 2026-11-27: 閉じている間はアイコンだけなので、余白を左右同じに -->
+                                <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                    <Setter Property="Padding" Value="5" />
+                                </DataTrigger>
+                            </Style.Triggers>
                             <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}" />
                             <Setter Property="ContextMenu" Value="{StaticResource NavMenu}" />
                             <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnNavRightButtonDown" />
@@ -1866,6 +1909,15 @@
                         </Style>
                     </ListBox.ItemContainerStyle>
                     <!-- セクション見出し（ライブラリ / アプリ） -->
+                    <ListBox.Style>
+                        <Style TargetType="ListBox">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                    <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Hidden" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ListBox.Style>
                     <ListBox.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
@@ -1876,6 +1928,10 @@
                                         <DataTrigger Binding="{Binding Name}" Value="">
                                             <Setter TargetName="Header" Property="Visibility" Value="Collapsed" />
                                         </DataTrigger>
+                                        <!-- 閉じている間は見出しを出さない（アイコンだけ） -->
+                                        <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                                            <Setter TargetName="Header" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
@@ -1883,16 +1939,16 @@
                     </ListBox.GroupStyle>
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:NavItem}">
-                            <StackPanel Orientation="Horizontal">
+                            <StackPanel Orientation="Horizontal" Style="{StaticResource SidebarNavRow}">
                                 <Border Style="{StaticResource NavTile}" Background="{Binding Converter={x:Static views:NavTiles.Brush}}">
                                     <TextBlock Style="{StaticResource NavTileGlyph}" Text="{Binding Glyph}" />
                                 </Border>
-                                <TextBlock Margin="10,0,0,0" Text="{Binding Label}" FontWeight="Medium" VerticalAlignment="Center" />
+                                <TextBlock Margin="10,0,0,0" Text="{Binding Label}" FontWeight="Medium" VerticalAlignment="Center" Style="{StaticResource SidebarLabel}" />
                             </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
-                <GridSplitter x:Name="SidebarSplitter" Grid.Row="1" Height="11" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"
+                <GridSplitter x:Name="SidebarSplitter" Grid.Row="1" Height="11" Style="{StaticResource SidebarExpandedOnly}" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"
                               Cursor="SizeNS" Focusable="False" ResizeBehavior="PreviousAndNext" ToolTip="ドラッグで高さを変えます">
                     <GridSplitter.Template>
                         <ControlTemplate TargetType="GridSplitter">
@@ -1902,7 +1958,7 @@
                         </ControlTemplate>
                     </GridSplitter.Template>
                 </GridSplitter>
-                <Grid Grid.Row="2">
+                <Grid x:Name="SidebarTrees" Grid.Row="2">
                     <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー"
                               AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop"
                               Visibility="{Binding SidebarShowsDiskTree, Converter={StaticResource BoolToVisibility}}" />
@@ -1976,7 +2032,21 @@
                 </Grid>
                 </Grid>
                 <!-- ビューアだけのとき: サイドバーにメディアの一覧（表示中の一覧でアプリ内で開ける作品）を出す。選ぶとその作品に移る -->
-                <DockPanel Visibility="{Binding IsMediaListVisible, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel>
+                    <!-- 2026-11-27: サイドバーを閉じている間は、ビューアでもメディアの一覧ではなく項目のアイコンの列 -->
+                    <DockPanel.Style>
+                        <Style TargetType="DockPanel">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsMediaListVisible}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DockPanel.Style>
                     <!-- 2026-11-08 ユーザー希望「ビュワーの一覧からも操作したい（一括操作とかも）」: 左の丸・Ctrl・Shift で選び、下の帯・右クリックで選んだ作品に操作する。
                          v1.7.0: 見出しと「すべて選択」を 1 行にして、一覧を広くした -->
                     <DockPanel DockPanel.Dock="Top" Margin="6,0,0,6">
@@ -2721,6 +2791,10 @@
                 </Border>
             </Grid>
 
+            <!-- 2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」: サイドバーを閉じている間は、サイドバーの下の段のツリー（SidebarTrees）を
+                 ここに移して画面の左に出す（ShellView.PlaceSidebarTrees） -->
+            <Border x:Name="InnerTreePane" Style="{StaticResource SideTreePane}" Margin="32,0,0,16"
+                    Visibility="{Binding ShowInnerTree, Converter={StaticResource BoolToVisibility}}" />
             <!-- 選んだ項目の画面（一覧・設定・準備中）。どの項目を選んでもすぐ切り替える -->
             <Grid>
             <DockPanel>

@@ -57,6 +57,7 @@ public partial class ShellView : UserControl
                 if (shell.SettingsSection != ShellViewModel.SettingsSections[0])
                     ScrollToSettingsSection(shell.SettingsSection); // 画面を作る前に選んでいた節（前は目次の ListBox の選択が拾っていた）
                 UpdateSortHeaders(shell);
+                PlaceSidebarTrees(shell); // 2026-11-27: 閉じたまま起動したら、ツリーは画面の左
                 shell.VideoWindow = _videoWindow;
                 // 2026-11-24: 新着の整理の「作者を登録…」は、集めるの作者の登録（X を探して入れる）を使う
                 shell.AuthorRegistrar = (name, adult) => EnsureCollect(shell) is { } collect
@@ -162,8 +163,36 @@ public partial class ShellView : UserControl
     /// サイドバーの上の段（項目の一覧）は項目の高さで、区切り線はツールの最後の項目のすぐ下（2026-11-27 ユーザー希望
     /// 「区切り線はツールの重複のすぐ下においてほしい」）。窓が低いときだけ、下のツリーに 120 残して一覧をスクロールにする。
     /// </summary>
-    private void OnSidebarSplitSizeChanged(object sender, SizeChangedEventArgs e) =>
-        SideNavList.MaxHeight = Math.Max(100, e.NewSize.Height - 120);
+    private void OnSidebarSplitSizeChanged(object sender, SizeChangedEventArgs e) => FitSideNavList();
+
+    private void FitSideNavList()
+    {
+        // 閉じている間は下の段がないので、一覧は高さいっぱい
+        var collapsed = DataContext is ShellViewModel { IsSidebarCollapsed: true };
+        SideNavList.MaxHeight = collapsed ? double.PositiveInfinity : Math.Max(100, SidebarSplit.ActualHeight - 120);
+    }
+
+    /// <summary>
+    /// サイドバーの下の段のツリー（SidebarTrees）を、閉じている間は画面の左（InnerTreePane）、開いている間はサイドバーに置く
+    /// （2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」）。ツリーは 1 つだけで、ドラッグで移す・スクロールの位置などはそのまま。
+    /// </summary>
+    private void PlaceSidebarTrees(ShellViewModel shell)
+    {
+        if (shell.IsSidebarCollapsed)
+        {
+            if (!ReferenceEquals(InnerTreePane.Child, SidebarTrees))
+            {
+                SidebarSplit.Children.Remove(SidebarTrees);
+                InnerTreePane.Child = SidebarTrees;
+            }
+        }
+        else if (!SidebarSplit.Children.Contains(SidebarTrees))
+        {
+            InnerTreePane.Child = null;
+            SidebarSplit.Children.Add(SidebarTrees);
+        }
+        FitSideNavList();
+    }
 
     private void OnTopMenuClick(object sender, RoutedEventArgs e)
     {
@@ -376,6 +405,8 @@ public partial class ShellView : UserControl
             return;
         if (e.PropertyName is nameof(ShellViewModel.SortBy) or nameof(ShellViewModel.SortDescending))
             UpdateSortHeaders(shell);
+        if (e.PropertyName == nameof(ShellViewModel.IsSidebarCollapsed))
+            PlaceSidebarTrees(shell); // 2026-11-27
         if (e.PropertyName == nameof(ShellViewModel.CollectPageName) && shell.CollectPageName is { } collectPage)
             ShowCollect(shell, collectPage);
         if (e.PropertyName == nameof(ShellViewModel.IsArtistsPage) && shell.IsArtistsPage)
