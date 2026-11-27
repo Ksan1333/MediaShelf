@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-28 v2.18.0 RAR・7z の書庫を ZIP と同じように読む - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.18.0 RAR・7z の書庫を ZIP と同じように読む</h1>
+  <p class="meta">2026-11-28 ・ v2.17.0（<code>27d94df</code>）からの変更</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>ユーザーの質問「MediaShelfってrarひらけない？」に、RAR・CBR と 7z・CB7 のマンガをビューアで読み、種類の判定・サムネイル・「プログラムから開く」の登録も合わせる案を出し、「すすめて」と言われた</li>
+      <li>使う部品の判断は ADR 0009（SharpCompress 1.0.0・MIT。.NET だけで、ネイティブの DLL はない）</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-11-28-v2180-rar-viewer.png" alt="架空の RAR のマンガをビューアで開いた画面"><figcaption>架空のマンガ（ソリッドの RAR5「架空の漫画.cbr」）を外から開いた画面。左の一覧には、同じフォルダーの 7z（7-Zip で圧縮）も 1 枚目のサムネイル付きで並ぶ（--render-snapshot で画面を出さずに描いた）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>v2.17.0 がアプリ内で読む書庫は ZIP だけで、RAR・7z は「既定のアプリで開く形式」（メディアの拡張子に入れたときだけ作品にし、Windows の既定のアプリで開く）だった。サムネイルも Windows のものだけ</li>
+      <li>RAR・7z には ZIP にない形がある: ソリッド（前のファイルから順に展開しないと中身が出ない）、名前まで隠すパスワード、分割（<code>名前.part1.rar</code>）。ページを 1 枚読むたびに先頭から展開し直すと、後ろのページほど遅くなる</li>
+      <li>RAR を既定のアプリとして MediaShelf に結び付けると、アプリ内で開けない RAR（画像のないもの）を「既定のアプリで開く」が MediaShelf 自身を起動し直してしまう</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li><strong>読む部品:</strong> <code>ArchiveFormats</code>（拡張子と中身の先頭の印で形式を決める）と <code>ArchiveReader</code>（ZIP は今までの System.IO.Compression、RAR・7z は SharpCompress）。壊れた・途中で切れた・パスワード付き・分割の一部は、開くときに画面に出せる文で知らせる</li>
+      <li><strong>ビューア:</strong> <code>ArchivePageSource</code>。ソリッドの書庫は 1 回順に展開しながら、通り過ぎたページを一時フォルダーに置く（閉じたら消す）。上限は ZIP と同じ</li>
+      <li><strong>ほかの場所:</strong> サムネイル・AI のタグの表紙（<code>BookArchive.ReadFirstImage</code>）、走査の種類の判定（<code>ZipInspector</code>）、作品の中身の画面、ファンサイトの投稿の中の書庫</li>
+      <li><strong>最初の起動:</strong> zip を入れたメディアに rar・7z、cbz を入れたメディアに cbr・cb7 を一度だけ足し、すべてのルートを一度走査し直す（前からある RAR・7z を作品にする）</li>
+      <li><strong>エクスプローラー:</strong> 「プログラムから開く」の登録に .rar・.cbr・.7z・.cb7 を足し、前の版で登録したままなら設定で案内する。既定のアプリが MediaShelf 自身のときは開き直さない</li>
+      <li><strong>音声・ゲーム:</strong> RAR・7z の音声は既定のアプリで開き、ゲームは「未展開」と出して既定のアプリで開く（アプリ内の再生・展開は今までどおり ZIP だけ）</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet build MediaShelf.slnx -c Release
+dotnet test  MediaShelf.slnx -c Release</pre>
+    <ul>
+      <li>テストの書庫はテストの中で作る（無圧縮の RAR4・RAR5 を書く小さな書き手と、7-Zip で作った 7z を Base64 で埋めたもの。中身は架空）</li>
+      <li>SharpCompress の試験用の書庫（圧縮した RAR4・RAR5、ソリッド・パスワード付き・分割）と 7-Zip で作った 7z を、全部のファイルを展開して確かめた（コミットしない一時のスクリプト）</li>
+      <li>画面は <code>MediaShelf.exe --render-snapshot … --demo --open-file &lt;架空の RAR&gt;</code> で描いた（上の画像。7z も同じ）。設定の「エクスプローラーから開く」も描き、この PC に前の版の登録が残っているので「前の版で登録したままです…」と出ることを確かめた（登録は読んだだけ。画像は PC のパスが写るので載せない）</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>RAR・7z のマンガのビューア・サムネイル・走査・中身・投稿の中の書庫・メディアの拡張子・エクスプローラーの登録</li></ul>
+      <span class="badge todo">未実装</span><ul><li>パスワード付きの書庫・分割された RAR を読むこと、RAR・7z の音声の再生とゲームの展開（ZIP だけ）</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実際のライブラリの RAR・7z（大きいソリッドの書庫で後ろのページへ飛ぶ速さ）、エクスプローラーで「プログラムから開く」を選んだときの実際の動き</li></ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>ユーザーに確認してほしいこと</h2>
+    <ol class="asks">
+      <li>更新後の最初の起動で、前からある RAR・7z が作品として出るか（裏で全部のフォルダーを一度走査し直す）</li>
+      <li>大きい RAR のマンガで、ページ送り・後ろへ飛ぶ速さが気にならないか</li>
+      <li>RAR をエクスプローラーから開きたいときは、設定の「エクスプローラーから開く」でもう一度「MediaShelf で開けるようにする…」を押す</li>
+    </ol>
+  </section>
+</main>
+</body>
+</html>
