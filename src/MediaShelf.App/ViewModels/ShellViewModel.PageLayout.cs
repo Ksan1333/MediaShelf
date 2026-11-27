@@ -12,8 +12,8 @@ public sealed record PageCrumb(string Label, NavItem? Target, bool IsCurrent);
 public sealed partial class ShellViewModel
 {
     /// <summary>検索バーを、その画面で使えない形（淡色）で出す（一覧・タグ別・作者別のほか）。
-    /// 新着の整理（タブのある画面）は出さない（2026-11-27 ユーザー希望「新着の整理のトップバーがごちゃついている。新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」）。</summary>
-    public bool ShowPlaceholderSearch => !ShowGalleryFilterBar && !IsTagsPage && !IsAuthorCardsPage && !IsArtistsPage && !HasPageTabs; // 作者の画面は自分の検索の段（ArtistsPage.PlaceParts）
+    /// 新着の整理も出す（タブと操作の帯はパンくずの下。2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」）。</summary>
+    public bool ShowPlaceholderSearch => !ShowGalleryFilterBar && !IsTagsPage && !IsAuthorCardsPage && !IsArtistsPage; // 作者の画面は自分の検索の段（ArtistsPage.PlaceParts）
 
     /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。</summary>
     public bool ShowPlainCrumb => !(IsTagsPage || IsAuthorCardsPage || IsBackupPage || IsDuplicatesPage || IsSettingsPage || IsFolderMode || ShowGroupBar);

@@ -2150,6 +2150,9 @@
                     <RowDefinition Height="Auto" />
                     <!-- v0.80.0: グループの帯は受信箱の帯の下（同じ行だと受信箱の入れる先を隠していた） -->
                     <RowDefinition Height="Auto" />
+                    <!-- 2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」: パンくず（行 3・4）の下に新着の整理のタブ（行 5）と操作の帯（行 6） -->
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel VerticalAlignment="Bottom">
                 <StackPanel Orientation="Horizontal">
@@ -2528,8 +2531,8 @@
 
                 <!-- フォルダー画面のアドレスバー（エクスプローラーと同じく 戻る・進む・上へ ＋ パンくず） -->
                 <!-- 受信箱の操作（§5.10。仮 UI）。v0.79.0: 選んだ作品を「入れる先」へすぐ移すか、ごみ箱へ移す（確認なし。一覧からすぐ外れる） -->
-                <!-- 2026-11-27 ユーザー希望「新着の整理のトップバーがごちゃついている。新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 題名のすぐ下にタブ（行 1）、その下にこの帯（行 2）。淡色の検索バーは出さない -->
-                <Border x:Name="InboxBand" Grid.Row="2" Margin="0,12,0,0" CornerRadius="16" Background="{StaticResource SurfaceBrush}" Padding="10,8"
+                <!-- 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を…下に移して」（同日「パンくずリストの下においてほしいという意図だった」）: パンくずの下、タブ（行 5）の下（行 6） -->
+                <Border x:Name="InboxBand" Grid.Row="6" Margin="0,12,0,0" CornerRadius="16" Background="{StaticResource SurfaceBrush}" Padding="10,8"
                         Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
                     <!-- v0.81.0（2026-11-06 ユーザー回答）: 1 段目 = 操作と「入れる先を探す」、2 段目 = 入れる先（最近使った先 → メディアごとの「動画 ▾」）、
                          探しているときは 3 段目に探した先。説明はマウスを乗せると出す -->
@@ -2619,8 +2622,8 @@
                     </DockPanel>
                 </Border>
                 <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認）。件数つき。
-                     2026-11-27: いったん検索バーの下へ移したが、同日ユーザー希望「新着の整理のトップバーがごちゃついている」で題名のすぐ下（行 1）に戻した -->
-                <ListBox x:Name="PageTabBox" Grid.Row="1" Margin="0,12,0,0" HorizontalAlignment="Left" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
+                     2026-11-27: 2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」: パンくずの下（行 5） -->
+                <ListBox x:Name="PageTabBox" Grid.Row="5" Margin="0,12,0,0" HorizontalAlignment="Left" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
                          Visibility="{Binding HasPageTabs, Converter={StaticResource BoolToVisibility}}"
                          Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource UnderlineTab}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="画面の中のタブ">
@@ -2988,7 +2991,7 @@
                                 <GridViewColumn x:Name="TitleColumn" Header="名前" Width="220" DisplayMemberBinding="{Binding DisplayName}" />
                                 <!-- 同日ユーザー指摘「日付が出てない」: 名前の日付がなければファイルの更新日（フォルダーは中でいちばん新しい作品） -->
                                 <GridViewColumn Header="日付" Width="96" DisplayMemberBinding="{Binding ListDateText}" />
-                                <GridViewColumn x:Name="SizeColumn" Header="容量" Width="76" DisplayMemberBinding="{Binding SizeText}" />
+                                <GridViewColumn x:Name="SizeColumn" Header="容量" Width="96" DisplayMemberBinding="{Binding SizeText}" />
                                 <GridViewColumn x:Name="StateColumn" Header="状態" Width="76" DisplayMemberBinding="{Binding StateLabel}" />
                                 <GridViewColumn x:Name="AgeColumn" Header="年齢区分" Width="124" DisplayMemberBinding="{Binding AgeLabel}" />
                                 <GridViewColumn x:Name="HandlingColumn" Header="扱い" Width="110" DisplayMemberBinding="{Binding HandlingLabel}" />

@@ -90,7 +90,16 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     /// <summary>右クリックにフォルダーの設定を出すか。</summary>
     public bool HasSettings => SettingLocation is not null;
 
-    public override string SizeText => Detail is null ? WorkRow.FormatSize(sizeBytes) : "";
+    public override string SizeText => Detail is null ? WorkRow.FormatSize(sizeBytes) : IsDrive ? Detail.Split(" / ")[0] : "";
+
+    /// <summary>ドライブの一覧の行（更新日時がなく、説明は空きと全体の大きさ）。</summary>
+    private bool IsDrive => Detail is not null && ModifiedUtc == DateTime.MinValue;
+
+    /// <summary>
+    /// 一覧（リスト）の日付の列: PC のフォルダーは更新日、ドライブとライブラリのフォルダーは空
+    /// （2026-11-27 ユーザー指摘「ギャラリーで一覧にしたら、日時のとこに容量の情報が記載される」: 前はドライブの空きをここに出していた。空きは容量の列へ）。
+    /// </summary>
+    public override string ListDateText => ModifiedUtc > DateTime.MinValue ? ModifiedUtc.ToLocalTime().ToString("yyyy/MM/dd", CultureInfo.InvariantCulture) : "";
 
     /// <summary>件数・容量に、保管と年齢区分（未分類以外）を添える。</summary>
     public string Subtitle => string.Join(" · ", (Detail is null ? new[] { $"{count:N0} 件", SizeText, PolicyText } : [Detail, PolicyText]).Where(s => s.Length > 0));
