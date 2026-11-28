@@ -293,10 +293,12 @@ public sealed class CollectView : UserControl
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
         var folder = CollectFolder(dataFolder);
         Directory.CreateDirectory(folder);
-        var panel = new SettingsPanel(new Store(Path.Combine(dataFolder, CollectImport.FileName)), folder, text => shell.StatusText = text).Embedded();
+        var store = new Store(Path.Combine(dataFolder, CollectImport.FileName));
+        var panel = new SettingsPanel(store, folder, text => shell.StatusText = text).Embedded();
         if (app is null || !app.Dispatcher.CheckAccess())
             panel.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
         panel.Saved += saved;
+        panel.DlsiteMover = moves => shell.MoveDlsiteWorksAsync(store, moves); // 移した DLsite の作品は、ライブラリでも同じ作品のまま新しい場所へ
         return panel;
     }
 

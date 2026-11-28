@@ -134,6 +134,49 @@ public partial class SettingsPanel : UserControl
         Saved?.Invoke();
     }
 
+    /// <summary>
+    /// 前の形で保存した DLsite の作品を移す処理（MediaShelf のライブラリの作品も同じ作品のまま新しい場所へ付け替える。
+    /// ShellViewModel.MoveDlsiteWorksAsync）。なければ移すだけ。
+    /// </summary>
+    public Func<IReadOnlyList<DlsiteMove>, Task<(List<DlsiteMove> Moved, List<string> Errors)>>? DlsiteMover { get; set; }
+
+    /// <summary>
+    /// 「一覧を見て移す」: 前の形（作者^名前\作品名）で保存した DLsite の作品を探し、何をどこへ移すかの一覧を見せてから移す
+    /// （2026-11-29 ユーザーの回答「今までの分は新しい形に移す」。ADR 0011）。探す・移すは裏で行う。
+    /// </summary>
+    async void OnMoveDlsiteWorks(object sender, RoutedEventArgs e)
+    {
+        DlsiteMoveButton.IsEnabled = false;
+        try
+        {
+            var moves = await Task.Run(() => DlsiteMoves.Plan(store));
+            if (moves.Count == 0)
+            {
+                status("前の形（作者^名前\\作品名）で保存した DLsite の作品はありません。");
+                return;
+            }
+            var chosen = DlsiteMoveDialog.Show(Window.GetWindow(this), moves);
+            if (chosen.Count == 0)
+            {
+                status("DLsite の作品は移しませんでした。");
+                return;
+            }
+            status($"DLsite の作品 {chosen.Count} 件を移しています…");
+            var (moved, errors) = await (DlsiteMover?.Invoke(chosen) ?? Task.Run(() => DlsiteMoves.Apply(store, chosen)));
+            status($"DLsite の作品 {moved.Count} 件を「Dlsite\\[サークル名] 作品名」へ移しました。"
+                + (errors.Count > 0 ? $"（{errors.Count} 件は使用中などで移せませんでした：{string.Join("・", errors.Take(3))}）" : ""));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                                   or Microsoft.Data.Sqlite.SqliteException)
+        {
+            status("DLsite の作品を移せませんでした：" + ex.Message);
+        }
+        finally
+        {
+            DlsiteMoveButton.IsEnabled = true;
+        }
+    }
+
     void OnJapaneseAudioChanged(object sender, RoutedEventArgs e)
     {
         if (loading) return;

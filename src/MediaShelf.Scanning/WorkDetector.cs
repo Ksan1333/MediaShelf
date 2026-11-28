@@ -455,18 +455,21 @@ public static partial class WorkDetector
 
     public const string AuthorAudioWorkReason = "作者のフォルダーの中の音声作品（フォルダー 1 つ）";
 
+    public const string DlsiteAudioWorkReason = "Dlsite のフォルダーの中の音声作品（フォルダー 1 つ）";
+
     /// <summary>
     /// 作者のフォルダー（作者^名前）のすぐ下の、音声を含み下にフォルダーを持つフォルダーは、中の構成に関わらず 1 作品
     /// （2026-11-12 ユーザー指摘「音声のメディア別が崩れすぎてる。作者フォルダの中に複数作品があると崩れる？」）。
     /// 「作品\01_本編（WAV）\01_BGM・SEあり\T01….wav」「作品\MP3\SE有り\【1】.mp3」「作品\購入特典\シナリオ\….pdf」のように深い作品が、
     /// 曲・PDF・画像の 1 つずつに分かれて並んでいた。EXE を含む・動画のほうが多いフォルダーはこの規則では決めない（ゲーム・動画の作品）。
     /// 下にフォルダーのないフォルダー（投稿が並ぶだけのフォルダー）は今の判定のまま。
+    /// DLsite で保存した作品を入れる Dlsite のフォルダー（「Dlsite\[サークル名] 作品名」。ADR 0011）のすぐ下のフォルダーも同じ。
     /// </summary>
     private static WorkCandidate? TryAuthorAudioWork(ScannedDirectory dir)
     {
         if (dir.Directories.Count == 0
             || Path.GetFileName(Path.GetDirectoryName(dir.RelativePath.Replace('/', '\\').TrimEnd('\\'))) is not { } parent
-            || AuthorFolders.NameOf(parent) is null)
+            || (AuthorFolders.NameOf(parent) is null && !AuthorFolders.IsDlsiteFolder(parent)))
             return null;
         var audio = CountRecursive(dir, FileCategory.Audio, int.MaxValue);
         if (audio == 0 || CountRecursive(dir, FileCategory.Executable, int.MaxValue) > 0
@@ -476,7 +479,8 @@ public static partial class WorkDetector
         CollectFiles(dir, files);
         files.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.RelativePath, b.RelativePath));
         var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
-        return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, MediaKind.Audio, dir.Name, AuthorAudioWorkReason, false, assets);
+        return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, MediaKind.Audio, dir.Name,
+            AuthorFolders.IsDlsiteFolder(parent) ? DlsiteAudioWorkReason : AuthorAudioWorkReason, false, assets);
     }
 
     public const string MusicTrackReason = "音楽フォルダーの曲";

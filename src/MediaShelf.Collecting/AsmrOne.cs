@@ -24,7 +24,8 @@ public sealed record AsmrOneFile(string Path, string Url, long Size);
 
 /// <summary>
 /// ASMR Online（asmr.one）の作品の保存。作品の情報とファイルの一覧は公開の API から読み（ログインは要らない）、
-/// ファイルはサイトのフォルダの構成のまま1つずつ取る。保存先は DLsite と同じ「保存先\作者^作者名\作品名\」。
+/// ファイルはサイトのフォルダの構成のまま1つずつ取る。保存先は「保存先\作者^作者名\作品名\」（DLsite で保存する作品は 2026-11-29 から
+/// 「Dlsite\[サークル名] 作品名\」だが、ASMR Online は今のまま。ADR 0011）。
 /// 作品は DLsite の作品番号（RJ…）で見分ける。翻訳版の作品は、ASMR Online に日本語版があれば日本語版を保存する。
 /// </summary>
 public static partial class AsmrOne

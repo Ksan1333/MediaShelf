@@ -38,25 +38,43 @@ public static partial class CreatorFolders
     public static string? DlsiteRoot(Store store, string kind) =>
         store.GetSetting(SettingKeys.SaveFolderFor(Dlsite.SettingSource(kind))) ?? FileNames.ResolveFolder(store, Sources.Dlsite);
 
+    /// <summary>DLsite で保存した作品を入れるフォルダの名前（種類ごとの保存先の中。2026-11-29 ユーザー希望。ADR 0011）。</summary>
+    public const string DlsiteFolderName = "Dlsite";
+
     /// <summary>
-    /// DLsite の作品のフォルダ「保存先\作者^作者名」。保存先は作品の種類ごと。作者名は、作品のサークルを登録した作者がいればその作者の名前、
-    /// ほかはサークル名（DLsite は登録していない作者でも「作者^」のフォルダにする）。声優として登録した作者はフォルダに使わない。
-    /// 保存先が未設定なら null。
+    /// DLsite の作品を入れるフォルダ「保存先\Dlsite」（2026-11-29 ユーザー希望「Dlsite を親フォルダとして、フォルダ名にサークル名を付けてほしい。
+    /// それぞれのメディアフォルダに Dlsite フォルダを入れる」。ADR 0011）。保存先は作品の種類ごと。保存先そのものが Dlsite のフォルダなら二重にしない。
+    /// 作品のフォルダはこの下の「[サークル名] 作品名」（<see cref="DlsiteWorkName"/>）。保存先が未設定なら null。
     /// </summary>
-    public static string? DlsiteFolder(Store store, DlsiteWork work)
-    {
-        if (DlsiteRoot(store, work.Kind) is not { } root) return null;
-        var name = (work.MakerId is { } maker ? store.FindCreatorByAccount(Sources.Dlsite, maker)?.Name : null)
-            ?? Blank(work.MakerName) ?? work.MakerId;
-        return name is null ? null : Folder(root, name);
-    }
+    public static string? DlsiteFolder(Store store, DlsiteWork work) =>
+        DlsiteRoot(store, work.Kind) is { } root ? DlsiteContainer(root) : null;
+
+    /// <summary>保存先の中の Dlsite のフォルダ（保存先そのものが Dlsite のフォルダならそのまま）。</summary>
+    public static string DlsiteContainer(string root) =>
+        string.Equals(Path.GetFileName(root.TrimEnd('\\', '/')), DlsiteFolderName, StringComparison.OrdinalIgnoreCase)
+            ? root : Path.Combine(root, DlsiteFolderName);
+
+    /// <summary>
+    /// DLsite の作品のフォルダの名前「[サークル名] 作品名」。サークル名は DLsite のサークル名（登録した作者の名前ではない。ユーザーの回答
+    /// 「サークルも作者として出す」: ライブラリの作者の画面はこの名前でつなぐ）。サークルが分からなければ作品名だけ。
+    /// </summary>
+    public static string DlsiteWorkName(DlsiteWork work) =>
+        (Blank(work.MakerName) ?? work.MakerId) is { } circle ? CircleWorkName(circle, Dlsite.FolderName(work)) : Dlsite.FolderName(work);
+
+    /// <summary>
+    /// 「[サークル名] 作品のフォルダの名前」。サークル名の [ ] は全角にする（ライブラリはいちばん初めの ] までをサークル名として読む。
+    /// 作者の名前のキーは全角半角を区別しないので、同じ作者につながる）。
+    /// </summary>
+    public static string CircleWorkName(string circle, string workFolderName) =>
+        $"[{Name(circle).Replace('[', '［').Replace(']', '］')}] {workFolderName}";
 
     /// <summary>ASMR Online の保存先。ASMR Online の保存先、なければ DLsite の音声の保存先（なければ共通の保存先）。</summary>
     public static string? AsmrOneRoot(Store store) =>
         store.GetSetting(SettingKeys.SaveFolderFor(Sources.AsmrOne)) ?? DlsiteRoot(store, Dlsite.Voice);
 
     /// <summary>
-    /// ASMR Online の作品のフォルダ「保存先\作者^作者名」。DLsite と同じく、作者名はサークルを登録した作者の名前か、サークル名。
+    /// ASMR Online の作品のフォルダ「保存先\作者^作者名」。作者名はサークルを登録した作者の名前か、サークル名。
+    /// DLsite の作品の「Dlsite\[サークル名] 作品名」（2026-11-29）には合わせない（ユーザーの回答「ASMR Online は今のまま」）。
     /// 保存先が未設定なら null。
     /// </summary>
     public static string? AsmrOneFolder(Store store, AsmrOneWork work)

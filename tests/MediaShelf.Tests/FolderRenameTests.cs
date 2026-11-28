@@ -94,6 +94,57 @@ public sealed class FolderRenameTests : IDisposable
         Assert.False(Directory.Exists(Path.Combine(_rootPath, "30_manga", "作者^" + from))); // 空になった元のフォルダーは消す
     }
 
+    /// <summary>
+    /// 2026-11-29 ADR 0011: Dlsite の中の「[名前] 作品名」は作品のフォルダーそのものなので、統合では [ ] の中だけを先の作者の名前に変える。
+    /// ほかの作者のフォルダーの中身を Dlsite の作品のフォルダーへまとめない（先の作者に「作者^名前」がなければ、その名前で作る）。
+    /// </summary>
+    [Fact]
+    public async Task MergeAuthorFolders_RenamesOnlyTheCircleOfDlsiteWorkFolders()
+    {
+        DemoLibrary.AddAuthorFolders(_rootPath);
+        void Write(string relative)
+        {
+            var path = Path.Combine(_rootPath, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, new byte[6000]);
+        }
+        Write(@"60_voice\Dlsite\[架空サークルP] 架空の音声作品\本編\01_はじめ.mp3");
+        Write(@"60_voice\Dlsite\[架空サークルP] 架空の音声作品\特典\おまけ.mp3");
+        Write(@"60_voice\Dlsite\[架空作家G] 架空の別の音声作品\本編\01_はじめ.mp3");
+        Write(@"60_voice\Dlsite\[架空作家G] 架空の別の音声作品\特典\おまけ.mp3");
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = new MediaShelf.App.ViewModels.ShellViewModel(_library, new NullOpener(), new NullDialogs());
+        TestShell.Flat(shell);
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        Assert.Equal(["架空サークルP", "架空作家G", "架空作家H"], shell.AuthorItems.Select(a => a.Name).Order(StringComparer.Ordinal));
+        var gCount = shell.AuthorItems.Single(a => a.Name == "架空作家G").Count;
+
+        // 作者 → サークル: 「作者^架空作家G」は「作者^架空サークルP」に名前を変え、G の Dlsite の作品は [ ] の中だけを変える（P の作品のフォルダーにはまとめない）
+        var toCircle = shell.PlanAuthorFolderMerge(AuthorFolders.Key("架空作家G"), AuthorFolders.Key("架空サークルP"), "架空サークルP");
+        Assert.Equal(4, toCircle.Count);
+        Assert.All(toCircle, p => Assert.False(p.IntoExists));
+        Assert.Equal(3, toCircle.Count(p => Path.GetFileName(p.Into) == "作者^架空サークルP" && Path.GetDirectoryName(p.Into) == Path.GetDirectoryName(p.From)));
+        Assert.Contains(toCircle, p => p.From == @"60_voice\Dlsite\[架空作家G] 架空の別の音声作品" && p.Into == @"60_voice\Dlsite\[架空サークルP] 架空の別の音声作品");
+
+        // サークル → 作者: P の作品のフォルダーの [ ] の中を G にする（G の「作者^架空作家G」にはまとめない）
+        var work = _library.ListWorks().Single(w => w.SourcePath == @"60_voice\Dlsite\[架空サークルP] 架空の音声作品");
+        _library.SetFavorite([work], true);
+        var plan = shell.PlanAuthorFolderMerge(AuthorFolders.Key("架空サークルP"), AuthorFolders.Key("架空作家G"), "架空作家G");
+        var step = Assert.Single(plan);
+        Assert.Equal((@"60_voice\Dlsite\[架空サークルP] 架空の音声作品", @"60_voice\Dlsite\[架空作家G] 架空の音声作品", false), (step.From, step.Into, step.IntoExists));
+        Assert.Empty(await shell.MergeAuthorFoldersAsync(plan));
+
+        Assert.Equal(["架空作家G", "架空作家H"], shell.AuthorItems.Select(a => a.Name));
+        Assert.Equal(gCount + 1, shell.AuthorItems.Single(a => a.Name == "架空作家G").Count);
+        var moved = _library.ListWorks().Single(w => w.Id == work.Id); // 同じ作品（ID）のまま
+        Assert.Equal(@"60_voice\Dlsite\[架空作家G] 架空の音声作品", moved.SourcePath);
+        Assert.True(moved.IsFavorite);
+        Assert.False(Directory.Exists(Path.Combine(_rootPath, @"60_voice\Dlsite\[架空サークルP] 架空の音声作品")));
+        Assert.True(File.Exists(Path.Combine(_rootPath, @"60_voice\Dlsite\[架空作家G] 架空の別の音声作品\本編\01_はじめ.mp3")));
+    }
+
     private sealed class NullOpener : MediaShelf.Core.Platform.IFileOpener
     {
         public MediaShelf.Core.Platform.OpenResult Open(string fullPath) => MediaShelf.Core.Platform.OpenResult.Opened;

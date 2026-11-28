@@ -46,6 +46,10 @@ public sealed class AuthorTests : IDisposable
     [InlineData(@"5_fan\作者＾ 架空作家 \2024\絵.png", @"5_fan\作者＾ 架空作家 ", "架空作家")]
     [InlineData(@"作者^架空作家", @"作者^架空作家", "架空作家")]
     [InlineData(@"30_manga/作者^架空作家/本.zip", @"30_manga\作者^架空作家", "架空作家")]
+    // 2026-11-29 ADR 0011: DLsite で保存した作品の「Dlsite\[サークル名] 作品名」は、サークル名の作者
+    [InlineData(@"6_voice\Dlsite\[架空サークル] 架空の作品\本編\01.mp3", @"6_voice\Dlsite\[架空サークル] 架空の作品", "架空サークル")]
+    [InlineData(@"6_voice\dlsite\[ 架空サークル ] 架空の作品", @"6_voice\dlsite\[ 架空サークル ] 架空の作品", "架空サークル")]
+    [InlineData(@"Dlsite\[架空［サークル］] 架空の作品\01.mp3", @"Dlsite\[架空［サークル］] 架空の作品", "架空［サークル］")]
     public void Find_ReadsAuthorFolder(string path, string folder, string name)
     {
         var found = AuthorFolders.Find(path);
@@ -59,7 +63,110 @@ public sealed class AuthorTests : IDisposable
     [InlineData(@"30_manga\作者^\本.zip")]
     [InlineData(@"30_manga\作者の本\本.zip")]
     [InlineData(@"30_manga\ジャンル^母\本.zip")]
+    [InlineData(@"30_manga\[架空サークル] 架空の本\001.png")] // Dlsite のフォルダーの中でなければ作者にしない
+    [InlineData(@"6_voice\Dlsite\架空の作品\01.mp3")]
+    [InlineData(@"6_voice\Dlsite\[] 架空の作品\01.mp3")]
+    [InlineData(@"6_voice\Dlsite\別のフォルダー\[架空サークル] 架空の作品\01.mp3")]
+    [InlineData(@"6_voice\Dlsite2\[架空サークル] 架空の作品\01.mp3")]
     public void Find_IgnoresOtherFolders(string path) => Assert.Null(AuthorFolders.Find(path));
+
+    [Theory]
+    [InlineData(@"30_manga\作者^架空作家", "30_manga")]
+    [InlineData(@"作者^架空作家", "")]
+    [InlineData(@"6_voice\Dlsite\[架空サークル] 架空の作品", "6_voice")]
+    [InlineData(@"Dlsite\[架空サークル] 架空の作品", "")]
+    public void HolderOf_SkipsTheDlsiteFolder(string folder, string holder) => Assert.Equal(holder, AuthorFolders.HolderOf(folder));
+
+    /// <summary>
+    /// 2026-11-29 ユーザーの回答「サークルも作者として出す」（ADR 0011）: 各メディアのフォルダーの「Dlsite\[サークル名] 作品名」は、
+    /// 同じ名前の「作者^名前」とつながる 1 人の作者。メディアの名前は Dlsite の上のフォルダー。音声の作品は中のフォルダーごと 1 作品。
+    /// </summary>
+    [Fact]
+    public void AuthorsPage_ListsDlsiteCircles_AsAuthorsAcrossMedia()
+    {
+        var root = _temp.Combine("E", "lib");
+        void Write(string relative, int size = 64)
+        {
+            var path = Path.Combine(root, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, new byte[size]);
+        }
+        Write(@"6_voice\Dlsite\[架空サークルK] 架空の音声作品\本編\01_はじめ.mp3", 6000);
+        Write(@"6_voice\Dlsite\[架空サークルK] 架空の音声作品\本編\02_おわり.mp3", 6000);
+        Write(@"6_voice\Dlsite\[架空サークルK] 架空の音声作品\特典\おまけ.mp3", 6000);
+        Write(@"6_voice\Dlsite\[架空サークルK] 架空の音声作品\表紙.jpg");
+        Write(@"2_manga\Dlsite\[架空サークルK] 架空のマンガ\001.png"); // 画像は 1 枚 = 1 項目（2026-10-28 の決定のまま）
+        Write(@"5_fan\作者^架空サークルK\架空の絵.jpg");
+        _library.AddRoot(root);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        TestShell.Flat(shell);
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+
+        var author = Assert.Single(shell.AuthorItems);
+        Assert.Equal("架空サークルK", author.Name);
+        Assert.Equal(3, author.Count); // 音声の作品は 1 つ（曲・特典・表紙に分かれない）
+        Assert.Equal(["2_manga", "5_fan", "6_voice"], author.MediaLabels);
+        shell.OpenAuthorByName("架空サークルK");
+        Assert.Equal(["2_manga", "5_fan", "6_voice"], shell.Items.Cast<GroupCard>().Select(c => c.Label).Order(StringComparer.Ordinal));
+        var voice = Assert.Single(shell.Works, r => r.Work.Kind == MediaShelf.Core.Model.MediaKind.Audio);
+        Assert.Equal(@"6_voice\Dlsite\[架空サークルK] 架空の音声作品", voice.Work.SourcePath);
+        Assert.Equal(MediaShelf.Core.Model.WorkUnit.Folder, voice.Work.Unit);
+    }
+
+    /// <summary>
+    /// 2026-11-29 ADR 0011: 前の形（作者^名前\作品名）で保存した DLsite の作品を新しい形へ移したら、ライブラリでも同じ作品（ID・お気に入り）のまま
+    /// 新しい場所に付け替え、サークルの作者として出す（走査で入れ直して、前の作品が見つからない・新しい場所が別の作品にならない）。
+    /// </summary>
+    [Fact]
+    public async Task MovingOldDlsiteSaves_KeepsTheSameLibraryWorks()
+    {
+        var root = _temp.Combine("E", "lib");
+        var voice = Path.Combine(root, "6_voice");
+        void Write(string relative)
+        {
+            var path = Path.Combine(root, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllBytes(path, new byte[6000]);
+        }
+        Write(@"6_voice\作者^架空サークルK\架空の音声作品\本編\01_はじめ.mp3");
+        Write(@"6_voice\作者^架空サークルK\架空の音声作品\特典\おまけ.mp3");
+        _library.AddRoot(root);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        TestShell.Flat(shell);
+        shell.Reload();
+        TestShell.ShowAllMedia(shell); // 一覧を変える操作は await の前に（await のあとは別のスレッドで続く）
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+        var work = Assert.Single(_library.ListWorks(), w => w.Kind == MediaShelf.Core.Model.MediaKind.Audio);
+        Assert.Equal(@"6_voice\作者^架空サークルK\架空の音声作品", work.SourcePath);
+        _library.SetFavorite([work], true);
+        var store = new MediaShelf.Collecting.Store(_temp.Combine("data", "collect.db"));
+        try
+        {
+            store.SetSetting(MediaShelf.Collecting.SettingKeys.SaveFolderFor(MediaShelf.Collecting.Sources.Dlsite), voice);
+            store.RecordSaved(MediaShelf.Collecting.Sources.Dlsite, "RJ01000001", null, "架空の音声作品", Path.Combine(root, work.SourcePath));
+
+            var (moved, errors) = await shell.MoveDlsiteWorksAsync(store, MediaShelf.Collecting.DlsiteMoves.Plan(store));
+
+            Assert.Single(moved);
+            Assert.Empty(errors);
+            var to = @"6_voice\Dlsite\[架空サークルK] 架空の音声作品";
+            Assert.Equal(Path.Combine(root, to), store.GetSavedPath(MediaShelf.Collecting.Sources.Dlsite, "RJ01000001"));
+            var after = Assert.Single(_library.ListWorks(), w => w.Kind == MediaShelf.Core.Model.MediaKind.Audio);
+            Assert.Equal((work.Id, to, true), (after.Id, after.SourcePath, after.IsFavorite)); // 同じ作品のまま
+            var author = Assert.Single(shell.AuthorItems); // 画面の一覧も新しい場所（サークルの作者）
+            Assert.Equal(("架空サークルK", work.Id, to), (author.Name, author.Cover?.Work.Id, author.Cover?.Work.SourcePath));
+            _library.ScanRoot(_library.GetRoots().Single()); // 走査し直しても同じ作品のまま（増えない）
+            Assert.Equal(work.Id, Assert.Single(_library.ListWorks(), w => w.Kind == MediaShelf.Core.Model.MediaKind.Audio).Id);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        }
+    }
 
     [Fact]
     public void Key_IgnoresWidthCaseAndSpaces() =>

@@ -84,20 +84,26 @@ public class DlsiteTests
     static DlsiteWork Work(string id, string maker, string makerName, string type = "SOU") =>
         new(id, "作品", "maniax", maker, makerName, id, 0, null, type, []);
 
+    /// <summary>2026-11-29 ユーザー希望「Dlsite を親フォルダとして、フォルダ名にサークル名を付けてほしい」（ADR 0011）。</summary>
     [Fact]
-    public void 登録した作者のサークルならその名前_ほかはサークル名の作者のフォルダ()
+    public void 保存先の中の_Dlsite_のフォルダに_サークル名を付けた作品のフォルダで保存する()
     {
         using var db = new TestDb();
         var root = Path.Combine(db.Folder, "voice");
         db.Store.SetSetting(SettingKeys.SaveFolderFor(Sources.Dlsite), root);
+        // サークルを作者に登録していても、フォルダの名前は DLsite のサークル名（ユーザーの回答「サークルも作者として出す」）
         db.Store.SaveCreator(null, new CreatorDraft("登録した名前", null, null, false, [],
             [CreatorAccounts.Parse("https://www.dlsite.com/maniax/circle/profile/=/maker_id/RG00001.html")!]));
-        // 声優として登録した作者は、フォルダに使わない（先に登録していても）
-        db.Store.SaveCreator(null, new CreatorDraft("架空の声優", null, null, false, [],
-            [CreatorAccounts.Parse("https://www.dlsite.com/maniax/fsr/=/keyword_creater/%22架空の声優%22/")!]));
-        db.Store.RecordItemAccounts(Sources.Dlsite, [("RJ01000009", Dlsite.CreatorAccountId("架空の声優"), null, null, null)]);
-        Assert.Equal(Path.Combine(root, "作者^登録した名前"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000001", "RG00001", "架空サークル")));
-        Assert.Equal(Path.Combine(root, "作者^別のサークル"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000009", "RG00009", "別のサークル")));
+        var work = Work("RJ01000001", "RG00001", "架空サークル");
+        Assert.Equal(Path.Combine(root, "Dlsite"), CreatorFolders.DlsiteFolder(db.Store, work));
+        Assert.Equal("[架空サークル] 作品", CreatorFolders.DlsiteWorkName(work));
+        // サークル名がなければサークルの ID、どちらもなければ作品名だけ。[ ] は全角にする（ライブラリは初めの ] までをサークル名として読む）
+        Assert.Equal("[RG00009] 作品", CreatorFolders.DlsiteWorkName(Work("RJ01000009", "RG00009", " ")));
+        Assert.Equal("作品", CreatorFolders.DlsiteWorkName(new DlsiteWork("RJ01000008", "作品", "maniax", null, null, "RJ01000008", 0, null)));
+        Assert.Equal("[架空［サークル］_] 作品", CreatorFolders.DlsiteWorkName(Work("RJ01000007", "RG7", "架空[サークル]?")));
+        // 保存先そのものが Dlsite のフォルダなら二重にしない
+        db.Store.SetSetting(SettingKeys.SaveFolderFor(Sources.Dlsite), Path.Combine(root, "dlsite"));
+        Assert.Equal(Path.Combine(root, "dlsite"), CreatorFolders.DlsiteFolder(db.Store, work));
     }
 
     [Fact]
@@ -107,11 +113,112 @@ public class DlsiteTests
         var voice = Path.Combine(db.Folder, "voice");
         var manga = Path.Combine(db.Folder, "manga");
         db.Store.SetSetting(SettingKeys.SaveFolderFor(Sources.Dlsite), voice);
-        Assert.Equal(Path.Combine(voice, "作者^サ"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000001", "RG1", "サ", "MNG")));
+        Assert.Equal(Path.Combine(voice, "Dlsite"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000001", "RG1", "サ", "MNG")));
         db.Store.SetSetting(SettingKeys.SaveFolderFor(Dlsite.SettingSource(Dlsite.Manga)), manga);
-        Assert.Equal(Path.Combine(manga, "作者^サ"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000001", "RG1", "サ", "MNG")));
-        Assert.Equal(Path.Combine(voice, "作者^サ"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000002", "RG1", "サ", "MOV")));
-        Assert.Equal(Path.Combine(voice, "作者^サ"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000003", "RG1", "サ", "SOU")));
+        Assert.Equal(Path.Combine(manga, "Dlsite"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000001", "RG1", "サ", "MNG")));
+        Assert.Equal(Path.Combine(voice, "Dlsite"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000002", "RG1", "サ", "MOV")));
+        Assert.Equal(Path.Combine(voice, "Dlsite"), CreatorFolders.DlsiteFolder(db.Store, Work("RJ01000003", "RG1", "サ", "SOU")));
+    }
+
+    /// <summary>今までの分を移す（2026-11-29 ユーザーの回答「新しい形に移す」・ASMR Online は今のまま）。</summary>
+    [Fact]
+    public void 前の形の作品だけを移す計画にし_ASMR_Online_見つからない作品_保存先の外_新しい形の作品は動かさない()
+    {
+        using var db = new TestDb();
+        var voice = Path.Combine(db.Folder, "voice");
+        db.Store.SetSetting(SettingKeys.SaveFolderFor(Sources.Dlsite), voice);
+        string Saved(string source, string id, params string[] parts)
+        {
+            var folder = Path.Combine([.. parts]);
+            db.Store.RecordSaved(source, id, null, id, folder);
+            return folder;
+        }
+        var first = Saved(Sources.Dlsite, "RJ01000001", Folder(voice, "作者^架空サークルA", "架空の作品1"));
+        var second = Saved(Sources.Dlsite, "RJ01000002", Folder(voice, "作者^架空サークルA", "架空の作品2"));
+        Folder(voice, "Dlsite", "[架空サークルA] 架空の作品2"); // 移す先に同じ名前がある → (2)
+        var asmr = Folder(voice, "作者^架空サークルB", "ASMR Online の作品");
+        Saved(Sources.AsmrOne, "RJ01000003", asmr);
+        Saved(Sources.Dlsite, "RJ01000003", asmr);
+        Saved(Sources.Dlsite, "RJ01000004", voice, "作者^架空サークルC", "見つからない作品");
+        Saved(Sources.Dlsite, "RJ01000005", Folder(db.Folder, "外", "作者^架空サークルD", "外の作品"));
+        Saved(Sources.Dlsite, "RJ01000006", Folder(voice, "Dlsite", "[架空サークルE] 新しい形の作品"));
+
+        var plan = DlsiteMoves.Plan(db.Store);
+
+        Assert.Equal([first, second], plan.Select(m => m.From));
+        Assert.Equal([Path.Combine(voice, "Dlsite", "[架空サークルA] 架空の作品1"), Path.Combine(voice, "Dlsite", "[架空サークルA] 架空の作品2 (2)")],
+            plan.Select(m => m.To));
+        Assert.Equal([("RJ01000001", first)], plan[0].Assets);
+    }
+
+    [Fact]
+    public void 移すとフォルダの場所と名前が変わり_保存の記録と履歴も書き換わり_空になった作者のフォルダは消える()
+    {
+        using var db = new TestDb();
+        var voice = Path.Combine(db.Folder, "voice");
+        db.Store.SetSetting(SettingKeys.SaveFolderFor(Sources.Dlsite), voice);
+        var work = Folder(voice, "作者^架空サークルA", "架空の作品");
+        File.WriteAllText(Path.Combine(Folder(work, "本編"), "01.mp3"), "架空の音");
+        db.Store.RecordSaved(Sources.Dlsite, "RJ01000001", null, "架空の作品", work);
+        db.Store.AddDownloadLog(Sources.Dlsite, "RJ01000001", "架空の作品", null, work);
+        var kept = Folder(voice, "作者^架空サークルB", "ほかの作品");
+        File.WriteAllText(Path.Combine(voice, "作者^架空サークルB", "自分で置いたファイル.txt"), "x");
+        db.Store.RecordSaved(Sources.Dlsite, "RJ01000002", null, "ほかの作品", kept);
+        var gone = Folder(voice, "作者^架空サークルC", "消えた作品");
+        db.Store.RecordSaved(Sources.Dlsite, "RJ01000003", null, "消えた作品", gone);
+
+        var plan = DlsiteMoves.Plan(db.Store);
+        Assert.Equal(3, plan.Count);
+        Directory.Delete(gone); // 一覧を出したあとで消えた → 移せなかった作品として返す
+        var (moved, errors) = DlsiteMoves.Apply(db.Store, plan);
+
+        var to = Path.Combine(voice, "Dlsite", "[架空サークルA] 架空の作品");
+        Assert.Equal(2, moved.Count);
+        Assert.Equal("架空の音", File.ReadAllText(Path.Combine(to, "本編", "01.mp3")));
+        Assert.False(Directory.Exists(Path.Combine(voice, "作者^架空サークルA"))); // 空になった作者のフォルダは消す
+        Assert.True(File.Exists(Path.Combine(voice, "作者^架空サークルB", "自分で置いたファイル.txt"))); // 空でなければ残す
+        Assert.Equal(to, db.Store.GetSavedPath(Sources.Dlsite, "RJ01000001"));
+        Assert.Equal(to, Assert.Single(db.Store.GetDownloadLog()).Path);
+        Assert.Equal(Path.Combine(voice, "Dlsite", "[架空サークルB] ほかの作品"), db.Store.GetSavedPath(Sources.Dlsite, "RJ01000002"));
+        Assert.Equal(gone, db.Store.GetSavedPath(Sources.Dlsite, "RJ01000003"));
+        Assert.StartsWith("消えた作品：", Assert.Single(errors));
+        Assert.Empty(DlsiteMoves.Plan(db.Store)); // 移したあとは、もう移すものはない
+    }
+
+    /// <summary>
+    /// 2026-11-29: アーティストの統合で Dlsite の「[名前] 作品名」の名前を変えたら、作品のフォルダーそのものを覚えている保存の記録も書き換える。
+    /// 作者に登録していない作者の作品の記録も書き換え、名前の頭が同じだけの別のフォルダーは変えない。
+    /// </summary>
+    [Fact]
+    public void フォルダを移したら_そのフォルダそのものと中の保存の記録を書き換え_移していないものは変えない()
+    {
+        using var db = new TestDb();
+        var voice = Path.Combine(db.Folder, "voice");
+        var from = Folder(voice, "Dlsite", "[架空サークルA] 架空の作品");
+        db.Store.RecordSaved(Sources.Dlsite, "RJ01000001", null, "架空の作品", from);
+        db.Store.AddDownloadLog(Sources.Dlsite, "RJ01000001", "架空の作品", null, from);
+        var other = Folder(voice, "Dlsite", "[架空サークルA] 架空の作品2"); // 名前の頭が同じでも別のフォルダ
+        db.Store.RecordSaved(Sources.Dlsite, "RJ01000002", null, "架空の作品2", other);
+        var inAuthor = Folder(voice, "作者^架空作家X", "架空の作品3"); // 作者に登録していない作者のフォルダの中
+        db.Store.RecordSaved(Sources.AsmrOne, "01000003", null, "架空の作品3", inAuthor);
+
+        var to = Path.Combine(voice, "Dlsite", "[架空サークルB] 架空の作品");
+        Directory.Move(from, to);
+        Assert.Equal(1, db.Store.MoveAssetFolder(from, to));
+        Assert.Equal(to, db.Store.GetSavedPath(Sources.Dlsite, "RJ01000001"));
+        Assert.Equal(to, Assert.Single(db.Store.GetDownloadLog()).Path);
+        Assert.Equal(other, db.Store.GetSavedPath(Sources.Dlsite, "RJ01000002"));
+
+        Directory.Move(Path.Combine(voice, "作者^架空作家X"), Path.Combine(voice, "作者^架空作家Y"));
+        Assert.Equal(1, db.Store.MoveAssetFolder(Path.Combine(voice, "作者^架空作家X"), Path.Combine(voice, "作者^架空作家Y")));
+        Assert.Equal(Path.Combine(voice, "作者^架空作家Y", "架空の作品3"), db.Store.GetSavedPath(Sources.AsmrOne, "01000003"));
+    }
+
+    static string Folder(params string[] parts)
+    {
+        var path = Path.Combine(parts);
+        Directory.CreateDirectory(path);
+        return path;
     }
 
     [Theory]

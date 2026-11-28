@@ -40,7 +40,7 @@
             <Border Style="{StaticResource Card}" Padding="18,10">
                 <StackPanel>
                     <TextBlock Style="{StaticResource Note}" Margin="0,2,0,10" TextWrapping="Wrap"
-                               Text="空欄のサイトは「共通」の保存先を使います。登録した作者の作品は保存先の中の「作者^名前」、登録していない作者の作品は「@tmp\名前」に入ります（作者を登録すると移します）。"/>
+                               Text="空欄のサイトは「共通」の保存先を使います。登録した作者の作品は保存先の中の「作者^名前」、登録していない作者の作品は「@tmp\名前」に入ります（作者を登録すると移します）。DLsite の作品は「Dlsite\[サークル名] 作品名」に入ります。"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="180"/>
@@ -143,7 +143,7 @@
                             <TextBlock Style="{StaticResource Label}" Text="DLsite 音声・その他" VerticalAlignment="Center"/>
                             <TextBlock Text="ⓘ" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center" Cursor="Help" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                        ToolTipService.ShowDuration="60000">
-                                <TextBlock.ToolTip><TextBlock MaxWidth="420" TextWrapping="Wrap" Text="購入済みの作品を、種類ごとの保存先の「作者^作者名\作品名\」に保存します（作者名はサークルを登録した作者の名前か、サークル名。zip は展開します）。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。"/></TextBlock.ToolTip>
+                                <TextBlock.ToolTip><TextBlock MaxWidth="420" TextWrapping="Wrap" Text="購入済みの作品を、種類ごとの保存先の中の「Dlsite\[サークル名] 作品名\」に保存します（zip は展開します）。ライブラリの作者の画面には、サークル名の作者として出ます。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。"/></TextBlock.ToolTip>
                             </TextBlock>
                         </StackPanel>
                         <ui:TextBox Grid.Row="6" Grid.Column="1" x:Name="DlsiteFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="dlsite" Margin="0,6" VerticalAlignment="Center"/>
@@ -156,7 +156,7 @@
                             <TextBlock Style="{StaticResource Label}" Text="DLsite マンガ・CG" VerticalAlignment="Center"/>
                             <TextBlock Text="ⓘ" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center" Cursor="Help" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                        ToolTipService.ShowDuration="60000">
-                                <TextBlock.ToolTip><TextBlock MaxWidth="420" TextWrapping="Wrap" Text="購入済みの作品を、種類ごとの保存先の「作者^作者名\作品名\」に保存します（作者名はサークルを登録した作者の名前か、サークル名。zip は展開します）。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。"/></TextBlock.ToolTip>
+                                <TextBlock.ToolTip><TextBlock MaxWidth="420" TextWrapping="Wrap" Text="購入済みの作品を、種類ごとの保存先の中の「Dlsite\[サークル名] 作品名\」に保存します（zip は展開します）。ライブラリの作者の画面には、サークル名の作者として出ます。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。"/></TextBlock.ToolTip>
                             </TextBlock>
                         </StackPanel>
                         <ui:TextBox Grid.Row="7" Grid.Column="1" x:Name="DlsiteMangaFolderBox" PlaceholderText="DLsite の音声と同じ" LostFocus="OnFolderEdited" Tag="dlsite_manga" Margin="0,6" VerticalAlignment="Center"/>
@@ -169,7 +169,7 @@
                             <TextBlock Style="{StaticResource Label}" Text="DLsite 動画" VerticalAlignment="Center"/>
                             <TextBlock Text="ⓘ" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center" Cursor="Help" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                        ToolTipService.ShowDuration="60000">
-                                <TextBlock.ToolTip><TextBlock MaxWidth="420" TextWrapping="Wrap" Text="購入済みの作品を、種類ごとの保存先の「作者^作者名\作品名\」に保存します（作者名はサークルを登録した作者の名前か、サークル名。zip は展開します）。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。"/></TextBlock.ToolTip>
+                                <TextBlock.ToolTip><TextBlock MaxWidth="420" TextWrapping="Wrap" Text="購入済みの作品を、種類ごとの保存先の中の「Dlsite\[サークル名] 作品名\」に保存します（zip は展開します）。ライブラリの作者の画面には、サークル名の作者として出ます。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。"/></TextBlock.ToolTip>
                             </TextBlock>
                         </StackPanel>
                         <ui:TextBox Grid.Row="8" Grid.Column="1" x:Name="DlsiteVideoFolderBox" PlaceholderText="DLsite の音声と同じ" LostFocus="OnFolderEdited" Tag="dlsite_video" Margin="0,6" VerticalAlignment="Center"/>
@@ -182,7 +182,7 @@
                             <TextBlock Style="{StaticResource Label}" Text="ASMR Online" VerticalAlignment="Center"/>
                             <TextBlock Text="ⓘ" FontSize="13" Margin="6,0,0,0" VerticalAlignment="Center" Cursor="Help" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                        ToolTipService.ShowDuration="60000">
-                                <TextBlock.ToolTip><TextBlock MaxWidth="420" TextWrapping="Wrap" Text="作品のファイルを、サイトのフォルダの構成のまま「作者^作者名\作品名\」に保存します（DLsite と同じ。作者名はサークルを登録した作者の名前か、サークル名）。外国語版の作品は日本語版を保存します（ASMR Online に日本語版がなければ、日本語版を DLsite の保存待ちに入れます）。DLsite で保存した作品は保存しません。空欄なら DLsite の音声の保存先を使います。"/></TextBlock.ToolTip>
+                                <TextBlock.ToolTip><TextBlock MaxWidth="420" TextWrapping="Wrap" Text="作品のファイルを、サイトのフォルダの構成のまま「作者^作者名\作品名\」に保存します（作者名はサークルを登録した作者の名前か、サークル名。DLsite で保存する作品の「Dlsite\[サークル名] 作品名\」とは別の形のままです）。外国語版の作品は日本語版を保存します（ASMR Online に日本語版がなければ、日本語版を DLsite の保存待ちに入れます）。DLsite で保存した作品は保存しません。空欄なら DLsite の音声の保存先を使います。"/></TextBlock.ToolTip>
                             </TextBlock>
                         </StackPanel>
                         <ui:TextBox Grid.Row="9" Grid.Column="1" x:Name="AsmrOneFolderBox" PlaceholderText="DLsite の音声と同じ" LostFocus="OnFolderEdited" Tag="asmrone" Margin="0,6" VerticalAlignment="Center"/>
@@ -204,6 +204,15 @@
                             <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="youtube" Click="OnClearFolder" Margin="4,0,0,0" Width="36"/>
                         </StackPanel>
                     </Grid>
+                    <!-- 2026-11-29 ユーザーの回答「今までの分は新しい形に移す」（移す前に一覧を見せて確かめる。ADR 0011） -->
+                    <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Margin="0,2,0,0"/>
+                    <DockPanel Margin="0,8,0,4">
+                        <ui:Button DockPanel.Dock="Right" x:Name="DlsiteMoveButton" Content="一覧を見て移す" Icon="{ui:SymbolIcon TextBulletListLtr24}"
+                                   Click="OnMoveDlsiteWorks" Margin="12,0,0,0" VerticalAlignment="Center"
+                                   ToolTip="前の形で保存した DLsite の作品を探し、何をどこへ移すかの一覧を出します（移すのは一覧で「移す」を押したときだけ）"/>
+                        <TextBlock FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   Text="前の形（「作者^サークル名\作品名」）で保存した DLsite の作品を、同じ保存先の中の「Dlsite\[サークル名] 作品名」へ移します。ASMR Online で保存した作品は動かしません。"/>
+                    </DockPanel>
                 </StackPanel>
             </Border>
             <Border Style="{StaticResource Card}">

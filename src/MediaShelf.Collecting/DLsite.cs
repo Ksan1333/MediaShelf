@@ -21,7 +21,7 @@ public sealed record DlsiteWork(string Id, string Title, string SiteId, string? 
 /// <summary>
 /// DLsite の購入済み作品の保存。作品の情報は公開の作品情報の API から読み、ファイルはアプリ内のブラウザでログインした cookie を使って
 /// DLsite のダウンロードの URL から取る（購入していない作品は取れない）。
-/// 保存先は「保存先\作者^作者名\作品名\」（作者名は登録した作者の名前か、サークル名）。zip は展開する。
+/// 保存先は「種類ごとの保存先\Dlsite\[サークル名] 作品名\」（2026-11-29 から。前は「保存先\作者^作者名\作品名\」。ADR 0011）。zip は展開する。
 /// 翻訳版の作品は、日本語版を保存する。
 /// </summary>
 public static partial class Dlsite

@@ -137,17 +137,21 @@ public sealed partial class Store
         Exec(c, "UPDATE creator SET name=$n, updated_at=$now WHERE id=$id", ("$n", name), ("$now", Iso(Now)), ("$id", id));
     }
 
-    /// <summary>保存した作品の場所のうち、<paramref name="fromFolder"/> の下のものを <paramref name="toFolder"/> の下に書き換える（フォルダーを移したあと）。書き換えた数を返す。</summary>
+    /// <summary>
+    /// 保存した作品の場所のうち、<paramref name="fromFolder"/> そのものとその下のものを <paramref name="toFolder"/> に書き換える（フォルダーを移したあと）。
+    /// 書き換えた数を返す。作者に登録していない作者の作品も書き換える（2026-11-29: DLsite の「[サークル名] 作品名」は、作品のフォルダーそのものを覚えている）。
+    /// </summary>
     public int MoveAssetFolder(string fromFolder, string toFolder)
     {
         var from = fromFolder.TrimEnd('\\');
         var to = toFolder.TrimEnd('\\');
         var count = 0;
-        foreach (var a in GetCreatorAssets().DistinctBy(a => (a.Source, a.ExternalId, a.Path)))
+        foreach (var a in GetAssetPaths())
         {
-            if (!a.Path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase))
+            var same = string.Equals(a.Path.TrimEnd('\\'), from, StringComparison.OrdinalIgnoreCase);
+            if (!same && !a.Path.StartsWith(from + "\\", StringComparison.OrdinalIgnoreCase))
                 continue;
-            var moved = to + a.Path[from.Length..];
+            var moved = same ? to : to + a.Path[from.Length..];
             // 同じ名前が先にあって移さなかったものは、元の場所のまま
             if (File.Exists(a.Path) || Directory.Exists(a.Path) || !(File.Exists(moved) || Directory.Exists(moved)))
                 continue;
@@ -304,6 +308,39 @@ public sealed partial class Store
         var list = new List<CreatorAsset>();
         while (r.Read())
             list.Add(new(r.GetString(0), r.GetString(1), r.GetString(2), r.GetString(3), r.GetInt64(4)));
+        return list;
+    }
+
+    /// <summary>保存済みの作品すべての場所（提供元・作品の ID・場所）。</summary>
+    List<(string Source, string ExternalId, string Path)> GetAssetPaths()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT source, external_id, path FROM asset WHERE path IS NOT NULL");
+        using var r = cmd.ExecuteReader();
+        var list = new List<(string, string, string)>();
+        while (r.Read())
+            list.Add((r.GetString(0), r.GetString(1), r.GetString(2)));
+        return list;
+    }
+
+    /// <summary>
+    /// DLsite で保存した作品（作品番号と、保存済みとして覚えている場所）。ASMR Online で保存した作品は除く
+    /// （ASMR Online の保存は、同じ場所を DLsite の作品としても覚えている）。<see cref="DlsiteMoves"/> が使う。
+    /// </summary>
+    public List<(string Id, string Path)> GetDlsiteSavedFolders()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, """
+            SELECT external_id, path FROM asset
+            WHERE source = $d AND path IS NOT NULL
+              AND path NOT IN (SELECT path FROM asset WHERE source = $a AND path IS NOT NULL)
+              AND path NOT IN (SELECT path FROM download_log WHERE source = $a AND path IS NOT NULL)
+            ORDER BY path
+            """, ("$d", Sources.Dlsite), ("$a", Sources.AsmrOne));
+        using var r = cmd.ExecuteReader();
+        var list = new List<(string, string)>();
+        while (r.Read())
+            list.Add((r.GetString(0), r.GetString(1)));
         return list;
     }
 

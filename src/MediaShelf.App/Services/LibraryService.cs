@@ -2349,18 +2349,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
             return moveError;
         }
         journal.Append(new JournalEntry(id, UtcNow(), "folder-rename", "done", moves));
-        var parser = CreateNameParser();
         try
         {
-            RetryWhileBusy(() => store.RelocateFolderSettings(rootId, relativePath, toRelative));
-            foreach (var work in works)
-            {
-                var newSource = string.Equals(work.SourcePath, relativePath, StringComparison.OrdinalIgnoreCase)
-                    ? toRelative : toRelative + work.SourcePath[relativePath.Length..];
-                var parsed = parser.Parse(newSource, work.Unit);
-                var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
-                RetryWhileBusy(() => store.RelocateWork(work.Id, [(relativePath, toRelative)], title, parsed.Facts));
-            }
+            RelocateFolderWorks(rootId, relativePath, toRelative, works, CreateNameParser());
         }
         catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
         {
@@ -2368,6 +2359,83 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         }
         return null;
     });
+
+    /// <summary>
+    /// 移したフォルダー（ルートからの相対パス）の中の作品（ID・タグ・お気に入りなどは保つ）とフォルダーの設定を、新しい場所に付け替える。
+    /// 作品の題名と名前から読んだ値は、新しい場所の名前で読み直す。
+    /// </summary>
+    private void RelocateFolderWorks(string rootId, string fromRelative, string toRelative, IReadOnlyList<WorkSummary> works, NameParser parser)
+    {
+        RetryWhileBusy(() => store.RelocateFolderSettings(rootId, fromRelative, toRelative));
+        foreach (var work in works)
+        {
+            var newSource = string.Equals(work.SourcePath, fromRelative, StringComparison.OrdinalIgnoreCase)
+                ? toRelative : toRelative + work.SourcePath[fromRelative.Length..];
+            var parsed = parser.Parse(newSource, work.Unit);
+            var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
+            RetryWhileBusy(() => store.RelocateWork(work.Id, [(fromRelative, toRelative)], title, parsed.Facts));
+        }
+    }
+
+    /// <summary>
+    /// ライブラリの外の処理（集めるで前の形に保存した DLsite の作品を新しい形へ移すなど）でフォルダーを移し、移したフォルダーの中の作品
+    /// （ID・タグ・お気に入り・続きの位置などは保つ）とフォルダーの設定を新しい場所に付け替える（2026-11-29 ADR 0011。
+    /// 走査で入れ直すと、前の作品は見つからないになり、新しい場所は別の作品になる）。
+    /// move が移す処理で、movedOf がその結果から移したフォルダーのフルパスの組（移す前・移した先）を読む。MediaShelf 自身の変更として囲むので、
+    /// ライブラリの見張りは拾わない。同じルートの中で移したものだけを付け替え（Relinked はルートからの相対パス）、ほかは Others に返す（走査で入れ直す）。
+    /// </summary>
+    public (T Result, IReadOnlyList<(string RootId, string From, string To)> Relinked, IReadOnlyList<(string From, string To)> Others)
+        MoveFoldersAndRelink<T>(Func<T> move, Func<T, IEnumerable<(string From, string To)>> movedOf, IReadOnlyList<RootStatus> roots) =>
+        ChangingFiles<(T, IReadOnlyList<(string, string, string)>, IReadOnlyList<(string, string)>)>(() =>
+        {
+            var result = move();
+            var relinked = new List<(string RootId, string From, string To)>();
+            var others = new List<(string From, string To)>();
+            var parser = CreateNameParser();
+            foreach (var (from, to) in movedOf(result))
+            {
+                if (InSameRoot(roots, from, to) is not { } place)
+                {
+                    others.Add((from, to));
+                    continue;
+                }
+                try
+                {
+                    RelocateFolderWorks(place.RootId, place.From, place.To, WorksUnderFolder(place.RootId, place.From), parser);
+                    relinked.Add(place);
+                }
+                catch (Exception ex) when (ex is SqliteException or InvalidOperationException)
+                {
+                    others.Add((from, to)); // 付け替えられなければ、走査で入れ直す
+                }
+            }
+            return (result, relinked, others);
+        });
+
+    /// <summary>2 つのフルパスがどちらも同じつながったルートの中なら、そのルート（入れ子のルートは深いほう）とルートからの相対パス。</summary>
+    private static (string RootId, string From, string To)? InSameRoot(IReadOnlyList<RootStatus> roots, string from, string to)
+    {
+        string fromFull, toFull;
+        try
+        {
+            (fromFull, toFull) = (Path.GetFullPath(from).TrimEnd('\\', '/'), Path.GetFullPath(to).TrimEnd('\\', '/'));
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
+        }
+        foreach (var root in roots.Where(r => r.State == RootState.Online && r.CurrentPath is { Length: > 0 })
+                     .Select(r => (r.Root.Id, Path: Path.GetFullPath(r.CurrentPath!).TrimEnd('\\', '/')))
+                     .OrderByDescending(r => r.Path.Length))
+        {
+            if (!fromFull.StartsWith(root.Path + "\\", StringComparison.OrdinalIgnoreCase))
+                continue;
+            return toFull.StartsWith(root.Path + "\\", StringComparison.OrdinalIgnoreCase)
+                ? (root.Id, fromFull[(root.Path.Length + 1)..], toFull[(root.Path.Length + 1)..])
+                : null;
+        }
+        return null;
+    }
 
     /// <summary>
     /// フォルダーの中身を、同じルートの別のフォルダーへまとめる（2026-11-13 アーティストの統合: 「作者^前の名前」の中身を「作者^新しい名前」へ）。

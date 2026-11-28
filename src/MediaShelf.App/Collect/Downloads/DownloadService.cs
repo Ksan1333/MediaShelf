@@ -817,7 +817,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// <summary>
     /// DLsite の購入済みの作品を保存する。作品の情報は作品情報の API から読み、翻訳版なら日本語版を保存する。
     /// ファイルはアプリ内のブラウザでログインした cookie を付けてダウンロードの URL から取り、
-    /// 「保存先\作者^作者名\作品名\」に置く（zip は展開して消す。分割されたファイルはそのまま置く）。
+    /// 「種類ごとの保存先\Dlsite\[サークル名] 作品名\」に置く（2026-11-29 ADR 0011。zip は展開して消す。分割されたファイルはそのまま置く）。
     /// </summary>
     async Task RunDlsiteAsync(DownloadJob job)
     {
@@ -836,21 +836,21 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                     ?? throw new InvalidOperationException($"日本語版（{work.JapaneseId}）の情報を読めませんでした。");
             job.Title = work.Title;
             if (job.Thumbnail is null && work.ThumbnailUrl != null) _ = LoadThumbnailAsync(job, work.ThumbnailUrl);
-            // サークルと声優を記録する（作者に登録すると「作者」の画面でつながる。フォルダはサークルだけで決める）
+            // サークルと声優を記録する（作者に登録すると「作者」の画面でつながる。フォルダの名前はサークル名で決める）
             var accounts = new List<string>();
             if (work.MakerId is { } maker) accounts.Add(maker);
             accounts.AddRange((work.Voices ?? []).Select(Dlsite.CreatorAccountId));
             store.RecordItemAccounts(Sources.Dlsite, accounts.Distinct().Select(a => (job.Id, a, (string?)work.Title, (string?)job.Url, work.ThumbnailUrl)));
-            var creatorFolder = CreatorFolders.DlsiteFolder(store, work)
+            var dlsiteFolder = CreatorFolders.DlsiteFolder(store, work)
                 ?? throw new InvalidOperationException("保存先が未設定です。サイト画面上部の「保存先」か「設定」で指定してください。");
-            // 作品のフォルダ。同じ名前のフォルダがあれば「作品名 (2)」（再試行なら前回のフォルダの続き）
-            var folder = job.FileBase is { } fb && string.Equals(fb.Folder, creatorFolder, StringComparison.OrdinalIgnoreCase)
-                ? Path.Combine(creatorFolder, fb.Base) : null;
+            // 作品のフォルダ「[サークル名] 作品名」。同じ名前のフォルダがあれば「… (2)」（再試行なら前回のフォルダの続き）
+            var folder = job.FileBase is { } fb && string.Equals(fb.Folder, dlsiteFolder, StringComparison.OrdinalIgnoreCase)
+                ? Path.Combine(dlsiteFolder, fb.Base) : null;
             if (folder is null)
             {
-                var b = PickWorkFolder(job, creatorFolder, Dlsite.FolderName(work));
-                job.FileBase = (creatorFolder, b);
-                folder = Path.Combine(creatorFolder, b);
+                var b = PickWorkFolder(job, dlsiteFolder, CreatorFolders.DlsiteWorkName(work));
+                job.FileBase = (dlsiteFolder, b);
+                folder = Path.Combine(dlsiteFolder, b);
             }
             Directory.CreateDirectory(folder);
             workFolder = folder;

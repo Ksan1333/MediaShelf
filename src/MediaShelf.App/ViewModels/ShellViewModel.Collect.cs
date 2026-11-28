@@ -44,6 +44,31 @@ public sealed partial class ShellViewModel
         }
     }
 
+    /// <summary>
+    /// 前の形（作者^名前\作品名）で保存した DLsite の作品を新しい形（Dlsite\[名前] 作品名）へ移し、ライブラリの作品を同じ作品のまま
+    /// 新しい場所へ付け替えて一覧を読み直す（2026-11-29 ADR 0011。お気に入り・タグ・続きの位置などを引き継ぐ）。
+    /// ライブラリの外・別のルートへ移したものは、保存したときと同じく走査で入れる。
+    /// </summary>
+    public async Task<(List<MediaShelf.Collecting.DlsiteMove> Moved, List<string> Errors)> MoveDlsiteWorksAsync(
+        MediaShelf.Collecting.Store store, IReadOnlyList<MediaShelf.Collecting.DlsiteMove> moves)
+    {
+        var roots = _roots;
+        var (result, relinked, others) = await Task.Run(() => _library.MoveFoldersAndRelink(
+            () => MediaShelf.Collecting.DlsiteMoves.Apply(store, moves), r => r.Moved.Select(m => (m.From, m.To)), roots));
+        if (relinked.Count > 0)
+        {
+            await MergeAsync(new WorksChange
+            {
+                Folders = [.. relinked.GroupBy(r => r.RootId, StringComparer.Ordinal)
+                    .Select(g => (g.Key, (IReadOnlyCollection<string>)[.. g.SelectMany(r => new[] { r.From, r.To })]))],
+                Policies = true,
+            });
+        }
+        if (others.Count > 0)
+            _ = TakeInSavedAsync(others.SelectMany(o => new[] { o.From, o.To }));
+        return result;
+    }
+
     /// <summary>今まとめて読んでいるもの（テスト用）。</summary>
     public Task WhenSavedTakenIn() => _savedIntake ?? Task.CompletedTask;
 

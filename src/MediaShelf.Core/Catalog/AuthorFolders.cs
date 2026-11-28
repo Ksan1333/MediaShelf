@@ -2,7 +2,10 @@ using System.Text;
 
 namespace MediaShelf.Core.Catalog;
 
-/// <summary>作品が入っている作者のフォルダー（ルートからの相対パス。最後が「作者^名前」のフォルダー）と、作者の名前。</summary>
+/// <summary>
+/// 作品が入っている作者のフォルダー（ルートからの相対パス。最後が「作者^名前」のフォルダーか、Dlsite のフォルダーの中の「[サークル名] 作品名」のフォルダー）と、
+/// 作者の名前。
+/// </summary>
 public sealed record AuthorFolder(string Path, string Name)
 {
     /// <summary>同じ作者か比べるキー（大文字小文字・全角半角を区別しない）。</summary>
@@ -13,30 +16,39 @@ public sealed record AuthorFolder(string Path, string Name)
 /// 作者のフォルダー（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」、決定「作者^名前」）。
 /// 各メディアのフォルダーの中に「作者^名前」のフォルダーがあれば、同じ名前どうしを 1 人の作者としてつなぐ
 /// （例: 2_manga\作者^〇〇 と 5_fan\作者^〇〇）。ユーザーのほかのフォルダーの書き方（「ジャンル^母」「@アニメ^Fate」）に合わせた。
+/// DLsite で保存した作品の「Dlsite\[サークル名] 作品名」のフォルダーも、サークル名の作者のフォルダーとして扱う
+/// （2026-11-29 ユーザー希望「Dlsite を親フォルダとしてフォルダ名にサークル名を付けてほしい」・回答「サークルも作者として出す」。ADR 0011）。
 /// </summary>
 public static class AuthorFolders
 {
     /// <summary>作者のフォルダーの目印。全角の「＾」も同じに扱う。</summary>
     public const string Prefix = "作者^";
 
+    /// <summary>DLsite で保存した作品を入れるフォルダーの名前（各メディアのフォルダーの中。大文字小文字は区別しない）。</summary>
+    public const string DlsiteFolder = "Dlsite";
+
     /// <summary>
     /// 作品のパス（ルートからの相対パス。作品のフォルダーそのものでもよい）から、いちばん上の作者のフォルダーを探す。なければ null。
+    /// 「作者^名前」のフォルダーか、Dlsite のフォルダーのすぐ下の「[サークル名] 作品名」のフォルダー（作者はサークル名）。
     /// </summary>
     public static AuthorFolder? Find(string relativePath)
     {
         // 速く済ませる: 目印の字が無ければ区切らない（24 万件ぶん呼ばれる）
-        var at = relativePath.IndexOf("作者", StringComparison.Ordinal);
-        if (at < 0)
+        var author = relativePath.Contains("作者", StringComparison.Ordinal);
+        var dlsite = relativePath.Contains(DlsiteFolder, StringComparison.OrdinalIgnoreCase);
+        if (!author && !dlsite)
             return null;
         var start = 0;
+        var underDlsite = false;
         while (start <= relativePath.Length)
         {
             var end = relativePath.IndexOfAny(['\\', '/'], start);
             if (end < 0)
                 end = relativePath.Length;
             var segment = relativePath.AsSpan(start, end - start);
-            if (NameOf(segment) is { } name)
+            if (((author ? NameOf(segment) : null) ?? (underDlsite ? CircleOf(segment) : null)) is { } name)
                 return new AuthorFolder(relativePath[..end].Replace('/', '\\'), name);
+            underDlsite = dlsite && IsDlsiteFolder(segment);
             start = end + 1;
         }
         return null;
@@ -50,6 +62,40 @@ public static class AuthorFolders
             return null;
         var rest = name[3..].Trim();
         return rest.Length == 0 ? null : rest.ToString();
+    }
+
+    /// <summary>フォルダーの名前が Dlsite（DLsite で保存した作品を入れるフォルダー）か。</summary>
+    public static bool IsDlsiteFolder(ReadOnlySpan<char> folderName) =>
+        folderName.Trim().Equals(DlsiteFolder, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>フォルダーの名前が「[サークル名] 作品名」ならサークル名、そうでなければ null（Dlsite のフォルダーのすぐ下でだけ使う）。</summary>
+    public static string? CircleOf(ReadOnlySpan<char> folderName)
+    {
+        var name = folderName.Trim();
+        if (name.Length < 3 || name[0] != '[')
+            return null;
+        var close = name.IndexOf(']');
+        if (close < 0)
+            return null;
+        var circle = name[1..close].Trim();
+        return circle.Length == 0 ? null : circle.ToString();
+    }
+
+    /// <summary>
+    /// 作者のフォルダーを入れているフォルダー（ルートからの相対パス。ルートのすぐ下なら空）。
+    /// Dlsite の中の「[サークル名] 作品名」なら Dlsite の上のフォルダー（作者の画面でメディアの名前を決めるのに使う。例 6_voice）。
+    /// </summary>
+    public static string HolderOf(string authorFolderPath)
+    {
+        var path = authorFolderPath.TrimEnd('\\');
+        var slash = path.LastIndexOf('\\');
+        if (slash < 0)
+            return "";
+        var holder = path[..slash];
+        if (CircleOf(path.AsSpan(slash + 1)) is null || !IsDlsiteFolder(System.IO.Path.GetFileName(holder.AsSpan())))
+            return holder;
+        var up = holder.LastIndexOf('\\');
+        return up < 0 ? "" : holder[..up];
     }
 
     /// <summary>作者の名前を比べるキー（全角半角・大文字小文字をそろえ、空白を詰める）。</summary>
