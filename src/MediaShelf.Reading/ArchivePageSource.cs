@@ -20,8 +20,8 @@ public sealed class ArchivePageSource : IPageSource
         Pages = pages.Select(p => p.FullName).ToList();
     }
 
-    /// <summary>ソリッドの書庫のページを置く一時フォルダーの親（開くたびに、この下に別のフォルダーを作る）。</summary>
-    public static string DefaultCacheRoot { get; } = Path.Combine(Path.GetTempPath(), "MediaShelf", "archive-pages");
+    /// <summary>ソリッドの書庫のページ・取り出した中の書庫を置く一時フォルダーの親（開くたびに、この下に別のフォルダーを作る）。</summary>
+    public static string DefaultCacheRoot => ArchiveTemp.Root;
 
     public IReadOnlyList<string> Pages { get; }
 
@@ -58,31 +58,104 @@ public sealed class ArchivePageSource : IPageSource
     public void Dispose() => _content.Dispose();
 }
 
-/// <summary>書庫（ZIP・RAR・7z）の本を開く入り口（ADR 0009）。形式は中身の先頭の印で決める（.cbz という名前の RAR などもある）。</summary>
+/// <summary>
+/// 書庫（ZIP・RAR・7z）の本を開く入り口（ADR 0009）。形式は中身の先頭の印で決める（.cbz という名前の RAR などもある）。
+/// 画像がなく中に書庫がある書庫（巻ごとの書庫をまとめたもの）は、中の書庫をつないで読む（ADR 0010）。
+/// </summary>
 public static class BookArchive
 {
-    /// <summary>書庫の中の画像をページにして開く（ZIP は <see cref="ZipPageSource"/>、RAR・7z は <see cref="ArchivePageSource"/>）。</summary>
-    public static IPageSource Open(string path, ReadingLimits? limits = null) =>
-        ArchiveFormats.Detect(path) == ArchiveFormat.Zip ? ZipPageSource.Open(path, limits) : ArchivePageSource.Open(path, limits);
+    /// <summary>
+    /// 書庫の中の画像をページにして開く（ZIP は <see cref="ZipPageSource"/>、RAR・7z は <see cref="ArchivePageSource"/>）。
+    /// 画像がなく中に書庫があれば <see cref="NestedArchivePageSource"/>。開けなければ ReadingException。
+    /// </summary>
+    public static IPageSource Open(string path, ReadingLimits? limits = null, string? cacheRoot = null)
+    {
+        try
+        {
+            return OpenFlat(path, limits, cacheRoot);
+        }
+        catch (ReadingException)
+        {
+            // 画像がない・読めない書庫のときだけ、巻ごとの書庫をまとめた書庫か調べる（そうでなければ元の理由のまま）
+            if (NestedArchivePageSource.TryOpen(path, limits, cacheRoot) is { } nested)
+                return nested;
+            throw;
+        }
+    }
+
+    /// <summary>書庫の中の画像だけをページにする（中の書庫は見ない）。</summary>
+    internal static IPageSource OpenFlat(string path, ReadingLimits? limits, string? cacheRoot) =>
+        ArchiveFormats.Detect(path) == ArchiveFormat.Zip ? ZipPageSource.Open(path, limits) : ArchivePageSource.Open(path, limits, cacheRoot);
 
     /// <summary>
     /// 書庫の中の最初の画像（パスの自然順。空のもの・maxBytes を超えるもの・パスワード付きのものは飛ばす）。サムネイル・マンガの表紙に使う。
+    /// 画像がなく中に書庫があれば、名前の自然順で最初の中の書庫の最初の画像（一時フォルダーに取り出して読み、すぐ消す。ADR 0010）。
     /// 画像がなければ null。読めない書庫は InvalidDataException（ZIP も RAR・7z も）・IOException など。
     /// </summary>
-    public static byte[]? ReadFirstImage(string path, long maxBytes)
+    public static byte[]? ReadFirstImage(string path, long maxBytes, string? cacheRoot = null)
     {
         using var reader = ArchiveReader.Open(path);
-        var first = reader.Items
-            .Where(i => FileClassifier.Classify(i.Name) == FileCategory.Image && i.Length > 0 && i.Length <= maxBytes && !i.Encrypted)
+        return FirstImage(reader.Items, maxBytes) is { } first
+            ? ReadImage(reader, path, first)
+            : ReadFirstNestedImage(reader, path, maxBytes, cacheRoot ?? ArchivePageSource.DefaultCacheRoot);
+    }
+
+    private static ArchiveItem? FirstImage(IReadOnlyList<ArchiveItem> items, long maxBytes) =>
+        items.Where(i => FileClassifier.Classify(i.Name) == FileCategory.Image && i.Length > 0 && i.Length <= maxBytes && !i.Encrypted)
             .OrderBy(i => i.FullName, NaturalStringComparer.Instance)
             .FirstOrDefault();
-        if (first is null)
-            return null;
+
+    private static byte[] ReadImage(ArchiveReader reader, string path, ArchiveItem image)
+    {
         // ソリッドの書庫は前のファイルも展開するので、書庫全体が展開爆弾でないかを先に見る
         if (reader.Format != ArchiveFormat.Zip && ArchiveContent.ExpansionError(reader, path, ReadingLimits.Default) is { } error)
             throw new InvalidDataException(error);
-        using var stream = reader.OpenItem(first);
-        return PageFiles.ReadAll(stream, first.Length, first.Name);
+        using var stream = reader.OpenItem(image);
+        return PageFiles.ReadAll(stream, image.Length, image.Name);
+    }
+
+    /// <summary>
+    /// 巻ごとの書庫をまとめた書庫の表紙（名前の自然順で最初の巻の、最初の画像。壊れた巻は飛ばして 3 つ目まで見る〔走査と同じ〕。
+    /// 巻の中の書庫は見ない）。巻がない・最初に読めた巻に画像がなければ null。
+    /// </summary>
+    private static byte[]? ReadFirstNestedImage(ArchiveReader outer, string path, long maxBytes, string cacheRoot)
+    {
+        var limits = ReadingLimits.Default;
+        var volumes = NestedArchives.InnerOf(outer.Items).Take(3)
+            .Where(i => !NestedArchives.IsTooCompressed(i, ReadingLimits.RatioCheckFrom, limits.MaxCompressionRatio))
+            .ToList();
+        if (volumes.Count == 0)
+            return null;
+        if (outer.Format != ArchiveFormat.Zip && ArchiveContent.ExpansionError(outer, path, limits) is { } error)
+            throw new InvalidDataException(error);
+        var folder = ArchiveTemp.NewFolder(cacheRoot);
+        try
+        {
+            InvalidDataException? broken = null;
+            for (var k = 0; k < volumes.Count; k++)
+            {
+                var inner = volumes[k];
+                if (ArchiveTemp.LacksSpace(folder, inner.Length))
+                    throw new IOException("一時フォルダーのドライブの空きが足りないため、中の書庫を取り出せません");
+                var target = Path.Combine(folder, $"{k}{Path.GetExtension(inner.Name).ToLowerInvariant()}");
+                try
+                {
+                    using (var content = outer.OpenItem(inner))
+                        NestedArchives.Extract(content, inner, target);
+                    using var reader = ArchiveReader.Open(target);
+                    return FirstImage(reader.Items, maxBytes) is { } first ? ReadImage(reader, target, first) : null;
+                }
+                catch (InvalidDataException ex)
+                {
+                    broken ??= ex; // 壊れた巻は飛ばして、次の巻の表紙を使う
+                }
+            }
+            throw broken!;
+        }
+        finally
+        {
+            ArchiveTemp.TryDeleteFolder(folder);
+        }
     }
 }
 
@@ -92,8 +165,6 @@ public static class BookArchive
 /// </summary>
 internal sealed class ArchiveContent : IDisposable
 {
-    /// <summary>一時フォルダーに残ったものを消すまでの時間（落ちたときの残り。開いているビューアのものは消さない長さ）。</summary>
-    private static readonly TimeSpan StaleCache = TimeSpan.FromHours(12);
     private const int Chunk = 1024 * 1024;
 
     private readonly ArchiveReader _reader;
@@ -320,7 +391,7 @@ internal sealed class ArchiveContent : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            TryDelete(target);
+            ArchiveTemp.TryDeleteFile(target);
             Copy(content, Stream.Null, long.MaxValue);
         }
     }
@@ -338,7 +409,7 @@ internal sealed class ArchiveContent : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            TryDelete(target);
+            ArchiveTemp.TryDeleteFile(target);
         }
     }
 
@@ -362,53 +433,8 @@ internal sealed class ArchiveContent : IDisposable
         }
     }
 
-    private string CacheFolder()
-    {
-        if (_cacheFolder is not null)
-            return _cacheFolder;
-        Directory.CreateDirectory(_cacheRoot);
-        RemoveStale(_cacheRoot);
-        var folder = Path.Combine(_cacheRoot, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        return _cacheFolder = folder;
-    }
-
-    /// <summary>落ちたときなどに残った古い一時フォルダーを消す（消せなければそのまま）。</summary>
-    private static void RemoveStale(string root)
-    {
-        try
-        {
-            foreach (var folder in new DirectoryInfo(root).EnumerateDirectories())
-            {
-                if (DateTime.UtcNow - folder.LastWriteTimeUtc > StaleCache)
-                {
-                    try
-                    {
-                        folder.Delete(recursive: true);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                    }
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
-    private static void TryDelete(string? file)
-    {
-        if (file is null)
-            return;
-        try
-        {
-            File.Delete(file);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
+    /// <summary>このページを置く一時フォルダー（最初に置くときに作る。落ちたときの古い残りもそのとき消す）。</summary>
+    private string CacheFolder() => _cacheFolder ??= ArchiveTemp.NewFolder(_cacheRoot);
 
     public void Dispose()
     {
@@ -424,18 +450,8 @@ internal sealed class ArchiveContent : IDisposable
             }
             _pass = null;
             _reader.Dispose();
-            if (_cacheFolder is not null)
-            {
-                try
-                {
-                    Directory.Delete(_cacheFolder, recursive: true);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // 消せなければ、次に開いたときに古いものとして消す
-                }
-                _cacheFolder = null;
-            }
+            ArchiveTemp.TryDeleteFolder(_cacheFolder); // 消せなければ、次に開いたときに古いものとして消す
+            _cacheFolder = null;
         }
     }
 }

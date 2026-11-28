@@ -548,6 +548,9 @@ public static partial class WorkDetector
             // RAR・7z の中の音声はアプリでは再生しない（既定のアプリで開く）
             { Audio: > 0 } z when z.Audio >= z.Images => (MediaKind.Audio, AssetRole.AudioTrack,
                 ArchiveFormats.IsZip(file.Name) ? AudioZipReason : $"音声の {label}（既定のアプリで開く）", false),
+            // 巻ごとの書庫をまとめた書庫（画像がなく、名前の自然順で最初の中の書庫が画像中心。ビューアは中の書庫をつないで読む。ADR 0010）
+            { Inner: { Executables: 0, Images: > 0 } inner } when inner.Images * 2 >= inner.Total && inner.Audio < inner.Images
+                => (MediaKind.Manga, AssetRole.BookArchive, $"画像中心の書庫をまとめた {label}", false),
             { Images: > 0 } z when z.Images * 2 >= z.Total => (MediaKind.Manga, AssetRole.BookArchive, $"画像中心の {label}", false),
             _ => (MediaKind.Mixed, AssetRole.Attachment, $"中身が画像中心でない {label}", true),
         };
