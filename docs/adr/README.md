@@ -13,6 +13,6 @@
 | [0007](0007-onnxruntime-wd-tagger.md) | AI の画像タグに WD タガー v3 を ONNX Runtime で動かす | 採用（1.31.0・モデルの版を固定） |
 | [0008](0008-similar-images-mediapipe-embedder-onnx.md) | 似ている画像に MediaShelf Pocket と同じ画像のベクトル（MediaPipe の mobilenet_v3_small）を ONNX にして使い、アプリに入れて配る | 採用（v2.16.0・モデルを同梱） |
 | [0009](0009-sharpcompress-rar-7z.md) | RAR・7z の書庫の読み込みに SharpCompress を使う | 採用（v2.18.0・1.0.0） |
-| [0010](0010-nested-archives.md) | 巻ごとの書庫をまとめた書庫は、中の書庫を一時フォルダーに取り出して 1 冊につなぐ | 一部置換（ビューアの読み方は 0012） |
-| [0011](0011-dlsite-save-layout.md) | DLsite の作品は、種類ごとの保存先の Dlsite フォルダーに「[サークル名] 作品名」で保存し、ライブラリではサークル名の作者にする | 採用（次の版） |
-| [0012](0012-nested-archive-volumes.md) | 巻ごとの書庫をまとめた書庫は 1 巻ずつ開き、ほかの巻はサイドバーの枝から開く | 採用（次の版） |
+| [0010](0010-nested-archives.md) | 巻ごとの書庫をまとめた書庫は、中の書庫を一時フォルダーに取り出して 1 冊につなぐ | 採用（v2.19.0）・一部置換（ビューアの読み方は 0012） |
+| [0011](0011-dlsite-save-layout.md) | DLsite の作品は、種類ごとの保存先の Dlsite フォルダーに「[サークル名] 作品名」で保存し、ライブラリではサークル名の作者にする | 採用（v2.19.0） |
+| [0012](0012-nested-archive-volumes.md) | 巻ごとの書庫をまとめた書庫は 1 巻ずつ開き、ほかの巻はサイドバーの枝から開く | 採用（v2.19.0） |
