@@ -53,13 +53,16 @@ public sealed partial class ShellViewModel
         if (WorksCache.Deserialize(file.Payload) is not { } raw)
             return null;
         var state = new WorksCacheState(WorksCache.Hash(file.Payload), file.Token);
+        // 集めるで保存した音声作品の印は、保存の記録を読んでから付ける（LoadSnapshot と同じ。ADR 0013）
+        var roots = _library.GetRoots();
+        RefreshReviewSaves(roots);
         // 見つからない作品は出さない（前の版で書いたキャッシュには入っている。LoadSnapshot と同じ）
         var works = _library.WithPolicies([.. raw.Where(w => w.Availability != MediaShelf.Core.Model.Availability.Missing)]);
         var index = WorkTagIndex.Build(works);
         Volatile.Write(ref _tagIndex, index);
         // タグの件数は DB で数えず、出す作品から数える（DB の件数は読み直したときに入る）
         var counts = index.Counts.ToDictionary(c => TagNames.Key(c.Name), c => c.Count, StringComparer.Ordinal);
-        return ((_library.GetRoots(), works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats()), state);
+        return ((roots, works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats()), state);
     }
 
     /// <summary>

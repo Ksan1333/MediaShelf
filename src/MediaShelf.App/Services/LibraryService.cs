@@ -735,12 +735,23 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     /// <summary>作品の ID だけ（ListWorks() と同じ作品。見つからない作品も含む）。2026-11-17</summary>
     public HashSet<string> ListWorkIds() => store.ListWorkIds();
 
-    /// <summary>作品に今のフォルダーの設定を付ける（DB から読んだ一覧・起動のキャッシュから戻した一覧）。</summary>
+    /// <summary>
+    /// 確かめるまで新着の整理に出す、集めるで保存した音声作品のフォルダー（2026-11-29。ADR 0013）。画面が collect.db から読んで渡し、
+    /// <see cref="WithPolicies"/> が作品に <see cref="WorkSummary.AwaitsReview"/> を付ける。
+    /// </summary>
+    public SavedForReview ReviewSaves { get; set; } = SavedForReview.Empty;
+
+    /// <summary>作品に今のフォルダーの設定を付ける（DB から読んだ一覧・起動のキャッシュから戻した一覧）。集めるで保存した音声作品の印も付ける。</summary>
     public IReadOnlyList<WorkSummary> WithPolicies(IEnumerable<WorkSummary> works)
     {
         var policies = GetFolderPolicies();
         var cache = new Dictionary<(string, string), FolderPolicy>();
-        return works.Select(w => w with { Policy = policies.Resolve(w.RootId, w.SourcePath, cache) }).ToList();
+        var review = ReviewSaves;
+        return works.Select(w => w with
+        {
+            Policy = policies.Resolve(w.RootId, w.SourcePath, cache),
+            AwaitsReview = w.Kind == MediaKind.Audio && review.Covers(w.RootId, w.SourcePath),
+        }).ToList();
     }
 
     // ---- アプリ内で開く（P2） ----

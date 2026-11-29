@@ -522,8 +522,11 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>リストの「扱い」列（整理対象は空欄）。</summary>
     public override string HandlingLabel => Work.Policy.Handling == FolderHandling.Organize ? "" : FolderItem.HandlingText(Work.Policy.Handling);
 
-    /// <summary>受信箱の「残す」で確認済みにした作品（右クリックで受信箱に戻せる）。</summary>
-    public bool CanReturnToInbox => Work.Policy.Handling == FolderHandling.Inbox && Work.ReviewedAt is not null;
+    /// <summary>受信箱の「残す」（前の版）・「確認済みにする」で確認済みにした作品（右クリックで受信箱に戻せる）。</summary>
+    public bool CanReturnToInbox => (Work.Policy.Handling == FolderHandling.Inbox || Work.AwaitsReview) && Work.ReviewedAt is not null;
+
+    /// <summary>「確認済みにする」を出す: 集めるで保存した音声作品で、まだ確認していない（2026-11-29。ADR 0013）。</summary>
+    public bool CanMarkReviewed => Work.AwaitsReview && Work.ReviewedAt is null;
 
     public bool IsInInbox => Work.IsInInbox;
 

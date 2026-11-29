@@ -23,6 +23,28 @@ public sealed partial class ShellViewModel
         await RefreshWorksAsync(works.Select(w => w.Id).ToHashSet());
     }
 
+    /// <summary>
+    /// 新着の整理の帯・一覧の右クリックの「確認済みにする」（2026-11-29 ユーザー回答「音声に関しては1で」。ADR 0013）: 集めるで保存した音声作品を
+    /// 確かめたことにして、新着の整理から外す（ファイルは保存先に置いたまま。「新着の整理に戻す」で戻せる）。外したあとは、移したときと同じく
+    /// 同じ位置の次の作品を選ぶ。音声はビューアで開かない（中身のメニューとミニプレーヤー）ので、ビューアの帯には置かない。
+    /// </summary>
+    [RelayCommand]
+    private async Task MarkReviewedAsync(WorkRow? row)
+    {
+        var targets = TargetsOf(row).Where(t => t.CanMarkReviewed).ToList();
+        if (targets.Count == 0)
+            return;
+        var works = targets.Select(t => t.Work).ToList();
+        var ids = works.Select(w => w.Id).ToHashSet();
+        var next = FirstIndexOf(ids);
+        await Task.Run(() => _library.SetReviewed(works, _library.UtcNow()));
+        StatusText = targets.Count > 1
+            ? $"{targets.Count:N0} 件を確認済みにしました（新着の整理から外しました）"
+            : $"「{targets[0].Title}」を確認済みにしました（新着の整理から外しました）";
+        await RefreshWorksAsync(ids);
+        SelectNextAfterRemoval(next);
+    }
+
     /// <summary>「ごみ箱を開く」（§5.13）: エクスプローラーでごみ箱を出す。完全削除はユーザーがそこで行う。</summary>
     [RelayCommand]
     private void OpenRecycleBin()

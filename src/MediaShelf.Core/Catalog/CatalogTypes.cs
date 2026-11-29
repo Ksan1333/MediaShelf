@@ -120,14 +120,23 @@ public sealed record WorkSummary(
     /// <summary>保管フォルダーの作品（名前の変更・削除をしない）。</summary>
     public bool IsKept => Policy.Handling == FolderHandling.Keep;
 
-    /// <summary>受信箱の「残す」で確認した日時（UTC）。null なら未確認。</summary>
+    /// <summary>受信箱の「残す」（前の版）・集めるで保存した音声作品の「確認済みにする」（2026-11-29）で確認した日時（UTC）。null なら未確認。</summary>
     public DateTime? ReviewedAt { get; init; }
+
+    /// <summary>
+    /// 集めるで保存した音声作品で、確かめるまで新着の整理に出す（2026-11-29 ユーザー回答「音声に関しては1で」。ADR 0013）。
+    /// DB には持たず、一覧を読むときに LibraryService が保存の記録（collect.db）から付ける。
+    /// </summary>
+    public bool AwaitsReview { get; init; }
 
     /// <summary>ゲームを遊んだ時間の合計（v0.37.0。起動したプロセスが動いていた時間）。</summary>
     public TimeSpan PlayTime { get; init; }
 
-    /// <summary>受信箱に出す作品: 受信箱のフォルダーにあり、まだ確認していない（§5.10。前の版で「残す」にした作品は出さない）。</summary>
-    public bool IsInInbox => Policy.Handling == FolderHandling.Inbox && ReviewedAt is null;
+    /// <summary>
+    /// 受信箱に出す作品: 受信箱のフォルダーにあるか、集めるで保存した音声作品（<see cref="AwaitsReview"/>）で、まだ確認していない
+    /// （§5.10。前の版で「残す」にした作品・「確認済みにする」にした作品は出さない）。
+    /// </summary>
+    public bool IsInInbox => (Policy.Handling == FolderHandling.Inbox || AwaitsReview) && ReviewedAt is null;
 }
 
 public sealed record ScanSummary(string RootId, int Works, int Added, int Missing, int Issues);

@@ -134,6 +134,14 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 2026-11-29 ユーザー回答「音声に関しては1で」（ADR 0013）: 集めるで保存した音声作品を確かめたことにして、新着の整理から外す（ファイルはそのまま） -->
+                <MenuItem Header="確認済みにする（新着の整理から外す）" CommandParameter="{Binding}"
+                          Visibility="{Binding CanMarkReviewed, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.MarkReviewedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="新着の整理に戻す（確認済みを外す）" CommandParameter="{Binding}"
                           Visibility="{Binding CanReturnToInbox, Converter={StaticResource BoolToVisibility}}"
                           Command="{Binding PlacementTarget.Tag.ReturnToInboxCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -2644,6 +2652,15 @@
                                 <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding EditTagsCommand}" Content="タグ（T）" />
                                 <!-- v0.80.0（2026-11-06 ユーザー希望「分類の時の年齢制限は復活」）: 年齢区分（R）を戻した -->
                                 <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ChooseAgeRatingCommand}" Content="年齢区分（R）" />
+                                <!-- 2026-11-29 ユーザー回答「音声に関しては1で」（ADR 0013）: 集めるで保存した音声作品を選んでいるときだけ出す。ファイルはそのまま新着の整理から外す -->
+                                <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding MarkReviewedCommand}"
+                                        Visibility="{Binding SelectedWork.CanMarkReviewed, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
+                                        ToolTip="集めるで保存した音声作品を確かめたことにして、新着の整理から外します（ファイルは保存先に置いたまま。右クリックの「新着の整理に戻す」で戻せます）">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Margin="8,0,0,0" Text="確認済みにする" />
+                                    </StackPanel>
+                                </Button>
                             </WrapPanel>
                         </DockPanel>
                         <!-- 2026-11-13 ユーザー希望「新着の整理の上部の入れる先、各メディアボタンは削除してください」: 入れる先の段（最近使った先・メディアごとの ▾）をなくした。

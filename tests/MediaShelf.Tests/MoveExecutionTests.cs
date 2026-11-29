@@ -1398,6 +1398,169 @@ public sealed class MoveExecutionTests : IDisposable
         public long? FreeSpace(string path) => Free;
     }
 
+    /// <summary>架空の画像（中身は 1 バイト。種類は拡張子で決まる）を folder（ルートからの相対パス）に作る。</summary>
+    private void Images(string folder, params string[] names)
+    {
+        Directory.CreateDirectory(Full(folder));
+        foreach (var name in names)
+            File.WriteAllBytes(Full(Path.Combine(folder, name)), [1]);
+    }
+
+    /// <summary>
+    /// 作った @tmp を読み込み（メディアがまだないのでルート全体を読む）、メディア「架空のマンガ」に 30_manga を登録して新着の整理を出す。
+    /// fanPosts なら @tmp にファンの投稿の形式を付ける（下にフォルダーのないフォルダーが投稿 1 件の作品になる）。形式がなければ画像は 1 枚ずつの作品。
+    /// </summary>
+    private ShellViewModel MangaInboxShell(bool fanPosts)
+    {
+        if (fanPosts)
+            _library.SetFolderSetting(new FolderSetting(_rootId, "@tmp", null, null, FormatId: FolderFormats.FanPostsId));
+        Rescan();
+        _library.AddMediaDefinition("架空のマンガ", "book", MediaKind.Manga, ["zip", "cbz", "pdf", "png", "jpg"], [new MediaFolder(_rootId, "30_manga")], null);
+        return InboxShell(new Dialogs());
+    }
+
+    private static MoveDestination Manga(ShellViewModel shell) => shell.Destinations.Single(d => d.Header == "架空のマンガ: 30_manga");
+
+    /// <summary>
+    /// 2026-11-29 ユーザー希望「フォルダに入れてしまうと裸のファイルが入れられてしまう。親フォルダに入れた場合のみ作者^フォルダごとうつしてほしい」・
+    /// 回答「メディアのフォルダーだけ」「投稿のフォルダーのまま」: 新着の整理から @tmp の作者の作品をメディアのフォルダーそのものへ移すと、
+    /// 「作者^名前」に投稿のフォルダーのまま入れる（同じ作品のまま）。作者のフォルダーごと 1 つの作品なら、その中身を「作者^名前」に入れる。
+    /// </summary>
+    [Fact]
+    public async Task TmpAuthorPosts_IntoTheMediaFolder_GoIntoTheAuthorFolder()
+    {
+        Images(@"@tmp\架空の投稿者\2024-09-01_架空の投稿", "001.png", "002.png");
+        Images(@"@tmp\架空の投稿者\2024-09-02_架空の投稿", "001.png");
+        Images(@"@tmp\架空の作者B", "001.png", "002.png");
+        var shell = MangaInboxShell(fanPosts: true);
+        var post = shell.Works.Single(w => w.Work.SourcePath == @"@tmp\架空の投稿者\2024-09-01_架空の投稿");
+        Assert.Equal(WorkUnit.Folder, post.Work.Unit);
+        shell.SelectedItem = post;
+
+        await shell.MoveToCommand.ExecuteAsync(Manga(shell));
+
+        Assert.True(File.Exists(Full(@"30_manga\作者^架空の投稿者\2024-09-01_架空の投稿\001.png"))); // 投稿のフォルダーのまま
+        Assert.False(File.Exists(Full(@"30_manga\001.png"))); // 裸のファイルにしない
+        Assert.False(Directory.Exists(Full(@"@tmp\架空の投稿者\2024-09-01_架空の投稿")));
+        Assert.Equal(@"30_manga\作者^架空の投稿者\2024-09-01_架空の投稿", _library.ListWorks().Single(w => w.Id == post.Work.Id).SourcePath); // 同じ作品のまま
+        Assert.Contains(@"30_manga\作者^架空の投稿者」へ移しました", shell.StatusText);
+
+        // 同じ作者の次の投稿は、できた作者のフォルダーに足す
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == @"@tmp\架空の投稿者\2024-09-02_架空の投稿");
+        await shell.MoveToCommand.ExecuteAsync(Manga(shell));
+        Assert.True(File.Exists(Full(@"30_manga\作者^架空の投稿者\2024-09-02_架空の投稿\001.png")));
+
+        // 作者のフォルダーごと 1 つの作品（投稿が 1 つだけの作者）: 中身を「作者^名前」に入れ、入れた先を走査して作品にする
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == @"@tmp\架空の作者B");
+        await shell.MoveToCommand.ExecuteAsync(Manga(shell));
+        Assert.True(File.Exists(Full(@"30_manga\作者^架空の作者B\001.png")));
+        Assert.False(Directory.Exists(Full(@"30_manga\作者^架空の作者B\架空の作者B")));
+        Assert.False(Directory.Exists(Full(@"@tmp\架空の作者B")));
+        Assert.Contains(_library.ListWorks(), w => w.SourcePath.StartsWith(@"30_manga\作者^架空の作者B", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 1 枚ずつの作品（形式のない @tmp）も、投稿のフォルダーの中の場所のまま「作者^名前」に入れる（前は「30_manga\001.png」のように裸で入っていた）。
+    /// 何件かまとめて移すと、同じ作者は同じフォルダーへ。作者が分からない @tmp のすぐ下のファイルは今までどおり入れる先へ。
+    /// </summary>
+    [Fact]
+    public async Task TmpAuthorFiles_IntoTheMediaFolder_KeepTheirPostFolder()
+    {
+        Images(@"@tmp\架空の投稿者\2024-09-01_架空の投稿", "001.png", "002.png");
+        Images(@"@tmp\架空の作者B", "001.png");
+        Images(@"@tmp", "作者なし.png");
+        var shell = MangaInboxShell(fanPosts: false);
+        var first = shell.Works.Single(w => w.Work.SourcePath == @"@tmp\架空の投稿者\2024-09-01_架空の投稿\001.png");
+        Assert.Equal(WorkUnit.File, first.Work.Unit);
+        var second = shell.Works.Single(w => w.Work.SourcePath == @"@tmp\架空の投稿者\2024-09-01_架空の投稿\002.png");
+
+        await shell.DropOnDestinationAsync([first, second], Manga(shell)); // 左のツリーのメディアのフォルダーに 2 件を落とす
+
+        Assert.True(File.Exists(Full(@"30_manga\作者^架空の投稿者\2024-09-01_架空の投稿\001.png")), shell.StatusText);
+        Assert.True(File.Exists(Full(@"30_manga\作者^架空の投稿者\2024-09-01_架空の投稿\002.png")));
+        Assert.False(File.Exists(Full(@"30_manga\001.png")));
+        Assert.Equal(@"30_manga\作者^架空の投稿者\2024-09-01_架空の投稿\001.png", _library.ListWorks().Single(w => w.Id == first.Work.Id).SourcePath);
+        Assert.Contains(@"2 件を「", shell.StatusText);
+        Assert.Contains(@"30_manga\作者^架空の投稿者」へ移しました", shell.StatusText);
+
+        // 作者の分かるものと分からないものを一緒に: 分かるものだけ作者のフォルダーへ
+        await shell.DropOnDestinationAsync(
+            [shell.Works.Single(w => w.Work.SourcePath == @"@tmp\架空の作者B\001.png"), shell.Works.Single(w => w.Work.SourcePath == @"@tmp\作者なし.png")],
+            Manga(shell));
+        Assert.True(File.Exists(Full(@"30_manga\作者^架空の作者B\001.png")));
+        Assert.True(File.Exists(Full(@"30_manga\作者なし.png")));
+        Assert.Contains("（1 件は作者のフォルダーに入れました）", shell.StatusText);
+    }
+
+    /// <summary>入れる先にもう同じ作者のフォルダーがあれば（目印が全角でも）そこに入れる。同じ名前の投稿があれば何も移さない（上書きしない）。</summary>
+    [Fact]
+    public async Task TmpAuthorPost_UsesTheExistingAuthorFolder_AndNeverOverwrites()
+    {
+        Images(@"@tmp\架空の投稿者\2024-09-01_架空の投稿", "001.png", "002.png");
+        Images(@"@tmp\架空の投稿者\2024-09-02_架空の投稿", "001.png");
+        Images(@"30_manga\作者＾架空の投稿者\2024-09-02_架空の投稿", "先にある.png");
+        var shell = MangaInboxShell(fanPosts: true);
+
+        shell.SelectedItem = shell.Works.Single(w => w.Work.SourcePath == @"@tmp\架空の投稿者\2024-09-01_架空の投稿");
+        await shell.MoveToCommand.ExecuteAsync(Manga(shell));
+        Assert.True(File.Exists(Full(@"30_manga\作者＾架空の投稿者\2024-09-01_架空の投稿\001.png")));
+        Assert.False(Directory.Exists(Full(@"30_manga\作者^架空の投稿者")));
+
+        var same = shell.Works.Single(w => w.Work.SourcePath == @"@tmp\架空の投稿者\2024-09-02_架空の投稿");
+        shell.SelectedItem = same;
+        await shell.MoveToCommand.ExecuteAsync(Manga(shell));
+        Assert.True(File.Exists(Full(@"@tmp\架空の投稿者\2024-09-02_架空の投稿\001.png"))); // 移していない
+        Assert.True(File.Exists(Full(@"30_manga\作者＾架空の投稿者\2024-09-02_架空の投稿\先にある.png")));
+        Assert.False(File.Exists(Full(@"30_manga\作者＾架空の投稿者\2024-09-02_架空の投稿\001.png")));
+        Assert.Contains(shell.Works, w => w.Work.Id == same.Work.Id);
+    }
+
+    /// <summary>中のフォルダーへ移すときは今までどおり（作者のフォルダーを作らない。画像だけのフォルダー＝1 冊の本はフォルダーのまま）。</summary>
+    [Fact]
+    public async Task TmpAuthorWork_IntoASubfolder_DoesNotMakeAnAuthorFolder()
+    {
+        Images(@"@tmp\架空の投稿者\2024-09-01_架空の投稿", "001.png", "002.png");
+        Images(@"@tmp\架空の投稿者\2024-09-02_架空の投稿", "001.png");
+        var shell = MangaInboxShell(fanPosts: true);
+        var top = Manga(shell);
+        top.IsExpanded = true;
+        await top.EnsureLoadedAsync();
+        var sub = top.Children.Single(c => c.Kind == DestinationKind.Folder && c.Header == "架空作者 (架空サークル)");
+        var post = shell.Works.Single(w => w.Work.SourcePath == @"@tmp\架空の投稿者\2024-09-01_架空の投稿");
+
+        await shell.DropOnDestinationAsync([post], sub);
+
+        Assert.True(File.Exists(Full(@"30_manga\架空作者 (架空サークル)\2024-09-01_架空の投稿\001.png")));
+        Assert.False(Directory.Exists(Full(@"30_manga\架空作者 (架空サークル)\作者^架空の投稿者")));
+        Assert.False(Directory.Exists(Full(@"30_manga\作者^架空の投稿者")));
+    }
+
+    /// <summary>@tmp の作者の見つけ方と、入れる先にある同じ名前の作者のフォルダー（目印・英字の全角半角・大文字小文字・空白を問わない）を使うこと。</summary>
+    [Fact]
+    public void InboxAuthorFolders_FindTheTmpAuthor_AndReuseTheSameNamedAuthorFolder()
+    {
+        Assert.Equal(new TmpAuthorPlace("架空の投稿者", "", false), InboxAuthorFolders.PlaceOf(@"@tmp\架空の投稿者\2024-09-01_架空の投稿", WorkUnit.Folder));
+        Assert.Equal(new TmpAuthorPlace("架空の投稿者", "", false), InboxAuthorFolders.PlaceOf(@"5_fan\@tmp\架空の投稿者\001.jpg", WorkUnit.File));
+        Assert.Equal(new TmpAuthorPlace("架空の投稿者", @"pixiv\2024", false), InboxAuthorFolders.PlaceOf(@"@tmp\架空の投稿者\pixiv\2024\投稿", WorkUnit.Folder));
+        Assert.Equal(new TmpAuthorPlace("架空の作者B", "", true), InboxAuthorFolders.PlaceOf(@"5_fan\@tmp\架空の作者B", WorkUnit.Folder));
+        Assert.Equal(new TmpAuthorPlace("架空の作者C", "", false), InboxAuthorFolders.PlaceOf(@"@tmp\作者^架空の作者C\投稿", WorkUnit.Folder));
+        Assert.Equal(new TmpAuthorPlace("架空の作者E", "投稿", false),
+            InboxAuthorFolders.PlaceOf(@"30_manga\@tmp\架空の作者D\@tmp\架空の作者E\投稿\1.png", WorkUnit.File)); // 見出しと同じくいちばん深い @tmp
+        Assert.Null(InboxAuthorFolders.PlaceOf(@"@tmp\001.jpg", WorkUnit.File)); // 作者が分からない
+        Assert.Null(InboxAuthorFolders.PlaceOf(@"@tmp\2024-09-01_架空の投稿", WorkUnit.Group)); // @tmp のすぐ下の束も
+        Assert.Null(InboxAuthorFolders.PlaceOf(@"@tmp", WorkUnit.Folder));
+        Assert.Null(InboxAuthorFolders.PlaceOf(@"30_manga\架空作者\本", WorkUnit.Folder)); // @tmp の外
+        Assert.Null(InboxAuthorFolders.PlaceOf(@"x@tmp\架空の投稿者\投稿", WorkUnit.Folder)); // @tmp のフォルダーではない
+
+        var media = _temp.Combine("media");
+        Directory.CreateDirectory(Path.Combine(media, "作者＾ＡＢＣ 作家"));
+        Directory.CreateDirectory(Path.Combine(media, "作者^ほかの人"));
+        Assert.Equal("作者＾ＡＢＣ 作家", InboxAuthorFolders.FolderNameIn(media, "abc作家"));
+        Assert.Equal("作者^新しい人", InboxAuthorFolders.FolderNameIn(media, "新しい人"));
+        Assert.Equal("作者^新しい人", InboxAuthorFolders.FolderNameIn(_temp.Combine("無いフォルダー"), "新しい人"));
+        Assert.Equal("作者^新しい人", InboxAuthorFolders.FolderNameIn(null, "新しい人"));
+    }
+
     private sealed class Opener : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;

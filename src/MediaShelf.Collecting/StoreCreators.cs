@@ -344,6 +344,32 @@ public sealed partial class Store
         return list;
     }
 
+    /// <summary>
+    /// 指定したサイトで since 以降に保存し終えた作品の保存先（同じ場所は 1 つ。場所を覚えていない記録は除く）。
+    /// 集めるで保存した音声作品を、確かめるまで新着の整理に出すのに使う（2026-11-29 ユーザー回答「音声に関しては1で」。MediaShelf の ADR 0013）。
+    /// </summary>
+    public List<string> GetSavedPathsSince(IReadOnlyCollection<string> sources, DateTimeOffset since)
+    {
+        if (sources.Count == 0)
+            return [];
+        var names = sources.Select((source, i) => (Name: "$s" + i, Value: (object?)source)).ToArray();
+        using var c = Open();
+        using var cmd = Cmd(c, $"SELECT path, completed_at FROM asset WHERE path IS NOT NULL AND source IN ({string.Join(", ", names.Select(n => n.Name))})",
+            names);
+        using var r = cmd.ExecuteReader();
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var list = new List<string>();
+        while (r.Read())
+        {
+            // 保存した日時は時差付きの ISO 8601（"o"）。文字列では比べずに日時で比べる
+            if (DateTimeOffset.TryParse(r.GetString(1), System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var at)
+                && at >= since && paths.Add(r.GetString(0)))
+                list.Add(r.GetString(0));
+        }
+        return list;
+    }
+
     /// <summary>保存したファイルを動かしたあと、保存済み・履歴の場所を書き換える。</summary>
     public void MoveAssetPath(string source, string id, string oldPath, string newPath)
     {

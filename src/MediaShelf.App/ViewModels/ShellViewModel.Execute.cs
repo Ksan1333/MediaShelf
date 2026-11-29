@@ -54,10 +54,17 @@ public sealed partial class ShellViewModel
         IsExecuting = true;
         var roots = _roots;
         var busy = BusyWorkIds();
+        // 2026-11-29 ユーザー希望「親フォルダに入れた場合のみ作者^フォルダごとうつしてほしい」・回答「メディアのフォルダーだけ」「投稿のフォルダーのまま」:
+        // メディアの対象フォルダーそのものへ移すときは、@tmp の作者の作品を「作者^名前」に入れる（InboxAuthorFolders）
+        var intoMedia = IsMediaFolder(destination.RootId, destination.RelativePath);
+        var destinationPath = roots.FirstOrDefault(r => r.Root.Id == destination.RootId) is { State: RootState.Online, CurrentPath: { } rootPath }
+            ? Path.Combine(rootPath, destination.RelativePath)
+            : null;
+        var authorFolders = new Dictionary<string, string>(StringComparer.Ordinal); // 作者のキー → 入れる先の中の作者のフォルダーの名前
         // 進み具合の報告はあとから届くことがあるので、終わったあとの報告は捨てる（結果の文を上書きしない）
         var finished = false;
         var status = new ThrottledProgress<string>(text => { if (!Volatile.Read(ref finished)) StatusText = text; });
-        var results = new List<(WorkSummary Work, MoveResult Result)>();
+        var results = new List<(WorkSummary Work, MoveResult Result, string? AuthorFolder)>();
         try
         {
             await Task.Run(() =>
@@ -69,13 +76,30 @@ public sealed partial class ShellViewModel
                     ((IProgress<string>)status).Report(label);
                     var bytes = new Progress<long>(done => ((IProgress<string>)status).Report($"{label}（{MoveExecutor.FormatBytes(done)}）"));
                     MoveResult result;
+                    string? authorFolder = null;
                     try
                     {
-                        // 2026-11-22 ユーザー指摘「整理で移動したとき、フォルダごと移動してる節がある。中身のファイルだけを移動してほしい」・回答「新着の整理の移動だけ・本はそのまま」:
-                        // 新着の整理のフォルダーの作品は、中身だけを入れる先へ移す（画像だけのフォルダー＝1 冊の本はフォルダーのまま）
-                        result = LibraryService.MovesContents(work, roots)
-                            ? _library.MoveFolderContentsTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes)
-                            : _library.MoveWorkTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes);
+                        if (intoMedia && InboxAuthorFolders.PlaceOf(work) is { } place)
+                        {
+                            // メディアのフォルダーそのものへ: 「作者^名前」（同じ名前の作者のフォルダーがあればその中）に、投稿のフォルダーのまま入れる。
+                            // 作者のフォルダーの中の場所（下のフォルダー）も保つ。作者のフォルダーごと 1 つの作品なら、その中身を「作者^名前」に入れる
+                            var key = AuthorFolders.Key(place.Name);
+                            if (!authorFolders.TryGetValue(key, out authorFolder))
+                                authorFolders[key] = authorFolder = InboxAuthorFolders.FolderNameIn(destinationPath, place.Name);
+                            result = place.IsWholeFolder
+                                ? _library.MoveFolderContentsTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes,
+                                    newFolder: authorFolder)
+                                : _library.MoveWorkTo(work, destination.RootId, Path.Combine(destination.RelativePath, authorFolder, place.Inside), roots,
+                                    busy.Contains(work.Id), bytes);
+                        }
+                        else
+                        {
+                            // 2026-11-22 ユーザー指摘「整理で移動したとき、フォルダごと移動してる節がある。中身のファイルだけを移動してほしい」・回答「新着の整理の移動だけ・本はそのまま」:
+                            // 新着の整理のフォルダーの作品は、中身だけを入れる先へ移す（画像だけのフォルダー＝1 冊の本はフォルダーのまま）
+                            result = LibraryService.MovesContents(work, roots)
+                                ? _library.MoveFolderContentsTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes)
+                                : _library.MoveWorkTo(work, destination.RootId, destination.RelativePath, roots, busy.Contains(work.Id), bytes);
+                        }
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
@@ -83,7 +107,7 @@ public sealed partial class ShellViewModel
                         // （前は例外がそのまま抜けて、先に移せた作品も一覧では古い場所のままになり、何も知らせなかった）
                         result = new MoveResult($"移動できませんでした: {ex.Message}");
                     }
-                    results.Add((work, result));
+                    results.Add((work, result, result.Succeeded ? authorFolder : null));
                 }
             });
         }
@@ -95,13 +119,17 @@ public sealed partial class ShellViewModel
         var moved = results.Where(r => r.Result.Succeeded).ToList();
         var failed = results.Where(r => !r.Result.Succeeded).ToList();
         var notes = results.Select(r => r.Result.Leftover).OfType<string>().ToList();
-        var where = $"「{destination.FolderText}」";
+        // 作者のフォルダーに入れたときは、入れたフォルダーまで出す（すべて同じ作者のフォルダーのとき。2026-11-29）
+        var oneAuthor = moved.Select(m => m.AuthorFolder).Distinct(StringComparer.OrdinalIgnoreCase).ToList() is [{ } only] ? only : null;
+        var where = oneAuthor is null ? $"「{destination.FolderText}」" : $"「{destination.FolderText}\\{oneAuthor}」";
         var text = moved.Count switch
         {
             0 => "",
             1 => $"「{moved[0].Work.Title}」を{where}へ移しました",
             _ => $"{moved.Count:N0} 件を{where}へ移しました",
         };
+        if (oneAuthor is null && moved.Count(m => m.AuthorFolder is not null) is > 0 and var intoAuthors)
+            text += $"（{intoAuthors:N0} 件は作者のフォルダーに入れました）";
         if (failed.Count > 0)
         {
             text += (text.Length > 0 ? "。" : "") + (failed.Count == 1 && moved.Count == 0
@@ -128,6 +156,14 @@ public sealed partial class ShellViewModel
             StatusText = text; // 走査の知らせで、移した結果の文を上書きしない
         }
     }
+
+    /// <summary>
+    /// 入れる先がメディアの対象フォルダーそのもの（入れる先のいちばん上。中のフォルダーではない）か
+    /// （2026-11-29 ユーザー「親フォルダに入れた場合のみ作者^フォルダごとうつしてほしい」の「親フォルダ」）。
+    /// </summary>
+    private bool IsMediaFolder(string rootId, string relativePath) =>
+        _media.Any(m => m.Folders.Any(f => f.RootId == rootId
+            && string.Equals(f.RelativePath.TrimEnd('\\'), relativePath.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>移したあと: 一覧を直して次を選ぶ → afterReload（ビューアを開き直す）。</summary>
     private async Task AfterMovesAsync(int nextIndex, Func<Task>? afterReload, IReadOnlyList<WorkSummary> moved, bool anyFailed)

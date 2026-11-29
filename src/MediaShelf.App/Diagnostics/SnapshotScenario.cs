@@ -320,7 +320,16 @@ public static class SnapshotScenario
             // （サイトの中身はブラウザ（WebView2）が別の窓に描くので写らない）
             var collectSettings = options.Page == "設定" && options.SettingsTab == "集める"; // 設定の「集める」の節（引き継いだあと）
             var artists = options.Page == ShellViewModel.AuthorsLabel && SnapshotOptions.ArtistTabs.Contains(options.SettingsTab); // アーティストの画面（段階4）
-            var collect = options.Page is "集める" or "サイト" or "ダウンロード" || collectSettings || artists;
+            // 2026-11-29（ADR 0013）: 集めるで保存した音声作品を新着の整理に出す見本。架空の音声作品を DLsite で保存した記録を作る
+            var savedAudio = options.Page == "新着の整理" && options.Dialog is "inbox-saved-audio" or "inbox-saved-audio-menu";
+            var collect = options.Page is "集める" or "サイト" or "ダウンロード" || collectSettings || artists || savedAudio;
+            if (savedAudio && library.GetRoots().FirstOrDefault()?.CurrentPath is { } savedRoot)
+            {
+                var savedStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
+                MediaShelf.Collecting.CollectImport.MarkOwned(savedStore);
+                savedStore.RecordSaved(MediaShelf.Collecting.Sources.Dlsite, "RJ00000001", null, "架空の音声作品",
+                    Path.Combine(savedRoot, @"40_voice\[RJ00000001] 架空の音声作品"));
+            }
             if (options.Page is "サイト" or "ダウンロード" || collectSettings || artists)
             {
                 var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
@@ -447,6 +456,14 @@ public static class SnapshotScenario
                 }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 新着の整理は 1 件ずつ仕分けるので、最初の作品を選んだ状態
+                if (savedAudio)
+                {
+                    // 音声のカードに入り、集めるで保存した音声作品を選ぶ（帯に「確認済みにする」が出る）
+                    if (shell.Items.OfType<GroupCard>().FirstOrDefault(c => c.Label == "音声") is { } audioCard)
+                        shell.OpenItemCommand.Execute(audioCard);
+                    shell.SelectCommand.Execute(shell.Works.FirstOrDefault(w => w.CanMarkReviewed)
+                        ?? throw new InvalidOperationException("新着の整理に、集めるで保存した音声作品がありません"));
+                }
                 if (shell.IsDuplicatesPage)
                 {
                     // v1.12.0: 探した結果と、スマホの写しのフォルダーを選んだ状態（探すフォルダーは見本のライブラリ）
@@ -743,7 +760,8 @@ public static class SnapshotScenario
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
                 siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
-            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "disk-file-menu" or "sort-menu" or "group-menu" or "view-menu")
+            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "disk-file-menu" or "sort-menu" or "group-menu" or "view-menu"
+                or "inbox-saved-audio-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
@@ -864,6 +882,16 @@ public static class SnapshotScenario
             LazyMenu.Ensure(target);
             menu = target.ContextMenu!;
             target.ContextMenu = null; // 枠に入れるので、行からは外す（PlacementTarget は行のまま）
+            card = target.DataContext;
+        }
+        else if (options.Dialog == "inbox-saved-audio-menu")
+        {
+            // 2026-11-29（ADR 0013）: 新着の整理の、集めるで保存した音声作品の右クリック（一覧の作品と同じ WorkMenu。「確認済みにする」が出る）
+            target = Descendants(view).OfType<System.Windows.Controls.Border>().FirstOrDefault(e => e.DataContext is WorkRow { CanMarkReviewed: true }
+                && LazyMenu.GetKey(e) == "WorkMenu")
+                ?? throw new InvalidOperationException("新着の整理に、集めるで保存した音声作品のカードがありません");
+            target.Tag = shell;
+            menu = (System.Windows.Controls.ContextMenu)view.FindResource("WorkMenu");
             card = target.DataContext;
         }
         else if (options.Dialog == "artist-work-menu")

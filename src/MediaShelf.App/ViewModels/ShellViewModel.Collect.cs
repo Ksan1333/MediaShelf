@@ -53,8 +53,13 @@ public sealed partial class ShellViewModel
         MediaShelf.Collecting.Store store, IReadOnlyList<MediaShelf.Collecting.DlsiteMove> moves)
     {
         var roots = _roots;
-        var (result, relinked, others) = await Task.Run(() => _library.MoveFoldersAndRelink(
-            () => MediaShelf.Collecting.DlsiteMoves.Apply(store, moves), r => r.Moved.Select(m => (m.From, m.To)), roots));
+        var (result, relinked, others) = await Task.Run(() =>
+        {
+            var moved = _library.MoveFoldersAndRelink(
+                () => MediaShelf.Collecting.DlsiteMoves.Apply(store, moves), r => r.Moved.Select(m => (m.From, m.To)), roots);
+            RefreshReviewSaves(roots); // 保存の記録の場所も新しい場所に変わったので、新着の整理に出す音声作品も読み直す
+            return moved;
+        });
         if (relinked.Count > 0)
         {
             await MergeAsync(new WorksChange
@@ -71,6 +76,17 @@ public sealed partial class ShellViewModel
 
     /// <summary>今まとめて読んでいるもの（テスト用）。</summary>
     public Task WhenSavedTakenIn() => _savedIntake ?? Task.CompletedTask;
+
+    /// <summary>
+    /// 集めるで保存した音声作品のうち、確かめるまで新着の整理に出すもの（collect.db の保存の記録）を読み直して、ライブラリに渡す
+    /// （2026-11-29 ユーザー回答「音声に関しては1で」。ADR 0013）。作品の一覧を読む前（起動・読み直し）と、保存したものを入れる前に呼ぶ。
+    /// 読めなければ前に読んだもののまま。裏のスレッドで呼ぶ（collect.db を読む）。
+    /// </summary>
+    private void RefreshReviewSaves(IReadOnlyList<RootStatus> roots)
+    {
+        if (SavedForReview.ReadSavedPaths(_dataDirectory) is { } paths)
+            _library.ReviewSaves = SavedForReview.FromPaths(paths, roots);
+    }
 
     private async Task RunSavedIntakeAsync()
     {
@@ -97,6 +113,8 @@ public sealed partial class ShellViewModel
                 continue;
             await Task.Run(() =>
             {
+                // 保存した DLsite・ASMR Online の音声作品は、読み込んだときから新着の整理に出す（保存の記録は保存し終えたときに書いてある）
+                RefreshReviewSaves(roots);
                 foreach (var (root, folders) in scopes)
                     _library.ScanFolders(root, folders);
             });

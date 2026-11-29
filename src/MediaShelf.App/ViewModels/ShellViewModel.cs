@@ -796,7 +796,7 @@ public sealed partial class ShellViewModel : ObservableObject
     public string EmptyMessage => _allWorks.Count == 0
         ? "まだ作品が登録されていません。ホームの「フォルダーを追加」か、設定の「メディア」の歯車から登録してください。"
         : IsInboxPage
-            ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox)
+            ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox || w.AwaitsReview)
                 ? "新着の整理は空です。新しく増えた作品はすべて確認しました。"
                 : "新着の整理のフォルダーがありません。登録したフォルダーのすぐ下に「@tmp」フォルダーを作ると、そこが新着の整理になります（フォルダー画面で右クリックし「扱い › 新着の整理」を選んでも指定できます）。"
             : IsFanMedia && CurrentMedia!.Folders.Count == 0
@@ -1362,6 +1362,9 @@ public sealed partial class ShellViewModel : ObservableObject
         // 印は読む前に受け取る（読んでいる途中の書き込みでも印が消えるので、古い一覧に新しい印が付くことはない）
         var token = _library.BeginWorksSnapshot();
         Interlocked.Increment(ref _fullLoadCount);
+        // 2026-11-29（ADR 0013）: 集めるで保存した音声作品を新着の整理に出すので、一覧を読む前に保存の記録を読み直す
+        var roots = _library.GetRoots();
+        RefreshReviewSaves(roots);
         // 2026-11-12 ユーザー指摘「音声のメディア別が崩れすぎてる」: ファイルが消えた作品（見つからない）は一覧に出さない。
         // フォルダーの名前を変えたあとの古いパスの作品が、自動のタグが付いているので消されずに残り、新しい作品の横に並んでいた（全体で約 9 万件）。
         // DB には残す（ファイルが戻れば同じ作品としてタグ・お気に入りごと戻る）。
@@ -1371,7 +1374,7 @@ public sealed partial class ShellViewModel : ObservableObject
         Volatile.Write(ref _tagIndex, index);
         // タグの件数は DB で数えず、出す作品から数える（起動のキャッシュから出すときと同じ。見つからない作品の分を数えない）
         var counts = index.Counts.ToDictionary(c => TagNames.Key(c.Name), c => c.Count, StringComparer.Ordinal);
-        return ((_library.GetRoots(), works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats()), token);
+        return ((roots, works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats()), token);
     }
 
     private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags,
