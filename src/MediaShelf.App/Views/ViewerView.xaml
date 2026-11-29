@@ -224,17 +224,17 @@
                             IsDirectionReversed="{Binding IsRightToLeft}" VerticalAlignment="Center" ToolTip="ページの位置（押した位置へ移る。ドラッグで続けて送る）" />
                 </DockPanel>
                 <views:TransportPanel Margin="0,2,0,0">
-                    <!-- 左: 前後の作品（画像は左右の矢印が前後の画像なので、本のときだけ） -->
+                    <!-- 左: 前後の作品（画像は左右の矢印が前後の画像なので、本のときだけ）。まとめた書庫の巻では前後の巻（ADR 0012） -->
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding IsBook, Converter={StaticResource BoolToVisibility}}">
-                        <Button Style="{StaticResource ZoneButton}" Command="{Binding VolumeLeftCommand}" ToolTip="一覧で左の作品へ（Ctrl+←。綴じ方向に合わせる）">
+                        <Button Style="{StaticResource ZoneButton}" Command="{Binding VolumeLeftCommand}" ToolTip="{Binding StepLeftToolTip}">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE892;" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <TextBlock Text="作品" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding StepLabel}" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource ZoneButton}" Command="{Binding VolumeRightCommand}" ToolTip="一覧で右の作品へ（Ctrl+→。綴じ方向に合わせる）">
+                        <Button Style="{StaticResource ZoneButton}" Command="{Binding VolumeRightCommand}" ToolTip="{Binding StepRightToolTip}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="作品" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding StepLabel}" VerticalAlignment="Center" />
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE893;" VerticalAlignment="Center" Margin="6,0,0,0" />
                             </StackPanel>
                         </Button>

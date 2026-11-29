@@ -327,7 +327,7 @@ public sealed partial class ShellViewModel
         if (Viewer is not { } viewer)
             return;
         if (_viewerWork is { } book)
-            SaveProgress(book.Work, viewer.CurrentPage);
+            SaveProgress(book.Work, viewer.BookPage);
         tab.Viewer = new ParkedViewer(viewer, _viewerWork, _viewerImages, _viewerList, _viewerListLabel);
         _viewerWork = null;
         _viewerImages = [];
@@ -369,7 +369,7 @@ public sealed partial class ShellViewModel
             return;
         tab.Viewer = null;
         if (parked.Work is { } book)
-            SaveProgress(book.Work, parked.Viewer.CurrentPage);
+            SaveProgress(book.Work, parked.Viewer.BookPage);
         parked.Viewer.Dispose();
     }
 

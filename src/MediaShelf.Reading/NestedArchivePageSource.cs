@@ -2,32 +2,120 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.Reading;
 
+/// <summary>まとめた書庫の 1 巻（ADR 0012）: 中の書庫の名前・書庫の全体での最初のページ・ページ数。</summary>
+public sealed record BookVolume(string Name, int FirstPage, int PageCount);
+
 /// <summary>
 /// 巻ごとの書庫をまとめた書庫のページ（ADR 0010。2026-11-28 ユーザー「これを開けない」: 第01〜04巻の RAR を 1 つにまとめた RAR）。
 /// 外側に画像が 1 枚もなく中に ZIP・RAR・7z がある書庫の、中の書庫を一時フォルダーに取り出し（元のファイルは変えない）、
 /// 名前の自然順に、それぞれの中の画像（パスの自然順）をつないで 1 冊にする。中の書庫の中の書庫は読まない（1 段だけ）。
 /// 読めない中の書庫（パスワード付き・壊れている・画像がない）は飛ばす。閉じると取り出したものを消す。
+/// ビューアは 1 巻ずつ開く（<see cref="OpenVolume"/>。ADR 0012）。続きから・しおりのページ番号は、今までどおり書庫の全体での番号。
 /// </summary>
 public sealed class NestedArchivePageSource : IPageSource
 {
     private readonly IReadOnlyList<IPageSource> _volumes;
     private readonly IReadOnlyList<(int Volume, int Page)> _map;
+    private readonly IReadOnlyList<IPageSource> _volumeSources;
+    private readonly IReadOnlyList<IReadOnlyList<string>> _volumePages;
     private readonly string _folder;
-    private int _disposed;
+    /// <summary>開いた人が閉じたら 1。</summary>
+    private int _closed;
+    /// <summary>使っている数（開いた人の分の 1 と、<see cref="OpenVolume"/> で渡してまだ閉じていない巻の数）。0 になったら取り出したものを消す。</summary>
+    private int _users = 1;
 
-    private NestedArchivePageSource(IReadOnlyList<IPageSource> volumes, IReadOnlyList<(int, int)> map, IReadOnlyList<string> pages, string folder)
+    private NestedArchivePageSource(IReadOnlyList<IPageSource> volumes, IReadOnlyList<(int, int)> map, IReadOnlyList<string> pages,
+        IReadOnlyList<string> names, string folder)
     {
         _volumes = volumes;
         _map = map;
         Pages = pages;
         _folder = folder;
+        var list = new List<BookVolume>();
+        var volumeSources = new List<IPageSource>();
+        var volumePages = new List<IReadOnlyList<string>>();
+        for (var start = 0; start < map.Count;)
+        {
+            var volume = map[start].Item1;
+            var end = start;
+            while (end < map.Count && map[end].Item1 == volume)
+                end++;
+            list.Add(new BookVolume(names[volume], start, end - start));
+            volumeSources.Add(volumes[volume]);
+            var inner = volumes[volume].Pages;
+            volumePages.Add(end - start == inner.Count ? inner : inner.Take(end - start).ToList()); // ページの上限で切れた巻は、切れたところまで
+            start = end;
+        }
+        Volumes = list;
+        _volumeSources = volumeSources;
+        _volumePages = volumePages;
     }
 
     /// <summary>ページの名前（「中の書庫の名前 › 中の書庫の中のパス」。投稿の中の書庫と同じ書き方）。</summary>
     public IReadOnlyList<string> Pages { get; }
 
-    /// <summary>つないだ中の書庫の数（読めなかったものは入れない。テスト・診断用）。</summary>
-    public int Volumes => _volumes.Count;
+    /// <summary>つないだ巻（名前の自然順。読めなかった中の書庫は入れない）。</summary>
+    public IReadOnlyList<BookVolume> Volumes { get; }
+
+    /// <summary>書庫の全体での page を含む巻の番号（範囲の外なら近いほうの端の巻）。</summary>
+    public int VolumeOf(int page)
+    {
+        for (var k = Volumes.Count - 1; k > 0; k--)
+        {
+            if (page >= Volumes[k].FirstPage)
+                return k;
+        }
+        return 0;
+    }
+
+    /// <summary>
+    /// 1 巻だけのページ（2026-11-29 ユーザー希望「その巻だけビュワーを開いて、残りはサイドバーで枝分かれさせて他の巻をひらけるように」。ADR 0012）。
+    /// ページの名前は巻の中のパス。渡した巻を閉じるまでは、この書庫を閉じても取り出したものを消さない（巻を移るときに取り出し直さない）。
+    /// 書庫も渡した巻もすべて閉じたあとは ObjectDisposedException。
+    /// </summary>
+    public IPageSource OpenVolume(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Volumes.Count);
+        while (true)
+        {
+            var users = Volatile.Read(ref _users);
+            ObjectDisposedException.ThrowIf(users == 0, this);
+            if (Interlocked.CompareExchange(ref _users, users + 1, users) == users)
+                return new VolumePageSource(this, index);
+        }
+    }
+
+    /// <summary>使う人が 1 人減った（最後の 1 人なら、開いた巻を閉じて取り出したものを消す）。</summary>
+    private void Release()
+    {
+        if (Interlocked.Decrement(ref _users) != 0)
+            return;
+        foreach (var volume in _volumes)
+            volume.Dispose();
+        ArchiveTemp.TryDeleteFolder(_folder);
+    }
+
+    /// <summary>1 巻だけのページ（閉じると、書庫を使う人が 1 人減る）。</summary>
+    private sealed class VolumePageSource(NestedArchivePageSource owner, int index) : IPageSource
+    {
+        private int _closed;
+
+        public IReadOnlyList<string> Pages => owner._volumePages[index];
+
+        public byte[] ReadPage(int page)
+        {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed) != 0, this);
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)page, (uint)Pages.Count, nameof(page));
+            return owner._volumeSources[index].ReadPage(page);
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _closed, 1) == 0)
+                owner.Release();
+        }
+    }
 
     /// <summary>
     /// 巻ごとの書庫をまとめた書庫なら開く。そうでなければ null: 外側に画像がある・中に書庫がない・外側を読めない・
@@ -75,6 +163,7 @@ public sealed class NestedArchivePageSource : IPageSource
 
             var map = new List<(int, int)>();
             var pages = new List<string>();
+            var names = new List<string>();
             for (var k = 0; k < inner.Count && map.Count < limits.MaxPages; k++)
             {
                 if (!files.TryGetValue(k, out var file))
@@ -90,6 +179,7 @@ public sealed class NestedArchivePageSource : IPageSource
                     continue;
                 }
                 volumes.Add(volume);
+                names.Add(inner[k].Name);
                 for (var p = 0; p < volume.Pages.Count && map.Count < limits.MaxPages; p++)
                 {
                     map.Add((volumes.Count - 1, p));
@@ -98,7 +188,7 @@ public sealed class NestedArchivePageSource : IPageSource
             }
             if (map.Count == 0)
                 throw new ReadingException(error is null ? $"{label} の中の書庫に画像がありません" : $"{label} の中の書庫を読めません（{error}）");
-            return opened = new NestedArchivePageSource(volumes, map, pages, folder);
+            return opened = new NestedArchivePageSource(volumes, map, pages, names, folder);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -191,17 +281,15 @@ public sealed class NestedArchivePageSource : IPageSource
 
     public byte[] ReadPage(int index)
     {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _closed) != 0, this);
         var (volume, page) = _map[index];
         return _volumes[volume].ReadPage(page);
     }
 
+    /// <summary>開いた人が閉じる（OpenVolume で渡した巻がまだ開いていれば、取り出したものはそれを閉じたときに消す）。</summary>
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-            return;
-        foreach (var volume in _volumes)
-            volume.Dispose();
-        ArchiveTemp.TryDeleteFolder(_folder);
+        if (Interlocked.Exchange(ref _closed, 1) == 0)
+            Release();
     }
 }

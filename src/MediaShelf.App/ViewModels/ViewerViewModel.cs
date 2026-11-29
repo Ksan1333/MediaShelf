@@ -111,6 +111,22 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     /// <summary>今の組の最初のページ（続きからに保存する）。</summary>
     public int CurrentPage => _spreads.Count == 0 ? 0 : _spreads[SpreadIndex][0];
 
+    /// <summary>巻ごとの書庫をまとめた書庫の 1 巻を開いているとき、その書庫と巻の一覧（ADR 0012）。ほかの本・画像は null。</summary>
+    public BookVolumeSet? Volumes { get; init; }
+
+    /// <summary>この巻の 1 ページ目の、書庫の全体でのページ番号（続きから・しおりは全体での番号で残す。ほかの本は 0）。</summary>
+    public int PageOffset { get; init; }
+
+    /// <summary>続きからに保存するページ（まとめた書庫では全体での番号）。</summary>
+    public int BookPage => PageOffset + CurrentPage;
+
+    /// <summary>下の帯の前後のボタン（Ctrl+← / →）の名前。まとめた書庫の巻では、書庫の中の前後の巻へ移るので「巻」。</summary>
+    public string StepLabel => Volumes is null ? "作品" : "巻";
+
+    public string StepLeftToolTip => Volumes is null ? "一覧で左の作品へ（Ctrl+←。綴じ方向に合わせる）" : "左の巻へ（Ctrl+←。綴じ方向に合わせる）";
+
+    public string StepRightToolTip => Volumes is null ? "一覧で右の作品へ（Ctrl+→。綴じ方向に合わせる）" : "右の巻へ（Ctrl+→。綴じ方向に合わせる）";
+
     /// <summary>表示中のページの読み込み（テスト・画面書き出しで待つ）。</summary>
     public Task LoadTask { get; private set; } = Task.CompletedTask;
 

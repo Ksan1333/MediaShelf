@@ -1993,6 +1993,7 @@
                         </ListBox.GroupStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:WorkRow}">
+                                <StackPanel>
                                 <DockPanel ToolTip="{Binding DisplayName}">
                                     <Grid DockPanel.Dock="Left" Width="40" Height="40" ClipToBounds="True">
                                         <Border CornerRadius="6" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
@@ -2066,6 +2067,87 @@
                                         </TextBlock>
                                     </StackPanel>
                                 </DockPanel>
+                                <!-- 2026-11-29 ユーザー希望「rar で複数入った書庫がある場合は、その巻だけビュワーを開いて残りはサイドバーで枝分かれさせて他の巻をひらけるようにして」（ADR 0012）:
+                                     まとめた書庫の巻を開いているとき、その作品の行の下に巻を枝で並べる（開いている巻は強調色の地）。押すとその巻を開く -->
+                                <ItemsControl Margin="19,4,0,0" Focusable="False">
+                                    <ItemsControl.Style>
+                                        <Style TargetType="ItemsControl">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                            <Style.Triggers>
+                                                <DataTrigger Value="True">
+                                                    <DataTrigger.Binding>
+                                                        <MultiBinding Converter="{x:Static views:AllEqualConverter.Instance}">
+                                                            <Binding Path="Work.Id" />
+                                                            <Binding Path="DataContext.ViewerVolumesOwner" RelativeSource="{RelativeSource AncestorType=ListBox}" />
+                                                        </MultiBinding>
+                                                    </DataTrigger.Binding>
+                                                    <Setter Property="Visibility" Value="Visible" />
+                                                    <Setter Property="ItemsSource" Value="{Binding DataContext.ViewerVolumes, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ItemsControl.Style>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:BookVolumeItem}">
+                                            <Grid Height="34">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="12" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <!-- 枝の線（縦の線は、いちばん下の巻では中ほどで止める） -->
+                                                <Rectangle x:Name="Trunk" Width="1" HorizontalAlignment="Left" Fill="{StaticResource MutedBrush}" />
+                                                <Rectangle Height="1" VerticalAlignment="Center" Fill="{StaticResource MutedBrush}" />
+                                                <Button x:Name="VolumeButton" Grid.Column="1" Margin="2,1,0,1" Style="{StaticResource VolumeBranchButton}"
+                                                        Command="{Binding DataContext.OpenViewerVolumeCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                                                        ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Label}">
+                                                    <DockPanel>
+                                                        <Grid DockPanel.Dock="Left" Width="22" Height="28" ClipToBounds="True">
+                                                            <Border CornerRadius="3" Background="{StaticResource Surface3Brush}" />
+                                                            <!-- 表紙のぼかしは作品の行と同じ（年齢区分のぼかし） -->
+                                                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality">
+                                                                <Image.Style>
+                                                                    <Style TargetType="Image">
+                                                                        <Setter Property="Effect">
+                                                                            <Setter.Value>
+                                                                                <BlurEffect Radius="{Binding DataContext.BlurRadius, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" KernelType="Gaussian" />
+                                                                            </Setter.Value>
+                                                                        </Setter>
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding DataContext.IsBlurred, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="False">
+                                                                                <Setter Property="Effect" Value="{x:Null}" />
+                                                                            </DataTrigger>
+                                                                            <MultiDataTrigger>
+                                                                                <MultiDataTrigger.Conditions>
+                                                                                    <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource Self}}" Value="True" />
+                                                                                    <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                                                                                </MultiDataTrigger.Conditions>
+                                                                                <Setter Property="Effect" Value="{x:Null}" />
+                                                                            </MultiDataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Image.Style>
+                                                            </Image>
+                                                        </Grid>
+                                                        <TextBlock x:Name="VolumeLabel" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                                    </DockPanel>
+                                                </Button>
+                                            </Grid>
+                                            <DataTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsLast}" Value="True">
+                                                    <Setter TargetName="Trunk" Property="VerticalAlignment" Value="Top" />
+                                                    <Setter TargetName="Trunk" Property="Height" Value="17" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                    <Setter TargetName="VolumeButton" Property="Tag" Value="current" />
+                                                    <Setter TargetName="VolumeButton" Property="Background" Value="{StaticResource AccentBrush}" />
+                                                    <Setter TargetName="VolumeButton" Property="Foreground" Value="White" />
+                                                    <Setter TargetName="VolumeLabel" Property="FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                            </DataTemplate.Triggers>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>

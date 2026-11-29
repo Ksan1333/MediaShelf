@@ -475,7 +475,7 @@ public partial class ShellViewModel
         }
     }
 
-    /// <summary>ライブラリの外の ZIP・PDF・画像のフォルダーをビューアで開く（続きから・しおり・次の巻は使わない）。</summary>
+    /// <summary>ライブラリの外の ZIP・PDF・画像のフォルダーをビューアで開く（続きから・しおり・次の作品は使わない。まとめた書庫の中の巻へは移れる）。</summary>
     private void ShowLooseViewer(WorkRow row, IPageSource source)
     {
         ++_viewerOpen;
@@ -486,17 +486,13 @@ public partial class ShellViewModel
             StopPlayer();
         DisposeViewer();
         (_viewerList, _viewerListLabel) = kept;
-        var viewer = new ViewerViewModel(row.DisplayName, source, isBook: true, _readerOptions, 0);
-        viewer.OptionsChanged += options =>
-        {
-            _readerOptions = options;
-            SaveSettings();
-        };
+        // 巻ごとの書庫をまとめた書庫は、最初の巻だけを開き、ほかの巻はサイドバーの枝に出す（ADR 0012）
+        var viewer = CreateBookViewer(row, source, 0, [], library: false);
         Attach(viewer);
         _viewerWork = row;
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
-        StatusText = $"「{row.Title}」を開きました（ライブラリの外のファイル）";
+        StatusText = $"「{row.Title}」{VolumeText(viewer)}を開きました（ライブラリの外のファイル）";
     }
 }

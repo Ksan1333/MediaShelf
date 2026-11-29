@@ -97,7 +97,13 @@ public sealed class NestedArchiveTests : IDisposable
         var cache = _temp.Combine("cache");
 
         var source = Assert.IsType<NestedArchivePageSource>(BookArchive.Open(bundle, cacheRoot: cache));
-        Assert.Equal(4, source.Volumes);
+        Assert.Equal(
+        [
+            new BookVolume("架空の本 第1巻.cbz", 0, 2),
+            new BookVolume("架空の本 第2巻.rar", 2, 2),
+            new BookVolume("架空の本 第3巻.7z", 4, 4),
+            new BookVolume("架空の本 第10巻.rar", 8, 1),
+        ], source.Volumes);
         Assert.Equal(
         [
             "架空の本 第1巻.cbz › 1.png",
@@ -145,6 +151,42 @@ public sealed class NestedArchiveTests : IDisposable
         Assert.Empty(Directory.GetFileSystemEntries(cache));
     }
 
+    /// <summary>2026-11-29（ADR 0012）: ビューアは 1 巻ずつ開く。巻を移るときは取り出し直さず、最後の巻を閉じたら取り出したものを消す。</summary>
+    [Fact]
+    public void AVolumeOpensAlone_AndTheCopiesStayUntilTheLastOpenedVolumeIsClosed()
+    {
+        var bundle = Rar(_temp.Combine("まとめ.rar"), [new("第2巻.zip", Zip(("1.png", Bytes("v2p1")))), new("第1巻.rar", RarVolume(1, 2, rar5: true))]);
+        var cache = _temp.Combine("cache");
+        var source = Assert.IsType<NestedArchivePageSource>(BookArchive.Open(bundle, cacheRoot: cache));
+        Assert.Equal([new BookVolume("第1巻.rar", 0, 2), new BookVolume("第2巻.zip", 2, 1)], source.Volumes);
+        Assert.Equal([0, 0, 0, 1, 1], new[] { -1, 0, 1, 2, 99 }.Select(source.VolumeOf));
+
+        var second = source.OpenVolume(1);
+        Assert.Equal(["1.png"], second.Pages);
+        Assert.Equal("v2p1", Text8(second.ReadPage(0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => second.ReadPage(1)); // ほかの巻のページは読めない
+        source.Dispose(); // 開いた人が閉じても、巻を開いている間は取り出したものを残す
+        Assert.Throws<ObjectDisposedException>(() => source.ReadPage(0));
+        Assert.NotEmpty(Directory.GetFileSystemEntries(cache));
+
+        var first = source.OpenVolume(0); // 巻を移る（取り出し直さない）
+        second.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => second.ReadPage(0));
+        Assert.Equal(["第1巻/1.png", "第1巻/2.png"], first.Pages.Select(Slashed));
+        Assert.Equal("v1p2", Text8(first.ReadPage(1)));
+
+        var again = source.OpenVolume(1);
+        first.Dispose();
+        first.Dispose(); // 2 度閉じても、使っている数は 1 つだけ減らす
+        Assert.Equal("v2p1", Text8(again.ReadPage(0)));
+        Assert.NotEmpty(Directory.GetFileSystemEntries(cache));
+
+        again.Dispose();
+        Assert.Empty(Directory.GetFileSystemEntries(cache)); // 最後の巻を閉じたら消す
+        Assert.Throws<ObjectDisposedException>(() => source.OpenVolume(0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => source.OpenVolume(2));
+    }
+
     [Fact]
     public void UnreadableVolumes_AreSkipped_AndAnArchiveInsideAVolumeIsNotRead()
     {
@@ -162,7 +204,7 @@ public sealed class NestedArchiveTests : IDisposable
 
         using (var source = Assert.IsType<NestedArchivePageSource>(BookArchive.Open(bundle, cacheRoot: cache)))
         {
-            Assert.Equal(1, source.Volumes);
+            Assert.Equal([new BookVolume("5 読める.rar", 0, 2)], source.Volumes);
             Assert.Equal(["5 読める.rar › 第5巻/1.png", "5 読める.rar › 第5巻/2.png"], source.Pages.Select(Slashed));
         }
 
@@ -296,8 +338,12 @@ public sealed class NestedArchiveTests : IDisposable
 
     // ---- アプリ ----
 
+    /// <summary>
+    /// 2026-11-29 ユーザー希望「rar で複数入った書庫がある場合は、その巻だけビュワーを開いて残りはサイドバーで枝分かれさせて他の巻をひらけるようにして」（ADR 0012）。
+    /// 続きのページを含む巻だけを開き、巻はサイドバーの作品の下の枝から開く。続きから・しおりは書庫の全体でのページ番号のまま。
+    /// </summary>
     [Fact]
-    public void FromTheLibrary_AndFromExplorer_ABundleOpensInTheViewerAsOneBook() => UiThread.Run(async () =>
+    public void FromTheLibrary_OnlyOneVolumeOpens_AndTheVolumesAreBranchesInTheSidebar() => UiThread.Run(async () =>
     {
         var (library, _) = ScannedLibrary();
         var opener = new Opener(OpenResult.SelfAssociated); // 既定のアプリが MediaShelf
@@ -312,19 +358,149 @@ public sealed class NestedArchiveTests : IDisposable
         await shell.OpenCommand.ExecuteAsync(book);
         var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
         await viewer.LoadTask;
-        Assert.Equal(3, viewer.PageCount);
-        shell.CloseViewerCommand.Execute(null);
+        Assert.Equal((2, 0), (viewer.PageCount, viewer.PageOffset)); // 1 巻目（2 ページ）だけ
+        Assert.EndsWith(" › 第1巻", viewer.Title);
+        Assert.Equal(book.Work.Id, shell.ViewerVolumesOwner); // この作品の行の下にだけ枝を出す
+        Assert.Equal(["第1巻", "第2巻"], shell.ViewerVolumes.Select(v => v.Label));
+        Assert.Equal([true, false], shell.ViewerVolumes.Select(v => v.IsCurrent));
+        Assert.Contains(shell.ViewerItems, r => r.Work.Id == book.Work.Id);
+        viewer.Next(); // 1 巻目の 2 ページ目
 
-        // ライブラリの外のファイル（ユーザーのファイルと同じ形: 巻の RAR を無圧縮でまとめた RAR）
-        var loose = Rar(_temp.Combine("外", "架空の本 01-04巻.rar"),
-            [.. Enumerable.Range(1, 4).Select(v => new RarEntry($"架空の本 第{v:00}巻.rar", Take(Rar(Part(".rar"), [new($@"第{v:00}巻\001.png", Png(4, 6))]))))]);
-        await shell.OpenFileAsync(loose);
+        // 枝の 2 巻目を押す
+        shell.OpenViewerVolumeCommand.Execute(shell.ViewerVolumes[1]);
+        var second = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.NotSame(viewer, second);
+        await second.LoadTask;
+        Assert.Equal((1, 2), (second.PageCount, second.PageOffset));
+        Assert.Equal([false, true], shell.ViewerVolumes.Select(v => v.IsCurrent));
+        Assert.Equal(book.Work.Id, shell.ViewerCurrent?.Work.Id);
+        Assert.Contains("第2巻（2 / 2 巻）", shell.StatusText);
+        Assert.NotNull(second.DisplayedPages[0].Image);
+        second.ToggleBookmark();
+        await shell.WhenProgressSaved();
+        Assert.Equal(2, library.GetProgress(book.Work)!.Page); // 書庫の全体でのページ
+        Assert.Equal([2], library.GetBookmarks(book.Work));
+
+        // Ctrl+← / →（右綴じでは → が前の巻）: 前の巻は、さっき見ていたページから
+        second.VolumeRightCommand.Execute(null);
+        var first = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal((0, 1), (first.PageOffset, first.CurrentPage));
+        Assert.Empty(first.Bookmarks);
+        first.VolumeLeftCommand.Execute(null);
+        second = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal([0], second.Bookmarks); // しおりは巻を移っても残る（巻の中の番号で出す）
+        shell.CloseViewerCommand.Execute(null);
+        Assert.Null(shell.ViewerVolumesOwner);
+        Assert.Empty(shell.ViewerVolumes);
+
+        // 開き直すと、続きのページを含む 2 巻目から
+        await shell.OpenCommand.ExecuteAsync(book);
         viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
-        await viewer.LoadTask;
-        Assert.Equal(4, viewer.PageCount);
+        Assert.Equal(2, viewer.PageOffset);
+        Assert.Equal("「架空の本 1-2巻」の 第2巻（2 / 2 巻）を開きました（続きから）", shell.StatusText);
+        // 最後の巻の次（右綴じの ←）は、今までどおり一覧の次の作品（ここではほかにマンガがない）
+        viewer.VolumeLeftCommand.Execute(null);
+        Assert.Same(viewer, shell.Viewer);
         shell.CloseViewerCommand.Execute(null);
         Assert.Empty(opener.Opened); // 既定のアプリには回さない
     });
+
+    [Fact]
+    public void FromExplorer_TheFirstVolumeOpens_AndOnlyTheVolumesOfTheBundleAreStepped() => UiThread.Run(async () =>
+    {
+        var opener = new Opener(OpenResult.SelfAssociated);
+        var shell = TestShell.Flat(new ShellViewModel(ScannedLibrary().Library, opener, new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+
+        // ユーザーのファイルと同じ形: 巻の RAR を無圧縮でまとめた RAR
+        var loose = Rar(_temp.Combine("外", "架空の本 01-04巻.rar"),
+            [.. Enumerable.Range(1, 4).Select(v => new RarEntry($"架空の本 第{v:00}巻.rar", Take(Rar(Part(".rar"), [new($@"第{v:00}巻\001.png", Png(4, 6))]))))]);
+        await shell.OpenFileAsync(loose);
+        var viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        await viewer.LoadTask;
+        Assert.Equal((1, 0), (viewer.PageCount, viewer.PageOffset));
+        Assert.Equal(["第01巻", "第02巻", "第03巻", "第04巻"], shell.ViewerVolumes.Select(v => v.Label));
+        Assert.Equal(shell.ViewerCurrent?.Work.Id, shell.ViewerVolumesOwner);
+        Assert.Contains("の 第01巻（1 / 4 巻）を開きました（ライブラリの外のファイル）", shell.StatusText);
+
+        // 枝の表紙を読む
+        for (var i = 0; i < 100 && shell.ViewerVolumes.Any(v => v.Thumbnail is null); i++)
+            await Task.Delay(50);
+        Assert.All(shell.ViewerVolumes, v => Assert.NotNull(v.Thumbnail));
+
+        shell.OpenViewerVolumeCommand.Execute(shell.ViewerVolumes[3]);
+        viewer = Assert.IsType<ViewerViewModel>(shell.Viewer);
+        Assert.Equal(3, viewer.PageOffset);
+        viewer.VolumeLeftCommand.Execute(null); // 右綴じの ← = 次の巻。最後の巻なので移らない（ライブラリの外では一覧の次の作品へも移らない）
+        Assert.Same(viewer, shell.Viewer);
+        Assert.Equal("最後の巻です", shell.StatusText);
+        viewer.VolumeRightCommand.Execute(null);
+        Assert.Equal(2, shell.Viewer?.PageOffset);
+        shell.CloseViewerCommand.Execute(null);
+        Assert.Empty(opener.Opened);
+    });
+
+    /// <summary>サイドバーの一覧を描くと、見ている作品の行の下にだけ巻の枝が出て、開いている巻に印が付き、押すとその巻を開く（ウィンドウは出さない）。</summary>
+    [Fact]
+    public void Sidebar_DrawsTheVolumes_UnderTheViewedWorkOnly() => UiThread.Run(async () =>
+    {
+        var (library, _) = ScannedLibrary();
+        var shell = TestShell.Flat(new ShellViewModel(library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        shell = TestShell.ShowAllMedia(shell);
+        await shell.AddArchiveFormatsOnceAsync();
+        shell.Reload();
+        var book = shell.Works.Single(w => w.Title == "架空の本 1-2巻");
+        await shell.OpenCommand.ExecuteAsync(book);
+        shell.OpenViewerVolumeCommand.Execute(shell.ViewerVolumes[1]);
+
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        MediaShelf.App.Diagnostics.SnapshotRenderer.Render(view, 1280, 800);
+        var branches = Descendants(view).OfType<System.Windows.Controls.Button>().Where(b => b.DataContext is BookVolumeItem).ToList();
+        Assert.Equal(["第1巻", "第2巻"], branches.Select(b => ((BookVolumeItem)b.DataContext).Label));
+        Assert.Equal([null, "current"], branches.Select(b => b.Tag as string));
+        Assert.All(branches, b => Assert.Equal(book.Work.Id, Assert.IsType<WorkRow>(Ancestor<System.Windows.Controls.ListBoxItem>(b)?.DataContext).Work.Id));
+
+        branches[0].Command.Execute(branches[0].CommandParameter);
+        Assert.Equal(0, shell.Viewer?.PageOffset);
+        Assert.Equal("巻", shell.Viewer?.StepLabel); // 下の帯の前後のボタンは「巻」
+        shell.CloseViewerCommand.Execute(null);
+        MediaShelf.App.Diagnostics.SnapshotRenderer.Render(view, 1280, 800);
+        Assert.DoesNotContain(Descendants(view), d => d is System.Windows.FrameworkElement { DataContext: BookVolumeItem });
+    });
+
+    private static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject root)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            yield return child;
+            foreach (var below in Descendants(child))
+                yield return below;
+        }
+    }
+
+    private static T? Ancestor<T>(System.Windows.DependencyObject node) where T : System.Windows.DependencyObject
+    {
+        for (var parent = VisualTreeHelper.GetParent(node); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+        {
+            if (parent is T found)
+                return found;
+        }
+        return null;
+    }
+
+    [Fact]
+    public void VolumeLabels_DropTheCommonHeadAtASeparator()
+    {
+        Assert.Equal(["第01巻", "第02巻"], BookVolumeItem.Labels(["架空の本 第01巻.rar", "架空の本 第02巻.rar"]));
+        Assert.Equal(["第1巻", "第10巻"], BookVolumeItem.Labels(["架空の本 第1巻.rar", "架空の本 第10巻.zip"])); // 数字の途中で切らない
+        Assert.Equal(["01w1", "02w1"], BookVolumeItem.Labels(["kakuu_01w1.rar", "kakuu_02w1.rar"]));
+        Assert.Equal(["01", "02"], BookVolumeItem.Labels(["01.zip", "02.zip"]));
+        Assert.Equal(["架空の本", "架空の本 おまけ"], BookVolumeItem.Labels(["架空の本.rar", "架空の本 おまけ.rar"])); // 除くと名前が残らない巻がある
+        Assert.Equal(["上", "下"], BookVolumeItem.Labels(["架空の本 - 上.7z", "架空の本 - 下.7z"]));
+        Assert.Equal(["架空の本 第1巻"], BookVolumeItem.Labels(["架空の本 第1巻.rar"]));
+    }
 
     private sealed class NoShell : IShellThumbnailProvider
     {

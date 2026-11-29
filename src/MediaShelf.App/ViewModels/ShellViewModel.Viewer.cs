@@ -29,7 +29,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>開いているビューア（なければ null）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsViewerOpen), nameof(IsViewerFull), nameof(FullViewer), nameof(IsMediaListVisible))]
+    [NotifyPropertyChangedFor(nameof(IsViewerOpen), nameof(IsViewerFull), nameof(FullViewer), nameof(IsMediaListVisible), nameof(ViewerVolumes), nameof(ViewerVolumesOwner))]
     public partial ViewerViewModel? Viewer { get; private set; }
 
     public bool IsViewerOpen => Viewer is not null;
@@ -288,9 +288,12 @@ public sealed partial class ShellViewModel
         var roots = _roots;
         var open = ++_viewerOpen;
         _viewerLoadingId = work.Id;
+        var saved = _progressSave;
         var (source, progress, bookmarks, error) = await Task.Run(() =>
         {
             var (book, reason) = _library.OpenBook(work, roots);
+            if (book is not null)
+                WaitForSaves(saved); // 閉じてすぐ開き直したときに、前の位置を読まない（まとめた書庫では開く巻が変わる）
             return book is null
                 ? (book, null, [], reason)
                 : (book, _library.GetProgress(work), _library.GetBookmarks(work), reason);
@@ -322,25 +325,18 @@ public sealed partial class ShellViewModel
         DisposeViewer();
         (_viewerList, _viewerListLabel) = (list, label);
         var start = Math.Clamp(progress?.Page ?? 0, 0, source.Pages.Count - 1);
-        var viewer = new ViewerViewModel(row.DisplayName, source, isBook: true, _readerOptions, start);
-        viewer.PageChanged += page => SaveProgress(work, page);
-        viewer.LoadBookmarks(bookmarks);
-        viewer.BookmarkChanged += (page, on) => SaveBookmark(work, page, on);
-        viewer.OptionsChanged += options =>
-        {
-            _readerOptions = options;
-            SaveSettings();
-        };
-        viewer.VolumeRequested += delta => _ = OpenVolumeAsync(delta);
+        // 巻ごとの書庫をまとめた書庫は、続きのページを含む巻だけを開く（ADR 0012）
+        var viewer = CreateBookViewer(row, source, start, bookmarks, library: true);
         Attach(viewer);
         _viewerWork = row;
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
-        SaveProgress(work, viewer.CurrentPage); // 最後に開いた日時も残す
+        SaveProgress(work, viewer.BookPage); // 最後に開いた日時も残す
+        var page = start - viewer.PageOffset; // 巻の中のページ
         StatusText = start > 0
-            ? $"「{row.Title}」を {start + 1} ページ目から開きました（続きから）"
-            : $"「{row.Title}」を開きました";
+            ? $"「{row.Title}」{VolumeText(viewer)}を{(page > 0 ? $" {page + 1} ページ目から" : "")}開きました（続きから）"
+            : $"「{row.Title}」{VolumeText(viewer)}を開きました";
     }
 
     /// <summary>
@@ -463,11 +459,22 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>Ctrl+← / → : 一覧で前後にある同じ種類の作品（マンガ・画像の投稿）を開く。</summary>
+    /// <summary>Ctrl+← / → : 一覧で前後にある同じ種類の作品（マンガ・画像の投稿）を開く。まとめた書庫の巻を開いているときは、まず書庫の中の前後の巻（ADR 0012）。</summary>
     private async Task OpenVolumeAsync(int delta)
     {
         if (_viewerWork is not { } current)
             return;
+        // まとめた書庫の巻を開いているときは、まず書庫の中の前後の巻へ（ADR 0012）。最後の巻の次は一覧の次の作品
+        if (Viewer?.Volumes is { } set)
+        {
+            if (ShowViewerVolume(set.Current + delta))
+                return;
+            if (IsLoose(current.Work))
+            {
+                StatusText = delta > 0 ? "最後の巻です" : "最初の巻です";
+                return;
+            }
+        }
         var books = (_viewerList ?? ViewableRows()).Where(r => r.Work.Kind == current.Work.Kind && CanOpenInApp(r.Work)).ToList();
         var at = books.FindIndex(r => r.Work.Id == current.Work.Id);
         var index = at + delta;
@@ -503,7 +510,7 @@ public sealed partial class ShellViewModel
         if (Viewer is not { } viewer)
             return;
         if (_viewerWork is { } book)
-            SaveProgress(book.Work, viewer.CurrentPage);
+            SaveProgress(book.Work, viewer.BookPage);
         viewer.Dispose();
         _viewerWork = null;
         _viewerImages = [];
@@ -517,6 +524,19 @@ public sealed partial class ShellViewModel
         finally
         {
             _syncingSelection = false;
+        }
+    }
+
+    /// <summary>裏で保存している続きから・しおりを待つ（裏のスレッドで呼ぶ。保存が止まっていても 5 秒で先へ進む）。</summary>
+    private static void WaitForSaves(Task saved)
+    {
+        try
+        {
+            saved.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (AggregateException)
+        {
+            // 保存に失敗していても開く（保存の側で知らせる）
         }
     }
 

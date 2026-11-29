@@ -542,6 +542,35 @@
         </Setter>
     </Style>
 
+    <!-- サイドバーの枝の巻（ADR 0012。まとめた書庫の巻）。押すとその巻を開く。キーボードの入力はビューアに残す（Focusable False）。
+         開いている巻は Tag を付けて強調色の地にする（マウスを乗せても地を変えない） -->
+    <Style x:Key="VolumeBranchButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Padding" Value="4,2" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True" />
+                                <Condition Property="Tag" Value="{x:Null}" />
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                        </MultiTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- 画面のタブ（v0.71.0。ブラウザーのタブと同じく上に並べる。v1.7.0: Pocket に合わせて丸い札にし、今のタブは明るい地） -->
     <Style x:Key="ScreenTabItem" TargetType="ListBoxItem">
         <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
