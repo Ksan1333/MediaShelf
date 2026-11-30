@@ -31,9 +31,9 @@
 
 ## 成果物（SHA-256）
 ```
-28062ee2bdf7fd4a03c9ff188529b6fb1f55b0940f3287d1b5a0ca6cc3efeea6  assets.win.json
-d89c83b8cbe6f6a55e8e1a9936e5fc1ab79b1c954451ea58505f12b8207a546b  MediaShelf-2.22.0-full.nupkg
-413bf076fcca8dd2653bfdb9d7dede8fc640f190b2f4fe537300a2cae5ee01f4  MediaShelf-win-Setup.exe
-bfa2279c64c9ec5282cbe19d26d394fdd472af7faf93e78881f907620df7616b  RELEASES
-0a3c517856cea77b8aa60c4f8f627448713dbd1335427650ab4b2c54c631b6cb  releases.win.json
+3fe1232e71555ef0d9aaa0aa4645025738f0ae66158a431d29d0dea96fe9b3b5  assets.win.json
+b7bce9ced8b439505ce91f0bef64987ef9fed8ec6e8a49d289021b3a1bfea762  MediaShelf-2.22.0-full.nupkg
+80d46fec1b892ae6652f339614faf9efabd8da0050e0f3f202d4f306007aa172  MediaShelf-win-Setup.exe
+0bb1c5f2878b2dde5ec70d168f03ed6013489a52f140691df914bb518be28ec9  RELEASES
+8e22b0ae3ac49dec9fcc2bf8205440ed6e4f27d1ad6d23614e57d37a3238a2f8  releases.win.json
 ```
