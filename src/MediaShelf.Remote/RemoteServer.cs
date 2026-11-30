@@ -41,6 +41,8 @@ public sealed class RemoteOptions
     public ILoggerProvider? Logger { get; init; }
     /// <summary>tailscale status --json の答えを返すもの（null なら Tailscale の CLI を呼ぶ。テストで差し替える）。</summary>
     public Func<Task<string?>>? TailscaleStatus { get; init; }
+    /// <summary>mDNS で _mediashelf._tcp を名乗る（MediaShelf Pocket が家の PC を見つける。テストでは名乗らない）。</summary>
+    public bool Mdns { get; init; }
 }
 
 /// <summary>要求した相手（PC の持ち主か、ペアリングした端末）。</summary>
@@ -129,6 +131,11 @@ public sealed class RemoteServer : IAsyncDisposable
 
     public int Port { get; private set; }
 
+    private MdnsAdvertiser? _mdns;
+
+    /// <summary>mDNS で名乗れているか（5353 番が開けない・LAN のアダプターがないときは false）。</summary>
+    public bool Advertising => _mdns is not null;
+
     private RemoteServer(RemoteState state, WebApplication app)
     {
         State = state;
@@ -178,12 +185,16 @@ public sealed class RemoteServer : IAsyncDisposable
         var addr = _app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.FirstOrDefault();
         if (addr is not null && Uri.TryCreate(addr.Replace("[::]", "localhost").Replace("0.0.0.0", "localhost"), UriKind.Absolute, out var u)) Port = u.Port;
         Maintenance.CleanupStaleUploads(State);
+        if (State.Options.Mdns && !State.Options.LoopbackOnly)
+            _mdns = MdnsAdvertiser.Start(State.Settings.ServerName, Port, NetworkHost.LanAddresses(NetworkHost.ReadAdapters()));
     }
 
     public Task StopAsync(CancellationToken ct = default) => _app.StopAsync(ct);
 
     public async ValueTask DisposeAsync()
     {
+        _mdns?.Dispose();
+        _mdns = null;
         await _app.DisposeAsync();
         State.Dispose();
     }

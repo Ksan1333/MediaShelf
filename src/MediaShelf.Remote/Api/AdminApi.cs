@@ -58,6 +58,8 @@ internal static class AdminApi
             ["settingsPort"] = s.Port,
             ["tailscale"] = ts is null ? null : new JsonObject { ["ip"] = ts, ["address"] = $"http://{ts}:{s.Port}/" },
             ["paused"] = st.Paused,
+            ["shelfHideR18"] = s.ShelfHideR18,
+            ["shelf"] = st.ShelfService is not null,
             ["version"] = st.Options.Version,
             ["dataDir"] = st.Options.DataDir,
             ["ffmpeg"] = new JsonObject { ["found"] = ffPath is not null, ["path"] = ffPath, ["configured"] = s.FfmpegPath, ["version"] = ffVersion },
@@ -237,6 +239,8 @@ internal static class AdminApi
                 var f = Req.Str(req, "ffmpegPath")?.Trim();
                 s = s with { FfmpegPath = string.IsNullOrEmpty(f) ? null : f };
             }
+            if (Req.Bool(req, "shelfHideR18") is bool hide)
+                s = s with { ShelfHideR18 = hide };
             if (Req.Long(req, "port") is long port)
             {
                 if (port is < 1024 or > 65535) throw ApiError.BadRequest("ポートは 1024〜65535 にしてください");
@@ -244,7 +248,7 @@ internal static class AdminApi
             }
             return s;
         });
-        return Endpoints.Json(new JsonObject { ["serverName"] = s.ServerName, ["ffmpegPath"] = s.FfmpegPath, ["port"] = s.Port, ["restartNeeded"] = Req.Long(req, "port") is not null });
+        return Endpoints.Json(new JsonObject { ["serverName"] = s.ServerName, ["ffmpegPath"] = s.FfmpegPath, ["port"] = s.Port, ["shelfHideR18"] = s.ShelfHideR18, ["restartNeeded"] = Req.Long(req, "port") is not null });
     }
 
     private static async Task<IResult> Autostart(RemoteState st, HttpContext ctx)

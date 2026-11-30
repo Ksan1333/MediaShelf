@@ -16,6 +16,10 @@ public sealed record RemoteSettings
     public string? FfmpegPath { get; init; }
     /// <summary>一時停止中か（スマホ・ブラウザーからの接続を断る）。</summary>
     public bool Paused { get; init; }
+    /// <summary>棚（漫画）に R18 の作品を出さない（外の端末に見せるもの。設計書 9.3）。既定は出す。</summary>
+    public bool ShelfHideR18 { get; init; }
+    /// <summary>初めて起動したときに「Windows の起動時に起動」を入れたか（既定で入れる。入れたあとは持ち主の選んだまま）。</summary>
+    public bool AutostartInitialized { get; init; }
 
     public static string DefaultServerName()
     {

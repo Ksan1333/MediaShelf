@@ -11,10 +11,11 @@
 - NuGet のパッケージを使わない（.NET と ASP.NET Core の Kestrel だけ）。クラウドの作業環境は NuGet に届かないので、
   こうするとここでもビルドとテストができる。SQLite は OS か MediaShelf に入っているもの（e_sqlite3 → winsqlite3 → libsqlite3）を
   直接呼ぶ（`Data/NativeSqlite.cs`）。MediaShelf のインストール先には Microsoft.Data.Sqlite の e_sqlite3.dll があるので、それを使う。
-- `tests/MediaShelf.Remote.Tests`：MediaRelay の Rust のテスト（api/tests.rs ほか）を写したもの 57 本。Linux で全部通る
+- `tests/MediaShelf.Remote.Tests`：MediaRelay の Rust のテスト（api/tests.rs ほか）を写したもの 57 本。Linux で全部通る（2026-11-30 の続きで、NetworkHost・管理 API のクライアント・mDNS を足して 65 本）
   （ffmpeg があるときはサムネイル・低画質版も）。Windows では未確認。
-- まだのもの（PC の Claude Code で作る。下の「PC で残る作業」）：`MediaShelf.Server`（窓なし・トレイの exe）、library.db を読む `IShelf`、
-  Windows に頼る操作（`IRemoteHost`）、WIC で画像を縮める `IImageResizer`、MediaShelf 本体の設定の「スマホから見る」、Velopack への同梱。
+- 2026-11-30（同じ日の続き。ユーザー「pcとAndroid版をやってください ビルド等は後でコードからやります」）：PC で動かす部分を
+  `src/MediaShelf.App/Remote/` に書いた（下の「PC の部分」）。**クラウドの作業環境には WPF がないので、この部分はビルドもしていない**
+  （Windows で `dotnet build` と動作の確認がいる）。
 
 ## 作り
 
@@ -70,16 +71,52 @@ iPhone はいつも `tailscale serve`（`https://…ts.net`）で開くので、
   表紙を 240 px・品質 70 で読むこと。画面のエラーと 500 は 0 件。
 - Windows での動き（作成日時の書き込み・winsqlite3/e_sqlite3・ジャンクション）は未確認。
 
-## PC で残る作業（段階 1 の残り）
+## PC の部分（`src/MediaShelf.App/Remote/`。2026-11-30 に書いた・未ビルド）
 
-1. `src/MediaShelf.Server`（net10.0-windows、窓なし）：`MediaShelf.Server.exe --hidden`、二重起動の防止、トレイ（開く・一時停止・終了）、
-   データの場所（MediaShelf のデータの場所の `remote\`）とキャッシュ（`%LOCALAPPDATA%\MediaShelf-cache\remote\`）、起動ごとの持ち主の鍵を
-   `remote\owner.key`（そのユーザーだけが読める）に書く、`HKCU\...\Run`、mDNS（`_mediashelf._tcp.local.`）、Workstation GC と待機中のメモリの測定。
-2. `IRemoteHost` の Windows の実装（Tailscale の IP と CLI・Wake-on-LAN の MAC アドレス・フォルダーを選ぶ窓・エクスプローラー・自動起動）。MediaRelay の `os.rs`・`wake.rs`・`tailscale.rs` を写す。
-3. `IImageResizer` の WIC の実装（JPEG・PNG・GIF・BMP・TIFF・WebP を ffmpeg なしで縮める。EXIF の向きを直す）。
-4. `IShelf` の実装：MediaShelf.Data で library.db（WAL）を読み、MediaShelf.Reading でページを読む（書庫を 5 分で閉じる・同時に 4 つまで）。
-   library.db の v40（シリーズの手直しの表・続きからの更新日時）、巻ごとの書庫の巻 ID（`作品 ID:n`）、外の端末に見せるメディアと年齢区分（9.3）、
-   変更の知らせ（名前付きパイプ）、作業用の写し（DataMirror）を閉じる約束。
-5. MediaShelf 本体の設定に「スマホから見る」（端末・公開フォルダー・転送履歴・Tailscale・サーバーの起動と停止）。管理 API（`/api/admin/*`）を持ち主の鍵で呼ぶ。
-6. Velopack に同梱し、更新の前後でサーバーを止めて起こす。MediaRelay からの移行（10 章）。
-7. Windows で `dotnet run -c Release --project tests/MediaShelf.Remote.Tests` を回す（作成日時・ジャンクションのテストは Windows でだけ効く）。
+設計書では窓なしの別の exe（`MediaShelf.Server.exe`）だったが、**MediaShelf.exe の別の起動（`MediaShelf.exe --server [--hidden]`）にした**。
+MediaShelf 本体の部品（ライブラリ・本を開く・サムネイル・作業用の写し DataMirror）をそのまま使え、Velopack の配布物も増えないため。
+窓のある MediaShelf とは別のプロセスで、1 つだけ動く。
+
+| ファイル | 中身 |
+| --- | --- |
+| `ServerMode.cs` | `--server` の入口（名前付きの Mutex で 1 つだけ・前に出す／終わるのイベント）と `ServerHost`（データの場所・サーバーの起動と再起動・トレイ・窓・終わるときの書き戻し） |
+| `ServerControl.cs` | ほかのプロセスから操作する：動いているか・起こす・窓を出す・終わってもらう（`--server-quit`）・Windows の起動時の起動（`HKCU\...\Run` の「MediaShelf Server」） |
+| `LibraryShelf.cs` | `IShelf` の実装（下） |
+| `WindowsRemoteHost.cs` | `IRemoteHost`：ネットワークは `NetworkHost`（MediaShelf.Remote。Linux でテスト済み）、起動時の起動・フォルダーを選ぶ窓・エクスプローラーを足す |
+| `WpfImageResizer.cs` | `IImageResizer`：WPF の画像の部品（WIC）で JPEG・PNG・GIF・BMP・TIFF・WebP を縮める。EXIF の向きを直す。透明は白の上に置く |
+| `TrayIcon.cs` | タスクトレイ（Shell_NotifyIcon を直接呼ぶ。WinForms は使わない）。ダブルクリックで窓、右クリックで「設定を開く・一時停止・MediaShelf を開く・終了」 |
+| `RemoteWindow.cs` | 「スマホから見る」の窓（コードで組む。サーバーのプロセスは App.xaml のテーマを持たないため）。ペアリングのコード・端末・公開フォルダー・棚・外からつなぐアドレス・設定・転送の記録。操作は全部、持ち主の鍵で管理 API を呼ぶ（`RemoteAdminClient`） |
+
+決めたこと：
+
+- **データの場所**：MediaShelf 本体と同じ場所（SSD の作業用の写しを使っているならそちら）の `remote\`。サーバーは場所を移さず、SSD に写し直さない
+  （`DataMirror.Prepare(..., allowSeed: false)`）。終わるとき、作業用の写しを使っていて本体が動いていなければ、`.ksanhub` へ書き戻す。
+  本体が動いていれば、本体が閉じるときに書き戻す。キャッシュ（サムネイル・低画質版・ページの数）は `%LOCALAPPDATA%\MediaShelf-cache\remote\`。
+- **持ち主の鍵**は起動ごとに作り、サーバーのプロセスの中だけで持つ（ファイルに書かない）。管理の窓が同じプロセスにあるため。
+- **DB の版を上げない**：続きからの「読み終えた」と端末の時計に直した時刻は `remote_progress`、シリーズの手直しは `remote_series` の表に置き、
+  開くたびに `CREATE TABLE IF NOT EXISTS` で作る（`works_token` と同じやり方。版を上げると 1.7GB の複製を作り、`SchemaVersion == 39` のテストも変わるため）。
+  ページと時刻は今までの `work_progress` に書くので、PC の MediaShelf の続きからと同じものになる。サーバーは DB の版が合わなければ棚を出さず、
+  1 分ごとに確かめて、本体が版を上げたら起こし直す。
+- **出す作品**：種類が漫画で、ドライブがつながっていて、隠していないメディアのどれかに入っているもの。設定の「R18 の作品をスマホの棚に出さない」（既定は出す）。
+  28 万件を全部読まないよう、漫画の ID だけを先に引いてから読む。本体が書き込み中（走査など）は印がすぐ変わるので、読み直すのは 10 秒に 1 回まで。
+- **ページの数**は裏で数えて `page-counts.json` に覚える（一覧のたびに本を開くと遅い）。まだ数えていない本は一覧で 0 ページになり、開いたときに数える
+  （`ShelfService.Work`）。ページごとの大きさは作品の大きさをページの数で割った見積もり。見開きにしないページは 1 ページ目（本体の既定）。
+- **開いた本**は 4 冊まで開いたままにし、5 分使わなければ閉じる。表紙は本体のサムネイル（`thumbs\`）を JPEG にしたもの、なければ 1 ページ目。
+- **起動**：初めて起動したときに「Windows の起動時に起動」を入れる（既定。窓で外せる）。MediaShelf を開いたとき、これが入っていてサーバーが
+  動いていなければ裏で起こす（更新のあと・トレイから終了したあと）。一度も「スマホから見る」を開いていなければ、登録がないので何もしない。
+- **更新・入れ替え**：Velopack の更新とアンインストールの前に、サーバーに終わってもらう（`OnBeforeUpdateFastCallback`・`OnBeforeUninstallFastCallback`。
+  アンインストールでは起動時の起動も外す）。`tools/publish-local.ps1` は入れ替える前に `MediaShelf.exe --server-quit` を呼ぶ（終了を頼むだけ）。
+  Velopack の `--framework` に `net10.0-x64-aspnetcore` を足した（ASP.NET Core のランタイムを入れてもらう）。
+- **mDNS**：`MdnsAdvertiser`（MediaShelf.Remote。NuGet を使わない小さな応答器）で `_mediashelf._tcp.local.` を名乗る。家の LAN の IPv4 だけ。
+  5353 番が開けなければ名乗らない（Pocket は IP を手で入れればつながる）。
+- 本体の設定の「その他」に「スマホから見る」を足した（「スマホから見る の設定を開く…」で、サーバーを起こして窓を出す）。
+
+まだのもの・分かっている問題：
+
+- Windows でビルドしていない。WPF の部分（トレイ・窓・WIC・フォルダーを選ぶ窓）と Velopack のフックは、実機で確かめる。
+- サーバーが `.ksanhub` 側（作業用の写しなし）で動いている間に本体を開き、本体が SSD に写し直すと、そのあとサーバーが書いた続きからは、
+  本体が閉じるときの書き戻しで上書きされる（サーバーを起こし直せば作業用の写しを使う）。
+- 巻ごとの書庫をまとめた書庫の巻 ID（`作品 ID:n`）はまだ（今は 1 冊として出す）。PC の MediaShelf との変更の知らせ（名前付きパイプ）もまだ。
+- MediaRelay からの移行（10 章：公開フォルダー・端末の引き継ぎ）はまだ。
+- Windows で `dotnet run -c Release --project tests/MediaShelf.Remote.Tests` を回す（作成日時・ジャンクションのテストは Windows でだけ効く）。
+

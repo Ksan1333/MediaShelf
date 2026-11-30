@@ -45,6 +45,17 @@ public static class Check
     }
 }
 
+public static class CheckAsync
+{
+    public static async Task<T> Throws<T>(Func<Task> a, string? what = null) where T : Exception
+    {
+        try { await a(); }
+        catch (T e) { return e; }
+        catch (Exception e) { throw new AssertFailed($"{what ?? "例外"}: {typeof(T).Name} のはずが {e.GetType().Name}（{e.Message}）"); }
+        throw new AssertFailed($"{what ?? "例外"}: {typeof(T).Name} が出ませんでした");
+    }
+}
+
 /// <summary>消える作業フォルダー。</summary>
 public sealed class TempDir : IDisposable
 {

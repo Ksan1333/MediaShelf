@@ -19,6 +19,11 @@ $staging = Join-Path $root "artifacts\local\$(Get-Date -Format yyyyMMdd-HHmmss)"
 dotnet publish (Join-Path $root 'src\MediaShelf.App\MediaShelf.App.csproj') -c Release -r win-x64 --self-contained false -o $staging -nologo -v q
 if ($LASTEXITCODE -ne 0) { throw 'publish failed' }
 
+# 2026-11-30: スマホから見るサーバー（MediaShelf.exe --server。タスクトレイに常駐）が動いていたら、終わってもらう（終了を頼むだけで、プロセスは終了させない）。
+# サーバーは、このあと MediaShelf を開いたときに戻る（「Windows の起動時に起動」を入れているとき）
+$serverQuit = Start-Process -FilePath (Join-Path $InstallDir 'MediaShelf.exe') -ArgumentList '--server-quit' -Wait -PassThru -WindowStyle Hidden
+if ($serverQuit.ExitCode -ne 0) { Write-Warning 'スマホから見るサーバーが 15 秒で終わりませんでした（トレイのアイコンから終了してください）' }
+
 $installRoot = (Resolve-Path $InstallDir).Path.TrimEnd('\')
 $running = Get-Process MediaShelf, ruffle -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase) }
 if ($running) {

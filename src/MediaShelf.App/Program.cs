@@ -16,7 +16,17 @@ public static class Program
     {
         // インストール・更新・アンインストール時に Velopack が渡す引数だけを処理する（通常の起動では何もしない）
         // アンインストールのときは、エクスプローラーから開く登録（v1.13.0）も消す
-        VelopackApp.Build().OnBeforeUninstallFastCallback(_ => RemoveFileAssociation()).Run();
+        // 2026-11-30: スマホから見るサーバー（--server）が動いていると、更新・アンインストールでファイルを置き換えられないので、先に終わってもらう。
+        // アンインストールのときは、Windows の起動時の起動も外す。更新のあとは、MediaShelf を開いたとき（App の起動）に戻す
+        VelopackApp.Build()
+            .OnBeforeUpdateFastCallback(_ => Remote.ServerControl.Quit(TimeSpan.FromSeconds(15)))
+            .OnBeforeUninstallFastCallback(_ =>
+            {
+                Remote.ServerControl.Quit(TimeSpan.FromSeconds(15));
+                Remote.ServerControl.SetAutostart(false);
+                RemoveFileAssociation();
+            })
+            .Run();
 
         var args = Environment.GetCommandLineArgs();
         if (IsKsanHubInstall(args)) return;
@@ -24,6 +34,19 @@ public static class Program
         if (args.Contains(Services.DataMirror.MirrorArg))
         {
             Environment.ExitCode = Services.DataMirror.RunMirrorProcess(args);
+            return;
+        }
+
+        // 2026-11-30: スマホから見るサーバー（タスクトレイに常駐。窓のある MediaShelf とは別のプロセス）
+        if (args.Contains(Remote.ServerControl.ServerArg))
+        {
+            Environment.ExitCode = Remote.ServerMode.Run(args);
+            return;
+        }
+        // tools\publish-local.ps1 が入れ替える前に呼ぶ：動いているサーバーに終わってもらう（プロセスは終了させない。15 秒待つ）
+        if (args.Contains(Remote.ServerControl.QuitArg))
+        {
+            Environment.ExitCode = Remote.ServerControl.Quit(TimeSpan.FromSeconds(15)) ? 0 : 1;
             return;
         }
 

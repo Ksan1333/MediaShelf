@@ -37,7 +37,17 @@ public sealed class ShelfService(IShelf shelf)
 
     public string Revision => Current().Key;
 
-    public ShelfWork? Work(string id) => Current().ById.GetValueOrDefault(id);
+    /// <summary>
+    /// 1 冊。ページの数をまだ数えていない（0）なら、ここで本を開いて数える（PC の棚は、一覧を出すときには全部を数え終えていないことがある。
+    /// 数えた数は IShelf が覚え、Revision が変わって次の一覧に入る）。
+    /// </summary>
+    public ShelfWork? Work(string id)
+    {
+        var w = Current().ById.GetValueOrDefault(id);
+        if (w is { Pages: 0 } && shelf.PageNames(id) is { Count: > 0 } names)
+            return w with { Pages = names.Count };
+        return w;
+    }
 
     private static string Iso(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
 

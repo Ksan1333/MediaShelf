@@ -13,7 +13,7 @@ namespace MediaShelf.Remote.Security;
 public sealed class TailscalePlaces(Func<Task<string?>>? statusJson = null)
 {
     private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(30);
-    private readonly Func<Task<string?>> _statusJson = statusJson ?? RunCliAsync;
+    private readonly Func<Task<string?>> _statusJson = statusJson ?? RunStatusAsync;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private (DateTime At, Dictionary<string, string?> Routes)? _cache;
 
@@ -78,7 +78,7 @@ public sealed class TailscalePlaces(Func<Task<string?>>? statusJson = null)
         return IPAddress.TryParse(host, out var ip) && !IPAddress.IsLoopback(ip) && PeerRules.IsLan(ip);
     }
 
-    private static string? CliPath()
+    internal static string? CliPath()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -90,13 +90,16 @@ public sealed class TailscalePlaces(Func<Task<string?>>? statusJson = null)
         return Media.Ffmpeg.FindInPath("tailscale");
     }
 
-    private static async Task<string?> RunCliAsync()
+    private static Task<string?> RunStatusAsync() => RunCliAsync("status", "--json");
+
+    /// <summary>Tailscale の CLI を動かして標準出力を返す（CLI がない・失敗・5 秒で終わらなければ null）。</summary>
+    internal static async Task<string?> RunCliAsync(params string[] args)
     {
         var cli = CliPath();
         if (cli is null) return null;
         try
         {
-            using var p = Process.Start(Media.Ffmpeg.Command(cli, ["status", "--json"]));
+            using var p = Process.Start(Media.Ffmpeg.Command(cli, args));
             if (p is null) return null;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             var text = await p.StandardOutput.ReadToEndAsync(cts.Token);

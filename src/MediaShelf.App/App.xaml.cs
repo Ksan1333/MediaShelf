@@ -153,6 +153,8 @@ public partial class App : Application
 
         Views.TabWindows.BindBeforeShow(MainWindow); // 2026-11-25: 隠れている画面まで最初に並べない（TabWindows.BindBeforeShow）
         MainWindow.Show();
+        // 2026-11-30: スマホから見るサーバーを「Windows の起動時に起動」にしていて、動いていなければ（更新のあと・トレイから終了したあと）裏で起こす
+        _ = Task.Run(Remote.ServerControl.StartIfEnabled);
         // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）。
         // 窓ができるまでに届いたものは、ここで開く（2026-11-22。窓を前に出すのは InstanceMessages）
         _ = messages.ReadyAsync(async path =>

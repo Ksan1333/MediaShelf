@@ -5,7 +5,7 @@
     設計書「MediaShelf × MediaRelay 統合」3.1。MediaRelay の pc/core（Rust）を移した。
     Windows に依存しない（テストを Linux でも回せる）。NuGet のパッケージは使わず、.NET と ASP.NET Core（Kestrel）だけで作る。
     SQLite は OS か MediaShelf に入っているもの（e_sqlite3・winsqlite3・libsqlite3）を直接呼ぶ（Data/NativeSqlite.cs）。
-    窓・トレイ・起動は MediaShelf.Server（net10.0-windows）が持つ。
+    窓・トレイ・起動は MediaShelf 本体（MediaShelf.exe の server の起動。src/MediaShelf.App/Remote）が持つ。
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
