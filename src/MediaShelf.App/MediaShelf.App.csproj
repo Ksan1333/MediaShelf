@@ -14,6 +14,8 @@
 
   <ItemGroup>
     <Resource Include="Assets\MediaShelf.ico" />
+    <!-- 2026-11-30: スマホから見るのページ（Remote/RemotePage・ServerLink）をテストで描く -->
+    <InternalsVisibleTo Include="MediaShelf.Tests" />
     <!-- AI のタグの日本語訳の表（v0.51.0） -->
     <EmbeddedResource Include="AiTagging\ai-tags.ja.txt" LogicalName="MediaShelf.AiTags.ja.txt" WithCulture="false" />
     <EmbeddedResource Include="Collect\Web\overlay.js" LogicalName="MediaShelf.App.Collect.Web.overlay.js" WithCulture="false" />

@@ -94,6 +94,8 @@ public static class SnapshotScenario
                 // 表記の違う「SF」を「ジャンル:SF」に統合した見本（別名が残る）
                 library.MergeTag(library.GetTagInfos().Single(t => t.Name == "SF"), "ジャンル:SF");
 
+                // 2026-11-30: スマホから見るのページは、本物のサーバーに問い合わせず見本を描く
+                Remote.RemotePage.UseSampleForSnapshot = options.Page == ShellViewModel.RemoteLabel;
                 // 「ライブラリから解除」の見本（§5.13。P3-3）: 壊れた ZIP を一覧から外す（ファイルは残す）
                 if (options.Page == "設定")
                     library.ExcludeWorks(library.ListWorks().Where(w => w.SourcePath.EndsWith("壊れた.zip", StringComparison.Ordinal)).ToList());

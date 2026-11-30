@@ -118,12 +118,8 @@ public partial class ShellView
     // ---- 設定の目次（v1.0.2。タブをやめて 1 ページ）
 
     /// <summary>スクロールに合わせて目次の印を動かしている間（そのときは節へスクロールしない）。</summary>
-    /// <summary>設定の「スマホから見る の設定を開く…」：サーバー（MediaShelf.exe --server）の窓を出す。動いていなければ起こす。</summary>
-    private void OnOpenRemoteSettings(object sender, RoutedEventArgs e)
-    {
-        if (!Remote.ServerControl.ShowOrStart())
-            MessageBox.Show("スマホから見るためのサーバーを起動できませんでした。", "MediaShelf", MessageBoxButton.OK, MessageBoxImage.Information);
-    }
+    /// <summary>設定の「スマホから見る を開く」：ツール › スマホから見る のページへ（2026-11-30。前はサーバーの窓を出していた）。</summary>
+    private void OnOpenRemoteSettings(object sender, RoutedEventArgs e) => (DataContext as ShellViewModel)?.OpenRemotePage();
 
     private bool _syncingSettingsToc;
 

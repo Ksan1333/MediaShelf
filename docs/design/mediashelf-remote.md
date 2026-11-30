@@ -77,23 +77,28 @@ iPhone はいつも `tailscale serve`（`https://…ts.net`）で開くので、
 設計書では窓なしの別の exe（`MediaShelf.Server.exe`）だったが、**MediaShelf.exe の別の起動（`MediaShelf.exe --server [--hidden]`）にした**。
 MediaShelf 本体の部品（ライブラリ・本を開く・サムネイル・作業用の写し DataMirror）をそのまま使え、Velopack の配布物も増えないため。
 窓のある MediaShelf とは別のプロセスで、1 つだけ動く。
+2026-11-30（ユーザー「スマホから見るはツールに組み込んで、別ウインドウで開かないように」）から、サーバーは窓を持たず、設定は MediaShelf 本体の左の一覧の
+「ツール › スマホから見る」のページで行う。サーバーは今までどおり別のプロセスでトレイに常駐する（本体を閉じても見られるように。ユーザーが選んだ）。
 
 | ファイル | 中身 |
 | --- | --- |
-| `ServerMode.cs` | `--server` の入口（名前付きの Mutex で 1 つだけ・前に出す／終わるのイベント）と `ServerHost`（データの場所・サーバーの起動と再起動・トレイ・窓・終わるときの書き戻し） |
-| `ServerControl.cs` | ほかのプロセスから操作する：動いているか・起こす・窓を出す・終わってもらう（`--server-quit`）・Windows の起動時の起動（`HKCU\...\Run` の「MediaShelf Server」） |
+| `ServerMode.cs` | `--server` の入口（名前付きの Mutex で 1 つだけ・起こし直す／終わるのイベント）と `ServerHost`（データの場所・サーバーの起動と再起動・トレイ・`server.json` を書く・終わるときの書き戻し） |
+| `ServerControl.cs` | ほかのプロセスから操作する：動いているか・起こす・起こし直す・本体のページを開く（`--remote-page`）・終わってもらう（`--server-quit`）・Windows の起動時の起動（`HKCU\...\Run` の「MediaShelf Server」） |
 | `LibraryShelf.cs` | `IShelf` の実装（下） |
 | `WindowsRemoteHost.cs` | `IRemoteHost`：ネットワークは `NetworkHost`（MediaShelf.Remote。Linux でテスト済み）、起動時の起動・フォルダーを選ぶ窓・エクスプローラーを足す |
 | `WpfImageResizer.cs` | `IImageResizer`：WPF の画像の部品（WIC）で JPEG・PNG・GIF・BMP・TIFF・WebP を縮める。EXIF の向きを直す。透明は白の上に置く |
-| `TrayIcon.cs` | タスクトレイ（Shell_NotifyIcon を直接呼ぶ。WinForms は使わない）。ダブルクリックで窓、右クリックで「設定を開く・一時停止・MediaShelf を開く・終了」 |
-| `RemoteWindow.cs` | 「スマホから見る」の窓（コードで組む。サーバーのプロセスは App.xaml のテーマを持たないため）。ペアリングのコード・端末・公開フォルダー・棚・外からつなぐアドレス・設定・転送の記録。操作は全部、持ち主の鍵で管理 API を呼ぶ（`RemoteAdminClient`） |
+| `TrayIcon.cs` | タスクトレイ（Shell_NotifyIcon を直接呼ぶ。WinForms は使わない）。ダブルクリックで本体の「スマホから見る」のページ、右クリックで「設定を開く（MediaShelf）・一時停止・終了」 |
+| `ServerLink.cs` | サーバーと本体の受け渡し：`%LOCALAPPDATA%\MediaShelf-cache\remote\server.json` に、サーバーのプロセスの番号・ポート・持ち主の鍵（DPAPI で暗号）・止まった理由・版。サーバーが起動・起こし直し・終わるたびに書く（終わるときは消す） |
+| `RemotePage.cs` | 本体の「ツール › スマホから見る」のページ（コードで組み、色とボタンは本体のテーマ）。ペアリングのコード・端末・公開フォルダー・棚・外からつなぐアドレス・設定・転送の記録。`server.json` を読み、操作は全部、持ち主の鍵で管理 API を呼ぶ（`RemoteAdminClient`）。見えている間だけ 3 秒ごとに読み直す。サーバーが止まっていれば「サーバーを起動」 |
 
 決めたこと：
 
 - **データの場所**：MediaShelf 本体と同じ場所（SSD の作業用の写しを使っているならそちら）の `remote\`。サーバーは場所を移さず、SSD に写し直さない
   （`DataMirror.Prepare(..., allowSeed: false)`）。終わるとき、作業用の写しを使っていて本体が動いていなければ、`.ksanhub` へ書き戻す。
   本体が動いていれば、本体が閉じるときに書き戻す。キャッシュ（サムネイル・低画質版・ページの数）は `%LOCALAPPDATA%\MediaShelf-cache\remote\`。
-- **持ち主の鍵**は起動ごとに作り、サーバーのプロセスの中だけで持つ（ファイルに書かない）。管理の窓が同じプロセスにあるため。
+- **持ち主の鍵**は起動ごとに作る。~~サーバーのプロセスの中だけで持つ（ファイルに書かない）。管理の窓が同じプロセスにあるため。~~
+  2026-11-30 に変えた（ユーザーが選んだ）：設定のページが本体のプロセスに移ったので、`server.json` に **Windows の DPAPI（今のユーザー）で暗号にして**書く。
+  同じ Windows のユーザーでなければ読めない。ファイルを書いたプロセスがもう動いていなければ、本体はサーバーが止まっていると見る。
 - **DB の版を上げない**：続きからの「読み終えた」と端末の時計に直した時刻は `remote_progress`、シリーズの手直しは `remote_series` の表に置き、
   開くたびに `CREATE TABLE IF NOT EXISTS` で作る（`works_token` と同じやり方。版を上げると 1.7GB の複製を作り、`SchemaVersion == 39` のテストも変わるため）。
   ページと時刻は今までの `work_progress` に書くので、PC の MediaShelf の続きからと同じものになる。サーバーは DB の版が合わなければ棚を出さず、
@@ -103,14 +108,17 @@ MediaShelf 本体の部品（ライブラリ・本を開く・サムネイル・
 - **ページの数**は裏で数えて `page-counts.json` に覚える（一覧のたびに本を開くと遅い）。まだ数えていない本は一覧で 0 ページになり、開いたときに数える
   （`ShelfService.Work`）。ページごとの大きさは作品の大きさをページの数で割った見積もり。見開きにしないページは 1 ページ目（本体の既定）。
 - **開いた本**は 4 冊まで開いたままにし、5 分使わなければ閉じる。表紙は本体のサムネイル（`thumbs\`）を JPEG にしたもの、なければ 1 ページ目。
-- **起動**：初めて起動したときに「Windows の起動時に起動」を入れる（既定。窓で外せる）。MediaShelf を開いたとき、これが入っていてサーバーが
+- **起動**：初めて起動したときに「Windows の起動時に起動」を入れる（既定。本体の「スマホから見る」のページで外せる）。MediaShelf を開いたとき、これが入っていてサーバーが
   動いていなければ裏で起こす（更新のあと・トレイから終了したあと）。一度も「スマホから見る」を開いていなければ、登録がないので何もしない。
 - **更新・入れ替え**：Velopack の更新とアンインストールの前に、サーバーに終わってもらう（`OnBeforeUpdateFastCallback`・`OnBeforeUninstallFastCallback`。
   アンインストールでは起動時の起動も外す）。`tools/publish-local.ps1` は入れ替える前に `MediaShelf.exe --server-quit` を呼ぶ（終了を頼むだけ）。
   Velopack の `--framework` に `net10.0-x64-aspnetcore` を足した（ASP.NET Core のランタイムを入れてもらう）。
 - **mDNS**：`MdnsAdvertiser`（MediaShelf.Remote。NuGet を使わない小さな応答器）で `_mediashelf._tcp.local.` を名乗る。家の LAN の IPv4 だけ。
   5353 番が開けなければ名乗らない（Pocket は IP を手で入れればつながる）。
-- 本体の設定の「その他」に「スマホから見る」を足した（「スマホから見る の設定を開く…」で、サーバーを起こして窓を出す）。
+- 本体の設定の「その他」に「スマホから見る」を足した（「スマホから見る を開く」で「ツール › スマホから見る」のページへ。2026-11-30 まではサーバーの窓を出していた）。
+- **トレイの「設定を開く」**は `MediaShelf.exe --remote-page` を起こす。本体が動いていれば、1 つだけ動かす仕組み（名前付きパイプ）が `<remote-page>` を渡し、
+  本体は前に出てそのページを開く。動いていなければ本体が起動してそのページを開く。ページの「サーバーを再起動」は名前付きのイベント（`Local\MediaShelf.Server.Restart`）で頼む。
+- ページのフォルダーを選ぶ窓は本体の窓を親にして出す。ブラウザーの管理の画面（`/admin`）から頼まれたときだけ、サーバーが親なしで出す。
 
 Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコードで）：
 
@@ -118,6 +126,8 @@ Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコ�
 - `LibraryShelf`：本物の library.db を読み取り専用で一時フォルダーに写した DB で、漫画 13,896 冊の一覧（1.7 秒）・ページの数・ページ・表紙・PDF のページ・
   続きからの保存（`work_progress` に入り、本体の `CatalogStore.GetProgress` で同じページが読める）・読み終えた・しおり・シリーズの手直し。
 - `RemoteWindow`：見本の状態を描いて PNG にし、文字は最小 13px、地と文字のコントラストは最小 5.0、横のはみ出しなし。
+- 2026-11-30（窓をやめたあと）：`RemotePageTests`（受け渡しのファイルの鍵が平文で入らない・書いたプロセスがなければ止まっていると見る・見本を描いて 13px 以上・地との差 4.5 以上）と、
+  `--render-snapshot --demo --page スマホから見る`（本体のテーマで見本を描く）で確かめた。
 - `--server-quit`：サーバーが動いていなければ、窓を出さずに 0 で終わる。
 - 直したもの：PDF の本のページが 500 になっていた（`ReadPage` を持たないので描いて JPEG にする）・トレイの右クリックでメニューが 2 回開く
   （VERSION_4 は WM_RBUTTONUP と WM_CONTEXTMENU の両方が来る）・窓のボタンにマウスを乗せると地が水色になり白い字が読めない（ボタンの形を自前にした）・

@@ -12,32 +12,29 @@ namespace MediaShelf.App.Remote;
 /// <c>MediaShelf.exe --server [--hidden]</c>：スマホから見るためのサーバー（MediaShelf.Remote）を、タスクトレイに常駐させて動かす。
 /// 設計書では別の exe（MediaShelf.Server.exe）だったが、MediaShelf 本体の部品（ライブラリ・本を開く・サムネイル・作業用の写し）をそのまま使い、
 /// インストーラー（Velopack）にも何も足さずに済むよう、同じ exe の別の起動にした。窓のある MediaShelf とは別のプロセスで、1 つだけ動く。
+/// 2026-11-30（ユーザー「ツールに組み込んで、別ウインドウで開かないように」）: サーバーは窓を持たない。設定は MediaShelf 本体の
+/// 「ツール › スマホから見る」のページで行い、トレイの「設定を開く」はそのページを開く（ポートと持ち主の鍵は <see cref="ServerLink"/> で渡す）。
+/// --hidden は前の版の起動時の登録（HKCU の Run）のために受け付けるだけで、意味は同じ。
 /// </summary>
 internal static class ServerMode
 {
     public static int Run(IReadOnlyList<string> args)
     {
-        var hidden = args.Contains(ServerControl.HiddenArg);
         using var mutex = new Mutex(true, ServerControl.MutexName, out var created);
         if (!created)
-        {
-            // もう動いている：窓を出してもらって終わる（起こし直さない）
-            if (!hidden)
-                ServerControl.RequestShow();
-            return 0;
-        }
+            return 0; // もう動いている（起こし直さない）
         try
         {
-            using var show = new EventWaitHandle(false, EventResetMode.AutoReset, ServerControl.ShowEventName);
+            using var restart = new EventWaitHandle(false, EventResetMode.AutoReset, ServerControl.RestartEventName);
             using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, ServerControl.QuitEventName);
             var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             var host = new ServerHost(app);
-            app.Startup += async (_, _) => await host.StartAsync(showWindow: !hidden);
+            app.Startup += async (_, _) => await host.StartAsync();
             app.SessionEnding += (_, _) => host.Exit();
-            var showWait = ThreadPool.RegisterWaitForSingleObject(show, (_, _) => app.Dispatcher.InvokeAsync(host.ShowWindow), null, -1, false);
+            var restartWait = ThreadPool.RegisterWaitForSingleObject(restart, (_, _) => app.Dispatcher.InvokeAsync(host.RequestRestart), null, -1, false);
             var quitWait = ThreadPool.RegisterWaitForSingleObject(quit, (_, _) => app.Dispatcher.InvokeAsync(host.Exit), null, -1, false);
             app.Run();
-            showWait.Unregister(null);
+            restartWait.Unregister(null);
             quitWait.Unregister(null);
             host.Finish();
             return 0;
@@ -49,7 +46,7 @@ internal static class ServerMode
     }
 }
 
-/// <summary>サーバーとトレイと窓をまとめて持つ（画面のスレッドで使う）。</summary>
+/// <summary>サーバーとトレイをまとめて持つ（画面のスレッドで使う）。</summary>
 internal sealed class ServerHost(Application app)
 {
     private readonly string _ownerKey = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
@@ -59,9 +56,10 @@ internal sealed class ServerHost(Application app)
     private RemoteServer? _server;
     private LibraryShelf? _shelf;
     private TrayIcon? _tray;
-    private RemoteWindow? _window;
     private DispatcherTimerHolder? _retry;
+    private DispatcherTimerHolder? _tipTimer;
     private bool _exiting;
+    private bool _restarting;
 
     public static string Version => (typeof(ServerHost).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
 
@@ -74,15 +72,11 @@ internal sealed class ServerHost(Application app)
     /// <summary>棚（漫画）を出せない理由（MediaShelf を開いてライブラリを新しくしていないなど）。</summary>
     public string? ShelfProblem { get; private set; }
 
-    public bool RestartNeeded { get; set; }
-
     public RemoteState? State => _server?.State;
 
-    public RemoteAdminClient? CreateClient() => _server is { } s ? new RemoteAdminClient(s.Port, _ownerKey) : null;
-
-    public async Task StartAsync(bool showWindow)
+    public async Task StartAsync()
     {
-        _tray = new TrayIcon("MediaShelf（スマホから見る）", ShowWindow, BuildMenu);
+        _tray = new TrayIcon("MediaShelf（スマホから見る）", OpenSettings, BuildMenu);
         // データの場所は MediaShelf 本体と同じ。ただし移さない・SSD に写し直さない（写し直しは本体を開いたときだけ）
         var stored = Directory.Exists(AppComposition.DefaultDataDirectory) || !Directory.Exists(AppComposition.PreviousDataDirectory)
             ? AppComposition.DefaultDataDirectory
@@ -92,8 +86,8 @@ internal sealed class ServerHost(Application app)
         _dataDir = Path.Combine(_placement.WorkDirectory, "remote");
         _cacheDir = Path.Combine(local, "MediaShelf-cache", "remote");
         await StartServerAsync();
-        if (showWindow)
-            ShowWindow();
+        // 一時停止は本体のページ・スマホからも変わるので、トレイの説明は少しごとに合わせ直す
+        _tipTimer = new DispatcherTimerHolder(TimeSpan.FromSeconds(3), () => { UpdateTip(); return Task.CompletedTask; });
         // 棚が出せないとき（本体がまだ DB を新しくしていない）は、1 分ごとに確かめて、出せるようになったら起こし直す
         _retry = new DispatcherTimerHolder(TimeSpan.FromMinutes(1), async () =>
         {
@@ -135,7 +129,7 @@ internal sealed class ServerHost(Application app)
                 CacheDir = _cacheDir,
                 OwnerKey = _ownerKey,
                 Version = Version,
-                Host = new WindowsRemoteHost(() => _server?.Port ?? RemoteSettings.DefaultPort, app.Dispatcher, () => _window),
+                Host = new WindowsRemoteHost(() => _server?.Port ?? RemoteSettings.DefaultPort, app.Dispatcher),
                 Resizer = new WpfImageResizer(),
                 Shelf = shelf,
                 Mdns = true,
@@ -144,7 +138,7 @@ internal sealed class ServerHost(Application app)
         }
         catch (Exception e)
         {
-            // どんな理由でも、トレイと窓は残して理由を見せる（ポートが使用中・remote.db が開けないなど）
+            // どんな理由でも、トレイは残して理由を見せる（ポートが使用中・remote.db が開けないなど。本体のページにも出す）
             var port = server?.State.Settings.Port ?? RemoteSettings.DefaultPort;
             StartError = e is IOException { InnerException: System.Net.Sockets.SocketException } or System.Net.Sockets.SocketException || e.Message.Contains("address already in use", StringComparison.OrdinalIgnoreCase)
                 ? $"ポート {port} をほかのアプリが使っています（MediaRelay が同じポートで動いていませんか）。設定でポートを変えて、再起動してください"
@@ -167,15 +161,35 @@ internal sealed class ServerHost(Application app)
             }
         }
         UpdateTip();
+        PublishStatus();
+    }
+
+    /// <summary>本体のページが読む状態（ポート・持ち主の鍵・止まった理由）を書く。</summary>
+    private void PublishStatus() =>
+        ServerLink.Write(new ServerStatus(Environment.ProcessId, _server?.Port, _server is null ? null : _ownerKey, StartError, ShelfProblem, Version));
+
+    /// <summary>本体のページの「サーバーを再起動」（名前付きのイベント）。</summary>
+    public async void RequestRestart()
+    {
+        if (_exiting || _restarting)
+            return;
+        try { await RestartAsync(); }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { }
     }
 
     /// <summary>サーバーを止めて起こし直す（ポートを変えた・棚が出せるようになった）。</summary>
     public async Task RestartAsync()
     {
-        await StopServerAsync();
-        RestartNeeded = false;
-        await StartServerAsync();
-        _window?.Reconnect();
+        _restarting = true;
+        try
+        {
+            await StopServerAsync();
+            await StartServerAsync();
+        }
+        finally
+        {
+            _restarting = false;
+        }
     }
 
     private async Task StopServerAsync()
@@ -203,8 +217,8 @@ internal sealed class ServerHost(Application app)
     private ContextMenu BuildMenu()
     {
         var menu = new ContextMenu();
-        var open = new MenuItem { Header = "スマホから見る の設定を開く", FontWeight = FontWeights.SemiBold };
-        open.Click += (_, _) => ShowWindow();
+        var open = new MenuItem { Header = "スマホから見る の設定を開く（MediaShelf）", FontWeight = FontWeights.SemiBold };
+        open.Click += (_, _) => OpenSettings();
         menu.Items.Add(open);
         if (_server?.State is { } state)
         {
@@ -213,44 +227,21 @@ internal sealed class ServerHost(Application app)
             {
                 state.UpdateSettings(s => s with { Paused = !s.Paused });
                 UpdateTip();
-                _window?.RefreshSoon();
             };
             menu.Items.Add(pause);
         }
         menu.Items.Add(new Separator());
-        var main = new MenuItem { Header = "MediaShelf を開く" };
-        main.Click += (_, _) => OpenMainApp();
-        menu.Items.Add(main);
         var exit = new MenuItem { Header = "終了（スマホから見られなくなります）" };
         exit.Click += (_, _) => Exit();
         menu.Items.Add(exit);
         return menu;
     }
 
-    private static void OpenMainApp()
+    /// <summary>トレイのダブルクリック・「設定を開く」：MediaShelf 本体を「スマホから見る」のページで開く。</summary>
+    private void OpenSettings()
     {
-        if (Environment.ProcessPath is not { } exe)
-            return;
-        try
-        {
-            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false });
-        }
-        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { }
-    }
-
-    public void ShowWindow()
-    {
-        if (_exiting)
-            return;
-        if (_window is null)
-        {
-            _window = new RemoteWindow(this);
-            _window.Closed += (_, _) => _window = null;
-            _window.Show();
-        }
-        if (_window.WindowState == WindowState.Minimized)
-            _window.WindowState = WindowState.Normal;
-        _window.Activate();
+        if (!_exiting)
+            ServerControl.OpenRemotePage();
     }
 
     public void Exit()
@@ -258,7 +249,6 @@ internal sealed class ServerHost(Application app)
         if (_exiting)
             return;
         _exiting = true;
-        _window?.Close();
         app.Shutdown();
     }
 
@@ -266,6 +256,7 @@ internal sealed class ServerHost(Application app)
     public void Finish()
     {
         _retry?.Dispose();
+        _tipTimer?.Dispose();
         _tray?.Dispose();
         _tray = null;
         try
@@ -274,6 +265,7 @@ internal sealed class ServerHost(Application app)
             Task.Run(StopServerAsync).GetAwaiter().GetResult();
         }
         catch (Exception e) when (e is IOException or InvalidOperationException) { }
+        ServerLink.Delete(Environment.ProcessId);
         // 本体が動いていれば、本体が閉じるときに書き戻す（ここで書き戻すと、本体が使っている途中の DB を写すことになる）
         if (_placement is { MirrorTo: not null } placement && !ServerControl.IsAppRunning())
             DataMirror.LaunchMirror(placement);

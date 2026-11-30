@@ -7,7 +7,8 @@ namespace MediaShelf.App.Remote;
 /// <summary>
 /// スマホから見るためのサーバー（<c>MediaShelf.exe --server</c>。常駐してタスクトレイにいる）を、ほかのプロセスから操作する。
 /// MediaShelf 本体の設定・Velopack のフック・tools\publish-local.ps1（<c>--server-quit</c>）が使う。
-/// サーバーは 1 つだけ動かす（名前付きの Mutex）。前に出す・終わらせるは名前付きのイベントで頼む（プロセスは終了させない）。
+/// サーバーは 1 つだけ動かす（名前付きの Mutex）。起こし直す・終わらせるは名前付きのイベントで頼む（プロセスは終了させない）。
+/// 2026-11-30: サーバーの窓はやめ、設定は MediaShelf 本体の「ツール › スマホから見る」のページで行う（<see cref="ServerLink"/>）。
 /// </summary>
 public static class ServerControl
 {
@@ -15,8 +16,17 @@ public static class ServerControl
     public const string HiddenArg = "--hidden";
     public const string QuitArg = "--server-quit";
 
+    /// <summary>
+    /// MediaShelf 本体を「ツール › スマホから見る」のページで開く（2026-11-30。トレイの「設定を開く」から）。
+    /// 本体がもう動いていれば、<see cref="Services.SingleInstance"/> が <see cref="RemotePageMessage"/> を渡す。
+    /// </summary>
+    public const string RemotePageArg = "--remote-page";
+
+    /// <summary>動いている MediaShelf 本体に「スマホから見るのページを開いて」と頼む知らせ（ファイルのパスにはならない形）。</summary>
+    public const string RemotePageMessage = "<remote-page>";
+
     internal const string MutexName = @"Local\MediaShelf.Server";
-    internal const string ShowEventName = @"Local\MediaShelf.Server.Show";
+    internal const string RestartEventName = @"Local\MediaShelf.Server.Restart";
     internal const string QuitEventName = @"Local\MediaShelf.Server.Quit";
 
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -60,8 +70,26 @@ public static class ServerControl
         }
     }
 
-    /// <summary>動いているサーバーに「窓を出して」と頼む（動いていなければ false。起こさない）。</summary>
-    public static bool RequestShow() => Signal(ShowEventName);
+    /// <summary>動いているサーバーに「止めて起こし直して」と頼む（ポートを変えた・始められなかった。動いていなければ false）。</summary>
+    public static bool RequestRestart() => Signal(RestartEventName);
+
+    /// <summary>MediaShelf 本体を「スマホから見る」のページで開く（動いていれば、そちらが前に出てページを開く）。</summary>
+    public static bool OpenRemotePage()
+    {
+        if (Environment.ProcessPath is not { } exe)
+            return false;
+        try
+        {
+            var start = new ProcessStartInfo(exe) { UseShellExecute = false };
+            start.ArgumentList.Add(RemotePageArg);
+            using var _ = Process.Start(start);
+            return true;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>MediaShelf 本体（窓のあるほう）が動いているか。</summary>
     public static bool IsAppRunning()
@@ -80,9 +108,6 @@ public static class ServerControl
             return true;
         }
     }
-
-    /// <summary>「スマホから見る」の窓を出す（サーバーが動いていなければ起こす）。</summary>
-    public static bool ShowOrStart() => Signal(ShowEventName) || Start(hidden: false);
 
     /// <summary>
     /// サーバーに終わってもらい、終わるまで待つ（終わった・動いていなければ true）。

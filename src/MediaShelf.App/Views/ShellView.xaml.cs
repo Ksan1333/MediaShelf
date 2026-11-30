@@ -66,6 +66,8 @@ public partial class ShellView : UserControl
                     ShowCollect(shell, collectPage);
                 if (shell.IsArtistsPage)
                     ShowArtists(shell);
+                if (shell.IsRemotePage)
+                    ShowRemote();
                 if (shell.IsSettingsPage)
                     ShowCollectSettings(shell);
                 ApplySplitLayout(); // 2026-11-22: 画面を作る前にギャラリーと並べてビューアを開いていたとき
@@ -374,6 +376,17 @@ public partial class ShellView : UserControl
         return SharedCollect;
     }
 
+    /// <summary>「ツール › スマホから見る」のページ（2026-11-30）。初めて開いたときに作る（見えている間だけサーバーに問い合わせる）。</summary>
+    private void ShowRemote()
+    {
+        if (RemoteHost.Content is not null)
+            return;
+        var page = new Remote.RemotePage();
+        if (Remote.RemotePage.UseSampleForSnapshot)
+            page.ShowSample();
+        RemoteHost.Content = page;
+    }
+
     /// <summary>アーティストの画面（作者別。段階4）。集めるの画面と同じものを使うので、集めるの画面を作ってから出す。</summary>
     private void ShowArtists(ShellViewModel shell)
     {
@@ -412,6 +425,8 @@ public partial class ShellView : UserControl
             ShowCollect(shell, collectPage);
         if (e.PropertyName == nameof(ShellViewModel.IsArtistsPage) && shell.IsArtistsPage)
             ShowArtists(shell);
+        if (e.PropertyName == nameof(ShellViewModel.IsRemotePage) && shell.IsRemotePage)
+            ShowRemote();
         if (e.PropertyName == nameof(ShellViewModel.IsSettingsPage) && shell.IsSettingsPage)
             ShowCollectSettings(shell);
         if (e.PropertyName == nameof(ShellViewModel.SettingsSection))

@@ -523,6 +523,10 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsBackup);
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsBackupPage, shell.IsPlaceholderPage));
 
+        // 2026-11-30: スマホから見るはツールのページ（前はサーバーの窓）
+        shell.OpenRemotePage();
+        Assert.Equal(("ツール", false, true, false, false), (shell.SelectedNav!.Section, shell.IsGalleryPage, shell.IsRemotePage, shell.IsBackupPage, shell.IsPlaceholderPage));
+
         Assert.DoesNotContain(shell.NavItems, n => n.Label == "ガイド"); // 2026-11-11 ユーザー指示「ガイド機能は削除してください」
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsHome); // v0.57.0
@@ -539,7 +543,7 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ダウンロード");
         Assert.Equal((true, "ダウンロード"), (shell.IsCollectPage, shell.CollectPageName));
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsHome && !n.IsCollect))
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsHome && !n.IsCollect && !n.IsRemote))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);

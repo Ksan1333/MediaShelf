@@ -157,8 +157,17 @@ public partial class App : Application
         _ = Task.Run(Remote.ServerControl.StartIfEnabled);
         // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）。
         // 窓ができるまでに届いたものは、ここで開く（2026-11-22。窓を前に出すのは InstanceMessages）
+        // 2026-11-30: スマホから見るサーバーのトレイの「設定を開く」（--remote-page）で起動した
+        if (e.Args.Contains(Remote.ServerControl.RemotePageArg))
+            _ = messages.ReceiveAsync(Remote.ServerControl.RemotePageMessage);
         _ = messages.ReadyAsync(async path =>
         {
+            // スマホから見るサーバーのトレイから「設定を開く」（ファイルではない）
+            if (path == Remote.ServerControl.RemotePageMessage)
+            {
+                shell.OpenRemotePage();
+                return;
+            }
             // ビュワーだけのモードの間は、ライブラリを読み込まずにそのファイルだけを開く
             await shell.OpenFileAsync(path, shell.IsViewerOnly ? null : reload);
             await shell.LeaveViewerOnlyIfNothingOpenAsync();

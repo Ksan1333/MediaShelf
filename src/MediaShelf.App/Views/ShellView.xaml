@@ -3667,13 +3667,13 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                    <!-- 2026-11-30: MediaRelay を統合（スマホから見る。docs/design/mediashelf-remote.md）。設定はサーバーの窓（MediaShelf.exe の server の起動）にある -->
+                    <!-- 2026-11-30: MediaRelay を統合（スマホから見る。docs/design/mediashelf-remote.md）。設定は「ツール › スマホから見る」のページにある -->
                     <TextBlock Text="スマホから見る" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="スマホ（MediaShelf Pocket・iPhone のブラウザーの MediaShelf Go）から、この PC の漫画とフォルダーを見られるようにします。サーバーはタスクトレイに常駐し、MediaShelf を閉じても動きます。端末をつなぐ・公開するフォルダー・外からつなぐ（Tailscale）は、開いた窓で決めます。" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="スマホ（MediaShelf Pocket・iPhone のブラウザーの MediaShelf Go）から、この PC の漫画とフォルダーを見られるようにします。サーバーはタスクトレイに常駐し、MediaShelf を閉じても動きます。端末をつなぐ・公開するフォルダー・外からつなぐ（Tailscale）は、左の一覧の「ツール › スマホから見る」で決めます。" />
                     <Border Style="{StaticResource SettingsCard}">
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                            <Button Style="{StaticResource GhostButton}" Content="スマホから見る の設定を開く…" Click="OnOpenRemoteSettings"
-                                    ToolTip="サーバーが動いていなければ起動して、設定の窓を開きます" />
+                            <Button Style="{StaticResource GhostButton}" Content="スマホから見る を開く" Click="OnOpenRemoteSettings"
+                                    ToolTip="ツール › スマホから見る のページを開きます" />
                         </StackPanel>
                     </Border>
                     <TextBlock Text="データとバージョン" Style="{StaticResource SettingsHeading}" />
@@ -3916,6 +3916,9 @@
             <!-- 集める（MediaPick の統合の段階3。2026-11-11）: サイト・ダウンロード。中身は初めて開いたときに ShellView.xaml.cs で作る -->
             <!-- 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: 左右をほかの画面と同じ 32 に（中の画面の 16 と合わせて） -->
             <ContentControl x:Name="CollectHost" Margin="16,-8,16,0" Focusable="False" Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
+
+            <!-- スマホから見る（2026-11-30 ユーザー「ツールに組み込んで、別ウインドウで開かないように」）: 中身は Remote/RemotePage。初めて開いたときに ShellView.xaml.cs で作る -->
+            <ContentControl x:Name="RemoteHost" Focusable="False" Visibility="{Binding IsRemotePage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- アーティストの画面（MediaPick の統合の段階4。2026-11-11）: 作者別。集めるを引き継いだあと、初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="ArtistsHost" Focusable="False" ContextMenu="{StaticResource GalleryMenu}" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />

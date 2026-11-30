@@ -56,7 +56,9 @@ public static class Program
         Services.SingleInstance? instance = null;
         if (!args.Contains("--render-snapshot"))
         {
-            instance = Services.SingleInstance.Claim(Services.OpenFileChannel.PathFromArgs(args) ?? Services.OpenFileChannel.ActivateMessage);
+            // 2026-11-30: スマホから見るサーバーのトレイの「設定を開く」（--remote-page）なら、そのページを開いてもらう
+            instance = Services.SingleInstance.Claim(Services.OpenFileChannel.PathFromArgs(args)
+                ?? (args.Contains(Remote.ServerControl.RemotePageArg) ? Remote.ServerControl.RemotePageMessage : Services.OpenFileChannel.ActivateMessage));
             if (instance.Result != Services.SingleInstanceResult.Owner)
             {
                 if (instance.Result == Services.SingleInstanceResult.NoAnswer)
