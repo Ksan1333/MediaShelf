@@ -8,6 +8,7 @@
 import { api, net, pageUrl, progress, settings } from './api.js';
 import { icon } from './icons.js';
 import { esc } from './main.js';
+import { prefs, removeSaved, saved } from './offline.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -20,7 +21,7 @@ export function closeReader() {
   document.querySelector('.reader')?.remove();
 }
 
-export async function openReader(workId, { page = null, onClose, onNext }) {
+export async function openReader(workId, { page = null, onClose, onNext, onOpen }) {
   closeReader();
   const root = h(`<div class="reader hide-chrome" role="dialog" aria-label="ビューア"><div class="stage"></div><div class="loading">読み込んでいます…</div></div>`);
   document.body.append(root);
@@ -36,6 +37,7 @@ export async function openReader(workId, { page = null, onClose, onNext }) {
   if (!root.isConnected) return;   // 読み込む間に別の画面へ移った
   current = new Reader(root, w, meta, page, { onClose, onNext });
   current.start();
+  onOpen?.(w);
 }
 
 class Reader {
@@ -195,7 +197,7 @@ class Reader {
     const end = h(`<div class="end">
       ${nx ? `<span class="cover"><img src="${esc(nx.cover)}" alt=""></span><h2>次は ${esc(nx.label)}</h2>` : `<h2>読み終わりました</h2><p class="sub">${esc(this.w.title)}</p>`}
       <div class="btns">
-        ${nx ? (net.canReadPc ? '<button class="btn primary" data-act="next">続けて読む</button>' : '<p class="note">次の巻は保存していないので、Wi-Fi のときに読めます。</p>') : ''}
+        ${nx ? (net.canReadPc || saved.has(nx.id) ? '<button class="btn primary" data-act="next">続けて読む</button>' : '<p class="note">次の巻は保存していないので、Wi-Fi のときに読めます。</p>') : ''}
         <button class="btn" data-act="close">${nx ? '閉じる' : '戻る'}</button>
         <button class="link" data-act="again" style="justify-content:center">最後のページに戻る</button>
       </div></div>`);
@@ -397,5 +399,10 @@ class Reader {
     progress.flush();
     this.root.remove();
   }
-  close() { this.teardown(); this.cb.onClose?.(this.w); }
+  close() {
+    this.teardown();
+    // 設定の「読了したら端末から消す」：読み終えて閉じたら、保存した巻を消す
+    if (this.ended && prefs.dropFinished && saved.has(this.w.id)) removeSaved(this.w.id);
+    this.cb.onClose?.(this.w);
+  }
 }

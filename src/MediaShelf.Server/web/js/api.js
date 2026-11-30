@@ -46,20 +46,37 @@ async function call(method, path, body) {
     credentials: 'same-origin',
   });
   if (!res.ok) {
-    const err = new Error(`HTTP ${res.status}`);
+    let info = {};
+    try { info = await res.json(); } catch { /* JSON でない */ }
+    const err = new Error(info.message || `PC から ${res.status} が返りました`);
     err.status = res.status;
+    err.code = info.error;
+    // ペアリングが切れた（PC で解除された・期限が切れた）：ペアリングの画面へ
+    if (res.status === 401 && path !== 'pair') window.dispatchEvent(new CustomEvent('msgo:unauthorized'));
     throw err;
   }
   return res.status === 204 ? null : res.json();
 }
+// 外出先で PC の棚を読まないとき、保存した作品の情報は端末の保存から読む（PC に聞かない）
+async function fromSaved(id, kind) {
+  if (net.canReadPc || typeof caches === 'undefined') return null;
+  try {
+    const r = await (await caches.open('msgo-saved')).match(`/saved/${encodeURIComponent(id)}/${kind}`);
+    return r ? r.json() : null;
+  } catch { return null; }
+}
+
 export const api = {
   ping: () => call('GET', 'ping'),
+  pair: (code, deviceName) => call('POST', 'pair', { code, deviceName }),
+  logout: () => call('POST', 'logout'),
+  package: (id) => call('GET', `shelf/works/${encodeURIComponent(id)}/package?profile=compact`),
   me: () => call('GET', 'me'),
   works: (q = {}) => call('GET', `shelf/works?${new URLSearchParams({ group: 'series', ...q })}`),
   series: (id) => call('GET', `shelf/series/${encodeURIComponent(id)}`),
-  work: (id) => call('GET', `shelf/works/${encodeURIComponent(id)}`),
+  work: async (id) => (await fromSaved(id, 'work')) ?? call('GET', `shelf/works/${encodeURIComponent(id)}`),
   recent: () => call('GET', 'shelf/recent'),
-  pages: (id) => call('GET', `shelf/works/${encodeURIComponent(id)}/pages`),
+  pages: async (id) => (await fromSaved(id, 'pages')) ?? call('GET', `shelf/works/${encodeURIComponent(id)}/pages`),
   saveProgress: (id, p) => call('PUT', `shelf/works/${encodeURIComponent(id)}/progress`, p),
   bookmark: (id, page, on) => call(on ? 'POST' : 'DELETE', `shelf/works/${encodeURIComponent(id)}/bookmarks/${page}`),
 };

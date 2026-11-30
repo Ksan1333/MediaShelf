@@ -167,6 +167,35 @@ a { color: inherit; text-decoration: none; }
 .thumbs button[aria-current="true"] { color: var(--text); font-weight: 600; }
 .loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text3); font-size: 14px; }
 
+/* ---------- 保存・確かめるシート・ペアリング ---------- */
+.saverow { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.saverow .grow { flex: 1; min-width: 0; }
+.saved-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-size: 14px; font-weight: 600; flex: 1; }
+.prog { height: 4px; border-radius: 2px; background: var(--field); overflow: hidden; margin: 4px 0 6px; }
+.prog i { display: block; height: 100%; background: var(--accent); }
+.cover .offline { position: absolute; right: 6px; bottom: 10px; width: 24px; height: 24px; border-radius: 12px; background: rgba(11, 15, 20, 0.82); color: var(--ok); display: flex; align-items: center; justify-content: center; }
+.list .item.col { flex-direction: column; align-items: stretch; gap: 2px; }
+.list .item .on { color: var(--accent-text); font-size: 14px; }
+.list .item .seg button { min-height: 32px; padding: 0 10px; font-size: 13px; }
+.icon-btn.small { width: 40px; height: 40px; color: var(--text3); }
+.ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.55); display: flex; align-items: flex-end; justify-content: center; }
+.ask .sheet { position: static; width: min(520px, 100%); max-height: none; padding-bottom: calc(var(--safe-b) + 20px); }
+.ask-title { font-size: 18px; margin: 4px 0 6px; }
+.ask .btns { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.btn.plain-btn { background: transparent; color: var(--text2); font-weight: 500; }
+.pair .wide { display: flex; flex-direction: column; gap: 14px; }
+.pair-hero { text-align: center; padding-top: 24px; }
+.pair-hero img { margin: 0 auto 10px; border-radius: 16px; }
+.pair-hero h1 { font-size: 22px; margin: 0 0 6px; }
+.pair-form { display: flex; flex-direction: column; gap: 14px; }
+.pair-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; color: var(--text2); }
+.pair-form input { height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--field); padding: 0 14px; color: var(--text); font-size: 17px; outline: none; }
+.pair-form input:focus { border-color: var(--accent); }
+.pair-form input.code { font-size: 26px; letter-spacing: 0.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.err { color: #FF8A96; font-size: 14px; margin: 0; }
+.btn:disabled { opacity: 0.5; }
+
 @media (min-width: 761px) {
   .screen { padding-left: 32px; padding-right: 32px; }
   .shelf { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 22px 18px; }

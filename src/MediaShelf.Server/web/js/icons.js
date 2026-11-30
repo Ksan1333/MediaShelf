@@ -15,5 +15,8 @@ export const icon = {
   wifi: (s) => svg('<path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.5 12.5a9.5 9.5 0 0 1 13 0"/><path d="M8.7 15.8a5 5 0 0 1 6.6 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/>', s),
   cloudOff: (s) => svg('<path d="M3 3l18 18"/><path d="M8.5 6.3A6 6 0 0 1 17.6 10 4 4 0 0 1 20 17.2M16 18H7a4.5 4.5 0 0 1-1.6-8.7"/>', s),
   layout: (s) => svg('<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M12 5v14"/>', s),
+  check: (s) => svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s),
+  download: (s) => svg('<path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>', s),
+  trash: (s) => svg('<path d="M4.5 7h15"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/>', s),
   chevron: (s) => svg('<path d="M9 5l7 7-7 7"/>', s),
 };

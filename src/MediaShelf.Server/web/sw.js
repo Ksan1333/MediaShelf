@@ -1,0 +1,66 @@
+// MediaShelf Go の Service Worker（設計書 8.2）。
+// - 画面のファイルは覚えておき、つながらなくても開けるようにする（覚えたものをすぐ返し、裏で新しくする）
+// - 保存した作品のページ・表紙は、PC に聞かずに保存したものを返す（家でもデータを使わない）
+// - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
+// 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
+const SHELL = 'msgo-shell-v1';
+const SAVED = 'msgo-saved';
+const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/reader.js', 'js/icons.js', 'js/offline.js',
+  'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    for (const k of await caches.keys()) if (k.startsWith('msgo-shell-') && k !== SHELL) await caches.delete(k);
+    await self.clients.claim();
+  })());
+});
+
+const savedKey = (path) => {
+  let m = path.match(/^\/api\/shelf\/works\/([^/]+)\/pages\/(\d+)$/);
+  if (m) return { key: `/saved/${m[1]}/page/${m[2]}`, first: 'cache' };
+  m = path.match(/^\/api\/shelf\/works\/([^/]+)\/thumb$/);
+  if (m) return { key: `/saved/${m[1]}/thumb`, first: 'cache' };
+  m = path.match(/^\/api\/shelf\/works\/([^/]+)\/pages$/);
+  if (m) return { key: `/saved/${m[1]}/pages`, first: 'network' };
+  m = path.match(/^\/api\/shelf\/works\/([^/]+)$/);
+  if (m) return { key: `/saved/${m[1]}/work`, first: 'network' };
+  return null;
+};
+
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  const path = url.pathname;
+  if (path.startsWith('/api/')) {
+    const s = savedKey(decodeURIComponent(path).replace(/\/api\/shelf\/works\/([^/]+)/, (_, id) => `/api/shelf/works/${encodeURIComponent(id)}`));
+    if (!s) return;
+    e.respondWith((async () => {
+      const cache = await caches.open(SAVED);
+      if (s.first === 'cache') {
+        const hit = await cache.match(s.key);
+        if (hit) return hit;
+        return fetch(req);
+      }
+      try { return await fetch(req); } catch (err) {
+        const hit = await cache.match(s.key);
+        if (hit) return hit;
+        throw err;
+      }
+    })());
+    return;
+  }
+  // 画面のファイル：覚えたものを先に返し、裏で新しくする（次に開いたときに新しい版になる）
+  e.respondWith((async () => {
+    const cache = await caches.open(SHELL);
+    const key = req.mode === 'navigate' ? './' : req;
+    const hit = await cache.match(key, { ignoreSearch: req.mode === 'navigate' });
+    const fresh = fetch(req).then((res) => { if (res.ok) cache.put(key, res.clone()); return res; }).catch(() => null);
+    if (hit) { e.waitUntil(fresh); return hit; }
+    return (await fresh) ?? new Response('つながっていません', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  })());
+});

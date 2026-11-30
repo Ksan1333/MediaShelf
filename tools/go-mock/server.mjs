@@ -1,8 +1,9 @@
 // MediaShelf Go の画面を作るための仮のサーバー（MediaShelf Server ができるまでの代わり）。
 // 設計書（Claude のドキュメント「MediaShelf × MediaRelay 統合 設計書」）の 4 章の API を、架空の棚で返す。
-// 依存なし。使い方: node tools/go-mock/server.mjs [--port 8766] [--place home|away] [--slow 0]
+// 依存なし。使い方: node tools/go-mock/server.mjs [--port 8766] [--place home|away] [--slow 0] [--code 123456] [--paired]
 //   ブラウザーで http://127.0.0.1:8766/ を開く。--place away で「外出先」として返す。
-//   --slow <ミリ秒> でページの返事を遅らせる（読み込み中の見た目を確かめる）。
+//   --slow <ミリ秒> でページの返事を遅らせる（読み込み中・保存の進み具合の見た目を確かめる）。
+//   ペアリングのコードは --code（既定 123456）。--paired でペアリングなしに見られる（画面を撮るとき）。
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
@@ -15,6 +16,9 @@ const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 
 const port = Number(opt('port', '8766'));
 let place = opt('place', 'home');
 const slow = Number(opt('slow', '0'));
+const pairCode = opt('code', '123456');
+const openAll = args.includes('--paired');
+const tokens = new Map();   // トークン → 端末の名前（本物は SHA-256 だけを DB に置く）
 
 // ---------- 架空の棚 ----------
 // 名前はすべて架空。人の名前らしいものは使わない（作者はサークル名の形にする）
@@ -177,8 +181,23 @@ createServer(async (req, res) => {
   const p = url.pathname;
   try {
     if (p === '/api/ping') return send(res, 200, { app: 'MediaShelf', version: '0.0.0-mock', serverName: '[PC名]', paused: false });
-    if (p === '/api/me') return send(res, 200, { device: { name: '[端末名]' }, place, owner: false });
     if (p === '/api/mock/place' && req.method === 'POST') { place = (await readBody(req)).place === 'away' ? 'away' : 'home'; return send(res, 200, { place }); }
+    if (p === '/api/pair' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (String(b.code ?? '') !== pairCode) return send(res, 400, { error: 'wrong_code', message: 'コードが違います（あと 4 回）' });
+      const token = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+      const name = String(b.deviceName ?? '').trim().slice(0, 40) || '名前のない端末';
+      tokens.set(token, name);
+      return send(res, 200, { token, deviceName: name, serverName: '[PC名]' }, undefined, { 'Set-Cookie': `ms_token=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=157680000` });
+    }
+    const token = /(?:^|;\s*)ms_token=([^;]+)/.exec(req.headers.cookie ?? '')?.[1];
+    const device = token && tokens.get(token);
+    if (p === '/api/logout' && req.method === 'POST') {
+      if (token) tokens.delete(token);
+      return send(res, 200, { ok: true }, undefined, { 'Set-Cookie': 'ms_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
+    }
+    if (p.startsWith('/api/') && !device && !openAll) return send(res, 401, { error: 'unauthorized', message: 'ペアリングしてください' });
+    if (p === '/api/me') return send(res, 200, { owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
     if (p === '/api/shelf/media') return send(res, 200, [{ id: 'manga', name: 'マンガ', icon: 'book', count: works.size }]);
     if (p === '/api/shelf/works') {
       const items = listItems(Object.fromEntries(url.searchParams));
@@ -207,6 +226,11 @@ createServer(async (req, res) => {
           o.next = nx ? { id: nx.id, label: nx.label, cover: `/api/shelf/works/${nx.id}/thumb` } : null;
         } else o.next = null;
         return send(res, 200, o);
+      }
+      if (rest === '/package') {
+        // オフライン保存の目録（設計書 4.4・8.1）。小さくした形（長い辺 1,800 px・品質 80）のページの URL と大きさ
+        const pages = Array.from({ length: w.pages }, (_, n) => ({ n, url: `/api/shelf/works/${w.id}/pages/${n}?w=1800&q=80`, size: 280000 + ((n * 7919) % 120000) }));
+        return send(res, 200, { id: w.id, profile: 'compact', version: `${w.addedAt}-${w.pages}`, cover: `/api/shelf/works/${w.id}/thumb`, pages, size: pages.reduce((a, x) => a + x.size, 0) });
       }
       if (rest === '/thumb') return send(res, 200, coverSvg(w, Number(url.searchParams.get('size') ?? 320)), types['.svg'], { 'Cache-Control': 'max-age=3600' });
       if (rest === '/pages') return send(res, 200, { count: w.pages, rtl: w.rtl, names: Array.from({ length: w.pages }, (_, i) => `${String(i + 1).padStart(3, '0')}.jpg`), single: [0] });
