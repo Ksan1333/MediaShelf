@@ -16,6 +16,7 @@
 - 2026-11-30（同じ日の続き。ユーザー「pcとAndroid版をやってください ビルド等は後でコードからやります」）：PC で動かす部分を
   `src/MediaShelf.App/Remote/` に書いた（下の「PC の部分」）。**クラウドの作業環境には WPF がないので、この部分はビルドもしていない**
   （Windows で `dotnet build` と動作の確認がいる）。
+- 2026-11-30（夜。この PC の Windows）：ビルド（警告 0）・`dotnet test`・Remote.Tests 65 / 65 を通し、下の「Windows で確かめたこと」の誤りを直した。
 
 ## 作り
 
@@ -71,7 +72,7 @@ iPhone はいつも `tailscale serve`（`https://…ts.net`）で開くので、
   表紙を 240 px・品質 70 で読むこと。画面のエラーと 500 は 0 件。
 - Windows での動き（作成日時の書き込み・winsqlite3/e_sqlite3・ジャンクション）は未確認。
 
-## PC の部分（`src/MediaShelf.App/Remote/`。2026-11-30 に書いた・未ビルド）
+## PC の部分（`src/MediaShelf.App/Remote/`。2026-11-30 に書き、同じ日に Windows でビルドした）
 
 設計書では窓なしの別の exe（`MediaShelf.Server.exe`）だったが、**MediaShelf.exe の別の起動（`MediaShelf.exe --server [--hidden]`）にした**。
 MediaShelf 本体の部品（ライブラリ・本を開く・サムネイル・作業用の写し DataMirror）をそのまま使え、Velopack の配布物も増えないため。
@@ -111,12 +112,23 @@ MediaShelf 本体の部品（ライブラリ・本を開く・サムネイル・
   5353 番が開けなければ名乗らない（Pocket は IP を手で入れればつながる）。
 - 本体の設定の「その他」に「スマホから見る」を足した（「スマホから見る の設定を開く…」で、サーバーを起こして窓を出す）。
 
+Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコードで）：
+
+- `WpfImageResizer`：EXIF の向き 1・3・6・8 の JPEG・透過 PNG（透明が白になる）・4000×3000 の PNG・WebP（不透明と透過。ffmpeg の libwebp で作った見本）から JPEG を作れる。
+- `LibraryShelf`：本物の library.db を読み取り専用で一時フォルダーに写した DB で、漫画 13,896 冊の一覧（1.7 秒）・ページの数・ページ・表紙・PDF のページ・
+  続きからの保存（`work_progress` に入り、本体の `CatalogStore.GetProgress` で同じページが読める）・読み終えた・しおり・シリーズの手直し。
+- `RemoteWindow`：見本の状態を描いて PNG にし、文字は最小 13px、地と文字のコントラストは最小 5.0、横のはみ出しなし。
+- `--server-quit`：サーバーが動いていなければ、窓を出さずに 0 で終わる。
+- 直したもの：PDF の本のページが 500 になっていた（`ReadPage` を持たないので描いて JPEG にする）・トレイの右クリックでメニューが 2 回開く
+  （VERSION_4 は WM_RBUTTONUP と WM_CONTEXTMENU の両方が来る）・窓のボタンにマウスを乗せると地が水色になり白い字が読めない（ボタンの形を自前にした）・
+  `publish-local.ps1` が入っている古い版の exe に `--server-quit` を渡していた（古い版はふつうに窓を出して止まる。今作った exe で頼み、サーバーが消えるのを 10 秒待つ）。
+
 まだのもの・分かっている問題：
 
-- Windows でビルドしていない。WPF の部分（トレイ・窓・WIC・フォルダーを選ぶ窓）と Velopack のフックは、実機で確かめる。
+- 画面を操作しないと確かめられないもの（トレイのアイコンとメニュー・フォルダーを選ぶ窓・実機でのペアリング・棚・読む・転送・mDNS で見つかるか）と、Velopack のフックは、実機で確かめる。
 - サーバーが `.ksanhub` 側（作業用の写しなし）で動いている間に本体を開き、本体が SSD に写し直すと、そのあとサーバーが書いた続きからは、
   本体が閉じるときの書き戻しで上書きされる（サーバーを起こし直せば作業用の写しを使う）。
 - 巻ごとの書庫をまとめた書庫の巻 ID（`作品 ID:n`）はまだ（今は 1 冊として出す）。PC の MediaShelf との変更の知らせ（名前付きパイプ）もまだ。
 - MediaRelay からの移行（10 章：公開フォルダー・端末の引き継ぎ）はまだ。
-- Windows で `dotnet run -c Release --project tests/MediaShelf.Remote.Tests` を回す（作成日時・ジャンクションのテストは Windows でだけ効く）。
+- Windows で `dotnet run -c Release --project tests/MediaShelf.Remote.Tests` を回した（2026-11-30、65 / 65 通過。作成日時・ジャンクションのテストも Windows で通った）。
 

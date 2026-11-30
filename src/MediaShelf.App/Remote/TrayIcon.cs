@@ -13,7 +13,6 @@ internal sealed class TrayIcon : IDisposable
 {
     private const int WM_APP_TRAY = 0x8000 + 1;
     private const int WM_LBUTTONDBLCLK = 0x0203;
-    private const int WM_RBUTTONUP = 0x0205;
     private const int WM_CONTEXTMENU = 0x007B;
     private const uint NIM_ADD = 0, NIM_MODIFY = 1, NIM_DELETE = 2, NIM_SETVERSION = 4;
     private const uint NIF_MESSAGE = 0x1, NIF_ICON = 0x2, NIF_TIP = 0x4, NIF_SHOWTIP = 0x80;
@@ -86,7 +85,9 @@ internal sealed class TrayIcon : IDisposable
             var ev = (int)(lParam.ToInt64() & 0xFFFF);
             if (ev == WM_LBUTTONDBLCLK)
                 _open();
-            else if (ev is WM_RBUTTONUP or WM_CONTEXTMENU)
+            // NOTIFYICON_VERSION_4 では右クリックで WM_RBUTTONUP のあとに WM_CONTEXTMENU も来る（キーボードの Shift+F10 は WM_CONTEXTMENU だけ）。
+            // 両方で開くとメニューが 2 回開くので、WM_CONTEXTMENU だけで開く
+            else if (ev == WM_CONTEXTMENU)
                 ShowMenu();
             handled = true;
         }

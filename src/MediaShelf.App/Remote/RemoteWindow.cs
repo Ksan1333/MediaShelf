@@ -195,6 +195,7 @@ internal sealed class RemoteWindow : Window
             _pairPanel.Children.Add(Wrap($"{expires:HH:mm} まで使えます。つなぎ終わると消えます。", Sub));
             var cancel = MakeButton("やめる");
             cancel.HorizontalAlignment = HorizontalAlignment.Left;
+            cancel.Margin = new Thickness(0, 6, 0, 0); // 本文と左をそろえる（MakeButton の既定は横に並べるための左の 6）
             cancel.Click += async (_, _) => await RunAsync(c => c.CancelPairCodeAsync());
             _pairPanel.Children.Add(cancel);
         }
@@ -202,6 +203,7 @@ internal sealed class RemoteWindow : Window
         {
             var start = MakeButton("コードを出す", primary: true);
             start.HorizontalAlignment = HorizontalAlignment.Left;
+            start.Margin = new Thickness(0, 6, 0, 0);
             start.Click += async (_, _) => await RunAsync(c => c.NewPairCodeAsync());
             _pairPanel.Children.Add(start);
         }
@@ -477,8 +479,40 @@ internal sealed class RemoteWindow : Window
     {
         Content = text, FontSize = 14, Padding = new Thickness(14, 6, 14, 6), Margin = new Thickness(6, 0, 0, 0), MinWidth = 72,
         Background = primary ? Accent : Brushes.White, Foreground = primary ? Brushes.White : Ink, BorderBrush = primary ? Accent : Line,
-        Cursor = System.Windows.Input.Cursors.Hand,
+        Cursor = System.Windows.Input.Cursors.Hand, Template = ButtonTemplate,
     };
+
+    /// <summary>
+    /// ボタンの形。Windows の既定の形はマウスを乗せると地を水色（#BEE6FD）に変えるので、紫のボタンの白い文字が読めなくなる。
+    /// 地の色は変えずに、枠を紫にする・少し薄くするだけにする。
+    /// </summary>
+    private static readonly ControlTemplate ButtonTemplate = MakeButtonTemplate();
+
+    private static ControlTemplate MakeButtonTemplate()
+    {
+        var border = new FrameworkElementFactory(typeof(Border), "Bd");
+        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        border.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+        border.SetValue(Border.BorderThicknessProperty, new Thickness(1));
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        border.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        border.AppendChild(content);
+        var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
+        var hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hover.Setters.Add(new Setter(Border.BorderBrushProperty, Accent, "Bd"));
+        template.Triggers.Add(hover);
+        var pressed = new Trigger { Property = System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty, Value = true };
+        pressed.Setters.Add(new Setter(UIElement.OpacityProperty, 0.85, "Bd"));
+        template.Triggers.Add(pressed);
+        var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+        disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.6, "Bd"));
+        template.Triggers.Add(disabled);
+        return template;
+    }
 
     private static FrameworkElement Labeled(string label, Control input)
     {

@@ -165,7 +165,7 @@ internal sealed class LibraryShelf : IShelf, IDisposable
         }
         if (ids.Count == 0)
             return new Loaded(baseKey, generation, DateTime.UtcNow, [], new Dictionary<string, WorkSummary>());
-        var works = _library.WithPolicies(_library.ListWorks(ids, includeMissing: false));
+        var works = _library.ListWorks(ids, includeMissing: false); // ListWorks がフォルダーの設定を付ける
         var matchers = _library.GetMediaDefinitions().Where(m => !m.Hidden).Select(m => new MediaMatcher(m)).ToList();
         var hideR18 = HideR18();
         var list = new List<ShelfWork>();
@@ -336,13 +336,26 @@ internal sealed class LibraryShelf : IShelf, IDisposable
             return null;
         try
         {
-            return source.ReadPage(index);
+            // PDF は ReadPage を持たない（NotSupportedException）ので、描いて JPEG にする（長い辺は本体のビューアと同じくらい）
+            return source is IRenderedPageSource rendered ? RenderedJpeg(rendered.RenderPage(index, PdfLongSide)) : source.ReadPage(index);
         }
         catch (ReadingException)
         {
             return null;
         }
     }, ct);
+
+    private const int PdfLongSide = 2400;
+
+    private static byte[] RenderedJpeg(PageBitmap page)
+    {
+        var image = BitmapSource.Create(page.Width, page.Height, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, page.Bgra, page.Width * 4);
+        var encoder = new JpegBitmapEncoder { QualityLevel = 90 };
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        return ms.ToArray();
+    }
 
     public async Task<byte[]?> CoverAsync(string workId, CancellationToken ct)
     {
