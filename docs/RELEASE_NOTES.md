@@ -1,34 +1,39 @@
 ## 変更内容
 
-スマホ（MediaShelf Pocket 3.14.0）の「本」で PC を選んだとき、PC のライブラリのどのフォルダーを読むかを選べるように、スマホから見るの棚にフォルダーの一覧と絞り込みを足した（2026-11-30 ユーザー「本や動画もスマホと PC を選べるようにして、PC を選んだらどのフォルダを読み込むか選ぶようにして」）。詳しい中身は CHANGELOG.md の [2.21.0] と docs/design/mediashelf-remote.md にある。
+アプリのアイコンを、KsanHub のアプリでそろえたデザインにした（2026-12-01 ユーザー「PC のアイコンを最新のに入れ替えて」）。「ツール › スマホから見る」のページは幅いっぱいに使い、「棚（漫画）」のカードをなくした（2026-12-01 ユーザー「スマホから見るの画面が左に寄ってるので、全体にしてほしい。棚のセクションはいらない」）。MediaShelf Pocket 3.15.0 の本・動画の「PC」で読むフォルダーを選べるように、API を足した。詳しい中身は CHANGELOG.md の [2.22.0] にある。
 
 ### Added
 
-- スマホから見るの棚に、ライブラリのフォルダーの一覧（`GET /api/shelf/folders?parent=`）を足した
-  - いちばん上はライブラリの場所（表示名）を出す
-  - その下は、漫画のあるフォルダーと冊数を出す
-- 棚をフォルダーで絞る `folder`（`/api/shelf?folder=`）を足した。そのフォルダーと下のフォルダーの作品を返す（シリーズは、巻が 1 つでも入っていれば出す）
+- 選んだフォルダーとその下のフォルダーの動画の一覧（`GET /api/videos`）。フォルダーはいくつでも選べる。重なったフォルダーの動画は 1 回だけ出し、5,000 本まで
+- 棚を、いくつかのフォルダーで絞れるようにした（`/api/shelf/works` の `folder` をくり返す）
+
+### Changed
+
+- アプリのアイコン：オレンジの角丸に、白い線の 2 段の棚と、共通の黄色の立てかけた 1 冊（scoop-bucket の `icons/src/mediashelf.svg` と同じ絵）。exe・インストーラー・サイドバーの左上のロゴを入れ替えた
+- 「ツール › スマホから見る」のページ
+  - 左に寄せずに、ページの幅いっぱいに使う
+  - 「棚（漫画）」のカードをなくした。「R18 の作品をスマホの棚に出さない」は「設定」のカードに移した
+  - 棚が使えないときだけ、上に理由を出す
 
 ## 確認内容
 - `dotnet test MediaShelf.slnx -c Release`（版を上げた commit）
   - MediaShelf.Collecting.Tests：430 件すべて合格
-  - MediaShelf.Tests：1,349 件中 合格 1,338・スキップ 10・失敗 1
-  - 失敗した CollectBrowserStartTests の 1 件は、テストのあとの一時フォルダーの片付けが、WebView2 が使っているファイルとぶつかったもの。そのクラスだけで動かし直すと 3 件すべて合格し、この版の変更とは関係しない
-- `tests/MediaShelf.Remote.Tests`（サーバーの中身）：66 本すべて合格。架空のライブラリで、フォルダーの一覧・たどった道・絞り込みを確かめる `ShelfFolderTests` を足した
-- DB スキーマは v39 のまま（v2.20.0 と同じ）
-- 確認の詳細は docs/devlog の 2026-11-30 v2.21.0 を参照
+  - MediaShelf.Tests：1,349 件中 合格 1,339・スキップ 10・失敗 0
+- `tests/MediaShelf.Remote.Tests`（サーバーの中身）：66 本すべて合格。動画の一覧（下のフォルダー・重なったフォルダー・誤った指定）と、いくつかのフォルダーでの絞り込みを確かめるテストを足した
+- アイコンとスマホから見るのページを、画面を出さずに描いて確かめた。アイコンは scoop-bucket の `icons/mediashelf.png` と同じ絵になった（docs/devlog の 2026-12-01 v2.22.0）
+- DB スキーマは v39 のまま（v2.21.0 と同じ）
 
 ## 既知の問題
 - コード署名をしていないため、初回の実行で SmartScreen などの警告が出ることがあります
+- タスクバー・スタートメニューのアイコンは、Windows が覚えている前の絵がしばらく残ることがあります
 - 本物のライブラリと実機の Pocket では、まだ試していません
-- v2.20.0 の未確認のこと（トレイの操作、動いているサーバーでのページの操作、本物のスマホでつなぐ・読む・転送する）は、そのままです
-- Pocket 3.14.0 の本の「PC」は、この版の PC が要ります（v2.20.0 の PC では、新しい版にするよう案内が出ます）
+- Pocket 3.15.0 の本・動画の「PC」は、この版の PC が要ります
 
 ## 成果物（SHA-256）
 ```
-fdfe162963ba95a443d07b9de76b7359c629b4a37d8db34ab8a7fbb16b12106b  assets.win.json
-72b1f13375146f2ac562a3583f80a846f982639a9d4033af4bfaea697e3e6566  MediaShelf-2.21.0-full.nupkg
-5630f79024a8c90371491ad5a08727e9bea4f3d9978b4ce3d5f29f2c40186b34  MediaShelf-win-Setup.exe
-c9e29c0561892c471c6e3c6924cc8947bdacc2604c7a11ef5751e8f6c7833d95  RELEASES
-eab687a4b2710855f3c61cde4d928660644a3ede85add1280648b8e070b58f0a  releases.win.json
+28062ee2bdf7fd4a03c9ff188529b6fb1f55b0940f3287d1b5a0ca6cc3efeea6  assets.win.json
+d89c83b8cbe6f6a55e8e1a9936e5fc1ab79b1c954451ea58505f12b8207a546b  MediaShelf-2.22.0-full.nupkg
+413bf076fcca8dd2653bfdb9d7dede8fc640f190b2f4fe537300a2cae5ee01f4  MediaShelf-win-Setup.exe
+bfa2279c64c9ec5282cbe19d26d394fdd472af7faf93e78881f907620df7616b  RELEASES
+0a3c517856cea77b8aa60c4f8f627448713dbd1335427650ab4b2c54c631b6cb  releases.win.json
 ```
