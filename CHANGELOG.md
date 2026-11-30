@@ -4,6 +4,12 @@ Kiln の版ごとの変更。1.0.0 までの変更は、各タグの Release ノ
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-11-30
+
+### Changed
+
+- アプリのアイコンを、KsanHub のアプリでそろえた新しいデザイン（オレンジ #D85A30 の角丸の地に白い線の窯、共通の黄色 #FAC775 の炎。scoop-bucket の `icons/src/kiln.svg`）にした。exe・インストーラー・タスクバーのアイコン（`src-tauri/icons`）、画面のタブのアイコン（`public/kiln.svg`）、タイトルバーのロゴ（`KilnGlyph` と、その地を同じオレンジの単色にした）が変わる
+
 ## [2.6.0] - 2026-11-20
 
 ### Added

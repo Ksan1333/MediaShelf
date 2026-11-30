@@ -8344,8 +8344,8 @@ button.pot {
   height: 24px;
   border-radius: 7px;
   color: #fff;
-  background: linear-gradient(145deg, #f08a4b, #b4501c);
-  box-shadow: 0 1px 6px color-mix(in srgb, #f08a4b 45%, transparent);
+  background: #d85a30; /* アプリのアイコンの地（KsanHub の統一デザイン） */
+  box-shadow: 0 1px 6px color-mix(in srgb, #d85a30 45%, transparent);
 }
 
 .tb-name {

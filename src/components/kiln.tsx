@@ -21,14 +21,21 @@ function peekPlace(el: HTMLElement): CSSProperties {
 }
 
 /**
- * サイドバーの見出しカードに置くロゴ（アプリのアイコンと同じ窯と炎）。
- * 地の四角は描かず、窯の口は抜いて、下の見出しカードの色を透かす（MediaShelf の見出しカードと同じ置き方）
+ * タイトルバーのロゴ（アプリのアイコンと同じ窯と炎。KsanHub の統一デザイン icons/src/kiln.svg の中の絵）。
+ * 地の四角は描かず、置く側（.tb-logo）の地の色を透かす。座標は元の SVG（1024）のまま、絵のあるところだけを切り出す
  */
 export function KilnGlyph({ size = 22 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="24 24 80 80" aria-hidden="true">
-      <path fillRule="evenodd" d="M30 98 V62 A34 34 0 0 1 98 62 V98 Z M48 98 V74 A16 16 0 0 1 80 74 V98 Z" fill="#FFFFFF" />
-      <path d="M64 96 C54 90 55 80 64 70 C73 80 74 90 64 96 Z" fill="#FDBA74" />
+    <svg width={size} height={size} viewBox="232 232 560 560" aria-hidden="true">
+      <g fill="none" stroke="#FFFFFF" strokeWidth="44" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M280 760 V520 A232 232 0 0 1 744 520 V760" />
+        <path d="M420 760 V600 A92 92 0 0 1 604 600 V760" />
+      </g>
+      <path
+        transform="translate(0 30) translate(512 712) scale(1.05) translate(-512 -712)"
+        d="M512 712 C462 712 450 660 476 622 C482 650 500 650 500 626 C500 590 520 565 540 545 C538 592 584 612 574 666 C568 694 546 712 512 712 Z"
+        fill="#FAC775"
+      />
     </svg>
   );
 }
