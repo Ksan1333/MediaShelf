@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-30 v2.21.0 スマホから見るの棚をフォルダーで絞る - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.21.0 スマホから見るの棚をフォルダーで絞る</h1>
+  <p class="meta">2026-11-30 ・ v2.20.0 からの変更</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>ユーザー（2026-11-30。v2.20.0・Pocket 3.13.0 の Release のあと）: 「ちょっと思ってたんとちゃう」「本や動画もスマホと PC を選べるようにして、PC を選んだらどのフォルダを読み込むか選ぶようにして」。本の PC は「ライブラリの漫画をフォルダーで絞る」を選んでもらった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>棚の API は、ライブラリの漫画を全部まとめて返すだけで、どのフォルダーの本かを選べなかった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li><code>GET /api/shelf/folders?parent=</code> を足した。いちばん上はライブラリの場所（表示名）、その下は漫画のあるフォルダーだけを冊数つきで返す。</li>
+      <li><code>/api/shelf</code> に <code>folder</code> を足し、そのフォルダーと下のフォルダーの作品だけにした。シリーズは巻が 1 つでも入っていれば出す。</li>
+      <li>スマホの側（MediaShelf Pocket 3.14.0）は、本の「PC」で最初に読むフォルダーを選び、覚える。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <ul>
+      <li><code>dotnet test MediaShelf.slnx -c Release</code> と、<code>tests/MediaShelf.Remote.Tests</code>（66 本。架空のライブラリでフォルダーの一覧・たどった道・絞り込みを確かめる <code>ShelfFolderTests</code> を足した）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <ul>
+      <li>本物のライブラリと実機の Pocket で試していない（実機では未確認）。古い PC（v2.20.0）につないだ Pocket 3.14.0 は、本の「PC」で新しい版にするよう案内する。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認してほしいこと</h2>
+    <ul>
+      <li>Pocket の本の「PC」で、フォルダーの並び・冊数が PC のライブラリと合っているか。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
