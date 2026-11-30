@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MediaShelf アプリ仕様 v2.23.0（実装に合わせた記録）</title>
+<title>MediaShelf アプリ仕様 v2.23.1（実装に合わせた記録）</title>
 <link rel="stylesheet" href="../devlog/devlog.css">
 <style>
   nav.toc ul { list-style: none; padding-left: 0; margin: 0; columns: 2; column-gap: 32px; font-size: 14px; }
@@ -15,7 +15,7 @@
 <body>
 <main>
   <nav class="crumbs"><a href="../devlog/index.html">開発ログ</a></nav>
-  <h1>MediaShelf アプリ仕様 v2.23.0（実装に合わせた記録）</h1>
+  <h1>MediaShelf アプリ仕様 v2.23.1（実装に合わせた記録）</h1>
   <p class="meta">元の文書: <code>docs/APP_SPECIFICATION.md</code>（この HTML は tools/spec-html.ps1 で作ったもの）。前の版の仕様書は、各版のタグの <code>docs/APP_SPECIFICATION_v&lt;版&gt;.md</code> にある。</p>
   <section><h2>目次</h2><nav class="toc"><ul>
 <li class="l2"><a href="#s1">1. 構成</a></li>
@@ -83,7 +83,9 @@
 <li class="l3"><a href="#s63">11.7 フリーズ対策（2026-11-20。v2.11.0）</a></li>
   </ul></nav></section>
 <ul>
-<li>この仕様書は1つだけで、版を出すたびに書き換える（2026-11-16 から）。それまで版ごとに分けていた前の版は、各版のタグの <code>docs/APP_SPECIFICATION_v&lt;版&gt;.md</code> にある（例: <code>git show v2.6.0:docs/APP_SPECIFICATION_v2.6.0.md</code>）。</li><li>版: 2.23.0（2026-12-01）。v2.22.0 からの変更（2026-12-01 ユーザー「最新にするボタンを YouTube のサイト画面にもおける？」「サブフォルダがあったら、そのフォルダを画面に出して」「サムネイルやファイル名はキャッシュしときたい」。詳しくは CHANGELOG）:<ul>
+<li>この仕様書は1つだけで、版を出すたびに書き換える（2026-11-16 から）。それまで版ごとに分けていた前の版は、各版のタグの <code>docs/APP_SPECIFICATION_v&lt;版&gt;.md</code> にある（例: <code>git show v2.6.0:docs/APP_SPECIFICATION_v2.6.0.md</code>）。</li><li>版: 2.23.1（2026-12-01）。v2.23.0 からの変更（2026-12-01 ユーザー「youtube-dl を更新するとクラッシュする気がする」）:<ul>
+<li><strong>集める（6.25）:</strong> YouTube の画面の「yt-dlp を更新」で落ちていたのを直した（進み具合を伝える Progress を Task.Run の中で作り、下の帯を裏のスレッドから変えていた）。集めるの下の帯（<code>CollectView.SetStatus</code>）は、裏から呼ばれても画面のスレッドで変える。</li><li><strong>そのほか:</strong> DB スキーマは v39 のまま。</li></ul>
+</li><li>v2.23.0 の変更（2026-12-01）。v2.22.0 からの変更（2026-12-01 ユーザー「最新にするボタンを YouTube のサイト画面にもおける？」「サブフォルダがあったら、そのフォルダを画面に出して」「サムネイルやファイル名はキャッシュしときたい」。詳しくは CHANGELOG）:<ul>
 <li><strong>集める（6.25）:</strong> YouTube の画面に「yt-dlp を更新」。「保存できる画質が見つかりませんでした」の説明を、yt-dlp を更新して「再開」する案内に直した。</li><li><strong>スマホから見る（6.33）:</strong> 棚の <code>exact=1</code>（じかにある本だけ）と、表紙の道の版（<code>?v=</code>。1 年覚えてよい）。MediaShelf Pocket 3.16.0 が使う。</li><li><strong>そのほか:</strong> DB スキーマは v39 のまま（v2.22.0 と同じ）。</li></ul>
 </li><li>v2.22.0 の変更（2026-12-01）。v2.21.0 からの変更（2026-12-01 ユーザー「PC のアイコンを最新のに入れ替えて」「スマホから見るの画面が左に寄ってるので、全体にしてほしい。棚のセクションはいらない」「動画はどのフォルダを読むか選べるようにしたい」「本は複数追加したい」。詳しくは CHANGELOG）:<ul>
 <li><strong>アプリのアイコン（8 章 配布）:</strong> KsanHub のアプリでそろえたデザイン（オレンジ #D85A30 の角丸に白い線の 2 段の棚、共通の黄色 #FAC775 の立てかけた 1 冊）にした。サイドバーの左上のロゴも同じアイコン。</li><li><strong>スマホから見る（6.33）:</strong> ページを幅いっぱいに使い、「棚（漫画）」のカードをなくした（R18 を出さない設定は「設定」のカードへ）。選んだフォルダーの動画の一覧（<code>GET /api/videos</code>）と、棚をいくつかのフォルダーで絞る（<code>folder</code> のくり返し）を足した（MediaShelf Pocket 3.15.0 の本・動画の「PC」が使う）。</li><li><strong>そのほか:</strong> DB スキーマは v39 のまま（v2.21.0 と同じ）。</li></ul>
