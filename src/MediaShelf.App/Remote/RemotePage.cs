@@ -579,7 +579,9 @@ internal sealed class RemotePage : UserControl
         return button;
     }
 
-    private static readonly ControlTemplate FallbackTemplate = MakeFallbackTemplate();
+    // テンプレートは作ったスレッドのもの（テストでは UI のスレッドがテストごとに違う）なので、ページごとに作る
+    private ControlTemplate? _fallbackTemplate;
+    private ControlTemplate FallbackTemplate => _fallbackTemplate ??= MakeFallbackTemplate();
 
     private static ControlTemplate MakeFallbackTemplate()
     {

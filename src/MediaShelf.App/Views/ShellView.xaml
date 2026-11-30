@@ -4634,109 +4634,98 @@
             </DockPanel>
 
             <!-- ホーム（v0.57.0。仮 UI）: 上に数（押すとその画面へ）、下に 続きから・最近追加・お気に入り・最近使った。作品のカードは一覧と同じ（右クリック・ダブルクリックで開く） -->
-            <ScrollViewer x:Name="Home" VerticalScrollBarVisibility="Auto" ContextMenu="{StaticResource GalleryMenu}" Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVisibility}}">
-                <StackPanel Margin="32,0,16,24">
-                    <!-- 2026-11-13 ユーザー希望「ホームもお願いします」: 数のタイルが折り返して「お気に入り」だけ 2 段目に回り、右のボタンと高さもそろっていなかった。
-                         1 段目に数のタイル 4 つ、2 段目に「すべて再走査」「すべてバックアップ」を、どちらも横いっぱいの同じ幅で並べる -->
-                    <StackPanel Margin="0,0,4,8">
-                        <ItemsControl ItemsSource="{Binding HomeStats}" Focusable="False">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <UniformGrid Rows="1" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate DataType="{x:Type vm:HomeStat}">
-                                    <Button Margin="0,0,12,12" Padding="14,10" Background="{StaticResource SurfaceBrush}" Style="{StaticResource GhostButton}"
-                                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                            Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding Key}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}}">
-                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                            </Border>
-                                            <StackPanel Margin="12,0,0,0">
-                                                <TextBlock Text="{Binding CountText}" FontSize="20" FontWeight="Bold" />
-                                                <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <UniformGrid Rows="1">
-                            <!-- 2026-11-11 ユーザー希望「ホームでもすべて再捜査できるように」 -->
-                            <Button Margin="0,0,12,0" Padding="14,8" Background="{StaticResource SurfaceBrush}"
-                                    Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                    Command="{Binding RescanMediaCommand}" ToolTip="登録したフォルダーをすべて走査し直す"
-                                    IsEnabled="{Binding ShowRescanMedia}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=フォルダー, Source={x:Null}}">
-                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <!-- ホーム（2026-11-30 ユーザー「chrome の新規タブみたいに空白があって真ん中より下に横にアイコンが並んでるイメージ」
+                 「お気に入りとか前回開いたやつとかは表示しなくていい」「バックアップや重複も画面へ飛ばすようにして」）。
+                 前の数のタイル・すべて再走査（上の「再走査」と同じ）・すべてバックアップ（バックアップの画面にある）・作品の並びはやめた。
+                 作品の並びを作る仕組み（ShellViewModel.Home.cs の HomeSections）は残している -->
+            <Grid x:Name="Home" ContextMenu="{StaticResource GalleryMenu}" Background="Transparent" Visibility="{Binding IsHomePage, Converter={StaticResource BoolToVisibility}}">
+                <Grid.Resources>
+                    <Style x:Key="HomeShortcut" TargetType="Button">
+                        <Setter Property="Width" Value="128" />
+                        <Setter Property="Margin" Value="8,0" />
+                        <Setter Property="Cursor" Value="Hand" />
+                        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="Bd" Background="Transparent" CornerRadius="16" Padding="8,14,8,12">
+                                        <ContentPresenter />
                                     </Border>
-                                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="すべて再走査" FontSize="14" FontWeight="SemiBold" />
-                                        <TextBlock Text="登録したフォルダーを読み直します" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </Button>
-                            <!-- v1.1.0（2026-11-06 ユーザー希望「一括バックアップを押しやすい場所に」）: 完全バックアップをすべて行う（確認の画面で中身を見てから） -->
-                            <Button x:Name="HomeBackup" Margin="0,0,12,0" Padding="14,8" Background="{StaticResource SurfaceBrush}"
-                                    Style="{StaticResource GhostButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                    Command="{Binding BackupEverythingCommand}" ToolTip="完全バックアップをすべて行う（一覧を確かめてから）">
-                                <StackPanel Orientation="Horizontal">
-                                    <Border Style="{StaticResource NavTile}" Width="34" Height="34" CornerRadius="10" Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=バックアップ, Source={x:Null}}">
-                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    </Border>
-                                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="すべてバックアップ" FontSize="14" FontWeight="SemiBold" />
-                                        <TextBlock Text="一覧を確かめてから行います" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" />
-                                    </StackPanel>
-                                </StackPanel>
-                            </Button>
-                        </UniformGrid>
-                    </StackPanel>
-                    <!-- まだ作品がないとき -->
-                    <Border CornerRadius="16" Padding="20,16" Margin="0,0,16,16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                            Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
-                        <StackPanel>
-                            <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
-                            <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="作品のあるフォルダーを追加すると、ここにお気に入り・続きから・最近使った作品が並びます。" />
-                            <StackPanel Orientation="Horizontal">
-                                <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加" Command="{Binding AddRootCommand}" />
-                            </StackPanel>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                        </Trigger>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                </Grid.Resources>
+                <Grid.RowDefinitions>
+                    <!-- 上に広く空け、アイコンの段は真ん中より少し下 -->
+                    <RowDefinition Height="11*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="7*" />
+                </Grid.RowDefinitions>
+                <!-- まだ作品がないとき -->
+                <Border Grid.Row="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" MaxWidth="560" CornerRadius="16" Padding="20,16" Margin="16,0,16,28"
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                        Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
+                        <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" FontSize="14"
+                                   Text="作品のあるフォルダーを追加すると、左の一覧から作品を見られます。" />
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加" Command="{Binding AddRootCommand}" />
                         </StackPanel>
-                    </Border>
-                    <ItemsControl ItemsSource="{Binding HomeSections}" Focusable="False">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:HomeSection}">
-                                <StackPanel Margin="0,8,0,8">
-                                    <DockPanel Margin="0,0,16,10">
-                                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="10,4" Content="{Binding MoreText}"
-                                                Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding MoreKey}"
-                                                Visibility="{Binding HasMore, Converter={StaticResource BoolToVisibility}}" />
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="16" VerticalAlignment="Center"
-                                                       Foreground="{StaticResource Accent2Brush}" />
-                                            <TextBlock Margin="10,0,0,0" Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </DockPanel>
-                                    <TextBlock Text="{Binding EmptyText}" Margin="0,0,0,8" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
-                                               Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVisibility}}" />
-                                    <!-- 作品のカードは WorkRow の既定のテンプレート（一覧と同じ） -->
-                                    <ItemsControl ItemsSource="{Binding Works}" Focusable="False">
-                                        <ItemsControl.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel />
-                                            </ItemsPanelTemplate>
-                                        </ItemsControl.ItemsPanel>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </StackPanel>
-            </ScrollViewer>
+                    </StackPanel>
+                </Border>
+                <!-- アイコン（押すとその画面へ）。MediaPick は「集める › サイト」、MediaRelay は「ツール › スマホから見る」に取り込んだもの -->
+                <WrapPanel Grid.Row="1" HorizontalAlignment="Center">
+                    <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="サイト" ToolTip="集める › サイト（前の MediaPick）">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
+                                    Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=サイト, Source={x:Null}}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE774;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Margin="0,10,0,0" Text="集める" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="スマホから見る" ToolTip="ツール › スマホから見る（前の MediaRelay）">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
+                                    Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=スマホから見る, Source={x:Null}}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EA;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Margin="0,10,0,0" Text="スマホから見る" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="バックアップ" ToolTip="ツール › バックアップ">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
+                                    Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=バックアップ, Source={x:Null}}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Margin="0,10,0,0" Text="バックアップ" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="重複" ToolTip="ツール › 重複">
+                        <StackPanel HorizontalAlignment="Center">
+                            <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
+                                    Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=重複, Source={x:Null}}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <TextBlock Margin="0,10,0,0" Text="重複" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+            </Grid>
 
             <!-- まだ作っていない画面（選べば必ず切り替わり、予定を説明する） -->
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="520"
