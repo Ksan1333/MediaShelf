@@ -9,6 +9,8 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { handleFiles } from './files.mjs';
+
 const here = dirname(fileURLToPath(import.meta.url));
 const webRoot = resolve(here, '../../src/MediaShelf.Server/web');
 const args = process.argv.slice(2);
@@ -197,6 +199,7 @@ createServer(async (req, res) => {
       return send(res, 200, { ok: true }, undefined, { 'Set-Cookie': 'ms_token=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0' });
     }
     if (p.startsWith('/api/') && !device && !openAll) return send(res, 401, { error: 'unauthorized', message: 'ペアリングしてください' });
+    if (await handleFiles(req, res, p, url, send)) return;
     if (p === '/api/me') return send(res, 200, { owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
     if (p === '/api/shelf/media') return send(res, 200, [{ id: 'manga', name: 'マンガ', icon: 'book', count: works.size }]);
     if (p === '/api/shelf/works') {

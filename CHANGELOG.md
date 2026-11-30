@@ -6,6 +6,7 @@
 
 ### Added
 
+- MediaShelf Go の転送のタブに、PC のフォルダーを入れた（MediaRelay の Web の画面を移した。2026-11-30 ユーザー「続きを頼む」）。公開フォルダーをたどる、写真・動画を見る、写真アプリやファイルに保存する（撮影日時などは変わらない）、選んで ZIP、スマホから PC へ送る（SHA-256 で同じファイルを確かめ、途切れたら続きから）、フォルダーを作る。外出先では開く前に確かめ、サムネイルと写真を小さくし、動画は低画質か元の画質かを選ぶ。API は MediaRelay のまま（`/api/roots` など）。仮のサーバーに架空のフォルダー（`tools/go-mock/files.mjs`）を足した
 - MediaShelf Go の見た目を、AgentRules の knowhow/design.md の進め方で作り直した（2026-11-30 ユーザー「デザインはagentrulesのを参考にして」、3 案から B「昼の本棚」を選んだ）。紙の地と墨の文字、表紙だけに影、紫は 1 画面に 1 つの主ボタン・進み具合・今のタブ・前回の作品の枠だけ。ビューアも明るい地にした。基準は `docs/design/mediashelf-go-design-system.md`、避けるものは `docs/design/mediashelf-go-avoid-list.md`
 - MediaShelf Go に、ペアリングの画面・接続の解除と、オフライン保存（作品・シリーズの未読の巻を端末に保存し、電波のない所でも読む。Service Worker と Cache Storage）を足した（2026-11-30 ユーザー「続きやって」）。外出先で保存するときは使う量を出して確かめ、「Wi-Fi になったら保存」も選べる。転送のタブに保存の進み具合・保存済みの量・消す、設定に保存の上限・次の巻を先に保存・読了したら消す
 - MediaShelf Go（iPhone で棚の漫画を読む画面）の画面を作った（`src/MediaShelf.Server/web/`。2026-11-30 ユーザー「そしたら実装してください」・「ここでは Web の画面を先に作る」）。下のメニュー（ギャラリー・転送・前回開いた作品・検索・設定）、シリーズにまとめた本棚、Kindle に合わせたビューア（端のタップ・スライダー・見開き・次の巻・別の端末の続きから）、外出先の扱い。MediaShelf Server はまだなく、仮のサーバー（`tools/go-mock/server.mjs`）の架空の棚で確かめた。詳しくは `docs/design/mediashelf-go.md`

@@ -3,11 +3,12 @@
 import { api, coverUrl, net, progress, settings, store } from './api.js';
 import { icon } from './icons.js';
 import { enqueue, fmtSize, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
+import { bindTransferSection, closeFileViewer, showFiles, transferSectionHtml } from './files.js';
 import { closeReader, openReader } from './reader.js';
 
 const app = document.getElementById('app');
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+export const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 
 const view = { tab: 'pc', sort: 'recent', filter: 'all', query: '' };
 let screen = null;     // 今の画面の要素
@@ -80,11 +81,12 @@ function route() {
   const [, name = 'gallery', id = ''] = location.hash.replace(/^#/, '').split('/');
   const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
   document.querySelectorAll('.nav a').forEach((a) => {
-    const tab = ['search', 'transfer', 'settings', 'resume'].includes(name) ? name : 'gallery';
+    const tab = name === 'files' ? 'transfer' : ['search', 'transfer', 'settings', 'resume'].includes(name) ? name : 'gallery';
     if (a.dataset.tab === tab && tab !== 'resume') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   const idClean = decodeURIComponent(id.split('?')[0]);
   if (name !== 'read' && name !== 'resume') closeReader();
+  if (name !== 'files') closeFileViewer();
   switch (name) {
     case 'series': return showSeries(idClean);
     case 'work': return showWork(idClean);
@@ -92,6 +94,7 @@ function route() {
     case 'resume': return resume();
     case 'search': return showSearch();
     case 'transfer': return showTransfer();
+    case 'files': return showFiles();
     case 'settings': return showSettings();
     default: return showGallery();
   }
@@ -110,7 +113,7 @@ function onOfflineChange() {
   }, 120);
 }
 
-function setScreen(html, keepScroll = false) {
+export function setScreen(html, keepScroll = false) {
   const top = screen.scrollTop;
   screen.innerHTML = `<div class="wide">${html}</div>`;
   screen.scrollTop = keepScroll ? top : 0;
@@ -128,7 +131,7 @@ function bindBanner(root) {
 }
 
 // ---------- 確かめるシート ----------
-function ask({ title, body, ok, alt = null, cancel = 'やめる' }) {
+export function ask({ title, body, ok, alt = null, cancel = 'やめる' }) {
   return new Promise((done) => {
     document.querySelector('.ask')?.remove();
     const el = h(`<div class="ask" role="dialog" aria-modal="true"><div class="sheet">
@@ -382,7 +385,8 @@ async function showTransfer(keepScroll = false) {
   const root = setScreen(`
     <div class="top"><h1>転送</h1></div>
     ${awayBanner()}
-    <h2 class="section-title">端末への保存</h2>
+    ${transferSectionHtml()}
+    <h2 class="section-title">外で読む漫画の保存</h2>
     ${items.length ? `<div class="list">${items.map(row).join('')}</div>
       <div style="display:flex;gap:8px;margin-top:10px">${waiting ? '<button class="btn" data-act="resume">今すぐ始める</button>' : '<button class="btn" data-act="pause">止める</button>'}</div>
       ${waiting && net.place !== 'home' ? '<p class="note" style="margin:8px 4px 0">「今すぐ始める」は、モバイル通信でもデータを使って進めます。</p>' : ''}`
@@ -395,11 +399,9 @@ async function showTransfer(keepScroll = false) {
     </div>
     ${list.length ? `<div class="list" style="margin-top:10px">${list.map((m) => `<div class="item"><span class="grow ellipsis">${esc(m.series ? `${m.series.title} ${m.series.label}` : m.title)}</span><span class="val">${fmtSize(m.size)}</span>
       <button class="icon-btn small" data-del="${esc(m.id)}" aria-label="端末から消す">${icon.trash(18)}</button></div>`).join('')}</div>` : ''}
-    ${offlineSupported ? '' : '<p class="note" style="margin:10px 4px 0">このアドレスでは保存が使えません。iPhone では https://…ts.net のアドレスで開き、ホーム画面に追加してから使ってください。</p>'}
-    <h2 class="section-title">PC のフォルダー</h2>
-    <div class="list"><div class="item"><span class="grow">PC のフォルダーをたどる・スマホに保存・PC へ送る</span><span class="val">準備中</span></div></div>
-    <p class="note" style="margin:8px 4px 0">MediaRelay の転送（撮影日時を変えずにやり取り）を MediaShelf に移したあと、ここに入ります。それまでは MediaRelay を使ってください。</p>`, keepScroll);
+    ${offlineSupported ? '' : '<p class="note" style="margin:10px 4px 0">このアドレスでは保存が使えません。iPhone では https://…ts.net のアドレスで開き、ホーム画面に追加してから使ってください。</p>'}`, keepScroll);
   bindBanner(root);
+  bindTransferSection(root);
   root.querySelector('[data-act="resume"]')?.addEventListener('click', () => { resumeWifi(); });
   root.querySelector('[data-act="pause"]')?.addEventListener('click', () => { pauseAll(); });
   root.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', () => removeSaved(b.dataset.cancel)));

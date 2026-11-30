@@ -27,6 +27,7 @@ export const settings = {
 export const net = {
   place: 'home',
   wifiHere: false,       // 外出先で「今は Wi-Fi」を押した（この起動の間だけ）
+  filesHere: false,      // 外出先で、確かめてから PC のフォルダーを開いた（この起動の間だけ）
   online: navigator.onLine,
   /** PC の棚を読んでよいか */
   get canReadPc() {
@@ -57,6 +58,8 @@ async function call(method, path, body) {
   }
   return res.status === 204 ? null : res.json();
 }
+/** MediaRelay から引き継いだ API（/api/roots・/api/list など）を呼ぶ。path は /api/ のあと */
+export const request = call;
 // 外出先で PC の棚を読まないとき、保存した作品の情報は端末の保存から読む（PC に聞かない）
 async function fromSaved(id, kind) {
   if (net.canReadPc || typeof caches === 'undefined') return null;

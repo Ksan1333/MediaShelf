@@ -1,0 +1,171 @@
+// MediaShelf Go の仮サーバー：転送（PC のフォルダー）の API。MediaRelay の API と同じ道・同じ中身（設計書 4 章）を、架空のフォルダーで返す。
+// 本物の写真や名前は使わない（フォルダー・ファイルの名前は架空、画像は SVG で描いた絵）。
+import { createHash } from 'node:crypto';
+
+const T0 = Date.parse('2026-11-30T12:00:00+09:00');
+const day = 864e5;
+const colors = ['#5B8DB8', '#D98E5A', '#6BAA75', '#B57BB0', '#C9A23F', '#4F9C9C', '#C76B6B', '#7C83C9'];
+
+const roots = [
+  { id: 1, name: '写真', writable: true, tree: new Map() },
+  { id: 2, name: 'スキャン', writable: false, tree: new Map() },
+];
+// tree：フォルダーの相対パス（'' が直下）→ Map(名前 → 項目)
+const dir = (root, path) => {
+  if (!root.tree.has(path)) root.tree.set(path, new Map());
+  return root.tree.get(path);
+};
+function addDir(root, parent, name, daysAgo) {
+  dir(root, parent).set(name, { name, kind: 'dir', modified: T0 - daysAgo * day });
+  dir(root, parent ? `${parent}/${name}` : name);
+}
+function addFile(root, path, name, { kind = 'image', size, daysAgo = 3, taken = true, color } = {}) {
+  const modified = T0 - daysAgo * day;
+  dir(root, path).set(name, {
+    name, kind, size: size ?? (kind === 'video' ? 48e6 + name.length * 1e6 : 2.4e6 + name.length * 7e4), modified, created: modified,
+    taken: taken && kind !== 'file' ? modified - 3600e3 : null, takenSource: taken && kind !== 'file' ? 'exif' : null,
+    mime: kind === 'image' ? 'image/jpeg' : kind === 'video' ? 'video/mp4' : name.endsWith('.pdf') ? 'application/pdf' : 'text/plain',
+    color: color ?? colors[(name.length + path.length) % colors.length],
+  });
+}
+{
+  const [r1, r2] = roots;
+  dir(r1, ''); dir(r2, '');
+  addDir(r1, '', '2026-08 海辺の旅', 110);
+  for (let i = 1; i <= 16; i++) addFile(r1, '2026-08 海辺の旅', `IMG_${String(2100 + i).padStart(4, '0')}.JPG`, { daysAgo: 110 - i * 0.05, color: colors[i % colors.length] });
+  addFile(r1, '2026-08 海辺の旅', 'IMG_2117.MOV', { kind: 'video', daysAgo: 109 });
+  addFile(r1, '2026-08 海辺の旅', 'IMG_2118.HEIC', { daysAgo: 109 });
+  addDir(r1, '2026-08 海辺の旅', '連写', 110);
+  for (let i = 1; i <= 4; i++) addFile(r1, '2026-08 海辺の旅/連写', `BURST_${i}.JPG`, { daysAgo: 110 });
+  addDir(r1, '', '2026-10 秋の公園', 45);
+  for (let i = 1; i <= 9; i++) addFile(r1, '2026-10 秋の公園', `DSC0${300 + i}.JPG`, { daysAgo: 45 - i * 0.1, color: colors[(i + 3) % colors.length] });
+  addDir(r1, '', 'スマホから', 2);
+  addFile(r1, '', '撮り方のメモ.txt', { kind: 'file', size: 1800, daysAgo: 20 });
+  addDir(r2, '', '説明書', 60);
+  addFile(r2, '説明書', '電気ケトル.pdf', { kind: 'file', size: 820e3, daysAgo: 60 });
+  addFile(r2, '説明書', '掃除機.pdf', { kind: 'file', size: 1.4e6, daysAgo: 58 });
+  for (let i = 1; i <= 6; i++) addFile(r2, '', `scan_${String(i).padStart(3, '0')}.png`, { daysAgo: 30 - i, color: '#9AA3B2' });
+}
+
+const rootJson = (r) => ({ id: r.id, name: r.name, writable: r.writable });
+const findRoot = (id) => roots.find((r) => r.id === Number(id));
+const kindOf = (name) => (/\.(jpe?g|png|heic|heif|gif|webp)$/i.test(name) ? 'image' : /\.(mov|mp4|m4v)$/i.test(name) ? 'video' : 'file');
+const split = (path) => { const i = path.lastIndexOf('/'); return i < 0 ? ['', path] : [path.slice(0, i), path.slice(i + 1)]; };
+const entryOf = (root, path) => { const [d, n] = split(path); return root.tree.get(d)?.get(n) ?? null; };
+
+function photoSvg(e, w, label = true) {
+  const h = Math.round(w * 0.75);
+  const c = e.color ?? '#7C83C9';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 400 300">
+<rect width="400" height="300" fill="${c}"/><rect y="170" width="400" height="130" fill="#000" opacity="0.12"/>
+<circle cx="300" cy="80" r="38" fill="#fff" opacity="0.55"/><path d="M0 230 110 140 190 210 260 160 400 250 400 300 0 300z" fill="#fff" opacity="0.28"/>
+${label ? `<text x="20" y="282" font-family="sans-serif" font-size="22" fill="#fff" opacity="0.9">${e.name.replace(/[<&]/g, '')}</text>` : ''}</svg>`;
+}
+
+const ups = new Map();   // 受信の途中：id → { root, dir, name, size, sha256, modified, buf }
+const lite = new Map();
+const raw = (req) => new Promise((ok) => { const a = []; req.on('data', (c) => a.push(c)); req.on('end', () => ok(Buffer.concat(a))); });
+const json = async (req) => { try { const b = await raw(req); return b.length ? JSON.parse(b.toString('utf8')) : {}; } catch { return {}; } };
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const uniqueName = (folder, name) => {
+  if (!folder.has(name)) return name;
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+  for (let n = 2; ; n++) if (!folder.has(`${stem} (${n})${ext}`)) return `${stem} (${n})${ext}`;
+};
+// 受け取ったファイルの中身（SHA-256 で同じものを見つける）
+const contents = new Map();  // `${root}:${path}` → sha256
+
+/** 転送の API を返したら true */
+export async function handleFiles(req, res, p, url, send) {
+  const q = url.searchParams;
+  if (p === '/api/roots') return send(res, 200, { roots: roots.map(rootJson) }), true;
+  if (p === '/api/list') {
+    const r = findRoot(q.get('root'));
+    const path = q.get('path') ?? '';
+    if (!r) return send(res, 404, { error: 'not_found', message: '公開フォルダーが見つかりません（PCで外された可能性があります）' }), true;
+    const folder = r.tree.get(path);
+    if (!folder) return send(res, 404, { error: 'not_found', message: 'フォルダーが見つかりません' }), true;
+    const entries = [...folder.values()].map(({ color, data, ...e }) => e);
+    return send(res, 200, { root: rootJson(r), path, entries }), true;
+  }
+  if (p === '/api/thumb' || p === '/api/preview' || p === '/api/file') {
+    const r = findRoot(q.get('root'));
+    const e = r && entryOf(r, q.get('path') ?? '');
+    if (!e || e.kind === 'dir') return send(res, 404, { error: 'not_found', message: 'ファイルが見つかりません' }), true;
+    const extra = q.get('dl') ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(e.name)}` } : {};
+    if (p === '/api/file' && e.kind === 'file') return send(res, 200, `架空のファイル：${e.name}\n`, 'text/plain; charset=utf-8', extra), true;
+    if (p === '/api/file' && e.kind === 'video') return send(res, 200, Buffer.alloc(16), 'video/mp4', extra), true;   // 再生できない中身（画面の「再生できない」を確かめる）
+    if (p === '/api/file' && e.data) return send(res, 200, e.data, e.mime || 'application/octet-stream', extra), true;
+    const w = p === '/api/thumb' ? Number(q.get('size') ?? 320) : p === '/api/preview' ? Number(q.get('size') ?? 1600) : 1600;
+    return send(res, 200, photoSvg(e, w, p !== '/api/thumb'), 'image/svg+xml', extra), true;
+  }
+  if (p === '/api/zip' && req.method === 'POST') {
+    await raw(req);
+    // 中身のない ZIP（終わりの印だけ。22 バイト）
+    const eocd = Buffer.from([0x50, 0x4b, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    return send(res, 200, eocd, 'application/zip', { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('MediaShelf.zip')}` }), true;
+  }
+  if (p === '/api/lite' && req.method === 'POST') {
+    const b = await json(req);
+    const k = `${b.root}:${b.path}`;
+    const n = (lite.get(k) ?? 0) + 1;
+    lite.set(k, n);
+    return send(res, 200, n >= 3 ? { status: 'ready' } : { status: 'working', progress: n * 0.3 }), true;
+  }
+  if (p === '/api/lite') return send(res, 200, Buffer.alloc(16), 'video/mp4'), true;
+  if (p === '/api/folder' && req.method === 'POST') {
+    const b = await json(req);
+    const r = findRoot(b.root);
+    if (!r?.writable) return send(res, 403, { error: 'forbidden', message: 'この公開フォルダーには作れません（PCで「スマホから保存できる」をオンにしてください）' }), true;
+    const name = String(b.name ?? '').trim();
+    if (!name || /[\\/:*?"<>|]/.test(name) || name.startsWith('.')) return send(res, 400, { error: 'bad_request', message: `「${name}」はフォルダーの名前に使えません（\\ / : * ? " < > | や、. で始まる名前は使えません）` }), true;
+    const parent = r.tree.get(b.dir ?? '');
+    if (!parent) return send(res, 400, { error: 'bad_request', message: '作る場所がフォルダーではありません' }), true;
+    const rel = b.dir ? `${b.dir}/${name}` : name;
+    if (parent.get(name)?.kind === 'dir') return send(res, 200, { status: 'exists', name, path: rel }), true;
+    if (parent.has(name)) return send(res, 409, { error: 'file_exists', message: `同じ名前のファイル「${name}」があります` }), true;
+    addDir(r, b.dir ?? '', name, 0);
+    return send(res, 200, { status: 'created', name, path: rel }), true;
+  }
+  if (p === '/api/upload/init' && req.method === 'POST') {
+    const b = await json(req);
+    const r = findRoot(b.root);
+    if (!r?.writable) return send(res, 403, { error: 'forbidden', message: 'この公開フォルダーには保存できません' }), true;
+    const folder = r.tree.get(b.dir ?? '');
+    if (!folder) return send(res, 400, { error: 'bad_request', message: '保存する場所がフォルダーではありません' }), true;
+    for (const [k, v] of contents) if (v === b.sha256 && k.startsWith(`${r.id}:${b.dir ?? ''}/`)) return send(res, 200, { status: 'exists', name: k.slice(k.lastIndexOf('/') + 1), path: k.slice(k.indexOf(':') + 2) }), true;
+    for (const [id, u] of ups) if (u.sha256 === b.sha256 && u.root === r.id) return send(res, 200, { status: 'resume', id, offset: u.buf.length, chunkSize: 256 * 1024 }), true;
+    const id = Math.random().toString(36).slice(2);
+    ups.set(id, { root: r.id, dir: b.dir ?? '', name: String(b.name), size: Number(b.size), sha256: b.sha256, modified: Number(b.modified) || Date.now(), buf: Buffer.alloc(0) });
+    return send(res, 200, { status: 'new', id, offset: 0, chunkSize: 256 * 1024 }), true;
+  }
+  let m;
+  if ((m = p.match(/^\/api\/upload\/([^/]+)$/)) && req.method === 'PATCH') {
+    const u = ups.get(m[1]);
+    if (!u) return send(res, 404, { error: 'not_found', message: '受信が見つかりません' }), true;
+    const range = /bytes (\d+)-(\d+)\/(\d+)/.exec(req.headers['content-range'] ?? '');
+    const body = await raw(req);
+    if (!range || Number(range[1]) !== u.buf.length) return send(res, 409, { error: 'offset_mismatch', message: `${u.buf.length} バイト目から送ってください`, offset: u.buf.length }), true;
+    u.buf = Buffer.concat([u.buf, body]);
+    return send(res, 200, { offset: u.buf.length }), true;
+  }
+  if ((m = p.match(/^\/api\/upload\/([^/]+)\/complete$/)) && req.method === 'POST') {
+    await raw(req);
+    const u = ups.get(m[1]);
+    if (!u) return send(res, 404, { error: 'not_found', message: '受信が見つかりません' }), true;
+    if (u.buf.length !== u.size) return send(res, 409, { error: 'incomplete', message: 'まだ全部受け取っていません', offset: u.buf.length }), true;
+    if (sha(u.buf) !== u.sha256) { ups.delete(m[1]); return send(res, 400, { error: 'hash_mismatch', message: '受け取った中身が違いました。もう一度送ってください' }), true; }
+    const r = findRoot(u.root);
+    const folder = r.tree.get(u.dir);
+    const name = uniqueName(folder, u.name);
+    const kind = kindOf(name);
+    // 日時は送られた更新日時のまま（本物は撮影日時もファイルの中から読む）
+    folder.set(name, { name, kind, size: u.size, modified: u.modified, created: u.modified, taken: kind === 'file' ? null : u.modified, takenSource: kind === 'file' ? null : 'file',
+      mime: kind === 'image' ? 'image/jpeg' : kind === 'video' ? 'video/mp4' : 'application/octet-stream', data: u.buf, color: '#6BAA75' });
+    contents.set(`${r.id}:${u.dir}/${name}`, u.sha256);
+    ups.delete(m[1]);
+    return send(res, 200, { status: 'saved', name, path: u.dir ? `${u.dir}/${name}` : name }), true;
+  }
+  return false;
+}
