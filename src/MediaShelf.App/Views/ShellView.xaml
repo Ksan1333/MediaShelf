@@ -2198,7 +2198,7 @@
                             </DockPanel>
                             <ProgressBar Margin="0,8,0,0" Style="{StaticResource ThinProgressBar}"
                                          Value="{Binding Percent, Mode=OneWay, TargetNullValue=0}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" />
-                            <TextBlock Margin="0,6,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"
+                            <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"
                                        Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                     </DataTemplate>
@@ -2920,7 +2920,7 @@
                                     <TextBlock Grid.Row="5" Text="判定" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
                                     <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Reason}" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 </Grid>
-                                <TextBlock Margin="0,14,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                                <TextBlock Margin="0,14,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                            Text="Enter かダブルクリックで開く。左のツリーへドラッグして移す・Del ごみ箱へ・T タグ・R 年齢区分" />
                             </StackPanel>
                         </ScrollViewer>

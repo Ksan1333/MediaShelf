@@ -327,7 +327,7 @@
                         <TextBlock Text="トラック" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
                         <TextBlock Margin="10,0,0,0" Text="{Binding TrackCountText}" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" />
                     </DockPanel>
-                    <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                    <TextBlock DockPanel.Dock="Bottom" Margin="0,8,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                                Text="{Binding HintText}" />
                     <Border Background="#B30A0A0B" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="8">
                     <TreeView x:Name="Tree" ItemsSource="{Binding Roots}" Background="Transparent" BorderThickness="0"
@@ -379,7 +379,7 @@
                                         <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="このフォルダーを再生"
                                                 Command="{Binding DataContext.PlayFolderCommand, RelativeSource={RelativeSource AncestorType=TreeView}}" CommandParameter="{Binding}"
                                                 Visibility="{Binding CanPlayFolder, Converter={StaticResource BoolToVisibility}}" />
-                                        <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                        <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding Detail}" FontSize="13" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
                                         <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip="{Binding Name}">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">

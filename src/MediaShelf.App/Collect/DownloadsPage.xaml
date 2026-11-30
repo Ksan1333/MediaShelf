@@ -117,7 +117,7 @@
                                        VerticalAlignment="Center" Click="OnCancelCollect" ToolTip="作品を集めるのを中止する"/>
                             <StackPanel VerticalAlignment="Center">
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="12" Margin="8,0,0,0"
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="13" Margin="8,0,0,0"
                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                     <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
@@ -251,7 +251,7 @@
                                             </Border>
                                             <Border/>
                                         </DockPanel>
-                                        <TextBlock Text="{Binding NoteText}" ToolTip="{Binding StateText}" FontSize="12" Margin="0,6,0,0" LineHeight="18"
+                                        <TextBlock Text="{Binding NoteText}" ToolTip="{Binding StateText}" FontSize="13" Margin="0,6,0,0" LineHeight="18"
                                                    TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">

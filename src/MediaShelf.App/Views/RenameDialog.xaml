@@ -27,13 +27,13 @@
                 <ItemsControl x:Name="PreviewList">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding}" FontSize="12" Margin="0,2" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="{Binding}" FontSize="13" Margin="0,2" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
         </Border>
-        <TextBlock Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+        <TextBlock Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                    Text="同じ名前のファイルがあるときは上書きしません。付属ファイル（字幕・JSON・表紙）も合わせて名前を変えます。" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button Style="{StaticResource GhostButton}" Content="キャンセル" IsCancel="True" MinWidth="96" />
