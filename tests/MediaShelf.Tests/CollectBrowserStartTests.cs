@@ -111,12 +111,40 @@ public sealed class CollectBrowserStartTests : IDisposable
         }
     });
 
+    /// <summary>
+    /// 2026-12-01 ユーザー「youtube-dl を更新するとクラッシュする気がする」: 2.23.0 の「yt-dlp を更新」は進み具合を裏のスレッドから下の帯に出し、
+    /// 画面のスレッドでない所から変えてアプリが落ちた。下の帯は、裏から呼ばれても画面のスレッドで変える。
+    /// </summary>
+    [Fact]
+    public void Status_FromABackgroundThread_IsShownWithoutCrashing() => UiThread.Run(async () =>
+    {
+        var collect = Open(shown: false);
+        try
+        {
+            // アプリの ShellView と同じく、知らせを受けたら画面のスレッドのものに触る（違うスレッドなら投げる）
+            var wrongThread = false;
+            collect.Shell.PropertyChanged += (_, _) => { if (!collect.View.Dispatcher.CheckAccess()) wrongThread = true; };
+            var setStatus = typeof(CollectView).GetMethod("SetStatus", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            await Task.Run(() => setStatus.Invoke(collect.View, ["yt-dlp：架空の進み具合"])); // 前はここで「別のスレッドに所有されている」
+            for (var i = 0; i < 50 && collect.Shell.StatusText != "yt-dlp：架空の進み具合"; i++)
+                await Task.Delay(20);
+            Assert.Equal("yt-dlp：架空の進み具合", collect.Shell.StatusText);
+            Assert.False(wrongThread, "下の帯を画面のスレッドでない所から変えた");
+        }
+        finally
+        {
+            await CloseAsync(collect);
+        }
+    });
+
     /// <summary>「URL から保存」の画面の印（Started・Opened で使う）。</summary>
     private const string Url = "url";
 
     private sealed class Collect
     {
         public required CollectView View { get; init; }
+
+        public required ShellViewModel Shell { get; init; }
 
         /// <summary>集めるの画面を置いたところ（アプリでは CollectHost）。</summary>
         public required Grid Host { get; init; }
@@ -167,7 +195,7 @@ public sealed class CollectBrowserStartTests : IDisposable
         var root = new Grid { Width = 1000, Height = 700 };
         root.Children.Add(host);
         var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = 1000, Height = 700, WindowStyle = Invisible }) { RootVisual = root };
-        var collect = new Collect { View = view, Host = host, Window = window, Browsers = browsers };
+        var collect = new Collect { View = view, Shell = shell, Host = host, Window = window, Browsers = browsers };
         foreach (var (page, browser) in browsers)
         {
             // 起動したら、ページの移動を記録して止める（外のサイトにはつながない）

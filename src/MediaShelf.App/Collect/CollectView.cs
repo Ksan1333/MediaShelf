@@ -450,7 +450,12 @@ public sealed class CollectView : UserControl
         catch (Exception ex) { SetStatus("「URL から保存」の画面を開けません：" + ex.Message); }
     }
 
-    void SetStatus(string text) => shell.StatusText = text;
+    /// <summary>下の帯の文。裏のスレッドから呼ばれても画面のスレッドで変える（2026-12-01。裏から変えるとアプリが落ちる）。</summary>
+    void SetStatus(string text)
+    {
+        if (Dispatcher.CheckAccess()) shell.StatusText = text;
+        else Dispatcher.BeginInvoke(() => shell.StatusText = text);
+    }
 
     // ───────────── アーティストの画面とのやりとり ─────────────
 

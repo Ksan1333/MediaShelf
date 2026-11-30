@@ -245,7 +245,9 @@ public partial class PlaylistPanel : UserControl
         try
         {
             var before = await Task.Run(() => ToolInstaller.YtDlpVersion(YtDlpExe()));
-            var path = await Task.Run(() => ToolInstaller.InstallYtDlpAsync(dataFolder, new Progress<string>(status), CancellationToken.None));
+            // Progress は作ったスレッドの文脈に知らせを返すので、画面のスレッドで作る（2.23.0 は Task.Run の中で作り、裏のスレッドから表示を変えて落ちていた）
+            var progress = new Progress<string>(status);
+            var path = await Task.Run(() => ToolInstaller.InstallYtDlpAsync(dataFolder, progress, CancellationToken.None));
             store.SetSetting(SettingKeys.YtDlpPath, path);
             var after = await Task.Run(() => ToolInstaller.YtDlpVersion(path));
             var text = before is not null && before == after
