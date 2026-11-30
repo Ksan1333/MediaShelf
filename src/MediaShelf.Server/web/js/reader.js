@@ -369,8 +369,8 @@ class Reader {
   layoutSheet() {
     const el = this.sheet(`<div class="top" style="min-height:40px"><h1 style="font-size:17px">表示</h1><button class="icon-btn" data-act="x" aria-label="閉じる">${icon.close()}</button></div>
       <div class="list">
-        <button class="item" style="width:100%" data-dir="rtl"><span class="grow">右とじ（左をタップで次へ）</span>${this.rtl ? '<span style="color:var(--accent-text)">選択中</span>' : ''}</button>
-        <button class="item" style="width:100%" data-dir="ltr"><span class="grow">左とじ（右をタップで次へ）</span>${!this.rtl ? '<span style="color:var(--accent-text)">選択中</span>' : ''}</button>
+        <button class="item" style="width:100%" data-dir="rtl"><span class="grow">右とじ（左をタップで次へ）</span>${this.rtl ? '<span class="on">選択中</span>' : ''}</button>
+        <button class="item" style="width:100%" data-dir="ltr"><span class="grow">左とじ（右をタップで次へ）</span>${!this.rtl ? '<span class="on">選択中</span>' : ''}</button>
         <button class="item" style="width:100%" data-spread><span class="grow">横向きのとき見開き</span><span class="val">${settings.spread ? 'オン' : 'オフ'}</span></button>
       </div>`);
     el.querySelector('[data-act="x"]').addEventListener('click', () => this.closeSheet());

@@ -20,7 +20,7 @@ PC の MediaShelf の棚を、iPhone のブラウザー（ホーム画面に追�
 | ファイル | 中身 |
 | --- | --- |
 | `index.html`・`manifest.webmanifest`・`icon.svg`・`apple-touch-icon.png`・`icon-192.png`・`icon-512.png` | 入口とホーム画面のアプリの設定。アイコンは MediaShelf Pocket の `app_icon.xml` と同じ形・色 |
-| `app.css` | 色は MediaShelf Pocket の暗いテーマに合わせ、差し色はアイコンの紫（#9A5CF2）だけ。説明の文字は 13px 以上、押せる所は 44px 以上 |
+| `app.css` | 見た目は B「昼の本棚」（紙の地・墨の文字・表紙だけに影・紫は主ボタン・進み具合・今のタブ・前回の作品の枠だけ）。値は `mediashelf-go-design-system.md`、避けるものは `mediashelf-go-avoid-list.md` に従う。説明の文字は 13px 以上、押せる所は 44px 以上 |
 | `js/api.js` | API の呼び出し、この端末だけに覚える設定（localStorage）、回線の扱い（家・外出先・「今は Wi-Fi」）、続きからの送り方（3 秒まとめて。つながらなければためる） |
 | `js/main.js` | 画面の切り替え（`#/gallery` など）と、ギャラリー・シリーズ・作品・検索・転送・設定、下のメニュー |
 | `js/reader.js` | 漫画のビューア |

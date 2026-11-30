@@ -273,7 +273,7 @@ async function showSeries(id) {
     </div>
     <div class="actions">${next ? `<a class="btn primary block" href="#/read/${encodeURIComponent(next.id)}">${icon.book(20)}${esc(nextText)}</a>` : `<span class="btn block">${nextText}</span>`}</div>
     ${unsaved.length ? `<button class="btn block" data-act="save-unread" style="margin-bottom:8px">${icon.download(20)}未読の巻を端末に保存（${unsaved.length} 冊）</button>` : ''}
-    <div class="section-title">巻</div>
+    <h2 class="section-title">巻</h2>
     <div class="shelf">${s.volumes.map((v) => volumeHtml(v)).join('')}</div>`;
   root.querySelector('[data-act="save-unread"]')?.addEventListener('click', () => startSaving(unsaved));
 }
@@ -311,8 +311,8 @@ async function showWork(id) {
     </div>
     <div data-slot></div>
     ${w.series?.duplicate ? '<p class="note dup">この巻はシリーズの中で番号が重なっています（別の版か、同じものがもう 1 冊）。</p>' : ''}
-    ${(w.bookmarks ?? []).length ? `<div class="section-title">しおり</div><div class="list">${w.bookmarks.map((b) => `<a class="item" href="#/read/${encodeURIComponent(w.id)}?p=${b}">${icon.bookmarkOn(20)}<span class="grow">${b + 1} ページ</span>${icon.chevron(18)}</a>`).join('')}</div>` : ''}
-    ${w.next ? `<div class="section-title">次の巻</div><div class="list"><a class="item" href="#/work/${encodeURIComponent(w.next.id)}"><span class="grow">${esc(w.next.label)}</span>${icon.chevron(18)}</a></div>` : ''}`;
+    ${(w.bookmarks ?? []).length ? `<h2 class="section-title">しおり</h2><div class="list">${w.bookmarks.map((b) => `<a class="item" href="#/read/${encodeURIComponent(w.id)}?p=${b}">${icon.bookmarkOn(20)}<span class="grow">${b + 1} ページ</span>${icon.chevron(18)}</a>`).join('')}</div>` : ''}
+    ${w.next ? `<h2 class="section-title">次の巻</h2><div class="list"><a class="item" href="#/work/${encodeURIComponent(w.next.id)}"><span class="grow">${esc(w.next.label)}</span>${icon.chevron(18)}</a></div>` : ''}`;
   root.querySelector('[data-slot]').replaceWith(saveSlot(w));
 }
 
@@ -382,12 +382,12 @@ async function showTransfer(keepScroll = false) {
   const root = setScreen(`
     <div class="top"><h1>転送</h1></div>
     ${awayBanner()}
-    <div class="section-title">端末への保存</div>
+    <h2 class="section-title">端末への保存</h2>
     ${items.length ? `<div class="list">${items.map(row).join('')}</div>
       <div style="display:flex;gap:8px;margin-top:10px">${waiting ? '<button class="btn" data-act="resume">今すぐ始める</button>' : '<button class="btn" data-act="pause">止める</button>'}</div>
       ${waiting && net.place !== 'home' ? '<p class="note" style="margin:8px 4px 0">「今すぐ始める」は、モバイル通信でもデータを使って進めます。</p>' : ''}`
       : '<div class="list"><div class="item"><span class="grow">保存中の作品はありません</span></div></div>'}
-    <div class="section-title">保存済み</div>
+    <h2 class="section-title">保存済み</h2>
     <div class="list">
       <div class="item"><span class="grow">${list.length} 冊</span><span class="val">${fmtSize(saved.total())} / 上限 ${prefs.limitGb} GB</span></div>
       <div class="item"><span class="grow">この端末の空き</span><span class="val" data-k="free">調べています…</span></div>
@@ -396,7 +396,7 @@ async function showTransfer(keepScroll = false) {
     ${list.length ? `<div class="list" style="margin-top:10px">${list.map((m) => `<div class="item"><span class="grow ellipsis">${esc(m.series ? `${m.series.title} ${m.series.label}` : m.title)}</span><span class="val">${fmtSize(m.size)}</span>
       <button class="icon-btn small" data-del="${esc(m.id)}" aria-label="端末から消す">${icon.trash(18)}</button></div>`).join('')}</div>` : ''}
     ${offlineSupported ? '' : '<p class="note" style="margin:10px 4px 0">このアドレスでは保存が使えません。iPhone では https://…ts.net のアドレスで開き、ホーム画面に追加してから使ってください。</p>'}
-    <div class="section-title">PC のフォルダー</div>
+    <h2 class="section-title">PC のフォルダー</h2>
     <div class="list"><div class="item"><span class="grow">PC のフォルダーをたどる・スマホに保存・PC へ送る</span><span class="val">準備中</span></div></div>
     <p class="note" style="margin:8px 4px 0">MediaRelay の転送（撮影日時を変えずにやり取り）を MediaShelf に移したあと、ここに入ります。それまでは MediaRelay を使ってください。</p>`, keepScroll);
   bindBanner(root);
@@ -424,25 +424,25 @@ async function showSettings() {
   const toggle = (attr, label, on) => `<button class="item" style="width:100%" ${attr} role="switch" aria-checked="${on}"><span class="grow">${label}</span><span class="val">${on ? 'オン' : 'オフ'}</span></button>`;
   const root = setScreen(`
     <div class="top"><h1>設定</h1></div>
-    <div class="section-title">つないでいる PC</div>
+    <h2 class="section-title">つないでいる PC</h2>
     <div class="list">
       <div class="item"><span class="grow">PC</span><span class="val" data-k="pc">確かめています…</span></div>
       <div class="item"><span class="grow">今いる場所</span><span class="val">${!net.online ? 'つながっていない' : net.place === 'home' ? '家' : '外出先'}</span></div>
-      <button class="item" style="width:100%" data-act="logout"><span class="grow" style="color:#FF8A96">接続を解除</span></button>
+      <button class="item" style="width:100%" data-act="logout"><span class="grow danger">接続を解除</span></button>
     </div>
-    <div class="section-title">外出先の扱い</div>
+    <h2 class="section-title">外出先の扱い</h2>
     <div class="list">
       ${choice('data-away', 'saved', '保存済みだけ読む（モバイル通信を使わない）', settings.away === 'saved')}
       ${choice('data-away', 'free', '制限しない（外でも PC の棚を小さくして読む）', settings.away === 'free')}
     </div>
     <p class="note" style="margin:8px 4px 0">外の Wi-Fi にいるときは、ギャラリーの上の「今は Wi-Fi」でその場だけ PC の棚を読めます。</p>
-    <div class="section-title">端末への保存</div>
+    <h2 class="section-title">端末への保存</h2>
     <div class="list">
       ${toggle('data-autonext', '保存した巻を家で読んだら、次の巻も保存する', prefs.autoNext)}
       ${toggle('data-dropfin', '読了したら端末から消す', prefs.dropFinished)}
       <div class="item"><span class="grow">保存の上限</span><span class="seg" role="group" aria-label="保存の上限">${[2, 5, 10, 20].map((g) => `<button data-limit="${g}" aria-pressed="${prefs.limitGb === g}">${g} GB</button>`).join('')}</span></div>
     </div>
-    <div class="section-title">読み方の既定</div>
+    <h2 class="section-title">読み方の既定</h2>
     <div class="list">
       ${choice('data-dir', 'rtl', '右とじ（日本の漫画）', settings.direction === 'rtl')}
       ${choice('data-dir', 'ltr', '左とじ', settings.direction === 'ltr')}
