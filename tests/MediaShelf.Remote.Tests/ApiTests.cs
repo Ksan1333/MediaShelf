@@ -275,6 +275,19 @@ internal static class ApiTests
         var again = (await e.Get(dev, $"/api/list?root={root}&path={Env.Enc("旅行")}")).Json();
         Check.Eq((long?)again["entries"]![0]!["taken"], (long?)photo["taken"], "2 回目はキャッシュから");
 
+        // 選んだフォルダーとその下の動画（2026-12-01。Pocket の「動画」の「PC」）
+        Directory.CreateDirectory(e.Root.Combine("旅行", "海"));
+        File.WriteAllBytes(e.Root.Combine("旅行", "海", "波.mp4"), Samples.Mp4WithCreated(1_714_521_600));
+        var vids = (await e.Get(dev, $"/api/videos?f={root}:")).Json();
+        Check.Seq(((JsonArray)vids["items"]!).Select(v => ((string)v!["dir"]!, (string)v["name"]!)), [("", "clip.mp4"), ("旅行/海", "波.mp4")]);
+        Check.Eq((long?)vids["items"]![1]!["taken"], 1_714_521_600_000L);
+        var only = (await e.Get(dev, $"/api/videos?f={root}:{Env.Enc("旅行")}&f={root}:{Env.Enc("旅行/海")}")).Json();
+        Check.Eq(((JsonArray)only["items"]!).Count, 1, "重なったフォルダーの動画は 1 回だけ");
+        Check.Eq((await e.Get(dev, "/api/videos")).Status, HttpStatusCode.BadRequest);
+        Check.Eq((await e.Get(dev, $"/api/videos?f={root}:{Env.Enc("..")}")).Status, HttpStatusCode.BadRequest);
+        File.Delete(e.Root.Combine("旅行", "海", "波.mp4"));
+        Directory.Delete(e.Root.Combine("旅行", "海"));
+
         foreach (var bad in new[] { "..", "../x", "旅行/..", "C:", "a\\b", ".mediashelf-uploads" })
             Check.Eq((await e.Get(dev, $"/api/list?root={root}&path={Env.Enc(bad)}")).Status, HttpStatusCode.BadRequest, bad);
         Check.Eq((await e.Get(dev, $"/api/list?root={root}&path=nothing")).Status, HttpStatusCode.NotFound);

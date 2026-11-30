@@ -22,6 +22,7 @@ internal static class Endpoints
         // 閲覧
         Get("/api/roots", ctx => BrowseApi.Roots(st, ctx));
         Get("/api/list", ctx => BrowseApi.List(st, ctx));
+        Get("/api/videos", ctx => BrowseApi.Videos(st, ctx));
         Get("/api/thumb", ctx => TransferApi.Thumb(st, ctx));
         Get("/api/preview", ctx => TransferApi.Preview(st, ctx));
         Get("/api/file", ctx => TransferApi.File(st, ctx));

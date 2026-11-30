@@ -190,10 +190,15 @@ public sealed class ShelfService(IShelf shelf)
 
     /// <summary>作品の一覧。group=series（既定）ならシリーズを 1 件にまとめる。sort：recent・added・author・title。filter：all・unread・reading・finished。</summary>
     public JsonObject List(string? q, string? sort, string? group, string? filter, int offset, int limit, string? folder = null)
+        => List(q, sort, group, filter, offset, limit, string.IsNullOrEmpty(folder) ? [] : [folder]);
+
+    /// <summary>[List] の、いくつかのフォルダーで絞る形（2026-12-01 ユーザー「本は複数追加したい」）。どれかのフォルダーの下にあれば出す。空なら絞らない。</summary>
+    public JsonObject List(string? q, string? sort, string? group, string? filter, int offset, int limit, IReadOnlyCollection<string> folders)
     {
         var c = Current();
         // フォルダーで絞るとき（2026-11-30）：シリーズは、巻のどれかがそのフォルダーにあれば出す
-        bool Inside(ShelfWork w) => string.IsNullOrEmpty(folder) || InFolder(w, folder);
+        var picked = folders.Where(f => !string.IsNullOrEmpty(f)).ToList();
+        bool Inside(ShelfWork w) => picked.Count == 0 || picked.Any(f => InFolder(w, f));
         var progress = shelf.AllProgress();
         var key = (q ?? "").Trim().ToLowerInvariant();
         bool Hit(params IEnumerable<string?>[] xs) => key.Length == 0 || xs.SelectMany(x => x).Any(x => x is not null && x.ToLowerInvariant().Contains(key));

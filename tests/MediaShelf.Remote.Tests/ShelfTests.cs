@@ -247,7 +247,8 @@ internal static class ShelfFolderTests
         Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, @"r1/作者^灯台工房")), ["星図の測量士", "灯台の記録"]); // 下のフォルダーも入る。巻はシリーズにまとまる
         Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, @"r1/作者^灯台工房\星図の測量士")), ["星図の測量士"]);
         Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, "r2/")), ["海辺の自販機"]);
-        Check.Eq(Titles(svc.List(null, "title", null, null, 0, 100, null)).Count, 4, "絞らなければ全部（シリーズ 1・1 冊 3）");
+        Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, [@"r1/作者^灯台工房\星図の測量士", "r2/"])), ["星図の測量士", "海辺の自販機"]); // いくつかのフォルダー（2026-12-01）
+        Check.Eq(Titles(svc.List(null, "title", null, null, 0, 100, (string?)null)).Count, 4, "絞らなければ全部（シリーズ 1・1 冊 3）");
         Check.Eq(Titles(svc.List(null, "title", null, null, 0, 100, @"R1/作者^灯台工房\星図の測量士")).Count, 1, "大文字小文字を問わない");
     }
 }

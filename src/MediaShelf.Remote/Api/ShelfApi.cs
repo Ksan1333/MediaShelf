@@ -53,7 +53,7 @@ internal static class ShelfApi
         var q = ctx.Request.Query;
         var offset = int.TryParse(q["cursor"], out var o) ? Math.Max(0, o) : 0;
         var limit = int.TryParse(q["limit"], out var l) ? Math.Clamp(l, 1, 1000) : 200;
-        var body = s.List(q["q"], q["sort"], q["group"], q["filter"], offset, limit, q["folder"]).ToJsonString();
+        var body = s.List(q["q"], q["sort"], q["group"], q["filter"], offset, limit, q["folder"].Where(f => !string.IsNullOrEmpty(f)).Select(f => f!).ToList()).ToJsonString();
         var bytes = Encoding.UTF8.GetBytes(body);
         var etag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(bytes))[..24]}\"";
         const string Cache = "private, no-cache";
