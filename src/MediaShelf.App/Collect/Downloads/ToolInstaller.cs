@@ -28,6 +28,21 @@ public static class ToolInstaller
 
     public static string ToolsFolder(string dataFolder) => Path.Combine(dataFolder, "tools");
 
+    /// <summary>yt-dlp の版（yt-dlp --version）。動かせなければ null。</summary>
+    public static string? YtDlpVersion(string? exe)
+    {
+        if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return null;
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "--version")
+            { RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true })!;
+            var text = p.StandardOutput.ReadToEnd().Trim();
+            if (!p.WaitForExit(15000)) return null;
+            return text.Length > 0 ? text : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     /// <summary>yt-dlp.exe を取得して、置いた場所を返す。</summary>
     public static async Task<string> InstallYtDlpAsync(string dataFolder, IProgress<string> progress, CancellationToken ct)
     {
@@ -40,7 +55,13 @@ public static class ToolInstaller
         await DownloadAsync(YtDlpUrl, temp, "yt-dlp", progress, ct);
         Verify(temp, expected);
         var target = Path.Combine(folder, "yt-dlp.exe");
-        File.Move(temp, target, overwrite: true);
+        try { File.Move(temp, target, overwrite: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 保存中の yt-dlp.exe は置き換えられない（2026-12-01）
+            try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw new InvalidOperationException("yt-dlp を使って保存している最中のため、置き換えられませんでした。保存が終わってから、もう一度押してください。", ex);
+        }
         return target;
     }
 

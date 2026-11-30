@@ -78,7 +78,8 @@ public static partial class YtDlpErrors
         if (Has("ffmpeg") || Has("ffprobe"))
             return Retry("ffmpeg が見つからないか、処理に失敗しました。「設定」の「自動で入手・更新」を試してください（" + text + "）");
         if (Has("Requested format is not available"))
-            return Retry("保存できる画質が見つかりませんでした（YouTube の制限中か、JavaScript ランタイムの Node.js / Deno が見つからない可能性があります）");
+            // 2026-12-01: yt-dlp が古くて YouTube の暗号を解けないとき（Node.js はあっても）がいちばん多かったので、まず更新を勧める
+            return Retry("保存できる画質が見つかりませんでした。yt-dlp が古いと起きるので、YouTube の画面の「yt-dlp を更新」で最新にしてから「再開」してください（それでも出るときは、YouTube の制限中か、Node.js が入っていない可能性があります）");
 
         // ── 上の具体的な理由に当たらない「見られません」
         if (Has("Video unavailable") || Has("This video is not available") || Has("video is unavailable"))

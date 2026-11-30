@@ -1165,6 +1165,7 @@ v0.4.0 までは `%LOCALAPPDATA%\MediaShelf\` に置いていたため、イン�
 
 ### 6.25 集める（v2.0.0。MediaPick の統合の段階1〜3）
 
+- **次の版（Unreleased。YouTube の yt-dlp の更新）:** YouTube の画面（`Collect/PlaylistPanel`）の見出しの右の「yt-dlp を更新」は、「設定」の「自動で入手・更新」と同じ `ToolInstaller.InstallYtDlpAsync`（配布元の最新・SHA-256 で照合）で yt-dlp だけを置き換え、場所を設定に書き、前と後の版（`yt-dlp --version`）を上の帯に出す。保存中で yt-dlp.exe を置き換えられないときは、落としたファイルを消して「保存が終わってから」と出す。「Requested format is not available」の説明は、yt-dlp が古いと起きること（YouTube の暗号を解く処理が新しい YouTube に合わない）を先に書き、このボタンで更新して「再開」するよう案内する（2026-12-01 ユーザーの報告を調べた結果。Node.js は見つかっていた）。
 - **v2.7.0（YouTube）:**
   - **再ダウンロード:** 保存済みの動画の URL を「追加」すると「保存済みです。もう一度ダウンロードしますか？」と聞く。一覧の保存済みの動画（完了の記録か archive.txt にある）には ↻ を出す。再ダウンロードは yt-dlp に `--download-archive` を渡さず作業フォルダ（`.mediadesk-tmp\動画ID`）に保存し、できあがってから前に保存したフォルダ（`asset.path` から引く。なければ再生リスト名のフォルダ）の同じ名前のファイルをごみ箱へ移して置き換える。途中で失敗しても前のファイルは残る。ダウンロード一覧のラベルは「YouTube・再DL」。
   - **音声だけ保存:** YouTube 画面のチェックがオンの間は、その画面から保存する動画を `-f ba/b`（日本語の吹き替えも保存するときは `ba[language^=ja][format_note!*=original],ba/b`）で選び、ffmpeg があれば `-x --audio-format best` で変換せずに取り出す（ふつうは Opus 約 100〜160kbps の .opus。Premium の cookie なら 256kbps があればそれ）。サムネイルは埋め込む。ラベルは「YouTube・音声」。

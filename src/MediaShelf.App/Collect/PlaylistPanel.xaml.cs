@@ -238,6 +238,34 @@ public partial class PlaylistPanel : UserControl
 
     string? YtDlpExe() => store.GetSetting(SettingKeys.YtDlpPath) is { } exe && File.Exists(exe) ? exe : null;
 
+    /// <summary>「yt-dlp を更新」：配布元の最新を入手して置き換え、場所を設定する（2026-12-01）。</summary>
+    async void OnUpdateYtDlp(object sender, RoutedEventArgs e)
+    {
+        UpdateYtDlpButton.IsEnabled = false;
+        try
+        {
+            var before = await Task.Run(() => ToolInstaller.YtDlpVersion(YtDlpExe()));
+            var path = await Task.Run(() => ToolInstaller.InstallYtDlpAsync(dataFolder, new Progress<string>(status), CancellationToken.None));
+            store.SetSetting(SettingKeys.YtDlpPath, path);
+            var after = await Task.Run(() => ToolInstaller.YtDlpVersion(path));
+            var text = before is not null && before == after
+                ? $"yt-dlp はすでに最新です（{after}）。"
+                : $"yt-dlp を最新にしました（{before ?? "なし"} → {after ?? "?"}）。失敗した動画は「ダウンロード」の「再開」で保存し直せます。";
+            Show(InfoBarSeverity.Success, "yt-dlp を更新", text);
+            status(text);
+            ShowMethod();
+        }
+        catch (Exception ex)
+        {
+            Show(InfoBarSeverity.Error, "yt-dlp を更新できませんでした", ex.Message);
+            status("yt-dlp を更新できませんでした：" + ex.Message);
+        }
+        finally
+        {
+            UpdateYtDlpButton.IsEnabled = true;
+        }
+    }
+
     void ShowMethod()
     {
         var b = ChooseBackend();
