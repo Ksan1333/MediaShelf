@@ -6,6 +6,7 @@
 
 ### Added
 
+- スマホから見るためのサーバーの中身 `MediaShelf.Remote`（net10.0）を足した（2026-11-30 ユーザー「続きやってほしいできるとこまで」。`docs/design/mediashelf-remote.md`）。MediaRelay の PC 側（Rust）のサーバー・ペアリング・公開フォルダー・受信・撮影日時（JPEG・HEIC・PNG・WebP・TIFF・MP4）・サムネイル・動画の低画質版・ZIP を C# に移し、棚の API（`/api/shelf/...`）・巻をシリーズにまとめる判定・端末の時計のずれを直す続きから・Tailscale の経路で家か外出先かを決める仕組みを足した。NuGet のパッケージは使わない（SQLite は e_sqlite3・winsqlite3 を直接呼ぶ）。テストは `tests/MediaShelf.Remote.Tests`（57 本。`dotnet test` に入らないので README の手順で回す）。窓なしの exe（MediaShelf.Server）と library.db を読む部分はまだ
 - MediaShelf Go の転送のタブに、PC のフォルダーを入れた（MediaRelay の Web の画面を移した。2026-11-30 ユーザー「続きを頼む」）。公開フォルダーをたどる、写真・動画を見る、写真アプリやファイルに保存する（撮影日時などは変わらない）、選んで ZIP、スマホから PC へ送る（SHA-256 で同じファイルを確かめ、途切れたら続きから）、フォルダーを作る。外出先では開く前に確かめ、サムネイルと写真を小さくし、動画は低画質か元の画質かを選ぶ。API は MediaRelay のまま（`/api/roots` など）。仮のサーバーに架空のフォルダー（`tools/go-mock/files.mjs`）を足した
 - MediaShelf Go の見た目を、AgentRules の knowhow/design.md の進め方で作り直した（2026-11-30 ユーザー「デザインはagentrulesのを参考にして」、3 案から B「昼の本棚」を選んだ）。紙の地と墨の文字、表紙だけに影、紫は 1 画面に 1 つの主ボタン・進み具合・今のタブ・前回の作品の枠だけ。ビューアも明るい地にした。基準は `docs/design/mediashelf-go-design-system.md`、避けるものは `docs/design/mediashelf-go-avoid-list.md`
 - MediaShelf Go に、ペアリングの画面・接続の解除と、オフライン保存（作品・シリーズの未読の巻を端末に保存し、電波のない所でも読む。Service Worker と Cache Storage）を足した（2026-11-30 ユーザー「続きやって」）。外出先で保存するときは使う量を出して確かめ、「Wi-Fi になったら保存」も選べる。転送のタブに保存の進み具合・保存済みの量・消す、設定に保存の上限・次の巻を先に保存・読了したら消す

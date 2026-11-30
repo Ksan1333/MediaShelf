@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    MediaShelf.Remote のテスト。NuGet なしで回せるように、xUnit ではなく小さな仕組み（Harness.cs）で書いた
+    （クラウドの作業環境は NuGet に届かないため。2026-11-30）。
+    回し方は README の「スマホから見る（MediaShelf.Remote）のテスト」（失敗があれば終了コード 1）
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>false</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MediaShelf.Remote\MediaShelf.Remote.csproj" />
+  </ItemGroup>
+
+</Project>

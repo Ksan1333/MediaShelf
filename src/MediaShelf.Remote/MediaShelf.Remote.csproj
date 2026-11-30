@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    スマホから見る（MediaShelf Go・MediaShelf Pocket）の中身：HTTP の API・ペアリング・公開フォルダー・受信・日時・サムネイル。
+    設計書「MediaShelf × MediaRelay 統合」3.1。MediaRelay の pc/core（Rust）を移した。
+    Windows に依存しない（テストを Linux でも回せる）。NuGet のパッケージは使わず、.NET と ASP.NET Core（Kestrel）だけで作る。
+    SQLite は OS か MediaShelf に入っているもの（e_sqlite3・winsqlite3・libsqlite3）を直接呼ぶ（Data/NativeSqlite.cs）。
+    窓・トレイ・起動は MediaShelf.Server（net10.0-windows）が持つ。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>MediaShelf.Remote</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <InternalsVisibleTo Include="MediaShelf.Remote.Tests" />
+  </ItemGroup>
+
+  <!-- MediaShelf Go の画面（ビルドの手順なし）を埋め込んで配る -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\MediaShelf.Server\web\**\*" Exclude="..\MediaShelf.Server\web\**\*.md" LogicalName="web/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

@@ -117,7 +117,8 @@ export const progress = {
     clearTimeout(timer);
     for (const [id, v] of [...pending]) {
       try {
-        await api.saveProgress(id, { page: v.page, finished: v.finished, clientTime: v.updatedAt });
+        // sentAt：PC が端末の時計のずれを直すため（読んだ時刻と送った時刻の差を PC の今から引く。設計書 4.2）
+        await api.saveProgress(id, { page: v.page, finished: v.finished, clientTime: v.updatedAt, sentAt: new Date().toISOString() });
         pending.delete(id);
       } catch { break; }
     }

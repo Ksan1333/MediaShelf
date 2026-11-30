@@ -1,0 +1,282 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace MediaShelf.Remote.Shelf;
+
+/// <summary>
+/// 棚の見せ方（設計書 4.2・5 章）：シリーズにまとめた一覧・並べ替え・絞り込み・作品とシリーズの JSON・続きの巻・続きからのそろえ方。
+/// 答えの形は MediaShelf Go と Pocket が読む形（tools/go-mock/server.mjs と同じ）。
+/// </summary>
+public sealed class ShelfService(IShelf shelf)
+{
+    private sealed record Catalog(string Key, IReadOnlyList<ShelfWork> Works, IReadOnlyList<SeriesGroup> Series, IReadOnlyList<ShelfWork> Singles,
+        Dictionary<string, ShelfWork> ById, Dictionary<string, (SeriesGroup Series, int Index)> VolumeOf, Dictionary<string, SeriesGroup> SeriesById);
+
+    private readonly Lock _lock = new();
+    private Catalog? _catalog;
+
+    public IShelf Shelf => shelf;
+
+    private Catalog Current()
+    {
+        var overrides = shelf.SeriesOverrides();
+        var key = shelf.Revision + "|" + string.Join(";", overrides.Select(o => $"{o.WorkId},{o.SeriesId},{o.SeriesTitle},{o.Volume},{o.Excluded}"));
+        lock (_lock)
+        {
+            if (_catalog is { } c && c.Key == key) return c;
+            var works = shelf.Works();
+            var (series, singles) = SeriesGrouper.Group(works, overrides);
+            var volumeOf = new Dictionary<string, (SeriesGroup, int)>();
+            foreach (var s in series)
+                for (var i = 0; i < s.Volumes.Count; i++) volumeOf[s.Volumes[i].Work.Id] = (s, i);
+            _catalog = new Catalog(key, works, series, singles, works.ToDictionary(w => w.Id), volumeOf, series.ToDictionary(s => s.Id));
+            return _catalog;
+        }
+    }
+
+    public string Revision => Current().Key;
+
+    public ShelfWork? Work(string id) => Current().ById.GetValueOrDefault(id);
+
+    private static string Iso(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string State(ShelfProgress? p) => p is null ? "unread" : p.Finished ? "finished" : "reading";
+
+    private static double Pct(ShelfWork w, ShelfProgress? p) => p is null ? 0 : p.Finished ? 1 : Math.Min(1, (p.Page + 1) / (double)Math.Max(1, w.Pages));
+
+    private static string Cover(string id) => $"/api/shelf/works/{Uri.EscapeDataString(id)}/thumb";
+
+    private static JsonArray Strings(IEnumerable<string> xs) => new([.. xs.Select(x => (JsonNode?)x)]);
+
+    public static JsonObject? ProgressJson(ShelfProgress? p)
+        => p is null ? null : new JsonObject { ["page"] = p.Page, ["finished"] = p.Finished, ["updatedAt"] = Iso(p.UpdatedAt) };
+
+    private JsonObject WorkJson(Catalog c, ShelfWork w, IReadOnlyDictionary<string, ShelfProgress> progress)
+    {
+        var p = progress.GetValueOrDefault(w.Id);
+        JsonObject? series = null;
+        if (c.VolumeOf.TryGetValue(w.Id, out var v))
+        {
+            var vol = v.Series.Volumes[v.Index];
+            series = new JsonObject { ["id"] = v.Series.Id, ["title"] = v.Series.Title, ["label"] = vol.Label, ["volume"] = vol.Number, ["duplicate"] = vol.Duplicate };
+        }
+        return new JsonObject
+        {
+            ["type"] = "work",
+            ["id"] = w.Id,
+            ["title"] = w.Title,
+            ["author"] = w.Author,
+            ["tags"] = Strings(w.Tags),
+            ["pages"] = w.Pages,
+            ["rtl"] = w.Rtl,
+            ["cover"] = Cover(w.Id),
+            ["state"] = State(p),
+            ["percent"] = (int)Math.Round(Pct(w, p) * 100),
+            ["progress"] = p is null ? null : ProgressJson(p),
+            ["series"] = series,
+            ["addedAt"] = Iso(w.AddedAt),
+            ["lastOpenedAt"] = p is null ? null : Iso(p.UpdatedAt),
+        };
+    }
+
+    /// <summary>続きの巻：読みかけの巻、なければ読了の次の巻、全部読了なら null。重複の巻は飛ばす。</summary>
+    private static ShelfWork? NextVolume(SeriesGroup s, IReadOnlyDictionary<string, ShelfProgress> progress)
+    {
+        var vols = s.Volumes.Where(v => !v.Duplicate).Select(v => v.Work).ToList();
+        var reading = vols.Where(w => State(progress.GetValueOrDefault(w.Id)) == "reading").MaxBy(w => progress[w.Id].UpdatedAt);
+        if (reading is not null) return reading;
+        var lastDone = -1;
+        for (var i = 0; i < vols.Count; i++) if (State(progress.GetValueOrDefault(vols[i].Id)) == "finished") lastDone = i;
+        return lastDone + 1 < vols.Count ? vols[lastDone + 1] : null;
+    }
+
+    private JsonObject SeriesJson(Catalog c, SeriesGroup s, IReadOnlyDictionary<string, ShelfProgress> progress, bool full)
+    {
+        var real = s.Volumes.Where(v => !v.Duplicate).ToList();
+        var opened = s.Volumes.Select(v => progress.GetValueOrDefault(v.Work.Id)).Where(p => p is not null).Select(p => p!.UpdatedAt).ToList();
+        var done = real.Count(v => State(progress.GetValueOrDefault(v.Work.Id)) == "finished");
+        var next = NextVolume(s, progress);
+        var o = new JsonObject
+        {
+            ["type"] = "series",
+            ["id"] = s.Id,
+            ["title"] = s.Title,
+            ["author"] = s.Author,
+            ["count"] = real.Count,
+            ["finishedCount"] = done,
+            ["cover"] = Cover((next ?? s.Volumes[0].Work).Id),
+            ["state"] = done == real.Count ? "finished" : opened.Count > 0 ? "reading" : "unread",
+            ["percent"] = real.Count == 0 ? 0 : (int)Math.Round(done * 100.0 / real.Count),
+            ["lastOpenedAt"] = opened.Count > 0 ? Iso(opened.Max()) : null,
+            ["addedAt"] = Iso(s.Volumes.Max(v => v.Work.AddedAt)),
+            ["tags"] = Strings(s.Volumes.SelectMany(v => v.Work.Tags).Distinct()),
+            ["next"] = next is null ? null : new JsonObject { ["id"] = next.Id, ["label"] = s.Volumes.First(v => v.Work.Id == next.Id).Label },
+        };
+        if (full) o["volumes"] = new JsonArray([.. s.Volumes.Select(v => (JsonNode)WorkJson(c, v.Work, progress))]);
+        return o;
+    }
+
+    public JsonArray Media()
+        => [new JsonObject { ["id"] = "manga", ["name"] = "マンガ", ["icon"] = "book", ["count"] = Current().Works.Count }];
+
+    /// <summary>作品の一覧。group=series（既定）ならシリーズを 1 件にまとめる。sort：recent・added・author・title。filter：all・unread・reading・finished。</summary>
+    public JsonObject List(string? q, string? sort, string? group, string? filter, int offset, int limit)
+    {
+        var c = Current();
+        var progress = shelf.AllProgress();
+        var key = (q ?? "").Trim().ToLowerInvariant();
+        bool Hit(params IEnumerable<string?>[] xs) => key.Length == 0 || xs.SelectMany(x => x).Any(x => x is not null && x.ToLowerInvariant().Contains(key));
+        var items = new List<JsonObject>();
+        if (group != "none")
+        {
+            foreach (var s in c.Series)
+                if (Hit([s.Title, s.Author], s.Volumes.SelectMany(v => v.Work.Tags))) items.Add(SeriesJson(c, s, progress, false));
+            foreach (var w in c.Singles)
+                if (Hit([w.Title, w.Author], w.Tags)) items.Add(WorkJson(c, w, progress));
+        }
+        else
+        {
+            foreach (var w in c.Works)
+                if (Hit([w.Title, w.Author], w.Tags)) items.Add(WorkJson(c, w, progress));
+        }
+        if (filter is "unread" or "reading" or "finished") items = items.Where(i => (string?)i["state"] == filter).ToList();
+        static DateTimeOffset T(JsonNode? n) => n is null ? DateTimeOffset.MinValue : DateTimeOffset.Parse((string)n!, System.Globalization.CultureInfo.InvariantCulture);
+        var cmp = StringComparer.Create(new System.Globalization.CultureInfo("ja-JP"), false);
+        IEnumerable<JsonObject> sorted = sort switch
+        {
+            "added" => items.OrderByDescending(i => T(i["addedAt"])),
+            "author" => items.OrderBy(i => (string?)i["author"] ?? "", cmp).ThenBy(i => (string?)i["title"] ?? "", cmp),
+            "title" => items.OrderBy(i => (string?)i["title"] ?? "", cmp),
+            _ => items.OrderByDescending(i => T(i["lastOpenedAt"])).ThenByDescending(i => T(i["addedAt"])),
+        };
+        var all = sorted.ToList();
+        var page = all.Skip(offset).Take(limit).ToList();
+        return new JsonObject
+        {
+            ["items"] = new JsonArray([.. page.Select(x => (JsonNode)x)]),
+            ["total"] = all.Count,
+            ["next"] = offset + page.Count < all.Count ? (offset + page.Count).ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
+        };
+    }
+
+    /// <summary>最後に読んだ作品（どの端末でも）。</summary>
+    public JsonObject? Recent()
+    {
+        var c = Current();
+        var progress = shelf.AllProgress();
+        var last = progress.Where(kv => c.ById.ContainsKey(kv.Key)).OrderByDescending(kv => kv.Value.UpdatedAt).Select(kv => c.ById[kv.Key]).FirstOrDefault();
+        return last is null ? null : WorkJson(c, last, progress);
+    }
+
+    public JsonObject? Series(string id)
+    {
+        var c = Current();
+        return c.SeriesById.TryGetValue(id, out var s) ? SeriesJson(c, s, shelf.AllProgress(), full: true) : null;
+    }
+
+    /// <summary>作品の詳しい情報（しおり・同じシリーズの次の巻つき）。</summary>
+    public JsonObject? WorkDetail(string id)
+    {
+        var c = Current();
+        if (!c.ById.TryGetValue(id, out var w)) return null;
+        var o = WorkJson(c, w, shelf.AllProgress());
+        o["bookmarks"] = new JsonArray([.. shelf.Bookmarks(id).Order().Select(b => (JsonNode)b)]);
+        JsonObject? next = null;
+        if (c.VolumeOf.TryGetValue(id, out var v))
+        {
+            var vols = v.Series.Volumes.Where(x => !x.Duplicate).ToList();
+            var i = vols.FindIndex(x => x.Work.Id == id);
+            if (i >= 0 && i + 1 < vols.Count) next = new JsonObject { ["id"] = vols[i + 1].Work.Id, ["label"] = vols[i + 1].Label, ["cover"] = Cover(vols[i + 1].Work.Id) };
+        }
+        o["next"] = next;
+        return o;
+    }
+
+    public JsonObject Pages(ShelfWork w)
+        => new()
+        {
+            ["count"] = w.Pages,
+            ["rtl"] = w.Rtl,
+            ["names"] = Strings(shelf.PageNames(w.Id)),
+            ["single"] = new JsonArray([.. shelf.SinglePages(w.Id).Select(n => (JsonNode)n)]),
+        };
+
+    /// <summary>
+    /// オフライン保存の目録（設計書 4.4・8.1）。compact は長い辺 1,800 px・品質 80 に縮めたページ（大きさは見積もり）、
+    /// original は元のまま。
+    /// </summary>
+    public JsonObject Package(ShelfWork w, string profile)
+    {
+        var sizes = shelf.PageSizes(w.Id);
+        var compact = profile != "original";
+        var pages = new JsonArray();
+        long total = 0;
+        var esc = Uri.EscapeDataString(w.Id);
+        for (var n = 0; n < w.Pages; n++)
+        {
+            var orig = n < sizes.Count ? sizes[n] : 0;
+            var size = compact ? (orig > 0 ? Math.Min(orig, 450_000) : 350_000) : orig;
+            total += size;
+            pages.Add(new JsonObject { ["n"] = n, ["url"] = compact ? $"/api/shelf/works/{esc}/pages/{n}?w=1800&q=80" : $"/api/shelf/works/{esc}/pages/{n}", ["size"] = size });
+        }
+        return new JsonObject { ["id"] = w.Id, ["profile"] = compact ? "compact" : "original", ["version"] = w.Version, ["cover"] = Cover(w.Id), ["pages"] = pages, ["size"] = total };
+    }
+
+    /// <summary>
+    /// 続きからを保存する。端末の時計のずれを避けるため、端末が送った「読んだ時刻」と「送った時刻」の差を PC の今から引いた時刻にして、
+    /// 前に残っていたものより新しいときだけ書く（設計書 4.2）。戻り値は残った続きから。
+    /// </summary>
+    public ShelfProgress SaveProgress(ShelfWork w, int page, bool? finished, DateTimeOffset? clientTime, DateTimeOffset? sentAt, DateTimeOffset now)
+    {
+        page = Math.Clamp(page, 0, Math.Max(0, w.Pages - 1));
+        var at = clientTime is { } ct && sentAt is { } sa ? now - (sa - ct) : clientTime ?? now;
+        if (at > now) at = now;
+        var done = finished ?? (page >= w.Pages - 1);
+        var current = shelf.AllProgress().GetValueOrDefault(w.Id);
+        if (current is not null && current.UpdatedAt >= at) return current;
+        var p = new ShelfProgress(page, done, at);
+        shelf.SaveProgress(w.Id, p);
+        return p;
+    }
+
+    /// <summary>
+    /// シリーズの手直し：merge（選んだ巻を 1 つのシリーズにまとめる）・exclude（シリーズから外す）・include（外したのを戻す）・
+    /// volume（巻の番号を直す）・rename（シリーズの名前を変える）。
+    /// </summary>
+    public void Edit(string action, IReadOnlyList<string> workIds, string? title, double? volume)
+    {
+        var c = Current();
+        var ids = workIds.Where(c.ById.ContainsKey).ToList();
+        if (ids.Count == 0) throw new ArgumentException("作品を選んでください");
+        var existing = shelf.SeriesOverrides().GroupBy(o => o.WorkId).ToDictionary(g => g.Key, g => g.Last());
+        SeriesOverride Cur(string id) => existing.GetValueOrDefault(id) ?? new SeriesOverride(id, null, null, null, false);
+        switch (action)
+        {
+            case "merge":
+                var sid = "m" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("|", ids.Order()))))[..12];
+                var t = string.IsNullOrWhiteSpace(title) ? SeriesGrouper.Parse(c.ById[ids[0]].Title).BaseTitle : title.Trim();
+                foreach (var id in ids) shelf.SaveSeriesOverride(Cur(id) with { SeriesId = sid, SeriesTitle = t, Excluded = false });
+                break;
+            case "exclude":
+                foreach (var id in ids) shelf.SaveSeriesOverride(Cur(id) with { SeriesId = null, Excluded = true });
+                break;
+            case "include":
+                foreach (var id in ids) shelf.SaveSeriesOverride(Cur(id) with { Excluded = false });
+                break;
+            case "volume":
+                if (ids.Count != 1 || volume is null) throw new ArgumentException("巻を 1 つ選び、番号を入れてください");
+                shelf.SaveSeriesOverride(Cur(ids[0]) with { Volume = volume });
+                break;
+            case "rename":
+                if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("名前を入れてください");
+                // 自動でまとめたシリーズは、名前を変えると手で作ったシリーズになる（ID は今のまま）
+                if (c.VolumeOf.TryGetValue(ids[0], out var v))
+                    foreach (var vol in v.Series.Volumes) shelf.SaveSeriesOverride(Cur(vol.Work.Id) with { SeriesId = v.Series.Id, SeriesTitle = title.Trim(), Excluded = false });
+                else throw new ArgumentException("シリーズの巻を選んでください");
+                break;
+            default:
+                throw new ArgumentException($"知らない操作です: {action}");
+        }
+    }
+}

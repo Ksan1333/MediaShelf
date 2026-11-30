@@ -13,7 +13,8 @@ PC の MediaShelf の棚を、iPhone のブラウザー（ホーム画面に追�
 - 同じ日の 2 回目（ユーザー「続きやって」）で、ペアリングの画面・接続の解除・オフライン保存（Service Worker と Cache Storage）を足した。
 - 同じ日の 3 回目（ユーザー「デザインはagentrulesのを参考にして」）で、見た目を B「昼の本棚」に作り直した。
 - 同じ日の 4 回目（ユーザー「続きを頼む」）で、転送のタブに PC のフォルダー（MediaRelay の Web の画面の移植）を入れた。
-- まだのもの：漫画の動画（段階 5）。
+- 同じ日の 5 回目（ユーザー「続きやってほしいできるとこまで」）で、C# のサーバーの中身 `src/MediaShelf.Remote` を作り（`docs/design/mediashelf-remote.md`）、この画面を本物のサーバーで通して確かめた。続きからは送った時刻（`sentAt`）も送る（PC が端末の時計のずれを直す）。
+- まだのもの：漫画の動画（段階 5）。窓なしの `MediaShelf.Server.exe` と library.db を読む部分（PC の Claude Code で作る）。
 
 ## 作り
 

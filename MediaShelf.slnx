@@ -9,6 +9,7 @@
     <Project Path="src/MediaShelf.Platform/MediaShelf.Platform.csproj" />
     <Project Path="src/MediaShelf.Playback/MediaShelf.Playback.csproj" />
     <Project Path="src/MediaShelf.Reading/MediaShelf.Reading.csproj" />
+    <Project Path="src/MediaShelf.Remote/MediaShelf.Remote.csproj" />
     <Project Path="src/MediaShelf.Scanning/MediaShelf.Scanning.csproj" />
   </Folder>
   <Folder Name="/tests/">

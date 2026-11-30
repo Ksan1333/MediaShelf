@@ -13,6 +13,20 @@ dotnet build MediaShelf.slnx -c Release
 dotnet test  MediaShelf.slnx -c Release
 ```
 
+### スマホから見る（MediaShelf.Remote）のテスト
+
+`MediaShelf.Remote`（スマホ・ブラウザー向けの HTTP サーバーの中身）のテストは、NuGet なしで回せる小さな仕組みで書いてあり、`dotnet test` には入らない。push の前に別に回す（失敗があれば終了コード 1。ffmpeg があればサムネイル・低画質版も確かめる）。
+
+```powershell
+dotnet run -c Release --project tests/MediaShelf.Remote.Tests
+```
+
+架空の棚と公開フォルダーつきで本物のサーバーを立てるとき（画面を確かめる。1 行目に port・token を出す）：
+
+```powershell
+dotnet run -c Release --project tests/MediaShelf.Remote.Tests -- --serve 8770 $env:TEMP\msremote-dev
+```
+
 ## 画面の書き出し（ウィンドウを表示しない）
 
 ```powershell

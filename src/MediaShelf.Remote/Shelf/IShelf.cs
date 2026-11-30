@@ -1,0 +1,64 @@
+namespace MediaShelf.Remote.Shelf;
+
+/// <summary>
+/// 外の端末に見せる 1 冊（漫画の作品、または「巻ごとの書庫をまとめた書庫」の中の 1 巻）。
+/// 巻の ID は「作品 ID:巻の番号」（設計書 4.2）。ID は端末の保存済み・続きからに結びつくので、変えない。
+/// </summary>
+/// <param name="Folder">置いてあるフォルダー（シリーズにまとめる条件に使う。設計書 5.1）。</param>
+/// <param name="Version">中身が変わると変わる値（ページ・表紙を覚えておく鍵。ファイルのサイズと更新日時など）。</param>
+public sealed record ShelfWork(
+    string Id,
+    string Title,
+    string? Author,
+    IReadOnlyList<string> Tags,
+    string? Folder,
+    int Pages,
+    bool Rtl,
+    DateTimeOffset AddedAt,
+    string Version);
+
+/// <summary>続きから。UpdatedAt は PC の時計に直した時刻。</summary>
+public sealed record ShelfProgress(int Page, bool Finished, DateTimeOffset UpdatedAt);
+
+/// <summary>シリーズの手直し（設計書 5.1 の「手で直す」。library.db の v40 の表に置く）。</summary>
+/// <param name="SeriesId">手で作ったシリーズの ID（名前を変えても変えない）。null ならシリーズを決めない。</param>
+/// <param name="Excluded">シリーズから外す（1 冊として出す）。</param>
+public sealed record SeriesOverride(string WorkId, string? SeriesId, string? SeriesTitle, double? Volume, bool Excluded);
+
+/// <summary>
+/// MediaShelf の棚（library.db とファイル）を読むもの。MediaShelf.Server が MediaShelf.Data・Reading で実装して差し込む。
+/// 外の端末に見せない作品（隠したメディア・年齢区分。設計書 9.3）は、ここで出さない。
+/// シリーズのまとめ・並べ替え・JSON・続きからのそろえ方・保存の目録は MediaShelf.Remote が受け持つ。
+/// </summary>
+public interface IShelf
+{
+    /// <summary>棚が変わるたびに変わる値（一覧の ETag と、シリーズのまとめを覚えておく鍵）。</summary>
+    string Revision { get; }
+
+    /// <summary>外の端末に見せる作品（漫画）。</summary>
+    IReadOnlyList<ShelfWork> Works();
+
+    IReadOnlyDictionary<string, ShelfProgress> AllProgress();
+    void SaveProgress(string workId, ShelfProgress progress);
+
+    IReadOnlyList<int> Bookmarks(string workId);
+    void SetBookmark(string workId, int page, bool on);
+
+    /// <summary>ページの名前（数が Pages）。</summary>
+    IReadOnlyList<string> PageNames(string workId);
+
+    /// <summary>ページごとの大きさ（バイト。分からなければ 0）。保存の目録の見積もりに使う。</summary>
+    IReadOnlyList<long> PageSizes(string workId);
+
+    /// <summary>見開きにしないページ（表紙など。MediaShelf の SpreadLayout）。</summary>
+    IReadOnlyList<int> SinglePages(string workId);
+
+    /// <summary>1 ページの画像（元のまま。PDF は描いた画像）。なければ null。</summary>
+    Task<byte[]?> PageAsync(string workId, int index, CancellationToken ct);
+
+    /// <summary>表紙（MediaShelf のサムネイル。なければ 1 ページ目）。</summary>
+    Task<byte[]?> CoverAsync(string workId, CancellationToken ct);
+
+    IReadOnlyList<SeriesOverride> SeriesOverrides();
+    void SaveSeriesOverride(SeriesOverride o);
+}
