@@ -1,0 +1,109 @@
+// PC（MediaShelf Server）とのやり取りと、この端末だけに覚える設定。
+// API は設計書の 4 章（/api/shelf/...）。ログインは MediaRelay と同じ Cookie（ペアリングは別の画面）。
+
+const store = {
+  get(key, def) {
+    try { const v = localStorage.getItem(`msgo.${key}`); return v == null ? def : JSON.parse(v); } catch { return def; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(`msgo.${key}`, JSON.stringify(value)); } catch { /* 覚えられなくても動く */ }
+  },
+};
+export { store };
+
+export const settings = {
+  // 外出先の扱い：'saved'（外出先では保存済みだけ）・'free'（制限しない）
+  get away() { return store.get('away', 'saved'); },
+  set away(v) { store.set('away', v); },
+  // 読む向きの既定（作品が決めていなければ）：'rtl'（右とじ）・'ltr'（左とじ）
+  get direction() { return store.get('direction', 'rtl'); },
+  set direction(v) { store.set('direction', v); },
+  // 横向きで見開き
+  get spread() { return store.get('spread', true); },
+  set spread(v) { store.set('spread', v); },
+};
+
+// 回線の状態。PC が me で返す place（'home'・'away'）と、外の Wi-Fi で押す「今は Wi-Fi」から決める
+export const net = {
+  place: 'home',
+  wifiHere: false,       // 外出先で「今は Wi-Fi」を押した（この起動の間だけ）
+  online: navigator.onLine,
+  /** PC の棚を読んでよいか */
+  get canReadPc() {
+    if (!this.online) return false;
+    if (this.place === 'home') return true;
+    return settings.away === 'free' || this.wifiHere;
+  },
+  /** 軽くする（外の Wi-Fi）：表紙を小さく、ページを 1,280 px に、先読みを 1 ページに */
+  get light() { return this.place !== 'home'; },
+};
+
+async function call(method, path, body) {
+  const res = await fetch(`/api/${path}`, {
+    method,
+    headers: body ? { 'Content-Type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+    credentials: 'same-origin',
+  });
+  if (!res.ok) {
+    const err = new Error(`HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return res.status === 204 ? null : res.json();
+}
+export const api = {
+  ping: () => call('GET', 'ping'),
+  me: () => call('GET', 'me'),
+  works: (q = {}) => call('GET', `shelf/works?${new URLSearchParams({ group: 'series', ...q })}`),
+  series: (id) => call('GET', `shelf/series/${encodeURIComponent(id)}`),
+  work: (id) => call('GET', `shelf/works/${encodeURIComponent(id)}`),
+  recent: () => call('GET', 'shelf/recent'),
+  pages: (id) => call('GET', `shelf/works/${encodeURIComponent(id)}/pages`),
+  saveProgress: (id, p) => call('PUT', `shelf/works/${encodeURIComponent(id)}/progress`, p),
+  bookmark: (id, page, on) => call(on ? 'POST' : 'DELETE', `shelf/works/${encodeURIComponent(id)}/bookmarks/${page}`),
+};
+
+/** 表紙の URL（外の Wi-Fi では 240 px・品質 70） */
+export function coverUrl(path) {
+  if (!path) return '';
+  const q = net.light ? 'size=240&q=70' : 'size=320&q=82';
+  return `${path}${path.includes('?') ? '&' : '?'}${q}`;
+}
+
+/** ページの URL。家では画面の幅に合わせ（最大 2,400 px）、外の Wi-Fi では 1,280 px・品質 70 */
+export function pageUrl(workId, n, { zoom = false } = {}) {
+  const base = `/api/shelf/works/${encodeURIComponent(workId)}/pages/${n}`;
+  if (net.light) return `${base}?w=${zoom ? 1800 : 1280}&q=70`;
+  const long = Math.max(window.screen.width, window.screen.height) * Math.min(window.devicePixelRatio || 1, 3);
+  return `${base}?w=${Math.min(2400, Math.round(long / 100) * 100)}`;
+}
+
+// 続きから：この端末で読んだ位置。PC へは 3 秒まとめて送り、つながらなければためておく
+const pending = new Map(store.get('pending', []));
+let timer = null;
+export const progress = {
+  local(id) { return store.get(`p.${id}`, null); },
+  set(id, page, finished, pages) {
+    const v = { page, finished, pages, updatedAt: new Date().toISOString() };
+    store.set(`p.${id}`, v);
+    store.set('last', { id, at: v.updatedAt });
+    pending.set(id, v);
+    store.set('pending', [...pending]);
+    clearTimeout(timer);
+    timer = setTimeout(() => this.flush(), 3000);
+  },
+  async flush() {
+    clearTimeout(timer);
+    for (const [id, v] of [...pending]) {
+      try {
+        await api.saveProgress(id, { page: v.page, finished: v.finished, clientTime: v.updatedAt });
+        pending.delete(id);
+      } catch { break; }
+    }
+    store.set('pending', [...pending]);
+  },
+};
+window.addEventListener('online', () => { net.online = true; progress.flush(); });
+window.addEventListener('offline', () => { net.online = false; });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') progress.flush(); });

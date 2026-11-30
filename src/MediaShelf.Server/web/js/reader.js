@@ -1,0 +1,401 @@
+// 漫画のビューア（Kindle に合わせた操作。設計書 5.3・5.4）
+// - 画面の端（左右 30%）をタップでページ送り。右とじ（日本の漫画）は左をタップで次へ
+// - 真ん中のタップで上下のメニューを出す・隠す（読んでいる間は何も出さない）
+// - 左右のスワイプでページ送り。ダブルタップ・2 本指で拡大し、拡大中は指で動かす
+// - 下のメニュー：ページのスライダー（動かしている間は小さな絵と番号）・残りのページ・ページの一覧
+// - 横向きは見開き（表紙は 1 ページだけ）。最後のページの先は「次の巻」
+// - 開いたとき、PC の続きからの方が新しく先のページなら「移動しますか？」を出す
+import { api, net, pageUrl, progress, settings } from './api.js';
+import { icon } from './icons.js';
+import { esc } from './main.js';
+
+const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+let current = null;
+
+/** 開いているビューアを、戻る先へ移さずに閉じる（ブラウザーの「戻る」などで別の画面へ移ったとき） */
+export function closeReader() {
+  if (current) { current.teardown(); current = null; }
+  document.querySelector('.reader')?.remove();
+}
+
+export async function openReader(workId, { page = null, onClose, onNext }) {
+  closeReader();
+  const root = h(`<div class="reader hide-chrome" role="dialog" aria-label="ビューア"><div class="stage"></div><div class="loading">読み込んでいます…</div></div>`);
+  document.body.append(root);
+  let w, meta;
+  try {
+    [w, meta] = await Promise.all([api.work(workId), api.pages(workId)]);
+  } catch {
+    root.querySelector('.loading').textContent = '作品を読めませんでした。';
+    setTimeout(() => { root.remove(); onClose?.(null); }, 1500);
+    return;
+  }
+  root.querySelector('.loading').remove();
+  if (!root.isConnected) return;   // 読み込む間に別の画面へ移った
+  current = new Reader(root, w, meta, page, { onClose, onNext });
+  current.start();
+}
+
+class Reader {
+  constructor(root, work, meta, page, cb) {
+    this.root = root; this.w = work; this.meta = meta; this.cb = cb;
+    this.count = meta.count;
+    // 作品が向きを持っていればそれ、なければ設定の既定
+    this.rtl = work.rtl ?? meta.rtl ?? settings.direction === 'rtl';
+    this.bookmarks = new Set(work.bookmarks ?? []);
+    const local = progress.local(work.id);
+    const server = work.progress;
+    let start = page;
+    if (start == null) {
+      const p = local ?? server;
+      start = p && !p.finished ? p.page : 0;
+    }
+    this.page = Math.max(0, Math.min(this.count - 1, start));
+    // PC の方が新しく、先まで読んでいれば聞く（Kindle の同期と同じ）
+    if (page == null && local && server && Date.parse(server.updatedAt) > Date.parse(local.updatedAt) && server.page > local.page && !server.finished) {
+      this.syncOffer = server.page;
+    }
+    this.zoom = { s: 1, x: 0, y: 0 };
+    this.ended = false;
+  }
+
+  // ---------- 組み立て ----------
+  start() {
+    const r = this.root;
+    r.append(h(`<div class="chrome topbar">
+      <button class="icon-btn" data-act="close" aria-label="閉じる">${icon.back()}</button>
+      <div class="title">${esc(this.w.title)}</div>
+      <button class="icon-btn" data-act="mark" aria-label="しおり" aria-pressed="false">${icon.bookmark()}</button>
+      <button class="icon-btn" data-act="layout" aria-label="表示の設定">${icon.layout()}</button>
+    </div>`));
+    r.append(h(`<div class="chrome bottombar">
+      <div class="slider-row" style="position:relative">
+        <input class="slider ${this.rtl ? 'rtl-slider' : ''}" type="range" min="1" max="${this.count}" step="1" aria-label="ページ">
+        <button class="icon-btn" data-act="pages" aria-label="ページの一覧">${icon.pages()}</button>
+      </div>
+      <div class="pos"><span data-k="pos"></span><span data-k="left"></span></div>
+    </div>`));
+    this.stage = r.querySelector('.stage');
+    this.slider = r.querySelector('.slider');
+    r.querySelector('[data-act="close"]').addEventListener('click', () => this.close());
+    r.querySelector('[data-act="mark"]').addEventListener('click', () => this.toggleMark());
+    r.querySelector('[data-act="layout"]').addEventListener('click', () => this.layoutSheet());
+    r.querySelector('[data-act="pages"]').addEventListener('click', () => this.pagesSheet());
+    this.bindSlider();
+    this.bindGestures();
+    this.onKey = (e) => this.key(e);
+    this.onResize = () => { const p = this.page; this.buildViews(); this.page = p; this.render(0); };
+    window.addEventListener('keydown', this.onKey);
+    window.addEventListener('resize', this.onResize);
+    this.buildViews();
+    this.render(0);
+    if (this.syncOffer != null) this.toast(`別の端末で ${this.syncOffer + 1} ページまで読みました。移動しますか？`, '移動', () => this.goPage(this.syncOffer));
+  }
+
+  get spreadMode() { return settings.spread && window.innerWidth > window.innerHeight && window.innerWidth >= 560; }
+
+  buildViews() {
+    // 見開き：表紙（0）は 1 ページ、あとは 2 ページずつ。単ページ：1 ページずつ
+    const v = [];
+    if (this.spreadMode) {
+      v.push([0]);
+      for (let i = 1; i < this.count; i += 2) v.push(i + 1 < this.count ? [i, i + 1] : [i]);
+    } else for (let i = 0; i < this.count; i++) v.push([i]);
+    this.views = v;
+  }
+  viewOf(page) { return Math.max(0, this.views.findIndex((v) => v.includes(page))); }
+
+  // ---------- 描く ----------
+  spreadEl(viewIdx) {
+    const pages = this.views[viewIdx] ?? [];
+    const order = this.rtl ? [...pages].reverse() : pages;
+    const el = h(`<div class="spread ${pages.length > 1 ? 'two' : ''}"></div>`);
+    for (const n of order) {
+      const img = new Image();
+      img.alt = `${n + 1} ページ`;
+      img.decoding = 'async';
+      img.src = pageUrl(this.w.id, n);
+      el.append(img);
+    }
+    return el;
+  }
+
+  render(dir) {
+    this.ended = false;
+    this.stage.querySelector('.end')?.remove();
+    const vi = this.viewOf(this.page);
+    this.page = this.views[vi][0];
+    const next = this.spreadEl(vi);
+    const old = this.stage.querySelector('.spread:not(.leaving)');
+    this.resetZoom();
+    if (old && dir && !reduceMotion()) {
+      // 右とじで次へ：絵は右へ流れる（次のページは左から来る）
+      const sign = (dir > 0 ? 1 : -1) * (this.rtl ? 1 : -1);
+      next.style.transform = `translateX(${-sign * 100}%)`;
+      this.stage.append(next);
+      old.classList.add('leaving');
+      requestAnimationFrame(() => {
+        for (const el of [old, next]) el.style.transition = 'transform 180ms ease-out';
+        old.style.transform = `translateX(${sign * 100}%)`;
+        next.style.transform = 'translateX(0)';
+      });
+      setTimeout(() => old.remove(), 200);
+    } else {
+      this.stage.querySelectorAll('.spread').forEach((e) => e.remove());
+      this.stage.append(next);
+    }
+    this.updateChrome();
+    this.preload(vi);
+    const last = this.views[vi].includes(this.count - 1);
+    progress.set(this.w.id, this.page, last, this.count);
+  }
+
+  preload(vi) {
+    const ahead = net.light ? 1 : 3;
+    const want = [];
+    for (let i = 1; i <= ahead; i++) want.push(...(this.views[vi + i] ?? []));
+    want.push(...(this.views[vi - 1] ?? []));
+    for (const n of want) { const img = new Image(); img.src = pageUrl(this.w.id, n); }
+  }
+
+  updateChrome() {
+    const vi = this.viewOf(this.page);
+    const shown = this.views[vi];
+    const lastShown = shown[shown.length - 1];
+    this.slider.value = String(this.page + 1);
+    const left = this.count - 1 - lastShown;
+    const pct = Math.round((lastShown + 1) / this.count * 100);
+    this.root.querySelector('[data-k="pos"]').textContent = shown.length > 1 ? `${shown[0] + 1}–${shown[1] + 1} / ${this.count}` : `${this.page + 1} / ${this.count}`;
+    this.root.querySelector('[data-k="left"]').textContent = left > 0 ? `残り ${left} ページ（${pct}%）` : '最後のページ';
+    const marked = shown.some((n) => this.bookmarks.has(n));
+    const b = this.root.querySelector('[data-act="mark"]');
+    b.setAttribute('aria-pressed', String(marked));
+    b.innerHTML = marked ? icon.bookmarkOn() : icon.bookmark();
+  }
+
+  // ---------- 動き ----------
+  turn(delta) {
+    if (this.ended) { if (delta < 0) this.render(-1); return; }
+    const vi = this.viewOf(this.page);
+    const to = vi + delta;
+    if (to < 0) return;
+    if (to >= this.views.length) { this.showEnd(); return; }
+    this.page = this.views[to][0];
+    this.render(delta);
+  }
+  goPage(n) { this.page = Math.max(0, Math.min(this.count - 1, n)); this.render(0); }
+
+  showEnd() {
+    this.ended = true;
+    progress.set(this.w.id, this.count - 1, true, this.count);
+    progress.flush();
+    const nx = this.w.next;
+    const end = h(`<div class="end">
+      ${nx ? `<span class="cover"><img src="${esc(nx.cover)}" alt=""></span><h2>次は ${esc(nx.label)}</h2>` : `<h2>読み終わりました</h2><p class="sub">${esc(this.w.title)}</p>`}
+      <div class="btns">
+        ${nx ? (net.canReadPc ? '<button class="btn primary" data-act="next">続けて読む</button>' : '<p class="note">次の巻は保存していないので、Wi-Fi のときに読めます。</p>') : ''}
+        <button class="btn" data-act="close">${nx ? '閉じる' : '戻る'}</button>
+        <button class="link" data-act="again" style="justify-content:center">最後のページに戻る</button>
+      </div></div>`);
+    end.querySelector('[data-act="next"]')?.addEventListener('click', () => { this.teardown(); this.cb.onNext?.(nx.id); });
+    end.querySelector('[data-act="close"]').addEventListener('click', () => this.close());
+    end.querySelector('[data-act="again"]').addEventListener('click', () => this.render(-1));
+    this.stage.append(end);
+    this.root.classList.add('hide-chrome');
+  }
+
+  toggleChrome(force) {
+    const hidden = this.root.classList.contains('hide-chrome');
+    const show = force ?? hidden;
+    this.root.classList.toggle('hide-chrome', !show);
+  }
+
+  async toggleMark() {
+    const n = this.page;
+    const on = !this.views[this.viewOf(n)].some((p) => this.bookmarks.has(p));
+    if (on) this.bookmarks.add(n); else this.views[this.viewOf(n)].forEach((p) => this.bookmarks.delete(p));
+    this.updateChrome();
+    try { await api.bookmark(this.w.id, n, on); } catch { this.toast('しおりを PC に送れませんでした。'); }
+  }
+
+  // ---------- 拡大 ----------
+  applyZoom() {
+    const el = this.stage.querySelector('.spread:not(.leaving)');
+    if (!el) return;
+    const { s, x, y } = this.zoom;
+    el.style.transition = 'none';
+    el.style.transformOrigin = '0 0';
+    el.style.transform = s === 1 ? '' : `translate(${x}px, ${y}px) scale(${s})`;
+  }
+  resetZoom() { this.zoom = { s: 1, x: 0, y: 0 }; }
+  zoomAt(px, py, s) {
+    const z = this.zoom;
+    const ns = Math.max(1, Math.min(4, s));
+    // 指の下の点が動かないように
+    z.x = px - (px - z.x) * (ns / z.s);
+    z.y = py - (py - z.y) * (ns / z.s);
+    z.s = ns;
+    if (ns === 1) { z.x = 0; z.y = 0; }
+    this.clampZoom();
+    this.applyZoom();
+  }
+  clampZoom() {
+    const z = this.zoom, W = this.stage.clientWidth, H = this.stage.clientHeight;
+    z.x = Math.min(0, Math.max(W - W * z.s, z.x));
+    z.y = Math.min(0, Math.max(H - H * z.s, z.y));
+  }
+
+  // ---------- 指とキー ----------
+  bindGestures() {
+    const st = this.stage;
+    const pts = new Map();
+    let start = null, pinch = null, lastTap = 0, tapTimer = null, moved = false;
+    st.addEventListener('pointerdown', (e) => {
+      // 最後のページの先（次の巻）のボタンは、ふつうに押せるようにする（捕まえると click が stage に行く）
+      if (this.ended || e.target.closest('button, a')) return;
+      st.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) { start = { x: e.clientX, y: e.clientY, t: performance.now(), zx: this.zoom.x, zy: this.zoom.y }; moved = false; }
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: this.zoom.s };
+        moved = true;
+      }
+    });
+    st.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        const d = Math.hypot(a.x - b.x, a.y - b.y);
+        this.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, pinch.s * d / pinch.d);
+        return;
+      }
+      if (!start) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y;
+      if (Math.hypot(dx, dy) > 10) moved = true;
+      if (this.zoom.s > 1 && moved) {
+        this.zoom.x = start.zx + dx; this.zoom.y = start.zy + dy;
+        this.clampZoom(); this.applyZoom();
+      }
+    });
+    const up = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      if (pts.size > 0) return;
+      if (pinch) { pinch = null; start = null; return; }
+      if (!start) return;
+      const dx = e.clientX - start.x, dy = e.clientY - start.y, dt = performance.now() - start.t;
+      start = null;
+      if (this.ended) return;
+      if (moved) {
+        // スワイプ（拡大していないとき）。右とじは右へスワイプで次へ
+        if (this.zoom.s === 1 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) && dt < 800) this.turn((dx > 0) === this.rtl ? 1 : -1);
+        return;
+      }
+      const now = performance.now();
+      if (now - lastTap < 280) {
+        clearTimeout(tapTimer); lastTap = 0;
+        if (this.zoom.s > 1) { this.resetZoom(); this.applyZoom(); } else this.zoomAt(e.clientX, e.clientY, 2.5);
+        return;
+      }
+      lastTap = now;
+      const x = e.clientX / st.clientWidth;
+      const zone = x < 0.3 ? 'left' : x > 0.7 ? 'right' : 'middle';
+      // ダブルタップかどうかを待つのは真ん中と拡大中だけ（端のタップはすぐ送る）
+      if (zone !== 'middle' && this.zoom.s === 1) {
+        lastTap = 0;
+        if (!this.root.classList.contains('hide-chrome')) { this.toggleChrome(false); return; }
+        this.turn((zone === 'left') === this.rtl ? 1 : -1);
+        return;
+      }
+      tapTimer = setTimeout(() => { if (this.zoom.s === 1) this.toggleChrome(); }, 280);
+    };
+    st.addEventListener('pointerup', up);
+    st.addEventListener('pointercancel', up);
+  }
+
+  key(e) {
+    if (document.querySelector('.reader .sheet')) { if (e.key === 'Escape') this.closeSheet(); return; }
+    if (e.key === 'Escape') { this.close(); return; }
+    if (e.key === 'ArrowLeft') this.turn(this.rtl ? 1 : -1);
+    else if (e.key === 'ArrowRight') this.turn(this.rtl ? -1 : 1);
+    else if (e.key === ' ') this.turn(1);
+    else return;
+    e.preventDefault();
+  }
+
+  bindSlider() {
+    const s = this.slider;
+    let peek = null;
+    const show = () => {
+      const n = Number(s.value) - 1;
+      if (!peek) { peek = h('<div class="peek"><img alt=""><span></span></div>'); s.parentElement.append(peek); }
+      const frac = (n) / Math.max(1, this.count - 1);
+      const along = this.rtl ? 1 - frac : frac;
+      const r = s.getBoundingClientRect(), pr = s.parentElement.getBoundingClientRect();
+      const x = r.left - pr.left + 11 + along * (r.width - 22);
+      peek.style.left = `${Math.max(54, Math.min(pr.width - 54, x))}px`;
+      const img = peek.querySelector('img');
+      const src = `/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60`;
+      if (img.getAttribute('src') !== src) img.src = src;
+      peek.querySelector('span').textContent = `${n + 1} / ${this.count}`;
+    };
+    s.addEventListener('input', show);
+    s.addEventListener('change', () => { peek?.remove(); peek = null; this.goPage(Number(s.value) - 1); });
+  }
+
+  // ---------- シート ----------
+  closeSheet() { this.root.querySelector('.sheet')?.remove(); }
+  sheet(html) {
+    this.closeSheet();
+    const el = h(`<div class="sheet" role="dialog"><div class="grab"></div>${html}</div>`);
+    this.root.append(el);
+    return el;
+  }
+  pagesSheet() {
+    const marks = this.bookmarks;
+    const el = this.sheet(`<div class="top" style="min-height:40px"><h1 style="font-size:17px">ページ</h1><button class="icon-btn" data-act="x" aria-label="閉じる">${icon.close()}</button></div>
+      <div class="thumbs">${Array.from({ length: this.count }, (_, n) => `<button data-p="${n}" ${this.views[this.viewOf(this.page)].includes(n) ? 'aria-current="true"' : ''}>
+        <img loading="lazy" src="/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60" alt=""><span>${marks.has(n) ? '★ ' : ''}${n + 1}</span></button>`).join('')}</div>`);
+    el.querySelector('[data-act="x"]').addEventListener('click', () => this.closeSheet());
+    el.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { this.closeSheet(); this.toggleChrome(false); this.goPage(Number(b.dataset.p)); }));
+    el.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'center' });
+  }
+  layoutSheet() {
+    const el = this.sheet(`<div class="top" style="min-height:40px"><h1 style="font-size:17px">表示</h1><button class="icon-btn" data-act="x" aria-label="閉じる">${icon.close()}</button></div>
+      <div class="list">
+        <button class="item" style="width:100%" data-dir="rtl"><span class="grow">右とじ（左をタップで次へ）</span>${this.rtl ? '<span style="color:var(--accent-text)">選択中</span>' : ''}</button>
+        <button class="item" style="width:100%" data-dir="ltr"><span class="grow">左とじ（右をタップで次へ）</span>${!this.rtl ? '<span style="color:var(--accent-text)">選択中</span>' : ''}</button>
+        <button class="item" style="width:100%" data-spread><span class="grow">横向きのとき見開き</span><span class="val">${settings.spread ? 'オン' : 'オフ'}</span></button>
+      </div>`);
+    el.querySelector('[data-act="x"]').addEventListener('click', () => this.closeSheet());
+    el.querySelectorAll('[data-dir]').forEach((b) => b.addEventListener('click', () => {
+      this.rtl = b.dataset.dir === 'rtl';
+      this.slider.classList.toggle('rtl-slider', this.rtl);
+      this.closeSheet(); this.render(0);
+    }));
+    el.querySelector('[data-spread]').addEventListener('click', () => { settings.spread = !settings.spread; this.closeSheet(); this.onResize(); });
+  }
+
+  toast(text, action, fn) {
+    this.root.querySelector('.toast')?.remove();
+    const el = h(`<div class="toast" role="status"><span class="grow">${esc(text)}</span>${action ? `<button data-act="do">${esc(action)}</button><button class="plain" data-act="no">今のまま</button>` : ''}</div>`);
+    this.root.append(el);
+    el.querySelector('[data-act="do"]')?.addEventListener('click', () => { el.remove(); fn(); });
+    el.querySelector('[data-act="no"]')?.addEventListener('click', () => el.remove());
+    if (!action) setTimeout(() => el.remove(), 3000);
+  }
+
+  // ---------- 閉じる ----------
+  teardown() {
+    if (current === this) current = null;
+    window.removeEventListener('keydown', this.onKey);
+    window.removeEventListener('resize', this.onResize);
+    progress.flush();
+    this.root.remove();
+  }
+  close() { this.teardown(); this.cb.onClose?.(this.w); }
+}
