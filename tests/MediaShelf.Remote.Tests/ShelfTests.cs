@@ -250,5 +250,12 @@ internal static class ShelfFolderTests
         Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, [@"r1/作者^灯台工房\星図の測量士", "r2/"])), ["星図の測量士", "海辺の自販機"]); // いくつかのフォルダー（2026-12-01）
         Check.Eq(Titles(svc.List(null, "title", null, null, 0, 100, (string?)null)).Count, 4, "絞らなければ全部（シリーズ 1・1 冊 3）");
         Check.Eq(Titles(svc.List(null, "title", null, null, 0, 100, @"R1/作者^灯台工房\星図の測量士")).Count, 1, "大文字小文字を問わない");
+        // じかにあるものだけ（2026-12-01。下のフォルダーは /api/shelf/folders で出す）
+        Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, [@"r1/作者^灯台工房"], exact: true)), ["灯台の記録"]);
+        Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, ["r1/"], exact: true)), ["屋上の天文部"]);
+        Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, [@"r1/作者^灯台工房\星図の測量士"], exact: true)), ["星図の測量士"]);
+        // 表紙の道には版が付く（端末が長く覚えてよい）
+        var one = svc.List(null, "title", "none", null, 0, 100, ["r1/"], exact: true)["items"]!.AsArray().Single()!;
+        Check.Eq((string)one["cover"]!, "/api/shelf/works/d/thumb?v=v");
     }
 }

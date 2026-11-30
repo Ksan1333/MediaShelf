@@ -53,7 +53,7 @@ internal static class ShelfApi
         var q = ctx.Request.Query;
         var offset = int.TryParse(q["cursor"], out var o) ? Math.Max(0, o) : 0;
         var limit = int.TryParse(q["limit"], out var l) ? Math.Clamp(l, 1, 1000) : 200;
-        var body = s.List(q["q"], q["sort"], q["group"], q["filter"], offset, limit, q["folder"].Where(f => !string.IsNullOrEmpty(f)).Select(f => f!).ToList()).ToJsonString();
+        var body = s.List(q["q"], q["sort"], q["group"], q["filter"], offset, limit, q["folder"].Where(f => !string.IsNullOrEmpty(f)).Select(f => f!).ToList(), q["exact"] == "1").ToJsonString();
         var bytes = Encoding.UTF8.GetBytes(body);
         var etag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(bytes))[..24]}\"";
         const string Cache = "private, no-cache";
@@ -166,6 +166,8 @@ internal static class ShelfApi
         var bytes = await s.Shelf.CoverAsync(w.Id, ctx.RequestAborted) ?? throw ApiError.NotFound("表紙がありません");
         var src = Materialize(st, $"{w.Id}|{w.Version}|cover", bytes);
         var size = int.TryParse(ctx.Request.Query["size"], out var sz) ? Math.Clamp(sz, 64, 1024) : 320;
-        return await Resized(st, ctx, src, size, Quality(ctx, Thumbs.DefaultQuality), "private, max-age=86400");
+        // 版（v）が付いていれば、変わるまで同じ中身（2026-12-01）
+        var cache = string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, max-age=86400" : "private, max-age=31536000, immutable";
+        return await Resized(st, ctx, src, size, Quality(ctx, Thumbs.DefaultQuality), cache);
     }
 }

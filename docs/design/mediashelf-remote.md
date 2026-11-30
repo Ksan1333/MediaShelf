@@ -146,3 +146,5 @@ Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコ�
 > 2026-11-30 に足した：`GET /api/shelf/folders?parent=<id>` はライブラリのフォルダーの一覧（`parent` がなければ場所の一覧 `{id, name, count}`、あれば `path`（たどった道）・`folders`（中のフォルダーと冊数）・`here`（そのフォルダーの直下の冊数））。id は `<場所の id>/<相対パス（\ 区切り）>`。`/api/shelf` に `folder=<id>` を付けると、そのフォルダーと下のフォルダーの作品だけを返す（シリーズは巻が 1 つでも入っていれば出す）。MediaShelf Pocket の「本」の「PC」が使う。
 
 > 2026-12-01 に足した：`GET /api/videos?f=<公開フォルダーの id>:<相対パス>`（`f` はくり返せる。50 個まで）は、選んだフォルダーとその下のフォルダーの動画を `items`（`root`・`rootName`・`dir`・`name`・`size`・`modified`・`taken`・`mime`）で返す。重なったフォルダーの動画は 1 回だけ、5,000 本を超えたら `truncated`。撮影日時は `/api/list` と同じキャッシュを使う。`/api/shelf/works` の `folder` はくり返せて、どれかのフォルダーの下の作品を返す。どちらも MediaShelf Pocket の「動画」「本」の「PC」が使う。
+
+> 2026-12-01 に足した（2 つ目）：`/api/shelf/works` の `exact=1` は、`folder` にじかにある作品だけを返す（Pocket が開いているフォルダーの本を出し、下のフォルダーは `/api/shelf/folders` で並べる）。表紙の道（`cover`）は `…/thumb?v=<作品の版>` になり、`v` があれば `Cache-Control: private, max-age=31536000, immutable` で返す。

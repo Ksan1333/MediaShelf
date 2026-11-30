@@ -52,6 +52,10 @@ public sealed class ShelfService(IShelf shelf)
 
     private static string FolderId(string root, IEnumerable<string> parts) => root + "/" + string.Join('\\', parts);
 
+    /// <summary>作品 [w] が、フォルダー [folder]（FolderId の形）にじかにあるか（下のフォルダーは入れない）。</summary>
+    public static bool DirectlyIn(ShelfWork w, string folder)
+        => InFolder(w, folder) && SplitFolder(w.Folder).Parts.Length == SplitFolder(folder).Parts.Length;
+
     /// <summary>作品 [w] が、フォルダー [folder]（FolderId の形）かその下にあるか。</summary>
     public static bool InFolder(ShelfWork w, string folder)
     {
@@ -113,7 +117,8 @@ public sealed class ShelfService(IShelf shelf)
 
     private static double Pct(ShelfWork w, ShelfProgress? p) => p is null ? 0 : p.Finished ? 1 : Math.Min(1, (p.Page + 1) / (double)Math.Max(1, w.Pages));
 
-    private static string Cover(string id) => $"/api/shelf/works/{Uri.EscapeDataString(id)}/thumb";
+    /// <summary>表紙の道。中身の版（v）を付ける（2026-12-01 ユーザー「サムネイルはキャッシュしときたい」：版が同じなら端末は 1 年覚えてよい）。</summary>
+    private static string Cover(ShelfWork w) => $"/api/shelf/works/{Uri.EscapeDataString(w.Id)}/thumb?v={Uri.EscapeDataString(w.Version)}";
 
     private static JsonArray Strings(IEnumerable<string> xs) => new([.. xs.Select(x => (JsonNode?)x)]);
 
@@ -138,7 +143,7 @@ public sealed class ShelfService(IShelf shelf)
             ["tags"] = Strings(w.Tags),
             ["pages"] = w.Pages,
             ["rtl"] = w.Rtl,
-            ["cover"] = Cover(w.Id),
+            ["cover"] = Cover(w),
             ["state"] = State(p),
             ["percent"] = (int)Math.Round(Pct(w, p) * 100),
             ["progress"] = p is null ? null : ProgressJson(p),
@@ -173,7 +178,7 @@ public sealed class ShelfService(IShelf shelf)
             ["author"] = s.Author,
             ["count"] = real.Count,
             ["finishedCount"] = done,
-            ["cover"] = Cover((next ?? s.Volumes[0].Work).Id),
+            ["cover"] = Cover(next ?? s.Volumes[0].Work),
             ["state"] = done == real.Count ? "finished" : opened.Count > 0 ? "reading" : "unread",
             ["percent"] = real.Count == 0 ? 0 : (int)Math.Round(done * 100.0 / real.Count),
             ["lastOpenedAt"] = opened.Count > 0 ? Iso(opened.Max()) : null,
@@ -194,11 +199,18 @@ public sealed class ShelfService(IShelf shelf)
 
     /// <summary>[List] の、いくつかのフォルダーで絞る形（2026-12-01 ユーザー「本は複数追加したい」）。どれかのフォルダーの下にあれば出す。空なら絞らない。</summary>
     public JsonObject List(string? q, string? sort, string? group, string? filter, int offset, int limit, IReadOnlyCollection<string> folders)
+        => List(q, sort, group, filter, offset, limit, folders, exact: false);
+
+    /// <summary>
+    /// [exact] なら、選んだフォルダーにじかにある作品だけ（下のフォルダーのものは出さない。2026-12-01 ユーザー「サブフォルダがあったら、そのフォルダを画面に出して、フォルダを選んだらメディアを出して」。
+    /// 下のフォルダーは [Folders] で出す）。
+    /// </summary>
+    public JsonObject List(string? q, string? sort, string? group, string? filter, int offset, int limit, IReadOnlyCollection<string> folders, bool exact)
     {
         var c = Current();
         // フォルダーで絞るとき（2026-11-30）：シリーズは、巻のどれかがそのフォルダーにあれば出す
         var picked = folders.Where(f => !string.IsNullOrEmpty(f)).ToList();
-        bool Inside(ShelfWork w) => picked.Count == 0 || picked.Any(f => InFolder(w, f));
+        bool Inside(ShelfWork w) => picked.Count == 0 || picked.Any(f => exact ? DirectlyIn(w, f) : InFolder(w, f));
         var progress = shelf.AllProgress();
         var key = (q ?? "").Trim().ToLowerInvariant();
         bool Hit(params IEnumerable<string?>[] xs) => key.Length == 0 || xs.SelectMany(x => x).Any(x => x is not null && x.ToLowerInvariant().Contains(key));
@@ -262,7 +274,7 @@ public sealed class ShelfService(IShelf shelf)
         {
             var vols = v.Series.Volumes.Where(x => !x.Duplicate).ToList();
             var i = vols.FindIndex(x => x.Work.Id == id);
-            if (i >= 0 && i + 1 < vols.Count) next = new JsonObject { ["id"] = vols[i + 1].Work.Id, ["label"] = vols[i + 1].Label, ["cover"] = Cover(vols[i + 1].Work.Id) };
+            if (i >= 0 && i + 1 < vols.Count) next = new JsonObject { ["id"] = vols[i + 1].Work.Id, ["label"] = vols[i + 1].Label, ["cover"] = Cover(vols[i + 1].Work) };
         }
         o["next"] = next;
         return o;
@@ -295,7 +307,7 @@ public sealed class ShelfService(IShelf shelf)
             total += size;
             pages.Add(new JsonObject { ["n"] = n, ["url"] = compact ? $"/api/shelf/works/{esc}/pages/{n}?w=1800&q=80" : $"/api/shelf/works/{esc}/pages/{n}", ["size"] = size });
         }
-        return new JsonObject { ["id"] = w.Id, ["profile"] = compact ? "compact" : "original", ["version"] = w.Version, ["cover"] = Cover(w.Id), ["pages"] = pages, ["size"] = total };
+        return new JsonObject { ["id"] = w.Id, ["profile"] = compact ? "compact" : "original", ["version"] = w.Version, ["cover"] = Cover(w), ["pages"] = pages, ["size"] = total };
     }
 
     /// <summary>
