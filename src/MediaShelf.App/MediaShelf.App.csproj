@@ -10,6 +10,9 @@
     <StartupObject>MediaShelf.App.Program</StartupObject>
     <!-- アプリのアイコン（v0.27.0。図形は Assets/AppLogo.xaml、.ico は tools/make-icon.ps1 で書き出す） -->
     <ApplicationIcon>Assets\MediaShelf.ico</ApplicationIcon>
+    <!-- 発行元（exe のプロパティの「会社」。2026-12-01 ユーザー決定「発行元を Ksan1333 に」。インストーラーの発行元は tools/release.ps1 の packAuthors） -->
+    <Company>Ksan1333</Company>
+    <Authors>Ksan1333</Authors>
   </PropertyGroup>
 
   <ItemGroup>

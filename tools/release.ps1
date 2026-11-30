@@ -54,8 +54,9 @@ dotnet publish src\MediaShelf.App\MediaShelf.App.csproj -c Release -r win-x64 --
 Check ($LASTEXITCODE -eq 0) 'publish に失敗しました'
 dotnet tool restore
 # 2026-11-30: スマホから見るサーバー（MediaShelf.exe --server）が ASP.NET Core を使うので、デスクトップに加えて ASP.NET Core のランタイムも入れてもらう
+# 発行元（「インストールされているアプリ」の発行元）は Ksan1333（2026-12-01 ユーザー決定。exe の「会社」は MediaShelf.App.csproj）
 dotnet vpk pack --packId MediaShelf --packVersion $Version --packDir $publish --mainExe MediaShelf.exe --runtime win-x64 --icon src\MediaShelf.App\Assets\MediaShelf.ico `
-    --packTitle MediaShelf --framework net10.0-x64-desktop,net10.0-x64-aspnetcore --outputDir $output
+    --packTitle MediaShelf --packAuthors Ksan1333 --framework net10.0-x64-desktop,net10.0-x64-aspnetcore --outputDir $output
 Check ($LASTEXITCODE -eq 0) 'vpk pack に失敗しました'
 # Portable.zip は使わない（KsanHub は Setup.exe で入れ、更新は nupkg と releases.win.json で足りる）ので、容量を節約するため添付しない
 Get-ChildItem $output -File -Filter '*-Portable.zip' | Remove-Item -Force
