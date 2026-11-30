@@ -1718,16 +1718,8 @@
                     <!-- 同日ユーザー希望「サイドバーのMediaShelfをタップしても反応しないようにして」: 押せない表示だけ（ホームへはホームの項目で） -->
                     <StackPanel x:Name="BrandMark" Orientation="Horizontal" Margin="6,0,0,0" VerticalAlignment="Center" Style="{StaticResource SidebarExpandedOnly}"
                                 AutomationProperties.Name="MediaShelf">
-                        <!-- 棚の図形はアプリのアイコンと同じ（Assets/AppLogo.xaml） -->
-                        <Border Width="24" Height="24" CornerRadius="7">
-                            <Border.Background>
-                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                    <GradientStop Offset="0" Color="#FF3D9DFF" />
-                                    <GradientStop Offset="1" Color="#FF386EF1" />
-                                </LinearGradientBrush>
-                            </Border.Background>
-                            <Image Margin="2" Source="{StaticResource AppLogoGlyph}" />
-                        </Border>
+                        <!-- アプリのアイコンそのもの（Assets/AppLogo.xaml。2026-12-01 に KsanHub でそろえたデザインに） -->
+                        <Image Width="24" Height="24" Source="{StaticResource AppLogo}" RenderOptions.BitmapScalingMode="HighQuality" />
                         <TextBlock Margin="8,0,0,0" VerticalAlignment="Center" Text="MediaShelf" FontSize="15" FontWeight="Bold" Foreground="{StaticResource TextBrush}" />
                     </StackPanel>
                 </StackPanel>

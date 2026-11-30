@@ -67,7 +67,8 @@ internal sealed class RemotePage : UserControl
         _autostart = Check("Windows の起動時にサーバーを起動する（タスクトレイにいます）");
         _hideR18 = Check("R18 の作品をスマホの棚に出さない");
 
-        var column = new StackPanel { Margin = new Thickness(32, 4, 32, 24), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Left };
+        // 2026-12-01（ユーザー「スマホから見るの画面が左に寄ってるので、全体にしてほしい」）: 幅の上限と左寄せをやめ、ページの幅いっぱいに使う
+        var column = new StackPanel { Margin = new Thickness(32, 4, 32, 24) };
         column.Children.Add(Wrap("スマホ（MediaShelf Pocket・iPhone のブラウザーの MediaShelf Go）から、この PC の漫画とフォルダーを見られます。"
             + "サーバーはタスクトレイに常駐し、MediaShelf を閉じても動きます。家の Wi-Fi と、Tailscale でつないだ外出先から使えます。", _sub));
 
@@ -82,6 +83,9 @@ internal sealed class RemotePage : UserControl
         _statusText.TextWrapping = TextWrapping.Wrap;
         head.Children.Add(_statusText);
         column.Children.Add(head);
+        // 棚が使えないときだけ、ここに理由を出す（2026-12-01 ユーザー「棚のセクションはいらない」で「棚（漫画）」のカードはなくした）
+        _shelfPanel.Margin = new Thickness(0, 8, 0, 0);
+        column.Children.Add(_shelfPanel);
         _pauseButton.Click += async (_, _) => await RunAsync(c => c.PauseAsync(!Bool(_state, "paused")));
         _serverButton.Click += (_, _) => StartOrRestart();
 
@@ -90,7 +94,6 @@ internal sealed class RemotePage : UserControl
         _body.Children.Add(Card("つないだ端末", _devicesPanel, null));
         _body.Children.Add(Card("公開フォルダー", _rootsPanel,
             "スマホから見せるフォルダーです。「スマホから書き込める」にしたフォルダーには、スマホから写真を送れます。"));
-        _body.Children.Add(Card("棚（漫画）", _shelfPanel, "MediaShelf のライブラリの漫画を、シリーズにまとめてスマホに見せます。"));
         _body.Children.Add(Card("外からつなぐ", _pcPanel, null));
         _body.Children.Add(Card("設定", BuildSettings(), null));
         _body.Children.Add(Card("転送の記録", _historyPanel, null));
@@ -354,11 +357,8 @@ internal sealed class RemotePage : UserControl
     private void RenderShelf(JsonObject s)
     {
         _shelfPanel.Children.Clear();
-        if (Bool(s, "shelf"))
-            _shelfPanel.Children.Add(Text("使えます", 14, _good, FontWeights.SemiBold));
-        else
-            _shelfPanel.Children.Add(Wrap(_status?.ShelfProblem ?? "MediaShelf のライブラリを開けません", _danger));
-        _shelfPanel.Children.Add(_hideR18);
+        if (!Bool(s, "shelf"))
+            _shelfPanel.Children.Add(Wrap("スマホに漫画を見せられません：" + (_status?.ShelfProblem ?? "MediaShelf のライブラリを開けません"), _danger));
     }
 
     private void RenderPc(JsonObject s, int port)
@@ -432,6 +432,8 @@ internal sealed class RemotePage : UserControl
         };
         _hideR18.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(_autostart);
+        // 2026-12-01: 前の「棚（漫画）」のカードから移した
+        panel.Children.Add(_hideR18);
         panel.Children.Add(Labeled("スマホに見せる PC の名前", _serverName));
         panel.Children.Add(Labeled("ポート（変えたら再起動）", _port));
         panel.Children.Add(Labeled("ffmpeg の場所（空なら PATH から探す）", _ffmpeg));
