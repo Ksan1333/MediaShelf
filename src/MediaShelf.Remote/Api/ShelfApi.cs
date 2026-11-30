@@ -26,6 +26,7 @@ internal static class ShelfApi
 
         Route("GET", "/api/shelf/media", (_, s) => Task.FromResult(Endpoints.Json(s.Media())));
         Route("GET", "/api/shelf/works", (ctx, s) => List(ctx, s));
+        Route("GET", "/api/shelf/folders", (ctx, s) => Task.FromResult(Endpoints.Json(s.Folders(ctx.Request.Query["parent"].ToString()))));
         Route("GET", "/api/shelf/recent", (_, s) => Task.FromResult(s.Recent() is { } r ? Endpoints.Json(r) : Results.Content("null", "application/json")));
         Route("GET", "/api/shelf/series/{id}", (ctx, s) => Task.FromResult(Endpoints.Json(s.Series(Id(ctx)) ?? throw ApiError.NotFound("シリーズが見つかりません"))));
         Route("POST", "/api/shelf/series/edit", (ctx, s) => Edit(ctx, s));
@@ -52,7 +53,7 @@ internal static class ShelfApi
         var q = ctx.Request.Query;
         var offset = int.TryParse(q["cursor"], out var o) ? Math.Max(0, o) : 0;
         var limit = int.TryParse(q["limit"], out var l) ? Math.Clamp(l, 1, 1000) : 200;
-        var body = s.List(q["q"], q["sort"], q["group"], q["filter"], offset, limit).ToJsonString();
+        var body = s.List(q["q"], q["sort"], q["group"], q["filter"], offset, limit, q["folder"]).ToJsonString();
         var bytes = Encoding.UTF8.GetBytes(body);
         var etag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(bytes))[..24]}\"";
         const string Cache = "private, no-cache";

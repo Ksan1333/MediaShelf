@@ -142,3 +142,5 @@ Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコ�
 - MediaRelay からの移行（10 章：公開フォルダー・端末の引き継ぎ）はまだ。
 - Windows で `dotnet run -c Release --project tests/MediaShelf.Remote.Tests` を回した（2026-11-30、65 / 65 通過。作成日時・ジャンクションのテストも Windows で通った）。
 
+
+> 2026-11-30 に足した：`GET /api/shelf/folders?parent=<id>` はライブラリのフォルダーの一覧（`parent` がなければ場所の一覧 `{id, name, count}`、あれば `path`（たどった道）・`folders`（中のフォルダーと冊数）・`here`（そのフォルダーの直下の冊数））。id は `<場所の id>/<相対パス（\ 区切り）>`。`/api/shelf` に `folder=<id>` を付けると、そのフォルダーと下のフォルダーの作品だけを返す（シリーズは巻が 1 つでも入っていれば出す）。MediaShelf Pocket の「本」の「PC」が使う。

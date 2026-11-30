@@ -191,6 +191,10 @@ internal sealed class LibraryShelf : IShelf, IDisposable
 
     private WorkSummary? Summary(string workId) => Current().Summaries.GetValueOrDefault(workId);
 
+    /// <summary>ルートの番号に付ける名前（登録したフォルダーの表示名。2026-11-30 Pocket の本のフォルダーの一覧）。</summary>
+    public string RootName(string rootId)
+        => Roots().FirstOrDefault(r => r.Root.Id == rootId)?.Root.DisplayName is { Length: > 0 } name ? name : rootId;
+
     private IReadOnlyList<RootStatus> Roots()
     {
         lock (_lock)

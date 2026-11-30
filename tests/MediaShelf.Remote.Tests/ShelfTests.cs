@@ -197,3 +197,57 @@ internal static class ShelfTests
         Check.Eq((na.Status, (string?)na.Json()["error"]), (HttpStatusCode.ServiceUnavailable, "shelf_unavailable"));
     }
 }
+
+/// <summary>2026-11-30: Pocket の本で「どのフォルダーを読むか」選ぶ一覧（/api/shelf/folders）と、フォルダーで絞った棚。名前はすべて架空。</summary>
+internal static class ShelfFolderTests
+{
+    private sealed class FolderShelf(IReadOnlyList<ShelfWork> works) : IShelf
+    {
+        public string Revision => "r1";
+        public IReadOnlyList<ShelfWork> Works() => works;
+        public IReadOnlyDictionary<string, ShelfProgress> AllProgress() => new Dictionary<string, ShelfProgress>();
+        public void SaveProgress(string workId, ShelfProgress progress) { }
+        public IReadOnlyList<int> Bookmarks(string workId) => [];
+        public void SetBookmark(string workId, int page, bool on) { }
+        public IReadOnlyList<string> PageNames(string workId) => [];
+        public IReadOnlyList<long> PageSizes(string workId) => [];
+        public IReadOnlyList<int> SinglePages(string workId) => [];
+        public Task<byte[]?> PageAsync(string workId, int index, CancellationToken ct) => Task.FromResult<byte[]?>(null);
+        public Task<byte[]?> CoverAsync(string workId, CancellationToken ct) => Task.FromResult<byte[]?>(null);
+        public IReadOnlyList<SeriesOverride> SeriesOverrides() => [];
+        public void SaveSeriesOverride(SeriesOverride o) { }
+        public string RootName(string rootId) => rootId == "r1" ? "架空のマンガ" : "架空の同人誌";
+    }
+
+    private static ShelfWork W(string id, string title, string folder)
+        => new(id, title, null, [], folder, 10, true, DevShelf.Now, "v");
+
+    [Test]
+    public static void FoldersListTheTreeAndTheShelfIsNarrowedByFolder()
+    {
+        var svc = new ShelfService(new FolderShelf([
+            W("a", "星図の測量士 第1巻", @"r1/作者^灯台工房\星図の測量士"),
+            W("b", "星図の測量士 第2巻", @"r1/作者^灯台工房\星図の測量士"),
+            W("c", "灯台の記録", @"r1/作者^灯台工房"),
+            W("d", "屋上の天文部", "r1/"),
+            W("e", "海辺の自販機", @"r2/夏"),
+        ]));
+        var top = svc.Folders(null);
+        Check.Seq(top["folders"]!.AsArray().Select(f => ((string)f!["name"]!, (int)f["count"]!)), [("架空のマンガ", 4), ("架空の同人誌", 1)]);
+        var root = top["folders"]!.AsArray().Single(f => (string)f!["name"]! == "架空のマンガ")!;
+        Check.Eq((string)root["id"]!, "r1/");
+        var inRoot = svc.Folders("r1/");
+        Check.Eq((int)inRoot["here"]!, 1, "ルートのすぐ下の作品");
+        Check.Seq(inRoot["folders"]!.AsArray().Select(f => ((string)f!["id"]!, (int)f["count"]!)), [(@"r1/作者^灯台工房", 3)]);
+        var author = svc.Folders(@"r1/作者^灯台工房");
+        Check.Seq(author["path"]!.AsArray().Select(p => (string)p!["name"]!), ["架空のマンガ", "作者^灯台工房"]);
+        Check.Seq(author["folders"]!.AsArray().Select(f => (string)f!["name"]!), ["星図の測量士"]);
+
+        static List<string> Titles(JsonObject o) => [.. o["items"]!.AsArray().Select(i => (string)i!["title"]!).Order(StringComparer.Ordinal)];
+        Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, @"r1/作者^灯台工房")), ["星図の測量士", "灯台の記録"]); // 下のフォルダーも入る。巻はシリーズにまとまる
+        Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, @"r1/作者^灯台工房\星図の測量士")), ["星図の測量士"]);
+        Check.Seq(Titles(svc.List(null, "title", null, null, 0, 100, "r2/")), ["海辺の自販機"]);
+        Check.Eq(Titles(svc.List(null, "title", null, null, 0, 100, null)).Count, 4, "絞らなければ全部（シリーズ 1・1 冊 3）");
+        Check.Eq(Titles(svc.List(null, "title", null, null, 0, 100, @"R1/作者^灯台工房\星図の測量士")).Count, 1, "大文字小文字を問わない");
+    }
+}

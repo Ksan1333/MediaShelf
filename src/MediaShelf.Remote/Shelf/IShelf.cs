@@ -61,4 +61,10 @@ public interface IShelf
 
     IReadOnlyList<SeriesOverride> SeriesOverrides();
     void SaveSeriesOverride(SeriesOverride o);
+
+    /// <summary>
+    /// 作品の Folder の頭（「ルートの番号/」の番号）に付ける名前（2026-11-30。Pocket の本で「どのフォルダーを読むか」を選ぶ一覧に出す）。
+    /// 分からなければ番号のまま。
+    /// </summary>
+    string RootName(string rootId) => rootId;
 }

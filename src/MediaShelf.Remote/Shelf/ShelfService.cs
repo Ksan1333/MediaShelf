@@ -37,6 +37,64 @@ public sealed class ShelfService(IShelf shelf)
 
     public string Revision => Current().Key;
 
+    // ---- フォルダー（2026-11-30 ユーザー「本や動画もスマホと PC を選べるようにして、PC を選んだらどのフォルダを読み込むか選ぶようにして」） ----
+    // 作品の Folder は「ルートの番号/ルートからのフォルダー」（区切りは \。ルートのすぐ下なら「番号/」）。
+    // フォルダーの番号もこの形にし、そのフォルダーと下のフォルダーの作品を「そのフォルダーの作品」とする。
+
+    private static (string Root, string[] Parts) SplitFolder(string? folder)
+    {
+        if (string.IsNullOrEmpty(folder)) return ("", []);
+        var slash = folder.IndexOf('/');
+        var root = slash < 0 ? folder : folder[..slash];
+        var rel = slash < 0 ? "" : folder[(slash + 1)..];
+        return (root, rel.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static string FolderId(string root, IEnumerable<string> parts) => root + "/" + string.Join('\\', parts);
+
+    /// <summary>作品 [w] が、フォルダー [folder]（FolderId の形）かその下にあるか。</summary>
+    public static bool InFolder(ShelfWork w, string folder)
+    {
+        var (root, parts) = SplitFolder(folder);
+        var (wr, wp) = SplitFolder(w.Folder);
+        if (!string.Equals(root, wr, StringComparison.OrdinalIgnoreCase) || wp.Length < parts.Length) return false;
+        for (var i = 0; i < parts.Length; i++)
+            if (!string.Equals(parts[i], wp[i], StringComparison.OrdinalIgnoreCase)) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// [parent]（なければいちばん上＝ルート）のすぐ下のフォルダーと、それぞれの下にある作品の数。[here] は [parent] そのものに置いた作品の数。
+    /// [path] は上からの道（パンくず）。
+    /// </summary>
+    public JsonObject Folders(string? parent)
+    {
+        var works = Current().Works;
+        var folders = new JsonArray();
+        var path = new JsonArray();
+        var here = 0;
+        var cmp = StringComparer.Create(new System.Globalization.CultureInfo("ja-JP"), true);
+        if (string.IsNullOrEmpty(parent))
+        {
+            foreach (var g in works.GroupBy(w => SplitFolder(w.Folder).Root, StringComparer.OrdinalIgnoreCase).Where(g => g.Key.Length > 0)
+                         .OrderBy(g => shelf.RootName(g.Key), cmp))
+                folders.Add(new JsonObject { ["id"] = FolderId(g.Key, []), ["name"] = shelf.RootName(g.Key), ["count"] = g.Count() });
+        }
+        else
+        {
+            var (root, parts) = SplitFolder(parent);
+            path.Add(new JsonObject { ["id"] = FolderId(root, []), ["name"] = shelf.RootName(root) });
+            for (var i = 0; i < parts.Length; i++)
+                path.Add(new JsonObject { ["id"] = FolderId(root, parts.Take(i + 1)), ["name"] = parts[i] });
+            var inside = works.Where(w => InFolder(w, parent)).ToList();
+            here = inside.Count(w => SplitFolder(w.Folder).Parts.Length == parts.Length);
+            foreach (var g in inside.Where(w => SplitFolder(w.Folder).Parts.Length > parts.Length)
+                         .GroupBy(w => SplitFolder(w.Folder).Parts[parts.Length], StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, cmp))
+                folders.Add(new JsonObject { ["id"] = FolderId(root, parts.Append(g.Key)), ["name"] = g.Key, ["count"] = g.Count() });
+        }
+        return new JsonObject { ["parent"] = string.IsNullOrEmpty(parent) ? null : parent, ["path"] = path, ["folders"] = folders, ["here"] = here };
+    }
+
     /// <summary>
     /// 1 冊。ページの数をまだ数えていない（0）なら、ここで本を開いて数える（PC の棚は、一覧を出すときには全部を数え終えていないことがある。
     /// 数えた数は IShelf が覚え、Revision が変わって次の一覧に入る）。
@@ -131,9 +189,11 @@ public sealed class ShelfService(IShelf shelf)
         => [new JsonObject { ["id"] = "manga", ["name"] = "マンガ", ["icon"] = "book", ["count"] = Current().Works.Count }];
 
     /// <summary>作品の一覧。group=series（既定）ならシリーズを 1 件にまとめる。sort：recent・added・author・title。filter：all・unread・reading・finished。</summary>
-    public JsonObject List(string? q, string? sort, string? group, string? filter, int offset, int limit)
+    public JsonObject List(string? q, string? sort, string? group, string? filter, int offset, int limit, string? folder = null)
     {
         var c = Current();
+        // フォルダーで絞るとき（2026-11-30）：シリーズは、巻のどれかがそのフォルダーにあれば出す
+        bool Inside(ShelfWork w) => string.IsNullOrEmpty(folder) || InFolder(w, folder);
         var progress = shelf.AllProgress();
         var key = (q ?? "").Trim().ToLowerInvariant();
         bool Hit(params IEnumerable<string?>[] xs) => key.Length == 0 || xs.SelectMany(x => x).Any(x => x is not null && x.ToLowerInvariant().Contains(key));
@@ -141,14 +201,14 @@ public sealed class ShelfService(IShelf shelf)
         if (group != "none")
         {
             foreach (var s in c.Series)
-                if (Hit([s.Title, s.Author], s.Volumes.SelectMany(v => v.Work.Tags))) items.Add(SeriesJson(c, s, progress, false));
+                if (s.Volumes.Any(v => Inside(v.Work)) && Hit([s.Title, s.Author], s.Volumes.SelectMany(v => v.Work.Tags))) items.Add(SeriesJson(c, s, progress, false));
             foreach (var w in c.Singles)
-                if (Hit([w.Title, w.Author], w.Tags)) items.Add(WorkJson(c, w, progress));
+                if (Inside(w) && Hit([w.Title, w.Author], w.Tags)) items.Add(WorkJson(c, w, progress));
         }
         else
         {
             foreach (var w in c.Works)
-                if (Hit([w.Title, w.Author], w.Tags)) items.Add(WorkJson(c, w, progress));
+                if (Inside(w) && Hit([w.Title, w.Author], w.Tags)) items.Add(WorkJson(c, w, progress));
         }
         if (filter is "unread" or "reading" or "finished") items = items.Where(i => (string?)i["state"] == filter).ToList();
         static DateTimeOffset T(JsonNode? n) => n is null ? DateTimeOffset.MinValue : DateTimeOffset.Parse((string)n!, System.Globalization.CultureInfo.InvariantCulture);
