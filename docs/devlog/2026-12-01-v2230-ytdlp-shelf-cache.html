@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-12-01 v2.23.0 YouTube の「yt-dlp を更新」・棚のじかにある本と表紙の版 - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.23.0 YouTube の「yt-dlp を更新」・棚のじかにある本と表紙の版</h1>
+  <p class="meta">2026-12-01 ・ v2.22.0 からの変更</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>ユーザー（2026-12-01）: YouTube の保存で「保存できる画質が見つかりませんでした（YouTube の制限中か、JavaScript ランタイムの Node.js / Deno が見つからない可能性があります）」と出る。どちらが原因か調べて。</li>
+      <li>ユーザー（2026-12-01）: 「最新にするボタンを YouTube のサイト画面にもおける？」</li>
+      <li>ユーザー（2026-12-01。Pocket）: 「登録したフォルダの中にサブフォルダがあったら、そのフォルダを画面に出して、フォルダを選んだらメディアを出してほしい」「サムネイルやファイル名はキャッシュしときたい」。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-12-01-v2230-youtube.png" alt="集めるの YouTube の画面。YouTube の見出しの右に「yt-dlp を更新」のボタン"><figcaption>YouTube の画面（架空の再生リスト）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>この PC の yt-dlp 2026.10.26 を同じ引数で動かすと、Node.js は見つかっていた（JS runtimes: node-24.20.0）が、YouTube の暗号を解く途中で <code>TypeError: a.addOnDisposeCallback is not a function</code> で失敗し、取れる画質が限られていた。2026.11.23 では解けた。原因は yt-dlp が古いこと。</li>
+      <li>yt-dlp の更新は「設定」の奥にしかなく、エラーの説明も更新に触れていなかった。</li>
+      <li>棚の一覧はフォルダーで絞ると下のフォルダーの本も返すので、フォルダーをたどる画面が作れなかった。表紙は 1 日で取り直していた。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li>YouTube の画面に「yt-dlp を更新」（設定と同じ取り方で yt-dlp だけを置き換え、前と後の版を出す。保存中なら終わってからと出す）。エラーの説明は、まず yt-dlp を更新して「再開」する案内にした。</li>
+      <li><code>/api/shelf/works</code> に <code>exact=1</code>（じかにある本だけ）。表紙の道に版（<code>?v=</code>）を付け、1 年覚えてよいと答える。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <ul>
+      <li><code>dotnet test MediaShelf.slnx -c Release</code>、<code>tests/MediaShelf.Remote.Tests</code>（じかにある本・表紙の版のテストを足した）。</li>
+      <li>YouTube の画面を、画面を出さずに描いて確かめた（上の画像）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <ul>
+      <li>「yt-dlp を更新」を押して本当に置き換わるかは、実機では未確認。</li>
+      <li>Pocket の本の RAR：E:&#92;@KSAN&#92;2_manga（RAR 123・ZIP 1,443・PDF 701）はライブラリに登録されていないので、PC の棚に出ていない。RAR を読む仕組み（v2.x の SharpCompress）は棚にもある。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
