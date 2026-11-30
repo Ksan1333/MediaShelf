@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-11-30 v2.20.0 スマホから見る（ツールのページ）・ホームをアイコンの並びに - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v2.20.0 スマホから見る（ツールのページ）・ホームをアイコンの並びに</h1>
+  <p class="meta">2026-11-30 ・ v2.19.0 からの変更</p>
+
+  <section>
+    <h2>目的</h2>
+    <ul>
+      <li>ユーザー（2026-11-30）: 「pcとAndroid版をやってください」。MediaRelay の PC 側を MediaShelf に取り込み、スマホ（MediaShelf Pocket）から PC の棚の漫画を読み、写真・動画をやりとりする。</li>
+      <li>ユーザー（2026-11-30）: 「スマホから見るはツールに組み込んで、別ウインドウで開かないようにするのはどう？」→ 回答「サーバーは別のまま」。</li>
+      <li>ユーザー（2026-11-30）: 「PC 版の HOME で MediaPick や MediaRelay へアクセスできるアンカーを設置できないか？」「お気に入りとか前回開いたやつとかは表示しなくていいです」「イメージとしては chrome の新規タブみたいに空白があって真ん中より下に横にアイコンが並んでるイメージ。バックアップや重複も画面へ飛ばすようにして」。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <figure><img src="img/2026-11-30-v2200-home.png" alt="上を空け、真ん中より少し下に 集める・スマホから見る・バックアップ・重複 のアイコンが横に並んだホーム"><figcaption>ホーム（修正後。架空のライブラリ）</figcaption></figure>
+    <figure><img src="img/2026-11-30-v2200-remote.png" alt="ツール › スマホから見る のページ。動いている状態、ペアリングのコード、つないだ端末、公開フォルダーのカード"><figcaption>ツール › スマホから見る（架空の状態）</figcaption></figure>
+  </section>
+
+  <section>
+    <h2>何が問題と判断したか</h2>
+    <ul>
+      <li>スマホから見るの設定は、サーバーのプロセスが出す別の窓だった。本体と行き来しにくく、本体のテーマとも合わなかった。</li>
+      <li>ページを本体に置くと、サーバー（別のプロセス）の持ち主の鍵を本体へ渡す道が要る。</li>
+      <li>ホームは数のタイル・ボタン・作品の並びが詰まっていて、取り込んだ MediaPick（集める）・MediaRelay（スマホから見る）への入り口がなかった。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>どう直したか</h2>
+    <ul>
+      <li>サーバーは別の起動（<code>MediaShelf.exe --server</code>）のままトレイに常駐させ、窓をなくした。設定は本体の左の一覧の「ツール › スマホから見る」のページ（<code>Remote/RemotePage</code>）にした。トレイの「設定を開く」とダブルクリックは本体を開いてこのページを出す。</li>
+      <li>サーバーは状態ファイル（<code>%LOCALAPPDATA%\MediaShelf-cache\remote\server.json</code>）に、ポート・持ち主の鍵（DPAPI で暗号）・起動の失敗を書く。ページはこれを読み、管理の API と話す。ポートを変えたときはイベントでサーバーに起動し直してもらう。</li>
+      <li>ホームは上を 11 : 7 で空け、アイコン 4 つ（集める・スマホから見る・バックアップ・重複）を並べた。押すと左の一覧の同じ名前の画面を開く。作品の並びは画面から外した（作る仕組みは残す）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <ul>
+      <li><code>dotnet test MediaShelf.slnx -c Release</code> と、<code>tests/MediaShelf.Remote.Tests</code>（65 本）。</li>
+      <li>RemotePageTests: 状態ファイルの読み書き（鍵は暗号のまま書く・プロセスがなければ読まない）、止まっているときは起動のボタンだけ、描いた中身の文字が 13 px 以上で地との差が十分。</li>
+      <li>ホームとページを、画面を出さずに描いて確かめた（上の画像。<code>--render-snapshot --demo</code>）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <ul>
+      <li>トレイ・ページの操作を、動いているサーバーと本物のスマホで試していない（実機では未確認）。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認してほしいこと</h2>
+    <ul>
+      <li>ホームのアイコンの並びと位置が、イメージ（Chrome の新しいタブ）に合っているか。</li>
+      <li>トレイの「設定を開く」で本体のページが開くか。ペアリングのコードがページに出て、Pocket からつなげるか。</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
