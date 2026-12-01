@@ -44,7 +44,10 @@ a { color: inherit; text-decoration: none; }
 
 /* ---------- 画面の枠 ---------- */
 .screen { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: calc(var(--safe-t) + 8px) 16px calc(var(--nav-h) + var(--safe-b) + 32px); scrollbar-width: none; }
-.screen::-webkit-scrollbar { display: none; }   /* 右の端は js/scrollbar.js のつまめる棒を出す */
+.screen::-webkit-scrollbar { display: none; }
+/* 長押しで文字が選ばれないように（2026-12-02 ユーザー指摘「テキスト選択状態になったりする」）。入力欄だけ選べる */
+.screen, .ask, .nav { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.screen input, .screen textarea, .ask input { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }   /* 右の端は js/scrollbar.js のつまめる棒を出す */
 .top { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: 12px; }
 .top h1 { font-size: 28px; font-weight: 700; margin: 0; flex: 1; min-width: 0; letter-spacing: -0.01em; }
 .top .back { width: 44px; height: 44px; margin-left: -10px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-pill); }
@@ -295,3 +298,15 @@ a { color: inherit; text-decoration: none; }
 .fastscroll.drag .fs-thumb::after { width: 9px; border-radius: 5px; background: rgba(21, 24, 31, 0.62); }
 .fs-label { position: fixed; right: 40px; top: 50%; transform: translateY(-50%); max-width: min(70vw, 360px); padding: 8px 14px; border-radius: var(--r-pill);
   background: var(--ink); color: var(--white); font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- ギャラリーのフォルダー（2026-12-02。Pocket の FolderTile：表紙と同じ大きさ・押すと中へ） ---------- */
+.shelf-folder { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.shelf-folder .sf-cover { aspect-ratio: 300 / 424; border-radius: var(--r-book); background: var(--wash); color: var(--ink3); display: flex; align-items: center; justify-content: center; }
+.shelf-folder:active .sf-cover { background: rgba(21, 24, 31, 0.10); }
+.shelf-folder .t { font-size: 14px; font-weight: 700; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+.shelf-folder .a { font-size: 13px; color: var(--ink3); margin-top: -6px; }
+.top h1.h-folder { font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin: -6px 4px 12px; font-size: 13px; color: var(--ink3); }
+.crumbs a { color: var(--ink2); min-height: 28px; display: inline-flex; align-items: center; }
+.crumbs [aria-current] { color: var(--ink); font-weight: 700; }
+.book.busy { opacity: 0.6; }

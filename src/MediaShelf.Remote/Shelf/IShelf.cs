@@ -26,6 +26,12 @@ public sealed record ShelfProgress(int Page, bool Finished, DateTimeOffset Updat
 public sealed record SeriesOverride(string WorkId, string? SeriesId, string? SeriesTitle, double? Volume, bool Excluded);
 
 /// <summary>
+/// 巻ごとの書庫をまとめた書庫（ADR 0010・0012）の中の 1 巻。First は書庫の全体での最初のページ、Count はページ数。
+/// 2026-12-02 ユーザー「読む時に巻数でわけてほしい」：スマホのビューアは、PC のビューアと同じく 1 巻ずつ読む（続きから・しおりの番号は全体のまま）。
+/// </summary>
+public sealed record ShelfBookVolume(string Label, int First, int Count);
+
+/// <summary>
 /// MediaShelf の棚（library.db とファイル）を読むもの。MediaShelf.Server が MediaShelf.Data・Reading で実装して差し込む。
 /// 外の端末に見せない作品（隠したメディア・年齢区分。設計書 9.3）は、ここで出さない。
 /// シリーズのまとめ・並べ替え・JSON・続きからのそろえ方・保存の目録は MediaShelf.Remote が受け持つ。
@@ -67,4 +73,7 @@ public interface IShelf
     /// 分からなければ番号のまま。
     /// </summary>
     string RootName(string rootId) => rootId;
+
+    /// <summary>巻ごとの書庫をまとめた書庫なら、中の巻（2 巻以上のときだけ。ふつうの本は空）。</summary>
+    IReadOnlyList<ShelfBookVolume> BookVolumes(string workId) => [];
 }

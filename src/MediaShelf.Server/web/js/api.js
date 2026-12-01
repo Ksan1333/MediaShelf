@@ -39,13 +39,31 @@ export const net = {
   get light() { return this.place !== 'home'; },
 };
 
+/**
+ * PC が読めなくなった（つながらない、または Tailscale の serve が 502・503・504 を返した＝PC の MediaShelf が閉じている）。
+ * 保存済みだけを読む状態にし、画面に知らせる（2026-12-02 ユーザー指摘「保存済みなのに作品を読めないと出る。MediaShelf が閉じてるとダメなんか？」）
+ */
+function pcDown() {
+  if (!net.online) return;
+  net.online = false;
+  window.dispatchEvent(new CustomEvent('msgo:pcdown'));
+}
+const downStatus = (s) => s === 502 || s === 503 || s === 504;
+
 async function call(method, path, body) {
-  const res = await fetch(`/api/${path}`, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : {},
-    body: body ? JSON.stringify(body) : undefined,
-    credentials: 'same-origin',
-  });
+  let res;
+  try {
+    res = await fetch(`/api/${path}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: 'same-origin',
+    });
+  } catch (e) {
+    pcDown();
+    throw e;
+  }
+  if (downStatus(res.status)) pcDown();
   if (!res.ok) {
     let info = {};
     try { info = await res.json(); } catch { /* JSON でない */ }
@@ -62,7 +80,19 @@ async function call(method, path, body) {
 export const request = call;
 // 外出先で PC の棚を読まないとき、保存した作品の情報は端末の保存から読む（PC に聞かない）
 async function fromSaved(id, kind) {
-  if (net.canReadPc || typeof caches === 'undefined') return null;
+  if (net.canReadPc) return null;
+  return readSaved(id, kind);
+}
+/** PC に聞いてだめなら（PC が閉じている・つながらない）、保存したものを返す。保存していなければ PC のエラーのまま */
+async function orSaved(id, kind, ask) {
+  try { return await ask(); } catch (e) {
+    const hit = e.status && !downStatus(e.status) ? null : await readSaved(id, kind);
+    if (hit) return hit;
+    throw e;
+  }
+}
+async function readSaved(id, kind) {
+  if (typeof caches === 'undefined') return null;
   try {
     const r = await (await caches.open('msgo-saved')).match(`/saved/${encodeURIComponent(id)}/${kind}`);
     return r ? r.json() : null;
@@ -75,11 +105,13 @@ export const api = {
   logout: () => call('POST', 'logout'),
   package: (id) => call('GET', `shelf/works/${encodeURIComponent(id)}/package?profile=compact`),
   me: () => call('GET', 'me'),
-  works: (q = {}) => call('GET', `shelf/works?${new URLSearchParams({ group: 'series', ...q })}`),
+  works: (q = {}) => call('GET', `shelf/works?${new URLSearchParams({ group: 'series', limit: '1000', ...q })}`),
+  // PC のライブラリのフォルダー（parent のすぐ下。なければいちばん上＝登録したフォルダー）。2026-12-02 ギャラリーをフォルダーでたどる
+  folders: (parent) => call('GET', `shelf/folders${parent ? `?parent=${encodeURIComponent(parent)}` : ''}`),
   series: (id) => call('GET', `shelf/series/${encodeURIComponent(id)}`),
-  work: async (id) => (await fromSaved(id, 'work')) ?? call('GET', `shelf/works/${encodeURIComponent(id)}`),
+  work: async (id) => (await fromSaved(id, 'work')) ?? orSaved(id, 'work', () => call('GET', `shelf/works/${encodeURIComponent(id)}`)),
   recent: () => call('GET', 'shelf/recent'),
-  pages: async (id) => (await fromSaved(id, 'pages')) ?? call('GET', `shelf/works/${encodeURIComponent(id)}/pages`),
+  pages: async (id) => (await fromSaved(id, 'pages')) ?? orSaved(id, 'pages', () => call('GET', `shelf/works/${encodeURIComponent(id)}/pages`)),
   saveProgress: (id, p) => call('PUT', `shelf/works/${encodeURIComponent(id)}/progress`, p),
   bookmark: (id, page, on) => call(on ? 'POST' : 'DELETE', `shelf/works/${encodeURIComponent(id)}/bookmarks/${page}`),
 };

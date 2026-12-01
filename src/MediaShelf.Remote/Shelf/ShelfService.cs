@@ -269,25 +269,34 @@ public sealed class ShelfService(IShelf shelf)
         if (!c.ById.TryGetValue(id, out var w)) return null;
         var o = WorkJson(c, w, shelf.AllProgress());
         o["bookmarks"] = new JsonArray([.. shelf.Bookmarks(id).Order().Select(b => (JsonNode)b)]);
-        JsonObject? next = null;
+        JsonObject? next = null, prev = null;
         if (c.VolumeOf.TryGetValue(id, out var v))
         {
             var vols = v.Series.Volumes.Where(x => !x.Duplicate).ToList();
             var i = vols.FindIndex(x => x.Work.Id == id);
             if (i >= 0 && i + 1 < vols.Count) next = new JsonObject { ["id"] = vols[i + 1].Work.Id, ["label"] = vols[i + 1].Label, ["cover"] = Cover(vols[i + 1].Work) };
+            // 前の巻（2026-12-02。ビューアの最初のページの前へ払うと、同じシリーズの前の巻の最後のページへ）
+            if (i > 0) prev = new JsonObject { ["id"] = vols[i - 1].Work.Id, ["label"] = vols[i - 1].Label, ["cover"] = Cover(vols[i - 1].Work) };
         }
         o["next"] = next;
+        o["prev"] = prev;
         return o;
     }
 
     public JsonObject Pages(ShelfWork w)
-        => new()
+    {
+        var o = new JsonObject
         {
             ["count"] = w.Pages,
             ["rtl"] = w.Rtl,
             ["names"] = Strings(shelf.PageNames(w.Id)),
             ["single"] = new JsonArray([.. shelf.SinglePages(w.Id).Select(n => (JsonNode)n)]),
         };
+        // まとめた書庫の巻（2026-12-02。ビューアが 1 巻ずつ読む。古い端末は読まないだけ）
+        if (shelf.BookVolumes(w.Id) is { Count: > 1 } vols)
+            o["volumes"] = new JsonArray([.. vols.Select(v => (JsonNode)new JsonObject { ["label"] = v.Label, ["first"] = v.First, ["count"] = v.Count })]);
+        return o;
+    }
 
     /// <summary>
     /// オフライン保存の目録（設計書 4.4・8.1）。compact は長い辺 1,800 px・品質 80 に縮めたページ（大きさは見積もり）、

@@ -31,16 +31,18 @@ let seq = 0;
 const now = Date.parse('2026-11-30T12:00:00+09:00');
 const day = 864e5;
 
-function addWork({ title, author, tags = [], pages = 24, color, seriesId = null, volume = null, label = null, duplicate = false, addedDaysAgo = 10, rtl = true }) {
+// フォルダー（PC の形「ルートの番号/中の道（\ 区切り）」。2026-12-02 Go のギャラリーをフォルダーでたどる）
+const roots = { r1: '架空のマンガ', r2: '架空の同人誌' };
+function addWork({ title, author, tags = [], pages = 24, color, seriesId = null, volume = null, label = null, duplicate = false, addedDaysAgo = 10, rtl = true, folder = 'r1/', bundle = null }) {
   const id = `w${++seq}`;
   works.set(id, { id, title, author, tags, pages, color: color ?? palette[seq % palette.length], seriesId, volume, label, duplicate, rtl,
-    addedAt: now - addedDaysAgo * day, progress: null, bookmarks: new Set() });
+    addedAt: now - addedDaysAgo * day, progress: null, bookmarks: new Set(), folder, bundle });
   return id;
 }
-function addSeries(title, author, vols, { color, tags = [], pages = 28, addedDaysAgo = 30 } = {}) {
+function addSeries(title, author, vols, { color, tags = [], pages = 28, addedDaysAgo = 30, folder = null } = {}) {
   const sid = `s${series.size + 1}`;
   const ids = vols.map((v, i) => addWork({ title: `${title} ${v.label}`, author, tags, pages: v.pages ?? pages, color, seriesId: sid, volume: v.n, label: v.label,
-    duplicate: !!v.duplicate, addedDaysAgo: addedDaysAgo - i }));
+    duplicate: !!v.duplicate, addedDaysAgo: addedDaysAgo - i, folder: folder ?? `r1/作者^${author}\\${title}` }));
   series.set(sid, { id: sid, title, author, volumes: ids, color });
   return sid;
 }
@@ -57,7 +59,10 @@ for (const [title, author, tags, days] of [
   ['真夜中のパン屋', 'こむぎ舎', ['日常'], 12], ['灯台守の一年', '灯台工房', ['短編集'], 15], ['砂漠の郵便配達', 'らくだ便', ['旅'], 20],
   ['折り紙の城', '紙ひこうき社', ['ファンタジー'], 25], ['氷河の図書室', '月面書房', ['ファンタジー'], 33], ['商店街の守り神', 'まねき堂', ['日常'], 40],
   ['宇宙港のラーメン', '湯気の研究会', ['SF', 'グルメ'], 45], ['影絵の旅芸人', 'ともしび座', ['旅'], 70], ['小さな発明家たち', 'ブリキ屋', ['青春'], 120],
-]) addWork({ title, author, tags, pages: 18 + (title.length * 3) % 20, addedDaysAgo: days });
+]) addWork({ title, author, tags, pages: 18 + (title.length * 3) % 20, addedDaysAgo: days, folder: days < 20 ? 'r1/' : days < 60 ? 'r1/短編' : 'r2/夏\\合同誌' });
+// まとめた書庫（巻ごとの書庫を 1 つにまとめたもの。ページの API が巻の区切りを返す）
+addWork({ title: '架空の長編（全3巻）', author: '灯台工房', tags: ['SF'], pages: 60, addedDaysAgo: 2, folder: 'r2/', color: '#2E5E4E',
+  bundle: [{ label: '第1巻', first: 0, count: 20 }, { label: '第2巻', first: 20, count: 22 }, { label: '第3巻', first: 42, count: 18 }] });
 
 // 読みかけ・読了の例
 const prog = (id, page, finished, daysAgo) => { works.get(id).progress = { page, finished, updatedAt: now - daysAgo * day }; };
@@ -103,15 +108,38 @@ function seriesJson(s, full = false) {
   if (full) o.volumes = vols.map(workJson);
   return o;
 }
-function listItems({ q = '', sort = 'recent', group = 'series', filter = 'all' }) {
+const splitF = (f) => { const i = f.indexOf('/'); return { root: f.slice(0, i), parts: f.slice(i + 1).split('\\').filter(Boolean) }; };
+function inFolder(w, folder, exact) {
+  const a = splitF(w.folder), b = splitF(folder);
+  if (a.root !== b.root || a.parts.length < b.parts.length || b.parts.some((p, i) => p !== a.parts[i])) return false;
+  return !exact || a.parts.length === b.parts.length;
+}
+function foldersJson(parent) {
+  const all = [...works.values()];
+  const cmp = (a, b) => a.localeCompare(b, 'ja');
+  if (!parent) {
+    const by = new Map();
+    for (const w of all) { const r = splitF(w.folder).root; by.set(r, (by.get(r) ?? 0) + 1); }
+    return { parent: null, path: [], here: 0, folders: [...by].sort((a, b) => cmp(roots[a[0]], roots[b[0]])).map(([r, n]) => ({ id: `${r}/`, name: roots[r], count: n })) };
+  }
+  const { root, parts } = splitF(parent);
+  const path = [{ id: `${root}/`, name: roots[root] }, ...parts.map((p, i) => ({ id: `${root}/${parts.slice(0, i + 1).join('\\')}`, name: p }))];
+  const inside = all.filter((w) => inFolder(w, parent, false));
+  const by = new Map();
+  for (const w of inside) { const ps = splitF(w.folder).parts; if (ps.length > parts.length) by.set(ps[parts.length], (by.get(ps[parts.length]) ?? 0) + 1); }
+  return { parent, path, here: inside.filter((w) => splitF(w.folder).parts.length === parts.length).length,
+    folders: [...by].sort((a, b) => cmp(a[0], b[0])).map(([n, c]) => ({ id: `${root}/${[...parts, n].join('\\')}`, name: n, count: c })) };
+}
+function listItems({ q = '', sort = 'recent', group = 'series', filter = 'all', folder = '', exact = '' }) {
   const key = q.trim().toLowerCase();
   const hit = (...xs) => !key || xs.some((x) => String(x).toLowerCase().includes(key));
+  const inside = (w) => !folder || inFolder(w, folder, exact === '1');
   let items = [];
   if (group === 'series') {
-    for (const s of series.values()) if (hit(s.title, s.author, ...workOf(s.volumes[0]).tags)) items.push(seriesJson(s));
-    for (const w of works.values()) if (!w.seriesId && hit(w.title, w.author, ...w.tags)) items.push(workJson(w));
+    for (const s of series.values()) if (s.volumes.map(workOf).some(inside) && hit(s.title, s.author, ...workOf(s.volumes[0]).tags)) items.push(seriesJson(s));
+    for (const w of works.values()) if (!w.seriesId && inside(w) && hit(w.title, w.author, ...w.tags)) items.push(workJson(w));
   } else {
-    for (const w of works.values()) if (hit(w.title, w.author, ...w.tags)) items.push(workJson(w));
+    for (const w of works.values()) if (inside(w) && hit(w.title, w.author, ...w.tags)) items.push(workJson(w));
   }
   if (filter !== 'all') items = items.filter((i) => i.state === filter);
   const t = (x) => (x ? Date.parse(x) : 0);
@@ -202,6 +230,7 @@ createServer(async (req, res) => {
     if (await handleFiles(req, res, p, url, send)) return;
     if (p === '/api/me') return send(res, 200, { owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
     if (p === '/api/shelf/media') return send(res, 200, [{ id: 'manga', name: 'マンガ', icon: 'book', count: works.size }]);
+    if (p === '/api/shelf/folders') return send(res, 200, foldersJson(url.searchParams.get('parent')));
     if (p === '/api/shelf/works') {
       const items = listItems(Object.fromEntries(url.searchParams));
       return send(res, 200, { items, next: null });
@@ -227,7 +256,9 @@ createServer(async (req, res) => {
           const i = vols.findIndex((x) => x.id === w.id);
           const nx = i >= 0 ? vols[i + 1] : null;
           o.next = nx ? { id: nx.id, label: nx.label, cover: `/api/shelf/works/${nx.id}/thumb` } : null;
-        } else o.next = null;
+          const pv = i > 0 ? vols[i - 1] : null;
+          o.prev = pv ? { id: pv.id, label: pv.label, cover: `/api/shelf/works/${pv.id}/thumb` } : null;
+        } else { o.next = null; o.prev = null; }
         return send(res, 200, o);
       }
       if (rest === '/package') {
@@ -236,7 +267,8 @@ createServer(async (req, res) => {
         return send(res, 200, { id: w.id, profile: 'compact', version: `${w.addedAt}-${w.pages}`, cover: `/api/shelf/works/${w.id}/thumb`, pages, size: pages.reduce((a, x) => a + x.size, 0) });
       }
       if (rest === '/thumb') return send(res, 200, coverSvg(w, Number(url.searchParams.get('size') ?? 320)), types['.svg'], { 'Cache-Control': 'max-age=3600' });
-      if (rest === '/pages') return send(res, 200, { count: w.pages, rtl: w.rtl, names: Array.from({ length: w.pages }, (_, i) => `${String(i + 1).padStart(3, '0')}.jpg`), single: [0] });
+      if (rest === '/pages') return send(res, 200, { count: w.pages, rtl: w.rtl, names: Array.from({ length: w.pages }, (_, i) => `${String(i + 1).padStart(3, '0')}.jpg`), single: [0],
+        ...(w.bundle ? { volumes: w.bundle } : {}) });
       if ((m = rest.match(/^\/pages\/(\d+)$/))) {
         const n = Number(m[1]);
         if (n < 0 || n >= w.pages) return send(res, 404, { error: 'not_found' });

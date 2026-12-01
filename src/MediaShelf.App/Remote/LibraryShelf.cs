@@ -318,6 +318,16 @@ internal sealed class LibraryShelf : IShelf, IDisposable
         return lease.Source?.Pages.ToList() ?? [];
     }
 
+    /// <summary>巻ごとの書庫をまとめた書庫の巻（名前は PC のビューアのサイドバーの枝と同じ書き方）。</summary>
+    public IReadOnlyList<ShelfBookVolume> BookVolumes(string workId)
+    {
+        using var lease = Acquire(workId);
+        if (lease.Source is not NestedArchivePageSource { Volumes.Count: > 1 } bundle)
+            return [];
+        var labels = ViewModels.BookVolumeItem.Labels([.. bundle.Volumes.Select(v => v.Name)]);
+        return [.. bundle.Volumes.Select((v, i) => new ShelfBookVolume(labels[i], v.FirstPage, v.PageCount))];
+    }
+
     public IReadOnlyList<long> PageSizes(string workId)
     {
         // ページごとの大きさは書庫を開かないと分からないので、作品の大きさをページの数で割った見積もりにする

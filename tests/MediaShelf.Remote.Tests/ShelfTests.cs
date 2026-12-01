@@ -140,6 +140,8 @@ internal static class ShelfTests
 
         var w = (await e.Get(dev, "/api/shelf/works/w3")).Json();
         Check.Eq(((string?)w["next"]!["id"], (string?)w["next"]!["label"]), ("w5", "第4巻"), "次の巻は重複を飛ばす");
+        Check.Eq(((string?)w["prev"]!["id"], (string?)w["prev"]!["label"]), ("w2", "第2巻"), "前の巻（2026-12-02）");
+        Check.Eq((await e.Get(dev, "/api/shelf/works/w1")).Json()["prev"] is null, true, "1 巻目に前の巻はない");
         var pages = (await e.Get(dev, "/api/shelf/works/w3/pages")).Json();
         Check.Eq(((int?)pages["count"], ((JsonArray)pages["names"]!).Count, (bool?)pages["rtl"]), (28, 28, true));
 
@@ -257,5 +259,38 @@ internal static class ShelfFolderTests
         // 表紙の道には版が付く（端末が長く覚えてよい）
         var one = svc.List(null, "title", "none", null, 0, 100, ["r1/"], exact: true)["items"]!.AsArray().Single()!;
         Check.Eq((string)one["cover"]!, "/api/shelf/works/d/thumb?v=v");
+    }
+}
+
+/// <summary>2026-12-02 ユーザー「読む時に巻数でわけてほしい」：まとめた書庫の巻を、ページの API で端末に渡す。名前はすべて架空。</summary>
+internal static class ShelfBundleTests
+{
+    private sealed class BundleShelf : IShelf
+    {
+        public string Revision => "r1";
+        public IReadOnlyList<ShelfWork> Works() => [new("b", "架空の長編", null, [], "r1/", 30, true, DevShelf.Now, "v"), new("s", "架空の短編", null, [], "r1/", 8, true, DevShelf.Now, "v")];
+        public IReadOnlyDictionary<string, ShelfProgress> AllProgress() => new Dictionary<string, ShelfProgress>();
+        public void SaveProgress(string workId, ShelfProgress progress) { }
+        public IReadOnlyList<int> Bookmarks(string workId) => [];
+        public void SetBookmark(string workId, int page, bool on) { }
+        public IReadOnlyList<string> PageNames(string workId) => [.. Enumerable.Range(0, workId == "b" ? 30 : 8).Select(i => $"{i}.jpg")];
+        public IReadOnlyList<long> PageSizes(string workId) => [];
+        public IReadOnlyList<int> SinglePages(string workId) => [0];
+        public Task<byte[]?> PageAsync(string workId, int index, CancellationToken ct) => Task.FromResult<byte[]?>(null);
+        public Task<byte[]?> CoverAsync(string workId, CancellationToken ct) => Task.FromResult<byte[]?>(null);
+        public IReadOnlyList<SeriesOverride> SeriesOverrides() => [];
+        public void SaveSeriesOverride(SeriesOverride o) { }
+        public IReadOnlyList<ShelfBookVolume> BookVolumes(string workId)
+            => workId == "b" ? [new("第1巻", 0, 12), new("第2巻", 12, 10), new("第3巻", 22, 8)] : [];
+    }
+
+    [Test]
+    public static void PagesTellTheVolumesOfABundle()
+    {
+        var svc = new ShelfService(new BundleShelf());
+        var b = svc.Pages(svc.Work("b")!);
+        Check.Seq(b["volumes"]!.AsArray().Select(v => ((string)v!["label"]!, (int)v["first"]!, (int)v["count"]!)), [("第1巻", 0, 12), ("第2巻", 12, 10), ("第3巻", 22, 8)]);
+        Check.Eq((int)b["count"]!, 30, "ページの数と番号は書庫の全体のまま");
+        Check.Eq(svc.Pages(svc.Work("s")!)["volumes"] is null, true, "ふつうの本には付けない");
     }
 }

@@ -3,7 +3,7 @@
 // - 保存した作品のページ・表紙は、PC に聞かずに保存したものを返す（家でもデータを使わない）
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
-const SHELL = 'msgo-shell-v4';
+const SHELL = 'msgo-shell-v6';
 const SAVED = 'msgo-saved';
 const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
   'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
@@ -46,11 +46,19 @@ self.addEventListener('fetch', (e) => {
         if (hit) return hit;
         return fetch(req);
       }
-      try { return await fetch(req); } catch (err) {
+      // PC の MediaShelf が閉じていると、Tailscale の serve は 502 を返す（つながらないのではなく返事が来る）。
+      // 5xx も「PC が読めない」とみなして、保存したものを返す（2026-12-02 ユーザー指摘「保存済みなのに作品を読めないと出る」）
+      let res;
+      try { res = await fetch(req); } catch (err) {
         const hit = await cache.match(s.key);
         if (hit) return hit;
         throw err;
       }
+      if (res.status >= 500) {
+        const hit = await cache.match(s.key);
+        if (hit) return hit;
+      }
+      return res;
     })());
     return;
   }

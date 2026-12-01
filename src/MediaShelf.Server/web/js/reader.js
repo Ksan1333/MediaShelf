@@ -54,7 +54,11 @@ class Reader {
       const p = local ?? server;
       start = p && !p.finished ? p.page : 0;
     }
+    if (start < 0) start = this.count - 1;   // 前の巻から戻ってきた：最後のページから
     this.page = Math.max(0, Math.min(this.count - 1, start));
+    // まとめた書庫は 1 巻ずつ読む（2026-12-02 ユーザー「読む時に巻数でわけてほしい」）。ページの番号は書庫の全体のまま
+    this.vols = Array.isArray(meta.volumes) && meta.volumes.length > 1 ? meta.volumes : null;
+    this.vi = this.vols ? Math.max(0, this.vols.findIndex((v) => this.page >= v.first && this.page < v.first + v.count)) : 0;
     // PC の方が新しく、先まで読んでいれば聞く（Kindle の同期と同じ）
     if (page == null && local && server && Date.parse(server.updatedAt) > Date.parse(local.updatedAt) && server.page > local.page && !server.finished) {
       this.syncOffer = server.page;
@@ -63,18 +67,24 @@ class Reader {
     this.ended = false;
   }
 
+  // 読んでいる巻のページの範囲（まとめた書庫でなければ全部）
+  get lo() { return this.vols ? this.vols[this.vi].first : 0; }
+  get hi() { return this.vols ? this.vols[this.vi].first + this.vols[this.vi].count - 1 : this.count - 1; }
+  get len() { return this.hi - this.lo + 1; }
+  get titleText() { return this.vols ? `${this.w.title} ${this.vols[this.vi].label}` : this.w.title; }
+
   // ---------- 組み立て ----------
   start() {
     const r = this.root;
     r.append(h(`<div class="chrome topbar">
       <button class="icon-btn" data-act="close" aria-label="閉じる">${icon.back()}</button>
-      <div class="title">${esc(this.w.title)}</div>
+      <div class="title">${esc(this.titleText)}</div>
       <button class="icon-btn" data-act="mark" aria-label="しおり" aria-pressed="false">${icon.bookmark()}</button>
       <button class="icon-btn" data-act="layout" aria-label="表示の設定">${icon.layout()}</button>
     </div>`));
     r.append(h(`<div class="chrome bottombar">
       <div class="slider-row" style="position:relative">
-        <input class="slider ${this.rtl ? 'rtl-slider' : ''}" type="range" min="1" max="${this.count}" step="1" aria-label="ページ">
+        <input class="slider ${this.rtl ? 'rtl-slider' : ''}" type="range" min="1" max="${this.len}" step="1" aria-label="ページ">
         <button class="icon-btn" data-act="pages" aria-label="ページの一覧">${icon.pages()}</button>
       </div>
       <div class="pos"><span data-k="pos"></span><span data-k="left"></span></div>
@@ -100,11 +110,12 @@ class Reader {
 
   buildViews() {
     // 見開き：表紙（0）は 1 ページ、あとは 2 ページずつ。単ページ：1 ページずつ
-    const v = [];
+    // まとめた書庫は今の巻のページだけ（巻の 1 ページ目が表紙）
+    const v = [], lo = this.lo, end = this.hi + 1;
     if (this.spreadMode) {
-      v.push([0]);
-      for (let i = 1; i < this.count; i += 2) v.push(i + 1 < this.count ? [i, i + 1] : [i]);
-    } else for (let i = 0; i < this.count; i++) v.push([i]);
+      v.push([lo]);
+      for (let i = lo + 1; i < end; i += 2) v.push(i + 1 < end ? [i, i + 1] : [i]);
+    } else for (let i = lo; i < end; i++) v.push([i]);
     this.views = v;
   }
   viewOf(page) { return Math.max(0, this.views.findIndex((v) => v.includes(page))); }
@@ -166,11 +177,14 @@ class Reader {
     const vi = this.viewOf(this.page);
     const shown = this.views[vi];
     const lastShown = shown[shown.length - 1];
-    this.slider.value = String(this.page + 1);
-    const left = this.count - 1 - lastShown;
-    const pct = Math.round((lastShown + 1) / this.count * 100);
-    this.root.querySelector('[data-k="pos"]').textContent = shown.length > 1 ? `${shown[0] + 1}–${shown[1] + 1} / ${this.count}` : `${this.page + 1} / ${this.count}`;
-    this.root.querySelector('[data-k="left"]').textContent = left > 0 ? `残り ${left} ページ（${pct}%）` : '最後のページ';
+    // 番号・残り・% は今の巻の中で数える
+    const lo = this.lo, len = this.len;
+    this.slider.value = String(this.page - lo + 1);
+    const left = this.hi - lastShown;
+    const pct = Math.round((lastShown - lo + 1) / len * 100);
+    this.root.querySelector('[data-k="pos"]').textContent = shown.length > 1 ? `${shown[0] - lo + 1}–${shown[1] - lo + 1} / ${len}` : `${this.page - lo + 1} / ${len}`;
+    this.root.querySelector('[data-k="left"]').textContent = left > 0 ? `残り ${left} ページ（${pct}%）` : this.vols && this.vi < this.vols.length - 1 ? `この巻の最後のページ（次は ${this.vols[this.vi + 1].label}）` : '最後のページ';
+    this.root.querySelector('.topbar .title').textContent = this.titleText;
     const marked = shown.some((n) => this.bookmarks.has(n));
     const b = this.root.querySelector('[data-act="mark"]');
     b.setAttribute('aria-pressed', String(marked));
@@ -178,16 +192,58 @@ class Reader {
   }
 
   // ---------- 動き ----------
+  // 巻の端の先（2026-12-02 ユーザー「一番後ろや前で右や左にスワイプしたら前の巻数にいけるように。全く関係ない本への移動はできなくして」）：
+  // まとめた書庫の隣の巻、なければ同じシリーズの隣の巻（PC が返す next・prev）へ。どちらもなければ、先は「読み終わりました」、前は止まる
   turn(delta) {
     if (this.ended) { if (delta < 0) this.render(-1); return; }
     const vi = this.viewOf(this.page);
     const to = vi + delta;
-    if (to < 0) return;
-    if (to >= this.views.length) { this.showEnd(); return; }
+    if (to < 0) {
+      if (this.vols && this.vi > 0) { this.switchVolume(this.vi - 1, 'last', delta); return; }
+      const pv = this.w.prev;
+      if (pv && this.canOpen(pv.id)) { this.toNeighbor(pv.id, -1); return; }
+      this.toast(pv ? '前の巻は保存していないので、Wi-Fi のときに読めます。' : 'この巻の最初のページです。');
+      return;
+    }
+    if (to >= this.views.length) {
+      if (this.vols && this.vi < this.vols.length - 1) { this.switchVolume(this.vi + 1, 'first', delta); return; }
+      const nx = this.w.next;
+      if (nx && this.canOpen(nx.id)) {
+        progress.set(this.w.id, this.count - 1, true, this.count);
+        if (prefs.dropFinished && saved.has(this.w.id)) removeSaved(this.w.id);
+        this.toNeighbor(nx.id, 0);
+        return;
+      }
+      this.showEnd();
+      return;
+    }
     this.page = this.views[to][0];
     this.render(delta);
   }
-  goPage(n) { this.page = Math.max(0, Math.min(this.count - 1, n)); this.render(0); }
+  canOpen(id) { return net.canReadPc || saved.has(id); }
+  /** まとめた書庫の別の巻へ（where は 'first'・'last'・ページの番号） */
+  switchVolume(i, where, dir = 0) {
+    this.vi = i;
+    this.buildViews();
+    this.slider.max = String(this.len);
+    this.page = where === 'first' ? this.lo : where === 'last' ? this.views[this.views.length - 1][0] : Math.max(this.lo, Math.min(this.hi, where));
+    this.render(dir);
+    this.toast(this.vols[i].label);
+  }
+  /** 同じシリーズの隣の巻を開く（page が -1 なら最後のページ） */
+  toNeighbor(id, page) {
+    this.teardown();
+    this.cb.onNext?.(id, page);
+  }
+  goPage(n) {
+    // まとめた書庫で別の巻のページ（しおり・続きからの「移動」）なら、その巻へ
+    if (this.vols && (n < this.lo || n > this.hi)) {
+      const i = this.vols.findIndex((v) => n >= v.first && n < v.first + v.count);
+      if (i >= 0) { this.switchVolume(i, n); return; }
+    }
+    this.page = Math.max(this.lo, Math.min(this.hi, n));
+    this.render(0);
+  }
 
   showEnd() {
     this.ended = true;
@@ -333,9 +389,10 @@ class Reader {
     const s = this.slider;
     let peek = null;
     const show = () => {
-      const n = Number(s.value) - 1;
+      const k = Number(s.value) - 1;
+      const n = this.lo + k;   // 書庫の全体での番号
       if (!peek) { peek = h('<div class="peek"><img alt=""><span></span></div>'); s.parentElement.append(peek); }
-      const frac = (n) / Math.max(1, this.count - 1);
+      const frac = k / Math.max(1, this.len - 1);
       const along = this.rtl ? 1 - frac : frac;
       const r = s.getBoundingClientRect(), pr = s.parentElement.getBoundingClientRect();
       const x = r.left - pr.left + 11 + along * (r.width - 22);
@@ -343,10 +400,10 @@ class Reader {
       const img = peek.querySelector('img');
       const src = `/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60`;
       if (img.getAttribute('src') !== src) img.src = src;
-      peek.querySelector('span').textContent = `${n + 1} / ${this.count}`;
+      peek.querySelector('span').textContent = `${k + 1} / ${this.len}`;
     };
     s.addEventListener('input', show);
-    s.addEventListener('change', () => { peek?.remove(); peek = null; this.goPage(Number(s.value) - 1); });
+    s.addEventListener('change', () => { peek?.remove(); peek = null; this.goPage(this.lo + Number(s.value) - 1); });
   }
 
   // ---------- シート ----------
@@ -359,10 +416,17 @@ class Reader {
   }
   pagesSheet() {
     const marks = this.bookmarks;
-    const el = this.sheet(`<div class="top" style="min-height:40px"><h1 style="font-size:17px">ページ</h1><button class="icon-btn" data-act="x" aria-label="閉じる">${icon.close()}</button></div>
-      <div class="thumbs">${Array.from({ length: this.count }, (_, n) => `<button data-p="${n}" ${this.views[this.viewOf(this.page)].includes(n) ? 'aria-current="true"' : ''}>
-        <img loading="lazy" src="/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60" alt=""><span>${marks.has(n) ? '★ ' : ''}${n + 1}</span></button>`).join('')}</div>`);
+    // まとめた書庫は今の巻のページだけ。上に巻を切り替えるチップ
+    const lo = this.lo;
+    const el = this.sheet(`<div class="top" style="min-height:40px"><h1 style="font-size:17px">${this.vols ? esc(this.vols[this.vi].label) : 'ページ'}</h1><button class="icon-btn" data-act="x" aria-label="閉じる">${icon.close()}</button></div>
+      ${this.vols ? `<div class="chips tight" aria-label="巻">${this.vols.map((v, i) => `<button class="chip" data-v="${i}" aria-pressed="${i === this.vi}">${esc(v.label)}</button>`).join('')}</div>` : ''}
+      <div class="thumbs">${Array.from({ length: this.len }, (_, k) => lo + k).map((n) => `<button data-p="${n}" ${this.views[this.viewOf(this.page)].includes(n) ? 'aria-current="true"' : ''}>
+        <img loading="lazy" src="/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60" alt=""><span>${marks.has(n) ? '★ ' : ''}${n - lo + 1}</span></button>`).join('')}</div>`);
     el.querySelector('[data-act="x"]').addEventListener('click', () => this.closeSheet());
+    el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => {
+      const i = Number(b.dataset.v);
+      if (i !== this.vi) { this.switchVolume(i, 'first'); this.pagesSheet(); }
+    }));
     el.querySelectorAll('[data-p]').forEach((b) => b.addEventListener('click', () => { this.closeSheet(); this.toggleChrome(false); this.goPage(Number(b.dataset.p)); }));
     el.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'center' });
   }
