@@ -1,6 +1,7 @@
 using System.IO;
 using System.IO.Compression;
 using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
@@ -358,6 +359,60 @@ public sealed class VolumeBundleTests : IDisposable
         Assert.All(reports, r => Assert.Equal(2, r.Count));
         Assert.Equal(finished[^1].OverallTotal, finished[^1].OverallDone);
         Assert.True(reports.Zip(reports.Skip(1)).All(pair => pair.First.OverallDone <= pair.Second.OverallDone));
+    }
+
+    [Fact]
+    public void Scan_ShowsEachBundleRightAfterMergingIt() => UiThread.Run(async () =>
+    {
+        // 2026-12-01 ユーザー指摘「巻まとめても再捜査しないとすぐ反映されない」: 1 シリーズまとめたら、次のシリーズにかかる前に一覧に出す
+        var recycleBin = new FakeRecycleBin();
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), recycleBin,
+            new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        var shelf = _temp.Combine("E", "lib", "商業");
+        Directory.CreateDirectory(shelf);
+        foreach (var name in new[] { "Aaa_v01.rar", "Aaa_v02.rar", "Bbb_v01.rar", "Bbb_v02.rar" })
+            Rar(Path.Combine(shelf, name), [Text("001.png", name)]);
+        foreach (var file in Directory.GetFiles(shelf))
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+        var rootId = library.AddRoot(_temp.Combine("E", "lib")).Root!.Id;
+        library.SetFolderSetting(new FolderSetting(rootId, "商業", null, null, MergeVolumes: true));
+        var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new Dialogs(),
+            settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        List<string>? seenWhileMergingB = null;
+        recycleBin.BeforeMove = path =>
+        {
+            if (seenWhileMergingB is null && Path.GetFileName(path).StartsWith("Bbb", StringComparison.Ordinal))
+                seenWhileMergingB = System.Windows.Application.Current?.Dispatcher.Invoke(() => shell.Works.Select(r => Path.GetFileName(r.Work.SourcePath)).ToList())
+                    ?? [.. shell.Works.Select(r => Path.GetFileName(r.Work.SourcePath))];
+        };
+
+        await shell.ScanAllCommand.ExecuteAsync(null);
+
+        Assert.NotNull(seenWhileMergingB);
+        Assert.Contains("Aaa.zip", seenWhileMergingB);
+        Assert.DoesNotContain("Aaa_v01.rar", seenWhileMergingB);
+        Assert.Equal(["Aaa.zip", "Bbb.zip"], shell.Works.Select(r => Path.GetFileName(r.Work.SourcePath)).Order(StringComparer.Ordinal));
+    });
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, MediaShelf.App.Services.RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
     }
 
     private sealed class ListProgress<T>(List<T> list) : IProgress<T>

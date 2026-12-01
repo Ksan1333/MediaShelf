@@ -1,3 +1,4 @@
+using System.IO;
 using MediaShelf.App.Services;
 using MediaShelf.Organizing;
 
@@ -5,7 +6,7 @@ namespace MediaShelf.App.ViewModels;
 
 // 巻をまとめている間の表示（ADR 0015。2026-12-01 ユーザー指摘「走査中としかでてなくていまどのまんがをどこまで進めたのかがわかりにくいので分かるようにしたい」）。
 // 右下の作業の欄に、何シリーズ目か・まんがの名前（1 行目）、段階・巻・このシリーズと全体の大きさ（2 行目）、全体の進み具合のバーを出し、「中止」で止められる。
-// 1 シリーズ終えるたびに、状態欄に「「作品名」をまとめました（3 / 27）」を出す（まとめられなかったら理由）。
+// 1 シリーズ終えるたびに、そのフォルダーを読み直して一覧に出し、状態欄に「「作品名」をまとめました（3 / 27）」を出す（まとめられなかったら理由）。
 public sealed partial class ShellViewModel
 {
     /// <summary>まとめる（進み具合を作業の欄に出す）。中止したら OperationCanceledException（書きかけの zip は消してある）。</summary>
@@ -20,25 +21,46 @@ public sealed partial class ShellViewModel
             activity.Detail = VolumeMergeDetail(p);
             activity.Percent = p.OverallTotal == 0 ? 100 : p.OverallDone * 100.0 / p.OverallTotal;
         });
-        var dispatcher = System.Windows.Application.Current?.Dispatcher;
-        var progress = new ForwardProgress<VolumeMergeProgress>(p =>
-        {
-            if (p.Finished)
-            {
-                // 終えた知らせは間引かずに、状態欄へ出す
-                var text = p.Error is null
-                    ? $"「{p.Series}」を {p.Entry} にまとめました（{p.Index + 1:N0} / {p.Count:N0} シリーズ）"
-                    : $"「{p.Series}」はまとめられませんでした（{p.Index + 1:N0} / {p.Count:N0} シリーズ）: {p.Error}";
-                if (dispatcher is null)
-                    StatusText = text;
-                else
-                    dispatcher.BeginInvoke(() => StatusText = text);
-            }
-            throttled.Report(p);
-        });
+        int bundles = 0, volumes = 0;
+        var errors = new List<string>();
         try
         {
-            return await Task.Run(() => _library.MergeVolumes(plans, progress, cancellationToken), cancellationToken);
+            var sizes = await Task.Run(() => plans.Select(p => VolumeMergeWork(p.Plan)).ToList(), cancellationToken);
+            var overallTotal = sizes.Sum();
+            long before = 0;
+            // 1 シリーズずつまとめ、まとめたらすぐそのフォルダーを読み直して一覧に出す（2026-12-01 ユーザー指摘「巻まとめても再捜査しないとすぐ反映されない」:
+            // 前はまとめた zip が、そのルートの走査（ルートの順でいちばん最後のこともある）まで一覧に出なかった）
+            for (var k = 0; k < plans.Count; k++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var (root, plan) = plans[k];
+                var index = k;
+                var offset = before;
+                var progress = new ForwardProgress<VolumeMergeProgress>(p => throttled.Report(p with
+                {
+                    Index = index, Count = plans.Count, OverallDone = offset + p.OverallDone, OverallTotal = overallTotal,
+                }));
+                var merged = await Task.Run(() => _library.MergeVolumes([(root, plan)], progress, cancellationToken), cancellationToken);
+                before += sizes[k];
+                bundles += merged.Bundles;
+                volumes += merged.Volumes;
+                errors.AddRange(merged.Errors);
+                var count = $"{k + 1:N0} / {plans.Count:N0} シリーズ";
+                if (merged.Bundles == 0)
+                {
+                    StatusText = $"「{plan.Key}」はまとめられませんでした（{count}）: {string.Join(" ", merged.Errors)}";
+                    continue;
+                }
+                if (root.CurrentPath is { } rootPath)
+                {
+                    var folder = Path.GetRelativePath(rootPath, plan.Folder);
+                    IReadOnlyCollection<string> scope = [folder == "." ? "" : folder];
+                    if (await Task.Run(() => _library.ScanFolders(root, scope, null, cancellationToken), cancellationToken) is not null)
+                        await MergeScannedAsync([(root, scope)]);
+                }
+                StatusText = $"「{plan.Key}」を {Path.GetFileName(plan.Target)} にまとめました（{count}）";
+            }
+            return new VolumeMergeSummary(bundles, volumes, errors);
         }
         finally
         {
@@ -72,6 +94,10 @@ public sealed partial class ShellViewModel
         var shown = p.Step == "確認" ? Math.Clamp(p.Done - size, 0, size) : Math.Min(p.Done, size);
         return $"{named}（{WorkRow.FormatSize(shown)} / {WorkRow.FormatSize(size)}）";
     }
+
+    /// <summary>シリーズの仕事のバイト数（書く分と読み直す分。LibraryService.MergeVolumes と同じ数え方）。</summary>
+    private static long VolumeMergeWork(VolumeBundlePlan plan) =>
+        plan.Members.Sum(m => File.Exists(m) ? new FileInfo(m).Length * 2 : 0);
 
     /// <summary>呼んだスレッドでそのまま渡す進み具合。</summary>
     private sealed class ForwardProgress<T>(Action<T> report) : IProgress<T>
