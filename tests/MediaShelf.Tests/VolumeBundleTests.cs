@@ -44,6 +44,12 @@ public sealed class VolumeBundleTests : IDisposable
     [InlineData("Kakuu_Hon_Complete_01-04", "Kakuu_Hon_Complete")]
     [InlineData("架空の本 第3巻", "架空の本")]
     [InlineData("架空の本 1~12巻", "架空の本")]
+    [InlineData("Kakuu_Hon_02_06-10_14-16r", "Kakuu_Hon")] // 2026-12-01: 番号がいくつも並ぶ名前
+    [InlineData("Kakuu_Hon_01_07w", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_04_fixw", "Kakuu_Hon")] // 番号の後ろの文字が長い名前
+    [InlineData("Kakuu_Hon_05s-06sbsz", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_2_01", "Kakuu_Hon_2")] // 1 桁の番号（続編の番号）は前に残す
+    [InlineData("Kakuu_Hon_x2", null)]
     [InlineData("Kakuu_Hon", null)]
     [InlineData("Kakuu_Hon_vOfficial_Fanbook", null)]
     [InlineData("Kakuu_coffee_break", null)]
@@ -55,7 +61,9 @@ public sealed class VolumeBundleTests : IDisposable
         var v1 = Volume("Kakuu_Hon_v01.rar", 2);
         var v23 = Volume("Kakuu_Hon_v02-03.rar", 3);
         var v4 = Volume("Kakuu_Hon_v04.rar", 1);
-        var other = Volume("Betsu_no_Hon_v01.rar", 1); // 1 巻だけのシリーズはまとめない
+        var other = Path.Combine(Folder, "Betsu_no_Hon_v01.zip"); // zip の巻 1 つだけのシリーズはまとめない（rar は下の SingleRar_IsRepackedIntoZip）
+        using (var single = ZipFile.Open(other, ZipArchiveMode.Create))
+            single.CreateEntry("001.png");
         var originals = new[] { v1, v23, v4 }.ToDictionary(p => Path.GetFileName(p)!, File.ReadAllBytes);
         var bin = new FakeRecycleBin();
 
@@ -96,6 +104,35 @@ public sealed class VolumeBundleTests : IDisposable
         Assert.Equal(0, inspector.InnerReads);
         using var volume = book.OpenVolume(1);
         Assert.Equal("Kakuu_Hon_v02-03.rar-3", System.Text.Encoding.UTF8.GetString(volume.ReadPage(2)));
+    }
+
+    /// <summary>
+    /// 2026-12-01 ユーザー「走査をすると同時に rar を zip 化して。そうしないと開くのが遅いから」: 巻が 1 つだけの rar・巻の番号のない rar も、
+    /// その名前の zip（巻は画像を無圧縮で入れた zip）に詰め替える。番号の付き方が違う巻（「_04_fixw」）も同じシリーズにまとめる。
+    /// </summary>
+    [Fact]
+    public void SingleRars_AreRepackedIntoZip_OddNumberedVolumesJoinTheirSeries()
+    {
+        var single = Volume("Kakuu_Hon_v01.rar", 2);
+        var plain = Volume("Betsu_no_Hon_Fanbook.rar", 1);
+        var a = Volume("Sanbanme_01.rar", 1);
+        var b = Volume("Sanbanme_04_fixw.rar", 1);
+        var bin = new FakeRecycleBin();
+
+        var plans = VolumeBundles.Plan(Folder, TimeSpan.Zero).OrderBy(p => p.Key, StringComparer.Ordinal).ToList();
+        Assert.Equal(["Betsu_no_Hon_Fanbook", "Kakuu_Hon", "Sanbanme"], plans.Select(p => p.Key));
+        foreach (var plan in plans)
+            Assert.Null(VolumeBundles.Execute(plan, bin).Error);
+
+        Assert.Equal([plain, single, a, b], bin.Recycled.Order(StringComparer.Ordinal));
+        Assert.Equal(["Kakuu_Hon_v01.zip"], VolumeBundles.EntryNames(Path.Combine(Folder, "Kakuu_Hon.zip")));
+        Assert.Equal(["Betsu_no_Hon_Fanbook.zip"], VolumeBundles.EntryNames(Path.Combine(Folder, "Betsu_no_Hon_Fanbook.zip")));
+        Assert.Equal(["Sanbanme_01.zip", "Sanbanme_04_fixw.zip"], VolumeBundles.EntryNames(Path.Combine(Folder, "Sanbanme.zip")));
+        using (var book = NestedArchivePageSource.TryOpen(Path.Combine(Folder, "Kakuu_Hon.zip"), cacheRoot: _temp.Combine("cache")))
+            Assert.Equal([2], book!.Volumes.Select(v => v.PageCount));
+
+        // 詰め替えたあとは、次の走査でまた詰め替えない
+        Assert.Empty(VolumeBundles.Plan(Folder, TimeSpan.Zero));
     }
 
     [Fact]
@@ -559,7 +596,8 @@ public sealed class VolumeBundleTests : IDisposable
         await shell.ScanAllCommand.ExecuteAsync(null);
 
         var store = new CatalogStore(database);
-        Assert.Equal(["Aaa.zip", "Bbb.zip", "Ccc.rar"], shell.Works.Select(r => Path.GetFileName(r.Work.SourcePath)).Order(StringComparer.Ordinal));
+        // 2026-12-01: 巻の番号のない rar も zip に詰め替える
+        Assert.Equal(["Aaa.zip", "Bbb.zip", "Ccc.zip"], shell.Works.Select(r => Path.GetFileName(r.Work.SourcePath)).Order(StringComparer.Ordinal));
     });
 
     private sealed class NullOpener : IFileOpener

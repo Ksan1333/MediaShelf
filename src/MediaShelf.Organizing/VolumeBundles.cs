@@ -57,7 +57,9 @@ public static partial class VolumeBundles
         return key.Length >= 2 ? key : null;
     }
 
-    [GeneratedRegex(@"^(?<key>.+?)[ _\-.]+v?\d{1,4}[a-z]?\d?(?:[-~～]v?\d{1,4}[a-z]?\d?)?(?:[ _\-]?(?:fix|[a-z]\d?))?(?:[ _]*\(\d+\))?[ _\-]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // 2026-12-01 ユーザー指摘「商業誌で一緒に出来てないやつある」: 「_02_06-10_14-16r」「_01_07w」のように番号がいくつも並ぶ名前（前の番号は 2 桁以上）と、
+    // 「_04_fixw」「_05s-06sbsz」のように番号の後ろの文字が長い名前も、巻の番号として除く
+    [GeneratedRegex(@"^(?<key>.+?)(?:[ _\-.]+v?\d{2,4}[a-z]{0,4}\d?(?:[-~～]v?\d{1,4}[a-z]{0,4}\d?)?)*[ _\-.]+v?\d{1,4}[a-z]{0,4}\d?(?:[-~～]v?\d{1,4}[a-z]{0,4}\d?)?(?:[ _\-]?(?:fix[a-z]?|[a-z]{1,4}\d?))?(?:[ _]*\(\d+\))?[ _\-]*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex VolumePattern();
 
     [GeneratedRegex(@"^(?<key>.+?)[ _　]*(?:第)?\d{1,4}(?:[-~～]\d{1,4})?巻.*$", RegexOptions.CultureInvariant)]
@@ -73,7 +75,7 @@ public static partial class VolumeBundles
     private static partial Regex CopyNumber();
 
     /// <summary>
-    /// フォルダーのすぐ下の書庫から、まとめるシリーズを決める（中のフォルダーは見ない）。巻が 2 つ以上あるシリーズだけ。
+    /// フォルダーのすぐ下の書庫から、まとめるシリーズを決める（中のフォルダーは見ない）。巻が 2 つ以上あるシリーズと、rar など zip でない書庫（巻が 1 つ・巻の番号がないものも。zip に詰め替える）。
     /// すでにまとめた zip（中身が書庫だけの zip で、名前に巻の番号がないもの）があれば、そこへ足す。前に落ちて残った書きかけは消す。
     /// 更新から minimumAge（既定は 1 分）たっていない書庫は入れない（コピー中・落としたばかりの書庫を巻き込まない）。
     /// </summary>
@@ -115,10 +117,15 @@ public static partial class VolumeBundles
             if (key is null)
             {
                 // 巻の番号のない zip は、まとめた zip ならそのシリーズ（「名前 (1).zip」の (1) は除く）
-                if (!IsBundle(path))
-                    continue;
-                bundle = true;
-                key = CopyNumber().Match(stem) is { Success: true } copy ? copy.Groups["stem"].Value : stem;
+                if (IsZip(path))
+                {
+                    if (!IsBundle(path))
+                        continue;
+                    bundle = true;
+                    key = CopyNumber().Match(stem) is { Success: true } copy ? copy.Groups["stem"].Value : stem;
+                }
+                else
+                    key = stem; // 巻の番号のない rar なども、その名前の zip に詰め替える（2026-12-01 ユーザー「rar を zip 化して。そうしないと開くのが遅い」）
             }
             var compare = CompareKey(key);
             if (!groups.TryGetValue(compare, out var group))
@@ -136,7 +143,9 @@ public static partial class VolumeBundles
                     plans.Add(new VolumeBundlePlan(folder, key, nested, true, [nested]));
                 continue;
             }
-            if (volumes.Count + bundles.Count < 2)
+            // 巻が 1 つだけのシリーズは、rar など zip でない巻だけ zip に詰め替える（2026-12-01 ユーザー「走査をすると同時に rar を zip 化して。
+            // そうしないと開くのが遅いから」。前は巻が 2 つ以上のシリーズだけまとめていた）。zip の巻 1 つはそのまま
+            if (volumes.Count + bundles.Count < 2 && IsZip(volumes[0]))
                 continue;
             string target;
             var exists = bundles.Count > 0;
@@ -148,6 +157,8 @@ public static partial class VolumeBundles
         }
         return plans;
     }
+
+    private static bool IsZip(string path) => string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>中身がすべて書庫の zip（フォルダーの項目は数えない）。読めない zip は false。</summary>
     public static bool IsBundle(string path)
