@@ -1155,11 +1155,24 @@ public partial class ShellView : UserControl
     /// <summary>サイドバーの一覧の右クリック: その作品（選択に入っていれば選んだ作品すべて）の操作のメニューを出す。見ている作品は変えない。</summary>
     private void OnViewerItemRightClick(object sender, MouseButtonEventArgs e)
     {
-        if (DataContext is not ShellViewModel shell || ViewerRowAt(e.OriginalSource as DependencyObject, out _) is not { } row)
+        if (DataContext is not ShellViewModel shell || IsOnVolumeBranch(e.OriginalSource as DependencyObject)
+            || ViewerRowAt(e.OriginalSource as DependencyObject, out _) is not { } row)
             return;
         e.Handled = true;
         shell.PickForMenu(row);
         OpenViewedWorkMenu(ViewerItemList, overVideo: false);
+    }
+
+    /// <summary>
+    /// source が作品の行の下の巻の枝の上か（2026-12-02 ユーザー指摘「サイドバーのアイテムを右クリックすると、巻ではなく親が選択される。
+    /// その巻を消したり名前変更したりしたいだけなのに」: 巻の右クリックは巻のメニュー（VolumeMenu）に任せ、親の作品を選ばない）。
+    /// </summary>
+    internal static bool IsOnVolumeBranch(DependencyObject? source)
+    {
+        for (var node = source; node is not null && node is not ListBoxItem; node = ParentOf(node))
+            if (node is FrameworkElement { DataContext: BookVolumeItem })
+                return true;
+        return false;
     }
 
     /// <summary>サイドバーの一覧で source の行（丸の上なら onMark）。</summary>

@@ -26,6 +26,27 @@ public sealed class NestedArchiveTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
+    /// <summary>
+    /// 2026-12-02 ユーザー指摘「サイドバーのアイテムを右クリックすると、巻ではなく親が選択される」: 巻の枝の上の右クリックは、
+    /// 作品の行の右クリック（親の作品を選んで作品のメニュー）にせず、巻のメニューに任せる。
+    /// </summary>
+    [Fact]
+    public void RightClickOnVolumeBranch_IsLeftToTheVolumeMenu() => UiThread.Run(() =>
+    {
+        var label = new System.Windows.Controls.TextBlock();
+        var branch = new System.Windows.Controls.Grid { DataContext = new BookVolumeItem(0, "Kakuu_Hon_v02.zip", "第2巻", 3, isLast: true) };
+        branch.Children.Add(label);
+        var title = new System.Windows.Controls.TextBlock();
+        var row = new System.Windows.Controls.StackPanel();
+        row.Children.Add(title);
+        row.Children.Add(branch);
+        var item = new System.Windows.Controls.ListBoxItem { Content = row };
+
+        Assert.True(MediaShelf.App.Views.ShellView.IsOnVolumeBranch(label));
+        Assert.False(MediaShelf.App.Views.ShellView.IsOnVolumeBranch(title)); // 作品の行の上は今までどおり作品のメニュー
+        return Task.CompletedTask;
+    });
+
     private static byte[] Png(int width, int height)
     {
         var bitmap = BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, new byte[width * height], width);
@@ -352,6 +373,9 @@ public sealed class NestedArchiveTests : IDisposable
         shell = TestShell.ShowAllMedia(shell);
         await shell.AddArchiveFormatsOnceAsync();
         shell.Reload();
+        // 2026-12-02: メディアを出すと裏で走査することがあり、終わりの「走査完了」が下の状態欄の確かめを上書きしていた（ときどき落ちた）。終わるのを待つ
+        for (var i = 0; i < 500 && shell.IsScanning; i++)
+            await Task.Delay(20);
 
         var book = shell.Works.Single(w => w.Title == "架空の本 1-2巻");
         Assert.True(ShellViewModel.CanOpenInApp(book.Work));
