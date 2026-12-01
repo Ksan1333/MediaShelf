@@ -157,6 +157,17 @@ public sealed partial class ShellViewModel
             OnPropertyChanged(name);
     }
 
+    /// <summary>
+    /// 一覧の外（作者別のメディアの欄）の作品の右クリックのメニューを開いた: その作品をメニューの相手にする（閉じたあと EndCardMenu で忘れる）。
+    /// 2026-12-01 ユーザー指摘「F4U の作者別で性処理メイドさんを移そうとすると、今日はダメって言いましたよねが移されそうになる」:
+    /// 作者別の欄の作品は一覧の選択にならないので、前は「入れる先」などが一覧で選んでいた別の作品を相手にしていた（「開く」だけ欄の作品だった）。
+    /// </summary>
+    public void PrepareWorkMenu(WorkRow work)
+    {
+        _menuCard = work;
+        _cardTargets = [work];
+    }
+
     /// <summary>カードのメニューを閉じて、項目の実行も済んだ: 相手を忘れる（ほかの操作の相手にしない）。</summary>
     public void EndCardMenu(object? card)
     {

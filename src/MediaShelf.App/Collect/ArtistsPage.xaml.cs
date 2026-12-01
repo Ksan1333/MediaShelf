@@ -1119,18 +1119,35 @@ public partial class ArtistsPage : UserControl
         card.Tag = shell;
         menu.Opened -= OnMediaWorkMenuOpened;
         menu.Opened += OnMediaWorkMenuOpened;
+        menu.Closed -= OnMediaWorkMenuClosed;
+        menu.Closed += OnMediaWorkMenuClosed;
     }
+
+    /// <summary>開いたときの相手（閉じたときに忘れる相手。閉じるまでに欄が作り直されても、開いたときの作品で忘れる）。</summary>
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<ContextMenu, WorkRow> menuWorks = new();
 
     void OnMediaWorkMenuOpened(object sender, RoutedEventArgs e)
     {
         if (sender is not ContextMenu { PlacementTarget: FrameworkElement { DataContext: WorkRow work } } menu)
             return;
+        // 「入れる先」・削除・タグなども、一覧で選んでいる作品ではなく、右クリックした欄の作品を相手にする（2026-12-01 ユーザー指摘）
+        menuWorks.AddOrUpdate(menu, work);
+        shell.PrepareWorkMenu(work);
         foreach (var item in menu.Items.OfType<MenuItem>())
             if (ReferenceEquals(item.Command, shell.OpenCommand) || ReferenceEquals(item.Tag, MediaWorkOpenMark))
             {
                 item.Tag = MediaWorkOpenMark;
                 item.Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => OpenMediaWork(work));
             }
+    }
+
+    /// <summary>閉じた: 項目の実行（閉じたあとに動く）が済んでから、相手を忘れる（カードのメニューと同じ）。</summary>
+    void OnMediaWorkMenuClosed(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ContextMenu menu || !menuWorks.TryGetValue(menu, out var work))
+            return;
+        menuWorks.Remove(menu);
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => shell.EndCardMenu(work));
     }
 
     static readonly object MediaWorkOpenMark = new();

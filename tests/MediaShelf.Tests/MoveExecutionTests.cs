@@ -142,6 +142,26 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Equal(VideoPath, _library.ListWorks().Single(w => w.Id == chosen.Work.Id).SourcePath);
     }
 
+    /// <summary>
+    /// 2026-12-01 ユーザー指摘「F4U の作者別で性処理メイドさんを移そうとすると、今日はダメって言いましたよねが移されそうになる」:
+    /// 作者別の欄の作品の右クリックの「入れる先」は、一覧で選んでいる作品ではなく、右クリックした作品を移す。
+    /// </summary>
+    [Fact]
+    public async Task AuthorPageWorkMenu_MovesTheClickedWork_NotTheListSelection()
+    {
+        var shell = InboxShell(new Dialogs());
+        var selectedInList = shell.Works.Single(w => w.Work.SourcePath == @"10_video\ABC-123 架空の品番作品 (1).mp4");
+        var clicked = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+        shell.SelectedItem = selectedInList;
+
+        shell.PrepareWorkMenu(clicked); // 作者別の欄の作品のメニューを開いた
+        await shell.MoveToCommand.ExecuteAsync(Anime(shell));
+        shell.EndCardMenu(clicked);
+
+        Assert.True(File.Exists(Full(@"20_anime\星見サークル; 夜明けの記録.mp4")));
+        Assert.True(File.Exists(Full(@"10_video\ABC-123 架空の品番作品 (1).mp4"))); // 一覧で選んでいた作品は移さない
+    }
+
     /// <summary>画像だけのフォルダー（1 冊の本）は、新着の整理でもフォルダーのまま移す。新着の整理でなければ今までどおりフォルダーごと。</summary>
     [Fact]
     public void MovesContents_KeepsImageBooksAndNonInboxFoldersWhole()
