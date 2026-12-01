@@ -49,14 +49,16 @@ public sealed class ZipPageSource : IPageSource
 
     public IReadOnlyList<string> Pages { get; }
 
-    public static ZipPageSource Open(string path, ReadingLimits? limits = null)
+    public static ZipPageSource Open(string path, ReadingLimits? limits = null) => Open(PageFiles.OpenRead(path), limits);
+
+    /// <summary>途中へ飛べるストリームの ZIP を開く（まとめた ZIP の中の巻。閉じるとストリームも閉じる）。</summary>
+    public static ZipPageSource Open(Stream stream, ReadingLimits? limits = null)
     {
         limits ??= ReadingLimits.Default;
-        var stream = PageFiles.OpenRead(path);
         ZipArchive archive;
         try
         {
-            archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, ZipNames.NameEncoding);
         }
         catch (InvalidDataException ex)
         {

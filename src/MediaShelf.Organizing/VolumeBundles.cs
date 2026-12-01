@@ -36,8 +36,11 @@ public static partial class VolumeBundles
     /// <summary>書いている途中の zip に付ける名前の後ろ（落ちて残ったら、次にまとめるときに消す）。</summary>
     public const string TempSuffix = ".mediashelf-bundling";
 
-    /// <summary>巻をほどいて書いた zip に付けるコメント（付いた zip は、巻の中をもう調べない）。</summary>
-    public const string FlattenedComment = "MediaShelf: volumes flattened";
+    /// <summary>
+    /// 今の形で書いた zip に付けるコメント（巻は無圧縮の zip・巻の中の巻はほどいた・範囲の巻はフォルダーごとに分けた）。
+    /// 付いていないまとめた zip は、次の走査で 1 回だけ今の形に作り直す。
+    /// </summary>
+    public const string CurrentComment = "MediaShelf: volumes as zip v2";
 
     /// <summary>
     /// ファイル名（拡張子を除く）から巻の番号などを除いた、シリーズの名前。巻の番号が読めなければ null。
@@ -81,7 +84,7 @@ public static partial class VolumeBundles
         foreach (var path in Directory.EnumerateFiles(folder))
         {
             var name = Path.GetFileName(path);
-            if (name.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase) || name.Contains(TempSuffix + ".part", StringComparison.OrdinalIgnoreCase))
+            if (name.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase) || name.Contains(TempSuffix + ".", StringComparison.OrdinalIgnoreCase))
             {
                 TryDelete(path);
                 continue;
@@ -128,8 +131,8 @@ public static partial class VolumeBundles
         {
             if (volumes.Count == 0)
             {
-                // 前にまとめた zip の巻の中に、巻の書庫がさらに入っていれば、ほどき直す（2026-12-01。下の Execute）
-                if (bundles.FirstOrDefault(HasNestedVolumes) is { } nested)
+                // 前の形でまとめた zip は、今の形に作り直す（2026-12-01。下の Execute）
+                if (bundles.FirstOrDefault(NeedsRework) is { } nested)
                     plans.Add(new VolumeBundlePlan(folder, key, nested, true, [nested]));
                 continue;
             }
@@ -163,16 +166,13 @@ public static partial class VolumeBundles
         }
     }
 
-    /// <summary>
-    /// まとめた zip の巻の中に、巻の書庫がさらに入っているか（巻の先頭のファイルが書庫か。巻の頭だけを読むので速い）。
-    /// 読めない zip・7z の巻（頭からは読めない）は false。
-    /// </summary>
-    public static bool HasNestedVolumes(string bundlePath)
+    /// <summary>今の形（<see cref="CurrentComment"/>）でない、まとめた zip か。読めない zip は false。</summary>
+    public static bool NeedsRework(string bundlePath)
     {
         try
         {
             using var zip = ZipFile.OpenRead(bundlePath);
-            return zip.Comment != FlattenedComment && zip.Entries.Where(e => !IsDirectory(e)).Any(e => StartsWithVolume(e.Open));
+            return zip.Comment != CurrentComment;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or NotSupportedException)
         {
@@ -180,33 +180,137 @@ public static partial class VolumeBundles
         }
     }
 
-    /// <summary>書庫の頭から読んで、最初のファイルが書庫か（rar・zip。7z と読めないものは false）。</summary>
-    private static bool StartsWithVolume(Func<Stream> open)
-    {
-        try
-        {
-            using var stream = open();
-            using var reader = SharpCompress.Readers.ReaderFactory.Open(stream, new SharpCompress.Readers.ReaderOptions { LeaveStreamOpen = true });
-            while (reader.MoveToNextEntry())
-            {
-                if (reader.Entry.IsDirectory)
-                    continue;
-                return ArchiveFormats.Of(reader.Entry.Key ?? "") != ArchiveFormat.None;
-            }
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
-        {
-            // 頭から読めない書庫（7z など）・壊れた書庫は、ほどかない
-        }
-        return false;
-    }
+    /// <summary>書庫の中のファイル（フォルダーの項目は除く）。</summary>
+    private static List<ArchiveItem> FilesOf(ArchiveReader reader) =>
+        [.. reader.Items.Where(i => !i.FullName.EndsWith('/') && !i.FullName.EndsWith('\\'))];
 
     /// <summary>画像がなく、ファイルがすべて巻の書庫（ほどいてよい）。</summary>
-    private static bool IsVolumesOnly(ArchiveReader reader)
+    private static bool IsVolumesOnly(IReadOnlyList<ArchiveItem> files) => files.Count > 0 && NestedArchives.InnerOf(files).Count == files.Count;
+
+    [GeneratedRegex(@"(?<a>\d{1,4})[a-z]?\d?[-~～]v?(?<b>\d{1,4})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex RangePattern();
+
+    /// <summary>
+    /// 名前に巻の範囲（「_v02-04」「_05-07」）がある巻の中の、巻ごとのフォルダー（巻の名前・書庫の中の場所）。分けないなら null。
+    /// 巻の名前は、フォルダーの数が範囲の巻の数と同じなら元の名前の番号を 1 つずつにしたもの（「作品名_v02」。フォルダーの名前では、ほかの巻と並び順がそろわない）、
+    /// 違えば「元の名前 - フォルダーの名前」
+    /// （2026-12-01 ユーザー「たまに2-4のような巻がある。…それも全部解きほぐしてほしい」）。
+    /// 1 つだけのフォルダーは中へ進み、画像の入ったフォルダーが 2 つ以上並んだところで分ける。そこより上に画像がある・
+    /// フォルダーの数が範囲の巻の数より多い（話ごとのフォルダーなど）ときは分けない。
+    /// </summary>
+    public static IReadOnlyList<(string Name, string Prefix)>? SplitFolders(IReadOnlyList<string> paths, string stem)
     {
-        var files = reader.Items.Where(i => !i.FullName.EndsWith('/') && !i.FullName.EndsWith('\\')).ToList();
-        return files.Count > 0 && NestedArchives.InnerOf(files).Count == files.Count;
+        if (RangePattern().Matches(stem).LastOrDefault() is not { } range)
+            return null;
+        var first = int.Parse(range.Groups["a"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        var last = int.Parse(range.Groups["b"].Value, System.Globalization.CultureInfo.InvariantCulture);
+        if (last <= first || last - first > 50)
+            return null;
+        var normalized = paths.Select(p => p.Replace('\\', '/').Trim('/')).ToList();
+        var prefix = "";
+        while (true)
+        {
+            var under = normalized.Where(p => prefix.Length == 0 || p.StartsWith(prefix + "/", StringComparison.Ordinal))
+                .Select(p => prefix.Length == 0 ? p : p[(prefix.Length + 1)..]).ToList();
+            if (under.Any(p => !p.Contains('/') && IsImage(p)))
+                return null;
+            var folders = under.Where(p => p.Contains('/')).Select(p => p[..p.IndexOf('/')]).Distinct(StringComparer.Ordinal)
+                .Where(f => under.Any(p => p.StartsWith(f + "/", StringComparison.Ordinal) && IsImage(p))).ToList();
+            if (folders.Count == 0)
+                return null;
+            if (folders.Count == 1)
+            {
+                prefix = prefix.Length == 0 ? folders[0] : $"{prefix}/{folders[0]}";
+                continue;
+            }
+            if (folders.Count > last - first + 1)
+                return null;
+            var ordered = folders.OrderBy(f => f, NaturalStringComparer.Instance).ToList();
+            var numbered = ordered.Count == last - first + 1;
+            var head = stem[..range.Index];
+            var width = range.Groups["a"].Value.Length;
+            return [.. ordered.Select((f, k) => (
+                numbered ? head + (first + k).ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(width, '0') : $"{stem} - {f}",
+                prefix.Length == 0 ? f : $"{prefix}/{f}"))];
+        }
     }
+
+    private static bool IsImage(string path) => FileClassifier.Classify(Path.GetFileName(path)) == FileCategory.Image;
+
+    /// <summary>zip の中の巻の名前に使えない文字を _ にする（巻を取り出して消すときにファイル名になる）。</summary>
+    private static string SafeName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        return new string([.. name.Select(c => invalid.Contains(c) ? '_' : c)]).Trim();
+    }
+
+    private static DateTimeOffset ZipTime(DateTime? utc, DateTimeOffset fallback)
+    {
+        var time = utc is { } value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : fallback;
+        return time.Year is >= 1980 and <= 2107 ? time : fallback.Year is >= 1980 and <= 2107 ? fallback : new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    }
+
+    /// <summary>書いたバイト数と SHA-256 を数えながら書くストリーム（作った巻の zip を、確かめるために数える）。</summary>
+    private sealed class HashingWriteStream(Stream inner, Action<int>? wrote) : Stream
+    {
+        private readonly IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        public long Count { get; private set; }
+
+        public byte[] Hash() => _hash.GetHashAndReset();
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => Count;
+
+        public override long Position
+        {
+            get => Count;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            _hash.AppendData(buffer);
+            inner.Write(buffer);
+            Count += buffer.Length;
+            wrote?.Invoke(buffer.Length);
+        }
+
+        public override void Flush() => inner.Flush();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+                _hash.Dispose();
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>
+    /// ファイルを頭から順に読んで SHA-256 の印（「sha256:…」）を返す。同じ巻を二度入れないために使い、RAR・7z を開く前の先読みも兼ねる
+    /// （RAR の目録は書庫のあちこちに散らばっていて、HDD では 781 ページの目録を読むのに 50 秒かかった。順に読めば数秒で、中身は Windows のキャッシュに残る）。
+    /// </summary>
+    private static string HashTag(Func<Stream> open, CancellationToken cancellationToken)
+    {
+        using var stream = open();
+        return Tag(CopyHashing(stream, Stream.Null, null, cancellationToken));
+    }
+
+    private static string Tag(byte[] hash) => "sha256:" + Convert.ToHexString(hash).ToLowerInvariant();
+
+    /// <summary>巻の印（zip の中の巻のコメント。元の書庫の SHA-256 を空白で区切って並べる）。</summary>
+    private static IEnumerable<string> TagsOf(string? comment) =>
+        (comment ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(t => t.StartsWith("sha256:", StringComparison.Ordinal));
 
     /// <summary>まとめた zip の中の巻の名前（zip の中の順）。</summary>
     public static IReadOnlyList<string> EntryNames(string bundlePath)
@@ -247,129 +351,306 @@ public static partial class VolumeBundles
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             long done = 0;
             using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 1 << 20))
-            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: false) { Comment = FlattenedComment })
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: false) { Comment = CurrentComment })
             {
-                void Add(string name, long length, DateTimeOffset time, Func<Stream> open, bool checkDuplicate)
+                // 入れた巻の元の書庫の印（同じ中身の書庫を二度入れない。ごみ箱から戻したものをまたまとめたときなど）
+                var known = new HashSet<string>(StringComparer.Ordinal);
+
+                void Skip(string name, long length)
                 {
-                    if (checkDuplicate)
-                    {
-                        // 同じ名前・大きさの巻がもうあれば、中身も同じなら入れない（ごみ箱から戻したものをまたまとめたときなど）
-                        var same = written.Where(w => string.Equals(w.Name, name, StringComparison.OrdinalIgnoreCase) && w.Length == length).ToList();
-                        if (same.Count > 0)
-                        {
-                            byte[] hash;
-                            using (var check = open())
-                                hash = SHA256.HashData(check);
-                            if (same.Any(w => w.Hash.AsSpan().SequenceEqual(hash)))
-                            {
-                                done += length * 2;
-                                progress?.Report(new VolumeBundleProgress("同じ巻を飛ばす", name, Math.Min(done, work), work));
-                                return;
-                            }
-                        }
-                    }
+                    done += length * 2;
+                    progress?.Report(new VolumeBundleProgress("同じ巻を飛ばす", name, Math.Min(done, work), work));
+                }
+
+                // そのまま入れる（もう無圧縮の zip の巻・読めない書庫）。印は元の書庫のもの（なければ中身の SHA-256）
+                void Add(string name, DateTimeOffset time, Func<Stream> open, IReadOnlyList<string> tags)
+                {
                     var entryName = UniqueName(names, name);
                     names.Add(entryName);
                     var entry = zip.CreateEntry(entryName, CompressionLevel.NoCompression);
-                    entry.LastWriteTime = time;
-                    using var source = open();
-                    using var target = entry.Open();
-                    progress?.Report(new VolumeBundleProgress("書き込み", entryName, Math.Min(done, work), work));
-                    var digest = CopyHashing(source, target, n =>
+                    entry.LastWriteTime = ZipTime(time.UtcDateTime, time);
+                    byte[] digest;
+                    long length = 0;
+                    using (var source = open())
+                    using (var target = entry.Open())
                     {
-                        done += n;
                         progress?.Report(new VolumeBundleProgress("書き込み", entryName, Math.Min(done, work), work));
-                    }, cancellationToken);
+                        digest = CopyHashing(source, target, n =>
+                        {
+                            done += n;
+                            length += n;
+                            progress?.Report(new VolumeBundleProgress("書き込み", entryName, Math.Min(done, work), work));
+                        }, cancellationToken);
+                    }
+                    var all = tags.Count > 0 ? tags : [Tag(digest)];
+                    entry.Comment = string.Join(' ', all.Distinct());
+                    known.UnionWith(all);
                     written.Add((entryName, length, digest));
                 }
 
-                // 巻の書庫の中に、さらに巻の書庫だけが入っているもの（「作品名_01-05.rar」の中に 1〜5 巻の rar）は、ほどいて中の巻を並べる
-                // （2026-12-01。zip・rar・rar の 3 段になると、走査は画像のない「混在」と判定し、ビューアもその巻を開けない。中の巻はそのまま入れる）
-                void AddInner(ArchiveReader reader, DateTimeOffset time)
+                // 巻はすべて、画像を無圧縮で入れた zip にする（2026-12-01 ユーザー指摘「ビュワーのサイドバーでクリックしてもなかなか漫画が開かない」:
+                // RAR の巻は目録を読むのに時間がかかる。zip は目録が末尾の 1 か所にあり、まとめた zip の中から取り出さずに読める）。画像は作り直さない。
+                // 巻の書庫の中に巻の書庫だけが入っているもの（「作品名_01-05.rar」）はほどき、名前に範囲がある巻（「作品名_v02-04.rar」）の巻ごとのフォルダーは
+                // 1 巻ずつの zip に分ける（2026-12-01 ユーザー「たまに2-4のような巻がある。…それも全部解きほぐしてほしい」）。
+                void WriteConverted(ArchiveReader reader, IReadOnlyList<ArchiveItem> files, IReadOnlyList<(string Name, string Prefix)> groups, DateTimeOffset time,
+                    IReadOnlyList<string> tags)
                 {
-                    foreach (var inner in NestedArchives.InnerOf(reader.Items))
+                    var groupOf = new Dictionary<int, int>();
+                    var relative = new Dictionary<int, string>();
+                    foreach (var item in files)
                     {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        Add(inner.Name, inner.Length, inner.ModifiedUtc is { } modified ? new DateTimeOffset(DateTime.SpecifyKind(modified, DateTimeKind.Utc)) : time,
-                            () => reader.OpenItem(inner), true);
-                    }
-                }
-
-                void AddEntry(ZipArchiveEntry entry, bool checkDuplicate)
-                {
-                    if (!StartsWithVolume(entry.Open))
-                    {
-                        Add(entry.FullName, entry.Length, entry.LastWriteTime, entry.Open, checkDuplicate);
-                        return;
-                    }
-                    // 書庫は読み返せる場所でないと開けないので、いったん zip の隣に取り出す（書きかけと同じ名前の後ろ。落ちて残ったら次に消す）
-                    var part = $"{plan.Target}{TempSuffix}.part{Path.GetExtension(entry.Name)}";
-                    TryDelete(part);
-                    try
-                    {
-                        using (var source = entry.Open())
-                        using (var target = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
-                            CopyHashing(source, target, null, cancellationToken);
-                        using var reader = ArchiveReader.Open(part);
-                        if (IsVolumesOnly(reader))
-                            AddInner(reader, entry.LastWriteTime);
-                        else
-                            Add(entry.FullName, entry.Length, entry.LastWriteTime, entry.Open, checkDuplicate);
-                    }
-                    finally
-                    {
-                        TryDelete(part);
-                    }
-                }
-
-                void AddFile(string member)
-                {
-                    var info = new FileInfo(member);
-                    if (ArchiveFormats.Of(member) != ArchiveFormat.None)
-                    {
-                        ArchiveReader? reader = null;
-                        try
+                        var path = item.FullName.Replace('\\', '/').Trim('/');
+                        for (var g = 0; g < groups.Count; g++)
                         {
-                            reader = ArchiveReader.Open(member);
-                        }
-                        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException)
-                        {
-                            // 読めない書庫は、そのまま入れる（ほどかない）
-                        }
-                        using (reader)
-                        {
-                            if (reader is not null && IsVolumesOnly(reader))
+                            var prefix = groups[g].Prefix;
+                            if (prefix.Length == 0 || path.StartsWith(prefix + "/", StringComparison.Ordinal))
                             {
-                                AddInner(reader, info.LastWriteTimeUtc);
-                                return;
+                                groupOf[item.Index] = g;
+                                relative[item.Index] = prefix.Length == 0 ? path : path[(prefix.Length + 1)..];
+                                break;
                             }
                         }
                     }
-                    Add(info.Name, info.Length, info.LastWriteTimeUtc, () => new FileStream(member, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20), true);
+                    // 書庫の中の並びで、組ごとにまとまっていれば、頭から 1 回読むだけで書ける（ソリッドの書庫も速い）
+                    var order = reader.Items.Where(i => groupOf.ContainsKey(i.Index)).Select(i => groupOf[i.Index]).ToList();
+                    var contiguous = order.Where((g, k) => k == 0 || order[k - 1] != g).GroupBy(g => g).All(run => run.Count() == 1);
+
+                    string? entryName = null;
+                    ZipArchiveEntry? entry = null;
+                    Stream? entryStream = null;
+                    HashingWriteStream? hashing = null;
+                    ZipArchive? volume = null;
+                    void Begin(int g)
+                    {
+                        entryName = UniqueName(names, SafeName(groups[g].Name) + ".zip");
+                        names.Add(entryName);
+                        entry = zip.CreateEntry(entryName, CompressionLevel.NoCompression);
+                        entry.LastWriteTime = ZipTime(time.UtcDateTime, time);
+                        entryStream = entry.Open();
+                        var shown = entryName;
+                        hashing = new HashingWriteStream(entryStream, n =>
+                        {
+                            done += n;
+                            progress?.Report(new VolumeBundleProgress("書き込み", shown, Math.Min(done, work), work));
+                        });
+                        volume = new ZipArchive(hashing, ZipArchiveMode.Create, leaveOpen: true);
+                        progress?.Report(new VolumeBundleProgress("書き込み", shown, Math.Min(done, work), work));
+                    }
+                    void End()
+                    {
+                        if (volume is null)
+                            return;
+                        volume.Dispose();
+                        volume = null;
+                        var digest = hashing!.Hash();
+                        written.Add((entryName!, hashing.Count, digest));
+                        hashing.Dispose();
+                        hashing = null;
+                        entryStream!.Dispose();
+                        entryStream = null;
+                        var all = tags.Count > 0 ? tags : [Tag(digest)];
+                        entry!.Comment = string.Join(' ', all.Distinct());
+                        known.UnionWith(all);
+                    }
+                    void Put(ArchiveItem item, Stream content)
+                    {
+                        var page = volume!.CreateEntry(relative[item.Index], CompressionLevel.NoCompression);
+                        page.LastWriteTime = ZipTime(item.ModifiedUtc, time);
+                        using var output = page.Open();
+                        CopyHashing(content, output, null, cancellationToken);
+                    }
+
+                    try
+                    {
+                        if (contiguous)
+                        {
+                            var current = -1;
+                            foreach (var (item, content) in reader.InOrder())
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                if (!groupOf.TryGetValue(item.Index, out var g))
+                                    continue;
+                                if (g != current)
+                                {
+                                    End();
+                                    Begin(g);
+                                    current = g;
+                                }
+                                Put(item, content);
+                            }
+                            End();
+                        }
+                        else
+                        {
+                            for (var g = 0; g < groups.Count; g++)
+                            {
+                                Begin(g);
+                                foreach (var item in reader.Items.Where(i => groupOf.TryGetValue(i.Index, out var at) && at == g))
+                                {
+                                    cancellationToken.ThrowIfCancellationRequested();
+                                    using var content = reader.OpenItem(item);
+                                    Put(item, content);
+                                }
+                                End();
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        volume?.Dispose();
+                        hashing?.Dispose();
+                        entryStream?.Dispose();
+                    }
+                }
+
+                // 1 つの巻を入れる（必要なら zip に詰め替える・ほどく・分ける）。openReader は途中へ飛べる形で書庫を開く（開けなければそのまま入れる）。
+                // tags はこの巻の元の書庫の印（ほどいた巻は、外側の書庫の印も）
+                void AddVolume(string name, DateTimeOffset time, Func<Stream> raw, Func<ArchiveReader> openReader, IReadOnlyList<string> tags, int depth)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    ArchiveReader? reader = null;
+                    try
+                    {
+                        reader = openReader();
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException)
+                    {
+                        // 読めない書庫は、そのまま入れる
+                    }
+                    using (reader)
+                    {
+                        if (reader is null)
+                        {
+                            Add(name, time, raw, tags);
+                            return;
+                        }
+                        var files = FilesOf(reader);
+                        if (depth < 3 && IsVolumesOnly(files))
+                        {
+                            foreach (var inner in NestedArchives.InnerOf(files))
+                            {
+                                cancellationToken.ThrowIfCancellationRequested();
+                                // 中の巻は途中へ飛べる形でないと開けないので、zip の隣に取り出す（書きかけと同じ名前の後ろ。落ちて残ったら次に消す）
+                                var part = $"{plan.Target}{TempSuffix}.inner{depth}{Path.GetExtension(inner.Name)}";
+                                TryDelete(part);
+                                try
+                                {
+                                    string innerTag;
+                                    using (var content = reader.OpenItem(inner))
+                                    using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
+                                        innerTag = Tag(CopyHashing(content, output, null, cancellationToken));
+                                    if (known.Contains(innerTag))
+                                    {
+                                        Skip(inner.Name, 0);
+                                        continue;
+                                    }
+                                    AddVolume(inner.Name, ZipTime(inner.ModifiedUtc, time),
+                                        () => new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20), () => ArchiveReader.Open(part),
+                                        [innerTag, .. tags], depth + 1);
+                                }
+                                finally
+                                {
+                                    TryDelete(part);
+                                }
+                            }
+                            return;
+                        }
+                        // パスワード付き・圧縮率が異常に高いものは、そのまま入れる
+                        if (files.Count == 0 || files.Any(f => f.Encrypted || NestedArchives.IsTooCompressed(f, 16L * 1024 * 1024, 100)))
+                        {
+                            Add(name, time, raw, tags);
+                            return;
+                        }
+                        var stem = Path.GetFileNameWithoutExtension(name);
+                        var split = SplitFolders([.. files.Select(f => f.FullName)], stem);
+                        if (split is null && reader.Format == ArchiveFormat.Zip && files.All(f => f.CompressedLength == f.Length))
+                        {
+                            Add(stem + ".zip", time, raw, tags); // もう無圧縮の zip（名前が .rar・.cbz でも .zip にする）
+                            return;
+                        }
+                        WriteConverted(reader, files, split ?? [(stem, "")], time, tags);
+                    }
+                }
+
+                // まとめた zip（前の zip・ほかのまとめた zip）の巻: 無圧縮の zip は zip の中から直接、ほかは zip の隣に取り出してから開く
+                void AddFromBundle(string bundle, bool skipKnown)
+                {
+                    var ranges = ZipEntryRanges.Of(bundle);
+                    using var source = ZipFile.OpenRead(bundle);
+                    var entries = source.Entries.Where(e => !IsDirectory(e)).ToList();
+                    for (var k = 0; k < entries.Count; k++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var entry = entries[k];
+                        var tags = TagsOf(entry.Comment).ToList();
+                        var range = k < ranges.Count ? ranges[k] : null;
+                        if (range is { } inPlace && StartsWithZip(bundle, inPlace.Offset, inPlace.Length))
+                        {
+                            if (tags.Count == 0)
+                                tags.Add(HashTag(() => new FileRangeStream(bundle, inPlace.Offset, inPlace.Length), cancellationToken));
+                            if (skipKnown && tags.Any(known.Contains))
+                            {
+                                Skip(entry.FullName, entry.Length);
+                                continue;
+                            }
+                            AddVolume(entry.FullName, entry.LastWriteTime, entry.Open,
+                                () => ArchiveReader.Open(() => new FileRangeStream(bundle, inPlace.Offset, inPlace.Length), entry.Name), tags, 0);
+                            continue;
+                        }
+                        var part = $"{plan.Target}{TempSuffix}.part{Path.GetExtension(entry.Name)}";
+                        TryDelete(part);
+                        try
+                        {
+                            string partTag;
+                            using (var content = entry.Open())
+                            using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20))
+                                partTag = Tag(CopyHashing(content, output, null, cancellationToken));
+                            if (tags.Count == 0)
+                                tags.Add(partTag);
+                            if (skipKnown && tags.Any(known.Contains))
+                            {
+                                Skip(entry.FullName, entry.Length);
+                                continue;
+                            }
+                            Func<Stream> raw = () => new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
+                            if (ArchiveFormats.Of(entry.Name) == ArchiveFormat.None)
+                                Add(entry.FullName, entry.LastWriteTime, raw, tags);
+                            else
+                                AddVolume(entry.FullName, entry.LastWriteTime, raw, () => ArchiveReader.Open(part), tags, 0);
+                        }
+                        finally
+                        {
+                            TryDelete(part);
+                        }
+                    }
                 }
 
                 if (plan.TargetExists)
-                {
-                    using var old = ZipFile.OpenRead(plan.Target);
-                    foreach (var entry in old.Entries.Where(e => !IsDirectory(e)))
-                        AddEntry(entry, false);
-                }
+                    AddFromBundle(plan.Target, false);
                 foreach (var member in plan.Members.Where(m => !string.Equals(m, plan.Target, StringComparison.OrdinalIgnoreCase)))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var before = written.Count;
                     if (IsBundle(member))
-                    {
-                        using var other = ZipFile.OpenRead(member);
-                        foreach (var entry in other.Entries.Where(e => !IsDirectory(e)))
-                            AddEntry(entry, true);
-                    }
+                        AddFromBundle(member, true);
                     else
-                        AddFile(member);
+                    {
+                        var info = new FileInfo(member);
+                        Func<Stream> raw = () => new FileStream(member, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20);
+                        var tag = HashTag(raw, cancellationToken); // 先読みも兼ねる
+                        if (known.Contains(tag))
+                            Skip(info.Name, info.Length);
+                        else if (ArchiveFormats.Of(member) == ArchiveFormat.None)
+                            Add(info.Name, info.LastWriteTimeUtc, raw, [tag]);
+                        else
+                            AddVolume(info.Name, info.LastWriteTimeUtc, raw, () => ArchiveReader.Open(member), [tag], 0);
+                    }
                     added += written.Count - before;
                 }
             }
-            var checkedBytes = Math.Min(done, total); // 書き終えたら、残りは読み直す分（飛ばした巻は 2 倍で足してある）
+            // 書き終えたら、残りは読み直す分（詰め替えた巻は元と大きさが違うので、書いた大きさで数え直す）
+            var checkedBytes = Math.Min(done, work);
+            work = checkedBytes + written.Sum(w => w.Length);
             if (Verify(temp, written, (entry, n) =>
                 {
                     checkedBytes += n;
@@ -482,6 +763,7 @@ public static partial class VolumeBundles
                     var name = rename(entry.FullName);
                     var copy = zip.CreateEntry(name, CompressionLevel.NoCompression);
                     copy.LastWriteTime = entry.LastWriteTime;
+                    copy.Comment = entry.Comment;
                     using var source = entry.Open();
                     using var target = copy.Open();
                     written.Add((name, entry.Length, CopyHashing(source, target, null, cancellationToken)));
@@ -584,6 +866,16 @@ public static partial class VolumeBundles
             if (!names.Contains(candidate))
                 return candidate;
         }
+    }
+
+    /// <summary>zip の中の場所の中身が zip か（頭が「PK」）。</summary>
+    private static bool StartsWithZip(string path, long offset, long length)
+    {
+        if (length < 22)
+            return false;
+        using var stream = new FileRangeStream(path, offset, length);
+        Span<byte> head = stackalloc byte[2];
+        return stream.ReadAtLeast(head, 2, throwOnEndOfStream: false) == 2 && head[0] == (byte)'P' && head[1] == (byte)'K';
     }
 
     private static bool IsDirectory(ZipArchiveEntry entry) => entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\');

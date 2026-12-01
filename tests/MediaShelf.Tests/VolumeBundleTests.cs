@@ -71,23 +71,31 @@ public sealed class VolumeBundleTests : IDisposable
         Assert.True(File.Exists(other));
         using (var zip = ZipFile.OpenRead(plan.Target))
         {
-            Assert.Equal(["Kakuu_Hon_v01.rar", "Kakuu_Hon_v02-03.rar", "Kakuu_Hon_v04.rar"], zip.Entries.Select(e => e.FullName));
-            foreach (var entry in zip.Entries)
-            {
-                using var stream = entry.Open();
-                using var copy = new MemoryStream();
-                stream.CopyTo(copy);
-                Assert.Equal(originals[entry.FullName], copy.ToArray()); // 元の書庫をそのまま
-            }
+            // 巻は画像を無圧縮で入れた zip に詰め替える（2026-12-01。rar の目録は読むのが遅く、zip は zip の中から取り出さずに読める）
+            Assert.Equal(["Kakuu_Hon_v01.zip", "Kakuu_Hon_v02-03.zip", "Kakuu_Hon_v04.zip"], zip.Entries.Select(e => e.FullName));
+            Assert.Equal(VolumeBundles.CurrentComment, zip.Comment);
+            Assert.All(zip.Entries, e => Assert.StartsWith("sha256:", e.Comment)); // 元の書庫の印（同じ巻を二度入れない）
+            using var inner = new ZipArchive(zip.GetEntry("Kakuu_Hon_v02-03.zip")!.Open());
+            Assert.Equal(["Kakuu_Hon_v02-03/001.png", "Kakuu_Hon_v02-03/002.png", "Kakuu_Hon_v02-03/003.png"], inner.Entries.Select(e => e.FullName));
+            Assert.All(inner.Entries, e => Assert.Equal(e.Length, e.CompressedLength)); // 無圧縮
+            using var page = new StreamReader(inner.Entries[1].Open());
+            Assert.Equal("Kakuu_Hon_v02-03.rar-2", page.ReadToEnd()); // 画像は作り直さない
         }
+        Assert.Equal(3, originals.Count);
         // 書きかけのファイルは残らない
         Assert.DoesNotContain(Directory.GetFiles(Folder), f => f.EndsWith(VolumeBundles.TempSuffix, StringComparison.Ordinal));
 
         // まとめた zip は、ADR 0012 のまとめた書庫として 1 巻ずつ読める
         using var book = NestedArchivePageSource.TryOpen(plan.Target, cacheRoot: _temp.Combine("cache"));
         Assert.NotNull(book);
-        Assert.Equal(["Kakuu_Hon_v01.rar", "Kakuu_Hon_v02-03.rar", "Kakuu_Hon_v04.rar"], book.Volumes.Select(v => v.Name));
+        Assert.Equal(["Kakuu_Hon_v01.zip", "Kakuu_Hon_v02-03.zip", "Kakuu_Hon_v04.zip"], book.Volumes.Select(v => v.Name));
         Assert.Equal([2, 3, 1], book.Volumes.Select(v => v.PageCount));
+        Assert.False(Directory.Exists(_temp.Combine("cache")) && Directory.EnumerateFiles(_temp.Combine("cache"), "*", SearchOption.AllDirectories).Any()); // 取り出さない
+        var inspector = new ZipInspector(_temp.Combine("inspect"));
+        Assert.Equal(2, inspector.Inspect(plan.Target).Inner!.Images); // 走査も巻を取り出さずに中を見る
+        Assert.Equal(0, inspector.InnerReads);
+        using var volume = book.OpenVolume(1);
+        Assert.Equal("Kakuu_Hon_v02-03.rar-3", System.Text.Encoding.UTF8.GetString(volume.ReadPage(2)));
     }
 
     [Fact]
@@ -108,7 +116,7 @@ public sealed class VolumeBundleTests : IDisposable
         var result = VolumeBundles.Execute(plan, bin);
 
         Assert.Null(result.Error);
-        Assert.Equal(["Kakuu_Hon_v01.rar", "Kakuu_Hon_v02.rar", "Kakuu_Hon_v02 (1).rar", "Kakuu_Hon_v03.rar"], VolumeBundles.EntryNames(bundle));
+        Assert.Equal(["Kakuu_Hon_v01.zip", "Kakuu_Hon_v02.zip", "Kakuu_Hon_v02 (1).zip", "Kakuu_Hon_v03.zip"], VolumeBundles.EntryNames(bundle));
         Assert.True(File.Exists(bundle));
         Assert.Equal([bundle], Directory.GetFiles(Folder));
 
@@ -187,15 +195,16 @@ public sealed class VolumeBundleTests : IDisposable
         Volume("Kakuu_Hon_v02.rar", 2);
         VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin());
         var bundle = Path.Combine(Folder, "Kakuu_Hon.zip");
-        var before = Read(bundle, "Kakuu_Hon_v02.rar");
+        var before = Read(bundle, "Kakuu_Hon_v02.zip");
 
-        Assert.Null(VolumeBundles.RenameEntry(bundle, "Kakuu_Hon_v02.rar", "第2巻"));
-        Assert.Equal(["Kakuu_Hon_v01.rar", "第2巻.rar"], VolumeBundles.EntryNames(bundle));
-        Assert.Equal(before, Read(bundle, "第2巻.rar"));
+        Assert.Null(VolumeBundles.RenameEntry(bundle, "Kakuu_Hon_v02.zip", "第2巻"));
+        Assert.Equal(["Kakuu_Hon_v01.zip", "第2巻.zip"], VolumeBundles.EntryNames(bundle));
+        Assert.Equal(before, Read(bundle, "第2巻.zip"));
+        Assert.False(VolumeBundles.NeedsRework(bundle)); // 名前を変えても作り直さない
 
-        Assert.Contains("もうあります", VolumeBundles.RenameEntry(bundle, "第2巻.rar", "Kakuu_Hon_v01"));
-        Assert.NotNull(VolumeBundles.RenameEntry(bundle, "第2巻.rar", "a/b"));
-        Assert.Contains("見つかりません", VolumeBundles.RenameEntry(bundle, "ない巻.rar", "x"));
+        Assert.Contains("もうあります", VolumeBundles.RenameEntry(bundle, "第2巻.zip", "Kakuu_Hon_v01"));
+        Assert.NotNull(VolumeBundles.RenameEntry(bundle, "第2巻.zip", "a/b"));
+        Assert.Contains("見つかりません", VolumeBundles.RenameEntry(bundle, "ない巻.zip", "x"));
     }
 
     [Fact]
@@ -205,17 +214,17 @@ public sealed class VolumeBundleTests : IDisposable
         Volume("Kakuu_Hon_v02.rar", 1);
         VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin());
         var bundle = Path.Combine(Folder, "Kakuu_Hon.zip");
-        var bytes = Read(bundle, "Kakuu_Hon_v01.rar");
+        var bytes = Read(bundle, "Kakuu_Hon_v01.zip");
         var holding = _temp.Combine("bin");
         var bin = new FakeRecycleBin { Holding = holding };
 
-        Assert.Null(VolumeBundles.DeleteEntry(bundle, "Kakuu_Hon_v01.rar", bin));
+        Assert.Null(VolumeBundles.DeleteEntry(bundle, "Kakuu_Hon_v01.zip", bin));
 
-        Assert.Equal(["Kakuu_Hon_v02.rar"], VolumeBundles.EntryNames(bundle));
+        Assert.Equal(["Kakuu_Hon_v02.zip"], VolumeBundles.EntryNames(bundle));
         var recycled = Assert.Single(bin.Recycled);
-        Assert.Equal(Path.Combine(Folder, "Kakuu_Hon_v01.rar"), recycled);
-        Assert.Equal(bytes, File.ReadAllBytes(Directory.GetFiles(holding, "*.rar", SearchOption.AllDirectories).Single())); // ごみ箱から戻せる
-        Assert.Contains("最後の巻", VolumeBundles.DeleteEntry(bundle, "Kakuu_Hon_v02.rar", bin));
+        Assert.Equal(Path.Combine(Folder, "Kakuu_Hon_v01.zip"), recycled);
+        Assert.Equal(bytes, File.ReadAllBytes(Directory.GetFiles(holding, "*.zip", SearchOption.AllDirectories).Single())); // ごみ箱から戻せる
+        Assert.Contains("最後の巻", VolumeBundles.DeleteEntry(bundle, "Kakuu_Hon_v02.zip", bin));
     }
 
     [Fact]
@@ -320,10 +329,8 @@ public sealed class VolumeBundleTests : IDisposable
 
         Assert.Null(result.Error);
         var bundle = Path.Combine(Folder, "Kakuu_Hon.zip");
-        Assert.Equal(["Kakuu_Hon_01.rar", "Kakuu_Hon_02.rar", "Kakuu_Hon_03.rar"], VolumeBundles.EntryNames(bundle));
-        Assert.Equal(one, Read(bundle, "Kakuu_Hon_01.rar")); // 中の巻はそのまま
-        Assert.Equal(two, Read(bundle, "Kakuu_Hon_02.rar"));
-        Assert.False(VolumeBundles.HasNestedVolumes(bundle));
+        Assert.Equal(["Kakuu_Hon_01.zip", "Kakuu_Hon_02.zip", "Kakuu_Hon_03.zip"], VolumeBundles.EntryNames(bundle));
+        Assert.False(VolumeBundles.NeedsRework(bundle));
         using var book = NestedArchivePageSource.TryOpen(bundle, cacheRoot: _temp.Combine("cache"));
         Assert.Equal([2, 3, 1], book!.Volumes.Select(v => v.PageCount));
     }
@@ -345,7 +352,7 @@ public sealed class VolumeBundleTests : IDisposable
             entry.Write(three);
         }
         File.SetLastWriteTimeUtc(bundle, DateTime.UtcNow.AddMinutes(-5));
-        Assert.True(VolumeBundles.HasNestedVolumes(bundle));
+        Assert.True(VolumeBundles.NeedsRework(bundle));
 
         var plan = Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero));
         var recycleBin = new FakeRecycleBin();
@@ -353,8 +360,9 @@ public sealed class VolumeBundleTests : IDisposable
 
         Assert.Null(result.Error);
         Assert.Empty(recycleBin.Recycled); // ほどき直すだけ（zip はそのまま置き換える）
-        Assert.Equal(["Kakuu_Hon_01.rar", "Kakuu_Hon_02.rar", "Kakuu_Hon_03.rar"], VolumeBundles.EntryNames(bundle));
-        Assert.Equal(two, Read(bundle, "Kakuu_Hon_02.rar"));
+        Assert.Equal(["Kakuu_Hon_01.zip", "Kakuu_Hon_02.zip", "Kakuu_Hon_03.zip"], VolumeBundles.EntryNames(bundle));
+        using (var book = NestedArchivePageSource.TryOpen(bundle, cacheRoot: _temp.Combine("cache")))
+            Assert.Equal([2, 1, 1], book!.Volumes.Select(v => v.PageCount));
         Assert.Empty(VolumeBundles.Plan(Folder, TimeSpan.Zero));
         Assert.Empty(Directory.GetFiles(Folder, "*" + VolumeBundles.TempSuffix + "*")); // 取り出した一時のファイルは残さない
     }
@@ -376,8 +384,47 @@ public sealed class VolumeBundleTests : IDisposable
 
         Assert.Null(VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin()).Error);
 
-        Assert.Equal(["Kakuu_Hon_01.rar", "Kakuu_Hon_02.rar"], VolumeBundles.EntryNames(bundle));
+        Assert.Equal(["Kakuu_Hon_01.zip", "Kakuu_Hon_02.zip"], VolumeBundles.EntryNames(bundle));
         Assert.Empty(VolumeBundles.Plan(Folder, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void Execute_SplitsARangeVolumeIntoOneZipPerVolumeFolder()
+    {
+        // 2026-12-01 ユーザー「たまに2-4のような巻がある。多分2-4.rarの中に更に巻があると思うので、それも全部解きほぐしてほしい」
+        Directory.CreateDirectory(Folder);
+        Rar(Path.Combine(Folder, "Kakuu_Hon_v02-04.rar"), [
+            Text("Kakuu_Hon v02-04/架空の本 第02巻/001.png", "2-1"), Text("Kakuu_Hon v02-04/架空の本 第02巻/002.png", "2-2"),
+            Text("Kakuu_Hon v02-04/架空の本 第03巻/第1話/001.png", "3-1"), Text("Kakuu_Hon v02-04/架空の本 第03巻/第2話/001.png", "3-2"),
+            Text("Kakuu_Hon v02-04/架空の本 第04巻/001.png", "4-1"), Text("Kakuu_Hon v02-04/readme.txt", "架空の説明")]);
+        Volume("Kakuu_Hon_v01.rar", 1);
+
+        Assert.Null(VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin()).Error);
+
+        var bundle = Path.Combine(Folder, "Kakuu_Hon.zip");
+        Assert.Equal(["Kakuu_Hon_v01.zip", "Kakuu_Hon_v02.zip", "Kakuu_Hon_v03.zip", "Kakuu_Hon_v04.zip"], VolumeBundles.EntryNames(bundle)); // 元の名前の番号（並び順がそろう）
+        using var book = NestedArchivePageSource.TryOpen(bundle, cacheRoot: _temp.Combine("cache"));
+        Assert.Equal([1, 2, 2, 1], book!.Volumes.Select(v => v.PageCount));
+        using var third = book.OpenVolume(2);
+        Assert.Equal(["第1話/001.png", "第2話/001.png"], third.Pages);
+    }
+
+    [Theory]
+    [InlineData("Kakuu_Hon_v01", 3)] // 名前に範囲がない（1 巻の中の話ごとのフォルダー）
+    [InlineData("Kakuu_Hon_v01-02", 3)] // フォルダーが範囲の巻の数より多い
+    public void SplitFolders_KeepsChapterFoldersTogether(string stem, int chapters)
+    {
+        var paths = Enumerable.Range(1, chapters).Select(c => $"{stem}/第{c}話/001.png").ToList();
+        Assert.Null(VolumeBundles.SplitFolders(paths, stem));
+    }
+
+    [Fact]
+    public void SplitFolders_ImagesBesideTheFolders_AreNotSplit()
+    {
+        Assert.Null(VolumeBundles.SplitFolders(["表紙.png", "第02巻/001.png", "第03巻/001.png"], "Kakuu_Hon_02-03"));
+        Assert.Equal([("Kakuu_Hon_02", "x/第02巻"), ("Kakuu_Hon_03", "x/第03巻")], VolumeBundles.SplitFolders(["x/第02巻/001.png", "x/第03巻/001.png"], "Kakuu_Hon_02-03"));
+        // フォルダーが範囲の巻の数より少ない: 元の名前とフォルダーの名前
+        Assert.Equal([("Kakuu_Hon_02-04 - 上", "上"), ("Kakuu_Hon_02-04 - 下", "下")], VolumeBundles.SplitFolders(["上/001.png", "下/001.png"], "Kakuu_Hon_02-04"));
     }
 
     [Fact]
@@ -392,8 +439,8 @@ public sealed class VolumeBundleTests : IDisposable
 
         Assert.Null(result.Error);
         Assert.Equal(["書き込み", "確認", "ごみ箱へ"], reports.Select(r => r.Step).Distinct());
-        Assert.Contains(reports, r => r.Step == "書き込み" && r.Entry == "Kakuu_Hon_v02.rar");
-        Assert.Contains(reports, r => r.Step == "確認" && r.Entry == "Kakuu_Hon_v01.rar");
+        Assert.Contains(reports, r => r.Step == "書き込み" && r.Entry == "Kakuu_Hon_v02.zip");
+        Assert.Contains(reports, r => r.Step == "確認" && r.Entry == "Kakuu_Hon_v01.zip");
         Assert.True(reports.Zip(reports.Skip(1)).All(pair => pair.First.Done <= pair.Second.Done)); // 戻らない
         Assert.Equal(reports[^1].Total, reports[^1].Done);
     }
@@ -465,12 +512,13 @@ public sealed class VolumeBundleTests : IDisposable
         var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new Dialogs(),
             settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
         shell.Reload();
+        // このテストの画面のスレッド（Application.Current はほかのテストが作った別のスレッドのことがあり、そこへ Invoke すると止まる）
+        var ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         List<string>? seenWhileMergingB = null;
         recycleBin.BeforeMove = path =>
         {
             if (seenWhileMergingB is null && Path.GetFileName(path).StartsWith("Bbb", StringComparison.Ordinal))
-                seenWhileMergingB = System.Windows.Application.Current?.Dispatcher.Invoke(() => shell.Works.Select(r => Path.GetFileName(r.Work.SourcePath)).ToList())
-                    ?? [.. shell.Works.Select(r => Path.GetFileName(r.Work.SourcePath))];
+                seenWhileMergingB = ui.Invoke(() => shell.Works.Select(r => Path.GetFileName(r.Work.SourcePath)).ToList());
         };
 
         await shell.ScanAllCommand.ExecuteAsync(null);

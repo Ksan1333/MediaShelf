@@ -92,6 +92,15 @@ public sealed class ZipInspector(string? tempRoot = null) : IZipInspector
                 foreach (var inner in NestedArchives.InnerOf(outer.Items).Take(bomb ? 0 : 3))
                 {
                     tried++;
+                    // 無圧縮で入った ZIP の巻は、取り出さずに目録を読む（まとめた ZIP。ADR 0015。前は 1 つ調べるのに 2 分かかることがあった）
+                    using (var direct = NestedArchives.OpenInPlace(fullPath, outer, inner))
+                    {
+                        if (direct is not null)
+                        {
+                            result = Summarize(direct.Items.Select(i => (i.FullName, i.Name))).Summary;
+                            break;
+                        }
+                    }
                     if (inner.Length > MaxInnerBytes || NestedArchives.IsTooCompressed(inner, RatioCheckFrom, MaxCompressionRatio))
                         continue;
                     folder ??= ArchiveTemp.NewFolder(_tempRoot);

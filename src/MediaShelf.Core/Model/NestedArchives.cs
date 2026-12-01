@@ -22,6 +22,34 @@ public static class NestedArchives
     }
 
     /// <summary>
+    /// 中の書庫を、取り出さずに外側の ZIP の中の場所から直接開く（外側が ZIP で、中の書庫が無圧縮で入った ZIP のときだけ。そうでなければ null）。
+    /// まとめた ZIP（ADR 0015）の表紙・走査で、巻を一時フォルダーに取り出さない（2026-12-01 ユーザー指摘「読み込みが遅い」）。
+    /// 中の書庫が RAR のときは null（RAR の目録は散らばっていて、場所から直接読むと HDD では取り出すより遅い）。
+    /// </summary>
+    public static ArchiveReader? OpenInPlace(string outerPath, ArchiveReader outer, ArchiveItem inner)
+    {
+        if (outer.Format != ArchiveFormat.Zip)
+            return null;
+        try
+        {
+            var ranges = ZipEntryRanges.Of(outerPath);
+            if (inner.Index >= ranges.Count || ranges[inner.Index] is not { } range || range.Length != inner.Length || range.Length < 22)
+                return null;
+            using (var head = new FileRangeStream(outerPath, range.Offset, range.Length))
+            {
+                Span<byte> bytes = stackalloc byte[2];
+                if (head.ReadAtLeast(bytes, 2, throwOnEndOfStream: false) < 2 || bytes[0] != (byte)'P' || bytes[1] != (byte)'K')
+                    return null;
+            }
+            return ArchiveReader.Open(() => new FileRangeStream(outerPath, range.Offset, range.Length), inner.Name);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// 圧縮率が異常に高い中の書庫か（展開後が checkFrom を超え、圧縮後の maxRatio 倍を超える。圧縮後の大きさが分からない 7z の中は false。
     /// 7z は書庫全体で見る）。
     /// </summary>

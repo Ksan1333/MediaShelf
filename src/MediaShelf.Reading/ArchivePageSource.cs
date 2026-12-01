@@ -32,7 +32,15 @@ public sealed class ArchivePageSource : IPageSource
     public static ArchivePageSource Open(string path, ReadingLimits? limits = null, string? cacheRoot = null)
     {
         limits ??= ReadingLimits.Default;
-        var content = ArchiveContent.Open(path, limits, cacheRoot ?? DefaultCacheRoot);
+        return FromContent(ArchiveContent.Open(path, limits, cacheRoot ?? DefaultCacheRoot), limits);
+    }
+
+    /// <summary>途中へ飛べるストリームの RAR・7z を開く（まとめた ZIP の中の巻。<see cref="ArchiveReader.Open(Func{Stream}, string)"/>）。</summary>
+    internal static ArchivePageSource Open(Func<Stream> open, string name, long size, ReadingLimits limits, string cacheRoot) =>
+        FromContent(ArchiveContent.Open(open, name, size, limits, cacheRoot), limits);
+
+    private static ArchivePageSource FromContent(ArchiveContent content, ReadingLimits limits)
+    {
         try
         {
             var pages = content.Items
@@ -87,6 +95,19 @@ public static class BookArchive
     internal static IPageSource OpenFlat(string path, ReadingLimits? limits, string? cacheRoot) =>
         ArchiveFormats.Detect(path) == ArchiveFormat.Zip ? ZipPageSource.Open(path, limits) : ArchivePageSource.Open(path, limits, cacheRoot);
 
+    /// <summary>途中へ飛べるストリームの書庫の画像だけをページにする（まとめた ZIP の中の巻を、取り出さずに読む）。</summary>
+    internal static IPageSource OpenFlat(Func<Stream> open, string name, long size, ReadingLimits limits, string cacheRoot)
+    {
+        ArchiveFormat? format;
+        using (var head = open())
+        {
+            Span<byte> bytes = stackalloc byte[6];
+            format = ArchiveFormats.Sniff(bytes[..head.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false)]);
+        }
+        return (format ?? ArchiveFormats.Of(name)) == ArchiveFormat.Zip ? ZipPageSource.Open(open(), limits)
+            : ArchivePageSource.Open(open, name, size, limits, cacheRoot);
+    }
+
     /// <summary>
     /// 書庫の中の最初の画像（パスの自然順。空のもの・maxBytes を超えるもの・パスワード付きのものは飛ばす）。サムネイル・マンガの表紙に使う。
     /// 画像がなく中に書庫があれば、名前の自然順で最初の中の書庫の最初の画像（一時フォルダーに取り出して読み、すぐ消す。ADR 0010）。
@@ -135,6 +156,22 @@ public static class BookArchive
             for (var k = 0; k < volumes.Count; k++)
             {
                 var inner = volumes[k];
+                // 無圧縮で入った ZIP の巻は、取り出さずに読む（まとめた ZIP。ADR 0015）
+                using (var direct = NestedArchives.OpenInPlace(path, outer, inner))
+                {
+                    if (direct is not null)
+                    {
+                        try
+                        {
+                            return FirstImage(direct.Items, maxBytes) is { } image ? ReadImage(direct, path, image) : null;
+                        }
+                        catch (InvalidDataException ex)
+                        {
+                            broken ??= ex;
+                            continue;
+                        }
+                    }
+                }
                 if (ArchiveTemp.LacksSpace(folder, inner.Length))
                     throw new IOException("一時フォルダーのドライブの空きが足りないため、中の書庫を取り出せません");
                 var target = Path.Combine(folder, $"{k}{Path.GetExtension(inner.Name).ToLowerInvariant()}");
@@ -220,6 +257,30 @@ internal sealed class ArchiveContent : IDisposable
         return new ArchiveContent(reader, limits, cacheRoot);
     }
 
+    /// <summary>途中へ飛べるストリームの書庫を開く（まとめた ZIP の中の巻）。size は書庫の大きさ（展開爆弾を見る）。</summary>
+    public static ArchiveContent Open(Func<Stream> open, string name, long size, ReadingLimits limits, string cacheRoot)
+    {
+        ArchiveReader reader;
+        try
+        {
+            reader = ArchiveReader.Open(open, name);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ReadingException($"「{name}」を開けませんでした: {ex.Message}", ex);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new ReadingException(ex.Message, ex);
+        }
+        if (ExpansionError(reader, size, limits) is { } error)
+        {
+            reader.Dispose();
+            throw new ReadingException(error);
+        }
+        return new ArchiveContent(reader, limits, cacheRoot);
+    }
+
     /// <summary>開けなければ null（投稿の中の読めない書庫は飛ばす）。</summary>
     public static ArchiveContent? TryOpen(string path, ReadingLimits limits, string cacheRoot)
     {
@@ -251,7 +312,14 @@ internal sealed class ArchiveContent : IDisposable
         {
             return null; // 大きさを調べられなければ、ページごとの上限で止める
         }
-        return total / Math.Max(1, size) > limits.MaxCompressionRatio
+        return ExpansionError(reader, size, limits);
+    }
+
+    /// <summary>書庫の大きさが分かっているとき（ストリームの書庫）。</summary>
+    public static string? ExpansionError(ArchiveReader reader, long size, ReadingLimits limits)
+    {
+        var total = reader.Items.Sum(i => i.Length);
+        return total > ReadingLimits.RatioCheckFrom && total / Math.Max(1, size) > limits.MaxCompressionRatio
             ? $"{ArchiveFormats.Label(reader.Format)} を展開すると大きくなりすぎるため読めません"
             : null;
     }

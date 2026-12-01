@@ -18,14 +18,15 @@ public sealed class NestedArchivePageSource : IPageSource
     private readonly IReadOnlyList<(int Volume, int Page)> _map;
     private readonly IReadOnlyList<IPageSource> _volumeSources;
     private readonly IReadOnlyList<IReadOnlyList<string>> _volumePages;
-    private readonly string _folder;
+    /// <summary>取り出した巻を置いた一時フォルダー（取り出さずに読んだときは null）。</summary>
+    private readonly string? _folder;
     /// <summary>開いた人が閉じたら 1。</summary>
     private int _closed;
     /// <summary>使っている数（開いた人の分の 1 と、<see cref="OpenVolume"/> で渡してまだ閉じていない巻の数）。0 になったら取り出したものを消す。</summary>
     private int _users = 1;
 
     private NestedArchivePageSource(IReadOnlyList<IPageSource> volumes, IReadOnlyList<(int, int)> map, IReadOnlyList<string> pages,
-        IReadOnlyList<string> names, string folder)
+        IReadOnlyList<string> names, string? folder)
     {
         _volumes = volumes;
         _map = map;
@@ -150,6 +151,10 @@ public sealed class NestedArchivePageSource : IPageSource
                 inner = NestedArchives.InnerOf(outer.Items);
                 if (inner.Count == 0)
                     return null;
+                // 中の巻がすべて無圧縮で入った ZIP なら、取り出さずに ZIP の中の場所から直接読む（2026-12-01 ユーザー指摘
+                // 「ビュワーのサイドバーでクリックしてもなかなか漫画が開かない。読み込みが遅い」: 前は開くたびに、すべての巻を一時フォルダーに取り出していた）
+                if (outer.Format == ArchiveFormat.Zip && DirectRanges(path, inner) is { } ranges)
+                    return opened = OpenDirect(path, inner, ranges, limits, cacheRoot, label);
                 if (outer.Format != ArchiveFormat.Zip && ArchiveContent.ExpansionError(outer, path, limits) is { } expansion)
                     throw new ReadingException(expansion);
                 folder = ArchiveTemp.NewFolder(cacheRoot);
@@ -201,6 +206,92 @@ public sealed class NestedArchivePageSource : IPageSource
                 foreach (var volume in volumes)
                     volume.Dispose();
                 ArchiveTemp.TryDeleteFolder(folder);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 中の巻がすべて、無圧縮で入った ZIP（中身の先頭が「PK」）なら、それぞれの ZIP の中の場所。そうでなければ null（取り出して読む）。
+    /// 中の巻が RAR のときは取り出す: RAR の目録は書庫のあちこちに散らばっていて、場所から直接読むと、HDD ではまとめて取り出すより遅い
+    /// （2026-12-01 の実測: 781 ページの RAR の目録を読むのに 50 秒）。ZIP の目録は末尾の 1 か所にあるので速い。
+    /// </summary>
+    private static IReadOnlyList<(long Offset, long Length)>? DirectRanges(string path, IReadOnlyList<ArchiveItem> inner)
+    {
+        try
+        {
+            var all = ZipEntryRanges.Of(path);
+            var ranges = new List<(long, long)>();
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            Span<byte> head = stackalloc byte[2];
+            foreach (var item in inner)
+            {
+                if (item.Index >= all.Count || all[item.Index] is not { } range || range.Length != item.Length || range.Length < 22)
+                    return null;
+                file.Position = range.Offset;
+                if (file.ReadAtLeast(head, 2, throwOnEndOfStream: false) < 2 || head[0] != (byte)'P' || head[1] != (byte)'K')
+                    return null;
+                ranges.Add(range);
+            }
+            return ranges;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>中の巻を、ZIP の中の場所から直接開く（一時フォルダーには何も置かない）。最初に開けた巻に画像がなければ null（巻ごとの本ではない）。</summary>
+    private static NestedArchivePageSource? OpenDirect(string path, IReadOnlyList<ArchiveItem> inner, IReadOnlyList<(long Offset, long Length)> ranges,
+        ReadingLimits limits, string cacheRoot, string label)
+    {
+        var volumes = new List<IPageSource>();
+        var map = new List<(int, int)>();
+        var pages = new List<string>();
+        var names = new List<string>();
+        string? error = null;
+        var done = false;
+        try
+        {
+            for (var k = 0; k < inner.Count && map.Count < limits.MaxPages; k++)
+            {
+                var (offset, length) = ranges[k];
+                IPageSource volume;
+                try
+                {
+                    volume = BookArchive.OpenFlat(() => new FileRangeStream(path, offset, length), inner[k].Name, length, limits, cacheRoot);
+                }
+                catch (ReadingException ex)
+                {
+                    if (volumes.Count == 0 && error is null && ex.Message.Contains("画像がありません", StringComparison.Ordinal))
+                        return null; // 最初の巻に画像がない: 音声・ゲームの書庫をまとめたものなど（今までと同じ）
+                    error ??= $"「{inner[k].Name}」: {ex.Message}";
+                    continue;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    error ??= $"「{inner[k].Name}」: {ex.Message}";
+                    continue;
+                }
+                volumes.Add(volume);
+                names.Add(inner[k].Name);
+                for (var p = 0; p < volume.Pages.Count && map.Count < limits.MaxPages; p++)
+                {
+                    map.Add((volumes.Count - 1, p));
+                    pages.Add($"{inner[k].Name} › {volume.Pages[p]}");
+                }
+            }
+            if (map.Count == 0)
+                throw new ReadingException(error is null ? $"{label} の中の書庫に画像がありません" : $"{label} の中の書庫を読めません（{error}）");
+            var result = new NestedArchivePageSource(volumes, map, pages, names, null);
+            done = true;
+            return result;
+        }
+        finally
+        {
+            if (!done)
+            {
+                foreach (var volume in volumes)
+                    volume.Dispose();
             }
         }
     }

@@ -27,7 +27,8 @@ public sealed record ArchiveItem(int Index, string FullName, long Length, long C
 /// </summary>
 public sealed class ArchiveReader : IDisposable
 {
-    private readonly string _path = "";
+    /// <summary>書庫をもう 1 回開く（ソリッドの書庫を先頭から読み直すとき）。</summary>
+    private readonly Func<Stream>? _open;
     private readonly ZipArchive? _zip;
     private readonly IReadOnlyList<ZipArchiveEntry> _zipEntries = [];
     private readonly IArchive? _archive;
@@ -42,10 +43,10 @@ public sealed class ArchiveReader : IDisposable
             .ToList();
     }
 
-    private ArchiveReader(ArchiveFormat format, string path, IArchive archive, IReadOnlyList<IArchiveEntry> entries)
+    private ArchiveReader(ArchiveFormat format, Func<Stream> open, IArchive archive, IReadOnlyList<IArchiveEntry> entries)
     {
         Format = format;
-        _path = path;
+        _open = open;
         _archive = archive;
         _entries = entries;
         IsSolid = archive.IsSolid;
@@ -72,18 +73,48 @@ public sealed class ArchiveReader : IDisposable
     public static ArchiveReader Open(string path)
     {
         var format = ArchiveFormats.Detect(path);
-        var label = ArchiveFormats.Label(format);
-        switch (format)
-        {
-            case ArchiveFormat.Zip:
-                return new ArchiveReader(format, ZipNames.OpenRead(path));
-            case ArchiveFormat.Rar or ArchiveFormat.SevenZip:
-                break;
-            default:
-                throw new InvalidDataException($"「{Path.GetFileName(path)}」は読める書庫（ZIP・RAR・7z）ではありません");
-        }
+        if (format == ArchiveFormat.Zip)
+            return new ArchiveReader(format, ZipNames.OpenRead(path));
+        if (format is not (ArchiveFormat.Rar or ArchiveFormat.SevenZip))
+            throw new InvalidDataException($"「{Path.GetFileName(path)}」は読める書庫（ZIP・RAR・7z）ではありません");
+        return OpenSharp(format, () => new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+    }
 
-        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+    /// <summary>
+    /// 途中へ飛べるストリームの書庫を開く（まとめた ZIP の中の巻を、取り出さずに読む。<see cref="ZipEntryRanges"/>）。
+    /// open は開くたびに新しいストリームを返すこと（ソリッドの書庫は読み直すときにもう 1 回開く）。形式は中身の先頭の印で決め、分からなければ name の拡張子。
+    /// </summary>
+    public static ArchiveReader Open(Func<Stream> open, string name)
+    {
+        ArchiveFormat format;
+        using (var head = open())
+        {
+            Span<byte> bytes = stackalloc byte[6];
+            var read = head.ReadAtLeast(bytes, bytes.Length, throwOnEndOfStream: false);
+            format = ArchiveFormats.Sniff(bytes[..read]) ?? ArchiveFormats.Of(name);
+        }
+        if (format == ArchiveFormat.Zip)
+        {
+            var stream = open();
+            try
+            {
+                return new ArchiveReader(format, new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, ZipNames.NameEncoding));
+            }
+            catch
+            {
+                stream.Dispose();
+                throw;
+            }
+        }
+        if (format is not (ArchiveFormat.Rar or ArchiveFormat.SevenZip))
+            throw new InvalidDataException($"「{name}」は読める書庫（ZIP・RAR・7z）ではありません");
+        return OpenSharp(format, open);
+    }
+
+    private static ArchiveReader OpenSharp(ArchiveFormat format, Func<Stream> open)
+    {
+        var label = ArchiveFormats.Label(format);
+        var stream = open();
         IArchive? archive = null;
         try
         {
@@ -92,7 +123,7 @@ public sealed class ArchiveReader : IDisposable
             // 分割された書庫の一部（1 つ目だけ・途中だけ）は中身がそろわない
             if (entries.Any(e => e.IsSplitAfter || e.VolumeIndexFirst != e.VolumeIndexLast) || archive.Volumes.Count() > 1)
                 throw new InvalidDataException($"分割された {label} の一部なので読めません（すべての部分をそろえて展開してください）");
-            return new ArchiveReader(format, path, archive, entries);
+            return new ArchiveReader(format, open, archive, entries);
         }
         catch (Exception ex) when (ex is not InvalidDataException && IsFailure(ex))
         {
@@ -219,7 +250,7 @@ public sealed class ArchiveReader : IDisposable
 
         public static SequentialPass Open(ArchiveReader owner)
         {
-            var stream = new FileStream(owner._path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var stream = owner._open!();
             IArchive? archive = null;
             try
             {
