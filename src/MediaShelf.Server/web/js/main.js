@@ -5,15 +5,20 @@ import { icon } from './icons.js';
 import { enqueue, fmtSize, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
 import { bindTransferSection, closeFileViewer, showFiles, transferSectionHtml } from './files.js';
 import { closeReader, openReader } from './reader.js';
+import { attachScrollbar } from './scrollbar.js';
 
 const app = document.getElementById('app');
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 
-const view = { tab: 'pc', sort: 'recent', filter: 'all', query: '' };
+const view = { tab: 'pc', sort: 'recent', filter: 'all', query: '', shelfQuery: '', searching: false };
 let screen = null;     // 今の画面の要素
 let recent = null;     // 前回開いた作品
 let paired = true;
+let listHash = '#/gallery';   // ビューアを閉じたら戻る画面（開く前にいた一覧）
+let lastHash = null;
+const scrollMemo = new Map(); // 画面ごとのスクロールの位置（ビューアから戻ったとき元の所に戻す）
+let pendingScroll = null;
 
 // ---------- 起動 ----------
 async function boot() {
@@ -32,6 +37,7 @@ function start() {
   app.innerHTML = '';
   screen = h('<main class="screen"></main>');
   app.append(screen, navBar());
+  attachScrollbar(screen);
   window.addEventListener('hashchange', route);
   window.addEventListener('msgo:offline', onOfflineChange);
   if (net.place === 'home' && net.online) resumeWifi(); else run();
@@ -85,6 +91,10 @@ function route() {
     if (a.dataset.tab === tab && tab !== 'resume') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   const idClean = decodeURIComponent(id.split('?')[0]);
+  const hash = location.hash || '#/gallery';
+  if (lastHash && lastHash !== hash && !/^#\/(read|resume)/.test(lastHash)) scrollMemo.set(lastHash, screen.scrollTop);
+  if (name !== 'read' && name !== 'resume') { listHash = hash; pendingScroll = scrollMemo.get(hash) ?? null; }
+  lastHash = hash;
   if (name !== 'read' && name !== 'resume') closeReader();
   if (name !== 'files') closeFileViewer();
   switch (name) {
@@ -108,8 +118,9 @@ function onOfflineChange() {
   redrawTimer = setTimeout(() => {
     const r = currentRoute();
     if (r === 'transfer') showTransfer(true);
-    else if (r === 'work' || r === 'series') document.querySelectorAll('[data-save-slot]').forEach((el) => el.dispatchEvent(new Event('refresh')));
+    else if (r === 'work') document.querySelectorAll('[data-save-slot]').forEach((el) => el.dispatchEvent(new Event('refresh')));
     else if (r === 'gallery' && (view.tab === 'saved' || !net.canReadPc)) showGallery(true);
+    else refreshMarks();
   }, 120);
 }
 
@@ -196,65 +207,250 @@ function saveSlot(work) {
 }
 
 // ---------- ギャラリー ----------
+// 2026-12-02 ユーザー「mediashelf go のギャラリーを pocket と同じような感じに」：MediaShelf Pocket の「PC の本」（ShelfScreen）に合わせた。
+// 上に探す・読み直す、絞り込み（すべて・読みかけ・未読・読了）と並べ方（最近読んだ順・追加した順・名前・作者）の 2 段のチップ、
+// いちばん上に「続きから」、表紙の左上に保存済みの印・右上に冊数・左下に読了・下の端に進み具合。
+// 同じ日のユーザー「要素タップしたらクッションページを挟まずビュワーに飛ばして。前回読んだ地点から開くように」：
+// 本は押すとすぐビューア（続きからのページ）、シリーズは押すと続きの巻（読みかけか次の未読の巻）をすぐ開く。全巻読了のシリーズだけ巻の一覧。
+// 同じ日のユーザー「要素長押しでメニューを出してダウンロードできるようにして」：長押し（PC では右クリック）でメニュー。
+const shelfItems = new Map();  // 画面に出した本とシリーズ（"work:<ID>" / "series:<ID>" → 中身）
+const keyOf = (it) => `${it.type === 'series' ? 'series' : 'work'}:${it.id}`;
+
+function markHtml(id) {
+  const q = queue.get(id);
+  if (saved.has(id)) return `<span class="offline" title="保存済み">${icon.download(14)}</span>`;
+  if (q && q.state !== 'done') {
+    const pct = Math.round(q.done / Math.max(1, q.total) * 100);
+    return `<span class="offline saving" title="保存しています（${pct}%）" style="--p:${pct}%">${icon.download(14)}</span>`;
+  }
+  return '';
+}
 function bookHtml(item) {
   const isSeries = item.type === 'series';
-  const href = isSeries ? `#/series/${encodeURIComponent(item.id)}` : `#/work/${encodeURIComponent(item.id)}`;
+  shelfItems.set(keyOf(item), item);
   const p = !isSeries ? (progress.local(item.id) ?? item.progress) : null;
   const pct = isSeries ? item.percent : pctOf(p, item.pages);
   const st = isSeries ? item.state : !p ? 'unread' : p.finished ? 'finished' : 'reading';
   const badge = st === 'finished' ? '<span class="state done">読了</span>' : st === 'unread' && Date.now() - Date.parse(item.addedAt) < 7 * 864e5 ? '<span class="state new">新着</span>' : '';
-  const sub = isSeries ? `${item.count} 冊${item.finishedCount ? `・${item.finishedCount} 冊読了` : ''}` : item.author;
-  return `<a class="book" href="${href}">
-    <span class="cover"><img src="${esc(coverUrl(item.cover))}" alt="" loading="lazy">
-      ${isSeries ? `<span class="count">${item.count}</span>` : ''}${badge}${!isSeries && saved.has(item.id) ? `<span class="offline" title="保存済み">${icon.download(14)}</span>` : ''}
+  const sub = isSeries ? `${item.finishedCount ? `${item.finishedCount} 冊読了・` : ''}${item.author ?? ''}` : item.author;
+  return `<div class="book" role="button" tabindex="0" data-key="${esc(keyOf(item))}" aria-label="${esc(item.title)}${isSeries ? `（${item.count} 冊）` : ''}">
+    <span class="cover"><img src="${esc(coverUrl(item.cover))}" alt="" loading="lazy" draggable="false">
+      ${isSeries ? `<span class="count">${item.count} 冊</span>` : ''}${badge}<span class="mark">${isSeries ? '' : markHtml(item.id)}</span>
       ${st === 'reading' || (isSeries && pct > 0 && pct < 100) ? `<span class="bar"><i style="width:${pct}%"></i></span>` : ''}</span>
-    <span class="t">${esc(item.title)}</span><span class="a">${esc(sub)}</span></a>`;
+    <span class="t">${esc(item.title)}</span><span class="a">${esc(sub)}</span></div>`;
 }
 function savedAsItem(m) {
   return { type: 'work', id: m.id, title: m.series ? `${m.series.title} ${m.series.label}` : m.title, author: m.author, pages: m.pages, cover: m.cover,
     progress: null, addedAt: m.addedAt ?? m.savedAt };
 }
+/** 保存の進み具合が変わったら、出ている表紙の印だけ描き直す */
+function refreshMarks() {
+  document.querySelectorAll('.screen .book[data-key^="work:"] .mark').forEach((el) => {
+    const id = el.closest('.book').dataset.key.slice(5);
+    const html = markHtml(id);
+    if (el.innerHTML !== html) el.innerHTML = html;
+  });
+}
+function applyPendingScroll() {
+  if (pendingScroll == null) return;
+  screen.scrollTop = pendingScroll;
+  pendingScroll = null;
+}
+
+/** 長押しで出したメニューを、指を離したときのクリックで閉じないよう、そのクリックを 1 回だけ捨てる */
+function swallowNextClick() {
+  const eat = (e) => { e.stopPropagation(); e.preventDefault(); done(); };
+  const done = () => { document.removeEventListener('click', eat, true); clearTimeout(t); };
+  document.addEventListener('click', eat, true);
+  const t = setTimeout(done, 1500);   // クリックが来ない端末（iOS の長押しなど）では、少しして外す
+  document.addEventListener('pointerdown', done, { capture: true, once: true });
+}
+
+/** 本を押す・長押しする（一覧の入れ物に 1 回だけ付ける） */
+function bindShelf(root) {
+  if (root.dataset.bound) return;
+  root.dataset.bound = '1';
+  let timer = null, startAt = null, long = false, pressed = null;
+  const cancel = () => { clearTimeout(timer); timer = null; pressed?.classList.remove('pressing'); pressed = null; };
+  root.addEventListener('pointerdown', (e) => {
+    long = false;
+    const el = e.target.closest('.book');
+    if (!el || e.button > 0) return;
+    pressed = el; startAt = { x: e.clientX, y: e.clientY };
+    el.classList.add('pressing');
+    timer = setTimeout(() => { long = true; cancel(); navigator.vibrate?.(10); swallowNextClick(); openMenu(el.dataset.key); }, 480);
+  });
+  root.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - startAt.x, e.clientY - startAt.y) > 10) cancel(); });
+  root.addEventListener('pointerup', cancel);
+  root.addEventListener('pointercancel', cancel);
+  root.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest('.book');
+    if (!el) return;
+    e.preventDefault();
+    cancel();
+    if (long) return;   // 長押しでもう開いた（Android は長押しでも contextmenu が来る）
+    long = true;
+    openMenu(el.dataset.key);
+  });
+  root.addEventListener('click', (e) => {
+    const el = e.target.closest('.book');
+    if (!el) return;
+    e.preventDefault();
+    if (long) { long = false; return; }
+    openItem(el.dataset.key);
+  });
+  root.addEventListener('keydown', (e) => {
+    const el = e.target.closest?.('.book');
+    if (!el) return;
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openItem(el.dataset.key); }
+  });
+}
+
+/** 押した本をすぐ読む（続きから）。シリーズは続きの巻 */
+async function openItem(key) {
+  const it = shelfItems.get(key);
+  if (!it) return;
+  if (it.type !== 'series') { location.hash = `#/read/${encodeURIComponent(it.id)}`; return; }
+  let s;
+  try { s = await api.series(it.id); } catch { location.hash = `#/series/${encodeURIComponent(it.id)}`; return; }
+  const next = s.next && s.volumes.find((v) => v.id === s.next.id);
+  location.hash = next && canOpen(next.id) ? `#/read/${encodeURIComponent(next.id)}` : `#/series/${encodeURIComponent(it.id)}`;
+}
+
+/** 長押しのメニュー（下から出るシート） */
+function actionSheet(item, actions) {
+  document.querySelector('.ask')?.remove();
+  const el = h(`<div class="ask" role="dialog" aria-modal="true" aria-label="${esc(item.title)}"><div class="sheet menu-sheet">
+    <div class="grab"></div>
+    <div class="menu-head"><span class="cover"><img src="${esc(coverUrl(item.cover))}" alt=""></span>
+      <div class="grow"><div class="menu-title">${esc(item.title)}</div><div class="sub">${esc(item.sub ?? '')}</div></div></div>
+    <div class="list">${actions.map((a, i) => `<button class="item" style="width:100%" data-i="${i}">${a.icon ?? ''}<span class="grow ${a.danger ? 'danger' : ''}">${esc(a.label)}</span>${a.val ? `<span class="val">${esc(a.val)}</span>` : ''}</button>`).join('')}</div>
+    <button class="btn block plain-btn" data-close style="margin-top:10px">閉じる</button></div></div>`);
+  const close = () => { el.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  el.addEventListener('click', (e) => { if (e.target === el) close(); });
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+  el.querySelector('[data-close]').addEventListener('click', close);
+  el.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => { close(); actions[Number(b.dataset.i)].run(); }));
+  document.addEventListener('keydown', onKey);
+  document.body.append(el);
+  el.querySelector('[data-i]')?.focus();
+}
+
+function openMenu(key) {
+  const it = shelfItems.get(key);
+  if (!it) return;
+  if (it.type === 'series') return seriesMenu(it);
+  const p = progress.local(it.id) ?? it.progress;
+  const reading = p && !p.finished && p.page > 0;
+  const q = queue.get(it.id), m = saved.get(it.id);
+  const actions = [
+    { icon: icon.book(20), label: reading ? `続きから読む（${p.page + 1} ページ）` : p?.finished ? 'もう一度読む' : '読む', run: () => { location.hash = `#/read/${encodeURIComponent(it.id)}`; } },
+  ];
+  if (reading) actions.push({ icon: icon.back(20), label: 'はじめから読む', run: () => { location.hash = `#/read/${encodeURIComponent(it.id)}?p=0`; } });
+  if (m) {
+    actions.push({ icon: icon.trash(20), label: '端末から消す', val: fmtSize(m.size), danger: true, run: async () => {
+      const r = await ask({ title: '端末から消しますか？', body: `「${it.title}」をこの端末から消します。PC の作品と続きからは残ります。`, ok: '消す' });
+      if (r === 'ok') { await removeSaved(it.id); refreshMarks(); }
+    } });
+  } else if (q && q.state !== 'done') {
+    actions.push({ icon: icon.download(20), label: q.state === 'wifi' ? 'Wi-Fi になったら保存します' : '保存しています', val: `${Math.round(q.done / Math.max(1, q.total) * 100)}%`, run: () => { location.hash = '#/transfer'; } });
+  } else if (net.canReadPc) {
+    actions.push({ icon: icon.download(20), label: '端末にダウンロード（外でも読む）', run: () => startSaving([it]) });
+  }
+  if (net.canReadPc) actions.push({ icon: icon.file(20), label: '作品の情報（しおり・タグ）', run: () => { location.hash = `#/work/${encodeURIComponent(it.id)}`; } });
+  actionSheet({ ...it, sub: [it.author, it.pages ? `${it.pages} ページ` : null, p?.finished ? '読了' : reading ? `${p.page + 1} ページまで` : null].filter(Boolean).join('・') }, actions);
+}
+
+function seriesMenu(it) {
+  const vols = async () => (await api.series(it.id)).volumes.filter((v) => !v.series.duplicate);
+  const saveSome = async (pick) => {
+    let list;
+    try { list = pick(await vols()); } catch { await ask({ title: '保存できません', body: 'PC からシリーズを読めませんでした。', cancel: '閉じる' }); return; }
+    if (!list.length) { await ask({ title: '保存する巻はありません', body: 'どの巻も、もう端末にあるか保存の途中です。', cancel: '閉じる' }); return; }
+    startSaving(list.map((v) => ({ ...v, title: `${it.title} ${v.series.label}` })));
+  };
+  const actions = [
+    { icon: icon.book(20), label: '続きを読む', run: () => openItem(keyOf(it)) },
+    { icon: icon.pages(20), label: '巻の一覧', run: () => { location.hash = `#/series/${encodeURIComponent(it.id)}`; } },
+  ];
+  if (net.canReadPc) {
+    actions.push({ icon: icon.download(20), label: '未読の巻を端末にダウンロード', run: () => saveSome((vs) => vs.filter((v) => !(progress.local(v.id) ?? v.progress)?.finished && !saved.has(v.id) && !queue.get(v.id))) });
+    actions.push({ icon: icon.download(20), label: '全部の巻を端末にダウンロード', run: () => saveSome((vs) => vs.filter((v) => !saved.has(v.id) && !queue.get(v.id))) });
+  }
+  actionSheet({ ...it, sub: [it.author, `${it.count} 冊`, it.finishedCount ? `${it.finishedCount} 冊読了` : null].filter(Boolean).join('・') }, actions);
+}
+
+function continueHtml(item) {
+  const pct = pctOf(progress.local(item.id) ?? item.progress, item.pages);
+  return `<a class="continue" href="#/resume"><span class="cover"><img src="${esc(coverUrl(item.cover))}" alt=""></span>
+    <span class="grow"><span class="k">続きから</span><span class="ct">${esc(item.title)}</span>
+      <span class="prog"><i style="width:${pct}%"></i></span><span class="k">${pct}%</span></span>${icon.book(24)}</a>`;
+}
 
 async function showGallery(keepScroll = false) {
-  const sorts = [['recent', '最近読んだ順'], ['title', 'タイトル'], ['author', '作者'], ['added', '追加した順']];
-  const filters = [['all', 'すべて'], ['unread', '未読'], ['reading', '読書中'], ['finished', '読了']];
+  const sorts = [['recent', '最近読んだ順'], ['added', '追加した順'], ['title', '名前'], ['author', '作者']];
+  const filters = [['all', 'すべて'], ['reading', '読みかけ'], ['unread', '未読'], ['finished', '読了']];
   const tab = net.canReadPc ? view.tab : 'saved';
+  const chips = (list, cur, attr) => `<div class="chips tight">${list.map(([k, l]) => `<button class="chip" ${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
   const root = setScreen(`
-    <div class="top"><h1>ギャラリー</h1></div>
+    <div class="top"><h1>ギャラリー</h1>
+      ${tab === 'pc' ? `<button class="icon-btn" data-act="search" aria-label="${view.searching ? '探すのをやめる' : '探す'}">${view.searching ? icon.close() : icon.search()}</button>
+      <button class="icon-btn" data-act="reload" aria-label="読み直す">${icon.reload()}</button>` : ''}</div>
     ${awayBanner()}
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
-      ${net.canReadPc ? `<div class="seg" role="group" aria-label="見る場所">
-        <button data-tab="pc" aria-pressed="${tab === 'pc'}">PC の棚</button>
-        <button data-tab="saved" aria-pressed="${tab === 'saved'}">保存済み</button>
-      </div>` : '<h2 class="section-title" style="margin:0 4px">保存済み</h2>'}
-      ${tab === 'pc' ? `<label class="sort"><span class="sr">並べ替え</span><select data-sort>${sorts.map(([k, l]) => `<option value="${k}" ${view.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>${icon.chevron(14)}</label>` : ''}
-    </div>
-    ${tab === 'pc' ? `<div class="chips" aria-label="絞り込み">${filters.map(([k, l]) => `<button class="chip" data-filter="${k}" aria-pressed="${view.filter === k}">${l}</button>`).join('')}</div>` : ''}
+    ${net.canReadPc ? `<div class="seg" role="group" aria-label="見る場所" style="margin-bottom:10px">
+      <button data-tab="pc" aria-pressed="${tab === 'pc'}">PC の棚</button>
+      <button data-tab="saved" aria-pressed="${tab === 'saved'}">保存済み</button>
+    </div>` : '<h2 class="section-title" style="margin:0 4px 10px">保存済み</h2>'}
+    ${tab === 'pc' && view.searching ? `<label class="search">${icon.search(20)}<input type="search" placeholder="名前・作者・タグで探す" value="${esc(view.shelfQuery)}" enterkeyhint="search" autocomplete="off"></label>` : ''}
+    ${tab === 'pc' ? chips(filters, view.filter, 'data-filter') + chips(sorts, view.sort, 'data-sort') : ''}
     <div class="body"></div>`, keepScroll);
   bindBanner(root);
   root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.tab === 'pc' && !net.canReadPc) return;
     view.tab = b.dataset.tab; showGallery();
   }));
-  root.querySelector('[data-sort]')?.addEventListener('change', (e) => { view.sort = e.target.value; showGallery(); });
+  root.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => { view.sort = b.dataset.sort; showGallery(); }));
   root.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { view.filter = b.dataset.filter; showGallery(); }));
+  root.querySelector('[data-act="reload"]')?.addEventListener('click', () => { refreshRecent(); showGallery(true); });
+  root.querySelector('[data-act="search"]')?.addEventListener('click', () => {
+    view.searching = !view.searching;
+    if (!view.searching) view.shelfQuery = '';
+    showGallery();
+    if (view.searching) setTimeout(() => screen.querySelector('.search input')?.focus(), 30);
+  });
   const body = root.querySelector('.body');
+  const input = root.querySelector('.search input');
+  input?.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => { view.shelfQuery = input.value; loadShelf(body, true); }, 300);
+  });
+  bindShelf(body);
   if (tab === 'saved') {
     const list = saved.list();
     body.innerHTML = list.length
       ? `<p class="note" style="margin:0 4px 10px">${list.length} 冊・${fmtSize(saved.total())}</p><div class="shelf">${list.map((m) => bookHtml(savedAsItem(m))).join('')}</div>`
       : `<div class="empty">${icon.book(40)}<h2>保存した作品はまだありません</h2>
-        <p>家の Wi-Fi で作品を開き、「端末に保存」を押すと、電波のない所でも読めるようになります。</p></div>`;
+        <p>家の Wi-Fi で本を長押しし、「端末にダウンロード」を押すと、電波のない所でも読めるようになります。</p></div>`;
+    applyPendingScroll();
     return;
   }
-  if (!keepScroll) body.innerHTML = '<p class="note">読み込んでいます…</p>';
+  await loadShelf(body, keepScroll);
+}
+async function loadShelf(body, quiet) {
+  if (!quiet) body.innerHTML = '<p class="note">読み込んでいます…</p>';
+  const q = view.searching ? view.shelfQuery.trim() : '';
   try {
-    const { items } = await api.works({ sort: view.sort, filter: view.filter });
-    body.innerHTML = items.length
-      ? `<div class="shelf">${items.map(bookHtml).join('')}</div>`
-      : '<div class="empty"><h2>該当する作品はありません</h2><p>絞り込みを「すべて」に戻してください。</p></div>';
+    const { items } = await api.works({ sort: view.sort, filter: view.filter, ...(q ? { q } : {}) });
+    if (!body.isConnected) return;
+    if (!recent && !q && view.filter === 'all') await refreshRecent();
+    const cont = !q && view.filter === 'all' && recent ? continueHtml(recent) : '';
+    body.innerHTML = items.length || cont
+      ? `${cont}<div class="shelf">${items.map(bookHtml).join('')}</div>`
+      : `<div class="empty"><h2>${q || view.filter !== 'all' ? '当てはまる本がありません' : 'PC の棚に漫画がありません'}</h2><p>${q ? '別の言葉で探してください。' : '絞り込みを「すべて」に戻してください。'}</p></div>`;
+    applyPendingScroll();
   } catch {
-    body.innerHTML = '<div class="empty"><h2>PC の棚を読めませんでした</h2><p>PC の MediaShelf Server が動いているか確かめてください。</p></div>';
+    if (body.isConnected) body.innerHTML = '<div class="empty"><h2>PC の棚を読めませんでした</h2><p>PC の MediaShelf Server が動いているか確かめてください。</p></div>';
   }
 }
 
@@ -277,19 +473,22 @@ async function showSeries(id) {
     <div class="actions">${next ? `<a class="btn primary block" href="#/read/${encodeURIComponent(next.id)}">${icon.book(20)}${esc(nextText)}</a>` : `<span class="btn block">${nextText}</span>`}</div>
     ${unsaved.length ? `<button class="btn block" data-act="save-unread" style="margin-bottom:8px">${icon.download(20)}未読の巻を端末に保存（${unsaved.length} 冊）</button>` : ''}
     <h2 class="section-title">巻</h2>
-    <div class="shelf">${s.volumes.map((v) => volumeHtml(v)).join('')}</div>`;
+    <div class="shelf">${s.volumes.map((v) => volumeHtml(v, s)).join('')}</div>`;
+  bindShelf(root);
   root.querySelector('[data-act="save-unread"]')?.addEventListener('click', () => startSaving(unsaved));
+  applyPendingScroll();
 }
-function volumeHtml(v) {
+function volumeHtml(v, s) {
   const p = progress.local(v.id) ?? v.progress;
   const st = !p ? 'unread' : p.finished ? 'finished' : 'reading';
   const pct = pctOf(p, v.pages);
-  const sub = v.series.duplicate ? '重複（同じ巻がもう 1 冊）' : saved.has(v.id) ? `保存済み・${v.pages} ページ` : `${v.pages} ページ`;
-  return `<a class="book" href="#/work/${encodeURIComponent(v.id)}">
-    <span class="cover"><img src="${esc(coverUrl(v.cover))}" alt="" loading="lazy">
-      ${st === 'finished' ? '<span class="state done">読了</span>' : ''}${saved.has(v.id) ? `<span class="offline" title="保存済み">${icon.download(14)}</span>` : ''}
+  shelfItems.set(`work:${v.id}`, { ...v, type: 'work', title: `${s.title} ${v.series.label}`, author: s.author });
+  const sub = v.series.duplicate ? '重複（同じ巻がもう 1 冊）' : `${v.pages} ページ`;
+  return `<div class="book" role="button" tabindex="0" data-key="work:${esc(v.id)}" aria-label="${esc(`${s.title} ${v.series.label}`)}">
+    <span class="cover"><img src="${esc(coverUrl(v.cover))}" alt="" loading="lazy" draggable="false">
+      ${st === 'finished' ? '<span class="state done">読了</span>' : ''}<span class="mark">${markHtml(v.id)}</span>
       ${st === 'reading' ? `<span class="bar"><i style="width:${pct}%"></i></span>` : ''}</span>
-    <span class="t">${esc(v.series.label)}</span><span class="a ${v.series.duplicate ? 'dup' : ''}">${sub}</span></a>`;
+    <span class="t">${esc(v.series.label)}</span><span class="a ${v.series.duplicate ? 'dup' : ''}">${sub}</span></div>`;
 }
 
 // ---------- 作品 ----------
@@ -324,14 +523,14 @@ async function startReading(id, pageParam) {
   if (!canOpen(id)) { history.replaceState(null, '', '#/gallery'); showGallery(); return; }
   await openReader(id, { page: pageParam != null ? Number(pageParam) : null, onClose: (w) => {
     refreshRecent();
-    // ビューアから戻る：シリーズの巻ならシリーズの画面、そうでなければ作品の画面（続けて読んだ巻でも同じ）
-    location.replace(w?.series && net.canReadPc ? `#/series/${encodeURIComponent(w.series.id)}` : `#/work/${encodeURIComponent(w?.id ?? id)}`);
+    // ビューアから戻る：開く前にいた一覧（ギャラリー・シリーズ・検索）の、同じスクロールの位置へ（2026-12-02。前は作品の画面へ戻していた）
+    location.replace(listHash);
   }, onNext: (nextId) => { location.replace(`#/read/${encodeURIComponent(nextId)}`); }, onOpen: (w) => afterOpen(w) });
 }
 async function resume() {
   if (!recent) await refreshRecent();
   if (!recent || !canOpen(recent.id)) { location.replace('#/gallery'); return; }
-  await openReader(recent.id, { page: null, onClose: () => { refreshRecent(); location.replace('#/gallery'); },
+  await openReader(recent.id, { page: null, onClose: () => { refreshRecent(); location.replace(listHash); },
     onNext: (nextId) => location.replace(`#/read/${encodeURIComponent(nextId)}`), onOpen: (w) => afterOpen(w) });
 }
 /** 保存した巻を家で開いたら、次の巻も保存する（設定の「次の巻を先に保存」。既定オン） */
@@ -351,6 +550,7 @@ function showSearch() {
   bindBanner(root);
   const input = root.querySelector('input');
   const body = root.querySelector('.body');
+  bindShelf(body);
   const run2 = async () => {
     view.query = input.value;
     const q = view.query.trim().toLowerCase();
@@ -363,6 +563,7 @@ function showSearch() {
     }
     body.innerHTML = items.length ? `<p class="note" style="margin:0 4px 10px">${items.length} 件</p><div class="shelf">${items.map(bookHtml).join('')}</div>`
       : '<div class="empty"><h2>見つかりませんでした</h2><p>別の言葉で探してください。</p></div>';
+    applyPendingScroll();
   };
   input.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(run2, 250); });
   run2();
