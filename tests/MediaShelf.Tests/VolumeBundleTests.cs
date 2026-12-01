@@ -1,0 +1,293 @@
+using System.IO;
+using System.IO.Compression;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Organizing;
+using MediaShelf.Reading;
+using MediaShelf.Scanning;
+using static MediaShelf.Tests.TestArchives;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// 2026-12-01（ADR 0015）: 同じシリーズの巻の書庫を 1 つの zip にまとめる・まとめた zip の巻の名前を変える・消す。
+/// ユーザー「同じ種類だけど巻が違うものが別のrarとしてばらばらになっているが、走査するたびに1つのファイルにまとめることは可能か？
+/// rarではなくzipにするのは？同名のがあれば(1)とかつけて」「サイドバーから巻の削除や名前変更もできるようにしたい」。名前はすべて架空のもの。
+/// </summary>
+public sealed class VolumeBundleTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    private string Folder => _temp.Combine("shelf");
+
+    private string Volume(string name, int pages, string tag = "")
+    {
+        Directory.CreateDirectory(Folder);
+        return Rar(Path.Combine(Folder, name), [.. Enumerable.Range(1, pages).Select(p => Text($"{Path.GetFileNameWithoutExtension(name)}/{p:000}.png", $"{name}{tag}-{p}"))]);
+    }
+
+    [Theory]
+    [InlineData("Kakuu_Hon_v01", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_v02-03", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_01-08_", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_v02-04s", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_01b-07b", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_01-03w1", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_11_fix", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_12 (1)", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_v10A", "Kakuu_Hon")]
+    [InlineData("Kakuu_Hon_Complete_01-04", "Kakuu_Hon_Complete")]
+    [InlineData("架空の本 第3巻", "架空の本")]
+    [InlineData("架空の本 1~12巻", "架空の本")]
+    [InlineData("Kakuu_Hon", null)]
+    [InlineData("Kakuu_Hon_vOfficial_Fanbook", null)]
+    [InlineData("Kakuu_coffee_break", null)]
+    public void SeriesKey_DropsVolumeNumbers(string stem, string? expected) => Assert.Equal(expected, VolumeBundles.SeriesKey(stem));
+
+    [Fact]
+    public void Merge_PutsVolumesIntoOneZip_VerifiesThenRecyclesOriginals()
+    {
+        var v1 = Volume("Kakuu_Hon_v01.rar", 2);
+        var v23 = Volume("Kakuu_Hon_v02-03.rar", 3);
+        var v4 = Volume("Kakuu_Hon_v04.rar", 1);
+        var other = Volume("Betsu_no_Hon_v01.rar", 1); // 1 巻だけのシリーズはまとめない
+        var originals = new[] { v1, v23, v4 }.ToDictionary(p => Path.GetFileName(p)!, File.ReadAllBytes);
+        var bin = new FakeRecycleBin();
+
+        var plan = Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero));
+        Assert.Equal("Kakuu_Hon", plan.Key);
+        Assert.Equal(Path.Combine(Folder, "Kakuu_Hon.zip"), plan.Target);
+        var result = VolumeBundles.Execute(plan, bin);
+
+        Assert.Null(result.Error);
+        Assert.Equal(3, result.AddedEntries);
+        Assert.Equal([v1, v23, v4], bin.Recycled);
+        Assert.False(File.Exists(v1));
+        Assert.True(File.Exists(other));
+        using (var zip = ZipFile.OpenRead(plan.Target))
+        {
+            Assert.Equal(["Kakuu_Hon_v01.rar", "Kakuu_Hon_v02-03.rar", "Kakuu_Hon_v04.rar"], zip.Entries.Select(e => e.FullName));
+            foreach (var entry in zip.Entries)
+            {
+                using var stream = entry.Open();
+                using var copy = new MemoryStream();
+                stream.CopyTo(copy);
+                Assert.Equal(originals[entry.FullName], copy.ToArray()); // 元の書庫をそのまま
+            }
+        }
+        // 書きかけのファイルは残らない
+        Assert.DoesNotContain(Directory.GetFiles(Folder), f => f.EndsWith(VolumeBundles.TempSuffix, StringComparison.Ordinal));
+
+        // まとめた zip は、ADR 0012 のまとめた書庫として 1 巻ずつ読める
+        using var book = NestedArchivePageSource.TryOpen(plan.Target, cacheRoot: _temp.Combine("cache"));
+        Assert.NotNull(book);
+        Assert.Equal(["Kakuu_Hon_v01.rar", "Kakuu_Hon_v02-03.rar", "Kakuu_Hon_v04.rar"], book.Volumes.Select(v => v.Name));
+        Assert.Equal([2, 3, 1], book.Volumes.Select(v => v.PageCount));
+    }
+
+    [Fact]
+    public void NextScan_AddsNewVolumesToTheBundle_SameNameGetsNumber_IdenticalIsSkipped()
+    {
+        Volume("Kakuu_Hon_v01.rar", 1);
+        Volume("Kakuu_Hon_v02.rar", 1);
+        var bin = new FakeRecycleBin();
+        VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), bin);
+        var bundle = Path.Combine(Folder, "Kakuu_Hon.zip");
+
+        // 次の走査: 新しい巻・同じ名前で中身の違う巻・同じ名前で中身も同じ巻
+        Volume("Kakuu_Hon_v03.rar", 1);
+        Volume("Kakuu_Hon_v02.rar", 1, tag: "-別の版");
+        var plan = Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero));
+        Assert.True(plan.TargetExists);
+        Assert.Equal(bundle, plan.Target);
+        var result = VolumeBundles.Execute(plan, bin);
+
+        Assert.Null(result.Error);
+        Assert.Equal(["Kakuu_Hon_v01.rar", "Kakuu_Hon_v02.rar", "Kakuu_Hon_v02 (1).rar", "Kakuu_Hon_v03.rar"], VolumeBundles.EntryNames(bundle));
+        Assert.True(File.Exists(bundle));
+        Assert.Equal([bundle], Directory.GetFiles(Folder));
+
+        // ごみ箱から戻した巻（中身が同じ）は、もう一度は入れない（戻したファイルはまたごみ箱へ）
+        Volume("Kakuu_Hon_v03.rar", 1);
+        var again = VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), bin);
+        Assert.Null(again.Error);
+        Assert.Equal(0, again.AddedEntries);
+        Assert.Equal(4, VolumeBundles.EntryNames(bundle).Count);
+        Assert.Equal([bundle], Directory.GetFiles(Folder));
+    }
+
+    [Fact]
+    public void TargetNameTaken_ByAnotherZip_GetsNumber_AndLaterVolumesGoThere()
+    {
+        Directory.CreateDirectory(Folder);
+        using (var zip = ZipFile.Open(Path.Combine(Folder, "Kakuu_Hon.zip"), ZipArchiveMode.Create))
+            zip.CreateEntry("1.png"); // 画像の zip（まとめた zip ではない）
+        Volume("Kakuu_Hon_v01.rar", 1);
+        Volume("Kakuu_Hon_v02.rar", 1);
+        var bin = new FakeRecycleBin();
+
+        var plan = Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero));
+        Assert.Equal(Path.Combine(Folder, "Kakuu_Hon (1).zip"), plan.Target);
+        Assert.Null(VolumeBundles.Execute(plan, bin).Error);
+        Assert.True(File.Exists(Path.Combine(Folder, "Kakuu_Hon.zip")));
+
+        Volume("Kakuu_Hon_v03.rar", 1);
+        var next = Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero));
+        Assert.Equal(Path.Combine(Folder, "Kakuu_Hon (1).zip"), next.Target);
+        Assert.True(next.TargetExists);
+    }
+
+    [Fact]
+    public void RecycleBinTooSmall_LeavesEverythingAsIs()
+    {
+        var v1 = Volume("Kakuu_Hon_v01.rar", 1);
+        var v2 = Volume("Kakuu_Hon_v02.rar", 1);
+        var bin = new TinyRecycleBin();
+
+        var result = VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), bin);
+
+        Assert.Contains("ごみ箱", result.Error);
+        Assert.True(File.Exists(v1) && File.Exists(v2));
+        Assert.False(File.Exists(Path.Combine(Folder, "Kakuu_Hon.zip")));
+        Assert.Empty(bin.Recycled);
+    }
+
+    [Fact]
+    public void RecentlyWrittenVolumes_AreLeftForLater()
+    {
+        Volume("Kakuu_Hon_v01.rar", 1);
+        Volume("Kakuu_Hon_v02.rar", 1); // いま書いたばかり（コピー中かもしれない）
+
+        Assert.Empty(VolumeBundles.Plan(Folder));
+        foreach (var file in Directory.GetFiles(Folder))
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-2));
+        Assert.Single(VolumeBundles.Plan(Folder));
+    }
+
+    [Fact]
+    public void LeftoverTempFile_IsRemovedByPlan()
+    {
+        Directory.CreateDirectory(Folder);
+        var leftover = Path.Combine(Folder, "Kakuu_Hon.zip" + VolumeBundles.TempSuffix);
+        File.WriteAllText(leftover, "partial");
+
+        Assert.Empty(VolumeBundles.Plan(Folder, TimeSpan.Zero));
+        Assert.False(File.Exists(leftover));
+    }
+
+    [Fact]
+    public void RenameEntry_KeepsExtension_RejectsDuplicates()
+    {
+        Volume("Kakuu_Hon_v01.rar", 1);
+        Volume("Kakuu_Hon_v02.rar", 2);
+        VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin());
+        var bundle = Path.Combine(Folder, "Kakuu_Hon.zip");
+        var before = Read(bundle, "Kakuu_Hon_v02.rar");
+
+        Assert.Null(VolumeBundles.RenameEntry(bundle, "Kakuu_Hon_v02.rar", "第2巻"));
+        Assert.Equal(["Kakuu_Hon_v01.rar", "第2巻.rar"], VolumeBundles.EntryNames(bundle));
+        Assert.Equal(before, Read(bundle, "第2巻.rar"));
+
+        Assert.Contains("もうあります", VolumeBundles.RenameEntry(bundle, "第2巻.rar", "Kakuu_Hon_v01"));
+        Assert.NotNull(VolumeBundles.RenameEntry(bundle, "第2巻.rar", "a/b"));
+        Assert.Contains("見つかりません", VolumeBundles.RenameEntry(bundle, "ない巻.rar", "x"));
+    }
+
+    [Fact]
+    public void DeleteEntry_ExtractsToRecycleBin_KeepsLastVolume()
+    {
+        Volume("Kakuu_Hon_v01.rar", 1);
+        Volume("Kakuu_Hon_v02.rar", 1);
+        VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin());
+        var bundle = Path.Combine(Folder, "Kakuu_Hon.zip");
+        var bytes = Read(bundle, "Kakuu_Hon_v01.rar");
+        var holding = _temp.Combine("bin");
+        var bin = new FakeRecycleBin { Holding = holding };
+
+        Assert.Null(VolumeBundles.DeleteEntry(bundle, "Kakuu_Hon_v01.rar", bin));
+
+        Assert.Equal(["Kakuu_Hon_v02.rar"], VolumeBundles.EntryNames(bundle));
+        var recycled = Assert.Single(bin.Recycled);
+        Assert.Equal(Path.Combine(Folder, "Kakuu_Hon_v01.rar"), recycled);
+        Assert.Equal(bytes, File.ReadAllBytes(Directory.GetFiles(holding, "*.rar", SearchOption.AllDirectories).Single())); // ごみ箱から戻せる
+        Assert.Contains("最後の巻", VolumeBundles.DeleteEntry(bundle, "Kakuu_Hon_v02.rar", bin));
+    }
+
+    [Fact]
+    public void Library_MergesOnlyMarkedFolders_BeforeScan_AndDropsOriginalWorks()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var bin = new FakeRecycleBin();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), bin,
+            new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        var marked = _temp.Combine("E", "lib", "商業");
+        var plain = _temp.Combine("E", "lib", "ほか");
+        foreach (var folder in new[] { marked, plain })
+        {
+            Directory.CreateDirectory(folder);
+            foreach (var name in new[] { "Kakuu_Hon_v01.rar", "Kakuu_Hon_v02.rar" })
+                Rar(Path.Combine(folder, name), [Text("001.png", folder + name)]);
+        }
+        foreach (var file in Directory.GetFiles(_temp.Combine("E", "lib"), "*", SearchOption.AllDirectories))
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5)); // 走査のときは、更新から 1 分たった書庫だけまとめる
+        var rootId = library.AddRoot(_temp.Combine("E", "lib")).Root!.Id;
+        library.ScanRoot(library.GetRoots().Single());
+        Assert.Equal(4, library.ListWorks().Count(w => w.Availability == MediaShelf.Core.Model.Availability.Online));
+
+        library.SetFolderSetting(new FolderSetting(rootId, "商業", null, null, MergeVolumes: true));
+        Assert.True(library.GetFolderPolicies().Own(rootId, "商業")!.MergeVolumes);
+        var root = library.GetRoots().Single();
+        var plans = library.PlanVolumeMerges(root, null);
+        Assert.Equal(Path.Combine(marked, "Kakuu_Hon.zip"), Assert.Single(plans).Target);
+        Assert.Empty(library.PlanVolumeMerges(root, ["ほか"])); // フォルダーだけの走査では、その中だけ
+        var summary = library.MergeVolumes(root, plans, null, CancellationToken.None);
+        library.ScanRoot(root);
+
+        Assert.Equal((1, 2), (summary.Bundles, summary.Volumes));
+        Assert.Empty(summary.Errors);
+        var works = library.ListWorks();
+        Assert.Equal([@"ほか\Kakuu_Hon_v01.rar", @"ほか\Kakuu_Hon_v02.rar", @"商業\Kakuu_Hon.zip"],
+            works.Select(w => w.SourcePath).Order(StringComparer.Ordinal)); // 元の書庫の作品は「見つからない」にも残さない
+
+        // 保管のフォルダーはまとめない
+        Rar(Path.Combine(marked, "Kakuu_Hon_v03.rar"), [Text("001.png", "v3")]);
+        Rar(Path.Combine(marked, "Betsu_v01.rar"), [Text("001.png", "b1")]);
+        Rar(Path.Combine(marked, "Betsu_v02.rar"), [Text("001.png", "b2")]);
+        library.SetFolderSetting(new FolderSetting(rootId, "商業", FolderHandling.Keep, null, MergeVolumes: true));
+        Assert.Empty(library.PlanVolumeMerges(library.GetRoots().Single(), null));
+    }
+
+    private static byte[] Read(string zipPath, string entryName)
+    {
+        using var zip = ZipFile.OpenRead(zipPath);
+        using var stream = zip.GetEntry(entryName)!.Open();
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
+
+    /// <summary>上限が 0 のごみ箱（入らないので、まとめない）。</summary>
+    private sealed class TinyRecycleBin : IRecycleBin
+    {
+        public List<string> Recycled { get; } = [];
+
+        public string? CheckAvailable(string fullPath) => null;
+
+        public string? CheckFits(string fullPath, long bytes) => "ごみ箱の上限より大きいため";
+
+        public string? MoveToRecycleBin(IReadOnlyList<string> fullPaths)
+        {
+            Recycled.AddRange(fullPaths);
+            return null;
+        }
+
+        public string? Restore(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc) => null;
+    }
+}

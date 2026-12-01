@@ -301,6 +301,22 @@
                 </MenuItem>
             </ContextMenu>
 
+            <!-- 2026-12-01。ADR 0015: サイドバーの枝の巻（まとめた zip）の右クリック。PlacementTarget.Tag は ShellViewModel -->
+            <ContextMenu x:Key="VolumeMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="名前の変更…" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.RenameViewerVolumeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="削除（ごみ箱へ）" CommandParameter="{Binding}"
+                          Command="{Binding PlacementTarget.Tag.DeleteViewerVolumeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+            </ContextMenu>
+
             <!-- ライブラリの外のファイル（エクスプローラーから開いたもの）の右クリック（v1.14.0。2026-11-11 ユーザー希望
                  「エクスプローラーから直接開いた時でも右クリックでエクスプローラーと同じ操作はできるようにしたい」）。
                  DB にない作品なので、ファイルそのものの操作だけを出す。DataContext は ShellViewModel -->
@@ -707,6 +723,14 @@
                               Command="{Binding PlacementTarget.Tag.SetFolderMusicCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
+                    <!-- 巻をまとめる（2026-12-01。ADR 0015）: 走査のたびに、すぐ下の同じシリーズの巻の書庫を 1 つの zip にまとめる（受け継がない） -->
+                    <MenuItem Header="巻を 1 つの zip にまとめる（走査のたびに）" IsChecked="{Binding IsMergeVolumesOwn, Mode=OneWay}"
+                              Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}"
+                              Command="{Binding PlacementTarget.Tag.ToggleFolderMergeVolumesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" />
                         </MenuItem.Icon>
                     </MenuItem>
                     <!-- フォルダーの形式（v0.44.0）: ファンサイトの投稿など、名前の型で作品をまとめる。選ぶと走査して反映する -->
@@ -2089,11 +2113,15 @@
                                     </ItemsControl.Style>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="{x:Type vm:BookVolumeItem}">
-                                            <Grid Height="34">
+                                            <Grid Height="34" Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="12" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
+                                                <!-- 2026-12-01。ADR 0015: まとめた zip の巻の名前の変更・削除（VolumeMenu） -->
+                                                <Grid.ContextMenu>
+                                                    <StaticResource ResourceKey="VolumeMenu" />
+                                                </Grid.ContextMenu>
                                                 <!-- 枝の線（縦の線は、いちばん下の巻では中ほどで止める） -->
                                                 <Rectangle x:Name="Trunk" Width="1" HorizontalAlignment="Left" Fill="{StaticResource MutedBrush}" />
                                                 <Rectangle Height="1" VerticalAlignment="Center" Fill="{StaticResource MutedBrush}" />

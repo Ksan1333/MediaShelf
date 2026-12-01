@@ -1834,6 +1834,8 @@ public sealed partial class ShellViewModel : ObservableObject
             // 2026-11-22: ライブラリの外で AI で読んであった結果を、走査で入った作品へ移すのにも使う（登録したときの AI の設定を切っていても読む）
             var before = await Task.Run(() => AiTagWhenRegistered || _library.HasFileAiResults() ? _library.ListWorkIds() : null, cancellationToken);
             int works = 0, added = 0, missing = 0, issues = 0, skipped = 0;
+            int bundled = 0, bundledVolumes = 0;
+            var bundleErrors = new List<string>();
             var scanned = new List<(RootStatus Root, IReadOnlyCollection<string> Folders)>();
             foreach (var root in roots)
             {
@@ -1843,6 +1845,25 @@ public sealed partial class ShellViewModel : ObservableObject
                 // （メディアの対象フォルダー・新着の整理）を出す。読む場所のない登録（R18 にしただけのフォルダーなど）は「走査中」を出さない（ディスクも読まない）
                 if (part is null && root.State != RootState.Online && !HasNoScanScope && !IsScanTargetRoot(root.Root.Id))
                     continue; // つながっていない、読む場所のない登録は「未接続」にも数えない
+                // 2026-12-01。ADR 0015: 「巻を 1 つの zip にまとめる」を付けたフォルダーは、走査の前に同じシリーズの巻の書庫をまとめる
+                var mergePlans = await Task.Run(() => _library.PlanVolumeMerges(root, part), cancellationToken);
+                if (mergePlans.Count > 0)
+                {
+                    var mergeActivity = BeginActivity($"巻をまとめています… 0 / {mergePlans.Count:N0}");
+                    var mergeProgress = new ThrottledProgress<(int Index, string Name, int Percent)>(p =>
+                        mergeActivity.Text = $"巻をまとめています… {p.Index + 1:N0} / {mergePlans.Count:N0}「{p.Name}」{p.Percent}%");
+                    try
+                    {
+                        var merged = await Task.Run(() => _library.MergeVolumes(root, mergePlans, mergeProgress, cancellationToken), cancellationToken);
+                        bundled += merged.Bundles;
+                        bundledVolumes += merged.Volumes;
+                        bundleErrors.AddRange(merged.Errors);
+                    }
+                    finally
+                    {
+                        EndActivity(mergeActivity);
+                    }
+                }
                 var targets = part ?? await Task.Run(() => _library.ScanTargets(root), cancellationToken);
                 var place = ScanPlaceText(root.Root.DisplayName, targets ?? [""]);
                 var activity = part is null && targets is { Count: 0 } ? null : BeginActivity($"{place}を走査中…");
@@ -1883,6 +1904,14 @@ public sealed partial class ShellViewModel : ObservableObject
             else
                 StatusText = $"走査完了: 作品 {works:N0}（新規 {added:N0}、見つからない {missing:N0}）・問題 {issues:N0} 件"
                     + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "");
+            if (bundled > 0 || bundleErrors.Count > 0)
+            {
+                var bundleText = (bundled > 0 ? $"巻を {bundled:N0} 個の zip にまとめました（{bundledVolumes:N0} 巻。元の書庫はごみ箱へ）" : "")
+                    + (bundleErrors.Count > 0 ? $"{(bundled > 0 ? "・" : "")}まとめられなかったシリーズ {bundleErrors.Count:N0} 件" : "");
+                StatusText = auto is not null ? bundleText : $"{StatusText}・{bundleText}";
+                if (bundleErrors.Count > 0 && auto is null)
+                    _dialogs.ShowInfo("まとめられなかったシリーズがあります", "これらのシリーズは元の書庫のまま残しています。", bundleErrors);
+            }
             if (before is not null && added > 0)
                 _registeredAiTagging = TagRegisteredWithAiAsync(before); // 裏で付ける（走査は待たない。進み具合は AI のタグの欄）
         }
@@ -2196,6 +2225,35 @@ public sealed partial class ShellViewModel : ObservableObject
         var message = StatusText;
         await ScanAllCommand.ExecuteAsync(null);
         StatusText = $"{message}。走査して反映しました";
+    }
+
+    /// <summary>
+    /// フォルダーの右クリックの「巻を 1 つの zip にまとめる」（2026-12-01。ADR 0015。2026-12-01 ユーザー希望「同じ種類だけど巻が違うものが別のrarとしてばらばらになっているが、
+    /// 走査するたびに1つのファイルにまとめることは可能か？」）。付けたら、続けて走査してまとめる（元の書庫はごみ箱へ）。
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleFolderMergeVolumesAsync()
+    {
+        if (IsScanning || SelectedItem is not FolderItem folder)
+            return;
+        var on = !folder.IsMergeVolumesOwn;
+        if (on && !_dialogs.Confirm($"「{folder.Title}」の巻を 1 つの zip にまとめますか？",
+                "走査のたびに、このフォルダーのすぐ下にある同じシリーズの書庫（例: 作品名_v01.rar・作品名_v02-03.rar）を「作品名.zip」にまとめます。",
+                [
+                    "zip の中には元の書庫をそのまま入れます（中の名前が重なったら「(1)」を付けます）",
+                    "書いた zip を読み直して元と同じかを確かめてから、元の書庫をごみ箱へ移します（ごみ箱に入らないシリーズはまとめません）",
+                    "元の書庫の作品のタグ・続きから・しおりは、まとめた zip には引き継ぎません",
+                    "巻の名前の変更・削除は、ビューアのサイドバーの巻を右クリックしてできます",
+                    "このあとすぐ走査してまとめます（大きいフォルダーは時間がかかります）",
+                ], "まとめる"))
+            return;
+        await UpdateFolderSettingAsync(s => s with { MergeVolumes = on ? true : null },
+            on ? "巻を 1 つの zip にまとめるようにしました" : "巻をまとめるのをやめました（まとめた zip はそのままです）");
+        if (!on)
+            return;
+        var message = StatusText;
+        await ScanAllCommand.ExecuteAsync(null);
+        StatusText = $"{message}。{StatusText}";
     }
 
     /// <summary>右クリックで選んだフォルダーに直接付けた設定を変える（DB は裏で書く）。</summary>

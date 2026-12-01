@@ -641,6 +641,12 @@ internal static class Schema
             vector      BLOB NOT NULL
         ) WITHOUT ROWID;
         """,
+
+        // v40（2026-12-01 ユーザー希望「同じ種類だけど巻が違うものが別のrarとしてばらばらになっているが、走査するたびに1つのファイルにまとめることは可能か？」。ADR 0015）:
+        // フォルダーの「巻を 1 つの zip にまとめる」（1 のフォルダーは、走査のたびにすぐ下の同じシリーズの書庫をまとめる。受け継がない）
+        """
+        ALTER TABLE folder_settings ADD COLUMN merge_volumes INTEGER;
+        """,
     ];
 
 }

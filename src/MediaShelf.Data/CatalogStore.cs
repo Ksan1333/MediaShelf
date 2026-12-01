@@ -1716,7 +1716,7 @@ public sealed class CatalogStore(CatalogDatabase database)
     public IReadOnlyList<FolderSetting> GetFolderSettings()
     {
         using var connection = database.Open();
-        using var command = Command(connection, null, "SELECT root_id, relative_path, handling, age_rating, is_music, format_id, grouping FROM folder_settings;");
+        using var command = Command(connection, null, "SELECT root_id, relative_path, handling, age_rating, is_music, format_id, grouping, merge_volumes FROM folder_settings;");
         using var reader = command.ExecuteReader();
         var settings = new List<FolderSetting>();
         while (reader.Read())
@@ -1728,7 +1728,8 @@ public sealed class CatalogStore(CatalogDatabase database)
                 reader.IsDBNull(3) ? null : EnumText.Parse<AgeRating>(reader.GetString(3)),
                 reader.IsDBNull(4) ? null : reader.GetInt64(4) != 0,
                 reader.IsDBNull(5) ? null : reader.GetString(5),
-                reader.IsDBNull(6) ? null : FolderGrouping.Parse(reader.GetString(6))));
+                reader.IsDBNull(6) ? null : FolderGrouping.Parse(reader.GetString(6)),
+                reader.IsDBNull(7) ? null : reader.GetInt64(7) != 0));
         }
         return settings;
     }
@@ -1757,12 +1758,12 @@ public sealed class CatalogStore(CatalogDatabase database)
         using var command = Command(connection, null, setting.IsEmpty
             ? "DELETE FROM folder_settings WHERE root_id = $root AND path_key = $key;"
             : """
-              INSERT INTO folder_settings (root_id, relative_path, path_key, handling, age_rating, is_music, format_id, grouping, updated_at)
-              VALUES ($root, $path, $key, $handling, $age, $music, $format, $grouping, $now)
+              INSERT INTO folder_settings (root_id, relative_path, path_key, handling, age_rating, is_music, format_id, grouping, merge_volumes, updated_at)
+              VALUES ($root, $path, $key, $handling, $age, $music, $format, $grouping, $merge, $now)
               ON CONFLICT (root_id, path_key) DO UPDATE SET
                   relative_path = excluded.relative_path, handling = excluded.handling,
                   age_rating = excluded.age_rating, is_music = excluded.is_music, format_id = excluded.format_id,
-                  grouping = excluded.grouping, updated_at = excluded.updated_at;
+                  grouping = excluded.grouping, merge_volumes = excluded.merge_volumes, updated_at = excluded.updated_at;
               """);
         var path = setting.RelativePath.Replace('/', '\\').Trim('\\');
         command.Parameters.AddWithValue("$root", setting.RootId);
@@ -1773,6 +1774,7 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$music", setting.IsMusic is { } m ? (m ? 1 : 0) : DBNull.Value);
         command.Parameters.AddWithValue("$format", (object?)setting.FormatId ?? DBNull.Value);
         command.Parameters.AddWithValue("$grouping", (object?)setting.Grouping?.ToText() ?? DBNull.Value);
+        command.Parameters.AddWithValue("$merge", setting.MergeVolumes is { } v ? (v ? 1 : 0) : DBNull.Value);
         command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
         command.ExecuteNonQuery();
     }
@@ -2093,6 +2095,22 @@ public sealed class CatalogStore(CatalogDatabase database)
             modified.ExecuteNonQuery();
         }
         transaction.Commit();
+    }
+
+    /// <summary>ルートからの相対パスにある作品の ID（ないパスは飛ばす。2026-12-01 巻をまとめたあと、元の書庫の作品を除くのに使う）。</summary>
+    public IReadOnlyList<string> FindWorkIds(string rootId, IEnumerable<string> relativePaths)
+    {
+        using var connection = database.Open();
+        var ids = new List<string>();
+        foreach (var path in relativePaths)
+        {
+            using var command = Command(connection, null, "SELECT id FROM works WHERE root_id = $root AND path_key = $key;");
+            command.Parameters.AddWithValue("$root", rootId);
+            command.Parameters.AddWithValue("$key", PathKey(path));
+            if (command.ExecuteScalar() is string id)
+                ids.Add(id);
+        }
+        return ids;
     }
 
     /// <summary>作品を DB から除く（アプリでごみ箱へ移したとき）。ほかの作品が使っていないファイルの記録も消す。</summary>

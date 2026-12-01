@@ -670,6 +670,41 @@ public static class SnapshotScenario
                 SnapshotRenderer.RenderToPng(host, options.Width, options.Height, options.Scale, options.OutputPath);
                 return;
             }
+            if (options.Dialog is "volume-menu" or "folder-settings-menu")
+            {
+                // 2026-12-01。ADR 0015: サイドバーの枝の巻の右クリック（VolumeMenu）と、フォルダーの設定の中身（「巻を 1 つの zip にまとめる」）の項目だけを描く
+                var view = new ShellView { DataContext = shell };
+                object context;
+                List<object> entries;
+                if (options.Dialog == "volume-menu")
+                {
+                    var volumeMenu = (System.Windows.Controls.ContextMenu)view.FindResource("VolumeMenu");
+                    context = new BookVolumeItem(0, "架空の本_v01.rar", "v01", 180, false);
+                    entries = volumeMenu.Items.Cast<object>().ToList();
+                    volumeMenu.Items.Clear();
+                }
+                else
+                {
+                    var folder = shell.Items.OfType<FolderItem>().FirstOrDefault(f => f.HasSettings)
+                        ?? throw new InvalidOperationException("設定を付けられるフォルダーのカードがありません（--page フォルダー で開く）");
+                    var cardMenu = (System.Windows.Controls.ContextMenu)view.FindResource("CardMenu");
+                    var settings = cardMenu.Items.OfType<System.Windows.Controls.MenuItem>().First(m => Equals(m.Header, "フォルダーの設定"));
+                    context = folder;
+                    entries = settings.Items.Cast<object>().ToList();
+                    settings.Items.Clear();
+                }
+                var panel = new System.Windows.Controls.StackPanel { Width = 460, HorizontalAlignment = System.Windows.HorizontalAlignment.Left, DataContext = context };
+                foreach (var entry in entries.OfType<System.Windows.Controls.Control>())
+                    panel.Children.Add(entry);
+                var frame = new System.Windows.Controls.Border { Padding = new System.Windows.Thickness(4), Child = panel };
+                frame.Resources.MergedDictionaries.Add(view.Resources);
+                frame.Background = (System.Windows.Media.Brush)view.FindResource("Surface2Brush");
+                System.Windows.Documents.TextElement.SetForeground(frame, (System.Windows.Media.Brush)view.FindResource("TextBrush"));
+                System.Windows.Documents.TextElement.SetFontFamily(frame, (System.Windows.Media.FontFamily)view.FindResource("UiFont"));
+                System.Windows.Documents.TextElement.SetFontSize(frame, 13);
+                SnapshotRenderer.RenderToPng(frame, options.Width, options.Height, options.Scale, options.OutputPath);
+                return;
+            }
             if (options.Dialog == "loose-menu")
             {
                 // ライブラリの外のファイルの右クリック（v1.14.0）の項目だけを描く（tile-color-menu と同じく、メニューから項目を外して縦に並べる）

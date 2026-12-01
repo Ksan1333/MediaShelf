@@ -1,0 +1,143 @@
+using System.IO;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Organizing;
+
+namespace MediaShelf.App.Services;
+
+/// <summary>巻をまとめた結果（まとめた zip の数・入れた巻の数・まとめられなかったシリーズの理由）。</summary>
+public sealed record VolumeMergeSummary(int Bundles, int Volumes, IReadOnlyList<string> Errors);
+
+// 同じシリーズの巻の書庫を 1 つの zip にまとめる（ADR 0015。2026-12-01 ユーザー希望「走査するたびに1つのファイルにまとめることは可能か？
+// rarではなくzipにするのは？同名のがあれば(1)とかつけて」「MediaShelf内のサイドバーから巻の削除や名前変更もできるようにしたい」）。
+// フォルダーの設定「巻を 1 つの zip にまとめる」を付けたフォルダーだけ、走査の前にまとめる（元の書庫はごみ箱へ。ごみ箱に入らなければまとめない）。
+public sealed partial class LibraryService
+{
+    /// <summary>
+    /// 走査の前にまとめるシリーズ（「巻をまとめる」を付けたフォルダーで、走査する範囲の中のもの。保管のフォルダーは変えない）。
+    /// folders はフォルダーだけの走査のときの範囲（null はルート全体）。ディスクを見るので画面のスレッドでは呼ばない。
+    /// </summary>
+    public IReadOnlyList<VolumeBundlePlan> PlanVolumeMerges(RootStatus root, IReadOnlyCollection<string>? folders)
+    {
+        if (root.State != RootState.Online || root.CurrentPath is not { } rootPath || recycleBin is null)
+            return [];
+        var rootId = root.Root.Id;
+        var settings = store.GetFolderSettings().Where(s => s.RootId == rootId && s.MergeVolumes == true).ToList();
+        if (settings.Count == 0)
+            return [];
+        var policies = new FolderPolicyResolver(store.GetFolderSettings());
+        var scope = ScanScope(root);
+        var parts = folders is null ? null : NormalizeFolders(folders);
+        var plans = new List<VolumeBundlePlan>();
+        foreach (var setting in settings)
+        {
+            var relative = setting.RelativePath.Replace('/', '\\').Trim('\\');
+            if (parts is not null && !parts.Any(p => IsInScopeFolder(relative, p)))
+                continue;
+            if (scope is not null && !scope.Contains(relative))
+                continue;
+            if (policies.Resolve(rootId, relative).Handling == FolderHandling.Keep)
+                continue;
+            var folder = relative.Length == 0 ? rootPath : Path.Combine(rootPath, relative);
+            if (!Directory.Exists(folder))
+                continue;
+            try
+            {
+                plans.AddRange(VolumeBundles.Plan(folder));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 読めないフォルダーはまとめない（走査は続ける）
+            }
+        }
+        return plans;
+    }
+
+    /// <summary>
+    /// まとめる（1 シリーズずつ。まとめた元の書庫の作品はライブラリから除く。まとめた zip は、このあとの走査で作品になる）。
+    /// progress にはシリーズの名前と進み具合（0〜100）を渡す。
+    /// </summary>
+    public VolumeMergeSummary MergeVolumes(RootStatus root, IReadOnlyList<VolumeBundlePlan> plans, IProgress<(int Index, string Name, int Percent)>? progress,
+        CancellationToken cancellationToken)
+    {
+        if (recycleBin is null || root.CurrentPath is not { } rootPath)
+            return new VolumeMergeSummary(0, 0, []);
+        int bundles = 0, volumes = 0;
+        var errors = new List<string>();
+        for (var k = 0; k < plans.Count; k++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var plan = plans[k];
+            var index = k;
+            VolumeBundleResult result;
+            using (OwnChanges.Begin())
+            {
+                try
+                {
+                    progress?.Report((index, plan.Key, 0));
+                    result = VolumeBundles.Execute(plan, recycleBin,
+                        new SyncProgress<(long Done, long Total)>(p => progress?.Report((index, plan.Key, p.Total == 0 ? 100 : (int)(p.Done * 100 / p.Total)))),
+                        cancellationToken);
+                }
+                finally
+                {
+                    Interlocked.Increment(ref _fileChanges);
+                }
+            }
+            if (result.Error is { } error)
+            {
+                errors.Add($"「{plan.Key}」: {error}");
+                continue;
+            }
+            bundles++;
+            volumes += result.AddedEntries;
+            if (result.RecycleError is { } recycleError)
+            {
+                errors.Add($"「{plan.Key}」: まとめましたが、元の書庫をごみ箱へ移せませんでした（{recycleError}）");
+                continue;
+            }
+            try
+            {
+                var gone = plan.ToRecycle.Select(p => Path.GetRelativePath(rootPath, p));
+                foreach (var id in store.FindWorkIds(root.Root.Id, gone))
+                    RetryWhileBusy(() => store.RemoveWork(id));
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException)
+            {
+                // 走査で「見つからない」になる
+            }
+        }
+        return new VolumeMergeSummary(bundles, volumes, errors);
+    }
+
+    /// <summary>まとめた書庫（作品）の中の巻の名前を変える。失敗したら理由。</summary>
+    public string? RenameBookVolume(WorkSummary work, IReadOnlyList<RootStatus> roots, string entryName, string newName) =>
+        BundlePathOf(work, roots, out var path) is { } error ? error
+            : ChangingFiles(() => VolumeBundles.RenameEntry(path, entryName, newName));
+
+    /// <summary>まとめた書庫（作品）の中の巻を消す（取り出してごみ箱へ）。失敗したら理由。</summary>
+    public string? DeleteBookVolume(WorkSummary work, IReadOnlyList<RootStatus> roots, string entryName) =>
+        recycleBin is null ? "ごみ箱が使えません"
+            : BundlePathOf(work, roots, out var path) is { } error ? error
+            : ChangingFiles(() => VolumeBundles.DeleteEntry(path, entryName, recycleBin));
+
+    /// <summary>巻を変えられる zip の場所（変えられなければ理由）。</summary>
+    private string? BundlePathOf(WorkSummary work, IReadOnlyList<RootStatus> roots, out string path)
+    {
+        path = "";
+        if (KeptReason(work) is { } kept)
+            return kept;
+        if (work.Unit != WorkUnit.File || RootPathOf(work, roots) is not { } rootPath)
+            return "ドライブが接続されていません";
+        path = Path.Combine(rootPath, work.SourcePath);
+        if (!string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase))
+            return "巻の名前の変更・削除は、まとめた zip の巻だけできます（rar・7z は書き換えられません）";
+        return File.Exists(path) ? null : "ファイルが見つかりません";
+    }
+
+    /// <summary>呼んだスレッドですぐ知らせる進み具合（Progress は画面のスレッドへ送るので、裏の処理の中で使う）。</summary>
+    private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+}

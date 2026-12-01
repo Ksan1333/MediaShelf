@@ -125,6 +125,8 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
     /// <summary>このフォルダーに「音楽フォルダー」を直接付けている（外せる）。</summary>
     public bool IsMusicOwn => own?.IsMusic == true;
     public bool CanMakeMusic => !Policy.IsMusic && HasSettings;
+    /// <summary>このフォルダーに「巻を 1 つの zip にまとめる」を付けている（2026-12-01。ADR 0015。受け継がない）。</summary>
+    public bool IsMergeVolumesOwn => own?.MergeVolumes == true;
     public bool IsAgeUnrated => own?.AgeRating == AgeRating.Unrated;
     public bool IsAgeGeneral => own?.AgeRating == AgeRating.General;
     public bool IsAgeR15 => own?.AgeRating == AgeRating.R15;

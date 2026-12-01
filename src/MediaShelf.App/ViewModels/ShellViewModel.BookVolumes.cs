@@ -111,6 +111,95 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
+    /// サイドバーの枝の巻の右クリック「名前の変更…」（2026-12-01。ADR 0015。2026-12-01 ユーザー希望「MediaShelf内のサイドバーから巻の削除や名前変更もできるようにしたい」）。
+    /// まとめた zip の中の名前を変え、書庫を開き直して同じ巻を出す。
+    /// </summary>
+    [RelayCommand]
+    private async Task RenameViewerVolumeAsync(BookVolumeItem? item)
+    {
+        if (item is null || !CanEditVolumes(out var row))
+            return;
+        var current = System.IO.Path.GetFileNameWithoutExtension(item.Name);
+        var extension = System.IO.Path.GetExtension(item.Name);
+        var name = _dialogs.PromptRename($"巻「{item.Label}」の名前を変更", current, extension,
+            input => new Services.RenamePreview(input == current ? "" : MediaShelf.Organizing.WorkFileOperations.ValidateName(input.Trim()),
+                input == current ? [] : [$"{item.Name}  →  {input.Trim()}{extension}"]));
+        if (name is null || name == current)
+            return;
+        var roots = _roots;
+        var work = row.Work;
+        string? error;
+        using (BeginLoading($"巻の名前を変えています（zip を書き直しています）…"))
+            error = await Task.Run(() => _library.RenameBookVolume(work, roots, item.Name, name.Trim() + extension));
+        if (error is not null)
+        {
+            StatusText = $"巻の名前を変えられませんでした: {error}";
+            return;
+        }
+        await ReopenVolumesAsync(row, name.Trim() + extension);
+        StatusText = $"巻の名前を「{name.Trim()}」に変えました";
+    }
+
+    /// <summary>
+    /// サイドバーの枝の巻の右クリック「削除」（2026-12-01。ADR 0015）。まとめた zip から巻を取り出してごみ箱へ移し（ごみ箱から戻せる）、書庫を開き直す。
+    /// </summary>
+    [RelayCommand]
+    private async Task DeleteViewerVolumeAsync(BookVolumeItem? item)
+    {
+        if (item is null || !CanEditVolumes(out var row) || Viewer?.Volumes is not { } set)
+            return;
+        if (!_dialogs.Confirm($"巻「{item.Label}」を削除しますか？", "zip から巻を取り出して、ごみ箱へ移します（ごみ箱から戻せます）。",
+                [$"巻: {item.Name}（{item.PageCount:N0} ページ）", $"作品: {row.Title}", "zip を書き直すので、大きい zip は時間がかかります"], "削除"))
+            return;
+        // 消したあとは、次の巻（最後の巻なら前の巻）を出す
+        var next = set.Items.Where(i => i.Index != item.Index).OrderBy(i => i.Index <= item.Index ? 1 : 0).ThenBy(i => Math.Abs(i.Index - item.Index)).FirstOrDefault();
+        var roots = _roots;
+        var work = row.Work;
+        string? error;
+        using (BeginLoading($"巻を削除しています（zip を書き直しています）…"))
+            error = await Task.Run(() => _library.DeleteBookVolume(work, roots, item.Name));
+        if (error is not null)
+        {
+            StatusText = $"巻を削除できませんでした: {error}";
+            return;
+        }
+        await ReopenVolumesAsync(row, item.Index == set.Current ? next?.Name : set.Items[set.Current].Name);
+        StatusText = $"巻「{item.Label}」をごみ箱へ移しました";
+    }
+
+    /// <summary>まとめた zip の巻を変えられるか（ライブラリの作品で、保管のフォルダーでなく、zip のとき）。</summary>
+    private bool CanEditVolumes(out WorkRow row)
+    {
+        row = _viewerWork!;
+        if (Viewer?.Volumes is null || _viewerWork is null)
+            return false;
+        if (IsLoose(row.Work))
+        {
+            StatusText = "ライブラリの外のファイルの巻は変えられません";
+            return false;
+        }
+        if (row.Work.IsKept)
+        {
+            StatusText = $"「{row.Title}」は保管フォルダーの作品なので、巻を変えません";
+            return false;
+        }
+        if (!string.Equals(System.IO.Path.GetExtension(row.Work.SourcePath), ".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            StatusText = "巻の名前の変更・削除は、zip にまとめた書庫だけできます（rar・7z は書き換えられません）";
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>巻を変えたあと、書庫を開き直して volumeName の巻を出す（なければ続きの巻）。</summary>
+    private async Task ReopenVolumesAsync(WorkRow row, string? volumeName)
+    {
+        await OpenBookAsync(row);
+        if (volumeName is not null && Viewer?.Volumes is { } set && set.Items.FirstOrDefault(i => i.Name == volumeName) is { } target)
+            ShowViewerVolume(target.Index);
+    }
+
+    /// <summary>
     /// 開いている書庫の別の巻へ移る（取り出し直さない。この間に開いた巻なら、最後に見ていたページから）。
     /// まとめた書庫の巻を開いていなければ false。
     /// </summary>

@@ -19,10 +19,12 @@ public enum FolderHandling
 /// FormatId はフォルダーの形式（v0.44.0。<see cref="FolderFormats"/>。<see cref="FolderFormats.NoneId"/> は親の形式を受け継がない）。
 /// </summary>
 public sealed record FolderSetting(string RootId, string RelativePath, FolderHandling? Handling, AgeRating? AgeRating, bool? IsMusic = null,
-    string? FormatId = null, FolderGrouping? Grouping = null)
+    string? FormatId = null, FolderGrouping? Grouping = null, bool? MergeVolumes = null)
 {
     /// <summary>どの項目も持たない（保存しない）。</summary>
-    public bool IsEmpty => Handling is null && AgeRating is null && IsMusic is null && FormatId is null && Grouping is null;
+    public bool IsEmpty => Handling is null && AgeRating is null && IsMusic is null && FormatId is null && Grouping is null && MergeVolumes is null;
+
+    // MergeVolumes（2026-12-01。ADR 0015）: 走査のたびに、このフォルダーのすぐ下の同じシリーズの巻の書庫を 1 つの zip にまとめる（受け継がない）
 }
 
 /// <summary>受け継ぎを解決した結果。*From は値を決めたフォルダー（ルートからの相対パス。既定値なら null）。</summary>
