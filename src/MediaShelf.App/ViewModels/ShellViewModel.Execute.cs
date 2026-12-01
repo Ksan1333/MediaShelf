@@ -140,6 +140,30 @@ public sealed partial class ShellViewModel
             text += $"。{skipped:N0} 件は移しません（保管フォルダーの作品・ゲーム）";
         if (notes.Count > 0)
             text += $"。注意: {notes[0]}";
+        // 2026-12-01 ユーザー指摘「Ctrl+Z を押しても戻せなかった」: 入れる先へ移した作品も、ドラッグで移したときと同じく Ctrl+Z で元の場所へ戻せるようにする
+        // （中身だけを移したフォルダーの作品は、作品がなくなるので戻さない）
+        var undoable = moved.Where(m => m.Result.ContentsMovedTo is null).Select(m => m.Work).ToList();
+        if (undoable.Count > 0)
+        {
+            text += "（Ctrl+Z で元に戻せます）";
+            PushUndo(new UndoStep(
+                undoable.Count == 1 ? $"「{UndoName(undoable[0].Title)}」を{UndoName(where)}へ移した" : $"{undoable.Count:N0} 件を{UndoName(where)}へ移した",
+                undoable.Count == 1 ? $"「{UndoName(undoable[0].Title)}」を元の場所へ戻しました" : $"{undoable.Count:N0} 件を元の場所へ戻しました",
+                async () =>
+                {
+                    var ids = undoable.Select(w => w.Id).ToHashSet();
+                    var undoRoots = _roots;
+                    var errors = await Task.Run(() =>
+                    {
+                        var current = _library.ListWorks(ids).ToDictionary(w => w.Id);
+                        return undoable.Select(w => current.TryGetValue(w.Id, out var now)
+                            ? _library.MoveWorkTo(now, w.RootId, Path.GetDirectoryName(w.SourcePath) ?? "", undoRoots).Error
+                            : $"「{w.Title}」が見つかりません").ToList();
+                    });
+                    await MergeWorksAsync(ids);
+                    return errors.FirstOrDefault(e => e is not null);
+                }));
+        }
         StatusText = text;
         if (moved.Count > 0)
             RememberDestination(destination.RootId, destination.RelativePath);

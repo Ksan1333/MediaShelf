@@ -133,6 +133,13 @@ public sealed class MoveExecutionTests : IDisposable
 
         Assert.True(File.Exists(Full(@"20_anime\星見サークル; 夜明けの記録.mp4")));
         Assert.True(File.Exists(Full(@"10_video\ABC-123 架空の品番作品 (1).mp4"))); // カードの作品は移さない
+
+        // 2026-12-01 ユーザー指摘「Ctrl+Z を押しても戻せなかった」: 入れる先へ移した作品も Ctrl+Z で元の場所へ戻せる（作品 ID は同じまま）
+        Assert.Contains("Ctrl+Z", shell.StatusText);
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(Full(VideoPath)));
+        Assert.False(File.Exists(Full(@"20_anime\星見サークル; 夜明けの記録.mp4")));
+        Assert.Equal(VideoPath, _library.ListWorks().Single(w => w.Id == chosen.Work.Id).SourcePath);
     }
 
     /// <summary>画像だけのフォルダー（1 冊の本）は、新着の整理でもフォルダーのまま移す。新着の整理でなければ今までどおりフォルダーごと。</summary>
