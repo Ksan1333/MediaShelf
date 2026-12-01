@@ -103,7 +103,8 @@ public partial class MediaEditor : UserControl
                 extensions, _folders.Select(f => f.Folder).ToList(),
                 rules == GroupingRules.None ? null : new FolderGrouping(rules, depth),
                 PromptCheck.IsChecked == true && PromptPanel.Visibility == Visibility.Visible,
-                _initial.ListGroupBy, _initial.ListDisplay, _excluded.Select(f => f.Folder).ToList());
+                _initial.ListGroupBy, _initial.ListDisplay, _excluded.Select(f => f.Folder).ToList(),
+                VolumeCheck.IsChecked == true && VolumePanel.Visibility == Visibility.Visible);
         }
     }
 
@@ -149,6 +150,7 @@ public partial class MediaEditor : UserControl
         DepthBox.SelectedItem = DepthChoices.FirstOrDefault(c => c.Value == (grouping?.Depth ?? FolderGrouping.Leaf)) ?? DepthChoices[0];
         AutoRadio.IsChecked = FolderCheck.IsChecked != true;
         PromptCheck.IsChecked = value.ReadAiPrompt;
+        VolumeCheck.IsChecked = value.MergeVolumes;
         ShowPromptPanel(value.OpenAs);
         _loaded = wasLoaded;
         Refresh();
@@ -196,9 +198,12 @@ public partial class MediaEditor : UserControl
         Refresh();
     }
 
-    /// <summary>「AI 生成画像のプロンプトを読む」は開き方が画像のときだけ出す（v0.56.0）。</summary>
-    private void ShowPromptPanel(MediaKind openAs) =>
+    /// <summary>「AI 生成画像のプロンプトを読む」は開き方が画像のときだけ（v0.56.0）、「巻を 1 つの zip にまとめる」は本のときだけ出す（2026-12-01）。</summary>
+    private void ShowPromptPanel(MediaKind openAs)
+    {
         PromptPanel.Visibility = openAs == MediaKind.Image ? Visibility.Visible : Visibility.Collapsed;
+        VolumePanel.Visibility = openAs == MediaKind.Manga ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void OnAddFolder(object sender, RoutedEventArgs e)
     {

@@ -216,6 +216,9 @@ public static class SnapshotScenario
                     }
                     library.ScanRoot(library.GetRoots().Single());
                 }
+                // 2026-12-01（ADR 0015）: ドキュメントの「巻を 1 つの zip にまとめる」を選んだ見本
+                if (options.Dialog == "media-document")
+                    library.SetMediaMergeVolumes(library.GetMediaDefinitions().First(m => m.OpenAs == MediaKind.Manga).Id, true);
                 // 名前の履歴の見本（v0.25.0）: 「夜明けの記録」の名前を一度変える
                 if (options.History)
                 {
@@ -310,7 +313,7 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" => new SnapshotDialogs(null),
                 "duplicates-recycle" => new SnapshotDialogs(null), // 2026-11-20 重複画面の段階①: ごみ箱へ移す確認（フォルダーごとの件数と作品への影響）
                 "mirror-excludes-error" => new SnapshotDialogs(@"D:\写し\*.tmp"), // ドライブ名から書いた型（相対パスで書くよう案内する）
@@ -1176,7 +1179,8 @@ public static class SnapshotScenario
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
             "media" or "media-grouping" => ShowMediaEditor(shell, dialogs, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
-            "media-builtin" => ShowMediaEditor(shell, dialogs, shell.MediaRows.First(r => r.Name == "画像")), // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
+            "media-builtin" => ShowMediaEditor(shell, dialogs, shell.MediaRows.First(r => r.Name == "画像")),
+            "media-document" => ShowMediaEditor(shell, dialogs, shell.MediaRows.First(r => r.Name == "ドキュメント")), // 2026-12-01: 「巻を 1 つの zip にまとめる」（ADR 0015） // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）
             "media-video" => ShowMediaEditor(shell, dialogs, shell.MediaRows.First(r => r.Name == "動画")), // v0.61.0（v0.69.0 で名前の形はなくした）
             // v0.56.0: AI 生成画像の生成の情報（架空のプロンプト。本物の画像は読まない）
             "ai-prompt" => ShowSampleAiPrompt(dialogs),

@@ -647,6 +647,12 @@ internal static class Schema
         """
         ALTER TABLE folder_settings ADD COLUMN merge_volumes INTEGER;
         """,
+
+        // v41（2026-12-01 ユーザー希望「メディアがドキュメントの場合に、設定で巻をまとめるか否か選べると👍」。ADR 0015）: メディアの「巻を 1 つの zip にまとめる」
+        // （1 なら、開き方が本のメディアの対象フォルダーとその中のすべてのフォルダーでまとめる）
+        """
+        ALTER TABLE media_definitions ADD COLUMN merge_volumes INTEGER NOT NULL DEFAULT 0;
+        """,
     ];
 
 }

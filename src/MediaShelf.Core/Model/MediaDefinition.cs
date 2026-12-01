@@ -30,6 +30,12 @@ public sealed record MediaDefinition(
     /// <summary>AI 生成画像のプロンプトを読む（v0.56.0。D11。開き方が画像のメディアで使う。初期は外す）。</summary>
     public bool ReadAiPrompt { get; init; }
 
+    /// <summary>
+    /// 巻を 1 つの zip にまとめる（2026-12-01 ユーザー希望「メディアがドキュメントの場合に、設定で巻をまとめるか否か選べると👍」。ADR 0015）。
+    /// 開き方が本のメディアで使う。走査のたびに、対象フォルダーとその中のすべてのフォルダー（除外するフォルダー・@tmp・保管のフォルダーは除く）で、同じシリーズの巻の書庫をまとめる。初期は外す。
+    /// </summary>
+    public bool MergeVolumes { get; init; }
+
     /// <summary>アイコンが絵文字（D20）か。絵文字は字そのものを Segoe UI Emoji で描く（白黒）。</summary>
     public bool IsEmojiIcon => MediaIcons.IsEmoji(Icon);
 

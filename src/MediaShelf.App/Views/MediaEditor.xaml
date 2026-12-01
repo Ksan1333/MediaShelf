@@ -213,6 +213,12 @@
                     <CheckBox x:Name="PromptCheck" Style="{StaticResource Check}" Margin="0,6,0,0" Content="AI 生成画像のプロンプトを読む（PNG）" Click="OnChanged"
                               ToolTip="右クリックとビューアの「プロンプト」で、Stable Diffusion WebUI・ComfyUI・NovelAI が画像に書いた情報を見られます" />
                 </StackPanel>
+                <!-- 2026-12-01（ADR 0015）: 巻を 1 つの zip にまとめる（開き方が本のときだけ出す） -->
+                <StackPanel x:Name="VolumePanel">
+                    <CheckBox x:Name="VolumeCheck" Style="{StaticResource Check}" Margin="0,6,0,0" Content="巻を 1 つの zip にまとめる（走査のたびに）" Click="OnChanged" />
+                    <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap"
+                               Text="対象フォルダーの中で、同じシリーズの書庫（作品名_v01.rar・作品名_v02-03.rar など）を「作品名.zip」にまとめます。元の書庫はごみ箱へ移します。" />
+                </StackPanel>
             </StackPanel>
         </Grid>
 

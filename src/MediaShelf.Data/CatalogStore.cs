@@ -2787,7 +2787,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             }
         }
         using var select = Command(connection, null, """
-            SELECT id, name, icon, open_as, builtin_key, sort_order, hidden, extensions_json, grouping_json, read_ai_prompt FROM media_definitions ORDER BY sort_order, name;
+            SELECT id, name, icon, open_as, builtin_key, sort_order, hidden, extensions_json, grouping_json, read_ai_prompt, merge_volumes FROM media_definitions ORDER BY sort_order, name;
             """);
         using var rows = select.ExecuteReader();
         var media = new List<MediaDefinition>();
@@ -2801,6 +2801,7 @@ public sealed class CatalogStore(CatalogDatabase database)
             {
                 Grouping = rows.IsDBNull(8) ? null : FolderGrouping.Parse(rows.GetString(8)),
                 ReadAiPrompt = rows.GetInt32(9) != 0,
+                MergeVolumes = rows.GetInt32(10) != 0,
                 ExcludedFolders = excluded.TryGetValue(id, out var skip) ? skip : [],
             });
         }
@@ -2816,6 +2817,16 @@ public sealed class CatalogStore(CatalogDatabase database)
         command.Parameters.AddWithValue("$name", name);
         command.Parameters.AddWithValue("$icon", icon);
         command.Parameters.AddWithValue("$hidden", hidden ? 1 : 0);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>メディアの「巻を 1 つの zip にまとめる」を変える（2026-12-01。ADR 0015）。</summary>
+    public void SetMediaMergeVolumes(string id, bool on)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "UPDATE media_definitions SET merge_volumes = $on WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$on", on ? 1 : 0);
         command.ExecuteNonQuery();
     }
 

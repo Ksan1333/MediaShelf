@@ -264,6 +264,39 @@ public sealed class VolumeBundleTests : IDisposable
         Assert.Empty(library.PlanVolumeMerges(library.GetRoots().Single(), null));
     }
 
+    [Fact]
+    public void BookMediaSetting_MergesInEveryFolderBelowTheTargets_ExceptExcludedAndTemp()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin(),
+            new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        var lib = _temp.Combine("E", "lib");
+        foreach (var folder in new[] { "manga", @"manga\商業", @"manga\商業\連載", @"manga\除外", @"manga\@tmp", "other" })
+        {
+            Directory.CreateDirectory(Path.Combine(lib, folder));
+            foreach (var name in new[] { "Kakuu_Hon_v01.rar", "Kakuu_Hon_v02.rar" })
+                Rar(Path.Combine(lib, folder, name), [Text("001.png", folder + name)]);
+        }
+        foreach (var file in Directory.GetFiles(lib, "*", SearchOption.AllDirectories))
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+        var rootId = library.AddRoot(lib).Root!.Id;
+        var book = library.GetMediaDefinitions().First(m => m.OpenAs == MediaShelf.Core.Model.MediaKind.Manga);
+        library.SaveMediaDefinition(book.Id, book.Name, book.Icon, book.OpenAs, book.Extensions,
+            [new MediaShelf.Core.Model.MediaFolder(rootId, "manga")], book.Grouping, false, [new MediaShelf.Core.Model.MediaFolder(rootId, @"manga\除外")]);
+        var root = library.GetRoots().Single();
+        Assert.Empty(library.PlanVolumeMerges(root, null)); // 初期はまとめない
+        Assert.False(library.GetMediaDefinitions().First(m => m.Id == book.Id).MergeVolumes);
+
+        library.SetMediaMergeVolumes(book.Id, true);
+
+        Assert.True(library.GetMediaDefinitions().First(m => m.Id == book.Id).MergeVolumes);
+        var targets = library.PlanVolumeMerges(root, null).Select(p => Path.GetRelativePath(lib, p.Target)).Order(StringComparer.Ordinal).ToList();
+        Assert.Equal([@"manga\Kakuu_Hon.zip", @"manga\商業\Kakuu_Hon.zip", @"manga\商業\連載\Kakuu_Hon.zip"], targets);
+    }
+
     private static byte[] Read(string zipPath, string entryName)
     {
         using var zip = ZipFile.OpenRead(zipPath);

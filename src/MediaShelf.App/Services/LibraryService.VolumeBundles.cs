@@ -14,7 +14,9 @@ public sealed record VolumeMergeSummary(int Bundles, int Volumes, IReadOnlyList<
 public sealed partial class LibraryService
 {
     /// <summary>
-    /// 走査の前にまとめるシリーズ（「巻をまとめる」を付けたフォルダーで、走査する範囲の中のもの。保管のフォルダーは変えない）。
+    /// 走査の前にまとめるシリーズ。まとめるフォルダーは、フォルダーの設定「巻をまとめる」を付けたフォルダー（そのフォルダーだけ）と、
+    /// 「巻をまとめる」を選んだ本のメディア（2026-12-01 ユーザー希望「メディアがドキュメントの場合に、設定で巻をまとめるか否か選べると👍」）の
+    /// 対象フォルダーとその中のすべてのフォルダー（除外するフォルダー・@tmp・隠しフォルダーは除く）。走査する範囲の外・保管のフォルダーではまとめない。
     /// folders はフォルダーだけの走査のときの範囲（null はルート全体）。ディスクを見るので画面のスレッドでは呼ばない。
     /// </summary>
     public IReadOnlyList<VolumeBundlePlan> PlanVolumeMerges(RootStatus root, IReadOnlyCollection<string>? folders)
@@ -22,16 +24,29 @@ public sealed partial class LibraryService
         if (root.State != RootState.Online || root.CurrentPath is not { } rootPath || recycleBin is null)
             return [];
         var rootId = root.Root.Id;
-        var settings = store.GetFolderSettings().Where(s => s.RootId == rootId && s.MergeVolumes == true).ToList();
-        if (settings.Count == 0)
+        var allSettings = store.GetFolderSettings();
+        var candidates = new List<string>(allSettings.Where(s => s.RootId == rootId && s.MergeVolumes == true)
+            .Select(s => s.RelativePath.Replace('/', '\\').Trim('\\')));
+        foreach (var media in store.GetMediaDefinitions().Where(m => m.MergeVolumes && !m.Hidden && m.OpenAs == MediaKind.Manga))
+        {
+            var excluded = NormalizeFolders(media.ExcludedFolders.Where(f => f.RootId == rootId).Select(f => f.RelativePath));
+            foreach (var start in NormalizeFolders(media.Folders.Where(f => f.RootId == rootId).Select(f => f.RelativePath)))
+            {
+                foreach (var relative in FolderAndBelow(rootPath, start))
+                {
+                    if (!excluded.Any(e => IsInScopeFolder(relative, e)))
+                        candidates.Add(relative);
+                }
+            }
+        }
+        if (candidates.Count == 0)
             return [];
-        var policies = new FolderPolicyResolver(store.GetFolderSettings());
+        var policies = new FolderPolicyResolver(allSettings);
         var scope = ScanScope(root);
         var parts = folders is null ? null : NormalizeFolders(folders);
         var plans = new List<VolumeBundlePlan>();
-        foreach (var setting in settings)
+        foreach (var relative in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            var relative = setting.RelativePath.Replace('/', '\\').Trim('\\');
             if (parts is not null && !parts.Any(p => IsInScopeFolder(relative, p)))
                 continue;
             if (scope is not null && !scope.Contains(relative))
@@ -52,6 +67,30 @@ public sealed partial class LibraryService
         }
         return plans;
     }
+
+    /// <summary>ルートからの相対パスの start と、その中のすべてのフォルダー（@tmp の中・隠しフォルダー・読めないフォルダーは除く）。</summary>
+    private static IEnumerable<string> FolderAndBelow(string rootPath, string start)
+    {
+        var full = start.Length == 0 ? rootPath : Path.Combine(rootPath, start);
+        if (!Directory.Exists(full) || IsTempPath(start))
+            yield break;
+        yield return start;
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint,
+        };
+        foreach (var directory in Directory.EnumerateDirectories(full, "*", options))
+        {
+            var relative = Path.GetRelativePath(rootPath, directory);
+            if (!IsTempPath(relative))
+                yield return relative;
+        }
+    }
+
+    private static bool IsTempPath(string relative) =>
+        relative.Split('\\', '/').Any(part => part.Equals(FolderPolicyResolver.TempFolderName, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// まとめる（1 シリーズずつ。まとめた元の書庫の作品はライブラリから除く。まとめた zip は、このあとの走査で作品になる）。

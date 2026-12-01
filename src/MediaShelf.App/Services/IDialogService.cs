@@ -94,7 +94,8 @@ public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.
     IReadOnlyList<string>? Extensions = null, IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? Folders = null,
     MediaShelf.Core.Catalog.FolderGrouping? Grouping = null, bool ReadAiPrompt = false,
     GroupBy? ListGroupBy = null, GroupDisplay? ListDisplay = null,
-    IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? ExcludedFolders = null);
+    IReadOnlyList<MediaShelf.Core.Model.MediaFolder>? ExcludedFolders = null, bool MergeVolumes = false);
+// 2026-12-01: MergeVolumes は「巻を 1 つの zip にまとめる」（開き方が本のメディアだけ。ADR 0015）。
 // 2026-11-14: ExcludedFolders は除外するフォルダー（対象フォルダーの中。走査しない）。null なら変えない。
 // 2026-11-12: ListGroupBy・ListDisplay は一覧での分け方（右クリックの「グループで表示」と同じ。メディアに覚える表示）。null なら設定画面に出さない・変えない。
 // v0.64.0 の View（一覧の表示）は v0.65.0 でなくした（右クリックで変えるとメディアごとに覚える）。

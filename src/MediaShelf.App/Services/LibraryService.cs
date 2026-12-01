@@ -545,6 +545,9 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
 
     public bool DeleteMediaDefinition(string id) => store.DeleteMediaDefinition(id);
 
+    /// <summary>メディアの「巻を 1 つの zip にまとめる」（2026-12-01。ADR 0015）。</summary>
+    public void SetMediaMergeVolumes(string id, bool on) => store.SetMediaMergeVolumes(id, on);
+
     /// <summary>
     /// zip を入れたメディアに rar・7z、cbz を入れたメディアに cbr・cb7 を足す（2026-11-28。ADR 0009。起動のときに一度だけ。
     /// <see cref="MediaExtensions.WithArchiveFormats"/>）。対象フォルダーには触れない。足したメディアの数を返す。
