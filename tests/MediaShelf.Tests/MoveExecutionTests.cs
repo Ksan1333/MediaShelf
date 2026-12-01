@@ -114,6 +114,27 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Contains("へ移しました", shell.StatusText);
     }
 
+    /// <summary>
+    /// 2026-12-01 ユーザー指摘「その他へ移したのに、Chichichichi を移したことになった」: 前に右クリックしたカードの作品（メニューの相手）が
+    /// 忘れられずに残っていても、作品の右クリックのメニューを開いたら忘れ、「入れる先」は選んだ作品を移す。
+    /// </summary>
+    [Fact]
+    public async Task WorkMenu_IgnoresLeftoverCardMenuTargets()
+    {
+        var shell = InboxShell(new Dialogs());
+        var decoy = shell.Works.Single(w => w.Work.SourcePath == @"10_video\ABC-123 架空の品番作品 (1).mp4");
+        var chosen = shell.Works.Single(w => w.Work.SourcePath == VideoPath);
+        decoy.GroupLabel = "架空のまとまり";
+        shell.PrepareCardMenu(new GroupHeaderRow("架空のまとまり", 1, IsCollapsed: false, Kind: null)); // 閉じても忘れなかったカードのメニュー
+
+        shell.SelectedItem = chosen;
+        shell.ForgetCardMenu(); // 作品の右クリックのメニューを開いた
+        await shell.MoveToCommand.ExecuteAsync(Anime(shell));
+
+        Assert.True(File.Exists(Full(@"20_anime\星見サークル; 夜明けの記録.mp4")));
+        Assert.True(File.Exists(Full(@"10_video\ABC-123 架空の品番作品 (1).mp4"))); // カードの作品は移さない
+    }
+
     /// <summary>画像だけのフォルダー（1 冊の本）は、新着の整理でもフォルダーのまま移す。新着の整理でなければ今までどおりフォルダーごと。</summary>
     [Fact]
     public void MovesContents_KeepsImageBooksAndNonInboxFoldersWhole()

@@ -162,6 +162,15 @@ public sealed partial class ShellViewModel
     {
         if (!ReferenceEquals(_menuCard, card))
             return; // もう次のカードのメニューを開いている
+        ForgetCardMenu();
+    }
+
+    /// <summary>
+    /// カードのメニューの相手を忘れる（作品の右クリックのメニューを開いたときにも呼ぶ。2026-12-01 ユーザー指摘「その他へ移したのに Chichichichi を移した」:
+    /// 前に右クリックしたカードの作品が残っていると、作品の右クリックの「入れる先」が選んだ作品ではなくその作品を移していた）。
+    /// </summary>
+    public void ForgetCardMenu()
+    {
         _menuCard = null;
         _cardTargets = null;
     }

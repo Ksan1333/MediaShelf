@@ -21,7 +21,7 @@
 
             <!-- 作品の右クリックメニュー。DataContext は作品（WorkRow）、PlacementTarget.Tag は ShellViewModel。
                  元ファイルを変える操作（改名・移動・削除）は整理の流れ（プレビュー → 検証）で後日入れる -->
-            <ContextMenu x:Key="WorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened">
+            <ContextMenu x:Key="WorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened" Opened="OnWorkMenuOpened">
                 <MenuItem Header="{Binding PlacementTarget.Tag.SelectionText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" IsEnabled="False"
                           Visibility="{Binding PlacementTarget.Tag.IsMultiSelected, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
                 <MenuItem Header="{Binding OpenMenuText}" FontWeight="Bold" CommandParameter="{Binding}"
@@ -220,7 +220,7 @@
 
             <!-- ビューア・マンガ・動画の右クリック（v0.72.0。2026-11-05 ユーザー希望「右クリックメニューをギャラリーのとこでも」）。
                  下の操作の帯（WorkActionBar）と同じ操作を、見ている作品（ActionWork）に行う。DataContext は ShellViewModel（開くときに渡す） -->
-            <ContextMenu x:Key="ViewedWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened">
+            <ContextMenu x:Key="ViewedWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened" Opened="OnWorkMenuOpened">
                 <MenuItem Header="{Binding ActionTargetText}" IsEnabled="False" />
                 <Separator />
                 <MenuItem Header="中身を表示（ビューアを閉じる）" Command="{Binding WorkActionCommand}" CommandParameter="contents"
@@ -320,7 +320,7 @@
             <!-- ライブラリの外のファイル（エクスプローラーから開いたもの）の右クリック（v1.14.0。2026-11-11 ユーザー希望
                  「エクスプローラーから直接開いた時でも右クリックでエクスプローラーと同じ操作はできるようにしたい」）。
                  DB にない作品なので、ファイルそのものの操作だけを出す。DataContext は ShellViewModel -->
-            <ContextMenu x:Key="LooseWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+            <ContextMenu x:Key="LooseWorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" Opened="OnWorkMenuOpened">
                 <MenuItem Header="{Binding LooseTargetText}" IsEnabled="False" />
                 <Separator />
                 <MenuItem Header="プログラムから開く…" Command="{Binding WorkActionCommand}" CommandParameter="open-with"
@@ -431,7 +431,7 @@
             <!-- フォルダーの右クリックメニュー（フォルダー画面） -->
             <!-- 2026-11-13: フォルダー画面のファイル（PC のファイルそのもの）の右クリック。DataContext はファイルの行、PlacementTarget.Tag は ShellViewModel。
                  エクスプローラーから開いたファイルと同じく、ファイルの操作だけを出す（タグ・お気に入りなど DB の操作は出さない） -->
-            <ContextMenu x:Key="DiskFileMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
+            <ContextMenu x:Key="DiskFileMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" Opened="OnWorkMenuOpened">
                 <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
                           Command="{Binding PlacementTarget.Tag.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                     <MenuItem.Icon>

@@ -603,8 +603,25 @@ public partial class ShellView : UserControl
     /// <summary>フォルダー・作者・タグのカードのメニュー（CardMenu）を開いた: カードの中の作品を相手に決める（2026-11-13）。</summary>
     private void OnCardMenuOpened(object sender, RoutedEventArgs e)
     {
-        if (sender is ContextMenu { DataContext: { } card } && DataContext is ShellViewModel shell)
+        if (sender is ContextMenu { DataContext: { } card } menu && DataContext is ShellViewModel shell)
+        {
+            _openedCards.AddOrUpdate(menu, card);
             shell.PrepareCardMenu(card);
+        }
+    }
+
+    /// <summary>
+    /// カードのメニューを開いたときの相手（閉じたときに忘れる相手）。閉じるまでに一覧が作り直されるとメニューの DataContext が変わるので、
+    /// 閉じたときの DataContext ではなく開いたときの相手で忘れる（2026-12-01 ユーザー指摘: 前に右クリックしたカードの作品が残り、
+    /// あとで作品の右クリックの「入れる先」を選ぶと、選んだ作品ではなくその作品が移った）。
+    /// </summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ContextMenu, object> _openedCards = new();
+
+    /// <summary>作品の右クリックのメニューを開いた: カードのメニューの相手が残っていても使わない（相手は選んでいる作品）。</summary>
+    private void OnWorkMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ShellViewModel shell)
+            shell.ForgetCardMenu();
     }
 
     /// <summary>左のツリーの作者・タグの行の右クリック: カードと同じメニュー（2026-11-13 ユーザー希望「作者別とタグ別でも出るようにしてよ」）。</summary>
@@ -624,8 +641,11 @@ public partial class ShellView : UserControl
     /// <summary>閉じた: 項目の実行（閉じたあとに動く）が済んでから、相手を忘れる。</summary>
     private void OnCardMenuClosed(object sender, RoutedEventArgs e)
     {
-        if (sender is ContextMenu { DataContext: { } card } && DataContext is ShellViewModel shell)
+        if (sender is ContextMenu menu && _openedCards.TryGetValue(menu, out var card) && DataContext is ShellViewModel shell)
+        {
+            _openedCards.Remove(menu);
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => shell.EndCardMenu(card));
+        }
     }
 
     private void DestinationSubmenuOpened(object sender, RoutedEventArgs e)
