@@ -8,6 +8,15 @@ namespace MediaShelf.App.Services;
 /// <summary>巻をまとめた結果（まとめた zip の数・入れた巻の数・まとめられなかったシリーズの理由）。</summary>
 public sealed record VolumeMergeSummary(int Bundles, int Volumes, IReadOnlyList<string> Errors);
 
+/// <summary>
+/// まとめている途中の様子（2026-12-01 ユーザー指摘「走査中としかでてなくていまどのまんがをどこまで進めたのかがわかりにくい」）。
+/// Index / Count は何シリーズ目か、Series はシリーズ（まんが）の名前、Step は段階（書き込み・確認・ごみ箱へ）、Entry は扱っている巻、
+/// Done / Total はこのシリーズの仕事のバイト数、OverallDone / OverallTotal はすべてのシリーズの仕事のバイト数（どれも書く分と読み直す分）。
+/// Finished はそのシリーズを終えた知らせ（Error があればまとめられなかった）。
+/// </summary>
+public sealed record VolumeMergeProgress(int Index, int Count, string Series, string Step, string Entry, long Done, long Total,
+    long OverallDone, long OverallTotal, bool Finished = false, string? Error = null);
+
 // 同じシリーズの巻の書庫を 1 つの zip にまとめる（ADR 0015。2026-12-01 ユーザー希望「走査するたびに1つのファイルにまとめることは可能か？
 // rarではなくzipにするのは？同名のがあれば(1)とかつけて」「MediaShelf内のサイドバーから巻の削除や名前変更もできるようにしたい」）。
 // フォルダーの設定「巻を 1 つの zip にまとめる」を付けたフォルダーだけ、走査の前にまとめる（元の書庫はごみ箱へ。ごみ箱に入らなければまとめない）。
@@ -93,29 +102,34 @@ public sealed partial class LibraryService
         relative.Split('\\', '/').Any(part => part.Equals(FolderPolicyResolver.TempFolderName, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// まとめる（1 シリーズずつ。まとめた元の書庫の作品はライブラリから除く。まとめた zip は、このあとの走査で作品になる）。
-    /// progress にはシリーズの名前と進み具合（0〜100）を渡す。
+    /// まとめる（1 シリーズずつ。plans はルートとシリーズの組で、ルートをまたいでよい。まとめた元の書庫の作品はライブラリから除く。
+    /// まとめた zip は、このあとの走査で作品になる）。progress には何シリーズ目か・段階・巻・バイト数を渡す。
     /// </summary>
-    public VolumeMergeSummary MergeVolumes(RootStatus root, IReadOnlyList<VolumeBundlePlan> plans, IProgress<(int Index, string Name, int Percent)>? progress,
+    public VolumeMergeSummary MergeVolumes(IReadOnlyList<(RootStatus Root, VolumeBundlePlan Plan)> plans, IProgress<VolumeMergeProgress>? progress,
         CancellationToken cancellationToken)
     {
-        if (recycleBin is null || root.CurrentPath is not { } rootPath)
+        if (recycleBin is null)
             return new VolumeMergeSummary(0, 0, []);
+        var sizes = plans.Select(p => p.Plan.Members.Sum(m => File.Exists(m) ? new FileInfo(m).Length * 2 : 0)).ToList();
+        var overallTotal = sizes.Sum();
+        long finishedWork = 0;
         int bundles = 0, volumes = 0;
         var errors = new List<string>();
         for (var k = 0; k < plans.Count; k++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var plan = plans[k];
+            var (root, plan) = plans[k];
             var index = k;
+            var before = finishedWork;
             VolumeBundleResult result;
             using (OwnChanges.Begin())
             {
                 try
                 {
-                    progress?.Report((index, plan.Key, 0));
+                    progress?.Report(new VolumeMergeProgress(index, plans.Count, plan.Key, "準備", "", 0, sizes[k], before, overallTotal));
                     result = VolumeBundles.Execute(plan, recycleBin,
-                        new SyncProgress<(long Done, long Total)>(p => progress?.Report((index, plan.Key, p.Total == 0 ? 100 : (int)(p.Done * 100 / p.Total)))),
+                        new SyncProgress<VolumeBundleProgress>(p => progress?.Report(new VolumeMergeProgress(index, plans.Count, plan.Key, p.Step, p.Entry,
+                            p.Done, p.Total, before + Math.Min(p.Done, sizes[index]), overallTotal))),
                         cancellationToken);
                 }
                 finally
@@ -123,28 +137,34 @@ public sealed partial class LibraryService
                     Interlocked.Increment(ref _fileChanges);
                 }
             }
+            finishedWork += sizes[k];
+            string? failed = null;
             if (result.Error is { } error)
+                failed = error;
+            else
             {
-                errors.Add($"「{plan.Key}」: {error}");
-                continue;
+                bundles++;
+                volumes += result.AddedEntries;
+                if (result.RecycleError is { } recycleError)
+                    failed = $"まとめましたが、元の書庫をごみ箱へ移せませんでした（{recycleError}）";
+                else if (root.CurrentPath is { } rootPath)
+                {
+                    try
+                    {
+                        var gone = plan.ToRecycle.Select(p => Path.GetRelativePath(rootPath, p));
+                        foreach (var id in store.FindWorkIds(root.Root.Id, gone))
+                            RetryWhileBusy(() => store.RemoveWork(id));
+                    }
+                    catch (Microsoft.Data.Sqlite.SqliteException)
+                    {
+                        // 走査で「見つからない」になる
+                    }
+                }
             }
-            bundles++;
-            volumes += result.AddedEntries;
-            if (result.RecycleError is { } recycleError)
-            {
-                errors.Add($"「{plan.Key}」: まとめましたが、元の書庫をごみ箱へ移せませんでした（{recycleError}）");
-                continue;
-            }
-            try
-            {
-                var gone = plan.ToRecycle.Select(p => Path.GetRelativePath(rootPath, p));
-                foreach (var id in store.FindWorkIds(root.Root.Id, gone))
-                    RetryWhileBusy(() => store.RemoveWork(id));
-            }
-            catch (Microsoft.Data.Sqlite.SqliteException)
-            {
-                // 走査で「見つからない」になる
-            }
+            if (failed is not null)
+                errors.Add($"「{plan.Key}」: {failed}");
+            progress?.Report(new VolumeMergeProgress(index, plans.Count, plan.Key, failed is null ? "完了" : "まとめられない",
+                Path.GetFileName(plan.Target), sizes[k], sizes[k], finishedWork, overallTotal, Finished: true, Error: failed));
         }
         return new VolumeMergeSummary(bundles, volumes, errors);
     }

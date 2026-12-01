@@ -1837,6 +1837,23 @@ public sealed partial class ShellViewModel : ObservableObject
             int bundled = 0, bundledVolumes = 0;
             var bundleErrors = new List<string>();
             var scanned = new List<(RootStatus Root, IReadOnlyCollection<string> Folders)>();
+            // 2026-12-01。ADR 0015: 「巻を 1 つの zip にまとめる」を選んだメディア・フォルダーは、走査より先に、すべてのルートの巻をまとめる
+            // （2026-12-01 ユーザー指摘「走査中としかでてなくていまどのまんがをどこまで進めたのかがわかりにくい」: 前はルートごとに走査の直前にまとめていたので、
+            // 前のルートの走査が終わるまでまとめ始めず、「走査中」しか出なかった。今は何シリーズ目か・どのまんがのどの巻か・段階・大きさを出す）
+            var mergePlans = new List<(RootStatus Root, MediaShelf.Organizing.VolumeBundlePlan Plan)>();
+            foreach (var root in roots.Where(r => r.State == RootState.Online))
+            {
+                var part = folders?.GetValueOrDefault(root.Root.Id);
+                var found = await Task.Run(() => _library.PlanVolumeMerges(root, part), cancellationToken);
+                mergePlans.AddRange(found.Select(plan => (root, plan)));
+            }
+            if (mergePlans.Count > 0)
+            {
+                var merged = await MergeVolumesWithProgressAsync(mergePlans, cancellationToken);
+                bundled += merged.Bundles;
+                bundledVolumes += merged.Volumes;
+                bundleErrors.AddRange(merged.Errors);
+            }
             foreach (var root in roots)
             {
                 // v0.54.0: 進み具合は走査の欄に出す（AI のタグなどの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
@@ -1845,25 +1862,6 @@ public sealed partial class ShellViewModel : ObservableObject
                 // （メディアの対象フォルダー・新着の整理）を出す。読む場所のない登録（R18 にしただけのフォルダーなど）は「走査中」を出さない（ディスクも読まない）
                 if (part is null && root.State != RootState.Online && !HasNoScanScope && !IsScanTargetRoot(root.Root.Id))
                     continue; // つながっていない、読む場所のない登録は「未接続」にも数えない
-                // 2026-12-01。ADR 0015: 「巻を 1 つの zip にまとめる」を付けたフォルダーは、走査の前に同じシリーズの巻の書庫をまとめる
-                var mergePlans = await Task.Run(() => _library.PlanVolumeMerges(root, part), cancellationToken);
-                if (mergePlans.Count > 0)
-                {
-                    var mergeActivity = BeginActivity($"巻をまとめています… 0 / {mergePlans.Count:N0}");
-                    var mergeProgress = new ThrottledProgress<(int Index, string Name, int Percent)>(p =>
-                        mergeActivity.Text = $"巻をまとめています… {p.Index + 1:N0} / {mergePlans.Count:N0}「{p.Name}」{p.Percent}%");
-                    try
-                    {
-                        var merged = await Task.Run(() => _library.MergeVolumes(root, mergePlans, mergeProgress, cancellationToken), cancellationToken);
-                        bundled += merged.Bundles;
-                        bundledVolumes += merged.Volumes;
-                        bundleErrors.AddRange(merged.Errors);
-                    }
-                    finally
-                    {
-                        EndActivity(mergeActivity);
-                    }
-                }
                 var targets = part ?? await Task.Run(() => _library.ScanTargets(root), cancellationToken);
                 var place = ScanPlaceText(root.Root.DisplayName, targets ?? [""]);
                 var activity = part is null && targets is { Count: 0 } ? null : BeginActivity($"{place}を走査中…");

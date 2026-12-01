@@ -13,6 +13,12 @@ public sealed record VolumeBundlePlan(string Folder, string Key, string Target, 
     public IReadOnlyList<string> ToRecycle => [.. Members.Where(m => !string.Equals(m, Target, StringComparison.OrdinalIgnoreCase))];
 }
 
+/// <summary>
+/// まとめている途中の様子（2026-12-01 ユーザー指摘「走査中としかでてなくていまどのまんがをどこまで進めたのかがわかりにくい」）。
+/// Step は「書き込み」「確認」「ごみ箱へ」、Entry は扱っている巻の名前、Done / Total はこのシリーズの仕事のバイト数（書く分と読み直す分。全体は巻の大きさの 2 倍）。
+/// </summary>
+public sealed record VolumeBundleProgress(string Step, string Entry, long Done, long Total);
+
 /// <summary>まとめた結果。Error があれば、そのシリーズは変えていない（ごみ箱へ移せなかっただけのときは RecycleError）。</summary>
 public sealed record VolumeBundleResult(VolumeBundlePlan Plan, int AddedEntries, string? Error, string? RecycleError = null);
 
@@ -156,9 +162,9 @@ public static partial class VolumeBundles
 
     /// <summary>
     /// 1 シリーズをまとめる。zip を書き（すでにまとめた zip があれば、その巻を先に写して足す）、読み直して確かめてから置き、元の書庫をごみ箱へ移す。
-    /// 中の名前が重なったら「名前 (1).rar」にする（中身も大きさも同じものは入れない）。progress には書いたバイト数と全体を渡す。
+    /// 中の名前が重なったら「名前 (1).rar」にする（中身も大きさも同じものは入れない）。progress には段階・巻・進んだバイト数を渡す。
     /// </summary>
-    public static VolumeBundleResult Execute(VolumeBundlePlan plan, IRecycleBin recycleBin, IProgress<(long Done, long Total)>? progress = null,
+    public static VolumeBundleResult Execute(VolumeBundlePlan plan, IRecycleBin recycleBin, IProgress<VolumeBundleProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
         long total;
@@ -179,6 +185,7 @@ public static partial class VolumeBundles
 
         var temp = plan.Target + TempSuffix;
         var added = 0;
+        var work = total * 2; // 書く分と読み直す分
         try
         {
             var written = new List<(string Name, long Length, byte[] Hash)>();
@@ -200,7 +207,8 @@ public static partial class VolumeBundles
                                 hash = SHA256.HashData(check);
                             if (same.Any(w => w.Hash.AsSpan().SequenceEqual(hash)))
                             {
-                                done += length;
+                                done += length * 2;
+                                progress?.Report(new VolumeBundleProgress("同じ巻を飛ばす", name, done, work));
                                 return;
                             }
                         }
@@ -211,10 +219,11 @@ public static partial class VolumeBundles
                     entry.LastWriteTime = time;
                     using var source = open();
                     using var target = entry.Open();
+                    progress?.Report(new VolumeBundleProgress("書き込み", entryName, done, work));
                     var digest = CopyHashing(source, target, n =>
                     {
                         done += n;
-                        progress?.Report((done, total));
+                        progress?.Report(new VolumeBundleProgress("書き込み", entryName, done, work));
                     }, cancellationToken);
                     written.Add((entryName, length, digest));
                 }
@@ -243,7 +252,12 @@ public static partial class VolumeBundles
                     added += written.Count - before;
                 }
             }
-            if (Verify(temp, written, cancellationToken) is { } bad)
+            var checkedBytes = done; // 書き終えたら、残りは読み直す分（飛ばした巻は 2 倍で足してある）
+            if (Verify(temp, written, (entry, n) =>
+                {
+                    checkedBytes += n;
+                    progress?.Report(new VolumeBundleProgress("確認", entry, Math.Min(checkedBytes, work), work));
+                }, cancellationToken) is { } bad)
             {
                 TryDelete(temp);
                 return new VolumeBundleResult(plan, 0, $"書いた zip を読み直すと元と違ったため、まとめません（{bad}）");
@@ -260,6 +274,7 @@ public static partial class VolumeBundles
             TryDelete(temp);
             return new VolumeBundleResult(plan, 0, ex.Message);
         }
+        progress?.Report(new VolumeBundleProgress("ごみ箱へ", $"元の書庫 {recycle.Count} 個", work, work));
         var recycleError = recycle.Count == 0 ? null : recycleBin.MoveToRecycleBin(recycle);
         return new VolumeBundleResult(plan, added, null, recycleError);
     }
@@ -355,7 +370,7 @@ public static partial class VolumeBundles
                     written.Add((name, entry.Length, CopyHashing(source, target, null, cancellationToken)));
                 }
             }
-            if (Verify(temp, written, cancellationToken) is { } bad)
+            if (Verify(temp, written, null, cancellationToken) is { } bad)
             {
                 TryDelete(temp);
                 return $"書き直した zip を読み直すと元と違ったため、やめました（{bad}）";
@@ -376,7 +391,8 @@ public static partial class VolumeBundles
     }
 
     /// <summary>書いた zip の巻が、書いたときの名前・大きさ・SHA-256 と同じか（違えば理由）。</summary>
-    private static string? Verify(string path, IReadOnlyList<(string Name, long Length, byte[] Hash)> written, CancellationToken cancellationToken)
+    private static string? Verify(string path, IReadOnlyList<(string Name, long Length, byte[] Hash)> written, Action<string, int>? read,
+        CancellationToken cancellationToken)
     {
         using var zip = ZipFile.OpenRead(path);
         var entries = zip.Entries.Where(e => !IsDirectory(e)).ToList();
@@ -389,7 +405,7 @@ public static partial class VolumeBundles
             if (entries[k].FullName != name || entries[k].Length != length)
                 return $"「{name}」の名前か大きさ";
             using var stream = entries[k].Open();
-            if (!SHA256.HashData(stream).AsSpan().SequenceEqual(hash))
+            if (!CopyHashing(stream, Stream.Null, n => read?.Invoke(name, n), cancellationToken).AsSpan().SequenceEqual(hash))
                 return $"「{name}」の中身";
         }
         return null;

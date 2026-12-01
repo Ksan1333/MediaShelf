@@ -247,7 +247,7 @@ public sealed class VolumeBundleTests : IDisposable
         var plans = library.PlanVolumeMerges(root, null);
         Assert.Equal(Path.Combine(marked, "Kakuu_Hon.zip"), Assert.Single(plans).Target);
         Assert.Empty(library.PlanVolumeMerges(root, ["ほか"])); // フォルダーだけの走査では、その中だけ
-        var summary = library.MergeVolumes(root, plans, null, CancellationToken.None);
+        var summary = library.MergeVolumes([.. plans.Select(plan => (root, plan))], null, CancellationToken.None);
         library.ScanRoot(root);
 
         Assert.Equal((1, 2), (summary.Bundles, summary.Volumes));
@@ -295,6 +295,74 @@ public sealed class VolumeBundleTests : IDisposable
         Assert.True(library.GetMediaDefinitions().First(m => m.Id == book.Id).MergeVolumes);
         var targets = library.PlanVolumeMerges(root, null).Select(p => Path.GetRelativePath(lib, p.Target)).Order(StringComparer.Ordinal).ToList();
         Assert.Equal([@"manga\Kakuu_Hon.zip", @"manga\商業\Kakuu_Hon.zip", @"manga\商業\連載\Kakuu_Hon.zip"], targets);
+    }
+
+    [Fact]
+    public void Progress_TellsWhichVolumeAndStep_AndReachesTheEnd()
+    {
+        Volume("Kakuu_Hon_v01.rar", 2);
+        Volume("Kakuu_Hon_v02.rar", 3);
+        var reports = new List<VolumeBundleProgress>();
+
+        var result = VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin(),
+            new ListProgress<VolumeBundleProgress>(reports));
+
+        Assert.Null(result.Error);
+        Assert.Equal(["書き込み", "確認", "ごみ箱へ"], reports.Select(r => r.Step).Distinct());
+        Assert.Contains(reports, r => r.Step == "書き込み" && r.Entry == "Kakuu_Hon_v02.rar");
+        Assert.Contains(reports, r => r.Step == "確認" && r.Entry == "Kakuu_Hon_v01.rar");
+        Assert.True(reports.Zip(reports.Skip(1)).All(pair => pair.First.Done <= pair.Second.Done)); // 戻らない
+        Assert.Equal(reports[^1].Total, reports[^1].Done);
+    }
+
+    [Fact]
+    public void Detail_ShowsStepVolumeAndSizes()
+    {
+        var mb = 1024L * 1024;
+        // 2 GB のシリーズを 500 MB まで書いた・全体 4 GB 中
+        var writing = new MediaShelf.App.Services.VolumeMergeProgress(2, 27, "架空の本", "書き込み", "架空の本_v02-03.rar", 500 * mb, 4096 * mb, 500 * mb, 8192 * mb);
+        Assert.Equal("書き込み中: v02-03.rar（500.0 MB / 2.0 GB）",
+            MediaShelf.App.ViewModels.ShellViewModel.VolumeMergeDetail(writing));
+        // 書き終えて読み直しを 1 GB まで
+        var checking = writing with { Step = "確認", Done = 3072 * mb };
+        Assert.Equal("読み直して確認中: v02-03.rar（1.0 GB / 2.0 GB）",
+            MediaShelf.App.ViewModels.ShellViewModel.VolumeMergeDetail(checking));
+    }
+
+    [Fact]
+    public void LibraryProgress_ReportsEachFinishedSeries()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin(),
+            new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        var shelf = _temp.Combine("E", "lib", "商業");
+        Directory.CreateDirectory(shelf);
+        foreach (var name in new[] { "Aaa_v01.rar", "Aaa_v02.rar", "Bbb_v01.rar", "Bbb_v02.rar" })
+            Rar(Path.Combine(shelf, name), [Text("001.png", name)]);
+        foreach (var file in Directory.GetFiles(shelf))
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+        var rootId = library.AddRoot(_temp.Combine("E", "lib")).Root!.Id;
+        library.SetFolderSetting(new FolderSetting(rootId, "商業", null, null, MergeVolumes: true));
+        var root = library.GetRoots().Single();
+        var reports = new List<MediaShelf.App.Services.VolumeMergeProgress>();
+
+        library.MergeVolumes([.. library.PlanVolumeMerges(root, null).Select(plan => (root, plan))],
+            new ListProgress<MediaShelf.App.Services.VolumeMergeProgress>(reports), CancellationToken.None);
+
+        var finished = reports.Where(r => r.Finished).ToList();
+        Assert.Equal([("Aaa", 0, "Aaa.zip"), ("Bbb", 1, "Bbb.zip")], finished.Select(r => (r.Series, r.Index, r.Entry)));
+        Assert.All(finished, r => Assert.Null(r.Error));
+        Assert.All(reports, r => Assert.Equal(2, r.Count));
+        Assert.Equal(finished[^1].OverallTotal, finished[^1].OverallDone);
+        Assert.True(reports.Zip(reports.Skip(1)).All(pair => pair.First.OverallDone <= pair.Second.OverallDone));
+    }
+
+    private sealed class ListProgress<T>(List<T> list) : IProgress<T>
+    {
+        public void Report(T value) => list.Add(value);
     }
 
     private static byte[] Read(string zipPath, string entryName)

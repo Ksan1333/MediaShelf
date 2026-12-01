@@ -595,6 +595,16 @@ public static class SnapshotScenario
                 shell.SetTileColorCommand.Execute(shell.MediaRows.First(r => r.Name == "動画").ColorChoices.First(c => c.Name == "緑"));
                 shell.SetTileColorCommand.Execute(shell.AllColorChoices.First(c => c.Name == "紫"));
             }
+            if (options.Dialog == "merge-activity")
+            {
+                // 2026-12-01（ADR 0015）: 巻をまとめている間の作業の欄（何シリーズ目・まんがの名前・段階・巻・大きさ・全体のバー）
+                var mb = 1024L * 1024;
+                var progress = new MediaShelf.App.Services.VolumeMergeProgress(2, 27, "架空の本", "書き込み", "架空の本_v02-03.rar", 1229 * mb, 5324 * mb, 5427 * mb, 63488 * mb);
+                var merge = shell.BeginActivity($"巻をまとめています（{progress.Index + 1} / {progress.Count} シリーズ）「{progress.Series}」", shell.ScanAllCancelCommand);
+                merge.Detail = ShellViewModel.VolumeMergeDetail(progress);
+                merge.Percent = progress.OverallDone * 100.0 / progress.OverallTotal;
+                shell.StatusText = "「架空の短編」を 架空の短編.zip にまとめました（2 / 27 シリーズ）";
+            }
             if (options.Dialog == "activities")
             {
                 // v0.54.0: 走査と AI のタグが同時に進んでいる見本（作業ごとに別の欄）
