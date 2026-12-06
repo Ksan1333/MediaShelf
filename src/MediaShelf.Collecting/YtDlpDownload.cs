@@ -69,6 +69,28 @@ public static partial class YtDlpDownload
     ];
 
     /// <summary>
+    /// cookie を MediaShelf のブラウザ（「URL から保存」・サイトのタブと同じログイン）から渡す設定の値。
+    /// 2026-12-06: 友人の PC で「Sign in to confirm you're not a bot」が出て保存できなかった。ログインの cookie を渡すと通るが、
+    /// Chrome・Edge の cookie は暗号化（App-Bound Encryption）で yt-dlp が読めず、Firefox もない人が多いので、アプリの中でログインできるようにした。
+    /// </summary>
+    public const string AppBrowserCookies = "app";
+
+    /// <summary>MediaShelf のブラウザで開く YouTube（Google）のログインのページ。ログインすると YouTube に戻る。</summary>
+    public const string LoginUrl = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F";
+
+    /// <summary>cookie を取り出す YouTube のページ（.youtube.com の cookie だけを yt-dlp に渡す。Google の cookie は渡さない）。</summary>
+    public const string CookieSite = "https://www.youtube.com";
+
+    /// <summary>YouTube にログインしているか（yt-dlp がログインに使う SAPISID があるか）。</summary>
+    public static bool IsLoggedIn(IEnumerable<NetscapeCookie> cookies) =>
+        cookies.Any(c => c.Name is "SAPISID" or "__Secure-3PAPISID" && c.Value.Length > 0
+            && c.Domain.TrimStart('.').EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>設定の値が cookie を使うものか（使わない・知らない値なら false）。</summary>
+    public static bool UsesCookies(string? mode) =>
+        mode is "file" or AppBrowserCookies || CookieBrowsers.Any(b => b.Name == mode);
+
+    /// <summary>
     /// 1本の動画を保存する yt-dlp の引数。ffmpeg があれば、サムネイルを jpg にして動画ファイルに埋め込む。
     /// </summary>
     /// <param name="cookiesFile">cookies.txt（Netscape 形式）。yt-dlp は終了時に書き戻すので、利用者のファイルの写しを渡す。</param>

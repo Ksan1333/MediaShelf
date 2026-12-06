@@ -50,6 +50,21 @@ public class YtDlpErrorsTests
     {
         Assert.Equal(YtDlpFailureKind.Blocked, YtDlpErrors.Classify("[youtube] aaaaaaaaaaa: Unable to download API page: HTTP Error 429: Too Many Requests", false).Kind);
         Assert.Equal(YtDlpFailureKind.Blocked, YtDlpErrors.Classify("[youtube] aaaaaaaaaaa: Sign in to confirm you’re not a bot. This helps protect our community.", false).Kind);
+    }
+
+    [Fact]
+    public void ボット判定は_cookie_なしならログインの設定へ_ありならログインし直しを案内する()
+    {
+        const string bot = "[youtube] aaaaaaaaaaa: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.";
+        Assert.Contains("MediaShelf のブラウザ", YtDlpErrors.Classify(bot, usedCookies: false).Message);
+        var withCookies = YtDlpErrors.Classify(bot, usedCookies: true);
+        Assert.Equal(YtDlpFailureKind.Blocked, withCookies.Kind);
+        Assert.Contains("ログインし直す", withCookies.Message);
+    }
+
+    [Fact]
+    public void 見知らぬエラーはそのまま出す()
+    {
         Assert.Equal("見知らぬエラー", YtDlpErrors.Classify("[youtube] aaaaaaaaaaa: 見知らぬエラー", false).Message);
     }
 }

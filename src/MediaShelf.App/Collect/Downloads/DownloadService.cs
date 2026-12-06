@@ -1647,8 +1647,18 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 cookieCopy = Path.Combine(dataFolder, $"cookies-{job.Id}.txt");
                 File.Copy(original, cookieCopy, overwrite: true);
             }
+            else if (cookieMode == YtDlpDownload.AppBrowserCookies)
+            {
+                // MediaShelf のブラウザでログインした YouTube の cookie を書き出す（ログイン情報なので、終わったら finally で消す）
+                if (environment is null) throw new InvalidOperationException("ブラウザの準備ができていません。");
+                var cookies = await GetCookiesAsync(YtDlpDownload.CookieSite);
+                if (!YtDlpDownload.IsLoggedIn(cookies))
+                    throw new InvalidOperationException("MediaShelf のブラウザで YouTube にログインしていません。「設定」の「YouTube のログイン（cookie）」の「YouTube にログイン」からログインして、「再開」してください。");
+                cookieCopy = Path.Combine(dataFolder, $"cookies-{job.Id}.txt");
+                await File.WriteAllTextAsync(cookieCopy, XDownload.ToNetscape(cookies), ct);
+            }
             else cookieBrowser = cookieMode;
-            var usedCookies = cookieCopy != null || YtDlpDownload.CookieBrowsers.Any(b => b.Name == cookieBrowser);
+            var usedCookies = YtDlpDownload.UsesCookies(cookieMode);
 
             var japaneseAudio = store.GetSetting(SettingKeys.YouTubeJapaneseAudio) != "false";
             var (exitCode, error, files, downloaded) = await RunYtDlpProcessAsync(job, exe,

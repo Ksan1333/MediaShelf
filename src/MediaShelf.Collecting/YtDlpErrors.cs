@@ -64,7 +64,10 @@ public static partial class YtDlpErrors
                 ? Gone("メンバー限定の動画です（ログイン中のアカウントはメンバーではありません）")
                 : new(YtDlpFailureKind.LoginRequired, "メンバー限定：メンバーのアカウントの cookie を設定すると保存できます");
         if (Has("not a bot"))
-            return new(YtDlpFailureKind.Blocked, "YouTube にボットと判定されました。数時間おいてから「再開」してください");
+            // 2026-12-06: ログインしていないと、回線（IP）によっては1本目から出る。ログインの cookie を渡すと通ることが多いので、その設定へ案内する
+            return new(YtDlpFailureKind.Blocked, usedCookies
+                ? "YouTube にボットと判定されました。ログインが切れていることがあるので、「設定」の「YouTube のログイン（cookie）」でログインし直すか、数時間おいてから「再開」してください"
+                : "YouTube にボットと判定されました。「設定」の「YouTube のログイン（cookie）」で「MediaShelf のブラウザ」を選び、「YouTube にログイン」でログインしてから「再開」してください");
 
         // ── 一時的なもの
         if (Has("Premieres in") || Has("live event will begin") || Has("This live event") || Has("is upcoming"))

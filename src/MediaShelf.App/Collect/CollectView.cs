@@ -520,6 +520,15 @@ public sealed class CollectView : UserControl
         }
     }
 
+    /// <summary>設定の「YouTube にログイン」など：「URL から保存」でページを開く（呼ぶ側が先に集めるの画面を出しておく）。</summary>
+    public void OpenInUrlPage(string url)
+    {
+        if (urlPage is not { } page)
+            return;
+        page.OpenUrl(url);
+        Select(NameOf(page));
+    }
+
     /// <summary>作者の画面の「全部保存」。そのサイトの画面で作者ページを開き、いつもの「全部保存」を始める。</summary>
     void StartBulk(string source, string url, string name)
     {

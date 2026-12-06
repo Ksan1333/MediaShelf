@@ -255,7 +255,7 @@ public partial class SettingsPanel : UserControl
     void LoadCookies()
     {
         if (CookieBox.ItemsSource is null)
-            CookieBox.ItemsSource = new List<CookieChoice> { new(null, "使わない") }
+            CookieBox.ItemsSource = new List<CookieChoice> { new(null, "使わない"), new(YtDlpDownload.AppBrowserCookies, "MediaShelf のブラウザでログイン（おすすめ）") }
                 .Concat(YtDlpDownload.CookieBrowsers.Select(b => new CookieChoice(b.Name, b.Label + " から読み込む")))
                 .Append(new CookieChoice("file", "cookies.txt ファイルを使う"))
                 .ToList();
@@ -270,9 +270,12 @@ public partial class SettingsPanel : UserControl
     {
         var mode = (CookieBox.SelectedItem as CookieChoice)?.Value;
         CookieFilePanel.Visibility = mode == "file" ? Visibility.Visible : Visibility.Collapsed;
+        YouTubeLoginButton.Visibility = mode == YtDlpDownload.AppBrowserCookies && OpenInBrowser is not null ? Visibility.Visible : Visibility.Collapsed;
         CookieNote.Text = mode switch
         {
-            null => "年齢制限の動画は「エラー」になります。",
+            null => "年齢制限の動画は「エラー」になります。回線によっては「ボットと判定」されて保存できないことがあります。",
+            YtDlpDownload.AppBrowserCookies => "「YouTube にログイン」を押すと「URL から保存」の画面で Google のログインのページが開きます。ログインしたら、あとは保存のたびにその cookie を使います（ログイン状態はサイトの画面と共通です）。"
+                + "アクセスが多いとアカウントが制限されることがあるので、大量に保存するときは普段使わないアカウントがおすすめです。",
             "file" => File.Exists(store.GetSetting(SettingKeys.YouTubeCookiesFile) ?? "") ? "保存のたびに、このファイルの写しを yt-dlp に渡します（元のファイルは書き換えません）。"
                 : "cookies.txt を指定してください。",
             "firefox" => "Firefox で YouTube にログインしておいてください。",
@@ -286,6 +289,20 @@ public partial class SettingsPanel : UserControl
         store.SetSetting(SettingKeys.YouTubeCookies, c.Value);
         ShowCookieNote();
         status(c.Value is null ? "YouTube の cookie を使わないようにしました。" : $"YouTube の cookie：{c.Label}");
+    }
+
+    /// <summary>集めるの「URL から保存」でページを開く（設定の画面を置いた側が渡す。渡されなければ「YouTube にログイン」を出さない）。</summary>
+    public Action<string>? OpenInBrowser
+    {
+        get => openInBrowser;
+        set { openInBrowser = value; ShowCookieNote(); }
+    }
+    Action<string>? openInBrowser;
+
+    void OnYouTubeLogin(object sender, RoutedEventArgs e)
+    {
+        OpenInBrowser?.Invoke(YtDlpDownload.LoginUrl);
+        status("「URL から保存」で YouTube（Google）のログインのページを開きました。ログインしたら、保存を「再開」してください。");
     }
 
     void OnPickCookies(object sender, RoutedEventArgs e)

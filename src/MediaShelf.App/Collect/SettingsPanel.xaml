@@ -239,8 +239,9 @@
                     </StackPanel>
                     <TextBlock Style="{StaticResource Label}" Text="YouTube のログイン（cookie）" Margin="0,14,0,0"/>
                     <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap"
-                               Text="年齢制限・メンバー限定の動画を保存するときに使います。YouTube にログインしたブラウザの cookie を yt-dlp に渡します（年齢確認済みのアカウントが必要です）。Chrome・Edge は起動中や暗号化のため読めないことが多いので、Firefox か cookies.txt（拡張機能などで Netscape 形式で書き出したもの）がおすすめです。"/>
+                               Text="「ボットではないことを確認」と言われて保存できないときや、年齢制限・メンバー限定の動画を保存するときに使います。YouTube にログインした cookie を yt-dlp に渡します（年齢制限の動画は年齢確認済みのアカウントが必要です）。いちばん簡単なのは「MediaShelf のブラウザ」で、MediaShelf の中で YouTube にログインするだけで使えます。Chrome・Edge は暗号化のため読めないことが多いです。"/>
                     <ComboBox x:Name="CookieBox" DisplayMemberPath="Label" SelectionChanged="OnCookieChanged" Margin="0,4,0,0"/>
+                    <ui:Button x:Name="YouTubeLoginButton" Content="YouTube にログイン" Icon="{ui:SymbolIcon Globe24}" HorizontalAlignment="Left" Margin="0,8,0,0" Click="OnYouTubeLogin"/>
                     <DockPanel x:Name="CookieFilePanel" Margin="0,8,0,0">
                         <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickCookies"/>
                         <ui:TextBox x:Name="CookieFileBox" PlaceholderText="cookies.txt の場所" LostFocus="OnCookieFileEdited"/>

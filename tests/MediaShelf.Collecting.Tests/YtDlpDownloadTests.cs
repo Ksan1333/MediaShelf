@@ -134,4 +134,25 @@ public class YtDlpDownloadTests
         db.Store.AddQueued(Sources.YouTube, "aaaaaaaaaaa", "https://www.youtube.com/watch?v=aaaaaaaaaaa", "A", "作業用");
         Assert.Equal("作業用", db.Store.GetQueued()[0].Folder);
     }
+
+    [Fact]
+    public void YouTube_のログインは_youtube_com_の_SAPISID_で判定する()
+    {
+        NetscapeCookie C(string domain, string name, string value = "x") => new(domain, "/", true, false, 0, name, value);
+        Assert.True(YtDlpDownload.IsLoggedIn([C(".youtube.com", "PREF"), C(".youtube.com", "SAPISID")]));
+        Assert.True(YtDlpDownload.IsLoggedIn([C(".youtube.com", "__Secure-3PAPISID")]));
+        Assert.False(YtDlpDownload.IsLoggedIn([C(".youtube.com", "PREF"), C(".youtube.com", "VISITOR_INFO1_LIVE")]));
+        Assert.False(YtDlpDownload.IsLoggedIn([C(".google.com", "SAPISID")]));
+        Assert.False(YtDlpDownload.IsLoggedIn([C(".youtube.com", "SAPISID", "")]));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("app", true)]
+    [InlineData("file", true)]
+    [InlineData("firefox", true)]
+    [InlineData("netscape", false)]
+    public void cookie_を使う設定か(string? mode, bool expected) => Assert.Equal(expected, YtDlpDownload.UsesCookies(mode));
 }
+
