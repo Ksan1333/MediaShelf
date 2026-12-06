@@ -1,43 +1,36 @@
 ## 変更内容
 
-スマホから見る画面（MediaShelf Go）のギャラリーを MediaShelf Pocket に合わせ、登録したフォルダーからたどる形にし、巻ごとに読めるようにした（2026-12-02 ユーザー「mediashelf go のギャラリーを pocket と同じような感じに」「登録したフォルダの中をフォルダを下る感じで確認できるようにしたい」「読む時に巻数でわけてほしい」「保存済みなのに作品を読めないと出る」）。詳しい中身は CHANGELOG.md の [3.1.0] にある。
-
-### Changed
-
-- ギャラリーの PC の棚は、いちばん上に登録したフォルダーを出し、押すとその中のフォルダーと、そこにじかにある本だけを出す。並べ方の「作者」はやめた
-- 1 冊の本は押すとすぐビューアを開き、前回のページから読む。シリーズと巻をまとめた書庫は巻の一覧を出し、巻を押すとその巻を読む
-- ビューアはまとめた書庫を 1 巻ずつ読む。巻の最後の先・最初の前へ払うと隣の巻へ移る（同じ書庫か同じシリーズの巻だけ。関係のない本へは移らない）
-- スマホから見る API：ページの一覧に、まとめた書庫の巻（`volumes`）、作品に前の巻（`prev`）を足した
-
-### Added
-
-- 本・シリーズの長押し（PC では右クリック）のメニュー（読む・はじめから読む・端末にダウンロード・作品の情報・巻の一覧）
-- 画面の右の端の、つまんで動かせるスクロールバー
+YouTube の保存が「Sign in to confirm you're not a bot」（ボット判定）で止まって進まない問題を直した（2026-12-06 ユーザー報告「YouTube のダウンロードをするときに bot 判定される。友人のアプリで起きてる」）。詳しい中身は CHANGELOG.md の [3.1.1] にある。
 
 ### Fixed
 
-- 長押しで本の名前などの文字が選ばれた状態になることがあったのを直した
-- PC の MediaShelf を閉じていると、保存した作品も「作品を読めませんでした」になっていたのを直した（ts.net のアドレスでは Tailscale の serve が 502 を返していた）
+- 設定の「YouTube のログイン（cookie）」に「MediaShelf のブラウザでログイン（おすすめ）」を足した。選ぶと出る「YouTube にログイン」で、集めるの「URL から保存」に Google のログインのページを開く。ログインすると、保存のたびにアプリ内のブラウザの YouTube の cookie（`.youtube.com` のものだけ）を yt-dlp に渡し、終わったら消す。Chrome・Edge の cookie は暗号化で読めず、Firefox もない PC ではログインの cookie を渡す方法がなかった
+- ボット判定のときの説明を、cookie を渡していなければ上の設定へ、渡していればログインし直しへ案内するようにした
+
+### 使い方（ボット判定で止まったとき）
+
+1. 設定 → 集める →「YouTube のログイン（cookie）」で「MediaShelf のブラウザでログイン（おすすめ）」を選ぶ
+2. 「YouTube にログイン」を押し、開いたページで Google にログインする
+3. ダウンロードの画面で、止まっている YouTube の保存を「再開」する
 
 ## 確認内容
-- `dotnet test MediaShelf.slnx -c Release`（版を上げた commit 6a239c67 の内容）
-  - MediaShelf.Collecting.Tests：430 件すべて合格
-  - MediaShelf.Tests：1,397 件中 合格 1,387・スキップ 10・失敗 0
-- `tests/MediaShelf.Remote.Tests`（スマホから見るのサーバー）：67 本すべて合格
-- 仮のサーバー（`tools/go-mock`）と画面を出さない Chrome（iPhone の幅）で、フォルダーをたどる・巻の一覧・巻ごとに読む・巻の端で隣の巻へ・最後の巻の先で止まる・長押し・検索を操作した。画面のエラーは 0 件
-- `/api` をすべて 502 で返す状態（PC の MediaShelf を閉じたとき）で、保存した作品が開いてページが出ることを確かめた
+- `dotnet test MediaShelf.slnx -c Release`（版を上げた commit 35cc5f20 の内容）
+  - MediaShelf.Collecting.Tests：439 件すべて合格
+  - MediaShelf.Tests：1,398 件中 合格 1,388・スキップ 10・失敗 0（1 回目は動画のスクラブと SQLite の disk I/O の 2 件が落ちたが、今回の変更と関係のない所で、単独でも全体でも回し直して通った）
+- 足したテスト：YouTube のログインの判定（youtube.com の SAPISID）、cookie を使う設定か、ボット判定の説明の出し分け、設定の欄の「YouTube にログイン」の出し入れと、押すとログインのページを開くこと
+- 設定の欄を RenderTargetBitmap で描いて見た（docs/devlog/img/2026-12-06-v311-youtube-login.png）
 - DB スキーマは v41 のまま
 
 ## 既知の問題
 - コード署名をしていないため、初回の実行で SmartScreen などの警告が出ることがあります
-- iPhone の実機と、本物のまとめた書庫では試していません
-- iPhone の Go の画面は前に読み込んだものを先に出すので、新しい画面になるのは、PC の MediaShelf が開いている状態で一度開いてから、もう一度開いたときです
+- アプリ内のブラウザ（WebView2）で Google に実際にログインできるかは確かめていません（Google は埋め込みのブラウザでのログインを断ることがあります。断られたときは、Firefox から読み込むか cookies.txt を使ってください）
+- ログインした cookie を渡しても、アクセスが多すぎるとボット判定は出ます（そのときは数時間おいて「再開」）。アカウントが制限されることもあるので、大量に保存するときは普段使わないアカウントがおすすめです
 
 ## 成果物（SHA-256）
 ```
-77212b26db7dd76c0fddc05aeb8391c70e05a0badee9e18d4561d9451c58c845  assets.win.json
-90c418bfd96887e48a6d3db6469e135447dd86ef41db0bb705308338cf9ee9c5  MediaShelf-3.1.0-full.nupkg
-be5fee16c105990da1231214d3a5237cd05cc155afe92ef0f99ae52baa3dec3e  MediaShelf-win-Setup.exe
-30462be3f85df5f3d0b460160718c06a1f2d70346cd438ac9bac374b7b26a494  RELEASES
-6845a61c8ef7c3d77449af5906541e05476b1de2a40ed7ddc5a742f88e67ce6c  releases.win.json
+e60569e424cba490b190b895586684d90e2dcf4438115d9913866a8d9bbce4cc  assets.win.json
+63053030daaa77195efb59b3c3db96e1acc93eaac4b9e10a1605833426b45c04  MediaShelf-3.1.1-full.nupkg
+6d7003ae740c7e7c70df4dcbac266c62c3425333dd23620f75a0f5f4664b4c38  MediaShelf-win-Setup.exe
+bed188875f6f0a8ce6a0c4027f39cea7d78e52a39ebbe77beef9241d0d112498  RELEASES
+713dcb2cdbfa87e13f8651ef91e8ee21565c2b9e2306d4be1f591a513605e6cd  releases.win.json
 ```
