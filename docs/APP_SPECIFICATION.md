@@ -1,7 +1,10 @@
-# MediaShelf アプリ仕様 v3.1.0（実装に合わせた記録）
+# MediaShelf アプリ仕様 v3.1.1（実装に合わせた記録）
 
 - この仕様書は1つだけで、版を出すたびに書き換える（2026-11-16 から）。それまで版ごとに分けていた前の版は、各版のタグの `docs/APP_SPECIFICATION_v<版>.md` にある（例: `git show v2.6.0:docs/APP_SPECIFICATION_v2.6.0.md`）。
-- 版: 3.1.0（2026-12-02）。v3.0.0 からの変更（2026-12-02 ユーザー「mediashelf go のギャラリーを pocket と同じような感じに」「要素長押しでメニューを出してダウンロードできるようにして」「クッションページを挟まずビュワーに飛ばして」「画面右側にスクロールバーをだしてつまめるようにして」「登録したフォルダの中をフォルダを下る感じで確認できるようにしたい」「読む時に巻数でわけてほしい」「保存済みなのに作品を読めないと出る」。画面の詳しい決まりは docs/design/mediashelf-go.md、詳しくは CHANGELOG）:
+- 版: 3.1.1（2026-12-06）。v3.1.0 からの変更（2026-12-06 ユーザー報告「YouTube のダウンロードをするときに bot 判定される。友人のアプリで起きてる」。詳しくは CHANGELOG）:
+  - **集める（6.25）・YouTube のログイン:** 設定の「YouTube のログイン（cookie）」に「MediaShelf のブラウザでログイン（おすすめ）」（設定の値 `app`）を足した。「YouTube にログイン」で「URL から保存」に Google のログインのページを開き、保存のたびにアプリ内のブラウザの `.youtube.com` の cookie を cookies.txt に書き出して yt-dlp に渡す（終わったら消す）。ボット判定（「Sign in to confirm you’re not a bot」）の説明は、cookie なしならこの設定へ、ありならログインし直しへ案内する。
+  - **そのほか:** DB スキーマは v41 のまま。
+- v3.1.0 の変更（2026-12-02）。v3.0.0 からの変更（2026-12-02 ユーザー「mediashelf go のギャラリーを pocket と同じような感じに」「要素長押しでメニューを出してダウンロードできるようにして」「クッションページを挟まずビュワーに飛ばして」「画面右側にスクロールバーをだしてつまめるようにして」「登録したフォルダの中をフォルダを下る感じで確認できるようにしたい」「読む時に巻数でわけてほしい」「保存済みなのに作品を読めないと出る」。画面の詳しい決まりは docs/design/mediashelf-go.md、詳しくは CHANGELOG）:
   - **スマホから見る（6.33）・MediaShelf Go:** ギャラリーを MediaShelf Pocket の「PC の本」に合わせ、PC の棚を登録したフォルダーからたどる形にした（並べ方の「作者」はやめた）。1 冊の本は押すとすぐビューア（前回のページから）、シリーズと巻をまとめた書庫は巻の一覧を出し、巻ごとに読む。巻の端の先・前へ払うと、同じ書庫か同じシリーズの隣の巻へ移る（関係のない本へは移らない）。長押し（PC では右クリック）でメニュー（読む・端末にダウンロード・作品の情報・巻の一覧）、右の端のつまめるスクロールバー。長押しで文字が選ばれないようにした。PC の MediaShelf が閉じていて Tailscale の serve が 502 を返すときも、保存した作品を読む。
   - **スマホから見る API（6.33）:** `/api/shelf/works/{id}/pages` に、まとめた書庫の巻（`volumes`）、`/api/shelf/works/{id}` に同じシリーズの前の巻（`prev`）を足した。
   - **そのほか:** DB スキーマは v41 のまま。
@@ -1199,6 +1202,10 @@ v0.4.0 までは `%LOCALAPPDATA%\MediaShelf\` に置いていたため、イン�
 
 ### 6.25 集める（v2.0.0。MediaPick の統合の段階1〜3）
 
+- **v3.1.1（YouTube のログイン。2026-12-06 ユーザー報告「YouTube のダウンロードをするときに bot 判定される。友人のアプリで起きてる」）:** ログインしていない yt-dlp は、回線によっては 1 本目から「Sign in to confirm you’re not a bot」で止まる。ログインの cookie を渡すと通ることが多いが、Chrome・Edge の cookie は暗号化（App-Bound Encryption）で yt-dlp が読めず、Firefox もない人は渡す方法がなかった。
+  - **設定:** 「YouTube のログイン（cookie）」の選び方に「MediaShelf のブラウザでログイン（おすすめ）」（`YtDlpDownload.AppBrowserCookies` = `app`）。選ぶと「YouTube にログイン」のボタンを出し、押すと集めるの「URL から保存」で `YtDlpDownload.LoginUrl`（Google のログイン。ログイン後は YouTube へ戻る）を開く。ログイン状態はサイトのタブと共通の WebView2 のプロフィール。説明に、大量に保存するときは普段使わないアカウントをすすめる旨を書く。
+  - **保存:** この設定のとき、保存のたびに `https://www.youtube.com` の cookie（`.youtube.com` のもの。Google の cookie は渡さない）を `cookies-<動画ID>.txt`（Netscape 形式）に書き出して `--cookies` で渡し、終わったら消す。SAPISID・__Secure-3PAPISID がなければ（ログインしていなければ）、yt-dlp を動かさずに「MediaShelf のブラウザで YouTube にログインしていません」のエラーにする。
+  - **ボット判定の説明:** 制限中（`Blocked`）として YouTube の保存を一時停止するのは前と同じ。説明は、cookie を渡していなければこの設定とログインへ、渡していればログインし直すか数時間おくよう案内する。
 - **v2.23.0（YouTube の yt-dlp の更新）:** YouTube の画面（`Collect/PlaylistPanel`）の見出しの右の「yt-dlp を更新」は、「設定」の「自動で入手・更新」と同じ `ToolInstaller.InstallYtDlpAsync`（配布元の最新・SHA-256 で照合）で yt-dlp だけを置き換え、場所を設定に書き、前と後の版（`yt-dlp --version`）を上の帯に出す。保存中で yt-dlp.exe を置き換えられないときは、落としたファイルを消して「保存が終わってから」と出す。「Requested format is not available」の説明は、yt-dlp が古いと起きること（YouTube の暗号を解く処理が新しい YouTube に合わない）を先に書き、このボタンで更新して「再開」するよう案内する（2026-12-01 ユーザーの報告を調べた結果。Node.js は見つかっていた）。
 - **v2.7.0（YouTube）:**
   - **再ダウンロード:** 保存済みの動画の URL を「追加」すると「保存済みです。もう一度ダウンロードしますか？」と聞く。一覧の保存済みの動画（完了の記録か archive.txt にある）には ↻ を出す。再ダウンロードは yt-dlp に `--download-archive` を渡さず作業フォルダ（`.mediadesk-tmp\動画ID`）に保存し、できあがってから前に保存したフォルダ（`asset.path` から引く。なければ再生リスト名のフォルダ）の同じ名前のファイルをごみ箱へ移して置き換える。途中で失敗しても前のファイルは残る。ダウンロード一覧のラベルは「YouTube・再DL」。

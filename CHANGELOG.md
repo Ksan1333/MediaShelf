@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-06
+
 ### Fixed
 
 - YouTube の保存が「Sign in to confirm you're not a bot」（ボット判定）で止まって進まない問題（2026-12-06 ユーザー報告「YouTube のダウンロードをするときに bot 判定される。友人のアプリで起きてる」）。設定の「YouTube のログイン（cookie）」に「MediaShelf のブラウザでログイン（おすすめ）」を足した。選ぶと出る「YouTube にログイン」で「URL から保存」に Google のログインのページを開き、ログインすると、保存のたびにアプリ内のブラウザの YouTube の cookie（.youtube.com のものだけ）を yt-dlp に渡す。Chrome・Edge の cookie は暗号化で読めず、Firefox もない PC ではログインの cookie を渡す方法がなかった
