@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- MediaShelf Go のアイコン（ホーム画面・タブ）を、KsanHub の統一デザインに描き直した（2026-12-07 ユーザー「Goアプリ自体のアイコン変えよう」）。オレンジ（#D85A30）の地に白い線の開いた本と、共通の黄色（#FAC775）の矢印。KsanHub の一覧のアイコン（scoop-bucket の `icons/src/mediashelf-go.svg`）と同じ絵。画面のファイルを覚え直すように Service Worker の覚えの名前を `msgo-shell-v7` にした。iPhone のホーム画面のアイコンは、ホーム画面から消して足し直すと変わる
+
 ## [3.1.1] - 2026-12-06
 
 ### Fixed
