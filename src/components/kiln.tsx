@@ -21,21 +21,17 @@ function peekPlace(el: HTMLElement): CSSProperties {
 }
 
 /**
- * タイトルバーのロゴ（アプリのアイコンと同じ窯と炎。KsanHub の統一デザイン icons/src/kiln.svg の中の絵）。
- * 地の四角は描かず、置く側（.tb-logo）の地の色を透かす。座標は元の SVG（1024）のまま、絵のあるところだけを切り出す
+ * タイトルバーのロゴ（アプリのアイコンそのもの。2026-12-08 の新ルール、scoop-bucket の icons/src/kiln.svg と同じ絵）。
+ * 角丸の正方形・左上の三角（ジャンル：メディア）・右下の丸（技術：Desktop）まで描くので、置く側（.tb-logo）は地を塗らない
  */
 export function KilnGlyph({ size = 22 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="232 232 560 560" aria-hidden="true">
-      <g fill="none" stroke="#FFFFFF" strokeWidth="44" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M280 760 V520 A232 232 0 0 1 744 520 V760" />
-        <path d="M420 760 V600 A92 92 0 0 1 604 600 V760" />
-      </g>
-      <path
-        transform="translate(0 30) translate(512 712) scale(1.05) translate(-512 -712)"
-        d="M512 712 C462 712 450 660 476 622 C482 650 500 650 500 626 C500 590 520 565 540 545 C538 592 584 612 574 666 C568 694 546 712 512 712 Z"
-        fill="#FAC775"
-      />
+    <svg width={size} height={size} viewBox="0 0 100 100" aria-hidden="true">
+      <rect width="100" height="100" rx="22" fill="#4A2216" />
+      <path d="M0 22 Q0 0 22 0 H40 L0 40 Z" fill="#FF5CC8" />
+      <path d="M30 70 V54 Q30 34 49 34 Q68 34 68 54 V70 M26 70 H70 M41 70 V60 Q41 52 49 52 Q57 52 57 60 V70" fill="none" stroke="#FFFFFF" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M49 68 Q44 64 47 59 Q48 62 50 60 Q49 56 52 54 Q55 60 53 64 Q52 68 49 68 Z" fill="#FFFFFF" />
+      <circle cx="80" cy="80" r="12" fill="#5B8DEF" stroke="#4A2216" strokeWidth="3" />
     </svg>
   );
 }
