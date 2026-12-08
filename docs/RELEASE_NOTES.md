@@ -1,36 +1,30 @@
 ## 変更内容
 
-YouTube の保存が「Sign in to confirm you're not a bot」（ボット判定）で止まって進まない問題を直した（2026-12-06 ユーザー報告「YouTube のダウンロードをするときに bot 判定される。友人のアプリで起きてる」）。詳しい中身は CHANGELOG.md の [3.1.1] にある。
+アプリのアイコンを、KsanHub のアプリでそろえる新しい決まり（左上＝ジャンルの色の三角、右下＝技術の色の丸、残りはアプリ固有。scoop-bucket の `docs/icons.md`）に描き直した見た目だけの変更です。動き・データは 3.1.1 と同じです。詳しい中身は CHANGELOG.md の [3.1.2] にあります。
 
-### Fixed
+### Changed
 
-- 設定の「YouTube のログイン（cookie）」に「MediaShelf のブラウザでログイン（おすすめ）」を足した。選ぶと出る「YouTube にログイン」で、集めるの「URL から保存」に Google のログインのページを開く。ログインすると、保存のたびにアプリ内のブラウザの YouTube の cookie（`.youtube.com` のものだけ）を yt-dlp に渡し、終わったら消す。Chrome・Edge の cookie は暗号化で読めず、Firefox もない PC ではログインの cookie を渡す方法がなかった
-- ボット判定のときの説明を、cookie を渡していなければ上の設定へ、渡していればログインし直しへ案内するようにした
-
-### 使い方（ボット判定で止まったとき）
-
-1. 設定 → 集める →「YouTube のログイン（cookie）」で「MediaShelf のブラウザでログイン（おすすめ）」を選ぶ
-2. 「YouTube にログイン」を押し、開いたページで Google にログインする
-3. ダウンロードの画面で、止まっている YouTube の保存を「再開」する
+- アプリのアイコン（exe・インストーラー・タスクバー）とサイドバーの左上のロゴ：暗い紫（#3B1F33）の地に白い線の棚、左上にジャンル「メディア」のピンク（#FF5CC8）の三角、右下に技術「Desktop」の青（#5B8DEF）の丸。前の決まりの共通の黄色（#FAC775）はやめました
+- MediaShelf Go（スマホから見る画面）のホーム画面・タブのアイコン：同じ地に白い線の開いた本、右下に技術「Web」の橙（#FF9900）の丸。画面のファイルを覚え直すように Service Worker の覚えの名前を `msgo-shell-v8` にしました。iPhone のホーム画面のアイコンは、ホーム画面から消して足し直すと変わります
 
 ## 確認内容
-- `dotnet test MediaShelf.slnx -c Release`（版を上げた commit 35cc5f20 の内容）
+- `dotnet test MediaShelf.slnx -c Release`（版を上げた内容で、この PC で。GitHub Actions は使っていません）
   - MediaShelf.Collecting.Tests：439 件すべて合格
-  - MediaShelf.Tests：1,398 件中 合格 1,388・スキップ 10・失敗 0（1 回目は動画のスクラブと SQLite の disk I/O の 2 件が落ちたが、今回の変更と関係のない所で、単独でも全体でも回し直して通った）
-- 足したテスト：YouTube のログインの判定（youtube.com の SAPISID）、cookie を使う設定か、ボット判定の説明の出し分け、設定の欄の「YouTube にログイン」の出し入れと、押すとログインのページを開くこと
-- 設定の欄を RenderTargetBitmap で描いて見た（docs/devlog/img/2026-12-06-v311-youtube-login.png）
+  - MediaShelf.Tests：1,398 件中 合格 1,388・スキップ 10・失敗 0（1 回目は KsanHub のビルドと同時に回して、データの写し（DataMirrorTests）3 件と動画のコマ（VideoFrames）1 件が落ちた。アイコンと関係のない所で、単独でも全体でも回し直して通った）
+- サイドバーのロゴを `tools/render-snapshot.ps1 -Demo -Scale 2.0` で描いて見た（窓は出していない。docs/devlog/img/2026-12-08-v312-sidebar-logo.png）
+- `MediaShelf.ico` の 16・32・48・256px と、MediaShelf Go の icon-192・icon-512・apple-touch-icon を画像にして見た（docs/devlog/img/2026-12-08-v312-ico.png・2026-12-08-v312-go-icons.png）。32px 以上は棚・三角・丸がはっきり見える
 - DB スキーマは v41 のまま
 
 ## 既知の問題
 - コード署名をしていないため、初回の実行で SmartScreen などの警告が出ることがあります
-- アプリ内のブラウザ（WebView2）で Google に実際にログインできるかは確かめていません（Google は埋め込みのブラウザでのログインを断ることがあります。断られたときは、Firefox から読み込むか cookies.txt を使ってください）
-- ログインした cookie を渡しても、アクセスが多すぎるとボット判定は出ます（そのときは数時間おいて「再開」）。アカウントが制限されることもあるので、大量に保存するときは普段使わないアカウントがおすすめです
+- 16px のアイコンでは、三角と丸は見えますが、棚の線はつぶれて白っぽいかたまりになります
+- 実機のタスクバー・スタートメニュー・スマホのホーム画面での見え方は確かめていません（Windows がアイコンを覚えているので、変わるまで少しかかることがあります）
 
 ## 成果物（SHA-256）
 ```
-e60569e424cba490b190b895586684d90e2dcf4438115d9913866a8d9bbce4cc  assets.win.json
-63053030daaa77195efb59b3c3db96e1acc93eaac4b9e10a1605833426b45c04  MediaShelf-3.1.1-full.nupkg
-6d7003ae740c7e7c70df4dcbac266c62c3425333dd23620f75a0f5f4664b4c38  MediaShelf-win-Setup.exe
-bed188875f6f0a8ce6a0c4027f39cea7d78e52a39ebbe77beef9241d0d112498  RELEASES
-713dcb2cdbfa87e13f8651ef91e8ee21565c2b9e2306d4be1f591a513605e6cd  releases.win.json
+9053ec69669acd766e75701ef3500ea77eb9f64d906b6b7312b784b52e0c80a5  assets.win.json
+588ad4783428e76422f57aa6af0dc6bbe5612a4d5531018fe26dbf3be1f160bc  MediaShelf-3.1.2-full.nupkg
+d22694bf2f793100732556075b7540ce7ac0e8d4bf30a549f72c93a5893688d2  MediaShelf-win-Setup.exe
+8d92e42b7f5902236104c1773c5881c989cfad7de032139029c5b1bb1bfd2ff8  RELEASES
+ef7358d4c3b1bcd261851c6c4f42a055efa55cecb005fa442368251f7423bba6  releases.win.json
 ```

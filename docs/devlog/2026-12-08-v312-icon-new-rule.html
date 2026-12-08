@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-12-08 v3.1.2 アイコンを新しい決まり（ジャンルの三角・技術の丸）にする - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v3.1.2 アイコンを新しい決まり（ジャンルの三角・技術の丸）にする</h1>
+  <p class="meta">2026-12-08 ・ コミット <code>f0e67b5b</code>（アイコンの差し替え）</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>KsanHub のアプリのアイコンの決まりが 2026-12-08 に変わった（左上＝ジャンルの色の三角、右下＝技術の色の丸、残りはアプリ固有。決まりは scoop-bucket の <code>docs/icons.md</code>）。クラウドの Claude が差し替えた絵を、この PC でテスト・描画して確かめ、3.1.2 として出す。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <div class="compare">
+      <figure><img src="img/2026-12-08-v312-sidebar-logo.png" alt="サイドバーの左上のロゴ"><figcaption>サイドバーの左上のロゴ（render-snapshot.ps1 -Demo -Scale 2.0。窓は出していない）</figcaption></figure>
+      <figure><img src="img/2026-12-08-v312-ico.png" alt="MediaShelf.ico の 16・32・48・256px"><figcaption>MediaShelf.ico の 16・32（それぞれ 8 倍に拡大したものも）・48・256px</figcaption></figure>
+      <figure><img src="img/2026-12-08-v312-go-icons.png" alt="MediaShelf Go のアイコン"><figcaption>MediaShelf Go の icon-192・icon-512・apple-touch-icon（iPhone 用は端末が角を丸めるので角丸なし）</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>どう変えたか</h2>
+    <ul>
+      <li>exe のアイコン（<code>MediaShelf.ico</code>）とサイドバーのロゴ（<code>Assets/AppLogo.xaml</code>）：暗い紫 #3B1F33 の地に白い線の棚、左上にピンク #FF5CC8 の三角（メディア）、右下に青 #5B8DEF の丸（Desktop）。</li>
+      <li>MediaShelf Go：同じ地に白い線の開いた本、右下に橙 #FF9900 の丸（Web）。Service Worker の覚えの名前を <code>msgo-shell-v8</code> にした。</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+.\tools\render-snapshot.ps1 &lt;出力&gt; -Size 1280x800 -Scale 2.0 -Demo</pre>
+    <p>16px では三角と丸は見えるが、棚の線はつぶれて白っぽいかたまりになる（分かっていること）。32px からは棚の形が読める。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>exe・サイドバー・MediaShelf Go のアイコンの差し替え。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>実機のタスクバー・スタートメニュー・スマホのホーム画面での見え方。</li></ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>
