@@ -13,6 +13,9 @@
     <!-- 発行元（exe のプロパティの「会社」。2026-12-01 ユーザー決定「発行元を Ksan1333 に」。インストーラーの発行元は tools/release.ps1 の packAuthors） -->
     <Company>Ksan1333</Company>
     <Authors>Ksan1333</Authors>
+    <!-- 2026-12-15: 実行しながら記録を取って最適化し直す機能（PGO）を使わない。記録を取るあいだの版が遅く、起動してから初めて開く「メディア別」（21 万件）に
+         0.34 秒かかっていたのが 0.13 秒になる。起動と 2 回目からの速さは変わらない（同じデータで 3 回ずつ比べた） -->
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
 
   <ItemGroup>

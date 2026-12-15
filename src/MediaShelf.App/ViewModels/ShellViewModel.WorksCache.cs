@@ -40,12 +40,12 @@ public sealed partial class ShellViewModel
         if (cached is not { } snapshot || version != Volatile.Read(ref _worksVersion))
             return false;
         Volatile.Write(ref _worksCacheState, snapshot.State);
-        Apply(snapshot.Data);
+        Apply(snapshot.Data, snapshot.Rows);
         IsShowingCachedWorks = true;
         return true;
     }
 
-    private ((IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>, IReadOnlyList<FolderFormat>) Data, WorksCacheState State)?
+    private ((IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>, IReadOnlyList<FolderFormat>) Data, WorksCacheState State, PreparedRows? Rows)?
         LoadCachedSnapshot(string directory)
     {
         if (WorksCache.ReadFile(directory) is not { } file)
@@ -58,11 +58,12 @@ public sealed partial class ShellViewModel
         RefreshReviewSaves(roots);
         // 見つからない作品は出さない（前の版で書いたキャッシュには入っている。LoadSnapshot と同じ）
         var works = _library.WithPolicies([.. raw.Where(w => w.Availability != MediaShelf.Core.Model.Availability.Missing)]);
+        var rows = Task.Run(() => PrepareRows(roots, works)); // 2026-12-15: タグを数えるあいだに、一覧の行も並べて作っておく
         var index = WorkTagIndex.Build(works);
         Volatile.Write(ref _tagIndex, index);
         // タグの件数は DB で数えず、出す作品から数える（DB の件数は読み直したときに入る）
         var counts = index.Counts.ToDictionary(c => TagNames.Key(c.Name), c => c.Count, StringComparer.Ordinal);
-        return ((roots, works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats()), state);
+        return ((roots, works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats()), state, rows.GetAwaiter().GetResult());
     }
 
     /// <summary>
@@ -129,17 +130,20 @@ public sealed partial class ShellViewModel
     private byte[]? CacheBytesOf(IReadOnlyList<WorkSummary> works) =>
         _dataDirectory is { Length: > 0 } ? WorksCache.Serialize(works) : null;
 
+    /// <summary>DB から読んだ一覧（キャッシュの形）が、キャッシュのファイルの中身と同じか（裏で確かめる。16 MB の指紋を取るので）。</summary>
+    private bool MatchesCache(byte[] bytes) =>
+        Volatile.Read(ref _worksCacheState) is { } cached && WorksCache.Hash(bytes).AsSpan().SequenceEqual(cached.Hash);
+
     /// <summary>
-    /// DB から読み直した一覧を出す前に: キャッシュから出している一覧と同じなら、差し替えずに済ませる（true）。
+    /// DB から読み直した一覧を出す前に: キャッシュから出している一覧と同じなら（same。MatchesCache）、差し替えずに済ませる（true）。
     /// 違えば（または印が新しくなったら）キャッシュを書き換える（裏で）。
     /// </summary>
-    private bool SameAsCache(byte[]? bytes, string? token, WorkTagIndex? shownIndex)
+    private bool SameAsCache(byte[]? bytes, bool same, string? token, WorkTagIndex? shownIndex)
     {
         var showingCache = IsShowingCachedWorks;
         IsShowingCachedWorks = false;
         if (bytes is null)
             return false;
-        var same = Volatile.Read(ref _worksCacheState) is { } cached && WorksCache.Hash(bytes).AsSpan().SequenceEqual(cached.Hash);
         // キャッシュから出していない（ほかの読み直しのあと）ときは、同じでも出し直す（フォルダーの設定などが変わったかもしれない）
         same &= showingCache;
         if (same && shownIndex is not null && ReferenceEquals(shownIndex.Works, _allWorks))

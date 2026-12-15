@@ -318,12 +318,16 @@ public sealed class PageColumnsTests : IDisposable
         }
     });
 
-    /// <summary>設定では使えない検索欄を出さない（2026-12-15 ユーザー「設定についてはかくそう」）。ほかの検索を使えない画面では、淡色のまま残す。</summary>
+    /// <summary>
+    /// 設定では使えない検索欄を出さない（2026-12-15 ユーザー「設定についてはかくそう」）。ほかの検索を使えない画面では、淡色のまま残す
+    /// （ホームは、ライブラリ全体を探せるようにした。HomeSearchTests）。
+    /// </summary>
     [Fact]
     public void Settings_HaveNoSearchBox() => OnUi(() =>
     {
         var (view, shell) = Open("ホーム");
-        foreach (var page in new[] { "ホーム", "サイト", "ダウンロード", "新着の整理", "バックアップ", "スマホから見る", "重複" })
+        Assert.False(shell.ShowPlaceholderSearch);
+        foreach (var page in new[] { "サイト", "ダウンロード", "新着の整理", "バックアップ", "スマホから見る", "重複" })
         {
             shell.SelectedNav = shell.NavItems.Single(n => n.Label == page);
             Assert.True(shell.ShowPlaceholderSearch, page);

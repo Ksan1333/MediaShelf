@@ -13,7 +13,7 @@
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <DataTemplate x:Key="InfoRowTemplate" DataType="{x:Type vm:InfoRow}">
                 <StackPanel Margin="0,0,0,10">
-                    <TextBlock Text="{Binding Label}" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                    <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{StaticResource MutedBrush}" />
                     <TextBlock Margin="0,2,0,0" Text="{Binding Value}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
                 </StackPanel>
             </DataTemplate>
@@ -31,7 +31,7 @@
                     <TextBlock Text="{Binding ActionWork.DisplayName}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" />
                     <ItemsControl ItemsSource="{Binding WorkInfoRows}" ItemTemplate="{StaticResource InfoRowTemplate}" Focusable="False" />
                     <StackPanel Visibility="{Binding HasWorkInfoTags, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="タグ（押すと、そのタグの作品を一覧に出す）" FontSize="12" Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock Text="タグ（押すと、そのタグの作品を一覧に出す）" FontSize="13" Foreground="{StaticResource MutedBrush}" />
                         <ItemsControl x:Name="TagList" ItemsSource="{Binding WorkInfoTags}" Margin="0,4,0,10" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
@@ -54,7 +54,7 @@
                                                         </Border>
                                                         <StackPanel Orientation="Horizontal" Margin="10,3">
                                                             <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextBrush}" />
-                                                            <TextBlock Text="{Binding ScoreText}" Margin="6,0,0,0" FontSize="11" VerticalAlignment="Center"
+                                                            <TextBlock Text="{Binding ScoreText}" Margin="6,0,0,0" FontSize="12" VerticalAlignment="Center"
                                                                        Foreground="{StaticResource SubtleTextBrush}"
                                                                        Visibility="{Binding HasScore, Converter={StaticResource BoolToVisibility}}" />
                                                         </StackPanel>

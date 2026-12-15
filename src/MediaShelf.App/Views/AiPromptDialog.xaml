@@ -34,7 +34,7 @@
     </Window.Resources>
     <StackPanel Margin="24,20,24,20">
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-        <TextBlock x:Name="SourceText" Margin="0,4,0,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" />
+        <TextBlock x:Name="SourceText" Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" />
 
         <StackPanel x:Name="PromptPanel" Margin="0,14,0,0">
             <DockPanel Margin="0,0,0,6">
@@ -58,7 +58,7 @@
         </StackPanel>
 
         <DockPanel Margin="0,18,0,0">
-            <TextBlock x:Name="CopiedText" DockPanel.Dock="Left" FontSize="12" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+            <TextBlock x:Name="CopiedText" DockPanel.Dock="Left" FontSize="13" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
             <Button Style="{StaticResource PrimaryButton}" Content="閉じる" MinWidth="110" HorizontalAlignment="Right" IsCancel="True" IsDefault="True" />
         </DockPanel>
     </StackPanel>

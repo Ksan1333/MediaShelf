@@ -188,7 +188,7 @@
         <!-- シークバーの上に、指している位置の時刻を出す（映像の上にも出せるよう Popup） -->
         <Popup x:Name="SeekTip" Placement="Relative" AllowsTransparency="True" IsHitTestVisible="False" Focusable="False" StaysOpen="True">
             <Border x:Name="SeekTipBody" Background="{StaticResource Surface3Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,3">
-                <TextBlock x:Name="SeekTipText" FontSize="12" Foreground="{StaticResource TextBrush}" />
+                <TextBlock x:Name="SeekTipText" FontSize="13" Foreground="{StaticResource TextBrush}" />
             </Border>
         </Popup>
 

@@ -40,7 +40,7 @@ static class LocalMatchDialog
             text.Children.Add(new TextBlock
             {
                 Text = $"{r.How}：{r.Path}",
-                FontSize = 11,
+                FontSize = 13,
                 Opacity = 0.7,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = r.Path,

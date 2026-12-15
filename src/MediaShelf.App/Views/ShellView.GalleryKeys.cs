@@ -16,9 +16,9 @@ public partial class ShellView
 
     private int _keyColumn = -1;
 
-    /// <summary>今の画面の検索欄（Ctrl+F で移る先。v0.60.0 から一覧とタグ、2026-12-15 から作者別も）。なければ null。</summary>
+    /// <summary>今の画面の検索欄（Ctrl+F で移る先。v0.60.0 から一覧とタグ、2026-12-15 から作者別・ホームも）。なければ null。</summary>
     internal TextBox? SearchBoxOf(ShellViewModel shell) =>
-        shell.ShowGalleryFilterBar ? GallerySearchBox
+        shell.ShowSearchBox ? GallerySearchBox
         : shell.IsTagsPage ? TagSearchBox
         : shell.IsAuthorCardsPage ? AuthorSearchBox
         : shell.IsArtistsPage ? (ArtistsHost.Content as Collect.ArtistsPage)?.SearchBox

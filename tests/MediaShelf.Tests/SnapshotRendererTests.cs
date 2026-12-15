@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using MediaShelf.App.Diagnostics;
+using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 
 namespace MediaShelf.Tests;
@@ -109,8 +110,29 @@ public sealed class SnapshotRendererTests : IDisposable
         // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
         Assert.Contains(Enumerable.Range(285, 45).SelectMany(y => Enumerable.Range(264, 230).Select(x => first[y * 1280 + x])), IsAccent); // 「引き継いで始める」
         var second = StaRunner.Run(() => Pixels(sites));
-        Assert.Contains(Enumerable.Range(90, 40).SelectMany(y => Enumerable.Range(260, 60).Select(x => second[y * 1280 + x])), IsAccent); // 選んだサイトのタブ
+        // 選んだサイトのタブ。2026-12-15: 画面の名前のパンくずの段に入れた（前は次の段）
+        Assert.Contains(Enumerable.Range(52, 28).SelectMany(y => Enumerable.Range(335, 45).Select(x => second[y * 1280 + x])), IsAccent);
         Assert.DoesNotContain(Enumerable.Range(285, 45).SelectMany(y => Enumerable.Range(264, 230).Select(x => second[y * 1280 + x])), IsAccent); // 案内はもう出ない
+    }
+
+    /// <summary>コミケモード（2026-12-15）を、左の一覧から通しで描く（一覧と配置図。サークル・配置図は架空。中身は ComikePageTests で確かめる）。</summary>
+    [Fact]
+    public void Comike_DrawsTheListAndTheMap()
+    {
+        var (list, map) = (Path.Combine(_tempDir, "comike-list.png"), Path.Combine(_tempDir, "comike-map.png"));
+        StaRunner.Run(() =>
+        {
+            var options = new SnapshotOptions(list, 1280, 800, 1.0, Demo: true) { Page = ShellViewModel.ComikeLabel };
+            SnapshotScenario.Run(options);
+            SnapshotScenario.Run(options with { OutputPath = map, SettingsTab = "配置図" });
+            return 0;
+        });
+        var (listPixels, mapPixels) = StaRunner.Run(() => (Pixels(list), Pixels(map)));
+        // 中身の広さ（左の一覧・上の段を除く）に、どちらも色のあるものが並び、2 つの画面は大きく違う
+        var area = Enumerable.Range(200, 560).SelectMany(y => Enumerable.Range(280, 960).Select(x => y * 1280 + x)).ToList();
+        Assert.True(area.Select(i => listPixels[i]).Distinct().Count() > 200);
+        Assert.True(area.Select(i => mapPixels[i]).Distinct().Count() > 200);
+        Assert.True(area.Count(i => listPixels[i] != mapPixels[i]) > area.Count / 5);
     }
 
     /// <summary>

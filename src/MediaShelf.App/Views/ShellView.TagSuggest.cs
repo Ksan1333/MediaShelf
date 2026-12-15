@@ -10,6 +10,11 @@ public partial class ShellView
 {
     private void OnGallerySearchKeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Enter && DataContext is ShellViewModel { IsHomePage: true } home)
+        {
+            e.Handled = SearchFromHome(home);
+            return;
+        }
         if (DataContext is not ShellViewModel { HasTagSuggestions: true } shell)
             return;
         var count = TagSuggestList.Items.Count;
@@ -34,6 +39,13 @@ public partial class ShellView
                 e.Handled = true;
                 break;
         }
+    }
+
+    /// <summary>ホームの検索欄の Enter（2026-12-15）: 入れた文字は少し待ってから渡す作りなので、待たずに渡してから探す。</summary>
+    internal bool SearchFromHome(ShellViewModel shell)
+    {
+        GallerySearchBox.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty)?.UpdateSource();
+        return shell.SearchEverything();
     }
 
     private void OnGallerySearchLostFocus(object sender, KeyboardFocusChangedEventArgs e)

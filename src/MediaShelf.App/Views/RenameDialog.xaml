@@ -21,7 +21,7 @@
             </Border>
         </DockPanel>
         <TextBlock x:Name="ErrorText" Margin="0,8,0,0" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
-        <TextBlock x:Name="PreviewLabel" Text="変更内容" Margin="0,14,0,4" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
+        <TextBlock x:Name="PreviewLabel" Text="変更内容" Margin="0,14,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
         <Border x:Name="PreviewPanel" CornerRadius="8" Background="{StaticResource BgBrush}" Padding="10,8" MaxHeight="160">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="PreviewList">

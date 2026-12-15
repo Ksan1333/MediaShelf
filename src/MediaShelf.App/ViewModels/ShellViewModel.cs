@@ -102,7 +102,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private double _availableWidth;
 
     /// <summary>作品 ID → 一覧の項目。画面を切り替えても作り直さず、読み込んだサムネイルも使い回す（再読み込みで作り直す）。</summary>
-    private readonly Dictionary<string, WorkRow> _rowCache = [];
+    private Dictionary<string, WorkRow> _rowCache = [];
 
     /// <summary>読み込んだサムネイルを持っておく数の上限（2026-11-19。画面の外に出た古いものは手放し、また出たらディスクのキャッシュから読む）。</summary>
     private readonly ThumbnailBudget _thumbnailBudget = new(ThumbnailBudget.DefaultCapacity);
@@ -336,7 +336,8 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>カードの名前の欄の高さ（2 行分）。</summary>
     public double CardTitleHeight => CardTitleLineHeight * 2;
 
-    public double CardSubtitleFontSize => CardSize == CardSize.Small ? 10 : 11;
+    /// <summary>カードの名前の下の行（件数・容量など）。2026-12-15: 読みにくかったので 1 つ大きくした（前は 10・11）。</summary>
+    public double CardSubtitleFontSize => CardSize == CardSize.Small ? 11 : 12;
 
     /// <summary>右クリックメニューのチェック用: カード表示ならカードの大きさ、リスト表示なら "Details"。</summary>
     public string ViewMode => IsGridView ? CardSize.ToString() : "Details";
@@ -614,7 +615,7 @@ public sealed partial class ShellViewModel : ObservableObject
             var undated = new List<WorkRow>();
             foreach (var row in rows)
                 (row.SortDateText.Length == 0 ? undated : dated).Add(row);
-            sorted = [.. dated.OrderBy(FolderRank).ThenBy(r => r.SortDateText, StringComparer.Ordinal)];
+            sorted = ByDate(dated);
             if (SortDescending)
             {
                 sorted.Reverse();
@@ -634,6 +635,28 @@ public sealed partial class ShellViewModel : ObservableObject
         };
         if (SortDescending)
             sorted.Reverse();
+        return sorted;
+    }
+
+    /// <summary>
+    /// 日付のある行を、フォルダーが先・日付の順に並べる（同じ日付の中は元の並びのまま。OrderBy・ThenBy と同じ結果）。
+    /// 2026-12-15: 日付は作品が 21 万件あっても数千種類なので、同じ日付を集めてから日付だけを比べる（1 件ずつ比べると 0.1 秒以上かかっていた）。
+    /// </summary>
+    internal static List<WorkRow> ByDate(IEnumerable<WorkRow> dated)
+    {
+        var days = new Dictionary<(int Rank, string Date), List<WorkRow>>();
+        var count = 0;
+        foreach (var row in dated)
+        {
+            var key = (FolderRank(row), row.SortDateText);
+            if (!days.TryGetValue(key, out var day))
+                days[key] = day = [];
+            day.Add(row);
+            count++;
+        }
+        var sorted = new List<WorkRow>(count);
+        foreach (var (_, day) in days.OrderBy(d => d.Key.Rank).ThenBy(d => d.Key.Date, StringComparer.Ordinal))
+            sorted.AddRange(day);
         return sorted;
     }
 
@@ -709,7 +732,7 @@ public sealed partial class ShellViewModel : ObservableObject
     private void OnBlurChanged()
     {
         foreach (var row in _rowCache.Values.Concat(_diskRows.Values))
-            (row.IsBlurred, row.BlurRadius) = (ShouldBlur(row.Work), BlurRadius);
+            ApplyBlur(row);
         SaveSettings();
     }
 
@@ -915,6 +938,8 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (_switchingTab)
             return; // v0.71.0: タブの切り替え（このあとで一覧を作り直す）
+        if (IsHomePage)
+            return; // 2026-12-15: ホームの検索欄は、Enter を押したときに探す（SearchEverything）
         if (ShowGalleryFilterBar)
             RefreshTagSuggestions(value); // 2026-11-13: 2 文字以上でタグの候補
         else
@@ -1300,18 +1325,18 @@ public sealed partial class ShellViewModel : ObservableObject
             IsShowingCachedWorks = false;
             return;
         }
-        var (data, token, bytes) = await Task.Run(() => LoadSnapshot() is var d ? (d.Data, d.Token, compare ? CacheBytesOf(d.Data.Item2) : null) : default);
+        var read = await Task.Run(() => ReadForReload(compare));
         while (version != Volatile.Read(ref _worksVersion))
         {
             version = Volatile.Read(ref _worksVersion);
-            (data, token, bytes) = await Task.Run(() => LoadSnapshot() is var d ? (d.Data, d.Token, compare ? CacheBytesOf(d.Data.Item2) : null) : default);
+            read = await Task.Run(() => ReadForReload(compare));
         }
-        if (compare && SameAsCache(bytes, token, shownIndex))
+        if (compare && SameAsCache(read.Bytes, read.Same, read.Token, shownIndex))
             return;
         IsShowingCachedWorks = false;
-        Apply(data);
+        Apply(read.Data, read.Rows);
         if (!compare)
-            UpdateWorksCacheLater(data.Item2, token: token); // ふつうの読み直し（走査のあとなど）は、出してから裏でキャッシュを書き換える
+            UpdateWorksCacheLater(read.Data.Item2, token: read.Token); // ふつうの読み直し（走査のあとなど）は、出してから裏でキャッシュを書き換える
     }
 
     /// <summary>一覧の作品を読み直す・差し替えるたびに増やす（読んでいる途中の読み直しに、内容が古くなったと知らせる）。</summary>
@@ -1398,8 +1423,18 @@ public sealed partial class ShellViewModel : ObservableObject
         return ((roots, works, _library.GetFolderPolicies(), _library.GetTagInfos(counts), _library.GetFolderFormats()), token);
     }
 
+    /// <summary>ReloadAsync が裏でする分: DB から全部を読み、compare なら起動のキャッシュと比べ、違って差し替えるときの行を作っておく。</summary>
+    private ((IReadOnlyList<RootStatus>, IReadOnlyList<WorkSummary>, FolderPolicyResolver, IReadOnlyList<TagInfo>,
+        IReadOnlyList<FolderFormat>) Data, string? Token, byte[]? Bytes, bool Same, PreparedRows? Rows) ReadForReload(bool compare)
+    {
+        var (data, token) = LoadSnapshot();
+        var bytes = compare ? CacheBytesOf(data.Item2) : null;
+        var same = bytes is not null && MatchesCache(bytes);
+        return (data, token, bytes, same, same ? null : PrepareRows(data.Item1, data.Item2));
+    }
+
     private void Apply((IReadOnlyList<RootStatus> Roots, IReadOnlyList<WorkSummary> Works, FolderPolicyResolver Policies, IReadOnlyList<TagInfo> Tags,
-        IReadOnlyList<FolderFormat> Formats) data)
+        IReadOnlyList<FolderFormat> Formats) data, PreparedRows? rows = null)
     {
         UiActivity.Mark("Apply"); // 2026-11-20 フリーズ対策の見張り（全体の読み直しを画面に出す。フォルダーの有無も見る）
         FolderFormatList = data.Formats;
@@ -1417,8 +1452,8 @@ public sealed partial class ShellViewModel : ObservableObject
         _thumbnailCarry = _rowCache.Values
             .Where(r => r.LoadedThumbnail is not null)
             .ToDictionary(r => r.Work.Id, r => (r.Work, r.LoadedThumbnail!));
-        _rowCache.Clear();
         _thumbnailBudget.Clear(); // 引き継いだ絵は、新しい行に渡したときに数え直す（持っている数は上限のまま）
+        ReplaceRows(rows); // 2026-12-15: 裏で作っておいた行を使う（前は空にして、出すときに全部作っていた）
         TagItems = MakeTagItems(data.Tags); // v0.69.0: 代表の作品（カードの絵）を選ぶので、作品と一覧の行を作り直してから
         if (_location.RootId is { } rootId && rootId != FolderLocation.Disk && _roots.All(r => r.Root.Id != rootId))
             _location = FolderLocation.Top;
@@ -1527,13 +1562,8 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         if (_rowCache.TryGetValue(work.Id, out var row))
             return row;
-        Action<WorkRow>? request = _thumbnails is null ? null : r => _ = LoadThumbnailAsync(r);
-        var root = _roots.FirstOrDefault(r => r.Root.Id == work.RootId);
-        row = root is null ? new WorkRow(work, "?", RootState.Offline) : new WorkRow(work, root.Root.DisplayName, root.State, request, _thumbnailBudget);
-        (row.IsBlurred, row.BlurRadius) = (ShouldBlur(work), BlurRadius);
-        if (_thumbnailCarry.Remove(work.Id, out var carried) && carried.Work.RootId == work.RootId
-            && carried.Work.SourcePath == work.SourcePath && carried.Work.SizeBytes == work.SizeBytes)
-            row.SetThumbnail(carried.Image);
+        row = NewRow(work, _roots.FirstOrDefault(r => r.Root.Id == work.RootId));
+        TakeCarriedThumbnail(row);
         _rowCache[work.Id] = row;
         return row;
     }

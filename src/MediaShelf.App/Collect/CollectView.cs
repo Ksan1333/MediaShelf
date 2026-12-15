@@ -41,6 +41,10 @@ public sealed class CollectView : UserControl
     readonly StackPanel tabs = new() { Orientation = Orientation.Horizontal };
     readonly Grid pageHost = new();
 
+    /// <summary>サイトのタブの段（始めるまでは null）と、その置き場所（<see cref="PlaceTabs"/>。null なら画面のいちばん上）。</summary>
+    ScrollViewer? tabBar;
+    ContentControl? tabsHost;
+
     /// <summary>画面の名前と作り方（タブの順。画面は <see cref="PageOf"/> で初めて見せるときに作る）。</summary>
     readonly List<(string Name, Func<FrameworkElement> Create)> pages = [];
 
@@ -240,8 +244,15 @@ public sealed class CollectView : UserControl
         // 上: サイトのタブ。下: 画面
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
-        var tabBar = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = tabs, Margin = new Thickness(16, 10, 16, 8) };
-        root.Children.Add(tabBar);
+        tabBar = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = tabs, Focusable = false };
+        // 狭い窓で入りきらないときは、ホイールで横に送る
+        tabBar.PreviewMouseWheel += (_, e) =>
+        {
+            if (tabBar.ScrollableWidth <= 0) return;
+            tabBar.ScrollToHorizontalOffset(tabBar.HorizontalOffset - e.Delta);
+            e.Handled = true;
+        };
+        PutTabs();
         Grid.SetRow(pageHost, 1);
         root.Children.Add(pageHost);
 
@@ -256,7 +267,7 @@ public sealed class CollectView : UserControl
                 // サイトはアイコンだけ。アイコンはページを開いたときにブラウザが読んだもの（なければ頭文字）
                 var face = faces[source] = SiteFace(name, source);
                 tab.Content = face.Root;
-                tab.Padding = new Thickness(9, 6, 9, 6);
+                tab.Padding = new Thickness(8, 4, 8, 4);
                 tab.ToolTip = name;
                 System.Windows.Automation.AutomationProperties.SetName(tab, name);
                 if (source == Sources.YouTube && face.Image.Source is null)
@@ -273,6 +284,38 @@ public sealed class CollectView : UserControl
             Loaded += (_, _) => _ = InitializeBrowsersAsync();
         if (Application.Current is { } current && current.Dispatcher.CheckAccess())
             current.Exit += (_, _) => downloads.StopProcesses();
+    }
+
+    /// <summary>
+    /// サイトのタブを、画面の名前のパンくずの段へ入れる（2026-12-15: 上に 4 段・約 200px あったので、1 段減らした）。
+    /// 集めるの画面をほかの窓へ移したら、移った先の段を渡す。null なら元の場所（画面のいちばん上）へ戻す。
+    /// </summary>
+    public void PlaceTabs(ContentControl? host)
+    {
+        tabsHost = host;
+        PutTabs();
+    }
+
+    void PutTabs()
+    {
+        if (tabBar is null)
+            return; // 引き継ぐ前（始めたときに入れる）
+        if (tabBar.Parent is Panel panel)
+            panel.Children.Remove(tabBar);
+        else if (tabBar.Parent is ContentControl old)
+            old.Content = null;
+        if (tabsHost is null)
+        {
+            tabBar.Margin = new Thickness(16, 10, 16, 8);
+            pageHost.Margin = new Thickness(0);
+            root.Children.Add(tabBar);
+        }
+        else
+        {
+            tabBar.Margin = new Thickness(0);
+            pageHost.Margin = new Thickness(0, 8, 0, 0); // パンくずの段との間（ほかの画面と同じ）
+            tabsHost.Content = tabBar;
+        }
     }
 
     /// <summary>
@@ -641,7 +684,8 @@ public sealed class CollectView : UserControl
         style.Setters.Add(new Setter(FontSizeProperty, 13.0));
         style.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 6, 0)));
         style.Setters.Add(new Setter(CursorProperty, System.Windows.Input.Cursors.Hand));
-        style.Setters.Add(new Setter(PaddingProperty, new Thickness(14, 6, 14, 6)));
+        style.Setters.Add(new Setter(PaddingProperty, new Thickness(12, 4, 12, 4)));
+        style.Setters.Add(new Setter(MinHeightProperty, 28.0));
         var border = new FrameworkElementFactory(typeof(Border), "Bd");
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(15));
         border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));

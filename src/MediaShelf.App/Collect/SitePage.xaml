@@ -45,47 +45,48 @@
         <Border x:Name="PageBar" Grid.Row="0" Padding="12,6,8,6" Margin="0,0,0,6" CornerRadius="8" Visibility="Collapsed"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <!-- 2026-11-13: 前は DockPanel で、窓が狭いと左のボタンが右のボタンの下にもぐって押せなかった。左は折り返す -->
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
-                    <ToggleButton x:Name="DimToggle" Style="{StaticResource Chip}" Content="確認済みを薄く" Margin="0,0,8,0" Click="OnBarDim"
-                                  ToolTip="確認済み・保存済みの作品を薄く表示する"/>
-                    <ui:Button x:Name="ClearButton" Content="選択解除" Appearance="Secondary" Icon="{ui:SymbolIcon Dismiss24}" Padding="10,5" Margin="0,0,8,0" Click="OnBarClear"/>
-                    <ui:Button x:Name="ConfirmButton" Appearance="Primary" Icon="{ui:SymbolIcon Checkmark24}" Padding="12,5" Click="OnBarConfirm"
-                               ToolTip="選んだ作品を保存し、いま表示している作品をすべて確認済みにする"/>
-                </StackPanel>
-                <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+            <!-- 2026-11-13: 前は DockPanel で、窓が狭いと左のボタンが右のボタンの下にもぐって押せなかった。左は折り返す。
+                 2026-12-15: それでも狭いと左がつぶれて読めなかったので、入りきらないときは右のまとまりを下の段に回す -->
+            <views:EndsPanel>
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="BarInfo" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0"
                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                     <ui:Button x:Name="ItemButton" Appearance="Primary" Icon="{ui:SymbolIcon ArrowDownload24}" Padding="12,5" Margin="0,0,8,0" Click="OnBarItem"/>
                     <ui:Button x:Name="BulkButton" Appearance="Secondary" Icon="{ui:SymbolIcon People24}" Padding="10,5" Margin="0,0,8,0" Click="OnBarBulk"
                                ToolTip="このユーザーの作品を集めて、件数を確かめてから保存する"/>
                 </WrapPanel>
-            </Grid>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
+                    <ToggleButton x:Name="DimToggle" Style="{StaticResource Chip}" Content="確認済みを薄く" Margin="0,0,8,0" Click="OnBarDim"
+                                  ToolTip="確認済み・保存済みの作品を薄く表示する"/>
+                    <ui:Button x:Name="ClearButton" Content="選択解除" Appearance="Secondary" Icon="{ui:SymbolIcon Dismiss24}" Padding="10,5" Margin="0,0,8,0" Click="OnBarClear"/>
+                    <ui:Button x:Name="ConfirmButton" Appearance="Primary" Icon="{ui:SymbolIcon Checkmark24}" Padding="12,5" Click="OnBarConfirm"
+                               ToolTip="選んだ作品を保存し、いま表示している作品をすべて確認済みにする"/>
+                </StackPanel>
+            </views:EndsPanel>
         </Border>
 
         <!-- ツールバー -->
         <Border Grid.Row="1" Padding="8,6" Margin="0,0,0,6" CornerRadius="8"
                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
-            <DockPanel LastChildFill="True">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <!-- 作者の画面などから開いたときだけ出す。押すと開いた元の画面に戻る -->
-                    <ui:Button x:Name="ReturnButton" Visibility="Collapsed" Appearance="Secondary" Icon="{ui:SymbolIcon ArrowHookUpLeft24}"
-                               Click="OnReturn" Padding="10,5" Margin="0,0,6,0"/>
-                    <ui:Button x:Name="BackButton" Appearance="Transparent" Icon="{ui:SymbolIcon ArrowLeft24}" ToolTip="戻る" Click="OnBack" Padding="8"/>
-                    <ui:Button x:Name="ForwardButton" Appearance="Transparent" Icon="{ui:SymbolIcon ArrowRight24}" ToolTip="進む" Click="OnForward" Padding="8"/>
-                    <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon ArrowClockwise24}" ToolTip="再読込" Click="OnReload" Padding="8"/>
-                    <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Home24}" ToolTip="公式トップ" Click="OnHome" Padding="8"/>
-                    <!-- ページの読み込み中の印（2026-11-12） -->
-                    <views:LoadingIndicator x:Name="PageLoading" Margin="6,0,2,0" Diameter="16" VerticalAlignment="Center"/>
-                </StackPanel>
+            <views:EndsPanel FirstMinWidth="380">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                        <!-- 作者の画面などから開いたときだけ出す。押すと開いた元の画面に戻る -->
+                        <ui:Button x:Name="ReturnButton" Visibility="Collapsed" Appearance="Secondary" Icon="{ui:SymbolIcon ArrowHookUpLeft24}"
+                                   Click="OnReturn" Padding="10,5" Margin="0,0,6,0"/>
+                        <ui:Button x:Name="BackButton" Appearance="Transparent" Icon="{ui:SymbolIcon ArrowLeft24}" ToolTip="戻る" Click="OnBack" Padding="8"/>
+                        <ui:Button x:Name="ForwardButton" Appearance="Transparent" Icon="{ui:SymbolIcon ArrowRight24}" ToolTip="進む" Click="OnForward" Padding="8"/>
+                        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon ArrowClockwise24}" ToolTip="再読込" Click="OnReload" Padding="8"/>
+                        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Home24}" ToolTip="公式トップ" Click="OnHome" Padding="8"/>
+                        <!-- ページの読み込み中の印（2026-11-12） -->
+                        <views:LoadingIndicator x:Name="PageLoading" Margin="6,0,2,0" Diameter="16" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <ui:TextBox x:Name="AddressBox" Margin="6,0,0,0" VerticalAlignment="Center" Icon="{ui:SymbolIcon LockClosed16}"
+                                PlaceholderText="URL" KeyDown="OnAddressKeyDown" ClearButtonEnabled="False"/>
+                </DockPanel>
 
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                <StackPanel Orientation="Horizontal">
                     <ui:Button Content="作者に登録" Icon="{ui:SymbolIcon PersonAdd24}" Click="OnRegisterCreator" Padding="10,5" Margin="0,0,8,0"
                                ToolTip="開いている作者のページ（ユーザー・モデル・作家など）を、作者の一覧に登録する"/>
                     <Border CornerRadius="6" Padding="2" Margin="0,0,8,0" Background="{DynamicResource ControlFillColorSecondaryBrush}">
@@ -97,10 +98,7 @@
                     <ui:Button x:Name="FolderButton" Icon="{ui:SymbolIcon Folder24}" Click="OnPickFolder" Padding="10,5" MaxWidth="260"/>
                     <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="保存先を開く" Click="OnOpenFolder" Padding="8" Margin="2,0,0,0"/>
                 </StackPanel>
-
-                <ui:TextBox x:Name="AddressBox" Margin="6,0,0,0" VerticalAlignment="Center" Icon="{ui:SymbolIcon LockClosed16}"
-                            PlaceholderText="URL" KeyDown="OnAddressKeyDown" ClearButtonEnabled="False"/>
-            </DockPanel>
+            </views:EndsPanel>
         </Border>
 
         <Border Grid.Row="2" CornerRadius="8" ClipToBounds="True">

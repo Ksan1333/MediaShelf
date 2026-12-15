@@ -32,7 +32,8 @@
         </Style>
     </UserControl.Resources>
     <!-- 2026-11-13: 前は左右 8 で、窓の右端近くまでくっつき、左もほかの画面とずれていた。サイトの画面と同じ 16 にする -->
-    <DockPanel Margin="16,0,16,8">
+    <!-- 2026-12-15: 広い窓では幅を決めて中央に置く（前は窓の端まで伸びて、題名と右のボタンが 1,500px 離れていた） -->
+    <DockPanel x:Name="Body" Margin="16,0,16,8" MaxWidth="1120">
         <!-- 一覧の切り替え（ダウンロード中・完了・失敗・エラー。2026-11-11 ユーザー希望「Chrome タブの感じで」） -->
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
             <RadioButton x:Name="ActiveTab" Style="{StaticResource ChromeTab}" IsChecked="True" Checked="OnTabChecked" Tag="Active"/>
@@ -78,7 +79,7 @@
                             <!-- 濃い色のサイト（X など）の丸が暗い地に溶けないよう、細い縁を付ける -->
                             <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="{Binding Color}" Stroke="#66FFFFFF" StrokeThickness="1" Margin="0,0,8,0" VerticalAlignment="Center"/>
                             <!-- 残りの数は開いた一覧の中だけに出す（閉じた欄では右の「残り N 件」と二重になるため。2026-11-13） -->
-                            <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
+                            <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="13"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
@@ -96,7 +97,7 @@
                     </DataTemplate>
                 </ComboBox.ItemTemplate>
             </ComboBox>
-            <TextBlock Margin="12,0,8,0" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding CountsText}"
+            <TextBlock Margin="12,0,8,0" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding CountsText}"
                        Foreground="{DynamicResource TextFillColorSecondaryBrush}">
                 <Run Text="残り "/><Run Text="{Binding Remaining, Mode=OneWay}" FontSize="16" FontWeight="SemiBold"
                      Foreground="{DynamicResource TextFillColorPrimaryBrush}"/><Run Text=" 件"/>
@@ -120,7 +121,7 @@
                                 <DockPanel>
                                     <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="13" Margin="8,0,0,0"
                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                    <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                                 </DockPanel>
                                 <ProgressBar Height="4" Margin="0,5,0,0" IsIndeterminate="True"/>
@@ -133,7 +134,7 @@
 
         <!-- 2行目：いまダウンロード中の作品（最大3件を横に並べる）。なければ状態をひとこと -->
         <Grid x:Name="ActiveRow" DockPanel.Dock="Top" Margin="0,0,0,8">
-            <TextBlock Text="{Binding IdleText}" FontSize="12" Margin="2,2,0,2" TextTrimming="CharacterEllipsis"
+            <TextBlock Text="{Binding IdleText}" FontSize="13" Margin="2,2,0,2" TextTrimming="CharacterEllipsis"
                        Visibility="{Binding ShowIdleText, Converter={StaticResource Bool}}"
                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
             <ItemsControl ItemsSource="{Binding Active}" Focusable="False">
@@ -153,7 +154,7 @@
                                     <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                                 </Border>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Title}" ToolTip="{Binding StateText}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                    <TextBlock Text="{Binding Title}" ToolTip="{Binding StateText}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                                     <ProgressBar Height="4" Margin="0,5,0,0" Maximum="100" Value="{Binding Progress, Mode=OneWay}"
                                                  IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"/>
@@ -236,18 +237,18 @@
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                         <DockPanel Margin="0,6,0,0">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding MetaText}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding MetaText}" FontSize="13" Margin="12,0,0,0" VerticalAlignment="Center"
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                             <Border DockPanel.Dock="Left" CornerRadius="4" Padding="7,2" Margin="0,0,8,0"
                                                     Background="{Binding SiteColor}" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding SourceName}" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
+                                                <TextBlock Text="{Binding SourceName}" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
                                             </Border>
                                             <!-- 状態ラベル（完了＝緑、失敗＝赤、エラー＝橙、ダウンロード中＝青、そのほか灰） -->
                                             <Border DockPanel.Dock="Left" CornerRadius="10" Padding="8,1,9,1" Margin="0,0,8,0" VerticalAlignment="Center"
                                                     BorderBrush="{Binding StateColor}" BorderThickness="1.5">
                                                 <StackPanel Orientation="Horizontal">
                                                     <Path Data="M3.5,0.5 C6.2,2.8 6.2,7.2 3.5,9.5 C0.8,7.2 0.8,2.8 3.5,0.5 Z" Fill="{Binding StateColor}" Width="7" Height="10" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                                    <TextBlock Text="{Binding StateLabel}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding StateColor}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding StateColor}" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                             </Border>
                                             <Border/>

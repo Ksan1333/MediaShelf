@@ -11,10 +11,16 @@ public sealed record PageCrumb(string Label, NavItem? Target, bool IsCurrent);
 // 検索を使えない画面では、検索欄を淡色で出す（押せない。設定だけは出さない）。パンくずは画面ごとの帯（フォルダーのアドレスバー・タグ別・設定など）がなければ、画面の名前のパンくず。
 public sealed partial class ShellViewModel
 {
-    /// <summary>検索バーを、その画面で使えない形（淡色）で出す（一覧・タグ別・作者別のほか）。
+    /// <summary>
+    /// 作品の検索欄を出すか: 一覧と、ホーム（Enter でメディア別へ移り、全部の作品から探す。<see cref="SearchEverything"/>）。
+    /// 2026-12-15: ホームでは、使えない検索欄を淡色で出しているだけだった。
+    /// </summary>
+    public bool ShowSearchBox => ShowGalleryFilterBar || IsHomePage;
+
+    /// <summary>検索バーを、その画面で使えない形（淡色）で出す（一覧・ホーム・タグ別・作者別のほか）。
     /// 新着の整理も出す（タブと操作の帯はパンくずの下。2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」）。
     /// 設定では出さない（2026-12-15 ユーザー「設定についてはかくそう」）。</summary>
-    public bool ShowPlaceholderSearch => !ShowGalleryFilterBar && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage
+    public bool ShowPlaceholderSearch => !ShowSearchBox && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage
         && !IsArtistsPage && !IsComikePage; // 作者の画面・コミケモードは自分の検索の段（ArtistsPage.PlaceParts・ComikePage.PlaceParts）
 
     /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。</summary>
@@ -43,8 +49,23 @@ public sealed partial class ShellViewModel
             SelectedNav = target;
     }
 
+    /// <summary>
+    /// ホームの検索欄で Enter: 入れた言葉のまま「メディア別」（全部の作品）を開く。一覧に残っていたお気に入り・評価の絞り込みは外す
+    /// （年齢区分は、見せないために使っていることがあるので外さない）。開いたら true。
+    /// </summary>
+    public bool SearchEverything()
+    {
+        if (!IsHomePage || string.IsNullOrWhiteSpace(SearchText))
+            return false;
+        FavoritesOnly = false;
+        ClearRatingFilters();
+        SelectedNav = _nav.First(n => n is { Label: MediaHubLabel, IsMedia: false, IsFolderBrowser: false });
+        return true;
+    }
+
     private void RaisePageLayout()
     {
+        OnPropertyChanged(nameof(ShowSearchBox));
         OnPropertyChanged(nameof(ShowPlaceholderSearch));
         OnPropertyChanged(nameof(ShowPlainCrumb));
         OnPropertyChanged(nameof(PlainCrumbs));

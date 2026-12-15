@@ -59,7 +59,7 @@
                      Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}"
                      Text="{Binding DestinationQuery, UpdateSourceTrigger=PropertyChanged, Delay=150}" KeyDown="OnDestinationSearchKey"
                      ToolTip="入れる先の中のフォルダーを名前で探します（Enter でいちばん上へ移す・Esc で消す）" />
-            <TextBlock DockPanel.Dock="Left" Margin="2,10,10,0" VerticalAlignment="Top" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="入れる先"
+            <TextBlock DockPanel.Dock="Left" Margin="2,10,10,0" VerticalAlignment="Top" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="入れる先"
                        ToolTip="押すと、作品をそのフォルダーへすぐ移します（上書きしません）。見ている作品を移すと次の作品を出します。メディアの ▾ で中のフォルダーを選べます（中にフォルダーがないフォルダーは、押すとすぐ移します）" />
             <!-- 入れる先が多くても、見ている画面を押しつぶさない（3 段まで。残りはスクロール）。探した先はいちばん上に出す -->
             <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -83,10 +83,10 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock Margin="0,4,0,8" FontSize="12" Foreground="{StaticResource MutedBrush}" Text="見つかりません（入れる先から 3 階層下までを探します）"
+                <TextBlock Margin="0,4,0,8" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="見つかりません（入れる先から 3 階層下までを探します）"
                            Visibility="{Binding ShowNoDestinationResults, Converter={StaticResource BoolToVisibility}}" />
             <WrapPanel>
-                <TextBlock VerticalAlignment="Center" Margin="0,0,0,4" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                <TextBlock VerticalAlignment="Center" Margin="0,0,0,4" FontSize="13" Foreground="{StaticResource MutedBrush}"
                            Visibility="{Binding HasNoDestinations, Converter={StaticResource BoolToVisibility}}"
                            Text="まだありません（設定の「メディア」でフォルダーを登録すると出ます）" />
                 <!-- 2026-11-24: 見ている作品の作者のフォルダー（作品のメディアの「作者^名前」。押すとすぐ移す）と「作者を登録」 -->

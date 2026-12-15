@@ -218,7 +218,7 @@ public sealed class CardLayoutTests
 
         shell.CardSize = CardSize.Small;
 
-        Assert.Equal((11d, 10d), (shell.CardTitleFontSize, shell.CardSubtitleFontSize));
+        Assert.Equal((11d, 11d), (shell.CardTitleFontSize, shell.CardSubtitleFontSize));
         Assert.Contains(nameof(ShellViewModel.CardTitleFontSize), changed);
         shell.CardSize = CardSize.Large;
         Assert.True(shell.CardTitleFontSize < 14); // 以前のタイトル（14px・2 行）より小さい

@@ -16,7 +16,7 @@
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="Padding" Value="8,3" />
                 <Setter Property="Margin" Value="10,0,0,0" />
             </Style>
@@ -160,7 +160,7 @@
                             <DockPanel>
                                 <!-- 2026-11-13 ユーザー指摘「別のmp3とかをおすと、サムネが消えちゃう」: 再生の操作が背高で、窓が低いとジャケットが押しつぶされていた。
                                      時間はこの行に、くり返し・速度・音量は送りの行の左右に寄せて、2 段ぶん低くした -->
-                                <TextBlock DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="10,0,0,0">
+                                <TextBlock DockPanel.Dock="Right" FontSize="13" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="10,0,0,0">
                                     <Run Text="{Binding TimeText, Mode=OneWay}" Foreground="{StaticResource SubtleTextBrush}" /><Run Text="  ·  " /><Run Text="{Binding ItemText, Mode=OneWay}" />
                                 </TextBlock>
                                 <views:LoadingIndicator DockPanel.Dock="Right" Margin="8,0,0,0" Diameter="12" IsActive="{Binding IsLoading, Mode=OneWay}" />
@@ -168,7 +168,7 @@
                             </DockPanel>
                             <Slider Margin="0,8,0,0" Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}" Value="{Binding SeekPosition, Mode=TwoWay}"
                                     views:SliderPress.ScrubTarget="{Binding}" ToolTip="再生位置" />
-                            <TextBlock Margin="0,2,0,0" Text="{Binding Error}" Foreground="{StaticResource DangerTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis">
+                            <TextBlock Margin="0,2,0,0" Text="{Binding Error}" Foreground="{StaticResource DangerTextBrush}" FontSize="13" TextTrimming="CharacterEllipsis">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Style.Triggers>
@@ -311,7 +311,7 @@
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" />
                             </Button>
                             <Border Background="#B0000000" CornerRadius="8" Padding="10,5" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding PreviewTitle}" FontSize="12" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding PreviewTitle}" FontSize="13" TextTrimming="CharacterEllipsis" />
                             </Border>
                         </DockPanel>
                     </Grid>
@@ -374,7 +374,7 @@
                                                 Visibility="{Binding CanMakeDefaultVariant, Converter={StaticResource BoolToVisibility}}" />
                                         <Border DockPanel.Dock="Right" Margin="10,0,0,0" Padding="7,1" CornerRadius="8" Background="{StaticResource AccentSoftBrush}" VerticalAlignment="Center"
                                                 ToolTip="「続きから再生」「最初から再生」で流す版" Visibility="{Binding IsDefaultVariant, Converter={StaticResource BoolToVisibility}}">
-                                            <TextBlock Text="既定の版" FontSize="11" Foreground="{StaticResource Accent2Brush}" />
+                                            <TextBlock Text="既定の版" FontSize="12" Foreground="{StaticResource Accent2Brush}" />
                                         </Border>
                                         <Button DockPanel.Dock="Right" Style="{StaticResource RowButton}" Content="このフォルダーを再生"
                                                 Command="{Binding DataContext.PlayFolderCommand, RelativeSource={RelativeSource AncestorType=TreeView}}" CommandParameter="{Binding}"

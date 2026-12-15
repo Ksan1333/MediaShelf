@@ -70,6 +70,9 @@ public static class Program
             }
         }
 
+        // 2026-12-15: 描画の準備を先に別のスレッドで始めておく（窓を出したら App が終わらせる）。画面の書き出しでは使わない
+        if (instance is not null)
+            Services.RenderWarmup.Start();
         try
         {
             var app = new App();
@@ -78,6 +81,7 @@ public static class Program
         }
         finally
         {
+            Services.RenderWarmup.Stop(); // 窓を出す前に終わったとき（DB の更新をやめたなど）
             instance?.Dispose(); // 閉じたらすぐ、次の起動が動けるようにする（プロセスが終わるのを待たせない）
         }
     }

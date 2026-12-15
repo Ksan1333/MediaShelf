@@ -326,6 +326,7 @@ public partial class ShellView : UserControl
             SharedCollectHost?.ReleaseCollect();
             CollectHost.Content = collect;
             SharedCollectHost = this;
+            collect.PlaceTabs(CollectTabsHost); // 2026-12-15: サイトのタブは、この窓のパンくずの段に並べる
         }
         if (shell.Group is { } group)
             group.CollectHolder = shell;
@@ -341,6 +342,7 @@ public partial class ShellView : UserControl
         if (DataContext is ShellViewModel { Group: { } group } shell && ReferenceEquals(group.CollectHolder, shell))
             group.CollectHolder = null;
         CollectHost.Content = CollectElsewhere();
+        _collect?.PlaceTabs(null);
     }
 
     /// <summary>集めるの画面をほかの窓へ移したあと、この窓のサイト・ダウンロードのタブに出すもの。</summary>

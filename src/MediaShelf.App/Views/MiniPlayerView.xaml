@@ -17,7 +17,7 @@
                 <Setter Property="Margin" Value="4,0,0,0" />
             </Style>
             <Style x:Key="TextButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
-                <Setter Property="FontSize" Value="12" />
+                <Setter Property="FontSize" Value="13" />
                 <Setter Property="Padding" Value="9,6" />
                 <Setter Property="Margin" Value="4,0,0,0" />
             </Style>
@@ -27,15 +27,16 @@
             TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}">
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="300" />
-                <ColumnDefinition Width="*" />
+                <!-- 2026-12-15: 窓が狭いときは作品名の欄も縮める（前は 300 のままで、幅 1000 では再生位置のバーがなくなっていた）。幅 1280 からは 300 -->
+                <ColumnDefinition Width="*" MinWidth="140" MaxWidth="300" />
+                <ColumnDefinition Width="1.7*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
             <!-- 作品と曲 -->
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <DockPanel VerticalAlignment="Center">
                 <!-- 作品のサムネイル（なければ音符）。年齢区分のぼかしは一覧のカードと同じ（設定によりマウスを乗せると外す） -->
-                <Grid x:Name="Art" Width="48" Height="48" Background="Transparent">
+                <Grid x:Name="Art" DockPanel.Dock="Left" Width="48" Height="48" Background="Transparent">
                     <Border CornerRadius="8" Background="{StaticResource AccentBrush}">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="18" Foreground="White"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -70,16 +71,18 @@
                         </Border.Style>
                     </Border>
                 </Grid>
-                <StackPanel Margin="10,0,0,0" VerticalAlignment="Center" Width="234">
+                <StackPanel Margin="10,0,8,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="{Binding ItemText}" FontSize="12" Foreground="{StaticResource MutedBrush}" Margin="0,0,8,0" />
-                        <TextBlock Text="{Binding ItemTitle}" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="200" />
+                    <!-- 曲名は入る分だけ出し、入りきらなければ … で切る（2026-12-15: 前は … まで切れていた） -->
+                    <DockPanel HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding ItemText}" FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,8,0" />
                         <!-- 読み込み中の印（2026-11-12） -->
-                        <views:LoadingIndicator Margin="8,0,0,0" Diameter="12" IsActive="{Binding IsLoading, Mode=OneWay}" />
-                    </StackPanel>
+                        <views:LoadingIndicator DockPanel.Dock="Right" Margin="8,0,0,0" Diameter="12" IsActive="{Binding IsLoading, Mode=OneWay}" />
+                        <TextBlock x:Name="ItemName" Text="{Binding ItemTitle}" FontSize="13" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding ItemTitle}" />
+                    </DockPanel>
                 </StackPanel>
-            </StackPanel>
+            </DockPanel>
 
             <!-- 再生の操作と位置 -->
             <DockPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
@@ -102,12 +105,12 @@
                     </Button>
                     <Button Style="{StaticResource IconButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="次の曲" />
                 </StackPanel>
-                <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" Text="{Binding TimeText}" FontSize="12" VerticalAlignment="Center"
+                <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center"
                            Foreground="{StaticResource MutedBrush}" />
                 <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
-                    <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}" Value="{Binding SeekPosition, Mode=TwoWay}"
+                    <Slider x:Name="SeekBar" Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}" Value="{Binding SeekPosition, Mode=TwoWay}"
                             views:SliderPress.ScrubTarget="{Binding}" ToolTip="再生位置" />
-                    <TextBlock Text="{Binding Error}" Foreground="{StaticResource DangerTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis">
+                    <TextBlock Text="{Binding Error}" Foreground="{StaticResource DangerTextBrush}" FontSize="13" TextTrimming="CharacterEllipsis">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>

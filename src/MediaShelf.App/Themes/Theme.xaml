@@ -944,7 +944,7 @@
                                 <TextBlock x:Name="Arrow" Grid.Column="2" FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="10"
                                            Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Visibility="Collapsed" />
                                 <!-- ショートカット（F2 / Delete 等） -->
-                                <TextBlock Grid.Column="2" Margin="28,0,2,0" FontSize="12" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="2" Margin="28,0,2,0" FontSize="13" VerticalAlignment="Center"
                                            Foreground="{StaticResource MutedBrush}" Text="{TemplateBinding InputGestureText}" />
                             </Grid>
                         </Border>

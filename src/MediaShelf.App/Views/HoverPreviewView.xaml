@@ -82,7 +82,7 @@
             <DockPanel Margin="0,6,0,0" Visibility="{Binding CanTurnPages, Converter={StaticResource BoolToVisibility}}">
                 <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Command="{Binding Viewer.LeftCommand}" Content="&#xE76B;" ToolTip="左のページ" />
                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Command="{Binding Viewer.RightCommand}" Content="&#xE76C;" ToolTip="右のページ" />
-                <TextBlock Text="{Binding Viewer.PageText}" FontSize="12" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Viewer.PageText}" FontSize="13" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </DockPanel>
 
             <!-- 動画: 再生 / 一時停止と小さいシークバー -->
@@ -99,7 +99,7 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" Text="{Binding Player.TimeText}" FontSize="11" VerticalAlignment="Center"
+                <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" Text="{Binding Player.TimeText}" FontSize="12" VerticalAlignment="Center"
                            Foreground="{StaticResource MutedBrush}" />
                 <Slider Style="{StaticResource PlayerSlider}" Margin="8,0,0,0" VerticalAlignment="Center" Focusable="False" Minimum="0"
                         Maximum="{Binding Player.SeekMaximum, FallbackValue=1}" Value="{Binding Player.SeekPosition, Mode=TwoWay, FallbackValue=0}"
@@ -107,7 +107,7 @@
             </DockPanel>
 
             <TextBlock Margin="2,6,2,0" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-            <TextBlock Margin="2,1,2,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
+            <TextBlock Margin="2,1,2,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
                 <Run Text="{Binding Detail, Mode=OneWay}" />
                 <Run Text="{Binding Error, Mode=OneWay}" Foreground="{StaticResource DangerTextBrush}" />
                 <Run Text="{Binding Player.Error, Mode=OneWay}" Foreground="{StaticResource DangerTextBrush}" />

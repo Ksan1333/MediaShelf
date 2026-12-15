@@ -154,6 +154,7 @@ public partial class App : Application
 
         Views.TabWindows.BindBeforeShow(MainWindow); // 2026-11-25: 隠れている画面まで最初に並べない（TabWindows.BindBeforeShow）
         MainWindow.Show();
+        RenderWarmup.Stop(); // 2026-12-15: 先に始めておいた描画の準備（Program）は、ここで役目が終わる
         // 2026-11-30: スマホから見るサーバーを「Windows の起動時に起動」にしていて、動いていなければ（更新のあと・トレイから終了したあと）裏で起こす
         _ = Task.Run(Remote.ServerControl.StartIfEnabled);
         // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）。

@@ -128,7 +128,6 @@ public sealed class UrlPage : UserControl
         folderButton.Click += (_, _) => PickFolder();
         var open = ToolButton(SymbolRegular.FolderOpen24, "保存先を開く", OpenFolder);
 
-        var bar = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
         var left = new StackPanel { Orientation = Orientation.Horizontal };
         left.Children.Add(returnButton);
         left.Children.Add(back);
@@ -142,10 +141,13 @@ public sealed class UrlPage : UserControl
         right.Children.Add(folderButton);
         right.Children.Add(open);
         DockPanel.SetDock(left, Dock.Left);
-        DockPanel.SetDock(right, Dock.Right);
-        bar.Children.Add(left);
+        var go = new DockPanel();
+        go.Children.Add(left);
+        go.Children.Add(address);
+        // 入りきらない幅では、右のボタンを下の段に回す（2026-12-15: 窓を狭くすると URL の欄が消えていた）
+        var bar = new Views.EndsPanel { Margin = new Thickness(0, 0, 0, 8), FirstMinWidth = 380 };
+        bar.Children.Add(go);
         bar.Children.Add(right);
-        bar.Children.Add(address);
 
         var root = new DockPanel { Margin = new Thickness(4, 4, 4, 0) };
         DockPanel.SetDock(bar, Dock.Top);

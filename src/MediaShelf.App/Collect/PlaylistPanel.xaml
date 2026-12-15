@@ -98,7 +98,7 @@
                                                 <Image Source="{Binding Thumbnail, TargetNullValue={x:Null}}" Stretch="UniformToFill"/>
                                                 <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="3" Padding="5,1" CornerRadius="3"
                                                         Background="#CC000000" Visibility="{Binding HasCount, Converter={StaticResource Bool}}">
-                                                    <TextBlock Text="{Binding CountText}" Foreground="White" FontSize="10" FontWeight="SemiBold"/>
+                                                    <TextBlock Text="{Binding CountText}" Foreground="White" FontSize="12" FontWeight="SemiBold"/>
                                                 </Border>
                                             </Grid>
                                         </Border>
@@ -113,15 +113,15 @@
                                         </StackPanel>
                                         <StackPanel Margin="10,0,4,0">
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                            <TextBlock Text="{Binding SubText}" Style="{StaticResource Secondary}" FontSize="12" Margin="0,2,0,0"/>
+                                            <TextBlock Text="{Binding SubText}" Style="{StaticResource Secondary}" FontSize="13" Margin="0,2,0,0"/>
                                             <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
                                                 <ui:ProgressRing IsIndeterminate="True" Width="12" Height="12" Margin="0,0,5,0"
                                                                  Visibility="{Binding IsBusy, Converter={StaticResource Bool}}"/>
-                                                <TextBlock Text="{Binding StatusText}" Style="{StaticResource Secondary}" FontSize="12"/>
+                                                <TextBlock Text="{Binding StatusText}" Style="{StaticResource Secondary}" FontSize="13"/>
                                             </StackPanel>
                                         </StackPanel>
                                     </DockPanel>
-                                    <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource SystemFillColorCriticalBrush}" FontSize="12"
+                                    <TextBlock Text="{Binding ErrorText}" Foreground="{DynamicResource SystemFillColorCriticalBrush}" FontSize="13"
                                                TextWrapping="Wrap" Margin="0,6,0,0" Visibility="{Binding HasError, Converter={StaticResource Bool}}"/>
                                     <ui:Button Content="{Binding SaveText}" Icon="{ui:SymbolIcon ArrowDownload16}" Margin="0,8,0,0"
                                                HorizontalAlignment="Stretch" Click="OnSaveList"
@@ -145,7 +145,7 @@
                            ToolTip="archive.txt にない動画の一覧に戻る"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="VideoHeader" Text="archive.txt にない動画" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="VideoSummary" Style="{StaticResource Secondary}" FontSize="12" Margin="0,2,0,0"/>
+                    <TextBlock x:Name="VideoSummary" Style="{StaticResource Secondary}" FontSize="13" Margin="0,2,0,0"/>
                 </StackPanel>
             </DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
@@ -204,7 +204,7 @@
                                                     <Image Source="{Binding ThumbUrl}" Stretch="UniformToFill"/>
                                                     <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Padding="6,2" CornerRadius="4"
                                                             Background="{Binding BadgeColor}" Visibility="{Binding HasBadge, Converter={StaticResource Bool}}">
-                                                        <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="12" FontWeight="SemiBold"/>
                                                     </Border>
                                                     <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Orientation="Horizontal">
                                                     <Button Width="32" Height="32" Margin="0,0,4,0" Cursor="Hand" ToolTip="確認済みにする（保存しない。一覧から外します。あとで戻せます）"
@@ -278,7 +278,7 @@
                                             </Border>
                                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                                        MaxHeight="40" Margin="2,6,2,0" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                            <TextBlock Text="{Binding ListsText}" Style="{StaticResource Secondary}" FontSize="12" Margin="2,2,2,0"/>
+                                            <TextBlock Text="{Binding ListsText}" Style="{StaticResource Secondary}" FontSize="13" Margin="2,2,2,0"/>
                                         </StackPanel>
                                     </Button>
                                 </DataTemplate>
@@ -299,7 +299,7 @@
                                 <DataTemplate>
                                     <Border CornerRadius="4" Padding="6,1" Margin="2" HorizontalAlignment="Left" VerticalAlignment="Center"
                                             Background="{Binding BadgeColor}" Visibility="{Binding HasBadge, Converter={StaticResource Bool}}">
-                                        <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="11" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="12" FontWeight="SemiBold"/>
                                     </Border>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>

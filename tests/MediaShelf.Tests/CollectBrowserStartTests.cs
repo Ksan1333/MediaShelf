@@ -183,6 +183,65 @@ public sealed class CollectBrowserStartTests : IDisposable
                 .Where(p => p.Value.Visibility == Visibility.Visible).Select(p => p.Key)];
     }
 
+    /// <summary>
+    /// サイトのタブは、画面の名前のパンくずの段へ入れる（2026-12-15: 上に 4 段・約 200px あったので 1 段減らした）。
+    /// 集めるの画面をほかの窓へ移したら、移った先の段に付いていく。
+    /// </summary>
+    [Fact]
+    public void SiteTabs_FollowTheWindowThatShowsThem() => UiThread.Run(async () =>
+    {
+        var collect = Open(shown: false);
+        try
+        {
+            static bool HasTabs(ContentControl host) => host.Content is ScrollViewer { Content: StackPanel { Children.Count: > 5 } };
+            var (first, second) = (new ContentControl(), new ContentControl());
+            Assert.Single(((Grid)collect.View.Content).Children.OfType<ScrollViewer>()); // 置き場所を渡すまでは、画面のいちばん上
+
+            collect.View.PlaceTabs(first);
+            Assert.True(HasTabs(first));
+            Assert.Empty(((Grid)collect.View.Content).Children.OfType<ScrollViewer>());
+
+            collect.View.PlaceTabs(second);
+            Assert.Null(first.Content);
+            Assert.True(HasTabs(second));
+
+            collect.View.PlaceTabs(null);
+            Assert.Null(second.Content);
+            Assert.Single(((Grid)collect.View.Content).Children.OfType<ScrollViewer>());
+        }
+        finally
+        {
+            await CloseAsync(collect);
+        }
+    });
+
+    /// <summary>ダウンロードの画面は、最大化しても横に伸びきらない（2026-12-15。1120 まで・中央）。ふつうの幅では、前と同じくいっぱいに使う。</summary>
+    [Fact]
+    public void Downloads_StayReadableWhenMaximized() => UiThread.Run(async () =>
+    {
+        var collect = Open(shown: false);
+        try
+        {
+            collect.View.Show("ダウンロード");
+            var page = ((Dictionary<string, FrameworkElement>)typeof(CollectView).GetField("created", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(collect.View)!)
+                ["ダウンロード"];
+            ((Panel)page.Parent).Children.Remove(page);
+            var window = new Grid { Children = { page } };
+            var body = (FrameworkElement)page.FindName("Body");
+
+            UiThread.Layout(window, 2290, 1200);
+            Assert.Equal(1120, body.ActualWidth);
+            Assert.Equal((2290 - 1120) / 2, body.TranslatePoint(new Point(), page).X, 0.6);
+
+            UiThread.Layout(window, 994, 700);
+            Assert.Equal(994 - 2 * 16, body.ActualWidth); // 左右の余白 16 のほかは、いっぱいに
+        }
+        finally
+        {
+            await CloseAsync(collect);
+        }
+    });
+
     private Collect Open(bool shown)
     {
         var data = _temp.Combine("data");

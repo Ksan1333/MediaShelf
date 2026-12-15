@@ -112,7 +112,7 @@ static class ArtistMergeDialog
             panel.Children.Add(new TextBlock
             {
                 Text = isInto ? "まとめる先（残る）" : "まとめる側（なくなる）",
-                FontSize = 12,
+                FontSize = 13,
                 Margin = new Thickness(0, 0, 0, 4),
             }.WithBrush(isInto ? "Accent2Brush" : "MutedBrush"));
             panel.Children.Add(new TextBlock
