@@ -1766,7 +1766,7 @@
                         </Border>
                     </Popup>
                     <TextBox x:Name="TagSearchBox" Style="{StaticResource BarSearch}" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Tag="タグ・別名で検索（Ctrl+F）" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
-                    <TextBox Style="{StaticResource BarSearch}" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Tag="作者の名前で検索" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
+                    <TextBox x:Name="AuthorSearchBox" Style="{StaticResource BarSearch}" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Tag="作者の名前で検索（Ctrl+F）" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                     <TextBox Style="{StaticResource BarSearch}" Visibility="{Binding ShowPlaceholderSearch, Converter={StaticResource BoolToVisibility}}" Tag="検索" IsEnabled="False" ToolTip="この画面では使えません" />
                 </Grid>
             </DockPanel>
@@ -3021,7 +3021,7 @@
                     </DockPanel>
                 </Border>
                 <!-- カード表示（行単位で仮想化） -->
-                <ItemsControl x:Name="CardList" ItemsSource="{Binding Rows}"
+                <ItemsControl x:Name="CardList" ItemsSource="{Binding Rows}" Focusable="False"
                               Visibility="{Binding ShowCardList, Converter={StaticResource BoolToVisibility}}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                               VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
@@ -3044,7 +3044,7 @@
                 </ItemsControl>
 
                 <!-- 段組み（2026-12-15 ユーザー希望「こんな感じで画像や動画のサイズに合わせて並べるような機能も欲しい」）: 絵の縦横比のまま詰めて並べる。名前はツールチップ -->
-                <ItemsControl x:Name="MasonryList" ItemsSource="{Binding MasonryItems}"
+                <ItemsControl x:Name="MasonryList" ItemsSource="{Binding MasonryItems}" Focusable="False"
                               Visibility="{Binding ShowMasonryList, Converter={StaticResource BoolToVisibility}}"
                               SizeChanged="OnCardListSizeChanged"
                               PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease"

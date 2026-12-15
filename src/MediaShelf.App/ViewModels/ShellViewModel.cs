@@ -1016,6 +1016,7 @@ public sealed partial class ShellViewModel : ObservableObject
             ClearSelectionFlags(newValue);
         }
         if (newValue is not null) newValue.IsSelected = true;
+        SelectionEnd = newValue;
         SelectedWork = newValue as WorkRow;
         OnSelectionChanged();
         EnsureShown(newValue);

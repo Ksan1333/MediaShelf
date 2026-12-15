@@ -158,7 +158,7 @@
                        ToolTip="作者を登録する（名前・アカウントの URL）" AutomationProperties.Name="作者を登録"/>
         <WrapPanel>
             <TextBox x:Name="SearchBox" Width="200" VerticalAlignment="Center" Style="{DynamicResource SearchBox}" Tag="名前・アカウント・タグ"
-                     TextChanged="OnSearchChanged"/>
+                     ToolTip="作者を、名前・アカウント・タグで探します（Ctrl+F）" TextChanged="OnSearchChanged"/>
             <!-- 2026-11-13 ユーザー希望「プルダウンメニューももっといい感じにしてください。作者別は名前順、年齢区分、全てのタグ、全ての作者で並べてください」:
                  ほかの画面の「年齢区分」と同じ丸いボタンにし、押すと暗いメニューで選ぶ（選んだものに印）。選んだ値は下の隠した ComboBox が持つ（OnPillClick） -->
             <Button x:Name="OrderPill" Style="{StaticResource FilterButton}" Margin="10,0,0,0" Click="OnPillClick" ToolTip="一覧の並べ方">

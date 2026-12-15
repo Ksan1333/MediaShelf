@@ -319,6 +319,22 @@ public sealed class ArtistsTests : IDisposable
         return 0;
     });
 
+    /// <summary>2026-12-15: 作者別でも、Ctrl+F でその画面の検索欄へ移る。</summary>
+    [Fact]
+    public void CtrlF_GoesToTheSearchBoxOfThePage() => StaRunner.Run(() =>
+    {
+        var shell = Shell(owned: true);
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        Assert.True(shell.IsArtistsPage);
+        var page = (MediaShelf.App.Collect.ArtistsPage)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
+        Assert.Same(page.SearchBox, view.SearchBoxOf(shell));
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "タグ別");
+        Assert.Same(view.FindName("TagSearchBox"), view.SearchBoxOf(shell));
+        shell.SelectedNav = shell.NavItems.First(n => n.IsSettings);
+        Assert.Null(view.SearchBoxOf(shell));
+        return 0;
+    });
+
     /// <summary>
     /// 2026-11-20 フリーズ対策 #2: 作者のカードを作り直したとき・画面に出たときの読み直しは、集めるの作者とタグ（collect.db）を裏で読み、
     /// 手元の作者の索引を裏で作っていればできるのを待ってから一覧を作る（そのあいだ画面のスレッドは待たない）。

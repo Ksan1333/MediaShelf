@@ -463,8 +463,9 @@ public partial class ShellView : UserControl
     /// <summary>
     /// エクスプローラーと同じキー操作（文字入力中は除く）。
     /// F2: 名前の変更 / Delete: ごみ箱へ（複数選択中はまとめて） / フォルダー画面では Alt+← 戻る・Alt+→ 進む・Alt+↑ と Backspace 上へ。
+    /// カード表示・段組みでは、矢印などで選び、Enter で開く（ShellView.GalleryKeys.cs）。
     /// </summary>
-    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    internal void OnPreviewKeyDown(object sender, KeyEventArgs e)
     {
         if (DataContext is not ShellViewModel shell)
             return;
@@ -537,8 +538,8 @@ public partial class ShellView : UserControl
             return;
         }
         var typing = Keyboard.FocusedElement is TextBoxBase;
-        // v0.60.0: Ctrl+F で一覧の検索欄へ（タグの画面ではタグの検索欄）
-        if (key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && (shell.ShowGalleryFilterBar ? GallerySearchBox : shell.IsTagsPage ? TagSearchBox : null) is { } box)
+        // v0.60.0: Ctrl+F で、その画面の検索欄へ
+        if (key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && SearchBoxOf(shell) is { } box)
         {
             box.Focus();
             box.SelectAll();
@@ -600,6 +601,8 @@ public partial class ShellView : UserControl
             e.Handled = true;
             return;
         }
+        if (command is null)
+            e.Handled = OnGalleryKey(shell, key, Keyboard.Modifiers, e.IsRepeat); // 2026-12-15: 矢印・Enter でカードを選ぶ・開く
         if (command is null || !command.CanExecute(null))
             return;
         e.Handled = true;

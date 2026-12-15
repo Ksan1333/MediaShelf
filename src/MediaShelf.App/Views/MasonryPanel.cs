@@ -2,6 +2,7 @@ using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using MediaShelf.App.ViewModels;
@@ -147,6 +148,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
         }
         Place();
         _dirty = false;
+        _line = (-1, 0);
 
         // 一覧が入れ替わった（削除・読み直し）ときは、見えていたもののうち、まだあるものを目印にする
         foreach (var (item, delta) in seen)
@@ -220,6 +222,138 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     /// <summary>項目の置き場所（一覧の上端から）。</summary>
     public Rect PlaceOf(int index) => new(_column[index] * (ColumnWidth + ShellViewModel.MasonryGap), _top[index],
         _items[index] is GalleryRow ? _viewport.Width : ColumnWidth, _height[index]);
+
+    // ---- キー操作（2026-12-15） ----
+
+    /// <summary>
+    /// 矢印・Home / End・PageUp / PageDown を押したときに選ぶ項目の番号（動けなければ index のまま、項目がなければ -1）。
+    /// ↑↓ は同じ列の上下、←→ は隣の列の同じ高さの絵（端の列では、次・前の段へ続く）。見出しは飛ばす。
+    /// </summary>
+    public int Neighbor(int index, Key key)
+    {
+        EnsureLayout();
+        if (key == Key.Home)
+            return Next(-1, 1, _ => true);
+        if (key == Key.End)
+            return Next(_items.Count, -1, _ => true);
+        if (index < 0 || index >= _items.Count || _items[index] is GalleryRow)
+            return Next(FirstNear(_offset) - 1, 1, i => _top[i] + _height[i] / 2 > _offset) is >= 0 and var shown ? shown : Next(-1, 1, _ => true);
+        var found = key switch
+        {
+            Key.Down => Vertical(index, 1),
+            Key.Up => Vertical(index, -1),
+            Key.Right => Beside(index, 1),
+            Key.Left => Beside(index, -1),
+            Key.PageDown => Closest(index, Middle(index) + _viewport.Height),
+            Key.PageUp => Closest(index, Middle(index) - _viewport.Height),
+            _ => -1,
+        };
+        return found < 0 ? index : found;
+    }
+
+    private double Middle(int index) => _top[index] + _height[index] / 2;
+
+    /// <summary>from の次（前）の、見出しでなくて条件に合う項目。なければ -1。</summary>
+    private int Next(int from, int by, Func<int, bool> match)
+    {
+        for (var i = from + by; i >= 0 && i < _items.Count; i += by)
+            if (_items[i] is not GalleryRow && match(i))
+                return i;
+        return -1;
+    }
+
+    /// <summary>同じ列のすぐ上・下。見出しを越えるときは、次（前）のグループのいちばん近い列。</summary>
+    private int Vertical(int index, int by)
+    {
+        var (best, crossed) = (-1, false);
+        for (var i = index + by; i >= 0 && i < _items.Count; i += by)
+        {
+            if (_items[i] is GalleryRow)
+            {
+                if (best >= 0)
+                    break;
+                crossed = true;
+                continue;
+            }
+            if (!crossed && _column[i] == _column[index])
+                return i;
+            // 見出しの向こう: 近い列から。同じ列なら、こちらに近いほう（先に見つかったほう）
+            if (crossed && (best < 0 || Math.Abs(_column[i] - _column[index]) < Math.Abs(_column[best] - _column[index])))
+                best = i;
+        }
+        return best;
+    }
+
+    /// <summary>←→ を続けている間の横の線（最後に選んだ項目と、線の高さ）。</summary>
+    private (int Index, double Y) _line = (-1, 0);
+
+    /// <summary>
+    /// ←→ の隣: 横に 1 本の線を引いて、隣の列の、その線にかかる（なければいちばん近い）絵。続けて押しても線は動かさないので、高さがばらばらでもずれていかない。
+    /// 端の列では、左端の列の 1 つ下（上）の絵に線を引き直して続ける。グループの終わりでは次（前）のグループへ。
+    /// </summary>
+    private int Beside(int index, int by)
+    {
+        var y = _line.Index == index ? _line.Y : Middle(index);
+        var (first, last) = (index, index);
+        while (first > 0 && _items[first - 1] is not GalleryRow)
+            first--;
+        while (last + 1 < _items.Count && _items[last + 1] is not GalleryRow)
+            last++;
+        var right = 0;
+        for (var i = first; i <= last; i++)
+            right = Math.Max(right, _column[i]);
+        var column = _column[index] + by;
+        int found;
+        if (column >= 0 && column <= right)
+        {
+            found = AtLine(first, last, column, y);
+        }
+        else
+        {
+            var next = AtLine(first, last, 0, y) + by;
+            while (next >= first && next <= last && _column[next] != 0)
+                next += by;
+            if (next < first || next > last)
+                found = next = Next(by > 0 ? last : first, by, _ => true);
+            else
+                found = by > 0 ? next : AtLine(first, last, right, Middle(next));
+            if (found < 0)
+                return -1;
+            y = Middle(next);
+        }
+        _line = (found, y);
+        return found;
+    }
+
+    /// <summary>その列の中で、高さ y にかかる（なければいちばん近い）項目。</summary>
+    private int AtLine(int first, int last, int column, double y)
+    {
+        var (best, distance) = (first, double.MaxValue);
+        for (var i = first; i <= last; i++)
+        {
+            if (_column[i] != column)
+                continue;
+            var away = Math.Max(0, Math.Max(_top[i] - y, y - _top[i] - _height[i]));
+            if (away < distance)
+                (best, distance) = (i, away);
+        }
+        return best;
+    }
+
+    /// <summary>y にいちばん近い項目（今の項目より y の側だけ。列はできるだけ同じ）。</summary>
+    private int Closest(int index, double y)
+    {
+        var (best, distance, middle) = (-1, double.MaxValue, Middle(index));
+        for (var i = 0; i < _items.Count; i++)
+        {
+            if (_items[i] is GalleryRow || i == index || (y > middle ? Middle(i) <= middle : Middle(i) >= middle))
+                continue;
+            var away = Math.Abs(Middle(i) - y) + Math.Abs(_column[i] - _column[index]) * ColumnWidth;
+            if (away < distance)
+                (best, distance) = (i, away);
+        }
+        return best;
+    }
 
     // ---- 画面の近くだけを作る ----
 

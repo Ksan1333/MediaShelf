@@ -9,6 +9,12 @@ public sealed partial class ShellViewModel
     /// <summary>SelectedItem を変えても、ほかの項目の選択を外さないとき true。</summary>
     private bool _extendingSelection;
 
+    /// <summary>
+    /// 最後に選んだ（範囲の動かしている側の）項目（2026-12-15）。キーの矢印はここから動かす。
+    /// ふだんは SelectedItem と同じで、Shift で範囲を選んでいる間だけ違う（SelectedItem は起点のまま）。
+    /// </summary>
+    public GalleryItem? SelectionEnd { get; private set; }
+
     /// <summary>選択中の作品（表示順）。</summary>
     public IReadOnlyList<WorkRow> SelectedWorks => Items.OfType<WorkRow>().Where(w => w.IsSelected).ToList();
 
@@ -127,6 +133,7 @@ public sealed partial class ShellViewModel
         {
             SetAnchor(item);
         }
+        SelectionEnd = item;
         OnSelectionChanged();
     }
 
@@ -147,6 +154,7 @@ public sealed partial class ShellViewModel
         ClearSelectionFlags();
         for (var i = Math.Min(from, to); i <= Math.Max(from, to); i++)
             items[i].IsSelected = true;
+        SelectionEnd = item;
         OnSelectionChanged();
     }
 
