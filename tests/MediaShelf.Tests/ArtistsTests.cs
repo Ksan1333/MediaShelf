@@ -389,11 +389,12 @@ public sealed class ArtistsTests : IDisposable
         // 2026-11-13: ほかの画面とそろえた（左の欄は x=264〜524・y=150 から。アカウントは札にして「全部保存」はメニューへ）
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が下がった（右上の「作者を登録」は検索バーの段の右端）
         // 2026-11-27 ユーザー希望「作者一覧をサイドバーに移してしまうとか」: 作者の一覧はサイドバーの下の段、検索の段は検索バーの場所へ移し、詳細は左へ 292・上へ 48 ずれた
-        Assert.Contains(Area(g, 18, 655, 200, 55), IsAccent); // 選んだ作者の青い枠（サイドバーの一覧の 1 行目）
-        Assert.Contains(Area(g, 372, 312, 110, 27), IsAccent); // 「確認済みにする」（未確認の作者）
-        Assert.Contains(Area(g, 1300, 107, 100, 27), IsAccent); // 右上の「作者を登録」
+        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
+        Assert.Contains(Area(g, 9, 599, 214, 50), IsAccent); // 選んだ作者の青い枠（サイドバーの一覧の 1 行目）
+        Assert.Contains(Area(g, 357, 243, 126, 28), IsAccent); // 「確認済みにする」（未確認の作者）
+        Assert.Contains(Area(g, 1314, 91, 103, 29), IsAccent); // 右上の「作者を登録」
         var h = StaRunner.Run(() => Pixels(folderOnly));
-        Assert.Contains(Area(h, 369, 247, 110, 50), IsAccent); // 「作者に登録」
+        Assert.Contains(Area(h, 354, 178, 110, 50), IsAccent); // 「作者に登録」
     }
 
     private static IEnumerable<uint> Area(uint[] pixels, int x, int y, int width, int height) =>

@@ -56,8 +56,9 @@ public sealed class PocketLookTests : IDisposable
     {
         var colors = ThemeColors();
         Assert.Equal(Color.FromRgb(0x00, 0x00, 0x00), colors["BgBrush"]);
-        Assert.Equal(Color.FromRgb(0x1C, 0x1C, 0x1E), colors["SurfaceBrush"]);
-        Assert.Equal(Color.FromRgb(0x2C, 0x2C, 0x2E), colors["Surface2Brush"]);
+        // 2026-12-15: 本体を少し明るい面（PanelBrush）にしたので、その上の面は Pocket より 1 段明るい
+        Assert.Equal(Color.FromRgb(0x2A, 0x2A, 0x2D), colors["SurfaceBrush"]);
+        Assert.Equal(Color.FromRgb(0x34, 0x34, 0x38), colors["Surface2Brush"]);
         Assert.Equal(Color.FromRgb(0x0A, 0x84, 0xFF), colors["AccentBrush"]);
         Assert.Equal(Color.FromRgb(0xFF, 0x45, 0x3A), colors["DangerBrush"]);
     }
@@ -70,7 +71,7 @@ public sealed class PocketLookTests : IDisposable
     public void Text_IsReadableOnEverySurface(string text, double minimum)
     {
         var colors = ThemeColors();
-        foreach (var surface in new[] { "BgBrush", "TopBarBrush", "SurfaceBrush", "Surface2Brush" })
+        foreach (var surface in new[] { "BgBrush", "ChromeBrush", "PanelBrush", "SurfaceBrush", "Surface2Brush" })
         {
             var ratio = Contrast(colors[text], colors[surface]);
             Assert.True(ratio >= minimum, $"{text} on {surface}: {ratio:F2}");
@@ -122,13 +123,13 @@ public sealed class PocketLookTests : IDisposable
         Assert.Equal(NavTiles.ColorOfMedia(Media("c", "CG", "🎨", null)), NavTiles.ColorOfMedia(Media("c", "絵", "🎨", null)));
     }
 
-    /// <summary>左の一覧に色の札が描かれる（ホーム=青の札は y=84〜110、フォルダー=橙の札は y=122〜148。x=22〜48）。</summary>
+    /// <summary>左の一覧に色のついた線のアイコンが描かれる（ホーム=青、フォルダー=橙。2026-12-15 に札の地をなくした）。</summary>
     [Fact]
     public void Sidebar_DrawsColoredTiles()
     {
         var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "side.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別" });
         bool Any(int top, int bottom, Func<int, int, int, bool> match) =>
-            Enumerable.Range(top, bottom - top).Any(y => Enumerable.Range(28, 30).Any(x =>
+            Enumerable.Range(top, bottom - top).Any(y => Enumerable.Range(22, 22).Any(x =>
             {
                 var p = pixels[y * 1280 + x];
                 return match((int)(p >> 16 & 255), (int)(p >> 8 & 255), (int)(p & 255));
@@ -136,8 +137,9 @@ public sealed class PocketLookTests : IDisposable
         // 2026-11-12: タブの帯を窓の上に移し、左の一覧はその下のカードにしたので 46px 下・8px 右
         // 2026-11-24: サイドバーの見出しカード（MediaShelf）をタブの帯の左端へ移したので 50px 上
         // 2026-11-27: サイドバーのいちばん上に ≡ とアプリの名前を置いたので 42px 下
-        Assert.True(Any(107, 134, (r, g, b) => r < 40 && g is > 110 and < 170 && b > 230), "ホームの札が青でない");
-        Assert.True(Any(174, 200, (r, g, b) => r > 240 && g is > 140 and < 190 && b < 80), "フォルダーの札が橙でない");
+        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
+        Assert.True(Any(54, 70, (r, g, b) => r < 40 && g is > 110 and < 170 && b > 230), "ホームのアイコンが青でない");
+        Assert.True(Any(120, 140, (r, g, b) => r > 240 && g is > 140 and < 190 && b < 80), "フォルダーのアイコンが橙でない");
     }
 
     /// <summary>選んだカードには右上に強調色の丸と太い枠が出る（前は 1px の枠だけ）。3 件選ぶと、選んだカードだけ強調色が増える。</summary>
@@ -145,10 +147,10 @@ public sealed class PocketLookTests : IDisposable
     public void SelectedCard_ShowsAMarkAndAThickFrame()
     {
         var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "multi.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別", Multi = true });
-        int Accent(int left, int right) => Enumerable.Range(155, 95).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == 0x0A84FF));
+        int Accent(int left, int right) => Enumerable.Range(92, 95).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == 0x0A84FF));
         // 2026-11-20: エクスプローラーと同じ並び（フォルダーの作品が先・ファイル名の順）で、選んだ「架空のまんが 第2巻」は 5 枚目、4 枚目（第1巻）は選んでいない
-        Assert.True(Accent(835, 963) > 400, $"選んだカード: {Accent(835, 963)}");
-        Assert.Equal(0, Accent(693, 821));
+        Assert.True(Accent(832, 962) > 400, $"選んだカード: {Accent(832, 962)}");
+        Assert.Equal(0, Accent(686, 816));
     }
 
     /// <summary>
@@ -160,11 +162,11 @@ public sealed class PocketLookTests : IDisposable
         static bool Yellow(uint p) => (p >> 16 & 255) > 180 && (p >> 8 & 255) > 150 && (p & 255) < 110;
         var all = Render(new SnapshotOptions(Path.Combine(_tempDir, "all.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別" });
         var review = Render(new SnapshotOptions(Path.Combine(_tempDir, "review.png"), 1280, 800, 1.0, Demo: true) { Page = "要確認" });
-        // カードの文字の欄（すべて: y=255〜300、要確認: y=290〜355）
-        int Count(uint[] pixels, int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(264, 980).Count(x => Yellow(pixels[y * 1280 + x])));
-        Assert.Equal(0, Count(all, 255, 300));
+        // カードの文字の欄（すべて: y=195〜240、要確認: y=285〜325。2026-12-15 に上へ詰めた）
+        int Count(uint[] pixels, int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(248, 1000).Count(x => Yellow(pixels[y * 1280 + x])));
+        Assert.Equal(0, Count(all, 195, 240));
         // 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 新着の整理には淡色の検索バーを出さなくなり、帯は 46 上がった
-        Assert.True(Count(review, 270, 360) > 50, "要確認の画面に理由が描かれていない");
+        Assert.True(Count(review, 285, 325) > 50, "要確認の画面に理由が描かれていない");
     }
 
     /// <summary>「ごみ箱へ」と同じ絵の「ごみ箱を開く」を帯に並べない（一覧の右クリックへ移した）。</summary>
@@ -176,12 +178,12 @@ public sealed class PocketLookTests : IDisposable
         Assert.DoesNotContain("AutomationProperties.Name=\"ごみ箱を開く\"", shell);
     }
 
-    /// <summary>狭いウィンドウ（960 幅）でも検索と絞り込みが 1 行に収まり、カードの始まりが広いときと同じ（y=155）。</summary>
+    /// <summary>狭いウィンドウ（960 幅）でもパンくずと操作のアイコンが 1 行に収まり、カードの始まりが広いときと同じ（y=92）。</summary>
     [Fact]
     public void FilterRow_StaysOnOneLine_InANarrowWindow()
     {
         var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "narrow.png"), 960, 600, 1.0, Demo: true) { Page = "メディア別" });
-        Assert.NotEqual(0u, pixels[175 * 960 + 300] & 0xFFFFFF);
+        Assert.NotEqual(0x202022u, pixels[110 * 960 + 300] & 0xFFFFFF);
     }
 
     private static uint[] Render(SnapshotOptions options)

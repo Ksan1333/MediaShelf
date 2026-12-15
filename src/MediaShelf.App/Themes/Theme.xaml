@@ -3,21 +3,23 @@
                     xmlns:views="clr-namespace:MediaShelf.App.Views">
     <!-- v1.7.0（2026-11-09 ユーザー希望「UI を Pocket 版に寄せて」）: 色の値は MediaShelf Pocket のダークと同じ（app/src/main/res/values/colors.xml）。色はここだけで定義する -->
     <Color x:Key="BgColor">#FF000000</Color>
-    <Color x:Key="SurfaceColor">#FF1C1C1E</Color>
-    <Color x:Key="Surface2Color">#FF2C2C2E</Color>
-    <Color x:Key="Surface3Color">#FF3A3A3C</Color>
+    <!-- 2026-12-15: 本体を少し明るい面にしたので、その上の面の色も 1 段ずつ明るくした（前は 1C1C1E・2C2C2E・3A3A3C） -->
+    <Color x:Key="SurfaceColor">#FF2A2A2D</Color>
+    <Color x:Key="Surface2Color">#FF343438</Color>
+    <Color x:Key="Surface3Color">#FF434349</Color>
     <Color x:Key="BorderColor">#2EFFFFFF</Color>
     <Color x:Key="TextColor">#FFFFFFFF</Color>
-    <Color x:Key="MutedColor">#FF8E8E93</Color>
+    <Color x:Key="MutedColor">#FF9E9EA4</Color>
     <Color x:Key="AccentColor">#FF0A84FF</Color>
     <Color x:Key="Accent2Color">#FF64B5FF</Color>
     <Color x:Key="AccentSoftColor">#FF18334E</Color>
 
     <SolidColorBrush x:Key="BgBrush" Color="{StaticResource BgColor}" />
-    <!-- タブの帯・状態欄（Pocket の上部バーの色） -->
-    <SolidColorBrush x:Key="TopBarBrush" Color="#FF0A0A0B" />
-    <!-- 窓のいちばん上の画面のタブの帯（2026-11-12。Chrome と同じく、今のタブだけ下の画面と同じ黒にしてつなげる） -->
-    <SolidColorBrush x:Key="TabStripBrush" Color="#FF1C1C1E" />
+    <!-- 窓の地（最上段とサイドバー）と、その上の本体の面（2026-12-15） -->
+    <SolidColorBrush x:Key="ChromeBrush" Color="#FF18181A" />
+    <SolidColorBrush x:Key="PanelBrush" Color="#FF202022" />
+    <!-- ドライブの使用量の棒 -->
+    <SolidColorBrush x:Key="UsageBrush" Color="#FFFF8A3D" />
     <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
     <SolidColorBrush x:Key="Surface2Brush" Color="{StaticResource Surface2Color}" />
     <SolidColorBrush x:Key="Surface3Brush" Color="{StaticResource Surface3Color}" />
@@ -105,7 +107,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="18" Background="{StaticResource AccentBrush}" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bd" CornerRadius="8" Background="{StaticResource AccentBrush}" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -128,7 +130,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="18" Background="{StaticResource DangerBrush}" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bd" CornerRadius="8" Background="{StaticResource DangerBrush}" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -347,7 +349,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="18" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -368,7 +370,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="18" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -400,7 +402,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="18" Background="{StaticResource Surface2Brush}" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bd" CornerRadius="8" Background="{StaticResource Surface2Brush}" Padding="{TemplateBinding Padding}">
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -418,27 +420,59 @@
         </Setter>
     </Style>
 
+    <!-- 操作の行のアイコンのボタン（2026-12-15。地なし。Tag に true を渡すと付いている印） -->
+    <Style x:Key="ToolButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Height" Value="30" />
+        <Setter Property="MinWidth" Value="32" />
+        <Setter Property="Padding" Value="8,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                            <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                        </DataTrigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.35" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- 表示切替（カード/リスト）。Tag に選択中かどうかを渡す -->
     <Style x:Key="SegmentButton" TargetType="Button">
         <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
         <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
         <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
-        <Setter Property="FontSize" Value="15" />
-        <Setter Property="Width" Value="36" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="30" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd" CornerRadius="9" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+                    <Border x:Name="Bd" CornerRadius="5" Background="Transparent">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <!-- v0.60.0: Tag は bool なので DataTrigger で比べる（文字列の Trigger では一度も効いていなかった） -->
                         <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
                             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
                         </DataTrigger>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -461,9 +495,9 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
-                    <Border x:Name="Bd" CornerRadius="18" Background="{StaticResource Surface2Brush}"
-                            BorderBrush="Transparent" BorderThickness="1" Height="34">
-                        <Grid Margin="12,0">
+                    <Border x:Name="Bd" CornerRadius="8" Background="{StaticResource Surface2Brush}"
+                            BorderBrush="Transparent" BorderThickness="1" Height="30">
+                        <Grid Margin="10,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
@@ -492,13 +526,13 @@
     <Style x:Key="NavItem" TargetType="ListBoxItem">
         <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
         <Setter Property="Margin" Value="0,1" />
-        <Setter Property="Padding" Value="6,5,12,5" />
+        <Setter Property="Padding" Value="6,2,12,2" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bd" CornerRadius="19" Background="Transparent" Padding="{TemplateBinding Padding}">
+                    <Border x:Name="Bd" CornerRadius="6" Background="Transparent" Padding="{TemplateBinding Padding}">
                         <ContentPresenter />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -506,8 +540,7 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
-                            <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Opacity" Value="0.38" />
@@ -582,9 +615,9 @@
                 <!-- 2026-11-12「タブをアニメーションのように塗るっと動くようにしたい」: マウスを乗せた地はふわっと出入りする。
                      今のタブの地（Sel）は、選び直したときに ShellView がふわっと出す（最初の表示はすぐ出す） -->
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Grid Margin="0,0,2,0" Height="34">
-                        <Border x:Name="Hover" CornerRadius="10,10,0,0" Background="{StaticResource Surface2Brush}" Opacity="0" />
-                        <Border x:Name="Sel" CornerRadius="10,10,0,0" Background="{StaticResource BgBrush}" Visibility="Hidden" />
+                    <Grid Margin="0,0,4,0" Height="30">
+                        <Border x:Name="Hover" CornerRadius="6" Background="{StaticResource SurfaceBrush}" Opacity="0" />
+                        <Border x:Name="Sel" CornerRadius="6" Background="{StaticResource Surface2Brush}" Visibility="Hidden" />
                         <Border x:Name="Bd" Padding="10,0,6,0" ClipToBounds="True" Background="Transparent">
                             <ContentPresenter VerticalAlignment="Center" />
                         </Border>
@@ -1050,7 +1083,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="Bd" Margin="0,0,8,0" Padding="14,6" CornerRadius="18" Background="{StaticResource Surface2Brush}">
+                    <Border x:Name="Bd" Margin="0,0,8,0" Padding="14,6" CornerRadius="8" Background="{StaticResource Surface2Brush}">
                         <ContentPresenter />
                     </Border>
                     <ControlTemplate.Triggers>

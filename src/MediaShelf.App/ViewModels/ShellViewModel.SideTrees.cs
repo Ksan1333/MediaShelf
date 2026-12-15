@@ -54,7 +54,15 @@ public sealed partial class SideTreeNode : ObservableObject
 
     public int? Count { get; }
 
-    public string CountText => Count is { } count ? count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : "";
+    /// <summary>ドライブの使っている割合（0〜1。ドライブの行だけ。2026-12-15）。</summary>
+    public double? UsedRatio { get; init; }
+
+    public bool HasUsage => UsedRatio is not null;
+
+    /// <summary>行の右の小さい文字（ドライブは空き容量）。</summary>
+    public string? SideText { get; init; }
+
+    public string CountText => SideText is not null ? SideText : Count is { } count ? count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : "";
 
     public string? ToolTip { get; }
 
@@ -167,10 +175,19 @@ public sealed partial class ShellViewModel
             tree.Add(GroupNode("登録したフォルダー", registered, "メディアの対象フォルダーと、新着の整理にしたフォルダー"));
         var snapshot = ReadDrives();
         _treeDrives = snapshot;
-        var drives = DriveEntries(snapshot).Select(d => new SideTreeNode(SideNodeKind.Drive, d.Name, d.Path, loadChildren: () => SubfolderNodesAsync(d.Path), toolTip: d.Detail)).ToList();
+        var drives = DriveEntries(snapshot).Zip(snapshot, (d, s) => new SideTreeNode(SideNodeKind.Drive, d.Name, d.Path, loadChildren: () => SubfolderNodesAsync(d.Path), toolTip: d.Detail)
+        {
+            UsedRatio = s.TotalBytes > 0 ? Math.Clamp(1 - (double)s.FreeBytes / s.TotalBytes, 0, 1) : null,
+            SideText = s.TotalBytes > 0 ? DriveFreeText(s.FreeBytes) : null,
+        }).ToList();
         tree.Add(GroupNode("PC", drives, "この PC のドライブ"));
         return tree;
     }
+
+    /// <summary>左のツリーのドライブの空き（狭いので「74 GB」「1.2 TB」のように短く）。</summary>
+    private static string DriveFreeText(long bytes) => bytes >= 1L << 40
+        ? (bytes / (double)(1L << 40)).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " TB"
+        : (bytes >> 30).ToString(System.Globalization.CultureInfo.InvariantCulture) + " GB";
 
     /// <summary>登録したフォルダーが変わったら、次に出すときに作り直す。</summary>
     private void ResetDiskTree()

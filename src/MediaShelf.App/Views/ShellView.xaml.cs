@@ -981,8 +981,8 @@ public partial class ShellView : UserControl
     /// </summary>
     private void OnTabStripSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // サイドバーのボタン・＋ボタンと窓のボタン（46×3）と、つかんで動かすための空き（48）を残す
-        ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - ScreenTabStrip.Padding.Left - ScreenTabStrip.Padding.Right - 48 - 46 - 46 * 3 - 48);
+        // 左のボタン（232）・＋ボタン（32）・窓のボタン（46×3）と、検索欄（240 と左右の空き 72）を残す
+        ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - TopNav.Width - 32 - 46 * 3 - 240 - 72);
         PlaceViewerBelowTabs();
     }
 
@@ -1246,8 +1246,8 @@ public partial class ShellView : UserControl
     private void OnCardListSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (DataContext is ShellViewModel shell)
-            // 2026-11-13: 前は 32+16+10 を引いていて、幅 1024 では最後のカードが検索欄などの右端より 6px はみ出した。左右の余白 32 ずつを引く
-            shell.SetCardLayout(e.NewSize.Width - 64);
+            // 左の余白 16 と、右のスクロールバー 16（最後のカードの右端が、上の操作の行の右端とそろう）
+            shell.SetCardLayout(e.NewSize.Width - 32);
     }
 
     /// <summary>

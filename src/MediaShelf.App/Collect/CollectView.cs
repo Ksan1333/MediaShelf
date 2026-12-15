@@ -76,7 +76,7 @@ public sealed class CollectView : UserControl
         EnsureTheme();
         this.shell = shell;
         this.dataFolder = dataFolder;
-        Background = new SolidColorBrush(Color.FromRgb(0, 0, 0));
+        Background = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x22)); // 本体の面（Theme.xaml の PanelBrush）と同じ
         Content = root;
         if (CollectTakeover.IsOwned(dataFolder))
             Start();
@@ -556,7 +556,7 @@ public sealed class CollectView : UserControl
         var border = new FrameworkElementFactory(typeof(Border), "Bd");
         border.SetValue(Border.CornerRadiusProperty, new CornerRadius(15));
         border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
-        border.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(0x2C, 0x2C, 0x2E)));
+        border.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(0x34, 0x34, 0x38)));
         var content = new FrameworkElementFactory(typeof(ContentPresenter));
         content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
         border.AppendChild(content);

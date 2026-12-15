@@ -78,13 +78,13 @@ public sealed class SnapshotRendererTests : IDisposable
         });
         var (onePixels, threePixels) = StaRunner.Run(() => (Pixels(one), Pixels(three)));
 
-        // 2 つ目・3 つ目のタブの場所（帯の中、1 つ目のタブと＋より右。v0.72.0 からタブは 220px）: 3 つのときだけ文字が描かれる
-        int Colors(uint[] pixels) => Enumerable.Range(4, 34).SelectMany(y => Enumerable.Range(520, 380).Select(x => pixels[y * 1280 + x])).Distinct().Count();
+        // 3 つ目のタブの閉じるボタンの場所（1 つのときは検索欄の文字のないところ）: 3 つのときだけ文字が描かれる
+        int Colors(uint[] pixels) => Enumerable.Range(4, 34).SelectMany(y => Enumerable.Range(700, 100).Select(x => pixels[y * 1280 + x])).Distinct().Count();
         Assert.True(Colors(threePixels) > Colors(onePixels) + 5, $"{Colors(onePixels)} → {Colors(threePixels)}");
-        // 今のタブ（左端）の地は下の画面と同じ黒（2026-11-12 Chrome と同じ形）。帯（#1C1C1E）のほかのタブの場所にはこの地がない
-        static bool IsActiveTab(uint p) => (p & 0xFFFFFF) == 0x000000;
-        Assert.Contains(Enumerable.Range(12, 26).SelectMany(y => Enumerable.Range(150, 50).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
-        Assert.DoesNotContain(Enumerable.Range(12, 26).SelectMany(y => Enumerable.Range(600, 40).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
+        // 今のタブ（左端）だけ地が明るい（2026-12-15: 角丸の札。ほかのタブは帯と同じ地）
+        static bool IsActiveTab(uint p) => (p & 0xFFFFFF) == 0x343438;
+        Assert.Contains(Enumerable.Range(12, 26).SelectMany(y => Enumerable.Range(330, 60).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
+        Assert.DoesNotContain(Enumerable.Range(12, 26).SelectMany(y => Enumerable.Range(430, 360).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
     }
 
     /// <summary>
@@ -105,15 +105,16 @@ public sealed class SnapshotRendererTests : IDisposable
         static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x0A84FF;
         var first = StaRunner.Run(() => Pixels(welcome));
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が下がった
-        Assert.Contains(Enumerable.Range(395, 50).SelectMany(y => Enumerable.Range(264, 200).Select(x => first[y * 1280 + x])), IsAccent); // 「引き継いで始める」
+        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
+        Assert.Contains(Enumerable.Range(285, 45).SelectMany(y => Enumerable.Range(264, 230).Select(x => first[y * 1280 + x])), IsAccent); // 「引き継いで始める」
         var second = StaRunner.Run(() => Pixels(sites));
-        Assert.Contains(Enumerable.Range(205, 40).SelectMany(y => Enumerable.Range(260, 100).Select(x => second[y * 1280 + x])), IsAccent); // 選んだサイトのタブ
-        Assert.DoesNotContain(Enumerable.Range(395, 50).SelectMany(y => Enumerable.Range(264, 200).Select(x => second[y * 1280 + x])), IsAccent); // 案内はもう出ない
+        Assert.Contains(Enumerable.Range(90, 40).SelectMany(y => Enumerable.Range(260, 60).Select(x => second[y * 1280 + x])), IsAccent); // 選んだサイトのタブ
+        Assert.DoesNotContain(Enumerable.Range(285, 45).SelectMany(y => Enumerable.Range(264, 230).Select(x => second[y * 1280 + x])), IsAccent); // 案内はもう出ない
     }
 
     /// <summary>
     /// 2026-11-11 ユーザー希望: ダウンロードは上の Chrome 風のタブ（ダウンロード中・完了・失敗・エラー）で分ける。
-    /// 選んだタブは下の欄と同じ色でつながり、ほかのタブは地の黒のまま。
+    /// 選んだタブは下の欄と同じ色でつながり、ほかのタブは本体の面の色のまま。
     /// </summary>
     [Fact]
     public void CollectDownloads_ChromeTabs()
@@ -122,8 +123,8 @@ public sealed class SnapshotRendererTests : IDisposable
         StaRunner.Run(() => { SnapshotScenario.Run(new SnapshotOptions(path, 1280, 800, 1.0, Demo: true) { Page = "ダウンロード", SettingsTab = "失敗" }); return 0; });
         var pixels = StaRunner.Run(() => Pixels(path));
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、タブが下がった
-        Assert.Equal(0x1C1C1Eu, pixels[230 * 1280 + 600] & 0xFFFFFF); // 失敗のタブ（選んでいる）
-        Assert.Equal(0x000000u, pixels[230 * 1280 + 440] & 0xFFFFFF); // 完了のタブ（選んでいない）
+        Assert.Equal(0x2A2A2Du, pixels[112 * 1280 + 600] & 0xFFFFFF); // 失敗のタブ（選んでいる）
+        Assert.Equal(0x202022u, pixels[112 * 1280 + 440] & 0xFFFFFF); // 完了のタブ（選んでいない）
     }
 
     /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>
@@ -137,8 +138,9 @@ public sealed class SnapshotRendererTests : IDisposable
             return 0;
         });
         var pixels = StaRunner.Run(() => Pixels(path));
-        const uint background = 0x000000;
-        Assert.NotEqual(background, pixels[175 * 1280 + 760] & 0xFFFFFF); // 前の版はここが何もない背景（カードは y=218 から）
+        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした（カードは y=92 から）
+        const uint background = 0x202022;
+        Assert.NotEqual(background, pixels[110 * 1280 + 760] & 0xFFFFFF);
     }
 
     /// <summary>
@@ -165,9 +167,10 @@ public sealed class SnapshotRendererTests : IDisposable
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、帯は 55 下がった
         // 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 新着の整理には淡色の検索バーを出さなくなり、帯は 46 上がった
         // 2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」: タブと帯はパンくずの下になり、帯は 96 下がった（グループのパンくずは帯の上、y=150〜188）
-        Assert.Equal(0, Diff(253, 288));
-        Assert.True(Diff(294, 326) > 200, "入れる先がメディアで絞られていない");
-        Assert.True(Diff(150, 188) > 200, "グループのパンくずが出ていない");
+        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
+        Assert.Equal(0, Diff(140, 178));
+        Assert.True(Diff(193, 326) > 200, "入れる先がメディアで絞られていない");
+        Assert.True(Diff(55, 76) > 200, "グループのパンくずが出ていない");
     }
 
     /// <summary>
@@ -191,12 +194,13 @@ public sealed class SnapshotRendererTests : IDisposable
         int Diff(int left, int right, int top, int bottom) =>
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、目次はサイドバーのツリー（メディアの行 y=591〜617・表示の行 y=644〜670）に移し、パンくず（y=150〜188）は検索バーの下
-        Assert.Equal(0, Diff(0, 230, 80, 560));
-        Assert.True(Diff(520, 1240, 200, 350) > 2000, "右の頭が「表示」の節に替わっていない");
-        // 2026-11-30: ツールに「スマホから見る」が入り、ツリーは 1 行（38）下がった（メディアの行 y=629〜655・表示の行 y=682〜708）
-        Assert.True(Diff(30, 220, 629, 655) > 200, "目次のメディアの印が外れていない");
-        Assert.True(Diff(30, 220, 682, 708) > 200, "目次の表示に印が付いていない");
-        Assert.True(Diff(320, 420, 158, 180) > 50, "帯の節の名前が替わっていない");
+        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
+        Assert.Equal(0, Diff(0, 230, 42, 520));
+        Assert.True(Diff(520, 1240, 92, 240) > 2000, "右の頭が「表示」の節に替わっていない");
+        // 2026-11-30: ツールに「スマホから見る」が入り、ツリーは 1 行（38）下がった（2026-12-15 から メディアの行 y=532〜556・表示の行 y=582〜607）
+        Assert.True(Diff(20, 220, 532, 557) > 200, "目次のメディアの印が外れていない");
+        Assert.True(Diff(20, 220, 582, 608) > 200, "目次の表示に印が付いていない");
+        Assert.True(Diff(320, 420, 55, 76) > 50, "帯の節の名前が替わっていない");
     }
 
     /// <summary>
@@ -221,9 +225,10 @@ public sealed class SnapshotRendererTests : IDisposable
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、帯は 55 下がった
         // 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 新着の整理には淡色の検索バーを出さなくなり、帯は 46 上がった
         // 2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」: タブと帯はパンくずの下になり、帯は 96 下がった
-        Assert.Equal(0, Diff(250, 286, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
-        Assert.True(Diff(294, 330, 340, 1030) > 500, "見つかった先が描かれていない");
-        Assert.True(Diff(256, 282, 925, 1145) > 20, "探す欄に言葉が描かれていない");
+        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
+        Assert.Equal(0, Diff(142, 176, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
+        Assert.True(Diff(182, 210, 320, 700) > 500, "見つかった先が描かれていない");
+        Assert.True(Diff(146, 172, 940, 1140) > 20, "探す欄に言葉が描かれていない");
     }
 
     private static uint[] Pixels(string path)

@@ -677,7 +677,7 @@ public static class SnapshotScenario
                     items.Children.Add(new System.Windows.Controls.MenuItem { DataContext = choice, Style = colorMenu.ItemContainerStyle });
                 var host = new System.Windows.Controls.Border
                 {
-                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1C, 0x1C, 0x1E)),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2A, 0x2A, 0x2D)),
                     Child = items,
                 };
                 host.Resources.MergedDictionaries.Add(view.Resources);
@@ -732,7 +732,7 @@ public static class SnapshotScenario
                     panel.Children.Add(entry);
                 var frame = new System.Windows.Controls.Border
                 {
-                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1C, 0x1C, 0x1E)),
+                    Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2A, 0x2A, 0x2D)),
                     Padding = new System.Windows.Thickness(4),
                     Child = panel,
                 };

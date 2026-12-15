@@ -76,6 +76,8 @@ public sealed partial class ShellViewModel
             UpdateSplitShown();
         if (AffectsPageArrows(e.PropertyName))
             RaisePageArrows();
+        if (e.PropertyName is nameof(HasActiveFilter) or nameof(HasWorkFilter) or nameof(ShowGalleryFilterBar))
+            RaiseTopBar();
     }
 
     private void UpdateSplitShown()

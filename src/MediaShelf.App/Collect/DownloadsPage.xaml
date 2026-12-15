@@ -21,7 +21,7 @@
                                 <Setter TargetName="Bd" Property="Background" Value="#FF141416"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF1C1C1E"/>
+                                <Setter TargetName="Bd" Property="Background" Value="#FF2A2A2D"/>
                                 <Setter Property="Foreground" Value="White"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
@@ -42,10 +42,10 @@
             <RadioButton x:Name="ErrorTab" Style="{StaticResource ChromeTab}" Checked="OnTabChecked" Tag="Error"
                          ToolTip="途中で止まった・キャンセルした作品（もう一度試せる）"/>
         </StackPanel>
-        <Border Background="#FF1C1C1E" CornerRadius="0,8,0,0" Padding="12,12,12,0">
+        <Border Background="#FF2A2A2D" CornerRadius="0,8,0,0" Padding="12,12,12,0">
             <Border.Resources>
                 <!-- 欄の地と行のカードが同じ色にならないよう、この中の行は 1 段明るくする -->
-                <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#FF2C2C2E"/>
+                <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#FF343438"/>
             </Border.Resources>
         <DockPanel>
         <!-- 1行目：表示するサイトの切り替え（プルダウン）と要約、右に操作ボタン -->

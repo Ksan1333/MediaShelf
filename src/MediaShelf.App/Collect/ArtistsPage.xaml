@@ -139,7 +139,7 @@
         ほかの画面（タグ別・メディア別）と同じく、題名の下の段に検索欄と絞り込み、その下の左に幅 260 の欄（左右の余白 32）。人数は題名の横（ShellViewModel.ArtistsCountText）。
         前は左の欄（幅 330。ドラッグで変えられた）の中に題名・検索・並べ方があった。
     -->
-    <Grid x:Name="PageGrid" Margin="32,0,32,16">
+    <Grid x:Name="PageGrid" Margin="16,0,16,8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>

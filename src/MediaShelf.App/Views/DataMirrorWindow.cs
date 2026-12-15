@@ -21,7 +21,7 @@ public sealed class DataMirrorWindow : Window
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = new SolidColorBrush(Color.FromRgb(0x1C, 0x1C, 0x1E));
+        Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2D));
         var panel = new StackPanel { Margin = new Thickness(24, 20, 24, 22) };
         panel.Children.Add(new TextBlock
         {

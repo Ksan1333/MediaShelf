@@ -127,6 +127,7 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(SidebarNav));
         OnPropertyChanged(nameof(FooterNav));
         OnPropertyChanged(nameof(PageTitleNav));
+        RaiseTopBar();
         OnPropertyChanged(nameof(PageTabs));
         OnPropertyChanged(nameof(HasPageTabs));
         OnPropertyChanged(nameof(SelectedPageTab));
