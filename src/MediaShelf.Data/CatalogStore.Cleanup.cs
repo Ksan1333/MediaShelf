@@ -185,9 +185,48 @@ public sealed partial class CatalogStore
                 throw new OperationCanceledException(cancellationToken);
             }
         }
-        // 詰めた中身は書きかけの記録（WAL）に入っているので、DB のファイルへ写して短くする（ほかのつなぎが読んでいる間は写しきれず、アプリを閉じるときに済む）
-        using var checkpoint = Command(connection, null, "PRAGMA wal_checkpoint(TRUNCATE);");
-        checkpoint.ExecuteNonQuery();
+        try
+        {
+            ShrinkFile(connection);
+        }
+        catch (SqliteException ex) when (ex.SqliteErrorCode is 5 or 6)
+        {
+            // ほかの書き込みが続いていて待ちきれなかった（SQLITE_BUSY・SQLITE_LOCKED）。詰め終えているので、失敗にはしない
+        }
+    }
+
+    /// <summary>ファイルを短くできるまで待つ上限。</summary>
+    private static readonly TimeSpan ShrinkLimit = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// 詰めた中身は書きかけの記録（WAL）に入っているので、DB のファイルへ写して短くする。
+    /// ほかのつなぎが読んでいる間は写しきれない。ほかのプログラム（ウイルス対策の検査など）がファイルをメモリに写している間は、
+    /// SQLite は短くするところだけを黙って飛ばす。どちらも、少し待ってやり直す。
+    /// 上限まで待ってもだめなら、そのままにする（中身は無事で、ふだんの書き込みのあとに写すとき短くなる）。
+    /// </summary>
+    private void ShrinkFile(SqliteConnection connection)
+    {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        while (true)
+        {
+            using (var checkpoint = Command(connection, null, "PRAGMA wal_checkpoint(TRUNCATE);"))
+                checkpoint.ExecuteNonQuery();
+            long Read(string pragma)
+            {
+                using var command = Command(connection, null, $"PRAGMA {pragma};");
+                return Convert.ToInt64(command.ExecuteScalar());
+            }
+            if (new FileInfo(database.DatabasePath).Length <= Read("page_count") * Read("page_size")
+                || System.Diagnostics.Stopwatch.GetElapsedTime(started) > ShrinkLimit)
+                return;
+            Thread.Sleep(250);
+            // 写すものがないと、短くするところも行われない。同じ値を書いて、写すものを 1 ページだけ作る
+            using var transaction = connection.BeginTransaction();
+            using var read = Command(connection, transaction, "PRAGMA user_version;");
+            using var write = Command(connection, transaction, $"PRAGMA user_version = {Convert.ToInt32(read.ExecuteScalar())};");
+            write.ExecuteNonQuery();
+            transaction.Commit();
+        }
     }
 
     /// <summary>詰めるには、新しい中身を一時ファイルと書きかけの記録に 1 回ずつ書く空きが要る。</summary>

@@ -50,7 +50,8 @@ public static class VideoFrames
             var settings = new (string, string)[]
             {
                 ("config", "no"), ("load-scripts", "no"), ("ytdl", "no"), ("terminal", "no"), ("osc", "no"),
-                ("resume-playback", "no"), ("save-position-on-quit", "no"), ("idle", "no"), ("keep-open", "no"),
+                ("resume-playback", "no"), ("save-position-on-quit", "no"), ("keep-open", "no"),
+                ("idle", "once"), // no だと、起動してから動画を渡すまでの間に「再生するものがない」と終わってしまい、コマが取れないことがある（2026-12-15）
                 ("ao", "null"), ("aid", "no"), ("sid", "no"), ("sub-auto", "no"), ("audio-display", "no"),
                 ("vo", "image"), ("vo-image-format", "jpg"), ("vo-image-jpeg-quality", "80"), ("vo-image-outdir", folder),
                 ("frames", "1"), ("hr-seek", "no"), // キーフレームで十分（速さを取る）

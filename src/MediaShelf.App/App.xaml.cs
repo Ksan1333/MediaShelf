@@ -99,7 +99,7 @@ public partial class App : Application
             {
                 DataMirror.LaunchMirror(placement);
                 System.Diagnostics.Process.GetCurrentProcess().Kill();
-            });
+            }, clues: () => ExitClues.Write(Dispatcher, () => Windows.Cast<Window>(), MediaShelf.App.Collect.CrashLog.Write));
             MediaShelf.App.Collect.CrashLog.Write("終了処理 窓を閉じる");
             shell.CancelBackupForExit();
             Views.TabWindows.CloseDetached(MainWindow); // 分けた窓も閉じる（それぞれ再生を止めて位置を保存する）
