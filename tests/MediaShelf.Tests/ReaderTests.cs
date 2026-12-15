@@ -1409,6 +1409,84 @@ public sealed class ReaderTests : IDisposable
         }
     });
 
+    /// <summary>
+    /// 2026-12-15: 作品の多い一覧の奥を開いて閉じると、アプリが止まっていた（行を 1 つ消すたびに選択が隣の行へ移り、そのたびにスクロールしていた）。
+    /// 閉じる・開く・読み直すときの選択の移り変わりと一覧への知らせの数が、行の数によらないことを、本物の ShellView で確かめる。
+    /// </summary>
+    [Fact]
+    public void ViewerList_DoesNotWalkThroughTheRows_WhenClosingOpeningOrReloading() => UiThread.Run(async () =>
+    {
+        const int Count = 300;
+        var (_, shell, _) = DemoShell(root =>
+        {
+            var folder = Path.Combine(root, "架空の写真");
+            Directory.CreateDirectory(folder);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(
+                8, 8, 96, 96, System.Windows.Media.PixelFormats.Gray8, null, new byte[64], 8)));
+            using var png = new MemoryStream();
+            encoder.Save(png);
+            for (var i = 0; i < Count; i++)
+                File.WriteAllBytes(Path.Combine(folder, $"架空の写真 {i:D3}.png"), png.ToArray());
+        });
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "画像");
+        var picture = shell.Works.Single(w => w.Title.Contains("架空の写真 150", StringComparison.Ordinal));
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
+        var list = (System.Windows.Controls.ListBox)view.FindName("ViewerItemList");
+        var picks = 0;
+        var notices = 0;
+        list.SelectionChanged += (_, _) => picks++;
+        ((System.Collections.Specialized.INotifyCollectionChanged)list.Items).CollectionChanged += (_, _) => notices++;
+        void AssertFew(string what)
+        {
+            Assert.True(picks <= 3, $"{what}: 選択が {picks} 回変わった");
+            Assert.True(notices <= 6, $"{what}: 一覧へ {notices} 回知らせた");
+            (picks, notices) = (0, 0);
+        }
+        bool InView() => list.ItemContainerGenerator.ContainerFromItem(shell.ViewerCurrent) is System.Windows.FrameworkElement { IsVisible: true } item
+            && item.TransformToAncestor(list).TransformBounds(new System.Windows.Rect(item.RenderSize)) is var box && box.Top >= -1 && box.Bottom <= list.ActualHeight + 1;
+        window.Show();
+        try
+        {
+            await Settle(view);
+            (picks, notices) = (0, 0);
+            await shell.OpenCommand.ExecuteAsync(picture);
+            await Settle(view);
+            Assert.True(shell.ViewerItems.Count >= Count);
+            Assert.Equal(shell.ViewerItems, list.Items.Cast<WorkRow>());
+            Assert.Same(shell.ViewerCurrent, list.SelectedItem);
+            Assert.True(InView(), "開いた作品が左の一覧で見えない");
+            AssertFew("開く");
+
+            // ライブラリを読み直すと、全部の行が新しくなる。見ている作品とスクロールの位置は変わらない
+            var scroller = Descendant<System.Windows.Controls.ScrollViewer>(list)!;
+            var before = scroller.VerticalOffset;
+            await shell.ReloadAsync();
+            await Settle(view);
+            Assert.Equal(shell.ViewerItems, list.Items.Cast<WorkRow>());
+            Assert.Equal(picture.Work.Id, ((WorkRow)list.SelectedItem).Work.Id);
+            Assert.Equal(before, scroller.VerticalOffset, 1);
+            AssertFew("読み直す");
+
+            shell.CloseViewerCommand.Execute(null);
+            await Settle(view);
+            Assert.Empty(list.Items);
+            AssertFew("閉じる");
+
+            await shell.OpenCommand.ExecuteAsync(shell.Works.Single(w => w.Title.Contains("架空の写真 290", StringComparison.Ordinal)));
+            await Settle(view);
+            Assert.Same(shell.ViewerCurrent, list.SelectedItem);
+            Assert.True(InView(), "開き直した作品が左の一覧で見えない");
+            AssertFew("開き直す");
+        }
+        finally
+        {
+            window.Close();
+            shell.CloseViewerCommand.Execute(null);
+        }
+    });
+
     private static async Task Settle(System.Windows.FrameworkElement view)
     {
         for (var i = 0; i < 3; i++)

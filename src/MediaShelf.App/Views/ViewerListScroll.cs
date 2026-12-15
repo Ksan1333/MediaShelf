@@ -17,6 +17,8 @@ public static class ViewerListScroll
     public static void Attach(ListBox list)
     {
         string? shown = null;
+        double? keep = null;
+        var revealing = false; // 見ている作品が変わった: 並び終えたら見える位置へ動かす（前の位置には戻さない）
         list.SelectionChanged += (_, e) =>
         {
             if (list.SelectedItem is not WorkRow row)
@@ -29,14 +31,25 @@ public static class ViewerListScroll
             if (row.Work.Id == shown)
                 return;
             shown = row.Work.Id;
+            keep = null;
             list.ScrollIntoView(row);
+            if (revealing)
+                return;
+            // 2026-12-15: 一覧を丸ごと入れ替えた直後（閉じて別の作品を開いたとき）は、まだ並んでいないのでスクロールが捨てられる。
+            // 並んでから、もう一度頼む（もう見えていれば動かない）
+            revealing = true;
+            list.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            {
+                revealing = false;
+                if (list.SelectedItem is WorkRow now)
+                    list.ScrollIntoView(now);
+            });
         };
 
         INotifyCollectionChanged? source = null;
-        double? keep = null;
         void OnItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
-            if (keep is not null || Scroller(list) is not { } scroller)
+            if (revealing || keep is not null || Scroller(list) is not { } scroller)
                 return;
             keep = scroller.VerticalOffset;
             var viewed = (list.SelectedItem as WorkRow)?.Work.Id ?? shown;

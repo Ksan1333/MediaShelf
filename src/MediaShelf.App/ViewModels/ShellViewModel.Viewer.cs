@@ -74,7 +74,25 @@ public sealed partial class ShellViewModel
     public partial System.Windows.Data.ListCollectionView? ViewerItemsView { get; private set; }
 
     /// <summary>左の一覧の中身（作り直さずに差分だけ変える。スクロールの位置が飛ばない）。</summary>
-    private System.Collections.ObjectModel.ObservableCollection<WorkRow> _viewerItemRows = [];
+    private ViewerRowList _viewerItemRows = new([]);
+
+    /// <summary>これより多くの行が変わるときは、1 行ずつ直さずに一度に入れ替える。</summary>
+    private const int MaxViewerRowEdits = 50;
+
+    /// <summary>左の一覧の行。1 行ずつの知らせのほかに、一度に入れ替えられる。</summary>
+    private sealed class ViewerRowList(IEnumerable<WorkRow> rows) : System.Collections.ObjectModel.ObservableCollection<WorkRow>(rows)
+    {
+        public void ReplaceAll(IEnumerable<WorkRow> rows)
+        {
+            CheckReentrancy();
+            Items.Clear();
+            foreach (var row in rows)
+                Items.Add(row);
+            OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs(nameof(Count)));
+            OnPropertyChanged(new System.ComponentModel.PropertyChangedEventArgs("Item[]"));
+            OnCollectionChanged(new System.Collections.Specialized.NotifyCollectionChangedEventArgs(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+        }
+    }
 
     partial void OnViewerItemsChanged(IReadOnlyList<WorkRow> value)
     {
@@ -118,13 +136,22 @@ public sealed partial class ShellViewModel
         return true;
     }
 
-    /// <summary>今の行を value の並びに揃える（なくなった行を除いてから、足りない行を入れ、順を直す）。</summary>
+    /// <summary>
+    /// 今の行を value の並びに揃える（なくなった行を除いてから、足りない行を入れ、順を直す）。
+    /// 2026-12-15: 閉じる（空にする）・別の場所の一覧に替わるなど、ほとんどの行が変わるときは一度に入れ替える。1 行ずつだと、行の数だけ一覧を
+    /// 並べ直すので、5,800 行の真ん中の作品を閉じると 11 秒止まっていた（crash.log の「画面の停止の場所」の ViewerListScroll）。
+    /// </summary>
     private void SyncViewerItemRows(IReadOnlyList<WorkRow> value)
     {
         var rows = _viewerItemRows;
         var keep = value.ToHashSet();
-        // 同じ作品の行が作り直された（お気に入り・タグを変えた）なら、その場で差し替える（消して入れ直すと一覧の位置が動く）
         var shown = rows.ToHashSet();
+        if (rows.Count(r => !keep.Contains(r)) + value.Count(r => !shown.Contains(r)) > MaxViewerRowEdits)
+        {
+            rows.ReplaceAll(value);
+            return;
+        }
+        // 同じ作品の行が作り直された（お気に入り・タグを変えた）なら、その場で差し替える（消して入れ直すと一覧の位置が動く）
         var renewed = value.Where(r => !shown.Contains(r)).GroupBy(r => r.Work.Id).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         for (var i = 0; i < rows.Count && renewed.Count > 0; i++)
         {
@@ -136,10 +163,16 @@ public sealed partial class ShellViewModel
             if (!keep.Contains(rows[i]))
                 rows.RemoveAt(i);
         }
+        var edits = 0;
         for (var i = 0; i < value.Count; i++)
         {
             if (i < rows.Count && ReferenceEquals(rows[i], value[i]))
                 continue;
+            if (++edits > MaxViewerRowEdits)
+            {
+                rows.ReplaceAll(value); // 並べ替えで順がほとんど変わった
+                return;
+            }
             var at = rows.IndexOf(value[i]);
             if (at >= 0)
                 rows.Move(at, i);

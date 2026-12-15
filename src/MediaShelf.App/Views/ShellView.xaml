@@ -2099,8 +2099,10 @@
                                        Visibility="{Binding HasPicks, Converter={StaticResource BoolToVisibility}}" />
                         </Grid>
                     </DockPanel>
-                    <!-- v0.60.0: 種類の見出しで分ける（ViewerItemsView） -->
+                    <!-- v0.60.0: 種類の見出しで分ける（ViewerItemsView）。
+                         2026-12-15: 選ぶのは ViewerCurrent だけ。一覧の「現在の行」に合わせない（合わせると、行を消すたびに選択が隣の行へ移り、そのたびにスクロールする） -->
                     <ListBox x:Name="ViewerItemList" ItemsSource="{Binding ViewerItemsView}" SelectedItem="{Binding ViewerCurrent}"
+                             IsSynchronizedWithCurrentItem="False"
                              BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource ViewerListItem}"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              PreviewMouseLeftButtonDown="OnViewerItemPress" MouseRightButtonUp="OnViewerItemRightClick"
