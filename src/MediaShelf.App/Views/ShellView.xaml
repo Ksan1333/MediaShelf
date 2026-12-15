@@ -1197,14 +1197,8 @@
 
             <!-- カード 1 行 -->
             <DataTemplate DataType="{x:Type vm:CardRow}">
-                <!-- 作品とフォルダーは型ごとのテンプレートで描く -->
-                <ItemsControl ItemsSource="{Binding Items}" Focusable="False">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                </ItemsControl>
+                <!-- 作品とフォルダーは型ごとのテンプレートで描く。行が使い回されても、カードの部品は作り直さない（CardRowPanel.cs） -->
+                <views:CardRowPanel Items="{Binding Items}" />
             </DataTemplate>
 
             <!-- 一覧の右クリックメニュー（エクスプローラーの「表示」「グループで表示」に相当） -->
