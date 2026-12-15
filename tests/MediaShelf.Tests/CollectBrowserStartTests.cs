@@ -46,8 +46,10 @@ public sealed class CollectBrowserStartTests : IDisposable
             await Task.Delay(1000);
             Assert.Empty(collect.Started);
             Assert.Empty(collect.Navigations);
+            Assert.Empty(collect.Browsers); // 画面もまだ作らない
 
             collect.Host.Visibility = Visibility.Visible; // 集めるの画面を開いた
+            collect.View.Show("サイト");
             await WaitAsync(() => collect.Opened(Sources.Rule34Video).Count > 0, "最初のタブのページ");
             Assert.Equal([Sources.Rule34Video], collect.Started);
 
@@ -55,6 +57,13 @@ public sealed class CollectBrowserStartTests : IDisposable
             await WaitAsync(() => collect.Opened(Sources.Hitomi).Count > 0, "選んだタブのページ");
             Assert.Equal([Sources.Rule34Video, Sources.Hitomi], collect.Started);
             Assert.Equal(["https://hitomi.la/popular/today-japanese.html"], collect.Opened(Sources.Hitomi));
+
+            // 「ダウンロード」を見て「サイト」に戻ると、最後に見ていたタブ（前はいつも最初のタブに戻っていた）
+            collect.View.Show("ダウンロード");
+            Assert.Equal(["ダウンロード"], collect.ShownPages);
+            collect.View.Show("サイト");
+            Assert.Equal(["hitomi.la"], collect.ShownPages);
+            Assert.Equal([Sources.Rule34Video, Sources.Hitomi], collect.Started);
         }
         finally
         {
@@ -69,6 +78,7 @@ public sealed class CollectBrowserStartTests : IDisposable
         var collect = Open(shown: true);
         try
         {
+            collect.View.Show("サイト");
             await WaitAsync(() => collect.Opened(Sources.Rule34Video).Count > 0, "最初のタブのページ");
             await Task.Delay(1000);
             Assert.Equal([Sources.Rule34Video], collect.Started);
@@ -89,6 +99,7 @@ public sealed class CollectBrowserStartTests : IDisposable
         var collect = Open(shown: true);
         try
         {
+            collect.View.Show("サイト");
             await WaitAsync(() => collect.Opened(Sources.Rule34Video).Count > 0, "最初のタブのページ");
             var openFromArtists = typeof(CollectView).GetMethod("OpenFromArtists", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
@@ -151,8 +162,8 @@ public sealed class CollectBrowserStartTests : IDisposable
 
         public required HwndSource Window { get; init; }
 
-        /// <summary>サイト（タブの順）と「URL から保存」の画面のブラウザ。</summary>
-        public required List<(string Page, WebView2 Browser)> Browsers { get; init; }
+        /// <summary>作った画面（2026-12-15 から、初めて見せるときに 1 つずつ作る）のうち、サイトと「URL から保存」のブラウザ。作った順。</summary>
+        public List<(string Page, WebView2 Browser)> Browsers { get; } = [];
 
         /// <summary>ブラウザが開こうとしたページ（移動はすべて止めている）。</summary>
         public List<(string Page, string Url)> Navigations { get; } = [];
@@ -164,6 +175,11 @@ public sealed class CollectBrowserStartTests : IDisposable
         public List<string> Started => [.. Browsers.Where(b => b.Browser.CoreWebView2 is not null).Select(b => b.Page)];
 
         public List<string> Opened(string page) => [.. Navigations.Where(n => n.Page == page).Select(n => n.Url)];
+
+        /// <summary>見えている画面の名前（いつも 1 つ）。</summary>
+        public List<string> ShownPages =>
+            [.. ((Dictionary<string, FrameworkElement>)typeof(CollectView).GetField("created", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(View)!)
+                .Where(p => p.Value.Visibility == Visibility.Visible).Select(p => p.Key)];
     }
 
     private Collect Open(bool shown)
@@ -185,19 +201,19 @@ public sealed class CollectBrowserStartTests : IDisposable
         var shell = new ShellViewModel(library, new NullOpener(), new Dialogs(), dataDirectory: data);
         var view = new CollectView(shell, data);
 
-        WebView2 BrowserOf(object page) => (WebView2)page.GetType().GetField("view", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(page)!;
-        var sites = (List<SitePage>)typeof(CollectView).GetField("sites", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
-        var urlPage = (UrlPage)typeof(CollectView).GetField("urlPage", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
-        var browsers = sites.Select(s => (s.Source, BrowserOf(s))).Append((Url, BrowserOf(urlPage))).ToList();
-
         var host = new Grid { Visibility = shown ? Visibility.Visible : Visibility.Collapsed };
         host.Children.Add(view);
         var root = new Grid { Width = 1000, Height = 700 };
         root.Children.Add(host);
         var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = 1000, Height = 700, WindowStyle = Invisible }) { RootVisual = root };
-        var collect = new Collect { View = view, Shell = shell, Host = host, Window = window, Browsers = browsers };
-        foreach (var (page, browser) in browsers)
+        var collect = new Collect { View = view, Shell = shell, Host = host, Window = window };
+        view.PageCreated += (_, made) =>
         {
+            if (made is not (SitePage or UrlPage))
+                return;
+            var page = made is SitePage site ? site.Source : Url;
+            var browser = (WebView2)made.GetType().GetField("view", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(made)!;
+            collect.Browsers.Add((page, browser));
             // 起動したら、ページの移動を記録して止める（外のサイトにはつながない）
             browser.CoreWebView2InitializationCompleted += (_, e) =>
             {
@@ -208,7 +224,7 @@ public sealed class CollectBrowserStartTests : IDisposable
                     a.Cancel = true;
                 };
             };
-        }
+        };
         return collect;
     }
 

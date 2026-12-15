@@ -29,7 +29,11 @@ public partial class SitePage : UserControl
     readonly string home;
     readonly Action<string> status;
     readonly WebView2 view = new();
-    readonly ReviewPanel review;
+
+    /// <summary>
+    /// 取込リストの画面。初めて出したときに作る（2026-12-15: 日付の欄と表の部品が重く、サイトを最初に開くと、見えていないこの画面だけで約 0.4 秒止まっていた）。
+    /// </summary>
+    ReviewPanel? review;
 
     /// <summary>サイトのアイコン（PNG）が分かったとき。</summary>
     public event Action<byte[]>? FaviconLoaded;
@@ -55,9 +59,7 @@ public partial class SitePage : UserControl
         this.source = source;
         this.home = home;
         this.status = status;
-        review = new ReviewPanel(store, source, status, url => { ShowSite(); Navigate(url); }) { Visibility = Visibility.Collapsed };
         ContentHost.Children.Add(view);
-        ContentHost.Children.Add(review);
         WebViewSleep.Attach(this, view); // 2026-11-17: 見ていないあいだはページを眠らせる
         downloads.Changed += (src, id) => { if (id.Length > 0 && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
         downloads.ProgressChanged += (src, id) => { if (id.Length > 0 && IsVisible && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
@@ -263,7 +265,7 @@ public partial class SitePage : UserControl
         store.MarkReviewed(source, item.Id, item.Url, item.Title);
         var result = downloads.Enqueue(source, item.Id, item.Url, item.Title, thumbnailUrl: item.Thumb);
         PushStates([item.Id]);
-        review.Reload();
+        review?.Reload();
         switch (result)
         {
             case EnqueueResult.Added:
@@ -293,7 +295,7 @@ public partial class SitePage : UserControl
         status($"表示{shown.Count}件を確認済みにしました。" + (queued > 0 ? $" {queued}件の保存を予約しました。" : "")
             + (skipped.Count > 0 ? $" 保存済みの{skipped.Count}件は保存しませんでした。" : ""));
         PushStates(shown.Select(i => i.Id));
-        review.Reload();
+        review?.Reload();
         if (skipped.Count > 0) WarnAlreadySaved(skipped);
     }
 
@@ -409,9 +411,9 @@ public partial class SitePage : UserControl
                 }
                 store.MarkReviewed(source, todo.Select(i => (i.Id, (string?)i.Url, i.Title)));
                 var queued = todo.Count(i => downloads.Enqueue(source, i.Id, i.Url, i.Title, thumbnailUrl: i.Thumb) == EnqueueResult.Added);
-                status($"「{name}」の作品 {queued}件の保存を予約しました。進み具合は「ホーム」のダウンロード一覧で確認できます。");
+                status($"「{name}」の作品 {queued}件の保存を予約しました。進み具合は左の「ダウンロード」で確認できます。");
                 PushStates(list.Select(i => i.Id));
-                review.Reload();
+                review?.Reload();
             }
             finally { confirmGate.Release(); }
         }
@@ -562,7 +564,7 @@ public partial class SitePage : UserControl
 
     void OnReturn(object sender, RoutedEventArgs e) => returnPoint.ReturnNow();
     void OnForward(object sender, RoutedEventArgs e) { if (view.CoreWebView2?.CanGoForward == true) view.CoreWebView2.GoForward(); }
-    void OnReload(object sender, RoutedEventArgs e) { if (review.IsVisible) review.Reload(); else view.CoreWebView2?.Reload(); }
+    void OnReload(object sender, RoutedEventArgs e) { if (review is { IsVisible: true }) review.Reload(); else view.CoreWebView2?.Reload(); }
     void OnHome(object sender, RoutedEventArgs e) { returnPoint.Clear(); ShowSite(); Navigate(home); }
     void OnSiteMode(object sender, RoutedEventArgs e) => ShowSite();
 
@@ -605,15 +607,18 @@ public partial class SitePage : UserControl
     {
         view.Visibility = Visibility.Collapsed;
         PageBar.Visibility = Visibility.Collapsed;
+        if (review is null)
+            ContentHost.Children.Add(review = new ReviewPanel(store, source, status, url => { ShowSite(); Navigate(url); })); // 作るときに読む
+        else
+            review.Reload();
         review.Visibility = Visibility.Visible;
         SiteModeButton.Appearance = ControlAppearance.Transparent;
         ListModeButton.Appearance = ControlAppearance.Primary;
-        review.Reload();
     }
 
     void ShowSite()
     {
-        review.Visibility = Visibility.Collapsed;
+        if (review is not null) review.Visibility = Visibility.Collapsed;
         view.Visibility = Visibility.Visible;
         SiteModeButton.Appearance = ControlAppearance.Primary;
         ListModeButton.Appearance = ControlAppearance.Transparent;
@@ -644,7 +649,7 @@ public partial class SitePage : UserControl
         if (ids.Count == 0) return false;
         foreach (var id in ids) StartDownload(new PageItem(id, Sources.CanonicalUrl(source, id), null));
         if (ids.Count == 1) { ShowSite(); Navigate(Sources.CanonicalUrl(source, ids[0])); }
-        else status($"{ids.Count}件の保存を予約しました。進み具合は「ホーム」のダウンロード一覧で確認できます。");
+        else status($"{ids.Count}件の保存を予約しました。進み具合は左の「ダウンロード」で確認できます。");
         return true;
     }
 
@@ -702,7 +707,10 @@ public partial class SitePage : UserControl
             || u.Host.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase));
     }
 
-    public bool IsSiteUrl(string? url) =>
+    public bool IsSiteUrl(string? url) => IsUrlOf(source, url);
+
+    /// <summary>そのサイトのページの URL か（画面をまだ作っていないサイトも調べられるように、画面と切り離してある）。</summary>
+    internal static bool IsUrlOf(string source, string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var u) && System.Text.RegularExpressions.Regex.IsMatch(u.Host, HostPattern(source));
 
     internal static string HostPattern(string source) => source switch

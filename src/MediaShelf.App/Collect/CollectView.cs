@@ -17,6 +17,8 @@ namespace MediaShelf.App.Collect;
 /// 保存先などの設定は、MediaShelf の設定の画面の「集める」の節（<see cref="SettingsPanel"/>）で変える。左の一覧の「集める」の「サイト」「ダウンロード」から開く。
 /// サイトのタブはサイトのアイコンだけで出す（名前はマウスを乗せると出る。2026-11-11 ユーザー希望）。サイトの画面の右のダウンロードの欄は出さない（同日。左の一覧の「ダウンロード」で見る）。
 /// 初めて開いたときは、MediaPick からの引き継ぎ（<see cref="CollectTakeover"/>）を案内し、押したら引き継いで始める。
+/// 2026-12-15: 画面（サイトごと・YouTube・URL から保存・ダウンロード・作者別）は、初めて見せるときに 1 つずつ作る
+/// （前は最初に全部作っていて、サイト・ダウンロード・作者別のどれを最初に開いても約 0.8 秒止まっていた）。
 /// 保存が終わった作品は、再走査を待たずにライブラリへ入れる（<see cref="ShellViewModel.TakeInSavedAsync"/>）。
 /// </summary>
 public sealed class CollectView : UserControl
@@ -38,16 +40,25 @@ public sealed class CollectView : UserControl
     readonly Grid root = new();
     readonly StackPanel tabs = new() { Orientation = Orientation.Horizontal };
     readonly Grid pageHost = new();
-    readonly List<(string Name, FrameworkElement Page)> pages = [];
-    readonly List<SitePage> sites = [];
+
+    /// <summary>画面の名前と作り方（タブの順。画面は <see cref="PageOf"/> で初めて見せるときに作る）。</summary>
+    readonly List<(string Name, Func<FrameworkElement> Create)> pages = [];
+
+    /// <summary>作った画面。</summary>
+    readonly Dictionary<string, FrameworkElement> created = [];
+
+    /// <summary>画面を作ったとき（テスト用。まだ見せていないので、ブラウザも起動していない）。</summary>
+    internal event Action<string, FrameworkElement>? PageCreated;
+
     Store? store;
     DownloadService? downloads;
-    DownloadsPage? downloadsPage;
-    UrlPage? urlPage;
     SiteIcons? icons;
 
-    /// <summary>アーティストの画面（作者別。段階4）。集めるの DB・ダウンロードを使うので、ここで作る。</summary>
-    public ArtistsPage? Artists { get; private set; }
+    ArtistsPage? artists;
+    Func<ArtistsPage>? createArtists;
+
+    /// <summary>アーティストの画面（作者別。段階4）。集めるの DB・ダウンロードを使うので、ここで作る（初めて使うとき）。引き継ぐ前は null。</summary>
+    public ArtistsPage? Artists => artists ??= createArtists?.Invoke();
     CoreWebView2Environment? environment;
     string? pending;
 
@@ -90,9 +101,12 @@ public sealed class CollectView : UserControl
         pending = page;
         if (pages.Count == 0)
             return;
-        var name = page == "ダウンロード" ? "ダウンロード" : tabs.Children.OfType<ToggleButton>().FirstOrDefault(t => t.IsChecked == true && (string)t.Tag != "ダウンロード")?.Tag as string ?? pages[0].Name;
-        Select(name);
+        // 「サイト」は最後に見ていたタブ（2026-12-15: 前は「ダウンロード」を開いて戻ると、いつも最初のタブになっていた）
+        Select(page == DownloadsPageName ? DownloadsPageName : lastTab ?? pages[0].Name);
     }
+
+    /// <summary>最後に見ていたサイトのタブ。</summary>
+    string? lastTab;
 
     // ───────────── 引き継ぎ ─────────────
 
@@ -172,15 +186,6 @@ public sealed class CollectView : UserControl
 
         CleanupPartialFiles(store, downloads);
         icons = new SiteIcons(Path.Combine(folder, "icons"));
-        foreach (var (source, _, home) in SiteList)
-        {
-            // 2026-11-13: 前は窓の右端までくっついていた。タブの段と同じ 16 の余白を左右にとる
-            var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin };
-            page.RegisterCreatorRequested += RegisterCreator;
-            sites.Add(page);
-        }
-        urlPage = new UrlPage(store, downloads, SetStatus) { Margin = PageMargin };
-        urlPage.RegisterCreatorRequested += RegisterCreator;
 
         // アーティストの画面（段階4）: 作者のアイコン・アカウントの自動の足し・作品を作者のフォルダーへ移す
         var avatars = new CreatorAutoFill(folder, store, downloads);
@@ -191,18 +196,30 @@ public sealed class CollectView : UserControl
         {
             var names = string.Join("・", added.Select(a => CreatorAccounts.SiteName(a.Source) is "Web" ? new Uri(a.Url).Host : CreatorAccounts.SiteName(a.Source)));
             SetStatus($"作者「{creator.Name}」に {names} のアカウントを足しました（X のプロフィールのリンク・Pawchive から）。");
-            if (Artists is { IsVisible: true } artists)
-                artists.Reload();
+            if (artists is { IsVisible: true } page)
+                page.Reload();
             mover.Request(creator.Id); // 増えたアカウントの作品も、作者のフォルダーへ移す
         });
-        Artists = new ArtistsPage(shell, store, SetStatus, OpenFromArtists, StartBulk, avatars, new SiteIconLoader(icons), mover);
-        downloadsPage = new DownloadsPage(store, downloads, SetStatus) { OpenSaved = path => _ = shell.OpenFileAsync(path) };
+        createArtists = () => new ArtistsPage(shell, store, SetStatus, OpenFromArtists, StartBulk, avatars, new SiteIconLoader(icons), mover);
 
-        for (var i = 0; i < SiteList.Length; i++)
-            pages.Add((SiteList[i].Name, sites[i]));
-        pages.Add(("YouTube", new PlaylistPanel(store, downloads, folder, SetStatus)));
-        pages.Add(("URL から保存", urlPage));
-        pages.Add(("ダウンロード", downloadsPage));
+        foreach (var (source, name, home) in SiteList)
+            pages.Add((name, () =>
+            {
+                // 2026-11-13: 前は窓の右端までくっついていた。タブの段と同じ 16 の余白を左右にとる
+                var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin };
+                page.RegisterCreatorRequested += RegisterCreator;
+                // サイトのアイコンは、ページを開いたときにブラウザが読んだものを覚える
+                page.FaviconLoaded += png => { if (icons.Save(source, png) is { } image) faces[source].Set(image); };
+                return page;
+            }));
+        pages.Add(("YouTube", () => new PlaylistPanel(store, downloads, folder, SetStatus)));
+        pages.Add((UrlPageName, () =>
+        {
+            var page = new UrlPage(store, downloads, SetStatus) { Margin = PageMargin };
+            page.RegisterCreatorRequested += RegisterCreator;
+            return page;
+        }));
+        pages.Add((DownloadsPageName, () => new DownloadsPage(store, downloads, SetStatus) { OpenSaved = path => _ = shell.OpenFileAsync(path) }));
 
         // 上: サイトのタブ。下: 画面
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -213,31 +230,27 @@ public sealed class CollectView : UserControl
         root.Children.Add(pageHost);
 
         var siteSources = SiteList.Select(s => (s.Name, s.Source)).Append(("YouTube", Sources.YouTube)).ToDictionary(s => s.Item1, s => s.Item2);
-        foreach (var (name, page) in pages)
+        foreach (var (name, _) in pages)
         {
-            page.Visibility = HiddenState(page);
-            pageHost.Children.Add(page);
-            page.IsVisibleChanged += (_, e) => { if (e.NewValue is true) StartBrowser(page); };
-            if (name == "ダウンロード")
+            if (name == DownloadsPageName)
                 continue; // ダウンロードは左の一覧の「ダウンロード」から開く
             var tab = new ToggleButton { Content = name, Tag = name, Style = TabStyle() };
             if (siteSources.TryGetValue(name, out var source))
             {
                 // サイトはアイコンだけ。アイコンはページを開いたときにブラウザが読んだもの（なければ頭文字）
-                var face = SiteFace(name, source);
+                var face = faces[source] = SiteFace(name, source);
                 tab.Content = face.Root;
                 tab.Padding = new Thickness(9, 6, 9, 6);
                 tab.ToolTip = name;
                 System.Windows.Automation.AutomationProperties.SetName(tab, name);
-                if (page is SitePage site)
-                    site.FaviconLoaded += png => { if (icons.Save(source, png) is { } image) face.Set(image); };
-                else if (face.Image.Source is null)
-                    _ = DownloadIconAsync(face, source, "https://www.youtube.com/favicon.ico");
+                if (source == Sources.YouTube && face.Image.Source is null)
+                    _ = DownloadIconAsync(face, source, "https://www.youtube.com/favicon.ico"); // YouTube の画面はブラウザではないので、ここで読む
             }
             tab.Click += (_, _) => Select(name);
             tabs.Children.Add(tab);
         }
-        Select(pending == "ダウンロード" ? "ダウンロード" : pages[0].Name);
+        if (pending is not null)
+            Show(pending); // 引き継ぎの案内から始めたとき。ふだんは、作ったあとに呼ばれる Show で最初の画面を作る（作者別から来たときは、まだどれも作らない）
         if (IsLoaded)
             _ = InitializeBrowsersAsync();
         else
@@ -271,14 +284,16 @@ public sealed class CollectView : UserControl
     }
 
     /// <summary>タブの名前（サイト・YouTube・URL から保存）と、ダウンロードの一覧のタブ。</summary>
-    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), "YouTube", "URL から保存", .. DownloadTabNames.Keys];
+    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), "YouTube", UrlPageName, .. DownloadTabNames.Keys];
 
     /// <summary>設定の画面で保存先を変えたとき、サイトの画面の保存先の表示を読み直す。</summary>
     public void RefreshFolders()
     {
-        foreach (var s in sites)
-            s.RefreshFolder();
-        urlPage?.RefreshFolder();
+        foreach (var page in created.Values)
+        {
+            (page as SitePage)?.RefreshFolder();
+            (page as UrlPage)?.RefreshFolder();
+        }
     }
 
     /// <summary>
@@ -315,8 +330,8 @@ public sealed class CollectView : UserControl
     {
         if (DownloadTabNames.TryGetValue(name, out var tab))
         {
-            Select("ダウンロード");
-            downloadsPage?.ShowTab(tab);
+            Select(DownloadsPageName);
+            (PageOf(DownloadsPageName) as DownloadsPage)?.ShowTab(tab);
         }
         else
             Select(name);
@@ -338,7 +353,7 @@ public sealed class CollectView : UserControl
     /// <summary>見本の画面: 表示しているサイトの画面に、架空の一覧ページの操作の段を出す（ページの中身はブラウザが別の窓に描くので写らない）。</summary>
     internal void ShowDemoPageBar()
     {
-        if (pages.FirstOrDefault(p => p.Page.Visibility == Visibility.Visible).Page is SitePage site)
+        if (created.Values.OfType<SitePage>().FirstOrDefault(p => p.Visibility == Visibility.Visible) is { } site)
             site.ShowBar(new PageBarState(true, "未確認 18 / 24", false, "この作品を保存", "「架空の作者」を全部保存", "3件を保存して、表示24件を確認済みに", 3, 24, true));
     }
 
@@ -351,6 +366,9 @@ public sealed class CollectView : UserControl
             Fallback.Visibility = Visibility.Collapsed;
         }
     }
+
+    /// <summary>サイトのタブのアイコン（提供元ごと）。</summary>
+    readonly Dictionary<string, Face> faces = [];
 
     Face SiteFace(string name, string source)
     {
@@ -373,13 +391,38 @@ public sealed class CollectView : UserControl
             face.Set(image);
     }
 
+    const string UrlPageName = "URL から保存";
+    const string DownloadsPageName = "ダウンロード";
+
+    /// <summary>
+    /// 画面（なければ作って、隠したまま置く。見えたときに、サイトと URL から保存はブラウザを起動する）。始めていない・名前が違うときは null。
+    /// </summary>
+    FrameworkElement? PageOf(string name)
+    {
+        if (created.TryGetValue(name, out var made))
+            return made;
+        if (pages.FirstOrDefault(p => p.Name == name).Create is not { } create)
+            return null;
+        var page = create();
+        created[name] = page;
+        page.Visibility = HiddenState(page);
+        pageHost.Children.Add(page);
+        page.IsVisibleChanged += (_, e) => { if (e.NewValue is true) StartBrowser(page); };
+        PageCreated?.Invoke(name, page);
+        return page;
+    }
+
     void Select(string name)
     {
-        foreach (var (pageName, page) in pages)
-            page.Visibility = pageName == name ? Visibility.Visible : HiddenState(page);
+        if (PageOf(name) is not { } selected)
+            return;
+        if (name != DownloadsPageName)
+            lastTab = name;
+        foreach (var page in created.Values.ToList())
+            page.Visibility = page == selected ? Visibility.Visible : HiddenState(page);
         foreach (var tab in tabs.Children.OfType<ToggleButton>())
             tab.IsChecked = (string)tab.Tag == name;
-        tabs.Visibility = name == "ダウンロード" ? Visibility.Collapsed : Visibility.Visible;
+        tabs.Visibility = name == DownloadsPageName ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>サイトと URL から保存の画面の余白（タブの段の左右と合わせる）。</summary>
@@ -429,7 +472,7 @@ public sealed class CollectView : UserControl
             var owner = main != IntPtr.Zero ? main
                 : PresentationSource.FromVisual(this) is HwndSource source ? source.Handle : new WindowInteropHelper(Window.GetWindow(this)).Handle;
             downloads.Attach(environment, owner);
-            foreach (var (_, page) in pages)
+            foreach (var page in created.Values.ToList())
                 StartBrowser(page); // 見えている画面だけ。ほかの画面は、見えたときに起動する
         }
         catch (Exception ex)
@@ -491,8 +534,8 @@ public sealed class CollectView : UserControl
         if (CreatorDialog.Add(owner, store, x, key, adult) is not { } id)
             return null;
         var saved = store.GetCreators().FirstOrDefault(c => c.Id == id)?.Name ?? key;
-        if (Artists is { IsVisible: true } artists)
-            artists.Reload();
+        if (artists is { IsVisible: true } page)
+            page.Reload();
         mover?.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
         return saved;
     }
@@ -501,41 +544,39 @@ public sealed class CollectView : UserControl
     void RegisterCreator(string url, string? title) =>
         Artists?.RegisterFromPage(url, title, () => shell.ShowNavPage(ShellViewModel.AuthorsLabel));
 
-    string NameOf(FrameworkElement page) => pages.First(p => p.Page == page).Name;
-
     /// <summary>作者の画面から URL を開く。対応サイトはそのサイトの画面、ほかは「URL から保存」。開いた最初のページで「戻る」を押すと作者別に戻る。</summary>
     void OpenFromArtists(string url)
     {
         void back() => shell.ShowNavPage(ShellViewModel.AuthorsLabel);
         shell.ShowNavPage("サイト");
-        if (sites.FirstOrDefault(s => s.IsSiteUrl(url)) is { } site)
+        if (SiteList.FirstOrDefault(s => SitePage.IsUrlOf(s.Source, url)).Name is { } name && PageOf(name) is SitePage site)
         {
-            Select(NameOf(site));
+            Select(name);
             site.OpenFrom(url, "作者", back);
         }
-        else if (urlPage is { } page)
+        else if (PageOf(UrlPageName) is UrlPage page)
         {
             page.OpenUrl(url, "作者", back);
-            Select(NameOf(page));
+            Select(UrlPageName);
         }
     }
 
     /// <summary>設定の「YouTube にログイン」など：「URL から保存」でページを開く（呼ぶ側が先に集めるの画面を出しておく）。</summary>
     public void OpenInUrlPage(string url)
     {
-        if (urlPage is not { } page)
+        if (PageOf(UrlPageName) is not UrlPage page)
             return;
         page.OpenUrl(url);
-        Select(NameOf(page));
+        Select(UrlPageName);
     }
 
     /// <summary>作者の画面の「全部保存」。そのサイトの画面で作者ページを開き、いつもの「全部保存」を始める。</summary>
     void StartBulk(string source, string url, string name)
     {
-        if (sites.FirstOrDefault(s => s.Source == source) is not { } site)
+        if (SiteList.FirstOrDefault(s => s.Source == source).Name is not { } tab || PageOf(tab) is not SitePage site)
             return;
         shell.ShowNavPage("サイト");
-        Select(NameOf(site));
+        Select(tab);
         site.Open(url);
         site.StartBulk(url, name);
     }

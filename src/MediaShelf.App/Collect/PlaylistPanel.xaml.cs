@@ -203,9 +203,9 @@ public partial class PlaylistPanel : UserControl
         var notes = new List<string>();
         if (saved.Count > 0) notes.Add($"保存済み {saved.Count}本");
         if (queuedAlready > 0) notes.Add($"予約済み {queuedAlready}本");
-        if (unavailable > 0) notes.Add($"取得できなかった動画 {unavailable}本（「ホーム」のダウンロード一覧から再試行できます）");
+        if (unavailable > 0) notes.Add($"取得できなかった動画 {unavailable}本（左の「ダウンロード」の「失敗」から再試行できます）");
         var skipped = notes.Count > 0 ? $"（{string.Join("、", notes)}は飛ばしました）" : "";
-        status(queued > 0 ? $"動画 {queued}本の保存{(audio ? "（音声だけ）" : "")}を予約しました{skipped}。進み具合は「ホーム」のダウンロード一覧で確認できます。"
+        status(queued > 0 ? $"動画 {queued}本の保存{(audio ? "（音声だけ）" : "")}を予約しました{skipped}。進み具合は左の「ダウンロード」で確認できます。"
             : $"保存を予約した動画はありません{skipped}。");
     }
 
@@ -704,7 +704,7 @@ public partial class PlaylistPanel : UserControl
         var rows = await CheckLocalAsync(candidateRows.Where(v => v.CanSave && v.Lists.Contains(id)).ToList(), download: true);
         if (rows is not { Count: > 0 } || !ConfirmMany(rows.Count)) return;
         var n = Enqueue(rows, _ => id);
-        status($"「{card.Title}」の {n}本の保存を予約しました。進み具合は「ホーム」のダウンロード一覧で確認できます。");
+        status($"「{card.Title}」の {n}本の保存を予約しました。進み具合は左の「ダウンロード」で確認できます。");
     }
 
     async void OnSaveAll(object sender, RoutedEventArgs e)
@@ -713,7 +713,7 @@ public partial class PlaylistPanel : UserControl
         var rows = await CheckLocalAsync(videoRows.Where(v => v.CanSave).ToList(), download: true);
         if (rows is not { Count: > 0 } || !ConfirmMany(rows.Count)) return;
         var n = Enqueue(rows, v => v.Lists[0]);
-        status($"{n}本の保存を予約しました。進み具合は「ホーム」のダウンロード一覧で確認できます。");
+        status($"{n}本の保存を予約しました。進み具合は左の「ダウンロード」で確認できます。");
     }
 
     /// <summary>「フォルダと照合」：ダウンロードはせず、フォルダに既にある動画を保存履歴に記録するだけ。</summary>
