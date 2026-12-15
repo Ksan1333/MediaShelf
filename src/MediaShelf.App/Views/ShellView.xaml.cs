@@ -53,7 +53,7 @@ public partial class ShellView : UserControl
                 shell.ClickPreviewRequested += OnClickPreview;
                 shell.RevealItemRequested += OnRevealItem;
                 shell.BackupSectionRequested += ScrollToBackupSection;
-                shell.SettingsSectionRequested += ScrollToSettingsSection;
+                shell.SettingsSectionRequested += ShowSettingsSection;
                 if (shell.SettingsSection != ShellViewModel.SettingsSections[0])
                     ScrollToSettingsSection(shell.SettingsSection); // 画面を作る前に選んでいた節（前は目次の ListBox の選択が拾っていた）
                 UpdateSortHeaders(shell);

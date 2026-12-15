@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using MediaShelf.App.Views;
 using MediaShelf.Remote;
 
 namespace MediaShelf.App.Remote;
@@ -43,7 +44,7 @@ internal sealed class RemotePage : UserControl
     private readonly StackPanel _rootsPanel = new();
     private readonly StackPanel _shelfPanel = new();
     private readonly StackPanel _historyPanel = new();
-    private readonly StackPanel _body = new();
+    private readonly PageColumns _body = new() { Margin = new Thickness(0, 12, 0, 0) };
     private readonly TextBox _serverName;
     private readonly TextBox _port;
     private readonly TextBox _ffmpeg;
@@ -68,20 +69,21 @@ internal sealed class RemotePage : UserControl
         _hideR18 = Check("R18 の作品をスマホの棚に出さない");
 
         // 2026-12-01（ユーザー「スマホから見るの画面が左に寄ってるので、全体にしてほしい」）: 幅の上限と左寄せをやめ、ページの幅いっぱいに使う
+        // 2026-12-15（ユーザー「画面を最大にすると…横にびよーんと伸びる」）: 広い窓ではカードを 2〜3 列に分ける（PageColumns）。ボタンは状態の文字のすぐ右
         var column = new StackPanel { Margin = new Thickness(16, 4, 16, 24) };
         column.Children.Add(Wrap("スマホ（MediaShelf Pocket・iPhone のブラウザーの MediaShelf Go）から、この PC の漫画とフォルダーを見られます。"
             + "サーバーはタスクトレイに常駐し、MediaShelf を閉じても動きます。家の Wi-Fi と、Tailscale でつないだ外出先から使えます。", _sub));
 
-        var head = new DockPanel { Margin = new Thickness(0, 10, 0, 0) };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        buttons.Children.Add(_serverButton);
-        buttons.Children.Add(_pauseButton);
-        DockPanel.SetDock(buttons, Dock.Right);
-        head.Children.Add(buttons);
+        var head = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         _statusText.FontSize = 14;
         _statusText.VerticalAlignment = VerticalAlignment.Center;
         _statusText.TextWrapping = TextWrapping.Wrap;
+        _statusText.Margin = new Thickness(0, 0, 10, 0);
         head.Children.Add(_statusText);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
+        buttons.Children.Add(_serverButton);
+        buttons.Children.Add(_pauseButton);
+        head.Children.Add(buttons);
         column.Children.Add(head);
         // 棚が使えないときだけ、ここに理由を出す（2026-12-01 ユーザー「棚のセクションはいらない」で「棚（漫画）」のカードはなくした）
         _shelfPanel.Margin = new Thickness(0, 8, 0, 0);
@@ -594,7 +596,7 @@ internal sealed class RemotePage : UserControl
         return new Border
         {
             Child = p, Background = _card, CornerRadius = new CornerRadius(16),
-            Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 12, 0, 0),
+            Padding = new Thickness(16, 12, 16, 14),
         };
     }
 

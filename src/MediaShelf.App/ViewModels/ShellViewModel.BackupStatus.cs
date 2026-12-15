@@ -13,7 +13,7 @@ public sealed partial class ShellViewModel
     public static BackupState DescribeBackup(int mirrors, int problems, int offline, int partial)
     {
         if (mirrors == 0)
-            return new("バックアップ先がまだありません", "下の「＋ 足す…」で、バックアップ元とバックアップ先を決めてください。", true);
+            return new("バックアップ先がまだありません", "「＋ 足す…」で、バックアップ元とバックアップ先を決めてください。", true);
         if (problems > 0)
             return new($"中身が合わないファイルが {problems:N0} 件あります", "下の一覧で確かめてください。どちらが正しいかはアプリには分からないので、自動では直しません。", true);
         if (offline > 0)

@@ -151,6 +151,17 @@ public partial class ShellView
         SettleSettingsScroll();
     }
 
+    /// <summary>
+    /// ツリー・帯で節を選んだ: その節へ送る。広い窓で節を列に分けているときは、選んだ節が画面の上に来るとは限らないので、
+    /// バックアップと同じように一瞬薄くして、どこかを示す（2026-12-15）。
+    /// </summary>
+    private void ShowSettingsSection(string section)
+    {
+        ScrollToSettingsSection(section);
+        if (!_syncingSettingsToc && PageColumns.GetIsWide(SettingsColumn) && SettingsSectionElement(section) is { } element)
+            Flash(element);
+    }
+
     /// <summary>選んだ節の頭のスクロール位置（いちばん下より先には行かない）。まだ配置されていなければ null。</summary>
     private double? SettingsSectionOffset(string section)
     {
@@ -183,17 +194,21 @@ public partial class ShellView
         if (_settingsSettleSection is not null)
             return;
         var current = ShellViewModel.SettingsSections[0];
-        if (SettingsScroll.ScrollableHeight > 0 && SettingsScroll.VerticalOffset >= SettingsScroll.ScrollableHeight - 1)
-            current = ShellViewModel.SettingsSections[^1];
-        else
+        var atEnd = SettingsScroll.ScrollableHeight > 0 && SettingsScroll.VerticalOffset >= SettingsScroll.ScrollableHeight - 1;
+        // 見えている上端にかかっている節。列に分けているときは、そのうちいちばん下で始まるもの（同じ高さなら左の列）
+        var line = SettingsScroll.VerticalOffset + 40;
+        var nearest = double.NegativeInfinity;
+        foreach (var section in ShellViewModel.SettingsSections)
         {
-            foreach (var section in ShellViewModel.SettingsSections)
-            {
-                if (SettingsSectionElement(section) is not { ActualHeight: > 0 } element)
-                    continue;
-                if (element.TransformToAncestor(SettingsColumn).Transform(new Point(0, 0)).Y <= SettingsScroll.VerticalOffset + 40)
-                    current = section;
-            }
+            if (SettingsSectionElement(section)?.Parent is not Border { ActualHeight: > 0 } box) // 節の枠（次の節までの余白も、その節とする）
+                continue;
+            var top = box.TransformToAncestor(SettingsColumn).Transform(new Point(0, 0)).Y;
+            if (top + box.ActualHeight + box.Margin.Bottom <= line)
+                continue; // もう上に隠れた
+            if (atEnd && section == ShellViewModel.SettingsSections[^1])
+                current = section;
+            else if (top <= line && top > nearest)
+                (nearest, current) = (top, section);
         }
         if (shell.SettingsSection == current)
             return;

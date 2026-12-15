@@ -3392,12 +3392,13 @@
                  v0.65.0: タブに分けた。v1.0.2: タブをやめて 1 ページにし、左に目次（2026-11-06 ユーザー選択「1 ページにする」「説明は 1 行に短く」）。
                  目次を押すとその節へスクロールし、スクロールすると目次の印がいま見ている節に動く。最大化したときは目次と本文を真ん中に置く -->
             <!-- 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 目次をバックアップと同じ左のツリーにし、本文は右まで広げる（上に帯「設定 › 節」） -->
+            <!-- 2026-12-15: 広い窓では、節を 2〜3 列に分ける（PageColumns）。1 列のまま広げると、名前と右のボタンが 1,600px も離れていた -->
             <DockPanel x:Name="SettingsPage" Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
             <!-- 2026-11-27: 目次のツリーはサイドバーの下の段へ移した（SettingsSideTree。同日ユーザー希望「全ての画面のレイアウトを統一させたい」） -->
             <ScrollViewer x:Name="SettingsScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto" ScrollChanged="OnSettingsScrolled"
                           PreviewMouseWheel="OnSettingsUserScroll" PreviewMouseDown="OnSettingsUserScroll" PreviewKeyDown="OnSettingsUserScroll">
-                <StackPanel x:Name="SettingsColumn" Margin="16,0,16,24" LayoutUpdated="OnSettingsLayoutUpdated">
-                    <StackPanel.Resources>
+                <views:PageColumns x:Name="SettingsColumn" Margin="16,0,16,24" Gap="32" RowGap="0" LayoutUpdated="OnSettingsLayoutUpdated">
+                    <views:PageColumns.Resources>
                         <!-- 2026-12-15: 色つきの囲みとカードをやめて平らにした（枠の中に枠があった）。どの設定がどの節のものかは、
                              節の記号と色の見出し（2026-11-12 ユーザー「どの設定がどのセクションに属してるかわかりにくい」）・見出しより 1 段下げた中身・節の間の線で見せる -->
                         <Style x:Key="SettingsSectionBox" TargetType="Border">
@@ -3405,6 +3406,13 @@
                             <Setter Property="BorderThickness" Value="0,1,0,0" />
                             <Setter Property="Padding" Value="30,10,0,0" />
                             <Setter Property="Margin" Value="0,0,0,18" />
+                            <Style.Triggers>
+                                <!-- いちばん上の節には線を引かない -->
+                                <Trigger Property="views:PageColumns.IsTop" Value="True">
+                                    <Setter Property="BorderThickness" Value="0" />
+                                    <Setter Property="Padding" Value="30,2,0,0" />
+                                </Trigger>
+                            </Style.Triggers>
                         </Style>
                         <!-- 節の見出し: 左の目次と同じ記号（Tag）と名前。記号は中身の左の余白に出す -->
                         <Style x:Key="SettingsSectionLabel" TargetType="Label">
@@ -3453,10 +3461,10 @@
                             <Setter Property="HorizontalContentAlignment" Value="Center" />
                             <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
                         </Style>
-                    </StackPanel.Resources>
+                    </views:PageColumns.Resources>
 
                     <!-- ===== メディア ===== -->
-                    <Border Style="{StaticResource SettingsSectionBox}" BorderThickness="0" Padding="30,2,0,0">
+                    <Border Style="{StaticResource SettingsSectionBox}">
                     <StackPanel x:Name="SettingsSectionMedia">
                     <Label Content="メディア" Tag="&#xE8B7;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7CB8FF" />
                     <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定）
@@ -3937,7 +3945,7 @@
                     </Border>
                     </StackPanel>
                     </Border>
-                </StackPanel>
+                </views:PageColumns>
             </ScrollViewer>
             </DockPanel>
 
@@ -4174,16 +4182,17 @@
             <!-- v1.8.0（2026-11-09 ユーザー指摘「バックアップの UIUX がわかりにくすぎる」）: 先頭に今の状態とボタン 1 つ。その下を 自動 / 完全バックアップ / 待っている作業 / 消す予定 に分ける -->
             <!-- 2026-11-14 ユーザー希望「バックアップと重複画面のUIをなおして」: 左にほかの画面と同じツリー（節へ送る）。
                  「全画面にするとカードが左端に寄ってる」: 幅の上限（1000）をやめ、右まで広げる -->
+            <!-- 2026-12-15 ユーザー指摘「画面を最大にすると…横にびよーんと伸びる」: 広い窓では 左の列に今の状態と気をつけること、右の列に完全バックアップの組を 1 枚ずつ並べる（PageColumns） -->
             <DockPanel x:Name="BackupPage" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}">
             <!-- 2026-11-27: 節のツリーはサイドバーの下の段へ移した（BackupSideTree） -->
             <ScrollViewer x:Name="BackupScroll" VerticalScrollBarVisibility="Auto">
-                <Grid Margin="16,0,16,24">
-                <StackPanel x:Name="BackupColumn">
-                    <StackPanel.Resources>
+                <Grid Margin="16,8,16,24">
+                <views:PageColumns x:Name="BackupColumn">
+                    <views:PageColumns.Resources>
                         <Style x:Key="BackupCard" TargetType="Border">
                             <Setter Property="CornerRadius" Value="16" />
                             <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-                            <Setter Property="Padding" Value="16,10" />
+                            <Setter Property="Padding" Value="16,14" />
                         </Style>
                         <Style x:Key="BackupHeading" TargetType="TextBlock">
                             <Setter Property="FontSize" Value="16" />
@@ -4197,10 +4206,10 @@
                             <Setter Property="TextWrapping" Value="Wrap" />
                             <Setter Property="Margin" Value="4,6,0,10" />
                         </Style>
-                    </StackPanel.Resources>
+                    </views:PageColumns.Resources>
 
                     <!-- 今の状態。すべてのバックアップはここから始める -->
-                    <Border x:Name="BackupStatusCard" Margin="0,8,0,0" CornerRadius="16" Padding="18,16" Background="{StaticResource SurfaceBrush}">
+                    <Border x:Name="BackupStatusCard" views:PageColumns.Column="0" CornerRadius="16" Padding="18,16" Background="{StaticResource SurfaceBrush}">
                         <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
                                 <Button x:Name="BackupAllButton" Style="{StaticResource PrimaryButton}" Padding="18,9" Content="すべてバックアップ…" Command="{Binding BackupEverythingCommand}"
@@ -4243,7 +4252,7 @@
                     </Border>
 
                     <!-- v1.3.0（2026-11-06 ユーザー希望「バックアップの進捗が分かるようにしたい」。仮 UI）: 進んでいるバックアップ -->
-                    <Border x:Name="BackupProgressPanel" Margin="0,16,0,0" CornerRadius="16" Padding="16,12" Background="{StaticResource Surface2Brush}"
+                    <Border x:Name="BackupProgressPanel" views:PageColumns.Column="0" CornerRadius="16" Padding="16,12" Background="{StaticResource Surface2Brush}"
                             BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
                             DataContext="{Binding BackupProgress}"
                             Visibility="{Binding DataContext.IsBackupInProgress, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
@@ -4268,7 +4277,7 @@
                     </Border>
 
                     <!-- 中断した操作（§5.11: 復旧できるもの・手で確かめるものを出す） -->
-                    <Border x:Name="InterruptedSection" Margin="0,16,0,0" CornerRadius="16" Padding="16,12" Background="{StaticResource SurfaceBrush}"
+                    <Border x:Name="InterruptedSection" views:PageColumns.Column="0" CornerRadius="16" Padding="16,12" Background="{StaticResource SurfaceBrush}"
                             BorderBrush="{StaticResource WarningBrush}" BorderThickness="1"
                             Visibility="{Binding HasInterrupted, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
@@ -4286,7 +4295,7 @@
                                     <DataTemplate DataType="{x:Type vm:InterruptedRow}">
                                         <DockPanel Margin="0,8,0,0">
                                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                                                <Button Style="{StaticResource FilterButton}" Content="片付ける" CommandParameter="{Binding}"
+                                                <Button Margin="0" Style="{StaticResource FilterButton}" Content="片付ける" CommandParameter="{Binding}"
                                                         ToolTip="アプリが作った途中のコピーを消す（元のファイルには触れない）"
                                                         Visibility="{Binding CanCleanUp, Converter={StaticResource BoolToVisibility}}"
                                                         Command="{Binding DataContext.CleanUpInterruptedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
@@ -4307,21 +4316,26 @@
                     </Border>
 
                     <!-- v1.2.0: 完全バックアップ（どのフォルダーでも。押したときだけ。毎回確認の画面） -->
-                    <DockPanel x:Name="MirrorSection" Margin="0,24,0,0">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Content="＋ 足す…"
-                                Command="{Binding AddMirrorCommand}" ToolTip="バックアップ元とバックアップ先のフォルダーを選ぶ（ライブラリの外のフォルダーでもよい）" />
+                    <StackPanel x:Name="MirrorSection" views:PageColumns.Column="1" views:PageColumns.Span="-1">
+                    <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
                         <TextBlock Style="{StaticResource BackupHeading}" Text="完全バックアップ" />
-                    </DockPanel>
+                        <Button Style="{StaticResource FilterButton}" Content="＋ 足す…"
+                                Command="{Binding AddMirrorCommand}" ToolTip="バックアップ元とバックアップ先のフォルダーを選ぶ（ライブラリの外のフォルダーでもよい）" />
+                    </StackPanel>
                     <TextBlock Style="{StaticResource BackupNote}" Text="バックアップ先を元とまったく同じにそろえます（先に一覧を見せてから行います）。" ToolTip="バックアップ先をバックアップ元とまったく同じにします。大きさや更新日時が違うものは元のもので置き換え、元にないものと置き換えた古い方は、先の中のごみ箱フォルダー（.mediashelf-trash）へ移します（Windows のごみ箱は使いません。そこから戻せます）。行うのは押したときだけで、先に一覧を見せます。壊れていないか確かめるときは、行を右クリック →「中身を照合…」。" />
-                    <Border Style="{StaticResource BackupCard}">
-                        <StackPanel>
-                            <TextBlock Margin="0,6" Foreground="{StaticResource SubtleTextBrush}" Text="まだありません。「＋ 足す…」でフォルダーの組を決められます。" TextWrapping="Wrap"
-                                       Visibility="{Binding HasNoMirrors, Converter={StaticResource BoolToVisibility}}" />
+                    <Border Style="{StaticResource BackupCard}" Visibility="{Binding HasNoMirrors, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Foreground="{StaticResource SubtleTextBrush}" Text="まだありません。「＋ 足す…」でフォルダーの組を決められます。" TextWrapping="Wrap" />
+                    </Border>
                             <ItemsControl x:Name="MirrorList" ItemsSource="{Binding Mirrors}" Focusable="False">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <views:PageColumns Fill="Rows" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:MirrorRow}">
-                                        <DockPanel Background="Transparent" Margin="0,6">
-                                            <DockPanel.ContextMenu>
+                                        <Border Style="{StaticResource BackupCard}">
+                                            <Border.ContextMenu>
                                                 <ContextMenu Style="{StaticResource DarkContextMenu}">
                                                     <MenuItem Header="実行…" CommandParameter="{Binding}" Command="{Binding Data.RunMirrorCommand, Source={StaticResource Shell}}" />
                                                     <MenuItem Header="{Binding VerifyMenuText}" CommandParameter="{Binding}" Command="{Binding Data.VerifyMirrorCommand, Source={StaticResource Shell}}" />
@@ -4331,7 +4345,8 @@
                                                     <Separator />
                                                     <MenuItem Header="外す…" CommandParameter="{Binding}" Command="{Binding Data.RemoveMirrorCommand, Source={StaticResource Shell}}" />
                                                 </ContextMenu>
-                                            </DockPanel.ContextMenu>
+                                            </Border.ContextMenu>
+                                        <DockPanel>
                                             <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Content="実行…" CommandParameter="{Binding}"
                                                     ToolTip="この完全バックアップを行う（一覧を確かめてから）。外すときは行を右クリック"
                                                     Command="{Binding DataContext.RunMirrorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
@@ -4349,21 +4364,22 @@
                                                     </TextBlock.ToolTip>
                                                     <Run Text="{Binding StateText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding SourceText, Mode=OneWay}" /><Run Text="  →  " /><Run Text="{Binding TargetText, Mode=OneWay}" />
                                                 </TextBlock>
-                                                <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding LastRunText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding LastRunText}" />
-                                                <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding VerifyText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding VerifyText}" />
+                                                <!-- 2026-12-15: 列に分けるとカードが狭くなるので、実行と照合の結果は切らずに折り返す -->
+                                                <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding LastRunText}" TextWrapping="Wrap" />
+                                                <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding VerifyText}" TextWrapping="Wrap" />
                                                 <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding ExcludesText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ExcludesText}"
                                                            Visibility="{Binding HasExcludes, Converter={StaticResource BoolToVisibility}}" />
                                             </StackPanel>
                                         </DockPanel>
+                                        </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                        </StackPanel>
-                    </Border>
+                    </StackPanel>
 
                     <!-- 2026-11-10: 中身の照合で見つけた問題（あるときだけ）。どちらが正しいかは分からないので、確かめる場所を開けるようにする -->
-                    <StackPanel x:Name="MirrorProblemSection" Visibility="{Binding HasMirrorProblems, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Margin="4,24,12,0" Style="{StaticResource BackupHeading}" Text="{Binding MirrorProblemsHeading}" />
+                    <StackPanel x:Name="MirrorProblemSection" views:PageColumns.Column="0" Visibility="{Binding HasMirrorProblems, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Margin="4,8,12,0" Style="{StaticResource BackupHeading}" Text="{Binding MirrorProblemsHeading}" />
                         <TextBlock Style="{StaticResource BackupNote}" Text="{Binding MirrorProblemsNote}" />
                         <Border Style="{StaticResource BackupCard}">
                             <ItemsControl ItemsSource="{Binding MirrorProblems}" Focusable="False">
@@ -4380,7 +4396,7 @@
                                             </DockPanel.ContextMenu>
                                             <!-- 2026-11-14 ユーザー指摘（できることが右クリックにしかない）: 両方の場所を開くボタンを行に出す -->
                                             <StackPanel DockPanel.Dock="Right" Margin="16,0,0,0" Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Button Style="{StaticResource FilterButton}" Content="元を開く" CommandParameter="{Binding}"
+                                                <Button Margin="0" Style="{StaticResource FilterButton}" Content="元を開く" CommandParameter="{Binding}"
                                                         ToolTip="バックアップ元のファイルの場所を開く"
                                                         Command="{Binding DataContext.RevealMirrorProblemSourceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                                 <Button Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="先を開く" CommandParameter="{Binding}"
@@ -4402,7 +4418,7 @@
                             </ItemsControl>
                         </Border>
                     </StackPanel>
-                </StackPanel>
+                </views:PageColumns>
                 </Grid>
             </ScrollViewer>
             </DockPanel>
@@ -4411,9 +4427,32 @@
                  上に状態と操作（固定）、下に中身が同じファイルの組ごとにカードを横に並べる。チェックしたものを確認のあとでごみ箱へ移す -->
             <DockPanel x:Name="DuplicatesPage" Visibility="{Binding IsDuplicatesPage, Converter={StaticResource BoolToVisibility}}">
                 <!-- 2026-11-14 ユーザー希望「ほかの画面とそろえる」の種類のツリー（選ぶとその種類に絞る）は、2026-11-27 からサイドバーの下の段 -->
-                <StackPanel DockPanel.Dock="Top" Margin="16,8,16,0">
-                    <Border x:Name="DuplicateStatusCard" CornerRadius="16" Padding="18,16" Background="{StaticResource SurfaceBrush}">
+                <!-- 2026-12-15 ユーザー指摘「画面を最大にすると…横にびよーんと伸びる」: 広い窓では 左に今の状態、右端の列に進み具合と操作をまとめ、下の組のカードも列に分ける（PageColumns） -->
+                <views:PageColumns x:Name="DuplicateHead" DockPanel.Dock="Top" StretchLast="True" NarrowBelow="800">
+                    <views:PageColumns.Style>
+                        <Style TargetType="views:PageColumns">
+                            <Setter Property="Margin" Value="16,8,16,12" />
+                            <Style.Triggers>
+                                <!-- 下の一覧にスクロールバーが出ている間は、その幅だけ右を空けて、一覧の列とそろえる -->
+                                <DataTrigger Binding="{Binding ComputedVerticalScrollBarVisibility, ElementName=DuplicateScroll}" Value="Visible">
+                                    <Setter Property="Margin" Value="16,8,32,12" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </views:PageColumns.Style>
+                    <Border x:Name="DuplicateStatusCard" views:PageColumns.Column="0" views:PageColumns.Span="-1" CornerRadius="16" Padding="18,16" Background="{StaticResource SurfaceBrush}">
                         <DockPanel>
+                            <DockPanel.Style>
+                                <Style TargetType="DockPanel">
+                                    <Setter Property="VerticalAlignment" Value="Top" />
+                                    <Style.Triggers>
+                                        <!-- 広い窓では、ボタンをカードの右端でなく文字のすぐ右に置く -->
+                                        <Trigger Property="views:PageColumns.IsWide" Value="True">
+                                            <Setter Property="HorizontalAlignment" Value="Left" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DockPanel.Style>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
                                 <Button x:Name="FindDuplicatesButton" Padding="18,9" Content="{Binding DuplicateFindButtonText}"
                                         Command="{Binding FindDuplicatesCommand}" IsEnabled="{Binding CanFindDuplicates}" ToolTip="選んだフォルダーから、中身がまったく同じファイルを探す（ファイルは変えない）">
@@ -4522,7 +4561,7 @@
                     </Border>
 
                     <!-- 探している間の進み具合 -->
-                    <Border Margin="0,12,0,0" CornerRadius="16" Padding="16,12" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                    <Border x:Name="DuplicateProgressPanel" views:PageColumns.Column="-1" CornerRadius="16" Padding="16,12" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
                             Visibility="{Binding IsFindingDuplicates, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel>
                             <TextBlock x:Name="DuplicateProgressHeading" FontSize="15" FontWeight="SemiBold" Text="{Binding DuplicateProgressText}" />
@@ -4535,11 +4574,27 @@
 
                     <!-- 操作の帯: 種類の絞り込み・ページ・選んだものをごみ箱へ -->
                     <!-- 2026-11-13: 前は DockPanel で、窓が狭いと「選んだ N 件」が右のボタンの下にもぐった。左の絞り込みは残りの幅で折り返す -->
-                    <Grid x:Name="DuplicateToolbar" Margin="0,14,0,6" Visibility="{Binding HasDuplicateResult, Converter={StaticResource BoolToVisibility}}">
+                    <!-- 広い窓では右端の列のカードにし、1 段目に絞り込みと選んだ数、2 段目にボタンを置く（狭い窓でも 2 段。1 段だと「決まった」がボタンの下に隠れた） -->
+                    <Border x:Name="DuplicateToolbar" views:PageColumns.Column="-1" CornerRadius="16" Visibility="{Binding HasDuplicateResult, Converter={StaticResource BoolToVisibility}}">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Style.Triggers>
+                                    <Trigger Property="views:PageColumns.IsWide" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                        <Setter Property="Padding" Value="18,16" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                    <Grid VerticalAlignment="Top">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <!-- 2026-11-14: 種類の絞り込みは左のツリーと上の帯に移した（ここのボタンはやめた） -->
                         <!-- 2026-11-14: 種類のボタンをツリーへ移して左が空いたので、選んだ数は左に置く -->
                         <!-- 2026-11-20 重複画面の段階②: 左に「すべて」「決まっていない」「決まった」の切り替え（左のツリーの種類の絞り込みと両方かける） -->
@@ -4559,10 +4614,27 @@
                             </ItemsControl>
                             <TextBlock Margin="4,0,12,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateSelectionText}" />
                         </WrapPanel>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Setter Property="Grid.Column" Value="1" />
+                                    <Style.Triggers>
+                                        <Trigger Property="views:PageColumns.IsNarrow" Value="True">
+                                            <Setter Property="Grid.Column" Value="0" />
+                                            <Setter Property="Grid.Row" Value="1" />
+                                            <Setter Property="Margin" Value="0,8,0,0" />
+                                        </Trigger>
+                                        <Trigger Property="views:PageColumns.IsWide" Value="True">
+                                            <Setter Property="Grid.Column" Value="0" />
+                                            <Setter Property="Grid.Row" Value="1" />
+                                            <Setter Property="Margin" Value="0,12,0,0" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
                             <!-- 2026-11-20 重複画面の段階②: 規則の順に残すファイルを決め、ほかを選ぶ（今の絞り込みの全部のページの組。ごみ箱へ移すのは確認のあと） -->
                             <!-- 2026-11-24: 似ている画像を出している間は隠す（中身が違うので規則では選ばない） -->
-                            <Button x:Name="DuplicateAutoButton" Click="OnDropDownClick" IsEnabled="{Binding CanSelectDuplicates}"
+                            <Button x:Name="DuplicateAutoButton" Margin="0" Click="OnDropDownClick" IsEnabled="{Binding CanSelectDuplicates}"
                                     ToolTip="規則の順に残すファイルを決め、組のほかのファイルを選ぶ（今の絞り込みの全部のページ。手で選んだ組は変えない）">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource FilterButton}">
@@ -4597,22 +4669,40 @@
                                     ToolTip="選んだファイルを、残すファイルと読み比べてからごみ箱へ移す（確認の画面のあとで）" />
                         </StackPanel>
                     </Grid>
+                    </Border>
 
                     <!-- 2026-11-20 重複画面の段階③: 左のツリーでフォルダーの組を選んでいる間だけ、どの側を残すかのボタン（絞った組の全部のページに効く）。
                          2026-11-21: 組み合わせの側の数だけ「『A』を残す」、フォルダーを選んでいる間は「『A』を残す」「『A』の重複を選ぶ」 -->
-                    <Border x:Name="DuplicatePairBar" Margin="0,0,0,6" Padding="12,8" CornerRadius="12" Background="{StaticResource AccentSoftBrush}"
+                    <Border x:Name="DuplicatePairBar" views:PageColumns.Column="-1" Padding="12,8" CornerRadius="12" Background="{StaticResource AccentSoftBrush}"
                             Visibility="{Binding HasDuplicatePairSides, Converter={StaticResource BoolToVisibility}}">
-                        <DockPanel>
-                            <ItemsControl DockPanel.Dock="Right" VerticalAlignment="Center" Focusable="False" IsEnabled="{Binding CanSelectDuplicates}"
+                        <DockPanel VerticalAlignment="Center">
+                            <ItemsControl VerticalAlignment="Center" Focusable="False" IsEnabled="{Binding CanSelectDuplicates}"
                                           ItemsSource="{Binding DuplicatePairActions}">
+                                <ItemsControl.Style>
+                                    <Style TargetType="ItemsControl">
+                                        <Setter Property="DockPanel.Dock" Value="Right" />
+                                        <Setter Property="Margin" Value="0,-3,-8,-3" />
+                                        <Style.Triggers>
+                                            <!-- 列が狭いときは、ボタンを説明の下に置く（横に並べると説明が細長くなる） -->
+                                            <Trigger Property="views:PageColumns.IsNarrow" Value="True">
+                                                <Setter Property="DockPanel.Dock" Value="Bottom" />
+                                                <Setter Property="Margin" Value="0,5,-8,-3" />
+                                            </Trigger>
+                                            <Trigger Property="views:PageColumns.IsWide" Value="True">
+                                                <Setter Property="DockPanel.Dock" Value="Bottom" />
+                                                <Setter Property="Margin" Value="0,5,-8,-3" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ItemsControl.Style>
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
-                                        <StackPanel Orientation="Horizontal" />
+                                        <WrapPanel Orientation="Horizontal" />
                                     </ItemsPanelTemplate>
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Button Margin="8,0,0,0" Style="{StaticResource FilterButton}" Content="{Binding Text}" ToolTip="{Binding ToolTip}"
+                                        <Button Margin="0,3,8,3" Style="{StaticResource FilterButton}" Content="{Binding Text}" ToolTip="{Binding ToolTip}"
                                                 CommandParameter="{Binding Parameter}"
                                                 Command="{Binding DataContext.DuplicatePairActionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                     </DataTemplate>
@@ -4621,7 +4711,7 @@
                             <TextBlock Margin="0,0,12,0" VerticalAlignment="Center" FontSize="13" Text="{Binding DuplicatePairText}" TextWrapping="Wrap" />
                         </DockPanel>
                     </Border>
-                </StackPanel>
+                </views:PageColumns>
 
                 <!-- ページ送り（下に固定） -->
                 <DockPanel DockPanel.Dock="Bottom" Margin="16,6,16,10" Visibility="{Binding HasDuplicatePages, Converter={StaticResource BoolToVisibility}}">
@@ -4637,11 +4727,16 @@
                         <TextBlock Margin="4,12" Foreground="{StaticResource SubtleTextBrush}" Text="この種類の重複はありません。" TextWrapping="Wrap"
                                    Visibility="{Binding IsDuplicateEmpty, Converter={StaticResource BoolToVisibility}}" />
                         <ItemsControl x:Name="DuplicateGroupList" ItemsSource="{Binding DuplicateGroups}" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <views:PageColumns Fill="Shortest" NarrowBelow="900" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:DuplicateGroupRow}">
                                     <!-- 2026-11-10 ユーザー指摘「重複ファイルは一つの要素で幅を取りすぎ」: ファイルごとのカード（幅 208・高さ 140 の絵）をやめ、
                                          組の左に見本の絵を 1 つ（中身が同じなので）、右にファイルを 1 行ずつ並べる -->
-                                    <Border x:Name="GroupCard" Margin="0,0,0,8" CornerRadius="12" Padding="10" Background="{StaticResource SurfaceBrush}">
+                                    <Border x:Name="GroupCard" CornerRadius="12" Padding="10" Background="{StaticResource SurfaceBrush}">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
@@ -4658,7 +4753,7 @@
                                                     <Image Source="{Binding Cover.Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
                                                 </Grid>
                                             </Border>
-                                            <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                            <StackPanel x:Name="GroupFiles" Grid.Column="1" Margin="12,0,0,0">
                                                 <TextBlock Margin="8,0,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding HeaderText}" TextTrimming="CharacterEllipsis" />
                                                 <ItemsControl x:Name="ExactFileList" ItemsSource="{Binding Files}" Focusable="False">
                                                     <ItemsControl.ItemTemplate>
@@ -4697,13 +4792,18 @@
                                                                         <ColumnDefinition Width="132" />
                                                                         <ColumnDefinition Width="80" />
                                                                     </Grid.ColumnDefinitions>
+                                                                    <!-- 2 段目は、カードの幅が狭いときの場所（2026-12-15。下の IsNarrow のトリガー） -->
+                                                                    <Grid.RowDefinitions>
+                                                                        <RowDefinition Height="Auto" />
+                                                                        <RowDefinition Height="Auto" />
+                                                                    </Grid.RowDefinitions>
                                                                     <CheckBox x:Name="Pick" VerticalAlignment="Center" IsChecked="{Binding IsChecked, Mode=TwoWay}" ToolTip="ごみ箱へ移すものに選ぶ" />
                                                                     <!-- 2026-11-14: 保管のファイルは選べないので、チェックの代わりに鍵を出す -->
                                                                     <TextBlock x:Name="KeptLock" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}"
                                                                                FontSize="14" Foreground="{StaticResource WarningBrush}" Text="&#xE72E;" ToolTip="保管フォルダーのファイルはごみ箱へ移しません" />
                                                                     <TextBlock x:Name="NameText" Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                                                                     <!-- 入りきらないときは頭を切る（末尾のフォルダー名を残す）。2026-11-21: ドライブからのフルパスにし、指を乗せると全部を出す -->
-                                                                    <views:HeadTrimmedText Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding FolderText}"
+                                                                    <views:HeadTrimmedText x:Name="PlaceText" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding FolderText}"
                                                                                            ToolTip="{Binding FolderText}" />
                                                                     <TextBlock Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="13"
                                                                                Foreground="{StaticResource SubtleTextBrush}" Text="{Binding FileSizeText}" />
@@ -4733,6 +4833,13 @@
                                                                 <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
                                                                     <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
                                                                 </Trigger>
+                                                                <Trigger SourceName="Card" Property="views:PageColumns.IsNarrow" Value="True">
+                                                                    <Setter TargetName="NameText" Property="Grid.ColumnSpan" Value="2" />
+                                                                    <Setter TargetName="PlaceText" Property="Grid.Row" Value="1" />
+                                                                    <Setter TargetName="PlaceText" Property="Grid.Column" Value="1" />
+                                                                    <Setter TargetName="PlaceText" Property="Grid.ColumnSpan" Value="5" />
+                                                                    <Setter TargetName="PlaceText" Property="Margin" Value="6,1,0,0" />
+                                                                </Trigger>
                                                                 <DataTrigger Binding="{Binding IsChecked}" Value="True">
                                                                     <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource DangerBrush}" />
                                                                     <Setter TargetName="NameText" Property="Opacity" Value="0.6" />
@@ -4751,14 +4858,15 @@
                                                 <!-- 2026-11-24 ユーザー希望「両方の画像のサムネイルを出して、サムネをタップしたら確認できるようにもしたい。あとはサイズと日付とフォルダパスとかも
                                                      見れるといいね」: 似ている画像の組は中身が違うので、ファイルごとに大きめの絵のカードを横に並べる。絵を押すと開き、カードのほかの所を押すと選ぶ・外す -->
                                                 <ItemsControl x:Name="SimilarFileList" ItemsSource="{Binding Files}" Focusable="False" Visibility="Collapsed">
+                                                    <!-- 2026-12-15: 幅を 276 に決めず、組の件数に合わせて 232〜360 で並べる（2 件なら大きく、3 件でも 1 段に入る） -->
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
-                                                            <WrapPanel Orientation="Horizontal" />
+                                                            <views:PageColumns Fill="Rows" FitToCount="True" MinColumnWidth="232" MaxColumnWidth="360" MaxColumns="12" Gap="8" RowGap="8" />
                                                         </ItemsPanelTemplate>
                                                     </ItemsControl.ItemsPanel>
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate DataType="{x:Type vm:DuplicateFileRow}">
-                                                            <Border x:Name="SimilarCard" Width="276" Margin="0,0,8,8" Padding="8" CornerRadius="10" BorderThickness="1"
+                                                            <Border x:Name="SimilarCard" Padding="8" CornerRadius="10" BorderThickness="1"
                                                                     Background="{StaticResource Surface2Brush}" BorderBrush="Transparent" ToolTip="{Binding ToolTipText}" Cursor="Hand"
                                                                     MouseLeftButtonDown="OnDuplicateRowMouseDown">
                                                                 <Border.ContextMenu>
@@ -4864,6 +4972,7 @@
                                             <Setter TargetName="CoverBox" Property="Visibility" Value="Collapsed" />
                                             <Setter TargetName="ExactFileList" Property="Visibility" Value="Collapsed" />
                                             <Setter TargetName="SimilarFileList" Property="Visibility" Value="Visible" />
+                                            <Setter TargetName="GroupFiles" Property="Margin" Value="0" />
                                         </DataTrigger>
                                         <!-- 2026-11-20 重複画面の段階②: 今の絞り込みに合わなくなった組は、ページを送るか絞り込みを選び直すまで薄く出す -->
                                         <DataTrigger Binding="{Binding IsDimmed}" Value="True">

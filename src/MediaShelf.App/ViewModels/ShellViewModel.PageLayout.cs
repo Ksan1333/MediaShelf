@@ -8,12 +8,14 @@ public sealed record PageCrumb(string Label, NavItem? Target, bool IsCurrent);
 // ---- すべての画面で同じ形（2026-11-27 ユーザー希望「全ての画面で検索バーのレイアウトを一致させて」「後全ての画面でパンくずリストを出して」
 //      「ダウンロードやバックアップ重複もギャラリーと同じような表示にしてトップバー、検索バー、パンくずリストを出すようにして。全ての画面のレイアウトを統一させたい」）----
 // 検索欄は最上段、パンくずと操作のアイコンはその下の 1 行で、どの画面でも同じ位置に出す（2026-12-15。アイコンは ShellViewModel.TopBar.cs）。
-// 検索を使えない画面では、検索欄を淡色で出す（押せない）。パンくずは画面ごとの帯（フォルダーのアドレスバー・タグ別・設定など）がなければ、画面の名前のパンくず。
+// 検索を使えない画面では、検索欄を淡色で出す（押せない。設定だけは出さない）。パンくずは画面ごとの帯（フォルダーのアドレスバー・タグ別・設定など）がなければ、画面の名前のパンくず。
 public sealed partial class ShellViewModel
 {
     /// <summary>検索バーを、その画面で使えない形（淡色）で出す（一覧・タグ別・作者別のほか）。
-    /// 新着の整理も出す（タブと操作の帯はパンくずの下。2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」）。</summary>
-    public bool ShowPlaceholderSearch => !ShowGalleryFilterBar && !IsTagsPage && !IsAuthorCardsPage && !IsArtistsPage; // 作者の画面は自分の検索の段（ArtistsPage.PlaceParts）
+    /// 新着の整理も出す（タブと操作の帯はパンくずの下。2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」）。
+    /// 設定では出さない（2026-12-15 ユーザー「設定についてはかくそう」）。</summary>
+    public bool ShowPlaceholderSearch => !ShowGalleryFilterBar && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage
+        && !IsArtistsPage; // 作者の画面は自分の検索の段（ArtistsPage.PlaceParts）
 
     /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。</summary>
     public bool ShowPlainCrumb => !(IsTagsPage || IsAuthorCardsPage || IsBackupPage || IsDuplicatesPage || IsSettingsPage || IsFolderMode || ShowGroupBar);
