@@ -137,7 +137,10 @@ public static partial class WorkDetector
         // ルートと分類用フォルダー（10_video / @inbox 等）は作品にしない。音楽フォルダーの中はフォルダーを作品にまとめない
         var music = context.IsMusicFolder(dir.RelativePath);
         var templates = music ? null : context.FormatOf(dir.RelativePath);
-        if (!music && context.GroupingOf(dir.RelativePath) is { } grouping)
+        // 2026-12-15 ユーザー指摘「新着の整理で動画が…作者名のフォルダに入った状態になってる。中身を全部出す形にしてほしい」:
+        // まとめ方（メディアのフォルダーに付けた「2 階層目のフォルダーを 1 作品」など）は整理したあとの置き方なので、外で付けたものは @tmp（新着）の中には使わない
+        // （前は @tmp\作者 のフォルダーが丸ごと 1 作品になっていた）。@tmp の中は今の判定で、動画などはファイル 1 つで 1 作品になる
+        if (!music && context.GroupingOf(dir.RelativePath) is { } grouping && (!IsInTemp(dir.RelativePath) || IsInTemp(grouping.From)))
         {
             VisitGrouped(dir, grouping, output, context, templates);
             return;
@@ -154,6 +157,10 @@ public static partial class WorkDetector
         foreach (var sub in dir.Directories)
             Visit(sub, isRoot: false, output, context);
     }
+
+    /// <summary>新着のフォルダー（@tmp）そのものか、その中か。</summary>
+    public static bool IsInTemp(string relativePath) => relativePath.Replace('/', '\\').Split('\\')
+        .Any(part => part.Equals(FolderPolicyResolver.TempFolderName, StringComparison.OrdinalIgnoreCase));
 
     public const string GroupedFolderReason = "まとめ方: フォルダー 1 つ";
 

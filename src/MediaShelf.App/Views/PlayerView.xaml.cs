@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Playback;
@@ -26,12 +27,33 @@ public partial class PlayerView : UserControl
             if (_player is not null)
                 _player.Input += OnInput;
         };
-        Loaded += (_, _) => (_window = PresentationSource.FromVisual(this) as System.Windows.Interop.HwndSource)?.AddHook(OnWindowMessage);
+        Loaded += (_, _) =>
+        {
+            EnsureVideoWindow();
+            (_window = PresentationSource.FromVisual(this) as System.Windows.Interop.HwndSource)?.AddHook(OnWindowMessage);
+        };
         Unloaded += (_, _) =>
         {
             _window?.RemoveHook(OnWindowMessage);
             _window = null;
         };
+    }
+
+    /// <summary>
+    /// 映像のウィンドウを、動画を開く前に作っておく（2026-12-15 ユーザー指摘「最初に開いた動画が正常に再生できない」）。
+    /// 隠れている UserControl は中身（VideoHost）が画面の木に入らず、ウィンドウもできない。前は 1 本目の動画だけ描く先が 0 のまま再生を始め、
+    /// 音だけで映像が出なかった（2 本目からは、1 本目で出したときにできたウィンドウがある）。
+    /// </summary>
+    private void EnsureVideoWindow()
+    {
+        if (Video.Handle != 0)
+            return;
+        ApplyTemplate();
+        if (VisualTreeHelper.GetChildrenCount(this) > 0 && Presenter(VisualTreeHelper.GetChild(this, 0)) is { } presenter)
+            presenter.ApplyTemplate(); // ここで中身が画面の木に入り、VideoHost がウィンドウを作る
+
+        static ContentPresenter? Presenter(DependencyObject element) => element as ContentPresenter
+            ?? (VisualTreeHelper.GetChildrenCount(element) > 0 ? Presenter(VisualTreeHelper.GetChild(element, 0)) : null);
     }
 
     private const int WM_MOUSEWHEEL = 0x020A;

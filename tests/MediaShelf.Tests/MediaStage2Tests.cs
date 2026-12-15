@@ -157,6 +157,36 @@ public sealed class MediaStage2Tests : IDisposable
             WorkPaths("CG"));
     }
 
+    /// <summary>
+    /// 2026-12-15 ユーザー指摘「新着の整理で動画が変な感じで並んでる（作者名のフォルダに入った状態になってる）中身を全部出す形にしてほしい」:
+    /// メディアのフォルダーに付けたまとめ方は、その中の @tmp（新着）には使わない。前の版で 1 作品になっていたフォルダーは、起動のあとに新着だけを走査して分ける。
+    /// </summary>
+    [Fact]
+    public void Grouping_DoesNotApplyInsideTmp_AndOldGroupedFoldersAreSplitOnce() => OnUi(async () =>
+    {
+        Write(@"アニメ\作者^架空の作者\作品1\架空の動画1.mp4");
+        Write(@"アニメ\作者^架空の作者\作品1\架空の動画2.mp4");
+        Write(@"アニメ\@tmp\架空の作者\架空の新着A.mp4");
+        Write(@"アニメ\@tmp\架空の作者\架空の新着B.mp4");
+        Write(@"アニメ\@tmp\別の作者\架空の新着C.mp4");
+        AddAndScan();
+        string[] expected = [@"アニメ\@tmp\別の作者\架空の新着C.mp4", @"アニメ\@tmp\架空の作者\架空の新着A.mp4", @"アニメ\@tmp\架空の作者\架空の新着B.mp4"];
+        SetGrouping("アニメ", new FolderGrouping(GroupingRules.Folder, 2));
+        Scan();
+        Assert.Equal(expected.Order(StringComparer.Ordinal), WorkPaths(@"アニメ\@tmp"));
+        Assert.Equal([@"アニメ\作者^架空の作者\作品1"], WorkPaths(@"アニメ\作者^")); // 整理したあとのフォルダーには今までどおり効く
+
+        // @tmp そのものに付けたまとめ方は、そのまま使う（前の版の、作者のフォルダーが丸ごと 1 作品の状態を作る）
+        SetGrouping(@"アニメ\@tmp", new FolderGrouping(GroupingRules.Folder, 1));
+        Scan();
+        Assert.Equal(2, WorkPaths(@"アニメ\@tmp").Count);
+        SetGrouping(@"アニメ\@tmp", null);
+
+        var shell = Shell();
+        await shell.SplitGroupedInboxFoldersAsync();
+        Assert.Equal(expected.Order(StringComparer.Ordinal), WorkPaths(@"アニメ\@tmp"));
+    });
+
     [Fact]
     public void NumberedNames_SameNamesWithDifferentExtensions_AndSingleFiles()
     {

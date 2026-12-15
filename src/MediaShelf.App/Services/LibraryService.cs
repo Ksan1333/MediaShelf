@@ -301,7 +301,27 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         var candidates = manual
             .Concat(mediaFolders.Select(f => f.Trim('\\', '/').Length == 0 ? FolderPolicyResolver.TempFolderName : Path.Combine(f.Trim('\\', '/'), FolderPolicyResolver.TempFolderName)))
             .Concat(known);
-        return NormalizeFolders(candidates).Where(f => Directory.Exists(Path.Combine(path, f))).ToList();
+        return NormalizeFolders(candidates).Where(f => Directory.Exists(Path.Combine(path, f))).Select(f => NameOnDisk(path, f)).ToList();
+    }
+
+    /// <summary>フォルダーの相対パスを、ディスクにある名前の大文字・小文字にする（known は照合用の大文字のキーなので、そのまま読むと作品のパスが「@TMP」になる。2026-12-15）。</summary>
+    private static string NameOnDisk(string rootPath, string relative)
+    {
+        var names = new List<string>();
+        var current = new DirectoryInfo(rootPath);
+        foreach (var part in relative.Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            try
+            {
+                current = current.EnumerateDirectories(part).FirstOrDefault(d => d.Name.Equals(part, StringComparison.OrdinalIgnoreCase)) ?? new DirectoryInfo(Path.Combine(current.FullName, part));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                current = new DirectoryInfo(Path.Combine(current.FullName, part)); // 読めなければ渡された名前のまま
+            }
+            names.Add(current.Name);
+        }
+        return string.Join('\\', names);
     }
 
     /// <summary>

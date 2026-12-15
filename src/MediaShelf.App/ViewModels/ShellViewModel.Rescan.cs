@@ -1,4 +1,5 @@
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using MediaShelf.App.Services;
 using CommunityToolkit.Mvvm.Input;
 
@@ -301,6 +302,22 @@ public sealed partial class ShellViewModel
         _scanFolders = folders;
         await ScanAllCommand.ExecuteAsync(null);
     }
+
+    /// <summary>
+    /// 起動したとき: 前の版がまとめ方で丸ごと 1 作品にした @tmp の作者のフォルダーが残っていれば、新着の整理のフォルダーだけを走査し直して、
+    /// 中の動画などを 1 つずつの作品にする（2026-12-15）。走査すれば残らないので、次の起動では何もしない。
+    /// </summary>
+    public async Task SplitGroupedInboxFoldersAsync()
+    {
+        var online = _roots.Where(r => r.State == RootState.Online).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
+        if (IsScanning || !_allWorks.Any(w => IsGroupedInboxFolder(w) && online.Contains(w.RootId)))
+            return;
+        await RescanInboxAsync();
+    }
+
+    private static bool IsGroupedInboxFolder(WorkSummary work) => work.Unit == WorkUnit.Folder
+        && work.Reason is MediaShelf.Scanning.WorkDetector.GroupedFolderReason or MediaShelf.Scanning.WorkDetector.GroupedLeafReason
+        && work.Availability == Availability.Online && MediaShelf.Scanning.WorkDetector.IsInTemp(work.SourcePath);
 
     private void RaiseRescanScope()
     {
