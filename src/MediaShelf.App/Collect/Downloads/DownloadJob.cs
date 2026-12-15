@@ -28,7 +28,9 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     internal bool PauseRequested { get; set; }
     internal long LastProgressTick { get; set; }
 
-    /// <summary>一時停止で止めた作品を、次に再開できるよう待機中に戻す。</summary>
+    /// <summary>取りやめた（<see cref="DownloadService.Withdraw"/>）。止まったら一覧からも消す。</summary>
+    public bool Withdrawn { get; internal set; }
+
     /// <summary>
     /// 一時的な失敗で、あとで自動でもう一度試す回数（2026-11-13 ユーザー指摘「大多数がエラーとなる」）。
     /// 利用者が「もう一度試す」を押すと新しい作品になるので 0 から。
@@ -45,6 +47,7 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     /// <summary>自動でやり直す前の失敗の理由（表示用）。</summary>
     internal string? RetryReason { get; set; }
 
+    /// <summary>一時停止で止めた作品を、次に再開できるよう待機中に戻す。</summary>
     internal void ResetForResume()
     {
         Cancellation = new();

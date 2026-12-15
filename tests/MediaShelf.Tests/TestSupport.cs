@@ -82,7 +82,10 @@ internal static class UiThread
         {
             SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
             var frame = new System.Windows.Threading.DispatcherFrame();
-            body().ContinueWith(t => { error = t.Exception?.GetBaseException(); frame.Continue = false; }, TaskScheduler.FromCurrentSynchronizationContext());
+            Task running;
+            try { running = body(); }
+            catch (Exception ex) { running = Task.FromException(ex); } // async でない中身が投げても、テストの実行ごと落ちないように
+            running.ContinueWith(t => { error = t.Exception?.GetBaseException(); frame.Continue = false; }, TaskScheduler.FromCurrentSynchronizationContext());
             System.Windows.Threading.Dispatcher.PushFrame(frame);
         });
         thread.SetApartmentState(ApartmentState.STA);

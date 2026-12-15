@@ -372,14 +372,8 @@ public static class SnapshotScenario
                     // 保存済み（再ダウンロードのボタンが出る）
                     collectStore.AddDownloadLog("youtube", "demoVideo02", "架空の動画 山の朝", "https://example.invalid/demoVideo02", Path.Combine(data, "架空の動画 山の朝.mp4"));
                 }
-                if (options.Page == "ダウンロード")
-                {
-                    // 架空のダウンロードの記録（完了 3 件・失敗 2 件）。保存待ちは置かない（見本の中で本当に取りに行かないように）
-                    foreach (var (source, id, title) in new[] { ("pixiv", "1001", "架空の作品 夏の風景"), ("hitomi", "2002", "架空の作品 星の街"), ("youtube", "abc", "架空の動画 海辺の散歩") })
-                        collectStore.AddDownloadLog(source, id, title, "https://example.invalid/" + id, Path.Combine(data, title + ".jpg"));
-                    collectStore.RecordUnavailable("youtube", "def", "架空の動画 消えた回", "https://example.invalid/def", null, "動画が削除されています");
-                    collectStore.RecordUnavailable("pawchive", "3003", "架空の投稿 冬の便り", "https://example.invalid/3003", null, "投稿が見つかりません");
-                }
+                if (options.Page is "サイト" or "ダウンロード")
+                    DemoArrivals.Write(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName), MediaShelf.App.Collect.CollectView.CollectFolder(data)); // 架空の届いたもの（2026-12-16）
             }
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
                 new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect ? data : null)
@@ -834,7 +828,16 @@ public static class SnapshotScenario
                 collectView.SelectTab(collectTab);
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
-                siteView.ShowDemoPageBar(); // 2026-11-12: URL の上の操作の段
+            {
+                if (options.SettingsTab is null)
+                    siteView.SelectTab("hitomi.la"); // 巡回の 2 つ目（1 つ目は見終わったところ）
+                siteView.ShowDemoPageBar(options.Dialog); // 上の帯（ページの中身はブラウザが別の窓に描くので写らない）
+                if (options.Dialog == "site-list")
+                {
+                    SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                    Wait(Task.Delay(300)); // 表の列の幅は、並べたあとに決まる
+                }
+            }
             if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "disk-file-menu" or "sort-menu" or "group-menu" or "view-menu"
                 or "inbox-saved-audio-menu")
             {

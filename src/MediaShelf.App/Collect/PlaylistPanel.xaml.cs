@@ -145,7 +145,8 @@ public partial class PlaylistPanel : UserControl
         }
     }
 
-    async void AddLines(string text)
+    /// <summary>再生リストの URL は登録し、動画の URL はそのまま保存する（窓の最上段の URL の欄からも呼ぶ）。</summary>
+    public async void AddLines(string text)
     {
         var lines = InputLines();
         var known = ParseInput().Where(p => p.Id != null).Select(p => p.Id!).ToHashSet(StringComparer.Ordinal);

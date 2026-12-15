@@ -101,7 +101,7 @@ public static class DemoComike
     static int Seed(string text) => text.Aggregate(17, (h, c) => unchecked(h * 31 + c)) & int.MaxValue;
 
     /// <summary>番号から決まる色の、丸と山の絵。</summary>
-    static BitmapSource Picture(int seed, int width, int height, string? text)
+    internal static BitmapSource Picture(int seed, int width, int height, string? text)
     {
         static Color Tone(int seed, double light)
         {

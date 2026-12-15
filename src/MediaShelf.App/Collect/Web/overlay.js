@@ -1,5 +1,7 @@
 // MediaShelf（集める）: 公式サイトの一覧・作品ページに、保存ボタンと確認状態を重ねて表示する。
 // 表示中のページの DOM を読むだけで、サイトへ独自のリクエストは送らない。
+// 2026-12-16 ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」: まとめて選ぶ○をやめ（保存の 94% は 1 つずつだった）、
+// 開いたときにもう見ていた作品は隠し（隠せないサイトでは薄くし）、見終わったら次のページへ送る。
 (() => {
   'use strict';
   if (window.top !== window || window.__mediaDesk) return;
@@ -13,9 +15,6 @@
   const send = (m) => { try { window.chrome.webview.postMessage(JSON.stringify(m)); } catch { /* ホスト外 */ } };
   const state = Object.create(null);   // id -> { r: 確認済み, s: 保存済み, q: 待機, p: 進捗%, f: 失敗 }
   const known = Object.create(null);   // id -> { id, url, title }
-  const selected = new Set();
-  let dim = true;
-  try { dim = localStorage.getItem('mediadesk-dim') !== '0'; } catch { }
 
   const idOf = (href) => {
     try {
@@ -34,7 +33,7 @@
     const t = a.getAttribute('title')
       || a.querySelector('.post-card__header')?.textContent
       || a.querySelector('img')?.getAttribute('alt')?.replace(/^Cover of /, '')
-      // ASMR Online のカバー（Quasar の q-img は <img> でなく role="img" の枠に作品名を持つ）
+      // ASMR Online のカバー（Quasar の q-img）は <img> でなく role="img" の枠に作品名を持つ
       || a.querySelector('[role="img"]')?.getAttribute('aria-label')?.replace(/^Cover of /, '')
       || a.closest('[class*="gallery"], .dj, .manga, .acg, .cg, .item, li, article')?.querySelector('h1, h2, h3, .title, .lillie')?.textContent
       || a.textContent;
@@ -68,85 +67,58 @@
   }
   // ───── スタイル ─────
   // サイトのCSS（overflow や重なり順）の影響を受けないよう、ボタンはページとは別の固定レイヤーに描き、
-  // サムネイルの位置に合わせて並べる。サイトのDOMには「薄く表示」用のクラスだけを付ける。
+  // サムネイルの位置に合わせて並べる。サイトのDOMには「隠す」「薄く表示」用のクラスだけを付ける。
   const PAGE_STYLE = `
+  .md-gone { display: none !important; }
   .md-dim img, .md-dim video, .md-dim [role="img"] { opacity: .35 !important; filter: grayscale(.7) !important; transition: opacity .2s; }
   .md-dim:hover img, .md-dim:hover video, .md-dim:hover [role="img"] { opacity: .9 !important; filter: none !important; }`;
   // ↑ ASMR Online のカバー（Quasar の q-img）は <img> でなく、role="img" の枠の背景の画像なので、枠ごと薄くする（2026-11-12 ユーザー報告「網掛がかからない」）
 
-  // MediaShelf の配色（2026-11-12 から）：暗い地（#1C1C1E）に白い文字、青（#0A84FF）を差し色。保存済みは緑（#30D158）
+  // MediaShelf の配色（2026-11-12 から）：暗い地（#1C1C1E）に白い文字、青を差し色。保存済みは緑（#30D158）。
+  // ふだんは丸い ↓ だけにして絵を見やすくし、絵に乗せると「保存」の札になる（2026-12-16）
   const LAYER_STYLE = `
   * { box-sizing: border-box; }
-  .ov { position: absolute; left: 0; top: 0; pointer-events: none; border-radius: 8px;
-    font: 700 12px/1 "Yu Gothic UI", "Segoe UI", sans-serif; color: #FFFFFF; transition: box-shadow .2s ease-out; }
+  .ov { position: absolute; left: 0; top: 0; pointer-events: none; font: 700 13px/1 "Yu Gothic UI", "Segoe UI", sans-serif; color: #FFFFFF; }
   .ov[hidden] { display: none; }
-  .ov.picked { box-shadow: inset 0 0 0 3px #0A84FF, 0 10px 26px rgba(10,132,255,.35); }
-  .btn { pointer-events: auto; position: absolute; top: 6px; height: 30px; border-radius: 999px; cursor: pointer;
-    border: 1px solid rgba(255,255,255,.22); background: rgba(28,28,30,.82); color: #FFFFFF; padding: 0 11px 0 9px;
-    display: inline-flex; align-items: center; gap: 5px; font: inherit; white-space: nowrap;
-    box-shadow: 0 2px 10px rgba(0,0,0,.4); transition: opacity .15s, background-color .15s, color .15s, border-color .15s, transform .15s cubic-bezier(.3,1.6,.5,1); }
-  .btn:hover { background: #0A84FF; border-color: #0A84FF; transform: translateY(-1px); }
-  .btn:active { transform: scale(.94); }
-  .btn svg { width: 15px; height: 15px; flex: none; overflow: visible; }
-  /* アイコンはアプリの画面とそろえる（2026-11-15 ユーザー希望「全ての画面でボタンのUIを統一」）：保存＝↓、保存済み・確認＝✓、選択＝○に✓ */
-  .ar { transition: transform .15s ease-out; }
-  .dl:hover .ar { transform: translateY(2px); }
-  .dl { right: 6px; }
-  .dl.saved { background: rgba(28,28,30,.9); border-color: #30D158; color: #30D158; }
-  .dl.busy { background: rgba(10,132,255,.94); border-color: #0A84FF; }
-  .dl.fail { background: rgba(255,69,58,.94); border-color: #FF453A; }
-  .dl.just { animation: md-bump .45s cubic-bezier(.3,1.6,.5,1); }
+  .btn { pointer-events: auto; position: absolute; cursor: pointer; border: 1px solid transparent; color: #FFFFFF;
+    display: inline-flex; align-items: center; justify-content: center; font: inherit; white-space: nowrap;
+    box-shadow: 0 2px 10px rgba(0,0,0,.4); transition: background-color .12s, color .12s, border-color .12s; }
+  .btn svg { width: 16px; height: 16px; flex: none; overflow: visible; }
+  .dl { top: 7px; right: 7px; height: 31px; min-width: 31px; padding: 0 6.5px; border-radius: 16px; background: rgba(28,28,30,.78); }
+  .dl .t, .dl .x { overflow: hidden; }
+  .dl .t { max-width: 0; opacity: 0; transition: max-width .15s ease-out, opacity .12s, margin .15s ease-out; }
+  .dl .x { display: none; margin: 0 4px 0 5px; }
+  .ov.hover .dl .t, .ov:hover .dl .t, .dl.named .t { max-width: 160px; margin: 0 4px 0 5px; opacity: 1; }
+  .ov.hover .dl, .ov:hover .dl { background: #0071E3; }
+  .dl:hover { background: #0A84FF !important; }
+  .dl.busy { background: #0071E3; }
+  /* 保存中・待機中にもう一度押すと取りやめる（押し間違いを戻せるように。2026-12-16） */
+  .dl.busy.armed:hover { background: #48484A !important; }
+  .dl.busy.armed:hover .t, .dl.busy.armed:hover svg { display: none; }
+  .dl.busy.armed:hover .x { display: inline; }
+  .dl.saved, .dl.saved:hover { background: rgba(28,28,30,.92) !important; border-color: #30D158; color: #30D158; cursor: default; }
+  .ov .dl.fail { background: #D70015 !important; }
   .dl.just .ck { stroke-dasharray: 20; stroke-dashoffset: 20; animation: md-draw .3s ease-out .05s forwards; }
   @keyframes md-draw { to { stroke-dashoffset: 0; } }
-  @keyframes md-bump { 40% { transform: scale(1.12); } }
-  .sel { left: 6px; width: 30px; padding: 0; justify-content: center; opacity: 0; }
-  .ov.hover .sel, .ov:hover .sel, .sel.on { opacity: 1; }
-  .sel .sk { opacity: 0; transition: opacity .15s ease-out; }
-  .sel.on { background: #0A84FF; border-color: #0A84FF; }
-  .sel.on .sk { opacity: 1; }
-  .sel.pop svg { animation: md-pop .3s cubic-bezier(.3,1.6,.5,1); }
-  @keyframes md-pop { 45% { transform: scale(1.3); } }
-  /* 選んだ作品の右下に出す ✓ */
-  .stamp { position: absolute; right: 10px; bottom: 12px; width: 40px; height: 40px; border-radius: 50%; border: 0;
-    background: #0A84FF; color: #FFFFFF; display: none; align-items: center; justify-content: center;
-    font: 700 22px/1 "Segoe UI Symbol", "Segoe UI", sans-serif; transform: none; box-shadow: 0 4px 12px rgba(0,0,0,.25); }
-  .ov.picked .stamp { display: flex; }
-  .stamp.press { animation: md-stamp .45s cubic-bezier(.3,1.6,.5,1) both; }
-  @keyframes md-stamp { 0% { transform: scale(2.2); opacity: 0; } 55% { transform: scale(.88); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
-  .ub { top: 0; left: 0; height: 22px; padding: 0 9px 0 7px; gap: 4px; font-size: 11px; background: #0A84FF; border-color: #0A84FF; color: #fff; }
-  .ub:hover { background: #0060DF; border-color: #0060DF; }
+  .ub { top: 0; left: 0; height: 24px; padding: 0 10px 0 8px; gap: 5px; border-radius: 12px; font-size: 12px; background: #0071E3; }
+  .ub:hover { background: #0A84FF; }
   .ub[hidden] { display: none; }
   .ub svg { width: 13px; height: 13px; }
-  .badge { position: absolute; left: 6px; bottom: 8px; padding: 5px 9px; border-radius: 999px;
-    background: rgba(28,28,30,.88); color: #FFFFFF; border: 1px solid rgba(255,255,255,.18); display: none; }
+  .badge { position: absolute; left: 7px; bottom: 9px; padding: 6px 10px; border-radius: 999px; background: rgba(28,28,30,.88); display: none; }
   .badge.show { display: inline-block; }
-  .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(28,28,30,.55); display: none; overflow: visible; }
-  .prog i { position: relative; display: block; height: 100%; width: 0; transition: width .4s cubic-bezier(.2,.8,.2,1);
-    background: linear-gradient(90deg, #0A84FF, #5AC8FA 50%, #0A84FF) 0 0 / 120px 100%; animation: md-shine 1.1s linear infinite; }
-  @keyframes md-shine { to { background-position: 120px 0; } }
-  /* 進捗の先端の点 */
-  .prog i::after { content: ""; position: absolute; right: -7px; top: -4px; width: 12px; height: 12px; border-radius: 50%; background: #64D2FF; }
-  .prog i[style*="width: 0"]::after { display: none; }
+  .prog { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: rgba(28,28,30,.55); display: none; }
+  .prog i { display: block; height: 100%; width: 0; background: #64B5FF; transition: width .4s ease-out; }
   .ov.busy .prog { display: block; }
-  /* 確定したとき、青い帯が画面を横切る */
-  .sweep { position: fixed; inset: 0; pointer-events: none;
-    background: linear-gradient(90deg, transparent, rgba(10,132,255,.42) 40%, rgba(100,210,255,.36) 60%, transparent);
-    animation: md-sweep .9s ease-out both; }
-  @keyframes md-sweep { 0% { transform: translateX(-110%) skewX(-18deg); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateX(130%) skewX(-18deg); opacity: 0; } }
-  @media (prefers-reduced-motion: reduce) { *, *::after { animation: none !important; transition: none !important; } .dl.just .ck { stroke-dashoffset: 0; } .sweep { display: none; } }`;
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .dl.just .ck { stroke-dashoffset: 0; } }`;
 
-  // アプリの画面のアイコン（Segoe Fluent Icons の ↓ と ✓）に合わせた形
+  // アプリの画面のアイコン（Segoe Fluent Icons の ↓ と ✓）に合わせた形（2026-11-15 ユーザー希望「全ての画面でボタンのUIを統一」）
   const STROKE = 'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
-  const ARROW = `<g class="ar"><path d="M12 4V15.5M7 10.5L12 15.5L17 10.5" ${STROKE}/></g><path d="M5 20H19" ${STROKE}/>`;
-  const CHECK = `<path class="ck" d="M5 12.5L9.5 17L19 7.5" ${STROKE} stroke-width="2.2"/>`;
   const ICON = {
-    dl: `<svg viewBox="0 0 24 24">${ARROW}</svg>`,
-    busy: `<svg viewBox="0 0 24 24">${ARROW}</svg>`,
-    saved: `<svg viewBox="0 0 24 24">${CHECK}</svg>`,
-    savedJust: `<svg viewBox="0 0 24 24">${CHECK}</svg>`,
-    sel: `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" ${STROKE} stroke-width="1.8"/><path class="sk" d="M8 12.3L10.8 15L16 9.6" ${STROKE}/></svg>`,
+    dl: `<svg viewBox="0 0 24 24"><path d="M12 4V15.5M7 10.5L12 15.5L17 10.5M5 20H19" ${STROKE}/></svg>`,
+    saved: `<svg viewBox="0 0 24 24"><path class="ck" d="M5 12.5L9.5 17L19 7.5" ${STROKE} stroke-width="2.2"/></svg>`,
   };
   const DL_LABEL = cfg.dlLabel || '保存';
+  const DL_HINT = cfg.dlHint || DL_LABEL;
 
   const swallow = (el, handler) => {
     for (const type of ['pointerdown', 'mousedown', 'mouseup', 'touchstart']) el.addEventListener(type, (e) => e.stopPropagation(), true);
@@ -168,6 +140,19 @@
 
   const entries = new Map();   // サイトの <a> -> { id, ov }
 
+  // ───── 保存・取りやめ（サムネイルのボタンと、アプリの帯の「この作品を保存」で同じ） ─────
+  const pressedAt = Object.create(null);   // id -> 押した時刻（ダブルクリックの 2 回目で取りやめにしない・入れ直さない）
+  const isBusy = (st) => !!(st && (st.q || st.p != null));
+  function press(id) {
+    if (!known[id] || Date.now() - (pressedAt[id] || 0) < 800) return;
+    const st = state[id];
+    if (isBusy(st)) { pressedAt[id] = Date.now(); kept.delete(id); send({ type: 'cancel', items: [known[id]] }); return; }
+    if (st && st.s) return;
+    pressedAt[id] = Date.now();
+    kept.add(id);
+    send({ type: 'download', items: [withThumb(id)] });
+  }
+
   function decorate(a, id) {
     // 印（data-md-id）だけ残ってボタンがないもの（ページを移って戻ったときに、サイトが前の要素を付け直したもの）は付け直す
     if (a.dataset.mdId === id && entries.has(a)) return;
@@ -179,27 +164,16 @@
     a.dataset.mdId = id;
     const ov = document.createElement('div');
     ov.className = 'ov';
-    ov.innerHTML = `<span class="badge"></span>
-      <button class="btn sel" title="選択（上の段のボタンでまとめて保存）">${ICON.sel}</button>
-      <button class="btn dl"></button>
-      <span class="stamp" aria-hidden="true">✓</span>
-      <div class="prog"><i></i></div>`;
-    const sel = ov.querySelector('.sel');
-    const stamp = ov.querySelector('.stamp');
-    sel.addEventListener('animationend', () => sel.classList.remove('pop'));
-    stamp.addEventListener('animationend', () => stamp.classList.remove('press'));
-    swallow(sel, () => {
-      if (selected.has(id)) selected.delete(id);
-      // 選んだときだけ印が一瞬ふくらみ、右下に ✓ が押される
-      else { selected.add(id); sel.classList.add('pop'); stamp.classList.add('press'); }
-      render(id); updateBar();
-    });
-    swallow(ov.querySelector('.dl'), () => send({ type: 'download', items: [withThumb(id)] }));
+    ov.innerHTML = '<span class="badge">確認済み</span><button class="btn dl armed"></button><div class="prog"><i></i></div>';
+    const dl = ov.querySelector('.dl');
+    // 押した直後は「待機中」を見せ、1 度離れてから乗せると「取りやめる」に変わる
+    swallow(dl, () => { if (!isBusy(state[id])) dl.classList.remove('armed'); press(id); });
+    dl.addEventListener('mouseleave', () => dl.classList.add('armed'));
     a.addEventListener('mouseenter', () => ov.classList.add('hover'));
     a.addEventListener('mouseleave', () => ov.classList.remove('hover'));
     ensureLayer().cards.appendChild(ov);
     entries.set(a, { id, ov });
-    render(id);
+    draw(a, entries.get(a));
   }
 
   // サムネイル（画像・動画）の範囲。見つからなければリンク全体。
@@ -231,7 +205,7 @@
       ov.style.height = `${Math.round(r.height)}px`;
     }
   }
-  const ours = (n) => n === layer?.host || n.dataset?.mdBulk === '1';
+  const ours = (n) => n === layer?.host || n === note?.host;
   // サムネイルの中央・ボタンの位置の一番上にあるのが、そのリンク（の中身）か
   function reachable(a, r) {
     const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + r.width - 24, r.top + 20], [r.left + 20, r.top + 20]];
@@ -248,51 +222,111 @@
     requestAnimationFrame(() => { layoutQueued = false; layout(); });
   };
 
-  function stateText(st) {
-    if (!st) return null;
-    if (st.s) return '保存済み';
-    if (st.f) return '失敗';
-    if (st.p != null) return st.p >= 0 ? `${st.p}%` : '保存中';
-    if (st.q) return '待機中';
-    if (st.r) return '確認済み';
+  function draw(a, { id, ov }) {
+    const st = state[id] || {};
+    const busy = isBusy(st);
+    a.classList.toggle('md-dim', !busy && !kept.has(id) && (seen.has(id) || done.has(id)) && (cfg.canHide || hide));
+    ov.classList.toggle('busy', busy);
+    ov.querySelector('.badge').classList.toggle('show', (seen.has(id) || done.has(id)) && !!st.r && !st.s && !busy && !st.f);
+    const [text, cls] = st.s ? ['保存済み', 'saved'] : st.f ? ['もう一度', 'fail']
+      : st.p != null ? [st.p >= 0 ? `${st.p}%` : '保存中', 'busy'] : st.q ? ['待機中', 'busy'] : [DL_LABEL, ''];
+    const dl = ov.querySelector('.dl');
+    // この画面で保存中→保存済みに変わった瞬間だけ ✓ を描く動きを付ける
+    // （ページを開いた時点で保存済みのものは、まとめて動くとうるさいので動かさない）
+    const just = !!st.s && ov.dataset.wasBusy === '1';
+    ov.dataset.wasBusy = busy ? '1' : st.s ? '0' : (ov.dataset.wasBusy || '0');
+    const key = `${cls}|${text}|${just}`;
+    if (dl.dataset.key !== key) {   // 進捗の数字が変わらない限り描き直さない（動きを途中で切らないため）
+      dl.dataset.key = key;
+      dl.className = 'btn dl' + (cls ? ` named ${cls}` : '') + (just ? ' just' : '') + (dl.classList.contains('armed') ? ' armed' : '');
+      dl.innerHTML = (st.s ? ICON.saved : ICON.dl) + `<span class="t">${text}</span>` + (busy ? '<span class="x">取りやめる</span>' : '');
+      dl.title = st.s ? 'この作品は保存済みです' : busy ? 'もう一度押すと、保存を取りやめます' : st.f ? '保存できませんでした。押すと、もう一度保存します' : DL_HINT;
+    }
+    ov.querySelector('.prog i').style.width = st.p > 0 ? `${st.p}%` : '0';
+  }
+  // only：その ID だけ描き直す（なければ全部）
+  function render(only) {
+    for (const [a, e] of entries) if (!only || only.has(e.id)) draw(a, e);
+    queueLayout();
+  }
+  const shownIds = () => [...new Set([...entries].filter(([a]) => a.isConnected).map(([, e]) => e.id))];
+
+  // ───── もう見た作品を隠す（2026-12-16） ─────
+  // 「見た」は、この画面を開いたときにもう確認済み・保存済みだったもの。この画面で保存したもの（kept）は、届くまで見えるように残し、
+  // この画面で「見終わった」にしたもの（done）は、並びが動かないように薄くするだけにする。
+  const seen = new Set(), judged = new Set(), kept = new Set(), done = new Set();
+  let hide = cfg.hide !== false;   // 隠せるサイトでは隠す・隠せないサイトでは薄くする
+  let reveal = false;              // このページだけ、隠したものを出す
+  const openedAsItem = !!pageId;   // 作品のページ（関連の作品が並ぶ）を直接開いたときは、隠さず薄くする
+  const gone = new Set();          // 隠している入れ物
+  const MIXED = '*';
+
+  // 作品ひとつだけを含む、いちばん大きい入れ物。ほかの作品の入れ物と並んでいなければ null（隠すと、見出しなどまで消えるため）
+  function boxOf(a, id, owner) {
+    let box = a;
+    while (box.parentElement && owner.get(box.parentElement) === id) box = box.parentElement;
+    const list = box.parentElement;
+    if (!list || owner.get(list) !== MIXED) return null;
+    for (const other of list.children) {
+      const own = owner.get(other);
+      if (other !== box && other.tagName === box.tagName && own !== undefined && own !== MIXED && own !== id) return box;
+    }
     return null;
   }
 
-  function render(id) {
-    const st = state[id] || {};
-    const busy = !!(st.q || st.p != null);
-    for (const [a, e] of entries) {
-      if (e.id !== id) continue;
-      a.classList.toggle('md-dim', !!(dim && (st.r || st.s) && !selected.has(id)));
-      const ov = e.ov;
-      ov.classList.toggle('picked', selected.has(id));
-      ov.classList.toggle('busy', busy);
-      const badge = ov.querySelector('.badge');
-      const showBadge = !!st.r && !st.s && !busy && !st.f;
-      badge.className = 'badge' + (showBadge ? ' show' : '');
-      badge.textContent = showBadge ? '確認済み' : '';
-      const [text, cls] = st.s ? ['保存済み', 'saved'] : st.f ? ['失敗・再試行', 'fail']
-        : st.p != null ? [st.p >= 0 ? `${st.p}%` : '保存中', 'busy'] : st.q ? ['待機中', 'busy'] : [DL_LABEL, ''];
-      const dl = ov.querySelector('.dl');
-      // この画面で保存中→保存済みに変わった瞬間だけ ✓ を描く動きを付ける
-      // （ページを開いた時点で保存済みのものは、まとめて動くとうるさいので動かさない）
-      const just = !!st.s && ov.dataset.wasBusy === '1';
-      ov.dataset.wasBusy = busy ? '1' : st.s ? '0' : (ov.dataset.wasBusy || '0');
-      const key = `${cls}|${text}|${just}`;
-      if (dl.dataset.key !== key) {   // 進捗の数字が変わらない限り描き直さない（動きを途中で切らないため）
-        dl.dataset.key = key;
-        dl.className = 'btn dl' + (cls ? ` ${cls}` : '') + (just ? ' just' : '');
-        const icon = st.s ? (just ? ICON.savedJust : ICON.saved) : cls === 'busy' ? ICON.busy : ICON.dl;
-        dl.innerHTML = icon + `<span>${text}</span>`;
+  function applyHide() {
+    const boxes = new Map();   // 入れ物 -> 作品
+    let left = 0;              // 見えたまま残る作品
+    if (cfg.canHide && !openedAsItem) {
+      const owner = new Map();   // ページの要素 -> 中にある作品（2 つ以上なら MIXED）
+      for (const [a, { id }] of entries) {
+        if (!a.isConnected) continue;
+        for (let n = a; n && n !== document.body && n !== document.documentElement; n = n.parentElement) {
+          const own = owner.get(n);
+          if (own === id || own === MIXED) break;   // ここから上は、もう印が付いている
+          owner.set(n, own === undefined ? id : MIXED);
+        }
       }
-      dl.title = st.s ? 'この作品は保存済みです' : DL_LABEL;
-      ov.querySelector('.sel').classList.toggle('on', selected.has(id));
-      ov.querySelector('.prog i').style.width = st.p > 0 ? `${st.p}%` : '0';
+      for (const [a, { id }] of entries) {
+        if (!a.isConnected) continue;
+        const box = seen.has(id) && !kept.has(id) && !isBusy(state[id]) ? boxOf(a, id, owner) : null;
+        if (box) boxes.set(box, id); else left++;
+      }
     }
+    const hiding = hide && !reveal;
+    let changed = false;
+    for (const b of [...gone]) if (!hiding || !boxes.has(b)) { b.classList.remove('md-gone'); gone.delete(b); changed = true; }
+    if (hiding) for (const b of boxes.keys()) {
+      if (!gone.has(b)) { gone.add(b); changed = true; }
+      if (!b.classList.contains('md-gone')) b.classList.add('md-gone');
+    }
+    updateNote(hiding && left === 0 ? new Set(boxes.values()).size : 0);
+    if (!changed) return;
     queueLayout();
+    // 上に詰まって見えるようになった絵を、サイトの遅れて読む仕組みに読ませる
+    requestAnimationFrame(() => { for (const t of [window, document]) t.dispatchEvent(new Event('scroll')); window.dispatchEvent(new Event('resize')); });
   }
-  const renderAll = () => { for (const id of Object.keys(known)) render(id); };
-  const shownIds = () => [...new Set([...entries].filter(([a]) => a.isConnected).map(([, e]) => e.id))];
+
+  // 全部隠れたときは、空のままにせず、そのことを書く
+  let note = null;
+  function updateNote(count) {
+    const first = count > 0 ? [...gone].find((b) => b.isConnected) : null;
+    if (!first) { note?.host.remove(); note = null; return; }
+    if (!note) {
+      const host = document.createElement('div');
+      host.style.cssText = 'display:block;width:100%;grid-column:1/-1;flex:0 0 100%;margin:24px 0;';
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = `<style>
+        div { box-sizing: border-box; max-width: 560px; margin: 0 auto; padding: 18px 20px; border: 1px solid rgba(255,255,255,.18); border-radius: 14px; background: #2A2A2D; color: #FFFFFF;
+          display: flex; align-items: center; justify-content: center; gap: 16px; font: 14px/1.5 "Yu Gothic UI", "Segoe UI", sans-serif; }
+        button { flex: none; height: 34px; padding: 0 18px; border: 0; border-radius: 10px; background: #434349; color: #FFFFFF; font: 700 14px/1 "Yu Gothic UI", "Segoe UI", sans-serif; cursor: pointer; }
+        button:hover { background: #55555B; }</style><div><span></span><button>出す</button></div>`;
+      swallow(root.querySelector('button'), () => { reveal = true; render(); applyHide(); });
+      note = { host, text: root.querySelector('span') };
+    }
+    note.text.textContent = `このページの作品は、もう全部見ています（${count}件を隠しています）`;
+    if (note.host.nextSibling !== first) first.parentNode.insertBefore(note.host, first);
+  }
 
   // X：動画付きの投稿（article）を探し、投稿の日時リンク（/ユーザー名/status/ID）から作品IDを取って、動画の枠にボタンを付ける。
   // 引用された投稿の動画は、引用元の投稿として扱わないよう、その動画に一番近い article の日時リンクを使う。
@@ -361,19 +395,19 @@
   // サイトの枠（overflow:hidden など）で切れないよう、ボタンは保存ボタンと同じ固定レイヤーに描き、リンクの右に並べる。
   // 最初は隠れていたリンク（折りたたまれた情報欄など）も、あとで見えたらボタンを出す
   const userEntries = new Map();   // サイトの <a> -> { el, url }
-  let pageUserLink = null;         // 作品ページで見つけたユーザー（上の段にも出す）
+  let pageUserLink = null;         // 作品ページで見つけたユーザー（アプリの帯にも出す）
   function scanUsers() {
     pageUserLink = null;
     if (!userRe || !pageId) return;   // 一覧のページではユーザーのリンクが並びすぎるので、作品ページだけ
-    const seen = new Set([...userEntries.values()].map((e) => e.url));
+    const listed = new Set([...userEntries.values()].map((e) => e.url));
     for (const a of document.querySelectorAll('a[href]')) {
       const url = userUrlOf(a.getAttribute('href'));
       if (!url || a.closest('[data-md-id]')) continue;
       const name = userName(a);
-      // 下のバーには作者（rule34video は /models/）を優先して1人出す
+      // アプリの帯には作者（rule34video は /models/）を優先して1人出す
       if (!pageUserLink || (url.includes('/models/') && !pageUserLink.url.includes('/models/'))) pageUserLink = { url, name };
-      if (userEntries.has(a) || seen.has(url)) continue;
-      seen.add(url);
+      if (userEntries.has(a) || listed.has(url)) continue;
+      listed.add(url);
       const el = document.createElement('button');
       el.className = 'btn ub';
       el.title = (name ? name + ' の' : 'このユーザーの') + '作品を全部保存（件数を確かめてから保存します）';
@@ -392,11 +426,59 @@
       if (!visible) continue;
       const w = el.offsetWidth || 90;
       const x = r.right + 6 + w <= innerWidth ? r.right + 6 : Math.max(0, r.right - w);
-      el.style.transform = `translate(${Math.round(x)}px, ${Math.round(r.top + r.height / 2 - 11)}px)`;
+      el.style.transform = `translate(${Math.round(x)}px, ${Math.round(r.top + r.height / 2 - 12)}px)`;
     }
   }
 
+  // ───── 次のページ（「見終わったら」の「Nページ目へ」） ─────
+  // 見つけ方は、作者の作品を全部集めるとき（BulkCollect.CollectScript）と同じ順に、URL のページ番号を足したもの
+  const PAGER = '.pagination, .page-container, .pager, .paginator, .pagination-holder, [class*="paginat" i], [id*="paginat" i], nav';
+  const textOf = (e) => (e.textContent || e.getAttribute('aria-label') || e.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+  const numberOf = (text) => /^\d{1,6}$/.test(text) ? parseInt(text, 10) : 0;
+  function pageNumber(u) {
+    if (cfg.source === 'pawchive') return Math.floor((parseInt(u.searchParams.get('o') || '0', 10) || 0) / 50) + 1;   // 50 件ずつ
+    for (const k of ['page', 'p', 'from']) { const n = numberOf(u.searchParams.get(k) || ''); if (n) return n; }
+    // rule34video は /latest-updates/2/・/search/言葉/2/ のように最後の区切り（/members/123/・/search/2024/ の数字はページではない）
+    const m = cfg.source === 'rule34video' && u.pathname.match(/^\/(?:latest-updates|[^/]+(?:\/[^/]+)+)\/(\d{1,5})\/?$/);
+    return m ? parseInt(m[1], 10) || 1 : 1;
+  }
+  function findNext() {
+    if (cfg.mode === 'x' || pageId) return null;
+    const mark = document.querySelector('.pagination .active, .pagination .current, .page-container .active, .pager .active, .pagination-holder .page-current, li.page-current, [aria-current="page"]');
+    const at = (mark && numberOf(textOf(mark))) || pageNumber(new URL(location.href));
+    const inPager = (e) => !!e.closest(PAGER);
+    const links = [...document.querySelectorAll('a[href], button, [data-action="ajax"]')].filter((e) => e.getClientRects().length > 0);
+    const el = document.querySelector('a[rel~="next"], link[rel~="next"]')
+      || links.find((e) => e.tagName === 'A' && /(?:^|\s)next(?:\s|$)/i.test(e.className))
+      || document.querySelector('.next > a, li.next a, .pagination-next a, a.pagination-next')
+      || links.find((e) => inPager(e) && /^(?:next|next page|次へ|次|次のページ|›|»|>|→)$/i.test(textOf(e)))
+      || links.find((e) => inPager(e) && numberOf(textOf(e)) === at + 1);
+    if (!el || el.disabled || el.closest('.disabled, [aria-disabled="true"]')) return null;
+    const href = el.getAttribute('href') || '';
+    const url = href && !/^(?:#|javascript:)/i.test(href) ? absUrl(href) : '';
+    if (url && !hostRe.test(new URL(url).hostname)) return null;
+    // ページを読み直さずに一覧だけを入れ替えるもの（rule34video の data-action="ajax"）は、サイトのリンクを押す
+    const click = el.getAttribute('data-action') === 'ajax' || !url || url.split('#')[0] === location.href.split('#')[0];
+    return { el, url, click, number: at + 1 };
+  }
+  let topWhenChanged = 0;
+  function goNext() {
+    const next = findNext();
+    if (!next) return;
+    if (!next.click) { location.assign(next.url); return; }
+    topWhenChanged = Date.now() + 15000;   // 一覧が入れ替わったら、上から見せる
+    next.el.click();
+  }
+
+  // 読み込みの途中のページで、閉じタグまで届いた要素か（題名や絵が届く前のリンクを、先に拾わないように）
+  const complete = (n) => {
+    if (document.readyState !== 'loading') return true;
+    for (; n && n !== document.documentElement; n = n.parentNode) if (n.nextSibling) return true;
+    return false;
+  };
+  let lastShown = '', scannedAt = 0, askedAt = 0, nextNumber = 0;
   function scan() {
+    scannedAt = Date.now();
     checkUrl();
     scanUsers();
     const fresh = [];
@@ -410,75 +492,67 @@
       // ASMR Online のカバーはリンクが二重（<a><a>カバー</a></a>）なので、内側のリンクにだけ付ける
       if (cfg.source === 'asmrone' && a.querySelector('a[href]')) continue;
       const id = idOf(a.getAttribute('href'));
-      if (!id) continue;
+      if (!id || !complete(a)) continue;
       if (!known[id]) { known[id] = { id, url: a.href, title: titleOf(a) }; fresh.push(known[id]); }
       decorate(a, id);
     }
-    if (pageId && !known[pageId]) {
+    if (pageId && !known[pageId] && document.readyState !== 'loading') {
       known[pageId] = { id: pageId, url: location.href, title: document.title };
       fresh.push(known[pageId]);
     }
-    if (fresh.length) send({ type: 'scan', items: fresh });
-    const shown = new Set(shownIds());
-    for (const id of selected) if (!shown.has(id) && id !== pageId) selected.delete(id);
+    if (fresh.length) { askedAt = Date.now(); send({ type: 'scan', items: fresh }); }
+    const shown = shownIds().join(' ');
+    if (shown !== lastShown) {
+      lastShown = shown;
+      if (Date.now() < topWhenChanged) { topWhenChanged = 0; scrollTo({ top: 0 }); }
+    }
+    nextNumber = findNext()?.number || 0;
+    applyHide();
     queueLayout();
     updateBar();
   }
 
-  // ───── 操作の段（2026-11-12 から、ページの下ではなくアプリの URL 欄の上に出す。ここは中身を送り、押されたら動く） ─────
+  // ───── アプリの帯（2026-11-12 から、ページの下ではなくアプリの側に出す。ここは中身を送り、押されたら動く） ─────
   let lastBar = '';
-  var doneUntil = 0, doneText = '';
   const barActions = {
-    item: () => pageId && send({ type: 'download', items: [withThumb(pageId)] }),
+    item: () => pageId && press(pageId),
     bulk: () => {
       if (pageUser) send({ type: 'bulk', url: pageUser,
         name: (document.querySelector('h1, .user-header__name, [itemprop="name"]')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80) });
       else if (pageUserLink) send({ type: 'bulk', url: pageUserLink.url, name: pageUserLink.name });
     },
-    dim: () => {
-      dim = !dim;
-      try { localStorage.setItem('mediadesk-dim', dim ? '1' : '0'); } catch { }
-      renderAll(); updateBar();
+    // 見終わった：いま並んでいる作品（隠しているものも）を全部送る。次に何をするかはアプリが決める
+    finish: () => {
+      const ids = shownIds().filter((id) => known[id]);
+      for (const id of ids) done.add(id);
+      send({ type: 'confirm', shown: ids.map((id) => known[id]) });
+      render();
     },
-    clear: () => { selected.clear(); renderAll(); updateBar(); },
-    confirm: () => {
-      const shown = shownIds().map((id) => known[id] && (selected.has(id) ? withThumb(id) : known[id])).filter(Boolean);
-      if (!shown.length) return;
-      send({ type: 'confirm', shown, selected: [...selected] });
-      celebrate(selected.size, shown.length);
-      selected.clear(); renderAll(); updateBar();
-    },
+    'go-next': goNext,
+    refresh: () => { lastBar = ''; updateBar(); },
   };
 
-  // 確定したとき：画面に青い帯を走らせ、件数をひと言出す
-  function celebrate(picked, shown) {
-    const sweep = document.createElement('div');
-    sweep.className = 'sweep';
-    sweep.addEventListener('animationend', () => sweep.remove());
-    ensureLayer().cards.appendChild(sweep);
-    doneText = picked > 0 ? `${picked}件を保存に回しました` : `${shown}件を確認済みにしました`;
-    doneUntil = Date.now() + 2200;
-    setTimeout(updateBar, 2300);
-  }
-
   function updateBar() {
-    if (!document.documentElement) return;
-    const shown = shownIds();
-    const n = selected.size, m = shown.length;
-    const pageState = pageId ? stateText(state[pageId]) : null;
-    const reviewed = shown.filter((id) => state[id] && (state[id].r || state[id].s)).length;
+    if (document.readyState === 'loading') return;
+    const ids = shownIds();
+    // 確認済みかどうかがまだ届いていないうちは、数を送らない（「未確認 24件」が一瞬出てから減るのを防ぐ。届かなければ 0.4 秒で送る）
+    const wait = askedAt + 400 - Date.now();
+    if (wait > 0 && ids.some((id) => !judged.has(id))) { setTimeout(updateBar, wait + 10); return; }
+    const own = pageId ? state[pageId] || {} : null;
     const bar = {
       type: 'bar',
-      visible: !!(pageId || pageUser || pageUserLink || m > 0),
-      info: Date.now() < doneUntil ? doneText : m ? `未確認 ${m - reviewed} / ${m}` : '',
-      done: Date.now() < doneUntil,
-      item: pageId ? (pageState && pageState !== '確認済み' ? `この作品：${pageState}` : `この作品を${DL_LABEL}`) : '',
-      bulk: pageUser ? 'このユーザーを全部保存' : pageUserLink ? `「${(pageUserLink.name || 'このユーザー').slice(0, 20)}」を全部保存` : '',
-      confirm: m === 0 ? '' : n > 0 ? `${n}件を保存して、表示${m}件を確認済みに` : `表示${m}件を確認済みにする`,
-      selected: n,
-      shown: m,
-      dim,
+      kind: pageId ? 'item' : pageUser ? 'creator' : ids.length ? 'list' : 'none',
+      shown: ids.length,
+      fresh: ids.filter((id) => !(state[id] && (state[id].r || state[id].s))).length,
+      seen: ids.filter((id) => seen.has(id) && !kept.has(id)).length,
+      item: !own ? '' : own.s ? 'saved' : own.f ? 'failed' : own.p != null ? 'busy' : own.q ? 'queued' : 'none',
+      percent: own && own.p != null ? own.p : -1,
+      bulk: pageUser ? 'このユーザー' : pageUserLink ? (pageUserLink.name || 'このユーザー').slice(0, 40) : '',
+      next: nextNumber,
     };
+    // 一覧を読み込んだあとに並べるサイト（hitomi.la）で、並ぶ前に「何もないページ」と送らない
+    const early = 1500 - performance.now();
+    if (bar.kind === 'none' && early > 0) { setTimeout(updateBar, early + 10); return; }
     const json = JSON.stringify(bar);
     if (json === lastBar) return;
     lastBar = json;
@@ -489,32 +563,58 @@
   try {
     window.chrome.webview.addEventListener('message', (e) => {
       const msg = typeof e.data === 'string' ? JSON.parse(e.data) : e.data;
-      if (msg && msg.type === 'bar-action') { barActions[msg.action]?.(); return; }
-      if (msg && msg.type === 'bar-refresh') { lastBar = ''; updateBar(); return; }
-      if (msg && msg.type === 'state') {
-        for (const [id, st] of Object.entries(msg.items || {})) { state[id] = st; render(id); }
-        updateBar();
+      if (!msg) return;
+      if (msg.type === 'bar-action') { barActions[msg.action]?.(); return; }
+      if (msg.type !== 'state' && msg.type !== 'mode') return;
+      const turned = typeof msg.hide === 'boolean' && msg.hide !== hide;
+      if (turned) { hide = msg.hide; reveal = false; }
+      const ids = new Set(Object.keys(msg.items || {}));
+      for (const id of ids) {
+        const st = state[id] = msg.items[id];
+        if (judged.has(id)) continue;
+        judged.add(id);
+        if ((st.r || st.s) && !isBusy(st)) seen.add(id);
       }
+      render(turned ? null : ids);
+      applyHide();
+      updateBar();
     });
   } catch { }
 
   function start() {
-    const style = document.createElement('style');
-    style.textContent = PAGE_STYLE;
-    (document.head || document.documentElement).appendChild(style);
-    scan();
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(PAGE_STYLE);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     addEventListener('scroll', queueLayout, { capture: true, passive: true });
     addEventListener('resize', queueLayout, { passive: true });
     // 画像の遅延読み込みなどでサムネイルの位置が変わったとき。2026-11-17: 隠れているあいだ（ほかのタブ・画面を見ている）は見ない
     setInterval(() => { if (document.hidden) return; if (checkUrl()) scan(); else queueLayout(); }, 400);
-    let timer = 0;
-    new MutationObserver((records) => {
-      // 自分のレイヤー・ツールバーの追加だけなら無視する（シャドウDOM内の変化はそもそも通知されない）
-      if (records.every((r) => [...r.addedNodes, ...r.removedNodes].length > 0 && [...r.addedNodes, ...r.removedNodes].every(ours))) return;
+    // 「戻る」で前のページがそのまま出てきたとき（読み直しではないので、この続きが動く）は、状態を読み直す
+    addEventListener('pageshow', (e) => {
+      if (!e.persisted) return;
+      lastBar = '';
+      const all = Object.values(known);
+      if (all.length) send({ type: 'scan', items: all });
+      scan();
+    });
+    let timer = 0, due = 0;
+    const queueScan = (wait) => {
+      const at = Math.max(Date.now() + wait, scannedAt + 120);
+      if (timer && due <= at) return;
       clearTimeout(timer);
-      timer = setTimeout(scan, 250);
-    }).observe(document.documentElement, { childList: true, subtree: true });
+      due = at;
+      timer = setTimeout(() => { timer = 0; scan(); }, at - Date.now());
+    };
+    const hasLink = (n) => n.nodeType === 1 && (n.tagName === 'A' || !!n.querySelector('a[href]'));
+    new MutationObserver((records) => {
+      // 自分のレイヤーの追加だけなら無視する（シャドウDOM内の変化はそもそも通知されない）
+      if (records.every((r) => [...r.addedNodes, ...r.removedNodes].length > 0 && [...r.addedNodes, ...r.removedNodes].every(ours))) return;
+      // 作品のリンクが足されたときは早めに見る（もう見た作品が、出てから消えるのを短くする）
+      queueScan(records.some((r) => [...r.addedNodes].some(hasLink)) ? 30 : 250);
+    }).observe(document, { childList: true, subtree: true });
+    // 読み込みの途中から見始め（上の MutationObserver）、届き終わったら必ず 1 度見る
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan, { once: true });
+    else scan();
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
-  else start();
+  start();
 })();

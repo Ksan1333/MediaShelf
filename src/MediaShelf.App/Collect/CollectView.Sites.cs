@@ -1,0 +1,431 @@
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
+using MediaShelf.Collecting;
+
+namespace MediaShelf.App.Collect;
+
+/// <summary>
+/// サイトの画面の帯・URL の欄・巡回（2026-12-16 ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」）。
+/// 前は サイトのタブ・操作の段・URL の段 が 3 段あった。今は画面の上の帯（<see cref="RouteBar"/>）1 段で、
+/// 戻る・進む・更新と URL は窓の最上段（ほかの画面の ← → ⟳ と検索欄の場所。<see cref="ISiteBrowser"/>・<see cref="PlaceAddress"/>）。
+/// </summary>
+public sealed partial class CollectView : ISiteBrowser
+{
+    const string YouTubePageName = "YouTube";
+
+    RouteBar? bar;
+    SiteRoute? route;
+
+    /// <summary>今出している画面の名前。</summary>
+    string current = "";
+
+    /// <summary>サイトのアイコン（提供元ごと）。</summary>
+    readonly Dictionary<string, ImageSource> siteIcons = [];
+
+    /// <summary>今出しているブラウザの画面（YouTube・ダウンロードなら null）。</summary>
+    ISiteScreen? Screen => created.GetValueOrDefault(current) as ISiteScreen;
+
+    SitePage? Site => Screen as SitePage;
+
+    /// <summary>この画面を出している窓（2 つ目の窓へ移していれば、その窓）。</summary>
+    ShellViewModel Holder => shell.Group?.CollectHolder ?? shell;
+
+    static string NameOf(string source) => SiteList.First(s => s.Source == source).Name;
+
+    /// <summary>画面の名前 → 提供元（「URL から保存」は空）。</summary>
+    static string SourceOf(string name) => name == YouTubePageName ? Sources.YouTube : SiteList.FirstOrDefault(s => s.Name == name).Source ?? "";
+
+    // ───────────── 帯 ─────────────
+
+    RouteBar CreateBar(Store store, DownloadService downloads, SiteIcons icons)
+    {
+        route = new SiteRoute(store.GetSetting, store.SetSetting, [.. SiteList.Select(s => s.Source)]);
+        foreach (var source in SiteList.Select(s => s.Source).Append(Sources.YouTube))
+        {
+            if (icons.Load(source) is { } image)
+                siteIcons[source] = image;
+        }
+        if (!siteIcons.ContainsKey(Sources.YouTube))
+            _ = DownloadYouTubeIconAsync(icons); // YouTube の画面はブラウザではないので、ここで読む
+
+        var made = new RouteBar { Margin = new Thickness(16, 0, 16, 10), Icon = source => siteIcons.GetValueOrDefault(source) };
+        made.SiteChosen += ChooseSite;
+        made.SiteMenuRequested += ShowSiteMenu;
+        made.ReturnChosen += () => Screen?.ReturnNow();
+        made.ArrivedChosen += ShowArrived;
+        made.NextPageChosen += () => _ = FinishPageAsync();
+        made.NextSiteChosen += () => _ = FinishSiteAsync();
+        made.ConfirmChosen += () => _ = Site?.FinishAsync();
+        made.ItemChosen += () => Screen?.PressItem();
+        made.BulkChosen += () => Site?.PressBulk();
+        made.SiteModeChosen += () => Site?.ShowSite();
+        made.FolderChosen += () => Screen?.PickFolder();
+        made.HideChanged += SetHides;
+        made.MoreRequested += ShowMoreMenu;
+
+        // 届いた数・保存中の数。まとめて保存したときに何度も数え直さないように、少し待ってから 1 度だけ
+        var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
+        timer.Tick += (_, _) => { timer.Stop(); if (IsVisible) UpdateBar(); }; // 見ていない間の分は、次に出したとき（Select）にまとめて
+        downloads.Changed += (_, _) => Dispatcher.BeginInvoke(timer.Start);
+
+        SetUpAddress();
+        return made;
+    }
+
+    async Task DownloadYouTubeIconAsync(SiteIcons icons)
+    {
+        if (await icons.DownloadAsync(Sources.YouTube, "https://www.youtube.com/favicon.ico") is { } image)
+            SetIcon(Sources.YouTube, image);
+    }
+
+    void SetIcon(string source, ImageSource image)
+    {
+        siteIcons[source] = image;
+        bar?.RefreshIcon(source);
+    }
+
+    /// <summary>帯・URL の欄・← → ⟳ を、今の画面に合わせる。</summary>
+    void UpdateSites()
+    {
+        UpdateBar();
+        UpdateAddress();
+        BrowserChanged?.Invoke();
+    }
+
+    void UpdateBar()
+    {
+        if (bar is null || route is null || downloads is null || current is "" or DownloadsPageName)
+            return;
+        RouteStop Stop(string name) => new(name, SourceOf(name), SourceOf(name) is { Length: > 0 } source && route.IsDone(source));
+        var (screen, site) = (Screen, Site);
+        var today = DownloadDay.Today;
+        var arrived = downloads.Jobs.Where(j => j is { State: DownloadState.Completed, CompletedAt: { } at } && DownloadDay.Of(at) == today).ToList();
+        bar.Show(new RouteBarView
+        {
+            Route = [.. route.Order.Select(source => Stop(NameOf(source)))],
+            Others = [.. pages.Select(p => p.Name).Where(name => name != DownloadsPageName && !route.Order.Contains(SourceOf(name))).Select(Stop)],
+            Current = current,
+            Return = screen?.ReturnLabel,
+            IsBrowser = screen is not null,
+            IsList = screen?.IsList == true,
+            IsLoading = screen?.IsLoading == true,
+            Page = screen?.Page,
+            CanFinish = screen?.CanFinish == true,
+            CanHide = site?.CanHide == true,
+            Hide = site?.Hides == true,
+            NeedsFolder = screen?.NeedsFolder == true,
+            ItemLabel = screen?.ItemLabel ?? "",
+            Next = site is not null && route.Next(site.Source) is { } next ? Stop(NameOf(next)) : null,
+            Arrived = arrived.Count,
+            Waiting = downloads.Jobs.Count(j => j.IsActive),
+            Thumbs = [.. arrived.OrderByDescending(j => j.CompletedAt).Select(j => j.Thumbnail).OfType<ImageSource>().Take(3)],
+        });
+    }
+
+    /// <summary>見本の画面: 表示しているサイトに、架空のページの状態を出す（ページの中身はブラウザが別の窓に描くので写らない）。</summary>
+    /// <param name="kind">site-item（作品）・site-creator（作者）・site-list（確認・保存の一覧）・site-loading（読み込み中）。ほかは一覧のページ。</param>
+    internal void ShowDemoPageBar(string? kind = null)
+    {
+        if (Site is not { } site || route is null)
+            return;
+        foreach (var before in route.Order.TakeWhile(s => s != site.Source))
+            route.SetDone(before, true);
+        if (kind == "site-list")
+        {
+            // 架空の、まだ見ていない作品
+            store!.Import(Enumerable.Range(1, 9).Select(i => new CandidateInput { Source = site.Source, ExternalId = (600000 + i).ToString(), Title = $"架空の作品 {i}", AddedAt = DateTimeOffset.Now, Pages = 20 + i * 3 }));
+            site.ShowList();
+        }
+        else if (kind != "site-loading")
+            site.ShowDemo(kind switch
+            {
+                "site-item" => new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Busy, Percent: 62),
+                "site-creator" => new PageBarState(SitePageKind.Creator, Shown: 24, Fresh: 24, Next: 2, Bulk: "架空の作者"),
+                _ => new PageBarState(SitePageKind.List, Shown: 25, Fresh: 18, Seen: 7, Next: 2),
+            });
+        UpdateSites();
+    }
+
+    // ───────────── 押したとき ─────────────
+
+    /// <summary>アイコンを押した: 別のサイトならその画面、今のサイトをもう一度なら最初のページ。</summary>
+    void ChooseSite(string name)
+    {
+        if (name == current)
+        {
+            Site?.GoHome();
+            return;
+        }
+        Select(name);
+        Site?.Enter(next: false);
+    }
+
+    void ShowArrived() => Holder.ShowNavPage(ShellViewModel.DownloadsLabel);
+
+    void SetHides(bool hide)
+    {
+        if (Site is not { } site)
+            return;
+        site.SetHides(hide);
+        foreach (var page in created.Values.OfType<SitePage>())
+            page.PushMode();
+        UpdateBar();
+    }
+
+    /// <summary>「Nページ目へ」: 並んでいる作品を確認済みにして、次のページへ。</summary>
+    async Task FinishPageAsync()
+    {
+        if (Site is not { CanFinish: true } site)
+            return;
+        await site.FinishAsync();
+        site.GoNextPage();
+    }
+
+    /// <summary>「〇〇へ」: 並んでいる作品を確認済みにし、このサイトに見終わった印を付けて、次のサイトへ。巡り終わったら、届いたもの（ダウンロード）へ。</summary>
+    async Task FinishSiteAsync()
+    {
+        if (route is null || Site is not { CanFinish: true } site)
+            return;
+        var from = current;
+        var next = route.Next(site.Source); // 印を付ける前に決める（押したボタンに書いてあるサイトへ行く）
+        await site.FinishAsync();
+        site.MarkFinished();
+        route.SetDone(site.Source, true);
+        if (current != from)
+        {
+            UpdateBar();
+            return; // 待っている間に、ほかの画面へ移った
+        }
+        if (next is null)
+        {
+            ShowArrived();
+            return;
+        }
+        Select(NameOf(next));
+        Site?.Enter(next: true);
+    }
+
+    // ───────────── メニュー ─────────────
+
+    ContextMenu MenuAt(FrameworkElement target) => new() { PlacementTarget = target, Placement = PlacementMode.Bottom, Style = (Style)bar!.FindResource("DarkContextMenu") };
+
+    static void Add(ContextMenu menu, string text, Action act, bool? isChecked = null, bool isEnabled = true)
+    {
+        var item = new MenuItem { Header = text.Replace("_", "__"), IsChecked = isChecked == true, IsEnabled = isEnabled };
+        item.Click += (_, _) => act();
+        menu.Items.Add(item);
+    }
+
+    /// <summary>サイトのアイコンの右クリック。</summary>
+    void ShowSiteMenu(string name, FrameworkElement target)
+    {
+        var source = SourceOf(name);
+        if (route is null || !route.Accepts(source))
+            return;
+        var menu = MenuAt(target);
+        Add(menu, "最初のページを開く", () =>
+        {
+            Select(name);
+            Site?.GoHome();
+        });
+        menu.Items.Add(new Separator());
+        AddRouteItem(menu, source);
+        var done = route.IsDone(source);
+        Add(menu, done ? "見終わった印を消す" : "見終わった印を付ける", () => { route.SetDone(source, !done); UpdateBar(); });
+        menu.IsOpen = true;
+    }
+
+    void AddRouteItem(ContextMenu menu, string source)
+    {
+        var included = route!.Order.Contains(source);
+        Add(menu, "巡回に入れる", () => { route.Include(source, !included); UpdateBar(); }, included);
+    }
+
+    /// <summary>帯の「…」。</summary>
+    void ShowMoreMenu(FrameworkElement target)
+    {
+        if (Screen is not { } screen || route is null)
+            return;
+        var menu = MenuAt(target);
+        Add(menu, "このページの人を作者に登録…", screen.RegisterCreator, isEnabled: !screen.IsList);
+        if (Site is { } site)
+        {
+            menu.Items.Add(new Separator());
+            if (site is { IsList: false, Page: { Shown: > 0 } page })
+                Add(menu, $"並んでいる {page.Shown}件を確認済みにする", () => _ = site.FinishAsync(), isEnabled: site.CanFinish);
+            Add(menu, site.CanHide ? "もう見た作品を隠す" : "もう見た作品を薄くする", () => SetHides(!site.Hides), site.Hides);
+            menu.Items.Add(new Separator());
+            Add(menu, "最初のページを開く", site.GoHome);
+            Add(menu, site.IsList ? "サイトに戻る" : "確認したもの・保存したものの一覧", site.IsList ? site.ShowSite : site.ShowList);
+        }
+        menu.Items.Add(new Separator());
+        Add(menu, screen.FolderText.Length > 0 ? $"保存先を変える（今は {Shorten(screen.FolderText)}）…" : "保存先を選ぶ…", screen.PickFolder);
+        Add(menu, "保存先を開く", screen.OpenFolder, isEnabled: !screen.NeedsFolder);
+        if (Site is { } current)
+        {
+            menu.Items.Add(new Separator());
+            AddRouteItem(menu, current.Source);
+        }
+        menu.IsOpen = true;
+    }
+
+    /// <summary>長い場所は、ドライブと最後の 2 つだけにする。</summary>
+    internal static string Shorten(string path)
+    {
+        var parts = path.TrimEnd('\\').Split('\\');
+        return path.Length <= 40 || parts.Length <= 4 ? path : $@"{parts[0]}\…\{parts[^2]}\{parts[^1]}";
+    }
+
+    // ───────────── 窓の最上段の ← → ⟳（ISiteBrowser） ─────────────
+
+    public bool IsReady => bar is not null;
+
+    public bool CanGoBack => Screen?.CanGoBack == true;
+
+    public bool CanGoForward => Screen?.CanGoForward == true;
+
+    public bool CanReload => Screen is not null;
+
+    public event Action? BrowserChanged;
+
+    public void GoBack() => Screen?.GoBack();
+
+    public void GoForward() => Screen?.GoForward();
+
+    public void Reload() => Screen?.Reload();
+
+    // ───────────── URL の欄 ─────────────
+
+    readonly TextBox address = new();
+
+    /// <summary>
+    /// URL の欄を、この画面を出している窓の最上段（検索欄の場所）へ入れる。ほかの窓へ移したら、移った先の場所を渡す（null なら外すだけ）。
+    /// </summary>
+    public void PlaceAddress(ContentControl? host)
+    {
+        if (address.Parent is ContentControl old)
+            old.Content = null;
+        if (host is not null)
+            host.Content = address;
+    }
+
+    /// <summary>URL の欄へ移る（Ctrl+L）。</summary>
+    public void FocusAddress() => address.Focus();
+
+    void SetUpAddress()
+    {
+        address.SetResourceReference(StyleProperty, "BarSearch"); // ほかの画面の検索欄と同じ形（ShellView.xaml）
+        AutomationProperties.SetName(address, "URL か、探す言葉");
+        // 1 度目に押したときは、全部を選ぶ（ブラウザーと同じ）
+        address.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (address.IsKeyboardFocusWithin)
+                return;
+            e.Handled = true;
+            address.Focus();
+        };
+        address.GotKeyboardFocus += (_, _) => address.SelectAll();
+        address.LostKeyboardFocus += (_, _) => UpdateAddress(); // 開かずに離れたら、今のページの URL に戻す
+        address.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Enter or Key.Escape))
+                return;
+            e.Handled = true;
+            if (e.Key == Key.Escape || OpenTyped(address.Text))
+                LeaveAddress();
+        };
+    }
+
+    void LeaveAddress()
+    {
+        if (Screen is { } screen)
+            screen.FocusPage();
+        else
+            Keyboard.ClearFocus();
+        UpdateAddress();
+    }
+
+    void UpdateAddress()
+    {
+        if (address.IsKeyboardFocusWithin)
+            return; // 書いている間は変えない
+        var url = Screen?.Address ?? "";
+        address.Text = url;
+        address.Tag = current switch
+        {
+            YouTubePageName => "動画か再生リストの URL を入れて Enter",
+            UrlPageName => "動画のページの URL を入れて Enter",
+            _ => "URL か、探す言葉を入れて Enter",
+        };
+        address.ToolTip = (url.Length > 0 ? url + "\n" : "") + "URL を入れると開き、言葉を入れるとサイトの中を探します（Ctrl+L）";
+        SearchIcon.SetGlyph(address, url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "" : url.Length > 0 ? "" : "");
+    }
+
+    /// <summary>
+    /// URL の欄に入れたものを開く。X の投稿の URL（いくつでも）は、前からの動きのとおり保存を予約する。対応サイトの URL はそのサイト、
+    /// YouTube の URL は YouTube に追加、ほかの URL は「URL から保存」で開く。言葉なら、今のサイトの中を探す。開けなければ false（書いたものを残す）。
+    /// </summary>
+    internal bool OpenTyped(string text)
+    {
+        text = text.Trim();
+        if (text.Length == 0)
+            return false;
+        if (text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).All(t => Sources.TryParseUrl(t, out var s, out _) && s == Sources.X))
+        {
+            Select(NameOf(Sources.X));
+            return Site?.QueueStatusUrls(text) == true;
+        }
+        var url = AsUrl(text);
+        if (current == YouTubePageName && url is null || url is not null && IsYouTube(url))
+        {
+            Select(YouTubePageName);
+            (PageOf(YouTubePageName) as PlaylistPanel)?.AddLines(url ?? text);
+            return true;
+        }
+        if (url is not null)
+        {
+            if (SiteList.FirstOrDefault(s => SitePage.IsUrlOf(s.Source, url)).Name is { } name)
+            {
+                Select(name);
+                Site?.Open(url);
+            }
+            else if (PageOf(UrlPageName) is UrlPage page)
+            {
+                page.OpenUrl(url); // 隠れている間に渡すと、出したときに開く
+                Select(UrlPageName);
+            }
+            return true;
+        }
+        if (Site is { } site && SitePage.SearchUrl(site.Source, text) is { } search)
+        {
+            site.Open(search);
+            return true;
+        }
+        SetStatus(Site is null ? "URL を入れてください（https:// から始まるもの）。" : $"{current} の中は、ここから言葉では探せません。サイトの検索を使うか、URL を入れてください。");
+        return false;
+    }
+
+    /// <summary>URL なら、そのまま開ける形にして返す（https:// を省いた「example.com/…」も）。言葉なら null。</summary>
+    internal static string? AsUrl(string text)
+    {
+        if (text.Contains("://"))
+            return WebVideo.IsValidUrl(text, out var full) ? full : null;
+        return HostLike().IsMatch(text) && WebVideo.IsValidUrl("https://" + text, out var url) ? url : null;
+    }
+
+    /// <summary>ホスト名らしい書き出し。「/」が続かないときは、よくある終わり方のものだけ（「vol.2」「a.b」のような言葉を URL にしない）。</summary>
+    [GeneratedRegex(@"^(?:[a-z0-9-]+\.)+(?:[a-z]{2,}/\S*|(?:com|net|org|jp|la|one|pw|tv|io|me|cc|xyz|xxx|to|moe|art|site|app)(?:[?#]\S*)?)$", RegexOptions.IgnoreCase)]
+    private static partial Regex HostLike();
+
+    static bool IsYouTube(string url) => new Uri(url).Host.ToLowerInvariant() is "youtu.be" or "youtube.com" or "www.youtube.com" or "m.youtube.com" or "music.youtube.com";
+}

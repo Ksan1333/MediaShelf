@@ -1735,6 +1735,8 @@
                     <TextBox x:Name="TagSearchBox" Style="{StaticResource BarSearch}" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Tag="タグ・別名で検索（Ctrl+F）" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                     <TextBox x:Name="AuthorSearchBox" Style="{StaticResource BarSearch}" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Tag="作者の名前で検索（Ctrl+F）" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                     <TextBox Style="{StaticResource BarSearch}" Visibility="{Binding ShowPlaceholderSearch, Converter={StaticResource BoolToVisibility}}" Tag="検索" IsEnabled="False" ToolTip="この画面では使えません" />
+                    <!-- サイトの URL の欄（2026-12-16。中身は CollectView.PlaceAddress が入れる。前はサイトの画面の中に 1 段取っていた） -->
+                    <ContentControl x:Name="SiteAddressHost" Focusable="False" Visibility="{Binding ShowSiteAddress, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
             </DockPanel>
         </Border>
@@ -2806,9 +2808,6 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <!-- サイトのタブ（2026-12-15。中身は CollectView.PlaceTabs が入れる。前はパンくずの下に 1 段取っていた） -->
-                    <ContentControl x:Name="CollectTabsHost" Margin="10,0,6,0" HorizontalAlignment="Left" VerticalAlignment="Center" Focusable="False"
-                                    Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
                     </DockPanel>
                 </Border>
                 <!-- 「フォルダーにまとめる」でグループに入っているとき（v0.58.0）。フォルダー画面のアドレスバーと同じ場所 -->

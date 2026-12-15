@@ -155,8 +155,8 @@ public sealed partial class ShellViewModel : ObservableObject
             // 2026-11-10 ユーザー指定「タグもツールに移してほしい」: ツールの先頭
             new("ライブラリ", TagsLabel, "", null),
             // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト、ダウンロード。移行計画の画面イメージ①）
-            new(CollectSection, "サイト", "", null),
-            new(CollectSection, "ダウンロード", "", null),
+            new(CollectSection, SitesLabel, "", null),
+            new(CollectSection, DownloadsLabel, "", null),
             // 2026-11-11 ユーザー指定: ツールは 新着の整理・バックアップ・重複（作者・タグはライブラリへ）
             new("ツール", "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
             new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),

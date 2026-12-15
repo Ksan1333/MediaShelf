@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- 試験用の架空のページ（投稿サイトの形）。中身はすべて架空 -->
+<html lang="ja"><head><meta charset="utf-8"><title>架空の投稿の一覧</title>
+<style>
+  body { margin: 0; background: #282a2e; color: #ddd; font: 14px "Yu Gothic UI", sans-serif; }
+  main { padding: 16px 24px; } a { color: inherit; text-decoration: none; }
+  .card-list__items { display: grid; grid-template-columns: repeat(auto-fill, 180px); gap: 8px; justify-content: center; }
+  .post-card { width: 180px; height: 220px; position: relative; overflow: hidden; background: #3a3d44; } .post-card a { position: absolute; inset: 0; display: flex; flex-direction: column; }
+  .post-card__header { padding: 5px; background: #0009; z-index: 1; } .post-card__image-container { position: absolute; inset: 0; } .post-card__image { width: 100%; height: 100%; object-fit: cover; }
+  .paginator { text-align: center; margin: 12px; } menu { display: inline-flex; gap: 2px; padding: 0; } menu > * { padding: 6px 11px; border: 1px solid #555; }
+</style></head><body><main></main>
+<script>
+  // /posts/popular?o=50（50 件ずつ）。いちばん最後のページには「>」のリンクがない
+  const PER = 50, LAST = 3, o = +(new URLSearchParams(location.search).get('o') || 0), n = o / PER + 1;
+  const user = location.pathname.match(/^\/patreon\/user\/(\d+)\/?$/);
+  const url = (p) => `${location.pathname}?o=${(p - 1) * PER}`;
+  const pager = `<div class="paginator" id="paginator-top"><small>${o + 1} - ${o + PER}</small><menu>${Array.from({ length: LAST }, (_, i) => i + 1 === n
+    ? `<li class="pagination-button-disabled pagination-button-current"><b>${n}</b></li>` : `<a href="${url(i + 1)}"><b>${i + 1}</b></a>`).join('')}${n < LAST ? `<a href="${url(n + 1)}" class="next"><b>&gt;</b></a>` : '<li class="pagination-button-disabled"><b>&gt;</b></li>'}</menu></div>`;
+  const card = (id, i) => `<article class="post-card post-card--preview" data-id="${id}"><a class="fancy-link" href="/patreon/user/${user ? user[1] : 100 + i}/post/${id}">
+    <header class="post-card__header">架空の投稿 ${id}</header>${i % 7 === 6 ? '' : `<div class="post-card__image-container"><img class="post-card__image" src="/thumbs/${id}.svg"></div>`}<footer class="post-card__footer"></footer></a></article>`;
+  document.querySelector('main').innerHTML = /\/post\//.test(location.pathname)
+    ? '<h1 class="post__title">架空の投稿</h1><a class="post__user-name" href="/patreon/user/101">架空の作者</a><p>本文</p>'
+    : `${user ? '<h1 class="user-header__name">架空の作者</h1>' : '<h1>架空の人気の投稿</h1>'}${pager}<div class="card-list"><div class="card-list__items">${Array.from({ length: PER }, (_, i) => card(700000 + n * 100 + i, i)).join('')}</div></div>`;
+</script></body></html>

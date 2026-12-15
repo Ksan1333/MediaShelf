@@ -4,51 +4,41 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
 using MediaShelf.App.Collect.Downloads;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using Microsoft.Win32;
-using MediaShelf.App.Collect.Ui;
-using Button = MediaShelf.App.Collect.Ui.Button;
-using TextBox = MediaShelf.App.Collect.Ui.TextBox;
 
 namespace MediaShelf.App.Collect;
 
 /// <summary>
-/// 「URL から保存」：ブラウザのようにアドレス欄に URL を入れてページを開き、ページの右下の「この動画を保存」で保存する。
+/// 「URL から保存」：ブラウザのように URL の欄（窓の最上段）に URL を入れてページを開き、ページの右下の「この動画を保存」（か、上の帯のボタン）で保存する。
 /// 保存はまず yt-dlp に URL を渡し、対応していなければ見えないブラウザでページの中の動画を探す（DownloadService.RunWebAsync）。
 /// 対応済みのサイト（Rule34Video など）の作品ページなら、そのサイトの保存方法を使う。
 /// </summary>
-public sealed class UrlPage : UserControl
+internal sealed class UrlPage : UserControl, ISiteScreen
 {
     readonly Store store;
     readonly DownloadService downloads;
     readonly Action<string> status;
     readonly WebView2 view = new();
-    /// <summary>ページの読み込み中の印（2026-11-12）。</summary>
-    readonly Views.LoadingIndicator pageLoading = new() { Diameter = 16, Margin = new Thickness(6, 0, 2, 0), VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBox address;
-    readonly Button back, forward, folderButton, returnButton;
     /// <summary>作者の画面などから開いたときの戻り先。</summary>
     readonly ReturnPoint returnPoint;
-    readonly string? home;
     int blocked;
 
-    /// <summary>登録したサイトのトップページ（「URL から保存」は null）。</summary>
-    public string? Home => home;
+    public event Action? Changed;
 
-    /// <summary>サイドバーから外したとき、ブラウザを閉じる。</summary>
-    public void Close() => view.Dispose();
-
-    /// <summary>サイトのアイコン（PNG）が分かったとき（登録したサイトのみ）。</summary>
-    public event Action<byte[]>? FaviconLoaded;
+    /// <summary>最初の画面（URL を入れるのを待っている）を出したとき。URL の欄へ移るため。</summary>
+    public event Action? AddressWanted;
 
     /// <summary>「作者に登録」を押したとき（開いているページの URL とタイトル）。</summary>
     public event Action<string, string?>? RegisterCreatorRequested;
 
-    /// <summary>次にこの画面を出したときに開くページ（作者の画面から開いたとき）。</summary>
+    /// <summary>次にこの画面を出したとき・ブラウザを起動し終えたときに開くページ。</summary>
     string? pendingUrl;
+
+    /// <summary>ブラウザを起動し終えたか。起動の途中に開くと、そのあとに出す最初の画面で上書きされてしまう（2026-12-16）。</summary>
+    bool started;
 
     /// <summary>
     /// ページを開く（作者の画面の「開く」から）。「URL から保存」は画面を出すたびに最初の画面に戻すので、
@@ -64,107 +54,70 @@ public sealed class UrlPage : UserControl
         if (!WebVideo.IsValidUrl(url, out var u)) return;
         if (label != null && onReturn != null) returnPoint.Arm(label, onReturn);
         else returnPoint.Clear();
-        if (IsVisible && view.CoreWebView2 != null) { view.CoreWebView2.Navigate(u); return; }
-        pendingUrl = u;
+        if (started && IsVisible) view.CoreWebView2.Navigate(u);
+        else pendingUrl = u;
     }
 
-    /// <param name="home">サイドバーに登録したサイトのトップページ。null なら「URL から保存」（開くたびに最初の画面に戻す）。</param>
-    public UrlPage(Store store, DownloadService downloads, Action<string> status, string? home = null)
+    public UrlPage(Store store, DownloadService downloads, Action<string> status)
     {
-        this.home = home;
         this.store = store;
         this.downloads = downloads;
         this.status = status;
         WebViewSleep.Attach(this, view); // 2026-11-17: 見ていないあいだはページを眠らせる
 
         returnPoint = new ReturnPoint(() => view.CoreWebView2);
-        back = ToolButton(SymbolRegular.ArrowLeft24, "戻る", async () =>
-        {
-            if (await returnPoint.TryReturnAsync()) return;
-            if (view.CoreWebView2?.CanGoBack == true) view.CoreWebView2.GoBack();
-        });
-        // 作者の画面などから開いたときだけ出す。押すと開いた元の画面に戻る
-        returnButton = new Button { Icon = new SymbolIcon(SymbolRegular.ArrowHookUpLeft24), Margin = new Thickness(0, 0, 6, 0), Visibility = Visibility.Collapsed };
-        returnButton.Click += (_, _) => returnPoint.ReturnNow();
-        returnPoint.Changed += () =>
-        {
-            returnButton.Visibility = returnPoint.ButtonVisibility;
-            returnButton.Content = $"{returnPoint.Label}に戻る";
-            returnButton.ToolTip = $"{returnPoint.Label}の画面に戻る";
-            back.IsEnabled = view.CoreWebView2?.CanGoBack == true || returnPoint.Armed;
-        };
-        forward = ToolButton(SymbolRegular.ArrowRight24, "進む", () => { if (view.CoreWebView2?.CanGoForward == true) view.CoreWebView2.GoForward(); });
-        back.IsEnabled = forward.IsEnabled = false;
-        var reload = ToolButton(SymbolRegular.ArrowClockwise24, "再読み込み", () => view.CoreWebView2?.Reload());
-
-        address = new TextBox
-        {
-            PlaceholderText = "動画のページの URL を入れて Enter（例：https://example.com/watch/12345）",
-            Icon = new SymbolIcon(SymbolRegular.Globe24),
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(6, 0, 6, 0),
-        };
-        address.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Go(address.Text); } };
-        address.GotKeyboardFocus += (_, _) => address.Dispatcher.BeginInvoke(address.SelectAll);
-
-        var save = new Button
-        {
-            Content = "このページの動画を保存", Appearance = ControlAppearance.Primary, Icon = new SymbolIcon(SymbolRegular.ArrowDownload24),
-            ToolTip = "ページの右下のボタンと同じです", Margin = new Thickness(0, 0, 6, 0),
-        };
-        save.Click += (_, _) => SaveCurrent();
-        var register = new Button
-        {
-            Content = "作者に登録", Icon = new SymbolIcon(SymbolRegular.PersonAdd24), Margin = new Thickness(0, 0, 6, 0),
-            ToolTip = "開いている作者のページ（pixiv・FANZA の女優ページなど）を、作者の一覧に登録する",
-        };
-        register.Click += (_, _) =>
-        {
-            var src = view.CoreWebView2?.Source;
-            if (!WebVideo.IsValidUrl(src, out var current)) { status("作者のページを開いてから押してください。"); return; }
-            RegisterCreatorRequested?.Invoke(current, view.CoreWebView2?.DocumentTitle);
-        };
-        folderButton = new Button { Icon = new SymbolIcon(SymbolRegular.Folder24) };
-        folderButton.Click += (_, _) => PickFolder();
-        var open = ToolButton(SymbolRegular.FolderOpen24, "保存先を開く", OpenFolder);
-
-        var left = new StackPanel { Orientation = Orientation.Horizontal };
-        left.Children.Add(returnButton);
-        left.Children.Add(back);
-        left.Children.Add(forward);
-        left.Children.Add(reload);
-        left.Children.Add(pageLoading);
-        if (home != null) left.Children.Add(ToolButton(SymbolRegular.Home24, "トップページ", () => view.CoreWebView2?.Navigate(home)));
-        var right = new StackPanel { Orientation = Orientation.Horizontal };
-        right.Children.Add(register);
-        right.Children.Add(save);
-        right.Children.Add(folderButton);
-        right.Children.Add(open);
-        DockPanel.SetDock(left, Dock.Left);
-        var go = new DockPanel();
-        go.Children.Add(left);
-        go.Children.Add(address);
-        // 入りきらない幅では、右のボタンを下の段に回す（2026-12-15: 窓を狭くすると URL の欄が消えていた）
-        var bar = new Views.EndsPanel { Margin = new Thickness(0, 0, 0, 8), FirstMinWidth = 380 };
-        bar.Children.Add(go);
-        bar.Children.Add(right);
-
-        var root = new DockPanel { Margin = new Thickness(4, 4, 4, 0) };
-        DockPanel.SetDock(bar, Dock.Top);
-        root.Children.Add(bar);
-        root.Children.Add(view);
-        Content = root;
+        returnPoint.Changed += () => Changed?.Invoke();
+        Content = view;
 
         downloads.Changed += (src, id) => { if (IsVisible && CurrentItem() is { } c && c.Source == src && c.Id == id) PushState(); };
         downloads.ProgressChanged += (src, id) => { if (IsVisible && CurrentItem() is { } c && c.Source == src && c.Id == id) PushState(); };
-        RefreshFolder();
     }
 
-    static Button ToolButton(SymbolRegular icon, string tip, Action click)
+    // ───────────── 帯と窓の最上段に出す状態（ISiteScreen） ─────────────
+
+    public string Address => view.CoreWebView2?.Source is { } url && !url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) ? url : "";
+
+    public bool CanGoBack => view.CoreWebView2?.CanGoBack == true || returnPoint.Armed;
+
+    public bool CanGoForward => view.CoreWebView2?.CanGoForward == true;
+
+    public bool IsLoading { get; private set; }
+
+    public string? ReturnLabel => returnPoint.Armed ? returnPoint.Label : null;
+
+    /// <summary>ページを開いていれば、その動画の保存の状態。</summary>
+    public PageBarState? Page => CurrentItem() is null ? new(SitePageKind.None) : new(SitePageKind.Item, Item: itemState, Percent: itemPercent);
+
+    public bool IsList => false;
+
+    public bool CanFinish => false;
+
+    public string ItemLabel => "このページの動画を保存";
+
+    public bool NeedsFolder => FileNames.ResolveSaveFolder(store, Sources.Web) is null;
+
+    public string FolderText => FileNames.ResolveSaveFolder(store, Sources.Web) ?? "";
+
+    public async void GoBack()
     {
-        var b = new Button { Icon = new SymbolIcon(icon), Appearance = ControlAppearance.Transparent, ToolTip = tip, Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(0, 0, 2, 0) };
-        b.Click += (_, _) => click();
-        return b;
+        if (await returnPoint.TryReturnAsync()) return;
+        if (view.CoreWebView2?.CanGoBack == true) view.CoreWebView2.GoBack();
+    }
+
+    public void GoForward() { if (CanGoForward) view.CoreWebView2.GoForward(); }
+
+    public void Reload() => view.CoreWebView2?.Reload();
+
+    public void ReturnNow() => returnPoint.ReturnNow();
+
+    public void FocusPage() => view.Focus();
+
+    public void PressItem() => Press(null);
+
+    public void RegisterCreator()
+    {
+        if (!WebVideo.IsValidUrl(view.CoreWebView2?.Source, out var current)) { status("作者のページを開いてから押してください。"); return; }
+        RegisterCreatorRequested?.Invoke(current, view.CoreWebView2?.DocumentTitle);
     }
 
     public async Task InitializeAsync(CoreWebView2Environment env)
@@ -194,40 +147,19 @@ public sealed class UrlPage : UserControl
         };
         // ページの中のファイルのリンク（mp4 など）を直接押したときも、保存先とダウンロード一覧にそろえる
         core.DownloadStarting += (_, a) => downloads.Adopt(a, Sources.Web, null, core.Source, core.DocumentTitle);
-        core.SourceChanged += (_, _) =>
-        {
-            if (!address.IsKeyboardFocusWithin) address.Text = core.Source.StartsWith("about:") ? "" : core.Source;
-        };
-        core.HistoryChanged += (_, _) => { back.IsEnabled = core.CanGoBack || returnPoint.Armed; forward.IsEnabled = core.CanGoForward; };
+        core.SourceChanged += (_, _) => PushState();
+        core.HistoryChanged += (_, _) => Changed?.Invoke();
         // ページの読み込み中の印（2026-11-12）。上で止めた移動では出さない
-        core.NavigationStarting += (_, a) => { if (!a.Cancel) pageLoading.IsActive = true; };
+        core.NavigationStarting += (_, a) => { if (!a.Cancel) { IsLoading = true; Changed?.Invoke(); } };
         core.NavigationCompleted += (_, e) =>
         {
-            pageLoading.IsActive = false;
+            IsLoading = false;
             if (!e.IsSuccess && e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) status("ページを読み込めませんでした：" + e.WebErrorStatus);
             PushState();
             returnPoint.OnNavigationCompleted();
         };
-        if (home != null)
-        {
-            // 登録したサイト：トップページを開き、タブを切り替えても見ていたページのまま
-            core.FaviconChanged += async (_, _) =>
-            {
-                if (!StreamCapture.IsSameSite(core.Source, home)) return;
-                try
-                {
-                    using var png = await core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png);
-                    if (png is null) return;
-                    using var ms = new MemoryStream();
-                    await png.CopyToAsync(ms);
-                    if (ms.Length > 0) FaviconLoaded?.Invoke(ms.ToArray());
-                }
-                catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.COMException or InvalidOperationException) { }
-            };
-            core.Navigate(home);
-            return;
-        }
         // 前回のページは覚えず、開くたびに最初の画面から（他の画面から戻ってきたときも空にする）
+        started = true;
         if (pendingUrl is { } first) { pendingUrl = null; core.Navigate(first); }
         else core.NavigateToString(StartPage);
         IsVisibleChanged += (_, e) =>
@@ -241,20 +173,10 @@ public sealed class UrlPage : UserControl
                 view.CoreWebView2.Navigate(next);
                 return;
             }
-            address.Text = "";
             view.CoreWebView2.NavigateToString(StartPage);
-            address.Focus();
+            AddressWanted?.Invoke();
         };
-    }
-
-    void Go(string text)
-    {
-        text = text.Trim();
-        if (text.Length == 0) return;
-        if (!text.Contains("://")) text = "https://" + text;
-        if (!WebVideo.IsValidUrl(text, out var url)) { status("URL を入れてください（https:// から始まるもの）。"); return; }
-        view.CoreWebView2?.Navigate(url);
-        view.Focus();
+        AddressWanted?.Invoke();
     }
 
     void Blocked() => status($"別サイトへの移動・ポップアップをブロックしました（このセッションで{++blocked}件）。");
@@ -277,14 +199,21 @@ public sealed class UrlPage : UserControl
             var root = doc.RootElement;
             if (root.GetProperty("type").GetString() != "download") return;
             var thumb = root.TryGetProperty("thumb", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
-            SaveCurrent(thumb);
+            Press(thumb);
         }
         catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or ArgumentException) { }
     }
 
-    void SaveCurrent(string? thumb = null)
+    /// <summary>「この動画を保存」を押した。待機中・保存中なら取りやめる（2026-12-16。サイトに重ねるボタンと同じ）。</summary>
+    void Press(string? thumb)
     {
         if (CurrentItem() is not var (source, id, url)) { status("保存したい動画のページを開いてください。"); return; }
+        if (downloads.Find(source, id) is { IsActive: true } job)
+        {
+            if (downloads.Withdraw(job)) status("保存を取りやめました。");
+            PushState();
+            return;
+        }
         if (!(Uri.TryCreate(thumb, UriKind.Absolute, out var tu) && tu.Scheme is "https" or "http" && thumb!.Length <= 2000)) thumb = null;
         var title = view.CoreWebView2?.DocumentTitle;
         if (string.IsNullOrWhiteSpace(title)) title = null;
@@ -300,28 +229,32 @@ public sealed class UrlPage : UserControl
         PushState();
     }
 
-    /// <summary>ページの右下のボタンに、保存の状態（保存済み・待機中・進み具合）を送る。</summary>
+    SiteItemState itemState;
+    int itemPercent = -1;
+
+    /// <summary>ページの右下のボタンと上の帯に、保存の状態（保存済み・待機中・進み具合）を送る。</summary>
     void PushState()
     {
-        if (view.CoreWebView2 is null || CurrentItem() is not var (source, id, _)) return;
-        var job = downloads.Find(source, id);
-        var saved = store.GetItem(source, id)?.Saved == true && job is not { IsActive: true };
-        var state = saved ? "saved"
-            : job?.State is DownloadState.Waiting or DownloadState.Preparing ? "queued"
-            : job?.State == DownloadState.Downloading ? "busy"
-            : job?.State == DownloadState.Failed ? "failed" : "none";
-        view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "state", state, p = job?.State == DownloadState.Downloading ? (int?)Math.Max(0, (int)job.Progress) : null }));
+        itemState = SiteItemState.None;
+        itemPercent = -1;
+        if (view.CoreWebView2 is not null && CurrentItem() is var (source, id, _))
+        {
+            var job = downloads.Find(source, id);
+            var saved = store.GetItem(source, id)?.Saved == true && job is not { IsActive: true };
+            itemState = saved ? SiteItemState.Saved
+                : job?.State is DownloadState.Waiting or DownloadState.Preparing ? SiteItemState.Queued
+                : job?.State == DownloadState.Downloading ? SiteItemState.Busy
+                : job?.State == DownloadState.Failed ? SiteItemState.Failed : SiteItemState.None;
+            if (itemState == SiteItemState.Busy) itemPercent = Math.Max(0, (int)job!.Progress);
+            view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "state", state = itemState.ToString().ToLowerInvariant(), p = itemPercent >= 0 ? (int?)itemPercent : null }));
+        }
+        Changed?.Invoke();
     }
 
-    public void RefreshFolder()
-    {
-        var folder = FileNames.ResolveSaveFolder(store, Sources.Web);
-        folderButton.Content = folder is null ? "保存先を選ぶ" : Path.GetFileName(Path.GetDirectoryName(folder.TrimEnd('\\')) ?? folder) + "\\web";
-        folderButton.ToolTip = (folder is null ? "保存先が未設定です" : "保存先：" + folder) + "\nクリックで変更";
-        folderButton.Appearance = folder is null ? ControlAppearance.Caution : ControlAppearance.Secondary;
-    }
+    /// <summary>設定画面などで保存先が変わったとき。</summary>
+    public void RefreshFolder() => Changed?.Invoke();
 
-    void PickFolder()
+    public void PickFolder()
     {
         var current = FileNames.ResolveFolder(store, Sources.Web);
         var dialog = new OpenFolderDialog { Title = "「URL から保存」の保存先を選ぶ" };
@@ -332,7 +265,7 @@ public sealed class UrlPage : UserControl
         status("「URL から保存」の保存先を変更しました：" + FileNames.ResolveSaveFolder(store, Sources.Web));
     }
 
-    void OpenFolder()
+    public void OpenFolder()
     {
         var folder = FileNames.ResolveSaveFolder(store, Sources.Web) is { } site && Directory.Exists(site) ? site : FileNames.ResolveFolder(store, Sources.Web);
         if (folder is null || !Directory.Exists(folder)) { status("保存先が未設定か、フォルダが見つかりません。"); return; }
@@ -352,7 +285,7 @@ public sealed class UrlPage : UserControl
         </style>
         <main>
           <h1>URL から保存</h1>
-          <p>上のアドレス欄に動画のページの URL を入れて Enter を押すと、ここにページが開きます。</p>
+          <p>窓のいちばん上の欄に動画のページの URL を入れて Enter を押すと、ここにページが開きます。</p>
           <p>ページの右下の <b>この動画を保存</b> を押すと保存します。再生しなくても大丈夫です。</p>
           <p>yt-dlp が対応しているサイトはそのまま、対応していないサイトはページの中の動画（m3u8 など）を探して保存します（ffmpeg が必要）。</p>
         </main>
@@ -370,7 +303,8 @@ public sealed class UrlPage : UserControl
           const ICON = `<svg viewBox="0 0 24 24"><g class="ar"><path d="M12 4V15.5M7 10.5L12 15.5L17 10.5" ${STROKE}/></g><path d="M5 20H19" ${STROKE}/></svg>`;
           const SAVED = `<svg viewBox="0 0 24 24"><path d="M5 12.5L9.5 17L19 7.5" ${STROKE} stroke-width="2.2"/></svg>`;
           const LABEL = { none: 'この動画を保存', queued: '保存待ち…', busy: '保存中', saved: '保存済み', failed: '失敗（もう一度保存）' };
-          let btn;
+          let btn, cur = { s: 'none', p: null }, hover = false, armed = true, pressedAt = 0;
+          const isBusy = () => cur.s === 'queued' || cur.s === 'busy';
           function mount() {
             if (btn || !document.body) return;
             const host = document.createElement('div');
@@ -392,19 +326,27 @@ public sealed class UrlPage : UserControl
             </style><button title="MediaShelf で保存">${ICON}<span>${LABEL.none}</span></button>`;
             btn = root.querySelector('button');
             for (const t of ['pointerdown', 'mousedown', 'mouseup']) btn.addEventListener(t, (e) => e.stopPropagation(), true);
+            // 待機中・保存中にもう一度押すと取りやめる（押した直後の 2 度押しでは取りやめない。2026-12-16）
+            btn.addEventListener('mouseenter', () => { hover = true; draw(); });
+            btn.addEventListener('mouseleave', () => { hover = false; armed = true; draw(); });
             btn.addEventListener('click', (e) => {
               e.preventDefault(); e.stopPropagation();
+              if (Date.now() - pressedAt < 800) return;
+              pressedAt = Date.now();
+              if (!isBusy()) armed = false;
               const og = document.querySelector('meta[property="og:image"]')?.content || '';
               send({ type: 'download', thumb: og });
             }, true);
             document.documentElement.appendChild(host);
           }
-          function setState(s, p) {
-            mount();
+          function setState(s, p) { cur = { s, p }; mount(); draw(); }
+          function draw() {
             if (!btn) return;
+            const { s, p } = cur;
             btn.className = s;
             btn.querySelector('svg').outerHTML = s === 'saved' ? SAVED : ICON;
-            btn.querySelector('span').textContent = s === 'busy' && p != null ? `保存中 ${p}%` : (LABEL[s] || LABEL.none);
+            btn.querySelector('span').textContent = isBusy() && hover && armed ? '取りやめる'
+              : s === 'busy' && p != null ? `保存中 ${p}%` : (LABEL[s] || LABEL.none);
           }
           try { window.chrome.webview.addEventListener('message', (e) => { const m = e.data; if (m && m.type === 'state') setState(m.state, m.p); }); } catch { }
           if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();

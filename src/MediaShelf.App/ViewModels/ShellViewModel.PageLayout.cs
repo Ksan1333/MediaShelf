@@ -20,11 +20,35 @@ public sealed partial class ShellViewModel
     /// <summary>検索バーを、その画面で使えない形（淡色）で出す（一覧・ホーム・タグ別・作者別のほか）。
     /// 新着の整理も出す（タブと操作の帯はパンくずの下。2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」）。
     /// 設定では出さない（2026-12-15 ユーザー「設定についてはかくそう」）。</summary>
-    public bool ShowPlaceholderSearch => !ShowSearchBox && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage
+    public bool ShowPlaceholderSearch => !ShowSearchBox && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage && !ShowSiteAddress
         && !IsArtistsPage && !IsComikePage; // 作者の画面・コミケモードは自分の検索の段（ArtistsPage.PlaceParts・ComikePage.PlaceParts）
 
-    /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。</summary>
-    public bool ShowPlainCrumb => !(IsTagsPage || IsAuthorCardsPage || IsBackupPage || IsDuplicatesPage || IsSettingsPage || IsFolderMode || ShowGroupBar);
+    /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。サイトの画面では、代わりに巡回の帯が出る（RouteBar）。</summary>
+    public bool ShowPlainCrumb => !(IsTagsPage || IsAuthorCardsPage || IsBackupPage || IsDuplicatesPage || IsSettingsPage || IsFolderMode || ShowGroupBar || ShowSiteAddress);
+
+    private ISiteBrowser? _siteBrowser;
+
+    /// <summary>この窓に出しているサイトの画面のブラウザ（ShellView が入れる。ほかの窓に出していれば null）。</summary>
+    public ISiteBrowser? SiteBrowser
+    {
+        get => _siteBrowser;
+        set
+        {
+            if (ReferenceEquals(_siteBrowser, value))
+                return;
+            if (_siteBrowser is not null)
+                _siteBrowser.BrowserChanged -= RaisePageLayout;
+            _siteBrowser = value;
+            if (value is not null)
+                value.BrowserChanged += RaisePageLayout;
+            RaisePageLayout();
+        }
+    }
+
+    /// <summary>
+    /// サイトの画面をこの窓に出している（2026-12-16）: 最上段の検索欄の場所にサイトの URL の欄を出し、← → ⟳ は開いているページの戻る・進む・読み直すにする。
+    /// </summary>
+    public bool ShowSiteAddress => CollectPageName == SitesLabel && SiteBrowser is { IsReady: true };
 
     /// <summary>画面の名前のパンくず（メディアは「メディア別 › 動画」、新着の整理の中の画面は「新着の整理 › 要確認」）。</summary>
     public IReadOnlyList<PageCrumb> PlainCrumbs
@@ -66,6 +90,7 @@ public sealed partial class ShellViewModel
     private void RaisePageLayout()
     {
         OnPropertyChanged(nameof(ShowSearchBox));
+        OnPropertyChanged(nameof(ShowSiteAddress));
         OnPropertyChanged(nameof(ShowPlaceholderSearch));
         OnPropertyChanged(nameof(ShowPlainCrumb));
         OnPropertyChanged(nameof(PlainCrumbs));
@@ -74,7 +99,7 @@ public sealed partial class ShellViewModel
 
     // ---- パンくずの帯の矢印（2026-11-27 ユーザー希望「パンくずリストのレイアウトが微妙に異なる矢印がないとか」）----
     // どの帯も、左に 戻る・進む・上へ、右に 最新の状態にする を同じ形で出す（使えないときは淡色）。
-    // 上へ（と、フォルダー画面のほかの 戻る）は、1 つ前の区切りを押したのと同じ。進む・最新の状態にするはフォルダー画面だけ。
+    // 上へ（と、フォルダー画面のほかの 戻る）は、1 つ前の区切りを押したのと同じ。進む・最新の状態にするはフォルダー画面と、サイトの画面（開いているページ。2026-12-16）だけ。
 
     /// <summary>上へ（1 つ前の区切りへ）行けるか。</summary>
     public bool CanPageUp =>
@@ -88,11 +113,11 @@ public sealed partial class ShellViewModel
         : PlainCrumbs.Count > 1;
 
     /// <summary>戻れるか（フォルダー画面は履歴、ほかは上へと同じ）。</summary>
-    public bool CanPageBack => IsFolderMode && !ShowGroupBar ? CanGoBack : CanPageUp;
+    public bool CanPageBack => ShowSiteAddress ? SiteBrowser!.CanGoBack : IsFolderMode && !ShowGroupBar ? CanGoBack : CanPageUp;
 
-    public bool CanPageForward => IsFolderMode && CanGoForward;
+    public bool CanPageForward => ShowSiteAddress ? SiteBrowser!.CanGoForward : IsFolderMode && CanGoForward;
 
-    public bool CanPageReload => IsFolderMode;
+    public bool CanPageReload => ShowSiteAddress ? SiteBrowser!.CanReload : IsFolderMode;
 
     private const string AllDuplicatesKind = "すべて";
 
@@ -121,7 +146,9 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void PageBack()
     {
-        if (IsFolderMode && !ShowGroupBar)
+        if (ShowSiteAddress)
+            SiteBrowser!.GoBack();
+        else if (IsFolderMode && !ShowGroupBar)
             GoBack();
         else
             PageUp();
@@ -131,7 +158,9 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void PageForward()
     {
-        if (IsFolderMode)
+        if (ShowSiteAddress)
+            SiteBrowser!.GoForward();
+        else if (IsFolderMode)
             GoForward();
         RaisePageArrows();
     }
@@ -139,7 +168,9 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void PageReload()
     {
-        if (IsFolderMode)
+        if (ShowSiteAddress)
+            SiteBrowser!.Reload();
+        else if (IsFolderMode)
             ReloadFolder();
     }
 

@@ -504,8 +504,8 @@
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" Foreground="{StaticResource MutedBrush}"
-                                       VerticalAlignment="Center" FontSize="14" />
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding (views:SearchIcon.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
+                                       Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" FontSize="14" />
                             <TextBlock x:Name="Hint" Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
                                        Foreground="{StaticResource MutedBrush}" Text="{TemplateBinding Tag}" Visibility="Collapsed" />
                             <ScrollViewer x:Name="PART_ContentHost" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center" />

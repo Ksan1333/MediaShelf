@@ -117,6 +117,14 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         bool audioOnly = false, bool redownload = false)
     {
         var existing = Find(source, id);
+        if (existing is { IsActive: true, Withdrawn: true })
+        {
+            // 取りやめて止まるのを待っている間に、また「保存」を押した: 止まったら待機中に戻して、最初から保存する（一時停止と同じ道）
+            existing.Withdrawn = false;
+            existing.PauseRequested = true;
+            Raise(source, id);
+            return EnqueueResult.Added;
+        }
         if (existing is { IsActive: true }) return EnqueueResult.AlreadyQueued;
         var saved = IsSaved(source, id);
         if (!force && saved) return EnqueueResult.AlreadySaved;
@@ -160,6 +168,18 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         job.CancelDownload?.Invoke();
         if (job.State == DownloadState.Waiting) job.State = DownloadState.Canceled;
         Raise(job.Source, job.Id);
+    }
+
+    /// <summary>
+    /// 保存を取りやめる（2026-12-16。ページの「保存」をもう一度押したとき。押し間違いを戻せるように）。
+    /// 押し間違いなので「キャンセル」として残さず、止まったら一覧から消す。もう終わっていれば何もしないで false。
+    /// </summary>
+    public bool Withdraw(DownloadJob job)
+    {
+        if (!job.IsActive || job.Withdrawn) return false;
+        job.Withdrawn = true;
+        Cancel(job);
+        return true;
     }
 
     public bool IsPaused(string source) => paused.Contains(source);
@@ -488,7 +508,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         try
         {
             if (FileNames.ResolveFolder(store, job.Source) is null && store.GetSetting(SettingKeys.AskSavePath) != "true")
-                throw new InvalidOperationException("保存先が未設定です。サイト画面上部の「保存先」か「設定」で指定してください。");
+                throw new InvalidOperationException("保存先が未設定です。サイトの画面の「保存先を選ぶ」か「設定」で指定してください。");
 
             controller = await environment!.CreateCoreWebView2ControllerAsync(hostWindow);
             controller.IsVisible = true; // 非表示だとページのスクリプトが止まることがあるため、1px で表示しておく
@@ -624,7 +644,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         try
         {
             var baseFolder = CreatorFolders.TmpRoot(store, Sources.Pawchive)
-                ?? throw new InvalidOperationException("保存先が未設定です。サイト画面上部の「保存先」か「設定」で指定してください。");
+                ?? throw new InvalidOperationException("保存先が未設定です。サイトの画面の「保存先を選ぶ」か「設定」で指定してください。");
             job.Detail = "投稿の情報を読み込んでいます…";
             // 2026-11-12: Pawchive は一瞬だけ 404 を返すことがあるので、少し待ってやり直す（再試行すると通る、とユーザー指摘）
             void Retrying(int n) { job.Detail = $"取得できなかったため、少し待ってやり直しています（{n}回目）…"; RaiseProgress(job); }
@@ -854,7 +874,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             accounts.AddRange((work.Voices ?? []).Select(Dlsite.CreatorAccountId));
             store.RecordItemAccounts(Sources.Dlsite, accounts.Distinct().Select(a => (job.Id, a, (string?)work.Title, (string?)job.Url, work.ThumbnailUrl)));
             var dlsiteFolder = CreatorFolders.DlsiteFolder(store, work)
-                ?? throw new InvalidOperationException("保存先が未設定です。サイト画面上部の「保存先」か「設定」で指定してください。");
+                ?? throw new InvalidOperationException("保存先が未設定です。サイトの画面の「保存先を選ぶ」か「設定」で指定してください。");
             // 作品のフォルダ「[サークル名] 作品名」。同じ名前のフォルダがあれば「… (2)」（再試行なら前回のフォルダの続き）
             var folder = job.FileBase is { } fb && string.Equals(fb.Folder, dlsiteFolder, StringComparison.OrdinalIgnoreCase)
                 ? Path.Combine(dlsiteFolder, fb.Base) : null;
@@ -1064,7 +1084,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             accounts.AddRange(work.Voices.Select(Dlsite.CreatorAccountId));
             store.RecordItemAccounts(Sources.Dlsite, accounts.Distinct().Select(a => (work.Id, a, (string?)work.Title, (string?)dlsiteUrl, work.ThumbnailUrl)));
             var creatorFolder = CreatorFolders.AsmrOneFolder(store, work)
-                ?? throw new InvalidOperationException("保存先が未設定です。サイト画面上部の「保存先」か「設定」で指定してください。");
+                ?? throw new InvalidOperationException("保存先が未設定です。サイトの画面の「保存先を選ぶ」か「設定」で指定してください。");
             // 作品のフォルダ。同じ名前のフォルダがあれば「作品名 (2)」（再試行なら前回のフォルダの続き）
             var folder = job.FileBase is { } fb && string.Equals(fb.Folder, creatorFolder, StringComparison.OrdinalIgnoreCase)
                 ? Path.Combine(creatorFolder, fb.Base) : null;
@@ -1394,7 +1414,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         try
         {
             var baseFolder = CreatorFolders.TmpRoot(store, Sources.Pixiv)
-                ?? throw new InvalidOperationException("保存先が未設定です。サイト画面上部の「保存先」か「設定」で指定してください。");
+                ?? throw new InvalidOperationException("保存先が未設定です。サイトの画面の「保存先を選ぶ」か「設定」で指定してください。");
             job.Detail = "作品の情報を読み込んでいます…";
             loggedIn = Pixiv.IsLoggedIn(await GetCookiesAsync(Pixiv.Origin));
             controller = await OpenPixivAsync(ct);
@@ -1926,7 +1946,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             // 登録した作者の投稿は「保存先\作者名」にそのまま、ほかは「保存先\@tmp\表示名」（yt-dlp がフォルダを作る）
             var creatorFolder = CreatorFolders.FolderOf(store, Sources.X, job.Id);
             var folder = creatorFolder ?? CreatorFolders.TmpRoot(store, Sources.X)
-                ?? throw new InvalidOperationException("保存先が未設定です。サイト画面上部の「保存先」か「設定」で指定してください。");
+                ?? throw new InvalidOperationException("保存先が未設定です。サイトの画面の「保存先を選ぶ」か「設定」で指定してください。");
             await CreateFolderAsync(folder);
             ct.ThrowIfCancellationRequested();
             var ffmpeg = store.GetSetting(SettingKeys.FfmpegPath) is { } f && File.Exists(f) ? f : null;
@@ -2841,7 +2861,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// <summary>失敗した作品を、時間をおいて自動でもう一度試すよう待機中に戻す。戻したら true。</summary>
     bool ScheduleAutoRetry(DownloadJob job)
     {
-        if (job.State != DownloadState.Failed || !job.AutoRetryable || job.AutoRetries >= AutoRetryDelays.Count) return false;
+        if (job.State != DownloadState.Failed || !job.AutoRetryable || job.Withdrawn || job.AutoRetries >= AutoRetryDelays.Count) return false;
         var reason = job.Error;
         var wait = AutoRetryDelays[job.AutoRetries];
         job.ResetForResume();
@@ -3060,7 +3080,13 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         // 待機中・処理中の作品はデータベースにも残し、アプリを再起動しても続きから処理する
         if (Find(source, id) is { } job)
         {
-            if (job.IsActive)
+            if (job is { Withdrawn: true, PauseRequested: false, State: DownloadState.Canceled or DownloadState.Failed })
+            {
+                // 取りやめたもの: 止まったので、保存待ちの記録からも一覧からも消す
+                if (job.Persisted) store.RemoveQueued(source, id);
+                Jobs.Remove(job);
+            }
+            else if (job.IsActive)
             {
                 if (!job.Persisted || job.PersistedFailed) { store.AddQueued(source, id, job.Url, job.Title, job.Folder, job.Options); job.Persisted = true; job.PersistedFailed = false; }
             }

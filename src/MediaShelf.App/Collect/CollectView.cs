@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using MediaShelf.App.Collect.Downloads;
@@ -15,13 +14,13 @@ namespace MediaShelf.App.Collect;
 /// <summary>
 /// 集めるの画面（MediaPick の統合の段階3。2026-11-11）。MediaPick の窓の中身（サイト・YouTube・URL から保存・ダウンロード）を MediaShelf の中に置く。
 /// 保存先などの設定は、MediaShelf の設定の画面の「集める」の節（<see cref="SettingsPanel"/>）で変える。左の一覧の「集める」の「サイト」「ダウンロード」から開く。
-/// サイトのタブはサイトのアイコンだけで出す（名前はマウスを乗せると出る。2026-11-11 ユーザー希望）。サイトの画面の右のダウンロードの欄は出さない（同日。左の一覧の「ダウンロード」で見る）。
+/// サイトの切り替えはサイトのアイコンで（2026-11-11 ユーザー希望。今いるサイトだけ名前も出す）。上の帯と URL の欄は CollectView.Sites.cs。
 /// 初めて開いたときは、MediaPick からの引き継ぎ（<see cref="CollectTakeover"/>）を案内し、押したら引き継いで始める。
 /// 2026-12-15: 画面（サイトごと・YouTube・URL から保存・ダウンロード・作者別）は、初めて見せるときに 1 つずつ作る
 /// （前は最初に全部作っていて、サイト・ダウンロード・作者別のどれを最初に開いても約 0.8 秒止まっていた）。
 /// 保存が終わった作品は、再走査を待たずにライブラリへ入れる（<see cref="ShellViewModel.TakeInSavedAsync"/>）。
 /// </summary>
-public sealed class CollectView : UserControl
+public sealed partial class CollectView : UserControl
 {
     /// <summary>サイトの一覧（提供元・名前・最初に開くページ）。MediaPick と同じ並び。</summary>
     static readonly (string Source, string Name, string Home)[] SiteList =
@@ -38,14 +37,9 @@ public sealed class CollectView : UserControl
     readonly ShellViewModel shell;
     readonly string dataFolder;
     readonly Grid root = new();
-    readonly StackPanel tabs = new() { Orientation = Orientation.Horizontal };
     readonly Grid pageHost = new();
 
-    /// <summary>サイトのタブの段（始めるまでは null）と、その置き場所（<see cref="PlaceTabs"/>。null なら画面のいちばん上）。</summary>
-    ScrollViewer? tabBar;
-    ContentControl? tabsHost;
-
-    /// <summary>画面の名前と作り方（タブの順。画面は <see cref="PageOf"/> で初めて見せるときに作る）。</summary>
+    /// <summary>画面の名前と作り方（並べる順。画面は <see cref="PageOf"/> で初めて見せるときに作る）。</summary>
     readonly List<(string Name, Func<FrameworkElement> Create)> pages = [];
 
     /// <summary>作った画面。</summary>
@@ -108,18 +102,28 @@ public sealed class CollectView : UserControl
             ShowWelcome();
     }
 
-    /// <summary>開く画面を切り替える（「サイト」はサイトのタブ、「ダウンロード」はダウンロードの一覧）。</summary>
+    /// <summary>開く画面を切り替える（「サイト」はサイトの画面、「ダウンロード」はダウンロードの一覧）。</summary>
     public void Show(string page)
     {
         pending = page;
-        if (pages.Count == 0)
+        if (bar is null || route is null)
             return;
-        // 「サイト」は最後に見ていたタブ（2026-12-15: 前は「ダウンロード」を開いて戻ると、いつも最初のタブになっていた）
-        Select(page == DownloadsPageName ? DownloadsPageName : lastTab ?? pages[0].Name);
+        if (page == DownloadsPageName)
+        {
+            Select(DownloadsPageName);
+            return;
+        }
+        // 「サイト」は最後に見ていたサイト（2026-12-15: 前は「ダウンロード」を開いて戻ると、いつも最初のサイトになっていた）。
+        // 起動して初めてのときと、前の晩に見終わったまま残っているときは、巡回のまだ見ていない最初のサイトから（2026-12-16）
+        var name = lastSite;
+        if (name is null || created.GetValueOrDefault(name) is SitePage { IsLeftover: true })
+            name = route.First is { } first ? NameOf(first) : name ?? pages[0].Name;
+        Select(name);
+        Site?.Enter(next: false);
     }
 
-    /// <summary>最後に見ていたサイトのタブ。</summary>
-    string? lastTab;
+    /// <summary>最後に見ていたサイト。</summary>
+    string? lastSite;
 
     // ───────────── 引き継ぎ ─────────────
 
@@ -225,97 +229,39 @@ public sealed class CollectView : UserControl
         foreach (var (source, name, home) in SiteList)
             pages.Add((name, () =>
             {
-                // 2026-11-13: 前は窓の右端までくっついていた。タブの段と同じ 16 の余白を左右にとる
+                // 2026-11-13: 前は窓の右端までくっついていた。上の帯と同じ 16 の余白を左右にとる
                 var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin };
                 page.RegisterCreatorRequested += RegisterCreator;
                 // サイトのアイコンは、ページを開いたときにブラウザが読んだものを覚える
-                page.FaviconLoaded += png => { if (icons.Save(source, png) is { } image) faces[source].Set(image); };
+                page.FaviconLoaded += png => { if (icons.Save(source, png) is { } image) SetIcon(source, image); };
                 return page;
             }));
-        pages.Add(("YouTube", () => new PlaylistPanel(store, downloads, folder, SetStatus)));
+        pages.Add((YouTubePageName, () => new PlaylistPanel(store, downloads, folder, SetStatus) { Margin = new Thickness(8, 0, 6, 0) })); // 左右を上の帯にそろえる
         pages.Add((UrlPageName, () =>
         {
             var page = new UrlPage(store, downloads, SetStatus) { Margin = PageMargin };
             page.RegisterCreatorRequested += RegisterCreator;
+            page.AddressWanted += () => { if (current == UrlPageName) FocusAddress(); };
             return page;
         }));
         pages.Add((DownloadsPageName, () => new DownloadsPage(store, downloads, SetStatus) { OpenSaved = path => _ = shell.OpenFileAsync(path) }));
 
-        // 上: サイトのタブ。下: 画面
+        // 上: サイトの帯。下: 画面
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
-        tabBar = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = tabs, Focusable = false };
-        // 狭い窓で入りきらないときは、ホイールで横に送る
-        tabBar.PreviewMouseWheel += (_, e) =>
-        {
-            if (tabBar.ScrollableWidth <= 0) return;
-            tabBar.ScrollToHorizontalOffset(tabBar.HorizontalOffset - e.Delta);
-            e.Handled = true;
-        };
-        PutTabs();
+        bar = CreateBar(store, downloads, icons);
+        root.Children.Add(bar);
         Grid.SetRow(pageHost, 1);
         root.Children.Add(pageHost);
-
-        var siteSources = SiteList.Select(s => (s.Name, s.Source)).Append(("YouTube", Sources.YouTube)).ToDictionary(s => s.Item1, s => s.Item2);
-        foreach (var (name, _) in pages)
-        {
-            if (name == DownloadsPageName)
-                continue; // ダウンロードは左の一覧の「ダウンロード」から開く
-            var tab = new ToggleButton { Content = name, Tag = name, Style = TabStyle() };
-            if (siteSources.TryGetValue(name, out var source))
-            {
-                // サイトはアイコンだけ。アイコンはページを開いたときにブラウザが読んだもの（なければ頭文字）
-                var face = faces[source] = SiteFace(name, source);
-                tab.Content = face.Root;
-                tab.Padding = new Thickness(8, 4, 8, 4);
-                tab.ToolTip = name;
-                System.Windows.Automation.AutomationProperties.SetName(tab, name);
-                if (source == Sources.YouTube && face.Image.Source is null)
-                    _ = DownloadIconAsync(face, source, "https://www.youtube.com/favicon.ico"); // YouTube の画面はブラウザではないので、ここで読む
-            }
-            tab.Click += (_, _) => Select(name);
-            tabs.Children.Add(tab);
-        }
         if (pending is not null)
             Show(pending); // 引き継ぎの案内から始めたとき。ふだんは、作ったあとに呼ばれる Show で最初の画面を作る（作者別から来たときは、まだどれも作らない）
+        UpdateSites(); // 窓の最上段に URL の欄を出せるようになった
         if (IsLoaded)
             _ = InitializeBrowsersAsync();
         else
             Loaded += (_, _) => _ = InitializeBrowsersAsync();
-        if (Application.Current is { } current && current.Dispatcher.CheckAccess())
-            current.Exit += (_, _) => downloads.StopProcesses();
-    }
-
-    /// <summary>
-    /// サイトのタブを、画面の名前のパンくずの段へ入れる（2026-12-15: 上に 4 段・約 200px あったので、1 段減らした）。
-    /// 集めるの画面をほかの窓へ移したら、移った先の段を渡す。null なら元の場所（画面のいちばん上）へ戻す。
-    /// </summary>
-    public void PlaceTabs(ContentControl? host)
-    {
-        tabsHost = host;
-        PutTabs();
-    }
-
-    void PutTabs()
-    {
-        if (tabBar is null)
-            return; // 引き継ぐ前（始めたときに入れる）
-        if (tabBar.Parent is Panel panel)
-            panel.Children.Remove(tabBar);
-        else if (tabBar.Parent is ContentControl old)
-            old.Content = null;
-        if (tabsHost is null)
-        {
-            tabBar.Margin = new Thickness(16, 10, 16, 8);
-            pageHost.Margin = new Thickness(0);
-            root.Children.Add(tabBar);
-        }
-        else
-        {
-            tabBar.Margin = new Thickness(0);
-            pageHost.Margin = new Thickness(0, 8, 0, 0); // パンくずの段との間（ほかの画面と同じ）
-            tabsHost.Content = tabBar;
-        }
+        if (Application.Current is { } app && app.Dispatcher.CheckAccess())
+            app.Exit += (_, _) => downloads.StopProcesses();
     }
 
     /// <summary>
@@ -342,8 +288,8 @@ public sealed class CollectView : UserControl
         });
     }
 
-    /// <summary>タブの名前（サイト・YouTube・URL から保存）と、ダウンロードの一覧のタブ。</summary>
-    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), "YouTube", UrlPageName, .. DownloadTabNames.Keys];
+    /// <summary>画面の名前（サイト・YouTube・URL から保存）と、ダウンロードの一覧のタブ。</summary>
+    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), YouTubePageName, UrlPageName, .. DownloadTabNames.Keys];
 
     /// <summary>設定の画面で保存先を変えたとき、サイトの画面の保存先の表示を読み直す。</summary>
     public void RefreshFolders()
@@ -384,7 +330,7 @@ public sealed class CollectView : UserControl
         ["エラー"] = DownloadsPage.ListTab.Error,
     };
 
-    /// <summary>タブを選ぶ（見本の画面・テスト用）。ダウンロードの一覧のタブの名前なら、ダウンロードの一覧のそのタブ。</summary>
+    /// <summary>画面を選ぶ（見本の画面・テスト用）。ダウンロードの一覧のタブの名前なら、ダウンロードの一覧のそのタブ。</summary>
     public void SelectTab(string name)
     {
         if (DownloadTabNames.TryGetValue(name, out var tab))
@@ -409,49 +355,8 @@ public sealed class CollectView : UserControl
             downloads.Jobs.Add(new DownloadJob(source, id, "https://example.invalid/" + id, title) { State = state, Error = error });
     }
 
-    /// <summary>見本の画面: 表示しているサイトの画面に、架空の一覧ページの操作の段を出す（ページの中身はブラウザが別の窓に描くので写らない）。</summary>
-    internal void ShowDemoPageBar()
-    {
-        if (created.Values.OfType<SitePage>().FirstOrDefault(p => p.Visibility == Visibility.Visible) is { } site)
-            site.ShowBar(new PageBarState(true, "未確認 18 / 24", false, "この作品を保存", "「架空の作者」を全部保存", "3件を保存して、表示24件を確認済みに", 3, 24, true));
-    }
-
-    /// <summary>サイトのタブの中身（アイコン。読めるまでは色の丸に頭文字）。</summary>
-    sealed record Face(Grid Root, System.Windows.Controls.Image Image, Border Fallback)
-    {
-        public void Set(ImageSource image)
-        {
-            Image.Source = image;
-            Fallback.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    /// <summary>サイトのタブのアイコン（提供元ごと）。</summary>
-    readonly Dictionary<string, Face> faces = [];
-
-    Face SiteFace(string name, string source)
-    {
-        var image = new System.Windows.Controls.Image { Width = 20, Height = 20, Stretch = Stretch.Uniform };
-        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        var fallback = new Border
-        {
-            Width = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = new SolidColorBrush(Color.FromRgb(0x48, 0x48, 0x4A)),
-            Child = new TextBlock { Text = name[..1].ToUpperInvariant(), FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-        };
-        var face = new Face(new Grid { Children = { fallback, image } }, image, fallback);
-        if (icons?.Load(source) is { } saved)
-            face.Set(saved);
-        return face;
-    }
-
-    async Task DownloadIconAsync(Face face, string source, string url)
-    {
-        if (icons is not null && await icons.DownloadAsync(source, url) is { } image)
-            face.Set(image);
-    }
-
     const string UrlPageName = "URL から保存";
-    const string DownloadsPageName = "ダウンロード";
+    const string DownloadsPageName = ShellViewModel.DownloadsLabel;
 
     /// <summary>
     /// 画面（なければ作って、隠したまま置く。見えたときに、サイトと URL から保存はブラウザを起動する）。始めていない・名前が違うときは null。
@@ -467,6 +372,8 @@ public sealed class CollectView : UserControl
         page.Visibility = HiddenState(page);
         pageHost.Children.Add(page);
         page.IsVisibleChanged += (_, e) => { if (e.NewValue is true) StartBrowser(page); };
+        if (page is ISiteScreen screen)
+            screen.Changed += () => { if (current == name && IsVisible) UpdateSites(); }; // 見ていない間の分は、次に出したとき（Select）に
         PageCreated?.Invoke(name, page);
         return page;
     }
@@ -475,17 +382,19 @@ public sealed class CollectView : UserControl
     {
         if (PageOf(name) is not { } selected)
             return;
+        current = name;
         if (name != DownloadsPageName)
-            lastTab = name;
+            lastSite = name;
         foreach (var page in created.Values.ToList())
             page.Visibility = page == selected ? Visibility.Visible : HiddenState(page);
-        foreach (var tab in tabs.Children.OfType<ToggleButton>())
-            tab.IsChecked = (string)tab.Tag == name;
-        tabs.Visibility = name == DownloadsPageName ? Visibility.Collapsed : Visibility.Visible;
+        // ダウンロードの画面では、帯の代わりにパンくずが出る（その下に 8 空けるのは、ほかの画面と同じ）
+        bar!.Visibility = name == DownloadsPageName ? Visibility.Collapsed : Visibility.Visible;
+        pageHost.Margin = new Thickness(0, name == DownloadsPageName ? 8 : 0, 0, 0);
+        UpdateSites();
     }
 
-    /// <summary>サイトと URL から保存の画面の余白（タブの段の左右と合わせる）。</summary>
-    static readonly Thickness PageMargin = new(16, 0, 16, 8);
+    /// <summary>サイトと URL から保存の画面の余白（上の帯の左右と合わせる）。</summary>
+    static readonly Thickness PageMargin = new(16, 0, 16, 12);
 
     /// <summary>
     /// 選んでいないサイトの画面は Hidden（前から。2026-11-17 からブラウザは画面が見えたときに起動するので、隠れた画面を裏で読み込むことはない）。
@@ -639,7 +548,7 @@ public sealed class CollectView : UserControl
     void OpenFrom(string url, string label, string nav)
     {
         void back() => shell.ShowNavPage(nav);
-        shell.ShowNavPage("サイト");
+        shell.ShowNavPage(ShellViewModel.SitesLabel);
         if (SiteList.FirstOrDefault(s => SitePage.IsUrlOf(s.Source, url)).Name is { } name && PageOf(name) is SitePage site)
         {
             Select(name);
@@ -666,41 +575,9 @@ public sealed class CollectView : UserControl
     {
         if (SiteList.FirstOrDefault(s => s.Source == source).Name is not { } tab || PageOf(tab) is not SitePage site)
             return;
-        shell.ShowNavPage("サイト");
+        shell.ShowNavPage(ShellViewModel.SitesLabel);
         Select(tab);
         site.Open(url);
         site.StartBulk(url, name);
-    }
-
-    static Style? tabStyle;
-
-    /// <summary>サイトのタブ（MediaShelf の画面のタブと同じ、丸い札。選んだものは青）。</summary>
-    static Style TabStyle()
-    {
-        if (tabStyle is not null)
-            return tabStyle;
-        var style = new Style(typeof(ToggleButton));
-        style.Setters.Add(new Setter(ForegroundProperty, Brushes.White));
-        style.Setters.Add(new Setter(FontSizeProperty, 13.0));
-        style.Setters.Add(new Setter(MarginProperty, new Thickness(0, 0, 6, 0)));
-        style.Setters.Add(new Setter(CursorProperty, System.Windows.Input.Cursors.Hand));
-        style.Setters.Add(new Setter(PaddingProperty, new Thickness(12, 4, 12, 4)));
-        style.Setters.Add(new Setter(MinHeightProperty, 28.0));
-        var border = new FrameworkElementFactory(typeof(Border), "Bd");
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(15));
-        border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(PaddingProperty));
-        border.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(0x34, 0x34, 0x38)));
-        var content = new FrameworkElementFactory(typeof(ContentPresenter));
-        content.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
-        border.AppendChild(content);
-        var template = new ControlTemplate(typeof(ToggleButton)) { VisualTree = border };
-        var on = new Trigger { Property = ToggleButton.IsCheckedProperty, Value = true };
-        on.Setters.Add(new Setter(Border.BackgroundProperty, new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)), "Bd"));
-        template.Triggers.Add(on);
-        var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
-        hover.Setters.Add(new Setter(OpacityProperty, 0.85, "Bd"));
-        template.Triggers.Add(hover);
-        style.Setters.Add(new Setter(TemplateProperty, template));
-        return tabStyle = style;
     }
 }

@@ -1,0 +1,110 @@
+using System.IO;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.Collect.Downloads;
+using MediaShelf.Collecting;
+
+namespace MediaShelf.App.Diagnostics;
+
+/// <summary>
+/// サイトとダウンロードの画面の見本（2026-12-16）: 架空の「届いたもの」の記録と絵。外へは取りに行かない。
+/// 絵は番号から決まる色の丸と山だけ（<see cref="DemoComike.Picture"/>）。形は、それぞれのサイトでよくある縦横比にする。
+/// </summary>
+internal static class DemoArrivals
+{
+    /// <summary>見本の時刻（水曜日の夜）。何度描いても同じ絵になるように決めておく。</summary>
+    public static readonly DateTimeOffset Now = new(new DateTime(2026, 12, 16, 21, 40, 0, DateTimeKind.Local));
+
+    private static readonly string[] Titles =
+    [
+        "架空の歌 12", "見本の星", "緑の窓辺", "仮の夕凪", "夜の試作", "仮の空模様", "架空都市の朝", "紫の見本帖", "見本のステージ", "図鑑の例", "試作の海",
+        "例の海岸", "窓辺の例文", "朝の架空", "砂丘の見本", "図形の標本", "名のない町 3", "下書きの国", "例文日和", "仮の王国 2", "見本市の午後", "架空書房",
+    ];
+
+    private static readonly string[] Route = [Sources.Rule34Video, Sources.Hitomi, Sources.Pawchive];
+
+    /// <summary>日ごとの件数（今日から順に。0 は何も届かなかった日）。</summary>
+    private static readonly int[] Counts = [7, 34, 61, 18, 12, 25, 0, 28, 14, 16, 9, 11, 22, 10, 9, 33, 17, 20, 24, 13, 8, 12, 0, 31, 15];
+
+    /// <summary>絵を作る件数（新しいものから。画面に入る分だけ）。</summary>
+    private const int Pictures = 70;
+
+    /// <summary>届いたものの記録と絵を入れる。</summary>
+    /// <param name="database">集めるの DB。</param>
+    /// <param name="folder">集めるのフォルダー（collect）。</param>
+    public static void Write(string database, string folder)
+    {
+        DownloadDay.Now = () => Now;
+        var clock = new Clock();
+        var store = new Store(database, clock);
+        store.SetSetting(SettingKeys.SaveFolder, @"D:\架空の保存先");
+        var thumbs = new ThumbnailCache(Path.Combine(folder, "thumbs"));
+        var made = 0;
+        // 新しい日から絵を作り、記録は古い順に入れる（履歴は入れた順に並ぶ）
+        var entries = new List<(DateTimeOffset At, string Source, string Id, string Title)>();
+        for (var day = 0; day < Counts.Length; day++)
+        {
+            for (var i = 0; i < Counts[day]; i++)
+            {
+                var seed = day * 1000 + i;
+                var source = Route[(i * 5 + day) % 7 % 3];
+                var id = source == Sources.Pawchive ? $"patreon.{100 + i % 9}.{700000 + seed}" : (500000 + seed).ToString();
+                var at = Now.Date.AddDays(-day).AddHours(19.5).AddMinutes(i * (day == 0 ? 11 : 150.0 / Counts[day]));
+                entries.Add((new DateTimeOffset(at, Now.Offset), source, id, Titles[(i + day * 5) % Titles.Length]));
+                if (made++ < Pictures)
+                    SavePicture(thumbs, source, id, seed);
+            }
+        }
+        foreach (var (at, source, id, title) in entries.OrderBy(e => e.At))
+        {
+            clock.At = at;
+            store.AddDownloadLog(source, id, title, "https://example.invalid/" + id, $@"D:\架空の保存先\{Sources.DisplayName(source)}\{title}" + (source == Sources.Hitomi ? ".zip" : source == Sources.Pawchive ? ".jpg" : ".mp4"));
+        }
+        clock.At = Now.AddDays(-3);
+        store.RecordUnavailable(Sources.YouTube, "def", "架空の動画 消えた回", "https://example.invalid/def", null, "動画が削除されています");
+        store.RecordUnavailable(Sources.Pawchive, "patreon.1.3003", "架空の投稿 冬の便り", "https://example.invalid/3003", null, "投稿が見つかりません");
+    }
+
+    /// <summary>これから届くもの（保存中・待機中・取れなかったもの）。絵も作る。</summary>
+    public static IEnumerable<DownloadJob> Jobs(string folder)
+    {
+        var thumbs = new ThumbnailCache(Path.Combine(folder, "thumbs"));
+        foreach (var (i, source, percent) in new[] { (7, Sources.Pawchive, 64.0), (8, Sources.Rule34Video, 35), (9, Sources.Hitomi, 12), (10, Sources.Hitomi, -1), (11, Sources.Rule34Video, -1), (12, Sources.Pawchive, -2), (13, Sources.Hitomi, -1), (14, Sources.Rule34Video, -1), (15, Sources.Pawchive, -1) })
+        {
+            var id = source == Sources.Pawchive ? $"patreon.{100 + i}.{800000 + i}" : (800000 + i).ToString();
+            SavePicture(thumbs, source, id, 4000 + i * 7);
+            var job = new DownloadJob(source, id, "https://example.invalid/" + id, Titles[i])
+            {
+                State = percent > 0 ? DownloadState.Downloading : percent == -2 ? DownloadState.Failed : DownloadState.Waiting,
+                Error = percent == -2 ? "接続が切れました（タイムアウト）" : null,
+                Thumbnail = thumbs.TryLoad(source, id),
+            };
+            if (percent > 0)
+                job.SetBytes((long)(percent * 1_000_000), 100_000_000);
+            yield return job;
+        }
+    }
+
+    private static void SavePicture(ThumbnailCache thumbs, string source, string id, int seed)
+    {
+        var (width, height) = source switch
+        {
+            Sources.Rule34Video => (640, 360),
+            Sources.Hitomi => (400, (seed % 4) switch { 0 => 560, 1 => 590, 2 => 530, _ => 570 }),
+            _ => (seed % 5) switch { 0 => (400, 500), 1 => (420, 420), 2 => (600, 420), 3 => (400, 640), _ => (400, 480) },
+        };
+        var path = thumbs.PathFor(source, id);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var encoder = new JpegBitmapEncoder { QualityLevel = 88 };
+        encoder.Frames.Add(BitmapFrame.Create(DemoComike.Picture(seed * 47 + 11, width, height, null)));
+        using var file = File.Create(path);
+        encoder.Save(file);
+    }
+
+    /// <summary>記録に入れる時刻を決められる時計。</summary>
+    private sealed class Clock : TimeProvider
+    {
+        public DateTimeOffset At { get; set; } = Now;
+
+        public override DateTimeOffset GetUtcNow() => At.ToUniversalTime();
+    }
+}

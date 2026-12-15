@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- 試験用の架空のページ（漫画サイトの形。一覧は読み込んだあとに JS が並べる）。中身はすべて架空 -->
+<html lang="ja"><head><meta charset="utf-8"><title>架空の漫画の一覧</title>
+<style>
+  body { margin: 0; background: #e9e4ea; color: #333; font: 14px "Yu Gothic UI", sans-serif; }
+  .navbar { padding: 14px 24px; background: #29313d; } .navbar a { color: #fff; margin-right: 18px; }
+  .container { padding: 16px 24px; }
+  .gallery-content > div { background: #fff; margin: 0 0 14px; padding: 10px; display: grid; grid-template-columns: 190px 1fr; gap: 14px; border-radius: 6px; }
+  .gallery-content h1 { font-size: 17px; margin: 0 0 8px; } .dj-img1 img { width: 180px; height: 240px; object-fit: cover; display: block; background: #ccc; }
+  .page-container ul { display: flex; gap: 10px; list-style: none; padding: 0; justify-content: center; } .page-container li { padding: 4px 10px; background: #fff; }
+</style></head><body>
+<div class="navbar"><a href="/">LOGO</a><a href="/all-japanese.html">日本語</a></div>
+<div class="container"><div class="page-container"></div><div class="gallery-content"></div><div class="page-container"></div></div>
+<script>
+  // /popular/today-japanese.html?page=2。ページ番号の並びには「今のページ」の印がなく、今の番号だけリンクになっていない
+  const PER = 25, LAST = 3, KIND = ['manga', 'dj', 'acg', 'cg'];
+  const n = +(new URLSearchParams(location.search).get('page') || 1);
+  const block = (id, i) => `<div class="${KIND[i % 4]}"><a class="lillie" href="/${KIND[i % 4]}/架空の漫画-日本語-${id}.html"><div class="dj-img-cont"><div class="dj-img1"><picture>
+    <source type="image/webp" data-srcset="/thumbs/${id}.svg 1x"><img class="lazyload" data-src="/thumbs/${id}.svg"></picture></div></div></a>
+    <div><h1 class="lillie"><a href="/${KIND[i % 4]}/架空の漫画-日本語-${id}.html">架空の漫画 ${id}</a></h1><div class="artist-list"><ul><li><a href="/artist/fictional-japanese.html">架空の作者</a></li></ul></div><p>タグ：架空</p></div></div>`;
+  const lazy = () => { for (const i of document.querySelectorAll('img.lazyload:not([src])')) { const r = i.getBoundingClientRect(); if (r.width && r.top < innerHeight + 50) i.src = i.dataset.src; } };
+  setTimeout(() => {
+    for (const p of document.querySelectorAll('.page-container')) p.innerHTML = `<ul>${Array.from({ length: LAST }, (_, i) => `<li>${i + 1 === n ? n : `<a href="${location.pathname}?page=${i + 1}">${i + 1}</a>`}</li>`).join('')}</ul>`;
+    document.querySelector('.gallery-content').innerHTML = Array.from({ length: PER }, (_, i) => block(500000 + n * 100 + i, i)).join('');
+    lazy();
+  }, 150);
+  addEventListener('scroll', lazy, { passive: true });
+</script></body></html>

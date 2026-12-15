@@ -326,7 +326,8 @@ public partial class ShellView : UserControl
             SharedCollectHost?.ReleaseCollect();
             CollectHost.Content = collect;
             SharedCollectHost = this;
-            collect.PlaceTabs(CollectTabsHost); // 2026-12-15: サイトのタブは、この窓のパンくずの段に並べる
+            collect.PlaceAddress(SiteAddressHost); // 2026-12-16: サイトの URL の欄は、この窓の最上段に
+            shell.SiteBrowser = collect; // 最上段の ← → ⟳ を、サイトの画面で使う
         }
         if (shell.Group is { } group)
             group.CollectHolder = shell;
@@ -339,10 +340,14 @@ public partial class ShellView : UserControl
         if (!ReferenceEquals(SharedCollectHost, this))
             return;
         SharedCollectHost = null;
-        if (DataContext is ShellViewModel { Group: { } group } shell && ReferenceEquals(group.CollectHolder, shell))
-            group.CollectHolder = null;
+        if (DataContext is ShellViewModel shell)
+        {
+            shell.SiteBrowser = null;
+            if (shell.Group is { } group && ReferenceEquals(group.CollectHolder, shell))
+                group.CollectHolder = null;
+        }
         CollectHost.Content = CollectElsewhere();
-        _collect?.PlaceTabs(null);
+        _collect?.PlaceAddress(null);
     }
 
     /// <summary>集めるの画面をほかの窓へ移したあと、この窓のサイト・ダウンロードのタブに出すもの。</summary>
@@ -435,7 +440,7 @@ public partial class ShellView : UserControl
             // 2026-12-06: YouTube のログイン（ボット判定の対策）。集めるの「URL から保存」で Google のログインのページを開く
             panel.OpenInBrowser = url =>
             {
-                shell.ShowNavPage("サイト");
+                shell.ShowNavPage(ShellViewModel.SitesLabel);
                 _collect?.OpenInUrlPage(url);
             };
         CollectSettingsHost.Content = panel;
@@ -570,6 +575,13 @@ public partial class ShellView : UserControl
             e.Handled = true;
             return;
         }
+        // サイトの画面（2026-12-16）: Ctrl+L で URL の欄へ（ブラウザーと同じ。Ctrl+F はページの中の検索のまま）
+        if (shell.ShowSiteAddress && key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            _collect?.FocusAddress();
+            e.Handled = true;
+            return;
+        }
         var folder = shell.IsFolderMode;
         // 2026-11-24 ユーザー指摘「フォルダー上で Ctrl+X や C、V がきかない」: 左のツリーで選んだフォルダーの切り取り・コピー（貼り付けは、開いているそのフォルダーへ）
         if (folder && !typing && !e.IsRepeat && Keyboard.Modifiers == ModifierKeys.Control && key is Key.X or Key.C
@@ -586,6 +598,10 @@ public partial class ShellView : UserControl
             // v0.79.0: K 残す・→ 次へ・1〜9 の移動先はなくした（入れる先はボタンか右クリックで選ぶ。番号は付けない）。R 年齢区分は v0.80.0 で戻した
             (ModifierKeys.None, Key.T) when inbox => shell.EditTagsCommand,
             (ModifierKeys.None, Key.R) when inbox => shell.ChooseAgeRatingCommand,
+            // サイトの画面（2026-12-16）: 開いているページの戻る・進む・読み直す
+            (ModifierKeys.Alt, Key.Left) when shell.ShowSiteAddress => shell.PageBackCommand,
+            (ModifierKeys.Alt, Key.Right) when shell.ShowSiteAddress => shell.PageForwardCommand,
+            (ModifierKeys.None, Key.F5) when shell.ShowSiteAddress => shell.PageReloadCommand,
             (ModifierKeys.Alt, Key.Left) when folder => shell.GoBackCommand,
             (ModifierKeys.Alt, Key.Right) when folder => shell.GoForwardCommand,
             (ModifierKeys.Alt, Key.Up) when folder => shell.GoUpCommand,
@@ -909,7 +925,7 @@ public partial class ShellView : UserControl
         window.WindowState = WindowState.Maximized;
     }
 
-    /// <summary>マウスの戻る・進むボタン（フォルダー画面）。</summary>
+    /// <summary>マウスの戻る・進むボタン（フォルダー画面とサイトの画面）。</summary>
     private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (DataContext is ShellViewModel { IsSplitShown: true } split && e.OriginalSource is DependencyObject pressed)
@@ -919,12 +935,14 @@ public partial class ShellView : UserControl
             e.Handled = true;
             return;
         }
-        if (DataContext is not ShellViewModel { IsFolderMode: true } shell)
+        if (DataContext is not ShellViewModel shell || !(shell.IsFolderMode || shell.ShowSiteAddress))
             return;
-        var command = e.ChangedButton switch
+        ICommand? command = (e.ChangedButton, shell.ShowSiteAddress) switch
         {
-            MouseButton.XButton1 => shell.GoBackCommand,
-            MouseButton.XButton2 => shell.GoForwardCommand,
+            (MouseButton.XButton1, true) => shell.PageBackCommand,
+            (MouseButton.XButton2, true) => shell.PageForwardCommand,
+            (MouseButton.XButton1, _) => shell.GoBackCommand,
+            (MouseButton.XButton2, _) => shell.GoForwardCommand,
             _ => null,
         };
         if (command is null)

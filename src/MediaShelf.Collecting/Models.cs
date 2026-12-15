@@ -137,6 +137,14 @@ public static class SettingKeys
     public const string LegacyMigrated = "legacy_migrated";
     /// <summary>YouTube 画面の再生リスト入力欄の内容（入力したそのままを保存）。</summary>
     public const string PlaylistInput = "playlist_input";
+    /// <summary>サイトを巡る順（提供元のカンマ区切り。2026-12-16）。</summary>
+    public const string RouteOrder = "route_order";
+    /// <summary>見終わったサイトと、その時刻（「提供元=UNIX 秒」のカンマ区切り）。</summary>
+    public const string RouteDone = "route_done";
+    /// <summary>サイトの一覧で、もう見た作品を隠すか。"false" 以外（既定）は隠す。</summary>
+    public const string HideSeen = "hide_seen";
+    /// <summary>作品を隠せないサイトの一覧で、もう見た作品を薄くするか。"false" 以外（既定）は薄くする。</summary>
+    public const string DimSeen = "dim_seen";
 }
 
 /// <summary>完了したダウンロードの履歴 1 件。</summary>

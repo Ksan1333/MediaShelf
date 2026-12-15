@@ -11,6 +11,11 @@ public sealed partial class ShellViewModel
     /// <summary>左の一覧の「集める」の見出し。</summary>
     public const string CollectSection = "集める";
 
+    /// <summary>「集める」の 2 つの画面の名前。</summary>
+    public const string SitesLabel = "サイト";
+
+    public const string DownloadsLabel = "ダウンロード";
+
     /// <summary>集めるの画面（サイト・ダウンロード）を開いている。</summary>
     public bool IsCollectPage => SelectedNav?.IsCollect == true;
 

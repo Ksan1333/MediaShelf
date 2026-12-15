@@ -5,21 +5,22 @@ using System.Reflection;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
+using System.Windows.Threading;
 using MediaShelf.App.Collect.Downloads;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using Microsoft.Win32;
-using MediaShelf.App.Collect.Ui;
 using MessageBox = System.Windows.MessageBox;
 using MessageBoxButton = System.Windows.MessageBoxButton;
 using MessageBoxImage = System.Windows.MessageBoxImage;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>公式サイトを表示し、一覧・作品ページに保存ボタンと確認状態を重ねる画面。</summary>
-public partial class SitePage : UserControl
+/// <summary>
+/// 公式サイトを表示し、一覧・作品ページに保存ボタンと確認状態を重ねる画面。
+/// 自分のボタンは持たず、URL・戻れるか・ページの中身を <see cref="ISiteScreen"/> で知らせる（ボタンは画面の上の帯と窓の最上段。2026-12-16）。
+/// </summary>
+internal sealed partial class SitePage : UserControl, ISiteScreen
 {
     static readonly string OverlayScript = LoadOverlay();
 
@@ -38,8 +39,7 @@ public partial class SitePage : UserControl
     /// <summary>サイトのアイコン（PNG）が分かったとき。</summary>
     public event Action<byte[]>? FaviconLoaded;
 
-    /// <summary>このページで保存先を変えたとき。</summary>
-    public event Action? FolderChanged;
+    public event Action? Changed;
 
     /// <summary>「作者に登録」を押したとき（開いているページの URL とタイトル）。</summary>
     public event Action<string, string?>? RegisterCreatorRequested;
@@ -50,8 +50,9 @@ public partial class SitePage : UserControl
     public SitePage(Store store, DownloadService downloads, string source, string home, Action<string> status)
     {
         InitializeComponent();
+        finishHold.Tick += (_, _) => { finishHold.Stop(); CanFinish = true; Changed?.Invoke(); };
         returnPoint = new ReturnPoint(() => view.CoreWebView2);
-        returnPoint.Changed += UpdateReturn;
+        returnPoint.Changed += () => Changed?.Invoke();
         // ほかの画面に切り替えたら、戻り先は忘れる
         IsVisibleChanged += (_, e) => { if (e.NewValue is false) returnPoint.Clear(); };
         this.store = store;
@@ -63,8 +64,6 @@ public partial class SitePage : UserControl
         WebViewSleep.Attach(this, view); // 2026-11-17: 見ていないあいだはページを眠らせる
         downloads.Changed += (src, id) => { if (id.Length > 0 && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
         downloads.ProgressChanged += (src, id) => { if (id.Length > 0 && IsVisible && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
-        ShowSite();
-        RefreshFolder();
     }
 
     public string Source => source;
@@ -77,7 +76,8 @@ public partial class SitePage : UserControl
         var config = JsonSerializer.Serialize(new
         {
             source, host = HostPattern(source), pattern = ItemPattern(source),
-            dlLabel = source == Sources.Rule34Video ? "最高画質で保存" : "保存",
+            dlHint = source == Sources.Rule34Video ? "最高画質で保存" : "保存",
+            canHide = CanHide, hide = Hides,
             // X は動画がリンクの中にないので、動画付きの投稿（article）ごとにボタンを付ける
             // DLsite Play（play.dlsite.com）は作品のリンクがないことがあるので、サムネイルの画像の作品番号でも探す
             mode = source == Sources.X ? "x" : source == Sources.Dlsite ? "dlsite" : "links",
@@ -146,17 +146,22 @@ public partial class SitePage : UserControl
             }
             catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.COMException or InvalidOperationException) { }
         };
-        core.SourceChanged += (_, _) => AddressBox.Text = core.Source;
-        // 別のページを読み込んだら、前のページの操作の段を消す（新しいページの overlay.js が送り直す）
-        core.ContentLoading += (_, a) => { if (!a.IsErrorPage) ShowBar(null); };
-        core.HistoryChanged += (_, _) => { BackButton.IsEnabled = core.CanGoBack || returnPoint.Armed; ForwardButton.IsEnabled = core.CanGoForward; };
+        core.SourceChanged += (_, _) => Changed?.Invoke();
+        core.HistoryChanged += (_, _) => Changed?.Invoke();
+        // 別のページが届いたら、前のページの中身は忘れる（新しいページの overlay.js が送り直す。何も送らないページのために、8 秒たったら押せるようにする）
+        core.ContentLoading += (_, _) => { Page = null; loadedAt = DateTimeOffset.Now; HoldFinish(TimeSpan.FromSeconds(8)); };
         // ページの読み込み中の印（2026-11-12）。上で止めた移動では出さない
-        core.NavigationStarting += (_, a) => { if (!a.Cancel) PageLoading.IsActive = true; };
-        core.NavigationCompleted += (_, e) =>
+        core.NavigationStarting += (_, a) => { if (!a.Cancel) SetLoading(true); };
+        core.NavigationCompleted += async (_, e) =>
         {
-            PageLoading.IsActive = false;
+            SetLoading(false);
             if (!e.IsSuccess) status("ページを読み込めませんでした：" + e.WebErrorStatus);
             returnPoint.OnNavigationCompleted();
+            // ログインの画面・エラーのページなど、overlay.js が動かないページでも、次のサイトへは進めるように
+            var id = e.NavigationId;
+            lastNavigation = id;
+            await Task.Delay(TimeSpan.FromSeconds(2));
+            if (Page is null && lastNavigation == id && !IsLoading) ShowPage(new PageBarState(SitePageKind.None));
         };
         // 起動を待つあいだに開くよう頼まれたページ（作者の画面から開いたなど）があれば、トップページの代わりにそれを開く
         started = true;
@@ -182,17 +187,136 @@ public partial class SitePage : UserControl
         }
     }
 
-    /// <summary>設定画面などで保存先が変わったときに表示を更新する。</summary>
-    public void RefreshFolder()
+    // ───────────── 帯と窓の最上段に出す状態（ISiteScreen） ─────────────
+
+    public string Address => view.CoreWebView2?.Source ?? "";
+
+    public bool CanGoBack => view.CoreWebView2?.CanGoBack == true || returnPoint.Armed;
+
+    public bool CanGoForward => view.CoreWebView2?.CanGoForward == true;
+
+    public bool IsLoading { get; private set; }
+
+    public string? ReturnLabel => returnPoint.Armed ? returnPoint.Label : null;
+
+    public PageBarState? Page { get; private set; }
+
+    public bool IsList => view.Visibility != Visibility.Visible;
+
+    public bool CanFinish { get; private set; }
+
+    public string ItemLabel => source == Sources.Rule34Video ? "最高画質で保存" : "この作品を保存";
+
+    /// <summary>このサイトの保存先（自分の保存先・ASMR Online なら DLsite の音声の保存先・共通の保存先の順）。</summary>
+    string? Folder => store.GetSetting(SettingKeys.SaveFolderFor(source))
+        ?? (source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store) : store.GetSetting(SettingKeys.SaveFolder));
+
+    bool AsksFolder => store.GetSetting(SettingKeys.AskSavePath) == "true";
+
+    public bool NeedsFolder => Folder is null && !AsksFolder;
+
+    public string FolderText => AsksFolder ? "保存のたびに選ぶ" : Folder ?? "";
+
+    /// <summary>もう見た作品を隠せるサイトか（ほかのサイトでは、一覧の作りが決まっていないので薄くするだけ）。</summary>
+    public bool CanHide => source is Sources.Rule34Video or Sources.Hitomi or Sources.Pawchive;
+
+    /// <summary>もう見た作品を隠すか（隠せないサイトでは薄くするか）。設定は別々に覚える。</summary>
+    public bool Hides => store.GetSetting(CanHide ? SettingKeys.HideSeen : SettingKeys.DimSeen) != "false";
+
+    public void SetHides(bool hide) => store.SetSetting(CanHide ? SettingKeys.HideSeen : SettingKeys.DimSeen, hide ? null : "false");
+
+    /// <summary>隠す・出すの切り替えを、開いているページに伝える。</summary>
+    public void PushMode() => Post(new { type = "mode", hide = Hides });
+
+    /// <summary>設定画面などで保存先が変わったとき。</summary>
+    public void RefreshFolder() => Changed?.Invoke();
+
+    ulong lastNavigation;
+
+    void SetLoading(bool loading)
     {
-        var own = store.GetSetting(SettingKeys.SaveFolderFor(source));
-        // ASMR Online は、保存先がなければ DLsite の音声の保存先を使う
-        var folder = own ?? (source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store) : store.GetSetting(SettingKeys.SaveFolder));
-        var ask = store.GetSetting(SettingKeys.AskSavePath) == "true";
-        FolderButton.Content = ask ? "毎回選ぶ" : folder is null ? "保存先を選ぶ" : Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder;
-        FolderButton.Appearance = folder is null && !ask ? ControlAppearance.Caution : ControlAppearance.Secondary;
-        FolderButton.ToolTip = (folder is null ? "保存先が未設定です" : $"保存先：{folder}" + (own is null ? source == Sources.AsmrOne ? "（DLsite の保存先）" : "（共通の保存先）" : ""))
-            + "\nクリックで、このサイトの保存先を変更";
+        IsLoading = loading;
+        Changed?.Invoke();
+    }
+
+    /// <summary>見本の画面: 架空のページの状態を、すぐ押せる形で出す。</summary>
+    internal void ShowDemo(PageBarState page) => (Page, IsLoading, CanFinish) = (page, false, true);
+
+    /// <summary>ページの中身が届いた（overlay.js の type: bar）。</summary>
+    void ShowPage(PageBarState page)
+    {
+        // 新しいページか（Rule34Video は読み直さずに一覧だけを入れ替えるので、次のページの番号でも見分ける）
+        var turned = Page is null || Page.Next != page.Next;
+        Page = page;
+        IsLoading = false; // 絵が遅れて届いていても、もう見られる
+        if (turned) HoldFinish(Settle);
+        else Changed?.Invoke();
+    }
+
+    /// <summary>ページが変わってから、「見終わったら」のボタンを押せるようにするまで。続けて押して、まだ見ていないページを確認済みにしないように。</summary>
+    static readonly TimeSpan Settle = TimeSpan.FromSeconds(1.2);
+
+    readonly DispatcherTimer finishHold = new();
+
+    void HoldFinish(TimeSpan time)
+    {
+        CanFinish = false;
+        finishHold.Stop();
+        finishHold.Interval = time;
+        finishHold.Start();
+        Changed?.Invoke();
+    }
+
+    // ───────────── 見終わったら ─────────────
+
+    TaskCompletionSource? finishing;
+
+    /// <summary>いまのページを読み込んだ時刻と、見終わって次のサイトへ移った時刻。</summary>
+    DateTimeOffset loadedAt = DateTimeOffset.Now;
+    DateTimeOffset? finishedAt;
+
+    /// <summary>これだけ前に開いたページは、巡回でまた来たら最初のページから見る。</summary>
+    static readonly TimeSpan Stale = TimeSpan.FromHours(3);
+
+    /// <summary>いま並んでいる作品を全部、確認済みにする。ページが 1.5 秒答えなければ、待たずに戻る（あとから答えたら、そのとき確認済みになる）。</summary>
+    public async Task FinishAsync()
+    {
+        HoldFinish(TimeSpan.FromSeconds(6));
+        if (view.CoreWebView2 is not null && Page is { Shown: > 0 })
+        {
+            finishing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            BarAction("finish");
+            await Task.WhenAny(finishing.Task, Task.Delay(1500));
+            finishing = null;
+        }
+        HoldFinish(Settle);
+    }
+
+    /// <summary>次のページを開く（次のページが届くまで、ボタンは押せない）。</summary>
+    public void GoNextPage()
+    {
+        HoldFinish(TimeSpan.FromSeconds(6));
+        BarAction("go-next");
+    }
+
+    /// <summary>このサイトを見終わって、次のサイトへ移った。</summary>
+    public void MarkFinished() => finishedAt = DateTimeOffset.Now;
+
+    /// <summary>前の晩に見終わったまま残っているページか。</summary>
+    public bool IsLeftover => finishedAt is { } at && DateTimeOffset.Now - at > Stale;
+
+    /// <summary>
+    /// 巡回で来たとき・アイコンを押して出したとき。見終わったあとのサイトと、ずっと前に開いたままのページは、最初のページから見る。
+    /// </summary>
+    /// <param name="next">「〇〇へ」で来た（アイコンを押しただけなら、さっき見終わったページはそのまま見せる）。</param>
+    public void Enter(bool next)
+    {
+        if (!started)
+            return; // これから最初のページを開く
+        if (IsLeftover || next && (finishedAt is not null || DateTimeOffset.Now - loadedAt > Stale))
+            GoHome();
+        else
+            HoldFinish(Settle);
     }
 
     // ───────────── ページ上のボタンからの要求 ─────────────
@@ -223,14 +347,15 @@ public partial class SitePage : UserControl
                 case "bulk":
                     _ = BulkAsync(root.GetProperty("url").GetString(), root.TryGetProperty("name", out var nm) ? nm.GetString() : null);
                     break;
+                case "cancel":
+                    foreach (var item in Items(root.GetProperty("items"))) Withdraw(item);
+                    break;
                 case "bar":
-                    ShowBar(PageBarState.Parse(root));
+                    ShowPage(PageBarState.Parse(root));
                     break;
                 case "confirm":
-                    var shown = Items(root.GetProperty("shown")).ToList();
-                    var selected = root.GetProperty("selected").EnumerateArray().Select(x => x.GetString() ?? "").ToHashSet();
-                    Confirm(shown, selected);
-                    _ = RecordAuthorsAsync(shown.Where(i => selected.Contains(i.Id)).ToList());
+                    Confirm(Items(root.GetProperty("shown")).ToList());
+                    finishing?.TrySetResult();
                     break;
             }
         }
@@ -278,25 +403,29 @@ public partial class SitePage : UserControl
                 status("保存済みのため、保存しませんでした：" + (item.Title ?? item.Id));
                 WarnAlreadySaved([item]);
                 break;
+            case EnqueueResult.Unavailable:
+                // 2026-12-16: 前は何も言わなかった
+                status($"前に「取れない」と分かった作品です（「ダウンロード」から、もう一度試せます）：{item.Title ?? item.Id}");
+                break;
         }
     }
 
-    void Confirm(List<PageItem> shown, HashSet<string> selected)
+    /// <summary>保存を取りやめる（ページの「保存」をもう一度押した。2026-12-16 押し間違いを戻せるように）。</summary>
+    void Withdraw(PageItem item)
     {
+        if (JobOf(item.Id) is { IsActive: true } job && downloads.Withdraw(job))
+            status($"保存を取りやめました：{item.Title ?? item.Id}");
+        PushStates([item.Id]);
+    }
+
+    /// <summary>見終わった作品を確認済みにする。</summary>
+    void Confirm(List<PageItem> shown)
+    {
+        if (shown.Count == 0) return;
         store.MarkReviewed(source, shown.Select(i => (i.Id, (string?)i.Url, i.Title)));
-        int queued = 0;
-        var skipped = new List<PageItem>();
-        foreach (var item in shown.Where(i => selected.Contains(i.Id)))
-        {
-            var result = downloads.Enqueue(source, item.Id, item.Url, item.Title, thumbnailUrl: item.Thumb);
-            if (result == EnqueueResult.Added) queued++;
-            else if (result == EnqueueResult.AlreadySaved) skipped.Add(item);
-        }
-        status($"表示{shown.Count}件を確認済みにしました。" + (queued > 0 ? $" {queued}件の保存を予約しました。" : "")
-            + (skipped.Count > 0 ? $" 保存済みの{skipped.Count}件は保存しませんでした。" : ""));
+        status($"{Sources.DisplayName(source)} の {shown.Count}件を確認済みにしました。");
         PushStates(shown.Select(i => i.Id));
         review?.Reload();
-        if (skipped.Count > 0) WarnAlreadySaved(skipped);
     }
 
     /// <summary>集めた作品の確認の窓は、いくつ同時に集めていても 1 つずつ出す（窓が重ならないように）。</summary>
@@ -323,7 +452,7 @@ public partial class SitePage : UserControl
         }
         if (FileNames.ResolveFolder(store, source) is null && store.GetSetting(SettingKeys.AskSavePath) != "true")
         {
-            status("保存先が未設定です。先に右上のボタンで保存先を選んでください。");
+            status("保存先が未設定です。先に、上の「保存先を選ぶ」で選んでください。");
             return;
         }
         var task = new CollectTask(source, url!, name);
@@ -333,7 +462,7 @@ public partial class SitePage : UserControl
             List<DownloadService.CollectedItem> items;
             try
             {
-                status($"「{name}」の作品を集めています…（進み具合は右のダウンロードの欄に出ます）");
+                status($"「{name}」の作品を集めています…（進み具合は「ダウンロード」に出ます）");
                 // rule34video の投稿者（/members/123/）は、トップに「お気に入り」なども並ぶので、投稿した動画だけの一覧から集める
                 var preferred = source == Sources.Rule34Video && System.Text.RegularExpressions.Regex.IsMatch(new Uri(url!).AbsolutePath, @"^/members/\d+/?$")
                     ? new Uri(url!).GetLeftPart(UriPartial.Path).TrimEnd('/') + "/videos/" : null;
@@ -470,7 +599,7 @@ public partial class SitePage : UserControl
         """.Replace("__PATTERN__", JsonSerializer.Serialize(userPattern))
         .Replace("__EXCLUDE__", JsonSerializer.Serialize(CreatorFolders.AuthorLinkExclusions));
 
-    void OnRegisterCreator(object sender, RoutedEventArgs e)
+    public void RegisterCreator()
     {
         if (view.CoreWebView2 is not { } core || !IsSiteUrl(core.Source)) { status("ページを読み込んでから押してください。"); return; }
         ShowSite();
@@ -489,15 +618,6 @@ public partial class SitePage : UserControl
         ShowSite();
         returnPoint.Arm(label, onReturn);
         Navigate(url);
-    }
-
-    void UpdateReturn()
-    {
-        ReturnButton.Visibility = returnPoint.ButtonVisibility;
-        ReturnButton.Content = $"{returnPoint.Label}に戻る";
-        ReturnButton.ToolTip = $"{returnPoint.Label}の画面に戻る";
-        BackButton.IsEnabled = view.CoreWebView2?.CanGoBack == true || returnPoint.Armed;
-        BackButton.ToolTip = returnPoint.Armed ? $"戻る（開いた最初のページでは{returnPoint.Label}の画面に戻る）" : "戻る";
     }
 
     /// <summary>保存済みの作品は二重に保存せず、警告して止める。</summary>
@@ -519,6 +639,15 @@ public partial class SitePage : UserControl
         if (source == Sources.AsmrOne && src == Sources.Dlsite)
             return [id, .. sentToDlsite.TryGetValue(id, out var from) ? from : []]; // ASMR Online の作品も DLsite の作品番号
         return [];
+    }
+
+    /// <summary>この画面の作品の保存（待機中・保存中・失敗など）。翻訳版を日本語版の DLsite の保存に回したものは、回した先のもの。</summary>
+    DownloadJob? JobOf(string id)
+    {
+        var own = downloads.Find(source, id);
+        return own is { IsActive: true } ? own
+            : source == Sources.AsmrOne && store.GetEditions(source, [id]).TryGetValue(id, out var to) && downloads.Find(Sources.Dlsite, to) is { } sent ? sent
+            : own;
     }
 
     /// <summary>ページ上のバッジに、確認・保存・進捗の状態を送る。</summary>
@@ -551,94 +680,74 @@ public partial class SitePage : UserControl
                 f = job?.State == DownloadState.Failed,
             };
         }
-        view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "state", items }));
+        Post(new { type = "state", hide = Hides, items });
     }
 
-    // ───────────── ツールバー ─────────────
+    void Post(object message) => view.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(message));
 
-    async void OnBack(object sender, RoutedEventArgs e)
+    /// <summary>帯で押したことを、ページの overlay.js に伝える。</summary>
+    void BarAction(string action) => Post(new { type = "bar-action", action });
+
+    // ───────────── 帯と窓の最上段から ─────────────
+
+    public async void GoBack()
     {
         if (await returnPoint.TryReturnAsync()) return;
         if (view.CoreWebView2?.CanGoBack == true) view.CoreWebView2.GoBack();
     }
 
-    void OnReturn(object sender, RoutedEventArgs e) => returnPoint.ReturnNow();
-    void OnForward(object sender, RoutedEventArgs e) { if (view.CoreWebView2?.CanGoForward == true) view.CoreWebView2.GoForward(); }
-    void OnReload(object sender, RoutedEventArgs e) { if (review is { IsVisible: true }) review.Reload(); else view.CoreWebView2?.Reload(); }
-    void OnHome(object sender, RoutedEventArgs e) { returnPoint.Clear(); ShowSite(); Navigate(home); }
-    void OnSiteMode(object sender, RoutedEventArgs e) => ShowSite();
+    public void GoForward() { if (CanGoForward) view.CoreWebView2.GoForward(); }
 
-    // ───────────── 操作の段（URL の上。中身はページの overlay.js が送る） ─────────────
+    public void ReturnNow() => returnPoint.ReturnNow();
 
-    PageBarState? pageBar;
+    public void Reload() { if (IsList) review?.Reload(); else view.CoreWebView2?.Reload(); }
 
-    /// <summary>ページの操作の段を出す（サイトを表示しているときだけ）。null なら隠す。テストの描画からも呼ぶ。</summary>
-    internal void ShowBar(PageBarState? bar)
-    {
-        pageBar = bar;
-        var show = bar is { Visible: true } && view.Visibility == Visibility.Visible;
-        PageBar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (bar is null) return;
-        BarInfo.Text = bar.Info;
-        BarInfo.Foreground = bar.Done ? new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)) : (Brush)FindResource("TextFillColorSecondaryBrush");
-        BarInfo.FontWeight = bar.Done ? FontWeights.SemiBold : FontWeights.Normal;
-        BarInfo.Visibility = bar.Info.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ItemButton.Content = bar.Item;
-        ItemButton.Visibility = bar.Item.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        BulkButton.Content = bar.Bulk;
-        BulkButton.Visibility = bar.Bulk.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ConfirmButton.Content = bar.Confirm;
-        ConfirmButton.Visibility = bar.Confirm.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClearButton.Visibility = bar.Selected > 0 ? Visibility.Visible : Visibility.Collapsed;
-        DimToggle.Visibility = bar.Shown > 0 ? Visibility.Visible : Visibility.Collapsed;
-        DimToggle.IsChecked = bar.Dim;
-    }
+    /// <summary>サイトの最初のページ。</summary>
+    public void GoHome() { finishedAt = null; returnPoint.Clear(); ShowSite(); Navigate(home); }
 
-    void BarAction(string action) =>
-        view.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { type = "bar-action", action }));
+    public void FocusPage() => view.Focus();
 
-    void OnBarItem(object sender, RoutedEventArgs e) => BarAction("item");
-    void OnBarBulk(object sender, RoutedEventArgs e) => BarAction("bulk");
-    void OnBarClear(object sender, RoutedEventArgs e) => BarAction("clear");
-    void OnBarConfirm(object sender, RoutedEventArgs e) => BarAction("confirm");
-    void OnBarDim(object sender, RoutedEventArgs e) => BarAction("dim");
+    public void PressItem() => BarAction("item");
 
-    void OnListMode(object sender, RoutedEventArgs e)
+    /// <summary>作者のページ・作品のページの「全部保存」。</summary>
+    public void PressBulk() => BarAction("bulk");
+
+    /// <summary>取込リストを出す。</summary>
+    public void ShowList()
     {
         view.Visibility = Visibility.Collapsed;
-        PageBar.Visibility = Visibility.Collapsed;
         if (review is null)
             ContentHost.Children.Add(review = new ReviewPanel(store, source, status, url => { ShowSite(); Navigate(url); })); // 作るときに読む
         else
             review.Reload();
         review.Visibility = Visibility.Visible;
-        SiteModeButton.Appearance = ControlAppearance.Transparent;
-        ListModeButton.Appearance = ControlAppearance.Primary;
+        Changed?.Invoke();
     }
 
-    void ShowSite()
+    /// <summary>サイトのページを出す（取込リストから戻る）。</summary>
+    public void ShowSite()
     {
         if (review is not null) review.Visibility = Visibility.Collapsed;
         view.Visibility = Visibility.Visible;
-        SiteModeButton.Appearance = ControlAppearance.Primary;
-        ListModeButton.Appearance = ControlAppearance.Transparent;
-        ShowBar(pageBar);
+        Changed?.Invoke();
     }
 
-    void OnAddressKeyDown(object sender, KeyEventArgs e)
+    /// <summary>そのサイトの中を言葉で探すページ（検索のページの形が分からないサイトは null）。</summary>
+    internal static string? SearchUrl(string source, string words) => source switch
     {
-        if (e.Key != Key.Enter) return;
-        var text = AddressBox.Text.Trim();
-        // X は投稿の URL を貼り付けたら、そのまま保存を予約する（空白・改行区切りで複数でもよい）
-        if (source == Sources.X && QueueStatusUrls(text)) return;
-        if (!text.Contains("://")) text = "https://" + text;
-        if (IsSiteUrl(text)) { ShowSite(); Navigate(text); }
-        else status("このタブでは " + Sources.DisplayName(source) + " のページだけを開けます。");
-    }
+        Sources.Rule34Video or Sources.Hitomi => CreatorSiteSearch.SearchUrl(source, words),
+        Sources.X => "https://x.com/search?q=" + Uri.EscapeDataString(words),
+        Sources.Pixiv => $"https://www.pixiv.net/tags/{Uri.EscapeDataString(words)}/artworks",
+        Sources.Dlsite => $"https://www.dlsite.com/maniax/fsr/=/keyword/{Uri.EscapeDataString(words)}/",
+        _ => null,
+    };
 
-    /// <summary>投稿の URL だけが入力されていれば、すべて保存を予約して true。1件ならその投稿を表示する。</summary>
-    bool QueueStatusUrls(string text)
+    /// <summary>
+    /// X の投稿の URL だけが入力されていれば、すべて保存を予約して true（空白・改行区切りで複数でもよい）。1件ならその投稿を表示する。
+    /// </summary>
+    public bool QueueStatusUrls(string text)
     {
+        if (source != Sources.X) return false;
         var parts = text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         var ids = new List<string>();
         foreach (var p in parts)
@@ -653,7 +762,7 @@ public partial class SitePage : UserControl
         return true;
     }
 
-    void OnPickFolder(object sender, RoutedEventArgs e)
+    public void PickFolder()
     {
         var current = FileNames.ResolveFolder(store, source);
         var dialog = new OpenFolderDialog { Title = $"{Sources.DisplayName(source)} の保存先を選ぶ" };
@@ -665,10 +774,9 @@ public partial class SitePage : UserControl
         else
             status($"{Sources.DisplayName(source)} の保存先を変更しました：{dialog.FolderName}");
         RefreshFolder();
-        FolderChanged?.Invoke();
     }
 
-    void OnOpenFolder(object sender, RoutedEventArgs e)
+    public void OpenFolder()
     {
         // サイト名のフォルダ（まだ1件も保存していなければ、その上の保存先）を開く
         var folder = source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store)
