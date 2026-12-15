@@ -161,7 +161,7 @@ public class ComikeTests
 
         var result = ComikeCreators.Register(db.Store, "C109", db.Store.GetComikeFavorites("C109"));
 
-        Assert.Equal(new ComikeRegisterResult(1, 2), result);
+        Assert.Equal((1, 2, 3), (result.Added, result.Updated, result.Creators.Count));
         var creators = db.Store.GetCreators().ToDictionary(c => c.Id);
         Assert.Equal(3, creators.Count);
         var a = creators[known];
@@ -177,7 +177,9 @@ public class ComikeTests
         Assert.All(db.Store.GetComikeFavorites("C109"), f => Assert.NotNull(f.CreatorId));
 
         // もう一度押しても増えない
-        Assert.Equal(new ComikeRegisterResult(0, 3), ComikeCreators.Register(db.Store, "C109", db.Store.GetComikeFavorites("C109")));
+        var again = ComikeCreators.Register(db.Store, "C109", db.Store.GetComikeFavorites("C109"));
+        Assert.Equal((0, 3), (again.Added, again.Updated));
+        Assert.Equal(result.Creators.Order(), again.Creators.Order());
         Assert.Equal("前からのメモ\nC109 2日目 東ア05ab 架空書房", db.Store.GetCreators().Single(c => c.Id == known).Memo);
         Assert.Equal(3, db.Store.GetCreators().Count);
 
@@ -192,7 +194,8 @@ public class ComikeTests
         using var db = new TestDb();
         db.Store.SaveCreator(null, new("見本", null, null, false, [], [CreatorAccounts.Parse("https://x.com/other_user")!]));
         db.Store.SaveComikeFavorites("C109", [(Circle(1, 1, "east7", "東A01a", "架空の店", "見本") with { X = "sample_user" }, ComikePriority.Want)]);
-        Assert.Equal(new ComikeRegisterResult(1, 0), ComikeCreators.Register(db.Store, "C109", db.Store.GetComikeFavorites("C109")));
+        var added = ComikeCreators.Register(db.Store, "C109", db.Store.GetComikeFavorites("C109"));
+        Assert.Equal((1, 0), (added.Added, added.Updated));
         Assert.Contains(db.Store.GetCreators(), c => c.Name == "見本 (架空の店)");
     }
 

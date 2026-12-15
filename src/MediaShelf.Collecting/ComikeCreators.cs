@@ -5,7 +5,8 @@ namespace MediaShelf.Collecting;
 /// <summary>お気に入りのサークルを作者別に登録した結果。</summary>
 /// <param name="Added">新しく登録した作者の数。</param>
 /// <param name="Updated">前から登録してあった作者の数（お気に入り・タグ・足りないアカウントだけを足した）。</param>
-public sealed record ComikeRegisterResult(int Added, int Updated);
+/// <param name="Creators">登録した・足した作者の ID（保存済みの作品を、作者のフォルダーへ移すのに使う）。</param>
+public sealed record ComikeRegisterResult(int Added, int Updated, IReadOnlyList<long> Creators);
 
 /// <summary>
 /// コミケのサークルと作者別の作者をつなぐ（2026-12-15 ユーザー希望「ここに在るサークルをお気に入りアーティストに登録し、タグ付けしてくれないか？」
@@ -67,6 +68,7 @@ public static class ComikeCreators
     public static ComikeRegisterResult Register(Store store, string eventId, IReadOnlyList<ComikeFavorite> favorites, bool favorite = true)
     {
         var creators = store.GetCreators();
+        var ids = new HashSet<long>();
         var (added, updated) = (0, 0);
         foreach (var item in favorites)
         {
@@ -88,8 +90,9 @@ public static class ComikeCreators
                 creators = store.GetCreators(); // 同じ作者のサークルが 2 つあれば、次からは今の作者に足す
             }
             store.SetComikeCreator(eventId, circle.Id, id);
+            ids.Add(id);
         }
-        return new(added, updated);
+        return new(added, updated, [.. ids]);
     }
 
     /// <summary>作者別に登録してある作者のうち、この回に出る人（アカウントが同じサークル。お気に入りに入れていない人を見つけるのに使う）。</summary>

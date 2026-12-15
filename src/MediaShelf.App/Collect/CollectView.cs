@@ -210,8 +210,13 @@ public sealed class CollectView : UserControl
             mover.Request(creator.Id); // 増えたアカウントの作品も、作者のフォルダーへ移す
         });
         createArtists = () => new ArtistsPage(shell, store, SetStatus, OpenFromArtists, StartBulk, avatars, new SiteIconLoader(icons), mover);
-        createComike = () => new ComikePage(shell, store, Path.Combine(folder, "comike"), SetStatus, BrowserEnvironmentAsync,
-            url => OpenFrom(url, ShellViewModel.ComikeLabel, ShellViewModel.ComikeLabel), OpenArtist, ComikeThumbnailsForSnapshot);
+        createComike = () =>
+        {
+            var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), SetStatus, BrowserEnvironmentAsync,
+                url => OpenFrom(url, ShellViewModel.ComikeLabel, ShellViewModel.ComikeLabel), OpenArtist, ComikeThumbnailsForSnapshot);
+            page.Registered += ids => { foreach (var id in ids) mover.Request(id); }; // 集めるで保存した作品を、作者のフォルダーへ移す
+            return page;
+        };
 
         foreach (var (source, name, home) in SiteList)
             pages.Add((name, () =>
