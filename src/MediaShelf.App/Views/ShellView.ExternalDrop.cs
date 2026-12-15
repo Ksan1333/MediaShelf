@@ -148,6 +148,8 @@ public partial class ShellView
             AutoScroll(e);
         else if (CardList.IsVisible && IsInside(CardList, e))
             AutoScroll(e, CardList);
+        else if (MasonryList.IsVisible && IsInside(MasonryList, e))
+            AutoScroll(e, MasonryList);
         else if (WorkListView.IsVisible && IsInside(WorkListView, e))
             AutoScroll(e, WorkListView);
     }

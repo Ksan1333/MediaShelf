@@ -41,6 +41,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>グループの見せ方（v0.58.0）。</summary>
     public GroupDisplay GroupDisplay { get; init; } = GroupDisplay.Sections;
     public bool List { get; init; }
+
+    /// <summary>--masonry: 一覧を段組み（絵の形に合わせる）で描く。</summary>
+    public bool Masonry { get; init; }
     public string? Page { get; init; }
     public string? Folder { get; init; }
     public string? Dialog { get; init; }
@@ -120,12 +123,14 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? openFile = null, page = null, folder = null, dialog = null, tag = null, open = null, contents = null, hover = null, ext = null, settingsTab = null, destinationSearch = null;
         var openNext = 0;
         var noSidebar = false;
+        var masonry = false;
 
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--info" or "--tabs" or "--in-group" or "--no-sidebar" or "--detached" or "--split")
+            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--info" or "--tabs" or "--in-group" or "--no-sidebar" or "--detached" or "--split" or "--masonry")
             {
+                masonry |= name == "--masonry";
                 split |= name == "--split";
                 noSidebar |= name == "--no-sidebar";
                 detached |= name == "--detached";
@@ -177,7 +182,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch, NoSidebar = noSidebar, Detached = detached, Split = split };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Masonry = masonry, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch, NoSidebar = noSidebar, Detached = detached, Split = split };
         return true;
     }
 

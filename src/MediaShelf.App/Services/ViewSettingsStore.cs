@@ -101,11 +101,12 @@ public sealed record ViewSettings(
     bool AutoTagsRemoved = false,
     int TagCommonLimit = 5_000,
     Dictionary<string, FolderViewSettings>? FolderViews = null,
-    int MediaFormatsVersion = 0) // 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）
+    int MediaFormatsVersion = 0,
+    bool Masonry = false) // 2026-12-15: 段組み。MediaFormatsVersion は 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);
+    public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay, Masonry);
 
 
     /// <summary>
@@ -154,7 +155,8 @@ public sealed record MediaViewSettings(
     SortBy SortBy = SortBy.Name,
     bool SortDescending = false,
     GroupBy GroupBy = GroupBy.Tree,
-    GroupDisplay GroupDisplay = GroupDisplay.Folders);
+    GroupDisplay GroupDisplay = GroupDisplay.Folders,
+    bool Masonry = false);
 
 /// <summary>
 /// フォルダーだけの並べ替えとグループ（2026-11-27 ユーザー希望「グループ化や並び替えの設定はそのフォルダだけに限定してそれは記憶して」）。

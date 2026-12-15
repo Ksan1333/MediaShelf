@@ -386,6 +386,7 @@ public static class SnapshotScenario
             shell.GroupBy = options.GroupBy;
             shell.GroupDisplay = options.GroupDisplay;
             shell.IsGridView = !options.List;
+            shell.IsMasonry = options.Masonry;
             shell.SortBy = options.SortBy;
             shell.SortDescending = options.SortDescending;
             shell.Reload();

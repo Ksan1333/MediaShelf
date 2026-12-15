@@ -82,7 +82,7 @@ public sealed partial class ShellViewModel
     /// <summary>右クリックの先頭に出す一文（メディアを開いているときだけ）。</summary>
     public string MediaViewNote => ViewNav?.Media is { } media ? $"表示は「{media.Name}」だけに覚えます" : "";
 
-    private MediaViewSettings CurrentView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay);
+    private MediaViewSettings CurrentView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay, IsMasonry);
 
     private void LoadMediaViews(ViewSettings view)
     {
@@ -144,6 +144,7 @@ public sealed partial class ShellViewModel
         {
             CardSize = _cardSizes.TryGetValue(SizeKey(item), out var size) ? size : _commonView.CardSize; // 大きさは画面ごと
             IsGridView = target.IsGridView;
+            IsMasonry = target.Masonry;
             SortBy = target.SortBy;
             SortDescending = target.SortDescending;
             GroupBy = target.GroupBy;

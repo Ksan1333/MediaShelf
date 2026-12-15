@@ -31,6 +31,12 @@ public partial class ShellView
             PostList.ScrollIntoView(item);
             return;
         }
+        if (shell.ShowMasonryList)
+        {
+            if (shell.MasonryItems.IndexOf(item) is >= 0 and var at)
+                Descendant<MasonryPanel>(MasonryList)?.BringIndexIntoViewPublic(at);
+            return;
+        }
         if (!shell.ShowCardList || CardList.ItemsSource is not IReadOnlyList<GalleryRow> rows)
             return;
         var index = -1;

@@ -1227,6 +1227,9 @@
                     <MenuItem Header="小アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}"
                               IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Small}" />
                     <Separator Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}" />
+                    <MenuItem Header="段組み（絵の形に合わせる）" Command="{Binding ShowMasonryCommand}"
+                              Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}"
+                              IsChecked="{Binding IsMasonryShown, Mode=OneWay}" />
                     <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}"
                               Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}"
                               IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
@@ -1406,6 +1409,8 @@
                           IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Medium}" />
                 <MenuItem Header="小アイコン" Command="{Binding SetCardSizeCommand}" CommandParameter="{x:Static svc:CardSize.Small}"
                           IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Small}" />
+                <MenuItem Header="段組み（絵の形に合わせる）" Command="{Binding ShowMasonryCommand}"
+                          IsChecked="{Binding IsMasonryShown, Mode=OneWay}" />
                 <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}"
                           IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
                 <Separator />
@@ -2290,7 +2295,12 @@
                     <Border CornerRadius="12" Background="{StaticResource Surface2Brush}" Padding="3" IsEnabled="{Binding IsGalleryPage}" Style="{StaticResource TopBarSegment}">
                         <StackPanel Orientation="Horizontal">
                             <Button Style="{StaticResource SegmentButton}" Content="&#xF0E2;" ToolTip="カード表示"
-                                    Command="{Binding ShowGridCommand}" Tag="{Binding IsGridView}" />
+                                    Command="{Binding ShowGridCommand}" Tag="{Binding IsPlainGrid}" />
+                            <Button Style="{StaticResource SegmentButton}" ToolTip="段組み（絵の形に合わせて並べる）"
+                                    Command="{Binding ShowMasonryCommand}" Tag="{Binding IsMasonryShown}">
+                                <Path Data="M0,0 H6 V9 H0 Z M0,11 H6 V15 H0 Z M8,0 H14 V5 H8 Z M8,7 H14 V15 H8 Z" StrokeThickness="1.1"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                            </Button>
                             <Button Style="{StaticResource SegmentButton}" Content="&#xE8FD;" ToolTip="リスト表示"
                                     Command="{Binding ShowListCommand}" Tag="{Binding IsListView}" />
                         </StackPanel>
@@ -3043,6 +3053,176 @@
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+
+                <!-- 段組み（2026-12-15 ユーザー希望「こんな感じで画像や動画のサイズに合わせて並べるような機能も欲しい」）: 絵の縦横比のまま詰めて並べる。名前はツールチップ -->
+                <ItemsControl x:Name="MasonryList" ItemsSource="{Binding MasonryItems}"
+                              Visibility="{Binding ShowMasonryList, Converter={StaticResource BoolToVisibility}}"
+                              SizeChanged="OnCardListSizeChanged"
+                              PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease"
+                              AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop">
+                    <ItemsControl.Resources>
+                        <DataTemplate DataType="{x:Type vm:WorkRow}">
+                            <Border x:Name="Card" CornerRadius="6" Cursor="Hand" ToolTip="{Binding DisplayName}"
+                                    Background="Transparent" MouseLeave="OnCardScrubLeave"
+                                    Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="WorkMenu">
+                                <Border.InputBindings>
+                                    <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
+                                                  Command="{Binding Data.ClickCommand, Source={StaticResource Shell}}" />
+                                    <!-- エクスプローラーと同じく、右クリックでも選ぶ -->
+                                    <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
+                                                  Command="{Binding Data.ContextSelectCommand, Source={StaticResource Shell}}" />
+                                    <!-- 複数選択: Ctrl+クリックで追加・外す、Shift+クリックで範囲 -->
+                                    <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
+                                                  Command="{Binding Data.ToggleSelectCommand, Source={StaticResource Shell}}" />
+                                    <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
+                                                  Command="{Binding Data.SelectRangeCommand, Source={StaticResource Shell}}" />
+                                    <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
+                                                  Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
+                                </Border.InputBindings>
+                                    <Grid MouseMove="OnCardScrubMove" Background="Transparent">
+                                        <Border CornerRadius="6" Background="{StaticResource SurfaceBrush}">
+                                            <!-- 絵のないもの: 種類のアイコンと名前 -->
+                                            <StackPanel x:Name="Glyph" VerticalAlignment="Center" Margin="10,0">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" FontSize="28" HorizontalAlignment="Center"
+                                                           Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
+                                                           Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
+                                                <TextBlock Margin="0,8,0,0" FontSize="12" Text="{Binding DisplayName}" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="32"
+                                                           TextTrimming="CharacterEllipsis" Foreground="{StaticResource SubtleTextBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                        <!-- ぼかし（§5.9）: ぼかさない作品・マウスを乗せたときは Effect を外す（下の Triggers） -->
+                                        <Border x:Name="Photo" CornerRadius="6" Visibility="Collapsed" ClipToBounds="True">
+                                            <Border.Background>
+                                                <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
+                                            </Border.Background>
+                                            <Border.Effect>
+                                                <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
+                                            </Border.Effect>
+                                        </Border>
+                                        <Image x:Name="Icon" Source="{Binding Thumbnail}" Width="72" Height="72" Visibility="Collapsed"
+                                               RenderOptions.BitmapScalingMode="HighQuality">
+                                            <Image.Effect>
+                                                <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
+                                            </Image.Effect>
+                                        </Image>
+                                        <!-- 2026-11-22 動画カードのスクラブ: マウスの横位置のコマと、位置を示す細い棒 -->
+                                        <Border CornerRadius="6" ClipToBounds="True" IsHitTestVisible="False"
+                                                Visibility="{Binding HasScrubFrame, Converter={StaticResource BoolToVisibility}}">
+                                            <Border.Background>
+                                                <ImageBrush ImageSource="{Binding ScrubFrame}" Stretch="UniformToFill" />
+                                            </Border.Background>
+                                            <Grid VerticalAlignment="Bottom" Height="3" Margin="10,0,10,6">
+                                                <Rectangle Fill="#66FFFFFF" RadiusX="1.5" RadiusY="1.5" />
+                                                <Rectangle Fill="{StaticResource AccentBrush}" RadiusX="1.5" RadiusY="1.5" RenderTransformOrigin="0,0.5">
+                                                    <Rectangle.RenderTransform>
+                                                        <ScaleTransform ScaleX="{Binding ScrubPosition}" />
+                                                    </Rectangle.RenderTransform>
+                                                </Rectangle>
+                                            </Grid>
+                                        </Border>
+                                        <Border x:Name="Frame" CornerRadius="6" IsHitTestVisible="False" />
+                                        <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Style="{StaticResource ThumbBadge}"
+                                                Visibility="{Binding Data.ShowKindBadges, Source={StaticResource Shell}, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="{Binding KindLabel}" FontSize="11" FontWeight="Medium" Foreground="White" />
+                                        </Border>
+                                        <!-- 状態は右下（小アイコンで種類のラベルと重ならないように）。v1.7.0: 理由はマウスを乗せると出す（受信箱の「要確認」ではカードにも 2 行で出す） -->
+                                        <Border x:Name="StateBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" CornerRadius="9" Padding="7,2"
+                                                Background="{StaticResource WarningBrush}" ToolTip="{Binding ReviewReason}"
+                                                Visibility="{Binding HasState, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="{Binding StateLabel}" FontSize="11" FontWeight="SemiBold" Foreground="Black" />
+                                        </Border>
+                                        <!-- お気に入りは左下に星。2026-11-22: その右に★評価の札と色ラベルの点 -->
+                                        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" Orientation="Horizontal">
+                                            <Border CornerRadius="11" Width="22" Height="22" Margin="0,0,4,0"
+                                                    Background="{StaticResource BadgeBrush}" ToolTip="お気に入り"
+                                                    Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
+                                            </Border>
+                                        </StackPanel>
+                                        <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。
+                                             2026-11-22 ユーザー希望「年齢区分をラベルで出してほしい」: 札は区分の分かる作品すべてに、区分ごとの色で出す
+                                             （設定で出さないにしたら、前と同じくぼかした作品だけ。下の Triggers） -->
+                                        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Orientation="Horizontal">
+                                            <Border x:Name="AgeBadge" CornerRadius="9" Padding="7,2" VerticalAlignment="Center" Visibility="Collapsed"
+                                                    Background="{Binding EffectiveAgeRating, Converter={x:Static views:AgeVisuals.Badge}}" ToolTip="{Binding AgeBadgeToolTip}">
+                                                <TextBlock Text="{Binding AgeShortLabel}" FontSize="11" FontWeight="SemiBold" Foreground="White" />
+                                            </Border>
+                                            <Border x:Name="SelectionMark" Width="22" Height="22" Margin="4,0,0,0" CornerRadius="11" Background="{StaticResource AccentBrush}"
+                                                    BorderBrush="White" BorderThickness="1.5" Visibility="Collapsed">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" FontSize="11" Foreground="White"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                            </Border>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding ReviewReason}" Value="">
+                                    <Setter TargetName="StateBadge" Property="ToolTip" Value="{x:Null}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                    <Setter TargetName="SelectionMark" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsBlurred}" Value="True">
+                                    <Setter TargetName="AgeBadge" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Data.ShowAgeBadges, Source={StaticResource Shell}}" Value="True" />
+                                        <Condition Binding="{Binding HasAgeBadge}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="AgeBadge" Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                                <DataTrigger Binding="{Binding HasThumbnail}" Value="True">
+                                    <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="Photo" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding HasThumbnail}" Value="True" />
+                                        <Condition Binding="{Binding IsIconThumbnail}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="Photo" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="Icon" Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                                <DataTrigger Binding="{Binding IsBlurred}" Value="False">
+                                    <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+                                    <Setter TargetName="Icon" Property="Effect" Value="{x:Null}" />
+                                </DataTrigger>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsMouseOver, ElementName=Card}" Value="True" />
+                                        <Condition Binding="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+                                    <Setter TargetName="Icon" Property="Effect" Value="{x:Null}" />
+                                </MultiDataTrigger>
+                                <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Frame" Property="BorderBrush" Value="#66FFFFFF" />
+                                    <Setter TargetName="Frame" Property="BorderThickness" Value="1" />
+                                </Trigger>
+                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                    <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                    <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
+                                    <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.Resources>
+                    <ItemsControl.Template>
+                        <ControlTemplate TargetType="ItemsControl">
+                            <ScrollViewer Focusable="False" CanContentScroll="True" Padding="32,0,16,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible">
+                                <ItemsPresenter />
+                            </ScrollViewer>
+                        </ControlTemplate>
+                    </ItemsControl.Template>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <views:MasonryPanel Columns="{Binding Data.ColumnCount, Source={StaticResource Shell}}" ColumnWidth="{Binding Data.CardWidth, Source={StaticResource Shell}}"
+                                                Shapes="{Binding Data.ImageShapes, Source={StaticResource Shell}}" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>

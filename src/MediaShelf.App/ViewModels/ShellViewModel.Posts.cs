@@ -20,7 +20,7 @@ public sealed partial class ShellViewModel
     private bool UsesCardRows => IsGridView && !IsPostView;
 
     /// <summary>カード表示を出すか。</summary>
-    public bool ShowCardList => IsGridView && !IsPostView;
+    public bool ShowCardList => IsGridView && !IsMasonry && !IsPostView;
 
     /// <summary>詳細（リスト）表示を出すか。</summary>
     public bool ShowDetailList => IsListView && !IsPostView;
@@ -30,6 +30,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsFanMedia));
         OnPropertyChanged(nameof(IsPostView));
         OnPropertyChanged(nameof(ShowCardList));
+        OnPropertyChanged(nameof(ShowMasonryList));
         OnPropertyChanged(nameof(ShowDetailList));
         RaiseRescanScope();
     }

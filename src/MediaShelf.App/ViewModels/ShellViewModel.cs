@@ -180,6 +180,7 @@ public sealed partial class ShellViewModel : ObservableObject
         GroupBy = view.GroupBy;
         GroupDisplay = view.GroupDisplay;
         IsGridView = view.IsGridView;
+        IsMasonry = view.Masonry;
         BlurEnabled = view.BlurEnabled;
         BlurFrom = view.BlurFrom;
         BlurStrength = view.BlurStrength;
@@ -340,7 +341,12 @@ public sealed partial class ShellViewModel : ObservableObject
     public partial GroupBy GroupBy { get; set; }
 
     /// <summary>設定画面に出す今の表示（日本語）。</summary>
-    public string ViewModeLabel => !IsGridView ? "詳細（リスト）" : CardSize switch
+    public string ViewModeLabel => !IsGridView ? "詳細（リスト）" : IsMasonry ? CardSize switch
+    {
+        CardSize.Large => "段組み（大）",
+        CardSize.Small => "段組み（小）",
+        _ => "段組み（中）",
+    } : CardSize switch
     {
         CardSize.Large => "大アイコン",
         CardSize.Small => "小アイコン",
@@ -417,14 +423,14 @@ public sealed partial class ShellViewModel : ObservableObject
         if (availableWidth <= 0)
             return;
         _availableWidth = availableWidth;
-        var target = MinCardWidthFor(CardSize);
-        var columns = Math.Max(1, (int)((availableWidth + CardGap) / (target + CardGap)));
-        CardWidth = Math.Floor((availableWidth + CardGap) / columns - CardGap);
+        var (target, gap) = IsMasonry ? (MasonryColumnWidthFor(CardSize), MasonryGap) : (MinCardWidthFor(CardSize), CardGap);
+        var columns = Math.Max(1, (int)((availableWidth + gap) / (target + gap)));
+        CardWidth = Math.Floor((availableWidth + gap) / columns - gap);
         ColumnCount = columns;
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsListView), nameof(ViewMode), nameof(ViewModeLabel), nameof(BackgroundViewMode))]
+    [NotifyPropertyChangedFor(nameof(IsListView), nameof(ViewMode), nameof(ViewModeLabel), nameof(BackgroundViewMode), nameof(IsPlainGrid), nameof(IsMasonryShown))]
     public partial bool IsGridView { get; set; }
 
     partial void OnIsGridViewChanged(bool value)
@@ -512,7 +518,8 @@ public sealed partial class ShellViewModel : ObservableObject
             AutoTagsRemoved: _autoTagsRemoved,
             TagCommonLimit: _tagCommonLimit,
             FolderViews: _folderViews.Count > 0 ? new(_folderViews) : null,
-            MediaFormatsVersion: _mediaFormatsVersion));
+            MediaFormatsVersion: _mediaFormatsVersion,
+            Masonry: _commonView.Masonry));
     }
 
     // ---- 並べ替え（§5.3） ----
@@ -1068,6 +1075,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (total > shown)
             rows.Add(new MoreRow(total - shown));
         ReplaceRows(rows);
+        BuildMasonryItems(rows);
         OnPropertyChanged(nameof(HasMoreToShow));
     }
 
@@ -1676,7 +1684,7 @@ public sealed partial class ShellViewModel : ObservableObject
             await _thumbnailGate.WaitAsync();
             try
             {
-                row.SetThumbnail(await Task.Run(() => _thumbnails.LoadFile(loose.SourcePath, loose.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))));
+                ShowThumbnail(row, await Task.Run(() => _thumbnails.LoadFile(loose.SourcePath, loose.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))));
             }
             finally
             {
@@ -1689,7 +1697,7 @@ public sealed partial class ShellViewModel : ObservableObject
         await _thumbnailGate.WaitAsync();
         try
         {
-            row.SetThumbnail(await Task.Run(() => _thumbnails.Load(row.Work, rootPath)));
+            ShowThumbnail(row, await Task.Run(() => _thumbnails.Load(row.Work, rootPath)));
         }
         finally
         {
@@ -1703,7 +1711,7 @@ public sealed partial class ShellViewModel : ObservableObject
         if (_thumbnails is null)
             return;
         foreach (var row in Works)
-            row.SetThumbnail(IsLoose(row.Work) ? _thumbnails.LoadFile(row.Work.SourcePath, row.Work.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            ShowThumbnail(row, IsLoose(row.Work) ? _thumbnails.LoadFile(row.Work.SourcePath, row.Work.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 : RootPathOf(row) is { } rootPath ? _thumbnails.Load(row.Work, rootPath) : null);
     }
 
@@ -1711,12 +1719,16 @@ public sealed partial class ShellViewModel : ObservableObject
     private void Select(GalleryItem? item) => SelectedItem = item;
 
     [RelayCommand]
-    private void ShowGrid() => IsGridView = true;
+    private void ShowGrid()
+    {
+        IsMasonry = false;
+        IsGridView = true;
+    }
 
     [RelayCommand]
     private void ShowList() => IsGridView = false;
 
-    /// <summary>右クリックメニューの「表示」。カードの大きさを選ぶとカード表示に戻す。</summary>
+    /// <summary>右クリックメニューの「表示」。カードの大きさを選ぶとカード表示に戻す（段組みのときは段組みのまま、列の幅を変える）。</summary>
     [RelayCommand]
     private void SetCardSize(CardSize size)
     {
