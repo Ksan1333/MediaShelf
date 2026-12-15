@@ -21,6 +21,9 @@ public sealed record TagEditResult(IReadOnlyList<string> All, IReadOnlyList<stri
 /// <summary>名前の変更ダイアログに出す検証結果と、変更内容の一覧（元 → 新）。</summary>
 public sealed record RenamePreview(string? Error, IReadOnlyList<string> Lines);
 
+/// <summary>終わるまでほかの操作をさせない作業の進み具合。Percent（0〜100）が null なら、どこまで進んだか分からない。</summary>
+public sealed record BlockingProgress(string Text, double? Percent = null);
+
 public interface IDialogService
 {
     string? PickFolder(string title);
@@ -39,6 +42,13 @@ public interface IDialogService
 
     /// <summary>確認する（削除など）。決定なら true。</summary>
     bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText);
+
+    /// <summary>
+    /// 終わるまでほかの操作をさせない作業（2026-12-15 データの掃除）。work は裏のスレッドで動き、中止を頼まれたら自分で止まる。work の例外はそのまま投げる。
+    /// この画面を持たないもの（テストなど）は、裏で動かして終わるのを待つだけ。
+    /// </summary>
+    Task RunBlockingAsync(string heading, string message, Action<IProgress<BlockingProgress>, CancellationToken> work) =>
+        Task.Run(() => work(new Progress<BlockingProgress>(), CancellationToken.None));
 
     /// <summary>知らせるだけの画面（「閉じる」だけ。2026-11-23 状態欄の「くわしく」）。</summary>
     void ShowInfo(string heading, string message, IReadOnlyList<string> details) { }
@@ -133,6 +143,9 @@ public sealed class WpfDialogService : IDialogService
         var dialog = new BulkRenameDialog(heading, sampleName, preview) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Rule : null;
     }
+
+    public Task RunBlockingAsync(string heading, string message, Action<IProgress<BlockingProgress>, CancellationToken> work) =>
+        BlockingWorkWindow.RunAsync(Application.Current?.MainWindow, heading, message, work);
 
     public void ShowInfo(string heading, string message, IReadOnlyList<string> details)
     {

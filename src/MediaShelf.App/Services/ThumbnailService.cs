@@ -115,10 +115,72 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
         }
     }
 
-    private static string CacheKey(WorkSummary work)
+    private static string CacheKey(WorkSummary work) => CacheKey(work.Id, work.ThumbnailPath, work.ThumbnailMode, work.UpdatedAt);
+
+    private static string CacheKey(string id, string? path, ThumbnailMode mode, DateTime updatedAt)
     {
-        var text = $"{work.Id}|{work.ThumbnailPath}|{work.ThumbnailMode}|{work.UpdatedAt.Ticks}|{Width}";
+        var text = $"{id}|{path}|{mode}|{updatedAt.Ticks}|{Width}";
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32];
+    }
+
+    // ---- データの掃除（2026-12-15） ----
+
+    /// <summary>
+    /// 今の作品に使っていないキャッシュ（数と大きさ）。作品が変わる（移す・名前を変える・種類を変えるなど）と名前の違うキャッシュを作るので、前のものが残る。
+    /// フォルダー画面・重複の画面で作った絵（<see cref="LoadFile"/>）は、どのファイルのものか分からないので使っていないほうに入れる（見たときに作り直す）。
+    /// </summary>
+    public (int Count, long Bytes) MeasureUnused(IEnumerable<(string Id, string? Path, ThumbnailMode Mode, DateTime UpdatedAt)> used, CancellationToken cancellationToken = default)
+    {
+        var files = UnusedFiles(used, cancellationToken);
+        return (files.Count, files.Sum(f => f.Length));
+    }
+
+    /// <summary>使っていないキャッシュを消す。消した数と大きさを返す（使用中で消せないものは残す。中止したら、そこまでの分を返す）。</summary>
+    public (int Count, long Bytes) RemoveUnused(IEnumerable<(string Id, string? Path, ThumbnailMode Mode, DateTime UpdatedAt)> used,
+        IProgress<(int Done, int Total)>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var files = UnusedFiles(used, cancellationToken);
+        var (count, bytes) = (0, 0L);
+        for (var i = 0; i < files.Count && !cancellationToken.IsCancellationRequested; i++)
+        {
+            var length = files[i].Length; // 消したあとは読めない
+            try
+            {
+                files[i].Delete();
+                (count, bytes) = (count + 1, bytes + length);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 次の掃除でまた消す
+            }
+            progress?.Report((i + 1, files.Count));
+        }
+        return (count, bytes);
+    }
+
+    /// <summary>キャッシュの名前（32 桁の 16 進）のファイルだけを見る。書きかけのまま残った一時ファイルは、1 時間より古ければ入れる。</summary>
+    private List<FileInfo> UnusedFiles(IEnumerable<(string Id, string? Path, ThumbnailMode Mode, DateTime UpdatedAt)> used, CancellationToken cancellationToken)
+    {
+        var names = used.Select(u => CacheKey(u.Id, u.Path, u.Mode, u.UpdatedAt)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var files = new List<FileInfo>();
+        var folder = new DirectoryInfo(cacheDirectory);
+        if (!folder.Exists)
+            return files;
+        var old = DateTime.UtcNow.AddHours(-1);
+        foreach (var part in folder.EnumerateDirectories().Where(d => d.Name.Length == 2 && d.Name.All(char.IsAsciiHexDigit)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var file in part.EnumerateFiles())
+            {
+                var key = file.Name.Length >= 36 ? file.Name[..32] : "";
+                if (!key.All(char.IsAsciiHexDigit) || key.Length == 0)
+                    continue;
+                if (file.Name[32..].ToLowerInvariant() is ".jpg" or ".png" ? !names.Contains(key)
+                    : file.Extension.Equals(".tmp", StringComparison.OrdinalIgnoreCase) && file.LastWriteTimeUtc < old)
+                    files.Add(file);
+            }
+        }
+        return files;
     }
 
     private static BitmapSource? TryDecodeFile(string path, int? decodeWidth)

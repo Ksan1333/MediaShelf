@@ -599,10 +599,10 @@ public sealed partial class ShellViewModel
         var first = UndoName(Path.GetFileName(Path.TrimEndingDirectorySeparator(moved[0].From)));
         var label = moved.Count == 1 ? $"「{first}」を{ShortDropName(name)}へ移した" : $"{moved.Count:N0} 個の項目を{ShortDropName(name)}へ移した";
         var undone = moved.Count == 1 ? $"「{first}」を元の場所へ戻しました" : $"{moved.Count:N0} 個の項目を元の場所へ戻しました";
+        var ids = moved.Where(m => m.Work is not null).Select(m => m.Work!.Id).ToHashSet();
         PushUndo(new UndoStep(label, undone, async () =>
         {
             var roots = _roots;
-            var ids = moved.Where(m => m.Work is not null).Select(m => m.Work!.Id).ToHashSet();
             var inLibrary = moved.Select(m => LibraryLocationOf(m.To!) is not null || LibraryLocationOf(m.From) is not null).ToList();
             var errors = await Task.Run(() =>
             {
@@ -615,7 +615,7 @@ public sealed partial class ShellViewModel
             if (scan.Count > 0)
                 await ScanDroppedAsync(scan, name);
             return errors.FirstOrDefault(e => e is not null);
-        }));
+        }, Works: ids));
     }
 
     /// <summary>移したもの 1 つを元の場所へ戻す（裏のスレッドで動く）。戻せなければ理由を返す。上書きはしない。</summary>

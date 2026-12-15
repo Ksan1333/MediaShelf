@@ -17,8 +17,9 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 取り消せる 1 つの操作。Label は「「名前」をごみ箱へ移した」の形、Undone は戻したときの知らせ。
     /// Undo は戻して、戻せなかったものの理由を返す（null はすべて戻せた）。Forget は取り消せなくなったときの片付け。
+    /// Works は、戻すまで記録を「見つからない」にしてある作品（データの掃除で消さないように。2026-12-15）。
     /// </summary>
-    private sealed record UndoStep(string Label, string Undone, Func<Task<string?>> Undo, Action? Forget = null);
+    private sealed record UndoStep(string Label, string Undone, Func<Task<string?>> Undo, Action? Forget = null, IReadOnlyCollection<string>? Works = null);
 
     /// <summary>覚えている操作（古い順。最後が次に戻すもの）。</summary>
     private readonly List<UndoStep> _undoSteps = [];
@@ -146,7 +147,7 @@ public sealed partial class ShellViewModel
                 await MergeWorksAsync(ids);
             await AfterFilesReturnedAsync(viewerBefore);
             return errors.FirstOrDefault(e => e is not null);
-        }, ids.Count == 0 ? null : () => _library.ForgetRecycled(ids)));
+        }, ids.Count == 0 ? null : () => _library.ForgetRecycled(ids), ids));
     }
 
     /// <summary>

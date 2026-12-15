@@ -126,10 +126,10 @@ public sealed partial class ShellViewModel
         folderName = UndoName(folderName);
         var label = moved.Count == 1 ? $"「{first}」を「{folderName}」へ移した" : $"{moved.Count:N0} 個の項目を「{folderName}」へ移した";
         var undone = moved.Count == 1 ? $"「{first}」を元の場所へ戻しました" : $"{moved.Count:N0} 個の項目を元の場所へ戻しました";
+        var ids = moved.Where(m => m.Work is not null).Select(m => m.Work!.Id).ToHashSet();
         PushUndo(new UndoStep(label, undone, async () =>
         {
             var roots = _roots;
-            var ids = moved.Where(m => m.Work is not null).Select(m => m.Work!.Id).ToHashSet();
             var errors = await Task.Run(() =>
             {
                 var current = ids.Count == 0 ? new Dictionary<string, WorkSummary>() : _library.ListWorks(ids).ToDictionary(w => w.Id);
@@ -139,7 +139,7 @@ public sealed partial class ShellViewModel
                 await MergeWorksAsync(ids);
             await AfterFilesReturnedAsync();
             return errors.FirstOrDefault(e => e is not null);
-        }));
+        }, Works: ids));
     }
 
     /// <summary>移したファイルを元の場所へ戻す（裏のスレッドで動く）。失敗したら理由を返す。</summary>

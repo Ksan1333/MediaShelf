@@ -26,6 +26,13 @@ public static class SnapshotScenario
             SnapshotRenderer.RenderToPng(upgrade, upgradeWidth, upgradeHeight, options.Scale, options.OutputPath);
             return;
         }
+        // 2026-12-15: データの掃除の途中の窓（ライブラリは要らない）
+        if (options.Dialog == "data-cleanup-progress")
+        {
+            var progress = SnapshotDialogs.Render(ShellViewModel.CleanupWindowSample(), out var progressWidth, out var progressHeight);
+            SnapshotRenderer.RenderToPng(progress, progressWidth, progressHeight, options.Scale, options.OutputPath);
+            return;
+        }
         var temp = Path.Combine(Path.GetTempPath(), "MediaShelf.Snapshot", Guid.NewGuid().ToString("N"));
         try
         {
@@ -314,7 +321,7 @@ public static class SnapshotScenario
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
                 "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
-                "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" => new SnapshotDialogs(null),
+                "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
                 "duplicates-recycle" => new SnapshotDialogs(null), // 2026-11-20 重複画面の段階①: ごみ箱へ移す確認（フォルダーごとの件数と作品への影響）
                 "mirror-excludes-error" => new SnapshotDialogs(@"D:\写し\*.tmp"), // ドライブ名から書いた型（相対パスで書くよう案内する）
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
@@ -562,6 +569,8 @@ public static class SnapshotScenario
             shell.LoadAllThumbnails();
             if (options.Demo)
                 shell.StatusText = "デモ: 架空のライブラリを表示しています";
+            if (options.Dialog?.StartsWith("data-cleanup", StringComparison.Ordinal) == true)
+                shell.SeedCleanup(done: options.Dialog == "data-cleanup-done", records: options.Dialog != "data-cleanup"); // 2026-12-15: データの掃除（--page 設定 --settings-tab データ）
             if (options.Dialog == "backup-progress")
                 shell.ShowBackupProgressSample(); // v1.3.0: 完全バックアップの途中の見本（ファイルは写さない）
             if (options.Dialog is "undo" or "undo-menu")
@@ -1200,6 +1209,7 @@ public static class SnapshotScenario
             "mirror-excludes" or "mirror-excludes-error" => shell.EditMirrorExcludesCommand.ExecuteAsync(shell.Mirrors.FirstOrDefault()),
             "duplicates-recycle" => shell.RecycleDuplicatesCommand.ExecuteAsync(null), // --page 重複 で自動で選んだファイル（2026-11-20 段階②から）
             "bulk-rename" => SelectAllAndBulkRename(shell),
+            "data-cleanup-confirm" => shell.RunCleanupCommand.ExecuteAsync(null),
             _ => shell.RenameCommand.ExecuteAsync(row),
         };
         // 削除は計画を裏で作ってから確認画面を出すので、終わるまでこのスレッドのメッセージを回す

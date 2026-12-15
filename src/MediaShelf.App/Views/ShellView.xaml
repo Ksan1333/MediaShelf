@@ -3834,6 +3834,78 @@
                     </StackPanel>
                     </Border>
 
+                    <!-- ===== データ（2026-12-15。場所は「その他」から移した） ===== -->
+                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF19191B" BorderBrush="#FF38383C">
+                    <StackPanel x:Name="SettingsSectionData">
+                    <TextBlock Text="データ" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF9BD88A" />
+                    <TextBlock Text="データの場所" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="データベース・設定・サムネイル・操作の記録を置いています（作品のファイルは、登録したフォルダーのままです）。" />
+                    <Border Style="{StaticResource SettingsCard}">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="データのフォルダーを開く" Margin="16,0,0,0" Command="{Binding OpenDataDirectoryCommand}" />
+                            <TextBlock Text="{Binding DataDirectory}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                    <TextBlock Text="データの掃除" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="要らなくなったデータを調べて、選んだものだけを消します。作品のファイルには触りません。自動では消しません。" />
+                    <Border Style="{StaticResource SettingsCard}">
+                        <StackPanel>
+                            <StackPanel Visibility="{Binding HasCleanup, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel.Resources>
+                                    <Style x:Key="CleanupAmount" TargetType="TextBlock">
+                                        <Setter Property="DockPanel.Dock" Value="Right" />
+                                        <Setter Property="Margin" Value="16,0,0,0" />
+                                        <Setter Property="VerticalAlignment" Value="Center" />
+                                    </Style>
+                                    <Style x:Key="CleanupAbout" TargetType="TextBlock" BasedOn="{StaticResource SettingsNote}">
+                                        <Setter Property="Margin" Value="24,2,0,16" />
+                                    </Style>
+                                </StackPanel.Resources>
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource CleanupAmount}" Text="{Binding CleanupThumbnailText}" />
+                                    <CheckBox Content="使っていないサムネイル" IsChecked="{Binding CleanThumbnails}" IsEnabled="{Binding HasUnusedThumbnails}" />
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource CleanupAbout}" Text="移したり名前を変えたりした作品の、前の絵です。" />
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource CleanupAmount}" Text="{Binding CleanupRecordText}" />
+                                    <CheckBox Content="見つからない作品の記録" IsChecked="{Binding CleanRecords}" IsEnabled="{Binding HasMissingRecords}" />
+                                </DockPanel>
+                                <StackPanel Margin="24,2,0,16">
+                                    <TextBlock Style="{StaticResource SettingsNote}" Margin="0"
+                                               Text="フォルダーを移したり消したりしたあとに残った記録で、一覧には出ていません。消すと、同じファイルを元の場所に戻しても、前の AI のタグなどは付きません。" />
+                                    <CheckBox Margin="0,8,0,0" Content="{Binding CleanupMarkedText}" IsChecked="{Binding CleanMarkedRecords}" IsEnabled="{Binding CanChooseMarkedRecords}" />
+                                </StackPanel>
+                                <DockPanel>
+                                    <TextBlock Style="{StaticResource CleanupAmount}" Text="{Binding CleanupDatabaseText}" />
+                                    <CheckBox Content="データベースの使っていない場所" IsChecked="{Binding CleanDatabase}" IsEnabled="{Binding CanChooseCleanDatabase}" />
+                                </DockPanel>
+                                <TextBlock Style="{StaticResource CleanupAbout}" Text="データベースを詰めて、ディスクに戻します。記録を消すときは、いつも詰めます。" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="選んだものを消す…" Margin="16,0,0,0" Command="{Binding RunCleanupCommand}" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding CleanupTotalText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <Button HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Content="もう一度調べる" Command="{Binding MeasureCleanupCommand}" />
+                                </DockPanel>
+                            </StackPanel>
+                            <Button HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Content="調べる" Command="{Binding MeasureCleanupCommand}"
+                                    Visibility="{Binding HasNoCleanup, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Margin="0,8,0,0" Text="調べています…（数十秒かかることがあります）" Foreground="{StaticResource SubtleTextBrush}"
+                                       Visibility="{Binding MeasureCleanupCommand.IsRunning, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Margin="0,8,0,0" Text="{Binding CleanupNote}" TextWrapping="Wrap">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding CleanupNote}" Value="">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                    </StackPanel>
+                    </Border>
+
                     <!-- ===== その他 ===== -->
                     <Border Style="{StaticResource SettingsSectionBox}" Background="#FF19191B" BorderBrush="#FF38383C">
                     <StackPanel x:Name="SettingsSectionOther">
@@ -3862,16 +3934,9 @@
                                     ToolTip="ツール › スマホから見る のページを開きます" />
                         </StackPanel>
                     </Border>
-                    <TextBlock Text="データとバージョン" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="DB・設定・サムネイル・操作の記録の場所です（元のファイルは変えません）。" />
+                    <TextBlock Text="バージョン" Style="{StaticResource SettingsHeading}" />
                     <Border Style="{StaticResource SettingsCard}">
-                        <StackPanel>
-                            <TextBlock Margin="0,8,0,0" Text="{Binding DataDirectory}" TextWrapping="Wrap" />
-                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                                <Button Style="{StaticResource GhostButton}" Content="データのフォルダーを開く" Command="{Binding OpenDataDirectoryCommand}" />
-                                <TextBlock Margin="16,0,0,0" VerticalAlignment="Center" Text="{Binding VersionText}" Foreground="{StaticResource SubtleTextBrush}" />
-                            </StackPanel>
-                        </StackPanel>
+                        <TextBlock Text="{Binding VersionText, StringFormat=MediaShelf {0}}" />
                     </Border>
                     </StackPanel>
                     </Border>

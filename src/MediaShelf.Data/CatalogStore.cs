@@ -7,7 +7,7 @@ using Microsoft.Data.Sqlite;
 namespace MediaShelf.Data;
 
 /// <summary>カタログの読み書き。呼び出しごとに接続を開くので、どのスレッドからでも使える（UI スレッドからは呼ばない）。</summary>
-public sealed class CatalogStore(CatalogDatabase database)
+public sealed partial class CatalogStore(CatalogDatabase database)
 {
     public const string TitleField = "title";
     public const string KindField = "kind";
