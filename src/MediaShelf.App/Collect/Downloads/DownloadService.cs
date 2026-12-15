@@ -385,15 +385,18 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// 保存先の空きが 2 GB を下回っていれば（diskFull なら空きに関係なく）、作品を待機中に戻し、その提供元を一時停止して知らせる。
     /// 途中まで保存したファイルは残す（YouTube は再開したときに続きから使う）。止めたら true。
     /// </summary>
-    bool StopIfOutOfSpace(DownloadJob job, bool diskFull)
+    async Task<bool> StopIfOutOfSpaceAsync(DownloadJob job, bool diskFull)
     {
         var folder = TargetFolder(job);
         if (folder is null) return false;
-        var free = FreeSpace.Of(folder);
+        var free = await DiskAsync(() => FreeSpace.Of(folder));
         if (!diskFull && !DiskSpace.IsLow(free)) return false;
         PauseSite(job, DiskSpace.StopMessage(folder, free));
         return true;
     }
+
+    /// <summary>容量不足で書けなかったか（保存先が決まっていて、<see cref="StopIfOutOfSpaceAsync"/> で一時停止できるとき）。</summary>
+    bool IsOutOfSpace(DownloadJob job, IOException ex) => DiskSpace.IsDiskFullMessage(ex.Message) && TargetFolder(job) is not null;
 
     /// <summary>
     /// 作品を待機中に戻し（途中のファイルは残す）、その提供元を一時停止して知らせる。
@@ -424,11 +427,20 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
     async Task RunAsync(DownloadJob job)
     {
-        if (StopIfOutOfSpace(job, diskFull: false)) return;
+        // 先に「準備中」にする（空きを調べて待っている間に、待機中の作品としてもう一度始まらないように）
         job.State = DownloadState.Preparing;
-        job.Detail = "作品ページを開いています…";
+        job.Detail = "保存先を確かめています…";
         job.Error = null;
         Raise(job.Source, job.Id);
+        if (await StopIfOutOfSpaceAsync(job, diskFull: false)) return;
+        if (job.Cancellation.IsCancellationRequested)
+        {
+            // 待っている間にキャンセル・一時停止した
+            job.State = DownloadState.Canceled;
+            Raise(job.Source, job.Id);
+            return;
+        }
+        job.Detail = "作品ページを開いています…";
         if (job.Source == Sources.YouTube)
         {
             await RunYtDlpAsync(job);
@@ -640,14 +652,14 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
             // 登録した作者なら「保存先\作者名」、ほかは「保存先\@tmp\投稿者名」。投稿者名が分からなければ「保存先\@tmp\投稿者ID」
             var folder = CreatorFolders.FolderOf(store, Sources.Pawchive, job.Id, creator) ?? Path.Combine(baseFolder, Pawchive.CreatorFolder(creator, job.Id));
-            Directory.CreateDirectory(folder);
+            await CreateFolderAsync(folder);
             job.State = DownloadState.Downloading;
             Raise(job.Source, job.Id);
 
             // 同じ名前のファイル（同じタイトルの別の投稿）があれば「元 (2)_1.jpg」のように番号を付ける。再試行なら前回の名前の続き
             var baseName = Pawchive.BaseName(post.Date, post.Title == job.Id ? null : post.Title, job.Id);
             string Named(PawchiveFile f, string b) => f.FileName.StartsWith(baseName, StringComparison.Ordinal) ? b + f.FileName[baseName.Length..] : f.FileName;
-            var fileBase = PickBase(job, folder, baseName, b => post.Files.Select(f => Named(f, b)));
+            var fileBase = await PickBaseAsync(job, folder, baseName, b => post.Files.Select(f => Named(f, b)));
 
             int saved = 0, existed = 0, missing = 0;
             string? first = null;
@@ -656,7 +668,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             {
                 var f = post.Files[i] with { FileName = Named(post.Files[i], fileBase) };
                 var target = Path.Combine(folder, f.FileName);
-                if (File.Exists(target)) { existed++; first ??= target; continue; }
+                if (await FileExistsAsync(target)) { existed++; first ??= target; continue; }
                 job.Detail = $"{i + 1}/{post.Files.Count}：{f.FileName}";
                 job.Progress = i * 100.0 / post.Files.Count;
                 RaiseProgress(job);
@@ -673,13 +685,13 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 {
                     // 2026-11-12: 投稿の情報は取れるのに、元のファイルだけどの配信元でも 404 になることがある（サイトにはサムネイルだけ出る）。
                     // 2026-11-13 ユーザー了承: 投稿の途中で止めず、ないファイルは飛ばして取れるものはすべて保存する
-                    TryDelete(part);
+                    await DeletePartialAsync(part);
                     partial = null;
                     missing++;
                     lastMissing = ex;
                     continue;
                 }
-                File.Move(partial, target);
+                await MoveFileAsync(part, target);
                 partial = null;
                 first ??= target;
                 saved++;
@@ -704,9 +716,9 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             job.State = DownloadState.Canceled;
         }
-        catch (IOException ex) when (DiskSpace.IsDiskFullMessage(ex.Message) && StopIfOutOfSpace(job, diskFull: true))
+        catch (IOException ex) when (IsOutOfSpace(job, ex))
         {
-            // 容量不足：待機中に戻してこのサイトを一時停止した
+            await StopIfOutOfSpaceAsync(job, diskFull: true); // 容量不足：待機中に戻してこのサイトを一時停止する
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
         {
@@ -725,7 +737,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         finally
         {
-            if (partial != null) try { File.Delete(partial); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            await DeletePartialAsync(partial);
         }
     }
 
@@ -848,11 +860,10 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 ? Path.Combine(dlsiteFolder, fb.Base) : null;
             if (folder is null)
             {
-                var b = PickWorkFolder(job, dlsiteFolder, CreatorFolders.DlsiteWorkName(work));
-                job.FileBase = (dlsiteFolder, b);
+                var b = await PickWorkFolderAsync(job, dlsiteFolder, CreatorFolders.DlsiteWorkName(work));
                 folder = Path.Combine(dlsiteFolder, b);
             }
-            Directory.CreateDirectory(folder);
+            await CreateFolderAsync(folder);
             workFolder = folder;
 
             using var client = await CreateDlsiteClientAsync();
@@ -865,12 +876,16 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 var url = Dlsite.DownloadUrl(work.SiteId, work.Id, work.SplitCount > 0 ? i + 1 : null);
                 job.Detail = parts > 1 ? $"{i + 1}/{parts} をダウンロードしています…" : "ダウンロードしています…";
                 RaiseProgress(job);
-                partial = Path.Combine(folder, $".{work.Id}-{i + 1}.part");
-                var fileName = await DownloadDlsiteFileAsync(job, client, url, partial, i, parts, work, asked, ct);
-                var target = FileNames.Unique(Path.Combine(folder, fileName));
-                File.Move(partial, target);
+                var part = Path.Combine(folder, $".{work.Id}-{i + 1}.part");
+                partial = part;
+                var fileName = await DownloadDlsiteFileAsync(job, client, url, part, i, parts, work, asked, ct);
+                saved.Add(await DiskAsync(() =>
+                {
+                    var target = FileNames.Unique(Path.Combine(folder, fileName));
+                    File.Move(part, target);
+                    return target;
+                }));
                 partial = null;
-                saved.Add(target);
             }
 
             // zip は展開して消す（分割されたファイル・zip でないファイルはそのまま）
@@ -882,8 +897,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 job.Progress = -1;
                 RaiseProgress(job);
                 var zip = saved[0];
-                await Task.Run(() => ExtractDlsiteZip(zip, folder, ct), ct);
-                File.Delete(zip);
+                await DiskAsync(() =>
+                {
+                    ExtractDlsiteZip(zip, folder, ct);
+                    File.Delete(zip);
+                });
             }
             else if (saved.Count > 1) notes.Add($"分割されたファイル（{saved.Count}個）は展開していません");
 
@@ -900,9 +918,9 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             job.State = DownloadState.Canceled;
         }
-        catch (IOException ex) when (DiskSpace.IsDiskFullMessage(ex.Message) && StopIfOutOfSpace(job, diskFull: true))
+        catch (IOException ex) when (IsOutOfSpace(job, ex))
         {
-            // 容量不足：待機中に戻してこのサイトを一時停止した
+            await StopIfOutOfSpaceAsync(job, diskFull: true); // 容量不足：待機中に戻してこのサイトを一時停止する
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
         {
@@ -926,8 +944,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         finally
         {
-            if (partial != null) try { File.Delete(partial); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            RemoveEmptyWorkFolder(job, workFolder);
+            await DeletePartialAsync(partial);
+            await RemoveEmptyWorkFolderAsync(job, workFolder);
         }
     }
 
@@ -1052,11 +1070,10 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 ? Path.Combine(creatorFolder, fb.Base) : null;
             if (folder is null)
             {
-                var b = PickWorkFolder(job, creatorFolder, Dlsite.FolderName(work.AsDlsite()));
-                job.FileBase = (creatorFolder, b);
+                var b = await PickWorkFolderAsync(job, creatorFolder, Dlsite.FolderName(work.AsDlsite()));
                 folder = Path.Combine(creatorFolder, b);
             }
-            Directory.CreateDirectory(folder);
+            await CreateFolderAsync(folder);
             workFolder = folder;
             var root = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
 
@@ -1072,27 +1089,36 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // フォルダの外には書かない
                 job.Detail = $"{i + 1}/{files.Count} をダウンロードしています…（{Path.GetFileName(target)}）";
                 RaiseProgress(job);
-                if (File.Exists(target) && (file.Size == 0 || new FileInfo(target).Length == file.Size))
+                var saved = await DiskAsync(() =>
+                {
+                    if (File.Exists(target) && (file.Size == 0 || new FileInfo(target).Length == file.Size)) return true;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    return false;
+                });
+                if (saved)
                 {
                     done += file.Size; // 前回までに取り終えたファイル
                     continue;
                 }
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                partial = target + ".part";
+                var part = target + ".part";
+                partial = part;
                 var before = done;
                 var index = i;
-                await DownloadAsmrOneFileAsync(file.Url, partial, received =>
+                await DownloadAsmrOneFileAsync(file.Url, part, received =>
                 {
                     job.Progress = total > 0 ? Math.Round(Math.Min(1, (before + received) / (double)total) * 100, 1)
                         : Math.Round(index * 100.0 / files.Count, 1);
                     RaiseProgress(job);
                 }, ct);
-                File.Move(partial, target, overwrite: true);
+                await MoveFileAsync(part, target, overwrite: true);
                 partial = null;
                 done += file.Size;
             }
 
-            folder = TidyAsmrOneFolder(job, creatorFolder, Dlsite.FolderName(work.AsDlsite()), folder, files);
+            var name = Dlsite.FolderName(work.AsDlsite());
+            var untidy = folder;
+            folder = await DiskAsync(() => TidyAsmrOneFolder(job.Id, creatorFolder, name, untidy, files));
+            if (folder != untidy) job.FileBase = (creatorFolder, name);
             if (work.ThumbnailUrl is { } thumbUrl)
                 await PlaceAsmrOneThumbnailAsync(folder, thumbUrl, ct);
 
@@ -1110,9 +1136,9 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             job.State = DownloadState.Canceled;
         }
-        catch (IOException ex) when (DiskSpace.IsDiskFullMessage(ex.Message) && StopIfOutOfSpace(job, diskFull: true))
+        catch (IOException ex) when (IsOutOfSpace(job, ex))
         {
-            // 容量不足：待機中に戻してこのサイトを一時停止した
+            await StopIfOutOfSpaceAsync(job, diskFull: true); // 容量不足：待機中に戻してこのサイトを一時停止する
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
         {
@@ -1125,8 +1151,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         finally
         {
-            if (partial != null) try { File.Delete(partial); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            RemoveEmptyWorkFolder(job, workFolder);
+            await DeletePartialAsync(partial);
+            await RemoveEmptyWorkFolderAsync(job, workFolder);
         }
     }
 
@@ -1186,30 +1212,28 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// （「作品名」「作品名 (1)」…。中身がこの作品のファイルだけのもの）をごみ箱へ移し、今回のフォルダの「 (2)」などを外す。整えたあとのフォルダを返す。
     /// ごみ箱へ移せない・名前を変えられないときは、そのままにして記録だけ残す（保存は失敗にしない）。
     /// </summary>
-    string TidyAsmrOneFolder(DownloadJob job, string creatorFolder, string name, string folder, IReadOnlyList<AsmrOneFile> files)
+    string TidyAsmrOneFolder(string id, string creatorFolder, string name, string folder, IReadOnlyList<AsmrOneFile> files)
     {
-        Services.UiActivity.Mark("Download.TidyAsmrOneFolder"); // 前のフォルダーをごみ箱へ移す（秒単位になることがある）
         try
         {
             var duplicates = AsmrOneFolders.Duplicates(creatorFolder, name, folder, files.Select(f => f.Path));
             if (duplicates.Count > 0)
             {
                 if (new MediaShelf.Platform.WindowsRecycleBin().MoveToRecycleBin(duplicates) is { } error)
-                    Log($"ASMR Online {job.Id}：前のフォルダをごみ箱へ移せませんでした（{error}）");
+                    Log($"ASMR Online {id}：前のフォルダをごみ箱へ移せませんでした（{error}）");
                 else
-                    Log($"ASMR Online {job.Id}：前のフォルダ {string.Join("、", duplicates.Select(Path.GetFileName))} をごみ箱へ移しました");
+                    Log($"ASMR Online {id}：前のフォルダ {string.Join("、", duplicates.Select(Path.GetFileName))} をごみ箱へ移しました");
             }
             var target = Path.Combine(creatorFolder, name);
             if (!string.Equals(Path.GetFileName(folder), name, StringComparison.OrdinalIgnoreCase) && !Directory.Exists(target) && !File.Exists(target))
             {
                 Directory.Move(folder, target);
-                job.FileBase = (creatorFolder, name);
                 return target;
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Log($"ASMR Online {job.Id}：フォルダを整えられませんでした（{ex.Message}）");
+            Log($"ASMR Online {id}：フォルダを整えられませんでした（{ex.Message}）");
         }
         return folder;
     }
@@ -1220,11 +1244,12 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         string? partial = null;
         try
         {
-            if (!AsmrOneFolders.HasNoImage(folder)) return;
+            if (!await DiskAsync(() => AsmrOneFolders.HasNoImage(folder))) return;
             var path = AsmrOneFolders.ThumbnailPath(folder, url);
-            partial = path + ".part";
-            await DownloadAsmrOneFileAsync(url, partial, _ => { }, ct);
-            File.Move(partial, path, overwrite: true);
+            var part = path + ".part";
+            partial = part;
+            await DownloadAsmrOneFileAsync(url, part, _ => { }, ct);
+            await MoveFileAsync(part, path, overwrite: true);
             partial = null;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or IOException or UnauthorizedAccessException or TaskCanceledException)
@@ -1233,7 +1258,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         finally
         {
-            if (partial != null) try { File.Delete(partial); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            await DeletePartialAsync(partial);
         }
     }
 
@@ -1295,7 +1320,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 while (true)
                 {
                     await Task.Delay(wait * attempt, ct);
-                    have = File.Exists(path) ? new FileInfo(path).Length : 0;
+                    have = await DiskAsync(() => File.Exists(path) ? new FileInfo(path).Length : 0);
                     if (!ReferenceEquals(response, first)) response.Dispose();
                     response = first;
                     try
@@ -1399,24 +1424,26 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
             // 登録した作者なら「保存先\作者名」、ほかは「保存先\@tmp\pixiv の作者名」
             var folder = CreatorFolders.FolderOf(store, Sources.Pixiv, job.Id, illust.UserName) ?? Path.Combine(baseFolder, Pixiv.CreatorFolder(illust));
-            Directory.CreateDirectory(folder);
+            await CreateFolderAsync(folder);
             job.State = DownloadState.Downloading;
             Raise(job.Source, job.Id);
 
-            var fileBase = PickBase(job, folder, Pixiv.BaseName(illust, job.Id), b => ugoira != null
-                ? [Pixiv.FileName(illust, b, 0, 1, ugoira.ZipUrl)] : urls.Select((u, i) => Pixiv.FileName(illust, b, i, urls.Count, u)));
+            var pages = urls; // 名前を選ぶのは裏で行うので、あとで入れ替える urls を直接渡さない
+            var fileBase = await PickBaseAsync(job, folder, Pixiv.BaseName(illust, job.Id), b => ugoira != null
+                ? [Pixiv.FileName(illust, b, 0, 1, ugoira.ZipUrl)] : pages.Select((u, i) => Pixiv.FileName(illust, b, i, pages.Count, u)));
             int existed = 0;
             string? first = null;
             if (ugoira != null)
             {
                 var target = Path.Combine(folder, Pixiv.FileName(illust, fileBase, 0, 1, ugoira.ZipUrl));
                 first = target;
-                if (File.Exists(target)) existed = 1;
+                if (await FileExistsAsync(target)) existed = 1;
                 else
                 {
-                    partial = target + ".part";
-                    await SaveUgoiraGifAsync(job, ugoira, ffmpeg!, partial, ct);
-                    File.Move(partial, target);
+                    var part = target + ".part";
+                    partial = part;
+                    await SaveUgoiraGifAsync(job, ugoira, ffmpeg!, part, ct);
+                    await MoveFileAsync(part, target);
                     partial = null;
                 }
                 urls = [];
@@ -1425,13 +1452,14 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             {
                 var target = Path.Combine(folder, Pixiv.FileName(illust, fileBase, i, urls.Count, urls[i]));
                 first ??= target;
-                if (File.Exists(target)) { existed++; continue; }
+                if (await FileExistsAsync(target)) { existed++; continue; }
                 job.Detail = urls.Count > 1 ? $"{i + 1}/{urls.Count}：{Path.GetFileName(target)}" : null;
                 job.Progress = i * 100.0 / urls.Count;
                 RaiseProgress(job);
-                partial = target + ".part";
-                await DownloadFileAsync(job, urls[i], Pixiv.Referer, partial, i, urls.Count, ct);
-                File.Move(partial, target);
+                var part = target + ".part";
+                partial = part;
+                await DownloadFileAsync(job, urls[i], Pixiv.Referer, part, i, urls.Count, ct);
+                await MoveFileAsync(part, target);
                 partial = null;
             }
 
@@ -1452,9 +1480,9 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             job.State = DownloadState.Canceled;
         }
-        catch (IOException ex) when (DiskSpace.IsDiskFullMessage(ex.Message) && StopIfOutOfSpace(job, diskFull: true))
+        catch (IOException ex) when (IsOutOfSpace(job, ex))
         {
-            // 容量不足：待機中に戻してこのサイトを一時停止した
+            await StopIfOutOfSpaceAsync(job, diskFull: true); // 容量不足：待機中に戻してこのサイトを一時停止する
         }
         catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
         {
@@ -1484,7 +1512,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         finally
         {
             controller?.Close();
-            if (partial != null) try { File.Delete(partial); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            await DeletePartialAsync(partial);
         }
     }
 
@@ -1497,14 +1525,21 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         var work = Path.Combine(dataFolder, "tmp", "ugoira-" + job.Id);
         try
         {
-            if (Directory.Exists(work)) Directory.Delete(work, recursive: true);
-            Directory.CreateDirectory(work);
+            await DiskAsync(() =>
+            {
+                if (Directory.Exists(work)) Directory.Delete(work, recursive: true);
+                Directory.CreateDirectory(work);
+            });
             var zip = Path.Combine(work, "frames.zip");
             job.Detail = $"コマ画像を取得しています（{ugoira.Frames.Count}コマ）…";
             await DownloadFileAsync(job, ugoira.ZipUrl, Pixiv.Referer, zip, 0, 1, ct);
             var frames = Path.Combine(work, "frames");
-            await Task.Run(() => System.IO.Compression.ZipFile.ExtractToDirectory(zip, frames), ct);
-            var missing = ugoira.Frames.FirstOrDefault(f => !File.Exists(Path.Combine(frames, f.File)));
+            var missing = await DiskAsync(() =>
+            {
+                System.IO.Compression.ZipFile.ExtractToDirectory(zip, frames);
+                return ugoira.Frames.FirstOrDefault(f => !File.Exists(Path.Combine(frames, f.File)));
+            });
+            ct.ThrowIfCancellationRequested();
             if (missing != null) throw new InvalidOperationException($"うごイラのコマ画像（{missing.File}）が zip の中にありませんでした。");
             var list = Path.Combine(frames, "frames.ffconcat");
             await File.WriteAllTextAsync(list, Pixiv.ConcatList(ugoira.Frames), ct);
@@ -1515,7 +1550,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             var palette = Path.Combine(work, "palette.png");
             await RunFfmpegAsync(job, ffmpeg, Pixiv.PaletteArguments(list, palette), ct);
             await RunFfmpegAsync(job, ffmpeg, Pixiv.GifArguments(list, palette, output), ct);
-            if (!File.Exists(output) || new FileInfo(output).Length == 0) throw new InvalidOperationException("GIF を作れませんでした。");
+            if (!await DiskAsync(() => File.Exists(output) && new FileInfo(output).Length > 0)) throw new InvalidOperationException("GIF を作れませんでした。");
         }
         catch (InvalidDataException)
         {
@@ -1523,8 +1558,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         finally
         {
-            try { if (Directory.Exists(work)) Directory.Delete(work, recursive: true); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            await DiskAsync(() =>
+            {
+                try { if (Directory.Exists(work)) Directory.Delete(work, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            });
         }
     }
 
@@ -1628,12 +1666,12 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             // 作業フォルダに保存し、できあがってから、同じ名前の前のファイルをごみ箱へ移して置き換える（途中で失敗しても前のファイルは残る）
             var staged = numbered || job.Redownload;
             var target = staged ? YtDlpDownload.StagingFolder(folder, job.Id) : folder;
-            Directory.CreateDirectory(target);
-            if (staged)
+            await DiskAsync(() =>
             {
-                var root = new DirectoryInfo(Path.GetDirectoryName(target)!);
-                root.Attributes |= FileAttributes.Hidden;
-            }
+                Directory.CreateDirectory(target);
+                if (staged) new DirectoryInfo(Path.GetDirectoryName(target)!).Attributes |= FileAttributes.Hidden;
+            });
+            ct.ThrowIfCancellationRequested();
             job.Detail = "yt-dlp で準備しています…";
 
             // 年齢制限などのための cookie。cookies.txt は yt-dlp が終了時に書き換えるので、写しを渡して終わったら消す
@@ -1642,10 +1680,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             if (cookieMode == "file")
             {
                 var original = store.GetSetting(SettingKeys.YouTubeCookiesFile);
-                if (original is null || !File.Exists(original))
+                if (original is null || !await FileExistsAsync(original))
                     throw new InvalidOperationException("cookies.txt が見つかりません。「設定」の「YouTube のログイン（cookie）」で指定し直してください。");
-                cookieCopy = Path.Combine(dataFolder, $"cookies-{job.Id}.txt");
-                File.Copy(original, cookieCopy, overwrite: true);
+                var copy = Path.Combine(dataFolder, $"cookies-{job.Id}.txt");
+                cookieCopy = copy;
+                await DiskAsync(() => File.Copy(original, copy, overwrite: true));
             }
             else if (cookieMode == YtDlpDownload.AppBrowserCookies)
             {
@@ -1668,7 +1707,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             if (exitCode != 0)
             {
                 // 容量不足（エラー文で分かったとき、または失敗した時点で空きが 2 GB を下回っているとき）は、失敗にせず一時停止する
-                if (StopIfOutOfSpace(job, DiskSpace.IsDiskFullMessage(error))) return;
+                if (await StopIfOutOfSpaceAsync(job, DiskSpace.IsDiskFullMessage(error))) return;
                 if (error.Length == 0) throw new InvalidOperationException($"yt-dlp がエラーで終了しました（{exitCode}）。");
                 var failure = YtDlpErrors.Classify(error, usedCookies);
                 // YouTube から制限されている間は、続けても全部失敗して制限が長引くだけなので、YouTube の保存を一時停止する
@@ -1687,7 +1726,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 job.Detail = null;
                 job.CompletedAt = DateTimeOffset.Now;
                 job.State = DownloadState.Unavailable;
-                if (staged) DeleteStaging(folder, job.Id);
+                if (staged) await DiskAsync(() => DeleteStaging(folder, job.Id));
                 return;
             }
 
@@ -1695,22 +1734,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             if (files.Count == 0) detail = "保存の記録があるため、ダウンロードしませんでした";
             else if (staged)
             {
-                Services.UiActivity.Mark("Download.YtDlpPlaceFiles"); // 保存先へ移す（再ダウンロードは前のファイルをごみ箱へ）
-                for (var i = 0; i < files.Count; i++)
-                {
-                    var same = Path.Combine(folder, Path.GetFileName(files[i]));
-                    if (job.Redownload && File.Exists(same))
-                    {
-                        if (new MediaShelf.Platform.WindowsRecycleBin().MoveToRecycleBin([same]) is { } recycleError)
-                            Log($"YouTube {job.Id}：前のファイルをごみ箱へ移せませんでした（{recycleError}）");
-                        else detail = "前のファイルをごみ箱へ移して置き換えました";
-                    }
-                    var final = FileNames.Unique(same);
-                    if (Path.GetFileName(final) != Path.GetFileName(files[i])) detail = "同じ名前のファイルがあったため、番号を付けました";
-                    File.Move(files[i], final);
-                    files[i] = final;
-                }
-                DeleteStaging(folder, job.Id);
+                (files, detail) = await DiskAsync(() => PlaceStagedFiles(job.Id, files, folder, job.Redownload));
                 // 履歴を見ずに保存したので、MediaShelf の保存履歴にも記録しておく（もともと記録があれば何もしない）
                 if (job.Redownload) ArchiveFile.AppendYouTubeIds(YtDlpDownload.OwnArchive(dataFolder), [job.Id]);
             }
@@ -1742,17 +1766,47 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             if (cookieCopy != null) try { File.Delete(cookieCopy); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             // キャンセルしたときは作業フォルダの途中のファイルを消す（一時停止なら再開で続きから使うので残す）
             if (job.State == DownloadState.Canceled && !job.PauseRequested && FileNames.ResolveFolder(store, Sources.YouTube) is { } b)
-                DeleteStaging(YtDlpDownload.PlaylistFolder(b, job.Folder), job.Id);
+                await DiskAsync(() => DeleteStaging(YtDlpDownload.PlaylistFolder(b, job.Folder), job.Id));
         }
+    }
+
+    /// <summary>
+    /// 作業フォルダーに保存したファイルを folder へ移し、作業フォルダーを消す。移したあとの場所と、一覧に出す説明を返す。
+    /// 再ダウンロードなら、同じ名前の前のファイルをごみ箱へ移してから置く。裏のスレッドで呼ぶ（ごみ箱へ移すのに秒単位でかかることがある）。
+    /// </summary>
+    (List<string> Files, string? Detail) PlaceStagedFiles(string id, IReadOnlyList<string> staged, string folder, bool replace)
+    {
+        var placed = new List<string>();
+        string? detail = null;
+        foreach (var from in staged)
+        {
+            var same = Path.Combine(folder, Path.GetFileName(from));
+            if (replace && File.Exists(same))
+            {
+                if (new MediaShelf.Platform.WindowsRecycleBin().MoveToRecycleBin([same]) is { } recycleError)
+                    Log($"YouTube {id}：前のファイルをごみ箱へ移せませんでした（{recycleError}）");
+                else detail = "前のファイルをごみ箱へ移して置き換えました";
+            }
+            var final = FileNames.Unique(same);
+            if (Path.GetFileName(final) != Path.GetFileName(from)) detail = "同じ名前のファイルがあったため、番号を付けました";
+            File.Move(from, final);
+            placed.Add(final);
+        }
+        DeleteStaging(folder, id);
+        return (placed, detail);
     }
 
     /// <param name="Files">保存したファイル（複数出ることがある。同じ名前は1つにまとめる）。</param>
     /// <param name="Downloaded">進み具合が一度でも出たか。出ずにファイル名だけ出たら、同じ名前のファイルが既にあった。</param>
-    sealed record YtDlpRun(int ExitCode, string Error, List<string> Files, bool Downloaded);
+    public sealed record YtDlpRun(int ExitCode, string Error, List<string> Files, bool Downloaded);
+
+    /// <summary>yt-dlp を動かす代わりに呼ぶ関数（テストで差し替える。アプリでは null）。</summary>
+    public Func<DownloadJob, IReadOnlyList<string>, Task<YtDlpRun>>? YtDlpRunner { get; init; }
 
     /// <summary>yt-dlp を窓を出さずに動かし、進み具合・タイトル・保存したファイルを読み取る（YouTube と X で共通）。</summary>
     async Task<YtDlpRun> RunYtDlpProcessAsync(DownloadJob job, string exe, IEnumerable<string> arguments)
     {
+        if (YtDlpRunner is { } runner) return await runner(job, [.. arguments]);
         var psi = new ProcessStartInfo(exe)
         {
             UseShellExecute = false,
@@ -1873,7 +1927,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             var creatorFolder = CreatorFolders.FolderOf(store, Sources.X, job.Id);
             var folder = creatorFolder ?? CreatorFolders.TmpRoot(store, Sources.X)
                 ?? throw new InvalidOperationException("保存先が未設定です。サイト画面上部の「保存先」か「設定」で指定してください。");
-            Directory.CreateDirectory(folder);
+            await CreateFolderAsync(folder);
+            ct.ThrowIfCancellationRequested();
             var ffmpeg = store.GetSetting(SettingKeys.FfmpegPath) is { } f && File.Exists(f) ? f : null;
             job.Detail = "yt-dlp で準備しています…";
             (cookieFile, var loggedIn) = await ExportXCookiesAsync(job);
@@ -1882,7 +1937,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             if (ct.IsCancellationRequested) { job.State = DownloadState.Canceled; return; }
             if (exitCode != 0)
             {
-                if (StopIfOutOfSpace(job, DiskSpace.IsDiskFullMessage(error))) return;
+                if (await StopIfOutOfSpaceAsync(job, DiskSpace.IsDiskFullMessage(error))) return;
                 if (error.Length == 0) throw new InvalidOperationException($"yt-dlp がエラーで終了しました（{exitCode}）。");
                 var failure = XDownload.Classify(error, loggedIn);
                 if (failure.Kind == YtDlpFailureKind.Blocked) { PauseSite(job, failure.Message); return; }
@@ -2475,7 +2530,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             var (exitCode, error, files, _) = await RunYtDlpProcessAsync(job, exe, StreamCapture.BuildArguments(stream, target, ffmpeg, captured.UserAgent, captured.CookieFile));
             if (job.Cancellation.IsCancellationRequested) { job.State = DownloadState.Canceled; return null; }
             if (exitCode == 0 && files.Count > 0) return files[0];
-            if (exitCode != 0 && StopIfOutOfSpace(job, DiskSpace.IsDiskFullMessage(error))) return null;
+            if (exitCode != 0 && await StopIfOutOfSpaceAsync(job, DiskSpace.IsDiskFullMessage(error))) return null;
             lastError = exitCode == 0 ? "見つかった動画は生配信（広告など）だったため、保存しませんでした。"
                 : error.Length > 0 ? error : $"yt-dlp がエラーで終了しました（{exitCode}）。";
             Log($"  yt-dlp 失敗 {Short(stream.Url)}：{lastError}");
@@ -2498,8 +2553,28 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
     static void DeleteQuietly(string? file)
     {
-        if (file != null) try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        if (file != null) TryDelete(file);
     }
+
+    /// <summary>
+    /// 保存先のファイルの操作（フォルダーを作る・有無を見る・移す・消す・空きを調べる）を、画面のスレッドの外で行う。
+    /// 保存の流れは画面のスレッドで進む（一覧がジョブの状態を直接見ているため）ので、そのまま触ると、止まっていた外付けドライブが
+    /// 回り出すまで・混んでいるドライブが返すまで、アプリ全体が止まる（2026-12-01 に Pawchive の保存で 71 秒。2026-12-15）。
+    /// work の中では、ジョブの状態や Jobs に触らない（画面のスレッドのもの）。
+    /// </summary>
+    static Task DiskAsync(Action work) => Task.Run(work);
+
+    /// <inheritdoc cref="DiskAsync(Action)"/>
+    static Task<T> DiskAsync<T>(Func<T> work) => Task.Run(work);
+
+    static Task CreateFolderAsync(string folder) => DiskAsync(() => { Directory.CreateDirectory(folder); });
+
+    static Task<bool> FileExistsAsync(string path) => DiskAsync(() => File.Exists(path));
+
+    static Task MoveFileAsync(string from, string to, bool overwrite = false) => DiskAsync(() => File.Move(from, to, overwrite));
+
+    /// <summary>途中のファイルを消す（なければ何もしない。消せなくても続ける）。</summary>
+    static Task DeletePartialAsync(string? file) => file is null ? Task.CompletedTask : DiskAsync(() => TryDelete(file));
 
     /// <summary>
     /// 「URL から保存」：まず yt-dlp に URL をそのまま渡す（多くのサイトに対応）。だめなら見えないブラウザでページを開き、
@@ -2517,7 +2592,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 throw new InvalidOperationException("yt-dlp が未設定です。「設定」の「自動で入手・更新」で入手してください。");
             var folder = FileNames.ResolveSaveFolder(store, Sources.Web)
                 ?? throw new InvalidOperationException("保存先が未設定です。「URL から保存」の画面か「設定」で指定してください。");
-            Directory.CreateDirectory(folder);
+            await CreateFolderAsync(folder);
+            ct.ThrowIfCancellationRequested();
             var ffmpeg = store.GetSetting(SettingKeys.FfmpegPath) is { } f && File.Exists(f) ? f : null;
 
             // アプリ内のブラウザでログインしているサイトなら、その cookie を使う（使い終わったら消す）
@@ -2535,7 +2611,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 Complete(job, files[0], downloaded ? null : "同じ名前のファイルがあるため、ダウンロードしませんでした");
                 return;
             }
-            if (exitCode != 0 && StopIfOutOfSpace(job, DiskSpace.IsDiskFullMessage(error))) return;
+            if (exitCode != 0 && await StopIfOutOfSpaceAsync(job, DiskSpace.IsDiskFullMessage(error))) return;
 
             // yt-dlp が対応していないページ：見えないブラウザでページの中の動画を探す
             var ytdlpError = error.Length > 0 ? error : $"yt-dlp がエラーで終了しました（{exitCode}）";
@@ -2638,7 +2714,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         else if (op.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled || job.Cancellation.IsCancellationRequested)
             job.State = DownloadState.Canceled;
-        else if (requeue && StopIfOutOfSpace(job, op.InterruptReason == CoreWebView2DownloadInterruptReason.FileNoSpace))
+        else if (requeue && await StopIfOutOfSpaceAsync(job, op.InterruptReason == CoreWebView2DownloadInterruptReason.FileNoSpace))
         {
             // 容量不足：待機中に戻してこのサイトを一時停止した
         }
@@ -2657,16 +2733,35 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// 作品のフォルダーの名前（同じ名前があれば「名前 (2)」）。2026-11-13: 前に失敗して残った空のフォルダーは使い直す
     /// （前は失敗するたびに空のフォルダーが残り、次の保存が「(2)」「(3)」になっていた）。ほかの保存が使っているフォルダーは使わない。
     /// </summary>
-    string PickWorkFolder(DownloadJob job, string creatorFolder, string name)
+    async Task<string> PickWorkFolderAsync(DownloadJob job, string creatorFolder, string name)
+    {
+        // 選ぶのは 1 つずつ（同時に選ぶと、どちらもまだ作っていない同じ名前を選んでしまう）
+        await namingFolder.WaitAsync();
+        try
+        {
+            var used = Jobs.Where(j => j != job && j.IsActive && j.FileBase is { } fb && string.Equals(fb.Folder, creatorFolder, StringComparison.OrdinalIgnoreCase))
+                .Select(j => j.FileBase!.Value.Base).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var result = await DiskAsync(() => UnusedFolderName(creatorFolder, name, used));
+            job.FileBase = (creatorFolder, result);
+            return result;
+        }
+        finally
+        {
+            namingFolder.Release();
+        }
+    }
+
+    /// <summary>作品のフォルダーの名前を選ぶ・空のまま消すのを 1 つずつにする。</summary>
+    readonly SemaphoreSlim namingFolder = new(1, 1);
+
+    /// <summary>folder の中で使える名前（使っていれば「名前 (2)」…）。空のフォルダーは使ってよいが、used（ほかの保存が使っている名前）は避ける。</summary>
+    public static string UnusedFolderName(string folder, string name, IReadOnlySet<string> used)
     {
         bool Taken(string b)
         {
-            var path = Path.Combine(creatorFolder, b);
-            if (File.Exists(path)) return true;
-            if (!Directory.Exists(path)) return false;
-            if (Directory.EnumerateFileSystemEntries(path).Any()) return true;
-            return Jobs.Any(j => j != job && j.IsActive && j.FileBase is { } fb
-                && string.Equals(fb.Folder, creatorFolder, StringComparison.OrdinalIgnoreCase) && string.Equals(fb.Base, b, StringComparison.OrdinalIgnoreCase));
+            if (used.Contains(b)) return true;
+            var path = Path.Combine(folder, b);
+            return File.Exists(path) || Directory.Exists(path) && Directory.EnumerateFileSystemEntries(path).Any();
         }
         var result = name;
         for (var i = 2; Taken(result); i++) result = $"{name} ({i})";
@@ -2674,16 +2769,30 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     }
 
     /// <summary>保存できなかったとき、作った作品のフォルダーが空なら消す（次の保存で同じ名前を使えるように）。</summary>
-    void RemoveEmptyWorkFolder(DownloadJob job, string? folder)
+    async Task RemoveEmptyWorkFolderAsync(DownloadJob job, string? folder)
     {
         if (folder is null || job.State == DownloadState.Completed) return;
+        await namingFolder.WaitAsync();
         try
         {
-            if (!Directory.Exists(folder) || Directory.EnumerateFileSystemEntries(folder).Any()) return;
-            Directory.Delete(folder);
-            job.FileBase = null;
+            // 同じ名前を選んだばかりの保存が、まだ何も置いていないことがある（消すと書けなくなる）
+            if (Jobs.Any(j => j != job && j.IsActive && j.FileBase is { } fb && string.Equals(Path.Combine(fb.Folder, fb.Base), folder, StringComparison.OrdinalIgnoreCase))) return;
+            var removed = await DiskAsync(() =>
+            {
+                try
+                {
+                    if (!Directory.Exists(folder) || Directory.EnumerateFileSystemEntries(folder).Any()) return false;
+                    Directory.Delete(folder);
+                    return true;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+            });
+            if (removed) job.FileBase = null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        finally
+        {
+            namingFolder.Release();
+        }
     }
 
     /// <summary>Pawchive の投稿のファイルの一部（または全部）が配信元になかった（取れたものは保存済み）。自動ではやり直さない。</summary>
@@ -2791,10 +2900,10 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// 何枚かに分かれる作品のファイル名の元。同じ名前のファイルがあれば番号を付ける。
     /// 同じフォルダへの再試行なら、前回選んだ名前のまま（保存済みのファイルは飛ばし、残りを続けて保存する）。
     /// </summary>
-    static string PickBase(DownloadJob job, string folder, string baseName, Func<string, IEnumerable<string>> files)
+    static async Task<string> PickBaseAsync(DownloadJob job, string folder, string baseName, Func<string, IEnumerable<string>> files)
     {
         if (job.FileBase is { } fb && string.Equals(fb.Folder, folder, StringComparison.OrdinalIgnoreCase)) return fb.Base;
-        var b = FileNames.UniqueBase(folder, baseName, files);
+        var b = await DiskAsync(() => FileNames.UniqueBase(folder, baseName, files));
         job.FileBase = (folder, b);
         return b;
     }
@@ -2802,17 +2911,10 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// <summary>
     /// 保存先のファイルパスを決める。「毎回保存先を選ぶ」ならダイアログを出す。キャンセルなら null。
     /// <paramref name="author"/> は作品のページで分かった作者の表示名（登録した作者につながらないときのフォルダ名）。
-    /// </summary>
-    /// <summary>
-    /// 保存先を決める。毎回聞く設定でなければ、保存先のフォルダーを作るのは裏のスレッドで行う（2026-11-22: 完全バックアップ中で E: が混んでいたとき、
+    /// 保存先のフォルダーを作る・同じ名前を調べるのは裏で行う（2026-11-22: 完全バックアップ中で E: が混んでいたとき、
     /// 画面のスレッドの Directory.CreateDirectory が 70 秒止まった。crash.log の「画面の停止の場所」）。
     /// </summary>
-    async Task<string?> ChooseTargetAsync(DownloadJob job, string extension, string? suggested, string? author = null) =>
-        store.GetSetting(SettingKeys.AskSavePath) == "true"
-            ? ChooseTarget(job, extension, suggested, author)
-            : await Task.Run(() => ChooseTarget(job, extension, suggested, author));
-
-    string? ChooseTarget(DownloadJob job, string extension, string? suggested, string? author = null)
+    async Task<string?> ChooseTargetAsync(DownloadJob job, string extension, string? suggested, string? author = null)
     {
         if (string.IsNullOrEmpty(extension)) extension = job.Source == Sources.Hitomi ? ".zip" : ".mp4";
         var name = job.Id.Length > 0 ? FileNames.Titled(job.Title, job.Id, extension) : suggested ?? "download" + extension;
@@ -2827,16 +2929,19 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 Filter = $"{extension.TrimStart('.').ToUpperInvariant()} ファイル|*{extension}|すべてのファイル|*.*",
             };
             // 保存先が存在すれば、その下のサイト名のフォルダを作って最初に開く
-            if (folder != null && FileNames.ResolveFolder(store, job.Source) is { } root && Directory.Exists(root))
+            if (folder != null && FileNames.ResolveFolder(store, job.Source) is { } root && await DiskAsync(() => Directory.Exists(root)))
             {
-                Directory.CreateDirectory(folder);
+                await CreateFolderAsync(folder);
                 dialog.InitialDirectory = folder;
             }
             return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
         }
         if (folder is null) throw new InvalidOperationException("保存先が未設定です。");
-        Directory.CreateDirectory(folder);
-        return FileNames.Unique(Path.Combine(folder, name));
+        return await DiskAsync(() =>
+        {
+            Directory.CreateDirectory(folder);
+            return FileNames.Unique(Path.Combine(folder, name));
+        });
     }
 
     static async Task NavigateAsync(CoreWebView2 core, string url, CancellationToken ct)
