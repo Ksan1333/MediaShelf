@@ -40,7 +40,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="18" Foreground="White"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
-                    <Border CornerRadius="8" ClipToBounds="True" ToolTip="{Binding Title}">
+                    <Border CornerRadius="8" RenderOptions.BitmapScalingMode="HighQuality" ClipToBounds="True" ToolTip="{Binding Title}">
                         <Border.Background>
                             <ImageBrush ImageSource="{Binding Work.Thumbnail}" Stretch="UniformToFill" />
                         </Border.Background>

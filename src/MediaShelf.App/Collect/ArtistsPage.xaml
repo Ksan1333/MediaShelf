@@ -124,9 +124,9 @@
                         <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="White"/>
                     </Viewbox>
                 </Border>
-                <Ellipse Visibility="{Binding AvatarVisibility}" Stroke="{DynamicResource CardStrokeColorDefaultBrush}" StrokeThickness="1">
+                <Ellipse RenderOptions.BitmapScalingMode="HighQuality" Visibility="{Binding AvatarVisibility}" Stroke="{DynamicResource CardStrokeColorDefaultBrush}" StrokeThickness="1">
                     <Ellipse.Fill>
-                        <ImageBrush ImageSource="{Binding Avatar}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                        <ImageBrush ImageSource="{Binding Avatar}" Stretch="UniformToFill"/>
                     </Ellipse.Fill>
                 </Ellipse>
             </Grid>

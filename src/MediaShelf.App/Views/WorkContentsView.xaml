@@ -280,13 +280,13 @@
                                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="120" Foreground="White"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
-                                <Border CornerRadius="16" ClipToBounds="True" Style="{StaticResource BlurredByRating}"
+                                <Border CornerRadius="16" RenderOptions.BitmapScalingMode="HighQuality" ClipToBounds="True" Style="{StaticResource BlurredByRating}"
                                         Visibility="{Binding Work.HasThumbnail, Converter={StaticResource BoolToVisibility}}">
                                     <Border.Background>
                                         <ImageBrush ImageSource="{Binding Work.Thumbnail}" Stretch="UniformToFill" />
                                     </Border.Background>
                                 </Border>
-                                <Border CornerRadius="16" ClipToBounds="True" Style="{StaticResource BlurredByRating}">
+                                <Border CornerRadius="16" RenderOptions.BitmapScalingMode="HighQuality" ClipToBounds="True" Style="{StaticResource BlurredByRating}">
                                     <Border.Background>
                                         <ImageBrush ImageSource="{Binding LargeJacket}" Stretch="UniformToFill" />
                                     </Border.Background>

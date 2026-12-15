@@ -41,6 +41,8 @@ public sealed class CoverMosaic : FrameworkElement
     public CoverMosaic()
     {
         _children = new VisualCollection(this);
+        // サムネイルをきれいに縮める（絵のブラシに付けても効かないので、この部品に付ける。2026-12-15）
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
         // 作品の行は長く残るので、画面に出ている間だけ変更を聞く（外したカードが残り続けないように）
         Loaded += (_, _) => Listen(true);
         Unloaded += (_, _) => Listen(false);

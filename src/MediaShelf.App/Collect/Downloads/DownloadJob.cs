@@ -172,7 +172,6 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
         _ => "",
     };
 
-    /// <summary>状態ラベルの色。</summary>
     /// <summary>一覧の状態ラベル（暗い背景の上に枠と文字だけで描く）の色。</summary>
     public string StateColor => StateColors.TextFor(State);
 
@@ -258,10 +257,11 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     }
 }
 
-/// <summary>状態ラベルの色（ダウンロード一覧と YouTube の動画一覧で共通）。</summary>
+/// <summary>状態の色（ダウンロード一覧と YouTube の動画一覧で共通）。</summary>
 public static class StateColors
 {
-    public const string Done = "#2E7D32", Failed = "#D32F2F", Error = "#E65100", Active = "#8F5C12", Neutral = "#6B7280";
+    /// <summary>札の地の色（上に白い文字を載せる。YouTube の動画一覧）。どれも白とのコントラスト 4.5:1 以上。</summary>
+    public const string Done = "#2E7D32", Failed = "#D32F2F", Error = "#C24A00", Active = "#0A6ED8", Neutral = "#6B7280";
 
     public static string For(DownloadState state) => state switch
     {
@@ -273,9 +273,10 @@ public static class StateColors
     };
 
     /// <summary>
-    /// 生成り（#EFE8DB〜#FFFDF8）の背景の上に文字や枠として描くときの色。どれもコントラスト 4.5:1 以上。
+    /// 暗い地（ダウンロード一覧の行 #343438・欄 #2A2A2D）の上に文字や枠として描くときの色。どれもコントラスト 4.5:1 以上。
+    /// 2026-12-15: 前の明るい背景（生成り）用の濃い色が残っていて、暗い行の上で読みにくかった（1.6〜2.0:1）。
     /// </summary>
-    public const string DoneText = "#2F6B3C", FailedText = "#A8261C", ErrorText = "#A3421A", ActiveText = "#9E3020", NeutralText = "#5C5346";
+    public const string DoneText = "#30D158", FailedText = "#FF8A80", ErrorText = "#FFB340", ActiveText = "#64B5FF", NeutralText = "#AEAEB2";
 
     public static string TextFor(DownloadState state) => state switch
     {

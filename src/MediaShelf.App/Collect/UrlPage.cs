@@ -341,12 +341,12 @@ public sealed class UrlPage : UserControl
         <!doctype html><meta charset="utf-8">
         <style>
           :root { color-scheme: dark; }
-          body { margin: 0; height: 100vh; display: grid; place-items: center; background: #1F1B16; color: #EDE6DA;
+          body { margin: 0; height: 100vh; display: grid; place-items: center; background: #202022; color: #FFFFFF;
                  font: 15px/1.7 "Segoe UI", "Yu Gothic UI", sans-serif; }
           main { max-width: 560px; padding: 24px; }
           h1 { font-size: 20px; margin: 0 0 10px; }
-          p { margin: 6px 0; color: #BDB3A3; }
-          b { color: #E7C98A; font-weight: 600; }
+          p { margin: 6px 0; color: #AEAEB2; }
+          b { color: #FFFFFF; font-weight: 600; }
         </style>
         <main>
           <h1>URL から保存</h1>

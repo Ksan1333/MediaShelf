@@ -75,7 +75,8 @@
                 <ComboBox.ItemTemplate>
                     <DataTemplate>
                         <DockPanel>
-                            <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="{Binding Color}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <!-- 濃い色のサイト（X など）の丸が暗い地に溶けないよう、細い縁を付ける -->
+                            <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="{Binding Color}" Stroke="#66FFFFFF" StrokeThickness="1" Margin="0,0,8,0" VerticalAlignment="Center"/>
                             <!-- 残りの数は開いた一覧の中だけに出す（閉じた欄では右の「残り N 件」と二重になるため。2026-11-13） -->
                             <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="12"
                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}">
@@ -241,7 +242,7 @@
                                                     Background="{Binding SiteColor}" VerticalAlignment="Center">
                                                 <TextBlock Text="{Binding SourceName}" FontSize="11" FontWeight="SemiBold" Foreground="White"/>
                                             </Border>
-                                            <!-- 状態ラベル（完了＝緑、失敗＝赤、エラー＝橙、ダウンロード中＝山吹、そのほか灰） -->
+                                            <!-- 状態ラベル（完了＝緑、失敗＝赤、エラー＝橙、ダウンロード中＝青、そのほか灰） -->
                                             <Border DockPanel.Dock="Left" CornerRadius="10" Padding="8,1,9,1" Margin="0,0,8,0" VerticalAlignment="Center"
                                                     BorderBrush="{Binding StateColor}" BorderThickness="1.5">
                                                 <StackPanel Orientation="Horizontal">

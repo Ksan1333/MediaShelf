@@ -847,8 +847,9 @@
                                            Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
                                            Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
                             </Border>
-                            <!-- ぼかし（§5.9）: ぼかさない作品・マウスを乗せたときは Effect を外す（下の Triggers） -->
-                            <Border x:Name="Photo" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
+                            <!-- ぼかし（§5.9）: ぼかさない作品・マウスを乗せたときは Effect を外す（下の Triggers）。
+                                 縮小の設定（BitmapScalingMode）は枠のほうに付ける（ImageBrush に付けても効かず、細い線や文字が途切れて粗く見える。2026-12-15） -->
+                            <Border x:Name="Photo" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
                                 <Border.Background>
                                     <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
                                 </Border.Background>
@@ -863,7 +864,7 @@
                                 </Image.Effect>
                             </Image>
                             <!-- 2026-11-22 動画カードのスクラブ: マウスの横位置のコマと、位置を示す細い棒 -->
-                            <Border CornerRadius="12" ClipToBounds="True" IsHitTestVisible="False"
+                            <Border CornerRadius="12" RenderOptions.BitmapScalingMode="HighQuality" ClipToBounds="True" IsHitTestVisible="False"
                                     Visibility="{Binding HasScrubFrame, Converter={StaticResource BoolToVisibility}}">
                                 <Border.Background>
                                     <ImageBrush ImageSource="{Binding ScrubFrame}" Stretch="UniformToFill" />
@@ -1067,7 +1068,7 @@
                                 <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FolderBrush}" />
                             </Border>
-                            <Border x:Name="Photo" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
+                            <Border x:Name="Photo" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
                                 <Border.Background>
                                     <ImageBrush ImageSource="{Binding Cover.Thumbnail}" Stretch="UniformToFill" />
                                 </Border.Background>
@@ -3085,7 +3086,7 @@
                                             </StackPanel>
                                         </Border>
                                         <!-- ぼかし（§5.9）: ぼかさない作品・マウスを乗せたときは Effect を外す（下の Triggers） -->
-                                        <Border x:Name="Photo" CornerRadius="6" Visibility="Collapsed" ClipToBounds="True">
+                                        <Border x:Name="Photo" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="6" Visibility="Collapsed" ClipToBounds="True">
                                             <Border.Background>
                                                 <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
                                             </Border.Background>
@@ -3100,7 +3101,7 @@
                                             </Image.Effect>
                                         </Image>
                                         <!-- 2026-11-22 動画カードのスクラブ: マウスの横位置のコマと、位置を示す細い棒 -->
-                                        <Border CornerRadius="6" ClipToBounds="True" IsHitTestVisible="False"
+                                        <Border CornerRadius="6" RenderOptions.BitmapScalingMode="HighQuality" ClipToBounds="True" IsHitTestVisible="False"
                                                 Visibility="{Binding HasScrubFrame, Converter={StaticResource BoolToVisibility}}">
                                             <Border.Background>
                                                 <ImageBrush ImageSource="{Binding ScrubFrame}" Stretch="UniformToFill" />
@@ -3345,7 +3346,7 @@
                                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE91B;" FontSize="22" Opacity="0.7"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                                     </Border>
-                                    <Border x:Name="PostPhoto" CornerRadius="8" ClipToBounds="True" Visibility="Collapsed">
+                                    <Border x:Name="PostPhoto" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="8" ClipToBounds="True" Visibility="Collapsed">
                                         <Border.Background>
                                             <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
                                         </Border.Background>
@@ -3930,7 +3931,7 @@
                                                         <TextBlock x:Name="TagGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" FontSize="44" Opacity="0.9"
                                                                    HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
                                                     </Border>
-                                                    <Border x:Name="TagPhoto" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
+                                                    <Border x:Name="TagPhoto" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
                                                         <Border.Background>
                                                             <ImageBrush ImageSource="{Binding Cover.Thumbnail}" Stretch="UniformToFill" />
                                                         </Border.Background>
@@ -4051,7 +4052,7 @@
                                                     <TextBlock x:Name="AuthorGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE77B;" FontSize="44" Opacity="0.9"
                                                                HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
                                                 </Border>
-                                                <Border x:Name="AuthorPhoto" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
+                                                <Border x:Name="AuthorPhoto" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
                                                     <Border.Background>
                                                         <ImageBrush ImageSource="{Binding Cover.Thumbnail}" Stretch="UniformToFill" />
                                                     </Border.Background>

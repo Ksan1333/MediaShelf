@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Views;
 using MediaShelf.Core.Model;
@@ -84,6 +85,48 @@ public sealed class PocketLookTests : IDisposable
         var colors = ThemeColors();
         var ratio = Contrast(colors["Accent2Brush"], colors["AccentSoftBrush"]);
         Assert.True(ratio >= 4.5, $"{ratio:F2}");
+    }
+
+    /// <summary>
+    /// 2026-12-15: ダウンロード一覧の状態の文字に、前の明るい背景用の濃い色が残っていて、暗い行の上で読みにくかった（1.6〜2.0:1）。
+    /// 文字の色は行と欄の地の上で、札の色は上に載せる白い文字で、どれも 4.5:1 以上にする。
+    /// </summary>
+    [Fact]
+    public void DownloadStates_AreReadable()
+    {
+        static Color Parse(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+        foreach (var state in Enum.GetValues<DownloadState>())
+        {
+            foreach (var surface in new[] { "#343438", "#2A2A2D" })
+            {
+                var text = Contrast(Parse(StateColors.TextFor(state)), Parse(surface));
+                Assert.True(text >= 4.5, $"{state} の文字 on {surface}: {text:F2}");
+            }
+            var badge = Contrast(Colors.White, Parse(StateColors.For(state)));
+            Assert.True(badge >= 4.5, $"{state} の札: {badge:F2}");
+        }
+    }
+
+    /// <summary>
+    /// 2026-12-15: 縮小の設定（BitmapScalingMode）は、絵のブラシに付けても効かない（枠に付けたときだけ効く）。
+    /// サムネイルをブラシで描く枠には必ず付ける（なければ細い線や文字が途切れて粗く見える）。
+    /// </summary>
+    [Fact]
+    public void EveryImageBrush_IsScaledInHighQuality()
+    {
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App"));
+        var brushes = 0;
+        foreach (var file in Directory.EnumerateFiles(root, "*.xaml", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")))
+            foreach (var brush in System.Xml.Linq.XDocument.Load(file, System.Xml.Linq.LoadOptions.SetLineInfo).Descendants().Where(e => e.Name.LocalName == "ImageBrush"))
+            {
+                brushes++;
+                // <Border.Background> などの 1 つ上が、描く枠
+                var frame = brush.Ancestors().First(a => !a.Name.LocalName.Contains('.'));
+                Assert.True(frame.Attributes().Any(a => a.Name.LocalName == "RenderOptions.BitmapScalingMode" && a.Value == "HighQuality"),
+                    $"{Path.GetFileName(file)}:{((System.Xml.IXmlLineInfo)brush).LineNumber} の ImageBrush を描く {frame.Name.LocalName} に BitmapScalingMode がない");
+            }
+        Assert.True(brushes >= 10, $"ImageBrush が {brushes} 個しか見つからない");
     }
 
     /// <summary>紫の値が残っていない（アプリのアイコンの紫だけは親子で揃えた色なので残す）。</summary>
