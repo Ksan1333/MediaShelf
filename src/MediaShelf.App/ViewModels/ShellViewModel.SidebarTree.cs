@@ -9,7 +9,7 @@ public sealed partial class ShellViewModel
 {
     public bool SidebarShowsTagTree => IsTagsPage || IsTagView;
 
-    public bool SidebarShowsAuthorTree => !SidebarShowsTagTree && (IsAuthorCardsPage || ShowAuthorTreeInView);
+    public bool SidebarShowsAuthorTree => !SidebarShowsTagTree && !SidebarShowsArtistList && (IsAuthorCardsPage || ShowAuthorTreeInView);
 
     /// <summary>新着の整理の入れる先のツリー（同日ユーザー希望「新着の整理、重複のときは内側のサイドバーを外側のサイドバーのフォルダに置き換えてほしい」）。</summary>
     public bool SidebarShowsInboxTree => ShowFolderTree;
@@ -22,24 +22,22 @@ public sealed partial class ShellViewModel
     /// <summary>設定の節のツリー（2026-11-27。前は設定の画面の左の欄）。</summary>
     public bool SidebarShowsSettingsTree => IsSettingsPage;
 
-    /// <summary>作者の画面（集めるを引き継いだあとの作者別）の作者の一覧（2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」）。</summary>
-    public bool SidebarShowsArtistList => IsArtistsPage;
+    /// <summary>
+    /// 作者のページの、ほかの作者へ移る一覧（2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」）。
+    /// 2026-12-16: 作者別は棚になったので、出すのは作者のページだけ。
+    /// </summary>
+    public bool SidebarShowsArtistList => ShowAuthorParts;
 
     public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree && !SidebarShowsBackupTree && !SidebarShowsSettingsTree && !SidebarShowsArtistList && !SidebarShowsComikeList;
 
     /// <summary>
     /// サイドバーを閉じている間、下の段のツリーを画面の左に出すか（2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」）。
-    /// 作品の一覧・タグ別・作者別・重複の画面だけ（設定・バックアップは自分のツリー、ホーム・集めるは出さない）。
+    /// 作品の一覧・タグ別・作者のカード・重複の画面だけ（設定・バックアップは自分のツリー、ホーム・作者の棚・集めるは出さない）。
     /// </summary>
-    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsArtistsPage || IsComikePage || IsDuplicatesPage || IsBackupPage || IsSettingsPage);
-
-    /// <summary>右上のボタン（カードとリスト・並べ替え・グループ・表示・再走査）を出す一覧の画面（2026-11-27 ユーザー希望「トップバーはすべての画面で共通にして」。回答「一覧の画面で同じ形」）。
-    /// タグ別・作者別では、使えないボタンは淡色。</summary>
-    public bool ShowListTopBar => IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsArtistsPage;
+    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsComikePage || IsDuplicatesPage || IsBackupPage || IsSettingsPage);
 
     private void RaiseSidebarTree()
     {
-        OnPropertyChanged(nameof(ShowListTopBar));
         OnPropertyChanged(nameof(ShowInnerTree));
         OnPropertyChanged(nameof(SidebarShowsTagTree));
         OnPropertyChanged(nameof(SidebarShowsAuthorTree));

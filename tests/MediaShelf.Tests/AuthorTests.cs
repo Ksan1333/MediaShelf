@@ -110,7 +110,7 @@ public sealed class AuthorTests : IDisposable
         Assert.Equal(3, author.Count); // 音声の作品は 1 つ（曲・特典・表紙に分かれない）
         Assert.Equal(["2_manga", "5_fan", "6_voice"], author.MediaLabels);
         shell.OpenAuthorByName("架空サークルK");
-        Assert.Equal(["2_manga", "5_fan", "6_voice"], shell.Items.Cast<GroupCard>().Select(c => c.Label).Order(StringComparer.Ordinal));
+        Assert.Equal(["2_manga", "5_fan", "6_voice"], shell.AuthorPage!.Media.Select(m => m.Label).Order(StringComparer.Ordinal));
         var voice = Assert.Single(shell.Works, r => r.Work.Kind == MediaShelf.Core.Model.MediaKind.Audio);
         Assert.Equal(@"6_voice\Dlsite\[架空サークルK] 架空の音声作品", voice.Work.SourcePath);
         Assert.Equal(MediaShelf.Core.Model.WorkUnit.Folder, voice.Work.Unit);
@@ -246,8 +246,9 @@ public sealed class AuthorTests : IDisposable
         Assert.Equal(ShellViewModel.AllAuthorsGroup, shell.AuthorGroup);
     }
 
+    /// <summary>作者のページ（2026-12-16 から、開くと作品がすぐ全部並び、札でメディアを選ぶ）の、パンくずと「上へ」。</summary>
     [Fact]
-    public void AuthorView_ShowsMediaFolders_ThenWorks_AndGoesBack()
+    public void AuthorView_ShowsTheWorks_AndGoesBackStepByStep()
     {
         var shell = Shell();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
@@ -259,26 +260,24 @@ public sealed class AuthorTests : IDisposable
         Assert.Equal("作者別", shell.GroupCrumbText);
         Assert.Equal("架空作家G", shell.OpenGroupLabel);
         Assert.Equal("作者別", shell.SidebarNav!.Label); // 左の一覧は「作者」を選んだまま
-        var cards = shell.Items.Cast<GroupCard>().ToList();
-        Assert.Equal(["20_anime", "30_manga", "65_fan"], cards.Select(c => c.Label));
-        Assert.Equal([1, 2, 3], cards.Select(c => c.Count));
+        Assert.Equal(6, shell.Items.OfType<WorkRow>().Count());
 
-        shell.OpenItemCommand.Execute(cards[1]);
-        Assert.Equal(["架空の短編集 第1巻", "架空の短編集 第2巻"], shell.Items.Cast<WorkRow>().Select(r => r.Title));
+        shell.ShowAuthorMedia("30_manga");
+        Assert.Equal(["架空の短編集 第1巻", "架空の短編集 第2巻"], shell.Items.Cast<WorkRow>().Select(r => r.Title).Order(StringComparer.Ordinal));
         Assert.Equal("架空作家G", shell.GroupCrumbText);
-        Assert.Equal("30_manga", shell.OpenGroupLabel);
-        // 2026-11-14: 帯は地点ごと。作者の名前を押すとメディアのフォルダーへ、「作者別」を押すと作者のカードへ
+        Assert.Equal("架空作家G › 30_manga", shell.OpenGroupLabel); // 下の帯の件数の前に出す（メディア別の「メディア › グループ」と同じ形）
+        // 2026-11-14: 帯は地点ごと。作者の名前を押すとその人の全部の作品へ、「作者別」を押すと作者のカードへ（「すべて」は、集めるを引き継ぐ前の作者のカードのまとまり）
         Assert.Equal(["作者別", "すべて", "架空作家G", "30_manga"], shell.GroupCrumbs.Select(c => c.Label));
         shell.GoToGroupCrumbCommand.Execute(shell.GroupCrumbs[2]);
-        Assert.Equal(3, shell.Items.Count);
-        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().Single(c => c.Label == "30_manga"));
+        Assert.Equal(6, shell.Items.Count);
+        shell.ShowAuthorMedia("30_manga");
         shell.GoToGroupCrumbCommand.Execute(shell.GroupCrumbs[0]);
         Assert.True(shell.IsAuthorsPage);
-        shell.OpenAuthorCommand.Execute(shell.AuthorItems[0]);
-        shell.OpenItemCommand.Execute(shell.Items.Cast<GroupCard>().Single(c => c.Label == "30_manga"));
 
+        shell.OpenAuthorMedia("架空作家G", "30_manga");
+        Assert.Equal(2, shell.Items.Count);
         shell.CloseGroupCommand.Execute(null);
-        Assert.Equal(3, shell.Items.Count);
+        Assert.Equal(6, shell.Items.Count);
         shell.CloseGroupCommand.Execute(null);
         Assert.True(shell.IsAuthorsPage);
     }
@@ -289,7 +288,7 @@ public sealed class AuthorTests : IDisposable
         var shell = Shell(root => _library.AddMediaDefinition("架空のマンガ", "book", MediaShelf.Core.Model.MediaKind.Manga, ["zip"], [new(root, "30_manga")], null));
         shell.OpenAuthorByName("架空作家G");
 
-        Assert.Contains("架空のマンガ", shell.Items.Cast<GroupCard>().Select(c => c.Label));
+        Assert.Contains("架空のマンガ", shell.AuthorPage!.Media.Select(m => m.Label));
     }
 
     /// <summary>2026-11-13: 作者のカードの右クリックはメディア別と同じ。お気に入りなどは、その作者の作品すべてに行う。</summary>
@@ -315,7 +314,7 @@ public sealed class AuthorTests : IDisposable
 
     /// <summary>
     /// 2026-11-13 ユーザー指摘「タグ別とアーティスト別がまだ置き換わってない」（「メディアの枠」）:
-    /// アーティストの画面のメディアのカードと、タグ別の左のまとまりも、メディア別と同じメニューで、その中の作品にまとめて行う。
+    /// 作者のページのメディアの札と、タグ別の左のまとまりも、メディア別と同じメニューで、その中の作品にまとめて行う。
     /// </summary>
     [Fact]
     public async Task CardMenu_ActsOnAnAuthorsMediaAndATagGroup()
@@ -323,8 +322,8 @@ public sealed class AuthorTests : IDisposable
         var shell = Shell();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
         var g = shell.AuthorItems.Single(a => a.Name == "架空作家G");
-        var media = shell.AuthorMedia(g.Key).Single(m => m.Label == "30_manga");
-        var card = new AuthorMediaCard(g.Key, g.Name, media);
+        var media = g.Media.Single(m => m.Label == "30_manga");
+        var card = new AuthorMediaCard(g.Name, media.Label);
 
         shell.PrepareCardMenu(card);
         Assert.Equal($"「30__manga」の {media.Count} 件をまとめて変更", shell.CardSelectionText); // 「_」は下線の印にしない

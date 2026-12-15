@@ -63,7 +63,13 @@ public sealed partial class ShellViewModel
 
     /// <summary>v0.60.0: どの一覧から開いたかを見出しに出す（「すべて」の作品（16） など）。</summary>
     /// 2026-11-13: 「『メディア別』の作品（11…」と数が切れていたので、「の作品」とかぎかっこを外して短くした。
-    public string ViewerItemsText => $"{(_viewerList is not null ? _viewerListLabel : SelectedNav?.Label ?? "一覧")}（{ViewerItems.Count:N0}）";
+    public string ViewerItemsText => $"{ViewerListName}（{ViewerItems.Count:N0}）";
+
+    /// <summary>左の一覧の名前。作者のページ・タグの画面では、その人・タグの名前（札でメディアを選んでいれば、それも）。</summary>
+    private string ViewerListName => _viewerList is not null ? _viewerListLabel
+        : IsAuthorView ? _openGroup is null ? AuthorViewName : $"{AuthorViewName} · {_openGroup}"
+        : IsTagView ? TagViewName
+        : SelectedNav?.Label ?? "一覧";
 
     /// <summary>
     /// v0.60.0: サイドバーの一覧を種類（画像・動画・ドキュメント…）の見出しで分けて出す。

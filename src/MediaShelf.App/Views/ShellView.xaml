@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
              xmlns:views="clr-namespace:MediaShelf.App.Views"
+             xmlns:creators="clr-namespace:MediaShelf.App.Collect.Creators"
              xmlns:svc="clr-namespace:MediaShelf.App.Services"
              xmlns:core="clr-namespace:MediaShelf.Core.Model;assembly=MediaShelf.Core"
              FontSize="14" PreviewMouseDown="OnPreviewMouseDown" PreviewMouseMove="OnHoverMove" MouseLeave="OnHoverLeave"
@@ -1158,6 +1159,11 @@
                         Content="{Binding Text}" Command="{Binding Data.ShowMoreCommand, Source={StaticResource Shell}}" />
             </DataTemplate>
 
+            <!-- 作者のページの見出し（2026-12-16。作品と一緒にスクロールする） -->
+            <DataTemplate DataType="{x:Type vm:AuthorHeaderRow}">
+                <creators:AuthorHeader Page="{Binding Page}" Shell="{Binding Data, Source={StaticResource Shell}}" />
+            </DataTemplate>
+
             <!-- グループの見出し（クリックで折りたたみ） -->
             <DataTemplate DataType="{x:Type vm:GroupHeaderRow}">
                 <!-- 2026-11-24 ユーザー希望「全ての画面でできる操作を統一してほしい」: 見出しの右クリックも、グループのカードと同じメニュー（見出しの下の作品にまとめて行う。前はごみ箱へだけ） -->
@@ -1256,7 +1262,7 @@
                     <MenuItem Header="昇順" Command="{Binding SortAscendingCommand}" IsChecked="{Binding IsSortAscending, Mode=OneWay}" />
                     <MenuItem Header="降順" Command="{Binding SortDescendingOrderCommand}" IsChecked="{Binding SortDescending, Mode=OneWay}" />
                 </MenuItem>
-                <MenuItem Header="グループで表示" Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}">
+                <MenuItem Header="グループで表示" Visibility="{Binding CanGroup, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" />
                     </MenuItem.Icon>
@@ -1739,6 +1745,8 @@
                     <ContentControl x:Name="SiteAddressHost" Focusable="False" Visibility="{Binding ShowSiteAddress, Converter={StaticResource BoolToVisibility}}" />
                     <!-- ダウンロードの画面の検索欄（2026-12-16。中身は DownloadsPage.PlaceParts が入れる） -->
                     <ContentControl x:Name="ArrivalSearchHost" Focusable="False" Visibility="{Binding ShowArrivalParts, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 作者別の検索欄（2026-12-16。中身は ArtistsPage.PlaceParts が入れる。前は題名の下に 1 段取っていた） -->
+                    <ContentControl x:Name="ArtistsSearchHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
             </DockPanel>
         </Border>
@@ -1951,7 +1959,8 @@
                     <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー"
                               AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop"
                               Visibility="{Binding SidebarShowsDiskTree, Converter={StaticResource BoolToVisibility}}" />
-                    <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」: 作者の画面（ArtistsPage）の作者の一覧 -->
+                    <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」: 作者の一覧（CreatorList）。
+                         2026-12-16: 作者の棚（作者別）を作ったので、作者のページを開いている間だけ -->
                     <ContentControl x:Name="ArtistsSideHost" Focusable="False" Visibility="{Binding SidebarShowsArtistList, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 2026-12-15: コミケモードのサークルの一覧（作者別と同じ置き方。ComikePage.PlaceParts） -->
                     <ContentControl x:Name="ComikeSideHost" Focusable="False" Visibility="{Binding SidebarShowsComikeList, Converter={StaticResource BoolToVisibility}}" />
@@ -2361,6 +2370,15 @@
                      出すときは、どの画面でも同じ位置（使えないものは場所だけ空ける。2026-11-27 ユーザー「並びの位置が変わるの嫌」） -->
                 <StackPanel x:Name="PageTools" Grid.Column="1" Margin="10,0,0,0" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                             Visibility="{Binding HasPageTools, Converter={StaticResource BoolToVisibility}}">
+                    <!-- 作者のページ: 作者別の並びで、前・次の人へ（2026-12-16） -->
+                    <StackPanel x:Name="AuthorSteps" Orientation="Horizontal" Visibility="{Binding ShowAuthorParts, Converter={StaticResource BoolToVisibility}}">
+                        <Button Style="{StaticResource PageTool}" Command="{Binding StepAuthorCommand}" CommandParameter="-1" ToolTip="前の作者" AutomationProperties.Name="前の作者">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76B;" FontSize="12" />
+                        </Button>
+                        <Button Style="{StaticResource PageTool}" Margin="0,0,10,0" Command="{Binding StepAuthorCommand}" CommandParameter="1" ToolTip="次の作者" AutomationProperties.Name="次の作者">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="12" />
+                        </Button>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Visibility="{Binding ShowPageTools, Converter={StaticResource BoolToVisibility}}">
                         <!-- 2026-11-24 の新着の整理のまとめ方の切り替え（メディア別・作者別・フォルダー別）は、2026-11-27 ユーザー希望「グループ化もトップバーにおいて」（回答「新着の整理の分け方」）で
                              グループのボタンのメニュー（GroupingMenu）の先頭へ移した -->
@@ -2381,7 +2399,7 @@
                                 <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="GroupMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="GroupingMenu" IsEnabled="{Binding IsGalleryPage}"
+                        <Button x:Name="GroupMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="GroupingMenu" IsEnabled="{Binding CanGroup}"
                                 AutomationProperties.Name="グループで表示">
                             <Button.ToolTip>
                                 <!-- 新着の整理・フォルダー画面では、カードのまとめ方（メディア別など）も出す -->
@@ -2420,6 +2438,8 @@
                     </StackPanel>
                     <!-- ダウンロードの画面の 絞り込み・絵の大きさ・保存先を開く（2026-12-16。中身は DownloadsPage.PlaceParts が入れる） -->
                     <ContentControl x:Name="ArrivalToolsHost" Focusable="False" Visibility="{Binding ShowArrivalParts, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 作者別の 絞り込み・並べ替え・カードの大きさ（2026-12-16。中身は ArtistsPage.PlaceParts が入れる） -->
+                    <ContentControl x:Name="ArtistsToolsHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 2026-11-11 ユーザー希望「メディアごとに再走査できるようにボタンをつけてほしい」: メディアの対象フォルダーのある登録フォルダーを走査し直す -->
                     <!-- 2026-11-27 ユーザー希望「再走査ボタンが消えたりあったりする画面があって並びの位置が変わるの嫌だから、なんとかしてほしい」:
                          再走査はいつも同じ場所に出し、一覧で使えないときは淡色。走査している間は同じ場所が「中止」になる（幅は再走査の分を取っておく） -->
@@ -2777,9 +2797,6 @@
                 <!-- 2026-11-27 ユーザー希望「全ての画面で検索バーのレイアウトを一致させて」「ダウンロードやバックアップ重複もギャラリーと同じような表示に」:
                      検索バーのない画面（ホーム・サイト・ダウンロード・新着の整理・バックアップ・重複・設定）にも、同じ並びを淡色で出す -->
                 <!-- 2026-11-27 ユーザー希望「後全ての画面でパンくずリストを出して」: ほかのパンくずがない画面は、画面の名前のパンくず（メディア別 › 動画 など） -->
-                <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」: 作者の画面（ArtistsPage）の検索・並べ方・絞り込み・作者を登録の段を、検索バーの場所に -->
-                <ContentControl x:Name="ArtistsSearchHost" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Focusable="False"
-                                Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
                 <ContentControl x:Name="ComikeSearchHost" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Focusable="False"
                                 Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
                 <Border x:Name="PlainCrumbBar" Grid.Row="0" Style="{StaticResource CrumbBar}"
@@ -3068,6 +3085,10 @@
                                     <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
                                                   Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
                                 </Border.InputBindings>
+                                <DockPanel>
+                                    <!-- 作者のページでは、段の高さをそろえて並べ、絵の下に名前を出す（ShellViewModel.IsWall。高さは MasonryPanel の NameHeight と同じ） -->
+                                    <TextBlock DockPanel.Dock="Bottom" Height="24" Padding="1,5,4,0" FontSize="13" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                                               Visibility="{Binding Data.IsWall, Source={StaticResource Shell}, Converter={StaticResource BoolToVisibility}}" />
                                     <Grid MouseMove="OnCardScrubMove" Background="Transparent">
                                         <Border CornerRadius="6" Background="{StaticResource SurfaceBrush}">
                                             <!-- 絵のないもの: 種類のアイコンと名前 -->
@@ -3144,6 +3165,7 @@
                                             </Border>
                                         </StackPanel>
                                     </Grid>
+                                </DockPanel>
                             </Border>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding ReviewReason}" Value="">
@@ -3208,14 +3230,21 @@
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <views:MasonryPanel Columns="{Binding Data.ColumnCount, Source={StaticResource Shell}}" ColumnWidth="{Binding Data.CardWidth, Source={StaticResource Shell}}"
-                                                Shapes="{Binding Data.ImageShapes, Source={StaticResource Shell}}" />
+                                                RowHeight="{Binding Data.WallRowHeight, Source={StaticResource Shell}}" Shapes="{Binding Data.ImageShapes, Source={StaticResource Shell}}" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
 
-                <!-- リスト表示 -->
-                <Border Margin="16,0,16,8" CornerRadius="8" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                        Visibility="{Binding ShowDetailList, Converter={StaticResource BoolToVisibility}}">
+                <!-- リスト表示。作者のページの見出しは、上に固定する -->
+                <DockPanel Margin="16,0,16,8" Visibility="{Binding ShowDetailList, Converter={StaticResource BoolToVisibility}}">
+                <ContentControl DockPanel.Dock="Top" Focusable="False" Visibility="{Binding IsAuthorView, Converter={StaticResource BoolToVisibility}}" Content="{Binding AuthorPage}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate DataType="{x:Type vm:AuthorPage}">
+                            <creators:AuthorHeader Page="{Binding}" Shell="{Binding Data, Source={StaticResource Shell}}" />
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+                <Border CornerRadius="8" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
                     <ListView x:Name="WorkListView" SizeChanged="OnWorkListSizeChanged" GridViewColumnHeader.Click="OnGridHeaderClick" PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease" AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
                               Foreground="{StaticResource TextBrush}" ItemContainerStyle="{StaticResource WorkListItem}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
@@ -3284,6 +3313,7 @@
                         </ListView.View>
                     </ListView>
                 </Border>
+                </DockPanel>
 
                 <!-- v1.15.0 ファンサイトの投稿の一覧（2026-11-11 ユーザー希望「一覧では一行ずつ表示し、ファイル名（タイトル）と年月日、ファイル一覧、サムネイル」
                      「そのファイル丸ごと削除したりとかそんな操作も」）: 1 投稿 1 行。選択・右クリック・少しずつの表示は詳細（リスト）と同じ -->
@@ -3392,9 +3422,17 @@
                     </ListView.ItemTemplate>
                 </ListView>
 
-                <!-- 空の状態 -->
-                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Visibility="{Binding ShowEmpty, Converter={StaticResource BoolToVisibility}}">
+                <!-- 空の状態（作者のページでは、見出しにかからないように下へ） -->
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding ShowEmpty, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsAuthorView}" Value="True">
+                                    <Setter Property="Margin" Value="0,220,0,0" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" FontSize="48" HorizontalAlignment="Center"
                                Foreground="{StaticResource AccentBrush}" />
                     <TextBlock Margin="0,14,0,0" FontSize="15" Foreground="{StaticResource MutedBrush}" Text="{Binding EmptyMessage}" />

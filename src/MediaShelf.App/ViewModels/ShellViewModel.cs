@@ -451,6 +451,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         SetCardLayout(_availableWidth);
         SetBlockCardLayout(_blockAvailableWidth);
+        RaiseWall();
         RememberView();
         SaveSettings();
     }
@@ -531,11 +532,11 @@ public sealed partial class ShellViewModel : ObservableObject
     // ---- 並べ替え（§5.3） ----
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SortLabel))]
+    [NotifyPropertyChangedFor(nameof(SortLabel), nameof(SortShortLabel))]
     public partial SortBy SortBy { get; set; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SortLabel), nameof(IsSortAscending))]
+    [NotifyPropertyChangedFor(nameof(SortLabel), nameof(SortShortLabel), nameof(IsSortAscending))]
     public partial bool SortDescending { get; set; }
 
     public bool IsSortAscending => !SortDescending;
@@ -562,6 +563,17 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     public string SortLabel => SortLabelOf(SortBy) + (SortDescending ? "（降順）" : "（昇順）");
+
+    /// <summary>並べ方の短い名前（作者のページの見出しの下に、そのまま出す）。</summary>
+    public string SortShortLabel => (SortBy, SortDescending) switch
+    {
+        (SortBy.Modified, true) => "新しい順",
+        (SortBy.Modified, false) => "古い順",
+        (SortBy.Size, true) => "大きい順",
+        (SortBy.Size, false) => "小さい順",
+        (SortBy.Name, false) => "名前順",
+        _ => SortLabel,
+    };
 
     public static string SortLabelOf(SortBy sortBy) => sortBy switch
     {
@@ -624,13 +636,15 @@ public sealed partial class ShellViewModel : ObservableObject
             sorted.AddRange(undated);
             return sorted;
         }
+        // 作者のページは、いろいろなフォルダーの作品を一緒に並べるところ。フォルダーの作品も、ほかの作品と同じ並びに入れる（新しい順で、うしろに回さない）
+        Func<WorkRow, int> folders = IsAuthorView ? _ => 0 : FolderRank;
         sorted = SortBy switch
         {
-            SortBy.Added => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.CreatedAt)],
-            SortBy.Modified => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.ModifiedAt ?? r.Work.CreatedAt)],
-            SortBy.Size => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.SizeBytes)],
-            SortBy.Kind => [.. rows.OrderBy(FolderRank).ThenBy(r => Array.IndexOf(KindOrder, r.Kind))],
-            SortBy.Rating => [.. rows.OrderBy(FolderRank).ThenBy(r => r.Work.Rating)],
+            SortBy.Added => [.. rows.OrderBy(folders).ThenBy(r => r.Work.CreatedAt)],
+            SortBy.Modified => [.. rows.OrderBy(folders).ThenBy(r => r.Work.ModifiedAt ?? r.Work.CreatedAt)],
+            SortBy.Size => [.. rows.OrderBy(folders).ThenBy(r => r.Work.SizeBytes)],
+            SortBy.Kind => [.. rows.OrderBy(folders).ThenBy(r => Array.IndexOf(KindOrder, r.Kind))],
+            SortBy.Rating => [.. rows.OrderBy(folders).ThenBy(r => r.Work.Rating)],
             _ => [.. rows],
         };
         if (SortDescending)
@@ -839,6 +853,7 @@ public sealed partial class ShellViewModel : ObservableObject
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox || w.AwaitsReview)
                 ? "新着の整理は空です。新しく増えた作品はすべて確認しました。"
                 : "新着の整理のフォルダーがありません。登録したフォルダーのすぐ下に「@tmp」フォルダーを作ると、そこが新着の整理になります（フォルダー画面で右クリックし「扱い › 新着の整理」を選んでも指定できます）。"
+            : IsAuthorView && !HasActiveFilter && string.IsNullOrWhiteSpace(SearchText) ? NoAuthorWorksText
             : IsFanMedia && CurrentMedia!.Folders.Count == 0
                 ? "ファンサイトのフォルダーがまだ選ばれていません。設定の「メディア」で「ファンサイト」の歯車を押し、投稿を作者ごとに入れたフォルダーを対象フォルダーに足してください。名前の最後の番号で投稿ごとに束ね、1 投稿 1 行で並べます。"
             : "条件に合う作品はありません。";
@@ -874,6 +889,11 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(VisibleAuthorItems)); // 作者のカードの画面のときだけ並べる
         NotifyBackgroundMenu();
         OnPropertyChanged(nameof(IsAuthorView));
+        OnPropertyChanged(nameof(ShowAuthorParts));
+        OnPropertyChanged(nameof(CanGroup));
+        RaiseWall();
+        if (!IsAuthorView)
+            LeaveAuthorPage();
         OnPropertyChanged(nameof(IsTagView));
         OnPropertyChanged(nameof(IsInboxPage));
         OnPropertyChanged(nameof(ShowFolderTree));
@@ -1106,6 +1126,8 @@ public sealed partial class ShellViewModel : ObservableObject
         var shown = _shownLimit - budget;
         if (total > shown)
             rows.Add(new MoreRow(total - shown));
+        if (IsAuthorView && AuthorPage is { } page)
+            rows.Insert(0, new AuthorHeaderRow(page));
         ReplaceRows(rows);
         BuildMasonryItems(rows);
         OnPropertyChanged(nameof(HasMoreToShow));
@@ -1150,6 +1172,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         (CardRow x, CardRow y) => x.Items.Count == y.Items.Count && x.Items.Zip(y.Items).All(p => ReferenceEquals(p.First, p.Second)),
         (GroupHeaderRow x, GroupHeaderRow y) => x == y,
+        (AuthorHeaderRow x, AuthorHeaderRow y) => x == y,
         _ => false,
     };
 
@@ -1534,10 +1557,11 @@ public sealed partial class ShellViewModel : ObservableObject
             return;
         }
         var (workShown, rowShown) = ShownFilters(filter); // 差分の反映（ApplyWorkChanges）と同じ決め方
-        var matched = FilterWorks(_allWorks, workShown).Select(RowFor).Where(rowShown);
+        var matched = (IsAuthorView ? AuthorPageWorks().Select(w => w.Work) : FilterWorks(_allWorks, workShown)).Select(RowFor).Where(rowShown);
         _folders = [];
         _filtered = Sort(matched);
         ApplyGrouping();
+        RefreshAuthorsBehindPage();
     }
 
     /// <summary>
@@ -1743,11 +1767,13 @@ public sealed partial class ShellViewModel : ObservableObject
     }
 
     /// <summary>表示中の全項目のサムネイルを同期で読み込む（画面書き出し用）。</summary>
-    public void LoadAllThumbnails()
+    public void LoadAllThumbnails() => LoadThumbnailsNow(Works);
+
+    internal void LoadThumbnailsNow(IEnumerable<WorkRow> rows)
     {
         if (_thumbnails is null)
             return;
-        foreach (var row in Works)
+        foreach (var row in rows)
             ShowThumbnail(row, IsLoose(row.Work) ? _thumbnails.LoadFile(row.Work.SourcePath, row.Work.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 : RootPathOf(row) is { } rootPath ? _thumbnails.Load(row.Work, rootPath) : null);
     }

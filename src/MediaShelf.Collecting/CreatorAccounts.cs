@@ -139,6 +139,36 @@ public static partial class CreatorAccounts
     }
 
     /// <summary>
+    /// 作品の投稿者として記録してある識別子から、作者のページのアカウントを作る（まだ登録していない作者を登録するとき。2026-12-16）。
+    /// <see cref="Parse"/> で同じ識別子に戻る URL が作れないものは null。
+    /// </summary>
+    public static AccountRef? FromId(string source, string accountId)
+    {
+        var dot = accountId.IndexOf('.');
+        var slash = accountId.IndexOf('/');
+        var url = source switch
+        {
+            Sources.X => "https://x.com/" + accountId,
+            Sources.Pixiv => "https://www.pixiv.net/users/" + accountId,
+            Sources.Pawchive when dot > 0 => $"https://pawchive.pw/{accountId[..dot]}/user/{accountId[(dot + 1)..]}",
+            Sources.Rule34Video => $"https://rule34video.com/{accountId}/",
+            Sources.Hitomi when slash > 0 => HitomiJapaneseUrl(accountId[..slash], accountId[(slash + 1)..]),
+            Sources.Dlsite => accountId.StartsWith("creater/", StringComparison.Ordinal) ? Dlsite.CreatorUrl(accountId["creater/".Length..]) : Dlsite.CircleUrl(accountId),
+            _ => null,
+        };
+        return url is not null && Parse(url) is { } account && account.Source == source && account.AccountId == accountId ? account : null;
+    }
+
+    /// <summary>識別子のうち、人が読む名前の部分（「models/some-name」→「some name」。番号だけのアカウントなら空）。</summary>
+    public static string NameInId(string source, string accountId)
+    {
+        var last = source is Sources.Rule34Video or Sources.Hitomi || accountId.StartsWith("creater/", StringComparison.Ordinal)
+            ? accountId[(accountId.IndexOf('/') + 1)..] : source == Sources.X ? accountId : "";
+        last = Uri.UnescapeDataString(last).Replace('-', ' ').Trim();
+        return last.All(char.IsAsciiDigit) ? "" : last;
+    }
+
+    /// <summary>
     /// 作品の ID・URL だけで投稿者が分かる場合、そのアカウントの識別子を返す。
     /// Pawchive は作品 ID に作者が入っている（patreon.123.456 → patreon.123）。X は投稿の URL にユーザー名が入っている。
     /// </summary>

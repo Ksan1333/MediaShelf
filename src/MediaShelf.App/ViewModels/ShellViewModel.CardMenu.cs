@@ -4,8 +4,8 @@ using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>アーティストの画面の詳しい欄の「メディア」のカード 1 枚（右クリックで CardMenu。2026-11-13 ユーザー指摘「タグ別とアーティスト別がまだ置き換わってない」「メディアの枠」）。</summary>
-public sealed record AuthorMediaCard(string Key, string Name, ArtistMediaFolder Media);
+/// <summary>作者のページのメディアの札 1 枚（右クリックで CardMenu。2026-11-13 ユーザー指摘「タグ別とアーティスト別がまだ置き換わってない」「メディアの枠」）。</summary>
+public sealed record AuthorMediaCard(string Name, string Label);
 
 /// <summary>タグ別の左の「すべて・AI タグ・自分で付けたタグ・フォルダータグ」のまとまり（右クリックで CardMenu）。</summary>
 public sealed record TagGroupCard(string Group);
@@ -109,7 +109,7 @@ public sealed partial class ShellViewModel
         FolderItem f => f.Title,
         AuthorItem a => a.Name,
         TagItem t => t.Name,
-        AuthorMediaCard m => m.Media.Label, // 作者の画面の中なので、メディアの名前だけ（長いと見出しが切れる）
+        AuthorMediaCard m => m.Label, // 作者のページの中なので、メディアの名前だけ（長いと見出しが切れる）
         TagGroupCard g => g.Group,
         GroupCard g => g.Title,
         GroupHeaderRow h => h.Label.Length > 0 ? h.Label : "（なし）", // グループのカードの Title と同じ
@@ -195,9 +195,9 @@ public sealed partial class ShellViewModel
                 var key = TagNames.Key(tag.Name);
                 return _allWorks.Where(w => w.Tags.Any(t => TagNames.Key(t) == key));
             case AuthorItem author:
-                return _allWorks.Where(w => AuthorFolders.Find(w.SourcePath) is { } folder && folder.Key == author.Key);
+                return WorksOfAuthor(FolderAuthorKey(author.Key)).Select(w => w.Work);
             case AuthorMediaCard media:
-                return (AuthorIndex().GetValueOrDefault(media.Key) ?? []).Where(w => w.Label == media.Media.Label).Select(w => w.Work);
+                return WorksOfAuthor(AuthorKeysOf(media.Name)).Where(w => w.Label == media.Label).Select(w => w.Work);
             case TagGroupCard group:
                 var keys = BaseTagItems.Where(t => InTagGroup(t, group.Group)).Select(t => TagNames.Key(t.Name)).ToHashSet(StringComparer.Ordinal);
                 return _allWorks.Where(w => w.Tags.Any(t => keys.Contains(TagNames.Key(t))));
@@ -277,7 +277,7 @@ public sealed partial class ShellViewModel
                 ShowTagWorks(tag);
                 break;
             case AuthorMediaCard media:
-                OpenAuthorMedia(media.Key, media.Name, media.Media.Label);
+                OpenAuthorMedia(media.Name, media.Label);
                 break;
             case TagGroupCard group:
                 SelectTagGroup(group.Group);
@@ -303,7 +303,7 @@ public sealed partial class ShellViewModel
                 OpenTagInNewTab(tag);
                 break;
             case AuthorMediaCard media:
-                OpenAuthorNameInNewTab(media.Name);
+                OpenAuthorNameInNewTab(media.Name, media.Label);
                 break;
         }
     }
@@ -344,10 +344,10 @@ public sealed partial class ShellViewModel
                 await RescanAuthorAsync(author);
                 break;
             case ("reveal", AuthorMediaCard media):
-                RevealAuthorFolders(media.Key, media.Name, media.Media.Label);
+                RevealAuthorFolders(AuthorFolders.Key(media.Name), media.Name, media.Label);
                 break;
             case ("rescan", AuthorMediaCard media):
-                await RescanAuthorAsync(AuthorItemFor(media.Key));
+                await RescanAuthorFoldersAsync(AuthorFolders.Key(media.Name), media.Name);
                 break;
             case ("rename", TagItem tag):
                 await RenameTagAsync(tag);

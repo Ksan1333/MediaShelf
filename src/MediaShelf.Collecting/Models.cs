@@ -147,6 +147,10 @@ public static class SettingKeys
     public const string DimSeen = "dim_seen";
     /// <summary>ダウンロードの画面の絵の大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>
     public const string ArrivalSize = "arrival_size";
+    /// <summary>作者別のカードの大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>
+    public const string CreatorCardSize = "creator_card_size";
+    /// <summary>「何度も保存しているのに、まだ登録していない」の知らせを閉じたときに出ていた人（作者のキーを改行で区切る）。新しい人が増えたら、また知らせる。</summary>
+    public const string CreatorFoundClosed = "creator_found_closed";
 }
 
 /// <summary>完了したダウンロードの履歴 1 件。</summary>

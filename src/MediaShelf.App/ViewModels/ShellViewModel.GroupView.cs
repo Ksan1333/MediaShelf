@@ -79,7 +79,7 @@ public sealed partial class ShellViewModel
     public bool ShowGroupBar => (IsInGroup || IsAuthorView || IsTagView) && IsGalleryPage;
 
     public string OpenGroupLabel => IsTagView ? TagViewName
-        : IsAuthorView ? _openGroup is null ? AuthorViewName : GroupName(_openGroup)
+        : IsAuthorView ? _openGroup is null ? AuthorViewName : $"{AuthorViewName} › {GroupName(_openGroup)}"
         : IsFolderScopedList ? _openMedia is null ? TreeLabel(_scopeFolder!) : $"{OpenMediaLabel} › {TreeLabel(_scopeFolder!)}" // 2026-11-27: フォルダーの中を日時などで分けている
         : _openMedia is null ? OpenGroupName(_openGroup)
         : _openGroup is null ? OpenMediaLabel : $"{OpenMediaLabel} › {OpenGroupName(_openGroup)}";
@@ -116,7 +116,8 @@ public sealed partial class ShellViewModel
             else if (IsAuthorView)
             {
                 crumbs.Add(new(AuthorsLabel, GroupCrumbTarget.Authors, AllAuthorsGroup));
-                crumbs.Add(new(AuthorGroup, GroupCrumbTarget.Authors, AuthorGroup));
+                if (!ArtistsAvailable)
+                    crumbs.Add(new(AuthorGroup, GroupCrumbTarget.Authors, AuthorGroup)); // 作者のカードの画面の、メディアのまとまり
                 crumbs.Add(new(AuthorViewName, _openGroup is null ? GroupCrumbTarget.Current : GroupCrumbTarget.GroupCards));
                 if (_openGroup is not null)
                     crumbs.Add(new(GroupName(_openGroup), GroupCrumbTarget.Current));

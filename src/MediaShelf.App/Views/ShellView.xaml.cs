@@ -43,6 +43,8 @@ public partial class ShellView : UserControl
             // 2026-11-25: 集めるの画面を入れたまま窓を閉じると、サイトのブラウザ（子の窓）も一緒に壊れるので、閉じる前に外す（ほかの窓で出し直せる）
             window.Closing -= OnWindowClosingReleaseCollect;
             window.Closing += OnWindowClosingReleaseCollect;
+            window.Closed -= OnWindowClosedReleaseCreators;
+            window.Closed += OnWindowClosedReleaseCreators;
             OnWindowStateChanged(window, EventArgs.Empty);
         };
         DataContextChanged += (_, e) =>
@@ -64,8 +66,7 @@ public partial class ShellView : UserControl
                     ? collect.RegisterAuthorAsync(Window.GetWindow(this), name, adult) : Task.FromResult<string?>(null);
                 if (shell.CollectPageName is { } collectPage)
                     ShowCollect(shell, collectPage);
-                if (shell.IsArtistsPage)
-                    ShowArtists(shell);
+                ShowArtists(shell);
                 if (shell.IsRemotePage)
                     ShowRemote();
                 if (shell.IsComikePage)
@@ -83,6 +84,13 @@ public partial class ShellView : UserControl
     {
         if (!e.Cancel)
             ReleaseCollect();
+    }
+
+    /// <summary>窓を閉じたら、その窓の作者の一覧は読み直さない。</summary>
+    private void OnWindowClosedReleaseCreators(object? sender, EventArgs e)
+    {
+        (ArtistsHost.Content as MediaShelf.App.Collect.ArtistsPage)?.Close();
+        (DataContext as ShellViewModel)?.Creators?.Close();
     }
 
     private System.Windows.Interop.HwndSource? _deviceSource;
@@ -396,13 +404,24 @@ public partial class ShellView : UserControl
         RemoteHost.Content = page;
     }
 
-    /// <summary>アーティストの画面（作者別。段階4）。集めるの画面と同じものを使うので、集めるの画面を作ってから出す。</summary>
+    /// <summary>
+    /// 作者別（作者の棚。段階4）と、作者のページのサイドバーの一覧。集めるの記録を使うので、集めるの画面を作ってから出す。
+    /// どちらも窓ごとに作り、初めて出すときに作る。
+    /// </summary>
     private void ShowArtists(ShellViewModel shell)
     {
-        if (ArtistsHost.Content is null && EnsureCollect(shell)?.Artists is { } artists)
-            ArtistsHost.Content = artists;
-        // 2026-11-27: 検索の段は画面の検索バーの場所、作者の一覧はサイドバーの下の段へ
-        (ArtistsHost.Content as MediaShelf.App.Collect.ArtistsPage)?.PlaceParts(ArtistsSearchHost, ArtistsSideHost);
+        if (!(shell.IsArtistsPage || shell.ShowAuthorParts) || EnsureCollect(shell)?.CreatorsOf(shell) is not { } creators)
+            return;
+        creators.Owner = () => Window.GetWindow(this);
+        if (shell.IsArtistsPage && ArtistsHost.Content is null)
+        {
+            var page = new MediaShelf.App.Collect.ArtistsPage(shell, creators);
+            page.PlaceParts(ArtistsSearchHost, ArtistsToolsHost); // 検索欄は最上段、3 つのアイコンはパンくずの右（ダウンロードと同じ置き方）
+            ArtistsHost.Content = page;
+        }
+        if (shell.ShowAuthorParts && ArtistsSideHost.Content is null)
+            ArtistsSideHost.Content = new MediaShelf.App.Collect.Creators.CreatorList(shell, creators);
+        creators.Refresh();
     }
 
     /// <summary>
@@ -457,7 +476,7 @@ public partial class ShellView : UserControl
             PlaceSidebarTrees(shell); // 2026-11-27
         if (e.PropertyName == nameof(ShellViewModel.CollectPageName) && shell.CollectPageName is { } collectPage)
             ShowCollect(shell, collectPage);
-        if (e.PropertyName == nameof(ShellViewModel.IsArtistsPage) && shell.IsArtistsPage)
+        if (e.PropertyName is nameof(ShellViewModel.IsArtistsPage) or nameof(ShellViewModel.ShowAuthorParts))
             ShowArtists(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsRemotePage) && shell.IsRemotePage)
             ShowRemote();

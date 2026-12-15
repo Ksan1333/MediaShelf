@@ -23,6 +23,25 @@ public sealed partial class ShellViewModel
         _ => 180,
     };
 
+    /// <summary>
+    /// 段の高さをそろえて幅いっぱいに並べ、絵の下に名前を出すか（作者のページの段組み。2026-12-16）。ほかの画面の段組みは、幅のそろった列に詰める。
+    /// </summary>
+    public bool IsWall => IsAuthorView;
+
+    /// <summary>その並べ方の、段の高さの目安（0 なら列に詰める）。</summary>
+    public double WallRowHeight => !IsWall ? 0 : CardSize switch
+    {
+        CardSize.Small => 150,
+        CardSize.Large => 300,
+        _ => 220,
+    };
+
+    private void RaiseWall()
+    {
+        OnPropertyChanged(nameof(IsWall));
+        OnPropertyChanged(nameof(WallRowHeight));
+    }
+
     /// <summary>カード表示を段組みにする（リスト表示の間は効かない）。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPlainGrid), nameof(IsMasonryShown), nameof(ViewModeLabel))]

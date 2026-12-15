@@ -82,23 +82,22 @@ public sealed class CollectBrowserStartTests : IDisposable
     /// 前はブラウザを先に全部起動していたので、ほとんど起動済みだった。今は起動していないことが多い。
     /// </summary>
     [Fact]
-    public void PageOpenedFromArtists_OpensThatPage_EvenBeforeTheBrowserStarts() => UiThread.Run(async () =>
+    public void PageOpenedFromAuthors_OpensThatPage_EvenBeforeTheBrowserStarts() => UiThread.Run(async () =>
     {
         var collect = CollectWindow.Open(_temp, shown: true);
         try
         {
             collect.View.Show("サイト");
             await CollectWindow.WaitAsync(() => collect.Opened(Sources.Rule34Video).Count > 0, "最初のサイトのページ");
-            var openFromArtists = typeof(CollectView).GetMethod("OpenFromArtists", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
-            openFromArtists.Invoke(collect.View, ["https://www.pixiv.net/users/1"]); // 対応サイトはそのサイトの画面
+            collect.View.OpenFromCreators(collect.Shell, "https://www.pixiv.net/users/1"); // 対応サイトはそのサイトの画面
             await CollectWindow.WaitAsync(() => collect.Opened(Sources.Pixiv).Count > 0, "pixiv のページ");
             await Task.Delay(500);
             Assert.Equal(["https://www.pixiv.net/users/1"], collect.Opened(Sources.Pixiv)); // トップページ（https://www.pixiv.net/）は開かない
             // ログインなどを入れた集めるのブラウザで開く（前の作りでは、起動する前に開くと既定の設定の別のブラウザになった）
             Assert.Equal(collect.Environment!.UserDataFolder, collect.Browsers.Single(b => b.Page == Sources.Pixiv).Browser.CoreWebView2.Environment.UserDataFolder);
 
-            openFromArtists.Invoke(collect.View, ["https://example.com/watch/1"]); // ほかは「URL から保存」
+            collect.View.OpenFromCreators(collect.Shell, "https://example.com/watch/1"); // ほかは「URL から保存」
             await CollectWindow.WaitAsync(() => collect.Opened(CollectWindow.Url).Count > 0, "URL から保存のページ");
             await Task.Delay(500);
             Assert.Equal(["https://example.com/watch/1"], collect.Opened(CollectWindow.Url)); // 最初の画面（説明のページ）は出さない

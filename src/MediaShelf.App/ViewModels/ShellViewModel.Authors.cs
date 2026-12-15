@@ -10,8 +10,22 @@ namespace MediaShelf.App.ViewModels;
 /// <summary>作者の画面のカード 1 枚（v1.15.0）。</summary>
 public sealed record AuthorItem(string Key, string Name, int Count, IReadOnlyList<string> MediaLabels)
 {
-    /// <summary>カードの絵にする作品（作者の最初の作品）。</summary>
-    public WorkRow? Cover { get; init; }
+    /// <summary>カードの絵にする作品（新しいものから 3 つまで）。</summary>
+    public IReadOnlyList<WorkRow> Covers { get; init; } = [];
+
+    public WorkRow? Cover => Covers.Count > 0 ? Covers[0] : null;
+
+    /// <summary>メディアごとの件数（多い順）。</summary>
+    public IReadOnlyList<AuthorMediaCount> Media { get; init; } = [];
+
+    public long Bytes { get; init; }
+
+    /// <summary>最後の作品が届いた日時（UTC。分からなければ既定値）。</summary>
+    public DateTime LastArrived { get; init; }
+
+    /// <summary>「画像 118・漫画 40」（2026-12-16）。多ければ、件数の多い 2 つまで。</summary>
+    public string MediaText => Media.Count <= 3 ? string.Join("・", Media.Select(m => $"{m.Label} {m.Count:N0}"))
+        : string.Join("・", Media.Take(2).Select(m => $"{m.Label} {m.Count:N0}")) + $"・ほか {Media.Skip(2).Sum(m => m.Count):N0}";
 
     public string CardSubtitle => $"{Count:N0} 件 · {string.Join("・", MediaLabels)}";
 }
@@ -63,9 +77,6 @@ public sealed partial class ShellViewModel
     }
 
     public string AuthorCountText => $"{AuthorItems.Count:N0} 人";
-
-    /// <summary>作者のフォルダー（ルート・パス）→ 作者の画面に出すメディアの名前。読み直すたびに作り直す。</summary>
-    private readonly Dictionary<(string RootId, string Path), string> _authorMediaLabels = [];
 
     /// <summary>作者のカードを作り直す（作者の画面を開いたとき・作品を読み直したとき）。</summary>
     /// <returns>
@@ -120,7 +131,7 @@ public sealed partial class ShellViewModel
         _authorsBuilding = (works, media, build);
         AuthorsSnapshot snapshot;
         bool latest;
-        using (BeginLoading("作者の一覧を作っています…"))
+        using (IsAuthorsPage ? BeginLoading("作者の一覧を作っています…") : null) // 作者のページでは、もう作品が並んでいる
         {
             try
             {
@@ -136,11 +147,11 @@ public sealed partial class ShellViewModel
         if (!ReferenceEquals(works, _allWorks) || !ReferenceEquals(media, _media))
         {
             // 作っているあいだに作品・メディアの設定が変わった: 作者別を見ていれば作り直す（あとから作り始めた分があれば、そちらが差し替える）
-            if (latest && IsAuthorsPage && BuildAuthors())
+            if (latest && (IsAuthorsPage || IsAuthorView) && BuildAuthors())
                 RaiseAuthorsRebuilt();
             return;
         }
-        if (!HasCurrentAuthorIndex) // 作っているあいだに作者の詳しい欄などが待って受け取っていれば、もう入っている
+        if (!HasCurrentAuthorIndex) // 作っているあいだに右クリックのメニューなどが待って受け取っていれば、もう入っている
             UseAuthorIndex(snapshot);
         ApplyAuthorItems();
         RaiseAuthorsRebuilt();
@@ -150,8 +161,14 @@ public sealed partial class ShellViewModel
     private void ApplyAuthorItems()
     {
         (_authorItemsWorks, _authorItemsMedia) = (_authorIndexSource, _authorIndexMedia);
-        AuthorItems = [.. _authorItemSpecs.Select(a => new AuthorItem(a.Key, a.Name, a.Count, a.Labels) { Cover = RowFor(a.Cover) })];
+        AuthorItems = [.. _authorItemSpecs.Select(AuthorItemOf)];
     }
+
+    private AuthorItem AuthorItemOf(AuthorItemSpec a) =>
+        new(a.Key, a.Name, a.Count, [.. a.Media.Select(m => m.Label).Order(ExplorerOrder.Instance)]) // メディアの名前は、エクスプローラーと同じ名前の順
+        {
+            Covers = [.. a.Covers.Select(RowFor)], Media = a.Media, Bytes = a.Bytes, LastArrived = a.LastArrived,
+        };
 
     /// <summary>作者のカード（AuthorItems）を作ったときの作品の一覧とメディアの設定（どちらも変わると別の一覧になる）。</summary>
     private IReadOnlyList<WorkSummary>? _authorItemsWorks;
@@ -163,9 +180,6 @@ public sealed partial class ShellViewModel
     /// （隠していないメディア・自分のメディアを先に）。ルート全体を対象にしたメディアしかなければ、作者のフォルダーの親のフォルダーの名前（例 5_fan。
     /// Dlsite の中の「[サークル名] 作品名」は Dlsite の上のフォルダーの名前。例 6_voice）。
     /// </summary>
-    private string AuthorMediaLabel(string rootId, AuthorFolder folder) => AuthorMediaLabelOf(rootId, folder, _media, _roots, _authorMediaLabels);
-
-    /// <summary>AuthorMediaLabel を、メディアの設定・ルート・覚える先を渡して求める（裏のスレッドで作者の索引を作るときにも使う）。</summary>
     private static string AuthorMediaLabelOf(string rootId, AuthorFolder folder, IReadOnlyList<MediaDefinition> allMedia,
         IReadOnlyList<RootStatus> roots, Dictionary<(string RootId, string Path), string> labels)
     {
@@ -200,7 +214,7 @@ public sealed partial class ShellViewModel
     {
         if (author is null)
             return;
-        OpenAuthorView(author.Key, author.Name);
+        OpenAuthorView(author.Name);
     }
 
     /// <summary>作者のカードの右クリック「新しいタブで開く」。</summary>
@@ -212,18 +226,14 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>作者の画面を新しいタブで開く（作者のカード・登録した作者の一覧の右クリック）。</summary>
-    public void OpenAuthorNameInNewTab(string name) => AddTab(new ScreenTab { NavLabel = AuthorFolders.Prefix + name });
+    public void OpenAuthorNameInNewTab(string name, string? media = null) => AddTab(new ScreenTab { NavLabel = AuthorFolders.Prefix + name, OpenGroup = media });
 
     /// <summary>作者のカードの右クリック「フォルダーを開く」: その作者のフォルダー（メディアごと。多くても 5 つまで）をエクスプローラーで開く。</summary>
     [RelayCommand]
     private void RevealAuthor(AuthorItem? author)
     {
-        if (author is null)
-            return;
-        var (name, paths) = (author.Name, OnlineFolderPaths(AuthorFolderList(author.Key).Take(5)));
-        // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
-        OpenInBackground(() => paths.Count(p => _opener.Open(p) == OpenResult.Opened),
-            opened => opened > 0 ? $"「{name}」のフォルダーを開きました" : $"「{name}」のフォルダーを開けませんでした（ドライブが接続されていないかもしれません）");
+        if (author is not null)
+            RevealAuthorFolders(author.Key, author.Name);
     }
 
     /// <summary>作者のカードの右クリック「この作者を再走査」: その作者のフォルダーだけを走査し直す。</summary>
@@ -243,42 +253,30 @@ public sealed partial class ShellViewModel
         await ScanAllCommand.ExecuteAsync(null);
     }
 
-    private void OpenAuthorView(string key, string name)
+    /// <summary>作者のページを開く。前の画面で探していた言葉は持ち込まない（開いたら、その人の作品が全部並ぶように）。</summary>
+    private void OpenAuthorView(string name)
     {
-        SelectedNav = AuthorNav(key, name);
+        if (IsAuthorView && AuthorViewName == name)
+            return;
+        ClearSearchText();
+        SelectedNav = AuthorNav(name);
     }
 
-    /// <summary>作者の画面の項目。Label は「作者^名前」（ほかの項目の名前と重ならない。画面のタブが覚える）、TabLabel が名前。</summary>
-    private static NavItem AuthorNav(string key, string name) =>
-        new("", AuthorFolders.Prefix + name, "", w => AuthorFolders.Find(w.SourcePath) is { } folder && folder.Key == key,
-            Host: AuthorsLabel, TabLabel: name);
-
-    /// <summary>画面のタブが覚えた項目の名前（「作者^名前」）から作者の画面の項目を作る。作者の名前でなければ null。</summary>
-    private static NavItem? AuthorNavFromLabel(string label) =>
-        AuthorFolders.NameOf(label) is { } name ? AuthorNav(AuthorFolders.Key(name), name) : null;
-
-    /// <summary>作者の画面の作者の名前（作者の画面でなければ空）。</summary>
-    private string AuthorViewName => IsAuthorView ? SelectedNav!.TabLabel ?? "" : "";
-
-    /// <summary>作者の画面の作品を、メディアのフォルダーのグループに分ける（いつもフォルダーにまとめる）。</summary>
-    private void ApplyAuthorGrouping()
+    /// <summary>作者のページの項目。Label は「作者^名前」（ほかの項目の名前と重ならない。画面のタブが覚える）、TabLabel が名前。</summary>
+    private static NavItem AuthorNav(string name)
     {
-        _effectiveGroupBy = MediaShelf.App.Services.GroupBy.Folder;
-        foreach (var row in _filtered)
-            row.GroupLabel = AuthorFolders.Find(row.Work.SourcePath) is { } folder ? AuthorMediaLabel(row.Work.RootId, folder) : "";
-        Works = GroupInOrder(_filtered);
-        if (_openGroup is not null && Works.Any(r => r.GroupLabel == _openGroup))
-            Items = [.. Works.Where(r => r.GroupLabel == _openGroup)];
-        else
-        {
-            _openGroup = null;
-            Items = BuildGroupCards();
-        }
-        RaiseGroupState();
+        var keys = AuthorKeysOf(name);
+        return new("", AuthorFolders.Prefix + name, "\uE77B", w => IsWorkOf(w, keys), Host: AuthorsLabel, TabLabel: name);
     }
 
-    /// <summary>作者の名前で作者の画面を開く（画面書き出し・テスト用）。</summary>
-    public void OpenAuthorByName(string name) => OpenAuthorView(AuthorFolders.Key(name), name.Trim());
+    /// <summary>画面のタブが覚えた項目の名前（「作者^名前」）から作者のページの項目を作る。作者の名前でなければ null。</summary>
+    private static NavItem? AuthorNavFromLabel(string label) => AuthorFolders.NameOf(label) is { } name ? AuthorNav(name) : null;
+
+    /// <summary>作者のページの作者の名前（作者のページでなければ空）。</summary>
+    public string AuthorViewName => IsAuthorView ? SelectedNav!.TabLabel ?? "" : "";
+
+    /// <summary>作者の名前で作者のページを開く。</summary>
+    public void OpenAuthorByName(string name) => OpenAuthorView(name.Trim());
 
     /// <summary>作者の画面から作者のカードへ戻る。</summary>
     private void CloseAuthorView()

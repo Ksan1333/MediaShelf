@@ -1,0 +1,156 @@
+<UserControl x:Class="MediaShelf.App.Collect.Creators.AuthorHeader"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:creators="clr-namespace:MediaShelf.App.Collect.Creators"
+             Focusable="False">
+    <!--
+        作者のページのいちばん上（2026-12-16）。その人の顔・名前・タグ・メモと、登録したサイト、まとめて保存・そのほかのメニュー。下に、メディアの札と並べ方。
+        地は、いちばん新しい作品の絵を小さくぼかしたもの（上に暗い色を重ね、文字はいつも読める）。幅が足りなければ、右のまとまりを下の段へ移す。
+    -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../../Themes/Theme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <!-- 絵の上に置くボタン（半透明の白い地） -->
+            <Style x:Key="GlassButton" TargetType="Button">
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                <Setter Property="FontSize" Value="13"/>
+                <Setter Property="Height" Value="34"/>
+                <Setter Property="Padding" Value="14,0"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Background" Value="#2EFFFFFF"/>
+                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" CornerRadius="10" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#4DFFFFFF"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="TagPill" TargetType="Button" BasedOn="{StaticResource GlassButton}">
+                <Setter Property="Height" Value="24"/>
+                <Setter Property="Padding" Value="10,0"/>
+                <Setter Property="Margin" Value="0,0,7,6"/>
+            </Style>
+            <!-- サイトの丸い印 -->
+            <Style x:Key="AccountButton" TargetType="Button">
+                <Setter Property="Width" Value="38"/>
+                <Setter Property="Height" Value="38"/>
+                <Setter Property="Margin" Value="8,0,0,8"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid>
+                                <ContentPresenter/>
+                                <Ellipse x:Name="Ring" Stroke="White" StrokeThickness="2" Visibility="Collapsed"/>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Ring" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel TextElement.Foreground="{StaticResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}" TextElement.FontSize="13">
+        <Grid x:Name="Banner" MinHeight="176" Background="Transparent" MouseRightButtonUp="OnBannerMenu">
+            <Border CornerRadius="14" Background="{StaticResource SurfaceBrush}"/>
+            <Border x:Name="Backdrop" CornerRadius="14" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <Border x:Name="Shade" CornerRadius="14" Background="#B8141417" Visibility="Collapsed"/>
+            <Grid x:Name="Body" Margin="24,20" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <creators:FaceMark x:Name="Face" Width="126" Height="126" Ring="3" VerticalAlignment="Center"/>
+
+                <StackPanel Grid.Column="1" Margin="22,0,28,0" VerticalAlignment="Center">
+                    <!-- 名前は長ければ … で切り、印はいつも見せる -->
+                    <Grid HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="NameText" FontSize="26" FontWeight="Bold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                        <Button x:Name="StarButton" Grid.Column="1" Style="{StaticResource NavButton}" FontSize="18" Margin="8,2,0,0" VerticalAlignment="Center" Click="OnFavorite"/>
+                        <Border x:Name="Badge" Grid.Column="2" Margin="8,2,0,0" Padding="7,1" CornerRadius="9" VerticalAlignment="Center">
+                            <TextBlock x:Name="BadgeText" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
+                        </Border>
+                    </Grid>
+                    <WrapPanel x:Name="Tags" Margin="0,9,0,-6"/>
+                    <TextBlock x:Name="MemoText" Margin="0,11,0,0" MaxHeight="38" LineHeight="19" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Foreground="#FFE4E4E8"/>
+                </StackPanel>
+
+                <!-- 右のまとまり。幅が足りなければ下の段へ移し、印とボタンを 1 段に並べる（AuthorHeader.xaml.cs の Arrange） -->
+                <Grid x:Name="Side" Grid.Column="2" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="StatsText" Grid.ColumnSpan="2" Margin="0,0,0,12" HorizontalAlignment="Right" Foreground="#FFE4E4E8"/>
+                    <!-- 登録したサイトは、全部見せる（2026-11-13 ユーザー希望「もちろん全部見えるようにね」）。多ければ折り返す -->
+                    <WrapPanel x:Name="Accounts" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,0,4" MaxWidth="368" HorizontalAlignment="Right"/>
+                    <StackPanel x:Name="Actions" Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button x:Name="CheckButton" Style="{StaticResource BarPrimary}" Height="34" Padding="14,0" Margin="0,0,8,0" FontSize="13" Content="確認済みにして次へ" Click="OnCheck"
+                                ToolTip="この作者を確認済みにして、次の未確認の作者へ進む"/>
+                        <Button x:Name="RegisterButton" Style="{StaticResource BarPrimary}" Height="34" Padding="14,0" Margin="0,0,8,0" FontSize="13" Click="OnRegister"
+                                ToolTip="この名前で作者に登録する（保存した作品は、作者のフォルダーへ移します）">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" FontSize="14" FontWeight="Normal" VerticalAlignment="Center"/>
+                                <TextBlock Text="作者に登録" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="CollectButton" Style="{StaticResource GlassButton}" Margin="0,0,8,0" Click="OnCollect">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE896;" FontSize="14" VerticalAlignment="Center"/>
+                                <TextBlock Text="サイトの作品をまとめて保存" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="MoreButton" Style="{StaticResource GlassButton}" Padding="11,0" Click="OnMore" ToolTip="この作者の操作" AutomationProperties.Name="この作者の操作">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE712;" FontSize="14"/>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Grid>
+        </Grid>
+
+        <!-- メディアの札と、並べ方 -->
+        <DockPanel x:Name="Bottom" Margin="0,12,0,12" MinHeight="32">
+            <Button x:Name="SortButton" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="12,0,0,0" VerticalAlignment="Top" Height="32" Padding="12,0" Click="OnSort" ToolTip="並べ替え">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="SortText" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                    <TextBlock Margin="8,1,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <WrapPanel x:Name="MediaChips" Margin="0,0,0,-8"/>
+        </DockPanel>
+    </StackPanel>
+</UserControl>

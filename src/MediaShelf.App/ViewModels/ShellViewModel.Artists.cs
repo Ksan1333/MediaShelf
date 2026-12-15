@@ -5,23 +5,12 @@ using MediaShelf.Core.Platform;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>作者の画面の「メディア別」のカード 1 枚: 作者のフォルダーをメディアごとにまとめたもの。</summary>
-public sealed record ArtistMediaFolder(string Label, int Count, long Bytes, IReadOnlyList<WorkRow> Covers, IReadOnlyList<string> Paths, bool InGallery = true)
-{
-    /// <summary>カードの下に出す場所（多ければ「ほか n」）。</summary>
-    public string PathText => Paths.Count <= 1 ? Paths.FirstOrDefault() ?? "" : $"{Paths[0]} ほか {Paths.Count - 1}";
-}
+/// <summary>作者の作品を、メディアごとに数えたもの（「画像 118」）。</summary>
+public sealed record AuthorMediaCount(string Label, int Count);
 
-/// <summary>まだ作者に登録していない作者（保存先の「@tmp\名前」のフォルダー）。</summary>
-public sealed record TmpAuthor(string Name, int Count, IReadOnlyList<string> Places)
-{
-    public string Subtitle => $"{string.Join("・", Places.Take(2))}{(Places.Count > 2 ? " ほか" : "")} · {Count:N0} 件";
-}
-
-// ---- アーティストの画面（MediaPick の統合の段階4。2026-11-11）----
-// 「作者別」を、MediaPick の作者の画面（一覧と詳細を 1 画面に）に置き換える。画面は Collect/ArtistsPage（集めるの DB・ダウンロードを使う）。
-// ここは手元のライブラリの側: 作者のフォルダーのメディアごとのまとめ・@tmp の未登録の作者・作者の作品を開く。
-// 集めるを引き継ぐ前（collect.db を持っていない）は、今までの作者のカードの画面を出す。
+// ---- 作者別の画面（MediaPick の統合の段階4。2026-11-11。2026-12-16 に作者の棚へ作り直し）----
+// 画面は Collect/ArtistsPage（集めるの DB・ダウンロードを使う）。ここは手元のライブラリの側: 作者ごとの作品の索引・@tmp の未登録の作者。
+// 1 人の作者の作品を並べる画面は ShellViewModel.AuthorPage.cs。集めるを引き継ぐ前（collect.db を持っていない）は、今までの作者のカードの画面を出す。
 public sealed partial class ShellViewModel
 {
     private bool? _artistsAvailable;
@@ -52,6 +41,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsArtistsPage));
         OnPropertyChanged(nameof(IsAuthorCardsPage));
         OnPropertyChanged(nameof(VisibleAuthorItems));
+        OnPropertyChanged(nameof(ShowAuthorParts)); // 作者のページを見ているとき
+        RaiseSidebarTree();
         NotifyBackgroundMenu();
     }
 
@@ -105,148 +96,118 @@ public sealed partial class ShellViewModel
         return snapshot.Index;
     }
 
-    /// <summary>作者のカードの中身（作者のキー・名前・作品数・メディアの名前・カードの絵の作品）。</summary>
-    private readonly record struct AuthorItemSpec(string Key, string Name, int Count, IReadOnlyList<string> Labels, WorkSummary Cover);
+    /// <summary>作者のカードの中身（作者のキー・名前・作品数・メディアごとの件数・カードの絵の作品・容量・最後に届いた日）。</summary>
+    private sealed record AuthorItemSpec(string Key, string Name, int Count, IReadOnlyList<AuthorMediaCount> Media, IReadOnlyList<WorkSummary> Covers,
+        long Bytes, DateTime LastArrived)
+    {
+        /// <summary>カードの絵の数。</summary>
+        private const int CoverCount = 3;
 
-    /// <summary>まだ登録していない作者の集計（TmpAuthors で、登録した作者を除いて並べる）。</summary>
-    private sealed record TmpAuthorTotal(string Key, string Name, int Count, IReadOnlyList<string> Places);
+        public static AuthorItemSpec Of(string key, string name, IReadOnlyList<AuthorWork> works)
+        {
+            // 絵は新しいものから。絵のない作品（ゲーム・表紙のない音声など）は、絵のある作品が 1 つもないときだけ、その種類の印を 1 つ
+            static bool HasPicture(WorkSummary w) => w.ThumbnailMode is ThumbnailMode.Image or ThumbnailMode.ZipFirstImage
+                || w.ThumbnailMode == ThumbnailMode.Shell && w.Kind is MediaKind.Video or MediaKind.Manga or MediaKind.Image;
+            var newest = works.Select(w => w.Work).OrderByDescending(HasPicture).ThenByDescending(ArrivedAt).Take(CoverCount).ToList();
+            return new AuthorItemSpec(key, name, works.Count, CountMedia(works),
+                HasPicture(newest[0]) ? [.. newest.Where(HasPicture)] : [newest[0]], works.Sum(w => w.Work.SizeBytes), works.Max(w => ArrivedAt(w.Work)));
+        }
 
-    /// <summary>作品の一覧 1 つから作った作者の索引・メディアの名前・作者のカードの中身・未登録の作者の集計。</summary>
+        /// <summary>メディアごとの件数（多い順）。</summary>
+        public static IReadOnlyList<AuthorMediaCount> CountMedia(IEnumerable<AuthorWork> works) =>
+            [.. works.CountBy(w => w.Label).Select(m => new AuthorMediaCount(m.Key, m.Value)).OrderByDescending(m => m.Count).ThenBy(m => m.Label, ExplorerOrder.Instance)];
+
+        /// <summary>届いた日（UTC）: ファイルの更新日時と、ライブラリに入った日時の早いほう（まとめて登録した前からのものは、ファイルの日時になる）。</summary>
+        public static DateTime ArrivedAt(WorkSummary work) => work.ModifiedAt is { } modified && (modified < work.CreatedAt || work.CreatedAt == default) ? modified : work.CreatedAt;
+    }
+
+    /// <summary>作者の作品なら、作者のキー・名前と作品（メディアの名前つき）。</summary>
+    private static (string Key, string Name, AuthorWork Work)? AuthorWorkOf(WorkSummary work, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots,
+        Dictionary<(string RootId, string Path), string> labels)
+    {
+        if (AuthorFolders.Find(work.SourcePath) is { } folder)
+            return (folder.Key, folder.Name, new AuthorWork(work, AuthorMediaLabelOf(work.RootId, folder, media, roots, labels), folder.Path));
+        if (TmpAuthorFolder(work.SourcePath) is not { } tmp)
+            return null;
+        // メディアの名前は @tmp のフォルダーで決める（どのメディアにも入らなければ @tmp の上のフォルダーの名前。例 65_fan）
+        var place = new AuthorFolder(tmp.Path[..tmp.Path.LastIndexOf('\\')], tmp.Name);
+        return (TmpAuthorKey(tmp.Name), tmp.Name, new AuthorWork(work, AuthorMediaLabelOf(work.RootId, place, media, roots, labels), tmp.Path));
+    }
+
+    /// <summary>作品の一覧 1 つから作った作者の索引・作者のカードの中身・未登録の作者のカードの中身。</summary>
     private sealed record AuthorsSnapshot(IReadOnlyList<WorkSummary> Works, IReadOnlyList<MediaDefinition> Media,
-        Dictionary<string, List<AuthorWork>> Index, Dictionary<(string RootId, string Path), string> Labels,
-        IReadOnlyList<AuthorItemSpec> Items, IReadOnlyList<TmpAuthorTotal> TmpAuthors);
+        Dictionary<string, List<AuthorWork>> Index, IReadOnlyList<AuthorItemSpec> Items, IReadOnlyList<AuthorItemSpec> TmpAuthors);
 
     /// <summary>
     /// 作品の一覧から作者の索引などを作る（2026-11-20 フリーズ対策 #2: 裏のスレッドで作れるよう、画面の状態は読まない）。
     /// 作者のフォルダー（作者^名前）。なければ、まだ登録していない作者（@tmp\名前。キーは TmpAuthorKey）。
+    /// 2026-12-16: 同じ名前なら 1 人とみなし、@tmp に残っている作品も作者のフォルダーの作品と一緒にする（登録した直後や、あとから届いたものが分かれて見えないように）。
     /// </summary>
     private static AuthorsSnapshot AuthorsSnapshotOf(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaDefinition> media, IReadOnlyList<RootStatus> roots)
     {
         var labels = new Dictionary<(string RootId, string Path), string>();
         var index = new Dictionary<string, List<AuthorWork>>(StringComparer.Ordinal);
-        var tmpAuthors = new Dictionary<string, (string Name, int Count, HashSet<string> Places)>(StringComparer.Ordinal);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal); // 作者の名前（最初に見つけた表記）
         foreach (var work in works)
         {
-            string key, label;
-            if (AuthorFolders.Find(work.SourcePath) is { } folder)
-                (key, label) = (folder.Key, AuthorMediaLabelOf(work.RootId, folder, media, roots, labels));
-            else if (TmpAuthorFolder(work.SourcePath) is { } tmp)
-            {
-                // メディアの名前は @tmp のフォルダーで決める（どのメディアにも入らなければ @tmp の上のフォルダーの名前。例 65_fan）
-                folder = tmp;
-                key = TmpAuthorKey(tmp.Name);
-                var place = tmp.Path[..tmp.Path.LastIndexOf('\\')];
-                label = AuthorMediaLabelOf(work.RootId, new AuthorFolder(place, tmp.Name), media, roots, labels);
-                // 未登録の作者の集計（名前は最初に見つけた表記）
-                var tmpKey = AuthorFolders.Key(tmp.Name);
-                if (tmpAuthors.TryGetValue(tmpKey, out var author))
-                {
-                    author.Places.Add(place);
-                    tmpAuthors[tmpKey] = author with { Count = author.Count + 1 };
-                }
-                else
-                    tmpAuthors[tmpKey] = (tmp.Name, 1, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { place });
-            }
-            else
+            if (AuthorWorkOf(work, media, roots, labels) is not var (key, name, found))
                 continue;
             if (!index.TryGetValue(key, out var list))
+            {
                 index[key] = list = [];
-            list.Add(new AuthorWork(work, label, folder.Path));
+                names[key] = name;
+            }
+            list.Add(found);
         }
-        // 作品は作品の一覧の並び（CatalogStore.WorkOrder: フォルダーが先・名前はエクスプローラーと同じ順）のまま（メディアの作品・カードの絵がこの順）。
+        // 作品は作品の一覧の並び（CatalogStore.WorkOrder: フォルダーが先・名前はエクスプローラーと同じ順）のまま（作者のページの名前順・カードの絵がこの順）。
         // 一覧を頭から読んで足したので並べ直さない（2026-11-20。前はパスの自然順に並べ直していて、ギャラリーの名前順と違った）
+        foreach (var tmpKey in index.Keys.Where(IsTmpAuthorKey).ToList())
+        {
+            if (!index.TryGetValue(FolderAuthorKey(tmpKey), out var same))
+                continue;
+            same.AddRange(index[tmpKey]);
+            same.Sort((a, b) => MediaShelf.Data.CatalogStore.WorkOrder.Compare(a.Work, b.Work));
+            index.Remove(tmpKey);
+        }
         List<AuthorItemSpec> items = [.. index
-            .Where(a => !IsTmpAuthorKey(a.Key)) // 未登録の作者（@tmp\名前）は作者別の下の欄に別に出す
-            .Select(a => new AuthorItemSpec(a.Key, AuthorFolders.Find(a.Value[0].Work.SourcePath)?.Name ?? a.Key, a.Value.Count,
-                [.. a.Value.Select(w => w.Label).Distinct(StringComparer.Ordinal).Order(ExplorerOrder.Instance)], a.Value[0].Work))
-            .OrderBy(a => a.Name, ExplorerOrder.Instance)]; // 2026-11-20: 作者の名前・メディアの名前はエクスプローラーと同じ名前の順
-        List<TmpAuthorTotal> totals = [.. tmpAuthors.Select(a =>
-            new TmpAuthorTotal(a.Key, a.Value.Name, a.Value.Count, [.. a.Value.Places.Order(Comparer<string>.Create(ExplorerOrder.ComparePaths))]))];
-        return new AuthorsSnapshot(works, media, index, labels, items, totals);
+            .Where(a => !IsTmpAuthorKey(a.Key)) // 未登録の作者（@tmp\名前）は作者別の「未登録」に別に出す
+            .Select(a => AuthorItemSpec.Of(a.Key, names[a.Key], a.Value))
+            .OrderBy(a => a.Name, ExplorerOrder.Instance)]; // 2026-11-20: 作者の名前はエクスプローラーと同じ名前の順
+        List<AuthorItemSpec> tmpAuthors = [.. index.Where(a => IsTmpAuthorKey(a.Key)).Select(a => AuthorItemSpec.Of(a.Key, names[a.Key], a.Value))];
+        return new AuthorsSnapshot(works, media, index, items, tmpAuthors);
     }
 
-    /// <summary>作った索引を使う（メディアの名前の覚えも、その索引を作ったときのものに入れ替える）。</summary>
+    /// <summary>作った索引を使う。</summary>
     private void UseAuthorIndex(AuthorsSnapshot snapshot)
     {
-        _authorMediaLabels.Clear();
-        foreach (var (key, label) in snapshot.Labels)
-            _authorMediaLabels[key] = label;
         (_authorIndex, _authorIndexSource, _authorIndexMedia) = (snapshot.Index, snapshot.Works, snapshot.Media);
         _authorItemSpecs = snapshot.Items;
         (_tmpAuthors, _tmpAuthorsSource) = (snapshot.TmpAuthors, snapshot.Works);
     }
 
-    /// <summary>まだ登録していない作者の集計と、それを作ったときの作品の一覧。</summary>
-    private IReadOnlyList<TmpAuthorTotal> _tmpAuthors = [];
+    /// <summary>まだ登録していない作者のカードの中身と、それを作ったときの作品の一覧。</summary>
+    private IReadOnlyList<AuthorItemSpec> _tmpAuthors = [];
 
     private IReadOnlyList<WorkSummary>? _tmpAuthorsSource;
 
-    /// <summary>作者のフォルダーを、メディアごとにまとめる（作者の画面の「メディア別」）。メディアの名前の順。</summary>
-    public IReadOnlyList<ArtistMediaFolder> AuthorMedia(string key)
-    {
-        var groups = new Dictionary<string, (List<WorkSummary> Works, HashSet<string> Paths)>(StringComparer.Ordinal);
-        foreach (var (work, label, path) in AuthorIndex().GetValueOrDefault(key) ?? [])
-        {
-            if (!groups.TryGetValue(label, out var group))
-                groups[label] = group = ([], new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            group.Works.Add(work);
-            group.Paths.Add(path);
-        }
-        return groups
-            .Select(g => new ArtistMediaFolder(g.Key, g.Value.Works.Count, g.Value.Works.Sum(w => w.SizeBytes),
-                [.. g.Value.Works.Take(3).Select(RowFor)],
-                [.. g.Value.Paths.Order(Comparer<string>.Create(ExplorerOrder.ComparePaths))],
-                InGallery: !IsTmpAuthorKey(key))) // 未登録の作者（@tmp）はギャラリー（作者別 › 名前）に出ない
-            .OrderBy(g => g.Label, ExplorerOrder.Instance)
-            .ToList();
-    }
-
-    /// <summary>
-    /// 作者の 1 つのメディアのフォルダーの作品（アーティストの画面の詳しい欄の中に並べる。2026-11-12 ユーザー希望
-    /// 「アーティスト詳細のメディアをダブルクリックしてもアーティスト詳細の枠の中で開かれるような形にしてほしい」）。名前の順。
-    /// </summary>
-    public IReadOnlyList<WorkRow> AuthorMediaWorks(string key, string label) =>
-        [.. (AuthorIndex().GetValueOrDefault(key) ?? []).Where(w => w.Label == label).Select(w => RowFor(w.Work))];
-
-    /// <summary>
-    /// 作品を開く（ダブルクリックと同じ。ビューア・プレイヤー・既定のアプリ）。
-    /// list を渡したら、ビューアの左の一覧と前後の作品はその並び（見ていた一覧と同じ順）にする
-    /// （2026-11-12 ユーザー指摘「ギャラリーとビュワー一覧の並びが違う」: 作者別の欄から開くと、裏の画面の一覧を使っていた）。
-    /// </summary>
-    public async Task OpenWorkAsync(WorkRow row, IReadOnlyList<WorkRow>? list = null, string label = "")
-    {
-        if (list is null || !list.Contains(row))
-        {
-            await OpenAsync(row);
-            return;
-        }
-        // 開く処理は、開く作品が入っている絞った一覧をそのまま使う（KeptViewerList）
-        (_viewerList, _viewerListLabel) = (list, label);
-        await OpenAsync(row);
-        if (ActionWork?.Work.Id == row.Work.Id)
-            UpdateViewerItems();
-        else if (Viewer is null && !IsVideoOpen && !CanPlay(row.Work))
-            (_viewerList, _viewerListLabel) = (null, ""); // ビューアで開かなかった（既定のアプリ・ゲーム）
-    }
-
     /// <summary>
     /// まだ作者に登録していない作者: 登録フォルダーの中の「@tmp\名前\…」にある作品を、名前ごとにまとめる
-    /// （集めるで、登録していない作者の作品を入れるところ。作品の多い順）。登録した作者の名前のものは出さない。
+    /// （集めるで、登録していない作者の作品を入れるところ。作品の多い順）。登録した作者の名前のものは出さない。キーは <see cref="TmpAuthorKey"/>。
     /// </summary>
-    public IReadOnlyList<TmpAuthor> TmpAuthors(IEnumerable<string> registeredNames)
+    public IReadOnlyList<AuthorItem> TmpAuthors(IEnumerable<string> registeredNames)
     {
-        var registered = registeredNames.Select(AuthorFolders.Key).ToHashSet(StringComparer.Ordinal);
+        var registered = registeredNames.Select(TmpAuthorKey).ToHashSet(StringComparer.Ordinal);
         return [.. TmpAuthorTotals()
             .Where(a => !registered.Contains(a.Key))
-            .Select(a => new TmpAuthor(a.Name, a.Count, a.Places))
-            .OrderByDescending(a => a.Count).ThenBy(a => a.Name, ExplorerOrder.Instance)];
+            .OrderByDescending(a => a.Count).ThenBy(a => a.Name, ExplorerOrder.Instance)
+            .Select(AuthorItemOf)];
     }
 
     /// <summary>
     /// まだ登録していない作者の集計（作者の索引と同じ決め方: 作者^名前のフォルダーの中は、その作者の作品）。2026-11-20 フリーズ対策 #2:
     /// 作者の索引と一緒に（作者別を開いたときは裏で）作って使い回す。前は作者別を読み直すたびに、画面のスレッドで全作品を見ていた。
     /// </summary>
-    private IReadOnlyList<TmpAuthorTotal> TmpAuthorTotals()
+    private IReadOnlyList<AuthorItemSpec> TmpAuthorTotals()
     {
         if (!ReferenceEquals(_tmpAuthorsSource, _allWorks))
         {
@@ -259,11 +220,16 @@ public sealed partial class ShellViewModel
     /// <summary>集めるで、登録していない作者の作品を入れるフォルダー。</summary>
     public const string CollectTmpFolder = "@tmp";
 
+    internal const string TmpAuthorPrefix = "@tmp:";
+
     /// <summary>まだ登録していない作者（@tmp\名前）の作品を、作者の索引で引くキー（作者^名前のキーとは分ける）。</summary>
-    public static string TmpAuthorKey(string name) => "@tmp:" + AuthorFolders.Key(name);
+    public static string TmpAuthorKey(string name) => TmpAuthorPrefix + AuthorFolders.Key(name);
 
     /// <summary>キーが、まだ登録していない作者（@tmp\名前）のものか。</summary>
-    public static bool IsTmpAuthorKey(string key) => key.StartsWith("@tmp:", StringComparison.Ordinal);
+    public static bool IsTmpAuthorKey(string key) => key.StartsWith(TmpAuthorPrefix, StringComparison.Ordinal);
+
+    /// <summary>まだ登録していない作者のキーと同じ名前の、作者のフォルダーのキー（作者のフォルダーのキーならそのまま）。</summary>
+    public static string FolderAuthorKey(string key) => IsTmpAuthorKey(key) ? key[TmpAuthorPrefix.Length..] : key;
 
     /// <summary>
     /// 作品のパス（ルートからの相対パス）が「…\@tmp\名前\…」なら、その「…\@tmp\名前」のフォルダーと名前。
@@ -282,21 +248,11 @@ public sealed partial class ShellViewModel
         return name.Length == 0 ? null : new AuthorFolder(path[..end], name);
     }
 
-    /// <summary>作者の作品を開く（label があれば、そのメディアのフォルダーの中まで）。</summary>
-    public void OpenAuthorMedia(string key, string name, string? label = null)
-    {
-        OpenAuthorView(key, name);
-        if (label is not null && Items.OfType<GroupCard>().Any(c => c.Label == label))
-            OpenGroup(label);
-    }
-
-    /// <summary>作者のフォルダーをエクスプローラーで開く（メディアのフォルダー 1 つ、なければすべて）。</summary>
+    /// <summary>作者のフォルダーをエクスプローラーで開く（label があれば、そのメディアのフォルダーだけ。多くても 5 つまで）。</summary>
     public void RevealAuthorFolders(string key, string name, string? label = null)
     {
-        var folders = AuthorFolderList(key)
-            .Where(f => label is null || AuthorMediaLabel(f.RootId, new AuthorFolder(f.Path, name)) == label)
-            .Take(5).ToList();
-        var paths = OnlineFolderPaths(folders);
+        var paths = OnlineFolderPaths(WorksOfAuthor(FolderAuthorKey(key)).Where(w => label is null || w.Label == label)
+            .Select(w => (w.Work.RootId, w.FolderPath)).Distinct().Take(5));
         // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
         OpenInBackground(() => paths.Count(p => _opener.Open(p) == OpenResult.Opened),
             opened => opened > 0 ? $"「{name}」のフォルダーを開きました" : $"「{name}」のフォルダーを開けませんでした（ドライブが接続されていないかもしれません）");

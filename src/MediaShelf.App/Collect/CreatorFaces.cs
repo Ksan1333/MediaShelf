@@ -117,6 +117,13 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
         if (!c.LinksChecked || (!c.AvatarChecked && c.Accounts.Count > 0)) Enqueue(c.Id);
     }
 
+    /// <summary>保存してあるアイコンを、裏で width の幅で読む（作者のページの大きい顔。なければ null）。</summary>
+    public Task<ImageSource?> DecodeAsync(long id, int width)
+    {
+        var path = PathFor(id);
+        return Task.Run(() => Decode(path, width));
+    }
+
     /// <summary>アイコンのファイルが保存してあるか（読み終わる前でも分かる。「アイコンなし」の絞り込み用）。</summary>
     public bool HasAvatar(long id) => cache.ContainsKey(id) || File.Exists(PathFor(id));
 

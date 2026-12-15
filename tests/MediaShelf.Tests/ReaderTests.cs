@@ -1251,7 +1251,7 @@ public sealed class ReaderTests : IDisposable
     }
 
     /// <summary>
-    /// 2026-11-13 ユーザー指摘「ビュワーでお気に入り推しても反映されない」: 一覧（Works）にない作品（アーティストの画面の欄などから開いたもの）でも、
+    /// 2026-11-13 ユーザー指摘「ビュワーでお気に入り推しても反映されない」: 一覧（Works）にない作品（エクスプローラーから開いたファイルの、同じフォルダーの作品など）でも、
     /// 帯のお気に入りを押したら帯の文字が変わる。
     /// </summary>
     [Fact]
@@ -1262,7 +1262,7 @@ public sealed class ReaderTests : IDisposable
         var images = shell.Works.Where(w => ShellViewModel.CanOpenInApp(w.Work)).ToList();
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "音声"); // 一覧にはもう出ていない
         Assert.DoesNotContain(shell.Works, w => w.Work.Id == images[0].Work.Id);
-        await shell.OpenWorkAsync(images[0], images, "欄");
+        await shell.OpenWithListAsync(images[0], images, "欄");
         Assert.Equal("お気に入り", shell.ActionFavoriteText);
 
         await shell.WorkActionCommand.ExecuteAsync("favorite");

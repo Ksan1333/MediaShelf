@@ -217,13 +217,16 @@ public static class DemoLibrary
         Zip(root, @"30_manga\作者^架空作家H\架空の読み切り.zip", seed: 33, "001.png");
     }
 
-    /// <summary>アーティストの画面の見本（段階4）: 集めるが登録していない作者の作品を入れた @tmp のフォルダー。</summary>
+    /// <summary>集めるが登録していない作者の作品を入れた @tmp のフォルダー。</summary>
     public static void AddTmpAuthors(string root)
     {
         for (var i = 0; i < 2; i++)
             Image(root, FanFolder + $@"\@tmp\架空の投稿者\2024-09-0{i + 1}_架空の下描き.jpg", 600, 800, 110 + i);
         Image(root, @"30_manga\@tmp\架空サークルQ\架空の表紙.png", 600, 800, 120);
     }
+
+    /// <summary>漫画の ZIP（作者の棚の見本）。</summary>
+    internal static void AddComic(string root, string relativePath, int seed) => Zip(root, relativePath, seed, "001.png", "002.png");
 
     private static readonly Dictionary<(string, int, double), byte[]> MediaCache = [];
     private static readonly Lock MediaGate = new();

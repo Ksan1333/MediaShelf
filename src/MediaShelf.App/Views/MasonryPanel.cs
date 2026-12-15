@@ -5,6 +5,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.ViewModels;
 
 namespace MediaShelf.App.Views;
@@ -14,6 +15,8 @@ namespace MediaShelf.App.Views;
 /// 幅のそろった列に、絵の縦横比のままの高さで詰めて並べる。次の項目はいちばん短い列へ置くので、項目の上端は並びの順に下がっていく
 /// （見えている範囲を二分探索で求められる）。見出しは横いっぱいに置き、そこで列の下端をそろえ直す。
 /// 画面の近くのものだけを作る（<see cref="MasonryItems"/> を ItemsSource にした ItemsControl で使う）。
+/// 作者のページ（<see cref="RowHeight"/> を入れたとき）は、列に詰める代わりに、段ごとに高さをそろえて幅いっぱいに並べ、絵の下に名前の段を空ける
+/// （2026-12-16。区切り方はダウンロードの画面の壁と同じ <see cref="ArrivalRows"/>）。
 /// </summary>
 public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
 {
@@ -22,6 +25,9 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
 
     public static readonly DependencyProperty ColumnWidthProperty = DependencyProperty.Register(nameof(ColumnWidth), typeof(double), typeof(MasonryPanel),
         new FrameworkPropertyMetadata(200.0, FrameworkPropertyMetadataOptions.AffectsMeasure, OnLayoutInput));
+
+    public static readonly DependencyProperty RowHeightProperty = DependencyProperty.Register(nameof(RowHeight), typeof(double), typeof(MasonryPanel),
+        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsMeasure, OnLayoutInput));
 
     public static readonly DependencyProperty ShapesProperty = DependencyProperty.Register(nameof(Shapes), typeof(ImageShapes), typeof(MasonryPanel),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsMeasure, OnShapes));
@@ -32,13 +38,21 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     /// <summary>フォルダー・グループのカードの下のあき（名前の文字があるので、絵どうしより広い）。</summary>
     private const double CardBottomGap = 10;
 
+    /// <summary>段の高さをそろえて並べるときの、絵の下の名前の段と、段のあき（ダウンロードの画面の壁と同じ）。</summary>
+    private const double NameHeight = ArrivalTile.CaptionHeight, RowGap = 11;
+
     private readonly DispatcherTimer _shapeTimer;
     private readonly Dictionary<object, double> _measured = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Type, double> _typical = [];
     private MasonryItems _items = MasonryItems.Empty;
     private double[] _top = [];
     private double[] _height = [];
+    private double[] _left = [];
+    private double[] _width = [];
+
+    /// <summary>列の番号（段の高さをそろえて並べるときは、段の番号）。</summary>
     private int[] _column = [];
+    private double _placedWidth;
     private double _tallest;
     private double _total;
     private bool _dirty = true;
@@ -71,6 +85,11 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     public int Columns { get => (int)GetValue(ColumnsProperty); set => SetValue(ColumnsProperty, value); }
 
     public double ColumnWidth { get => (double)GetValue(ColumnWidthProperty); set => SetValue(ColumnWidthProperty, value); }
+
+    /// <summary>段の高さの目安（0 なら、段の高さをそろえずに列へ詰める）。</summary>
+    public double RowHeight { get => (double)GetValue(RowHeightProperty); set => SetValue(RowHeightProperty, value); }
+
+    private bool IsInRows => RowHeight > 0;
 
     public ImageShapes? Shapes { get => (ImageShapes?)GetValue(ShapesProperty); set => SetValue(ShapesProperty, value); }
 
@@ -144,7 +163,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
         if (!same)
         {
             _measured.Clear();
-            (_top, _height, _column) = (new double[items.Count], new double[items.Count], new int[items.Count]);
+            (_top, _height, _left, _width, _column) = (new double[items.Count], new double[items.Count], new double[items.Count], new double[items.Count], new int[items.Count]);
         }
         Place();
         _dirty = false;
@@ -164,9 +183,55 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
 
     private void Place()
     {
+        _tallest = 0;
+        _placedWidth = _viewport.Width;
+        if (IsInRows)
+            PlaceInRows();
+        else
+            PlaceInColumns();
+    }
+
+    /// <summary>絵の高さをそろえた段を、上から順に置く（項目は作品だけ。見出しは横いっぱい）。</summary>
+    private void PlaceInRows()
+    {
+        var (top, line) = (0.0, 0);
+        for (var i = 0; i < _items.Count; line++)
+        {
+            if (_items[i] is GalleryRow)
+            {
+                Put(i, 0, _viewport.Width, HeightOf(_items[i]));
+                top += _height[i++];
+                continue;
+            }
+            var first = i;
+            while (i < _items.Count && _items[i] is not GalleryRow)
+                i++;
+            var ratios = new double[i - first];
+            for (var n = 0; n < ratios.Length; n++)
+                ratios[n] = ArrivalRows.Shape(_items[first + n] is WorkRow work ? 1 / (Shapes?.HeightRatio(work) ?? ImageShapes.Typical(work)) : 1);
+            foreach (var row in ArrivalRows.Break(ratios, _viewport.Width, RowHeight))
+            {
+                var height = Math.Round(row.Height) + NameHeight;
+                var places = ArrivalRows.Place(ratios, row, _viewport.Width);
+                for (var n = 0; n < row.Count; n++)
+                    Put(first + row.First + n, places[n].Left, places[n].Width, height);
+                top += height + RowGap;
+                line++;
+            }
+        }
+        _total = top;
+
+        void Put(int index, double left, double width, double height)
+        {
+            (_top[index], _left[index], _width[index], _height[index], _column[index]) = (top, left, width, height, line);
+            _tallest = Math.Max(_tallest, height);
+        }
+    }
+
+    private void PlaceInColumns()
+    {
         var columns = Math.Max(1, Columns);
         var bottoms = new double[columns];
-        _tallest = 0;
         for (var i = 0; i < _items.Count; i++)
         {
             var item = _items[i];
@@ -175,7 +240,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
             if (item is GalleryRow)
             {
                 var top = bottoms.Max();
-                (_top[i], _column[i]) = (top, 0);
+                (_top[i], _column[i], _left[i], _width[i]) = (top, 0, 0, _viewport.Width);
                 Array.Fill(bottoms, top + height);
                 continue;
             }
@@ -183,7 +248,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
             for (var c = 1; c < columns; c++)
                 if (bottoms[c] < bottoms[column])
                     column = c;
-            (_top[i], _column[i]) = (bottoms[column], column);
+            (_top[i], _column[i], _left[i], _width[i]) = (bottoms[column], column, column * (ColumnWidth + ShellViewModel.MasonryGap), ColumnWidth);
             bottoms[column] += height + (item is WorkRow ? ShellViewModel.MasonryGap : CardBottomGap);
         }
         _total = bottoms.Max();
@@ -214,20 +279,21 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     {
         for (var i = 0; i < _items.Count; i++)
             if (ReferenceEquals(_items[i], item) || item is WorkRow a && _items[i] is WorkRow b && a.Work.Id == b.Work.Id
-                || item is GroupHeaderRow a1 && _items[i] is GroupHeaderRow b1 && a1.Label == b1.Label)
+                || item is GroupHeaderRow a1 && _items[i] is GroupHeaderRow b1 && a1.Label == b1.Label
+                || item is AuthorHeaderRow && _items[i] is AuthorHeaderRow)
                 return i;
         return -1;
     }
 
     /// <summary>項目の置き場所（一覧の上端から）。</summary>
-    public Rect PlaceOf(int index) => new(_column[index] * (ColumnWidth + ShellViewModel.MasonryGap), _top[index],
-        _items[index] is GalleryRow ? _viewport.Width : ColumnWidth, _height[index]);
+    public Rect PlaceOf(int index) => new(_left[index], _top[index], _items[index] is GalleryRow ? _viewport.Width : _width[index], _height[index]);
 
     // ---- キー操作（2026-12-15） ----
 
     /// <summary>
     /// 矢印・Home / End・PageUp / PageDown を押したときに選ぶ項目の番号（動けなければ index のまま、項目がなければ -1）。
     /// ↑↓ は同じ列の上下、←→ は隣の列の同じ高さの絵（端の列では、次・前の段へ続く）。見出しは飛ばす。
+    /// 段の高さをそろえて並べているときは、←→ が前・次の絵、↑↓ が隣の段のいちばん近い絵。
     /// </summary>
     public int Neighbor(int index, Key key)
     {
@@ -240,10 +306,10 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
             return Next(FirstNear(_offset) - 1, 1, i => _top[i] + _height[i] / 2 > _offset) is >= 0 and var shown ? shown : Next(-1, 1, _ => true);
         var found = key switch
         {
-            Key.Down => Vertical(index, 1),
-            Key.Up => Vertical(index, -1),
-            Key.Right => Beside(index, 1),
-            Key.Left => Beside(index, -1),
+            Key.Down => IsInRows ? NextRow(index, 1) : Vertical(index, 1),
+            Key.Up => IsInRows ? NextRow(index, -1) : Vertical(index, -1),
+            Key.Right => IsInRows ? Next(index, 1, _ => true) : Beside(index, 1),
+            Key.Left => IsInRows ? Next(index, -1, _ => true) : Beside(index, -1),
             Key.PageDown => Closest(index, Middle(index) + _viewport.Height),
             Key.PageUp => Closest(index, Middle(index) - _viewport.Height),
             _ => -1,
@@ -252,6 +318,8 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     }
 
     private double Middle(int index) => _top[index] + _height[index] / 2;
+
+    private double Center(int index) => _left[index] + _width[index] / 2;
 
     /// <summary>from の次（前）の、見出しでなくて条件に合う項目。なければ -1。</summary>
     private int Next(int from, int by, Func<int, bool> match)
@@ -284,7 +352,22 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
         return best;
     }
 
-    /// <summary>←→ を続けている間の横の線（最後に選んだ項目と、線の高さ）。</summary>
+    /// <summary>隣の段の、横の位置がいちばん近い絵。続けて押しても、横の位置は始めの絵のまま。</summary>
+    private int NextRow(int index, int by)
+    {
+        var x = _line.Index == index ? _line.Y : Center(index);
+        var best = -1;
+        for (var i = Next(index, by, i => _column[i] != _column[index]); i >= 0 && i < _items.Count && (best < 0 || _column[i] == _column[best]); i += by)
+        {
+            if (best < 0 || Math.Abs(Center(i) - x) < Math.Abs(Center(best) - x))
+                best = i;
+        }
+        if (best >= 0)
+            _line = (best, x);
+        return best;
+    }
+
+    /// <summary>←→ を続けている間の横の線（最後に選んだ項目と、線の高さ。段の高さをそろえて並べているときは、↑↓ を続けている間の横の位置）。</summary>
     private (int Index, double Y) _line = (-1, 0);
 
     /// <summary>
@@ -348,7 +431,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
         {
             if (_items[i] is GalleryRow || i == index || (y > middle ? Middle(i) <= middle : Middle(i) >= middle))
                 continue;
-            var away = Math.Abs(Middle(i) - y) + Math.Abs(_column[i] - _column[index]) * ColumnWidth;
+            var away = Math.Abs(Middle(i) - y) + Math.Abs(Center(i) - Center(index));
             if (away < distance)
                 (best, distance) = (i, away);
         }
@@ -361,6 +444,8 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     {
         _viewport = new Size(double.IsInfinity(availableSize.Width) ? Columns * (ColumnWidth + ShellViewModel.MasonryGap) : availableSize.Width,
             double.IsInfinity(availableSize.Height) ? 600 : availableSize.Height);
+        if (IsInRows && Math.Abs(_viewport.Width - _placedWidth) > 0.5)
+            _dirty = true; // 幅いっぱいに並べるので、幅が変わったら区切り直す
         _ = InternalChildren; // ItemContainerGenerator は、子の一覧を一度読むまで使えない
         for (var pass = 0; pass < 4; pass++)
         {
@@ -389,8 +474,8 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
         {
             var at = new GeneratorPosition(i, 0);
             var index = generator.IndexFromGeneratorPosition(at);
-            if (index >= first && index < end)
-                continue;
+            if (index >= first && index < end || index >= 0 && _items[index] is AuthorHeaderRow)
+                continue; // 作者のページの見出しは、見えなくなっても残す（戻るたびに作り直さない）
             ((IRecyclingItemContainerGenerator)generator).Recycle(at, 1);
             RemoveInternalChildRange(i, 1);
         }
@@ -417,7 +502,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
                 var item = _items[i];
                 if (item is WorkRow)
                 {
-                    child.Measure(new Size(ColumnWidth, _height[i]));
+                    child.Measure(new Size(_width[i], _height[i]));
                     continue;
                 }
                 child.Measure(new Size(item is GalleryRow ? _viewport.Width : ColumnWidth + CardMargin, double.PositiveInfinity));

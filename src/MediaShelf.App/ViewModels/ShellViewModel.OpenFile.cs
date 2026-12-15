@@ -150,7 +150,7 @@ public partial class ShellViewModel
     }
 
     /// <summary>作品か、ライブラリの外のファイルの行を開く。左の一覧と前後の作品は rows の並び（opened を含む）。</summary>
-    private async Task OpenWithListAsync(WorkRow opened, IReadOnlyList<WorkRow> rows, string label)
+    internal async Task OpenWithListAsync(WorkRow opened, IReadOnlyList<WorkRow> rows, string label)
     {
         // 開く処理は、開く作品が入っている絞った一覧をそのまま使う（KeptViewerList）
         (_viewerList, _viewerListLabel) = (rows, label);

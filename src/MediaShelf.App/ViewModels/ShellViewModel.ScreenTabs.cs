@@ -189,7 +189,7 @@ public sealed partial class ShellViewModel
         }
         else if (IsAuthorView)
         {
-            title = _openGroup is null ? AuthorViewName : GroupName(_openGroup);
+            title = AuthorViewName; // メディアの札で絞っても、誰のページかが分かるように
             path = _openGroup is null ? $"{host.Label} › {AuthorViewName}" : $"{host.Label} › {AuthorViewName} › {GroupName(_openGroup)}";
         }
         else if (IsGalleryPage && IsInGroup)

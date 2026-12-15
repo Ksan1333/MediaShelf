@@ -1,0 +1,57 @@
+<UserControl x:Class="MediaShelf.App.Collect.Creators.CreatorList"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:creators="clr-namespace:MediaShelf.App.Collect.Creators"
+             Focusable="False">
+    <!-- 作者のページを見ている間、サイドバーの下の段に出す作者の一覧（2026-12-16）。作者別の棚と同じ人・同じ並び。押すと、その人のページへ移る -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../../Themes/Theme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="Person" TargetType="ListBoxItem">
+                <Setter Property="Height" Value="48"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
+                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Bd" CornerRadius="8" Margin="0,1" Padding="8,0" Background="Transparent">
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="#FF18334E"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <ListBox x:Name="People" Background="Transparent" BorderThickness="0" Padding="0" Foreground="{StaticResource TextBrush}" FontFamily="{StaticResource UiFont}" FontSize="13"
+             AutomationProperties.Name="作者の一覧" ItemContainerStyle="{StaticResource Person}" SelectionChanged="OnPicked"
+             PreviewMouseRightButtonDown="OnRightDown" PreviewMouseRightButtonUp="OnRightUp" PreviewMouseDown="OnMouseDown"
+             ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
+        <ListBox.ItemTemplate>
+            <DataTemplate DataType="{x:Type creators:ArtistRow}">
+                <DockPanel>
+                    <creators:FaceMark Face="{Binding}" Width="32" Height="32"/>
+                    <TextBlock DockPanel.Dock="Right" Margin="6,0,2,0" FontFamily="{StaticResource IconFont}" FontSize="11" Text="&#xE735;" VerticalAlignment="Center"
+                               Foreground="{StaticResource FavoriteBrush}" Visibility="{Binding FavoriteVisibility}"/>
+                    <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding SubText}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SubtleTextBrush}"/>
+                    </StackPanel>
+                </DockPanel>
+            </DataTemplate>
+        </ListBox.ItemTemplate>
+    </ListBox>
+</UserControl>

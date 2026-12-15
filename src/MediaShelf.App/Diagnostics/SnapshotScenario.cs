@@ -200,7 +200,10 @@ public static class SnapshotScenario
                 {
                     DemoLibrary.AddAuthorFolders(root);
                     if (SnapshotOptions.ArtistTabs.Contains(options.SettingsTab))
-                        DemoLibrary.AddTmpAuthors(root);
+                    {
+                        DemoCreators.AddFolders(root);
+                        DemoCreators.NameMedia(library, added.Root.Id);
+                    }
                     library.ScanRoot(library.GetRoots().Single());
                 }
                 // フォルダーの形式の見本（v0.44.0）: ファンサイトのフォルダーを開いて描くときだけ、架空の投稿を足して形式を付ける
@@ -352,7 +355,7 @@ public static class SnapshotScenario
                 var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
                 MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
                 if (artists)
-                    AddDemoCreators(collectStore, library.GetRoots().FirstOrDefault()?.CurrentPath);
+                    DemoCreators.Write(collectStore, library.GetRoots().Single().CurrentPath!, MediaShelf.App.Collect.CollectView.CollectFolder(data));
                 if (comike)
                 {
                     if (options.SettingsTab != "お気に入りなし")
@@ -793,15 +796,13 @@ public static class SnapshotScenario
                 shell = detached;
             }
             var shellView = new ShellView { DataContext = shell };
-            if (artists && shellView.ArtistsHost.Content is MediaShelf.App.Collect.ArtistsPage artistsPage)
+            if (artists)
             {
-                Wait(shell.WhenAuthorsBuilt()); // 手元の作者の索引は裏で作る
-                artistsPage.Reload();
-                artistsPage.SelectArtist(options.Open ?? "架空作家G");
+                Wait(DemoCreators.PoseAsync(shell, options.SettingsTab, options.Open)); // 2026-12-16: 架空の作者の棚と、作者のページ
                 if (options.Dialog is "artist-merge" or "artist-merge-flip")
                 {
                     // 2026-11-13: アーティストの統合の確認画面（矢印のボタンで向きを入れ替えたところも）
-                    var mergeWindow = artistsPage.DemoMergeDialog(options.Open ?? "架空作家H", options.Dialog == "artist-merge-flip");
+                    var mergeWindow = shell.Creators!.DemoMergeDialog(options.Open ?? "架空作家H", options.Dialog == "artist-merge-flip");
                     var content = (System.Windows.FrameworkElement)mergeWindow.Content;
                     mergeWindow.Content = null;
                     var frame = new System.Windows.Controls.Border { Child = content, Width = mergeWindow.Width, Background = mergeWindow.Background };
@@ -813,12 +814,8 @@ public static class SnapshotScenario
                     mergeWindow.Close();
                     return;
                 }
-                if (options.SettingsTab == "アーティストのメディア" && shell.AuthorItems.FirstOrDefault(a => a.Name == (options.Open ?? "架空作家G")) is { } author && shell.AuthorMedia(author.Key).FirstOrDefault() is { } firstMedia)
-                    artistsPage.ShowMediaWorks(firstMedia.Label); // 2026-11-12: 詳しい欄の中の作品
-                if (options.SettingsTab == "アーティストの未登録")
-                    artistsPage.SelectTmpAuthor(options.Open ?? "架空の投稿者"); // 2026-11-12: 未登録の作者を選ぶと作品を出す
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
-                Wait(Task.Delay(600)); // 絵は、並べたあとに裏で読む
+                Wait(Task.Delay(400)); // 作者のアイコンと、絵の形（段の区切り）は、並べたあとに裏で読む
             }
             if (comike && shellView.ComikeHost.Content is MediaShelf.App.Collect.ComikePage comikePage)
             {
@@ -851,7 +848,7 @@ public static class SnapshotScenario
                     Wait(Task.Delay(300)); // 表の列の幅は、並べたあとに決まる
                 }
             }
-            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "disk-file-menu" or "sort-menu" or "group-menu" or "view-menu"
+            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "artist-menu" or "artist-page-menu" or "disk-file-menu" or "sort-menu" or "group-menu" or "view-menu"
                 or "inbox-saved-audio-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
@@ -930,8 +927,6 @@ public static class SnapshotScenario
         System.Windows.FrameworkElement target;
         System.Windows.Controls.ContextMenu menu;
         object? card;
-        // 2026-11-13: 左のツリーの行（card-menu-tree）・アーティストの画面のメディアのカードも、右クリックと同じく CardMenu を描く
-        var artists = view.ArtistsHost.Content as MediaShelf.App.Collect.ArtistsPage;
         if (options.Dialog == "undo-menu" && Descendants(view).OfType<WorkActionBar>().FirstOrDefault() is { } bar
             && bar.FindName("MoreButton") is System.Windows.Controls.Button { ContextMenu: { } moreMenu } more)
         {
@@ -987,23 +982,38 @@ public static class SnapshotScenario
         }
         else if (options.Dialog == "artist-work-menu")
         {
-            // 2026-11-13: アーティストの画面の、メディアを開いた欄の作品（一覧の作品と同じ WorkMenu）
+            // 2026-11-13: 作者のページの作品（一覧の作品と同じ WorkMenu）
             target = Descendants(view).OfType<System.Windows.Controls.Border>().FirstOrDefault(e => e.DataContext is WorkRow && LazyMenu.GetKey(e) == "WorkMenu")
-                ?? throw new InvalidOperationException("アーティストの欄に作品がありません（--settings-tab アーティスト で作者を選ぶ）");
+                ?? throw new InvalidOperationException("作者のページに作品がありません（--settings-tab 作者のページ）");
             target.Tag = shell;
             menu = (System.Windows.Controls.ContextMenu)view.FindResource("WorkMenu");
             card = target.DataContext;
         }
-        else if (options.Dialog == "card-menu-tree"
-            ? Descendants(view).OfType<System.Windows.Controls.TreeViewItem>().FirstOrDefault(e => e.DataContext is SideTreeNode node && shell.CardForTreeNode(node) is not null) is { } row
-            : (System.Windows.FrameworkElement?)(artists is { IsVisible: true } || shell.IsArtistsPage
-                ? Descendants(view).OfType<System.Windows.Controls.Border>().FirstOrDefault(e => e.DataContext is ArtistMediaFolder) : null) is { } mediaCard)
+        else if (options.Dialog is "artist-menu" or "artist-page-menu")
         {
-            target = options.Dialog == "card-menu-tree"
-                ? Descendants(view).OfType<System.Windows.Controls.TreeViewItem>().First(e => e.DataContext is SideTreeNode node && shell.CardForTreeNode(node) is not null)
-                : Descendants(view).OfType<System.Windows.Controls.Border>().First(e => e.DataContext is ArtistMediaFolder);
-            card = target.DataContext is SideTreeNode treeNode ? shell.CardForTreeNode(treeNode)
-                : artists?.SelectedArtist is { } artist ? new AuthorMediaCard(artist.Key, artist.Name, (ArtistMediaFolder)target.DataContext) : null;
+            // 2026-12-16: 作者の棚のカード・作者のページの見出し（artist-menu）と、見出しの「…」（artist-page-menu）のメニュー
+            target = view;
+            var person = shell.Creators?.Book.FindByName(options.Open ?? DemoCreators.Main) ?? throw new InvalidOperationException("作者がいません（--page 作者別 --settings-tab 作者の棚）");
+            menu = options.Dialog == "artist-menu" ? shell.Creators.MenuFor(person, view) : shell.Creators.PageMenuFor(person, view);
+            card = menu.DataContext;
+            if (card is not null)
+                shell.PrepareCardMenu(card);
+        }
+        else if (options.Dialog == "card-menu" && shell.IsAuthorView && shell.AuthorPage?.Media.FirstOrDefault() is { } media)
+        {
+            // 作者のページの、メディアの札
+            target = view;
+            target.Tag = shell;
+            card = new AuthorMediaCard(shell.AuthorViewName, media.Label);
+            menu = (System.Windows.Controls.ContextMenu)view.FindResource("CardMenu");
+            shell.PrepareCardMenu(card);
+        }
+        else if (options.Dialog == "card-menu-tree"
+            && Descendants(view).OfType<System.Windows.Controls.TreeViewItem>().FirstOrDefault(e => e.DataContext is SideTreeNode node && shell.CardForTreeNode(node) is not null) is { } row)
+        {
+            // 2026-11-13: 左のツリーの行も、右クリックと同じく CardMenu を描く
+            target = row;
+            card = shell.CardForTreeNode((SideTreeNode)row.DataContext);
             menu = (System.Windows.Controls.ContextMenu)view.FindResource("CardMenu");
             target.Tag = shell;
             shell.PrepareCardMenu(card);
@@ -1105,26 +1115,6 @@ public static class SnapshotScenario
     }
 
     /// <summary>条件が満たされるまで（最大 20 秒）、このスレッドのメッセージを回して待つ。</summary>
-    /// <summary>
-    /// アーティストの画面の見本（段階4）: 集めるに登録した架空の作者。架空作家G はライブラリのフォルダーとつながり、
-    /// pixiv・X・Pawchive のアカウントと、見つけた作品 5 件（うち 2 件保存済み）を持つ。架空作家K は登録だけ（フォルダーなし）。名前はすべて架空。
-    /// </summary>
-    /// <param name="root">見本のライブラリ（保存済みの作品は、そこにある架空の絵を指す。サイトの作品のサムネイルが写るように）。</param>
-    private static void AddDemoCreators(MediaShelf.Collecting.Store store, string? root)
-    {
-        static MediaShelf.Collecting.AccountRef Account(string url) => MediaShelf.Collecting.CreatorAccounts.Parse(url)!;
-        var pixiv = Account("https://www.pixiv.net/users/10000001");
-        store.SaveCreator(null, new MediaShelf.Collecting.CreatorDraft("架空作家G", "イラスト", "メモ：pixiv は落書き中心。Pawchive は月初にまとめて投稿。", true,
-            ["オリジナル", "厚塗り"], [Account("https://pawchive.pw/fanbox/user/20000002"), pixiv, Account("https://x.com/fic_artist_g")]));
-        store.SaveCreator(null, new MediaShelf.Collecting.CreatorDraft("架空作家K", "マンガ", null, false, ["読み切り"], [Account("https://x.com/fic_artist_k")]));
-        var items = Enumerable.Range(1, 5).Select(i => ($"9000000{i}", pixiv.AccountId, (string?)$"架空の作品 その{i}", (string?)$"https://www.pixiv.net/artworks/9000000{i}", (string?)null)).ToList();
-        store.RecordItemAccounts(MediaShelf.Collecting.Sources.Pixiv, items);
-        string Saved(int i) => root is null ? $@"Z:\架空\作者^架空作家G\その{i}.jpg"
-            : Path.Combine(root, DemoLibrary.FanFolder, "作者^架空作家G", $"2024-10-01_架空の秋の絵_{i - 1}.jpg");
-        store.RecordSaved(MediaShelf.Collecting.Sources.Pixiv, "90000001", null, "架空の作品 その1", Saved(1));
-        store.RecordSaved(MediaShelf.Collecting.Sources.Pixiv, "90000002", null, "架空の作品 その2", Saved(2));
-    }
-
     private static void WaitUntil(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(20);

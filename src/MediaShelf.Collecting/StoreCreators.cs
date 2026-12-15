@@ -24,6 +24,17 @@ public sealed record CreatorWork(string Source, string ExternalId, string? Title
     public bool Saved => SavedAt != null;
 }
 
+/// <summary>何度も保存しているのに、まだ登録していない作者（2026-12-16。作者別の画面の知らせ）。</summary>
+/// <param name="Items">保存した作品（新しい順）。</param>
+public sealed record UnregisteredCreator(string Source, string AccountId, IReadOnlyList<SavedWork> Items)
+{
+    public int SavedCount => Items.Count;
+    public DateTimeOffset LastSavedAt => Items[0].SavedAt;
+}
+
+/// <summary>保存した作品 1 つ（<see cref="UnregisteredCreator"/> の中身）。</summary>
+public sealed record SavedWork(string ExternalId, string? Path, DateTimeOffset SavedAt);
+
 /// <summary>ほかの作者にすでに登録されているアカウントを登録しようとした。</summary>
 public sealed class AccountTakenException(AccountRef account, string owner)
     : InvalidOperationException($"{CreatorAccounts.SiteName(account.Source)} のアカウント（{account.Url}）は、すでに「{owner}」に登録されています。")
@@ -346,6 +357,40 @@ public sealed partial class Store
         while (r.Read())
             list.Add((r.GetString(0), r.GetString(1), r.GetString(2)));
         return list;
+    }
+
+    /// <summary>
+    /// <paramref name="atLeast"/> 作品以上を保存しているのに、まだ登録していない作者（保存した数の多い順）。登録した作者のアカウントが 1 つでも付いている作品
+    /// （合作など）は数えない。アカウントがいくつも付いている作品（モデルと投稿者など）は、作者らしい 1 人の分として 1 回だけ数える。
+    /// </summary>
+    public List<UnregisteredCreator> GetUnregisteredCreators(int atLeast)
+    {
+        var works = new Dictionary<(string Source, string Id), (SavedWork Work, List<string> Accounts)>();
+        using (var c = Open())
+        using (var cmd = Cmd(c, """
+            SELECT ia.source, ia.external_id, ia.account_id, a.path, a.completed_at
+            FROM item_account ia JOIN asset a ON a.source = ia.source AND a.external_id = ia.external_id
+            WHERE NOT EXISTS (SELECT 1 FROM item_account other
+                JOIN creator_account ca ON ca.source = other.source AND ca.account_id = other.account_id
+                WHERE other.source = ia.source AND other.external_id = ia.external_id)
+            """))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read())
+            {
+                var key = (r.GetString(0), r.GetString(1));
+                if (!works.TryGetValue(key, out var work))
+                    works[key] = work = (new SavedWork(r.GetString(1), Str(r, 3), Dto(r, 4) ?? DateTimeOffset.MinValue), []);
+                work.Accounts.Add(r.GetString(2));
+            }
+        var count = works.SelectMany(w => w.Value.Accounts.Select(a => (w.Key.Source, Account: a))).CountBy(a => a).ToDictionary();
+        return [.. works
+            .GroupBy(w => (w.Key.Source, Account: w.Value.Accounts
+                .OrderBy(a => w.Key.Source == Sources.Dlsite && !a.StartsWith("RG", StringComparison.Ordinal)) // サークルが先（声優などより）
+                .ThenBy(a => CreatorFolders.AuthorRank(w.Key.Source, a))
+                .ThenByDescending(a => count[(w.Key.Source, a)]).ThenBy(a => a, StringComparer.Ordinal).First()), w => w.Value.Work)
+            .Select(g => new UnregisteredCreator(g.Key.Source, g.Key.Account, [.. g.OrderByDescending(w => w.SavedAt)]))
+            .Where(u => u.SavedCount >= atLeast)
+            .OrderByDescending(u => u.SavedCount).ThenByDescending(u => u.LastSavedAt)];
     }
 
     /// <summary>

@@ -22,7 +22,7 @@ public sealed partial class ShellViewModel
     {
         null => "",
         { Media: { } media } => "media:" + media.Id,
-        { Host: AuthorsLabel } => "作者の画面",
+        { Host: AuthorsLabel } => AuthorPageView, // 2026-12-16 まで「作者の画面」（メディアのカードの大きさ）
         { Host: TagsLabel } => "タグの画面",
         _ => item.Label,
     };
@@ -79,8 +79,8 @@ public sealed partial class ShellViewModel
     /// <summary>今開いている一覧がメディアで、表示をそのメディアに覚えるか。</summary>
     public bool UsesMediaView => _viewMediaId is not null;
 
-    /// <summary>右クリックの先頭に出す一文（メディアを開いているときだけ）。</summary>
-    public string MediaViewNote => ViewNav?.Media is { } media ? $"表示は「{media.Name}」だけに覚えます" : "";
+    /// <summary>右クリックの先頭に出す一文（メディア・作者のページを開いているときだけ）。</summary>
+    public string MediaViewNote => ViewNav?.Media is { } media ? $"表示は「{media.Name}」だけに覚えます" : IsAuthorView ? "表示は作者のページだけに覚えます（どの作者も同じ）" : "";
 
     private MediaViewSettings CurrentView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay, IsMasonry);
 
@@ -132,17 +132,22 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>項目に合う表示にする（メディアなら覚えた表示、まだなければ共通の表示）。一覧は呼び出し側が作り直す。</summary>
+    /// <summary>作者のページの表示（まだ変えていなければ、新しい順に、絵の形のまま並べる）。</summary>
+    private MediaViewSettings ViewOfAuthorPage => _mediaViews.TryGetValue(AuthorPageView, out var own) ? own
+        : _commonView with { IsGridView = true, Masonry = true, SortBy = SortBy.Modified, SortDescending = true, GroupBy = GroupBy.None };
+
+    /// <summary>項目に合う表示にする（メディア・作者のページなら覚えた表示、まだなければ共通の表示）。一覧は呼び出し側が作り直す。</summary>
     private void ApplyViewFor(NavItem? item)
     {
-        var id = item?.Media?.Id;
-        var target = ViewOfMedia(item?.Media);
+        var isAuthorPage = item is { Host: AuthorsLabel };
+        var id = isAuthorPage ? AuthorPageView : item?.Media?.Id;
+        var target = isAuthorPage ? ViewOfAuthorPage : ViewOfMedia(item?.Media);
         _viewMediaId = id;
         _scopeFolder = null; // 2026-11-27: 項目を移ったら、フォルダーだけの表示から出る
         _applyingView = true;
         try
         {
-            CardSize = _cardSizes.TryGetValue(SizeKey(item), out var size) ? size : _commonView.CardSize; // 大きさは画面ごと
+            CardSize = _cardSizes.TryGetValue(SizeKey(item), out var size) ? size : isAuthorPage ? CardSize.Medium : _commonView.CardSize; // 大きさは画面ごと
             IsGridView = target.IsGridView;
             IsMasonry = target.Masonry;
             SortBy = target.SortBy;

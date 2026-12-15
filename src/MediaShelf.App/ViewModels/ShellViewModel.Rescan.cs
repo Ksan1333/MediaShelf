@@ -210,7 +210,7 @@ public sealed partial class ShellViewModel
         if (IsAuthorsPage)
             return Folders("すべての作者", AuthorFolderList(null));
         if (IsAuthorView)
-            return Folders($"作者「{AuthorViewName}」", AuthorFolderList(AuthorFolders.Key(AuthorViewName)));
+            return Folders($"作者「{AuthorViewName}」", AuthorPageWorks().Select(w => (w.Work.RootId, w.FolderPath)).Distinct());
         if (!IsGalleryPage)
             return null;
         if (IsTagJump || IsTagView)
@@ -240,14 +240,12 @@ public sealed partial class ShellViewModel
         return slash < 0 ? "" : sourcePath[..slash];
     }
 
-    /// <summary>作者のフォルダー（key が null ならすべての作者）。</summary>
+    /// <summary>作者のフォルダー（key が null ならすべての作者。@tmp のまだ登録していない人は、すべての作者には入れない）。</summary>
     private IEnumerable<(string RootId, string Path)> AuthorFolderList(string? key) =>
-        key is not null && IsTmpAuthorKey(key)
-        ? (AuthorIndex().GetValueOrDefault(key) ?? []).Select(w => (w.Work.RootId, w.FolderPath)).Distinct() // まだ登録していない作者（@tmp\名前）
-        : _allWorks.Select(w => (w.RootId, Folder: AuthorFolders.Find(w.SourcePath)))
-            .Where(x => x.Folder is not null && (key is null || x.Folder.Key == key))
-            .Select(x => (x.RootId, x.Folder!.Path))
-            .Distinct();
+        (key is not null ? WorksOfAuthor(FolderAuthorKey(key))
+            : HasCurrentAuthorIndex ? _authorIndex!.Where(a => !IsTmpAuthorKey(a.Key)).SelectMany(a => a.Value)
+            : _allWorks.Select(w => AuthorFolders.Find(w.SourcePath) is { } folder ? new AuthorWork(w, "", folder.Path) : default).Where(w => w.Work is not null))
+        .Select(w => (w.Work.RootId, w.FolderPath)).Distinct();
 
     /// <summary>再走査のボタンを出すか（走査できる画面で、走査中でない）。</summary>
     public bool ShowRescanMedia => !IsScanning && RescanScope() is not null;

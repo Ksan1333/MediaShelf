@@ -115,20 +115,26 @@ public static partial class CreatorFolders
     /// </summary>
     public static (List<AccountRef> Accounts, string? Name) PickAuthor(string source, IEnumerable<(string Url, string Text)> links)
     {
+        var found = links.Select(l => (Account: CreatorAccounts.Parse(l.Url), l.Text))
+            .Where(t => t.Account is { } a && a.Source == source).Select(t => (Account: t.Account!, t.Text))
+            .DistinctBy(t => t.Account.AccountId).ToList();
+        var best = found.OrderBy(t => AuthorRank(source, t.Account.AccountId)).FirstOrDefault();
+        if (best.Account is null) return ([], null);
+        var name = Blank(best.Text) ?? Uri.UnescapeDataString(best.Account.AccountId.Split('/').Last(s => s.Length > 0));
+        return (found.Select(t => t.Account).ToList(), name);
+    }
+
+    /// <summary>1 つの作品にアカウントがいくつもあるときの、作者らしい順（小さいほど先）。</summary>
+    public static int AuthorRank(string source, string accountId)
+    {
         string[] order = source switch
         {
             Sources.Hitomi => ["artist/", "group/"],
             Sources.Rule34Video => ["artists/", "models/", "members/"],
             _ => [""],
         };
-        var found = links.Select(l => (Account: CreatorAccounts.Parse(l.Url), l.Text))
-            .Where(t => t.Account is { } a && a.Source == source).Select(t => (Account: t.Account!, t.Text))
-            .DistinctBy(t => t.Account.AccountId).ToList();
-        int Rank(AccountRef a) { var i = Array.FindIndex(order, o => a.AccountId.StartsWith(o, StringComparison.OrdinalIgnoreCase)); return i < 0 ? order.Length : i; }
-        var best = found.OrderBy(t => Rank(t.Account)).FirstOrDefault();
-        if (best.Account is null) return ([], null);
-        var name = Blank(best.Text) ?? Uri.UnescapeDataString(best.Account.AccountId.Split('/').Last(s => s.Length > 0));
-        return (found.Select(t => t.Account).ToList(), name);
+        var i = Array.FindIndex(order, o => accountId.StartsWith(o, StringComparison.OrdinalIgnoreCase));
+        return i < 0 ? order.Length : i;
     }
 
     /// <summary>

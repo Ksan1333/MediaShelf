@@ -198,27 +198,21 @@ public sealed class ListRebuildTimingTests(ITestOutputHelper output) : IDisposab
             await Step($"新着の整理: 1 件を入れる先へ移す（{i + 1} 回目）", () => shell.MoveToCommand.ExecuteAsync(destination));
         }
 
-        // 作者別（仕様書 11.7 #2: 作者の索引・未登録の作者は裏で作り、集めるの作者は裏で読む）。画面には出していないので、
-        // 本物が画面に出たとき（IsVisibleChanged）・作り直したとき（AuthorsRebuilt）に行う裏の読み直しを、ここで呼んで待つ
-        var authorsNav = shell.NavItems.Single(n => n.IsAuthors);
-        MediaShelf.App.Collect.ArtistsPage? artists = null; // 作者別を開くと作られる
-        Task ArtistsReload() => (Task)typeof(MediaShelf.App.Collect.ArtistsPage)
-            .GetMethod("ReloadInBackgroundAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(artists, null)!;
+        // 作者別（仕様書 11.7 #2: 作者の索引・未登録の作者は裏で作り、集めるの作者は裏で読む）。開くと裏で読み始めるので、もう一度読んで終わりを待つ
+        Task ReadCreators() => shell.Creators!.LoadAsync();
         await Step("作者別を開く（索引を裏で作り、集めるの作者を裏で読んで一覧を作る）", async () =>
         {
-            shell.SelectedNav = authorsNav;
-            artists = (MediaShelf.App.Collect.ArtistsPage)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
-            await ArtistsReload();
+            shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
+            await ReadCreators();
         });
-        Note($"  作者別: 作者 {artists!.Rows.Count:N0} 人（手元の作者のフォルダー {shell.AuthorItems.Count:N0}・未登録 {shell.TmpAuthors([]).Count:N0}）");
-        var authorKey = shell.AuthorItems[0].Key;
-        var authorWork = shell.AuthorMediaWorks(authorKey, shell.AuthorMedia(authorKey)[0].Label)[0];
-        await Step("作者別: 作者の作品をお気に入りにする（保存して索引を作り直す）", async () =>
-        {
-            await shell.ToggleFavoriteCommand.ExecuteAsync(authorWork);
-            await ArtistsReload();
-        });
-        await Step("作者別: 一覧を読み直す（作品は前と同じ）", ArtistsReload);
+        Note($"  作者別: 作者 {shell.Creators!.Book.People.Count:N0} 人（手元の作者のフォルダー {shell.AuthorItems.Count:N0}・未登録 {shell.TmpAuthors([]).Count:N0}）");
+        var most = shell.AuthorItems.MaxBy(a => a.Count)!;
+        await Step("作者のページを開く（作品のいちばん多い人）", () => Sync(() => shell.OpenAuthorByName(most.Name)));
+        Note($"  作者のページ: 作品 {shell.Items.Count:N0}");
+        await Step("作者のページ: 作品をお気に入りにする", () => shell.ToggleFavoriteCommand.ExecuteAsync(shell.Works[0]));
+        await Step("作者のページ: 札でメディアを選ぶ", () => Sync(() => shell.ShowAuthorMedia(shell.AuthorPage!.Media[0].Label)));
+        await Step("作者別へ戻る", () => Sync(() => shell.ShowNavPage(ShellViewModel.AuthorsLabel)));
+        await Step("作者別: 一覧を読み直す（作品は前と同じ）", ReadCreators);
     });
 
     /// <summary>一覧を作る処理の部品ごとの時間（どこが重いかを探す用。非公開の部品をリフレクションで呼ぶ。各 3 回の平均）。</summary>

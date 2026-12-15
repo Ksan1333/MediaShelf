@@ -1,7 +1,14 @@
 using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.Collect;
+using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
 using MediaShelf.Collecting;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
@@ -10,8 +17,9 @@ using MediaShelf.Scanning;
 namespace MediaShelf.Tests;
 
 /// <summary>
-/// アーティストの画面（MediaPick の統合の段階4。2026-11-11）。作者別で、集めるの作者とライブラリの「作者^名前」のフォルダーを 1 画面に出す。
-/// ここは手元のライブラリの側（作者のフォルダーのメディアごとのまとめ・@tmp の未登録の作者・画面の切り替え）と、描いた画面。名前はすべて架空。
+/// 作者別（作者の棚）と作者のページ（2026-12-16 作り直し。前は MediaPick の統合の段階4 のアーティストの画面）。
+/// ここは手元のライブラリの側（作者の索引・@tmp の未登録の作者・作者のページの作品）と、画面の切り替え・描いた画面。
+/// 登録した作者とつないだ一覧は <see cref="CreatorBookTests"/>、棚と見出しの部品は <see cref="CreatorShelfTests"/>。名前はすべて架空。
 /// </summary>
 public sealed class ArtistsTests : IDisposable
 {
@@ -33,22 +41,40 @@ public sealed class ArtistsTests : IDisposable
         _temp.Dispose();
     }
 
-    private ShellViewModel Shell(bool owned)
+    private Store OpenStore() => new(Path.Combine(_temp.Combine("data"), CollectImport.FileName));
+
+    /// <param name="more">走査する前に、ライブラリのフォルダーに足すもの。</param>
+    private ShellViewModel Shell(bool owned, Action<string>? more = null)
     {
         var root = DemoLibrary.Create(_temp.Combine("E"));
         DemoLibrary.AddAuthorFolders(root);
         DemoLibrary.AddTmpAuthors(root);
+        more?.Invoke(root);
         _library.AddRoot(root);
         _library.ScanRoot(_library.GetRoots().Single());
-        var data = _temp.Combine("data");
         if (owned)
-            CollectImport.MarkOwned(new Store(Path.Combine(data, CollectImport.FileName)));
-        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), dataDirectory: data);
+            CollectImport.MarkOwned(OpenStore());
+        var shell = new ShellViewModel(_library, new NullOpener(), new Dialogs(), dataDirectory: _temp.Combine("data"));
         TestShell.Flat(shell);
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsAuthors);
         return shell;
     }
+
+    /// <summary>作者 H に、作品を 1 つ足して走査し直す（読み直しは呼ぶ側で）。</summary>
+    private void AddWorkOfH(string name)
+    {
+        var root = _library.GetRoots().Single();
+        var folder = Path.Combine(root.CurrentPath!, "30_manga", "作者^架空作家H");
+        File.Copy(Path.Combine(folder, "架空の読み切り.zip"), Path.Combine(folder, name));
+        _library.ScanRoot(root);
+    }
+
+    private static List<(string, int)> Counts(IEnumerable<AuthorMediaCount> media) => [.. media.Select(m => (m.Label, m.Count))];
+
+    private static List<string> Titles(ShellViewModel shell) => [.. shell.Items.Cast<WorkRow>().Select(w => w.Title)];
+
+    // ───────────── 作者の索引 ─────────────
 
     [Fact]
     public void AuthorsPage_IsTheArtistScreen_OnlyAfterTakeover()
@@ -57,10 +83,14 @@ public sealed class ArtistsTests : IDisposable
         Assert.True(before.IsAuthorCardsPage);
         Assert.False(before.IsArtistsPage);
         Assert.Equal(before.AuthorItems, before.VisibleAuthorItems);
+        before.OpenAuthorByName("架空作家G"); // 引き継ぐ前でも、作者のページは開ける（サイドバーの一覧と前後の人は出さない）
+        Assert.Equal(6, before.Items.Count);
+        Assert.False(before.ShowAuthorParts);
+        before.ShowNavPage(ShellViewModel.AuthorsLabel);
 
         var changed = new List<string?>();
         before.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
-        CollectImport.MarkOwned(new Store(Path.Combine(_temp.Combine("data"), CollectImport.FileName)));
+        CollectImport.MarkOwned(OpenStore());
         before.RefreshArtistsAvailable();
         Assert.True(before.IsArtistsPage);
         Assert.False(before.IsAuthorCardsPage);
@@ -68,21 +98,23 @@ public sealed class ArtistsTests : IDisposable
         Assert.NotEmpty(before.AuthorItems);
         Assert.Empty(before.VisibleAuthorItems);
         Assert.Contains(nameof(ShellViewModel.VisibleAuthorItems), changed);
+        Assert.Contains(nameof(ShellViewModel.ShowAuthorParts), changed);
+        Assert.Contains(nameof(ShellViewModel.SidebarShowsArtistList), changed);
     }
 
     [Fact]
-    public void AuthorMedia_GroupsTheAuthorFoldersByMedia()
+    public void Authors_AreCountedByMedia_WithTheirNewestPictures()
     {
-        var shell = Shell(owned: true);
-        var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
+        var g = Shell(owned: true).AuthorItems.Single(a => a.Name == "架空作家G");
 
-        var media = shell.AuthorMedia(key);
-
-        Assert.Equal(["20_anime", "30_manga", "65_fan"], media.Select(m => m.Label));
-        Assert.Equal([1, 2, 3], media.Select(m => m.Count));
-        Assert.Equal(@"30_manga\作者^架空作家G", media[1].PathText);
-        Assert.All(media, m => Assert.InRange(m.Covers.Count, 1, 3));
-        Assert.True(media.Sum(m => m.Bytes) > 0);
+        Assert.Equal([("65_fan", 3), ("30_manga", 2), ("20_anime", 1)], Counts(g.Media)); // 多い順
+        Assert.Equal("65_fan 3・30_manga 2・20_anime 1", g.MediaText);
+        Assert.Equal(3, g.Covers.Count);
+        Assert.True(g.Bytes > 0);
+        Assert.NotEqual(default, g.LastArrived);
+        // 4 つ以上のメディアに分かれている人は、多い 2 つと残りの数だけ
+        var many = g with { Media = [new("画像", 1234), new("漫画", 40), new("動画", 3), new("音声", 2)] };
+        Assert.Equal("画像 1,234・漫画 40・ほか 5", many.MediaText);
     }
 
     [Fact]
@@ -92,17 +124,35 @@ public sealed class ArtistsTests : IDisposable
 
         var tmp = shell.TmpAuthors([]);
         Assert.Equal(["架空の投稿者", "架空サークルQ"], tmp.Select(t => t.Name)); // 作品の多い順
-        Assert.Equal(2, tmp[0].Count);
-        Assert.Equal(@"65_fan\@tmp", Assert.Single(tmp[0].Places));
+        Assert.Equal([("65_fan", 2)], Counts(tmp[0].Media));
 
         Assert.Equal(["架空サークルQ"], shell.TmpAuthors(["架空の投稿者"]).Select(t => t.Name));
+        Assert.DoesNotContain(shell.AuthorItems, a => a.Name == "架空の投稿者"); // 作者のフォルダーの作者とは混ぜない
+    }
+
+    /// <summary>2026-12-16: 名前が同じなら 1 人。登録したあとに @tmp に届いた作品も、作者のフォルダーの作品と一緒に数えて並べる。</summary>
+    [Fact]
+    public void SameName_InTheAuthorFolderAndInTmp_IsOnePerson()
+    {
+        var shell = Shell(owned: true, more: root =>
+        {
+            var late = Path.Combine(root, @"30_manga\@tmp\架空作家H");
+            Directory.CreateDirectory(late);
+            File.Copy(Path.Combine(root, @"30_manga\@tmp\架空サークルQ\架空の表紙.png"), Path.Combine(late, "架空のあとから届いた絵.png"));
+        });
+
+        Assert.Equal(2, shell.AuthorItems.Single(a => a.Name == "架空作家H").Count);
+        Assert.DoesNotContain(shell.TmpAuthors([]), a => a.Name == "架空作家H");
+        shell.OpenAuthorByName("架空作家H");
+        Assert.Equal(["架空のあとから届いた絵", "架空の読み切り"], Titles(shell).Order(StringComparer.Ordinal));
+        Assert.Equal(2, shell.AuthorPage!.Count);
     }
 
     /// <summary>
     /// 2026-11-20 フリーズ対策 #2: 画面のスレッドでは、作者別を開いても作者の索引・カード・未登録の作者を画面のスレッドで作らない
     /// （裏で作ってから差し替え、AuthorsRebuilt で知らせる）。作っているあいだは前のカード（初めては空）。
-    /// 作っているあいだに作品を読み直したら、前の結果は捨てて今の作品で作り直す。作っているあいだに作者の詳しい欄が索引を使うときは、
-    /// 画面のスレッドでもう一度作らず、裏の索引ができるのを待って使う。
+    /// 作っているあいだに作品を読み直したら、前の結果は捨てて今の作品で作り直す。作っているあいだに作者のページを開いても、
+    /// 索引ができるのを待たずに今の作品を並べる。
     /// </summary>
     [Fact]
     public void OnTheUiThread_AuthorsAreBuiltInTheBackground_ThenAnnounced() => UiThread.Run(async () =>
@@ -121,10 +171,7 @@ public sealed class ArtistsTests : IDisposable
         Assert.Equal(["架空の投稿者", "架空サークルQ"], shell.TmpAuthors([]).Select(t => t.Name));
 
         // 作品を読み直す（作品の一覧が替わる）→ 裏で作り直す。作っているあいだにもう一度読み直したら、前の結果は使わない
-        var root = _library.GetRoots().Single();
-        var folder = Path.Combine(root.CurrentPath!, "30_manga", "作者^架空作家H");
-        File.Copy(Path.Combine(folder, "架空の読み切り.zip"), Path.Combine(folder, "架空の読み切り 2.zip"));
-        _library.ScanRoot(root);
+        AddWorkOfH("架空の読み切り 2.zip");
         shell.Reload();
         var stale = shell.WhenAuthorsBuilt();
         shell.Reload(); // 前の分を裏で作っているあいだ（画面のスレッドは空いていない）に、もう一度読み直す
@@ -134,242 +181,303 @@ public sealed class ArtistsTests : IDisposable
         Assert.Equal(2, shell.AuthorItems.Single(a => a.Name == "架空作家H").Count);
         Assert.Equal(2, rebuilt); // 捨てた結果では知らせない
 
-        // 作っているあいだに作者の詳しい欄（メディア別のカード）を出す: 裏の索引ができるのを待って、今の作品で返す
-        File.Copy(Path.Combine(folder, "架空の読み切り.zip"), Path.Combine(folder, "架空の読み切り 3.zip"));
-        _library.ScanRoot(root);
+        // 作っているあいだに作者のページを開く: 待たずに、今の作品を並べる
+        AddWorkOfH("架空の読み切り 3.zip");
         shell.Reload();
         Assert.True(shell.IsBuildingAuthors);
-        var key = shell.AuthorItems.Single(a => a.Name == "架空作家H").Key; // カードはまだ前のまま
-        Assert.Equal(3, shell.AuthorMedia(key).Sum(m => m.Count));
+        shell.OpenAuthorByName("架空作家H");
+        Assert.True(shell.IsBuildingAuthors);
+        Assert.Equal(3, shell.Items.Count);
+        Assert.Equal(3, shell.AuthorPage!.Count);
         await shell.WhenAuthorsBuilt();
         Assert.Equal(3, shell.AuthorItems.Single(a => a.Name == "架空作家H").Count);
         Assert.Equal(3, rebuilt);
-    });
 
-    /// <summary>
-    /// 2026-11-12 ユーザー希望「未登録の作者をタップしたらその人の作品が見れるようにしてほしい。でないとどんな人か分からない」:
-    /// @tmp の作者も作者の索引に入れ、メディアのカード・作品を出す。ギャラリー（作者別 › 名前）には出ないので、その入口は出さない。
-    /// </summary>
-    private void TmpAuthor_HasMediaAndWorks_LikeAnAuthorFolder()
-    {
-        var shell = Shell(owned: true);
-        var key = ShellViewModel.TmpAuthorKey("架空の投稿者");
-
-        var media = Assert.Single(shell.AuthorMedia(key));
-        Assert.Equal("65_fan", media.Label);
-        Assert.Equal(2, media.Count);
-        Assert.False(media.InGallery);
-        Assert.Equal(@"65_fan\@tmp\架空の投稿者", media.PathText);
-        Assert.Equal(2, shell.AuthorMediaWorks(key, "65_fan").Count);
-        Assert.All(shell.AuthorMedia(shell.AuthorItems.Single(a => a.Name == "架空作家G").Key), m => Assert.True(m.InGallery));
-        Assert.DoesNotContain(shell.AuthorItems, a => a.Name == "架空の投稿者"); // 作者のフォルダーの作者とは混ぜない
-
-        var path = Path.Combine(_temp.Path, "artists-tmp.png");
-        StaRunner.Run(() =>
-        {
-            SnapshotScenario.Run(new SnapshotOptions(path, 1440, 900, 1.0, Demo: true) { Page = ShellViewModel.AuthorsLabel, SettingsTab = "アーティストの未登録" });
-            return 0;
-        });
-        Assert.True(File.Exists(path));
-    }
-
-    [Fact]
-    public void OpenAuthorMedia_OpensTheAuthorView_InsideTheMedia()
-    {
-        var shell = Shell(owned: true);
-        var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
-
-        shell.OpenAuthorMedia(key, "架空作家G", "30_manga");
-
-        Assert.True(shell.IsAuthorView);
-        Assert.Equal(2, shell.Items.Count);
-        shell.ShowNavPage(ShellViewModel.AuthorsLabel);
-        Assert.True(shell.IsArtistsPage);
-    }
-
-    /// <summary>2026-11-12: メディアのカードをダブルクリックしたら、詳しい欄の中にそのメディアの作品だけを並べる。</summary>
-    private void AuthorMediaWorks_AreOnlyThatMediasWorks_AndCanBeShownInsideTheDetail()
-    {
-        var shell = Shell(owned: true);
-        var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
-
-        Assert.Equal(["架空の短編集 第1巻", "架空の短編集 第2巻"], shell.AuthorMediaWorks(key, "30_manga").Select(w => w.Title));
-        Assert.Equal(3, shell.AuthorMediaWorks(key, "65_fan").Count);
-        Assert.Empty(shell.AuthorMediaWorks(key, "10_video"));
-        Assert.False(shell.IsAuthorView); // 作者別の画面のまま
-
-        var path = Path.Combine(_temp.Path, "artists-media.png");
-        StaRunner.Run(() =>
-        {
-            SnapshotScenario.Run(new SnapshotOptions(path, 1440, 900, 1.0, Demo: true) { Page = ShellViewModel.AuthorsLabel, SettingsTab = "アーティストのメディア" });
-            return 0;
-        });
-        var pixels = StaRunner.Run(() => Pixels(path));
-        // 2026-11-27 ユーザー希望「作者一覧をサイドバーに移してしまうとか」: 作者の一覧はサイドバーの下の段、検索の段は検索バーの場所へ移し、詳細は左へ 292・上へ 48 ずれた
-        Assert.Contains(Area(pixels, 308, 577, 130, 95), p => (p & 0xFFFFFF) != (pixels[640 * 1440 + 1000] & 0xFFFFFF)); // 作品のサムネイル
-    }
-
-    /// <summary>
-    /// 2026-11-12 ユーザー指摘「ギャラリーとビュワー一覧の並びが違う」: 詳しい欄から開いた作品は、ビューアの左の一覧と前後の送りも欄と同じ並び
-    /// （裏の作者別の画面の一覧ではない）。
-    /// </summary>
-    [Fact]
-    public void OpeningAWorkFromTheDetail_UsesTheDetailsOrderInTheViewer() => UiThread.Run(async () =>
-    {
-        var shell = Shell(owned: true);
-        await shell.WhenAuthorsBuilt(); // 画面のスレッドでは、作者のカードは裏で作る（2026-11-20 #2）
-        var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
-        var shown = shell.AuthorMediaWorks(key, "65_fan").Reverse().ToList(); // 欄の並び（名前の逆順でも、その順で送る）
-
-        await shell.OpenWorkAsync(shown[1], shown, "架空作家G · 65_fan");
-
-        Assert.NotNull(shell.Viewer);
-        Assert.Equal(shown.Select(w => w.Work.Id), shell.ViewerItems.Select(w => w.Work.Id));
-        Assert.StartsWith("架空作家G · 65_fan", shell.ViewerItemsText);
-        Assert.Equal(1, shell.Viewer!.CurrentPage);
-        shell.Viewer.ShowPage(2);
-        Assert.Equal(shown[2].Work.Id, shell.ViewerCurrent!.Work.Id); // 次へ送ると、欄の次の作品
+        // 作者のページを見ているあいだに作品が増えた: サイドバーの一覧のために、作者の一覧も裏で作り直す
+        AddWorkOfH("架空の読み切り 4.zip");
+        shell.Reload();
+        Assert.Equal(4, shell.Items.Count);
+        await shell.WhenAuthorsBuilt();
+        Assert.Equal(4, shell.AuthorItems.Single(a => a.Name == "架空作家H").Count);
+        Assert.Equal(4, rebuilt);
     });
 
     /// <summary>作者を選ぶたびに全作品を調べない（索引を使い回す）。作品を読み直したら索引も作り直す。</summary>
     [Fact]
-    public void AuthorIndex_FollowsReloads()
+    public void AuthorPage_FollowsReloads()
     {
         var shell = Shell(owned: true);
-        var key = shell.AuthorItems.Single(a => a.Name == "架空作家H").Key;
-        Assert.Equal(1, shell.AuthorMedia(key).Sum(m => m.Count));
+        shell.OpenAuthorByName("架空作家H");
+        Assert.Equal(1, shell.AuthorPage!.Count);
 
-        var root = _library.GetRoots().Single();
-        var folder = Path.Combine(root.CurrentPath!, "30_manga", "作者^架空作家H");
-        File.Copy(Path.Combine(folder, "架空の読み切り.zip"), Path.Combine(folder, "架空の読み切り 2.zip"));
-        _library.ScanRoot(root);
+        AddWorkOfH("架空の読み切り 2.zip");
         shell.Reload();
 
-        Assert.Equal(2, shell.AuthorMedia(key).Sum(m => m.Count));
-        Assert.Equal(2, shell.AuthorMediaWorks(key, "30_manga").Count);
+        Assert.Equal(2, shell.AuthorPage!.Count);
+        Assert.Equal(2, shell.Items.Count);
+    }
+
+    // ───────────── 作者のページ ─────────────
+
+    /// <summary>
+    /// 2026-12-16: 開いたら、その人の作品がすぐ全部並ぶ（前はメディアのカードが並び、ダブルクリックしないと作品が出なかった）。見出しの下の札で、メディアごとに絞る。
+    /// </summary>
+    [Fact]
+    public void AuthorPage_ShowsEveryWorkAtOnce_AndTheChipsNarrowByMedia()
+    {
+        var shell = Shell(owned: true);
+
+        shell.OpenAuthorByName("架空作家G");
+
+        Assert.True(shell.IsAuthorView);
+        Assert.False(shell.CanGroup); // グループには分けない
+        Assert.Equal(6, shell.Items.OfType<WorkRow>().Count());
+        var page = shell.AuthorPage!;
+        Assert.Equal(("架空作家G", 6, (string?)null), (page.Name, page.Count, page.OpenMedia));
+        Assert.Equal([("65_fan", 3), ("30_manga", 2), ("20_anime", 1)], Counts(page.Media));
+        Assert.NotNull(page.Backdrop);
+        Assert.Equal(["作者別", "架空作家G"], shell.GroupCrumbs.Select(c => c.Label));
+        Assert.IsType<AuthorHeaderRow>(shell.Rows[0]); // 見出しは、作品と一緒にスクロールする
+
+        shell.ShowAuthorMedia("30_manga");
+
+        Assert.Equal(["架空の短編集 第1巻", "架空の短編集 第2巻"], Titles(shell).Order(StringComparer.Ordinal));
+        Assert.Equal("30_manga", page.OpenMedia);
+        Assert.Same(page, shell.AuthorPage); // 見出しは同じまま（作り直さない）
+        Assert.Equal(6, page.Count);
+        Assert.Equal(["作者別", "架空作家G", "30_manga"], shell.GroupCrumbs.Select(c => c.Label));
+
+        shell.ShowAuthorMedia(null);
+        Assert.Equal(6, shell.Items.Count);
+
+        // メディアを選んだまま、ほかの人のページへ: 全部から
+        shell.OpenAuthorMedia("架空作家G", "20_anime");
+        Assert.Single(shell.Items);
+        shell.OpenAuthorByName("架空作家H");
+        Assert.Null(shell.AuthorPage!.OpenMedia);
+        Assert.Equal(["架空の読み切り"], Titles(shell));
+
+        shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+        Assert.True(shell.IsArtistsPage);
+        Assert.Null(shell.AuthorPage);
     }
 
     /// <summary>
-    /// 描いた画面: 左に作者の一覧（選んだ作者は青い枠）、右に詳しい欄（アカウントの「全部保存」は青）、
-    /// フォルダーだけの作者は「作者に登録」（青）が出る。
+    /// 2026-11-12 ユーザー希望「未登録の作者をタップしたらその人の作品が見れるようにしてほしい。でないとどんな人か分からない」: @tmp の人も同じページで開く。
     /// </summary>
-    /// <summary>2026-11-13 ユーザー希望「作者別とタグ別でも出るようにしてよ」: アーティストの一覧の右クリックも、メディア別と同じメニュー（CardMenu）。</summary>
-    private void ArtistList_RightClick_OpensTheCardMenu() => StaRunner.Run(() =>
+    [Fact]
+    public void TmpAuthor_HasTheSamePage()
     {
         var shell = Shell(owned: true);
-        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
-        var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
-        window.Show();
-        try
-        {
-            view.UpdateLayout();
-            var list = (System.Windows.Controls.ListBox)((System.Windows.FrameworkElement)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content).FindName("ArtistList");
-            System.Windows.Controls.ListBoxItem? item = null;
-            for (var i = 0; i < 20 && item is null; i++)
-            {
-                view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                view.UpdateLayout();
-                item = list.Items.Cast<object>().Select(o => list.ItemContainerGenerator.ContainerFromItem(o)).OfType<System.Windows.Controls.ListBoxItem>()
-                    .FirstOrDefault(c => c.DataContext.GetType().GetProperty("Name")?.GetValue(c.DataContext) as string == "架空作家G");
-            }
-            Assert.NotNull(item);
-            var press = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Right)
-                { RoutedEvent = System.Windows.UIElement.PreviewMouseRightButtonUpEvent };
-            var page = (System.Windows.FrameworkElement)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
-            press.Source = FirstText(item);
-            // 一覧の右ボタンを放したときの手順（PreviewMouseRightButtonUp）を、行の中の文字を押したことにして呼ぶ
-            page.GetType().GetMethod("OnArtistRightClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, [list, press]);
-            Assert.True(press.Handled);
-            view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
-            Assert.Equal("「架空作家G」の 6 件をまとめて変更", shell.CardSelectionText);
-            Assert.Equal("お気に入りに追加（6 件）", shell.FavoriteMenuText);
-        }
-        finally
-        {
-            window.Close();
-        }
-        return 0;
+
+        shell.OpenAuthorByName("架空の投稿者");
+
+        Assert.True(shell.IsAuthorView);
+        Assert.Equal(2, shell.Items.OfType<WorkRow>().Count());
+        Assert.Equal([("65_fan", 2)], Counts(shell.AuthorPage!.Media));
+    }
+
+    /// <summary>検索とお気に入りなどの絞り込みは並べる作品だけに効き、見出しの件数は変わらない。</summary>
+    [Fact]
+    public void AuthorPage_SearchAndFiltersNarrowTheWorks_NotTheHeader()
+    {
+        var shell = Shell(owned: true);
+        _library.SetFavorite([_library.ListWorks().Single(w => w.Title == "架空の短編集 第2巻")], true);
+        shell.Reload();
+        shell.SearchText = "架空の読み切り";
+        shell.OpenAuthorByName("架空作家G");
+        Assert.Equal("", shell.SearchText); // 前の画面で探していた言葉は持ち込まない
+        Assert.Equal(6, shell.Items.Count);
+
+        shell.SearchText = "短編集";
+        Assert.Equal(2, shell.Items.Count);
+        shell.FavoritesOnly = true;
+        Assert.Equal(["架空の短編集 第2巻"], Titles(shell));
+        shell.SearchText = "";
+        Assert.Equal(["架空の短編集 第2巻"], Titles(shell));
+
+        Assert.Equal(6, shell.AuthorPage!.Count);
+        Assert.Equal(3, shell.AuthorPage.Media.Count);
+        shell.ShowAuthorMedia("65_fan");
+        Assert.Empty(shell.Items);
+        Assert.Equal("条件に合う作品はありません。", shell.EmptyMessage);
+        shell.FavoritesOnly = false;
+        Assert.Equal(3, shell.Items.Count);
+        shell.OpenAuthorByName("架空の作品のない人");
+        Assert.Equal("手元には、まだ作品がありません。", shell.EmptyMessage);
+        Assert.Equal(0, shell.AuthorPage!.Count);
+    }
+
+    /// <summary>作者のページの並べ方は、ほかの一覧とは別に 1 つ覚える（はじめは新しい順・絵の形のまま。どの人のページでも同じ）。</summary>
+    [Fact]
+    public void AuthorPage_RemembersItsOwnLook()
+    {
+        var shell = Shell(owned: true);
+        var hub = shell.NavItems.Single(n => n.Label == ShellViewModel.MediaHubLabel);
+        shell.SelectedNav = hub;
+        var common = (shell.IsGridView, shell.IsMasonry, shell.SortBy, shell.SortDescending);
+        Assert.False(shell.IsWall);
+
+        shell.OpenAuthorByName("架空作家G");
+        Assert.True(shell.IsMasonryShown && shell.IsWall && shell.WallRowHeight > 0);
+        Assert.Equal((SortBy.Modified, true), (shell.SortBy, shell.SortDescending));
+        shell.ShowListCommand.Execute(null);
+        shell.SetSortByCommand.Execute(SortBy.Name);
+
+        shell.OpenAuthorByName("架空作家H");
+        Assert.False(shell.IsGridView);
+        Assert.Equal(SortBy.Name, shell.SortBy);
+        shell.SelectedNav = hub;
+        Assert.Equal(common, (shell.IsGridView, shell.IsMasonry, shell.SortBy, shell.SortDescending));
+        Assert.False(shell.IsWall);
+        shell.OpenAuthorByName("架空作家G");
+        Assert.False(shell.IsGridView);
+        Assert.Equal(SortBy.Name, shell.SortBy);
+    }
+
+    /// <summary>
+    /// 2026-11-12 ユーザー指摘「ギャラリーとビュワー一覧の並びが違う」: 作者のページから開いた作品は、ビューアの左の一覧と前後の送りも、そのページと同じ並び。
+    /// 2026-11-13 ユーザー指摘「ビュワーから戻った時に…アーティストページまで戻っちゃう」: 閉じたら、見ていたメディアのまま。
+    /// </summary>
+    [Fact]
+    public void OpeningAWork_UsesThePagesOrderInTheViewer_AndComesBackToTheSamePlace() => UiThread.Run(async () =>
+    {
+        var shell = Shell(owned: true);
+        shell.OpenAuthorMedia("架空作家G", "65_fan");
+        shell.SetSortByCommand.Execute(SortBy.Name);
+        shell.SortDescendingOrderCommand.Execute(null); // 名前の逆順でも、その順で送る
+        var shown = shell.Items.Cast<WorkRow>().ToList();
+        Assert.Equal(3, shown.Count);
+
+        await shell.OpenItemCommand.ExecuteAsync(shown[1]);
+
+        Assert.NotNull(shell.Viewer);
+        Assert.Equal(shown.Select(w => w.Work.Id), shell.ViewerItems.Select(w => w.Work.Id));
+        Assert.Equal("架空作家G · 65_fan（3）", shell.ViewerItemsText);
+        Assert.Equal(1, shell.Viewer!.CurrentPage);
+        shell.Viewer.ShowPage(2);
+        Assert.Equal(shown[2].Work.Id, shell.ViewerCurrent!.Work.Id); // 次へ送ると、ページの次の作品
+
+        shell.CloseViewerCommand.Execute(null);
+        Assert.True(shell.IsAuthorView);
+        Assert.Equal("65_fan", shell.AuthorPage!.OpenMedia);
+        Assert.Equal(shown, shell.Items);
     });
 
     /// <summary>
-    /// 2026-12-15: お気に入りの星と「未保存 N」があっても、サイドバーの一覧で名前が切れない
-    /// （前は名前の右に並べていて、サイドバーの幅だと「架空作…」と 3 文字しか見えなかった）。
+    /// 2026-11-13 ユーザー指摘「たまに勝手にメディアからアーティストに戻っちゃう」: 一覧を読み直しても、選んでいたメディアのまま。なくなったメディアでは絞らない。
     /// </summary>
-    private void ArtistList_ShowsTheWholeName_WithStarAndUnsavedCount() => StaRunner.Run(() =>
+    [Fact]
+    public void AuthorPage_KeepsTheChosenMediaWhenReloaded()
     {
         var shell = Shell(owned: true);
-        var store = new Store(Path.Combine(_temp.Combine("data"), CollectImport.FileName));
-        var pixiv = CreatorAccounts.Parse("https://www.pixiv.net/users/10000001")!;
-        store.SaveCreator(null, new CreatorDraft("架空作家G", "イラスト", null, true, [], [pixiv]));
-        store.RecordItemAccounts(Sources.Pixiv,
-            Enumerable.Range(1, 5).Select(i => ($"9000000{i}", pixiv.AccountId, (string?)$"架空の作品 その{i}", (string?)null, (string?)null)).ToList());
-        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
-        var page = (MediaShelf.App.Collect.ArtistsPage)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
-        var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
-        window.Show();
-        try
-        {
-            System.Windows.Controls.ListBoxItem? item = null;
-            for (var i = 0; i < 20 && item is null; i++)
-            {
-                view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
-                if (i == 0)
-                    page.Reload();
-                view.UpdateLayout();
-                item = page.ArtistList.Items.Cast<MediaShelf.App.Collect.ArtistsPage.ArtistRow>().Where(r => r.Name == "架空作家G")
-                    .Select(r => page.ArtistList.ItemContainerGenerator.ContainerFromItem(r)).OfType<System.Windows.Controls.ListBoxItem>().FirstOrDefault();
-            }
-            Assert.NotNull(item);
-            var texts = Texts(item).ToList();
-            Assert.Contains(texts, t => t.Text == "未保存 5" && t.IsVisible);
-            var name = texts.Single(t => t.Text == "架空作家G");
-            var whole = new System.Windows.Controls.TextBlock { Text = name.Text, FontFamily = name.FontFamily, FontSize = name.FontSize, FontWeight = name.FontWeight };
-            whole.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
-            Assert.True(name.ActualWidth >= whole.DesiredSize.Width, $"名前の幅 {name.ActualWidth:0} が、文字の幅 {whole.DesiredSize.Width:0} より狭い");
-        }
-        finally
-        {
-            window.Close();
-        }
-        return 0;
-    });
+        shell.OpenAuthorMedia("架空作家G", "20_anime");
 
-    private static IEnumerable<System.Windows.Controls.TextBlock> Texts(System.Windows.DependencyObject root) =>
-        Enumerable.Range(0, System.Windows.Media.VisualTreeHelper.GetChildrenCount(root)).Select(i => System.Windows.Media.VisualTreeHelper.GetChild(root, i))
-            .SelectMany(child => child is System.Windows.Controls.TextBlock text ? [text] : Texts(child));
+        shell.Reload();
+
+        Assert.Equal("20_anime", shell.AuthorPage!.OpenMedia);
+        Assert.Single(shell.Items);
+
+        var root = _library.GetRoots().Single();
+        Directory.Delete(Path.Combine(root.CurrentPath!, "20_anime", "作者^架空作家G"), recursive: true);
+        _library.ScanRoot(root);
+        shell.Reload();
+        Assert.Null(shell.AuthorPage!.OpenMedia);
+        Assert.Equal(5, shell.Items.Count);
+    }
+
+    // ───────────── 画面 ─────────────
+
+    private static CreatorDesk DeskOf(ShellView view, ShellViewModel shell)
+    {
+        _ = view;
+        return shell.Creators ?? throw new InvalidOperationException("作者の一覧がありません");
+    }
+
+    private static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T found)
+                yield return found;
+            foreach (var inner in Find<T>(child))
+                yield return inner;
+        }
+    }
 
     /// <summary>
-    /// 2026-11-13 ユーザー指摘「ビュワーから戻った時にアーティストのメディア別じゃなくてアーティストページまで戻っちゃう」
-    /// 「たまに勝手にメディアからアーティストに戻っちゃう」: 一覧を読み直しても、同じ作者なら開いていたメディアの中のまま。
-    /// ほかの作者を選んだら、メディアのカードに戻る。
+    /// 2026-11-13 ユーザー希望「作者別とタグ別でも出るようにしてよ」: 作者のカードの右クリックも、メディア別と同じメニュー（CardMenu）に、作者の登録の操作を足したもの。
+    /// 手元に作品のない人は、登録の操作だけ。
     /// </summary>
-    private void ArtistPage_KeepsTheOpenMediaWhenReloaded() => StaRunner.Run(() =>
+    private void RightClick_UsesTheCardMenu_WithTheCreatorsItems() => StaRunner.Run(() =>
     {
         var shell = Shell(owned: true);
-        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
-        var page = (MediaShelf.App.Collect.ArtistsPage)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
-        page.SelectArtist("架空作家G");
-        page.ShowMediaWorks("30_manga");
-        Assert.True(page.ShowsMediaWorks);
+        OpenStore().SaveCreator(null, new CreatorDraft("架空の作品のない人", null, null, false, [], []));
+        var view = new ShellView { DataContext = shell };
+        UiThread.Layout(view, 1280, 800);
+        var desk = DeskOf(view, shell);
 
-        page.Reload();
-        Assert.True(page.ShowsMediaWorks);
-        Assert.Equal("架空作家G", page.SelectedArtist?.Name);
-        Assert.NotEmpty(page.MediaWorks);
+        var menu = desk.MenuFor(desk.Book.FindByName("架空作家G")!, view);
+        Assert.Equal("架空作家G", Assert.IsType<AuthorItem>(menu.DataContext).Name);
+        Assert.Same(shell, view.Tag);
+        var creatorItems = menu.Items.Cast<object>().SkipWhile(i => i is not MenuItem { Header: "作者に登録…" }).OfType<MenuItem>().Select(i => (string)i.Header).ToList();
+        Assert.Equal(["作者に登録…", "名前で探す", "ほかの作者と統合…"], creatorItems);
+        Assert.True(menu.Items.Count > 8); // お気に入り・タグ・年齢区分・入れる先なども同じメニューにある
+        Assert.Equal(menu.Items.Count, desk.MenuFor(desk.Book.FindByName("架空作家G")!, view).Items.Count); // 何度開いても、足した項目が重ならない
 
-        page.SelectArtist("架空作家H");
-        Assert.False(page.ShowsMediaWorks);
+        var none = desk.MenuFor(desk.Book.FindByName("架空の作品のない人")!, view);
+        Assert.Null(none.DataContext as AuthorItem);
+        Assert.Equal(["開く", "新しいタブで開く", "作者の登録を編集…", "作者をお気に入りにする", "確認済みにする", "名前で探す", "アイコンを取り直す", "ほかの作者と統合…", "作者の登録を削除…"],
+            none.Items.OfType<MenuItem>().Select(i => (string)i.Header));
         return 0;
     });
 
-    /// <summary>2026-12-15: 作者別でも、Ctrl+F でその画面の検索欄へ移る。</summary>
+    /// <summary>2026-12-15: お気に入りの星があっても、サイドバーの一覧で名前が切れない（前は「架空作…」と 3 文字しか見えなかった）。今見ている人を選んだ形にする。</summary>
+    private void SidebarList_ShowsTheWholeName_AndTheCurrentPerson() => StaRunner.Run(() =>
+    {
+        var shell = Shell(owned: true);
+        OpenStore().SaveCreator(null, new CreatorDraft("架空作家G", "イラスト", null, true, [], []));
+        shell.OpenAuthorByName("架空作家G");
+        Assert.True(shell.SidebarShowsArtistList);
+        var view = new ShellView { DataContext = shell };
+        UiThread.Layout(view, 1280, 800);
+
+        var list = Assert.IsType<CreatorList>(((ContentControl)view.FindName("ArtistsSideHost")).Content).People;
+        Assert.Equal("架空作家G", Assert.IsType<ArtistRow>(list.SelectedItem).Name);
+        var item = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem);
+        var name = Find<TextBlock>(item).Single(t => t.Text == "架空作家G");
+        var whole = new TextBlock { Text = name.Text, FontFamily = name.FontFamily, FontSize = name.FontSize, FontWeight = name.FontWeight };
+        whole.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Assert.True(name.ActualWidth >= whole.DesiredSize.Width, $"名前の幅 {name.ActualWidth:0} が、文字の幅 {whole.DesiredSize.Width:0} より狭い");
+        Assert.Contains(Find<TextBlock>(item), t => t.Text == "65_fan 3・30_manga 2・20_anime 1");
+
+        // 一覧から選ぶと、その人のページへ。前・次の人も同じ並び
+        list.SelectedItem = list.Items.Cast<ArtistRow>().Single(r => r.Name == "架空作家H");
+        Assert.Equal("架空作家H", shell.AuthorPage!.Name);
+        Assert.False(shell.StepAuthorCommand.CanExecute("1")); // 最後の人
+        Assert.True(shell.StepAuthorCommand.CanExecute("-1"));
+        shell.StepAuthorCommand.Execute("-1");
+        Assert.Equal("架空作家G", shell.AuthorPage!.Name);
+        Assert.Equal("架空作家G", ((ArtistRow)list.SelectedItem).Name);
+
+        shell.ShowNavPage(ShellViewModel.AuthorsLabel); // 棚では、ふだんのフォルダーのツリー
+        Assert.False(shell.SidebarShowsArtistList);
+        Assert.True(shell.SidebarShowsDiskTree);
+        return 0;
+    });
+
+    /// <summary>2026-12-15: 作者別でも、Ctrl+F でその画面の検索欄へ移る。作者のページでは、その人の作品を探す欄。</summary>
     private void CtrlF_GoesToTheSearchBoxOfThePage() => StaRunner.Run(() =>
     {
         var shell = Shell(owned: true);
-        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        var view = new ShellView { DataContext = shell };
         Assert.True(shell.IsArtistsPage);
-        var page = (MediaShelf.App.Collect.ArtistsPage)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
+        var page = (ArtistsPage)((ContentControl)view.FindName("ArtistsHost")).Content;
         Assert.Same(page.SearchBox, view.SearchBoxOf(shell));
+        shell.OpenAuthorByName("架空作家G");
+        Assert.Same(view.FindName("GallerySearchBox"), view.SearchBoxOf(shell));
+        Assert.Equal("架空作家G の作品を検索（Ctrl+F）", shell.SearchHint);
         shell.SelectedNav = shell.NavItems.First(n => n.Label == "タグ別");
         Assert.Same(view.FindName("TagSearchBox"), view.SearchBoxOf(shell));
         shell.SelectedNav = shell.NavItems.First(n => n.IsSettings);
@@ -378,79 +486,121 @@ public sealed class ArtistsTests : IDisposable
     });
 
     /// <summary>
-    /// 2026-11-20 フリーズ対策 #2: 作者のカードを作り直したとき・画面に出たときの読み直しは、集めるの作者とタグ（collect.db）を裏で読み、
-    /// 手元の作者の索引を裏で作っていればできるのを待ってから一覧を作る（そのあいだ画面のスレッドは待たない）。
-    /// そのあいだに同期の読み直しをしたら、裏で読んだ古い結果は使わない。
+    /// 2026-11-20 フリーズ対策 #2: 作者の一覧は、集めるの記録を裏で読み、手元の作者の索引を裏で作っていればできるのを待ってから作る（そのあいだ画面のスレッドは待たない）。
+    /// 読んでいるあいだにもう一度読み直したら、前の結果は使わない。ほかの画面にいるあいだに変わった登録は、戻ったときに読み直す。
     /// </summary>
-    private void ArtistPage_ReadsCollectDbInTheBackground() => UiThread.Run(async () =>
+    private void Creators_AreReadInTheBackground() => UiThread.Run(async () =>
     {
         var shell = Shell(owned: true);
-        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
-        var page = (MediaShelf.App.Collect.ArtistsPage)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
-        var store = new Store(Path.Combine(_temp.Combine("data"), CollectImport.FileName));
+        var store = OpenStore();
         store.SaveCreator(null, new CreatorDraft("架空の新しい作者", null, null, false, ["架空のタグ甲"], []));
-        Task Background() => (Task)typeof(MediaShelf.App.Collect.ArtistsPage)
-            .GetMethod("ReloadInBackgroundAsync", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, null)!;
+        var view = new ShellView { DataContext = shell };
+        var desk = DeskOf(view, shell);
+        Assert.False(desk.IsLoaded); // まだ裏で読んでいる
+        Assert.Empty(desk.Book.People);
+        var arranged = 0;
+        desk.Arranged += _ => arranged++;
 
-        // 作者別を開いたところ（手元の作者の索引は裏で作っている）で、画面に出たときの読み直し
-        Assert.True(shell.IsBuildingAuthors);
-        var reload = Background();
-        Assert.Empty(page.Rows); // まだ裏で読んでいる
-        await reload;
+        await Until(() => desk.IsLoaded);
+
         Assert.False(shell.IsBuildingAuthors);
-        Assert.Contains(page.Rows, r => r.Name == "架空の新しい作者");
-        Assert.Equal(6, page.Rows.Single(r => r.Name == "架空作家G").LocalCount); // 手元の作品の数は、索引ができてから数えた
-        Assert.Equal(1, page.Rows.Single(r => r.Name == "架空作家H").LocalCount); // 手元のフォルダーだけの作者も出る
+        Assert.Equal(1, arranged);
+        Assert.Equal(6, desk.Book.FindByName("架空作家G")!.LocalCount); // 手元の作品の数は、索引ができてから数えた
+        Assert.Equal(1, desk.Book.FindByName("架空作家H")!.LocalCount); // 手元のフォルダーだけの人も出る
+        Assert.Contains(desk.Book.People, r => r.Name == "架空の新しい作者" && r.IsRegistered);
 
-        // 裏で読んでいるあいだに同期の読み直しをした: そちらが新しいので、裏の結果では作り直さない
-        var stale = Background();
+        // 続けて 2 回読み直す: 先の結果では作り直さない
         store.SaveCreator(null, new CreatorDraft("架空のもう一人", null, null, false, [], []));
-        page.Reload();
-        Assert.Contains(page.Rows, r => r.Name == "架空のもう一人");
-        var rows = page.Rows;
+        var stale = desk.LoadAsync();
+        await desk.LoadAsync();
         await stale;
-        Assert.Same(rows, page.Rows);
+        Assert.Equal(2, arranged);
+        Assert.NotNull(desk.Book.FindByName("架空のもう一人"));
+
+        // ほかの画面から戻ったら読み直す。作者のページとの行き来では読み直さない
+        shell.SelectedNav = shell.NavItems.First(n => n.IsHome);
+        store.SaveCreator(null, new CreatorDraft("架空の三人目", null, null, false, [], []));
+        shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+        await Until(() => desk.Book.FindByName("架空の三人目") is not null);
+        var people = desk.Book.People;
+        shell.OpenAuthorByName("架空作家G");
+        shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+        await Task.Delay(50);
+        Assert.Same(people, desk.Book.People);
+
+        static async Task Until(Func<bool> done)
+        {
+            for (var i = 0; i < 500 && !done(); i++)
+                await Task.Delay(10);
+            Assert.True(done());
+        }
     });
 
-    private static System.Windows.UIElement FirstText(System.Windows.DependencyObject root)
+    /// <summary>
+    /// 2026-12-16: 2 つ目の窓で作者別を開いても落ちない（前はアプリに 1 つだけの画面を、両方の窓に入れようとしていた）。絞り込みは窓ごと、登録はどの窓にも出る。
+    /// </summary>
+    private void EachWindow_HasItsOwnShelf() => StaRunner.Run(() =>
     {
-        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)
+        var main = Shell(owned: true);
+        var group = new ShellWindowGroup(main);
+        var first = new ShellView { DataContext = main };
+        UiThread.Layout(first, 1280, 800);
+        main.OpenNavInNewTabCommand.Execute(main.NavItems.Single(n => n.IsAuthors));
+        Assert.True(main.CanDetachTab(main.ActiveTab)); // 作者別のタブも、別の窓に分けられる
+        var other = group.CreateDetached();
+        other.AttachTab(main.TakeTab(main.ActiveTab)!, replaceStart: true);
+        var second = new ShellView { DataContext = other };
+        UiThread.Layout(second, 1280, 800);
+        Assert.True(main.IsArtistsPage && other.IsArtistsPage);
+
+        var (one, two) = (DeskOf(first, main), DeskOf(second, other));
+        Assert.NotSame(one, two);
+        var shelves = new[] { first, second }.Select(v => ((ContentControl)v.FindName("ArtistsHost")).Content).ToList();
+        Assert.All(shelves, s => Assert.IsType<ArtistsPage>(s));
+        Assert.NotSame(shelves[0], shelves[1]);
+        two.SetFilter(new CreatorFilter(Text: "作家H"));
+        Assert.Equal(["架空作家H"], two.Book.Shown.Select(p => p.Name));
+        Assert.Equal(["架空作家G", "架空作家H"], one.Book.Shown.Select(p => p.Name));
+
+        OpenStore().SaveCreator(null, new CreatorDraft("架空作家H", null, null, false, [], []));
+        one.ToggleFavorite(one.Book.FindByName("架空作家H")!); // 登録を知らないので、まだ何もしない
+        Assert.False(two.Book.FindByName("架空作家H")!.IsRegistered);
+        one.LoadAsync().GetAwaiter().GetResult();
+        one.ToggleFavorite(one.Book.FindByName("架空作家H")!);
+        Assert.True(one.Book.FindByName("架空作家H")!.IsFavorite);
+        Assert.True(two.Book.FindByName("架空作家H")!.IsFavorite);
+        return 0;
+    });
+
+    /// <summary>描いた画面: 棚（作品の絵の入ったカードと、未登録の人の知らせ）・作者のページ（見出しと作品）・未登録の人のページ（作者に登録）。</summary>
+    private void Screens_AreDrawn()
+    {
+        uint[] Draw(string scene, string? open = null)
         {
-            var child = System.Windows.Media.VisualTreeHelper.GetChild(root, i);
-            if (child is System.Windows.Controls.TextBlock text)
-                return text;
-            if (FirstTextOrNull(child) is { } found)
-                return found;
+            var path = Path.Combine(_temp.Path, $"artists-{Guid.NewGuid():N}.png");
+            return StaRunner.Run(() =>
+            {
+                SnapshotScenario.Run(new SnapshotOptions(path, 1440, 900, 1.0, Demo: true) { Page = ShellViewModel.AuthorsLabel, SettingsTab = scene, Open = open });
+                return Pixels(path);
+            });
         }
-        throw new InvalidOperationException("文字がありません");
-    }
+        static int Count(IEnumerable<uint> pixels, uint color) => pixels.Count(p => (p & 0xFFFFFF) == color);
+        const uint button = 0x0071E3, chosen = 0x18334E, chosenEdge = 0x0A84FF; // 青いボタン・選んだものの地と枠
 
-    private static System.Windows.UIElement? FirstTextOrNull(System.Windows.DependencyObject root)
-    {
-        try { return FirstText(root); } catch (InvalidOperationException) { return null; }
-    }
+        var shelf = Draw("作者の棚");
+        Assert.True(Count(Area(shelf, 1300, 92, 118, 34), button) > 1000); // 「作者を登録」
+        Assert.True(Count(Area(shelf, 1274, 145, 98, 32), button) > 1000); // 「見て登録する」
+        Assert.True(Count(Area(shelf, 248, 92, 80, 32), chosen) > 500 && Count(Area(shelf, 248, 92, 80, 32), chosenEdge) > 50); // 選んでいる札「すべて」
+        Assert.Equal(0, Count(Area(shelf, 337, 92, 820, 32), chosen)); // ほかの札は選んでいない
+        Assert.True(Area(shelf, 248, 200, 1160, 130).Distinct().Count() > 2000); // カードの絵
 
-    private void ArtistScreen_DrawsListAndDetail()
-    {
-        var registered = Path.Combine(_temp.Path, "artists-g.png");
-        var folderOnly = Path.Combine(_temp.Path, "artists-h.png");
-        StaRunner.Run(() =>
-        {
-            SnapshotScenario.Run(new SnapshotOptions(registered, 1440, 900, 1.0, Demo: true) { Page = ShellViewModel.AuthorsLabel, SettingsTab = "アーティスト" });
-            SnapshotScenario.Run(new SnapshotOptions(folderOnly, 1440, 900, 1.0, Demo: true) { Page = ShellViewModel.AuthorsLabel, SettingsTab = "アーティスト", Open = "架空作家H" });
-            return 0;
-        });
-        static bool IsAccent(uint p) => (p & 0xFFFFFF) == 0x0A84FF;
-        var g = StaRunner.Run(() => Pixels(registered));
-        // 2026-11-13: ほかの画面とそろえた（左の欄は x=264〜524・y=150 から。アカウントは札にして「全部保存」はメニューへ）
-        // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が下がった（右上の「作者を登録」は検索バーの段の右端）
-        // 2026-11-27 ユーザー希望「作者一覧をサイドバーに移してしまうとか」: 作者の一覧はサイドバーの下の段、検索の段は検索バーの場所へ移し、詳細は左へ 292・上へ 48 ずれた
-        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
-        Assert.Contains(Area(g, 9, 599, 214, 50), IsAccent); // 選んだ作者の青い枠（サイドバーの一覧の 1 行目）
-        Assert.Contains(Area(g, 357, 243, 126, 28), IsAccent); // 「確認済みにする」（未確認の作者）
-        Assert.Contains(Area(g, 1314, 91, 103, 29), IsAccent); // 右上の「作者を登録」
-        var h = StaRunner.Run(() => Pixels(folderOnly));
-        Assert.Contains(Area(h, 354, 178, 110, 50), IsAccent); // 「作者に登録」
+        var page = Draw("作者のページ");
+        Assert.Equal(0, Count(Area(page, 248, 92, 1170, 176), button)); // 登録して確かめた人の見出しには、青いボタンがない
+        Assert.True(Area(page, 248, 324, 1160, 240).Distinct().Count() > 2000); // 開いてすぐ、作品が並ぶ
+        Assert.True(Count(Area(page, 9, 661, 198, 46), chosen) > 3000); // サイドバーの一覧の、今の人
+
+        var stranger = Draw("作者のページ", open: "架空の投稿者");
+        Assert.True(Count(Area(stranger, 1237, 178, 113, 34), button) > 1000); // 「作者に登録」
     }
 
     private static IEnumerable<uint> Area(uint[] pixels, int x, int y, int width, int height) =>
@@ -458,8 +608,8 @@ public sealed class ArtistsTests : IDisposable
 
     private static uint[] Pixels(string path)
     {
-        var decoder = new System.Windows.Media.Imaging.PngBitmapDecoder(new Uri(path), System.Windows.Media.Imaging.BitmapCreateOptions.None, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
-        var bitmap = new System.Windows.Media.Imaging.FormatConvertedBitmap(decoder.Frames[0], System.Windows.Media.PixelFormats.Bgra32, null, 0);
+        var decoder = new PngBitmapDecoder(new Uri(path), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        var bitmap = new FormatConvertedBitmap(decoder.Frames[0], PixelFormats.Bgra32, null, 0);
         var pixels = new uint[bitmap.PixelWidth * bitmap.PixelHeight];
         bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
         return pixels;
@@ -490,27 +640,21 @@ public sealed class ArtistsTests : IDisposable
         public void Dispose() => _tests.Dispose();
 
         [Fact]
-        public void ArtistList_RightClick_OpensTheCardMenu() => _tests.ArtistList_RightClick_OpensTheCardMenu();
+        public void RightClick_UsesTheCardMenu_WithTheCreatorsItems() => _tests.RightClick_UsesTheCardMenu_WithTheCreatorsItems();
 
         [Fact]
-        public void ArtistList_ShowsTheWholeName_WithStarAndUnsavedCount() => _tests.ArtistList_ShowsTheWholeName_WithStarAndUnsavedCount();
-
-        [Fact]
-        public void ArtistPage_KeepsTheOpenMediaWhenReloaded() => _tests.ArtistPage_KeepsTheOpenMediaWhenReloaded();
+        public void SidebarList_ShowsTheWholeName_AndTheCurrentPerson() => _tests.SidebarList_ShowsTheWholeName_AndTheCurrentPerson();
 
         [Fact]
         public void CtrlF_GoesToTheSearchBoxOfThePage() => _tests.CtrlF_GoesToTheSearchBoxOfThePage();
 
         [Fact]
-        public void ArtistPage_ReadsCollectDbInTheBackground() => _tests.ArtistPage_ReadsCollectDbInTheBackground();
+        public void Creators_AreReadInTheBackground() => _tests.Creators_AreReadInTheBackground();
 
         [Fact]
-        public void TmpAuthor_HasMediaAndWorks_LikeAnAuthorFolder() => _tests.TmpAuthor_HasMediaAndWorks_LikeAnAuthorFolder();
+        public void EachWindow_HasItsOwnShelf() => _tests.EachWindow_HasItsOwnShelf();
 
         [Fact]
-        public void AuthorMediaWorks_AreOnlyThatMediasWorks_AndCanBeShownInsideTheDetail() => _tests.AuthorMediaWorks_AreOnlyThatMediasWorks_AndCanBeShownInsideTheDetail();
-
-        [Fact]
-        public void ArtistScreen_DrawsListAndDetail() => _tests.ArtistScreen_DrawsListAndDetail();
+        public void Screens_AreDrawn() => _tests.Screens_AreDrawn();
     }
 }

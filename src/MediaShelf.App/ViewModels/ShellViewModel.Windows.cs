@@ -106,11 +106,11 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// メインの窓だけで開く項目（設定・作者別・コミケモード。作者別はアーティストの画面を使う）。集める（サイト・ダウンロード）は 2026-11-25 から分けた窓でも開ける
+    /// メインの窓だけで開く項目（設定・コミケモード）。集める（サイト・ダウンロード）は 2026-11-25 から分けた窓でも開ける
     /// （画面は 1 つだけで、開いた窓へ移す。ほかの窓がサイト・ダウンロードを出していれば、その窓を前に出す。OnSelectedNavChanged）。
+    /// 作者別は 2026-12-16 から（棚を窓ごとに作るようにした）。
     /// </summary>
-    private bool IsMainOnly(NavItem? nav) =>
-        nav is { IsSettings: true } or { IsComike: true } || (nav is { IsAuthors: true } && ArtistsAvailable);
+    private static bool IsMainOnly(NavItem? nav) => nav is { IsSettings: true } or { IsComike: true };
 
     /// <summary>タブを帯の外へ出して、別の窓に分けられるか（タブが 2 つ以上・メインの窓だけの画面でない）。</summary>
     public bool CanDetachTab(ScreenTab tab) =>
@@ -298,7 +298,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// 分けた窓で、メインの窓だけの項目（設定・作者別）を選んだ: メインの窓の新しいタブで開き、この窓は前の画面に戻す。
+    /// 分けた窓で、メインの窓だけの項目（設定・コミケモード）を選んだ: メインの窓の新しいタブで開き、この窓は前の画面に戻す。
     /// サイト・ダウンロードを選んだとき、ほかの窓がサイト・ダウンロードを出していれば、その窓でその画面にして前に出し、この窓は前の画面に戻す
     /// （2026-11-25。画面は 1 つだけなので。タブの切り替え・ほかの窓から移したタブでは戻さず、画面をこの窓へ移す）。
     /// </summary>

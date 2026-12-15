@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using MediaShelf.App.Collect.Creators;
 
 namespace MediaShelf.App.Collect;
 
@@ -11,23 +12,23 @@ namespace MediaShelf.App.Collect;
 static class ArtistMergeDialog
 {
     /// <summary>統合するなら（まとめる側, まとめる先）、やめたら null。</summary>
-    public static (ArtistsPage.ArtistRow From, ArtistsPage.ArtistRow Into)? Show(Window? owner, ArtistsPage.ArtistRow first,
-        IReadOnlyList<ArtistsPage.ArtistRow> others, ArtistsPage.ArtistRow? partner,
-        Func<ArtistsPage.ArtistRow, ArtistsPage.ArtistRow, IReadOnlyList<string>> describe)
+    public static (ArtistRow From, ArtistRow Into)? Show(Window? owner, ArtistRow first,
+        IReadOnlyList<ArtistRow> others, ArtistRow? partner,
+        Func<ArtistRow, ArtistRow, IReadOnlyList<string>> describe)
     {
         var window = Create(owner, first, others, partner, describe, out var result, out _);
         return window.ShowDialog() == true ? result() : null;
     }
 
     /// <summary>画面を作る（出さない）。result は押した結果、flip は矢印のボタンを押すのと同じ（画面画像で向きを確かめる）。</summary>
-    internal static Window Create(Window? owner, ArtistsPage.ArtistRow first,
-        IReadOnlyList<ArtistsPage.ArtistRow> others, ArtistsPage.ArtistRow? partner,
-        Func<ArtistsPage.ArtistRow, ArtistsPage.ArtistRow, IReadOnlyList<string>> describe,
-        out Func<(ArtistsPage.ArtistRow From, ArtistsPage.ArtistRow Into)?> getResult, out Action flip)
+    internal static Window Create(Window? owner, ArtistRow first,
+        IReadOnlyList<ArtistRow> others, ArtistRow? partner,
+        Func<ArtistRow, ArtistRow, IReadOnlyList<string>> describe,
+        out Func<(ArtistRow From, ArtistRow Into)?> getResult, out Action flip)
     {
         var window = new Window
         {
-            Title = "アーティストの統合",
+            Title = "作者の統合",
             Owner = owner,
             Width = 720,
             SizeToContent = SizeToContent.Height,
@@ -39,7 +40,7 @@ static class ArtistMergeDialog
         DialogTheme.Apply(window);
 
         var leftIsFirst = true; // true: first → partner（first を partner にまとめる）
-        ArtistsPage.ArtistRow? other = partner;
+        ArtistRow? other = partner;
 
         var root = new StackPanel { Margin = new Thickness(20) };
         root.Children.Add(new TextBlock
@@ -58,7 +59,7 @@ static class ArtistMergeDialog
         var picker = new ComboBox
         {
             ItemsSource = others,
-            DisplayMemberPath = nameof(ArtistsPage.ArtistRow.Name),
+            DisplayMemberPath = nameof(ArtistRow.Name),
             IsEditable = true,
             IsTextSearchEnabled = true,
             SelectedItem = partner,
@@ -84,8 +85,8 @@ static class ArtistMergeDialog
             FontSize = 26,
             VerticalAlignment = VerticalAlignment.Center,
             ToolTip = "押すと、まとめる向きが入れ替わります",
-            Cursor = System.Windows.Input.Cursors.Hand,
         };
+        arrow.SetResourceReference(FrameworkElement.StyleProperty, "GhostButton");
         System.Windows.Automation.AutomationProperties.SetName(arrow, "まとめる向きを入れ替える");
         Grid.SetColumn(arrow, 1);
         cards.Children.Add(leftCard);
@@ -100,13 +101,15 @@ static class ArtistMergeDialog
 
         var ok = new Button { Content = "統合する", Padding = new Thickness(16, 6, 16, 6), IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         var cancel = new Button { Content = "キャンセル", Padding = new Thickness(16, 6, 16, 6), IsCancel = true };
+        ok.SetResourceReference(FrameworkElement.StyleProperty, "PrimaryButton"); // ほかの画面と同じ形のボタン（2026-12-16）
+        cancel.SetResourceReference(FrameworkElement.StyleProperty, "GhostButton");
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
         root.Children.Add(buttons);
         window.Content = root;
 
-        Border Card(ArtistsPage.ArtistRow? row, bool isInto)
+        Border Card(ArtistRow? row, bool isInto)
         {
             var panel = new StackPanel();
             panel.Children.Add(new TextBlock
@@ -157,8 +160,8 @@ static class ArtistMergeDialog
         flip = () => { leftIsFirst = !leftIsFirst; Update(); };
         var flipNow = flip;
         arrow.Click += (_, _) => flipNow();
-        picker.SelectionChanged += (_, _) => { other = picker.SelectedItem as ArtistsPage.ArtistRow; Update(); };
-        (ArtistsPage.ArtistRow, ArtistsPage.ArtistRow)? result = null;
+        picker.SelectionChanged += (_, _) => { other = picker.SelectedItem as ArtistRow; Update(); };
+        (ArtistRow, ArtistRow)? result = null;
         ok.Click += (_, _) =>
         {
             if (other is null)

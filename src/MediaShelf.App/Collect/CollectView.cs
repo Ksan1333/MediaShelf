@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.ViewModels;
@@ -53,11 +54,17 @@ public sealed partial class CollectView : UserControl
     DownloadService? downloads;
     SiteIcons? icons;
 
-    ArtistsPage? artists;
-    Func<ArtistsPage>? createArtists;
+    CreatorTools? creatorTools;
 
-    /// <summary>アーティストの画面（作者別。段階4）。集めるの DB・ダウンロードを使うので、ここで作る（初めて使うとき）。引き継ぐ前は null。</summary>
-    public ArtistsPage? Artists => artists ??= createArtists?.Invoke();
+    /// <summary>
+    /// その窓の作者の一覧と操作（作者別・作者のページ。段階4）。集めるの DB・ダウンロードを使うので、ここで作る（初めて使うとき）。引き継ぐ前は null。
+    /// 2026-12-16: 窓ごとに 1 つにした。前はアプリに 1 つだけの画面で、分けた窓で作者別を選ぶと、メインの窓へ移していた。
+    /// </summary>
+    internal CreatorDesk? CreatorsOf(ShellViewModel window) => creatorTools is null ? null
+        : window.Creators ??= new CreatorDesk(window, creatorTools, url => OpenFromCreators(window, url), (source, url, name) => StartBulk(window, source, url, name))
+        {
+            Owner = () => Window.GetWindow(this), // 作者別を出した窓は、ShellView が自分の窓にする
+        };
 
     ComikePage? comike;
     Func<ComikePage>? createComike;
@@ -215,16 +222,20 @@ public sealed partial class CollectView : UserControl
         {
             var names = string.Join("・", added.Select(a => CreatorAccounts.SiteName(a.Source) is "Web" ? new Uri(a.Url).Host : CreatorAccounts.SiteName(a.Source)));
             SetStatus($"作者「{creator.Name}」に {names} のアカウントを足しました（X のプロフィールのリンク・Pawchive から）。");
-            if (artists is { IsVisible: true } page)
-                page.Reload();
+            creatorTools?.RaiseChanged();
             mover.Request(creator.Id); // 増えたアカウントの作品も、作者のフォルダーへ移す
         });
-        createArtists = () => new ArtistsPage(shell, store, SetStatus, OpenFromArtists, StartBulk, avatars, new SiteIconLoader(icons), mover);
+        creatorTools = new CreatorTools(store, avatars, new SiteIconLoader(icons), mover);
         createComike = () =>
         {
             var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), SetStatus, BrowserEnvironmentAsync,
-                url => OpenFrom(url, ShellViewModel.ComikeLabel, ShellViewModel.ComikeLabel), OpenArtist, ComikeThumbnailsForSnapshot);
-            page.Registered += ids => { foreach (var id in ids) mover.Request(id); }; // 集めるで保存した作品を、作者のフォルダーへ移す
+                url => OpenFrom(shell, url, ShellViewModel.ComikeLabel, () => shell.ShowNavPage(ShellViewModel.ComikeLabel)), shell.OpenAuthorByName, ComikeThumbnailsForSnapshot);
+            page.Registered += ids =>
+            {
+                foreach (var id in ids)
+                    mover.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
+                creatorTools.RaiseChanged();
+            };
             return page;
         };
 
@@ -251,7 +262,7 @@ public sealed partial class CollectView : UserControl
             var page = new DownloadsPage(shell, store, downloads, thumbs, SetStatus)
             {
                 OpenArrivals = (path, paths, label) => _ = Holder.OpenArrivalsAsync(path, paths, label),
-                OpenPage = url => OpenFrom(url, DownloadsPageName, DownloadsPageName),
+                OpenPage = url => { var window = Holder; OpenFrom(window, url, DownloadsPageName, () => window.ShowNavPage(DownloadsPageName)); },
                 OpenSites = () => Holder.ShowNavPage(ShellViewModel.SitesLabel),
                 SiteOrder = () => route?.Order ?? [],
             };
@@ -519,34 +530,27 @@ public sealed partial class CollectView : UserControl
         if (CreatorDialog.Add(owner, store, x, key, adult) is not { } id)
             return null;
         var saved = store.GetCreators().FirstOrDefault(c => c.Id == id)?.Name ?? key;
-        if (artists is { IsVisible: true } page)
-            page.Reload();
+        creatorTools?.RaiseChanged();
         mover?.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
         return saved;
     }
 
-    /// <summary>サイトの画面・URL から保存の「作者に登録」。登録済みなら作者別でその作者を出す。</summary>
-    void RegisterCreator(string url, string? title) =>
-        Artists?.RegisterFromPage(url, title, () => shell.ShowNavPage(ShellViewModel.AuthorsLabel));
+    /// <summary>サイトの画面・URL から保存の「作者に登録」。登録済みなら、その作者のページを出す。</summary>
+    void RegisterCreator(string url, string? title) => CreatorsOf(Holder)?.RegisterFromPage(url, title);
 
-    /// <summary>作者の画面から URL を開く。対応サイトはそのサイトの画面、ほかは「URL から保存」。開いた最初のページで「戻る」を押すと作者別に戻る。</summary>
-    void OpenFromArtists(string url) => OpenFrom(url, "作者", ShellViewModel.AuthorsLabel);
-
-    /// <summary>作者別でその名前の作者を出す（コミケモードの「作者別で開く」）。</summary>
-    void OpenArtist(string name)
+    /// <summary>
+    /// 作者別・作者のページから URL を開く。対応サイトはそのサイトの画面、ほかは「URL から保存」。開いた最初のページで「戻る」を押すと、元の画面（その作者のページ）に戻る。
+    /// </summary>
+    internal void OpenFromCreators(ShellViewModel window, string url)
     {
-        if (Artists is not { } page)
-            return;
-        page.Reload(); // 今登録した作者も選べるように
-        page.SelectArtist(name);
-        shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+        var from = window.SelectedNav;
+        OpenFrom(window, url, window.IsAuthorView ? window.AuthorViewName : ShellViewModel.AuthorsLabel, () => window.SelectedNav = from);
     }
 
-    /// <summary>ほかの画面（作者別・コミケモード）から URL を開く。label は「〇〇に戻る」の名前、nav は戻る画面。</summary>
-    void OpenFrom(string url, string label, string nav)
+    /// <summary>ほかの画面（作者別・コミケモード・ダウンロード）から URL を開く。window は頼んだ窓（サイトの画面もその窓に出す）、label は「〇〇に戻る」の名前、back は戻り方。</summary>
+    void OpenFrom(ShellViewModel window, string url, string label, Action back)
     {
-        void back() => shell.ShowNavPage(nav);
-        shell.ShowNavPage(ShellViewModel.SitesLabel);
+        window.ShowNavPage(ShellViewModel.SitesLabel);
         if (SiteList.FirstOrDefault(s => SitePage.IsUrlOf(s.Source, url)).Name is { } name && PageOf(name) is SitePage site)
         {
             Select(name);
@@ -569,11 +573,11 @@ public sealed partial class CollectView : UserControl
     }
 
     /// <summary>作者の画面の「全部保存」。そのサイトの画面で作者ページを開き、いつもの「全部保存」を始める。</summary>
-    void StartBulk(string source, string url, string name)
+    void StartBulk(ShellViewModel window, string source, string url, string name)
     {
         if (SiteList.FirstOrDefault(s => s.Source == source).Name is not { } tab || PageOf(tab) is not SitePage site)
             return;
-        shell.ShowNavPage(ShellViewModel.SitesLabel);
+        window.ShowNavPage(ShellViewModel.SitesLabel);
         Select(tab);
         site.Open(url);
         site.StartBulk(url, name);

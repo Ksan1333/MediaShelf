@@ -168,7 +168,7 @@ public sealed partial class ShellViewModel
         {
             case { Kind: SideNodeKind.Author, Key: { } key }:
                 if (!(IsAuthorView && AuthorFolders.Key(AuthorViewName) == key))
-                    OpenAuthorView(key, node.Header);
+                    OpenAuthorView(node.Header);
                 break;
             case { Kind: SideNodeKind.Group, Key: { } group }:
                 AuthorGroup = group;

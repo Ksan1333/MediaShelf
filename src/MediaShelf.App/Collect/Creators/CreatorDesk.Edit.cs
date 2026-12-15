@@ -1,0 +1,237 @@
+using System.Windows;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Collecting;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.App.Collect.Creators;
+
+// 作者の登録・編集・削除・統合。集めるの記録を書き換えたら、どの窓の一覧も読み直す。
+internal sealed partial class CreatorDesk
+{
+    /// <summary>登録した人を、棚で見せたいとき（作者の名前。読み直した一覧が出たら見せる）。</summary>
+    public event Action<string>? Revealed;
+
+    /// <summary>新しい作者を登録する。</summary>
+    public void Add(string? name = null)
+    {
+        if (CreatorDialog.Add(Owner(), Store, null, name) is { } id)
+            Registered(id, reveal: true);
+    }
+
+    /// <summary>まだ登録していない人を登録する。名前と、保存の記録から分かったアカウントを、登録の窓に入れておく。</summary>
+    public void Register(ArtistRow row)
+    {
+        var account = row.Found is { } found ? CreatorAccounts.FromId(found.Source, found.AccountId) : null;
+        if (CreatorDialog.Add(Owner(), Store, account, row.Name) is { } id)
+            Registered(id, reveal: false); // 続けて次の人を登録できるよう、棚は動かさない
+    }
+
+    private void Registered(long id, bool reveal)
+    {
+        if (Store.GetCreators().Find(c => c.Id == id) is not { } c)
+            return;
+        Say($"「{c.Name}」を作者に登録しました。");
+        tools.Mover.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
+        if (reveal)
+            Revealed?.Invoke(c.Name);
+        tools.RaiseChanged();
+    }
+
+    /// <summary>確かめる窓（作者別を開いていない窓から呼ばれて、窓が分からないこともある）。</summary>
+    private MessageBoxResult Ask(string text, string title, MessageBoxButton buttons, MessageBoxImage image) =>
+        Owner() is { } owner ? MessageBox.Show(owner, text, title, buttons, image) : MessageBox.Show(text, title, buttons, image);
+
+    /// <summary>
+    /// サイトの作者ページから登録する。もう登録してあるアカウントなら、その人のページを出す。
+    /// </summary>
+    public void RegisterFromPage(string url, string? title)
+    {
+        if (CreatorAccounts.Parse(url) is not { } account)
+        {
+            Say("作者のページを開いてから押してください。");
+            return;
+        }
+        if (Store.FindCreatorByAccount(account.Source, account.AccountId) is { } found)
+        {
+            shell.OpenAuthorByName(found.Name);
+            Say($"このアカウントは「{found.Name}」に登録済みです。");
+            return;
+        }
+        if (account.Source == Sources.Web
+            && Ask($"このページは、対応しているサイトの作者ページとして見分けられませんでした。\n\n{account.Url}\n\nこのページの URL をそのままアカウントとして登録しますか？",
+                "MediaShelf - 作者に登録", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+            return;
+        if (CreatorDialog.Add(Owner(), Store, account, CreatorAccounts.GuessName(title, account)) is { } id)
+            Registered(id, reveal: false);
+    }
+
+    public void Edit(ArtistRow row)
+    {
+        if (row.Data is not { } c || CreatorDialog.Edit(Owner(), Store, c) is not { } id)
+            return;
+        var name = Store.GetCreators().Find(x => x.Id == id)?.Name ?? c.Name;
+        Say("作者の登録内容を保存しました。");
+        tools.Mover.Request(id); // 名前やアカウントが変わったら、作品を作者のフォルダーへ移し直す
+        if (name != c.Name && shell.IsAuthorPageOf(c.Name))
+            shell.OpenAuthorByName(name);
+        tools.RaiseChanged();
+    }
+
+    public void Delete(ArtistRow row)
+    {
+        if (row.Data is not { } c)
+            return;
+        if (Ask($"「{c.Name}」の作者の登録を削除しますか？\n（アカウントの登録が消えます。保存した作品・作者のフォルダー・保存の記録は消えません）",
+                "MediaShelf", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
+            return;
+        Store.DeleteCreator(c.Id);
+        tools.Avatars.Forget(c.Id);
+        Say($"「{c.Name}」の登録を削除しました。");
+        if (row.LocalCount == 0 && shell.IsAuthorPageOf(c.Name))
+            shell.ShowNavPage(ShellViewModel.AuthorsLabel); // 手元の作品もない人は、もう出すものがない
+        tools.RaiseChanged();
+    }
+
+    public void ToggleFavorite(ArtistRow row)
+    {
+        if (row.Data is not { } c)
+            return;
+        Store.SetCreatorFavorite(c.Id, !c.Favorite);
+        Say(c.Favorite ? $"「{c.Name}」をお気に入りから外しました。" : $"「{c.Name}」をお気に入りにしました。");
+        tools.RaiseChanged();
+    }
+
+    /// <summary>確かめた印を付け外しする。「未確認だけ」を順に見ているときは、次の人のページへ進む。</summary>
+    public void ToggleChecked(ArtistRow row)
+    {
+        if (row.Data is not { } c)
+            return;
+        Store.SetCreatorChecked(c.Id, !c.Checked);
+        var leaves = Book.Filter.Review is CreatorReviewFilter.Unchecked or CreatorReviewFilter.Checked;
+        if (leaves && shell.IsAuthorPageOf(c.Name) && (Neighbor(row, 1) ?? Neighbor(row, -1)) is { } next)
+            Open(next);
+        Say(c.Checked ? $"「{c.Name}」の確認済みを外しました。" : $"「{c.Name}」を確認済みにしました。");
+        tools.RaiseChanged();
+    }
+
+    /// <summary>棚の並びで、その名前の人の前（-1）・次（1）の人。端・棚にいない人なら null。</summary>
+    public ArtistRow? Neighbor(string name, int step) => Book.FindByName(name) is { } row ? Neighbor(row, step) : null;
+
+    /// <summary>棚の並びで、前（-1）・次（1）の人。端なら null。</summary>
+    public ArtistRow? Neighbor(ArtistRow row, int step)
+    {
+        for (var i = 0; i < Book.Shown.Count; i++)
+        {
+            if (Book.Shown[i].Key == row.Key)
+                return i + step >= 0 && i + step < Book.Shown.Count ? Book.Shown[i + step] : null;
+        }
+        return null;
+    }
+
+    public void RefetchAvatar(ArtistRow row)
+    {
+        if (row.Data is not { } c)
+            return;
+        if (c.Accounts.Count == 0)
+        {
+            Say("アカウントが登録されていないので、アイコンを探せません。作者の登録を編集して、URL を足してください。");
+            return;
+        }
+        tools.Avatars.Refetch(c);
+        Say($"「{c.Name}」のアイコンを、アカウントのページから探しています…（見つかると変わります。サイトの画面を一度開いておく必要があります）");
+    }
+
+    // ───────────── 統合（2026-11-13 ユーザー希望「アーティストを統合できるようにしたい。（アーティストの紐づけも統合。）」）─────────────
+
+    /// <summary>
+    /// ほかの作者と 1 人にまとめる。確認画面で相手と向き（矢印のボタン）を選ぶ。まとめるのは:
+    /// ライブラリの「作者^名前」のフォルダー（中の作品のタグ・お気に入りなどはそのまま）、集めるの登録（アカウント・タグ・メモ）、
+    /// 保存先にある保存済みの作品（作者のフォルダーへ移す）。
+    /// </summary>
+    public async Task MergeAsync(ArtistRow row)
+    {
+        var others = MergePartners(row);
+        if (others.Count == 0)
+            return;
+        // 「同じ人かも」の絞り込みで見ていれば、同じまとまりの作者を相手の候補にする
+        ArtistRow? partner = null;
+        if (row.Data is { } mine && CreatorReview.SameGroups([.. Book.People.Where(r => r.IsRegistered).Select(r => r.Data!)]) is { } groups
+            && groups.TryGetValue(mine.Id, out var group))
+            partner = others.Find(r => r.Data is { } d && groups.TryGetValue(d.Id, out var g) && g == group);
+        if (ArtistMergeDialog.Show(Owner(), row, others, partner, DescribeMerge) is not { } choice)
+            return;
+        var (from, into) = choice;
+        Say($"「{from.Name}」を「{into.Name}」に統合しています…");
+        var plan = shell.PlanAuthorFolderMerge(from.Local?.Key, into.Local?.Key, into.Name);
+        var problems = new List<string>(await shell.MergeAuthorFoldersAsync(plan));
+        foreach (var step in plan)
+        {
+            if (step.FromFull is { } fromFull && step.IntoFull is { } intoFull)
+                Store.MoveAssetFolder(fromFull, intoFull); // 保存した作品の場所の記録も書き換える
+        }
+        long? keptId = null;
+        try
+        {
+            if (from.Data is { } a && into.Data is { } b)
+            {
+                Store.MergeCreators(a.Id, b.Id);
+                tools.Avatars.Forget(a.Id);
+                keptId = b.Id;
+            }
+            else if (from.Data is { } only)
+            {
+                Store.RenameCreator(only.Id, into.Name); // 先がフォルダーだけの作者: 登録を先の名前にしてつなぐ
+                keptId = only.Id;
+            }
+            else
+                keptId = into.Data?.Id;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            problems.Add($"登録をまとめられませんでした：{ex.Message}");
+        }
+        if (keptId is { } id)
+            tools.Mover.Request(id); // ライブラリの外の保存先にある保存済みの作品も、残る作者のフォルダーへ移す
+        if (shell.IsAuthorPageOf(from.Name))
+            shell.OpenAuthorByName(into.Name);
+        tools.RaiseChanged();
+        Say($"「{from.Name}」を「{into.Name}」に統合しました{(problems.Count == 0 ? "" : "（一部できなかったことがあります）")}。");
+        if (problems.Count > 0)
+            Ask("統合しましたが、次のことはできませんでした。\n\n" + string.Join("\n", problems.Take(20)),
+                "作者の統合", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private List<ArtistRow> MergePartners(ArtistRow row) => [.. Book.People.Where(r => r.Key != row.Key).OrderBy(r => r.Name, NaturalStringComparer.Instance)];
+
+    /// <summary>画面画像用（--dialog artist-merge）: name の作者を一覧の次の作者へまとめる確認画面を作る。flip なら向きを入れ替える。</summary>
+    internal Window DemoMergeDialog(string name, bool flip)
+    {
+        var row = Book.People.First(r => r.Name == name);
+        var others = MergePartners(row);
+        var window = ArtistMergeDialog.Create(null, row, others, others.FirstOrDefault(), DescribeMerge, out _, out var turn);
+        if (flip)
+            turn();
+        return window;
+    }
+
+    /// <summary>確認画面に出す、統合で行うこと。</summary>
+    private List<string> DescribeMerge(ArtistRow from, ArtistRow into)
+    {
+        var lines = new List<string>();
+        if (from.Data is { } a)
+            lines.Add(into.Data is not null
+                ? $"登録：「{from.Name}」のアカウント {a.Accounts.Count:N0} 件・タグ・メモを「{into.Name}」へ移し、「{from.Name}」の登録を消します（アカウントにつながる作品の記録も一緒に移ります）"
+                : $"登録：「{from.Name}」の登録の名前を「{into.Name}」にします（アカウント {a.Accounts.Count:N0} 件はそのまま）");
+        foreach (var step in shell.PlanAuthorFolderMerge(from.Local?.Key, into.Local?.Key, into.Name))
+            lines.Add("フォルダー：" + step.Text + (step.RootPath is null ? "（ドライブが接続されていないので、今回はできません）" : ""));
+        if (from.LocalCount > 0)
+            lines.Add($"手元の作品 {from.LocalCount:N0} 件は、タグ・お気に入りなどをそのままに「{into.Name}」の作品になります");
+        if (from.Data is { SavedCount: > 0 } saved)
+            lines.Add($"保存先にある保存済みの作品（{saved.SavedCount:N0} 件）は、「{into.Name}」の作者のフォルダーへ移します");
+        if (lines.Count == 0)
+            lines.Add("まとめるものはありません（一覧から「" + from.Name + "」がなくなるだけです）");
+        lines.Add("ファイルは消しません。先に同じ名前のファイル・フォルダーがあるものは、移さずに残します");
+        return lines;
+    }
+}
