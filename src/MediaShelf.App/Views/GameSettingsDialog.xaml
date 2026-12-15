@@ -67,7 +67,7 @@
                      VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap" TextChanged="OnChanged" />
         </Border>
 
-        <TextBlock x:Name="ErrorText" Margin="0,8,0,0" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+        <TextBlock x:Name="ErrorText" Margin="0,8,0,0" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
         <TextBlock Margin="0,10,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"
                    Text="保存するだけで、起動はしません。管理者権限への昇格はしません。" />
 

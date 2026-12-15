@@ -262,7 +262,7 @@ public partial class MediaEditor : UserControl
         ErrorText.Text = error ?? (value.Folders is { Count: > 0 }
             ? $"メディア別に「{value.Name.Trim()}」として並びます。"
             : "対象フォルダーがないので、まだ何も出ません。");
-        ErrorText.Foreground = (System.Windows.Media.Brush)FindResource(error is null ? "Accent2Brush" : "DangerBrush");
+        ErrorText.Foreground = (System.Windows.Media.Brush)FindResource(error is null ? "Accent2Brush" : "DangerTextBrush");
         OkButton.IsEnabled = error is null;
         NoFolderText.Visibility = _folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         // 除外は対象フォルダーがあるときだけ（選べないときは、すでにある除外だけ出す）

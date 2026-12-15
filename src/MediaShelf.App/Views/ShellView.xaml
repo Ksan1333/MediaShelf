@@ -1470,12 +1470,18 @@
                             AutomationProperties.Name="上へ" ToolTipService.ShowOnDisabled="True" />
                 </StackPanel>
             </DataTemplate>
-            <Style x:Key="TopBarSegment" TargetType="Border">
-                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+            <!-- 操作のアイコン: その画面で使えないものは、場所だけ空けておく（ほかのアイコンの位置が画面によって変わらないように） -->
+            <Style x:Key="PageTool" TargetType="Button" BasedOn="{StaticResource ToolButton}">
                 <Style.Triggers>
                     <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Opacity" Value="0.3" />
-                        <Setter Property="ToolTip" Value="この画面では使えません" />
+                        <Setter Property="Visibility" Value="Hidden" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="PageToolSegment" TargetType="Border">
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Visibility" Value="Hidden" />
                     </Trigger>
                 </Style.Triggers>
             </Style>
@@ -1496,45 +1502,6 @@
                 <Setter Property="MinHeight" Value="32" />
                 <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
                 <Setter Property="ClipToBounds" Value="True" />
-            </Style>
-            <!-- 絞り込みの段: 「絞り込み」のボタンで開いたときと、絞り込んでいる間だけ出す -->
-            <Style x:Key="GalleryFilterRow" TargetType="FrameworkElement">
-                <Setter Property="Visibility" Value="Collapsed" />
-                <Style.Triggers>
-                    <MultiDataTrigger>
-                        <MultiDataTrigger.Conditions>
-                            <Condition Binding="{Binding ShowGalleryFilterBar}" Value="True" />
-                            <Condition Binding="{Binding IsFilterBarOpen}" Value="True" />
-                        </MultiDataTrigger.Conditions>
-                        <Setter Property="Visibility" Value="Visible" />
-                    </MultiDataTrigger>
-                    <MultiDataTrigger>
-                        <MultiDataTrigger.Conditions>
-                            <Condition Binding="{Binding ShowGalleryFilterBar}" Value="True" />
-                            <Condition Binding="{Binding HasActiveFilter}" Value="True" />
-                        </MultiDataTrigger.Conditions>
-                        <Setter Property="Visibility" Value="Visible" />
-                    </MultiDataTrigger>
-                </Style.Triggers>
-            </Style>
-            <Style x:Key="TagFilterRowStyle" TargetType="FrameworkElement">
-                <Setter Property="Visibility" Value="Collapsed" />
-                <Style.Triggers>
-                    <MultiDataTrigger>
-                        <MultiDataTrigger.Conditions>
-                            <Condition Binding="{Binding IsTagsPage}" Value="True" />
-                            <Condition Binding="{Binding IsFilterBarOpen}" Value="True" />
-                        </MultiDataTrigger.Conditions>
-                        <Setter Property="Visibility" Value="Visible" />
-                    </MultiDataTrigger>
-                    <MultiDataTrigger>
-                        <MultiDataTrigger.Conditions>
-                            <Condition Binding="{Binding IsTagsPage}" Value="True" />
-                            <Condition Binding="{Binding HasWorkFilter}" Value="True" />
-                        </MultiDataTrigger.Conditions>
-                        <Setter Property="Visibility" Value="Visible" />
-                    </MultiDataTrigger>
-                </Style.Triggers>
             </Style>
             <Style x:Key="SideTreePane" TargetType="Border">
                 <Setter Property="DockPanel.Dock" Value="Left" />
@@ -2380,67 +2347,84 @@
                      （前は縦の真ん中で、新着の整理のように題名の下に画面の中のタブがあると下にずれていた） -->
                 <!-- 2026-11-27 ユーザー希望「トップバーはすべての画面で共通にして」（回答「一覧の画面で同じ形」）: タグ別・作者別にも同じボタンを同じ位置に出し、
                      その画面で使えないボタン（カードとリスト・並べ替え・グループ・表示）は淡色にする -->
-                <!-- 同日ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面でも出す（使えない画面では淡色） -->
-                <StackPanel x:Name="PageTools" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <!-- 2026-11-24 の新着の整理のまとめ方の切り替え（メディア別・作者別・フォルダー別）は、2026-11-27 ユーザー希望「グループ化もトップバーにおいて」（回答「新着の整理の分け方」）で
-                         グループのボタンのメニュー（GroupingMenu）の先頭へ移した -->
-                    <!-- 2026-12-15: 文字をなくしてアイコンだけにした（今の並べ替え・グループ・表示はツールチップ）。順は 絞り込み・並べ替え・グループ → 表示 → 詳細ペイン → 再走査 -->
-                    <Button x:Name="FilterToggle" Style="{StaticResource ToolButton}" Tag="{Binding IsFilterLit}" Command="{Binding ToggleFilterBarCommand}" IsEnabled="{Binding CanShowFilters}"
-                            ToolTip="絞り込み（お気に入り・年齢区分・メディア）" AutomationProperties.Name="絞り込み">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" />
-                    </Button>
-                    <!-- v0.60.0: 並べ替え・大きさ・グループを右クリックしなくても変えられるように。
-                         2026-11-27 ユーザー希望「並び替えとグループ化と表示で分けて（プルダウンメニューを）」: 3 つのボタンに分け、押すとそれぞれのメニュー（Tag のメニュー） -->
-                    <Button x:Name="SortMenuButton" Style="{StaticResource ToolButton}" Click="OnTopMenuClick" Tag="SortMenu" IsEnabled="{Binding IsGalleryPage}"
-                            AutomationProperties.Name="並べ替え">
-                        <Button.ToolTip>
-                            <TextBlock Text="{Binding SortLabel, StringFormat=並べ替え: {0}}" />
-                        </Button.ToolTip>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" VerticalAlignment="Center" />
-                            <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="GroupMenuButton" Style="{StaticResource ToolButton}" Click="OnTopMenuClick" Tag="GroupingMenu" IsEnabled="{Binding IsGalleryPage}"
-                            AutomationProperties.Name="グループで表示">
-                        <Button.ToolTip>
-                            <!-- 新着の整理・フォルダー画面では、カードのまとめ方（メディア別など）も出す -->
-                            <TextBlock><Run Text="グループ:" /> <Run Text="{Binding CardGroupingName, Mode=OneWay}" /> <Run Text="{Binding GroupByLabel, Mode=OneWay}" /></TextBlock>
-                        </Button.ToolTip>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" VerticalAlignment="Center" />
-                            <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
-                        </StackPanel>
-                    </Button>
-                    <Border Margin="6,0" CornerRadius="6" Background="{StaticResource SurfaceBrush}" Padding="1" IsEnabled="{Binding IsGalleryPage}" Style="{StaticResource TopBarSegment}">
-                        <StackPanel Orientation="Horizontal">
-                            <Button Style="{StaticResource SegmentButton}" Content="&#xE8FD;" ToolTip="詳細（リスト）"
-                                    Command="{Binding ShowListCommand}" Tag="{Binding IsListView}" />
-                            <Button Style="{StaticResource SegmentButton}" Content="&#xF0E2;" ToolTip="カード"
-                                    Command="{Binding ShowGridCommand}" Tag="{Binding IsPlainGrid}" />
-                            <Button Style="{StaticResource SegmentButton}" ToolTip="段組み（絵の形に合わせて並べる）"
-                                    Command="{Binding ShowMasonryCommand}" Tag="{Binding IsMasonryShown}">
-                                <Path Data="M0,0 H6 V8 H0 Z M0,10 H6 V13 H0 Z M8,0 H14 V4 H8 Z M8,6 H14 V13 H8 Z" StrokeThickness="1.1"
-                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                            </Button>
-                            <Button x:Name="ViewMenuButton" Style="{StaticResource ToolButton}" Padding="7,0" Click="OnTopMenuClick" Tag="ViewMenu"
-                                    AutomationProperties.Name="表示">
-                                <Button.ToolTip>
-                                    <TextBlock Text="{Binding ViewModeLabel, StringFormat=表示: {0}（大きさを変える）}" />
-                                </Button.ToolTip>
-                                <TextBlock FontFamily="{StaticResource IconFont}" FontSize="9" Text="&#xE70D;" />
-                            </Button>
-                        </StackPanel>
-                    </Border>
-                    <Button Style="{StaticResource ToolButton}" Tag="{Binding DetailsPaneOn}" Command="{Binding ToggleDetailsPaneCommand}" IsEnabled="{Binding IsGalleryPage}"
-                            ToolTip="詳細ペイン（Alt+Shift+P）" AutomationProperties.Name="詳細ペイン">
-                        <!-- 右に欄のある窓 -->
-                        <Path Data="M0.5,0.5 H15.5 V12.5 H0.5 Z M10,0.5 V12.5" StrokeThickness="1.1" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
-                    </Button>
+                <!-- 2026-12-15: 使えないアイコンが並ぶのをやめた。1 つも使えない画面（サイト・ダウンロード・設定など）では出さず、パンくずを右端まで広げる。
+                     出すときは、どの画面でも同じ位置（使えないものは場所だけ空ける。2026-11-27 ユーザー「並びの位置が変わるの嫌」） -->
+                <StackPanel x:Name="PageTools" Grid.Column="1" Margin="10,0,0,0" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Visibility="{Binding HasPageTools, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding ShowPageTools, Converter={StaticResource BoolToVisibility}}">
+                        <!-- 2026-11-24 の新着の整理のまとめ方の切り替え（メディア別・作者別・フォルダー別）は、2026-11-27 ユーザー希望「グループ化もトップバーにおいて」（回答「新着の整理の分け方」）で
+                             グループのボタンのメニュー（GroupingMenu）の先頭へ移した -->
+                        <!-- 2026-12-15: 文字をなくしてアイコンだけにした（今の並べ替え・グループ・表示はツールチップ）。順は 絞り込み・並べ替え・グループ → 表示 → 詳細ペイン → 再走査 -->
+                        <Button x:Name="FilterToggle" Style="{StaticResource PageTool}" Tag="{Binding IsFilterLit}" Command="{Binding ToggleFilterBarCommand}" IsEnabled="{Binding CanShowFilters}"
+                                ToolTip="絞り込み（お気に入り・年齢区分・メディア）" AutomationProperties.Name="絞り込み">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" />
+                        </Button>
+                        <!-- v0.60.0: 並べ替え・大きさ・グループを右クリックしなくても変えられるように。
+                             2026-11-27 ユーザー希望「並び替えとグループ化と表示で分けて（プルダウンメニューを）」: 3 つのボタンに分け、押すとそれぞれのメニュー（Tag のメニュー） -->
+                        <Button x:Name="SortMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="SortMenu" IsEnabled="{Binding IsGalleryPage}"
+                                AutomationProperties.Name="並べ替え">
+                            <Button.ToolTip>
+                                <TextBlock Text="{Binding SortLabel, StringFormat=並べ替え: {0}}" />
+                            </Button.ToolTip>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" VerticalAlignment="Center" />
+                                <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="GroupMenuButton" Style="{StaticResource PageTool}" Click="OnTopMenuClick" Tag="GroupingMenu" IsEnabled="{Binding IsGalleryPage}"
+                                AutomationProperties.Name="グループで表示">
+                            <Button.ToolTip>
+                                <!-- 新着の整理・フォルダー画面では、カードのまとめ方（メディア別など）も出す -->
+                                <TextBlock><Run Text="グループ:" /> <Run Text="{Binding CardGroupingName, Mode=OneWay}" /> <Run Text="{Binding GroupByLabel, Mode=OneWay}" /></TextBlock>
+                            </Button.ToolTip>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF168;" VerticalAlignment="Center" />
+                                <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Border Margin="6,0" CornerRadius="6" Background="{StaticResource SurfaceBrush}" Padding="1" IsEnabled="{Binding IsGalleryPage}" Style="{StaticResource PageToolSegment}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource SegmentButton}" Content="&#xE8FD;" ToolTip="詳細（リスト）"
+                                        Command="{Binding ShowListCommand}" Tag="{Binding IsListView}" />
+                                <Button Style="{StaticResource SegmentButton}" Content="&#xF0E2;" ToolTip="カード"
+                                        Command="{Binding ShowGridCommand}" Tag="{Binding IsPlainGrid}" />
+                                <Button Style="{StaticResource SegmentButton}" ToolTip="段組み（絵の形に合わせて並べる）"
+                                        Command="{Binding ShowMasonryCommand}" Tag="{Binding IsMasonryShown}">
+                                    <Path Data="M0,0 H6 V8 H0 Z M0,10 H6 V13 H0 Z M8,0 H14 V4 H8 Z M8,6 H14 V13 H8 Z" StrokeThickness="1.1"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                </Button>
+                                <Button x:Name="ViewMenuButton" Style="{StaticResource ToolButton}" Padding="7,0" Click="OnTopMenuClick" Tag="ViewMenu"
+                                        AutomationProperties.Name="表示">
+                                    <Button.ToolTip>
+                                        <TextBlock Text="{Binding ViewModeLabel, StringFormat=表示: {0}（大きさを変える）}" />
+                                    </Button.ToolTip>
+                                    <TextBlock FontFamily="{StaticResource IconFont}" FontSize="9" Text="&#xE70D;" />
+                                </Button>
+                            </StackPanel>
+                        </Border>
+                        <Button Style="{StaticResource PageTool}" Tag="{Binding DetailsPaneOn}" Command="{Binding ToggleDetailsPaneCommand}" IsEnabled="{Binding IsGalleryPage}"
+                                ToolTip="詳細ペイン（Alt+Shift+P）" AutomationProperties.Name="詳細ペイン">
+                            <!-- 右に欄のある窓 -->
+                            <Path Data="M0.5,0.5 H15.5 V12.5 H0.5 Z M10,0.5 V12.5" StrokeThickness="1.1" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                        </Button>
+                    </StackPanel>
                     <!-- 2026-11-11 ユーザー希望「メディアごとに再走査できるようにボタンをつけてほしい」: メディアの対象フォルダーのある登録フォルダーを走査し直す -->
                     <!-- 2026-11-27 ユーザー希望「再走査ボタンが消えたりあったりする画面があって並びの位置が変わるの嫌だから、なんとかしてほしい」:
-                         再走査はいつも同じ場所に出し、使えないときは淡色。走査している間は同じ場所が「中止」になる（幅は再走査の分を取っておく） -->
+                         再走査はいつも同じ場所に出し、一覧で使えないときは淡色。走査している間は同じ場所が「中止」になる（幅は再走査の分を取っておく） -->
                     <Grid>
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowRescanTool}" Value="False">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                    <!-- タグ別は、絞り込みの位置が変わらないように場所だけ空ける -->
+                                    <DataTrigger Binding="{Binding IsTagsPage}" Value="True">
+                                        <Setter Property="Visibility" Value="Hidden" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
                         <Button x:Name="RescanButton" Command="{Binding RescanMediaCommand}" IsEnabled="{Binding ShowRescanMedia}"
                                 ToolTip="{Binding RescanMediaToolTip}" AutomationProperties.Name="この画面を再走査">
                             <Button.Style>
@@ -2462,7 +2446,8 @@
                 </StackPanel>
                 <!-- 2026-11-13 の、タグ別・作者別の題名の行の高さをそろえる空きと、作者別だけの再走査のボタンは、2026-11-27 から右上の共通のボタン（作者別では再走査だけ使える）にした -->
                 <!-- 2026-11-13: タグ別・作者別の検索欄も、ほかの画面と同じ位置・幅（題名の下）。説明は検索欄の右の ⓘ -->
-                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Orientation="Horizontal" Style="{StaticResource TagFilterRowStyle}">
+                <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Orientation="Horizontal"
+                            Visibility="{Binding ShowTagFilterRow, Converter={StaticResource BoolToVisibility}}">
                     <!-- 2026-11-13 ユーザー希望「タグ別のiアイコンは要らないです」: 使い方の ⓘ をなくした -->
                     <!-- 2026-11-13 ユーザー希望「タグ別でもお気に入りのみ、年齢区分、メディアを出してほしい」: 一覧と同じ絞り込み（合う作品のあるタグだけ、合う作品の数で出す） -->
                     <Button Style="{StaticResource BarFilter}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
@@ -2511,7 +2496,7 @@
                             Visibility="{Binding HasWorkFilter, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
                 <!-- 2026-11-13: 作者別にもタグ別と同じ帯（作者別 › まとまり） -->
-                <Border Grid.Row="0" Margin="0,0,10,0" Style="{StaticResource CrumbBar}"
+                <Border Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel MinHeight="30">
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
@@ -2523,7 +2508,7 @@
                     </DockPanel>
                 </Border>
                 <!-- 2026-11-13 ユーザー希望「フォルダとタグのUIが一致してないので一致させてほしい」: タグ別にもフォルダー画面のアドレスバーと同じ帯（タグ別 › まとまり） -->
-                <Border Grid.Row="0" Margin="0,0,10,0" Style="{StaticResource CrumbBar}"
+                <Border Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel MinHeight="30">
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
@@ -2535,7 +2520,7 @@
                     </DockPanel>
                 </Border>
                 <!-- 2026-11-14 ユーザー希望「バックアップと重複画面のUIをなおして」（ほかの画面とそろえる）: バックアップ・重複にも同じ帯 -->
-                <Border x:Name="BackupBar" Grid.Row="0" Margin="0,0,10,0" Style="{StaticResource CrumbBar}"
+                <Border x:Name="BackupBar" Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel MinHeight="30">
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
@@ -2548,7 +2533,7 @@
                     </StackPanel>
                     </DockPanel>
                 </Border>
-                <Border x:Name="DuplicateBar" Grid.Row="0" Margin="0,0,10,0" Style="{StaticResource CrumbBar}"
+                <Border x:Name="DuplicateBar" Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding IsDuplicatesPage, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel MinHeight="30">
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
@@ -2561,7 +2546,7 @@
                     </DockPanel>
                 </Border>
                 <!-- 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 設定にも同じ帯（設定 › 節） -->
-                <Border x:Name="SettingsBar" Grid.Row="0" Margin="0,0,10,0" Style="{StaticResource CrumbBar}"
+                <Border x:Name="SettingsBar" Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel MinHeight="30">
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
@@ -2577,7 +2562,8 @@
                 <!-- 絞り込みバー（§5.3）: お気に入り・年齢区分・タグ（含む／除く）。ボタンを押すと下にメニューを開く -->
                 <!-- v0.72.0: 検索欄も同じ行に並べる（一覧を上から始める） -->
                 <!-- 2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」: 新着の整理（要確認も）には出さない -->
-                <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Orientation="Horizontal" Style="{StaticResource GalleryFilterRow}">
+                <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Orientation="Horizontal"
+                           Visibility="{Binding ShowGalleryFilterRow, Converter={StaticResource BoolToVisibility}}">
                     <Button Style="{StaticResource BarFilter}" IsEnabled="{Binding ShowWorkFilters}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
@@ -2733,7 +2719,7 @@
                     </StackPanel>
                 </Border>
 
-                <Border Grid.Row="0" Margin="0,0,10,0" Style="{StaticResource CrumbBar}"
+                <Border Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding IsFolderMode, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel>
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
@@ -2782,7 +2768,7 @@
                 <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」: 作者の画面（ArtistsPage）の検索・並べ方・絞り込み・作者を登録の段を、検索バーの場所に -->
                 <ContentControl x:Name="ArtistsSearchHost" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Focusable="False"
                                 Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
-                <Border x:Name="PlainCrumbBar" Grid.Row="0" Margin="0,0,10,0" Style="{StaticResource CrumbBar}"
+                <Border x:Name="PlainCrumbBar" Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding ShowPlainCrumb, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel MinHeight="30">
                     <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
@@ -2815,7 +2801,7 @@
                     </DockPanel>
                 </Border>
                 <!-- 「フォルダーにまとめる」でグループに入っているとき（v0.58.0）。フォルダー画面のアドレスバーと同じ場所 -->
-                <Border x:Name="GroupBar" Grid.Row="0" Margin="0,0,10,0" Style="{StaticResource CrumbBar}"
+                <Border x:Name="GroupBar" Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding ShowGroupBar, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel MinHeight="30">
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" ToolTip="{Binding GroupBackToolTip}" />
@@ -3412,37 +3398,45 @@
                           PreviewMouseWheel="OnSettingsUserScroll" PreviewMouseDown="OnSettingsUserScroll" PreviewKeyDown="OnSettingsUserScroll">
                 <StackPanel x:Name="SettingsColumn" Margin="16,0,16,24" LayoutUpdated="OnSettingsLayoutUpdated">
                     <StackPanel.Resources>
-                        <Style x:Key="SettingsCard" TargetType="Border">
-                            <Setter Property="CornerRadius" Value="16" />
-                            <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-                            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
-                            <Setter Property="BorderThickness" Value="1" />
-                            <Setter Property="Padding" Value="16,12" />
-                            <Setter Property="Margin" Value="0,0,0,12" />
-                        </Style>
-                        <!-- 節の囲み（2026-11-12）: 節ごとに地の色と枠の色を変え、見出しも同じ系統の色にする -->
+                        <!-- 2026-12-15: 色つきの囲みとカードをやめて平らにした（枠の中に枠があった）。どの設定がどの節のものかは、
+                             節の記号と色の見出し（2026-11-12 ユーザー「どの設定がどのセクションに属してるかわかりにくい」）・見出しより 1 段下げた中身・節の間の線で見せる -->
                         <Style x:Key="SettingsSectionBox" TargetType="Border">
-                            <Setter Property="CornerRadius" Value="20" />
-                            <Setter Property="BorderThickness" Value="1" />
-                            <Setter Property="Padding" Value="20,6,20,10" />
-                            <Setter Property="Margin" Value="0,0,0,24" />
+                            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                            <Setter Property="BorderThickness" Value="0,1,0,0" />
+                            <Setter Property="Padding" Value="30,10,0,0" />
+                            <Setter Property="Margin" Value="0,0,0,18" />
                         </Style>
-                        <Style x:Key="SettingsSectionLabel" TargetType="TextBlock">
+                        <!-- 節の見出し: 左の目次と同じ記号（Tag）と名前。記号は中身の左の余白に出す -->
+                        <Style x:Key="SettingsSectionLabel" TargetType="Label">
                             <Setter Property="FontSize" Value="20" />
                             <Setter Property="FontWeight" Value="SemiBold" />
-                            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                            <Setter Property="Margin" Value="4,14,0,4" />
+                            <Setter Property="Margin" Value="-30,14,0,4" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Label">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Left" Width="30" FontFamily="{StaticResource IconFont}" FontSize="18" FontWeight="Normal" VerticalAlignment="Center"
+                                                       Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" />
+                                            <ContentPresenter VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                        <!-- 節の中のまとまり: 見出し・説明・中身 -->
+                        <Style x:Key="SettingsHeading" TargetType="TextBlock">
+                            <Setter Property="FontSize" Value="15" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <Setter Property="Margin" Value="0,14,0,4" />
                         </Style>
                         <Style x:Key="SettingsNote" TargetType="TextBlock">
                             <Setter Property="FontSize" Value="13" />
                             <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
                             <Setter Property="TextWrapping" Value="Wrap" />
-                            <Setter Property="Margin" Value="0,0,0,10" />
+                            <Setter Property="Margin" Value="0,0,0,4" />
                         </Style>
-                        <Style x:Key="SettingsHeading" TargetType="TextBlock">
-                            <Setter Property="FontSize" Value="14" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
-                            <Setter Property="Margin" Value="4,6,0,6" />
+                        <Style x:Key="SettingsBody" TargetType="Border">
+                            <Setter Property="Margin" Value="0,6,0,14" />
                         </Style>
                         <!-- 行のボタン（2026-11-12 ユーザー「一覧の行のボタン」がわかりにくい）: アイコンに名前を付ける -->
                         <Style x:Key="RowTextButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
@@ -3462,14 +3456,14 @@
                     </StackPanel.Resources>
 
                     <!-- ===== メディア ===== -->
-                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF0F1B2A" BorderBrush="#FF22406A">
+                    <Border Style="{StaticResource SettingsSectionBox}" BorderThickness="0" Padding="30,2,0,0">
                     <StackPanel x:Name="SettingsSectionMedia">
-                    <TextBlock Text="メディア" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7CB8FF" />
+                    <Label Content="メディア" Tag="&#xE8B7;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7CB8FF" />
                     <!-- メディア（v0.54.0。docs/design/media-definitions.md §5。仮 UI。細かい UI はユーザーが後日指定）
                          v0.65.0: ↑↓ をやめて取っ手（≡）のドラッグで並べ替え、「変える…」を歯車に。基本のメディアは隠す（消せない）、自分のメディアは消す -->
                     <TextBlock Text="メディアの一覧" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="「メディア別」に並ぶ分類です。≡ をドラッグすると並べ替えられます。" ToolTip="「メディア別」に並ぶ分類です。左の ≡ をドラッグすると並べ替えられます。「設定」を押すと、その下で対象フォルダー・ファイルの種類などを変えられます（一覧での分け方は、一覧の右クリック「グループで表示」）。" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="「メディア別」に並ぶ分類です。≡ をドラッグすると並べ替えられます。" ToolTip="「メディア別」に並ぶ分類です。左の ≡ をドラッグすると並べ替えられます。「設定」を押すと、その下で対象フォルダー・ファイルの種類などを変えられます（一覧での分け方は、一覧の右クリック「グループで表示」）。" />
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <!-- v0.62.0: 「登録したフォルダー」のカードをなくした。対象フォルダーを足すと裏で登録して走査する。すべて再走査はここ -->
                             <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
@@ -3481,7 +3475,7 @@
                                        Visibility="{Binding HasNoRoots, Converter={StaticResource BoolToVisibility}}" />
                             <!-- v1.12.0: 「すべて」のアイコンの色（メディアの行と同じ並び。取っ手の分だけ右へ） -->
                             <DockPanel x:Name="AllColorRow" Margin="32,0,0,4">
-                                <Button DockPanel.Dock="Right" Margin="0,0,180,0" Style="{StaticResource RowTextButton}" ToolTip="アイコンの色を選ぶ"
+                                <Button DockPanel.Dock="Right" Margin="0,0,182,0" VerticalAlignment="Center" Style="{StaticResource RowTextButton}" ToolTip="アイコンの色を選ぶ"
                                         Click="OnOpenButtonMenu" ContextMenu="{StaticResource TileColorMenu}" Tag="{Binding AllColorChoices}">
                                     <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE790;" Margin="0,1,6,0" /><TextBlock Text="色" /></StackPanel>
                                 </Button>
@@ -3552,7 +3546,7 @@
                                                                 </StackPanel>
                                                             </Button>
                                                             <Button Style="{StaticResource RowTextButton}" ToolTip="このメディアを消す（作品・ファイルはそのまま）"
-                                                                    Foreground="{StaticResource DangerBrush}"
+                                                                    Foreground="{StaticResource DangerTextBrush}"
                                                                     Visibility="{Binding ShowsDelete, Converter={StaticResource BoolToVisibility}}"
                                                                     Command="{Binding DataContext.DeleteMediaCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                                                                 <StackPanel Orientation="Horizontal"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Margin="0,1,6,0" /><TextBlock Text="消す" /></StackPanel>
@@ -3606,15 +3600,15 @@
                     <!-- フォルダーの形式（v0.44.0） -->
                     <!-- v0.65.0: 「メディア」タブに収めるため、「新しい形式を作る…」を見出しの右に置き、説明を短くした -->
                     <DockPanel Margin="0,4,0,0">
-                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="新しい形式を作る…" VerticalAlignment="Top"
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="新しい形式を作る…" VerticalAlignment="Top" Margin="16,8,0,0"
                                 Command="{Binding CreateFolderFormatCommand}" />
                         <StackPanel>
                             <TextBlock Text="ファイル名で 1 作品にまとめる型（フォルダーの形式）" Style="{StaticResource SettingsHeading}" />
-                            <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8"
+                            <TextBlock Style="{StaticResource SettingsNote}"
                                        Text="ファンサイトの投稿のように、1 つのフォルダーに何作品分ものファイルが並ぶときに使います。名前の形（例: 2024-08-11_夏の絵_1.jpg・_2.jpg）が同じものを 1 作品にまとめます。使うには、フォルダーの画面でフォルダーを右クリック →「形式」で選びます。ふだんは触らなくて大丈夫です。" />
                         </StackPanel>
                     </DockPanel>
-                    <Border Style="{StaticResource SettingsCard}">
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <ItemsControl ItemsSource="{Binding FolderFormatRows}">
                                 <ItemsControl.ItemTemplate>
@@ -3640,14 +3634,14 @@
                     </Border>
 
                     <!-- ===== 受信箱 ===== -->
-                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF19152B" BorderBrush="#FF3E3170">
+                    <Border Style="{StaticResource SettingsSectionBox}">
                     <StackPanel x:Name="SettingsSectionInbox">
-                    <TextBlock Text="新着の整理" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFB9A6FF" />
+                    <Label Content="新着の整理" Tag="&#xE715;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFB9A6FF" />
                     <!-- 受信箱（§5.10）。v0.79.0: 1〜9 の移し方の設定はなくした（入れる先は確認なしですぐ移す） -->
                     <TextBlock Text="新着の整理にするフォルダー" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8"
+                    <TextBlock Style="{StaticResource SettingsNote}"
                                Text="ここに入っている作品が、左の「新着の整理」に並びます。そこからメディアのフォルダーへ移して片付けます。登録したフォルダーのすぐ下の「@tmp」は、何もしなくても新着の整理になります。" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <!-- 2026-11-12 ユーザー「新着の整理のフォルダもなんか変」: 自動でなる @tmp も並べる（外せない。手で足したものは「外す」） -->
                             <ItemsControl ItemsSource="{Binding AutoInboxFolderRows}">
@@ -3687,26 +3681,28 @@
                     </Border>
 
                     <!-- ===== 表示 ===== -->
-                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF0E211D" BorderBrush="#FF1F4D43">
+                    <Border Style="{StaticResource SettingsSectionBox}">
                     <StackPanel x:Name="SettingsSectionView">
-                    <TextBlock Text="表示" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7FDCC4" />
+                    <Label Content="表示" Tag="&#xE890;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7FDCC4" />
                     <!-- 一覧（v0.65.0: 大きさ・グループ・並べ替えのカードはなくした。一覧の右クリックで変えると、メディアならそのメディアに、ほかは共通に覚える） -->
                     <TextBlock Text="一覧" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="大きさ・並べ替え・グループは、一覧の右クリックで変えます。" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="大きさ・並べ替え・グループは、一覧の右クリックで変えます。" />
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
-                            <CheckBox IsChecked="{Binding ClickToPreview}"
-                                      Content="作品を単クリックしたら、作品の上に小さいビューアを出す（切のときは選ぶだけ。ダブルクリックで開く）" />
+                            <CheckBox IsChecked="{Binding ClickToPreview}">
+                                <TextBlock TextWrapping="Wrap" Text="作品を単クリックしたら、作品の上に小さいビューアを出す（切のときは選ぶだけ。ダブルクリックで開く）" />
+                            </CheckBox>
                             <!-- v0.68.0: 開いたときに情報の欄を出すか（2026-11-05 ユーザー希望） -->
-                            <CheckBox IsChecked="{Binding ShowWorkInfoOnOpen}" Margin="0,8,0,0"
-                                      Content="ビューア・動画を開いたら、右に情報の欄を出す（開いている間に「情報」・I で出し入れすると、その状態を覚える）" />
+                            <CheckBox IsChecked="{Binding ShowWorkInfoOnOpen}" Margin="0,8,0,0">
+                                <TextBlock TextWrapping="Wrap" Text="ビューア・動画を開いたら、右に情報の欄を出す（開いている間に「情報」・I で出し入れすると、その状態を覚える）" />
+                            </CheckBox>
                         </StackPanel>
                     </Border>
 
                     <!-- 年齢区分とぼかし（§5.9） -->
                     <TextBlock Text="年齢区分とぼかし" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="フォルダー・作品の右クリック →「年齢区分」でも付けられます。未分類はぼかしません。" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="フォルダー・作品の右クリック →「年齢区分」でも付けられます。未分類はぼかしません。" />
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <!-- v0.61.0 の「R18 にするフォルダー」の欄は 2026-11-22 になくした（ユーザー希望「R18にするフォルダの設定を消してください」）。
                                  フォルダーの年齢区分はフォルダーの右クリック →「年齢区分」で付ける -->
@@ -3739,13 +3735,13 @@
                     </Border>
 
                     <!-- ===== タグ ===== -->
-                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF231C0D" BorderBrush="#FF56431A">
+                    <Border Style="{StaticResource SettingsSectionBox}">
                     <StackPanel x:Name="SettingsSectionTag">
-                    <TextBlock Text="タグ" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFF2C66D" />
+                    <Label Content="タグ" Tag="&#xE8EC;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFF2C66D" />
                     <!-- タグ（v0.40.0） -->
                     <!-- 2026-11-24 ユーザー希望「タグ別で余りにも一致件数が多すぎるというか一般的過ぎるタグは外したい」: タグ別の一覧で隠す件数（作品からは外さない） -->
                     <TextBlock Text="多すぎるタグ" Style="{StaticResource SettingsHeading}" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="タグ別で隠すタグ" Width="150" VerticalAlignment="Center" />
@@ -3757,13 +3753,14 @@
                     </Border>
                     <!-- AI で画像にタグ（v0.51.0。WD タガーを PC の中で動かす。ADR 0007） -->
                     <TextBlock Text="AI で画像にタグ" Style="{StaticResource SettingsHeading}" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
                                        Text="画像・ドキュメントを右クリック →「AI でタグを付ける」。タグと一緒に年齢区分（一般・R15・R18）も決めます（手で決めた区分がいちばん先で、フォルダーの既定より AI が先）。読み取りはこの PC の中だけで、画像は外へ送りません。" />
                             <!-- v0.79.0（2026-11-06 ユーザー希望「登録するときに自動でAIを走らせて付ける。設定でONOFF」） -->
-                            <CheckBox Margin="0,12,0,0" IsChecked="{Binding AiTagWhenRegistered}"
-                                      Content="登録したとき（走査で新しく見つけたとき）に、画像・ドキュメントへ自動で AI のタグと年齢区分を付ける" />
+                            <CheckBox Margin="0,12,0,0" IsChecked="{Binding AiTagWhenRegistered}">
+                                <TextBlock TextWrapping="Wrap" Text="登録したとき（走査で新しく見つけたとき）に、画像・ドキュメントへ自動で AI のタグと年齢区分を付ける" />
+                            </CheckBox>
                             <TextBlock Margin="24,2,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Text="モデルを入れたときだけ、裏で 1 件ずつ付けます。" />
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
                                 <TextBlock Text="モデル" Width="90" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
@@ -3790,13 +3787,13 @@
                     </Border>
 
                     <!-- ===== 削除 ===== -->
-                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF261213" BorderBrush="#FF5A2628">
+                    <Border Style="{StaticResource SettingsSectionBox}">
                     <StackPanel x:Name="SettingsSectionDelete">
-                    <TextBlock Text="削除" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFFF9A90" />
+                    <Label Content="削除" Tag="&#xE74D;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFFF9A90" />
                     <!-- 削除（§5.13。P3-3） -->
                     <TextBlock Text="削除とライブラリから解除" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="削除はそのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="削除はそのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。" />
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <TextBlock Margin="0,0,0,6" Text="ライブラリから解除した作品（ファイルは残っています。再走査しても一覧に出しません）" FontWeight="SemiBold" />
                             <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="ありません。作品を右クリック →「ライブラリから解除」で一覧から外せます。"
@@ -3824,31 +3821,31 @@
                     </Border>
 
                     <!-- ===== 集める（MediaPick から移した設定。2026-11-11 ユーザー希望「設定で MediaPick の設定を出来るようにしてください」） ===== -->
-                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF0D1F24" BorderBrush="#FF1D4A55">
+                    <Border Style="{StaticResource SettingsSectionBox}">
                     <StackPanel x:Name="SettingsSectionCollect">
-                    <TextBlock Text="集める" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7FD3E8" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="サイトから保存するときの保存先・YouTube・外部ツール（yt-dlp・ffmpeg）の設定です。変更はすぐに保存されます。" />
-                    <TextBlock x:Name="CollectSettingsEmpty" Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Visibility="Collapsed"
+                    <Label Content="集める" Tag="&#xE896;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7FD3E8" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="サイトから保存するときの保存先・YouTube・外部ツール（yt-dlp・ffmpeg）の設定です。変更はすぐに保存されます。" />
+                    <TextBlock x:Name="CollectSettingsEmpty" Style="{StaticResource SettingsNote}" Visibility="Collapsed"
                                Text="左の一覧の「集める」の「サイト」で MediaPick から引き継ぐと、ここで設定できます。" />
                     <ContentControl x:Name="CollectSettingsHost" Focusable="False" />
                     </StackPanel>
                     </Border>
 
                     <!-- ===== データ（2026-12-15。場所は「その他」から移した） ===== -->
-                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF19191B" BorderBrush="#FF38383C">
+                    <Border Style="{StaticResource SettingsSectionBox}">
                     <StackPanel x:Name="SettingsSectionData">
-                    <TextBlock Text="データ" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF9BD88A" />
+                    <Label Content="データ" Tag="&#xEDA2;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF9BD88A" />
                     <TextBlock Text="データの場所" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="データベース・設定・サムネイル・操作の記録を置いています（作品のファイルは、登録したフォルダーのままです）。" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="データベース・設定・サムネイル・操作の記録を置いています（作品のファイルは、登録したフォルダーのままです）。" />
+                    <Border Style="{StaticResource SettingsBody}">
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="データのフォルダーを開く" Margin="16,0,0,0" Command="{Binding OpenDataDirectoryCommand}" />
                             <TextBlock Text="{Binding DataDirectory}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </DockPanel>
                     </Border>
                     <TextBlock Text="データの掃除" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="要らなくなったデータを調べて、選んだものだけを消します。作品のファイルには触りません。自動では消しません。" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="要らなくなったデータを調べて、選んだものだけを消します。作品のファイルには触りません。自動では消しません。" />
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <StackPanel Visibility="{Binding HasCleanup, Converter={StaticResource BoolToVisibility}}">
                                 <StackPanel.Resources>
@@ -3907,14 +3904,14 @@
                     </Border>
 
                     <!-- ===== その他 ===== -->
-                    <Border Style="{StaticResource SettingsSectionBox}" Background="#FF19191B" BorderBrush="#FF38383C">
+                    <Border Style="{StaticResource SettingsSectionBox}">
                     <StackPanel x:Name="SettingsSectionOther">
-                    <TextBlock Text="その他" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFC7C7CC" />
+                    <Label Content="その他" Tag="&#xE713;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFC7C7CC" />
                     <!-- （2026-11-12 ユーザー提案）: 「名前の読み取り（パターン辞書）」の設定は外した。走査では組み込みの規則をそのまま使う（前に外した規則は外したまま） -->
                     <!-- v1.13.0（2026-11-11 ユーザー希望「エクスプローラーで画像を開いたらMediaShelfが開くようにしたい」） -->
                     <TextBlock Text="エクスプローラーから開く" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="エクスプローラーで画像・ドキュメント（ZIP・RAR・7z・PDF）・動画を開いたときに MediaShelf で開けるようにします。そのときはライブラリを読み込まずにビュワーだけで開き、「一覧に戻る」か左上の MediaShelf を押すと、いつもの MediaShelf になります。画像は同じ投稿の画像を並べて開きます。" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="エクスプローラーで画像・ドキュメント（ZIP・RAR・7z・PDF）・動画を開いたときに MediaShelf で開けるようにします。そのときはライブラリを読み込まずにビュワーだけで開き、「一覧に戻る」か左上の MediaShelf を押すと、いつもの MediaShelf になります。画像は同じ投稿の画像を並べて開きます。" />
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <TextBlock Margin="0,8,0,0" Text="{Binding ImageOpenerText}" TextWrapping="Wrap" />
                             <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
@@ -3927,15 +3924,15 @@
                     </Border>
                     <!-- 2026-11-30: MediaRelay を統合（スマホから見る。docs/design/mediashelf-remote.md）。設定は「ツール › スマホから見る」のページにある -->
                     <TextBlock Text="スマホから見る" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Margin="4,0,0,8" Text="スマホ（MediaShelf Pocket・iPhone のブラウザーの MediaShelf Go）から、この PC の漫画とフォルダーを見られるようにします。サーバーはタスクトレイに常駐し、MediaShelf を閉じても動きます。端末をつなぐ・公開するフォルダー・外からつなぐ（Tailscale）は、左の一覧の「ツール › スマホから見る」で決めます。" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="スマホ（MediaShelf Pocket・iPhone のブラウザーの MediaShelf Go）から、この PC の漫画とフォルダーを見られるようにします。サーバーはタスクトレイに常駐し、MediaShelf を閉じても動きます。端末をつなぐ・公開するフォルダー・外からつなぐ（Tailscale）は、左の一覧の「ツール › スマホから見る」で決めます。" />
+                    <Border Style="{StaticResource SettingsBody}">
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                             <Button Style="{StaticResource GhostButton}" Content="スマホから見る を開く" Click="OnOpenRemoteSettings"
                                     ToolTip="ツール › スマホから見る のページを開きます" />
                         </StackPanel>
                     </Border>
                     <TextBlock Text="バージョン" Style="{StaticResource SettingsHeading}" />
-                    <Border Style="{StaticResource SettingsCard}">
+                    <Border Style="{StaticResource SettingsBody}">
                         <TextBlock Text="{Binding VersionText, StringFormat=MediaShelf {0}}" />
                     </Border>
                     </StackPanel>
@@ -4165,8 +4162,8 @@
             </DockPanel>
 
             <!-- 集める（MediaPick の統合の段階3。2026-11-11）: サイト・ダウンロード。中身は初めて開いたときに ShellView.xaml.cs で作る -->
-            <!-- 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: 左右をほかの画面と同じ 32 に（中の画面の 16 と合わせて） -->
-            <ContentControl x:Name="CollectHost" Margin="16,-8,16,0" Focusable="False" Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
+            <!-- 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: 左右はほかの画面と同じ 16（中の画面が持つ） -->
+            <ContentControl x:Name="CollectHost" Margin="0,-8,0,0" Focusable="False" Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- スマホから見る（2026-11-30 ユーザー「ツールに組み込んで、別ウインドウで開かないように」）: 中身は Remote/RemotePage。初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="RemoteHost" Focusable="False" Visibility="{Binding IsRemotePage, Converter={StaticResource BoolToVisibility}}" />
@@ -4395,7 +4392,7 @@
                                             </StackPanel>
                                             <StackPanel>
                                                 <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding PathText}">
-                                                    <Run Text="{Binding KindText, Mode=OneWay}" Foreground="{StaticResource DangerBrush}" /><Run Text="  " /><Run Text="{Binding PathText, Mode=OneWay}" />
+                                                    <Run Text="{Binding KindText, Mode=OneWay}" Foreground="{StaticResource DangerTextBrush}" /><Run Text="  " /><Run Text="{Binding PathText, Mode=OneWay}" />
                                                 </TextBlock>
                                                 <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailText}" />
                                             </StackPanel>

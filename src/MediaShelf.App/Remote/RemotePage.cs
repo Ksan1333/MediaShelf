@@ -15,14 +15,14 @@ namespace MediaShelf.App.Remote;
 /// </summary>
 internal sealed class RemotePage : UserControl
 {
-    private readonly Brush _card = B("SurfaceBrush", "#1C1C1E");
-    private readonly Brush _input = B("Surface2Brush", "#2C2C2E");
-    private readonly Brush _ink = B("TextBrush", "#FFFFFF");
-    private readonly Brush _sub = B("SubtleTextBrush", "#AEAEB2");
-    private readonly Brush _line = B("BorderBrush", "#2EFFFFFF");
-    private readonly Brush _accent = B("Accent2Brush", "#64B5FF");
-    private readonly Brush _danger = B("DangerBrush", "#FF453A");
-    private readonly Brush _good = B("SuccessBrush", "#30D158");
+    private readonly Brush _card = B("SurfaceBrush");
+    private readonly Brush _input = B("Surface2Brush");
+    private readonly Brush _ink = B("TextBrush");
+    private readonly Brush _sub = B("SubtleTextBrush");
+    private readonly Brush _line = B("BorderBrush");
+    private readonly Brush _accent = B("Accent2Brush");
+    private readonly Brush _danger = B("DangerTextBrush");
+    private readonly Brush _good = B("SuccessBrush");
 
     private readonly Func<ServerStatus?> _readStatus;
     private readonly DispatcherTimerHolder _timer;
@@ -68,7 +68,7 @@ internal sealed class RemotePage : UserControl
         _hideR18 = Check("R18 の作品をスマホの棚に出さない");
 
         // 2026-12-01（ユーザー「スマホから見るの画面が左に寄ってるので、全体にしてほしい」）: 幅の上限と左寄せをやめ、ページの幅いっぱいに使う
-        var column = new StackPanel { Margin = new Thickness(32, 4, 32, 24) };
+        var column = new StackPanel { Margin = new Thickness(16, 4, 16, 24) };
         column.Children.Add(Wrap("スマホ（MediaShelf Pocket・iPhone のブラウザーの MediaShelf Go）から、この PC の漫画とフォルダーを見られます。"
             + "サーバーはタスクトレイに常駐し、MediaShelf を閉じても動きます。家の Wi-Fi と、Tailscale でつないだ外出先から使えます。", _sub));
 
@@ -299,7 +299,8 @@ internal sealed class RemotePage : UserControl
             info.Children.Add(Text(revoked ? "使えなくしています" : $"最後につないだ日時：{last}", 13, revoked ? _danger : _sub));
             var toggle = MakeButton(revoked ? "使えるようにする" : "使えなくする");
             toggle.Click += async (_, _) => await RunAsync(c => c.SetDeviceRevokedAsync(id, !revoked));
-            var remove = MakeButton("削除", danger: true);
+            var remove = MakeButton("削除");
+            remove.Content = DeleteLabel("削除");
             remove.Click += async (_, _) =>
             {
                 if (Confirm($"「{name}」を削除しますか？\n\nもう一度使うには、つなぎ直す（コードを入れる）必要があります。"))
@@ -333,7 +334,7 @@ internal sealed class RemotePage : UserControl
                 if (AskText("スマホに見せる名前", name) is { } newName && newName != name)
                     await RunAsync(c => c.UpdateRootAsync(id, newName, null));
             };
-            var remove = MakeButton("外す", danger: true);
+            var remove = MakeButton("外す");
             remove.Click += async (_, _) =>
             {
                 if (Confirm($"「{name}」を公開フォルダーから外しますか？\n\nフォルダーの中身は消えません。"))
@@ -519,15 +520,12 @@ internal sealed class RemotePage : UserControl
 
     // ---- 部品 ----
 
-    /// <summary>本体のテーマの色（テーマがないとき〈窓を出さない確認〉は同じ値の色）。</summary>
-    private static Brush B(string key, string fallback)
-    {
-        if (Application.Current?.TryFindResource(key) is Brush b)
-            return b;
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(fallback)!);
-        brush.Freeze();
-        return brush;
-    }
+    // 本体のテーマはアプリ全体の資源には入っていない（画面ごとに読む）ので、ここでも読む（2026-12-15: 前はアプリ全体から探していて、
+    // いつも見つからず、この画面だけ前の配色と別の形のボタンで描いていた）。色と見た目は作ったスレッドのものなので、スレッドごとに持つ
+    [ThreadStatic] private static ResourceDictionary? _theme;
+    private static ResourceDictionary Theme => _theme ??= new ResourceDictionary { Source = new Uri("/MediaShelf;component/Themes/Theme.xaml", UriKind.Relative) };
+
+    private static Brush B(string key) => (Brush)Theme[key];
 
     private static string Str(JsonObject? o, string key) => o?[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
 
@@ -561,46 +559,22 @@ internal sealed class RemotePage : UserControl
         Content = new TextBlock { Text = text, FontSize = 14, TextWrapping = TextWrapping.Wrap }, Foreground = _ink, VerticalContentAlignment = VerticalAlignment.Center,
     };
 
-    /// <summary>ボタン（本体のテーマの PrimaryButton・GhostButton・DangerButton。テーマがないときは同じ見た目の形）。</summary>
-    private Button MakeButton(string text, bool primary = false, bool danger = false)
+    /// <summary>ボタン（本体のテーマの PrimaryButton・GhostButton）。</summary>
+    private static Button MakeButton(string text, bool primary = false) => new()
     {
-        var key = primary ? "PrimaryButton" : danger ? "DangerButton" : "GhostButton";
-        var button = new Button { Content = text, FontSize = 14, Margin = new Thickness(6, 0, 0, 0), MinWidth = 72 };
-        if (Application.Current?.TryFindResource(key) is Style style)
-        {
-            button.Style = style;
-        }
-        else
-        {
-            button.Template = FallbackTemplate;
-            button.Padding = new Thickness(14, 7, 14, 7);
-            button.Background = primary ? B("AccentBrush", "#0A84FF") : danger ? B("DangerBrush", "#FF453A") : _input;
-            button.Foreground = primary || danger ? Brushes.White : _ink;
-            button.Cursor = System.Windows.Input.Cursors.Hand;
-        }
-        return button;
-    }
+        Content = text, FontSize = 14, Margin = new Thickness(6, 0, 0, 0), MinWidth = 72, Style = (Style)Theme[primary ? "PrimaryButton" : "GhostButton"],
+    };
 
-    // テンプレートは作ったスレッドのもの（テストでは UI のスレッドがテストごとに違う）なので、ページごとに作る
-    private ControlTemplate? _fallbackTemplate;
-    private ControlTemplate FallbackTemplate => _fallbackTemplate ??= MakeFallbackTemplate();
-
-    private static ControlTemplate MakeFallbackTemplate()
+    /// <summary>消すボタンの中身（赤いごみ箱と文字。ほかの画面の「ごみ箱へ」と同じ形）。</summary>
+    private StackPanel DeleteLabel(string text) => new()
     {
-        var border = new FrameworkElementFactory(typeof(Border), "Bd");
-        border.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(18));
-        border.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
-        var content = new FrameworkElementFactory(typeof(ContentPresenter));
-        content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        border.AppendChild(content);
-        var template = new ControlTemplate(typeof(Button)) { VisualTree = border };
-        var disabled = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
-        disabled.Setters.Add(new Setter(UIElement.OpacityProperty, 0.6, "Bd"));
-        template.Triggers.Add(disabled);
-        return template;
-    }
+        Orientation = Orientation.Horizontal,
+        Children =
+        {
+            new TextBlock { Text = "\uE74D", FontFamily = (FontFamily)Theme["IconFont"], FontSize = 14, Foreground = _danger, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) },
+            new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center },
+        },
+    };
 
     private FrameworkElement Labeled(string label, Control input)
     {
@@ -619,7 +593,7 @@ internal sealed class RemotePage : UserControl
         p.Children.Add(body);
         return new Border
         {
-            Child = p, Background = _card, BorderBrush = _line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
+            Child = p, Background = _card, CornerRadius = new CornerRadius(16),
             Padding = new Thickness(16, 12, 16, 14), Margin = new Thickness(0, 12, 0, 0),
         };
     }

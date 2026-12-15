@@ -17,6 +17,9 @@ public sealed class RemotePageTests : IDisposable
     private static readonly Color PageBackground = Color.FromRgb(0x0B, 0x0B, 0x0D);
     private readonly TempDirectory _temp = new();
 
+    // このクラスだけを実行しても pack: の URI（Theme.xaml）が読めるように、先に WPF の Application の初期化を走らせる
+    static RemotePageTests() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Application).TypeHandle);
+
     public void Dispose() => _temp.Dispose();
 
     [Fact]

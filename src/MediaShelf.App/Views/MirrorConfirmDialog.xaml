@@ -78,7 +78,7 @@
                                     </Border>
                                 </Grid>
                                 <TextBlock Text="{Binding Error}" Visibility="{Binding ErrorVisibility}" Margin="0,10,0,0" TextWrapping="Wrap"
-                                           Foreground="{StaticResource DangerBrush}" />
+                                           Foreground="{StaticResource DangerTextBrush}" />
                                 <!-- することごとの行 -->
                                 <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
                                     <ItemsControl.ItemTemplate>

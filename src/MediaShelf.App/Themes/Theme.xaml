@@ -33,6 +33,8 @@
     <SolidColorBrush x:Key="Accent2Brush" Color="{StaticResource Accent2Color}" />
     <SolidColorBrush x:Key="WarningBrush" Color="#FFFFD60A" />
     <SolidColorBrush x:Key="DangerBrush" Color="#FFFF453A" />
+    <!-- 赤い文字（2026-12-15）: 面の色を明るくしたので、DangerBrush の文字は地と近い（4.2:1）。文字だけ少し明るい赤にする（ボタンの塗りとアイコンは DangerBrush） -->
+    <SolidColorBrush x:Key="DangerTextBrush" Color="#FFFF6F66" />
     <!-- 緑（2026-11-20 完全バックアップの確認の「バックアップ先の中で移動する」。iOS のダークの緑） -->
     <SolidColorBrush x:Key="SuccessBrush" Color="#FF30D158" />
     <SolidColorBrush x:Key="FavoriteBrush" Color="#FFFFD60A" />

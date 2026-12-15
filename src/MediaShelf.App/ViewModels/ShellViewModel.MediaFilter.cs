@@ -65,6 +65,7 @@ public sealed partial class ShellViewModel
     {
         if (_refreshingMediaFilters)
             return;
+        _filterRowHidden = false;
         NotifyMediaFilter();
         OnPropertyChanged(nameof(HasActiveFilter));
         ApplyFilter();

@@ -265,7 +265,7 @@
                 <Button x:Name="CancelButton" Style="{StaticResource GhostButton}" Content="やめる" Click="OnCancel" MinWidth="96" />
                 <Button x:Name="OkButton" Style="{StaticResource PrimaryButton}" Content="保存" MinWidth="110" Margin="10,0,0,0" Click="OnOk" />
             </StackPanel>
-            <TextBlock x:Name="ErrorText" Margin="0,0,12,0" FontSize="13" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <TextBlock x:Name="ErrorText" Margin="0,0,12,0" FontSize="13" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
         </DockPanel>
     </StackPanel>
 </UserControl>

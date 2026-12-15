@@ -127,7 +127,7 @@ public class Button : System.Windows.Controls.Button
         new PropertyMetadata(ControlAppearance.Secondary));
 
     public static readonly DependencyProperty CornerRadiusProperty = DependencyProperty.Register(nameof(CornerRadius), typeof(CornerRadius), typeof(Button),
-        new PropertyMetadata(new CornerRadius(16)));
+        new PropertyMetadata(new CornerRadius(8)));
 
 
     public object? Icon

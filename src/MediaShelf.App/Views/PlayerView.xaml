@@ -25,7 +25,7 @@
                                 MouseMove="OnSeekHover" MouseLeave="OnSeekLeave" LostMouseCapture="OnSeekLeave" AutomationProperties.Name="再生位置" />
                     </DockPanel>
                     <!-- 開けなかったときの理由 -->
-                    <TextBlock Margin="0,4,0,0" Text="{Binding Error}" Foreground="{StaticResource DangerBrush}" FontSize="13">
+                    <TextBlock Margin="0,4,0,0" Text="{Binding Error}" Foreground="{StaticResource DangerTextBrush}" FontSize="13">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>

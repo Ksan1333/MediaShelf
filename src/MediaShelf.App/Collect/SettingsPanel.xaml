@@ -3,24 +3,20 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ui="clr-namespace:MediaShelf.App.Collect.Ui">
     <UserControl.Resources>
+        <!-- 2026-12-15: カードをやめて平らにした（設定の画面のほかの節と同じ形。ShellView.xaml の SettingsHeading・SettingsBody） -->
         <Style x:Key="Card" TargetType="Border">
-            <Setter Property="Padding" Value="18,14"/>
-            <Setter Property="Margin" Value="0,0,0,10"/>
-            <Setter Property="CornerRadius" Value="8"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}"/>
+            <Setter Property="Margin" Value="0,6,0,14"/>
         </Style>
         <Style x:Key="Section" TargetType="TextBlock">
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Margin" Value="2,18,0,8"/>
+            <Setter Property="Margin" Value="0,14,0,4"/>
         </Style>
         <Style x:Key="Label" TargetType="TextBlock">
             <Setter Property="FontSize" Value="14"/>
         </Style>
         <Style x:Key="Note" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="13"/>
             <Setter Property="Margin" Value="0,2,0,8"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
             <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
@@ -28,7 +24,7 @@
     </UserControl.Resources>
 
     <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto">
-        <StackPanel x:Name="Body" Margin="8,4,16,16" MaxWidth="980" HorizontalAlignment="Stretch">
+        <StackPanel x:Name="Body" Margin="8,4,16,16" HorizontalAlignment="Stretch">
             <TextBlock x:Name="Heading" Text="設定" FontSize="26" FontWeight="SemiBold"/>
             <TextBlock Style="{StaticResource Note}" Text="変更はすぐに保存されます。"/>
 
@@ -37,7 +33,7 @@
                 2026-11-12 ユーザー「集めるの保存先がいちいちカードで分かれてるのキモイ」: サイトごとのカードをやめ、1 枚の表にした。
                 サイトごとの細かい説明（ファイル名の形など）は、名前の横の ⓘ にマウスを乗せると出る。
             -->
-            <Border Style="{StaticResource Card}" Padding="18,10">
+            <Border Style="{StaticResource Card}">
                 <StackPanel>
                     <TextBlock Style="{StaticResource Note}" Margin="0,2,0,10" TextWrapping="Wrap"
                                Text="空欄のサイトは「共通」の保存先を使います。登録した作者の作品は保存先の中の「作者^名前」、登録していない作者の作品は「@tmp\名前」に入ります（作者を登録すると移します）。DLsite の作品は「Dlsite\[サークル名] 作品名」に入ります。"/>
@@ -248,7 +244,7 @@
                     </DockPanel>
                     <TextBlock x:Name="CookieNote" Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                     <DockPanel Margin="0,14,0,0">
-                        <ui:ToggleSwitch x:Name="JapaneseAudioToggle" DockPanel.Dock="Right" Checked="OnJapaneseAudioChanged" Unchecked="OnJapaneseAudioChanged"/>
+                        <ui:ToggleSwitch x:Name="JapaneseAudioToggle" DockPanel.Dock="Right" Margin="16,0,0,0" Checked="OnJapaneseAudioChanged" Unchecked="OnJapaneseAudioChanged"/>
                         <StackPanel>
                             <TextBlock Style="{StaticResource Label}" Text="日本語吹き替え版も保存する（YouTube）"/>
                             <TextBlock Style="{StaticResource Note}" TextWrapping="Wrap" Margin="0,2,0,0"
@@ -259,7 +255,7 @@
             </Border>
             <Border Style="{StaticResource Card}">
                 <DockPanel>
-                    <ui:ToggleSwitch x:Name="AskToggle" DockPanel.Dock="Right" Checked="OnAskChanged" Unchecked="OnAskChanged"/>
+                    <ui:ToggleSwitch x:Name="AskToggle" DockPanel.Dock="Right" Margin="16,0,0,0" Checked="OnAskChanged" Unchecked="OnAskChanged"/>
                     <StackPanel>
                         <TextBlock Style="{StaticResource Label}" Text="保存のたびに保存先を選ぶ"/>
                         <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0" Text="オンにすると、ダウンロードが始まるたびに保存場所とファイル名を確認します。"/>

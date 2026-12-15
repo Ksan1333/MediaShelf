@@ -62,7 +62,7 @@
         </DockPanel>
         <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
                    Text="「軸:値」の形（例「原作:東方」「ジャンル:甘々」）でも、そのままの言葉でも付けられます。カンマ・読点で区切ると一度に複数を追加します。全角/半角・大文字/小文字の違いは同じタグとして扱います。" />
-        <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+        <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
 
         <StackPanel x:Name="PartialPanel">
             <TextBlock Text="一部の作品に付いているタグ（クリックで全部に付ける・× で全部から外す）" Margin="0,14,0,6" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />

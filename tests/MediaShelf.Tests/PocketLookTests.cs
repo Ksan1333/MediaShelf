@@ -68,6 +68,7 @@ public sealed class PocketLookTests : IDisposable
     [Theory]
     [InlineData("TextBrush", 4.5)]
     [InlineData("SubtleTextBrush", 4.5)]
+    [InlineData("DangerTextBrush", 4.5)]
     [InlineData("MutedBrush", 3.0)]
     public void Text_IsReadableOnEverySurface(string text, double minimum)
     {

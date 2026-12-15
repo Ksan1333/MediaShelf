@@ -109,8 +109,8 @@
             <TextBlock Margin="2,6,2,0" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
             <TextBlock Margin="2,1,2,0" FontSize="12" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
                 <Run Text="{Binding Detail, Mode=OneWay}" />
-                <Run Text="{Binding Error, Mode=OneWay}" Foreground="{StaticResource DangerBrush}" />
-                <Run Text="{Binding Player.Error, Mode=OneWay}" Foreground="{StaticResource DangerBrush}" />
+                <Run Text="{Binding Error, Mode=OneWay}" Foreground="{StaticResource DangerTextBrush}" />
+                <Run Text="{Binding Player.Error, Mode=OneWay}" Foreground="{StaticResource DangerTextBrush}" />
             </TextBlock>
         </StackPanel>
     </Border>

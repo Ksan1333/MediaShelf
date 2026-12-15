@@ -18,7 +18,7 @@
                      Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
                      SelectionBrush="{StaticResource AccentBrush}" TextChanged="OnInputChanged" />
         </Border>
-        <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{StaticResource DangerBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+        <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
 
         <StackPanel x:Name="SuggestionPanel">
             <TextBlock x:Name="SuggestionHeading" Text="候補（クリックで入力）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />

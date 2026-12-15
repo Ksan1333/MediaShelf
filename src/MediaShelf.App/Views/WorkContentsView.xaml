@@ -168,7 +168,7 @@
                             </DockPanel>
                             <Slider Margin="0,8,0,0" Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}" Value="{Binding SeekPosition, Mode=TwoWay}"
                                     views:SliderPress.ScrubTarget="{Binding}" ToolTip="再生位置" />
-                            <TextBlock Margin="0,2,0,0" Text="{Binding Error}" Foreground="{StaticResource DangerBrush}" FontSize="12" TextTrimming="CharacterEllipsis">
+                            <TextBlock Margin="0,2,0,0" Text="{Binding Error}" Foreground="{StaticResource DangerTextBrush}" FontSize="12" TextTrimming="CharacterEllipsis">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Style.Triggers>
