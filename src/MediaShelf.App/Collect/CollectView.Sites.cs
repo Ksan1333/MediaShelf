@@ -17,7 +17,7 @@ namespace MediaShelf.App.Collect;
 /// <summary>
 /// サイトの画面の帯・URL の欄・巡回（2026-12-16 ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」）。
 /// 前は サイトのタブ・操作の段・URL の段 が 3 段あった。今は画面の上の帯（<see cref="RouteBar"/>）1 段で、
-/// 戻る・進む・更新と URL は窓の最上段（ほかの画面の ← → ⟳ と検索欄の場所。<see cref="ISiteBrowser"/>・<see cref="PlaceAddress"/>）。
+/// 戻る・進む・更新と URL は窓の最上段（ほかの画面の ← → ⟳ と検索欄の場所。<see cref="ISiteBrowser"/>・<see cref="PlaceParts"/>）。
 /// </summary>
 public sealed partial class CollectView : ISiteBrowser
 {
@@ -58,7 +58,8 @@ public sealed partial class CollectView : ISiteBrowser
         if (!siteIcons.ContainsKey(Sources.YouTube))
             _ = DownloadYouTubeIconAsync(icons); // YouTube の画面はブラウザではないので、ここで読む
 
-        var made = new RouteBar { Margin = new Thickness(16, 0, 16, 10), Icon = source => siteIcons.GetValueOrDefault(source) };
+        SiteMark.Icon = source => siteIcons.GetValueOrDefault(source);
+        var made = new RouteBar { Margin = new Thickness(16, 0, 16, 10), Icon = SiteMark.Icon };
         made.SiteChosen += ChooseSite;
         made.SiteMenuRequested += ShowSiteMenu;
         made.ReturnChosen += () => Screen?.ReturnNow();
@@ -109,7 +110,7 @@ public sealed partial class CollectView : ISiteBrowser
         RouteStop Stop(string name) => new(name, SourceOf(name), SourceOf(name) is { Length: > 0 } source && route.IsDone(source));
         var (screen, site) = (Screen, Site);
         var today = DownloadDay.Today;
-        var arrived = downloads.Jobs.Where(j => j is { State: DownloadState.Completed, CompletedAt: { } at } && DownloadDay.Of(at) == today).ToList();
+        var arrived = downloads.Jobs.Where(j => j is { State: DownloadState.Completed, Path: not null, CompletedAt: { } at } && DownloadDay.Of(at) == today).ToList();
         bar.Show(new RouteBarView
         {
             Route = [.. route.Order.Select(source => Stop(NameOf(source)))],
@@ -311,13 +312,32 @@ public sealed partial class CollectView : ISiteBrowser
     /// <summary>
     /// URL の欄を、この画面を出している窓の最上段（検索欄の場所）へ入れる。ほかの窓へ移したら、移った先の場所を渡す（null なら外すだけ）。
     /// </summary>
-    public void PlaceAddress(ContentControl? host)
+    void PlaceAddress(ContentControl? host)
     {
         if (address.Parent is ContentControl old)
             old.Content = null;
         if (host is not null)
             host.Content = address;
     }
+
+    (ContentControl? Search, ContentControl? Tools) arrivalHosts;
+
+    /// <summary>
+    /// 窓の枠の中に置く部品（サイトの URL の欄、ダウンロードの検索欄と 3 つのアイコン）の場所を渡す。ほかの窓へ移したら、移った先の場所を渡す（null なら外すだけ）。
+    /// ダウンロードの画面をまだ作っていなければ、作ったときに入れる。
+    /// </summary>
+    public void PlaceParts(ContentControl? addressHost, ContentControl? searchHost, ContentControl? toolsHost)
+    {
+        PlaceAddress(addressHost);
+        arrivalHosts = (searchHost, toolsHost);
+        Downloads?.PlaceParts(searchHost, toolsHost);
+    }
+
+    /// <summary>ダウンロードの画面（まだ作っていなければ null）。</summary>
+    internal DownloadsPage? Downloads => created.GetValueOrDefault(DownloadsPageName) as DownloadsPage;
+
+    /// <summary>届いたものの検索欄（Ctrl+F）。</summary>
+    public TextBox? ArrivalSearch => Downloads?.Search;
 
     /// <summary>URL の欄へ移る（Ctrl+L）。</summary>
     public void FocusAddress() => address.Focus();

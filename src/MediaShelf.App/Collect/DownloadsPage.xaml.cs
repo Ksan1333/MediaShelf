@@ -1,321 +1,779 @@
-using MediaShelf.Collecting;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Threading;
 using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Collecting;
+using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.Collect;
 
-public partial class DownloadsPage : UserControl
+/// <summary>ダウンロードの画面（2026-12-16 作り直し）。届いた日ごとの絵の壁と、進み具合の帯、取れなかったものの一覧。</summary>
+internal sealed partial class DownloadsPage : UserControl
 {
-    readonly Store store;
-    readonly DownloadService downloads;
-    readonly Action<string> status;
+    /// <summary>絵の大きさ（名前・設定の値・段の高さの目安）。</summary>
+    private static readonly (string Name, string Key, double Height)[] Sizes = [("大", "large", 260), ("中", "medium", 190), ("小", "small", 130)];
 
-    /// <summary>サイト1つ分の要約カード（Source が null なら全サイト）。</summary>
-    public sealed class SiteSummary(string? source, string name, string color) : System.ComponentModel.INotifyPropertyChanged
+    /// <summary>これより狭いと、日付の列をやめてふつうのスクロールバーにし、帯のボタンは印だけにする。</summary>
+    private const double RailFrom = 640;
+
+    /// <summary>絵の形を調べる数: 並べる前（最初の 1 画面分と少し）と、そのあと 1 度に。</summary>
+    private const int FirstShapes = 120, ShapesAtOnce = 300;
+
+    /// <summary>開いたときに左の一覧に並べる数（何百件も届いた日は、押したものの前後だけ）。</summary>
+    private const int ListedAtOnce = 200;
+
+    private readonly ShellViewModel shell;
+    private readonly Store store;
+    private readonly DownloadService downloads;
+    private readonly ThumbnailCache thumbs;
+    private readonly Action<string> status;
+    private readonly ArrivalBook book = new();
+    private readonly ArrivalPictures pictures;
+    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer searchDelay = new() { Interval = TimeSpan.FromMilliseconds(150) };
+
+    private List<ArrivalItem> all = [];
+    private List<ArrivalDay> days = [];
+    private List<DownloadJob> problems = [];
+    private string? site;
+    private string shownKey = "", chipsKey = "";
+    private bool isLoaded, showsProblems, filtersOpen, isScheduled, isNarrow;
+
+    /// <summary>画面に出ているか。</summary>
+    private bool isShown;
+
+    /// <summary>出している間に、進んでいるものがあった（終わったら「全部届きました」を出す）。</summary>
+    private bool sawProgress;
+
+    private int turn;
+
+    public DownloadsPage(ShellViewModel shell, Store store, DownloadService downloads, ThumbnailCache thumbs, Action<string> status)
     {
-        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-        public string? Source { get; } = source;
-        public string Name { get; } = name;
-        public string Color { get; } = color;
-        public int Remaining { get; private set; }
-        public string CountsText { get; private set; } = "";
-        public List<DownloadJob> Active { get; private set; } = [];
-        public bool IsIdle => Active.Count == 0;
-        /// <summary>
-        /// 2 行目のひとこと。何もしていないだけのとき（「いまはダウンロードしていません」）は、下の大きな「ダウンロードはありません」と
-        /// 二重になるので出さない（2026-11-13）。一時停止中・まもなく開始などのときだけ出す。
-        /// </summary>
-        public bool ShowIdleText => IsIdle && (reason != null || IsPaused || anyPaused || Remaining > 0);
-        public string IdleText => reason != null ? reason
-            : IsPaused ? (Remaining > 0 ? "一時停止中です。再開すると残りを順に始めます" : "一時停止中です")
-            : anyPaused ? "一時停止中のサイトがあります"
-            : Remaining > 0 ? "まもなく開始します" : "いまはダウンロードしていません";
-        bool anyPaused;
-        /// <summary>自動で一時停止した理由（容量不足など）。</summary>
-        string? reason;
-        bool paused;
-        public bool IsPaused { get => paused; private set { if (paused != value) { paused = value; Notify(nameof(IsPaused), nameof(IdleText), nameof(PauseLabel), nameof(PauseIcon)); } } }
-        public string PauseLabel => IsPaused ? "再開" : (Source is null ? "すべて一時停止" : "一時停止");
-        public MediaShelf.App.Collect.Ui.SymbolRegular PauseIcon => IsPaused ? MediaShelf.App.Collect.Ui.SymbolRegular.Play24 : MediaShelf.App.Collect.Ui.SymbolRegular.Pause24;
-        bool selected;
-        public bool IsSelected { get => selected; set { selected = value; Notify(nameof(IsSelected)); } }
-
-        public void Update(IEnumerable<DownloadJob> jobs, DownloadService service)
-        {
-            IsPaused = Source is null ? Sources.Downloadable.All(service.IsPaused) : service.IsPaused(Source);
-            var any = Source is null && Sources.Downloadable.Any(service.IsPaused);
-            if (any != anyPaused) { anyPaused = any; Notify(nameof(IdleText)); }
-            var why = Source is null ? Sources.Downloadable.Select(service.PauseReason).FirstOrDefault(r => r != null) : service.PauseReason(Source);
-            if (why != reason) { reason = why; Notify(nameof(IdleText)); }
-            var mine = jobs.Where(j => Source is null || j.Source == Source).ToList();
-            var active = mine.Where(j => j.State is DownloadState.Preparing or DownloadState.Downloading).Reverse().Take(3).ToList();
-            var remaining = mine.Count(j => j.State == DownloadState.Waiting);
-            var counts = $"ダウンロード中 {mine.Count(j => j.State is DownloadState.Preparing or DownloadState.Downloading)}"
-                + $"　完了 {mine.Count(j => j.State == DownloadState.Completed)}"
-                + (mine.Count(j => j.State == DownloadState.Unavailable) is var u and > 0 ? $"　失敗 {u}" : "")
-                + (mine.Count(j => j.State == DownloadState.Failed) is var f and > 0 ? $"　エラー {f}" : "");
-            if (remaining != Remaining) { Remaining = remaining; Notify(nameof(Remaining), nameof(IdleText)); }
-            if (counts != CountsText) { CountsText = counts; Notify(nameof(CountsText)); }
-            if (!active.SequenceEqual(Active)) { Active = active; Notify(nameof(Active), nameof(IsIdle)); }
-        }
-
-        void Notify(params string[] names)
-        {
-            foreach (var n in names) PropertyChanged?.Invoke(this, new(n));
-            if (names.Contains(nameof(IdleText)) || names.Contains(nameof(IsIdle))) PropertyChanged?.Invoke(this, new(nameof(ShowIdleText)));
-        }
-    }
-
-    readonly List<SiteSummary> sites =
-    [
-        new(null, "すべてのサイト", "#4A4136"),
-        new(Sources.Rule34Video, "Rule34Video", "#B5412D"),
-        new(Sources.Hitomi, "hitomi.la", "#2E4A62"),
-        new(Sources.Pawchive, "Pawchive", "#8A6528"),
-        new(Sources.X, "X", "#1F1B16"),
-        new(Sources.Pixiv, "pixiv", "#3A7CA5"),
-        new(Sources.Dlsite, "DLsite", "#2C6E8F"),
-        new(Sources.AsmrOne, "ASMR Online", "#5B6E3A"),
-        new(Sources.YouTube, "YouTube", "#7A4E8C"),
-        new(Sources.Web, "その他のサイト", "#6B5A42"),
-    ];
-    readonly System.Windows.Data.ListCollectionView view;
-    readonly System.Windows.Threading.DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
-    SiteSummary current;
-
-    public DownloadsPage(Store store, DownloadService downloads, Action<string> status)
-    {
+        (this.shell, this.store, this.downloads, this.thumbs, this.status) = (shell, store, downloads, thumbs, status);
         InitializeComponent();
-        this.store = store;
-        this.downloads = downloads;
-        this.status = status;
-        view = new System.Windows.Data.ListCollectionView(downloads.Jobs) { CustomSort = new JobOrder() };
-        JobList.ItemsSource = view;
-        CollectingList.ItemsSource = downloads.Collecting;
-        SitePicker.ItemsSource = sites;
-        current = sites[0];
-        Select(sites[0]);
-        SitePicker.SelectedItem = sites[0];
-        // まとめて予約したときなどに何百回も数え直さないよう、変化は1回の更新にまとめる（見えていないときは表示時に更新）
-        downloads.Jobs.CollectionChanged += (_, _) => ScheduleRefresh();
-        downloads.Collecting.CollectionChanged += (_, _) => ScheduleRefresh();
-        downloads.Changed += (_, _) => ScheduleRefresh();
-        // 公式リンクを直接押したダウンロードなど、通知のない状態変化も拾うため、表示中は1秒ごとに数え直す
-        timer.Tick += (_, _) => Refresh();
-        IsVisibleChanged += (_, _) => { if (IsVisible) { Refresh(); timer.Start(); } else timer.Stop(); };
-        Refresh();
-    }
-
-    string orderKey = "";
-    bool refreshPending;
-
-    void ScheduleRefresh()
-    {
-        if (refreshPending || !IsVisible) return;
-        refreshPending = true;
-        Dispatcher.BeginInvoke(() => { refreshPending = false; Refresh(); }, System.Windows.Threading.DispatcherPriority.Background);
-    }
-
-    void Refresh()
-    {
-        Services.UiActivity.Mark("DownloadsPage.Refresh"); // 2026-11-20 フリーズ対策の見張り（1 秒ごとに全件を数え直す。#7）
-        foreach (var s in sites) s.Update(downloads.Jobs, downloads);
-        // 状態が変わったときだけ並べ直す（毎秒並べ直すとスクロール位置がずれるため）
-        var key = string.Join(",", downloads.Jobs.Select(j => (int)j.State));
-        if (key != orderKey) { orderKey = key; view.Refresh(); }
-        var mine = downloads.Jobs.Where(j => current.Source is null || j.Source == current.Source).ToList();
-        int Count(ListTab t) => mine.Count(j => TabOf(j.State) == t);
-        ActiveTab.Content = $"ダウンロード中  {Count(ListTab.Active)}";
-        DoneTab.Content = $"完了  {Count(ListTab.Done)}";
-        UnavailableTab.Content = $"失敗  {Count(ListTab.Unavailable)}";
-        ErrorTab.Content = $"エラー  {Count(ListTab.Error)}";
-        ClearUnavailableButton.Visibility = tab == ListTab.Unavailable && Count(ListTab.Unavailable) > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClearErrorsButton.Visibility = RetryErrorsButton.Visibility = tab == ListTab.Error && Count(ListTab.Error) > 0 ? Visibility.Visible : Visibility.Collapsed;
-        ClearHistoryButton.Visibility = tab == ListTab.Done && Count(ListTab.Done) > 0 ? Visibility.Visible : Visibility.Collapsed;
-        UpdateEmpty();
-    }
-
-    /// <summary>上のタブ（ダウンロード中＝待機中も含む、完了、失敗＝取得できない、エラー＝途中で止まった・キャンセル）。</summary>
-    public enum ListTab { Active, Done, Unavailable, Error }
-
-    ListTab tab = ListTab.Active;
-
-    public static ListTab TabOf(DownloadState state) => state switch
-    {
-        DownloadState.Completed => ListTab.Done,
-        DownloadState.Unavailable => ListTab.Unavailable,
-        DownloadState.Failed or DownloadState.Canceled => ListTab.Error,
-        _ => ListTab.Active,
-    };
-
-    /// <summary>タブを選ぶ（見本の画面・テスト用にも使う）。</summary>
-    public void ShowTab(ListTab value)
-    {
-        (value switch { ListTab.Done => DoneTab, ListTab.Unavailable => UnavailableTab, ListTab.Error => ErrorTab, _ => ActiveTab }).IsChecked = true;
-    }
-
-    void OnTabChecked(object sender, RoutedEventArgs e)
-    {
-        if (sender is not RadioButton { Tag: string name } || !Enum.TryParse<ListTab>(name, out var value) || view is null) return;
-        tab = value;
-        Select(current);
-        Refresh();
-    }
-
-    void OnClearUnavailable(object sender, RoutedEventArgs e)
-    {
-        var answer = MessageBox.Show(Window.GetWindow(this),
-            "「失敗」の記録をすべて消去しますか？\n消した動画は未保存に戻り、再生リストの「すべて保存」でまた保存を試みます。",
-            "MediaShelf", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (answer != MessageBoxResult.Yes) return;
-        downloads.ClearUnavailable();
-        Refresh();
-    }
-
-    /// <summary>ダウンロード中 → 待機中（次に始まる順）→ 失敗 → キャンセル → 完了（新しい順）。</summary>
-    sealed class JobOrder : System.Collections.IComparer
-    {
-        static int Rank(DownloadJob j) => j.State switch
+        pictures = new ArrivalPictures(thumbs.PathFor, Dispatcher)
         {
-            DownloadState.Downloading or DownloadState.Preparing => 0,
-            DownloadState.Waiting => 1,
-            DownloadState.Failed => 2,
-            DownloadState.Canceled => 3,
-            _ => 4,
+            OfFile = shell.FilePicture,
+            Measured = Remember,
+            // 頼んだあとからサイトの絵が届いたら、その形で並べ直す（前の日のものは、見ている最中に動かさない）
+            Shaped = item => { if (item.Job is not null) Wall.Relayout(); },
+        };
+        SetSize(store.GetSetting(SettingKeys.ArrivalSize), save: false);
+        CollectingList.ItemsSource = downloads.Collecting;
+
+        Wall.ItemPressed += Press;
+        Wall.ItemDropped += item => { if (item.Job is { } job) downloads.Withdraw(job); };
+        Wall.MenuRequested += ShowItemMenu;
+        Wall.MoreRequested += day => _ = UnfoldAsync(day);
+        Wall.Realized += OnRealized;
+        Wall.Released += OnReleased;
+        Wall.DayChanged += () => Rail.Current = Wall.VisibleDay;
+        Rail.Picked += day => Wall.ScrollToDay(day.Date);
+        SizeChanged += (_, _) =>
+        {
+            UpdateRail();
+            if (ActualWidth < RailFrom == isNarrow)
+                return;
+            isNarrow = !isNarrow;
+            UpdateStrip();
         };
 
-        public int Compare(object? x, object? y)
+        // まとめて予約したときなどに何百回も並べ直さないよう、変化は 1 回にまとめる（見えていない間の分は、次に見えたとき）
+        downloads.Jobs.CollectionChanged += (_, _) => Schedule();
+        downloads.Collecting.CollectionChanged += (_, _) => Schedule();
+        downloads.Changed += (_, _) => Dispatcher.BeginInvoke(Schedule);
+        clock.Tick += (_, _) => _ = RefreshAsync(); // 残り時間・日付の変わり目
+        searchDelay.Tick += (_, _) => _ = SearchAsync();
+        shell.PropertyChanged += (_, e) =>
         {
-            if (x is not DownloadJob a || y is not DownloadJob b) return 0;
-            var r = Rank(a).CompareTo(Rank(b));
-            if (r != 0) return r;
-            return a.State switch
+            if (e.PropertyName is nameof(ShellViewModel.BlurEnabled) or nameof(ShellViewModel.BlurFrom) or nameof(ShellViewModel.BlurStrength) or nameof(ShellViewModel.RevealOnHover))
+                UpdateBlur();
+        };
+        UpdateBlur();
+        IsVisibleChanged += (_, _) =>
+        {
+            isShown = IsVisible;
+            if (!IsVisible)
             {
-                DownloadState.Waiting => a.AddedAt.CompareTo(b.AddedAt),
-                DownloadState.Completed or DownloadState.Unavailable => (b.CompletedAt ?? b.AddedAt).CompareTo(a.CompletedAt ?? a.AddedAt),
-                _ => b.AddedAt.CompareTo(a.AddedAt),
-            };
+                clock.Stop();
+                return;
+            }
+            sawProgress = false; // 前に見たときの「全部届きました」は、もう出さない
+            clock.Start();
+            _ = LoadAsync();
+            _ = RefreshAsync();
+        };
+        UpdateStrip();
+    }
+
+    /// <summary>見本の画面・テスト（窓に出さない）で、出しているのと同じに動かす。</summary>
+    internal void Watch()
+    {
+        isShown = true;
+        UpdateStrip();
+    }
+
+    /// <summary>絵を読み終えているか（見本の画面・テスト）。</summary>
+    internal bool HasPictures => pictures.IsIdle;
+
+    /// <summary>作品のページを開く（サイトの画面で）。</summary>
+    public Action<string>? OpenPage { get; init; }
+
+    /// <summary>届いたものを開く（場所・左の一覧に並べるもの・一覧の名前）。</summary>
+    public Action<string, IReadOnlyList<string>, string>? OpenArrivals { get; init; }
+
+    /// <summary>サイトの画面へ（何も届いていないときのボタン）。</summary>
+    public Action? OpenSites { get; init; }
+
+    /// <summary>日の見出しにサイトごとの件数を並べる順（巡回の順）。</summary>
+    public Func<IReadOnlyList<string>> SiteOrder { get; init; } = () => [];
+
+    /// <summary>検索欄と 3 つのアイコンを、窓の最上段とパンくずの右へ移す（null なら外すだけ）。</summary>
+    public void PlaceParts(ContentControl? searchHost, ContentControl? toolsHost)
+    {
+        Move(SearchBox, searchHost);
+        Move(Tools, toolsHost);
+
+        void Move(FrameworkElement element, ContentControl? host)
+        {
+            if (host is not null && ReferenceEquals(host.Content, element))
+                return;
+            if (element.Parent is ContentControl old)
+                old.Content = null;
+            else if (element.Parent is Panel panel)
+                panel.Children.Remove(element);
+            if (host is not null)
+                host.Content = element;
         }
     }
 
-    /// <summary>サイトごとの一時停止／再開。「すべて」はまとめて切り替える。</summary>
-    void OnPause(object sender, RoutedEventArgs e)
-    {
-        if ((sender as FrameworkElement)?.DataContext is not SiteSummary s) return;
-        var pause = !s.IsPaused;
-        foreach (var src in s.Source is null ? Sources.Downloadable : new[] { s.Source }) downloads.SetPaused(src, pause);
-        status(pause ? $"{s.Name}のダウンロードを一時停止しました。処理中だったものは、再開すると最初からやり直します。" : $"{s.Name}のダウンロードを再開しました。");
-        Refresh();
-    }
+    public TextBox Search => SearchBox;
 
-    void OnSitePicked(object sender, SelectionChangedEventArgs e)
-    {
-        if (SitePicker.SelectedItem is SiteSummary s && s != current) Select(s);
-    }
+    // ───────────── 読み込みと並べ直し ─────────────
 
-    void Select(SiteSummary s)
+    private Task? loading;
+
+    /// <summary>履歴を読んで並べる（初めて見せるとき。見本の画面・テストは、終わるのを待つ）。</summary>
+    public Task LoadAsync() => loading ??= ReadAsync();
+
+    private async Task ReadAsync()
     {
-        current.IsSelected = false;
-        current = s;
-        s.IsSelected = true;
-        // 1行目の要約・一時停止ボタンと、2行目のダウンロード中の作品は、選んだサイトのものを出す
-        Summary.DataContext = s;
-        ActiveRow.DataContext = s;
-        // 選んだタブの作品だけを出す。いまダウンロード中の作品と、集めている途中のものは「ダウンロード中」のタブだけに出す
-        var shown = tab;
-        view.Filter = o => o is DownloadJob j && (s.Source is null || j.Source == s.Source) && TabOf(j.State) == shown;
-        ActiveRow.Visibility = CollectingList.Visibility = shown == ListTab.Active ? Visibility.Visible : Visibility.Collapsed;
-        (EmptyTitle.Text, EmptyHint.Text) = shown switch
+        Loading.IsActive = true;
+        try
         {
-            ListTab.Done => ("完了したダウンロードはありません", "保存が終わった作品がここに並びます。"),
-            ListTab.Unavailable => ("失敗はありません", "削除・非公開・地域制限などで取得できなかった作品がここに並びます。"),
-            ListTab.Error => ("エラーはありません", "途中で止まった・キャンセルした作品がここに並びます。もう一度試せます。"),
-            _ => ("ダウンロードはありません", "サイトの一覧でサムネイルにマウスを乗せ、右上の保存ボタンを押してください。"),
-        };
-        UpdateEmpty();
+            var (arrivals, names) = await Task.Run(() => (store.GetArrivals(), thumbs.Names()));
+            book.SetLog(arrivals, item => names.Contains(Path.GetFileName(thumbs.PathFor(item.Source, item.Id))));
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            loading = null; // 次に見せたときに、また読む
+            status("届いたものの記録を読めませんでした：" + ex.Message);
+            return;
+        }
+        finally
+        {
+            Loading.IsActive = false;
+        }
+        isLoaded = true;
+        await RefreshAsync(toTop: true);
+        await LearnRestAsync();
     }
 
-    void UpdateEmpty() => EmptyState.Visibility = view.Count == 0 && (tab != ListTab.Active || downloads.Collecting.Count == 0) ? Visibility.Visible : Visibility.Collapsed;
-
-    void OnCancelCollect(object sender, RoutedEventArgs e)
+    private void Schedule()
     {
-        if (sender is FrameworkElement { DataContext: CollectTask task }) task.Cancel();
+        if (isScheduled || !isShown)
+            return;
+        isScheduled = true;
+        Dispatcher.BeginInvoke(() => { isScheduled = false; _ = RefreshAsync(); }, DispatcherPriority.Background);
     }
 
-    static DownloadJob? JobOf(object sender) => (sender as FrameworkElement)?.DataContext as DownloadJob;
-
-    /// <summary>保存した作品を MediaShelf のビューアで開く（集めるの画面を置いた側が渡す。統合の段階3）。</summary>
-    public Action<string>? OpenSaved { get; set; }
-
-    void OpenInShelf(string? path)
+    /// <summary>今の様子に合わせる。並べるものが変わっていなければ、帯の文だけ。</summary>
+    internal async Task RefreshAsync(bool toTop = false)
     {
-        if (string.IsNullOrEmpty(path) || !(File.Exists(path) || Directory.Exists(path))) { status("保存したファイルが見つかりません。"); return; }
-        OpenSaved?.Invoke(path);
+        UiActivity.Mark("DownloadsPage.Refresh"); // 2026-11-20 フリーズ対策の見張り
+        UpdateStrip();
+        if (!isLoaded)
+            return;
+        var today = DownloadDay.Today;
+        var key = $"{today}/{DownloadDay.Now().ToLocalTime().Hour is >= 17 or < 6}/" + string.Join(',', downloads.Jobs.Select(j => $"{j.Source}-{j.Id}:{(int)j.State}{(j.Withdrawn ? "x" : "")}"));
+        if (key == shownKey && !toTop)
+            return;
+        shownKey = key;
+        var now = ++turn;
+        var items = book.Items(downloads.Jobs, today);
+        all = items;
+        problems = [.. downloads.Jobs.Where(j => !j.Withdrawn && (IsProblem(j) || j.State == DownloadState.Unavailable)).OrderByDescending(j => j.CompletedAt ?? j.AddedAt)];
+        days = Split();
+        // 絵の形が分かっていれば、その形で並べる（分からなければ、サイトごとによくある形）
+        await LearnAsync(ShownItems, toTop ? FirstShapes : FirstShapes / 3);
+        if (now == turn)
+            Arrange(toTop);
     }
 
-    /// <summary>保存した作品のサムネイルをクリックしたら、MediaShelf で開く。</summary>
-    void OnThumbnailClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    private List<ArrivalDay> Split() => ArrivalDay.Split(ArrivalDay.Filter(all, SearchBox.Text, site), DownloadDay.Now(), SitesInOrder);
+
+    /// <summary>サイトを並べる順: 巡回の順、そのあとにほかのサイト。</summary>
+    private List<string> SitesInOrder => [.. SiteOrder().Concat(Sources.Downloadable).Distinct()];
+
+    /// <summary>今並べるもの（上から順）。</summary>
+    private IEnumerable<ArrivalItem> ShownItems => days.SelectMany(d => Wall.Shown(d, IsFolding));
+
+    /// <summary>件数の多い前の日を、数段だけにするか（探しているときは全部出す）。</summary>
+    private bool IsFolding => string.IsNullOrWhiteSpace(SearchBox.Text);
+
+    private void Arrange(bool toTop)
     {
-        if (JobOf(sender) is not { State: DownloadState.Completed } j) return;
-        e.Handled = true;
-        OpenInShelf(j.Path);
+        Wall.Show(days, IsFolding, toTop);
+        Rail.Show(days);
+        Rail.Current = Wall.VisibleDay ?? days.FirstOrDefault()?.Date;
+        if (!problems.SequenceEqual(ProblemList.ItemsSource as IEnumerable<DownloadJob> ?? []))
+            ProblemList.ItemsSource = problems;
+        UpdateFilters();
+        UpdateAreas();
     }
 
-    /// <summary>保存した作品の行をダブルクリックしたら、MediaShelf で開く。ボタンとサムネイルの上は除く。</summary>
-    void OnJobRowDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    internal async Task SearchAsync()
     {
-        if (e.ClickCount != 2 || JobOf(sender) is not { State: DownloadState.Completed } j) return;
-        for (var d = e.OriginalSource as DependencyObject; d != null && d != sender; d = d is System.Windows.Media.Visual ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
-            if (d is System.Windows.Controls.Primitives.ButtonBase or FrameworkElement { Tag: "MediaShelf" }) return;
-        e.Handled = true;
-        OpenInShelf(j.Path);
+        searchDelay.Stop();
+        if (!isLoaded)
+            return;
+        var now = ++turn;
+        days = Split();
+        await LearnAsync(ShownItems, FirstShapes);
+        if (now == turn)
+            Arrange(toTop: true);
     }
 
-    void OnCancel(object sender, RoutedEventArgs e) { if (JobOf(sender) is { } j) downloads.Cancel(j); }
-    void OnRetry(object sender, RoutedEventArgs e) { if (JobOf(sender) is { } j) downloads.Retry(j); }
-    void OnClear(object sender, RoutedEventArgs e) => downloads.ClearFinished();
-
-    /// <summary>エラーのタブの作品（表示中のサイトの分）をまとめてもう一度試す。</summary>
-    void OnRetryErrors(object sender, RoutedEventArgs e)
+    /// <summary>「あと N件を見る」: その日の絵の形を調べてから、全部を並べる。</summary>
+    private async Task UnfoldAsync(ArrivalDay day)
     {
-        var n = downloads.RetryErrors(current.Source);
-        if (n == 0) return;
-        var paused = current.Source is null ? Sources.Downloadable.Any(downloads.IsPaused) : downloads.IsPaused(current.Source);
-        status($"{current.Name}のエラー {n} 件をもう一度ダウンロードします。" + (paused ? "一時停止中のサイトの分は、再開すると始まります。" : ""));
-        Refresh();
+        await LearnAsync(day.Items, ShapesAtOnce);
+        Wall.Unfold(day.Date);
+        await LearnRestAsync();
     }
 
-    void OnClearHistory(object sender, RoutedEventArgs e)
+    /// <summary>形を調べても分からなかったもの（控えがまだ届いていない・読めない。何度も調べない）。</summary>
+    private readonly HashSet<ArrivalItem> shapeless = [];
+
+    /// <summary>控えの絵の形（横 ÷ 縦）を、まだ知らないものから most 件まで、裏で調べて覚える。調べた数を返す。</summary>
+    private async Task<int> LearnAsync(IEnumerable<ArrivalItem> items, int most)
     {
-        var answer = MessageBox.Show(Window.GetWindow(this), "完了したダウンロードの履歴を消去しますか？\n保存したファイルと「保存済み」の記録（二重保存の防止）はそのまま残ります。",
-            "MediaShelf", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (answer == MessageBoxResult.Yes) downloads.ClearHistory();
+        var unknown = items.Where(i => i is { HasShape: false, HasSitePicture: true } && !shapeless.Contains(i)).Take(most).ToList();
+        if (unknown.Count == 0)
+            return 0;
+        var shapes = await Task.Run(() => pictures.ShapesOf(unknown));
+        foreach (var (item, ratio) in shapes)
+            item.SetShape(ratio);
+        shapeless.UnionWith(unknown.Where(i => !i.HasShape));
+        return unknown.Count;
     }
 
-    void OnOpenPage(object sender, RoutedEventArgs e)
+    /// <summary>まだ見えていない所の絵の形を、新しい日から順に調べて並べ直す（見ている所は動かない）。</summary>
+    private async Task LearnRestAsync()
     {
-        if (JobOf(sender) is { } j && Uri.TryCreate(j.Url, UriKind.Absolute, out var u) && u.Scheme is "https" or "http")
-            Process.Start(new ProcessStartInfo(u.ToString()) { UseShellExecute = true });
+        while (await LearnAsync(ShownItems, ShapesAtOnce) > 0)
+            Wall.Relayout();
     }
 
-    void OnReveal(object sender, RoutedEventArgs e)
+    // ───────────── 絵 ─────────────
+
+    private void OnRealized(ArrivalItem item)
     {
-        if (JobOf(sender) is not { } j) return;
-        if (j.Path != null && File.Exists(j.Path))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{j.Path}\"") { UseShellExecute = true });
+        pictures.Want(item);
+        if (item.Job is { } job)
+            job.PropertyChanged += OnJobChanged;
+    }
+
+    private void OnReleased(ArrivalItem item)
+    {
+        pictures.Leave(item);
+        if (item.Job is { } job)
+            job.PropertyChanged -= OnJobChanged;
+    }
+
+    /// <summary>サイトの絵は、保存を頼んだあとから届く。届いたものの長さは、届いてから測る。</summary>
+    private void OnJobChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(DownloadJob.Thumbnail) or nameof(DownloadJob.State)))
+            return;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (Wall.Tiles.FirstOrDefault(t => ReferenceEquals(t.Item?.Job, sender))?.Item is { } item && (e.PropertyName == nameof(DownloadJob.Thumbnail) || item.IsDone))
+                pictures.Again(item);
+        });
+    }
+
+    /// <summary>測った長さを覚える（次からはファイルを開かずに出せる）。</summary>
+    private void Remember(ArrivalItem item)
+    {
+        if (item.Id.Length == 0)
+            return;
+        var (source, id, seconds, pages) = (item.Source, item.Id, item.DurationSeconds, item.Pages);
+        _ = Task.Run(() =>
+        {
+            try { store.SetItemLength(source, id, seconds, pages); }
+            catch (Microsoft.Data.Sqlite.SqliteException) { } // 書けなければ、次にまた測る
+        });
+    }
+
+    private void UpdateBlur()
+    {
+        var radius = shell.BlurEnabled && shell.BlurFrom <= AgeRating.R18 ? shell.BlurRadius : 0;
+        Wall.Blur = (radius, shell.RevealOnHover);
+        // 取れなかったものの一覧の小さい絵
+        if (radius > 0)
+            Resources["ProblemBlur"] = new System.Windows.Media.Effects.BlurEffect { Radius = radius, KernelType = System.Windows.Media.Effects.KernelType.Gaussian };
         else
-            Open(FileNames.ResolveSaveFolder(store, j.Source) is { } site && Directory.Exists(site) ? site : FileNames.ResolveFolder(store, j.Source));
+            Resources.Remove("ProblemBlur");
     }
 
-    void OnOpenFolder(object sender, RoutedEventArgs e) => Open(store.GetSetting(SettingKeys.SaveFolder)
-        ?? FileNames.ResolveFolder(store, Sources.Rule34Video) ?? FileNames.ResolveFolder(store, Sources.Hitomi));
+    // ───────────── 進み具合の帯 ─────────────
 
-    void Open(string? folder)
+    /// <summary>取れなかったもの（一時停止で止めている最中のものは、すぐ待っているものに戻るので数えない）。</summary>
+    private static bool IsProblem(DownloadJob job) => job.State == DownloadState.Failed || job is { State: DownloadState.Canceled, PauseRequested: false };
+
+    /// <summary>
+    /// 進んでいるもの（今日届いた・これから届く・取れなかった）の数と、残り時間。進んでいるものも取れなかったものもなければ、帯ごと出さない。
+    /// 見ている間に全部届いたら、画面を離れるまで「全部届きました」を出す（急に消えて、壁がずれないように）。
+    /// </summary>
+    private void UpdateStrip()
     {
-        if (folder is null || !Directory.Exists(folder)) { status("保存先が未設定か、フォルダが見つかりません。"); return; }
+        var today = DownloadDay.Today;
+        var jobs = downloads.Jobs;
+        var active = jobs.Where(j => j.IsActive && !j.Withdrawn).ToList();
+        var failed = jobs.Where(IsProblem).ToList();
+        var arrived = jobs.Count(j => j is { State: DownloadState.Completed, Path: not null, CompletedAt: { } at } && DownloadDay.Of(at) == today);
+        var lost = failed.Concat(jobs.Where(j => j.State == DownloadState.Unavailable)).Count(j => DownloadDay.Of(j.CompletedAt ?? j.AddedAt) == today);
+        var total = arrived + active.Count + lost;
+        var problemCount = failed.Count + jobs.Count(j => j is { State: DownloadState.Unavailable } && DownloadDay.Of(j.CompletedAt ?? j.AddedAt) == today);
+        sawProgress |= active.Count > 0 && isShown;
+
+        var showsProgress = active.Count > 0 || problemCount > 0 || sawProgress && arrived > 0;
+        Strip.Visibility = showsProgress || downloads.Collecting.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ProgressRow.Visibility = showsProgress ? Visibility.Visible : Visibility.Collapsed;
+        CollectingList.Margin = new Thickness(0, showsProgress && downloads.Collecting.Count > 0 ? 6 : 0, 0, 0);
+        if (!showsProgress)
+            return;
+
+        var onlyOld = active.Count == 0 && lost == 0 && problemCount > 0 && !(sawProgress && arrived > 0); // 前の日に取れなかったものだけが残っている
+        StripTitle.Text = onlyOld ? $"取れなかったものが {problemCount}件あります"
+            : active.Count == 0 && lost == 0 ? $"{arrived}件が全部届きました"
+            : arrived == 0 ? $"{total}件を順に保存しています"
+            : $"{total}件のうち {arrived}件が届きました";
+        var (detail, isWarning) = DetailOf(active);
+        StripDetail.Text = detail;
+        StripDetail.ToolTip = detail.Length > 0 ? detail : null;
+        StripDetail.Visibility = detail.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        StripDetail.SetResourceReference(ForegroundProperty, isWarning ? "WarningBrush" : "SubtleTextBrush");
+        var moving = active.Where(j => j is { State: DownloadState.Downloading, Progress: > 0 }).Sum(j => Math.Min(1, j.Progress / 100));
+        Ring.Show(total == 0 ? 0 : (arrived + moving) / total, onlyOld ? RingMark.Warning : active.Count == 0 && lost == 0 ? RingMark.Done : RingMark.None);
+
+        ProblemButton.Visibility = problemCount > 0 && !showsProblems ? Visibility.Visible : Visibility.Collapsed;
+        ProblemText.Text = isNarrow ? $"{problemCount}件" : onlyOld ? "理由を見る" : lost == 0 ? $"前に取れなかったもの {problemCount}件"
+            : problemCount == 1 ? "1件だけ取れませんでした" : $"{problemCount}件が取れませんでした";
+        ProblemButton.ToolTip = $"取れなかったもの {problemCount}件の理由を見る";
+        RetryButton.Visibility = failed.Count > 0 && !showsProblems ? Visibility.Visible : Visibility.Collapsed; // 一覧を出している間は、一覧のボタンで
+        RetryText.Visibility = PauseText.Visibility = isNarrow ? Visibility.Collapsed : Visibility.Visible;
+        PauseButton.Visibility = active.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // サイトごとに止めるのは、いくつかのサイトが混ざっているときだけ
+        PauseMenuButton.Visibility = active.Select(j => j.Source).Distinct().Skip(1).Any() ? Visibility.Visible : Visibility.Collapsed;
+        var paused = active.Any(j => j.SitePaused);
+        PauseText.Text = paused ? "再開" : "一時停止";
+        PauseIcon.Text = paused ? "" : "";
+        PauseButton.ToolTip = paused ? "止めているものを、順に保存します" : "保存を止めます。途中のものは、再開すると最初から保存し直します";
+    }
+
+    /// <summary>帯の 2 行目: 止まっている理由 → 一時停止 → 自動でやり直す時刻 → 残り時間 → 保存中と待っている数。</summary>
+    private (string Text, bool IsWarning) DetailOf(List<DownloadJob> active)
+    {
+        if (active.Count == 0)
+            return ("", false);
+        var stopped = active.Where(j => j.SitePaused).Select(j => j.Source).Distinct().ToList();
+        if (stopped.Select(s => (Source: s, Reason: downloads.PauseReason(s))).FirstOrDefault(s => s.Reason is not null) is { Reason: { } reason } why)
+            return ($"{Sources.DisplayName(why.Source)}：{reason}", true);
+        var running = active.Where(j => !j.SitePaused).ToList();
+        if (running.Count == 0)
+            return ("一時停止しています", false);
+        var pausedNote = stopped.Count > 0 ? $"　（{string.Join("・", stopped.Select(Sources.DisplayName))} は一時停止中）" : "";
+        if (running.All(j => j is { State: DownloadState.Waiting, RetryAt: not null }))
+            return ($"{running.Min(j => j.RetryAt)!.Value.ToLocalTime():H:mm} に、自動でもう一度試します{pausedNote}", false);
+        if (RemainingTime.Estimate(downloads.Jobs, DownloadService.LimitFor) is { } left)
+            return (RemainingTime.Text(left) + pausedNote, false);
+        var saving = running.Count(j => j.State is DownloadState.Preparing or DownloadState.Downloading);
+        return (saving == 0 ? $"まもなく始めます{pausedNote}" : $"保存中 {saving}件" + (running.Count > saving ? $"・待っているもの {running.Count - saving}件" : "") + pausedNote, false);
+    }
+
+    private void OnPause(object sender, RoutedEventArgs e)
+    {
+        var waiting = downloads.Jobs.Where(j => j.IsActive).Select(j => j.Source).Distinct().ToList();
+        var paused = waiting.Any(downloads.IsPaused);
+        foreach (var source in paused ? Sources.Downloadable.Where(downloads.IsPaused) : Sources.Downloadable)
+            downloads.SetPaused(source, !paused);
+        status(paused ? "保存を再開しました。" : "保存を一時停止しました。途中のものは、再開すると最初から保存し直します。");
+        _ = RefreshAsync();
+    }
+
+    private void OnPauseMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = MenuAt(PauseMenuButton);
+        foreach (var source in downloads.Jobs.Where(j => j.IsActive).Select(j => j.Source).Concat(Sources.Downloadable.Where(downloads.IsPaused)).Distinct())
+        {
+            var paused = downloads.IsPaused(source);
+            Add(menu, $"{Sources.DisplayName(source)} を{(paused ? "再開" : "一時停止")}", () =>
+            {
+                downloads.SetPaused(source, !paused);
+                _ = RefreshAsync();
+            });
+        }
+        menu.IsOpen = true;
+    }
+
+    private void OnCancelCollect(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: CollectTask task })
+            task.Cancel();
+    }
+
+    private void OnRetryAll(object sender, RoutedEventArgs e)
+    {
+        var count = downloads.RetryErrors(null);
+        status($"{count}件を、もう一度保存します。");
+        ShowProblems(false);
+    }
+
+    private void OnShowProblems(object sender, RoutedEventArgs e) => ShowProblems(true);
+
+    // ───────────── 取れなかったもの ─────────────
+
+    /// <summary>壁の代わりに、取れなかったものの一覧を出す・やめる。</summary>
+    internal void ShowProblems(bool show)
+    {
+        showsProblems = show;
+        filtersOpen |= show; // 壁へ戻る札が見えるように
+        UpdateStrip();
+        UpdateFilters();
+        UpdateAreas();
+    }
+
+    private static DownloadJob? JobOf(object sender) => (sender as FrameworkElement)?.DataContext as DownloadJob;
+
+    private void OnRetryOne(object sender, RoutedEventArgs e)
+    {
+        if (JobOf(sender) is { } job)
+            downloads.Retry(job);
+    }
+
+    private void OnOpenPage(object sender, RoutedEventArgs e) => Open(JobOf(sender)?.Url);
+
+    private void OnForget(object sender, RoutedEventArgs e)
+    {
+        if (JobOf(sender) is { } job)
+            downloads.Forget(job);
+    }
+
+    private void OnProblemMenu(object sender, MouseButtonEventArgs e)
+    {
+        if (JobOf(sender) is not { } job)
+            return;
+        e.Handled = true;
+        ShowItemMenu(new ArrivalItem(job), (FrameworkElement)sender);
+    }
+
+    private void OnClearProblems(object sender, RoutedEventArgs e)
+    {
+        var answer = MessageBox.Show(Window.GetWindow(this)!,
+            $"取れなかったもの {problems.Count}件を、この一覧から消しますか？\n消したものは「まだ保存していない」に戻ります。保存したいときは、サイトで選び直してください。",
+            "MediaShelf", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes)
+            return;
+        downloads.ClearFinished();
+        downloads.ClearUnavailable();
+        ShowProblems(false);
+        _ = RefreshAsync();
+    }
+
+    // ───────────── 絞り込み・検索 ─────────────
+
+    private void OnToggleFilters(object sender, RoutedEventArgs e)
+    {
+        filtersOpen = !filtersOpen;
+        UpdateFilters();
+    }
+
+    internal void OpenFilters()
+    {
+        filtersOpen = true;
+        UpdateFilters();
+    }
+
+    private void OnSearchChanged(object sender, TextChangedEventArgs e)
+    {
+        searchDelay.Stop();
+        searchDelay.Start();
+        if (showsProblems)
+            ShowProblems(false); // 探すのは、届いたものの壁
+    }
+
+    private void OnSearchKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Escape or Key.Enter or Key.Down))
+            return;
+        e.Handled = true;
+        if (e.Key == Key.Escape && SearchBox.Text.Length > 0)
+            SearchBox.Clear();
+        else
+            Wall.Focus();
+    }
+
+    private void SetSite(string? source)
+    {
+        site = source;
+        showsProblems = false;
+        UpdateStrip();
+        UpdateFilters();
+        _ = SearchAsync();
+    }
+
+    /// <summary>絞り込みの段: すべて・サイトごと・取れなかったもの。</summary>
+    private void UpdateFilters()
+    {
+        FilterButton.Tag = filtersOpen || site is not null || showsProblems;
+        FilterRow.Visibility = filtersOpen ? Visibility.Visible : Visibility.Collapsed;
+        ClearHistoryButton.Visibility = !showsProblems && all.Any(i => i.IsDone) ? Visibility.Visible : Visibility.Collapsed;
+        var order = SitesInOrder;
+        var sites = all.Select(i => i.Source).Distinct().OrderBy(s => order.IndexOf(s) is >= 0 and var at ? at : int.MaxValue).ToList();
+        var key = $"{string.Join(',', sites)}/{site}/{showsProblems}/{problems.Count}";
+        if (key == chipsKey)
+            return;
+        chipsKey = key;
+        Chips.Children.Clear();
+        Chip("すべて", null, site is null && !showsProblems, () => SetSite(null));
+        foreach (var source in sites)
+            Chip(Sources.DisplayName(source), source, site == source && !showsProblems, () => SetSite(source));
+        if (problems.Count > 0 || showsProblems)
+        {
+            Chips.Children.Add(new Border { Width = 1, Height = 20, Margin = new Thickness(4, 0, 12, 8), VerticalAlignment = VerticalAlignment.Center, Background = (System.Windows.Media.Brush)FindResource("BorderBrush") });
+            Chip($"取れなかったもの {problems.Count}", null, showsProblems, () => ShowProblems(true));
+        }
+
+        void Chip(string text, string? source, bool isOn, Action act)
+        {
+            var label = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center };
+            object content = label;
+            if (source is not null)
+            {
+                var row = new StackPanel { Orientation = Orientation.Horizontal };
+                row.Children.Add(new SiteDot { Source = source, Width = 18, Height = 18, Margin = new Thickness(-4, 0, 7, 0) });
+                row.Children.Add(label);
+                content = row;
+            }
+            var chip = new Button { Content = content, Tag = isOn, Style = (Style)FindResource("FilterButton"), Margin = new Thickness(0, 0, 8, 8), Height = 32, Padding = new Thickness(14, 0, 14, 0) };
+            chip.Click += (_, _) => act();
+            Chips.Children.Add(chip);
+        }
+    }
+
+    /// <summary>壁・取れなかったもの・何もないときの案内の、どれを出すか。</summary>
+    private void UpdateAreas()
+    {
+        var showsList = showsProblems && problems.Count > 0;
+        ProblemArea.Visibility = showsList ? Visibility.Visible : Visibility.Collapsed;
+        RetryProblemsButton.Visibility = problems.Exists(IsProblem) ? Visibility.Visible : Visibility.Collapsed;
+        WallArea.Visibility = !showsProblems && (days.Count > 0 || !isLoaded) ? Visibility.Visible : Visibility.Collapsed;
+        var isEmpty = isLoaded && !showsList && (showsProblems || days.Count == 0);
+        EmptyState.Visibility = isEmpty ? Visibility.Visible : Visibility.Collapsed;
+        if (isEmpty)
+            (EmptyTitle.Text, EmptyHint.Text, EmptyButton.Content) = showsProblems ? ("取れなかったものはありません", "", "届いたものに戻る")
+                : all.Count > 0 ? ("合うものはありません", "言葉を短くするか、サイトを変えてみてください。", "絞り込みをやめる")
+                : ("届いたものは、まだありません", "サイトの絵の右上にある保存のボタンを押すと、ここに並びます。", "サイトを見る");
+        EmptyHint.Visibility = EmptyHint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateRail();
+    }
+
+    private void OnEmptyButton(object sender, RoutedEventArgs e)
+    {
+        if (showsProblems)
+            ShowProblems(false);
+        else if (all.Count > 0)
+        {
+            SearchBox.Clear();
+            SetSite(null);
+        }
+        else
+            OpenSites?.Invoke();
+    }
+
+    /// <summary>日付の列は、2 日以上あって幅に余裕があるときだけ。出している間は、スクロールバーの代わりになる。</summary>
+    private void UpdateRail()
+    {
+        var shows = days.Count >= 2 && ActualWidth >= RailFrom;
+        Rail.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        Scroller.VerticalScrollBarVisibility = shows ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
+    }
+
+    private void OnClearHistory(object sender, RoutedEventArgs e)
+    {
+        var count = all.Count(i => i.IsDone);
+        var answer = MessageBox.Show(Window.GetWindow(this)!,
+            $"届いたものの記録 {count:N0}件を、この画面から全部消しますか？\n保存したファイルと「保存済み」の印（同じものを 2 度保存しないため）は残ります。",
+            "MediaShelf", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        if (answer != MessageBoxResult.Yes)
+            return;
+        downloads.ClearHistory();
+        book.Clear();
+        shownKey = "";
+        _ = RefreshAsync(toTop: true);
+    }
+
+    // ───────────── 絵の大きさ・保存先 ─────────────
+
+    private void SetSize(string? key, bool save)
+    {
+        var size = Sizes.FirstOrDefault(s => s.Key == key);
+        if (size.Key is null)
+            size = Sizes[1];
+        Wall.RowHeight = size.Height;
+        pictures.Height = size.Height > 200 ? 400 : 260;
+        if (save)
+            store.SetSetting(SettingKeys.ArrivalSize, size.Key);
+    }
+
+    private void OnSizeMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = MenuAt(SizeButton);
+        foreach (var size in Sizes)
+            Add(menu, size.Name, () => SetSize(size.Key, save: true), Wall.RowHeight == size.Height);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>保存先を開く。サイトごとに違うときは、どれを開くか選ぶ。</summary>
+    private void OnFolder(object sender, RoutedEventArgs e)
+    {
+        var folders = SitesInOrder.Select(s => (Source: s, Folder: FileNames.ResolveFolder(store, s)))
+            .Where(f => !string.IsNullOrEmpty(f.Folder)).DistinctBy(f => f.Folder!.TrimEnd('\\'), StringComparer.OrdinalIgnoreCase).ToList();
+        if (folders.Count <= 1)
+        {
+            OpenFolder(folders.FirstOrDefault().Folder);
+            return;
+        }
+        var menu = MenuAt(FolderButton);
+        foreach (var (source, folder) in folders)
+            Add(menu, $"{Sources.DisplayName(source)}　{CollectView.Shorten(folder!)}", () => OpenFolder(folder));
+        menu.IsOpen = true;
+    }
+
+    private void OpenFolder(string? folder)
+    {
+        if (folder is null || !Directory.Exists(folder))
+        {
+            status(folder is null ? "保存先がまだ決まっていません。サイトの画面の「…」から選べます。" : $"保存先のフォルダーが見つかりません：{folder}");
+            return;
+        }
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+    }
+
+    // ───────────── 1 件ずつの操作 ─────────────
+
+    /// <summary>絵を押した: 届いたものは開く。取れなかったものは、もう一度（サイトから取れないものは、理由を見せる）。</summary>
+    private void Press(ArrivalItem item)
+    {
+        switch (item.State)
+        {
+            case DownloadState.Completed:
+                OpenItem(item);
+                break;
+            case DownloadState.Failed or DownloadState.Canceled:
+                downloads.Retry(item.Job!);
+                break;
+            case DownloadState.Unavailable:
+                ShowProblems(true);
+                break;
+        }
+    }
+
+    private void OpenItem(ArrivalItem item)
+    {
+        if (item.Path is not { Length: > 0 } path)
+            return;
+        var (day, items) = Wall.DayOf(item);
+        var paths = items.Where(i => i.IsDone && i.Path is { Length: > 0 }).Select(i => i.Path!).ToList();
+        var at = paths.IndexOf(path);
+        if (paths.Count > ListedAtOnce)
+            paths = paths.GetRange(Math.Clamp(at - ListedAtOnce / 2, 0, paths.Count - ListedAtOnce), ListedAtOnce);
+        OpenArrivals?.Invoke(path, paths, day is null ? "届いたもの" : day.Title is "今夜" or "今日" or "昨日" ? $"{day.Title}届いたもの" : $"{day.Title}に届いたもの");
+    }
+
+    private void Open(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var page) || page.Scheme is not ("https" or "http"))
+            return;
+        if (OpenPage is not null)
+            OpenPage(url!);
+        else
+            Process.Start(new ProcessStartInfo(page.ToString()) { UseShellExecute = true });
+    }
+
+    private void Reveal(ArrivalItem item)
+    {
+        if (item.Path is { } path && (File.Exists(path) || Directory.Exists(path)))
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+        else
+            status("保存した場所に、このファイルはありません（保存したあとに、移したか消したもの）。");
+    }
+
+    /// <summary>絵の右クリック。</summary>
+    internal void ShowItemMenu(ArrivalItem item, FrameworkElement target)
+    {
+        var menu = MenuAt(target);
+        menu.Placement = PlacementMode.MousePoint;
+        FillItemMenu(menu, item);
+        menu.IsOpen = true;
+    }
+
+    internal void FillItemMenu(ContextMenu menu, ArrivalItem item)
+    {
+        var job = item.Job;
+        if (item.IsDone)
+        {
+            Add(menu, "開く", () => OpenItem(item));
+            Add(menu, "エクスプローラーで表示", () => Reveal(item));
+        }
+        else if (job is not null && ArrivalTile.CanDrop(item))
+            Add(menu, "取りやめる", () => downloads.Withdraw(job));
+        else if (job is not null)
+            Add(menu, "もう一度保存する", () => downloads.Retry(job));
+        if (item.Url.Length > 0)
+            Add(menu, "作品のページを開く", () => Open(item.Url));
+        if (item.IsDone && item.LogId is { } id)
+        {
+            menu.Items.Add(new Separator());
+            Add(menu, "この記録を消す（ファイルは残ります）", () =>
+            {
+                downloads.ForgetArrival(id);
+                book.Remove(id);
+                shownKey = "";
+                _ = RefreshAsync();
+            });
+        }
+        else if (job is { IsActive: false } && !item.IsDone)
+        {
+            menu.Items.Add(new Separator());
+            Add(menu, "この一覧から消す", () => downloads.Forget(job));
+        }
+    }
+
+    private ContextMenu MenuAt(FrameworkElement target) => new() { PlacementTarget = target, Placement = PlacementMode.Bottom, Style = (Style)FindResource("DarkContextMenu") };
+
+    private static void Add(ContextMenu menu, string text, Action act, bool isChecked = false)
+    {
+        var item = new MenuItem { Header = text.Replace("_", "__"), IsChecked = isChecked };
+        item.Click += (_, _) => act();
+        menu.Items.Add(item);
     }
 }

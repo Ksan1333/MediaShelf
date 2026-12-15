@@ -145,10 +145,15 @@ public static class SettingKeys
     public const string HideSeen = "hide_seen";
     /// <summary>作品を隠せないサイトの一覧で、もう見た作品を薄くするか。"false" 以外（既定）は薄くする。</summary>
     public const string DimSeen = "dim_seen";
+    /// <summary>ダウンロードの画面の絵の大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>
+    public const string ArrivalSize = "arrival_size";
 }
 
 /// <summary>完了したダウンロードの履歴 1 件。</summary>
 public sealed record DownloadLogEntry(long Id, string Source, string? ExternalId, string? Title, string? Url, string? Path, DateTimeOffset CompletedAt);
+
+/// <summary>届いたもの 1 件（履歴と、分かっていれば動画の長さ・ページ数）。ダウンロードの画面に日ごとに並べる（2026-12-16）。</summary>
+public sealed record Arrival(DownloadLogEntry Log, int? DurationSeconds, int? Pages);
 
 /// <summary>取得できなかった作品 1 件（権利者のブロックなど。完了扱いにして別に管理する）。</summary>
 public sealed record UnavailableEntry(string Source, string ExternalId, string? Title, string? Url, string? Folder, string Error, DateTimeOffset FailedAt);

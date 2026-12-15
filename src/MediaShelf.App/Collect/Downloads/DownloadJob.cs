@@ -21,7 +21,10 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
     public string Source { get; } = source;
     public string Id { get; } = id;
     public string Url { get; } = url;
-    public DateTimeOffset AddedAt { get; } = DateTimeOffset.Now;
+    /// <summary>保存を頼んだ時刻。「もう一度」で作り直しても、前の時刻のまま（ダウンロードの画面で、並びの位置が動かない）。</summary>
+    public DateTimeOffset AddedAt { get; init; } = DateTimeOffset.Now;
+    /// <summary>始めた時刻（やり直したら新しい時刻。残り時間の見込みに使う）。</summary>
+    public DateTimeOffset? StartedAt { get; internal set; }
     internal CancellationTokenSource Cancellation { get; private set; } = new();
     internal Action? CancelDownload { get; set; }
     /// <summary>一時停止のために止めている最中（止まったら待機中に戻す）。</summary>
@@ -84,14 +87,10 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
             if (thumbnail is null && ThumbnailLoader is { } load) { ThumbnailLoader = null; thumbnail = load(); }
             return thumbnail;
         }
-        set { if (Set(ref thumbnail, value)) Notify(nameof(HasThumbnail)); }
+        set => Set(ref thumbnail, value);
     }
-    public bool HasThumbnail => Thumbnail != null;
     /// <summary>サムネイルを後から読み込む処理（キャッシュ済みのもの）。</summary>
     internal Func<System.Windows.Media.ImageSource?>? ThumbnailLoader { get; set; }
-
-    /// <summary>提供元ラベルの色。</summary>
-    public string SiteColor => ColorOf(Source);
 
     /// <summary>提供元ごとの色（作品集めの表示でも使う）。</summary>
     public static string ColorOf(string source) => source switch
@@ -130,15 +129,16 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
         set
         {
             if (!Set(ref state, value)) return;
+            if (value == DownloadState.Preparing) StartedAt = DateTimeOffset.Now;
             // 2026-11-20 フリーズ対策の見張り: ダウンロードの段階が変わったら印を付ける（完了のあとはファイルの移動・collect.db への書き込みが続く）
             MediaShelf.App.Services.UiActivity.Mark(StageMarks[(int)value]);
-            Notify(nameof(StateText), nameof(IsActive), nameof(CanRetry), nameof(IsIndeterminate), nameof(ShowProgress), nameof(IsUnavailable), nameof(StateColor));
+            Notify(nameof(StateText), nameof(IsActive), nameof(CanRetry));
         }
     }
 
     static readonly string[] StageMarks = [.. Enum.GetValues<DownloadState>().Select(s => "Download." + s)];
     /// <summary>0〜100。不明なら -1。</summary>
-    public double Progress { get => progress; set { if (Set(ref progress, value)) Notify(nameof(IsIndeterminate), nameof(StateText)); } }
+    public double Progress { get => progress; set { if (Set(ref progress, value)) Notify(nameof(StateText)); } }
     public string? Detail { get => detail; set { if (Set(ref detail, value)) Notify(nameof(StateText)); } }
     public string? Path { get => path; set => Set(ref path, value); }
     /// <summary>
@@ -157,61 +157,16 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
 
     public bool IsActive => State is DownloadState.Waiting or DownloadState.Preparing or DownloadState.Downloading;
     public bool CanRetry => State is DownloadState.Failed or DownloadState.Canceled or DownloadState.Unavailable;
-    /// <summary>「失敗」ラベルを付ける（取得できないと分かったもの）。</summary>
-    public bool IsUnavailable => State == DownloadState.Unavailable;
-    public bool ShowProgress => State is DownloadState.Preparing or DownloadState.Downloading;
-    public bool IsIndeterminate => State == DownloadState.Preparing || Progress < 0;
 
-    /// <summary>一覧の状態ラベル（完了・失敗など）。</summary>
-    public string StateLabel => State switch
+    /// <summary>取れなかった時刻と理由（ダウンロードの画面の「取れなかったもの」の一覧）。</summary>
+    public string ProblemText => $"{(CompletedAt ?? AddedAt).ToLocalTime():M月d日 H:mm}　" + State switch
     {
-        DownloadState.Waiting => SitePaused ? "一時停止" : "待機中",
-        DownloadState.Preparing => "準備中",
-        DownloadState.Downloading => "ダウンロード中",
-        DownloadState.Completed => "✓ 完了",
-        DownloadState.Failed => "! エラー",
-        DownloadState.Unavailable => "✕ 失敗",
-        DownloadState.Canceled => "キャンセル",
-        _ => "",
+        DownloadState.Unavailable => "サイトから取れません：" + Error,
+        DownloadState.Canceled => "取りやめました",
+        _ => Error,
     };
 
-    /// <summary>一覧の状態ラベル（暗い背景の上に枠と文字だけで描く）の色。</summary>
-    public string StateColor => StateColors.TextFor(State);
-
-    /// <summary>一覧の行に出す詳しい説明（ラベルと同じ言葉は繰り返さない）。</summary>
-    public string DetailText => State switch
-    {
-        DownloadState.Waiting => "",
-        DownloadState.Completed => (CompletedAt is { } t ? $"{t.ToLocalTime():yyyy/MM/dd HH:mm}" : "")
-            + (Detail is null ? "" : $"　{Detail}") + (Path is null ? "" : $"　{System.IO.Path.GetFileName(Path)}"),
-        DownloadState.Failed => Error ?? "",
-        DownloadState.Canceled => "",
-        _ => StateText,
-    };
-
-    /// <summary>一覧の行の右上に出す短い情報（完了・失敗の日時、ダウンロード中の進み具合）。</summary>
-    public string MetaText => State switch
-    {
-        DownloadState.Completed or DownloadState.Unavailable => CompletedAt is { } t ? $"{t.ToLocalTime():MM/dd HH:mm}" : "",
-        DownloadState.Downloading => total > 0 ? $"{Progress:0}%　{Size(received)} / {Size(total)}"
-            : Progress >= 0 ? $"{Progress:0}%" : received > 0 ? Size(received) : "",
-        _ => "",
-    };
-
-    /// <summary>一覧の行の下に出す説明（エラーの内容・保存したファイル名・いまの作業）。長ければ2行まで折り返す。</summary>
-    public string NoteText => State switch
-    {
-        DownloadState.Waiting => SitePaused ? "一時停止中（ダウンロード画面のカードで再開できます）" : RetryAt is { } r ? RetryText(r) : "",
-        DownloadState.Preparing => Detail ?? "準備中…",
-        DownloadState.Downloading => Detail ?? "",
-        DownloadState.Completed => string.Join("　", new[] { Detail, Path is null ? null : System.IO.Path.GetFileName(Path) }.Where(s => !string.IsNullOrEmpty(s))),
-        DownloadState.Failed or DownloadState.Unavailable => Error ?? "",
-        _ => "",
-    };
-
-    /// <summary>エラー・失敗（説明を状態の色で目立たせる）。</summary>
-    public bool IsProblem => State is DownloadState.Failed or DownloadState.Unavailable;
-
+    /// <summary>今の様子（ダウンロードの画面の絵に乗せたときの説明）。</summary>
     public string StateText => State switch
     {
         DownloadState.Waiting => SitePaused ? "一時停止中" : RetryAt is { } r ? RetryText(r) : "待機中",
@@ -249,44 +204,12 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
 
     void Notify(params string[] names)
     {
-        foreach (var n in names)
-        {
-            PropertyChanged?.Invoke(this, new(n));
-            // 状態の文言が変わればラベルと説明も変わる
-            if (n == nameof(StateText))
-                foreach (var dep in new[] { nameof(StateLabel), nameof(DetailText), nameof(MetaText), nameof(NoteText), nameof(IsProblem) })
-                    PropertyChanged?.Invoke(this, new(dep));
-        }
+        foreach (var n in names) PropertyChanged?.Invoke(this, new(n));
     }
 }
 
-/// <summary>状態の色（ダウンロード一覧と YouTube の動画一覧で共通）。</summary>
+/// <summary>YouTube の動画一覧の、状態の札の地の色（上に白い文字を載せる。どれも白とのコントラスト 4.5:1 以上）。</summary>
 public static class StateColors
 {
-    /// <summary>札の地の色（上に白い文字を載せる。YouTube の動画一覧）。どれも白とのコントラスト 4.5:1 以上。</summary>
     public const string Done = "#2E7D32", Failed = "#D32F2F", Error = "#C24A00", Active = "#0A6ED8", Neutral = "#6B7280";
-
-    public static string For(DownloadState state) => state switch
-    {
-        DownloadState.Completed => Done,
-        DownloadState.Unavailable => Failed,
-        DownloadState.Failed => Error,
-        DownloadState.Preparing or DownloadState.Downloading => Active,
-        _ => Neutral,
-    };
-
-    /// <summary>
-    /// 暗い地（ダウンロード一覧の行 #343438・欄 #2A2A2D）の上に文字や枠として描くときの色。どれもコントラスト 4.5:1 以上。
-    /// 2026-12-15: 前の明るい背景（生成り）用の濃い色が残っていて、暗い行の上で読みにくかった（1.6〜2.0:1）。
-    /// </summary>
-    public const string DoneText = "#30D158", FailedText = "#FF8A80", ErrorText = "#FFB340", ActiveText = "#64B5FF", NeutralText = "#AEAEB2";
-
-    public static string TextFor(DownloadState state) => state switch
-    {
-        DownloadState.Completed => DoneText,
-        DownloadState.Unavailable => FailedText,
-        DownloadState.Failed => ErrorText,
-        DownloadState.Preparing or DownloadState.Downloading => ActiveText,
-        _ => NeutralText,
-    };
 }

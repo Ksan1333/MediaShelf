@@ -148,10 +148,10 @@ public sealed class CollectBrowserStartTests : IDisposable
         {
             var box = Assert.IsType<TextBox>(collect.AddressHost.Content);
             var second = new ContentControl();
-            collect.View.PlaceAddress(second);
+            collect.View.PlaceParts(second, null, null);
             Assert.Null(collect.AddressHost.Content);
             Assert.Same(box, second.Content);
-            collect.View.PlaceAddress(null);
+            collect.View.PlaceParts(null, null, null);
             Assert.Null(second.Content);
         }
         finally
@@ -188,32 +188,6 @@ public sealed class CollectBrowserStartTests : IDisposable
             shell.ShowNavPage(ShellViewModel.SitesLabel);
             shell.SiteBrowser = null;
             Assert.Equal((false, true), (shell.ShowSiteAddress, shell.ShowPlainCrumb));
-        }
-        finally
-        {
-            await collect.CloseAsync();
-        }
-    });
-
-    /// <summary>ダウンロードの画面は、最大化しても横に伸びきらない（2026-12-15。1120 まで・中央）。ふつうの幅では、前と同じくいっぱいに使う。</summary>
-    [Fact]
-    public void Downloads_StayReadableWhenMaximized() => UiThread.Run(async () =>
-    {
-        var collect = CollectWindow.Open(_temp, shown: false);
-        try
-        {
-            collect.View.Show("ダウンロード");
-            var page = collect.Created["ダウンロード"];
-            ((Panel)page.Parent).Children.Remove(page);
-            var window = new Grid { Children = { page } };
-            var body = (FrameworkElement)page.FindName("Body");
-
-            UiThread.Layout(window, 2290, 1200);
-            Assert.Equal(1120, body.ActualWidth);
-            Assert.Equal((2290 - 1120) / 2, body.TranslatePoint(new Point(), page).X, 0.6);
-
-            UiThread.Layout(window, 994, 700);
-            Assert.Equal(994 - 2 * 16, body.ActualWidth); // 左右の余白 16 のほかは、いっぱいに
         }
         finally
         {

@@ -677,6 +677,30 @@ public sealed partial class Store
         return list;
     }
 
+    /// <summary>届いたもの全部（古い順）。動画の長さ・ページ数は、サイトの一覧か保存したファイルから分かったものだけ（<see cref="SetItemLength"/>）。</summary>
+    public List<Arrival> GetArrivals()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, """
+            SELECT d.id, d.source, d.external_id, d.title, d.url, d.path, d.completed_at, i.duration_sec, i.pages
+            FROM download_log d LEFT JOIN item i ON i.source=d.source AND i.external_id=d.external_id ORDER BY d.id
+            """);
+        using var r = cmd.ExecuteReader();
+        var list = new List<Arrival>();
+        while (r.Read())
+            list.Add(new(new(r.GetInt64(0), r.GetString(1), Str(r, 2), Str(r, 3), Str(r, 4), Str(r, 5), Dto(r, 6)!.Value),
+                r.IsDBNull(7) ? null : r.GetInt32(7), r.IsDBNull(8) ? null : r.GetInt32(8)));
+        return list;
+    }
+
+    /// <summary>保存したファイルから分かった、動画の長さ・ページ数を覚える（サイトの一覧で分かっていれば、そのまま）。</summary>
+    public void SetItemLength(string source, string id, int? durationSeconds, int? pages)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE item SET duration_sec=COALESCE(duration_sec, $d), pages=COALESCE(pages, $p) WHERE source=$s AND external_id=$id",
+            ("$s", source), ("$id", id), ("$d", durationSeconds), ("$p", pages));
+    }
+
     /// <summary>履歴から消す（ファイルと保存済みの記録はそのまま）。</summary>
     public void DeleteDownloadLog(IEnumerable<long> ids)
     {
@@ -684,6 +708,13 @@ public sealed partial class Store
         using var tx = c.BeginTransaction();
         foreach (var id in ids) Exec(c, "DELETE FROM download_log WHERE id=$id", ("$id", id));
         tx.Commit();
+    }
+
+    /// <summary>履歴を全部消す（ファイルと保存済みの記録はそのまま）。</summary>
+    public void ClearDownloadLog()
+    {
+        using var c = Open();
+        Exec(c, "DELETE FROM download_log");
     }
 
     // ───────────── 取得できなかった作品（完了扱い。保存記録や archive には入れない） ─────────────

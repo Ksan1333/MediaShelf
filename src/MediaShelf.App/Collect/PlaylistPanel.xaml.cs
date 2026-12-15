@@ -204,7 +204,7 @@ public partial class PlaylistPanel : UserControl
         var notes = new List<string>();
         if (saved.Count > 0) notes.Add($"保存済み {saved.Count}本");
         if (queuedAlready > 0) notes.Add($"予約済み {queuedAlready}本");
-        if (unavailable > 0) notes.Add($"取得できなかった動画 {unavailable}本（左の「ダウンロード」の「失敗」から再試行できます）");
+        if (unavailable > 0) notes.Add($"取得できなかった動画 {unavailable}本（左の「ダウンロード」の「取れなかったもの」から、もう一度保存できます）");
         var skipped = notes.Count > 0 ? $"（{string.Join("、", notes)}は飛ばしました）" : "";
         status(queued > 0 ? $"動画 {queued}本の保存{(audio ? "（音声だけ）" : "")}を予約しました{skipped}。進み具合は左の「ダウンロード」で確認できます。"
             : $"保存を予約した動画はありません{skipped}。");

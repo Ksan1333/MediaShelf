@@ -1737,6 +1737,8 @@
                     <TextBox Style="{StaticResource BarSearch}" Visibility="{Binding ShowPlaceholderSearch, Converter={StaticResource BoolToVisibility}}" Tag="検索" IsEnabled="False" ToolTip="この画面では使えません" />
                     <!-- サイトの URL の欄（2026-12-16。中身は CollectView.PlaceAddress が入れる。前はサイトの画面の中に 1 段取っていた） -->
                     <ContentControl x:Name="SiteAddressHost" Focusable="False" Visibility="{Binding ShowSiteAddress, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- ダウンロードの画面の検索欄（2026-12-16。中身は DownloadsPage.PlaceParts が入れる） -->
+                    <ContentControl x:Name="ArrivalSearchHost" Focusable="False" Visibility="{Binding ShowArrivalParts, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
             </DockPanel>
         </Border>
@@ -2416,6 +2418,8 @@
                             <Path Data="M0.5,0.5 H15.5 V12.5 H0.5 Z M10,0.5 V12.5" StrokeThickness="1.1" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                         </Button>
                     </StackPanel>
+                    <!-- ダウンロードの画面の 絞り込み・絵の大きさ・保存先を開く（2026-12-16。中身は DownloadsPage.PlaceParts が入れる） -->
+                    <ContentControl x:Name="ArrivalToolsHost" Focusable="False" Visibility="{Binding ShowArrivalParts, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 2026-11-11 ユーザー希望「メディアごとに再走査できるようにボタンをつけてほしい」: メディアの対象フォルダーのある登録フォルダーを走査し直す -->
                     <!-- 2026-11-27 ユーザー希望「再走査ボタンが消えたりあったりする画面があって並びの位置が変わるの嫌だから、なんとかしてほしい」:
                          再走査はいつも同じ場所に出し、一覧で使えないときは淡色。走査している間は同じ場所が「中止」になる（幅は再走査の分を取っておく） -->

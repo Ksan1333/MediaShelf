@@ -23,6 +23,10 @@ public sealed class ThumbnailCache(string folder)
 
     public string PathFor(string source, string id) => Path.Combine(folder, $"{source}-{id}.img");
 
+    /// <summary>控えのある絵のファイルの名前（何千件もあるかどうかを 1 つずつ聞かずに済むように）。裏で呼ぶ。</summary>
+    public HashSet<string> Names() =>
+        Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, "*.img").Select(f => Path.GetFileName(f))] : [];
+
     /// <summary>キャッシュ済みなら読み込んだ画像を返す。</summary>
     public ImageSource? TryLoad(string source, string id) =>
         id.Length == 0 ? null : Load(PathFor(source, id));

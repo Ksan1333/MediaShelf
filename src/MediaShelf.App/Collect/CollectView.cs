@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.Diagnostics;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Collecting;
 using Microsoft.Web.WebView2.Core;
@@ -190,7 +191,8 @@ public sealed partial class CollectView : UserControl
             root.Children.Add(new TextBlock { Text = "集めるのデータを開けません：" + ex.Message, Foreground = Brushes.White, Margin = new Thickness(32) });
             return;
         }
-        downloads = new DownloadService(store, Dispatcher, new ThumbnailCache(Path.Combine(folder, "thumbs")), folder);
+        var thumbs = new ThumbnailCache(Path.Combine(folder, "thumbs"));
+        downloads = new DownloadService(store, Dispatcher, thumbs, folder);
         downloads.Notice += text => Dispatcher.BeginInvoke(() => SetStatus(text));
         downloads.AutoPaused += (source, message) => Dispatcher.BeginInvoke(() => SetStatus($"{Sources.DisplayName(source)}：{message}"));
         downloads.AutoResumed += source => Dispatcher.BeginInvoke(() => SetStatus($"{Sources.DisplayName(source)} の保存を自動で再開しました。"));
@@ -244,7 +246,18 @@ public sealed partial class CollectView : UserControl
             page.AddressWanted += () => { if (current == UrlPageName) FocusAddress(); };
             return page;
         }));
-        pages.Add((DownloadsPageName, () => new DownloadsPage(store, downloads, SetStatus) { OpenSaved = path => _ = shell.OpenFileAsync(path) }));
+        pages.Add((DownloadsPageName, () =>
+        {
+            var page = new DownloadsPage(shell, store, downloads, thumbs, SetStatus)
+            {
+                OpenArrivals = (path, paths, label) => _ = Holder.OpenArrivalsAsync(path, paths, label),
+                OpenPage = url => OpenFrom(url, DownloadsPageName, DownloadsPageName),
+                OpenSites = () => Holder.ShowNavPage(ShellViewModel.SitesLabel),
+                SiteOrder = () => route?.Order ?? [],
+            };
+            page.PlaceParts(arrivalHosts.Search, arrivalHosts.Tools);
+            return page;
+        }));
 
         // 上: サイトの帯。下: 画面
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -288,8 +301,8 @@ public sealed partial class CollectView : UserControl
         });
     }
 
-    /// <summary>画面の名前（サイト・YouTube・URL から保存）と、ダウンロードの一覧のタブ。</summary>
-    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), YouTubePageName, UrlPageName, .. DownloadTabNames.Keys];
+    /// <summary>画面の名前（サイト・YouTube・URL から保存）と、ダウンロードの画面の見本の様子（<see cref="DemoArrivals"/>）。</summary>
+    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), YouTubePageName, UrlPageName, .. DemoArrivals.Scenes];
 
     /// <summary>設定の画面で保存先を変えたとき、サイトの画面の保存先の表示を読み直す。</summary>
     public void RefreshFolders()
@@ -322,37 +335,22 @@ public sealed partial class CollectView : UserControl
         return panel;
     }
 
-    static IReadOnlyDictionary<string, DownloadsPage.ListTab> DownloadTabNames => new Dictionary<string, DownloadsPage.ListTab>
-    {
-        ["ダウンロード中"] = DownloadsPage.ListTab.Active,
-        ["完了"] = DownloadsPage.ListTab.Done,
-        ["失敗"] = DownloadsPage.ListTab.Unavailable,
-        ["エラー"] = DownloadsPage.ListTab.Error,
-    };
+    /// <summary>画面を選ぶ（見本の画面・テスト用）。</summary>
+    public void SelectTab(string name) => Select(name);
 
-    /// <summary>画面を選ぶ（見本の画面・テスト用）。ダウンロードの一覧のタブの名前なら、ダウンロードの一覧のそのタブ。</summary>
-    public void SelectTab(string name)
+    /// <summary>見本の画面: ダウンロードの画面に、架空の届いたもの・保存中のものを並べる。保存は始めない。</summary>
+    internal async Task ShowDemoArrivalsAsync(string? scene)
     {
-        if (DownloadTabNames.TryGetValue(name, out var tab))
+        if (downloads is null || store is null)
+            return;
+        shell.BlurEnabled = DemoArrivals.IsBlurred(scene);
+        DemoArrivals.Fill(store, downloads, CollectFolder(dataFolder), scene);
+        Select(DownloadsPageName);
+        if (Downloads is { } page)
         {
-            Select(DownloadsPageName);
-            (PageOf(DownloadsPageName) as DownloadsPage)?.ShowTab(tab);
+            await page.LoadAsync();
+            await DemoArrivals.PoseAsync(page, downloads, scene);
         }
-        else
-            Select(name);
-    }
-
-    /// <summary>見本の画面: ダウンロードの一覧に、架空のエラー（途中で止まった・キャンセル）の作品を足す。保存は始めない。</summary>
-    internal void AddDemoErrors()
-    {
-        if (downloads is null) return;
-        foreach (var (source, id, title, state, error) in new[]
-        {
-            (Sources.Pixiv, "9101", "架空の作品 雨の駅", DownloadState.Failed, "接続が切れました（タイムアウト）"),
-            (Sources.Hitomi, "9202", "架空の作品 灯台の夜", DownloadState.Failed, "サーバーが応答しませんでした（503）"),
-            (Sources.YouTube, "xyz", "架空の動画 山道を歩く", DownloadState.Canceled, (string?)null),
-        })
-            downloads.Jobs.Add(new DownloadJob(source, id, "https://example.invalid/" + id, title) { State = state, Error = error });
     }
 
     const string UrlPageName = "URL から保存";

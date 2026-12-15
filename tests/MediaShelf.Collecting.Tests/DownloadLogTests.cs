@@ -20,6 +20,33 @@ public class DownloadLogTests
         Assert.Empty(db.Store.GetDownloadLog());
         Assert.True(db.Store.GetItem(Sources.Hitomi, "1")!.Saved);
     }
+
+    [Fact]
+    public void 届いたものは古い順に全部返し_長さは分かっているものだけ付く()
+    {
+        using var db = new TestDb();
+        foreach (var (source, id) in new[] { (Sources.Hitomi, "1"), (Sources.Rule34Video, "2"), (Sources.Pawchive, "3") })
+        {
+            db.Store.RecordSaved(source, id, null, "作品" + id, $@"C:\{id}.zip");
+            db.Store.AddDownloadLog(source, id, "作品" + id, null, $@"C:\{id}.zip");
+            db.Clock.Now = db.Clock.Now.AddMinutes(1);
+        }
+        db.Store.AddDownloadLog(Sources.Rule34Video, null, "番号なし", null, @"C:\b.mp4");
+
+        db.Store.SetItemLength(Sources.Hitomi, "1", null, 28);
+        db.Store.SetItemLength(Sources.Rule34Video, "2", 221, null);
+        db.Store.SetItemLength(Sources.Rule34Video, "2", 999, null); // 分かっているものは変えない
+        db.Store.SetItemLength(Sources.Rule34Video, "ない", 5, null); // 記録のない作品は足さない
+
+        var all = db.Store.GetArrivals();
+        Assert.Equal(["作品1", "作品2", "作品3", "番号なし"], all.Select(a => a.Log.Title));
+        Assert.Equal([(null, 28), (221, null), (null, null), (null, null)], all.Select(a => (a.DurationSeconds, a.Pages)));
+        Assert.Null(db.Store.GetItem(Sources.Rule34Video, "ない"));
+
+        db.Store.ClearDownloadLog();
+        Assert.Empty(db.Store.GetArrivals());
+        Assert.True(db.Store.GetItem(Sources.Rule34Video, "2")!.Saved);
+    }
 }
 
 public class UnavailableTests

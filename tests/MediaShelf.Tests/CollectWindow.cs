@@ -100,7 +100,7 @@ internal sealed class CollectWindow
         root.Children.Add(host);
         var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = width, Height = 700, WindowStyle = Invisible }) { RootVisual = root };
         var collect = new CollectWindow { View = view, Shell = shell, Store = store, Host = host, Window = window };
-        view.PlaceAddress(collect.AddressHost);
+        view.PlaceParts(collect.AddressHost, null, null);
         view.PageCreated += (_, made) =>
         {
             if (made is not (SitePage or UrlPage))

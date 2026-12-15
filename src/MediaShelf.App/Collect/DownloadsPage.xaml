@@ -1,296 +1,184 @@
 <UserControl x:Class="MediaShelf.App.Collect.DownloadsPage"
+             x:ClassModifier="internal"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:ui="clr-namespace:MediaShelf.App.Collect.Ui">
+             xmlns:collect="clr-namespace:MediaShelf.App.Collect"
+             xmlns:downloads="clr-namespace:MediaShelf.App.Collect.Downloads"
+             xmlns:views="clr-namespace:MediaShelf.App.Views">
+    <!--
+        ダウンロードの画面（2026-12-16 作り直し。ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」）。
+        前は Chrome のタブのような ダウンロード中・完了・失敗・エラー の 4 つの一覧だった。今は届いた日ごとの絵の壁 1 つで、待っているものは色のない絵、届くにつれて下から色がつく。
+        進み具合の帯は、進んでいるもの・取れなかったものがあるときだけ出す。取れなかったものの理由は、絞り込みの「取れなかったもの」で一覧にする。
+    -->
     <UserControl.Resources>
-        <BooleanToVisibilityConverter x:Key="Bool"/>
-        <!-- Chrome のタブのような見た目（上の角だけ丸く、選んだタブは下の欄と同じ色でつながる） -->
-        <Style x:Key="ChromeTab" TargetType="RadioButton">
-            <Setter Property="GroupName" Value="DownloadTabs"/>
-            <Setter Property="Foreground" Value="#FFAEAEB2"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Bd" CornerRadius="8,8,0,0" Padding="16,8,16,8" MinWidth="128" Margin="0,0,2,0" Background="Transparent">
-                            <ContentPresenter VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF141416"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="#FF2A2A2D"/>
-                                <Setter Property="Foreground" Value="White"/>
-                                <Setter Property="FontWeight" Value="SemiBold"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="Bool"/>
+        </ResourceDictionary>
     </UserControl.Resources>
-    <!-- 2026-11-13: 前は左右 8 で、窓の右端近くまでくっつき、左もほかの画面とずれていた。サイトの画面と同じ 16 にする -->
-    <!-- 2026-12-15: 広い窓では幅を決めて中央に置く（前は窓の端まで伸びて、題名と右のボタンが 1,500px 離れていた） -->
-    <DockPanel x:Name="Body" Margin="16,0,16,8" MaxWidth="1120">
-        <!-- 一覧の切り替え（ダウンロード中・完了・失敗・エラー。2026-11-11 ユーザー希望「Chrome タブの感じで」） -->
-        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
-            <RadioButton x:Name="ActiveTab" Style="{StaticResource ChromeTab}" IsChecked="True" Checked="OnTabChecked" Tag="Active"/>
-            <RadioButton x:Name="DoneTab" Style="{StaticResource ChromeTab}" Checked="OnTabChecked" Tag="Done"/>
-            <RadioButton x:Name="UnavailableTab" Style="{StaticResource ChromeTab}" Checked="OnTabChecked" Tag="Unavailable"
-                         ToolTip="権利者のブロック・地域制限・削除などで取得できなかった作品"/>
-            <RadioButton x:Name="ErrorTab" Style="{StaticResource ChromeTab}" Checked="OnTabChecked" Tag="Error"
-                         ToolTip="途中で止まった・キャンセルした作品（もう一度試せる）"/>
-        </StackPanel>
-        <Border Background="#FF2A2A2D" CornerRadius="0,8,0,0" Padding="12,12,12,0">
-            <Border.Resources>
-                <!-- 欄の地と行のカードが同じ色にならないよう、この中の行は 1 段明るくする -->
-                <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#FF343438"/>
-            </Border.Resources>
-        <DockPanel>
-        <!-- 1行目：表示するサイトの切り替え（プルダウン）と要約、右に操作ボタン -->
-        <DockPanel x:Name="Summary" DockPanel.Dock="Top" Margin="0,0,0,6">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                <ui:Button x:Name="ClearUnavailableButton" Content="失敗の記録を消去" Appearance="Transparent" Icon="{ui:SymbolIcon Delete24}"
-                           Click="OnClearUnavailable" Margin="0,0,4,0" Visibility="Collapsed"
-                           ToolTip="消した動画は未保存に戻り、「すべて保存」の対象になります"/>
-                <ui:Button x:Name="RetryErrorsButton" Content="すべて再試行" Icon="{ui:SymbolIcon ArrowRepeatAll24}"
-                           Click="OnRetryErrors" Margin="0,0,10,0" Visibility="Collapsed"
-                           ToolTip="表示中のサイトのエラーの作品を、まとめてもう一度ダウンロードする"/>
-                <ui:Button Click="OnPause" Margin="0,0,10,0" ToolTip="表示中のサイトのダウンロードをまとめて止める／再開する">
+    <Grid x:Name="Body" Margin="16,0,16,0" TextElement.Foreground="{StaticResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition/>
+        </Grid.RowDefinitions>
+
+        <!-- 窓の最上段の検索欄と、パンくずの右のアイコンへ移す部品（PlaceParts） -->
+        <Grid x:Name="Parts" Visibility="Collapsed">
+            <TextBox x:Name="SearchBox" Style="{DynamicResource BarSearch}" Tag="届いたものを検索（Ctrl+F）" ToolTip="題名・サイトの名前・作品の番号で探します"
+                     AutomationProperties.Name="届いたものを検索" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"/>
+            <StackPanel x:Name="Tools" Orientation="Horizontal">
+                <Button x:Name="FilterButton" Style="{DynamicResource PageTool}" Click="OnToggleFilters" ToolTip="絞り込み（サイト・取れなかったもの）" AutomationProperties.Name="絞り込み">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;"/>
+                </Button>
+                <Button x:Name="SizeButton" Style="{DynamicResource PageTool}" Click="OnSizeMenu" ToolTip="絵の大きさ" AutomationProperties.Name="絵の大きさ">
                     <StackPanel Orientation="Horizontal">
-                        <ui:SymbolIcon Symbol="{Binding PauseIcon}" FontSize="15" Margin="0,0,5,0"/>
-                        <TextBlock Text="{Binding PauseLabel}" VerticalAlignment="Center"/>
+                        <Path Data="M0,0 H6 V8 H0 Z M0,10 H6 V13 H0 Z M8,0 H14 V4 H8 Z M8,6 H14 V13 H8 Z" StrokeThickness="1.1" VerticalAlignment="Center"
+                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
                     </StackPanel>
-                </ui:Button>
-                <ui:Button x:Name="ClearErrorsButton" Appearance="Transparent" Icon="{ui:SymbolIcon Broom24}" Click="OnClear" ToolTip="失敗・キャンセルを消去"
-                           AutomationProperties.Name="失敗・キャンセルを消去"/>
-                <ui:Button x:Name="ClearHistoryButton" Appearance="Transparent" Icon="{ui:SymbolIcon History24}" Click="OnClearHistory" ToolTip="完了履歴を消去"
-                           AutomationProperties.Name="完了履歴を消去"/>
-                <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon FolderOpen24}" Click="OnOpenFolder" ToolTip="保存先を開く"
-                           AutomationProperties.Name="保存先を開く"/>
+                </Button>
+                <Button x:Name="FolderButton" Style="{DynamicResource PageTool}" Click="OnFolder" ToolTip="保存先を開く" AutomationProperties.Name="保存先を開く">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;"/>
+                </Button>
             </StackPanel>
-            <ComboBox x:Name="SitePicker" DockPanel.Dock="Left" Width="230" VerticalAlignment="Center" SelectionChanged="OnSitePicked"
-                      AutomationProperties.Name="表示するサイト" ToolTip="表示するサイトを選ぶ">
-                <ComboBox.ItemTemplate>
-                    <DataTemplate>
-                        <DockPanel>
-                            <!-- 濃い色のサイト（X など）の丸が暗い地に溶けないよう、細い縁を付ける -->
-                            <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="{Binding Color}" Stroke="#66FFFFFF" StrokeThickness="1" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                            <!-- 残りの数は開いた一覧の中だけに出す（閉じた欄では右の「残り N 件」と二重になるため。2026-11-13） -->
-                            <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="13"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding RelativeSource={RelativeSource AncestorType=ComboBoxItem}}" Value="{x:Null}">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                                <Run Text="残り"/> <Run Text="{Binding Remaining, Mode=OneWay}"/>
-                            </TextBlock>
-                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        </DockPanel>
-                    </DataTemplate>
-                </ComboBox.ItemTemplate>
-            </ComboBox>
-            <TextBlock Margin="12,0,8,0" VerticalAlignment="Center" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding CountsText}"
-                       Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                <Run Text="残り "/><Run Text="{Binding Remaining, Mode=OneWay}" FontSize="16" FontWeight="SemiBold"
-                     Foreground="{DynamicResource TextFillColorPrimaryBrush}"/><Run Text=" 件"/>
-            </TextBlock>
+        </Grid>
+
+        <!-- 絞り込みの段（ふだんは出さない）。サイトの札は DownloadsPage.xaml.cs が入れる -->
+        <DockPanel x:Name="FilterRow" Margin="0,0,0,12" Visibility="Collapsed">
+            <Button x:Name="ClearHistoryButton" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="12,0,0,0" VerticalAlignment="Top" Click="OnClearHistory"
+                    Content="届いたものの記録を消す…" ToolTip="この画面に並んでいる記録だけを消します（保存したファイルは残ります）"/>
+            <WrapPanel x:Name="Chips" Margin="0,0,0,-8"/>
         </DockPanel>
 
-        <!-- 「全部保存」で作品を集めている途中のもの（集め終わって保存を確定すると、下の一覧に入る） -->
-        <ItemsControl x:Name="CollectingList" DockPanel.Dock="Top" Margin="0,0,0,8" Focusable="False">
-            <ItemsControl.ItemTemplate>
-                <DataTemplate>
-                    <Border Margin="0,0,0,6" Padding="8,6" CornerRadius="8" BorderThickness="1"
-                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
-                        <DockPanel>
-                            <Border DockPanel.Dock="Left" Width="54" Height="30" CornerRadius="4" Background="{Binding SiteColor}" Margin="0,0,8,0">
-                                <ui:SymbolIcon Symbol="SearchVisual24" FontSize="16" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                            </Border>
-                            <ui:Button DockPanel.Dock="Right" Content="中止" Icon="{ui:SymbolIcon Dismiss16}" Padding="8,3" Margin="8,0,0,0"
-                                       VerticalAlignment="Center" Click="OnCancelCollect" ToolTip="作品を集めるのを中止する"/>
-                            <StackPanel VerticalAlignment="Center">
-                                <DockPanel>
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="13" Margin="8,0,0,0"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                </DockPanel>
-                                <ProgressBar Height="4" Margin="0,5,0,0" IsIndeterminate="True"/>
+        <!-- 進み具合 -->
+        <Border x:Name="Strip" Grid.Row="1" Margin="0,0,0,14" Padding="14,9,12,9" MinHeight="62" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Visibility="Collapsed">
+            <StackPanel VerticalAlignment="Center">
+                <DockPanel x:Name="ProgressRow" LastChildFill="True">
+                    <collect:ProgressRing x:Name="Ring" DockPanel.Dock="Left" Width="42" Height="42" Margin="0,0,14,0"/>
+                    <StackPanel x:Name="StripButtons" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="ProblemButton" Style="{StaticResource GhostButton}" Background="Transparent" Padding="10,8" Margin="12,0,0,0" FontSize="14" Click="OnShowProblems"
+                                Foreground="{StaticResource WarningBrush}" ToolTip="理由を見る">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="ProblemText" VerticalAlignment="Center"/>
                             </StackPanel>
-                        </DockPanel>
-                    </Border>
-                </DataTemplate>
-            </ItemsControl.ItemTemplate>
-        </ItemsControl>
+                        </Button>
+                        <Button x:Name="RetryButton" Style="{StaticResource BarButton}" Height="36" Margin="6,0,0,0" Background="{StaticResource Surface2Brush}" Click="OnRetryAll"
+                                ToolTip="途中で止まったものを、全部もう一度保存します">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="RetryText" Text="もう一度" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="PauseButton" Style="{StaticResource BarButton}" Height="36" Background="{StaticResource Surface2Brush}" Click="OnPause">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="PauseIcon" FontFamily="{StaticResource IconFont}" Text="&#xE769;" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="PauseText" Text="一時停止" Margin="9,0,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="PauseMenuButton" Style="{StaticResource NavButton}" Width="28" Height="36" Margin="2,0,0,0" FontSize="9" Content="&#xE70D;" Click="OnPauseMenu"
+                                ToolTip="サイトごとに止める・再開する" AutomationProperties.Name="サイトごとの一時停止"/>
+                    </StackPanel>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="StripTitle" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="StripDetail" FontSize="13" Margin="0,2,0,0" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </DockPanel>
+                <!-- 「この人の作品をまとめて保存」で、作品を集めている途中のもの（確かめると、下の壁に並ぶ） -->
+                <ItemsControl x:Name="CollectingList" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type downloads:CollectTask}">
+                            <DockPanel Margin="0,4">
+                                <collect:SiteDot DockPanel.Dock="Left" Source="{Binding Source}" Width="24" Height="24" Margin="9,0,23,0"/>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource BarButton}" Height="32" Margin="12,0,0,0" Background="{StaticResource Surface2Brush}" Content="中止" Click="OnCancelCollect"
+                                        ToolTip="作品を集めるのを中止します"/>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="13" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}"/>
+                                <TextBlock Text="{Binding Title}" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </Border>
 
-        <!-- 2行目：いまダウンロード中の作品（最大3件を横に並べる）。なければ状態をひとこと -->
-        <Grid x:Name="ActiveRow" DockPanel.Dock="Top" Margin="0,0,0,8">
-            <TextBlock Text="{Binding IdleText}" FontSize="13" Margin="2,2,0,2" TextTrimming="CharacterEllipsis"
-                       Visibility="{Binding ShowIdleText, Converter={StaticResource Bool}}"
-                       Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-            <ItemsControl ItemsSource="{Binding Active}" Focusable="False">
+        <!-- 絵の壁と、右端の日付の列（日付の列が出ている間は、スクロールバーの代わりになる） -->
+        <Grid x:Name="WallArea" Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <ScrollViewer x:Name="Scroller" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden" Focusable="False">
+                <downloads:ArrivalWall x:Name="Wall"/>
+            </ScrollViewer>
+            <downloads:DayRail x:Name="Rail" Grid.Column="1" Margin="24,0,0,0"/>
+        </Grid>
+
+        <!-- 取れなかったもの（件数が多くても軽いよう、見えている行だけを作る） -->
+        <DockPanel x:Name="ProblemArea" Grid.Row="2" MaxWidth="1120" HorizontalAlignment="Stretch" Visibility="Collapsed">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" MinHeight="32">
+                <Button x:Name="ClearProblemsButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="14,7" Margin="10,0,0,0" FontSize="14" Content="全部消す…" Click="OnClearProblems"
+                        ToolTip="この一覧から消します（もう一度保存したいときは、サイトから選び直します）"/>
+                <Button x:Name="RetryProblemsButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="14,7" FontSize="14" Content="全部もう一度" Click="OnRetryAll"
+                        ToolTip="途中で止まったものを、全部もう一度保存します（サイトから取れないものは除く）"/>
+                <TextBlock FontSize="20" FontWeight="Bold" Foreground="White" Text="取れなかったもの" VerticalAlignment="Center"/>
+            </DockPanel>
+            <ItemsControl x:Name="ProblemList" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                          ScrollViewer.CanContentScroll="True">
+                <ItemsControl.Template>
+                    <ControlTemplate TargetType="ItemsControl">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="False">
+                            <ItemsPresenter/>
+                        </ScrollViewer>
+                    </ControlTemplate>
+                </ItemsControl.Template>
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <UniformGrid Rows="1" Columns="3"/>
+                        <VirtualizingStackPanel/>
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border Margin="0,0,8,0" Padding="8,6" CornerRadius="8" BorderThickness="1"
-                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                    <DataTemplate DataType="{x:Type downloads:DownloadJob}">
+                        <Border Margin="0,0,0,8" Padding="12" CornerRadius="12" Background="{StaticResource SurfaceBrush}" MouseRightButtonUp="OnProblemMenu">
                             <DockPanel>
-                                <Border DockPanel.Dock="Left" Width="54" Height="30" CornerRadius="4" ClipToBounds="True"
-                                        Background="{Binding SiteColor}" Margin="0,0,8,0">
-                                    <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                <Border DockPanel.Dock="Left" Width="96" Height="54" CornerRadius="8" Margin="0,0,14,0" VerticalAlignment="Center" Background="{StaticResource Surface3Brush}">
+                                    <Grid ClipToBounds="True">
+                                        <Border CornerRadius="8" RenderOptions.BitmapScalingMode="HighQuality" Effect="{DynamicResource ProblemBlur}">
+                                            <Border.Background>
+                                                <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                                            </Border.Background>
+                                        </Border>
+                                        <collect:SiteDot Source="{Binding Source}" Width="20" Height="20" Margin="5" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                                    </Grid>
                                 </Border>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                                    <Button Style="{StaticResource GhostButton}" Padding="14,7" FontSize="14" Content="もう一度" Click="OnRetryOne" ToolTip="もう一度保存します"/>
+                                    <Button Style="{StaticResource NavButton}" Width="34" Height="34" Margin="6,0,0,0" FontSize="15" Content="&#xE774;" Click="OnOpenPage"
+                                            ToolTip="作品のページを開く" AutomationProperties.Name="作品のページを開く"/>
+                                    <Button Style="{StaticResource NavButton}" Width="34" Height="34" Margin="2,0,0,0" FontSize="13" Content="&#xE711;" Click="OnForget"
+                                            ToolTip="この一覧から消す" AutomationProperties.Name="この一覧から消す"/>
+                                </StackPanel>
                                 <StackPanel VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Title}" ToolTip="{Binding StateText}" FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                               Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                    <ProgressBar Height="4" Margin="0,5,0,0" Maximum="100" Value="{Binding Progress, Mode=OneWay}"
-                                                 IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"/>
+                                    <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding ProblemText, Mode=OneWay}" ToolTip="{Binding ProblemText, Mode=OneWay}" FontSize="13" Margin="0,4,0,0" LineHeight="18" MaxHeight="36" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                               Foreground="{StaticResource SubtleTextBrush}"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
-        </Grid>
-
-
-
-        <Grid>
-            <StackPanel x:Name="EmptyState" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <!-- 空の状態：輪郭だけの穂に、1粒だけ実っている絵 -->
-                <Viewbox Width="64" Height="64" HorizontalAlignment="Center">
-                    <Canvas Width="100" Height="100">
-                        <Path Data="M50,92 L50,22" Stroke="{DynamicResource TextFillColorTertiaryBrush}" StrokeThickness="3" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                        <Ellipse Canvas.Left="45" Canvas.Top="7" Width="10" Height="18" Stroke="{DynamicResource TextFillColorTertiaryBrush}" StrokeThickness="2"/>
-                        <Ellipse Canvas.Left="37" Canvas.Top="25" Width="10" Height="18" Stroke="{DynamicResource TextFillColorTertiaryBrush}" StrokeThickness="2" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><RotateTransform Angle="-35"/></Ellipse.RenderTransform></Ellipse>
-                        <Ellipse Canvas.Left="53" Canvas.Top="25" Width="10" Height="18" Stroke="{DynamicResource TextFillColorTertiaryBrush}" StrokeThickness="2" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><RotateTransform Angle="35"/></Ellipse.RenderTransform></Ellipse>
-                        <Ellipse Canvas.Left="37" Canvas.Top="41" Width="10" Height="18" Stroke="{DynamicResource TextFillColorTertiaryBrush}" StrokeThickness="2" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><RotateTransform Angle="-35"/></Ellipse.RenderTransform></Ellipse>
-                        <Ellipse Canvas.Left="53" Canvas.Top="41" Width="10" Height="18" Fill="{DynamicResource SystemAccentColorPrimaryBrush}" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><RotateTransform Angle="35"/></Ellipse.RenderTransform></Ellipse>
-                    </Canvas>
-                </Viewbox>
-                <TextBlock x:Name="EmptyTitle" Text="ダウンロードはありません" FontSize="16" Margin="0,10,0,4" HorizontalAlignment="Center"/>
-                <TextBlock x:Name="EmptyHint" Text="サイトの一覧でサムネイルにマウスを乗せ、右上の保存ボタンを押してください。"
-                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center"/>
-            </StackPanel>
-
-            <!-- 件数が多くても軽いよう、画面に見えている行だけを作る -->
-            <ItemsControl x:Name="JobList" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                          VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True">
-                    <ItemsControl.Template>
-                        <ControlTemplate TargetType="ItemsControl">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="False">
-                                <ItemsPresenter/>
-                            </ScrollViewer>
-                        </ControlTemplate>
-                    </ItemsControl.Template>
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <VirtualizingStackPanel/>
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <!-- 保存した作品はダブルクリックで開く（設定で MediaShelf かエクスプローラー） -->
-                            <Border Margin="0,0,0,6" Padding="14,10" CornerRadius="8" BorderThickness="1"
-                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" MouseLeftButtonDown="OnJobRowDown">
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <!-- サムネイル（取得できないときは提供元の色とアイコン） -->
-                                    <!-- 保存した作品はクリックで MediaShelf で開く -->
-                                    <Border Width="120" Height="68" CornerRadius="6" ClipToBounds="True" Margin="0,0,14,0" VerticalAlignment="Center"
-                                            Background="{Binding SiteColor}" MouseLeftButtonUp="OnThumbnailClick" Tag="MediaShelf">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding State}" Value="Completed">
-                                                        <Setter Property="Cursor" Value="Hand"/>
-                                                        <Setter Property="ToolTip" Value="クリックで MediaShelf で開く"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <Grid>
-                                            <ui:SymbolIcon Symbol="Image24" FontSize="26" Foreground="#B3FFFFFF"/>
-                                            <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Grid>
-                                    </Border>
-                                    <!-- 1行目：タイトル　2行目：サイト・状態（右に日時や進み具合）　3行目：説明（エラーは状態の色で、2行まで折り返す） -->
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                                        <DockPanel Margin="0,6,0,0">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding MetaText}" FontSize="13" Margin="12,0,0,0" VerticalAlignment="Center"
-                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                            <Border DockPanel.Dock="Left" CornerRadius="4" Padding="7,2" Margin="0,0,8,0"
-                                                    Background="{Binding SiteColor}" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding SourceName}" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
-                                            </Border>
-                                            <!-- 状態ラベル（完了＝緑、失敗＝赤、エラー＝橙、ダウンロード中＝青、そのほか灰） -->
-                                            <Border DockPanel.Dock="Left" CornerRadius="10" Padding="8,1,9,1" Margin="0,0,8,0" VerticalAlignment="Center"
-                                                    BorderBrush="{Binding StateColor}" BorderThickness="1.5">
-                                                <StackPanel Orientation="Horizontal">
-                                                    <Path Data="M3.5,0.5 C6.2,2.8 6.2,7.2 3.5,9.5 C0.8,7.2 0.8,2.8 3.5,0.5 Z" Fill="{Binding StateColor}" Width="7" Height="10" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                                    <TextBlock Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{Binding StateColor}" VerticalAlignment="Center"/>
-                                                </StackPanel>
-                                            </Border>
-                                            <Border/>
-                                        </DockPanel>
-                                        <TextBlock Text="{Binding NoteText}" ToolTip="{Binding StateText}" FontSize="13" Margin="0,6,0,0" LineHeight="18"
-                                                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="36">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsProblem}" Value="True">
-                                                            <Setter Property="Foreground" Value="{Binding StateColor}"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding NoteText}" Value="">
-                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                        <ProgressBar Margin="0,8,0,2" Height="4" Maximum="100"
-                                                     Value="{Binding Progress, Mode=OneWay}"
-                                                     IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"
-                                                     Visibility="{Binding ShowProgress, Converter={StaticResource Bool}}"/>
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                                        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="キャンセル"
-                                                   Click="OnCancel" Visibility="{Binding IsActive, Converter={StaticResource Bool}}"/>
-                                        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon ArrowRepeatAll24}" ToolTip="もう一度試す"
-                                                   Click="OnRetry" Visibility="{Binding CanRetry, Converter={StaticResource Bool}}"/>
-                                        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Open24}" ToolTip="作品ページを開く（既定のブラウザ）"
-                                                   Click="OnOpenPage"/>
-                                        <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="フォルダで表示"
-                                                   Click="OnReveal"/>
-                                    </StackPanel>
-                                </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-        </Grid>
         </DockPanel>
-        </Border>
-    </DockPanel>
+
+        <!-- 何もないとき -->
+        <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,60" Visibility="Collapsed">
+            <TextBlock FontFamily="{StaticResource IconFont}" FontSize="40" Text="&#xE896;" HorizontalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+            <TextBlock x:Name="EmptyTitle" FontSize="17" FontWeight="SemiBold" Margin="0,16,0,6" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock x:Name="EmptyHint" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"/>
+            <Button x:Name="EmptyButton" Style="{StaticResource GhostButton}" Margin="0,18,0,0" Padding="18,9" FontSize="14" HorizontalAlignment="Center" Click="OnEmptyButton"/>
+        </StackPanel>
+        <views:LoadingIndicator x:Name="Loading" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Diameter="32" Text="届いたものを読み込んでいます…"/>
+    </Grid>
 </UserControl>

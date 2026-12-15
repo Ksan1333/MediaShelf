@@ -1279,6 +1279,46 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
         return null;
     }
 
+    /// <summary>
+    /// いくつものフルパスにあたる作品をまとめて探す（2026-12-16。キーは渡したパス）。作品そのものか、同じフォルダーで名前の頭がそろった束の作品だけで、
+    /// 中にそのファイルのあるフォルダーの作品は入れない。作品は何十万件もあるので、1 つずつ <see cref="FindWorkByPath"/> で探さず、一覧を 1 回だけなめる。
+    /// </summary>
+    public static Dictionary<string, WorkSummary> FindWorksByPath(IReadOnlyCollection<string> paths, IEnumerable<WorkSummary> works, IReadOnlyList<RootStatus> roots)
+    {
+        var exact = new Dictionary<string, WorkSummary>(StringComparer.OrdinalIgnoreCase);
+        var groups = new Dictionary<string, WorkSummary>(StringComparer.OrdinalIgnoreCase);
+        var wanted = new Dictionary<string, (Dictionary<string, string> Paths, ILookup<string, (string Name, string Path)> Folders)>(StringComparer.Ordinal);
+        foreach (var root in roots)
+        {
+            var inside = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in paths)
+                if (RelativeToRoot(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), root) is { Length: > 0 } relative)
+                    inside[relative] = path;
+            if (inside.Count > 0)
+                wanted[root.Root.Id] = (inside, inside.ToLookup(p => Path.GetDirectoryName(p.Key) ?? "", p => (Path.GetFileName(p.Key), p.Value), StringComparer.OrdinalIgnoreCase));
+        }
+        if (wanted.Count == 0)
+            return exact;
+        foreach (var work in works)
+        {
+            if (!wanted.TryGetValue(work.RootId, out var root))
+                continue;
+            if (root.Paths.TryGetValue(work.SourcePath, out var path))
+                exact[path] = work;
+            else if (work.Unit == WorkUnit.Group)
+            {
+                var name = Path.GetFileName(work.SourcePath);
+                foreach (var file in root.Folders[Path.GetDirectoryName(work.SourcePath) ?? ""])
+                    if (file.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase)
+                        && (!groups.TryGetValue(file.Path, out var other) || other.SourcePath.Length < work.SourcePath.Length))
+                        groups[file.Path] = work;
+            }
+        }
+        foreach (var (path, work) in groups)
+            exact.TryAdd(path, work);
+        return exact;
+    }
+
     /// <summary>パスがどれかの（接続している）ルートの中にあるか。</summary>
     public static bool IsInRoots(string path, IReadOnlyList<RootStatus> roots)
     {

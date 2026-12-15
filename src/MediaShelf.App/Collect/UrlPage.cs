@@ -224,7 +224,7 @@ internal sealed class UrlPage : UserControl, ISiteScreen
             EnqueueResult.Added => $"保存を予約しました：{title ?? url}" + (source != Sources.Web ? $"（{Sources.DisplayName(source)} として保存します）" : ""),
             EnqueueResult.AlreadyQueued => "すでに保存待ちに入っています。",
             EnqueueResult.AlreadySaved => "保存済みのため、保存しませんでした：" + (title ?? url),
-            _ => "以前「取得できない」と分かったページです。ダウンロード画面の再試行から、もう一度試せます。",
+            _ => "以前「取得できない」と分かったページです。「ダウンロード」の「取れなかったもの」から、もう一度保存できます。",
         });
         PushState();
     }

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows.Media.Imaging;
+using MediaShelf.App.Collect;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.Collecting;
 
@@ -13,6 +14,14 @@ internal static class DemoArrivals
 {
     /// <summary>見本の時刻（水曜日の夜）。何度描いても同じ絵になるように決めておく。</summary>
     public static readonly DateTimeOffset Now = new(new DateTime(2026, 12, 16, 21, 40, 0, DateTimeKind.Local));
+
+    /// <summary>見本の時刻で描くのをやめて、本物の時刻に戻す（テストでは、ほかのテストと同じプロセスで描く）。</summary>
+    public static IDisposable RestoreClock() => new ClockGuard();
+
+    private sealed class ClockGuard : IDisposable
+    {
+        public void Dispose() => DownloadDay.Now = () => DateTimeOffset.Now;
+    }
 
     private static readonly string[] Titles =
     [
@@ -59,9 +68,67 @@ internal static class DemoArrivals
             clock.At = at;
             store.AddDownloadLog(source, id, title, "https://example.invalid/" + id, $@"D:\架空の保存先\{Sources.DisplayName(source)}\{title}" + (source == Sources.Hitomi ? ".zip" : source == Sources.Pawchive ? ".jpg" : ".mp4"));
         }
+        // 動画の長さ・ページ数（本物では、サイトの一覧か、保存したファイルから分かる）
+        store.Import(entries.Where(e => e.Source != Sources.Pawchive).Select(e => new CandidateInput
+        {
+            Source = e.Source,
+            ExternalId = e.Id,
+            Title = e.Title,
+            DurationSeconds = e.Source == Sources.Rule34Video ? 95 + int.Parse(e.Id) * 37 % 900 : null,
+            Pages = e.Source == Sources.Hitomi ? 12 + int.Parse(e.Id) * 7 % 60 : null,
+        }));
         clock.At = Now.AddDays(-3);
         store.RecordUnavailable(Sources.YouTube, "def", "架空の動画 消えた回", "https://example.invalid/def", null, "動画が削除されています");
         store.RecordUnavailable(Sources.Pawchive, "patreon.1.3003", "架空の投稿 冬の便り", "https://example.invalid/3003", null, "投稿が見つかりません");
+    }
+
+    private const string AllArrived = "全部届いた", Paused = "一時停止", Problems = "取れなかったもの", Nothing = "届いたものなし", Searching = "届いたものを検索", Filtering = "届いたものの絞り込み", Blurred = "届いたもののぼかし";
+
+    /// <summary>ダウンロードの画面の見本の様子（--settings-tab に渡す。渡さなければ、保存している途中）。</summary>
+    public static IReadOnlyList<string> Scenes { get; } = [AllArrived, Paused, Problems, Nothing, Searching, Filtering, Blurred];
+
+    /// <summary>サイトの絵をぼかす見本か（ほかの見本は、ぼかさない）。</summary>
+    public static bool IsBlurred(string? scene) => scene == Blurred;
+
+    /// <summary>ダウンロードの画面を出す前に、これから届くものを足す。</summary>
+    public static void Fill(Store store, DownloadService downloads, string folder, string? scene)
+    {
+        if (scene == Nothing)
+        {
+            downloads.ClearHistory();
+            downloads.ClearUnavailable();
+            return;
+        }
+        // 今夜届いたものに、かかった時間を付ける（残り時間の見込み）
+        foreach (var (job, i) in downloads.Jobs.Where(j => j.State == DownloadState.Completed).Take(Counts[0]).Select((j, i) => (j, i)))
+            job.StartedAt = job.CompletedAt - TimeSpan.FromSeconds(70 + i * 9);
+        foreach (var job in Jobs(folder))
+            downloads.Jobs.Insert(0, job);
+        if (scene == Paused)
+            downloads.SetPaused(Sources.Rule34Video, true);
+    }
+
+    /// <summary>ダウンロードの画面を、見本の様子にする。</summary>
+    public static async Task PoseAsync(DownloadsPage page, DownloadService downloads, string? scene)
+    {
+        page.Watch();
+        if (scene == AllArrived)
+        {
+            foreach (var job in downloads.Jobs.Where(j => j.IsActive || j.State == DownloadState.Failed).ToList())
+            {
+                (job.Path, job.CompletedAt, job.Error) = ($@"D:\架空の保存先\{job.Title}.mp4", Now, null);
+                job.State = DownloadState.Completed;
+            }
+        }
+        if (scene == Searching)
+            page.Search.Text = "見本";
+        if (scene == Problems)
+            page.ShowProblems(true);
+        await page.RefreshAsync();
+        if (scene == Searching)
+            await page.SearchAsync();
+        if (scene == Filtering)
+            page.OpenFilters();
     }
 
     /// <summary>これから届くもの（保存中・待機中・取れなかったもの）。絵も作る。</summary>
@@ -74,6 +141,7 @@ internal static class DemoArrivals
             SavePicture(thumbs, source, id, 4000 + i * 7);
             var job = new DownloadJob(source, id, "https://example.invalid/" + id, Titles[i])
             {
+                AddedAt = Now.AddMinutes(i - 20),
                 State = percent > 0 ? DownloadState.Downloading : percent == -2 ? DownloadState.Failed : DownloadState.Waiting,
                 Error = percent == -2 ? "接続が切れました（タイムアウト）" : null,
                 Thumbnail = thumbs.TryLoad(source, id),

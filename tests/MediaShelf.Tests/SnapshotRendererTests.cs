@@ -136,18 +136,29 @@ public sealed class SnapshotRendererTests : IDisposable
     }
 
     /// <summary>
-    /// 2026-11-11 ユーザー希望: ダウンロードは上の Chrome 風のタブ（ダウンロード中・完了・失敗・エラー）で分ける。
-    /// 選んだタブは下の欄と同じ色でつながり、ほかのタブは本体の面の色のまま。
+    /// ダウンロードの画面（2026-12-16 作り直し）を通しで描く。届いたものは色のついた絵、待っているものは色のない絵。取れなかったものは一覧にする。
+    /// 中身は ArrivalTests で確かめる。
     /// </summary>
     [Fact]
-    public void CollectDownloads_ChromeTabs()
+    public void Downloads_DrawsTheWallAndTheProblems()
     {
-        var path = Path.Combine(_tempDir, "collect-failed.png");
-        StaRunner.Run(() => { SnapshotScenario.Run(new SnapshotOptions(path, 1280, 800, 1.0, Demo: true) { Page = "ダウンロード", SettingsTab = "失敗" }); return 0; });
-        var pixels = StaRunner.Run(() => Pixels(path));
-        // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、タブが下がった
-        Assert.Equal(0x2A2A2Du, pixels[112 * 1280 + 600] & 0xFFFFFF); // 失敗のタブ（選んでいる）
-        Assert.Equal(0x202022u, pixels[112 * 1280 + 440] & 0xFFFFFF); // 完了のタブ（選んでいない）
+        var (wall, problems) = (Path.Combine(_tempDir, "downloads.png"), Path.Combine(_tempDir, "downloads-problems.png"));
+        StaRunner.Run(() =>
+        {
+            var options = new SnapshotOptions(wall, 1600, 1000, 1.0, Demo: true) { Page = "ダウンロード" };
+            SnapshotScenario.Run(options);
+            SnapshotScenario.Run(options with { OutputPath = problems, SettingsTab = "取れなかったもの" });
+            return 0;
+        });
+        Assert.InRange(MediaShelf.App.Collect.Downloads.DownloadDay.Now() - DateTimeOffset.Now, TimeSpan.FromMinutes(-1), TimeSpan.FromMinutes(1)); // 見本の時刻を残さない
+        var (wallPixels, problemPixels) = StaRunner.Run(() => (Pixels(wall), Pixels(problems)));
+        static bool IsColorful(uint p) => new[] { p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF } is var c && c.Max() - c.Min() > 70;
+        double Colorful(uint[] pixels, int top, int height) =>
+            Enumerable.Range(top, height).SelectMany(y => Enumerable.Range(250, 1210).Select(x => pixels[y * 1600 + x])).Average(p => IsColorful(p) ? 1.0 : 0);
+        Assert.True(Colorful(wallPixels, 215, 155) > 0.5, "届いた絵に色がない"); // 1 段目: 全部届いた
+        Assert.True(Colorful(wallPixels, 655, 185) < 0.05, "待っている絵に色がある"); // 3 段目: 全部待っている
+        Assert.True(Colorful(problemPixels, 250, 600) < 0.05);
+        Assert.Equal(0x2A2A2Du, problemPixels[293 * 1600 + 1000] & 0xFFFFFF); // 取れなかったものの 1 行目
     }
 
     /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>

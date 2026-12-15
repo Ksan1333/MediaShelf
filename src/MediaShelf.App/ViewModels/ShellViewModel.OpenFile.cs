@@ -146,10 +146,16 @@ public partial class ShellViewModel
         }
         if (Works.Contains(opened))
             SelectedItem = opened;
+        await OpenWithListAsync(opened, rows, "同じフォルダーのメディア");
+    }
+
+    /// <summary>作品か、ライブラリの外のファイルの行を開く。左の一覧と前後の作品は rows の並び（opened を含む）。</summary>
+    private async Task OpenWithListAsync(WorkRow opened, IReadOnlyList<WorkRow> rows, string label)
+    {
         // 開く処理は、開く作品が入っている絞った一覧をそのまま使う（KeptViewerList）
-        (_viewerList, _viewerListLabel) = (rows, "同じフォルダーのメディア");
+        (_viewerList, _viewerListLabel) = (rows, label);
         if (IsLoose(opened.Work))
-            await OpenLooseAsync(path);
+            await OpenLooseAsync(opened.Work.SourcePath);
         else
             await OpenAsync(opened);
         if (!IsMediaListVisible)
@@ -394,19 +400,24 @@ public partial class ShellViewModel
     /// </summary>
     public static (List<string> Images, string Label) ImagesBeside(string image)
     {
+        var all = ImagesIn(Path.GetDirectoryName(image)!);
+        var key = PostKey(image);
+        var post = all.Where(p => string.Equals(PostKey(p), key, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (post.Count > 1)
+            return (post, "同じ投稿の画像");
+        return (all.Count > 0 ? all : [image], "同じフォルダーの画像");
+    }
+
+    /// <summary>フォルダーの直下の画像（2026-11-20: エクスプローラーと同じ名前の順）。読めなければ空。</summary>
+    private static List<string> ImagesIn(string folder)
+    {
         try
         {
-            var all = ExplorerOrder.Sort(Directory.EnumerateFiles(Path.GetDirectoryName(image)!)
-                .Where(p => FileClassifier.Classify(p) == FileCategory.Image), Path.GetFileName); // 2026-11-20: エクスプローラーと同じ名前の順
-            var key = PostKey(image);
-            var post = all.Where(p => string.Equals(PostKey(p), key, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (post.Count > 1)
-                return (post, "同じ投稿の画像");
-            return all.Count > 0 ? (all, "同じフォルダーの画像") : ([image], "同じフォルダーの画像");
+            return [.. ExplorerOrder.Sort(Directory.EnumerateFiles(folder).Where(p => FileClassifier.Classify(p) == FileCategory.Image), Path.GetFileName)];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return ([image], "同じフォルダーの画像");
+            return [];
         }
     }
 

@@ -273,7 +273,7 @@ public partial class SettingsPanel : UserControl
         YouTubeLoginButton.Visibility = mode == YtDlpDownload.AppBrowserCookies && OpenInBrowser is not null ? Visibility.Visible : Visibility.Collapsed;
         CookieNote.Text = mode switch
         {
-            null => "年齢制限の動画は「エラー」になります。回線によっては「ボットと判定」されて保存できないことがあります。",
+            null => "年齢制限の動画は保存できません。回線によっては「ボットと判定」されて保存できないことがあります。",
             YtDlpDownload.AppBrowserCookies => "「YouTube にログイン」を押すと「URL から保存」の画面で Google のログインのページが開きます。ログインしたら、あとは保存のたびにその cookie を使います（ログイン状態はサイトの画面と共通です）。"
                 + "アクセスが多いとアカウントが制限されることがあるので、大量に保存するときは普段使わないアカウントがおすすめです。",
             "file" => File.Exists(store.GetSetting(SettingKeys.YouTubeCookiesFile) ?? "") ? "保存のたびに、このファイルの写しを yt-dlp に渡します（元のファイルは書き換えません）。"

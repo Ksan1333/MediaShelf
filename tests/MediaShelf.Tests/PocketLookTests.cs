@@ -89,24 +89,17 @@ public sealed class PocketLookTests : IDisposable
         Assert.True(ratio >= 4.5, $"{ratio:F2}");
     }
 
-    /// <summary>
-    /// 2026-12-15: ダウンロード一覧の状態の文字に、前の明るい背景用の濃い色が残っていて、暗い行の上で読みにくかった（1.6〜2.0:1）。
-    /// 文字の色は行と欄の地の上で、札の色は上に載せる白い文字で、どれも 4.5:1 以上にする。
-    /// </summary>
-    [Fact]
-    public void DownloadStates_AreReadable()
+    /// <summary>YouTube の動画一覧の状態の札は、上に載せる白い文字が 4.5:1 以上で読める。</summary>
+    [Theory]
+    [InlineData(StateColors.Done)]
+    [InlineData(StateColors.Failed)]
+    [InlineData(StateColors.Error)]
+    [InlineData(StateColors.Active)]
+    [InlineData(StateColors.Neutral)]
+    public void StateBadges_AreReadable(string color)
     {
-        static Color Parse(string hex) => (Color)ColorConverter.ConvertFromString(hex);
-        foreach (var state in Enum.GetValues<DownloadState>())
-        {
-            foreach (var surface in new[] { "#343438", "#2A2A2D" })
-            {
-                var text = Contrast(Parse(StateColors.TextFor(state)), Parse(surface));
-                Assert.True(text >= 4.5, $"{state} の文字 on {surface}: {text:F2}");
-            }
-            var badge = Contrast(Colors.White, Parse(StateColors.For(state)));
-            Assert.True(badge >= 4.5, $"{state} の札: {badge:F2}");
-        }
+        var ratio = Contrast(Colors.White, (Color)ColorConverter.ConvertFromString(color));
+        Assert.True(ratio >= 4.5, $"{color}: {ratio:F2}");
     }
 
     /// <summary>

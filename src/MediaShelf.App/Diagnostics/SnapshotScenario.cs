@@ -18,6 +18,10 @@ public static class SnapshotScenario
 {
     public static void Run(SnapshotOptions options)
     {
+        using var clock = DemoArrivals.RestoreClock();
+        // 裏の処理の続きが、画面のスレッドに戻るように（アプリとして動くときは、もう入っている）
+        if (SynchronizationContext.Current is null)
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         // 2026-11-22: DB の版を上げている間の窓（ライブラリは要らない）
         if (options.Dialog is "db-upgrade" or "db-upgrade-stop" or "db-upgrade-error")
         {
@@ -791,6 +795,8 @@ public static class SnapshotScenario
             var shellView = new ShellView { DataContext = shell };
             if (artists && shellView.ArtistsHost.Content is MediaShelf.App.Collect.ArtistsPage artistsPage)
             {
+                Wait(shell.WhenAuthorsBuilt()); // 手元の作者の索引は裏で作る
+                artistsPage.Reload();
                 artistsPage.SelectArtist(options.Open ?? "架空作家G");
                 if (options.Dialog is "artist-merge" or "artist-merge-flip")
                 {
@@ -811,6 +817,8 @@ public static class SnapshotScenario
                     artistsPage.ShowMediaWorks(firstMedia.Label); // 2026-11-12: 詳しい欄の中の作品
                 if (options.SettingsTab == "アーティストの未登録")
                     artistsPage.SelectTmpAuthor(options.Open ?? "架空の投稿者"); // 2026-11-12: 未登録の作者を選ぶと作品を出す
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                Wait(Task.Delay(600)); // 絵は、並べたあとに裏で読む
             }
             if (comike && shellView.ComikeHost.Content is MediaShelf.App.Collect.ComikePage comikePage)
             {
@@ -821,11 +829,16 @@ public static class SnapshotScenario
                 Wait(Task.Delay(1500)); // カットと作品の絵（画面に出てから裏で読む）
             }
             // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）
-            if (collect && !comike && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
-            {
-                if (collectTab == "エラー")
-                    collectView.AddDemoErrors(); // 2026-11-13: エラーの「すべて再試行」
+            if (collect && !comike && options.Page != "ダウンロード" && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
                 collectView.SelectTab(collectTab);
+            if (options.Page == "ダウンロード" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView arrivalsView)
+            {
+                // 2026-12-16: 架空の届いたものと、これから届くもの。絵は、並べたあとに裏で読む
+                Wait(arrivalsView.ShowDemoArrivalsAsync(options.SettingsTab));
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                for (var i = 0; i < 100 && arrivalsView.Downloads is { HasPictures: false }; i++)
+                    Wait(Task.Delay(50));
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
             {

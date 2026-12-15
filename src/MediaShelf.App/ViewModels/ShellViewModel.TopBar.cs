@@ -48,7 +48,7 @@ public sealed partial class ShellViewModel
     public bool ShowRescanTool => IsGalleryPage || IsHomePage || IsAuthorsPage;
 
     /// <summary>操作のアイコンを 1 つでも出すか（出さない画面では、パンくずを右端まで広げる）。</summary>
-    public bool HasPageTools => ShowPageTools || ShowRescanTool;
+    public bool HasPageTools => ShowPageTools || ShowRescanTool || ShowArrivalParts;
 
     private void RaiseTopBar()
     {

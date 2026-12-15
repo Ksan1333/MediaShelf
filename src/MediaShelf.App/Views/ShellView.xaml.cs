@@ -326,7 +326,7 @@ public partial class ShellView : UserControl
             SharedCollectHost?.ReleaseCollect();
             CollectHost.Content = collect;
             SharedCollectHost = this;
-            collect.PlaceAddress(SiteAddressHost); // 2026-12-16: サイトの URL の欄は、この窓の最上段に
+            collect.PlaceParts(SiteAddressHost, ArrivalSearchHost, ArrivalToolsHost); // 2026-12-16: サイトの URL の欄・届いたものの検索欄は、この窓の最上段に
             shell.SiteBrowser = collect; // 最上段の ← → ⟳ を、サイトの画面で使う
         }
         if (shell.Group is { } group)
@@ -347,7 +347,7 @@ public partial class ShellView : UserControl
                 group.CollectHolder = null;
         }
         CollectHost.Content = CollectElsewhere();
-        _collect?.PlaceAddress(null);
+        _collect?.PlaceParts(null, null, null);
     }
 
     /// <summary>集めるの画面をほかの窓へ移したあと、この窓のサイト・ダウンロードのタブに出すもの。</summary>

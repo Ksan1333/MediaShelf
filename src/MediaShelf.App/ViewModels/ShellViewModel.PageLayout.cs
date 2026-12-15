@@ -20,7 +20,7 @@ public sealed partial class ShellViewModel
     /// <summary>検索バーを、その画面で使えない形（淡色）で出す（一覧・ホーム・タグ別・作者別のほか）。
     /// 新着の整理も出す（タブと操作の帯はパンくずの下。2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」）。
     /// 設定では出さない（2026-12-15 ユーザー「設定についてはかくそう」）。</summary>
-    public bool ShowPlaceholderSearch => !ShowSearchBox && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage && !ShowSiteAddress
+    public bool ShowPlaceholderSearch => !ShowSearchBox && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage && !ShowSiteAddress && !ShowArrivalParts
         && !IsArtistsPage && !IsComikePage; // 作者の画面・コミケモードは自分の検索の段（ArtistsPage.PlaceParts・ComikePage.PlaceParts）
 
     /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。サイトの画面では、代わりに巡回の帯が出る（RouteBar）。</summary>
@@ -49,6 +49,9 @@ public sealed partial class ShellViewModel
     /// サイトの画面をこの窓に出している（2026-12-16）: 最上段の検索欄の場所にサイトの URL の欄を出し、← → ⟳ は開いているページの戻る・進む・読み直すにする。
     /// </summary>
     public bool ShowSiteAddress => CollectPageName == SitesLabel && SiteBrowser is { IsReady: true };
+
+    /// <summary>ダウンロードの画面をこの窓に出している（2026-12-16）: 最上段に届いたものの検索欄、パンくずの右に 絞り込み・絵の大きさ・保存先を開く を出す。</summary>
+    public bool ShowArrivalParts => CollectPageName == DownloadsLabel && SiteBrowser is { IsReady: true };
 
     /// <summary>画面の名前のパンくず（メディアは「メディア別 › 動画」、新着の整理の中の画面は「新着の整理 › 要確認」）。</summary>
     public IReadOnlyList<PageCrumb> PlainCrumbs
@@ -91,6 +94,8 @@ public sealed partial class ShellViewModel
     {
         OnPropertyChanged(nameof(ShowSearchBox));
         OnPropertyChanged(nameof(ShowSiteAddress));
+        OnPropertyChanged(nameof(ShowArrivalParts));
+        OnPropertyChanged(nameof(HasPageTools));
         OnPropertyChanged(nameof(ShowPlaceholderSearch));
         OnPropertyChanged(nameof(ShowPlainCrumb));
         OnPropertyChanged(nameof(PlainCrumbs));

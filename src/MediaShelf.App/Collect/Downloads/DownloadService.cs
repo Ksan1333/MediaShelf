@@ -133,7 +133,10 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         var options = (source == Sources.YouTube && audioOnly ? DownloadOptions.AudioOnly : DownloadOptions.None)
             | (source == Sources.YouTube && force && (saved || redownload) ? DownloadOptions.Redownload : DownloadOptions.None);
         var job = new DownloadJob(source, id, url, string.IsNullOrWhiteSpace(title) ? null : title)
-            { Folder = folder, Options = options, SitePaused = paused.Contains(source) };
+        {
+            Folder = folder, Options = options, SitePaused = paused.Contains(source),
+            AddedAt = existing is { State: DownloadState.Failed or DownloadState.Canceled } ? existing.AddedAt : DateTimeOffset.Now,
+        };
         Jobs.Insert(0, job);
         _ = LoadThumbnailAsync(job, thumbnailUrl);
         Raise(source, id);
@@ -284,12 +287,28 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
     }
 
+    /// <summary>取れなかったもの 1 件を、一覧から消す（<see cref="ClearFinished"/>・<see cref="ClearUnavailable"/> の 1 件分）。</summary>
+    public void Forget(DownloadJob job)
+    {
+        if (!job.CanRetry) return;
+        if (job.State == DownloadState.Unavailable) store.RemoveUnavailable(job.Source, job.Id);
+        else if (job.Persisted) { store.RemoveQueued(job.Source, job.Id); job.Persisted = false; job.PersistedFailed = false; }
+        Jobs.Remove(job);
+        Raise(job.Source, job.Id);
+    }
+
+    /// <summary>届いたもの 1 件を、履歴から消す。保存したファイルと「保存済み」の記録は残る。</summary>
+    public void ForgetArrival(long logId)
+    {
+        store.DeleteDownloadLog([logId]);
+        if (Jobs.FirstOrDefault(j => j.LogId == logId) is { } job) Jobs.Remove(job);
+    }
+
     /// <summary>完了の履歴を消す。保存したファイルと「保存済み」の記録は残る。</summary>
     public void ClearHistory()
     {
-        var done = Jobs.Where(j => j.State == DownloadState.Completed).ToList();
-        store.DeleteDownloadLog(done.Where(j => j.LogId != null).Select(j => j.LogId!.Value));
-        foreach (var j in done) Jobs.Remove(j);
+        store.ClearDownloadLog(); // Jobs にあるのは新しい 500 件だけ。ダウンロードの画面には全部出るので、全部消す（2026-12-16）
+        foreach (var j in Jobs.Where(j => j.State == DownloadState.Completed).ToList()) Jobs.Remove(j);
     }
 
     /// <summary>
