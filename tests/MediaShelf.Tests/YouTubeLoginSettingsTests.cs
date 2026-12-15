@@ -13,6 +13,7 @@ namespace MediaShelf.Tests;
 /// 設定の「YouTube のログイン（cookie）」で「MediaShelf のブラウザでログイン」を選ぶと、「YouTube にログイン」のボタンが出て、
 /// 押すと「URL から保存」で Google のログインのページを開く。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class YouTubeLoginSettingsTests : IDisposable
 {
     private readonly TempDirectory _temp = new();

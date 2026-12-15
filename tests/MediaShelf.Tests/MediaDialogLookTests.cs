@@ -14,6 +14,7 @@ namespace MediaShelf.Tests;
 /// v0.55.1（2026-11-04 ユーザー指摘）: 「〇〇を変える」の画面で、開き方・まとめ方の深さの背景が白く、文字が見にくい。
 /// スクロールなしで収まるようにしたい。描いた画素で確かめる（ウィンドウは出さない）。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class MediaDialogLookTests
 {
     private static readonly MediaEditOptions Own = new(true, () => [], f => f.RelativePath);

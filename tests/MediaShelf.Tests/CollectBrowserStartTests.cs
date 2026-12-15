@@ -22,6 +22,7 @@ namespace MediaShelf.Tests;
 /// 7 つのサイトと「URL から保存」のブラウザを全部起動していた。今はその画面が見えたときに起動する。
 /// 本物の集めるの画面を見えない窓（画面には出ない）に置き、この PC の WebView2 で確かめる。ブラウザのページの移動はすべて止める（外のサイトにはつながない）。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class CollectBrowserStartTests : IDisposable
 {
     /// <summary>WS_POPUP だけ（WS_VISIBLE を付けないので、窓は画面に出ない）。</summary>

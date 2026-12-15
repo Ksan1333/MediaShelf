@@ -12,6 +12,7 @@ namespace MediaShelf.Tests;
 /// シークバーのドラッグ（2026-11-15 ユーザー指摘「シークバーはまだはずれる。つまみがついてこなくなる」）。
 /// Slider の IsMoveToPointEnabled が帯を押す知らせを処理済みにして、SliderPress が呼ばれず、つまみ以外を押すとドラッグにならなかった。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class SliderPressTests
 {
     [Fact]

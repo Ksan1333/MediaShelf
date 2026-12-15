@@ -172,6 +172,43 @@ public sealed class DataCleanupTests : IDisposable
         Assert.Equal("ok", CheckDatabase());
     }
 
+    /// <summary>
+    /// ほかのプログラム（ウイルス対策の検査など）が DB のファイルをメモリに写している間は、SQLite は短くするのを黙って飛ばす。
+    /// 離すのを待って短くし、空いた分をディスクに返す。
+    /// </summary>
+    [Fact]
+    public void Compact_WaitsWhileAnotherProgramHasTheFileMapped()
+    {
+        var all = Enumerable.Range(0, 1500).Select(i => Video($"{i:0000}.mp4")).ToArray();
+        Scan(all);
+        Scan(all[0]);
+        _store.RemoveMissingWorks(includeMarked: false);
+        var large = new FileInfo(_database.DatabasePath).Length;
+
+        using var file = new FileStream(_database.DatabasePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var map = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateFromFile(file, null, 0,
+            System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: true);
+        var view = map.CreateViewAccessor(0, 0, System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read);
+        long whileMapped = 0;
+        var release = new Thread(() =>
+        {
+            Thread.Sleep(1000);
+            whileMapped = new FileInfo(_database.DatabasePath).Length;
+            view.Dispose();
+            map.Dispose();
+        });
+        release.Start();
+        _store.CompactDatabase();
+        release.Join();
+
+        Assert.Equal(large, whileMapped); // 写している間は短くできない
+        var size = _store.GetDatabaseSize();
+        Assert.True(size.Total < large / 2, $"{large} → {size}");
+        Assert.Equal(size.Total, new FileInfo(_database.DatabasePath).Length);
+        Assert.Equal(["0000.mp4"], Paths());
+        Assert.Equal("ok", CheckDatabase());
+    }
+
     [Fact]
     public void Compact_WhenCancelled_LeavesTheDatabase()
     {
@@ -418,8 +455,7 @@ public sealed class DataCleanupTests : IDisposable
         Assert.Equal(expected, ShellViewModel.DescribeCleanup(new CleanupResult(thumbnails, records, freed, cancelled, error)));
 
     /// <summary>進み具合の窓: 作業が終わると閉じ、× を押したら中止を頼んで、止まるまで閉じない。作業の例外はそのまま届く。</summary>
-    [Fact]
-    public void Window_ClosesWhenTheWorkIsDone_AndAsksToStopFirst() => UiThread.Run(async () =>
+    private void Window_ClosesWhenTheWorkIsDone_AndAsksToStopFirst() => UiThread.Run(async () =>
     {
         System.Windows.Window? window = null;
         void OffScreen(System.Windows.Window w)
@@ -481,5 +517,17 @@ public sealed class DataCleanupTests : IDisposable
     private sealed class FakeShell : IShellThumbnailProvider
     {
         public RawImage? GetThumbnail(string fullPath, int size, bool iconOnly) => null;
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly DataCleanupTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void Window_ClosesWhenTheWorkIsDone_AndAsksToStopFirst() => _tests.Window_ClosesWhenTheWorkIsDone_AndAsksToStopFirst();
     }
 }

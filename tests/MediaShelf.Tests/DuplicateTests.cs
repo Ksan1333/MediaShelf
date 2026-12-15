@@ -527,8 +527,7 @@ public sealed class DuplicateTests : IDisposable
     /// 続けて押しても切り替えるだけで開かない。開くのは左のサムネイルを 1 回押したとき（同日「ダブルタップでファイル開くのは要らないかも。その代わりサムネクリックで開いて」）。
     /// 保管のファイルは押しても選ばれない。
     /// </summary>
-    [Fact]
-    public void Page_PressingARowToggles_AndPressingTheThumbnailOpens()
+    private void Page_PressingARowToggles_AndPressingTheThumbnailOpens()
     {
         var (_, copy, kept, _) = Library();
         var opener = new Opener();
@@ -626,8 +625,7 @@ public sealed class DuplicateTests : IDisposable
     }
 
     /// <summary>画面: 札（重複の色）、選んだカードの赤い枠、赤い「N 件をごみ箱へ移す…」、保管の札（黄色）。</summary>
-    [Fact]
-    public void Page_DrawsTheCardsTheSelectionAndTheRecycleButton()
+    private void Page_DrawsTheCardsTheSelectionAndTheRecycleButton()
     {
         var path = _temp.Combine("duplicates.png");
         var pixels = StaRunner.Run(() =>
@@ -1844,5 +1842,20 @@ public sealed class DuplicateTests : IDisposable
             (Heading, Details, ConfirmText) = (heading, details, confirmText);
             return true;
         }
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly DuplicateTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void Page_PressingARowToggles_AndPressingTheThumbnailOpens() => _tests.Page_PressingARowToggles_AndPressingTheThumbnailOpens();
+
+        [Fact]
+        public void Page_DrawsTheCardsTheSelectionAndTheRecycleButton() => _tests.Page_DrawsTheCardsTheSelectionAndTheRecycleButton();
     }
 }

@@ -134,8 +134,7 @@ public sealed class StartupLoadTests : IDisposable
     /// 流れる進み具合のバー・回る輪は、見えている間だけ動かす（隠れたら止め、また見えたら動かす）。
     /// 見えない窓（WS_VISIBLE なし）に置いて、アニメーションが付いているかで確かめる。
     /// </summary>
-    [Fact]
-    public void ForeverAnimations_RunOnlyWhileVisible() => StaRunner.Run(() =>
+    private void ForeverAnimations_RunOnlyWhileVisible() => StaRunner.Run(() =>
     {
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(System.Windows.Application).TypeHandle);
         var theme = new System.Windows.ResourceDictionary { Source = new Uri("pack://application:,,,/MediaShelf;component/Themes/Theme.xaml") };
@@ -213,6 +212,18 @@ public sealed class StartupLoadTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly StartupLoadTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void ForeverAnimations_RunOnlyWhileVisible() => _tests.ForeverAnimations_RunOnlyWhileVisible();
     }
 }
 

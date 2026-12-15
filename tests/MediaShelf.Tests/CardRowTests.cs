@@ -15,6 +15,7 @@ namespace MediaShelf.Tests;
 /// カード表示の行（2026-12-15）: スクロールで行が使い回されたとき、カードの部品は作り直さずに中身だけを差し替える。
 /// 差し替えたあとに、前の作品の名前・選んだ印・カードの数が残らないことを確かめる。ファイル名はすべて架空。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class CardRowTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
@@ -44,12 +45,7 @@ public sealed class CardRowTests : IDisposable
         shell.Reload();
         TestShell.ShowAllMedia(shell);
         var view = new ShellView { DataContext = shell };
-        void Layout()
-        {
-            view.Measure(new Size(1280, 800));
-            view.Arrange(new Rect(0, 0, 1280, 800));
-            view.UpdateLayout();
-        }
+        void Layout() => UiThread.Layout(view, 1280, 800);
         Layout();
         Assert.True(shell.ShowCardList);
         return (shell, (ItemsControl)view.FindName("CardList"), Layout);

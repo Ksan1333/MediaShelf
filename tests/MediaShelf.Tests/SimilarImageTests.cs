@@ -359,8 +359,7 @@ public sealed class SimilarImageTests : IDisposable
     /// 画面: 似ている画像の組は、ファイルごとに絵のカードを横に並べる（見本の絵 1 つと行の一覧は出さない）。絵を押すと開き、カードのほかの所を押すと選ぶ。
     /// 名前・フォルダーのパス・サイズ・縦横・日付・一致度を描く。MEDIASHELF_SIMILAR_PNG があれば絵を書き出す（目で確かめる用）。
     /// </summary>
-    [Fact]
-    public void Page_SimilarCards_DrawBothThumbnails_ThumbnailOpens_AndCardToggles()
+    private void Page_SimilarCards_DrawBothThumbnails_ThumbnailOpens_AndCardToggles()
     {
         var a = RealImage("カメラ/IMG_0001.jpg", SKColors.SteelBlue, 1200, 900);
         var b = RealImage("スマホの写し/IMG_0001_縮小.png", SKColors.SteelBlue, 600, 450);
@@ -535,5 +534,17 @@ public sealed class SimilarImageTests : IDisposable
             foreach (var inner in Descendants(child))
                 yield return inner;
         }
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly SimilarImageTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void Page_SimilarCards_DrawBothThumbnails_ThumbnailOpens_AndCardToggles() => _tests.Page_SimilarCards_DrawBothThumbnails_ThumbnailOpens_AndCardToggles();
     }
 }

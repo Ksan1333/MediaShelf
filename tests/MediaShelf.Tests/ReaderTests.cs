@@ -1325,8 +1325,7 @@ public sealed class ReaderTests : IDisposable
     /// 2026-11-20 ユーザー指摘「ビュワーで一覧をクリックすると一覧が一番上に戻ってしまう」: 左の一覧で別の作品を選んで開いても、一覧のスクロールの位置は動かさない。
     /// 本物の ShellView で確かめる（サイドバーの列が Auto だと、下の行が Auto の Grid はビューアを開き直すたびにサイドバーを高さ無限で測り、一覧が一番上に戻っていた）。
     /// </summary>
-    [Fact]
-    public void ViewerList_KeepsItsScrollWhenAnotherWorkIsPicked() => UiThread.Run(async () =>
+    private void ViewerList_KeepsItsScrollWhenAnotherWorkIsPicked() => UiThread.Run(async () =>
     {
         var (_, shell, _) = DemoShell(root =>
         {
@@ -1379,8 +1378,7 @@ public sealed class ReaderTests : IDisposable
     });
 
     /// <summary>サイドバーの列は Auto でなくなったので、サイドバーを閉じたら列の幅も細く（2026-11-27 からはアイコンの列の 68。それまでは 0）し、開いたら戻す。</summary>
-    [Fact]
-    public void SidebarColumn_FollowsTheSidebar() => UiThread.Run(async () =>
+    private void SidebarColumn_FollowsTheSidebar() => UiThread.Run(async () =>
     {
         var (_, shell, _) = DemoShell();
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
@@ -1413,8 +1411,7 @@ public sealed class ReaderTests : IDisposable
     /// 2026-12-15: 作品の多い一覧の奥を開いて閉じると、アプリが止まっていた（行を 1 つ消すたびに選択が隣の行へ移り、そのたびにスクロールしていた）。
     /// 閉じる・開く・読み直すときの選択の移り変わりと一覧への知らせの数が、行の数によらないことを、本物の ShellView で確かめる。
     /// </summary>
-    [Fact]
-    public void ViewerList_DoesNotWalkThroughTheRows_WhenClosingOpeningOrReloading() => UiThread.Run(async () =>
+    private void ViewerList_DoesNotWalkThroughTheRows_WhenClosingOpeningOrReloading() => UiThread.Run(async () =>
     {
         const int Count = 300;
         var (_, shell, _) = DemoShell(root =>
@@ -1568,5 +1565,23 @@ public sealed class ReaderTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly ReaderTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void ViewerList_KeepsItsScrollWhenAnotherWorkIsPicked() => _tests.ViewerList_KeepsItsScrollWhenAnotherWorkIsPicked();
+
+        [Fact]
+        public void SidebarColumn_FollowsTheSidebar() => _tests.SidebarColumn_FollowsTheSidebar();
+
+        [Fact]
+        public void ViewerList_DoesNotWalkThroughTheRows_WhenClosingOpeningOrReloading() => _tests.ViewerList_DoesNotWalkThroughTheRows_WhenClosingOpeningOrReloading();
     }
 }

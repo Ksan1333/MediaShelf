@@ -21,6 +21,7 @@ public sealed class RealDataFactAttribute : FactAttribute
 /// v1.14.1（2026-11-11 ユーザー指摘「ライブラリを開いたときとかも重い」）: 自分のライブラリの写しで、起動時の読み込みと画面の切り替えの時間を測る。
 /// 写しのフォルダーの中身は変えてよい（テストのたびに写し直す前提）。結果は出力にだけ書く（目安で失敗にしない）。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class RealLibraryTimingTests(ITestOutputHelper output)
 {
     public static string? DataDirectory =>

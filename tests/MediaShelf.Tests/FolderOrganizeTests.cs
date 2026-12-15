@@ -140,8 +140,7 @@ public sealed class FolderOrganizeTests : IDisposable
     /// 2026-11-22 ユーザー指摘「削除したときに画面がその高さのままで、削除したファイルに追従しない」:
     /// 一覧の外（下のほう）の項目を消すと、選び直した次の項目が見える位置まで一覧がスクロールする。
     /// </summary>
-    [Fact]
-    public void Delete_ScrollsTheListToTheNextItem() => UiThread.Run(async () =>
+    private void Delete_ScrollsTheListToTheNextItem() => UiThread.Run(async () =>
     {
         var folder = _temp.Combine("たくさん");
         Directory.CreateDirectory(folder);
@@ -405,5 +404,17 @@ public sealed class FolderOrganizeTests : IDisposable
             Confirmed = heading;
             return true;
         }
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly FolderOrganizeTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void Delete_ScrollsTheListToTheNextItem() => _tests.Delete_ScrollsTheListToTheNextItem();
     }
 }

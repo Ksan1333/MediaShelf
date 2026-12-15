@@ -6,6 +6,7 @@ using MediaShelf.App.Views;
 namespace MediaShelf.Tests;
 
 /// <summary>2026-11-23 ユーザー指摘「ギャラリーのスクロールバーが小さくてつまみにくい」。</summary>
+[Collection(ViewCollection.Name)]
 public class ScrollBarStyleTests
 {
     [Theory]

@@ -27,6 +27,7 @@ public sealed class ListTimingFactAttribute : FactAttribute
 /// 使っている人と同じ表示（メディアは「親フォルダーごと・フォルダーにまとめる」、画像は「フォルダーごと」）で、画面を移る・並べ替える・保存する・
 /// 新着の整理で移すときに、画面のスレッドがいちばん長く止まった時間を測る。結果は出力に書く（MEDIASHELF_LIST_TIMING_REPORT があればそのファイルにも）。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class ListRebuildTimingTests(ITestOutputHelper output) : IDisposable
 {
     public static int WorkCount =>

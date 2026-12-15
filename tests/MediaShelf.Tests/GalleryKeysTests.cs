@@ -16,6 +16,7 @@ using MediaShelf.Scanning;
 namespace MediaShelf.Tests;
 
 /// <summary>カード表示・段組みのキー操作（2026-12-15）: 矢印・Home / End・PageUp / PageDown・Shift・Enter。ファイル名はすべて架空。</summary>
+[Collection(ViewCollection.Name)]
 public sealed class GalleryKeysTests : IDisposable
 {
     private const int Invisible = unchecked((int)0x80000000); // WS_POPUP（WS_VISIBLE なし）
@@ -118,12 +119,7 @@ public sealed class GalleryKeysTests : IDisposable
         if (masonry)
             shell.ShowMasonryCommand.Execute(null);
         var view = new ShellView { DataContext = shell };
-        void Layout()
-        {
-            view.Measure(new Size(1280, 800));
-            view.Arrange(new Rect(0, 0, 1280, 800));
-            view.UpdateLayout();
-        }
+        void Layout() => UiThread.Layout(view, 1280, 800);
         Layout();
         return (shell, view, Layout);
     }

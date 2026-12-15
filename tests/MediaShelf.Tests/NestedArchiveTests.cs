@@ -465,8 +465,7 @@ public sealed class NestedArchiveTests : IDisposable
     });
 
     /// <summary>サイドバーの一覧を描くと、見ている作品の行の下にだけ巻の枝が出て、開いている巻に印が付き、押すとその巻を開く（ウィンドウは出さない）。</summary>
-    [Fact]
-    public void Sidebar_DrawsTheVolumes_UnderTheViewedWorkOnly() => UiThread.Run(async () =>
+    private void Sidebar_DrawsTheVolumes_UnderTheViewedWorkOnly() => UiThread.Run(async () =>
     {
         var (library, _) = ScannedLibrary();
         var shell = TestShell.Flat(new ShellViewModel(library, new Opener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
@@ -551,5 +550,17 @@ public sealed class NestedArchiveTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly NestedArchiveTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void Sidebar_DrawsTheVolumes_UnderTheViewedWorkOnly() => _tests.Sidebar_DrawsTheVolumes_UnderTheViewedWorkOnly();
     }
 }

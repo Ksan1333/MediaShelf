@@ -16,6 +16,7 @@ using MediaShelf.Scanning;
 namespace MediaShelf.Tests;
 
 /// <summary>段組みの表示（2026-12-15）: 絵の縦横比のまま詰めて並べる。ファイル名はすべて架空。</summary>
+[Collection(ViewCollection.Name)]
 public sealed class MasonryTests : IDisposable
 {
     private const int Count = 600;
@@ -55,12 +56,7 @@ public sealed class MasonryTests : IDisposable
     private static (MasonryPanel Panel, ScrollViewer Scroller, Action Layout) Show(ShellViewModel shell)
     {
         var view = new ShellView { DataContext = shell };
-        void Layout()
-        {
-            view.Measure(new Size(1280, 800));
-            view.Arrange(new Rect(0, 0, 1280, 800));
-            view.UpdateLayout();
-        }
+        void Layout() => UiThread.Layout(view, 1280, 800);
         Layout();
         var list = (ItemsControl)view.FindName("MasonryList");
         Assert.Equal(Visibility.Visible, list.Visibility);

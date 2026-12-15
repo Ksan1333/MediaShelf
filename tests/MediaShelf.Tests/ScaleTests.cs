@@ -27,6 +27,7 @@ public sealed class ScaleFactAttribute : FactAttribute
 /// ドライブ文字の変更に追従し、再走査で重複せず手動値を保持する。
 /// ファイルは一時フォルダーに作る架空の名前の小さなファイルだけ。時間は出力に書き、目安を超えたら失敗にする。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class ScaleTests(ITestOutputHelper output) : IDisposable
 {
     public static int FileCount =>

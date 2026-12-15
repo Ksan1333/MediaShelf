@@ -761,8 +761,7 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.DoesNotContain(shell.Works, w => w.Work.Id == video.Work.Id);
     }
 
-    [Fact]
-    public void DestinationMenu_PassesItsStyleToTheNextLevel_AndOnlyHereAndLeavesCanBePressed() => UiThread.Run(async () =>
+    private void DestinationMenu_PassesItsStyleToTheNextLevel_AndOnlyHereAndLeavesCanBePressed() => UiThread.Run(async () =>
     {
         Directory.CreateDirectory(Full(@"20_anime\作品A"));
         var shell = InboxShell(new Dialogs());
@@ -791,8 +790,7 @@ public sealed class MoveExecutionTests : IDisposable
     /// v1.4.0（2026-11-07 ユーザー指摘「移動先のとこが画面外に出るとその画面外のものが選べない」）:
     /// 右クリックメニューとその下の段は、高さが足りないと中がスクロールし、最後の項目までたどれる。
     /// </summary>
-    [Fact]
-    public void LongMenus_ScrollInsteadOfRunningOffTheScreen() => UiThread.Run(async () =>
+    private void LongMenus_ScrollInsteadOfRunningOffTheScreen() => UiThread.Run(async () =>
     {
         _ = new System.Windows.Controls.ContextMenu(); // WPF の部品を先に作る（pack:// の読み込みを使えるようにする）
         var theme = new System.Windows.ResourceDictionary { Source = new Uri("pack://application:,,,/MediaShelf;component/Themes/Theme.xaml") };
@@ -1029,7 +1027,7 @@ public sealed class MoveExecutionTests : IDisposable
 
     /// <summary>読み直しが重なっても、あとから始めたほうの内容が残る（古い一覧に戻らない）。</summary>
     [Fact]
-    public async Task Rename_WhileAnOlderReloadIsRunning_IsNotOverwritten()
+    public void Rename_WhileAnOlderReloadIsRunning_IsNotOverwritten() => UiThread.Run(async () =>
     {
         var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs { RenameTo = "改名の結果" }));
         shell.Reload();
@@ -1045,7 +1043,7 @@ public sealed class MoveExecutionTests : IDisposable
             await older;
             Assert.Contains(shell.Works, w => w.Work.Id == row.Work.Id && w.Work.SourcePath.Contains(name + i, StringComparison.Ordinal));
         }
-    }
+    });
 
     // ---- ビューアにいたまま整理する（2026-11-08 ユーザー希望）----
 
@@ -1637,5 +1635,20 @@ public sealed class MoveExecutionTests : IDisposable
 
         public string? PromptText(string heading, string message, string initial, string confirmText,
             IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly MoveExecutionTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void DestinationMenu_PassesItsStyleToTheNextLevel_AndOnlyHereAndLeavesCanBePressed() => _tests.DestinationMenu_PassesItsStyleToTheNextLevel_AndOnlyHereAndLeavesCanBePressed();
+
+        [Fact]
+        public void LongMenus_ScrollInsteadOfRunningOffTheScreen() => _tests.LongMenus_ScrollInsteadOfRunningOffTheScreen();
     }
 }

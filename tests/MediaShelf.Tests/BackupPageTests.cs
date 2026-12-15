@@ -11,6 +11,7 @@ namespace MediaShelf.Tests;
 /// v1.8.0（2026-11-09 ユーザー指摘「バックアップの UIUX がわかりにくすぎる」）。
 /// 先頭に今の状態とボタン 1 つ、呼び方はバックアップ元・バックアップ先に揃える。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class BackupPageTests : IDisposable
 {
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", Guid.NewGuid().ToString("N"));

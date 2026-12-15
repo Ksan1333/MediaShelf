@@ -6,6 +6,7 @@ using MediaShelf.App.Views;
 namespace MediaShelf.Tests;
 
 /// <summary>動画のプレイヤーの映像のウィンドウ（2026-12-15 ユーザー指摘「最初に開いた動画が正常に再生できない」）。窓は見せない。</summary>
+[Collection(ViewCollection.Name)]
 public sealed class VideoSurfaceTests
 {
     [System.Runtime.InteropServices.DllImport("user32.dll")]

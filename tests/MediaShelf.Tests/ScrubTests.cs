@@ -28,7 +28,7 @@ public sealed class ScrubTests : IDisposable
     public void Dispose() => _temp.Dispose();
 
     [Fact]
-    public async Task MovingAcrossAVideoCard_ShowsTheFrameAtThatPosition_AndLeavingRestoresTheThumbnail()
+    public void MovingAcrossAVideoCard_ShowsTheFrameAtThatPosition_AndLeavingRestoresTheThumbnail() => UiThread.Run(async () =>
     {
         var folder = _temp.Combine("E", "動画");
         Directory.CreateDirectory(folder);
@@ -75,7 +75,7 @@ public sealed class ScrubTests : IDisposable
         await shell.WhenScrubLoaded();
         Assert.Null(photo.ScrubFrame);
         Assert.Null(video.ScrubFrame); // 前のカードはサムネイルに戻る
-    }
+    });
 
     private sealed class NullOpener : IFileOpener
     {

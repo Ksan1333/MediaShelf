@@ -13,6 +13,7 @@ namespace MediaShelf.Tests;
 /// v1.7.0（2026-11-09 ユーザー希望「UI を Pocket 版に寄せて」。強調色は Pocket と同じ青、左の一覧は色付きの札）。
 /// 色の値と、描いた画素で確かめる。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class PocketLookTests : IDisposable
 {
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", Guid.NewGuid().ToString("N"));

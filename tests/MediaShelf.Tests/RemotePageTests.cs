@@ -12,6 +12,7 @@ namespace MediaShelf.Tests;
 /// サーバーとの受け渡し（server.json。鍵は DPAPI）と、ページを描いた結果（文字の大きさ・地と文字の色の差）を確かめる。
 /// 描いた PNG は %TEMP%\MediaShelf.Tests に残す（目で見る確かめ用）。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class RemotePageTests : IDisposable
 {
     private static readonly Color PageBackground = Color.FromRgb(0x0B, 0x0B, 0x0D);

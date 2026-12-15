@@ -15,6 +15,7 @@ namespace MediaShelf.Tests;
 /// そのメディアにだけ自動で覚える（選ぶ画面はない）。メディアの編集画面のタブは 基本・フォルダー・作品のまとめ方・名前の形。
 /// 設定は 1 ページで左に目次（メディア／受信箱／表示／タグ／削除／その他。v1.0.2）。ファイル名はすべて架空。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class MediaViewTests : IDisposable
 {
     private readonly TempDirectory _temp = new();

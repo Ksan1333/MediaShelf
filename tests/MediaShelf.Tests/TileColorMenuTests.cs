@@ -10,6 +10,7 @@ namespace MediaShelf.Tests;
 /// アイコンの色のメニュー: どの項目にも、その色の見本が描かれる
 /// （2026-11-10 ユーザー指摘「灰色以外色が描画されてない」。見本の部品を使い回して最後の項目にしか出ていなかった）。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class TileColorMenuTests : IDisposable
 {
     private readonly TempDirectory _temp = new();

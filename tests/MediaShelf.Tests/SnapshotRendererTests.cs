@@ -6,6 +6,7 @@ using MediaShelf.App.Views;
 
 namespace MediaShelf.Tests;
 
+[Collection(ViewCollection.Name)]
 public sealed class SnapshotRendererTests : IDisposable
 {
     private readonly string _tempDir = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", Guid.NewGuid().ToString("N"));

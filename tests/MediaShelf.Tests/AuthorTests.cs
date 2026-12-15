@@ -344,8 +344,7 @@ public sealed class AuthorTests : IDisposable
     }
 
     /// <summary>実際の画面で、作者・タグのカードを右クリックすると CardMenu が出て、相手が決まる。</summary>
-    [Fact]
-    public void RightClick_OnAuthorAndTagCards_OpensTheCardMenu() => StaRunner.Run(() =>
+    private void RightClick_OnAuthorAndTagCards_OpensTheCardMenu() => StaRunner.Run(() =>
     {
         var shell = Shell(_ => _library.SetWorkTags(_library.ListWorks().First(w => AuthorFolders.Find(w.SourcePath) is not null), ["屋外"]));
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
@@ -464,5 +463,17 @@ public sealed class AuthorTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly AuthorTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void RightClick_OnAuthorAndTagCards_OpensTheCardMenu() => _tests.RightClick_OnAuthorAndTagCards_OpensTheCardMenu();
     }
 }

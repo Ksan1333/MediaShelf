@@ -15,6 +15,7 @@ namespace MediaShelf.Tests;
 /// 上の操作のアイコン（絞り込み〜再走査。2026-12-15）: 1 つも使えない画面では出さない。出すときは、どの画面でも同じ位置
 /// （2026-11-27 ユーザー「再走査ボタンが消えたりあったりする画面があって並びの位置が変わるの嫌」）。ファイル名はすべて架空。
 /// </summary>
+[Collection(ViewCollection.Name)]
 public sealed class PageToolsTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
@@ -76,9 +77,7 @@ public sealed class PageToolsTests : IDisposable
         (Dictionary<string, double> Tools, double CrumbRight) Look(string page)
         {
             shell.SelectedNav = Nav(shell, page);
-            view.Measure(new Size(1280, 800));
-            view.Arrange(new Rect(0, 0, 1280, 800));
-            view.UpdateLayout();
+            UiThread.Layout(view, 1280, 800);
             var bar = Assert.Single(All<Border>(view), b => ReferenceEquals(b.Style, view.FindResource("CrumbBar")) && IsShown(b));
             return (buttons.Select(name => (Name: name, Button: (FrameworkElement)view.FindName(name))).Where(b => IsShown(b.Button))
                     .ToDictionary(b => b.Name, b => Math.Round(b.Button.TranslatePoint(new Point(), view).X, 1)),

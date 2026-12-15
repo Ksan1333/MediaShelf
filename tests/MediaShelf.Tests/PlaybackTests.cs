@@ -63,7 +63,15 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal("ja", subtitle.Language);
 
         player.Seek(1.5);
-        await WaitUntil(() => Math.Abs(player.Position - 1.5) < 0.01, "1.5 秒へのシーク");
+        try
+        {
+            await WaitUntil(() => Math.Abs(player.Position - 1.5) < 0.01, "1.5 秒へのシーク");
+        }
+        catch (TimeoutException ex)
+        {
+            // 2026-12-15 に 1 度だけ届かなかった（同じことを 2 万回以上くり返しても出ない）。次に出たときに分かるよう、様子を書く
+            throw new TimeoutException($"{ex.Message}: 今は {player.Position} 秒・一時停止 {player.IsPaused}・長さ {player.Duration}", ex);
+        }
 
         player.Dispose();
         await player.Closed.WaitAsync(Timeout);
@@ -888,8 +896,7 @@ public sealed class PlaybackTests : IDisposable
     }
 
     /// <summary>下の帯はお気に入り・名前の変更・削除・詳細（i。2026-11-13）・その他だけ。ほかの操作はその他のメニューにある。</summary>
-    [Fact]
-    public void ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu()
+    private void ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu()
     {
         UiThread.Run(() =>
         {
@@ -1036,7 +1043,7 @@ public sealed class PlaybackTests : IDisposable
         var first = shell.Player!;
 
         first.NextWorkCommand.Execute(null);
-        await WaitUntil(() => !ReferenceEquals(shell.Player, first), "次の話");
+        await WaitUntil(() => shell.Player is { } player && !ReferenceEquals(player, first), "次の話"); // 入れ替わる途中は、一度 null になる
 
         Assert.Equal("架空アニメ - 02.mkv", shell.Player!.Title);
         shell.ClosePlayerCommand.Execute(null);
@@ -1063,7 +1070,7 @@ public sealed class PlaybackTests : IDisposable
         ((FakePlayer)factory.Created[^1].Inner).Finish();
         if (on)
         {
-            await WaitUntil(() => !ReferenceEquals(shell.Player, first), "次の作品");
+            await WaitUntil(() => shell.Player is { } player && !ReferenceEquals(player, first), "次の作品");
             Assert.Contains("架空アニメ - 02", shell.Player!.Title);
             Assert.False(((FakePlayer)factory.Created[^1].Inner).IsPaused);
             Assert.True(shell.Player.AutoNextWork); // 次の作品のバーも入のまま
@@ -1407,5 +1414,17 @@ public sealed class PlaybackTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly PlaybackTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu() => _tests.ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu();
     }
 }

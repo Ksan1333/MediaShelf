@@ -36,7 +36,7 @@ internal sealed class TempDirectory : IDisposable
                     Directory.Delete(Path, recursive: true);
                 return;
             }
-            catch (IOException) when (attempt < 20)
+            catch (IOException) when (attempt < 100) // WebView2 のプロセスは、混んでいると閉じてから数秒残る
             {
                 Thread.Sleep(100);
             }
@@ -90,6 +90,21 @@ internal static class UiThread
         thread.Join();
         if (error is not null)
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+    }
+
+    /// <summary>
+    /// 窓を出さずに画面を並べる。WPF は、並べるのに 0.3 秒より長くかかると残りをあとに回して戻るので
+    /// （混んでいるときに、途中の画面を確かめてしまう）、残りが済むまで待つ。
+    /// </summary>
+    public static void Layout(System.Windows.FrameworkElement view, double width, double height)
+    {
+        view.Measure(new System.Windows.Size(width, height));
+        view.Arrange(new System.Windows.Rect(0, 0, width, height));
+        for (var i = 0; i < 3; i++)
+        {
+            view.UpdateLayout();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background);
+        }
     }
 }
 

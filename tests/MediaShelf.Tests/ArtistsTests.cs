@@ -150,8 +150,7 @@ public sealed class ArtistsTests : IDisposable
     /// 2026-11-12 ユーザー希望「未登録の作者をタップしたらその人の作品が見れるようにしてほしい。でないとどんな人か分からない」:
     /// @tmp の作者も作者の索引に入れ、メディアのカード・作品を出す。ギャラリー（作者別 › 名前）には出ないので、その入口は出さない。
     /// </summary>
-    [Fact]
-    public void TmpAuthor_HasMediaAndWorks_LikeAnAuthorFolder()
+    private void TmpAuthor_HasMediaAndWorks_LikeAnAuthorFolder()
     {
         var shell = Shell(owned: true);
         var key = ShellViewModel.TmpAuthorKey("架空の投稿者");
@@ -189,8 +188,7 @@ public sealed class ArtistsTests : IDisposable
     }
 
     /// <summary>2026-11-12: メディアのカードをダブルクリックしたら、詳しい欄の中にそのメディアの作品だけを並べる。</summary>
-    [Fact]
-    public void AuthorMediaWorks_AreOnlyThatMediasWorks_AndCanBeShownInsideTheDetail()
+    private void AuthorMediaWorks_AreOnlyThatMediasWorks_AndCanBeShownInsideTheDetail()
     {
         var shell = Shell(owned: true);
         var key = shell.AuthorItems.Single(a => a.Name == "架空作家G").Key;
@@ -256,8 +254,7 @@ public sealed class ArtistsTests : IDisposable
     /// フォルダーだけの作者は「作者に登録」（青）が出る。
     /// </summary>
     /// <summary>2026-11-13 ユーザー希望「作者別とタグ別でも出るようにしてよ」: アーティストの一覧の右クリックも、メディア別と同じメニュー（CardMenu）。</summary>
-    [Fact]
-    public void ArtistList_RightClick_OpensTheCardMenu() => StaRunner.Run(() =>
+    private void ArtistList_RightClick_OpensTheCardMenu() => StaRunner.Run(() =>
     {
         var shell = Shell(owned: true);
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
@@ -299,8 +296,7 @@ public sealed class ArtistsTests : IDisposable
     /// 「たまに勝手にメディアからアーティストに戻っちゃう」: 一覧を読み直しても、同じ作者なら開いていたメディアの中のまま。
     /// ほかの作者を選んだら、メディアのカードに戻る。
     /// </summary>
-    [Fact]
-    public void ArtistPage_KeepsTheOpenMediaWhenReloaded() => StaRunner.Run(() =>
+    private void ArtistPage_KeepsTheOpenMediaWhenReloaded() => StaRunner.Run(() =>
     {
         var shell = Shell(owned: true);
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
@@ -320,8 +316,7 @@ public sealed class ArtistsTests : IDisposable
     });
 
     /// <summary>2026-12-15: 作者別でも、Ctrl+F でその画面の検索欄へ移る。</summary>
-    [Fact]
-    public void CtrlF_GoesToTheSearchBoxOfThePage() => StaRunner.Run(() =>
+    private void CtrlF_GoesToTheSearchBoxOfThePage() => StaRunner.Run(() =>
     {
         var shell = Shell(owned: true);
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
@@ -340,8 +335,7 @@ public sealed class ArtistsTests : IDisposable
     /// 手元の作者の索引を裏で作っていればできるのを待ってから一覧を作る（そのあいだ画面のスレッドは待たない）。
     /// そのあいだに同期の読み直しをしたら、裏で読んだ古い結果は使わない。
     /// </summary>
-    [Fact]
-    public void ArtistPage_ReadsCollectDbInTheBackground() => UiThread.Run(async () =>
+    private void ArtistPage_ReadsCollectDbInTheBackground() => UiThread.Run(async () =>
     {
         var shell = Shell(owned: true);
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
@@ -389,8 +383,7 @@ public sealed class ArtistsTests : IDisposable
         try { return FirstText(root); } catch (InvalidOperationException) { return null; }
     }
 
-    [Fact]
-    public void ArtistScreen_DrawsListAndDetail()
+    private void ArtistScreen_DrawsListAndDetail()
     {
         var registered = Path.Combine(_temp.Path, "artists-g.png");
         var folderOnly = Path.Combine(_temp.Path, "artists-h.png");
@@ -439,5 +432,35 @@ public sealed class ArtistsTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+
+    /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen : IDisposable
+    {
+        private readonly ArtistsTests _tests = new();
+
+        public void Dispose() => _tests.Dispose();
+
+        [Fact]
+        public void ArtistList_RightClick_OpensTheCardMenu() => _tests.ArtistList_RightClick_OpensTheCardMenu();
+
+        [Fact]
+        public void ArtistPage_KeepsTheOpenMediaWhenReloaded() => _tests.ArtistPage_KeepsTheOpenMediaWhenReloaded();
+
+        [Fact]
+        public void CtrlF_GoesToTheSearchBoxOfThePage() => _tests.CtrlF_GoesToTheSearchBoxOfThePage();
+
+        [Fact]
+        public void ArtistPage_ReadsCollectDbInTheBackground() => _tests.ArtistPage_ReadsCollectDbInTheBackground();
+
+        [Fact]
+        public void TmpAuthor_HasMediaAndWorks_LikeAnAuthorFolder() => _tests.TmpAuthor_HasMediaAndWorks_LikeAnAuthorFolder();
+
+        [Fact]
+        public void AuthorMediaWorks_AreOnlyThatMediasWorks_AndCanBeShownInsideTheDetail() => _tests.AuthorMediaWorks_AreOnlyThatMediasWorks_AndCanBeShownInsideTheDetail();
+
+        [Fact]
+        public void ArtistScreen_DrawsListAndDetail() => _tests.ArtistScreen_DrawsListAndDetail();
     }
 }
