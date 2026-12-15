@@ -253,7 +253,6 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <ContentPresenter Width="36" Height="36" Content="{Binding}" ContentTemplate="{StaticResource Face}" VerticalAlignment="Center"/>
                                     <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
@@ -263,13 +262,16 @@
                                             <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                                        Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
                                         </DockPanel>
-                                        <TextBlock Text="{Binding SubText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                   TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                        <!-- 2026-12-15: 「未保存 N」は下の段の右に置く（前は名前の段の右にあり、サイドバーの幅だと、お気に入りの作者の名前が 3 文字しか見えなかった） -->
+                                        <DockPanel Margin="0,2,0,0">
+                                            <Border DockPanel.Dock="Right" CornerRadius="8" Padding="7,0" Margin="8,0,0,0" VerticalAlignment="Center" Background="#FF18334E"
+                                                    Visibility="{Binding NewVisibility}" ToolTip="サイトで見つけて、まだ保存していない作品の数">
+                                                <TextBlock Text="{Binding NewText}" FontSize="12" FontWeight="SemiBold" Foreground="#FF64B5FF"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding SubText}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
                                     </StackPanel>
-                                    <Border Grid.Column="2" CornerRadius="9" Padding="7,1" Margin="8,0,0,0" VerticalAlignment="Center" Background="#FF18334E"
-                                            Visibility="{Binding NewVisibility}" ToolTip="サイトで見つけて、まだ保存していない作品の数">
-                                        <TextBlock Text="{Binding NewText}" FontSize="12" FontWeight="SemiBold" Foreground="#FF64B5FF"/>
-                                    </Border>
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

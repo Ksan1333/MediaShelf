@@ -292,6 +292,53 @@ public sealed class ArtistsTests : IDisposable
     });
 
     /// <summary>
+    /// 2026-12-15: お気に入りの星と「未保存 N」があっても、サイドバーの一覧で名前が切れない
+    /// （前は名前の右に並べていて、サイドバーの幅だと「架空作…」と 3 文字しか見えなかった）。
+    /// </summary>
+    private void ArtistList_ShowsTheWholeName_WithStarAndUnsavedCount() => StaRunner.Run(() =>
+    {
+        var shell = Shell(owned: true);
+        var store = new Store(Path.Combine(_temp.Combine("data"), CollectImport.FileName));
+        var pixiv = CreatorAccounts.Parse("https://www.pixiv.net/users/10000001")!;
+        store.SaveCreator(null, new CreatorDraft("架空作家G", "イラスト", null, true, [], [pixiv]));
+        store.RecordItemAccounts(Sources.Pixiv,
+            Enumerable.Range(1, 5).Select(i => ($"9000000{i}", pixiv.AccountId, (string?)$"架空の作品 その{i}", (string?)null, (string?)null)).ToList());
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        var page = (MediaShelf.App.Collect.ArtistsPage)((System.Windows.Controls.ContentControl)view.FindName("ArtistsHost")).Content;
+        var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
+        window.Show();
+        try
+        {
+            System.Windows.Controls.ListBoxItem? item = null;
+            for (var i = 0; i < 20 && item is null; i++)
+            {
+                view.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                if (i == 0)
+                    page.Reload();
+                view.UpdateLayout();
+                item = page.ArtistList.Items.Cast<MediaShelf.App.Collect.ArtistsPage.ArtistRow>().Where(r => r.Name == "架空作家G")
+                    .Select(r => page.ArtistList.ItemContainerGenerator.ContainerFromItem(r)).OfType<System.Windows.Controls.ListBoxItem>().FirstOrDefault();
+            }
+            Assert.NotNull(item);
+            var texts = Texts(item).ToList();
+            Assert.Contains(texts, t => t.Text == "未保存 5" && t.IsVisible);
+            var name = texts.Single(t => t.Text == "架空作家G");
+            var whole = new System.Windows.Controls.TextBlock { Text = name.Text, FontFamily = name.FontFamily, FontSize = name.FontSize, FontWeight = name.FontWeight };
+            whole.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
+            Assert.True(name.ActualWidth >= whole.DesiredSize.Width, $"名前の幅 {name.ActualWidth:0} が、文字の幅 {whole.DesiredSize.Width:0} より狭い");
+        }
+        finally
+        {
+            window.Close();
+        }
+        return 0;
+    });
+
+    private static IEnumerable<System.Windows.Controls.TextBlock> Texts(System.Windows.DependencyObject root) =>
+        Enumerable.Range(0, System.Windows.Media.VisualTreeHelper.GetChildrenCount(root)).Select(i => System.Windows.Media.VisualTreeHelper.GetChild(root, i))
+            .SelectMany(child => child is System.Windows.Controls.TextBlock text ? [text] : Texts(child));
+
+    /// <summary>
     /// 2026-11-13 ユーザー指摘「ビュワーから戻った時にアーティストのメディア別じゃなくてアーティストページまで戻っちゃう」
     /// 「たまに勝手にメディアからアーティストに戻っちゃう」: 一覧を読み直しても、同じ作者なら開いていたメディアの中のまま。
     /// ほかの作者を選んだら、メディアのカードに戻る。
@@ -444,6 +491,9 @@ public sealed class ArtistsTests : IDisposable
 
         [Fact]
         public void ArtistList_RightClick_OpensTheCardMenu() => _tests.ArtistList_RightClick_OpensTheCardMenu();
+
+        [Fact]
+        public void ArtistList_ShowsTheWholeName_WithStarAndUnsavedCount() => _tests.ArtistList_ShowsTheWholeName_WithStarAndUnsavedCount();
 
         [Fact]
         public void ArtistPage_KeepsTheOpenMediaWhenReloaded() => _tests.ArtistPage_KeepsTheOpenMediaWhenReloaded();
