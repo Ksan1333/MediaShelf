@@ -25,13 +25,13 @@ public sealed partial class ShellViewModel
     /// <summary>作者の画面（集めるを引き継いだあとの作者別）の作者の一覧（2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」）。</summary>
     public bool SidebarShowsArtistList => IsArtistsPage;
 
-    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree && !SidebarShowsBackupTree && !SidebarShowsSettingsTree && !SidebarShowsArtistList;
+    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree && !SidebarShowsBackupTree && !SidebarShowsSettingsTree && !SidebarShowsArtistList && !SidebarShowsComikeList;
 
     /// <summary>
     /// サイドバーを閉じている間、下の段のツリーを画面の左に出すか（2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」）。
     /// 作品の一覧・タグ別・作者別・重複の画面だけ（設定・バックアップは自分のツリー、ホーム・集めるは出さない）。
     /// </summary>
-    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsArtistsPage || IsDuplicatesPage || IsBackupPage || IsSettingsPage);
+    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsArtistsPage || IsComikePage || IsDuplicatesPage || IsBackupPage || IsSettingsPage);
 
     /// <summary>右上のボタン（カードとリスト・並べ替え・グループ・表示・再走査）を出す一覧の画面（2026-11-27 ユーザー希望「トップバーはすべての画面で共通にして」。回答「一覧の画面で同じ形」）。
     /// タグ別・作者別では、使えないボタンは淡色。</summary>
@@ -47,6 +47,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(SidebarShowsBackupTree));
         OnPropertyChanged(nameof(SidebarShowsSettingsTree));
         OnPropertyChanged(nameof(SidebarShowsArtistList));
+        OnPropertyChanged(nameof(SidebarShowsComikeList));
         RaisePageLayout(); // 2026-11-27: 検索バー・パンくず
         OnPropertyChanged(nameof(SidebarShowsDiskTree));
     }

@@ -106,11 +106,11 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// メインの窓だけで開く項目（設定・作者別。作者別はアーティストの画面を使う）。集める（サイト・ダウンロード）は 2026-11-25 から分けた窓でも開ける
+    /// メインの窓だけで開く項目（設定・作者別・コミケモード。作者別はアーティストの画面を使う）。集める（サイト・ダウンロード）は 2026-11-25 から分けた窓でも開ける
     /// （画面は 1 つだけで、開いた窓へ移す。ほかの窓がサイト・ダウンロードを出していれば、その窓を前に出す。OnSelectedNavChanged）。
     /// </summary>
     private bool IsMainOnly(NavItem? nav) =>
-        nav is { IsSettings: true } || (nav is { IsAuthors: true } && ArtistsAvailable);
+        nav is { IsSettings: true } or { IsComike: true } || (nav is { IsAuthors: true } && ArtistsAvailable);
 
     /// <summary>タブを帯の外へ出して、別の窓に分けられるか（タブが 2 つ以上・メインの窓だけの画面でない）。</summary>
     public bool CanDetachTab(ScreenTab tab) =>

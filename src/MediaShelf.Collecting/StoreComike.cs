@@ -1,0 +1,122 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+
+namespace MediaShelf.Collecting;
+
+/// <summary>コミケモードのお気に入りのサークル 1 つ。</summary>
+/// <param name="Circle">登録・更新したときの一覧の中身（コミケラボのデータがなくても、一覧と作品を出せるように覚えておく）。</param>
+/// <param name="CreatorId">作者別に登録した作者（まだなら null）。</param>
+public sealed record ComikeFavorite(string Event, ComikeCircle Circle, ComikePriority Priority, string? Memo, long? CreatorId, DateTimeOffset AddedAt);
+
+public sealed partial class Store
+{
+    // ───────────── コミケモード（2026-12-15） ─────────────
+
+    const string ComikeSchema = """
+        CREATE TABLE IF NOT EXISTS comike_circle(
+            event TEXT NOT NULL, circle_id INTEGER NOT NULL, priority INTEGER NOT NULL, memo TEXT,
+            creator_id INTEGER REFERENCES creator(id) ON DELETE SET NULL,
+            added_at TEXT NOT NULL, data TEXT NOT NULL,
+            PRIMARY KEY(event, circle_id));
+        """;
+
+    /// <summary>お気に入りのサークルがある開催の回（新しい順）。</summary>
+    public List<string> GetComikeEvents()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT DISTINCT event FROM comike_circle");
+        using var r = cmd.ExecuteReader();
+        var list = new List<string>();
+        while (r.Read()) list.Add(r.GetString(0));
+        return list.OrderByDescending(e => e.Length).ThenByDescending(e => e, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>その回のお気に入りのサークル（日 → ホール → 場所の順）。</summary>
+    public List<ComikeFavorite> GetComikeFavorites(string eventId)
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT data, priority, memo, creator_id, added_at FROM comike_circle WHERE event=$e", ("$e", eventId));
+        using var r = cmd.ExecuteReader();
+        var list = new List<ComikeFavorite>();
+        while (r.Read())
+            if (JsonSerializer.Deserialize<ComikeCircle>(r.GetString(0)) is { } circle)
+                list.Add(new(eventId, circle, (ComikePriority)r.GetInt32(1), Str(r, 2), r.IsDBNull(3) ? null : r.GetInt64(3), Dto(r, 4) ?? DateTimeOffset.MinValue));
+        return [.. list.OrderBy(f => f.Circle, ComikeCircleOrder.Instance)];
+    }
+
+    /// <summary>
+    /// お気に入りに入れる。もう入っているサークルは、行きたさと一覧の中身（作品・お品書きなど）を新しくし、メモと作者のつながりは残す。
+    /// 入れた数（新しく入れたもの）を返す。
+    /// </summary>
+    public int SaveComikeFavorites(string eventId, IEnumerable<(ComikeCircle Circle, ComikePriority Priority)> circles)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        var before = Convert.ToInt32(Scalar(c, "SELECT COUNT(*) FROM comike_circle WHERE event=$e", ("$e", eventId)));
+        foreach (var (circle, priority) in circles)
+            Exec(c, """
+                INSERT INTO comike_circle(event, circle_id, priority, added_at, data) VALUES($e, $i, $p, $now, $d)
+                ON CONFLICT(event, circle_id) DO UPDATE SET priority=excluded.priority, data=excluded.data
+                """, ("$e", eventId), ("$i", circle.Id), ("$p", (int)priority), ("$now", Iso(Now)), ("$d", JsonSerializer.Serialize(circle)));
+        var after = Convert.ToInt32(Scalar(c, "SELECT COUNT(*) FROM comike_circle WHERE event=$e", ("$e", eventId)));
+        tx.Commit();
+        return after - before;
+    }
+
+    /// <summary>お気に入りのサークルの中身だけを新しくする（コミケラボのデータを取り直したとき）。</summary>
+    public void UpdateComikeCircles(string eventId, IEnumerable<ComikeCircle> circles)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        foreach (var circle in circles)
+            Exec(c, "UPDATE comike_circle SET data=$d WHERE event=$e AND circle_id=$i", ("$e", eventId), ("$i", circle.Id), ("$d", JsonSerializer.Serialize(circle)));
+        tx.Commit();
+    }
+
+    /// <summary>お気に入りから外す（カットの画像・作者の登録は消さない）。</summary>
+    public void DeleteComikeFavorite(string eventId, long circleId)
+    {
+        using var c = Open();
+        Exec(c, "DELETE FROM comike_circle WHERE event=$e AND circle_id=$i", ("$e", eventId), ("$i", circleId));
+    }
+
+    public void SetComikeMemo(string eventId, long circleId, string? memo)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE comike_circle SET memo=$m WHERE event=$e AND circle_id=$i", ("$m", Blank(memo)), ("$e", eventId), ("$i", circleId));
+    }
+
+    /// <summary>お気に入りのサークルと、作者別の作者をつなぐ。</summary>
+    public void SetComikeCreator(string eventId, long circleId, long? creatorId)
+    {
+        using var c = Open();
+        Exec(c, "UPDATE comike_circle SET creator_id=$c WHERE event=$e AND circle_id=$i", ("$c", creatorId), ("$e", eventId), ("$i", circleId));
+    }
+}
+
+/// <summary>サークルの並び：日 → ホール → ブロック → 番号 → a・b。</summary>
+public sealed class ComikeCircleOrder : IComparer<ComikeCircle>
+{
+    public static ComikeCircleOrder Instance { get; } = new();
+
+    static int HallIndex(string hall)
+    {
+        for (var i = 0; i < Comike.Halls.Count; i++)
+            if (Comike.Halls[i].Key == hall) return i;
+        return Comike.Halls.Count;
+    }
+
+    public int Compare(ComikeCircle? a, ComikeCircle? b)
+    {
+        if (a is null || b is null) return a is null ? b is null ? 0 : -1 : 1;
+        if (a.Day != b.Day) return a.Day.CompareTo(b.Day);
+        if (a.Hall != b.Hall) return HallIndex(a.Hall).CompareTo(HallIndex(b.Hall));
+        var (p, q) = (ComikePlace.Parse(a.Place), ComikePlace.Parse(b.Place));
+        if (p is null || q is null) return string.CompareOrdinal(a.Place, b.Place);
+        var block = string.CompareOrdinal(p.Block, q.Block);
+        if (block != 0) return block;
+        if (p.Number != q.Number) return p.Number.CompareTo(q.Number);
+        var side = string.CompareOrdinal(p.Side, q.Side);
+        return side != 0 ? side : a.Id.CompareTo(b.Id);
+    }
+}

@@ -114,6 +114,7 @@ public sealed partial class Store
               AND NOT EXISTS (SELECT 1 FROM creator_account a WHERE a.creator_id=$into AND a.source=r.source AND a.account_id=r.account_id)
             """, ("$into", intoId), ("$from", fromId));
         Exec(c, "INSERT OR IGNORE INTO creator_tag(creator_id, tag) SELECT $into, tag FROM creator_tag WHERE creator_id=$from", ("$into", intoId), ("$from", fromId));
+        Exec(c, "UPDATE comike_circle SET creator_id=$into WHERE creator_id=$from", ("$into", intoId), ("$from", fromId));
         Exec(c, """
             UPDATE creator SET
               favorite = MAX(favorite, (SELECT favorite FROM creator WHERE id=$from)),
@@ -210,6 +211,30 @@ public sealed partial class Store
         }
         tx.Commit();
         return added;
+    }
+
+    /// <summary>
+    /// 作者に足すだけの変更（2026-12-15: コミケの参加者・ジャンル）。今あるタグ・メモ・名前は変えない。メモの行は、同じ行がなければ最後に足す。
+    /// </summary>
+    public void AddToCreator(long id, IEnumerable<string> tags, string? memoLine = null, bool favorite = false)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        if (Scalar(c, "SELECT id FROM creator WHERE id=$id", ("$id", id)) is null) return;
+        var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var cmd = Cmd(c, "SELECT tag FROM creator_tag WHERE creator_id=$id", ("$id", id)))
+        using (var r = cmd.ExecuteReader())
+            while (r.Read()) have.Add(r.GetString(0));
+        foreach (var tag in NormalizeTags(tags))
+            if (have.Add(tag)) Exec(c, "INSERT INTO creator_tag(creator_id, tag) VALUES($c, $t)", ("$c", id), ("$t", tag));
+        if (Blank(memoLine) is string line)
+        {
+            var memo = Scalar(c, "SELECT memo FROM creator WHERE id=$id", ("$id", id)) as string;
+            if (memo is null || !memo.Split('\n').Any(l => l.Trim() == line.Trim()))
+                Exec(c, "UPDATE creator SET memo=$m WHERE id=$id", ("$m", memo is null ? line : memo + "\n" + line), ("$id", id));
+        }
+        if (favorite) Exec(c, "UPDATE creator SET favorite=1 WHERE id=$id", ("$id", id));
+        tx.Commit();
     }
 
     /// <summary>作者のアイコンを取り直す（次に一覧を出したときに取りに行く）。</summary>

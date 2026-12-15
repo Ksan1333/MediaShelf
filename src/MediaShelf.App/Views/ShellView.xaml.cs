@@ -68,6 +68,8 @@ public partial class ShellView : UserControl
                     ShowArtists(shell);
                 if (shell.IsRemotePage)
                     ShowRemote();
+                if (shell.IsComikePage)
+                    ShowComike(shell);
                 if (shell.IsSettingsPage)
                     ShowCollectSettings(shell);
                 ApplySplitLayout(); // 2026-11-22: 画面を作る前にギャラリーと並べてビューアを開いていたとき
@@ -396,6 +398,24 @@ public partial class ShellView : UserControl
         (ArtistsHost.Content as MediaShelf.App.Collect.ArtistsPage)?.PlaceParts(ArtistsSearchHost, ArtistsSideHost);
     }
 
+    /// <summary>
+    /// 「ツール › コミケモード」（2026-12-15）。作者の登録とサイトのログインを集めると一緒に使うので、集めるの画面を作ってから出す。
+    /// 集めるをまだ始めていなければ、その案内だけを出す。
+    /// </summary>
+    private void ShowComike(ShellViewModel shell)
+    {
+        if (ComikeHost.Content is not MediaShelf.App.Collect.ComikePage)
+            ComikeHost.Content = EnsureCollect(shell)?.Comike as object ?? new TextBlock
+            {
+                Text = "コミケモードは、「集める › サイト」を始めると使えます。",
+                FontSize = 14,
+                Foreground = TryFindResource("SubtleTextBrush") as Brush ?? Brushes.Gray,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+        (ComikeHost.Content as MediaShelf.App.Collect.ComikePage)?.PlaceParts(ComikeSearchHost, ComikeSideHost);
+    }
+
     /// <summary>設定の「集める」の節。引き継いだあと、初めて設定を開いたときに作る（引き継ぐ前は案内だけ）。</summary>
     private void ShowCollectSettings(ShellViewModel shell)
     {
@@ -434,6 +454,8 @@ public partial class ShellView : UserControl
             ShowArtists(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsRemotePage) && shell.IsRemotePage)
             ShowRemote();
+        if (e.PropertyName == nameof(ShellViewModel.IsComikePage) && shell.IsComikePage)
+            ShowComike(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsSettingsPage) && shell.IsSettingsPage)
             ShowCollectSettings(shell);
         if (e.PropertyName == nameof(ShellViewModel.SettingsSection))

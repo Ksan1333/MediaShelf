@@ -1949,6 +1949,8 @@
                               Visibility="{Binding SidebarShowsDiskTree, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」: 作者の画面（ArtistsPage）の作者の一覧 -->
                     <ContentControl x:Name="ArtistsSideHost" Focusable="False" Visibility="{Binding SidebarShowsArtistList, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 2026-12-15: コミケモードのサークルの一覧（作者別と同じ置き方。ComikePage.PlaceParts） -->
+                    <ContentControl x:Name="ComikeSideHost" Focusable="False" Visibility="{Binding SidebarShowsComikeList, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり"
                               Visibility="{Binding SidebarShowsAuthorTree, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり"
@@ -2316,6 +2318,8 @@
                                Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" />
                     <TextBlock Text="{Binding ArtistsCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
                                Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="{Binding ComikeCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+                               Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
                     <!-- v1.12.0: 進んでいる作業と「中止」は右下のパネル（ActivityPanel）に移した。ここは知らせだけ -->
                     <!-- 2026-11-23: 長い結果は要点だけを出し、「くわしく」で全部を見る。切れた文はマウスを乗せると全部出る -->
                     <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="12,3" Style="{StaticResource FilterButton}" Content="くわしく"
@@ -2768,6 +2772,8 @@
                 <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」: 作者の画面（ArtistsPage）の検索・並べ方・絞り込み・作者を登録の段を、検索バーの場所に -->
                 <ContentControl x:Name="ArtistsSearchHost" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Focusable="False"
                                 Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
+                <ContentControl x:Name="ComikeSearchHost" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Focusable="False"
+                                Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
                 <Border x:Name="PlainCrumbBar" Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding ShowPlainCrumb, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel MinHeight="30">
@@ -4175,6 +4181,9 @@
 
             <!-- スマホから見る（2026-11-30 ユーザー「ツールに組み込んで、別ウインドウで開かないように」）: 中身は Remote/RemotePage。初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="RemoteHost" Focusable="False" Visibility="{Binding IsRemotePage, Converter={StaticResource BoolToVisibility}}" />
+
+            <!-- コミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」）: 中身は Collect/ComikePage。初めて開いたときに ShellView.xaml.cs で作る -->
+            <ContentControl x:Name="ComikeHost" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- アーティストの画面（MediaPick の統合の段階4。2026-11-11）: 作者別。集めるを引き継いだあと、初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="ArtistsHost" Focusable="False" ContextMenu="{StaticResource GalleryMenu}" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />

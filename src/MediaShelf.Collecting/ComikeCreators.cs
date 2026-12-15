@@ -1,0 +1,111 @@
+using System.Text;
+
+namespace MediaShelf.Collecting;
+
+/// <summary>お気に入りのサークルを作者別に登録した結果。</summary>
+/// <param name="Added">新しく登録した作者の数。</param>
+/// <param name="Updated">前から登録してあった作者の数（お気に入り・タグ・足りないアカウントだけを足した）。</param>
+public sealed record ComikeRegisterResult(int Added, int Updated);
+
+/// <summary>
+/// コミケのサークルと作者別の作者をつなぐ（2026-12-15 ユーザー希望「ここに在るサークルをお気に入りアーティストに登録し、タグ付けしてくれないか？」
+/// 「C109コミケ参加者を日ごとに分けてくれないか」）。
+/// </summary>
+public static class ComikeCreators
+{
+    /// <summary>サークルの pixiv・X・DLsite・FANZA を、作者のアカウントにしたもの。</summary>
+    public static IReadOnlyList<AccountRef> Accounts(ComikeCircle circle) =>
+        new[] { circle.PixivUrl, circle.XUrl, circle.DlsiteUrl, circle.FanzaUrl }
+            .Where(u => u.Length > 0).Select(CreatorAccounts.Parse).OfType<AccountRef>().ToList();
+
+    /// <summary>作者に付けるタグ（回・日・ジャンル）。</summary>
+    public static IReadOnlyList<string> Tags(string eventId, ComikeCircle circle) =>
+        [eventId, Comike.DayTag(eventId, circle.Day), .. Comike.GenreTags(circle)];
+
+    /// <summary>作者のメモに足す行（作者別の検索は、メモの中のサークル名でも見つかる）。</summary>
+    public static string MemoLine(string eventId, ComikeCircle circle) => $"{eventId} {ComikeEvent.DayName(circle.Day)} {circle.Place} {circle.Name}";
+
+    /// <summary>
+    /// 登録してある作者の中から、このサークルの作者を探す。pixiv・X・DLsite のアカウントが同じ作者を先に、
+    /// なければ「作者名 (サークル名)」と登録してあって、サークル名が同じ作者（4 文字以上。ありふれた短い名前は別の人のことがある）。
+    /// </summary>
+    public static CreatorSummary? Find(IReadOnlyList<CreatorSummary> creators, ComikeCircle circle)
+    {
+        var accounts = Accounts(circle).Where(a => a.Source != Sources.Web).ToList();
+        foreach (var account in accounts)
+            if (creators.FirstOrDefault(c => c.Accounts.Any(a => a.Source == account.Source && a.AccountId == account.AccountId)) is { } same)
+                return same;
+        var name = Key(circle.Name);
+        return name.Length < 4 ? null : creators.FirstOrDefault(c => CircleIn(c.Name) is { } inner && Key(inner) == name);
+    }
+
+    /// <summary>「作者名 (サークル名)」のサークル名。</summary>
+    static string? CircleIn(string name)
+    {
+        var text = name.Trim().Replace('（', '(').Replace('）', ')');
+        var open = text.IndexOf('(');
+        return open > 0 && text.EndsWith(')') ? text[(open + 1)..^1].Trim() : null;
+    }
+
+    /// <summary>名前を比べるときの形（全角・半角、大文字・小文字、空白・記号の違いを見ない）。</summary>
+    internal static string Key(string name) =>
+        string.Concat(name.Normalize(NormalizationForm.FormKC).Where(char.IsLetterOrDigit)).ToLowerInvariant();
+
+    /// <summary>新しく登録するときの名前。作者名（「A, B」のように並んでいれば最初の名前）、なければサークル名。同じ名前の別の作者がいれば「作者名 (サークル名)」。</summary>
+    public static string NewName(IReadOnlyList<CreatorSummary> creators, ComikeCircle circle)
+    {
+        var author = circle.Author.Split([',', '，', '、'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault() ?? "";
+        var name = author.Length > 0 ? author : circle.Name.Trim();
+        return author.Length > 0 && circle.Name.Trim() is { Length: > 0 } booth && Key(booth) != Key(name)
+            && creators.Any(c => Key(c.Name) == Key(name)) ? $"{name} ({booth})" : name;
+    }
+
+    /// <summary>
+    /// お気に入りのサークルを作者別に登録する。前からの作者は、名前・種類・今あるタグとアカウントを変えず、お気に入り・タグ・足りないアカウント・メモの 1 行だけを足す。
+    /// </summary>
+    /// <param name="favorite">作者もお気に入りにする（false でも、前からのお気に入りは外さない）。</param>
+    public static ComikeRegisterResult Register(Store store, string eventId, IReadOnlyList<ComikeFavorite> favorites, bool favorite = true)
+    {
+        var creators = store.GetCreators();
+        var (added, updated) = (0, 0);
+        foreach (var item in favorites)
+        {
+            var circle = item.Circle;
+            var tags = Tags(eventId, circle);
+            var existing = creators.FirstOrDefault(c => c.Id == item.CreatorId) ?? Find(creators, circle);
+            long id;
+            if (existing is not null)
+            {
+                id = existing.Id;
+                store.AddToCreator(id, tags, MemoLine(eventId, circle), favorite);
+                store.AddFoundCreatorAccounts(id, Accounts(circle));
+                updated++;
+            }
+            else
+            {
+                id = store.SaveCreator(null, new(NewName(creators, circle), null, MemoLine(eventId, circle), favorite, tags, Accounts(circle), circle.Adult));
+                added++;
+                creators = store.GetCreators(); // 同じ作者のサークルが 2 つあれば、次からは今の作者に足す
+            }
+            store.SetComikeCreator(eventId, circle.Id, id);
+        }
+        return new(added, updated);
+    }
+
+    /// <summary>作者別に登録してある作者のうち、この回に出る人（アカウントが同じサークル。お気に入りに入れていない人を見つけるのに使う）。</summary>
+    public static List<(CreatorSummary Creator, ComikeCircle Circle)> Attending(IReadOnlyList<CreatorSummary> creators, IEnumerable<ComikeCircle> circles)
+    {
+        var byAccount = new Dictionary<(string, string), CreatorSummary>();
+        foreach (var creator in creators)
+            foreach (var account in creator.Accounts.Where(a => a.Source != Sources.Web))
+                byAccount.TryAdd((account.Source, account.AccountId), creator);
+        var list = new List<(CreatorSummary, ComikeCircle)>();
+        foreach (var circle in circles)
+        {
+            if (circle.Pixiv is { } pixiv && byAccount.TryGetValue((Sources.Pixiv, pixiv), out var p)) list.Add((p, circle));
+            else if (circle.X is { } x && byAccount.TryGetValue((Sources.X, x.ToLowerInvariant()), out var q)) list.Add((q, circle));
+            else if (circle.Dlsite is { } rg && byAccount.TryGetValue((Sources.Dlsite, rg), out var d)) list.Add((d, circle));
+        }
+        return list;
+    }
+}

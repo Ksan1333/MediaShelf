@@ -334,7 +334,8 @@ public static class SnapshotScenario
             var artists = options.Page == ShellViewModel.AuthorsLabel && SnapshotOptions.ArtistTabs.Contains(options.SettingsTab); // アーティストの画面（段階4）
             // 2026-11-29（ADR 0013）: 集めるで保存した音声作品を新着の整理に出す見本。架空の音声作品を DLsite で保存した記録を作る
             var savedAudio = options.Page == "新着の整理" && options.Dialog is "inbox-saved-audio" or "inbox-saved-audio-menu";
-            var collect = options.Page is "集める" or "サイト" or "ダウンロード" || collectSettings || artists || savedAudio;
+            var comike = options.Page == ShellViewModel.ComikeLabel; // コミケモード（2026-12-15。架空のサークルと配置図）
+            var collect = options.Page is "集める" or "サイト" or "ダウンロード" || collectSettings || artists || savedAudio || comike;
             if (savedAudio && library.GetRoots().FirstOrDefault()?.CurrentPath is { } savedRoot)
             {
                 var savedStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
@@ -342,12 +343,18 @@ public static class SnapshotScenario
                 savedStore.RecordSaved(MediaShelf.Collecting.Sources.Dlsite, "RJ00000001", null, "架空の音声作品",
                     Path.Combine(savedRoot, @"40_voice\[RJ00000001] 架空の音声作品"));
             }
-            if (options.Page is "サイト" or "ダウンロード" || collectSettings || artists)
+            if (options.Page is "サイト" or "ダウンロード" || collectSettings || artists || comike)
             {
                 var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
                 MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
                 if (artists)
                     AddDemoCreators(collectStore, library.GetRoots().FirstOrDefault()?.CurrentPath);
+                if (comike)
+                {
+                    if (options.SettingsTab != "お気に入りなし")
+                        DemoComike.Write(collectStore, MediaShelf.App.Collect.CollectView.CollectFolder(data));
+                    MediaShelf.App.Collect.CollectView.ComikeThumbnailsForSnapshot = DemoComike.Thumbnails;
+                }
                 if (options.Page == "サイト" && options.SettingsTab == "YouTube")
                 {
                     // 2026-11-15: 架空の再生リストと動画（長さつき。1本は確認済み）。保存の記録はないので「archive.txt にない動画」に並ぶ
@@ -641,7 +648,7 @@ public static class SnapshotScenario
                 shell.OpenItemCommand.Execute(group); // v0.58.0: 「フォルダーにまとめる」のグループに入る
                 shell.LoadAllThumbnails();
             }
-            else if (options.Open is { } open && !artists) // アーティストの画面では --open は選ぶ作者の名前
+            else if (options.Open is { } open && !artists && !comike) // アーティストの画面では --open は選ぶ作者の名前
             {
                 if (options.Split)
                     shell.SplitWithGallery = true; // 2026-11-22: ギャラリーと並べる（覚えた設定で開いたのと同じ）
@@ -811,8 +818,16 @@ public static class SnapshotScenario
                 if (options.SettingsTab == "アーティストの未登録")
                     artistsPage.SelectTmpAuthor(options.Open ?? "架空の投稿者"); // 2026-11-12: 未登録の作者を選ぶと作品を出す
             }
+            if (comike && shellView.ComikeHost.Content is MediaShelf.App.Collect.ComikePage comikePage)
+            {
+                Wait(comikePage.ReloadAsync());
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale); // 幅から列の数を決める
+                comikePage.ShowSample(options.SettingsTab switch { "配置図" => "map", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", _ => "cuts" }, options.Open);
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                Wait(Task.Delay(1500)); // カットと作品の絵（画面に出てから裏で読む）
+            }
             // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）
-            if (collect && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
+            if (collect && !comike && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
             {
                 if (collectTab == "エラー")
                     collectView.AddDemoErrors(); // 2026-11-13: エラーの「すべて再試行」

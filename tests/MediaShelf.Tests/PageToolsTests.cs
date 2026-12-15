@@ -124,7 +124,7 @@ public sealed class PageToolsTests : IDisposable
     public void CollectPages_HaveNoTools()
     {
         var shell = Shell();
-        foreach (var page in new[] { "サイト", "ダウンロード", "スマホから見る" })
+        foreach (var page in new[] { "サイト", "ダウンロード", "スマホから見る", "コミケモード" })
         {
             shell.SelectedNav = Nav(shell, page);
             Assert.Equal((page, false, false), (page, shell.HasPageTools, shell.CanShowFilters));

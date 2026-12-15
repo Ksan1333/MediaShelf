@@ -265,6 +265,9 @@ public sealed class ScreenTabTests : IDisposable
         main.NewTabCommand.Execute(null);
         main.SelectedNav = Nav(main, "設定");
         Assert.False(main.CanDetachTab(main.ActiveTab)); // 設定のタブは分けない（メインの窓だけ）
+        main.SelectedNav = main.NavItems.Single(n => n.IsComike);
+        Assert.False(main.CanDetachTab(main.ActiveTab)); // コミケモードも（画面は 1 つだけ。2026-12-15）
+        main.SelectedNav = main.NavItems.Single(n => n.IsSettings);
         main.SelectedNav = Nav(main, "メディア別");
         var detached = group.CreateDetached();
         detached.AttachTab(main.TakeTab(main.ActiveTab)!, replaceStart: true);

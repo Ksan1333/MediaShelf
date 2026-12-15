@@ -46,6 +46,7 @@ public sealed unsafe class PdfPageSource : IRenderedPageSource
     public const int MaxOutlineDepth = 16;
     private const int MaxTitleBytes = 2_048;
     private const int GoToAction = 1; // PDFACTION_GOTO
+    private const int MaxTextChars = 200_000;
 
     private PdfPageSource(SafeFileHandle file, FpdfDocumentT document, ReadingLimits limits,
         Func_int___IntPtr_ulong_bytePtr_ulong getBlock, FPDF_FILEACCESS access, int pageCount)
@@ -169,6 +170,43 @@ public sealed unsafe class PdfPageSource : IRenderedPageSource
                     }
                 }
                 return new PageBitmap(width, height, pixels);
+            }
+            finally
+            {
+                fpdfview.FPDF_ClosePage(page);
+            }
+        }
+    }
+
+    /// <summary>
+    /// ページの中の文字（PDF に入っている順。文字がない・読めないページは空）。2026-12-15: コミケのお気に入りの PDF から、行きたさの印を読むのに使う。
+    /// </summary>
+    public string TextOf(int index)
+    {
+        lock (Gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            var page = fpdfview.FPDF_LoadPage(_document, index);
+            if (page is null || page.__Instance == IntPtr.Zero)
+                return "";
+            try
+            {
+                var text = fpdf_text.FPDFTextLoadPage(page);
+                if (text is null || text.__Instance == IntPtr.Zero)
+                    return "";
+                try
+                {
+                    var count = Math.Min(fpdf_text.FPDFTextCountChars(text), MaxTextChars);
+                    if (count <= 0)
+                        return "";
+                    var buffer = new ushort[count + 1]; // 終わりの 0 の分
+                    var written = fpdf_text.FPDFTextGetText(text, 0, count, ref buffer[0]);
+                    return new string(System.Runtime.InteropServices.MemoryMarshal.Cast<ushort, char>(buffer.AsSpan(0, Math.Clamp(written - 1, 0, count))));
+                }
+                finally
+                {
+                    fpdf_text.FPDFTextClosePage(text);
+                }
             }
             finally
             {

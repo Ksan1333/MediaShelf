@@ -22,6 +22,7 @@ public partial class ShellView
         : shell.IsTagsPage ? TagSearchBox
         : shell.IsAuthorCardsPage ? AuthorSearchBox
         : shell.IsArtistsPage ? (ArtistsHost.Content as Collect.ArtistsPage)?.SearchBox
+        : shell.IsComikePage ? (ComikeHost.Content as Collect.ComikePage)?.SearchBox
         : null;
 
     /// <summary>一覧のキーなら、動かして true。</summary>

@@ -18,6 +18,7 @@ public sealed partial class Store
         using var c = Open();
         Exec(c, "PRAGMA journal_mode=WAL;");
         Exec(c, Schema);
+        Exec(c, ComikeSchema);
         // 後から追加した列（既存のデータベースにも足す）
         EnsureColumn(c, "download_queue", "folder", "TEXT");
         EnsureColumn(c, "download_queue", "error", "TEXT"); // 2026-11-14: エラーで止まった作品も再起動後に残す

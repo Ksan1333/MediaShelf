@@ -105,6 +105,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     /// <summary>作者別のアーティストの画面（段階4）の見本: 「--page 作者別 --settings-tab アーティスト」。</summary>
     public static readonly IReadOnlyList<string> ArtistTabs = ["アーティスト", "アーティストのメディア", "アーティストの未登録"];
 
+    /// <summary>コミケモードの見本（2026-12-15）: 「--page コミケモード --settings-tab 配置図」。--open で選ぶサークルの場所（例: 西く12a）。</summary>
+    public static readonly IReadOnlyList<string> ComikeTabs = ["カット", "配置図", "配置図を拡大", "サークルのサイト", "お気に入りなし"];
+
     public static readonly IReadOnlyList<string> Dialogs = ["rename", "rename-error", "delete", "tags", "tag-merge", "tag-rename-error", "game-exe", "zip-extract", "practice", "practice-done", "practice-structure", "practice-keep", "plan-practice", "plan-practice-stopped", "plan-practice-done", "open-practice", "open-practice-video", "open-practice-audio", "open-practice-manga", "open-practice-game", "open-practice-done", "grouping-practice", "grouping-practice-top", "grouping-practice-menu", "grouping-practice-cards", "mirror", "mirror-end", "mirror-excludes", "mirror-excludes-error", "backup-progress", "media", "media-builtin", "media-folders", "media-grouping", "media-list", "media-files", "media-video", "naming-advanced", "activities", "tile-colors", "tile-color-menu", "ai-prompt", "loose-menu", "creator", "card-menu", "card-menu-tree", "artist-merge", "artist-merge-flip", "background-menu", "artist-work-menu", "viewer-favorite", "undo", "undo-menu", "drop-target", "external-drop", "external-drop-move", "db-upgrade", "db-upgrade-stop", "db-upgrade-error", "duplicates-backup-target", "duplicates-keep-side", "duplicates-pair", "duplicates-recycle", "duplicates-ignore", "duplicates-ignored", "ai-age", "duplicates-folder", "duplicates-dir", "tags-random", "collect-elsewhere", "disk-file-menu", "registered-folders", "loose-ai", "group-collapsed", "details-pane", "bulk-rename", "scrub", "sort-menu", "group-menu", "view-menu", "inbox-saved-audio", "inbox-saved-audio-menu", "volume-menu", "folder-settings-menu", "media-document", "merge-activity", "data-cleanup", "data-cleanup-records", "data-cleanup-confirm", "data-cleanup-progress", "data-cleanup-done"];
 
     /// <summary>引数を解釈する。スナップショット指定がなければ options を null にして true を返す。</summary>
@@ -168,7 +171,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--contents" => (contents = value) is not null,
                 "--hover" => (hover = value).Length > 0,
                 "--ext" => (ext = value).Length > 0,
-                "--settings-tab" => ViewModels.ShellViewModel.SettingsSections.Contains(settingsTab = value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value) || value is "media" or "author" or "folder",
+                "--settings-tab" => ViewModels.ShellViewModel.SettingsSections.Contains(settingsTab = value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value) || ComikeTabs.Contains(value) || value is "media" or "author" or "folder",
                 "--destination-search" => (destinationSearch = value).Length > 0,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),

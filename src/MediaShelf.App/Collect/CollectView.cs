@@ -59,6 +59,15 @@ public sealed class CollectView : UserControl
 
     /// <summary>アーティストの画面（作者別。段階4）。集めるの DB・ダウンロードを使うので、ここで作る（初めて使うとき）。引き継ぐ前は null。</summary>
     public ArtistsPage? Artists => artists ??= createArtists?.Invoke();
+
+    ComikePage? comike;
+    Func<ComikePage>? createComike;
+
+    /// <summary>コミケモード（2026-12-15）。作者の登録とサイトのログインを使うので、ここで作る（初めて使うとき）。引き継ぐ前は null。</summary>
+    public ComikePage? Comike => comike ??= createComike?.Invoke();
+
+    /// <summary>コミケモードの作品のサムネイルの取り方（見本の画面では、外へ取りに行かないものに替える）。</summary>
+    internal static Func<MediaShelf.Collecting.ComikeFiles, ComikeThumbnails>? ComikeThumbnailsForSnapshot { get; set; }
     CoreWebView2Environment? environment;
     string? pending;
 
@@ -201,6 +210,8 @@ public sealed class CollectView : UserControl
             mover.Request(creator.Id); // 増えたアカウントの作品も、作者のフォルダーへ移す
         });
         createArtists = () => new ArtistsPage(shell, store, SetStatus, OpenFromArtists, StartBulk, avatars, new SiteIconLoader(icons), mover);
+        createComike = () => new ComikePage(shell, store, Path.Combine(folder, "comike"), SetStatus, BrowserEnvironmentAsync,
+            url => OpenFrom(url, ShellViewModel.ComikeLabel, ShellViewModel.ComikeLabel), OpenArtist, ComikeThumbnailsForSnapshot);
 
         foreach (var (source, name, home) in SiteList)
             pages.Add((name, () =>
@@ -452,9 +463,28 @@ public sealed class CollectView : UserControl
             _ = InitializeUrlAsync(url, env);
     }
 
+    Task? browsersStarting;
+
+    /// <summary>ブラウザの環境を作る（1 回だけ。同時に呼ばれたら同じものを待つ。失敗したら、次に呼ばれたときにまた試す）。</summary>
     async Task InitializeBrowsersAsync()
     {
         if (environment is not null || downloads is null)
+            return;
+        await (browsersStarting ??= StartBrowsersAsync());
+        if (environment is null)
+            browsersStarting = null;
+    }
+
+    /// <summary>集めるのブラウザの環境（ログインを一緒に使うコミケモードの画面に渡す）。起動できなければ null。</summary>
+    async Task<CoreWebView2Environment?> BrowserEnvironmentAsync()
+    {
+        await InitializeBrowsersAsync();
+        return environment;
+    }
+
+    async Task StartBrowsersAsync()
+    {
+        if (downloads is null)
             return;
         try
         {
@@ -545,18 +575,31 @@ public sealed class CollectView : UserControl
         Artists?.RegisterFromPage(url, title, () => shell.ShowNavPage(ShellViewModel.AuthorsLabel));
 
     /// <summary>作者の画面から URL を開く。対応サイトはそのサイトの画面、ほかは「URL から保存」。開いた最初のページで「戻る」を押すと作者別に戻る。</summary>
-    void OpenFromArtists(string url)
+    void OpenFromArtists(string url) => OpenFrom(url, "作者", ShellViewModel.AuthorsLabel);
+
+    /// <summary>作者別でその名前の作者を出す（コミケモードの「作者別で開く」）。</summary>
+    void OpenArtist(string name)
     {
-        void back() => shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+        if (Artists is not { } page)
+            return;
+        page.Reload(); // 今登録した作者も選べるように
+        page.SelectArtist(name);
+        shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+    }
+
+    /// <summary>ほかの画面（作者別・コミケモード）から URL を開く。label は「〇〇に戻る」の名前、nav は戻る画面。</summary>
+    void OpenFrom(string url, string label, string nav)
+    {
+        void back() => shell.ShowNavPage(nav);
         shell.ShowNavPage("サイト");
         if (SiteList.FirstOrDefault(s => SitePage.IsUrlOf(s.Source, url)).Name is { } name && PageOf(name) is SitePage site)
         {
             Select(name);
-            site.OpenFrom(url, "作者", back);
+            site.OpenFrom(url, label, back);
         }
         else if (PageOf(UrlPageName) is UrlPage page)
         {
-            page.OpenUrl(url, "作者", back);
+            page.OpenUrl(url, label, back);
             Select(UrlPageName);
         }
     }

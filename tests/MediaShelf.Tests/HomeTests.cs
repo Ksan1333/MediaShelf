@@ -238,8 +238,8 @@ public sealed class HomeTests : IDisposable
         // 「全ては消してフォルダを持ってこよう」: メディアは左の一覧に出さない
         Assert.Equal(["ホーム"], shown.Where(n => n.Section == "").Select(n => n.Label));
         Assert.Equal(["フォルダー", "メディア別", "作者別", "タグ別"], shown.Where(n => n.Section == "ライブラリ").Select(n => n.Label));
-        // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで」: 重複の上に「スマホから見る」
-        Assert.Equal(["新着の整理", "バックアップ", "スマホから見る", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
+        // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで」: 重複の上に「スマホから見る」。2026-12-15 ユーザー「できればコミケモードが欲しいんだ。ツールあたりに」
+        Assert.Equal(["新着の整理", "バックアップ", "スマホから見る", "コミケモード", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
         Assert.DoesNotContain(shown, n => n.IsMedia);
         // MediaPick の統合の段階3: 「集める」の欄（サイト、ダウンロード）
         Assert.Equal(["サイト", "ダウンロード"], shown.Where(n => n.Section == "集める").Select(n => n.Label));

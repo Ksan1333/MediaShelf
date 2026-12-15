@@ -59,6 +59,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>スマホから見る（2026-11-30。サーバーの設定のページ。Remote/RemotePage）。</summary>
     public bool IsRemote => Label == ShellViewModel.RemoteLabel;
 
+    /// <summary>コミケモード（2026-12-15。Collect/ComikePage）。</summary>
+    public bool IsComike => Label == ShellViewModel.ComikeLabel;
+
     /// <summary>集めるの画面（MediaPick の統合の段階3。2026-11-11）: サイトとダウンロード。</summary>
     public bool IsCollect => Section == ShellViewModel.CollectSection;
 
@@ -160,6 +163,8 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ツール", "バックアップ", "", null),
             // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで、別ウインドウで開かないように」: サーバーの窓をやめ、ここに設定のページ
             new("ツール", RemoteLabel, "", null),
+            // 2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」（重複は最後のまま。分割線はそのすぐ下）
+            new("ツール", ComikeLabel, "", null),
             new("ツール", "重複", "", null),
             new("", "設定", "", null),
         ];
@@ -282,7 +287,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsHome: false, IsCollect: false, IsRemote: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -866,6 +871,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsBackupPage));
         OnPropertyChanged(nameof(IsDuplicatesPage));
         OnPropertyChanged(nameof(IsRemotePage));
+        OnPropertyChanged(nameof(IsComikePage));
         OnPropertyChanged(nameof(IsCollectPage));
         OnPropertyChanged(nameof(CollectPageName));
         OnPropertyChanged(nameof(IsHomePage));

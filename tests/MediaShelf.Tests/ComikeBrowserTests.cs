@@ -1,0 +1,216 @@
+using System.IO;
+using System.Text;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.Collect;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Collecting;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+using Microsoft.Web.WebView2.Core;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// コミケモードの「サイト」とサークルカットの保存（2026-12-15 ユーザー希望「サークルカットは必須」）。この PC の WebView2 を見えない窓で動かし、
+/// 公式カタログと同じ形に作った架空のページを、テストの中から返す（外へは 1 回もつながない）。
+/// </summary>
+[Collection(ViewCollection.Name)]
+public sealed class ComikeBrowserTests : IDisposable
+{
+    /// <summary>WS_POPUP だけ（WS_VISIBLE を付けないので、窓は画面に出ない）。</summary>
+    private const int Invisible = unchecked((int)0x80000000);
+
+    private readonly TempDirectory _temp = new();
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _temp.Dispose();
+    }
+
+    private static ComikeCircle Circle(long id, string place, string name) => new(id, 1, "east123", place, name, "", "");
+
+    /// <summary>一覧のページのカットは、リンクの番号か、場所と名前の両方が合うサークルのものとして保存する。決まらなければ保存しない。</summary>
+    [Fact]
+    public void CutOnAListPage_BelongsToTheCircle_WithTheSamePlaceAndName()
+    {
+        var picture = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgr32, null, new byte[4], 4);
+        ComikeCircle[] circles = [Circle(1, "東ア05a", "架空の店"), Circle(2, "東ア05b", "架空の店 二号"), Circle(3, "西ア05a", "ほかの店"), Circle(4, "東イ10ab", "ＡＢＣ本舗"), Circle(5, "東ウ01a", "banana"), Circle(6, "西ア05a", "架空の店")];
+        var byId = circles.ToDictionary(c => c.Id);
+        var byPlace = ComikeBrowser.ByPlace(circles);
+        long? Of(string text, long? id = null, IReadOnlyCollection<long>? only = null) =>
+            ComikeBrowser.CircleOf(new(id, text, picture), byId, only is null ? byPlace : ComikeBrowser.ByPlace(circles.Where(c => only.Contains(c.Id))))?.Id;
+
+        Assert.Equal(3, Of("", id: 3));
+        Assert.Null(Of("東ア05a 架空の店", id: 999)); // 一覧にない番号
+        Assert.Equal(2, Of("東1ホール\nア-05b\n架空の店　二号"));
+        Assert.Equal(4, Of("イ10ab\nabc本舗")); // 全角・大文字の違いは見ない
+        Assert.Equal(5, Of("ウ01a\nbanana")); // 「a」のあとの名前が「b」で始まると「ab」に見える
+        Assert.Null(Of("ア05a\n知らない店"));
+        Assert.Null(Of("架空の店")); // 場所がない
+        Assert.Null(Of("ア05a\n架空の店")); // 東と西に同じ場所と名前がある → 決まらない
+        Assert.Equal(1, Of("ア05a\n架空の店", only: [1, 2, 3]));
+    }
+
+    [Fact]
+    public void Cuts_AreSavedFromTheOfficialPages_WithoutFetchingAgain() => UiThread.Run(async () =>
+    {
+        var folder = _temp.Combine("collect");
+        Directory.CreateDirectory(folder);
+        var store = new Store(Path.Combine(folder, "collect.db"));
+        DemoComike.Write(store, folder, favorites: false);
+        var files = new ComikeFiles(Path.Combine(folder, "comike"), ComikePage.DefaultEvent);
+        var circles = files.LoadCircles().Where(c => c is { Day: 1, Hall: "east123" }).Take(6).ToList();
+        store.SaveComikeFavorites("C109", circles.Take(5).Select(c => (c, ComikePriority.Want)));
+
+        var database = new CatalogDatabase(_temp.Combine("library.db"));
+        database.Migrate();
+        var shell = new ShellViewModel(new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector())), new NullOpener(), new Dialogs());
+        var status = new List<string>();
+        var environment = await CoreWebView2Environment.CreateAsync(null, _temp.Combine("browser"), new CoreWebView2EnvironmentOptions());
+        var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), status.Add, () => Task.FromResult<CoreWebView2Environment?>(environment), _ => { }, _ => { }, DemoComike.Thumbnails);
+        var root = new Grid { Width = 1200, Height = 800 };
+        root.Children.Add(page);
+        var window = new HwndSource(new HwndSourceParameters("MediaShelf.Tests") { Width = 1200, Height = 800, WindowStyle = Invisible }) { RootVisual = root };
+        var requests = new List<string>();
+        var login = false;
+        page.Browser.View.CoreWebView2InitializationCompleted += (_, _) =>
+        {
+            var core = page.Browser.View.CoreWebView2;
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested += (_, a) =>
+            {
+                requests.Add(a.Request.Uri);
+                var path = new Uri(a.Request.Uri).AbsolutePath;
+                var (type, body) = path.StartsWith("/cut/", StringComparison.Ordinal) ? ("image/png", Png(int.Parse(path.Split('/')[^1])))
+                    : path.StartsWith("/Circle/", StringComparison.Ordinal) ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(login ? DetailPage(long.Parse(path.Split('/')[^1])) : "<html><body>架空のログインの案内</body></html>"))
+                    : path == "/circle/list" ? ("text/html; charset=utf-8", Encoding.UTF8.GetBytes(ListPage(circles)))
+                    : ("text/plain", Array.Empty<byte>());
+                a.Response = environment.CreateWebResourceResponse(new MemoryStream(body), 200, "OK", $"Content-Type: {type}");
+            };
+        };
+        try
+        {
+            await page.ReloadAsync();
+            Assert.Equal(circles[0].Id, page.Selected!.Circle.Id);
+            page.ShowSample("site", null);
+            await LoadedAsync(page, $"/Circle/{circles[0].Id}");
+
+            // ログインする前のページにはカットがないので、どうすればよいかを出すだけ
+            await page.SaveCutsAsync(next: false);
+            Assert.False(Directory.Exists(files.CutFolder));
+            Assert.Contains("ログイン", status.Last());
+
+            login = true;
+            page.Browser.Reload();
+            await page.Browser.View.CoreWebView2.ExecuteScriptAsync("1");
+            await UntilAsync(async () => await Script(page, "document.querySelectorAll('img.native-cut-image').length") == "1" && await Script(page, "document.images[0].complete") == "true");
+
+            // 「保存して次へ」：今のサークルのカットを保存して、まだカットのない次のサークルのページを開く
+            await page.SaveCutsAsync(next: true);
+            Assert.Equal((240, 340), SizeOf(files.CutPath(circles[0].Id)));
+            Assert.Single(requests, r => r.EndsWith($"/cut/{circles[0].Id % 1000}", StringComparison.Ordinal)); // 保存するのに、もう一度は取りに行かない
+            Assert.Equal(circles[1].Id, page.Selected!.Circle.Id);
+            await LoadedAsync(page, $"/Circle/{circles[1].Id}");
+
+            // 一覧のページ：どのサークルか分かるものを全部。読めなかった絵・知らないサークルの絵は保存しない
+            page.Browser.Open("https://webcatalog.circle.ms/circle/list?page=1");
+            await LoadedAsync(page, "/circle/list");
+            await UntilAsync(async () => await Script(page, "[...document.images].every(i => i.complete)") == "true");
+            var listed = requests.Count(r => r.Contains("/cut/"));
+            await page.SaveCutsAsync(next: false);
+            Assert.Equal(listed, requests.Count(r => r.Contains("/cut/")));
+            Assert.Equal(circles.Take(4).Select(c => c.Id).Order(), Directory.GetFiles(files.CutFolder).Select(f => long.Parse(Path.GetFileNameWithoutExtension(f))).Order());
+            Assert.Contains("枚のうち、4 枚を保存しました", status.Last());
+            Assert.DoesNotContain(requests, r => !r.StartsWith("https://webcatalog.circle.ms/", StringComparison.Ordinal)); // ほかのサイトへは行っていない
+        }
+        finally
+        {
+            var exited = new TaskCompletionSource();
+            environment.BrowserProcessExited += (_, _) => exited.TrySetResult();
+            page.Browser.Close();
+            window.Dispose();
+            await Task.WhenAny(exited.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        }
+    });
+
+    private static Task<string> Script(ComikePage page, string script) => page.Browser.View.CoreWebView2.ExecuteScriptAsync(script);
+
+    private static async Task LoadedAsync(ComikePage page, string path)
+    {
+        await UntilAsync(async () => page.Browser.View.CoreWebView2 is { } core && new Uri(core.Source).AbsolutePath == path && !page.Browser.IsLoading && await Script(page, "document.readyState") == "\"complete\"");
+    }
+
+    private static async Task UntilAsync(Func<Task<bool>> done)
+    {
+        for (var i = 0; i < 300; i++)
+        {
+            if (await done())
+                return;
+            await Task.Delay(100);
+        }
+        Assert.Fail("30 秒待っても終わらない");
+    }
+
+    private static (int, int) SizeOf(string path)
+    {
+        using var file = File.OpenRead(path);
+        var frame = BitmapDecoder.Create(file, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames[0];
+        return (frame.PixelWidth, frame.PixelHeight);
+    }
+
+    /// <summary>サークルのページと同じ形（カットは .circle-image-list の中の img.native-cut-image）。ほかの絵（作品・アイコン）もある。</summary>
+    private static string DetailPage(long id) => $"""
+        <html><body><h1>架空のサークル</h1>
+        <div class="circle-image-list"><img class="native-cut-image" src="/cut/{id % 1000}" width="180" height="255"></div>
+        <div class="works"><a href="/Circle/1"><img src="/cut/999"></a></div></body></html>
+        """;
+
+    /// <summary>一覧のページと同じ形：リンクに番号があるもの・場所と名前だけのもの・知らないサークル・読めなかった絵。</summary>
+    private static string ListPage(IReadOnlyList<ComikeCircle> circles) => $"""
+        <html><body><ul>
+        <li><a href="/Circle/{circles[1].Id}"><div class="circle-image-list"><img class="native-cut-image" src="/cut/1" width="120"></div></a><span>{circles[1].Name}</span></li>
+        <li><div class="circle-image-list"><img class="native-cut-image" src="/cut/2" width="120"></div><div class="circle-favorite-space-label"><span>東1</span><span>{circles[2].Place[1..]}</span></div><p>{circles[2].Name}</p></li>
+        <li><div class="circle-image-list"><img class="native-cut-image" src="/cut/3" width="120"></div><p>{circles[3].Place[1..]}</p><p>{circles[3].Name}</p></li>
+        <li><div class="circle-image-list"><img class="native-cut-image" src="/cut/4" width="120"></div><p>{circles[0].Place[1..]}</p><p>{circles[0].Name}</p></li>
+        <li><div class="circle-image-list"><img class="native-cut-image" src="/cut/5" width="120"></div><p>ア99a</p><p>知らない店</p></li>
+        <li><div class="circle-image-list"><img class="native-cut-image" src="/cut/failed_loading/6" width="120"></div><p>{circles[4].Place[1..]}</p><p>{circles[4].Name}</p></li>
+        </ul></body></html>
+        """;
+
+    private static byte[] Png(int seed)
+    {
+        var pixels = new byte[240 * 340 * 4];
+        Array.Fill(pixels, (byte)(seed * 37));
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(240, 340, 96, 96, PixelFormats.Bgr32, null, pixels, 240 * 4)));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+
+        public string? PromptText(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
+    }
+}

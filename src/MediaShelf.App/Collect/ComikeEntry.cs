@@ -1,0 +1,185 @@
+using System.Text;
+using System.Windows;
+using System.Windows.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.Collecting;
+
+namespace MediaShelf.App.Collect;
+
+/// <summary>コミケモードのサークル 1 つ（サイドバーの行・カットのカード・配置図の印で同じものを使う）。</summary>
+public sealed partial class ComikeEntry : ObservableObject
+{
+    /// <summary>行きたさの色（◎ 金・○ 青・△ 灰）。作者別に登録しているだけの人は緑。</summary>
+    static readonly Brush MustBrush = Frozen(0xFF, 0xD6, 0x0A), WantBrush = Frozen(0x64, 0xB5, 0xFF), MaybeBrush = Frozen(0xB8, 0xB8, 0xC0), KnownBrush = Frozen(0x30, 0xD1, 0x58);
+
+    readonly Action<ComikeEntry>? loadImage;
+
+    /// <param name="loadImage">絵（カット、なければ作品のサムネイル）を読みに行く。画面に出たときに 1 回だけ呼ぶ。</param>
+    public ComikeEntry(ComikeCircle circle, Action<ComikeEntry>? loadImage = null)
+    {
+        Circle = circle;
+        this.loadImage = loadImage;
+    }
+
+    public ComikeCircle Circle { get; private set; }
+
+    /// <summary>行きたさ（お気に入りに入れていなければ null）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint))]
+    public partial ComikePriority? Priority { get; set; }
+
+    /// <summary>作者別に登録してある作者（いなければ null）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Mark), nameof(MarkVisibility), nameof(Brush), nameof(Hint))]
+    public partial CreatorSummary? Creator { get; set; }
+
+    public string? Memo { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsSelected { get; set; }
+
+    public bool IsFavorite => Priority is not null;
+
+    /// <summary>作者別に登録してある。</summary>
+    public bool IsKnown => Creator is not null;
+
+    /// <summary>配置図に印を付ける。</summary>
+    public bool IsMarked => IsFavorite || IsKnown;
+
+    public string Mark => Priority is { } p ? Comike.MarkOf(p) : IsKnown ? "●" : "";
+    public Visibility MarkVisibility => IsMarked ? Visibility.Visible : Visibility.Collapsed;
+    public Brush Brush => Priority switch { ComikePriority.Must => MustBrush, ComikePriority.Want => WantBrush, ComikePriority.Maybe => MaybeBrush, _ => KnownBrush };
+
+    public string Place => Circle.Place;
+    public string Name => Circle.Name;
+
+    /// <summary>場所と作者（サイドバーの 2 行目）。</summary>
+    public string SubText => Circle.Author.Length > 0 ? $"{Circle.Place}　{Circle.Author}" : Circle.Place;
+
+    public string Hint => string.Join("\n", new[]
+    {
+        $"{ComikeEvent.DayName(Circle.Day)}　{Circle.Place}　{Circle.Name}", Circle.Author, Circle.Genre,
+        Priority is { } p ? $"{Comike.MarkOf(p)} {Comike.NameOf(p)}" : IsKnown ? "作者別に登録している作者" : "",
+    }.Where(t => t.Length > 0));
+
+    /// <summary>中身を新しくする（コミケラボのデータを取り直したとき）。</summary>
+    internal void Update(ComikeCircle circle)
+    {
+        Circle = circle;
+        searchKey = null;
+        OnPropertyChanged(string.Empty);
+    }
+
+    // ───────────── 絵（カット。なければ作品のサムネイル） ─────────────
+
+    bool asked;
+    ImageSource? image;
+
+    /// <summary>カードの絵。画面に出て初めて読みに行く。</summary>
+    public ImageSource? Image
+    {
+        get
+        {
+            if (!asked)
+            {
+                asked = true;
+                loadImage?.Invoke(this);
+            }
+            return image;
+        }
+    }
+
+    /// <summary>絵を持っているか（読みには行かない）。</summary>
+    internal bool HasImage => image is not null;
+
+    /// <summary>保存したサークルカットか（false なら代わりの作品の絵）。</summary>
+    public bool IsCut { get; private set; }
+
+    /// <summary>代わりの作品の絵に「作品」と出す。</summary>
+    public Visibility WorkBadgeVisibility => image is not null && !IsCut ? Visibility.Visible : Visibility.Collapsed;
+
+    public Visibility NoImageVisibility => image is null ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>ぼかす強さ（R-18 の作品の絵だけ。0 ならぼかさない）。</summary>
+    public double BlurRadius { get; private set; }
+
+    public bool IsBlurred => BlurRadius > 0;
+
+    internal void SetImage(ImageSource? value, bool isCut, double blur)
+    {
+        (image, IsCut, BlurRadius) = (value, isCut, blur);
+        asked = true;
+        RaiseImage();
+    }
+
+    /// <summary>読むのを取りやめたので、次に画面に出たときにもう一度読みに行く。</summary>
+    internal void AskAgain() => asked = false;
+
+    /// <summary>もう一度読みに行く（カットを保存した・画面を離れて絵を手放した）。</summary>
+    internal void ForgetImage()
+    {
+        (asked, image, IsCut, BlurRadius) = (false, null, false, 0);
+        RaiseImage();
+    }
+
+    void RaiseImage()
+    {
+        OnPropertyChanged(nameof(Image));
+        OnPropertyChanged(nameof(WorkBadgeVisibility));
+        OnPropertyChanged(nameof(NoImageVisibility));
+        OnPropertyChanged(nameof(BlurRadius));
+        OnPropertyChanged(nameof(IsBlurred));
+    }
+
+    // ───────────── 探す ─────────────
+
+    string? searchKey;
+
+    /// <summary>探す言葉（<see cref="KeyOf"/> をかけたもの。空白で区切ったすべて）が、名前・作者・場所・ジャンル・原作にあるか。</summary>
+    public bool Matches(IReadOnlyList<string> words)
+    {
+        if (words.Count == 0)
+            return true;
+        searchKey ??= KeyOf(string.Join("\n", [Circle.Name, Circle.Author, Circle.Place, Circle.Genre, Circle.X ?? "", .. Circle.Originals]));
+        return words.All(w => searchKey.Contains(w, StringComparison.Ordinal));
+    }
+
+    /// <summary>比べる形（全角・半角と大文字・小文字の違いを見ない）。</summary>
+    public static string KeyOf(string text) => text.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+
+    public static IReadOnlyList<string> WordsOf(string query) => KeyOf(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+    static Brush Frozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+}
+
+/// <summary>詳しい欄の作品 1 つ（サムネイル。押すとそのページ）。</summary>
+public sealed partial class ComikeWorkTile(ComikeWork work, double blur, Action<ComikeWorkTile>? loadImage = null) : ObservableObject
+{
+    public ComikeWork Work { get; } = work;
+    public string Site { get; } = Comike.SiteName(work.Site);
+    public string Hint => $"{Site}{(Work.Adult ? "（R-18）" : "")}\n{Work.Url}";
+    public double BlurRadius { get; } = work.Adult ? blur : 0;
+    public bool IsBlurred => BlurRadius > 0;
+
+    bool asked;
+    ImageSource? image;
+
+    public ImageSource? Image
+    {
+        get
+        {
+            if (!asked)
+            {
+                asked = true;
+                loadImage?.Invoke(this);
+            }
+            return image;
+        }
+        set => SetProperty(ref image, value);
+    }
+}
