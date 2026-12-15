@@ -19,8 +19,9 @@ namespace MediaShelf.App.Remote;
 /// - 続きからの「読み終えた」と端末の時計に直した時刻・シリーズの手直しは、library.db に足した表（remote_progress・remote_series）に置く。
 ///   DB の版（PRAGMA user_version）は上げない（上げると 1.7GB の複製を作るため。CatalogDatabase の works_token と同じやり方）。
 /// - 開いた本は 4 冊まで開いたままにし、5 分使わなければ閉じる。
+/// - 公開フォルダーの中の書庫・PDF も、棚に入っていなくても同じ読み方で開く（IBookFiles。2026-12-16）。
 /// </summary>
-internal sealed class LibraryShelf : IShelf, IDisposable
+internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
 {
     private const int MaxOpenBooks = 4;
     private static readonly TimeSpan IdleClose = TimeSpan.FromMinutes(5);
@@ -229,26 +230,35 @@ internal sealed class LibraryShelf : IShelf, IDisposable
         if (Summary(workId) is not { } work)
             return new Lease(this, null);
         var version = VersionOf(work);
+        return Acquire(workId, version, () =>
+        {
+            var (source, _) = _library.OpenBook(work, Roots());
+            if (source is not null)
+                RecordCount(workId, version, source.Pages.Count);
+            return source;
+        });
+    }
+
+    private Lease Acquire(string key, string version, Func<IPageSource?> open)
+    {
         lock (_lock)
         {
-            if (_open.TryGetValue(workId, out var hit) && hit.Version == version)
+            if (_open.TryGetValue(key, out var hit) && hit.Version == version)
             {
                 hit.Users++;
                 hit.LastUsed = DateTime.UtcNow;
                 return new Lease(this, hit);
             }
         }
-        var (source, _) = _library.OpenBook(work, Roots());
-        if (source is null)
+        if (open() is not { } source)
             return new Lease(this, null);
-        RecordCount(workId, version, source.Pages.Count);
         var book = new OpenBook(source, version) { Users = 1 };
         List<OpenBook> toClose = [];
         lock (_lock)
         {
-            if (_open.Remove(workId, out var old))
+            if (_open.Remove(key, out var old))
                 toClose.Add(old);
-            _open[workId] = book;
+            _open[key] = book;
             // 多すぎたら、使っていない古いものから閉じる
             while (_open.Count > MaxOpenBooks && _open.Where(kv => kv.Value.Users == 0).OrderBy(kv => kv.Value.LastUsed).FirstOrDefault() is { Key: not null } victim)
             {
@@ -322,7 +332,12 @@ internal sealed class LibraryShelf : IShelf, IDisposable
     public IReadOnlyList<ShelfBookVolume> BookVolumes(string workId)
     {
         using var lease = Acquire(workId);
-        if (lease.Source is not NestedArchivePageSource { Volumes.Count: > 1 } bundle)
+        return VolumesOf(lease.Source);
+    }
+
+    private static IReadOnlyList<ShelfBookVolume> VolumesOf(IPageSource? source)
+    {
+        if (source is not NestedArchivePageSource { Volumes.Count: > 1 } bundle)
             return [];
         var labels = ViewModels.BookVolumeItem.Labels([.. bundle.Volumes.Select(v => v.Name)]);
         return [.. bundle.Volumes.Select((v, i) => new ShelfBookVolume(labels[i], v.FirstPage, v.PageCount))];
@@ -346,7 +361,12 @@ internal sealed class LibraryShelf : IShelf, IDisposable
     public Task<byte[]?> PageAsync(string workId, int index, CancellationToken ct) => Task.Run(() =>
     {
         using var lease = Acquire(workId);
-        if (lease.Source is not { } source || index < 0 || index >= source.Pages.Count)
+        return ReadPage(lease.Source, index);
+    }, ct);
+
+    private static byte[]? ReadPage(IPageSource? source, int index)
+    {
+        if (source is null || index < 0 || index >= source.Pages.Count)
             return null;
         try
         {
@@ -357,7 +377,7 @@ internal sealed class LibraryShelf : IShelf, IDisposable
         {
             return null;
         }
-    }, ct);
+    }
 
     private const int PdfLongSide = 2400;
 
@@ -401,6 +421,60 @@ internal sealed class LibraryShelf : IShelf, IDisposable
             return null;
         }
     }
+
+    // ---- 公開フォルダーの中の本 ----
+
+    public bool CanOpen(string fileName) => FileClassifier.Classify(fileName) is FileCategory.Archive or FileCategory.Pdf;
+
+    public string? WorkOf(string path)
+    {
+        var loaded = Current();
+        Dictionary<string, string>? byPath;
+        lock (_lock)
+            byPath = _byPath is { } last && last.BaseKey == loaded.BaseKey ? last.Map : null;
+        if (byPath is null)
+        {
+            var roots = Roots().Where(r => r is { State: RootState.Online, CurrentPath: not null }).ToDictionary(r => r.Root.Id, r => r.CurrentPath!);
+            byPath = new(StringComparer.OrdinalIgnoreCase);
+            foreach (var work in loaded.Summaries.Values)
+                if (roots.TryGetValue(work.RootId, out var root))
+                    byPath[Path.Combine(root, work.SourcePath)] = work.Id;
+            lock (_lock)
+                _byPath = (loaded.BaseKey, byPath);
+        }
+        return byPath.GetValueOrDefault(path);
+    }
+
+    private (string BaseKey, Dictionary<string, string> Map)? _byPath;
+
+    private Lease AcquireFile(string path, out string version)
+    {
+        var file = new FileInfo(path);
+        version = $"{file.Length:x}-{file.LastWriteTimeUtc.Ticks:x}";
+        return Acquire(path, version, () =>
+        {
+            try
+            {
+                return FileClassifier.Classify(path) switch { FileCategory.Archive => BookArchive.Open(path), FileCategory.Pdf => PdfPageSource.Open(path), _ => null };
+            }
+            catch (Exception e) when (e is ReadingException or InvalidDataException or NotSupportedException)
+            {
+                return null; // 壊れている・暗号が掛かっている・絵のない書庫
+            }
+        });
+    }
+
+    public FileBook? Open(string path)
+    {
+        using var lease = AcquireFile(path, out var version);
+        return lease.Source is { } source ? new([.. source.Pages], version, VolumesOf(source)) : null;
+    }
+
+    Task<byte[]?> IBookFiles.PageAsync(string path, int index, CancellationToken ct) => Task.Run(() =>
+    {
+        using var lease = AcquireFile(path, out _);
+        return ReadPage(lease.Source, index);
+    }, ct);
 
     // ---- ページの数を裏で数える ----
 

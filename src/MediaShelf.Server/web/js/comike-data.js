@@ -1,0 +1,278 @@
+// コミケモードのデータ（2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：PC から読む・端末に保存する・変えたことをあとから送る。
+// - 一覧・すべてのサークル・配置図・カット・作品の絵を Cache Storage の「msgo-comike」に API の道のまま入れる（絵は sw.js が返す）。会場で電波がなくても見られる
+// - 印（◎○△）とメモは、まず端末で変えて並びに入れ、つながったときに PC へ送る。小さいので、外出先でもモバイル通信で送る
+import { net, reconnect, request, store } from './api.js';
+import { offlineSupported } from './offline.js';
+
+const CACHE = 'msgo-comike';
+
+export const comike = {
+  board: null,        // 1 回分のお気に入りと作者別の人（circles の並びは 日 → ホール → 場所）
+  byId: new Map(),
+  all: null,          // すべてのサークル（約 3 万。{ version, rows }）
+  files: new Set(),   // 端末に保存してある API の道
+  saving: null,       // 保存の進み具合 { done, total }
+  why: '',            // 読めなかったわけ
+};
+/** PC にコミケモードのデータがあるか（つながらないときは、前に聞いた答え） */
+export const hasComike = () => store.get('comike', false);
+export const savedInfo = () => store.get('comike.saved', null);
+/** 今日（この端末の日付） */
+export const todayText = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** 今日が開催日か（前に読んだ一覧の日付から） */
+export const comikeToday = () => hasComike() && store.get('comike.days', []).includes(todayText());
+const changed = () => window.dispatchEvent(new CustomEvent('msgo:comike'));
+
+export const cutUrl = (c) => `/api/comike/circles/${c.id}/cut?v=${encodeURIComponent(c.cut)}`;
+export const workUrl = (c, w) => `/api/comike/circles/${c.id}/works/${w.key}`;
+/** その絵を出してよいか（外出先では、端末に保存したものだけ。PC から読むと決めたら全部） */
+export const canShow = (path) => net.canReadComike || comike.files.has(path);
+
+// ---------- 端末への保存 ----------
+async function kept(path) {
+  if (!offlineSupported) return null;
+  try { const r = await (await caches.open(CACHE)).match(path); return r ? await r.json() : null; } catch { return null; }
+}
+async function keep(path, data) {
+  if (!offlineSupported) return;
+  try {
+    await (await caches.open(CACHE)).put(path, new Response(JSON.stringify(data), { headers: { 'Content-Type': 'application/json' } }));
+    comike.files.add(path);
+  } catch { /* 空きがないなど。保存できないだけで、見ることはできる */ }
+}
+async function readFiles() {
+  if (!offlineSupported || comike.files.size) return;
+  try {
+    for (const r of await (await caches.open(CACHE)).keys()) { const u = new URL(r.url); comike.files.add(u.pathname + u.search); }
+  } catch { /* 何も保存していないのと同じ */ }
+}
+
+const BOARD = '/api/comike';
+const allPath = (b) => `/api/comike/all?v=${encodeURIComponent(b.dataVersion)}`;
+const mapPath = (b, hall) => `/api/comike/map/${hall}?v=${encodeURIComponent(b.dataVersion)}`;
+
+/** 一覧を読む。PC に聞けるなら聞き、だめなら端末に保存したもの。どちらもなければ false */
+export async function loadBoard() {
+  await readFiles();
+  let data = null;
+  comike.why = '';
+  if (net.canReadComike) {
+    try { data = await request('GET', 'comike'); } catch (e) { comike.why = e.message; }
+    if (data) keep(BOARD, data);
+  }
+  if (!data && !comike.board) data = await kept(BOARD);
+  if (!data) return !!comike.board;
+  comike.board = data;
+  comike.byId = new Map(data.circles.map((c) => [c.id, c]));
+  store.set('comike.days', data.days.map((d) => d.date));
+  for (const p of pending) if (p.event === data.event) applyChange(p);
+  return true;
+}
+
+/** すべてのサークル。端末に保存してあればそれを使う。読めなければ null */
+export async function loadAll() {
+  const b = comike.board;
+  if (!b?.allCount) return null;
+  if (comike.all?.version === b.dataVersion) return comike.all;
+  let data = await kept(allPath(b));
+  if (!data && net.canReadComike) {
+    data = await request('GET', allPath(b).slice('/api/'.length));
+    keep(allPath(b), data);
+  }
+  if (!data) return null;
+  comike.all = {
+    version: b.dataVersion,
+    rows: data.rows.map(([id, day, hall, place, name, author, genre, adult, x, originals]) => ({
+      id, day, hall: data.halls[hall], place, name, author, genre: data.genres[genre], adult: !!adult, x: x || undefined,
+      originals: originals?.map((i) => data.originals[i]),
+    })),
+  };
+  return comike.all;
+}
+
+const maps = new Map();
+export async function loadMap(hall) {
+  const b = comike.board;
+  if (!b?.dataVersion) return null;
+  const path = mapPath(b, hall);
+  if (maps.has(path)) return maps.get(path);
+  let data = await kept(path);
+  if (!data && net.canReadComike) {
+    data = await request('GET', path.slice('/api/'.length));
+    keep(path, data);
+  }
+  if (data) maps.set(path, data);
+  return data;
+}
+
+/** サークル 1 つ。一覧になければ PC に聞き、聞けなければ「すべてのサークル」の 1 行（作品とリンクなし） */
+export async function loadCircle(id) {
+  if (comike.byId.has(id)) return comike.byId.get(id);
+  if (net.canReadComike) {
+    try { return await request('GET', `comike/circles/${id}`); } catch (e) { if (e.status === 404) return null; }
+  }
+  return (await loadAll())?.rows.find((c) => c.id === id) ?? null;
+}
+
+/**
+ * 会場で見る分を端末に保存する（家にいるとき、コミケモードを開くたびに裏で進む。足りない分だけ取る）。外出先では、読むと決めたときだけ、絵を除いて保存する。
+ * 作品の絵は PC がもう持っているものだけ。まだないものまで頼むと、PC が作品のサイトへまとめて取りに行ってしまう。
+ */
+export async function saveForVenue() {
+  const b = comike.board;
+  const pictures = net.place === 'home' || net.wifiHere;
+  if (!offlineSupported || comike.saving || !b || !net.online || !(pictures || net.comikeHere)) return;
+  comike.saving = { done: 0, total: 0 };
+  let missed = 0;
+  try {
+    const cache = await caches.open(CACHE);
+    const want = new Set([BOARD]);
+    if (b.allCount) want.add(allPath(b));
+    if (b.dataVersion) for (const h of b.halls) want.add(mapPath(b, h.id));
+    if (pictures) for (const c of b.circles) {
+      if (c.cut) want.add(cutUrl(c));
+      for (const w of c.works ?? []) if (w.saved) want.add(workUrl(c, w));
+    }
+    const todo = [...want].filter((p) => !comike.files.has(p));
+    comike.saving.total = todo.length;
+    if (todo.length) changed();
+    const worker = async () => {
+      for (let p = todo.shift(); p; p = todo.shift()) {
+        try {
+          const res = await fetch(p, { credentials: 'same-origin' });
+          if (!res.ok) throw new Error(String(res.status));
+          await cache.put(p, res);
+          comike.files.add(p);
+        } catch {
+          missed++;
+          if (!navigator.onLine) return;
+        }
+        comike.saving.done++;
+        if (comike.saving.done % 10 === 0) changed();
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    // 前の版の一覧・配置図や、お気に入りから外した人の絵は要らない
+    if (pictures) for (const p of [...comike.files]) if (!want.has(p)) { await cache.delete(p); comike.files.delete(p); }
+    store.set('comike.saved', { at: Date.now(), event: b.event, missed, pictures: pictures || !!savedInfo()?.pictures });
+    try { navigator.storage?.persist?.(); } catch { /* 頼めなくても保存はできる */ }
+  } catch { missed++; } finally { comike.saving = null; changed(); }
+}
+
+// ---------- 印とメモ ----------
+// 1 件：{ event, id, base: PC が知っているメモ, mark?: 'must'|'want'|'maybe'|'none', memo?, circle: 一覧にない人の中身, rev }。サークルごとに 1 つにまとめる
+let pending = store.get('comike.pending', []);
+const persist = () => store.set('comike.pending', pending);
+export const unsent = () => pending.length;
+/** 送ろうとして送れなかった変更の数（つながっていて、これから送るだけの分は数えない） */
+export const undelivered = () => (net.online && !stuck ? 0 : pending.length);
+
+const HALL = (hall) => { const i = comike.board.halls.findIndex((h) => h.id === hall); return i < 0 ? 99 : i; };
+const PLACE = /^([東西南北])(\S)(\d{1,2})(ab|a|b)$/;
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+/** PC の一覧と同じ並び：日 → ホール → ブロック → 番号 → a・b */
+function order(a, b) {
+  const p = PLACE.exec(a.place), q = PLACE.exec(b.place);
+  return a.day - b.day || HALL(a.hall) - HALL(b.hall) || (p && q ? cmp(p[2], q[2]) || p[3] - q[3] || cmp(p[4], q[4]) : cmp(a.place, b.place)) || a.id - b.id;
+}
+
+/** 送る前の変更を、いま見ている一覧に当てる */
+function applyChange(p) {
+  let c = comike.byId.get(p.id);
+  if (!c) {
+    if (!p.circle) return;
+    c = { ...p.circle };
+    putIn(c);
+  }
+  if (p.mark === 'none') { delete c.mark; delete c.memo; return; }
+  if (p.mark) c.mark = p.mark;
+  if (p.memo !== undefined) { if (p.memo) c.memo = p.memo; else delete c.memo; }
+}
+function putIn(c) {
+  const list = comike.board.circles;
+  const at = list.findIndex((x) => order(c, x) < 0);
+  list.splice(at < 0 ? list.length : at, 0, c);
+  comike.byId.set(c.id, c);
+}
+
+/**
+ * 印（mark：'must'・'want'・'maybe'、null で外す）かメモ（memo）を変える。すぐ画面に出し、PC へはあとで送る。
+ * お気に入りでない人にメモを書いたら、○ で入れる（PC のコミケモードと同じ）。
+ */
+export function changeCircle(c, change) {
+  const now = comike.byId.get(c.id) ?? c;
+  const i = pending.findIndex((x) => x.id === c.id && x.event === comike.board.event);
+  const p = i >= 0 ? { ...pending[i] } : { event: comike.board.event, id: c.id, base: now.memo ?? '', rev: 0 };
+  if (!comike.byId.has(c.id)) p.circle = c;
+  if ('mark' in change) {
+    if (change.mark) p.mark = change.mark; else { p.mark = 'none'; delete p.memo; }
+  }
+  if ('memo' in change) {
+    p.memo = change.memo.trim();
+    if (p.memo && !now.mark) p.mark = 'want';
+  }
+  p.rev++;
+  if (i >= 0) pending[i] = p; else pending.push(p);
+  persist();
+  applyChange(p);
+  keepBoard();
+  clearTimeout(sendTimer);
+  sendTimer = setTimeout(sendChanges, 400);
+  return comike.byId.get(c.id);
+}
+let keepTimer = null, sendTimer = null, sending = false, stuck = false;
+/** 端末に保存した一覧も新しくする（続けて変えたら、まとめて 1 回） */
+function keepBoard() { clearTimeout(keepTimer); keepTimer = setTimeout(() => keep(BOARD, comike.board), 600); }
+
+/** ためた変更を PC へ送る。つながらなければ残しておく */
+export async function sendChanges() {
+  if (sending || !pending.length) return;
+  sending = true;
+  let failed = true;
+  try {
+    if (!net.online && !(await reconnect())) return;
+    for (const { id, event } of [...pending]) {
+      const p = pending.find((x) => x.id === id && x.event === event);
+      if (!p) continue;
+      let now;
+      try {
+        now = await request('PUT', `comike/circles/${id}?event=${encodeURIComponent(event)}`, { mark: p.mark, memo: p.memo, seenMemo: p.mark === 'none' ? p.base : undefined });
+      } catch (e) {
+        if (e.status !== 400 && e.status !== 404) return;   // つながらない・PC が忙しい：あとで
+        now = null;                                          // PC に受け取れない変更（その回のサークルではないなど）は、ためておいても送れない
+      }
+      const later = pending.find((x) => x.id === id && x.event === event);
+      if (later && later.rev !== p.rev) { if (now) { later.base = now.memo ?? ''; persist(); } continue; }   // 送っている間にまた変えた：次に送る
+      pending = pending.filter((x) => x !== later);
+      persist();
+      if (now && event === comike.board?.event) {
+        const old = comike.byId.get(id);
+        if (old) { for (const k of Object.keys(old)) delete old[k]; Object.assign(old, now); } else putIn(now);
+        keepBoard();
+        if (p.mark === 'none' && now.mark) window.dispatchEvent(new CustomEvent('msgo:comike-kept', { detail: now }));
+      }
+    }
+    failed = false;
+  } finally {
+    sending = false;
+    stuck = failed;
+    changed();
+    if (pending.length && net.online) { clearTimeout(sendTimer); sendTimer = setTimeout(sendChanges, 5000); }
+  }
+}
+// 会場の弱い電波では online の知らせが来ないので、見ている間は 1 分ごとに、開き直したときにも送ってみる
+window.addEventListener('online', () => setTimeout(sendChanges, 500));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sendChanges(); });
+setInterval(() => { if (pending.length && document.visibilityState === 'visible') sendChanges(); }, 60_000);
+
+// ---------- 探す ----------
+// 全角・半角と大文字・小文字を区別しない。空白で区切った言葉の全部が、名前・作者・場所・ジャンル・X・原作のどこかにあるもの（PC と同じ）
+const keys = new WeakMap();
+const norm = (s) => s.normalize('NFKC').toLowerCase();
+export const wordsOf = (q) => norm(q).split(/\s+/).filter(Boolean);
+export function matches(c, words) {
+  if (!words.length) return true;
+  let k = keys.get(c);
+  if (!k) { k = norm([c.name, c.author, c.place, c.genre, c.x ?? '', ...(c.originals ?? [])].join('\n')); keys.set(c, k); }
+  return words.every((w) => k.includes(w));
+}

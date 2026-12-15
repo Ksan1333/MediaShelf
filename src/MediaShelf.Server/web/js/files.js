@@ -1,22 +1,26 @@
-// MediaShelf Go の転送：PC のフォルダーをたどる・写真や動画をスマホに保存する・スマホから PC へ送る。
+// MediaShelf Go の PC のフォルダー：たどる・探す・開く・スマホに保存する・スマホから PC へ送る。
 // MediaRelay の Web の画面（web/app.js の iPhone の画面）を移した（2026-11-30）。API は MediaRelay の道と中身のまま
 // （/api/roots・/api/list・/api/thumb・/api/preview・/api/file・/api/zip・/api/lite・/api/folder・/api/upload/...。設計書 4 章）。
+// 探す（/api/find）・文字（/api/text）・本として開く（/api/book）は 2026-12-16 に足した。
 // 変えないこと：転送しても撮影日時・作成日時・更新日時が変わらない（送るのは元のバイト列。日時は PC が守る）。
 import './sha256.js';
-import { net, request, store } from './api.js';
+import { api, net, reconnect, request, store } from './api.js';
 import { icon } from './icons.js';
-import { ask, esc, h, setScreen } from './main.js';
+import { lazyList } from './lazy.js';
+import { actionSheet, applyPendingScroll, ask, bindPress, esc, goBack, h, placeTabs, replaceHash, setScreen } from './main.js';
 
 const S = {
   roots: null,           // 公開フォルダー（PC で公開したもの）
   loc: null,             // { root, path }
-  entries: [],
-  loading: false,
+  entries: null,         // そのフォルダーの中身（読み込むまでは null）
+  datesLeft: 0,          // 撮影日をまだ読んでいない写真・動画の数（PC が裏で読んでいる）
   error: null,
   select: false,
   sel: new Set(),
   get sort() { return store.get('files.sort', 'taken'); },
   set sort(v) { store.set('files.sort', v); },
+  get rowSort() { return store.get('files.rowSort', 'name'); },
+  set rowSort(v) { store.set('files.rowSort', v); },
 };
 /** スマホから PC へ送る分（この画面を開いている間だけ進む。iOS の Web は裏で送れない） */
 export const uploads = [];
@@ -44,18 +48,6 @@ const fmtDay = (ms) => { if (ms == null) return ''; const d = new Date(ms); retu
 // ---------- 通信の扱い ----------
 // 家・外の Wi-Fi（「今は Wi-Fi」）・「制限しない」ではそのまま開く。外出先（モバイル通信かもしれない）では確かめてから開き、
 // 開いたあとはサムネイルと写真を小さくして読む（PC に保存するのはいつも元のファイル）。
-export const filesAllowed = () => net.online && (net.canReadPc || net.filesHere === true);
-async function allowFiles() {
-  if (filesAllowed()) return true;
-  if (!net.online) {
-    await ask({ title: 'PC につながっていません', body: '家の Wi-Fi か Tailscale でつないでいるときに、PC のフォルダーを開けます。', cancel: '閉じる' });
-    return false;
-  }
-  const r = await ask({ title: 'モバイル通信でフォルダーを開きますか？', body: '外出先です。フォルダーの一覧とサムネイルを読むのにデータを使います（小さくして読みます）。写真や動画を保存・送るときは、その前にもう一度量を出します。', ok: '開く' });
-  if (r !== 'ok') return false;
-  net.filesHere = true;
-  return true;
-}
 const mobileMaybe = () => net.place !== 'home' && !net.wifiHere;
 async function confirmData(title, bytes, what) {
   if (!mobileMaybe()) return true;
@@ -76,32 +68,24 @@ function viewUrl(root, e, path, full) {
 }
 
 // ---------- 転送のタブに出す部分 ----------
-/** 転送のタブの「PC のフォルダー」と「PC へ送る」。描いたあとで bindTransferSection を呼ぶ */
+/** 転送のタブの「PC へ送る」（送れる公開フォルダー）。見るのはギャラリーの「フォルダー」。描いたあとで bindTransferSection を呼ぶ */
 export function transferSectionHtml() {
-  return `<h2 class="section-title">PC のフォルダー</h2>
+  return `<h2 class="section-title">写真・動画を PC へ送る</h2>
     <div data-files-roots><div class="list"><div class="item"><span class="grow sub">読み込んでいます…</span></div></div></div>
     <div data-uploads></div>`;
 }
 export async function bindTransferSection(root) {
   const slot = root.querySelector('[data-files-roots]');
   drawUploads(root);
+  const look = `<a class="item" href="#/files">${icon.folder(22)}<span class="grow">PC からスマホに保存する</span>${icon.chevron(18)}</a>`;
   if (!net.online) { slot.innerHTML = '<div class="list"><div class="item"><span class="grow">PC につながっていません</span></div></div>'; return; }
-  if (!filesAllowed()) {
-    slot.innerHTML = `<div class="list"><button class="item" style="width:100%" data-act="allow">${icon.folder(22)}<span class="grow">PC のフォルダーを開く</span>${icon.chevron(18)}</button></div>
-      <p class="note" style="margin:8px 4px 0">外出先なので、開く前に確かめます。</p>`;
-    slot.querySelector('[data-act="allow"]').addEventListener('click', async () => { if (await allowFiles()) bindTransferSection(root); });
-    return;
+  let roots = [];
+  if (net.canReadFiles) {
+    try { roots = S.roots = (await request('GET', 'roots')).roots; } catch (e) { slot.innerHTML = `<div class="list"><div class="item"><span class="grow">${esc(e.message)}</span></div></div>`; return; }
   }
-  try {
-    S.roots = (await request('GET', 'roots')).roots;
-  } catch (e) {
-    slot.innerHTML = `<div class="list"><div class="item"><span class="grow">${esc(e.message)}</span></div></div>`;
-    return;
-  }
-  if (!S.roots.length) { slot.innerHTML = '<div class="list"><div class="item"><span class="grow sub">PC で公開しているフォルダーがありません</span></div></div><p class="note" style="margin:8px 4px 0">PC の MediaShelf の設定（スマホから見る）で、公開するフォルダーを足してください。</p>'; return; }
-  slot.innerHTML = `<div class="list">${S.roots.map((r) => `<a class="item" href="${locHash(r.id)}">${icon.folder(22)}<span class="grow ellipsis"><b>${esc(r.name)}</b></span>
-    <span class="val">${r.writable ? '見る・送る' : '見るだけ'}</span>${icon.chevron(18)}</a>`).join('')}</div>
-    <p class="note" style="margin:8px 4px 0">写真や動画をスマホに保存・PC へ送っても、撮影日時・作成日時・更新日時は変わりません。</p>`;
+  const to = roots.filter((r) => r.writable);
+  slot.innerHTML = `<div class="list">${to.map((r) => `<a class="item" href="${locHash(r.id)}">${icon.upload(22)}<span class="grow ellipsis"><b>${esc(r.name)}</b> へ送る</span>${icon.chevron(18)}</a>`).join('')}${look}</div>
+    ${to.length || !net.canReadFiles ? '' : '<p class="note" style="margin:8px 4px 0">送れるフォルダーがありません。PC の MediaShelf の「ツール › スマホから見る」で、公開フォルダーの「スマホから書き込める」を入れると、ここから送れます。</p>'}`;
 }
 
 function drawUploads(root) {
@@ -116,7 +100,7 @@ function drawUploads(root) {
     ${all ? '' : `<div class="prog" style="margin:0 0 10px"><i style="width:${Math.round(sent / Math.max(1, total) * 100)}%"></i></div>`}
     <div class="list">${uploads.map((u) => `<div class="item col"><div class="saverow"><span class="grow ellipsis">${esc(u.name)}</span>
       <span class="val ${u.state === 'failed' ? 'danger' : ''}">${u.state === 'failed' ? '失敗' : u.state === 'hash' || u.state === 'send' ? `${u.pct}%` : u.state === 'wait' ? '待っています' : ''}</span></div>
-      <span class="note ${u.state === 'failed' ? 'danger' : ''}">${esc(u.msg)}${u.state === 'saved' ? '' : ''}</span></div>`).join('')}</div>
+      <span class="note ${u.state === 'failed' ? 'danger' : ''}">${esc(u.msg)}</span></div>`).join('')}</div>
     ${all ? '<button class="btn block" data-act="clear-up" style="margin-top:10px">一覧を消す</button>'
       : '<p class="note" style="margin:8px 4px 0">送るのはこの画面を開いている間だけです。閉じたら、もう一度選び直すと続きから送ります。</p>'}`;
   slot.querySelector('[data-act="clear-up"]')?.addEventListener('click', () => { uploads.length = 0; window.dispatchEvent(new Event('msgo:uploads')); });
@@ -124,132 +108,294 @@ function drawUploads(root) {
 window.addEventListener('msgo:uploads', () => document.querySelectorAll('[data-uploads]').forEach((el) => drawUploads(el.parentElement)));
 
 // ---------- フォルダーの画面 ----------
+// 2026-12-16 ユーザー希望「PCデータを閲覧したい」：ギャラリーの上の切り替え「フォルダー」から、PC の公開フォルダーをたどる。
+// 写真・動画のほか、漫画の書庫と PDF は漫画のビューアで、音声・文字はここで開く。虫めがねは、開いているフォルダーの下を全部、近い所から探す。
+// #/files（公開フォルダーの一覧。1 つだけなら、その中）・#/files/<番号>/<フォルダー…>・探すときは ?q=<言葉>。
 function parseFilesHash() {
-  const parts = location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean);
+  const [route, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const parts = route.split('/').filter(Boolean);
   let path = '';
   try { path = parts.slice(2).map(decodeURIComponent).join('/'); } catch { path = ''; }
-  return { root: Number(parts[1]), path };
+  const q = new URLSearchParams(query).get('q');
+  return { root: Number(parts[1]) || 0, path, q };
 }
+const onFiles = () => /^#\/files\b/.test(location.hash);
+const byName = (a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true, sensitivity: 'base' });
+const isMedia = (e) => e.kind === 'image' || e.kind === 'video';
+const pathOf = (e) => relJoin(e.dir ?? S.loc.path, e.name);
 
 export async function showFiles() {
   closeFileViewer();
+  if (!net.canReadFiles) { drawClosed(); return; }
   const loc = parseFilesHash();
-  const same = S.loc && S.loc.root === loc.root && S.loc.path === loc.path;
-  if (!same) { S.select = false; S.sel = new Set(); S.entries = []; }
-  S.loc = loc;
-  if (!filesAllowed()) {
-    const el = setScreen(`<div class="top"><a class="back" href="#/transfer" aria-label="転送に戻る">${icon.back()}</a><h1>フォルダー</h1></div>
-      <div class="empty">${icon.cloudOff(40)}<h2>${net.online ? '外出先です' : 'PC につながっていません'}</h2>
-      <p>${net.online ? 'PC のフォルダーを開くと、一覧とサムネイルを読むのにデータを使います。' : '家の Wi-Fi か Tailscale でつないでいるときに開けます。'}</p>
-      ${net.online ? '<p style="margin-top:16px"><button class="btn primary" data-act="allow">開く</button></p>' : ''}</div>`);
-    el.querySelector('[data-act="allow"]')?.addEventListener('click', async () => { if (await allowFiles()) showFiles(); });
-    return;
+  if (!S.roots || !loc.root) {
+    if (!S.roots) setScreen(`${placeHead()}<p class="note">読み込んでいます…</p>`);
+    try { S.roots = (await request('GET', 'roots')).roots; } catch (e) { if (onFiles()) drawProblem(e.message); return; }
+    if (!onFiles()) return;
+    if (!loc.root && S.roots.length === 1) loc.root = S.roots[0].id;
+    if (!loc.root) { drawRoots(); return; }
   }
-  draw();
-  S.loading = true; S.error = null;
+  if (!S.loc || S.loc.root !== loc.root || S.loc.path !== loc.path) { S.select = false; S.sel = new Set(); S.entries = null; }
+  S.loc = loc;
+  if (loc.q != null) { drawFind(); return; }
+  stopFind();
+  // 前に見ていたフォルダーなら、覚えている中身をすぐ出し、変わっていたときだけ描き直す
+  if (!S.entries || !document.querySelector('.screen [data-folder]')) draw();
+  const before = S.error ? null : S.entries;
+  S.error = null;
+  let entries;
   try {
-    if (!S.roots) S.roots = (await request('GET', 'roots')).roots;
     const r = await request('GET', `list?${qs({ root: loc.root, path: loc.path })}`);
-    if (S.loc !== loc) return;
+    entries = r.entries;
+    S.datesLeft = r.datesLeft ?? 0;
     const i = S.roots.findIndex((x) => x.id === r.root.id);
     if (i >= 0) S.roots[i] = { ...S.roots[i], ...r.root }; else S.roots.push(r.root);
-    S.entries = r.entries;
-  } catch (e) {
-    if (S.loc !== loc) return;
-    S.entries = [];
-    S.error = e.message;
-  }
-  S.loading = false;
-  draw(same);
+  } catch (e) { S.error = e.message; }
+  if (S.loc !== loc || !onFiles()) return;
+  if (before && entries && JSON.stringify(entries) === JSON.stringify(before)) return;
+  S.entries = entries ?? [];
+  draw(!!before);
 }
 
-function visible() {
-  const byName = (a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true, sensitivity: 'base' });
-  const dirs = S.entries.filter((e) => e.kind === 'dir').sort(byName);
-  const files = S.entries.filter((e) => e.kind !== 'dir');
-  const when = (e) => e.taken ?? e.modified ?? 0;
-  if (S.sort === 'name') files.sort(byName);
-  else if (S.sort === 'size') files.sort((a, b) => (b.size ?? 0) - (a.size ?? 0) || byName(a, b));
-  else files.sort((a, b) => when(b) - when(a) || byName(a, b));
-  return { dirs, files };
+/** いちばん上の画面の頭（ギャラリーの題・読み直す・見る場所の切り替え） */
+const placeHead = (buttons = '') => `<div class="top"><h1>ギャラリー</h1>${buttons}</div>${placeTabs('files')}`;
+
+function drawClosed() {
+  const el = setScreen(`${placeHead()}
+    <div class="empty">${icon.cloudOff(40)}<h2>${net.online ? '外出先です' : 'PC につながっていません'}</h2>
+    <p>${net.online ? 'PC のフォルダーを開くと、一覧とサムネイル、開いた本を読むのにデータを使います（小さくして読みます）。動画・音声の再生と保存は、その前にもう一度量を出します。' : '家の Wi-Fi か Tailscale でつないでいるときに開けます。'}</p>
+    <p style="margin-top:16px"><button class="btn ${net.online ? 'primary' : ''}" data-act="go">${net.online ? 'モバイル通信で開く' : 'もう一度つなぐ'}</button></p></div>`);
+  el.querySelector('[data-act="go"]').addEventListener('click', async () => {
+    if (net.online) net.filesHere = true; else if (!(await reconnect())) { toast('PC につながりませんでした。'); return; }
+    showFiles();
+  });
 }
+function drawProblem(message) {
+  const el = setScreen(`${placeHead()}<div class="empty"><h2>開けませんでした</h2><p>${esc(message)}</p><p style="margin-top:16px"><button class="btn" data-act="reload">もう一度読み込む</button></p></div>`);
+  el.querySelector('[data-act="reload"]').addEventListener('click', () => showFiles());
+}
+function drawRoots() {
+  S.loc = null;
+  setScreen(`${placeHead()}
+    ${S.roots.length ? `<div class="list files">${S.roots.map((r) => `<a class="item" href="${locHash(r.id)}">${icon.folder(22)}<span class="grow ellipsis"><b>${esc(r.name)}</b></span>${icon.chevron(18)}</a>`).join('')}</div>
+      <p class="note" style="margin:10px 4px 0">ほかのフォルダーも見るには、PC の MediaShelf の「ツール › スマホから見る」で公開フォルダーに足してください。</p>`
+      : `<div class="empty">${icon.folder(40)}<h2>公開しているフォルダーがありません</h2><p>PC の MediaShelf の「ツール › スマホから見る」で、見たいフォルダーを公開フォルダーに足してください。</p></div>`}`);
+  applyPendingScroll();
+}
+
+/** フォルダーの道（公開フォルダーの名前から）と、1 つ上 */
+function crumbs(root, path) {
+  const names = path.split('/').filter(Boolean);
+  const list = [[rootById(root)?.name ?? 'フォルダー', locHash(root)], ...names.map((n, i) => [n, locHash(root, names.slice(0, i + 1).join('/'))])];
+  if (S.roots.length > 1) list.unshift(['フォルダー', '#/files']);
+  return list;
+}
+function folderHead({ q = null, buttons = '' } = {}) {
+  const { root, path } = S.loc;
+  const list = crumbs(root, path);
+  const here = list[list.length - 1], up = list[list.length - 2];
+  const find = `<button class="icon-btn" data-act="find" aria-label="${q == null ? 'このフォルダーの下を探す' : '探すのをやめる'}">${q == null ? icon.search() : icon.close()}</button>`;
+  const field = q == null ? '' : `<label class="search">${icon.search(20)}<input type="search" placeholder="${esc(here[0])} の下を名前で探す" value="${esc(q)}" enterkeyhint="search" autocomplete="off"></label>`;
+  // 公開フォルダーが 1 つだけなら、一覧を飛ばしてその中を出している
+  if (!up) return `<div class="top"><h1>ギャラリー</h1>${buttons}${find}</div>${placeTabs('files')}${field || `<p class="note" style="margin:0 4px 12px">${esc(here[0])}の中です。ほかのフォルダーは、PC の「ツール › スマホから見る」で足せます。</p>`}`;
+  return `<div class="top"><a class="back" href="${up[1]}" aria-label="上のフォルダーへ">${icon.back()}</a><h1 class="h-folder">${esc(here[0])}</h1>${buttons}${find}</div>
+    <nav class="crumbs" aria-label="フォルダーの道">${list.map(([n, href], i) => (i === list.length - 1 ? `<span aria-current="page">${esc(n)}</span>` : `<a href="${href}">${esc(n)}</a>`)).join('<span class="sep">›</span>')}</nav>${field}`;
+}
+
+// 本・音声などの並べ方は名前から、写真・動画は撮影日から始める（選んだものはこの端末が覚える）
+const SORTS = [['taken', '新しい順'], ['name', '名前順'], ['size', '大きい順']];
+const sorted = (list, sort) => list.sort(sort === 'name' ? byName : sort === 'size' ? (a, b) => (b.size ?? 0) - (a.size ?? 0) || byName(a, b)
+  : (a, b) => (b.taken ?? b.modified ?? 0) - (a.taken ?? a.modified ?? 0) || byName(a, b));
+const sortBox = (attr, cur) => `<label class="sort"><span class="sr">並べ方</span><select ${attr}>${SORTS.map(([k, l]) => `<option value="${k}" ${k === cur ? 'selected' : ''}>${l}</option>`).join('')}</select>${icon.chevron(16)}</label>`;
+
+const rowIcon = (e) => (e.kind === 'dir' ? icon.folder(22) : e.open === 'book' ? icon.book(22) : e.open === 'audio' ? icon.music(22) : e.open === 'text' ? icon.text(22) : e.kind === 'video' ? icon.play(22) : e.kind === 'image' ? icon.image(22) : icon.file(22));
+/** 1 行（フォルダー・本・音声など、見つかったもの）。note は名前の下に出す */
+function rowHtml(e, attr, note = null) {
+  const on = S.select && S.sel.has(e.name);
+  const lead = isMedia(e) ? `<span class="fthumb">${rowIcon(e)}<img src="${esc(thumbUrl(S.loc.root, pathOf(e), e, 120))}" alt="" loading="lazy" decoding="async"></span>` : rowIcon(e);
+  return `<div class="item frow" role="button" tabindex="0" ${attr} data-name="${esc(e.name)}">${S.select ? `<span class="check${on ? ' on' : ''}">${on ? icon.check(14) : ''}</span>` : ''}${lead}
+    <span class="grow"><span class="fr-name">${esc(e.name)}</span>${note ? `<span class="note ellipsis">${esc(note)}</span>` : ''}</span>${e.kind === 'dir' ? (S.select ? '' : icon.chevron(18)) : `<span class="val">${fmtBytes(e.size)}</span>`}</div>`;
+}
+function tileHtml(e, i) {
+  const on = S.select && S.sel.has(e.name);
+  return `<div class="ftile${on ? ' sel' : ''}" role="button" tabindex="0" data-m="${i}" data-name="${esc(S.sort === 'taken' ? fmtDay(e.taken ?? e.modified) : e.name)}" aria-label="${esc(e.name)}">
+    <span class="ph">${e.kind === 'video' ? icon.play(26) : icon.image(26)}</span><img src="${esc(thumbUrl(S.loc.root, pathOf(e), e))}" alt="" decoding="async">
+    ${e.kind === 'video' ? `<span class="vb">${icon.play(12)}動画</span>` : ''}${S.select ? `<span class="mark">${on ? icon.check(14) : ''}</span>` : ''}</div>`;
+}
+const ROWS = (w) => ({ cols: w >= 720 ? 2 : 1, height: 60 });
+const TILES = (w) => { const wide = window.innerWidth > 760; const gap = wide ? 6 : 3; const cols = wide ? Math.max(3, Math.floor((w + gap) / (150 + gap))) : 3; return { cols, height: Math.round(((w - gap * (cols - 1)) / cols + gap) * 100) / 100 }; };
 
 function draw(keepScroll = false) {
-  if (!location.hash.startsWith('#/files/')) return;
-  const { root, path } = S.loc;
-  const r = rootById(root);
-  const { dirs, files } = visible();
-  const title = path ? baseName(path) : r?.name ?? 'フォルダー';
-  const back = path ? locHash(root, parentOf(path)) : '#/transfer';
-  const where = path ? `${r?.name ?? ''} / ${parentOf(path).split('/').filter(Boolean).join(' / ')}`.replace(/ \/ $/, '') : 'PC の公開フォルダー';
-  const count = [dirs.length ? `フォルダー ${dirs.length}` : '', files.length ? `ファイル ${files.length}` : ''].filter(Boolean).join('・');
-  const writable = !!r?.writable;
-  const tile = (e, i) => {
-    const on = S.sel.has(e.name);
-    const p = relJoin(path, e.name);
-    const media = e.kind === 'image' || e.kind === 'video';
-    return `<button class="ftile${on ? ' sel' : ''}" data-i="${i}" aria-label="${esc(e.name)}" ${S.select ? `aria-pressed="${on}"` : ''}>
-      ${media ? `<img src="${esc(thumbUrl(root, p, e))}" alt="" loading="lazy" decoding="async">` : `<span class="fname">${icon.file(26)}<span>${esc(e.name)}</span></span>`}
-      ${e.kind === 'video' ? `<span class="vb">${icon.play(12)}動画</span>` : ''}
-      ${S.select ? `<span class="mark">${on ? icon.check(14) : ''}</span>` : ''}</button>`;
-  };
+  const all = S.entries ?? [];
+  const dirs = all.filter((e) => e.kind === 'dir').sort(byName);
+  const files = sorted(all.filter((e) => e.kind !== 'dir' && !isMedia(e)), S.rowSort);
+  const media = sorted(all.filter(isMedia), S.sort);
+  const writable = !!rootById(S.loc.root)?.writable;
+  const select = all.length ? `<button class="btn plain-btn" data-act="select" style="min-height:44px;padding:0 8px">${S.select ? 'やめる' : '選ぶ'}</button>` : '';
   const el = setScreen(`
-    <div class="top"><a class="back" href="${back}" aria-label="戻る">${icon.back()}</a><h1 class="ellipsis">${esc(title)}</h1>
-      ${dirs.length + files.length ? `<button class="btn plain-btn" data-act="select" style="min-height:44px;padding:0 8px">${S.select ? 'キャンセル' : '選ぶ'}</button>` : ''}</div>
-    <p class="sub" style="margin:-8px 0 16px">${esc(where)}${count ? `・${count}` : ''}</p>
-    ${net.light ? `<div class="banner light">${icon.wifi(20)}<div class="grow">外出先なので、サムネイルと写真を小さくして読みます。保存・送るのはいつも元のファイルです。</div></div>` : ''}
+    ${folderHead({ buttons: select })}
+    ${net.light ? `<div class="banner light">${icon.wifi(20)}<div class="grow">外出先なので、サムネイルと写真を小さくして読みます。保存するのはいつも元のファイルです。</div></div>` : ''}
     ${writable && !S.select ? `<div class="actions factions"><button class="btn primary" data-act="upload">${icon.upload(20)}写真・動画を PC へ送る</button>
       <button class="btn" data-act="mkdir" aria-label="フォルダーを作る" title="フォルダーを作る" style="width:48px;padding:0">${icon.folderPlus(22)}</button></div>` : ''}
     <div data-uploads></div>
+    <div class="files" data-folder>
     ${S.error ? `<div class="empty"><h2>開けませんでした</h2><p>${esc(S.error)}</p><p style="margin-top:16px"><button class="btn" data-act="reload">もう一度読み込む</button></p></div>` : ''}
-    ${dirs.length ? `<div class="list" style="margin-top:8px">${dirs.map((e, i) => `<button class="item" style="width:100%" data-d="${i}">
-      ${S.select ? `<span class="check${S.sel.has(e.name) ? ' on' : ''}">${S.sel.has(e.name) ? icon.check(14) : ''}</span>` : ''}${icon.folder(22)}
-      <span class="grow ellipsis">${esc(e.name)}</span><span class="val">${fmtDay(e.modified)}</span>${S.select ? '' : icon.chevron(18)}</button>`).join('')}</div>` : ''}
-    ${files.length ? `<div class="files-head"><span class="note">${files.length} 個</span>
-      <label class="sort"><span class="sr">並べ方</span><select data-act="sort">
-        <option value="taken" ${S.sort === 'taken' ? 'selected' : ''}>撮影日の新しい順</option>
-        <option value="name" ${S.sort === 'name' ? 'selected' : ''}>名前順</option>
-        <option value="size" ${S.sort === 'size' ? 'selected' : ''}>大きい順</option></select>${icon.chevron(16)}</label></div>
-      <div class="fgrid">${files.map(tile).join('')}</div>` : ''}
-    ${!S.loading && !S.error && !dirs.length && !files.length ? `<div class="empty">${icon.folder(40)}<h2>このフォルダーは空です</h2>${writable ? '<p>「写真・動画を PC へ送る」で、スマホの写真や動画をここに入れられます。右のボタンでフォルダーを作れます。</p>' : ''}</div>` : ''}
-    ${S.loading && !S.entries.length ? '<p class="sub" style="text-align:center;padding:32px 0">読み込んでいます…</p>' : ''}
-    ${S.select ? `<div style="height:72px"></div><div class="selbar"><span class="grow">${S.sel.size ? `${S.sel.size} 個を選んでいます` : '選んでください'}</span>
-      <button class="btn primary" data-act="zip" ${S.sel.size ? '' : 'disabled'}>${icon.download(20)}ZIP で保存</button></div>` : ''}`, keepScroll);
+    ${dirs.length ? '<div class="list rows" data-dirs></div>' : ''}
+    ${files.length ? `<div class="files-head"><span class="note">本・音声・そのほか ${files.length.toLocaleString()}</span>${sortBox('data-sort-rows', S.rowSort)}</div><div class="list rows" data-files></div>` : ''}
+    ${media.length ? `<div class="files-head"><span class="note">写真・動画 ${media.length.toLocaleString()}</span>${sortBox('data-sort', S.sort)}</div>
+      ${S.datesLeft && S.sort === 'taken' ? `<p class="note" style="margin:0 4px 10px">撮影日を PC が読んでいます（残り ${S.datesLeft.toLocaleString()}）。まだの分は更新日で並べ、次に開いたときに並べ直します。</p>` : ''}<div class="fgrid" data-media></div>` : ''}
+    ${!S.entries ? '<p class="sub" style="text-align:center;padding:32px 0">読み込んでいます…</p>'
+      : !S.error && !all.length ? `<div class="empty">${icon.folder(40)}<h2>このフォルダーは空です</h2>${writable ? '<p>「写真・動画を PC へ送る」で、スマホの写真や動画をここに入れられます。右のボタンでフォルダーを作れます。</p>' : ''}</div>` : ''}
+    </div>
+    ${S.select ? `<div style="height:72px"></div><div class="selbar"><button class="icon-btn" data-act="unselect" aria-label="選ぶのをやめる">${icon.close()}</button><span class="grow" data-count></span>
+      <button class="btn primary" data-act="zip">${icon.download(20)}ZIP で保存</button></div>` : ''}`, keepScroll);
+  const slot = (name) => el.querySelector(`[data-${name}]`);
+  if (dirs.length) lazyList(slot('dirs'), dirs.length, ROWS, (i) => rowHtml(dirs[i], `data-d="${i}"`));
+  if (files.length) lazyList(slot('files'), files.length, ROWS, (i) => rowHtml(files[i], `data-f="${i}"`));
+  if (media.length) lazyList(slot('media'), media.length, TILES, (i) => tileHtml(media[i], i));
   drawUploads(el);
-  el.querySelector('[data-act="select"]')?.addEventListener('click', () => { S.select = !S.select; S.sel = new Set(); draw(true); });
-  el.querySelector('[data-act="reload"]')?.addEventListener('click', () => showFiles());
-  el.querySelector('[data-act="upload"]')?.addEventListener('click', pickUpload);
-  el.querySelector('[data-act="mkdir"]')?.addEventListener('click', makeFolder);
-  el.querySelector('[data-act="sort"]')?.addEventListener('change', (e) => { S.sort = e.target.value; draw(true); });
-  el.querySelector('[data-act="zip"]')?.addEventListener('click', () => zipSelected());
-  const toggle = (name) => { if (S.sel.has(name)) S.sel.delete(name); else S.sel.add(name); draw(true); };
-  el.querySelectorAll('[data-d]').forEach((b) => b.addEventListener('click', () => {
-    const e = dirs[Number(b.dataset.d)];
-    if (S.select) toggle(e.name); else location.hash = locHash(root, relJoin(path, e.name));
-  }));
-  el.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
-    const i = Number(b.dataset.i);
-    if (S.select) toggle(files[i].name); else openFileViewer(files, i);
-  }));
-  el.querySelectorAll('.ftile img').forEach((img) => img.addEventListener('error', () => { img.outerHTML = `<span class="fname">${icon.image(26)}</span>`; }, { once: true }));
+  const count = () => { const c = slot('count'); if (!c) return; c.textContent = S.sel.size ? `${S.sel.size} 個を選んでいます` : '選んでください'; el.querySelector('[data-act="zip"]').disabled = !S.sel.size; };
+  count();
+  const on = (act, fn) => el.querySelector(`[data-act="${act}"]`)?.addEventListener('click', fn);
+  for (const act of ['select', 'unselect']) on(act, () => { S.select = !S.select; S.sel = new Set(); draw(true); });
+  on('reload', () => showFiles());
+  on('upload', pickUpload);
+  on('mkdir', makeFolder);
+  on('zip', () => zipSelected([...S.entries.filter((e) => S.sel.has(e.name))]));
+  on('find', () => { location.hash = `${location.hash.split('?')[0]}?q=`; });
+  slot('sort')?.addEventListener('change', (e) => { S.sort = e.target.value; draw(true); });
+  slot('sort-rows')?.addEventListener('change', (e) => { S.rowSort = e.target.value; draw(true); });
+  const entryOf = (x) => (x.dataset.d ? dirs[x.dataset.d] : x.dataset.f ? files[x.dataset.f] : media[x.dataset.m]);
+  const box = el.querySelector('.files');
+  bindPress(box, '.frow, .ftile', (x) => {
+    const e = entryOf(x);
+    if (!S.select) { openEntry(e, isMedia(e) ? media : files); return; }
+    const chosen = !S.sel.has(e.name);
+    if (chosen) S.sel.add(e.name); else S.sel.delete(e.name);
+    const mark = x.querySelector('.check, .mark');
+    x.classList.toggle('sel', chosen && isMedia(e));
+    mark.classList.toggle('on', chosen && !isMedia(e));
+    mark.innerHTML = chosen ? icon.check(14) : '';
+    count();
+  }, (x) => entryMenu(entryOf(x), isMedia(entryOf(x)) ? media : files));
+  bindThumbs(box);
+  if (S.entries) applyPendingScroll();
+}
+/** 絵が作れなかったサムネイルは外す（下に置いた種類の印が見える） */
+const bindThumbs = (box) => box.addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
+
+/** 開く：フォルダーは中へ、本は漫画のビューア、ほかはここで見る（list は、前・次で移る並び） */
+async function openEntry(e, list) {
+  const path = pathOf(e);
+  if (e.kind === 'dir') { location.hash = locHash(S.loc.root, path); return; }
+  if (e.open === 'book') {
+    try { location.hash = `#/read/${encodeURIComponent(await api.book(S.loc.root, path))}`; } catch (err) { toast(err.message); }
+    return;
+  }
+  const kindOf = (x) => (isMedia(x) ? 'media' : x.open === 'audio' ? 'audio' : x);
+  const set = list.filter((x) => kindOf(x) === kindOf(e));
+  if (e.open === 'audio') sorted(set, 'name');   // 曲は、並べ方にかかわらず名前の順に続ける
+  openFileViewer(set, set.indexOf(e));
+}
+function entryMenu(e, list) {
+  if (S.select) return;
+  const path = pathOf(e), dir = e.kind === 'dir';
+  const actions = [{ icon: rowIcon(e), label: dir || e.open === 'book' || e.open || isMedia(e) ? '開く' : '詳しく見る', run: () => openEntry(e, list) }];
+  if (e.dir != null) actions.push({ icon: icon.folder(22), label: '入っているフォルダーを開く', run: () => { location.hash = locHash(S.loc.root, e.dir); } });
+  actions.push({ icon: icon.download(20), label: dir ? 'ZIP で保存' : 'ファイルとして保存', val: dir ? '' : fmtBytes(e.size),
+    run: async () => { if (dir) zipSelected([e]); else if (await confirmData('モバイル通信で保存しますか？', e.size, '保存')) downloadFile(e, path); } });
+  actionSheet({ title: e.name, sub: dir ? 'フォルダー' : `${fmtDate(e.modified)} 更新` }, actions);
+}
+
+// ---------- 下のフォルダーも探す ----------
+// E ドライブのような大きな所を全部たどると何分もかかるので、PC は近いフォルダーから調べ、見つけたものから 1 行ずつ送ってくる。
+// 見つけたものは覚えておく（開いて戻ってきたとき、探し直さない）。
+let find = null;   // { root, path, q, items, seen, state: 'run'|'end'|'stop'|'fail', more, ctrl, why }
+function stopFind() { if (find?.state === 'run') { find.state = 'stop'; find.ctrl.abort(); } }
+async function startFind(q) {
+  stopFind();
+  const f = { root: S.loc.root, path: S.loc.path, q, items: [], seen: 0, state: 'run', more: false, ctrl: new AbortController(), why: '' };
+  find = f;
+  try {
+    const res = await fetch(`/api/find?${qs({ root: f.root, path: f.path, q })}`, { credentials: 'same-origin', signal: f.ctrl.signal });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).message || `PC から ${res.status} が返りました`);
+    const reader = res.body.getReader(), utf8 = new TextDecoder();
+    let rest = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const lines = (rest + utf8.decode(value, { stream: true })).split('\n');
+      rest = lines.pop();
+      for (const line of lines) {
+        const o = JSON.parse(line);
+        if (o.name) f.items.push(o); else if (o.end) { f.more = o.more; f.state = 'end'; } else if (o.seen) f.seen = o.seen;
+      }
+      if (find === f) drawFound();
+    }
+    if (f.state === 'run') throw new Error('途中で切れました');
+  } catch (e) {
+    if (f.state === 'run') { f.state = 'fail'; f.why = e.message; }
+  }
+  if (find === f) drawFound();
+}
+function drawFind() {
+  const { q } = S.loc;
+  const base = location.hash.split('?')[0];
+  const el = setScreen(`${folderHead({ q })}<p class="note find-state" aria-live="polite"></p><div class="files"><div class="list found"></div></div>`);
+  const input = el.querySelector('.search input');
+  el.querySelector('[data-act="find"]').addEventListener('click', () => { stopFind(); goBack(base); });
+  let timer = null;
+  const go = () => {
+    clearTimeout(timer);
+    const text = input.value.trim();
+    if (text === (find?.q ?? '') && find?.root === S.loc.root && find?.path === S.loc.path) return;
+    replaceHash(`${base}?q=${encodeURIComponent(text)}`);
+    S.loc.q = text;
+    if (text) startFind(text); else { stopFind(); find = null; }
+    drawFound();
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(go, 500); });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { go(); input.blur(); } });
+  const list = el.querySelector('.found');
+  const on = (act) => (x) => { const e = find.items[x.dataset.r]; act(e, isMedia(e) ? find.items.filter(isMedia) : [e]); };
+  bindPress(list, '.frow', on(openEntry), on(entryMenu));
+  bindThumbs(list);
+  if (find && !(find.q === q && find.root === S.loc.root && find.path === S.loc.path)) { stopFind(); find = null; }
+  if (q && !find) startFind(q);
+  drawFound();
+  applyPendingScroll();
+  if (!q) setTimeout(() => input.focus(), 50);
+}
+/** 見つかった分だけを足す */
+function drawFound() {
+  const state = document.querySelector('.find-state'), list = document.querySelector('.found');
+  if (!state || !list) return;
+  const f = find, n = f?.items.length ?? 0;
+  if (list.childElementCount > n) list.textContent = '';
+  let html = '';
+  for (let i = list.childElementCount; i < n; i++) html += rowHtml(f.items[i], `data-r="${i}"`, f.items[i].dir || rootById(S.loc.root)?.name);
+  if (html) list.insertAdjacentHTML('beforeend', html);
+  const seen = f ? `${f.seen.toLocaleString()} フォルダーを調べました` : '';
+  state.innerHTML = !f ? 'フォルダーとファイルの名前から、下のフォルダーも全部探します。空白で区切ると、全部の言葉が入ったものだけを出します。'
+    : f.state === 'run' ? `探しています…${n ? `${n} 件・` : ''}${seen}<button class="link" data-act="stop">やめる</button>`
+      : f.state === 'fail' ? `探せませんでした：${esc(f.why)}`
+        : f.more ? `${n} 件まで出しました。言葉を足すと絞れます。` : n ? `${n} 件（${seen}${f.state === 'stop' ? '。途中でやめました' : ''}）` : `見つかりませんでした（${seen}${f.state === 'stop' ? '。途中でやめました' : ''}）。`;
+  state.querySelector('[data-act="stop"]')?.addEventListener('click', () => { stopFind(); drawFound(); });
 }
 
 // ---------- ZIP・ダウンロード・共有 ----------
-async function zipSelected() {
-  const { root, path } = S.loc;
-  const items = S.entries.filter((e) => S.sel.has(e.name));
+async function zipSelected(items) {
   if (!items.length) return;
   const files = items.filter((e) => e.kind !== 'dir');
   const bytes = files.reduce((n, e) => n + (e.size ?? 0), 0);
   if (!(await confirmData('モバイル通信で保存しますか？', bytes, `ZIP の保存${items.some((e) => e.kind === 'dir') ? '（フォルダーの中身は別に数えます）' : ''}`))) return;
   const form = h(`<form method="POST" action="/api/zip" style="display:none"><input type="hidden" name="root"><input type="hidden" name="paths"></form>`);
-  form.root.value = String(root);
-  form.paths.value = JSON.stringify(items.map((e) => relJoin(path, e.name)));
+  form.root.value = String(S.loc.root);
+  form.paths.value = JSON.stringify(items.map(pathOf));
   document.body.append(form);
   form.submit();
   form.remove();
-  S.select = false; S.sel = new Set();
-  draw(true);
+  if (S.select) { S.select = false; S.sel = new Set(); draw(true); }
   toast('ZIP を作っています。ダウンロードが始まるまで少し待ってください。');
 }
 function downloadFile(e, path) {
@@ -304,7 +450,7 @@ async function pump() {
       try { await uploadOne(it); } catch (e) { setUp(it, 'failed', it.pct, e.message || String(e)); }
     }
   } finally { pumping = false; }
-  if (location.hash.startsWith('#/files/')) showFiles();
+  if (onFiles() && S.loc?.q == null && !viewer) showFiles();
 }
 async function hashFile(it) {
   const f = it.file, step = 4 * 1024 * 1024;
@@ -374,63 +520,133 @@ function makeFolder() {
   input.focus();
 }
 
-// ---------- 写真・動画を見る ----------
+// ---------- ファイルを見る ----------
+// 写真・動画は左右に送れる大きな表示（写真はタップで画面いっぱい、ダブルタップ・2 本指で拡大）、音声は曲の一覧つきのプレーヤー、文字はそのまま読む。
+// 開くときに履歴を 1 つ足し、ブラウザーの「戻る」（Android の戻るボタン・iOS の端からのスワイプ）でも閉じるようにする。
 export function closeFileViewer() {
   if (!viewer) return;
-  viewer.el.remove();
-  document.removeEventListener('keydown', viewer.onKey);
+  const v = viewer;
   viewer = null;
+  v.audio?.pause();
+  if (v.audio && 'mediaSession' in navigator) { navigator.mediaSession.metadata = null; for (const a of ['previoustrack', 'nexttrack']) navigator.mediaSession.setActionHandler(a, null); }
+  v.el.remove();
+  document.removeEventListener('keydown', v.onKey);
 }
+window.addEventListener('popstate', () => closeFileViewer());
+const leaveViewer = () => (history.state?.viewer ? history.back() : closeFileViewer());
+
 function openFileViewer(files, i) {
   closeFileViewer();
   const el = h('<div class="reader fview" role="dialog" aria-modal="true"></div>');
-  viewer = { files, i, el, full: new Set(), play: null, lite: null, ready: null, onKey: null };
+  viewer = { files, i, el, zoom: null, full: new Set(), play: null, lite: null, ready: null, broken: false, audio: null, onKey: null };
   viewer.onKey = (ev) => {
-    if (ev.key === 'Escape') closeFileViewer();
+    if (ev.key === 'Escape') leaveViewer();
+    else if (ev.target.matches?.('audio, video, input')) return;
     else if (ev.key === 'ArrowLeft') step(-1);
     else if (ev.key === 'ArrowRight') step(1);
   };
   document.addEventListener('keydown', viewer.onKey);
   document.body.append(el);
-  let x0 = null, y0 = null;
-  el.addEventListener('touchstart', (ev) => { if (ev.target.closest('.chrome, video')) return; x0 = ev.touches[0].clientX; y0 = ev.touches[0].clientY; }, { passive: true });
-  el.addEventListener('touchend', (ev) => {
-    if (x0 == null) return;
-    const dx = ev.changedTouches[0].clientX - x0, dy = ev.changedTouches[0].clientY - y0;
-    x0 = null;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
-    else if (dy > 90 && Math.abs(dy) > Math.abs(dx)) closeFileViewer();   // 下へ払うと閉じる
-  });
+  history.pushState({ viewer: true }, '');
+  const first = files[i];
+  if (first.open === 'audio') { openAudio(); return; }
+  if (first.open === 'text') { openText(); return; }
+  bindViewer(viewer);
   drawViewer();
+}
+/** 指の操作（漫画のビューアと同じ）：横のスワイプで前後へ、下へ払うと閉じる。写真はタップで上下のバーを出す・隠す、ダブルタップ・2 本指で拡大し、拡大中は指で動かす */
+function bindViewer(v) {
+  const el = v.el, pts = new Map();
+  let start = null, pinch = null, moved = false, lastTap = 0, timer = 0;
+  const image = () => v.files[v.i].kind === 'image';
+  /** 画面の (px, py) にある所を動かさずに、大きさを s 倍にする（1〜5） */
+  const zoomTo = (px, py, s) => {
+    const z = v.zoom, next = Math.max(1, Math.min(5, s));
+    moveTo(px - (px - z.x) * next / z.s, py - (py - z.y) * next / z.s, next);
+  };
+  const moveTo = (x, y, s) => {
+    const W = el.clientWidth, H = el.clientHeight;
+    v.zoom = { s, x: Math.min(0, Math.max(W - W * s, x)), y: Math.min(0, Math.max(H - H * s, y)) };
+    el.querySelector('.spread').style.transform = s === 1 ? '' : `translate(${v.zoom.x}px, ${v.zoom.y}px) scale(${s})`;
+    if (s > 1 && !el.classList.contains('zoomed')) el.classList.add('hide-chrome');
+    el.classList.toggle('zoomed', s > 1);   // 拡大中にバーを出しても、写真の場所を変えない
+  };
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.target.closest('.chrome, video, button') || ev.button > 0) return;
+    el.setPointerCapture(ev.pointerId);
+    pts.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    if (pts.size === 1) { start = { x: ev.clientX, y: ev.clientY, zx: v.zoom.x, zy: v.zoom.y }; moved = false; }
+    else if (pts.size === 2 && image()) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), s: v.zoom.s }; moved = true; }
+  });
+  el.addEventListener('pointermove', (ev) => {
+    if (!pts.has(ev.pointerId)) return;
+    pts.set(ev.pointerId, [ev.clientX, ev.clientY]);
+    if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; zoomTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, pinch.s * Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.d); return; }
+    if (!start) return;
+    const dx = ev.clientX - start.x, dy = ev.clientY - start.y;
+    if (Math.hypot(dx, dy) > 10) moved = true;
+    if (moved && v.zoom.s > 1) moveTo(start.zx + dx, start.zy + dy, v.zoom.s);
+  });
+  const up = (ev) => {
+    if (!pts.delete(ev.pointerId)) return;
+    pinch = null;
+    if (pts.size) { const [p] = pts.values(); start = { x: p[0], y: p[1], zx: v.zoom.x, zy: v.zoom.y }; return; }   // 2 本から 1 本になった：残った指から動かし直す
+    const from = start;
+    start = null;
+    if (!from || ev.type === 'pointercancel') return;
+    const dx = ev.clientX - from.x, dy = ev.clientY - from.y;
+    clearTimeout(timer);
+    if (moved) {
+      if (v.zoom.s > 1) return;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+      else if (dy > 90 && dy > Math.abs(dx)) leaveViewer();
+      return;
+    }
+    if (!image()) return;
+    if (performance.now() - lastTap < 280) { lastTap = 0; zoomTo(ev.clientX, ev.clientY, v.zoom.s > 1 ? 1 : 2.5); return; }
+    lastTap = performance.now();
+    timer = setTimeout(() => { if (image()) el.classList.toggle('hide-chrome'); }, 280);   // ダブルタップかどうかを待つ
+  };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
 }
 function step(d) {
   if (!viewer) return;
   const n = viewer.i + d;
   if (n < 0 || n >= viewer.files.length) return;
-  Object.assign(viewer, { i: n, play: null, lite: null, ready: null });
+  if (viewer.audio) { playTrack(n); return; }
+  Object.assign(viewer, { i: n, play: null, lite: null, ready: null, broken: false });
   drawViewer();
 }
+const viewerTop = (title, count = '') => `<div class="chrome topbar"><button class="icon-btn" data-act="close" aria-label="閉じる">${icon.close()}</button>
+  <div class="title">${esc(title)}</div><span class="note" data-k="count" style="padding-right:8px;font-variant-numeric:tabular-nums">${count}</span></div>`;
+const saveFile = async (e) => { if (await confirmData('モバイル通信で保存しますか？', e.size, '保存')) downloadFile(e, pathOf(e)); };
+
 function drawViewer() {
   const v = viewer;
   if (!v) return;
   const e = v.files[v.i];
-  const path = relJoin(S.loc.path, e.name);
-  const reduced = e.kind === 'image' && net.light && !v.full.has(e.name);
+  const path = pathOf(e);
+  const reduced = e.kind === 'image' && net.light && !v.full.has(path);
   let stage;
-  if (e.kind === 'image') stage = `<img class="fv-img" src="${esc(viewUrl(S.loc.root, e, path, !reduced))}" alt="${esc(e.name)}">`;
-  else if (e.kind === 'video' && net.light && !v.play) stage = videoChoice(e, path);
+  v.zoom = { s: 1, x: 0, y: 0 };
+  v.el.classList.remove('zoomed');
+  if (e.kind !== 'image') v.el.classList.remove('hide-chrome');
+  // 大きな写真は、届くまで一覧の小さい絵を広げて見せておく
+  const before = !reduced && e.size > 1024 * 1024 ? ` style="background-image: url('${esc(thumbUrl(S.loc.root, path, e))}')"` : '';
+  if (e.kind === 'image') stage = `<div class="spread fv-photo"${before}><img class="fv-img" src="${esc(viewUrl(S.loc.root, e, path, !reduced))}" alt="${esc(e.name)}" draggable="false"></div>`;
+  else if (e.kind === 'video' && (net.light || v.broken) && !v.play) stage = videoChoice(e, path);
   else if (e.kind === 'video') stage = `<video class="fv-video" controls autoplay playsinline preload="metadata" src="${esc(v.play === 'lite' ? `/api/lite?${qs({ root: S.loc.root, path, v: ver(e) })}` : fileUrl(S.loc.root, path))}"></video>`;
   else stage = `<div class="fv-msg">${icon.file(48)}<p>この種類のファイルはここでは表示できません。</p></div>`;
-  const media = e.kind === 'image' || e.kind === 'video';
+  const media = isMedia(e);
   const canShare = media && typeof navigator.canShare === 'function';
   v.el.innerHTML = `
     <div class="stage fv-stage">${stage}
       <button class="icon-btn fv-nav prev" data-act="prev" aria-label="前へ" ${v.i === 0 ? 'disabled' : ''}>${icon.back()}</button>
       <button class="icon-btn fv-nav next" data-act="next" aria-label="次へ" ${v.i === v.files.length - 1 ? 'disabled' : ''}>${icon.chevron()}</button></div>
-    <div class="chrome topbar"><button class="icon-btn" data-act="close" aria-label="閉じる">${icon.close()}</button>
-      <div class="title">${esc(e.name)}</div><span class="note" style="padding-right:8px;font-variant-numeric:tabular-nums">${v.i + 1} / ${v.files.length}</span></div>
+    ${viewerTop(e.name, v.files.length > 1 ? `${(v.i + 1).toLocaleString()} / ${v.files.length.toLocaleString()}` : '')}
     <div class="chrome bottombar">
-      <div class="fv-info"><span><b>撮影</b>${fmtDate(e.taken)}</span><span><b>更新</b>${fmtDate(e.modified)}</span><span><b>サイズ</b>${fmtBytes(e.size)}</span></div>
+      <div class="fv-info">${media && e.taken !== undefined && !e.takenUnread ? `<span><b>撮影</b>${fmtDate(e.taken)}</span>` : ''}<span><b>更新</b>${fmtDate(e.modified)}</span><span><b>サイズ</b>${fmtBytes(e.size)}</span></div>
       <div class="fv-actions">
         ${v.ready ? `<button class="btn primary" data-act="share-now">${icon.share(20)}共有シートを開く</button>`
           : canShare ? `<button class="btn primary" data-act="share">${icon.share(20)}${e.kind === 'video' ? 'ビデオに保存' : '写真に保存'}</button>` : ''}
@@ -440,28 +656,35 @@ function drawViewer() {
       <p class="note fv-hint">${media ? `${canShare ? `「${e.kind === 'video' ? 'ビデオ' : '写真'}に保存」から共有シートの「${e.kind === 'video' ? 'ビデオ' : '画像'}を保存」を選ぶと、写真アプリに入ります。` : ''}写真アプリの日付は撮影日時になります。${reduced ? '表示しているのは縮小版です（保存するのは元の写真）。' : ''}` : '「ファイルとして保存」で、ファイル アプリに入ります。'}</p>
     </div>`;
   const on = (act, fn) => v.el.querySelector(`[data-act="${act}"]`)?.addEventListener('click', fn);
-  on('close', closeFileViewer);
+  on('close', leaveViewer);
   on('prev', () => step(-1));
   on('next', () => step(1));
-  on('full', () => { v.full.add(e.name); drawViewer(); });
-  on('download', async () => { if (await confirmData('モバイル通信で保存しますか？', e.size, '保存')) downloadFile(e, path); });
+  on('full', () => { v.full.add(path); drawViewer(); });
+  on('download', () => saveFile(e));
   on('share', async () => { if (await confirmData('モバイル通信で保存しますか？', e.size, '保存')) shareFile(e, path); });
   on('share-now', async () => { const f = v.ready; v.ready = null; try { await navigator.share({ files: [f] }); } catch { /* 閉じただけ */ } drawViewer(); });
   on('lite', () => startLite(e, path));
   on('play-full', async () => { if (await confirmData('元の画質で再生しますか？', e.size, '再生')) { v.play = 'full'; drawViewer(); } });
-  v.el.querySelector('.fv-img')?.addEventListener('error', (ev) => { ev.target.outerHTML = `<div class="fv-msg">${icon.image(48)}<p>この写真は表示できません（HEIC などは PC に ffmpeg が要ります）。</p></div>`; }, { once: true });
-  v.el.querySelector('.fv-video')?.addEventListener('error', (ev) => { ev.target.outerHTML = `<div class="fv-msg">${icon.play(48)}<p>この動画はここでは再生できない形式です。「ファイルとして保存」で開いてください。</p></div>`; }, { once: true });
+  v.el.querySelector('.fv-img')?.addEventListener('load', (ev) => { ev.target.parentElement.style.backgroundImage = ''; }, { once: true });
+  v.el.querySelector('.fv-img')?.addEventListener('error', (ev) => { ev.target.parentElement.style.backgroundImage = ''; ev.target.outerHTML = `<div class="fv-msg">${icon.image(48)}<p>この写真は表示できません（HEIC などは PC に ffmpeg が要ります）。</p></div>`; }, { once: true });
+  // MKV・AVI など、ブラウザーがそのまま再生できない動画は、PC が作り直した版で見る
+  v.el.querySelector('.fv-video')?.addEventListener('error', (ev) => {
+    if (v.play === 'lite') { ev.target.outerHTML = `<div class="fv-msg">${icon.play(48)}<p>この動画はここでは再生できません。「ファイルとして保存」で開いてください。</p></div>`; return; }
+    Object.assign(v, { broken: true, play: null, lite: null });
+    drawViewer();
+  }, { once: true });
 }
 
-// 外出先の動画：自動で再生せず、低画質版（PC が作る。約 2 Mbps）か元の画質かを選ぶ
+// 外出先の動画と、そのままでは再生できない形式の動画：自動で再生せず、低画質版（PC が作る。約 2 Mbps）か元の画質かを選ぶ
 function videoChoice(e, path) {
-  const lite = viewer.lite;
+  const { lite, broken } = viewer;
   const working = lite?.status === 'working';
   const pct = working && lite.progress != null ? ` ${Math.round(lite.progress * 100)}%` : '';
   return `<div class="fv-choice"><img src="${esc(thumbUrl(S.loc.root, path, e, 640))}" alt="">
-    <div class="btns"><button class="btn primary" data-act="lite" ${working ? 'disabled' : ''}>${icon.play(18)}${working ? `低画質版を作っています…${pct}` : '低画質で再生（1 分で約 15 MB）'}</button>
-    <button class="btn" data-act="play-full">元の画質で再生（${fmtBytes(e.size)}）</button></div>
-    <p class="note">${lite?.status === 'failed' ? esc(lite.message) : '外出先では、動画を自動で再生しません。低画質版は PC が作ります（はじめは少し待ちます）。'}</p></div>`;
+    <div class="btns"><button class="btn primary" data-act="lite" ${working ? 'disabled' : ''}>${icon.play(18)}${working ? `${broken ? '見られる形' : '低画質版'}を作っています…${pct}` : broken ? 'PC で作り直して再生' : '低画質で再生（1 分で約 15 MB）'}</button>
+    ${broken ? '' : `<button class="btn" data-act="play-full">元の画質で再生（${fmtBytes(e.size)}）</button>`}</div>
+    <p class="note">${lite?.status === 'failed' ? esc(lite.message) : broken ? 'この形式はブラウザーではそのまま再生できないので、PC が見られる形に作り直します。長い動画ほど待ちます（1 分で約 15 MB）。'
+      : '外出先では、動画を自動で再生しません。低画質版は PC が作ります（はじめは少し待ちます）。'}</p></div>`;
 }
 async function startLite(e, path) {
   const v = viewer;
@@ -480,10 +703,86 @@ async function startLite(e, path) {
   }
 }
 
+// ---------- 音声 ----------
+/** 同じフォルダーの絵から、ジャケットらしいもの（名前で選び、なければ 1 枚目） */
+function jacketOf(e) {
+  const images = (e.dir == null && S.entries ? S.entries : []).filter((x) => x.kind === 'image').sort(byName);
+  return images.find((x) => /jacket|cover|folder|front|ジャケ|表紙|パッケージ|main|メイン/i.test(x.name)) ?? images[0] ?? null;
+}
+function openAudio() {
+  const v = viewer, e = v.files[v.i];
+  const art = jacketOf(e), dir = (e.dir ?? S.loc.path) || rootById(S.loc.root)?.name || '';
+  const artUrl = art ? thumbUrl(S.loc.root, pathOf(art), art, 640) : null;
+  v.el.classList.add('faudio');
+  v.el.innerHTML = `${viewerTop(baseName(dir))}
+    <div class="fa-body"><div class="fa-in">
+      <span class="fa-art">${icon.music(56)}${artUrl ? `<img src="${esc(artUrl)}" alt="">` : ''}</span>
+      <h2 class="fa-title"></h2>
+      <audio controls preload="metadata"></audio>
+      <p class="note fa-note" role="status"></p>
+      <div class="fa-btns"><button class="btn" data-act="prev">${icon.back(20)}前の曲</button><button class="btn" data-act="next">次の曲${icon.chevron(20)}</button></div>
+      <div class="list rows">${v.files.map((f, i) => `<button class="item" style="width:100%" data-t="${i}"><span class="grow fr-name">${esc(f.name)}</span><span class="val">${fmtBytes(f.size)}</span></button>`).join('')}</div>
+      <button class="btn block" data-act="download" style="margin-top:12px">${icon.download(20)}この曲をファイルとして保存</button>
+    </div></div>`;
+  v.audio = v.el.querySelector('audio');
+  v.album = { name: baseName(dir), art: artUrl };
+  v.el.querySelector('.fa-art img')?.addEventListener('error', (ev) => ev.target.remove(), { once: true });
+  const on = (act, fn) => v.el.querySelector(`[data-act="${act}"]`)?.addEventListener('click', fn);
+  on('close', leaveViewer);
+  on('prev', () => step(-1));
+  on('next', () => step(1));
+  on('download', () => saveFile(v.files[v.i]));
+  v.el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => playTrack(Number(b.dataset.t))));
+  v.audio.addEventListener('ended', () => step(1));   // 同じ audio のまま次の曲へ（iOS は、画面を消していても続けられる）
+  v.audio.addEventListener('error', () => { if (v.audio.src) v.el.querySelector('.fa-note').textContent = 'この曲はここでは再生できない形式か、読み込めませんでした。「ファイルとして保存」で開いてください。'; });
+  if ('mediaSession' in navigator && v.files.length > 1) {
+    navigator.mediaSession.setActionHandler('previoustrack', () => step(-1));
+    navigator.mediaSession.setActionHandler('nexttrack', () => step(1));
+  }
+  showTrack();
+  // 外出先では、この曲から終わりまでの量を 1 回だけ確かめる
+  confirmData('モバイル通信で再生しますか？', v.files.slice(v.i).reduce((n, f) => n + (f.size ?? 0), 0), 'この曲から最後まで聞くの').then((ok) => { if (viewer === v) { if (ok) playTrack(v.i); else leaveViewer(); } });
+}
+function showTrack() {
+  const v = viewer, e = v.files[v.i];
+  const name = e.name.replace(/\.[^.]+$/, '');
+  v.el.querySelector('.fa-title').textContent = name;
+  v.el.querySelector('[data-k="count"]').textContent = v.files.length > 1 ? `${v.i + 1} / ${v.files.length}` : '';
+  v.el.querySelector('.fa-note').textContent = '';
+  v.el.querySelector('.fa-btns').hidden = v.files.length < 2;
+  v.el.querySelector('[data-act="prev"]').disabled = v.i === 0;
+  v.el.querySelector('[data-act="next"]').disabled = v.i === v.files.length - 1;
+  v.el.querySelectorAll('[data-t]').forEach((b, i) => { if (i === v.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+  if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: name, artist: v.album.name, artwork: v.album.art ? [{ src: v.album.art, sizes: '640x640' }] : [] });
+}
+function playTrack(i) {
+  const v = viewer;
+  v.i = i;
+  showTrack();
+  v.audio.src = fileUrl(S.loc.root, pathOf(v.files[i]));
+  v.audio.play().catch(() => { /* 自動で始められない端末では、再生ボタンを押してもらう */ });
+}
+
+// ---------- 文字 ----------
+async function openText() {
+  const v = viewer, e = v.files[v.i];
+  v.el.innerHTML = `${viewerTop(e.name)}
+    <div class="fv-text" tabindex="0"><p class="note">読み込んでいます…</p></div>
+    <div class="chrome bottombar"><button class="btn block" data-act="download">${icon.download(20)}ファイルとして保存（${fmtBytes(e.size)}）</button></div>`;
+  v.el.querySelector('[data-act="close"]').addEventListener('click', leaveViewer);
+  v.el.querySelector('[data-act="download"]').addEventListener('click', () => saveFile(e));
+  const box = v.el.querySelector('.fv-text');
+  try {
+    const r = await request('GET', `text?${qs({ root: S.loc.root, path: pathOf(e) })}`);
+    box.textContent = r.text || '（何も書かれていません）';
+    if (r.cut) box.append(h('<p class="note">長いので、初めの 1 MB だけを出しています。</p>'));
+  } catch (err) { box.innerHTML = `<div class="fv-msg">${icon.text(48)}<p>${esc(err.message)}</p></div>`; }
+}
+
 // ---------- 小さな知らせ ----------
 let toastEl = null, toastTimer = 0;
 function hideToast() { toastEl?.remove(); toastEl = null; }
-function toast(msg, ms = 3200) {
+export function toast(msg, ms = 3200) {
   hideToast();
   toastEl = h(`<div class="toast note-toast" role="status"><span class="grow">${esc(msg)}</span></div>`);
   document.body.append(toastEl);

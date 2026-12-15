@@ -55,6 +55,7 @@ internal sealed class ServerHost(Application app)
     private string _cacheDir = "";
     private RemoteServer? _server;
     private LibraryShelf? _shelf;
+    private PhoneComike? _comike;
     private TrayIcon? _tray;
     private DispatcherTimerHolder? _retry;
     private DispatcherTimerHolder? _tipTimer;
@@ -119,6 +120,7 @@ internal sealed class ServerHost(Application app)
             }
         });
         _shelf = shelf;
+        _comike = new PhoneComike(work);
         ShelfProblem = problem;
         RemoteServer? server = null;
         try
@@ -132,6 +134,8 @@ internal sealed class ServerHost(Application app)
                 Host = new WindowsRemoteHost(() => _server?.Port ?? RemoteSettings.DefaultPort, app.Dispatcher),
                 Resizer = new WpfImageResizer(),
                 Shelf = shelf,
+                Comike = _comike,
+                Books = shelf,
                 Mdns = true,
             });
             await server.StartAsync();
@@ -153,6 +157,7 @@ internal sealed class ServerHost(Application app)
             RemoteState state = server.State;
             if (shelf is not null)
                 shelf.HideR18 = () => state.Settings.ShelfHideR18;
+            _comike.HideR18 = () => state.Settings.ShelfHideR18;
             // 初めて起動したときは「Windows の起動時に起動」を入れる（既定で入れる。そのあとは持ち主の選んだまま）
             if (!state.Settings.AutostartInitialized)
             {
@@ -202,6 +207,8 @@ internal sealed class ServerHost(Application app)
         }
         _shelf?.Dispose();
         _shelf = null;
+        _comike?.Dispose();
+        _comike = null;
     }
 
     public void UpdateTip()

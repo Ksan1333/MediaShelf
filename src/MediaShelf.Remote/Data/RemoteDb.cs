@@ -145,6 +145,9 @@ public sealed class RemoteDb : IDisposable
             ON CONFLICT(root_id, rel) DO UPDATE SET size = ?3, mtime = ?4, taken = ?5, taken_src = ?6, sha256 = ?7
             """, rootId, rel, row.Size, row.Mtime, row.Taken, row.TakenSrc, row.Sha256);
 
+    public void PutCache(long rootId, IReadOnlyList<(string Rel, CacheRow Row)> rows)
+        => _c.InTransaction(() => { foreach (var (rel, row) in rows) PutCache(rootId, rel, row); });
+
     /// <summary>日時のキャッシュを maxRows 行までに減らす（古く入れたものから消す）。消した行数を返す。</summary>
     public int PruneCache(long maxRows)
     {

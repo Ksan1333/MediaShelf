@@ -28,11 +28,15 @@ public sealed class ThumbnailCache(string folder)
         id.Length == 0 ? null : Load(PathFor(source, id));
 
     /// <summary>未取得なら取得して保存し、画像を返す。取得できなければ null。</summary>
-    public async Task<ImageSource?> GetAsync(string source, string id, string? imageUrl, string? referer)
+    public async Task<ImageSource?> GetAsync(string source, string id, string? imageUrl, string? referer) =>
+        await FetchAsync(source, id, imageUrl, referer) is { } path ? Load(path) : null;
+
+    /// <summary>未取得なら取得して保存し、その場所を返す（画像は開かない。スマホから見る画面には、ファイルのまま渡す）。取得できなければ null。</summary>
+    public async Task<string?> FetchAsync(string source, string id, string? imageUrl, string? referer)
     {
         if (id.Length == 0) return null;
         var path = PathFor(source, id);
-        if (File.Exists(path)) return Load(path);
+        if (File.Exists(path)) return path;
         if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) return null;
         try
         {
@@ -46,7 +50,7 @@ public sealed class ThumbnailCache(string folder)
             if (bytes.Length == 0 || bytes.Length > MaxBytes) return null;
             Directory.CreateDirectory(folder);
             await File.WriteAllBytesAsync(path, bytes);
-            return Load(path);
+            return path;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
         {

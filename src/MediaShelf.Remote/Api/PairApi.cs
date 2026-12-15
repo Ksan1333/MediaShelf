@@ -84,6 +84,8 @@ internal static class PairApi
             ["tailscale"] = st.Options.Host.TailscaleIp(),
             ["wake"] = wake,
             ["place"] = await PlaceOfAsync(st, ctx),
+            // PC のコミケモードにデータがあるか（MediaShelf Go のギャラリーに「コミケ」を出すか。2026-12-16）
+            ["comike"] = st.Options.Comike?.Events().Count > 0,
         });
     }
 

@@ -35,6 +35,10 @@ public sealed class RemoteOptions
     public IImageResizer? Resizer { get; init; }
     /// <summary>MediaShelf の棚（library.db）を読むもの。null なら /api/shelf は 503。</summary>
     public IShelf? Shelf { get; init; }
+    /// <summary>コミケモード（collect.db）を読むもの。null なら /api/comike は 404。</summary>
+    public IComike? Comike { get; init; }
+    /// <summary>公開フォルダーの中の書庫・PDF を本として読むもの。null なら、ファイルとして保存するだけ。</summary>
+    public IBookFiles? Books { get; init; }
     public TimeZoneInfo LocalZone { get; init; } = TimeZoneInfo.Local;
     /// <summary>テストだけ：相手の IP を決める（LAN の外・Tailscale からの接続を確かめる）。</summary>
     internal Func<HttpContext, IPAddress?>? PeerOverride { get; init; }
@@ -63,6 +67,7 @@ public sealed class RemoteState : IDisposable
     public Thumbs Thumbs { get; }
     public LiteVideos Lite { get; }
     public TailscalePlaces Places { get; }
+    internal TakenDates Dates { get; }
     /// <summary>棚の見せ方（棚がなければ null。/api/shelf は 503）。</summary>
     public ShelfService? ShelfService { get; }
     private readonly Lock _settingsLock = new();
@@ -79,6 +84,7 @@ public sealed class RemoteState : IDisposable
         Thumbs = new Thumbs(Path.Combine(options.CacheDir, "thumbs"), options.Resizer);
         Lite = new LiteVideos(Path.Combine(options.CacheDir, "lite"));
         Places = new TailscalePlaces(options.TailscaleStatus);
+        Dates = new TakenDates(Db, options.LocalZone);
         ShelfService = options.Shelf is null ? null : new ShelfService(options.Shelf);
     }
 
@@ -116,7 +122,11 @@ public sealed class RemoteState : IDisposable
 
     public string TmpDir => Path.Combine(Options.CacheDir, "tmp");
 
-    public void Dispose() => Db.Dispose();
+    public void Dispose()
+    {
+        Dates.Dispose();
+        Db.Dispose();
+    }
 }
 
 /// <summary>
@@ -132,6 +142,7 @@ public sealed class RemoteServer : IAsyncDisposable
     public int Port { get; private set; }
 
     private MdnsAdvertiser? _mdns;
+    private Timer? _trim;
 
     /// <summary>mDNS で名乗れているか（5353 番が開けない・LAN のアダプターがないときは false）。</summary>
     public bool Advertising => _mdns is not null;
@@ -185,6 +196,7 @@ public sealed class RemoteServer : IAsyncDisposable
         var addr = _app.Services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>().Features.Get<IServerAddressesFeature>()?.Addresses.FirstOrDefault();
         if (addr is not null && Uri.TryCreate(addr.Replace("[::]", "localhost").Replace("0.0.0.0", "localhost"), UriKind.Absolute, out var u)) Port = u.Port;
         Maintenance.CleanupStaleUploads(State);
+        _trim = new Timer(_ => Maintenance.TrimCaches(State), null, Maintenance.FirstTrim, Maintenance.TrimInterval);
         if (State.Options.Mdns && !State.Options.LoopbackOnly)
             _mdns = MdnsAdvertiser.Start(State.Settings.ServerName, Port, NetworkHost.LanAddresses(NetworkHost.ReadAdapters()));
     }
@@ -195,6 +207,7 @@ public sealed class RemoteServer : IAsyncDisposable
     {
         _mdns?.Dispose();
         _mdns = null;
+        if (_trim is not null) await _trim.DisposeAsync();
         await _app.DisposeAsync();
         State.Dispose();
     }
@@ -255,6 +268,26 @@ internal static class Maintenance
 {
     /// <summary>これより前に始まって終わっていない受信は消す（起動時）。</summary>
     private const long StaleMs = 7L * 24 * 60 * 60 * 1000;
+
+    /// <summary>作り直せるものを片付けるまで（起動を重くしない）と、その後の間隔。</summary>
+    public static readonly TimeSpan FirstTrim = TimeSpan.FromMinutes(10), TrimInterval = TimeSpan.FromDays(1);
+    private const long MB = 1024 * 1024;
+
+    /// <summary>
+    /// 作り直せるもの（縮めた絵・縮める前のページ・動画の低画質版・撮影日時）を、上限の中に収める：長く使っていないものから消す。
+    /// MediaRelay にはあったが、移したときに抜けていて、C ドライブに 6.7 GB たまっていた（2026-12-16）。
+    /// </summary>
+    public static void TrimCaches(RemoteState st)
+    {
+        try
+        {
+            st.Thumbs.Prune(2048 * MB, 1600 * MB);
+            Thumbs.PruneDir(ShelfApi.PageSourceDir(st), 500 * MB, 400 * MB, ".part");
+            st.Lite.Prune();
+            st.Db.PruneCache(200_000);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteError) { /* 使っている途中など。次の回に片付ける */ }
+    }
 
     public static void CleanupStaleUploads(RemoteState st)
     {

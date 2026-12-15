@@ -5,9 +5,9 @@
 // - 下のメニュー：ページのスライダー（動かしている間は小さな絵と番号）・残りのページ・ページの一覧
 // - 横向きは見開き（表紙は 1 ページだけ）。最後のページの先は「次の巻」
 // - 開いたとき、PC の続きからの方が新しく先のページなら「移動しますか？」を出す
-import { api, net, pageUrl, progress, settings } from './api.js';
+import { api, isFileBook, net, pageUrl, progress, settings } from './api.js';
 import { icon } from './icons.js';
-import { esc } from './main.js';
+import { esc, swallowNextClick } from './main.js';
 import { prefs, removeSaved, saved } from './offline.js';
 
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
@@ -79,7 +79,7 @@ class Reader {
     r.append(h(`<div class="chrome topbar">
       <button class="icon-btn" data-act="close" aria-label="閉じる">${icon.back()}</button>
       <div class="title">${esc(this.titleText)}</div>
-      <button class="icon-btn" data-act="mark" aria-label="しおり" aria-pressed="false">${icon.bookmark()}</button>
+      ${isFileBook(this.w.id) ? '' : `<button class="icon-btn" data-act="mark" aria-label="しおり" aria-pressed="false">${icon.bookmark()}</button>`}
       <button class="icon-btn" data-act="layout" aria-label="表示の設定">${icon.layout()}</button>
     </div>`));
     r.append(h(`<div class="chrome bottombar">
@@ -92,7 +92,7 @@ class Reader {
     this.stage = r.querySelector('.stage');
     this.slider = r.querySelector('.slider');
     r.querySelector('[data-act="close"]').addEventListener('click', () => this.close());
-    r.querySelector('[data-act="mark"]').addEventListener('click', () => this.toggleMark());
+    r.querySelector('[data-act="mark"]')?.addEventListener('click', () => this.toggleMark());   // PC のフォルダーから開いた本にしおりはない
     r.querySelector('[data-act="layout"]').addEventListener('click', () => this.layoutSheet());
     r.querySelector('[data-act="pages"]').addEventListener('click', () => this.pagesSheet());
     this.bindSlider();
@@ -187,6 +187,7 @@ class Reader {
     this.root.querySelector('.topbar .title').textContent = this.titleText;
     const marked = shown.some((n) => this.bookmarks.has(n));
     const b = this.root.querySelector('[data-act="mark"]');
+    if (!b) return;
     b.setAttribute('aria-pressed', String(marked));
     b.innerHTML = marked ? icon.bookmarkOn() : icon.bookmark();
   }
@@ -220,7 +221,7 @@ class Reader {
     this.page = this.views[to][0];
     this.render(delta);
   }
-  canOpen(id) { return net.canReadPc || saved.has(id); }
+  canOpen(id) { return net.canReadPc || saved.has(id) || net.canReadFiles; }
   /** まとめた書庫の別の巻へ（where は 'first'・'last'・ページの番号） */
   switchVolume(i, where, dir = 0) {
     this.vi = i;
@@ -253,7 +254,7 @@ class Reader {
     const end = h(`<div class="end">
       ${nx ? `<span class="cover"><img src="${esc(nx.cover)}" alt=""></span><h2>次は ${esc(nx.label)}</h2>` : `<h2>読み終わりました</h2><p class="sub">${esc(this.w.title)}</p>`}
       <div class="btns">
-        ${nx ? (net.canReadPc || saved.has(nx.id) ? '<button class="btn primary" data-act="next">続けて読む</button>' : '<p class="note">次の巻は保存していないので、Wi-Fi のときに読めます。</p>') : ''}
+        ${nx ? (this.canOpen(nx.id) ? '<button class="btn primary" data-act="next">続けて読む</button>' : '<p class="note">次の巻は保存していないので、Wi-Fi のときに読めます。</p>') : ''}
         <button class="btn" data-act="close">${nx ? '閉じる' : '戻る'}</button>
         <button class="link" data-act="again" style="justify-content:center">最後のページに戻る</button>
       </div></div>`);
@@ -366,6 +367,7 @@ class Reader {
       if (zone !== 'middle' && this.zoom.s === 1) {
         lastTap = 0;
         if (!this.root.classList.contains('hide-chrome')) { this.toggleChrome(false); return; }
+        swallowNextClick();   // 隣の巻へ移るとビューアがいったん閉じ、その下の一覧が押されてしまう（2026-12-16）
         this.turn((zone === 'left') === this.rtl ? 1 : -1);
         return;
       }

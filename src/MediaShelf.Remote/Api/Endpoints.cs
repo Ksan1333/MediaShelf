@@ -23,6 +23,9 @@ internal static class Endpoints
         Get("/api/roots", ctx => BrowseApi.Roots(st, ctx));
         Get("/api/list", ctx => BrowseApi.List(st, ctx));
         Get("/api/videos", ctx => BrowseApi.Videos(st, ctx));
+        Get("/api/find", ctx => FolderApi.Find(st, ctx));
+        Get("/api/text", ctx => FolderApi.Text(st, ctx));
+        Get("/api/book", ctx => FolderApi.Book(st, ctx));
         Get("/api/thumb", ctx => TransferApi.Thumb(st, ctx));
         Get("/api/preview", ctx => TransferApi.Preview(st, ctx));
         Get("/api/file", ctx => TransferApi.File(st, ctx));
@@ -37,6 +40,8 @@ internal static class Endpoints
         app.MapPost("/api/upload/{id}/complete", (HttpContext ctx, string id) => UploadApi.Complete(st, ctx, id));
         // 棚（MediaShelf の作品）
         ShelfApi.Map(app, st);
+        // コミケモード
+        ComikeApi.Map(app, st);
         // PC の持ち主だけ（MediaShelf 本体の設定の「スマホから見る」）
         AdminApi.Map(app, st);
         app.Map("/api/{**rest}", (RequestDelegate)(_ => Task.FromException(ApiError.NotFound("その API はありません"))));

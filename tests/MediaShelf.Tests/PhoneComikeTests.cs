@@ -1,0 +1,150 @@
+using System.IO;
+using System.Text.Json.Nodes;
+using MediaShelf.App.Collect;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Remote;
+using MediaShelf.Collecting;
+using MediaShelf.Remote.Shelf;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// スマホから見るサーバーに渡すコミケモード（2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）。
+/// PC のコミケモードと同じ表を読み書きすることを確かめる。サークル・配置図・絵は架空で、外へはつながない。
+/// </summary>
+[Collection(ViewCollection.Name)]
+public sealed class PhoneComikeTests : IDisposable
+{
+    const string Event = ComikePage.DefaultEvent;
+
+    private readonly TempDirectory _temp = new();
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _temp.Dispose();
+    }
+
+    private string Data => _temp.Combine("data");
+
+    private ComikeFiles Files => new(Path.Combine(CollectView.CollectFolder(Data), "comike"), Event);
+
+    private Store OpenStore(bool favorites = true)
+    {
+        Directory.CreateDirectory(Data);
+        var store = new Store(Path.Combine(Data, CollectImport.FileName));
+        CollectImport.MarkOwned(store);
+        DemoComike.Write(store, CollectView.CollectFolder(Data), favorites);
+        return store;
+    }
+
+    [Fact]
+    public void Board_HasTheSameCirclesAsThePcPage() => UiThread.Run(() =>
+    {
+        var store = OpenStore();
+        using var phone = new PhoneComike(Data);
+        Assert.Equal([Event], phone.Events());
+        var board = phone.Board(Event);
+        var favorites = store.GetComikeFavorites(Event);
+        var all = Files.LoadCircles();
+
+        Assert.Equal([new DateOnly(2026, 12, 29), new DateOnly(2026, 12, 30), new DateOnly(2026, 12, 31)], board.Days.Select(d => d.Date!.Value));
+        Assert.Equal(Comike.Halls.Select(h => h.Key), board.Halls.Select(h => h.Id));
+        Assert.Equal(all.Count, board.AllCount);
+        Assert.NotNull(board.DataVersion);
+        Assert.Equal(favorites.Select(f => (f.Circle.Id, (int)f.Priority, f.Memo)), board.Circles.Where(c => c.Mark != ComikeMark.None).Select(c => (c.Id, (int)c.Mark, c.Memo)));
+        var attending = ComikeCreators.Attending(store.GetCreators(), all).Select(a => a.Circle.Id).ToHashSet();
+        Assert.Equal(attending.Order(), board.Circles.Where(c => c.Creator is not null).Select(c => c.Id).Order());
+        Assert.Equal(favorites.Where(f => Files.HasCut(f.Circle.Id)).Select(f => f.Circle.Id).Order(), board.Circles.Where(c => c.Cut is not null).Select(c => c.Id).Order());
+        Assert.Equal(all.Count, phone.Rows(Event).Count);
+
+        var one = favorites.First(f => f.Circle is { Works.Count: > 0, Pixiv: not null, Dlsite: not null });
+        var circle = phone.Circle(Event, one.Circle.Id)!;
+        Assert.Equal(["公式カタログ", "コミケラボ", "pixiv", "X", "DLsite"], circle.Links.Select(l => l.Name).Except(["FANZA"]));
+        Assert.Equal(one.Circle.Works.Select(w => w.Url), circle.Works.Select(w => w.Url));
+        Assert.Null(phone.Circle(Event, 1));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Save_WritesWhatThePcPageReads() => UiThread.Run(() =>
+    {
+        var store = OpenStore();
+        using var phone = new PhoneComike(Data);
+        var marked = store.GetComikeFavorites(Event).Select(f => f.Circle.Id).ToHashSet();
+        // 作者別に登録してある人の、お気に入りでないサークル
+        var (creator, circle) = ComikeCreators.Attending(store.GetCreators(), Files.LoadCircles()).FirstOrDefault(a => !marked.Contains(a.Circle.Id));
+        circle ??= Files.LoadCircles().First(c => !marked.Contains(c.Id));
+        ComikeFavorite? Saved() => store.GetComikeFavorite(Event, circle.Id);
+
+        Assert.Equal(ComikeMark.Must, phone.Save(Event, circle.Id, new(ComikeMark.Must, null, null))!.Mark);
+        Assert.Equal((ComikePriority.Must, creator?.Id), (Saved()!.Priority, Saved()!.CreatorId));
+        Assert.Equal("架空のメモ", phone.Save(Event, circle.Id, new(null, " 架空のメモ ", null))!.Memo);
+        Assert.Equal(("架空のメモ", ComikePriority.Must), (Saved()!.Memo!, Saved()!.Priority));
+        phone.Save(Event, circle.Id, new(ComikeMark.Maybe, null, null));
+        Assert.Equal(("架空のメモ", ComikePriority.Maybe), (Saved()!.Memo!, Saved()!.Priority));
+
+        // PC であとから書いたメモを、端末が知らずに消さない
+        Assert.Equal(ComikeMark.Maybe, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "前のメモ"))!.Mark);
+        Assert.NotNull(Saved());
+        Assert.Equal(ComikeMark.None, phone.Save(Event, circle.Id, new(ComikeMark.None, null, "架空のメモ"))!.Mark);
+        Assert.Null(Saved());
+
+        // 外したあとに届いたメモは、○ で入れ直して残す。空のメモでは入れない
+        Assert.Equal(ComikeMark.None, phone.Save(Event, circle.Id, new(null, "", null))!.Mark);
+        Assert.Equal((ComikeMark.Want, "あとから届いた"), (phone.Save(Event, circle.Id, new(null, "あとから届いた", null))!.Mark, Saved()!.Memo));
+        Assert.Null(phone.Save(Event, 1, new(ComikeMark.Want, null, null)));
+        Assert.Equal(marked.Count + 1, store.GetComikeFavorites(Event).Count);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Map_KeepsEveryDesk() => UiThread.Run(() =>
+    {
+        OpenStore(favorites: false);
+        using var phone = new PhoneComike(Data);
+        Assert.Equal([Event], phone.Events()); // お気に入りがなくても、一覧があれば見られる
+        var map = Files.LoadMap("west12")!;
+        var json = phone.Map(Event, "west12")!;
+        Assert.Equal(map.Desks.Count, json["desks"]!.AsArray().Count);
+        var (desk, row) = (map.Desks[30], json["desks"]![30]!.AsArray());
+        Assert.Equal([desk.Rect.X, desk.Rect.Y, desk.Rect.Width, desk.Rect.Height], row.Take(4).Select(v => (double)v!));
+        Assert.Equal((desk.Block, desk.Number, desk.Stacked, desk.Reversed, desk.Wall, desk.OffDays),
+            ((string)row[4]!, (int)row[5]!, (int)row[6]! == 1, (int)row[7]! == 1, (int)row[8]! == 1, (string)row[9]!));
+        Assert.Equal((map.View.Width, map.DeskSize), ((double)json["view"]![2]!, (double)json["desk"]!));
+        Assert.Equal((map.Labels.Count, map.Buildings.Count, map.Lines.Count, map.Toilets.Count),
+            (json["labels"]!.AsArray().Count, json["buildings"]!.AsArray().Count, json["lines"]!.AsArray().Count, json["toilets"]!.AsArray().Count));
+        Assert.NotNull(JsonNode.Parse(json.ToJsonString()));
+        Assert.Null(phone.Map(Event, @"..\data\map-west12"));
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void WorkPictures_ComeFromThePcFirst_AndR18IsHiddenWhenAsked() => UiThread.Run(async () =>
+    {
+        OpenStore();
+        using var phone = new PhoneComike(Data);
+        var adult = Files.LoadCircles().First(c => c.Works.Any(w => w.Adult));
+        var work = adult.Works.First(w => w.Adult);
+        var key = ComikeBoardWork.KeyOf(work.Url);
+        Directory.CreateDirectory(Files.ThumbFolder);
+        var saved = Path.Combine(Files.ThumbFolder, $"{work.Site}-{ComikeThumbnails.IdOf(work)}.img");
+        File.WriteAllBytes(saved, [1, 2, 3]);
+
+        Assert.Equal(saved, await phone.WorkImageAsync(Event, adult.Id, key, default));
+        Assert.True(phone.Circle(Event, adult.Id)!.Works.Single(w => w.Key == key).Saved);
+        Assert.Null(await phone.WorkImageAsync(Event, adult.Id, "ffffffffff", default));
+        phone.HideR18 = () => true;
+        Assert.DoesNotContain(phone.Circle(Event, adult.Id)!.Works, w => w.Adult);
+        Assert.Null(await phone.WorkImageAsync(Event, adult.Id, key, default));
+    });
+
+    [Fact]
+    public void BeforeCollectIsSetUp_NothingIsShownAndNothingIsCreated()
+    {
+        Directory.CreateDirectory(Data);
+        using var phone = new PhoneComike(Data);
+        Assert.Empty(phone.Events());
+        Assert.False(File.Exists(Path.Combine(Data, CollectImport.FileName)));
+    }
+}

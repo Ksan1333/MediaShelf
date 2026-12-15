@@ -60,7 +60,7 @@ internal static class UploadApi
         if (!Directory.Exists(dir)) return null;
         foreach (var fi in new DirectoryInfo(dir).EnumerateFiles())
         {
-            if (fi.LinkTarget is not null || fi.Length != size) continue;
+            if (fi.Length != size || RemotePaths.IsLink(fi)) continue;
             var name = fi.Name;
             if (!RemotePaths.IsValidSegment(name) || !RemotePaths.IsSameOrNumbered(name, want)) continue;
             var rel = RemotePaths.RelJoin(dirRel, name);

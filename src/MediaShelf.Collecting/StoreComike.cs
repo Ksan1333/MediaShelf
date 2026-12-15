@@ -36,12 +36,25 @@ public sealed partial class Store
     {
         using var c = Open();
         using var cmd = Cmd(c, "SELECT data, priority, memo, creator_id, added_at FROM comike_circle WHERE event=$e", ("$e", eventId));
+        return [.. ReadComikeFavorites(cmd, eventId).OrderBy(f => f.Circle, ComikeCircleOrder.Instance)];
+    }
+
+    /// <summary>お気に入りのサークル 1 つ（入れていなければ null）。</summary>
+    public ComikeFavorite? GetComikeFavorite(string eventId, long circleId)
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, "SELECT data, priority, memo, creator_id, added_at FROM comike_circle WHERE event=$e AND circle_id=$i", ("$e", eventId), ("$i", circleId));
+        return ReadComikeFavorites(cmd, eventId).FirstOrDefault();
+    }
+
+    static List<ComikeFavorite> ReadComikeFavorites(SqliteCommand cmd, string eventId)
+    {
         using var r = cmd.ExecuteReader();
         var list = new List<ComikeFavorite>();
         while (r.Read())
             if (JsonSerializer.Deserialize<ComikeCircle>(r.GetString(0)) is { } circle)
                 list.Add(new(eventId, circle, (ComikePriority)r.GetInt32(1), Str(r, 2), r.IsDBNull(3) ? null : r.GetInt64(3), Dto(r, 4) ?? DateTimeOffset.MinValue));
-        return [.. list.OrderBy(f => f.Circle, ComikeCircleOrder.Instance)];
+        return list;
     }
 
     /// <summary>

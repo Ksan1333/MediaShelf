@@ -30,6 +30,8 @@
 | `Security/` | ペアリング（6 桁・5 分・5 回）・トークン・つないでよい相手・家か外出先か（`TailscalePlaces`） | `pairing.rs`・`net.rs` |
 | `Media/` | ffmpeg・サムネイル・動画の低画質版・ZIP（NTFS の日時欄つき。自分で書く） | `ffmpeg.rs`・`thumbs.rs`・`lite.rs`・`zipper.rs` |
 | `Api/` | MediaRelay と同じ道（`ping`・`pair`・`me`・`roots`・`list`・`thumb`・`preview`・`file`・`zip`・`lite`・`folder`・`upload/*`・`admin/*`）と棚（`shelf/*`）・画面 | `api/*.rs` |
+| `Files/TakenDates.cs`・`Files/TextFile.cs` | 撮影日時を、待たせる分と裏で読む分に分けて読む・文字のファイルを読む（UTF-8・UTF-16・Shift_JIS）。2026-12-16 | 新しい |
+| `Shelf/IComike.cs`・`Shelf/IBookFiles.cs`・`Shelf/FileBooks.cs` | コミケモードを読み書きする口・公開フォルダーの書庫と PDF を本として読む口（下の「2026-12-16 に足した」） | 新しい |
 | `Shelf/` | `IShelf`（棚を読む口）・`SeriesGrouper`（巻をシリーズにまとめる。設計書 5.1）・`ShelfService`（一覧・シリーズ・続きから・保存の目録） | 新しい |
 
 MediaRelay から変えたところ：
@@ -84,7 +86,8 @@ MediaShelf 本体の部品（ライブラリ・本を開く・サムネイル・
 | --- | --- |
 | `ServerMode.cs` | `--server` の入口（名前付きの Mutex で 1 つだけ・起こし直す／終わるのイベント）と `ServerHost`（データの場所・サーバーの起動と再起動・トレイ・`server.json` を書く・終わるときの書き戻し） |
 | `ServerControl.cs` | ほかのプロセスから操作する：動いているか・起こす・起こし直す・本体のページを開く（`--remote-page`）・終わってもらう（`--server-quit`）・Windows の起動時の起動（`HKCU\...\Run` の「MediaShelf Server」） |
-| `LibraryShelf.cs` | `IShelf` の実装（下） |
+| `LibraryShelf.cs` | `IShelf` の実装（下）と、`IBookFiles`（公開フォルダーの書庫・PDF を本体と同じ読み方で開く。棚にある作品のファイルなら、その作品の ID を返す） |
+| `PhoneComike.cs` | `IComike` の実装：`collect.db` と `collect\comike` のファイルを読み、印とメモを PC のコミケモードと同じ所に書く（2026-12-16） |
 | `WindowsRemoteHost.cs` | `IRemoteHost`：ネットワークは `NetworkHost`（MediaShelf.Remote。Linux でテスト済み）、起動時の起動・フォルダーを選ぶ窓・エクスプローラーを足す |
 | `WpfImageResizer.cs` | `IImageResizer`：WPF の画像の部品（WIC）で JPEG・PNG・GIF・BMP・TIFF・WebP を縮める。EXIF の向きを直す。透明は白の上に置く |
 | `TrayIcon.cs` | タスクトレイ（Shell_NotifyIcon を直接呼ぶ。WinForms は使わない）。ダブルクリックで本体の「スマホから見る」のページ、右クリックで「設定を開く（MediaShelf）・一時停止・終了」 |
@@ -148,3 +151,45 @@ Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコ�
 > 2026-12-01 に足した：`GET /api/videos?f=<公開フォルダーの id>:<相対パス>`（`f` はくり返せる。50 個まで）は、選んだフォルダーとその下のフォルダーの動画を `items`（`root`・`rootName`・`dir`・`name`・`size`・`modified`・`taken`・`mime`）で返す。重なったフォルダーの動画は 1 回だけ、5,000 本を超えたら `truncated`。撮影日時は `/api/list` と同じキャッシュを使う。`/api/shelf/works` の `folder` はくり返せて、どれかのフォルダーの下の作品を返す。どちらも MediaShelf Pocket の「動画」「本」の「PC」が使う。
 
 > 2026-12-01 に足した（2 つ目）：`/api/shelf/works` の `exact=1` は、`folder` にじかにある作品だけを返す（Pocket が開いているフォルダーの本を出し、下のフォルダーは `/api/shelf/folders` で並べる）。表紙の道（`cover`）は `…/thumb?v=<作品の版>` になり、`v` があれば `Cache-Control: private, max-age=31536000, immutable` で返す。
+
+## 2026-12-16 に足した（ユーザー「MediaShelfGOでもコミケモードを使いたいし、PCデータを閲覧したい」）
+
+### コミケモード（`Api/ComikeApi.cs`・`IComike`）
+
+`me` に `comike`（PC のコミケモードにデータがあるか）を足した。データがなければ、下の道はどれも 404（`comike_unavailable`）。`event` で回を選べる（なければいちばん新しい回）。
+
+| 道 | 中身 |
+| --- | --- |
+| `GET /api/comike` | お気に入りと作者別の人（日・ホール・場所・名前・作者・ジャンル・リンク・作品・お品書き・印・メモ）、日とホールの一覧、すべてのサークルの数、データの版。毎回聞かせ、変わっていなければ 304 |
+| `GET /api/comike/all?v=` | すべてのサークル（約 3 万）。小さくするため行は配列で、ホール・ジャンル・原作は番号。版が付いていれば覚えさせる |
+| `GET /api/comike/map/{hall}?v=` | ホールの配置図（机・ブロックの文字・建物・線） |
+| `GET /api/comike/circles/{id}` | サークル 1 つ |
+| `PUT /api/comike/circles/{id}` | 印（`mark`：must・want・maybe・none）とメモ（`memo`）。送られたものだけを変える。外す（none）ときは端末が見ていたメモ（`seenMemo`）も送り、PC のメモと違えば外さない |
+| `GET /api/comike/circles/{id}/cut?v=` | PC で保存したサークルカット（長い辺 640 px） |
+| `GET /api/comike/circles/{id}/works/{key}` | 作品の絵（480 px）。PC がまだ持っていなければ、その 1 枚だけを取りに行く |
+
+### PC のフォルダー（`Api/FolderApi.cs`・`IBookFiles`）
+
+- `GET /api/list` の各ファイルに `open`（`audio`・`text`・`book`）、撮影日をまだ読んでいなければ `takenUnread`、全体に `datesLeft`（まだの数）を足した。前からある項目は変えていないので、MediaShelf Pocket はそのまま動く
+- `GET /api/find?root&path&q`：下のフォルダーも名前で探す。1 行に 1 つの JSON（NDJSON）で、近いフォルダーから見つけたものを順に送る（500 件まで。端末がやめれば止まる）。全角・半角と大文字・小文字は区別しない
+- `GET /api/text?root&path`：文字のファイル（初めの 1 MB）
+- `GET /api/book?root&path`：書庫・PDF を本として開く。返す `id` は、棚にある作品ならその ID、なければ `file.…`（公開フォルダーの番号と場所を入れたもの）。どちらも `/api/shelf/works/{id}`・`pages`・`thumb` で読める
+
+### 大きいフォルダーの速さ
+
+持ち主の `E:\`（exFAT の外付け HDD。34,907 フォルダー）で、読むだけで測った。1 つに 25,144 個あるフォルダーは、前は 5 分たっても一覧が返らなかった。
+
+- 原因：リンクかどうかを見るために `LinkTarget` を全部のファイルで聞いていた。聞くたびにファイルを開き、exFAT は開くたびにフォルダーの端から名前を探すので、個数の 2 乗の時間がかかる（2 万個で約 2 分）。
+  リンクの印（属性の ReparsePoint）があるものだけ聞くようにした（`RemotePaths.IsLink`）
+- 撮影日は、読んでいないものが 150 個までなら 3 秒、多ければ 1 秒だけ待って一覧を返し、残りは裏で読む（`TakenDates`。新しいものから。ほかのフォルダーを開いたら前の分はやめる。ファイルやサムネイルを頼まれている間はゆずる）
+- 結果：25,144 個で 1.7 秒（2 回目 0.4 秒）、5,884 個（写真なし）で 0.03 秒、100〜130 枚の写真で 1.6〜2.9 秒
+
+### キャッシュの上限
+
+作り直せるもの（縮めた絵・縮める前のページ・動画の低画質版・撮影日時）に上限がなく、`%LOCALAPPDATA%\MediaShelf-cache\remote` が 6.7 GB になっていた（MediaRelay にあった片付けが、移したときに抜けていた）。
+起動の 10 分後と 1 日ごとに、長く使っていないものから消す（`Maintenance.TrimCaches`。縮めた絵 2 GB・縮める前のページ 500 MB・低画質版 1 GB を超えたら、それぞれ 8 割まで）。
+
+### 同じ絵を同時に頼まれたとき
+
+同じページの絵を大きさ違いや 2 台の端末から同時に頼まれると、作りかけの同じ名前のファイルを取り合い、片方が 422・500 になっていた。作りかけの名前を 1 回ごとに変え、先に置かれていたらそちらを使う（`Thumbs.Place`）。
+同じ絵を 8 つ同時に、合わせて 160 回頼むと、直す前に読めたのは 71 回だけ、直したあとは 160 回とも読めた。

@@ -30,9 +30,11 @@ internal static class ShelfApi
         Route("GET", "/api/shelf/recent", (_, s) => Task.FromResult(s.Recent() is { } r ? Endpoints.Json(r) : Results.Content("null", "application/json")));
         Route("GET", "/api/shelf/series/{id}", (ctx, s) => Task.FromResult(Endpoints.Json(s.Series(Id(ctx)) ?? throw ApiError.NotFound("シリーズが見つかりません"))));
         Route("POST", "/api/shelf/series/edit", (ctx, s) => Edit(ctx, s));
-        Route("GET", "/api/shelf/works/{id}", (ctx, s) => Task.FromResult(Endpoints.Json(s.WorkDetail(Id(ctx)) ?? throw NotFound())));
+        Route("GET", "/api/shelf/works/{id}", (ctx, s) => Task.FromResult(Endpoints.Json(FileOf(st, ctx) is var (work, _, path)
+            ? FileBooks.Detail(st, work, path) : s.WorkDetail(Id(ctx)) ?? throw NotFound())));
         Route("GET", "/api/shelf/works/{id}/thumb", (ctx, s) => Thumb(st, ctx, s));
-        Route("GET", "/api/shelf/works/{id}/pages", (ctx, s) => Task.FromResult(Endpoints.Json(s.Pages(WorkOf(ctx, s)))));
+        Route("GET", "/api/shelf/works/{id}/pages", (ctx, s) => Task.FromResult(Endpoints.Json(FileOf(st, ctx) is var (work, book, _)
+            ? FileBooks.Pages(work, book) : s.Pages(WorkOf(ctx, s)))));
         Route("GET", "/api/shelf/works/{id}/pages/{n:int}", (ctx, s) => Page(st, ctx, s));
         Route("GET", "/api/shelf/works/{id}/package", (ctx, s) => Task.FromResult(Endpoints.Json(s.Package(WorkOf(ctx, s), ctx.Request.Query["profile"].ToString()))));
         Route("PUT", "/api/shelf/works/{id}/progress", (ctx, s) => Progress(ctx, s));
@@ -47,6 +49,10 @@ internal static class ShelfApi
     private static int N(HttpContext ctx) => int.Parse((string)ctx.Request.RouteValues["n"]!, System.Globalization.CultureInfo.InvariantCulture);
 
     private static ShelfWork WorkOf(HttpContext ctx, ShelfService s) => s.Work(Id(ctx)) ?? throw NotFound();
+
+    /// <summary>フォルダーから開いた本（FileBooks。棚にない書庫・PDF）なら、その本。棚の作品の ID なら null。</summary>
+    private static (ShelfWork Work, FileBook Book, string Path)? FileOf(RemoteState st, HttpContext ctx)
+        => FileBooks.IsFile(Id(ctx)) ? FileBooks.Find(st, Id(ctx)) ?? throw ApiError.NotFound("この本は開けません（読めるページがないか、ファイルがなくなっています）") : null;
 
     private static Task<IResult> List(HttpContext ctx, ShelfService s)
     {
@@ -114,22 +120,26 @@ internal static class ShelfApi
         "image/bmp" => ".bmp", "image/avif" => ".avif", "image/heic" => ".heic", _ => ".bin",
     };
 
+    /// <summary>縮める前のページの置き場所（<see cref="Maintenance.TrimCaches"/> で上限の中に収める）。</summary>
+    internal static string PageSourceDir(RemoteState st) => Path.Combine(st.Options.CacheDir, "pagesrc");
+
     /// <summary>縮めるために、元の画像をキャッシュのファイルに置く（同じ作品の版・ページなら置き直さない）。</summary>
-    private static string Materialize(RemoteState st, string key, byte[] bytes)
+    internal static string Materialize(RemoteState st, string key, byte[] bytes)
     {
         var name = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)))[..32];
-        var path = Path.Combine(st.Options.CacheDir, "pagesrc", name[..2], name + ExtOf(MimeOf(bytes)));
-        if (!File.Exists(path))
+        var path = Path.Combine(PageSourceDir(st), name[..2], name + ExtOf(MimeOf(bytes)));
+        if (File.Exists(path)) Thumbs.TouchIfOld(path);
+        else
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var tmp = path + ".part";
+            var tmp = $"{path}.{Guid.NewGuid():N}.part";
             File.WriteAllBytes(tmp, bytes);
-            File.Move(tmp, path, overwrite: true);
+            Thumbs.Place(tmp, path);
         }
         return path;
     }
 
-    private static async Task<IResult> Resized(RemoteState st, HttpContext ctx, string src, int px, int q, string cache)
+    internal static async Task<IResult> Resized(RemoteState st, HttpContext ctx, string src, int px, int q, string cache)
     {
         try { return await TransferApi.JpegReply(ctx, await st.Thumbs.GetAsync(src, px, q, st.Ffmpeg(), ctx.RequestAborted), cache); }
         catch (ThumbnailException e) { throw new ApiError(422, "no_preview", $"この画像は縮められません: {e.Message}"); }
@@ -140,10 +150,12 @@ internal static class ShelfApi
     /// <summary>1 ページの画像。w があれば長い辺を w px までに縮めた JPEG、なければ元のまま（ブラウザーが出せない形式は JPEG にする）。</summary>
     private static async Task<IResult> Page(RemoteState st, HttpContext ctx, ShelfService s)
     {
-        var w = WorkOf(ctx, s);
+        var file = FileOf(st, ctx);
+        var w = file?.Work ?? WorkOf(ctx, s);
         var n = N(ctx);
         if (n < 0 || n >= w.Pages) throw ApiError.NotFound("ページがありません");
-        var bytes = await s.Shelf.PageAsync(w.Id, n, ctx.RequestAborted) ?? throw ApiError.NotFound("ページを読めません");
+        var bytes = await (file is var (_, _, path) ? st.Options.Books!.PageAsync(path, n, ctx.RequestAborted) : s.Shelf.PageAsync(w.Id, n, ctx.RequestAborted))
+            ?? throw ApiError.NotFound("ページを読めません");
         const string Cache = "private, max-age=31536000, immutable";
         var mime = MimeOf(bytes);
         var browserOk = mime is "image/jpeg" or "image/png" or "image/gif" or "image/webp";
@@ -162,8 +174,10 @@ internal static class ShelfApi
     /// <summary>表紙。外の Wi-Fi の画面は size=240&amp;q=70、家は 320&amp;q=82。</summary>
     private static async Task<IResult> Thumb(RemoteState st, HttpContext ctx, ShelfService s)
     {
-        var w = WorkOf(ctx, s);
-        var bytes = await s.Shelf.CoverAsync(w.Id, ctx.RequestAborted) ?? throw ApiError.NotFound("表紙がありません");
+        var file = FileOf(st, ctx);
+        var w = file?.Work ?? WorkOf(ctx, s);
+        var bytes = await (file is var (_, _, path) ? st.Options.Books!.PageAsync(path, 0, ctx.RequestAborted) : s.Shelf.CoverAsync(w.Id, ctx.RequestAborted))
+            ?? throw ApiError.NotFound("表紙がありません");
         var src = Materialize(st, $"{w.Id}|{w.Version}|cover", bytes);
         var size = int.TryParse(ctx.Request.Query["size"], out var sz) ? Math.Clamp(sz, 64, 1024) : 320;
         // 版（v）が付いていれば、変わるまで同じ中身（2026-12-01）

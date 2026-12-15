@@ -107,11 +107,7 @@ internal static class ShelfTests
     {
         using var shelfDir = new TempDir();
         var shelf = DevShelf.Create(shelfDir.Path, draw: false);
-        await using var e = await Env.StartAsync((env, o) => new RemoteOptions
-        {
-            DataDir = o.DataDir, CacheDir = o.CacheDir, OwnerKey = o.OwnerKey, Port = 0, LoopbackOnly = true, Version = o.Version,
-            PeerOverride = o.PeerOverride, TailscaleStatus = o.TailscaleStatus, Shelf = shelf,
-        });
+        await using var e = await Env.StartAsync((_, o) => Env.With(o, shelf: shelf));
         var token = await e.PairDevice();
         var dev = Env.Dev(token);
         Check.Eq((await e.Get("anon", "/api/shelf/works")).Status, HttpStatusCode.Unauthorized);

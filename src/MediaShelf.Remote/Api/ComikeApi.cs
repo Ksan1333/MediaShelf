@@ -1,0 +1,216 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MediaShelf.Remote.Shelf;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
+namespace MediaShelf.Remote.Api;
+
+/// <summary>
+/// コミケモード（2026-12-16）：/api/comike/...。会場では電波が弱いので、端末は一覧・配置図・カットを保存しておき、印とメモだけをあとから送る。
+/// - お気に入りと作者別の人（数百）は 1 回で全部渡す。すべてのサークル（約 3 万）は、作品とリンクを除いた小さな一覧で渡す
+/// - 配置図・すべてのサークル・カットには版（v）を付け、変わるまで読み直させない
+/// </summary>
+internal static class ComikeApi
+{
+    /// <summary>絵を縮める大きさ（一覧と詳しい画面で同じものを使う。端末にも残すので小さくする）。</summary>
+    private const int CutPx = 640, WorkPx = 480;
+
+    public static void Map(WebApplication app, RemoteState st)
+    {
+        void Route(string method, string path, Func<HttpContext, IComike, string, Task<IResult>> h)
+            => app.MapMethods(path, [method], async (HttpContext ctx) =>
+            {
+                Endpoints.Caller(st, ctx);
+                var comike = st.Options.Comike ?? throw Unavailable();
+                var events = comike.Events();
+                if (events.Count == 0) throw Unavailable();
+                var asked = Req.QueryStr(ctx, "event");
+                // 知らない回の名前は、ファイルの場所に使わせない
+                var name = asked.Length == 0 ? events[0] : events.FirstOrDefault(e => e.Equals(asked, StringComparison.OrdinalIgnoreCase)) ?? throw ApiError.NotFound("その回のデータは PC にありません");
+                return await h(ctx, comike, name);
+            });
+
+        Route("GET", "/api/comike", (ctx, c, e) => Task.FromResult(Checked(ctx, Board(c, e))));
+        Route("GET", "/api/comike/all", (ctx, c, e) => Task.FromResult(Kept(ctx, All(c.Rows(e)))));
+        Route("GET", "/api/comike/map/{hall}", (ctx, c, e) => Task.FromResult(Kept(ctx,
+            Encoding.UTF8.GetBytes((c.Map(e, (string)ctx.Request.RouteValues["hall"]!) ?? throw ApiError.NotFound("配置図がありません")).ToJsonString()))));
+        Route("GET", "/api/comike/circles/{id:long}", (ctx, c, e) => Task.FromResult(Endpoints.Json(CircleJson(c.Circle(e, Id(ctx)) ?? throw NotFound()))));
+        Route("PUT", "/api/comike/circles/{id:long}", Save);
+        Route("GET", "/api/comike/circles/{id:long}/cut", (ctx, c, e) => Cut(st, ctx, c, e));
+        Route("GET", "/api/comike/circles/{id:long}/works/{key}", (ctx, c, e) => Work(st, ctx, c, e));
+    }
+
+    // 503 にしない：端末の画面は 503 を「PC の MediaShelf が閉じている」と読む
+    private static ApiError Unavailable() => new(404, "comike_unavailable", "PC のコミケモードにまだデータがありません（PC の「ツール › コミケモード」でお気に入りを入れてください）");
+
+    private static ApiError NotFound() => ApiError.NotFound("サークルが見つかりません");
+
+    private static long Id(HttpContext ctx) => long.Parse((string)ctx.Request.RouteValues["id"]!, CultureInfo.InvariantCulture);
+
+    public static string? NameOf(ComikeMark mark) => mark switch { ComikeMark.Must => "must", ComikeMark.Want => "want", ComikeMark.Maybe => "maybe", _ => null };
+
+    private static ComikeMark MarkOf(string name) => name switch
+    {
+        "must" => ComikeMark.Must, "want" => ComikeMark.Want, "maybe" => ComikeMark.Maybe, "none" => ComikeMark.None,
+        _ => throw ApiError.BadRequest("mark は must・want・maybe・none のどれかにしてください"),
+    };
+
+    // ---- 返し方 ----
+
+    /// <summary>毎回変わったかを聞かせる（お気に入りの一覧）。変わっていなければ 304 だけで済む。</summary>
+    private static IResult Checked(HttpContext ctx, JsonNode node) => Bytes(ctx, Encoding.UTF8.GetBytes(node.ToJsonString()), "private, no-cache");
+
+    /// <summary>版（v）が付いていれば、変わるまで読み直さない（すべてのサークル・配置図）。</summary>
+    private static IResult Kept(HttpContext ctx, byte[] json) =>
+        Bytes(ctx, json, string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable");
+
+    private static IResult Bytes(HttpContext ctx, byte[] json, string cache)
+    {
+        var etag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(json))[..24]}\"";
+        if (TransferApi.EtagMatches(ctx, etag)) return TransferApi.NotModified(ctx, etag, cache);
+        ctx.Response.Headers.ETag = etag;
+        ctx.Response.Headers.CacheControl = cache;
+        return Results.Bytes(json, "application/json");
+    }
+
+    // ---- 一覧 ----
+
+    private static JsonObject Board(IComike comike, string eventId)
+    {
+        var b = comike.Board(eventId);
+        return new JsonObject
+        {
+            ["event"] = b.Event,
+            ["events"] = Strings(comike.Events()),
+            ["days"] = new JsonArray([.. b.Days.Select(d => (JsonNode)new JsonObject { ["day"] = d.Day, ["date"] = d.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) })]),
+            ["halls"] = new JsonArray([.. b.Halls.Select(h => (JsonNode)new JsonObject { ["id"] = h.Id, ["name"] = h.Name })]),
+            ["allCount"] = b.AllCount,
+            ["dataVersion"] = b.DataVersion,
+            ["blur"] = b.Blur,
+            ["circles"] = new JsonArray([.. b.Circles.Select(c => (JsonNode)CircleJson(c))]),
+        };
+    }
+
+    private static JsonArray Strings(IEnumerable<string> list) => new([.. list.Select(s => (JsonNode)s)]);
+
+    /// <summary>サークル 1 つ。ないものは書かない（数百のサークルを、外のモバイル通信でも読めるように小さくする）。</summary>
+    internal static JsonObject CircleJson(ComikeBoardCircle c)
+    {
+        var o = new JsonObject { ["id"] = c.Id, ["day"] = c.Day, ["hall"] = c.Hall, ["place"] = c.Place, ["name"] = c.Name, ["author"] = c.Author, ["genre"] = c.Genre };
+        if (c.Adult) o["adult"] = true;
+        if (c.X is not null) o["x"] = c.X;
+        if (c.Originals.Count > 0) o["originals"] = Strings(c.Originals);
+        if (c.Links.Count > 0) o["links"] = new JsonArray([.. c.Links.Select(l => (JsonNode)new JsonObject { ["site"] = l.Site, ["name"] = l.Name, ["url"] = l.Url })]);
+        if (c.Works.Count > 0)
+        {
+            o["works"] = new JsonArray([.. c.Works.Select(w =>
+            {
+                var work = new JsonObject { ["key"] = w.Key, ["site"] = w.Site, ["name"] = w.SiteName, ["url"] = w.Url };
+                if (w.Adult) work["adult"] = true;
+                if (w.Saved) work["saved"] = true;
+                return (JsonNode)work;
+            })]);
+        }
+        if (c.Menus.Count > 0) o["menus"] = Strings(c.Menus);
+        if (c.Cut is not null) o["cut"] = c.Cut;
+        if (NameOf(c.Mark) is { } mark) o["mark"] = mark;
+        if (!string.IsNullOrEmpty(c.Memo)) o["memo"] = c.Memo;
+        if (c.Creator is not null) o["creator"] = c.Creator;
+        return o;
+    }
+
+    /// <summary>
+    /// すべてのサークル：{"halls": […], "genres": […], "originals": […], "rows": [[番号, 日, ホール, 場所, サークル名, 作者, ジャンル, R-18, X, [原作, …]], …]}。
+    /// ホール・ジャンル・原作は、上の一覧の何番目か。
+    /// </summary>
+    internal static byte[] All(IReadOnlyList<ComikeBoardRow> rows)
+    {
+        var (halls, genres, originals) = (new Index(), new Index(), new Index());
+        using var ms = new MemoryStream(1 << 20);
+        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        {
+            w.WriteStartObject();
+            w.WriteStartArray("rows");
+            foreach (var r in rows)
+            {
+                w.WriteStartArray();
+                w.WriteNumberValue(r.Id);
+                w.WriteNumberValue(r.Day);
+                w.WriteNumberValue(halls.Of(r.Hall));
+                w.WriteStringValue(r.Place);
+                w.WriteStringValue(r.Name);
+                w.WriteStringValue(r.Author);
+                w.WriteNumberValue(genres.Of(r.Genre));
+                w.WriteNumberValue(r.Adult ? 1 : 0);
+                w.WriteStringValue(r.X ?? "");
+                if (r.Originals.Count > 0)
+                {
+                    w.WriteStartArray();
+                    foreach (var o in r.Originals) w.WriteNumberValue(originals.Of(o));
+                    w.WriteEndArray();
+                }
+                w.WriteEndArray();
+            }
+            w.WriteEndArray();
+            foreach (var (name, index) in new[] { ("halls", halls), ("genres", genres), ("originals", originals) })
+            {
+                w.WriteStartArray(name);
+                foreach (var s in index.Names) w.WriteStringValue(s);
+                w.WriteEndArray();
+            }
+            w.WriteEndObject();
+        }
+        return ms.ToArray();
+    }
+
+    /// <summary>出てきた順に番号を付ける。</summary>
+    private sealed class Index
+    {
+        private readonly Dictionary<string, int> _at = new(StringComparer.Ordinal);
+        public List<string> Names { get; } = [];
+
+        public int Of(string name)
+        {
+            if (_at.TryGetValue(name, out var i)) return i;
+            Names.Add(name);
+            return _at[name] = Names.Count - 1;
+        }
+    }
+
+    // ---- 印とメモ ----
+
+    /// <summary>
+    /// 印（mark：must・want・maybe・none）とメモ（memo）を変える。送られたものだけを変え、変えたあとのサークルを返す。
+    /// 外す（none）ときは、端末が見ていたメモ（seenMemo）も送る。PC のメモが違えば外さないので、返ってきたサークルに印が残る。
+    /// </summary>
+    private static async Task<IResult> Save(HttpContext ctx, IComike comike, string eventId)
+    {
+        var req = await Req.JsonAsync(ctx);
+        var (mark, memo) = (Req.Str(req, "mark"), Req.Str(req, "memo"));
+        if (mark is null && memo is null) throw ApiError.BadRequest("mark か memo を付けてください");
+        if (memo is { Length: > 10_000 }) throw ApiError.BadRequest("メモが長すぎます（1 万文字まで）");
+        var saved = comike.Save(eventId, Id(ctx), new ComikeChange(mark is null ? null : MarkOf(mark), memo, Req.Str(req, "seenMemo"))) ?? throw NotFound();
+        return Endpoints.Json(CircleJson(saved));
+    }
+
+    // ---- 絵 ----
+
+    private static Task<IResult> Cut(RemoteState st, HttpContext ctx, IComike comike, string eventId)
+    {
+        var file = comike.CutFile(eventId, Id(ctx)) ?? throw ApiError.NotFound("カットがありません");
+        var cache = string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable";
+        return ShelfApi.Resized(st, ctx, file, CutPx, Media.Thumbs.DefaultQuality, cache);
+    }
+
+    private static async Task<IResult> Work(RemoteState st, HttpContext ctx, IComike comike, string eventId)
+    {
+        var file = await comike.WorkImageAsync(eventId, Id(ctx), (string)ctx.Request.RouteValues["key"]!, ctx.RequestAborted) ?? throw ApiError.NotFound("作品の絵がありません");
+        // 取ってきたままのファイルは名前から種類が分からない（.img）ので、中身に合う名前で置いてから縮める
+        var src = ShelfApi.Materialize(st, $"comike|{file}|{File.GetLastWriteTimeUtc(file).Ticks}", await File.ReadAllBytesAsync(file, ctx.RequestAborted));
+        return await ShelfApi.Resized(st, ctx, src, WorkPx, Media.Thumbs.DefaultQuality, "private, max-age=2592000");
+    }
+}

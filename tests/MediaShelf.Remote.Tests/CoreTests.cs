@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using MediaShelf.Remote.Api;
 using MediaShelf.Remote.Data;
 using MediaShelf.Remote.Files;
 using MediaShelf.Remote.Media;
@@ -203,6 +204,8 @@ internal static class CoreTests
         var row2 = row with { Sha256 = "ff" };
         db.PutCache(id, "a/b.jpg", row2);
         Check.Eq(db.Cache(id, "a/b.jpg"), row2);
+        db.PutCache(id, [("a/c.jpg", row), ("a/b.jpg", row)]);
+        Check.Eq((db.Cache(id, "a/b.jpg"), db.Cache(id, "a/c.jpg")), (row, row));
         db.RemoveRoot(id);
         Check.True(db.Cache(id, "a/b.jpg") is null);
     }
@@ -512,6 +515,63 @@ internal static class CoreTests
     }
 
     // ---- 設定 ----
+
+    /// <summary>作り直せるものの片付けが、4 つの置き場所のどれにも届く。</summary>
+    [Test]
+    public static async Task CachesAreTrimmed()
+    {
+        await using var e = await Env.StartAsync();
+        var st = e.Server.State;
+        var dirs = new[] { (st.Thumbs.Dir, ".part.jpg"), (ShelfApi.PageSourceDir(st), ".part"), (Path.Combine(st.Options.CacheDir, "lite"), ".part.mp4") };
+        foreach (var (dir, part) in dirs)
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "ab"));
+            foreach (var name in new[] { "古い" + part, "作っている" + part, "できた.jpg" }) File.WriteAllBytes(Path.Combine(dir, "ab", name), [1]);
+            foreach (var name in new[] { "古い" + part, "できた.jpg" }) File.SetLastWriteTimeUtc(Path.Combine(dir, "ab", name), DateTime.UtcNow.AddDays(-3));
+        }
+        Maintenance.TrimCaches(st);
+        foreach (var (dir, part) in dirs)
+            Check.Seq(Directory.GetFiles(Path.Combine(dir, "ab")).Select(p => Path.GetFileName(p)!).Order(StringComparer.Ordinal), new[] { "できた.jpg", "作っている" + part }.Order(StringComparer.Ordinal), dir);
+    }
+
+    /// <summary>同じ絵を同時に頼まれても、どれにも同じ絵を返す（作りかけのファイルを取り合わない）。</summary>
+    [Test]
+    public static async Task SamePictureAskedTwiceAtOnceIsMadeSafely()
+    {
+        using var t = new TempDir();
+        var src = t.Combine("a.jpg");
+        File.WriteAllBytes(src, [1, 2, 3]);
+        var thumbs = new Thumbs(t.Combine("thumbs"), new SlowResizer());
+        for (var size = 100; size < 110; size++)
+        {
+            var px = size;
+            var paths = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => thumbs.GetAsync(src, px, 82, null))));
+            Check.Eq(paths.Distinct().Count(), 1);
+            Check.Eq(new FileInfo(paths[0]).Length, SlowResizer.Bytes);
+        }
+        await using var e = await Env.StartAsync();
+        var st = e.Server.State;
+        for (var page = 0; page < 20; page++)
+        {
+            var (key, bytes) = ($"本|1|{page}", new byte[300_000 + page]);
+            var paths = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => ShelfApi.Materialize(st, key, bytes))));
+            Check.Eq(paths.Distinct().Count(), 1);
+            Check.Eq(new FileInfo(paths[0]).Length, bytes.Length);
+        }
+        Check.Eq(Directory.EnumerateFiles(t.Path, "*.part*", SearchOption.AllDirectories).Concat(Directory.EnumerateFiles(st.Options.CacheDir, "*.part*", SearchOption.AllDirectories)).Count(), 0, "作りかけは残らない");
+    }
+
+    private sealed class SlowResizer : IImageResizer
+    {
+        public const int Bytes = 5000;
+        public bool CanRead(string fileName) => true;
+        public async Task<bool> TryMakeJpegAsync(string src, string outJpeg, int maxPx, int quality, CancellationToken ct)
+        {
+            await using var f = new FileStream(outJpeg, FileMode.Create, FileAccess.Write, FileShare.None);
+            for (var i = 0; i < 5; i++) { await f.WriteAsync(new byte[Bytes / 5], ct); await Task.Delay(2, ct); }
+            return true;
+        }
+    }
 
     [Test]
     public static void SettingsRoundTripAndFillMissingKeys()

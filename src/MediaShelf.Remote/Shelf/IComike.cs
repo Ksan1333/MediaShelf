@@ -1,0 +1,92 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace MediaShelf.Remote.Shelf;
+
+/// <summary>行きたさ（△ 余裕があれば・○ 行きたい・◎ 本命）。None はお気に入りでない・お気に入りから外す。</summary>
+public enum ComikeMark { None = 0, Maybe = 1, Want = 2, Must = 3 }
+
+/// <summary>開催日。日付が分からない回は null。</summary>
+public sealed record ComikeBoardDay(int Day, DateOnly? Date);
+
+/// <summary>ホール（配置図 1 枚ぶん）。</summary>
+public sealed record ComikeBoardHall(string Id, string Name);
+
+/// <summary>サークルのページ（公式カタログ・コミケラボ・pixiv・X など）。</summary>
+public sealed record ComikeBoardLink(string Site, string Name, string Url);
+
+/// <summary>サークルの作品・商品 1 つ。</summary>
+/// <param name="Saved">絵を PC がもう持っているか（false なら、端末が見るときに PC が取りに行く）。</param>
+public sealed record ComikeBoardWork(string Site, string SiteName, string Url, bool Adult, bool Saved)
+{
+    public string Key => KeyOf(Url);
+
+    /// <summary>絵を頼むときの名前（作品の URL から決まる）。並びの番号だと、PC の一覧が新しくなったとき、端末に残した絵が別の作品のものになる。</summary>
+    public static string KeyOf(string url) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..10];
+}
+
+/// <summary>サークル 1 つ（お気に入り・作者別の人と、1 つだけ聞かれたとき）。</summary>
+public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Place, string Name, string Author, string Genre)
+{
+    public bool Adult { get; init; }
+    public string? X { get; init; }
+    public IReadOnlyList<string> Originals { get; init; } = [];
+    public IReadOnlyList<ComikeBoardLink> Links { get; init; } = [];
+    public IReadOnlyList<ComikeBoardWork> Works { get; init; } = [];
+    /// <summary>お品書き・新刊のお知らせの投稿。</summary>
+    public IReadOnlyList<string> Menus { get; init; } = [];
+    /// <summary>保存したサークルカットの版（なければ null）。変わったら端末も読み直す。</summary>
+    public string? Cut { get; init; }
+    public ComikeMark Mark { get; init; }
+    public string? Memo { get; init; }
+    /// <summary>作者別に登録してある作者の名前（いなければ null）。</summary>
+    public string? Creator { get; init; }
+}
+
+/// <summary>すべてのサークルの一覧の 1 行（約 3 万行。作品とリンクは、開いたときに 1 つずつ聞く）。</summary>
+public sealed record ComikeBoardRow(long Id, int Day, string Hall, string Place, string Name, string Author, string Genre, bool Adult, string? X, IReadOnlyList<string> Originals);
+
+/// <summary>1 回分：お気に入りと作者別の人（並びは 日 → ホール → 場所）。</summary>
+/// <param name="AllCount">すべてのサークルの数（PC が一覧を取っていなければ 0）。</param>
+/// <param name="DataVersion">すべてのサークルの一覧と配置図の版（取り直すと変わる。なければ null）。</param>
+/// <param name="Blur">R-18 の絵をぼかす（PC の設定の「ぼかし」）。</param>
+public sealed record ComikeBoard(string Event, IReadOnlyList<ComikeBoardDay> Days, IReadOnlyList<ComikeBoardHall> Halls,
+    IReadOnlyList<ComikeBoardCircle> Circles, int AllCount, string? DataVersion, bool Blur);
+
+/// <summary>端末で変えたこと。変えていないものは null。</summary>
+/// <param name="Memo">新しいメモ（空文字で消す）。</param>
+/// <param name="SeenMemo">お気に入りから外すとき、端末が見ていたメモ。PC のメモが違えば外さない（あとから書いたメモを消さない）。</param>
+public sealed record ComikeChange(ComikeMark? Mark, string? Memo, string? SeenMemo);
+
+/// <summary>
+/// PC のコミケモード（2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）。MediaShelf 本体が collect.db と
+/// collect\comike のファイルで実装して差し込む。スマホで付けた印とメモは、PC のコミケモードと同じ所に入る。
+/// </summary>
+public interface IComike
+{
+    /// <summary>見られる回（新しい順）。PC のコミケモードにまだ何もなければ空。</summary>
+    IReadOnlyList<string> Events();
+
+    ComikeBoard Board(string eventId);
+
+    /// <summary>すべてのサークル（並びは 日 → ホール → 場所）。</summary>
+    IReadOnlyList<ComikeBoardRow> Rows(string eventId);
+
+    /// <summary>
+    /// ホールの配置図（なければ null）。view [x, y, 幅, 高さ]・desk 机の奥行き・desks [[x, y, 幅, 高さ, ブロック, 番号, 上下に並ぶ, b が先, 壁, 置かない日]]・
+    /// labels [[x, y, 大きさ, 文字]]・buildings と structures [[[x, y], …], …]・lines [[太さ, [[x, y], …]]]・toilets [[x, y]]。
+    /// </summary>
+    JsonObject? Map(string eventId, string hall);
+
+    ComikeBoardCircle? Circle(string eventId, long circleId);
+
+    /// <summary>保存したサークルカットのファイル（なければ null）。</summary>
+    string? CutFile(string eventId, long circleId);
+
+    /// <summary>作品（<see cref="ComikeBoardWork.Key"/>）の絵のファイル。PC がまだ持っていなければ、そのサイトから 1 枚取ってから返す。取れなければ null。</summary>
+    Task<string?> WorkImageAsync(string eventId, long circleId, string key, CancellationToken ct);
+
+    /// <summary>印・メモを変え、変えたあとのサークルを返す。知らないサークルなら null。</summary>
+    ComikeBoardCircle? Save(string eventId, long circleId, ComikeChange change);
+}

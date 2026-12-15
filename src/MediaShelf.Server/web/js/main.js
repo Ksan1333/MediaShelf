@@ -1,6 +1,8 @@
 // MediaShelf Go：画面の切り替えと、ギャラリー・シリーズ・作品・検索・転送・設定・ペアリングの画面。
 // 下のメニューは「ギャラリー／転送／前回開いた作品（真ん中・大きく）／検索／設定」で固定（2026-11-30 ユーザー決定）。
-import { api, coverUrl, net, progress, settings, store } from './api.js';
+import { api, coverUrl, net, progress, reconnect, settings, store } from './api.js';
+import { closeComikeMap, showComike } from './comike.js';
+import { comikeToday, hasComike, sendChanges } from './comike-data.js';
 import { icon } from './icons.js';
 import { enqueue, fmtSize, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
 import { bindTransferSection, closeFileViewer, showFiles, transferSectionHtml } from './files.js';
@@ -17,6 +19,7 @@ let recent = null;     // 前回開いた作品
 let paired = true;
 let listHash = '#/gallery';   // ビューアを閉じたら戻る画面（開く前にいた一覧）
 let galleryHash = '#/gallery';   // 巻の一覧の「戻る」の先（最後に見たギャラリーのフォルダーか検索）
+let placeHash = '#/gallery';     // ギャラリーの中で最後に見ていた場所（PC の棚・フォルダー・コミケ・保存済み）。下のメニューの「ギャラリー」の行き先
 let lastHash = null;
 const scrollMemo = new Map(); // 画面ごとのスクロールの位置（ビューアから戻ったとき元の所に戻す）
 let pendingScroll = null;
@@ -25,12 +28,10 @@ let pendingScroll = null;
 async function boot() {
   if (offlineSupported) navigator.serviceWorker.register('sw.js').catch(() => { /* 保存が使えないだけ */ });
   try {
-    const me = await api.me();
-    net.place = me.place === 'away' ? 'away' : 'home';
-  } catch (e) {
-    if (e.status === 401) { showPair(); return; }
-    net.online = false;
-  }
+    if (!(await reconnect())) net.online = false;
+  } catch { showPair(); return; }
+  // 会場では、ほかのアプリと行き来するうちに iOS がこの画面を閉じることがある。開催日に少し前までコミケモードを見ていたら、そこから始める
+  if (!location.hash && comikeToday() && Date.now() - store.get('comike.seen', 0) < 6 * 36e5) history.replaceState(null, '', '#/comike');
   start();
 }
 
@@ -44,12 +45,13 @@ function start() {
   // 使っている途中で PC の MediaShelf が閉じられた：一覧は保存済みだけにする（ビューアはそのまま。保存した作品なら読み続けられる）
   window.addEventListener('msgo:pcdown', () => {
     const r = currentRoute();
-    if (r === 'gallery' || r === 'search') route();
+    if (['gallery', 'search', 'files'].includes(r)) route();
     refreshRecent();
   });
   if (net.place === 'home' && net.online) resumeWifi(); else run();
   route();
   refreshRecent();
+  sendChanges().catch(() => { /* ペアリングが切れていたら、次に PC に聞いたときに分かる */ });
 }
 
 window.addEventListener('msgo:unauthorized', () => { if (paired) showPair('もう一度ペアリングしてください（PC で解除されたか、期限が切れました）'); });
@@ -64,7 +66,8 @@ function navBar() {
   </nav>`);
 }
 
-const canOpen = (id) => net.canReadPc || saved.has(id);
+// PC のフォルダーを開くことにしていれば（外出先で確かめたあと）、そこの本も読める
+const canOpen = (id) => net.canReadPc || saved.has(id) || net.canReadFiles;
 const pctOf = (p, pages) => (p ? (p.finished ? 100 : Math.round((p.page + 1) / pages * 100)) : 0);
 
 async function refreshRecent() {
@@ -91,20 +94,27 @@ async function refreshRecent() {
 // ---------- 画面の切り替え ----------
 function route() {
   if (!screen) return;
-  const [, name = 'gallery', id = ''] = location.hash.replace(/^#/, '').split('/');
+  numberHistory();
+  const [, first = '', id = ''] = location.hash.replace(/^#/, '').split('/');
+  const name = first.split('?')[0] || 'gallery';
   const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
+  const hash = location.hash || '#/gallery';
+  if (name === 'files') placeHash = '#/files';
+  else if (name === 'comike') placeHash = '#/comike';
+  else if (name === 'gallery') placeHash = params.get('t') === 'saved' ? '#/gallery?t=saved' : '#/gallery';
   document.querySelectorAll('.nav a').forEach((a) => {
-    const tab = name === 'files' ? 'transfer' : ['search', 'transfer', 'settings', 'resume'].includes(name) ? name : 'gallery';
+    const tab = ['search', 'transfer', 'settings', 'resume'].includes(name) ? name : 'gallery';
     if (a.dataset.tab === tab && tab !== 'resume') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    if (a.dataset.tab === 'gallery') a.setAttribute('href', placeHash);
   });
   const idClean = decodeURIComponent(id.split('?')[0]);
-  const hash = location.hash || '#/gallery';
   if (lastHash && lastHash !== hash && !/^#\/(read|resume)/.test(lastHash)) scrollMemo.set(lastHash, screen.scrollTop);
   if (name !== 'read' && name !== 'resume') { listHash = hash; pendingScroll = scrollMemo.get(hash) ?? null; }
-  if (/^gallery\b|^$/.test(name) || name === 'search') galleryHash = hash;
+  if (name === 'gallery' || name === 'search') galleryHash = hash;
   lastHash = hash;
   if (name !== 'read' && name !== 'resume') closeReader();
   if (name !== 'files') closeFileViewer();
+  if (name !== 'comike' || idClean !== 'map') closeComikeMap();
   switch (name) {
     case 'series': return showSeries(idClean);
     case 'vols': return showBundle(idClean);
@@ -114,13 +124,40 @@ function route() {
     case 'search': return showSearch();
     case 'transfer': return showTransfer();
     case 'files': return showFiles();
+    case 'comike': return showComike(idClean, params);
     case 'settings': return showSettings();
     default:
       view.folder = params.get('f') || null;
+      view.tab = params.get('t') === 'saved' ? 'saved' : 'pc';
       return showGallery();
   }
 }
 const currentRoute = () => location.hash.replace(/^#\//, '').split(/[/?]/)[0] || 'gallery';
+
+/** 今の画面のまま、アドレスだけを変える（探す言葉・配置図のホールなど。戻ってきたときに同じ所から始める） */
+export function replaceHash(hash) {
+  history.replaceState(history.state, '', hash);
+  lastHash = listHash = hash;
+}
+/** 履歴の 1 つ 1 つに番号を付けておく（前の画面がこのアプリの中にあるかを知るため） */
+let steps = 0, swapped = null;
+function numberHistory() {
+  if (history.state?.n == null) history.replaceState({ ...history.state, n: swapped ?? steps + 1 }, '');
+  steps = history.state.n;
+  swapped = null;
+}
+/** 今の画面を履歴に残さずに移る（前の画面は変わらない） */
+export function swapTo(hash) { swapped = steps; location.replace(hash); }
+/** 前の画面へ戻る。直接開かれていて前がなければ fallback へ */
+export function goBack(fallback) { if (steps > 1) history.back(); else swapTo(fallback); }
+
+/** ギャラリーの上の「見る場所」の切り替え。外出先やつながらないときは、見られる場所だけを出す */
+export function placeTabs(cur) {
+  const tabs = [net.canReadPc && ['pc', 'PC の棚', '#/gallery'], net.online && ['files', 'フォルダー', '#/files'],
+    hasComike() && ['comike', 'コミケ', '#/comike'], ['saved', '保存済み', '#/gallery?t=saved']].filter(Boolean);
+  return tabs.length < 2 ? '' : `<nav class="seg places" aria-label="見る場所">${tabs.map(([k, label, href]) =>
+    `<a href="${href}" ${k === cur ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
+}
 
 // 保存の進み具合が変わったら、それを出している画面だけ描き直す
 let redrawTimer = null;
@@ -135,10 +172,11 @@ function onOfflineChange() {
   }, 120);
 }
 
+/** 画面を描く。keepScroll なら、中身を入れ終えたあとの applyPendingScroll で今の位置に戻す（一覧は、入れるまで高さがない） */
 export function setScreen(html, keepScroll = false) {
-  const top = screen.scrollTop;
+  if (keepScroll) pendingScroll ??= screen.scrollTop;
   screen.innerHTML = `<div class="wide">${html}</div>`;
-  screen.scrollTop = keepScroll ? top : 0;
+  screen.scrollTop = 0;
   return screen.firstElementChild;
 }
 
@@ -262,14 +300,16 @@ function refreshMarks() {
     if (el.innerHTML !== html) el.innerHTML = html;
   });
 }
-function applyPendingScroll() {
+export function applyPendingScroll() {
   if (pendingScroll == null) return;
   screen.scrollTop = pendingScroll;
   pendingScroll = null;
 }
+/** 画面の一部を作り直しても、見ている所を動かさない */
+export function holdScroll(work) { const top = screen.scrollTop; work(); screen.scrollTop = top; }
 
-/** 長押しで出したメニューを、指を離したときのクリックで閉じないよう、そのクリックを 1 回だけ捨てる */
-function swallowNextClick() {
+/** 指を離したときに続けて届くクリックを 1 回だけ捨てる：長押しで出したメニューを閉じたり、タップで画面が替わったときに、下から出てきたものを押したりしないように */
+export function swallowNextClick() {
   const eat = (e) => { e.stopPropagation(); e.preventDefault(); done(); };
   const done = () => { document.removeEventListener('click', eat, true); clearTimeout(t); };
   document.addEventListener('click', eat, true);
@@ -277,47 +317,48 @@ function swallowNextClick() {
   document.addEventListener('pointerdown', done, { capture: true, once: true });
 }
 
-/** 本を押す・長押しする（一覧の入れ物に 1 回だけ付ける） */
-function bindShelf(root) {
+/** 押す・長押しする（PC では右クリック）。一覧の入れ物に 1 回だけ付ける */
+export function bindPress(root, selector, open, menu) {
   if (root.dataset.bound) return;
   root.dataset.bound = '1';
   let timer = null, startAt = null, long = false, pressed = null;
   const cancel = () => { clearTimeout(timer); timer = null; pressed?.classList.remove('pressing'); pressed = null; };
   root.addEventListener('pointerdown', (e) => {
     long = false;
-    const el = e.target.closest('.book');
+    const el = e.target.closest(selector);
     if (!el || e.button > 0) return;
     pressed = el; startAt = { x: e.clientX, y: e.clientY };
     el.classList.add('pressing');
     // 長押しで文字が選ばれないよう、CSS で選べなくしたうえで、選ばれていたら外す（2026-12-02 ユーザー指摘「テキスト選択状態になったりする」）
-    timer = setTimeout(() => { long = true; cancel(); navigator.vibrate?.(10); window.getSelection?.()?.removeAllRanges(); swallowNextClick(); openMenu(el.dataset.key); }, 480);
+    timer = setTimeout(() => { long = true; cancel(); navigator.vibrate?.(10); window.getSelection?.()?.removeAllRanges(); swallowNextClick(); menu(el); }, 480);
   });
   root.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - startAt.x, e.clientY - startAt.y) > 10) cancel(); });
   root.addEventListener('pointerup', cancel);
   root.addEventListener('pointercancel', cancel);
   root.addEventListener('contextmenu', (e) => {
-    const el = e.target.closest('.book');
+    const el = e.target.closest(selector);
     if (!el) return;
     e.preventDefault();
     cancel();
     window.getSelection?.()?.removeAllRanges();
     if (long) return;   // 長押しでもう開いた（Android は長押しでも contextmenu が来る）
     long = true;
-    openMenu(el.dataset.key);
+    menu(el);
   });
   root.addEventListener('click', (e) => {
-    const el = e.target.closest('.book');
+    const el = e.target.closest(selector);
     if (!el) return;
     e.preventDefault();
     if (long) { long = false; return; }
-    openItem(el.dataset.key, el);
+    open(el);
   });
   root.addEventListener('keydown', (e) => {
-    const el = e.target.closest?.('.book');
+    const el = e.target.closest?.(selector);
     if (!el) return;
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openItem(el.dataset.key, el); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(el); }
   });
 }
+const bindShelf = (root) => bindPress(root, '.book', (el) => openItem(el.dataset.key, el), (el) => openMenu(el.dataset.key));
 
 // まとめた書庫の巻（ページの API の volumes）。一度読んだら覚えておく（2 回目からはすぐ開く）
 const bundleOf = new Map();
@@ -352,12 +393,12 @@ async function continueSeries(id) {
   location.hash = next && canOpen(next.id) ? `#/read/${encodeURIComponent(next.id)}` : `#/series/${encodeURIComponent(id)}`;
 }
 
-/** 長押しのメニュー（下から出るシート） */
-function actionSheet(item, actions) {
+/** 長押しのメニュー（下から出るシート）。item は { title, sub, cover }（絵がなければ cover なし） */
+export function actionSheet(item, actions) {
   document.querySelector('.ask')?.remove();
   const el = h(`<div class="ask" role="dialog" aria-modal="true" aria-label="${esc(item.title)}"><div class="sheet menu-sheet">
     <div class="grab"></div>
-    <div class="menu-head"><span class="cover"><img src="${esc(coverUrl(item.cover))}" alt=""></span>
+    <div class="menu-head">${item.cover ? `<span class="cover"><img src="${esc(coverUrl(item.cover))}" alt=""></span>` : ''}
       <div class="grow"><div class="menu-title">${esc(item.title)}</div><div class="sub">${esc(item.sub ?? '')}</div></div></div>
     <div class="list">${actions.map((a, i) => `<button class="item" style="width:100%" data-i="${i}">${a.icon ?? ''}<span class="grow ${a.danger ? 'danger' : ''}">${esc(a.label)}</span>${a.val ? `<span class="val">${esc(a.val)}</span>` : ''}</button>`).join('')}</div>
     <button class="btn block plain-btn" data-close style="margin-top:10px">閉じる</button></div></div>`);
@@ -447,25 +488,16 @@ async function showGallery(keepScroll = false) {
       <button class="icon-btn" data-act="reload" aria-label="${net.online ? '読み直す' : 'PC にもう一度つなぐ'}">${icon.reload()}</button></div>
     ${folder ? '<nav class="crumbs" aria-label="フォルダーの道"></nav>' : ''}
     ${awayBanner()}
-    ${folder ? '' : net.canReadPc ? `<div class="seg" role="group" aria-label="見る場所" style="margin-bottom:10px">
-      <button data-tab="pc" aria-pressed="${tab === 'pc'}">PC の棚</button>
-      <button data-tab="saved" aria-pressed="${tab === 'saved'}">保存済み</button>
-    </div>` : '<h2 class="section-title" style="margin:0 4px 10px">保存済み</h2>'}
+    ${folder ? '' : placeTabs(tab) || '<h2 class="section-title" style="margin:0 4px 10px">保存済み</h2>'}
     ${tab === 'pc' && view.searching ? `<label class="search">${icon.search(20)}<input type="search" placeholder="${folder ? 'このフォルダーの中を探す' : '名前・作者・タグで探す'}" value="${esc(view.shelfQuery)}" enterkeyhint="search" autocomplete="off"></label>` : ''}
     ${tab === 'pc' ? chips(filters, view.filter, 'data-filter') + chips(sorts, view.sort, 'data-sort') : ''}
     <div class="body"></div>`, keepScroll);
   bindBanner(root);
-  root.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
-    if (b.dataset.tab === 'pc' && !net.canReadPc) return;
-    view.tab = b.dataset.tab; showGallery();
-  }));
   root.querySelectorAll('[data-sort]').forEach((b) => b.addEventListener('click', () => { view.sort = b.dataset.sort; showGallery(); }));
   root.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => { view.filter = b.dataset.filter; showGallery(); }));
   root.querySelector('[data-act="reload"]')?.addEventListener('click', async () => {
     // PC が閉じていた（つながらない）なら、もう一度聞いて、開いていれば PC の棚に戻す
-    if (!net.online) {
-      try { const me = await api.me(); net.online = true; net.place = me.place === 'away' ? 'away' : 'home'; } catch { /* まだ閉じている */ }
-    }
+    if (!net.online) await reconnect().catch(() => { /* ペアリングの画面に移る */ });
     refreshRecent(); showGallery(true);
   });
   root.querySelector('[data-act="search"]')?.addEventListener('click', () => {
@@ -526,7 +558,9 @@ async function loadShelf(root, body, quiet) {
       : `${cont}${q ? `<p class="note" style="margin:0 4px 10px">${items.length} 件</p>` : ''}<div class="shelf">${folders.map(folderHtml).join('')}${items.map(bookHtml).join('')}</div>`;
     applyPendingScroll();
   } catch {
-    if (body.isConnected) body.innerHTML = '<div class="empty"><h2>PC の棚を読めませんでした</h2><p>PC の MediaShelf Server が動いているか確かめてください。</p></div>';
+    if (!body.isConnected) return;
+    body.innerHTML = '<div class="empty"><h2>PC の棚を読めませんでした</h2><p>PC の MediaShelf Server が動いているか確かめてください。</p></div>';
+    applyPendingScroll();
   }
 }
 
@@ -538,7 +572,7 @@ async function showBundle(id) {
   const root = setScreen(`<div class="top"><a class="back" href="${galleryHash}" aria-label="戻る">${icon.back()}</a><h1></h1></div><p class="note">読み込んでいます…</p>`);
   let w, vols;
   try { [w, vols] = await Promise.all([api.work(id), volumesOf(id)]); } catch { root.querySelector('.note').textContent = '作品を読めませんでした。'; return; }
-  if (!vols) { location.replace(`#/read/${encodeURIComponent(id)}`); return; }
+  if (!vols) { swapTo(`#/read/${encodeURIComponent(id)}`); return; }
   const p = progress.local(w.id) ?? w.progress;
   const cur = p && !p.finished ? vols.findIndex((v) => p.page >= v.first && p.page < v.first + v.count) : -1;
   const stateOf = (v, i) => (p?.finished || (p && p.page >= v.first + v.count) ? 'finished' : i === cur ? 'reading' : 'unread');
@@ -638,15 +672,16 @@ async function startReading(id, pageParam) {
   if (!canOpen(id)) { history.replaceState(null, '', '#/gallery'); showGallery(); return; }
   await openReader(id, { page: pageParam != null ? Number(pageParam) : null, onClose: (w) => {
     refreshRecent();
-    // ビューアから戻る：開く前にいた一覧（ギャラリー・シリーズ・検索）の、同じスクロールの位置へ（2026-12-02。前は作品の画面へ戻していた）
-    location.replace(listHash);
-  }, onNext: (nextId, page) => location.replace(readLink(nextId, page)), onOpen: (w) => afterOpen(w) });
+    // ビューアから戻る：開く前にいた一覧（ギャラリー・シリーズ・検索）の、同じスクロールの位置へ（2026-12-02。前は作品の画面へ戻していた）。
+    // 履歴も 1 つ戻す（2026-12-16。一覧を置き換えて出していたときは、同じ画面が 2 つ並び、次の「戻る」が 1 回効かなかった）
+    goBack(listHash);
+  }, onNext: (nextId, page) => swapTo(readLink(nextId, page)), onOpen: (w) => afterOpen(w) });
 }
 async function resume() {
   if (!recent) await refreshRecent();
-  if (!recent || !canOpen(recent.id)) { location.replace('#/gallery'); return; }
-  await openReader(recent.id, { page: null, onClose: () => { refreshRecent(); location.replace(listHash); },
-    onNext: (nextId, page) => location.replace(readLink(nextId, page)), onOpen: (w) => afterOpen(w) });
+  if (!recent || !canOpen(recent.id)) { swapTo('#/gallery'); return; }
+  await openReader(recent.id, { page: null, onClose: () => { refreshRecent(); goBack(listHash); },
+    onNext: (nextId, page) => swapTo(readLink(nextId, page)), onOpen: (w) => afterOpen(w) });
 }
 /** 保存した巻を家で開いたら、次の巻も保存する（設定の「次の巻を先に保存」。既定オン） */
 function afterOpen(w) {
@@ -729,6 +764,7 @@ async function showTransfer(keepScroll = false) {
     if ((await ask({ title: '読了した作品を消しますか？', body: `読了した ${finished.length} 冊をこの端末から消します。PC の作品は残ります。`, ok: '消す' })) !== 'ok') return;
     for (const m of finished) await removeSaved(m.id);
   });
+  applyPendingScroll();
   try {
     const est = await navigator.storage?.estimate?.();
     const el = root.querySelector('[data-k="free"]');

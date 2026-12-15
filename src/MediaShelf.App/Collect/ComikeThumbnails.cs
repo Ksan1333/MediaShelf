@@ -23,10 +23,14 @@ public sealed class ComikeThumbnails(Func<ComikeWork, Task<ImageSource?>> fetch)
     public static ComikeThumbnails For(ComikeFiles files)
     {
         var cache = new ThumbnailCache(files.ThumbFolder);
-        return new(work => Task.Run(() => cache.GetAsync(work.Site, IdOf(work), work.Thumbnail, work.Site == Sources.Pixiv ? "https://www.pixiv.net/" : work.Url)));
+        return new(work => Task.Run(() => cache.GetAsync(work.Site, IdOf(work), work.Thumbnail, RefererOf(work))));
     }
 
-    static string IdOf(ComikeWork work) =>
+    /// <summary>絵を置いているサイトに伝える、元のページ。</summary>
+    internal static string RefererOf(ComikeWork work) => work.Site == Sources.Pixiv ? "https://www.pixiv.net/" : work.Url;
+
+    /// <summary>しまうときの番号（pixiv は絵の番号、ほかはページの URL から決まる値）。</summary>
+    internal static string IdOf(ComikeWork work) =>
         work.Site == Sources.Pixiv && Sources.TryParseUrl(work.Url, out _, out var id) ? id : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(work.Url)))[..16];
 
     /// <summary>サムネイルを頼む（画面のスレッドで呼ぶ）。Dropped なら取りやめたので、また出たときに頼み直す。</summary>

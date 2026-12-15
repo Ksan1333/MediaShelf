@@ -27,4 +27,10 @@ export const icon = {
   image: (s) => svg('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17.5 5-5 4 4 2.5-2.5 4.5 4.5"/>', s),
   reload: (s) => svg('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>', s),
   share: (s) => svg('<path d="M12 3.5v11"/><path d="M8 7.5l4-4 4 4"/><path d="M7 10.5H5.5v10h13v-10H17"/>', s),
+  map: (s) => svg('<path d="M3.5 6.5 9 4l6 2.5L20.5 4v13.5L15 20l-6-2.5L3.5 20z"/><path d="M9 4v13.5M15 6.5V20"/>', s),
+  music: (s) => svg('<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>', s),
+  text: (s) => svg('<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/><path d="M9.5 12h5M9.5 15.5h5"/>', s),
+  plus: (s) => svg('<path d="M12 5v14M5 12h14"/>', s),
+  minus: (s) => svg('<path d="M5 12h14"/>', s),
+  link: (s) => svg('<path d="M13.5 5H19v5.5"/><path d="m19 5-8 8"/><path d="M10.5 6.5H6a1 1 0 0 0-1 1V18a1 1 0 0 0 1 1h10.5a1 1 0 0 0 1-1v-4.5"/>', s),
 };

@@ -56,7 +56,7 @@ public sealed class Thumbs(string dir, IImageResizer? resizer = null)
         {
             if (File.Exists(outPath)) return outPath;
             Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
-            var tmp = Path.ChangeExtension(outPath, ".part.jpg");
+            var tmp = Path.ChangeExtension(outPath, $".{Guid.NewGuid():N}.part.jpg");
             var name = Path.GetFileName(src);
             string? error = "作り方がありません";
             if (resizer is not null && resizer.CanRead(name))
@@ -71,13 +71,23 @@ public sealed class Thumbs(string dir, IImageResizer? resizer = null)
             }
             if (error is null && File.Exists(tmp) && new FileInfo(tmp).Length > 0)
             {
-                File.Move(tmp, outPath, overwrite: true);
+                Place(tmp, outPath);
                 return outPath;
             }
             TryDelete(tmp);
             throw new ThumbnailException(error ?? "絵を作れませんでした");
         }
         finally { _sem.Release(); }
+    }
+
+    /// <summary>
+    /// 作り終えたものを置き場所に移す。同じ絵を同時に 2 つ頼まれる（同じページを大きさ違いで、2 台の端末から、など）ことがあるので、
+    /// 作りかけの名前は 1 回ごとに変え、先に置かれていたらそちらを使う（2026-12-16。前は取り合いになり、片方の絵が欠けた）。
+    /// </summary>
+    internal static void Place(string tmp, string path)
+    {
+        try { File.Move(tmp, path); }
+        catch (IOException) when (File.Exists(path)) { TryDelete(tmp); }
     }
 
     private static void TryDelete(string p)

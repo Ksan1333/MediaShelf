@@ -68,7 +68,26 @@ public static class MediaInfo
         "webm" => "video/webm",
         "avi" => "video/x-msvideo",
         "mts" or "m2ts" => "video/mp2t",
+        "mp3" => "audio/mpeg",
+        "m4a" or "m4b" => "audio/mp4",
+        "aac" => "audio/aac",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
+        "ogg" or "oga" or "opus" => "audio/ogg",
+        "pdf" => "application/pdf",
         _ => "application/octet-stream",
+    };
+
+    /// <summary>
+    /// 写真・動画のほかに、スマホの画面で開けるもの（2026-12-16 ユーザー希望「PCデータを閲覧したい」）：音声は audio、文字は text。ほかは null。
+    /// 種類（<see cref="KindOf"/>）は増やさない（MediaShelf Pocket も読む値のため）。
+    /// </summary>
+    public static string? OpenAs(string name) => Ext(name) switch
+    {
+        "mp3" or "m4a" or "m4b" or "aac" or "wav" or "flac" or "ogg" or "oga" or "opus" => "audio",
+        "txt" or "md" or "log" or "csv" or "tsv" or "json" or "xml" or "yml" or "yaml" or "ini" or "cfg" or "conf" or "toml" or "cue" or "nfo"
+            or "srt" or "vtt" or "ass" or "ssa" or "lrc" or "bat" or "cmd" or "ps1" or "sh" or "py" or "js" or "ts" or "css" or "cs" or "c" or "h" or "cpp" or "java" or "rs" or "sql" => "text",
+        _ => null,
     };
 
     /// <summary>ブラウザーがそのまま表示できない画像。表示には JPEG に変換する。</summary>

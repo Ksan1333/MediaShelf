@@ -46,9 +46,10 @@ export function attachScrollbar(scroller) {
     if (!drag) hideTimer = setTimeout(() => bar.classList.remove('show'), HIDE_MS);
   }
 
-  // いま画面のいちばん上に見えている本の名前（本は上から順に並ぶので、半分ずつ探す）
+  // いま画面のいちばん上に見えている本の名前（本は上から順に並ぶので、半分ずつ探す）。
+  // フォルダーの写真・コミケのサークルなどは、data-name（日付・名前・場所）を出す
   function topTitle() {
-    const books = scroller.querySelectorAll('.book');
+    const books = scroller.querySelectorAll('.book, [data-name]');
     if (!books.length) return '';
     const top = scroller.getBoundingClientRect().top + 8;
     let lo = 0, hi = books.length - 1;
@@ -56,7 +57,7 @@ export function attachScrollbar(scroller) {
       const mid = (lo + hi) >> 1;
       if (books[mid].getBoundingClientRect().bottom < top) lo = mid + 1; else hi = mid;
     }
-    return books[lo].querySelector('.t')?.textContent ?? '';
+    return books[lo].dataset.name ?? books[lo].querySelector('.t')?.textContent ?? '';
   }
 
   scroller.addEventListener('scroll', () => {

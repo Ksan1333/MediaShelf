@@ -182,6 +182,25 @@ public sealed class SqliteConnection : IDisposable
         }
     }
 
+    /// <summary>work の中の書き込みを 1 つにまとめる（たくさん書くときに速い。途中で失敗したら全部なかったことにする）。</summary>
+    public void InTransaction(Action work)
+    {
+        lock (_lock)
+        {
+            Execute("BEGIN");
+            try
+            {
+                work();
+                Execute("COMMIT");
+            }
+            catch
+            {
+                try { Execute("ROLLBACK"); } catch (SqliteError) { /* もう戻っている */ }
+                throw;
+            }
+        }
+    }
+
     /// <summary>セミコロンで区切った複数の文（スキーマ）。値は渡せない。</summary>
     public void ExecuteBatch(string sql)
     {

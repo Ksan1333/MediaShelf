@@ -28,6 +28,7 @@ export const net = {
   place: 'home',
   wifiHere: false,       // 外出先で「今は Wi-Fi」を押した（この起動の間だけ）
   filesHere: false,      // 外出先で、確かめてから PC のフォルダーを開いた（この起動の間だけ）
+  comikeHere: false,     // 外出先で、確かめてからコミケモードを PC から読んだ（この起動の間だけ）
   online: navigator.onLine,
   /** PC の棚を読んでよいか */
   get canReadPc() {
@@ -35,6 +36,10 @@ export const net = {
     if (this.place === 'home') return true;
     return settings.away === 'free' || this.wifiHere;
   },
+  /** PC のフォルダーを読んでよいか（外出先では、開くときに確かめる） */
+  get canReadFiles() { return this.online && (this.canReadPc || this.filesHere); },
+  /** コミケモードを PC から読んでよいか（外出先では、保存したものを使い、押したときだけ読む） */
+  get canReadComike() { return this.online && (this.canReadPc || this.comikeHere); },
   /** 軽くする（外の Wi-Fi）：表紙を小さく、ページを 1,280 px に、先読みを 1 ページに */
   get light() { return this.place !== 'home'; },
 };
@@ -49,6 +54,9 @@ function pcDown() {
   window.dispatchEvent(new CustomEvent('msgo:pcdown'));
 }
 const downStatus = (s) => s === 502 || s === 503 || s === 504;
+
+/** PC のフォルダーから直接開いた本（棚にない書庫・PDF）。続きからはこの端末だけが覚える */
+export const isFileBook = (id) => String(id ?? '').startsWith('file.');
 
 async function call(method, path, body) {
   let res;
@@ -114,7 +122,19 @@ export const api = {
   pages: async (id) => (await fromSaved(id, 'pages')) ?? orSaved(id, 'pages', () => call('GET', `shelf/works/${encodeURIComponent(id)}/pages`)),
   saveProgress: (id, p) => call('PUT', `shelf/works/${encodeURIComponent(id)}/progress`, p),
   bookmark: (id, page, on) => call(on ? 'POST' : 'DELETE', `shelf/works/${encodeURIComponent(id)}/bookmarks/${page}`),
+  // PC のフォルダーの書庫・PDF を本として開くときの ID（棚にあればその作品の ID）
+  book: async (root, path) => (await call('GET', `book?${new URLSearchParams({ root, path })}`)).id,
 };
+
+/** PC にもう一度聞き、つながれば今いる場所（家・外出先）とコミケモードの有無も新しくする。だめなら false（ペアリングが切れていたら投げる） */
+export async function reconnect() {
+  let me;
+  try { me = await api.me(); } catch (e) { if (e.status === 401) throw e; return false; }
+  net.online = true;
+  net.place = me.place === 'away' ? 'away' : 'home';
+  store.set('comike', !!me.comike);
+  return true;
+}
 
 /** 表紙の URL（外の Wi-Fi では 240 px・品質 70） */
 export function coverUrl(path) {
@@ -140,6 +160,7 @@ export const progress = {
     const v = { page, finished, pages, updatedAt: new Date().toISOString() };
     store.set(`p.${id}`, v);
     store.set('last', { id, at: v.updatedAt });
+    if (isFileBook(id)) return;   // PC の棚にない本は、PC には送らない
     pending.set(id, v);
     store.set('pending', [...pending]);
     clearTimeout(timer);

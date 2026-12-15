@@ -875,22 +875,21 @@ public partial class ComikePage : UserControl
     // ───────────── サイト ─────────────
 
     /// <summary>そのサークルのページ（公式カタログ・コミケラボはいつもある。ほかは分かるものだけ）。</summary>
-    List<ComikeSite> SitesOf(ComikeEntry entry)
-    {
-        var c = entry.Circle;
-        return
-        [
-            .. new ComikeSite[]
-            {
-                new(Catalog, "公式カタログ", Comike.CatalogPage(c.Id)),
-                new(Labo, "コミケラボ", Comike.CirclePage(comike.Id, c.Id)),
-                new(Sources.Pixiv, "pixiv", c.PixivUrl),
-                new(Sources.X, "X", c.XUrl),
-                new(Sources.Dlsite, "DLsite", c.DlsiteUrl),
-                new(CreatorAccounts.Fanza, "FANZA", c.FanzaUrl),
-            }.Where(s => s.Url.Length > 0),
-        ];
-    }
+    List<ComikeSite> SitesOf(ComikeEntry entry) => SitesOf(comike.Id, entry.Circle);
+
+    /// <summary>スマホから見る画面（MediaShelf Go）にも同じ並びで出す。</summary>
+    internal static List<ComikeSite> SitesOf(string eventId, ComikeCircle c) =>
+    [
+        .. new ComikeSite[]
+        {
+            new(Catalog, "公式カタログ", Comike.CatalogPage(c.Id)),
+            new(Labo, "コミケラボ", Comike.CirclePage(eventId, c.Id)),
+            new(Sources.Pixiv, "pixiv", c.PixivUrl),
+            new(Sources.X, "X", c.XUrl),
+            new(Sources.Dlsite, "DLsite", c.DlsiteUrl),
+            new(CreatorAccounts.Fanza, "FANZA", c.FanzaUrl),
+        }.Where(s => s.Url.Length > 0),
+    ];
 
     /// <summary>「サイト」で、選んだサークルの前と同じ種類のページを開く（なければコミケラボのページ）。</summary>
     void OpenSite(ComikeEntry? entry)

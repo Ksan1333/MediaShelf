@@ -1,0 +1,130 @@
+using System.Net;
+using System.Text.Json.Nodes;
+
+namespace MediaShelf.Remote.Tests;
+
+/// <summary>コミケモードの API（2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）。サークルはすべて架空。</summary>
+internal static class ComikeTests
+{
+    private static async Task<(Env Env, string Dev, DevComike Comike)> StartAsync()
+    {
+        DevComike? comike = null;
+        var e = await Env.StartAsync((env, o) => Env.With(o, comike: comike = DevComike.Create(Path.Combine(env.Data.Path, "comike"), draw: false)));
+        return (e, Env.Dev(await e.PairDevice()), comike!);
+    }
+
+    private static string Put(long id) => $"/api/comike/circles/{id}";
+
+    [Test]
+    public static async Task BoardHasFavoritesAndKnownArtists_AndIsReadAgainOnlyWhenItChanged()
+    {
+        var (e, dev, comike) = await StartAsync();
+        await using var _ = e;
+        Check.Eq((await e.Get("anon", "/api/comike")).Status, HttpStatusCode.Unauthorized);
+        Check.True((bool)(await e.Get(dev, "/api/me")).Json()["comike"]!, "ギャラリーに「コミケ」を出す印");
+
+        var r = await e.Get(dev, "/api/comike");
+        Check.Eq(r.Status, HttpStatusCode.OK, r.Text);
+        var j = r.Json();
+        Check.Eq((string)j["event"]!, "C109");
+        Check.Seq(j["days"]!.AsArray().Select(d => (string)d!["date"]!), ["2026-12-29", "2026-12-30", "2026-12-31"]);
+        Check.Seq(j["halls"]!.AsArray().Select(h => (string)h!["id"]!), ["east123", "east7", "west12", "south12"]);
+        Check.Eq((int)j["allCount"]!, comike.Rows("C109").Count);
+        var circles = j["circles"]!.AsArray();
+        Check.True(circles.Any(c => c!["mark"] is not null), "お気に入り");
+        Check.True(circles.Any(c => c!["mark"] is null && c["creator"] is not null), "お気に入りでない、作者別の人");
+        Check.True(circles.All(c => c!["mark"] is not null || c["creator"] is not null), "どちらでもないサークルは入れない");
+        var plain = circles.First(c => c!["memo"] is null && c["cut"] is null)!;
+        Check.False(plain.AsObject().ContainsKey("memo"), "ないものは書かない");
+
+        Check.Eq((await e.Get(dev, "/api/comike", ("If-None-Match", r.Header("ETag")!))).Status, HttpStatusCode.NotModified);
+        Check.Eq((await e.Send(dev, "PUT", Put((long)plain["id"]!), new JsonObject { ["mark"] = "must" })).Status, HttpStatusCode.OK);
+        Check.Eq((await e.Get(dev, "/api/comike", ("If-None-Match", r.Header("ETag")!))).Status, HttpStatusCode.OK, "変わったら読み直す");
+        Check.Eq((await e.Get(dev, "/api/comike?event=c109")).Status, HttpStatusCode.OK);
+        Check.Eq((await e.Get(dev, "/api/comike?event=..%2F..%2Fx")).Status, HttpStatusCode.NotFound, "知らない回はファイルの場所に使わせない");
+    }
+
+    [Test]
+    public static async Task AllCirclesComeAsOneSmallList()
+    {
+        var (e, dev, comike) = await StartAsync();
+        await using var _ = e;
+        var r = await e.Get(dev, "/api/comike/all?v=v1");
+        Check.True(r.Header("Cache-Control")!.Contains("immutable"), "版が付いていれば、変わるまで読み直さない");
+        Check.False((await e.Get(dev, "/api/comike/all")).Header("Cache-Control")!.Contains("immutable"));
+        var j = r.Json();
+        var rows = comike.Rows("C109");
+        var read = j["rows"]!.AsArray();
+        Check.Eq(read.Count, rows.Count);
+        string At(string list, JsonNode? i) => (string)j[list]![(int)i!]!;
+        foreach (var k in new[] { 0, 6, 777, rows.Count - 1 })
+        {
+            var (want, got) = (rows[k], read[k]!);
+            Check.Eq(((long)got[0]!, (int)got[1]!, At("halls", got[2]), (string)got[3]!, (string)got[4]!), (want.Id, want.Day, want.Hall, want.Place, want.Name));
+            Check.Eq(((string)got[5]!, At("genres", got[6]), (int)got[7]! == 1, (string)got[8]!), (want.Author, want.Genre, want.Adult, want.X ?? ""));
+            Check.Seq(got.AsArray().Count > 9 ? got[9]!.AsArray().Select(o => At("originals", o)) : [], want.Originals);
+        }
+    }
+
+    [Test]
+    public static async Task MarksAndMemosAreSaved_AndAMemoThePhoneHasNotSeenIsKept()
+    {
+        var (e, dev, comike) = await StartAsync();
+        await using var _ = e;
+        var id = comike.Rows("C109").First(r => comike.Circle("C109", r.Id) is { Mark: Shelf.ComikeMark.None }).Id;
+        async Task<JsonNode> Save(JsonObject body)
+        {
+            var r = await e.Send(dev, "PUT", Put(id), body);
+            Check.Eq(r.Status, HttpStatusCode.OK, r.Text);
+            return r.Json();
+        }
+
+        Check.Eq((string)(await Save(new() { ["mark"] = "want" }))["mark"]!, "want");
+        var memo = await Save(new() { ["memo"] = "架空のメモ" });
+        Check.Eq(((string)memo["mark"]!, (string)memo["memo"]!), ("want", "架空のメモ"), "送ったものだけが変わる");
+        Check.Eq((string)(await Save(new() { ["mark"] = "must" }))["memo"]!, "架空のメモ");
+
+        Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "" }))["mark"], "must", "見ていないメモがあれば、外さない");
+        Check.Eq((string?)(await Save(new() { ["mark"] = "none", ["seenMemo"] = "架空のメモ" }))["mark"], null);
+        Check.Eq((string)(await Save(new() { ["memo"] = "外したあとに届いたメモ" }))["mark"]!, "want", "メモをなくさない");
+
+        Check.Eq((await e.Send(dev, "PUT", Put(id), new JsonObject())).Status, HttpStatusCode.BadRequest);
+        Check.Eq((await e.Send(dev, "PUT", Put(id), new JsonObject { ["mark"] = "best" })).Status, HttpStatusCode.BadRequest);
+        Check.Eq((await e.Send(dev, "PUT", Put(1), new JsonObject { ["mark"] = "want" })).Status, HttpStatusCode.NotFound);
+        Check.Eq((await e.Send("anon", "PUT", Put(id), new JsonObject { ["mark"] = "want" })).Status, HttpStatusCode.Unauthorized);
+    }
+
+    [Test]
+    public static async Task MapCutsAndWorkPictures()
+    {
+        var (e, dev, comike) = await StartAsync();
+        await using var _ = e;
+        var map = (await e.Get(dev, "/api/comike/map/west12?v=v1")).Json();
+        Check.Eq(map["desks"]!.AsArray().Count, 9 * 48);
+        Check.Eq((await e.Get(dev, "/api/comike/map/moon")).Status, HttpStatusCode.NotFound);
+
+        var cut = comike.Board("C109").Circles.First(c => c.Cut is not null);
+        var picture = await e.Get(dev, $"/api/comike/circles/{cut.Id}/cut?v={cut.Cut}");
+        Check.Eq((picture.Status, picture.Header("Content-Type")), (HttpStatusCode.OK, "image/jpeg"), picture.Status == HttpStatusCode.OK ? null : picture.Text);
+        Check.Eq((await e.Get(dev, "/api/comike/circles/1/cut")).Status, HttpStatusCode.NotFound);
+
+        var far = comike.Board("C109").Circles.First(c => c.Works.Any(w => !w.Saved));
+        var one = (await e.Get(dev, $"/api/comike/circles/{far.Id}")).Json();
+        Check.Eq((string)one["name"]!, far.Name);
+        var work = one["works"]!.AsArray().First(w => w!["saved"] is null)!;
+        var thumb = await e.Get(dev, $"/api/comike/circles/{far.Id}/works/{(string)work["key"]!}");
+        Check.Eq((thumb.Status, thumb.Header("Content-Type")), (HttpStatusCode.OK, "image/jpeg"));
+        Check.Eq(comike.Fetched, 1, "PC が持っていない絵は、見たときに取る");
+        Check.Eq((await e.Get(dev, $"/api/comike/circles/{far.Id}/works/ffffffffff")).Status, HttpStatusCode.NotFound);
+    }
+
+    [Test]
+    public static async Task WithoutComike_TheTabIsHidden()
+    {
+        await using var e = await Env.StartAsync();
+        var dev = Env.Dev(await e.PairDevice());
+        Check.False((bool)(await e.Get(dev, "/api/me")).Json()["comike"]!);
+        var r = await e.Get(dev, "/api/comike");
+        Check.Eq((r.Status, (string)r.Json()["error"]!), (HttpStatusCode.NotFound, "comike_unavailable"));
+    }
+}

@@ -68,6 +68,12 @@ public static class RemotePaths
         return p;
     }
 
+    /// <summary>
+    /// 一覧で見つけたものがリンク（シンボリックリンク・ジャンクション）か。リンクの印（属性）がないものは、開かずに決める。
+    /// exFAT のドライブでは、ファイルを 1 つ開くたびにフォルダーの端から名前を探すので、2 万個のフォルダーで全部開くと 2 分かかった（2026-12-16）。
+    /// </summary>
+    public static bool IsLink(FileSystemInfo info) => (info.Attributes & FileAttributes.ReparsePoint) != 0 && info.LinkTarget is not null;
+
     /// <summary>実体のパス（リンクを最後まで辿ったもの）。なければ例外。</summary>
     public static string Canonical(string path)
     {

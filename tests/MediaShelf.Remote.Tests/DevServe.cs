@@ -16,7 +16,9 @@ internal static class DevServe
         Directory.CreateDirectory(work);
         var photos = Path.Combine(work, "写真");
         var scans = Path.Combine(work, "スキャン");
+        var drive = Path.Combine(work, "ドライブ");
         if (!Directory.Exists(photos)) await MakeSamplesAsync(photos, scans);
+        if (!Directory.Exists(drive)) await MakeDriveAsync(drive, Path.Combine(work, "shelf"));
         var ownerKey = Tokens.NewToken();
         await using var server = RemoteServer.Create(new RemoteOptions
         {
@@ -27,12 +29,15 @@ internal static class DevServe
             LoopbackOnly = true,
             Version = "0.0.0-dev",
             Shelf = DevShelf.Create(Path.Combine(work, "shelf")),
+            Comike = DevComike.Create(Path.Combine(work, "comike")),
+            Books = new DevBooks(),
         });
         var st = server.State;
         if (st.Db.Roots().Count == 0)
         {
             st.Db.AddRoot("写真", photos, writable: true);
             st.Db.AddRoot("スキャン", scans, writable: false);
+            st.Db.AddRoot("架空のドライブ", drive, writable: false);
         }
         var token = Tokens.NewToken();
         st.Db.AddDevice("[端末名]", Tokens.Hash(token));
@@ -78,5 +83,33 @@ internal static class DevServe
             await Media.Ffmpeg.RunAsync(ff, ["-f", "lavfi", "-i", "testsrc=size=640x360:rate=24:duration=3", "-pix_fmt", "yuv420p", Path.Combine(trip, "IMG_2120.MOV.mp4")], TimeSpan.FromSeconds(60));
         File.WriteAllText(Path.Combine(photos, "撮り方のメモ.txt"), "架空のメモです。\n");
         File.WriteAllText(Path.Combine(scans, "説明書", "電気ケトル.txt"), "架空の説明書です。\n");
+    }
+
+    /// <summary>いろいろな種類のファイルがまざったドライブの見本（漫画の書庫・音声・文字・開けないもの・深いフォルダー・たくさんの絵）。</summary>
+    private static async Task MakeDriveAsync(string drive, string shelf)
+    {
+        byte[][] pages = [.. Enumerable.Range(0, 6).Select(i => Path.Combine(shelf, $"page{i}.jpg")).Where(File.Exists).Select(File.ReadAllBytes)];
+        void Book(string rel, int count) => DevBooks.Write(Path.Combine(drive, rel), count, pages.Length == 0 ? null : i => pages[i % pages.Length]);
+        Book(@"マンガ\灯台工房\灯台の記録 第1巻.zip", 12);
+        Book(@"マンガ\灯台工房\灯台の記録 第2巻.zip", 14);
+        Book(@"マンガ\灯台工房\灯台の記録 第3巻.zip", 9);
+        Book(@"マンガ\月面書房\第七書架の司書 設定画集（架空のとても長い名前の本・特装版）.zip", 20);
+        var voice = Path.Combine(drive, "音", "波の音と灯台");
+        Directory.CreateDirectory(voice);
+        if (Samples.Ffmpeg is { } ff)
+        {
+            foreach (var (name, hz, seconds) in new[] { ("01 はじめに.mp3", 330, 8), ("02 夜の海.mp3", 262, 20), ("03 朝のひかり.mp3", 392, 12) })
+                await Media.Ffmpeg.RunAsync(ff, ["-f", "lavfi", "-i", $"sine=frequency={hz}:duration={seconds}", "-q:a", "9", Path.Combine(voice, name)], TimeSpan.FromSeconds(60));
+            await Media.Ffmpeg.RunAsync(ff, ["-f", "lavfi", "-i", "color=c=0x4F6D8C:s=600x600", "-frames:v", "1", Path.Combine(voice, "ジャケット.jpg")], TimeSpan.FromSeconds(30));
+            Directory.CreateDirectory(Path.Combine(drive, "動画"));
+            await Media.Ffmpeg.RunAsync(ff, ["-f", "lavfi", "-i", "testsrc=size=640x360:rate=24:duration=4", "-pix_fmt", "yuv420p", Path.Combine(drive, "動画", "試し撮り.mkv")], TimeSpan.FromSeconds(60));
+        }
+        File.WriteAllText(Path.Combine(voice, "台本.txt"), string.Join("\n", Enumerable.Range(1, 60).Select(i => $"{i}. 架空の台本の {i} 行目です。波の音が聞こえます。")));
+        File.WriteAllText(Path.Combine(drive, "読んでね.txt"), "架空のドライブの見本です。\n");
+        File.WriteAllBytes(Path.Combine(drive, "道具.exe"), [0x4D, 0x5A, 0, 0]);
+        // たくさんの絵があるフォルダー（一覧の重さを見る）
+        var many = Directory.CreateDirectory(Path.Combine(drive, "素材", "連番")).FullName;
+        for (var i = 1; i <= 3000; i++) File.WriteAllBytes(Path.Combine(many, $"sozai_{i:0000}.jpg"), Samples.TinyJpeg);
+        for (var i = 1; i <= 60; i++) Directory.CreateDirectory(Path.Combine(drive, "素材", $"架空の素材集 {i:00}", "中身"));
     }
 }

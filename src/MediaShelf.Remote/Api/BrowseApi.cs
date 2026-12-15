@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using MediaShelf.Remote.Data;
 using MediaShelf.Remote.Files;
+using MediaShelf.Remote.Shelf;
 using Microsoft.AspNetCore.Http;
 
 namespace MediaShelf.Remote.Api;
@@ -43,9 +44,10 @@ internal static class BrowseApi
         var rel = Req.QueryStr(ctx, "path");
         var dir = RemotePaths.ResolveExisting(root.Path, rel);
         if (!Directory.Exists(dir)) throw ApiError.BadRequest("フォルダーではありません");
-        var entries = await Task.Run(() => ListDir(st.Db, root.Id, rel, dir, st.Options.LocalZone));
-        var body = new JsonObject { ["root"] = RootJson(root, caller.IsOwner), ["path"] = rel, ["entries"] = entries }.ToJsonString();
-        var bytes = Encoding.UTF8.GetBytes(body);
+        var (entries, datesLeft) = await Task.Run(() => ListDir(st, root.Id, rel, dir));
+        var body = new JsonObject { ["root"] = RootJson(root, caller.IsOwner), ["path"] = rel, ["entries"] = entries };
+        if (datesLeft > 0) body["datesLeft"] = datesLeft;
+        var bytes = Encoding.UTF8.GetBytes(body.ToJsonString());
         var etag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(bytes))[..24]}\"";
         const string Cache = "private, no-cache";
         if (TransferApi.EtagMatches(ctx, etag)) return TransferApi.NotModified(ctx, etag, Cache);
@@ -100,7 +102,7 @@ internal static class BrowseApi
                     foreach (var info in infos)
                     {
                         var name = info.Name;
-                        if (!RemotePaths.IsValidSegment(name) || info.LinkTarget is not null || FileTimes.IsHidden(name, info)) continue;
+                        if (!IsShown(info)) continue;
                         if (info is DirectoryInfo di)
                         {
                             if (depth < 32) subs.Add((RemotePaths.RelJoin(r, name), di.FullName));
@@ -133,7 +135,7 @@ internal static class BrowseApi
                 n.File.Taken = t?.AtMs;
                 n.File.TakenSrc = t?.SourceName;
             });
-            foreach (var (rid, f) in need) st.Db.PutCache(rid, f.Rel, new CacheRow(f.Size, f.Modified ?? 0, f.Taken, f.TakenSrc, null));
+            foreach (var g in need.GroupBy(n => n.Root)) st.Db.PutCache(g.Key, [.. g.Select(n => (n.File.Rel, new CacheRow(n.File.Size, n.File.Modified ?? 0, n.File.Taken, n.File.TakenSrc, null)))]);
             var arr = new JsonArray();
             foreach (var (root, d, f) in all.OrderBy(x => x.Root.Id).ThenBy(x => x.Dir.ToLowerInvariant(), StringComparer.Ordinal).ThenBy(x => x.File.Name.ToLowerInvariant(), StringComparer.Ordinal))
             {
@@ -164,22 +166,21 @@ internal static class BrowseApi
         public long Size;
         public long? Modified, Created, Taken;
         public string? TakenSrc;
+        public bool TakenUnread;
     }
 
     /// <summary>
     /// フォルダーの中身。写真・動画の撮影日時はキャッシュ（サイズと更新日時が同じとき）を使い、
-    /// なければファイルから読んでキャッシュに入れる（何スレッドかで並べて読む）。
+    /// なければファイルから読んでキャッシュに入れる。待つのは少しの間だけで、まだ読んでいない数も返す（続きは裏で読む。<see cref="TakenDates"/>）。
     /// </summary>
-    public static JsonArray ListDir(RemoteDb db, long rootId, string rel, string dir, TimeZoneInfo zone)
+    private static (JsonArray Entries, int DatesLeft) ListDir(RemoteState st, long rootId, string rel, string dir)
     {
         var dirs = new List<(string Name, long? Modified)>();
         var files = new List<FileItem>();
         foreach (var info in new DirectoryInfo(dir).EnumerateFileSystemInfos())
         {
+            if (!IsShown(info)) continue;
             var name = info.Name;
-            if (!RemotePaths.IsValidSegment(name)) continue; // 開けない名前（このアプリのパスで表せない）は出さない
-            if (info.LinkTarget is not null) continue;       // シンボリックリンク・ジャンクションは辿らない
-            if (FileTimes.IsHidden(name, info)) continue;
             var t = FileTimes.Of(info);
             if (info is DirectoryInfo) dirs.Add((name, t.Modified));
             else if (info is FileInfo fi)
@@ -190,7 +191,7 @@ internal static class BrowseApi
         foreach (var f in files)
         {
             if (f.Kind is not (MediaKind.Image or MediaKind.Video)) continue;
-            var c = db.Cache(rootId, f.Rel);
+            var c = st.Db.Cache(rootId, f.Rel);
             if (c is not null && c.Size == f.Size && c.Mtime == f.Modified)
             {
                 f.Taken = c.Taken;
@@ -198,15 +199,18 @@ internal static class BrowseApi
             }
             else need.Add(f);
         }
+        var left = 0;
         if (need.Count > 0)
         {
-            Parallel.ForEach(need, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4) }, f =>
+            // 新しいものから読む（画面の初めに並ぶものの日時を先に分かるようにする）
+            var read = st.Dates.Read(rootId, rel, [.. need.OrderByDescending(f => f.Modified).Select(f => new DateRequest(f.Rel, f.Path, f.Size, f.Modified))]);
+            foreach (var f in need)
             {
-                var t = MediaInfo.ReadTaken(f.Path, zone);
+                f.TakenUnread = !read.TryGetValue(f.Rel, out var t);
+                if (f.TakenUnread) left++;
                 f.Taken = t?.AtMs;
                 f.TakenSrc = t?.SourceName;
-            });
-            foreach (var f in need) db.PutCache(rootId, f.Rel, new CacheRow(f.Size, f.Modified ?? 0, f.Taken, f.TakenSrc, null));
+            }
         }
 
         var arr = new JsonArray();
@@ -214,7 +218,7 @@ internal static class BrowseApi
             arr.Add(new JsonObject { ["name"] = name, ["kind"] = "dir", ["modified"] = modified });
         foreach (var f in files.OrderBy(f => f.Name.ToLowerInvariant(), StringComparer.Ordinal))
         {
-            arr.Add(new JsonObject
+            var o = new JsonObject
             {
                 ["name"] = f.Name,
                 ["kind"] = MediaInfo.KindName(f.Kind),
@@ -224,8 +228,28 @@ internal static class BrowseApi
                 ["taken"] = f.Taken,
                 ["takenSource"] = f.TakenSrc,
                 ["mime"] = MediaInfo.MimeOf(f.Name),
-            });
+            };
+            if (f.TakenUnread) o["takenUnread"] = true;
+            if (OpenAs(f.Name, st.Options.Books) is { } open) o["open"] = open;
+            arr.Add(o);
         }
-        return arr;
+        return (arr, left);
+    }
+
+    /// <summary>一覧に出すもの（このアプリの道で表せない名前・リンク・隠しファイルは出さない）。</summary>
+    public static bool IsShown(FileSystemInfo info) => RemotePaths.IsValidSegment(info.Name) && !FileTimes.IsHidden(info.Name, info) && !RemotePaths.IsLink(info);
+
+    /// <summary>写真・動画のほかに、画面で開けるもの（audio・text・book）。</summary>
+    private static string? OpenAs(string name, IBookFiles? books) => MediaInfo.OpenAs(name) ?? (books?.CanOpen(name) == true ? "book" : null);
+
+    /// <summary>見つけたもの 1 つ（<see cref="FolderApi.Find"/>）。撮影日時は、ファイルを開いて読むのに時間がかかるので付けない。</summary>
+    public static JsonObject EntryJson(FileSystemInfo info, IBookFiles? books)
+    {
+        var o = new JsonObject { ["name"] = info.Name, ["kind"] = info is DirectoryInfo ? "dir" : MediaInfo.KindName(MediaInfo.KindOf(info.Name)), ["modified"] = FileTimes.Of(info).Modified };
+        if (info is not FileInfo file) return o;
+        o["size"] = file.Length;
+        o["mime"] = MediaInfo.MimeOf(file.Name);
+        if (OpenAs(file.Name, books) is { } open) o["open"] = open;
+        return o;
     }
 }

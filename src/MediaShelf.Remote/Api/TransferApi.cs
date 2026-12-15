@@ -32,8 +32,9 @@ internal static class TransferApi
         => string.IsNullOrEmpty(ctx.Request.Query["v"]) ? $"private, max-age={shortSecs}" : "private, max-age=31536000, immutable";
 
     /// <summary>公開フォルダーの中の、実在するファイル。</summary>
-    private static (string Path, string Name) ExistingFile(RemoteState st, HttpContext ctx)
+    public static (string Path, string Name) ExistingFile(RemoteState st, HttpContext ctx)
     {
+        st.Dates.GiveWay();
         var root = BrowseApi.FindRoot(st, Req.QueryLong(ctx, "root"));
         var p = RemotePaths.ResolveExisting(root.Path, Req.QueryStr(ctx, "path"));
         if (!System.IO.File.Exists(p)) throw ApiError.BadRequest("ファイルではありません");
@@ -188,7 +189,7 @@ internal static class TransferApi
         foreach (var info in new DirectoryInfo(dir).EnumerateFileSystemInfos().OrderBy(i => i.Name, StringComparer.Ordinal))
         {
             var name = info.Name;
-            if (!RemotePaths.IsValidSegment(name) || info.LinkTarget is not null || FileTimes.IsHidden(name, info)) continue;
+            if (!BrowseApi.IsShown(info)) continue;
             var zname = prefix + name;
             if (info is DirectoryInfo) Collect(info.FullName, zname + "/", items);
             else if (info is FileInfo)

@@ -3,9 +3,12 @@
 // - 保存した作品のページ・表紙は、PC に聞かずに保存したものを返す（家でもデータを使わない）
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
-const SHELL = 'msgo-shell-v8';
+// - コミケモードのカットと作品の絵も、js/comike-data.js が「msgo-comike」に API の道のまま入れたものを先に返す（会場で電波がなくても見られるように）
+const SHELL = 'msgo-shell-v9';
 const SAVED = 'msgo-saved';
+const COMIKE = 'msgo-comike';
 const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
+  'js/lazy.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js',
   'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -36,6 +39,10 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
+  if (/^\/api\/comike\/circles\/\d+\/(cut|works\/[0-9a-f]+)$/.test(path)) {
+    e.respondWith((async () => (await (await caches.open(COMIKE)).match(path + url.search)) ?? fetch(req))());
+    return;
+  }
   if (path.startsWith('/api/')) {
     const s = savedKey(decodeURIComponent(path).replace(/\/api\/shelf\/works\/([^/]+)/, (_, id) => `/api/shelf/works/${encodeURIComponent(id)}`));
     if (!s) return;

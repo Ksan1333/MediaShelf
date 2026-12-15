@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
 using MediaShelf.Remote.Files;
+using MediaShelf.Remote.Shelf;
 
 namespace MediaShelf.Remote.Tests;
 
@@ -88,6 +89,13 @@ internal sealed class Env : IAsyncDisposable
 
     public Task<Res> Send(string who, string method, string uri, JsonNode body)
         => Call(who, method, uri, new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
+
+    /// <summary>テストの既定に、棚・コミケモード・本の読み方を足したもの。</summary>
+    public static RemoteOptions With(RemoteOptions o, IShelf? shelf = null, IComike? comike = null, IBookFiles? books = null) => new()
+    {
+        DataDir = o.DataDir, CacheDir = o.CacheDir, OwnerKey = o.OwnerKey, Port = o.Port, LoopbackOnly = o.LoopbackOnly, Version = o.Version,
+        PeerOverride = o.PeerOverride, TailscaleStatus = o.TailscaleStatus, Shelf = shelf, Comike = comike, Books = books,
+    };
 
     public static string Dev(string token) => "token:" + token;
 
