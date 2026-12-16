@@ -211,12 +211,24 @@ internal sealed class CreateSettings
             await _hub.Engine.StopAsync(TimeSpan.FromSeconds(15));
             _shell.StatusText = "生成エンジンを止めました";
         }));
-        if (_hub.Installer.Package is { Release.Length: > 0 } package)
-            Row(rows, "入れ直す", $"この版のMediaShelfに合うもの（{package.Version}）を入れ直します", Ask("入れ直す", "入れています…", async () =>
-            {
-                await _hub.InstallEngineAsync(null, new Progress<InstallStep>(s => _shell.StatusText = s.Text + (s.Percent is { } p ? $"（{p:0}%）" : "")), CancellationToken.None);
-                _shell.StatusText = "生成エンジンを入れ直しました";
-            }));
+        if (_hub.Installer.Package is not { } package)
+            return;
+        var fromZip = Ask("手元のzipから…", "入れています…", async () =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "生成エンジンの配布物|*.zip", Title = "生成エンジンの配布物（zip）を選ぶ" };
+            if (dialog.ShowDialog() == true)
+                await InstallAsync(dialog.FileName);
+        });
+        Row(rows, "入れ直す", $"この版のMediaShelfに合うもの（{package.Version}）を入れ直します", package.Release.Length == 0 ? fromZip
+            : Buttons(Ask("入れ直す", "入れています…", () => InstallAsync(null)), fromZip));
+
+        async Task InstallAsync(string? zip)
+        {
+            if (_hub.Run.IsActive)
+                throw new EngineException("生成が終わってから入れ直してください");
+            await _hub.InstallEngineAsync(zip, new Progress<InstallStep>(s => _shell.StatusText = s.Text + (s.Percent is { } p ? $"（{p:0}%）" : "")), CancellationToken.None);
+            _shell.StatusText = "生成エンジンを入れ直しました";
+        }
     }
 
     private void Comfy()
