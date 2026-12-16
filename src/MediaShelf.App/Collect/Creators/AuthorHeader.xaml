@@ -116,7 +116,7 @@
                     </Grid.RowDefinitions>
                     <TextBlock x:Name="StatsText" Grid.ColumnSpan="2" Margin="0,0,0,12" HorizontalAlignment="Right" Foreground="#FFE4E4E8"/>
                     <!-- 登録したサイトは、全部見せる（2026-11-13 ユーザー希望「もちろん全部見えるようにね」）。多ければ折り返す -->
-                    <WrapPanel x:Name="Accounts" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,0,4" MaxWidth="368" HorizontalAlignment="Right"/>
+                    <WrapPanel x:Name="Accounts" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,0,0,4" HorizontalAlignment="Right"/>
                     <StackPanel x:Name="Actions" Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="CheckButton" Style="{StaticResource BarPrimary}" Height="34" Padding="14,0" Margin="0,0,8,0" FontSize="13" Content="確認済みにして次へ" Click="OnCheck"
                                 ToolTip="この作者を確認済みにして、次の未確認の作者へ進む"/>

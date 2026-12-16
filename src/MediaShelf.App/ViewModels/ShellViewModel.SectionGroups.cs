@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
@@ -75,16 +76,19 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 作品の日時の並べられる鍵（「2024」「2024-03」「2024-03-05」。細かさは基準と作品の日付の細かさの粗いほう）。日付がなければ ""。
     /// </summary>
-    internal static string DateGroupKey(WorkRow row, GroupBy groupBy, SortBy sortBy)
+    internal static string DateGroupKey(WorkRow row, GroupBy groupBy, SortBy sortBy) => DateGroupKey(row.Work, row.SortDateText, groupBy, sortBy);
+
+    /// <param name="date">作品の日付（WorkRow.SortDateText・SortDateOf）。</param>
+    private static string DateGroupKey(WorkSummary work, string date, GroupBy groupBy, SortBy sortBy)
     {
         var precision = groupBy switch { GroupBy.Year => 1, GroupBy.Month => 2, _ => 3 };
         DateTime? stamp = sortBy switch
         {
-            SortBy.Added => row.Work.CreatedAt,
-            SortBy.Modified => row.Work.ModifiedAt ?? row.Work.CreatedAt,
+            SortBy.Added => work.CreatedAt,
+            SortBy.Modified => work.ModifiedAt ?? work.CreatedAt,
             _ => null,
         };
-        if (stamp is null && FactDatePattern().Match(row.SortDateText) is { Success: true } match
+        if (stamp is null && FactDatePattern().Match(date) is { Success: true } match
             && int.TryParse(match.Groups["y"].Value, out var year) && year is >= 1900 and <= 2999)
         {
             var month = match.Groups["m"].Success && int.TryParse(match.Groups["m"].Value, out var m) && m is >= 1 and <= 12 ? m : 0;
@@ -93,7 +97,7 @@ public sealed partial class ShellViewModel
                 : precision == 2 || day == 0 ? $"{year:D4}-{month:D2}"
                 : $"{year:D4}-{month:D2}-{day:D2}";
         }
-        stamp ??= row.Work.ModifiedAt ?? row.Work.CreatedAt;
+        stamp ??= work.ModifiedAt ?? work.CreatedAt;
         if (stamp is not { } value || value == default)
             return "";
         var local = value.Kind == DateTimeKind.Utc ? value.ToLocalTime() : value;

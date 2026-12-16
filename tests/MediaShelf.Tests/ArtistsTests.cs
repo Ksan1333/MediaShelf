@@ -320,7 +320,7 @@ public sealed class ArtistsTests : IDisposable
 
         shell.OpenAuthorByName("架空作家G");
         Assert.True(shell.IsMasonryShown && shell.IsWall && shell.WallRowHeight > 0);
-        Assert.Equal((SortBy.Modified, true), (shell.SortBy, shell.SortDescending));
+        Assert.Equal((SortBy.Date, true, "新しい順"), (shell.SortBy, shell.SortDescending, shell.SortShortLabel));
         shell.ShowListCommand.Execute(null);
         shell.SetSortByCommand.Execute(SortBy.Name);
 
@@ -450,7 +450,8 @@ public sealed class ArtistsTests : IDisposable
         var whole = new TextBlock { Text = name.Text, FontFamily = name.FontFamily, FontSize = name.FontSize, FontWeight = name.FontWeight };
         whole.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Assert.True(name.ActualWidth >= whole.DesiredSize.Width, $"名前の幅 {name.ActualWidth:0} が、文字の幅 {whole.DesiredSize.Width:0} より狭い");
-        Assert.Contains(Find<TextBlock>(item), t => t.Text == "65_fan 3・30_manga 2・20_anime 1");
+        Assert.Contains(Find<TextBlock>(item), t => t.Text == "6作品"); // 狭いので、メディアが 2 つ以上なら合計だけ。内訳は乗せると出る
+        Assert.Contains("65_fan 3・30_manga 2・20_anime 1", (string)item.ToolTip, StringComparison.Ordinal);
 
         // 一覧から選ぶと、その人のページへ。前・次の人も同じ並び
         list.SelectedItem = list.Items.Cast<ArtistRow>().Single(r => r.Name == "架空作家H");

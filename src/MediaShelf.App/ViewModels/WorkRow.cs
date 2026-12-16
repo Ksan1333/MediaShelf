@@ -324,12 +324,15 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     /// <summary>投稿日・発行日（なければ撮影日の日付部分）。</summary>
     public override string DateText => IsDiskFile ? Work.UpdatedAt.ToLocalTime().ToString("yyyy/MM/dd", CultureInfo.InvariantCulture)
-        : Work.FirstFact(NameFields.Date) ?? Work.FirstFact(NameFields.ShotAt)?.Split('T')[0] ?? "";
+        : FactDateOf(Work);
+
+    private static string FactDateOf(WorkSummary work) => work.FirstFact(NameFields.Date) ?? work.FirstFact(NameFields.ShotAt)?.Split('T')[0] ?? "";
 
     /// <summary>
-    /// 一覧（リスト）の日付の列: 名前の日付がなければファイルの更新日（2026-11-27 ユーザー指摘「日付が出てない」。並べ替え・カードの 2 行目は今までどおり DateText）。
+    /// 一覧（リスト）の日付の列: 名前の日付がなければファイルの更新日（2026-11-27 ユーザー指摘「日付が出てない」）。
+    /// 2026-12-16: 名前の日付は、日付で並べるときと同じもの（前は名前の頭の日付を見ていなくて、日付で並べても列の日付が順になっていなかった）。
     /// </summary>
-    public override string ListDateText => DateText is { Length: > 0 } date ? date.Replace('-', '/') : LatestDate([this]); // 日付の書き方は yyyy/MM/dd にそろえる
+    public override string ListDateText => SortDateText is { Length: > 0 } date ? date.Replace('-', '/') : LatestDate([this]); // 日付の書き方は yyyy/MM/dd にそろえる
 
     /// <summary>作品の中でいちばん新しい更新日（なければ追加日）。</summary>
     internal static string LatestDate(IEnumerable<WorkRow> rows)
@@ -366,6 +369,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public string SortDateText => _sortDate ??= DateText.Length > 0 ? DateText : FolderFormats.DateOf(Path.GetFileName(Work.SourcePath)) ?? "";
 
     private string? _sortDate;
+
+    /// <summary>行を作らずに、作品から同じ日付を読む（<see cref="SortDateText"/>。作者のカードの絵を選ぶとき）。</summary>
+    internal static string SortDateOf(WorkSummary work) => FactDateOf(work) is { Length: > 0 } date ? date : FolderFormats.DateOf(Path.GetFileName(work.SourcePath)) ?? "";
 
     /// <summary>投稿の 2 行目: 日付・ファイルの数・容量。</summary>
     public string PostInfoText => string.Join(" · ", new[] { PostDateText, PostFiles is { Count: > 0 } files ? $"{files.Count:N0} ファイル" : "", SizeText }.Where(s => s.Length > 0));

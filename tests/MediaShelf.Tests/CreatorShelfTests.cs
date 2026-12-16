@@ -132,6 +132,30 @@ public sealed class CreatorShelfTests
         new(new Artist(name, name, isRegistered ? new CreatorSummary(name.GetHashCode(), name, null, null, isFavorite, [], [], 0, 0, default) : null, name),
             works == 0 ? null : new AuthorItem(name, name, works, ["画像"]) { Media = [new("画像", works)], Covers = covers ?? [] }, found);
 
+    /// <summary>カードの名前の下の文は、入らなければ「・」のところで 2 行に分ける（2 つ目のメディアの件数が切れて見えないことがないように）。</summary>
+    [Fact]
+    public void CardText_FoldsBetweenMedia_SoNoCountIsCut()
+    {
+        var two = Of(("架空の長いメディア", 14), ("もう 1 つのメディア", 3));
+        Assert.Equal(["架空の長いメディア 14・もう 1 つのメディア 3"], CreatorTile.SubLines(two, 2, _ => true));
+        Assert.Equal(["架空の長いメディア 14", "もう 1 つのメディア 3"], CreatorTile.SubLines(two, 2, Within(14)));
+        Assert.Equal(["17作品"], CreatorTile.SubLines(two, 1, Within(14))); // 名前が 2 行で、1 行しか空いていない
+
+        var many = Of(("画像", 1234), ("漫画", 40), ("動画", 3), ("音声", 2));
+        Assert.Equal(["画像 1,234・漫画 40・ほか 5"], CreatorTile.SubLines(many, 2, _ => true));
+        Assert.Equal(["画像 1,234・漫画 40", "動画 3・音声 2"], CreatorTile.SubLines(many, 2, Within(14)));
+        Assert.Equal(["画像 1,234", "ほか 45"], CreatorTile.SubLines(many, 2, Within(9)));
+
+        // 1 つのメディアと、まだ登録していない人（保存した回数・日付）
+        Assert.Equal(["架空の長いメディア 14"], CreatorTile.SubLines(Of(("架空の長いメディア", 14)), 2, Within(5)));
+        var found = Person("架空の投稿者", found: new FoundAccount(Sources.Pixiv, "1", 7, new DateTimeOffset(2020, 12, 10, 3, 0, 0, TimeSpan.Zero)), isRegistered: false);
+        Assert.Equal(["7回保存", "2020年12月10日"], CreatorTile.SubLines(found, 2, Within(14)));
+
+        static Func<string, bool> Within(int letters) => text => text.Length <= letters;
+        static ArtistRow Of(params (string Label, int Count)[] media) => new(new Artist("架空作家", "架空作家", null, "架空作家"),
+            new AuthorItem("架空作家", "架空作家", media.Sum(m => m.Count), []) { Media = [.. media.Select(m => new AuthorMediaCount(m.Label, m.Count))] });
+    }
+
     private static List<ArtistRow> People(int count, string head = "架空作家") => [.. Enumerable.Range(1, count).Select(i => Person($"{head}{i:000}"))];
 
     private static (CreatorShelf Shelf, ScrollViewer Scroller, Action Layout) MakeShelf(IReadOnlyList<ShelfSection> sections, double width = 1170, double height = 660)

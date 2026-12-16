@@ -599,6 +599,54 @@ public sealed class ArrivalPageTests : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>絵のないものは、題名を真ん中に 1 回だけ出す。取れなかったものは、真ん中に印を出し、題名は下に出す（重ならない）。</summary>
+    [Fact]
+    public void Tile_WithoutAPicture_ShowsTheTitleOnce() => UiThread.Run(() =>
+    {
+        var job = new DownloadJob(Sources.YouTube, "1", "https://example.invalid/1", "架空の動画") { State = DownloadState.Completed };
+        var item = new ArrivalItem(job);
+        item.SetPicture(null, null);
+        var tile = new ArrivalTile();
+        tile.Show(item);
+        UiThread.Layout(tile, 320, 180 + ArrivalTile.CaptionHeight);
+        Assert.InRange(Assert.Single(Titles(tile)), 60, 120);
+
+        job.State = DownloadState.Failed;
+        Assert.InRange(Assert.Single(Titles(tile)), 180, 180 + ArrivalTile.CaptionHeight);
+
+        // 細い札では、長い題名を折り返して何行でも出す（下にはもう出ないので、ここで読めるように）
+        job.State = DownloadState.Completed;
+        job.Title = string.Concat(Enumerable.Repeat("とても長い架空の題名", 6));
+        UiThread.Layout(tile, 125, 176 + ArrivalTile.CaptionHeight);
+        Assert.InRange(Texts(tile, default).Where(t => t.Baseline > 35).Select(t => Math.Round(t.Baseline)).Distinct().Count(), 4, 5);
+        Assert.All(Texts(tile, default), t => Assert.InRange(t.Baseline, 0, 176 - 28));
+        return Task.CompletedTask;
+
+        // 漢字とかなで分けて描かれるので、同じ高さの文字をつないで読む
+        List<double> Titles(ArrivalTile of) =>
+            [.. Texts(of, default).GroupBy(t => Math.Round(t.Baseline)).Where(l => string.Concat(l.Select(t => t.Text)).Contains("架空の動画", StringComparison.Ordinal)).Select(l => l.Key)];
+    });
+
+    /// <summary>描いてある文字と、その高さ（上から）。</summary>
+    private static IEnumerable<(string Text, double Baseline)> Texts(Visual visual, Vector from)
+    {
+        var at = from + VisualTreeHelper.GetOffset(visual);
+        foreach (var found in Of(VisualTreeHelper.GetDrawing(visual)))
+            yield return (found.Text, found.Baseline + at.Y);
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(visual); i++)
+        {
+            foreach (var found in Texts((Visual)VisualTreeHelper.GetChild(visual, i), at))
+                yield return found;
+        }
+
+        static IEnumerable<(string Text, double Baseline)> Of(Drawing? drawing) => drawing switch
+        {
+            DrawingGroup group => group.Children.SelectMany(Of),
+            GlyphRunDrawing { GlyphRun: { Characters: { } characters } run } => [(string.Concat(characters), run.BaselineOrigin.Y)],
+            _ => [],
+        };
+    }
+
     /// <summary>日付の列: 押した日へ移る。棒は件数が多いほど長く、多すぎても列からはみ出さない。</summary>
     [Fact]
     public void Rail_PicksADay() => UiThread.Run(() =>
@@ -623,6 +671,25 @@ public sealed class ArrivalPageTests : IDisposable
         Assert.InRange(days.IndexOf(picked!), 20, 39);
         Assert.True(DayRail.BarWidth(1) < DayRail.BarWidth(20) && DayRail.BarWidth(20) < DayRail.BarWidth(60));
         Assert.Equal(DayRail.BarWidth(1000), DayRail.BarWidth(5000));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>日付の列を隠している間に日が届いても、出したときに、いちばん新しい日が上に隠れない（ダウンロードを初めて開いたとき）。</summary>
+    [Fact]
+    public void Rail_FilledWhileHidden_StartsAtTheNewestDay() => UiThread.Run(() =>
+    {
+        var days = Days([.. Enumerable.Repeat(3, 40)]);
+        var rail = new DayRail();
+        UiThread.Layout(rail, 90, 600);
+        rail.Visibility = Visibility.Collapsed; // まだ何も読んでいない
+        rail.Show(days);
+        rail.Current = days[0].Date;
+        rail.Visibility = Visibility.Visible;
+        UiThread.Layout(rail, 90, 600);
+        ArrivalDay? picked = null;
+        rail.Picked += day => picked = day;
+        rail.Pick(new Point(50, 10));
+        Assert.Same(days[0], picked);
         return Task.CompletedTask;
     });
 

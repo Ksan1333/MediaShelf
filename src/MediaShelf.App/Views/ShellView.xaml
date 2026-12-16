@@ -3099,7 +3099,8 @@
                                                 <TextBlock FontFamily="{StaticResource IconFont}" FontSize="28" HorizontalAlignment="Center"
                                                            Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
                                                            Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
-                                                <TextBlock Margin="0,8,0,0" FontSize="13" LineHeight="18" Text="{Binding DisplayName}" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="36"
+                                                <!-- 作者のページでは絵の下に名前が出るので、ここには出さない（下の Triggers） -->
+                                                <TextBlock x:Name="GlyphName" Margin="0,8,0,0" FontSize="13" LineHeight="18" Text="{Binding DisplayName}" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="36"
                                                            TextTrimming="CharacterEllipsis" Foreground="{StaticResource SubtleTextBrush}" />
                                             </StackPanel>
                                         </Border>
@@ -3187,6 +3188,9 @@
                                     </MultiDataTrigger.Conditions>
                                     <Setter TargetName="AgeBadge" Property="Visibility" Value="Visible" />
                                 </MultiDataTrigger>
+                                <DataTrigger Binding="{Binding Data.IsWall, Source={StaticResource Shell}}" Value="True">
+                                    <Setter TargetName="GlyphName" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding HasThumbnail}" Value="True">
                                     <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
                                     <Setter TargetName="Photo" Property="Visibility" Value="Visible" />

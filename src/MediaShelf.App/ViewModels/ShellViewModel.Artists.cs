@@ -105,12 +105,12 @@ public sealed partial class ShellViewModel
 
         public static AuthorItemSpec Of(string key, string name, IReadOnlyList<AuthorWork> works)
         {
-            // 絵は新しいものから。絵のない作品（ゲーム・表紙のない音声など）は、絵のある作品が 1 つもないときだけ、その種類の印を 1 つ
+            // 絵は新しいものから（作者のページの「新しい順」と同じ）。絵のない作品（ゲーム・表紙のない音声など）は、絵のある作品が 1 つもないときだけ、その種類の印を 1 つ
             static bool HasPicture(WorkSummary w) => w.ThumbnailMode is ThumbnailMode.Image or ThumbnailMode.ZipFirstImage
                 || w.ThumbnailMode == ThumbnailMode.Shell && w.Kind is MediaKind.Video or MediaKind.Manga or MediaKind.Image;
-            var newest = works.Select(w => w.Work).OrderByDescending(HasPicture).ThenByDescending(ArrivedAt).Take(CoverCount).ToList();
-            return new AuthorItemSpec(key, name, works.Count, CountMedia(works),
-                HasPicture(newest[0]) ? [.. newest.Where(HasPicture)] : [newest[0]], works.Sum(w => w.Work.SizeBytes), works.Max(w => ArrivedAt(w.Work)));
+            List<WorkSummary> pictured = [.. works.Select(w => w.Work).Where(HasPicture)];
+            var newest = ByPostDate(pictured.Count > 0 ? pictured : works.Select(w => w.Work), w => (w, WorkRow.SortDateOf(w)), newestFirst: true);
+            return new AuthorItemSpec(key, name, works.Count, CountMedia(works), [.. newest.Take(pictured.Count > 0 ? CoverCount : 1)], works.Sum(w => w.Work.SizeBytes), works.Max(w => ArrivedAt(w.Work)));
         }
 
         /// <summary>メディアごとの件数（多い順）。</summary>

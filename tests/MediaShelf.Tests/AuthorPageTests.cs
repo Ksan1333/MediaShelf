@@ -48,6 +48,33 @@ public sealed class AuthorPageTests : IDisposable
             Assert.NotNull(icons.Save(CreatorAccounts.IconKey(CreatorAccounts.Parse(url)!), png.ToArray()));
     }
 
+    /// <summary>
+    /// 新しい順は投稿日（名前の日付）の順で、分からないものは更新日で混ぜる。まとめて保存した人は、古い投稿ほどあとに届くので、更新日の順だと逆になる。
+    /// 同じ日の中は名前の順のまま。棚のカードの絵も、詳細の日付の列も、同じ日付で決める。
+    /// </summary>
+    [Fact]
+    public void NewestFirst_FollowsThePostDate_NotTheOrderOfSaving()
+    {
+        const string Folder = @"60_picture\作者^架空作家A";
+        var saved = new DateTime(2026, 11, 1, 3, 0, 0, DateTimeKind.Utc);
+        _library.Put(Folder, "20260310-架空の雪 1.jpg", saved);
+        _library.Put(Folder, "20260310-架空の雪 2.jpg", saved.AddMinutes(1));
+        _library.Put(Folder, "20250105-架空の春.jpg", saved.AddMinutes(9));
+        _library.Put(Folder, "架空の夏.jpg", new DateTime(2026, 1, 20, 3, 0, 0, DateTimeKind.Utc));
+        var shell = _library.Open();
+        Assert.Equal(["20260310-架空の雪 1.jpg", "20260310-架空の雪 2.jpg", "架空の夏.jpg"], Names(shell.AuthorItems.Single().Covers));
+
+        shell.OpenAuthorByName("架空作家A");
+        Assert.Equal("新しい順", shell.SortShortLabel);
+        Assert.Equal(["20260310-架空の雪 1.jpg", "20260310-架空の雪 2.jpg", "架空の夏.jpg", "20250105-架空の春.jpg"], Names(shell.Items));
+        Assert.Equal(["2026/03/10", "2026/03/10", "2026/01/20", "2025/01/05"], shell.Items.Select(i => i.ListDateText));
+        shell.SortAscendingCommand.Execute(null);
+        Assert.Equal("古い順", shell.SortShortLabel);
+        Assert.Equal(["20250105-架空の春.jpg", "架空の夏.jpg", "20260310-架空の雪 1.jpg", "20260310-架空の雪 2.jpg"], Names(shell.Items));
+
+        static IEnumerable<string> Names(IEnumerable<GalleryItem> items) => items.Cast<WorkRow>().Select(r => Path.GetFileName(r.Work.SourcePath));
+    }
+
     private static IEnumerable<T> Find<T>(DependencyObject root) where T : DependencyObject
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
@@ -189,6 +216,26 @@ public sealed class AuthorPageTests : IDisposable
 
         (int Row, int Column) Place() => (Grid.GetRow(p.On<Grid>("Side")), Grid.GetColumn(p.On<Grid>("Side")));
     });
+
+    /// <summary>サイトの印が多くて 1 段に入らなければ、同じくらいの数の段に分ける（「＋」だけが次の段に残らない）。</summary>
+    [Theory]
+    [InlineData(7, new[] { 8 })]
+    [InlineData(8, new[] { 5, 4 })]
+    [InlineData(14, new[] { 8, 7 })]
+    [InlineData(16, new[] { 6, 6, 5 })]
+    public void Header_SplitsManyAccountsIntoEvenRows(int count, int[] rows)
+    {
+        _library.Put(@"60_picture\作者^架空作家A", 1);
+        SaveIcons(Site);
+        _library.Register("架空作家A", urls: [.. Enumerable.Range(1, count).Select(i => $"{Site}/{i}")]);
+        OnScreen(_library.Open(), "架空作家A", p =>
+        {
+            p.Layout(1680);
+            var accounts = p.On<WrapPanel>("Accounts");
+            Assert.Equal(count + 1, accounts.Children.Count);
+            Assert.Equal(rows, accounts.Children.OfType<Button>().GroupBy(b => b.TranslatePoint(default, accounts).Y).OrderBy(r => r.Key).Select(r => r.Count()));
+        });
+    }
 
     /// <summary>「未確認」だけを順に見ているときは「確認済みにして次へ」が出て、押すと次の人のページへ進む。</summary>
     [Fact]

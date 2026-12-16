@@ -135,7 +135,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>作者のページの表示（まだ変えていなければ、新しい順に、絵の形のまま並べる）。</summary>
     private MediaViewSettings ViewOfAuthorPage => _mediaViews.TryGetValue(AuthorPageView, out var own) ? own
-        : _commonView with { IsGridView = true, Masonry = true, SortBy = SortBy.Modified, SortDescending = true, GroupBy = GroupBy.None };
+        : _commonView with { IsGridView = true, Masonry = true, SortBy = SortBy.Date, SortDescending = true, GroupBy = GroupBy.None };
 
     /// <summary>項目に合う表示にする（メディア・作者のページなら覚えた表示、まだなければ共通の表示）。一覧は呼び出し側が作り直す。</summary>
     private void ApplyViewFor(NavItem? item)

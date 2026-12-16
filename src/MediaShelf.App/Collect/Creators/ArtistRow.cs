@@ -42,6 +42,12 @@ internal sealed class ArtistRow(Artist artist, AuthorItem? local, FoundAccount? 
         : Data is { Accounts.Count: > 0 } c ? string.Join("・", c.Accounts.Select(a => CreatorAccounts.SiteName(a.Source)).Distinct())
         : "アカウントなし";
 
+    /// <summary>サイドバーの一覧の、名前の下の文。幅が狭いので、メディアが 2 つ以上ある人は作品の数だけ（途中で切れると、後ろの件数が見えない）。</summary>
+    public string ShortText => IsOftenSaved ? $"{Found!.SavedCount:N0}回保存" : Local is { Media.Count: > 1 } ? $"{LocalCount:N0}作品" : SubText;
+
+    /// <summary>乗せたときの説明（名前・メディアごとの件数・最後に届いた日・タグなど）。</summary>
+    public string Tip => CreatorTile.TipOf(this);
+
     /// <summary>登録してあるサイト（アカウントの順。同じサイトは 1 つ）。未登録の人は、保存の記録のサイト。</summary>
     public IReadOnlyList<string> Sites { get; } = found is not null ? [found.Source] : [.. (artist.Creator?.Accounts ?? []).Select(a => a.Source).Distinct()];
 

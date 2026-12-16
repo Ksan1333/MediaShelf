@@ -567,8 +567,8 @@ public sealed partial class ShellViewModel : ObservableObject
     /// <summary>並べ方の短い名前（作者のページの見出しの下に、そのまま出す）。</summary>
     public string SortShortLabel => (SortBy, SortDescending) switch
     {
-        (SortBy.Modified, true) => "新しい順",
-        (SortBy.Modified, false) => "古い順",
+        (SortBy.Date, true) => "新しい順",
+        (SortBy.Date, false) => "古い順",
         (SortBy.Size, true) => "大きい順",
         (SortBy.Size, false) => "小さい順",
         (SortBy.Name, false) => "名前順",
@@ -621,6 +621,8 @@ public sealed partial class ShellViewModel : ObservableObject
     private List<WorkRow> Sort(IEnumerable<WorkRow> rows)
     {
         List<WorkRow> sorted;
+        if (SortBy == SortBy.Date && IsAuthorView)
+            return [.. ByPostDate(rows, r => (r.Work, r.SortDateText), SortDescending)];
         if (SortBy == SortBy.Date)
         {
             var dated = new List<WorkRow>();

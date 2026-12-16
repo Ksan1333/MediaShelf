@@ -97,7 +97,7 @@ internal sealed class ArrivalItem
     /// <summary>届くまで見せる、色のない絵。</summary>
     public ImageSource? Gray { get; private set; }
 
-    /// <summary>絵を探したが、なかった（題名の札にする）。</summary>
+    /// <summary>絵を探したが、なかった（届いたものは、題名の札にする）。</summary>
     public bool HasNoPicture { get; private set; }
 
     public void SetPicture(ImageSource? picture, ImageSource? gray)

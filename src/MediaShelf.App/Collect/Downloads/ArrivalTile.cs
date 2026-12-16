@@ -244,13 +244,14 @@ internal sealed class ArrivalTile : FrameworkElement
         using var dc = _over.RenderOpen();
         var area = new Rect(size);
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        if (item.Picture is null && item.HasNoPicture)
+        var isTitleCard = item is { IsDone: true, Picture: null, HasNoPicture: true };
+        if (isTitleCard)
         {
-            // 絵がない: 題名の札
-            var name = Formatted(item.Title, 13, Muted, dpi);
+            // 絵がない: 題名の札（下には題名を出さない。前は同じ題名が 2 つ並んだ）。届くまでは真ん中に様子の印を出すので、題名は下だけ
+            var name = Formatted(item.Title.ReplaceLineEndings(" "), 14, Text, dpi);
+            name.MaxLineCount = Math.Max(1, (int)((size.Height - 70) / name.Height)); // 幅を決める前に 1 行の高さで割る（決めたあとの Height は、折り返した全部の高さ）
             name.TextAlignment = TextAlignment.Center;
             name.MaxTextWidth = Math.Max(20, size.Width - 24);
-            name.MaxLineCount = Math.Max(1, (int)((size.Height - 70) / name.Height));
             name.Trimming = TextTrimming.CharacterEllipsis;
             dc.DrawText(name, new Point(12, (size.Height - name.Height) / 2));
         }
@@ -293,6 +294,8 @@ internal sealed class ArrivalTile : FrameworkElement
         else if (_hover)
             dc.DrawRoundedRectangle(null, HoverEdge, Rect.Inflate(area, -0.5, -0.5), Corner, Corner);
 
+        if (isTitleCard)
+            return;
         var title = Formatted(item.Title.ReplaceLineEndings(" "), 13, item.State is DownloadState.Completed or DownloadState.Downloading or DownloadState.Preparing ? Text : Muted, dpi);
         title.MaxTextWidth = Math.Max(10, size.Width);
         title.MaxLineCount = 1;

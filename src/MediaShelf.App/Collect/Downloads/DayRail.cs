@@ -28,6 +28,9 @@ internal sealed class DayRail : FrameworkElement
     private double _offset, _total;
     private int _hover = -1;
 
+    /// <summary>まだ大きさが決まっていない・隠れている間に日が替わったので、描くときに位置を決める。</summary>
+    private bool _isBehind;
+
     public DayRail()
     {
         Width = LongestBar + 9 + DayWidth;
@@ -80,6 +83,8 @@ internal sealed class DayRail : FrameworkElement
     {
         if (IsMouseCaptured)
             return;
+        if (_isBehind = ActualHeight <= 0)
+            return; // 高さ 0 のまま決めると、いちばん新しい日が上に隠れる（隠れている間は、前の大きさのままでも 0 になる）
         if (_rows.FindIndex(r => r.Day is not null && r.Day.Date == _current) is >= 0 and var at)
             _offset = Math.Clamp(_offset, _rows[at].Top + RowHeight - ActualHeight * 0.7, Math.Max(_rows[at].Top - ActualHeight * 0.3, _rows[at].Top + RowHeight - ActualHeight * 0.7));
         _offset = Math.Clamp(_offset, 0, Math.Max(0, _total - ActualHeight));
@@ -99,6 +104,8 @@ internal sealed class DayRail : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
+        if (_isBehind)
+            Follow();
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize)); // 棒のない所も押せる
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         var font = TextElement.GetFontFamily(this);

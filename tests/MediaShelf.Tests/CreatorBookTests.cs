@@ -49,6 +49,15 @@ internal sealed class CreatorLibrary : IDisposable
         return files;
     }
 
+    /// <summary>フォルダーに、名前と日時を決めた架空の絵を 1 つ置く。</summary>
+    public void Put(string folder, string name, DateTime at)
+    {
+        var file = Path.Combine(Root, folder, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, [1, 2, 3]);
+        File.SetLastWriteTimeUtc(file, at);
+    }
+
     public long Register(string name, string tags = "", bool isFavorite = false, bool isAdult = false, string? kind = null, string? memo = null, params string[] urls) =>
         Store.SaveCreator(null, new CreatorDraft(name, kind, memo, isFavorite, tags.Split(' ', StringSplitOptions.RemoveEmptyEntries), [.. urls.Select(u => CreatorAccounts.Parse(u)!)], isAdult));
 

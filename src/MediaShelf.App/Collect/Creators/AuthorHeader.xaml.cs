@@ -206,6 +206,17 @@ internal sealed partial class AuthorHeader : UserControl
         AutomationProperties.SetName(add, "アカウントを足す");
         add.Click += (_, _) => desk?.Edit(person);
         Accounts.Children.Add(add);
+        FitAccounts();
+    }
+
+    /// <summary>
+    /// 右に置くときの、サイトの印の幅。8 個までは 1 段、多ければ同じくらいの数の段に分ける（「＋」だけが次の段に残らないように）。下に置くときは、幅いっぱい。
+    /// </summary>
+    private void FitAccounts()
+    {
+        var count = Math.Max(1, Accounts.Children.Count);
+        var rows = (count + 7) / 8;
+        Accounts.MaxWidth = place == SidePlace.Right ? (count + rows - 1) / rows * 46 : double.PositiveInfinity;
     }
 
     // ───────────── 作品の数と、地の絵 ─────────────
@@ -404,7 +415,8 @@ internal sealed partial class AuthorHeader : UserControl
         Side.Margin = new Thickness(0, below ? 14 : 0, 0, 0);
         (StatsText.HorizontalAlignment, Accounts.HorizontalAlignment) = (end, end);
         // 左に寄せるときは、丸の左のあきの分だけ戻す
-        (Accounts.Margin, Accounts.MaxWidth) = below ? (new Thickness(-8, 0, 0, 0), double.PositiveInfinity) : (new Thickness(0, 0, 0, 4), 368);
+        Accounts.Margin = below ? new Thickness(-8, 0, 0, 0) : new Thickness(0, 0, 0, 4);
+        FitAccounts();
         var beside = to == SidePlace.Below;
         Grid.SetColumnSpan(Accounts, beside ? 1 : 2);
         Grid.SetRow(Actions, beside ? 1 : 2);

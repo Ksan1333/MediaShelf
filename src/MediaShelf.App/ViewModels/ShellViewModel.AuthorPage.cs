@@ -118,6 +118,25 @@ public sealed partial class ShellViewModel
         RaiseGroupState();
     }
 
+    /// <summary>
+    /// 作者のページの「新しい順」「古い順」と、作者のカードの絵の順: 投稿日・発行日の順で、分からない作品は更新日で同じ並びに混ぜる
+    /// （うしろにまとめると、日付のない動画が、新しくても最後に並ぶ）。同じ日の中は、日付の分かる作品が先で、もとの並び（名前の順）のまま
+    /// （1 枚目・2 枚目が逆にならない）。分からない作品は時刻の順。
+    /// 2026-12-16: 更新日だけで並べると、まとめて保存した人（新しい投稿から順に届く）で、いちばん古い投稿が先頭に来ていた（実データで 86 人中 34 人）。
+    /// </summary>
+    /// <param name="of">作品と、その日付（WorkRow.SortDateText・SortDateOf）。</param>
+    private static IEnumerable<T> ByPostDate<T>(IEnumerable<T> items, Func<T, (WorkSummary Work, string Date)> of, bool newestFirst)
+    {
+        var keyed = items.Select(item =>
+        {
+            var (work, date) = of(item);
+            return (Item: item, Day: DateGroupKey(work, date, GroupBy.Day, SortBy.Date), At: date.Length > 0 ? (DateTime?)null : work.ModifiedAt ?? work.CreatedAt);
+        });
+        return (newestFirst
+            ? keyed.OrderByDescending(k => k.Day, StringComparer.Ordinal).ThenByDescending(k => k.At ?? DateTime.MaxValue)
+            : keyed.OrderBy(k => k.Day, StringComparer.Ordinal).ThenBy(k => k.At ?? DateTime.MinValue)).Select(k => k.Item);
+    }
+
     private void UpdateAuthorPage(IReadOnlyList<AuthorWork> works)
     {
         var page = AuthorPage is { } shown && shown.Name == AuthorViewName ? shown : new AuthorPage(AuthorViewName);

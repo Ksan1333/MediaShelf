@@ -307,11 +307,41 @@ internal sealed class CreatorTile : FrameworkElement
             DrawSites(dc, row, new Point(width - 8, bottom - 8), Math.Max(1, (int)((width - Edge - face - 16) / 24)), dpi);
 
         var left = Edge + face + 9;
-        var name = NameText(row.Name, 15, FontWeights.Bold, Math.Max(20, width - left - 10), dpi);
-        var sub = Line(row.SubText, 13, Subtle, Math.Max(20, width - left - 10), dpi);
-        var top = bottom + Math.Max(4, Math.Round((TextHeight - name.Height - sub.Height - 1) / 2) - 1);
+        var room = Math.Max(20, width - left - 10);
+        var name = NameText(row.Name, 15, FontWeights.Bold, room, dpi);
+        var subs = SubLines(row, name.Height > 24 ? 1 : 2, text => Formatted(text, 13, Subtle, dpi, FontWeights.Normal).Width <= room)
+            .Select(text => Line(text, 13, Subtle, room, dpi)).ToList();
+        var top = bottom + Math.Max(4, Math.Round((TextHeight - name.Height - subs.Sum(s => s.Height) - 1) / 2) - 1);
         dc.DrawText(name, new Point(left, top));
-        dc.DrawText(sub, new Point(left, top + name.Height + 1));
+        top += name.Height + 1;
+        foreach (var sub in subs)
+        {
+            dc.DrawText(sub, new Point(left, top));
+            top += sub.Height;
+        }
+    }
+
+    /// <summary>
+    /// 名前の下の文。1 行に入らなければ「・」のところで 2 行に分ける（前は途中で切れて、2 つ目のメディアの件数が見えなかった）。
+    /// 2 行目にも入らない分は「ほか N」にまとめ、名前が 2 行で場所がないときは、作品の数だけを出す。
+    /// </summary>
+    internal static IReadOnlyList<string> SubLines(ArtistRow row, int lines, Func<string, bool> fits)
+    {
+        if (fits(row.SubText))
+            return [row.SubText];
+        var media = row.IsOftenSaved ? null : row.Local?.Media;
+        var parts = media is null ? row.SubText.Split('・') : [.. media.Select(m => $"{m.Label} {m.Count:N0}")];
+        if (parts.Length == 1)
+            return [row.SubText];
+        if (lines < 2)
+            return [media is null ? row.SubText : $"{row.LocalCount:N0}作品"];
+        var first = 1;
+        while (first < parts.Length - 1 && fits(string.Join('・', parts.Take(first + 1))))
+            first++;
+        var rest = string.Join('・', parts.Skip(first));
+        if (media is not null && !fits(rest))
+            rest = $"ほか {media.Skip(first).Sum(m => m.Count):N0}";
+        return [string.Join('・', parts.Take(first)), rest];
     }
 
     private void DrawSlim(DrawingContext dc, ArtistRow row, double dpi)
