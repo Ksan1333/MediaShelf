@@ -104,6 +104,8 @@ public sealed partial class ShellViewModel
             SetPaletteRows(CommandRows(text[1..]));
         else if (AsPath(text) is { } path)
             PaletteLoading = LoadPathRowsAsync(path, version);
+        else if (WorkCodeOf(text) is { } code)
+            PaletteLoading = LoadOwnedRowsAsync(code, version); // 作品の番号・URL: 持っているか（ShellViewModel.Owned.cs）
         else
             SetPaletteRows(text.Length == 0 ? StartRows() : FoundRows(text));
     }

@@ -720,7 +720,7 @@ public static class SnapshotScenario
             if (options.Dialog?.StartsWith("palette", StringComparison.Ordinal) == true)
             {
                 // 2026-12-16: 新しいタブの窓の中身だけを描く（本物は Popup で、この絵には写らない）
-                shell.ShowPalette(options.Dialog switch { "palette-search" => "架空", "palette-command" => ">タブ", _ => "" }, inPlace: false);
+                shell.ShowPalette(options.Dialog switch { "palette-search" => "架空", "palette-command" => ">タブ", "palette-owned" => "RJ00000001", _ => "" }, inPlace: false);
                 Wait(shell.PaletteLoading);
                 SnapshotRenderer.RenderToPng(new PaletteView { DataContext = shell }, options.Width, options.Height, options.Scale, options.OutputPath);
                 return;

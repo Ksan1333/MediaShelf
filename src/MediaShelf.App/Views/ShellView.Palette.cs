@@ -48,6 +48,18 @@ public partial class ShellView
             shell.StatusText = $"「{shortcut.Text}」は、この画面では使えません";
     }
 
+    /// <summary>新しいタブの窓に貼った作品のページを、サイトの画面で開く（X は URL の欄だと保存の予約になるので、ページとして開く）。</summary>
+    private void OpenSitePage(string url)
+    {
+        if (DataContext is not ShellViewModel shell || EnsureCollect(shell) is not { } collect)
+            return;
+        shell.ShowNavPage(ShellViewModel.SitesLabel);
+        if (MediaShelf.Collecting.Sources.TryParseUrl(url, out var source, out _) && source == MediaShelf.Collecting.Sources.X)
+            collect.OpenInUrlPage(url);
+        else
+            collect.OpenTyped(url);
+    }
+
     /// <summary>その画面の検索欄へ。</summary>
     private bool FocusSearch(ShellViewModel shell)
     {
