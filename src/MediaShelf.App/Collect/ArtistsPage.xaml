@@ -73,6 +73,7 @@
         <ScrollViewer x:Name="Scroller" Grid.Row="2" Margin="0,0,-16,0" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible" Focusable="False">
             <creators:CreatorShelf x:Name="Shelf"/>
         </ScrollViewer>
+        <views:DayRail x:Name="Rail" Grid.Row="2" HorizontalAlignment="Right" Visibility="Collapsed"/>
 
         <!-- 並べる人がいないとき -->
         <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,60" MaxWidth="560" Visibility="Collapsed">

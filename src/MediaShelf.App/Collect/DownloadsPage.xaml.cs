@@ -9,6 +9,7 @@ using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Create;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
 using MediaShelf.Collecting;
 using MediaShelf.Core.Model;
 
@@ -79,8 +80,14 @@ internal sealed partial class DownloadsPage : UserControl
         Wall.MoreRequested += day => _ = UnfoldAsync(day);
         Wall.Realized += OnRealized;
         Wall.Released += OnReleased;
-        Wall.DayChanged += () => Rail.Current = Wall.VisibleDay;
-        Rail.Picked += day => Wall.ScrollToDay(day.Date);
+        Wall.DayChanged += () => Rail.Current = Wall.VisibleDay is { } day ? RailMark.KeyOf(day) : null;
+        Rail.Picked += mark => Wall.ScrollToDay(((ArrivalDay)mark.Target).Date);
+        Rail.PlainRequested += () => shell.DateRail = false;
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ShellViewModel.DateRail))
+                UpdateRail();
+        };
         SizeChanged += (_, _) =>
         {
             UpdateRail();
@@ -236,8 +243,8 @@ internal sealed partial class DownloadsPage : UserControl
     private void Arrange(bool toTop)
     {
         Wall.Show(days, IsFolding, toTop);
-        Rail.Show(days);
-        Rail.Current = Wall.VisibleDay ?? days.FirstOrDefault()?.Date;
+        Rail.Show(RailMark.Of(days), scaled: false);
+        Rail.Current = (Wall.VisibleDay ?? days.FirstOrDefault()?.Date) is { } day ? RailMark.KeyOf(day) : null;
         if (!problems.SequenceEqual(ProblemList.ItemsSource as IEnumerable<DownloadJob> ?? []))
             ProblemList.ItemsSource = problems;
         UpdateFilters();
@@ -633,10 +640,10 @@ internal sealed partial class DownloadsPage : UserControl
             OpenSites?.Invoke();
     }
 
-    /// <summary>日付の列は、2 日以上あって幅に余裕があるときだけ。出している間は、スクロールバーの代わりになる。</summary>
+    /// <summary>日付の列は、2 日以上あって幅に余裕があるときだけ（設定で、いつもスクロールバーにもできる）。出している間は、スクロールバーの代わりになる。</summary>
     private void UpdateRail()
     {
-        var shows = days.Count >= 2 && ActualWidth >= RailFrom;
+        var shows = shell.DateRail && days.Count >= 2 && ActualWidth >= RailFrom;
         Rail.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
         Scroller.VerticalScrollBarVisibility = shows ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
     }
@@ -673,6 +680,8 @@ internal sealed partial class DownloadsPage : UserControl
         var menu = MenuAt(SizeButton);
         foreach (var size in Sizes)
             Add(menu, size.Name, () => SetSize(size.Key, save: true), Wall.RowHeight == size.Height);
+        menu.Items.Add(new Separator());
+        Add(menu, "日付の列", () => shell.DateRail = !shell.DateRail, shell.DateRail);
         menu.IsOpen = true;
     }
 

@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
 using MediaShelf.Creating;
 using Microsoft.Data.Sqlite;
 
@@ -61,6 +62,7 @@ public partial class ResultsPage : UserControl, ICreatePage
         };
         hub.ResultsChanged += OnChanged;
         shell.PropertyChanged += OnShell;
+        PrepareRail();
         UpdateBlur();
     }
 
@@ -106,6 +108,8 @@ public partial class ResultsPage : UserControl, ICreatePage
 
     private void OnShell(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ShellViewModel.DateRail))
+            UpdateRail();
         if (e.PropertyName is nameof(ShellViewModel.BlurEnabled) or nameof(ShellViewModel.BlurRadius) or nameof(ShellViewModel.BlurFrom) or nameof(ShellViewModel.RevealOnHover))
             UpdateBlur();
     }
@@ -170,6 +174,7 @@ public partial class ResultsPage : UserControl, ICreatePage
         Place();
         if (toTop)
             Scroller?.ScrollToTop();
+        UpdateRail();
         ShowEmpty();
         ShowChips();
         SelectionChanged();
@@ -223,8 +228,64 @@ public partial class ResultsPage : UserControl, ICreatePage
 
     private void OnWallSize(object sender, SizeChangedEventArgs e)
     {
-        if (e.WidthChanged)
-            Place();
+        if (!e.WidthChanged)
+            return;
+        PlaceRail();
+        Place();
+    }
+
+    // ───────────── 日付の列 ─────────────
+
+    private IReadOnlyList<RailMark> _marks = [];
+
+    private void PrepareRail()
+    {
+        Rail.Picked += GoTo;
+        Rail.PlainRequested += () => _shell.DateRail = false;
+        Wall.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, _) => FollowRail()));
+    }
+
+    internal IReadOnlyList<RailMark> Marks => _marks;
+
+    internal void GoTo(RailMark mark)
+    {
+        var line = _lines.FindIndex(l => l.Items.Contains((ResultItem)mark.Target));
+        if (line < 0)
+            return;
+        RailScroll.ToRow(Wall, line > 0 && _lines[line - 1].IsHeading ? line - 1 : line);
+        Rail.Current = mark.Key;
+    }
+
+    private void UpdateRail()
+    {
+        _marks = _shell.DateRail ? RailMark.Build(_items.Select(i => ("", RailMark.DayOf(i.Day.ToDateTime(default)), (object)i)), DateOnly.FromDateTime(DateTime.Now)) : [];
+        Rail.Show(_marks);
+        PlaceRail();
+        FollowRail();
+    }
+
+    /// <summary>出している間は、スクロールバーの代わりになる（狭いときはスクロールバー）。</summary>
+    private void PlaceRail()
+    {
+        var isShown = Rail.Visibility == Visibility.Visible;
+        var shows = _marks.Count > 0 && Wall.ActualWidth + (isShown ? Rail.Width + Rail.Margin.Right : 0) >= RailScroll.MinWidth;
+        if (shows == isShown)
+            return;
+        Rail.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        ScrollViewer.SetVerticalScrollBarVisibility(Wall, shows ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Visible);
+    }
+
+    private void FollowRail()
+    {
+        if (_marks.Count == 0)
+            return;
+        for (var i = Math.Max(0, RailScroll.TopRow(Wall)); i < _lines.Count; i++)
+        {
+            if (_lines[i].IsHeading)
+                continue;
+            Rail.Current = RailMark.At(_marks, _items.IndexOf(_lines[i].Items[0]))?.Key;
+            return;
+        }
     }
 
     internal void Place()
@@ -588,6 +649,8 @@ public partial class ResultsPage : UserControl, ICreatePage
                 _hub.SaveUi("resultsSize", size);
                 Place();
             }, RowHeight == size);
+        menu.Items.Add(new Separator());
+        CreatePages.Add(menu, "日付の列", () => _shell.DateRail = !_shell.DateRail, _shell.DateRail);
         menu.IsOpen = true;
     }
 

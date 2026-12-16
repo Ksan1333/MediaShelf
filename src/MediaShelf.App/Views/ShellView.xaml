@@ -1258,6 +1258,8 @@
                               Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}"
                               IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
                     <Separator />
+                    <MenuItem Header="日付の列（日付の順のとき）" IsCheckable="True" IsChecked="{Binding DateRail, Mode=OneWay}" Command="{Binding ToggleDateRailCommand}"
+                              Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}" />
                     <MenuItem Header="詳細ペイン" InputGestureText="Alt+Shift+P" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A0;" />
@@ -3027,12 +3029,15 @@
                   Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}"
                   Focusable="True" FocusVisualStyle="{x:Null}" PreviewMouseDown="OnGalleryMouseDown">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition x:Name="GalleryListColumn" Width="*" />
+                    <ColumnDefinition x:Name="GalleryRailColumn" Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <!-- 日付の順の一覧の、右端の日付の列（2026-12-16。出している間はスクロールバーの代わり。ShellView.DateRail） -->
+                <views:DayRail x:Name="GalleryRail" Grid.Column="1" Margin="4,0,16,8" Visibility="Collapsed" />
                 <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）: 選んだ作品を右に大きく出す。
                      一覧の横に並べる「並べて表示」（v0.23.0〜v0.34.0）は v0.35.0 で外した -->
-                <Border Grid.Column="1" Width="420" Margin="0,0,16,8" CornerRadius="8" Padding="16"
+                <Border Grid.Column="2" Width="420" Margin="0,0,16,8" CornerRadius="8" Padding="16"
                         Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
                         Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel>
@@ -3110,7 +3115,7 @@
                 </Border>
                 <!-- 2026-11-22 ユーザー希望「詳細ペイン（選んだ作品の情報とプレビューを右に出しっぱなし）」: エクスプローラーの詳細ウィンドウと同じく、
                      選んだ作品の絵と情報（画像は EXIF も）を右に出したままにする。Alt+Shift+P・一覧の右クリックで出す・しまう。新着の整理の「大きく表示」中はそちら -->
-                <Border Grid.Column="1" Width="340" Margin="0,0,24,16" CornerRadius="16" Padding="16,12,16,16"
+                <Border Grid.Column="2" Width="340" Margin="0,0,24,16" CornerRadius="16" Padding="16,12,16,16"
                         Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
                     <Border.Style>
                         <Style TargetType="Border">
@@ -3189,13 +3194,13 @@
                 <ItemsControl x:Name="CardList" ItemsSource="{Binding Rows}" Focusable="False"
                               Visibility="{Binding ShowCardList, Converter={StaticResource BoolToVisibility}}"
                               VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                              VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True"
+                              VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True" ScrollViewer.VerticalScrollBarVisibility="Visible"
                               SizeChanged="OnCardListSizeChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged"
                               PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease"
                               AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop">
                     <ItemsControl.Template>
                         <ControlTemplate TargetType="ItemsControl">
-                            <ScrollViewer Focusable="False" CanContentScroll="True" Padding="16,0,0,8" HorizontalScrollBarVisibility="Disabled">
+                            <ScrollViewer Focusable="False" CanContentScroll="True" Padding="16,0,0,8" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
                                 <ItemsPresenter />
                             </ScrollViewer>
                         </ControlTemplate>
@@ -3210,7 +3215,7 @@
 
                 <!-- 段組み（2026-12-15 ユーザー希望「こんな感じで画像や動画のサイズに合わせて並べるような機能も欲しい」）: 絵の縦横比のまま詰めて並べる。名前はツールチップ -->
                 <ItemsControl x:Name="MasonryList" ItemsSource="{Binding MasonryItems}" Focusable="False"
-                              Visibility="{Binding ShowMasonryList, Converter={StaticResource BoolToVisibility}}"
+                              Visibility="{Binding ShowMasonryList, Converter={StaticResource BoolToVisibility}}" ScrollViewer.VerticalScrollBarVisibility="Visible"
                               SizeChanged="OnCardListSizeChanged"
                               PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease"
                               AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop">
@@ -3374,7 +3379,7 @@
                     </ItemsControl.Resources>
                     <ItemsControl.Template>
                         <ControlTemplate TargetType="ItemsControl">
-                            <ScrollViewer Focusable="False" CanContentScroll="True" Padding="16,0,0,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Visible">
+                            <ScrollViewer Focusable="False" CanContentScroll="True" Padding="16,0,0,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="{TemplateBinding ScrollViewer.VerticalScrollBarVisibility}">
                                 <ItemsPresenter />
                             </ScrollViewer>
                         </ControlTemplate>
@@ -3915,6 +3920,17 @@
                                             <Button Style="{StaticResource ChoiceButton}" Content="ダーク" Command="{Binding SetThemeCommand}" CommandParameter="{x:Static themes:AppTheme.Dark}" Tag="{Binding Theme, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static themes:AppTheme.Dark}}" />
                                             <Button Style="{StaticResource ChoiceButton}" Content="ライト" Margin="6,0,0,0" Command="{Binding SetThemeCommand}" CommandParameter="{x:Static themes:AppTheme.Light}" Tag="{Binding Theme, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static themes:AppTheme.Light}}" />
                                             <Button Style="{StaticResource ChoiceButton}" Content="OS に合わせる" Margin="6,0,0,0" Command="{Binding SetThemeCommand}" CommandParameter="{x:Static themes:AppTheme.System}" Tag="{Binding Theme, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static themes:AppTheme.System}}" />
+                                        </StackPanel>
+                                    </views:SettingsRow>
+                                </views:SettingsRows>
+                            </views:SettingsGroup>
+                            <views:SettingsGroup Header="スクロール" Words="日付 日別 右端 スクロールバー">
+                                <views:SettingsRows>
+                                    <views:SettingsRow Header="一覧の右端" Note="名前の順など、日付の順でない一覧ではいつもスクロールバーです"
+                                                       Help="日付の列は、並べ替えが日付・追加日・更新日のときと、日時のグループのときに出ます。日付を押すと、その日へ移ります。ダウンロード・作者別・生成結果も同じです。">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Style="{StaticResource ChoiceButton}" Content="日付の列" Command="{Binding SetScrollStyleCommand}" CommandParameter="date" Tag="{Binding DateRail}" />
+                                            <Button Style="{StaticResource ChoiceButton}" Content="スクロールバー" Margin="6,0,0,0" Command="{Binding SetScrollStyleCommand}" CommandParameter="bar" Tag="{Binding PlainScrollBar}" />
                                         </StackPanel>
                                     </views:SettingsRow>
                                 </views:SettingsRows>

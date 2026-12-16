@@ -295,6 +295,34 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     /// <summary>項目の置き場所（一覧の上端から）。</summary>
     public Rect PlaceOf(int index) => new(_left[index], _top[index], _items[index] is GalleryRow ? _viewport.Width : _width[index], _height[index]);
 
+    /// <summary>いちばん上に見えている項目（見出しは除く。上の端から始まるもの、なければ上の端にかかっているもの）。</summary>
+    public object? TopItem
+    {
+        get
+        {
+            EnsureLayout();
+            var near = -1;
+            for (var i = FirstNear(_offset); i < _items.Count && _top[i] < _offset + _viewport.Height / 2; i++)
+            {
+                if (_items[i] is GalleryRow)
+                    continue;
+                if (_top[i] >= _offset - 1)
+                    return _items[i];
+                if (near < 0 && _top[i] + _height[i] > _offset)
+                    near = i;
+            }
+            return near < 0 ? null : _items[near];
+        }
+    }
+
+    /// <summary>その項目を、いちばん上に出す（まとまりの始めなら、見出しから）。</summary>
+    public void ScrollToItem(object item)
+    {
+        EnsureLayout();
+        if (IndexOf(item) is >= 0 and var index)
+            SetVerticalOffset(_top[index > 0 && _items[index - 1] is GroupHeaderRow ? index - 1 : index]);
+    }
+
     // ---- キー操作（2026-12-15） ----
 
     /// <summary>

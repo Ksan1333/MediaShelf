@@ -170,6 +170,23 @@ public sealed class CreatorShelfTests
 
     private static Rect PlaceOf(CreatorShelf shelf, CreatorTile tile) => new(tile.TranslatePoint(default, shelf), tile.RenderSize);
 
+    /// <summary>日付の列（2026-12-16）から移る: その人の段がいちばん上に来る。まとまりの始めなら、見出しから。</summary>
+    [Fact]
+    public void Shelf_GoesToAPerson_ForTheDateRail() => OnUi(() =>
+    {
+        var (first, second) = (People(60), People(60, "架空の人"));
+        var (shelf, scroller, layout) = MakeShelf([new("", CardShape.Picture, first), new("架空の見出し", CardShape.Slim, second)]);
+        Assert.Same(first[0], shelf.TopRow);
+        shelf.ScrollToRow(first[32]);
+        layout();
+        Assert.Same(first[30], shelf.TopRow); // 5 人ずつの段の始め
+        Assert.Equal(0, PlaceOf(shelf, shelf.TileOf(first[32])!).Top, 1.0);
+        shelf.ScrollToRow(second[0]);
+        layout();
+        Assert.Same(second[0], shelf.TopRow);
+        Assert.InRange(PlaceOf(shelf, shelf.TileOf(second[0])!).Top, 20, 60); // 上に見出し
+    });
+
     /// <summary>何百人いても、作るのは見えている所と前後だけ。カードは幅いっぱいに、同じ大きさで並ぶ。</summary>
     [Theory]
     [InlineData(1170, 200, 5)]

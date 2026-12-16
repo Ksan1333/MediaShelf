@@ -101,6 +101,7 @@ public sealed partial class ShellViewModel
             ScrubVideoCards = ScrubVideoCards,
             PinnedSource = PinnedSource,
             TabsInSidebar = TabsInSidebar,
+            DateRail = DateRail,
             Create = Create,
         };
         shell._pinned = _pinned;

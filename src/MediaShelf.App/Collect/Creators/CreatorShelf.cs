@@ -85,6 +85,25 @@ internal sealed class CreatorShelf : Panel, IScrollInfo
         Relayout();
     }
 
+    /// <summary>いちばん上に見えている段の、始めの人（半分より多く見えている段）。</summary>
+    public ArtistRow? TopRow
+    {
+        get
+        {
+            EnsureLayout();
+            return _lines.Find(l => l.Count > 0 && l.Top + l.Height / 2 > _offset) is { } line ? line.Section.Rows[line.First] : null;
+        }
+    }
+
+    /// <summary>その人の段を、いちばん上に出す（まとまりの始めなら、見出しから）。</summary>
+    public void ScrollToRow(ArtistRow row)
+    {
+        EnsureLayout();
+        var at = _lines.FindIndex(l => Enumerable.Range(l.First, l.Count).Any(i => ReferenceEquals(l.Section.Rows[i], row)));
+        if (at >= 0)
+            SetVerticalOffset(at > 0 && _lines[at - 1].Count == 0 ? _lines[at - 1].Top : _lines[at].Top);
+    }
+
     public CreatorTile? TileOf(ArtistRow row) => _tiles.GetValueOrDefault(row);
 
     private void Relayout()

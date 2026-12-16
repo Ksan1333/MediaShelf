@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using MediaShelf.App.Create;
@@ -267,6 +268,30 @@ public sealed class CreatePageTests : IDisposable
         Wait(shell.OpenArrivalsAsync(item.Shown, [item.Shown], "届いたもの"));
         Assert.False(shell.IsWorkInfoVisible);
         shell.CloseViewerCommand.Execute(null);
+        page.Close();
+    });
+
+    /// <summary>生成結果の右端の日付の列（2026-12-16）: 押した日の見出しがいちばん上に来る。設定で、スクロールバーに戻せる。</summary>
+    [Fact]
+    public void Results_HaveTheDateRail() => Run((shell, hub) =>
+    {
+        var page = new ResultsPage(shell, hub);
+        UiThread.Layout(page, 1200, 320);
+        Wait(page.LoadAsync());
+        UiThread.Layout(page, 1200, 320);
+        var rail = (DayRail)page.FindName("Rail");
+        var wall = (ItemsControl)page.FindName("Wall");
+        Assert.Equal(Visibility.Visible, rail.Visibility);
+        Assert.Equal(page.Items.Select(i => i.DayKey).Distinct().Count(), page.Marks.Count);
+        Assert.Equal(page.Marks[0].Key, rail.Current);
+        page.GoTo(page.Marks[1]);
+        UiThread.Layout(page, 1200, 320);
+        Assert.Equal(page.Marks[1].Key, rail.Current);
+        Assert.True(((ResultLine)wall.Items[RailScroll.TopRow(wall)]).IsHeading);
+
+        shell.DateRail = false;
+        Assert.Equal(Visibility.Collapsed, rail.Visibility);
+        Assert.Equal(ScrollBarVisibility.Visible, ScrollViewer.GetVerticalScrollBarVisibility(wall));
         page.Close();
     });
 

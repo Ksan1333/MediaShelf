@@ -126,7 +126,7 @@
             <ScrollViewer x:Name="Scroller" CanContentScroll="True" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Hidden" Focusable="False">
                 <downloads:ArrivalWall x:Name="Wall"/>
             </ScrollViewer>
-            <downloads:DayRail x:Name="Rail" Grid.Column="1" Margin="24,0,0,0"/>
+            <views:DayRail x:Name="Rail" Grid.Column="1" Margin="24,0,0,0"/>
         </Grid>
 
         <!-- 取れなかったもの（件数が多くても軽いよう、見えている行だけを作る） -->

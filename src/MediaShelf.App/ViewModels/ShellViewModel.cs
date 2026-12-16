@@ -220,6 +220,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _folderGrouping = view.FolderGrouping is { } folderGrouping && Enum.IsDefined(folderGrouping) ? folderGrouping : null;
         IsSidebarCollapsed = view.SidebarCollapsed;
         TabsInSidebar = view.TabsInSidebar;
+        DateRail = view.DateRail;
         _closedGroups.UnionWith(view.ClosedSideGroups ?? []);
         RefreshNavSections();
         KeyMap = new KeyMap(view.Keys);
@@ -537,6 +538,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,
             SidebarCollapsed: IsSidebarCollapsed,
             TabsInSidebar: TabsInSidebar,
+            DateRail: DateRail,
             Theme: Themes.Palette.Chosen,
             Keys: KeyMap.Save(),
             LastDuplicates: _lastDuplicates,
@@ -1171,6 +1173,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ReplaceRows(rows);
         BuildMasonryItems(rows);
         OnPropertyChanged(nameof(HasMoreToShow));
+        RailChanged?.Invoke();
     }
 
     private static void AddCardRows(List<GalleryRow> rows, IReadOnlyList<GalleryItem> items, int columns, ref int budget)

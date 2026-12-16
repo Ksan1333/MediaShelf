@@ -20,7 +20,10 @@ internal static class DemoCreators
         Page = "作者のページ", Media = "作者のページのメディア", List = "作者のページのリスト", Cards = "作者のページのカード";
 
     /// <summary>見本の様子（--page 作者別 と一緒に --settings-tab に渡す。作者のページは、--open で作者の名前も選べる）。</summary>
-    public static IReadOnlyList<string> Scenes { get; } = [Shelf, Found, Filtered, Searching, Page, Media, List, Cards];
+    public static IReadOnlyList<string> Scenes { get; } = [Shelf, Found, Filtered, Searching, Page, Media, List, Cards, Recent];
+
+    /// <summary>最近届いた順（右端に日付の列）。</summary>
+    private const string Recent = "最近届いた順";
 
     /// <summary>作者のページの見本で、はじめに開く人。</summary>
     public const string Main = "架空作家G";
@@ -76,6 +79,11 @@ internal static class DemoCreators
                 SavePicture(Path.Combine(root, "60_picture", "作者^" + person.Name, $"架空の絵 {i + 1:00}.jpg"), who * 97 + i * 31, Shapes[(who * 3 + i) % Shapes.Length]);
             for (var i = 0; i < person.Comics; i++)
                 DemoLibrary.AddComic(root, $@"30_manga\作者^{person.Name}\架空の本 {i + 1}.zip", seed: 200 + who * 10 + i);
+            // 届いた日を、人ごとにずらす（最近届いた順の、右端の日付の列のため）
+            foreach (var folder in (string[])["60_picture", "30_manga"])
+                if (Path.Combine(root, folder, "作者^" + person.Name) is var own && Directory.Exists(own))
+                    foreach (var file in Directory.GetFiles(own))
+                        File.SetLastWriteTime(file, DateTime.Now.AddDays(-(who * 5 % 37)));
         }
         foreach (var (stranger, who) in Strangers.Select((s, i) => (s, i)))
         {
@@ -180,6 +188,9 @@ internal static class DemoCreators
         {
             case Found:
                 desk.SetFilter(new CreatorFilter(CreatorScope.Unregistered));
+                break;
+            case Recent:
+                desk.SetFilter(new CreatorFilter(Sort: CreatorSort.RecentlySaved));
                 break;
             case Filtered:
                 desk.SetFilter(new CreatorFilter(CreatorScope.WithWorks, Tag: "漫画", Age: CreatorAge.Adult, Review: CreatorReviewFilter.Unchecked));

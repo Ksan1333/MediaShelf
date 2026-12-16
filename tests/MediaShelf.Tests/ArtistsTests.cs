@@ -468,6 +468,21 @@ public sealed class ArtistsTests : IDisposable
         return 0;
     });
 
+    /// <summary>2026-12-16: 作者のページ（新しい順）でも、日付の列を作れる。作者別は、最近届いた順のときだけ。</summary>
+    private void AuthorPages_HaveTheDateRail() => StaRunner.Run(() =>
+    {
+        var shell = Shell(owned: true);
+        var view = new ShellView { DataContext = shell };
+        var page = (ArtistsPage)((ContentControl)view.FindName("ArtistsHost")).Content;
+        Assert.Equal(System.Windows.Visibility.Collapsed, ((DayRail)page.FindName("Rail")).Visibility); // 名前順
+        shell.OpenAuthorByName("架空作家G");
+        Assert.Equal((SortBy.Date, true), (shell.SortBy, shell.SortDescending));
+        var (items, marks) = shell.RailOfItems();
+        Assert.Equal(6, items.Count);
+        Assert.Equal(marks.OrderByDescending(m => m.Key, StringComparer.Ordinal), marks);
+        return 0;
+    });
+
     /// <summary>2026-12-15: 作者別でも、Ctrl+F でその画面の検索欄へ移る。作者のページでは、その人の作品を探す欄。</summary>
     private void CtrlF_GoesToTheSearchBoxOfThePage() => StaRunner.Run(() =>
     {
@@ -646,6 +661,9 @@ public sealed class ArtistsTests : IDisposable
 
         [Fact]
         public void SidebarList_ShowsTheWholeName_AndTheCurrentPerson() => _tests.SidebarList_ShowsTheWholeName_AndTheCurrentPerson();
+
+        [Fact]
+        public void AuthorPages_HaveTheDateRail() => _tests.AuthorPages_HaveTheDateRail();
 
         [Fact]
         public void CtrlF_GoesToTheSearchBoxOfThePage() => _tests.CtrlF_GoesToTheSearchBoxOfThePage();

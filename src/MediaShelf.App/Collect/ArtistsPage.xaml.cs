@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
 using MediaShelf.Collecting;
 
 namespace MediaShelf.App.Collect;
@@ -47,6 +48,7 @@ internal sealed partial class ArtistsPage : UserControl
 
         Desk.Arranged += Arrange;
         Desk.Revealed += name => wanted = name; // 読み直したあと（Arrange）で見せる
+        PrepareRail();
         Shelf.Opened += Desk.Open;
         Shelf.OpenedInNewTab += Desk.OpenInNewTab;
         Shelf.RegisterRequested += Desk.Register;
@@ -109,6 +111,7 @@ internal sealed partial class ArtistsPage : UserControl
             searchDelay.Stop();
         }
         Shelf.Show(Book.Sections, toTop);
+        UpdateRail();
         UpdateChips();
         UpdateTools();
         UpdateStrip();
@@ -329,10 +332,74 @@ internal sealed partial class ArtistsPage : UserControl
         var menu = MenuAt(SizeButton);
         foreach (var size in Sizes)
             AddItem(menu, size.Name, () => SetSize(size.Key, save: true), Shelf.CardWidth == size.Width);
+        menu.Items.Add(new Separator());
+        AddItem(menu, "日付の列（最近届いた順・登録が新しい順のとき）", () => shell.DateRail = !shell.DateRail, shell.DateRail);
         menu.IsOpen = true;
     }
 
     private void OnAdd(object sender, RoutedEventArgs e) => Desk.Add();
+
+    // ───────────── 日付の列（最近届いた順・登録が新しい順） ─────────────
+
+    private List<ArtistRow> railRows = [];
+    private IReadOnlyList<RailMark> marks = [];
+
+    /// <summary>押して移った先（1 段に何日分も並ぶときも、動かすまでは押した日を青くしておく）。</summary>
+    private (string Key, double Offset)? picked;
+
+    private void PrepareRail()
+    {
+        Rail.Picked += mark =>
+        {
+            Shelf.ScrollToRow((ArtistRow)mark.Target);
+            Scroller.UpdateLayout();
+            picked = (mark.Key, Shelf.VerticalOffset);
+            Rail.Current = mark.Key;
+        };
+        Rail.PlainRequested += () => shell.DateRail = false;
+        Scroller.ScrollChanged += (_, _) => FollowRail();
+        SizeChanged += (_, _) => PlaceRail();
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ShellViewModel.DateRail))
+                UpdateRail();
+        };
+    }
+
+    private void UpdateRail()
+    {
+        var sort = Book.Filter.Sort;
+        List<ShelfSection> sections = shell.DateRail && sort is (CreatorSort.RecentlySaved or CreatorSort.Newest) ? [.. Book.Sections] : [];
+        railRows = [.. sections.SelectMany(s => s.Rows)];
+        marks = RailMark.Build(sections.SelectMany(s => s.Rows.Select(r => (PartOf(s.Shape), DayOf(r), (object)r))), DateOnly.FromDateTime(DateTime.Now));
+        picked = null;
+        Rail.Show(marks);
+        PlaceRail();
+        FollowRail();
+
+        static string PartOf(CardShape shape) => shape switch { CardShape.Slim => "作品なし", CardShape.Found => "未登録", _ => "" };
+
+        int DayOf(ArtistRow row) =>
+            (sort == CreatorSort.Newest ? (row.Data?.CreatedAt ?? row.Data?.UpdatedAt)?.LocalDateTime : row.LastArrived?.ToLocalTime()) is { } at ? RailMark.DayOf(at) : 0;
+    }
+
+    /// <summary>出している間は、スクロールバーの代わりになる。</summary>
+    private void PlaceRail()
+    {
+        var shows = marks.Count > 0 && ActualWidth >= RailScroll.MinWidth;
+        Rail.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        Scroller.VerticalScrollBarVisibility = shows ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Visible;
+        Scroller.Margin = new Thickness(0, 0, shows ? Rail.Width + 20 : -16, 0);
+    }
+
+    private void FollowRail()
+    {
+        if (marks.Count == 0 || picked is { } p && Math.Abs(p.Offset - Shelf.VerticalOffset) < 2)
+            return;
+        picked = null;
+        if (Shelf.TopRow is { } row)
+            Rail.Current = RailMark.At(marks, railRows.IndexOf(row))?.Key;
+    }
 
     // ───────────── 並べる人がいないとき ─────────────
 

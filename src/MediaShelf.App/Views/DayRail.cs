@@ -1,15 +1,16 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Automation.Peers;
+using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 
-namespace MediaShelf.App.Collect.Downloads;
+namespace MediaShelf.App.Views;
 
 /// <summary>
-/// 右端の日付の列（2026-12-16 ユーザー承認の絵）。日付と、件数の棒。押す・押したまま動かすと、その日へ移る。今見えている日は青い棒と白い字。
-/// 何も届かなかった日は出さない。長いときは、見ている日に合わせて一緒に動く。
+/// 右端の日付の列（2026-12-16 ユーザー承認の絵。始めはダウンロードの画面だけで、同じ日に日付の順の一覧すべてに出すようにした）。
+/// 日付と、件数の棒。押す・押したまま動かすと、その日へ移る。今見えている日は青い棒と白い字。何もない日は出さない。長いときは、見ている日に合わせて一緒に動く。
 /// </summary>
 internal sealed class DayRail : FrameworkElement
 {
@@ -21,12 +22,13 @@ internal sealed class DayRail : FrameworkElement
     private static readonly Brush HoverBrush = Themes.Palette.Brush("Hover");
 
     /// <summary>1 行（日か、月の見出し）。</summary>
-    private readonly record struct Row(ArrivalDay? Day, string Label, double Top, double Height);
+    private readonly record struct Row(RailMark? Mark, string Label, double Top, double Height);
 
     private readonly List<Row> _rows = [];
-    private DateOnly? _current;
+    private string? _current;
     private double _offset, _total;
     private int _hover = -1;
+    private double _scale = 5;
 
     /// <summary>まだ大きさが決まっていない・隠れている間に日が替わったので、描くときに位置を決める。</summary>
     private bool _isBehind;
@@ -36,36 +38,44 @@ internal sealed class DayRail : FrameworkElement
         Width = LongestBar + 9 + DayWidth;
         ClipToBounds = true;
         Cursor = Cursors.Hand;
+        var plain = new MenuItem { Header = "ふつうのスクロールバーにする" };
+        plain.Click += (_, _) => PlainRequested?.Invoke();
+        ContextMenu = new ContextMenu { Items = { plain } };
+        ContextMenu.SetResourceReference(StyleProperty, "DarkContextMenu");
     }
 
     /// <summary>押した日。</summary>
-    public event Action<ArrivalDay>? Picked;
+    public event Action<RailMark>? Picked;
 
-    public void Show(IReadOnlyList<ArrivalDay> days)
+    /// <summary>右クリックの「ふつうのスクロールバーにする」（戻すのは設定と、表示のメニュー）。</summary>
+    public event Action? PlainRequested;
+
+    /// <param name="scaled">件数の棒を、この一覧の件数に合わせて縮めるか（何千件の月が並んでも、違いが見える）。</param>
+    public void Show(IReadOnlyList<RailMark> marks, bool scaled = true)
     {
         _rows.Clear();
         double top = TopSpace;
-        var month = (DownloadDay.Today.Year, DownloadDay.Today.Month);
-        foreach (var day in days)
+        foreach (var mark in marks)
         {
-            // 月が替わったところに「11月」（年も替わったら年から）
-            if ((day.Date.Year, day.Date.Month) is var next && next != month)
+            foreach (var heading in mark.Headings)
             {
-                _rows.Add(new Row(null, next.Year == month.Year ? $"{next.Month}月" : $"{next.Year}年{next.Month}月", top, MonthHeight));
+                _rows.Add(new Row(null, heading, top, MonthHeight));
                 top += MonthHeight;
-                month = next;
             }
-            _rows.Add(new Row(day, day.Short, top, RowHeight));
+            _rows.Add(new Row(mark, mark.Label, top, RowHeight));
             top += RowHeight;
         }
         _total = top + TopSpace;
         _hover = -1;
+        _scale = 5;
+        if (scaled && marks.Where(m => !m.IsText).Select(m => m.Count).Order().ToList() is { Count: > 0 } counts)
+            _scale = Math.Min(5, LongestBar / Math.Sqrt(counts[counts.Count * 9 / 10])); // 飛び抜けて多い日に合わせると、ほかが全部短くなる
         Follow();
         InvalidateVisual();
     }
 
-    /// <summary>今、壁のいちばん上に見えている日。</summary>
-    public DateOnly? Current
+    /// <summary>今、いちばん上に見えている日（<see cref="RailMark.Key"/>）。</summary>
+    public string? Current
     {
         get => _current;
         set
@@ -85,7 +95,7 @@ internal sealed class DayRail : FrameworkElement
             return;
         if (_isBehind = ActualHeight <= 0)
             return; // 高さ 0 のまま決めると、いちばん新しい日が上に隠れる（隠れている間は、前の大きさのままでも 0 になる）
-        if (_rows.FindIndex(r => r.Day is not null && r.Day.Date == _current) is >= 0 and var at)
+        if (_rows.FindIndex(r => r.Mark is not null && r.Mark.Key == _current) is >= 0 and var at)
             _offset = Math.Clamp(_offset, _rows[at].Top + RowHeight - ActualHeight * 0.7, Math.Max(_rows[at].Top - ActualHeight * 0.3, _rows[at].Top + RowHeight - ActualHeight * 0.7));
         _offset = Math.Clamp(_offset, 0, Math.Max(0, _total - ActualHeight));
     }
@@ -100,7 +110,7 @@ internal sealed class DayRail : FrameworkElement
     }
 
     /// <summary>棒の長さ（件数の平方根。何百件の日があっても、ふつうの日の違いが見える）。</summary>
-    internal static double BarWidth(int count) => Math.Clamp(Math.Round(Math.Sqrt(count) * 5), 4, LongestBar);
+    internal static double BarWidth(int count, double scale = 5) => Math.Clamp(Math.Round(Math.Sqrt(count) * scale), 4, LongestBar);
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -115,23 +125,24 @@ internal sealed class DayRail : FrameworkElement
             var top = Math.Round(row.Top - _offset);
             if (top + row.Height < 0 || top > ActualHeight)
                 continue;
-            var current = row.Day is not null && row.Day.Date == _current;
-            var middle = row.Day is null ? top + 20 : top + (RowHeight - 3) / 2;
-            if (row.Day is { } day)
+            var current = row.Mark is not null && row.Mark.Key == _current;
+            var middle = row.Mark is null ? top + 20 : top + (RowHeight - 3) / 2;
+            if (row.Mark is { } mark)
             {
                 if (i == _hover)
                     dc.DrawRoundedRectangle(HoverBrush, null, new Rect(0, top, ActualWidth, RowHeight - 3), 6, 6);
-                var width = BarWidth(day.Items.Count);
-                dc.DrawRoundedRectangle(current ? Accent : Bar, null, new Rect(ActualWidth - DayWidth - 9 - width, Math.Round(middle - 3), width, 6), 3, 3);
+                var width = BarWidth(mark.Count, _scale);
+                if (!mark.IsText)
+                    dc.DrawRoundedRectangle(current ? Accent : Bar, null, new Rect(ActualWidth - DayWidth - 9 - width, Math.Round(middle - 3), width, 6), 3, 3);
             }
             var label = new FormattedText(row.Label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-                new Typeface(font, FontStyles.Normal, current || row.Day is null ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), 13,
+                new Typeface(font, FontStyles.Normal, current || row.Mark is null ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), 13,
                 current || i == _hover ? Themes.Palette.Brush("Text") : Muted, dpi);
             dc.DrawText(label, new Point(ActualWidth - label.Width - 2, middle - label.Height / 2));
         }
     }
 
-    private int RowAt(Point at) => _rows.FindIndex(r => r.Day is not null && at.Y + _offset >= r.Top && at.Y + _offset < r.Top + r.Height);
+    private int RowAt(Point at) => _rows.FindIndex(r => r.Mark is not null && at.Y + _offset >= r.Top && at.Y + _offset < r.Top + r.Height);
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -140,11 +151,10 @@ internal sealed class DayRail : FrameworkElement
         if (row == _hover)
             return;
         _hover = row;
-        ToolTip = row >= 0 && _rows[row].Day is { } day
-            ? $"{day.Date.Month}月{day.Date.Day}日 {day.Date.ToString("dddd", CultureInfo.GetCultureInfo("ja-JP"))}　{day.Items.Count:N0}件" : null;
+        ToolTip = row >= 0 ? _rows[row].Mark!.Tip : null;
         InvalidateVisual();
         if (IsMouseCaptured && row >= 0)
-            Picked?.Invoke(_rows[row].Day!);
+            Picked?.Invoke(_rows[row].Mark!);
     }
 
     protected override void OnMouseLeave(MouseEventArgs e)
@@ -174,7 +184,7 @@ internal sealed class DayRail : FrameworkElement
     internal void Pick(Point at)
     {
         if (RowAt(at) is >= 0 and var row)
-            Picked?.Invoke(_rows[row].Day!);
+            Picked?.Invoke(_rows[row].Mark!);
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)

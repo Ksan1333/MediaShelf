@@ -11,6 +11,7 @@ using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
 using MediaShelf.Collecting;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
@@ -653,11 +654,11 @@ public sealed class ArrivalPageTests : IDisposable
     {
         var days = Days([.. Enumerable.Repeat(3, 40)]); // 12 月 16 日から 11 月 7 日まで
         var rail = new DayRail();
-        rail.Show(days);
-        rail.Current = days[0].Date;
+        rail.Show(RailMark.Of(days), scaled: false);
+        rail.Current = RailMark.KeyOf(days[0].Date);
         UiThread.Layout(rail, 90, 600);
         ArrivalDay? picked = null;
-        rail.Picked += day => picked = day;
+        rail.Picked += mark => picked = (ArrivalDay)mark.Target;
         rail.Pick(new Point(50, 10));
         Assert.Same(days[0], picked);
         rail.Pick(new Point(50, 4 + 27 * 3 + 5));
@@ -666,7 +667,7 @@ public sealed class ArrivalPageTests : IDisposable
         rail.Pick(new Point(50, 4 + 27 * 16 + 10)); // 「11月」の見出し
         Assert.Null(picked);
 
-        rail.Current = days[35].Date; // 下の日を見ているときは、列も一緒に動いて、その日が見える
+        rail.Current = RailMark.KeyOf(days[35].Date); // 下の日を見ているときは、列も一緒に動いて、その日が見える
         rail.Pick(new Point(50, 300));
         Assert.InRange(days.IndexOf(picked!), 20, 39);
         Assert.True(DayRail.BarWidth(1) < DayRail.BarWidth(20) && DayRail.BarWidth(20) < DayRail.BarWidth(60));
@@ -682,12 +683,12 @@ public sealed class ArrivalPageTests : IDisposable
         var rail = new DayRail();
         UiThread.Layout(rail, 90, 600);
         rail.Visibility = Visibility.Collapsed; // まだ何も読んでいない
-        rail.Show(days);
-        rail.Current = days[0].Date;
+        rail.Show(RailMark.Of(days), scaled: false);
+        rail.Current = RailMark.KeyOf(days[0].Date);
         rail.Visibility = Visibility.Visible;
         UiThread.Layout(rail, 90, 600);
         ArrivalDay? picked = null;
-        rail.Picked += day => picked = day;
+        rail.Picked += mark => picked = (ArrivalDay)mark.Target;
         rail.Pick(new Point(50, 10));
         Assert.Same(days[0], picked);
         return Task.CompletedTask;

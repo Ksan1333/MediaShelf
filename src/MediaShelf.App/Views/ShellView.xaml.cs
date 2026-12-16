@@ -28,6 +28,7 @@ public partial class ShellView : UserControl
         VideoPlayer.FullScreenRequested += ToggleFullScreen;
         VideoPlayer.WorkMenuRequested += () => OpenViewedWorkMenu(VideoPlayer, overVideo: true); // v0.72.0
         InitHoverPreview();
+        PrepareDateRail();
         ScreenTabBox.SelectionChanged += OnScreenTabSelected;
         // 窓のボタン（タブの帯の右上）: 最大化と元に戻すの絵を窓の状態に合わせる
         Loaded += (_, _) =>
@@ -59,6 +60,8 @@ public partial class ShellView : UserControl
                 shell.PropertyChanged += OnShellChanged;
                 shell.ClickPreviewRequested += OnClickPreview;
                 shell.RevealItemRequested += OnRevealItem;
+                shell.RailChanged += QueueDateRail;
+                QueueDateRail();
                 shell.BackupSectionRequested += ScrollToBackupSection;
                 shell.SettingsSectionRequested += ShowSettingsSection;
                 shell.ShortcutRequested += RunShortcut;
@@ -528,6 +531,8 @@ public partial class ShellView : UserControl
             return;
         if (e.PropertyName is nameof(ShellViewModel.SortBy) or nameof(ShellViewModel.SortDescending))
             UpdateSortHeaders(shell);
+        if (e.PropertyName is nameof(ShellViewModel.IsGridView) or nameof(ShellViewModel.IsMasonry) or nameof(ShellViewModel.IsPostView) or nameof(ShellViewModel.IsGalleryPage))
+            QueueDateRail();
         if (e.PropertyName == nameof(ShellViewModel.IsSidebarCollapsed))
             PlaceSidebarTrees(shell); // 2026-11-27
         if (e.PropertyName == nameof(ShellViewModel.IsPaletteOpen))
