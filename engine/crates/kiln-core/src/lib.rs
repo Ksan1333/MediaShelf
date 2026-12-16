@@ -54,4 +54,3 @@ pub mod thumbnail;
 pub mod trend;
 pub mod vram;
 pub mod workflow;
-pub mod xy;

@@ -285,6 +285,12 @@ public partial class GeneratePage : UserControl, ICreatePage
         ShowBar();
     }
 
+    internal void ShowQueue()
+    {
+        _showQueue = true;
+        ShowBar();
+    }
+
     private void OnQueueList(object sender, RoutedEventArgs e)
     {
         _showQueue = !_showQueue;

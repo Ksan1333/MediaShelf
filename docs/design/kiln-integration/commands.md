@@ -22,6 +22,10 @@
 - **1 行の書き換え・一覧・ファイルを見るだけ**のものは C#。書き直しが要るのは、参考画像の近さ（`similar.rs` 279 行）・LoRA のジャンルの自動判定（`genre.rs` 225 行）・PNG の生成情報（`metadata.rs` 428 行）。行数はテスト込み。
 - **モデルを置く・移す・消す**のは C#。エンジンは ComfyUI に一覧を聞くだけにする。
 
+> **2026-12-16 の整理（段階 7 のあと）**：MediaShelf が呼ばない命令を、生成エンジンから外した（C# が kiln.db・ファイルを直接読み書きするもの、要らなくなったもの、代わりのあるもの）。試し焼き（X/Y）の計算も消した（表 `xy_runs`・`xy_cells` は残す）。テストで使う `engine_status`・`recommended_size`・`get_settings`・`list_recipes`・`list_queue` は残してある。下の表は整理の前のもの。
+>
+> 同じときに、画面へ付け忘れていたものを付けた：`train_crack_model`（設定 › 作る）・`resume_queued`（予約の一覧）・`cancel_upscale`（右下の進み具合）・`refs_like_image`（生成結果の右の欄）・`trend_summary`（プロンプト › 傾向）・`materials_fill_tags`（モデルの並べ方のメニュー）・`civitai_sync_targets` と `civitai_create_collection`（設定 › 作る）。
+
 ## 1. コマンドの表
 
 ### 生成エンジンへ移す（70 個）

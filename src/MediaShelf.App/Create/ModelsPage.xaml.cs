@@ -177,7 +177,34 @@ public partial class ModelsPage : UserControl, ICreatePage
                 _hub.SaveUi("modelsSort", id);
                 ShowRows();
             }, Sort == id);
+        if (Untagged is { Count: > 0 } loras)
+        {
+            menu.Items.Add(new Separator());
+            CreatePages.Add(menu, $"LoRAのジャンルをCivitaiで調べる（{loras.Count:N0} 個）", () => _ = FillGenresAsync(loras)).IsEnabled = _hub.HasEngine;
+        }
         menu.IsOpen = true;
+    }
+
+    /// <summary>配布元は分かっているのに、Civitai のタグをまだ取っていない LoRA（ジャンルは名前から推しただけ）。</summary>
+    private List<LocalModel> Untagged => [.. _models.Where(m => m is { Kind: "LORA", Sidecar: { ModelId: > 0, Tags: null } })];
+
+    /// <summary>Civitai のタグ（カテゴリー）を付随情報に書き足す。続けて頼みすぎないように、エンジンが 1 つずつ間をあけて聞く。</summary>
+    private async Task FillGenresAsync(List<LocalModel> loras)
+    {
+        var activity = _shell.BeginActivity("LoRAのジャンルを調べています");
+        var filled = 0;
+        try
+        {
+            foreach (var (chunk, at) in loras.Chunk(10).Select((c, i) => (c, i * 10)))
+            {
+                (activity.Percent, activity.Detail) = (at * 100.0 / loras.Count, $"{at:N0} / {loras.Count:N0} 個");
+                filled += (await _hub.CallAsync<Dictionary<string, string>>("materials_fill_tags", new { paths = chunk.Select(m => m.Path) })).Count;
+            }
+            _shell.StatusText = $"{filled:N0} 個のLoRAのタグを書き足しました" + (filled < loras.Count ? $"（{loras.Count - filled:N0} 個は調べられませんでした）" : "");
+        }
+        catch (EngineException e) { _shell.StatusText = e.Message; }
+        finally { _shell.EndActivity(activity); }
+        _hub.RaiseModels();
     }
 
     // ---- ON・OFF ----

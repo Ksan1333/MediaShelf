@@ -265,12 +265,6 @@ async fn image_result(
     }
 }
 
-/// 保存した作例の生成情報から、取り込みの結果を作る（焼成の画面に反映するとき）。
-pub async fn from_saved(app: &AppHandle, url: String, image: ImageGen) -> ImportResult {
-    let locals = locals(app).await;
-    image_result(&client(app), &locals, url, image).await
-}
-
 async fn resolve(
     client: &CivitaiClient,
     locals: &Locals,

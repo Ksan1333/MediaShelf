@@ -3,7 +3,6 @@
 use std::{path::Path, sync::atomic::Ordering};
 
 use kiln_core::{
-    clips::{self, Clip, ClipFilter},
     llm::MotionIdea,
     rokuro::{self, Crop, Size, Tier},
 };
@@ -46,12 +45,6 @@ pub fn rokuro_enqueue(
         .map_err(|e| e.to_string())?;
     let _ = app.emit("queue-update", ());
     Ok(id)
-}
-
-/// 今挽いている仕事の id（なければ None）。
-#[command]
-pub fn rokuro_current() -> Option<i64> {
-    run::current_job()
 }
 
 /// 画像を見て、動きの案を 3 つ出す（Vision LLM。焼成・ろくろの間は断る）。
@@ -155,104 +148,6 @@ pub async fn rokuro_install_gguf(app: AppHandle) -> Result<String, String> {
 }
 
 // ---- 窯出しの動画 ----
-
-#[command]
-pub fn list_clips(state: State<'_, AppState>, filter: ClipFilter) -> Result<Vec<Clip>, String> {
-    state.store.lock().unwrap().clips(&filter).map_err(|e| e.to_string())
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ClipCounts {
-    pub shaped: u32,
-    pub slumped: u32,
-    pub adopted: u32,
-    pub failed: u32,
-}
-
-#[command]
-pub fn clip_counts(state: State<'_, AppState>) -> Result<ClipCounts, String> {
-    let (shaped, slumped, adopted, failed) = state.store.lock().unwrap().clip_counts().map_err(|e| e.to_string())?;
-    Ok(ClipCounts { shaped, slumped, adopted, failed })
-}
-
-/// 画像ごとの動画の本数（あるものだけ）。
-#[command]
-pub fn clip_counts_by_image(state: State<'_, AppState>, ids: Vec<i64>) -> Result<Vec<(i64, u32)>, String> {
-    state.store.lock().unwrap().clip_counts_by_image(&ids).map_err(|e| e.to_string())
-}
-
-/// 挽き上がり ⇔ へたり（shaped・slumped）。
-#[command]
-pub fn set_clip_verdict(state: State<'_, AppState>, id: i64, verdict: String) -> Result<(), String> {
-    if verdict != clips::SHAPED && verdict != clips::SLUMPED {
-        return Err("判定は shaped か slumped です".into());
-    }
-    state.store.lock().unwrap().set_clip_verdict(id, &verdict).map_err(|e| e.to_string())
-}
-
-#[command]
-pub fn set_clip_adopted(state: State<'_, AppState>, id: i64, adopted: bool) -> Result<(), String> {
-    state.store.lock().unwrap().set_clip_adopted(id, adopted).map_err(|e| e.to_string())
-}
-
-#[command]
-pub fn set_clip_rating(state: State<'_, AppState>, id: i64, rating: u8) -> Result<(), String> {
-    state.store.lock().unwrap().set_clip_rating(id, rating).map_err(|e| e.to_string())
-}
-
-fn clip_files(c: &Clip) -> Vec<std::path::PathBuf> {
-    // つないだ動画のサムネイルは前の動画のもの（そちらで消す）
-    let mut v = vec![c.path.clone()];
-    if c.source_kind != "join" {
-        v.extend(c.thumb_path.clone());
-    }
-    v.extend(c.last_frame_path.clone().filter(|_| c.source_kind != "join"));
-    v.into_iter()
-        .filter(|p| !p.is_empty())
-        .map(std::path::PathBuf::from)
-        .filter(|p| p.is_file())
-        .collect()
-}
-
-/// 動画をごみ箱へ移す（記録は判定の見直しのために残す）。
-#[command]
-pub fn delete_clips(state: State<'_, AppState>, ids: Vec<i64>) -> Result<usize, String> {
-    let list: Vec<Clip> = {
-        let store = state.store.lock().unwrap();
-        ids.iter().filter_map(|id| store.clip(*id).ok().flatten()).collect()
-    };
-    let files: Vec<std::path::PathBuf> = list.iter().flat_map(clip_files).collect();
-    if !files.is_empty() {
-        trash::delete_all(&files).map_err(|e| format!("ごみ箱へ移せませんでした: {e}"))?;
-    }
-    let ids: Vec<i64> = list.iter().map(|c| c.id).collect();
-    state.store.lock().unwrap().mark_clips_deleted(&ids).map_err(|e| e.to_string())
-}
-
-/// へたりの動画（★も採用もないもの）をまとめてごみ箱へ。`apply` が false なら数えるだけ。
-#[command]
-pub fn clean_slumped_clips(state: State<'_, AppState>, apply: bool) -> Result<(usize, u64), String> {
-    let rows = state.store.lock().unwrap().slumped_clip_files().map_err(|e| e.to_string())?;
-    let mut bytes = 0u64;
-    let mut files = Vec::new();
-    for (_, path, thumb, last) in &rows {
-        for p in [Some(path.clone()), thumb.clone(), last.clone()].into_iter().flatten() {
-            if let Ok(m) = std::fs::metadata(&p) {
-                bytes += m.len();
-                files.push(std::path::PathBuf::from(p));
-            }
-        }
-    }
-    if apply {
-        if !files.is_empty() {
-            trash::delete_all(&files).map_err(|e| format!("ごみ箱へ移せませんでした: {e}"))?;
-        }
-        let ids: Vec<i64> = rows.iter().map(|r| r.0).collect();
-        state.store.lock().unwrap().mark_clips_deleted(&ids).map_err(|e| e.to_string())?;
-    }
-    Ok((rows.len(), bytes))
-}
 
 /// 続きを挽く（`now` なら窯が空いていればすぐ、ほかは予約に入れる）。返すのは（すぐ挽いたか、仕事またはキューの id）。
 #[command]

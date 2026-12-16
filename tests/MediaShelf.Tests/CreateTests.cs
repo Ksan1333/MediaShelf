@@ -292,6 +292,34 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    /// <summary>アップスケールの順番待ちは右下のバーに出し、終わると消える。</summary>
+    [Fact]
+    public void Upscale_ShowsABarUntilDone() => Run((shell, hub) =>
+    {
+        void Say(long? current, long[] pending, int done, string? waiting = null) =>
+            hub.OnEngineEvent("upscale-queue", JsonSerializer.SerializeToElement(new { current, currentPath = (string?)null, pending, done, failed = 0, dropped = 0, total = 4, waiting, error = (string?)null }, EngineProtocol.Json));
+        Say(11, [12, 13], 1);
+        var bar = Assert.Single(shell.Activities);
+        Assert.Equal(25, bar.Percent);
+        Assert.True(bar.CanCancel);
+        Say(null, [13], 3, "heat");
+        Assert.Equal("GPUが冷めるのを待っています", bar.Detail);
+        Say(null, [], 4);
+        Assert.Empty(shell.Activities);
+    });
+
+    /// <summary>途中で止まった予約には「続きを生成する」が出る。</summary>
+    [Fact]
+    public void Queue_OffersToResumeInterruptedRuns() => Run((shell, hub) =>
+    {
+        var panel = new QueuePanel(new GeneratePage(shell, hub), shell, hub);
+        Assert.Single(Descendants(panel).OfType<System.Windows.Controls.Button>(), b => b.Content is "続きを生成する");
+        panel.Close();
+
+        static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject root) =>
+            System.Windows.LogicalTreeHelper.GetChildren(root).OfType<System.Windows.DependencyObject>().SelectMany(c => Descendants(c).Prepend(c));
+    });
+
     /// <summary>★を付けると記録に書かれ、除外にすると「すべて」から消える。</summary>
     [Fact]
     public void Results_StarsAndRejectingAreSaved() => Run((shell, hub) =>

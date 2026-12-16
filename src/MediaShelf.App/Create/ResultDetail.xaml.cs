@@ -182,6 +182,8 @@ public partial class ResultDetail : UserControl
             Button(Others, "書き出す", "設定の「作る」で決めた形式と大きさで書き出します", () => _ = ExportAsync(), engine);
             if (One is { Image: { } image })
                 Button(Others, "画像を見てもらう", "画像を見るLLMに、注文どおりか・おかしい所はないかを見てもらいます", () => _ = ReviewAsync(image.Id), engine && _hub.Setting("vision_model", "").Length > 0);
+            if (One is { Image: { } same })
+                Button(Others, "同じ設定の参考画像", "モデル・LoRA・プロンプトが近い参考画像を、近い順に開きます", () => _ = OpenSameRefsAsync(same.Id), engine);
             var adopted = images.All(i => i.Image!.Adopted);
             Button(Others, adopted ? "除外する" : "採用に戻す", adopted ? "採用から外します（日数がたつと片付けの対象になります）" : "採用にします", () => _page.SetAdopted(images, !adopted));
         }
@@ -295,6 +297,18 @@ public partial class ResultDetail : UserControl
         var ids = Images.ConvertAll(i => i.Image!.Id);
         await _hub.CallAsync("enqueue_upscale", new { ids });
         return $"{ids.Count:N0} 枚をアップスケールの順番に入れました";
+    });
+
+    private sealed record SameRef(string FilePath);
+
+    /// <summary>同じモデル・LoRA・プロンプトに近い参考画像を、近い順にビューアで開く。</summary>
+    internal Task OpenSameRefsAsync(long id) => AskAsync("同じ設定の参考画像を探しています…", async () =>
+    {
+        var found = (await _hub.CallAsync<SameRef[]>("refs_like_image", new { imageId = id })).Select(r => r.FilePath).Where(File.Exists).ToList();
+        if (found.Count == 0)
+            return "同じ設定の参考画像はありません";
+        await _shell.OpenArrivalsAsync(found[0], found, "同じ設定の参考画像", showInfo: true);
+        return $"同じ設定の参考画像を {found.Count:N0} 枚見つけました（近い順）";
     });
 
     private Task ExportAsync() => AskAsync("書き出しています…", async () =>

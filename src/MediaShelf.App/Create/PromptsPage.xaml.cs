@@ -563,7 +563,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         }
         Note("集計しています…");
         TrendsResult trends;
-        try { trends = await _hub.CallAsync<TrendsResult>("trends", new { threshold = 4, model = (string?)null, tzOffset = (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.Now).TotalMinutes }); }
+        try { trends = await _hub.CallAsync<TrendsResult>("trends", TrendArgs); }
         catch (EngineException e)
         {
             Trend.Children.Clear();
@@ -574,6 +574,49 @@ public partial class PromptsPage : UserControl, ICreatePage
             return;
         ShowTrends(trends);
     }
+
+    private sealed record TrendSummary(string[] Points, string[] Next);
+
+    /// <summary>傾向の要点と次に試すことを、ローカルLLMに書いてもらう欄。</summary>
+    private FrameworkElement SummaryCard()
+    {
+        var body = new StackPanel();
+        var go = new Button { Style = (Style)FindResource("SmallButton"), Content = "LLMにまとめてもらう", HorizontalAlignment = HorizontalAlignment.Left, Margin = default, IsEnabled = _hub.HasLlm };
+        go.ToolTip = _hub.HasLlm ? "傾向の要点と、次に試すとよいことを書いてもらいます" : "設定の「作る」でローカルLLMを選ぶと使えます";
+        ToolTipService.SetShowOnDisabled(go, true);
+        body.Children.Add(go);
+        go.Click += async (_, _) =>
+        {
+            (go.IsEnabled, go.Content) = (false, "まとめています…");
+            while (body.Children.Count > 1)
+                body.Children.RemoveAt(1);
+            try
+            {
+                var summary = await _hub.CallAsync<TrendSummary>("trend_summary", TrendArgs);
+                Lines("分かったこと", summary.Points);
+                Lines("次に試すこと", summary.Next);
+            }
+            catch (EngineException e) { Lines("まとめられませんでした", [e.Message]); }
+            (go.IsEnabled, go.Content) = (true, "もう一度まとめてもらう");
+        };
+        return new Border { Style = (Style)FindResource("Card"), Margin = new Thickness(0, 0, 0, 12), Child = body };
+
+        void Lines(string title, string[] lines)
+        {
+            if (lines.Length == 0)
+                return;
+            body.Children.Add(new TextBlock { Style = (Style)FindResource("Section"), FontSize = 14, Text = title, Margin = new Thickness(0, 12, 0, 4) });
+            foreach (var line in lines)
+                body.Children.Add(new TextBlock { Text = "・" + line, FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+        }
+    }
+
+    /// <summary>見本の画面: 架空の傾向（本物は生成エンジンが数える）。</summary>
+    internal void PoseTrends() => ShowTrends(new(240, 168, 60, 22, [new("架空の絵柄モデル.safetensors", 150, 112, 16, 3.9), new("架空の写実モデル.safetensors", 90, 56, 6, 3.4)],
+        [new("架空の水彩.safetensors", 80, 64, 11, 4.1)], [new("euler_ancestral", 200, 144, 20, 3.8)], [new("832x1216", 190, 140, 18, 3.8)], [new("28", 220, 158, 21, 3.8)], [new("5.5", 180, 133, 17, 3.8)],
+        [new("sunset", 9, 24, 2.1), new("window", 6, 20, 1.6)]));
+
+    private static object TrendArgs => new { threshold = 4, model = (string?)null, tzOffset = (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.Now).TotalMinutes };
 
     private void ShowTrends(TrendsResult t)
     {
@@ -588,6 +631,7 @@ public partial class PromptsPage : UserControl, ICreatePage
             Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 0, 0, 12),
             Text = $"生成した {t.Total:N0} 枚のうち、採用 {t.Kept:N0} 枚（{Share(t.Kept, t.Total)}）。★を付けた {t.Rated:N0} 枚のうち、★4以上は {t.High:N0} 枚です。棒は採用になった割合です。",
         });
+        Trend.Children.Add(SummaryCard());
         var grid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 0, -12, 0) };
         Trend.Children.Add(grid);
         void Card(string title, IEnumerable<(string Name, double Share, string Text)> rows)

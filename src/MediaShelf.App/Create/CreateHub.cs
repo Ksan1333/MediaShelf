@@ -86,6 +86,10 @@ public sealed partial class CreateHub : ObservableObject
 
     public RunProgress Run { get; } = new();
 
+    /// <summary>アップスケールの順番待ちのようす（まだなければ null）。</summary>
+    [ObservableProperty]
+    public partial UpscaleStatus? Upscale { get; set; }
+
     /// <summary>進んでいる・終わったばかりのダウンロード（モデル・参考画像）。</summary>
     public ObservableCollection<CreateDownload> Downloads { get; } = [];
 
@@ -475,6 +479,9 @@ public sealed partial class CreateHub : ObservableObject
                 break;
             case "queue-update":
                 RefreshQueue();
+                break;
+            case "upscale-queue" when As<UpscaleStatus>() is { } upscale:
+                Upscale = upscale;
                 break;
             case "upscale-done":
                 ResultsChanged?.Invoke();

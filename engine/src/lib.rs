@@ -42,21 +42,20 @@ use std::{
 
 use kiln_core::{
     check::{self, PreflightInput, Warning as CheckWarning},
-    comfy::{ComfyClient, SystemStats},
+    comfy::ComfyClient,
     crack::{CrackModel, TrainSummary},
     export::ExportOptions,
     llm::{self, Draft, LlmConfig},
     metadata::{self, Summary},
-    models::{LocalModel, Sidecar},
+    models::Sidecar,
     prompt::{self, BaseModel, Composed, Orientation},
     settings::Settings,
-    store::{Counts, ImageRecord, Recipe, RecipeInput, Store, Wildcard},
-    template,
+    store::{ImageRecord, Recipe, Store},
     trend::{self, Trends},
 };
 use crate::host::{AppHandle, State, command};
 
-use gpu::{GpuMonitor, GpuReading};
+use gpu::GpuMonitor;
 use runner::RunRequest;
 
 impl AppState {
@@ -86,24 +85,6 @@ pub struct AppState {
     pub queue_wake: tokio::sync::Notify,
     /// 起動したときのお知らせ（設定を直したなど）。つないだ直後に一度だけ渡す
     pub notices: Mutex<Vec<String>>,
-}
-
-/// ComfyUI に接続できるか確認し、GPU の情報を返す。
-#[command]
-async fn comfy_status(base_url: String) -> Result<SystemStats, String> {
-    ComfyClient::new(base_url, "kiln")
-        .system_stats()
-        .await
-        .map_err(|e| e.to_string())
-}
-
-/// ComfyUI に置かれているチェックポイントの一覧。
-#[command]
-async fn list_checkpoints(base_url: String) -> Result<Vec<String>, String> {
-    ComfyClient::new(base_url, "kiln")
-        .list_checkpoints()
-        .await
-        .map_err(|e| e.to_string())
 }
 
 /// 本文に品質タグとネガティブプロンプトを補う。
@@ -153,53 +134,6 @@ async fn cancel_run(state: State<'_, AppState>, base_url: String) -> Result<(), 
     Ok(())
 }
 
-#[command]
-fn is_running(state: State<'_, AppState>) -> bool {
-    state.running.load(Ordering::SeqCst)
-}
-
-/// 分析の LoRA の、★ごとの画像（2026-11-20）。model があればそのモデルのものだけ（分析の絞り込み）、star があればその★だけ（もっと見る）
-#[command]
-fn lora_shots(
-    state: State<'_, AppState>,
-    lora: String,
-    model: Option<String>,
-    star: Option<i64>,
-    offset: u32,
-    limit: u32,
-) -> Result<kiln_core::store::LoraShots, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .lora_shots(&lora, model.as_deref(), star, offset, limit.min(500))
-        .map_err(|e| e.to_string())
-}
-
-#[command]
-fn image_counts(state: State<'_, AppState>) -> Result<Counts, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .counts()
-        .map_err(|e| e.to_string())
-}
-
-/// 判定を手動で直す（誤判定の訂正）。
-#[command]
-fn set_image_verdict(state: State<'_, AppState>, id: i64, verdict: String) -> Result<bool, String> {
-    if !["fired", "cracked", "bisque"].contains(&verdict.as_str()) {
-        return Err("判定の値が正しくありません".into());
-    }
-    state
-        .store
-        .lock()
-        .unwrap()
-        .set_verdict(id, &verdict)
-        .map_err(|e| e.to_string())
-}
-
 /// 画像に埋め込まれた生成設定（再生成に使う）。ステップ数・CFG・サンプラーは DB にないため画像から読む。
 #[command]
 fn image_summary(state: State<'_, AppState>, id: i64) -> Result<Summary, String> {
@@ -226,41 +160,6 @@ fn image_summary(state: State<'_, AppState>, id: i64) -> Result<Summary, String>
     Ok(s)
 }
 
-/// ComfyUI に入っている WD14 Tagger のモデル一覧（ノードがなければ空）。
-#[command]
-async fn tagger_models(base_url: String) -> Result<Vec<String>, String> {
-    ComfyClient::new(base_url, "kiln")
-        .tagger_models()
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[command]
-fn set_image_rating(state: State<'_, AppState>, id: i64, rating: u8) -> Result<bool, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .set_rating(id, rating)
-        .map_err(|e| e.to_string())
-}
-
-/// 画像に自分で付ける印（★の理由）。空にすると消す
-#[command]
-fn set_image_marks(state: State<'_, AppState>, id: i64, marks: Vec<String>) -> Result<bool, String> {
-    state.store.lock().unwrap().set_marks(id, &marks).map_err(|e| e.to_string())
-}
-
-/// GPU の現在値。NVIDIA 以外や取得できない環境では null。
-/// 同期のコマンドは画面のスレッドで動くので、塞がないよう裏のスレッドで読む
-#[command]
-async fn gpu_status(app: AppHandle) -> Option<GpuReading> {
-    crate::host::async_runtime::spawn_blocking(move || app.state::<AppState>().gpu.lock().unwrap().read())
-        .await
-        .ok()
-        .flatten()
-}
-
 // ---- 設定 ----
 
 #[command]
@@ -273,98 +172,6 @@ fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
         .map_err(|e| e.to_string())
 }
 
-#[command]
-fn save_settings(state: State<'_, AppState>, mut settings: Settings) -> Result<(), String> {
-    settings.validate()?;
-    let store = state.store.lock().unwrap();
-    // 作業フォルダは画像を移す処理（set_work_dir）でだけ変える。画面の古い値で上書きしない
-    // LoRA のセットで入れる語も、焼成の画面（set_lora_words）でだけ変える。LoRA のグループも夜なべの欄（set_lora_groups）でだけ。
-    // LoRA のジャンルも焼成の画面（set_lora_genre）でだけ
-    let saved = store.settings().map_err(|e| e.to_string())?;
-    settings.work_dir = saved.work_dir;
-    settings.lora_words = saved.lora_words;
-    settings.lora_groups = saved.lora_groups;
-    settings.lora_genres = saved.lora_genres;
-    store.save_settings(&settings).map_err(|e| e.to_string())
-}
-
-/// LoRA の名前をキーにする形（小文字・/ 区切り）
-fn lora_key(name: &str) -> String {
-    name.trim().replace('\\', "/").to_lowercase()
-}
-
-/// LoRA ごとの「セットで入れる語」
-#[command]
-fn get_lora_words(state: State<'_, AppState>) -> Result<std::collections::BTreeMap<String, String>, String> {
-    Ok(state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.lora_words)
-}
-
-/// LoRA の「セットで入れる語」を決める（空なら消す）。決めたあとの一覧を返す
-#[command]
-fn set_lora_words(state: State<'_, AppState>, name: String, words: String) -> Result<std::collections::BTreeMap<String, String>, String> {
-    let key = lora_key(&name);
-    if key.is_empty() {
-        return Err("LoRA の名前がありません".into());
-    }
-    let tags: Vec<String> = words.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
-    let store = state.store.lock().unwrap();
-    let mut s = store.settings().map_err(|e| e.to_string())?;
-    if tags.is_empty() {
-        s.lora_words.remove(&key);
-    } else {
-        s.lora_words.insert(key, tags.join(", "));
-    }
-    store.save_settings(&s).map_err(|e| e.to_string())?;
-    Ok(s.lora_words)
-}
-
-/// LoRA のジャンルを手で決めたもの（LoRA の名前を小文字・/ 区切りにしたもの → ジャンル）。自動で決めたものは local_models の genre
-#[command]
-fn get_lora_genres(state: State<'_, AppState>) -> Result<std::collections::BTreeMap<String, String>, String> {
-    Ok(state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.lora_genres)
-}
-
-/// LoRA のジャンルを手で決める（空なら手で決めたものを消し、自動に戻す）。決めたあとの一覧を返す
-#[command]
-fn set_lora_genre(state: State<'_, AppState>, name: String, genre: String) -> Result<std::collections::BTreeMap<String, String>, String> {
-    let key = lora_key(&name);
-    if key.is_empty() {
-        return Err("LoRA の名前がありません".into());
-    }
-    let genre: String = genre.split_whitespace().collect::<Vec<_>>().join(" ");
-    if genre.chars().count() > 40 {
-        return Err("ジャンルの名前は 40 文字までにしてください".into());
-    }
-    let store = state.store.lock().unwrap();
-    let mut s = store.settings().map_err(|e| e.to_string())?;
-    if genre.is_empty() {
-        s.lora_genres.remove(&key);
-    } else {
-        s.lora_genres.insert(key, genre);
-    }
-    store.save_settings(&s).map_err(|e| e.to_string())?;
-    Ok(s.lora_genres)
-}
-
-/// 保存した LoRA のグループ（「絵柄」「キャラ」「ポーズ」など。夜なべの LoRA の組に読み込む）
-#[command]
-fn get_lora_groups(state: State<'_, AppState>) -> Result<Vec<kiln_core::settings::SavedLoraGroup>, String> {
-    Ok(state.store.lock().unwrap().settings().map_err(|e| e.to_string())?.lora_groups)
-}
-
-/// 保存した LoRA のグループを置き換える（整えてから保存する。clean_lora_groups）。置き換えたあとの一覧を返す。
-/// 1 つの LoRA は 1 つの組にだけ（ほかの組に入っているものを足す保存は断る。check_lora_groups。2026-11-20）
-#[command]
-fn set_lora_groups(state: State<'_, AppState>, groups: Vec<kiln_core::settings::SavedLoraGroup>) -> Result<Vec<kiln_core::settings::SavedLoraGroup>, String> {
-    let store = state.store.lock().unwrap();
-    let mut s = store.settings().map_err(|e| e.to_string())?;
-    let next = kiln_core::settings::clean_lora_groups(groups);
-    kiln_core::settings::check_lora_groups(&s.lora_groups, &next)?;
-    s.lora_groups = next;
-    store.save_settings(&s).map_err(|e| e.to_string())?;
-    Ok(s.lora_groups)
-}
-
 // ---- レシピ（保存したプロンプト。2026-11-19 に一度消し、同じ日に戻した） ----
 
 #[command]
@@ -374,121 +181,6 @@ fn list_recipes(state: State<'_, AppState>, query: String) -> Result<Vec<Recipe>
         .lock()
         .unwrap()
         .list_recipes(&query)
-        .map_err(|e| e.to_string())
-}
-
-#[command]
-fn save_recipe(
-    state: State<'_, AppState>,
-    id: Option<i64>,
-    recipe: RecipeInput,
-) -> Result<i64, String> {
-    if recipe.name.trim().is_empty() || recipe.body.trim().is_empty() {
-        return Err("名前と本文を入れてください".into());
-    }
-    state
-        .store
-        .lock()
-        .unwrap()
-        .save_recipe(id, &recipe, runner::now_secs())
-        .map_err(|e| e.to_string())
-}
-
-#[command]
-fn delete_recipe(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .delete_recipe(id)
-        .map_err(|e| e.to_string())
-}
-
-#[command]
-fn use_recipe(state: State<'_, AppState>, id: i64) -> Result<(), String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .mark_recipe_used(id, runner::now_secs())
-        .map_err(|e| e.to_string())
-}
-
-// ---- テンプレート変数・ワイルドカード ----
-
-#[derive(serde::Serialize)]
-struct Placeholders {
-    variables: Vec<String>,
-    wildcards: Vec<String>,
-    /// 候補が登録されていないワイルドカード
-    missing: Vec<String>,
-}
-
-#[command]
-fn find_placeholders(state: State<'_, AppState>, text: String) -> Result<Placeholders, String> {
-    let known: Vec<String> = state
-        .store
-        .lock()
-        .unwrap()
-        .wildcards()
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|w| w.name)
-        .collect();
-    let wildcards = template::wildcards(&text);
-    let missing = wildcards
-        .iter()
-        .filter(|w| !known.contains(w))
-        .cloned()
-        .collect();
-    Ok(Placeholders {
-        variables: template::variables(&text),
-        wildcards,
-        missing,
-    })
-}
-
-#[command]
-fn list_wildcards(state: State<'_, AppState>) -> Result<Vec<Wildcard>, String> {
-    let store = state.store.lock().unwrap();
-    let list = store.wildcards().map_err(|e| e.to_string())?;
-    // 見本の「組」で並べ替えた順に（2026-11-19）
-    let order = store.settings().map(|s| s.wildcard_order).unwrap_or_default();
-    Ok(kiln_core::settings::order_wildcards(list, &order, |w| w.name.as_str()))
-}
-
-/// 言葉の組の並びを保存する（見本の「組」で並べ替えたとき）。並べたあとの一覧を返す
-#[command]
-fn set_wildcard_order(state: State<'_, AppState>, names: Vec<String>) -> Result<Vec<Wildcard>, String> {
-    let store = state.store.lock().unwrap();
-    let mut s = store.settings().map_err(|e| e.to_string())?;
-    let mut clean: Vec<String> = Vec::new();
-    for n in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
-        if !clean.iter().any(|c| c.eq_ignore_ascii_case(n)) {
-            clean.push(n.to_string());
-        }
-    }
-    s.wildcard_order = clean;
-    store.save_settings(&s).map_err(|e| e.to_string())?;
-    let list = store.wildcards().map_err(|e| e.to_string())?;
-    Ok(kiln_core::settings::order_wildcards(list, &s.wildcard_order, |w| w.name.as_str()))
-}
-
-#[command]
-fn save_wildcard(
-    state: State<'_, AppState>,
-    name: String,
-    items: Vec<String>,
-) -> Result<(), String> {
-    let name = name.trim().trim_matches('_').to_string();
-    if name.is_empty() || name.contains([' ', ',']) {
-        return Err("ワイルドカード名には空白やカンマを使えません".into());
-    }
-    state
-        .store
-        .lock()
-        .unwrap()
-        .save_wildcard(&name, &items)
         .map_err(|e| e.to_string())
 }
 
@@ -579,8 +271,6 @@ fn civitai_has_token() -> bool {
     materials::token().is_some()
 }
 
-// ---- サイトの画面（Kiln のウィンドウの中で開いたサイト） ----
-
 // ---- 作例（サイトの画面で保存した画像） ----
 
 #[command]
@@ -593,15 +283,6 @@ fn refs_cancel(app: AppHandle, key: String) {
     refs::cancel(&app, &key);
 }
 
-/// img2img のもとの画像の大きさ（焼く大きさを縦横比に合わせるため）。
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct InitImageInfo {
-    path: String,
-    width: u32,
-    height: u32,
-}
-
 /// 焼成の画面の「別に読み込むもの」: 選んだモデルにテキストエンコーダー・VAE が入っていなければ（拡散モデルだけの Anima など）、
 /// ComfyUI に置かれているものの一覧と、勧めるもの、Hugging Face から入れられるもの。
 #[command]
@@ -609,105 +290,10 @@ async fn model_parts(app: AppHandle, base_url: String, checkpoint: String) -> Re
     model_parts::info(&app, &base_url, &checkpoint).await
 }
 
-/// img2img のもとの画像を確かめて大きさを返し、画面で見られるように表示を許可する（選んだファイルだけ）。
-#[command]
-async fn init_image_info(path: String) -> Result<InitImageInfo, String> {
-    off_main(move || {
-        let p = std::path::PathBuf::from(path.trim());
-        if runner::init_image_ext(&p).is_none() {
-            return Err("img2img のもとの画像は PNG・JPEG・WebP のファイルにしてください".into());
-        }
-        if !p.is_file() {
-            return Err(format!("ファイルが見つかりません: {}", p.display()));
-        }
-        let (width, height) = kiln_core::export::image_size(&p).ok_or("画像として読めません（PNG・JPEG・WebP のファイルにしてください）")?;
-        Ok(InitImageInfo { path: p.display().to_string(), width, height })
-    })
-    .await
-}
-
-/// 窯出しに並べるもの（焼いた画像と作例）。タブ・タグ・日で絞る。
-#[command]
-async fn out_items(app: AppHandle, query: kiln_core::store::OutQuery, limit: u32) -> Result<Vec<refs::OutView>, String> {
-    off_main(move || refs::out_items(&app, &query, limit)).await
-}
-
-/// 窯出しの絞り込みの候補（作例も入れて数える）。
-#[command]
-async fn out_facets(app: AppHandle, query: kiln_core::store::OutQuery) -> Result<kiln_core::store::ImageFacets, String> {
-    off_main(move || {
-        app.state::<AppState>()
-            .store
-            .lock()
-            .unwrap()
-            .out_facets(&query, 40)
-            .map_err(|e| e.to_string())
-    })
-    .await
-}
-
-/// 保存した作例の数（窯出しのタブに出す）。
-#[command]
-fn refs_count(state: State<'_, AppState>) -> Result<u32, String> {
-    state.store.lock().unwrap().ref_total().map_err(|e| e.to_string())
-}
-
 /// 焼いた画像と同じ設定の作例（近い順。手持ちのモデルの付随情報を読むので、画面のスレッドの外で）。
 #[command]
 async fn refs_like_image(app: AppHandle, image_id: i64) -> Result<Vec<refs::SameRef>, String> {
     off_main(move || refs::like_image(&app, image_id, 24)).await
-}
-
-#[command]
-fn refs_list(app: AppHandle, query: kiln_core::store::RefQuery) -> Result<Vec<refs::RefView>, String> {
-    refs::list(&app, &query)
-}
-
-#[command]
-fn refs_saved_ids(app: AppHandle, ids: Vec<String>) -> Result<Vec<String>, String> {
-    refs::saved_ids(&app, &ids)
-}
-
-/// 作例を消す（画像のファイルも消すので、画面のスレッドの外で）。
-#[command]
-async fn refs_delete(app: AppHandle, id: i64) -> Result<(), String> {
-    off_main(move || refs::delete(&app, id)).await
-}
-
-#[command]
-async fn refs_resolve(app: AppHandle, id: i64) -> Result<civitai_import::ImportResult, String> {
-    refs::resolve(&app, id).await
-}
-
-#[command]
-fn refs_open_folder(app: AppHandle) -> Result<(), String> {
-    refs::open_folder(&app)
-}
-
-/// 選んだ作例をまとめて消す（画像のファイルも消すので、画面のスレッドの外で）。
-#[command]
-async fn refs_delete_many(app: AppHandle, ids: Vec<i64>) -> Result<usize, String> {
-    off_main(move || refs::delete_many(&app, &ids)).await
-}
-
-#[command]
-fn refs_set_favorite(app: AppHandle, ids: Vec<i64>, favorite: bool) -> Result<usize, String> {
-    refs::set_favorite(&app, &ids, favorite)
-}
-
-#[command]
-fn refs_details(app: AppHandle, id: i64) -> Result<refs::RefDetails, String> {
-    refs::details(&app, id)
-}
-
-#[command]
-fn refs_authors(app: AppHandle) -> Result<Vec<refs::AuthorView>, String> {
-    refs::authors(&app)
-}
-
-#[command]
-async fn refs_fetch_info(app: AppHandle, id: i64) -> Result<refs::RefDetails, String> {
-    refs::fetch_info(&app, id).await
 }
 
 // ---- 素材（Hugging Face） ----
@@ -740,89 +326,15 @@ fn hf_has_token() -> bool {
     materials::token_of(materials::HF_TOKEN).is_some()
 }
 
-/// ComfyUI がモデルの一覧を読み直すようにする（一覧を読む前に呼ぶ）。
-#[command]
-async fn refresh_model_dirs(app: AppHandle) -> Result<(), String> {
-    off_main(move || {
-        materials::refresh_model_dirs(&app);
-        Ok(())
-    })
-    .await
-}
-
-#[command]
-async fn local_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
-    off_main(move || materials::local_models(&app)).await
-}
-
-/// 作例の画像（素材の画面で参考に並べる 4 枚）がまだないモデルの付随情報に、Civitai から取って書き足す。
-/// 書き足したもの（ファイル → 作例の画像）を返す（前の版でダウンロード・照合したモデルは 1 枚しか覚えていない）。
-#[command]
-async fn materials_fill_previews(app: AppHandle, paths: Vec<String>) -> Result<std::collections::HashMap<String, Vec<String>>, String> {
-    materials::fill_previews(&app, paths).await
-}
-
 /// LoRA の付随情報に Civitai のタグ（カテゴリー）を書き足し、決まったジャンルを返す（ファイル → ジャンル。分からなければ空）
 #[command]
 async fn materials_fill_tags(app: AppHandle, paths: Vec<String>) -> Result<std::collections::HashMap<String, String>, String> {
     materials::fill_tags(&app, paths).await
 }
 
-/// 退避先（HDD など）にあるモデル（OFF のもの）。
-#[command]
-async fn archived_models(app: AppHandle) -> Result<Vec<LocalModel>, String> {
-    off_main(move || archive::archived_models(&app)).await
-}
-
-/// モデルの ON（ComfyUI の models へ）・OFF（退避先へ）を切り替える。裏で動かし、model-move で知らせる。
-#[command]
-async fn model_set_active(app: AppHandle, path: String, active: bool) -> Result<(), String> {
-    off_main(move || archive::set_active(app, path, active)).await
-}
-
-/// 退避先にしてよい場所かを確かめる（なければ作る）。素材の画面で退避先を決めるとき。
-#[command]
-async fn model_archive_check(app: AppHandle, path: String) -> Result<String, String> {
-    off_main(move || archive::check_dir(&app, &path).map(|p| p.display().to_string())).await
-}
-
-/// モデルを ComfyUI の models と退避先の両方から消す（ごみ箱へ）。
-#[command]
-async fn model_delete(app: AppHandle, path: String) -> Result<archive::Deleted, String> {
-    off_main(move || archive::delete(&app, &path)).await
-}
-
 #[command]
 async fn identify_model(app: AppHandle, path: String) -> Result<Option<Sidecar>, String> {
     materials::identify(&app, path).await
-}
-
-/// ComfyUI に置かれている LoRA の一覧。
-#[command]
-async fn list_loras(base_url: String) -> Result<Vec<String>, String> {
-    ComfyClient::new(base_url, "kiln")
-        .list_loras()
-        .await
-        .map_err(|e| e.to_string())
-}
-
-/// 判定の記録を CSV で書き出す（破綻判定を学習させるためのデータ）。書き出したファイルのパスを返す。
-#[command]
-async fn export_training_data(app: AppHandle) -> Result<String, String> {
-    off_main(move || {
-        let state = app.state::<AppState>();
-        let dir = state.work_dir().join("exports");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let path = dir.join(format!("kiln-training-{}.csv", runner::now_secs()));
-        let n = state
-            .store
-            .lock()
-            .unwrap()
-            .export_training_csv(&path)
-            .map_err(|e| e.to_string())?;
-        Ok(format!("{}（{n}件）", path.display()))
-    })
-    .await
 }
 
 // ---- 品質: 破綻スコアの学習と焼成前チェック ----
@@ -839,34 +351,6 @@ async fn train_crack_model(app: AppHandle) -> Result<TrainSummary, String> {
         Ok(summary)
     })
     .await
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CrackStatus {
-    trained_on: usize,
-    holdout_accuracy: f32,
-    holdout_size: usize,
-    /// 今学習に使えるサンプル数（焼き上がり, ひび割れ）
-    available_fired: usize,
-    available_cracked: usize,
-    min_per_class: usize,
-}
-
-#[command]
-fn crack_model_status(state: State<'_, AppState>) -> Result<Option<CrackStatus>, String> {
-    let store = state.store.lock().unwrap();
-    let samples = store.training_samples().map_err(|e| e.to_string())?;
-    let cracked = samples.iter().filter(|(_, c)| *c).count();
-    let model = store.crack_model().map_err(|e| e.to_string())?;
-    Ok(Some(CrackStatus {
-        trained_on: model.as_ref().map(|m| m.trained_on).unwrap_or(0),
-        holdout_accuracy: model.as_ref().map(|m| m.holdout_accuracy).unwrap_or(0.0),
-        holdout_size: model.as_ref().map(|m| m.holdout_size).unwrap_or(0),
-        available_fired: samples.len() - cracked,
-        available_cracked: cracked,
-        min_per_class: kiln_core::crack::MIN_PER_CLASS,
-    }))
 }
 
 /// 焼成前の設定チェック。
@@ -1023,15 +507,6 @@ async fn rerun_with_words(
     rerun::enqueue_with_words(&app, items, &instruction, keep_seed).await
 }
 
-/// KSampler で選べるサンプラーとスケジューラー。
-#[command]
-async fn sampler_options(base_url: String) -> Result<(Vec<String>, Vec<String>), String> {
-    ComfyClient::new(base_url, "kiln")
-        .sampler_options()
-        .await
-        .map_err(|e| e.to_string())
-}
-
 /// ComfyUI に置かれているアップスケールモデルの一覧。
 #[command]
 async fn upscale_models(base_url: String) -> Result<Vec<String>, String> {
@@ -1079,79 +554,6 @@ fn auto_settings(
         .trend_rows()
         .map_err(|e| e.to_string())?;
     Ok(kiln_core::autoset::recommend(&input, &rows))
-}
-
-/// 夜なべの一覧（新しい順）
-#[command]
-fn explore_runs(state: State<'_, AppState>) -> Result<Vec<kiln_core::store::ExploreRun>, String> {
-    state.store.lock().unwrap().explore_runs().map_err(|e| e.to_string())
-}
-
-/// 夜なべで焼いた画像（run_id を決めればその回だけ）
-#[command]
-fn explore_images(state: State<'_, AppState>, run_id: Option<i64>) -> Result<Vec<kiln_core::store::ExploreImage>, String> {
-    state.store.lock().unwrap().explore_images(run_id).map_err(|e| e.to_string())
-}
-
-/// 夜なべの結果の数え（要素ごとと、良かった組み合わせ）
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ExploreStats {
-    factors: Vec<kiln_core::explore::FactorStat>,
-    combos: Vec<ExploreComboStat>,
-}
-
-#[derive(serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ExploreComboStat {
-    stat: kiln_core::explore::FactorStat,
-    combo: kiln_core::explore::Combo,
-}
-
-#[command]
-fn explore_stats(state: State<'_, AppState>, run_id: Option<i64>) -> Result<ExploreStats, String> {
-    let rows = state.store.lock().unwrap().explore_outcomes(run_id).map_err(|e| e.to_string())?;
-    let factors = kiln_core::explore::summarize(&rows);
-    let combos = kiln_core::explore::summarize_combos(&rows)
-        .into_iter()
-        .filter(|(s, _)| s.rated > 0)
-        .take(12)
-        .map(|(stat, combo)| ExploreComboStat { stat, combo })
-        .collect();
-    Ok(ExploreStats { factors, combos })
-}
-
-/// 夜なべの画像を、★を付けると分かることが多い順に（★のない焼き上がりだけ。ひび割れ・★のあるものは入れない）。
-/// 見込みは、すべての夜なべの結果から数える（次の夜なべで学ぶのと同じ）
-#[command]
-fn explore_rating_order(state: State<'_, AppState>, run_id: Option<i64>) -> Result<Vec<i64>, String> {
-    let store = state.store.lock().unwrap();
-    let history = store.explore_outcomes(None).map_err(|e| e.to_string())?;
-    let candidates: Vec<(i64, kiln_core::explore::Combo)> = store
-        .explore_images(run_id)
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .filter(|i| i.rating == 0 && i.verdict == "fired")
-        .map(|i| (i.id, i.combo))
-        .collect();
-    Ok(kiln_core::explore::rating_order(&history, &candidates))
-}
-
-/// 夜なべの組み合わせを本文に入れる（「この組み合わせで焼く」）
-#[command]
-fn explore_apply(body: String, combo: kiln_core::explore::Combo) -> String {
-    kiln_core::explore::apply(&body, &combo)
-}
-
-/// 素材（モデル・LoRA）を使った回数（焼いた画像とろくろの動画から）
-#[command]
-fn material_usage(state: State<'_, AppState>) -> Result<Vec<kiln_core::store::MaterialUse>, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .material_usage()
-        .map_err(|e| e.to_string())
 }
 
 /// ★が `threshold` 以上の画像に共通する設定とタグと、要素ごとの効き目など（insight）。
@@ -1245,94 +647,6 @@ fn import_workflow(
     Ok(workflow_info(id, name.to_string(), &json, now))
 }
 
-#[command]
-fn list_workflows(state: State<'_, AppState>) -> Result<Vec<WorkflowInfo>, String> {
-    let rows = state
-        .store
-        .lock()
-        .unwrap()
-        .workflows()
-        .map_err(|e| e.to_string())?;
-    Ok(rows
-        .into_iter()
-        .map(|(id, name, json, at)| workflow_info(id, name, &json, at))
-        .collect())
-}
-
-#[command]
-fn delete_workflow(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .delete_workflow(id)
-        .map_err(|e| e.to_string())
-}
-
-/// 設定どおりに ComfyUI を起動する。
-#[command]
-async fn comfy_start(app: AppHandle) -> Result<String, String> {
-    off_main(move || {
-        let state = app.state::<AppState>();
-        let settings = state
-            .store
-            .lock()
-            .unwrap()
-            .settings()
-            .map_err(|e| e.to_string())?;
-        // 利用者が起動したので、落ちた・止めたあとに止めていた自動の起動も、また許す
-        state.comfy.allow_auto();
-        let plan = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
-        state
-            .comfy
-            .start(&app, &plan, &state.data_dir.join("comfyui.log"))?;
-        Ok(plan.program)
-    })
-    .await
-}
-
-/// Kiln から起動した ComfyUI を止める。焼成中は止めない。
-#[command]
-async fn comfy_stop(app: AppHandle) -> Result<(), String> {
-    off_main(move || {
-        let state = app.state::<AppState>();
-        if state.running.load(Ordering::SeqCst) {
-            return Err("生成中は ComfyUI を止められません。先に生成を中止してください".into());
-        }
-        state.comfy.stop()
-    })
-    .await
-}
-
-/// Kiln から起動した ComfyUI の状態と出力の末尾。
-#[command]
-fn comfy_process(state: State<'_, AppState>) -> comfyproc::ProcStatus {
-    state.comfy.status()
-}
-
-/// 起動するコマンドの見込み（設定画面の確認用）。
-#[command]
-async fn comfy_launch_plan(app: AppHandle) -> Result<String, String> {
-    off_main(move || {
-        let settings = app
-            .state::<AppState>()
-            .store
-            .lock()
-            .unwrap()
-            .settings()
-            .map_err(|e| e.to_string())?;
-        let p = kiln_core::launch::plan(&settings.launch, &settings.comfy_dir)?;
-        Ok(format!(
-            "{} {}（作業フォルダ: {}）",
-            p.program,
-            p.args.join(" "),
-            p.workdir.display()
-        )
-        .replace(" （", "（"))
-    })
-    .await
-}
-
 // ---- バックアップ ----
 
 fn backup_root(state: &AppState) -> Result<PathBuf, String> {
@@ -1369,11 +683,6 @@ fn check_stamp(stamp: &str) -> Result<(), String> {
         return Err("日時の形式が正しくありません".into());
     }
     Ok(())
-}
-
-#[command]
-async fn backup_location(app: AppHandle) -> Result<String, String> {
-    off_main(move || Ok(backup_root(&app.state::<AppState>())?.display().to_string())).await
 }
 
 #[command]
@@ -1553,81 +862,12 @@ fn resume_queued(app: AppHandle, id: i64) -> Result<bool, String> {
     Ok(ok)
 }
 
-// ---- ディスク管理 ----
-
-#[command]
-async fn disk_usage(app: AppHandle) -> Result<disk::Usage, String> {
-    crate::host::async_runtime::spawn_blocking(move || disk::usage(&app))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// 棄却した画像（★なし、`days` 日より前）をごみ箱へ移す。`apply` が false なら数えるだけ。
-#[command]
-async fn clean_rejected(app: AppHandle, days: u32, apply: bool) -> Result<disk::Cleanup, String> {
-    crate::host::async_runtime::spawn_blocking(move || disk::clean_rejected(&app, days, apply))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-// ---- キャラクターシート ----
-
-#[command]
-fn list_characters(state: State<'_, AppState>) -> Result<Vec<kiln_core::store::Character>, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .characters()
-        .map_err(|e| e.to_string())
-}
-
-#[command]
-fn save_character(
-    state: State<'_, AppState>,
-    id: Option<i64>,
-    character: kiln_core::store::CharacterInput,
-) -> Result<i64, String> {
-    if character.name.trim().is_empty() {
-        return Err("名前を入れてください".into());
-    }
-    state
-        .store
-        .lock()
-        .unwrap()
-        .save_character(id, &character, runner::now_secs())
-        .map_err(|e| e.to_string())
-}
-
-#[command]
-fn delete_character(state: State<'_, AppState>, id: i64) -> Result<bool, String> {
-    state
-        .store
-        .lock()
-        .unwrap()
-        .delete_character(id)
-        .map_err(|e| e.to_string())
-}
-
-/// 本文に、まだないタグだけを先頭に足す（キャラクターシートを使うとき）。
-#[command]
-fn prepend_tags(body: String, tags: String) -> String {
-    prompt::prepend_tags(&body, &tags)
-}
+// ---- 動作の確認 ----
 
 /// 動作の確認（自己診断）。
 #[command]
 async fn run_doctor(app: AppHandle) -> Vec<doctor::Check> {
     doctor::run(&app).await
-}
-
-/// 作業フォルダ（今の場所と、アプリのデータフォルダの既定の場所）。
-#[command]
-fn work_dir_info(state: State<'_, AppState>) -> (String, String) {
-    (
-        state.work_dir().display().to_string(),
-        state.data_dir.display().to_string(),
-    )
 }
 
 /// 作業フォルダを変える。`move_images` なら、これまでの画像も移して記録の場所を付け替える。
@@ -1797,101 +1037,42 @@ mod data_dir_tests {
 }
 
 engine_macros::handlers![
-    explore_runs,
-    explore_images,
-    explore_stats,
-    explore_rating_order,
-    explore_apply,
     rokuro_cmd::rokuro_start,
     rokuro_cmd::rokuro_enqueue,
-    rokuro_cmd::rokuro_current,
     rokuro_cmd::rokuro_suggest,
     rokuro_cmd::rokuro_translate,
     rokuro_cmd::rokuro_plan,
     rokuro_cmd::rokuro_setup_status,
     rokuro_cmd::rokuro_setup_install,
     rokuro_cmd::rokuro_install_gguf,
-    rokuro_cmd::list_clips,
-    rokuro_cmd::clip_counts,
-    rokuro_cmd::clip_counts_by_image,
-    rokuro_cmd::set_clip_verdict,
-    rokuro_cmd::set_clip_adopted,
-    rokuro_cmd::set_clip_rating,
-    rokuro_cmd::delete_clips,
-    rokuro_cmd::clean_slumped_clips,
     rokuro_cmd::rokuro_continue,
     rokuro_cmd::rokuro_rethrow,
-    tool_install::ollama_setup_status,
-    tool_install::ollama_setup_latest,
     tool_install::ollama_setup_install,
     tool_install::ollama_setup_cancel,
     comfy_setup::comfy_setup_status,
-    comfy_setup::comfy_setup_latest,
     comfy_setup::comfy_setup_install,
     comfy_setup::comfy_setup_cancel,
-    comfy_status,
-    list_checkpoints,
     compose_prompt,
     recommended_size,
     start_run,
     cancel_run,
-    is_running,
-    lora_shots,
-    image_counts,
-    out_items,
-    out_facets,
-    refs_count,
     refs_like_image,
-    init_image_info,
     model_parts,
-    set_image_verdict,
-    set_image_rating,
-    set_image_marks,
-    gpu_status,
     get_settings,
-    save_settings,
-    get_lora_words,
-    set_lora_words,
-    get_lora_genres,
-    set_lora_genre,
-    get_lora_groups,
-    set_lora_groups,
-    set_wildcard_order,
     list_recipes,
-    save_recipe,
-    delete_recipe,
-    use_recipe,
-    find_placeholders,
-    list_wildcards,
-    save_wildcard,
     llm_draft,
     llm_revise,
     vision_review,
     llm_models,
     image_summary,
-    tagger_models,
     civitai_import,
     civitai_import_version,
     civitai_saved_overview,
     civitai_saved_models,
     civitai_sync_targets,
     civitai_create_collection,
-    archived_models,
-    model_set_active,
-    model_delete,
-    model_archive_check,
     refs_cancel,
     refs_save,
-    refs_list,
-    refs_saved_ids,
-    refs_delete,
-    refs_resolve,
-    refs_open_folder,
-    refs_delete_many,
-    refs_set_favorite,
-    refs_details,
-    refs_authors,
-    refs_fetch_info,
     civitai_examples,
     civitai_download,
     civitai_cancel,
@@ -1903,18 +1084,11 @@ engine_macros::handlers![
     hf_set_token,
     hf_clear_token,
     hf_has_token,
-    local_models,
-    materials_fill_previews,
     materials_fill_tags,
-    refresh_model_dirs,
     identify_model,
-    list_loras,
-    export_training_data,
     train_crack_model,
-    crack_model_status,
     preflight,
     upqueue::enqueue_upscale,
-    upqueue::upscale_status,
     upqueue::cancel_upscale,
     enqueue_from_images,
     rerun_with_words,
@@ -1924,18 +1098,9 @@ engine_macros::handlers![
     trends,
     trend_summary,
     lora_compat,
-    material_usage,
     auto_settings,
-    sampler_options,
     import_workflow,
-    list_workflows,
-    delete_workflow,
-    comfy_start,
     comfy_demand::comfy_demand,
-    comfy_stop,
-    comfy_process,
-    comfy_launch_plan,
-    backup_location,
     backup_list,
     backup_create,
     backup_restore,
@@ -1949,14 +1114,7 @@ engine_macros::handlers![
     lifecycle::engine_status,
     lifecycle::engine_set_idle,
     lifecycle::engine_stop,
-    disk_usage,
-    clean_rejected,
-    list_characters,
-    save_character,
-    delete_character,
-    prepend_tags,
     run_doctor,
-    work_dir_info,
     set_work_dir
 ];
 

@@ -114,10 +114,6 @@ pub struct RokuroUpdate {
 /// 今挽いている仕事の id（窯出しやろくろの画面が、開き直したときに知るため）。
 static CURRENT: Mutex<Option<i64>> = Mutex::new(None);
 
-pub fn current_job() -> Option<i64> {
-    *CURRENT.lock().unwrap()
-}
-
 /// 動きの指示がないときの、控えめな既定の動き。
 pub const FALLBACK_MOTION: &str =
     "The camera slowly pushes in. Subtle natural movement, soft wind, gentle light changes.";

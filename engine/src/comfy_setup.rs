@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::Serialize;
 use crate::host::{AppHandle, command};
 
-use crate::tool_install::{self as tools, Asset, Latest, Progress};
+use crate::tool_install::{self as tools, Asset, Progress};
 
 /// 入れる版（リポジトリの comfyui.lock）。勝手に新しくしない
 const LOCK: &str = include_str!("../comfyui.lock");
@@ -88,13 +88,6 @@ pub async fn comfy_setup_status() -> Result<ComfyStatus, String> {
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-/// 入れる前に見せる版と大きさ（7zr.exe の分も足す）
-#[command]
-pub fn comfy_setup_latest() -> Latest {
-    let l = lock();
-    Latest { version: l.version, bytes: l.archive.bytes + l.extractor.bytes }
 }
 
 #[derive(Serialize)]

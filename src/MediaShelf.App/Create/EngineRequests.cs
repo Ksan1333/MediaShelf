@@ -113,6 +113,12 @@ public sealed record RunUpdate(long RunId, string Phase, int Fired, int Cracked,
 
 public sealed record StepProgress(long Id, int Attempt, double Fraction, int? Step, int? Steps);
 
+/// <summary>アップスケールの順番待ち（Waiting は待っている理由: run・heat・comfy）。</summary>
+public sealed record UpscaleStatus(long? Current, long[] Pending, int Done, int Failed, int Dropped, int Total, string? Waiting, string? Error)
+{
+    public bool IsActive => Current is not null || Pending.Length > 0;
+}
+
 public sealed record DownloadUpdate(string Key, string Name, string State, long Received, long? Total, string Dest, string? Message, long? ModelId, long? VersionId);
 
 public sealed record ClipUpdate(long JobId, string Phase, int Item, int Items, int Shaped, int Attempts, int Count, int MaxAttempts, string? Message);

@@ -37,13 +37,6 @@ pub struct Progress {
     pub total: u64,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Latest {
-    pub version: String,
-    pub bytes: u64,
-}
-
 pub fn web_agent() -> ureq::Agent {
     ureq::AgentBuilder::new().https_only(true).timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(60)).user_agent(APP).build()
 }
@@ -282,27 +275,6 @@ pub fn claim(flag: &'static AtomicBool, cancel: &AtomicBool) -> Result<impl Drop
     }
     cancel.store(false, Ordering::SeqCst);
     Ok(Busy(flag))
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SetupStatus {
-    pub installed: bool,
-    pub installing: bool,
-    pub path: Option<String>,
-}
-
-/// Ollama が入っているか（動いているかは各アプリがつないで確かめる）
-#[command]
-pub fn ollama_setup_status() -> SetupStatus {
-    let path = ollama_exe();
-    SetupStatus { installed: path.is_some(), installing: OLLAMA_BUSY.load(Ordering::Relaxed), path: path.map(|p| p.to_string_lossy().into_owned()) }
-}
-
-/// 入れる前に見せる版と大きさ
-#[command]
-pub async fn ollama_setup_latest() -> Result<Latest, String> {
-    crate::host::async_runtime::spawn_blocking(|| ollama_release(&web_agent()).map(|(version, a)| Latest { version, bytes: a.bytes })).await.map_err(|e| e.to_string())?
 }
 
 /// 公式のインストーラーを取って、画面なしで入れる。進み具合は ollama-setup で知らせる。入れた版を返す

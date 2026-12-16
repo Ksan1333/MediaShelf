@@ -856,13 +856,34 @@ pub fn parse_insight_summary(content: &str) -> Result<InsightSummary, LlmError> 
 
 /// 分析の集計（insight::facts）から、要点と次に試すことを書いてもらう（本文づくりの LLM を使う）
 pub async fn summarize_insight(cfg: &LlmConfig, facts: &str) -> Result<InsightSummary, LlmError> {
-    let content = chat(cfg, build_chat(cfg, &insight_system_prompt(), facts, 0.3)).await?;
+    let content = chat(cfg, build_insight_request(cfg, facts)).await?;
     parse_insight_summary(&content)
+}
+
+/// 集計は長く、考えてから答えるモデル（Qwen3.5 など）は、考えるだけで Ollama の既定の枠（4096）を使い切って答えが空になる。
+/// 考えずに答えさせ、枠も広げる（OpenAI 互換は、枠をサーバーが決める）
+pub fn build_insight_request(cfg: &LlmConfig, facts: &str) -> Value {
+    let mut payload = build_chat(cfg, &insight_system_prompt(), facts, 0.3);
+    if cfg.provider == LlmProvider::Ollama {
+        payload["think"] = json!(false);
+        payload["options"]["num_ctx"] = json!(8192);
+    }
+    payload
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn insight_does_not_think_and_has_room() {
+        let mut cfg = LlmConfig { model: "m".into(), provider: LlmProvider::Ollama, ..Default::default() };
+        let r = build_insight_request(&cfg, "集計");
+        assert_eq!((&r["think"], &r["options"]["num_ctx"]), (&json!(false), &json!(8192)));
+        cfg.provider = LlmProvider::OpenAiCompatible;
+        let r = build_insight_request(&cfg, "集計");
+        assert!(r.get("think").is_none() && r.get("options").is_none());
+    }
 
     #[test]
     fn reads_insight_summary_and_drops_empty_items() {

@@ -110,11 +110,6 @@ pub fn enqueue_upscale(app: AppHandle, q: State<'_, UpscaleQueue>, ids: Vec<i64>
     s
 }
 
-#[command]
-pub fn upscale_status(q: State<'_, UpscaleQueue>) -> UpscaleStatus {
-    q.status.lock().unwrap().clone()
-}
-
 /// 待っている分をやめる（いまの 1 枚は最後まで続ける）。
 #[command]
 pub fn cancel_upscale(app: AppHandle, q: State<'_, UpscaleQueue>) -> UpscaleStatus {

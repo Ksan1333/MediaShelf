@@ -69,7 +69,14 @@ internal sealed class QueuePanel : StackPanel
                 b.Margin = new Thickness(8, 0, 0, 0);
             row.Children.Add(tools);
         }
-        var state = item.Status switch { "pending" => item.ScheduledAt is { } when ? $"{CreatePages.When(when)} から" : "待っています", "running" => "生成しています", "done" => "終わりました", "cancelled" => "取り消しました", "error" => "止まりました", var s => s };
+        if (item.Status == "interrupted")
+        {
+            var resume = _parts.Button("続きを生成する", () => Ask("resume_queued", new { id = item.Id }));
+            (resume.Margin, resume.ToolTip) = (new Thickness(8, 0, 0, 0), "残りの枚数を、もう一度予約に入れます");
+            DockPanel.SetDock(resume, Dock.Right);
+            row.Children.Add(resume);
+        }
+        var state = item.Status switch { "pending" => item.ScheduledAt is { } when ? $"{CreatePages.When(when)} から" : "待っています", "running" => "生成しています", "done" => "終わりました", "cancelled" => "取り消しました", "error" => "止まりました", "interrupted" => "途中で止まっています", var s => s };
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(new TextBlock { FontSize = 14, Text = item.Label.Length > 0 ? item.Label : "生成", TextTrimming = TextTrimming.CharacterEllipsis });
         _parts.Text(words, "Sub", $"{state}・{item.Target:N0}{(item.Kind == "rokuro" ? "本" : "枚")}{(item.Message is { Length: > 0 } m ? "・" + m : "")}", 2);

@@ -56,15 +56,6 @@ pub struct MoveUpdate {
     pub message: Option<String>,
 }
 
-/// 削除の結果。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Deleted {
-    /// 消したモデルのファイルの数（SSD と HDD の両方にあれば 2）
-    pub copies: usize,
-    pub bytes: u64,
-}
-
 struct Roots {
     models: PathBuf,
     archive: Option<PathBuf>,
@@ -89,19 +80,6 @@ fn canon(p: &Path) -> PathBuf {
 /// 退避先（なければ作る）。ComfyUI の models と入れ子なら使わない。
 pub fn archive_dir(app: &AppHandle) -> Result<PathBuf, String> {
     need_archive(&roots(app)?)
-}
-
-/// 退避先にしようとしている場所を確かめる（設定に入れる前に）。
-pub fn check_dir(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
-    let r = roots(app)?;
-    let p = path.trim();
-    if p.is_empty() {
-        return Err("退避先のフォルダを指定してください".into());
-    }
-    need_archive(&Roots {
-        models: r.models,
-        archive: Some(PathBuf::from(p)),
-    })
 }
 
 fn need_archive(r: &Roots) -> Result<PathBuf, String> {
@@ -231,42 +209,6 @@ pub fn set_active(app: AppHandle, path: String, active: bool) -> Result<(), Stri
         let _ = app.emit("model-move", update);
     });
     Ok(())
-}
-
-/// モデルを ComfyUI の models と退避先の両方から消す（ごみ箱へ）。付随情報も一緒に。
-pub fn delete(app: &AppHandle, path: &str) -> Result<Deleted, String> {
-    let r = roots(app)?;
-    let (_, rel) = locate(&r, Path::new(path))
-        .ok_or("ComfyUI の models か退避先の中のモデルだけを削除できます（もう消えている可能性もあります）")?;
-    check_model(&rel)?;
-    if app.state::<Moves>().busy.lock().unwrap().contains(&rel_key(&rel)) {
-        return Err("このモデルは移動中です。終わってから削除してください".into());
-    }
-    let mut targets: Vec<PathBuf> = Vec::new();
-    let mut copies = 0;
-    for root in std::iter::once(&r.models).chain(r.archive.iter()) {
-        let f = root.join(&rel);
-        if !f.is_file() {
-            continue;
-        }
-        if in_use(&f) {
-            return Err(IN_USE.replace("動かせません", "削除できません"));
-        }
-        copies += 1;
-        targets.extend(models::companion_files(&f));
-        targets.push(f);
-    }
-    if targets.is_empty() {
-        return Err("ファイルが見つかりません（もう消えている可能性があります）".into());
-    }
-    let bytes = targets
-        .iter()
-        .filter_map(|p| fs::metadata(p).ok())
-        .map(|m| m.len())
-        .sum();
-    trash::delete_all(&targets).map_err(|e| format!("ごみ箱へ移せませんでした: {e}"))?;
-    materials::refresh_model_dirs(app);
-    Ok(Deleted { copies, bytes })
 }
 
 /// モデルと付随ファイルを動かす。

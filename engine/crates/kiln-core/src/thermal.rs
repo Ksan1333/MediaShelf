@@ -158,10 +158,6 @@ impl ThermalGuard {
         self.resting = resting;
     }
 
-    pub fn is_resting(&self) -> bool {
-        self.resting
-    }
-
     /// 止まっている理由（画面に出す）。
     pub fn blocked_message(&self) -> &'static str {
         if self.resting

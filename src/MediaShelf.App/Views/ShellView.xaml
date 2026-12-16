@@ -909,7 +909,7 @@
                                         Background="{StaticResource BadgeBrush}" ToolTip="お気に入り"
                                         Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
                                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
+                                               HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource BadgeStarBrush}" />
                                 </Border>
                             </StackPanel>
                             <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。
@@ -3296,7 +3296,7 @@
                                                     Background="{StaticResource BadgeBrush}" ToolTip="お気に入り"
                                                     Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
                                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FavoriteBrush}" />
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource BadgeStarBrush}" />
                                             </Border>
                                         </StackPanel>
                                         <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。

@@ -42,10 +42,6 @@ impl ExportFormat {
         }
     }
 
-    /// 生成情報（テキストチャンク）を引き継げる形式か。
-    pub fn keeps_metadata(self) -> bool {
-        self == ExportFormat::Png
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

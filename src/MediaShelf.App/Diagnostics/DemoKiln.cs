@@ -67,6 +67,8 @@ public static class DemoKiln
                     p.Mode = tab;
                 if (tab == "探索")
                     p.ShowExplore();
+                if (tab == "予約")
+                    p.ShowQueue();
                 break;
             case ResultsPage p:
                 await p.Loading;
@@ -88,6 +90,8 @@ public static class DemoKiln
                 if (Enum.TryParse<PromptsPage.Tab>(tab, out var prompts))
                     p.Open(prompts);
                 await p.Loading;
+                if (prompts == PromptsPage.Tab.Trends)
+                    p.PoseTrends();
                 break;
         }
     }
@@ -207,6 +211,7 @@ public static class DemoKiln
             Run(db, "INSERT INTO wildcards(name,items) VALUES(@1,@2)", name, JsonSerializer.Serialize(items));
         Run(db, "INSERT INTO characters(name,base_model,tags,updated_at) VALUES('架空のキャラA','illustrious','silver hair, blue eyes, school uniform',@1)", now);
         Run(db, "INSERT INTO queue(position,label,target,request,created_at,scheduled_at) VALUES(1,'夕方の教室',8,'{}',@1,NULL),(2,'朝の湖',4,'{}',@1,@2)", now, now + 30000);
+        Run(db, "INSERT INTO queue(position,label,target,request,created_at,status,message) VALUES(0,'雨の街',6,'{}',@1,'interrupted','途中で止まりました')", now - 4000);
     }
 
     private static void AddModel(string path)

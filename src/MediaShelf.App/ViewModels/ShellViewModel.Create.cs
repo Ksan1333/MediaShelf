@@ -106,6 +106,30 @@ public sealed partial class ShellViewModel
     {
         if (e.PropertyName == nameof(CreateHub.ActiveDownloads))
             ShowDownloads();
+        if (e.PropertyName == nameof(CreateHub.Upscale))
+            ShowUpscale();
+    }
+
+    private StatusActivity? _upscaleActivity;
+
+    /// <summary>アップスケールの進み具合を右下のパネルに出す（どの画面でも）。「中止」は待っている分をやめる（今の 1 枚は終わるまで続く）。</summary>
+    private void ShowUpscale()
+    {
+        if (_create is not { Upscale: { } now } hub)
+            return;
+        if (!now.IsActive)
+        {
+            if (_upscaleActivity is { } done)
+                EndActivity(done);
+            _upscaleActivity = null;
+            if (now.Error is { Length: > 0 } error)
+                StatusText = "アップスケールできない画像がありました: " + error;
+            return;
+        }
+        _upscaleActivity ??= BeginActivity("", new RelayCommand(() => _ = hub.TryAsync(() => hub.CallAsync("cancel_upscale"))));
+        _upscaleActivity.Text = $"アップスケールしています　{now.Done} / {now.Total} 枚";
+        _upscaleActivity.Percent = now.Total > 0 ? now.Done * 100.0 / now.Total : null;
+        _upscaleActivity.Detail = now.Waiting switch { "run" => "生成が終わるのを待っています", "heat" => "GPUが冷めるのを待っています", "comfy" => "ComfyUI につながるのを待っています", _ => "" };
     }
 
     /// <summary>進み具合をサイドバーと右下のパネルに出す。パネルは、生成の画面を見ている間は出さない（同じものが画面の下に出ている）。</summary>

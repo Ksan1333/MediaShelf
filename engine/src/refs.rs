@@ -23,7 +23,7 @@ use kiln_core::{
     civitai::{CivitaiClient, avatar_url},
     civitai_page::{ImageGen, civitai_still_url, is_civitai_image_url},
     similar::{ImageModels, ModelKey, refs_like},
-    store::{NewRef, OutItem, OutQuery, RefAccount, RefAuthor, RefImage, RefPost, RefQuery},
+    store::{NewRef, RefAccount, RefImage, RefPost, RefQuery},
 };
 use serde::{Deserialize, Serialize};
 use crate::host::AppHandle;
@@ -100,38 +100,6 @@ pub struct RefView {
     pub thumb_path: Option<String>,
 }
 
-/// 画面に渡す投稿者のアカウント（アイコンは今の画像フォルダにつないだ場所）。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AccountView {
-    #[serde(flatten)]
-    pub account: RefAccount,
-    pub avatar_path: Option<String>,
-    /// サイトのプロフィールのページ
-    pub profile_url: String,
-}
-
-/// 作例の投稿と投稿者（ビュワー・レシピ帳の作例の「投稿者」「投稿」の欄）。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RefDetails {
-    pub post: Option<RefPost>,
-    pub account: Option<AccountView>,
-    /// 作例にある、同じ投稿の画像の数
-    pub post_count: u32,
-    /// 作例にある、同じ投稿者の画像の数
-    pub author_count: u32,
-}
-
-/// 画面に渡す投稿者ごとの数（レシピ帳の作例で、投稿者で絞る）。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AuthorView {
-    #[serde(flatten)]
-    pub author: RefAuthor,
-    pub avatar_path: Option<String>,
-}
-
 fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -158,45 +126,6 @@ fn view(images_dir: &Path, item: RefImage) -> RefView {
         file_path,
         thumb_path,
     }
-}
-
-pub fn list(app: &AppHandle, q: &RefQuery) -> Result<Vec<RefView>, String> {
-    let state = app.state::<AppState>();
-    let images = state.images_dir();
-    let items = state
-        .store
-        .lock()
-        .unwrap()
-        .refs(q)
-        .map_err(|e| e.to_string())?;
-    Ok(items.into_iter().map(|r| view(&images, r)).collect())
-}
-
-/// 窯出しに並べる 1 件（焼いた画像か作例。作例は画面に出せる場所をつないだもの）。
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum OutView {
-    Image(kiln_core::store::ImageRecord),
-    Ref(RefView),
-}
-
-/// 窯出しに並べるもの（焼き上がり・ひび割れ・作例・すべて〈焼き上がりと作例〉）。新しい順に `limit` 件まで。
-pub fn out_items(app: &AppHandle, q: &OutQuery, limit: u32) -> Result<Vec<OutView>, String> {
-    let state = app.state::<AppState>();
-    let images = state.images_dir();
-    let items = state
-        .store
-        .lock()
-        .unwrap()
-        .out_items(q, limit)
-        .map_err(|e| e.to_string())?;
-    Ok(items
-        .into_iter()
-        .map(|i| match i {
-            OutItem::Image(img) => OutView::Image(img),
-            OutItem::Ref(r) => OutView::Ref(view(&images, r)),
-        })
-        .collect())
 }
 
 /// 焼いた画像と同じ設定の作例（近い順）。
@@ -260,103 +189,9 @@ pub fn saved_ids(app: &AppHandle, ids: &[String]) -> Result<Vec<String>, String>
         .map_err(|e| e.to_string())
 }
 
-/// 作例を消す（記録と、保存した画像のファイル）。
-pub fn delete(app: &AppHandle, id: i64) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let images = state.images_dir();
-    let removed = state
-        .store
-        .lock()
-        .unwrap()
-        .delete_ref(id)
-        .map_err(|e| e.to_string())?;
-    if let Some(r) = removed {
-        for rel in std::iter::once(&r.file).chain(r.thumb.iter()) {
-            if inside_refs(rel) {
-                let _ = std::fs::remove_file(images.join(rel));
-            }
-        }
-        // 投稿のフォルダが空になったら消す
-        if let Some(parent) = Path::new(&r.file).parent().filter(|p| inside_refs(&p.to_string_lossy())) {
-            let _ = std::fs::remove_dir(images.join(parent));
-        }
-    }
-    Ok(())
-}
-
-/// 作例をお気に入りにする（`on`）・外す（Kiln の中だけ。Civitai には送らない）。戻り値は変えた数。
-pub fn set_favorite(app: &AppHandle, ids: &[i64], on: bool) -> Result<usize, String> {
-    app.state::<AppState>()
-        .store
-        .lock()
-        .unwrap()
-        .set_ref_favorite(ids, on, now_secs())
-        .map_err(|e| e.to_string())
-}
-
-/// 作例をまとめて消す（レシピ帳の作例で複数選んだとき）。戻り値は消した数。途中で失敗したら、そこまでの数を添えて返す。
-pub fn delete_many(app: &AppHandle, ids: &[i64]) -> Result<usize, String> {
-    let mut done = 0;
-    for id in ids {
-        delete(app, *id).map_err(|e| format!("{done} 枚を消したところで失敗しました: {e}"))?;
-        done += 1;
-    }
-    Ok(done)
-}
-
 /// 作例の画像を置くフォルダの、画像フォルダからの場所（`refs\civitai`。中に投稿ごとのフォルダがある）。
 fn refs_rel() -> PathBuf {
     PathBuf::from("refs").join(SOURCE)
-}
-
-/// 作例の画像を置くフォルダ。
-fn refs_root(images_dir: &Path) -> PathBuf {
-    images_dir.join(refs_rel())
-}
-
-/// 作例のフォルダを、エクスプローラーで開く（まだ 1 枚も保存していなければ、空のフォルダを作って開く）。
-pub fn open_folder(app: &AppHandle) -> Result<(), String> {
-    let dir = refs_root(&app.state::<AppState>().images_dir());
-    std::fs::create_dir_all(&dir).map_err(|e| format!("フォルダを作れません（{}）: {e}", dir.display()))?;
-    std::process::Command::new("explorer.exe")
-        .arg(&dir)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("エクスプローラーで開けません（{}）: {e}", dir.display()))
-}
-
-/// 保存した作例を、焼成の画面に反映できる形（取り込みの結果）にする。
-pub async fn resolve(app: &AppHandle, id: i64) -> Result<crate::civitai_import::ImportResult, String> {
-    let item = app
-        .state::<AppState>()
-        .store
-        .lock()
-        .unwrap()
-        .ref_image(id)
-        .map_err(|e| e.to_string())?
-        .ok_or("この参考画像は見つかりません（消された可能性があります）")?;
-    let generation = item.generation.clone().unwrap_or_else(|| ImageGen {
-        prompt: item.prompt.clone(),
-        negative: item.negative.clone(),
-        width: item.width,
-        height: item.height,
-        base_model: item.base_model.clone(),
-        ..Default::default()
-    });
-    Ok(crate::civitai_import::from_saved(app, item.page_url.clone(), generation).await)
-}
-
-/// URL の 1 区切りに入れられる形にする（英数字と - _ . ~ 以外は %XX）。
-fn encode_segment(s: &str) -> String {
-    s.bytes()
-        .map(|b| {
-            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
-                (b as char).to_string()
-            } else {
-                format!("%{b:02X}")
-            }
-        })
-        .collect()
 }
 
 /// 画像フォルダからの場所（作例の置き場の中だけ）を、今の場所にする。ファイルがなければ None。
@@ -365,97 +200,6 @@ fn existing_file(images: &Path, rel: Option<&str>) -> Option<String> {
     // DB の区切りは / なので、Windows の区切りにそろえてつなぐ
     let p = rel.split(['/', '\\']).filter(|c| !c.is_empty()).fold(images.to_path_buf(), |p, c| p.join(c));
     p.is_file().then(|| p.display().to_string())
-}
-
-fn account_view(images: &Path, site: &str, account: RefAccount) -> AccountView {
-    AccountView {
-        avatar_path: existing_file(images, account.avatar.as_deref()),
-        profile_url: format!("{}/user/{}", site.trim_end_matches('/'), encode_segment(&account.username)),
-        account,
-    }
-}
-
-/// 作例の投稿と投稿者（覚えているものだけ。サイトには聞かない）。
-pub fn details(app: &AppHandle, id: i64) -> Result<RefDetails, String> {
-    let site = materials::settings(app).civitai_base;
-    let state = app.state::<AppState>();
-    let images = state.images_dir();
-    let store = state.store.lock().unwrap();
-    let e = |e: kiln_core::store::StoreError| e.to_string();
-    let item = store
-        .ref_image(id)
-        .map_err(e)?
-        .ok_or("この参考画像は見つかりません（消された可能性があります）")?;
-    let post = match item.post_id.as_deref() {
-        Some(p) => store.ref_post(SOURCE, p).map_err(e)?,
-        None => None,
-    };
-    // 投稿者: 投稿の情報にある id から。なければ作例に書かれた名前から
-    let mut account = match post.as_ref().and_then(|p| p.author_id.as_deref()) {
-        Some(uid) => store.ref_account(SOURCE, uid).map_err(e)?,
-        None => None,
-    };
-    if account.is_none() {
-        if let Some(name) = item.author.as_deref() {
-            account = store.ref_account_by_name(SOURCE, name).map_err(e)?;
-        }
-    }
-    let (post_count, author_count) = store
-        .ref_counts(SOURCE, item.post_id.as_deref(), item.author.as_deref())
-        .map_err(e)?;
-    Ok(RefDetails {
-        post,
-        account: account.map(|a| account_view(&images, &site, a)),
-        post_count,
-        author_count,
-    })
-}
-
-/// 作例の投稿者ごとの数（多い順）。
-pub fn authors(app: &AppHandle) -> Result<Vec<AuthorView>, String> {
-    let state = app.state::<AppState>();
-    let images = state.images_dir();
-    let list = state
-        .store
-        .lock()
-        .unwrap()
-        .ref_authors(SOURCE)
-        .map_err(|e| e.to_string())?;
-    Ok(list
-        .into_iter()
-        .map(|a| AuthorView {
-            avatar_path: existing_file(&images, a.avatar.as_deref()),
-            author: a,
-        })
-        .collect())
-}
-
-/// 前に保存した作例の、投稿と投稿者の情報を取り直す（ビュワー・レシピ帳の作例の「情報を取る」）。
-pub async fn fetch_info(app: &AppHandle, id: i64) -> Result<RefDetails, String> {
-    let item = app
-        .state::<AppState>()
-        .store
-        .lock()
-        .unwrap()
-        .ref_image(id)
-        .map_err(|e| e.to_string())?
-        .ok_or("この参考画像は見つかりません（消された可能性があります）")?;
-    let post: u64 = item
-        .post_id
-        .as_deref()
-        .and_then(|p| p.parse().ok())
-        .ok_or("この参考画像は、入っていた投稿が分からないため、情報を取れません")?;
-    let s = materials::settings(app);
-    let client = CivitaiClient::new(s.civitai_base.clone(), materials::token());
-    let mut info = InfoJob::default();
-    ensure_post(app, &client, post, true, &mut info).await;
-    ensure_accounts(app, &client, &info.authors, true, &mut info.errors).await;
-    let d = details(app, id)?;
-    // 投稿の情報が取れなかったときだけ失敗にする（アイコンだけ取れないなどは、取れた分を見せる）
-    match info.errors.first() {
-        Some(err) if d.post.is_none() => Err(err.clone()),
-        _ => Ok(d),
-    }
 }
 
 /// 保存の仕事で集める、投稿と投稿者の情報。
@@ -998,41 +742,6 @@ mod tests {
         // 種類が分からなければ URL の末尾、それもなければ mp4
         assert_eq!(video_ext("application/octet-stream", "https://image.civitai.com/a/b/c.WEBM"), "webm");
         assert_eq!(video_ext("", "https://image.civitai.com/a/b/c"), "mp4");
-    }
-
-    #[test]
-    fn opens_the_folder_where_refs_are_saved() {
-        let images = Path::new("C:/work/images");
-        assert_eq!(refs_root(images), images.join("refs").join("civitai"));
-        // 保存した画像は、このフォルダの中（投稿ごとのフォルダ）に入る
-        let rel = refs_rel().join("77").join("1.png");
-        assert!(images.join(&rel).starts_with(refs_root(images)));
-        assert!(inside_refs(&rel.to_string_lossy()));
-    }
-
-    #[test]
-    fn shows_the_author_with_icon_and_profile_page() {
-        let dir = std::env::temp_dir().join(format!("kiln-refs-author-{}", std::process::id()));
-        let users = dir.join("refs").join("civitai").join(USERS_DIR);
-        std::fs::create_dir_all(&users).unwrap();
-        std::fs::write(users.join("4021.jpg"), b"x").unwrap();
-        let account = |name: &str, avatar: Option<&str>| RefAccount {
-            source: SOURCE.into(),
-            user_id: "4021".into(),
-            username: name.into(),
-            avatar: avatar.map(str::to_string),
-            avatar_key: None,
-            fetched_at: 0,
-        };
-        let v = account_view(&dir, "https://civitai.red/", account("rain-maker", Some("refs/civitai/users/4021.jpg")));
-        assert_eq!(v.profile_url, "https://civitai.red/user/rain-maker");
-        assert_eq!(v.avatar_path.as_deref(), Some(users.join("4021.jpg").display().to_string().as_str()));
-        // 名前に記号があっても URL を壊さない。アイコンのファイルがない・置き場の外なら出さない
-        let v = account_view(&dir, "https://civitai.red", account("a b/ç", Some("refs/civitai/users/9.jpg")));
-        assert_eq!(v.profile_url, "https://civitai.red/user/a%20b%2F%C3%A7");
-        assert_eq!(v.avatar_path, None);
-        assert_eq!(account_view(&dir, "https://civitai.red", account("x", Some("../kiln.db"))).avatar_path, None);
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

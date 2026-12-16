@@ -334,27 +334,6 @@ fn fire_kind() -> String {
     "fire".into()
 }
 
-/// 試し焼き（X/Y 比較）の1回分。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct XyRecord {
-    pub id: i64,
-    pub plan: crate::xy::XyPlan,
-    /// running / done / cancelled / error
-    pub status: String,
-    pub created_at: i64,
-    pub cells: Vec<XyCellRecord>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct XyCellRecord {
-    pub xi: usize,
-    pub yi: usize,
-    pub path: Option<String>,
-    pub error: Option<String>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageFilter {
@@ -1649,117 +1628,6 @@ impl Store {
             })
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(Into::into)
-    }
-
-    // ---- 試し焼き（X/Y 比較） ----
-
-    pub fn create_xy(&self, plan: &crate::xy::XyPlan, now: i64) -> Result<i64> {
-        self.conn.execute(
-            "INSERT INTO xy_runs (plan, created_at) VALUES (?1, ?2)",
-            params![
-                serde_json::to_string(plan).unwrap_or_else(|_| "{}".into()),
-                now
-            ],
-        )?;
-        Ok(self.conn.last_insert_rowid())
-    }
-
-    pub fn add_xy_cell(
-        &self,
-        xy_id: i64,
-        xi: usize,
-        yi: usize,
-        path: Option<&str>,
-        error: Option<&str>,
-    ) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO xy_cells (xy_id, xi, yi, path, error) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(xy_id, xi, yi) DO UPDATE SET path = excluded.path, error = excluded.error",
-            params![xy_id, xi as i64, yi as i64, path, error],
-        )?;
-        Ok(())
-    }
-
-    pub fn finish_xy(&self, xy_id: i64, status: &str) -> Result<()> {
-        self.conn.execute(
-            "UPDATE xy_runs SET status = ?2 WHERE id = ?1",
-            params![xy_id, status],
-        )?;
-        Ok(())
-    }
-
-    /// 試し焼きの記録（新しい順、`limit` 件まで）。
-    pub fn list_xy(&self, limit: u32) -> Result<Vec<XyRecord>> {
-        let ids: Vec<i64> = {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT id FROM xy_runs ORDER BY id DESC LIMIT ?1")?;
-            stmt.query_map([limit], |r| r.get(0))?
-                .collect::<std::result::Result<_, _>>()?
-        };
-        let mut out = Vec::new();
-        for id in ids {
-            if let Some(x) = self.xy(id)? {
-                out.push(x);
-            }
-        }
-        Ok(out)
-    }
-
-    pub fn xy(&self, id: i64) -> Result<Option<XyRecord>> {
-        let head: Option<(String, String, i64)> = self
-            .conn
-            .query_row(
-                "SELECT plan, status, created_at FROM xy_runs WHERE id = ?1",
-                [id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )
-            .optional()?;
-        let Some((plan, status, created_at)) = head else {
-            return Ok(None);
-        };
-        // 計画が読めない（古い形式など）ものは表示しない
-        let Ok(plan) = serde_json::from_str(&plan) else {
-            return Ok(None);
-        };
-        let mut stmt = self
-            .conn
-            .prepare("SELECT xi, yi, path, error FROM xy_cells WHERE xy_id = ?1 ORDER BY yi, xi")?;
-        let cells = stmt
-            .query_map([id], |r| {
-                Ok(XyCellRecord {
-                    xi: r.get::<_, i64>(0)? as usize,
-                    yi: r.get::<_, i64>(1)? as usize,
-                    path: r.get(2)?,
-                    error: r.get(3)?,
-                })
-            })?
-            .collect::<std::result::Result<_, _>>()?;
-        Ok(Some(XyRecord {
-            id,
-            plan,
-            status,
-            created_at,
-            cells,
-        }))
-    }
-
-    /// 前回の終了時に焼成中のまま残った試し焼きを「中止」にする（起動時に呼ぶ）。
-    pub fn close_stale_xy(&self) -> Result<usize> {
-        Ok(self.conn.execute(
-            "UPDATE xy_runs SET status = 'cancelled' WHERE status = 'running'",
-            [],
-        )?)
-    }
-
-    /// 試し焼きの記録を消す。画像ファイルの削除は呼び出し側で行う。
-    pub fn delete_xy(&self, id: i64) -> Result<bool> {
-        self.conn
-            .execute("DELETE FROM xy_cells WHERE xy_id = ?1", [id])?;
-        Ok(self
-            .conn
-            .execute("DELETE FROM xy_runs WHERE id = ?1", [id])?
-            == 1)
     }
 
     // ---- 自作ワークフロー ----
@@ -3311,38 +3179,6 @@ mod tests {
         assert_eq!(s.workflow_json(a).unwrap().as_deref(), Some("{\"2\":{}}"));
         assert!(s.delete_workflow(a).unwrap());
         assert!(s.workflow_json(a).unwrap().is_none());
-    }
-
-    #[test]
-    fn stores_xy_runs_and_cells() {
-        use crate::xy::{Axis, AxisKind, XyPlan};
-        let s = Store::open_in_memory().unwrap();
-        let plan = XyPlan {
-            base: Default::default(),
-            x: Axis {
-                kind: AxisKind::LoraStrength { index: 0 },
-                values: vec!["0.5".into(), "1".into()],
-            },
-            y: None,
-        };
-        let id = s.create_xy(&plan, 10).unwrap();
-        s.add_xy_cell(id, 1, 0, None, Some("timeout")).unwrap();
-        s.add_xy_cell(id, 0, 0, Some("x0.png"), None).unwrap();
-        s.add_xy_cell(id, 1, 0, Some("x1.png"), None).unwrap(); // やり直しは上書き
-        assert_eq!(s.close_stale_xy().unwrap(), 1);
-        assert_eq!(s.xy(id).unwrap().unwrap().status, "cancelled");
-        s.finish_xy(id, "done").unwrap();
-        let x = s.xy(id).unwrap().unwrap();
-        assert_eq!(x.plan, plan);
-        assert_eq!(x.status, "done");
-        assert_eq!(x.cells.len(), 2);
-        assert_eq!(
-            (x.cells[1].path.as_deref(), x.cells[1].error.as_deref()),
-            (Some("x1.png"), None)
-        );
-        assert_eq!(s.list_xy(10).unwrap().len(), 1);
-        assert!(s.delete_xy(id).unwrap());
-        assert!(s.xy(id).unwrap().is_none());
     }
 
     #[test]

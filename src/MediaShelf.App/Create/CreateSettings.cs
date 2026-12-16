@@ -270,6 +270,11 @@ internal sealed class CreateSettings
         Switch(rows, "写っているものをタグで確かめる", "tagger.enabled", true, "ComfyUIにWD14 Taggerが入っているときだけ働きます");
         Number(rows, "プロンプトとの一致の下限", "gate.min_match_rate", 0.6, 0, 1, "これより低い画像は「指示不足」で除きます", whole: false);
         Switch(rows, "破綻を見分けるモデルを使う", "use_crack_model", true);
+        Row(rows, "破綻の見分け方を学習する", "WD14 Taggerでタグの付いた画像の、採用・破綻の判定から学びます（20枚ずつ以上）", Ask("学習する", "学習しています…", async () =>
+        {
+            var made = await _hub.CallAsync<TrainSummary>("train_crack_model");
+            _shell.StatusText = $"採用 {made.Fired:N0} 枚・破綻 {made.Cracked:N0} 枚から学習しました。" + (made.HoldoutSize > 0 ? $"取り分けた {made.HoldoutSize:N0} 枚での正解は {made.HoldoutAccuracy:P0} です" : "");
+        }), "直した判定も使うので、ときどき学習し直すと、あなたの好みに近づきます。");
         var tags = new TextBox { Style = _parts.Style("Field"), Tag = "extra fingers, bad hands", Text = string.Join(", ", _hub.Setting<string[]>("defect_tags", [])) };
         tags.LostKeyboardFocus += (_, _) =>
         {
@@ -399,6 +404,60 @@ internal sealed class CreateSettings
         Token(rows, "Civitai", "civitai");
         Token(rows, "Hugging Face", "hf");
         Switch(rows, "参考画像を保存したら、Civitaiでも「いいね」を付ける", "civitai_sync.like_images", false);
+        Collection(rows, "参考画像を保存したら入れるCivitaiのコレクション", "civitai_sync.image_collection", "Image");
+        Collection(rows, "モデルをダウンロードしたら入れるCivitaiのコレクション", "civitai_sync.model_collection", "Model");
+    }
+
+    private sealed record TrainSummary(int Fired, int Cracked, double HoldoutAccuracy, int HoldoutSize);
+
+    private sealed record CollectionRef(long Id, string Name);
+
+    private sealed record CivitaiCollection(long Id, string Name, string Kind);
+
+    private sealed record SyncTargets(CivitaiCollection[] Collections, bool? CanCollect);
+
+    /// <summary>Civitai のコレクションを選ぶ行（自分のものだけ。非公開で新しく作ることもできる）。</summary>
+    private void Collection(Panel to, string name, string key, string kind)
+    {
+        string Now() => _hub.Setting<CollectionRef?>(key, null) is { } c ? $"「{c.Name}」に入れます" : "入れません";
+        SettingsRow row = null!;
+        Button pick = null!;
+        pick = Ask("選ぶ", "読んでいます…", async () =>
+        {
+            var targets = await _hub.CallAsync<SyncTargets>("civitai_sync_targets");
+            if (targets.CanCollect == false)
+            {
+                _shell.StatusText = "今のトークンでは、コレクションに入れられません。Civitaiのアカウントの設定で、書き込みのできるトークンを作ってください";
+                return;
+            }
+            var menu = CreatePages.Menu(pick);
+            var now = _hub.Setting<CollectionRef?>(key, null)?.Id;
+            CreatePages.Add(menu, "入れない", () => Set(null), now is null);
+            foreach (var c in targets.Collections.Where(c => c.Kind == kind || c.Kind.Length == 0))
+                CreatePages.Add(menu, c.Name, () => Set(new(c.Id, c.Name)), c.Id == now);
+            menu.Items.Add(new Separator());
+            CreatePages.Add(menu, "新しく作る（非公開）…", () => _ = MakeAsync());
+            menu.IsOpen = true;
+        });
+        row = Row(to, name, Now(), pick);
+
+        void Set(CollectionRef? c)
+        {
+            Save(key, c is null ? null : new JsonObject { ["id"] = c.Id, ["name"] = c.Name });
+            row.Note = Now();
+        }
+
+        async Task MakeAsync()
+        {
+            if (_shell.PromptCreate("Civitaiに新しいコレクションを作る", "自分だけに見えるコレクションを作ります。", "", "作る", t => t.Trim().Length is 0 or > 30 ? "名前は1〜30文字で入れてください" : null) is not { } text)
+                return;
+            if (await _hub.TryAsync(async () =>
+            {
+                var made = await _hub.CallAsync<CivitaiCollection>("civitai_create_collection", new { name = text.Trim(), kind });
+                Set(new(made.Id, made.Name));
+            }) is { } error)
+                _shell.StatusText = error;
+        }
     }
 
     private void Token(Panel to, string name, string command) => Row(to, name + "のトークン", "Windowsの資格情報マネージャーに保存します", Buttons(
