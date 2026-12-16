@@ -397,7 +397,7 @@ public static class SnapshotScenario
                 },
             };
             if (SnapshotOptions.CreatePages.Contains(options.Page) || options.SettingsTab == ShellViewModel.CreateSection || options.SettingsTab == DemoArrivals.Models
-                || MediaShelf.App.Create.CreateSites.All.Any(s => s.Name == options.SettingsTab))
+                || options.Page == ShellViewModel.SitesLabel)
                 shell.Create = DemoKiln.Create(Path.Combine(temp, "ksan"), data, empty: options.SettingsTab == "準備"); // 2026-12-16: 作る
             // 複数選択の見本は、メディアの違う 3 作品を 1 画面に並べたいので、「メディア別」もカードにせず平らに並べる
             shell.MediaHubShowsCards = !options.Multi;

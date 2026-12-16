@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MediaShelf.Core.Platform;
+using MediaShelf.App.Collect.Downloads;
 using MediaShelf.Creating;
 using Microsoft.Data.Sqlite;
 
@@ -48,7 +49,6 @@ public sealed partial class CreateHub : ObservableObject
         Models = new ModelFiles(Store, trash);
         Files = new KilnFiles(Store, trash);
         Engine = new EngineHost(engineExe ?? EngineHost.DefaultExe, ksanHome, TimeSpan.FromMinutes(UiNumber("idleMinutes", 10)));
-        Installer = new EngineInstaller(Engine.Exe, EnginePackage.Load());
         Engine.StateChanged += () => Post(OnEngineState);
         Engine.Event += (name, data) => Post(() => OnEngineEvent(name, data));
         Engine.Notice += text => Post(() => Notice?.Invoke(text));
@@ -71,18 +71,6 @@ public sealed partial class CreateHub : ObservableObject
     public KilnFiles Files { get; }
 
     public EngineHost Engine { get; }
-
-    public EngineInstaller Installer { get; }
-
-    /// <summary>生成エンジンを入れる（zip がなければ Release から取る）。動いていれば先に止める。</summary>
-    public async Task InstallEngineAsync(string? zip, IProgress<InstallStep> progress, CancellationToken cancel)
-    {
-        await Engine.StopAsync(TimeSpan.FromSeconds(15));
-        await (zip is null ? Installer.DownloadAsync(progress, cancel) : Installer.InstallAsync(zip, progress, cancel));
-        Engine.Renewed();
-        OnEngineState();
-        OnPropertyChanged(nameof(HasEngine));
-    }
 
     public RunProgress Run { get; } = new();
 
@@ -133,7 +121,7 @@ public sealed partial class CreateHub : ObservableObject
     /// <summary>「生成」の画面の欄（HeatCard）の 1 行目。</summary>
     public string EngineText => EngineState switch
     {
-        EngineState.Missing => "生成エンジン まだありません",
+        EngineState.Missing => "生成エンジン 見つかりません",
         EngineState.Starting => "生成エンジン 起動中",
         EngineState.Running => "生成エンジン 実行中",
         EngineState.Incompatible => "生成エンジン 版が合いません",
@@ -144,8 +132,8 @@ public sealed partial class CreateHub : ObservableObject
 
     public string EngineDetail => EngineState switch
     {
-        EngineState.Missing => "「生成」の案内から追加できます",
-        EngineState.Incompatible => "入れ直してください",
+        EngineState.Missing => "MediaShelfを入れ直してください",
+        EngineState.Incompatible => "MediaShelfを入れ直してください",
         EngineState.Running => (Reading is { } r ? $"VRAM {Gb(r.VramUsed)} / {Gb(r.VramTotal)} GB" : "ComfyUI " + ComfyText) + (QueueCount > 0 ? $"・予約{QueueCount}件" : ""),
         EngineState.Starting => "少し待ってください",
         _ => "生成を始めると起動します",
@@ -532,13 +520,21 @@ public sealed partial class CreateHub : ObservableObject
     {
         if (Downloads.FirstOrDefault(d => d.Key == update.Key) is not { } item)
             Downloads.Insert(0, item = new CreateDownload(update.Key));
+        var wasDone = item.State == "done";
         item.Apply(update);
+        if (!wasDone && item.State == "done")
+            _doneAt.Add(DateTimeOffset.Now);
         OnPropertyChanged(nameof(ActiveDownloads));
         DownloadsChanged?.Invoke();
         return item;
     }
 
     public int ActiveDownloads => Downloads.Count(d => d.IsActive);
+
+    private readonly List<DateTimeOffset> _doneAt = [];
+
+    /// <summary>今日終わったダウンロード・保存の数（MediaShelf を開いてから。一覧から消しても減らない）。</summary>
+    public int DownloadsDoneToday => _doneAt.Count(at => DownloadDay.Of(at) == DownloadDay.Today);
 
     public void RaiseResults() => ResultsChanged?.Invoke();
 

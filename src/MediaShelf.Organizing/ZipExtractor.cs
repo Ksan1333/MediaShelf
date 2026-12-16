@@ -51,7 +51,7 @@ public static class ZipExtractor
         if (Directory.Exists(destination) || File.Exists(destination))
             return Fail($"同じ名前のフォルダーがすでにあります（{Path.GetFileName(destination)}）。上書きはしません");
         if (Directory.Exists(destination + MoveExecutor.PartialSuffix) || File.Exists(destination + MoveExecutor.PartialSuffix))
-            return Fail("前回の途中の展開が残っています。設定の「途中で止まった操作」で片付けてから、もう一度展開してください");
+            return Fail("前回の途中の展開が残っています。お手入れの「バックアップ」の「途中で止まった操作」で片付けてから、もう一度展開してください");
 
         List<(string Entry, string Name, long Size, bool IsFolder)> items;
         try

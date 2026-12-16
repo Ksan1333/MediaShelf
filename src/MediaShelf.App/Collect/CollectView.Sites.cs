@@ -28,6 +28,9 @@ public sealed partial class CollectView : ISiteBrowser
     RouteBar? bar;
     SiteRoute? route;
 
+    /// <summary>あまり使わないので、帯の「ほかのサイト」にまとめるサイト（2026-12-16。巡回に入れれば、帯に並ぶ。「URL から保存」は提供元が空）。</summary>
+    static readonly string[] RareSites = [Sources.X, Sources.Dlsite, Sources.AsmrOne, ""];
+
     /// <summary>今出している画面の名前。</summary>
     string current = "";
 
@@ -75,12 +78,15 @@ public sealed partial class CollectView : ISiteBrowser
         made.SiteModeChosen += () => Site?.ShowSite();
         made.FolderChosen += () => Screen?.PickFolder();
         made.HideChanged += SetHides;
+        made.PanelChosen += () => (Screen as CreateSitePage)?.TogglePanel();
         made.MoreRequested += ShowMoreMenu;
 
         // 届いた数・保存中の数。まとめて保存したときに何度も数え直さないように、少し待ってから 1 度だけ
         var timer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(250) };
         timer.Tick += (_, _) => { timer.Stop(); if (IsVisible) UpdateBar(); }; // 見ていない間の分は、次に出したとき（Select）にまとめて
         downloads.Changed += (_, _) => Dispatcher.BeginInvoke(timer.Start);
+        if (shell.Create is { } create)
+            create.DownloadsChanged += timer.Start;
 
         SetUpAddress();
         return made;
@@ -116,10 +122,13 @@ public sealed partial class CollectView : ISiteBrowser
         var (screen, site) = (Screen, Site);
         var today = DownloadDay.Today;
         var arrived = downloads.Jobs.Where(j => j is { State: DownloadState.Completed, Path: not null, CompletedAt: { } at } && DownloadDay.Of(at) == today).ToList();
+        var rest = pages.Select(p => p.Name).Where(name => name != DownloadsPageName && !IsCreateSite(name) && !route.Order.Contains(SourceOf(name))).ToLookup(name => RareSites.Contains(SourceOf(name)));
         bar.Show(new RouteBarView
         {
             Route = [.. route.Order.Select(source => Stop(NameOf(source)))],
-            Others = [.. pages.Select(p => p.Name).Where(name => name != DownloadsPageName && !IsCreateSite(name) && !route.Order.Contains(SourceOf(name))).Select(Stop)],
+            Others = [.. rest[false].Select(Stop)],
+            Rare = [.. rest[true].Select(Stop)],
+            Panel = (screen as CreateSitePage)?.IsPanelOpen,
             Create = [.. pages.Select(p => p.Name).Where(IsCreateSite).Select(Stop)],
             Current = current,
             Return = screen?.ReturnLabel,
@@ -134,8 +143,9 @@ public sealed partial class CollectView : ISiteBrowser
             ItemLabel = screen?.ItemLabel ?? "",
             ItemDone = screen?.ItemDone ?? "",
             Next = site is not null && route.Next(site.Source) is { } next ? Stop(NameOf(next)) : null,
-            Arrived = arrived.Count,
-            Waiting = downloads.Jobs.Count(j => j.IsActive),
+            // モデルのダウンロードと参考画像の保存も数える（進み具合はダウンロードの画面の「モデルと参考画像」）
+            Arrived = arrived.Count + (shell.Create?.DownloadsDoneToday ?? 0),
+            Waiting = downloads.Jobs.Count(j => j.IsActive) + (shell.Create?.ActiveDownloads ?? 0),
             Thumbs = [.. arrived.OrderByDescending(j => j.CompletedAt).Select(j => j.Thumbnail).OfType<ImageSource>().Take(3)],
         });
     }
@@ -274,7 +284,7 @@ public sealed partial class CollectView : ISiteBrowser
         var menu = MenuAt(target);
         if (screen is CreateSitePage made)
         {
-            Add(menu, "右の欄を出す", () => made.ShowPanel(!made.IsPanelOpen), made.IsPanelOpen);
+            Add(menu, "右の欄を出す", made.TogglePanel, made.IsPanelOpen);
             Add(menu, "既定のブラウザーで開く", () => CreatePages.OpenUrl(made.Address), isEnabled: made.Address.Length > 0);
             Add(menu, "最初のページを開く", made.GoHome);
             menu.Items.Add(new Separator());

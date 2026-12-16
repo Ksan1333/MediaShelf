@@ -96,7 +96,7 @@ public sealed class LiteVideos(string dir)
             _job?.Cts.Cancel();
             _job = null;
             if (ffmpeg is null)
-                return new LiteStatus.Failed("PC に ffmpeg がないので、低画質版を作れません（PC の MediaShelf の設定 › スマホから見る）");
+                return new LiteStatus.Failed("PC に ffmpeg がないので、低画質版を作れません（PC の MediaShelf の「スマホから見る」で、ffmpeg の場所を決めてください）");
             var j = new Job { Key = key, Cts = new CancellationTokenSource() };
             j.Task = Task.Run(async () =>
             {

@@ -231,4 +231,28 @@ public sealed class SiteRouteTests
         Assert.Equal(new DateOnly(2026, 12, 15), Day(16, 5, 59));
         Assert.Equal(new DateOnly(2026, 12, 16), Day(16, 6, 0));
     }
+
+    /// <summary>画面の部品を作るもの。</summary>
+    [Collection(ViewCollection.Name)]
+    public sealed class OnScreen
+    {
+        /// <summary>帯: あまり使わないサイトは「ほかのサイト」の中。狭くなると、名前を省き、巡回しないサイトも中へ移す。今いるサイトは、どちらでも外に出す。</summary>
+        [Fact]
+        public void RouteBar_PutsRareSitesInTheMenu() => UiThread.Run(() =>
+        {
+            static RouteStop Stop(string name) => new(name, name.ToLowerInvariant());
+            var bar = new RouteBar();
+            string[] Menu(double width, string current)
+            {
+                bar.Show(new RouteBarView { Route = [Stop("Hitomi")], Others = [Stop("Pixiv")], Create = [Stop("Civitai")], Rare = [Stop("X"), Stop("Dlsite")], Current = current, IsBrowser = true });
+                UiThread.Layout(bar, width, 100);
+                return [.. bar.InMenu().Select(s => s.Name)];
+            }
+            Assert.Equal(["X", "Dlsite"], Menu(1600, "Hitomi"));
+            Assert.Equal(["X"], Menu(1600, "Dlsite"));
+            Assert.Equal(["Pixiv", "Civitai", "X", "Dlsite"], Menu(330, "Hitomi"));
+            Assert.Equal(["Pixiv", "X", "Dlsite"], Menu(330, "Civitai"));
+            return Task.CompletedTask;
+        });
+    }
 }

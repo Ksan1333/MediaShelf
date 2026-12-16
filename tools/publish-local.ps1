@@ -13,6 +13,10 @@ if (-not (Test-Path (Join-Path $InstallDir 'MediaShelf.exe'))) {
     throw "インストール版が見つかりません（$InstallDir）。KsanHub か Setup.exe で入れてからやりなおしてください。"
 }
 
+# いっしょに入れる生成エンジンが、今の engine/ から作ったものか
+node (Join-Path $PSScriptRoot 'engine-source.mjs') check
+if ($LASTEXITCODE -ne 0) { throw '生成エンジンが今のソースと合いません。先に tools\build-engine.ps1 を動かしてください' }
+
 # 中間の置き場は毎回新しく作る
 $staging = Join-Path $root "artifacts\local\$(Get-Date -Format yyyyMMdd-HHmmss)"
 # Release（tools\release.ps1）と同じ形（単一ファイルにしない）で作る
@@ -27,7 +31,7 @@ if ($serverQuit.ExitCode -ne 0) { Write-Warning 'スマホから見るサーバ�
 
 $installRoot = (Resolve-Path $InstallDir).Path.TrimEnd('\')
 function Get-InstalledProcess {
-    Get-Process MediaShelf, ruffle -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase) }
+    Get-Process MediaShelf, ruffle, kiln-engine -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($installRoot + '\', [StringComparison]::OrdinalIgnoreCase) }
 }
 # サーバーは終わる合図（Mutex）を出してから少しのあいだ残るので、10 秒まで消えるのを待つ
 $until = (Get-Date).AddSeconds(10)

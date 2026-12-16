@@ -16,8 +16,7 @@ public sealed class RealEngineFactAttribute : FactAttribute
     {
         if (Environment.GetEnvironmentVariable("MEDIASHELF_ENGINE_EXE") is { Length: > 0 } e && File.Exists(e)) return e;
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
-            foreach (var k in new[] { "release", "debug" })
-                if (Path.Combine(d.FullName, "engine", "target", k, "kiln-engine.exe") is var p && File.Exists(p)) return p;
+            if (Path.Combine(d.FullName, "lib", "engine", "kiln-engine.exe") is var p && File.Exists(p)) return p;
         return null;
     }
 }

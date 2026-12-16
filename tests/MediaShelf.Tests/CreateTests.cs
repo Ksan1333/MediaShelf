@@ -387,11 +387,54 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
-    /// <summary>生成エンジンがないときは、準備の画面を出す。設定の「作る」は、準備への案内だけ。</summary>
+    /// <summary>サイトの右の欄は、中身のあるページでだけ出す。自分で閉じた・一覧で出したときは、次からもそうする。</summary>
     [Fact]
-    public void WithoutEngine_ShowsSetup() => Run((shell, hub) =>
+    public void SitePanel_OpensOnlyForPagesWithContent() => Run((shell, hub) =>
     {
-        Assert.True(SetupPanel.IsNeeded(hub));
+        var page = new CreateSitePage(shell, hub, CreateSites.All[0], _ => { });
+        void Go(SiteItem? item, bool open)
+        {
+            page.Pose(item, null);
+            Assert.Equal(open, page.IsPanelOpen);
+        }
+        Go(null, false);
+        Go(new SiteItem.Post(1), true);
+        Go(null, false);
+        page.TogglePanel(); // 一覧で出す → 出したまま
+        Go(new SiteItem.Post(1), true);
+        Go(null, true);
+        page.TogglePanel(); // 一覧で閉じる → はじめの出し方
+        Go(null, false);
+        Go(new SiteItem.Post(1), true);
+        page.TogglePanel(); // 中身のあるページで閉じる → 閉じたまま
+        Go(new SiteItem.Post(2), false);
+        Assert.False(new CreateSitePage(shell, hub, CreateSites.All[0], _ => { }).IsPanelOpen); // 作り直しても覚えている
+        page.TogglePanel();
+        Go(null, false);
+        Go(new SiteItem.Post(2), true);
+    });
+
+    /// <summary>今日終わったダウンロードの数は、同じものを 2 度数えず、一覧から消しても減らない。</summary>
+    [Fact]
+    public void Downloads_AreCountedOnce() => Run((_, hub) =>
+    {
+        var before = hub.DownloadsDoneToday;
+        var update = JsonSerializer.Deserialize<DownloadUpdate>("""{"key":"t:1","name":"架空","state":"downloading","received":1,"total":2}""", EngineProtocol.Json)!;
+        hub.Track(update);
+        Assert.Equal(before, hub.DownloadsDoneToday);
+        hub.Track(update with { State = "done" });
+        hub.Track(update with { State = "done" });
+        hub.ClearFinishedDownloads();
+        Assert.Equal(before + 1, hub.DownloadsDoneToday);
+    });
+
+    /// <summary>ComfyUI の場所が決まっていなければ、準備の画面を出す。生成の記録がまだないときの設定の「作る」は、準備への案内だけ。</summary>
+    [Fact]
+    public void WithoutComfyUi_ShowsSetup() => Run((shell, ready) =>
+    {
+        Assert.True(ready.IsReady);
+        Assert.True(SetupPanel.IsNeeded(ready));
+        var hub = new CreateHub(_temp.Combine("none"), _temp.Combine("none-ui"), new FakeRecycleBin(), _temp.Combine("none.exe"));
         var host = new System.Windows.Controls.StackPanel();
         host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Create/CreateParts.xaml", UriKind.Relative) });
         Assert.Single(new CreateSettings(host, shell, hub).Groups);

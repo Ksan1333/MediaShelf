@@ -1,20 +1,15 @@
-﻿# 生成エンジン（engine/。kiln-engine.exe）の配布物を作る（2026-12-16。Kiln の統合の段階 7）。この PC だけで行い、公開はしない。
-# 例: .\tools\build-engine.ps1                  … 手元で試す分（アプリの「手元のzipから入れる」で入れる）
-#     .\tools\build-engine.ps1 -Release v3.2.0  … その Release に添付する分（アプリの「生成エンジンを追加する」がここから取る）
-# できるもの:
-#   artifacts\engine\MediaShelf-Engine-<エンジンの版>-x64.zip
-#   src\MediaShelf.Creating\engine-package.json（版・名前・SHA-256・大きさ。MediaShelf に埋め込み、これと同じ zip だけを受け付ける。コミットする）
-# このあとに作った MediaShelf だけが、この zip を受け付ける。エンジンを変えない Release では動かさない（前の Release の zip を取りに行く）。
+﻿# 生成エンジン（engine/ の kiln-engine.exe）を作り、lib\engine に置く（2026-12-16。Kiln の統合の段階 7）。この PC だけで行い、公開はしない。
+# MediaShelf をビルドすると、ここにある exe がいっしょに入る（2026-12-16 ユーザー決定「エンジンをインストーラーに入れる」。前は別の zip で配る作りだった）。
+# 例: .\tools\build-engine.ps1              … テストしてから作る
+#     .\tools\build-engine.ps1 -SkipTests   … 作るだけ
+# engine/ を変えたら動かす。変えたのに動かしていなければ、publish-local.ps1 と release.ps1 が止まる（lib\engine\source.txt で見分ける）。
 # 注意: Windows PowerShell 5.1 で日本語を正しく読むため、このファイルは UTF-8（BOM 付き）で保存する。
-param(
-    [ValidatePattern('^(v\d+\.\d+\.\d+)?$')] [string] $Release = '',
-    [switch] $SkipTests
-)
+param([switch] $SkipTests)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $engine = Join-Path $root 'engine'
 $target = Join-Path $root 'artifacts\engine-target'
-$output = Join-Path $root 'artifacts\engine'
+$output = Join-Path $root 'lib\engine'
 
 function Invoke-Cargo {
     # cargo は進み具合を stderr に書くので、Stop のままだと成功しても止まる。終了コードで判定する
@@ -31,25 +26,11 @@ $env:RUSTFLAGS = '-C target-feature=+crt-static'
 if (-not $SkipTests) { Invoke-Cargo test --workspace --locked --release }
 Invoke-Cargo build --release --locked
 
-$exe = Join-Path $target 'release\kiln-engine.exe'
-$info = & $exe version | ConvertFrom-Json
-$staging = Join-Path $output 'staging'
-if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
-New-Item -ItemType Directory -Force $staging | Out-Null
-Copy-Item $exe $staging
-$name = "MediaShelf-Engine-$($info.version)-x64.zip"
-$zip = Join-Path $output $name
-Compress-Archive -Path (Join-Path $staging '*') -DestinationPath $zip -Force
-Remove-Item -Recurse -Force $staging
-
-$package = [ordered]@{
-    version = $info.version
-    release = $Release
-    asset   = $name
-    sha256  = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-    bytes   = (Get-Item $zip).Length
-}
-$json = ($package | ConvertTo-Json -Compress) + "`n"
-[IO.File]::WriteAllText((Join-Path $root 'src\MediaShelf.Creating\engine-package.json'), $json, (New-Object Text.UTF8Encoding $false))
-Write-Output $zip
-Write-Output $json
+New-Item -ItemType Directory -Force $output | Out-Null
+Copy-Item (Join-Path $target 'release\kiln-engine.exe') $output -Force
+node (Join-Path $PSScriptRoot 'engine-source.mjs') notices (Join-Path $output 'THIRD-PARTY-NOTICES.txt')
+if ($LASTEXITCODE -ne 0) { throw '使っている部品のライセンスの一覧を作れませんでした' }
+node (Join-Path $PSScriptRoot 'engine-source.mjs') stamp
+if ($LASTEXITCODE -ne 0) { throw 'lib\engine\source.txt を書けませんでした' }
+& (Join-Path $output 'kiln-engine.exe') version
+Write-Output (Join-Path $output 'kiln-engine.exe')

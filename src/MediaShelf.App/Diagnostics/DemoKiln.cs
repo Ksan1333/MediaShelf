@@ -40,13 +40,11 @@ public static class DemoKiln
     {
         // 生成エンジンの代わりに、中身のないファイルを置く（見本では起動しない）
         var exe = Path.Combine(ksanHome, "engine", "kiln-engine.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+        File.WriteAllBytes(exe, []);
+        CreateDatabase(ksanHome);
         if (!empty)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
-            File.WriteAllBytes(exe, []);
-            CreateDatabase(ksanHome);
             Fill(ksanHome);
-        }
         var reading = new GpuReading("架空のGPU", 61, 84, 7L << 30, 12L << 30, "000.00", 92);
         var hub = new CreateHub(ksanHome, uiFolder, new NoTrash(), exe, () => reading);
         for (var i = 0; i <= 90; i++)

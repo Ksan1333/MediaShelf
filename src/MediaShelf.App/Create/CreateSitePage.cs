@@ -51,7 +51,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         _return = new ReturnPoint(() => _view.CoreWebView2);
         _return.Changed += () => Changed?.Invoke();
 
-        Panel = new SitePanel(this, shell, hub, site, status) { Open = Navigate, SaveImages = SaveImagesAsync, TogglePanel = () => ShowPanel(!IsPanelOpen) };
+        Panel = new SitePanel(this, shell, hub, site, status) { Open = Navigate, SaveImages = SaveImagesAsync, TogglePanel = TogglePanel };
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 320 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -66,7 +66,8 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         grid.Children.Add(Panel);
         _splitter = splitter;
         Content = grid;
-        ShowPanel(_hub.Ui<bool?>("sitePanel") ?? true, remember: false);
+        _mode = _hub.Ui<string>("sitePanelMode") ?? (_hub.Ui<bool?>("sitePanel") == false ? "closed" : "auto");
+        FitPanel();
 
         _poll = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(400) };
         _poll.Tick += async (_, _) => await PollAsync();
@@ -90,16 +91,44 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
 
     public bool IsPanelOpen { get; private set; }
 
-    /// <summary>右の欄を出す・畳む。ブラウザの上には重ねられないので、畳んだときは開くボタンだけの細い列にする。</summary>
-    public void ShowPanel(bool open, bool remember = true)
+    /// <summary>
+    /// 右の欄の出し方。auto: 見せる中身のあるページ（モデル・画像・投稿・リポジトリ）でだけ出す。open: 一覧のページで自分で出した（出したまま）。closed: 中身のあるページで自分で閉じた（閉じたまま）。
+    /// 前はいつも出していて、一覧のページでも幅を取っていた（2026-12-16 ユーザー希望「ダウンロード画面（サイト）を見直してほしい」）。
+    /// </summary>
+    private string _mode;
+
+    /// <summary>中身のあるページから一覧のページへ移ったら閉じ、戻ったら出す。</summary>
+    private void FitPanel()
+    {
+        var open = _mode == "open" || _mode == "auto" && Item is not null;
+        if (open && !IsPanelOpen && Item is not null)
+            Panel.ShowPageTab();
+        ShowPanel(open);
+    }
+
+    /// <summary>右の欄を自分で出す・閉じる（帯のボタン・「…」・欄の中のボタン）。どのページで押したかで、次からの出し方も決める。</summary>
+    public void TogglePanel()
+    {
+        _mode = (IsPanelOpen, Item is not null) switch
+        {
+            (true, true) => "closed",
+            (true, false) => _mode == "closed" ? "closed" : "auto",
+            (false, true) => "auto",
+            (false, false) => "open",
+        };
+        _hub.SaveUi("sitePanelMode", _mode);
+        ShowPanel(!IsPanelOpen);
+        Changed?.Invoke();
+    }
+
+    /// <summary>右の欄を出す・閉じる。ブラウザの上には重ねられないので、ページの幅を替える。</summary>
+    private void ShowPanel(bool open)
     {
         IsPanelOpen = open;
         Panel.IsFolded = !open;
-        _splitter.IsEnabled = open;
-        (_side.MinWidth, _side.MaxWidth) = open ? (300, 640) : (0, 40);
-        _side.Width = open ? new GridLength(Math.Clamp(_hub.Ui<double?>("sitePanelWidth") ?? 380, 300, 640)) : GridLength.Auto;
-        if (remember)
-            _hub.SaveUi("sitePanel", open);
+        _splitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        (_side.MinWidth, _side.MaxWidth) = open ? (300, 640) : (0, 0);
+        _side.Width = new GridLength(open ? Math.Clamp(_hub.Ui<double?>("sitePanelWidth") ?? 380, 300, 640) : 0);
         if (open)
             Panel.Show(Item);
     }
@@ -213,6 +242,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     {
         _pushed = "";
         Panel.Show(Item);
+        FitPanel();
         Changed?.Invoke();
     }
 
@@ -225,6 +255,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     internal void Pose(SiteItem? item, object? answer)
     {
         _demo = item;
+        FitPanel();
         Panel.Pose(item, answer);
         Changed?.Invoke();
     }
@@ -343,6 +374,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     {
         ShowPanel(true);
         Panel.Show(item, pinned: true);
+        Changed?.Invoke();
     }
 
     /// <summary>モデルを ComfyUI に置く（版の番号だけのときは、そのモデルを調べてから）。手持ち・OFF なら置かずに右の欄で見せる。</summary>

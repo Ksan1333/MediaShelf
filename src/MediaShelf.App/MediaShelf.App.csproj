@@ -49,6 +49,21 @@
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- 生成エンジンの置き場所（tools/build-engine.ps1 で engine/ から作る。2026-12-16 ユーザー決定「エンジンをインストーラーに入れる」） -->
+    <EngineDir>$(MSBuildThisFileDirectory)..\..\lib\engine\</EngineDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 別のプログラムなので engine\ に置く（生成やモデルの調べものを頼んだときだけ動かす） -->
+    <None Include="$(EngineDir)kiln-engine.exe;$(EngineDir)THIRD-PARTY-NOTICES.txt" Link="engine\%(Filename)%(Extension)" Visible="false"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <Target Name="CheckEngine" BeforeTargets="Build" Condition="!Exists('$(EngineDir)kiln-engine.exe')">
+    <Error Text="kiln-engine.exe がありません。先に tools/build-engine.ps1 を実行してください" />
+  </Target>
+
   <Target Name="CheckRuffle" BeforeTargets="Build" Condition="!Exists('$(RuffleDir)ruffle.exe')">
     <Error Text="ruffle.exe がありません。先に tools/get-ruffle.ps1 を実行してください（ADR 0005）" />
   </Target>

@@ -8,12 +8,12 @@ namespace MediaShelf.Creating;
 
 public enum EngineState
 {
-    /// <summary>まだ入っていない。</summary>
+    /// <summary>見つからない（いっしょに入るので、消されたときだけ）。</summary>
     Missing,
     Stopped,
     Starting,
     Running,
-    /// <summary>入っているが、この MediaShelf とは版が合わない（入れ直しを案内する）。</summary>
+    /// <summary>MediaShelf と版が合わない（いっしょに入るので、ふつうは起きない）。</summary>
     Incompatible,
 }
 
@@ -31,9 +31,8 @@ public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAs
     EngineClient? client;
     EngineState state = EngineState.Stopped;
 
-    /// <summary>既定の置き場（MediaShelf を更新しても消えないように、current の隣）。</summary>
-    public static string DefaultExe => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MediaShelf", "engine", "kiln-engine.exe");
+    /// <summary>既定の置き場。MediaShelf といっしょに入る（2026-12-16 ユーザー決定。前は別に追加するものだった）ので、版はいつも合う。</summary>
+    public static string DefaultExe => Path.Combine(AppContext.BaseDirectory, "engine", "kiln-engine.exe");
 
     public string Exe => exe;
     public TimeSpan Idle { get; set; } = idle;
@@ -59,7 +58,7 @@ public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAs
         try
         {
             if (Running is { } c) return c;
-            if (!File.Exists(exe)) throw new EngineException("生成エンジンがまだ入っていません。「作る」の画面から追加してください");
+            if (!File.Exists(exe)) throw new EngineException("生成エンジンのファイル（engine\\kiln-engine.exe）が見つかりません。MediaShelf を入れ直してください");
             if (OldKilnRunning()) throw new EngineException("前の Kiln が開いています。同じデータを使うので、Kiln を閉じてからもう一度試してください");
             Set(EngineState.Starting);
             try { return await StartAsync(ct).ConfigureAwait(false); }
@@ -113,7 +112,7 @@ public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAs
         {
             await c.DisposeAsync().ConfigureAwait(false);
             Set(EngineState.Incompatible);
-            throw new EngineException("生成エンジンの版が、この MediaShelf と合いません。生成エンジンを入れ直してください");
+            throw new EngineException("生成エンジンの版が、この MediaShelf と合いません。MediaShelf を入れ直してください");
         }
         LastStop = null;
         c.Event += (name, data) =>
@@ -199,13 +198,6 @@ public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAs
         var list = Process.GetProcessesByName("kiln");
         foreach (var p in list) p.Dispose();
         return list.Length > 0;
-    }
-
-    /// <summary>入れ直したので、前のものの「版が合わない」を忘れる。</summary>
-    public void Renewed()
-    {
-        if (state is EngineState.Incompatible) state = EngineState.Stopped;
-        StateChanged?.Invoke();
     }
 
     void Set(EngineState s)

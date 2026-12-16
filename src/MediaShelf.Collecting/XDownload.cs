@@ -93,7 +93,7 @@ public static partial class XDownload
         if (Has("Unable to download") || Has("getaddrinfo") || Has("timed out") || Has("Connection") || Has("network"))
             return new(YtDlpFailureKind.Other, "通信エラーです。接続を確認して再試行してください（" + text + "）");
         if (Has("ffmpeg") || Has("ffprobe"))
-            return new(YtDlpFailureKind.Other, "ffmpeg が見つからないか、処理に失敗しました。「設定」の「自動で入手・更新」を試してください（" + text + "）");
+            return new(YtDlpFailureKind.Other, "ffmpeg が見つからないか、処理に失敗しました。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」を試してください（" + text + "）");
         return new(YtDlpFailureKind.Other, text);
     }
 

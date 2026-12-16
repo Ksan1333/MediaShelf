@@ -9,11 +9,14 @@ using MediaShelf.Creating;
 namespace MediaShelf.App.Create;
 
 /// <summary>
-/// 「生成」を初めて開いたときの準備の画面。この PC で使えるかを見てから、生成エンジン・ComfyUI・ローカル LLM を入れる。
+/// 「生成」を初めて開いたときの準備の画面。この PC で使えるかを見てから、ComfyUI・ローカル LLM を入れる（生成エンジンは MediaShelf といっしょに入っている）。
 /// 勝手には何もダウンロードしない。
 /// </summary>
 internal sealed class SetupPanel : ScrollViewer
 {
+    /// <summary>入れている途中のようす。</summary>
+    private readonly record struct InstallStep(string Text, double? Percent);
+
     private sealed record ToolStatus(string? Installed, bool Installing, bool Nvidia);
 
     private sealed record ToolLatest(string Version, long Bytes);
@@ -67,7 +70,7 @@ internal sealed class SetupPanel : ScrollViewer
             (line.Foreground, line.FontWeight) = ((Brush)owner.FindResource("TextBrush"), FontWeights.SemiBold);
             _parts.Text(others, "Sub", what, 2);
         }
-        _parts.Text(others, "Sub", "「見る」「集める」「ツール」の画面は、生成エンジンがなくてもそのまま使えます。", 16);
+        _parts.Text(others, "Sub", "「見る」「集める」「ツール」の画面は、準備をしなくてもそのまま使えます。", 16);
         hub.EngineEvent += OnEvent;
     }
 
@@ -123,53 +126,38 @@ internal sealed class SetupPanel : ScrollViewer
             return b;
         }
 
-        // 1 生成エンジン
-        var engine = Card(_steps);
+        // 生成エンジンと記録は、ふつうは何もしなくてよい。困ったときだけ出す
         var has = _hub.HasEngine && _hub.Engine.State != EngineState.Incompatible;
-        _parts.Text(engine, "Section", "1　生成エンジン" + (has ? "：入っています" : ""));
-        if (has)
+        if (!has || !_hub.IsReady)
         {
-            if (_hub.DbState == KilnDbState.Newer)
+            var engine = Card(_steps);
+            _parts.Text(engine, "Section", has ? "生成の記録" : "生成エンジン");
+            if (!has)
+                _parts.Text(engine, "Warn", _hub.EngineText + "。MediaShelfを入れ直してください。", 6);
+            else if (_hub.DbState == KilnDbState.Newer)
                 _parts.Text(engine, "Warn", "生成の記録が、このMediaShelfより新しい形です。MediaShelfを更新してください。", 6);
-            else if (!_hub.IsReady)
+            else
                 Add(_parts.Row(engine), "生成の記録を用意する", () => _ = WorkAsync("生成の記録を用意しています", _ => _hub.PrepareDatabaseAsync()), primary: true);
         }
-        else
-        {
-            var package = _hub.Installer.Package;
-            _parts.Text(engine, "Sub", package is null ? "このMediaShelfに合う生成エンジンは、まだ配布されていません。新しい版のMediaShelfで追加できるようになります。"
-                : $"画像・動画の生成を受け持つプログラムです（{Sizes.Text(package.Bytes)}）。生成するときだけ起動し、しばらく使わないと自動で止まります。", 6);
-            if (package is not null && Judged?.Verdict != GpuVerdict.None)
-            {
-                var row = _parts.Row(engine);
-                if (package.Release.Length > 0)
-                    Add(row, Judged?.Verdict == GpuVerdict.Risky ? "それでも生成エンジンを追加する" : "生成エンジンを追加する", () => _ = InstallEngineAsync(null), primary: true);
-                Add(row, "手元のzipから入れる", () =>
-                {
-                    var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "生成エンジンの配布物|*.zip", Title = "生成エンジンの配布物を選ぶ" };
-                    if (dialog.ShowDialog() == true)
-                        _ = InstallEngineAsync(dialog.FileName);
-                }, primary: package.Release.Length == 0);
-            }
-        }
+        var usable = has && _hub.IsReady && Judged?.Verdict != GpuVerdict.None; // 専用の GPU がない PC では、大きなものを入れさせない
 
-        // 2 ComfyUI
+        // 1 ComfyUI
         var comfy = Card(_steps);
         var dir = _hub.Setting("comfy_dir", "");
-        _parts.Text(comfy, "Section", "2　ComfyUI" + (dir.Length > 0 ? "：決まっています" : ""));
-        _parts.Text(comfy, "Sub", dir.Length > 0 ? dir : "生成の中身を動かすプログラムです。生成エンジンが必要なときに裏で起動します。", 6);
-        if (has && _hub.IsReady && dir.Length == 0)
+        _parts.Text(comfy, "Section", "1　ComfyUI" + (dir.Length > 0 ? "：決まっています" : ""));
+        _parts.Text(comfy, "Sub", dir.Length > 0 ? dir : "生成の中身を動かすプログラムです。生成するときだけ裏で起動し、しばらく使わないと自動で止まります。", 6);
+        if (usable && dir.Length == 0)
         {
             var row = _parts.Row(comfy);
-            Add(row, "いっしょに入れる（おすすめ）", () => _ = InstallComfyAsync(), primary: true);
+            Add(row, Judged?.Verdict == GpuVerdict.Risky ? "それでもComfyUIを入れる" : "ComfyUIを入れる（おすすめ）", () => _ = InstallComfyAsync(), primary: true);
             Add(row, "今あるComfyUIを使う", PickComfy);
         }
 
-        // 3 ローカル LLM
+        // 2 ローカル LLM
         var llm = Card(_steps);
-        _parts.Text(llm, "Section", "3　ローカルLLM（なくても使えます）" + (_hub.HasLlm ? "：決まっています" : ""));
+        _parts.Text(llm, "Section", "2　ローカルLLM（なくても使えます）" + (_hub.HasLlm ? "：決まっています" : ""));
         _parts.Text(llm, "Sub", "日本語の文からプロンプトを考えたり、言葉で直したりするのに使います。プロンプトを英語で書けば、なくても生成できます。", 6);
-        if (has && _hub.IsReady && !_hub.HasLlm)
+        if (usable && !_hub.HasLlm)
         {
             var row = _parts.Row(llm);
             Add(row, "Ollamaを入れる", () => _ = InstallOllamaAsync());
@@ -205,17 +193,6 @@ internal sealed class SetupPanel : ScrollViewer
         (_working.Text, _bar.Visibility) = (step.Text + "…" + (step.Percent is { } p ? $"（{p:0}%）" : ""), Visibility.Visible);
         (_bar.IsIndeterminate, _bar.Value) = (step.Percent is null, step.Percent ?? 0);
     }
-
-    private Task InstallEngineAsync(string? zip) => WorkAsync("生成エンジンを追加しています", async cancel =>
-    {
-        var progress = new Progress<InstallStep>(s =>
-        {
-            if (_job is not null)
-                Step(s);
-        });
-        await _hub.InstallEngineAsync(zip, progress, cancel);
-        await _hub.PrepareDatabaseAsync();
-    });
 
     private Task InstallComfyAsync() => WorkAsync("ComfyUIの配布元を確かめています", async cancel =>
     {

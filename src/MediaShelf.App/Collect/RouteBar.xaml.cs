@@ -18,11 +18,17 @@ internal sealed record RouteBarView
     /// <summary>巡る順のサイト。</summary>
     public required IReadOnlyList<RouteStop> Route { get; init; }
 
-    /// <summary>巡回に入っていないサイト。</summary>
+    /// <summary>巡回に入っていないサイト（名前を付けて並べる）。</summary>
     public required IReadOnlyList<RouteStop> Others { get; init; }
 
-    /// <summary>Kiln から移したサイト（仕切りと「Kiln から」の印の後に並べる）。</summary>
+    /// <summary>「作る」で使うものを探すサイト（「作る素材」の後に並べる）。</summary>
     public IReadOnlyList<RouteStop> Create { get; init; } = [];
+
+    /// <summary>あまり使わないサイト（「ほかのサイト」の中。今いるサイトだけは外に出す）。</summary>
+    public IReadOnlyList<RouteStop> Rare { get; init; } = [];
+
+    /// <summary>右の欄を出しているか（右の欄のないサイトでは null）。</summary>
+    public bool? Panel { get; init; }
 
     /// <summary>今出しているサイトの名前。</summary>
     public required string Current { get; init; }
@@ -89,7 +95,7 @@ internal sealed partial class RouteBar : UserControl
     /// <summary>サイトのアイコンを右クリックした（画面の名前・その場所）。</summary>
     public event Action<string, FrameworkElement>? SiteMenuRequested;
 
-    public event Action? ReturnChosen, ArrivedChosen, NextPageChosen, NextSiteChosen, ConfirmChosen, ItemChosen, BulkChosen, SiteModeChosen, FolderChosen;
+    public event Action? ReturnChosen, ArrivedChosen, NextPageChosen, NextSiteChosen, ConfirmChosen, ItemChosen, BulkChosen, SiteModeChosen, FolderChosen, PanelChosen;
 
     /// <summary>もう見た作品を隠す・出すを切り替えた。</summary>
     public event Action<bool>? HideChanged;
@@ -127,14 +133,17 @@ internal sealed partial class RouteBar : UserControl
         if (next.Page is not null || next.Current != view?.Current)
             lastPage = next.Page;
         view = next;
-        var key = string.Join(',', next.Route.Select(s => s.Name)) + "|" + string.Join(',', next.Others.Select(s => s.Name)) + "|" + next.Create.Count + "|" + next.Current;
+        var key = string.Join(',', next.Route.Select(s => s.Name)) + "|" + string.Join(',', next.Others.Concat(next.Rare).Select(s => s.Name)) + "|" + next.Create.Count + "|" + next.Current;
         if (key != layoutKey)
         {
             layoutKey = key;
             BuildSites(next);
         }
-        foreach (var stop in next.Route.Concat(next.Others).Concat(next.Create))
-            UpdateSite(sites[stop.Name], stop, next);
+        foreach (var stop in next.Route.Concat(next.Others).Concat(next.Rare).Concat(next.Create))
+        {
+            if (sites.TryGetValue(stop.Name, out var site))
+                UpdateSite(site, stop, next);
+        }
         ShowArrived(next);
         ShowActions(next);
     }
@@ -161,7 +170,7 @@ internal sealed partial class RouteBar : UserControl
         foreach (var stop in v.Route)
         {
             // つなぐ線。幅が足りないときは短い線に替える
-            Border[] lines = [Line(26, until: 3), Line(8, from: 3)];
+            Border[] lines = [Line(26, until: 5), Line(8, from: 5)];
             var site = BuildSite(stop, v, 34, lines);
             Insert(at++, site.Button);
             foreach (var line in lines)
@@ -171,28 +180,44 @@ internal sealed partial class RouteBar : UserControl
         AddOthers(v.Others);
         if (v.Create.Count > 0)
         {
-            var mark = new TextBlock { Text = "Kiln から", FontSize = 13, Margin = new Thickness(14, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("SubtleTextBrush") };
-            var line = new Border { Width = 1, Height = 24, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Background = (Brush)FindResource("BorderBrush") };
-            FitRow.SetUntil(mark, 4);
-            FitRow.SetUntil(line, 4);
+            var mark = new TextBlock { Text = "作る素材", FontSize = 13, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("SubtleTextBrush") };
+            var line = new Border { Width = 1, Height = 24, Margin = new Thickness(4, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center, Background = (Brush)FindResource("BorderBrush") };
+            FitRow.SetUntil(mark, NamesUntil);
+            FitRow.SetUntil(line, IconsUntil);
             Insert(at++, line);
             Insert(at++, mark);
             AddOthers(v.Create);
         }
-        Set(Divider, v.Others.Count + v.Create.Count > 0);
-        Set(OthersButton, v.Others.Concat(v.Create).Any(s => s.Name != v.Current));
-        if (focused)
-            sites[v.Current].Button.Focus();
+        AddOthers(v.Rare.Where(s => s.Name == v.Current));
+        Set(Divider, v.Others.Count + v.Create.Count + v.Rare.Count > 0);
+        Set(OthersTextButton, v.Rare.Any(s => s.Name != v.Current));
+        Set(OthersButton, v.Others.Concat(v.Create).Concat(v.Rare).Any(s => s.Name != v.Current));
+        if (focused && sites.TryGetValue(v.Current, out var now))
+            now.Button.Focus();
 
         void AddOthers(IEnumerable<RouteStop> stops)
         {
             foreach (var stop in stops)
             {
                 var site = BuildSite(stop, v, stop.Name == v.Current ? 34 : 26, []);
-                site.Button.Margin = new Thickness(0, 0, 8, 0);
-                if (stop.Name != v.Current)
-                    FitRow.SetUntil(site.Button, 4); // 狭いときは「ほかのサイト」のボタン 1 つに
                 Insert(at++, site.Button);
+                if (stop.Name == v.Current)
+                {
+                    site.Button.Margin = new Thickness(0, 0, 12, 0);
+                    continue;
+                }
+                FitRow.SetUntil(site.Button, IconsUntil); // 狭いときは「ほかのサイト」の中に
+                var name = new TextBlock { Text = stop.Name, FontSize = 14, Margin = new Thickness(7, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand };
+                name.MouseLeftButtonUp += (_, _) => SiteChosen?.Invoke(stop.Name);
+                name.ContextMenuOpening += (_, e) =>
+                {
+                    e.Handled = true;
+                    SiteMenuRequested?.Invoke(stop.Name, site.Button);
+                };
+                FitRow.SetUntil(name, NamesUntil);
+                Insert(at++, name);
+                Insert(at++, new Border { Width = 8 }); // 名前を省いても、丸どうしがくっつかないように
+                FitRow.SetUntil(built[^1], IconsUntil);
             }
         }
 
@@ -202,6 +227,9 @@ internal sealed partial class RouteBar : UserControl
             built.Add(element);
         }
     }
+
+    /// <summary>サイトの名前を省く段階と、丸ごと「ほかのサイト」へ入れる段階。</summary>
+    const int NamesUntil = 2, IconsUntil = 6;
 
     static Border Line(double width, int from = 0, int until = int.MaxValue)
     {
@@ -351,6 +379,9 @@ internal sealed partial class RouteBar : UserControl
 
         Set(FolderButton, v.IsBrowser && v.NeedsFolder);
         Set(MoreButton, v.IsBrowser);
+        Set(PanelButton, v.Panel is not null);
+        PanelButton.ToolTip = v.Panel == true ? "右の欄を閉じる" : "右の欄を出す（ページの中身・探し方・保存したもの）";
+        AutomationProperties.SetName(PanelButton, v.Panel == true ? "右の欄を閉じる" : "右の欄を出す");
 
         Set(BulkButton, (item || site && page.Kind == SitePageKind.Creator) && page.Bulk.Length > 0);
         BulkText.Text = item && page.Bulk != PageBarState.ThisUser ? $"「{page.Bulk}」を全部保存" : "この人の作品を全部保存";
@@ -406,6 +437,7 @@ internal sealed partial class RouteBar : UserControl
     void OnHideToggle(object sender, RoutedEventArgs e) => HideChanged?.Invoke(HideToggle.IsChecked == true);
     void OnHideText(object sender, MouseButtonEventArgs e) => HideChanged?.Invoke(HideToggle.IsChecked != true);
     void OnFolder(object sender, RoutedEventArgs e) => FolderChosen?.Invoke();
+    void OnPanel(object sender, RoutedEventArgs e) => PanelChosen?.Invoke();
     void OnMore(object sender, RoutedEventArgs e) => MoreRequested?.Invoke(MoreButton);
     void OnBulk(object sender, RoutedEventArgs e) => BulkChosen?.Invoke();
     void OnNextPage(object sender, RoutedEventArgs e) => NextPageChosen?.Invoke();
@@ -414,13 +446,13 @@ internal sealed partial class RouteBar : UserControl
     void OnItem(object sender, RoutedEventArgs e) => ItemChosen?.Invoke();
     void OnSiteMode(object sender, RoutedEventArgs e) => SiteModeChosen?.Invoke();
 
-    /// <summary>「ほかのサイト」（狭いとき）: 名前で選ぶメニュー。</summary>
+    /// <summary>「ほかのサイト」: 名前で選ぶメニュー。狭くて帯に出せなかったサイトも入る。</summary>
     void OnOthers(object sender, RoutedEventArgs e)
     {
         if (view is null)
             return;
-        var menu = new ContextMenu { PlacementTarget = OthersButton, Placement = PlacementMode.Bottom, Style = (Style)FindResource("DarkContextMenu") };
-        foreach (var stop in view.Others.Concat(view.Create).Where(s => s.Name != view.Current))
+        var menu = new ContextMenu { PlacementTarget = (UIElement)sender, Placement = PlacementMode.Bottom, Style = (Style)FindResource("DarkContextMenu") };
+        foreach (var stop in InMenu())
         {
             var entry = new MenuItem { Header = stop.Name, Icon = Tile(stop, 18) };
             entry.Click += (_, _) => SiteChosen?.Invoke(stop.Name);
@@ -428,4 +460,8 @@ internal sealed partial class RouteBar : UserControl
         }
         menu.IsOpen = true;
     }
+
+    /// <summary>「ほかのサイト」のメニューに出すサイト（今の幅で、帯に出ていないもの）。</summary>
+    internal IReadOnlyList<RouteStop> InMenu() => view is null ? []
+        : [.. view.Others.Concat(view.Create).Where(s => s.Name != view.Current && !Row.Shows(sites[s.Name].Button)), .. view.Rare.Where(s => s.Name != view.Current)];
 }

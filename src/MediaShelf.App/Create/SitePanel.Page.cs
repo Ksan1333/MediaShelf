@@ -45,9 +45,8 @@ internal sealed partial class SitePanel
         {
             if (!_hub.HasEngine)
             {
-                _parts.Text(body, "Section", "中身を見るには、生成エンジンが要ります", bottom: 8).TextWrapping = TextWrapping.Wrap;
-                _parts.Text(body, "Sub", "モデルのダウンロードと参考画像の保存も、生成エンジンが行います。サイトを見るだけなら、このまま使えます。", bottom: 12);
-                body.Children.Add(Left(Press("準備の画面を開く", () => _shell.OpenCreatePage(ShellViewModel.GenerateLabel))));
+                _parts.Text(body, "Section", "生成エンジンが見つからないので、中身を見られません", bottom: 8).TextWrapping = TextWrapping.Wrap;
+                _parts.Text(body, "Sub", "モデルのダウンロードと参考画像の保存も、生成エンジンが行います。MediaShelf を入れ直してください。サイトを見るだけなら、このまま使えます。");
                 return;
             }
             _parts.Text(body, "Sub", "読み込んでいます…");

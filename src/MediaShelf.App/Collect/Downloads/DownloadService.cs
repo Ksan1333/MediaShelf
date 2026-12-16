@@ -1446,7 +1446,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             // うごイラは GIF にするので ffmpeg が要る（読みに行く前に確かめる）
             var ffmpeg = store.GetSetting(SettingKeys.FfmpegPath) is { } fp && File.Exists(fp) ? fp : null;
             if (illust.Type == 2 && ffmpeg is null)
-                throw new InvalidOperationException("うごイラを GIF にするには ffmpeg が必要です。「設定」の「自動で入手・更新」で入手してから再試行してください。");
+                throw new InvalidOperationException("うごイラを GIF にするには ffmpeg が必要です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してから再試行してください。");
             PixivUgoira? ugoira = null;
             List<string> urls;
             if (illust.Type == 2)
@@ -1692,7 +1692,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             var exe = store.GetSetting(SettingKeys.YtDlpPath);
             if (exe is null || !File.Exists(exe))
-                throw new InvalidOperationException("yt-dlp が未設定です。「設定」の「自動で入手・更新」で入手してください。");
+                throw new InvalidOperationException("yt-dlp が未設定です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください。");
             var baseFolder = FileNames.ResolveFolder(store, Sources.YouTube)
                 ?? throw new InvalidOperationException("YouTube の保存先が未設定です。YouTube 画面か「設定」で指定してください。");
             var folder = YtDlpDownload.PlaylistFolder(baseFolder, job.Folder);
@@ -1957,7 +1957,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             var exe = store.GetSetting(SettingKeys.YtDlpPath);
             if (exe is null || !File.Exists(exe))
-                throw new InvalidOperationException("yt-dlp が未設定です。「設定」の「自動で入手・更新」で入手してください。");
+                throw new InvalidOperationException("yt-dlp が未設定です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください。");
             // 投稿の URL（x.com/ユーザー名/status/…）から投稿者を記録し、登録した作者につなげる
             if (Uri.TryCreate(job.Url, UriKind.Absolute, out var postUrl) && postUrl.Segments.Length >= 3 && postUrl.Segments[1].Trim('/') != "i"
                 && CreatorAccounts.Parse($"https://x.com/{postUrl.Segments[1].Trim('/')}") is { Source: Sources.X } poster)
@@ -2628,7 +2628,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         {
             var exe = store.GetSetting(SettingKeys.YtDlpPath);
             if (exe is null || !File.Exists(exe))
-                throw new InvalidOperationException("yt-dlp が未設定です。「設定」の「自動で入手・更新」で入手してください。");
+                throw new InvalidOperationException("yt-dlp が未設定です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください。");
             var folder = FileNames.ResolveSaveFolder(store, Sources.Web)
                 ?? throw new InvalidOperationException("保存先が未設定です。「URL から保存」の画面か「設定」で指定してください。");
             await CreateFolderAsync(folder);
@@ -2655,7 +2655,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             // yt-dlp が対応していないページ：見えないブラウザでページの中の動画を探す
             var ytdlpError = error.Length > 0 ? error : $"yt-dlp がエラーで終了しました（{exitCode}）";
             if (ffmpeg is null)
-                throw new InvalidOperationException($"{ytdlpError}\nページの中の動画を探して保存するには ffmpeg が必要です。「設定」の「自動で入手・更新」で入手してください。");
+                throw new InvalidOperationException($"{ytdlpError}\nページの中の動画を探して保存するには ffmpeg が必要です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください。");
             job.State = DownloadState.Preparing;
             job.Progress = 0;
             Raise(job.Source, job.Id);

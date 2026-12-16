@@ -42,6 +42,9 @@ Check (-not (git ls-remote --tags origin "refs/tags/$tag")) "タグ $tag は Git
 $localTag = git tag --list $tag
 if ($localTag) { Check ((git rev-parse "$tag^{commit}") -eq (git rev-parse HEAD)) "ローカルのタグ $tag が HEAD を指していません" }
 
+node (Join-Path $PSScriptRoot 'engine-source.mjs') check
+Check ($LASTEXITCODE -eq 0) '生成エンジンが今のソースと合いません。先に tools\build-engine.ps1 を動かしてください'
+
 Step 'テスト'
 dotnet test MediaShelf.slnx -c Release -nologo
 Check ($LASTEXITCODE -eq 0) 'テストが失敗しました。公開しません'
@@ -52,6 +55,7 @@ $output = Join-Path $root "artifacts\release\$Version"
 foreach ($dir in $publish, $output) { if (Test-Path $dir) { Remove-Item -Recurse -Force $dir } }
 dotnet publish src\MediaShelf.App\MediaShelf.App.csproj -c Release -r win-x64 --self-contained false -o $publish -nologo
 Check ($LASTEXITCODE -eq 0) 'publish に失敗しました'
+Check (Test-Path (Join-Path $publish 'engine\kiln-engine.exe')) '生成エンジンが入っていません'
 dotnet tool restore
 # 2026-11-30: スマホから見るサーバー（MediaShelf.exe --server）が ASP.NET Core を使うので、デスクトップに加えて ASP.NET Core のランタイムも入れてもらう
 # 発行元（「インストールされているアプリ」の発行元）は Ksan1333（2026-12-01 ユーザー決定。exe の「会社」は MediaShelf.App.csproj）
@@ -62,13 +66,6 @@ Check ($LASTEXITCODE -eq 0) 'vpk pack に失敗しました'
 Get-ChildItem $output -File -Filter '*-Portable.zip' | Remove-Item -Force
 $assets = Get-ChildItem $output -File
 Check ($assets | Where-Object Name -like '*Setup.exe') 'Setup.exe ができていません'
-# 生成エンジンの zip（tools\build-engine.ps1 -Release $tag で作り、engine-package.json をコミットしてから）。この Release に添付すると決めたときだけ
-$engine = Get-Content (Join-Path $root 'src\MediaShelf.Creating\engine-package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($engine.release -eq $tag) {
-    $engineZip = Join-Path $root "artifacts\engine\$($engine.asset)"
-    Check ((Test-Path $engineZip) -and (Get-FileHash $engineZip -Algorithm SHA256).Hash -eq $engine.sha256) "生成エンジンの zip が engine-package.json と合いません（$engineZip）"
-    $assets = @($assets) + (Get-Item $engineZip)
-}
 $hashes = $assets | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
 
 Step 'タグとプッシュ'

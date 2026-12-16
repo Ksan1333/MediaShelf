@@ -32,7 +32,7 @@ internal sealed class CreateSettings
         _parts = new FormParts(owner, () => { });
         if (!hub.IsReady)
         {
-            var group = Group("作る", "生成エンジンを追加すると、ここで設定できます");
+            var group = Group("作る", "準備が終わると、ここで設定できます");
             Row(group, "準備", "「生成」の画面に、手順があります", _parts.Button("準備の画面を開く", () => shell.OpenCreatePage(ShellViewModel.GenerateLabel)));
             return;
         }
@@ -211,24 +211,6 @@ internal sealed class CreateSettings
             await _hub.Engine.StopAsync(TimeSpan.FromSeconds(15));
             _shell.StatusText = "生成エンジンを止めました";
         }));
-        if (_hub.Installer.Package is not { } package)
-            return;
-        var fromZip = Ask("手元のzipから…", "入れています…", async () =>
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "生成エンジンの配布物|*.zip", Title = "生成エンジンの配布物（zip）を選ぶ" };
-            if (dialog.ShowDialog() == true)
-                await InstallAsync(dialog.FileName);
-        });
-        Row(rows, "入れ直す", $"この版のMediaShelfに合うもの（{package.Version}）を入れ直します", package.Release.Length == 0 ? fromZip
-            : Buttons(Ask("入れ直す", "入れています…", () => InstallAsync(null)), fromZip));
-
-        async Task InstallAsync(string? zip)
-        {
-            if (_hub.Run.IsActive)
-                throw new EngineException("生成が終わってから入れ直してください");
-            await _hub.InstallEngineAsync(zip, new Progress<InstallStep>(s => _shell.StatusText = s.Text + (s.Percent is { } p ? $"（{p:0}%）" : "")), CancellationToken.None);
-            _shell.StatusText = "生成エンジンを入れ直しました";
-        }
     }
 
     private void Comfy()

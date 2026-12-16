@@ -15,7 +15,7 @@ namespace MediaShelf.App.Create;
 
 /// <summary>
 /// Kiln から移したサイトの右の欄。このページ（モデル・画像・投稿・Hugging Face のリポジトリの中身。SitePanel.Page.cs）・
-/// 保存したもの（Civitai のコレクション。SitePanel.Saved.cs）・進み具合。中身は生成エンジンに頼んで読む（ComfyUI は起動しない）。
+/// 保存したもの（Civitai のコレクション。SitePanel.Saved.cs）。進み具合はダウンロードの画面に出す。中身は生成エンジンに頼んで読む（ComfyUI は起動しない）。
 /// </summary>
 internal sealed partial class SitePanel : DockPanel
 {
@@ -45,6 +45,8 @@ internal sealed partial class SitePanel : DockPanel
     {
         (_owner, _shell, _hub, _site, _status, _parts) = (owner, shell, hub, site, status, new FormParts(owner, () => { }));
         _fold = new Button { Style = _parts.Style("NavButton"), Width = 32, Height = 32, FontSize = 12, VerticalAlignment = VerticalAlignment.Top };
+        (_fold.Content, _fold.ToolTip) = ("", "右の欄を閉じる");
+        AutomationProperties.SetName(_fold, "右の欄を閉じる");
         _fold.Click += (_, _) => TogglePanel!();
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };
         SetDock(_fold, Dock.Right);
@@ -53,7 +55,7 @@ internal sealed partial class SitePanel : DockPanel
         SetDock(head, Dock.Top);
         Children.Add(head);
         Children.Add(_scroll);
-        (string Tab, string Label)[] tabs = site.IsCivitai ? [("page", "このページ"), ("saved", "保存したもの"), ("progress", "進み具合")] : [("page", "このページ"), ("progress", "進み具合")];
+        (string Tab, string Label)[] tabs = site.IsCivitai ? [("page", "このページ"), ("saved", "保存したもの")] : [("page", "このページ")];
         foreach (var (tab, label) in tabs)
         {
             var button = new RadioButton { Style = _parts.Style("PageTab"), Content = label, GroupName = "site-" + site.Id, IsChecked = tab == _tab, Uid = tab, Margin = new Thickness(0, 0, 16, 0) };
@@ -63,7 +65,7 @@ internal sealed partial class SitePanel : DockPanel
         // 進み具合・手持ちは続けて何度も変わるので、まとめて描き直す
         _later = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(300) };
         _later.Tick += (_, _) => { _later.Stop(); Draw(); };
-        hub.DownloadsChanged += OnProgress;
+        hub.DownloadsChanged += Later;
         hub.ModelsChanged += () => { _answers.Clear(); Later(); }; // 手持ちかどうかが変わった
         hub.EngineEvent += OnEngineEvent;
     }
@@ -84,18 +86,14 @@ internal sealed partial class SitePanel : DockPanel
         get => _folded;
         set
         {
+            var opened = _folded && !value;
             _folded = value;
-            _tabs.Visibility = _scroll.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
-            (_fold.Content, _fold.ToolTip) = value ? ("", "右の欄を出す") : ("", "右の欄を畳む");
-            AutomationProperties.SetName(_fold, (string)_fold.ToolTip);
+            Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            if (value)
+                (_pinned, _item) = (false, _pageItem); // 押したものを見せていたら、ページのものに戻す
+            else if (opened)
+                Draw(); // 閉じている間に移ったページの中身
         }
-    }
-
-    private void OnProgress()
-    {
-        var count = _hub.ActiveDownloads;
-        _tabs.Children.OfType<RadioButton>().First(b => b.Uid == "progress").Tag = count > 0 ? count.ToString() : null;
-        Later();
     }
 
     /// <summary>少しあとで描き直す。選ぶ欄を開いている間は描き直さない（欄が閉じてしまう）。</summary>
@@ -119,7 +117,7 @@ internal sealed partial class SitePanel : DockPanel
     public void Show(SiteItem? item, bool pinned = false)
     {
         if (pinned)
-            _tabs.Children.OfType<RadioButton>().First(b => b.Uid == "page").IsChecked = true;
+            ShowPageTab();
         else
         {
             if (_pinned && item == _pageItem)
@@ -132,6 +130,9 @@ internal sealed partial class SitePanel : DockPanel
         _item = item;
         Draw();
     }
+
+    /// <summary>「このページ」に替える。</summary>
+    public void ShowPageTab() => _tabs.Children.OfType<RadioButton>().First(b => b.Uid == "page").IsChecked = true;
 
     internal void Pose(SiteItem? item, object? answer)
     {
@@ -148,24 +149,12 @@ internal sealed partial class SitePanel : DockPanel
         var top = _drawn == (_item, _tab) ? _scroll.VerticalOffset : 0;
         _drawn = (_item, _tab);
         var body = new StackPanel { Margin = new Thickness(0, 0, 10, 20) };
-        if (_tab == "progress")
-            DrawProgress(body);
-        else if (_tab == "saved")
+        if (_tab == "saved")
             DrawSaved(body);
         else
             DrawPage(body);
         _scroll.Content = body;
         _scroll.ScrollToVerticalOffset(top);
-    }
-
-    private void DrawProgress(StackPanel body)
-    {
-        if (_hub.Downloads.Count == 0)
-            _parts.Text(body, "Sub", "進んでいるダウンロード・保存はありません。");
-        foreach (var d in _hub.Downloads)
-            body.Children.Add(new CreateDownloadRow(_owner, _hub, d, _status));
-        if (_hub.Downloads.Any(d => !d.IsActive))
-            body.Children.Add(Left(_parts.Button("終わったものを一覧から消す", () => { _hub.ClearFinishedDownloads(); Draw(); })));
     }
 
     // ---- 部品 ----

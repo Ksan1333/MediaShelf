@@ -660,7 +660,7 @@ public partial class PlaylistPanel : UserControl
 
     bool ReadyToSave()
     {
-        string? problem = YtDlpExe() is null ? "yt-dlp が未設定です。「設定」の「自動で入手・更新」で入手してください。"
+        string? problem = YtDlpExe() is null ? "yt-dlp が未設定です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください。"
             : FileNames.ResolveFolder(store, Sources.YouTube) is null ? "YouTube の保存先が未設定です。右上の「保存先を選ぶ」で指定してください。"
             : null;
         if (problem is null) return true;

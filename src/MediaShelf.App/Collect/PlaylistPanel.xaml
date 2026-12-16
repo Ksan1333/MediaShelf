@@ -30,7 +30,7 @@
         <DockPanel Grid.Column="0">
             <StackPanel DockPanel.Dock="Top">
                 <DockPanel>
-                    <!-- yt-dlp を配布元の最新に置き換える（2026-12-01 ユーザー「最新にするボタンを YouTube のサイト画面にもおける？」）。「設定」の「自動で入手・更新」の yt-dlp と同じ -->
+                    <!-- yt-dlp を配布元の最新に置き換える（2026-12-01 ユーザー「最新にするボタンを YouTube のサイト画面にもおける？」）。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」の yt-dlp と同じ -->
                     <ui:Button x:Name="UpdateYtDlpButton" DockPanel.Dock="Right" Content="yt-dlp を更新" Icon="{ui:SymbolIcon ArrowDownload24}"
                                VerticalAlignment="Center" Click="OnUpdateYtDlp"
                                ToolTip="保存に使う yt-dlp を最新にします。「保存できる画質が見つかりませんでした」と出たときは、まずこれを押してから「再開」してください。"/>
