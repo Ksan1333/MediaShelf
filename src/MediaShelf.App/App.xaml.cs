@@ -13,6 +13,9 @@ public partial class App : Application
     /// <summary>画面のスレッドが止まったら crash.log に残す見張り（2026-11-20 フリーズ対策の見張り）。</summary>
     private UiStallMonitor? _stallMonitor;
 
+    /// <summary>Win+E を受け取るフック（設定で入れているときだけ。2026-12-16）。</summary>
+    private WinEHook? _winE;
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -111,6 +114,9 @@ public partial class App : Application
         // 前回のタブは開き直さない（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）。
         // 窓を出す前に切り替えて、最初の画面を 2 度描かない（v1.14.0）
         shell.ShowHome();
+        // 2026-12-16: フォルダーを開くよう頼まれて起動した（ホームの代わりに、そのフォルダーを出す）
+        if (FolderArgument.MessageFrom(e.Args, skipExe: false) is { } asked && asked != FolderArgument.HomeMessage)
+            shell.OpenFromWindows(asked, inPlace: true);
 
         Task? reload = null;
         // ふつうの MediaShelf として動き始める: ライブラリを読み込み、再走査・自動のタグ
@@ -162,8 +168,29 @@ public partial class App : Application
         // 2026-11-30: スマホから見るサーバーのトレイの「設定を開く」（--remote-page）で起動した
         if (e.Args.Contains(Remote.ServerControl.RemotePageArg))
             _ = messages.ReceiveAsync(Remote.ServerControl.RemotePageMessage);
+        void UpdateWinE()
+        {
+            var on = shell.OpensWinE;
+            if (on && _winE is null)
+                _winE = new WinEHook(() => Dispatcher.InvokeAsync(() => messages.ReceiveAsync(FolderArgument.HomeMessage)));
+            else if (!on)
+            {
+                _winE?.Dispose();
+                _winE = null;
+            }
+        }
+        shell.WinEChanged += UpdateWinE;
+        UpdateWinE();
         _ = messages.ReadyAsync(async path =>
         {
+            // 2026-12-16: Windows から頼まれたフォルダー・Win+E
+            if (path == FolderArgument.HomeMessage || FolderArgument.FolderOf(path) is not null)
+            {
+                if (shell.IsViewerOnly)
+                    _ = shell.LeaveViewerOnlyAsync();
+                shell.OpenFromWindows(path, inPlace: false);
+                return;
+            }
             // スマホから見るサーバーのトレイから「設定を開く」（ファイルではない）
             if (path == Remote.ServerControl.RemotePageMessage)
             {
@@ -178,6 +205,7 @@ public partial class App : Application
         {
             MediaShelf.App.Collect.CrashLog.Write("終了処理 アプリを終える");
             _listening.Cancel();
+            _winE?.Dispose();
             DataMirror.LaunchMirror(placement);
         };
 

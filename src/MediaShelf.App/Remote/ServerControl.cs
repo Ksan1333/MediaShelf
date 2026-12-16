@@ -74,14 +74,17 @@ public static class ServerControl
     public static bool RequestRestart() => Signal(RestartEventName);
 
     /// <summary>MediaShelf 本体を「スマホから見る」のページで開く（動いていれば、そちらが前に出てページを開く）。</summary>
-    public static bool OpenRemotePage()
+    public static bool OpenRemotePage() => StartApp(RemotePageArg);
+
+    /// <summary>MediaShelf 本体を、引数を付けて起こす（動いていれば、そちらに渡る）。</summary>
+    public static bool StartApp(string argument)
     {
         if (Environment.ProcessPath is not { } exe)
             return false;
         try
         {
             var start = new ProcessStartInfo(exe) { UseShellExecute = false };
-            start.ArgumentList.Add(RemotePageArg);
+            start.ArgumentList.Add(argument);
             using var _ = Process.Start(start);
             return true;
         }

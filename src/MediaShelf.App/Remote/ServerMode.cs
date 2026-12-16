@@ -59,6 +59,7 @@ internal sealed class ServerHost(Application app)
     private TrayIcon? _tray;
     private DispatcherTimerHolder? _retry;
     private DispatcherTimerHolder? _tipTimer;
+    private Services.WinEHook? _winE;
     private bool _exiting;
     private bool _restarting;
 
@@ -88,7 +89,8 @@ internal sealed class ServerHost(Application app)
         _cacheDir = Path.Combine(local, "MediaShelf-cache", "remote");
         await StartServerAsync();
         // 一時停止は本体のページ・スマホからも変わるので、トレイの説明は少しごとに合わせ直す
-        _tipTimer = new DispatcherTimerHolder(TimeSpan.FromSeconds(3), () => { UpdateTip(); return Task.CompletedTask; });
+        _tipTimer = new DispatcherTimerHolder(TimeSpan.FromSeconds(3), () => { UpdateTip(); UpdateWinE(); return Task.CompletedTask; });
+        UpdateWinE();
         // 棚が出せないとき（本体がまだ DB を新しくしていない）は、1 分ごとに確かめて、出せるようになったら起こし直す
         _retry = new DispatcherTimerHolder(TimeSpan.FromMinutes(1), async () =>
         {
@@ -98,6 +100,22 @@ internal sealed class ServerHost(Application app)
             if (problem is null)
                 await RestartAsync();
         });
+    }
+
+    /// <summary>
+    /// Win+E を MediaShelf で開く設定（2026-12-16）なら、本体が動いていない間はここで受けて本体を起こす
+    /// （Windows が登録を見ずにエクスプローラーへ送る PC では、動いているプログラムがないと受け取れないため）。
+    /// </summary>
+    private void UpdateWinE()
+    {
+        var on = FolderHandler.IsWinEOn();
+        if (on && _winE is null)
+            _winE = new WinEHook(() => ServerControl.StartApp(FolderArgument.Home), ServerControl.IsAppRunning);
+        else if (!on)
+        {
+            _winE?.Dispose();
+            _winE = null;
+        }
     }
 
     private async Task StartServerAsync()
@@ -264,6 +282,7 @@ internal sealed class ServerHost(Application app)
     {
         _retry?.Dispose();
         _tipTimer?.Dispose();
+        _winE?.Dispose();
         _tray?.Dispose();
         _tray = null;
         try

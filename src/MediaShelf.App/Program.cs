@@ -50,6 +50,14 @@ public static class Program
             return;
         }
 
+        // 2026-12-16: フォルダー・Win+E を MediaShelf で開く設定のとき。出せないもの（コントロールパネルなど）は、起動せずにエクスプローラーへ渡す
+        var folder = Services.FolderArgument.MessageFrom(args);
+        if (folder is not null && Services.FolderArgument.IsForExplorer(folder))
+        {
+            Services.FolderArgument.HandToExplorer(folder);
+            return;
+        }
+
         // 2026-11-22 ユーザー希望「2 回目に起動したときは、新しく開かずに 1 つ目の窓を前に出す」: MediaShelf は 1 つだけ動かす（SingleInstance）。
         // もう動いていれば、そちらの窓を前に出して（ほかのアプリから開くファイルを頼まれたとき（v1.13.0）は、そのファイルを渡して）終わる。
         // 画面の書き出し（--render-snapshot）では、動いている MediaShelf に触れない
@@ -57,7 +65,7 @@ public static class Program
         if (!args.Contains("--render-snapshot"))
         {
             // 2026-11-30: スマホから見るサーバーのトレイの「設定を開く」（--remote-page）なら、そのページを開いてもらう
-            instance = Services.SingleInstance.Claim(Services.OpenFileChannel.PathFromArgs(args)
+            instance = Services.SingleInstance.Claim(Services.OpenFileChannel.PathFromArgs(args) ?? folder
                 ?? (args.Contains(Remote.ServerControl.RemotePageArg) ? Remote.ServerControl.RemotePageMessage : Services.OpenFileChannel.ActivateMessage));
             if (instance.Result != Services.SingleInstanceResult.Owner)
             {
@@ -92,7 +100,11 @@ public static class Program
         {
             using var software = Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Software", writable: true);
             if (software is not null)
+            {
+                Services.FolderHandler.SetFolders(software, "", on: false); // 2026-12-16: 前の登録（エクスプローラー・ほかのアプリ）に戻す
+                Services.FolderHandler.SetWinE(software, "", on: false);
                 Services.FileAssociation.Unregister(software);
+            }
             Services.FileAssociation.NotifyShell();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)

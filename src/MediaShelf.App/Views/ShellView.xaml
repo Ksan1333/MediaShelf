@@ -4083,6 +4083,25 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
+                    <!-- 2026-12-16 ユーザー希望「エクスプローラー化したい」: チェックを入れたときだけ登録し、外すと前の登録に戻す -->
+                    <TextBlock Text="エクスプローラーの代わりに使う" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="ほかのアプリの「フォルダーを開く」やデスクトップのフォルダーを、MediaShelf で開きます。コントロールパネルやごみ箱など MediaShelf で出せないものは、エクスプローラーで開きます。" />
+                    <Border Style="{StaticResource SettingsBody}">
+                        <StackPanel>
+                            <CheckBox x:Name="OpensFoldersCheck" Margin="0,6,0,0" Content="フォルダーを MediaShelf で開く" IsChecked="{Binding OpensFolders}" />
+                            <CheckBox x:Name="OpensWinECheck" Margin="0,8,0,0" Content="Win+E で MediaShelf を開く" IsChecked="{Binding OpensWinE}"
+                                      ToolTip="Windows によっては、MediaShelf か「スマホから見る」のサーバーが動いている間だけ効きます（動いていないときはエクスプローラーが開きます）" />
+                            <TextBlock Margin="0,8,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap" Text="{Binding FolderHandlerText}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding FolderHandlerText}" Value=""><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
                     <!-- 2026-11-30: MediaRelay を統合（スマホから見る。docs/design/mediashelf-remote.md）。設定は「ツール › スマホから見る」のページにある -->
                     <TextBlock Text="スマホから見る" Style="{StaticResource SettingsHeading}" />
                     <TextBlock Style="{StaticResource SettingsNote}" Text="スマホ（MediaShelf Pocket・iPhone のブラウザーの MediaShelf Go）から、この PC の漫画とフォルダーを見られるようにします。サーバーはタスクトレイに常駐し、MediaShelf を閉じても動きます。端末をつなぐ・公開するフォルダー・外からつなぐ（Tailscale）は、左の一覧の「ツール › スマホから見る」で決めます。" />
