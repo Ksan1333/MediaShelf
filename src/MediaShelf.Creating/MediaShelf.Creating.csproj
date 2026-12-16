@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    作る（Kiln から移した部分の C# 側。2026-12-16。docs/design/kiln-integration/README.md）。
+    生成エンジン（engine/ の kiln-engine.exe）の起動とやり取り、kiln.db の読み書き、GPU の確かめ。画面は MediaShelf.App。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <ProjectReference Include="..\MediaShelf.Collecting\MediaShelf.Collecting.csproj" />
+    <InternalsVisibleTo Include="MediaShelf.Creating.Tests" />
+  </ItemGroup>
+
+</Project>
