@@ -21,7 +21,22 @@ public sealed class TabStripPanel : Panel
     public double MinTabWidth { get; set; } = 56;
 
     /// <summary>並べる向き。縦のときは、幅いっぱい・高さ <see cref="RowHeight"/> で並べる（入らない分は外の ScrollViewer で送る）。</summary>
-    public Orientation Orientation { get; set; } = Orientation.Horizontal;
+    public Orientation Orientation
+    {
+        get => (Orientation)GetValue(OrientationProperty);
+        set => SetValue(OrientationProperty, value);
+    }
+
+    public static readonly DependencyProperty OrientationProperty = DependencyProperty.Register(nameof(Orientation), typeof(Orientation), typeof(TabStripPanel),
+        new FrameworkPropertyMetadata(Orientation.Horizontal, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsArrange,
+            static (o, _) => ((TabStripPanel)o).ForgetPlaces()));
+
+    /// <summary>向きが変わった: 前の向きの場所からはすべらせない。</summary>
+    private void ForgetPlaces()
+    {
+        _lastLeft.Clear();
+        _arrangedOnce = false;
+    }
 
     public double RowHeight { get; set; } = 34;
 

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using MediaShelf.App.ViewModels;
@@ -46,6 +47,10 @@ public partial class ShellView : UserControl
             window.Closed -= OnWindowClosedReleaseCreators;
             window.Closed += OnWindowClosedReleaseCreators;
             OnWindowStateChanged(window, EventArgs.Empty);
+            // 2026-12-16: お気に入り（エクスプローラーのピン留め）は、窓を出してから裏で読み、窓に戻るたびに読み直す
+            window.Activated -= OnWindowActivated;
+            window.Activated += OnWindowActivated;
+            OnWindowActivated(window, EventArgs.Empty);
         };
         DataContextChanged += (_, e) =>
         {
@@ -60,6 +65,7 @@ public partial class ShellView : UserControl
                     ScrollToSettingsSection(shell.SettingsSection); // 画面を作る前に選んでいた節（前は目次の ListBox の選択が拾っていた）
                 UpdateSortHeaders(shell);
                 PlaceSidebarTrees(shell); // 2026-11-27: 閉じたまま起動したら、ツリーは画面の左
+                PlaceTabs(shell);
                 shell.VideoWindow = _videoWindow;
                 // 2026-11-24: 新着の整理の「作者を登録…」は、集めるの作者の登録（X を探して入れる）を使う
                 shell.AuthorRegistrar = (name, adult) => EnsureCollect(shell) is { } collect
@@ -79,6 +85,12 @@ public partial class ShellView : UserControl
     }
 
     private nint _videoWindow;
+
+    private void OnWindowActivated(object? sender, EventArgs e)
+    {
+        if (DataContext is ShellViewModel shell)
+            _ = shell.RefreshPinnedAsync();
+    }
 
     private void OnWindowClosingReleaseCollect(object? sender, System.ComponentModel.CancelEventArgs e)
     {
@@ -182,6 +194,30 @@ public partial class ShellView : UserControl
         // 閉じている間は下の段がないので、一覧は高さいっぱい
         var collapsed = DataContext is ShellViewModel { IsSidebarCollapsed: true };
         SideNavList.MaxHeight = collapsed ? double.PositiveInfinity : Math.Max(100, SidebarSplit.ActualHeight - 120);
+        FitTabs();
+    }
+
+    /// <summary>
+    /// タブの並び（ScreenTabBox）を、サイドバーの下の段（縦）か、窓のいちばん上の帯（横）に置く（2026-12-16 ユーザー希望「画面の並べ方はこれ参考にして」）。
+    /// 並びは 1 つだけで、選び・ドラッグ・右クリックはどちらでも同じ。
+    /// </summary>
+    private void PlaceTabs(ShellViewModel shell)
+    {
+        var (from, to) = shell.ShowSideTabs ? (TopTabHost, SideTabHost) : (SideTabHost, TopTabHost);
+        if (ReferenceEquals(to.Child, ScreenTabBox))
+            return;
+        from.Child = null;
+        to.Child = ScreenTabBox;
+        FitTabs();
+    }
+
+    /// <summary>タブの並びの大きさの上限: 縦ならサイドバーの高さの 3 割（3 つ分は必ず出す）、横なら検索欄などを除いた帯の幅。</summary>
+    private void FitTabs()
+    {
+        var side = ReferenceEquals(SideTabHost.Child, ScreenTabBox);
+        ScreenTabBox.MaxHeight = side ? Math.Max(3, Math.Floor(Sidebar.ActualHeight * 0.3 / 34)) * 34 : double.PositiveInfinity;
+        // 左のボタン（232）・＋ボタン（32）・窓のボタン（46×3）と、検索欄（240 と左右の空き 72）を残す
+        ScreenTabBox.MaxWidth = side ? double.PositiveInfinity : Math.Max(0, ScreenTabStrip.ActualWidth - TopNav.Width - 32 - 46 * 3 - 240 - 72);
     }
 
     /// <summary>
@@ -474,6 +510,8 @@ public partial class ShellView : UserControl
             UpdateSortHeaders(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsSidebarCollapsed))
             PlaceSidebarTrees(shell); // 2026-11-27
+        if (e.PropertyName == nameof(ShellViewModel.ShowSideTabs))
+            PlaceTabs(shell);
         if (e.PropertyName == nameof(ShellViewModel.CollectPageName) && shell.CollectPageName is { } collectPage)
             ShowCollect(shell, collectPage);
         if (e.PropertyName is nameof(ShellViewModel.IsArtistsPage) or nameof(ShellViewModel.ShowAuthorParts))
@@ -1047,8 +1085,7 @@ public partial class ShellView : UserControl
     /// </summary>
     private void OnTabStripSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        // 左のボタン（232）・＋ボタン（32）・窓のボタン（46×3）と、検索欄（240 と左右の空き 72）を残す
-        ScreenTabBox.MaxWidth = Math.Max(0, e.NewSize.Width - TopNav.Width - 32 - 46 * 3 - 240 - 72);
+        FitTabs();
         PlaceViewerBelowTabs();
     }
 
@@ -1061,6 +1098,7 @@ public partial class ShellView : UserControl
         if (!ScreenTabBox.IsLoaded || ScreenTabBox.SelectedItem is not { } tab
             || ScreenTabBox.ItemContainerGenerator.ContainerFromItem(tab) is not ListBoxItem item)
             return;
+        item.BringIntoView(); // 2026-12-16: サイドバーの縦の並びは、多いとスクロールする
         item.ApplyTemplate();
         if (item.Template?.FindName("Sel", item) is UIElement selected)
             selected.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(180)))
@@ -1072,27 +1110,13 @@ public partial class ShellView : UserControl
     /// <summary>画面上の点（物理ピクセル）が、タブの帯の上か（2026-11-18: 分けたタブを、別の窓の帯の上で離して戻す）。</summary>
     internal bool IsOverTabStrip(Point screen)
     {
-        if (!ScreenTabStrip.IsVisible || PresentationSource.FromVisual(ScreenTabStrip) is null)
+        // タブがサイドバーにあれば、見出しを含むタブの段（2026-12-16）
+        FrameworkElement strip = ReferenceEquals(SideTabHost.Child, ScreenTabBox) ? SideTabs : ScreenTabStrip;
+        if (!strip.IsVisible || PresentationSource.FromVisual(strip) is null)
             return false;
         // 帯の内側だけ（2026-11-25: 上下に広げたら、外れた直後に元の窓へ戻るようになった。TabDragReorder.TearDistance）
-        var point = ScreenTabStrip.PointFromScreen(screen);
-        return point.X >= 0 && point.Y >= 0 && point.X < ScreenTabStrip.ActualWidth && point.Y < ScreenTabStrip.ActualHeight;
-    }
-
-    /// <summary>画面上の点（物理ピクセル）で離したタブを入れる位置（真ん中がその点より左にあるタブの数）。</summary>
-    internal int TabInsertIndexAt(Point screen)
-    {
-        var x = ScreenTabBox.PointFromScreen(screen).X;
-        var index = 0;
-        foreach (var item in ScreenTabBox.Items)
-        {
-            if (ScreenTabBox.ItemContainerGenerator.ContainerFromItem(item) is not FrameworkElement container || !container.IsVisible)
-                continue;
-            var left = container.TranslatePoint(new Point(0, 0), ScreenTabBox).X;
-            if (left + container.ActualWidth / 2 < x)
-                index++;
-        }
-        return index;
+        var point = strip.PointFromScreen(screen);
+        return point.X >= 0 && point.Y >= 0 && point.X < strip.ActualWidth && point.Y < strip.ActualHeight;
     }
 
     /// <summary>全画面にしている（ビューアはタブの帯も覆う）。</summary>
@@ -1134,6 +1158,13 @@ public partial class ShellView : UserControl
         MaximizeGlyph.Text = maximized ? "\uE923" : "\uE922"; // 元に戻す・最大化
         MaximizeButton.ToolTip = maximized ? "元に戻す" : "最大化";
         System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, maximized ? "元に戻す" : "最大化");
+    }
+
+    /// <summary>左の一覧の見出し（ライブラリ・集める・ツール）を押した: そのまとまりを閉じる・開く。</summary>
+    private void OnNavSectionClick(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: CollectionViewGroup { Name: string section } } && DataContext is ShellViewModel shell)
+            shell.ToggleNavSection(section);
     }
 
     /// <summary>左の一覧の項目の右クリック（v0.71.0）: 項目を選ばない（今のタブを動かさない）。メニューはそのまま開く。</summary>

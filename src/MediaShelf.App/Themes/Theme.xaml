@@ -699,7 +699,7 @@
                 <!-- 2026-11-12「タブをアニメーションのように塗るっと動くようにしたい」: マウスを乗せた地はふわっと出入りする。
                      今のタブの地（Sel）は、選び直したときに ShellView がふわっと出す（最初の表示はすぐ出す） -->
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Grid Margin="0,0,4,0" Height="30">
+                    <Grid x:Name="Root" Margin="0,0,4,0" Height="30">
                         <Border x:Name="Hover" CornerRadius="6" Background="{StaticResource SurfaceBrush}" Opacity="0" />
                         <Border x:Name="Sel" CornerRadius="6" Background="{StaticResource Surface2Brush}" Visibility="Hidden" />
                         <Border x:Name="Bd" Padding="10,0,6,0" ClipToBounds="True" Background="Transparent">
@@ -724,6 +724,10 @@
                                 </BeginStoryboard>
                             </Trigger.ExitActions>
                         </Trigger>
+                        <!-- サイドバーに縦に並べているとき（2026-12-16）は、上の項目と同じ幅 -->
+                        <DataTrigger Binding="{Binding DataContext.ShowSideTabs, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                            <Setter TargetName="Root" Property="Margin" Value="0" />
+                        </DataTrigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Sel" Property="Visibility" Value="Visible" />
                             <Setter Property="Foreground" Value="{StaticResource TextBrush}" />

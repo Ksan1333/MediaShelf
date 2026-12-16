@@ -631,6 +631,14 @@
                 </MenuItem>
                 <Separator />
                 <!-- それぞれだけの操作 -->
+                <!-- 2026-12-16: サイドバーのお気に入り（エクスプローラーのクイック アクセスのピン留め）に付ける・外す -->
+                <MenuItem Header="{Binding PlacementTarget.Tag.CardPinText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="pin"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanPin, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE718;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <!-- 2026-11-24 ユーザー指摘「フォルダー画面でサイドバー右クリックでフォルダ追加とかできない」「フォルダー上で Ctrl+X や C、V がきかない」:
                      フォルダー画面のフォルダー（一覧のカード・左のツリーの行）は、エクスプローラーと同じく新しいフォルダー・切り取り・コピー・そのフォルダーへの貼り付け -->
                 <MenuItem Header="新しいフォルダー…" CommandParameter="new-folder"
@@ -1491,6 +1499,21 @@
                     </Trigger>
                 </Style.Triggers>
             </Style>
+            <!-- 画面のタブの題名と閉じるボタン: サイドバーを閉じてアイコンだけにしている間は出さない（題名はツールチップ） -->
+            <Style x:Key="TabLabel" TargetType="TextBlock">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding DataContext.SideTabsIconOnly, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="TabClosePart" TargetType="Border">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding DataContext.SideTabsIconOnly, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
             <Style x:Key="SidebarNavPart" TargetType="FrameworkElement">
                 <Style.Triggers>
                     <DataTrigger Binding="{Binding DataContext.IsNavVisible, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="False">
@@ -1655,33 +1678,51 @@
                 <!-- 2026-11-13: サイドバーを閉じる・開くボタンは、サイドバーの右上のつまみ（SidebarHandle）に移した -->
                 <!-- 2026-11-27 ユーザー希望「Youtubeみたいにしたい。ホームから全体的に下に下げて、三本戦とMediaShelfアイコンと文言を置く」: アプリの名前は
                      タブの帯の左端（2026-11-24〜）からサイドバーのいちばん上（≡ の右）へ移した（BrandMark。押しても何もしない） -->
-                <ListBox x:Name="ScreenTabBox" DockPanel.Dock="Left" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Center" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
-                         Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                         AutomationProperties.Name="画面のタブ">
-                    <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate><views:TabStripPanel ClipToBounds="True" MaxTabWidth="190" /></ItemsPanelTemplate>
-                    </ListBox.ItemsPanel>
-                    <ListBox.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:ScreenTab}">
-                            <Grid Background="Transparent" ContextMenu="{StaticResource ScreenTabMenu}"
-                                  Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="14" Text="{Binding Glyph}" Foreground="{Binding TileKey, Converter={x:Static views:NavTiles.Brush}}" />
-                                <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="13" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <Button Grid.Column="2" Style="{StaticResource ChipRemoveButton}" ToolTip="タブを閉じる (Ctrl+W)"
-                                        Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
-                                        Visibility="{Binding CanClose, Converter={StaticResource BoolToVisibility}}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                <!-- 2026-12-16: タブの置き場所は 2 つ。ふだんはサイドバーの下の段に縦（SideTabHost）、設定で切ったときとギャラリーと並べている間は、ここに横（ShellView.PlaceTabs） -->
+                <Decorator x:Name="TopTabHost" DockPanel.Dock="Left">
+                    <ListBox x:Name="ScreenTabBox" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Center" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
+                             Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             AutomationProperties.Name="画面のタブ">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <views:TabStripPanel ClipToBounds="True" MaxTabWidth="190">
+                                    <views:TabStripPanel.Style>
+                                        <Style TargetType="views:TabStripPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding ShowSideTabs}" Value="True">
+                                                    <Setter Property="Orientation" Value="Vertical" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </views:TabStripPanel.Style>
+                                </views:TabStripPanel>
+                            </ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ScreenTab}">
+                                <Grid Background="Transparent" ContextMenu="{StaticResource ScreenTabMenu}"
+                                      Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="14" Text="{Binding Glyph}" Foreground="{Binding TileKey, Converter={x:Static views:NavTiles.Brush}}" />
+                                    <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="13" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Style="{StaticResource TabLabel}" />
+                                    <Border Grid.Column="2" Style="{StaticResource TabClosePart}">
+                                    <Button Style="{StaticResource ChipRemoveButton}" ToolTip="タブを閉じる (Ctrl+W)"
+                                            Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                                            Visibility="{Binding CanClose, Converter={StaticResource BoolToVisibility}}" />
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Decorator>
                 <Button DockPanel.Dock="Left" Style="{StaticResource NavButton}" Content="&#xE710;" FontSize="12" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
-                        Command="{Binding NewTabCommand}" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ" />
+                        Command="{Binding NewTabCommand}" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ"
+                        Visibility="{Binding ShowTopTabs, Converter={StaticResource BoolToVisibility}}" />
                 <!-- 検索（2026-12-15: 題名の下の段から最上段の真ん中へ。左右の空きは窓をつかんで動かすところ）。ビューア・動画だけを出している間は出さない -->
                 <Grid x:Name="TopSearch" Margin="24,0,48,0" VerticalAlignment="Center">
                     <Grid.Style>
@@ -1857,6 +1898,20 @@
                                Foreground="{StaticResource MutedBrush}" Style="{StaticResource SidebarExpandedOnly}" />
                     </Grid>
                 </Border>
+                <!-- 2026-12-16 ユーザー希望「画面の並べ方はこれ参考にして」: 開いているタブを縦に並べる。多いときはこの段の中でスクロールする（高さの上限は FitSideNavList） -->
+                <DockPanel x:Name="SideTabs" DockPanel.Dock="Bottom" Background="Transparent" Visibility="{Binding ShowSideTabs, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel DockPanel.Dock="Top">
+                        <Border Height="1" Margin="8,4,8,0" Background="{StaticResource BorderBrush}" />
+                        <DockPanel Margin="10,2,0,2" Style="{StaticResource SidebarExpandedOnly}">
+                            <Button DockPanel.Dock="Right" Style="{StaticResource NavButton}" Content="&#xE710;" FontSize="12" Command="{Binding NewTabCommand}"
+                                    ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ" />
+                            <TextBlock Text="タブ" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
+                        </DockPanel>
+                        <!-- 閉じている間は見出しを出さないので、線の下を少しあける -->
+                        <Border Height="4" Visibility="{Binding IsSidebarCollapsed, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                    <Decorator x:Name="SideTabHost" />
+                </DockPanel>
                 <!-- ルートの一覧は v0.57.0 から設定の「ルート」だけに出す（サイドバーの項目が隠れるため。2026-11-04 ユーザー指定） -->
 
                 <Grid>
@@ -1915,11 +1970,45 @@
                     </ListBox.Style>
                     <ListBox.GroupStyle>
                         <GroupStyle>
+                            <!-- 2026-12-16: 見出しを押すと、そのまとまりを閉じる・開く（お気に入り・PC・タブも並ぶので、低い窓ではすぐいっぱいになるため） -->
+                            <GroupStyle.ContainerStyle>
+                                <Style TargetType="GroupItem">
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="GroupItem">
+                                                <StackPanel>
+                                                    <ContentPresenter />
+                                                    <ItemsPresenter>
+                                                        <ItemsPresenter.Visibility>
+                                                            <MultiBinding Converter="{x:Static views:NavSectionVisibility.Instance}">
+                                                                <Binding Path="Name" />
+                                                                <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                                <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                            </MultiBinding>
+                                                        </ItemsPresenter.Visibility>
+                                                    </ItemsPresenter>
+                                                </StackPanel>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </Style>
+                            </GroupStyle.ContainerStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
-                                    <StackPanel x:Name="Header">
+                                    <StackPanel x:Name="Header" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnNavSectionClick" ToolTip="押すと閉じる・開く">
                                         <Border Height="1" Margin="8,7,8,0" Background="{StaticResource BorderBrush}" />
-                                        <TextBlock Text="{Binding Name}" Margin="10,8,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SubtleTextBrush}" />
+                                        <DockPanel Margin="10,8,12,4">
+                                            <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}">
+                                                <TextBlock.Visibility>
+                                                    <MultiBinding Converter="{x:Static views:NavSectionVisibility.WhenClosed}">
+                                                        <Binding Path="Name" />
+                                                        <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                        <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                    </MultiBinding>
+                                                </TextBlock.Visibility>
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SubtleTextBrush}" />
+                                        </DockPanel>
                                     </StackPanel>
                                     <DataTemplate.Triggers>
                                         <!-- 閉じている間は見出しの文字を出さない（アイコンだけ）。同日ユーザー希望「サイドバーの閉じた時のアイコンの位置は閉じてないときと同じ高さにおいて」で、見出しの高さは残す -->
@@ -1956,7 +2045,8 @@
                         </ControlTemplate>
                     </GridSplitter.Template>
                 </GridSplitter>
-                <Grid x:Name="SidebarTrees" Grid.Row="2" TextElement.FontSize="13">
+                <!-- 右の余白（8）にスクロールバーを入れて、ドライブの空きが切れないようにする -->
+                <Grid x:Name="SidebarTrees" Grid.Row="2" Margin="0,0,-8,0" TextElement.FontSize="13">
                     <TreeView x:Name="DiskTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー"
                               AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop"
                               Visibility="{Binding SidebarShowsDiskTree, Converter={StaticResource BoolToVisibility}}" />
@@ -3764,6 +3854,13 @@
                                 <TextBlock TextWrapping="Wrap" Text="ビューア・動画を開いたら、右に情報の欄を出す（開いている間に「情報」・I で出し入れすると、その状態を覚える）" />
                             </CheckBox>
                         </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="画面のタブ" Style="{StaticResource SettingsHeading}" />
+                    <Border Style="{StaticResource SettingsBody}">
+                        <CheckBox IsChecked="{Binding TabsInSidebar}">
+                            <TextBlock TextWrapping="Wrap" Text="タブをサイドバーに縦に並べる（切ると、窓のいちばん上に横に並べます）" />
+                        </CheckBox>
                     </Border>
 
                     <!-- 年齢区分とぼかし（§5.9） -->

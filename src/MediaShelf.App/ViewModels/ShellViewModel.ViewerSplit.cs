@@ -91,6 +91,9 @@ public sealed partial class ShellViewModel
             ClearPicks(); // サイドバー（メディアの一覧）を隠すので、そこで選んだ作品を帯の相手に残さない
         OnPropertyChanged(nameof(IsSplitShown));
         OnPropertyChanged(nameof(ShowInnerTree)); // 2026-11-27
+        OnPropertyChanged(nameof(ShowTopTabs)); // 2026-12-16: サイドバーがない間は、タブを上に出す
+        OnPropertyChanged(nameof(SideTabsIconOnly));
+        OnPropertyChanged(nameof(ShowSideTabs));
         if (shown)
             FollowViewedInGallery();
     }

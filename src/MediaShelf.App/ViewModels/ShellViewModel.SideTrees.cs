@@ -161,6 +161,8 @@ public sealed partial class ShellViewModel
     {
         Services.UiActivity.Mark("BuildDiskTree"); // 2026-11-20 フリーズ対策の見張り（#3）
         var tree = new ObservableCollection<SideTreeNode>();
+        if (BuildPinnedNode() is { } pinned)
+            tree.Add(pinned);
         // 2026-11-20 フリーズ対策 #3: 登録したフォルダーの有無は、読み込んだときに裏で確かめた状態を使う（前はここで問い合わせていた）。
         // ドライブは裏で読んだ値（ReadDrives）。まだ読んでいなければ、読み終わったときに作り直す。
         // 2026-11-22 ユーザー指摘「年齢区分でR18にしてるだけのフォルダが…登録フォルダになってたりと変」: 裏の登録（ルート）ではなく、
@@ -180,7 +182,7 @@ public sealed partial class ShellViewModel
             UsedRatio = s.TotalBytes > 0 ? Math.Clamp(1 - (double)s.FreeBytes / s.TotalBytes, 0, 1) : null,
             SideText = s.TotalBytes > 0 ? DriveFreeText(s.FreeBytes) : null,
         }).ToList();
-        tree.Add(GroupNode("PC", drives, "この PC のドライブ"));
+        tree.Add(GroupNode("PC", drives, "この PC のドライブ", "\uE977"));
         return tree;
     }
 
@@ -206,16 +208,25 @@ public sealed partial class ShellViewModel
             ResetDiskTree();
     }
 
-    private static SideTreeNode GroupNode(string header, IReadOnlyList<SideTreeNode> children, string? toolTip = null)
+    private SideTreeNode GroupNode(string header, IReadOnlyList<SideTreeNode> children, string? toolTip = null, string? glyph = null)
     {
-        var node = new SideTreeNode(SideNodeKind.Group, header, header, toolTip: toolTip) { IsExpanded = true };
+        var node = new SideTreeNode(SideNodeKind.Group, header, header, toolTip: toolTip) { Glyph = glyph, IsExpanded = !_closedGroups.Contains(header) };
+        node.PropertyChanged += (_, e) =>
+        {
+            // 閉じたまとまりは覚える（2026-12-16: サイドバーにお気に入りとタブも並ぶので、使わないまとまりを閉じたままにできるように）
+            if (e.PropertyName == nameof(SideTreeNode.IsExpanded) && (node.IsExpanded ? _closedGroups.Remove(header) : _closedGroups.Add(header)))
+                SaveSettings();
+        };
         foreach (var child in children)
             node.Children.Add(child);
         return node;
     }
 
-    private static SideTreeNode FolderNode(string path, string name, string? toolTip = null) =>
-        new(SideNodeKind.Folder, name, path, loadChildren: () => SubfolderNodesAsync(path), toolTip: toolTip);
+    /// <summary>左のツリーで閉じてあるまとまり（お気に入り・登録したフォルダー・PC）。</summary>
+    private readonly HashSet<string> _closedGroups = [];
+
+    private static SideTreeNode FolderNode(string path, string name, string? toolTip = null, string? glyph = null) =>
+        new(SideNodeKind.Folder, name, path, loadChildren: () => SubfolderNodesAsync(path), toolTip: toolTip) { Glyph = glyph };
 
     /// <summary>フォルダーの直下のフォルダー（隠し・システムのものは除く。名前の順）。読めなければ空。</summary>
     private static async Task<IReadOnlyList<SideTreeNode>> SubfolderNodesAsync(string path)

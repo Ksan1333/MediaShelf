@@ -66,9 +66,9 @@ public sealed class SnapshotRendererTests : IDisposable
         Assert.True(new FileInfo(path).Length > 1000);
     }
 
-    /// <summary>v0.71.0: 画面のタブの帯を描く。足したタブの名前が描かれ、今のタブだけ地が明るい（v1.7.0 から Pocket に合わせて上の線をやめた）。</summary>
+    /// <summary>画面のタブを描く（2026-12-16 からサイドバーの下に縦）。足したタブの行が増え、今のタブだけ地が明るい。</summary>
     [Fact]
-    public void ScreenTabs_AreDrawnAboveTheHeader()
+    public void ScreenTabs_AreDrawnInTheSidebar()
     {
         var one = Path.Combine(_tempDir, "one-tab.png");
         var three = Path.Combine(_tempDir, "three-tabs.png");
@@ -80,13 +80,13 @@ public sealed class SnapshotRendererTests : IDisposable
         });
         var (onePixels, threePixels) = StaRunner.Run(() => (Pixels(one), Pixels(three)));
 
-        // 3 つ目のタブの閉じるボタンの場所（1 つのときは検索欄の文字のないところ）: 3 つのときだけ文字が描かれる
-        int Colors(uint[] pixels) => Enumerable.Range(4, 34).SelectMany(y => Enumerable.Range(700, 100).Select(x => pixels[y * 1280 + x])).Distinct().Count();
-        Assert.True(Colors(threePixels) > Colors(onePixels) + 5, $"{Colors(onePixels)} → {Colors(threePixels)}");
-        // 今のタブ（左端）だけ地が明るい（2026-12-15: 角丸の札。ほかのタブは帯と同じ地）
+        // タブの行は下から積み上がる（いちばん下の行は、どちらも設定のすぐ上）。1 行 34
         static bool IsActiveTab(uint p) => (p & 0xFFFFFF) == 0x343438;
-        Assert.Contains(Enumerable.Range(12, 26).SelectMany(y => Enumerable.Range(330, 60).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
-        Assert.DoesNotContain(Enumerable.Range(12, 26).SelectMany(y => Enumerable.Range(430, 360).Select(x => threePixels[y * 1280 + x])), IsActiveTab);
+        static bool IsActiveRow(uint[] pixels, int fromBottom) =>
+            Enumerable.Range(0, 16).All(dy => Enumerable.Range(140, 40).All(x => IsActiveTab(pixels[(730 - 34 * fromBottom + dy) * 1280 + x])));
+        Assert.True(IsActiveRow(onePixels, 0));
+        Assert.True(IsActiveRow(threePixels, 2)); // 今のタブ（いちばん上）だけ
+        Assert.False(IsActiveRow(threePixels, 1) || IsActiveRow(threePixels, 0));
     }
 
     /// <summary>

@@ -385,6 +385,7 @@ public static class SnapshotScenario
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
                 new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect ? data : null)
             {
+                PinnedSource = new DemoPinnedFolders(data), // 2026-12-16: この PC のお気に入りは写さない
                 // 2026-11-22 動画カードのスクラブ: 見本の動画は中身のないファイルなので、架空の試験パターンの動画からコマを取り出す
                 ScrubVideoCards = options.Dialog == "scrub",
                 FrameExtractor = (_, positions, outputs, cancel) =>
@@ -404,6 +405,7 @@ public static class SnapshotScenario
             shell.IsMasonry = options.Masonry;
             shell.SortBy = options.SortBy;
             shell.SortDescending = options.SortDescending;
+            Wait(shell.RefreshPinnedAsync());
             shell.Reload();
             shell.FavoritesOnly = options.FavoritesOnly;
             if (options.Tag is { } tag)

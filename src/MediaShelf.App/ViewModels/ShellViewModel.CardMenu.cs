@@ -149,7 +149,7 @@ public sealed partial class ShellViewModel
             SelectedItem = folder; // フォルダーの設定は選んだフォルダーに付ける（右クリックで選ぶのと同じ）
         foreach (var name in new[]
         {
-            nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardCanDeleteFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
+            nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardCanPin), nameof(CardPinText), nameof(CardCanDeleteFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
             nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
             nameof(CardCanOpen), nameof(CardCanDelete), nameof(CardCanDeleteWorks), nameof(CardDeleteText), nameof(CardIsDiskFolder), nameof(CardCanCopyFolder),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
@@ -333,6 +333,9 @@ public sealed partial class ShellViewModel
                 break;
             case ("paste", FolderItem folder) when IsFolderMode && folder.Location.IsDisk:
                 await PasteIntoAsync(folder.Location.Path);
+                break;
+            case ("pin", FolderItem { Location.IsDisk: true } folder): // 2026-12-16: エクスプローラーのお気に入り（クイック アクセス）
+                await TogglePinAsync(folder.Location.Path);
                 break;
             case ("rename-folder", FolderItem folder):
                 await RenameFolderAsync(folder);

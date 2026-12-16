@@ -201,6 +201,9 @@ public sealed partial class ShellViewModel : ObservableObject
         _inboxGrouping = Enum.IsDefined(view.InboxGrouping) ? view.InboxGrouping : InboxGrouping.Media;
         _folderGrouping = view.FolderGrouping is { } folderGrouping && Enum.IsDefined(folderGrouping) ? folderGrouping : null;
         IsSidebarCollapsed = view.SidebarCollapsed;
+        TabsInSidebar = view.TabsInSidebar;
+        _closedGroups.UnionWith(view.ClosedSideGroups ?? []);
+        RefreshNavSections();
         ClickToPreview = view.ClickToPreview;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         SplitRatio = ClampSplitRatio(view.SplitRatio);
@@ -510,6 +513,8 @@ public sealed partial class ShellViewModel : ObservableObject
             ScanScopeVersion: _scanScopeVersion,
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,
             SidebarCollapsed: IsSidebarCollapsed,
+            TabsInSidebar: TabsInSidebar,
+            ClosedSideGroups: _closedGroups.Count > 0 ? [.. _closedGroups] : null,
             DuplicateRulesOff: DuplicateRulesOff(),
             DuplicateSimilarImages: FindSimilarImages,
             DuplicateKeepFolders: _duplicateKeepFolders.Count > 0 ? [.. _duplicateKeepFolders] : null,

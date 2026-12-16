@@ -174,7 +174,7 @@ public sealed class ScreenTabTests : IDisposable
         shell.NewTabCommand.Execute(null);
         shell.SelectedNav = Nav(shell, "メディア別");
         Assert.Equal(2, shell.ScreenTabs.Count);
-        Assert.DoesNotContain("Tabs", File.ReadAllText(path)); // 開いたタブは書かない（前回の分も消える）
+        Assert.DoesNotContain("\"Tabs\"", File.ReadAllText(path)); // 開いたタブは書かない（前回の分も消える）
 
         var next = Shell(new ViewSettingsStore(path));
         next.ShowHome();

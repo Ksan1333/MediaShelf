@@ -102,6 +102,8 @@ public sealed record ViewSettings(
     int TagCommonLimit = 5_000,
     Dictionary<string, FolderViewSettings>? FolderViews = null,
     int MediaFormatsVersion = 0,
+    bool TabsInSidebar = true, // 2026-12-16: 画面のタブをサイドバーに縦に並べる（切ると窓のいちばん上）
+    List<string>? ClosedSideGroups = null, // 2026-12-16: 左のツリーで閉じてあるまとまり
     bool Masonry = false) // 2026-12-15: 段組み。MediaFormatsVersion は 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）
 {
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
