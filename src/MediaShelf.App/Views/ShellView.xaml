@@ -1021,9 +1021,15 @@
                     </Border.InputBindings>
                     <StackPanel>
                         <Border x:Name="Frame" Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}"
-                                CornerRadius="12" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FolderBrush}" />
+                                CornerRadius="12" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+                            <Grid>
+                                <!-- 2026-12-16: 黄色いフォルダーに、中の絵をのぞかせる。ドライブは使っている割合の線 -->
+                                <views:FolderArt x:Name="Art" Covers="{Binding Covers}" RevealOnHover="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" />
+                                <StackPanel x:Name="Drive" Visibility="Collapsed" VerticalAlignment="Center" Margin="16,0">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEDA2;" FontSize="44" HorizontalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
+                                    <ProgressBar Style="{StaticResource ThinProgressBar}" Margin="0,6,0,0" Maximum="1" Value="{Binding UsedRatio, Mode=OneWay, TargetNullValue=0}" Foreground="{StaticResource FolderBrush}" />
+                                </StackPanel>
+                            </Grid>
                         </Border>
                         <StackPanel Margin="4,6,4,6">
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
@@ -1041,6 +1047,10 @@
                         <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
                         <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
                         <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsDrive}" Value="True">
+                        <Setter TargetName="Art" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Drive" Property="Visibility" Value="Visible" />
                     </DataTrigger>
                     <!-- 2026-11-20: ファイルをドラッグしてこのフォルダーの上にあるとき（落とすとここへ移す） -->
                     <DataTrigger Binding="{Binding IsDropTarget}" Value="True">

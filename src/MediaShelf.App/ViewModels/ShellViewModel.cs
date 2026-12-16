@@ -766,7 +766,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private void OnBlurChanged()
     {
-        foreach (var row in _rowCache.Values.Concat(_diskRows.Values))
+        foreach (var row in _rowCache.Values.Concat(_diskRows.Values).Concat(_folderCovers.Values.SelectMany(c => c.Covers)))
             ApplyBlur(row);
         SaveSettings();
     }
@@ -1091,6 +1091,7 @@ public sealed partial class ShellViewModel : ObservableObject
         }
         if (newValue is not null) newValue.IsSelected = true;
         SelectionEnd = newValue;
+        FollowQuickLook(newValue);
         SelectedWork = newValue as WorkRow;
         OnSelectionChanged();
         EnsureShown(newValue);

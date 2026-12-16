@@ -674,7 +674,16 @@ public partial class ShellView : UserControl
             shell.CopyFolderToClipboard(treeFolder, key == Key.X);
             return true;
         }
-        var inbox =shell.IsInboxPage && !typing && shell.SelectedWork is not null;
+        // 2026-12-16: Space で、選んだ項目を開かずに大きく見る（もう一度 Space か Esc で閉じる）。ボタンなど、Space を自分で使う部品の上では効かせない
+        if (!typing && modifiers == ModifierKeys.None && (key == Key.Escape && shell.IsQuickLook
+            || key == Key.Space && (shell.IsQuickLook || IsForGallery(Keyboard.FocusedElement, enter: true) || WorkListView.IsKeyboardFocusWithin)))
+        {
+            if (isRepeat || shell.ToggleQuickLook())
+                return true;
+        }
+        if (key == Key.Enter && shell.IsQuickLook)
+            shell.HideHoverPreview(); // このあと、いつものとおり開く
+        var inbox = shell.IsInboxPage && !typing && shell.SelectedWork is not null;
         ICommand? command = (modifiers, key) switch
         {
             // 受信箱（§5.10）: T タグ（Del ごみ箱へは下の共通の操作。完全削除は 2026-11-23 になくした）。
@@ -710,6 +719,8 @@ public partial class ShellView : UserControl
             // 2026-11-22: 切り取り・コピー・貼り付け・新しいフォルダー（エクスプローラーと同じキー）
             (ModifierKeys.Control, Key.X) when !typing && shell.IsGalleryPage && !isRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "cut"),
             (ModifierKeys.Control, Key.C) when !typing && shell.IsGalleryPage && !isRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "copy"),
+            (ModifierKeys.Control | ModifierKeys.Shift, Key.C) when !typing && shell.IsGalleryPage && !isRepeat => shell.CopySelectedPathsCommand,
+            (ModifierKeys.Alt, Key.Enter) when !typing && shell.IsGalleryPage && !isRepeat => shell.ShowSelectedPropertiesCommand,
             (ModifierKeys.Control, Key.V) when !typing && shell.IsGalleryPage && !isRepeat => shell.PasteFromClipboardCommand,
             (ModifierKeys.Control | ModifierKeys.Shift, Key.N) when !typing && (folder || shell.CanCreateFolder) && !isRepeat => shell.NewFolderCommand, // 2026-11-23: フォルダーの階層でも
             // 2026-11-22: 詳細ペイン（エクスプローラーと同じ Alt+Shift+P）

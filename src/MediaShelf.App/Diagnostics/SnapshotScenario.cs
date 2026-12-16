@@ -442,6 +442,14 @@ public static class SnapshotScenario
                     shell.NavigateTo(FolderLocation.OnDisk(folder.Trim('\\') is "." ? rootPath : Path.Combine(rootPath, folder.Trim('\\'))));
                     Wait(shell.FolderLoading);
                 }
+                if (shell.IsFolderMode)
+                {
+                    // 2026-12-16: フォルダーの絵にのぞかせる作品
+                    foreach (var item in shell.Items.OfType<FolderItem>())
+                        _ = item.Covers;
+                    Wait(shell.FolderCoversLoading);
+                    shell.LoadThumbnailsNow(shell.Items.OfType<FolderItem>().SelectMany(i => i.Covers ?? []));
+                }
                 shell.IsInboxPreview = options.Preview;
                 // 2026-11-24: 新着の整理のまとめ方（--page 新着の整理 --settings-tab author / folder）
                 if (shell.IsInboxPage && options.SettingsTab is "author" or "folder")
@@ -925,7 +933,10 @@ public static class SnapshotScenario
                 viewer.Next();
             Wait(viewer.LoadTask);
         }
-        SnapshotRenderer.RenderToPng(new Views.HoverPreviewView { DataContext = preview }, options.Width, options.Height, options.Scale, options.OutputPath);
+        var view = new Views.HoverPreviewView { DataContext = preview };
+        if (options.Dialog == "quick-look")
+            view.ShowLarge(options.Width, options.Height); // 2026-12-16: クイックルック（Space）の大きさ
+        SnapshotRenderer.RenderToPng(view, options.Width, options.Height, options.Scale, options.OutputPath);
         shell.HideHoverPreview();
     }
 

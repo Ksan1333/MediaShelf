@@ -14,7 +14,7 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     /// <summary>フォルダー画面の項目。Ai はライブラリの外のファイルを AI で読んだ結果（今のファイルと同じときだけ。2026-11-22）。</summary>
-    private sealed record DiskEntry(string Path, string Name, bool IsFolder, long Size, DateTime ModifiedUtc, string? Detail = null, FileAiResult? Ai = null);
+    private sealed record DiskEntry(string Path, string Name, bool IsFolder, long Size, DateTime ModifiedUtc, string? Detail = null, FileAiResult? Ai = null, double? UsedRatio = null);
 
     /// <summary>_diskEntries を読んだ場所（null なら次に出すときに読み直す）。</summary>
     private string? _diskPath;
@@ -281,7 +281,7 @@ public sealed partial class ShellViewModel
     /// <summary>ドライブの一覧の行（名前と空きを添える）。</summary>
     private static List<DiskEntry> DriveEntries(IEnumerable<DriveSnapshot> drives) =>
         [.. drives.Select(d => new DiskEntry(d.Root, d.Label, true, d.TotalBytes, DateTime.MinValue,
-            $"空き {WorkRow.FormatSize(d.FreeBytes)} / {WorkRow.FormatSize(d.TotalBytes)}"))];
+            $"空き {WorkRow.FormatSize(d.FreeBytes)} / {WorkRow.FormatSize(d.TotalBytes)}", UsedRatio: d.TotalBytes > 0 ? Math.Clamp(1 - (double)d.FreeBytes / d.TotalBytes, 0, 1) : null))];
 
     /// <summary>この窓のドライブの一覧・左のツリーを作ったときのドライブ（読み直した値と比べて、変わっていたら作り直す）。</summary>
     private IReadOnlyList<DriveSnapshot>? _listDrives, _treeDrives;
@@ -417,12 +417,14 @@ public sealed partial class ShellViewModel
         var library = LibraryLocationOf(entry.Path);
         var detail = entry.Detail ?? entry.ModifiedUtc.ToLocalTime().ToString("yyyy/MM/dd", System.Globalization.CultureInfo.InvariantCulture);
         if (library is not { RootId: { } rootId, Path: var path })
-            return new FolderItem(FolderLocation.OnDisk(entry.Path), entry.Name, 0, entry.Size) { Detail = detail, ModifiedUtc = entry.ModifiedUtc, Formats = FolderFormatList };
+            return new FolderItem(FolderLocation.OnDisk(entry.Path), entry.Name, 0, entry.Size) { Detail = detail, ModifiedUtc = entry.ModifiedUtc, Formats = FolderFormatList, UsedRatio = entry.UsedRatio, CoversRequested = RequestFolderCovers };
         return new FolderItem(FolderLocation.OnDisk(entry.Path), entry.Name, 0, entry.Size, _policies.Resolve(rootId, path), _policies.Own(rootId, path))
         {
             Detail = detail,
             ModifiedUtc = entry.ModifiedUtc,
             LibraryLocation = library,
+            UsedRatio = entry.UsedRatio,
+            CoversRequested = RequestFolderCovers,
             InheritedPolicy = path.Length == 0 ? FolderPolicy.Default : _policies.Resolve(rootId, Path.GetDirectoryName(path) ?? ""),
             Formats = FolderFormatList,
         };

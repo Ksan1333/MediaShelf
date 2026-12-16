@@ -60,7 +60,7 @@ public sealed class CoverMosaicTests
             mosaic.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
             rows[3].SetThumbnail(Solid(Colors.Yellow));
             var second = Render(mosaic);
-            return (first, second, mosaic.Tiles.Count);
+            return (first, second, mosaic.TileParts.Count);
         });
         Assert.Equal(4, tiles);
         Assert.Equal(Colors.Red, PixelAt(before, 50, 50));    // 左上
@@ -81,7 +81,7 @@ public sealed class CoverMosaicTests
             (rows[0].IsBlurred, rows[0].BlurRadius) = (true, 24);
             var mosaic = new CoverMosaic { Covers = rows, RevealOnHover = true };
             Render(mosaic);
-            return (mosaic.Tiles[0].Effect is BlurEffect { Radius: 24 }, mosaic.Tiles[1].Effect is null, mosaic.Tiles[0].Effect is null);
+            return (mosaic.TileParts[0].Effect is BlurEffect { Radius: 24 }, mosaic.TileParts[1].Effect is null, mosaic.TileParts[0].Effect is null);
         });
         Assert.True(blurred);
         Assert.True(plain);

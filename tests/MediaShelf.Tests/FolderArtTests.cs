@@ -1,0 +1,165 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Platform;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>2026-12-16: Arke を参考にしたもの（中の絵がのぞくフォルダー・クイックルック・パスのコピー・プロパティ）。</summary>
+[Collection(ViewCollection.Name)]
+public sealed class FolderArtTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly List<string> _copied = [];
+    private readonly List<string> _properties = [];
+
+    public void Dispose() => _temp.Dispose();
+
+    private sealed class Clip(List<string> copied) : IClipboardService
+    {
+        public bool SetText(string text)
+        {
+            copied.Add(text);
+            return true;
+        }
+    }
+
+    private sealed class Opener(List<string> properties) : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+
+        public OpenResult ShowProperties(string fullPath)
+        {
+            properties.Add(fullPath);
+            return OpenResult.Opened;
+        }
+    }
+
+    private static void WritePng(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(4, 4, 96, 96, PixelFormats.Bgr32, null, new byte[64], 16)));
+        using var file = File.Create(path);
+        encoder.Save(file);
+    }
+
+    private ShellViewModel Shell()
+    {
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector()));
+        return new ShellViewModel(library, new Opener(_properties), new WpfDialogService(), clipboard: new Clip(_copied));
+    }
+
+    private async Task<ShellViewModel> AtShelf()
+    {
+        for (var i = 0; i < 5; i++)
+            WritePng(_temp.Combine("棚", "絵の束", $"{i}.png"));
+        WritePng(_temp.Combine("棚", "奥", "中", "a.png"));
+        Directory.CreateDirectory(_temp.Combine("棚", "空"));
+        WritePng(_temp.Combine("棚", "単品.png"));
+        WritePng(_temp.Combine("棚", "単品2.png"));
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.First(n => n.IsFolderBrowser);
+        shell.NavigateTo(FolderLocation.OnDisk(_temp.Combine("棚")));
+        await shell.FolderLoading;
+        return shell;
+    }
+
+    /// <summary>フォルダーの絵は 3 枚まで。直下に絵がなければ 1 つ奥を見る。カードが出る（Covers を読む）までは何も読まない。</summary>
+    [Fact]
+    public void Folder_PeeksUpToThreePictures() => UiThread.Run(async () =>
+    {
+        var shell = await AtShelf();
+        var folders = shell.Items.OfType<FolderItem>().ToDictionary(f => f.Title);
+        Assert.True(shell.FolderCoversLoading.IsCompleted);
+        foreach (var folder in folders.Values)
+            _ = folder.Covers;
+        await shell.FolderCoversLoading;
+        Assert.Equal((3, 1, 0), (folders["絵の束"].Covers!.Count, folders["奥"].Covers!.Count, folders["空"].Covers!.Count));
+    });
+
+    /// <summary>絵が届いた分だけ見せ、届いていなければただのフォルダー。</summary>
+    [Fact]
+    public void Art_ShowsOnlyArrivedPictures() => UiThread.Run(async () =>
+    {
+        var shell = await AtShelf();
+        var folder = shell.Items.OfType<FolderItem>().First(f => f.Title == "絵の束");
+        _ = folder.Covers;
+        await shell.FolderCoversLoading;
+        var art = new FolderArt { Covers = folder.Covers };
+        UiThread.Layout(art, 160, 120);
+        Assert.All(art.TileParts, t => Assert.Equal(Visibility.Collapsed, t.Visibility));
+        folder.Covers![0].SetThumbnail(BitmapSource.Create(4, 4, 96, 96, PixelFormats.Bgr32, null, new byte[64], 16));
+        art.Covers = [.. folder.Covers];
+        UiThread.Layout(art, 160, 120);
+        Assert.Single(art.TileParts, t => t.Visibility == Visibility.Visible);
+        var body = FolderArt.BodyIn(new Size(160, 120));
+        Assert.True(body is { X: >= 0, Y: >= 0 } && body.Right <= 160 && body.Bottom <= 120);
+    });
+
+    /// <summary>Space で大きく見て、選ぶ項目を替えると中身も替わり、フォルダーを選ぶか Space で閉じる。開いたことにはしない。</summary>
+    [Fact]
+    public void QuickLook_FollowsTheSelection() => UiThread.Run(async () =>
+    {
+        var shell = await AtShelf();
+        var files = shell.Items.OfType<WorkRow>().ToList();
+        Assert.False(shell.ToggleQuickLook()); // 何も選んでいない
+        shell.SelectedItem = files[0];
+        Assert.True(shell.ToggleQuickLook());
+        await Until(() => shell.HoverPreview?.Work.Id == files[0].Work.Id);
+        shell.SelectedItem = files[1];
+        await Until(() => shell.HoverPreview?.Work.Id == files[1].Work.Id);
+        Assert.True(shell.IsQuickLook && shell.HoverPreview!.IsPages);
+        Assert.Null(shell.Viewer);
+        shell.SelectedItem = shell.Items.OfType<FolderItem>().First();
+        Assert.Equal((false, null), (shell.IsQuickLook, shell.HoverPreview));
+        shell.SelectedItem = files[0];
+        shell.ToggleQuickLook();
+        shell.ToggleQuickLook();
+        Assert.False(shell.IsQuickLook);
+
+        static async Task Until(Func<bool> done)
+        {
+            for (var i = 0; i < 200 && !done(); i++)
+                await Task.Delay(20);
+            Assert.True(done());
+        }
+    });
+
+    [Fact]
+    public void PathAndProperties_UseTheSelection_OrTheOpenFolder() => UiThread.Run(async () =>
+    {
+        var shell = await AtShelf();
+        shell.CopySelectedPathsCommand.Execute(null);
+        Assert.Equal(_temp.Combine("棚"), _copied[^1]);
+        shell.SelectedItem = shell.Items.OfType<FolderItem>().First(f => f.Title == "空");
+        shell.CopySelectedPathsCommand.Execute(null);
+        shell.ShowSelectedPropertiesCommand.Execute(null);
+        Assert.Equal((_temp.Combine("棚", "空"), _temp.Combine("棚", "空")), (_copied[^1], _properties[^1]));
+        shell.SelectAllCommand.Execute(null);
+        shell.CopySelectedPathsCommand.Execute(null);
+        Assert.Contains(_temp.Combine("棚", "単品.png"), _copied[^1].Split(Environment.NewLine));
+        shell.ShowSelectedPropertiesCommand.Execute(null);
+        Assert.Single(_properties); // 2 つ以上なら開かない
+    });
+
+    [Fact]
+    public void Keys_AreInTheList()
+    {
+        Assert.Equal(new KeyChord(ModifierKeys.Alt, Key.Enter), KeyMap.All.Single(s => s.Id == "file.properties").Default);
+        Assert.Equal(new KeyChord(ModifierKeys.Control | ModifierKeys.Shift, Key.C), KeyMap.All.Single(s => s.Id == "file.copy-path").Default);
+    }
+}

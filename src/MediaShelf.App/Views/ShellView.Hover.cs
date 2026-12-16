@@ -107,6 +107,13 @@ public partial class ShellView
     /// <summary>小さいビューアの中身が変わった: 作品の上で開き直す（映像のウィンドウも作り直す）。</summary>
     private void OnHoverPreviewChanged(ShellViewModel shell)
     {
+        if (shell.IsQuickLook || _quickLook is { IsOpen: true })
+        {
+            HoverPopup.IsOpen = false;
+            _hoverWatch.Stop();
+            ShowQuickLook(shell);
+            return;
+        }
         HoverPopup.IsOpen = false;
         if (shell.HoverPreview is null)
         {
@@ -117,6 +124,49 @@ public partial class ShellView
         _hoverMisses = 0;
         _hoverWatch.Start();
     }
+
+    // ---- クイックルック（2026-12-16。Space）: 同じ中身を、画面の真ん中に大きく出す ----
+
+    private System.Windows.Controls.Primitives.Popup? _quickLook;
+
+    private void ShowQuickLook(ShellViewModel shell)
+    {
+        if (shell.HoverPreview is not { } preview || !shell.IsQuickLook)
+        {
+            if (_quickLook is { IsOpen: true })
+                _quickLook.IsOpen = false;
+            return;
+        }
+        if (!IsLoaded)
+            return; // 窓に載せていない画面（テスト・見本の絵）では出さない
+        if (_quickLook is null)
+        {
+            _quickLook = new System.Windows.Controls.Primitives.Popup
+            {
+                Child = new HoverPreviewView(), PlacementTarget = this, Placement = System.Windows.Controls.Primitives.PlacementMode.Center,
+                AllowsTransparency = false, StaysOpen = false, Focusable = false,
+            };
+            _quickLook.Closed += (_, _) =>
+            {
+                // ほかのところを押して閉じた（作品を替えるために閉じたときは、もう次の中身が入っている）
+                if (!_reopening && DataContext is ShellViewModel { IsQuickLook: true } current)
+                    current.HideHoverPreview();
+            };
+        }
+        var view = (HoverPreviewView)_quickLook.Child;
+        // 映像のウィンドウは作品ごとに作り直すので、動画の前後では開き直す。画像どうしなら開いたまま替える
+        if (_quickLook.IsOpen && (preview.IsVideo || view.DataContext is HoverPreviewViewModel { IsVideo: true }))
+        {
+            _reopening = true;
+            _quickLook.IsOpen = false;
+            _reopening = false;
+        }
+        view.ShowLarge(ActualWidth, ActualHeight);
+        view.DataContext = preview;
+        _quickLook.IsOpen = true;
+    }
+
+    private bool _reopening;
 
     private void WatchHoverPreview()
     {

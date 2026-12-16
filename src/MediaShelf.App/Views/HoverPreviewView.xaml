@@ -33,10 +33,10 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Border Width="400" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" Padding="8"
+    <Border x:Name="Frame" Width="400" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" Padding="8"
             TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}">
         <StackPanel>
-            <Grid Background="#FF000000" ClipToBounds="True" MouseWheel="OnMediaWheel">
+            <Grid x:Name="Media" Background="#FF000000" ClipToBounds="True" MouseWheel="OnMediaWheel">
                 <Grid.Style>
                     <Style TargetType="Grid">
                         <Setter Property="Height" Value="216" />
@@ -106,7 +106,11 @@
                         views:SliderPress.ScrubTarget="{Binding Player}" ToolTip="再生位置（音は出しません）" />
             </DockPanel>
 
-            <TextBlock Margin="2,6,2,0" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            <DockPanel Margin="0,6,0,0">
+            <TextBlock x:Name="Keys" DockPanel.Dock="Right" Visibility="Collapsed" Margin="16,0,2,0" FontSize="13" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right"
+                       Text="矢印 前後の項目　　Enter 開く　　Space・Esc 閉じる" />
+            <TextBlock Margin="2,0,2,0" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
             <TextBlock Margin="2,1,2,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
                 <Run Text="{Binding Detail, Mode=OneWay}" />
                 <Run Text="{Binding Error, Mode=OneWay}" Foreground="{StaticResource DangerTextBrush}" />

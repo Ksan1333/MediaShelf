@@ -1,8 +1,10 @@
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Reading;
+using MediaShelf.Scanning;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -21,7 +23,7 @@ public sealed partial class ShellViewModel
     public bool IsHoverPreviewPage => SelectedNav?.Label == "要確認";
 
     /// <summary>出している小さいビューアをこの画面で出したままにできるか（整理の画面か、一覧で単クリックで出したとき）。</summary>
-    public bool CanKeepHoverPreview => IsHoverPreviewPage || (ClickToPreview && IsGalleryPage);
+    public bool CanKeepHoverPreview => IsQuickLook || IsHoverPreviewPage || (ClickToPreview && IsGalleryPage);
 
     private int _hoverOpen;
 
@@ -31,17 +33,23 @@ public sealed partial class ShellViewModel
         if (!(IsHoverPreviewPage || (clicked && IsGalleryPage)) || HoverPreview?.Work.Id == work.Id)
             return;
         var request = ++_hoverOpen;
-        var row = RowFor(work);
+        // 2026-12-16: フォルダー画面のファイル（クイックルック）は、ライブラリを通さずにそのファイルを開く
+        var loose = IsLoose(work);
+        var row = loose && _diskRows.TryGetValue(work.SourcePath, out var onDisk) ? onDisk : RowFor(work);
+        var category = FileClassifier.Classify(work.SourcePath);
         var title = row.DisplayName;
         var detail = string.Join(" · ", new[] { row.KindLabel, row.SizeText }.Where(s => s.Length > 0));
         // マウスを乗せて外す設定なら、乗せて見るものなのでぼかさない
         var blur = row.IsBlurred && !RevealOnHover ? row.BlurRadius : 0;
         var roots = _roots;
         HoverPreviewViewModel preview;
-        if (work.Kind == MediaKind.Manga || IsImageFile(work) || IsImageSet(work))
+        if (work.Kind == MediaKind.Manga || IsImageFile(work) || IsImageSet(work) || loose && category is FileCategory.Archive or FileCategory.Pdf)
         {
             var (source, error) = await Task.Run<(IPageSource?, string?)>(() =>
             {
+                if (loose)
+                    return !File.Exists(work.SourcePath) ? (null, "ファイルが見つかりません")
+                        : category == FileCategory.Image ? (new FilePageSource([work.SourcePath], [title]), null) : OpenLooseBook(work.SourcePath, category, []);
                 if (work.Kind == MediaKind.Manga || IsImageSet(work))
                     return _library.OpenBook(work, roots);
                 return _library.FullPathOf(work, roots) is { } path && File.Exists(path)
@@ -61,7 +69,7 @@ public sealed partial class ShellViewModel
         }
         else if (work.Kind == MediaKind.Video && CanPlay(work) && blur == 0)
         {
-            var (items, error) = await Task.Run(() => _library.OpenPlaylist(work, roots));
+            var (items, error) = await Task.Run<(IReadOnlyList<PlaylistItem>?, string?)>(() => loose ? ([new PlaylistItem(work.SourcePath, title)], null) : _library.OpenPlaylist(work, roots));
             if (request != _hoverOpen)
                 return;
             preview = items is null
@@ -80,6 +88,7 @@ public sealed partial class ShellViewModel
     public void HideHoverPreview()
     {
         ++_hoverOpen;
+        IsQuickLook = false;
         if (HoverPreview is not { } preview)
             return;
         preview.Dispose(); // 映像のウィンドウを閉じる前に再生を止める

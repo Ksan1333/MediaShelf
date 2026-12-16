@@ -92,8 +92,32 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
 
     public override string SizeText => Detail is null ? WorkRow.FormatSize(sizeBytes) : IsDrive ? Detail.Split(" / ")[0] : "";
 
+    private IReadOnlyList<WorkRow>? _covers;
+    private bool _coversAsked;
+
+    /// <summary>中の絵を集めてもらう先（カードが画面に出て Covers を読んだとき、1 回だけ呼ぶ）。</summary>
+    public Action<FolderItem>? CoversRequested { get; init; }
+
+    /// <summary>カードのフォルダーの絵にのぞかせる、中の作品（2026-12-16。集め終わるまでは空）。</summary>
+    public IReadOnlyList<WorkRow>? Covers
+    {
+        get
+        {
+            if (!_coversAsked && !IsDrive)
+            {
+                _coversAsked = true;
+                CoversRequested?.Invoke(this);
+            }
+            return _covers;
+        }
+        set => SetProperty(ref _covers, value);
+    }
+
+    /// <summary>ドライブの使っている割合（0〜1。ドライブでなければ null）。</summary>
+    public double? UsedRatio { get; init; }
+
     /// <summary>ドライブの一覧の行（更新日時がなく、説明は空きと全体の大きさ）。</summary>
-    private bool IsDrive => Detail is not null && ModifiedUtc == DateTime.MinValue;
+    public bool IsDrive => Detail is not null && ModifiedUtc == DateTime.MinValue;
 
     /// <summary>
     /// 一覧（リスト）の日付の列: PC のフォルダーは更新日、ドライブとライブラリのフォルダーは空

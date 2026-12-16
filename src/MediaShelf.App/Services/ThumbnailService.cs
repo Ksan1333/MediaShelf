@@ -18,7 +18,8 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
 {
     /// <summary>サムネイルの横幅（px）。カードは 2 倍密度でも粗くならない大きさにする。</summary>
     public const int Width = 400;
-    private const int IconSize = 128;
+    /// <summary>種類のアイコンの大きさ（中身の絵がないファイルは、これで返す）。</summary>
+    public const int IconSize = 128;
     /// <summary>書庫（ZIP・RAR・7z）の中の 1 画像の上限。展開爆弾対策（§5.5）。</summary>
     private const long MaxZipEntryBytes = 64L * 1024 * 1024;
 

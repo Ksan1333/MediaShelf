@@ -13,7 +13,7 @@ namespace MediaShelf.App.Views;
 /// 160 枚分のテンプレートを作っていた（並べ直しの半分ほど）。ここでは 1 枚を Border 1 つ（サムネイルか種類の印）にして、コードで直接作る。
 /// サムネイルは今までどおり Thumbnail を読んだときに読み込みを頼み、届いたら描き直す。ぼかしはマウスを乗せると外す（RevealOnHover）。
 /// </summary>
-public sealed class CoverMosaic : FrameworkElement
+public class CoverMosaic : FrameworkElement
 {
     public static readonly DependencyProperty CoversProperty = DependencyProperty.Register(
         nameof(Covers), typeof(IReadOnlyList<WorkRow>), typeof(CoverMosaic),
@@ -49,7 +49,13 @@ public sealed class CoverMosaic : FrameworkElement
     }
 
     /// <summary>テスト用: 今の 1 枚ずつの見た目。</summary>
-    public IReadOnlyList<Border> Tiles => [.. _tiles.Select(t => t.Tile)];
+    public IReadOnlyList<Border> TileParts => [.. _tiles.Select(t => t.Tile)];
+
+    /// <summary>並べた絵（作品とその 1 枚）。</summary>
+    protected IReadOnlyList<(WorkRow Row, Border Tile)> Tiles => _tiles;
+
+    /// <summary>並べる数（<see cref="FolderArt"/> は 3 枚）。</summary>
+    protected virtual int MaxTiles => 4;
 
     protected override int VisualChildrenCount => _children.Count;
 
@@ -60,7 +66,7 @@ public sealed class CoverMosaic : FrameworkElement
         Listen(false);
         _children.Clear();
         _tiles.Clear();
-        foreach (var row in (Covers ?? []).Take(4))
+        foreach (var row in (Covers ?? []).Take(MaxTiles))
         {
             var tile = new Border { CornerRadius = new CornerRadius(6), Margin = new Thickness(2), ClipToBounds = true };
             _tiles.Add((row, tile));
@@ -116,7 +122,13 @@ public sealed class CoverMosaic : FrameworkElement
     private void Refresh(WorkRow row, Border tile)
     {
         if (row.Thumbnail is { } image && !row.IsIconThumbnail)
-        {
+            ShowImage(row, tile, image);
+        else
+            ShowPlaceholder(row, tile);
+    }
+
+    protected virtual void ShowImage(WorkRow row, Border tile, ImageSource image)
+    {
             if (tile.Background is not ImageBrush brush || brush.ImageSource != image)
                 tile.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
             tile.Child = null;
@@ -127,8 +139,10 @@ public sealed class CoverMosaic : FrameworkElement
                 effect.Radius = row.BlurRadius;
             else
                 tile.Effect = new BlurEffect { Radius = row.BlurRadius, KernelType = KernelType.Gaussian };
-            return;
-        }
+    }
+
+    protected virtual void ShowPlaceholder(WorkRow row, Border tile)
+    {
         tile.Effect = null;
         tile.Background = (Brush)KindVisuals.Placeholder.Convert(row.Kind, typeof(Brush), null!, null!);
         if (tile.Child is not TextBlock)

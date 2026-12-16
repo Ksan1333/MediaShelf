@@ -66,7 +66,8 @@ public partial class ShellView
             _keyColumn = -1;
         if (TargetOf(shell, from, key) is not { } target)
             return;
-        shell.HideHoverPreview(); // 前の作品の小さいビューアを残さない
+        if (!shell.IsQuickLook) // 大きく見ているときは、選んだものに替わる（FollowQuickLook）
+            shell.HideHoverPreview(); // 前の作品の小さいビューアを残さない
         (extend ? shell.SelectRangeCommand : shell.SelectCommand).Execute(target);
         _keyItem = target;
         RevealItem(target);

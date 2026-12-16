@@ -14,6 +14,14 @@ public partial class HoverPreviewView : UserControl
         DataContextChanged += (_, _) => Dispatcher.BeginInvoke(StartVideoIfReady);
     }
 
+    /// <summary>クイックルック（2026-12-16）: 画面の 8 割ほどの大きさで出す。</summary>
+    public void ShowLarge(double screenWidth, double screenHeight)
+    {
+        Frame.Width = Math.Clamp(screenWidth * 0.8, 400, 1500);
+        Media.Height = Math.Clamp(screenHeight * 0.8 - 90, 216, 1100);
+        Keys.Visibility = System.Windows.Visibility.Visible;
+    }
+
     /// <summary>映像のウィンドウがもうあれば再生を始める（1 回だけ）。</summary>
     public void StartVideoIfReady()
     {
