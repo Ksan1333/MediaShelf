@@ -224,6 +224,8 @@ public sealed partial class ShellViewModel : ObservableObject
         AiTagWhenRegistered = view.AiTagWhenRegistered;
         _recentDestinations = [.. view.RecentDestinations ?? []];
         _duplicateFolders.AddRange(view.DuplicateFolders ?? []); // v1.12.0: 重複を探すフォルダー
+        _duplicateOffFolders.UnionWith((view.DuplicateOffFolders ?? []).Intersect(_duplicateFolders, StringComparer.OrdinalIgnoreCase));
+        _mirrorOffPairs.UnionWith(view.BackupOffPairs ?? []);
         LoadDuplicateRules(view.DuplicateRulesOff); // 2026-11-20 重複画面の段階②: 自動で選ぶの外した規則
         FindSimilarImages = view.DuplicateSimilarImages; // 2026-11-24: 似ている画像も探すか
         LoadDuplicateKeepFolders(view.DuplicateKeepFolders); // 同じ日の段階③: 残す側のフォルダー（探すフォルダーを読んだあと）
@@ -527,6 +529,8 @@ public sealed partial class ShellViewModel : ObservableObject
             TabsInSidebar: TabsInSidebar,
             Keys: KeyMap.Save(),
             LastDuplicates: _lastDuplicates,
+            DuplicateOffFolders: _duplicateOffFolders.Count > 0 ? [.. _duplicateOffFolders] : null,
+            BackupOffPairs: _mirrorOffPairs.Count > 0 ? [.. _mirrorOffPairs] : null,
             RecentFolders: _recentFolders.Count > 0 ? [.. _recentFolders] : null,
             ClosedSideGroups: _closedGroups.Count > 0 ? [.. _closedGroups] : null,
             DuplicateRulesOff: DuplicateRulesOff(),

@@ -395,6 +395,9 @@
                 </MenuItem>
                 <MenuItem Header="ほかのタブを閉じる" CommandParameter="{Binding}" IsEnabled="{Binding CanClose}"
                           Command="{Binding PlacementTarget.Tag.CloseOtherTabsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                <Separator />
+                <MenuItem Header="{Binding PlacementTarget.Tag.TabPlaceText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Command="{Binding PlacementTarget.Tag.ToggleTabPlaceCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
             </ContextMenu>
 
             <!-- 左の一覧の項目の右クリック（v0.71.0）。右クリックでは項目を選ばない（今のタブを動かさない。ShellView.xaml.cs） -->
@@ -3872,11 +3875,13 @@
                         </StackPanel>
                     </Border>
 
-                    <TextBlock Text="画面のタブ" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Text="タブの場所" Style="{StaticResource SettingsHeading}" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="タブの右クリックでも切り替えられます。" />
                     <Border Style="{StaticResource SettingsBody}">
-                        <CheckBox IsChecked="{Binding TabsInSidebar}">
-                            <TextBlock TextWrapping="Wrap" Text="タブをサイドバーに縦に並べる（切ると、窓のいちばん上に横に並べます）" />
-                        </CheckBox>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource ChoiceButton}" Content="サイドバー（縦）" Command="{Binding SetTabPlaceCommand}" CommandParameter="side" Tag="{Binding TabsInSidebar}" />
+                            <Button Style="{StaticResource ChoiceButton}" Content="窓の上（横）" Margin="8,0,0,0" Command="{Binding SetTabPlaceCommand}" CommandParameter="top" Tag="{Binding TabsOnTop}" />
+                        </StackPanel>
                     </Border>
 
                     <!-- 年齢区分とぼかし（§5.9） -->
@@ -4711,7 +4716,11 @@
                                                                 CommandParameter="{Binding Path}" Command="{Binding Data.ToggleDuplicateKeepFolderCommand, Source={StaticResource Shell}}">
                                                             <TextBlock FontFamily="{StaticResource IconFont}" FontSize="12" Text="&#xE718;" />
                                                         </Button>
-                                                        <TextBlock MaxWidth="420" FontSize="13" VerticalAlignment="Center" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                                        <!-- 2026-12-16 ユーザー希望「重複はフォルダを選べるように」: チェックを外すと、次に探すときに探さない -->
+                                                        <CheckBox x:Name="SearchThis" VerticalAlignment="Center" IsChecked="{Binding IsOn, Mode=OneWay}" ToolTip="チェックを外すと、次に探すときに探しません"
+                                                                  CommandParameter="{Binding Path}" Command="{Binding Data.ToggleDuplicateFolderCommand, Source={StaticResource Shell}}">
+                                                            <TextBlock MaxWidth="420" FontSize="13" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                                        </CheckBox>
                                                         <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{StaticResource BgBrush}"
                                                                 Visibility="{Binding IsKeepSide, Converter={StaticResource BoolToVisibility}}">
                                                             <TextBlock FontSize="13" Foreground="{StaticResource Accent2Brush}" Text="残す側" />

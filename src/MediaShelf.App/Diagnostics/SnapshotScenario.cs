@@ -717,6 +717,8 @@ public static class SnapshotScenario
                 SnapshotRenderer.RenderToPng(host, options.Width, options.Height, options.Scale, options.OutputPath);
                 return;
             }
+            if (options.Dialog == "tabs-top")
+                shell.SetTabPlaceCommand.Execute("top"); // 2026-12-16: タブを窓の上に並べた状態
             if (options.Dialog?.StartsWith("palette", StringComparison.Ordinal) == true)
             {
                 // 2026-12-16: 新しいタブの窓の中身だけを描く（本物は Popup で、この絵には写らない）

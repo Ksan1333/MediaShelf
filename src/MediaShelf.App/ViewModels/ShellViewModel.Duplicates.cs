@@ -191,7 +191,7 @@ public sealed partial class DuplicateFileRow : ObservableObject
 /// IsBackupTarget は完全バックアップの先（かその中）で、探さない（2026-11-20 重複画面の段階①。前の設定から読んだフォルダーが
 /// 先の側なら印を付けて探す対象から外す。チップは自動では消さず、利用者が × で外す）。
 /// </summary>
-public sealed record DuplicateFolderChip(string Path, string Text, bool IsBackupTarget = false, bool IsKeepSide = false)
+public sealed record DuplicateFolderChip(string Path, string Text, bool IsBackupTarget = false, bool IsKeepSide = false, bool IsOn = true)
 {
     /// <summary>左の切り替え（2026-11-20 重複画面の段階③）。</summary>
     public string KeepSideToolTip => IsKeepSide ? "残す側をやめる（この中のファイルも自動で選ぶ）" : "残す側にする: この中のファイルは自動では選ばない";
@@ -417,7 +417,7 @@ public partial class ShellViewModel
 
     /// <summary>探すフォルダー（画面のチップ）。完全バックアップの先の側には印を付ける。</summary>
     public IReadOnlyList<DuplicateFolderChip> DuplicateFolders =>
-        [.. _duplicateFolders.Select(f => new DuplicateFolderChip(f, DuplicateFolderDisplay?.Invoke(f) ?? f, IsDuplicateBackupTarget(f), IsDuplicateKeepFolder(f)))];
+        [.. _duplicateFolders.Select(f => new DuplicateFolderChip(f, DuplicateFolderDisplay?.Invoke(f) ?? f, IsDuplicateBackupTarget(f), IsDuplicateKeepFolder(f), !_duplicateOffFolders.Contains(f)))];
 
     /// <summary>
     /// 完全バックアップの先の今の場所（2026-11-20 重複画面の段階①。重複の画面に入ったとき・フォルダーを足すときに裏で読み直す。まだ読んでいなければ null）。
@@ -452,7 +452,7 @@ public partial class ShellViewModel
 
     public bool HasDuplicateFolders => _duplicateFolders.Count > 0;
 
-    public bool CanFindDuplicates => _duplicateFolders.Count > 0 && CanChangeDuplicateFolders;
+    public bool CanFindDuplicates => CanChangeDuplicateFolders && ChosenDuplicateFolders.Count > 0;
 
     /// <summary>探している・移している間はフォルダーを変えられない。</summary>
     public bool CanChangeDuplicateFolders => !IsFindingDuplicates && !IsRecyclingDuplicates && !IsAutoSelectingDuplicates;
@@ -484,7 +484,10 @@ public partial class ShellViewModel
     {
         var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
         if (_duplicateFolders.Any(f => string.Equals(f, full, StringComparison.OrdinalIgnoreCase)))
+        {
+            SetDuplicateFolderOn(full, true); // もうあるフォルダーを選び直した: チェックを外してあれば付ける
             return;
+        }
         if (LibraryService.IsInsideAny(full, backupTargets ?? (_duplicateBackupTargets ??= _library.MirrorTargetFolders())))
         {
             StatusText = "完全バックアップの先なので探しません。元のフォルダーで探してください";
@@ -500,6 +503,7 @@ public partial class ShellViewModel
     {
         if (path is null || !CanChangeDuplicateFolders)
             return;
+        _duplicateOffFolders.Remove(path);
         _duplicateKeepFolders.RemoveAll(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase)); // チップを外したら残す側の印も消す（2026-11-20 段階③）
         if (_duplicateFolders.RemoveAll(f => string.Equals(f, path, StringComparison.OrdinalIgnoreCase)) > 0)
             OnDuplicateFoldersChanged();
@@ -628,6 +632,7 @@ public partial class ShellViewModel
             if (_duplicateScan is not { } scan)
                 return _duplicateFolders.Count == 0
                     ? "「＋ フォルダーを足す…」で探すフォルダーを選んでください。2 つ以上選ぶと、フォルダーをまたいだ重複も探します。ファイルは読むだけで、探すときは何も変えません。"
+                    : ChosenDuplicateFolders.Count == 0 ? "探すフォルダーにチェックを入れてください。"
                     : "選んだフォルダーの中から、中身がまったく同じファイルを探します。ファイルは読むだけで、探すときは何も変えません。";
             if (scan.Cancelled)
                 return "読んだ分は覚えたので、次は続きから探します。";
@@ -650,6 +655,8 @@ public partial class ShellViewModel
                 parts.Add($"見つからないフォルダー {scan.MissingFolders.Count:N0} 件は探していません（{scan.MissingFolders[0]}）");
             if (scan.BackupTargets.Count > 0)
                 parts.Add($"完全バックアップの先 {scan.BackupTargets.Count:N0} か所は探していません（元と同じ中身なので、元のフォルダーで探してください）");
+            if (_duplicateScannedFolders is { } scanned && _duplicateFolders.Except(scanned, StringComparer.OrdinalIgnoreCase).Count() is > 0 and var off)
+                parts.Add($"チェックを外していたフォルダー {off:N0} か所は探していません");
             if (_duplicateExcludedFolders.Count > 0)
                 parts.Add($"除外したフォルダー {_duplicateExcludedFolders.Count:N0} か所の中は探していません");
             if (_duplicateIgnoredRows.Count > 0)
@@ -720,8 +727,13 @@ public partial class ShellViewModel
             StatusText = "探すフォルダーを足してください";
             return;
         }
-        var folders = _duplicateFolders.ToList();
-        var excluded = _duplicateExcludedFolders.ToList();
+        var folders = ChosenDuplicateFolders;
+        if (folders.Count == 0)
+        {
+            StatusText = "探すフォルダーにチェックを入れてください";
+            return;
+        }
+        var excluded = DuplicateFoldersToSkip(folders);
         var findSimilar = FindSimilarImages;
         _duplicateSteps = findSimilar ? LibraryService.SimilarStep : DuplicateProgress.Steps;
         var cancel = new CancellationTokenSource();
@@ -746,6 +758,7 @@ public partial class ShellViewModel
                 activity.Detail = DuplicateProgressDetail;
             });
             var scan = await Task.Run(() => _library.FindDuplicates(folders, excluded, findSimilar, progress, cancel.Token));
+            _duplicateScannedFolders = folders;
             ApplyDuplicateScan(scan);
             RememberDuplicates();
             StatusText = scan.Cancelled ? "重複を探すのを中止しました（次は続きから探します）" : DuplicateTitle;
@@ -763,7 +776,8 @@ public partial class ShellViewModel
     /// <summary>テスト・画面書き出し用: その場で探す。</summary>
     public void FindDuplicates()
     {
-        ApplyDuplicateScan(_library.FindDuplicates(_duplicateFolders, _duplicateExcludedFolders, FindSimilarImages));
+        var folders = _duplicateScannedFolders = ChosenDuplicateFolders;
+        ApplyDuplicateScan(_library.FindDuplicates(folders, DuplicateFoldersToSkip(folders), FindSimilarImages));
         RaiseDuplicateState();
     }
 

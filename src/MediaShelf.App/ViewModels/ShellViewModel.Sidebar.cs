@@ -18,7 +18,7 @@ public sealed partial class ShellViewModel
     /// 切ると、前と同じく窓のいちばん上に横に並べる。
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowTopTabs), nameof(SideTabsIconOnly), nameof(ShowSideTabs))]
+    [NotifyPropertyChangedFor(nameof(ShowTopTabs), nameof(SideTabsIconOnly), nameof(ShowSideTabs), nameof(TabsOnTop), nameof(TabPlaceText))]
     public partial bool TabsInSidebar { get; set; } = true;
 
     /// <summary>今、タブをサイドバーに出すか（ギャラリーと並べている間はサイドバーがないので、上に出す）。</summary>
@@ -48,6 +48,18 @@ public sealed partial class ShellViewModel
 
     /// <summary>サイドバーを閉じている間は、タブもアイコンだけ。</summary>
     public bool SideTabsIconOnly => ShowSideTabs && IsSidebarCollapsed;
+
+    public bool TabsOnTop => !TabsInSidebar;
+
+    /// <summary>タブの右クリックの項目（2026-12-16 ユーザー希望「タブはサイドバーでも上でもどっちでも選択できるようにしてほしい」）。</summary>
+    public string TabPlaceText => TabsInSidebar ? "タブを窓の上に並べる" : "タブをサイドバーに並べる";
+
+    [RelayCommand]
+    private void ToggleTabPlace() => TabsInSidebar = !TabsInSidebar;
+
+    /// <summary>設定の「サイドバー（縦）」「窓の上（横）」。</summary>
+    [RelayCommand]
+    private void SetTabPlace(string? place) => TabsInSidebar = place != "top";
 
     partial void OnTabsInSidebarChanged(bool value) => SaveSettings();
 

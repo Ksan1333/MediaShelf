@@ -105,6 +105,8 @@ public sealed record ViewSettings(
     bool TabsInSidebar = true, // 2026-12-16: 画面のタブをサイドバーに縦に並べる（切ると窓のいちばん上）
     Dictionary<string, string>? Keys = null, // 2026-12-16: 変えたキーの割り当て（操作の Id → キー。空は「なし」）
     ViewModels.DuplicateMemo? LastDuplicates = null, // 2026-12-16: 前に重複を探した日と、空けられる大きさ（お手入れに出す）
+    List<string>? DuplicateOffFolders = null, // 2026-12-16: 重複を探すフォルダーのうち、チェックを外したもの
+    List<string>? BackupOffPairs = null, // 2026-12-16: お手入れでチェックを外した、完全バックアップの組
     List<string>? RecentFolders = null, // 2026-12-16: フォルダーの画面で最近開いたフォルダー（新しいタブの窓に出す）
     List<string>? ClosedSideGroups = null, // 2026-12-16: 左のツリーで閉じてあるまとまり
     bool Masonry = false) // 2026-12-15: 段組み。MediaFormatsVersion は 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）

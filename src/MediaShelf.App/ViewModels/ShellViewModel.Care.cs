@@ -31,6 +31,17 @@ public sealed partial class CareCard(string page, string glyph, string about) : 
     [ObservableProperty]
     public partial string Action { get; set; } = "";
 
+    /// <summary>対象のフォルダー（チェックで選ぶ。掃除にはない。ShellViewModel.CareFolders.cs）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFolders))]
+    public partial IReadOnlyList<CareFolder> Folders { get; set; } = [];
+
+    public bool HasFolders => Folders.Count > 0;
+
+    /// <summary>今、フォルダーを選び直せるか（動いている間は選べない）。</summary>
+    [ObservableProperty]
+    public partial bool CanPick { get; set; } = true;
+
     /// <summary>進んでいる割合（0〜100。null は進んでいない。-1 は割合が分からない）。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsBusy), nameof(IsIndeterminate))]
@@ -54,6 +65,8 @@ public sealed partial class ShellViewModel
 
     public bool IsCleanupPage => SelectedNav?.IsCleanup == true;
 
+    private const string PickFolderAction = "フォルダーを選ぶ…";
+
     private DuplicateMemo? _lastDuplicates;
 
     private readonly CareCard _backupCare = new(BackupLabel, "", "決めたフォルダーを、別のドライブに同じ形で写しておく");
@@ -69,7 +82,9 @@ public sealed partial class ShellViewModel
     {
         if (!IsCarePage)
             return;
+        RefreshCareFolders();
         var runs = Mirrors.Select(m => m.LastRun).ToList();
+        var chosen = Mirrors.Count(m => !_mirrorOffPairs.Contains(m.Pair.Id));
         _backupCare.State = runs.Count == 0 ? "まだ決めていません"
             : runs.OfType<Core.Catalog.BackupRun>().MaxBy(r => r.AtUtc) is { } last ? $"{Ago(nowUtc - last.AtUtc)}に実行" : "まだ実行していません";
         _backupCare.NeedsAttention = runs.Count > 0 && BackupNeedsAttention;
@@ -77,7 +92,8 @@ public sealed partial class ShellViewModel
             : _backupCare.NeedsAttention ? BackupStateTitle
             : runs.Count == 0 ? "写すフォルダーと、写す先を決めます" : $"{runs.Count:N0} 組";
         _backupCare.Percent = BackupProgress is { } p ? p.IsIndeterminate ? -1 : p.Percent : null;
-        _backupCare.Action = BackupProgress is not null ? "中止" : runs.Count == 0 ? "決める" : "すべてバックアップ…";
+        _backupCare.Action = BackupProgress is not null ? "中止" : runs.Count == 0 ? PickFolderAction
+            : chosen == runs.Count ? "すべてバックアップ…" : chosen == 0 ? "バックアップ…" : $"選んだ {chosen:N0} 組をバックアップ…";
 
         _duplicateCare.State = IsFindingDuplicates ? "探しています…"
             : _lastDuplicates is not { } memo ? "まだ探していません"
@@ -85,8 +101,10 @@ public sealed partial class ShellViewModel
         _duplicateCare.Detail = IsFindingDuplicates ? DuplicateProgressText
             : _lastDuplicates is { } found ? $"{Ago(nowUtc - found.AtUtc)}に探した" + (found.Groups > 0 ? $"・{found.Groups:N0} 組" : "")
             : "中身が同じファイルを探します";
+        // 探すフォルダーを変えたら、前の結果を見るのではなく探し直す
         _duplicateCare.Percent = !IsFindingDuplicates ? null : IsDuplicateProgressIndeterminate ? -1 : DuplicateProgressPercent;
-        _duplicateCare.Action = IsFindingDuplicates ? "中止" : HasDuplicateResult && _duplicateRows.Count > 0 ? "見る" : "探す";
+        _duplicateCare.Action = IsFindingDuplicates ? "中止" : _duplicateFolders.Count == 0 ? PickFolderAction
+            : IsDuplicateResultCurrent && _duplicateRows.Count > 0 ? "見る" : "探す";
 
         var measuring = MeasureCleanupCommand.IsRunning;
         _cleanupCare.State = measuring ? "調べています…" : HasCleanup ? ChosenCleanup is null ? "消すものはありません" : CleanupTotalText : "まだ調べていません";
@@ -97,7 +115,8 @@ public sealed partial class ShellViewModel
 
     /// <summary>お手入れのカードに関わる値（OnPropertyChanged から呼ぶ）。</summary>
     private static bool AffectsCare(string? name) => name is nameof(BackupStateTitle) or nameof(BackupProgress) or nameof(IsFindingDuplicates) or nameof(DuplicateProgressText)
-        or nameof(DuplicateTitle) or nameof(Cleanup) or nameof(CleanupNote) or nameof(CleanupTotalText) or nameof(IsCarePage);
+        or nameof(DuplicateTitle) or nameof(Cleanup) or nameof(CleanupNote) or nameof(CleanupTotalText) or nameof(IsCarePage)
+        or nameof(DuplicateFolders) or nameof(CanChangeDuplicateFolders);
 
     /// <summary>カードを押した: その細かい画面へ。</summary>
     [RelayCommand]
@@ -118,15 +137,19 @@ public sealed partial class ShellViewModel
             if (BackupProgress is not null)
                 CancelBackupCommand.Execute(null);
             else if (Mirrors.Count == 0)
-                ShowCarePage(BackupLabel);
+                await AddMirrorCommand.ExecuteAsync(null);
+            else if (Mirrors.Select(m => m.Pair).Where(p => !_mirrorOffPairs.Contains(p.Id)).ToList() is { Count: > 0 } pairs)
+                await RunMirrorsAsync(pairs);
             else
-                await BackupEverythingCommand.ExecuteAsync(null);
+                StatusText = "バックアップするフォルダーにチェックを入れてください";
         }
         else if (card == _duplicateCare)
         {
             if (IsFindingDuplicates)
                 CancelDuplicatesCommand.Execute(null);
-            else if (!CanFindDuplicates || HasDuplicateResult && _duplicateRows.Count > 0)
+            else if (_duplicateFolders.Count == 0)
+                await AddDuplicateFolderCommand.ExecuteAsync(null);
+            else if (IsDuplicateResultCurrent && _duplicateRows.Count > 0)
                 ShowCarePage(DuplicatesHubLabel);
             else
                 await FindDuplicatesCommand.ExecuteAsync(null);
@@ -168,6 +191,8 @@ public sealed partial class ShellViewModel
     internal void SeedCare()
     {
         _lastDuplicates = new DuplicateMemo(DateTime.UtcNow.AddDays(-25), 128, 3_400_000_000);
+        _duplicateFolders.AddRange([@"E:\架空の棚\画像", @"E:\架空の棚\動画", @"F:\架空の控え"]);
+        _duplicateOffFolders.Add(@"F:\架空の控え");
         RefreshCare();
     }
 }

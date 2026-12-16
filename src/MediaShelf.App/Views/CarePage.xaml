@@ -76,7 +76,7 @@
                 <ItemsControl x:Name="Cards" ItemsSource="{Binding CareCards}" Focusable="False">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <views:PageColumns MinColumnWidth="260" />
+                            <views:PageColumns MinColumnWidth="260" Fill="Rows" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -92,13 +92,19 @@
                                         </Border>
                                         <TextBlock Margin="12,0,0,0" FontSize="16" FontWeight="SemiBold" Text="{Binding Page}" VerticalAlignment="Center" />
                                     </DockPanel>
-                                    <Button DockPanel.Dock="Bottom" HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Padding="14,7" Content="{Binding Action}" CommandParameter="{Binding}"
-                                            Command="{Binding DataContext.RunCareCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                    <WrapPanel DockPanel.Dock="Bottom">
+                                        <Button Margin="0,0,8,0" Style="{StaticResource GhostButton}" Padding="14,7" Content="{Binding Action}" CommandParameter="{Binding}"
+                                                Command="{Binding DataContext.RunCareCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                        <!-- 1 つもないときは、左のボタンが「フォルダーを選ぶ…」になる -->
+                                        <Button Style="{StaticResource GhostButton}" Padding="14,7" Content="＋ フォルダー…" CommandParameter="{Binding}" IsEnabled="{Binding CanPick}"
+                                                Command="{Binding DataContext.AddCareFolderCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                Visibility="{Binding HasFolders, Converter={StaticResource BoolToVisibility}}" />
+                                    </WrapPanel>
                                     <ProgressBar DockPanel.Dock="Bottom" Margin="0,0,0,12" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay, TargetNullValue=0}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"
                                                  Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
-                                    <StackPanel Margin="0,14,0,10" IsHitTestVisible="False">
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding State}" TextWrapping="Wrap" />
-                                        <TextBlock Margin="0,4,0,0" Text="{Binding Detail}" FontSize="13" TextWrapping="Wrap" MaxHeight="54" TextTrimming="CharacterEllipsis">
+                                    <StackPanel Margin="0,14,0,14">
+                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding State}" TextWrapping="Wrap" IsHitTestVisible="False" />
+                                        <TextBlock Margin="0,4,0,0" IsHitTestVisible="False" Text="{Binding Detail}" FontSize="13" TextWrapping="Wrap" MaxHeight="54" TextTrimming="CharacterEllipsis">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
                                                     <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
@@ -110,6 +116,19 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
+                                        <!-- 対象のフォルダー（2026-12-16 ユーザー希望「バックアップ、重複はフォルダを選べるようにはしてほしい」）。多いときはこの中でスクロール -->
+                                        <ScrollViewer Margin="0,12,0,0" MaxHeight="168" VerticalScrollBarVisibility="Auto" IsEnabled="{Binding CanPick}"
+                                                      Visibility="{Binding HasFolders, Converter={StaticResource BoolToVisibility}}">
+                                            <ItemsControl ItemsSource="{Binding Folders}" Focusable="False">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate DataType="{x:Type vm:CareFolder}">
+                                                        <CheckBox Margin="0,4" IsChecked="{Binding IsOn}" ToolTip="{Binding ToolTip}" AutomationProperties.Name="{Binding Text}">
+                                                            <TextBlock FontSize="13" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                                        </CheckBox>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
                                     </StackPanel>
                                 </DockPanel>
                             </Grid>
