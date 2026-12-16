@@ -9,8 +9,10 @@ namespace MediaShelf.App.Views;
 
 /// <summary>
 /// タブを別の窓に分ける（2026-11-18 ユーザー希望「Google みたいに完全にタブで分離できるようにしてほしい。分離したタブにはサイドバーは表示しない」）。
-/// Chrome と同じく、タブを帯の外へドラッグすると、そのタブだけの新しい窓ができてマウスについて動く。
-/// 動かしている間に別の窓のタブの帯に重ねると、その窓に戻り（窓は閉じる）、そのままドラッグを続けられる（2026-11-24）。分けた窓のタブが 1 つだけなら、タブをドラッグすると窓ごと動く。
+/// タブを帯の外へドラッグすると、タブの札だけが浮いてマウスについて動き（<see cref="TabFloat"/>）、離した所にそのタブの窓ができる。
+/// 別の窓のタブの帯で離すと、その窓に入る。窓のタブが 1 つだけなら、離した所へ窓ごと移る。
+/// 2026-12-16 までは引き出した瞬間に窓を作り、窓ごと半透明にして動かしていた（2026-11-24 ユーザー希望「タブをつかんだらそのウィンドウが半透明になって」）。
+/// 同日ユーザー希望「タブ分離がもさつくので直して。理想は、タブの角丸長方形だけがフヨフヨする感じ」で、窓を作るのは離したときだけにした。
 /// メインの窓を閉じると、分けた窓もすべて閉じてアプリを終える。
 /// </summary>
 public static class TabWindows
@@ -39,34 +41,49 @@ public static class TabWindows
     }
 
     /// <summary>
-    /// このドラッグで、タブを帯の外へ出して窓を分けられるか。タブが 1 つだけの窓は、窓ごと動かす
-    /// （2026-11-24 ユーザー希望「タブをつかんだらそのウィンドウが半透明になって、タブがマウスに追従して画面上を縦横無尽に動いてほしい」で、メインの窓も。Chrome と同じ）。
+    /// このドラッグで、タブを帯の外へ引き出せるか。タブが 1 つだけの窓でも引き出せる（離した所へ窓ごと移る・別の窓の帯へ入れる）。
     /// </summary>
     internal static bool CanTearOff(ShellViewModel shell, ScreenTab tab) =>
         _group is not null && (shell.CanDetachTab(tab) || (shell.ScreenTabs.Count == 1 && !shell.IsViewerOnly));
 
-    /// <summary>窓のタブが 1 つだけで、タブをつかんで動かすと窓ごと動く。</summary>
-    internal static bool MovesWholeWindow(ShellViewModel shell) => _group is not null && shell.ScreenTabs.Count == 1 && !shell.IsViewerOnly;
-
     /// <summary>
-    /// タブを帯の外へ出した。grab はつかんだ場所の、タブの左上からの位置。
-    /// タブが 2 つ以上なら新しい窓に分け、1 つだけの分けた窓なら窓ごと、マウスについて動かす。
-    /// 2026-11-24 ユーザー希望「タブを切り分けてウインドウにするときの動きを滑らかにしてもっと Chrome みたいにしたい」:
-    /// 新しい窓は描き終わるまで隠しておき（DWM の cloak。前は中身のない窓が一瞬出た）、つかんだタブが実際にある場所をマウスの下に置く。
-    /// 動かしている間に別の窓のタブの帯に重ねると、離す前にその帯へ入り、そのままドラッグで並べ替え・また引き出しができる（Chrome と同じ）。
+    /// 引き出したタブを離した。over は、重ねていた帯（なければ null）と入れる位置。grab はつかんだ場所の、タブの左上からの位置。
     /// </summary>
-    internal static void TearOff(ListBox list, ShellViewModel shell, ScreenTab tab, Point grab)
+    internal static void Drop(ListBox list, ShellViewModel shell, ScreenTab tab, Point grab, TabStripPanel? over, int index)
     {
-        if (_group is not { } group || Window.GetWindow(list) is not MainWindow source || !GetCursorPos(out var cursor))
+        if (_group is not { } group || Window.GetWindow(list) is not MainWindow source)
             return;
-        var scale = VisualTreeHelper.GetDpi(source);
-        var at = new Point(cursor.X / scale.DpiScaleX, cursor.Y / scale.DpiScaleY);
+        if (over is not null)
+        {
+            if (Window.GetWindow(over) is not MainWindow { DataContext: ShellViewModel into } target)
+                return;
+            if (ReferenceEquals(into, shell))
+            {
+                shell.MoveTab(tab, index);
+                list.SelectedItem = shell.ActiveTab; // 並べ替えで選択が外れないように
+                return;
+            }
+            // メインの窓の最後のタブは移さない（メインの窓を閉じるとアプリが終わる）
+            if (shell.TakeTab(tab, allowLast: shell.IsDetachedWindow) is not { } moved)
+                return;
+            into.AttachTab(moved, index);
+            if (shell.ScreenTabs.Count == 0)
+                source.Close();
+            target.Activate();
+            return;
+        }
+        if (!GetCursorPos(out var cursor))
+            return;
         if (shell.ScreenTabs.Count == 1)
         {
+            // 自分の窓の中で離したら、何もしない
+            var inside = source.PointFromScreen(new Point(cursor.X, cursor.Y));
+            if (new Rect(0, 0, source.ActualWidth, source.ActualHeight).Contains(inside))
+                return;
             if (source.WindowState == WindowState.Maximized)
-                source.WindowState = WindowState.Normal; // 最大化した窓は、元の大きさに戻してからつかむ（Chrome と同じ）
+                source.WindowState = WindowState.Normal; // 最大化した窓は、元の大きさに戻してから移す
             source.UpdateLayout();
-            Follow(source, tab, GrabInWindow(source, tab, grab), grab);
+            PlaceUnder(source, GrabInWindow(source, tab, grab), cursor);
             return;
         }
         if (shell.TakeTab(tab) is not { } transfer)
@@ -81,18 +98,17 @@ public static class TabWindows
             Width = Math.Max(bounds.Width, 800),
             Height = Math.Max(bounds.Height, 480),
         };
-        // 見積もり（帯の余白 8,8 の位置にタブ）で置いておき、描いたあとで本当のタブの位置に合わせる
-        window.Left = at.X - 8 - grab.X;
-        window.Top = at.Y - 8 - grab.Y;
+        // マウスのある画面に置いておき、並べたあとで本当のタブの位置に合わせる
+        var scale = VisualTreeHelper.GetDpi(source);
+        window.Left = cursor.X / scale.DpiScaleX - 8 - grab.X;
+        window.Top = cursor.Y / scale.DpiScaleY - 8 - grab.Y;
         window.Closed += (_, _) => detached.ReleaseWindow();
         BindBeforeShow(window);
         Cloak(window);
         window.Show();
         window.UpdateLayout();
-        var offset = GrabInWindow(window, tab, grab);
-        MoveTo(window, offset);
+        PlaceUnder(window, GrabInWindow(window, tab, grab), cursor);
         window.Activate();
-        Follow(window, tab, offset, grab);
     }
 
     /// <summary>窓の左上から、つかんだ場所（タブの左上からの grab）までの位置（DIP）。タブが見つからなければ帯の余白の位置。</summary>
@@ -117,140 +133,57 @@ public static class TabWindows
     internal static void BindBeforeShow(Window window) =>
         window.Dispatcher.Invoke(static () => { }, System.Windows.Threading.DispatcherPriority.DataBind);
 
-    /// <summary>窓を、マウスの下につかんだ場所が来るように動かす。</summary>
-    private static void MoveTo(Window window, Vector offset)
+    /// <summary>つかんだ場所が、離した点に来るように窓を置く。画面からはみ出す分は戻す（縦に並べたタブでは、窓の上の端が画面の外へ出て、つかめなくなるため）。</summary>
+    private static void PlaceUnder(Window window, Vector offset, NativePoint cursor)
     {
-        if (!GetCursorPos(out var cursor))
-            return;
         var scale = VisualTreeHelper.GetDpi(window);
-        window.Left = cursor.X / scale.DpiScaleX - offset.X;
-        window.Top = cursor.Y / scale.DpiScaleY - offset.Y;
+        var wanted = new Rect(cursor.X / scale.DpiScaleX - offset.X, cursor.Y / scale.DpiScaleY - offset.Y, window.ActualWidth, window.ActualHeight);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (GetMonitorInfo(MonitorFromPoint(cursor, MonitorDefaultToNearest), ref info))
+            wanted = KeepInside(wanted, new Rect(
+                new Point(info.Work.Left / scale.DpiScaleX, info.Work.Top / scale.DpiScaleY), new Point(info.Work.Right / scale.DpiScaleX, info.Work.Bottom / scale.DpiScaleY)));
+        (window.Left, window.Top) = (wanted.X, wanted.Y);
     }
 
-    /// <summary>
-    /// 左ボタンを離すまで、窓をマウスについて動かす（offset は窓の左上からつかんだ場所まで。DIP）。
-    /// 別の窓のタブの帯に重ねたら、その窓へタブを入れてドラッグを続ける（メインの窓は入れない。分けた窓だけ）。帯の外で離したら、そこに窓を置く。
-    /// 2026-11-24 ユーザー希望「タブをつかんだらそのウィンドウが半透明になって」: 動かしている間は窓を半透明にし、後ろが透けて見える（離したら戻す）。
-    /// 2026-11-24 ユーザー指摘「タブを分離するときの動きがぎこちない。Chrome と全く同じにして。あとちょっと重い」: 前は描くたびにマウスの位置を読んで
-    /// Left・Top を 1 つずつ書き換えていた（1 回の動きで窓を 2 回動かし、マウスより 1 こま遅れる）。Chrome と同じく、Windows の窓を動かす処理
-    /// （タイトルバーをつかんで動かすのと同じ。WM_SYSCOMMAND の SC_DRAGMOVE）に任せる。マウスにぴったりついて動き、画面の端に寄せると
-    /// スナップ（上で最大化・左右で半分）も効く。帯に重なったかは動くたびの WM_MOVING で見て、重なったら動かす処理を終えて（WM_CANCELMODE）その窓へ入れる。
-    /// </summary>
-    private static void Follow(Window window, ScreenTab tab, Vector offset, Point grab)
+    /// <summary>窓が画面（タスクバーを除く）に収まるようにずらす。画面より大きければ、左上をそろえる。</summary>
+    internal static Rect KeepInside(Rect window, Rect screen) => new(
+        Math.Max(screen.Left, Math.Min(window.Left, screen.Right - window.Width)),
+        Math.Max(screen.Top, Math.Min(window.Top, screen.Bottom - window.Height)), window.Width, window.Height);
+
+    /// <summary>マウスの下にあるタブの帯（重なった窓では、いちばん手前の窓だけを見る）と、その帯の中の、並びの向きの位置。</summary>
+    internal static TabStripPanel? StripUnderCursor(out double along)
     {
-        var handle = new WindowInteropHelper(window).Handle;
-        if (handle == IntPtr.Zero || HwndSource.FromHwnd(handle) is not { } source)
-            return;
-        var mergeable = window.DataContext is ShellViewModel { IsDetachedWindow: true };
-        MainWindow? target = null;
-        var targetAt = default(Point);
-        // 2026-11-25 ユーザー指摘「2回目以降下に引っ張った時うまく動かなくなりました」: 1 回目に引き出した窓を元の窓の帯のすぐ下に置くと、
-        // 2 回目に引き出した瞬間、マウスがその窓のタブの帯の上にあり、新しい窓にならずにすぐその窓へ入っていた。
-        // 動かし始めたときにマウスの下にあった帯には、マウスが一度その帯から出るまで入らない
-        var startedOver = GetCursorPos(out var start) ? StripUnder(window, new Point(start.X, start.Y)) : null;
-        IntPtr Hook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+        along = 0;
+        if (!GetCursorPos(out var cursor))
+            return null;
+        var front = GetAncestor(WindowFromPoint(cursor), GaRoot); // 札はマウスを素通しするので、ここには出ない
+        var screen = new Point(cursor.X, cursor.Y);
+        foreach (var window in AllWindows())
         {
-            if (message != WmMoving || !mergeable || target is not null || !GetCursorPos(out var cursor))
-                return IntPtr.Zero;
-            var under = StripUnder(window, new Point(cursor.X, cursor.Y));
-            if (startedOver is not null && !ReferenceEquals(under, startedOver))
-                startedOver = null; // 帯から出た（または別の帯に移った）
-            if (under is not null && !ReferenceEquals(under, startedOver))
-            {
-                target = under;
-                targetAt = new Point(cursor.X, cursor.Y);
-                PostMessage(hwnd, WmCancelMode, IntPtr.Zero, IntPtr.Zero); // 動かす処理を終える（Chrome の EndMoveLoop と同じ）
-            }
-            return IntPtr.Zero;
+            if (new WindowInteropHelper(window).Handle != front || window.DataContext is not ShellViewModel { IsViewerOnly: false } || !window.Shell.IsOverTabStrip(screen)
+                || PanelOf(window.Shell.ScreenTabBox) is not { } panel)
+                continue;
+            along = panel.Along(panel.PointFromScreen(screen));
+            return panel;
         }
-        MoveTo(window, offset); // つかんだ場所をマウスの下に（動かす処理は、始めたときのマウスと窓の位置の差を保つ）
-        SetTranslucent(window, true);
-        source.AddHook(Hook);
-        try
-        {
-            if ((GetAsyncKeyState(SystemParameters.SwapButtons ? VkRButton : VkLButton) & 0x8000) != 0)
-            {
-                ReleaseCapture(); // WPF のマウスの捕まえを放してから（捕まえたままだと動かす処理がすぐ終わる）
-                SendMessage(handle, WmSysCommand, (IntPtr)ScDragMove, IntPtr.Zero); // 左ボタンを離すまで戻らない
-            }
-        }
-        finally
-        {
-            source.RemoveHook(Hook);
-            if (window.IsVisible)
-                SetTranslucent(window, false);
-        }
-        if (target is not null && Merge(window, target, targetAt))
-            TabDragReorder.Continue(target.Shell.ScreenTabBox, tab, grab.X); // 入った先の帯で、つかんだまま並べ替えを続ける（また帯の外へ出せば別の窓に分かれる）
+        return null;
     }
 
-    private const int WmMoving = 0x0216;
-    private const int WmCancelMode = 0x001F;
-    private const int WmSysCommand = 0x0112;
-
-    /// <summary>SC_MOVE に HTCAPTION（2）を足したもの: タイトルバーをつかんだのと同じく、今のマウスの位置から動かす（WPF の DragMove と同じ）。</summary>
-    private const int ScDragMove = 0xF012;
-
-    [DllImport("user32.dll")]
-    private static extern bool ReleaseCapture();
-
-    [DllImport("user32.dll", EntryPoint = "SendMessageW")]
-    private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
-
-    [DllImport("user32.dll", EntryPoint = "PostMessageW")]
-    private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
-
-    /// <summary>画面上の点（物理ピクセル）の下にタブの帯がある、ほかの窓。</summary>
-    private static MainWindow? StripUnder(Window moving, Point screen) =>
-        AllWindows().FirstOrDefault(w => !ReferenceEquals(w, moving) && w.IsVisible && w.WindowState != WindowState.Minimized
-            && w.DataContext is ShellViewModel { IsViewerOnly: false } && w.Shell.IsOverTabStrip(screen));
-
-    /// <summary>動かしていた窓（タブ 1 つ）のタブを、別の窓の帯の、その点の位置へ入れる。動かしていた窓は閉じる。</summary>
-    private static bool Merge(Window moving, MainWindow target, Point screen)
+    /// <summary>タブの一覧の、並べているパネル。</summary>
+    internal static TabStripPanel? PanelOf(ItemsControl list)
     {
-        if (moving.DataContext is not ShellViewModel shell || shell.ScreenTabs.Count != 1 || target.DataContext is not ShellViewModel into
-            || shell.TakeTab(shell.ActiveTab, allowLast: true) is not { } transfer)
-            return false;
-        into.AttachTab(transfer, target.Shell.TabInsertIndexAt(screen));
-        moving.Close();
-        target.Activate();
-        return true;
+        var pending = new Stack<DependencyObject>([list]);
+        while (pending.TryPop(out var node))
+        {
+            if (node is TabStripPanel panel)
+                return panel;
+            for (var i = VisualTreeHelper.GetChildrenCount(node) - 1; i >= 0; i--)
+                pending.Push(VisualTreeHelper.GetChild(node, i));
+        }
+        return null;
     }
 
-    /// <summary>動かしている窓の透け具合（0〜255）。</summary>
-    private const byte DragAlpha = 170;
-
-    /// <summary>窓を半透明にする・戻す（WS_EX_LAYERED と SetLayeredWindowAttributes。WPF の AllowsTransparency は作ったあとでは変えられない）。</summary>
-    private static void SetTranslucent(Window window, bool on)
-    {
-        var handle = new WindowInteropHelper(window).Handle;
-        if (handle == IntPtr.Zero)
-            return;
-        var style = GetWindowLong(handle, GwlExStyle);
-        if (on)
-        {
-            SetWindowLong(handle, GwlExStyle, style | WsExLayered);
-            SetLayeredWindowAttributes(handle, 0, DragAlpha, LwaAlpha);
-        }
-        else if ((style & WsExLayered) != 0)
-        {
-            SetLayeredWindowAttributes(handle, 0, 255, LwaAlpha);
-            SetWindowLong(handle, GwlExStyle, style & ~WsExLayered);
-        }
-    }
-
-    private const int GwlExStyle = -20;
-    private const int WsExLayered = 0x00080000;
-    private const int LwaAlpha = 0x2;
-
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
-    private static extern int GetWindowLong(IntPtr hwnd, int index);
-
-    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
-    private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
-
-    [DllImport("user32.dll")]
-    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, int flags);
+    internal static bool IsEscapeDown() => (GetAsyncKeyState(VkEscape) & 0x8000) != 0;
 
     /// <summary>描き終わるまで窓を見せない（DWM の cloak。最初の描画が済んだら外す）。</summary>
     private static void Cloak(Window window)
@@ -286,8 +219,9 @@ public static class TabWindows
     private static MainWindow? WindowOf(ShellViewModel shell) =>
         AllWindows().FirstOrDefault(w => ReferenceEquals(w.DataContext, shell));
 
-    private const int VkLButton = 0x01;
-    private const int VkRButton = 0x02;
+    private const int VkEscape = 0x1B;
+    private const uint GaRoot = 2;
+    private const uint MonitorDefaultToNearest = 2;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
@@ -301,4 +235,34 @@ public static class TabWindows
 
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int key);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW")]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
 }

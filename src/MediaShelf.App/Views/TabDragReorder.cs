@@ -13,6 +13,8 @@ namespace MediaShelf.App.Views;
 /// 2026-11-12「タブをアニメーションのように塗るっと動くようにしたい」: 動かしているタブはマウスについて動き、
 /// タブの真ん中がとなりのタブの真ん中を越えたら入れ替える（となりは TabStripPanel がすべらせる）。離すと置き場所へすべって収まる。
 /// マウスを捕まえる（SelectOnPress は ListBox 自身の捕まえだけを放すので、ここで捕まえるのはタブの項目）。× のボタンから始めたドラッグは無視する。
+/// 2026-12-16 ユーザー希望「タブ分離がもさつくので直して。理想は、タブの角丸長方形だけがフヨフヨする感じ」: 帯の外へ出したら、タブの札だけを浮かせ（<see cref="TabFloat"/>）、
+/// マウスは最後までこのタブで捕まえておく。離した所で、窓に分ける・別の窓の帯へ入れる・並べ替えるを決める（TabWindows.Drop）。Esc で取りやめる。
 /// </summary>
 public static class TabDragReorder
 {
@@ -27,8 +29,15 @@ public static class TabDragReorder
     private static Point _start;
     private static bool _dragging;
 
-    /// <summary>押したところの、タブの左端からの横の位置（ドラッグ中もこの位置をマウスの下に保つ）。</summary>
-    private static double _grab;
+    /// <summary>押したところの、タブの左上からの位置（ドラッグ中もこの位置をマウスの下に保つ）。</summary>
+    private static Point _grab;
+
+    /// <summary>帯の外へ引き出したタブの札（引き出していなければ null）と、引き出した帯。</summary>
+    private static TabFloat? _float;
+    private static ListBox? _floatFrom;
+
+    /// <summary>今すき間をあけている帯。</summary>
+    private static TabStripPanel? _gap;
 
     private static void OnChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -50,13 +59,15 @@ public static class TabDragReorder
     {
         _dragging = false;
         _pressed = null;
+        if (_float is not null)
+            CancelFloat();
         if (sender is not ListBox list || e.OriginalSource is not DependencyObject source || IsInButton(source, list))
             return;
         _pressed = ItemsControl.ContainerFromElement(list, source) as ListBoxItem;
         _start = e.GetPosition(list);
         if (_pressed is null)
             return;
-        _grab = e.GetPosition(_pressed).X;
+        _grab = e.GetPosition(_pressed);
         if (_pressed.DataContext is ScreenTab tab)
             list.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => HoldPress(list, tab));
     }
@@ -79,34 +90,36 @@ public static class TabDragReorder
 
     private static void OnMove(object sender, MouseEventArgs e)
     {
+        if (_float is not null)
+        {
+            e.Handled = true; // 札は描くたびにマウスへついて動く（TabFloat）
+            return;
+        }
         if (sender is not ListBox list || _pressed is not { DataContext: ScreenTab tab } item || e.LeftButton != MouseButtonState.Pressed
-            || list.DataContext is not ShellViewModel shell)
+            || list.DataContext is not ShellViewModel shell || VisualTreeHelper.GetParent(item) is not TabStripPanel panel)
             return;
         var point = e.GetPosition(list);
-        // 2026-11-24: タブが 1 つだけの窓は、つかんで動かし始めたら窓ごとマウスについて動く（Chrome と同じ。TabWindows.MovesWholeWindow）
-        var tornOut = IsTornOut(list, e) || (TabWindows.MovesWholeWindow(shell) && (point - _start).Length >= SystemParameters.MinimumHorizontalDragDistance);
+        var tornOut = IsTornOut(list, e);
         if (!_dragging)
         {
-            if (Math.Abs(point.X - _start.X) < SystemParameters.MinimumHorizontalDragDistance && !tornOut)
+            if (Math.Abs(panel.Along(point) - panel.Along(_start)) < SystemParameters.MinimumHorizontalDragDistance && !tornOut)
                 return;
             _dragging = true;
             TabStripPanel.DraggedItem = tab;
             item.CaptureMouse();
         }
-        // 2026-11-18: 帯の外（上下に離れた・窓の外）へ出したら、別の窓に分ける（Chrome と同じ）
+        // 2026-11-18: 帯の外（帯から離れた・窓の外）へ出したら、別の窓に分ける。2026-12-16: 離すまでは札だけが浮く
         if (tornOut && TabWindows.CanTearOff(shell, tab))
         {
-            var grab = new Point(_grab, e.GetPosition(item).Y);
-            End();
+            Lift(list, panel, item, tab);
             e.Handled = true;
-            TabWindows.TearOff(list, shell, tab, grab);
             return;
         }
-        if (VisualTreeHelper.GetParent(item) is not Panel panel || item.ActualWidth <= 0)
+        if (panel.TabLength <= 0)
             return;
-        // マウスについて動く左端（帯の外へは出さない）と、その真ん中が入る場所
-        var left = Math.Clamp(e.GetPosition(panel).X - _grab, 0, Math.Max(0, panel.ActualWidth - item.ActualWidth));
-        var index = Math.Clamp((int)((left + item.ActualWidth / 2) / item.ActualWidth), 0, shell.ScreenTabs.Count - 1);
+        // マウスについて動く端（帯の外へは出さない）と、その真ん中が入る場所
+        var at = Math.Clamp(panel.Along(e.GetPosition(panel)) - panel.Along(_grab), 0, Math.Max(0, panel.Extent - panel.TabLength));
+        var index = Math.Clamp((int)((at + panel.TabLength / 2) / panel.TabLength), 0, shell.ScreenTabs.Count - 1);
         if (index != shell.ScreenTabs.IndexOf(tab))
         {
             shell.MoveTab(tab, index);
@@ -120,55 +133,95 @@ public static class TabDragReorder
                     moved.CaptureMouse();
             }
         }
-        var shift = TabStripPanel.Shift(item);
-        shift.BeginAnimation(TranslateTransform.XProperty, null);
-        shift.X = left - VisualTreeHelper.GetOffset(item).X;
+        panel.Place(item, at);
         e.Handled = true;
     }
 
-    /// <summary>
-    /// 別の窓から帯に入ってきたタブを、つかんだままのドラッグとして続ける（2026-11-24 ユーザー希望「もっと Chrome みたいにしたい」。TabWindows.Follow）。
-    /// grabX はつかんだ場所の、タブの左端からの横の位置。ボタンを離していたら何もしない。
-    /// </summary>
-    internal static void Continue(ListBox list, ScreenTab tab, double grabX)
+    /// <summary>タブを帯から引き出す: 帯では場所をつめ、札を浮かせる。マウスは元のタブの入れ物で捕まえたまま（離すまで動きが届く）。</summary>
+    private static void Lift(ListBox list, TabStripPanel panel, ListBoxItem item, ScreenTab tab)
     {
+        _float = new TabFloat(item, _grab) { Owner = Window.GetWindow(list) };
+        _floatFrom = list;
+        panel.Place(item, panel.Along((Point)VisualTreeHelper.GetOffset(item)));
+        item.Opacity = 0;
+        panel.SetLifted(tab);
+        _float.Start(OnFloatTick);
+        if (!ReferenceEquals(Mouse.Captured, item))
+            item.CaptureMouse();
+    }
+
+    /// <summary>札が動いている間、描くたび: 重ねた帯にすき間をあける。Esc で取りやめる。</summary>
+    private static void OnFloatTick()
+    {
+        if (_float is null)
+            return;
+        if (TabWindows.IsEscapeDown())
+        {
+            CancelFloat();
+            return;
+        }
+        var over = TabWindows.StripUnderCursor(out var along);
+        if (!ReferenceEquals(over, _gap))
+        {
+            if (_gap is not null)
+                _gap.GapIndex = -1;
+            _gap = over;
+        }
+        if (over is not null)
+            over.GapIndex = over.InsertIndexAt(along);
+    }
+
+    /// <summary>引き出すのをやめて、元の場所へ戻す。</summary>
+    private static void CancelFloat()
+    {
+        EndFloat();
         End();
-        if (Mouse.LeftButton != MouseButtonState.Pressed)
+    }
+
+    /// <summary>札を消し、すき間と、引き出したタブの場所を元に戻す。</summary>
+    private static void EndFloat()
+    {
+        if (_float is not { } floating)
             return;
-        list.UpdateLayout();
-        if (list.ItemContainerGenerator.ContainerFromItem(tab) is not ListBoxItem item)
-            return;
-        _pressed = item;
-        _grab = Math.Clamp(grabX, 0, Math.Max(0, item.ActualWidth));
-        _start = Mouse.GetPosition(list);
-        _dragging = true;
-        TabStripPanel.DraggedItem = tab;
-        if (!item.CaptureMouse())
+        _float = null;
+        if (_gap is not null)
+            _gap.GapIndex = -1;
+        _gap = null;
+        if (_pressed is { } item)
         {
-            End();
-            return;
+            item.Opacity = 1;
+            if (VisualTreeHelper.GetParent(item) is TabStripPanel panel)
+                panel.SetLifted(null);
         }
-        // 入ったタブを、すぐにマウスの下へ（次のマウスの動きを待たない）
-        if (VisualTreeHelper.GetParent(item) is Panel panel && item.ActualWidth > 0)
-        {
-            var left = Math.Clamp(Mouse.GetPosition(panel).X - _grab, 0, Math.Max(0, panel.ActualWidth - item.ActualWidth));
-            var shift = TabStripPanel.Shift(item);
-            shift.BeginAnimation(TranslateTransform.XProperty, null);
-            shift.X = left - VisualTreeHelper.GetOffset(item).X;
-        }
+        if (TabStripPanel.LiftedItem is not null && _floatFrom is not null && TabWindows.PanelOf(_floatFrom) is { } from)
+            from.SetLifted(null);
+        _floatFrom = null;
+        floating.FadeOut();
     }
 
     private static void OnUp(object sender, MouseButtonEventArgs e)
     {
         if (_dragging)
             e.Handled = true; // 離したときにタブを選び直したり閉じたりしない
+        if (_float is not null && _floatFrom is { DataContext: ShellViewModel shell } list && _pressed is { DataContext: ScreenTab tab })
+        {
+            var grab = _grab;
+            var over = _gap;
+            var index = over?.GapIndex ?? -1;
+            EndFloat();
+            End();
+            TabWindows.Drop(list, shell, tab, grab, over, index);
+            return;
+        }
         End();
     }
 
     private static void OnLost(object sender, MouseEventArgs e)
     {
-        if (_dragging && Mouse.Captured is null)
-            End();
+        if (!_dragging || Mouse.Captured is not null)
+            return;
+        EndFloat(); // ほかの窓に切り替わったなど: 取りやめる
+        End();
     }
 
     private static void End()
@@ -180,29 +233,28 @@ public static class TabDragReorder
         TabStripPanel.DraggedItem = null;
         if (item is not null && ReferenceEquals(Mouse.Captured, item))
             item.ReleaseMouseCapture();
-        if (dragged && item is not null)
-            TabStripPanel.SettleDragged(item);
+        if (dragged && item is not null && VisualTreeHelper.GetParent(item) is TabStripPanel panel)
+            panel.SettleDragged(item);
     }
 
     /// <summary>
-    /// タブの並び（帯の下に寄せてあり、下の端は帯の下の端と同じ）から上下にこれだけ離れたら、タブを窓から引き出したとみなす。
-    /// 2026-11-25 ユーザー希望「もっと早く、判定を緩くできないか？」で 32 から縮めた（Chrome は 15）。
-    /// 一度 14 にし、別の窓に入る範囲も帯の上下 8 まで広げたら「なんか引き出しが全然できなくなった」: 外す所と戻る所の間が 6 しかなく、
-    /// 外れた直後にマウスが少し上に揺れるだけで元の窓に戻っていた。Chrome と同じく、入るのは帯の内側だけ（ShellView.IsOverTabStrip）にし、間を 16 空けた。
-    /// そのあと 2026-11-25 ユーザー指示「試しに距離を16から5にしてみて」で 5 にした（試し）。
+    /// タブの並びからこれだけ離れたら、タブを引き出したとみなす。2026-11-25 ユーザー希望「もっと早く、判定を緩くできないか？」で 32 から縮め、
+    /// 同日「試しに距離を16から5にしてみて」で 5 にした。2026-12-16: 引き出しても札が浮くだけで、帯に戻せばその場に入るので、5 のまま。
     /// </summary>
     private const double TearDistance = 5;
 
-    /// <summary>マウスがタブの帯から上下に離れた、または窓の外に出た。</summary>
+    /// <summary>マウスがタブの帯から離れた（横の帯なら上下、縦の帯なら左右）、または窓の外に出た。</summary>
     private static bool IsTornOut(ListBox list, MouseEventArgs e)
     {
         var point = e.GetPosition(list);
-        if (point.Y < -TearDistance || point.Y > list.ActualHeight + TearDistance)
+        var vertical = TabWindows.PanelOf(list) is { Orientation: Orientation.Vertical };
+        var (across, size) = vertical ? (point.X, list.ActualWidth) : (point.Y, list.ActualHeight);
+        if (across < -TearDistance || across > size + TearDistance)
             return true;
         if (Window.GetWindow(list) is not { } window)
             return false;
         var inWindow = e.GetPosition(window);
-        return inWindow.X < 0 || inWindow.X > window.ActualWidth;
+        return vertical ? inWindow.Y < 0 || inWindow.Y > window.ActualHeight : inWindow.X < 0 || inWindow.X > window.ActualWidth;
     }
 
     private static bool IsInButton(DependencyObject source, DependencyObject stop)
