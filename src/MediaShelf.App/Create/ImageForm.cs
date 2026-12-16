@@ -1,0 +1,585 @@
+using System.Globalization;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Creating;
+
+namespace MediaShelf.App.Create;
+
+/// <summary>
+/// 生成の画面の真ん中（txt2img・img2img）。左に「何を作りますか？」、右に「生成の設定」。
+/// 設定は <see cref="GenerateState"/> に持ち、生成エンジンに渡す形（<see cref="RunRequest"/>）を作る（ImageForm.Request.cs）。
+/// </summary>
+internal sealed partial class ImageForm
+{
+    private static readonly string[] Samplers = ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_sde", "dpmpp_3m_sde", "uni_pc", "ddim"];
+    private static readonly string[] Schedulers = ["normal", "karras", "exponential", "sgm_uniform", "simple", "beta"];
+
+    private readonly ShellViewModel _shell;
+    private readonly CreateHub _hub;
+    private readonly FrameworkElement _owner;
+    private readonly FormParts _parts;
+    private readonly DispatcherTimer _later;
+    private List<LocalModel> _models = [];
+    private (string Text, GenerateState Before)? _aligned;
+    private int _align;
+
+    private readonly Border _initCard, _exploreCard;
+    private readonly Border _initPicture = new() { Height = 170, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 8, 0, 8) };
+    private readonly TextBlock _initText, _draftNote, _bodyNote, _warnings, _alignText, _loraNote, _negative;
+    private readonly Button _undo, _draft;
+    private readonly StackPanel _variables = new(), _loras = new(), _hires = new(), _partsPanel = new();
+
+    public ImageForm(FrameworkElement owner, ShellViewModel shell, CreateHub hub)
+    {
+        (_owner, _shell, _hub) = (owner, shell, hub);
+        State = hub.Ui<GenerateState>("generate") ?? new GenerateState();
+        _parts = new FormParts(owner, OnChanged);
+        _later = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
+        _later.Tick += (_, _) =>
+        {
+            _later.Stop();
+            _hub.SaveUi("generate", State);
+            _ = CheckAsync();
+        };
+
+        // ---- 左：何を作りますか？ ----
+        _parts.Text(Left, "Section", "1　何を作りますか？", bottom: 10);
+        var init = new StackPanel();
+        _initCard = new Border { Style = _parts.Style("Card"), Margin = new Thickness(0, 0, 0, 14), Child = init };
+        Left.Children.Add(_initCard);
+        _parts.Label(init, "もとの画像", 0);
+        init.Children.Add(_initPicture);
+        _initText = _parts.Text(init, "Sub", bottom: 8);
+        var initRow = _parts.Row(init);
+        initRow.Children.Add(_parts.Button("画像を選ぶ", () =>
+        {
+            if (CreatePages.PickImages(many: false) is [var path])
+                SetInitImage(path, null);
+        }));
+        initRow.Children.Add(_parts.Button("生成結果から選ぶ", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
+        _parts.Number(_parts.Cell(_parts.Row(init), "描き直す強さ（0.05〜1。小さいほどもとの画像に近い）"), "描き直す強さ", 0.05, 1, () => State.InitDenoise, v => State.InitDenoise = v!.Value);
+
+        Explore = new ExploreForm(owner, hub, hub.Ui<ExploreState>("explore") ?? new ExploreState(), () => _models, () =>
+        {
+            _hub.SaveUi("explore", Explore!.State);
+            Changed?.Invoke();
+        });
+        _exploreCard = new Border { Style = _parts.Style("Card"), Margin = new Thickness(0, 0, 0, 14), Child = Explore, Visibility = Visibility.Collapsed };
+        Left.Children.Add(_exploreCard);
+
+        _parts.Label(Left, "作りたい絵（日本語で書けます）", 0);
+        _parts.Box(Left, "作りたい絵", "夕暮れの海辺を歩く人、逆光", () => State.Request, t => State.Request = t, 84);
+        var tools = _parts.Row(Left, 8);
+        tools.Children.Add(_draft = _parts.Button("プロンプトを考える", () => _ = DraftAsync()));
+        tools.Children.Add(_parts.MenuButton("保存したプロンプトから", FillRecipes));
+        tools.Children.Add(_parts.Button("参考画像から", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
+        _draftNote = _parts.Text(Left, "Sub");
+        _parts.Label(Left, "プロンプト（このとおりに生成します）", 8);
+        _parts.Box(Left, "プロンプト", "英語のタグをカンマで区切って書きます。上の文から考えてもらうこともできます", () => State.Body, t => State.Body = t, 130);
+        _bodyNote = _parts.Text(Left, "Sub", top: 6);
+        Left.Children.Add(_variables);
+        _warnings = _parts.Text(Left, "Warn", top: 8);
+
+        _parts.Fold(Left, "プロンプトの道具", out var toolbox, "キャラクター・言葉の組・保存");
+        var toolRow = _parts.Row(toolbox);
+        toolRow.Children.Add(_parts.MenuButton("キャラクターを足す", FillCharacters));
+        toolRow.Children.Add(_parts.MenuButton("ワイルドカードを足す", menu =>
+        {
+            foreach (var w in _hub.Store.Wildcards())
+                CreatePages.Add(menu, $"{w.Name}（{w.Items.Length:N0} 語から毎回1つ）", () => SetBody(State.Body.TrimEnd().TrimEnd(',') is { Length: > 0 } b ? $"{b}, __{w.Name}__" : $"__{w.Name}__"));
+        }));
+        toolRow.Children.Add(_parts.Button("このプロンプトを保存", SaveRecipe));
+        toolRow.Children.Add(_parts.Button("プロンプトを空にする", () => SetBody("")));
+
+        _parts.Fold(Left, "そのほかの設定", out var more, "必ず入れるもの・ネガティブ");
+        _parts.Label(more, "必ず写っていてほしいもの（品質チェックで確かめます。英語のタグをカンマで区切る）", 0);
+        _parts.Box(more, "必ず写っていてほしいもの", "umbrella, cat", () => State.KeyTags, t => State.KeyTags = t);
+        _parts.Label(more, "ネガティブ（入れたくないもの）に足す");
+        var chips = _parts.Row(more);
+        foreach (var (name, tags) in NegativePresets)
+            _parts.Chip(chips, name, () => State.NegativePresets.Contains(name), on =>
+            {
+                State.NegativePresets.Remove(name);
+                if (on)
+                    State.NegativePresets.Add(name);
+            }).ToolTip = tags;
+        _parts.Box(more, "ネガティブに足す語", "カンマで区切って書きます", () => State.ExtraNegative, t => State.ExtraNegative = t);
+        _parts.Label(more, "ネガティブを自分で全部書く（書くと、上のものは使いません）");
+        _parts.Box(more, "自分で書くネガティブ", "空なら、ベースモデルに合わせて自動で入れます", () => State.OwnNegative, t => State.OwnNegative = t, 60);
+        var composed = _parts.Button("できあがったプロンプトを見る", () => _ = ShowComposedAsync());
+        (composed.HorizontalAlignment, composed.Margin) = (HorizontalAlignment.Left, new Thickness(0, 12, 0, 6));
+        more.Children.Add(composed);
+        _negative = _parts.Text(more, "Sub");
+
+        // ---- 右：生成の設定 ----
+        _parts.Text(Right, "Section", "2　生成の設定", bottom: 10);
+        _parts.Label(Right, "モデル", 0);
+        _parts.Pick(Right, "モデル", () => [.. _models.Where(m => m is { Kind: "Checkpoint", Archived: false }).Select(m => (m.Name, m.Title))], () => State.Checkpoint, PickCheckpoint, "モデルを選んでください");
+        _alignText = _parts.Text(Right, "Sub", top: 6);
+        _undo = _parts.Button("元に戻す", Undo);
+        (_undo.HorizontalAlignment, _undo.Margin) = (HorizontalAlignment.Left, new Thickness(0, 6, 0, 0));
+        Right.Children.Add(_undo);
+        Right.Children.Add(_partsPanel);
+        _parts.Label(Right, "ベースモデル");
+        _parts.Pick(Right, "ベースモデル", () => CreatePages.BaseModels, () => State.BaseModel, v => (State.BaseModel, State.Size) = (v, null));
+        _parts.Label(Right, "構図");
+        _parts.Choices(Right, "構図", [("portrait", "縦長"), ("square", "正方形"), ("landscape", "横長")], () => State.Orientation, v => (State.Orientation, State.OrientationPicked, State.Size) = (v, true, null));
+        var sizeRow = _parts.Row(Right);
+        _parts.Number(_parts.Cell(sizeRow, "幅"), "幅", 64, 4096, () => State.SizeFor(IsImg2Img).Width, v => State.Size = [Round8(v!.Value), State.SizeFor(IsImg2Img).Height]);
+        _parts.Number(_parts.Cell(sizeRow, "高さ"), "高さ", 64, 4096, () => State.SizeFor(IsImg2Img).Height, v => State.Size = [State.SizeFor(IsImg2Img).Width, Round8(v!.Value)]);
+        _parts.Label(Right, "LoRA（絵柄・キャラクターなどを足すもの）", 10);
+        Right.Children.Add(_loras);
+        var loraRow = _parts.Row(Right);
+        loraRow.Children.Add(_parts.MenuButton("LoRAを足す", menu => CreatePages.FillLoras(menu, _models, m => AddLora(m.Name, null))));
+        loraRow.Children.Add(_parts.MenuButton("組から足す", FillGroups));
+        _loraNote = _parts.Text(Right, "Sub");
+        _parts.Switch(Right, "高解像度化（拡大して、もう一度描き込む）", () => State.Hires is not null, on => State.Hires = on ? new HiresSpec(1.5, 0, 0.4, null, Upscalers()[0].Value is "lanczos" ? "lanczos" : Upscalers()[0].Value) : null);
+        Right.Children.Add(_hires);
+        var hiresRow = _parts.Row(_hires);
+        _parts.Number(_parts.Cell(hiresRow, "倍率"), "高解像度化の倍率", 1, 4, () => State.Hires?.Scale, v => SetHires(h => h with { Scale = v!.Value }));
+        _parts.Number(_parts.Cell(hiresRow, "2回目の強さ"), "2回目の強さ", 0, 1, () => State.Hires?.Denoise, v => SetHires(h => h with { Denoise = v!.Value }));
+        _parts.Number(_parts.Cell(hiresRow, "2回目のステップ"), "2回目のステップ（0なら同じ）", 0, 150, () => State.Hires?.Steps, v => SetHires(h => h with { Steps = (int)v!.Value }));
+        _parts.Label(_hires, "拡大のしかた", 4);
+        _parts.Pick(_hires, "拡大のしかた", Upscalers, () => State.Hires?.Upscaler ?? "", v => SetHires(h => h with { Upscaler = v }));
+        _parts.Switch(Right, $"採用したらアップスケールもする（×{hub.Setting("upscale_factor", 2.0):0.#}）", () => State.Upscale, v => State.Upscale = v);
+        _parts.Switch(Right, "採用した画像を動画にもする（img2vid）", () => State.ThenClip, v => State.ThenClip = v);
+
+        _parts.Fold(Right, "詳しい設定", out var detail, "ステップ・CFG・シードなど");
+        var auto = _parts.Button("おすすめの設定にする", () => _ = AlignAsync(State.Checkpoint));
+        auto.HorizontalAlignment = HorizontalAlignment.Left;
+        detail.Children.Add(auto);
+        var numbers = _parts.Row(detail);
+        _parts.Number(_parts.Cell(numbers, "ステップ数"), "ステップ数", 1, 150, () => State.Steps, v => State.Steps = (int)v!.Value);
+        _parts.Number(_parts.Cell(numbers, "CFG"), "CFG", 1, 30, () => State.Cfg, v => State.Cfg = v!.Value);
+        _parts.Number(_parts.Cell(numbers, "Clip skip"), "Clip skip", 1, 12, () => State.ClipSkip, v => State.ClipSkip = (int)v!.Value);
+        _parts.Label(detail, "サンプラー", 8);
+        _parts.Pick(detail, "サンプラー", () => [.. Samplers.Append(State.Sampler).Distinct().Select(s => (s, s))], () => State.Sampler, v => State.Sampler = v);
+        _parts.Label(detail, "スケジューラー");
+        _parts.Pick(detail, "スケジューラー", () => [.. Schedulers.Append(State.Scheduler).Distinct().Select(s => (s, s))], () => State.Scheduler, v => State.Scheduler = v);
+        _parts.Label(detail, "シード（空なら毎回新しく。同じ番号なら同じ絵になります）");
+        _parts.Box(detail, "シード", "毎回新しく", () => State.Seed?.ToString(CultureInfo.InvariantCulture) ?? "", t => State.Seed = ulong.TryParse(t.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var s) ? s : null);
+        _parts.Label(detail, "ワークフロー（設定の「作る」で取り込んだもの）");
+        _parts.Pick(detail, "ワークフロー", () => [("", "標準（MediaShelfが組む）"), .. Workflows()], () => State.WorkflowId?.ToString(CultureInfo.InvariantCulture) ?? "",
+            v => State.WorkflowId = v.Length > 0 ? long.Parse(v, CultureInfo.InvariantCulture) : null);
+        _parts.Label(detail, "動画にするときの動き（空なら、画像を見てLLMが考えます）");
+        _parts.Box(detail, "動画にするときの動き", "The camera slowly pushes in.", () => State.ClipMotion, t => State.ClipMotion = t);
+        ShowAll();
+    }
+
+    private IEnumerable<(string, string)> Workflows()
+    {
+        try { return _hub.IsReady ? _hub.Store.Workflows().Select(w => (w.Id.ToString(CultureInfo.InvariantCulture), w.Name)) : []; }
+        catch (Microsoft.Data.Sqlite.SqliteException) { return []; } // 読めない間は、標準だけ
+    }
+
+    private static int Round8(double v) => Math.Max(64, (int)Math.Round(v / 8) * 8);
+
+    private void SetHires(Func<HiresSpec, HiresSpec> change)
+    {
+        if (State.Hires is { } h)
+            State.Hires = change(h);
+    }
+
+    public StackPanel Left { get; } = new();
+
+    public StackPanel Right { get; } = new();
+
+    public GenerateState State { get; }
+
+    public ExploreForm Explore { get; }
+
+    /// <summary>欄が変わった（下の帯の説明・押せるかを見直す）。</summary>
+    public event Action? Changed;
+
+    /// <summary>LLM・生成エンジンに頼んでいる間の説明（なければ空）。</summary>
+    public string Busy { get; private set; } = "";
+
+    private bool _img2img, _explore;
+
+    public bool IsImg2Img
+    {
+        get => _img2img;
+        set
+        {
+            _img2img = value;
+            ShowAll();
+        }
+    }
+
+    public bool IsExplore
+    {
+        get => _explore;
+        set
+        {
+            _explore = value;
+            _exploreCard.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>今は生成できない理由（できるなら null）。</summary>
+    public string? Blocked => Busy.Length > 0 ? Busy
+        : State.Checkpoint.Length == 0 ? "モデルを選ぶと生成できます"
+        : State.Body.Trim().Length == 0 && State.Request.Trim().Length == 0 ? "「作りたい絵」かプロンプトを書くと生成できます"
+        : State.Body.Trim().Length == 0 && !_hub.HasLlm ? "文からプロンプトを考えるには、ローカルLLMが必要です。プロンプトを英語で書けば、なくても生成できます"
+        : IsImg2Img && State.InitImage.Length == 0 ? "もとの画像を選ぶと生成できます"
+        : MissingLoras().Count > 0 ? "ComfyUIにないLoRAがあります。ONにするか、外すと生成できます"
+        : IsExplore && Explore.State.UseUntil && ExploreState.NextTime(Explore.State.Until, DateTimeOffset.Now) is null ? "止める時刻を「07:00」のように書いてください"
+        : null;
+
+    private IEnumerable<(string Name, string Tags)> NegativePresets =>
+        _hub.Setting<NegativePreset[]?>("negative_presets", null) is { } own ? own.Select(p => (p.Name, p.Tags)) : EngineDefaults.NegativePresets;
+
+    private sealed record NegativePreset(string Name, string Tags);
+
+    private IReadOnlyList<(string Value, string Label)> Upscalers() =>
+        [.. _models.Where(m => m is { Kind: "Upscaler", Archived: false }).Select(m => (m.Name.Replace('/', '\\'), m.Title)), ("lanczos", "ふつうに拡大（lanczos）"), ("latent", "潜在空間で拡大（latent。強さは0.5以上）")];
+
+    private void OnChanged()
+    {
+        ShowAll();
+        _later.Stop();
+        _later.Start();
+    }
+
+    /// <summary>手持ちのモデルを読み直す。</summary>
+    public async Task LoadModelsAsync()
+    {
+        var genres = _hub.Setting<Dictionary<string, string>>("lora_genres", []);
+        var models = await Task.Run(() =>
+        {
+            try { return _hub.IsReady ? _hub.Models.List() : []; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException) { return []; }
+        });
+        _models = [.. models.Select(m => genres.TryGetValue(CreateHub.LoraKey(m.Name), out var g) ? m with { Genre = g } : m)];
+        if (State.Checkpoint.Length == 0 && _models.FirstOrDefault(m => m is { Kind: "Checkpoint", Archived: false }) is { } first)
+        {
+            State.Checkpoint = first.Name;
+            if (first.BaseModel.Length > 0)
+                State.BaseModel = CreatePages.GuessBase(first.BaseModel);
+        }
+        _shownLoras = "\0"; // 名前が分かったので描き直す
+        ShowAll();
+    }
+
+    /// <summary>今の値を全部の欄に出す。</summary>
+    private void ShowAll()
+    {
+        _parts.RaiseRefresh();
+        _initCard.Visibility = IsImg2Img ? Visibility.Visible : Visibility.Collapsed;
+        _hires.Visibility = State.Hires is null ? Visibility.Collapsed : Visibility.Visible;
+        _alignText.Text = _aligned?.Text ?? "";
+        _undo.Visibility = _aligned is null ? Visibility.Collapsed : Visibility.Visible;
+        _draft.IsEnabled = Busy.Length == 0 && State.Request.Trim().Length > 0 && _hub.HasLlm;
+        _draft.ToolTip = _hub.HasLlm ? "日本語の文から、英語のプロンプトを考えます" : "設定の「作る」で、ローカルLLMを選ぶと使えます";
+        ToolTipService.SetShowOnDisabled(_draft, true);
+        ShowInit();
+        ShowLoras();
+        ShowBody();
+        Changed?.Invoke();
+    }
+
+    private void SetBusy(string text)
+    {
+        Busy = text;
+        ShowAll();
+    }
+
+    public void SetBody(string body)
+    {
+        State.Body = body;
+        OnChanged();
+    }
+
+    // ---- もとの画像 ----
+
+    private string? _shownInit;
+
+    private async void ShowInit()
+    {
+        if (!IsImg2Img || _shownInit == State.InitImage)
+            return;
+        var path = _shownInit = State.InitImage;
+        _initText.Text = path.Length == 0 ? "まだ選んでいません。PNG・JPEG・WebPを使えます。" : $"{Path.GetFileName(path)}（{State.InitWidth} × {State.InitHeight}）";
+        _initPicture.Visibility = path.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (path.Length == 0)
+            return;
+        var picture = await Task.Run(() => CreatePages.Picture(_shell, path));
+        if (path != State.InitImage)
+            return;
+        _initPicture.Background = picture is null ? (Brush)_owner.FindResource("Surface2Brush") : new ImageBrush(picture) { Stretch = Stretch.Uniform };
+        _initPicture.Effect = CreatePages.Blur(_shell);
+        if (picture is null)
+            _initText.Text = "もとの画像を読めません。選び直してください。";
+    }
+
+    public void SetInitImage(string path, double? denoise)
+    {
+        if (CreatePages.SizeOf(path) is not var (width, height))
+        {
+            _shell.StatusText = "画像として読めませんでした: " + Path.GetFileName(path);
+            return;
+        }
+        (State.InitImage, State.InitWidth, State.InitHeight, State.Size) = (path, width, height, null);
+        if (denoise is { } d)
+            State.InitDenoise = Math.Clamp(d, 0.05, 1);
+        OnChanged();
+    }
+
+    // ---- プロンプト ----
+
+    private string _shownVariables = "";
+
+    private void ShowBody()
+    {
+        var wild = PromptTags.Wildcards(State.Body);
+        _bodyNote.Text = wild.Count > 0 ? string.Join("・", wild.Select(w => $"__{w}__")) + " は、生成するたびに1つの語に変わります。"
+            : State.NeedsDraft && State.Body.Length > 0 ? "上の文が変わったので、生成するときにプロンプトを考え直します。" : "";
+        var names = PromptTags.Variables(State.Body);
+        if (string.Join('\n', names) is var key && key == _shownVariables)
+            return;
+        _shownVariables = key;
+        _variables.Children.Clear();
+        foreach (var name in names)
+        {
+            var parts = new FormParts(_owner, OnChanged); // 変数が変わるたびに作り直すので、ほかの欄とは分ける
+            parts.Label(_variables, $"{{{name}}} に入れる言葉", 8);
+            parts.Box(_variables, name, "", () => State.Variables.GetValueOrDefault(name, ""), t => State.Variables[name] = t);
+        }
+    }
+
+    private void FillRecipes(ContextMenu menu)
+    {
+        foreach (var r in _hub.Store.Recipes().Take(40))
+            CreatePages.Add(menu, r.Name, () =>
+            {
+                _hub.Store.UseRecipe(r.Id);
+                Load(new GeneratePreset { Label = r.Name, Body = r.Body, BaseModel = r.BaseModel });
+            });
+    }
+
+    private void FillCharacters(ContextMenu menu)
+    {
+        foreach (var c in _hub.Store.Characters())
+            CreatePages.Add(menu, c.Name, () => Load(new GeneratePreset { Label = c.Name, Prepend = c.Tags, BaseModel = c.BaseModel, Checkpoint = c.Checkpoint, AddLoras = [.. c.Loras.Select(l => new LoraSpec(l.Name, l.Strength))] }));
+    }
+
+    private void SaveRecipe()
+    {
+        if (State.Body.Trim().Length == 0)
+        {
+            _shell.StatusText = "プロンプトを書いてから保存してください";
+            return;
+        }
+        if (_shell.PromptCreate("プロンプトを保存", "あとで見つけやすい名前を付けてください。", "", "保存", t => t.Trim().Length == 0 ? "名前を入れてください" : null) is not { } name)
+            return;
+        _hub.Store.SaveRecipe(new KilnRecipe(0, name.Trim(), State.Body.Trim(), State.BaseModel, [], State.Request.Trim(), 0, 0, 0));
+        _shell.StatusText = $"「{name.Trim()}」を「プロンプト」に保存しました";
+    }
+
+    // ---- モデル ----
+
+    private LocalModel? Find(string kind, string name) => _models.FirstOrDefault(m => m.Kind == kind && FormParts.SameName(m.Name, name));
+
+    private void PickCheckpoint(string name)
+    {
+        State.Checkpoint = name;
+        ShowParts(null);
+        _ = AlignAsync(name);
+    }
+
+    /// <summary>モデルに合わせて、ベースモデル・ステップ数・CFG・サンプラーをそろえる。生成エンジンがなければベースモデルだけ。</summary>
+    private async Task AlignAsync(string checkpoint)
+    {
+        var turn = ++_align;
+        var before = Copy(State);
+        var model = Find("Checkpoint", checkpoint);
+        Recommendation? r = null;
+        if (_hub.HasEngine)
+            try { r = await _hub.CallAsync<Recommendation>("auto_settings", new { input = new { baseModel = State.BaseModel, orientation = State.Orientation, checkpoint, checkpointBase = model?.BaseModel is { Length: > 0 } b ? b : null } }); }
+            catch (EngineException e) { _shell.StatusText = "おすすめの設定を調べられませんでした: " + e.Message; }
+        if (turn != _align)
+            return; // 続けて別のモデルを選んだ
+        if (r is null)
+        {
+            if (model?.BaseModel is { Length: > 0 } known)
+                State.BaseModel = CreatePages.GuessBase(known);
+        }
+        else
+            (State.BaseModel, State.Steps, State.Cfg, State.Sampler, State.Scheduler) = (r.BaseModel, r.Steps, r.Cfg, r.Sampler, r.Scheduler);
+        if (State.BaseModel != before.BaseModel)
+            State.Size = null;
+        List<string> changes = [];
+        if (State.BaseModel != before.BaseModel)
+            changes.Add($"ベースモデルを{CreatePages.BaseLabel(State.BaseModel)}");
+        if (State.Steps != before.Steps)
+            changes.Add($"ステップ数を{State.Steps}");
+        if (State.Cfg != before.Cfg)
+            changes.Add($"CFGを{State.Cfg:0.##}");
+        if (State.Sampler != before.Sampler || State.Scheduler != before.Scheduler)
+            changes.Add($"サンプラーを{State.Sampler}（{State.Scheduler}）");
+        _aligned = changes.Count == 0 ? null : ($"モデルに合わせて、{string.Join("、", changes)}にしました。", before);
+        OnChanged();
+    }
+
+    private static GenerateState Copy(GenerateState s) => System.Text.Json.JsonSerializer.Deserialize<GenerateState>(System.Text.Json.JsonSerializer.Serialize(s))!;
+
+    private void Undo()
+    {
+        if (_aligned is not { Before: var b })
+            return;
+        (State.BaseModel, State.Steps, State.Cfg, State.Sampler, State.Scheduler, State.Size) = (b.BaseModel, b.Steps, b.Cfg, b.Sampler, b.Scheduler, b.Size);
+        _aligned = null;
+        OnChanged();
+        _shell.StatusText = "モデルを選ぶ前の設定に戻しました（モデルはそのままです）";
+    }
+
+    // ---- LoRA ----
+
+    private string _shownLoras = "";
+
+    private string LoraListKey => string.Join('\n', State.Loras.Select(l => $"{l.Name}:{l.Strength}"));
+
+    private void ShowLoras()
+    {
+        var missing = MissingLoras();
+        _loraNote.Text = missing.Count > 0 ? $"ComfyUIにないLoRA：{string.Join("、", missing.Select(CreatePages.Short))}。ONにするか、外すと生成できます。"
+            : State.Loras.Count > 3 ? "重ねるほどぶつかりやすくなります。2〜3個までがおすすめです。" : "";
+        if (LoraListKey == _shownLoras)
+            return;
+        _shownLoras = LoraListKey;
+        _loras.Children.Clear();
+        foreach (var lora in State.Loras.ToList())
+            _loras.Children.Add(LoraRow(lora));
+    }
+
+    private DockPanel LoraRow(LoraSpec lora)
+    {
+        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var remove = _parts.Button("外す", () => RemoveLora(lora.Name));
+        remove.Margin = new Thickness(8, 0, 0, 0);
+        static string Text(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
+        var number = new TextBlock { Width = 38, FontSize = 13, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Text = Text(lora.Strength) };
+        var slider = new Slider
+        {
+            Minimum = -1, Maximum = 2, Value = lora.Strength, Width = 130, VerticalAlignment = VerticalAlignment.Center, SmallChange = 0.05, LargeChange = 0.1, TickFrequency = 0.05, IsSnapToTickEnabled = true,
+            Style = _parts.Style("PlayerSlider"),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(slider, CreatePages.Short(lora.Name) + "の強さ");
+        slider.ValueChanged += (_, e) =>
+        {
+            var at = State.Loras.FindIndex(l => l.Name == lora.Name);
+            if (at < 0)
+                return;
+            State.Loras[at] = lora with { Strength = Math.Round(e.NewValue, 2) };
+            number.Text = Text(e.NewValue);
+            _shownLoras = LoraListKey; // 動かしているつまみを作り直さない
+            _later.Stop();
+            _later.Start();
+        };
+        foreach (var part in new FrameworkElement[] { remove, number, slider })
+        {
+            DockPanel.SetDock(part, Dock.Right);
+            row.Children.Add(part);
+        }
+        row.Children.Add(new TextBlock
+        {
+            Text = Find("LORA", lora.Name)?.Title ?? CreatePages.Short(lora.Name), ToolTip = lora.Name, FontSize = 14, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 10, 0),
+        });
+        return row;
+    }
+
+    private List<string> MissingLoras() => _models.Count == 0 ? [] : [.. State.Loras.Select(l => l.Name).Where(n => Find("LORA", n) is null or { Archived: true })];
+
+    /// <summary>LoRA を使うと入れる語。</summary>
+    private List<string> HeadsOf(string name, IReadOnlyList<string>? triggers = null)
+    {
+        var words = _hub.Setting<Dictionary<string, string>>("lora_words", []).GetValueOrDefault(CreateHub.LoraKey(name), "");
+        if (triggers is null && Find("LORA", name) is { } model)
+            triggers = model.Sidecar?.TrainedWords is { Length: > 0 } t ? t : LoraInfo.FileTriggers(model.Path);
+        return PromptText.Heads(triggers ?? [], words);
+    }
+
+    private void AddLora(string name, IReadOnlyList<string>? triggers, double strength = 0.8)
+    {
+        if (State.Loras.Any(l => FormParts.SameName(l.Name, name)))
+            return;
+        State.Loras.Add(new LoraSpec(Find("LORA", name)?.Name ?? name, strength));
+        State.Body = PromptText.Add(State.Body, HeadsOf(name, triggers));
+        OnChanged();
+    }
+
+    private void RemoveLora(string name)
+    {
+        State.Loras.RemoveAll(l => l.Name == name);
+        var keep = State.Loras.SelectMany(l => HeadsOf(l.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        State.Body = PromptText.Remove(State.Body, [.. HeadsOf(name).Where(t => !keep.Contains(t))]);
+        OnChanged();
+    }
+
+    private void FillGroups(ContextMenu menu)
+    {
+        foreach (var group in _hub.Setting<LoraGroup[]>("lora_groups", []))
+        {
+            var sub = new MenuItem { Header = group.Name };
+            CreatePages.Add(sub, "全部足す", () =>
+            {
+                foreach (var l in group.Loras)
+                    AddLora(l, null);
+            });
+            sub.Items.Add(new Separator());
+            foreach (var l in group.Loras)
+                CreatePages.Add(sub, Find("LORA", l)?.Title ?? CreatePages.Short(l), () => AddLora(l, null));
+            menu.Items.Add(sub);
+        }
+    }
+
+    // ---- ほかの画面から読み込む ----
+
+    public void Load(GeneratePreset p)
+    {
+        _aligned = null;
+        if (p.Body is { } body)
+            (State.Body, State.DraftedBody, State.DraftedFrom) = (body, "", State.Request.Trim());
+        if (p.Prepend is { Length: > 0 } prepend)
+            State.Body = PromptText.Add(State.Body, PromptText.Tags(prepend));
+        if (p.Negative is { } negative)
+            (State.ExtraNegative, State.OwnNegative) = (negative.Trim(), "");
+        if (p.Checkpoint is { } checkpoint)
+        {
+            State.Checkpoint = Find("Checkpoint", checkpoint)?.Name ?? checkpoint.Replace('\\', '/');
+            ShowParts(null);
+            if (p.BaseModel is null && Find("Checkpoint", checkpoint)?.BaseModel is { Length: > 0 } known)
+                State.BaseModel = CreatePages.GuessBase(known);
+        }
+        State.BaseModel = p.BaseModel ?? State.BaseModel;
+        State.Steps = p.Steps ?? State.Steps;
+        State.Cfg = p.Cfg ?? State.Cfg;
+        State.Sampler = p.Sampler is { Length: > 0 } sampler ? sampler : State.Sampler;
+        State.Scheduler = p.Scheduler is { Length: > 0 } scheduler ? scheduler : State.Scheduler;
+        if (p.Loras is { } loras)
+            State.Loras = [.. loras.DistinctBy(l => CreateHub.LoraKey(l.Name)).Select(l => l with { Name = Find("LORA", l.Name)?.Name ?? l.Name })];
+        foreach (var l in p.AddLoras ?? [])
+            AddLora(l.Name, null, l.Strength);
+        if (p.AddLora is var (name, triggers))
+            AddLora(name, triggers);
+        int[]? size = p.Size is var (w, h) ? [w, h] : null;
+        if (p.Body is not null || p.InitImage is not null) // 設定をまとめて読み込んだときだけ、シードと大きさも入れ替える
+            (State.Seed, State.Size) = (p.Seed, size);
+        if (p.InitImage is { } init)
+        {
+            SetInitImage(init, p.InitDenoise);
+            State.Size = size;
+        }
+        OnChanged();
+        if (p is { Checkpoint: not null, Body: null, Loras: null, Steps: null, Prepend: null })
+            _ = AlignAsync(State.Checkpoint);
+        var missing = MissingLoras().Count;
+        _shell.StatusText = $"{(p.Label.Length > 0 ? $"「{p.Label}」" : "設定")}を入れました" + (p.Seed is not null ? "。同じシードです" : "") + (missing > 0 ? $"。手元にないLoRAが{missing}個あります" : "");
+    }
+}

@@ -553,7 +553,13 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ダウンロード");
         Assert.Equal((true, "ダウンロード"), (shell.IsCollectPage, shell.CollectPageName));
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsCare && !n.IsCleanup && !n.IsHome && !n.IsCollect && !n.IsRemote && !n.IsComike))
+        foreach (var nav in shell.NavItems.Where(n => n.IsCreate).ToList()) // 2026-12-16: 作る（Kiln の統合）
+        {
+            shell.SelectedNav = nav;
+            Assert.Equal((false, true, nav.Label, false), (shell.IsGalleryPage, shell.IsCreatePage, shell.CreatePageName, shell.IsPlaceholderPage));
+        }
+
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsCare && !n.IsCleanup && !n.IsHome && !n.IsCollect && !n.IsCreate && !n.IsRemote && !n.IsComike))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);

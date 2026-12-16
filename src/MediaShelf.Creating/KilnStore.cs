@@ -386,6 +386,9 @@ public sealed class KilnStore
     public void DeleteRecipe(long id) => Exec("DELETE FROM recipes WHERE id=@1", id);
     public void UseRecipe(long id) => Exec("UPDATE recipes SET uses=uses+1, updated_at=@2 WHERE id=@1", id, Now);
 
+    /// <summary>取り込んだ ComfyUI のワークフロー（名前順）。</summary>
+    public List<(long Id, string Name)> Workflows() => [.. Many("SELECT id, name FROM workflows ORDER BY name", r => (r.Long(), r.Str()))];
+
     /// <summary>ワイルドカードの一覧（並べ替えた順。ないものは名前順で後ろ）。</summary>
     public List<KilnWildcard> Wildcards()
     {

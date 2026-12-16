@@ -1803,6 +1803,8 @@
                     <ContentControl x:Name="ArrivalSearchHost" Focusable="False" Visibility="{Binding ShowArrivalParts, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 作者別の検索欄（2026-12-16。中身は ArtistsPage.PlaceParts が入れる。前は題名の下に 1 段取っていた） -->
                     <ContentControl x:Name="ArtistsSearchHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 作るの画面の検索欄（2026-12-16。生成結果・プロンプト・モデル。ShellView.Create.cs が入れる） -->
+                    <ContentControl x:Name="CreateSearchHost" Focusable="False" Visibility="{Binding HasCreateSearch, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>
             </DockPanel>
         </Border>
@@ -1933,7 +1935,7 @@
                 <!-- 2026-11-27 ユーザー希望「フォルダはサイドバーの下の方に移動してみて。つまり、サイドバーを一つにする。サイドバーの真ん中あたりで分割線」:
                      上に項目の一覧、区切り線（ドラッグで高さを変えられる）の下にツリー。ふだんはフォルダーのツリー（押すとフォルダーの画面で開く）、
                      タグ別・作者別ではそのツリー（メディア別もフォルダーのツリー。ユーザー回答「いつもフォルダーのツリー」） -->
-                <!-- 同日ユーザー希望「区切り線はツールの重複のすぐ下においてほしい」: 上の段は項目の高さ（Auto）。窓が低いときは下の段に 120 残して上の段をスクロール（OnSidebarSplitSizeChanged） -->
+                <!-- 同日ユーザー希望「区切り線はツールの重複のすぐ下においてほしい」: 上の段は項目の高さ（Auto）。窓が低いときは下の段に 130 残して上の段をスクロール（OnSidebarSplitSizeChanged） -->
                 <Grid x:Name="SidebarSplit" Style="{StaticResource SidebarNavPart}" SizeChanged="OnSidebarSplitSizeChanged">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -2022,6 +2024,16 @@
                                                     </MultiBinding>
                                                 </TextBlock.Visibility>
                                             </TextBlock>
+                                            <!-- 2026-12-16: 閉じている間は、中の項目の数も出す -->
+                                            <TextBlock DockPanel.Dock="Right" Margin="0,0,6,0" Text="{Binding ItemCount}" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}">
+                                                <TextBlock.Visibility>
+                                                    <MultiBinding Converter="{x:Static views:NavSectionVisibility.WhenClosed}">
+                                                        <Binding Path="Name" />
+                                                        <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                        <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                    </MultiBinding>
+                                                </TextBlock.Visibility>
+                                            </TextBlock>
                                             <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SubtleTextBrush}" />
                                         </DockPanel>
                                     </StackPanel>
@@ -2045,7 +2057,22 @@
                                     <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="16" Text="{Binding Glyph}" Foreground="{Binding Converter={x:Static views:NavTiles.Brush}}" />
                                 </Border>
                                 <TextBlock Margin="8,0,0,0" Text="{Binding Label}" FontSize="13" VerticalAlignment="Center" Style="{StaticResource SidebarLabel}" />
+                                <!-- 生成の進み具合（2026-12-16） -->
+                                <StackPanel x:Name="Badge" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                                    <Ellipse Width="7" Height="7" Fill="{StaticResource SuccessBrush}" VerticalAlignment="Center" />
+                                    <TextBlock Margin="5,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Style="{StaticResource SidebarLabel}"
+                                               Text="{Binding DataContext.CreateBadge, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                </StackPanel>
                             </StackPanel>
+                            <DataTemplate.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding Label}" Value="生成" />
+                                        <Condition Binding="{Binding DataContext.HasCreateBadge, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter TargetName="Badge" Property="Visibility" Value="Visible" />
+                                </MultiDataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -2070,6 +2097,8 @@
                     <ContentControl x:Name="ArtistsSideHost" Focusable="False" Visibility="{Binding SidebarShowsArtistList, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 2026-12-15: コミケモードのサークルの一覧（作者別と同じ置き方。ComikePage.PlaceParts） -->
                     <ContentControl x:Name="ComikeSideHost" Focusable="False" Visibility="{Binding SidebarShowsComikeList, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 作るの画面: GPU の温度と生成エンジンのカード（2026-12-16。Create/HeatCard） -->
+                    <ContentControl x:Name="HeatCardHost" Margin="0,0,8,0" VerticalAlignment="Top" Focusable="False" Visibility="{Binding SidebarShowsHeatCard, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり"
                               Visibility="{Binding SidebarShowsAuthorTree, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり"
@@ -2441,6 +2470,8 @@
                                Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
                     <TextBlock Text="{Binding ComikeCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
                                Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock Text="{Binding CreateCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+                               Visibility="{Binding IsCreatePage, Converter={StaticResource BoolToVisibility}}" />
                     <!-- v1.12.0: 進んでいる作業と「中止」は右下のパネル（ActivityPanel）に移した。ここは知らせだけ -->
                     <!-- 2026-11-23: 長い結果は要点だけを出し、「くわしく」で全部を見る。切れた文はマウスを乗せると全部出る -->
                     <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="12,3" Style="{StaticResource FilterButton}" Content="くわしく"
@@ -2546,6 +2577,8 @@
                     <ContentControl x:Name="ArrivalToolsHost" Focusable="False" Visibility="{Binding ShowArrivalParts, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 作者別の 絞り込み・並べ替え・カードの大きさ（2026-12-16。中身は ArtistsPage.PlaceParts が入れる） -->
                     <ContentControl x:Name="ArtistsToolsHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 作るの画面のアイコン（2026-12-16） -->
+                    <ContentControl x:Name="CreateToolsHost" Focusable="False" Visibility="{Binding IsCreatePage, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 2026-11-11 ユーザー希望「メディアごとに再走査できるようにボタンをつけてほしい」: メディアの対象フォルダーのある登録フォルダーを走査し直す -->
                     <!-- 2026-11-27 ユーザー希望「再走査ボタンが消えたりあったりする画面があって並びの位置が変わるの嫌だから、なんとかしてほしい」:
                          再走査はいつも同じ場所に出し、一覧で使えないときは淡色。走査している間は同じ場所が「中止」になる（幅は再走査の分を取っておく） -->
@@ -3939,6 +3972,12 @@
                         <ContentControl x:Name="CollectSettingsHost" Focusable="False" />
                     </StackPanel>
 
+                    <!-- 作る（Kiln から移した設定。2026-12-16）。中身は Create/CreateSettings.cs -->
+                    <StackPanel x:Name="SettingsSectionCreate" Margin="0,0,0,20">
+                        <Label Content="作る" Tag="&#xE790;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFF2A272" />
+                        <views:PageColumns x:Name="CreateSettingsHost" Gap="20" RowGap="20" Fill="Shortest" FitToCount="True" />
+                    </StackPanel>
+
                     <StackPanel x:Name="SettingsSectionWindows" Margin="0,0,0,20">
                         <Label Content="Windows との連携" Tag="&#xE770;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFC7C7CC" />
                         <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
@@ -4263,6 +4302,9 @@
 
             <!-- コミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」）: 中身は Collect/ComikePage。初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="ComikeHost" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
+
+            <!-- 作る（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデル・GPU の温度。中身は Create/ の画面。初めて開いたときに ShellView.Create.cs で作る -->
+            <ContentControl x:Name="CreateHost" Focusable="False" Visibility="{Binding IsCreatePage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- アーティストの画面（MediaPick の統合の段階4。2026-11-11）: 作者別。集めるを引き継いだあと、初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="ArtistsHost" Focusable="False" ContextMenu="{StaticResource GalleryMenu}" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />

@@ -287,7 +287,7 @@ public sealed class PageColumnsTests : IDisposable
     });
 
     private static readonly string[] SettingsParts =
-        ["SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionWindows", "SettingsSectionData"];
+        ["SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
 
     private static string[] ShownSettings(ShellView view) =>
         [.. SettingsParts.Where(name => ((UIElement)view.FindPart(name)!).Visibility == Visibility.Visible)];

@@ -1,0 +1,192 @@
+using System.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Create;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>
+/// 「作る」の画面（2026-12-16。Kiln の統合。設計書は docs/design/kiln-integration）。生成・生成結果・プロンプト・モデルと、生成の中の GPU の温度・ガイド。
+/// 中身は Create/ の画面で、ShellView.Create.cs が初めて開いたときに作る。生成の進み具合などは、全部の窓で 1 つの <see cref="CreateHub"/> を見る。
+/// </summary>
+public sealed partial class ShellViewModel
+{
+    public const string CreateSection = "作る";
+    public const string GenerateLabel = "生成";
+    public const string ResultsLabel = "生成結果";
+    public const string PromptsLabel = "プロンプト";
+    public const string ModelsLabel = "モデル";
+    public const string HeatLabel = "GPUの温度";
+    public const string GuideLabel = "生成のコツ";
+
+    private CreateHub? _create;
+
+    /// <summary>「作る」のデータと生成エンジン（アプリが入れる。テスト・ほかの見本の画面では null で、画面には案内だけを出す）。</summary>
+    public CreateHub? Create
+    {
+        get => _create;
+        set
+        {
+            if (ReferenceEquals(_create, value))
+                return;
+            if (_create is { } old)
+            {
+                old.PropertyChanged -= OnCreateChanged;
+                old.Run.PropertyChanged -= OnRunChanged;
+                old.Notice -= OnCreateNotice;
+            }
+            _create = value;
+            if (value is not null)
+            {
+                value.PropertyChanged += OnCreateChanged;
+                value.Run.PropertyChanged += OnRunChanged;
+                value.Notice += OnCreateNotice;
+            }
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>開いている「作る」の画面の名前（ほかの画面なら null）。</summary>
+    public string? CreatePageName => SelectedNav is { IsCreate: true } nav ? nav.Label : null;
+
+    public bool IsCreatePage => SelectedNav?.IsCreate == true;
+
+    /// <summary>サイドバーの下の段に、GPU の温度のカードを出す。</summary>
+    public bool SidebarShowsHeatCard => IsCreatePage;
+
+    /// <summary>左下に出す数（生成結果の枚数など。画面が入れる）。</summary>
+    [ObservableProperty]
+    public partial string CreateCountText { get; set; } = "";
+
+    /// <summary>サイドバーの「生成」の右に出す進み具合（2/4）。</summary>
+    public string CreateBadge => _create?.Run.Short ?? "";
+
+    public bool HasCreateBadge => CreateBadge.Length > 0;
+
+    /// <summary>検索欄のある作るの画面（生成結果・プロンプト・モデル）。</summary>
+    public bool HasCreateSearch => CreatePageName is ResultsLabel or PromptsLabel or ModelsLabel && _create is not null;
+
+    /// <summary>生成の画面へ渡すもの（生成結果・プロンプト・モデルの「この設定で生成」）。画面が受け取ったら消す。</summary>
+    public GeneratePreset? PendingPreset { get; set; }
+
+    public void OpenGenerate(GeneratePreset preset)
+    {
+        PendingPreset = preset;
+        if (CreatePageName == GenerateLabel)
+            PresetArrived?.Invoke();
+        else
+            OpenCreatePage(GenerateLabel);
+    }
+
+    public event Action? PresetArrived;
+
+    /// <summary>設定の「作る」の節を開く。</summary>
+    public void OpenCreateSettings()
+    {
+        if (_nav.FirstOrDefault(n => n.Label == "設定") is { } settings)
+            SelectedNav = settings;
+        SelectSettingsSection(CreateSection);
+    }
+
+    [RelayCommand]
+    public void OpenCreatePage(string? label)
+    {
+        if (_nav.FirstOrDefault(n => n.IsCreate && n.Label == label) is { } nav)
+            SelectedNav = nav;
+    }
+
+    private StatusActivity? _runActivity;
+    private readonly Dictionary<CreateDownload, StatusActivity> _downloadActivities = [];
+    private readonly HashSet<CreateDownload> _watchedDownloads = [];
+
+    private void OnCreateNotice(string text)
+    {
+        if (!IsDetachedWindow || IsCreatePage)
+            StatusText = text;
+    }
+
+    private void OnCreateChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CreateHub.ActiveDownloads))
+            ShowDownloads();
+    }
+
+    /// <summary>進み具合をサイドバーと右下のパネルに出す。パネルは、生成の画面を見ている間は出さない（同じものが画面の下に出ている）。</summary>
+    private void OnRunChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(RunProgress.Short))
+        {
+            OnPropertyChanged(nameof(CreateBadge));
+            OnPropertyChanged(nameof(HasCreateBadge));
+        }
+        ShowRunActivity();
+    }
+
+    private void ShowRunActivity()
+    {
+        if (_create is not { } hub)
+            return;
+        var run = hub.Run;
+        if (!run.IsActive || CreatePageName == GenerateLabel)
+        {
+            if (_runActivity is { } done)
+                EndActivity(done);
+            _runActivity = null;
+            return;
+        }
+        _runActivity ??= BeginActivity(run.Title, new RelayCommand(() => _ = hub.CancelRunAsync()));
+        _runActivity.Text = run.Title;
+        _runActivity.Percent = run.Phase == RunPhase.Preparing ? null : run.Fraction;
+        _runActivity.Detail = run.Message.Length > 0 ? run.Message : run.StepText;
+    }
+
+    /// <summary>モデルのダウンロード・参考画像の保存を右下のパネルに出す。パネルは、ダウンロードの画面を見ている間は出さない（同じものが上に並んでいる）。</summary>
+    private void ShowDownloads()
+    {
+        if (_create is not { } hub)
+            return;
+        foreach (var item in hub.Downloads.Where(d => d.IsActive && _watchedDownloads.Add(d)).ToList())
+            item.PropertyChanged += OnDownloadChanged;
+        foreach (var item in _watchedDownloads.ToList())
+            ShowDownload(hub, item);
+    }
+
+    private void OnDownloadChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_create is { } hub && sender is CreateDownload item)
+            ShowDownload(hub, item);
+    }
+
+    private void ShowDownload(CreateHub hub, CreateDownload item)
+    {
+        if (item.IsActive && CollectPageName != DownloadsLabel)
+        {
+            if (!_downloadActivities.TryGetValue(item, out var activity))
+                _downloadActivities[item] = activity = BeginActivity(item.Name, new RelayCommand(() => _ = hub.CancelDownloadAsync(item)));
+            activity.Text = item.IsRefs ? $"参考画像を保存しています（{item.Name}）" : $"モデルをダウンロードしています（{item.Name}）";
+            activity.Percent = item.Total is > 0 ? item.Percent : null;
+            activity.Detail = item.Detail;
+        }
+        else if (_downloadActivities.Remove(item, out var shown))
+            EndActivity(shown);
+        if (item.IsActive || !_watchedDownloads.Remove(item))
+            return;
+        item.PropertyChanged -= OnDownloadChanged;
+        StatusText = item.State switch
+        {
+            "done" => item.IsRefs ? $"参考画像を{item.Received:N0}枚保存しました" : $"「{item.Name}」を ComfyUI に置きました",
+            "error" => $"「{item.Name}」を保存できませんでした: {item.Detail}",
+            _ => StatusText,
+        };
+    }
+
+    private void RaiseCreate()
+    {
+        OnPropertyChanged(nameof(IsCreatePage));
+        OnPropertyChanged(nameof(CreatePageName));
+        OnPropertyChanged(nameof(SidebarShowsHeatCard));
+        OnPropertyChanged(nameof(HasCreateSearch));
+        ShowRunActivity();
+        ShowDownloads();
+    }
+}

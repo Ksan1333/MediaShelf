@@ -1,0 +1,302 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Creating;
+
+namespace MediaShelf.App.Create;
+
+/// <summary>モデルの一覧の行（見出しなら Model は null）。</summary>
+public sealed partial class ModelRow(string name, LocalModel? model, KilnUse? use) : ObservableObject
+{
+    public string Name { get; } = name;
+
+    public LocalModel? Model { get; } = model;
+
+    public bool IsHeading => Model is null;
+
+    public bool IsOn => Model is { Archived: false };
+
+    public string File => Model?.Path ?? "";
+
+    public string Detail => Model is not { } m ? "" : m.Title == Path.GetFileNameWithoutExtension(m.Name) && m.Sidecar is null ? "配布元の情報がありません"
+        : string.Join("・", new[] { m.Sidecar?.VersionName, Path.GetFileName(m.Name) }.Where(t => !string.IsNullOrWhiteSpace(t)));
+
+    public string Base => Model?.BaseModel is { Length: > 0 } b ? b : "—";
+
+    public string SizeText => Model is null ? "" : Sizes.Text(Model.Size);
+
+    public long LastUsed => use?.LastUsed ?? 0;
+
+    public int Count => (use?.Images ?? 0) + (use?.Clips ?? 0);
+
+    public string Used => use is null ? "まだ使っていません" : $"{Count:N0} 回・{DateTimeOffset.FromUnixTimeSeconds(use.LastUsed).LocalDateTime:M/d}";
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanMove))]
+    public partial bool IsMoving { get; set; }
+
+    [ObservableProperty]
+    public partial double Percent { get; set; }
+
+    public bool CanMove => !IsMoving;
+}
+
+/// <summary>モデル（2026-12-16）。ComfyUI に置いたもの（ON）と、退避先に移したもの（OFF）をスイッチで行き来させる。</summary>
+public partial class ModelsPage : UserControl, ICreatePage
+{
+    private static readonly (string Id, string Label)[] Sorts = [("used", "よく使う順"), ("recent", "最近使った順"), ("name", "名前の順"), ("size", "大きい順")];
+
+    private readonly ShellViewModel _shell;
+    private readonly CreateHub _hub;
+    private List<LocalModel> _models = [];
+    private Dictionary<string, KilnUse> _usage = [];
+    private readonly Dictionary<string, ModelRow> _moving = new(StringComparer.OrdinalIgnoreCase);
+    private bool _shown, _stale = true;
+
+    public ModelsPage(ShellViewModel shell, CreateHub hub)
+    {
+        InitializeComponent();
+        (_shell, _hub) = (shell, hub);
+        SearchPart.SetResourceReference(StyleProperty, "BarSearch");
+        ByGenre.IsChecked = hub.Ui<bool?>("modelsByGenre") ?? true;
+        hub.ModelsChanged += OnChanged;
+    }
+
+    public TextBox Search => SearchPart;
+
+    public FrameworkElement Tools => ToolsPart;
+
+    internal Task Loading { get; private set; } = Task.CompletedTask;
+
+    internal IEnumerable<ModelRow> Rows => List.Items.Cast<ModelRow>();
+
+    private string Sort => _hub.Ui<string>("modelsSort") ?? "used";
+
+    public void OnShown()
+    {
+        _shown = true;
+        _shell.CreateCountText = "";
+        if (_stale)
+            Loading = LoadAsync();
+        else
+            ShowRows();
+    }
+
+    public void OnHidden() => _shown = false;
+
+    public void Close() => _hub.ModelsChanged -= OnChanged;
+
+    private void OnChanged()
+    {
+        _stale = true;
+        if (_shown)
+            Loading = LoadAsync();
+    }
+
+    private void OnReload(object sender, RoutedEventArgs e) => OnChanged();
+
+    private async Task LoadAsync()
+    {
+        _stale = false;
+        try
+        {
+            (_models, _usage) = await Task.Run(() => _hub.IsReady ? (_hub.Models.List(), _hub.Store.Usage()) : ([], []));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            _shell.StatusText = "モデルの一覧を読めませんでした: " + e.Message;
+        }
+        ShowRows();
+    }
+
+    private void ShowRows()
+    {
+        var (on, off) = (_models.Where(m => !m.Archived).ToList(), _models.Where(m => m.Archived).ToList());
+        OnText.Text = $"{on.Count:N0} 件・{Sizes.Text(on.Sum(m => m.Size))}";
+        OffText.Text = off.Count == 0 ? "なし" : $"{off.Count:N0} 件・{Sizes.Text(off.Sum(m => m.Size))}";
+        ArchiveText.Text = _hub.IsReady && _hub.Store.ArchiveRoot is { } archive ? archive : "まだ決めていません";
+        ArchiveText.ToolTip = ArchiveText.Text;
+        (TabAll.Tag, TabOn.Tag, TabOff.Tag) = ($"{_models.Count:N0}", $"{on.Count:N0}", $"{off.Count:N0}");
+
+        var words = SearchPart.Text.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);
+        var shown = (TabOn.IsChecked == true ? on : TabOff.IsChecked == true ? off : _models).Where(m => words.All(w => Has(m, w))).ToList();
+        var rows = new List<ModelRow>();
+        var genres = ByGenre.IsChecked == true;
+        foreach (var (kind, _, label) in ModelFiles.Folders)
+            foreach (var group in shown.Where(m => m.Kind == kind).GroupBy(m => genres && kind == "LORA" ? m.Genre ?? "そのほか" : "").OrderBy(g => g.Key == "そのほか" ? 1 : 0).ThenBy(g => Array.IndexOf(LoraInfo.Genres, g.Key)))
+            {
+                var items = Order(group.Select(m => _moving.GetValueOrDefault(m.Path) ?? new ModelRow(m.Title, m, _usage.GetValueOrDefault(KilnStore.UsageKey(m.Name)))));
+                rows.Add(new ModelRow($"{(group.Key.Length > 0 ? $"{label}（{group.Key}）" : label)}　{items.Count:N0}", null, null));
+                rows.AddRange(items);
+            }
+        List.ItemsSource = rows;
+
+        Empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        (EmptyTitle.Text, EmptyText.Text) = words.Length > 0 ? ("合うモデルがありません", "検索の語を変えてください。")
+            : !_hub.IsReady || _hub.Store.ModelsRoot is null ? ("モデルのフォルダーがまだありません", "「生成」の準備でComfyUIの場所を決めると、置いてあるモデルがここに並びます。")
+            : TabOff.IsChecked == true ? ("OFFのモデルはありません", "使わないモデルのスイッチを切ると、退避先へ移して場所を空けられます。")
+            : ("モデルがありません", "「集める」の「サイト」のCivitaiやHugging Faceから、ComfyUIに置けます。");
+        if (_shown)
+            _shell.CreateCountText = $"{shown.Count:N0} 件・{Sizes.Text(shown.Sum(m => m.Size))}";
+    }
+
+    private static bool Has(LocalModel m, string word) => m.Title.Contains(word, StringComparison.OrdinalIgnoreCase) || m.Name.Contains(word, StringComparison.OrdinalIgnoreCase)
+        || m.BaseModel.Contains(word, StringComparison.OrdinalIgnoreCase) || m.Sidecar?.TrainedWords.Any(t => t.Contains(word, StringComparison.OrdinalIgnoreCase)) == true;
+
+    private List<ModelRow> Order(IEnumerable<ModelRow> rows) => Sort switch
+    {
+        "name" => [.. rows.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)],
+        "size" => [.. rows.OrderByDescending(r => r.Model!.Size)],
+        "recent" => [.. rows.OrderByDescending(r => r.LastUsed).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)],
+        _ => [.. rows.OrderByDescending(r => r.Count).ThenBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase)],
+    };
+
+    private void OnSearch(object sender, TextChangedEventArgs e) => ShowRows();
+
+    private void OnTab(object sender, RoutedEventArgs e)
+    {
+        if (IsInitialized && _hub is not null)
+            ShowRows();
+    }
+
+    private void OnByGenre(object sender, RoutedEventArgs e)
+    {
+        _hub.SaveUi("modelsByGenre", ByGenre.IsChecked == true);
+        ShowRows();
+    }
+
+    private void OnSort(object sender, RoutedEventArgs e)
+    {
+        var menu = CreatePages.Menu(SortTool);
+        foreach (var (id, label) in Sorts)
+            CreatePages.Add(menu, label, () =>
+            {
+                _hub.SaveUi("modelsSort", id);
+                ShowRows();
+            }, Sort == id);
+        menu.IsOpen = true;
+    }
+
+    // ---- ON・OFF ----
+
+    private async void OnSwitch(object sender, RoutedEventArgs e)
+    {
+        var box = (CheckBox)sender;
+        if (box.DataContext is not ModelRow row)
+            return;
+        await SetActiveAsync(row, !row.IsOn);
+        box.GetBindingExpression(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty)?.UpdateTarget(); // 移せなかったら、つまみを戻す
+    }
+
+    internal async Task SetActiveAsync(ModelRow row, bool active)
+    {
+        if (row.Model is not { } model || row.IsMoving)
+            return;
+        if (!active && _hub.Store.ArchiveRoot is null && !PickArchive())
+            return;
+        (row.Percent, row.IsMoving) = (0, true);
+        _moving[model.Path] = row;
+        try
+        {
+            await _hub.Models.SetActiveAsync(model, active, new Progress<double>(p => row.Percent = p * 100));
+            _shell.StatusText = active ? $"「{row.Name}」をComfyUIに戻しました" : $"「{row.Name}」を退避先へ移しました";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _shell.StatusText = $"「{row.Name}」を移せませんでした: {e.Message}";
+        }
+        finally
+        {
+            row.IsMoving = false;
+            _moving.Remove(model.Path);
+        }
+        _hub.RaiseModels();
+    }
+
+    private void OnArchive(object sender, RoutedEventArgs e) => PickArchive();
+
+    private bool PickArchive()
+    {
+        if (!_hub.IsReady)
+        {
+            _shell.StatusText = "先に「生成」の準備をしてください";
+            return false;
+        }
+        if (_shell.PickCreateFolder("使わないモデルを移しておくフォルダーを選ぶ") is not { } folder)
+            return false;
+        if ((_hub.Models.CheckArchive(folder) ?? _hub.SetSetting("model_archive_dir", folder)) is { } error)
+        {
+            _shell.StatusText = error;
+            return false;
+        }
+        _hub.RaiseModels();
+        return true;
+    }
+
+    // ---- 行のメニュー ----
+
+    private void OnRowMore(object sender, RoutedEventArgs e) => OpenMenu((FrameworkElement)sender, atMouse: false);
+
+    private void OnRowMenu(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        OpenMenu((FrameworkElement)sender, atMouse: true);
+    }
+
+    private void OpenMenu(FrameworkElement target, bool atMouse)
+    {
+        if (target.DataContext is not ModelRow { Model: not null } row)
+            return;
+        List.SelectedItem = row;
+        var menu = CreatePages.Menu(target, atMouse);
+        FillMenu(menu, row);
+        menu.IsOpen = true;
+    }
+
+    internal void FillMenu(ContextMenu menu, ModelRow row)
+    {
+        var model = row.Model!;
+        if (!model.Archived && model.Kind is "Checkpoint" or "LORA")
+        {
+            CreatePages.Add(menu, model.Kind == "LORA" ? "このLoRAを足して生成" : "このモデルで生成", () => _shell.OpenGenerate(model.Kind == "LORA"
+                ? new GeneratePreset { Label = row.Name, AddLora = (model.Name, model.Sidecar?.TrainedWords ?? []) }
+                : new GeneratePreset { Label = row.Name, Checkpoint = model.Name, BaseModel = model.BaseModel.Length > 0 ? CreatePages.GuessBase(model.BaseModel) : null }));
+            menu.Items.Add(new Separator());
+        }
+        CreatePages.Add(menu, model.Archived ? "ONにする（ComfyUIに戻す）" : "OFFにする（退避先へ移す）", () => _ = SetActiveAsync(row, model.Archived)).IsEnabled = row.CanMove;
+        CreatePages.Add(menu, "エクスプローラーで表示", () => CreatePages.Reveal(model.Path));
+        CreatePages.Add(menu, "ファイル名をコピー", () => CreatePages.Copy(Path.GetFileName(model.Path)));
+        if (model.Sidecar?.TrainedWords is { Length: > 0 } words)
+            CreatePages.Add(menu, "トリガー語をコピー", () => CreatePages.Copy(string.Join(", ", words)));
+        if (model.Sidecar is { Url.Length: > 0 } sidecar)
+            CreatePages.Add(menu, "配布元のページを開く", () => CreatePages.OpenUrl(sidecar.Url));
+        CreatePages.Add(menu, "配布元の情報を調べる（照合）", () => _ = IdentifyAsync(row)).IsEnabled = _hub.HasEngine;
+        menu.Items.Add(new Separator());
+        CreatePages.Add(menu, "削除（ごみ箱に入れる）", () => _ = DeleteAsync(row)).IsEnabled = row.CanMove;
+    }
+
+    /// <summary>ファイルのハッシュで Civitai に問い合わせ、名前・トリガー語・配布元を付随情報に書く（生成エンジンに頼む）。</summary>
+    private async Task IdentifyAsync(ModelRow row)
+    {
+        _shell.StatusText = $"「{row.Name}」の配布元を調べています…";
+        try
+        {
+            var found = await _hub.CallAsync<System.Text.Json.JsonElement>("identify_model", new { path = row.Model!.Path });
+            _shell.StatusText = found.ValueKind == System.Text.Json.JsonValueKind.Object ? "配布元の情報を書き足しました" : "Civitaiには見つかりませんでした";
+        }
+        catch (EngineException e) { _shell.StatusText = e.Message; }
+        _hub.RaiseModels();
+    }
+
+    private async Task DeleteAsync(ModelRow row)
+    {
+        if (!_shell.ConfirmCreate($"「{row.Name}」を削除しますか？", "モデルのファイルと付随情報をごみ箱に入れます。", [row.File, row.SizeText], "ごみ箱に入れる"))
+            return;
+        var error = await Task.Run(() => _hub.Models.Delete(row.Model!));
+        _shell.StatusText = error ?? $"「{row.Name}」をごみ箱に入れました";
+        _hub.RaiseModels();
+    }
+}

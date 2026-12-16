@@ -21,6 +21,7 @@ internal sealed partial class CreatorList : UserControl
         InitializeComponent();
         desk.Arranged += _ => Fill();
         shell.PropertyChanged += OnShellChanged;
+        People.SizeChanged += OnPeopleResized;
         Fill();
     }
 
@@ -54,6 +55,17 @@ internal sealed partial class CreatorList : UserControl
     {
         if (People.SelectedItem is { } shown)
             People.ScrollIntoView(shown);
+    }
+
+    /// <summary>下のタブの欄が増えるなどで一覧が低くなったとき、見えていた今の人が隠れないようにする（自分でほかの所へ動かしているときは、動かさない）。</summary>
+    private void OnPeopleResized(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height >= e.PreviousSize.Height || People.SelectedItem is not { } shown
+            || People.ItemContainerGenerator.ContainerFromItem(shown) is not ListBoxItem { IsVisible: true } row)
+            return;
+        var top = row.TranslatePoint(default, People).Y;
+        if (top > -row.ActualHeight && top < e.PreviousSize.Height)
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, BringCurrent);
     }
 
     private void OnPicked(object sender, SelectionChangedEventArgs e)

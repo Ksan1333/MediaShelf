@@ -396,6 +396,9 @@ public static class SnapshotScenario
                     return MediaShelf.Playback.VideoFrames.Extract(sample, positions, outputs, 320, cancel);
                 },
             };
+            if (SnapshotOptions.CreatePages.Contains(options.Page) || options.SettingsTab == ShellViewModel.CreateSection || options.SettingsTab == DemoArrivals.Models
+                || MediaShelf.App.Create.CreateSites.All.Any(s => s.Name == options.SettingsTab))
+                shell.Create = DemoKiln.Create(Path.Combine(temp, "ksan"), data, empty: options.SettingsTab == "準備"); // 2026-12-16: 作る
             // 複数選択の見本は、メディアの違う 3 作品を 1 画面に並べたいので、「メディア別」もカードにせず平らに並べる
             shell.MediaHubShowsCards = !options.Multi;
             shell.CardSize = options.CardSize;
@@ -844,6 +847,15 @@ public static class SnapshotScenario
                 }
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 Wait(Task.Delay(400)); // 作者のアイコンと、絵の形（段の区切り）は、並べたあとに裏で読む
+            }
+            if (shell.Create is { } create && shellView.CreatePage is { } createPage)
+            {
+                // 2026-12-16: 作る。絵は、並べたあとに裏で読む
+                Wait(DemoKiln.PoseAsync(createPage, create, options.SettingsTab));
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                Wait(Task.Delay(1200));
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                Wait(Task.Delay(400));
             }
             if (comike && shellView.ComikeHost.Content is MediaShelf.App.Collect.ComikePage comikePage)
             {

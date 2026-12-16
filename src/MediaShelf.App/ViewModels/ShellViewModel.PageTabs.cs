@@ -36,7 +36,7 @@ public partial class ShellViewModel
             OpenTagSettings();
             return;
         }
-        if (item.IsCare && ReferenceEquals(item, SidebarOf(SelectedNav)))
+        if ((item.IsCare || item.IsCreate) && ReferenceEquals(item, SidebarOf(SelectedNav)))
         {
             SelectedNav = item; // 中の画面から、カードへ戻る
             return;
@@ -81,8 +81,8 @@ public partial class ShellViewModel
         get
         {
             var host = HostOf(SelectedNav);
-            if (host.IsCare)
-                return []; // お手入れの中はカードから入る（タブは出さない。2026-12-16）
+            if (host.IsCare || host.IsCreate)
+                return []; // お手入れの中はカードから、生成の中の画面はサイドバーのカードなどから入る（タブは出さない。2026-12-16）
             var children = _nav.Where(n => n.Host == host.Label).ToList();
             if (children.Count == 0)
                 return [];

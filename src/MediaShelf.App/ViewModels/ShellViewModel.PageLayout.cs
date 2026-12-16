@@ -21,7 +21,7 @@ public sealed partial class ShellViewModel
     /// 新着の整理も出す（タブと操作の帯はパンくずの下。2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」）。
     /// 設定では出さない（2026-12-15 ユーザー「設定についてはかくそう」）。</summary>
     public bool ShowPlaceholderSearch => !ShowSearchBox && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage && !ShowSiteAddress && !ShowArrivalParts
-        && !IsArtistsPage && !IsComikePage; // 作者の画面・コミケモードは自分の検索の段（ArtistsPage.PlaceParts・ComikePage.PlaceParts）
+        && !IsArtistsPage && !IsComikePage && !HasCreateSearch; // 作者の画面・コミケモードは自分の検索の段（ArtistsPage.PlaceParts・ComikePage.PlaceParts）
 
     /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。サイトの画面では、代わりに巡回の帯が出る（RouteBar）。</summary>
     public bool ShowPlainCrumb => !(IsTagsPage || IsAuthorCardsPage || IsBackupPage || IsDuplicatesPage || IsSettingsPage || IsFolderMode || ShowGroupBar || ShowSiteAddress);

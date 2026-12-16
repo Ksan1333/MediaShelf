@@ -14,7 +14,7 @@ public sealed partial class ShellViewModel
     private const string DataSettings = "データと削除";
 
     /// <summary>設定の節の名前（左のツリーの並び）。</summary>
-    public static IReadOnlyList<string> SettingsSections { get; } = [MediaSettings, "表示", KeyboardSection, "集める", WindowsSettings, DataSettings];
+    public static IReadOnlyList<string> SettingsSections { get; } = [MediaSettings, "表示", KeyboardSection, "集める", CreateSection, WindowsSettings, DataSettings];
 
     /// <summary>節の中のまとまりの名前と、その節（Ctrl+K の候補・タグの一覧からの戻り先）。</summary>
     public static IReadOnlyDictionary<string, string> SettingsPlaces { get; } = new Dictionary<string, string>
@@ -87,6 +87,7 @@ public sealed partial class ShellViewModel
         "表示" => "\uE890",
         KeyboardSection => "\uE765",
         "集める" => "\uE896",
+        CreateSection => "\uE790",
         WindowsSettings => "\uE770",
         DataSettings => "\uEDA2",
         _ => "\uE713",

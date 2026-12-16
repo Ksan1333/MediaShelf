@@ -62,6 +62,13 @@ Check ($LASTEXITCODE -eq 0) 'vpk pack に失敗しました'
 Get-ChildItem $output -File -Filter '*-Portable.zip' | Remove-Item -Force
 $assets = Get-ChildItem $output -File
 Check ($assets | Where-Object Name -like '*Setup.exe') 'Setup.exe ができていません'
+# 生成エンジンの zip（tools\build-engine.ps1 -Release $tag で作り、engine-package.json をコミットしてから）。この Release に添付すると決めたときだけ
+$engine = Get-Content (Join-Path $root 'src\MediaShelf.Creating\engine-package.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($engine.release -eq $tag) {
+    $engineZip = Join-Path $root "artifacts\engine\$($engine.asset)"
+    Check ((Test-Path $engineZip) -and (Get-FileHash $engineZip -Algorithm SHA256).Hash -eq $engine.sha256) "生成エンジンの zip が engine-package.json と合いません（$engineZip）"
+    $assets = @($assets) + (Get-Item $engineZip)
+}
 $hashes = $assets | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
 
 Step 'タグとプッシュ'

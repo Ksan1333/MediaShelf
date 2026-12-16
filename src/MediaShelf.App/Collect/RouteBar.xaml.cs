@@ -21,6 +21,9 @@ internal sealed record RouteBarView
     /// <summary>巡回に入っていないサイト。</summary>
     public required IReadOnlyList<RouteStop> Others { get; init; }
 
+    /// <summary>Kiln から移したサイト（仕切りと「Kiln から」の印の後に並べる）。</summary>
+    public IReadOnlyList<RouteStop> Create { get; init; } = [];
+
     /// <summary>今出しているサイトの名前。</summary>
     public required string Current { get; init; }
 
@@ -52,6 +55,9 @@ internal sealed record RouteBarView
 
     /// <summary>作品のページの保存のボタンの文。</summary>
     public string ItemLabel { get; init; } = "この作品を保存";
+
+    /// <summary>保存してある作品のページに出す文。</summary>
+    public string ItemDone { get; init; } = "保存済み";
 
     /// <summary>見終わったら次に行くサイト（null なら、巡り終わりで「届いたもの」へ）。</summary>
     public RouteStop? Next { get; init; }
@@ -121,13 +127,13 @@ internal sealed partial class RouteBar : UserControl
         if (next.Page is not null || next.Current != view?.Current)
             lastPage = next.Page;
         view = next;
-        var key = string.Join(',', next.Route.Select(s => s.Name)) + "|" + string.Join(',', next.Others.Select(s => s.Name)) + "|" + next.Current;
+        var key = string.Join(',', next.Route.Select(s => s.Name)) + "|" + string.Join(',', next.Others.Select(s => s.Name)) + "|" + next.Create.Count + "|" + next.Current;
         if (key != layoutKey)
         {
             layoutKey = key;
             BuildSites(next);
         }
-        foreach (var stop in next.Route.Concat(next.Others))
+        foreach (var stop in next.Route.Concat(next.Others).Concat(next.Create))
             UpdateSite(sites[stop.Name], stop, next);
         ShowArrived(next);
         ShowActions(next);
@@ -162,18 +168,33 @@ internal sealed partial class RouteBar : UserControl
                 Insert(at++, line);
         }
         at = Row.Children.IndexOf(Divider) + 1;
-        foreach (var stop in v.Others)
+        AddOthers(v.Others);
+        if (v.Create.Count > 0)
         {
-            var site = BuildSite(stop, v, stop.Name == v.Current ? 34 : 26, []);
-            site.Button.Margin = new Thickness(0, 0, 8, 0);
-            if (stop.Name != v.Current)
-                FitRow.SetUntil(site.Button, 4); // 狭いときは「ほかのサイト」のボタン 1 つに
-            Insert(at++, site.Button);
+            var mark = new TextBlock { Text = "Kiln から", FontSize = 13, Margin = new Thickness(14, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("SubtleTextBrush") };
+            var line = new Border { Width = 1, Height = 24, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Background = (Brush)FindResource("BorderBrush") };
+            FitRow.SetUntil(mark, 4);
+            FitRow.SetUntil(line, 4);
+            Insert(at++, line);
+            Insert(at++, mark);
+            AddOthers(v.Create);
         }
-        Set(Divider, v.Others.Count > 0);
-        Set(OthersButton, v.Others.Any(s => s.Name != v.Current));
+        Set(Divider, v.Others.Count + v.Create.Count > 0);
+        Set(OthersButton, v.Others.Concat(v.Create).Any(s => s.Name != v.Current));
         if (focused)
             sites[v.Current].Button.Focus();
+
+        void AddOthers(IEnumerable<RouteStop> stops)
+        {
+            foreach (var stop in stops)
+            {
+                var site = BuildSite(stop, v, stop.Name == v.Current ? 34 : 26, []);
+                site.Button.Margin = new Thickness(0, 0, 8, 0);
+                if (stop.Name != v.Current)
+                    FitRow.SetUntil(site.Button, 4); // 狭いときは「ほかのサイト」のボタン 1 つに
+                Insert(at++, site.Button);
+            }
+        }
 
         void Insert(int index, UIElement element)
         {
@@ -361,7 +382,7 @@ internal sealed partial class RouteBar : UserControl
         {
             SiteItemState.Queued => "待機中",
             SiteItemState.Busy => page.Percent >= 0 ? $"保存中 {page.Percent}%" : "保存中",
-            SiteItemState.Saved => "保存済み",
+            SiteItemState.Saved => v.ItemDone,
             SiteItemState.Failed => "保存できませんでした",
             _ => "",
         };
@@ -399,7 +420,7 @@ internal sealed partial class RouteBar : UserControl
         if (view is null)
             return;
         var menu = new ContextMenu { PlacementTarget = OthersButton, Placement = PlacementMode.Bottom, Style = (Style)FindResource("DarkContextMenu") };
-        foreach (var stop in view.Others.Where(s => s.Name != view.Current))
+        foreach (var stop in view.Others.Concat(view.Create).Where(s => s.Name != view.Current))
         {
             var entry = new MenuItem { Header = stop.Name, Icon = Tile(stop, 18) };
             entry.Click += (_, _) => SiteChosen?.Invoke(stop.Name);

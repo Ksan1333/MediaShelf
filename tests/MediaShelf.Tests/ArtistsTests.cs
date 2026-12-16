@@ -598,7 +598,8 @@ public sealed class ArtistsTests : IDisposable
         var page = Draw("作者のページ");
         Assert.Equal(0, Count(Area(page, 248, 92, 1170, 176), button)); // 登録して確かめた人の見出しには、青いボタンがない
         Assert.True(Area(page, 248, 324, 1160, 240).Distinct().Count() > 2000); // 開いてすぐ、作品が並ぶ
-        Assert.True(Count(Area(page, 9, 597, 198, 46), chosen) > 3000); // サイドバーの一覧の、今の人
+        // サイドバーの一覧（y=664〜782）の、今の人。どこまで動いているかは並べる順で少し変わるので、行がまるごと見えていることを確かめる
+        Assert.True(Count(Area(page, 9, 664, 198, 118), chosen) > 6500, $"今の人の行が見えていない: {Count(Area(page, 9, 664, 198, 118), chosen)}");
 
         var stranger = Draw("作者のページ", open: "架空の投稿者");
         Assert.True(Count(Area(stranger, 1237, 178, 113, 34), button) > 1000); // 「作者に登録」

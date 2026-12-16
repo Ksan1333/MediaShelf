@@ -1,0 +1,141 @@
+<UserControl x:Class="MediaShelf.App.Create.ModelsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:create="clr-namespace:MediaShelf.App.Create">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="CreateParts.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="BoxTitle" TargetType="TextBlock" BasedOn="{StaticResource Sub}">
+                <Setter Property="Margin" Value="0,0,0,4" />
+            </Style>
+            <Style x:Key="BoxNumber" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="20" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid>
+        <TextBox x:Name="SearchPart" TextChanged="OnSearch" ToolTip="名前・ベースモデル・トリガー語で絞り込む" />
+        <StackPanel x:Name="ToolsPart" Orientation="Horizontal">
+            <Button x:Name="SortTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE8CB;" ToolTip="並べ方" Click="OnSort" />
+            <Button Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE72C;" ToolTip="ファイルを読み直す" Click="OnReload" />
+        </StackPanel>
+        <DockPanel Margin="18,4,12,0">
+            <Grid DockPanel.Dock="Top" Margin="0,0,6,14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="1.6*" />
+                </Grid.ColumnDefinitions>
+                <Border Style="{StaticResource Card}" Padding="16,12">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource BoxTitle}" Text="ON（ComfyUIに置いてある）" />
+                        <TextBlock x:Name="OnText" Style="{StaticResource BoxNumber}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="2" Style="{StaticResource Card}" Padding="16,12">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource BoxTitle}" Text="OFF（退避先に移してある）" />
+                        <TextBlock x:Name="OffText" Style="{StaticResource BoxNumber}" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Column="4" Style="{StaticResource Card}" Padding="16,12">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="12,0,0,0" VerticalAlignment="Center" Content="変える" Click="OnArchive" />
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource BoxTitle}" Text="退避先のフォルダー" />
+                            <TextBlock x:Name="ArchiveText" FontSize="14" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+            </Grid>
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,6,8">
+                <CheckBox x:Name="ByGenre" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="13" Content="LoRAをジャンルで分ける" Click="OnByGenre" />
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="TabAll" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="すべて" IsChecked="True" Checked="OnTab" />
+                    <RadioButton x:Name="TabOn" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="ON" Checked="OnTab" />
+                    <RadioButton x:Name="TabOff" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="OFF" Checked="OnTab" />
+                </StackPanel>
+            </DockPanel>
+            <Grid>
+                <ListBox x:Name="List" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="モデル">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
+                            <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Bd" Margin="0,0,6,0" CornerRadius="8" Background="Transparent">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsHeading}" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="Transparent" />
+                                                <Setter Property="Focusable" Value="False" />
+                                                <Setter Property="IsHitTestVisible" Value="False" />
+                                            </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate DataType="{x:Type create:ModelRow}">
+                            <Grid>
+                                <TextBlock x:Name="Head" Margin="2,14,0,6" FontSize="14" FontWeight="SemiBold" Text="{Binding Name}" Visibility="Collapsed" />
+                                <Grid x:Name="Row" Height="48" Background="Transparent" MouseRightButtonUp="OnRowMenu">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="58" />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="84" />
+                                        <ColumnDefinition Width="170" />
+                                        <ColumnDefinition Width="40" />
+                                    </Grid.ColumnDefinitions>
+                                    <CheckBox Margin="10,0,0,0" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=OneWay}" IsEnabled="{Binding CanMove}" Click="OnSwitch" VerticalAlignment="Center"
+                                              ToolTip="ON：ComfyUIで使える　OFF：退避先へ移して場所を空ける" AutomationProperties.Name="{Binding Name}" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding File}" />
+                                        <TextBlock x:Name="SubText" Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" />
+                                        <ProgressBar x:Name="Moving" Margin="0,4,0,0" Height="4" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay}" Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Base}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="3" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding SizeText}" />
+                                    <TextBlock Grid.Column="4" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Used}" TextTrimming="CharacterEllipsis" />
+                                    <Button Grid.Column="5" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE712;" ToolTip="このモデルにすること" Click="OnRowMore" />
+                                </Grid>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsHeading}" Value="True">
+                                    <Setter TargetName="Head" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="Row" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsMoving}" Value="True">
+                                    <Setter TargetName="Moving" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="SubText" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460" Visibility="Collapsed">
+                    <TextBlock x:Name="EmptyTitle" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" Margin="0,0,0,6" />
+                    <TextBlock x:Name="EmptyText" Style="{StaticResource Sub}" TextAlignment="Center" />
+                </StackPanel>
+            </Grid>
+        </DockPanel>
+    </Grid>
+</UserControl>

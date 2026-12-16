@@ -122,7 +122,7 @@ public partial class ShellView
 
     /// <summary>節の要素の名前（SettingsSections の並び）。</summary>
     private static readonly string[] SettingsSectionNames =
-        ["SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionWindows", "SettingsSectionData"];
+        ["SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
 
     /// <summary>いま画面に出している節と検索の言葉。</summary>
     private (string Section, string Search)? _shownSettings;
@@ -142,6 +142,8 @@ public partial class ShellView
         var matches = shell.SettingsMatcher();
         if (matches is not null || shell.SettingsSection == ShellViewModel.SettingsSections[3])
             ShowCollectSettings(shell); // 集めるの設定は、見るときに作る
+        if (matches is not null || shell.SettingsSection == ShellViewModel.CreateSection)
+            ShowCreateSettings(shell);
         var any = false;
         for (var i = 0; i < SettingsSectionNames.Length; i++)
         {

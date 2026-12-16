@@ -1,0 +1,59 @@
+<UserControl x:Class="MediaShelf.App.Create.ResultDetail" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 生成結果の右の欄（2026-12-16）。1 枚を選ぶと詳細、2 枚以上ならまとめてすること -->
+    <UserControl.Resources>
+        <ResourceDictionary Source="CreateParts.xaml" />
+    </UserControl.Resources>
+    <Border CornerRadius="12" Background="{StaticResource SurfaceBrush}" Margin="0,0,0,10">
+        <Grid>
+            <StackPanel x:Name="Nothing" VerticalAlignment="Center" Margin="30">
+                <TextBlock Style="{StaticResource Sub}" TextAlignment="Center" Text="選んだものの設定とプロンプトがここに出ます。ダブルクリックかEnterで大きく見られます。" />
+            </StackPanel>
+            <ScrollViewer x:Name="Body" VerticalScrollBarVisibility="Auto" Visibility="Collapsed" Focusable="False">
+                <StackPanel Margin="16,16,14,20">
+                    <TextBlock x:Name="Heading" Style="{StaticResource Section}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="Facts" Style="{StaticResource Sub}" Margin="0,4,0,0" />
+                    <TextBlock x:Name="Reasons" Style="{StaticResource Warn}" Margin="0,4,0,0" />
+
+                    <StackPanel x:Name="Stars" Orientation="Horizontal" Margin="0,12,0,0" />
+                    <Button x:Name="Marks" Style="{StaticResource SmallButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Click="OnMarks" ToolTip="★の理由を付ける。傾向の集計に使います" />
+
+                    <Button x:Name="Add" Style="{StaticResource PrimaryButton}" Margin="0,14,0,0" Content="ライブラリに入れる" Click="OnAdd" ToolTip="メディア「生成作品」のフォルダーへ移して、ライブラリに出します。★も付けます" />
+                    <TextBlock x:Name="AddNote" Style="{StaticResource Sub}" Margin="0,6,0,0" />
+
+                    <StackPanel x:Name="Single">
+                        <Grid x:Name="Table" Margin="0,16,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="84" />
+                                <ColumnDefinition />
+                            </Grid.ColumnDefinitions>
+                        </Grid>
+                        <DockPanel Margin="0,16,0,6">
+                            <Button x:Name="CopyPrompt" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="0" Content="コピー" Click="OnCopyPrompt" />
+                            <TextBlock x:Name="PromptLabel" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Text="プロンプト" />
+                        </DockPanel>
+                        <TextBox x:Name="Prompt" Style="{StaticResource Area}" IsReadOnly="True" MinHeight="0" MaxHeight="190" FontSize="13" />
+                        <Expander x:Name="NegativeFold" Style="{StaticResource Fold}" Header="ネガティブプロンプト">
+                            <TextBox x:Name="Negative" Style="{StaticResource Area}" IsReadOnly="True" MinHeight="0" MaxHeight="150" FontSize="13" />
+                        </Expander>
+                        <Border x:Name="ReviewBox" Margin="0,14,0,0" Padding="12,10" CornerRadius="8" Background="{StaticResource Surface2Brush}">
+                            <TextBlock x:Name="ReviewText" FontSize="13" TextWrapping="Wrap" />
+                        </Border>
+                    </StackPanel>
+
+                    <TextBlock x:Name="AgainLabel" Margin="0,18,0,8" FontSize="13" FontWeight="SemiBold" Text="作り直す" />
+                    <WrapPanel x:Name="Again" />
+                    <StackPanel x:Name="WordsPart">
+                        <TextBox x:Name="Words" Style="{StaticResource Field}" FontSize="13" Tag="言葉で直す（例：背景を夜に）" KeyDown="OnWordsKey" />
+                        <DockPanel Margin="0,8,0,0">
+                            <Button x:Name="WordsGo" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="0" Content="直して予約に入れる" Click="OnWords" />
+                            <CheckBox x:Name="KeepSeed" IsChecked="True" FontSize="13" Content="構図を残す" ToolTip="同じシードで生成します" />
+                        </DockPanel>
+                    </StackPanel>
+
+                    <TextBlock Margin="0,18,0,8" FontSize="13" FontWeight="SemiBold" Text="仕上げ・そのほか" />
+                    <WrapPanel x:Name="Others" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</UserControl>

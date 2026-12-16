@@ -1,0 +1,644 @@
+using System.ComponentModel;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Creating;
+using Microsoft.Data.Sqlite;
+
+namespace MediaShelf.App.Create;
+
+/// <summary>
+/// 生成結果（2026-12-16）。日付ごとのまとまりに絵を並べ、選んだものを右の欄に出す。
+/// 記録（kiln.db）とファイルだけを見るので、生成エンジンがなくても使える。
+/// </summary>
+public partial class ResultsPage : UserControl, ICreatePage
+{
+    private const int Limit = 4000;
+
+    private static readonly (OutTab Tab, string Label)[] AllTabs =
+        [(OutTab.All, "すべて"), (OutTab.Adopted, "採用"), (OutTab.Refs, "参考画像"), (OutTab.Explore, "組み合わせ探索"), (OutTab.Clips, "動画"), (OutTab.Rejected, "除外")];
+
+    private readonly ShellViewModel _shell;
+    private readonly CreateHub _hub;
+    private readonly ResultDetail _detail;
+    private readonly SemaphoreSlim _pictures = new(4);
+    private readonly DispatcherTimer _later;
+    private List<ResultItem> _items = [];
+    private List<ResultLine> _lines = [];
+    private OutFilter _filter = new(OutTab.All);
+    private ResultItem? _anchor;
+    private bool _shown, _stale = true;
+    private int _asked;
+
+    public ResultsPage(ShellViewModel shell, CreateHub hub)
+    {
+        InitializeComponent();
+        (_shell, _hub) = (shell, hub);
+        SearchPart.SetResourceReference(StyleProperty, "BarSearch");
+        _detail = new ResultDetail(shell, hub, this);
+        PaneHost.Children.Add(_detail);
+        PaneHost.Visibility = hub.Ui<bool?>("resultsPane") == false ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var (tab, label) in AllTabs)
+        {
+            var button = new RadioButton { Style = (Style)FindResource("PageTab"), Content = label, GroupName = "ResultTabs", IsChecked = tab == _filter.Tab };
+            button.Checked += (_, _) =>
+            {
+                _filter = _filter with { Tab = tab };
+                _ = LoadAsync(toTop: true);
+            };
+            Tabs.Children.Add(button);
+        }
+        _later = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+        _later.Tick += (_, _) =>
+        {
+            _later.Stop();
+            _ = LoadAsync();
+        };
+        hub.ResultsChanged += OnChanged;
+        shell.PropertyChanged += OnShell;
+        UpdateBlur();
+    }
+
+    public TextBox Search => SearchPart;
+
+    public FrameworkElement Tools => ToolsPart;
+
+    /// <summary>今の読み込み（テスト・見本の画面）。</summary>
+    internal Task Loading { get; private set; } = Task.CompletedTask;
+
+    internal IReadOnlyList<ResultItem> Items => _items;
+
+    internal List<ResultItem> Selected => [.. _items.Where(i => i.IsSelected)];
+
+    private double RowHeight => _hub.Ui<double?>("resultsSize") ?? 200;
+
+    public void OnShown()
+    {
+        _shown = true;
+        if (_stale)
+            _ = LoadAsync();
+        else
+            ShowCount();
+    }
+
+    public void OnHidden() => _shown = false;
+
+    public void Close()
+    {
+        _later.Stop();
+        _hub.ResultsChanged -= OnChanged;
+        _shell.PropertyChanged -= OnShell;
+    }
+
+    private void OnChanged()
+    {
+        _stale = true;
+        if (!_shown)
+            return;
+        _later.Stop();
+        _later.Start();
+    }
+
+    private void OnShell(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ShellViewModel.BlurEnabled) or nameof(ShellViewModel.BlurRadius) or nameof(ShellViewModel.BlurFrom) or nameof(ShellViewModel.RevealOnHover))
+            UpdateBlur();
+    }
+
+    /// <summary>絵をぼかすか（年齢の分からない絵なので、R-18 をぼかす設定ならぼかす。ダウンロードの画面と同じ）。</summary>
+    private void UpdateBlur()
+    {
+        var blur = CreatePages.Blur(_shell);
+        Resources["PicBlur"] = blur;
+        Resources["PicBlurOver"] = _shell.RevealOnHover ? null : blur;
+    }
+
+    // ---- 読む ----
+
+    internal Task LoadAsync(bool toTop = false) => Loading = ReadAsync(toTop);
+
+    /// <summary>そのタブを出す（見本の画面・右下のパネルから）。</summary>
+    internal void OpenTab(OutTab tab) => ((RadioButton)Tabs.Children[Array.FindIndex(AllTabs, t => t.Tab == tab)]).IsChecked = true;
+
+    private async Task ReadAsync(bool toTop)
+    {
+        _stale = false;
+        var ask = ++_asked;
+        var filter = _filter;
+        try
+        {
+            if (!_hub.IsReady)
+            {
+                _items = [];
+                ShowAll(toTop);
+                return;
+            }
+            var (items, counts) = await Task.Run(() => (Read(filter), _hub.Store.Counts()));
+            if (ask != _asked)
+                return;
+            foreach (var item in items)
+                item.InLibrary = _shell.IsInCreatedLibrary(item.Shown);
+            var old = _items.ToDictionary(i => i.Key);
+            _items = [.. items.Select(next =>
+            {
+                if (!old.TryGetValue(next.Key, out var kept))
+                    return next;
+                kept.Take(next);
+                return kept;
+            })];
+            var stay = _items.ToHashSet();
+            foreach (var gone in old.Values.Where(i => !stay.Contains(i)))
+                gone.IsSelected = false;
+            int[] numbers = [counts.Adopted + counts.Refs, counts.Adopted, counts.Refs, counts.Explore, counts.Clips, counts.Rejected];
+            for (var i = 0; i < numbers.Length; i++)
+                ((RadioButton)Tabs.Children[i]).Tag = numbers[i].ToString("N0");
+            ShowAll(toTop);
+        }
+        catch (SqliteException e)
+        {
+            _shell.StatusText = "生成の記録を読めませんでした: " + e.Message;
+        }
+    }
+
+    private void ShowAll(bool toTop)
+    {
+        Place();
+        if (toTop)
+            Scroller?.ScrollToTop();
+        ShowEmpty();
+        ShowChips();
+        SelectionChanged();
+    }
+
+    private List<ResultItem> Read(OutFilter filter)
+    {
+        if (filter.Tab != OutTab.Clips)
+            return [.. _hub.Store.Out(filter, Limit).Select(o => o.Image is { } i ? new ResultItem(i) : new ResultItem(o.Ref!))];
+        var words = filter.Text.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);
+        return [.. _hub.Store.Clips()
+            .Where(c => words.All(w => c.Motion.Contains(w, StringComparison.OrdinalIgnoreCase) || (c.Model ?? "").Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .Where(c => filter.Stars.Length == 0 || filter.Stars.Contains(c.Rating))
+            .Select(c => new ResultItem(c))
+            .Where(i => filter.Day is null || i.DayKey == filter.Day)];
+    }
+
+    private void ShowEmpty()
+    {
+        Empty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var narrowed = _filter.Text.Length > 0 || _filter.Stars.Length + _filter.Tags.Length > 0 || _filter.Day is not null;
+        (EmptyTitle.Text, EmptyText.Text) = _hub.DbState switch
+        {
+            KilnDbState.Newer => ("生成の記録を開けません", "この MediaShelf より新しい形の記録です。MediaShelf を更新してください。"),
+            KilnDbState.Old => ("生成の記録を新しい形にする必要があります", "「生成」の画面を開くと、生成エンジンが新しい形に直します。"),
+            KilnDbState.Missing => ("まだ何も生成していません", "「生成」で作った画像がここに並びます。"),
+            _ when narrowed => ("合うものがありません", "検索の語か絞り込みを変えてください。"),
+            _ => _filter.Tab switch
+            {
+                OutTab.Refs => ("参考画像はまだありません", "「集める」の「サイト」で保存した参考画像がここに並びます。"),
+                OutTab.Explore => ("組み合わせ探索の画像はまだありません", "「生成」の下の「組み合わせ探索」で作った画像がここに並びます。"),
+                OutTab.Clips => ("動画はまだありません", "画像を選んで「動画にする」か、「生成」の img2vid で作ります。"),
+                OutTab.Rejected => ("除外した画像はありません", "品質チェックで外れた画像と、手で除外した画像がここに並びます。"),
+                _ => ("まだ何も生成していません", "「生成」で作った画像がここに並びます。"),
+            },
+        };
+    }
+
+    private void ShowCount()
+    {
+        if (!_shown)
+            return;
+        var picked = _items.Count(i => i.IsSelected);
+        var refs = _items.Count(i => i.Ref is not null);
+        _shell.CreateCountText = $"{_items.Count:N0} 件" + (refs > 0 && refs < _items.Count ? $"（生成 {_items.Count - refs:N0}・参考画像 {refs:N0}）" : "") + (picked > 0 ? $"・{picked:N0} 件を選択中" : "");
+    }
+
+    // ---- 並べる ----
+
+    private ScrollViewer? Scroller => Wall.Template?.FindName("Scroll", Wall) as ScrollViewer;
+
+    private void OnWallSize(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+            Place();
+    }
+
+    internal void Place()
+    {
+        var width = Math.Floor(Wall.ActualWidth) - SystemParameters.VerticalScrollBarWidth - 4;
+        if (width < 100)
+            return;
+        var lines = new List<ResultLine>();
+        foreach (var day in _items.GroupBy(i => i.Day))
+        {
+            var items = day.ToList();
+            lines.Add(new ResultLine(ResultItem.DayText(day.Key), $"{items.Count:N0} 件", []));
+            var shapes = items.ConvertAll(i => ArrivalRows.Shape(i.Ratio));
+            foreach (var row in ArrivalRows.Break(shapes, width, RowHeight))
+            {
+                var places = ArrivalRows.Place(shapes, row, width);
+                for (var i = 0; i < row.Count; i++)
+                    (items[row.First + i].TileWidth, items[row.First + i].TileHeight) = (places[i].Width, Math.Round(row.Height));
+                lines.Add(new ResultLine(null, "", items.GetRange(row.First, row.Count)));
+            }
+        }
+        // 並びが同じなら入れ替えない（入れ替えると、読み直すたびに絵を作り直す）
+        if (lines.Count == _lines.Count && lines.Zip(_lines).All(p => p.First.Same(p.Second)))
+            return;
+        var at = Scroller?.VerticalOffset ?? 0;
+        Wall.ItemsSource = _lines = lines;
+        Scroller?.ScrollToVerticalOffset(at);
+    }
+
+    private void OnTileLoaded(object sender, RoutedEventArgs e) => LoadPicture(((FrameworkElement)sender).DataContext as ResultItem);
+
+    private void OnTileShown(object sender, DependencyPropertyChangedEventArgs e) => LoadPicture(e.NewValue as ResultItem);
+
+    private async void LoadPicture(ResultItem? item) => await LoadPictureAsync(item);
+
+    internal async Task LoadPictureAsync(ResultItem? item)
+    {
+        if (item is null || item.PictureAsked)
+            return;
+        item.PictureAsked = true;
+        await _pictures.WaitAsync();
+        try { item.Picture = await PictureAsync(item); }
+        finally { _pictures.Release(); }
+    }
+
+    internal async Task<ImageSource?> PictureAsync(ResultItem item)
+    {
+        var file = item.PictureFile;
+        return await Task.Run(() =>
+        {
+            try { return _shell.FilePicture(file); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException) { return null; }
+        });
+    }
+
+    // ---- 選ぶ ----
+
+    private void OnTileDown(object sender, MouseButtonEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not ResultItem item)
+            return;
+        e.Handled = true;
+        Wall.Focus();
+        if (e.ClickCount == 2)
+            Open(item);
+        else
+            Select(item, Keyboard.Modifiers);
+    }
+
+    private void OnWallDown(object sender, MouseButtonEventArgs e) => Wall.Focus();
+
+    internal void Select(ResultItem item, ModifierKeys keys = ModifierKeys.None)
+    {
+        if (keys.HasFlag(ModifierKeys.Shift) && _anchor is { } from && _items.IndexOf(from) is >= 0 and var a)
+        {
+            var b = _items.IndexOf(item);
+            for (var i = 0; i < _items.Count; i++)
+                _items[i].IsSelected = i >= Math.Min(a, b) && i <= Math.Max(a, b);
+        }
+        else if (keys.HasFlag(ModifierKeys.Control))
+        {
+            item.IsSelected = !item.IsSelected;
+            _anchor = item;
+        }
+        else
+        {
+            foreach (var other in _items)
+                other.IsSelected = ReferenceEquals(other, item);
+            _anchor = item;
+        }
+        SelectionChanged();
+    }
+
+    private void SelectionChanged()
+    {
+        ShowCount();
+        _detail.Show(Selected);
+    }
+
+    private void OnWallKey(object sender, KeyEventArgs e) => e.Handled = HandleKey(e.Key, Keyboard.Modifiers);
+
+    /// <summary>矢印で選ぶ・Enter で開く・0〜6 で★・Delete でごみ箱・Ctrl+A で全部。</summary>
+    internal bool HandleKey(Key key, ModifierKeys keys)
+    {
+        if (_items.Count == 0)
+            return false;
+        if (key == Key.A && keys == ModifierKeys.Control)
+        {
+            _items.ForEach(i => i.IsSelected = true);
+            SelectionChanged();
+            return true;
+        }
+        if (keys != ModifierKeys.None)
+            return false;
+        var picked = Selected;
+        if (picked.Count > 0 && key is (>= Key.D0 and <= Key.D6) or (>= Key.NumPad0 and <= Key.NumPad6))
+        {
+            SetRating(picked, key >= Key.NumPad0 ? key - Key.NumPad0 : key - Key.D0);
+            return true;
+        }
+        switch (key)
+        {
+            case Key.Enter when picked.Count > 0:
+                Open(picked[0]);
+                return true;
+            case Key.Delete when picked.Count > 0:
+                _ = DeleteAsync(picked);
+                return true;
+            case Key.Escape when picked.Count > 0:
+                picked.ForEach(i => i.IsSelected = false);
+                SelectionChanged();
+                return true;
+            case Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End:
+                var at = _anchor is { } anchor ? _items.IndexOf(anchor) : -1;
+                var next = at < 0 ? 0 : key switch
+                {
+                    Key.Left => at - 1,
+                    Key.Right => at + 1,
+                    Key.Home => 0,
+                    Key.End => _items.Count - 1,
+                    _ => Beside(at, key == Key.Down ? 1 : -1),
+                };
+                var target = _items[Math.Clamp(next, 0, _items.Count - 1)];
+                Select(target);
+                Reveal(target);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>上・下の段の、横の真ん中がいちばん近い絵。</summary>
+    private int Beside(int at, int by)
+    {
+        var rows = _lines.Where(l => !l.IsHeading).ToList();
+        var row = rows.FindIndex(r => r.Items.Contains(_items[at]));
+        if (row < 0 || row + by < 0 || row + by >= rows.Count)
+            return at;
+        var center = Center(rows[row], _items[at]);
+        return _items.IndexOf(rows[row + by].Items.MinBy(i => Math.Abs(Center(rows[row + by], i) - center))!);
+
+        static double Center(ResultLine line, ResultItem item) =>
+            line.Items.TakeWhile(i => !ReferenceEquals(i, item)).Sum(i => i.TileWidth + ArrivalRows.Gap) + item.TileWidth / 2;
+    }
+
+    private void Reveal(ResultItem item)
+    {
+        var line = _lines.FindIndex(l => l.Items.Contains(item));
+        if (line >= 0 && Panel(Wall) is { } panel)
+            panel.BringIndexIntoViewPublic(line);
+
+        static VirtualizingPanel? Panel(DependencyObject root)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                if ((child as VirtualizingPanel ?? Panel(child)) is { } found)
+                    return found;
+            }
+            return null;
+        }
+    }
+
+    // ---- すること（右の欄・右クリック・キーから） ----
+
+    internal void Open(ResultItem item)
+    {
+        if (!File.Exists(item.Shown))
+        {
+            _shell.StatusText = "ファイルがありません（移したか、消したもの）";
+            return;
+        }
+        _ = _shell.OpenArrivalsAsync(item.Shown, [.. _items.Select(i => i.Shown)], "生成結果");
+    }
+
+    internal void SetRating(IReadOnlyList<ResultItem> items, int rating) => Do(() =>
+    {
+        foreach (var item in items)
+        {
+            if (item.Image is { } i)
+                _hub.Store.SetRating(i.Id, rating);
+            else if (item.Clip is { } c)
+                _hub.Store.SetClipRating(c.Id, Math.Min(5, rating));
+        }
+        if (RefIds(items) is { Count: > 0 } refs)
+            _hub.Store.SetRefFavorite(refs, rating > 0);
+    });
+
+    internal void SetAdopted(IReadOnlyList<ResultItem> items, bool adopted) => Do(() =>
+    {
+        foreach (var item in items)
+        {
+            if (item.Image is { } i)
+                _hub.Store.SetVerdict(i.Id, adopted ? "fired" : "bisque");
+            else if (item.Clip is { } c)
+                _hub.Store.SetClipAdopted(c.Id, adopted);
+        }
+    });
+
+    private static List<long> RefIds(IReadOnlyList<ResultItem> items) => [.. items.Where(i => i.Ref is not null).Select(i => i.Ref!.Id)];
+
+    internal async Task DeleteAsync(IReadOnlyList<ResultItem> items)
+    {
+        string[] more = items.Count > 12 ? [$"ほか {items.Count - 12:N0} 件"] : [];
+        if (!_shell.ConfirmCreate($"{items.Count:N0} 件をごみ箱に入れますか？", "ファイルをごみ箱に入れて、生成結果から外します。生成した記録（プロンプトと設定）は残ります。",
+                [.. items.Take(12).Select(i => Path.GetFileName(i.Path)), .. more], "ごみ箱に入れる"))
+            return;
+        var failed = await Task.Run(() =>
+        {
+            var errors = new List<string>();
+            try
+            {
+                errors.AddRange(_hub.Files.DeleteImages(items.Where(i => i.Image is not null).Select(i => i.Image!.Id)).Failed);
+                errors.AddRange(_hub.Files.DeleteClips(items.Where(i => i.Clip is not null).Select(i => i.Clip!)).Failed);
+                if (RefIds(items) is { Count: > 0 } refs && _hub.Files.DeleteRefs(refs) is { } error)
+                    errors.Add(error);
+            }
+            catch (SqliteException e) { errors.Add(e.Message); }
+            return errors;
+        });
+        _shell.StatusText = failed.Count == 0 ? $"{items.Count:N0} 件をごみ箱に入れました" : $"ごみ箱に入れられないものがありました: {failed[0]}";
+        _hub.RaiseResults();
+    }
+
+    /// <summary>記録を書いて、並びを読み直す。書けなければ状態の行に出す。</summary>
+    internal void Do(Action write)
+    {
+        try { write(); }
+        catch (SqliteException e) { _shell.StatusText = "記録を書けませんでした: " + e.Message; }
+        _hub.RaiseResults();
+    }
+
+    private void OnTileMenu(object sender, MouseButtonEventArgs e)
+    {
+        if (((FrameworkElement)sender).DataContext is not ResultItem item)
+            return;
+        e.Handled = true;
+        if (!item.IsSelected)
+            Select(item);
+        var menu = CreatePages.Menu((FrameworkElement)sender, atMouse: true);
+        FillMenu(menu, item);
+        menu.IsOpen = true;
+    }
+
+    internal void FillMenu(ContextMenu menu, ResultItem item)
+    {
+        var items = Selected;
+        CreatePages.Add(menu, "開く", () => Open(item));
+        if (items.Any(i => i.Ref is null))
+            CreatePages.Add(menu, "ライブラリに入れる", () => _ = _detail.AddToLibraryAsync(items));
+        menu.Items.Add(new Separator());
+        if (items.Count == 1 && item.Clip is null)
+        {
+            CreatePages.Add(menu, "この設定を「生成」に入れる", () => _detail.UseSettings(item));
+            if (!item.IsVideo)
+            {
+                CreatePages.Add(menu, "この画像で img2img", () => _detail.UseAsImage(item, "img2img"));
+                CreatePages.Add(menu, "この画像を動画にする", () => _detail.UseAsImage(item, "img2vid"));
+            }
+            CreatePages.Add(menu, "プロンプトをコピー", () => CreatePages.Copy(item.Prompt));
+            menu.Items.Add(new Separator());
+        }
+        if (items.Where(i => i.Image is not null).ToList() is { Count: > 0 } images)
+        {
+            var adopted = images.All(i => i.Image!.Adopted);
+            CreatePages.Add(menu, adopted ? "除外する" : "採用に戻す", () => SetAdopted(images, !adopted));
+        }
+        CreatePages.Add(menu, "ファイルの場所を開く", () => CreatePages.Reveal(item.Shown));
+        CreatePages.Add(menu, "ごみ箱に入れる", () => _ = DeleteAsync(items));
+    }
+
+    // ---- 絞り込み・道具 ----
+
+    private void OnSearch(object sender, TextChangedEventArgs e)
+    {
+        _filter = _filter with { Text = SearchPart.Text.Trim() };
+        _later.Stop();
+        _later.Start();
+    }
+
+    private void SetFilter(OutFilter next)
+    {
+        _filter = next;
+        _ = LoadAsync(toTop: true);
+    }
+
+    private void OnFilter(object sender, RoutedEventArgs e)
+    {
+        var menu = CreatePages.Menu(FilterTool);
+        for (var n = 6; n >= 0; n--)
+        {
+            var star = n;
+            var on = _filter.Stars.Contains(star);
+            CreatePages.Add(menu, star == 0 ? "★なし" : $"★{star}",
+                () => SetFilter(_filter with { Stars = on ? [.. _filter.Stars.Where(s => s != star)] : [.. _filter.Stars, star] }), on);
+        }
+        menu.Items.Add(new Separator());
+        var tags = new MenuItem { Header = "タグ" };
+        if (_hub.IsReady && _filter.Tab != OutTab.Clips)
+            foreach (var (tag, count) in _hub.Store.OutTags(_filter, 30))
+                CreatePages.Add(tags, $"{tag}（{count:N0}）", () => SetFilter(_filter with { Tags = [.. _filter.Tags, tag] }));
+        tags.IsEnabled = tags.Items.Count > 0;
+        menu.Items.Add(tags);
+        var days = new MenuItem { Header = "日付" };
+        foreach (var day in _items.DistinctBy(i => i.Day).Take(40))
+            CreatePages.Add(days, ResultItem.DayText(day.Day), () => SetFilter(_filter with { Day = day.DayKey }), _filter.Day == day.DayKey);
+        days.IsEnabled = days.Items.Count > 0;
+        menu.Items.Add(days);
+        menu.Items.Add(new Separator());
+        CreatePages.Add(menu, "絞り込みをやめる", () => SetFilter(_filter with { Stars = [], Tags = [], Day = null }));
+        menu.IsOpen = true;
+    }
+
+    /// <summary>絞り込んでいるものを、タブの右に札で出す（押すと外す）。</summary>
+    private void ShowChips()
+    {
+        FilterChips.Children.Clear();
+        void Chip(string text, OutFilter without)
+        {
+            var chip = new Button { Style = (Style)FindResource("SmallButton"), Margin = new Thickness(6, 0, 0, 0), Content = text + "　✕", ToolTip = "押すと、この絞り込みを外します" };
+            chip.Click += (_, _) => SetFilter(without);
+            FilterChips.Children.Add(chip);
+        }
+        if (_filter.Stars.Length > 0)
+            Chip(string.Join("・", _filter.Stars.OrderDescending().Select(s => s == 0 ? "★なし" : $"★{s}")), _filter with { Stars = [] });
+        foreach (var tag in _filter.Tags)
+            Chip(tag, _filter with { Tags = [.. _filter.Tags.Where(t => t != tag)] });
+        if (_filter.Day is { } day)
+            Chip(ResultItem.DayText(DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture)), _filter with { Day = null });
+        FilterTool.Tag = FilterChips.Children.Count > 0;
+    }
+
+    private void OnSize(object sender, RoutedEventArgs e)
+    {
+        var menu = CreatePages.Menu(SizeTool);
+        foreach (var (label, size) in new[] { ("小さく", 140.0), ("ふつう", 200.0), ("大きく", 290.0) })
+            CreatePages.Add(menu, label, () =>
+            {
+                _hub.SaveUi("resultsSize", size);
+                Place();
+            }, RowHeight == size);
+        menu.IsOpen = true;
+    }
+
+    private void OnPane(object sender, RoutedEventArgs e)
+    {
+        var show = PaneHost.Visibility != Visibility.Visible;
+        PaneHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        _hub.SaveUi("resultsPane", show);
+    }
+
+    private void OnMore(object sender, RoutedEventArgs e)
+    {
+        var menu = CreatePages.Menu(MoreTool);
+        CreatePages.Add(menu, "古い除外した画像を片付ける…", () => _ = CleanAsync());
+        CreatePages.Add(menu, "判定の記録を書き出す（CSV）…", ExportCsv);
+        menu.Items.Add(new Separator());
+        CreatePages.Add(menu, "画像のフォルダーを開く", () => OpenFolder(_hub.Store.ImagesDir));
+        CreatePages.Add(menu, "動画のフォルダーを開く", () => OpenFolder(_hub.Store.VideosDir));
+        menu.IsOpen = true;
+    }
+
+    private void OpenFolder(string folder)
+    {
+        if (!CreatePages.OpenFolder(folder))
+            _shell.StatusText = "フォルダーがまだありません";
+    }
+
+    /// <summary>除外した画像のうち、日数がたって★のないものをごみ箱に入れる（数を見せてから）。</summary>
+    internal async Task CleanAsync()
+    {
+        if (!_hub.IsReady)
+            return;
+        var days = _hub.Ui<int?>("rejectedDays") ?? 7;
+        var found = await Task.Run(() => _hub.Files.CleanRejected(days, apply: false));
+        if (found.Items == 0)
+        {
+            _shell.StatusText = $"{days}日より前に除外した画像はありません（★を付けたものは残します）";
+            return;
+        }
+        if (!_shell.ConfirmCreate($"除外した画像 {found.Items:N0} 枚をごみ箱に入れますか？", $"{days}日より前に除外した、★のない画像です。生成した記録は残ります。",
+                [$"{found.Files:N0} ファイル・{Sizes.Text(found.Bytes)}"], "ごみ箱に入れる"))
+            return;
+        var done = await Task.Run(() => _hub.Files.CleanRejected(days, apply: true));
+        _shell.StatusText = $"除外した画像 {done.Items:N0} 枚（{Sizes.Text(done.Bytes)}）をごみ箱に入れました" + (done.Failed.Count > 0 ? $"。{done.Failed.Count:N0} ファイルは入れられませんでした" : "");
+        _hub.RaiseResults();
+    }
+
+    private void ExportCsv()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog { Filter = "CSV|*.csv", FileName = "生成の判定.csv" };
+        if (!_hub.IsReady || dialog.ShowDialog(Window.GetWindow(this)) != true)
+            return;
+        try { _shell.StatusText = $"{_hub.Store.ExportTrainingCsv(dialog.FileName):N0} 件の判定を書き出しました"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException) { _shell.StatusText = "書き出せませんでした: " + e.Message; }
+    }
+}

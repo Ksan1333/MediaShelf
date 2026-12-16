@@ -1,0 +1,385 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Threading;
+using MediaShelf.App.Create;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
+using MediaShelf.Creating;
+using MediaShelf.Data;
+using MediaShelf.Platform;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>作る（Kiln の統合。2026-12-16）の計算と決まり。画面は作らない。</summary>
+public sealed class CreateRulesTests
+{
+    /// <summary>LoRA の語は、配布元のトリガー語の 1 つ目と、セットで入れる語だけ。足りないものだけを足し、外すと消える。</summary>
+    [Fact]
+    public void PromptText_AddsAndRemovesOnlyTheNeededTags()
+    {
+        var heads = PromptText.Heads(["demo style, red dress", "other"], "pale color, Demo Style");
+        Assert.Equal(["demo style", "pale color"], heads);
+        var body = PromptText.Add("1girl, pale color", heads);
+        Assert.Equal("demo style, 1girl, pale color", body);
+        Assert.Equal("1girl", PromptText.Remove(body, heads));
+        Assert.Equal("", PromptText.Add("", []));
+    }
+
+    [Theory]
+    [InlineData("illustrious", "portrait", 832, 1216)]
+    [InlineData("sdxl", "landscape", 1216, 832)]
+    [InlineData("sd15", "square", 512, 512)]
+    public void PromptText_SizeFollowsBaseModelAndShape(string model, string shape, int width, int height) =>
+        Assert.Equal((width, height), PromptText.Size(model, shape));
+
+    /// <summary>img2img の大きさは、もとの画像の縦横比のまま 8 の倍数にし、大きすぎ・小さすぎのときだけ画素数を合わせる。</summary>
+    [Fact]
+    public void PromptText_FitsToTheImage()
+    {
+        Assert.Equal((1000, 1000), PromptText.FitToImage(1001, 1003, (832, 1216)));
+        var (w, h) = PromptText.FitToImage(4000, 3000, (832, 1216));
+        Assert.Equal((0, 0), (w % 8, h % 8));
+        Assert.InRange((double)w / h, 1.32, 1.35);
+        Assert.InRange(w * h, 900_000, 1_120_000);
+    }
+
+    /// <summary>手で直したプロンプトは、上の文を変えても考え直さない。考えたままなら考え直す。</summary>
+    [Fact]
+    public void GenerateState_RedraftsOnlyWhenNotEdited()
+    {
+        var s = new GenerateState { Request = "海" };
+        Assert.True(s.NeedsDraft);
+        (s.Body, s.DraftedBody, s.DraftedFrom) = ("sea", "sea", "海");
+        Assert.False(s.NeedsDraft);
+        s.Request = "山";
+        Assert.True(s.NeedsDraft);
+        s.Body = "sea, boat";
+        Assert.False(s.NeedsDraft);
+    }
+
+    [Fact]
+    public void Explore_NextTimeIsTodayOrTomorrow()
+    {
+        var now = new DateTimeOffset(2026, 12, 16, 23, 0, 0, TimeSpan.FromHours(9));
+        Assert.Equal(now.AddMinutes(30).UtcDateTime.Minute, ExploreState.NextTime("23:30", now)!.Value.UtcDateTime.Minute);
+        Assert.True(ExploreState.NextTime("7:00", now) > now);
+        Assert.True(ExploreState.NextTime("7:00", now) < now.AddHours(24));
+        Assert.Null(ExploreState.NextTime("25:00", now));
+        Assert.Null(ExploreState.NextTime("朝", now));
+    }
+
+    [Fact]
+    public void Characters_ParseLorasReadsNameAndStrength() => Assert.Equal(
+        [new KilnLora("a/ink.safetensors", 0.8), new KilnLora("b.safetensors", 1), new KilnLora("C:x", 1)], PromptsPage.ParseLoras("a/ink.safetensors:0.8\n\nb.safetensors\nC:x"));
+
+    [Fact]
+    public void Guide_IsEmbeddedAndHasNoOldWords()
+    {
+        var parts = GuidePage.Load();
+        Assert.True(parts.Length >= 5);
+        var text = JsonSerializer.Serialize(parts, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+        foreach (var old in new[] { "焼成", "窯", "ろくろ", "夜なべ", "試し焼き" })
+            Assert.DoesNotContain(old, text);
+    }
+
+    /// <summary>進み具合：採用は並べ、同じ画像は 2 度並べない。終わったら動いていない。</summary>
+    [Fact]
+    public void RunProgress_FollowsTheEngine()
+    {
+        var run = new RunProgress();
+        run.Reset(4, 20, clip: false, explore: false);
+        Assert.True(run.IsActive);
+        RunUpdate At(string phase, int fired, RunLast? last) => new(1, phase, fired, 1, 0, 4, 20, last, null, false);
+        run.Apply(At("firing", 1, new(7, "a.png", "fired", [])));
+        run.Apply(At("firing", 1, new(7, "a.png", "fired", [])));
+        run.Apply(At("firing", 1, new(8, "b.png", "cracked", ["手の指が多い"])));
+        Assert.Equal(("1/4", 1), (run.Short, run.Shots.Count));
+        Assert.Equal(["手の指が多い"], run.Issues);
+        run.Apply(At("paused", 1, null));
+        Assert.Equal(RunPhase.Cooling, run.Phase);
+        run.Apply(At("done", 4, null));
+        Assert.False(run.IsActive);
+        Assert.Equal("", run.Short);
+    }
+
+    /// <summary>設定のまとまりの既定は、本物のエンジンの既定と同じ（ずれると、1 項目を書いたときにほかの項目が変わる）。</summary>
+    [Fact]
+    public async Task EngineDefaults_MatchTheRealEngine()
+    {
+        if (Environment.GetEnvironmentVariable("MEDIASHELF_ENGINE_EXE") is not { Length: > 0 } exe || !File.Exists(exe))
+            return; // engine/ をビルドしてあるときだけ比べる
+        using var temp = new TempDirectory();
+        await using var host = new EngineHost(exe, temp.Path, TimeSpan.Zero);
+        var real = (JsonObject)JsonNode.Parse((await host.CallAsync<JsonElement>("get_settings")).GetRawText())!;
+        static string Flat(JsonNode? n) => n switch
+        {
+            JsonObject o => "{" + string.Join(",", o.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => p.Key + ":" + Flat(p.Value))) + "}",
+            JsonArray a => "[" + string.Join(",", a.Select(Flat)) + "]",
+            JsonValue v when v.GetValueKind() == JsonValueKind.Number => Math.Round(double.Parse(v.ToJsonString(), System.Globalization.CultureInfo.InvariantCulture), 4).ToString(System.Globalization.CultureInfo.InvariantCulture),
+            null => "null",
+            _ => n.ToJsonString(),
+        };
+        foreach (var (name, value) in EngineDefaults.All.Where(p => p.Key != "thermal")) // thermal は、決めるまで空
+            Assert.Equal(name + Flat(real[name]), name + Flat(value));
+        Assert.Equal(real["negative_presets"]!.AsArray().Select(p => ((string)p!["name"]!, (string)p["tags"]!)), EngineDefaults.NegativePresets);
+        // 見本の画面・テストの表の形も、本物と同じ
+        var demo = Path.Combine(temp.Path, "demo");
+        DemoKiln.CreateDatabase(demo);
+        await host.StopAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(Columns(Path.Combine(temp.Path, "Kiln", "kiln.db")), Columns(Path.Combine(demo, "Kiln", "kiln.db")));
+    }
+
+    private static List<string> Columns(string file)
+    {
+        using var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={file};Mode=ReadOnly;Pooling=False");
+        db.Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT m.name || '.' || c.name || ' ' || c.type || c.\"notnull\" || ifnull(c.dflt_value,'') FROM sqlite_master m, pragma_table_info(m.name) c WHERE m.type='table' AND m.name NOT LIKE 'sqlite%' ORDER BY m.name, c.cid";
+        using var reader = command.ExecuteReader();
+        var list = new List<string>();
+        while (reader.Read())
+            list.Add(reader.GetString(0));
+        return list;
+    }
+}
+
+/// <summary>作るの画面の動き。架空の生成の記録（DemoKiln）で動かし、生成エンジンは起動しない。</summary>
+[Collection(ViewCollection.Name)]
+public sealed class CreatePageTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+
+    static CreatePageTests() => System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Application).TypeHandle);
+
+    public void Dispose()
+    {
+        // 画面を閉じたあとに始まった裏の読み込みが、使い回すための接続（kiln.db）を残すことがあるので、消せるまで離させる
+        for (var attempt = 0; attempt < 100 && Directory.Exists(_temp.Combine("ksan")); attempt++)
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            try { Directory.Delete(_temp.Combine("ksan"), recursive: true); }
+            catch (IOException) { Thread.Sleep(100); }
+        }
+        _temp.Dispose();
+    }
+
+    private void Run(Action<ShellViewModel, CreateHub> body, bool empty = false) => StaRunner.Run(() =>
+    {
+        SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var shell = new ShellViewModel(new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector())), new ShellFileOpener(_ => null),
+            new Dialogs(_temp.Combine("E")), new ThumbnailService(_temp.Combine("thumbs"), null!));
+        shell.Create = DemoKiln.Create(_temp.Combine("ksan"), _temp.Combine("data"), empty);
+        body(shell, shell.Create);
+        Dispatcher.CurrentDispatcher.InvokeShutdown();
+        return true;
+    });
+
+    private static void Wait(Task task)
+    {
+        var frame = new DispatcherFrame();
+        task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        Dispatcher.PushFrame(frame);
+        task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>サイドバーの「作る」に 4 つ並び、GPU の温度・ガイドは生成の中のページになる。</summary>
+    [Fact]
+    public void Sidebar_HasTheCreateSection() => Run((shell, _) =>
+    {
+        Assert.Equal(["生成", "生成結果", "プロンプト", "モデル"], shell.NavItems.Where(n => n.IsCreate && n.Section == ShellViewModel.CreateSection && n.Host is null).Select(n => n.Label).Take(4));
+        shell.OpenCreatePage(ShellViewModel.HeatLabel);
+        Assert.Equal(ShellViewModel.HeatLabel, shell.CreatePageName);
+        shell.OpenCreateSettings();
+        Assert.Equal((ShellViewModel.CreateSection, true), (shell.SettingsSection, shell.IsSettingsPage));
+    });
+
+    /// <summary>動画の本数は、画像ごとに届いたものを足す（終わりの知らせの 0 で消えない）。</summary>
+    [Fact]
+    public void Clips_AreCountedOverAllImages()
+    {
+        var run = new RunProgress();
+        ClipUpdate At(string phase, int item, int shaped, int attempts, long job = 7) => new(job, phase, item, 2, shaped, attempts, 1, 3, null);
+        run.Apply(At("clip", 0, 1, 2));
+        run.Apply(At("clip", 1, 1, 1));
+        Assert.Equal((2, 1, 2), (run.Adopted, run.Cracked, run.Target));
+        run.Apply(At("done", 2, 0, 0));
+        Assert.Equal("採用が2本そろいました", run.Title);
+        run.Apply(At("throwing", 0, 0, 0, job: 8));
+        Assert.Equal(0, run.Adopted);
+    }
+
+    /// <summary>モデルのダウンロードは右下のパネルに出し、終わったら消して知らせる。ダウンロードの画面では、上に並ぶのでパネルに出さない。</summary>
+    [Fact]
+    public void Downloads_ShowInTheCornerExceptOnTheirOwnPage() => Run((shell, hub) =>
+    {
+        DownloadUpdate At(string state) => new("1-1", "架空のモデル", state, 50, 100, "", null, 1, 11);
+        hub.Track(At("downloading"));
+        Assert.Equal(50, Assert.Single(shell.Activities).Percent);
+        shell.ShowNavPage(ShellViewModel.DownloadsLabel);
+        Assert.Empty(shell.Activities);
+        shell.OpenCreatePage(ShellViewModel.ResultsLabel);
+        Assert.Single(shell.Activities);
+        hub.Track(At("done"));
+        Assert.Empty(shell.Activities);
+        Assert.Equal("「架空のモデル」を ComfyUI に置きました", shell.StatusText);
+        hub.ClearFinishedDownloads();
+        Assert.Empty(hub.Downloads);
+    });
+
+    /// <summary>★を付けると記録に書かれ、除外にすると「すべて」から消える。</summary>
+    [Fact]
+    public void Results_StarsAndRejectingAreSaved() => Run((shell, hub) =>
+    {
+        var page = new ResultsPage(shell, hub);
+        Wait(page.LoadAsync());
+        var item = page.Items.First(i => i.Image is { Rating: 0 });
+        var count = page.Items.Count;
+        page.SetRating([item], 6);
+        Assert.Equal(6, hub.Store.Image(item.Image!.Id)!.Rating);
+        page.SetAdopted([item], false);
+        Wait(page.LoadAsync());
+        Assert.Equal(count - 1, page.Items.Count);
+        Assert.NotEqual("fired", hub.Store.Image(item.Image.Id)!.Verdict);
+        page.Close();
+    });
+
+    /// <summary>「ライブラリに入れる」で、メディア「生成作品」の年-月へ移り、★と記録の場所も付いていく。</summary>
+    [Fact]
+    public void Results_AddToLibraryMovesFilesAndRecords() => Run((shell, hub) =>
+    {
+        Directory.CreateDirectory(_temp.Combine("E"));
+        Wait(shell.ReloadAsync());
+        var image = hub.Store.Out(new OutFilter(OutTab.Adopted), 50).Select(o => o.Image!).First(i => i.Rating == 5);
+        var add = shell.AddCreatedToLibraryAsync([new CreatedFile(image.Path, image.Rating)], (_, to) => hub.Store.MoveImage(image.Path, to));
+        Wait(add);
+        Assert.True(add.Result.Added == 1, shell.StatusText + string.Join(",", add.Result.Failed));
+        var moved = hub.Store.Image(image.Id)!.Path;
+        Assert.StartsWith(_temp.Combine("E", "生成作品"), moved);
+        Assert.True(File.Exists(moved));
+        Assert.False(File.Exists(image.Path));
+        Assert.True(shell.IsInCreatedLibrary(moved));
+        Wait(shell.ReloadAsync());
+        Assert.Equal(5, shell.Works.Single().Work.Rating);
+    });
+
+    /// <summary>モデルを OFF にすると退避先へ移り、一覧にも出る。</summary>
+    [Fact]
+    public void Models_TurningOffMovesToTheArchive() => Run((shell, hub) =>
+    {
+        var page = new ModelsPage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        Assert.Equal(8, page.Rows.Count(r => !r.IsHeading));
+        var row = page.Rows.First(r => r.Name == "架空の線画");
+        Wait(page.SetActiveAsync(row, false));
+        Assert.True(File.Exists(Path.Combine(hub.Store.ArchiveRoot!, "loras", "Illustrious", "架空の線画.safetensors")));
+        Assert.False(File.Exists(Path.Combine(hub.Store.ModelsRoot!, "loras", "Illustrious", "架空の線画.safetensors")));
+        page.Close();
+    });
+
+    /// <summary>生成結果から「この設定で」を渡すと、プロンプトとモデルが入り、生成できる状態になる。</summary>
+    [Fact]
+    public void Generate_TakesAPresetAndCanStart() => Run((shell, hub) =>
+    {
+        shell.PendingPreset = new GeneratePreset { Label = "見本", Mode = "txt2img", Body = "1girl, sunset" };
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        Assert.Null(shell.PendingPreset);
+        Assert.Equal("1girl, sunset", page.Image.State.Body);
+        Assert.True(page.StartButton.IsEnabled);
+        page.Mode = "img2vid";
+        Assert.False(page.StartButton.IsEnabled); // 動かす画像を選ぶまで作れない
+        page.Close();
+    });
+
+    /// <summary>生成エンジンがないときは、準備の画面を出す。設定の「作る」は、準備への案内だけ。</summary>
+    [Fact]
+    public void WithoutEngine_ShowsSetup() => Run((shell, hub) =>
+    {
+        Assert.True(SetupPanel.IsNeeded(hub));
+        var host = new System.Windows.Controls.StackPanel();
+        host.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Create/CreateParts.xaml", UriKind.Relative) });
+        Assert.Single(new CreateSettings(host, shell, hub).Groups);
+    }, empty: true);
+
+    /// <summary>設定の「作る」は、変えた 1 項目だけを書き、同じまとまりのほかの値を残す。検索でも見つかる。</summary>
+    [Fact]
+    public void Settings_WriteOneItemAndKeepTheRest() => Run((shell, hub) =>
+    {
+        Assert.Null(hub.SetSetting("llm.unload_after", false));
+        Assert.Equal(("架空のモデル:12b", false), (hub.Setting("llm.model", ""), hub.Setting("llm.unload_after", true)));
+        Assert.Null(hub.SetSetting("launch.args", "--lowvram"));
+        Assert.Equal(5, hub.Store.Settings()["launch"]!.AsObject().Count); // 土台ごと書く
+        shell.OpenCreateSettings();
+        var view = new ShellView { DataContext = shell };
+        SnapshotRenderer.Render(view, 1400, 900);
+        shell.SettingsSearch = "ComfyUI";
+        SnapshotRenderer.Render(view, 1400, 900);
+        var section = (FrameworkElement)view.FindPart("SettingsSectionCreate")!;
+        Assert.Equal(Visibility.Visible, section.Visibility);
+    });
+
+    /// <summary>
+    /// 本物の生成エンジンと ComfyUI で、生成の画面から 1 つ作る（GPU を使うので、環境変数を決めたときだけ）。
+    /// MEDIASHELF_GENERATE_HOME＝kiln.db の写しを Kiln に置いた一時フォルダー（本物の .ksanhub は使わない）、MEDIASHELF_GENERATE_MODE＝txt2img・img2img・img2vid。
+    /// </summary>
+    [Fact]
+    public void RealEngine_GeneratesFromThePage()
+    {
+        if (Environment.GetEnvironmentVariable("MEDIASHELF_GENERATE_HOME") is not { Length: > 0 } home || Environment.GetEnvironmentVariable("MEDIASHELF_ENGINE_EXE") is not { Length: > 0 } exe)
+            return;
+        Assert.DoesNotContain(".ksanhub", home);
+        var mode = Environment.GetEnvironmentVariable("MEDIASHELF_GENERATE_MODE") is { Length: > 0 } m ? m : "txt2img";
+        Run((shell, _) =>
+        {
+            var hub = shell.Create = new CreateHub(home, _temp.Combine("data"), new FakeRecycleBin(), exe);
+            var log = new List<string>();
+            hub.Notice += log.Add;
+            hub.Run.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(RunProgress.Title) or nameof(RunProgress.Message) && $"{DateTime.Now:HH:mm:ss} {hub.Run.Title} {hub.Run.Message}" is var line && (log.Count == 0 || log[^1][9..] != line[9..]))
+                    log.Add(line);
+            };
+            string[] Made() => mode == "img2vid" ? [.. hub.Store.Clips(limit: 10_000).Select(c => c.Path)] : [.. hub.Store.Out(new OutFilter(OutTab.Adopted), 10_000).Select(o => o.Image!.Path)];
+            var before = Made();
+            var source = mode == "txt2img" ? null : hub.Store.Out(new OutFilter(OutTab.Adopted), 500).Select(o => o.Image!).FirstOrDefault(i => File.Exists(i.Path));
+            shell.PendingPreset = mode == "txt2img" ? new GeneratePreset { Label = "試し", Mode = mode, Body = "scenery, lake, mountain, morning, no humans" }
+                : new GeneratePreset { Label = "試し", Mode = mode, Body = "scenery, lake, mountain, sunset, no humans", InitImage = source!.Path };
+            var page = new GeneratePage(shell, hub);
+            page.OnShown();
+            Wait(page.Loading);
+            page.Count = 1;
+            Wait(page.StartAsync());
+            var until = DateTime.UtcNow.AddMinutes(25);
+            while (hub.Run.IsActive && DateTime.UtcNow < until)
+                Wait(Task.Delay(500));
+            File.WriteAllLines(Path.Combine(home, "generate.log"), log.Append(shell.StatusText).Append(hub.EngineDetail));
+            Assert.True(hub.Run.Phase == RunPhase.Done, string.Join("\n", log));
+            Assert.True(File.Exists(Assert.Single(Made().Except(before))));
+            page.Close();
+            hub.StopTimers();
+            Wait(Task.Run(hub.StopForExitAsync));
+            Assert.Equal(EngineState.Stopped, hub.Engine.State);
+        });
+    }
+
+    private sealed class Dialogs(string folder) : IDialogService
+    {
+        public string? PickFolder(string title) => folder;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+    }
+}

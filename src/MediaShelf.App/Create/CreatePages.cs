@@ -1,0 +1,128 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Creating;
+
+namespace MediaShelf.App.Create;
+
+internal static class CreatePages
+{
+    public static ICreatePage Make(string name, ShellViewModel shell, CreateHub hub) => name switch
+    {
+        ShellViewModel.ResultsLabel => new ResultsPage(shell, hub),
+        ShellViewModel.ModelsLabel => new ModelsPage(shell, hub),
+        ShellViewModel.PromptsLabel => new PromptsPage(shell, hub),
+        ShellViewModel.HeatLabel => new HeatPage(shell, hub),
+        ShellViewModel.GuideLabel => new GuidePage(shell),
+        _ => new GeneratePage(shell, hub),
+    };
+
+    public static readonly (string Id, string Label)[] BaseModels =
+        [("illustrious", "Illustrious 系"), ("pony", "Pony 系"), ("sdxl", "SDXL"), ("flux", "Flux 系"), ("sd15", "SD 1.5")];
+
+    public static string BaseLabel(string id) => BaseModels.FirstOrDefault(b => b.Id == id).Label ?? id;
+
+    /// <summary>サイトに書かれたベースモデルの名前から、作るのベースモデルを選ぶ（Kiln の guessBase と同じ）。</summary>
+    public static string GuessBase(string name)
+    {
+        var n = name.ToLowerInvariant();
+        return n.Contains("illustrious") || n.Contains("noob") ? "illustrious" : n.Contains("pony") ? "pony" : n.Contains("flux") ? "flux"
+            : n.Contains("1.5") || n.Contains("sd 1") ? "sd15" : "sdxl";
+    }
+
+    /// <summary>モデルの名前（フォルダーと拡張子を除く）。</summary>
+    public static string Short(string? name) => name is null ? "" : System.IO.Path.GetFileNameWithoutExtension(name.Replace('\\', '/'));
+
+    public static ContextMenu Menu(FrameworkElement target, bool atMouse = false) => new()
+    {
+        PlacementTarget = target, Placement = atMouse ? PlacementMode.MousePoint : PlacementMode.Bottom, Style = (Style)target.FindResource("DarkContextMenu"),
+    };
+
+    public static MenuItem Add(ItemsControl menu, string text, Action act, bool isChecked = false)
+    {
+        var item = new MenuItem { Header = text, IsChecked = isChecked };
+        item.Click += (_, _) => act();
+        menu.Items.Add(item);
+        return item;
+    }
+
+    /// <summary>LoRA を選ぶメニュー（ジャンルごと。ON のものだけ）。</summary>
+    public static void FillLoras(ItemsControl menu, IEnumerable<LocalModel> loras, Action<LocalModel> pick)
+    {
+        foreach (var group in loras.Where(m => m is { Kind: "LORA", Archived: false }).GroupBy(m => m.Genre ?? "そのほか"))
+        {
+            var sub = new MenuItem { Header = group.Key };
+            foreach (var m in group.OrderBy(m => m.Title, StringComparer.CurrentCultureIgnoreCase))
+                Add(sub, m.Title, () => pick(m));
+            menu.Items.Add(sub);
+        }
+    }
+
+    /// <summary>画像のファイルを選ぶ（エクスプローラーの窓）。</summary>
+    public static string[] PickImages(bool many)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "画像（PNG・JPEG・WebP）|*.png;*.jpg;*.jpeg;*.webp", Multiselect = many, Title = many ? "画像を選ぶ（いくつでも）" : "画像を選ぶ" };
+        return dialog.ShowDialog() == true ? dialog.FileNames : [];
+    }
+
+    /// <summary>ファイルの絵（読めなければ null）。画面のスレッドの外で呼べる。</summary>
+    public static BitmapSource? Picture(ShellViewModel shell, string path)
+    {
+        try { return shell.FilePicture(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) { return null; }
+    }
+
+    /// <summary>画像の大きさ（読めなければ null）。</summary>
+    public static (int Width, int Height)? SizeOf(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            var frame = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0];
+            return (frame.PixelWidth, frame.PixelHeight);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException or FileFormatException) { return null; }
+    }
+
+    /// <summary>絵をぼかすか（年齢の分からない絵なので、R-18 をぼかす設定ならぼかす。ダウンロードの画面と同じ）。</summary>
+    public static System.Windows.Media.Effects.BlurEffect? Blur(ShellViewModel shell)
+    {
+        if (!shell.BlurEnabled || shell.BlurFrom > MediaShelf.Core.Model.AgeRating.R18)
+            return null;
+        var blur = new System.Windows.Media.Effects.BlurEffect { Radius = shell.BlurRadius, KernelType = System.Windows.Media.Effects.KernelType.Gaussian };
+        blur.Freeze();
+        return blur;
+    }
+
+    public static void OpenUrl(string url)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http")
+            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
+    }
+
+    public static void Reveal(string path)
+    {
+        if (System.IO.File.Exists(path))
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))?.Dispose();
+    }
+
+    public static bool OpenFolder(string folder)
+    {
+        if (!System.IO.Directory.Exists(folder))
+            return false;
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\""))?.Dispose();
+        return true;
+    }
+
+    public static bool Copy(string text)
+    {
+        try { Clipboard.SetDataObject(text, true); return true; }
+        catch (System.Runtime.InteropServices.ExternalException) { return false; }
+    }
+
+    public static string When(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds).LocalDateTime.ToString("yyyy/M/d H:mm");
+}

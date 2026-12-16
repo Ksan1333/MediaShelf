@@ -128,6 +128,10 @@ public static class AppComposition
         return (result.Imported && (first || !result.CountsMatch)) || failed ? result.Message : null;
     }
 
+    /// <summary>「作る」のデータと生成エンジン（起動はしない）。生成のデータは .ksanhub\Kiln（前の Kiln と同じ場所）を、そのまま読み書きする。</summary>
+    public static Create.CreateHub CreateCreateHub(string dataDirectory) =>
+        new(MediaShelf.Collecting.KsanHome.Of(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), dataDirectory, new WindowsRecycleBin());
+
     public static ThumbnailService CreateThumbnails(string dataDirectory) =>
         new(Path.Combine(dataDirectory, "thumbs"), new WindowsShellThumbnailProvider());
 

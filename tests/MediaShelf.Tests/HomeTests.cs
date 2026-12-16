@@ -246,7 +246,9 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(["サイト", "ダウンロード"], shown.Where(n => n.Section == "集める").Select(n => n.Label));
         Assert.All(shown.Where(n => n.Section == "集める"), n => Assert.True(n.IsCollect));
         Assert.Equal(["設定"], shell.FooterNavs.Select(n => n.Label)); // 2026-11-11 ガイドは削除
-        Assert.Equal(["", "ライブラリ", "集める", "ツール"], shown.Select(n => n.Section).Distinct());
+        // 2026-12-16: Kiln を統合した「作る」の欄。GPU の温度・生成のコツは、生成の画面から開く
+        Assert.Equal(["生成", "生成結果", "プロンプト", "モデル"], shown.Where(n => n.Section == "作る").Select(n => n.Label));
+        Assert.Equal(["", "ライブラリ", "集める", "作る", "ツール"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 前の「整理」の画面はなくしたまま
         Assert.DoesNotContain(items, n => n.Label == "一括命名");
         return Task.CompletedTask;

@@ -14,6 +14,7 @@
     <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
     <ProjectReference Include="..\MediaShelf.Collecting\MediaShelf.Collecting.csproj" />
     <InternalsVisibleTo Include="MediaShelf.Creating.Tests" />
+    <EmbeddedResource Include="engine-package.json" LogicalName="MediaShelf.Creating.engine-package.json" WithCulture="false" />
   </ItemGroup>
 
 </Project>

@@ -201,6 +201,13 @@ public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAs
         return list.Length > 0;
     }
 
+    /// <summary>入れ直したので、前のものの「版が合わない」を忘れる。</summary>
+    public void Renewed()
+    {
+        if (state is EngineState.Incompatible) state = EngineState.Stopped;
+        StateChanged?.Invoke();
+    }
+
     void Set(EngineState s)
     {
         if (state == s) return;

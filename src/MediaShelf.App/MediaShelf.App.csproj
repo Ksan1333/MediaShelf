@@ -24,6 +24,9 @@
     <InternalsVisibleTo Include="MediaShelf.Tests" />
     <!-- AI のタグの日本語訳の表（v0.51.0） -->
     <EmbeddedResource Include="AiTagging\ai-tags.ja.txt" LogicalName="MediaShelf.AiTags.ja.txt" WithCulture="false" />
+    <EmbeddedResource Include="Create\guide.json" LogicalName="MediaShelf.guide.json" WithCulture="false" />
+    <EmbeddedResource Include="Create\create-overlay.js" LogicalName="MediaShelf.create-overlay.js" WithCulture="false" />
+    <EmbeddedResource Include="Diagnostics\kiln-schema.sql" LogicalName="MediaShelf.kiln-schema.sql" WithCulture="false" />
     <EmbeddedResource Include="Collect\Web\overlay.js" LogicalName="MediaShelf.App.Collect.Web.overlay.js" WithCulture="false" />
   </ItemGroup>
 
@@ -62,6 +65,7 @@
   <ItemGroup>
     <ProjectReference Include="..\MediaShelf.Collecting\MediaShelf.Collecting.csproj" />
     <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
+    <ProjectReference Include="..\MediaShelf.Creating\MediaShelf.Creating.csproj" />
     <ProjectReference Include="..\MediaShelf.Data\MediaShelf.Data.csproj" />
     <ProjectReference Include="..\MediaShelf.Scanning\MediaShelf.Scanning.csproj" />
     <ProjectReference Include="..\MediaShelf.Playback\MediaShelf.Playback.csproj" />

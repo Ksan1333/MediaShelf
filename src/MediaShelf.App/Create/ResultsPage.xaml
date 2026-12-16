@@ -1,0 +1,114 @@
+<UserControl x:Class="MediaShelf.App.Create.ResultsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:create="clr-namespace:MediaShelf.App.Create">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="CreateParts.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <DataTemplate x:Key="Tile" DataType="{x:Type create:ResultItem}">
+                <Grid x:Name="Root" Width="{Binding TileWidth}" Margin="0,0,12,10" Background="Transparent" Cursor="Hand" ToolTip="{Binding Title}"
+                      MouseLeftButtonDown="OnTileDown" MouseRightButtonUp="OnTileMenu" DataContextChanged="OnTileShown" Loaded="OnTileLoaded">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="22" />
+                    </Grid.RowDefinitions>
+                    <Border Height="{Binding TileHeight}" CornerRadius="8" Background="{StaticResource SurfaceBrush}" ClipToBounds="True">
+                        <Border x:Name="Pic" CornerRadius="8" RenderOptions.BitmapScalingMode="HighQuality" Effect="{DynamicResource PicBlur}">
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding Picture}" Stretch="UniformToFill" />
+                            </Border.Background>
+                        </Border>
+                    </Border>
+                    <TextBlock x:Name="Play" Style="{StaticResource Glyph}" Text="&#xF5B0;" FontSize="26" Foreground="White" HorizontalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed" />
+                    <Border x:Name="BadgeBox" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="7" Padding="7,2" CornerRadius="6" Background="{StaticResource BadgeBrush}">
+                        <TextBlock FontSize="12" Foreground="White" Text="{Binding Badge}" />
+                    </Border>
+                    <Border x:Name="StarBox" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="7" Padding="7,2" CornerRadius="6" Background="{StaticResource BadgeBrush}">
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="#FFFFD60A" Text="{Binding Stars}" />
+                    </Border>
+                    <Border x:Name="Ring" Height="{Binding TileHeight}" CornerRadius="8" BorderThickness="3" BorderBrush="{StaticResource AccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
+                    <TextBlock Grid.Row="1" Margin="2,3,2,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                </Grid>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                        <Setter TargetName="Ring" Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsVideo}" Value="True">
+                        <Setter TargetName="Play" Property="Visibility" Value="Visible" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Badge}" Value="">
+                        <Setter TargetName="BadgeBox" Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Stars}" Value="">
+                        <Setter TargetName="StarBox" Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                    <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Pic" Property="Effect" Value="{DynamicResource PicBlurOver}" />
+                    </Trigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid>
+        <!-- 検索欄とアイコンは、出すときに窓の最上段・パンくずの右へ移す（ShellView.Create.cs） -->
+        <TextBox x:Name="SearchPart" TextChanged="OnSearch" ToolTip="プロンプト・モデル・LoRAの名前で探す（空白で区切ると、すべてを含むもの）" />
+        <StackPanel x:Name="ToolsPart" Orientation="Horizontal">
+            <Button x:Name="FilterTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE71C;" ToolTip="絞り込み（★・タグ・日付）" Click="OnFilter" />
+            <Button x:Name="SizeTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE8B9;" ToolTip="絵の大きさ" Click="OnSize" />
+            <Button x:Name="MoreTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE712;" ToolTip="片付け・フォルダー" Click="OnMore" />
+            <Button x:Name="PaneTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE90D;" ToolTip="右の欄" Click="OnPane" />
+        </StackPanel>
+        <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="18,4,18,8">
+                <StackPanel x:Name="FilterChips" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" />
+                <StackPanel x:Name="Tabs" Orientation="Horizontal" />
+            </DockPanel>
+            <Grid x:Name="PaneHost" DockPanel.Dock="Right" Width="340" Margin="0,0,12,0" />
+            <Grid>
+                <ItemsControl x:Name="Wall" Margin="18,0,6,0" Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent" AutomationProperties.Name="生成結果"
+                              SizeChanged="OnWallSize" KeyDown="OnWallKey" MouseLeftButtonDown="OnWallDown"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="1,1">
+                    <ItemsControl.Template>
+                        <ControlTemplate TargetType="ItemsControl">
+                            <ScrollViewer x:Name="Scroll" Background="{TemplateBinding Background}" CanContentScroll="True" Focusable="False" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsPresenter />
+                            </ScrollViewer>
+                        </ControlTemplate>
+                    </ItemsControl.Template>
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <VirtualizingStackPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type create:ResultLine}">
+                            <Grid>
+                                <StackPanel x:Name="Head" Orientation="Horizontal" Margin="0,8,0,10" Visibility="Collapsed">
+                                    <TextBlock Text="{Binding Heading}" FontSize="15" FontWeight="SemiBold" />
+                                    <TextBlock Text="{Binding Count}" Margin="10,0,0,1" FontSize="13" VerticalAlignment="Bottom" Foreground="{StaticResource SubtleTextBrush}" />
+                                </StackPanel>
+                                <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource Tile}" Focusable="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                </ItemsControl>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding IsHeading}" Value="True">
+                                    <Setter TargetName="Head" Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE91B;" FontSize="40" HorizontalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                    <TextBlock x:Name="EmptyTitle" Margin="0,14,0,6" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" />
+                    <TextBlock x:Name="EmptyText" Style="{StaticResource Sub}" TextAlignment="Center" />
+                </StackPanel>
+            </Grid>
+        </DockPanel>
+    </Grid>
+</UserControl>

@@ -1,0 +1,422 @@
+using System.Globalization;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
+using MediaShelf.Creating;
+
+namespace MediaShelf.App.Create;
+
+/// <summary>
+/// 設定の「作る」の節（2026-12-16。Kiln の設定を移したもの）。値は生成の記録（kiln.db）の設定にあり、生成エンジンも同じものを読む。
+/// 変えたらすぐに書く。生成エンジンに頼むもの（動作の確認・モデルの一覧・バックアップなど）は、押したときだけ起動する。
+/// </summary>
+internal sealed class CreateSettings
+{
+    private sealed record BackupManifest(string? CreatedAt);
+
+    private sealed record BackupEntry(string Dir, JsonElement Manifest);
+
+    private readonly ShellViewModel _shell;
+    private readonly CreateHub _hub;
+    private readonly FrameworkElement _owner;
+    private readonly FormParts _parts;
+
+    public CreateSettings(FrameworkElement owner, ShellViewModel shell, CreateHub hub)
+    {
+        (_owner, _shell, _hub) = (owner, shell, hub);
+        _parts = new FormParts(owner, () => { });
+        if (!hub.IsReady)
+        {
+            var group = Group("作る", "生成エンジンを追加すると、ここで設定できます");
+            Row(group, "準備", "「生成」の画面に、手順があります", _parts.Button("準備の画面を開く", () => shell.OpenCreatePage(ShellViewModel.GenerateLabel)));
+            return;
+        }
+        Check();
+        Engine();
+        Comfy();
+        Llm();
+        Quality();
+        Finish();
+        Video();
+        Data();
+        Heat();
+        Sites();
+    }
+
+    public List<SettingsGroup> Groups { get; } = [];
+
+    // ---- 部品 ----
+
+    private SettingsRows Group(string title, string note = "", string words = "", string help = "")
+    {
+        var rows = new SettingsRows();
+        Groups.Add(new SettingsGroup { Header = title, Note = note, Words = words, Help = help, Content = rows });
+        return rows;
+    }
+
+    private static SettingsRow Row(Panel to, string name, string note, FrameworkElement control, string help = "", bool field = false)
+    {
+        if (control is Button b)
+            b.Margin = default;
+        AutomationProperties.SetName(control, name);
+        var row = new SettingsRow { Header = name, Note = note, Help = help, Content = control, IsField = field };
+        to.Children.Add(row);
+        return row;
+    }
+
+    private static StackPanel Buttons(params Button[] buttons)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var b in buttons)
+        {
+            b.Margin = new Thickness(row.Children.Count == 0 ? 0 : 8, 0, 0, 0);
+            row.Children.Add(b);
+        }
+        return row;
+    }
+
+    private void Save(string key, JsonNode? value)
+    {
+        if (_hub.SetSetting(key, value) is { } error)
+            _shell.StatusText = "設定を保存できませんでした: " + error;
+    }
+
+    private void Switch(Panel to, string name, string key, bool fallback, string note = "", string help = "")
+    {
+        var box = new SettingsSwitch { Content = name, Note = note, Help = help, IsChecked = _hub.Setting(key, fallback) };
+        box.Click += (_, _) => Save(key, box.IsChecked == true);
+        to.Children.Add(box);
+    }
+
+    private void Number(Panel to, string name, string key, double fallback, double min, double max, string note = "", string help = "", bool whole = true)
+    {
+        var host = new StackPanel();
+        double? value = _hub.Setting(key, fallback);
+        _parts.Number(host, name, min, max, () => value, v =>
+        {
+            var next = whole ? Math.Round(v!.Value) : v!.Value;
+            if (next != value)
+                Save(key, whole ? JsonValue.Create((long)next) : JsonValue.Create(next));
+            value = next;
+        }, width: 90);
+        Row(to, name, note, host, help);
+    }
+
+    private void Choice(Panel to, string name, string key, string fallback, (string, string)[] options, string note = "", string help = "")
+    {
+        var host = new StackPanel { MinWidth = 220 };
+        var value = _hub.Setting(key, fallback);
+        _parts.Pick(host, name, () => options, () => value, v => Save(key, value = v));
+        Row(to, name, note, host, help);
+    }
+
+    /// <summary>文字の欄。欄を離れたときに書く。</summary>
+    private TextBox Field(Panel to, string name, string key, string hint, string help = "", string note = "", string fallback = "")
+    {
+        var box = new TextBox { Style = _parts.Style("Field"), Tag = hint, Text = _hub.Setting(key, fallback) };
+        box.LostKeyboardFocus += (_, _) =>
+        {
+            if (box.Text.Trim() != _hub.Setting(key, fallback))
+                Save(key, box.Text.Trim());
+        };
+        Row(to, name, note, box, help, field: true);
+        return box;
+    }
+
+    private void Folder(Panel to, string name, string key, string hint, string help, Func<string, string?>? check = null)
+    {
+        var line = new DockPanel();
+        var box = new TextBox { Style = _parts.Style("Field"), Tag = hint, Text = _hub.Setting(key, ""), IsReadOnly = true };
+        var clear = _parts.Button("空にする", () => Set(""));
+        var pick = _parts.Button("選ぶ", () =>
+        {
+            if (_shell.PickCreateFolder(name + "を選ぶ") is { } dir)
+                Set(dir);
+        });
+        foreach (var b in new[] { clear, pick })
+        {
+            b.Margin = new Thickness(8, 0, 0, 0);
+            DockPanel.SetDock(b, Dock.Right);
+            line.Children.Add(b);
+        }
+        line.Children.Add(box);
+        Row(to, name, "", line, help, field: true);
+
+        void Set(string dir)
+        {
+            if (dir.Length > 0 && check?.Invoke(dir) is { } why)
+            {
+                _shell.StatusText = why;
+                return;
+            }
+            Save(key, dir);
+            box.Text = dir;
+        }
+    }
+
+    private bool _busy;
+
+    /// <summary>生成エンジンに頼む（その間、押したボタンを止める）。</summary>
+    private Button Ask(string text, string doing, Func<Task> work)
+    {
+        Button button = null!;
+        button = _parts.Button(text, async () =>
+        {
+            if (_busy)
+                return;
+            (_busy, button.IsEnabled, button.Content) = (true, false, doing);
+            var error = await _hub.TryAsync(work);
+            (_busy, button.IsEnabled, button.Content) = (false, true, text);
+            if (error is not null)
+                _shell.StatusText = error;
+        });
+        return button;
+    }
+
+    // ---- まとまり ----
+
+    private void Check()
+    {
+        var rows = Group("動作の確認", "生成エンジン・ComfyUI・ローカルLLM・GPUが使えるかを確かめます", "診断 うまく動かない");
+        var result = _parts.Text(new StackPanel(), "Sub");
+        ((StackPanel)result.Parent).Children.Clear();
+        result.Margin = new Thickness(16, 4, 16, 12);
+        var last = "";
+        Row(rows, "状態", "", Buttons(Ask("確かめる", "確かめています…", async () =>
+        {
+            var checks = await _hub.CallAsync<DoctorCheck[]>("run_doctor");
+            last = string.Join("\n", checks.Select(c => $"{c.Level switch { "ok" => "○", "warn" => "△", "info" => "・", _ => "×" }} {c.Label}：{c.Detail}" + (c.Fix.Length > 0 ? $"\n　→ {c.Fix}" : "")));
+            result.Text = last;
+            if (result.Parent is null)
+                rows.Children.Add(result);
+        }), _parts.Button("結果をコピー", () => _shell.StatusText = last.Length == 0 ? "先に「確かめる」を押してください" : CreatePages.Copy(last) ? "結果をコピーしました" : "コピーできませんでした")));
+    }
+
+    private void Engine()
+    {
+        var rows = Group("生成エンジン", "生成するときだけ起動します", "kiln-engine 停止 起動");
+        var host = new StackPanel { MinWidth = 220 };
+        var minutes = _hub.IdleMinutes.ToString(CultureInfo.InvariantCulture);
+        _parts.Pick(host, "止めるまでの時間", () => [("5", "5分"), ("10", "10分"), ("30", "30分"), ("60", "1時間"), ("0", "止めない（MediaShelfを閉じるまで）")], () => minutes, v => _hub.IdleMinutes = int.Parse(minutes = v, CultureInfo.InvariantCulture));
+        Row(rows, "生成が終わってから止めるまで", "動いている間は、次の生成をすぐに始められます", host);
+        Row(rows, "今すぐ止める", "ComfyUIもいっしょに止まり、GPUのメモリが空きます", _parts.Button("止める", async () =>
+        {
+            if (_hub.Run.IsActive && !_shell.ConfirmCreate("生成中です。生成エンジンを止めますか？", "今の生成は途中で終わります。", [], "止める"))
+                return;
+            await _hub.Engine.StopAsync(TimeSpan.FromSeconds(15));
+            _shell.StatusText = "生成エンジンを止めました";
+        }));
+        if (_hub.Installer.Package is { Release.Length: > 0 } package)
+            Row(rows, "入れ直す", $"この版のMediaShelfに合うもの（{package.Version}）を入れ直します", Ask("入れ直す", "入れています…", async () =>
+            {
+                await _hub.InstallEngineAsync(null, new Progress<InstallStep>(s => _shell.StatusText = s.Text + (s.Percent is { } p ? $"（{p:0}%）" : "")), CancellationToken.None);
+                _shell.StatusText = "生成エンジンを入れ直しました";
+            }));
+    }
+
+    private void Comfy()
+    {
+        var rows = Group("ComfyUI", "画像と動画を実際に作るプログラムです", "接続 起動 ポート");
+        Folder(rows, "ComfyUIの場所", "comfy_dir", "未設定", "models フォルダーを含むフォルダーです。モデルの一覧・ダウンロードの置き先もここになります。");
+        Switch(rows, "必要なときに自動で起動する", "launch.auto_start", true);
+        Field(rows, "起動するもの", "launch.command", "空なら、場所から自動で決めます", "run_nvidia_gpu.bat や python.exe など。");
+        Field(rows, "起動するときの引数", "launch.args", "--lowvram", "空白で区切ります。");
+        Field(rows, "つなぐ先", "comfy_url", "http://127.0.0.1:8188", "ほかのポートで動かしているときに変えます。", fallback: "http://127.0.0.1:8188");
+    }
+
+    private void Llm()
+    {
+        var rows = Group("ローカルLLM", "日本語からプロンプトを考える・言葉で直す・画像を見て動きを考えるのに使います（なくても生成はできます）", "Ollama LM Studio AI");
+        Choice(rows, "使うもの", "llm.provider", "ollama", [("ollama", "Ollama"), ("open_ai_compatible", "LM Studio など（OpenAI互換）")]);
+        Field(rows, "つなぐ先", "llm.base_url", "http://127.0.0.1:11434", fallback: "http://127.0.0.1:11434");
+        var words = Field(rows, "プロンプトを考えるモデル", "llm.model", "未設定");
+        var eyes = Field(rows, "画像を見るモデル", "vision_model", "未設定（画像を見る機能を使いません）");
+        Button list = null!;
+        list = Ask("一覧から選ぶ", "調べています…", async () =>
+        {
+            var names = await _hub.CallAsync<string[]>("llm_models", new { config = _hub.Setting<JsonObject?>("llm", null) ?? EngineDefaults.Of("llm") });
+            var menu = CreatePages.Menu(list);
+            foreach (var (title, box, key) in new[] { ("プロンプトを考えるモデル", words, "llm.model"), ("画像を見るモデル", eyes, "vision_model") })
+            {
+                var sub = new MenuItem { Header = title };
+                foreach (var name in names)
+                    CreatePages.Add(sub, name, () =>
+                    {
+                        Save(key, name);
+                        box.Text = name;
+                    }, box.Text == name);
+                menu.Items.Add(sub);
+            }
+            if (names.Length == 0)
+                _shell.StatusText = "モデルがまだ入っていません";
+            else
+                menu.IsOpen = true;
+        });
+        Row(rows, "入っているモデル", "", list);
+        Switch(rows, "使い終わったらGPUのメモリから降ろす", "llm.unload_after", true, "切ると速くなりますが、画像の生成に使えるメモリが減ります");
+    }
+
+    private void Quality()
+    {
+        var rows = Group("生成と品質チェック", "", "枚数 破綻 タグ ネガティブ");
+        Number(rows, "いつもの枚数", "default_target", 4, 1, 200, "「生成」の画面で、初めに入れておく枚数です");
+        Number(rows, "試す回数の上限", "attempts_factor", 5, 1, 50, "枚数の何倍まで試すか");
+        Number(rows, "始めるのに必要なVRAMの空き（GB）", "min_vram_gb", 6, 0, 48, "足りない間は待ちます。0なら確かめません", whole: false);
+        Switch(rows, "写っているものをタグで確かめる", "tagger.enabled", true, "ComfyUIにWD14 Taggerが入っているときだけ働きます");
+        Number(rows, "プロンプトとの一致の下限", "gate.min_match_rate", 0.6, 0, 1, "これより低い画像は「指示不足」で除きます", whole: false);
+        Switch(rows, "破綻を見分けるモデルを使う", "use_crack_model", true);
+        var tags = new TextBox { Style = _parts.Style("Field"), Tag = "extra fingers, bad hands", Text = string.Join(", ", _hub.Setting<string[]>("defect_tags", [])) };
+        tags.LostKeyboardFocus += (_, _) =>
+        {
+            var next = PromptText.Tags(tags.Text);
+            if (!next.SequenceEqual(_hub.Setting<string[]>("defect_tags", [])))
+                Save("defect_tags", new JsonArray([.. next.Select(t => (JsonNode?)t)]));
+        };
+        Row(rows, "見つけたら除くタグ", "", tags, "画像からこのタグが見つかったら「破綻」で除きます。", field: true);
+    }
+
+    private void Finish()
+    {
+        var rows = Group("仕上げと書き出し", "", "アップスケール 形式 JPEG WebP ワークフロー");
+        Number(rows, "アップスケールの倍率", "upscale_factor", 2, 1, 8, whole: false);
+        Field(rows, "アップスケールのモデル", "upscale_model", "空なら、入っているものの先頭");
+        Choice(rows, "書き出しの形式", "export.format", "png", [("png", "PNG"), ("jpeg", "JPEG"), ("webp", "WebP")]);
+        Number(rows, "JPEGの画質", "export.jpeg_quality", 92, 1, 100);
+        Number(rows, "書き出す長い辺（px）", "export.long_edge", 0, 0, 16384, "0ならそのままの大きさ");
+        Switch(rows, "生成の設定を画像に残す", "export.keep_metadata", false, "切ると、書き出した画像からプロンプトなどを除きます");
+        Switch(rows, "アップスケールしたものを書き出す", "export.prefer_upscaled", true);
+        Folder(rows, "書き出し先", "export_dir", "空なら、生成のデータの exports", "「書き出す」で置く場所です。");
+        Row(rows, "ワークフローを取り込む", "ComfyUIの「API形式で保存」のJSON", Ask("選ぶ", "取り込んでいます…", async () =>
+        {
+            var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "ワークフロー（API形式のJSON）|*.json", Title = "ワークフローを選ぶ" };
+            if (dialog.ShowDialog() != true)
+                return;
+            await _hub.CallAsync("import_workflow", new { name = Path.GetFileNameWithoutExtension(dialog.FileName), json = await File.ReadAllTextAsync(dialog.FileName) });
+            _shell.StatusText = "ワークフローを取り込みました。「生成」の「詳しい設定」で選べます";
+        }));
+    }
+
+    private void Video()
+    {
+        var rows = Group("動画（img2vid・txt2vid）", "", "Wan 動き");
+        Choice(rows, "いつもの画質", "rokuro.tier", "standard", [("trial", "試し"), ("standard", "標準"), ("high", "高画質")]);
+        Number(rows, "いつもの本数", "rokuro.count", 1, 1, 8);
+        Number(rows, "始めるのに必要なVRAMの空き（GB）", "rokuro.min_vram_gb", 9, 0, 48, whole: false);
+        Switch(rows, "動きが空なら、画像を見て考える", "rokuro.auto_suggest", true);
+    }
+
+    private void Data()
+    {
+        var rows = Group("保存先とデータ", "", "フォルダー バックアップ 復元 片付け 退避先");
+        Row(rows, "生成した画像の置き場", _hub.Store.WorkDir, Buttons(_parts.Button("開く", () => CreatePages.OpenFolder(_hub.Store.WorkDir)), Ask("変える", "移しています…", async () =>
+        {
+            if (_shell.PickCreateFolder("生成した画像の新しい置き場を選ぶ") is not { } dir
+                || !_shell.ConfirmCreate("生成した画像の置き場を変えますか？", "今ある画像と動画も、新しい場所へ移します。量が多いと時間がかかります。", [$"今：{_hub.Store.WorkDir}", $"新しい場所：{dir}"], "移す"))
+                return;
+            await _hub.CallAsync("set_work_dir", new { path = dir, moveImages = true });
+            _shell.StatusText = "生成した画像の置き場を変えました";
+            _hub.RaiseResults();
+        })));
+        Folder(rows, "モデルの退避先", "model_archive_dir", "未設定", "「モデル」でOFFにしたモデルを移しておく場所です（HDDなど）。", _hub.Models.CheckArchive);
+        Switch(rows, "モデルをベースモデルごとのフォルダーに分ける", "models_by_base", true, "ダウンロードしたとき、loras\\Illustrious のように置きます");
+        var host = new StackPanel();
+        double? days = _hub.Ui<double?>("rejectedDays") ?? 7;
+        _parts.Number(host, "除外した画像を残す日数", 1, 365, () => days, v => _hub.SaveUi("rejectedDays", days = Math.Round(v!.Value)), width: 90);
+        Row(rows, "除外した画像を残す日数", "「生成結果」の「片付ける」で、これより古いものをごみ箱へ移します", host);
+
+        static string Stamp() => DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        Row(rows, "バックアップ", "自動では取りません", Buttons(
+            Ask("記録と設定だけ", "作っています…", () => BackupAsync(false, Stamp())), Ask("画像・動画も", "作っています…", () => BackupAsync(true, Stamp()))));
+        Button restore = null!;
+        restore = Ask("選んで戻す", "調べています…", async () =>
+        {
+            var entries = await _hub.CallAsync<BackupEntry[]>("backup_list");
+            var menu = CreatePages.Menu(restore);
+            foreach (var e in entries.Take(20))
+                CreatePages.Add(menu, Path.GetFileName(Path.TrimEndingDirectorySeparator(e.Dir)), () => _ = RestoreAsync(e.Dir, Stamp()));
+            if (entries.Length == 0)
+                _shell.StatusText = "バックアップがまだありません";
+            else
+                menu.IsOpen = true;
+        });
+        Row(rows, "バックアップから戻す", "今の記録は、戻す前に控えを取ります", restore);
+        Folder(rows, "バックアップの置き場", "backup_dir", "空なら、KsanHubのバックアップの保存先", "");
+    }
+
+    private async Task BackupAsync(bool everything, string stamp)
+    {
+        var made = await _hub.CallAsync<BackupEntry>("backup_create", new { includeImages = everything, includeVideos = everything, stamp });
+        _shell.StatusText = "バックアップを作りました: " + made.Dir;
+    }
+
+    private async Task RestoreAsync(string dir, string stamp)
+    {
+        if (!_shell.ConfirmCreate("バックアップから戻しますか？", "生成の記録と設定を、このバックアップの時点に戻します。", [dir], "戻す"))
+            return;
+        _shell.StatusText = await _hub.TryAsync(() => _hub.CallAsync("backup_restore", new { dir, stamp })) is { } error ? "戻せませんでした: " + error : "バックアップから戻しました。設定の画面を開き直すと、戻した値が出ます";
+        await _hub.PrepareDatabaseAsync();
+    }
+
+    private void Heat()
+    {
+        var rows = Group("GPUの温度", "熱くなりすぎる前に、生成を一時停止します", "しきい値 冷却 停止 熱");
+        var fields = new List<SettingsRow>();
+        var own = new SettingsSwitch { Content = "止める温度を自分で決める", Note = "切ると、GPUの仕様から自動で決めます", IsChecked = _hub.Setting<JsonObject?>("thermal", null) is not null };
+        rows.Children.Add(own);
+        own.Click += (_, _) =>
+        {
+            Save("thermal", own.IsChecked == true ? EngineDefaults.Of("thermal") : null);
+            Show();
+        };
+        foreach (var (name, key, fallback, note) in new[]
+        {
+            ("注意の色にする温度（°C）", "thermal.warn_c", 83, ""), ("一時停止する温度（°C）", "thermal.pause_c", 87, ""),
+            ("再開する温度（°C）", "thermal.resume_c", 75, "一時停止のあと、ここまで冷めたら続けます"), ("緊急停止する温度（°C）", "thermal.emergency_c", 92, "すぐに生成を止めます"),
+        })
+        {
+            Number(rows, name, key, fallback, 40, 110, note);
+            fields.Add((SettingsRow)rows.Children[^1]);
+        }
+        Number(rows, "温度を読めないときに続ける分", "blind_work_minutes", 30, 1, 600);
+        Number(rows, "温度を読めないときに休む分", "blind_rest_minutes", 5, 0, 120, "0なら休みません");
+        Show();
+
+        void Show()
+        {
+            foreach (var f in fields)
+                f.IsEnabled = own.IsChecked == true;
+        }
+    }
+
+    private void Sites()
+    {
+        var rows = Group("モデルを配るサイト", "ログインが必要なモデルをダウンロードするときに使います", "Civitai Hugging Face トークン APIキー");
+        Token(rows, "Civitai", "civitai");
+        Token(rows, "Hugging Face", "hf");
+        Switch(rows, "参考画像を保存したら、Civitaiでも「いいね」を付ける", "civitai_sync.like_images", false);
+    }
+
+    private void Token(Panel to, string name, string command) => Row(to, name + "のトークン", "Windowsの資格情報マネージャーに保存します", Buttons(
+        Ask("登録する", "登録しています…", async () =>
+        {
+            if (_shell.PromptCreate(name + "のトークン", "サイトのアカウントの設定で作ったトークンを貼り付けてください。", "", "登録する", t => t.Trim().Length == 0 ? "トークンを入れてください" : null) is not { } token)
+                return;
+            await _hub.CallAsync(command + "_set_token", new { token = token.Trim() });
+            _shell.StatusText = name + "のトークンを登録しました";
+        }),
+        Ask("消す", "消しています…", async () =>
+        {
+            if (!await _hub.CallAsync<bool>(command + "_has_token"))
+            {
+                _shell.StatusText = name + "のトークンは登録されていません";
+                return;
+            }
+            await _hub.CallAsync(command + "_clear_token");
+            _shell.StatusText = name + "のトークンを消しました";
+        })));
+}

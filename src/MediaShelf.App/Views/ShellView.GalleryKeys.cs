@@ -24,6 +24,7 @@ public partial class ShellView
         : shell.IsAuthorCardsPage ? AuthorSearchBox
         : shell.IsArtistsPage ? (ArtistsHost.Content as Collect.ArtistsPage)?.SearchBox
         : shell.IsComikePage ? (ComikeHost.Content as Collect.ComikePage)?.SearchBox
+        : shell.IsCreatePage ? CreateSearchBox
         : shell.ShowArrivalParts ? _collect?.ArrivalSearch
         : null;
 

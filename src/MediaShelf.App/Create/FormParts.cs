@@ -1,0 +1,239 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+
+namespace MediaShelf.App.Create;
+
+/// <summary>作るの画面の入力欄を組み立てる部品（形は CreateParts.xaml）。欄を変えると changed を呼ぶ。</summary>
+internal sealed class FormParts(FrameworkElement owner, Action changed)
+{
+    /// <summary>画面の側から値を入れている間は、変わったことを知らせない。</summary>
+    public bool Filling { get; set; }
+
+    private void Changed()
+    {
+        if (!Filling)
+            changed();
+    }
+
+    public Style Style(string key) => (Style)owner.FindResource(key);
+
+    public Brush Brush(string key) => (Brush)owner.FindResource(key);
+
+    public TextBlock Text(Panel to, string style, string text = "", double top = 0, double bottom = 0)
+    {
+        var block = new TextBlock { Style = Style(style), Text = text, Margin = new Thickness(0, top, 0, bottom) };
+        to.Children.Add(block);
+        return block;
+    }
+
+    public TextBlock Label(Panel to, string text, double top = 14) => Text(to, "FieldLabel", text, top, 6);
+
+    public Button Button(string text, Action act, string style = "SmallButton")
+    {
+        var button = new Button { Style = Style(style), Content = text };
+        button.Click += (_, _) => act();
+        return button;
+    }
+
+    /// <summary>押すと真下にメニューを出すボタン。</summary>
+    public Button MenuButton(string text, Action<ContextMenu> fill)
+    {
+        var button = new Button { Style = Style("SmallButton"), Content = text + "　▾" };
+        button.Click += (_, _) =>
+        {
+            var menu = CreatePages.Menu(button);
+            fill(menu);
+            if (menu.Items.Count == 0)
+                menu.Items.Add(new MenuItem { Header = "まだありません", IsEnabled = false });
+            menu.IsOpen = true;
+        };
+        return button;
+    }
+
+    public TextBox Box(Panel to, string name, string hint, Func<string> get, Action<string> set, double height = 0)
+    {
+        var box = new TextBox { Style = Style(height > 0 ? "Area" : "Field"), Tag = hint, Text = get() };
+        if (height > 0)
+            (box.MinHeight, box.MaxHeight) = (height, height * 2.2);
+        AutomationProperties.SetName(box, name);
+        box.TextChanged += (_, _) =>
+        {
+            if (Filling)
+                return;
+            set(box.Text);
+            Changed();
+        };
+        Refresh += () =>
+        {
+            if (box.Text != get())
+                box.Text = get();
+        };
+        to.Children.Add(box);
+        return box;
+    }
+
+    /// <summary>数の欄。範囲の外・読めない文字は、欄を離れたときに元の値へ戻す。空を許すなら null になる。</summary>
+    public TextBox Number(Panel to, string name, double min, double max, Func<double?> get, Action<double?> set, bool canBeEmpty = false, double width = 76)
+    {
+        var box = new TextBox { Style = Style("NumberField"), Width = width, HorizontalAlignment = HorizontalAlignment.Left };
+        AutomationProperties.SetName(box, name);
+        void Show() => box.Text = get()?.ToString("0.##", CultureInfo.InvariantCulture) ?? "";
+        void Commit()
+        {
+            var text = box.Text.Trim();
+            var before = get();
+            if (text.Length == 0 && canBeEmpty)
+                set(null);
+            else if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+                set(Math.Clamp(value, min, max));
+            Show();
+            if (before != get())
+                Changed();
+        }
+        Show();
+        box.LostKeyboardFocus += (_, _) => Commit();
+        box.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.Enter)
+                Commit();
+        };
+        box.Loaded += (_, _) => Show();
+        to.Children.Add(box);
+        Refresh += () =>
+        {
+            if (!box.IsKeyboardFocused)
+                Show();
+        };
+        return box;
+    }
+
+    /// <summary>画面の値を入れ直すとき（設定を読み込んだときなど）に呼ぶもの。</summary>
+    public event Action? Refresh;
+
+    public void RaiseRefresh()
+    {
+        Filling = true;
+        Refresh?.Invoke();
+        Filling = false;
+    }
+
+    /// <summary>1 つを選ぶ札の並び。</summary>
+    public StackPanel Choices(Panel to, string name, IReadOnlyList<(string Value, string Label)> options, Func<string> get, Action<string> set)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        AutomationProperties.SetName(row, name);
+        var group = Guid.NewGuid().ToString("N");
+        foreach (var (value, label) in options)
+        {
+            var choice = new RadioButton { Style = Style("Choice"), Content = label, GroupName = group, Tag = value, IsChecked = get() == value };
+            choice.Checked += (_, _) =>
+            {
+                if (Filling || get() == value)
+                    return;
+                set(value);
+                Changed();
+            };
+            row.Children.Add(choice);
+        }
+        Refresh += () =>
+        {
+            foreach (RadioButton choice in row.Children)
+                choice.IsChecked = (string)choice.Tag == get();
+        };
+        to.Children.Add(row);
+        return row;
+    }
+
+    public ComboBox Pick(Panel to, string name, Func<IReadOnlyList<(string Value, string Label)>> options, Func<string> get, Action<string> set, string hint = "選んでください")
+    {
+        var box = new ComboBox { Style = Style("Pick"), Tag = hint };
+        AutomationProperties.SetName(box, name);
+        void Fill()
+        {
+            box.Items.Clear();
+            var now = get();
+            var list = options();
+            if (now.Length > 0 && list.All(o => !SameName(o.Value, now)))
+                list = [(now, CreatePages.Short(now) + "（見つかりません）"), .. list];
+            foreach (var (value, label) in list)
+                box.Items.Add(new ComboBoxItem { Content = label, Tag = value, IsSelected = SameName(value, now) });
+        }
+        Filling = true;
+        Fill();
+        Filling = false;
+        box.SelectionChanged += (_, _) =>
+        {
+            if (Filling || box.SelectedItem is not ComboBoxItem { Tag: string value } || value == get())
+                return;
+            set(value);
+            Changed();
+        };
+        Refresh += Fill;
+        // 開くたびに読み直す（ほかの画面で、選べるものが増えていることがある）
+        box.DropDownOpened += (_, _) =>
+        {
+            Filling = true;
+            Fill();
+            Filling = false;
+        };
+        to.Children.Add(box);
+        return box;
+    }
+
+    /// <summary>モデルの名前が同じか（区切りと大文字・小文字の違いは同じとみなす）。</summary>
+    public static bool SameName(string a, string b) => CreateHub.LoraKey(a) == CreateHub.LoraKey(b);
+
+    public CheckBox Switch(Panel to, string text, Func<bool> get, Action<bool> set, double top = 14)
+    {
+        var box = new CheckBox { Style = Style("Switch"), Content = text, IsChecked = get(), Margin = new Thickness(0, top, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        box.Click += (_, _) =>
+        {
+            set(box.IsChecked == true);
+            Changed();
+        };
+        Refresh += () => box.IsChecked = get();
+        to.Children.Add(box);
+        return box;
+    }
+
+    public Expander Fold(Panel to, string title, out StackPanel body, string side = "")
+    {
+        body = new StackPanel();
+        var fold = new Expander { Style = Style("Fold"), Header = title, Tag = side, Content = body };
+        to.Children.Add(fold);
+        return fold;
+    }
+
+    /// <summary>見出しの付いた小さな欄を横に並べる。</summary>
+    public WrapPanel Row(Panel to, double top = 0)
+    {
+        var row = new WrapPanel { Margin = new Thickness(0, top, 0, 0) };
+        to.Children.Add(row);
+        return row;
+    }
+
+    public StackPanel Cell(Panel row, string label, double width = double.NaN)
+    {
+        var cell = new StackPanel { Margin = new Thickness(0, 0, 14, 4), Width = width };
+        Label(cell, label, 8);
+        row.Children.Add(cell);
+        return cell;
+    }
+
+    public ToggleButton Chip(Panel to, string text, Func<bool> get, Action<bool> set)
+    {
+        var chip = new ToggleButton { Style = Style("Toggle"), Content = text, IsChecked = get() };
+        chip.Click += (_, _) =>
+        {
+            set(chip.IsChecked == true);
+            Changed();
+        };
+        Refresh += () => chip.IsChecked = get();
+        to.Children.Add(chip);
+        return chip;
+    }
+}

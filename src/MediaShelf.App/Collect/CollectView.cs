@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.Create;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Collecting;
@@ -257,6 +258,12 @@ public sealed partial class CollectView : UserControl
             page.AddressWanted += () => { if (current == UrlPageName) FocusAddress(); };
             return page;
         }));
+        // Kiln から移したサイト（2026-12-16。Kiln の統合の段階 4）。モデルのダウンロードと参考画像の保存は「作る」の生成エンジンが行う
+        if (shell.Create is { } create)
+        {
+            foreach (var site in CreateSites.All)
+                pages.Add((site.Name, () => MakeCreateSite(create, site)));
+        }
         pages.Add((DownloadsPageName, () =>
         {
             var page = new DownloadsPage(shell, store, downloads, thumbs, SetStatus)
@@ -313,7 +320,7 @@ public sealed partial class CollectView : UserControl
     }
 
     /// <summary>画面の名前（サイト・YouTube・URL から保存）と、ダウンロードの画面の見本の様子（<see cref="DemoArrivals"/>）。</summary>
-    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), YouTubePageName, UrlPageName, .. DemoArrivals.Scenes];
+    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), YouTubePageName, UrlPageName, .. CreateSites.All.Select(s => s.Name), .. DemoArrivals.Scenes];
 
     /// <summary>設定の画面で保存先を変えたとき、サイトの画面の保存先の表示を読み直す。</summary>
     public void RefreshFolders()
@@ -357,6 +364,8 @@ public sealed partial class CollectView : UserControl
         shell.BlurEnabled = DemoArrivals.IsBlurred(scene);
         DemoArrivals.Fill(store, downloads, CollectFolder(dataFolder), scene);
         Select(DownloadsPageName);
+        if (scene == DemoArrivals.Models && shell.Create is { } create)
+            DemoKiln.AddDownloads(create);
         if (Downloads is { } page)
         {
             await page.LoadAsync();
@@ -408,7 +417,7 @@ public sealed partial class CollectView : UserControl
     /// <summary>
     /// 選んでいないサイトの画面は Hidden（前から。2026-11-17 からブラウザは画面が見えたときに起動するので、隠れた画面を裏で読み込むことはない）。
     /// </summary>
-    static Visibility HiddenState(FrameworkElement page) => page is SitePage or UrlPage ? Visibility.Hidden : Visibility.Collapsed;
+    static Visibility HiddenState(FrameworkElement page) => page is SitePage or UrlPage or CreateSitePage ? Visibility.Hidden : Visibility.Collapsed;
 
     /// <summary>ブラウザを起動したサイト・URL から保存の画面。</summary>
     readonly HashSet<FrameworkElement> started = [];
@@ -421,12 +430,14 @@ public sealed partial class CollectView : UserControl
     /// </summary>
     void StartBrowser(FrameworkElement page)
     {
-        if (page is not (SitePage or UrlPage) || environment is not { } env || !page.IsVisible || !started.Add(page))
+        if (page is not (SitePage or UrlPage or CreateSitePage) || environment is not { } env || !page.IsVisible || !started.Add(page))
             return;
         if (page is SitePage site)
             _ = InitializeSiteAsync(site, env);
         else if (page is UrlPage url)
             _ = InitializeUrlAsync(url, env);
+        else if (page is CreateSitePage made)
+            _ = InitializeCreateSiteAsync(made, env);
     }
 
     Task? browsersStarting;
@@ -481,6 +492,33 @@ public sealed partial class CollectView : UserControl
     {
         try { await site.InitializeAsync(env); }
         catch (Exception ex) { SetStatus($"{Sources.DisplayName(site.Source)} の画面を開けません：" + ex.Message); }
+    }
+
+    async Task InitializeCreateSiteAsync(CreateSitePage site, CoreWebView2Environment env)
+    {
+        try { await site.InitializeAsync(env); }
+        catch (Exception ex) { SetStatus($"{site.Site.Name} の画面を開けません：" + ex.Message); }
+    }
+
+    CreateSitePage MakeCreateSite(CreateHub hub, CreateSite site)
+    {
+        var page = new CreateSitePage(shell, hub, site, SetStatus) { Margin = PageMargin };
+        page.FaviconLoaded += png => { if (icons!.Save(site.Source, png) is { } image) SetIcon(site.Source, image); };
+        page.ElsewhereRequested += url => OpenCreateSite(url);
+        return page;
+    }
+
+    /// <summary>Kiln から移したサイトのページを、そのサイトの画面で開く。そのサイトでなければ false。</summary>
+    internal bool OpenCreateSite(string url, string? label = null, Action? back = null)
+    {
+        if (CreateSites.Of(url) is not { } site || PageOf(site.Name) is not CreateSitePage page)
+            return false;
+        Select(site.Name);
+        if (label is not null && back is not null)
+            page.OpenFrom(url, label, back);
+        else
+            page.Navigate(url);
+        return true;
     }
 
     async Task InitializeUrlAsync(UrlPage url, CoreWebView2Environment env)
@@ -556,6 +594,8 @@ public sealed partial class CollectView : UserControl
             Select(name);
             site.OpenFrom(url, label, back);
         }
+        else if (OpenCreateSite(url, label, back))
+            return;
         else if (PageOf(UrlPageName) is UrlPage page)
         {
             page.OpenUrl(url, label, back);

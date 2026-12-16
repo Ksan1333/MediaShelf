@@ -6,6 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.Create;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Collecting;
@@ -66,6 +67,11 @@ internal sealed partial class DownloadsPage : UserControl
         };
         SetSize(store.GetSetting(SettingKeys.ArrivalSize), save: false);
         CollectingList.ItemsSource = downloads.Collecting;
+        if (shell.Create is { } create)
+        {
+            ClearCreate.Click += (_, _) => create.ClearFinishedDownloads();
+            create.DownloadsChanged += Schedule;
+        }
 
         Wall.ItemPressed += Press;
         Wall.ItemDropped += item => { if (item.Job is { } job) downloads.Withdraw(job); };
@@ -342,6 +348,23 @@ internal sealed partial class DownloadsPage : UserControl
     /// 進んでいるもの（今日届いた・これから届く・取れなかった）の数と、残り時間。進んでいるものも取れなかったものもなければ、帯ごと出さない。
     /// 見ている間に全部届いたら、画面を離れるまで「全部届きました」を出す（急に消えて、壁がずれないように）。
     /// </summary>
+    /// <summary>「作る」のモデルのダウンロードと、参考画像の保存（届いたものの壁には入らない）。出すものがあれば true。</summary>
+    private bool UpdateCreate(bool hasAbove)
+    {
+        var items = shell.Create?.Downloads.ToList() ?? [];
+        CreateArea.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CreateArea.Margin = new Thickness(0, hasAbove ? 10 : 0, 0, 0);
+        ClearCreate.Visibility = items.Any(d => !d.IsActive) ? Visibility.Visible : Visibility.Collapsed;
+        // 進み具合は行が自分で変える。並べ直すのは、増えた・減ったときだけ
+        if (!CreateList.Children.OfType<CreateDownloadRow>().Select(r => r.DataContext).SequenceEqual(items))
+        {
+            CreateList.Children.Clear();
+            foreach (var item in items)
+                CreateList.Children.Add(new CreateDownloadRow(CreateArea, shell.Create!, item, status));
+        }
+        return items.Count > 0;
+    }
+
     private void UpdateStrip()
     {
         var today = DownloadDay.Today;
@@ -355,7 +378,8 @@ internal sealed partial class DownloadsPage : UserControl
         sawProgress |= active.Count > 0 && isShown;
 
         var showsProgress = active.Count > 0 || problemCount > 0 || sawProgress && arrived > 0;
-        Strip.Visibility = showsProgress || downloads.Collecting.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var made = UpdateCreate(showsProgress || downloads.Collecting.Count > 0);
+        Strip.Visibility = showsProgress || made || downloads.Collecting.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = showsProgress ? Visibility.Visible : Visibility.Collapsed;
         CollectingList.Margin = new Thickness(0, showsProgress && downloads.Collecting.Count > 0 ? 6 : 0, 0, 0);
         if (!showsProgress)

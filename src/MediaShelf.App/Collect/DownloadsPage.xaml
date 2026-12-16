@@ -101,6 +101,19 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <!-- 「作る」のモデルのダウンロードと、参考画像の保存（生成エンジンが行う。届いたものの壁には入らない） -->
+                <DockPanel x:Name="CreateArea" Visibility="Collapsed">
+                    <DockPanel.Resources>
+                        <ResourceDictionary Source="/MediaShelf;component/Create/CreateParts.xaml"/>
+                    </DockPanel.Resources>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                        <Button x:Name="ClearCreate" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="12,6" FontSize="13" Content="終わったものを消す" ToolTip="この一覧から消します（置いたファイルは消えません）"/>
+                        <TextBlock Text="モデルと参考画像" FontSize="14" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}"/>
+                    </DockPanel>
+                    <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <StackPanel x:Name="CreateList"/>
+                    </ScrollViewer>
+                </DockPanel>
             </StackPanel>
         </Border>
 

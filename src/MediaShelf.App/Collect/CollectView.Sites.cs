@@ -8,6 +8,8 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.Create;
+using MediaShelf.App.Diagnostics;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using MediaShelf.Collecting;
@@ -43,14 +45,15 @@ public sealed partial class CollectView : ISiteBrowser
     static string NameOf(string source) => SiteList.First(s => s.Source == source).Name;
 
     /// <summary>画面の名前 → 提供元（「URL から保存」は空）。</summary>
-    static string SourceOf(string name) => name == YouTubePageName ? Sources.YouTube : SiteList.FirstOrDefault(s => s.Name == name).Source ?? "";
+    static string SourceOf(string name) => name == YouTubePageName ? Sources.YouTube
+        : SiteList.FirstOrDefault(s => s.Name == name).Source ?? CreateSites.All.FirstOrDefault(s => s.Name == name)?.Source ?? "";
 
     // ───────────── 帯 ─────────────
 
     RouteBar CreateBar(Store store, DownloadService downloads, SiteIcons icons)
     {
         route = new SiteRoute(store.GetSetting, store.SetSetting, [.. SiteList.Select(s => s.Source)]);
-        foreach (var source in SiteList.Select(s => s.Source).Append(Sources.YouTube))
+        foreach (var source in SiteList.Select(s => s.Source).Append(Sources.YouTube).Concat(CreateSites.All.Select(s => s.Source)))
         {
             if (icons.Load(source) is { } image)
                 siteIcons[source] = image;
@@ -103,6 +106,8 @@ public sealed partial class CollectView : ISiteBrowser
         BrowserChanged?.Invoke();
     }
 
+    static bool IsCreateSite(string name) => CreateSites.All.Any(s => s.Name == name);
+
     void UpdateBar()
     {
         if (bar is null || route is null || downloads is null || current is "" or DownloadsPageName)
@@ -114,7 +119,8 @@ public sealed partial class CollectView : ISiteBrowser
         bar.Show(new RouteBarView
         {
             Route = [.. route.Order.Select(source => Stop(NameOf(source)))],
-            Others = [.. pages.Select(p => p.Name).Where(name => name != DownloadsPageName && !route.Order.Contains(SourceOf(name))).Select(Stop)],
+            Others = [.. pages.Select(p => p.Name).Where(name => name != DownloadsPageName && !IsCreateSite(name) && !route.Order.Contains(SourceOf(name))).Select(Stop)],
+            Create = [.. pages.Select(p => p.Name).Where(IsCreateSite).Select(Stop)],
             Current = current,
             Return = screen?.ReturnLabel,
             IsBrowser = screen is not null,
@@ -126,6 +132,7 @@ public sealed partial class CollectView : ISiteBrowser
             Hide = site?.Hides == true,
             NeedsFolder = screen?.NeedsFolder == true,
             ItemLabel = screen?.ItemLabel ?? "",
+            ItemDone = screen?.ItemDone ?? "",
             Next = site is not null && route.Next(site.Source) is { } next ? Stop(NameOf(next)) : null,
             Arrived = arrived.Count,
             Waiting = downloads.Jobs.Count(j => j.IsActive),
@@ -137,6 +144,12 @@ public sealed partial class CollectView : ISiteBrowser
     /// <param name="kind">site-item（作品）・site-creator（作者）・site-list（確認・保存の一覧）・site-loading（読み込み中）。ほかは一覧のページ。</param>
     internal void ShowDemoPageBar(string? kind = null)
     {
+        if (Screen is CreateSitePage made)
+        {
+            DemoKiln.Pose(made, kind);
+            UpdateSites();
+            return;
+        }
         if (Site is not { } site || route is null)
             return;
         foreach (var before in route.Order.TakeWhile(s => s != site.Source))
@@ -165,6 +178,7 @@ public sealed partial class CollectView : ISiteBrowser
         if (name == current)
         {
             Site?.GoHome();
+            (Screen as CreateSitePage)?.GoHome();
             return;
         }
         Select(name);
@@ -258,6 +272,17 @@ public sealed partial class CollectView : ISiteBrowser
         if (Screen is not { } screen || route is null)
             return;
         var menu = MenuAt(target);
+        if (screen is CreateSitePage made)
+        {
+            Add(menu, "右の欄を出す", () => made.ShowPanel(!made.IsPanelOpen), made.IsPanelOpen);
+            Add(menu, "既定のブラウザーで開く", () => CreatePages.OpenUrl(made.Address), isEnabled: made.Address.Length > 0);
+            Add(menu, "最初のページを開く", made.GoHome);
+            menu.Items.Add(new Separator());
+            Add(menu, "モデルの置き先（ComfyUI の models）を開く", made.OpenFolder, isEnabled: made.FolderText.Length > 0);
+            Add(menu, "設定の「作る」を開く", made.PickFolder);
+            menu.IsOpen = true;
+            return;
+        }
         Add(menu, "このページの人を作者に登録…", screen.RegisterCreator, isEnabled: !screen.IsList);
         if (Site is { } site)
         {
@@ -419,7 +444,7 @@ public sealed partial class CollectView : ISiteBrowser
                 Select(name);
                 Site?.Open(url);
             }
-            else if (PageOf(UrlPageName) is UrlPage page)
+            else if (!OpenCreateSite(url) && PageOf(UrlPageName) is UrlPage page)
             {
                 page.OpenUrl(url); // 隠れている間に渡すと、出したときに開く
                 Select(UrlPageName);
@@ -431,7 +456,12 @@ public sealed partial class CollectView : ISiteBrowser
             site.Open(search);
             return true;
         }
-        SetStatus(Site is null ? "URL を入れてください（https:// から始まるもの）。" : $"{current} の中は、ここから言葉では探せません。サイトの検索を使うか、URL を入れてください。");
+        if (Screen is CreateSitePage { Site.Search: { } find } made)
+        {
+            made.Navigate(find(text));
+            return true;
+        }
+        SetStatus(Site is null && Screen is not CreateSitePage ? "URL を入れてください（https:// から始まるもの）。" : $"{current} の中は、ここから言葉では探せません。サイトの検索を使うか、URL を入れてください。");
         return false;
     }
 

@@ -79,6 +79,7 @@ public partial class ShellView : UserControl
                     ShowRemote();
                 if (shell.IsComikePage)
                     ShowComike(shell);
+                ShowCreate(shell);
                 if (shell.IsSettingsPage)
                     ShowCollectSettings(shell);
                 ApplySplitLayout(); // 2026-11-22: 画面を作る前にギャラリーと並べてビューアを開いていたとき
@@ -103,6 +104,7 @@ public partial class ShellView : UserControl
     /// <summary>窓を閉じたら、その窓の作者の一覧は読み直さない。</summary>
     private void OnWindowClosedReleaseCreators(object? sender, EventArgs e)
     {
+        CloseCreate();
         (ArtistsHost.Content as MediaShelf.App.Collect.ArtistsPage)?.Close();
         (DataContext as ShellViewModel)?.Creators?.Close();
     }
@@ -195,7 +197,7 @@ public partial class ShellView : UserControl
     {
         // 閉じている間は下の段がないので、一覧は高さいっぱい
         var collapsed = DataContext is ShellViewModel { IsSidebarCollapsed: true };
-        SideNavList.MaxHeight = collapsed ? double.PositiveInfinity : Math.Max(100, SidebarSplit.ActualHeight - 120);
+        SideNavList.MaxHeight = collapsed ? double.PositiveInfinity : Math.Max(100, SidebarSplit.ActualHeight - 130);
         FitTabs();
     }
 
@@ -542,6 +544,8 @@ public partial class ShellView : UserControl
             ShowRemote();
         if (e.PropertyName == nameof(ShellViewModel.IsComikePage) && shell.IsComikePage)
             ShowComike(shell);
+        if (e.PropertyName is nameof(ShellViewModel.CreatePageName) or nameof(ShellViewModel.Create))
+            ShowCreate(shell);
         if (e.PropertyName is nameof(ShellViewModel.SettingsSection) or nameof(ShellViewModel.SettingsSearch))
             UpdateSettings(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))

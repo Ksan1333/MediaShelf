@@ -68,6 +68,7 @@ public partial class App : Application
         }
         var library = AppComposition.CreateLibrary(dataDirectory, database);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
+        var create = shell.Create = AppComposition.CreateCreateHub(dataDirectory); // 2026-12-16: 作る（Kiln の統合）
         // 2026-11-20 フリーズ対策の見張り: 画面のスレッドが 0.5 秒以上止まったら、直前の操作などを crash.log に 1 行残す（仕様書の 11.6）
         _stallMonitor = new UiStallMonitor(Dispatcher, () => new UiStallContext(Collect.Downloads.DownloadService.Running, shell.IsBackupInProgress),
             sampleStack: UiStackSampler.Read);
@@ -95,8 +96,14 @@ public partial class App : Application
         Views.TabWindows.Attach(new ViewModels.ShellWindowGroup(shell));
         // 再生中に閉じても、続きからの位置を保存する
         // 閉じる処理の段階を crash.log に残し（どこで止まったか分かるように）、10 秒たっても終わらなければ終わらせる（ExitWatchdog）
-        MainWindow.Closing += (_, _) =>
+        Task? stopping = null;
+        MainWindow.Closing += (_, args) =>
         {
+            if (create.Run.IsActive && !shell.ConfirmCreate("生成中です。MediaShelf を閉じますか？", "今の生成は途中で終わります。できた画像は残ります。", [], "閉じる"))
+            {
+                args.Cancel = true;
+                return;
+            }
             UiActivity.Mark("終了処理"); // 閉じる処理（再生を止めて保存する）で止まったら、見張りの記録で分かるように
             ExitWatchdog.Start(kill: () =>
             {
@@ -104,6 +111,8 @@ public partial class App : Application
                 System.Diagnostics.Process.GetCurrentProcess().Kill();
             }, clues: () => ExitClues.Write(Dispatcher, () => Windows.Cast<Window>(), MediaShelf.App.Collect.CrashLog.Write));
             MediaShelf.App.Collect.CrashLog.Write("終了処理 窓を閉じる");
+            create.StopTimers();
+            stopping = Task.Run(create.StopForExitAsync); // 生成エンジンと、それが起動した ComfyUI を止める（裏で。終わる前に待つ）
             shell.CancelBackupForExit();
             Views.TabWindows.CloseDetached(MainWindow); // 分けた窓も閉じる（それぞれ再生を止めて位置を保存する）
             shell.StopPlaybackForExit();
@@ -122,6 +131,7 @@ public partial class App : Application
         // ふつうの MediaShelf として動き始める: ライブラリを読み込み、再走査・自動のタグ
         async Task StartLibrary()
         {
+            create.StartSchedule(); // 時刻を決めた生成の予約
             // 品番をタイトルに残すようにした（v1.14.1）ので、前に取り込んだ作品のタイトルを一度だけ読み直してから一覧を読む
             reload = LoadLibraryAsync();
             async Task LoadLibraryAsync()
@@ -203,6 +213,7 @@ public partial class App : Application
         });
         Exit += (_, _) =>
         {
+            stopping?.Wait(TimeSpan.FromSeconds(8)); // 間に合わなければ、プロセスが終わるときに一緒に終わる（KillOnCloseJob）
             MediaShelf.App.Collect.CrashLog.Write("終了処理 アプリを終える");
             _listening.Cancel();
             _winE?.Dispose();

@@ -1,0 +1,26 @@
+<UserControl x:Class="MediaShelf.App.Create.HeatCard" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources><ResourceDictionary Source="CreateParts.xaml" /></UserControl.Resources>
+    <Button x:Name="Open" Click="OnOpen" Cursor="Hand" ToolTip="GPUの温度を見る" FocusVisualStyle="{StaticResource AccentFocusVisual}" AutomationProperties.Name="GPUの温度を見る">
+        <Button.Template>
+            <ControlTemplate TargetType="Button">
+                <Border x:Name="Bd" CornerRadius="10" Padding="12,10" Background="{StaticResource SurfaceBrush}"><ContentPresenter /></Border>
+                <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" /></Trigger>
+                </ControlTemplate.Triggers>
+            </ControlTemplate>
+        </Button.Template>
+        <StackPanel>
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" x:Name="Level" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" />
+                <TextBlock DockPanel.Dock="Left" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" Text="GPU" />
+                <TextBlock x:Name="Temp" Margin="8,0,0,0" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" />
+            </DockPanel>
+            <UniformGrid x:Name="Steps" Rows="1" Height="6" Margin="0,6,-3,0" />
+            <DockPanel Margin="0,8,0,0">
+                <Ellipse x:Name="Light" Width="8" Height="8" VerticalAlignment="Center" Margin="0,1,7,0" />
+                <TextBlock x:Name="EngineLine" FontSize="13" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+            <TextBlock x:Name="Detail" Margin="15,2,0,0" Style="{StaticResource Sub}" />
+        </StackPanel>
+    </Button>
+</UserControl>

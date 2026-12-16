@@ -67,6 +67,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>コミケモード（2026-12-15。Collect/ComikePage）。</summary>
     public bool IsComike => Label == ShellViewModel.ComikeLabel;
 
+    /// <summary>作るの画面（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデルと、生成の中の GPU の温度・ガイド。</summary>
+    public bool IsCreate => Section == ShellViewModel.CreateSection || Host == ShellViewModel.GenerateLabel;
+
     /// <summary>集めるの画面（MediaPick の統合の段階3。2026-11-11）: サイトとダウンロード。</summary>
     public bool IsCollect => Section == ShellViewModel.CollectSection;
 
@@ -162,6 +165,13 @@ public sealed partial class ShellViewModel : ObservableObject
             // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト、ダウンロード。移行計画の画面イメージ①）
             new(CollectSection, SitesLabel, "", null),
             new(CollectSection, DownloadsLabel, "", null),
+            // 2026-12-16: 作る（Kiln の統合）。GPU の温度はサイドバーの下のカードから、ガイドは生成の画面から開く
+            new(CreateSection, GenerateLabel, "\uE945", null),
+            new(CreateSection, ResultsLabel, "\uE91B", null),
+            new(CreateSection, PromptsLabel, "\uE8D2", null),
+            new(CreateSection, ModelsLabel, "\uE7B8", null),
+            new("", HeatLabel, "\uE9CA", null, Host: GenerateLabel),
+            new("", GuideLabel, "\uE82D", null, Host: GenerateLabel),
             // 2026-11-11 ユーザー指定: ツールは 新着の整理・バックアップ・重複（作者・タグはライブラリへ）
             new("ツール", "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
             new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
@@ -303,7 +313,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -942,6 +952,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsCarePage));
         OnPropertyChanged(nameof(IsRemotePage));
         OnPropertyChanged(nameof(IsComikePage));
+        RaiseCreate();
         OnPropertyChanged(nameof(IsCollectPage));
         OnPropertyChanged(nameof(CollectPageName));
         OnPropertyChanged(nameof(IsHomePage));

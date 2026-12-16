@@ -40,6 +40,7 @@ public partial class ShellView
     private ItemsControl MediaList => Part<ItemsControl>(SettingsHost, nameof(MediaList));
     private FrameworkElement MediaDropLine => Part<FrameworkElement>(SettingsHost, nameof(MediaDropLine));
     private ContentControl CollectSettingsHost => Part<ContentControl>(SettingsHost, nameof(CollectSettingsHost));
+    private PageColumns CreateSettingsHost => Part<PageColumns>(SettingsHost, nameof(CreateSettingsHost));
     private TextBlock CollectSettingsEmpty => Part<TextBlock>(SettingsHost, nameof(CollectSettingsEmpty));
     private FrameworkElement SettingsPart(string name) => Part<FrameworkElement>(SettingsHost, name);
 
