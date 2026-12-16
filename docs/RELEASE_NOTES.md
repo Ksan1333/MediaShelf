@@ -1,30 +1,61 @@
 ## 変更内容
 
-アプリのアイコンを、KsanHub のアプリでそろえる新しい決まり（左上＝ジャンルの色の三角、右下＝技術の色の丸、残りはアプリ固有。scoop-bucket の `docs/icons.md`）に描き直した見た目だけの変更です。動き・データは 3.1.1 と同じです。詳しい中身は CHANGELOG.md の [3.1.2] にあります。
+画像・動画の生成（前は別のアプリだった Kiln）を「作る」として MediaShelf に統合し、画面の並べ方を作り直した版です。設定・ライブラリ・タグなどは、3.1.2 のものをそのまま使います。ひとつずつの変更は CHANGELOG.md の [4.0.0] にあります。
+
+### Added
+
+- 作る：生成・生成結果・プロンプト・モデルの画面。初めに「準備」の画面で ComfyUI を入れます（今ある ComfyUI と Kiln の記録はそのまま使えます）。生成エンジンはインストーラーに入っていて、生成を始めたとき・モデルを調べたときだけ起動します
+- 集める › サイトに Civitai・Hugging Face
+- コミケモード（お気に入りのサークル・カット・配置図・作品）。MediaShelf Go でも使えます
+- MediaShelf Go で、PC の公開フォルダーの中を見る（写真・動画・漫画・PDF・音声・文字）
+- ビューアと動画の画面で★を付ける（上の帯の右端か、1〜5・0 のキー）
+- ライトのテーマ（設定の「表示」）、一覧の「段組み」と「日付の列」、Space のクイックルック
+- お気に入りのフォルダー（エクスプローラーのピン留めと同じ）、フォルダーと Win+E を MediaShelf で開く設定（入れるまでは何も変えません）
+- キーボードの設定（F1）、新しいタブの窓（Ctrl+T）での検索、データの掃除
 
 ### Changed
 
-- アプリのアイコン（exe・インストーラー・タスクバー）とサイドバーの左上のロゴ：暗い紫（#3B1F33）の地に白い線の棚、左上にジャンル「メディア」のピンク（#FF5CC8）の三角、右下に技術「Desktop」の青（#5B8DEF）の丸。前の決まりの共通の黄色（#FAC775）はやめました
-- MediaShelf Go（スマホから見る画面）のホーム画面・タブのアイコン：同じ地に白い線の開いた本、右下に技術「Web」の橙（#FF9900）の丸。画面のファイルを覚え直すように Service Worker の覚えの名前を `msgo-shell-v8` にしました。iPhone のホーム画面のアイコンは、ホーム画面から消して足し直すと変わります
+- 画面の並べ方：サイドバーに項目・フォルダー・タブ・設定を並べ、いちばん上は戻る・進む・検索だけにしました。タブを上に並べる形には、設定の「表示」で戻せます
+- 作者別・サイト・ダウンロード・設定の画面を作り直しました
+- 「バックアップ」と「重複」は「お手入れ」に、「タグ別」は設定の「タグ」から開く「タグの一覧」に移しました
+- 起動・メディア別を初めて開くとき・カードのスクロールを速くしました
+
+### Fixed
+
+- アプリを開いて最初に再生した動画が、音だけで映像が出なかった
+- 新着の整理で、動画が作者の名前のフォルダーごとに 1 つの作品になっていた
+- 作品の多い一覧で、ビューアや動画を閉じると固まることがあった
+- MediaShelf Go で、ファイルの多いフォルダーが開けなかった
+- スマホから見るための絵の置き場所が、上限なく増え続けていた
+- ほか、CHANGELOG.md の [4.0.0] の Fixed にあるもの
 
 ## 確認内容
-- `dotnet test MediaShelf.slnx -c Release`（版を上げた内容で、この PC で。GitHub Actions は使っていません）
-  - MediaShelf.Collecting.Tests：439 件すべて合格
-  - MediaShelf.Tests：1,398 件中 合格 1,388・スキップ 10・失敗 0（1 回目は KsanHub のビルドと同時に回して、データの写し（DataMirrorTests）3 件と動画のコマ（VideoFrames）1 件が落ちた。アイコンと関係のない所で、単独でも全体でも回し直して通った）
-- サイドバーのロゴを `tools/render-snapshot.ps1 -Demo -Scale 2.0` で描いて見た（窓は出していない。docs/devlog/img/2026-12-08-v312-sidebar-logo.png）
-- `MediaShelf.ico` の 16・32・48・256px と、MediaShelf Go の icon-192・icon-512・apple-touch-icon を画像にして見た（docs/devlog/img/2026-12-08-v312-ico.png・2026-12-08-v312-go-icons.png）。32px 以上は棚・三角・丸がはっきり見える
-- DB スキーマは v41 のまま
+- 自動テスト（版を上げた内容で、この PC で。GitHub Actions は使っていません）。失敗は 0 です
+  - MediaShelf.Tests：1,789 件中 合格 1,779・スキップ 10
+  - MediaShelf.Collecting.Tests：484 件すべて合格
+  - MediaShelf.Creating.Tests：29 件すべて合格（添付に入れた生成エンジンとのやりとりを含む）
+  - MediaShelf.Remote.Tests：81 件すべて合格
+  - 生成エンジン（`cargo test --workspace --locked --release`）：合格 343・スキップ 7
+- 生成エンジンが今のソースから作ったものであること（`tools/engine-source.mjs check`）と、添付の nupkg に入っているものと同じこと
+- 添付の nupkg を取り出した MediaShelf.exe で、ホームと生成の画面を架空のデータで描けること（ウィンドウは出していない）
+- 主な画面を架空のデータで描いて見た（docs/devlog/2026-12-16-v400-create-and-layout.html）
+- library.db のスキーマは v41 のまま
 
 ## 既知の問題
 - コード署名をしていないため、初回の実行で SmartScreen などの警告が出ることがあります
-- 16px のアイコンでは、三角と丸は見えますが、棚の線はつぶれて白っぽいかたまりになります
-- 実機のタスクバー・スタートメニュー・スマホのホーム画面での見え方は確かめていません（Windows がアイコンを覚えているので、変わるまで少しかかることがあります）
+- Kiln を開いている間は、生成エンジンを起動しません。「作る」を使うときは Kiln を閉じてください
+- テーマは、次に MediaShelf を開いたときに替わります
+- 動画の全画面では、★の帯が隠れます（1〜5・0 のキーは使えます）
+- 次のことは、実機では確かめていません
+  - このインストーラーでの入れ直しと、3.1.2 からの更新
+  - 「作る」の新しい画面での実際の生成、中断した予約の再開、アップスケールの中止、Civitai と Hugging Face の右の欄
+  - 日付の列の手触りと何十万件での速さ、ビューアと動画の★の操作
 
 ## 成果物（SHA-256）
 ```
-9053ec69669acd766e75701ef3500ea77eb9f64d906b6b7312b784b52e0c80a5  assets.win.json
-588ad4783428e76422f57aa6af0dc6bbe5612a4d5531018fe26dbf3be1f160bc  MediaShelf-3.1.2-full.nupkg
-d22694bf2f793100732556075b7540ce7ac0e8d4bf30a549f72c93a5893688d2  MediaShelf-win-Setup.exe
-8d92e42b7f5902236104c1773c5881c989cfad7de032139029c5b1bb1bfd2ff8  RELEASES
-ef7358d4c3b1bcd261851c6c4f42a055efa55cecb005fa442368251f7423bba6  releases.win.json
+2e15b14dfc4a7ecb37a1829878daa3884a035dfeb847422837470ed9fa020efb  assets.win.json
+b38967ee3dc76c2daf12c7ef8b75fa6b5e5f7355d26c7d914d451619a69d57b2  MediaShelf-4.0.0-full.nupkg
+2529378ad15d7e6a96a24892f85a7ef6ffcd02b64f0479e46414f1ac9bc6acd2  MediaShelf-win-Setup.exe
+b629e9ba9f056a2fa2eea0fdbd6df70051b61879bc21e67725f0484f426565bb  RELEASES
+a8f9934982120962f69080a612c7e1ba0f1b873f620ea7cd4e626f58cbeb5cc0  releases.win.json
 ```
