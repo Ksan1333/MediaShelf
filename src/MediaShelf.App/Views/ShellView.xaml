@@ -1721,7 +1721,7 @@
                     </ListBox>
                 </Decorator>
                 <Button DockPanel.Dock="Left" Style="{StaticResource NavButton}" Content="&#xE710;" FontSize="12" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
-                        Command="{Binding NewTabCommand}" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ"
+                        Command="{Binding OpenPaletteCommand}" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ"
                         Visibility="{Binding ShowTopTabs, Converter={StaticResource BoolToVisibility}}" />
                 <!-- 検索（2026-12-15: 題名の下の段から最上段の真ん中へ。左右の空きは窓をつかんで動かすところ）。ビューア・動画だけを出している間は出さない -->
                 <Grid x:Name="TopSearch" Margin="24,0,48,0" VerticalAlignment="Center">
@@ -1903,7 +1903,7 @@
                     <StackPanel DockPanel.Dock="Top">
                         <Border Height="1" Margin="8,4,8,0" Background="{StaticResource BorderBrush}" />
                         <DockPanel Margin="10,2,0,2" Style="{StaticResource SidebarExpandedOnly}">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource NavButton}" Content="&#xE710;" FontSize="12" Command="{Binding NewTabCommand}"
+                            <Button DockPanel.Dock="Right" Style="{StaticResource NavButton}" Content="&#xE710;" FontSize="12" Command="{Binding OpenPaletteCommand}"
                                     ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ" />
                             <TextBlock Text="タブ" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
                         </DockPanel>
@@ -3895,6 +3895,47 @@
                             <TextBlock Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BlurLabel}" />
                         </StackPanel>
                     </Border>
+                    </StackPanel>
+                    </Border>
+
+                    <!-- ===== キーボード ===== -->
+                    <!-- 2026-12-16 ユーザー希望「キーボードショートカットの設定を見たい」: キーの一覧。行の右のキーを押すと変えられる（変えられないものは文字だけ） -->
+                    <Border Style="{StaticResource SettingsSectionBox}">
+                    <StackPanel x:Name="SettingsSectionKeyboard">
+                    <Label Content="キーボード" Tag="&#xE765;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF9DB8FF" />
+                    <TextBlock Style="{StaticResource SettingsNote}" Text="ボタンになっているキーは、押すと変えられます。F1 で、いつでもここを開けます。" />
+                    <TextBox Margin="0,6,0,4" Style="{StaticResource SearchBox}" Tag="操作の名前かキーで探す" AutomationProperties.Name="キーボードの操作を探す"
+                             Text="{Binding ShortcutSearch, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource Accent2Brush}" TextWrapping="Wrap" Text="{Binding ShortcutNote}" Style="{StaticResource CollapseWhenEmpty}" />
+                    <ItemsControl ItemsSource="{Binding ShortcutRows}" Margin="0,0,0,14" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ShortcutRow}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingsHeading}" Text="{Binding Group}" Visibility="{Binding StartsGroup, Converter={StaticResource BoolToVisibility}}" />
+                                    <DockPanel MinHeight="32">
+                                        <Button x:Name="Key" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="10,4" MinWidth="64" Content="{Binding Keys}" VerticalAlignment="Center" Focusable="False"
+                                                Command="{Binding DataContext.RecordShortcutCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                                                ToolTip="押して、新しいキーを押します" />
+                                        <TextBlock x:Name="Fixed" DockPanel.Dock="Right" Margin="12,0,10,0" Text="{Binding Keys}" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" Visibility="Collapsed" />
+                                        <Button x:Name="Reset" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,4" Margin="0,0,6,0" FontFamily="{StaticResource IconFont}" Content="&#xE7A7;" VerticalAlignment="Center"
+                                                Focusable="False" Visibility="{Binding IsChanged, Converter={StaticResource BoolToVisibility}}" ToolTip="はじめのキーに戻す" AutomationProperties.Name="はじめのキーに戻す"
+                                                Command="{Binding DataContext.ResetShortcutCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}" />
+                                        <TextBlock Text="{Binding Text}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                    </DockPanel>
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding CanChange}" Value="False">
+                                        <Setter TargetName="Key" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="Fixed" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsRecording}" Value="True">
+                                        <Setter TargetName="Key" Property="Content" Value="キーを押す…" />
+                                        <Setter TargetName="Key" Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
                     </StackPanel>
                     </Border>
 

@@ -61,6 +61,7 @@ public partial class ShellView : UserControl
                 shell.RevealItemRequested += OnRevealItem;
                 shell.BackupSectionRequested += ScrollToBackupSection;
                 shell.SettingsSectionRequested += ShowSettingsSection;
+                shell.ShortcutRequested += RunShortcut;
                 if (shell.SettingsSection != ShellViewModel.SettingsSections[0])
                     ScrollToSettingsSection(shell.SettingsSection); // 画面を作る前に選んでいた節（前は目次の ListBox の選択が拾っていた）
                 UpdateSortHeaders(shell);
@@ -510,6 +511,8 @@ public partial class ShellView : UserControl
             UpdateSortHeaders(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsSidebarCollapsed))
             PlaceSidebarTrees(shell); // 2026-11-27
+        if (e.PropertyName == nameof(ShellViewModel.IsPaletteOpen))
+            ShowPalette(shell);
         if (e.PropertyName == nameof(ShellViewModel.ShowSideTabs))
             PlaceTabs(shell);
         if (e.PropertyName == nameof(ShellViewModel.CollectPageName) && shell.CollectPageName is { } collectPage)
@@ -556,100 +559,103 @@ public partial class ShellView : UserControl
         if (DataContext is not ShellViewModel shell)
             return;
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (shell.Player is { } player && OnMediaKey(shell, player, key))
+        var pressed = new KeyChord(Keyboard.Modifiers, key);
+        if (shell.TakeRecordedKey(pressed)) // 設定の「キーボード」で、新しいキーを待っている
         {
             e.Handled = true;
             return;
         }
+        // 割り当てを変えたので何もしないキーは、ふつうのキーとして先へ流す
+        if (shell.KeyMap.Translate(pressed) is { } keys && HandleKey(shell, pressed, keys, e.IsRepeat, Keyboard.FocusedElement is TextBoxBase))
+            e.Handled = true;
+    }
+
+    /// <summary>
+    /// キーの操作を行う（行ったら true）。pressed は押したキー（ビューア・プレイヤーの中のキー）、(modifiers, key) は割り当て（KeyMap）を通して決まったキーに読み替えたもの。
+    /// </summary>
+    private bool HandleKey(ShellViewModel shell, KeyChord pressed, KeyChord mapped, bool isRepeat, bool typing)
+    {
+        var (modifiers, key) = mapped;
+        if (shell.Player is { } player && OnMediaKey(shell, player, pressed.Key))
+            return true;
         if (shell.IsViewedHolding)
-        {
-            e.Handled = true; // 名前を変えている間: 後ろの一覧を操作しない
-            return;
-        }
+            return true; // 名前を変えている間: 後ろの一覧を操作しない
         // 2026-11-22: ギャラリーと並べていて最後に左のギャラリーを押したときは、キーは左のギャラリーに効かせる（ふだんの一覧と同じ）
         var galleryKeys = shell.IsGalleryActive;
         if (shell.IsMediaListVisible && !galleryKeys)
         {
-            if (Keyboard.FocusedElement is TextBoxBase)
-                return; // 帯の「入れる先を探す」に入力中
-            if (OnViewedOrganizeKey(shell, key, e.IsRepeat))
-            {
-                e.Handled = true;
-                return;
-            }
+            if (typing)
+                return false; // 帯の「入れる先を探す」に入力中
+            if (OnViewedOrganizeKey(shell, key, modifiers, isRepeat))
+                return true;
         }
         if (shell.IsVideoFull && shell.Player is { } video && !galleryKeys)
         {
-            OnPlayerKey(shell, video, key);
-            e.Handled = true; // 動画だけのときは一覧を操作しない
-            return;
+            OnPlayerKey(shell, video, pressed.Key);
+            return true; // 動画だけのときは一覧を操作しない
         }
         // v0.71.0: 画面のタブ。Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次・Ctrl+Shift+Tab 前（文字を入力中でも、2026-11-12 からビューアを出しているときも効かせる）
-        ICommand? tabCommand = (Keyboard.Modifiers, key) switch
+        ICommand? tabCommand = (modifiers, key) switch
         {
-            (ModifierKeys.Control, Key.T) => shell.NewTabCommand,
+            (ModifierKeys.Control, Key.T) => shell.OpenPaletteCommand, // 2026-12-16: 開くものを選ぶ窓（前はすぐホーム）
             (ModifierKeys.Control, Key.W) => shell.CloseTabCommand,
             (ModifierKeys.Control, Key.Tab) => shell.NextTabCommand,
             (ModifierKeys.Control | ModifierKeys.Shift, Key.Tab) => shell.PreviousTabCommand,
             (ModifierKeys.Control, Key.B) => shell.ToggleSidebarCommand, // 2026-11-13: サイドバーを閉じる・開く
+            (ModifierKeys.None, Key.F1) => shell.ShowShortcutsCommand, // 2026-12-16: 設定の「キーボード」
             _ => null,
         };
         if (tabCommand is not null)
         {
-            e.Handled = true;
             tabCommand.Execute(null);
-            return;
+            return true;
+        }
+        // 2026-12-16: 操作を探す（Ctrl+Shift+P）・場所を入力して開く（Ctrl+L。Alt+D でも。サイトの画面では URL の欄）
+        if ((modifiers, key) is (ModifierKeys.Control | ModifierKeys.Shift, Key.P))
+        {
+            shell.ShowPalette(">", inPlace: true);
+            return true;
+        }
+        if ((modifiers, key) is (ModifierKeys.Control, Key.L) or (ModifierKeys.Alt, Key.D))
+        {
+            if (shell.ShowSiteAddress)
+                _collect?.FocusAddress();
+            else
+                shell.ShowPathPalette();
+            return true;
         }
         if (shell.Viewer is { } viewer && !galleryKeys)
         {
-            OnViewerKey(shell, viewer, key);
-            e.Handled = true; // ビューアを出しているときは一覧を操作しない
-            return;
+            OnViewerKey(shell, viewer, pressed.Key);
+            return true; // ビューアを出しているときは一覧を操作しない
         }
-        if (galleryKeys && key == Key.Escape && Keyboard.Modifiers == ModifierKeys.None && Keyboard.FocusedElement is not TextBoxBase)
+        if (galleryKeys && key == Key.Escape && modifiers == ModifierKeys.None && !typing)
         {
             // 並べた左のギャラリーで Esc: 右で押したのと同じく、ビューア・動画を閉じる
-            e.Handled = true;
             (shell.IsVideoFull ? shell.ClosePlayerCommand : shell.CloseViewerCommand).Execute(null);
-            return;
+            return true;
         }
         if (shell.IsContentsOpen)
         {
             // 中身の画面: Esc で閉じる。ほかのキー（↑↓・Enter）は木の操作に使い、一覧の F2 / Delete などは効かせない
-            if (key == Key.Escape)
-            {
-                shell.CloseContentsCommand.Execute(null);
-                e.Handled = true;
-            }
-            return;
+            if (key != Key.Escape)
+                return false;
+            shell.CloseContentsCommand.Execute(null);
+            return true;
         }
-        var typing = Keyboard.FocusedElement is TextBoxBase;
         // v0.60.0: Ctrl+F で、その画面の検索欄へ
-        if (key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && SearchBoxOf(shell) is { } box)
-        {
-            box.Focus();
-            box.SelectAll();
-            e.Handled = true;
-            return;
-        }
-        // サイトの画面（2026-12-16）: Ctrl+L で URL の欄へ（ブラウザーと同じ。Ctrl+F はページの中の検索のまま）
-        if (shell.ShowSiteAddress && key == Key.L && Keyboard.Modifiers == ModifierKeys.Control)
-        {
-            _collect?.FocusAddress();
-            e.Handled = true;
-            return;
-        }
+        if (key == Key.F && modifiers == ModifierKeys.Control && FocusSearch(shell))
+            return true;
         var folder = shell.IsFolderMode;
         // 2026-11-24 ユーザー指摘「フォルダー上で Ctrl+X や C、V がきかない」: 左のツリーで選んだフォルダーの切り取り・コピー（貼り付けは、開いているそのフォルダーへ）
-        if (folder && !typing && !e.IsRepeat && Keyboard.Modifiers == ModifierKeys.Control && key is Key.X or Key.C
+        if (folder && !typing && !isRepeat && modifiers == ModifierKeys.Control && key is Key.X or Key.C
             && DiskTreeView.IsKeyboardFocusWithin && DiskTreeView.SelectedItem is SideTreeNode { FolderPath: { } treeFolder })
         {
-            e.Handled = true;
             shell.CopyFolderToClipboard(treeFolder, key == Key.X);
-            return;
+            return true;
         }
         var inbox =shell.IsInboxPage && !typing && shell.SelectedWork is not null;
-        ICommand? command = (Keyboard.Modifiers, key) switch
+        ICommand? command = (modifiers, key) switch
         {
             // 受信箱（§5.10）: T タグ（Del ごみ箱へは下の共通の操作。完全削除は 2026-11-23 になくした）。
             // v0.79.0: K 残す・→ 次へ・1〜9 の移動先はなくした（入れる先はボタンか右クリックで選ぶ。番号は付けない）。R 年齢区分は v0.80.0 で戻した
@@ -679,33 +685,32 @@ public partial class ShellView : UserControl
             (ModifierKeys.None, Key.F2) when !folder && !typing && shell.SelectedWork is not null => shell.RenameCommand,
             (ModifierKeys.None, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.DeleteCommand,
             // 2026-11-24 ユーザー指摘「新着を整理で削除できない」: グループのカード（メディア・作者・フォルダー）を選んで Delete を押すと、中の作品をごみ箱へ
-            (ModifierKeys.None, Key.Delete) when !folder && !typing && !e.IsRepeat && shell.SelectedItem is GroupCard => shell.DeleteSelectedGroupsCommand,
+            (ModifierKeys.None, Key.Delete) when !folder && !typing && !isRepeat && shell.SelectedItem is GroupCard => shell.DeleteSelectedGroupsCommand,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
             // 2026-11-22: 切り取り・コピー・貼り付け・新しいフォルダー（エクスプローラーと同じキー）
-            (ModifierKeys.Control, Key.X) when !typing && shell.IsGalleryPage && !e.IsRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "cut"),
-            (ModifierKeys.Control, Key.C) when !typing && shell.IsGalleryPage && !e.IsRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "copy"),
-            (ModifierKeys.Control, Key.V) when !typing && shell.IsGalleryPage && !e.IsRepeat => shell.PasteFromClipboardCommand,
-            (ModifierKeys.Control | ModifierKeys.Shift, Key.N) when !typing && (folder || shell.CanCreateFolder) && !e.IsRepeat => shell.NewFolderCommand, // 2026-11-23: フォルダーの階層でも
+            (ModifierKeys.Control, Key.X) when !typing && shell.IsGalleryPage && !isRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "cut"),
+            (ModifierKeys.Control, Key.C) when !typing && shell.IsGalleryPage && !isRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "copy"),
+            (ModifierKeys.Control, Key.V) when !typing && shell.IsGalleryPage && !isRepeat => shell.PasteFromClipboardCommand,
+            (ModifierKeys.Control | ModifierKeys.Shift, Key.N) when !typing && (folder || shell.CanCreateFolder) && !isRepeat => shell.NewFolderCommand, // 2026-11-23: フォルダーの階層でも
             // 2026-11-22: 詳細ペイン（エクスプローラーと同じ Alt+Shift+P）
             (ModifierKeys.Alt | ModifierKeys.Shift, Key.P) when shell.IsGalleryPage => shell.ToggleDetailsPaneCommand,
             // 2026-11-22 の★評価（Ctrl+0〜5）は、2026-11-27 ユーザー希望「評価と色ラベルの概念はいらないです」でなくした
             // 2026-11-20 ユーザー指摘「削除の取り消しができない」: エクスプローラーと同じ Ctrl+Z で、ごみ箱へ移した・移した操作を戻す（入力中は文字の取り消し）
-            (ModifierKeys.Control, Key.Z) when !typing && !e.IsRepeat => shell.UndoCommand,
+            (ModifierKeys.Control, Key.Z) when !typing && !isRepeat => shell.UndoCommand,
             _ => null,
         };
         if (command is not null && !command.CanExecute(null) && key == Key.Delete && shell.IsScanning)
         {
             // 2026-11-24 ユーザー指摘「新着を整理で削除できない」: 走査中は削除を止めている。前は何も言わなかった
             shell.StatusText = "走査中は削除できません。走査が終わってからもう一度押してください（右上の「中止」で走査を止められます）";
-            e.Handled = true;
-            return;
+            return true;
         }
         if (command is null)
-            e.Handled = OnGalleryKey(shell, key, Keyboard.Modifiers, e.IsRepeat); // 2026-12-15: 矢印・Enter でカードを選ぶ・開く
-        if (command is null || !command.CanExecute(null))
-            return;
-        e.Handled = true;
+            return OnGalleryKey(shell, key, modifiers, isRepeat); // 2026-12-15: 矢印・Enter でカードを選ぶ・開く
+        if (!command.CanExecute(null))
+            return false;
         command.Execute(null);
+        return true;
     }
 
     /// <summary>「入れる先」のメニューを開いたとき: 中のフォルダーを裏で読む（v0.79.0）。</summary>
@@ -778,9 +783,9 @@ public partial class ShellView : UserControl
     /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・F2 名前の変更・T タグ・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除・
     /// Ctrl+Z 元に戻す（2026-11-20）。相手は下の帯と同じ（左の一覧で選んだ作品、なければ見ている作品）。押しっぱなしで続けて消さない・戻さない。
     /// </summary>
-    private static bool OnViewedOrganizeKey(ShellViewModel shell, Key key, bool isRepeat)
+    private static bool OnViewedOrganizeKey(ShellViewModel shell, Key key, ModifierKeys modifiers, bool isRepeat)
     {
-        (ICommand Command, object? Parameter)? action = (Keyboard.Modifiers, key) switch
+        (ICommand Command, object? Parameter)? action = (modifiers, key) switch
         {
             (ModifierKeys.None, Key.Escape) when shell.HasPicks => (shell.ClearPicksCommand, null),
             (ModifierKeys.Control, Key.A) => (shell.PickAllCommand, null),

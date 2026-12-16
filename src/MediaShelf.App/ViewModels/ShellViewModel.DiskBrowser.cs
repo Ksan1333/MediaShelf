@@ -124,7 +124,10 @@ public sealed partial class ShellViewModel
             if (error is not null)
                 StatusText = error;
             else
+            {
+                RememberRecentFolder(path);
                 SyncDiskTree(path, entries.Where(e => e.IsFolder).Select(e => (e.Path, e.Name))); // 2026-11-24: 左のツリーの同じフォルダーの行も
+            }
             ApplyFilter();
         }
         finally

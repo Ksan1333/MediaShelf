@@ -105,6 +105,8 @@ public sealed partial class ShellViewModel
         shell._pinned = _pinned;
         shell._closedGroups.UnionWith(_closedGroups);
         shell.RefreshNavSections();
+        shell.KeyMap = KeyMap;
+        shell._recentFolders.AddRange(_recentFolders);
         shell.AdoptLibrary(this, null);
         shell.StatusText = ""; // 作ったときの「フォルダーを追加すると…」は、一覧を受け取った分けた窓には当てはまらない
         return shell;

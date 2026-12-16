@@ -103,6 +103,8 @@ public sealed record ViewSettings(
     Dictionary<string, FolderViewSettings>? FolderViews = null,
     int MediaFormatsVersion = 0,
     bool TabsInSidebar = true, // 2026-12-16: 画面のタブをサイドバーに縦に並べる（切ると窓のいちばん上）
+    Dictionary<string, string>? Keys = null, // 2026-12-16: 変えたキーの割り当て（操作の Id → キー。空は「なし」）
+    List<string>? RecentFolders = null, // 2026-12-16: フォルダーの画面で最近開いたフォルダー（新しいタブの窓に出す）
     List<string>? ClosedSideGroups = null, // 2026-12-16: 左のツリーで閉じてあるまとまり
     bool Masonry = false) // 2026-12-15: 段組み。MediaFormatsVersion は 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）
 {

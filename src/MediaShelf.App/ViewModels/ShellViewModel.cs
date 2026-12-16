@@ -204,6 +204,8 @@ public sealed partial class ShellViewModel : ObservableObject
         TabsInSidebar = view.TabsInSidebar;
         _closedGroups.UnionWith(view.ClosedSideGroups ?? []);
         RefreshNavSections();
+        KeyMap = new KeyMap(view.Keys);
+        _recentFolders.AddRange(view.RecentFolders ?? []);
         ClickToPreview = view.ClickToPreview;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         SplitRatio = ClampSplitRatio(view.SplitRatio);
@@ -514,6 +516,8 @@ public sealed partial class ShellViewModel : ObservableObject
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,
             SidebarCollapsed: IsSidebarCollapsed,
             TabsInSidebar: TabsInSidebar,
+            Keys: KeyMap.Save(),
+            RecentFolders: _recentFolders.Count > 0 ? [.. _recentFolders] : null,
             ClosedSideGroups: _closedGroups.Count > 0 ? [.. _closedGroups] : null,
             DuplicateRulesOff: DuplicateRulesOff(),
             DuplicateSimilarImages: FindSimilarImages,

@@ -131,6 +131,7 @@ public partial class ShellView
         "メディア" => SettingsSectionMedia,
         "新着の整理" => SettingsSectionInbox,
         "表示" => SettingsSectionView,
+        ShellViewModel.KeyboardSection => SettingsSectionKeyboard,
         "タグ" => SettingsSectionTag,
         "削除" => SettingsSectionDelete,
         "集める" => SettingsSectionCollect,
