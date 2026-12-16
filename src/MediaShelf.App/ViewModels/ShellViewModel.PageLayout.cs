@@ -112,8 +112,7 @@ public sealed partial class ShellViewModel
         : IsFolderMode ? CanGoUp
         : IsTagsPage ? true // いちばん上は設定の「タグ」
         : IsAuthorCardsPage ? AuthorGroup != AllAuthorsGroup
-        : IsBackupPage ? BackupSection != BackupStatusSection
-        : IsDuplicatesPage ? DuplicateCrumbText != AllDuplicatesKind
+        : IsBackupPage || IsDuplicatesPage ? true // いちばん上はお手入れ（2026-12-16）
         : IsSettingsPage ? SettingsSection != SettingsSections[0]
         : PlainCrumbs.Count > 1;
 
@@ -139,8 +138,10 @@ public sealed partial class ShellViewModel
             OpenTagSettings();
         else if (IsAuthorCardsPage)
             SelectAuthorGroup(AllAuthorsGroup);
-        else if (IsBackupPage)
+        else if (IsBackupPage && BackupSection != BackupStatusSection)
             SelectBackupSection(BackupStatusSection);
+        else if (IsBackupPage || IsDuplicatesPage && DuplicateCrumbText == AllDuplicatesKind)
+            ShowCarePage(CareLabel);
         else if (IsDuplicatesPage)
             SetDuplicateKind(AllDuplicatesKind);
         else if (IsSettingsPage)

@@ -2650,7 +2650,9 @@
                     <DockPanel MinHeight="30">
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
                     <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="バックアップ" Command="{Binding SelectBackupSectionCommand}"
+                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="{x:Static vm:ShellViewModel.CareLabel}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="{x:Static vm:ShellViewModel.CareLabel}" />
+                        <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <Button Style="{StaticResource CrumbButton}" Content="バックアップ" Command="{Binding SelectBackupSectionCommand}"
                                 CommandParameter="{x:Static vm:ShellViewModel.BackupStatusSection}" />
                         <TextBlock x:Name="BackupCrumbSep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                         <Button x:Name="BackupCrumb" Style="{StaticResource CrumbButton}" Content="{Binding BackupSection}" Command="{Binding SelectBackupSectionCommand}"
@@ -2663,7 +2665,9 @@
                     <DockPanel MinHeight="30">
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
                     <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="重複" Command="{Binding SetDuplicateKindCommand}" CommandParameter="すべて" />
+                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="{x:Static vm:ShellViewModel.CareLabel}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="{x:Static vm:ShellViewModel.CareLabel}" />
+                        <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <Button Style="{StaticResource CrumbButton}" Content="重複" Command="{Binding SetDuplicateKindCommand}" CommandParameter="すべて" />
                         <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                         <!-- 2026-11-20 重複画面の段階③: 左のツリーで選んだもの（種類か、フォルダーの組）。今いる場所なので押しても変わらない -->
                         <Button Style="{StaticResource CrumbButton}" Content="{Binding DuplicateCrumbText}" />
@@ -4057,63 +4061,6 @@
                             <TextBlock Text="{Binding DataDirectory}" TextWrapping="Wrap" VerticalAlignment="Center" />
                         </DockPanel>
                     </Border>
-                    <TextBlock Text="データの掃除" Style="{StaticResource SettingsHeading}" />
-                    <TextBlock Style="{StaticResource SettingsNote}" Text="要らなくなったデータを調べて、選んだものだけを消します。作品のファイルには触りません。自動では消しません。" />
-                    <Border Style="{StaticResource SettingsBody}">
-                        <StackPanel>
-                            <StackPanel Visibility="{Binding HasCleanup, Converter={StaticResource BoolToVisibility}}">
-                                <StackPanel.Resources>
-                                    <Style x:Key="CleanupAmount" TargetType="TextBlock">
-                                        <Setter Property="DockPanel.Dock" Value="Right" />
-                                        <Setter Property="Margin" Value="16,0,0,0" />
-                                        <Setter Property="VerticalAlignment" Value="Center" />
-                                    </Style>
-                                    <Style x:Key="CleanupAbout" TargetType="TextBlock" BasedOn="{StaticResource SettingsNote}">
-                                        <Setter Property="Margin" Value="24,2,0,16" />
-                                    </Style>
-                                </StackPanel.Resources>
-                                <DockPanel>
-                                    <TextBlock Style="{StaticResource CleanupAmount}" Text="{Binding CleanupThumbnailText}" />
-                                    <CheckBox Content="使っていないサムネイル" IsChecked="{Binding CleanThumbnails}" IsEnabled="{Binding HasUnusedThumbnails}" />
-                                </DockPanel>
-                                <TextBlock Style="{StaticResource CleanupAbout}" Text="移したり名前を変えたりした作品の、前の絵です。" />
-                                <DockPanel>
-                                    <TextBlock Style="{StaticResource CleanupAmount}" Text="{Binding CleanupRecordText}" />
-                                    <CheckBox Content="見つからない作品の記録" IsChecked="{Binding CleanRecords}" IsEnabled="{Binding HasMissingRecords}" />
-                                </DockPanel>
-                                <StackPanel Margin="24,2,0,16">
-                                    <TextBlock Style="{StaticResource SettingsNote}" Margin="0"
-                                               Text="フォルダーを移したり消したりしたあとに残った記録で、一覧には出ていません。消すと、同じファイルを元の場所に戻しても、前の AI のタグなどは付きません。" />
-                                    <CheckBox Margin="0,8,0,0" Content="{Binding CleanupMarkedText}" IsChecked="{Binding CleanMarkedRecords}" IsEnabled="{Binding CanChooseMarkedRecords}" />
-                                </StackPanel>
-                                <DockPanel>
-                                    <TextBlock Style="{StaticResource CleanupAmount}" Text="{Binding CleanupDatabaseText}" />
-                                    <CheckBox Content="データベースの使っていない場所" IsChecked="{Binding CleanDatabase}" IsEnabled="{Binding CanChooseCleanDatabase}" />
-                                </DockPanel>
-                                <TextBlock Style="{StaticResource CleanupAbout}" Text="データベースを詰めて、ディスクに戻します。記録を消すときは、いつも詰めます。" />
-                                <DockPanel Margin="0,0,0,4">
-                                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="選んだものを消す…" Margin="16,0,0,0" Command="{Binding RunCleanupCommand}" />
-                                    <TextBlock DockPanel.Dock="Right" Text="{Binding CleanupTotalText}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                    <Button HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Content="もう一度調べる" Command="{Binding MeasureCleanupCommand}" />
-                                </DockPanel>
-                            </StackPanel>
-                            <Button HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Content="調べる" Command="{Binding MeasureCleanupCommand}"
-                                    Visibility="{Binding HasNoCleanup, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock Margin="0,8,0,0" Text="調べています…（数十秒かかることがあります）" Foreground="{StaticResource SubtleTextBrush}"
-                                       Visibility="{Binding MeasureCleanupCommand.IsRunning, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock Margin="0,8,0,0" Text="{Binding CleanupNote}" TextWrapping="Wrap">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding CleanupNote}" Value="">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </StackPanel>
-                    </Border>
                     </StackPanel>
                     </Border>
 
@@ -4380,6 +4327,18 @@
             <ContentControl x:Name="CollectHost" Margin="0,-8,0,0" Focusable="False" Visibility="{Binding IsCollectPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- スマホから見る（2026-11-30 ユーザー「ツールに組み込んで、別ウインドウで開かないように」）: 中身は Remote/RemotePage。初めて開いたときに ShellView.xaml.cs で作る -->
+            <ContentControl x:Name="CareHost" Focusable="False">
+                <ContentControl.Style>
+                    <!-- お手入れ（2026-12-16）と、その中の「掃除」: 中身は CarePage。初めて開いたときに ShellView.xaml.cs で作る -->
+                    <Style TargetType="ContentControl">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsCarePage}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                            <DataTrigger Binding="{Binding IsCleanupPage}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ContentControl.Style>
+            </ContentControl>
             <ContentControl x:Name="RemoteHost" Focusable="False" Visibility="{Binding IsRemotePage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- コミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」）: 中身は Collect/ComikePage。初めて開いたときに ShellView.xaml.cs で作る -->
@@ -4556,13 +4515,13 @@
                                                 </ContextMenu>
                                             </Border.ContextMenu>
                                         <DockPanel>
-                                            <Button DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Content="実行…" CommandParameter="{Binding}"
+                                            <!-- 2026-12-16: 照合・除外・外すは、行の右クリックと「…」に（お手入れの片付け） -->
+                                            <Button DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Click="OnRowMenuClick" ToolTip="ほかの操作" AutomationProperties.Name="ほかの操作">
+                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE712;" />
+                                            </Button>
+                                            <Button DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Content="実行…" CommandParameter="{Binding}"
                                                     ToolTip="この完全バックアップを行う（一覧を確かめてから）。外すときは行を右クリック"
                                                     Command="{Binding DataContext.RunMirrorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <!-- 2026-11-20 段階⑤: 組の設定として、除外の型を決める（右クリックの「除外の設定…」と同じ） -->
-                                            <Button DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" Style="{StaticResource FilterButton}" Content="除外…" CommandParameter="{Binding}"
-                                                    ToolTip="比べないもの（キャッシュ・一時ファイルなど）の型を決める。当たるものは両側とも比べず、写さず、ごみ箱フォルダーへも移さない"
-                                                    Command="{Binding DataContext.EditMirrorExcludesCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                             <StackPanel>
                                                 <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
@@ -5272,22 +5231,13 @@
                             <TextBlock Margin="0,10,0,0" Text="スマホから見る" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="バックアップ" ToolTip="ツール › バックアップ">
+                    <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="お手入れ" ToolTip="ツール › お手入れ（バックアップ・重複・掃除）">
                         <StackPanel HorizontalAlignment="Center">
                             <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
-                                    Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=バックアップ, Source={x:Null}}">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE895;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=お手入れ, Source={x:Null}}">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE90F;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
-                            <TextBlock Margin="0,10,0,0" Text="バックアップ" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="重複" ToolTip="ツール › 重複">
-                        <StackPanel HorizontalAlignment="Center">
-                            <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
-                                    Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=重複, Source={x:Null}}">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <TextBlock Margin="0,10,0,0" Text="重複" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                            <TextBlock Margin="0,10,0,0" Text="お手入れ" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
                         </StackPanel>
                     </Button>
                 </WrapPanel>

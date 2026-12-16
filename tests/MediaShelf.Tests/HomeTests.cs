@@ -240,7 +240,7 @@ public sealed class HomeTests : IDisposable
         // 2026-12-16 ユーザー「タグ別の画面がいらないかもしれん。使ったことないから」: タグの一覧は、設定の「タグ」から開く
         Assert.Equal(["フォルダー", "メディア別", "作者別"], shown.Where(n => n.Section == "ライブラリ").Select(n => n.Label));
         // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで」: 重複の上に「スマホから見る」。2026-12-15 ユーザー「できればコミケモードが欲しいんだ。ツールあたりに」
-        Assert.Equal(["新着の整理", "バックアップ", "スマホから見る", "コミケモード", "重複"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.Equal(["新着の整理", "スマホから見る", "コミケモード", "お手入れ"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
         Assert.DoesNotContain(shown, n => n.IsMedia);
         // MediaPick の統合の段階3: 「集める」の欄（サイト、ダウンロード）
         Assert.Equal(["サイト", "ダウンロード"], shown.Where(n => n.Section == "集める").Select(n => n.Label));
@@ -276,7 +276,9 @@ public sealed class HomeTests : IDisposable
         shell.SelectedNav = Nav("バックアップ");
         Assert.True(shell.IsBackupPage);
         Assert.False(shell.HasPageTabs); // 2026-11-10: バックアップは左の一覧の項目に戻した（ホームのタブはやめた）
-        Assert.Same(Nav("バックアップ"), shell.SidebarNav);
+        Assert.Same(Nav("お手入れ"), shell.SidebarNav); // 2026-12-16: お手入れの中
+        shell.ReturnToSidebarItem(Nav("お手入れ"));
+        Assert.True(shell.IsCarePage);
 
         shell.SidebarNav = Nav("メディア別");
         Assert.False(shell.HasPageTabs);

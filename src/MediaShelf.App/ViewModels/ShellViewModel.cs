@@ -56,6 +56,11 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>重複ファイルの画面（v1.12.0）。</summary>
     public bool IsDuplicates => Label == "重複";
 
+    /// <summary>お手入れ（2026-12-16。バックアップ・重複・掃除のカード）と、その中の掃除。</summary>
+    public bool IsCare => Label == ShellViewModel.CareLabel;
+
+    public bool IsCleanup => Label == ShellViewModel.CleanupLabel && Host == ShellViewModel.CareLabel;
+
     /// <summary>スマホから見る（2026-11-30。サーバーの設定のページ。Remote/RemotePage）。</summary>
     public bool IsRemote => Label == ShellViewModel.RemoteLabel;
 
@@ -160,12 +165,15 @@ public sealed partial class ShellViewModel : ObservableObject
             // 2026-11-11 ユーザー指定: ツールは 新着の整理・バックアップ・重複（作者・タグはライブラリへ）
             new("ツール", "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
             new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
-            new("ツール", "バックアップ", "", null),
             // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで、別ウインドウで開かないように」: サーバーの窓をやめ、ここに設定のページ
             new("ツール", RemoteLabel, "", null),
             // 2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」（重複は最後のまま。分割線はそのすぐ下）
             new("ツール", ComikeLabel, "", null),
-            new("ツール", "重複", "", null),
+            // 2026-12-16 ユーザー「バックアップと重複がなんかいまいち…まとめちゃうのどうかな？」: 「お手入れ」1 つにし、中の 3 つ（掃除は設定から移した）はカードから開く
+            new("ツール", CareLabel, "\uE90F", null),
+            new("", BackupLabel, "\uE895", null, Host: CareLabel),
+            new("", DuplicatesHubLabel, "\uE8C8", null, Host: CareLabel),
+            new("", CleanupLabel, "\uEA99", null, Host: CareLabel),
             new("", "設定", "", null),
         ];
         var nav = new ListCollectionView(_nav);
@@ -206,6 +214,7 @@ public sealed partial class ShellViewModel : ObservableObject
         RefreshNavSections();
         KeyMap = new KeyMap(view.Keys);
         _recentFolders.AddRange(view.RecentFolders ?? []);
+        _lastDuplicates = view.LastDuplicates;
         ClickToPreview = view.ClickToPreview;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         SplitRatio = ClampSplitRatio(view.SplitRatio);
@@ -292,7 +301,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -517,6 +526,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SidebarCollapsed: IsSidebarCollapsed,
             TabsInSidebar: TabsInSidebar,
             Keys: KeyMap.Save(),
+            LastDuplicates: _lastDuplicates,
             RecentFolders: _recentFolders.Count > 0 ? [.. _recentFolders] : null,
             ClosedSideGroups: _closedGroups.Count > 0 ? [.. _closedGroups] : null,
             DuplicateRulesOff: DuplicateRulesOff(),
@@ -924,6 +934,8 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowDetailPane));
         OnPropertyChanged(nameof(IsBackupPage));
         OnPropertyChanged(nameof(IsDuplicatesPage));
+        OnPropertyChanged(nameof(IsCleanupPage));
+        OnPropertyChanged(nameof(IsCarePage));
         OnPropertyChanged(nameof(IsRemotePage));
         OnPropertyChanged(nameof(IsComikePage));
         OnPropertyChanged(nameof(IsCollectPage));
@@ -937,7 +949,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _ = LoadExcludedAsync();
             _ = LoadBackupsAsync();
         }
-        if (value.IsBackup)
+        if (value.IsBackup || value.IsCare)
         {
             _ = LoadInterruptedAsync();
             _ = LoadBackupsAsync();

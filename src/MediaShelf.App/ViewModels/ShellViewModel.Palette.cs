@@ -136,7 +136,7 @@ public sealed partial class ShellViewModel
         var words = SearchWords(text);
         foreach (var tab in ScreenTabs.Where(t => t != _activeTab && MatchesAll($"{t.Title} {t.Path}", words)).Take(5))
             yield return TabRow(tab);
-        foreach (var page in _nav.Where(n => IsNavReachable(n) && !n.IsTab && !n.IsTags && MatchesAll(n.Label, words)))
+        foreach (var page in _nav.Where(n => IsNavReachable(n) && (!n.IsTab || n.Host == CareLabel) && !n.IsTags && MatchesAll(n.Label, words)))
             yield return PageRow(page, page.IsMedia ? "メディア" : "画面");
         var shown = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         (string Path, string Name, string Hint)[] folders =

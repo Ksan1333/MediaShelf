@@ -543,12 +543,17 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsDuplicates); // v1.12.0
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsDuplicatesPage, shell.IsPlaceholderPage));
 
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsCare); // 2026-12-16
+        Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsCarePage, shell.IsPlaceholderPage));
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsCleanup);
+        Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsCleanupPage, shell.IsPlaceholderPage));
+
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "サイト"); // MediaPick の統合の段階3
         Assert.Equal((false, true, "サイト", false), (shell.IsGalleryPage, shell.IsCollectPage, shell.CollectPageName, shell.IsPlaceholderPage));
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ダウンロード");
         Assert.Equal((true, "ダウンロード"), (shell.IsCollectPage, shell.CollectPageName));
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsHome && !n.IsCollect && !n.IsRemote && !n.IsComike))
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsCare && !n.IsCleanup && !n.IsHome && !n.IsCollect && !n.IsRemote && !n.IsComike))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);

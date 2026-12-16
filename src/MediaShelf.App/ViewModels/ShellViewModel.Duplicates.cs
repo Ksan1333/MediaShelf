@@ -747,6 +747,7 @@ public partial class ShellViewModel
             });
             var scan = await Task.Run(() => _library.FindDuplicates(folders, excluded, findSimilar, progress, cancel.Token));
             ApplyDuplicateScan(scan);
+            RememberDuplicates();
             StatusText = scan.Cancelled ? "重複を探すのを中止しました（次は続きから探します）" : DuplicateTitle;
         }
         finally
@@ -1295,6 +1296,7 @@ public partial class ShellViewModel
         if (result is null)
             return;
         ApplyRecycleResult(result);
+        RememberDuplicates();
         // 2026-11-22: DB が使用中でライブラリから外せなかった分は、あとで試し直す（書けたなら、前に外せなかった分も今試す）
         AfterRecycleBatch(result);
         // 作品の一覧からも除く。2026-11-17: 除いた作品だけを入れ替える（前はライブラリ全体を読み直していた。

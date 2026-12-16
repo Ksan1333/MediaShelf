@@ -74,6 +74,8 @@ public sealed partial class ShellViewModel
             OnPropertyChanged(nameof(CanSplitWithGallery));
         if (e.PropertyName is nameof(IsMediaListVisible) or nameof(IsViewerOnly) or nameof(SplitWithGallery))
             UpdateSplitShown();
+        if (AffectsCare(e.PropertyName))
+            RefreshCare();
         if (AffectsPageArrows(e.PropertyName))
             RaisePageArrows();
         if (e.PropertyName is nameof(HasActiveFilter) or nameof(HasWorkFilter) or nameof(ShowGalleryFilterBar))

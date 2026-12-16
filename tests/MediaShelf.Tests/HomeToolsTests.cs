@@ -53,13 +53,15 @@ public sealed class HomeToolsTests : IDisposable
         var sidebar = shell.NavView.Cast<NavItem>().ToList();
         Assert.Contains("新着の整理", sidebar.Select(n => n.Label));
         Assert.DoesNotContain("受信箱", sidebar.Select(n => n.Label));
-        Assert.Equal(["新着の整理", "バックアップ", "スマホから見る", "コミケモード", "重複"], sidebar.Where(n => n.Section == "ツール").Select(n => n.Label)); // 2026-11-11。2026-11-30 スマホから見る。2026-12-15 コミケモード
+        Assert.Equal(["新着の整理", "スマホから見る", "コミケモード", "お手入れ"], sidebar.Where(n => n.Section == "ツール").Select(n => n.Label)); // 2026-11-11。2026-11-30 スマホから見る。2026-12-15 コミケモード
         Assert.DoesNotContain(sidebar, n => n.Label is "ガイド" or "設定");
         Assert.Equal(["設定"], shell.FooterNavs.Select(n => n.Label)); // 2026-11-11 ガイドは削除
 
         shell.ShowHome();
         Assert.False(shell.HasPageTabs); // ホームにタブはない
-        shell.SidebarNav = sidebar.Single(n => n.Label == "重複");
+        shell.SidebarNav = sidebar.Single(n => n.Label == "お手入れ");
+        Assert.True(shell.IsCarePage);
+        shell.OpenCareCommand.Execute(shell.CareCards[1]);
         Assert.True(shell.IsDuplicatesPage);
         Assert.Null(shell.FooterNav);
         shell.FooterNav = shell.FooterNavs.Single(n => n.Label == "設定");

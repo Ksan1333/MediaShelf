@@ -36,6 +36,11 @@ public partial class ShellViewModel
             OpenTagSettings();
             return;
         }
+        if (item.IsCare && ReferenceEquals(item, SidebarOf(SelectedNav)))
+        {
+            SelectedNav = item; // 中の画面から、カードへ戻る
+            return;
+        }
         if (item.Label != MediaHubLabel || !ReferenceEquals(item, SidebarOf(SelectedNav)))
             return;
         if (SelectedNav is { IsMedia: true })
@@ -76,6 +81,8 @@ public partial class ShellViewModel
         get
         {
             var host = HostOf(SelectedNav);
+            if (host.IsCare)
+                return []; // お手入れの中はカードから入る（タブは出さない。2026-12-16）
             var children = _nav.Where(n => n.Host == host.Label).ToList();
             if (children.Count == 0)
                 return [];

@@ -56,7 +56,7 @@ public static class SnapshotScenario
                 if (options.Page == "設定") // v0.61.0: 設定の「新着の整理にするフォルダー」の見本
                     library.SetFolderSetting(new FolderSetting(added.Root.Id, "70_youtube", FolderHandling.Inbox, null));
                 // 受信箱の見本（§5.10）: 受信箱の画面を描くときだけ、YouTube と動画のフォルダーを受信箱にする
-                if (options.Page is "新着の整理" or "バックアップ")
+                if (options.Page is "新着の整理" or "バックアップ" or "お手入れ")
                 {
                     if (options.Page == "新着の整理")
                     {
@@ -75,7 +75,7 @@ public static class SnapshotScenario
                         Directory.CreateDirectory(Path.Combine(root, @"20_anime\架空の監督\秋の架空作品"));
                         Directory.CreateDirectory(Path.Combine(root, @"30_manga\架空作者 (架空サークル)\秋の短編集"));
                     }
-                    if (options.Page == "バックアップ")
+                    if (options.Page is "バックアップ")
                     {
                         // 中断した操作の見本（P4-1）: 別ドライブへのコピーの途中で止まり、途中のコピーが残っている
                         var from = Path.Combine(root, @"70_youtube\27 旅行\20240105 - 架空の旅行記 [abcDEF12345].mp4");
@@ -111,7 +111,7 @@ public static class SnapshotScenario
                 if (options.Page == "設定")
                     library.ExcludeWorks(library.ListWorks().Where(w => w.SourcePath.EndsWith("壊れた.zip", StringComparison.Ordinal)).ToList());
                 // 完全バックアップの見本（ライブラリの外の架空のフォルダー → 架空のバックアップ先）。v1.3.0: 進み具合の見本では作らない（場所に利用者名が入る）
-                if (options.Page == "バックアップ" && options.Dialog != "backup-progress")
+                if (options.Page is "バックアップ" or "お手入れ" && options.Dialog != "backup-progress")
                 {
                     var mirrorSource = Directory.CreateDirectory(Path.Combine(temp, "mirror", "架空のゲームのセーブ")).FullName;
                     var mirrorTarget = Directory.CreateDirectory(Path.Combine(temp, "mirror-backup", "セーブの写し")).FullName;
@@ -554,6 +554,12 @@ public static class SnapshotScenario
                     shell.LoadDuplicateThumbnails();
                     if (options.Preview)
                         shell.ShowFindingForSnapshot(); // v1.12.0: -Preview は探している途中（手順・割合・残り時間）
+                }
+                if (shell.IsCarePage)
+                {
+                    shell.LoadInterrupted();
+                    shell.LoadBackups();
+                    shell.SeedCare();
                 }
                 if (shell.IsBackupPage)
                 {

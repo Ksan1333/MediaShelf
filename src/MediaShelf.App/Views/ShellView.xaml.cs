@@ -74,6 +74,8 @@ public partial class ShellView : UserControl
                 if (shell.CollectPageName is { } collectPage)
                     ShowCollect(shell, collectPage);
                 ShowArtists(shell);
+                if (shell.IsCarePage || shell.IsCleanupPage)
+                    ShowCare();
                 if (shell.IsRemotePage)
                     ShowRemote();
                 if (shell.IsComikePage)
@@ -431,6 +433,22 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>「ツール › スマホから見る」のページ（2026-11-30）。初めて開いたときに作る（見えている間だけサーバーに問い合わせる）。</summary>
+    private void ShowCare() => CareHost.Content ??= new CarePage(); // お手入れ（2026-12-16）
+
+    /// <summary>行の「…」: その行の右クリックのメニューを、ボタンの下に出す。</summary>
+    private void OnRowMenuClick(object sender, RoutedEventArgs e)
+    {
+        for (DependencyObject? at = sender as Button; at is not null; at = VisualTreeHelper.GetParent(at))
+            if (at is FrameworkElement { ContextMenu: { } menu })
+            {
+                menu.PlacementTarget = (UIElement)sender;
+                menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+                menu.DataContext = (sender as FrameworkElement)?.DataContext;
+                menu.IsOpen = true;
+                return;
+            }
+    }
+
     private void ShowRemote()
     {
         if (RemoteHost.Content is not null)
@@ -519,6 +537,8 @@ public partial class ShellView : UserControl
             ShowCollect(shell, collectPage);
         if (e.PropertyName is nameof(ShellViewModel.IsArtistsPage) or nameof(ShellViewModel.ShowAuthorParts))
             ShowArtists(shell);
+        if (e.PropertyName == nameof(ShellViewModel.IsCarePage) && (shell.IsCarePage || shell.IsCleanupPage))
+            ShowCare();
         if (e.PropertyName == nameof(ShellViewModel.IsRemotePage) && shell.IsRemotePage)
             ShowRemote();
         if (e.PropertyName == nameof(ShellViewModel.IsComikePage) && shell.IsComikePage)
