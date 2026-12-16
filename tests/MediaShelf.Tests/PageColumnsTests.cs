@@ -218,17 +218,17 @@ public sealed class PageColumnsTests : IDisposable
         var (view, _) = Open("バックアップ");
 
         UiThread.Layout(view, Maximized, 1392);
-        var page = (PageColumns)view.FindName("BackupColumn");
-        var (status, mirrors) = (Place((UIElement)view.FindName("BackupStatusCard")), Place((UIElement)view.FindName("MirrorSection")));
+        var page = (PageColumns)view.FindPart("BackupColumn")!;
+        var (status, mirrors) = (Place((UIElement)view.FindPart("BackupStatusCard")!), Place((UIElement)view.FindPart("MirrorSection")!));
         Assert.Equal((0, 0), (status.X, status.Y));
         Assert.InRange(status.Width, 600, 1000);
         Assert.True(mirrors.X > status.Right); // 今の状態の右に、組の一覧
         Assert.Equal(page.ActualWidth, mirrors.Right, 0);
-        AssertFillsWithoutStretching(All<PageColumns>((DependencyObject)view.FindName("MirrorList")).Single(), columns: 2);
+        AssertFillsWithoutStretching(All<PageColumns>((DependencyObject)view.FindPart("MirrorList")!).Single(), columns: 2);
 
         UiThread.Layout(view, Ordinary, 800);
         AssertOneColumn(page);
-        AssertOneColumn(All<PageColumns>((DependencyObject)view.FindName("MirrorList")).Single());
+        AssertOneColumn(All<PageColumns>((DependencyObject)view.FindPart("MirrorList")!).Single());
     });
 
     [Fact]
@@ -247,11 +247,11 @@ public sealed class PageColumnsTests : IDisposable
         Assert.Equal(4, shell.DuplicateGroups.Count);
 
         UiThread.Layout(view, Maximized, 1392);
-        var head = (PageColumns)view.FindName("DuplicateHead");
-        var (status, tools) = (Place((UIElement)view.FindName("DuplicateStatusCard")), Place((UIElement)view.FindName("DuplicateToolbar")));
+        var head = (PageColumns)view.FindPart("DuplicateHead")!;
+        var (status, tools) = (Place((UIElement)view.FindPart("DuplicateStatusCard")!), Place((UIElement)view.FindPart("DuplicateToolbar")!));
         Assert.True(tools.X > status.Right); // 今の状態の右に、絞り込みと自動で選ぶ
         Assert.Equal((head.ActualWidth, status.Bottom), (tools.Right, tools.Bottom)); // 右端まで使い、下端がそろう
-        var groups = All<PageColumns>((DependencyObject)view.FindName("DuplicateGroupList")).First();
+        var groups = All<PageColumns>((DependencyObject)view.FindPart("DuplicateGroupList")!).First();
         AssertFillsWithoutStretching(groups, columns: 3);
 
         UiThread.Layout(view, Ordinary, 800);
@@ -278,7 +278,7 @@ public sealed class PageColumnsTests : IDisposable
     {
         var (view, shell) = Open("設定");
         UiThread.Layout(view, Maximized, 1392);
-        var page = (PageColumns)view.FindName("SettingsColumn");
+        var page = (PageColumns)view.FindPart("SettingsColumn")!;
         AssertFillsWithoutStretching(page, columns: 3);
 
         // ツリーで選んだ節は、スクロールの要らない所にあっても、選んだまま
@@ -299,8 +299,8 @@ public sealed class PageColumnsTests : IDisposable
     {
         var (view, shell) = Open("設定");
         UiThread.Layout(view, width, 600);
-        var scroll = (ScrollViewer)view.FindName("SettingsScroll");
-        var page = (PageColumns)view.FindName("SettingsColumn");
+        var scroll = (ScrollViewer)view.FindPart("SettingsScroll")!;
+        var page = (PageColumns)view.FindPart("SettingsColumn")!;
         Assert.True(scroll.ScrollableHeight > 0);
         scroll.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }); // 自分で動かし始めた
 

@@ -128,15 +128,15 @@ public partial class ShellView
 
     private FrameworkElement? SettingsSectionElement(string? section) => section switch
     {
-        "メディア" => SettingsSectionMedia,
-        "新着の整理" => SettingsSectionInbox,
-        "表示" => SettingsSectionView,
-        ShellViewModel.KeyboardSection => SettingsSectionKeyboard,
-        "タグ" => SettingsSectionTag,
-        "削除" => SettingsSectionDelete,
-        "集める" => SettingsSectionCollect,
-        "データ" => SettingsSectionData,
-        "その他" => SettingsSectionOther,
+        "メディア" => SettingsPart("SettingsSectionMedia"),
+        "新着の整理" => SettingsPart("SettingsSectionInbox"),
+        "表示" => SettingsPart("SettingsSectionView"),
+        ShellViewModel.KeyboardSection => SettingsPart("SettingsSectionKeyboard"),
+        "タグ" => SettingsPart("SettingsSectionTag"),
+        "削除" => SettingsPart("SettingsSectionDelete"),
+        "集める" => SettingsPart("SettingsSectionCollect"),
+        "データ" => SettingsPart("SettingsSectionData"),
+        "その他" => SettingsPart("SettingsSectionOther"),
         _ => null,
     };
 
@@ -176,6 +176,8 @@ public partial class ShellView
 
     private void SettleSettingsScroll()
     {
+        if (!IsBuilt(SettingsHost))
+            return; // 設定をまだ開いていない（開いて並べ終わったときに合わせる。OnSettingsLayoutUpdated）
         if (_settingsSettleSection is { } section && SettingsSectionOffset(section) is { } offset && Math.Abs(offset - SettingsScroll.VerticalOffset) >= 1)
             SettingsScroll.ScrollToVerticalOffset(offset);
     }

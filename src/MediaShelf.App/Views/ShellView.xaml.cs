@@ -552,7 +552,7 @@ public partial class ShellView : UserControl
         if (e.PropertyName is nameof(ShellViewModel.IsSplitShown) or nameof(ShellViewModel.SplitRatio))
             ApplySplitLayout();
         if (e.PropertyName == nameof(ShellViewModel.DuplicatePageText))
-            DuplicateScroll.ScrollToTop(); // v1.12.0: ページを替えたら上から見る
+            Built<ScrollViewer>(DuplicatesHost, "DuplicateScroll")?.ScrollToTop(); // v1.12.0: ページを替えたら上から見る
         if (e.PropertyName == nameof(ShellViewModel.HoverPreview))
             OnHoverPreviewChanged(shell);
         if (!IsFullScreen)

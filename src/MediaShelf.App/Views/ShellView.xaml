@@ -3556,7 +3556,9 @@
                  目次を押すとその節へスクロールし、スクロールすると目次の印がいま見ている節に動く。最大化したときは目次と本文を真ん中に置く -->
             <!-- 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 目次をバックアップと同じ左のツリーにし、本文は右まで広げる（上に帯「設定 › 節」） -->
             <!-- 2026-12-15: 広い窓では、節を 2〜3 列に分ける（PageColumns）。1 列のまま広げると、名前と右のボタンが 1,600px も離れていた -->
-            <DockPanel x:Name="SettingsPage" Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}">
+            <!-- 2026-12-16 軽量化: この画面は、初めて開いたときに作る（隠れている ContentControl は並べないので、中のひな型も作られない。ShellView.Pages.cs） -->
+            <ContentControl x:Name="SettingsHost" Focusable="False" Content="{Binding}" Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
+            <DockPanel>
             <!-- 2026-11-27: 目次のツリーはサイドバーの下の段へ移した（SettingsSideTree。同日ユーザー希望「全ての画面のレイアウトを統一させたい」） -->
             <ScrollViewer x:Name="SettingsScroll" Grid.Column="2" VerticalScrollBarVisibility="Auto" ScrollChanged="OnSettingsScrolled"
                           PreviewMouseWheel="OnSettingsUserScroll" PreviewMouseDown="OnSettingsUserScroll" PreviewKeyDown="OnSettingsUserScroll">
@@ -4130,9 +4132,12 @@
                 </views:PageColumns>
             </ScrollViewer>
             </DockPanel>
+            </DataTemplate></ContentControl.ContentTemplate></ContentControl>
 
             <!-- タグの管理画面（§5.3）: 名前の変更・統合（別名）・削除・そのタグの作品を見る -->
-            <DockPanel Margin="16,0,16,8" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">
+            <!-- 2026-12-16 軽量化: この画面は、初めて開いたときに作る（隠れている ContentControl は並べないので、中のひな型も作られない。ShellView.Pages.cs） -->
+            <ContentControl x:Name="TagsHost" Focusable="False" Content="{Binding}" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
+            <DockPanel Margin="16,0,16,8" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">
                 <!-- 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」:
                      左に付け方ごとのフォルダー（すべて・AI タグ・自分で付けたタグ・フォルダータグ）。フォルダーを選ぶと右にそのタグを並べ、開くとタグの名前が並ぶ（押すとそのタグの作品） -->
                 <Grid>
@@ -4254,10 +4259,13 @@
                     </ScrollViewer>
                 </Grid>
             </DockPanel>
+            </DataTemplate></ContentControl.ContentTemplate></ContentControl>
 
             <!-- v1.15.0 作者の画面（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」）: 「作者^名前」のフォルダーを名前ごとにつないだカード。
                  ダブルクリックで作者の画面（メディアのフォルダーのカード → 作品） -->
-            <DockPanel Margin="16,0,16,8" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">
+            <!-- 2026-12-16 軽量化: この画面は、初めて開いたときに作る（隠れている ContentControl は並べないので、中のひな型も作られない。ShellView.Pages.cs） -->
+            <ContentControl x:Name="AuthorsHost" Focusable="False" Content="{Binding}" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
+            <DockPanel Margin="16,0,16,8" Background="Transparent" ContextMenu="{StaticResource GalleryMenu}">
                 <!-- 2026-11-13 ユーザー希望「作者別も似たようなUIに揃えられる？」: タグ別と同じく、左にメディアごとのまとまり（選ぶとそのメディアの作者だけ。開くと作者の名前） -->
                 <Grid>
                     <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
@@ -4350,6 +4358,7 @@
                     </ScrollViewer>
                 </Grid>
             </DockPanel>
+            </DataTemplate></ContentControl.ContentTemplate></ContentControl>
 
             <!-- 集める（MediaPick の統合の段階3。2026-11-11）: サイト・ダウンロード。中身は初めて開いたときに ShellView.xaml.cs で作る -->
             <!-- 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: 左右はほかの画面と同じ 16（中の画面が持つ） -->
@@ -4380,7 +4389,9 @@
             <!-- 2026-11-14 ユーザー希望「バックアップと重複画面のUIをなおして」: 左にほかの画面と同じツリー（節へ送る）。
                  「全画面にするとカードが左端に寄ってる」: 幅の上限（1000）をやめ、右まで広げる -->
             <!-- 2026-12-15 ユーザー指摘「画面を最大にすると…横にびよーんと伸びる」: 広い窓では 左の列に今の状態と気をつけること、右の列に完全バックアップの組を 1 枚ずつ並べる（PageColumns） -->
-            <DockPanel x:Name="BackupPage" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}">
+            <!-- 2026-12-16 軽量化: この画面は、初めて開いたときに作る（隠れている ContentControl は並べないので、中のひな型も作られない。ShellView.Pages.cs） -->
+            <ContentControl x:Name="BackupHost" Focusable="False" Content="{Binding}" Visibility="{Binding IsBackupPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
+            <DockPanel>
             <!-- 2026-11-27: 節のツリーはサイドバーの下の段へ移した（BackupSideTree） -->
             <ScrollViewer x:Name="BackupScroll" VerticalScrollBarVisibility="Auto">
                 <Grid Margin="16,8,16,24">
@@ -4619,10 +4630,13 @@
                 </Grid>
             </ScrollViewer>
             </DockPanel>
+            </DataTemplate></ContentControl.ContentTemplate></ContentControl>
 
             <!-- v1.12.0（2026-11-10 ユーザー希望「重複ファイルがないか探して一覧に出す機能が欲しい。作ってもらった html みたいな UI で、その UI 上で削除することができるようにしたい」）:
                  上に状態と操作（固定）、下に中身が同じファイルの組ごとにカードを横に並べる。チェックしたものを確認のあとでごみ箱へ移す -->
-            <DockPanel x:Name="DuplicatesPage" Visibility="{Binding IsDuplicatesPage, Converter={StaticResource BoolToVisibility}}">
+            <!-- 2026-12-16 軽量化: この画面は、初めて開いたときに作る（隠れている ContentControl は並べないので、中のひな型も作られない。ShellView.Pages.cs） -->
+            <ContentControl x:Name="DuplicatesHost" Focusable="False" Content="{Binding}" Visibility="{Binding IsDuplicatesPage, Converter={StaticResource BoolToVisibility}}"><ContentControl.ContentTemplate><DataTemplate>
+            <DockPanel>
                 <!-- 2026-11-14 ユーザー希望「ほかの画面とそろえる」の種類のツリー（選ぶとその種類に絞る）は、2026-11-27 からサイドバーの下の段 -->
                 <!-- 2026-12-15 ユーザー指摘「画面を最大にすると…横にびよーんと伸びる」: 広い窓では 左に今の状態、右端の列に進み具合と操作をまとめ、下の組のカードも列に分ける（PageColumns） -->
                 <views:PageColumns x:Name="DuplicateHead" DockPanel.Dock="Top" StretchLast="True" NarrowBelow="800">
@@ -5186,6 +5200,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </DockPanel>
+            </DataTemplate></ContentControl.ContentTemplate></ContentControl>
 
             <!-- ホーム（v0.57.0。仮 UI）: 上に数（押すとその画面へ）、下に 続きから・最近追加・お気に入り・最近使った。作品のカードは一覧と同じ（右クリック・ダブルクリックで開く） -->
             <!-- ホーム（2026-11-30 ユーザー「chrome の新規タブみたいに空白があって真ん中より下に横にアイコンが並んでるイメージ」
@@ -5286,8 +5301,11 @@
 
         <!-- アプリ内のビューア（マンガ・画像）。ビューアだけのときは一覧の上に重ねる（サイドバーにはメディアの一覧。全画面のときはサイドバーも覆う）。
              ギャラリーと並べているときは右の列（ViewerColumn）に出す（列は画面の ApplySplitLayout が決める） -->
-        <views:ViewerView x:Name="Viewer" Grid.Column="1" DataContext="{Binding FullViewer}" MouseRightButtonUp="OnViewerRightClick"
-                          Visibility="{Binding DataContext.IsViewerFull, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
+        <!-- 2026-12-16 軽量化: 中身は、初めてビューアを出すときに作る -->
+        <ContentControl x:Name="Viewer" Grid.Column="1" Focusable="False" Content="{Binding FullViewer}" MouseRightButtonUp="OnViewerRightClick"
+                        Visibility="{Binding IsViewerFull, Converter={StaticResource BoolToVisibility}}">
+            <ContentControl.ContentTemplate><DataTemplate><views:ViewerView /></DataTemplate></ContentControl.ContentTemplate>
+        </ContentControl>
 
         <!-- ギャラリーと並べる（2026-11-22）: 左のギャラリーと右のビューアの区切り。ドラッグして幅を変える（幅は覚える） -->
         <GridSplitter x:Name="SplitDivider" Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"

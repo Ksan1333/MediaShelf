@@ -130,7 +130,7 @@ public sealed class PageToolsTests : IDisposable
         var view = new ShellView { DataContext = shell };
         shell.SelectedNav = Nav(shell, "設定");
         UiThread.Layout(view, 1280, 800);
-        var open = (Button)view.FindName("OpenTagListButton");
+        var open = (Button)view.FindPart("OpenTagListButton")!;
         Assert.True(IsShown(open));
         open.Command.Execute(open.CommandParameter);
         UiThread.Layout(view, 1280, 800);
