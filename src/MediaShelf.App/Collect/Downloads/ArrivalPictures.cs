@@ -202,7 +202,7 @@ internal sealed class ArrivalPictures(Func<string, string, string> thumbPath, Di
                     picture = OfFile?.Invoke(path);
                 if (NeedsLength(item))
                 {
-                    if (FileClassifier.Classify(path) == FileCategory.Archive)
+                    if (FileClassifier.Classify(path) is FileCategory.Archive or FileCategory.Pdf)
                         pages = MediaLength.PagesOf(path);
                     else if (MediaLength.OfVideo(path) is { } length)
                         seconds = Math.Max(1, (int)Math.Round(length.TotalSeconds));

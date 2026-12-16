@@ -1,4 +1,5 @@
 using MediaShelf.Collecting;
+using MediaShelf.Core.Model;
 using System.Diagnostics;
 using System.Collections.ObjectModel;
 using System.IO;
@@ -325,7 +326,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             {
                 var target = await ChooseTargetAsync(job, Path.GetExtension(args.ResultFilePath), Path.GetFileName(args.ResultFilePath));
                 if (target is null) { args.Cancel = true; return; }
-                args.ResultFilePath = target;
+                args.ResultFilePath = await ArrivingAsync(job, target);
                 args.Handled = true;
                 job.Path = target;
                 job.State = DownloadState.Downloading;
@@ -554,7 +555,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                             started.TrySetCanceled();
                             return;
                         }
-                        a.ResultFilePath = target;
+                        a.ResultFilePath = await ArrivingAsync(job, target);
                         a.Handled = true; // 既定のダウンロード表示を出さない
                         job.Path = target;
                         started.TrySetResult(a.DownloadOperation);
@@ -660,6 +661,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     {
         var ct = job.Cancellation.Token;
         string? partial = null;
+        var asPdf = PostPdf.IsOn(store, Sources.Pawchive); // 途中で設定を変えても、この投稿は初めの形のまま保存する
+        var staged = new List<(string Staged, string Target)>(); // PDF にするまで別の名前で置いてある画像
         try
         {
             var baseFolder = CreatorFolders.TmpRoot(store, Sources.Pawchive)
@@ -667,9 +670,9 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             job.Detail = "投稿の情報を読み込んでいます…";
             // 2026-11-12: Pawchive は一瞬だけ 404 を返すことがあるので、少し待ってやり直す（再試行すると通る、とユーザー指摘）
             void Retrying(int n) { job.Detail = $"取得できなかったため、少し待ってやり直しています（{n}回目）…"; RaiseProgress(job); }
-            var post = Pawchive.ParsePost(await TransientRetry.RunAsync(() => GetTextAsync(Pawchive.PostApiUrl(job.Id), ct), ct, Retrying), job.Id);
+            var post = Pawchive.ParsePost(await TransientRetry.RunAsync(() => PawchiveTextAsync(Pawchive.PostApiUrl(job.Id), ct), ct, Retrying), job.Id);
             string? creator = null;
-            try { creator = Pawchive.ParseCreatorName(await GetTextAsync(Pawchive.ProfileApiUrl(job.Id), ct)); }
+            try { creator = Pawchive.ParseCreatorName(await PawchiveTextAsync(Pawchive.ProfileApiUrl(job.Id), ct)); }
             catch (Exception ex) when (ex is HttpRequestException or JsonException) { } // 作者名が取れなければ、作者IDのフォルダにする
             job.Title = post.Title;
             if (job.Thumbnail is null && post.ThumbnailUrl != null) _ = LoadThumbnailAsync(job, post.ThumbnailUrl);
@@ -698,16 +701,22 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             // 同じ名前のファイル（同じタイトルの別の投稿）があれば「元 (2)_1.jpg」のように番号を付ける。再試行なら前回の名前の続き
             var baseName = Pawchive.BaseName(post.Date, post.Title == job.Id ? null : post.Title, job.Id);
             string Named(PawchiveFile f, string b) => f.FileName.StartsWith(baseName, StringComparison.Ordinal) ? b + f.FileName[baseName.Length..] : f.FileName;
-            var fileBase = await PickBaseAsync(job, folder, baseName, b => post.Files.Select(f => Named(f, b)));
+            var fileBase = await PickBaseAsync(job, folder, baseName, b => post.Files.Select(f => Named(f, b)).Append(Pawchive.PdfName(b))
+                // PDF の名前には番号の桁がないので、桁の違う別の投稿の画像とも重ならないようにする
+                .Concat(asPdf ? [$"{b}_1.x", $"{b}_01.x", $"{b}_001.x"] : []));
 
             int saved = 0, existed = 0, missing = 0;
             string? first = null;
             HttpRequestException? lastMissing = null;
+            var pages = new List<string>(); // PDF に入れる画像（投稿の順）
             for (var i = 0; i < post.Files.Count; i++)
             {
                 var f = post.Files[i] with { FileName = Named(post.Files[i], fileBase) };
                 var target = Path.Combine(folder, f.FileName);
-                if (await FileExistsAsync(target)) { existed++; first ??= target; continue; }
+                var page = asPdf && FileClassifier.Classify(target) == FileCategory.Image;
+                if (await FileExistsAsync(target)) { existed++; first ??= target; if (page) pages.Add(target); continue; }
+                var arriving = page ? PostPdf.Staged(target, job.Id) : target;
+                if (page && await FileExistsAsync(arriving)) { saved++; pages.Add(arriving); staged.Add((arriving, target)); continue; }
                 job.Detail = $"{i + 1}/{post.Files.Count}：{f.FileName}";
                 job.Progress = i * 100.0 / post.Files.Count;
                 RaiseProgress(job);
@@ -717,7 +726,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 try
                 {
                     // 一度ないと分かった投稿では、ほかのファイルも配信されていないことが多いので、待ってやり直すのは 1 回だけにする
-                    await TransientRetry.RunAsync(() => DownloadFileAsync(job, f.Url, null, part, i, post.Files.Count, ct), ct, Retrying,
+                    await TransientRetry.RunAsync(() => PawchiveFile is { } fake ? fake(f.Url, part, ct) : DownloadFileAsync(job, f.Url, null, part, i, post.Files.Count, ct), ct, Retrying,
                         missing > 0 ? MissingFileRetryDelays : null);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
@@ -730,11 +739,27 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                     lastMissing = ex;
                     continue;
                 }
-                await MoveFileAsync(part, target);
+                await MoveFileAsync(part, arriving);
                 partial = null;
-                first ??= target;
+                if (page) { pages.Add(arriving); staged.Add((arriving, target)); }
+                else first ??= target;
                 saved++;
             }
+            string? pdfNote = null, made = null;
+            if (missing == 0 && pages.Count > 0)
+            {
+                var pdf = Path.Combine(folder, Pawchive.PdfName(fileBase));
+                (var used, pdfNote) = await MakePawchivePdfAsync(job, pdf, pages, ct);
+                if (used.Count > 0)
+                {
+                    made = pdf;
+                    staged.RemoveAll(s => used.Contains(s.Staged));
+                    await DiskAsync(() => used.ToList().ForEach(TryDelete));
+                }
+            }
+            // PDF に入らなかったもの（動く GIF など）と、PDF にしなかったときの画像は、いつもの名前にする
+            var kept = await PlaceStagedAsync(staged);
+            first = made ?? new[] { first, kept }.OfType<string>().Min(StringComparer.OrdinalIgnoreCase); // 番号のいちばん若いもの
             if (missing > 0)
                 // 投稿が消えたのではなく Pawchive 側の配信の問題なので、そう伝える。保存済みにはしない（再試行でないファイルだけを取る）
                 throw new PawchiveFilesMissingException(Pawchive.FileMissingMessage(missing, post.Files.Count, saved + existed), lastMissing);
@@ -742,6 +767,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             var notes = new List<string> { $"{post.Files.Count}ファイル" };
             if (existed > 0) notes.Add($"前回保存した{existed}件は飛ばしました");
             if (post.Deferred > 0) notes.Add($"サイトに未取り込みの添付{post.Deferred}件は保存できませんでした");
+            if (pdfNote != null) notes.Add(pdfNote);
             job.Path = first;
             job.Progress = 100;
             job.Detail = string.Join("・", notes);
@@ -777,7 +803,89 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         finally
         {
             await DeletePartialAsync(partial);
+            // 取りやめたら残さない。一時停止・失敗なら、続きから使う（使わなければ、次に起動したときに片付く）
+            if (job.State == DownloadState.Canceled && !job.PauseRequested)
+                foreach (var (file, _) in staged) await DeletePartialAsync(file);
         }
+    }
+
+    /// <summary>Pawchive の API とファイルを読む代わりに呼ぶ関数（テストで差し替える。アプリでは null）。</summary>
+    internal Func<string, CancellationToken, Task<string>>? PawchiveText { get; init; }
+
+    /// <inheritdoc cref="PawchiveText"/>
+    internal Func<string, string, CancellationToken, Task>? PawchiveFile { get; init; }
+
+    Task<string> PawchiveTextAsync(string url, CancellationToken ct) => PawchiveText is { } fake ? fake(url, ct) : GetTextAsync(url, ct);
+
+    /// <summary>届いた画像を 1 つの PDF にする。入れたファイルと、PDF にできなかったときの説明を返す（元のファイルはまだ消さない）。</summary>
+    async Task<(IReadOnlyList<string> Used, string? Note)> MakePawchivePdfAsync(DownloadJob job, string pdf, List<string> pages, CancellationToken ct)
+    {
+        try
+        {
+            var used = await DiskAsync(() => PostPdf.FromFiles(pdf, job.Title, pages, PdfProgress(job, pages.Count), ct));
+            return (used, null);
+        }
+        catch (Exception ex) when (PostPdf.IsFailure(ex) && !ct.IsCancellationRequested)
+        {
+            Log($"PDF にできない {job.Source} {job.Id}：{ex.Message}［{ex.GetType().Name}］");
+            return ([], PostPdf.KeptAsIs);
+        }
+    }
+
+    /// <summary>PDF にしている間の進み具合（裏から呼ばれる）。</summary>
+    Action<int> PdfProgress(DownloadJob job, int count)
+    {
+        long last = 0;
+        return n =>
+        {
+            var now = Environment.TickCount64;
+            if (n > 1 && now - last < 200) return;
+            last = now;
+            _ = dispatcher.BeginInvoke(() =>
+            {
+                if (job.State != DownloadState.Downloading) return;
+                job.Detail = count > 0 ? $"PDF にしています…（{n}/{count}）" : $"PDF にしています…（{n} ページ）";
+                RaiseProgress(job);
+            });
+        };
+    }
+
+    /// <summary>別の名前で置いてある画像を、いつもの名前にする。最初の 1 つの場所を返す。</summary>
+    static async Task<string?> PlaceStagedAsync(List<(string Staged, string Target)> staged)
+    {
+        string? first = null;
+        while (staged.Count > 0)
+        {
+            var (from, to) = staged[0];
+            await MoveFileAsync(from, to);
+            staged.RemoveAt(0);
+            first ??= to;
+        }
+        return first;
+    }
+
+    /// <summary>
+    /// ブラウザーに書かせる場所。PDF にするもの（<see cref="ChooseTargetAsync"/> が .pdf にした hitomi.la の作品）は、zip を別の名前で受け取り、
+    /// 届いてから PDF にする（<see cref="FinishZipAsync"/>）。ほかは target のまま。
+    /// </summary>
+    async Task<string> ArrivingAsync(DownloadJob job, string target)
+    {
+        if (!BecomesPdf(job, target)) return target;
+        var zip = PostPdf.Staged(Path.ChangeExtension(target, ".zip"), job.Id);
+        return await DiskAsync(() => FileNames.Unique(zip));
+    }
+
+    static bool BecomesPdf(DownloadJob job, string target) => job.Source == Sources.Hitomi && target.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>届いた zip を PDF にして、保存したものの場所を返す。できなければ zip のまま残す。</summary>
+    async Task<string> FinishZipAsync(DownloadJob job, string zip, string pdf)
+    {
+        var ct = job.Cancellation.Token;
+        job.Detail = "PDF にしています…";
+        var (path, note) = await DiskAsync(() => PostPdf.FromZip(zip, pdf, job.Title, PdfProgress(job, 0), ct));
+        job.Detail = note;
+        if (note != null) Log($"PDF にできない {job.Source} {job.Id}");
+        return path;
     }
 
     /// <summary>
@@ -2744,12 +2852,25 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
         if (await done.Task)
         {
-            job.Path = op.ResultFilePath;
             job.SetBytes(op.BytesReceived, op.BytesReceived);
+            var path = op.ResultFilePath;
+            if (job.Path is { } target && target != path && BecomesPdf(job, target))
+            {
+                try { path = await FinishZipAsync(job, path, target); }
+                catch (OperationCanceledException) { job.State = DownloadState.Canceled; }
+                catch (Exception ex) when (PostPdf.IsFailure(ex)) { Fail(job, ex.Message, ex); }
+                if (job.State != DownloadState.Downloading)
+                {
+                    job.CancelDownload = null;
+                    Raise(job.Source, job.Id);
+                    return;
+                }
+            }
+            job.Path = path;
             job.State = DownloadState.Completed;
-            if (job.Id.Length > 0) store.RecordSaved(job.Source, job.Id, job.Url, job.Title, op.ResultFilePath);
+            if (job.Id.Length > 0) store.RecordSaved(job.Source, job.Id, job.Url, job.Title, path);
             job.CompletedAt = DateTimeOffset.Now;
-            job.LogId = store.AddDownloadLog(job.Source, job.Id, job.Title, job.Url, op.ResultFilePath);
+            job.LogId = store.AddDownloadLog(job.Source, job.Id, job.Title, job.Url, path);
         }
         else if (op.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled || job.Cancellation.IsCancellationRequested)
             job.State = DownloadState.Canceled;
@@ -2956,6 +3077,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     async Task<string?> ChooseTargetAsync(DownloadJob job, string extension, string? suggested, string? author = null)
     {
         if (string.IsNullOrEmpty(extension)) extension = job.Source == Sources.Hitomi ? ".zip" : ".mp4";
+        if (extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) && job.Source == Sources.Hitomi && PostPdf.IsOn(store, job.Source))
+        {
+            extension = ".pdf"; // zip で届いたあと、PDF にする
+            suggested = Path.ChangeExtension(suggested, extension);
+        }
         var name = job.Id.Length > 0 ? FileNames.Titled(job.Title, job.Id, extension) : suggested ?? "download" + extension;
         // 登録した作者なら「保存先\作者名」、ほかは「保存先\@tmp\ページの作者名」。作者が分からなければ「保存先\@tmp\サイト名」
         var folder = (job.Id.Length > 0 ? CreatorFolders.FolderOf(store, job.Source, job.Id, author) : null)

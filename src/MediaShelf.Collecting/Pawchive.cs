@@ -131,6 +131,26 @@ public static partial class Pawchive
         return date is { } d ? $"{d:yyyyMMdd}-{name}" : name;
     }
 
+    const string PdfMark = "（まとめ）";
+
+    /// <summary>
+    /// 投稿の画像をまとめた PDF の名前「yyyymmdd-タイトル.pdf」。タイトルが「_数字」で終わるときは、別の投稿の添付の PDF
+    /// （「タイトル_番号.pdf」）と見分けられるように「（まとめ）」を付ける。
+    /// </summary>
+    public static string PdfName(string baseName) => (EndsWithNumber().IsMatch(baseName) ? baseName + PdfMark : baseName) + ".pdf";
+
+    /// <summary>まとめた PDF の名前から、投稿のファイル名の元。まとめた PDF の名前でなければ null。</summary>
+    public static string? BaseOfPdf(string fileName)
+    {
+        if (!fileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) return null;
+        var name = fileName[..^4];
+        if (EndsWithNumber().IsMatch(name)) return null;
+        return name.EndsWith(PdfMark, StringComparison.Ordinal) && EndsWithNumber().IsMatch(name[..^PdfMark.Length]) ? name[..^PdfMark.Length] : name;
+    }
+
+    [GeneratedRegex(@"_\d+$")]
+    private static partial Regex EndsWithNumber();
+
     /// <summary>保存先のサブフォルダ（作者名。使えない文字は置き換える）。</summary>
     public static string CreatorFolder(string? creatorName, string id) =>
         FileNames.Sanitize(creatorName) is { Length: > 0 } n ? n : FileNames.Sanitize(UserOf(id)) is { Length: > 0 } u ? u : "unknown";

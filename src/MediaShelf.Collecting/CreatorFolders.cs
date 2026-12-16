@@ -184,6 +184,8 @@ public static partial class CreatorFolders
             Sources.Pixiv when name.Contains($"[pixiv-{id}]", StringComparison.OrdinalIgnoreCase) => new($@"\[pixiv-{Regex.Escape(id)}\]", RegexOptions.IgnoreCase),
             Sources.Pixiv when PixivPage().Match(name) is { Success: true } m => new($@"^{Regex.Escape(m.Groups[1].Value)}_p\d+\.[^.]+$", RegexOptions.IgnoreCase),
             Sources.X => new($@"^\d{{8}}-{Regex.Escape(id)}(?:_\d+)?\.[^.]+$", RegexOptions.IgnoreCase),
+            // まとめた PDF と、PDF に入らなかった添付（動画・zip など）
+            Sources.Pawchive when Pawchive.BaseOfPdf(name) is { } merged => new($@"^{Regex.Escape(merged)}_\d+(?:\.[^.]+)?$", RegexOptions.IgnoreCase),
             Sources.Pawchive when PawchiveNumber().Match(name) is { Success: true } m =>
                 new($@"^{Regex.Escape(m.Groups[1].Value)}_\d{{{m.Groups[2].Length}}}(?:\.[^.]+)?$", RegexOptions.IgnoreCase),
             _ => null,

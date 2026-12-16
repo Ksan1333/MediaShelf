@@ -50,6 +50,7 @@ public partial class SettingsPanel : UserControl
         LoadCookies();
         JapaneseAudioToggle.IsChecked = store.GetSetting(SettingKeys.YouTubeJapaneseAudio) != "false";
         AskToggle.IsChecked = store.GetSetting(SettingKeys.AskSavePath) == "true";
+        PdfToggle.IsChecked = store.GetSetting(SettingKeys.SaveAsPdf) == "true";
         ArchiveBox.Text = store.GetSetting(SettingKeys.ArchivePath) ?? "";
         YtDlpBox.Text = store.GetSetting(SettingKeys.YtDlpPath) ?? "";
         FfmpegBox.Text = store.GetSetting(SettingKeys.FfmpegPath) ?? "";
@@ -177,6 +178,14 @@ public partial class SettingsPanel : UserControl
         store.SetSetting(SettingKeys.AskSavePath, AskToggle.IsChecked == true ? "true" : null);
         status(AskToggle.IsChecked == true ? "保存のたびに保存先を選ぶようにしました。" : "決めた保存先に自動で保存するようにしました。");
         Saved?.Invoke();
+    }
+
+    void OnPdfChanged(object sender, RoutedEventArgs e)
+    {
+        if (loading) return;
+        var on = PdfToggle.IsChecked == true;
+        store.SetSetting(SettingKeys.SaveAsPdf, on ? "true" : null);
+        status(on ? "これから保存する hitomi.la と Pawchive の作品を、PDF にまとめるようにしました。" : "hitomi.la と Pawchive の作品を、届いたままの形で保存するようにしました。");
     }
 
     void OnOpenFolder(object sender, RoutedEventArgs e) => Open(Clean(FolderBox(TagOf(sender)).Text));

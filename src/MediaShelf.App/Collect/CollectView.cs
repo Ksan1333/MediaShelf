@@ -306,12 +306,14 @@ public sealed partial class CollectView : UserControl
         var folders = sources.Select(s => store.GetSetting(SettingKeys.SaveFolderFor(s))).Append(store.GetSetting(SettingKeys.SaveFolder)).OfType<string>().ToList();
         var youtube = store.GetSetting(SettingKeys.SaveFolderFor(Sources.YouTube)) ?? store.GetSetting(SettingKeys.SaveFolder);
         var keepYouTube = youtube is not null && downloads.Jobs.Any(j => j.Source == Sources.YouTube && j.IsActive);
+        // PDF にまとめる途中だった投稿は、届いている画像を使って続ける
+        var staged = downloads.Jobs.Where(j => j.Source == Sources.Pawchive && j.IsActive).Select(j => PostPdf.Staged("", j.Id)).ToList();
         _ = Task.Run(() =>
         {
             try
             {
                 var count = PartialFiles.Cleanup(folders, started,
-                    file => keepYouTube && file.StartsWith(Path.GetFullPath(youtube!).TrimEnd('\\') + "\\",StringComparison.OrdinalIgnoreCase));
+                    file => staged.Any(end => file.EndsWith(end, StringComparison.OrdinalIgnoreCase)) || keepYouTube && file.StartsWith(Path.GetFullPath(youtube!).TrimEnd('\\') + "\\",StringComparison.OrdinalIgnoreCase));
                 if (count > 0)
                     Dispatcher.BeginInvoke(() => SetStatus($"前に閉じたときに残った、保存の途中のファイルを {count} 件片付けました。"));
             }

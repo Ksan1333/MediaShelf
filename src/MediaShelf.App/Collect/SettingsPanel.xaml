@@ -116,6 +116,8 @@
                     </DockPanel>
                 </views:SettingsRow>
                 <views:SettingsSwitch x:Name="AskToggle" Content="保存のたびに保存先を選ぶ" Note="場所とファイル名を、始まるたびに確認します" Checked="OnAskChanged" Unchecked="OnAskChanged"/>
+                <views:SettingsSwitch x:Name="PdfToggle" Content="hitomi.la と Pawchive を PDF で保存する" Note="1 つの投稿が 1 つの PDF になります（これから保存する分）" Checked="OnPdfChanged" Unchecked="OnPdfChanged"
+                                      Help="保存し終えたところで画像を 1 つの PDF にまとめ、元の zip や画像は残しません。JPEG と PNG は画質を変えずに入れ、WebP（hitomi.la の画像）は JPEG に変えるので、容量が元の約 2 倍になります。動く GIF・動画・zip の添付は、別のファイルのまま保存します。PDF にできなかったときは、元の形のまま残します。保存済みの作品は変わりません。"/>
                 <!-- 2026-11-29 ユーザーの回答「今までの分は新しい形に移す」（移す前に一覧を見せて確かめる。ADR 0011） -->
                 <views:SettingsRow Header="前の形で保存した DLsite の作品" Help="前の形（「作者^サークル名\作品名」）で保存した DLsite の作品を、同じ保存先の中の「Dlsite\[サークル名] 作品名」へ移します。ASMR Online で保存した作品は動かしません。">
                     <ui:Button x:Name="DlsiteMoveButton" Content="一覧を見て移す" Icon="{ui:SymbolIcon TextBulletListLtr24}" Click="OnMoveDlsiteWorks"

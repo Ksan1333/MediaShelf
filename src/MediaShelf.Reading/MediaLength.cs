@@ -41,15 +41,20 @@ public static class MediaLength
         return seconds is > 0 and var s && s < Longest.TotalSeconds ? TimeSpan.FromSeconds(s) : null;
     }
 
-    /// <summary>書庫（ZIP・CBZ・RAR・7z）の中の画像の数。画像がなければ null。</summary>
+    /// <summary>書庫（ZIP・CBZ・RAR・7z）の中の画像の数と、PDF のページの数。画像がなければ null。</summary>
     public static int? PagesOf(string path)
     {
         try
         {
+            if (FileClassifier.Classify(path) == FileCategory.Pdf)
+            {
+                using var pdf = PdfPageSource.Open(path);
+                return pdf.Pages.Count;
+            }
             using var reader = ArchiveReader.Open(path);
             return reader.Items.Count(i => i.Length > 0 && FileClassifier.Classify(i.Name) == FileCategory.Image) is > 0 and var count ? count : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or NotSupportedException or ReadingException)
         {
             return null;
         }
