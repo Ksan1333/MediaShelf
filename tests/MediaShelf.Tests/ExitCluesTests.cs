@@ -41,13 +41,18 @@ public sealed class ExitCluesTests
     public void AStoppedUiThread_LeavesThePlace_WithoutWaitingForIt()
     {
         var lines = new ConcurrentQueue<string>();
+        using var stopped = new ManualResetEventSlim();
         using var go = new ManualResetEventSlim();
         UiThread.Run(async () =>
         {
             var ui = Dispatcher.CurrentDispatcher;
-            var writing = Task.Run(() => ExitClues.Write(ui, () => [], lines.Enqueue));
+            var writing = Task.Run(() =>
+            {
+                stopped.Wait(TimeSpan.FromSeconds(30)); // 止まってから調べる（先に調べると、まだ止まっていない場所が出る）
+                ExitClues.Write(ui, () => [], lines.Enqueue);
+            });
             var finished = writing.ContinueWith(_ => go.Set(), TaskScheduler.Default);
-            StopTheUiThreadForTheTest(go);
+            StopTheUiThreadForTheTest(stopped, go);
             await finished;
         });
         var text = string.Join("\n", lines);
@@ -56,5 +61,9 @@ public sealed class ExitCluesTests
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static void StopTheUiThreadForTheTest(ManualResetEventSlim go) => Assert.True(go.Wait(TimeSpan.FromSeconds(30)));
+    private static void StopTheUiThreadForTheTest(ManualResetEventSlim stopped, ManualResetEventSlim go)
+    {
+        stopped.Set();
+        Assert.True(go.Wait(TimeSpan.FromSeconds(30)));
+    }
 }

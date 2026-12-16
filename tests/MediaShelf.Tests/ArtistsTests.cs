@@ -478,7 +478,7 @@ public sealed class ArtistsTests : IDisposable
         shell.OpenAuthorByName("架空作家G");
         Assert.Same(view.FindName("GallerySearchBox"), view.SearchBoxOf(shell));
         Assert.Equal("架空作家G の作品を検索（Ctrl+F）", shell.SearchHint);
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.First(n => n.IsTags);
         Assert.Same(view.FindName("TagSearchBox"), view.SearchBoxOf(shell));
         shell.SelectedNav = shell.NavItems.First(n => n.IsSettings);
         Assert.Null(view.SearchBoxOf(shell));
@@ -597,7 +597,7 @@ public sealed class ArtistsTests : IDisposable
         var page = Draw("作者のページ");
         Assert.Equal(0, Count(Area(page, 248, 92, 1170, 176), button)); // 登録して確かめた人の見出しには、青いボタンがない
         Assert.True(Area(page, 248, 324, 1160, 240).Distinct().Count() > 2000); // 開いてすぐ、作品が並ぶ
-        Assert.True(Count(Area(page, 9, 661, 198, 46), chosen) > 3000); // サイドバーの一覧の、今の人
+        Assert.True(Count(Area(page, 9, 629, 198, 46), chosen) > 3000); // サイドバーの一覧の、今の人
 
         var stranger = Draw("作者のページ", open: "架空の投稿者");
         Assert.True(Count(Area(stranger, 1237, 178, 113, 34), button) > 1000); // 「作者に登録」

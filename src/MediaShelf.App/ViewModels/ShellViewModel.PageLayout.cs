@@ -110,7 +110,7 @@ public sealed partial class ShellViewModel
     public bool CanPageUp =>
         ShowGroupBar ? true
         : IsFolderMode ? CanGoUp
-        : IsTagsPage ? TagGroup != AllTagsGroup
+        : IsTagsPage ? true // いちばん上は設定の「タグ」
         : IsAuthorCardsPage ? AuthorGroup != AllAuthorsGroup
         : IsBackupPage ? BackupSection != BackupStatusSection
         : IsDuplicatesPage ? DuplicateCrumbText != AllDuplicatesKind
@@ -133,8 +133,10 @@ public sealed partial class ShellViewModel
             CloseGroup();
         else if (IsFolderMode)
             GoUp();
-        else if (IsTagsPage)
+        else if (IsTagsPage && TagGroup != AllTagsGroup)
             SelectTagGroup(AllTagsGroup);
+        else if (IsTagsPage)
+            OpenTagSettings();
         else if (IsAuthorCardsPage)
             SelectAuthorGroup(AllAuthorsGroup);
         else if (IsBackupPage)

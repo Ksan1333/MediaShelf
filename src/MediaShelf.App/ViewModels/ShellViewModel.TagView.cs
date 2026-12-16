@@ -4,12 +4,24 @@ using MediaShelf.Core.Catalog;
 namespace MediaShelf.App.ViewModels;
 
 // ---- タグの画面（2026-11-12 ユーザー指摘「タグ別で開いてタグで開いてるのにメディア別とか表記が変になったり開き方が変になったりする」）----
-// 前は、タグ別のカードを開くと「メディア別」の画面に移ってそのタグで絞り込んでいたので、題名・左の一覧・タブ・戻る先が「メディア別」になり、
+// 前は、タグのカードを開くと「メディア別」の画面に移ってそのタグで絞り込んでいたので、題名・左の一覧・タブ・戻る先が「メディア別」になり、
 // メディア別のしくみ（メディアのカード・グループ）が混ざって開き方も変わっていた。
-// 作者の画面と同じく、タグ別の中の画面（NavItem.Host = タグ別。左の一覧には出さない）にする: 題名と左の一覧は「タグ別」、
-// タブは「タグ別 › タグの名前」、戻る（← ・Backspace・Alt+←）はタグのカードへ。一覧は今までどおり平らに並べる。
+// 作者の画面と同じく、タグの一覧の中の画面（NavItem.Host = タグの一覧。左の一覧には出さない）にする: 題名は「タグの一覧」、
+// タブは「タグの一覧 › タグの名前」、戻る（← ・Backspace・Alt+←）はタグのカードへ。一覧は今までどおり平らに並べる。
 public sealed partial class ShellViewModel
 {
+    /// <summary>設定の「タグの一覧を開く」（2026-12-16）。</summary>
+    [RelayCommand]
+    private void OpenTagList() => SelectedNav = _nav.First(n => n.IsTags);
+
+    /// <summary>タグの一覧から、設定の「タグ」へ戻る（上の帯の「設定」・上へ・サイドバーの設定）。</summary>
+    [RelayCommand]
+    private void OpenTagSettings()
+    {
+        SelectedNav = _nav.First(n => n.IsSettings);
+        SelectSettingsSection("タグ");
+    }
+
     /// <summary>タグの画面の項目の名前の頭（ほかの項目の名前と重ならない。画面のタブが覚える）。</summary>
     public const string TagViewPrefix = "タグ^";
 

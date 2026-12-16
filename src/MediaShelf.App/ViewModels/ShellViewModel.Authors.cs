@@ -41,8 +41,11 @@ public sealed partial class ShellViewModel
     /// <summary>メディアのカードが並ぶ画面（2026-11-11 まで「すべて」）。</summary>
     public const string MediaHubLabel = "メディア別";
 
-    /// <summary>タグのカードが並ぶ画面（2026-11-11 まで「タグ」）。</summary>
-    public const string TagsLabel = "タグ別";
+    /// <summary>
+    /// タグのカードが並ぶ画面（2026-12-16 まで「タグ別」）。同日ユーザー「タグ別の画面がいらないかもしれん。使ったことないから」
+    /// 「タグ自体はあっていいと思う」で、サイドバーから外し、設定の「タグ」から開く（タグの名前の変更・統合・削除は、ここでしかできない）。
+    /// </summary>
+    public const string TagsLabel = "タグの一覧";
 
     public bool IsAuthorsPage => SelectedNav is { IsAuthors: true };
 

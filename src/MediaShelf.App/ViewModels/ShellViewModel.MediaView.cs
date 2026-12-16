@@ -24,6 +24,7 @@ public sealed partial class ShellViewModel
         { Media: { } media } => "media:" + media.Id,
         { Host: AuthorsLabel } => AuthorPageView, // 2026-12-16 まで「作者の画面」（メディアのカードの大きさ）
         { Host: TagsLabel } => "タグの画面",
+        { IsTags: true } => "タグ別", // 2026-12-16 までの名前（前に選んだ大きさのまま）
         _ => item.Label,
     };
 

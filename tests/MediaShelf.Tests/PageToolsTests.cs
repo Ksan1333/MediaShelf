@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
@@ -99,15 +100,15 @@ public sealed class PageToolsTests : IDisposable
         Check("メディア別", crumb, buttons);
         Check("フォルダー", crumb, buttons); // 再走査は、使えないフォルダーでも薄く出しておく
         Check("新着の整理", crumb, [.. buttons.Skip(1)]); // 絞り込みのない画面
-        Check("タグ別", crumb, "FilterToggle");
+        Check(ShellViewModel.TagsLabel, crumb, "FilterToggle");
         Check("ホーム", Math.Round(all["RescanButton"] - 10, 1), "RescanButton");
         Check("作者別", Math.Round(all["RescanButton"] - 10, 1), "RescanButton");
         foreach (var page in new[] { "バックアップ", "重複", "設定" })
             Check(page, Math.Round(right, 1));
 
-        // 絞り込みの段は、絞り込みのボタンで出し入れする（一覧とタグ別は別の段）
+        // 絞り込みの段は、絞り込みのボタンで出し入れする（一覧とタグの一覧は別の段）
         bool HasFilterRow() => All<Button>(view).Any(b => ReferenceEquals(b.Command, shell.ToggleFavoritesOnlyCommand) && IsShown(b));
-        foreach (var page in new[] { "動画", "タグ別" })
+        foreach (var page in new[] { "動画", ShellViewModel.TagsLabel })
         {
             Look(page);
             Assert.False(HasFilterRow());
@@ -118,6 +119,29 @@ public sealed class PageToolsTests : IDisposable
             Look(page);
             Assert.False(HasFilterRow());
         }
+    });
+
+    /// <summary>2026-12-16: タグの一覧は、設定の「タグ」のボタンから開く。選ばれて見えているサイドバーの「設定」を押すと、設定の「タグ」に戻る。</summary>
+    [Fact]
+    public void TagList_OpensFromTheSettings_AndTheSettingsRowGoesBack() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var shell = Shell();
+        var view = new ShellView { DataContext = shell };
+        shell.SelectedNav = Nav(shell, "設定");
+        UiThread.Layout(view, 1280, 800);
+        var open = (Button)view.FindName("OpenTagListButton");
+        Assert.True(IsShown(open));
+        open.Command.Execute(open.CommandParameter);
+        UiThread.Layout(view, 1280, 800);
+
+        Assert.True(shell.IsTagsPage);
+        var bar = Assert.Single(All<Border>(view), b => ReferenceEquals(b.Style, view.FindResource("CrumbBar")) && IsShown(b));
+        Assert.Equal(["設定", "タグの一覧", "すべて"], All<Button>(bar).Where(b => ReferenceEquals(b.Style, view.FindResource("CrumbButton"))).Select(b => b.Content as string));
+        var row = (ListBoxItem)((ListBox)view.FindName("FooterNavList")).ItemContainerGenerator.ContainerFromIndex(0);
+        Assert.True(row.IsSelected);
+        row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        Assert.Equal((true, "タグ"), (shell.IsSettingsPage, shell.SettingsSection));
     });
 
     [Fact]

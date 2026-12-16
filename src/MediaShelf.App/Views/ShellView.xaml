@@ -1839,6 +1839,7 @@
                                 <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}" />
                                 <Setter Property="ContextMenu" Value="{StaticResource NavMenu}" />
                                 <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnNavRightButtonDown" />
+                                <EventSetter Event="MouseLeftButtonUp" Handler="OnNavItemClick" /><!-- タグの一覧から、設定へ戻る -->
                             </Style>
                         </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
@@ -2539,13 +2540,15 @@
                     </StackPanel>
                     </DockPanel>
                 </Border>
-                <!-- 2026-11-13 ユーザー希望「フォルダとタグのUIが一致してないので一致させてほしい」: タグ別にもフォルダー画面のアドレスバーと同じ帯（タグ別 › まとまり） -->
+                <!-- 2026-11-13 ユーザー希望「フォルダとタグのUIが一致してないので一致させてほしい」: タグの一覧にもフォルダー画面のアドレスバーと同じ帯（設定 › タグの一覧 › まとまり） -->
                 <Border Grid.Row="0" Style="{StaticResource CrumbBar}"
                         Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}">
                     <DockPanel MinHeight="30">
                         <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
                     <StackPanel Orientation="Horizontal">
-                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="タグ別" Command="{Binding SelectTagGroupCommand}" CommandParameter="{x:Static vm:ShellViewModel.AllTagsGroup}" />
+                        <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="設定" ToolTip="設定の「タグ」へ戻る" Command="{Binding OpenTagSettingsCommand}" />
+                        <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <Button Style="{StaticResource CrumbButton}" Content="{x:Static vm:ShellViewModel.TagsLabel}" Command="{Binding SelectTagGroupCommand}" CommandParameter="{x:Static vm:ShellViewModel.AllTagsGroup}" />
                         <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
                         <Button Style="{StaticResource CrumbButton}" Content="{Binding TagGroup}" Command="{Binding SelectTagGroupCommand}" CommandParameter="{Binding TagGroup}" />
                     </StackPanel>
@@ -3798,17 +3801,26 @@
                     <Border Style="{StaticResource SettingsSectionBox}">
                     <StackPanel x:Name="SettingsSectionTag">
                     <Label Content="タグ" Tag="&#xE8EC;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFF2C66D" />
+                    <!-- 2026-12-16 ユーザー「タグ別の画面がいらないかもしれん。使ったことないから」「タグ自体はあっていいと思う」: サイドバーの「タグ別」をやめ、ここから開く -->
+                    <TextBlock Text="タグの一覧" Style="{StaticResource SettingsHeading}" />
+                    <Border Style="{StaticResource SettingsBody}">
+                        <StackPanel>
+                            <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
+                                       Text="付いているタグを全部見て、右クリックで名前の変更・統合・削除ができます。タグを開くと、そのタグの作品が並びます。" />
+                            <Button x:Name="OpenTagListButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Margin="0,10,0,0" Content="タグの一覧を開く" Command="{Binding OpenTagListCommand}" />
+                        </StackPanel>
+                    </Border>
                     <!-- タグ（v0.40.0） -->
-                    <!-- 2026-11-24 ユーザー希望「タグ別で余りにも一致件数が多すぎるというか一般的過ぎるタグは外したい」: タグ別の一覧で隠す件数（作品からは外さない） -->
+                    <!-- 2026-11-24 ユーザー希望「タグ別で余りにも一致件数が多すぎるというか一般的過ぎるタグは外したい」: タグの一覧で隠す件数（作品からは外さない） -->
                     <TextBlock Text="多すぎるタグ" Style="{StaticResource SettingsHeading}" />
                     <Border Style="{StaticResource SettingsBody}">
                         <StackPanel>
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="タグ別で隠すタグ" Width="150" VerticalAlignment="Center" />
+                                <TextBlock Text="一覧で隠すタグ" Width="150" VerticalAlignment="Center" />
                                 <ComboBox Width="170" ItemsSource="{x:Static vm:ShellViewModel.TagLimitOptions}" SelectedItem="{Binding TagCommonLimit}" DisplayMemberPath="Label" />
                             </StackPanel>
                             <TextBlock Margin="0,8,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"
-                                       Text="この件数以上の作品に付いている一般的すぎるタグは、タグ別の「すべて」「AI タグ」「自分で付けたタグ」とランダムのタグに出さず、「多すぎるタグ」にまとめます。作品からは外さないので、作品のタグ・絞り込みには今までどおり使えます。" />
+                                       Text="この件数以上の作品に付いている一般的すぎるタグは、タグの一覧の「すべて」「AI タグ」「自分で付けたタグ」とランダムのタグに出さず、「多すぎるタグ」にまとめます。作品からは外さないので、作品のタグ・絞り込みには今までどおり使えます。" />
                         </StackPanel>
                     </Border>
                     <!-- AI で画像にタグ（v0.51.0。WD タガーを PC の中で動かす。ADR 0007） -->
@@ -4060,7 +4072,7 @@
                                                     <Button HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Cursor="Hand" Focusable="False"
                                                             Visibility="{Binding IsRandom, Converter={StaticResource BoolToVisibility}}"
                                                             Command="{Binding DataContext.ShuffleRandomTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                            ToolTip="20 件以上のタグからランダムに選んだタグです（タグ別を開くたびに変わります）。押すと、ほかのタグにします">
+                                                            ToolTip="20 件以上のタグからランダムに選んだタグです（この一覧を開くたびに変わります）。押すと、ほかのタグにします">
                                                         <Button.Template>
                                                             <ControlTemplate TargetType="Button">
                                                                 <Border x:Name="Chip" CornerRadius="10" Padding="8,3" Background="{StaticResource AccentBrush}">

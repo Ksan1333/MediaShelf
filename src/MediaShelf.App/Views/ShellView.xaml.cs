@@ -628,6 +628,8 @@ public partial class ShellView : UserControl
             // v0.58.0: 「フォルダーにまとめる」でグループに入っているときは、グループの一覧へ戻る
             (ModifierKeys.Alt, Key.Left or Key.Up) when shell.IsInGroup || shell.IsAuthorView || shell.IsTagView => shell.CloseGroupCommand,
             (ModifierKeys.None, Key.Back) when (shell.IsInGroup || shell.IsAuthorView || shell.IsTagView) && !typing => shell.CloseGroupCommand,
+            (ModifierKeys.Alt, Key.Left or Key.Up) when shell.IsTagsPage => shell.PageUpCommand, // 2026-12-16: タグの一覧から、設定の「タグ」へ
+            (ModifierKeys.None, Key.Back) when shell.IsTagsPage && !typing => shell.PageUpCommand,
             // 2026-11-13: フォルダー画面のファイルは、エクスプローラーから開いたファイルと同じ操作
             (ModifierKeys.None, Key.F5) when folder => shell.ReloadFolderCommand,
             // 2026-11-22: 2 つ以上選んでいれば、名前をまとめて変更（置換・連番）

@@ -289,7 +289,7 @@ public sealed class TagTests : IDisposable
         _library.SetWorkTags(Work("架空の旅行記"), ["SF"]);
         _library.SetFavorite([Work("夜明けの記録")], true);
         var shell = Shell();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
         int CountOf(string name) => shell.VisibleTagItems.Single(t => t.Name == name).Info.Count;
         Assert.Equal(2, CountOf("SF"));
 
@@ -507,7 +507,7 @@ public sealed class TagTests : IDisposable
         _library.SetWorkTags(Work("架空の旅行記"), ["ジャンル:SF"]);
         var dialogs = new TagDialogs(null);
         var shell = Shell(dialogs);
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
         Assert.True(shell.IsTagsPage);
         Assert.False(shell.IsPlaceholderPage);
         TagItem Tag(string name) => shell.TagItems.Single(t => t.Name == name);
@@ -540,18 +540,18 @@ public sealed class TagTests : IDisposable
         _library.SetWorkTags(Work("架空の旅行記"), ["旅行"]);
         var shell = Shell();
         shell.IncludeTag("旅行");
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
 
         shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
 
-        // 2026-11-12 ユーザー指摘「タグ別で開いてタグで開いてるのにメディア別とか表記が変」: メディア別ではなく、タグ別の中のタグの画面
+        // 2026-11-12 ユーザー指摘「タグ別で開いてタグで開いてるのにメディア別とか表記が変」: メディア別ではなく、タグの一覧の中のタグの画面
         Assert.True(shell.IsTagView);
-        Assert.Equal("タグ別", shell.SelectedNav.Host);
+        Assert.Equal("タグの一覧", shell.SelectedNav.Host);
         Assert.Equal("SF", shell.SelectedNav.TabLabel);
-        Assert.Equal("タグ別", shell.SidebarNav!.Label);
-        Assert.Equal("タグ別", shell.PageTitleNav.Label);
+        Assert.Null(shell.SidebarNav); // タグの一覧は、サイドバーにない
+        Assert.Equal("タグの一覧", shell.PageTitleNav.Label);
         Assert.True(shell.ShowGroupBar);
-        Assert.Equal("タグ別", shell.GroupCrumbText);
+        Assert.Equal("タグの一覧", shell.GroupCrumbText);
         Assert.Equal("SF", shell.OpenGroupLabel);
         Assert.Equal("夜明けの記録", Assert.Single(shell.Works).Title);
         Assert.Empty(shell.ActiveTagFilters); // ほかのタグの絞り込みは外す
@@ -562,16 +562,54 @@ public sealed class TagTests : IDisposable
         Assert.False(shell.IsTagView);
     }
 
-    /// <summary>2026-11-14: タグの画面の帯は「タグ別 › まとまり › タグ」。まとまりを押すと、そのまとまりのタグのカードへ戻る。</summary>
+    /// <summary>
+    /// 2026-12-16 ユーザー「タグ別の画面がいらないかもしれん。使ったことないから」「タグ自体はあっていいと思う」: サイドバーには出さず、設定の「タグ」から開く。
+    /// 上へ・サイドバーの「設定」で、設定の「タグ」へ戻る。
+    /// </summary>
+    [Fact]
+    public void TagList_IsOpenedFromTheSettings_AndGoesBackThere()
+    {
+        _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
+        var shell = Shell();
+        var settings = shell.NavItems.Single(n => n.IsSettings);
+        Assert.DoesNotContain(shell.NavView.Cast<NavItem>(), n => n.IsTags);
+        shell.SelectedNav = settings;
+
+        shell.OpenTagListCommand.Execute(null);
+        Assert.True(shell.IsTagsPage);
+        Assert.Contains(shell.VisibleTagItems, t => t.Name == "SF");
+        Assert.Null(shell.SidebarNav);
+        Assert.Same(settings, shell.FooterNav); // 設定の中の画面として見せる
+
+        // 上へ: まとまり → すべて → 設定の「タグ」
+        shell.TagGroup = ShellViewModel.ManualTagsGroup;
+        shell.PageUpCommand.Execute(null);
+        Assert.Equal((true, ShellViewModel.AllTagsGroup, true), (shell.IsTagsPage, shell.TagGroup, shell.CanPageUp));
+        string? requested = null;
+        shell.SettingsSectionRequested += section => requested = section;
+        shell.PageUpCommand.Execute(null);
+        Assert.Equal((true, "タグ", "タグ"), (shell.IsSettingsPage, shell.SettingsSection, requested));
+
+        shell.OpenTagListCommand.Execute(null);
+        shell.ReturnToSidebarItem(settings); // 選ばれて見えている「設定」を押した
+        Assert.True(shell.IsSettingsPage);
+
+        // タグの作品の画面では、サイドバーのどれも選ばない
+        shell.OpenTagView("SF");
+        Assert.Equal((null, null), (shell.SidebarNav, shell.FooterNav));
+        Assert.Equal("タグ「SF」の作品を検索（Ctrl+F）", shell.SearchHint);
+    }
+
+    /// <summary>2026-11-14: タグの画面の帯は「タグの一覧 › まとまり › タグ」。まとまりを押すと、そのまとまりのタグのカードへ戻る。</summary>
     [Fact]
     public void TagView_GroupCrumbs_GoBackToTheTagGroup()
     {
         _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
         var shell = Shell();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
         shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
 
-        Assert.Equal(["タグ別", "すべて", "SF"], shell.GroupCrumbs.Select(c => c.Label));
+        Assert.Equal(["タグの一覧", "すべて", "SF"], shell.GroupCrumbs.Select(c => c.Label));
         shell.TagGroup = ShellViewModel.ManualTagsGroup;
         shell.GoToGroupCrumbCommand.Execute(shell.GroupCrumbs[0]);
         Assert.True(shell.IsTagsPage);
@@ -584,7 +622,7 @@ public sealed class TagTests : IDisposable
     {
         _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
         var shell = Shell();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
 
         shell.OpenTagInNewTabCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
 
@@ -612,7 +650,7 @@ public sealed class TagTests : IDisposable
         });
         var shell = Shell();
         await shell.WaitTagOriginsAsync();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
 
         HashSet<string> Shown(string group)
         {
@@ -649,7 +687,7 @@ public sealed class TagTests : IDisposable
         var shell = Shell();
         await shell.WaitTagOriginsAsync();
         shell.SetTagCommonLimit(works.Count);
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
 
         Assert.Equal(["すべて", "AI タグ", "自分で付けたタグ", ShellViewModel.CommonTagsGroup], shell.TagTree.Select(n => n.Header));
         var first = shell.VisibleTagItems[0];
@@ -710,7 +748,8 @@ public sealed class TagTests : IDisposable
     {
         _library.SetWorkTags(Work("夜明けの記録"), ["SF"]);
         var shell = Shell();
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
+        await shell.WaitTagOriginsAsync(); // 読み終えるとツリーを作り直す（その前に取った行は、古い行になる）
 
         var all = shell.TagTree.Single(n => n.Key == ShellViewModel.AllTagsGroup);
         all.IsExpanded = true;
@@ -754,7 +793,7 @@ public sealed class TagTests : IDisposable
         var shell = Shell();
         shell.GroupBy = GroupBy.Auto;
         shell.GroupDisplay = GroupDisplay.Folders;
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "タグ別");
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsTags);
 
         shell.ShowTagWorksCommand.Execute(shell.TagItems.Single(t => t.Name == "SF"));
 

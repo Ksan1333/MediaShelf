@@ -10,6 +10,7 @@ public sealed partial class ShellViewModel
     /// <summary>検索欄の案内（「動画 を検索（Ctrl+F）」。ホームでは全部の作品から探す）。</summary>
     public string SearchHint => IsHomePage ? "ライブラリ全体を検索（Enter）"
         : IsAuthorView ? $"{AuthorViewName} の作品を検索（Ctrl+F）"
+        : IsTagView ? $"タグ「{TagViewName}」の作品を検索（Ctrl+F）"
         : $"{PageTitleNav?.Label} を検索（Ctrl+F）";
 
     /// <summary>絞り込みの段をボタンで開いている（この窓の間だけ覚える）。</summary>
