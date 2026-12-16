@@ -317,6 +317,75 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    /// <summary>2026-12-16「作る関係の画面が何だか見にくい」: 生成の画面の右に、できた絵が並ぶ。生成中の絵は進み具合の欄にだけ出す。狭い窓では右の欄を出さず、進み具合を左の上に出す。</summary>
+    [Fact]
+    public void Generate_ShowsWhatWasMade_BesideTheForm() => Run((shell, hub) =>
+    {
+        var page = new GeneratePage(shell, hub);
+        UiThread.Layout(page, 1600, 900);
+        page.OnShown();
+        Wait(page.Loading);
+        var all = hub.Store.Out(new OutFilter(OutTab.Adopted), 30).Select(o => o.Image!.Path).ToList();
+        Assert.Equal(all, page.RecentShots.Select(s => s.File));
+        var (left, right, stage, heat) = ((Border)page.FindName("LeftCard"), (Border)page.FindName("RightCard"), (FrameworkElement)page.FindName("Stage"), (FrameworkElement)page.FindName("HeatHost"));
+        double Left(FrameworkElement part) => part.TranslatePoint(default, page).X;
+        Assert.True(Left(left) < Left(right) && Left(right) < Left(stage)); // 3 列
+
+        DemoKiln.PoseRun(hub);
+        Wait(page.LoadRecentAsync());
+        Assert.Equal(all.Skip(3), page.RecentShots.Select(s => s.File));
+
+        UiThread.Layout(page, 1000, 800);
+        Assert.Equal(Left(left), Left(right)); // 入力は 1 列に重ねる
+        Assert.True(Left(left) < Left(stage));
+        UiThread.Layout(page, 700, 800);
+        Assert.Equal(Visibility.Collapsed, stage.Visibility);
+        Assert.Same(page.FindName("BarHeat"), heat.Parent);
+        Assert.True(((FrameworkElement)page.FindName("RunHost")).ActualHeight > 0);
+        UiThread.Layout(page, 1600, 900);
+        Assert.Same(page.FindName("StageHeat"), heat.Parent);
+        page.Close();
+    });
+
+    /// <summary>プロンプトの画面: 広いときは、近い画像を入力の欄の右に並べる。品質タグ（masterpiece など）は見ない。</summary>
+    [Fact]
+    public void Prompts_ShowSimilarPictures_BesideTheForm() => Run((shell, hub) =>
+    {
+        var page = new PromptsPage(shell, hub);
+        UiThread.Layout(page, 1600, 900);
+        page.OnShown();
+        Wait(page.Loading);
+        page.PickRow(1);
+        Wait(page.SideLoading);
+        UiThread.Layout(page, 1600, 900);
+        var (form, side) = ((FrameworkElement)page.FindName("Form"), (StackPanel)page.FindName("Side"));
+        Assert.NotEmpty(side.Children.OfType<ShotWall>().Single().Shots);
+        Assert.True(side.TranslatePoint(default, page).X > form.TranslatePoint(default, page).X + form.ActualWidth);
+        UiThread.Layout(page, 900, 900);
+        Assert.Equal(form.TranslatePoint(default, page).X, side.TranslatePoint(default, page).X);
+        page.Close();
+    });
+
+    /// <summary>生成結果の右の欄は、はじめて選んだときに開く（しまってあれば開かない）。</summary>
+    [Fact]
+    public void Results_OpenTheSidePanel_OnlyWhenSomethingIsPicked() => Run((shell, hub) =>
+    {
+        var page = new ResultsPage(shell, hub);
+        Wait(page.LoadAsync());
+        var pane = (FrameworkElement)page.FindName("PaneHost");
+        Assert.Equal(Visibility.Collapsed, pane.Visibility);
+        page.Select(page.Items[0]);
+        Assert.Equal(Visibility.Visible, pane.Visibility);
+        page.Close();
+
+        hub.SaveUi("resultsPane", false);
+        page = new ResultsPage(shell, hub);
+        Wait(page.LoadAsync());
+        page.Select(page.Items[0]);
+        Assert.Equal(Visibility.Collapsed, ((FrameworkElement)page.FindName("PaneHost")).Visibility);
+        page.Close();
+    });
+
     /// <summary>アップスケールの順番待ちは右下のバーに出し、終わると消える。</summary>
     [Fact]
     public void Upscale_ShowsABarUntilDone() => Run((shell, hub) =>

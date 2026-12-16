@@ -67,6 +67,8 @@ public static class DemoKiln
                     p.ShowExplore();
                 if (tab == "予約")
                     p.ShowQueue();
+                await p.LoadRecentAsync();
+                await p.Pictures;
                 break;
             case ResultsPage p:
                 await p.Loading;
@@ -88,6 +90,9 @@ public static class DemoKiln
                 if (Enum.TryParse<PromptsPage.Tab>(tab, out var prompts))
                     p.Open(prompts);
                 await p.Loading;
+                if (tab == "近い画像")
+                    p.PickRow(1);
+                await p.SideLoading;
                 if (prompts == PromptsPage.Tab.Trends)
                     p.PoseTrends();
                 break;

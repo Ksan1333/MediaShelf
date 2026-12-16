@@ -78,7 +78,7 @@ internal sealed class ClipForm
         _frames = Now.Default;
 
         Left.Children.Add(_images);
-        _parts.Text(_images, "Section", "1　動かす画像", bottom: 10);
+        _parts.Text(_images, "Section", "動かす画像", bottom: 10);
         _images.Children.Add(_tiles);
         var add = _parts.Row(_images, 4);
         add.Children.Add(_parts.Button("画像を選ぶ", () => Add(CreatePages.PickImages(many: true).Select(p => new ClipItem { Path = p }))));
@@ -86,7 +86,7 @@ internal sealed class ClipForm
         _parts.Text(_images, "Sub", "「生成結果」で画像を右クリックして「動画にする」を選んでも、ここに入ります。");
         Left.Children.Add(_motion);
 
-        _parts.Text(Right, "Section", "2　動画の設定", bottom: 10);
+        _parts.Text(Right, "Section", "動画の設定", bottom: 10);
         Right.Children.Add(_setup);
         _parts.Label(Right, "画質", 0);
         _parts.Choices(Right, "画質", [.. Tiers.Select(t => (t.Id, t.Label))], () => _tier, v => (_tier, _frames) = (v, Tiers.First(t => t.Id == v).Default));
@@ -234,7 +234,7 @@ internal sealed class ClipForm
             return;
         var parts = new FormParts(Left, () => Changed?.Invoke());
         if (IsText)
-            parts.Text(_motion, "Section", "1　どんな動画にしますか？", bottom: 10);
+            parts.Text(_motion, "Section", "どんな動画にしますか？", bottom: 10);
         parts.Label(_motion, IsText ? "場面と動き（英語）" : "動き（英語。選んでいる画像に使います）", IsText ? 0 : 14);
         var box = parts.Box(_motion, "動き", IsText ? "A quiet beach at sunset, gentle waves, the camera slowly pushes in." : "空なら、画像を見てローカルLLMが考えます", () => IsText ? _prompt : _current!.Motion, t =>
         {

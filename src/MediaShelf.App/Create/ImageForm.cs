@@ -10,7 +10,7 @@ using MediaShelf.Creating;
 namespace MediaShelf.App.Create;
 
 /// <summary>
-/// 生成の画面の真ん中（txt2img・img2img）。左に「何を作りますか？」、右に「生成の設定」。
+/// 生成の画面の入力（txt2img・img2img）。「何を作りますか？」（Left）と「生成の設定」（Right）。
 /// 設定は <see cref="GenerateState"/> に持ち、生成エンジンに渡す形（<see cref="RunRequest"/>）を作る（ImageForm.Request.cs）。
 /// </summary>
 internal sealed partial class ImageForm
@@ -31,6 +31,7 @@ internal sealed partial class ImageForm
     private readonly Border _initPicture = new() { Height = 170, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 8, 0, 8) };
     private readonly TextBlock _initText, _draftNote, _bodyNote, _warnings, _alignText, _loraNote, _negative;
     private readonly Button _undo, _draft;
+    private readonly TextBox _prompt;
     private readonly StackPanel _variables = new(), _loras = new(), _hires = new(), _partsPanel = new();
 
     public ImageForm(FrameworkElement owner, ShellViewModel shell, CreateHub hub)
@@ -47,9 +48,9 @@ internal sealed partial class ImageForm
         };
 
         // ---- 左：何を作りますか？ ----
-        _parts.Text(Left, "Section", "1　何を作りますか？", bottom: 10);
+        _parts.Text(Left, "Section", "何を作りますか？", bottom: 10);
         var init = new StackPanel();
-        _initCard = new Border { Style = _parts.Style("Card"), Margin = new Thickness(0, 0, 0, 14), Child = init };
+        _initCard = new Border { Margin = new Thickness(0, 0, 0, 14), Child = init };
         Left.Children.Add(_initCard);
         _parts.Label(init, "もとの画像", 0);
         init.Children.Add(_initPicture);
@@ -68,7 +69,7 @@ internal sealed partial class ImageForm
             _hub.SaveUi("explore", Explore!.State);
             Changed?.Invoke();
         });
-        _exploreCard = new Border { Style = _parts.Style("Card"), Margin = new Thickness(0, 0, 0, 14), Child = Explore, Visibility = Visibility.Collapsed };
+        _exploreCard = new Border { Margin = new Thickness(0, 0, 0, 14), Child = Explore, Visibility = Visibility.Collapsed };
         Left.Children.Add(_exploreCard);
 
         _parts.Label(Left, "作りたい絵（日本語で書けます）", 0);
@@ -79,7 +80,7 @@ internal sealed partial class ImageForm
         tools.Children.Add(_parts.Button("参考画像から", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
         _draftNote = _parts.Text(Left, "Sub");
         _parts.Label(Left, "プロンプト（このとおりに生成します）", 8);
-        _parts.Box(Left, "プロンプト", "英語のタグをカンマで区切って書きます。上の文から考えてもらうこともできます", () => State.Body, t => State.Body = t, 130);
+        _prompt = _parts.Box(Left, "プロンプト", "英語のタグをカンマで区切って書きます。上の文から考えてもらうこともできます", () => State.Body, t => State.Body = t, 130);
         _bodyNote = _parts.Text(Left, "Sub", top: 6);
         Left.Children.Add(_variables);
         _warnings = _parts.Text(Left, "Warn", top: 8);
@@ -116,7 +117,7 @@ internal sealed partial class ImageForm
         _negative = _parts.Text(more, "Sub");
 
         // ---- 右：生成の設定 ----
-        _parts.Text(Right, "Section", "2　生成の設定", bottom: 10);
+        _parts.Text(Right, "Section", "生成の設定", bottom: 10);
         _parts.Label(Right, "モデル", 0);
         _parts.Pick(Right, "モデル", () => [.. _models.Where(m => m is { Kind: "Checkpoint", Archived: false }).Select(m => (m.Name, m.Title))], () => State.Checkpoint, PickCheckpoint, "モデルを選んでください");
         _alignText = _parts.Text(Right, "Sub", top: 6);
@@ -126,11 +127,12 @@ internal sealed partial class ImageForm
         Right.Children.Add(_partsPanel);
         _parts.Label(Right, "ベースモデル");
         _parts.Pick(Right, "ベースモデル", () => CreatePages.BaseModels, () => State.BaseModel, v => (State.BaseModel, State.Size) = (v, null));
-        _parts.Label(Right, "構図");
-        _parts.Choices(Right, "構図", [("portrait", "縦長"), ("square", "正方形"), ("landscape", "横長")], () => State.Orientation, v => (State.Orientation, State.OrientationPicked, State.Size) = (v, true, null));
-        var sizeRow = _parts.Row(Right);
-        _parts.Number(_parts.Cell(sizeRow, "幅"), "幅", 64, 4096, () => State.SizeFor(IsImg2Img).Width, v => State.Size = [Round8(v!.Value), State.SizeFor(IsImg2Img).Height]);
-        _parts.Number(_parts.Cell(sizeRow, "高さ"), "高さ", 64, 4096, () => State.SizeFor(IsImg2Img).Height, v => State.Size = [State.SizeFor(IsImg2Img).Width, Round8(v!.Value)]);
+        var sizeRow = _parts.Row(Right, 6);
+        _parts.Choices(_parts.Cell(sizeRow, "構図"), "構図", [("portrait", "縦長"), ("square", "正方形"), ("landscape", "横長")], () => State.Orientation, v => (State.Orientation, State.OrientationPicked, State.Size) = (v, true, null));
+        var size = new StackPanel { Orientation = Orientation.Horizontal }; // 幅と高さは、折り返しても並べておく
+        sizeRow.Children.Add(size);
+        _parts.Number(_parts.Cell(size, "幅"), "幅", 64, 4096, () => State.SizeFor(IsImg2Img).Width, v => State.Size = [Round8(v!.Value), State.SizeFor(IsImg2Img).Height], width: 62);
+        _parts.Number(_parts.Cell(size, "高さ"), "高さ", 64, 4096, () => State.SizeFor(IsImg2Img).Height, v => State.Size = [State.SizeFor(IsImg2Img).Width, Round8(v!.Value)], width: 62);
         _parts.Label(Right, "LoRA（絵柄・キャラクターなどを足すもの）", 10);
         Right.Children.Add(_loras);
         var loraRow = _parts.Row(Right);
@@ -182,6 +184,12 @@ internal sealed partial class ImageForm
     {
         if (State.Hires is { } h)
             State.Hires = change(h);
+    }
+
+    /// <summary>プロンプトの欄の高さ（長く書くと、ここから広がる）。</summary>
+    public double PromptHeight
+    {
+        set => (_prompt.MinHeight, _prompt.MaxHeight) = (value, Math.Max(286, value));
     }
 
     public StackPanel Left { get; } = new();

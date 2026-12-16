@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Media;
 
 namespace MediaShelf.App.Create;
@@ -30,7 +31,22 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
         return block;
     }
 
-    public TextBlock Label(Panel to, string text, double top = 14) => Text(to, "FieldLabel", text, top, 6);
+    public TextBlock Label(Panel to, string text, double top = 14)
+    {
+        var label = Text(to, "FieldLabel", "", top, 6);
+        Fill(label, text, Brush("SubtleTextBrush"));
+        return label;
+    }
+
+    /// <summary>欄の見出し。名前ははっきり、（）の中の説明は薄く出す。</summary>
+    public static void Fill(TextBlock label, string text, Brush subtle)
+    {
+        var at = text.IndexOf('（');
+        label.Inlines.Clear();
+        label.Inlines.Add(new Run(at > 0 ? text[..at] : text));
+        if (at > 0)
+            label.Inlines.Add(new Run("　" + text[at..].TrimStart('（').TrimEnd('）')) { Foreground = subtle });
+    }
 
     public Button Button(string text, Action act, string style = "SmallButton")
     {

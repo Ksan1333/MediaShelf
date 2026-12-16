@@ -4,16 +4,18 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Creating;
+using Microsoft.Data.Sqlite;
 
 namespace MediaShelf.App.Create;
 
 /// <summary>
-/// 生成（2026-12-16）。左で作るものを決め、右で設定をそろえ、下の帯で枚数を決めて始める。生成している間は、帯が進み具合の欄に広がる。
+/// 生成（2026-12-16）。左で作るものと設定を決めて、その下の「生成する」で始める。右には進み具合と、できた絵が並ぶ（広い窓では、左を「何を作りますか」と「設定」の 2 列にする。狭い窓では、右を出さずに、進み具合を左の上に出す）。
 /// 中身は画像（<see cref="ImageForm"/>）と動画（<see cref="ClipForm"/>）。生成エンジンがまだなければ、準備の画面（<see cref="SetupPanel"/>）を出す。
 /// </summary>
 public partial class GeneratePage : UserControl, ICreatePage
 {
-    private static readonly (string Id, string Label)[] ModeList = [("txt2img", "文から画像（txt2img）"), ("img2img", "画像から画像（img2img）"), ("img2vid", "画像から動画（img2vid）"), ("txt2vid", "文から動画（txt2vid）")];
+    private static readonly (string Id, string Label)[] ModeList = [("txt2img", "文から画像"), ("img2img", "画像から画像"), ("img2vid", "画像から動画"), ("txt2vid", "文から動画")];
 
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
@@ -29,7 +31,10 @@ public partial class GeneratePage : UserControl, ICreatePage
     private string _gate;
     private int _clips;
     private int _count;
-    private bool _folded, _showQueue, _modelsStale = true;
+    private readonly ShotWall _recent;
+    private List<ResultItem> _made = [];
+    private bool _showQueue, _modelsStale = true, _shown, _recentStale = true;
+    private int _recentAsk;
 
     public GeneratePage(ShellViewModel shell, CreateHub hub)
     {
@@ -44,10 +49,11 @@ public partial class GeneratePage : UserControl, ICreatePage
         _run = new RunPanel(shell, hub, FixAsync);
         _queue = new QueuePanel(this, shell, hub);
         _heat = new HeatCard(shell, hub);
-        (RunHost.Content, QueueHost.Content, HeatHost.Content) = (_run, _queue, _heat);
+        _recent = new ShotWall(this, shell, 230);
+        (RunHost.Content, QueueHost.Child, HeatHost.Content, RecentHost.Content) = (_run, _queue, _heat, _recent);
         foreach (var (id, label) in ModeList)
         {
-            var tab = new RadioButton { Style = (Style)FindResource("PageTab"), GroupName = "GenerateModes", Content = label, Tag = null, Name = id };
+            var tab = new RadioButton { Style = (Style)FindResource("PageTab"), GroupName = "GenerateModes", Content = label, Tag = null, Name = id, ToolTip = id };
             tab.Checked += (_, _) => Mode = id;
             Modes.Children.Add(tab);
         }
@@ -59,7 +65,9 @@ public partial class GeneratePage : UserControl, ICreatePage
         hub.ModelsChanged += OnModels;
         hub.PropertyChanged += OnHub;
         hub.SettingsChanged += OnSettings;
+        hub.ResultsChanged += OnResultsChanged;
         shell.PresetArrived += TakePreset;
+        FormScroll.SizeChanged += (_, _) => FitPrompt();
         Mode = hub.Ui<string>("mode") is { } last && ModeList.Any(m => m.Id == last) ? last : "txt2img";
     }
 
@@ -95,22 +103,25 @@ public partial class GeneratePage : UserControl, ICreatePage
                 _image.IsImg2Img = value == "img2img";
                 (LeftHost.Content, RightHost.Content) = (_image.Left, _image.Right);
             }
-            LeftHost.ScrollToTop();
-            RightHost.ScrollToTop();
+            FormScroll.ScrollToTop();
             ShowOptions();
             ShowBar();
+            OnResultsChanged();
         }
     }
 
     public void OnShown()
     {
+        _shown = true;
         _shell.CreateCountText = "";
         Loading = ShowAsync();
     }
 
+    public void OnHidden() => _shown = false;
+
     private async Task ShowAsync()
     {
-        if (_hub.HasEngine && !_hub.IsReady && _hub.DbState != Creating.KilnDbState.Newer && await _hub.TryAsync(_hub.PrepareDatabaseAsync) is { } error)
+        if (_hub.HasEngine && !_hub.IsReady && _hub.DbState != KilnDbState.Newer && await _hub.TryAsync(_hub.PrepareDatabaseAsync) is { } error)
             _shell.StatusText = error;
         if (SetupPanel.IsNeeded(_hub))
         {
@@ -131,6 +142,10 @@ public partial class GeneratePage : UserControl, ICreatePage
             await _image.LoadModelsAsync();
         }
         TakePreset();
+        if (_recentStale)
+            await LoadRecentAsync();
+        else
+            ShowRecent();
     }
 
     public void Close()
@@ -139,6 +154,7 @@ public partial class GeneratePage : UserControl, ICreatePage
         _hub.ModelsChanged -= OnModels;
         _hub.PropertyChanged -= OnHub;
         _hub.SettingsChanged -= OnSettings;
+        _hub.ResultsChanged -= OnResultsChanged;
         _shell.PresetArrived -= TakePreset;
         _run.Close();
         _queue.Close();
@@ -175,9 +191,12 @@ public partial class GeneratePage : UserControl, ICreatePage
 
     private void OnRun(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(RunProgress.Phase) && _hub.Run.IsActive)
-            _folded = false;
         ShowBar();
+        if (e.PropertyName != nameof(RunProgress.Phase))
+            return;
+        ShowRecent();
+        if (_hub.Run.IsActive)
+            (_stageWide ? StageScroll : FormScroll).ScrollToTop(); // 進み具合が見えるように
     }
 
     private void OnHub(object? sender, PropertyChangedEventArgs e)
@@ -198,7 +217,7 @@ public partial class GeneratePage : UserControl, ICreatePage
             Count("本数", 1, 8, () => _clips, v => _clips = v);
             return;
         }
-        _parts.Choices(Options, "生成のしかた", [("normal", "ふつうに生成"), ("explore", "組み合わせ探索")], () => _way, v =>
+        _parts.Choices(Options, "生成のしかた", [("normal", "ふつう"), ("explore", "組み合わせ探索")], () => _way, v =>
         {
             _way = v;
             _image.IsExplore = v == "explore";
@@ -211,19 +230,19 @@ public partial class GeneratePage : UserControl, ICreatePage
             _count = v;
             _hub.SaveUi("count", v);
         });
-        Word("品質チェック");
+        Word("品質");
         var gate = _parts.Pick(Options, "品質チェック", () => [("strict", "厳しめ"), ("standard", "標準"), ("lenient", "ゆるめ")], () => _gate, v =>
         {
             _gate = v;
             _hub.SaveUi("gate", v);
         });
-        (gate.Width, gate.VerticalAlignment, gate.ToolTip) = (110, VerticalAlignment.Center, "崩れた画像と、プロンプトに合わない画像を自動で除きます");
+        (gate.Width, gate.VerticalAlignment, gate.ToolTip) = (92, VerticalAlignment.Center, "品質チェック：崩れた画像と、プロンプトに合わない画像を自動で除きます");
 
         void Word(string text) => Options.Children.Add(new TextBlock { Text = text, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 8, 0) });
         void Count(string label, int min, int max, Func<int> get, Action<int> set)
         {
             Word(label);
-            _parts.Number(Options, label, min, max, () => get(), v => set((int)v!.Value), width: 60).VerticalAlignment = VerticalAlignment.Center;
+            _parts.Number(Options, label, min, max, () => get(), v => set((int)v!.Value), width: 54).VerticalAlignment = VerticalAlignment.Center;
         }
     }
 
@@ -256,9 +275,7 @@ public partial class GeneratePage : UserControl, ICreatePage
     private void ShowBar()
     {
         var run = _hub.Run;
-        RunHead.Visibility = run.IsShown ? Visibility.Visible : Visibility.Collapsed;
-        RunHost.Visibility = _folded ? Visibility.Collapsed : Visibility.Visible;
-        FoldButton.Content = _folded ? $"{run.Title}　開く" : "たたむ";
+        RunHost.Visibility = run.IsShown ? Visibility.Visible : Visibility.Collapsed;
         (QueueButton.Content, QueueButton.Visibility) = ($"予約 {_queue.Count}件", _queue.Count > 0 ? Visibility.Visible : Visibility.Collapsed);
         QueueHost.Visibility = _showQueue && _queue.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         StopButton.Visibility = run.IsActive ? Visibility.Visible : Visibility.Collapsed;
@@ -275,26 +292,117 @@ public partial class GeneratePage : UserControl, ICreatePage
 
     private void OnSize(object sender, SizeChangedEventArgs e)
     {
-        GuideButton.Content = e.NewSize.Width < 820 ? "？" : "生成のコツ"; // 狭い窓では、タブに場所をゆずる
-        _heat.IsCompact = e.NewSize.Width < 900;
+        GuideButton.Content = e.NewSize.Width < 620 ? "？" : "生成のコツ"; // 狭い窓では、タブに場所をゆずる
+        ArrangeFor(e.NewSize.Width);
     }
 
-    private void OnFold(object sender, RoutedEventArgs e)
+    private bool _stageWide = true;
+
+    /// <summary>幅に合わせて並べる。1300px からは入力を 2 列に、820px 未満では右の欄を出さない。</summary>
+    private void ArrangeFor(double width)
     {
-        _folded = !_folded;
-        ShowBar();
+        var (two, stage) = (width >= 1300, width >= 820);
+        var form = two ? Math.Min(width * 0.57, 1000) : Math.Clamp(width * 0.44, 430, 500);
+        FormColumn.Width = stage ? new GridLength(form) : new GridLength(1, GridUnitType.Star);
+        StageColumn.Width = stage ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Stage.Visibility = stage ? Visibility.Visible : Visibility.Collapsed;
+
+        (LeftColumn.Width, RightColumn.Width) = two ? (new GridLength(11, GridUnitType.Star), new GridLength(9, GridUnitType.Star)) : (new GridLength(1, GridUnitType.Star), new GridLength(0));
+        Grid.SetColumn(RightCard, two ? 1 : 0);
+        Grid.SetRow(RightCard, two ? 0 : 1);
+        RightCard.Margin = two ? new Thickness(12, 0, 0, 0) : new Thickness(0, 12, 0, 0);
+
+        var inline = form >= 900 && two; // 枚数などの右にボタンも入る幅か
+        Grid.SetRow(Buttons, inline ? 0 : 1);
+        Grid.SetColumn(Buttons, inline ? 1 : 0);
+        Grid.SetColumnSpan(Buttons, inline ? 1 : 2);
+        Buttons.Margin = inline ? new Thickness(16, 0, 0, 0) : new Thickness(0, 10, 0, 0);
+
+        _twoColumns = two;
+        FitPrompt();
+        _heat.IsCompact = (stage ? width - form : width) < 600;
+        if (stage == _stageWide)
+            return;
+        _stageWide = stage;
+        Move(StagePanel, stage ? StageSlot : NarrowSlot);
+        Move(HeatHost, stage ? StageHeat : BarHeat);
+        BarHeat.Margin = new Thickness(0, stage ? 0 : 10, 0, 0);
+        ShowRecent();
+
+        static void Move(FrameworkElement part, Grid to)
+        {
+            ((Panel)part.Parent).Children.Remove(part);
+            to.Children.Add(part);
+        }
     }
+
+    private bool _twoColumns;
+
+    /// <summary>2 列のときは、余った高さをプロンプトの欄に使う。</summary>
+    private void FitPrompt() => _image.PromptHeight = _twoColumns ? Math.Clamp(FormScroll.ActualHeight - 490, 130, 360) : 130;
+
+    // ---- できた絵 ----
+
+    private void OnResultsChanged()
+    {
+        _recentStale = true;
+        if (_shown && Work.Visibility == Visibility.Visible)
+            _ = LoadRecentAsync();
+    }
+
+    /// <summary>最近できた絵（動画の画面では動画）を読む。</summary>
+    internal async Task LoadRecentAsync()
+    {
+        _recentStale = false;
+        var (ask, video) = (++_recentAsk, IsVideo);
+        var made = await Task.Run<List<ResultItem>>(() =>
+        {
+            try
+            {
+                return !_hub.IsReady ? [] : video ? [.. _hub.Store.Clips().Take(RecentCount).Select(c => new ResultItem(c))]
+                    : [.. _hub.Store.Out(new OutFilter(OutTab.Adopted), RecentCount).Where(o => o.Image is not null).Select(o => new ResultItem(o.Image!))];
+            }
+            catch (SqliteException) { return []; } // 読めない間は出さない（生成結果の画面で理由を出す）
+        });
+        if (ask != _recentAsk)
+            return;
+        _made = made;
+        ShowRecent();
+    }
+
+    private const int RecentCount = 30;
+
+    /// <summary>右に並べる絵の読み込み（見本の画面）。</summary>
+    internal Task Pictures => Task.WhenAll(_recent.Loading, _run.Loading);
+
+    internal IReadOnlyList<Shot> RecentShots => _recent.Shots;
+
+    private void ShowRecent()
+    {
+        var now = _hub.Run.IsShown ? _hub.Run.Shots.Select(s => s.Path).ToHashSet(StringComparer.OrdinalIgnoreCase) : []; // 進み具合の欄に出ているもの
+        _recent.Show(_made.Where(i => !now.Contains(i.Path)).Select(Shot.Of));
+        StageHint.Text = IsVideo ? "左で動画の中身を決めて「動画を作る」を押してください。" : "左で作りたいものを書いて「生成する」を押してください。";
+        RecentTitle.Text = IsVideo ? "最近できた動画" : "最近できた絵";
+        Recent.Visibility = _stageWide && _recent.Shots.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        StageEmpty.Visibility = _recent.Shots.Count == 0 && !_hub.Run.IsShown && !(_showQueue && _queue.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnResults(object sender, RoutedEventArgs e) => _shell.OpenCreatePage(ShellViewModel.ResultsLabel);
 
     internal void ShowQueue()
     {
         _showQueue = true;
         ShowBar();
+        ShowRecent();
     }
 
     private void OnQueueList(object sender, RoutedEventArgs e)
     {
         _showQueue = !_showQueue;
         ShowBar();
+        ShowRecent();
+        if (_showQueue)
+            (_stageWide ? StageScroll : FormScroll).ScrollToTop();
     }
 
     private void OnGuide(object sender, RoutedEventArgs e) => _shell.OpenCreatePage(ShellViewModel.GuideLabel);

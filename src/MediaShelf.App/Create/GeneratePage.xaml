@@ -10,36 +10,88 @@
                 <Button x:Name="GuideButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="生成のコツ" ToolTip="上手に生成するコツ" Click="OnGuide" VerticalAlignment="Center" />
                 <StackPanel x:Name="Modes" Orientation="Horizontal" />
             </DockPanel>
-            <Border DockPanel.Dock="Bottom" Background="{StaticResource SurfaceBrush}" CornerRadius="12" Margin="18,10,18,10" Padding="18,12">
-                <StackPanel>
-                    <DockPanel x:Name="RunHead" Margin="0,0,0,12">
-                        <Button x:Name="FoldButton" DockPanel.Dock="Right" VerticalAlignment="Top" Style="{StaticResource GhostButton}" Content="たたむ" Click="OnFold" />
-                        <ContentControl x:Name="RunHost" Focusable="False" />
-                    </DockPanel>
-                    <ScrollViewer x:Name="QueueHost" MaxHeight="190" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed" Margin="0,0,0,12" />
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
-                            <Button x:Name="QueueButton" Style="{StaticResource GhostButton}" Click="OnQueueList" />
-                            <Button x:Name="EnqueueButton" Style="{StaticResource FilterButton}" Margin="8,0,0,0" Content="予約に入れる　▾" Click="OnEnqueue" ToolTip="今すぐではなく、順番か時刻を決めて生成します" />
-                            <Button x:Name="StopButton" Style="{StaticResource DangerButton}" Margin="8,0,0,0" Content="止める" Click="OnStop" />
-                            <Button x:Name="StartButton" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0" ToolTip="Ctrl+Enter" Click="OnStart" ToolTipService.ShowOnDisabled="True" />
-                        </StackPanel>
-                        <WrapPanel x:Name="Options" VerticalAlignment="Center" />
-                    </DockPanel>
-                    <DockPanel Margin="0,8,0,0">
-                        <ContentControl x:Name="HeatHost" DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" Focusable="False" />
-                        <TextBlock x:Name="Note" Style="{StaticResource Sub}" VerticalAlignment="Center" />
-                    </DockPanel>
-                </StackPanel>
-            </Border>
-            <Grid Margin="18,0,18,0">
+            <!-- 左に入力と「生成する」、右にできた絵（2026-12-16 ユーザー「作る関係の画面が何だか見にくい」）。幅で並べ方を変える（Arrange） -->
+            <Grid Margin="18,0,18,10">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MinWidth="300" />
-                    <ColumnDefinition Width="20" />
-                    <ColumnDefinition Width="*" MinWidth="300" MaxWidth="560" />
+                    <ColumnDefinition x:Name="FormColumn" Width="460" />
+                    <ColumnDefinition x:Name="StageColumn" />
                 </Grid.ColumnDefinitions>
-                <ScrollViewer x:Name="LeftHost" VerticalScrollBarVisibility="Auto" Focusable="False" Padding="0,0,10,0" />
-                <ScrollViewer x:Name="RightHost" Grid.Column="2" VerticalScrollBarVisibility="Auto" Focusable="False" Padding="0,0,10,0" />
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource Card}" Margin="0,12,0,0" Padding="16,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <WrapPanel x:Name="Options" />
+                                <TextBlock x:Name="Note" Style="{StaticResource Sub}" Margin="0,6,0,0" />
+                            </StackPanel>
+                            <DockPanel x:Name="Buttons" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,10,0,0" VerticalAlignment="Center">
+                                <Button x:Name="QueueButton" Style="{StaticResource FilterButton}" Height="38" Margin="0,0,8,0" Click="OnQueueList" ToolTip="予約の一覧を出す・しまう" />
+                                <Button x:Name="EnqueueButton" Style="{StaticResource FilterButton}" Height="38" Margin="0,0,8,0" Content="予約に入れる　▾" Click="OnEnqueue" ToolTip="今すぐではなく、順番か時刻を決めて生成します" />
+                                <Grid>
+                                    <Button x:Name="StopButton" Style="{StaticResource DangerButton}" Height="38" MinWidth="150" Content="止める" Click="OnStop" />
+                                    <Button x:Name="StartButton" Style="{StaticResource PrimaryButton}" Height="38" MinWidth="150" ToolTip="Ctrl+Enter" Click="OnStart" ToolTipService.ShowOnDisabled="True" />
+                                </Grid>
+                            </DockPanel>
+                            <Grid x:Name="BarHeat" Grid.Row="2" Grid.ColumnSpan="2" HorizontalAlignment="Left" />
+                        </Grid>
+                    </Border>
+                    <ScrollViewer x:Name="FormScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <StackPanel>
+                            <Grid x:Name="NarrowSlot" />
+                            <Grid x:Name="FormGrid">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition x:Name="LeftColumn" />
+                                    <ColumnDefinition x:Name="RightColumn" Width="0" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <Border x:Name="LeftCard" Style="{StaticResource Card}" VerticalAlignment="Top">
+                                    <ContentControl x:Name="LeftHost" Focusable="False" />
+                                </Border>
+                                <Border x:Name="RightCard" Grid.Row="1" Margin="0,12,0,0" Style="{StaticResource Card}" VerticalAlignment="Top">
+                                    <ContentControl x:Name="RightHost" Focusable="False" />
+                                </Border>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+                <DockPanel x:Name="Stage" Grid.Column="1" Margin="22,0,0,0">
+                    <Grid x:Name="StageHeat" DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,12,0,0">
+                        <ContentControl x:Name="HeatHost" Focusable="False" />
+                    </Grid>
+                    <Grid>
+                        <ScrollViewer x:Name="StageScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <Grid x:Name="StageSlot">
+                                <StackPanel x:Name="StagePanel">
+                                    <ContentControl x:Name="RunHost" Focusable="False" Margin="0,0,0,18" />
+                                    <Border x:Name="QueueHost" Style="{StaticResource Card}" Visibility="Collapsed" Margin="0,0,0,18" />
+                                    <StackPanel x:Name="Recent">
+                                        <DockPanel Margin="0,0,0,10">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="0" Content="生成結果で全部見る" Click="OnResults" />
+                                            <TextBlock x:Name="RecentTitle" Style="{StaticResource Section}" />
+                                        </DockPanel>
+                                        <ContentControl x:Name="RecentHost" Focusable="False" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </ScrollViewer>
+                        <StackPanel x:Name="StageEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="360" IsHitTestVisible="False" Visibility="Collapsed">
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE91B;" FontSize="40" HorizontalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Margin="0,14,0,6" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" Text="できたものがここに並びます" />
+                            <TextBlock x:Name="StageHint" Style="{StaticResource Sub}" TextAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </DockPanel>
             </Grid>
         </DockPanel>
     </Grid>

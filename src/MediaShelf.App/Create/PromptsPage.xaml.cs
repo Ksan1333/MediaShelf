@@ -51,6 +51,7 @@ public partial class PromptsPage : UserControl, ICreatePage
             Tabs.Children.Add(button);
         }
         hub.ModelsChanged += OnModels;
+        FormScroll.SizeChanged += (_, _) => PlaceSide();
     }
 
     public TextBox Search => SearchPart;
@@ -58,6 +59,9 @@ public partial class PromptsPage : UserControl, ICreatePage
     internal Task Loading { get; private set; } = Task.CompletedTask;
 
     internal IReadOnlyList<PromptRow> Rows => _rows;
+
+    /// <summary>一覧の行を選ぶ（テスト・見本の画面）。</summary>
+    internal void PickRow(int at) => List.SelectedIndex = at;
 
     internal void Open(Tab tab) => ((RadioButton)Tabs.Children[(int)tab]).IsChecked = true;
 
@@ -218,8 +222,11 @@ public partial class PromptsPage : UserControl, ICreatePage
     private void ShowForm(object? data)
     {
         Form.Children.Clear();
+        Side.Children.Clear();
         Bar.Children.Clear();
+        PlaceSide();
         (_save, _dirty) = (null, false);
+        _shotsTurn++;
         switch (data)
         {
             case KilnRecipe r: RecipeForm(r); break;
@@ -246,7 +253,8 @@ public partial class PromptsPage : UserControl, ICreatePage
 
     private TextBlock Label(string text, double top = 14)
     {
-        var label = new TextBlock { Style = (Style)FindResource("FieldLabel"), Text = text, Margin = new Thickness(0, top, 0, 6) };
+        var label = new TextBlock { Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, top, 0, 6) };
+        FormParts.Fill(label, text, (Brush)FindResource("SubtleTextBrush"));
         Form.Children.Add(label);
         return label;
     }
@@ -344,7 +352,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         KilnRecipe Now() => now with { Name = name.Text.Trim(), BaseModel = Picked(model, "illustrious"), Body = body.Text.Trim(), Tags = Split(tags.Text), Note = note.Text.Trim() };
         _save = () => Named(name) && Write(() => now = Now() with { Id = _hub.Store.SaveRecipe(Now()) });
         if (recipe.Id != 0)
-            Shots(recipe.Body);
+            SideLoading = ShotsAsync(recipe.Body);
 
         BarButton("このプロンプトで生成", () =>
         {
@@ -384,36 +392,46 @@ public partial class PromptsPage : UserControl, ICreatePage
         Form.Children.Add(note);
     }
 
-    /// <summary>このプロンプトで生成した画像（新しい順に 8 枚）。</summary>
-    private async void Shots(string body)
+    /// <summary>近い画像の欄を、広いときは右に、狭いときは下に置く。画像がなければ、入力の欄を 900px まで広げる。</summary>
+    private void PlaceSide()
     {
-        var words = PromptTags.Split(body).Take(6).ToArray();
+        var beside = Side.Children.Count > 0 && FormScroll.ActualWidth >= 820;
+        SideColumn.Width = beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+        Grid.SetColumn(Side, beside ? 1 : 0);
+        Grid.SetRow(Side, beside ? 0 : 1);
+        Side.Margin = beside ? new Thickness(28, 0, 0, 0) : new Thickness(0, 18, 0, 0);
+        FormColumn.MaxWidth = beside ? double.PositiveInfinity : 900;
+    }
+
+    /// <summary>このプロンプトに近い画像（新しい順に 16 枚）。</summary>
+    private async Task ShotsAsync(string body)
+    {
+        var words = PromptTags.OfImage(body).Take(6).ToArray(); // 品質タグは画像の側で数えないので、入れると 1 枚も合わない
         if (words.Length == 0)
             return;
-        var label = Label("このプロンプトに近い画像");
-        var panel = new WrapPanel();
-        Form.Children.Add(panel);
+        var turn = ++_shotsTurn;
         var items = await Task.Run(() =>
         {
-            try { return _hub.Store.Out(new OutFilter(OutTab.Adopted) { Tags = words }, 8); }
+            try { return _hub.Store.Out(new OutFilter(OutTab.Adopted) { Tags = words }, 16); }
             catch (SqliteException) { return []; }
         });
-        if (items.Count == 0)
-            label.Visibility = Visibility.Collapsed;
-        foreach (var item in items.Select(i => i.Image!))
-        {
-            var picture = await Task.Run(() => CreatePages.Picture(_shell, item.Path));
-            if (picture is null)
-                continue;
-            var tile = new Border
-            {
-                Width = 104, Height = 130, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 8, 8), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "大きく見る",
-                Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill }, Effect = CreatePages.Blur(_shell),
-            };
-            tile.MouseLeftButtonUp += (_, _) => _ = _shell.OpenArrivalsAsync(item.Path, [.. items.Select(i => i.Image!.Path)], "生成結果", showInfo: true);
-            panel.Children.Add(tile);
-        }
+        if (items.Count == 0 || turn != _shotsTurn)
+            return;
+        var label = new TextBlock { Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 0, 0, 6) };
+        FormParts.Fill(label, $"このプロンプトに近い画像（{items.Count:N0} 枚）", (Brush)FindResource("SubtleTextBrush"));
+        var wall = new ShotWall(this, _shell, 200);
+        wall.Show(items.Where(i => i.Image is not null).Select(i => Shot.Of(new ResultItem(i.Image!))));
+        Side.Children.Clear();
+        Side.Children.Add(label);
+        Side.Children.Add(wall);
+        PlaceSide();
+        await wall.Loading;
     }
+
+    /// <summary>近い画像の読み込み（テスト・見本の画面）。</summary>
+    internal Task SideLoading { get; private set; } = Task.CompletedTask;
+
+    private int _shotsTurn;
 
     private void WildcardForm(KilnWildcard wildcard)
     {

@@ -43,7 +43,7 @@ public partial class ResultsPage : UserControl, ICreatePage
         SearchPart.SetResourceReference(StyleProperty, "BarSearch");
         _detail = new ResultDetail(shell, hub, this);
         PaneHost.Children.Add(_detail);
-        PaneHost.Visibility = hub.Ui<bool?>("resultsPane") == false ? Visibility.Collapsed : Visibility.Visible;
+        PaneHost.Visibility = Visibility.Collapsed; // はじめて選んだときに開く（何も選んでいない欄に、絵の場所を取らせない。2026-12-16）
         foreach (var (tab, label) in AllTabs)
         {
             var button = new RadioButton { Style = (Style)FindResource("PageTab"), Content = label, GroupName = "ResultTabs", IsChecked = tab == _filter.Tab };
@@ -383,6 +383,10 @@ public partial class ResultsPage : UserControl, ICreatePage
     {
         ShowCount();
         _detail.Show(Selected);
+        if (PaneHost.Visibility == Visibility.Visible || Selected is not [var first, ..] || _hub.Ui<bool?>("resultsPane") == false)
+            return;
+        PaneHost.Visibility = Visibility.Visible;
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => Reveal(first)); // 幅が変わって並び直しても、選んだ絵が見えているように
     }
 
     private void OnWallKey(object sender, KeyEventArgs e) => e.Handled = HandleKey(e.Key, Keyboard.Modifiers);

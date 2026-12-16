@@ -32,7 +32,7 @@ public sealed partial class ModelRow(string name, LocalModel? model, KilnUse? us
 
     public int Count => (use?.Images ?? 0) + (use?.Clips ?? 0);
 
-    public string Used => use is null ? "まだ使っていません" : $"{Count:N0} 回・{DateTimeOffset.FromUnixTimeSeconds(use.LastUsed).LocalDateTime:M/d}";
+    public string Used => use is null ? "—" : $"{Count:N0} 回・{DateTimeOffset.FromUnixTimeSeconds(use.LastUsed).LocalDateTime:M/d}";
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanMove))]
@@ -63,6 +63,7 @@ public partial class ModelsPage : UserControl, ICreatePage
         SearchPart.SetResourceReference(StyleProperty, "BarSearch");
         ByGenre.IsChecked = hub.Ui<bool?>("modelsByGenre") ?? true;
         hub.ModelsChanged += OnChanged;
+        SizeChanged += (_, e) => Resources["FileWidth"] = new GridLength(e.NewSize.Width < 900 ? 0 : 4, GridUnitType.Star); // 狭いときは、名前に場所をゆずる（ファイルの名前は、名前に乗せると出る）
     }
 
     public TextBox Search => SearchPart;
@@ -134,6 +135,7 @@ public partial class ModelsPage : UserControl, ICreatePage
             }
         List.ItemsSource = rows;
 
+        Heads.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         (EmptyTitle.Text, EmptyText.Text) = words.Length > 0 ? ("合うモデルがありません", "検索の語を変えてください。")
             : !_hub.IsReady || _hub.Store.ModelsRoot is null ? ("モデルのフォルダーがまだありません", "「生成」の準備でComfyUIの場所を決めると、置いてあるモデルがここに並びます。")

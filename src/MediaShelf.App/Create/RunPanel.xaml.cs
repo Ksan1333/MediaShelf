@@ -9,7 +9,7 @@ using MediaShelf.App.ViewModels;
 
 namespace MediaShelf.App.Create;
 
-/// <summary>生成の進み具合の欄（目標の枚数で区切った棒・採用した画像・言葉で直す）。生成の画面の下の帯の上に開く。</summary>
+/// <summary>生成の進み具合の欄（目標の枚数で区切った棒・採用した画像・言葉で直す）。生成の画面の右（できた絵の上）に開く。</summary>
 public partial class RunPanel : UserControl
 {
     private static readonly string[] Fixes = ["背景を夜に", "もっと笑顔に", "引きの構図に", "全身が入るように", "明るい色に"];
@@ -17,12 +17,14 @@ public partial class RunPanel : UserControl
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
     private readonly Func<string, Task<string?>> _fix;
+    private readonly ShotWall _shots;
 
     /// <param name="fix">言葉で直して、もう一度生成する（できなければ理由を返す）。</param>
     public RunPanel(ShellViewModel shell, CreateHub hub, Func<string, Task<string?>> fix)
     {
         InitializeComponent();
         (_shell, _hub, _fix) = (shell, hub, fix);
+        ShotsHost.Content = _shots = new ShotWall(this, shell, 230);
         foreach (var text in Fixes)
         {
             var chip = new Button { Style = (Style)FindResource("SmallButton"), Content = text };
@@ -34,6 +36,8 @@ public partial class RunPanel : UserControl
         Show();
         ShowShots();
     }
+
+    internal Task Loading => _shots.Loading;
 
     public void Close()
     {
@@ -49,6 +53,7 @@ public partial class RunPanel : UserControl
     {
         var run = _hub.Run;
         (TitleText.Text, StepText.Text, CountText.Text, MessageText.Text) = (run.Title, run.StepText, run.Phase == RunPhase.Preparing ? "" : run.CountText, run.Message);
+        CloseButton.Visibility = run.IsActive ? Visibility.Collapsed : Visibility.Visible;
         StepText.Visibility = run.StepText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ShowSegments(run);
         // 言葉で直せるのは、この画面の画像の生成が終わってから（組み合わせ探索・動画は、プロンプトを 1 つ直しても意味がない）
@@ -87,31 +92,13 @@ public partial class RunPanel : UserControl
         }
     }
 
-    private int _turn;
+    private void ShowShots() => _shots.Show(_hub.Run.Shots.Take(24).Select(s => new Shot(s.Path, s.Path, 0, "採用した画像")));
 
-    private async void ShowShots()
+    /// <summary>終わった生成の欄を閉じる（できた絵は「最近できた絵」に並ぶ）。</summary>
+    private void OnClose(object sender, RoutedEventArgs e)
     {
-        var turn = ++_turn;
-        Shots.Children.Clear();
-        var shots = _hub.Run.Shots.Take(24).ToList();
-        foreach (var shot in shots)
-        {
-            var tile = new Button { Style = (Style)FindResource("Tile"), Width = 84, Height = 104, Margin = new Thickness(0, 0, 8, 4), ToolTip = "大きく見る" };
-            AutomationProperties.SetName(tile, "採用した画像を大きく見る");
-            tile.Click += (_, _) => _ = _shell.OpenArrivalsAsync(shot.Path, [.. shots.Select(s => s.Path)], "生成結果", showInfo: true);
-            Shots.Children.Add(tile);
-            var picture = await Task.Run(() => CreatePages.Picture(_shell, shot.Path));
-            if (turn != _turn)
-                return;
-            if (picture is not null)
-                (tile.Background, tile.Effect) = (new ImageBrush(picture) { Stretch = Stretch.UniformToFill }, CreatePages.Blur(_shell));
-        }
-        if (shots.Count > 0)
-        {
-            var more = new Button { Style = (Style)FindResource("SmallButton"), Content = "生成結果で見る", VerticalAlignment = VerticalAlignment.Center };
-            more.Click += (_, _) => _shell.OpenCreatePage(ShellViewModel.ResultsLabel);
-            Shots.Children.Add(more);
-        }
+        if (!_hub.Run.IsActive)
+            _hub.Run.Phase = RunPhase.None;
     }
 
     private bool _fixing;

@@ -5,14 +5,15 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="CreateParts.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <Style x:Key="BoxTitle" TargetType="TextBlock" BasedOn="{StaticResource Sub}">
-                <Setter Property="Margin" Value="0,0,0,4" />
+            <Style x:Key="ColumnHead" TargetType="TextBlock" BasedOn="{StaticResource Sub}">
+                <Setter Property="TextWrapping" Value="NoWrap" />
+                <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
-            <Style x:Key="BoxNumber" TargetType="TextBlock">
-                <Setter Property="FontSize" Value="20" />
-                <Setter Property="FontWeight" Value="SemiBold" />
+            <Style x:Key="Cell" TargetType="TextBlock" BasedOn="{StaticResource ColumnHead}">
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
             </Style>
+            <!-- ファイル名の列（幅の狭いときは 0 にする） -->
+            <GridLength x:Key="FileWidth">4*</GridLength>
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
@@ -22,46 +23,43 @@
             <Button Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE72C;" ToolTip="ファイルを読み直す" Click="OnReload" />
         </StackPanel>
         <DockPanel Margin="18,4,12,0">
-            <Grid DockPanel.Dock="Top" Margin="0,0,6,14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="1.6*" />
-                </Grid.ColumnDefinitions>
-                <Border Style="{StaticResource Card}" Padding="16,12">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource BoxTitle}" Text="ON（ComfyUIに置いてある）" />
-                        <TextBlock x:Name="OnText" Style="{StaticResource BoxNumber}" />
-                    </StackPanel>
-                </Border>
-                <Border Grid.Column="2" Style="{StaticResource Card}" Padding="16,12">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource BoxTitle}" Text="OFF（退避先に移してある）" />
-                        <TextBlock x:Name="OffText" Style="{StaticResource BoxNumber}" />
-                    </StackPanel>
-                </Border>
-                <Border Grid.Column="4" Style="{StaticResource Card}" Padding="16,12">
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="12,0,0,0" VerticalAlignment="Center" Content="変える" Click="OnArchive" />
-                        <StackPanel>
-                            <TextBlock Style="{StaticResource BoxTitle}" Text="退避先のフォルダー" />
-                            <TextBlock x:Name="ArchiveText" FontSize="14" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
-            </Grid>
-            <DockPanel DockPanel.Dock="Top" Margin="0,0,6,8">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,6,10">
                 <CheckBox x:Name="ByGenre" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="13" Content="LoRAをジャンルで分ける" Click="OnByGenre" />
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="TabAll" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="すべて" IsChecked="True" Checked="OnTab" />
-                    <RadioButton x:Name="TabOn" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="ON" Checked="OnTab" />
-                    <RadioButton x:Name="TabOff" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="OFF" Checked="OnTab" />
+                    <RadioButton x:Name="TabOn" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="ON" ToolTip="ComfyUIに置いてある（生成に使える）" Checked="OnTab" />
+                    <RadioButton x:Name="TabOff" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="OFF" ToolTip="退避先に移してある" Checked="OnTab" />
                 </StackPanel>
             </DockPanel>
+            <Border DockPanel.Dock="Top" Style="{StaticResource Card}" Margin="0,0,6,8" Padding="16,8">
+                <DockPanel>
+                    <TextBlock Style="{StaticResource ColumnHead}" Text="ON" />
+                    <TextBlock x:Name="OnText" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="ComfyUIに置いてある（生成に使える）" />
+                    <TextBlock Style="{StaticResource ColumnHead}" Margin="26,0,0,0" Text="OFF" />
+                    <TextBlock x:Name="OffText" Margin="8,0,0,0" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" ToolTip="退避先に移してある" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="12,0,0,0" VerticalAlignment="Center" Content="変える" ToolTip="退避先のフォルダーを変える" Click="OnArchive" />
+                    <TextBlock Style="{StaticResource ColumnHead}" Margin="26,0,0,0" Text="退避先" />
+                    <TextBlock x:Name="ArchiveText" Margin="8,0,0,0" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+            </Border>
+            <Grid x:Name="Heads" DockPanel.Dock="Top" Height="28" Margin="0,0,23,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="58" />
+                    <ColumnDefinition Width="5*" />
+                    <ColumnDefinition Width="{DynamicResource FileWidth}" />
+                    <ColumnDefinition Width="130" />
+                    <ColumnDefinition Width="90" />
+                    <ColumnDefinition Width="150" />
+                    <ColumnDefinition Width="40" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="1" Style="{StaticResource ColumnHead}" Text="名前" />
+                <TextBlock Grid.Column="2" Style="{StaticResource ColumnHead}" Text="版・ファイル" />
+                <TextBlock Grid.Column="3" Style="{StaticResource ColumnHead}" Text="ベースモデル" />
+                <TextBlock Grid.Column="4" Style="{StaticResource ColumnHead}" HorizontalAlignment="Right" Margin="0,0,16,0" Text="容量" />
+                <TextBlock Grid.Column="5" Style="{StaticResource ColumnHead}" Text="使った回数" />
+            </Grid>
             <Grid>
-                <ListBox x:Name="List" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                <ListBox x:Name="List" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="モデル">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
@@ -71,7 +69,7 @@
                             <Setter Property="Template">
                                 <Setter.Value>
                                     <ControlTemplate TargetType="ListBoxItem">
-                                        <Border x:Name="Bd" Margin="0,0,6,0" CornerRadius="8" Background="Transparent">
+                                        <Border x:Name="Bd" Margin="0,0,6,0" CornerRadius="6" Background="Transparent">
                                             <ContentPresenter />
                                         </Border>
                                         <ControlTemplate.Triggers>
@@ -95,28 +93,31 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type create:ModelRow}">
                             <Grid>
-                                <TextBlock x:Name="Head" Margin="2,14,0,6" FontSize="14" FontWeight="SemiBold" Text="{Binding Name}" Visibility="Collapsed" />
-                                <Grid x:Name="Row" Height="48" Background="Transparent" MouseRightButtonUp="OnRowMenu">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="58" />
-                                        <ColumnDefinition />
-                                        <ColumnDefinition Width="150" />
-                                        <ColumnDefinition Width="84" />
-                                        <ColumnDefinition Width="170" />
-                                        <ColumnDefinition Width="40" />
-                                    </Grid.ColumnDefinitions>
-                                    <CheckBox Margin="10,0,0,0" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=OneWay}" IsEnabled="{Binding CanMove}" Click="OnSwitch" VerticalAlignment="Center"
-                                              ToolTip="ON：ComfyUIで使える　OFF：退避先へ移して場所を空ける" AutomationProperties.Name="{Binding Name}" />
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
-                                        <TextBlock Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding File}" />
-                                        <TextBlock x:Name="SubText" Text="{Binding Detail}" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" />
-                                        <ProgressBar x:Name="Moving" Margin="0,4,0,0" Height="4" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay}" Visibility="Collapsed" />
-                                    </StackPanel>
-                                    <TextBlock Grid.Column="2" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Base}" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Grid.Column="3" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding SizeText}" />
-                                    <TextBlock Grid.Column="4" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Used}" TextTrimming="CharacterEllipsis" />
-                                    <Button Grid.Column="5" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE712;" ToolTip="このモデルにすること" Click="OnRowMore" />
-                                </Grid>
+                                <TextBlock x:Name="Head" Margin="2,18,0,6" FontSize="15" FontWeight="SemiBold" Text="{Binding Name}" Visibility="Collapsed" />
+                                <Border x:Name="Row" Height="44" Background="Transparent" BorderBrush="{StaticResource Surface2Brush}" BorderThickness="0,0,0,1" MouseRightButtonUp="OnRowMenu">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="58" />
+                                            <ColumnDefinition Width="5*" />
+                                            <ColumnDefinition Width="{DynamicResource FileWidth}" />
+                                            <ColumnDefinition Width="130" />
+                                            <ColumnDefinition Width="90" />
+                                            <ColumnDefinition Width="150" />
+                                            <ColumnDefinition Width="40" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox Margin="10,0,0,0" Style="{StaticResource Switch}" IsChecked="{Binding IsOn, Mode=OneWay}" IsEnabled="{Binding CanMove}" Click="OnSwitch" VerticalAlignment="Center"
+                                                  ToolTip="ON：ComfyUIで使える　OFF：退避先へ移して場所を空ける" AutomationProperties.Name="{Binding Name}" />
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,16,0">
+                                            <TextBlock x:Name="NameText" Text="{Binding Name}" FontSize="14" TextTrimming="CharacterEllipsis" ToolTip="{Binding File}" />
+                                            <ProgressBar x:Name="Moving" Margin="0,4,0,0" Height="4" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay}" Visibility="Collapsed" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Style="{StaticResource Cell}" Margin="0,0,16,0" Text="{Binding Detail}" ToolTip="{Binding File}" />
+                                        <TextBlock Grid.Column="3" Style="{StaticResource Cell}" Margin="0,0,10,0" Text="{Binding Base}" />
+                                        <TextBlock Grid.Column="4" Style="{StaticResource Cell}" HorizontalAlignment="Right" Margin="0,0,16,0" Text="{Binding SizeText}" />
+                                        <TextBlock x:Name="UsedText" Grid.Column="5" Style="{StaticResource Cell}" Text="{Binding Used}" />
+                                        <Button Grid.Column="6" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE712;" ToolTip="このモデルにすること" Click="OnRowMore" />
+                                    </Grid>
+                                </Border>
                             </Grid>
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding IsHeading}" Value="True">
@@ -125,7 +126,12 @@
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsMoving}" Value="True">
                                     <Setter TargetName="Moving" Property="Visibility" Value="Visible" />
-                                    <Setter TargetName="SubText" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsOn}" Value="False">
+                                    <Setter TargetName="NameText" Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Count}" Value="0">
+                                    <Setter TargetName="UsedText" Property="Foreground" Value="{StaticResource MutedBrush}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>

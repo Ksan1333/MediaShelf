@@ -10,41 +10,55 @@
                 <Button x:Name="AddButton" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="0" Content="＋ 新しく作る" Click="OnAdd" />
                 <StackPanel x:Name="Tabs" Orientation="Horizontal" />
             </DockPanel>
-            <Grid x:Name="Both">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="340" MinWidth="220" />
-                    <ColumnDefinition Width="16" />
-                    <ColumnDefinition MinWidth="320" />
-                </Grid.ColumnDefinitions>
-                <DockPanel>
-                    <WrapPanel x:Name="TagRow" DockPanel.Dock="Top" Margin="0,0,0,4" />
-                    <ListBox x:Name="List" Background="Transparent" BorderThickness="0" SelectionChanged="OnPicked" ItemContainerStyle="{StaticResource SideRow}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                             VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate DataType="{x:Type create:PromptRow}">
-                                <StackPanel>
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Side}" />
-                                        <TextBlock FontSize="14" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                    </DockPanel>
-                                    <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-                </DockPanel>
-                <Border Grid.Column="2" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+            <Grid>
+                <Grid x:Name="Both">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" MinWidth="240" MaxWidth="400" />
+                        <ColumnDefinition Width="16" />
+                        <ColumnDefinition Width="7*" MinWidth="320" />
+                    </Grid.ColumnDefinitions>
                     <DockPanel>
-                        <DockPanel x:Name="Bar" DockPanel.Dock="Bottom" Margin="20,12,20,16" />
-                        <ScrollViewer x:Name="FormScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
-                            <StackPanel x:Name="Form" Margin="20,16,20,8" MaxWidth="900" />
-                        </ScrollViewer>
+                        <WrapPanel x:Name="TagRow" DockPanel.Dock="Top" Margin="0,0,0,4" />
+                        <ListBox x:Name="List" Background="Transparent" BorderThickness="0" SelectionChanged="OnPicked" ItemContainerStyle="{StaticResource SideRow}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="{x:Type create:PromptRow}">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Side}" />
+                                            <TextBlock FontSize="14" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                        </DockPanel>
+                                        <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </DockPanel>
-                </Border>
+                    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                        <DockPanel>
+                            <DockPanel x:Name="Bar" DockPanel.Dock="Bottom" Margin="20,12,20,16" />
+                            <ScrollViewer x:Name="FormScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+                                <!-- 広いときは、右に「近い画像」（PromptsPage.PlaceSide） -->
+                                <Grid Margin="20,16,20,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition x:Name="FormColumn" />
+                                        <ColumnDefinition x:Name="SideColumn" Width="0" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <StackPanel x:Name="Form" />
+                                    <StackPanel x:Name="Side" Grid.Row="1" />
+                                </Grid>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+                <ScrollViewer x:Name="TrendScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <StackPanel x:Name="Trend" Margin="0,0,12,20" />
+                </ScrollViewer>
             </Grid>
-            <ScrollViewer x:Name="TrendScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Focusable="False">
-                <StackPanel x:Name="Trend" Margin="0,0,12,20" />
-            </ScrollViewer>
         </DockPanel>
     </Grid>
 </UserControl>
