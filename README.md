@@ -1,10 +1,19 @@
 # MediaShelf
 
-Windows 11（x64）向けのローカルメディア管理アプリ。音声作品・動画・マンガ（ZIP/CBZ/PDF）・ゲーム・画像を「作品＋関連ファイル」単位で一つの棚に集める。開発中（P0）。
+Windows 11（x64）向けのローカルメディア管理アプリ。音声作品・動画・マンガ（ZIP/RAR/7z/PDF）・ゲーム・画像を「作品＋関連ファイル」単位で一つの棚に集める。サイトからの保存（集める）と、画像・動画の生成（作る）も入っている。
 
 ## 必要なもの
 
 - .NET SDK 10.0
+- Node.js と Rust（生成エンジンを作るとき）
+
+初めに、`lib/` の部品をそろえる（ないとビルドが止まる）。
+
+```powershell
+.\tools\get-libmpv.ps1
+.\tools\get-ruffle.ps1
+.\tools\build-engine.ps1
+```
 
 ## ビルド・テスト
 
@@ -38,7 +47,7 @@ dotnet run -c Release --project tests/MediaShelf.Remote.Tests -- --serve 8770 $e
 
 ## データの場所
 
-`%LOCALAPPDATA%\MediaShelf\library.db`（SQLite）。元のメディアファイルは変更しない。
+`%USERPROFILE%\.ksanhub\MediaShelf`（環境変数 `KSANHUB_HOME` があれば、その中の `MediaShelf`）。「作る」の記録は `.ksanhub\Kiln`。詳しくは `docs/APP_SPECIFICATION.md` の 2 章。
 
 ## 構成
 
@@ -52,6 +61,10 @@ dotnet run -c Release --project tests/MediaShelf.Remote.Tests -- --serve 8770 $e
 | `MediaShelf.Games` | ゲーム起動 |
 | `MediaShelf.Organizing` | 整理計画・ジャーナル・完全バックアップの比較と中身の照合 |
 | `MediaShelf.Platform` | Windows API アダプター |
+| `MediaShelf.Collecting` | 集める（サイトの読み取り・作者・ダウンロード） |
+| `MediaShelf.Creating` | 作る（生成エンジンとのやりとり・kiln.db） |
+| `MediaShelf.Remote` | スマホから見るサーバー |
+| `engine/` | 生成エンジン（Rust。`kiln-engine.exe`） |
 | `MediaShelf.App` | WPF |
 | `MediaShelf.Tests` | xUnit |
 

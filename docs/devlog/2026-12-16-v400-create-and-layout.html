@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-12-16 v4.0.0 「作る」の統合と、画面の作り直し - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v4.0.0 「作る」の統合と、画面の作り直し</h1>
+  <p class="meta">2026-12-16 ・ v3.1.2 からの変更をまとめた版</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>別のアプリだった Kiln（画像・動画の生成）を MediaShelf の「作る」にまとめる。あわせて、2026-12-15〜16 の希望（画面をすっきりさせる、作者別・サイト・ダウンロードの作り直し、コミケモード、エクスプローラーの代わりに使う、など）を 1 つの版で出す。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>どれも架空のデータで、窓を出さずに描いたもの。</p>
+    <div class="compare">
+      <figure><img src="img/2026-12-16-v400-generate.png" alt="生成の画面"><figcaption>作る › 生成。左に入力、右にできた絵</figcaption></figure>
+      <figure><img src="img/2026-12-16-v400-viewer-star.png" alt="ビューアの上の帯の星"><figcaption>ビューア。上の帯の右端で★を付ける</figcaption></figure>
+      <figure><img src="img/2026-12-16-v400-downloads.png" alt="ダウンロードの絵の壁"><figcaption>ダウンロード。届いた日ごとの絵の壁と、右端の日付の列</figcaption></figure>
+      <figure><img src="img/2026-12-16-v400-comike.png" alt="コミケモード"><figcaption>コミケモード。カットと、サークルの詳しい欄</figcaption></figure>
+      <figure><img src="img/2026-12-16-v400-care.png" alt="お手入れ"><figcaption>お手入れ。バックアップ・重複・掃除を 1 か所に</figcaption></figure>
+      <figure><img src="img/2026-12-16-v400-settings-light.png" alt="ライトのテーマの設定"><figcaption>設定（ライトのテーマ）</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>どう変えたか</h2>
+    <ul>
+      <li>作る：生成だけを別のプログラム（<code>engine\kiln-engine.exe</code>）に分け、必要なときだけ起動する。やりとりは名前付きパイプ。記録は Kiln と同じ kiln.db をそのまま使う。決定と設計は <code>docs/design/kiln-integration/</code>。</li>
+      <li>エンジンはインストーラーに入れる（約 12 MB）。前の決定「初めて使うときに別にダウンロードする」は 2026-12-16 に変えた。ComfyUI とモデルは入れず、「準備」の画面で入れる。</li>
+      <li>画面：サイドバーに項目・お気に入り・フォルダー・PC・タブ・設定を並べ、最上段は戻る・進む・検索・窓のボタンだけにした。「タグ別」は設定へ、「バックアップ」「重複」は「お手入れ」へ。</li>
+      <li>軽量化：設定・作者・重複などの画面は、初めて開いたときに作る。一覧の行は、ライブラリの読み込みと一緒に裏で作る。</li>
+    </ul>
+    <p>ひとつずつの変更は <code>CHANGELOG.md</code> の [4.0.0]、今の決まりは仕様書の各章の「v4.0.0」の項にある。</p>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+dotnet run -c Release --project tests/MediaShelf.Remote.Tests
+cargo test --workspace --locked --release   # engine/
+node tools/engine-source.mjs check</pre>
+    <p>件数は <code>docs/RELEASE_NOTES.md</code>（タグ v4.0.0）。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>CHANGELOG の [4.0.0] のすべて。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>作るの新しい画面での実際の生成・中断した予約の再開・アップスケールの中止・Civitai と Hugging Face の右の欄。</li><li>日付の列の手触りと、何十万件での速さ。ビューアと動画の★の操作。</li><li>4.0.0 のインストーラーでの入れ直しと、3.1.2 からの更新。</li></ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>
