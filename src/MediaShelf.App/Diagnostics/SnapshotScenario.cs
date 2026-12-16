@@ -456,7 +456,9 @@ public static class SnapshotScenario
                     shell.SetInboxGroupingCommand.Execute(options.SettingsTab);
                 shell.IsSidebarCollapsed = options.NoSidebar;
                 if (options.SettingsTab is { } settingsTab)
-                    shell.SettingsSection = settingsTab;
+                    shell.SelectSettingsSectionCommand.Execute(settingsTab);
+                if (options.Dialog == "settings-search")
+                    shell.SettingsSearch = "タグ"; // 2026-12-16: 設定の検索
                 if (shell.IsSettingsPage)
                 {
                     shell.LoadExcluded();

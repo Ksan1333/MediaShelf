@@ -272,60 +272,103 @@ public sealed class PageColumnsTests : IDisposable
         AssertOneColumn(body);
     });
 
-    /// <summary>設定は頼まれた 3 画面ではないが、同じように伸びていた（名前から右のボタンまで 1,600px）ので、同じ形にそろえた。</summary>
+    /// <summary>設定も、同じように伸びていた（名前から右のボタンまで 1,600px）ので、同じ形にそろえた。選んだ節のまとまりを列に分ける。</summary>
     [Fact]
     public void Settings_SplitOnlyWhenMaximized() => OnUi(() =>
     {
         var (view, shell) = Open("設定");
+        shell.SelectSettingsSectionCommand.Execute("表示");
         UiThread.Layout(view, Maximized, 1392);
-        var page = (PageColumns)view.FindPart("SettingsColumn")!;
+        var page = All<PageColumns>((DependencyObject)view.FindPart("SettingsSectionView")!).Single();
         AssertFillsWithoutStretching(page, columns: 3);
-
-        // ツリーで選んだ節は、スクロールの要らない所にあっても、選んだまま
-        shell.SelectSettingsSectionCommand.Execute("その他");
-        UiThread.Layout(view, Maximized, 1392);
-        Assert.Equal("その他", shell.SettingsSection);
 
         UiThread.Layout(view, Ordinary, 800);
         AssertOneColumn(page);
     });
 
-    /// <summary>自分でスクロールしたとき、左のツリーの印は、見えている節に付く（列に分けていると、最後の節が先に上へ隠れることがある）。</summary>
-    [Theory]
-    [InlineData(Maximized)]
-    [InlineData(1920)]
-    [InlineData(Ordinary)]
-    public void Settings_MarkASectionInView(double width) => OnUi(() =>
+    private static readonly string[] SettingsParts =
+        ["SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionWindows", "SettingsSectionData"];
+
+    private static string[] ShownSettings(ShellView view) =>
+        [.. SettingsParts.Where(name => ((UIElement)view.FindPart(name)!).Visibility == Visibility.Visible)];
+
+    /// <summary>2026-12-16 ユーザー「設定画面が見にくいように思うがどうか？」「設定は直して」: 選んだ節だけを出す。</summary>
+    [Fact]
+    public void Settings_ShowOnlyTheChosenSection() => OnUi(() =>
     {
         var (view, shell) = Open("設定");
-        UiThread.Layout(view, width, 600);
-        var scroll = (ScrollViewer)view.FindPart("SettingsScroll")!;
-        var page = (PageColumns)view.FindPart("SettingsColumn")!;
-        Assert.True(scroll.ScrollableHeight > 0);
-        scroll.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent }); // 自分で動かし始めた
-
-        var sections = page.Children.Cast<FrameworkElement>().ToList();
-        Assert.Equal(ShellViewModel.SettingsSections.Count, sections.Count);
-        for (var offset = 0.0; ; offset = Math.Min(offset + 90, scroll.ScrollableHeight))
+        for (var i = 0; i < SettingsParts.Length; i++)
         {
-            scroll.ScrollToVerticalOffset(offset);
-            UiThread.Layout(view, width, 600);
-            var marked = Place(sections[ShellViewModel.SettingsSections.ToList().IndexOf(shell.SettingsSection)]);
-            Assert.True(marked.Bottom > scroll.VerticalOffset && marked.Top < scroll.VerticalOffset + scroll.ViewportHeight,
-                $"{scroll.VerticalOffset:0} までスクロールしたとき、見えていない「{shell.SettingsSection}」に印が付いている");
-            if (offset >= scroll.ScrollableHeight)
-                break;
+            shell.SelectSettingsSectionCommand.Execute(ShellViewModel.SettingsSections[i]);
+            UiThread.Layout(view, Ordinary, 800);
+            Assert.Equal([SettingsParts[i]], ShownSettings(view));
         }
     });
 
-    /// <summary>
-    /// 設定では使えない検索欄を出さない（2026-12-15 ユーザー「設定についてはかくそう」）。ほかの検索を使えない画面では、淡色のまま残す
-    /// （ホームは、ライブラリ全体を探せるようにした。HomeSearchTests）。
-    /// </summary>
+    /// <summary>前の節の名前（新着の整理・タグ・削除）で開くと、入っている節を出して、そのまとまりまで送る。</summary>
     [Fact]
-    public void Settings_HaveNoSearchBox() => OnUi(() =>
+    public void Settings_GoToAGroupInsideASection() => OnUi(() =>
     {
-        var (view, shell) = Open("ホーム");
+        var (view, shell) = Open("設定");
+        shell.SelectSettingsSectionCommand.Execute("タグ");
+        UiThread.Layout(view, Ordinary, 500);
+        UiThread.Layout(view, Ordinary, 500);
+        Assert.Equal("メディア", shell.SettingsSection);
+        var scroll = (ScrollViewer)view.FindPart("SettingsScroll")!;
+        var group = (FrameworkElement)view.FindPart("SettingsGroupTag")!;
+        Assert.True(scroll.VerticalOffset > 0);
+        Assert.InRange(group.TranslatePoint(default, scroll).Y, 0, scroll.ViewportHeight - 40);
+
+        shell.SelectSettingsSectionCommand.Execute("表示");
+        UiThread.Layout(view, Ordinary, 500);
+        Assert.Equal(0, scroll.VerticalOffset);
+    });
+
+    /// <summary>上の検索欄: どの節からも、当たった項目だけを出す。消す・節を選ぶと元に戻る。</summary>
+    [Fact]
+    public void Settings_AreSearchedAcrossSections() => OnUi(() =>
+    {
+        var (view, shell) = Open("設定");
+        UiThread.Layout(view, Ordinary, 800);
+        Assert.Same(view.FindName("SettingsSearchBox"), view.SearchBoxOf(shell)); // Ctrl+F
+        shell.SettingsSearch = "ぼかし 強さ";
+        UiThread.Layout(view, Ordinary, 800);
+        Assert.Equal(["SettingsSectionView"], ShownSettings(view));
+        var rows = All<SettingsRow>((DependencyObject)view.FindPart("SettingsSectionView")!).ToList();
+        Assert.Equal(["ぼかしの強さ"], rows.Where(r => r.Visibility == Visibility.Visible && ((FrameworkElement)r).ActualHeight > 0).Select(r => r.Header));
+        Assert.All(shell.SettingsTree, n => Assert.False(n.IsSelected));
+        Assert.Equal((true, "「ぼかし 強さ」の検索"), (shell.CanPageUp, shell.SettingsCrumbText));
+
+        shell.SettingsSearch = "Ctrl+B"; // キー
+        UiThread.Layout(view, Ordinary, 800);
+        Assert.Equal(["SettingsSectionKeyboard"], ShownSettings(view));
+        Assert.Single(shell.ShortcutRows);
+
+        shell.SettingsSearch = "ごみ箱"; // 説明・言い換えの言葉でも当たる
+        UiThread.Layout(view, Ordinary, 800);
+        Assert.Contains("SettingsSectionData", ShownSettings(view));
+
+        shell.SettingsSearch = "架空の設定";
+        UiThread.Layout(view, Ordinary, 800);
+        Assert.Empty(ShownSettings(view));
+        Assert.Equal(Visibility.Visible, ((UIElement)view.FindPart("SettingsNotFound")!).Visibility);
+
+        shell.PageUpCommand.Execute(null);
+        UiThread.Layout(view, Ordinary, 800);
+        Assert.Equal(("", "メディア"), (shell.SettingsSearch, shell.SettingsSection));
+        Assert.Equal(["SettingsSectionMedia"], ShownSettings(view));
+        Assert.Equal("", shell.ShortcutSearch);
+        shell.SelectSettingsSectionCommand.Execute("表示");
+        UiThread.Layout(view, Ordinary, 800);
+        Assert.All(rows, r => Assert.Equal(Visibility.Visible, r.Visibility));
+    });
+
+    /// <summary>設定では、使えない検索欄の代わりに「設定を探す」を出す（2026-12-16）。ほかの検索を使えない画面では、淡色のまま残す
+    /// （ホームは、ライブラリ全体を探せるようにした。HomeSearchTests）。</summary>
+    [Fact]
+    public void Settings_HaveTheirOwnSearchBox() => OnUi(() =>
+    {
+        var (_, shell) = Open("ホーム");
         Assert.False(shell.ShowPlaceholderSearch);
         foreach (var page in new[] { "サイト", "ダウンロード", "新着の整理", "バックアップ", "スマホから見る", "重複" })
         {
@@ -337,8 +380,6 @@ public sealed class PageColumnsTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "設定");
         Assert.False(shell.ShowPlaceholderSearch);
         Assert.Contains(nameof(shell.ShowPlaceholderSearch), changed);
-        UiThread.Layout(view, Ordinary, 800);
-        Assert.DoesNotContain(All<TextBox>(view), t => t is { IsVisible: true, Tag: "検索" });
     });
 
     private sealed class NullOpener : IFileOpener

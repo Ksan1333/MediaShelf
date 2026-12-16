@@ -175,6 +175,8 @@ public sealed partial class ShellViewModel
             yield return new("\uE756", shortcut.Text, "", KeyMap.Of(shortcut)?.ToString() ?? "", _ => ShortcutRequested?.Invoke(shortcut));
         foreach (var section in SettingsSections.Where(s => MatchesAll($"設定 {s}", words)))
             yield return new("\uE713", $"設定 › {section}", "", "設定", _ => ShowSettings(section));
+        foreach (var (place, section) in SettingsPlaces.Where(p => MatchesAll($"設定 {p.Value} {p.Key}", words)))
+            yield return new("\uE713", $"設定 › {section} › {place}", "", "設定", _ => ShowSettings(place));
     }
 
     private PaletteRow AuthorRow(string name) => new("\uE77B", name, "", "作者", newTab =>

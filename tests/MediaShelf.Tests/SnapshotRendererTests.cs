@@ -208,12 +208,12 @@ public sealed class SnapshotRendererTests : IDisposable
     }
 
     /// <summary>
-    /// v1.0.2（2026-11-06 ユーザー選択「1 ページにする」）: 設定は左に目次、右に全部の節。目次で「表示」を選ぶと、
+    /// 設定は左に目次、右に選んだ節だけ（2026-12-16。v1.0.2 からは 1 ページにつないでいた）。目次で「表示」を選ぶと、
     /// 右の頭（y=150〜300）が「表示」の節に替わり、目次の印（メディアの行 y=158〜182・表示の行 y=211〜235）と帯の節の名前も動く。サイドバー（x&lt;230）は同じ。
     /// 2026-11-15: 目次をほかの画面と同じ左のツリー（x=265〜483）にし、上に帯（設定 › 節。y=95〜131）を出した。
     /// </summary>
     [Fact]
-    public void Settings_TocScrollsToTheChosenSection()
+    public void Settings_TocShowsTheChosenSection()
     {
         var media = Path.Combine(_tempDir, "settings-media.png");
         var view = Path.Combine(_tempDir, "settings-view.png");
@@ -233,7 +233,8 @@ public sealed class SnapshotRendererTests : IDisposable
         Assert.True(Diff(520, 1240, 92, 240) > 2000, "右の頭が「表示」の節に替わっていない");
         // 2026-11-30・12-15: ツールに「スマホから見る」「コミケモード」が入り、ツリーは 1 行ずつ下がった。2026-12-16:「タグ別」を外して 1 行、「重複」と「バックアップ」を「お手入れ」にまとめてもう 1 行上がった（メディアの行 y=500〜524・表示の行 y=550〜575）
         Assert.True(Diff(20, 220, 500, 525) > 200, "目次のメディアの印が外れていない");
-        Assert.True(Diff(20, 220, 550, 576) > 200, "目次の表示に印が付いていない");
+        // 2026-12-16:「新着の整理」を「メディア」に入れたので、「表示」は 2 行目（y=525〜549）
+        Assert.True(Diff(20, 220, 526, 549) > 200, "目次の表示に印が付いていない");
         Assert.True(Diff(320, 420, 55, 76) > 50, "帯の節の名前が替わっていない");
     }
 

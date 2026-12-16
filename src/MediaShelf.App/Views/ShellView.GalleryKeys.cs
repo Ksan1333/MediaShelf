@@ -20,6 +20,7 @@ public partial class ShellView
     internal TextBox? SearchBoxOf(ShellViewModel shell) =>
         shell.ShowSearchBox ? GallerySearchBox
         : shell.IsTagsPage ? TagSearchBox
+        : shell.IsSettingsPage ? SettingsSearchBox
         : shell.IsAuthorCardsPage ? AuthorSearchBox
         : shell.IsArtistsPage ? (ArtistsHost.Content as Collect.ArtistsPage)?.SearchBox
         : shell.IsComikePage ? (ComikeHost.Content as Collect.ComikePage)?.SearchBox

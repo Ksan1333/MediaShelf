@@ -24,23 +24,9 @@ public partial class SettingsPanel : UserControl
         this.store = store;
         this.dataFolder = dataFolder;
         this.status = status;
-        DataPath.Text = dataFolder;
+        DataRow.Note = dataFolder;
         LoadValues();
         IsVisibleChanged += (_, _) => { if (IsVisible) LoadValues(); };
-    }
-
-    /// <summary>
-    /// MediaShelf の設定の画面の「集める」の節に入れる形にする（2026-11-11 ユーザー希望「設定で MediaPick の設定を出来るように」）。
-    /// 設定の画面がスクロールするので、自分のスクロールと「設定」の見出しは外す。
-    /// </summary>
-    public SettingsPanel Embedded()
-    {
-        Scroll.Content = null;
-        Content = Body;
-        Heading.Visibility = Visibility.Collapsed;
-        Body.Children[1].Visibility = Visibility.Collapsed; // 「変更はすぐに保存されます。」は設定の節の説明に書いた
-        Body.Margin = new Thickness(0);
-        return this;
     }
 
     public void LoadValues()
@@ -378,7 +364,7 @@ public partial class SettingsPanel : UserControl
     async void OnInstallTools(object sender, RoutedEventArgs e)
     {
         InstallToolsButton.IsEnabled = false;
-        var progress = new Progress<string>(text => { InstallNote.Text = text; status(text); });
+        var progress = new Progress<string>(text => { InstallRow.Note = text; status(text); });
         var done = new List<string>();
         try
         {
@@ -388,13 +374,13 @@ public partial class SettingsPanel : UserControl
             var ffmpeg = await Task.Run(() => Downloads.ToolInstaller.InstallFfmpegAsync(dataFolder, progress, CancellationToken.None));
             store.SetSetting(SettingKeys.FfmpegPath, ffmpeg);
             done.Add("ffmpeg");
-            InstallNote.Text = "入手しました：" + Downloads.ToolInstaller.ToolsFolder(dataFolder);
+            InstallRow.Note = "入手しました：" + Downloads.ToolInstaller.ToolsFolder(dataFolder);
             status("yt-dlp と ffmpeg を入手し、場所を設定しました。");
         }
         catch (Exception ex)
         {
             var msg = (done.Count > 0 ? string.Join("・", done) + " は入手済み。" : "") + "入手できませんでした：" + ex.Message;
-            InstallNote.Text = msg;
+            InstallRow.Note = msg;
             status(msg);
         }
         finally

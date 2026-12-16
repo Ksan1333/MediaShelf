@@ -264,23 +264,22 @@ public sealed class MediaViewTests : IDisposable
     }
 
     [Fact]
-    public void Settings_AreOnePage_WithSevenSections_AndUnknownSectionsFallBackToTheFirst()
+    public void Settings_HaveSixSections_AndUnknownSectionsFallBackToTheFirst()
     {
-        // v0.65.0 はタブ。v1.0.2（2026-11-06 ユーザー選択「1 ページにする」）: 左の目次で節へスクロールする
-        Assert.Equal(["メディア", "新着の整理", "表示", "キーボード", "タグ", "削除", "集める", "データ", "その他"], ShellViewModel.SettingsSections); // 集める: 2026-11-11 MediaPick の設定
+        // v0.65.0 はタブ。v1.0.2 は 1 ページ。2026-12-16（ユーザー「設定は直して」）: 9 つを 6 つにまとめ、選んだものだけを出す
+        Assert.Equal(["メディア", "表示", "キーボード", "集める", "Windows との連携", "データと削除"], ShellViewModel.SettingsSections);
+        Assert.All(ShellViewModel.SettingsPlaces.Values, section => Assert.Contains(section, ShellViewModel.SettingsSections));
         var shell = Shell();
         Assert.Equal("メディア", shell.SettingsSection);
-        shell.SettingsSection = "タグ";
-        Assert.Equal("タグ", shell.SettingsSection);
+        shell.SettingsSection = "表示";
+        Assert.Equal("表示", shell.SettingsSection);
         shell.SettingsSection = "架空の節";
         Assert.Equal("メディア", shell.SettingsSection);
+        shell.SelectSettingsSectionCommand.Execute("削除");
+        Assert.Equal("データと削除", shell.SettingsSection);
         Assert.True(SnapshotOptionsHaveTab("削除"));
+        Assert.True(SnapshotOptionsHaveTab("データと削除"));
         Assert.False(SnapshotOptionsHaveTab("架空の節"));
-        // どの節も同じページにある（見える・見えないを切り替えない）
-        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
-        Assert.DoesNotContain("IsSettingsMediaTab", xaml);
-        foreach (var name in new[] { "Media", "Inbox", "View", "Tag", "Delete", "Other" })
-            Assert.Contains($"x:Name=\"SettingsSection{name}\"", xaml);
     }
 
     private static bool SnapshotOptionsHaveTab(string tab) =>

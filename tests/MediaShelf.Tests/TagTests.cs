@@ -588,7 +588,7 @@ public sealed class TagTests : IDisposable
         string? requested = null;
         shell.SettingsSectionRequested += section => requested = section;
         shell.PageUpCommand.Execute(null);
-        Assert.Equal((true, "タグ", "タグ"), (shell.IsSettingsPage, shell.SettingsSection, requested));
+        Assert.Equal((true, "メディア", "タグ"), (shell.IsSettingsPage, shell.SettingsSection, requested));
 
         shell.OpenTagListCommand.Execute(null);
         shell.ReturnToSidebarItem(settings); // 選ばれて見えている「設定」を押した

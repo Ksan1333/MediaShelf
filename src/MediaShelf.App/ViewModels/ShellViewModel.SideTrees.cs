@@ -453,7 +453,7 @@ public sealed partial class ShellViewModel
                 AllTagsGroup => "すべてのタグ",
                 AiTagsGroup => "AI が画像から付けたタグ",
                 ManualTagsGroup => "自分で付けたタグ（作品の右クリック →「タグを編集…」）",
-                CommonTagsGroup => $"{_tagCommonLimit:N0} 件以上の作品に付いているタグ（一般的すぎるので、ほかのまとまりには出しません。件数は設定の「タグ」で変えられます）",
+                CommonTagsGroup => $"{_tagCommonLimit:N0} 件以上の作品に付いているタグ（一般的すぎるので、ほかのまとまりには出しません。件数は設定の「メディア」の「タグ」で変えられます）",
                 _ => "自分で付けたタグ",
             };
             var loading = _tagOrigins is null && group != AllTagsGroup;

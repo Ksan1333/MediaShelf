@@ -113,7 +113,7 @@ public sealed partial class ShellViewModel
         : IsTagsPage ? true // いちばん上は設定の「タグ」
         : IsAuthorCardsPage ? AuthorGroup != AllAuthorsGroup
         : IsBackupPage || IsDuplicatesPage ? true // いちばん上はお手入れ（2026-12-16）
-        : IsSettingsPage ? SettingsSection != SettingsSections[0]
+        : IsSettingsPage ? IsSearchingSettings || SettingsSection != SettingsSections[0]
         : PlainCrumbs.Count > 1;
 
     /// <summary>戻れるか（フォルダー画面は履歴、ほかは上へと同じ）。</summary>
@@ -145,7 +145,7 @@ public sealed partial class ShellViewModel
         else if (IsDuplicatesPage)
             SetDuplicateKind(AllDuplicatesKind);
         else if (IsSettingsPage)
-            SelectSettingsSection(SettingsSections[0]);
+            SelectSettingsSection(IsSearchingSettings ? SettingsSection : SettingsSections[0]);
         else if (PlainCrumbs is { Count: > 1 } crumbs)
             GoToPageCrumb(crumbs[^2]);
         RaisePageArrows();
@@ -192,6 +192,6 @@ public sealed partial class ShellViewModel
 
     /// <summary>矢印の状態が変わりうる値（OnPropertyChanged から呼ぶ）。</summary>
     private static bool AffectsPageArrows(string? name) => name is nameof(SelectedNav) or nameof(Breadcrumbs) or nameof(GroupCrumbs) or nameof(ShowGroupBar)
-        or nameof(TagGroup) or nameof(AuthorGroup) or nameof(BackupSection) or nameof(SettingsSection) or nameof(DuplicateCrumbText)
+        or nameof(TagGroup) or nameof(AuthorGroup) or nameof(BackupSection) or nameof(SettingsSection) or nameof(SettingsSearch) or nameof(DuplicateCrumbText)
         or nameof(Items) or nameof(IsInGroup) or nameof(CanGoBack) or nameof(CanGoForward) or nameof(CanGoUp);
 }

@@ -63,8 +63,6 @@ public partial class ShellView : UserControl
                 shell.SettingsSectionRequested += ShowSettingsSection;
                 shell.ShortcutRequested += RunShortcut;
                 shell.SitePageRequested += OpenSitePage;
-                if (shell.SettingsSection != ShellViewModel.SettingsSections[0])
-                    ScrollToSettingsSection(shell.SettingsSection); // 画面を作る前に選んでいた節（前は目次の ListBox の選択が拾っていた）
                 UpdateSortHeaders(shell);
                 PlaceSidebarTrees(shell); // 2026-11-27: 閉じたまま起動したら、ツリーは画面の左
                 PlaceTabs(shell);
@@ -544,10 +542,8 @@ public partial class ShellView : UserControl
             ShowRemote();
         if (e.PropertyName == nameof(ShellViewModel.IsComikePage) && shell.IsComikePage)
             ShowComike(shell);
-        if (e.PropertyName == nameof(ShellViewModel.IsSettingsPage) && shell.IsSettingsPage)
-            ShowCollectSettings(shell);
-        if (e.PropertyName == nameof(ShellViewModel.SettingsSection))
-            ScrollToSettingsSection(shell.SettingsSection);
+        if (e.PropertyName is nameof(ShellViewModel.SettingsSection) or nameof(ShellViewModel.SettingsSearch))
+            UpdateSettings(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
         if (e.PropertyName is nameof(ShellViewModel.IsSplitShown) or nameof(ShellViewModel.SplitRatio))

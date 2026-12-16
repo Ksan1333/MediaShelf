@@ -338,7 +338,7 @@ public sealed partial class CollectView : UserControl
         var folder = CollectFolder(dataFolder);
         Directory.CreateDirectory(folder);
         var store = new Store(Path.Combine(dataFolder, CollectImport.FileName));
-        var panel = new SettingsPanel(store, folder, text => shell.StatusText = text).Embedded();
+        var panel = new SettingsPanel(store, folder, text => shell.StatusText = text);
         if (app is null || !app.Dispatcher.CheckAccess())
             panel.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
         panel.Saved += saved;

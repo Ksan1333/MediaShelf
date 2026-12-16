@@ -115,108 +115,91 @@ public partial class ShellView
         return false;
     }
 
-    // ---- 設定の目次（v1.0.2。タブをやめて 1 ページ）
+    // ---- 節の切り替えと検索（2026-12-16。前は 1 ページにつないで、目次でスクロールしていた）
 
-    /// <summary>スクロールに合わせて目次の印を動かしている間（そのときは節へスクロールしない）。</summary>
-    /// <summary>設定の「スマホから見る を開く」：ツール › スマホから見る のページへ（2026-11-30。前はサーバーの窓を出していた）。</summary>
+    /// <summary>設定の「スマホから見る」の「開く」：ツール › スマホから見る のページへ（2026-11-30。前はサーバーの窓を出していた）。</summary>
     private void OnOpenRemoteSettings(object sender, RoutedEventArgs e) => (DataContext as ShellViewModel)?.OpenRemotePage();
 
-    private bool _syncingSettingsToc;
+    /// <summary>節の要素の名前（SettingsSections の並び）。</summary>
+    private static readonly string[] SettingsSectionNames =
+        ["SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionWindows", "SettingsSectionData"];
 
-    /// <summary>目次で選んだ節。中身の配置が落ち着くまで、その節の頭に合わせ続ける（ユーザーがスクロールしたらやめる）。</summary>
-    private string? _settingsSettleSection;
+    /// <summary>いま画面に出している節と検索の言葉。</summary>
+    private (string Section, string Search)? _shownSettings;
 
-    private FrameworkElement? SettingsSectionElement(string? section) => section switch
+    /// <summary>見せるまとまり。中身はあとから伸びるので、ユーザーが自分で動かすまで、その頭に合わせ続ける。</summary>
+    private string? _settingsPlace;
+
+    private bool _flashSettingsPlace;
+
+    /// <summary>選んだ節だけを出す。検索しているときは、どの節も、当たった項目だけを出す。</summary>
+    /// <returns>出すものを変えたか。</returns>
+    private bool UpdateSettings(ShellViewModel shell)
     {
-        "メディア" => SettingsPart("SettingsSectionMedia"),
-        "新着の整理" => SettingsPart("SettingsSectionInbox"),
-        "表示" => SettingsPart("SettingsSectionView"),
-        ShellViewModel.KeyboardSection => SettingsPart("SettingsSectionKeyboard"),
-        "タグ" => SettingsPart("SettingsSectionTag"),
-        "削除" => SettingsPart("SettingsSectionDelete"),
-        "集める" => SettingsPart("SettingsSectionCollect"),
-        "データ" => SettingsPart("SettingsSectionData"),
-        "その他" => SettingsPart("SettingsSectionOther"),
+        if (!IsBuilt(SettingsHost) || _shownSettings == (shell.SettingsSection, shell.SettingsSearch))
+            return false; // まだ開いていない（開いて並べるときに合わせる。OnSettingsLayoutUpdated）
+        _shownSettings = (shell.SettingsSection, shell.SettingsSearch);
+        var matches = shell.SettingsMatcher();
+        if (matches is not null || shell.SettingsSection == ShellViewModel.SettingsSections[3])
+            ShowCollectSettings(shell); // 集めるの設定は、見るときに作る
+        var any = false;
+        for (var i = 0; i < SettingsSectionNames.Length; i++)
+        {
+            var (name, element) = (ShellViewModel.SettingsSections[i], SettingsPart(SettingsSectionNames[i]));
+            var filter = matches is null || matches(name) ? null : matches;
+            bool shown;
+            if (name == ShellViewModel.KeyboardSection)
+            {
+                shell.ShortcutSearch = filter is null ? "" : shell.SettingsSearch; // キーの一覧は、操作の名前とキーで絞り込む
+                shown = filter is null || shell.ShortcutGroups.Count > 0;
+            }
+            else
+            {
+                shown = SettingsSearch.Filter(element, filter) || filter is null;
+            }
+            element.Visibility = shown && (matches is not null || name == shell.SettingsSection) ? Visibility.Visible : Visibility.Collapsed;
+            any |= element.Visibility == Visibility.Visible;
+        }
+        SettingsPart("SettingsNotFound").Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        SettingsScroll.ScrollToTop();
+        return true;
+    }
+
+    /// <summary>ツリー・帯・ほかの画面から、節かその中のまとまりを選んだ。</summary>
+    private void ShowSettingsSection(string place)
+    {
+        _settingsPlace = place;
+        _flashSettingsPlace = true;
+        if (DataContext is ShellViewModel shell)
+            UpdateSettings(shell);
+        if (!IsBuilt(SettingsHost))
+            return;
+        SettingsScroll.ScrollToTop();
+        SettingsColumn.InvalidateArrange(); // 同じ節をもう一度選んだときも、並べ終わりの知らせを出す
+    }
+
+    private void OnSettingsLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (DataContext is not ShellViewModel { IsSettingsPage: true } shell || UpdateSettings(shell)) // 出すものを変えたら、並べ直しが終わってもう一度来る
+            return;
+        if (_settingsPlace is not { } place || SettingsScroll.ViewportHeight <= 0 || SettingsGroupOf(place) is not { ActualHeight: > 0 } group)
+            return;
+        var offset = Math.Min(Math.Max(0, group.TranslatePoint(default, SettingsColumn).Y - 12), SettingsScroll.ScrollableHeight);
+        if (Math.Abs(offset - SettingsScroll.VerticalOffset) >= 1)
+            SettingsScroll.ScrollToVerticalOffset(offset);
+        if (_flashSettingsPlace)
+            Flash(group); // 広い窓では列に分かれるので、どこかを一瞬薄くして示す
+        _flashSettingsPlace = false;
+    }
+
+    /// <summary>ユーザーが自分で動かし始めた（ホイール・つまみ・キー）: 選んだまとまりに合わせるのをやめる。</summary>
+    private void OnSettingsUserScroll(object sender, RoutedEventArgs e) => _settingsPlace = null;
+
+    private FrameworkElement? SettingsGroupOf(string place) => place switch
+    {
+        "新着の整理" => SettingsPart("SettingsGroupInbox"),
+        "タグ" => SettingsPart("SettingsGroupTag"),
+        "削除" => SettingsPart("SettingsGroupDelete"),
         _ => null,
     };
-
-    /// <summary>
-    /// ツリー・帯で選んだ（またはほかから節が変わった）: その節の頭へスクロールする。
-    /// スクロールに合わせて印を動かしている間（つまみをドラッグ中にツリーの選択が変わったときも）は送らない。
-    /// </summary>
-    private void ScrollToSettingsSection(string section)
-    {
-        if (_syncingSettingsToc)
-            return;
-        _settingsSettleSection = section;
-        SettleSettingsScroll();
-    }
-
-    /// <summary>
-    /// ツリー・帯で節を選んだ: その節へ送る。広い窓で節を列に分けているときは、選んだ節が画面の上に来るとは限らないので、
-    /// バックアップと同じように一瞬薄くして、どこかを示す（2026-12-15）。
-    /// </summary>
-    private void ShowSettingsSection(string section)
-    {
-        ScrollToSettingsSection(section);
-        if (!_syncingSettingsToc && PageColumns.GetIsWide(SettingsColumn) && SettingsSectionElement(section) is { } element)
-            Flash(element);
-    }
-
-    /// <summary>選んだ節の頭のスクロール位置（いちばん下より先には行かない）。まだ配置されていなければ null。</summary>
-    private double? SettingsSectionOffset(string section)
-    {
-        if (SettingsSectionElement(section) is not { ActualHeight: > 0 } element || SettingsScroll.ViewportHeight <= 0)
-            return null;
-        if (section == ShellViewModel.SettingsSections[0])
-            return 0;
-        var top = element.TransformToAncestor(SettingsColumn).Transform(new Point(0, 0)).Y;
-        return Math.Max(0, Math.Min(top, SettingsColumn.ActualHeight + SettingsColumn.Margin.Bottom - SettingsScroll.ViewportHeight));
-    }
-
-    private void SettleSettingsScroll()
-    {
-        if (!IsBuilt(SettingsHost))
-            return; // 設定をまだ開いていない（開いて並べ終わったときに合わせる。OnSettingsLayoutUpdated）
-        if (_settingsSettleSection is { } section && SettingsSectionOffset(section) is { } offset && Math.Abs(offset - SettingsScroll.VerticalOffset) >= 1)
-            SettingsScroll.ScrollToVerticalOffset(offset);
-    }
-
-    private void OnSettingsLayoutUpdated(object? sender, EventArgs e) => SettleSettingsScroll();
-
-    /// <summary>ユーザーが自分でスクロールし始めた（ホイール・つまみ・キー）: 選んだ節に合わせるのをやめる。</summary>
-    private void OnSettingsUserScroll(object sender, RoutedEventArgs e) => _settingsSettleSection = null;
-
-    /// <summary>スクロールしたら、見えている節を目次で選ぶ（いちばん下まで来たら最後の節）。</summary>
-    private void OnSettingsScrolled(object sender, ScrollChangedEventArgs e)
-    {
-        // 中身の大きさが変わっただけ（VerticalChange が 0）のときは何もしない
-        if (e.VerticalChange == 0 || DataContext is not ShellViewModel shell)
-            return;
-        // 目次で選んだ節へ合わせている間は、選んだ節のまま（ユーザーがホイール・つまみ・キーで動かしたら OnSettingsUserScroll でやめる）
-        if (_settingsSettleSection is not null)
-            return;
-        var current = ShellViewModel.SettingsSections[0];
-        var atEnd = SettingsScroll.ScrollableHeight > 0 && SettingsScroll.VerticalOffset >= SettingsScroll.ScrollableHeight - 1;
-        // 見えている上端にかかっている節。列に分けているときは、そのうちいちばん下で始まるもの（同じ高さなら左の列）
-        var line = SettingsScroll.VerticalOffset + 40;
-        var nearest = double.NegativeInfinity;
-        foreach (var section in ShellViewModel.SettingsSections)
-        {
-            if (SettingsSectionElement(section)?.Parent is not Border { ActualHeight: > 0 } box) // 節の枠（次の節までの余白も、その節とする）
-                continue;
-            var top = box.TransformToAncestor(SettingsColumn).Transform(new Point(0, 0)).Y;
-            if (top + box.ActualHeight + box.Margin.Bottom <= line)
-                continue; // もう上に隠れた
-            if (atEnd && section == ShellViewModel.SettingsSections[^1])
-                current = section;
-            else if (top <= line && top > nearest)
-                (nearest, current) = (top, section);
-        }
-        if (shell.SettingsSection == current)
-            return;
-        _syncingSettingsToc = true;
-        try { shell.SettingsSection = current; }
-        finally { _syncingSettingsToc = false; }
-    }
 }

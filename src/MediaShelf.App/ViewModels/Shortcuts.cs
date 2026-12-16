@@ -161,16 +161,13 @@ public sealed class KeyMap
 }
 
 /// <summary>設定の「キーボード」の 1 行。</summary>
-public sealed partial class ShortcutRow(Shortcut shortcut, bool startsGroup) : ObservableObject
+public sealed partial class ShortcutRow(Shortcut shortcut) : ObservableObject
 {
     public Shortcut Shortcut { get; } = shortcut;
 
     public string Text => Shortcut.Text;
 
     public string Group => Shortcut.Group;
-
-    /// <summary>まとまりの最初の行（見出しを出す）。</summary>
-    public bool StartsGroup { get; } = startsGroup;
 
     public bool CanChange => Shortcut.CanChange;
 
@@ -184,3 +181,6 @@ public sealed partial class ShortcutRow(Shortcut shortcut, bool startsGroup) : O
     [ObservableProperty]
     public partial bool IsRecording { get; set; }
 }
+
+/// <summary>設定の「キーボード」の 1 まとまり。</summary>
+public sealed record ShortcutGroup(string Name, IReadOnlyList<ShortcutRow> Rows);

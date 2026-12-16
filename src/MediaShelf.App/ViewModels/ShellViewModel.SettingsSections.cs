@@ -3,18 +3,31 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace MediaShelf.App.ViewModels;
 
-// 設定の節（v0.65.0 はタブ。2026-11-04 ユーザー希望「スクロール操作をしなくていいようにタブで設定間を移動したい」）。
-// v1.0.2: タブをやめて 1 ページにし、左に目次を置く（2026-11-06 ユーザー選択「1 ページにする」）。
-// 目次で選ぶとその節へスクロールし、スクロールすると目次の印がいま見ている節に動く（画面側。ShellView.Settings.cs）。
+// 設定の節（v0.65.0 はタブ。v1.0.2 からは 1 ページにつないで、左の目次でスクロールしていた）。
 // 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 目次をほかの画面と同じ左のツリー（SideTreeNode）にし、上に帯（設定 › 節）を出す。
+// 2026-12-16 ユーザー「設定画面が見にくいように思うがどうか？」「設定は直して」: 9 つの節を 6 つにまとめ、選んだものだけを出す。
+// 上の検索欄に言葉を入れると、全部の節から当たった項目だけを並べる（画面側。ShellView.Settings.cs）。
 public sealed partial class ShellViewModel
 {
-    /// <summary>設定の節の名前（ページの上からの並び）。</summary>
-    public static IReadOnlyList<string> SettingsSections { get; } = ["メディア", "新着の整理", "表示", KeyboardSection, "タグ", "削除", "集める", "データ", "その他"];
+    private const string MediaSettings = "メディア";
+    private const string WindowsSettings = "Windows との連携";
+    private const string DataSettings = "データと削除";
 
-    /// <summary>目次で選んでいる節（いま見ている節）。</summary>
+    /// <summary>設定の節の名前（左のツリーの並び）。</summary>
+    public static IReadOnlyList<string> SettingsSections { get; } = [MediaSettings, "表示", KeyboardSection, "集める", WindowsSettings, DataSettings];
+
+    /// <summary>節の中のまとまりの名前と、その節（Ctrl+K の候補・タグの一覧からの戻り先）。</summary>
+    public static IReadOnlyDictionary<string, string> SettingsPlaces { get; } = new Dictionary<string, string>
+    {
+        ["新着の整理"] = MediaSettings,
+        ["タグ"] = MediaSettings,
+        ["削除"] = DataSettings,
+    };
+
+    /// <summary>いま出している節。</summary>
     [ObservableProperty]
-    public partial string SettingsSection { get; set; } = "メディア";
+    [NotifyPropertyChangedFor(nameof(SettingsCrumbText))]
+    public partial string SettingsSection { get; set; } = MediaSettings;
 
     partial void OnSettingsSectionChanged(string value)
     {
@@ -23,11 +36,32 @@ public sealed partial class ShellViewModel
             SettingsSection = SettingsSections[0];
             return;
         }
-        foreach (var node in _settingsTree ?? [])
-            node.IsSelected = node.Key == value;
+        SettingsSearch = "";
+        MarkSettingsTree();
     }
 
-    /// <summary>ツリー・帯で節を選んだ（同じ節をもう一度選んでも、その節の頭へ送る）。</summary>
+    /// <summary>上の検索欄の言葉。入っている間は、節に分けずに当たった項目だけを出す。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SettingsCrumbText), nameof(IsSearchingSettings))]
+    public partial string SettingsSearch { get; set; } = "";
+
+    partial void OnSettingsSearchChanged(string value) => MarkSettingsTree();
+
+    public bool IsSearchingSettings => !string.IsNullOrWhiteSpace(SettingsSearch);
+
+    /// <summary>上の帯の「設定 ›」の次。</summary>
+    public string SettingsCrumbText => IsSearchingSettings ? $"「{SettingsSearch.Trim()}」の検索" : SettingsSection;
+
+    /// <summary>文に、検索欄の言葉が全部入っているか（検索していなければ null）。</summary>
+    public Func<string, bool>? SettingsMatcher()
+    {
+        if (!IsSearchingSettings)
+            return null;
+        var words = SearchWords(SettingsSearch);
+        return text => MatchesAll(text, words);
+    }
+
+    /// <summary>ツリー・帯・ほかの画面から、節か、その中のまとまり（<see cref="SettingsPlaces"/>）を選んだ。同じ節をもう一度選んでも、頭へ送る。</summary>
     public event Action<string>? SettingsSectionRequested;
 
     private IReadOnlyList<SideTreeNode>? _settingsTree;
@@ -37,29 +71,34 @@ public sealed partial class ShellViewModel
         .Select(section => new SideTreeNode(SideNodeKind.Group, section, section, toolTip: $"「{section}」の設定へ")
         {
             Glyph = SettingsGlyph(section),
-            IsSelected = section == SettingsSection,
+            IsSelected = section == SettingsSection && !IsSearchingSettings,
         })
         .ToList();
 
+    private void MarkSettingsTree()
+    {
+        foreach (var node in _settingsTree ?? [])
+            node.IsSelected = node.Key == SettingsSection && !IsSearchingSettings;
+    }
+
     private static string SettingsGlyph(string section) => section switch
     {
-        "メディア" => "",
-        "新着の整理" => "",
-        "表示" => "",
+        MediaSettings => "\uE8B7",
+        "表示" => "\uE890",
         KeyboardSection => "\uE765",
-        "タグ" => "",
-        "削除" => "",
-        "集める" => "",
-        "データ" => "",
-        _ => "",
+        "集める" => "\uE896",
+        WindowsSettings => "\uE770",
+        DataSettings => "\uEDA2",
+        _ => "\uE713",
     };
 
     [RelayCommand]
-    private void SelectSettingsSection(string? section)
+    private void SelectSettingsSection(string? place)
     {
-        if (section is null || !SettingsSections.Contains(section))
+        if (place is null || (SettingsSections.Contains(place) ? place : SettingsPlaces.GetValueOrDefault(place)) is not { } section)
             return;
+        SettingsSearch = "";
         SettingsSection = section;
-        SettingsSectionRequested?.Invoke(section);
+        SettingsSectionRequested?.Invoke(place);
     }
 }

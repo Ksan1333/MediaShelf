@@ -36,7 +36,7 @@ public partial class ShellView
     internal object? FindPart(string name) => FindName(name) ?? PageHosts.Select(h => Built<object>(h, name)).FirstOrDefault(p => p is not null);
 
     private ScrollViewer SettingsScroll => Part<ScrollViewer>(SettingsHost, nameof(SettingsScroll));
-    private PageColumns SettingsColumn => Part<PageColumns>(SettingsHost, nameof(SettingsColumn));
+    private FrameworkElement SettingsColumn => SettingsPart(nameof(SettingsColumn));
     private ItemsControl MediaList => Part<ItemsControl>(SettingsHost, nameof(MediaList));
     private FrameworkElement MediaDropLine => Part<FrameworkElement>(SettingsHost, nameof(MediaDropLine));
     private ContentControl CollectSettingsHost => Part<ContentControl>(SettingsHost, nameof(CollectSettingsHost));

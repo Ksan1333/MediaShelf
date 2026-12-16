@@ -141,7 +141,7 @@ public sealed class PageToolsTests : IDisposable
         var row = (ListBoxItem)((ListBox)view.FindName("FooterNavList")).ItemContainerGenerator.ContainerFromIndex(0);
         Assert.True(row.IsSelected);
         row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
-        Assert.Equal((true, "タグ"), (shell.IsSettingsPage, shell.SettingsSection));
+        Assert.Equal((true, "メディア"), (shell.IsSettingsPage, shell.SettingsSection));
     });
 
     [Fact]

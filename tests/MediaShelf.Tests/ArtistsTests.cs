@@ -482,7 +482,7 @@ public sealed class ArtistsTests : IDisposable
         shell.SelectedNav = shell.NavItems.First(n => n.IsTags);
         Assert.Same(view.FindName("TagSearchBox"), view.SearchBoxOf(shell));
         shell.SelectedNav = shell.NavItems.First(n => n.IsSettings);
-        Assert.Null(view.SearchBoxOf(shell));
+        Assert.Same(view.FindName("SettingsSearchBox"), view.SearchBoxOf(shell)); // 2026-12-16: 設定を探す
         return 0;
     });
 

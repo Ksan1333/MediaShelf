@@ -15,7 +15,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>一覧の絞り込み（操作の名前かキー）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShortcutRows))]
+    [NotifyPropertyChangedFor(nameof(ShortcutGroups))]
     public partial string ShortcutSearch { get; set; } = "";
 
     /// <summary>一覧の上に出す知らせ（新しいキーを待っている・ほかの操作から外した）。</summary>
@@ -30,11 +30,14 @@ public sealed partial class ShellViewModel
         {
             var words = SearchWords(ShortcutSearch);
             var found = KeyMap.All.Where(s => MatchesAll($"{s.Group} {s.Text} {KeysText(s)}", words)).ToList();
-            _shortcutRows = [.. found.Select((s, i) => new ShortcutRow(s, i == 0 || found[i - 1].Group != s.Group))];
+            _shortcutRows = [.. found.Select(s => new ShortcutRow(s))];
             RefreshShortcutRows();
             return _shortcutRows;
         }
     }
+
+    /// <summary>まとまりごとに分けた一覧（設定の「キーボード」に出す）。</summary>
+    public IReadOnlyList<ShortcutGroup> ShortcutGroups => [.. ShortcutRows.GroupBy(r => r.Group).Select(g => new ShortcutGroup(g.Key, [.. g]))];
 
     private string KeysText(Shortcut shortcut) => shortcut.CanChange ? KeyMap.Of(shortcut)?.ToString() ?? "なし" : shortcut.Keys;
 
