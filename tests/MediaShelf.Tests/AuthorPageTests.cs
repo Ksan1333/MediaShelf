@@ -245,6 +245,33 @@ public sealed class AuthorPageTests : IDisposable
         Assert.Equal("作者のページを開いてから押してください。", p.Shell.StatusText);
     });
 
+    /// <summary>
+    /// 棚から人を開く途中で、窓を並べ直さない（2026-12-16: サイドバーの一覧を今の人まで動かす処理が、作りかけの画面を 1 回余分に並べていて、開くのが遅かった）。
+    /// 一覧は、並べ終わってから今の人まで動く。
+    /// </summary>
+    [Fact]
+    public void OpeningAPerson_DoesNotLayOutTheHalfMadeScreen()
+    {
+        for (var i = 1; i <= 40; i++)
+            _library.Register($"架空の人{i:D2}");
+        OnScreen(Shell(), "架空作家A", p =>
+        {
+            p.Shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+            p.Layout();
+            var passes = 0;
+            p.View.LayoutUpdated += (_, _) => passes++;
+
+            p.Desk.Open(p.Desk.Book.FindByName("架空の人40")!);
+
+            Assert.Equal(0, passes);
+            p.Layout();
+            var list = ((CreatorList)((ContentControl)p.View.FindName("ArtistsSideHost")).Content).People;
+            Assert.Equal("架空の人40", ((ArtistRow)list.SelectedItem).Name);
+            var item = Assert.IsType<ListBoxItem>(list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem));
+            Assert.InRange(item.TranslatePoint(default, list).Y, 0, list.ActualHeight - item.ActualHeight);
+        });
+    }
+
     // ───────────── 作品の並べ方 ─────────────
 
     private static BitmapSource Picture(int width, int height) => BitmapSource.Create(width, height, 96, 96, PixelFormats.Gray8, null, new byte[width * height], width);

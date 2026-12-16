@@ -179,6 +179,36 @@ public sealed class MasonryTests : IDisposable
         Assert.False(shell.IsMasonryShown);
     });
 
+    /// <summary>別の場所を開いたときは、見えている分だけを先に作り、前後の分は画面に出たあとで作る（2026-12-16: 前は 2 倍を一度に作っていて、開くのが遅かった）。</summary>
+    [Fact]
+    public void OpeningAPlace_MakesOnlyWhatIsVisibleFirst() => OnUi(() =>
+    {
+        var shell = Shell();
+        shell.ShowMasonryCommand.Execute(null);
+        var view = new ShellView { DataContext = shell };
+        LayoutOnce(); // あとに回した仕事（Background）は、まだ動かない
+        var panel = Find<MasonryPanel>((ItemsControl)view.FindName("MasonryList"))!;
+        var visible = Enumerable.Range(0, Count).Where(i => panel.PlaceOf(i).Top < panel.ViewportHeight).ToList();
+        Assert.Equal(visible, Made());
+
+        UiThread.Layout(view, 1280, 800);
+        Assert.Equal(Enumerable.Range(0, Count).Where(i => panel.PlaceOf(i).Top < panel.ViewportHeight * 2), Made());
+
+        panel.SetVerticalOffset(2000); // 同じ場所の中で送ったときは、はじめから前後の分も作る
+        LayoutOnce();
+        Assert.True(panel.PlaceOf(Made()[^1]).Top > 2000 + panel.ViewportHeight * 1.5);
+        Assert.True(panel.PlaceOf(Made()[0]).Top < 2000 - panel.ViewportHeight / 4);
+
+        void LayoutOnce()
+        {
+            view.Measure(new Size(1280, 800));
+            view.Arrange(new Rect(0, 0, 1280, 800));
+            view.UpdateLayout();
+        }
+
+        List<int> Made() => [.. Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(panel)).Select(c => shell.MasonryItems.IndexOf(((ContentPresenter)VisualTreeHelper.GetChild(panel, c)).Content)).Order()];
+    });
+
     [Fact]
     public void Masonry_IsRemembered() => OnUi(() =>
     {

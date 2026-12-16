@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using MediaShelf.App.ViewModels;
 
 namespace MediaShelf.App.Collect.Creators;
@@ -44,6 +45,13 @@ internal sealed partial class CreatorList : UserControl
         isFilling = true;
         People.SelectedItem = current is not null && desk.Book.Shown.Contains(current) ? current : null;
         isFilling = false;
+        // ScrollIntoView は、その場で窓の全部を並べ直す。ここはページを切り替えている途中（作品の一覧がまだ前の形）なので、
+        // すぐに動かすと、すぐ捨てる画面を 1 回余分に並べて、開くのが 0.1〜0.2 秒遅くなる（2026-12-16 実データの写しで測った）。並べ終わってから動かす
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, BringCurrent);
+    }
+
+    private void BringCurrent()
+    {
         if (People.SelectedItem is { } shown)
             People.ScrollIntoView(shown);
     }

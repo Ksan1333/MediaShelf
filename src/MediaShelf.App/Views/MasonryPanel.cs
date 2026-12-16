@@ -59,6 +59,13 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     private Size _viewport;
     private double _offset;
 
+    /// <summary>
+    /// 別の場所を開いたばかりで、まだ見えている分だけを作っている。前後の分まで一度に作ると、見えない絵のぶん、開くのが遅くなる
+    /// （2026-12-16 実データの写しで、作者のページが出るまでの時間の半分だった）ので、画面に出たあと（MakeRest）で作る。
+    /// </summary>
+    private bool _isFresh;
+    private bool _isRestQueued;
+
     public MasonryPanel()
     {
         ClipToBounds = true;
@@ -152,7 +159,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
 
         // 今見えているものと、画面の上端からのずれ。並べ直したあとも同じところに見せる（いちばん上にいるときは、いちばん上のまま）
         if (items.Scope != _items.Scope)
-            _offset = 0;
+            (_offset, _isFresh) = (0, true);
         var seen = new List<(object Item, double Delta)>();
         if (_offset > 0)
             for (var i = FirstNear(_offset); i < _items.Count && _top[i] < _offset + _viewport.Height; i++)
@@ -456,17 +463,30 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
         }
         EnsureLayout();
         ScrollOwner?.InvalidateScrollInfo();
+        if (_isFresh && !_isRestQueued)
+        {
+            _isRestQueued = true;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, MakeRest); // 描く（Render）・操作（Input）のあと
+        }
         return _viewport;
     }
 
+    /// <summary>開いた画面を出し終えた: 前後の分も作る。</summary>
+    private void MakeRest()
+    {
+        (_isFresh, _isRestQueued) = (false, false);
+        InvalidateMeasure();
+    }
+
     /// <summary>
-    /// 見えている範囲と、その前後（上に半画面・下に 1 画面。絵の形を見える前に知るため）を作って測る。見込みと違う高さがあれば true。
+    /// 見えている範囲と、その前後（上に半画面・下に 1 画面。絵の形を見える前に知るため。開いたばかりのときは、まだ作らない）を作って測る。
+    /// 見込みと違う高さがあれば true。
     /// </summary>
     private bool Realize()
     {
-        var first = FirstNear(_offset - _viewport.Height / 2);
+        var first = FirstNear(_isFresh ? _offset : _offset - _viewport.Height / 2);
         var end = first;
-        while (end < _items.Count && _top[end] < _offset + _viewport.Height * 2)
+        while (end < _items.Count && _top[end] < _offset + _viewport.Height * (_isFresh ? 1 : 2))
             end++;
 
         var generator = ItemContainerGenerator;
