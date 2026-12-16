@@ -1,0 +1,437 @@
+// 作例のビュワー: 作例を大きく出すだけ（窯出しの焼いた画像のビュワーと同じ形）。窓より一回り小さく重ね、まわりに後ろの画面が
+// 透けて見える（まわりを押すと閉じる）。黒い舞台の左右に前後のボタン、上に戻る・何枚目か・絞り込み（同じ投稿・同じ投稿者・
+// お気に入りだけ）、下に操作の帯（お気に入り・焼成の画面に反映・プロンプトをコピー・元のページ・場所を開く・削除・その他）だけを真ん中に置く。
+// 作例の中身（投稿者・生成の設定・使われたモデル・プロンプト）は、一覧の右の欄で見る（2026-11-18 に、MediaShelf に
+// ならった左の一覧・右の情報の欄・画像だけ〔F11〕をやめた）。
+// どの画面からでも openRefViewer() で開き、App に置いた <RefViewerHost /> が描く。
+// 舞台・下の帯・キーの受け方は、窯出しの画像のビュワーと共通（viewerKit.tsx）。
+//
+// キー: ← → ↑ ↓・Space・Backspace・PageUp/PageDown で前後、Home/End で最初と最後、Ctrl+← → で前後の投稿、
+// Ctrl+ホイール・Ctrl+＋/－ で拡大縮小（100〜400%。100% が画面に合わせた大きさ）、Ctrl+0 で画面に合わせる、
+// R で回す、S でスライドショー（間隔は「その他」で変える）、F でお気に入り、Delete で削除、Esc で閉じる。
+// ホイールで前後、拡大しているときはドラッグで動かす。画像を押してもめくらない。
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent } from "react";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { Icon } from "./icons";
+import { ask, openMenu, toast, type MenuItem } from "./Overlay";
+import { copyText, groupTarget, StageWithArrows, useBackdropClose, useFocusOnOpen, useSlideshow, useStage, useViewerKeys, viewMenuItems, ViewerStatus } from "./viewerKit";
+import { api, fileUrl, type FirePreset, type RefView } from "../lib/api";
+import { isVideoRef, presetFromRef } from "../lib/refs";
+
+/** 一覧を絞る（同じ投稿・同じ投稿者の作例・お気に入り・今回保存した作例） */
+export interface RefScope {
+  /** 一覧の上に出す説明（例: 「投稿 #123 だけ」） */
+  label: string;
+  postId?: string | null;
+  /** 投稿者（作例に書かれた名前） */
+  author?: string | null;
+  /** お気に入りだけ */
+  favorite?: boolean;
+  /** Civitai の画像の id */
+  sourceIds?: string[];
+}
+
+export interface RefViewerRequest {
+  /** 並べる作例（なければ、保存したものをすべて新しい順に読む） */
+  items?: RefView[];
+  /** 最初に出す作例（Kiln の作例の id） */
+  startId?: number | null;
+  /** 最初に出す作例（Civitai の画像の id） */
+  startSourceId?: string | null;
+  /** 一覧を絞る（「すべて」で外せる） */
+  scope?: RefScope | null;
+  /** 作例を消したとき（開いた側の一覧を読み直す） */
+  onChanged?: () => void;
+  /** 「戻る」・Esc で閉じたとき（開いた側の画面に戻す。焼成・サイトの画面へ移るときは呼ばない） */
+  onClosed?: () => void;
+}
+
+// ---- どの画面からでも開けるよう、開いているかをこのファイルに持つ ----
+type Open = RefViewerRequest & { nonce: number };
+let opened: Open | null = null;
+const listeners = new Set<() => void>();
+const setOpened = (v: Open | null) => {
+  opened = v;
+  listeners.forEach((l) => l());
+};
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+
+/** 作例のビュワーを開く */
+export function openRefViewer(req: RefViewerRequest = {}) {
+  setOpened({ ...req, nonce: Date.now() });
+}
+
+/** 作例のビュワーが開いているか（サイトの画面は、開いている間はサイトを隠す） */
+export function useRefViewerOpen(): boolean {
+  return useSyncExternalStore(subscribe, () => opened !== null);
+}
+
+export function RefViewerHost({ onUse, onOpenSite }: { onUse: (p: FirePreset) => void; onOpenSite: (url?: string) => void }) {
+  const req = useSyncExternalStore(subscribe, () => opened);
+  if (!req) return null;
+  const close = () => setOpened(null);
+  const back = () => {
+    close();
+    req.onClosed?.();
+  };
+  return (
+    <RefViewer
+      key={req.nonce}
+      req={req}
+      onClose={back}
+      onUse={(p) => {
+        close();
+        onUse(p);
+      }}
+      onOpenSite={(url) => {
+        close();
+        onOpenSite(url);
+      }}
+    />
+  );
+}
+
+// ---- 覚えておくもの（この PC のこの画面だけ） ----
+const INTERVAL_KEY = "kiln.refViewer.interval";
+
+const titleOf = (r: RefView) => r.author ?? `画像 #${r.sourceId}`;
+
+function inScope(r: RefView, s: RefScope | null, ids: Set<string> | null): boolean {
+  if (!s) return true;
+  if (s.postId != null && r.postId !== s.postId) return false;
+  if (s.author != null && r.author !== s.author) return false;
+  if (s.favorite && r.favoriteAt == null) return false;
+  if (ids && !ids.has(r.sourceId)) return false;
+  return true;
+}
+
+function pickStart(list: RefView[], req: RefViewerRequest): number | null {
+  const hit = list.find((r) => (req.startId != null && r.id === req.startId) || (req.startSourceId != null && r.sourceId === req.startSourceId));
+  return (hit ?? list[0])?.id ?? null;
+}
+
+function RefViewer({
+  req,
+  onClose,
+  onUse,
+  onOpenSite,
+}: {
+  req: Open;
+  onClose: () => void;
+  onUse: (p: FirePreset) => void;
+  onOpenSite: (url?: string) => void;
+}) {
+  const [all, setAll] = useState<RefView[] | null>(req.items ?? null);
+  const [error, setError] = useState<string | null>(null);
+  const [scope, setScope] = useState<RefScope | null>(req.scope ?? null);
+  const [curId, setCurId] = useState<number | null>(() => {
+    if (!req.items) return null;
+    const ids = req.scope?.sourceIds ? new Set(req.scope.sourceIds) : null;
+    return pickStart(
+      req.items.filter((r) => inScope(r, req.scope ?? null, ids)),
+      req,
+    );
+  });
+  const [applying, setApplying] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // 並べるものを渡されなければ、保存した作例をすべて読む
+  useEffect(() => {
+    if (req.items) return;
+    api
+      .refsList({ text: "", postId: null, sort: "new" })
+      .then((list) => {
+        setAll(list);
+        const ids = req.scope?.sourceIds ? new Set(req.scope.sourceIds) : null;
+        let scoped = list.filter((r) => inScope(r, req.scope ?? null, ids));
+        if (req.scope && scoped.length === 0) {
+          // 絞った先が 1 枚もなければ（消したなど）、すべてを出す
+          setScope(null);
+          scoped = list;
+        }
+        setCurId(pickStart(scoped, req));
+      })
+      .catch((e) => setError(String(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 開いたらビュワーにフォーカスし、閉じたら元の場所に戻す
+  useFocusOnOpen(rootRef);
+
+  const scopeIds = useMemo(() => (scope?.sourceIds ? new Set(scope.sourceIds) : null), [scope]);
+  const list = useMemo(() => (all ? all.filter((r) => inScope(r, scope, scopeIds)) : []), [all, scope, scopeIds]);
+  const found = list.findIndex((r) => r.id === curId);
+  const index = Math.max(0, found);
+  const cur = list[index] ?? null;
+  const count = list.length;
+
+  // 前後の画像を先に読んでおく
+  useEffect(() => {
+    for (const r of [list[index + 1], list[index - 1]]) {
+      // 動画は先に読まない（大きい）
+      if (r && !isVideoRef(r)) new Image().src = fileUrl(r.filePath);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cur?.id, count]);
+
+  const go = (i: number) => {
+    const r = list[Math.min(count - 1, Math.max(0, i))];
+    if (r) setCurId(r.id);
+  };
+  const step = (d: number) => go(index + d);
+  /** 前後の投稿の最初の作例の位置（なければ -1） */
+  const postTarget = (d: 1 | -1): number => (cur ? groupTarget(list, index, d, (r) => r.postId) : -1);
+  const postStep = (d: 1 | -1) => {
+    const i = postTarget(d);
+    if (i >= 0) go(i);
+  };
+  // 黒い舞台（拡大縮小・回す・ドラッグ・ホイールで前後）と、スライドショー（最後の作例を出したら止まる）
+  const stage = useStage(cur?.id ?? null, cur ? { w: cur.width, h: cur.height } : null, step);
+  const slideshow = useSlideshow(index, count, go, cur?.id, INTERVAL_KEY);
+
+  // 使われたモデルを調べている間に閉じたら、調べ終わっても焼成の画面に移らない
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  /** 焼成の画面に入れる。img2img なら、この作例の画像をもとの画像にする */
+  async function apply(img2img = false) {
+    if (!cur) return;
+    setApplying(true);
+    try {
+      const { preset } = await presetFromRef(cur, { img2img });
+      if (alive.current) onUse(preset);
+    } finally {
+      if (alive.current) setApplying(false);
+    }
+  }
+
+  async function remove() {
+    if (!cur) return;
+    const target = cur;
+    const ok = await ask({ title: "この作例を削除しますか？", message: "保存した画像のファイルも消します（Civitai の元のページには残っています）。", ok: "削除する", danger: true });
+    rootRef.current?.focus();
+    if (!ok) return;
+    try {
+      await api.refsDelete(target.id);
+      const rest = (all ?? []).filter((r) => r.id !== target.id);
+      let restList = rest.filter((r) => inScope(r, scope, scopeIds));
+      if (scope && restList.length === 0) {
+        setScope(null);
+        restList = rest;
+      }
+      setAll(rest);
+      setCurId(restList[Math.min(index, restList.length - 1)]?.id ?? null);
+      req.onChanged?.();
+      toast("作例を削除しました");
+      if (rest.length === 0) onClose();
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+
+  /** 今の作例をお気に入りにする・外す（F） */
+  async function toggleFavorite() {
+    if (!cur) return;
+    const target = cur;
+    const on = target.favoriteAt == null;
+    try {
+      await api.refsSetFavorite([target.id], on);
+      const now = Math.floor(Date.now() / 1000);
+      const next = (all ?? []).map((r) => (r.id === target.id ? { ...r, favoriteAt: on ? now : null } : r));
+      // お気に入りだけを見ているときに外したら、次の作例へ（削除と同じ）
+      if (!on && scope?.favorite) {
+        let restList = next.filter((r) => inScope(r, scope, scopeIds));
+        if (restList.length === 0) {
+          setScope(null);
+          restList = next;
+        }
+        setCurId(restList[Math.min(index, restList.length - 1)]?.id ?? null);
+      }
+      setAll(next);
+      req.onChanged?.();
+      toast(on ? "お気に入りにしました" : "お気に入りから外しました", on ? "good" : undefined);
+    } catch (e) {
+      toast(String(e), "bad");
+    }
+  }
+  const favLabel = cur?.favoriteAt != null ? "お気に入りから外す（F）" : "お気に入りにする（F）";
+
+  const reveal = () => cur && revealItemInDir(cur.filePath).catch((e) => toast(`エクスプローラーで開けませんでした: ${String(e)}`, "bad"));
+  const openFolder = () => api.refsOpenFolder().catch((e) => toast(String(e instanceof Error ? e.message : e), "bad"));
+  const samePost = (postId = cur?.postId) => postId && setScope({ label: `投稿 #${postId} だけ`, postId });
+  const sameAuthor = (author = cur?.author) => author && setScope({ label: `${author} の作例だけ`, author });
+
+  const moreItems = (): MenuItem[] => [
+    { label: "作例のフォルダを開く", onSelect: openFolder },
+    "separator",
+    ...(scope
+      ? [{ label: "すべての作例に戻す", onSelect: () => setScope(null) }]
+      : [
+          { label: "同じ投稿の作例だけにする", onSelect: () => samePost(), disabled: !cur?.postId },
+          { label: "同じ投稿者の作例だけにする", onSelect: () => sameAuthor(), disabled: !cur?.author },
+          { label: "お気に入りだけにする", onSelect: () => setScope({ label: "お気に入りだけ", favorite: true }), disabled: !(all ?? []).some((r) => r.favoriteAt != null) },
+        ]),
+    "separator",
+    { label: "この画像で img2img（焼成の画面へ）", onSelect: () => void apply(true), disabled: !cur || applying || isVideoRef(cur) },
+    { label: "ネガティブをコピー", onSelect: () => cur && copyText(cur.negative, "ネガティブ"), disabled: !cur?.negative },
+    { label: "画像の場所（パス）をコピー", onSelect: () => cur && copyText(cur.filePath, "画像の場所"), disabled: !cur },
+    "separator",
+    { label: "前の投稿の作例へ（Ctrl+←）", onSelect: () => postStep(-1), disabled: postTarget(-1) < 0 },
+    { label: "次の投稿の作例へ（Ctrl+→）", onSelect: () => postStep(1), disabled: postTarget(1) < 0 },
+    ...viewMenuItems(stage, slideshow, count, !!cur),
+  ];
+  const stageMenu = (e: ReactMouseEvent) => {
+    if (!cur) return;
+    openMenu(e, [
+      { label: favLabel, onSelect: () => void toggleFavorite() },
+      { label: "焼成の画面に反映", onSelect: () => void apply(), disabled: !cur.prompt || applying },
+      { label: "この画像で img2img", onSelect: () => void apply(true), disabled: applying || isVideoRef(cur) },
+      { label: "プロンプトをコピー", onSelect: () => copyText(cur.prompt, "プロンプト"), disabled: !cur.prompt },
+      { label: "元のページを開く（サイトの画面）", onSelect: () => onOpenSite(cur.pageUrl) },
+      { label: "場所を開く（エクスプローラー）", onSelect: reveal },
+      "separator",
+      ...moreItems(),
+      "separator",
+      { label: "削除", onSelect: () => void remove(), danger: true },
+    ]);
+  };
+
+  // キー（共通のキーと、Ctrl+← → で前後の投稿・F でお気に入り・Delete で削除）
+  useViewerKeys(() => ({
+    root: rootRef.current,
+    close: onClose,
+    go,
+    step,
+    index,
+    count,
+    stage,
+    hasItem: !!cur,
+    slideshow,
+    extra: (e, ctrl) => {
+      if (ctrl && e.key === "ArrowLeft") return postStep(-1), true;
+      if (ctrl && e.key === "ArrowRight") return postStep(1), true;
+      if (ctrl || e.altKey) return false;
+      if (e.key === "f" || e.key === "F") return void toggleFavorite(), true;
+      if (e.key === "Delete") return void remove(), true;
+      return false;
+    },
+  }));
+
+  const loading = !all && !error;
+  const backdrop = useBackdropClose(onClose);
+
+  return (
+    <div ref={rootRef} className="rv" role="dialog" aria-modal="true" aria-label="作例のビュワー" tabIndex={-1} {...backdrop}>
+      <div className="rv-main">
+        <header className="rv-top">
+          <button type="button" className="btn rv-back" onClick={onClose} title="閉じて、前の画面に戻ります（Esc。まわりを押しても閉じます）">
+            <Icon name="back" size={18} />
+            戻る
+          </button>
+          <span className="rv-title">{cur ? titleOf(cur) : "作例"}</span>
+          {count > 0 && (
+            <span className="rv-count">
+              {index + 1} / {count}
+            </span>
+          )}
+          {scope && <span className="chip accent">{scope.label}</span>}
+          <span className="rv-spacer" />
+          <ViewerStatus stage={stage} slideshow={slideshow} />
+          {scope && (
+            <button type="button" className="btn rv-pill" onClick={() => setScope(null)} title="絞り込みをやめて、保存したすべての作例を並べます">
+              すべての作例
+            </button>
+          )}
+        </header>
+
+        <StageWithArrows index={index} count={count} step={step} noun="作例">
+          <div ref={stage.stageRef} className={`rv-stage${stage.zoom > 1 ? " zoomed" : ""}`} onContextMenu={stageMenu} {...stage.handlers}>
+            {cur && stage.fit > 0 && isVideoRef(cur) ? (
+              // 動画はそのまま再生する（音は消して始める。下の操作で音を出せる）
+              <video
+                key={cur.id}
+                className="rv-img rv-video"
+                src={fileUrl(cur.filePath)}
+                poster={cur.thumbPath ? fileUrl(cur.thumbPath) : undefined}
+                aria-label={cur.prompt ? `作例の動画: ${cur.prompt.slice(0, 80)}` : "作例の動画"}
+                controls
+                autoPlay
+                loop
+                muted
+                playsInline
+                onLoadedMetadata={(e) => stage.setNat({ w: e.currentTarget.videoWidth, h: e.currentTarget.videoHeight })}
+                style={stage.mediaStyle}
+              />
+            ) : cur && stage.fit > 0 ? (
+              <img
+                key={cur.id}
+                className="rv-img"
+                src={fileUrl(cur.filePath)}
+                alt={cur.prompt ? `作例: ${cur.prompt.slice(0, 80)}` : "作例の画像"}
+                draggable={false}
+                onLoad={(e) => stage.setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+                style={stage.mediaStyle}
+              />
+            ) : null}
+            {loading && <p className="rv-empty">読み込んでいます…</p>}
+            {error && <p className="rv-empty bad-text">{error}</p>}
+            {all && count === 0 && (
+              <div className="rv-empty">
+                <p>作例はまだありません。サイトの画面で Civitai の画像の右上の「保存」を押すと、ここで見られます。</p>
+                <button type="button" className="btn" onClick={() => onOpenSite()}>
+                  サイトの画面を開く
+                </button>
+              </div>
+            )}
+          </div>
+        </StageWithArrows>
+
+        <div className="rv-actions" role="toolbar" aria-label="作例の操作">
+          <button
+            type="button"
+            className={`btn rv-pill rv-fav${cur?.favoriteAt != null ? " on" : ""}`}
+            aria-pressed={cur?.favoriteAt != null}
+            onClick={() => void toggleFavorite()}
+            disabled={!cur}
+            title={favLabel}
+          >
+            <Icon name={cur?.favoriteAt != null ? "heartOn" : "heart"} size={16} />
+            お気に入り
+          </button>
+          <button type="button" className="btn primary rv-pill" onClick={() => void apply()} disabled={!cur?.prompt || applying} title="同じプロンプト・設定（手持ちのモデル・LoRA）で、焼成の画面に入れます">
+            {applying ? "使われたモデルを調べています…" : "焼成の画面に反映"}
+          </button>
+          <button type="button" className="btn rv-pill" onClick={() => cur && copyText(cur.prompt, "プロンプト")} disabled={!cur?.prompt}>
+            <Icon name="copy" size={16} />
+            プロンプトをコピー
+          </button>
+          <button type="button" className="btn rv-pill" onClick={() => cur && onOpenSite(cur.pageUrl)} disabled={!cur} title="Civitai の元のページを、サイトの画面で開きます">
+            <Icon name="globe" size={16} />
+            元のページ
+          </button>
+          <button type="button" className="btn rv-pill" onClick={reveal} disabled={!cur} title="画像のあるフォルダを、画像を選んだ状態でエクスプローラーで開きます">
+            <Icon name="folder" size={16} />
+            場所を開く
+          </button>
+          <button type="button" className="btn danger-ghost rv-pill" onClick={() => void remove()} disabled={!cur} title="この作例を削除します（Delete）">
+            <Icon name="trash" size={16} />
+            削除
+          </button>
+          <button type="button" className="btn rv-pill" onClick={(e) => openMenu(e, moreItems())} aria-haspopup="menu">
+            <Icon name="more" size={16} />
+            その他 ▾
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
