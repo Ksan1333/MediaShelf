@@ -57,6 +57,8 @@
 
         <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
             <DockPanel LastChildFill="True">
+                <!-- 2026-12-16 ユーザー希望「ビュワーでも作品を評価できるようにしてほしい」: 見ている作品の★。送っても動かないよう、右の端に置く -->
+                <views:RatingStars DockPanel.Dock="Right" Margin="12,0,0,0" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
                 <!-- 操作（右に出す） -->
                 <WrapPanel Orientation="Horizontal" DockPanel.Dock="Right">
                     <!-- 動画のページのある投稿（2026-11-13）は 1 枚ずつなので、見開き・綴じ方向は出さない -->
@@ -113,10 +115,21 @@
                         </Button.ContextMenu>
                     </Button>
                 </WrapPanel>
-                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="閉じる（Esc）">
+                <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" Command="{Binding CloseCommand}" ToolTip="一覧に戻る（Esc）">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72B;" VerticalAlignment="Center" />
-                        <TextBlock Margin="8,0,0,0" Text="一覧に戻る" />
+                        <!-- 2026-12-16: 並べているとき（狭い）は矢印だけにして、★と「並べる」のボタンの場所を空ける -->
+                        <TextBlock Margin="8,0,0,0" Text="一覧に戻る">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding DataContext.IsSplitShown, RelativeSource={RelativeSource AncestorType=views:ShellView}}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </StackPanel>
                 </Button>
                 <!-- 「一覧と並べる」「ビューアだけ」のボタンは v0.34.0 で外した（2026-10-30 ユーザー決定: 不要）。

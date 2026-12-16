@@ -736,6 +736,61 @@ public sealed class ReaderTests : IDisposable
     // ---- 一覧から開く ----
 
     /// <param name="prepare">走査の前に架空のライブラリ（引数はそのフォルダー）へファイルを足す。</param>
+    /// <summary>
+    /// ビューアの上の帯の★（2026-12-16 ユーザー希望「ビュワーでも作品を評価できるようにしてほしい」）: 押すと付き、同じ★で外れる。
+    /// 続けて押しても最後のものが残り、ほかの作品へ移って戻っても、開き直しても同じ。ライブラリの外のファイルには出さない。
+    /// </summary>
+    [Fact]
+    public async Task Viewer_StarsRateTheViewedWork()
+    {
+        var (library, shell, _) = DemoShell();
+        var row = Row(shell, "架空のまんが 第1巻");
+        var id = row.Work.Id;
+        int Saved() => library.ListWorks().Single(w => w.Id == id).Rating;
+        Assert.False(shell.CanRateViewed);
+        await shell.OpenCommand.ExecuteAsync(row);
+        Assert.Equal((5, 0), (shell.ViewedStars.Count, shell.ViewedRating));
+
+        await shell.PressStarCommand.ExecuteAsync(shell.ViewedStars[3]);
+        Assert.Equal((4, 4), (shell.ViewedRating, Saved()));
+        Assert.Equal([true, true, true, true, false], shell.ViewedStars.Select(s => s.IsOn));
+        Assert.EndsWith("★4にしました", shell.StatusText, StringComparison.Ordinal);
+
+        var first = shell.RateViewedAsync(1);
+        Assert.Equal(1, shell.ViewedRating); // 書き終わる前に、見た目が変わる
+        await Task.WhenAll(first, shell.RateViewedAsync(5), shell.RateViewedAsync(2));
+        Assert.Equal((2, 2), (shell.ViewedRating, Saved()));
+
+        shell.ViewerCurrent = shell.ViewerItems.First(r => r.Title.Contains("第2巻", StringComparison.Ordinal));
+        for (var i = 0; i < 200 && shell.ActionWork?.Work.Id == id; i++)
+            await Task.Delay(20);
+        Assert.Equal(0, shell.ViewedRating);
+        shell.CloseViewerCommand.Execute(null);
+        Assert.False(shell.CanRateViewed);
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空のまんが 第1巻"));
+        Assert.Equal(2, shell.ViewedRating);
+
+        await shell.PressStarCommand.ExecuteAsync(shell.ViewedStars[1]); // 同じ★: 外す
+        Assert.Equal((0, 0), (shell.ViewedRating, Saved()));
+        shell.CloseViewerCommand.Execute(null);
+
+        var outside = _temp.Combine("外の画像.png");
+        File.WriteAllBytes(outside, Png());
+        await shell.OpenFileAsync(outside);
+        Assert.NotNull(shell.ActionWork);
+        Assert.False(shell.CanRateViewed);
+        await shell.RateViewedAsync(3);
+        Assert.Equal("ライブラリに入っていないファイルには、評価を付けられません", shell.StatusText);
+    }
+
+    [Theory]
+    [InlineData(System.Windows.Input.Key.D0, 0)]
+    [InlineData(System.Windows.Input.Key.D5, 5)]
+    [InlineData(System.Windows.Input.Key.NumPad6, 6)]
+    [InlineData(System.Windows.Input.Key.D7, null)]
+    [InlineData(System.Windows.Input.Key.I, null)]
+    public void RatingKeys(System.Windows.Input.Key key, int? rating) => Assert.Equal(rating, MediaShelf.App.Views.ShellView.RatingOf(key));
+
     private (LibraryService Library, ShellViewModel Shell, string Settings) DemoShell(Action<string>? prepare = null)
     {
         var volumes = new FakeVolumeCatalog();

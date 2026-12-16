@@ -844,10 +844,12 @@ public partial class ShellView : UserControl
     /// <summary>
     /// ビューアのキー操作。←/→ は綴じ方向に合わせて送る（右綴じでは ← が次）、Ctrl+←/→ は前後の巻。
     /// Space・PageDown・↓ で次、PageUp・↑・Backspace で前、Home/End で最初/最後、Ctrl+ホイール・Ctrl+＋/－で拡大縮小、
-    /// Ctrl+0 で画面に合わせる、R で回転、S でスライドショー、B でしおり（マンガ）、I で情報の欄、F11 で全画面、Esc で全画面を戻す／閉じる。
+    /// Ctrl+0 で画面に合わせる、R で回転、S でスライドショー、B でしおり（マンガ）、I で情報の欄、1〜5 で★（0 で外す）、F11 で全画面、Esc で全画面を戻す／閉じる。
     /// </summary>
     private void OnViewerKey(ShellViewModel shell, ViewerViewModel viewer, Key key)
     {
+        if (OnRatingKey(shell, key))
+            return;
         var command = key switch
         {
             Key.Escape when IsFullScreen => null,
@@ -860,6 +862,22 @@ public partial class ShellView : UserControl
         else
             command?.Execute(null);
     }
+
+    /// <summary>見ている作品に★を付けるキー（1〜6。0 で外す。2026-12-16）。Ctrl+0 は「画面に合わせる」なので、ほかのキーと一緒のときは効かせない。</summary>
+    private static bool OnRatingKey(ShellViewModel shell, Key key)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || RatingOf(key) is not { } rating)
+            return false;
+        _ = shell.RateViewedAsync(rating);
+        return true;
+    }
+
+    internal static int? RatingOf(Key key) => key switch
+    {
+        >= Key.D0 and <= Key.D6 => key - Key.D0,
+        >= Key.NumPad0 and <= Key.NumPad6 => key - Key.NumPad0,
+        _ => null,
+    };
 
     /// <summary>ページ送り・拡大縮小・回転のキー（ビューアだけ・並べて表示で共通）。</summary>
     private static ICommand? ViewerCommand(ViewerViewModel viewer, Key key)
@@ -902,10 +920,12 @@ public partial class ShellView : UserControl
 
     /// <summary>
     /// 動画のプレイヤーのキー操作。Space・K で再生/一時停止、←/→ で 10 秒戻る/進む、↑/↓ で音量、M で消音、
-    /// [ / ] で速度、PageUp/PageDown でチャプター、I で情報の欄、Ctrl+←/→ で前後の作品、F・F11 で全画面、Esc で全画面を戻す／閉じる。
+    /// [ / ] で速度、PageUp/PageDown でチャプター、I で情報の欄、1〜5 で★（0 で外す）、Ctrl+←/→ で前後の作品、F・F11 で全画面、Esc で全画面を戻す／閉じる。
     /// </summary>
     private void OnPlayerKey(ShellViewModel shell, PlayerViewModel player, Key key)
     {
+        if (OnRatingKey(shell, key))
+            return;
         var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
         ICommand? command = key switch
         {

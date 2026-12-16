@@ -21,6 +21,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(HasActionWork));
         NotifyActionTargets();
         RefreshWorkInfo(); // v0.67.0: 情報の欄
+        RefreshViewedRating(); // 2026-12-16: 上の帯の★
         FollowViewedInGallery(); // 2026-11-22: ギャラリーと並べているときは、左のギャラリーでも見ている作品を選ぶ
     }
 

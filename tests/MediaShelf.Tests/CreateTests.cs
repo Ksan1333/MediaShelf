@@ -431,6 +431,45 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    /// <summary>生成結果から開いたビューアで★を付けると、生成の記録に書かれ、生成結果の一覧も変わる。参考画像は「お気に入り」の★ 1 つ。ライブラリに入れたものは、作品の★も変わる。</summary>
+    [Fact]
+    public void Results_StarsInTheViewerGoToTheRecord() => Run((shell, hub) =>
+    {
+        var page = new ResultsPage(shell, hub);
+        Wait(page.LoadAsync());
+        var item = page.Items.First(i => i.Image is { Rating: 4 });
+        Wait(page.OpenAsync(item));
+        Wait(shell.WhenViewedRatingLoaded());
+        Assert.Equal((6, 4), (shell.ViewedStars.Count, shell.ViewedRating));
+        Wait(shell.RateViewedAsync(6));
+        Wait(shell.WhenViewedRatingLoaded());
+        Assert.Equal((6, 6), (shell.ViewedRating, hub.Store.Image(item.Image!.Id)!.Rating));
+        shell.CloseViewerCommand.Execute(null);
+        Wait(page.LoadAsync());
+        Assert.Equal(6, page.Items.First(i => i.Image?.Id == item.Image.Id).Rating);
+
+        var reference = page.Items.First(i => i.Ref is { FavoriteAt: null });
+        Wait(page.OpenAsync(reference));
+        Wait(shell.WhenViewedRatingLoaded());
+        Assert.Equal("お気に入り", Assert.Single(shell.ViewedStars).Name);
+        Wait(shell.PressStarCommand.ExecuteAsync(shell.ViewedStars[0]));
+        Assert.NotNull(hub.Store.Find(reference.Shown).Ref!.FavoriteAt);
+        shell.CloseViewerCommand.Execute(null);
+        page.Close();
+
+        Directory.CreateDirectory(_temp.Combine("E"));
+        Wait(shell.ReloadAsync());
+        var image = hub.Store.Out(new OutFilter(OutTab.Adopted), 50).Select(o => o.Image!).First(i => i.Rating == 5);
+        Wait(shell.AddCreatedToLibraryAsync([new CreatedFile(image.Path, image.Rating)], (_, to) => hub.Store.MoveImage(image.Path, to)));
+        Wait(shell.ReloadAsync());
+        var moved = hub.Store.Image(image.Id)!.Path;
+        Wait(shell.OpenArrivalsAsync(moved, [moved], "生成結果", showInfo: true));
+        Wait(shell.RateViewedAsync(2));
+        Assert.Equal(2, hub.Store.Image(image.Id)!.Rating);
+        Assert.Equal(2, shell.Works.Single().Work.Rating);
+        shell.CloseViewerCommand.Execute(null);
+    });
+
     /// <summary>「ライブラリに入れる」で、メディア「生成作品」の年-月へ移り、★と記録の場所も付いていく。</summary>
     [Fact]
     public void Results_AddToLibraryMovesFilesAndRecords() => Run((shell, hub) =>

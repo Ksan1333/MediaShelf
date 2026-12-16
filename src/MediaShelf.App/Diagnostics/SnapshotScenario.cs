@@ -244,6 +244,7 @@ public static class SnapshotScenario
                 // ★評価・色ラベルの見本（2026-11-22）
                 library.SetRating(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録")).ToList(), 5);
                 library.SetRating(library.ListWorks().Where(w => w.Title.Contains("旅行記")).ToList(), 3);
+                library.SetRating(library.ListWorks().Where(w => w.Title.Contains("架空のまんが") || w.Title.Contains("架空の音声作品")).ToList(), 4); // 2026-12-16: ビューアの★
                 library.SetColorLabel(library.ListWorks().Where(w => w.Title.Contains("夜明けの記録")).ToList(), ColorLabel.Red);
                 library.SetColorLabel(library.ListWorks().Where(w => w.Title.Contains("架空の音声作品")).ToList(), ColorLabel.Blue);
                 var tagPage = options.Page is { } p && (p == ShellViewModel.TagsLabel || p.StartsWith(ShellViewModel.TagViewPrefix, StringComparison.Ordinal));
