@@ -122,6 +122,13 @@ public static class NavTiles
     {
         // 上を 18% 白へ寄せる（Pocket の NavIconTile と同じ）
         static byte Lift(byte c) => (byte)(c + (255 - c) * 0.18);
+        // ライトでは、明るい地の上の線の絵としても読めるように、少し濃くする
+        if (Themes.Palette.IsLight)
+        {
+            static byte Deep(byte c) => (byte)(c * 0.78);
+            var deep = Color.FromRgb(Deep(color.R), Deep(color.G), Deep(color.B));
+            return new LinearGradientBrush(deep, deep, 90);
+        }
         var brush = new LinearGradientBrush(Color.FromRgb(Lift(color.R), Lift(color.G), Lift(color.B)), color, 90);
         brush.Freeze();
         return brush;

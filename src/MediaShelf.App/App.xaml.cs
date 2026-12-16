@@ -16,6 +16,13 @@ public partial class App : Application
     /// <summary>Win+E を受け取るフック（設定で入れているときだけ。2026-12-16）。</summary>
     private WinEHook? _winE;
 
+    /// <summary>画面の色を決め、集めるの画面（MediaPick から移した画面）の色と部品をアプリ全体の資源に入れる。窓を作る前に 1 回だけ呼ぶ。</summary>
+    private void UseTheme(Themes.AppTheme theme)
+    {
+        Themes.Palette.Choose(theme);
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
+    }
+
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -30,6 +37,7 @@ public partial class App : Application
 
         if (options is not null)
         {
+            UseTheme(options.Light ? Themes.AppTheme.Light : Themes.AppTheme.Dark);
             // --render-snapshot: ウィンドウを作らずに画面を PNG に書き出して終了する（§7.3）
             try
             {
@@ -52,6 +60,7 @@ public partial class App : Application
 
         var (storedDirectory, moved) = AppComposition.ResolveDataDirectory(AppComposition.PreviousDataDirectory, AppComposition.DefaultDataDirectory);
         var copied = AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, storedDirectory);
+        UseTheme(new ViewSettingsStore(Path.Combine(storedDirectory, "settings.json")).Load().Theme); // 最初の窓（データを写す・DB を更新する）より前
         // .ksanhub が別のドライブ（USB の HDD など）にあれば、SSD に写したもので動かし、終わるたびに書き戻す（2026-11-12）。
         // エクスプローラーから開いたビュワーだけの起動では、写すのを待たせない（写し直しが要るときは .ksanhub 側をそのまま使う）
         var placement = await Views.DataMirrorWindow.PrepareAsync(this, storedDirectory, allowSeed: OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is null);

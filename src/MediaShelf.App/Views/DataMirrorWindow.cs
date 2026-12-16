@@ -12,7 +12,7 @@ namespace MediaShelf.App.Views;
 public sealed class DataMirrorWindow : Window
 {
     private readonly ProgressBar _bar = new() { Height = 6, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 14, 0, 0) };
-    private readonly TextBlock _amount = new() { FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(0xB8, 0xB8, 0xBE)), Margin = new Thickness(0, 8, 0, 0) };
+    private readonly TextBlock _amount = new() { FontSize = 13, Foreground = Themes.Palette.Brush("SubtleText"), Margin = new Thickness(0, 8, 0, 0) };
 
     public DataMirrorWindow()
     {
@@ -21,14 +21,14 @@ public sealed class DataMirrorWindow : Window
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
-        Background = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2D));
+        Background = Themes.Palette.Brush("Surface");
         var panel = new StackPanel { Margin = new Thickness(24, 20, 24, 22) };
         panel.Children.Add(new TextBlock
         {
             Text = "データを SSD に写しています",
             FontSize = 16,
             FontWeight = FontWeights.SemiBold,
-            Foreground = Brushes.White,
+            Foreground = Themes.Palette.Brush("Text"),
         });
         panel.Children.Add(new TextBlock
         {
@@ -36,7 +36,7 @@ public sealed class DataMirrorWindow : Window
                    "そのあとは閉じるたびに .ksanhub 側へ変わった分だけ書き戻します。",
             FontSize = 13,
             TextWrapping = TextWrapping.Wrap,
-            Foreground = new SolidColorBrush(Color.FromRgb(0xD0, 0xD0, 0xD6)),
+            Foreground = Themes.Palette.Brush("SubtleText"),
             Margin = new Thickness(0, 8, 0, 0),
         });
         panel.Children.Add(_bar);

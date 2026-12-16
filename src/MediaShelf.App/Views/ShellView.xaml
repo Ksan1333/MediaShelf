@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
              xmlns:views="clr-namespace:MediaShelf.App.Views"
+             xmlns:themes="clr-namespace:MediaShelf.App.Themes"
              xmlns:creators="clr-namespace:MediaShelf.App.Collect.Creators"
              xmlns:svc="clr-namespace:MediaShelf.App.Services"
              xmlns:core="clr-namespace:MediaShelf.Core.Model;assembly=MediaShelf.Core"
@@ -897,7 +898,7 @@
                             </Border>
                             <!-- 状態は右下（小アイコンで種類のラベルと重ならないように）。v1.7.0: 理由はマウスを乗せると出す（受信箱の「要確認」ではカードにも 2 行で出す） -->
                             <Border x:Name="StateBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" CornerRadius="9" Padding="7,2"
-                                    Background="{StaticResource WarningBrush}" ToolTip="{Binding ReviewReason}"
+                                    Background="{StaticResource WarningFillBrush}" ToolTip="{Binding ReviewReason}"
                                     Visibility="{Binding HasState, Converter={StaticResource BoolToVisibility}}">
                                 <TextBlock Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" Foreground="Black" />
                             </Border>
@@ -3283,7 +3284,7 @@
                                         </Border>
                                         <!-- 状態は右下（小アイコンで種類のラベルと重ならないように）。v1.7.0: 理由はマウスを乗せると出す（受信箱の「要確認」ではカードにも 2 行で出す） -->
                                         <Border x:Name="StateBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" CornerRadius="9" Padding="7,2"
-                                                Background="{StaticResource WarningBrush}" ToolTip="{Binding ReviewReason}"
+                                                Background="{StaticResource WarningFillBrush}" ToolTip="{Binding ReviewReason}"
                                                 Visibility="{Binding HasState, Converter={StaticResource BoolToVisibility}}">
                                             <TextBlock Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" Foreground="Black" />
                                         </Border>
@@ -3358,7 +3359,7 @@
                                     <Setter TargetName="Icon" Property="Effect" Value="{x:Null}" />
                                 </MultiDataTrigger>
                                 <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Frame" Property="BorderBrush" Value="#66FFFFFF" />
+                                    <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource EdgeBrush}" />
                                     <Setter TargetName="Frame" Property="BorderThickness" Value="1" />
                                 </Trigger>
                                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
@@ -3645,7 +3646,7 @@
                     <TextBlock x:Name="SettingsNotFound" Margin="2,24" Visibility="Collapsed" Foreground="{StaticResource SubtleTextBrush}" Text="この言葉の設定は見つかりません" />
 
                     <StackPanel x:Name="SettingsSectionMedia" Margin="0,0,0,20">
-                        <Label Content="メディア" Tag="&#xE8B7;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7CB8FF" />
+                        <Label Content="メディア" Tag="&#xE8B7;" Style="{StaticResource SettingsSectionLabel}" Foreground="{StaticResource Section1Brush}" />
                         <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
                             <views:SettingsGroup Header="メディアの一覧" Note="≡ をドラッグすると並べ替えられます" Words="色 アイコン 隠す 出す 対象フォルダー 開き方 ファイルの種類 ライブラリ 登録 再走査" Help="「メディア別」に並ぶ分類です。「設定」を押すと、その下で対象フォルダー・ファイルの種類などを変えられます（一覧での分け方は、一覧の右クリック「グループで表示」）。">
                                 <views:SettingsGroup.Actions>
@@ -3875,7 +3876,7 @@
                     </StackPanel>
 
                     <StackPanel x:Name="SettingsSectionView" Margin="0,0,0,20">
-                        <Label Content="表示" Tag="&#xE890;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7FDCC4" />
+                        <Label Content="表示" Tag="&#xE890;" Style="{StaticResource SettingsSectionLabel}" Foreground="{StaticResource Section2Brush}" />
                         <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
                             <views:SettingsGroup Header="一覧とビューア" Note="大きさ・並べ替え・グループは、一覧の右クリックで変えます">
                                 <views:SettingsRows>
@@ -3905,6 +3906,17 @@
                                     <views:SettingsSwitch Content="マウスを乗せている間は、ぼかしを外す" IsChecked="{Binding RevealOnHover}" />
                                 </views:SettingsRows>
                             </views:SettingsGroup>
+                            <views:SettingsGroup Header="画面の色">
+                                <views:SettingsRows>
+                                    <views:SettingsRow Header="テーマ" Note="{Binding ThemeNote}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Style="{StaticResource ChoiceButton}" Content="ダーク" Command="{Binding SetThemeCommand}" CommandParameter="{x:Static themes:AppTheme.Dark}" Tag="{Binding Theme, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static themes:AppTheme.Dark}}" />
+                                            <Button Style="{StaticResource ChoiceButton}" Content="ライト" Margin="6,0,0,0" Command="{Binding SetThemeCommand}" CommandParameter="{x:Static themes:AppTheme.Light}" Tag="{Binding Theme, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static themes:AppTheme.Light}}" />
+                                            <Button Style="{StaticResource ChoiceButton}" Content="OS に合わせる" Margin="6,0,0,0" Command="{Binding SetThemeCommand}" CommandParameter="{x:Static themes:AppTheme.System}" Tag="{Binding Theme, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static themes:AppTheme.System}}" />
+                                        </StackPanel>
+                                    </views:SettingsRow>
+                                </views:SettingsRows>
+                            </views:SettingsGroup>
                             <views:SettingsGroup Header="タブ">
                                 <views:SettingsRows>
                                     <views:SettingsRow Header="タブの場所" Note="タブの右クリックでも切り替えられます">
@@ -3919,7 +3931,7 @@
                     </StackPanel>
 
                     <StackPanel x:Name="SettingsSectionKeyboard" Margin="0,0,0,20">
-                        <Label Content="キーボード" Tag="&#xE765;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF9DB8FF" />
+                        <Label Content="キーボード" Tag="&#xE765;" Style="{StaticResource SettingsSectionLabel}" Foreground="{StaticResource Section3Brush}" />
                         <!-- 2026-12-16 ユーザー希望「キーボードショートカットの設定を見たい」: キーの一覧。行の右のキーを押すと変えられる（変えられないものは文字だけ） -->
                         <TextBlock Style="{StaticResource SettingsNote}" Margin="2,0,0,4" Text="ボタンになっているキーは、押すと変えられます。F1 で、いつでもここを開けます。" />
                         <TextBlock Margin="2,4,0,4" Foreground="{StaticResource Accent2Brush}" TextWrapping="Wrap" Text="{Binding ShortcutNote}" Style="{StaticResource CollapseWhenEmpty}" />
@@ -3966,7 +3978,7 @@
 
                     <!-- 集める（MediaPick から移した設定。2026-11-11 ユーザー希望「設定で MediaPick の設定を出来るようにしてください」）。中身は Collect/SettingsPanel.xaml -->
                     <StackPanel x:Name="SettingsSectionCollect" Margin="0,0,0,20">
-                        <Label Content="集める" Tag="&#xE896;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF7FD3E8" />
+                        <Label Content="集める" Tag="&#xE896;" Style="{StaticResource SettingsSectionLabel}" Foreground="{StaticResource Section4Brush}" />
                         <TextBlock x:Name="CollectSettingsEmpty" Style="{StaticResource SettingsNote}" Visibility="Collapsed"
                                    Text="左の一覧の「集める」の「サイト」で MediaPick から引き継ぐと、ここで設定できます。" />
                         <ContentControl x:Name="CollectSettingsHost" Focusable="False" />
@@ -3974,12 +3986,12 @@
 
                     <!-- 作る（Kiln から移した設定。2026-12-16）。中身は Create/CreateSettings.cs -->
                     <StackPanel x:Name="SettingsSectionCreate" Margin="0,0,0,20">
-                        <Label Content="作る" Tag="&#xE790;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFF2A272" />
+                        <Label Content="作る" Tag="&#xE790;" Style="{StaticResource SettingsSectionLabel}" Foreground="{StaticResource Section5Brush}" />
                         <views:PageColumns x:Name="CreateSettingsHost" Gap="20" RowGap="20" Fill="Shortest" FitToCount="True" />
                     </StackPanel>
 
                     <StackPanel x:Name="SettingsSectionWindows" Margin="0,0,0,20">
-                        <Label Content="Windows との連携" Tag="&#xE770;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FFC7C7CC" />
+                        <Label Content="Windows との連携" Tag="&#xE770;" Style="{StaticResource SettingsSectionLabel}" Foreground="{StaticResource Section6Brush}" />
                         <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
                             <views:SettingsGroup Header="エクスプローラーの代わりに使う" Note="{Binding FolderHandlerText}" Words="エクスプローラー化">
                                 <views:SettingsRows>
@@ -4012,7 +4024,7 @@
                     </StackPanel>
 
                     <StackPanel x:Name="SettingsSectionData" Margin="0,0,0,20">
-                        <Label Content="データと削除" Tag="&#xEDA2;" Style="{StaticResource SettingsSectionLabel}" Foreground="#FF9BD88A" />
+                        <Label Content="データと削除" Tag="&#xEDA2;" Style="{StaticResource SettingsSectionLabel}" Foreground="{StaticResource Section7Brush}" />
                         <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
                             <views:SettingsGroup Header="ライブラリから解除した作品" x:Name="SettingsGroupDelete" Note="ファイルは残っています。再走査しても一覧に出しません" Words="ごみ箱 戻す 除外" Help="削除は、そのドライブのごみ箱へ移します（ごみ箱のないドライブでは削除しません）。">
                                 <StackPanel Margin="0,10">
@@ -4354,7 +4366,7 @@
                                         <Setter Property="Background" Value="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=バックアップ, Source={x:Null}}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding BackupNeedsAttention}" Value="True">
-                                                <Setter Property="Background" Value="{StaticResource WarningBrush}" />
+                                                <Setter Property="Background" Value="{StaticResource WarningFillBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -4948,7 +4960,7 @@
                                                                                Foreground="{StaticResource SubtleTextBrush}" Text="{Binding FileSizeText}" />
                                                                     <TextBlock Grid.Column="4" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DateText}" />
                                                                     <Grid Grid.Column="5" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                                                        <Border x:Name="KeptBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource WarningBrush}" Visibility="Collapsed"
+                                                                        <Border x:Name="KeptBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource WarningFillBrush}" Visibility="Collapsed"
                                                                                 ToolTip="保管フォルダーのファイルはごみ箱へ移しません">
                                                                             <TextBlock FontSize="12" Foreground="Black" Text="保管" />
                                                                         </Border>
@@ -4956,12 +4968,12 @@
                                                                             <TextBlock FontSize="12" Foreground="White" Text="ごみ箱へ" />
                                                                         </Border>
                                                                         <!-- 2026-11-20 重複画面の段階③: 残す側のフォルダーの中（まとめては選ばない）。ごみ箱へ・保管の札とは重ならず、「残す」より先に出す -->
-                                                                        <Border x:Name="KeepSideBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource Accent2Brush}"
+                                                                        <Border x:Name="KeepSideBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource Accent2FillBrush}"
                                                                                 Visibility="{Binding ShowKeepSideBadge, Converter={StaticResource BoolToVisibility}}" ToolTip="残す側のフォルダーのファイル（自動・まとめては選びません）">
                                                                             <TextBlock FontSize="12" Foreground="Black" Text="残す側" />
                                                                         </Border>
                                                                         <!-- 2026-11-20 重複画面の段階②: 組のほかのファイルを選んでいて、自分は選んでいない（残る）。ごみ箱へ・保管の札とは重ならない -->
-                                                                        <Border x:Name="KeepBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource SuccessBrush}"
+                                                                        <Border x:Name="KeepBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource SuccessFillBrush}"
                                                                                 Visibility="{Binding ShowKeepBadge, Converter={StaticResource BoolToVisibility}}" ToolTip="組のほかのファイルをごみ箱へ移し、これを残します">
                                                                             <TextBlock FontSize="12" Foreground="Black" Text="残す" />
                                                                         </Border>
@@ -5049,17 +5061,17 @@
                                                                         <TextBlock x:Name="SimilarKeptLock" DockPanel.Dock="Left" Visibility="Collapsed" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}"
                                                                                    FontSize="14" Foreground="{StaticResource WarningBrush}" Text="&#xE72E;" ToolTip="保管フォルダーのファイルはごみ箱へ移しません" />
                                                                         <Grid DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center">
-                                                                            <Border x:Name="SimilarKeptBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource WarningBrush}" Visibility="Collapsed">
+                                                                            <Border x:Name="SimilarKeptBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource WarningFillBrush}" Visibility="Collapsed">
                                                                                 <TextBlock FontSize="12" Foreground="Black" Text="保管" />
                                                                             </Border>
                                                                             <Border x:Name="SimilarRecycleBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource DangerBrush}" Visibility="Collapsed">
                                                                                 <TextBlock FontSize="12" Foreground="White" Text="ごみ箱へ" />
                                                                             </Border>
-                                                                            <Border Padding="8,1" CornerRadius="8" Background="{StaticResource Accent2Brush}"
+                                                                            <Border Padding="8,1" CornerRadius="8" Background="{StaticResource Accent2FillBrush}"
                                                                                     Visibility="{Binding ShowKeepSideBadge, Converter={StaticResource BoolToVisibility}}">
                                                                                 <TextBlock FontSize="12" Foreground="Black" Text="残す側" />
                                                                             </Border>
-                                                                            <Border Padding="8,1" CornerRadius="8" Background="{StaticResource SuccessBrush}"
+                                                                            <Border Padding="8,1" CornerRadius="8" Background="{StaticResource SuccessFillBrush}"
                                                                                     Visibility="{Binding ShowKeepBadge, Converter={StaticResource BoolToVisibility}}">
                                                                                 <TextBlock FontSize="12" Foreground="Black" Text="残す" />
                                                                             </Border>

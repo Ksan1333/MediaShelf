@@ -31,7 +31,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
     private readonly Action<string> _status;
-    private readonly WebView2 _view = new() { DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x20, 0x20, 0x22) };
+    private readonly WebView2 _view = new() { DefaultBackgroundColor = System.Drawing.Color.FromArgb(Themes.Palette.Color("Panel").R, Themes.Palette.Color("Panel").G, Themes.Palette.Color("Panel").B) };
     private readonly ReturnPoint _return;
     private readonly DispatcherTimer _poll;
     private readonly ColumnDefinition _side = new();

@@ -36,7 +36,7 @@ public static class KindVisuals
         var color = ColorOf(kind);
         return Frozen(new LinearGradientBrush(
             Color.FromArgb(0x66, color.R, color.G, color.B),
-            Color.FromRgb(0x2C, 0x2C, 0x2E),
+            Themes.Palette.Color("Surface2"),
             new System.Windows.Point(0, 0),
             new System.Windows.Point(1, 1)));
     });

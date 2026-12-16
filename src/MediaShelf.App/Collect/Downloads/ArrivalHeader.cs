@@ -10,8 +10,8 @@ namespace MediaShelf.App.Collect.Downloads;
 /// <summary>日の見出し（2026-12-16）: 左に「今夜 12月16日 水曜日」、右にサイトごとの件数と合計。</summary>
 internal sealed class ArrivalHeader : FrameworkElement
 {
-    private static readonly Brush Text = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0xEC, 0xEC, 0xF0)));
-    private static readonly Brush Muted = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0xAE, 0xAE, 0xB2)));
+    private static readonly Brush Text = Themes.Palette.Brush("SoftText");
+    private static readonly Brush Muted = Themes.Palette.Brush("SubtleText");
 
     private ArrivalDay? _day;
 
@@ -40,7 +40,7 @@ internal sealed class ArrivalHeader : FrameworkElement
             new Typeface(TextElement.GetFontFamily(this), FontStyles.Normal, bold ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), size, brush, dpi);
         void Draw(FormattedText text, double left, double shift = 0) => dc.DrawText(text, new Point(left, middle - text.Height / 2 + shift));
 
-        var title = Words(day.Title, 20, Brushes.White, bold: true);
+        var title = Words(day.Title, 20, Themes.Palette.Brush("Text"), bold: true);
         var subtitle = Words(day.Subtitle, 14, Muted);
         Draw(title, 0);
         Draw(subtitle, Math.Ceiling(title.Width) + 12, 1);

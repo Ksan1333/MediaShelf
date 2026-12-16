@@ -19,7 +19,7 @@
             </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0">
+    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0" TextElement.Foreground="{StaticResource TextBrush}">
         <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="16,12,8,6">
                 <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,4" Command="{Binding ToggleWorkInfoCommand}"

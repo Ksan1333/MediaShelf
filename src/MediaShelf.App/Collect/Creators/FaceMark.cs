@@ -86,7 +86,7 @@ internal sealed class FaceStack : FrameworkElement
     private const int Most = 5;
     private const double Face = 30, Step = 22, Edge = 2;
 
-    private static readonly Brush EdgeBrush = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0x18, 0x33, 0x4E)));
+    private static readonly Brush EdgeBrush = Themes.Palette.Brush("AccentSoft");
 
     private IReadOnlyList<ArtistRow> _people = [];
 

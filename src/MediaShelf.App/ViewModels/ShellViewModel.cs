@@ -537,6 +537,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,
             SidebarCollapsed: IsSidebarCollapsed,
             TabsInSidebar: TabsInSidebar,
+            Theme: Themes.Palette.Chosen,
             Keys: KeyMap.Save(),
             LastDuplicates: _lastDuplicates,
             DuplicateOffFolders: _duplicateOffFolders.Count > 0 ? [.. _duplicateOffFolders] : null,

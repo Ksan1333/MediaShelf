@@ -85,7 +85,7 @@ public sealed partial class CollectView : UserControl
     public static string BrowserFolder(string dataFolder) => Path.Combine(dataFolder, "webview", "collect");
 
     /// <summary>
-    /// 移した画面の色と部品（CollectTheme.xaml）を、アプリ全体の資源に入れておく。ふだんは App.xaml で入っている。
+    /// 移した画面の色と部品（CollectTheme.xaml）を、アプリ全体の資源に入れておく。ふだんは App.xaml.cs が起動のときに入れている。
     /// 見本の画面・テストのように MediaShelf の App を通らないときは、ここで入れる（移した画面はアプリ全体の資源から探すため）。
     /// </summary>
     void EnsureTheme()
@@ -103,7 +103,7 @@ public sealed partial class CollectView : UserControl
         EnsureTheme();
         this.shell = shell;
         this.dataFolder = dataFolder;
-        Background = new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x22)); // 本体の面（Theme.xaml の PanelBrush）と同じ
+        Background = Themes.Palette.Brush("Panel"); // 本体の面（Theme.xaml の PanelBrush）と同じ
         Content = root;
         if (CollectTakeover.IsOwned(dataFolder))
             Start();
@@ -140,19 +140,19 @@ public sealed partial class CollectView : UserControl
     {
         root.Children.Clear();
         var panel = new StackPanel { MaxWidth = 620, Margin = new Thickness(32, 40, 32, 32), HorizontalAlignment = HorizontalAlignment.Left };
-        panel.Children.Add(new TextBlock { Text = "集める", FontSize = 26, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
+        panel.Children.Add(new TextBlock { Text = "集める", FontSize = 26, FontWeight = FontWeights.Bold, Foreground = Themes.Palette.Brush("Text") });
         panel.Children.Add(new TextBlock
         {
             Text = "サイトで作品を選んで保存する機能です（MediaPick から移しました）。保存した作品は、再走査しなくてもライブラリと新着の整理に入ります。",
-            TextWrapping = TextWrapping.Wrap, FontSize = 14, Foreground = new SolidColorBrush(Color.FromRgb(0xAE, 0xAE, 0xB2)), Margin = new Thickness(0, 10, 0, 0),
+            TextWrapping = TextWrapping.Wrap, FontSize = 14, Foreground = Themes.Palette.Brush("SubtleText"), Margin = new Thickness(0, 10, 0, 0),
         });
         panel.Children.Add(new TextBlock
         {
             Text = "始めると、MediaPick のデータ（作者・保存済み・待っているダウンロード・再生リスト）、yt-dlp と ffmpeg、サイトのログイン状態を MediaShelf に写します。"
                 + "MediaPick のデータは消しません。ただしこれ以降は、MediaPick で保存したものは MediaShelf に取り込みません（集めるのは MediaShelf だけにしてください）。",
-            TextWrapping = TextWrapping.Wrap, FontSize = 14, Foreground = new SolidColorBrush(Color.FromRgb(0xAE, 0xAE, 0xB2)), Margin = new Thickness(0, 10, 0, 0),
+            TextWrapping = TextWrapping.Wrap, FontSize = 14, Foreground = Themes.Palette.Brush("SubtleText"), Margin = new Thickness(0, 10, 0, 0),
         });
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xD6, 0x0A)), Margin = new Thickness(0, 12, 0, 0) };
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Foreground = Themes.Palette.Brush("Warning"), Margin = new Thickness(0, 12, 0, 0) };
         var start = new Ui.Button { Content = "MediaPick から引き継いで始める", Appearance = Ui.ControlAppearance.Primary, Margin = new Thickness(0, 18, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Padding = new Thickness(16, 8, 16, 8) };
         start.Click += async (_, _) =>
         {
@@ -196,7 +196,7 @@ public sealed partial class CollectView : UserControl
         }
         catch (Exception ex)
         {
-            root.Children.Add(new TextBlock { Text = "集めるのデータを開けません：" + ex.Message, Foreground = Brushes.White, Margin = new Thickness(32) });
+            root.Children.Add(new TextBlock { Text = "集めるのデータを開けません：" + ex.Message, Foreground = Themes.Palette.Brush("Text"), Margin = new Thickness(32) });
             return;
         }
         var thumbs = new ThumbnailCache(Path.Combine(folder, "thumbs"));

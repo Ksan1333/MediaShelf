@@ -16,18 +16,18 @@ namespace MediaShelf.App.Collect;
 public sealed class ComikeMapView : FrameworkElement
 {
     // 地は本体の面（PanelBrush）、ほかはその上で読める明るさ
-    static readonly Brush Ground = Frozen("#FF202022");
-    static readonly Brush DeskFill = Frozen("#FF3A3A42");
-    static readonly Brush WallFill = Frozen("#FF4A4A55");
-    static readonly Brush BuildingFill = Frozen("#FF6B6B77");
-    static readonly Brush StructureFill = Frozen("#FF2D2D32");
-    static readonly Brush NumberBrush = Frozen("#FFC9C9D0");
-    static readonly Brush BlockBrush = Frozen("#FF64B5FF");
-    static readonly Brush ToiletBrush = Frozen("#FF9E9EA4");
+    static readonly Brush Ground = Themes.Palette.Brush("Panel");
+    static readonly Brush DeskFill = Themes.Palette.Pick(0xFF3A3A42, 0xFFE9E9EE);
+    static readonly Brush WallFill = Themes.Palette.Pick(0xFF4A4A55, 0xFFDADAE3);
+    static readonly Brush BuildingFill = Themes.Palette.Pick(0xFF6B6B77, 0xFF9A9AA6);
+    static readonly Brush StructureFill = Themes.Palette.Pick(0xFF2D2D32, 0xFFEFEFF3);
+    static readonly Brush NumberBrush = Themes.Palette.Pick(0xFFC9C9D0, 0xFF45454D);
+    static readonly Brush BlockBrush = Themes.Palette.Brush("Accent2");
+    static readonly Brush ToiletBrush = Themes.Palette.Brush("Muted");
     static readonly Brush LabelGround = Frozen("#F0101012");
-    static readonly Pen DeskPen = FrozenPen("#FF62626E", 1.2);
-    static readonly Pen WallPen = FrozenPen("#FFA0A0AE", 2.4);
-    static readonly Brush LineBrush = Frozen("#FF5A5A65");
+    static readonly Pen DeskPen = FrozenPen(Themes.Palette.Pick(0xFF62626E, 0xFFAFAFBA), 1.2);
+    static readonly Pen WallPen = FrozenPen(Themes.Palette.Pick(0xFFA0A0AE, 0xFF70707C), 2.4);
+    static readonly Brush LineBrush = Themes.Palette.Pick(0xFF5A5A65, 0xFFB4B4BE);
     static readonly Brush DarkText = Frozen("#FF101012");
 
     /// <summary>机の番号の文字（数字だけ）。</summary>
@@ -600,9 +600,9 @@ public sealed class ComikeMapView : FrameworkElement
         return brush;
     }
 
-    static Pen FrozenPen(string color, double width)
+    static Pen FrozenPen(Brush color, double width)
     {
-        var pen = new Pen(Frozen(color), width);
+        var pen = new Pen(color, width);
         pen.Freeze();
         return pen;
     }

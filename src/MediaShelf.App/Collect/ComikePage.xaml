@@ -340,7 +340,7 @@
                             <Button Style="{StaticResource ToolButton}" Click="OnMapZoomIn" ToolTip="大きく（＋・ホイール）" AutomationProperties.Name="大きく"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;"/></Button>
                             <Button Style="{StaticResource ToolButton}" Click="OnMapFit" ToolTip="ホール全体を見せる（0）"><TextBlock Text="全体" FontSize="13"/></Button>
                         </StackPanel>
-                        <TextBlock FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SubtleTextBrush}"><Run Text="●" Foreground="{StaticResource FavoriteBrush}"/><Run Text=" 本命　"/><Run Text="●" Foreground="{StaticResource Accent2Brush}"/><Run Text=" 行きたい　"/><Run Text="●" Foreground="#FFB8B8C0"/><Run Text=" 余裕があれば　"/><Run Text="●" Foreground="{StaticResource SuccessBrush}"/><Run Text=" 作者別の人"/></TextBlock>
+                        <TextBlock FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SubtleTextBrush}"><Run Text="●" Foreground="{StaticResource WarningFillBrush}"/><Run Text=" 本命　"/><Run Text="●" Foreground="{StaticResource Accent2FillBrush}"/><Run Text=" 行きたい　"/><Run Text="●" Foreground="#FFB8B8C0"/><Run Text=" 余裕があれば　"/><Run Text="●" Foreground="{StaticResource SuccessFillBrush}"/><Run Text=" 作者別の人"/></TextBlock>
                     </DockPanel>
                     <local:ComikeMapView x:Name="Map" Margin="6,6,6,2"/>
                 </DockPanel>

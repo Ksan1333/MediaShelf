@@ -1,13 +1,14 @@
 <UserControl x:Class="MediaShelf.App.Views.ViewerView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:themes="clr-namespace:MediaShelf.App.Themes"
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              Focusable="True" FocusVisualStyle="{x:Null}">
     <!-- アプリ内のビューア（仮 UI）。上に操作バー、下にページ（クリックではページを送らない。v0.32.0） -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="../Themes/Theme.xaml" />
+                <themes:DarkTheme />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <Style x:Key="PageEdgeButton" TargetType="Button">
@@ -46,7 +47,7 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid Background="#FF000000">
+    <Grid Background="#FF000000" TextElement.Foreground="White">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />

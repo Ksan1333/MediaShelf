@@ -49,7 +49,7 @@
                     <Setter.Value>
                         <ControlTemplate TargetType="ToggleButton">
                             <Grid Width="34" Height="20" Background="Transparent">
-                                <Border x:Name="Track" CornerRadius="10" Background="#FF5A5A61"/>
+                                <Border x:Name="Track" CornerRadius="10" Background="{StaticResource TrackBrush}"/>
                                 <Ellipse x:Name="Knob" Width="14" Height="14" Fill="White" HorizontalAlignment="Left" Margin="3,0,0,0"/>
                             </Grid>
                             <ControlTemplate.Triggers>

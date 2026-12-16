@@ -42,7 +42,7 @@ public sealed class HeatGraph : FrameworkElement
             dc.DrawText(label, new Point(Left - label.Width - 8, Y(t) - label.Height / 2));
         }
         var below = double.MinValue; // 右の札が重ならないように、上から順に下げて置く
-        foreach (var (name, temp, key) in new[] { ("緊急停止", _limits.Emergency, "DangerTextBrush"), ("一時停止", _limits.Pause, "FolderBrush"), ("注意", _limits.Warn, "WarningBrush"), ("再開", _limits.Resume, "SuccessBrush") })
+        foreach (var (name, temp, key) in new[] { ("緊急停止", _limits.Emergency, "DangerTextBrush"), ("一時停止", _limits.Pause, "PauseBrush"), ("注意", _limits.Warn, "WarningBrush"), ("再開", _limits.Resume, "SuccessBrush") })
         {
             var y = Y(temp);
             dc.DrawLine(new Pen(Find(key), 1) { DashStyle = new DashStyle([4, 4], 0) }, new Point(Left, y), new Point(Left + width, y));

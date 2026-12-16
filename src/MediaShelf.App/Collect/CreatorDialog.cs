@@ -57,7 +57,7 @@ sealed class CreatorDialog
             Content = "R-18（成人向け）の作者", IsChecked = initial.Adult, Margin = new Thickness(0, 6, 0, 0),
             ToolTip = "「名前で探す」で、FANZA・hitomi.la などの成人向けのサイトも探します",
         };
-        error = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Color.FromRgb(0xE0, 0x5A, 0x4F)), Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
+        error = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Themes.Palette.Brush("DangerText"), Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
 
         var form = new StackPanel { Width = 460 };
         form.Children.Add(Label("名前"));

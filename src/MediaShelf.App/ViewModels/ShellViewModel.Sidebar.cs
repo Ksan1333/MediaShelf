@@ -61,6 +61,20 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void SetTabPlace(string? place) => TabsInSidebar = place != "top";
 
+    /// <summary>画面の色（2026-12-16）。色は起動のときに決まるので、選んでも替わるのは次に開いたとき。</summary>
+    public Themes.AppTheme Theme => Themes.Palette.Chosen;
+
+    public string ThemeNote => Themes.Palette.ChangesOnRestart ? "次に MediaShelf を開いたときに替わります" : "ビューアと動画は、いつも黒い地です";
+
+    [RelayCommand]
+    private void SetTheme(Themes.AppTheme theme)
+    {
+        Themes.Palette.Chosen = theme;
+        OnPropertyChanged(nameof(Theme));
+        OnPropertyChanged(nameof(ThemeNote));
+        SaveSettings();
+    }
+
     partial void OnTabsInSidebarChanged(bool value) => SaveSettings();
 
     /// <summary>切り替えのボタンの説明。</summary>

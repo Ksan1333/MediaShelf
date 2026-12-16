@@ -243,7 +243,7 @@ internal sealed class CreatorShelf : Panel, IScrollInfo
         if (_headers.TryGetValue(section, out var made))
             return made;
         var text = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        text.Inlines.Add(new System.Windows.Documents.Run(section.Title) { FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Brushes.White });
+        text.Inlines.Add(new System.Windows.Documents.Run(section.Title) { FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Themes.Palette.Brush("Text") });
         var count = new System.Windows.Documents.Run($"　{section.Rows.Count:N0}人") { FontSize = 13 };
         count.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "SubtleTextBrush");
         text.Inlines.Add(count);

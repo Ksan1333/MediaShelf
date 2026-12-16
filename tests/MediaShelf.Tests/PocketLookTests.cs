@@ -32,7 +32,8 @@ public sealed class PocketLookTests : IDisposable
         // このクラスだけを実行しても pack: の URI が読めるように、先に WPF の Application の初期化を走らせる（順序に頼らない）
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Application).TypeHandle);
         var theme = new ResourceDictionary { Source = new Uri("pack://application:,,,/MediaShelf;component/Themes/Theme.xaml") };
-        return theme.Keys.OfType<string>()
+        // 色は取り込んだ表（Palette）にあるので、中の辞書の名前も集める
+        return theme.Keys.OfType<string>().Concat(theme.MergedDictionaries.SelectMany(d => d.Keys.OfType<string>())).Distinct()
             .Where(k => theme[k] is SolidColorBrush)
             .ToDictionary(k => k, k => ((SolidColorBrush)theme[k]).Color);
     });

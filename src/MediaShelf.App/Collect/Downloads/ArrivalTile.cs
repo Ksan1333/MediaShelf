@@ -25,15 +25,15 @@ internal sealed class ArrivalTile : FrameworkElement
     /// <summary>待っている・保存している間の、色のない絵の明るさ。</summary>
     private const double WaitingLight = 0.42, WorkingLight = 0.5;
 
-    private static readonly Brush Ground = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2D)));
+    private static readonly Brush Ground = Themes.Palette.Brush("Surface");
     private static readonly Brush Pill = SiteMark.Frozen(new SolidColorBrush(Color.FromArgb(0xB8, 0, 0, 0)));
     private static readonly Brush ButtonGround = SiteMark.Frozen(new SolidColorBrush(Color.FromArgb(0xD8, 0x1C, 0x1C, 0x1E)));
     private static readonly Brush ButtonHover = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x5C)));
-    private static readonly Brush Text = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0xEC, 0xEC, 0xF0)));
-    private static readonly Brush Muted = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0xAE, 0xAE, 0xB2)));
-    private static readonly Brush Warning = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xD6, 0x0A)));
-    private static readonly Pen HoverEdge = SiteMark.FrozenPen(new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF)), 1);
-    private static readonly Pen CurrentEdge = SiteMark.FrozenPen(new SolidColorBrush(Color.FromRgb(0x64, 0xB5, 0xFF)), 2);
+    private static readonly Brush Text = Themes.Palette.Brush("SoftText");
+    private static readonly Brush Muted = Themes.Palette.Brush("SubtleText");
+    private static readonly Brush Warning = Themes.Palette.Brush("Warning");
+    private static readonly Pen HoverEdge = SiteMark.FrozenPen(Themes.Palette.Brush("Edge"), 1);
+    private static readonly Pen CurrentEdge = SiteMark.FrozenPen(Themes.Palette.Brush("Accent2"), 2);
     private static readonly Typeface Icons = new(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     private readonly ContainerVisual _frame = new();

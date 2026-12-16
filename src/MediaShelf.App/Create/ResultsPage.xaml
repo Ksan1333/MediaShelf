@@ -24,7 +24,7 @@
                         <TextBlock FontSize="12" Foreground="White" Text="{Binding Badge}" />
                     </Border>
                     <Border x:Name="StarBox" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="7" Padding="7,2" CornerRadius="6" Background="{StaticResource BadgeBrush}">
-                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="#FFFFD60A" Text="{Binding Stars}" />
+                        <TextBlock FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}" Text="{Binding Stars}" />
                     </Border>
                     <Border x:Name="Ring" Height="{Binding TileHeight}" CornerRadius="8" BorderThickness="3" BorderBrush="{StaticResource AccentBrush}" Visibility="Collapsed" IsHitTestVisible="False" />
                     <TextBlock Grid.Row="1" Margin="2,3,2,0" FontSize="12" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />

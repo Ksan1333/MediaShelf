@@ -15,10 +15,10 @@ internal sealed class DayRail : FrameworkElement
 {
     private const double RowHeight = 27, MonthHeight = 33, TopSpace = 4, DayWidth = 34, LongestBar = 47;
 
-    private static readonly Brush Bar = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0x5A, 0x5A, 0x61)));
-    private static readonly Brush Accent = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)));
-    private static readonly Brush Muted = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0xAE, 0xAE, 0xB2)));
-    private static readonly Brush HoverBrush = SiteMark.Frozen(new SolidColorBrush(Color.FromArgb(0x18, 0xFF, 0xFF, 0xFF)));
+    private static readonly Brush Bar = Themes.Palette.Brush("Track");
+    private static readonly Brush Accent = Themes.Palette.Brush("Accent");
+    private static readonly Brush Muted = Themes.Palette.Brush("SubtleText");
+    private static readonly Brush HoverBrush = Themes.Palette.Brush("Hover");
 
     /// <summary>1 行（日か、月の見出し）。</summary>
     private readonly record struct Row(ArrivalDay? Day, string Label, double Top, double Height);
@@ -126,7 +126,7 @@ internal sealed class DayRail : FrameworkElement
             }
             var label = new FormattedText(row.Label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                 new Typeface(font, FontStyles.Normal, current || row.Day is null ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal), 13,
-                current || i == _hover ? Brushes.White : Muted, dpi);
+                current || i == _hover ? Themes.Palette.Brush("Text") : Muted, dpi);
             dc.DrawText(label, new Point(ActualWidth - label.Width - 2, middle - label.Height / 2));
         }
     }

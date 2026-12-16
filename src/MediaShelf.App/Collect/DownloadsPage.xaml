@@ -136,7 +136,7 @@
                         ToolTip="この一覧から消します（もう一度保存したいときは、サイトから選び直します）"/>
                 <Button x:Name="RetryProblemsButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="14,7" FontSize="14" Content="全部もう一度" Click="OnRetryAll"
                         ToolTip="途中で止まったものを、全部もう一度保存します（サイトから取れないものは除く）"/>
-                <TextBlock FontSize="20" FontWeight="Bold" Foreground="White" Text="取れなかったもの" VerticalAlignment="Center"/>
+                <TextBlock FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextBrush}" Text="取れなかったもの" VerticalAlignment="Center"/>
             </DockPanel>
             <ItemsControl x:Name="ProblemList" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
                           ScrollViewer.CanContentScroll="True">

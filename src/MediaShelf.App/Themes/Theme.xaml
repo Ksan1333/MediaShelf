@@ -1,49 +1,11 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:views="clr-namespace:MediaShelf.App.Views">
-    <!-- v1.7.0（2026-11-09 ユーザー希望「UI を Pocket 版に寄せて」）: 色の値は MediaShelf Pocket のダークと同じ（app/src/main/res/values/colors.xml）。色はここだけで定義する -->
-    <Color x:Key="BgColor">#FF000000</Color>
-    <!-- 2026-12-15: 本体を少し明るい面にしたので、その上の面の色も 1 段ずつ明るくした（前は 1C1C1E・2C2C2E・3A3A3C） -->
-    <Color x:Key="SurfaceColor">#FF2A2A2D</Color>
-    <Color x:Key="Surface2Color">#FF343438</Color>
-    <Color x:Key="Surface3Color">#FF434349</Color>
-    <Color x:Key="BorderColor">#2EFFFFFF</Color>
-    <Color x:Key="TextColor">#FFFFFFFF</Color>
-    <Color x:Key="MutedColor">#FF9E9EA4</Color>
-    <Color x:Key="AccentColor">#FF0A84FF</Color>
-    <Color x:Key="Accent2Color">#FF64B5FF</Color>
-    <Color x:Key="AccentSoftColor">#FF18334E</Color>
-
-    <SolidColorBrush x:Key="BgBrush" Color="{StaticResource BgColor}" />
-    <!-- 窓の地（最上段とサイドバー）と、その上の本体の面（2026-12-15） -->
-    <SolidColorBrush x:Key="ChromeBrush" Color="#FF18181A" />
-    <SolidColorBrush x:Key="PanelBrush" Color="#FF202022" />
-    <!-- ドライブの使用量の棒 -->
-    <SolidColorBrush x:Key="UsageBrush" Color="#FFFF8A3D" />
-    <SolidColorBrush x:Key="SurfaceBrush" Color="{StaticResource SurfaceColor}" />
-    <SolidColorBrush x:Key="Surface2Brush" Color="{StaticResource Surface2Color}" />
-    <SolidColorBrush x:Key="Surface3Brush" Color="{StaticResource Surface3Color}" />
-    <SolidColorBrush x:Key="BorderBrush" Color="{StaticResource BorderColor}" />
-    <SolidColorBrush x:Key="TextBrush" Color="{StaticResource TextColor}" />
-    <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource MutedColor}" />
-    <!-- 設定など、地の上で読ませる説明文（v0.48.0。MutedBrush では地と近くて読みにくいとの指摘） -->
-    <SolidColorBrush x:Key="SubtleTextBrush" Color="#FFAEAEB2" />
-    <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
-    <SolidColorBrush x:Key="AccentSoftBrush" Color="{StaticResource AccentSoftColor}" />
-    <SolidColorBrush x:Key="Accent2Brush" Color="{StaticResource Accent2Color}" />
-    <SolidColorBrush x:Key="WarningBrush" Color="#FFFFD60A" />
-    <SolidColorBrush x:Key="DangerBrush" Color="#FFFF453A" />
-    <!-- 赤い文字（2026-12-15）: 面の色を明るくしたので、DangerBrush の文字は地と近い（4.2:1）。文字だけ少し明るい赤にする（ボタンの塗りとアイコンは DangerBrush） -->
-    <SolidColorBrush x:Key="DangerTextBrush" Color="#FFFF6F66" />
-    <!-- 緑（2026-11-20 完全バックアップの確認の「バックアップ先の中で移動する」。iOS のダークの緑） -->
-    <SolidColorBrush x:Key="SuccessBrush" Color="#FF30D158" />
-    <SolidColorBrush x:Key="FavoriteBrush" Color="#FFFFD60A" />
-    <!-- フォルダーのアイコン（Pocket のフォルダーの札と同じ色） -->
-    <SolidColorBrush x:Key="FolderBrush" Color="#FFFF9F0A" />
-    <!-- サムネイルの上の札の地（Pocket の黒 55%） -->
-    <SolidColorBrush x:Key="BadgeBrush" Color="#8C000000" />
-
-
+                    xmlns:views="clr-namespace:MediaShelf.App.Views"
+                    xmlns:themes="clr-namespace:MediaShelf.App.Themes">
+    <!-- 色は Palette.cs の表だけで定義する（ダークとライトの 2 組。起動のときにどちらかを選ぶ） -->
+    <ResourceDictionary.MergedDictionaries>
+        <themes:Palette />
+    </ResourceDictionary.MergedDictionaries>
 
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
     <FontFamily x:Key="UiFont">Yu Gothic UI, Segoe UI</FontFamily>
@@ -62,7 +24,7 @@
         <Setter Property="Control.Template">
             <Setter.Value>
                 <ControlTemplate>
-                    <Rectangle Margin="-2" StrokeThickness="2" Stroke="#FF64B5FF" RadiusX="9" RadiusY="9" SnapsToDevicePixels="True" />
+                    <Rectangle Margin="-2" StrokeThickness="2" Stroke="{StaticResource Accent2Brush}" RadiusX="9" RadiusY="9" SnapsToDevicePixels="True" />
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -442,7 +404,7 @@
                             <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
                         </Trigger>
                         <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#FF18334E" />
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
                         </DataTrigger>
                     </ControlTemplate.Triggers>
@@ -470,7 +432,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#FF55555C" />
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
@@ -484,7 +446,7 @@
     <Style x:Key="BarPrimary" TargetType="Button" BasedOn="{StaticResource BarButton}">
         <Setter Property="Foreground" Value="White" />
         <Setter Property="FontWeight" Value="Bold" />
-        <Setter Property="Background" Value="#FF0071E3" />
+        <Setter Property="Background" Value="{StaticResource AccentButtonBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -1037,7 +999,7 @@
                         <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="2" VerticalOffset="-5"
                                IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True" Focusable="False"
                                PopupAnimation="Fade">
-                            <Border CornerRadius="14" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}"
+                            <Border CornerRadius="14" Background="{StaticResource PopupBrush}" BorderBrush="{StaticResource BorderBrush}"
                                     BorderThickness="1" Padding="4" MinWidth="180">
                                 <!-- v1.4.0: 項目が多くて画面からはみ出すときは、中をスクロールして選べるようにする（高さは画面の作業領域まで） -->
                                 <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -1093,7 +1055,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ContextMenu">
-                    <Border CornerRadius="14" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}"
+                    <Border CornerRadius="14" Background="{StaticResource PopupBrush}" BorderBrush="{StaticResource BorderBrush}"
                             BorderThickness="1" Padding="4" MinWidth="200">
                         <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                                       MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}">

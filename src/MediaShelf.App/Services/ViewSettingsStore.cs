@@ -102,6 +102,7 @@ public sealed record ViewSettings(
     int TagCommonLimit = 5_000,
     Dictionary<string, FolderViewSettings>? FolderViews = null,
     int MediaFormatsVersion = 0,
+    Themes.AppTheme Theme = Themes.AppTheme.Dark, // 2026-12-16: 画面の色（ダーク・ライト・Windows に合わせる）
     bool TabsInSidebar = true, // 2026-12-16: 画面のタブをサイドバーに縦に並べる（切ると窓のいちばん上）
     Dictionary<string, string>? Keys = null, // 2026-12-16: 変えたキーの割り当て（操作の Id → キー。空は「なし」）
     ViewModels.DuplicateMemo? LastDuplicates = null, // 2026-12-16: 前に重複を探した日と、空けられる大きさ（お手入れに出す）
