@@ -1,0 +1,13 @@
+{
+  "note": "入れてよい拡張ノード。中身は Python のコードでそのまま動くので、リポジトリの中を確かめてからコミットと SHA-256 を指定して足す（ブランチの名前だけで指定しない）",
+  "nodes": [
+    {
+      "name": "ComfyUI-GGUF",
+      "repo": "city96/ComfyUI-GGUF",
+      "commit": "6ea2651e7df66d7585f6ffee804b20e92fb38b8a",
+      "archiveSha256": "aad273a0b774684285b4496f6edff7e2293bd29d71ef89926d6861bfdf4947ac",
+      "folder": "ComfyUI-GGUF",
+      "why": "高画質の img2vid（I2V-A14B の .gguf）を読む"
+    }
+  ]
+}

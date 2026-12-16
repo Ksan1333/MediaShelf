@@ -603,8 +603,8 @@ fn effect_line(s: &mut String, e: &Effect, what: &str) {
 pub fn facts(t: &crate::trend::Trends, tz_offset_min: i32) -> String {
     let mut s = String::new();
     let i = &t.insight;
-    let target = t.model.as_deref().map(|m| format!("モデル「{}」で焼いた画像", short(m))).unwrap_or_else(|| "すべてのモデルで焼いた画像".into());
-    let _ = writeln!(s, "対象: {target}（まだ見ていない夜なべの画像は除く）");
+    let target = t.model.as_deref().map(|m| format!("モデル「{}」で生成した画像", short(m))).unwrap_or_else(|| "すべてのモデルで生成した画像".into());
+    let _ = writeln!(s, "対象: {target}（まだ見ていない組み合わせ探索の画像は除く）");
     let _ = writeln!(
         s,
         "枚数: {} 枚。残した {}（{}）・棄却 {}・★を付けた {}・★{}以上 {}",
@@ -646,7 +646,7 @@ pub fn facts(t: &crate::trend::Trends, tz_offset_min: i32) -> String {
         let _ = writeln!(s, "\n## ★の高さ\n★を付けた画像が少ないので、まだ見積もっていない（{} 枚）", t.rated);
     }
     if !i.strengths.is_empty() {
-        let _ = writeln!(s, "\n## LoRA の強さごとの残る率（夜なべの記録から）");
+        let _ = writeln!(s, "\n## LoRA の強さごとの残る率（組み合わせ探索の記録から）");
         for r in i.strengths.iter().take(8) {
             let cells: Vec<String> = r.cells.iter().map(|c| format!("{} は {}（{} 枚）", fmt_strength(c.strength), rate(c.kept, c.count), c.count)).collect();
             let _ = writeln!(
@@ -663,7 +663,7 @@ pub fn facts(t: &crate::trend::Trends, tz_offset_min: i32) -> String {
         let off = tz_offset_min as i64 * 60;
         for p in i.days.iter().rev().take(7).rev() {
             let (_, m, d) = civil((p.start + off).div_euclid(86_400));
-            let _ = writeln!(s, "- {m}/{d}: {} 枚（うち夜なべ {}）、残る {}、★{}以上 {} 枚", p.count, p.nights, rate(p.kept, p.count), t.threshold, p.high);
+            let _ = writeln!(s, "- {m}/{d}: {} 枚（うち組み合わせ探索 {}）、残る {}、★{}以上 {} 枚", p.count, p.nights, rate(p.kept, p.count), t.threshold, p.high);
         }
     }
     if !t.compat.bad_pairs.is_empty() {

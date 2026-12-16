@@ -48,7 +48,7 @@ pub fn defect_tags_found(tags: &[String], defect_list: &[String]) -> Vec<String>
 #[derive(Debug, Error, PartialEq)]
 pub enum TrainError {
     #[error(
-        "学習には、焼き上がりとひび割れがそれぞれ {need} 件以上必要です（今は焼き上がり {fired} 件、ひび割れ {cracked} 件）"
+        "学習には、採用と破綻がそれぞれ {need} 件以上必要です（今は採用 {fired} 件、破綻 {cracked} 件）"
     )]
     NotEnough {
         need: usize,

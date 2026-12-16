@@ -319,7 +319,7 @@ mod tests {
         };
         let Verdict::Cracked { reasons } = evaluate(PROMPT, &[], &ev, &GateConfig::default())
         else {
-            panic!("ひび割れになるはず")
+            panic!("破綻になるはず")
         };
         assert_eq!(reasons.len(), 2);
         assert!(reasons[0].label().contains("真っ黒"));
@@ -337,7 +337,7 @@ mod tests {
             &ev,
             &GateConfig::default(),
         ) else {
-            panic!("素焼きになるはず")
+            panic!("指示不足になるはず")
         };
         assert_eq!(
             reasons[0],

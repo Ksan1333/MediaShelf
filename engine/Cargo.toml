@@ -1,10 +1,41 @@
+[package]
+name = "kiln-engine"
+version.workspace = true
+description = "MediaShelf の生成エンジン（ローカルの ComfyUI・LLM を使う生成。窓なし）"
+authors = ["Ksan1333"]
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["net", "io-util"] }
+base64.workspace = true
+reqwest.workspace = true
+kiln-core = { path = "crates/kiln-core" }
+engine-macros = { path = "crates/engine-macros" }
+nvml-wrapper = "0.13.0"
+keyring = { version = "3", features = ["windows-native"] }
+trash = "5"
+# Ollama・ComfyUI を公式の配布元から取って入れる（tool_install.rs・comfy_setup.rs）
+ureq = { version = "2.12", default-features = false, features = ["json", "tls"] }
+sha2 = "0.10"
+zip = { version = "9.5.0", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+# GPU のメモリをプロセスごとに見る（パフォーマンス カウンター）・ComfyUI のポートを開いているプロセス・プロセスの名前（gpu_proc.rs）・1 つだけ動かすためのミューテックス（single.rs）
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Performance", "Win32_System_Threading", "Win32_NetworkManagement_IpHelper"] }
+
+[dev-dependencies]
+tempfile = "3"
+
 [workspace]
-members = ["src-tauri", "crates/kiln-core"]
+members = ["crates/kiln-core", "crates/engine-macros"]
 resolver = "3"
 
 [workspace.package]
 edition = "2024"
-version = "2.6.2"
+version = "3.0.0"
 license = "UNLICENSED"
 
 [workspace.dependencies]
@@ -19,5 +50,4 @@ base64 = "0.22"
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
 strip = true

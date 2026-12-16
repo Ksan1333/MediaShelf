@@ -183,7 +183,7 @@ pub fn missing(contents: &Contents, parts: Option<&ModelParts>) -> Vec<&'static 
 /// 足りないときの知らせ（焼き始める前に出す）。
 pub fn missing_message(model: &str, family: Option<&Family>, missing: &[&str]) -> String {
     let mut s = format!(
-        "「{model}」は拡散モデルだけ（UNET 型）のファイルで、{}が入っていません。焼成の画面の「別に読み込むもの」で選んでください",
+        "「{model}」は拡散モデルだけ（UNET 型）のファイルで、{}が入っていません。生成の画面の「別に読み込むもの」で選んでください",
         missing.join("と")
     );
     if let Some(f) = family {

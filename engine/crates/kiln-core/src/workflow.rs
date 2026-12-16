@@ -20,7 +20,7 @@ pub enum WorkflowError {
     )]
     UiFormat,
     #[error(
-        "画像を保存するノード（SaveImage）が見つかりません。Kiln は保存された画像を受け取ります"
+        "画像を保存するノード（SaveImage）が見つかりません。MediaShelf は保存された画像を受け取ります"
     )]
     NoSave,
     #[error("サンプラー（KSampler）のノードが見つかりません")]
@@ -882,7 +882,7 @@ mod tests {
         let g = Workflow::default_txt2img().apply_with_tagger(&GenParams::default(), &t);
         let inputs = g[TAGGER_NODE_ID]["inputs"].as_object().unwrap();
         assert_eq!(inputs["model"], "wd-eva02-large-tagger-v3");
-        assert_eq!(inputs["replace_underscore"], true, "Kiln が決める値");
+        assert_eq!(inputs["replace_underscore"], true, "MediaShelf が決める値");
         assert_eq!(inputs["tag_limit"], 50, "知らない入力は既定値で埋める");
         assert_eq!(inputs["mode"], "fast");
         assert!(

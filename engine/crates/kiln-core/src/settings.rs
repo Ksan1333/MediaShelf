@@ -426,13 +426,13 @@ impl Settings {
     pub fn validate(&self) -> Result<(), String> {
         self.export.validate().map_err(|e| e.to_string())?;
         if !(0.0..=96.0).contains(&self.min_vram_gb) {
-            return Err("焼き始めるのに要る GPU のメモリは 0〜96GB にしてください".into());
+            return Err("生成を始めるのに要る GPU のメモリは 0〜96GB にしてください".into());
         }
         if !(0.0..=96.0).contains(&self.rokuro.min_vram_gb) {
-            return Err("ろくろを挽き始めるのに要る GPU のメモリは 0〜96GB にしてください".into());
+            return Err("動画を作り始めるのに要る GPU のメモリは 0〜96GB にしてください".into());
         }
         if !(1..=10).contains(&self.rokuro.count) {
-            return Err("ろくろの本数は 1〜10 にしてください".into());
+            return Err("img2vid の本数は 1〜10 にしてください".into());
         }
         let mut names: Vec<&str> = Vec::new();
         for p in &self.negative_presets {

@@ -30,7 +30,7 @@ pub enum ComfyError {
     Rejected(String),
     /// 投入したワークフローのモデル・LoRA などが ComfyUI の一覧にない（素材の画面で OFF にした・消した・名前を変えた）。
     /// `input` は ComfyUI の入力の名前（lora_name・ckpt_name など）、`name` は指定したファイル（models からの場所）
-    #[error("ComfyUI に{}「{}」がありません。素材の画面で OFF にしたか、ファイルが消えています。ON に戻すか、使うのをやめてください", model_kind_label(input), short_file(name))]
+    #[error("ComfyUI に{}「{}」がありません。モデルの画面で OFF にしたか、ファイルが消えています。ON に戻すか、使うのをやめてください", model_kind_label(input), short_file(name))]
     MissingModel { input: String, name: String },
     #[error("ComfyUI の応答を読めませんでした: {0}")]
     BadResponse(String),
@@ -263,13 +263,13 @@ pub fn explain_failure(message: &str) -> Option<FailureHint> {
     let m = message.to_ascii_lowercase();
     if m.contains("clip input is invalid") {
         return Some(FailureHint {
-            text: "モデルにテキストエンコーダー（CLIP）が入っていません。拡散モデルだけ（UNET 型）のモデル（Anima など）は、焼成の画面の「別に読み込むもの」でテキストエンコーダーと VAE を選んでください",
+            text: "モデルにテキストエンコーダー（CLIP）が入っていません。拡散モデルだけ（UNET 型）のモデル（Anima など）は、生成の画面の「別に読み込むもの」でテキストエンコーダーと VAE を選んでください",
             fatal: true,
         });
     }
     if m.contains("vae is invalid") {
         return Some(FailureHint {
-            text: "モデルに VAE が入っていません。焼成の画面の「別に読み込むもの」で VAE を選んでください",
+            text: "モデルに VAE が入っていません。生成の画面の「別に読み込むもの」で VAE を選んでください",
             fatal: true,
         });
     }

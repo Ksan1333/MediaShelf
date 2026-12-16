@@ -26,10 +26,10 @@ pub enum BackupError {
     Store(#[from] StoreError),
     #[error("ファイルを読み書きできません: {0}")]
     Io(#[from] std::io::Error),
-    #[error("Kiln のバックアップではありません（{0}）")]
+    #[error("生成の記録のバックアップではありません（{0}）")]
     NotBackup(String),
     #[error(
-        "新しい版の Kiln で作ったバックアップです（形式 {0}）。Kiln を更新してから復元してください"
+        "新しい版の生成エンジン で作ったバックアップです（形式 {0}）。MediaShelf を更新してから復元してください"
     )]
     TooNew(i64),
     #[error("すでに同じ名前のバックアップがあります: {0}")]

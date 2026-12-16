@@ -211,7 +211,7 @@ impl Store {
     /// 前回の終了時に挽いている途中のまま残った仕事を「中断」にする（起動時に呼ぶ）。
     pub fn close_stale_rokuro_jobs(&self, now: i64) -> Result<usize> {
         Ok(self.conn.execute(
-            "UPDATE rokuro_jobs SET status = 'cancelled', message = 'Kiln の終了で中断しました', finished_at = ?1 WHERE status = 'running'",
+            "UPDATE rokuro_jobs SET status = 'cancelled', message = '生成エンジンの終了で中断しました', finished_at = ?1 WHERE status = 'running'",
             [now],
         )?)
     }
@@ -429,7 +429,7 @@ mod tests {
     #[test]
     fn records_jobs_and_clips() {
         let s = Store::open_in_memory().unwrap();
-        let job = s.create_rokuro_job("ろくろ 1 枚", "{}", 10).unwrap();
+        let job = s.create_rokuro_job("動画 1 枚", "{}", 10).unwrap();
         assert_eq!(s.rokuro_job_status(job).unwrap().as_deref(), Some("running"));
         let a = s.add_clip(&clip(job, SHAPED, Some(5), 60_000)).unwrap();
         let b = s.add_clip(&clip(job, SLUMPED, Some(5), 80_000)).unwrap();
@@ -470,7 +470,7 @@ mod tests {
     #[test]
     fn queues_rokuro_jobs_with_their_kind() {
         let s = Store::open_in_memory().unwrap();
-        let q = s.enqueue_kind("rokuro", "ろくろ", 1, "{}", None, 1).unwrap();
+        let q = s.enqueue_kind("rokuro", "動画", 1, "{}", None, 1).unwrap();
         let (id, _, kind) = s.next_due(5).unwrap().unwrap();
         assert_eq!((id, kind.as_str()), (q, "rokuro"));
         s.mark_queue_running(q, 3).unwrap();

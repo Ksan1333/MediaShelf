@@ -221,7 +221,7 @@ pub const FAST_LORA_HIGH: ModelFile = ModelFile {
     name: "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors",
     sha256: "d176c808d6fc461999b68e321efcb7501b20b8c3797523ed0df14f7d1deff11e",
     bytes: 1_226_000_000,
-    role: "速く挽く LoRA（高ノイズ）",
+    role: "高速 LoRA（高ノイズ）",
 };
 pub const FAST_LORA_LOW: ModelFile = ModelFile {
     repo: WAN22,
@@ -230,7 +230,7 @@ pub const FAST_LORA_LOW: ModelFile = ModelFile {
     name: "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors",
     sha256: "024f21de095bc8fad9809ded3e9e49a2e170dcf27075da8145ba7d60d8aab7f9",
     bytes: 1_226_000_000,
-    role: "速く挽く LoRA（低ノイズ）",
+    role: "高速 LoRA（低ノイズ）",
 };
 
 /// 段で使うモデル（速く挽くの LoRA は別。[`fast_files`]）。
@@ -270,27 +270,33 @@ pub fn supports_fast(tier: Tier) -> bool {
 }
 
 /// 拡張ノード（高画質の段で使う ComfyUI-GGUF）。決めた版だけを入れる。
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CustomNode {
-    pub name: &'static str,
-    pub repo: &'static str,
-    pub commit: &'static str,
+    pub name: String,
+    pub repo: String,
+    pub commit: String,
     /// GitHub の `archive/<commit>.zip` の SHA-256
-    pub archive_sha256: &'static str,
-    /// custom_nodes の下のフォルダ名
-    pub folder: &'static str,
+    pub archive_sha256: String,
+    /// custom_nodes の下のフォルダー名
+    pub folder: String,
+    /// 何に使うか（入れる前の確認に出す）
+    #[serde(default)]
+    pub why: String,
 }
 
-pub const COMFYUI_GGUF: CustomNode = CustomNode {
-    name: "ComfyUI-GGUF",
-    repo: "city96/ComfyUI-GGUF",
-    commit: GGUF_COMMIT,
-    archive_sha256: GGUF_ARCHIVE_SHA256,
-    folder: "ComfyUI-GGUF",
-};
-const GGUF_COMMIT: &str = "6ea2651e7df66d7585f6ffee804b20e92fb38b8a";
-const GGUF_ARCHIVE_SHA256: &str = "aad273a0b774684285b4496f6edff7e2293bd29d71ef89926d6861bfdf4947ac";
+/// 入れてよい拡張ノード（リポジトリの nodes.allow.json）。
+pub fn allowed_nodes() -> Vec<CustomNode> {
+    #[derive(Deserialize)]
+    struct List {
+        nodes: Vec<CustomNode>,
+    }
+    serde_json::from_str::<List>(include_str!("../../../nodes.allow.json")).expect("nodes.allow.json が読めません").nodes
+}
+
+pub fn comfyui_gguf() -> CustomNode {
+    allowed_nodes().into_iter().find(|n| n.name == "ComfyUI-GGUF").expect("ComfyUI-GGUF が許可リストにありません")
+}
 
 impl CustomNode {
     pub fn archive_url(&self) -> String {

@@ -753,7 +753,7 @@ pub fn parse_image_gen(item: &Value) -> Option<ImageGen> {
                 // どれを読んでいたかは写さず、焼成の画面の「別に読み込むもの」で選んでもらう（モデルのファイルを見て、要るときだけ出る）
                 if let Some((name, true)) = &c.model {
                     let clips = if c.clips.is_empty() { String::new() } else { format!("（CLIP {}）", c.clips.join("・")) };
-                    extras.push(format!("UNET 型のモデル（{name}）のテキストエンコーダー・VAE{clips}。焼成の画面の「別に読み込むもの」で選ぶ"));
+                    extras.push(format!("UNET 型のモデル（{name}）のテキストエンコーダー・VAE{clips}。生成の画面の「別に読み込むもの」で選ぶ"));
                 }
             }
             extras
@@ -889,7 +889,7 @@ mod tests {
         assert_eq!(g.vae.as_deref(), Some("qwen_image_vae.safetensors"));
         assert!(
             g.extras.iter().any(|e| e
-                == "UNET 型のモデル（rain-unet-v1）のテキストエンコーダー・VAE（CLIP qwen_3_06b_base.safetensors）。焼成の画面の「別に読み込むもの」で選ぶ"),
+                == "UNET 型のモデル（rain-unet-v1）のテキストエンコーダー・VAE（CLIP qwen_3_06b_base.safetensors）。生成の画面の「別に読み込むもの」で選ぶ"),
             "{:?}",
             g.extras
         );

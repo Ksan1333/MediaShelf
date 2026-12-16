@@ -10,6 +10,10 @@ pub enum StoreError {
     Sql(#[from] rusqlite::Error),
     #[error("ファイルを書き出せませんでした: {0}")]
     Io(#[from] std::io::Error),
+    #[error("データベースが、この版より新しい形（{0}）です。MediaShelf と生成エンジンを新しい版にしてください")]
+    Newer(i64),
+    #[error("設定を読めません（初期値で上書きしないように止めました）: {0}")]
+    BrokenSettings(String),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
@@ -17,7 +21,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 use crate::{prompt::BaseModel, settings::Settings};
 
 /// 最新のスキーマの版（MIGRATIONS の最後の番号）
-const SCHEMA_VERSION: i64 = 15;
+pub const SCHEMA_VERSION: i64 = 15;
 
 /// まだ見ていない夜なべの回（★を付けた画像も、判定を直した（棄却した・戻した）画像も 1 枚もない回）の id を返す SQL。
 /// その回の★のない焼き上がりは、良いとも悪いとも分からないので、夜なべの見込みと分析に数えない。
@@ -933,6 +937,9 @@ impl Store {
         let s = Self {
             conn: Connection::open(path)?,
         };
+        // MediaShelf（C#）からも同時に開くので、読みと書きがぶつからない WAL にする（1 度でファイルに残る）
+        s.conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        s.conn.query_row("PRAGMA journal_mode = WAL", [], |_| Ok(()))?;
         s.migrate()?;
         Ok(s)
     }
@@ -951,20 +958,26 @@ impl Store {
 
     /// `target` 版まで当てる（テストで途中の版の DB を作るためにも使う）。
     fn migrate_to(&self, target: i64) -> Result<()> {
-        let version: i64 = self
-            .conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        let read = || self.conn.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
+        let version = read()?;
+        if version > SCHEMA_VERSION {
+            return Err(StoreError::Newer(version));
+        }
         for (v, sql) in MIGRATIONS
             .iter()
             .filter(|(v, _)| *v > version && *v <= target)
         {
-            self.conn
-                .execute_batch(&format!(
-                    "BEGIN;\n{sql}\nPRAGMA user_version = {v};\nCOMMIT;"
-                ))
-                .inspect_err(|_| {
-                    let _ = self.conn.execute_batch("ROLLBACK;");
-                })?;
+            // 書く権利を取ってから版を見直す（同時に開いた相手が、もう当てていることがある）
+            self.conn.execute_batch("BEGIN IMMEDIATE;")?;
+            let apply = || -> Result<()> {
+                if read()? < *v {
+                    self.conn.execute_batch(&format!("{sql}\nPRAGMA user_version = {v};"))?;
+                }
+                Ok(self.conn.execute_batch("COMMIT;")?)
+            };
+            apply().inspect_err(|_| {
+                let _ = self.conn.execute_batch("ROLLBACK;");
+            })?;
         }
         Ok(())
     }
@@ -2390,9 +2403,52 @@ impl Store {
     /// 前回の終了時に焼成中のまま残ったものを「中断」にする（起動時に呼ぶ）。
     pub fn close_stale_queue(&self) -> Result<usize> {
         Ok(self.conn.execute(
-            "UPDATE queue SET status = 'cancelled', message = 'Kiln の終了で中断しました' WHERE status = 'running'",
+            "UPDATE queue SET status = 'interrupted', message = '途中で止まりました' WHERE status = 'running'",
             [],
         )?)
+    }
+
+    /// 中断した予約を待ちに戻す。できた枚数は、残りの枚数から引く（全部できていれば、戻さずに一覧から消す）。
+    pub fn resume_queued(&self, id: i64) -> Result<bool> {
+        let row: Option<(String, i64, String, Option<i64>)> = self
+            .conn
+            .query_row(
+                "SELECT request, target, kind, (SELECT fired FROM runs WHERE runs.id = queue.run_id) FROM queue WHERE id = ?1 AND status = 'interrupted'",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        let Some((request, target, kind, fired)) = row else { return Ok(false) };
+        let (mut request, mut target) = (request, target);
+        if kind == "fire" {
+            let left = target - fired.unwrap_or(0);
+            if left <= 0 {
+                self.conn.execute("DELETE FROM queue WHERE id = ?1", [id])?;
+                return Ok(false);
+            }
+            if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&request) {
+                v["target"] = left.into();
+                request = v.to_string();
+                target = left;
+            }
+        }
+        Ok(self.conn.execute(
+            "UPDATE queue SET status = 'pending', request = ?2, target = ?3, run_id = NULL, message = NULL, scheduled_at = NULL WHERE id = ?1",
+            params![id, request, target],
+        )? == 1)
+    }
+
+    /// 予約を一時停止しているか（エンジンが終わっても忘れないように、ここに残す）。
+    pub fn queue_paused(&self) -> Result<bool> {
+        Ok(self.conn.query_row("SELECT value FROM settings WHERE key = 'queue_paused'", [], |r| r.get::<_, String>(0)).optional()?.as_deref() == Some("1"))
+    }
+
+    pub fn set_queue_paused(&self, paused: bool) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('queue_paused', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [if paused { "1" } else { "0" }],
+        )?;
+        Ok(())
     }
 
     // ---- バックアップと復元 ----
@@ -2411,7 +2467,7 @@ impl Store {
     /// 別の DB ファイルの中身で、開いている DB を置き換える。古い形式なら最新に直す。
     pub fn restore_from(&mut self, path: &std::path::Path) -> Result<()> {
         self.conn.restore(
-            rusqlite::DatabaseName::Main,
+            rusqlite::MAIN_DB,
             path,
             None::<fn(rusqlite::backup::Progress)>,
         )?;
@@ -2515,15 +2571,24 @@ impl Store {
                 r.get(0)
             })
             .optional()?;
-        let mut s: Settings = raw
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let mut s: Settings = match raw {
+            Some(raw) => serde_json::from_str(&raw).map_err(|e| StoreError::BrokenSettings(e.to_string()))?,
+            None => Settings::default(),
+        };
         s.upgrade();
         Ok(s)
     }
 
     pub fn save_settings(&self, s: &Settings) -> Result<()> {
-        let json = serde_json::to_string(s).unwrap_or_else(|_| "{}".into());
+        let new = serde_json::to_value(s).map_err(|e| StoreError::BrokenSettings(e.to_string()))?;
+        // 今あるものを読めなければ書かない。この版が知らない項目（MediaShelf が足したもの）は残す
+        self.settings()?;
+        let old: Option<String> = self.conn.query_row("SELECT value FROM settings WHERE key = 'app'", [], |r| r.get(0)).optional()?;
+        let mut all = old.and_then(|o| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&o).ok()).unwrap_or_default();
+        if let serde_json::Value::Object(m) = new {
+            all.extend(m);
+        }
+        let json = serde_json::Value::Object(all).to_string();
         self.conn.execute(
             "INSERT INTO settings (key, value) VALUES ('app', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             [json],
@@ -3066,7 +3131,7 @@ mod tests {
         s.mark_queue_running(a, 77).unwrap();
         assert_eq!(s.queue_running().unwrap(), vec![(a, 77, "fire".to_string())]);
         assert_eq!(s.next_due(100).unwrap().unwrap().0, c);
-        assert!(!s.cancel_queued(a).unwrap(), "焼成中は取り消せない");
+        assert!(!s.cancel_queued(a).unwrap(), "生成中は取り消せない");
 
         s.finish_queue(a, "done", None).unwrap();
         assert!(s.cancel_queued(c).unwrap());
@@ -3098,7 +3163,7 @@ mod tests {
         let a = s.enqueue("A", 1, "{}", None, 2).unwrap();
         assert_eq!(s.queue_wait_hint(100, false).unwrap(), Some(0), "順番が来ている待ちがある");
         s.mark_queue_running(a, 7).unwrap();
-        assert_eq!(s.queue_wait_hint(100, true).unwrap(), Some(0), "焼成中のものは止めていても見る");
+        assert_eq!(s.queue_wait_hint(100, true).unwrap(), Some(0), "生成中のものは止めていても見る");
         s.finish_queue(a, "done", None).unwrap();
         assert!(s.cancel_queued(b).unwrap());
         assert_eq!(s.queue_wait_hint(100, false).unwrap(), None);
@@ -3148,7 +3213,7 @@ mod tests {
         assert_eq!(
             cands.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(),
             ["old.png"],
-            "★付き・新しい・焼き上がりは残す"
+            "★付き・新しい・採用は残す"
         );
         assert_eq!(s.mark_files_deleted(&[old]).unwrap(), 1);
         assert_eq!(s.counts().unwrap().cracked, 1);
@@ -3742,5 +3807,61 @@ mod tests {
         let s = Store::open(&path).unwrap();
         assert_eq!(s.counts().unwrap().fired, 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod two_process_tests {
+    use super::*;
+
+    #[test]
+    fn two_connections_share_a_wal_database() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("kiln.db");
+        let (a, b) = (Store::open(&p).unwrap(), Store::open(&p).unwrap());
+        assert_eq!(a.conn.query_row("PRAGMA journal_mode", [], |r| r.get::<_, String>(0)).unwrap(), "wal");
+        a.set_queue_paused(true).unwrap();
+        assert!(b.queue_paused().unwrap());
+    }
+
+    #[test]
+    fn refuses_a_newer_database() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("kiln.db");
+        Store::open(&p).unwrap().conn.execute_batch("PRAGMA user_version = 999").unwrap();
+        assert!(matches!(Store::open(&p), Err(StoreError::Newer(999))));
+    }
+
+    #[test]
+    fn broken_settings_are_never_overwritten_and_unknown_keys_stay() {
+        let s = Store::open_in_memory().unwrap();
+        s.save_settings(&Settings::default()).unwrap();
+        s.conn.execute("UPDATE settings SET value = json_set(value, '$.from_media_shelf', 7) WHERE key = 'app'", []).unwrap();
+        s.save_settings(&Settings { comfy_dir: "C:/x".into(), ..Default::default() }).unwrap();
+        let raw: String = s.conn.query_row("SELECT value FROM settings WHERE key = 'app'", [], |r| r.get(0)).unwrap();
+        assert!(raw.contains("\"from_media_shelf\":7") && raw.contains("C:/x"));
+        // 型が違うなど、読めない設定は初期値にせず、上書きもしない
+        s.conn.execute("UPDATE settings SET value = '{\"comfy_dir\": 5}' WHERE key = 'app'", []).unwrap();
+        assert!(s.settings().is_err());
+        assert!(s.save_settings(&Settings::default()).is_err());
+    }
+
+    #[test]
+    fn an_interrupted_job_goes_back_with_the_rest() {
+        let s = Store::open_in_memory().unwrap();
+        let id = s.enqueue("A", 4, r#"{"target":4,"x":1}"#, None, 1).unwrap();
+        let run = s.create_run("p", 4, 20, 1).unwrap();
+        s.mark_queue_running(id, run).unwrap();
+        s.conn.execute("UPDATE runs SET fired = 3 WHERE id = ?1", [run]).unwrap();
+        s.close_stale_queue().unwrap();
+        assert_eq!(s.queue(10).unwrap()[0].status, "interrupted");
+        assert!(s.resume_queued(id).unwrap());
+        let (_, raw, _) = s.next_due(10).unwrap().unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&raw).unwrap()["target"], 1);
+        // 全部できていたら、戻さずに消す
+        s.mark_queue_running(id, run).unwrap();
+        s.close_stale_queue().unwrap();
+        assert!(!s.resume_queued(id).unwrap());
+        assert!(s.queue(10).unwrap().is_empty());
     }
 }

@@ -226,8 +226,8 @@ async fn collects_in_chunks_and_creates_private_collections() {
     let ids: Vec<u64> = (1..=150).collect();
     client.collect(12, CollectKind::Image, &ids).await.unwrap();
     client.collect(13, CollectKind::Model, &[4201]).await.unwrap();
-    let c = client.create_collection("作例", CollectKind::Image).await.unwrap();
-    assert_eq!((c.id, c.name.as_str(), c.kind.as_str(), c.read.as_str()), (99, "作例", "Image", "Private"));
+    let c = client.create_collection("参考画像", CollectKind::Image).await.unwrap();
+    assert_eq!((c.id, c.name.as_str(), c.kind.as_str(), c.read.as_str()), (99, "参考画像", "Image", "Private"));
 
     let st = state.lock().await;
     let saves: Vec<&Value> = st.calls.iter().filter(|(p, _)| p == "collection.bulkSaveItems").map(|(_, v)| v).collect();

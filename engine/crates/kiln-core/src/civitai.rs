@@ -45,7 +45,7 @@ pub enum CivitaiError {
     NoScope(String),
     /// 書き込み（コレクションに入れる・👍 を付ける）とそのための読み取りで、キーに権限がない。中身は何の権限か
     #[error(
-        "この API キーには、{0}権限がありません。Civitai のアカウント設定（API Keys）で、その権限に印を付けたキー（Creator か Full Access なら入っています）を作り直し、Kiln の設定画面で登録し直してください"
+        "この API キーには、{0}権限がありません。Civitai のアカウント設定（API Keys）で、その権限に印を付けたキー（Creator か Full Access なら入っています）を作り直し、MediaShelf の設定画面で登録し直してください"
     )]
     MissingScope(&'static str),
     #[error("Civitai の回数の制限に達しました。しばらくしてから試してください")]
@@ -1542,7 +1542,7 @@ mod tests {
         let p = parse_post(&json!({
             "id": 900,
             "title": "  夜の街  ",
-            "detail": "<p>雨の日の作例です。<span data-type=\"mention\">@someone</span> さんの LoRA を使いました。</p><p>設定は&nbsp;下に&amp;そのまま</p><ul><li>1 枚目</li><li>2 枚目</li></ul>",
+            "detail": "<p>雨の日の参考画像です。<span data-type=\"mention\">@someone</span> さんの LoRA を使いました。</p><p>設定は&nbsp;下に&amp;そのまま</p><ul><li>1 枚目</li><li>2 枚目</li></ul>",
             "nsfwLevel": 1,
             "publishedAt": "2026-11-10T13:37:11.671Z",
             "modelVersionId": 3091481,
@@ -1552,7 +1552,7 @@ mod tests {
         }))
         .unwrap();
         assert_eq!((p.id, p.title.as_str(), p.user_id, p.username.as_deref()), (900, "夜の街", Some(4021), Some("night-maker")));
-        assert_eq!(p.detail, "雨の日の作例です。@someone さんの LoRA を使いました。\n設定は 下に&そのまま\n・1 枚目\n・2 枚目");
+        assert_eq!(p.detail, "雨の日の参考画像です。@someone さんの LoRA を使いました。\n設定は 下に&そのまま\n・1 枚目\n・2 枚目");
         assert_eq!(p.tags, vec!["city", "rain"]);
         assert_eq!((p.published_at.as_deref(), p.model_version_id), (Some("2026-11-10T13:37:11.671Z"), Some(3091481)));
         // 題名・説明・投稿先がない投稿

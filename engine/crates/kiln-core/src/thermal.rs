@@ -172,7 +172,7 @@ impl ThermalGuard {
         {
             "GPU の温度を読めないため、決めた間隔で休憩しています"
         } else {
-            "窯が熱くなったため、冷めるのを待っています"
+            "GPU が熱くなったため、冷めるのを待っています"
         }
     }
 
@@ -237,7 +237,7 @@ mod tests {
         let mut r = super::RestSchedule::new(600, 120);
         assert!(!r.observe(0));
         assert!(!r.observe(599));
-        assert!(r.observe(600), "10 分焼いたら休む");
+        assert!(r.observe(600), "10 分生成したら休む");
         assert!(r.observe(719));
         assert!(!r.observe(720), "2 分休んだら再開");
         assert!(!r.observe(1319));

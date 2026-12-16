@@ -263,14 +263,14 @@ pub fn warnings(c: &Compat, checkpoint: Option<&str>, loras: &[String], candidat
         let where_ = if fixed.contains(&l.key) {
             ""
         } else if cand.contains(&l.key) {
-            "夜なべの候補の "
+            "組み合わせ探索の候補の "
         } else {
             continue;
         };
         out.push(Warning {
             level: Level::Warn,
             message: format!(
-                "{where_}LoRA「{}」は棄却されやすいようです（焼いた {} 枚のうち {} 枚＝{} がひび割れ・素焼き。全体は {}）。",
+                "{where_}LoRA「{}」は棄却されやすいようです（生成した {} 枚のうち {} 枚＝{} が除外。全体は {}）。",
                 l.name,
                 l.count,
                 l.rejected,
@@ -287,11 +287,11 @@ pub fn warnings(c: &Compat, checkpoint: Option<&str>, loras: &[String], candidat
                 if model.as_deref() != Some(p.a_key.as_str()) || !has_lora(&p.b_key) {
                     continue;
                 }
-                let note = if cand.contains(&p.b_key) { "夜なべの候補の " } else { "" };
+                let note = if cand.contains(&p.b_key) { "組み合わせ探索の候補の " } else { "" };
                 out.push(Warning {
                     level: Level::Warn,
                     message: format!(
-                        "モデル「{}」と {note}LoRA「{}」は相性が悪いようです（この組み合わせで焼いた {} 枚のうち {} 枚＝{} がひび割れ・素焼き。LoRA をほかのモデルで使ったときは {}、モデルをこの LoRA なしで使ったときは {}）。",
+                        "モデル「{}」と {note}LoRA「{}」は相性が悪いようです（この組み合わせで生成した {} 枚のうち {} 枚＝{} が除外。LoRA をほかのモデルで使ったときは {}、モデルをこの LoRA なしで使ったときは {}）。",
                         p.a,
                         p.b,
                         p.count,
@@ -309,16 +309,16 @@ pub fn warnings(c: &Compat, checkpoint: Option<&str>, loras: &[String], candidat
                 let both_cand = cand.contains(&p.a_key) && cand.contains(&p.b_key);
                 let either_cand = cand.contains(&p.a_key) || cand.contains(&p.b_key);
                 let note = if both_cand {
-                    "夜なべの候補どうしの "
+                    "組み合わせ探索の候補どうしの "
                 } else if either_cand {
-                    "夜なべの候補を含む "
+                    "組み合わせ探索の候補を含む "
                 } else {
                     ""
                 };
                 out.push(Warning {
                     level: Level::Warn,
                     message: format!(
-                        "{note}LoRA「{}」と「{}」は、いっしょに使うと棄却されやすい組み合わせです（いっしょに焼いた {} 枚のうち {} 枚＝{} がひび割れ・素焼き。別々に使ったときは {} / {}）。",
+                        "{note}LoRA「{}」と「{}」は、いっしょに使うと棄却されやすい組み合わせです（いっしょに生成した {} 枚のうち {} 枚＝{} が除外。別々に使ったときは {} / {}）。",
                         p.a,
                         p.b,
                         p.count,
@@ -429,11 +429,11 @@ mod tests {
         // 夜なべ: 候補どうし・棄却されやすい候補
         let w = warnings(&c, ckpt, &[], &["A.safetensors".into(), "B.safetensors".into(), "C.safetensors".into()]);
         assert_eq!(w.len(), 2);
-        assert!(w[0].message.starts_with("夜なべの候補の LoRA「C」"), "{}", w[0].message);
-        assert!(w[1].message.starts_with("夜なべの候補どうしの LoRA「A」と「B」"), "{}", w[1].message);
+        assert!(w[0].message.starts_with("組み合わせ探索の候補の LoRA「C」"), "{}", w[0].message);
+        assert!(w[1].message.starts_with("組み合わせ探索の候補どうしの LoRA「A」と「B」"), "{}", w[1].message);
         // 焼き方の LoRA と候補の組み合わせ
         let w = warnings(&c, ckpt, &["A.safetensors".into()], &["B.safetensors".into()]);
-        assert!(w[0].message.starts_with("夜なべの候補を含む LoRA「A」と「B」"), "{}", w[0].message);
+        assert!(w[0].message.starts_with("組み合わせ探索の候補を含む LoRA「A」と「B」"), "{}", w[0].message);
     }
 
     #[test]
