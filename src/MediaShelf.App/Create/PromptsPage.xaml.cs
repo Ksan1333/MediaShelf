@@ -410,7 +410,7 @@ public partial class PromptsPage : UserControl, ICreatePage
                 Width = 104, Height = 130, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 8, 8), Cursor = System.Windows.Input.Cursors.Hand, ToolTip = "大きく見る",
                 Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill }, Effect = CreatePages.Blur(_shell),
             };
-            tile.MouseLeftButtonUp += (_, _) => _ = _shell.OpenArrivalsAsync(item.Path, [.. items.Select(i => i.Image!.Path)], "生成結果");
+            tile.MouseLeftButtonUp += (_, _) => _ = _shell.OpenArrivalsAsync(item.Path, [.. items.Select(i => i.Image!.Path)], "生成結果", showInfo: true);
             panel.Children.Add(tile);
         }
     }

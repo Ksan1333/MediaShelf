@@ -42,7 +42,25 @@ public sealed partial class ShellViewModel
 
     partial void OnShowWorkInfoChanged(bool value) => RefreshWorkInfo();
 
-    public bool IsWorkInfoVisible => ShowWorkInfo && HasActionWork;
+    /// <remarks>2026-12-16: ライブラリの外のファイル（生成結果など）でも出す。前は、出しても何も見えなかった。</remarks>
+    public bool IsWorkInfoVisible => ShowWorkInfo && ActionWork is not null;
+
+    /// <summary>生成したもの・参考画像の、プロンプトと設定（2026-12-16 ユーザー希望「生成結果ではビュワーを開いたら情報タブをだしたい」。記録がなければ空）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMadeInfo))]
+    public partial IReadOnlyList<InfoRow> MadeInfoRows { get; private set; } = [];
+
+    public bool HasMadeInfo => MadeInfoRows.Count > 0;
+
+    /// <summary>生成結果から開いた（情報の欄を必ず出して始める。しまっても、ほかの作品を開いたときの設定は変えない）。</summary>
+    private bool _openedFromResults;
+
+    [RelayCommand]
+    private void CopyInfo(InfoRow? row)
+    {
+        if (row is not null)
+            StatusText = _clipboard.SetText(row.Value) ? $"{row.Label}をコピーしました" : $"{row.Label}をコピーできませんでした（クリップボードが使用中）";
+    }
 
     /// <summary>作品の情報（ファイル名・場所・種類・容量・日時・作者…）。</summary>
     [ObservableProperty]
@@ -70,7 +88,8 @@ public sealed partial class ShellViewModel
     private void ToggleWorkInfo()
     {
         ShowWorkInfo = !ShowWorkInfo;
-        ShowWorkInfoOnOpen = ShowWorkInfo;
+        if (!_openedFromResults)
+            ShowWorkInfoOnOpen = ShowWorkInfo;
     }
 
     private int _workInfoLoad;
@@ -87,7 +106,7 @@ public sealed partial class ShellViewModel
         if (open && !_workInfoWasOpen)
         {
             _workInfoWasOpen = true;
-            var initial = ShowWorkInfoOnOpen && !_openingFile; // ほかのアプリから開いたときは出さない（v1.14.1）
+            var initial = _openedFromResults || ShowWorkInfoOnOpen && !_openingFile; // ほかのアプリから開いたときは出さない（v1.14.1）
             if (ShowWorkInfo != initial)
             {
                 ShowWorkInfo = initial; // OnShowWorkInfoChanged から作り直す
@@ -95,6 +114,8 @@ public sealed partial class ShellViewModel
             }
         }
         _workInfoWasOpen = open;
+        if (!open && !_openingFile)
+            _openedFromResults = false;
         OnPropertyChanged(nameof(IsWorkInfoVisible));
         RefreshPartInfo();
         var load = ++_workInfoLoad;
@@ -102,9 +123,10 @@ public sealed partial class ShellViewModel
         {
             WorkInfoRows = [];
             WorkInfoTags = [];
+            MadeInfoRows = [];
             return;
         }
-        var fullPath = _library.FullPathOf(row.Work, _roots);
+        var fullPath = FullPathOf(row);
         WorkInfoRows = WorkInfo.Build(row, fullPath, null); // 日時は読めたら足す
         WorkInfoTags = [.. row.Work.Tags.Select(t => new WorkInfoTag(t, null))];
         _workInfoTask = LoadWorkInfoAsync(row, fullPath, load);
@@ -113,15 +135,18 @@ public sealed partial class ShellViewModel
     private async Task LoadWorkInfoAsync(WorkRow row, string? fullPath, int load)
     {
         // 2026-11-22: ライブラリの外のファイルは、AI で読んだ結果（ファイルの場所で残したもの）のタグと信頼率を出す
-        var loose = IsLoose(row.Work) && row.Work.Unit == MediaShelf.Core.Model.WorkUnit.File;
+        var file = row.Work.Unit == MediaShelf.Core.Model.WorkUnit.File;
+        var loose = IsLoose(row.Work) && file;
         // 2026-11-22 ユーザー希望「画像の情報（EXIF：カメラ・撮影日・大きさ）の表示」: 画像のファイルは EXIF も（大きさはページの行に出すので除く）
-        var image = row.Work.Unit == MediaShelf.Core.Model.WorkUnit.File && row.Kind == MediaShelf.Core.Model.MediaKind.Image;
+        var image = file && row.Kind == MediaShelf.Core.Model.MediaKind.Image;
         var exif = image ? await Task.Run(() => ImageDetails.Read(fullPath).Where(r => r.Label != "画像の大きさ").ToList()) : [];
-        var (stamp, scores, fileAi) = await Task.Run(() => (WorkInfo.ReadStamp(fullPath),
+        var hub = Create;
+        var (made, stamp, scores, fileAi) = await Task.Run(() => (file ? MediaShelf.App.Create.ResultFacts.Of(hub, fullPath) : [], WorkInfo.ReadStamp(fullPath),
             loose ? null : _library.GetAiTagScores(row.Work.Id),
             loose ? _library.GetFileAiResults([row.Work.SourcePath]).GetValueOrDefault(row.Work.SourcePath) : null));
         if (load != _workInfoLoad)
             return;
+        MadeInfoRows = made;
         WorkInfoRows = [.. WorkInfo.Build(row, fullPath, stamp), .. exif];
         if (fileAi is not null && fileAi.Matches(row.Work.SizeBytes, row.Work.UpdatedAt))
         {

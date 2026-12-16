@@ -91,10 +91,8 @@ public partial class ResultDetail : UserControl
     {
         Table.Children.Clear();
         Table.RowDefinitions.Clear();
-        void Row(string label, string? value, bool copy = false)
+        void Row(string label, string value, bool copy)
         {
-            if (string.IsNullOrWhiteSpace(value))
-                return;
             var row = Table.RowDefinitions.Count;
             Table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             var head = new TextBlock { Text = label, FontSize = 13, Margin = new Thickness(0, 0, 8, 6), Foreground = (Brush)FindResource("SubtleTextBrush") };
@@ -112,38 +110,12 @@ public partial class ResultDetail : UserControl
             Table.Children.Add(body);
         }
 
-        static string? Number(double? n) => n?.ToString("0.##", CultureInfo.InvariantCulture);
-        if (item.Image is { } i)
-        {
-            Row("モデル", CreatePages.Short(i.Checkpoint));
-            Row("LoRA", string.Join("\n", i.Loras.Select(CreatePages.Short)));
-            Row("シード", i.Seed?.ToString(CultureInfo.InvariantCulture), copy: true);
-            Row("ステップ", i.Steps?.ToString(CultureInfo.InvariantCulture));
-            Row("CFG", Number(i.Cfg));
-            Row("サンプラー", i.Sampler is null ? null : $"{i.Sampler} / {i.Scheduler}");
-            Row("img2img", i.InitImage is null ? null : $"{Path.GetFileName(i.InitImage)}（強さ {Number(i.InitDenoise)}）");
-        }
-        else if (item.Ref is { } r)
-        {
-            Row("投稿者", r.Author);
-            Row("モデル", string.Join("\n", (r.Gen?.Resources ?? []).Where(x => x.Kind is "Checkpoint" or "checkpoint" or "model").Select(x => x.Name)) is { Length: > 0 } m ? m : r.BaseModel);
-            Row("LoRA", string.Join("\n", (r.Gen?.Resources ?? []).Where(x => x.Kind.Equals("lora", StringComparison.OrdinalIgnoreCase)).Select(x => $"{x.Name}（{Number(x.Weight)}）")));
-            Row("シード", r.Gen?.Seed?.ToString(CultureInfo.InvariantCulture), copy: true);
-            Row("ステップ", r.Gen?.Steps?.ToString(CultureInfo.InvariantCulture));
-            Row("CFG", Number(r.Gen?.Cfg));
-            Row("サンプラー", r.Gen?.SamplerRaw ?? r.Gen?.Sampler);
-        }
-        else if (item.Clip is { } c)
-        {
-            Row("モデル", CreatePages.Short(c.Model));
-            Row("長さ", $"{c.Frames} コマ・{c.Fps} fps");
-            Row("シード", c.Seed?.ToString(CultureInfo.InvariantCulture), copy: true);
-            Row("かかった時間", c.ElapsedMs is { } ms ? TimeSpan.FromMilliseconds(ms).ToString(@"m\分s\秒", CultureInfo.InvariantCulture) : null);
-        }
-        PromptLabel.Text = item.Clip is null ? "プロンプト" : "動き";
+        foreach (var (label, value, copy) in ResultFacts.Settings(item))
+            Row(label, value, copy);
+        PromptLabel.Text = ResultFacts.PromptLabel(item);
         Prompt.Text = item.Prompt.Length > 0 ? item.Prompt : "（書かれていません）";
         CopyPrompt.IsEnabled = item.Prompt.Length > 0;
-        Negative.Text = item.Image?.Negative ?? item.Ref?.Negative ?? "";
+        Negative.Text = ResultFacts.Negative(item);
         NegativeFold.Visibility = Shown(Negative.Text.Length > 0);
         ReviewText.Text = ReviewOf(item.Image?.Review);
         ReviewBox.Visibility = Shown(ReviewText.Text.Length > 0);

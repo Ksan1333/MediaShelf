@@ -357,6 +357,17 @@ public sealed class KilnStore
             r => ReadRef(r, dir), ids is null ? null : Ids(ids));
     }
 
+    /// <summary>ファイルの記録（画像は拡大後も。参考画像の場所は、画像のフォルダーからの相対でも残っている）。なければどれも null。</summary>
+    public (KilnImage? Image, KilnRef? Ref, KilnClip? Clip) Find(string path)
+    {
+        if (Many($"SELECT {ImageColumns} FROM images WHERE path=@1 COLLATE NOCASE OR upscaled=@1 COLLATE NOCASE LIMIT 1", ReadImage, path) is [var image])
+            return (image, null, null);
+        if (Many($"SELECT {ClipColumns} FROM clips WHERE path=@1 COLLATE NOCASE LIMIT 1", ReadClip, path) is [var clip])
+            return (null, null, clip);
+        var dir = ImagesDir;
+        return (null, Many($"SELECT {RefColumns} FROM refs WHERE replace(file,'/','\\') COLLATE NOCASE IN (@1,@2) LIMIT 1", r => ReadRef(r, dir), path, Path.GetRelativePath(dir, path)).FirstOrDefault(), null);
+    }
+
     public int SetRefFavorite(IEnumerable<long> ids, bool on) => on
         ? Exec("UPDATE refs SET favorite_at=@2 WHERE favorite_at IS NULL AND id IN (SELECT value FROM json_each(@1))", Ids(ids), Now)
         : Exec("UPDATE refs SET favorite_at=NULL WHERE id IN (SELECT value FROM json_each(@1))", Ids(ids));

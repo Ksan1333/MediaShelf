@@ -29,7 +29,8 @@ public sealed class CreateSitesTests
     public void Of_FindsTheSite()
     {
         Assert.Equal("civitai", CreateSites.Of("https://civitai.com/")?.Id);
-        Assert.Equal("aipictors", CreateSites.Of("https://www.aipictors.com/works/1")?.Id);
+        Assert.Equal("hf", CreateSites.Of("https://huggingface.co/owner/name")?.Id);
+        Assert.Equal(["civitai", "hf"], CreateSites.All.Select(s => s.Id));
         Assert.Null(CreateSites.Of("https://notcivitai.com/"));
         Assert.Null(CreateSites.Of("file:///C:/civitai.com"));
     }

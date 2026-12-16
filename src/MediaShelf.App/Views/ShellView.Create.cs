@@ -48,7 +48,6 @@ public partial class ShellView
         CreateToolsHost.Content = page.Tools;
         shell.CreateCountText = "";
         CreateHost.Content = page;
-        HeatCardHost.Content ??= new HeatCard(shell, hub);
         page.OnShown();
     }
 
@@ -91,7 +90,5 @@ public partial class ShellView
         foreach (var page in _createPages.Values)
             page.Close();
         _createPages.Clear();
-        (HeatCardHost.Content as HeatCard)?.Close();
-        HeatCardHost.Content = null;
     }
 }

@@ -98,7 +98,7 @@ public partial class RunPanel : UserControl
         {
             var tile = new Button { Style = (Style)FindResource("Tile"), Width = 84, Height = 104, Margin = new Thickness(0, 0, 8, 4), ToolTip = "大きく見る" };
             AutomationProperties.SetName(tile, "採用した画像を大きく見る");
-            tile.Click += (_, _) => _ = _shell.OpenArrivalsAsync(shot.Path, [.. shots.Select(s => s.Path)], "生成結果");
+            tile.Click += (_, _) => _ = _shell.OpenArrivalsAsync(shot.Path, [.. shots.Select(s => s.Path)], "生成結果", showInfo: true);
             Shots.Children.Add(tile);
             var picture = await Task.Run(() => CreatePages.Picture(_shell, shot.Path));
             if (turn != _turn)

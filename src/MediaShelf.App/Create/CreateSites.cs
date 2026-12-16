@@ -33,7 +33,7 @@ internal sealed record SiteButton(string S, [property: JsonIgnore(Condition = Js
 
 /// <summary>
 /// Kiln から移したサイト（2026-12-16。Kiln の統合の段階 4）。一覧・URL の読み取り・重ねるボタンの状態。
-/// pixiv は、集めるのサイトの pixiv 1 つにまとめた。
+/// pixiv は、集めるのサイトの pixiv 1 つにまとめた。ほかの投稿サイトは並べない（2026-12-16 ユーザー「サイトはCivitai, HuggingFaceのみでいいです」）。
 /// </summary>
 internal static partial class CreateSites
 {
@@ -43,11 +43,6 @@ internal static partial class CreateSites
             "モデル・LoRA の配布サイト。絵の右上の「DL」で ComfyUI に置き、「保存」で参考画像に保存します。", q => "https://civitai.red/search/models?query=" + Uri.EscapeDataString(q)),
         new("hf", "Hugging Face", "https://huggingface.co/models?pipeline_tag=text-to-image&sort=trending", ["huggingface.co"],
             "モデルの配布サイト。「Files」のモデルのファイルの横の「ComfyUIに置く」を押すと、右の欄で種類を選んで置けます。", q => "https://huggingface.co/models?search=" + Uri.EscapeDataString(q)),
-        new("aipictors", "AIピクターズ", "https://www.aipictors.com/", ["aipictors.com"], "日本の AI イラストの投稿サイト。作品のページに生成の情報が載っていることがあります。"),
-        new("chichipui", "ちちぷい", "https://www.chichi-pui.com/", ["chichi-pui.com"], "日本の AI イラストの投稿サイト。作品のページにプロンプトが載っていることがあります。"),
-        new("pixai", "PixAI", "https://pixai.art/", ["pixai.art"], "アニメ系の AI イラストの投稿・生成サイト。"),
-        new("tensorart", "Tensor.Art", "https://tensor.art/", ["tensor.art"], "モデルの配布と AI イラストの投稿サイト。"),
-        new("moescape", "Moescape", "https://moescape.ai/", ["moescape.ai"], "アニメ系の AI イラストの投稿サイト。"),
     ];
 
     /// <summary>探し方のおすすめ（押すとその条件の一覧を開く）。</summary>

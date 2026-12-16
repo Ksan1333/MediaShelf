@@ -57,6 +57,8 @@ public static class DemoKiln
     /// <summary>画面の名前（--settings-tab）の状態にする。</summary>
     internal static async Task PoseAsync(ICreatePage? page, CreateHub hub, string? tab)
     {
+        if (tab == "生成中")
+            PoseRun(hub);
         switch (page)
         {
             case GeneratePage p:
@@ -65,19 +67,6 @@ public static class DemoKiln
                     p.Mode = tab;
                 if (tab == "探索")
                     p.ShowExplore();
-                if (tab == "生成中")
-                {
-                    hub.Run.Reset(4, 20, clip: false, explore: false);
-                    hub.Run.Phase = RunPhase.Running;
-                    var images = hub.Store.Out(new OutFilter(OutTab.Adopted), 3);
-                    for (var i = 0; i < images.Count; i++)
-                        hub.OnEngineEvent("run-update", JsonSerializer.SerializeToElement(new
-                        {
-                            runId = 1, phase = "firing", target = 4, fired = i + 1, cracked = i / 2, bisque = 0, attempt = i + 2, maxAttempts = 20,
-                            last = new { id = images[i].Image!.Id, path = images[i].Image!.Path, verdict = "fired", reasons = Array.Empty<string>() },
-                        }, EngineProtocol.Json));
-                    hub.RefreshQueue();
-                }
                 break;
             case ResultsPage p:
                 await p.Loading;
@@ -89,6 +78,8 @@ public static class DemoKiln
                 await Task.WhenAll(p.Items.Select(p.LoadPictureAsync)); // 窓がないと、タイルが「出た」ことにならない
                 if (tab == "選んだ")
                     p.Select(p.Items[1]);
+                if (tab == "開いた")
+                    await p.OpenAsync(p.Items[1]); // ビューア（情報の欄つき）
                 break;
             case ModelsPage p:
                 await p.Loading;
@@ -99,6 +90,21 @@ public static class DemoKiln
                 await p.Loading;
                 break;
         }
+    }
+
+    /// <summary>4 枚のうち 3 枚までできたところ（ほかの画面では、右下の進み具合のバーになる）。</summary>
+    internal static void PoseRun(CreateHub hub)
+    {
+        hub.Run.Reset(4, 20, clip: false, explore: false);
+        hub.Run.Phase = RunPhase.Running;
+        var images = hub.Store.Out(new OutFilter(OutTab.Adopted), 3);
+        for (var i = 0; i < images.Count; i++)
+            hub.OnEngineEvent("run-update", JsonSerializer.SerializeToElement(new
+            {
+                runId = 1, phase = "firing", target = 4, fired = i + 1, cracked = i / 2, bisque = 0, attempt = i + 2, maxAttempts = 20,
+                last = new { id = images[i].Image!.Id, path = images[i].Image!.Path, verdict = "fired", reasons = Array.Empty<string>() },
+            }, EngineProtocol.Json));
+        hub.RefreshQueue();
     }
 
     /// <summary>モデルのダウンロードと参考画像の保存が進んでいるところ。</summary>

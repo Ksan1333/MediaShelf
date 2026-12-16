@@ -4,8 +4,8 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
-/// <summary>情報の欄の 1 行（見出しと値）。</summary>
-public sealed record InfoRow(string Label, string Value);
+/// <summary>情報の欄の 1 行（見出しと値）。CanCopy はコピーのボタンを付ける（プロンプト・シード）。</summary>
+public sealed record InfoRow(string Label, string Value, bool CanCopy = false);
 
 /// <summary>ファイル（フォルダー）の日時。読めなかったときは null（オフラインのドライブなど）。</summary>
 public sealed record FileStamp(DateTime Created, DateTime Modified);
@@ -61,7 +61,7 @@ public static class WorkInfo
         Add(rows, "日付", row.DateText);
         Add(rows, "版", row.EditionText);
         Add(rows, "遊んだ時間", row.PlayTimeText.Replace("遊んだ時間 ", ""));
-        rows.Add(new("年齢区分", row.AgeLabel));
+        Add(rows, "年齢区分", row.AgeLabel); // ライブラリの外のファイルは空
         if (work.IsFavorite)
             rows.Add(new("お気に入り", "★"));
         Add(rows, "判定", row.Reason);

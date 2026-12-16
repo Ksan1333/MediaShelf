@@ -51,9 +51,6 @@ public sealed partial class ShellViewModel
 
     public bool IsCreatePage => SelectedNav?.IsCreate == true;
 
-    /// <summary>サイドバーの下の段に、GPU の温度のカードを出す。</summary>
-    public bool SidebarShowsHeatCard => IsCreatePage;
-
     /// <summary>左下に出す数（生成結果の枚数など。画面が入れる）。</summary>
     [ObservableProperty]
     public partial string CreateCountText { get; set; } = "";
@@ -134,7 +131,7 @@ public sealed partial class ShellViewModel
             _runActivity = null;
             return;
         }
-        _runActivity ??= BeginActivity(run.Title, new RelayCommand(() => _ = hub.CancelRunAsync()));
+        _runActivity ??= BeginActivity(run.Title, new RelayCommand(() => _ = hub.CancelRunAsync()), new RelayCommand(() => OpenCreatePage(GenerateLabel)), "「生成」の画面を開く");
         _runActivity.Text = run.Title;
         _runActivity.Percent = run.Phase == RunPhase.Preparing ? null : run.Fraction;
         _runActivity.Detail = run.Message.Length > 0 ? run.Message : run.StepText;
@@ -184,7 +181,6 @@ public sealed partial class ShellViewModel
     {
         OnPropertyChanged(nameof(IsCreatePage));
         OnPropertyChanged(nameof(CreatePageName));
-        OnPropertyChanged(nameof(SidebarShowsHeatCard));
         OnPropertyChanged(nameof(HasCreateSearch));
         ShowRunActivity();
         ShowDownloads();

@@ -236,6 +236,62 @@ public sealed class CreatePageTests : IDisposable
         Assert.Empty(hub.Downloads);
     });
 
+    /// <summary>生成結果から開くと「情報」の欄が出て、プロンプトと設定が並ぶ。しまっても、ほかの作品を開いたときの設定は変えない。届いたもの（ダウンロード）からは出さない。</summary>
+    [Fact]
+    public void Results_OpenWithTheInfoPanel() => Run((shell, hub) =>
+    {
+        var page = new ResultsPage(shell, hub);
+        Wait(page.LoadAsync());
+        Assert.False(shell.ShowWorkInfoOnOpen);
+        var item = page.Items.First(i => i.Image is not null);
+        Wait(page.OpenAsync(item));
+        Wait(shell.WhenWorkInfoLoaded());
+        Assert.True(shell.IsWorkInfoVisible);
+        Assert.Equal(item.Image!.Positive, shell.MadeInfoRows.Single(r => r.Label == "プロンプト").Value);
+        Assert.True(shell.MadeInfoRows.Single(r => r.Label == "シード").CanCopy);
+        Assert.Contains(shell.WorkInfoRows, r => r.Label == "作成日時");
+        Assert.DoesNotContain(shell.WorkInfoRows, r => r.Value.Length == 0);
+        shell.ToggleWorkInfoCommand.Execute(null);
+        Assert.False(shell.IsWorkInfoVisible);
+        Assert.Empty(shell.MadeInfoRows);
+        shell.ToggleWorkInfoCommand.Execute(null);
+        Assert.False(shell.ShowWorkInfoOnOpen);
+        shell.CloseViewerCommand.Execute(null);
+
+        var reference = page.Items.First(i => i.Ref is not null);
+        Wait(page.OpenAsync(reference));
+        Wait(shell.WhenWorkInfoLoaded());
+        Assert.Contains(shell.MadeInfoRows, r => r.Label == "プロンプト" && r.Value == reference.Prompt);
+        shell.CloseViewerCommand.Execute(null);
+
+        Wait(shell.OpenArrivalsAsync(item.Shown, [item.Shown], "届いたもの"));
+        Assert.False(shell.IsWorkInfoVisible);
+        shell.CloseViewerCommand.Execute(null);
+        page.Close();
+    });
+
+    /// <summary>生成中は、ほかの画面の右下に進み具合のバーを出す。「開く」で生成の画面へ移ると消える。温度とエンジンの欄は生成の画面にあり、サイドバーはふつうのツリー。</summary>
+    [Fact]
+    public void Run_ShowsABarOnOtherPages() => Run((shell, hub) =>
+    {
+        shell.OpenCreatePage(ShellViewModel.ResultsLabel);
+        Assert.True(shell.SidebarShowsDiskTree);
+        DemoKiln.PoseRun(hub);
+        var bar = Assert.Single(shell.Activities);
+        Assert.Equal(75, bar.Percent);
+        Assert.True(bar.CanCancel);
+        bar.Open!.Execute(null);
+        Assert.Equal(ShellViewModel.GenerateLabel, shell.CreatePageName);
+        Assert.Empty(shell.Activities);
+        shell.OpenCreatePage(ShellViewModel.ModelsLabel);
+        Assert.Single(shell.Activities);
+        hub.Run.Phase = RunPhase.Done;
+        Assert.Empty(shell.Activities);
+        var page = new GeneratePage(shell, hub);
+        Assert.IsType<HeatCard>(((System.Windows.Controls.ContentControl)page.FindName("HeatHost")).Content);
+        page.Close();
+    });
+
     /// <summary>★を付けると記録に書かれ、除外にすると「すべて」から消える。</summary>
     [Fact]
     public void Results_StarsAndRejectingAreSaved() => Run((shell, hub) =>

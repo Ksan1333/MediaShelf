@@ -331,6 +331,7 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="情報" InputGestureText="I" IsChecked="{Binding ShowWorkInfo, Mode=OneWay}" Command="{Binding ToggleWorkInfoCommand}" />
                 <MenuItem Header="ファイルの場所を開く" Command="{Binding WorkActionCommand}" CommandParameter="reveal"
                           Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
@@ -2098,8 +2099,6 @@
                     <ContentControl x:Name="ArtistsSideHost" Focusable="False" Visibility="{Binding SidebarShowsArtistList, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 2026-12-15: コミケモードのサークルの一覧（作者別と同じ置き方。ComikePage.PlaceParts） -->
                     <ContentControl x:Name="ComikeSideHost" Focusable="False" Visibility="{Binding SidebarShowsComikeList, Converter={StaticResource BoolToVisibility}}" />
-                    <!-- 作るの画面: GPU の温度と生成エンジンのカード（2026-12-16。Create/HeatCard） -->
-                    <ContentControl x:Name="HeatCardHost" Margin="0,0,8,0" VerticalAlignment="Top" Focusable="False" Visibility="{Binding SidebarShowsHeatCard, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView Style="{StaticResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり"
                               Visibility="{Binding SidebarShowsAuthorTree, Converter={StaticResource BoolToVisibility}}" />
                     <TreeView x:Name="TagTreeView" Style="{StaticResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり"
@@ -2432,6 +2431,9 @@
                                 <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="中止"
                                         Command="{Binding Cancel}" ToolTip="この作業を止める"
                                         Visibility="{Binding CanCancel, Converter={StaticResource BoolToVisibility}}" />
+                                <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="開く"
+                                        Command="{Binding Open}" ToolTip="{Binding OpenTip}"
+                                        Visibility="{Binding CanOpen, Converter={StaticResource BoolToVisibility}}" />
                                 <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding PercentText}" />
                                 <TextBlock FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Text}" TextWrapping="Wrap" />
                             </DockPanel>

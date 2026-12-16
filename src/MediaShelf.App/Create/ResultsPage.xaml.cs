@@ -410,14 +410,16 @@ public partial class ResultsPage : UserControl, ICreatePage
 
     // ---- すること（右の欄・右クリック・キーから） ----
 
-    internal void Open(ResultItem item)
+    internal void Open(ResultItem item) => _ = OpenAsync(item);
+
+    internal async Task OpenAsync(ResultItem item)
     {
         if (!File.Exists(item.Shown))
         {
             _shell.StatusText = "ファイルがありません（移したか、消したもの）";
             return;
         }
-        _ = _shell.OpenArrivalsAsync(item.Shown, [.. _items.Select(i => i.Shown)], "生成結果");
+        await _shell.OpenArrivalsAsync(item.Shown, [.. _items.Select(i => i.Shown)], "生成結果", showInfo: true);
     }
 
     internal void SetRating(IReadOnlyList<ResultItem> items, int rating) => Do(() =>

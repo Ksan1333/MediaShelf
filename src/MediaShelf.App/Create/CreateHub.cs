@@ -126,7 +126,7 @@ public sealed partial class CreateHub : ObservableObject
 
     public bool HasEngine => EngineState is not EngineState.Missing;
 
-    /// <summary>サイドバーの下のカードの 1 行目。</summary>
+    /// <summary>「生成」の画面の欄（HeatCard）の 1 行目。</summary>
     public string EngineText => EngineState switch
     {
         EngineState.Missing => "生成エンジン まだありません",
@@ -564,7 +564,7 @@ public sealed partial class CreateHub : ObservableObject
     /// <summary>平常・注意・一時停止・緊急停止（読めなければ空）。</summary>
     public string HeatLevel => Reading is not { } r ? "" : Limits is var l && r.TempC >= l.Emergency ? "緊急停止" : r.TempC >= l.Pause ? "一時停止" : r.TempC >= l.Warn ? "注意" : "平常";
 
-    /// <summary>サイドバーのカードの目盛り（10 個のうち、光らせる数）。30°C から緊急停止の温度までを 10 等分する。</summary>
+    /// <summary>「生成」の画面の欄の目盛り（10 個のうち、光らせる数）。30°C から緊急停止の温度までを 10 等分する。</summary>
     public int HeatSteps => Reading is { } r ? Math.Clamp((int)Math.Round((r.TempC - 30) * 10.0 / Math.Max(1, Limits.Emergency - 30)), 1, 10) : 0;
 
     /// <summary>温度を見ている画面が増えた・減った（見ていない間は読まない）。</summary>

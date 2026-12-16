@@ -15,7 +15,8 @@ public sealed partial class ShellViewModel
     /// まだ入っていないもの・ライブラリの外のものはファイルのまま開く。画像が何枚かある投稿は、同じ投稿の画像を続けて並べる。
     /// 保存した場所にもうなければ（入れる先へ移したなど）、同じ名前の作品がライブラリに 1 つだけあれば、それを開く。
     /// </summary>
-    public async Task OpenArrivalsAsync(string path, IReadOnlyList<string> paths, string label)
+    /// <param name="showInfo">「情報」の欄を出して開く（生成結果）。</param>
+    public async Task OpenArrivalsAsync(string path, IReadOnlyList<string> paths, string label, bool showInfo = false)
     {
         var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         using var loading = BeginLoading($"「{name}」を開いています…");
@@ -37,7 +38,8 @@ public sealed partial class ShellViewModel
             if (file.Path == opened)
                 target ??= rows.Find(r => r.Work.Id == row.Work.Id);
         }
-        _openingFile = true; // 情報の欄は出さない（エクスプローラーから開いたときと同じ）
+        _openingFile = true; // 情報の欄は、ふだんは出さない（エクスプローラーから開いたときと同じ）
+        _openedFromResults = showInfo;
         try
         {
             await OpenWithListAsync(target!, rows, label);
@@ -46,7 +48,8 @@ public sealed partial class ShellViewModel
         {
             _openingFile = false;
         }
-        ShowWorkInfo = false;
+        _openedFromResults = showInfo && ActionWork is not null;
+        ShowWorkInfo = _openedFromResults;
     }
 
     private sealed record ArrivalFile(string Path, WorkSummary? Work, WorkRow? Loose);

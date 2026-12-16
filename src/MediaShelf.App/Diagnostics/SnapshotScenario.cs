@@ -852,6 +852,7 @@ public static class SnapshotScenario
             {
                 // 2026-12-16: 作る。絵は、並べたあとに裏で読む
                 Wait(DemoKiln.PoseAsync(createPage, create, options.SettingsTab));
+                Wait(shell.WhenWorkInfoLoaded());
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 Wait(Task.Delay(1200));
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);

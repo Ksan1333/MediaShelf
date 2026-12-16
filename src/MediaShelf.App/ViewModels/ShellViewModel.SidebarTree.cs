@@ -28,7 +28,7 @@ public sealed partial class ShellViewModel
     /// </summary>
     public bool SidebarShowsArtistList => ShowAuthorParts;
 
-    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree && !SidebarShowsBackupTree && !SidebarShowsSettingsTree && !SidebarShowsArtistList && !SidebarShowsComikeList && !SidebarShowsHeatCard;
+    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree && !SidebarShowsBackupTree && !SidebarShowsSettingsTree && !SidebarShowsArtistList && !SidebarShowsComikeList;
 
     /// <summary>
     /// サイドバーを閉じている間、下の段のツリーを画面の左に出すか（2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」）。

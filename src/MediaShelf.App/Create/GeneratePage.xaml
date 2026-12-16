@@ -26,7 +26,10 @@
                         </StackPanel>
                         <WrapPanel x:Name="Options" VerticalAlignment="Center" />
                     </DockPanel>
-                    <TextBlock x:Name="Note" Style="{StaticResource Sub}" Margin="0,8,0,0" />
+                    <DockPanel Margin="0,8,0,0">
+                        <ContentControl x:Name="HeatHost" DockPanel.Dock="Right" Margin="16,0,0,0" VerticalAlignment="Center" Focusable="False" />
+                        <TextBlock x:Name="Note" Style="{StaticResource Sub}" VerticalAlignment="Center" />
+                    </DockPanel>
                 </StackPanel>
             </Border>
             <Grid Margin="18,0,18,0">

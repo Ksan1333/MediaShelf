@@ -28,7 +28,7 @@ public partial class ShellViewModel
     public async Task OpenFileAsync(string path, Task? libraryLoading = null)
     {
         // ほかのアプリ・エクスプローラーから開いたときは情報の欄を出さない（v1.14.1。2026-11-11 ユーザー希望「動画を開くと情報が出てくるけど出ないでほしい」）
-        _openingFile = true;
+        (_openingFile, _openedFromResults) = (true, false);
         try
         {
             await OpenFileCoreAsync(path, libraryLoading);

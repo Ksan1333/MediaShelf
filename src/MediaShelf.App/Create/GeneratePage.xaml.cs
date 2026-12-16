@@ -22,6 +22,7 @@ public partial class GeneratePage : UserControl, ICreatePage
     private readonly ClipForm _clip;
     private readonly RunPanel _run;
     private readonly QueuePanel _queue;
+    private readonly HeatCard _heat;
     private SetupPanel? _setup;
     private string _mode;
     private string _way = "normal";
@@ -42,7 +43,8 @@ public partial class GeneratePage : UserControl, ICreatePage
         _clip = new ClipForm(this, shell, hub);
         _run = new RunPanel(shell, hub, FixAsync);
         _queue = new QueuePanel(this, shell, hub);
-        (RunHost.Content, QueueHost.Content) = (_run, _queue);
+        _heat = new HeatCard(shell, hub);
+        (RunHost.Content, QueueHost.Content, HeatHost.Content) = (_run, _queue, _heat);
         foreach (var (id, label) in ModeList)
         {
             var tab = new RadioButton { Style = (Style)FindResource("PageTab"), GroupName = "GenerateModes", Content = label, Tag = null, Name = id };
@@ -140,6 +142,7 @@ public partial class GeneratePage : UserControl, ICreatePage
         _shell.PresetArrived -= TakePreset;
         _run.Close();
         _queue.Close();
+        _heat.Close();
         _setup?.Close();
     }
 
@@ -270,7 +273,11 @@ public partial class GeneratePage : UserControl, ICreatePage
             : $"採用が{_count}枚そろうまで生成します（試すのは{MaxAttempts}回まで）。");
     }
 
-    private void OnSize(object sender, SizeChangedEventArgs e) => GuideButton.Content = e.NewSize.Width < 820 ? "？" : "生成のコツ"; // 狭い窓では、タブに場所をゆずる
+    private void OnSize(object sender, SizeChangedEventArgs e)
+    {
+        GuideButton.Content = e.NewSize.Width < 820 ? "？" : "生成のコツ"; // 狭い窓では、タブに場所をゆずる
+        _heat.IsCompact = e.NewSize.Width < 900;
+    }
 
     private void OnFold(object sender, RoutedEventArgs e)
     {

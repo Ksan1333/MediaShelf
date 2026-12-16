@@ -20,10 +20,10 @@ public partial class ShellViewModel
     /// <summary>右下のパネルを出すか（作業が 1 つ以上）。</summary>
     public bool HasActivities => Activities.Count > 0;
 
-    /// <summary>進んでいる作業の欄を出す。終わったら EndActivity で消す。cancel は「中止」のボタン（止められない作業は null）。</summary>
-    public StatusActivity BeginActivity(string text, ICommand? cancel = null)
+    /// <summary>進んでいる作業の欄を出す。終わったら EndActivity で消す。cancel は「中止」のボタン（止められない作業は null）、open は「開く」のボタン（その作業の画面へ移る。なければ null）。</summary>
+    public StatusActivity BeginActivity(string text, ICommand? cancel = null, ICommand? open = null, string? openTip = null)
     {
-        var activity = new StatusActivity(text) { Cancel = cancel };
+        var activity = new StatusActivity(text) { Cancel = cancel, Open = open, OpenTip = openTip };
         Activities.Add(activity);
         OnPropertyChanged(nameof(HasActivities));
         return activity;
@@ -99,4 +99,11 @@ public sealed partial class StatusActivity(string text) : ObservableObject
     public ICommand? Cancel { get; init; }
 
     public bool CanCancel => Cancel is not null;
+
+    /// <summary>「開く」のボタン（その作業の画面へ移る。なければ null）。</summary>
+    public ICommand? Open { get; init; }
+
+    public string? OpenTip { get; init; }
+
+    public bool CanOpen => Open is not null;
 }

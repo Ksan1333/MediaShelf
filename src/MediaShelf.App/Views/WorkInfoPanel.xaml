@@ -13,7 +13,13 @@
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <DataTemplate x:Key="InfoRowTemplate" DataType="{x:Type vm:InfoRow}">
                 <StackPanel Margin="0,0,0,10">
-                    <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{StaticResource MutedBrush}" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="6,2" Margin="8,0,0,0" FontSize="14" Focusable="False"
+                                FontFamily="{StaticResource IconFont}" Content="&#xE8C8;" ToolTip="コピー" AutomationProperties.Name="{Binding Label, StringFormat={}{0}をコピー}"
+                                Command="{Binding DataContext.CopyInfoCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
+                                Visibility="{Binding CanCopy, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                    </DockPanel>
                     <TextBlock Margin="0,2,0,0" Text="{Binding Value}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
                 </StackPanel>
             </DataTemplate>
@@ -29,6 +35,11 @@
             <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Padding="16,4,16,16">
                 <StackPanel>
                     <TextBlock Text="{Binding ActionWork.DisplayName}" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,12" />
+                    <!-- 2026-12-16: 生成したもの・参考画像は、プロンプトと設定を先に -->
+                    <StackPanel Visibility="{Binding HasMadeInfo, Converter={StaticResource BoolToVisibility}}">
+                        <ItemsControl x:Name="MadeList" ItemsSource="{Binding MadeInfoRows}" ItemTemplate="{StaticResource InfoRowTemplate}" Focusable="False" />
+                        <Border Height="1" Margin="0,4,0,12" Background="{StaticResource BorderBrush}" />
+                    </StackPanel>
                     <ItemsControl ItemsSource="{Binding WorkInfoRows}" ItemTemplate="{StaticResource InfoRowTemplate}" Focusable="False" />
                     <StackPanel Visibility="{Binding HasWorkInfoTags, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock Text="タグ（押すと、そのタグの作品を一覧に出す）" FontSize="13" Foreground="{StaticResource MutedBrush}" />
