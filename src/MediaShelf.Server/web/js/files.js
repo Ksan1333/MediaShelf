@@ -11,6 +11,7 @@ import { findWorks } from './desk.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, esc, goBack, h, replaceHash, setScreen, workPlace } from './main.js';
 import { saved, savedFiles, savedUrl } from './offline.js';
 import { keepOffline, offlineAction, thumbOf } from './saved.js';
+import { pushOver } from './trail.js';
 
 const S = {
   roots: null,           // 公開フォルダー（PC で公開したもの）
@@ -132,6 +133,9 @@ const byName = (a, b) => a.name.localeCompare(b.name, 'ja', { numeric: true, sen
 const isMedia = (e) => e.kind === 'image' || e.kind === 'video';
 const pathOf = (e) => e.path ?? relJoin(e.dir ?? S.loc.path, e.name);
 const rootOf = (e) => e.root ?? S.loc.root;   // 整理から開いたものは、作品ごとに番号が違う
+
+/** 公開フォルダーが 1 つだけなら、その番号 */
+export const soleRoot = () => (S.roots?.length === 1 ? S.roots[0].id : 0);
 
 export async function showFiles() {
   closeFileViewer();
@@ -660,7 +664,7 @@ function openFileViewer(files, i) {
   };
   document.addEventListener('keydown', viewer.onKey);
   document.body.append(el);
-  history.pushState({ viewer: true }, '');
+  pushOver({ viewer: true });
   const first = files[i];
   if (first.open === 'audio') { openAudio(); return; }
   if (first.open === 'text') { openText(); return; }

@@ -104,6 +104,33 @@ try {
   await js(`document.querySelector('.dwork').click()`); await until(`document.querySelector('[data-title]')`); await until(`document.querySelector('.dwork[data-id]')`);
   await check('作者の作品', (await text('h1')) === '灯台工房' && (await js(`document.querySelector('.nav [data-tab="gallery"]').getAttribute('aria-current')`)) === 'page');
 
+  // ---------- 親の画面へ戻る（履歴はいつも親子の並び。js/trail.js） ----------
+  const trail = () => js(`(history.state?.trail ?? []).join(' > ')`);
+  const at = (hash) => until(`location.hash === ${JSON.stringify(hash)} && (history.state?.trail ?? []).at(-1) === ${JSON.stringify(hash)}`);
+  await swipe('.screen', 60, 300); await js(`document.body.click()`);
+  await check('下の画面では、右へ払うと親へ戻る', await at('#/authors') && await js(`!document.querySelector('.drawer.on')`));
+  await js(`document.querySelector('.nav [data-tab="saved"]').click()`); await at('#/saved');
+  await js(`document.querySelector('.nav [data-tab="create"]').click()`); await at('#/create');
+  await check('いちばん上の画面どうしは、履歴に積まない', (await trail()) === '#/create' && (await js(`history.state.n`)) === 1);
+  await go('#/authors'); await until(`document.querySelector('.dwork')`); await js(`document.querySelector('.dwork').click()`); await until(`document.querySelector('.top .back')`);
+  await go('#/desk/site?s=x'); await at('#/desk/site?s=x');
+  await check('離れた画面へ移っても、戻る先はその画面の親', (await trail()) === '#/desk/collect > #/desk/site?s=x');
+  await js(`history.back()`);
+  await check('ブラウザーの戻るも親へ', await at('#/desk/collect') && (await js(`history.state.n`)) === 1);
+  await go('#/files'); await until(`document.querySelector('.list.files .item')`);
+  await js(`document.querySelector('.list.files .item').click()`); await until(`document.querySelector('.crumbs')`);
+  const top = await js(`location.hash`);
+  await go(`${top}/a/b/c`); await until(`history.state?.trail?.length === 5`);
+  await check('深いフォルダーへ飛んでも、途中の親が並ぶ', (await trail()) === ['#/files', top, `${top}/a`, `${top}/a/b`, `${top}/a/b/c`].join(' > '));
+  await js(`history.back()`); await at(`${top}/a/b`);
+  await js(`document.querySelector('.crumbs a[href="${top}"]')?.click()`);
+  await check('パンくずは、履歴の中のその画面へ戻る', await at(top) && (await js(`history.state.n`)) === 2);
+  await js(`document.querySelector('.top .back').click()`);
+  await check('← も親へ戻る', await at('#/files') && (await js(`history.state.n`)) === 1);
+  await swipe('.screen', 60, 300);
+  await check('いちばん上では、右へ払うとサイドバー', await js(`document.querySelector('.drawer').style.getPropertyValue('--open') === '1'`));
+  await js(`document.body.click(); document.querySelector('.drawer .shade').click()`); await sleep(300);
+
   // ---------- 開く ----------
   for (const [place, hash] of [['新着', '#/desk'], ['メディア', '#/gallery']]) {
     for (const [kind, media, opened] of [['画像', 'm1', `document.querySelector('.fview .fv-img')`], ['漫画', 'm2', `document.querySelector('.reader:not(.fview)')`],

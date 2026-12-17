@@ -520,6 +520,10 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 }
 
 /* ---------- サイドバー（2026-12-17。右へ払うか、左上のボタンで出す。js/drawer.js） ---------- */
+.screen { touch-action: pan-y; }   /* 横の動きは、サイドバーと「親へ戻る」に使う */
+.pull { position: fixed; left: 8px; top: 50%; z-index: 40; width: 44px; height: 44px; margin-top: -22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--white); border: 1px solid var(--line); color: var(--ink3);
+  opacity: var(--pull, 0); transform: translateX(calc((var(--pull, 0) - 1) * 56px)); pointer-events: none; }
+.pull.far { background: var(--ink); color: var(--paper); }
 .menu-btn { margin-left: -10px; }
 .drawer { position: fixed; inset: 0; z-index: 60; visibility: hidden; }
 .drawer.on { visibility: visible; }

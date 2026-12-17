@@ -12,10 +12,11 @@ import { bindDrawer, openDrawer } from './drawer.js';
 import { showGame } from './game.js';
 import { icon } from './icons.js';
 import { enqueue, fmtSize, offlineSupported, packageOf, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
-import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, transferSectionHtml } from './files.js';
+import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, transferSectionHtml } from './files.js';
 import { closeReader, openReader } from './reader.js';
 import { refreshSaved, showSaved } from './saved.js';
 import { attachScrollbar } from './scrollbar.js';
+import { goBack, goUpTo, isMoving, rename, settleTrail, swapTo } from './trail.js';
 
 const app = document.getElementById('app');
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -58,8 +59,15 @@ function start() {
   app.append(screen, navBar());
   attachScrollbar(screen);
   bindDrawer(screen);
-  screen.addEventListener('click', (e) => { if (e.target.closest('.menu-btn')) openDrawer(); });
-  window.addEventListener('hashchange', route);
+  screen.addEventListener('click', (e) => {
+    if (e.target.closest('.menu-btn')) { openDrawer(); return; }
+    // ← とパンくずは、新しく開くのではなく、履歴の中のその画面へ戻る（端からのスワイプと同じ行き先になる）
+    const up = e.target.closest('a.back, .crumbs a');
+    if (!up || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    if (up.matches('.back')) goBack(up.getAttribute('href')); else goUpTo(up.getAttribute('href'), trailEnv);
+  });
+  window.addEventListener('hashchange', () => { if (!isMoving()) route(); });
   window.addEventListener('msgo:last', refreshRecent);
   window.addEventListener('msgo:offline', onOfflineChange);
   // 使っている途中で PC の MediaShelf が閉じられた：一覧は保存済みだけにする（ビューアはそのまま。保存した作品なら読み続けられる）
@@ -121,9 +129,13 @@ async function refreshRecent() {
 }
 
 // ---------- 画面の切り替え ----------
+const trailEnv = { soleRoot, workFrom: (id) => (isWorkRoot(id) ? from.hash : null) };
 function route() {
   if (!screen) return;
-  numberHistory();
+  const wait = settleTrail(trailEnv);
+  if (wait) wait.then(draw); else draw();
+}
+function draw() {
   const [, first = '', id = ''] = location.hash.replace(/^#/, '').split('/');
   const name = first.split('?')[0] || 'gallery';
   const params = new URLSearchParams(location.hash.split('?')[1] ?? '');
@@ -174,20 +186,10 @@ export const currentRoute = () => location.hash.replace(/^#\//, '').split(/[/?]/
 
 /** 今の画面のまま、アドレスだけを変える（探す言葉・配置図のホールなど。戻ってきたときに同じ所から始める） */
 export function replaceHash(hash) {
-  history.replaceState(history.state, '', hash);
+  rename(hash);
   lastHash = listHash = hash;
 }
-/** 履歴の 1 つ 1 つに番号を付けておく（前の画面がこのアプリの中にあるかを知るため） */
-let steps = 0, swapped = null;
-function numberHistory() {
-  if (history.state?.n == null) history.replaceState({ ...history.state, n: swapped ?? steps + 1 }, '');
-  steps = history.state.n;
-  swapped = null;
-}
-/** 今の画面を履歴に残さずに移る（前の画面は変わらない） */
-export function swapTo(hash) { swapped = steps; location.replace(hash); }
-/** 前の画面へ戻る。直接開かれていて前がなければ fallback へ */
-export function goBack(fallback) { if (steps > 1) history.back(); else swapTo(fallback); }
+export { goBack, swapTo };
 
 /** ギャラリーの上の切り替え（3 つで固定） */
 export function placeTabs(cur) {

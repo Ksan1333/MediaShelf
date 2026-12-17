@@ -1,7 +1,8 @@
 // サイドバー（2026-12-17 ユーザー希望「右にスワイプすることで引き出せるサイドバー」）。中身は PC 版のサイドバーと同じ分け方。
-// 画面のどこからでも、右へ払うと指について出てくる。左上のボタンでも出せる。ビューアや配置図は .screen の外にあるので効かない。
+// いちばん上の画面では、どこからでも右へ払うと指について出てくる。左上のボタンでも出せる。ビューアや配置図は .screen の外にあるので効かない。
+// その下の画面（← のある画面）では、右へ払うと親の画面へ戻る（2026-12-18 ユーザー希望。iPhone の端からのスワイプと同じ行き先。trail.js）。
 import { icon } from './icons.js';
-import { currentPlace, h, swallowNextClick } from './main.js';
+import { currentPlace, goBack, h, swallowNextClick } from './main.js';
 
 const GROUPS = [
   ['ライブラリ', [['media', 'メディア別', '#/gallery', 'gallery'], ['authors', '作者別', '#/authors', 'person'], ['saved', '保存済み', '#/saved', 'download'], ['files', 'PC の公開フォルダー', '#/files', 'folder']]],
@@ -63,10 +64,10 @@ function ownsSideways(x, root) {
   return false;
 }
 /** 指についてサイドバーを動かす。縦に動かし始めたら、ふつうのスクロールに任せる（CSS の touch-action: pan-y） */
-function follow(area, isOpen) {
+function follow(area, isOpen, may = () => true) {
   let start = null, drag = false;
   area.addEventListener('pointerdown', (e) => {
-    start = e.pointerType !== 'mouse' && e.isPrimary && !ownsSideways(e.target, area) ? { x: e.clientX, y: e.clientY, t: performance.now(), open: isOpen() ? 1 : 0 } : null;
+    start = e.pointerType !== 'mouse' && e.isPrimary && may() && !ownsSideways(e.target, area) ? { x: e.clientX, y: e.clientY, t: performance.now(), open: isOpen() ? 1 : 0 } : null;
     drag = false;
   });
   area.addEventListener('pointermove', (e) => {
@@ -96,5 +97,43 @@ function follow(area, isOpen) {
   area.addEventListener('pointerup', end);
   area.addEventListener('pointercancel', end);
 }
-export const bindDrawer = (screen) => follow(screen, () => false);
+/** ← のある画面：右へ払うと親へ。払っている間は、左の端に印を出す */
+function pullBack(area, backOf) {
+  const FAR = 72;
+  const mark = h(`<div class="pull" aria-hidden="true">${icon.back(22)}</div>`);
+  document.body.append(mark);
+  let start = null, dx = 0;
+  const show = (v) => { mark.style.setProperty('--pull', Math.min(1, v / FAR)); mark.classList.toggle('far', v >= FAR); };
+  area.addEventListener('pointerdown', (e) => {
+    start = e.pointerType !== 'mouse' && e.isPrimary && backOf() && !ownsSideways(e.target, area) ? { x: e.clientX, y: e.clientY, drag: false } : null;
+    dx = 0;
+  });
+  area.addEventListener('pointermove', (e) => {
+    if (!start || !e.isPrimary) return;
+    dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (!start.drag) {
+      if (Math.hypot(dx, dy) < 12) return;
+      if (dx < Math.abs(dy) * 1.5) { start = null; return; }
+      start.drag = true;
+      try { area.setPointerCapture(e.pointerId); } catch { /* もう離れている */ }
+    }
+    show(Math.max(0, dx));
+  });
+  const end = (e) => {
+    const was = start;
+    start = null;
+    show(0);
+    if (!was?.drag) return;
+    swallowNextClick();
+    if (e.type === 'pointerup' && dx >= FAR) goBack(backOf()?.getAttribute('href') ?? '#/gallery');   // 端からのスワイプは iOS が取るので、pointercancel が来る（2 回は戻らない）
+  };
+  area.addEventListener('pointerup', end);
+  area.addEventListener('pointercancel', end);
+}
+export function bindDrawer(screen) {
+  const backOf = () => screen.querySelector('.top .back');
+  follow(screen, () => false, () => !backOf());
+  pullBack(screen, backOf);
+}
 window.addEventListener('hashchange', closeDrawer);
