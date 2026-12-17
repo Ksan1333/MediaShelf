@@ -320,7 +320,7 @@ public partial class App : Application
     {
         var window = MainWindow!;
         new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle(); // 保存のための見えないブラウザの親になる
-        bool IsBusy() => shell.IsPhoneBusy || shell.IsExecuting || shell.IsScanning || shell.IsBackupInProgress || desk.IsCollecting || isCreating();
+        bool IsBusy() => shell.IsPhoneBusy || shell.IsGameRunning || shell.IsExecuting || shell.IsScanning || shell.IsBackupInProgress || desk.IsCollecting || isCreating();
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         var quitWanted = false;
         void Stop()

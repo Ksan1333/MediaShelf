@@ -180,15 +180,15 @@ public sealed partial class ShellViewModel
         Launch(row, launch, settings.ExePath);
     }
 
-    /// <summary>起動して結果を出す。SWF は Ruffle に渡す。起動できたら最終利用日を記録し、終わるまでの時間を測る。</summary>
-    private void Launch(WorkRow row, GameLaunch launch, string name)
+    /// <summary>起動して結果を出す（起動できたら true）。SWF は Ruffle に渡す。起動できたら最終利用日を記録し、終わるまでの時間を測る。</summary>
+    private bool Launch(WorkRow row, GameLaunch launch, string name)
     {
         if (GameCandidates.IsFlash(launch.ExePath))
         {
             if (_flashPlayer is null || !File.Exists(_flashPlayer))
             {
                 StatusText = $"「{row.Title}」は Flash のゲームですが、再生部品（ruffle\\ruffle.exe）が見つかりません。入れ直してください";
-                return;
+                return false;
             }
             launch = GameCandidates.ForFlash(launch, _flashPlayer);
         }
@@ -207,6 +207,48 @@ public sealed partial class ShellViewModel
             LaunchResult.ElevationRequired => $"「{row.Title}」は管理者権限が必要です。MediaShelf からは昇格しません。エクスプローラーから起動してください",
             _ => $"「{row.Title}」を起動できませんでした（{name}）",
         };
+        return result == LaunchResult.Started;
+    }
+
+    /// <summary>MediaShelf から起動したゲームが動いているか（窓を出さない本体は、その間は終わらずに遊んだ時間を測る）。</summary>
+    internal bool IsGameRunning => !_runningGames.IsEmpty;
+
+    /// <summary>
+    /// スマホから頼まれた起動（ADR 0019）。PC に窓を出して聞かず、起動する EXE を選んでもらうときは候補を返す。選べるのは候補の中だけで、展開や既定のアプリで開くことはしない。
+    /// </summary>
+    private async Task<MediaShelf.Remote.Desk.DeskReply> LaunchForPhoneAsync(WorkSummary work, string exe)
+    {
+        if (_games is null || work.Kind != MediaKind.Game)
+            return Failed("ゲームの作品ではありません");
+        var name = $"「{UndoName(work.Title)}」";
+        if (_runningGames.ContainsKey(work.Id))
+            return Done($"{name}は、もう PC で動いています");
+        if (_library.FullPathOf(work, _roots) is not { } path)
+            return Failed($"{name}のドライブが接続されていません");
+        GameLaunch? launch;
+        string shown;
+        if (GameCandidates.IsFlash(work.SourcePath) && work.Unit != WorkUnit.Folder)
+            (launch, shown) = (new GameLaunch(path, Path.GetDirectoryName(path)!, []), Path.GetFileName(path));
+        else if (work.Unit != WorkUnit.Folder)
+            return Failed("圧縮ファイルのままのゲームです。PC の MediaShelf で開いて展開すると、起動できます");
+        else
+        {
+            var (candidates, saved) = await Task.Run(() => (_library.GameCandidatesOf(work), _library.GetGameSettings(work)));
+            if (candidates.Count == 0)
+                return Failed($"{name}に起動できる EXE がありません");
+            var known = saved is not null && candidates.Contains(saved.ExePath, StringComparer.OrdinalIgnoreCase);
+            var chosen = candidates.FirstOrDefault(c => string.Equals(c, exe, StringComparison.OrdinalIgnoreCase)) ?? (known ? saved!.ExePath : GameCandidates.Automatic(candidates));
+            if (chosen is null)
+                return Answer(new System.Text.Json.Nodes.JsonObject { ["message"] = "起動する EXE を選んでください", ["choices"] = new System.Text.Json.Nodes.JsonArray([.. candidates.Select(c => (System.Text.Json.Nodes.JsonNode)c)]) });
+            var settings = new GameSettings(chosen, saved?.Arguments ?? [], saved?.WorkingDirectory);
+            launch = GameCandidates.Resolve(path, settings, candidates);
+            if (launch is null)
+                return Failed($"{name}の起動の設定が正しくありません。PC の「起動の設定…」で直してください");
+            if (!known || !string.Equals(saved!.ExePath, chosen, StringComparison.OrdinalIgnoreCase))
+                await Task.Run(() => _library.SaveGameSettings(work, settings));
+            shown = chosen;
+        }
+        return Launch(new WorkRow(work, "", RootState.Online), launch, shown) ? Done($"{name}を PC で起動しました") : Failed(StatusText);
     }
 
     /// <summary>ゲームが終わった（別のスレッドから呼ばれる）。時間を足し、UI のスレッドで一覧に反映する。</summary>

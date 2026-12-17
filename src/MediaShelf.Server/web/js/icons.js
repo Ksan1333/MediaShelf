@@ -23,6 +23,7 @@ export const icon = {
   folderPlus: (s) => svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M12 11v5M9.5 13.5h5"/>', s),
   upload: (s) => svg('<path d="M12 15V4"/><path d="M7.5 8.5 12 4l4.5 4.5"/><path d="M5 19.5h14"/>', s),
   play: (s) => svg('<path d="M8 5.5v13l10.5-6.5z"/>', s),
+  game: (s) => svg('<path d="M7.5 7.5h9a4.5 4.5 0 0 1 4.4 3.6l.9 4.4a2.6 2.6 0 0 1-4.6 2.1L15.5 15.5h-7l-1.7 2.1a2.6 2.6 0 0 1-4.6-2.1l.9-4.4a4.5 4.5 0 0 1 4.4-3.6z"/><path d="M8 10v3.4M6.3 11.7h3.4"/><circle cx="16" cy="11.7" r="1" fill="currentColor"/>', s),
   file: (s) => svg('<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/>', s),
   image: (s) => svg('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.8"/><path d="m4 17.5 5-5 4 4 2.5-2.5 4.5 4.5"/>', s),
   reload: (s) => svg('<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>', s),

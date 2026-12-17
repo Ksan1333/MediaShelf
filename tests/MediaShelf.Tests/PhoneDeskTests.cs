@@ -126,6 +126,57 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.Equal(2, (await InboxAsync(shell)).Count);
     });
 
+    /// <summary>ゲームの起動: 候補がいくつもあれば端末に選ばせ、候補にないものは動かさない。動いている間は重ねて起動しない。</summary>
+    [Fact]
+    public void Game_IsLaunchedOnThePc_AndOnlyFromTheCandidates() => UiThread.Run(async () =>
+    {
+        var folder = _library.ListWorks().Single(w => w.Kind == MediaKind.Game && w.Title.Contains("架空のゲーム"));
+        var path = _library.FullPathOf(folder, _library.GetRoots())!;
+        File.WriteAllText(Directory.EnumerateFiles(path, "Game.exe", SearchOption.AllDirectories).Single().Replace("Game.exe", "Another.exe"), "NOT-A-REAL-EXE");
+        _library.ScanRoot(_library.GetRoots().Single());
+        var launcher = new Launcher();
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new NoDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell); // ゲームのメディアは、初めは隠してある
+
+        var asked = await AskAsync(shell, "play", For(folder.Id));
+        Assert.True(asked.Json.ContainsKey("choices"), Message(asked));
+        var choices = ((JsonArray)asked.Json["choices"]!).Select(c => c!.GetValue<string>()).ToList();
+        Assert.Equal(2, choices.Count);
+        Assert.NotNull((await AskAsync(shell, "play", For(folder.Id, ("exe", @"..\..\架空の外.exe")))).Json["choices"]);
+        Assert.Empty(launcher.Launched);
+
+        var started = await AskAsync(shell, "play", For(folder.Id, ("exe", choices.Single(c => c.EndsWith("Game.exe", StringComparison.Ordinal)))));
+        Assert.Equal(200, started.Status);
+        Assert.EndsWith("Game.exe", Assert.Single(launcher.Launched).ExePath);
+        Assert.True(shell.IsGameRunning);
+        Assert.Contains("もう PC で動いています", Message(await AskAsync(shell, "play", For(folder.Id))));
+        Assert.Single(launcher.Launched);
+
+        launcher.Exit!(TimeSpan.FromMinutes(3));
+        await shell.WhenPlayTimeSaved();
+        Assert.False(shell.IsGameRunning);
+        await AskAsync(shell, "play", For(folder.Id)); // 選んだものは覚えている
+        Assert.Equal(2, launcher.Launched.Count);
+
+        var other = IdOf(await InboxAsync(shell), "架空の新着動画");
+        Assert.Equal(409, (await AskAsync(shell, "play", For(other))).Status);
+    });
+
+    private sealed class Launcher : MediaShelf.Games.IGameLauncher
+    {
+        public List<MediaShelf.Games.GameLaunch> Launched { get; } = [];
+
+        public Action<TimeSpan>? Exit { get; private set; }
+
+        public MediaShelf.Games.LaunchResult Launch(MediaShelf.Games.GameLaunch launch, Action<TimeSpan>? exited = null)
+        {
+            Launched.Add(launch);
+            Exit = exited;
+            return MediaShelf.Games.LaunchResult.Started;
+        }
+    }
+
     [Fact]
     public void Places_AreOnlyTheMediaFolders() => UiThread.Run(async () =>
     {

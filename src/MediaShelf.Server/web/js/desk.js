@@ -100,7 +100,7 @@ const KINDS = { video: '動画', audio: '音声', manga: '漫画', game: 'ゲー
 const fmtSize = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : b >= 1048576 ? `${Math.round(b / 1048576)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const thumb = (w) => `/api/desk/thumb?id=${encodeURIComponent(w.id)}&v=${encodeURIComponent(w.v)}`;
 const mediaLink = (m, root = '', path = '') => `#/desk/media?${new URLSearchParams({ m, ...(root ? { r: root, p: path } : {}) })}`;
-const kindIcon = (k) => (k === 'video' ? icon.play(26) : k === 'audio' ? icon.music(26) : k === 'manga' ? icon.book(26) : k === 'image' ? icon.image(26) : icon.file(26));
+const kindIcon = (k) => (k === 'video' ? icon.play(26) : k === 'audio' ? icon.music(26) : k === 'manga' ? icon.book(26) : k === 'image' ? icon.image(26) : k === 'game' ? icon.game(26) : icon.file(26));
 
 function workHtml(w) {
   const on = S.sel.has(w.id);
@@ -240,6 +240,7 @@ function workMenu(works, after, selectMore = null) {
   const run = (op, args = {}) => change(op, { ids, ...args }, after);
   const fav = all((w) => w.favorite);
   const actions = [];
+  if (one?.kind === 'game') actions.push({ icon: icon.game(20), label: 'PC で起動する', run: () => playGame(one) });
   if (one && canOpenWork(one)) actions.push({ icon: kindIcon(one.kind), label: '開く', run: () => openWork(one, S.items.includes(one) ? S.items : [one]) });
   if (one && selectMore) actions.push({ icon: icon.check(20), label: 'ほかも選ぶ', run: selectMore });
   if (!all((w) => w.kept)) actions.push({ icon: icon.moveTo(20), label: 'フォルダーへ移す', run: () => movePicker(works, after) });
@@ -260,6 +261,15 @@ function workMenu(works, after, selectMore = null) {
   menu.insertAdjacentHTML('afterbegin', `<span class="dpic menu-pic"><img src="${esc(thumb(one))}" alt=""></span>`);
   menu.querySelector('.menu-pic img').addEventListener('error', (e) => e.target.parentElement.remove());
   menu.querySelector('.sub').insertAdjacentHTML('afterend', `<div class="note" style="overflow-wrap:anywhere">${esc(one.folder)}</div>`);
+}
+
+/** PC でゲームを起動する。映像・音・タップは Moonlight（iPhone のアプリ）が受け持つので、ここは起動だけ（ADR 0019） */
+async function playGame(w, exe = '') {
+  let r;
+  try { r = await desk('play', { ids: [w.id], exe }, { waiting: () => say('PC の MediaShelf を起こしています…') }); } catch (e) { await ask({ title: '起動できませんでした', body: e.message, cancel: '閉じる' }); return; }
+  if (r.choices) { actionSheet({ title: '起動するファイル', sub: '選んだものを、次からも使います' }, r.choices.map((c) => ({ icon: icon.file(20), label: c, run: () => playGame(w, c) }))); return; }
+  if (store.get('play.told', false)) { say(`${r.message}。Moonlight で開けます`); return; }
+  if (await ask({ title: r.message, body: 'スマホで遊ぶには、Moonlight のアプリを開いて、この PC の「Desktop」を選びます（PC に Sunshine が要ります）。Moonlight の設定の「Touch Mode」を「Touchscreen」にすると、タップが左クリック、長押しが右クリックになります。', ok: '次から出さない', cancel: '閉じる' }) === 'ok') store.set('play.told', true);
 }
 
 /** 1 つ選ぶシート */

@@ -17,7 +17,7 @@ internal static class DeskApi
     internal static readonly HashSet<string> Ops = new(StringComparer.Ordinal)
     {
         "status", "works", "places",
-        "move", "delete", "reviewed", "unreview", "favorite", "rating", "color", "age", "tags", "rename", "undo",
+        "move", "delete", "reviewed", "unreview", "favorite", "rating", "color", "age", "tags", "rename", "undo", "play",
         "sites", "site-open", "site-more", "site-seen", "save", "jobs", "retry", "retry-all", "cancel", "pause", "forget",
     };
 

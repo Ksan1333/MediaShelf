@@ -103,6 +103,8 @@ public sealed partial class ShellViewModel
                 return await ChangeAsync(request, TagForPhoneAsync);
             case "rename":
                 return await ChangeAsync(request, RenameForPhoneAsync);
+            case "play":
+                return await ChangeAsync(request, (works, a) => LaunchForPhoneAsync(works[0], Text(a, "exe")));
             case "undo":
                 return await UndoForPhoneAsync(args);
             default:

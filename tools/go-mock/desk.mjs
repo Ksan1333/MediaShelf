@@ -78,6 +78,7 @@ function answer(op, a) {
     case 'age': for (const w of picked) { w.ownAge = a.value !== 'inherit'; w.age = w.ownAge ? a.value : 'general'; } return say(`${named}の年齢区分を変えました`);
     case 'tags': for (const w of picked) w.tags = [...new Set([...w.tags, ...a.add])].filter((t) => !a.remove.includes(t)); return say(`${named}のタグを変えました`);
     case 'rename': if (/[\\/:*?"<>|]/.test(a.name)) return refuse('名前に使えない文字があります'); picked[0].name = picked[0].title = a.name; return say(`名前を「${a.name}」に変えました`);
+    case 'play': return picked[0].id.endsWith('3') && !a.exe ? [200, { message: '起動する EXE を選んでください', choices: ['架空のゲーム.exe', '設定.exe'] }] : say(`${named}を PC で起動しました`);
     case 'sites': return [200, { hidden: false, sites: sites.map(([source, name]) => ({ source, name, home: '' })) }];
     case 'site-open': page = 0; // 続けて 1 ページ目を返す
     // falls through

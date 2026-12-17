@@ -102,6 +102,18 @@ try {
   await press('.dwork', 700);
   await check('長押しで操作のメニュー', await until(`[...document.querySelectorAll('.ask .item')].some((b) => b.textContent.includes('フォルダーへ移す'))`));
   await js(`document.querySelector('.ask [data-close]').click()`);
+  const item = (label) => js(`[...document.querySelectorAll('.ask .item')].find((b) => b.textContent.includes('${label}'))?.click()`);
+  for (const asks of [true, false]) {
+    await go('#/desk/media?m=m5'); await until(`document.querySelector('.dwork')`);
+    const work = await js(`[...document.querySelectorAll('.dwork')].map((x) => x.dataset.id).find((x) => x.endsWith('3') === ${asks})`);
+    await press(`.dwork[data-id="${work}"]`, 700);
+    await js(`document.body.click()`); // 指を離したときのクリック（画面の側が 1 回飲み込む）
+    await check(`ゲームの操作のメニュー${asks ? '（EXE がいくつも）' : ''}`, await until(`[...document.querySelectorAll('.ask .item')].some((b) => b.textContent.includes('PC で起動する'))`));
+    await item('PC で起動する');
+    if (asks) { await check('起動するファイルを選ぶ', await until(`document.querySelector('.ask')?.textContent.includes('設定.exe')`)); await item('架空のゲーム.exe'); }
+    await check('起動したら Moonlight を案内する', await until(`document.querySelector('.ask')?.textContent.includes('Moonlight')`));
+    await js(`document.querySelector('.ask [data-r="cancel"]')?.click()`);
+  }
   await go('#/files'); await until(`document.querySelector('.list.files')`);
   await check('公開フォルダーの一覧に作品を出さない', (await js(`document.querySelectorAll('.list.files .item').length`)) === 2);
   await check('画面のエラーが 0 件', errors.length === 0);

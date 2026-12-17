@@ -22,3 +22,4 @@
 | [0016](0016-repack-single-rars-into-zip.md) | 巻をまとめるフォルダーでは、巻が 1 つの rar・巻の番号のない rar も zip に詰め替える。番号がいくつも並ぶ名前も同じシリーズにする | 採用（v3.0.0） |
 | [0017](0017-save-into-media.md) | 保存先はフォルダーではなく「入れるメディア」で決め、メディアのフォルダーは MediaShelf が作る | 採用（次の版） |
 | [0018](0018-phone-asks-the-desk.md) | スマホからの操作はサーバーではなく本体にさせ、閉じていれば窓を出さずに起こす | 採用（次の版） |
+| [0019](0019-play-games-through-moonlight.md) | スマホでゲームを遊ぶ映像・音・タップは Sunshine と Moonlight に任せ、MediaShelf Go は起動だけを受け持つ | 採用（次の版） |
