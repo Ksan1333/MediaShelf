@@ -31,6 +31,16 @@ public sealed class LibraryServiceTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
+    [Fact]
+    public void Translations_AreKept_AndCleared()
+    {
+        _library.SetTranslation("架空の題", "A made-up title", "test");
+        _library.SetTranslation("架空の題", "An imaginary title", "test"); // 訳し直したら置き換える
+        Assert.Equal([new("架空の題", "An imaginary title")], _library.GetTranslations());
+        Assert.Equal(1, _library.ClearTranslations());
+        Assert.Empty(_library.GetTranslations());
+    }
+
     /// <summary>
     /// 2026-11-22: ライブラリの外のファイルの AI の結果は、ボリュームとマウント先からの相対パスで残す（ドライブ文字が変わっても、同じファイルの結果を引ける）。
     /// ボリュームの分からない場所はフルパスのまま。結果のあるフォルダー（上のフォルダーも）を、今つながっている場所で返す。

@@ -312,6 +312,40 @@ public sealed class VolumeBundleTests : IDisposable
     }
 
     [Fact]
+    public void Library_RenamesAndDeletesVolumes_OnlyInZipBooks()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()),
+            new FakeRecycleBin { Holding = _temp.Combine("bin") }, new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        Volume("Kakuu_Hon_v01.rar", 1);
+        Volume("Kakuu_Hon_v02.rar", 2);
+        VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin());
+        var lib = _temp.Combine("E", "lib");
+        Directory.CreateDirectory(lib);
+        var bundle = Path.Combine(lib, "Kakuu_Hon.zip");
+        File.Move(Path.Combine(Folder, "Kakuu_Hon.zip"), bundle);
+        Rar(Path.Combine(lib, "Betsu.rar"), [Text("001.png", "b")]);
+        library.AddRoot(lib);
+        library.ScanRoot(library.GetRoots().Single());
+        var roots = library.GetRoots();
+        var book = library.ListWorks().Single(w => w.SourcePath == "Kakuu_Hon.zip");
+        var rar = library.ListWorks().Single(w => w.SourcePath == "Betsu.rar");
+
+        Assert.Null(library.RenameBookVolume(book, roots, "Kakuu_Hon_v02.zip", "第2巻"));
+        Assert.Equal(["Kakuu_Hon_v01.zip", "第2巻.zip"], VolumeBundles.EntryNames(bundle));
+        Assert.Null(library.DeleteBookVolume(book, roots, "Kakuu_Hon_v01.zip"));
+        Assert.Equal(["第2巻.zip"], VolumeBundles.EntryNames(bundle));
+
+        Assert.Contains("zip の巻だけ", library.RenameBookVolume(rar, roots, "001", "x"));
+        Assert.Contains("接続されていません", library.DeleteBookVolume(book, [], "第2巻.zip"));
+        File.Delete(bundle);
+        Assert.Equal("ファイルが見つかりません", library.RenameBookVolume(book, roots, "第2巻.zip", "x"));
+    }
+
+    [Fact]
     public void BookMediaSetting_MergesInEveryFolderBelowTheTargets_ExceptExcludedAndTemp()
     {
         var volumes = new FakeVolumeCatalog();
