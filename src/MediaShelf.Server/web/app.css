@@ -440,3 +440,56 @@ img.blur { filter: blur(9px); }
   .chall { margin: 0 -32px; padding-left: 36px; }
   .cworks { grid-template-columns: repeat(5, 1fr); }
 }
+
+/* ---------- 整理・集める（2026-12-17。js/desk.js・js/desk-collect.js） ---------- */
+.dgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 18px 10px; }
+.dgrid.two { grid-template-columns: repeat(auto-fill, minmax(144px, 1fr)); }
+.dwork { display: flex; flex-direction: column; gap: 6px; min-width: 0; cursor: pointer; }
+.dwork.pressing { transform: scale(0.97); }
+.dwork .t { font-size: 14px; font-weight: 700; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.dwork .a { font-size: 13px; color: var(--ink3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -4px; }
+.dpic { position: relative; display: flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: var(--r-book); overflow: hidden; background: var(--wash); color: var(--ink3); }
+.dpic.tall { aspect-ratio: 4 / 3; }
+.dpic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.dpic .dmarks { position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 0 8px; border-radius: var(--r-pill); background: var(--white); color: var(--ink); font-size: 13px; font-weight: 700; box-shadow: var(--shadow-badge); }
+.dpic .dcolor { position: absolute; left: 0; right: 0; top: 0; height: 5px; }
+.dpic .mark { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: var(--r-pill); border: 2px solid var(--white); background: rgba(21, 24, 31, 0.25); color: var(--white); display: flex; align-items: center; justify-content: center; }
+.dwork.sel .mark { background: var(--ink); }
+.dwork.sel .dpic img, .dwork.s-seen .dpic img { opacity: 0.55; }
+.dwork.sel .dpic:has(img) .ph, .dwork.s-seen .dpic:has(img) .ph { visibility: hidden; }
+body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px); }
+.dwork.s-done .dmarks { color: var(--green); }
+.dwork.s-bad .dmarks { color: var(--danger); }
+/* 色ラベル（PC の作品の色ラベルと同じ 7 色。印にだけ使う） */
+.c-red { background: #FF453A; } .c-orange { background: #FF9F0A; } .c-yellow { background: #FFD60A; } .c-green { background: #30D158; } .c-blue { background: #0A84FF; } .c-purple { background: #BF5AF2; } .c-gray { background: #98989D; }
+.dot { flex: none; width: 18px; height: 18px; border-radius: var(--r-pill); }
+.dot.c-none { border: 1.5px solid var(--ink3); }
+.menu-pic { width: 72px; flex: none; }
+.ask .sheet { overflow-y: auto; max-height: 90vh; }
+.tagadd { display: flex; gap: 8px; }
+.tagadd .search { flex: 1; min-width: 0; }
+.plain-input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--white); outline: none; font-size: 16px; }
+.plain-input:focus { border-color: var(--violet); }
+.places-box { min-height: 40vh; }
+.urladd { margin-top: 8px; }
+.place-here { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; font-weight: 700; }
+.place-here .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sitegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+.sitegrid .btn { padding: 0 8px; }
+.sitebtns { display: flex; flex-direction: column; gap: 10px; max-width: 480px; margin: 24px auto 0; }
+.top [hidden] { display: none; }
+.desk-wait { text-align: center; padding: 32px 0; }
+.job { cursor: pointer; }
+/* 見る場所が 5 つになるので、狭い画面では文字と余白を詰めて 1 段に収める */
+@media (max-width: 420px) {
+  .seg.places { gap: 0; }
+  .seg.places a { padding: 0 3px; font-size: 14px; }
+}
+@media (max-width: 359px) {
+  .top h1 { font-size: 24px; white-space: nowrap; }
+  .seg.places a { padding: 0 1px; font-size: 13px; letter-spacing: -0.03em; }
+}
+@media (min-width: 761px) {
+  .dgrid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 24px 18px; }
+  .dgrid.two { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+}

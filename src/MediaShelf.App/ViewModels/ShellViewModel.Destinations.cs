@@ -479,11 +479,11 @@ public sealed partial class ShellViewModel
         RefreshAuthorDestinations(); // 2026-11-24: 作品の作者のフォルダーを先頭に（DestinationMenu・ActionDestinationMenu も作る）
     }
 
-    private List<MoveDestination> MakeTops(ICommand command)
+    private List<MoveDestination> MakeTops(ICommand command, bool everyMedia = false)
     {
         var list = new List<MoveDestination>();
         var seen = new HashSet<(string, string)>();
-        foreach (var media in _media.Where(m => !m.Hidden && (_destinationMediaId is null || m.Id == _destinationMediaId)).OrderBy(m => m.SortOrder))
+        foreach (var media in _media.Where(m => !m.Hidden && (everyMedia || _destinationMediaId is null || m.Id == _destinationMediaId)).OrderBy(m => m.SortOrder))
         {
             foreach (var folder in media.Folders)
             {

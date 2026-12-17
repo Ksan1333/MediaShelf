@@ -66,10 +66,11 @@ public static class Program
         {
             // 2026-11-30: スマホから見るサーバーのトレイの「設定を開く」（--remote-page）なら、そのページを開いてもらう
             instance = Services.SingleInstance.Claim(Services.OpenFileChannel.PathFromArgs(args) ?? folder
-                ?? (args.Contains(Remote.ServerControl.RemotePageArg) ? Remote.ServerControl.RemotePageMessage : Services.OpenFileChannel.ActivateMessage));
+                ?? (args.Contains(Remote.ServerControl.RemotePageArg) ? Remote.ServerControl.RemotePageMessage
+                    : args.Contains(Remote.ServerControl.BackgroundArg) ? Remote.ServerControl.BackgroundMessage : Services.OpenFileChannel.ActivateMessage));
             if (instance.Result != Services.SingleInstanceResult.Owner)
             {
-                if (instance.Result == Services.SingleInstanceResult.NoAnswer)
+                if (instance.Result == Services.SingleInstanceResult.NoAnswer && !args.Contains(Remote.ServerControl.BackgroundArg))
                     System.Windows.MessageBox.Show(
                         "MediaShelf はもう動いていますが、応答がありません。\n\n少し待ってからもう一度開くか、タスク マネージャーで MediaShelf を終了してから開いてください。",
                         "MediaShelf", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);

@@ -424,6 +424,9 @@ public partial class ShellView : UserControl
         return panel;
     }
 
+    /// <summary>スマホから「集める」を使うとき（2026-12-17）。画面は切り替えず、まだ作っていなければ作る。</summary>
+    internal MediaShelf.App.Collect.CollectView? CollectForPhone(ShellViewModel shell) => EnsureCollect(shell);
+
     private MediaShelf.App.Collect.CollectView? EnsureCollect(ShellViewModel shell)
     {
         if (SharedCollect is null)

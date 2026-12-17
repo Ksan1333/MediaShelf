@@ -153,6 +153,7 @@ internal sealed class ServerHost(Application app)
                 Resizer = new WpfImageResizer(),
                 Shelf = shelf,
                 Comike = _comike,
+                Desk = new DeskClient(), // 2026-12-17: 整理と集めるは、本体に頼む
                 Books = shelf,
                 Mdns = true,
             });
@@ -292,6 +293,9 @@ internal sealed class ServerHost(Application app)
         }
         catch (Exception e) when (e is IOException or InvalidOperationException) { }
         ServerLink.Delete(Environment.ProcessId);
+        // スマホのために窓を出さずに起こした本体がいれば、一緒に終わってもらう（入れ替え・更新のときに残らないように。2026-12-17）
+        if (ServerControl.IsAppRunning())
+            Services.OpenFileChannel.TrySend(ServerControl.QuitBackgroundMessage);
         // 本体が動いていれば、本体が閉じるときに書き戻す（ここで書き戻すと、本体が使っている途中の DB を写すことになる）
         if (_placement is { MirrorTo: not null } placement && !ServerControl.IsAppRunning())
             DataMirror.LaunchMirror(placement);

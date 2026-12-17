@@ -86,6 +86,8 @@ internal static class PairApi
             ["place"] = await PlaceOfAsync(st, ctx),
             // PC のコミケモードにデータがあるか（MediaShelf Go のギャラリーに「コミケ」を出すか。2026-12-16）
             ["comike"] = st.Options.Comike?.Events().Count > 0,
+            // ギャラリーに「整理」を出すか（2026-12-17）
+            ["desk"] = st.Options.Desk is not null,
         });
     }
 

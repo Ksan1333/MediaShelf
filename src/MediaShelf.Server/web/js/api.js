@@ -28,6 +28,7 @@ export const net = {
   place: 'home',
   wifiHere: false,       // 外出先で「今は Wi-Fi」を押した（この起動の間だけ）
   filesHere: false,      // 外出先で、確かめてから PC のフォルダーを開いた（この起動の間だけ）
+  deskHere: false,       // 外出先で、確かめてから整理・集めるを PC から読んだ（この起動の間だけ）
   comikeHere: false,     // 外出先で、確かめてからコミケモードを PC から読んだ（この起動の間だけ）
   online: navigator.onLine,
   /** PC の棚を読んでよいか */
@@ -40,6 +41,8 @@ export const net = {
   get canReadFiles() { return this.online && (this.canReadPc || this.filesHere); },
   /** コミケモードを PC から読んでよいか（外出先では、保存したものを使い、押したときだけ読む） */
   get canReadComike() { return this.online && (this.canReadPc || this.comikeHere); },
+  /** 整理・集めるを使ってよいか（外出先では、開くときに確かめる） */
+  get canUseDesk() { return this.online && (this.canReadPc || this.deskHere); },
   /** 軽くする（外の Wi-Fi）：表紙を小さく、ページを 1,280 px に、先読みを 1 ページに */
   get light() { return this.place !== 'home'; },
 };
@@ -133,6 +136,7 @@ export async function reconnect() {
   net.online = true;
   net.place = me.place === 'away' ? 'away' : 'home';
   store.set('comike', !!me.comike);
+  store.set('desk', !!me.desk);
   return true;
 }
 

@@ -37,6 +37,9 @@ public sealed class RemoteOptions
     public IShelf? Shelf { get; init; }
     /// <summary>コミケモード（collect.db）を読むもの。null なら /api/comike は 404。</summary>
     public IComike? Comike { get; init; }
+
+    /// <summary>MediaShelf 本体への頼みごと（整理と集める。2026-12-17）。なければ使えない。</summary>
+    public Desk.IDesk? Desk { get; init; }
     /// <summary>公開フォルダーの中の書庫・PDF を本として読むもの。null なら、ファイルとして保存するだけ。</summary>
     public IBookFiles? Books { get; init; }
     public TimeZoneInfo LocalZone { get; init; } = TimeZoneInfo.Local;

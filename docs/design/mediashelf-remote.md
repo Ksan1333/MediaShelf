@@ -193,3 +193,10 @@ Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコ�
 
 同じページの絵を大きさ違いや 2 台の端末から同時に頼まれると、作りかけの同じ名前のファイルを取り合い、片方が 422・500 になっていた。作りかけの名前を 1 回ごとに変え、先に置かれていたらそちらを使う（`Thumbs.Place`）。
 同じ絵を 8 つ同時に、合わせて 160 回頼むと、直す前に読めたのは 71 回だけ、直したあとは 160 回とも読めた。
+
+## 2026-12-17 に足した（ユーザー「MediaShelfGOでもPCと同じ操作ができるようにしたい」。ADR 0018）
+
+- `Api/DeskApi.cs`・`IDesk`：`POST /api/desk/<操作>` と `GET /api/desk/thumb`・`pic`。決まった名前の操作だけを通し、中身は見ずに本体へ渡す。答えがまだなければ 409 `desk_starting`、断られたら `desk_refused` と理由
+- `App/Remote/DeskChannel.cs`：サーバーと本体をつなぐ名前付きパイプ。本体が動いていなければ `--background` で起こす
+- `App/Remote/PhoneDesk.cs`：本体の受け口。ライブラリは `ShellViewModel.Phone.cs`、集めるは `CollectView.Phone.cs`（サイトの一覧は `SiteReader`）
+- 試し方：`PhoneDeskTests`・`PhoneCollectTests`（架空のフォルダーとページ）と `DeskTests`（API）。本物の exe を、環境変数でデータの場所を変えたつもりで試しに起動しない（利用者の環境変数が先に読まれ、本物のデータで動く）

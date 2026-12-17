@@ -845,6 +845,17 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         _ => "^$",
     };
 
+    /// <summary>スマホの「集める」で、見えないブラウザに入れるスクリプト（作品の見つけ方はこの画面と同じ。隠す・薄くするはしない。<see cref="SiteReader"/>）。</summary>
+    internal static string ReaderScript(string source)
+    {
+        var config = JsonSerializer.Serialize(new
+        {
+            source, host = HostPattern(source), pattern = ItemPattern(source), canHide = false, hide = false, reader = true,
+            mode = source == Sources.X ? "x" : source == Sources.Dlsite ? "dlsite" : "links",
+        });
+        return $"window.__mediaDeskConfig = {config};\n{OverlayScript}";
+    }
+
     static string LoadOverlay()
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("MediaShelf.App.Collect.Web.overlay.js")

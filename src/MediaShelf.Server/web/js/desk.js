@@ -1,0 +1,346 @@
+// 整理（2026-12-17 ユーザー希望「MediaShelfGOでもPCと同じ操作ができるようにしたい。新着の整理、集める、今ある操作、メディア別の操作」）。
+// #/desk 新着・#/desk/media メディア別・#/desk/collect 集める・#/desk/site サイトの一覧（集めるの 2 つは desk-collect.js）。
+// どれも PC の MediaShelf 本体がする。閉じていれば PC が窓を出さずに起こすので、起きるまで少し待って頼み直す（409 desk_starting）。
+import { net, reconnect, request, store } from './api.js';
+import { closeSite, showCollect, showSite } from './desk-collect.js';
+import { icon } from './icons.js';
+import { actionSheet, applyPendingScroll, ask, bindPress, currentRoute, esc, h, placeTabs, setScreen } from './main.js';
+
+const S = { media: store.get('desk.media', ''), inboxMedia: '', sort: store.get('desk.sort', 'new'), q: '', searching: false, select: false, sel: new Set(), items: [], total: 0, undo: null, key: '' };
+let turn = 0;   // 画面を替えたら、前の画面のための返事を捨てる
+export const newTurn = () => ++turn;
+export const isTurn = (t) => t === turn && currentRoute() === 'desk';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** PC に頼む。PC の MediaShelf を起こしている間は、waiting を呼びながら 2 秒おきに頼み直す（90 秒まで） */
+export async function desk(op, args = {}, { waiting = null, alive = () => true } = {}) {
+  const until = Date.now() + 90000;
+  for (;;) {
+    try { return await request('POST', `desk/${op}`, args); } catch (e) {
+      if (e.code !== 'desk_starting') throw e;
+      if (Date.now() > until || !alive()) throw new Error('PC の MediaShelf が起きませんでした。PC で MediaShelf を開いてください。');
+      waiting?.();
+      await sleep(2000);
+    }
+  }
+}
+
+// ---------- 小さな知らせ（「元に戻す」つき） ----------
+let noteTimer = 0;
+export function say(msg, action = null) {
+  document.querySelectorAll('.note-toast').forEach((x) => x.remove());
+  const el = h(`<div class="toast note-toast" role="status"><span class="grow">${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}</div>`);
+  el.querySelector('button')?.addEventListener('click', () => { el.remove(); action.run(); });
+  document.body.append(el);
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => el.remove(), action ? 8000 : 3600);
+}
+
+/** 変える操作を頼む。長い操作（別のドライブへの移動など）は、終わるまで様子を聞く。できたら true */
+async function change(op, args, after) {
+  let r;
+  try {
+    const before = (await desk('status')).resultNumber;
+    r = await desk(op, args);
+    if (r.running) {
+      say(r.message);
+      for (let i = 0; i < 1800 && net.online; i++) {
+        await sleep(2000);
+        const s = await desk('status');
+        if (s.resultNumber !== before) { r = { message: s.result, undo: s.undo }; break; }
+      }
+    }
+  } catch (e) { await ask({ title: 'できませんでした', body: e.message, cancel: '閉じる' }); return false; }
+  say(r.message, r.undo ? { label: '元に戻す', run: () => undo(r.undo, after) } : null);
+  after?.();
+  return true;
+}
+const undo = (label, after) => change('undo', { label }, after);
+
+// ---------- 画面の頭 ----------
+export function head(part, buttons = '') {
+  const parts = [['', '新着'], ['media', 'メディア'], ['collect', '集める']];
+  return `<div class="top"><h1>ギャラリー</h1>${buttons}</div>${placeTabs('desk')}
+    <nav class="chips tight" aria-label="整理の中">${parts.map(([k, l]) => `<a class="chip" href="#/desk${k ? `/${k}` : ''}" ${k === part ? 'aria-pressed="true" aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+}
+export const problem = (message) => `<div class="empty"><h2>読めませんでした</h2><p>${esc(message)}</p><p style="margin-top:16px"><button class="btn" data-act="again">もう一度読み込む</button></p></div>`;
+export const STARTING = '<p class="sub desk-wait" role="status">PC の MediaShelf を起こしています。10 秒から 1 分ほどかかります…</p>';
+
+export function showDesk(sub, params) {
+  const part = ['media', 'collect', 'site'].includes(sub) ? sub : '';
+  if (part !== 'site') closeSite();
+  if (!net.canUseDesk) { drawClosed(part === 'site' ? 'collect' : part, () => showDesk(sub, params)); return; }
+  if (part === 'collect') showCollect();
+  else if (part === 'site') showSite(params);
+  else showWorks(part, params);
+}
+
+function drawClosed(part, again) {
+  newTurn();
+  const el = setScreen(`${head(part)}<div class="empty">${icon.cloudOff(40)}<h2>${net.online ? '外出先です' : 'PC につながっていません'}</h2>
+    <p>${net.online ? '一覧と小さな絵を読むのにデータを使います。作品そのものは読みません。保存や移動は PC がします。' : 'PC が眠っているか、インターネットにつながっていません。'}</p>
+    <p style="margin-top:16px"><button class="btn ${net.online ? 'primary' : ''}" data-act="go">${net.online ? 'モバイル通信で開く' : 'もう一度つなぐ'}</button></p></div>`);
+  el.querySelector('[data-act="go"]').addEventListener('click', async () => {
+    if (net.online) net.deskHere = true; else if (!(await reconnect())) { say('PC につながりませんでした。'); return; }
+    again();
+  });
+}
+
+// ---------- 新着・メディア別 ----------
+const COLORS = [['none', 'なし'], ['red', '赤'], ['orange', '橙'], ['yellow', '黄'], ['green', '緑'], ['blue', '青'], ['purple', '紫'], ['gray', '灰']];
+const AGES = [['inherit', 'フォルダーの設定に従う'], ['general', '全年齢'], ['r15', 'R15'], ['r18', 'R18'], ['unrated', '未設定']];
+const KINDS = { video: '動画', audio: '音声', manga: '漫画', game: 'ゲーム', image: '画像', mixed: '' };
+const fmtSize = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : b >= 1048576 ? `${Math.round(b / 1048576)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const thumb = (w) => `/api/desk/thumb?id=${encodeURIComponent(w.id)}&v=${encodeURIComponent(w.v)}`;
+const mediaLink = (m, root = '', path = '') => `#/desk/media?${new URLSearchParams({ m, ...(root ? { r: root, p: path } : {}) })}`;
+const kindIcon = (k) => (k === 'video' ? icon.play(26) : k === 'audio' ? icon.music(26) : k === 'manga' ? icon.book(26) : k === 'image' ? icon.image(26) : icon.file(26));
+
+function workHtml(w) {
+  const on = S.sel.has(w.id);
+  const marks = [w.favorite ? icon.heart(13) : '', w.rating ? `★${w.rating}` : ''].filter(Boolean).join(' ');
+  return `<div class="dwork${on ? ' sel' : ''}" role="button" tabindex="0" data-id="${esc(w.id)}" aria-label="${esc(w.title)}" ${S.select ? `aria-pressed="${on}"` : ''}>
+    <span class="dpic"><span class="ph">${kindIcon(w.kind)}</span><img src="${esc(thumb(w))}" alt="" loading="lazy" decoding="async" draggable="false">
+      ${marks ? `<span class="dmarks">${marks}</span>` : ''}${w.color !== 'none' ? `<i class="dcolor c-${w.color}"></i>` : ''}${S.select ? `<span class="mark">${on ? icon.check(14) : ''}</span>` : ''}</span>
+    <span class="t">${esc(w.title)}</span><span class="a">${esc(w.author ?? KINDS[w.kind] ?? '')}</span></div>`;
+}
+
+async function showWorks(part, params, keepScroll = false) {
+  const t = newTurn();
+  const inbox = part === '';
+  const media = inbox ? S.inboxMedia : params.get('m') || S.media;
+  const [root, path] = inbox ? ['', ''] : [params.get('r') ?? '', params.get('p') ?? ''];
+  const key = `${part}|${media}|${root}|${path}`;
+  if (S.key !== key) { S.key = key; S.items = []; S.select = false; S.sel = new Set(); }
+  if (!inbox && media) { S.media = media; store.set('desk.media', media); }
+  const args = { place: inbox ? 'inbox' : 'media', media, root, path, sort: S.sort, q: S.searching ? S.q : '' };
+  const again = (keep = false) => { if (currentRoute() === 'desk') showWorks(part, params, keep); };
+  const el = setScreen(`${head(part, `<button class="icon-btn" data-act="undo" aria-label="元に戻す" hidden>${icon.undo()}</button>
+      <button class="icon-btn" data-act="search" aria-label="${S.searching ? '探すのをやめる' : '探す'}">${S.searching ? icon.close() : icon.search()}</button>
+      <button class="btn plain-btn" data-act="select" style="min-height:44px;padding:0 8px">${S.select ? 'やめる' : '選ぶ'}</button>`)}
+    ${S.searching ? `<label class="search">${icon.search(20)}<input type="search" placeholder="名前・作者・タグで探す" value="${esc(S.q)}" enterkeyhint="search" autocomplete="off"></label>` : ''}
+    <div data-media></div><div data-crumbs></div><div data-body><p class="note">読み込んでいます…</p></div>
+    ${S.select ? `<div style="height:72px"></div><div class="selbar"><button class="icon-btn" data-act="select" aria-label="選ぶのをやめる">${icon.close()}</button><span class="grow" data-count></span>
+      <button class="btn" data-act="more">ほか</button><button class="btn primary" data-act="move">移す</button></div>` : ''}`, keepScroll);
+  const $ = (s) => el.querySelector(s);
+  const body = $('[data-body]');
+  const picked = () => S.items.filter((w) => S.sel.has(w.id));
+  const count = () => {
+    if (!S.select) return;
+    $('[data-count]').textContent = S.sel.size ? `${S.sel.size} 件` : '選んでください';
+    for (const a of ['more', 'move']) $(`.selbar [data-act="${a}"]`).disabled = !S.sel.size;
+  };
+  el.querySelectorAll('[data-act="select"]').forEach((b) => b.addEventListener('click', () => { S.select = !S.select; S.sel = new Set(); again(true); }));
+  $('[data-act="search"]').addEventListener('click', () => { S.searching = !S.searching; S.q = ''; again(); if (S.searching) document.querySelector('.screen .search input')?.focus(); });
+  let typing = 0;
+  $('.search input')?.addEventListener('input', (e) => { clearTimeout(typing); typing = setTimeout(() => { S.q = args.q = e.target.value; load(); }, 350); });
+  $('[data-act="undo"]').addEventListener('click', async () => {
+    if (await ask({ title: '元に戻しますか？', body: S.undo, ok: '元に戻す' }) === 'ok') undo(S.undo, () => again(true));
+  });
+  const done = () => { S.select = false; S.sel = new Set(); again(true); };
+  $('.selbar [data-act="move"]')?.addEventListener('click', () => movePicker(picked(), done));
+  $('.selbar [data-act="more"]')?.addEventListener('click', () => workMenu(picked(), done));
+  count();
+
+  const draw = (r) => {
+    $('[data-media]').innerHTML = root || (inbox && r.media.length < 2) ? '' : `<div class="chips tight">${inbox ? `<button class="chip" data-m="" aria-pressed="${!media}">すべて</button>` : ''}${r.media.map((m) =>
+      `<button class="chip" data-m="${esc(m.id)}" aria-pressed="${m.id === (media || r.current)}">${esc(m.name)}${m.count != null ? `<span>${m.count.toLocaleString()}</span>` : ''}</button>`).join('')}</div>`;
+    el.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => {
+      if (inbox) { S.inboxMedia = b.dataset.m; again(); } else location.hash = mediaLink(b.dataset.m);
+    }));
+    el.querySelector('[data-media] [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    if (root) {
+      const names = path.split('\\').filter(Boolean);
+      $('[data-crumbs]').innerHTML = `<nav class="crumbs" style="margin-top:0" aria-label="フォルダーの道"><a href="${mediaLink(media)}">${esc(r.media.find((m) => m.id === media)?.name ?? 'メディア')}</a>${names.map((n, i) =>
+        (i === names.length - 1 ? `<span aria-current="page">${esc(n)}</span>` : `<a href="${mediaLink(media, root, names.slice(0, i + 1).join('\\'))}">${esc(n)}</a>`)).join('')}</nav>`;
+    }
+    const sorts = [['new', '新しい順'], ['name', '名前順'], ['rating', '評価順']];
+    const left = S.total - S.items.length;
+    const empty = S.searching && S.q ? '<div class="empty"><h2>見つかりません</h2><p>言葉を変えるか、ほかのメディアで探してください。</p></div>'
+      : inbox ? `<div class="empty">${icon.check(40)}<h2>新着はありません</h2><p>「集める」で保存したものは、ここに届きます。</p></div>`
+        : `<div class="empty">${icon.folder(40)}<h2>作品はまだありません</h2><p>新着から、このメディアへ移すと並びます。</p></div>`;
+    body.innerHTML = `${r.folders.length ? `<div class="list" style="margin-bottom:16px">${r.folders.map((f) => `<a class="item" href="${mediaLink(media || r.current || '', f.root, f.path)}">${icon.folder(22)}<span class="grow fr-name">${esc(f.name)}</span><span class="val">${f.count.toLocaleString()}</span>${icon.chevron(18)}</a>`).join('')}</div>` : ''}
+      ${S.total ? `<div class="files-head" style="margin-top:4px"><span class="note">${S.total.toLocaleString()} 件</span><label class="sort"><span class="sr">並べ方</span><select>${sorts.map(([k, l]) => `<option value="${k}" ${k === S.sort ? 'selected' : ''}>${l}</option>`).join('')}</select>${icon.chevron(14)}</label></div>
+        <div class="dgrid">${S.items.map(workHtml).join('')}</div>${left > 0 ? `<p style="text-align:center;margin:20px 0"><button class="btn" data-act="next">続きを出す（あと ${left.toLocaleString()} 件）</button></p>` : ''}` : r.folders.length ? '' : empty}`;
+    body.querySelector('select')?.addEventListener('change', (e) => { S.sort = e.target.value; store.set('desk.sort', S.sort); again(); });
+    body.querySelector('[data-act="next"]')?.addEventListener('click', () => load(true));
+    const grid = body.querySelector('.dgrid');
+    if (!grid) return;
+    grid.addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
+    const workOf = (x) => S.items.find((i) => i.id === x.dataset.id);
+    const toggle = (x) => {
+      const w = workOf(x);
+      if (S.sel.has(w.id)) S.sel.delete(w.id); else S.sel.add(w.id);
+      x.outerHTML = workHtml(w);
+      count();
+    };
+    bindPress(grid, '.dwork', (x) => (S.select ? toggle(x) : workMenu([workOf(x)], () => again(true))), (x) => {
+      if (S.select) { toggle(x); return; }
+      S.select = true; S.sel = new Set([x.dataset.id]); again(true);   // 長押しで、いくつも選ぶ形にする
+    });
+  };
+  async function load(more = false) {
+    let r;
+    try {
+      // 操作のあとに描き直すときは、出していた数だけ読み直す（60 件ずつ）
+      const want = more ? S.items.length + 60 : keepScroll ? Math.max(60, S.items.length) : 60;
+      let items = more ? S.items : [], offset = items.length;
+      do {
+        r = await desk('works', { ...args, offset }, { waiting: () => { if (isTurn(t)) body.innerHTML = STARTING; }, alive: () => isTurn(t) });
+        offset += r.items.length;
+        items = [...items, ...r.items.filter((w) => !items.some((x) => x.id === w.id))];
+      } while (offset < want && offset < r.total && r.items.length);
+      if (!isTurn(t)) return;
+      S.items = items; S.total = r.total;
+      S.sel = new Set([...S.sel].filter((id) => items.some((w) => w.id === id)));
+    } catch (e) {
+      if (!isTurn(t)) return;
+      body.innerHTML = problem(e.message);
+      body.querySelector('[data-act="again"]').addEventListener('click', () => again());
+      return;
+    }
+    draw(r);
+    count();
+    if (more) return;
+    applyPendingScroll();
+    const s = await desk('status').catch(() => null);
+    if (!s || !isTurn(t)) return;
+    S.undo = s.undo;
+    $('[data-act="undo"]').hidden = !s.undo;
+  }
+  await load();
+}
+
+// ---------- 作品の操作 ----------
+/** 本棚の長押し・届いたものから：その作品を PC に聞いて、操作のメニューを出す */
+export async function openWorkById(id, after) {
+  say('PC に聞いています…');
+  try {
+    const r = await desk('works', { ids: [id] }, { waiting: () => say('PC の MediaShelf を起こしています…') });
+    document.querySelectorAll('.note-toast').forEach((x) => x.remove());
+    if (!r.items.length) { say('PC に作品が見つかりません。移したか、消したのかもしれません。'); return; }
+    workMenu(r.items, after);
+  } catch (e) { await ask({ title: '開けませんでした', body: e.message, cancel: '閉じる' }); }
+}
+
+function workMenu(works, after) {
+  const one = works.length === 1 ? works[0] : null;
+  const ids = works.map((w) => w.id);
+  const all = (f) => works.every(f);
+  const run = (op, args = {}) => change(op, { ids, ...args }, after);
+  const fav = all((w) => w.favorite);
+  const actions = [];
+  if (one?.kind === 'manga' && !one.inbox) actions.push({ icon: icon.book(20), label: '読む', run: () => { location.hash = `#/read/${encodeURIComponent(one.id)}`; } });
+  if (!all((w) => w.kept)) actions.push({ icon: icon.moveTo(20), label: 'フォルダーへ移す', run: () => movePicker(works, after) });
+  if (all((w) => w.inbox || w.review)) actions.push({ icon: icon.check(20), label: '確認済みにする（場所はそのまま）', run: () => run('reviewed') });
+  actions.push({ icon: icon.heart(20), label: fav ? 'お気に入りから外す' : 'お気に入りに入れる', run: () => run('favorite', { on: !fav }) },
+    { icon: icon.star(20), label: '評価', val: one?.rating ? `★${one.rating}` : '', run: () => choose('評価', works, [5, 4, 3, 2, 1, 0].map((n) => [n, n ? '★'.repeat(n) : 'なし']), one?.rating, (value) => run('rating', { value })) },
+    { icon: icon.bookmark(20), label: '色ラベル', val: one && one.color !== 'none' ? COLORS.find(([k]) => k === one.color)?.[1] : '', run: () => choose('色ラベル', works, COLORS, one?.color, (value) => run('color', { value }), (k) => `<i class="dot c-${k}"></i>`) },
+    { icon: icon.tag(20), label: 'タグ', val: one ? one.tags.slice(0, 2).join('、') : '', run: () => tagSheet(works, run) },
+    { icon: icon.file(20), label: '年齢区分', val: one ? AGES.find(([k]) => k === one.age)?.[1] : '', run: () => choose('年齢区分', works, AGES, one ? (one.ownAge ? one.age : 'inherit') : null, (value) => run('age', { value })) });
+  if (one && !one.kept) actions.push({ icon: icon.pencil(20), label: '名前を変える', run: () => renameSheet(one, run) });
+  if (!all((w) => w.kept)) actions.push({ icon: icon.trash(20), label: 'PC のごみ箱へ', danger: true, run: async () => {
+    if (works.length > 1 && await ask({ title: `${works.length} 件をごみ箱へ移しますか？`, body: 'PC のごみ箱へ移します。すぐあとなら「元に戻す」で戻せます。', ok: 'ごみ箱へ' }) !== 'ok') return;
+    run('delete');
+  } });
+  actionSheet({ title: one ? one.title : `${works.length} 件`, sub: one ? [one.author, KINDS[one.kind], fmtSize(one.size)].filter(Boolean).join('、') : 'まとめて変えます' }, actions);
+  if (!one) return;
+  const menu = document.querySelector('.menu-head');
+  menu.insertAdjacentHTML('afterbegin', `<span class="dpic menu-pic"><img src="${esc(thumb(one))}" alt=""></span>`);
+  menu.querySelector('.menu-pic img').addEventListener('error', (e) => e.target.parentElement.remove());
+  menu.querySelector('.sub').insertAdjacentHTML('afterend', `<div class="note" style="overflow-wrap:anywhere">${esc(one.folder)}</div>`);
+}
+
+/** 1 つ選ぶシート */
+function choose(title, works, list, cur, pick, lead = () => '') {
+  actionSheet({ title, sub: works.length === 1 ? works[0].title : `${works.length} 件` }, list.map(([k, l]) => ({ icon: lead(k), label: l, val: k === cur ? '今' : '', run: () => pick(k) })));
+}
+
+/** 下から出るシートの枠 */
+function sheet(title, html) {
+  document.querySelector('.ask')?.remove();
+  const el = h(`<div class="ask" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet"><div class="grab"></div><h2 class="ask-title">${esc(title)}</h2>${html}</div></div>`);
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const close = () => { el.remove(); document.removeEventListener('keydown', onKey); };
+  el.addEventListener('click', (e) => { if (e.target === el) close(); });
+  el.querySelector('[data-close]').addEventListener('click', close);
+  document.addEventListener('keydown', onKey);
+  document.body.append(el);
+  return { el, close };
+}
+
+function renameSheet(w, run) {
+  const { el, close } = sheet('名前を変える', `<form class="pair-form"><label>${w.single ? `ファイルの名前（${esc(w.ext)} は付けたまま）` : 'フォルダーの名前'}<input maxlength="200" autocomplete="off" value="${esc(w.name)}"></label>
+    <div class="btns" style="margin-top:0"><button class="btn primary block">変える</button><button type="button" class="btn block plain-btn" data-close>やめる</button></div></form>`);
+  const input = el.querySelector('input');
+  el.querySelector('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    close();
+    if (name && name !== w.name) run('rename', { name });
+  });
+  input.focus();
+}
+
+function tagSheet(works, run) {
+  const add = new Set(), remove = new Set();
+  const have = [...new Set(works.flatMap((w) => w.tags))];
+  const { el, close } = sheet('タグ', `<div data-now></div><form class="tagadd"><input class="plain-input" placeholder="足すタグ" maxlength="60" autocomplete="off" aria-label="足すタグ"><button class="btn">足す</button></form>
+    <div data-cand></div><div class="btns"><button class="btn primary block" data-ok>変える</button><button class="btn block plain-btn" data-close>やめる</button></div>`);
+  const draw = () => {
+    const now = [...have, ...[...add].filter((t) => !have.includes(t))];
+    el.querySelector('[data-now]').innerHTML = now.length ? `<p class="note" style="margin:0 4px">付いているタグ（押すと外します）</p><div class="chips wrap">${now.map((t) => `<button class="chip" data-t="${esc(t)}" aria-pressed="${!remove.has(t)}">${esc(t)}</button>`).join('')}</div>` : '<p class="note" style="margin:0 4px 10px">タグはまだありません</p>';
+    const cand = works.length === 1 ? works[0].candidates.filter((t) => !now.includes(t)) : [];
+    el.querySelector('[data-cand]').innerHTML = cand.length ? `<p class="note" style="margin:12px 4px 0">フォルダーなどから見つけた候補</p><div class="chips wrap">${cand.map((t) => `<button class="chip" data-c="${esc(t)}">${icon.plus(14)}${esc(t)}</button>`).join('')}</div>` : '';
+    el.querySelector('[data-ok]').disabled = !add.size && !remove.size;
+  };
+  const put = (t) => { remove.delete(t); if (!have.includes(t)) add.add(t); };
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-t], [data-c]');
+    if (!b) return;
+    const t = b.dataset.t ?? b.dataset.c;
+    if (b.dataset.c || remove.has(t)) put(t); else if (!add.delete(t)) remove.add(t);
+    draw();
+  });
+  el.querySelector('form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = el.querySelector('input');
+    if (input.value.trim()) { put(input.value.trim()); input.value = ''; draw(); }
+  });
+  el.querySelector('[data-ok]').addEventListener('click', () => { close(); run('tags', { add: [...add], remove: [...remove] }); });
+  draw();
+}
+
+// ---------- 入れる先を選ぶ ----------
+function movePicker(works, after) {
+  const { el, close } = sheet(works.length === 1 ? '移す先' : `${works.length} 件の移す先`, `<label class="search">${icon.search(20)}<input type="search" placeholder="フォルダーの名前で探す" autocomplete="off" enterkeyhint="search"></label>
+    <div class="places-box" data-list><p class="note">読み込んでいます…</p></div><button class="btn block plain-btn" data-close style="margin-top:10px">やめる</button>`);
+  const box = el.querySelector('[data-list]');
+  const stack = [];   // たどってきたフォルダー
+  let asked = 0;
+  const go = (p) => { close(); change('move', { ids: works.map((w) => w.id), root: p.root, path: p.path }, after); };
+  const rows = (list, kind) => list.map((p, i) => `<button class="item" style="width:100%;text-align:left" data-k="${kind}" data-i="${i}">${icon.folder(22)}<span class="grow fr-name">${esc(p.text)}</span>${p.more ? icon.chevron(18) : ''}</button>`).join('');
+  const open = (p) => load(p ? { root: p.root, path: p.path } : {}, p);
+  async function load(args, here = null) {
+    const n = ++asked;
+    let r;
+    try { r = await desk('places', args, { waiting: () => { if (n === asked) box.innerHTML = STARTING; }, alive: () => el.isConnected }); } catch (e) { if (n === asked) box.innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+    if (n !== asked) return;
+    const recent = r.recent ?? [];
+    box.innerHTML = `${here ? `<div class="place-here"><button class="icon-btn" data-up aria-label="1 つ上へ">${icon.back()}</button><span class="grow">${esc(r.here)}</span></div><button class="btn primary block" data-here style="margin-bottom:12px">ここに入れる</button>` : ''}
+      ${recent.length ? `<p class="note" style="margin:0 4px 6px">最近使った先（押すとすぐ移します）</p><div class="list" style="margin-bottom:14px">${rows(recent, 'recent')}</div><p class="note" style="margin:0 4px 6px">メディアのフォルダー</p>` : ''}
+      ${r.places.length ? `<div class="list">${rows(r.places, 'places')}</div>` : `<p class="note" style="margin:0 4px">${here ? 'この中にフォルダーはありません' : args.q ? '見つかりません' : 'メディアのフォルダーがまだありません。PC の MediaShelf でメディアを足してください'}</p>`}`;
+    box.scrollTop = 0;
+    box.querySelector('[data-here]')?.addEventListener('click', () => go(here));
+    box.querySelector('[data-up]')?.addEventListener('click', () => { stack.pop(); open(stack.at(-1)); });
+    box.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
+      const p = (b.dataset.k === 'recent' ? recent : r.places)[Number(b.dataset.i)];
+      if (p.more) { stack.push(p); open(p); } else go(p);
+    }));
+  }
+  let typing = 0;
+  el.querySelector('input').addEventListener('input', (e) => {
+    clearTimeout(typing);
+    typing = setTimeout(() => { stack.length = 0; const q = e.target.value.trim(); load(q ? { q } : {}); }, 350);
+  });
+  open();
+}

@@ -535,7 +535,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         var ct = job.Cancellation.Token;
         try
         {
-            if (FileNames.ResolveFolder(store, job.Source) is null && store.GetSetting(SettingKeys.AskSavePath) != "true")
+            if (FileNames.ResolveFolder(store, job.Source) is null && !AsksPath(job))
                 throw new InvalidOperationException("保存先が未設定です。サイトの画面の「保存先を選ぶ」か「設定」で指定してください。");
 
             controller = await environment!.CreateCoreWebView2ControllerAsync(hostWindow);
@@ -3094,7 +3094,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         // 登録した作者なら「保存先\作者名」、ほかは「保存先\@tmp\ページの作者名」。作者が分からなければ「保存先\@tmp\サイト名」
         var folder = (job.Id.Length > 0 ? CreatorFolders.FolderOf(store, job.Source, job.Id, author) : null)
             ?? (CreatorFolders.Applies(job.Source) ? CreatorFolders.UnknownFolder(store, job.Source) : null) ?? FileNames.ResolveSaveFolder(store, job.Source);
-        if (store.GetSetting(SettingKeys.AskSavePath) == "true")
+        if (AsksPath(job))
         {
             var dialog = new SaveFileDialog
             {
@@ -3117,7 +3117,14 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         });
     }
 
-    static async Task NavigateAsync(CoreWebView2 core, string url, CancellationToken ct)
+    /// <summary>スマホから頼まれた作品（提供元・作品 ID）。PC の前にいないので、保存先の窓は出さずに決まった所へ入れる（2026-12-17）。</summary>
+    internal HashSet<(string Source, string Id)> FromPhone { get; } = [];
+
+    /// <summary>保存のたびに保存先を聞くか。スマホから頼まれたもの・窓を出さずに動いている間（スマホのために起こした本体）は聞かない。</summary>
+    bool AsksPath(DownloadJob job) => store.GetSetting(SettingKeys.AskSavePath) == "true" && !FromPhone.Contains((job.Source, job.Id))
+        && !(Application.Current is { } app && app.Dispatcher.CheckAccess() && app.MainWindow is MainWindow { IsVisible: false });
+
+    internal static async Task NavigateAsync(CoreWebView2 core, string url, CancellationToken ct)
     {
         var results = System.Threading.Channels.Channel.CreateUnbounded<CoreWebView2NavigationCompletedEventArgs>();
         void Handler(object? s, CoreWebView2NavigationCompletedEventArgs e) => results.Writer.TryWrite(e);

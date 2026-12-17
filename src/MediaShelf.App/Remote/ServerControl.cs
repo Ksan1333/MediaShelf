@@ -25,6 +25,17 @@ public static class ServerControl
     /// <summary>動いている MediaShelf 本体に「スマホから見るのページを開いて」と頼む知らせ（ファイルのパスにはならない形）。</summary>
     public const string RemotePageMessage = "<remote-page>";
 
+    /// <summary>
+    /// MediaShelf 本体を、窓を出さずに起こす（2026-12-17。スマホから整理・集めるを使ったとき。App.RunHidden）。
+    /// 本体がもう動いていれば、<see cref="BackgroundMessage"/> を渡すだけで何もしない（窓も前に出さない）。
+    /// </summary>
+    public const string BackgroundArg = "--background";
+
+    public const string BackgroundMessage = "<background>";
+
+    /// <summary>窓を出さずに動いている本体に「終わって」と頼む知らせ（サーバーが終わるとき。窓を出していれば何もしない）。</summary>
+    public const string QuitBackgroundMessage = "<quit-background>";
+
     internal const string MutexName = @"Local\MediaShelf.Server";
     internal const string RestartEventName = @"Local\MediaShelf.Server.Restart";
     internal const string QuitEventName = @"Local\MediaShelf.Server.Quit";

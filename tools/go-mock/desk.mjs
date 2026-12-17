@@ -1,0 +1,87 @@
+// 仮のサーバーの「整理・集める」（/api/desk/*）。本物は MediaShelf 本体（src/MediaShelf.App の PhoneDesk）。中身はすべて架空。
+const palette = ['#3B5BA9', '#A9473B', '#2F7D5B', '#7A4FB8', '#B8860B', '#2D6E8E', '#8E2D5C', '#4F6B2D'];
+const media = [['m1', 'イラスト'], ['m2', '漫画'], ['m3', '動画'], ['m4', '音声'], ['m5', 'ゲーム']];
+const names = ['灯台の朝', '星図の測量士', '海辺の自販機', 'きのこ探偵の事件簿 とても長い題名なので二行で切れるはずの見本', '夜行列車', '第七書架の司書', '屋上の天文部', '雨の観測所'];
+const kinds = { m1: 'image', m2: 'manga', m3: 'video', m4: 'audio', m5: 'game' };
+let seq = 0;
+const work = (m, inbox, folder) => {
+  const i = seq++;
+  return { id: `w${i}`, m, title: `${names[i % names.length]} ${i + 1}`, author: i % 3 ? '灯台工房' : null, kind: kinds[m], single: m !== 'm5', name: `架空の作品 ${i + 1}`, ext: '.png', folder,
+    size: 3e6 * (1 + (i % 40)), added: new Date(Date.parse('2026-12-17T09:00:00+09:00') - i * 3.6e6).toISOString(), age: 'general', ownAge: false, rating: i % 5 === 0 ? 4 : 0,
+    color: i % 7 === 2 ? 'blue' : 'none', favorite: i % 6 === 1, tags: i % 2 ? ['風景', '海'] : [], candidates: ['灯台', '夜'], inbox, review: false, kept: false, v: '1' };
+};
+let works = [...Array.from({ length: 74 }, (_, i) => work(media[i % 5 % 4][0], true, 'PC\\@tmp\\架空サークル')), ...Array.from({ length: 30 }, (_, i) => work(media[i % 5][0], false, 'PC\\架空のフォルダー'))];
+const svg = (i, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${palette[i % palette.length]}"/><circle cx="${w * 0.3}" cy="${h * 0.4}" r="${h * 0.22}" fill="#fff" opacity=".35"/><path d="M0 ${h} L${w * 0.45} ${h * 0.55} L${w * 0.7} ${h * 0.75} L${w} ${h * 0.5} V${h}Z" fill="#000" opacity=".25"/></svg>`;
+const sites = [['rule34video', '動画のサイト'], ['hitomi', '漫画のサイト'], ['pawchive', '投稿のサイト'], ['x', 'X'], ['pixiv', 'pixiv'], ['dlsite', 'DLsite'], ['asmrone', '音声のサイト']];
+let jobs = [{ source: 'pixiv', site: 'pixiv', id: 'j1', title: '灯台の朝', state: 'saving', percent: 42, text: '42%（12 MB / 28 MB）', paused: false }, { source: 'x', site: 'X', id: 'j2', title: '海辺の自販機', state: 'waiting', percent: -1, text: '待っています', paused: false }];
+let problems = [{ source: 'hitomi', site: '漫画のサイト', id: 'j3', title: '夜行列車', state: 'failed', percent: 0, text: '12月17日 9:12　ページを開けませんでした', paused: false }];
+let paused = [{ source: 'dlsite', name: 'DLsite', reason: null }];
+const arrived = Array.from({ length: 80 }, (_, i) => ({ source: 'pixiv', id: `a${i}`, at: new Date(Date.parse('2026-12-17T08:00:00+09:00') - i * 5.4e6).toISOString(), site: 'pixiv', title: names[i % names.length], seconds: null, pages: null, work: i % 4 === 3 ? null : `w${i % 70}` }));
+let undo = null, page = 0, wakes = 0;
+const say = (message, more = {}) => [200, { message, ...more }];
+const refuse = (message) => [409, { error: 'desk_refused', message }];
+const places = [['r1', 'イラスト', 'イラスト'], ['r1', '漫画', '漫画'], ['r1', '動画', '動画'], ['r1', '音声', '音声'], ['r1', 'ゲーム', 'ゲーム']];
+
+/** wake 回までは「起こしています」と返す */
+export async function handleDesk(req, res, p, url, send, readBody, wake) {
+  const m = p.match(/^\/api\/desk\/([a-z-]+)$/);
+  if (!m) return false;
+  const op = m[1];
+  if (wakes < wake) { wakes++; send(res, 409, { error: 'desk_starting', message: 'PC の MediaShelf を起こしています' }); return true; }
+  if (req.method === 'GET') {
+    const n = Number((url.searchParams.get('id') ?? '').replace(/\D/g, '')) || 0;
+    if (n % 11 === 10) send(res, 404, { error: 'not_found' }); else send(res, 200, op === 'pic' ? svg(n, 400, 300) : svg(n, 300, 300), 'image/svg+xml');
+    return true;
+  }
+  const [status, json] = answer(op, await readBody(req).catch(() => ({})) ?? {});
+  send(res, status, json);
+  return true;
+}
+
+function answer(op, a) {
+  const ids = new Set(a.ids ?? []), picked = works.filter((w) => ids.has(w.id));
+  const named = picked.length === 1 ? `「${picked[0].title}」` : `${picked.length} 件`;
+  const keep = (label) => { const before = works.map((w) => ({ ...w })); undo = { label, run: () => { works = before; } }; return { undo: label }; };
+  switch (op) {
+    case 'status': return [200, { inbox: works.filter((w) => w.inbox).length, undo: undo?.label ?? null, busy: false, result: null, resultNumber: 0 }];
+    case 'works': {
+      if (ids.size) return [200, { total: picked.length, offset: 0, items: picked, media: [], current: null, folders: [] }];
+      const inbox = a.place === 'inbox', cur = a.media || (inbox ? '' : 'm1');
+      const base = works.filter((w) => w.inbox === inbox);
+      let list = base.filter((w) => !cur || w.m === cur);
+      const folders = inbox || a.q ? [] : a.root ? [] : [{ root: 'r1', path: 'イラスト\\架空サークル', name: '架空サークル', count: 18 }, { root: 'r1', path: 'イラスト\\灯台工房', name: '灯台工房', count: 7 }];
+      if (a.q) list = list.filter((w) => `${w.title} ${w.author} ${w.tags}`.includes(a.q));
+      if (a.sort === 'name') list = [...list].sort((x, y) => x.title.localeCompare(y.title, 'ja')); else if (a.sort === 'rating') list = [...list].sort((x, y) => y.rating - x.rating);
+      const off = a.offset ?? 0;
+      return [200, { total: list.length, offset: off, items: list.slice(off, off + 60), folders, current: inbox ? null : cur,
+        media: media.map(([id, name]) => ({ id, name, ...(inbox ? { count: base.filter((w) => w.m === id).length } : {}) })).filter((x) => !inbox || x.count) }];
+    }
+    case 'places':
+      if (a.q) return [200, { places: places.filter((x) => x[1].includes(a.q)).map(([root, path, text]) => ({ root, path, text, more: null })) }];
+      if (a.root) return [200, { here: a.path.replaceAll('\\', ' › '), places: a.path.split('\\').length > 2 ? [] : ['架空サークル', '灯台工房', '風景'].map((n, i) => ({ root: a.root, path: `${a.path}\\${n}`, text: n, more: i < 2 })) }];
+      return [200, { recent: [{ root: 'r1', path: 'イラスト\\風景', text: 'イラスト › 風景', more: null }], places: places.map(([root, path, text]) => ({ root, path, text, more: true })) }];
+    case 'move': { const u = keep(`${named}を移した`); for (const w of picked) { w.inbox = false; w.folder = `PC\\${a.path}`; } return say(`${named}を「${a.path}」へ移しました`, u); }
+    case 'delete': { const u = keep(`${named}をごみ箱へ移した`); works = works.filter((w) => !ids.has(w.id)); return say(`${named}をごみ箱へ移しました`, u); }
+    case 'undo': if (undo?.label !== a.label) return refuse('PC で、あとからほかの操作をしています。PC の MediaShelf で確かめてください'); undo.run(); undo = null; return say('元に戻しました');
+    case 'reviewed': for (const w of picked) w.inbox = false; return say(`${named}を確認済みにしました`);
+    case 'favorite': for (const w of picked) w.favorite = a.on; return say(a.on ? `${named}をお気に入りに入れました` : `${named}をお気に入りから外しました`);
+    case 'rating': for (const w of picked) w.rating = a.value; return say(`${named}を★${a.value}にしました`);
+    case 'color': for (const w of picked) w.color = a.value; return say(`${named}の色ラベルを変えました`);
+    case 'age': for (const w of picked) { w.ownAge = a.value !== 'inherit'; w.age = w.ownAge ? a.value : 'general'; } return say(`${named}の年齢区分を変えました`);
+    case 'tags': for (const w of picked) w.tags = [...new Set([...w.tags, ...a.add])].filter((t) => !a.remove.includes(t)); return say(`${named}のタグを変えました`);
+    case 'rename': if (/[\\/:*?"<>|]/.test(a.name)) return refuse('名前に使えない文字があります'); picked[0].name = picked[0].title = a.name; return say(`名前を「${a.name}」に変えました`);
+    case 'sites': return [200, { hidden: false, sites: sites.map(([source, name]) => ({ source, name, home: '' })) }];
+    case 'site-open': page = 0; // 続けて 1 ページ目を返す
+    // falls through
+    case 'site-more': { const n = page++; return [200, { session: 1, source: a.source, url: '', more: page < 3, items: Array.from({ length: 24 }, (_, i) => { const k = n * 24 + i; return { id: `s${k}`, title: names[k % names.length], picture: true, seen: k % 9 === 5, saved: k % 9 === 7, job: null }; }) }]; }
+    case 'site-seen': return say(`${a.ids.length} 件を確認済みにしました`);
+    case 'save': return say('PC に保存を頼みました');
+    case 'save-url': if (!/^https?:/.test(a.url)) return [400, { error: 'desk_refused', message: 'URL ではないようです。作品のページの URL を入れてください' }]; jobs.push({ source: 'web', site: 'Web', id: `u${jobs.length}`, title: a.url, state: 'waiting', percent: -1, text: '待っています', paused: false }); return say('PC に保存を頼みました');
+    case 'jobs': { const off = a.offset ?? 0; return [200, { active: jobs, problems, paused, arrived: arrived.slice(off, off + 60), total: arrived.length, offset: off }]; }
+    case 'cancel': jobs = jobs.filter((j) => j.id !== a.id); return say('保存を取りやめました');
+    case 'forget': problems = problems.filter((j) => j.id !== a.id); return say('一覧から外しました');
+    case 'retry': case 'retry-all': jobs.push(...problems.map((j) => ({ ...j, state: 'waiting', percent: -1, text: '待っています' }))); problems = []; return say('もう一度保存します');
+    case 'pause': paused = paused.filter((x) => x.source !== a.source); if (a.on) paused.push({ source: a.source, name: sites.find((s) => s[0] === a.source)?.[1] ?? a.source, reason: null }); return say(a.on ? '保存を止めました' : '保存を再開しました');
+    default: return [404, { error: 'not_found', message: 'その操作はありません' }];
+  }
+}

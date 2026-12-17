@@ -48,7 +48,7 @@ public sealed partial class ShellViewModel
     /// 作品を順に入れる先へ移し、結果を状態欄に出してから一覧を読み直す。skipped は移さなかった（保管・ゲーム）件数。
     /// 1 件でも移せたら、最近使った先に覚える。
     /// </summary>
-    private async Task RunMovesAsync(IReadOnlyList<WorkSummary> works, MoveDestination destination, int nextIndex, int skipped,
+    private async Task<string> RunMovesAsync(IReadOnlyList<WorkSummary> works, MoveDestination destination, int nextIndex, int skipped,
         Func<Task>? afterReload = null)
     {
         IsExecuting = true;
@@ -179,6 +179,7 @@ public sealed partial class ShellViewModel
             await ScanDroppedAsync(folders, where);
             StatusText = text; // 走査の知らせで、移した結果の文を上書きしない
         }
+        return text;
     }
 
     /// <summary>

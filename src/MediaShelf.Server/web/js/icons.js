@@ -32,5 +32,12 @@ export const icon = {
   text: (s) => svg('<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/><path d="M9.5 12h5M9.5 15.5h5"/>', s),
   plus: (s) => svg('<path d="M12 5v14M5 12h14"/>', s),
   minus: (s) => svg('<path d="M5 12h14"/>', s),
+  moveTo: (s) => svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8.5 13.5h6.5M12.5 11l2.5 2.5-2.5 2.5"/>', s),
+  tag: (s) => svg('<path d="M4 4.5h7.5L20 13l-7 7-8.5-8.5z"/><circle cx="8.2" cy="8.2" r="1.2" fill="currentColor"/>', s),
+  star: (s) => svg('<path d="m12 4 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/>', s),
+  heart: (s) => svg('<path d="M12 19.5S4 15 4 9.3A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.3c0 5.7-8 10.2-8 10.2z"/>', s),
+  pencil: (s) => svg('<path d="M4.5 19.5l1-4L16 5l3 3L8.5 18.5z"/><path d="M14 7l3 3"/>', s),
+  undo: (s) => svg('<path d="M8.5 5 4.5 9l4 4"/><path d="M5 9h9a5 5 0 0 1 0 10H9"/>', s),
+  pause: (s) => svg('<path d="M8.5 5.5v13M15.5 5.5v13"/>', s),
   link: (s) => svg('<path d="M13.5 5H19v5.5"/><path d="m19 5-8 8"/><path d="M10.5 6.5H6a1 1 0 0 0-1 1V18a1 1 0 0 0 1 1h10.5a1 1 0 0 0 1-1v-4.5"/>', s),
 };

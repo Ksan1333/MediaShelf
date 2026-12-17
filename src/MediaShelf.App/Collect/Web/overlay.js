@@ -616,5 +616,22 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', scan, { once: true });
     else scan();
   }
+  // スマホの「集める」（SiteReader）が読む一覧（2026-12-17）：見えないブラウザで開いたページから、作品を出てきた順に渡す
+  if (cfg.reader) {
+    const thumbs = Object.create(null);   // X は見えなくなった投稿を消すので、見えたときの絵を覚えておく
+    const keepThumbs = () => { for (const [a, e] of entries) if (!thumbs[e.id] && a.isConnected) thumbs[e.id] = thumbOf(a) || absUrl(a.querySelector('video')?.getAttribute('poster') || ''); };
+    window.__mediaDeskRead = () => {
+      scan();
+      keepThumbs();
+      return { items: Object.values(known).filter((k) => k.id !== pageId).map((k) => ({ ...k, thumb: thumbs[k.id] || '' })), next: !!findNext(), url: location.href };
+    };
+    window.__mediaDeskMore = () => {
+      keepThumbs();
+      if (findNext()) { goNext(); return 'next'; }
+      const before = scrollY;
+      scrollTo(0, document.documentElement.scrollHeight);
+      return scrollY > before + 40 ? 'scroll' : 'end';
+    };
+  }
   start();
 })();

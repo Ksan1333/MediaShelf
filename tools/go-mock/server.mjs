@@ -3,12 +3,14 @@
 // 依存なし。使い方: node tools/go-mock/server.mjs [--port 8766] [--place home|away] [--slow 0] [--code 123456] [--paired]
 //   ブラウザーで http://127.0.0.1:8766/ を開く。--place away で「外出先」として返す。
 //   --slow <ミリ秒> でページの返事を遅らせる（読み込み中・保存の進み具合の見た目を確かめる）。
+//   --wake <回数> で、整理・集めるの初めの何回かを「PC の MediaShelf を起こしています」にする。
 //   ペアリングのコードは --code（既定 123456）。--paired でペアリングなしに見られる（画面を撮るとき）。
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { handleDesk } from './desk.mjs';
 import { handleFiles } from './files.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -228,7 +230,8 @@ createServer(async (req, res) => {
     }
     if (p.startsWith('/api/') && !device && !openAll) return send(res, 401, { error: 'unauthorized', message: 'ペアリングしてください' });
     if (await handleFiles(req, res, p, url, send)) return;
-    if (p === '/api/me') return send(res, 200, { owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
+    if (await handleDesk(req, res, p, url, send, readBody, Number(opt('wake', '0')))) return;
+    if (p === '/api/me') return send(res, 200, { desk: true, owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
     if (p === '/api/shelf/media') return send(res, 200, [{ id: 'manga', name: 'マンガ', icon: 'book', count: works.size }]);
     if (p === '/api/shelf/folders') return send(res, 200, foldersJson(url.searchParams.get('parent')));
     if (p === '/api/shelf/works') {

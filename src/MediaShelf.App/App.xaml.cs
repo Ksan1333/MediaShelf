@@ -56,14 +56,27 @@ public partial class App : Application
         // 「前に出て」と、ほかのアプリから開くファイル（v1.13.0）を、起動の最初から受け取る。データを写す・DB を更新している間はその窓を前に出し、
         // 届いたファイルは窓ができてから開く（前は窓を出したあとで待ち受け始め、それまでに開いたファイルはもう 1 つの MediaShelf で開いていた）
         var messages = new InstanceMessages(BringToFront);
-        OpenFileChannel.Listen(message => Dispatcher.InvokeAsync(() => messages.ReceiveAsync(message)), _listening.Token);
+        // 2026-12-17: スマホのために窓を出さずに起こした（--background）。だれかが PC で開いたら（前に出て・ファイルを開いて）、そこで窓を出す
+        var background = e.Args.Contains(Remote.ServerControl.BackgroundArg);
+        OpenFileChannel.Listen(message => Dispatcher.InvokeAsync(() =>
+        {
+            if (message == Remote.ServerControl.BackgroundMessage)
+                return Task.CompletedTask; // もう動いている
+            if (message == Remote.ServerControl.QuitBackgroundMessage)
+            {
+                _quitHidden?.Invoke();
+                return Task.CompletedTask;
+            }
+            _showRequested = true;
+            return messages.ReceiveAsync(message);
+        }), _listening.Token);
 
         var (storedDirectory, moved) = AppComposition.ResolveDataDirectory(AppComposition.PreviousDataDirectory, AppComposition.DefaultDataDirectory);
         var copied = AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, storedDirectory);
         UseTheme(new ViewSettingsStore(Path.Combine(storedDirectory, "settings.json")).Load().Theme); // 最初の窓（データを写す・DB を更新する）より前
         // .ksanhub が別のドライブ（USB の HDD など）にあれば、SSD に写したもので動かし、終わるたびに書き戻す（2026-11-12）。
         // エクスプローラーから開いたビュワーだけの起動では、写すのを待たせない（写し直しが要るときは .ksanhub 側をそのまま使う）
-        var placement = await Views.DataMirrorWindow.PrepareAsync(this, storedDirectory, allowSeed: OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is null);
+        var placement = await Views.DataMirrorWindow.PrepareAsync(this, storedDirectory, allowSeed: OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is null && !background);
         var dataDirectory = placement.WorkDirectory;
         MediaShelf.App.Collect.CrashLog.Start(MediaShelf.App.Collect.CollectView.CollectFolder(dataDirectory));
         // 2026-11-22 ユーザー指摘「なんか起動しないんだけど」: DB の版を上げるときは、裏で上げて窓に進み具合を出す
@@ -136,6 +149,7 @@ public partial class App : Application
         if (FolderArgument.MessageFrom(e.Args, skipExe: false) is { } asked && asked != FolderArgument.HomeMessage)
             shell.OpenFromWindows(asked, inPlace: true);
 
+        var desk = new Remote.PhoneDesk(Dispatcher, shell, () => (MainWindow as MainWindow)?.Shell.CollectForPhone(shell)); // 2026-12-17: スマホからの整理と集める
         Task? reload = null;
         // ふつうの MediaShelf として動き始める: ライブラリを読み込み、再走査・自動のタグ
         async Task StartLibrary()
@@ -156,6 +170,7 @@ public partial class App : Application
             // MediaPick のデータを取り込む（統合の段階2）。ライブラリの読み込みと並べて、裏で済ませる
             var import = Task.Run(() => AppComposition.ImportMediaPick(dataDirectory));
             await reload;
+            desk.Ready();
             if (await import is { } imported)
                 shell.StatusText = imported;
             // 形式・音楽フォルダーを変えたあと走査し終えていないルートを走査する（v0.52.0）
@@ -178,8 +193,12 @@ public partial class App : Application
             await shell.OpenFileAsync(openPath!);
 
         Views.TabWindows.BindBeforeShow(MainWindow); // 2026-11-25: 隠れている画面まで最初に並べない（TabWindows.BindBeforeShow）
-        MainWindow.Show();
+        if (background && !_showRequested)
+            RunHidden(shell, desk, () => create.Run.IsActive);
+        else
+            MainWindow.Show();
         RenderWarmup.Stop(); // 2026-12-15: 先に始めておいた描画の準備（Program）は、ここで役目が終わる
+        Remote.DeskChannel.Listen(desk.HandleAsync, _listening.Token);
         // 2026-11-30: スマホから見るサーバーを「Windows の起動時に起動」にしていて、動いていなければ（更新のあと・トレイから終了したあと）裏で起こす
         _ = Task.Run(Remote.ServerControl.StartIfEnabled);
         // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）。
@@ -239,12 +258,61 @@ public partial class App : Application
         await StartLibrary();
     }
 
+    private bool _showRequested;
+    private Action? _showHidden;
+    private Action? _quitHidden;
+
+    /// <summary>窓を出さないまま、スマホから何も頼まれなければ終わるまでの長さ。</summary>
+    private static readonly TimeSpan HiddenQuiet = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// 窓を出さずに動く（2026-12-17 ユーザー回答「画面を出さずに自動で起こす」）。PC で開かれたら窓を出し、ふつうの MediaShelf になる。
+    /// 頼まれなくなって 10 分たち、保存・移動・走査・生成がなければ、自分で終わる。
+    /// </summary>
+    private void RunHidden(ViewModels.ShellViewModel shell, Remote.PhoneDesk desk, Func<bool> isCreating)
+    {
+        var window = MainWindow!;
+        new System.Windows.Interop.WindowInteropHelper(window).EnsureHandle(); // 保存のための見えないブラウザの親になる
+        bool IsBusy() => shell.IsPhoneBusy || shell.IsExecuting || shell.IsScanning || shell.IsBackupInProgress || desk.IsCollecting || isCreating();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
+        var quitWanted = false;
+        void Stop()
+        {
+            timer.Stop();
+            _showHidden = _quitHidden = null;
+        }
+        _showHidden = () =>
+        {
+            Stop();
+            window.Show();
+        };
+        _quitHidden = () =>
+        {
+            // ファイルを移している・生成している途中なら、終わってから閉じる（待っている保存は、次に起きたときに続ける）
+            if (shell.IsPhoneBusy || shell.IsExecuting || isCreating())
+            {
+                quitWanted = true;
+                timer.Interval = TimeSpan.FromSeconds(1);
+                return;
+            }
+            Stop();
+            window.Close();
+        };
+        timer.Tick += (_, _) =>
+        {
+            if (quitWanted || desk.Quiet > HiddenQuiet && !IsBusy())
+                _quitHidden?.Invoke();
+        };
+        timer.Start();
+    }
+
     /// <summary>
     /// 出ている窓を前に出す（2 回目の起動・ほかのアプリからファイルを開くよう頼まれたとき）。
     /// 起動の途中はデータを写す・DB を更新している窓、そのあとはメインの窓（2026-11-22）。
     /// </summary>
     private void BringToFront()
     {
+        _showHidden?.Invoke();
         var window = MainWindow is { IsVisible: true } main ? main : Windows.OfType<Window>().FirstOrDefault(w => w.IsVisible);
         if (window is null)
             return; // まだ窓を出していない（このあと出す窓は前に出る）

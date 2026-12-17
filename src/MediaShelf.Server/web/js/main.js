@@ -3,6 +3,7 @@
 import { api, coverUrl, net, progress, reconnect, settings, store } from './api.js';
 import { closeComikeMap, showComike } from './comike.js';
 import { comikeToday, hasComike, sendChanges } from './comike-data.js';
+import { openWorkById, showDesk } from './desk.js';
 import { icon } from './icons.js';
 import { enqueue, fmtSize, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
 import { bindTransferSection, closeFileViewer, showFiles, transferSectionHtml } from './files.js';
@@ -45,7 +46,7 @@ function start() {
   // 使っている途中で PC の MediaShelf が閉じられた：一覧は保存済みだけにする（ビューアはそのまま。保存した作品なら読み続けられる）
   window.addEventListener('msgo:pcdown', () => {
     const r = currentRoute();
-    if (['gallery', 'search', 'files'].includes(r)) route();
+    if (['gallery', 'search', 'files', 'desk'].includes(r)) route();
     refreshRecent();
   });
   if (net.place === 'home' && net.online) resumeWifi(); else run();
@@ -101,6 +102,7 @@ function route() {
   const hash = location.hash || '#/gallery';
   if (name === 'files') placeHash = '#/files';
   else if (name === 'comike') placeHash = '#/comike';
+  else if (name === 'desk') placeHash = '#/desk';
   else if (name === 'gallery') placeHash = params.get('t') === 'saved' ? '#/gallery?t=saved' : '#/gallery';
   document.querySelectorAll('.nav a').forEach((a) => {
     const tab = ['search', 'transfer', 'settings', 'resume'].includes(name) ? name : 'gallery';
@@ -125,6 +127,7 @@ function route() {
     case 'transfer': return showTransfer();
     case 'files': return showFiles();
     case 'comike': return showComike(idClean, params);
+    case 'desk': return showDesk(idClean, params);
     case 'settings': return showSettings();
     default:
       view.folder = params.get('f') || null;
@@ -132,7 +135,7 @@ function route() {
       return showGallery();
   }
 }
-const currentRoute = () => location.hash.replace(/^#\//, '').split(/[/?]/)[0] || 'gallery';
+export const currentRoute = () => location.hash.replace(/^#\//, '').split(/[/?]/)[0] || 'gallery';
 
 /** 今の画面のまま、アドレスだけを変える（探す言葉・配置図のホールなど。戻ってきたときに同じ所から始める） */
 export function replaceHash(hash) {
@@ -154,7 +157,7 @@ export function goBack(fallback) { if (steps > 1) history.back(); else swapTo(fa
 /** ギャラリーの上の「見る場所」の切り替え。外出先やつながらないときは、見られる場所だけを出す */
 export function placeTabs(cur) {
   const tabs = [net.canReadPc && ['pc', 'PC の棚', '#/gallery'], net.online && ['files', 'フォルダー', '#/files'],
-    hasComike() && ['comike', 'コミケ', '#/comike'], ['saved', '保存済み', '#/gallery?t=saved']].filter(Boolean);
+    net.online && store.get('desk', false) && ['desk', '整理', '#/desk'], hasComike() && ['comike', 'コミケ', '#/comike'], ['saved', '保存済み', '#/gallery?t=saved']].filter(Boolean);
   return tabs.length < 2 ? '' : `<nav class="seg places" aria-label="見る場所">${tabs.map(([k, label, href]) =>
     `<a href="${href}" ${k === cur ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
 }
@@ -434,6 +437,7 @@ function openMenu(key) {
   } else if (net.canReadPc) {
     actions.push({ icon: icon.download(20), label: '端末にダウンロード（外でも読む）', run: () => startSaving([it]) });
   }
+  if (net.canReadPc && store.get('desk', false)) actions.push({ icon: icon.moveTo(20), label: '整理する（移す・タグ・ごみ箱）', run: () => openWorkById(it.id, () => { if (currentRoute() === 'gallery') showGallery(true); }) });
   if (net.canReadPc) actions.push({ icon: icon.file(20), label: '作品の情報（しおり・タグ）', run: () => { location.hash = `#/work/${encodeURIComponent(it.id)}`; } });
   actionSheet({ ...it, sub: [it.author, it.pages ? `${it.pages} ページ` : null, p?.finished ? '読了' : reading ? `${p.page + 1} ページまで` : null].filter(Boolean).join('・') }, actions);
 }

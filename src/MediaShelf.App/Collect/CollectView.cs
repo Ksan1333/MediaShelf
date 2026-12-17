@@ -452,7 +452,7 @@ public sealed partial class CollectView : UserControl
     Task? browsersStarting;
 
     /// <summary>ブラウザの環境を作る（1 回だけ。同時に呼ばれたら同じものを待つ。失敗したら、次に呼ばれたときにまた試す）。</summary>
-    async Task InitializeBrowsersAsync()
+    internal async Task InitializeBrowsersAsync()
     {
         if (environment is not null || downloads is null)
             return;
