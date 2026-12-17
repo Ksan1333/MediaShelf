@@ -28,6 +28,7 @@ internal sealed class TempDirectory : IDisposable
     /// <summary>画面の切り替えで裏の読み込み（設定画面のパターン等）が DB を開いたままのことがあるので、少し待って再試行する。</summary>
     public void Dispose()
     {
+        MediaShelf.App.Services.ViewSettingsStore.Flush(); // 設定は裏で書く。消したあとに書いて、フォルダーを作り直さないように
         for (var attempt = 0; ; attempt++)
         {
             try

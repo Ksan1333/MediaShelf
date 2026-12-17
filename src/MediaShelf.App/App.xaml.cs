@@ -173,6 +173,7 @@ public partial class App : Application
             UiActivity.Mark("終了処理"); // 閉じる処理（再生を止めて保存する）で止まったら、見張りの記録で分かるように
             ExitWatchdog.Start(kill: () =>
             {
+                ViewSettingsStore.Flush(TimeSpan.FromSeconds(2));
                 DataMirror.LaunchMirror(placement);
                 System.Diagnostics.Process.GetCurrentProcess().Kill();
             }, clues: () => ExitClues.Write(Dispatcher, () => Windows.Cast<Window>(), MediaShelf.App.Collect.CrashLog.Write));
@@ -286,6 +287,7 @@ public partial class App : Application
         Exit += (_, _) =>
         {
             stopping?.Wait(TimeSpan.FromSeconds(8)); // 間に合わなければ、プロセスが終わるときに一緒に終わる（KillOnCloseJob）
+            ViewSettingsStore.Flush(); // 設定は裏で書くので、書き終えてから写す・終わる
             MediaShelf.App.Collect.CrashLog.Write("終了処理 アプリを終える");
             _listening.Cancel();
             _winE?.Dispose();

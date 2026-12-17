@@ -149,6 +149,7 @@ public sealed class SectionGroupTests : IDisposable
         shell.Reload();
         shell.SetGroupByCommand.Execute(GroupBy.Month);
 
+        ViewSettingsStore.Flush();
         Assert.Contains("\"Month\"", File.ReadAllText(path));
     }
 

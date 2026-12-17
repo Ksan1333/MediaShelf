@@ -185,6 +185,7 @@ public sealed class ViewSettingsStore(string path)
 
     public ViewSettings Load()
     {
+        Flush();
         try
         {
             if (!File.Exists(path))
@@ -230,15 +231,64 @@ public sealed class ViewSettingsStore(string path)
 
     public static GroupDisplay Supported(GroupDisplay value) => value == GroupDisplay.Collapsed ? GroupDisplay.Sections : value;
 
-    /// <summary>一時ファイルに書いてから置き換える（書き込み途中で壊さない）。失敗しても例外にしない。</summary>
+    /// <summary>
+    /// 設定を書く。中身はここで文字にし、ファイルに書くのは裏のスレッド（ディスクが忙しいと、数 KB を書くだけで画面が 7〜9 秒止まったため）。
+    /// 続けて保存したときは、最後のものだけを書く。書き終わるのを待つには <see cref="Flush"/>。
+    /// </summary>
     public void Save(ViewSettings settings)
+    {
+        var text = JsonSerializer.Serialize(settings, Options);
+        lock (Gate)
+        {
+            Waiting[_file] = text;
+            if (_writing is null)
+                _writing = Task.Run(WriteWaiting);
+        }
+    }
+
+    private static readonly Lock Gate = new();
+    private static readonly Dictionary<string, string> Waiting = new(StringComparer.OrdinalIgnoreCase);
+    private static Task? _writing;
+
+    private readonly string _file = Path.GetFullPath(path);
+
+    /// <summary>まだ書いていない設定を書き終えるまで待つ（アプリを終える前・読み直す前）。時間内に終わらなければ false。</summary>
+    public static bool Flush(TimeSpan? limit = null)
+    {
+        Task? writing;
+        lock (Gate)
+            writing = _writing;
+        return writing is null || writing.Wait(limit ?? TimeSpan.FromSeconds(10));
+    }
+
+    private static void WriteWaiting()
+    {
+        while (true)
+        {
+            KeyValuePair<string, string> next;
+            lock (Gate)
+            {
+                if (Waiting.Count == 0)
+                {
+                    _writing = null;
+                    return;
+                }
+                next = Waiting.First();
+                Waiting.Remove(next.Key);
+            }
+            Write(next.Key, next.Value);
+        }
+    }
+
+    /// <summary>一時ファイルに書いてから置き換える（書き込み途中で壊さない）。失敗しても例外にしない。</summary>
+    private static void Write(string file, string text)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            var temp = path + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(settings, Options));
-            File.Move(temp, path, overwrite: true);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            var temp = file + ".tmp";
+            File.WriteAllText(temp, text);
+            File.Move(temp, file, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

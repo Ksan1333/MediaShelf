@@ -67,6 +67,7 @@ public sealed class FormatPageTests : IDisposable
         dialogs.ConfirmResult = true;
         await shell.DeleteFolderFormatCommand.ExecuteAsync(shell.FolderFormatRows.Single(r => r.Name == "架空の形式"));
         shell.IsInboxPreview = !shell.IsInboxPreview; // 設定を保存し直す
+        ViewSettingsStore.Flush();
         var saved = File.ReadAllText(settingsPath);
         Assert.DoesNotContain("SidebarItems", saved);
         Assert.DoesNotContain("TranslationDictionary", saved);
