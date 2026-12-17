@@ -97,6 +97,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(CollectPageName));
         OnPropertyChanged(nameof(IsHomePage));
         OnPropertyChanged(nameof(IsHomeWelcome));
+        if (IsTagsPage)
+            RaiseRescanScope(); // 走査するものがないので、再走査を淡色にする（一覧の画面は、一覧を作るときに知らせる）
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(ShowAddFolders));
         OnPropertyChanged(nameof(EmptyMessage));
