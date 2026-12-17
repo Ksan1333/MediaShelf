@@ -19,6 +19,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(BackgroundHasSizes));
         OnPropertyChanged(nameof(BackgroundHasMediaSettings));
         OnPropertyChanged(nameof(BackgroundCanAddMedia));
+        OnPropertyChanged(nameof(BackgroundHasHiddenMedia));
         OnPropertyChanged(nameof(BackgroundHasListOptions));
         OnPropertyChanged(nameof(BackgroundViewMode));
     }

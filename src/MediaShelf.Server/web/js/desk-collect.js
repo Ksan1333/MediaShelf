@@ -1,4 +1,4 @@
-// 集める（2026-12-17 ユーザー回答「GO の中に新着の一覧も出す」）。URL を送って PC に保存してもらう・進み具合と届いたもの・PC が読んだサイトの一覧。
+// 集める（2026-12-17 ユーザー回答「GO の中に新着の一覧も出す」）。進み具合と届いたもの・PC が読んだサイトの一覧。
 // サイトを開くのも保存するのも PC（PC のログインを使う）。この端末に来るのは、題名と小さな絵だけ。
 import { store } from './api.js';
 import { desk, head, isTurn, newTurn, openWorkById, problem, say, STARTING } from './desk.js';
@@ -20,26 +20,9 @@ const C = { arrived: [], total: 0 };
 export async function showCollect() {
   const t = newTurn();
   const el = setScreen(`${head('collect')}
-    <form class="tagadd urladd"><label class="search" style="margin:0">${icon.link(20)}<input type="url" inputmode="url" placeholder="作品やサイトの URL" autocomplete="off" aria-label="作品やサイトの URL"></label><button class="btn primary">保存</button></form>
     <div data-body><p class="note" style="margin-top:16px">読み込んでいます…</p></div>`, true);
   const $ = (s) => el.querySelector(s);
   const body = $('[data-body]');
-  const form = $('form');
-  form.noValidate = true;   // 題名と URL がつながった文（スマホの共有）も受け取る
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const input = form.querySelector('input');
-    const url = input.value.trim();
-    if (!url) return;
-    try {
-      const r = await desk('save-url', { url }, { waiting: () => say('PC の MediaShelf を起こしています…') });
-      if (!isTurn(t)) return;
-      input.value = '';
-      if (r.open) { location.hash = siteLink(r.open.source, r.open.url); return; }
-      say(r.message);
-      refresh();
-    } catch (err) { await ask({ title: '保存を頼めませんでした', body: err.message, cancel: '閉じる' }); }
-  });
 
   let sites, jobs;
   const opts = { waiting: () => { if (isTurn(t)) body.innerHTML = STARTING; }, alive: () => isTurn(t) };
@@ -66,7 +49,7 @@ export async function showCollect() {
     const left = C.total - C.arrived.length;
     const got = C.arrived.length ? `<h2 class="section-title">届いたもの</h2><div class="dgrid">${C.arrived.map((a, i) => `<div class="dwork" role="button" tabindex="0" data-i="${i}" aria-label="${esc(a.title)}"><span class="dpic"><span class="ph">${icon.image(26)}</span><img src="${esc(pic(a.source, a.id ?? ''))}" alt="" loading="lazy" decoding="async"></span>
       <span class="t">${esc(a.title)}</span><span class="a">${esc(`${new Date(a.at).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })} ${a.site}`)}</span></div>`).join('')}</div>${left > 0 ? `<p style="text-align:center;margin:20px 0"><button class="btn" data-act="older">前のものも出す（あと ${left.toLocaleString()} 件）</button></p>` : ''}`
-      : `<div class="empty">${icon.download(40)}<h2>届いたものはまだありません</h2><p>サイトの新着から選ぶか、URL を入れると、PC が保存します。</p></div>`;
+      : `<div class="empty">${icon.download(40)}<h2>届いたものはまだありません</h2><p>サイトの新着から選ぶと、PC が保存します。</p></div>`;
     if (got !== arrivedHtml) arrivedBox.innerHTML = arrivedHtml = got;
   }
   const take = (r) => {

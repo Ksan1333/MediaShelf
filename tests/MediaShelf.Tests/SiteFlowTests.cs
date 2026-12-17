@@ -40,8 +40,6 @@ public sealed class SiteFlowTests : IDisposable
     /// <summary>架空のページ（絵は、取りに行かないように中に書き込む）。</summary>
     private static string? FakeSite(string source)
     {
-        if (source == CollectWindow.Url)
-            return "<!doctype html><meta charset=utf-8><title>架空の動画のページ</title><p>架空の動画</p>";
         var name = source switch { Sources.Rule34Video => "rule34video", Sources.Hitomi => "hitomi", Sources.Pawchive => "pawchive", _ => null };
         return name is null ? null : File.ReadAllText(Path.Combine(Folder(), name + ".html"))
             .Replace("/thumbs/${id}.svg", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMjAiIGhlaWdodD0iMTgwIi8+");
@@ -212,58 +210,7 @@ public sealed class SiteFlowTests : IDisposable
         }
     });
 
-    /// <summary>「URL から保存」: ページの右下のボタンで予約し、もう一度押すと取りやめる。帯のボタンも同じ。すぐの 2 度押しでは取りやめない。</summary>
-    [Fact]
-    public void AnyPage_IsSavedFromItsButton_AndTakenBack() => UiThread.Run(async () =>
-    {
-        var collect = Open();
-        try
-        {
-            var (bar, address) = (collect.Bar, (TextBox)collect.AddressHost.Content);
-            collect.View.Show(ShellViewModel.SitesLabel);
-            collect.View.SelectTab("URL から保存");
-            await CollectWindow.WaitAsync(() => collect.Started.Contains(CollectWindow.Url), "URL から保存のブラウザ");
-            Assert.Equal("", address.Text); // 最初の画面では空
-            Assert.Equal(Visibility.Collapsed, bar.ItemButton.Visibility);
-
-            Assert.True(collect.View.OpenTyped("example.com/watch/1"));
-            await CollectWindow.WaitAsync(() => bar.ItemButton.Visibility == Visibility.Visible && address.Text == "https://example.com/watch/1", "動画のページ");
-            Assert.Equal("このページの動画を保存", bar.ItemButton.Content);
-
-            var page = collect.Browsers.Single(b => b.Page == CollectWindow.Url).Browser.CoreWebView2;
-            await CollectWindow.WaitAsync(() => page.DocumentTitle == "架空の動画のページ", "ページの中身");
-            var size = JsonDocument.Parse(await page.ExecuteScriptAsync("[innerWidth, innerHeight]")).RootElement;
-            async Task MouseAsync(string type, double x, double y) => await page.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent",
-                JsonSerializer.Serialize(new { type, x, y, button = type == "mouseMoved" ? "none" : "left", clickCount = type == "mouseMoved" ? 0 : 1 }));
-            async Task ClickAsync()
-            {
-                var (x, y) = (size[0].GetDouble() - 70, size[1].GetDouble() - 38); // 右下のボタンの上
-                await MouseAsync("mouseMoved", x, y);
-                await MouseAsync("mousePressed", x, y);
-                await MouseAsync("mouseReleased", x, y);
-            }
-            await ClickAsync();
-            await ClickAsync(); // ダブルクリック
-            await CollectWindow.WaitAsync(() => collect.Downloads.Jobs.Count == 1 && bar.ItemText.Text == "待機中", "保存の予約");
-            Assert.Equal((Sources.Web, "架空の動画のページ"), (collect.Downloads.Jobs[0].Source, collect.Downloads.Jobs[0].Title));
-            await Task.Delay(900);
-            Assert.Single(collect.Downloads.Jobs);
-            await ClickAsync();
-            await CollectWindow.WaitAsync(() => collect.Downloads.Jobs.Count == 0, "取りやめ");
-            await CollectWindow.WaitAsync(() => bar.ItemButton.Content is "このページの動画を保存", "帯のボタン");
-
-            await CollectWindow.PressAsync(bar.ItemButton, "このページの動画を保存");
-            await CollectWindow.WaitAsync(() => bar.ItemButton.Content is "取りやめる", "保存の予約");
-            await CollectWindow.PressAsync(bar.ItemButton, "取りやめる");
-            await CollectWindow.WaitAsync(() => collect.Downloads.Jobs.Count == 0, "取りやめ");
-        }
-        finally
-        {
-            await collect.CloseAsync();
-        }
-    });
-
-    /// <summary>URL の欄: 対応サイトの URL はそのサイト、ほかの URL は「URL から保存」、言葉は今のサイトの中の検索。X の投稿の URL は保存を予約する。</summary>
+    /// <summary>URL の欄: 対応サイトの URL はそのサイト、ほかの URL は開かずに知らせ、言葉は今のサイトの中の検索。X の投稿の URL は保存を予約する。</summary>
     [Fact]
     public void TheAddressBox_OpensUrls_AndSearchesTheSite() => UiThread.Run(async () =>
     {
@@ -289,9 +236,9 @@ public sealed class SiteFlowTests : IDisposable
             Assert.Equal(["X"], collect.ShownPages);
             Assert.Equal(["1000000000000000001", "1000000000000000002"], collect.Downloads.Jobs.Select(j => j.Id).Order());
 
-            Assert.True(collect.View.OpenTyped("https://example.com/watch/1"));
-            Assert.Equal(["URL から保存"], collect.ShownPages);
-            await CollectWindow.WaitAsync(() => collect.Opened(CollectWindow.Url).Contains("https://example.com/watch/1"), "URL から保存のページ");
+            Assert.False(collect.View.OpenTyped("https://example.com/watch/1")); // 2026-12-17: 「URL から保存」はなくした
+            Assert.Contains("対応していないサイト", collect.Shell.StatusText);
+            Assert.Equal(["X"], collect.ShownPages);
         }
         finally
         {

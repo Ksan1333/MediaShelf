@@ -18,7 +18,7 @@ internal static class DeskApi
     {
         "status", "works", "places",
         "move", "delete", "reviewed", "unreview", "favorite", "rating", "color", "age", "tags", "rename", "undo",
-        "sites", "site-open", "site-more", "site-seen", "save", "save-url", "jobs", "retry", "retry-all", "cancel", "pause", "forget",
+        "sites", "site-open", "site-more", "site-seen", "save", "jobs", "retry", "retry-all", "cancel", "pause", "forget",
     };
 
     /// <summary>絵（作品のサムネイル・届いたもの・サイトの一覧の絵）。</summary>

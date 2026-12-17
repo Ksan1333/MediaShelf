@@ -76,7 +76,6 @@ function answer(op, a) {
     case 'site-more': { const n = page++; return [200, { session: 1, source: a.source, url: '', more: page < 3, items: Array.from({ length: 24 }, (_, i) => { const k = n * 24 + i; return { id: `s${k}`, title: names[k % names.length], picture: true, seen: k % 9 === 5, saved: k % 9 === 7, job: null }; }) }]; }
     case 'site-seen': return say(`${a.ids.length} 件を確認済みにしました`);
     case 'save': return say('PC に保存を頼みました');
-    case 'save-url': if (!/^https?:/.test(a.url)) return [400, { error: 'desk_refused', message: 'URL ではないようです。作品のページの URL を入れてください' }]; jobs.push({ source: 'web', site: 'Web', id: `u${jobs.length}`, title: a.url, state: 'waiting', percent: -1, text: '待っています', paused: false }); return say('PC に保存を頼みました');
     case 'jobs': { const off = a.offset ?? 0; return [200, { active: jobs, problems, paused, arrived: arrived.slice(off, off + 60), total: arrived.length, offset: off }]; }
     case 'cancel': jobs = jobs.filter((j) => j.id !== a.id); return say('保存を取りやめました');
     case 'forget': problems = problems.filter((j) => j.id !== a.id); return say('一覧から外しました');

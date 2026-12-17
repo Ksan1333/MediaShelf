@@ -47,7 +47,7 @@ public sealed partial class CollectView
                     return DeskChannel.Refuse("そのサイトは開けません");
                 var url = Text("url") is { Length: > 0 } asked ? asked : home;
                 // ほかのサイトは開かない（ログインしたブラウザなので、決まったサイトだけにする）
-                if (!WebVideo.IsValidUrl(url, out url) || !System.Text.RegularExpressions.Regex.IsMatch(new Uri(url).Host, SitePage.HostPattern(source), System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                if (!WebUrl.IsValidUrl(url, out url) || !System.Text.RegularExpressions.Regex.IsMatch(new Uri(url).Host, SitePage.HostPattern(source), System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                     return DeskChannel.Refuse("そのサイトのページではありません");
                 return await ReadSiteAsync(source, r => r.OpenAsync(source, url, cancel)!);
             }
@@ -68,8 +68,6 @@ public sealed partial class CollectView
                 var results = items.Select(i => Save(source, i.Id, i.Url, i.Title, i.Thumb)).ToList();
                 return results.Count == 1 ? Say(SaveText(results[0])) : Say($"{results.Count(r => r == EnqueueResult.Added)} 件の保存を頼みました");
             }
-            case "save-url":
-                return SaveUrl(Text("url"), request.HideR18);
             case "jobs":
                 return Ok(await PhoneJobsAsync(args["offset"]?.GetValue<int>() ?? 0, request.HideR18));
             case "retry":
@@ -173,8 +171,7 @@ public sealed partial class CollectView
 
     EnqueueResult Save(string source, string id, string url, string? title, string? thumb)
     {
-        if (source != Sources.Web)
-            store!.MarkReviewed(source, id, url, title);
+        store!.MarkReviewed(source, id, url, title);
         downloads!.FromPhone.Add((source, id));
         return downloads.Enqueue(source, id, url, title, thumbnailUrl: thumb);
     }
@@ -186,21 +183,6 @@ public sealed partial class CollectView
         EnqueueResult.AlreadySaved => "もう保存してあります",
         _ => "前に「取れない」と分かった作品です。下の「取れなかったもの」から、もう一度保存できます",
     };
-
-    DeskReply SaveUrl(string text, bool hideR18)
-    {
-        // スマホの共有は、題名と URL がつながった文で届くことがある
-        var found = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(t => t.StartsWith("http", StringComparison.OrdinalIgnoreCase));
-        if (!WebVideo.IsValidUrl(found, out var url))
-            return DeskChannel.Refuse("URL ではないようです。作品のページの URL を入れてください", 400);
-        if (Sources.TryParseUrl(url, out var source, out var id))
-            return IsHidden(source, hideR18) ? DeskChannel.Refuse("「R18 の作品を出さない」にしているので、このサイトは使えません") : Say(SaveText(Save(source, id, url, null, null)));
-        // 対応しているサイトの一覧・作者のページ：保存せずに、一覧として開いてもらう
-        var host = new Uri(url).Host;
-        if (!hideR18 && SiteList.FirstOrDefault(s => System.Text.RegularExpressions.Regex.IsMatch(host, SitePage.HostPattern(s.Source), System.Text.RegularExpressions.RegexOptions.IgnoreCase)) is { Source: { } site })
-            return Ok(new JsonObject { ["open"] = new JsonObject { ["source"] = site, ["url"] = url }, ["message"] = "作品の一覧として開きます" });
-        return Say(SaveText(Save(Sources.Web, WebVideo.IdFor(url), url, null, null)));
-    }
 
     // ───────────── 進み具合と届いたもの ─────────────
 

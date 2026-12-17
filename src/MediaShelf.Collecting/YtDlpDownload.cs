@@ -69,7 +69,7 @@ public static partial class YtDlpDownload
     ];
 
     /// <summary>
-    /// cookie を MediaShelf のブラウザ（「URL から保存」・サイトのタブと同じログイン）から渡す設定の値。
+    /// cookie を MediaShelf のブラウザ（サイトの画面と同じログイン）から渡す設定の値。
     /// 2026-12-06: 友人の PC で「Sign in to confirm you're not a bot」が出て保存できなかった。ログインの cookie を渡すと通るが、
     /// Chrome・Edge の cookie は暗号化（App-Bound Encryption）で yt-dlp が読めず、Firefox もない人が多いので、アプリの中でログインできるようにした。
     /// </summary>

@@ -28,8 +28,8 @@ public sealed partial class CollectView : ISiteBrowser
     RouteBar? bar;
     SiteRoute? route;
 
-    /// <summary>あまり使わないので、帯の「ほかのサイト」にまとめるサイト（2026-12-16。巡回に入れれば、帯に並ぶ。「URL から保存」は提供元が空）。</summary>
-    static readonly string[] RareSites = [Sources.X, Sources.Dlsite, Sources.AsmrOne, ""];
+    /// <summary>あまり使わないので、帯の「ほかのサイト」にまとめるサイト（2026-12-16。巡回に入れれば、帯に並ぶ）。</summary>
+    static readonly string[] RareSites = [Sources.X, Sources.Dlsite, Sources.AsmrOne];
 
     /// <summary>今出している画面の名前。</summary>
     string current = "";
@@ -47,7 +47,7 @@ public sealed partial class CollectView : ISiteBrowser
 
     static string NameOf(string source) => SiteList.First(s => s.Source == source).Name;
 
-    /// <summary>画面の名前 → 提供元（「URL から保存」は空）。</summary>
+    /// <summary>画面の名前 → 提供元（ログインのページは空）。</summary>
     static string SourceOf(string name) => name == YouTubePageName ? Sources.YouTube
         : SiteList.FirstOrDefault(s => s.Name == name).Source ?? CreateSites.All.FirstOrDefault(s => s.Name == name)?.Source ?? "";
 
@@ -122,7 +122,7 @@ public sealed partial class CollectView : ISiteBrowser
         var (screen, site) = (Screen, Site);
         var today = DownloadDay.Today;
         var arrived = downloads.Jobs.Where(j => j is { State: DownloadState.Completed, Path: not null, CompletedAt: { } at } && DownloadDay.Of(at) == today).ToList();
-        var rest = pages.Select(p => p.Name).Where(name => name != DownloadsPageName && !IsCreateSite(name) && !route.Order.Contains(SourceOf(name))).ToLookup(name => RareSites.Contains(SourceOf(name)));
+        var rest = pages.Select(p => p.Name).Where(name => name is not (DownloadsPageName or LoginPageName) && !IsCreateSite(name) && !route.Order.Contains(SourceOf(name))).ToLookup(name => RareSites.Contains(SourceOf(name)));
         bar.Show(new RouteBarView
         {
             Route = [.. route.Order.Select(source => Stop(NameOf(source)))],
@@ -293,6 +293,12 @@ public sealed partial class CollectView : ISiteBrowser
             menu.IsOpen = true;
             return;
         }
+        if (screen is not SitePage { Source: var source })
+        {
+            Add(menu, "YouTube に戻る", screen.ReturnNow);
+            menu.IsOpen = true;
+            return;
+        }
         Add(menu, "このページの人を作者に登録…", screen.RegisterCreator, isEnabled: !screen.IsList);
         if (Site is { } site)
         {
@@ -307,8 +313,8 @@ public sealed partial class CollectView : ISiteBrowser
         menu.Items.Add(new Separator());
         if (store is not null)
         {
-            foreach (var source in SavePlaceMenu.SourcesOf(screen is SitePage { Source: var s } ? s : Sources.Web))
-                menu.Items.Add(SavePlaceMenu.Create(shell, store, source, SetStatus, RefreshFolders, () => Window.GetWindow(this)));
+            foreach (var place in SavePlaceMenu.SourcesOf(source))
+                menu.Items.Add(SavePlaceMenu.Create(shell, store, place, SetStatus, RefreshFolders, () => Window.GetWindow(this)));
         }
         Add(menu, "入れ先のフォルダーを開く", screen.OpenFolder, isEnabled: !screen.NeedsFolder);
         if (Site is { } current)
@@ -423,7 +429,6 @@ public sealed partial class CollectView : ISiteBrowser
         address.Tag = current switch
         {
             YouTubePageName => "動画か再生リストの URL を入れて Enter",
-            UrlPageName => "動画のページの URL を入れて Enter",
             _ => "URL か、探す言葉を入れて Enter",
         };
         address.ToolTip = (url.Length > 0 ? url + "\n" : "") + "URL を入れると開き、言葉を入れるとサイトの中を探します（Ctrl+L）";
@@ -432,7 +437,7 @@ public sealed partial class CollectView : ISiteBrowser
 
     /// <summary>
     /// URL の欄に入れたものを開く。X の投稿の URL（いくつでも）は、前からの動きのとおり保存を予約する。対応サイトの URL はそのサイト、
-    /// YouTube の URL は YouTube に追加、ほかの URL は「URL から保存」で開く。言葉なら、今のサイトの中を探す。開けなければ false（書いたものを残す）。
+    /// YouTube の URL は YouTube に追加、ほかの URL は開けない（2026-12-17 に「URL から保存」をなくした）。言葉なら、今のサイトの中を探す。開けなければ false（書いたものを残す）。
     /// </summary>
     internal bool OpenTyped(string text)
     {
@@ -458,10 +463,10 @@ public sealed partial class CollectView : ISiteBrowser
                 Select(name);
                 Site?.Open(url);
             }
-            else if (!OpenCreateSite(url) && PageOf(UrlPageName) is UrlPage page)
+            else if (!OpenCreateSite(url))
             {
-                page.OpenUrl(url); // 隠れている間に渡すと、出したときに開く
-                Select(UrlPageName);
+                SetStatus("対応していないサイトです。上に並んでいるサイトと YouTube の URL を開けます。");
+                return false;
             }
             return true;
         }
@@ -483,8 +488,8 @@ public sealed partial class CollectView : ISiteBrowser
     internal static string? AsUrl(string text)
     {
         if (text.Contains("://"))
-            return WebVideo.IsValidUrl(text, out var full) ? full : null;
-        return HostLike().IsMatch(text) && WebVideo.IsValidUrl("https://" + text, out var url) ? url : null;
+            return WebUrl.IsValidUrl(text, out var full) ? full : null;
+        return HostLike().IsMatch(text) && WebUrl.IsValidUrl("https://" + text, out var url) ? url : null;
     }
 
     /// <summary>ホスト名らしい書き出し。「/」が続かないときは、よくある終わり方のものだけ（「vol.2」「a.b」のような言葉を URL にしない）。</summary>

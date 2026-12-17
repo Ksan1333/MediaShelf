@@ -34,7 +34,7 @@ internal sealed partial class CreatorDesk
     private int version;
     private bool isStale = true;
 
-    /// <param name="openUrl">URL を集めるの画面で開く（対応サイトはそのサイトの画面、ほかは「URL から保存」）。</param>
+    /// <param name="openUrl">URL を集めるの画面で開く（対応サイトはそのサイトの画面、ほかはいつものブラウザー）。</param>
     /// <param name="bulk">サイトの画面の「まとめて保存」を始める（提供元・作者ページの URL・名前）。</param>
     public CreatorDesk(ShellViewModel shell, CreatorTools tools, Action<string> openUrl, Action<string, string, string> bulk)
     {

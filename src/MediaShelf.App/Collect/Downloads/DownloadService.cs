@@ -527,7 +527,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
         if (job.Source == Sources.Web)
         {
-            await RunWebAsync(job);
+            // 前の版で予約して残っていたもの（2026-12-17 になくした）
+            Fail(job, "「URL から保存」はなくなりました。");
             Raise(job.Source, job.Id);
             return;
         }
@@ -2138,9 +2139,6 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         }
     }
 
-    /// <summary>「URL から保存」で、ページの中の動画が見つかるまで待つ時間。</summary>
-    static readonly TimeSpan WebCaptureWait = TimeSpan.FromSeconds(40);
-
     /// <summary>一括保存で集めた作品 1 件。</summary>
     public sealed record CollectedItem(string Id, string Url, string? Title, string? Thumb);
 
@@ -2170,7 +2168,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.NewWindowRequested += (_, a) => a.Handled = true;
             ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
-            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, siteUrl)) a.Cancel = true; };
+            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !WebUrl.IsSameSite(a.Uri, siteUrl)) a.Cancel = true; };
 
             var script = BulkCollect.CollectScript(hostPattern, itemPattern);
             async Task<CollectPage> ReadPageAsync()
@@ -2241,7 +2239,7 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
                 else
                 {
                     var next = current.Next.Split('#')[0];
-                    if (!visited.Add(next) || !StreamCapture.IsSameSite(next, siteUrl)) break;
+                    if (!visited.Add(next) || !WebUrl.IsSameSite(next, siteUrl)) break;
                     await NavigateAsync(core, next, ct);
                     current = await SettleAsync(null);
                 }
@@ -2281,9 +2279,9 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.NewWindowRequested += (_, a) => a.Handled = true;
             ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
-            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, pageUrl)) a.Cancel = true; };
+            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !WebUrl.IsSameSite(a.Uri, pageUrl)) a.Cancel = true; };
             // 別サイトの埋め込み枠（広告）は読み込まない。アイコンとプロフィールのリンクはページそのものにある
-            core.FrameNavigationStarting += (_, a) => { if (!StreamCapture.IsSameSite(a.Uri, pageUrl) && !a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) a.Cancel = true; };
+            core.FrameNavigationStarting += (_, a) => { if (!WebUrl.IsSameSite(a.Uri, pageUrl) && !a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) a.Cancel = true; };
             await NavigateAsync(core, pageUrl, ct);
             for (var i = 0; i < 8; i++)
             {
@@ -2336,8 +2334,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.NewWindowRequested += (_, a) => a.Handled = true;
             ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
-            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, searchUrl)) a.Cancel = true; };
-            core.FrameNavigationStarting += (_, a) => { if (!StreamCapture.IsSameSite(a.Uri, searchUrl) && !a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) a.Cancel = true; };
+            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !WebUrl.IsSameSite(a.Uri, searchUrl)) a.Cancel = true; };
+            core.FrameNavigationStarting += (_, a) => { if (!WebUrl.IsSameSite(a.Uri, searchUrl) && !a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) a.Cancel = true; };
             await NavigateAsync(core, searchUrl, ct);
             var stable = 0;
             for (var i = 0; i < 10; i++)
@@ -2389,8 +2387,8 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
             core.NewWindowRequested += (_, a) => a.Handled = true;
             ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
-            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, searchUrl)) a.Cancel = true; };
-            core.FrameNavigationStarting += (_, a) => { if (!StreamCapture.IsSameSite(a.Uri, searchUrl) && !a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) a.Cancel = true; };
+            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !WebUrl.IsSameSite(a.Uri, searchUrl)) a.Cancel = true; };
+            core.FrameNavigationStarting += (_, a) => { if (!WebUrl.IsSameSite(a.Uri, searchUrl) && !a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) a.Cancel = true; };
             await NavigateAsync(core, searchUrl, ct);
             for (var i = 0; i < 10 && found is null; i++)
             {
@@ -2416,231 +2414,6 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
     /// <summary>Pawchive の作者の一覧（JSON）を取る。</summary>
     public static Task<string> GetPawchiveCreatorsJsonAsync(CancellationToken ct) => GetTextAsync(Pawchive.Origin + "/api/v1/creators", ct);
-
-    /// <summary>見えないブラウザで拾った動画と、それを yt-dlp で取るのに要るもの。CookieFile は使い終わったら消す。</summary>
-    /// <param name="Streams">保存を試す順に並べた候補。</param>
-    sealed record Captured(List<CapturedStream> Streams, string? UserAgent, string? CookieFile);
-
-    /// <summary>
-    /// 見えないブラウザでページを開き、プレーヤーを動かして（音なし・画面外）、プレーヤーが読みに行く動画の URL を拾う。
-    /// 環境変数 HIROI_SHOW_CAPTURE=1 なら、見えないブラウザを画面の左上に出す（うまく拾えないときの確認用）。
-    /// </summary>
-    async Task<Captured> CaptureStreamAsync(DownloadJob job, CancellationToken ct)
-    {
-        var controller = await environment!.CreateCoreWebView2ControllerAsync(hostWindow);
-        try
-        {
-            controller.IsVisible = true;
-            // プレーヤーが普通の大きさで動くよう 1280x720 にし、親の窓の外（見えない位置）に置く
-            controller.Bounds = Environment.GetEnvironmentVariable("HIROI_SHOW_CAPTURE") == "1"
-                ? new System.Drawing.Rectangle(0, 0, 960, 540)
-                : new System.Drawing.Rectangle(-4000, -4000, 1280, 720);
-            var core = controller.CoreWebView2;
-            core.IsMuted = true;
-            core.Settings.AreDefaultScriptDialogsEnabled = false;
-            core.NewWindowRequested += (_, a) => a.Handled = true; // 広告のポップアップは開かない
-            ExternalLaunch.BlockAll(core);
-            core.DownloadStarting += (_, a) => a.Cancel = true;
-            core.NavigationStarting += (_, a) =>
-            {
-                // 広告がページ全体を別サイトへ移そうとしたら止める（ページ自身のリダイレクトは通す）
-                if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, job.Url)) a.Cancel = true;
-            };
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(StreamCapture.AutoPlayScript(includeTop: true));
-
-            // 動画の通信を拾う（プレーヤーの iframe の中の通信も含む）。
-            // HLS は再生リストを読んで、生配信（広告のライブ配信など）なら捨て、録画済み（VOD）と分かったら「見つかった」にする
-            var captured = new List<CapturedStream>();
-            var verified = new HashSet<string>();     // 録画済みと確かめた URL
-            var liveHosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // 生配信だった配信元
-            var found = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            string? playerPage = null;
-            var userAgent = core.Settings.UserAgent;
-            Log($"{job.Source} {job.Id} 開始 {job.Url}");
-            var playerPages = new List<string>();     // 開いたプレーヤーのページ（拾えなかったとき yt-dlp に直接渡してみる）
-            void Capture(string url, StreamKind kind, string? referer)
-            {
-                if (kind == StreamKind.None || captured.Any(c => c.Url == url)) return;
-                var host = new Uri(url).Host;
-                if (liveHosts.Contains(host)) return;
-                var from = referer ?? playerPage ?? job.Url;
-                if (StreamCapture.IsLikelyAd(from) || StreamCapture.IsLikelyAd(url)) { Log($"  広告として除外 {Short(url)} from={Short(from)}"); return; }
-                var stream = new CapturedStream(url, kind, from);
-                captured.Add(stream);
-                Log($"  候補 {kind} {Short(url)} from={Short(from)}");
-                if (kind == StreamKind.Dash) found.TrySetResult();
-                if (kind == StreamKind.Hls) _ = CheckHlsAsync(stream);
-                if (kind == StreamKind.Mp4) _ = CheckMp4Async(stream);
-            }
-            async Task CheckHlsAsync(CapturedStream stream)
-            {
-                var type = await InspectHlsAsync(stream, userAgent);
-                Log($"  再生リスト {type} {Short(stream.Url)}");
-                if (type == HlsType.Live)
-                {
-                    liveHosts.Add(new Uri(stream.Url).Host);
-                    captured.RemoveAll(c => liveHosts.Contains(new Uri(c.Url).Host));
-                }
-                else if (type == HlsType.Vod)
-                {
-                    verified.Add(stream.Url);
-                    found.TrySetResult();
-                }
-            }
-            async Task CheckMp4Async(CapturedStream stream)
-            {
-                // 本編の動画は大きい。広告の短い動画と見分けるため、大きさ（50 MB 以上）で確かめる
-                var size = await ContentLengthAsync(stream, userAgent);
-                Log($"  動画の大きさ {(size is { } s ? $"{s / 1048576.0:0.0} MB" : "不明")} {Short(stream.Url)}");
-                if (size >= 50L << 20)
-                {
-                    verified.Add(stream.Url);
-                    found.TrySetResult();
-                }
-                else if (size is { } small && small < 20L << 20) captured.Remove(stream);
-            }
-            static string? Header(CoreWebView2HttpRequestHeaders h, string name)
-            {
-                try { return h.Contains(name) ? h.GetHeader(name) : null; }
-                catch (ArgumentException) { return null; }
-            }
-            core.FrameNavigationStarting += (_, a) =>
-            {
-                if (Uri.TryCreate(a.Uri, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" && !StreamCapture.IsSameSite(a.Uri, job.Url))
-                {
-                    var ad = StreamCapture.IsLikelyAd(a.Uri);
-                    Log($"  枠 {(ad ? "広告" : "")} {Short(a.Uri)}");
-                    if (ad) return;
-                    playerPage = a.Uri;
-                    if (StreamCapture.IsPlayerCandidate(a.Uri) && !playerPages.Contains(a.Uri)) playerPages.Add(a.Uri);
-                }
-            };
-            foreach (var pattern in new[] { "*m3u8*", "*.mpd*", "*.mp4*" })
-                core.AddWebResourceRequestedFilter(pattern, CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
-            // 動画の要素（<video>）が読む通信は、拡張子がなくても拾う（streamtape・dood などは .mp4 の付かない URL で流す）
-            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.Media, CoreWebView2WebResourceRequestSourceKinds.All);
-            core.WebResourceRequested += (_, a) =>
-            {
-                // プレーヤーのページそのもの（…/e/xxx/name.mp4 のような URL）は動画ではない
-                if (a.ResourceContext is CoreWebView2WebResourceContext.Document) return;
-                var url = a.Request.Uri;
-                var kind = StreamCapture.Classify(url);
-                if (kind == StreamKind.None && a.ResourceContext == CoreWebView2WebResourceContext.Media && url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-                    kind = StreamKind.Mp4;
-                Capture(url, kind, Header(a.Request.Headers, "Referer"));
-            };
-            core.WebResourceResponseReceived += (_, a) =>
-            {
-                string? type = null;
-                try { if (a.Response.Headers.Contains("Content-Type")) type = a.Response.Headers.GetHeader("Content-Type"); }
-                catch (ArgumentException) { }
-                if (type is null || !(type.Contains("mpegurl", StringComparison.OrdinalIgnoreCase) || type.Contains("dash+xml", StringComparison.OrdinalIgnoreCase))) return;
-                Capture(a.Request.Uri, StreamCapture.Classify(a.Request.Uri, type), Header(a.Request.Headers, "Referer"));
-            };
-
-            await NavigateAsync(core, job.Url, ct);
-            var title = (core.DocumentTitle ?? "").Trim();
-            if (title.Length > 0 && (job.Title.StartsWith("ID ") || job.Title == job.Id)) job.Title = title;
-            if (job.Thumbnail is null)
-            {
-                var og = await core.ExecuteScriptAsync("document.querySelector('meta[property=\"og:image\"]')?.content || ''");
-                _ = LoadThumbnailAsync(job, JsonSerializer.Deserialize<string>(og));
-            }
-            Raise(job.Source, job.Id);
-            job.Detail = "ページの中の動画を探しています…";
-            try { await found.Task.WaitAsync(WebCaptureWait, ct); }
-            catch (TimeoutException) { }
-            // 画質の一覧（master）が後から来ることがあるので、少しだけ待ってから選ぶ
-            await Task.Delay(TimeSpan.FromSeconds(2), ct);
-            var usable = captured.Where(c => !liveHosts.Contains(new Uri(c.Url).Host)).ToList();
-            if (usable.Count == 0 && playerPages.Count == 0)
-                throw new InvalidOperationException(liveHosts.Count > 0
-                    ? "ページの中に、保存できる動画が見つかりませんでした（見つかったのは生配信の広告だけでした）。"
-                    : "ページの中に動画が見つかりませんでした。ページの構成が変わったか、プレーヤーが読み込めなかった可能性があります。");
-            // 本編と確かめたものを先に試す。それでもだめなら、プレーヤーのページを yt-dlp に直接渡す（dood など yt-dlp が対応しているもの）
-            var streams = StreamCapture.Ranked(usable).OrderByDescending(s => verified.Contains(s.Url)).Take(5)
-                .Concat(playerPages.Take(4).Select(p => new CapturedStream(p, StreamKind.None, job.Url))).ToList();
-            Log($"  保存に使う候補：{string.Join(" / ", streams.Select(s => Short(s.Url)))}");
-
-            // 配信元が cookie を見ることがあるので、動画とプレーヤーのサイトの cookie を yt-dlp に渡す
-            var cookies = new List<NetscapeCookie>();
-            foreach (var site in streams.SelectMany(s => new[] { s.Url, s.Referer }).OfType<string>().Distinct())
-                foreach (var c in await core.CookieManager.GetCookiesAsync(site))
-                    cookies.Add(new(c.Domain, c.Path, c.IsSecure, c.IsHttpOnly, c.IsSession ? 0 : new DateTimeOffset(c.Expires.ToUniversalTime()).ToUnixTimeSeconds(), c.Name, c.Value));
-            string? cookieFile = null;
-            if (cookies.Count > 0)
-            {
-                cookieFile = Path.Combine(dataFolder, $"capture-cookies-{job.Source}-{job.Id}.txt");
-                await File.WriteAllTextAsync(cookieFile, XDownload.ToNetscape(cookies.DistinctBy(c => (c.Domain, c.Path, c.Name))), ct);
-            }
-            return new(streams, core.Settings.UserAgent, cookieFile);
-        }
-        finally
-        {
-            // 見えないブラウザが動画を読み続けないよう、保存の前に閉じる
-            controller.Close();
-        }
-    }
-
-    /// <summary>
-    /// HLS の再生リストを1回読んで、録画済み（VOD）か生配信かを調べる。画質の一覧（master）なら最初の画質を読む。
-    /// 配信元に合わせて、プレーヤーのページを Referer にし、ブラウザと同じ User-Agent で読む。読めなければ Unknown。
-    /// </summary>
-    static async Task<HlsType> InspectHlsAsync(CapturedStream stream, string? userAgent)
-    {
-        try
-        {
-            var url = stream.Url;
-            for (var depth = 0; depth < 2; depth++)
-            {
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                if (Uri.TryCreate(stream.Referer, UriKind.Absolute, out var r))
-                {
-                    request.Headers.Referrer = r;
-                    request.Headers.TryAddWithoutValidation("Origin", $"{r.Scheme}://{r.Authority}");
-                }
-                if (!string.IsNullOrEmpty(userAgent)) { request.Headers.UserAgent.Clear(); request.Headers.TryAddWithoutValidation("User-Agent", userAgent); }
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                using var response = await web.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-                if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > 2_000_000) return HlsType.Unknown;
-                var text = await response.Content.ReadAsStringAsync(timeout.Token);
-                var type = HlsPlaylist.Inspect(text);
-                if (type != HlsType.Master) return type;
-                if (HlsPlaylist.FirstVariant(text, url) is not { } variant) return HlsType.Unknown;
-                url = variant;
-            }
-            return HlsType.Unknown;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or UriFormatException)
-        {
-            return HlsType.Unknown;
-        }
-    }
-
-    /// <summary>動画ファイルの大きさ（バイト）。先頭の1バイトだけを頼んで、返ってきた全体の大きさを読む。分からなければ null。</summary>
-    static async Task<long?> ContentLengthAsync(CapturedStream stream, string? userAgent)
-    {
-        try
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, stream.Url);
-            request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 0);
-            if (Uri.TryCreate(stream.Referer, UriKind.Absolute, out var r))
-            {
-                request.Headers.Referrer = r;
-                request.Headers.TryAddWithoutValidation("Origin", $"{r.Scheme}://{r.Authority}");
-            }
-            if (!string.IsNullOrEmpty(userAgent)) { request.Headers.UserAgent.Clear(); request.Headers.TryAddWithoutValidation("User-Agent", userAgent); }
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            using var response = await web.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (!response.IsSuccessStatusCode) return null;
-            if (response.Content.Headers.ContentType?.MediaType is { } type && !type.StartsWith("video/") && type != "application/octet-stream") return null;
-            return response.Content.Headers.ContentRange?.Length ?? response.Content.Headers.ContentLength;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or UriFormatException)
-        {
-            return null;
-        }
-    }
 
     static readonly object logLock = new();
 
@@ -2668,29 +2441,6 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return url ?? "";
         var s = u.Host + u.AbsolutePath;
         return s.Length > 120 ? s[..120] + "…" : s;
-    }
-
-    /// <summary>
-    /// <summary>拾った動画を yt-dlp で保存し、保存したファイルを返す。容量不足で一時停止したときは null。</summary>
-    async Task<string?> SaveCapturedAsync(DownloadJob job, string exe, string ffmpeg, Captured captured)
-    {
-        var target = await ChooseTargetAsync(job, ".mp4", null);
-        if (target is null) { job.State = DownloadState.Canceled; return null; }
-        string? lastError = null;
-        // 候補を順に試す。生配信（広告など）は yt-dlp が飛ばしてファイルが出ないので、次の候補へ
-        foreach (var stream in captured.Streams)
-        {
-            job.Detail = stream.Kind == StreamKind.Hls ? "HLS を保存しています…"
-                : stream.Kind == StreamKind.None ? "プレーヤーのページから保存を試しています…" : "保存しています…";
-            var (exitCode, error, files, _) = await RunYtDlpProcessAsync(job, exe, StreamCapture.BuildArguments(stream, target, ffmpeg, captured.UserAgent, captured.CookieFile));
-            if (job.Cancellation.IsCancellationRequested) { job.State = DownloadState.Canceled; return null; }
-            if (exitCode == 0 && files.Count > 0) return files[0];
-            if (exitCode != 0 && await StopIfOutOfSpaceAsync(job, DiskSpace.IsDiskFullMessage(error))) return null;
-            lastError = exitCode == 0 ? "見つかった動画は生配信（広告など）だったため、保存しませんでした。"
-                : error.Length > 0 ? error : $"yt-dlp がエラーで終了しました（{exitCode}）。";
-            Log($"  yt-dlp 失敗 {Short(stream.Url)}：{lastError}");
-        }
-        throw new InvalidOperationException("保存できませんでした：" + lastError);
     }
 
     /// <summary>保存できた作品を完了にして、保存済み・履歴に記録する。</summary>
@@ -2730,78 +2480,6 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
 
     /// <summary>途中のファイルを消す（なければ何もしない。消せなくても続ける）。</summary>
     static Task DeletePartialAsync(string? file) => file is null ? Task.CompletedTask : DiskAsync(() => TryDelete(file));
-
-    /// <summary>
-    /// 「URL から保存」：まず yt-dlp に URL をそのまま渡す（多くのサイトに対応）。だめなら見えないブラウザでページを開き、
-    /// ページの中の動画（m3u8 など）を拾って保存する。保存先は「保存先\web\」。
-    /// </summary>
-    async Task RunWebAsync(DownloadJob job)
-    {
-        var ct = job.Cancellation.Token;
-        string? cookieFile = null;
-        Captured? captured = null;
-        try
-        {
-            var exe = store.GetSetting(SettingKeys.YtDlpPath);
-            if (exe is null || !File.Exists(exe))
-                throw new InvalidOperationException("yt-dlp が未設定です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください。");
-            var folder = FileNames.ResolveSaveFolder(store, Sources.Web)
-                ?? throw new InvalidOperationException("保存先が未設定です。「URL から保存」の画面か「設定」で指定してください。");
-            await CreateFolderAsync(folder);
-            ct.ThrowIfCancellationRequested();
-            var ffmpeg = store.GetSetting(SettingKeys.FfmpegPath) is { } f && File.Exists(f) ? f : null;
-
-            // アプリ内のブラウザでログインしているサイトなら、その cookie を使う（使い終わったら消す）
-            job.Detail = "yt-dlp で調べています…";
-            var cookies = await GetCookiesAsync(job.Url);
-            if (cookies.Count > 0)
-            {
-                cookieFile = Path.Combine(dataFolder, $"web-cookies-{job.Id}.txt");
-                await File.WriteAllTextAsync(cookieFile, XDownload.ToNetscape(cookies), ct);
-            }
-            var (exitCode, error, files, downloaded) = await RunYtDlpProcessAsync(job, exe, WebVideo.BuildArguments(job.Url, job.Id, folder, ffmpeg, cookieFile));
-            if (ct.IsCancellationRequested) { job.State = DownloadState.Canceled; return; }
-            if (exitCode == 0 && files.Count > 0)
-            {
-                Complete(job, files[0], downloaded ? null : "同じ名前のファイルがあるため、ダウンロードしませんでした");
-                return;
-            }
-            if (exitCode != 0 && await StopIfOutOfSpaceAsync(job, DiskSpace.IsDiskFullMessage(error))) return;
-
-            // yt-dlp が対応していないページ：見えないブラウザでページの中の動画を探す
-            var ytdlpError = error.Length > 0 ? error : $"yt-dlp がエラーで終了しました（{exitCode}）";
-            if (ffmpeg is null)
-                throw new InvalidOperationException($"{ytdlpError}\nページの中の動画を探して保存するには ffmpeg が必要です。設定の「集める」の「yt-dlp と ffmpeg を自動で入手」で入手してください。");
-            job.State = DownloadState.Preparing;
-            job.Progress = 0;
-            Raise(job.Source, job.Id);
-            try { captured = await CaptureStreamAsync(job, ct); }
-            catch (InvalidOperationException ex) when (!ct.IsCancellationRequested)
-            {
-                throw new InvalidOperationException($"保存できませんでした。yt-dlp：{ytdlpError}／ページ：{ex.Message}");
-            }
-            if (await SaveCapturedAsync(job, exe, ffmpeg, captured) is { } file) Complete(job, file);
-        }
-        catch (Exception) when (ct.IsCancellationRequested)
-        {
-            job.State = DownloadState.Canceled;
-        }
-        catch (TimeoutException)
-        {
-            Fail(job, "時間内にページを開けませんでした。", retry: true);
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException
-                                   or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.COMException or ArgumentException)
-        {
-            Fail(job, ex.Message, ex);
-        }
-        finally
-        {
-            job.CancelDownload = null;
-            DeleteQuietly(cookieFile);
-            DeleteQuietly(captured?.CookieFile);
-        }
-    }
 
     /// <summary>アプリ内のブラウザ（サイトのタブと共通）に保存されている、その URL の cookie。</summary>
     async Task<List<NetscapeCookie>> GetCookiesAsync(string url)

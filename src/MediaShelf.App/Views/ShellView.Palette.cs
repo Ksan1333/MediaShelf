@@ -55,7 +55,7 @@ public partial class ShellView
             return;
         shell.ShowNavPage(ShellViewModel.SitesLabel);
         if (MediaShelf.Collecting.Sources.TryParseUrl(url, out var source, out _) && source == MediaShelf.Collecting.Sources.X)
-            collect.OpenInUrlPage(url);
+            collect.OpenXPage(url);
         else
             collect.OpenTyped(url);
     }

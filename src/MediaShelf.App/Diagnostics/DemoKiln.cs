@@ -64,7 +64,12 @@ public static class DemoKiln
                 if (tab is "img2img" or "img2vid" or "txt2vid")
                     p.Mode = tab;
                 if (tab == "探索")
+                {
+                    // 系統の違う LoRA（Anima）が混ざった組: 薄くして、使わない
+                    p.Image.Explore.State.LoraGroups = [new("絵柄", ["Illustrious/架空の水彩.safetensors", "Anima/架空の淡い色.safetensors", "Illustrious/架空の線画.safetensors"]), new("背景", ["Anima/架空の夜景.safetensors"])];
                     p.ShowExplore();
+                    p.Image.Explore.ModelChanged();
+                }
                 if (tab == "予約")
                     p.ShowQueue();
                 await p.LoadRecentAsync();
@@ -181,7 +186,7 @@ public static class DemoKiln
             ["lora_words"] = new JsonObject { ["illustrious/架空の水彩.safetensors"] = "watercolor, pale color" },
         };
         Run(db, "INSERT INTO settings(key,value) VALUES('app',@1)", settings.ToJsonString());
-        foreach (var name in new[] { "checkpoints/Illustrious/架空の絵柄モデル.safetensors", "checkpoints/Illustrious/架空の写実モデル.safetensors", "loras/Illustrious/架空の水彩.safetensors", "loras/Illustrious/架空の線画.safetensors", "loras/Illustrious/架空の衣装.safetensors", "vae/架空のVAE.safetensors", "upscale_models/架空の4倍.pth" })
+        foreach (var name in new[] { "checkpoints/Illustrious/架空の絵柄モデル.safetensors", "checkpoints/Illustrious/架空の写実モデル.safetensors", "loras/Illustrious/架空の水彩.safetensors", "loras/Illustrious/架空の線画.safetensors", "loras/Illustrious/架空の衣装.safetensors", "loras/Anima/架空の淡い色.safetensors", "loras/Anima/架空の夜景.safetensors", "vae/架空のVAE.safetensors", "upscale_models/架空の4倍.pth" })
             AddModel(Path.Combine(comfy, "models", name));
         AddModel(Path.Combine(ksanHome, "archive", "loras", "Illustrious", "架空の古い絵柄.safetensors"));
 
@@ -227,7 +232,7 @@ public static class DemoKiln
         Save(Path.ChangeExtension(path, ".preview.png"), name.Length * 37 + name[3], 512, 704);
         File.WriteAllText(path + ".civitai.json", JsonSerializer.Serialize(new ModelSidecar
         {
-            ModelName = name, VersionName = "v1.0", BaseModel = "Illustrious", TrainedWords = path.Contains("loras", StringComparison.Ordinal) ? ["demo style"] : [],
+            ModelName = name, VersionName = "v1.0", BaseModel = path.Contains("Anima", StringComparison.Ordinal) ? "Anima" : "Illustrious", TrainedWords = path.Contains("loras", StringComparison.Ordinal) ? ["demo style"] : [],
             Url = "https://example.invalid/models", Tags = path.Contains("衣装", StringComparison.Ordinal) ? ["clothing"] : ["style"],
         }, EngineProtocol.Json));
     }

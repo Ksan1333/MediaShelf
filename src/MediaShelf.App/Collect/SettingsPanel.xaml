@@ -16,8 +16,8 @@
     <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
         <!-- 2026-12-17 ユーザー希望「保存先のフォルダ指定もこちらで一切考慮せずやりたい。ただ例外的に指定することもできる」:
              サイトごとのフォルダーの欄 11 個をやめ、入れるメディアを選ぶ行にした（行は SettingsPanel.xaml.cs が作る）。ふだんはサイトの画面の「…」で変える -->
-        <views:SettingsGroup Header="サイトの入れ先" Note="サイトの画面の「…」でも変えられます" Words="保存先 フォルダー メディア おまかせ"
-                             Help="サイトで保存した作品を、どのメディアに入れるかです。フォルダーは MediaShelf がメディアに合わせて決めます。登録した作者の作品は中の「作者^名前」、登録していない作者の作品は「@tmp\名前」に入ります。別の場所に入れたいサイトだけ「別のフォルダーを指定…」を選びます。">
+        <views:SettingsGroup Header="サイトごとの保存先" Note="おまかせのままで使えます。サイトの画面の「…」でも変えられます" Words="保存先 フォルダー メディア おまかせ"
+                             Help="サイトで保存した作品の置き場所です。おまかせなら、動画は動画、絵は画像のように、中身に合わせて MediaShelf が決めます。登録した作者の作品は中の「作者^名前」、登録していない作者の作品は「@tmp\名前」に入ります。別の場所に入れたいサイトだけ「別のフォルダーを指定…」を選びます。">
             <views:SettingsRows x:Name="SaveRows">
                 <views:SettingsSwitch x:Name="AskToggle" Content="保存のたびに保存先を選ぶ" Note="場所とファイル名を、始まるたびに確認します" Checked="OnAskChanged" Unchecked="OnAskChanged"/>
                 <views:SettingsSwitch x:Name="PdfToggle" Content="hitomi.la と Pawchive を PDF で保存する" Note="1 つの投稿が 1 つの PDF になります（これから保存する分）" Checked="OnPdfChanged" Unchecked="OnPdfChanged"

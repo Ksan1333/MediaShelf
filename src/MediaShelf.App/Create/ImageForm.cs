@@ -64,7 +64,7 @@ internal sealed partial class ImageForm
         initRow.Children.Add(_parts.Button("生成結果から選ぶ", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
         _parts.Number(_parts.Cell(_parts.Row(init), "描き直す強さ（0.05〜1。小さいほどもとの画像に近い）"), "描き直す強さ", 0.05, 1, () => State.InitDenoise, v => State.InitDenoise = v!.Value);
 
-        Explore = new ExploreForm(owner, hub, hub.Ui<ExploreState>("explore") ?? new ExploreState(), () => _models, () =>
+        Explore = new ExploreForm(owner, hub, hub.Ui<ExploreState>("explore") ?? new ExploreState(), UsableLoras, Fits, () =>
         {
             _hub.SaveUi("explore", Explore!.State);
             Changed?.Invoke();
@@ -136,7 +136,7 @@ internal sealed partial class ImageForm
         _parts.Label(Right, "LoRA（絵柄・キャラクターなどを足すもの）", 10);
         Right.Children.Add(_loras);
         var loraRow = _parts.Row(Right);
-        loraRow.Children.Add(_parts.MenuButton("LoRAを足す", menu => CreatePages.FillLoras(menu, _models, m => AddLora(m.Name, null))));
+        loraRow.Children.Add(_parts.MenuButton("LoRAを足す", menu => CreatePages.FillLoras(menu, UsableLoras(), m => AddLora(m.Name, null))));
         loraRow.Children.Add(_parts.MenuButton("組から足す", FillGroups));
         _loraNote = _parts.Text(Right, "Sub");
         _parts.Switch(Right, "高解像度化（拡大して、もう一度描き込む）", () => State.Hires is not null, on => State.Hires = on ? new HiresSpec(1.5, 0, 0.4, null, Upscalers()[0].Value is "lanczos" ? "lanczos" : Upscalers()[0].Value) : null);
@@ -236,6 +236,7 @@ internal sealed partial class ImageForm
         : State.Body.Trim().Length == 0 && !_hub.HasLlm ? "文からプロンプトを考えるには、ローカルLLMが必要です。プロンプトを英語で書けば、なくても生成できます"
         : IsImg2Img && State.InitImage.Length == 0 ? "もとの画像を選ぶと生成できます"
         : MissingLoras().Count > 0 ? "ComfyUIにないLoRAがあります。ONにするか、外すと生成できます"
+        : IsExplore && Explore.State.LoraGroups.Any(g => g.Loras.Length > 0) && Explore.State.Combos(Fits) <= 1 ? "選んでいるモデルに合うLoRAが組にありません。モデルを替えるか、合うLoRAを足すと生成できます"
         : IsExplore && Explore.State.UseUntil && ExploreState.NextTime(Explore.State.Until, DateTimeOffset.Now) is null ? "止める時刻を「07:00」のように書いてください"
         : null;
 
@@ -271,6 +272,7 @@ internal sealed partial class ImageForm
                 State.BaseModel = CreatePages.GuessBase(first.BaseModel);
         }
         _shownLoras = "\0"; // 名前が分かったので描き直す
+        _shownFamily = null;
         ShowAll();
     }
 
@@ -286,6 +288,7 @@ internal sealed partial class ImageForm
         _draft.ToolTip = _hub.HasLlm ? "日本語の文から、英語のプロンプトを考えます" : "設定の「作る」で、ローカルLLMを選ぶと使えます";
         ToolTipService.SetShowOnDisabled(_draft, true);
         ShowInit();
+        ShowFamily();
         ShowLoras();
         ShowBody();
         Changed?.Invoke();
@@ -449,14 +452,36 @@ internal sealed partial class ImageForm
     // ---- LoRA ----
 
     private string _shownLoras = "";
+    private string? _shownFamily;
+
+    /// <summary>選んでいるモデルで使える LoRA か。Anima と SDXL 系のように系統が違うと、エラーにはならずに効かないだけなので、初めから使わない。</summary>
+    private bool Fits(string lora) => ModelFamilies.Fits(Find("Checkpoint", State.Checkpoint)?.Family, Find("LORA", lora)?.Family);
+
+    internal IReadOnlyList<LocalModel> UsableLoras() => [.. _models.Where(m => m.Kind == "LORA" && ModelFamilies.Fits(Find("Checkpoint", State.Checkpoint)?.Family, m.Family))];
+
+    /// <summary>生成に使う LoRA（モデルに合わないものを除く）。</summary>
+    internal IEnumerable<LoraSpec> ActiveLoras => State.Loras.Where(l => Fits(l.Name));
+
+    /// <summary>モデルの系統が替わったら、使えない LoRA の見せ方を直す。</summary>
+    private void ShowFamily()
+    {
+        var family = Find("Checkpoint", State.Checkpoint)?.Family?.ToString() ?? "";
+        if (family == _shownFamily)
+            return;
+        _shownFamily = family;
+        _shownLoras = "\0";
+        Explore.ModelChanged();
+    }
 
     private string LoraListKey => string.Join('\n', State.Loras.Select(l => $"{l.Name}:{l.Strength}"));
 
     private void ShowLoras()
     {
         var missing = MissingLoras();
-        _loraNote.Text = missing.Count > 0 ? $"ComfyUIにないLoRA：{string.Join("、", missing.Select(CreatePages.Short))}。ONにするか、外すと生成できます。"
-            : State.Loras.Count > 3 ? "重ねるほどぶつかりやすくなります。2〜3個までがおすすめです。" : "";
+        var off = State.Loras.Where(l => !Fits(l.Name)).Select(l => CreatePages.Short(l.Name)).ToList();
+        _loraNote.Text = off.Count > 0 ? $"モデル（{ModelFamilies.Label(Find("Checkpoint", State.Checkpoint)!.Family!.Value)}）に合わないので使わないLoRA：{string.Join("、", off)}" + (missing.Count > 0 ? "\n" : "") : "";
+        _loraNote.Text += missing.Count > 0 ? $"ComfyUIにないLoRA：{string.Join("、", missing.Select(CreatePages.Short))}。ONにするか、外すと生成できます。"
+            : ActiveLoras.Count() > 3 ? "重ねるほどぶつかりやすくなります。2〜3個までがおすすめです。" : "";
         if (LoraListKey == _shownLoras)
             return;
         _shownLoras = LoraListKey;
@@ -467,7 +492,7 @@ internal sealed partial class ImageForm
 
     private DockPanel LoraRow(LoraSpec lora)
     {
-        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 8), Opacity = Fits(lora.Name) ? 1 : 0.45 };
         var remove = _parts.Button("外す", () => RemoveLora(lora.Name));
         remove.Margin = new Thickness(8, 0, 0, 0);
         static string Text(double v) => v.ToString("0.00", CultureInfo.InvariantCulture);
@@ -502,7 +527,7 @@ internal sealed partial class ImageForm
         return row;
     }
 
-    private List<string> MissingLoras() => _models.Count == 0 ? [] : [.. State.Loras.Select(l => l.Name).Where(n => Find("LORA", n) is null or { Archived: true })];
+    private List<string> MissingLoras() => _models.Count == 0 ? [] : [.. ActiveLoras.Select(l => l.Name).Where(n => Find("LORA", n) is null or { Archived: true })];
 
     /// <summary>LoRA を使うと入れる語。</summary>
     private List<string> HeadsOf(string name, IReadOnlyList<string>? triggers = null)
@@ -532,7 +557,7 @@ internal sealed partial class ImageForm
 
     private void FillGroups(ContextMenu menu)
     {
-        foreach (var group in _hub.Setting<LoraGroup[]>("lora_groups", []))
+        foreach (var group in _hub.Setting<LoraGroup[]>("lora_groups", []).Select(g => g with { Loras = [.. g.Loras.Where(Fits)] }).Where(g => g.Loras.Length > 0))
         {
             var sub = new MenuItem { Header = group.Name };
             CreatePages.Add(sub, "全部足す", () =>

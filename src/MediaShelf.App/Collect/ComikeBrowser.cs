@@ -61,7 +61,7 @@ public sealed partial class ComikeBrowser : UserControl
     /// <summary>ページを開く。見えていない・まだ起動していないときは、見えたときに開く。</summary>
     public void Open(string url)
     {
-        if (!WebVideo.IsValidUrl(url, out var valid))
+        if (!WebUrl.IsValidUrl(url, out var valid))
             return;
         if (view.CoreWebView2 is { } core && IsVisible)
         {
@@ -131,7 +131,7 @@ public sealed partial class ComikeBrowser : UserControl
         // 新しい窓で開くリンク（コミケラボから pixiv・X など）は、押したときだけ、この画面で開く
         core.NewWindowRequested += (_, a) =>
         {
-            if (a.IsUserInitiated || StreamCapture.IsSameSite(a.Uri, core.Source))
+            if (a.IsUserInitiated || WebUrl.IsSameSite(a.Uri, core.Source))
             {
                 a.Handled = true;
                 if (Uri.TryCreate(a.Uri, UriKind.Absolute, out var u) && u.Scheme is "https" or "http")
@@ -143,7 +143,7 @@ public sealed partial class ComikeBrowser : UserControl
         core.NavigationStarting += (_, a) =>
         {
             if (a.IsUserInitiated || a.IsRedirected || core.Source.StartsWith("about:", StringComparison.OrdinalIgnoreCase)
-                || a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || StreamCapture.IsSameSite(a.Uri, core.Source) || IsOwnSite(a.Uri))
+                || a.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase) || WebUrl.IsSameSite(a.Uri, core.Source) || IsOwnSite(a.Uri))
             {
                 SetLoading(true);
                 return;

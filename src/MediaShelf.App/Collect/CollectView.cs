@@ -15,11 +15,11 @@ using Microsoft.Web.WebView2.Core;
 namespace MediaShelf.App.Collect;
 
 /// <summary>
-/// 集めるの画面（MediaPick の統合の段階3。2026-11-11）。MediaPick の窓の中身（サイト・YouTube・URL から保存・ダウンロード）を MediaShelf の中に置く。
+/// 集めるの画面（MediaPick の統合の段階3。2026-11-11）。MediaPick の窓の中身（サイト・YouTube・ダウンロード）を MediaShelf の中に置く。
 /// 保存先などの設定は、MediaShelf の設定の画面の「集める」の節（<see cref="SettingsPanel"/>）で変える。左の一覧の「集める」の「サイト」「ダウンロード」から開く。
 /// サイトの切り替えはサイトのアイコンで（2026-11-11 ユーザー希望。今いるサイトだけ名前も出す）。上の帯と URL の欄は CollectView.Sites.cs。
 /// 初めて開いたときは、MediaPick からの引き継ぎ（<see cref="CollectTakeover"/>）を案内し、押したら引き継いで始める。
-/// 2026-12-15: 画面（サイトごと・YouTube・URL から保存・ダウンロード・作者別）は、初めて見せるときに 1 つずつ作る
+/// 2026-12-15: 画面（サイトごと・YouTube・ダウンロード・作者別）は、初めて見せるときに 1 つずつ作る
 /// （前は最初に全部作っていて、サイト・ダウンロード・作者別のどれを最初に開いても約 0.8 秒止まっていた）。
 /// 保存が終わった作品は、再走査を待たずにライブラリへ入れる（<see cref="ShellViewModel.TakeInSavedAsync"/>）。
 /// </summary>
@@ -256,13 +256,7 @@ public sealed partial class CollectView : UserControl
                 return page;
             }));
         pages.Add((YouTubePageName, () => new PlaylistPanel(store, downloads, folder, SetStatus) { ShowSavePlace = target => SavePlaceMenu.Open(shell, store, Sources.YouTube, SetStatus, RefreshFolders, target), DescribeSavePlace = () => shell.DescribeSavePlace(store, Sources.YouTube), Margin = new Thickness(8, 0, 6, 0) })); // 左右を上の帯にそろえる
-        pages.Add((UrlPageName, () =>
-        {
-            var page = new UrlPage(store, downloads, SetStatus) { Margin = PageMargin };
-            page.RegisterCreatorRequested += RegisterCreator;
-            page.AddressWanted += () => { if (current == UrlPageName) FocusAddress(); };
-            return page;
-        }));
+        pages.Add((LoginPageName, () => new LoginPage(() => Select(YouTubePageName), SetStatus) { Margin = PageMargin }));
         // Kiln から移したサイト（2026-12-16。Kiln の統合の段階 4）。モデルのダウンロードと参考画像の保存は「作る」の生成エンジンが行う
         if (shell.Create is { } create)
         {
@@ -326,8 +320,8 @@ public sealed partial class CollectView : UserControl
         });
     }
 
-    /// <summary>画面の名前（サイト・YouTube・URL から保存）と、ダウンロードの画面の見本の様子（<see cref="DemoArrivals"/>）。</summary>
-    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), YouTubePageName, UrlPageName, .. CreateSites.All.Select(s => s.Name), .. DemoArrivals.Scenes];
+    /// <summary>画面の名前（サイト・YouTube）と、ダウンロードの画面の見本の様子（<see cref="DemoArrivals"/>）。</summary>
+    public static IReadOnlyList<string> TabNames { get; } = [.. SiteList.Select(s => s.Name), YouTubePageName, .. CreateSites.All.Select(s => s.Name), .. DemoArrivals.Scenes];
 
     /// <summary>設定の画面で保存先を変えたとき、サイトの画面の保存先の表示を読み直す。</summary>
     public void RefreshFolders()
@@ -335,7 +329,6 @@ public sealed partial class CollectView : UserControl
         foreach (var page in created.Values)
         {
             (page as SitePage)?.RefreshFolder();
-            (page as UrlPage)?.RefreshFolder();
             (page as PlaylistPanel)?.RefreshFolder();
         }
     }
@@ -382,11 +375,12 @@ public sealed partial class CollectView : UserControl
         }
     }
 
-    const string UrlPageName = "URL から保存";
+    /// <summary>YouTube のログインのページ（設定から開く。サイトの帯には並べない）。</summary>
+    const string LoginPageName = "YouTube にログイン";
     const string DownloadsPageName = ShellViewModel.DownloadsLabel;
 
     /// <summary>
-    /// 画面（なければ作って、隠したまま置く。見えたときに、サイトと URL から保存はブラウザを起動する）。始めていない・名前が違うときは null。
+    /// 画面（なければ作って、隠したまま置く。見えたときに、サイトはブラウザを起動する）。始めていない・名前が違うときは null。
     /// </summary>
     FrameworkElement? PageOf(string name)
     {
@@ -410,7 +404,7 @@ public sealed partial class CollectView : UserControl
         if (PageOf(name) is not { } selected)
             return;
         current = name;
-        if (name != DownloadsPageName)
+        if (name is not (DownloadsPageName or LoginPageName))
             lastSite = name;
         foreach (var page in created.Values.ToList())
             page.Visibility = page == selected ? Visibility.Visible : HiddenState(page);
@@ -420,31 +414,31 @@ public sealed partial class CollectView : UserControl
         UpdateSites();
     }
 
-    /// <summary>サイトと URL から保存の画面の余白（上の帯の左右と合わせる）。</summary>
+    /// <summary>サイトの画面の余白（上の帯の左右と合わせる）。</summary>
     static readonly Thickness PageMargin = new(16, 0, 16, 12);
 
     /// <summary>
     /// 選んでいないサイトの画面は Hidden（前から。2026-11-17 からブラウザは画面が見えたときに起動するので、隠れた画面を裏で読み込むことはない）。
     /// </summary>
-    static Visibility HiddenState(FrameworkElement page) => page is SitePage or UrlPage or CreateSitePage ? Visibility.Hidden : Visibility.Collapsed;
+    static Visibility HiddenState(FrameworkElement page) => page is SitePage or LoginPage or CreateSitePage ? Visibility.Hidden : Visibility.Collapsed;
 
-    /// <summary>ブラウザを起動したサイト・URL から保存の画面。</summary>
+    /// <summary>ブラウザを起動したサイトの画面。</summary>
     readonly HashSet<FrameworkElement> started = [];
 
     /// <summary>
-    /// サイトか「URL から保存」の画面が見えていれば、その画面のブラウザを起動する（まだなら。画面が見えたときと、ブラウザの準備ができたときに呼ぶ）。
+    /// サイトの画面が見えていれば、その画面のブラウザを起動する（まだなら。画面が見えたときと、ブラウザの準備ができたときに呼ぶ）。
     /// 2026-11-17 ユーザー指摘「MediaShelf が重い。集める機能を集約したのがまずかったのか？」: 前は集めるの画面を作ると（作者別を開いたときも）、
-    /// 7 つのサイトと「URL から保存」のブラウザを一度に起動し、見ていないサイトのページも裏で読み込んで動かし続けていた。
+    /// 7 つのサイトのブラウザを一度に起動し、見ていないサイトのページも裏で読み込んで動かし続けていた。
     /// 今は見えた画面のものだけを起動する。保存は DownloadService が自分の見えないブラウザで行うので、サイトの画面を起動していなくても止まらない。
     /// </summary>
     void StartBrowser(FrameworkElement page)
     {
-        if (page is not (SitePage or UrlPage or CreateSitePage) || environment is not { } env || !page.IsVisible || !started.Add(page))
+        if (page is not (SitePage or LoginPage or CreateSitePage) || environment is not { } env || !page.IsVisible || !started.Add(page))
             return;
         if (page is SitePage site)
             _ = InitializeSiteAsync(site, env);
-        else if (page is UrlPage url)
-            _ = InitializeUrlAsync(url, env);
+        else if (page is LoginPage login)
+            _ = InitializeLoginAsync(login, env);
         else if (page is CreateSitePage made)
             _ = InitializeCreateSiteAsync(made, env);
     }
@@ -530,10 +524,10 @@ public sealed partial class CollectView : UserControl
         return true;
     }
 
-    async Task InitializeUrlAsync(UrlPage url, CoreWebView2Environment env)
+    async Task InitializeLoginAsync(LoginPage login, CoreWebView2Environment env)
     {
-        try { await url.InitializeAsync(env); }
-        catch (Exception ex) { SetStatus("「URL から保存」の画面を開けません：" + ex.Message); }
+        try { await login.InitializeAsync(env); }
+        catch (Exception ex) { SetStatus("ログインのページを開けません：" + ex.Message); }
     }
 
     /// <summary>下の帯の文。裏のスレッドから呼ばれても画面のスレッドで変える（2026-12-01。裏から変えるとアプリが落ちる）。</summary>
@@ -582,11 +576,11 @@ public sealed partial class CollectView : UserControl
         return saved;
     }
 
-    /// <summary>サイトの画面・URL から保存の「作者に登録」。登録済みなら、その作者のページを出す。</summary>
+    /// <summary>サイトの画面の「作者に登録」。登録済みなら、その作者のページを出す。</summary>
     void RegisterCreator(string url, string? title) => CreatorsOf(Holder)?.RegisterFromPage(url, title);
 
     /// <summary>
-    /// 作者別・作者のページから URL を開く。対応サイトはそのサイトの画面、ほかは「URL から保存」。開いた最初のページで「戻る」を押すと、元の画面（その作者のページ）に戻る。
+    /// 作者別・作者のページから URL を開く。対応サイトはそのサイトの画面、ほかはいつものブラウザー。開いた最初のページで「戻る」を押すと、元の画面（その作者のページ）に戻る。
     /// </summary>
     internal void OpenFromCreators(ShellViewModel window, string url)
     {
@@ -597,28 +591,38 @@ public sealed partial class CollectView : UserControl
     /// <summary>ほかの画面（作者別・コミケモード・ダウンロード）から URL を開く。window は頼んだ窓（サイトの画面もその窓に出す）、label は「〇〇に戻る」の名前、back は戻り方。</summary>
     void OpenFrom(ShellViewModel window, string url, string label, Action back)
     {
+        if (!SiteList.Any(s => SitePage.IsUrlOf(s.Source, url)) && CreateSites.Of(url) is null)
+        {
+            CreatePages.OpenUrl(url); // 対応していないサイトは、いつものブラウザーで
+            SetStatus("いつものブラウザーで開きました：" + url);
+            return;
+        }
         window.ShowNavPage(ShellViewModel.SitesLabel);
         if (SiteList.FirstOrDefault(s => SitePage.IsUrlOf(s.Source, url)).Name is { } name && PageOf(name) is SitePage site)
         {
             Select(name);
             site.OpenFrom(url, label, back);
         }
-        else if (OpenCreateSite(url, label, back))
-            return;
-        else if (PageOf(UrlPageName) is UrlPage page)
-        {
-            page.OpenUrl(url, label, back);
-            Select(UrlPageName);
-        }
+        else
+            OpenCreateSite(url, label, back);
     }
 
-    /// <summary>設定の「YouTube にログイン」など：「URL から保存」でページを開く（呼ぶ側が先に集めるの画面を出しておく）。</summary>
-    public void OpenInUrlPage(string url)
+    /// <summary>設定の「YouTube にログイン」（呼ぶ側が先に集めるの画面を出しておく）。</summary>
+    public void OpenLogin(string url)
     {
-        if (PageOf(UrlPageName) is not UrlPage page)
+        if (PageOf(LoginPageName) is not LoginPage page)
             return;
-        page.OpenUrl(url);
-        Select(UrlPageName);
+        page.Open(url);
+        Select(LoginPageName);
+    }
+
+    /// <summary>X の投稿を、保存の予約ではなくページとして開く。</summary>
+    public void OpenXPage(string url)
+    {
+        if (PageOf(NameOf(Sources.X)) is not SitePage page)
+            return;
+        Select(NameOf(Sources.X));
+        page.Open(url);
     }
 
     /// <summary>作者の画面の「全部保存」。そのサイトの画面で作者ページを開き、いつもの「全部保存」を始める。</summary>

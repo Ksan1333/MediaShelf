@@ -9,7 +9,7 @@ using MediaShelf.App.Views;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>帯に並べるサイト 1 つ（画面の名前・提供元（「URL から保存」は空）・今晩はもう見終わったか）。</summary>
+/// <summary>帯に並べるサイト 1 つ（画面の名前・提供元・今晩はもう見終わったか）。</summary>
 internal sealed record RouteStop(string Name, string Source, bool Done = false);
 
 /// <summary>帯に出すもの。画面（<see cref="CollectView"/>）がまとめて渡し、帯は描くだけ。</summary>
@@ -296,11 +296,11 @@ internal sealed partial class RouteBar : UserControl
     void FillTile(Grid tile, RouteStop stop, double size)
     {
         tile.Children.Clear();
-        var image = stop.Source.Length > 0 ? Icon(stop.Source) : null;
+        var image = Icon(stop.Source);
         tile.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(size / 2),
-            Background = image is not null || stop.Source.Length == 0 ? TileBrush : (Brush)new BrushConverter().ConvertFromString(DownloadJob.ColorOf(stop.Source))!,
+            Background = image is not null ? TileBrush : (Brush)new BrushConverter().ConvertFromString(DownloadJob.ColorOf(stop.Source))!,
         });
         if (image is not null)
         {
@@ -309,8 +309,6 @@ internal sealed partial class RouteBar : UserControl
             RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
             tile.Children.Add(picture);
         }
-        else if (stop.Source.Length == 0)
-            tile.Children.Add(Glyph("", Math.Round(size * 0.44))); // 「URL から保存」は、つなぐ輪の印
         else
             tile.Children.Add(new TextBlock
             {

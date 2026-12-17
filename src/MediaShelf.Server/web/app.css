@@ -471,7 +471,6 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 .plain-input { flex: 1; min-width: 0; height: 48px; padding: 0 14px; border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--white); outline: none; font-size: 16px; }
 .plain-input:focus { border-color: var(--violet); }
 .places-box { min-height: 40vh; }
-.urladd { margin-top: 8px; }
 .place-here { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; font-weight: 700; }
 .place-here .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sitegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }

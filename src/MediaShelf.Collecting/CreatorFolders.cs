@@ -11,7 +11,7 @@ public sealed record CreatorMove(CreatorAsset Asset, IReadOnlyList<(string From,
 /// <summary>
 /// 作者ごとのフォルダ。Pawchive・X・pixiv・hitomi.la・Rule34Video の作品は「保存先\作者名\ファイル名」に保存する。
 /// 登録した作者につながる作品は「保存先\作者名」、ほかは「保存先\@tmp\サイトでの作者の表示名」（分からなければ「保存先\@tmp\サイト名」）。
-/// 保存先はそのサイトの保存先（なければ共通の保存先）。YouTube（再生リストのフォルダ）と「URL から保存」は対象にしない。
+/// 保存先はそのサイトの保存先（なければ共通の保存先）。YouTube（再生リストのフォルダ）は対象にしない。
 /// </summary>
 public static partial class CreatorFolders
 {

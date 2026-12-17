@@ -51,7 +51,11 @@ public sealed class SavePlacesTests : IDisposable
         public Func<MediaEditRequest, MediaEditOptions?, MediaEditRequest?> OnEdit { get; set; } = (_, _) => null;
         public int Settings { get; private set; }
 
+        public IReadOnlyList<string> Picks { get; set; } = [];
+
         public string? PickFolder(string title) => null;
+
+        public IReadOnlyList<string> PickFolders(string title) => Picks;
 
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
@@ -200,7 +204,7 @@ public sealed class SavePlacesTests : IDisposable
 
         Assert.Equal(id, store.GetSetting(SettingKeys.SaveMediaFor(Sources.Pixiv)));
         menu = SavePlaceMenu.Create(shell, store, Sources.Pixiv, _ => { }, () => { }, () => null);
-        Assert.Equal("入れるメディア：架空の絵", menu.Header);
+        Assert.Equal("保存先：架空の絵", menu.Header);
         Assert.Equal("架空の絵", menu.Items.OfType<MenuItem>().Single(m => m.IsChecked).Header);
 
         // 例外として場所を指定しているときは、そこにチェック
@@ -233,6 +237,90 @@ public sealed class SavePlacesTests : IDisposable
         Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, Visibility.Visible), (rare.Visibility, hidden.Visibility, row.Visibility));
         Assert.Equal(Visibility.Visible, usual.Visibility);
         await Task.CompletedTask;
+    });
+
+    /// <summary>2026-12-17 ユーザー「メディアの存在をあまり意識させたくない」: フォルダーを選ぶだけで、中身に合うメディアに入る。</summary>
+    [Fact]
+    public void AddingFolders_PutsThemWhereTheirContentsBelong() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        void Put(string path, int size)
+        {
+            var full = Path.Combine(_top, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllBytes(full, new byte[size]);
+        }
+        Put(@"架空の動画\a.mp4", 9000);
+        for (var i = 0; i < 20; i++)
+            Put($@"架空の動画\thumb{i}.jpg", 50); // 横の小さな絵には引きずられない
+        Put(@"架空の絵\中\b.png", 100);
+        Put(@"架空のゲーム\game.exe", 10);
+        Put(@"架空のゲーム\data.bin", 900);
+        Put(@"架空のゲーム\title.png", 100);
+        Put(@"いろいろ\c.mp3", 500);
+        Put(@"いろいろ\d.zip", 500);
+        Put(@"メモ\e.txt", 10);
+        string P(string name) => Path.Combine(_top, name);
+        Assert.Equal([MediaKind.Video], ShellViewModel.KindsIn(P("架空の動画")));
+        Assert.Equal([MediaKind.Image], ShellViewModel.KindsIn(P("架空の絵")));
+        Assert.Equal([MediaKind.Game], ShellViewModel.KindsIn(P("架空のゲーム")));
+        Assert.Equal([MediaKind.Audio, MediaKind.Manga], ShellViewModel.KindsIn(P("いろいろ")).Order());
+        Assert.Empty(ShellViewModel.KindsIn(P("メモ")));
+        Assert.Empty(ShellViewModel.KindsIn(P("ない場所")));
+
+        MediaDefinition Of(string key) => shell.MediaRows.Single(r => r.Media.BuiltinKey == key).Media;
+        Assert.True(Of(BuiltinMedia.Image).Hidden); // 初めは隠れている
+        dialogs.Picks = [P("架空の動画"), P("架空の絵"), P("いろいろ"), P("メモ")];
+        await shell.AddFoldersCommand.ExecuteAsync(null);
+
+        string[] FoldersOf(string key) => [.. Of(key).Folders.Select(f => Path.GetFileName(shell.FullPathOfMediaFolder(f)!))];
+        Assert.Equal(["架空の動画"], FoldersOf(BuiltinMedia.Video));
+        Assert.Equal(["架空の絵"], FoldersOf(BuiltinMedia.Image));
+        Assert.Equal(["いろいろ"], FoldersOf(BuiltinMedia.Audio));
+        Assert.Equal(["いろいろ"], FoldersOf(BuiltinMedia.Document));
+        Assert.Empty(FoldersOf(BuiltinMedia.Fan));
+        Assert.False(Of(BuiltinMedia.Image).Hidden); // 入れたので出す
+        Assert.Contains("「メモ」", shell.StatusText);
+
+        dialogs.Picks = [P(@"架空の絵\中")]; // もう入っているものは足さない
+        await shell.AddFoldersCommand.ExecuteAsync(null);
+        Assert.Equal(["架空の絵"], FoldersOf(BuiltinMedia.Image));
+        Assert.Contains("もう入っています", shell.StatusText);
+    });
+
+    /// <summary>設定の「メディア」に行かずに、メディア別の右クリックから並べ替え・隠す・出す・消すができる。</summary>
+    [Fact]
+    public void TheMediaCards_CanBeArrangedHiddenAndDeleted() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        var id = await AddAsync(shell, dialogs, "架空の絵");
+        shell.MediaHubShowsCards = true;
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == ShellViewModel.MediaHubLabel);
+        string[] Shown() => [.. shell.MediaRows.Where(r => r.IsShown).Select(r => r.Media.Id)];
+        GroupCard Card(string media) => new(media, 0, 0, null, null) { MediaId = media };
+
+        shell.PrepareCardMenu(Card(id));
+        Assert.True(shell.CardCanArrangeMedia && shell.CardCanDeleteMedia && !shell.CardCanHideMedia);
+        shell.MoveCardMediaFirstCommand.Execute(Card(id));
+        Assert.Equal(id, Shown()[0]);
+        shell.MoveCardMediaOnCommand.Execute(Card(id));
+        Assert.Equal(id, Shown()[1]); // 隠したメディアは飛ばして、見えている並びで 1 つ
+        shell.MoveCardMediaLastCommand.Execute(Card(id));
+        Assert.Equal(id, Shown()[^1]);
+
+        var video = shell.MediaRows.Single(r => r.Media.BuiltinKey == BuiltinMedia.Video).Media.Id;
+        shell.PrepareCardMenu(Card(video));
+        Assert.True(shell.CardCanHideMedia && !shell.CardCanDeleteMedia);
+        shell.HideCardMediaCommand.Execute(Card(video));
+        Assert.DoesNotContain(video, Shown());
+        Assert.True(shell.BackgroundHasHiddenMedia);
+        shell.ShowHiddenMediaCommand.Execute(shell.HiddenMediaRows.Single(r => r.Media.Id == video));
+        Assert.Contains(video, Shown());
+
+        await shell.DeleteCardMediaCommand.ExecuteAsync(Card(id));
+        Assert.DoesNotContain(shell.MediaRows, r => r.Media.Id == id);
     });
 
     [Fact]

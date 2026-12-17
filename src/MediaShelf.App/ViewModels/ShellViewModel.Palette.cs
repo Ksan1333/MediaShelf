@@ -171,6 +171,8 @@ public sealed partial class ShellViewModel
     private IEnumerable<PaletteRow> CommandRows(string text)
     {
         var words = SearchWords(text);
+        if (CanAddRoot() && MatchesAll("フォルダーを追加 読み込む 登録", words))
+            yield return new("\uE8F4", "フォルダーを追加…", "中身を見て、動画・画像などに自動で分けます", "", _ => AddFoldersCommand.Execute(null));
         foreach (var shortcut in KeyMap.All.Where(s => s.CanChange && s.Id is not ("go.command" or "tab.new") && MatchesAll($"{s.Group} {s.Text}", words)))
             yield return new("\uE756", shortcut.Text, "", KeyMap.Of(shortcut)?.ToString() ?? "", _ => ShortcutRequested?.Invoke(shortcut));
         foreach (var section in SettingsSections.Where(s => MatchesAll($"設定 {s}", words)))

@@ -518,11 +518,11 @@ public partial class ShellView : UserControl
         }
         var panel = MediaShelf.App.Collect.CollectView.CreateSettings(shell, shell.DataDirectory, () => _collect?.RefreshFolders());
         if (panel is not null)
-            // 2026-12-06: YouTube のログイン（ボット判定の対策）。集めるの「URL から保存」で Google のログインのページを開く
+            // 2026-12-06: YouTube のログイン（ボット判定の対策）。集めるの画面で Google のログインのページを開く
             panel.OpenInBrowser = url =>
             {
                 shell.ShowNavPage(ShellViewModel.SitesLabel);
-                _collect?.OpenInUrlPage(url);
+                _collect?.OpenLogin(url);
             };
         CollectSettingsHost.Content = panel;
         CollectSettingsEmpty.Visibility = panel is null ? Visibility.Visible : Visibility.Collapsed;

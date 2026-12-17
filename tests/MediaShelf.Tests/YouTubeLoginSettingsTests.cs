@@ -11,7 +11,7 @@ namespace MediaShelf.Tests;
 /// <summary>
 /// 2026-12-06: 友人の PC で YouTube の保存が「Sign in to confirm you're not a bot」で止まった。
 /// 設定の「YouTube のログイン（cookie）」で「MediaShelf のブラウザでログイン」を選ぶと、「YouTube にログイン」のボタンが出て、
-/// 押すと「URL から保存」で Google のログインのページを開く。
+/// 押すと集めるの画面で Google のログインのページを開く。
 /// </summary>
 [Collection(ViewCollection.Name)]
 public sealed class YouTubeLoginSettingsTests : IDisposable

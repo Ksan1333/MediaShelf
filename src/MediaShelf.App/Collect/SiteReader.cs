@@ -64,7 +64,7 @@ internal sealed class SiteReader : IDisposable
             core.NewWindowRequested += (_, a) => a.Handled = true;
             ExternalLaunch.BlockAll(core);
             core.DownloadStarting += (_, a) => a.Cancel = true;
-            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !StreamCapture.IsSameSite(a.Uri, url)) a.Cancel = true; };
+            core.NavigationStarting += (_, a) => { if (!a.IsRedirected && !WebUrl.IsSameSite(a.Uri, url)) a.Cancel = true; };
             Prepare?.Invoke(core);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(SitePage.ReaderScript(source));
             await DownloadService.NavigateAsync(core, url, cancel);

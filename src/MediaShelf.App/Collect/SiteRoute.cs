@@ -27,7 +27,7 @@ internal sealed class SiteRoute(Func<string, string?> read, Action<string, strin
     /// <summary>巡る順（提供元）。設定がなければ Rule34Video → hitomi.la → Pawchive。空にもできる。</summary>
     public IReadOnlyList<string> Order => order;
 
-    /// <summary>巡回に入れられるサイトか（YouTube と「URL から保存」は入れられない）。</summary>
+    /// <summary>巡回に入れられるサイトか（YouTube は入れられない）。</summary>
     public bool Accepts(string site) => sites.Contains(site);
 
     /// <summary>巡回に入れる（いちばん後ろ）・外す。</summary>

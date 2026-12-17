@@ -142,7 +142,6 @@ public sealed partial class ShellViewModel
         (Dlsite.SettingSource(Dlsite.Video), "DLsite 動画", MediaKind.Video),
         (Sources.AsmrOne, "ASMR Online", MediaKind.Audio),
         (Sources.YouTube, "YouTube", MediaKind.Video),
-        (Sources.Web, "URL から保存", MediaKind.Video),
     ];
 
     /// <summary>出しているメディア（入れるメディアの候補）。</summary>
@@ -246,7 +245,7 @@ public sealed partial class ShellViewModel
         await EnsureSaveFolderAsync(store, source);
         var media = mediaId is null ? AutoSaveMedia(source) : _media.FirstOrDefault(m => m.Id == mediaId);
         var name = SaveSources.FirstOrDefault(s => s.Source == source).Name ?? Sources.DisplayName(source);
-        StatusText = media is null ? $"{name}：入れるメディアがありません"
+        StatusText = media is null ? $"{name}：入れる場所がありません"
             : $"{name} で保存したものは「{media.Name}」に入れます（{MediaHome(media)}）";
     }
 

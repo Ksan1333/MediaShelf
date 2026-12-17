@@ -13,7 +13,7 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
 {
     private static readonly HashSet<string> CollectOps = new(StringComparer.Ordinal)
     {
-        "sites", "site-open", "site-more", "site-seen", "save", "save-url", "jobs", "retry", "retry-all", "cancel", "forget", "pause", "pic",
+        "sites", "site-open", "site-more", "site-seen", "save", "jobs", "retry", "retry-all", "cancel", "forget", "pause", "pic",
     };
 
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);

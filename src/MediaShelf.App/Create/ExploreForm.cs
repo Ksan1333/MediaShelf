@@ -31,24 +31,25 @@ public sealed class ExploreState
         return at <= now ? at.AddDays(1) : at;
     }
 
+    /// <summary>モデルに合う LoRA だけを残した組（1 つも残らない組は外す）。書いてある組はそのまま。</summary>
+    public IEnumerable<LoraGroup> GroupsFor(Func<string, bool> fits) => LoraGroups.Select(g => g with { Loras = [.. g.Loras.Where(fits)] }).Where(g => g.Loras.Length > 0);
+
     /// <param name="heads">LoRA を使うと入れる語（トリガー語とセットで入れる語）。</param>
-    public ExploreRequest ToRequest(Func<string, string> heads, DateTimeOffset now) => new()
+    /// <param name="fits">選んだモデルで使える LoRA か（使えないものは試さない）。</param>
+    public ExploreRequest ToRequest(Func<string, string> heads, Func<string, bool> fits, DateTimeOffset now) => new()
     {
-        LoraGroups = [.. LoraGroups.Where(g => g.Loras.Length > 0).Select(g => new ExploreLoraGroup(g.Name, [.. g.Loras.Select(l => new ExploreLora(l, heads(l) is { Length: > 0 } t ? t : null))]))],
+        LoraGroups = [.. GroupsFor(fits).Select(g => new ExploreLoraGroup(g.Name, [.. g.Loras.Select(l => new ExploreLora(l, heads(l) is { Length: > 0 } t ? t : null))]))],
         Strengths = ParseStrengths(Strengths),
         Words = [.. Words.Select(w => new ExploreWords(w.Name.Trim(), ParseOptions(w.Text))).Where(w => w.Name.Length > 0 && w.Options.Count > 0)],
         Learn = Learn, Until = UseUntil ? NextTime(Until, now)?.ToUnixTimeSeconds() : null, Cap = Math.Max(1, Cap),
     };
 
     /// <summary>組み合わせの数。</summary>
-    public double Combos
+    public double Combos(Func<string, bool> fits)
     {
-        get
-        {
-            var strengths = Math.Max(1, ParseStrengths(Strengths).Count);
-            return LoraGroups.Where(g => g.Loras.Length > 0).Aggregate(1.0, (a, g) => a * g.Loras.Length * strengths)
-                * Words.Select(w => ParseOptions(w.Text).Count).Where(n => n > 0).Aggregate(1.0, (a, n) => a * n);
-        }
+        var strengths = Math.Max(1, ParseStrengths(Strengths).Count);
+        return GroupsFor(fits).Aggregate(1.0, (a, g) => a * g.Loras.Length * strengths)
+            * Words.Select(w => ParseOptions(w.Text).Count).Where(n => n > 0).Aggregate(1.0, (a, n) => a * n);
     }
 }
 
@@ -82,15 +83,18 @@ internal sealed class ExploreForm : StackPanel
     ];
 
     private readonly CreateHub _hub;
+    private readonly FrameworkElement _owner;
     private readonly FormParts _parts;
     private readonly Action _changed;
     private readonly Func<IReadOnlyList<LocalModel>> _loras;
+    private readonly Func<string, bool> _fits;
     private readonly StackPanel _groups = new(), _words = new();
     private readonly TextBlock _count;
 
-    public ExploreForm(FrameworkElement owner, CreateHub hub, ExploreState state, Func<IReadOnlyList<LocalModel>> loras, Action changed)
+    public ExploreForm(FrameworkElement owner, CreateHub hub, ExploreState state, Func<IReadOnlyList<LocalModel>> loras, Func<string, bool> fits, Action changed)
     {
-        (_hub, State, _loras, _changed) = (hub, state, loras, changed);
+        (_hub, State, _loras, _fits, _changed) = (hub, state, loras, fits, changed);
+        _owner = owner;
         _parts = new FormParts(owner, Changed);
         _parts.Text(this, "Section", "試す組み合わせ");
         _parts.Text(this, "Sub", "1枚ごとに、組から1つずつ選んで組み合わせます。あとで「生成結果」の「組み合わせ探索」で★を付けると、良い組み合わせが分かります。", 4);
@@ -121,6 +125,13 @@ internal sealed class ExploreForm : StackPanel
 
     public ExploreState State { get; }
 
+    /// <summary>モデルを替えた・手持ちのモデルを読んだ：使えない LoRA の見せ方と、組み合わせの数を直す。</summary>
+    public void ModelChanged()
+    {
+        ShowGroups();
+        ShowCount();
+    }
+
     private void Changed()
     {
         ShowCount();
@@ -131,7 +142,7 @@ internal sealed class ExploreForm : StackPanel
     {
         var bad = State.UseUntil && ExploreState.NextTime(State.Until, DateTimeOffset.Now) is null;
         _count.Text = bad ? "止める時刻は「07:00」のように書いてください。"
-            : $"組み合わせは {State.Combos:N0} 通りです。" + (State.Combos > 10000 ? "多すぎて、どれが良いのか分かりにくくなります。候補を減らすのがおすすめです。" : "");
+            : $"組み合わせは {State.Combos(_fits):N0} 通りです。" + (State.Combos(_fits) > 10000 ? "多すぎて、どれが良いのか分かりにくくなります。候補を減らすのがおすすめです。" : "");
     }
 
     private static readonly Thickness RowGap = new(0, 0, 0, 8);
@@ -149,8 +160,16 @@ internal sealed class ExploreForm : StackPanel
             {
                 var chip = _parts.Button(CreatePages.Short(lora) + "　×", () => SetGroup(at, group with { Loras = [.. group.Loras.Where(l => l != lora)] }));
                 chip.ToolTip = "押すと、この組から外します";
+                if (!_fits(lora))
+                    (chip.Opacity, chip.ToolTip) = (0.45, "選んでいるモデルとは種類が違うので、使いません（合うモデルに替えると使います）。\n押すと、この組から外します");
                 row.Children.Add(chip);
             }
+            if (group.Loras.Count(l => !_fits(l)) is > 0 and var off)
+                row.Children.Add(new TextBlock
+                {
+                    Text = off == group.Loras.Length ? "モデルに合うものがないので、この組は使いません" : $"薄い{off}個は、モデルに合わないので使いません", FontSize = 13,
+                    Foreground = (System.Windows.Media.Brush)FindResourceOf("SubtleTextBrush"), Margin = new Thickness(0, 6, 12, 0),
+                });
             row.Children.Add(_parts.MenuButton("足す", menu => CreatePages.FillLoras(menu, _loras(), m =>
             {
                 if (!group.Loras.Any(l => FormParts.SameName(l, m.Name)))
@@ -160,6 +179,8 @@ internal sealed class ExploreForm : StackPanel
             _groups.Children.Add(row);
         }
     }
+
+    private object FindResourceOf(string key) => _owner.FindResource(key);
 
     private void SetGroup(int at, LoraGroup? group)
     {
@@ -180,7 +201,7 @@ internal sealed class ExploreForm : StackPanel
             Changed();
         }
         foreach (var saved in _hub.Setting<LoraGroup[]>("lora_groups", []))
-            CreatePages.Add(menu, $"{saved.Name}（{saved.Loras.Length:N0} 個）", () => Add(saved));
+            CreatePages.Add(menu, $"{saved.Name}（{saved.Loras.Count(_fits):N0} 個）", () => Add(saved));
         if (menu.Items.Count > 0)
             menu.Items.Add(new Separator());
         CreatePages.Add(menu, "空の組を足す", () => Add(new LoraGroup($"{(char)('A' + State.LoraGroups.Count % 26)} 組", [])));

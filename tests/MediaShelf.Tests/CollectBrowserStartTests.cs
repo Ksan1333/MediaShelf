@@ -9,7 +9,7 @@ namespace MediaShelf.Tests;
 
 /// <summary>
 /// 2026-11-17 ユーザー指摘「MediaShelf が重い。集める機能を集約したのがまずかったのか？」: 集めるの画面は、前は作ると（作者別を開いたときも）
-/// 7 つのサイトと「URL から保存」のブラウザを全部起動していた。今はその画面が見えたときに起動する。
+/// 7 つのサイトのブラウザを全部起動していた。今はその画面が見えたときに起動する。
 /// 本物の集めるの画面を見えない窓（画面には出ない）に置き、この PC の WebView2 で確かめる。ブラウザのページの移動はすべて止める（外のサイトにはつながない）。
 /// </summary>
 [Collection(ViewCollection.Name)]
@@ -97,11 +97,12 @@ public sealed class CollectBrowserStartTests : IDisposable
             // ログインなどを入れた集めるのブラウザで開く（前の作りでは、起動する前に開くと既定の設定の別のブラウザになった）
             Assert.Equal(collect.Environment!.UserDataFolder, collect.Browsers.Single(b => b.Page == Sources.Pixiv).Browser.CoreWebView2.Environment.UserDataFolder);
 
-            collect.View.OpenFromCreators(collect.Shell, "https://example.com/watch/1"); // ほかは「URL から保存」
-            await CollectWindow.WaitAsync(() => collect.Opened(CollectWindow.Url).Count > 0, "URL から保存のページ");
+            collect.View.OpenLogin("https://example.com/login"); // 設定の「YouTube にログイン」。サイトの帯には並ばない
+            await CollectWindow.WaitAsync(() => collect.Opened(CollectWindow.Login).Count > 0, "ログインのページ");
             await Task.Delay(500);
-            Assert.Equal(["https://example.com/watch/1"], collect.Opened(CollectWindow.Url)); // 最初の画面（説明のページ）は出さない
-            Assert.Equal([Sources.Rule34Video, Sources.Pixiv, CollectWindow.Url], collect.Started);
+            Assert.Equal(["https://example.com/login"], collect.Opened(CollectWindow.Login));
+            Assert.Equal([Sources.Rule34Video, Sources.Pixiv, CollectWindow.Login], collect.Started);
+            Assert.Equal(collect.Environment.UserDataFolder, collect.Browsers.Single(b => b.Page == CollectWindow.Login).Browser.CoreWebView2.Environment.UserDataFolder); // 保存のときに使うのと同じログイン
         }
         finally
         {

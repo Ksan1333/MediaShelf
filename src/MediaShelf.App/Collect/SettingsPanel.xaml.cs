@@ -72,7 +72,7 @@ public partial class SettingsPanel : UserControl
             foreach (var (source, name, _) in ViewModels.ShellViewModel.SaveSources)
             {
                 var box = new ComboBox { MinWidth = 220, MaxWidth = 360, DisplayMemberPath = nameof(PlaceChoice.Label), Tag = source };
-                System.Windows.Automation.AutomationProperties.SetName(box, name + " の入れ先");
+                System.Windows.Automation.AutomationProperties.SetName(box, name + " の保存先");
                 box.SelectionChanged += OnPlaceChanged;
                 SaveRows.Children.Insert(at++, new Views.SettingsRow { Header = name, Content = box });
                 places[source] = box;
@@ -279,7 +279,7 @@ public partial class SettingsPanel : UserControl
         CookieNote.Text = mode switch
         {
             null => "年齢制限の動画は保存できません。回線によっては「ボットと判定」されて保存できないことがあります。",
-            YtDlpDownload.AppBrowserCookies => "「YouTube にログイン」を押すと「URL から保存」の画面で Google のログインのページが開きます。ログインしたら、あとは保存のたびにその cookie を使います（ログイン状態はサイトの画面と共通です）。"
+            YtDlpDownload.AppBrowserCookies => "「YouTube にログイン」を押すと Google のログインのページが開きます。ログインしたら、あとは保存のたびにその cookie を使います（ログイン状態はサイトの画面と共通です）。"
                 + "アクセスが多いとアカウントが制限されることがあるので、大量に保存するときは普段使わないアカウントがおすすめです。",
             "file" => File.Exists(store.GetSetting(SettingKeys.YouTubeCookiesFile) ?? "") ? "保存のたびに、このファイルの写しを yt-dlp に渡します（元のファイルは書き換えません）。"
                 : "cookies.txt を指定してください。",
@@ -296,7 +296,7 @@ public partial class SettingsPanel : UserControl
         status(c.Value is null ? "YouTube の cookie を使わないようにしました。" : $"YouTube の cookie：{c.Label}");
     }
 
-    /// <summary>集めるの「URL から保存」でページを開く（設定の画面を置いた側が渡す。渡されなければ「YouTube にログイン」を出さない）。</summary>
+    /// <summary>ログインのページを集めるの画面で開く（設定の画面を置いた側が渡す。渡されなければ「YouTube にログイン」を出さない）。</summary>
     public Action<string>? OpenInBrowser
     {
         get => openInBrowser;
@@ -307,7 +307,7 @@ public partial class SettingsPanel : UserControl
     void OnYouTubeLogin(object sender, RoutedEventArgs e)
     {
         OpenInBrowser?.Invoke(YtDlpDownload.LoginUrl);
-        status("「URL から保存」で YouTube（Google）のログインのページを開きました。ログインしたら、保存を「再開」してください。");
+        status("YouTube（Google）のログインのページを開きました。ログインしたら、保存を「再開」してください。");
     }
 
     void OnPickCookies(object sender, RoutedEventArgs e)

@@ -35,7 +35,7 @@ internal sealed partial class ImageForm
                 State.Orientation = orientation;
                 _draftNote.Text += $"（構図は{orientation switch { "portrait" => "縦長", "landscape" => "横長", _ => "正方形" }}にしました）";
             }
-            foreach (var l in State.Loras)
+            foreach (var l in ActiveLoras)
                 State.Body = PromptText.Add(State.Body, HeadsOf(l.Name));
             State.DraftedBody = State.Body;
             return true;
@@ -84,12 +84,15 @@ internal sealed partial class ImageForm
         SetBusy("生成の準備をしています");
         try
         {
-            var explore = IsExplore ? Explore.State.ToRequest(l => string.Join(", ", HeadsOf(l)), DateTimeOffset.Now) : null;
+            var explore = IsExplore ? Explore.State.ToRequest(l => string.Join(", ", HeadsOf(l)), Fits, DateTimeOffset.Now) : null;
             if (!await AskCompatAsync(explore))
                 return (null, "");
             var composed = await ComposeAsync();
             var positive = composed.Positive;
-            var loras = State.Loras.ToList();
+            var loras = ActiveLoras.ToList();
+            // モデルに合わないので使わない LoRA の言葉は、プロンプトからも外す（使うほうの LoRA と同じ言葉は残す）
+            var used = loras.SelectMany(l => HeadsOf(l.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            positive = PromptText.Remove(positive, [.. State.Loras.Where(l => !Fits(l.Name)).SelectMany(l => HeadsOf(l.Name)).Where(t => !used.Contains(t))]);
             if (explore is not null)
             {
                 // 候補の LoRA は 1 枚ごとに足すので、いつも使うほうからは外す
@@ -137,7 +140,7 @@ internal sealed partial class ImageForm
     /// <summary>これまでの結果から、除外されやすい LoRA・相性の悪い組み合わせがあれば、生成する前に確かめる。</summary>
     private async Task<bool> AskCompatAsync(ExploreRequest? explore)
     {
-        string[] loras = [.. State.Loras.Select(l => ComfyName(l.Name))], candidates = [.. explore?.LoraGroups.SelectMany(g => g.Loras).Select(l => ComfyName(l.Name)) ?? []];
+        string[] loras = [.. ActiveLoras.Select(l => ComfyName(l.Name))], candidates = [.. explore?.LoraGroups.SelectMany(g => g.Loras).Select(l => ComfyName(l.Name)) ?? []];
         if (loras.Length + candidates.Length == 0)
             return true;
         var found = await _hub.CallAsync<CheckWarning[]>("lora_compat", new { checkpoint = ComfyName(State.Checkpoint), loras, candidates });
@@ -150,7 +153,7 @@ internal sealed partial class ImageForm
         if (_hub.Engine.Running is null || State.Body.Trim().Length == 0)
             return;
         var (width, height) = State.SizeFor(IsImg2Img);
-        var loras = State.Loras.Select(l => (l.Name, Model: Find("LORA", l.Name)))
+        var loras = ActiveLoras.Select(l => (l.Name, Model: Find("LORA", l.Name)))
             .Select(l => new { name = l.Name, baseModel = l.Model?.BaseModel is { Length: > 0 } b ? b : null, triggerWords = PromptText.Heads(l.Model?.Sidecar?.TrainedWords ?? [], "") });
         try
         {

@@ -683,6 +683,28 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 2026-12-17 ユーザー希望「わざわざ設定画面に行かなくてもできるようにしたい」: 設定の「メディア」でしていた並べ替え・隠す・消すを、カードから -->
+                <MenuItem Header="並べる位置" Visibility="{Binding PlacementTarget.Tag.CardCanArrangeMedia, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="いちばん前へ" CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.MoveCardMediaFirstCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="1 つ前へ" CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.MoveCardMediaBackCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="1 つ後ろへ" CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.MoveCardMediaOnCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                    <MenuItem Header="いちばん後ろへ" CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.MoveCardMediaLastCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                </MenuItem>
+                <MenuItem Header="メディア別から隠す" ToolTip="作品・ファイルはそのまま。背景の右クリックの「隠したメディアを出す」で戻せます" CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.HideCardMediaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanHideMedia, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xED1A;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="このメディアを消す…" ToolTip="作品・ファイルはそのままです" CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.DeleteCardMediaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                          Visibility="{Binding PlacementTarget.Tag.CardCanDeleteMedia, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <!-- 2026-11-13 ユーザー希望「フォルダの名前を変えれるようにしたい」: 中の作品のタグ・お気に入りなどは引き継ぐ -->
                 <MenuItem Header="名前の変更…" CommandParameter="rename-folder"
                           Visibility="{Binding PlacementTarget.Tag.CardCanRenameFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
@@ -1344,11 +1366,51 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <!-- 2026-12-17 ユーザー希望「メディアの存在をあまり意識させたくない」: フォルダーを選ぶだけで、中身に合うメディアに入れる -->
+                <MenuItem Header="フォルダーを追加…" Command="{Binding AddFoldersCommand}" ToolTip="中身を見て、動画・画像などに自動で分けます（ファイルは動かしません）"
+                          Visibility="{Binding BackgroundCanAddMedia, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="メディアを足す…" Command="{Binding AddMediaCommand}" ToolTip="名前を決めるだけで足せます（フォルダーは MediaShelf が作ります）"
                           Visibility="{Binding BackgroundCanAddMedia, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" />
                     </MenuItem.Icon>
+                </MenuItem>
+                <!-- 作品がまだないメディアはカードが出ないので、名前から選んで開けるようにする -->
+                <MenuItem Header="メディアの設定" ItemsSource="{Binding MediaRows}" Visibility="{Binding BackgroundCanAddMedia, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" />
+                    </MenuItem.Icon>
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                            <Setter Property="Header" Value="{Binding Name}" />
+                            <Setter Property="Command" Value="{Binding DataContext.EditMediaRowCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            <Setter Property="CommandParameter" Value="{Binding}" />
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
+                <MenuItem Header="隠したメディアを出す" ItemsSource="{Binding HiddenMediaRows}" Visibility="{Binding BackgroundHasHiddenMedia, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7B3;" />
+                    </MenuItem.Icon>
+                    <MenuItem.ItemContainerStyle>
+                        <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                            <Setter Property="Header" Value="{Binding Name}" />
+                            <Setter Property="Command" Value="{Binding DataContext.ShowHiddenMediaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                            <Setter Property="CommandParameter" Value="{Binding}" />
+                        </Style>
+                    </MenuItem.ItemContainerStyle>
+                </MenuItem>
+                <MenuItem Header="フォルダーの置き場所" Visibility="{Binding BackgroundCanAddMedia, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" />
+                    </MenuItem.Icon>
+                    <MenuItem Header="今あるフォルダーを 1 か所に集める…" Command="{Binding GatherMediaFoldersCommand}" ToolTip="移す前に一覧を出して確かめます" />
+                    <MenuItem Header="置き場所を変える…" Command="{Binding PickLibraryHomeCommand}" ToolTip="{Binding LibraryHomePath}" />
+                    <MenuItem Header="おまかせに戻す" Command="{Binding ResetLibraryHomeCommand}" Visibility="{Binding IsLibraryHomeChosen, Converter={StaticResource BoolToVisibility}}" />
                 </MenuItem>
                 <MenuItem Header="再走査" Command="{Binding RescanMediaCommand}" ToolTip="{Binding RescanMediaToolTip}"
                           Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
@@ -3613,6 +3675,8 @@
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" FontSize="48" HorizontalAlignment="Center"
                                Foreground="{StaticResource AccentBrush}" />
                     <TextBlock Margin="0,14,0,0" FontSize="15" Foreground="{StaticResource MutedBrush}" Text="{Binding EmptyMessage}" />
+                    <Button Margin="0,16,0,0" HorizontalAlignment="Center" Style="{StaticResource PrimaryButton}" Content="フォルダーを追加…" Command="{Binding AddFoldersCommand}"
+                            ToolTip="中身を見て、動画・画像などに自動で分けます（ファイルは動かしません）" Visibility="{Binding ShowAddFolders, Converter={StaticResource BoolToVisibility}}" />
                 </StackPanel>
             </Grid>
             </DockPanel>
@@ -3675,16 +3739,17 @@
                     <StackPanel x:Name="SettingsSectionMedia" Margin="0,0,0,20">
                         <Label Content="メディア" Tag="&#xE8B7;" Style="{StaticResource SettingsSectionLabel}" Foreground="{StaticResource Section1Brush}" />
                         <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
-                            <views:SettingsGroup Header="メディアの一覧" Note="≡ をドラッグすると並べ替えられます" Words="色 アイコン 隠す 出す 対象フォルダー 開き方 ファイルの種類 ライブラリ 登録 再走査" Help="「メディア別」に並ぶ分類です。「設定」を押すと、その下で対象フォルダー・ファイルの種類などを変えられます（一覧での分け方は、一覧の右クリック「グループで表示」）。">
+                            <views:SettingsGroup Header="メディアの一覧" Note="ここの操作は、メディア別の画面の右クリックでもできます" Words="色 アイコン 隠す 出す 対象フォルダー 開き方 ファイルの種類 ライブラリ 登録 再走査" Help="「メディア別」に並ぶ分類です。「設定」を押すと、その下で対象フォルダー・ファイルの種類などを変えられます（一覧での分け方は、一覧の右クリック「グループで表示」）。">
                                 <views:SettingsGroup.Actions>
                                     <StackPanel Orientation="Horizontal">
                                         <Button Style="{StaticResource GhostButton}" Content="すべて再走査" Command="{Binding ScanAllCommand}" />
+                                        <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Margin="8,0,0,0" Command="{Binding AddFoldersCommand}" ToolTip="中身を見て、合うメディアに自動で入れます" />
                                         <Button Style="{StaticResource GhostButton}" Content="＋ メディア…" Margin="8,0,0,0" Command="{Binding AddMediaCommand}" ToolTip="メディアを足す" />
                                     </StackPanel>
                                 </views:SettingsGroup.Actions>
                                 <StackPanel Margin="0,10">
                             <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Margin="0,0,0,10" TextWrapping="Wrap"
-                                       Text="まだフォルダーがありません。各メディアの「設定」で、対象フォルダーを足してください（足したフォルダーはすぐ走査します）。"
+                                       Text="まだフォルダーがありません。「＋ フォルダー…」で選ぶと、中身に合うメディアに入れて読み込みます。"
                                        Visibility="{Binding HasNoRoots, Converter={StaticResource BoolToVisibility}}" />
                             <!-- v1.12.0: 「すべて」のアイコンの色（メディアの行と同じ並び。取っ手の分だけ右へ） -->
                             <DockPanel x:Name="AllColorRow" Margin="32,0,0,4">
@@ -5240,9 +5305,9 @@
                     <StackPanel>
                         <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
                         <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" FontSize="14"
-                                   Text="作品のあるフォルダーを追加すると、左の一覧から作品を見られます。" />
+                                   Text="作品のあるフォルダーを選ぶだけです。中身を見て、動画・画像などに自動で分けます。" />
                         <StackPanel Orientation="Horizontal">
-                            <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加" Command="{Binding AddRootCommand}" />
+                            <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加…" Command="{Binding AddFoldersCommand}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

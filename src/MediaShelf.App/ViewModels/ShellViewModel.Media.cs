@@ -108,6 +108,8 @@ public partial class ShellViewModel
             ListText = ListViewText(ViewOfMedia(m)), IsEditing = editing.Contains(m.Id),
         }).ToList();
         OnPropertyChanged(nameof(MediaRows));
+        OnPropertyChanged(nameof(HiddenMediaRows));
+        OnPropertyChanged(nameof(BackgroundHasHiddenMedia));
     }
 
     /// <summary>設定の行に出す、一覧での分け方（2026-11-12）。</summary>

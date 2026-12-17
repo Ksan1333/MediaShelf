@@ -19,7 +19,7 @@ internal static class SavePlaceMenu
         ? [Sources.Dlsite, Dlsite.SettingSource(Dlsite.Manga), Dlsite.SettingSource(Dlsite.Video)]
         : [source];
 
-    /// <summary>「入れるメディア：〇〇」の段。</summary>
+    /// <summary>「保存先：〇〇」の段（2026-12-17 ユーザー「メディアの存在をあまり意識させたくない」: 「入れるメディア」とは言わない）。</summary>
     public static MenuItem Create(ShellViewModel shell, Store store, string source, Action<string> status, Action changed, Func<Window?> owner)
     {
         var kind = source == Sources.Dlsite ? "（音声・その他）" : source == Dlsite.SettingSource(Dlsite.Manga) ? "（マンガ・CG）"
@@ -27,7 +27,7 @@ internal static class SavePlaceMenu
         var now = shell.DescribeSavePlace(store, source);
         var item = new MenuItem
         {
-            Header = Escape($"入れるメディア{kind}：{(now.Length > 0 ? CollectView.Shorten(now) : "ありません")}"),
+            Header = Escape($"保存先{kind}：{(now.Length > 0 ? CollectView.Shorten(now) : "まだありません")}"),
             ToolTip = FileNames.ResolveFolder(store, source),
         };
         Fill(item.Items, shell, store, source, status, changed, owner);

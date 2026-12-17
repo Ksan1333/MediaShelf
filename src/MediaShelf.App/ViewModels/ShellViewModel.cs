@@ -70,10 +70,8 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>作るの画面（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデルと、生成の中の GPU の温度・ガイド。</summary>
     public bool IsCreate => Section == ShellViewModel.CreateSection || Host == ShellViewModel.GenerateLabel;
 
-    /// <summary>集めるの画面（MediaPick の統合の段階3。2026-11-11）: サイトとダウンロード。</summary>
-    public bool IsCollect => Section == ShellViewModel.CollectSection;
-
-
+    /// <summary>集めるの画面（MediaPick の統合の段階3。2026-11-11）: サイトとダウンロード。同じ見出しの「新着の整理」は、ライブラリの一覧の画面。</summary>
+    public bool IsCollect => Section == ShellViewModel.CollectSection && !IsInbox;
 
     /// <summary>ホーム（v0.57.0）。</summary>
     public bool IsHome => Label == "ホーム";
@@ -165,6 +163,8 @@ public sealed partial class ShellViewModel : ObservableObject
             // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト、ダウンロード。移行計画の画面イメージ①）
             new(CollectSection, SitesLabel, "", null),
             new(CollectSection, DownloadsLabel, "", null),
+            new(CollectSection, "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
+            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
             // 2026-12-16: 作る（Kiln の統合）。GPU の温度はサイドバーの下のカードから、ガイドは生成の画面から開く
             new(CreateSection, GenerateLabel, "\uE945", null),
             new(CreateSection, ResultsLabel, "\uE91B", null),
@@ -172,15 +172,13 @@ public sealed partial class ShellViewModel : ObservableObject
             new(CreateSection, ModelsLabel, "\uE7B8", null),
             new("", HeatLabel, "\uE9CA", null, Host: GenerateLabel),
             new("", GuideLabel, "\uE82D", null, Host: GenerateLabel),
-            // 2026-11-11 ユーザー指定: ツールは 新着の整理・バックアップ・重複（作者・タグはライブラリへ）
-            new("ツール", "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
-            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
+            // 2026-12-17 ユーザー指定「ツールの並びをお手入れ、スマホから見る、コミケモードにしよう。新着の整理は集めるの３つ目に」
+            // 2026-12-16 ユーザー「バックアップと重複がなんかいまいち…まとめちゃうのどうかな？」: 「お手入れ」1 つにし、中の 3 つ（掃除は設定から移した）はカードから開く
+            new("ツール", CareLabel, "\uE90F", null),
             // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで、別ウインドウで開かないように」: サーバーの窓をやめ、ここに設定のページ
             new("ツール", RemoteLabel, "", null),
             // 2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」（重複は最後のまま。分割線はそのすぐ下）
             new("ツール", ComikeLabel, "", null),
-            // 2026-12-16 ユーザー「バックアップと重複がなんかいまいち…まとめちゃうのどうかな？」: 「お手入れ」1 つにし、中の 3 つ（掃除は設定から移した）はカードから開く
-            new("ツール", CareLabel, "\uE90F", null),
             new("", BackupLabel, "\uE895", null, Host: CareLabel),
             new("", DuplicatesHubLabel, "\uE8C8", null, Host: CareLabel),
             new("", CleanupLabel, "\uEA99", null, Host: CareLabel),
@@ -873,7 +871,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowRescanMedia))]
-    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(RemoveRootCommand), nameof(RenameCommand), nameof(DeleteCommand))]
+    [NotifyCanExecuteChangedFor(nameof(AddRootCommand), nameof(AddFoldersCommand), nameof(RemoveRootCommand), nameof(RenameCommand), nameof(DeleteCommand))]
     public partial bool IsScanning { get; private set; }
 
     public bool IsEmpty => Items.Count == 0;
@@ -888,14 +886,14 @@ public sealed partial class ShellViewModel : ObservableObject
         : $"{Works.Count:N0} 件") + (IsMultiSelected ? $"（{SelectionCount:N0} 件を選択中）" : "");
 
     public string EmptyMessage => _allWorks.Count == 0
-        ? "まだ作品が登録されていません。ホームの「フォルダーを追加」か、設定の「メディア」の歯車から登録してください。"
+        ? "まだ作品がありません。作品の入ったフォルダーを追加してください。"
         : IsInboxPage
             ? _allWorks.Any(w => w.Policy.Handling == FolderHandling.Inbox || w.AwaitsReview)
                 ? "新着の整理は空です。新しく増えた作品はすべて確認しました。"
                 : "新着の整理のフォルダーがありません。登録したフォルダーのすぐ下に「@tmp」フォルダーを作ると、そこが新着の整理になります（フォルダー画面で右クリックし「扱い › 新着の整理」を選んでも指定できます）。"
             : IsAuthorView && !HasActiveFilter && string.IsNullOrWhiteSpace(SearchText) ? NoAuthorWorksText
             : IsFanMedia && CurrentMedia!.Folders.Count == 0
-                ? "ファンサイトのフォルダーがまだ選ばれていません。設定の「メディア」で「ファンサイト」の歯車を押し、投稿を作者ごとに入れたフォルダーを対象フォルダーに足してください。名前の最後の番号で投稿ごとに束ね、1 投稿 1 行で並べます。"
+                ? "ファンサイトのフォルダーがまだ選ばれていません。背景を右クリックして「このメディアの設定…」を開き、投稿を作者ごとに入れたフォルダーを対象フォルダーに足してください。名前の最後の番号で投稿ごとに束ね、1 投稿 1 行で並べます。"
             : "条件に合う作品はありません。";
 
     partial void OnSelectedNavChanged(NavItem value)
@@ -963,6 +961,7 @@ public sealed partial class ShellViewModel : ObservableObject
         OnPropertyChanged(nameof(IsHomePage));
         OnPropertyChanged(nameof(IsHomeWelcome));
         OnPropertyChanged(nameof(ShowEmpty));
+        OnPropertyChanged(nameof(ShowAddFolders));
         OnPropertyChanged(nameof(EmptyMessage));
         if (value.IsSettings)
         {
@@ -1072,6 +1071,7 @@ public sealed partial class ShellViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(ShowEmpty));
+        OnPropertyChanged(nameof(ShowAddFolders));
         OnPropertyChanged(nameof(EmptyMessage));
         OnPropertyChanged(nameof(CountText));
         ShowKindBadges = _filtered.Select(r => r.Kind).Distinct().Skip(1).Any();

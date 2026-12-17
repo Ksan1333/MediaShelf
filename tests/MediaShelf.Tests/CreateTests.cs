@@ -75,6 +75,19 @@ public sealed class CreateRulesTests
         Assert.Null(ExploreState.NextTime("朝", now));
     }
 
+    /// <summary>2026-12-17 ユーザー「AnimaはAnimaのモデルでないと使いにくいらしいから、自動ではじいてほしい」: 合わない LoRA は試さず、組には残す。</summary>
+    [Fact]
+    public void Explore_SkipsLorasOfAnotherFamily()
+    {
+        var state = new ExploreState { LoraGroups = [new("絵柄", ["a", "anima1", "b"]), new("背景", ["anima2"])], Strengths = "0.8", Words = [] };
+        bool Fits(string lora) => !lora.StartsWith("anima", StringComparison.Ordinal);
+        Assert.Equal(2, state.Combos(Fits));
+        Assert.Equal(3, state.Combos(_ => true));
+        var request = state.ToRequest(_ => "", Fits, DateTimeOffset.Now);
+        Assert.Equal(["a", "b"], Assert.Single(request.LoraGroups).Loras.Select(l => l.Name).Distinct()); // 1 つも合わない組は外す
+        Assert.Equal(["a", "anima1", "b"], state.LoraGroups[0].Loras);
+    }
+
     [Fact]
     public void Characters_ParseLorasReadsNameAndStrength() => Assert.Equal(
         [new KilnLora("a/ink.safetensors", 0.8), new KilnLora("b.safetensors", 1), new KilnLora("C:x", 1)], PromptsPage.ParseLoras("a/ink.safetensors:0.8\n\nb.safetensors\nC:x"));
@@ -268,6 +281,23 @@ public sealed class CreatePageTests : IDisposable
         Wait(shell.OpenArrivalsAsync(item.Shown, [item.Shown], "届いたもの"));
         Assert.False(shell.IsWorkInfoVisible);
         shell.CloseViewerCommand.Execute(null);
+        page.Close();
+    });
+
+    /// <summary>選んだモデルと系統の違う LoRA は、リストに残したまま使わない。合うモデルに替えれば使う。</summary>
+    [Fact]
+    public void Generate_LeavesOutLorasOfAnotherFamily() => Run((shell, hub) =>
+    {
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        var image = page.Image;
+        image.State.Checkpoint = "Illustrious/架空の絵柄モデル.safetensors";
+        image.State.Loras = [new("Illustrious/架空の水彩.safetensors", 0.8), new("Anima/架空の夜景.safetensors", 0.8)];
+        Assert.Equal(["Illustrious/架空の水彩.safetensors"], image.ActiveLoras.Select(l => l.Name));
+        Assert.DoesNotContain(image.UsableLoras(), m => m.BaseModel == "Anima");
+        image.State.Checkpoint = "知らないモデル.safetensors"; // 系統が分からなければ、はじかない
+        Assert.Equal(2, image.ActiveLoras.Count());
         page.Close();
     });
 
@@ -496,7 +526,7 @@ public sealed class CreatePageTests : IDisposable
         var page = new ModelsPage(shell, hub);
         page.OnShown();
         Wait(page.Loading);
-        Assert.Equal(8, page.Rows.Count(r => !r.IsHeading));
+        Assert.Equal(10, page.Rows.Count(r => !r.IsHeading));
         var row = page.Rows.First(r => r.Name == "架空の線画");
         Wait(page.SetActiveAsync(row, false));
         Assert.True(File.Exists(Path.Combine(hub.Store.ArchiveRoot!, "loras", "Illustrious", "架空の線画.safetensors")));

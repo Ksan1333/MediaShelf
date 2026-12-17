@@ -16,11 +16,11 @@ public static partial class Sources
     public const string Dlsite = "dlsite";
     /// <summary>ASMR Online（asmr.one）の作品。DLsite の作品番号（RJ…）で見分け、作者のアカウントは DLsite のサークル・声優を使う。</summary>
     public const string AsmrOne = "asmrone";
-    /// <summary>「URL から保存」で保存した、任意のサイトの動画。</summary>
+    /// <summary>対応していないサイト（作者のリンク先）。前の「URL から保存」で保存した動画の履歴にも残っている（2026-12-17 になくした）。</summary>
     public const string Web = "web";
 
     /// <summary>ダウンロード画面でサイトごとに扱う提供元。</summary>
-    public static readonly string[] Downloadable = [Rule34Video, Hitomi, Pawchive, X, Pixiv, Dlsite, AsmrOne, YouTube, Web];
+    public static readonly string[] Downloadable = [Rule34Video, Hitomi, Pawchive, X, Pixiv, Dlsite, AsmrOne, YouTube];
 
     public static string DisplayName(string source) => source switch
     {
@@ -128,7 +128,7 @@ public static partial class Sources
         Pawchive => MediaShelf.Collecting.Pawchive.IsValidId(id),
         Dlsite => MediaShelf.Collecting.Dlsite.IsValidId(id),
         AsmrOne => MediaShelf.Collecting.AsmrOne.IsValidId(id),
-        Web => WebVideo.IsValidId(id),
+        Web => WebUrl.IsValidId(id),
         _ => false,
     };
 

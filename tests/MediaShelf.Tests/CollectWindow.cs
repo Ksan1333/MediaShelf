@@ -28,8 +28,8 @@ internal sealed class CollectWindow
     /// <summary>WS_POPUP だけ（WS_VISIBLE を付けないので、窓は画面に出ない）。</summary>
     private const int Invisible = unchecked((int)0x80000000);
 
-    /// <summary>「URL から保存」の画面の印（Started・Opened で使う）。</summary>
-    public const string Url = "url";
+    /// <summary>YouTube のログインの画面の印（Started・Opened で使う）。</summary>
+    public const string Login = "login";
 
     public required CollectView View { get; init; }
 
@@ -46,7 +46,7 @@ internal sealed class CollectWindow
     /// <summary>URL の欄を置くところ（アプリでは窓の最上段の SiteAddressHost）。</summary>
     public ContentControl AddressHost { get; } = new();
 
-    /// <summary>作った画面（2026-12-15 から、初めて見せるときに 1 つずつ作る）のうち、サイトと「URL から保存」のブラウザ。作った順。</summary>
+    /// <summary>作った画面（2026-12-15 から、初めて見せるときに 1 つずつ作る）のうち、サイトとログインのブラウザ。作った順。</summary>
     public List<(string Page, WebView2 Browser)> Browsers { get; } = [];
 
     /// <summary>ブラウザが開こうとしたページ。</summary>
@@ -103,9 +103,9 @@ internal sealed class CollectWindow
         view.PlaceParts(collect.AddressHost, null, null);
         view.PageCreated += (_, made) =>
         {
-            if (made is not (SitePage or UrlPage))
+            if (made is not (SitePage or LoginPage))
                 return;
-            var page = made is SitePage site ? site.Source : Url;
+            var page = made is SitePage site ? site.Source : Login;
             var browser = (WebView2)made.GetType().GetField("view", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(made)!;
             collect.Browsers.Add((page, browser));
             browser.CoreWebView2InitializationCompleted += (_, e) =>

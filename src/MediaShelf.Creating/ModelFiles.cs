@@ -28,6 +28,8 @@ public sealed record LocalModel(string Kind, string Name, string Path, long Size
 {
     public string Title => Sidecar is { ModelName.Length: > 0 } s ? s.ModelName : System.IO.Path.GetFileNameWithoutExtension(Name);
     public string BaseModel => Sidecar?.BaseModel ?? "";
+    /// <summary>系統（分からなければ null）。LoRA が、選んだモデルで使えるかを見る。</summary>
+    public ModelFamily? Family { get; init; }
 }
 
 /// <summary>
@@ -74,7 +76,7 @@ public sealed class ModelFiles(KilnStore store, IRecycleBin trash)
                 {
                     var name = Path.GetRelativePath(dir.FullName, f.FullName).Replace('\\', '/');
                     var side = ReadSidecar(f.FullName);
-                    list.Add(new(kind, name, f.FullName, f.Length, side, archived, kind == "LORA" ? LoraInfo.Genre(name, side) : null));
+                    list.Add(new(kind, name, f.FullName, f.Length, side, archived, kind == "LORA" ? LoraInfo.Genre(name, side) : null) { Family = ModelFamilies.Of(kind, name, f.FullName, side) });
                 }
             }
         }

@@ -326,11 +326,8 @@ public sealed class PhoneCollectTests : IDisposable
             Assert.Single((JsonArray)jobs["paused"]!);
             Assert.Empty((JsonArray)(await Ask("jobs", hide: true)).Json["active"]!);
 
-            // URL で頼む: 作品のページは保存、一覧のページは開く、URL でなければ断る
-            Assert.Equal(200, (await Ask("save-url", new JsonObject { ["url"] = "架空の動画 https://rule34video.com/video/1004/fictional-1004/" })).Status);
-            Assert.Equal(2, ((JsonArray)(await Ask("jobs")).Json["active"]!).Count);
-            Assert.Equal(Sources.Rule34Video, (await Ask("save-url", new JsonObject { ["url"] = "https://rule34video.com/models/fictional-artist/" })).Json["open"]!["source"]!.GetValue<string>());
-            Assert.Equal(400, (await Ask("save-url", new JsonObject { ["url"] = "架空の言葉" })).Status);
+            // 2026-12-17 に「URL から保存」をなくした
+            Assert.NotEqual(200, (await collect.View.AnswerPhoneAsync(new DeskRequest("save-url", new JsonObject { ["url"] = "https://example.com/watch/1" }, false), default))?.Status ?? 404);
             Assert.Equal(200, (await Ask("cancel", Site(("id", "1003")))).Status);
             Assert.Equal(404, (await Ask("pic", Site(("id", "../1003")))).Status);
         }
