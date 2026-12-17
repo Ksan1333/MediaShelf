@@ -93,6 +93,15 @@ public sealed class PhoneDeskTests : IDisposable
 
     private static string IdOf(IEnumerable<JsonObject> items, string title) => items.Single(i => i["title"]!.GetValue<string>() == title)["id"]!.GetValue<string>();
 
+    /// <summary>整理の作品をスマホで開けるよう、サーバーに実際の場所を渡す（2026-12-17。スマホには送らない。DeskTests）。</summary>
+    [Fact]
+    public void Works_CarryTheirRealPlace_SoTheServerCanOpenThem() => UiThread.Run(async () =>
+    {
+        var items = await InboxAsync(Shell());
+        Assert.Equal(2, items.Count);
+        Assert.All(items, i => Assert.True(File.Exists(i["place"]!.GetValue<string>())));
+    });
+
     [Fact]
     public void Inbox_IsListedByMedia_AndMovesWithUndo() => UiThread.Run(async () =>
     {

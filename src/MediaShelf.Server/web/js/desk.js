@@ -4,7 +4,8 @@
 import { net, reconnect, request, store } from './api.js';
 import { closeSite, showCollect, showSite } from './desk-collect.js';
 import { icon } from './icons.js';
-import { actionSheet, applyPendingScroll, ask, bindPress, currentRoute, esc, h, placeTabs, setScreen } from './main.js';
+import { canOpenWork, openWork } from './files.js';
+import { actionSheet, applyPendingScroll, ask, bindPress, currentRoute, esc, h, setScreen, viewButton, viewSheet } from './main.js';
 
 const S = { media: store.get('desk.media', ''), inboxMedia: '', sort: store.get('desk.sort', 'new'), q: '', searching: false, select: false, sel: new Set(), items: [], total: 0, undo: null, key: '' };
 let turn = 0;   // 画面を替えたら、前の画面のための返事を捨てる
@@ -60,8 +61,8 @@ const undo = (label, after) => change('undo', { label }, after);
 // ---------- 画面の頭 ----------
 export function head(part, buttons = '') {
   const parts = [['', '新着'], ['media', 'メディア'], ['collect', '集める']];
-  return `<div class="top"><h1>ギャラリー</h1>${buttons}</div>${placeTabs('desk')}
-    <nav class="chips tight" aria-label="整理の中">${parts.map(([k, l]) => `<a class="chip" href="#/desk${k ? `/${k}` : ''}" ${k === part ? 'aria-pressed="true" aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+  return `<div class="top"><h1>整理</h1>${buttons}</div>
+    <nav class="seg places" aria-label="整理の中">${parts.map(([k, l]) => `<a href="#/desk${k ? `/${k}` : ''}" ${k === part ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
 }
 export const problem = (message) => `<div class="empty"><h2>読めませんでした</h2><p>${esc(message)}</p><p style="margin-top:16px"><button class="btn" data-act="again">もう一度読み込む</button></p></div>`;
 export const STARTING = '<p class="sub desk-wait" role="status">PC の MediaShelf を起こしています。10 秒から 1 分ほどかかります…</p>';
@@ -69,6 +70,12 @@ export const STARTING = '<p class="sub desk-wait" role="status">PC の MediaShel
 export function showDesk(sub, params) {
   const part = ['media', 'collect', 'site'].includes(sub) ? sub : '';
   if (part !== 'site') closeSite();
+  // PC につながっていて、その PC に整理がない（前の版の MediaShelf）。タブの位置は変えず、ここで理由を出す
+  if (net.online && !store.get('desk', false)) {
+    newTurn();
+    setScreen(`${head(part === 'site' ? 'collect' : part)}<div class="empty">${icon.inbox(40)}<h2>この PC では使えません</h2><p>整理は、PC の MediaShelf に頼んで動かします。PC の MediaShelf を新しい版にすると使えます。</p></div>`);
+    return;
+  }
   if (!net.canUseDesk) { drawClosed(part === 'site' ? 'collect' : part, () => showDesk(sub, params)); return; }
   if (part === 'collect') showCollect();
   else if (part === 'site') showSite(params);
@@ -118,7 +125,7 @@ async function showWorks(part, params, keepScroll = false) {
       <button class="icon-btn" data-act="search" aria-label="${S.searching ? '探すのをやめる' : '探す'}">${S.searching ? icon.close() : icon.search()}</button>
       <button class="btn plain-btn" data-act="select" style="min-height:44px;padding:0 8px">${S.select ? 'やめる' : '選ぶ'}</button>`)}
     ${S.searching ? `<label class="search">${icon.search(20)}<input type="search" placeholder="名前・作者・タグで探す" value="${esc(S.q)}" enterkeyhint="search" autocomplete="off"></label>` : ''}
-    <div data-media></div><div data-crumbs></div><div data-body><p class="note">読み込んでいます…</p></div>
+    <div data-crumbs></div><div data-body><p class="note">読み込んでいます…</p></div>
     ${S.select ? `<div style="height:72px"></div><div class="selbar"><button class="icon-btn" data-act="select" aria-label="選ぶのをやめる">${icon.close()}</button><span class="grow" data-count></span>
       <button class="btn" data-act="more">ほか</button><button class="btn primary" data-act="move">移す</button></div>` : ''}`, keepScroll);
   const $ = (s) => el.querySelector(s);
@@ -142,12 +149,9 @@ async function showWorks(part, params, keepScroll = false) {
   count();
 
   const draw = (r) => {
-    $('[data-media]').innerHTML = root || (inbox && r.media.length < 2) ? '' : `<div class="chips tight">${inbox ? `<button class="chip" data-m="" aria-pressed="${!media}">すべて</button>` : ''}${r.media.map((m) =>
-      `<button class="chip" data-m="${esc(m.id)}" aria-pressed="${m.id === (media || r.current)}">${esc(m.name)}${m.count != null ? `<span>${m.count.toLocaleString()}</span>` : ''}</button>`).join('')}</div>`;
-    el.querySelectorAll('[data-m]').forEach((b) => b.addEventListener('click', () => {
-      if (inbox) { S.inboxMedia = b.dataset.m; again(); } else location.hash = mediaLink(b.dataset.m);
-    }));
-    el.querySelector('[data-media] [aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    // 上の段は「新着・メディア・集める」だけにし、メディアと並べ方は 1 つのボタンにまとめる（2026-12-17 ユーザー希望「窮屈だから整理して欲しい」）
+    const kinds = root || (inbox && r.media.length < 2 && !media) ? [] : [...(inbox ? [['', 'すべて']] : []), ...r.media.map((m) => [m.id, m.name, m.count])];
+    const cur = media || r.current || '';
     if (root) {
       const names = path.split('\\').filter(Boolean);
       $('[data-crumbs]').innerHTML = `<nav class="crumbs" style="margin-top:0" aria-label="フォルダーの道"><a href="${mediaLink(media)}">${esc(r.media.find((m) => m.id === media)?.name ?? 'メディア')}</a>${names.map((n, i) =>
@@ -158,10 +162,14 @@ async function showWorks(part, params, keepScroll = false) {
     const empty = S.searching && S.q ? '<div class="empty"><h2>見つかりません</h2><p>言葉を変えるか、ほかのメディアで探してください。</p></div>'
       : inbox ? `<div class="empty">${icon.check(40)}<h2>新着はありません</h2><p>「集める」で保存したものは、ここに届きます。</p></div>`
         : `<div class="empty">${icon.folder(40)}<h2>作品はまだありません</h2><p>新着から、このメディアへ移すと並びます。</p></div>`;
-    body.innerHTML = `${r.folders.length ? `<div class="list" style="margin-bottom:16px">${r.folders.map((f) => `<a class="item" href="${mediaLink(media || r.current || '', f.root, f.path)}">${icon.folder(22)}<span class="grow fr-name">${esc(f.name)}</span><span class="val">${f.count.toLocaleString()}</span>${icon.chevron(18)}</a>`).join('')}</div>` : ''}
-      ${S.total ? `<div class="files-head" style="margin-top:4px"><span class="note">${S.total.toLocaleString()} 件</span><label class="sort"><span class="sr">並べ方</span><select>${sorts.map(([k, l]) => `<option value="${k}" ${k === S.sort ? 'selected' : ''}>${l}</option>`).join('')}</select>${icon.chevron(14)}</label></div>
-        <div class="dgrid">${S.items.map(workHtml).join('')}</div>${left > 0 ? `<p style="text-align:center;margin:20px 0"><button class="btn" data-act="next">続きを出す（あと ${left.toLocaleString()} 件）</button></p>` : ''}` : r.folders.length ? '' : empty}`;
-    body.querySelector('select')?.addEventListener('change', (e) => { S.sort = e.target.value; store.set('desk.sort', S.sort); again(); });
+    const sortName = sorts.find(([k]) => k === S.sort)?.[1] ?? sorts[0][1];
+    const kindName = kinds.find(([k]) => k === cur)?.[1];
+    const bar = `<div class="files-head"><span class="note">${S.total ? `${S.total.toLocaleString()} 件` : ''}</span>${viewButton(kindName ? `${kindName}・${sortName}` : sortName)}</div>`;
+    body.innerHTML = `${bar}${r.folders.length ? `<div class="list" style="margin-bottom:16px">${r.folders.map((f) => `<a class="item" href="${mediaLink(media || r.current || '', f.root, f.path)}">${icon.folder(22)}<span class="grow fr-name">${esc(f.name)}</span><span class="val">${f.count.toLocaleString()}</span>${icon.chevron(18)}</a>`).join('')}</div>` : ''}
+      ${S.total ? `<div class="dgrid">${S.items.map(workHtml).join('')}</div>${left > 0 ? `<p style="text-align:center;margin:20px 0"><button class="btn" data-act="next">続きを出す（あと ${left.toLocaleString()} 件）</button></p>` : ''}` : r.folders.length ? '' : empty}`;
+    body.querySelector('[data-act="view"]').addEventListener('click', () => viewSheet([
+      ...(kinds.length ? [{ title: 'メディア', list: kinds, cur, pick: (k) => { if (inbox) { S.inboxMedia = k; again(); } else location.hash = mediaLink(k); } }] : []),
+      { title: '並べ方', list: sorts, cur: S.sort, pick: (k) => { S.sort = k; store.set('desk.sort', k); again(); } }]));
     body.querySelector('[data-act="next"]')?.addEventListener('click', () => load(true));
     const grid = body.querySelector('.dgrid');
     if (!grid) return;
@@ -173,10 +181,13 @@ async function showWorks(part, params, keepScroll = false) {
       x.outerHTML = workHtml(w);
       count();
     };
-    bindPress(grid, '.dwork', (x) => (S.select ? toggle(x) : workMenu([workOf(x)], () => again(true))), (x) => {
+    // 押すと開く、長押しで操作（ギャラリーの本棚と同じ。2026-12-17 ユーザー決定）。いくつも選ぶのは、上の「選ぶ」か、操作の「ほかも選ぶ」から
+    const menu = (w) => workMenu([w], () => again(true), () => { S.select = true; S.sel = new Set([w.id]); again(true); });
+    bindPress(grid, '.dwork', (x) => {
       if (S.select) { toggle(x); return; }
-      S.select = true; S.sel = new Set([x.dataset.id]); again(true);   // 長押しで、いくつも選ぶ形にする
-    });
+      const w = workOf(x);
+      if (canOpenWork(w)) openWork(w, S.items); else menu(w);
+    }, (x) => { if (S.select) toggle(x); else menu(workOf(x)); });
   };
   async function load(more = false) {
     let r;
@@ -222,14 +233,15 @@ export async function openWorkById(id, after) {
   } catch (e) { await ask({ title: '開けませんでした', body: e.message, cancel: '閉じる' }); }
 }
 
-function workMenu(works, after) {
+function workMenu(works, after, selectMore = null) {
   const one = works.length === 1 ? works[0] : null;
   const ids = works.map((w) => w.id);
   const all = (f) => works.every(f);
   const run = (op, args = {}) => change(op, { ids, ...args }, after);
   const fav = all((w) => w.favorite);
   const actions = [];
-  if (one?.kind === 'manga' && !one.inbox) actions.push({ icon: icon.book(20), label: '読む', run: () => { location.hash = `#/read/${encodeURIComponent(one.id)}`; } });
+  if (one && canOpenWork(one)) actions.push({ icon: kindIcon(one.kind), label: '開く', run: () => openWork(one, S.items.includes(one) ? S.items : [one]) });
+  if (one && selectMore) actions.push({ icon: icon.check(20), label: 'ほかも選ぶ', run: selectMore });
   if (!all((w) => w.kept)) actions.push({ icon: icon.moveTo(20), label: 'フォルダーへ移す', run: () => movePicker(works, after) });
   if (all((w) => w.inbox || w.review)) actions.push({ icon: icon.check(20), label: '確認済みにする（場所はそのまま）', run: () => run('reviewed') });
   actions.push({ icon: icon.heart(20), label: fav ? 'お気に入りから外す' : 'お気に入りに入れる', run: () => run('favorite', { on: !fav }) },

@@ -48,7 +48,17 @@ function addFile(root, path, name, { kind = 'image', size, daysAgo = 3, taken = 
 }
 
 const rootJson = (r) => ({ id: r.id, name: r.name, writable: r.writable });
-const findRoot = (id) => roots.find((r) => r.id === Number(id));
+/** 整理の作品の仮の公開フォルダー（本物はサーバーの WorkPlaces）。ファイルの作品は、場所が空の 1 つだけ */
+const workRoots = new Map();
+export function addWorkRoot(name, kind) {
+  const id = 2 ** 52 + workRoots.size;
+  const root = { id, name, writable: false, tree: new Map() };
+  if (kind === 'dir') { dir(root, ''); for (let i = 1; i <= 5; i++) addFile(root, '', `架空の絵 ${i}.png`, { daysAgo: i, color: colors[i] }); addFile(root, '', '架空のあとがき.txt', { kind: 'file' }); }
+  else { addFile(root, '', name, { kind, color: colors[workRoots.size % colors.length] }); dir(root, '').set('', dir(root, '').get(name)); }
+  workRoots.set(id, root);
+  return id;
+}
+const findRoot = (id) => roots.find((r) => r.id === Number(id)) ?? workRoots.get(Number(id));
 const kindOf = (name) => (/\.(jpe?g|png|heic|heif|gif|webp)$/i.test(name) ? 'image' : /\.(mov|mp4|m4v)$/i.test(name) ? 'video' : 'file');
 const split = (path) => { const i = path.lastIndexOf('/'); return i < 0 ? ['', path] : [path.slice(0, i), path.slice(i + 1)]; };
 const entryOf = (root, path) => { const [d, n] = split(path); return root.tree.get(d)?.get(n) ?? null; };
@@ -100,6 +110,8 @@ export async function handleFiles(req, res, p, url, send) {
     const w = p === '/api/thumb' ? Number(q.get('size') ?? 320) : p === '/api/preview' ? Number(q.get('size') ?? 1600) : 1600;
     return send(res, 200, photoSvg(e, w, p !== '/api/thumb'), 'image/svg+xml', extra), true;
   }
+  if (p === '/api/book') return send(res, 200, { id: 'w3' }), true;
+  if (p === '/api/text') return send(res, 200, { name: '', text: '架空の文章です。', cut: false }), true;
   if (p === '/api/zip' && req.method === 'POST') {
     await raw(req);
     // 中身のない ZIP（終わりの印だけ。22 バイト）

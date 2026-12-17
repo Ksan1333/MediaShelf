@@ -109,7 +109,7 @@ internal static class UploadApi
         var dir = Req.Str(req, "dir") ?? "";
         if (name.StartsWith('.') || !RemotePaths.IsValidSegment(name))
             throw ApiError.BadRequest($"「{name}」はフォルダーの名前に使えません（\\ / : * ? \" < > | や、. で始まる名前・末尾の . や空白は使えません）");
-        var parent = RemotePaths.ResolveExisting(root.Path, dir);
+        var parent = root.Resolve(dir);
         if (!Directory.Exists(parent)) throw ApiError.BadRequest("作る場所がフォルダーではありません");
         var rel = RemotePaths.RelJoin(dir, name);
         var target = Path.Combine(parent, name);
@@ -135,7 +135,7 @@ internal static class UploadApi
         var taken = Req.Long(req, "taken");
         var name = RemotePaths.SanitizeName(Req.Str(req, "name") ?? "");
         var destDir = RemotePaths.Join(root.Path, dir);
-        if (Directory.Exists(destDir)) RemotePaths.ResolveExisting(root.Path, dir);
+        if (Directory.Exists(destDir)) root.Resolve(dir);
 
         // 同じ中身がもうある
         var same = await Task.Run(() => FindSame(st.Db, root.Id, dir, destDir, name, size, sha, st.Options.LocalZone));

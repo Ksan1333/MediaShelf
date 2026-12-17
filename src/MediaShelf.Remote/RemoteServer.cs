@@ -70,6 +70,8 @@ public sealed class RemoteState : IDisposable
     public Thumbs Thumbs { get; }
     public LiteVideos Lite { get; }
     public TailscalePlaces Places { get; }
+    /// <summary>整理の作品を開くための、仮の公開フォルダー。</summary>
+    public Desk.WorkPlaces Works { get; } = new();
     internal TakenDates Dates { get; }
     /// <summary>棚の見せ方（棚がなければ null。/api/shelf は 503）。</summary>
     public ShelfService? ShelfService { get; }
@@ -103,10 +105,14 @@ public sealed class RemoteState : IDisposable
             var next = f(_settings);
             next.Save(Options.DataDir);
             if (next.FfmpegPath != _settings.FfmpegPath) _ffmpeg = null;
+            if (next.ShelfHideR18 != _settings.ShelfHideR18) Works.Clear();
             _settings = next;
             return next;
         }
     }
+
+    /// <summary>公開フォルダーか、整理の作品の仮の公開フォルダー（読むだけ）。</summary>
+    public RemoteRoot? Root(long id) => Desk.WorkPlaces.IsWork(id) ? Works.Find(id) : Db.Root(id);
 
     public bool Paused => Settings.Paused;
 

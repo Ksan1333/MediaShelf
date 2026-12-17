@@ -26,7 +26,7 @@ internal static class FolderApi
         Endpoints.Caller(st, ctx);
         var root = BrowseApi.FindRoot(st, Req.QueryLong(ctx, "root"));
         var rel = Req.QueryStr(ctx, "path");
-        var dir = RemotePaths.ResolveExisting(root.Path, rel);
+        var dir = root.Resolve(rel);
         if (!Directory.Exists(dir)) throw ApiError.BadRequest("フォルダーではありません");
         var words = Key(Req.QueryStr(ctx, "q")).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0) throw ApiError.BadRequest("探す名前を入れてください");

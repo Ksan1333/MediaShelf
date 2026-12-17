@@ -299,7 +299,12 @@ public sealed partial class ShellViewModel
             }).ThenBy(w => w.Id, StringComparer.Ordinal).ToList();
             var items = new JsonArray();
             foreach (var work in sorted.Skip(offset).Take(wanted.Count > 0 ? 500 : PhonePage))
-                items.Add(PhoneWork(work, roots));
+            {
+                var item = PhoneWork(work, roots);
+                if (work.Unit == WorkUnit.Group)
+                    item["files"] = new JsonArray([.. _library.GetWorkFileNames(work).Select(n => (JsonNode)n)]);
+                items.Add(item);
+            }
             return new JsonObject { ["total"] = sorted.Count, ["offset"] = offset, ["items"] = items, ["media"] = media, ["current"] = current, ["folders"] = folders };
         });
 
@@ -322,9 +327,12 @@ public sealed partial class ShellViewModel
     {
         static JsonArray List(IEnumerable<string> values) => new([.. values.Select(v => (JsonNode)v)]);
         var folder = Path.GetDirectoryName(w.SourcePath) ?? "";
-        var root = roots.FirstOrDefault(r => r.Root.Id == w.RootId)?.Root.DisplayName ?? "";
+        var status = roots.FirstOrDefault(r => r.Root.Id == w.RootId);
+        var root = status?.Root.DisplayName ?? "";
         return new JsonObject
         {
+            // 中身を開くための実際の場所。サーバーが仮の公開フォルダーの番号に替え、スマホには送らない（WorkPlaces）
+            ["place"] = status is { State: RootState.Online, CurrentPath: { } current } && w.Availability == Availability.Online ? Path.Combine(current, w.SourcePath) : null,
             ["id"] = w.Id,
             ["title"] = w.Title,
             ["author"] = w.FirstFact(NameFields.Author),

@@ -34,13 +34,13 @@ internal static class FileBooks
     private static (long Root, string Rel, string Path)? Place(RemoteState st, string id)
     {
         var parts = id.Split('.');
-        if (parts.Length != 4 || !IsFile(id) || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var number) || st.Db.Root(number) is not { } root)
+        if (parts.Length != 4 || !IsFile(id) || !long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var number) || st.Root(number) is not { } root)
             return null;
         try
         {
             var place = parts[3].Replace('-', '+').Replace('_', '/');
             var rel = Encoding.UTF8.GetString(Convert.FromBase64String(place.PadRight((place.Length + 3) / 4 * 4, '=')));
-            var path = RemotePaths.ResolveExisting(root.Path, rel);
+            var path = root.Resolve(rel);
             return File.Exists(path) ? (number, rel, path) : null;
         }
         catch (Exception e) when (e is FormatException or RemotePathException)
@@ -76,7 +76,7 @@ internal static class FileBooks
     /// <summary>同じフォルダーにある、同じシリーズの前と次の巻（棚と同じ見分け方。関係のない本へは移らない）。</summary>
     private static (JsonObject? Prev, JsonObject? Next) Neighbors(RemoteState st, ShelfWork work, string path)
     {
-        if (Place(st, work.Id) is not var (root, rel, _) || st.Options.Books is not { } books) return (null, null);
+        if (Place(st, work.Id) is not var (root, rel, _) || rel.Length == 0 || st.Options.Books is not { } books) return (null, null); // 場所が空は、整理のファイルの作品（隣は開けない）
         var folder = work.Folder ?? "";
         var mine = Path.GetFileName(path);
         List<string> files;

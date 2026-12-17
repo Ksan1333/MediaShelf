@@ -36,7 +36,7 @@ internal static class TransferApi
     {
         st.Dates.GiveWay();
         var root = BrowseApi.FindRoot(st, Req.QueryLong(ctx, "root"));
-        var p = RemotePaths.ResolveExisting(root.Path, Req.QueryStr(ctx, "path"));
+        var p = root.Resolve(Req.QueryStr(ctx, "path"));
         if (!System.IO.File.Exists(p)) throw ApiError.BadRequest("ファイルではありません");
         return (p, System.IO.Path.GetFileName(p));
     }
@@ -125,7 +125,7 @@ internal static class TransferApi
         Endpoints.Caller(st, ctx);
         var req = await Req.JsonAsync(ctx);
         var root = BrowseApi.FindRoot(st, Req.Long(req, "root") ?? throw ApiError.BadRequest("root を付けてください"));
-        var p = RemotePaths.ResolveExisting(root.Path, Req.Str(req, "path") ?? "");
+        var p = root.Resolve(Req.Str(req, "path") ?? "");
         if (!System.IO.File.Exists(p)) throw ApiError.BadRequest("ファイルではありません");
         if (MediaInfo.KindOf(p) != MediaKind.Video) throw ApiError.BadRequest("動画ではありません");
         return Endpoints.Json(LiteJson(st.Lite.StartOrStatus(p, st.Ffmpeg())));
@@ -221,7 +221,7 @@ internal static class TransferApi
             var list = new List<ZipItem>();
             foreach (var rel in rels)
             {
-                var p = RemotePaths.ResolveExisting(root.Path, rel);
+                var p = root.Resolve(rel);
                 var name = System.IO.Path.GetFileName(p);
                 if (Directory.Exists(p)) Collect(p, name + "/", list);
                 else

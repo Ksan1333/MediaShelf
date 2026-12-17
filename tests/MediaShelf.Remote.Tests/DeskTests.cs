@@ -77,6 +77,48 @@ internal static class DeskTests
     }
 
     [Test]
+    public static async Task Works_CanBeOpened_ButOnlyTheOnesTheDeskGave_AndTheirPathsAreNotSent()
+    {
+        var (e, dev, desk) = await StartAsync();
+        await using var _ = e;
+        var folder = Directory.CreateDirectory(Path.Combine(e.Root.Path, "架空の棚")).FullName;
+        var inner = Directory.CreateDirectory(Path.Combine(folder, "架空の絵の作品")).FullName;
+        foreach (var name in new[] { "架空の音.mp3", "となりの作品.mp3", "束_1.txt", "束_2.txt", "束ねない.txt" })
+            File.WriteAllText(Path.Combine(folder, name), name);
+        File.WriteAllText(Path.Combine(inner, "1.txt"), "中身");
+        JsonObject Work(string id, string place, bool single, params string[] files)
+        {
+            var w = new JsonObject { ["id"] = id, ["single"] = single, ["place"] = Path.Combine(folder, place) };
+            if (files.Length > 0) w["files"] = new JsonArray([.. files.Select(f => (JsonNode)f)]);
+            return w;
+        }
+        desk.Answer = _ => new DeskReply(200, new JsonObject { ["items"] = new JsonArray(Work("a", "架空の音.mp3", true), Work("b", "架空の絵の作品", false), Work("c", "束", false, "束_1.txt", "束_2.txt"), new JsonObject { ["id"] = "d", ["single"] = true, ["place"] = null }) });
+        var r = await e.Send(dev, "POST", "/api/desk/works", new JsonObject());
+        Check.False(r.Text.Contains("place") || r.Text.Contains(System.Text.Json.JsonEncodedText.Encode(folder).ToString()), "実際の場所は送らない");
+        var items = (JsonArray)r.Json()["items"]!;
+        JsonNode File_(int i) => items[i]!["file"]!;
+        long Root(int i) => (long)File_(i)["root"]!;
+        Check.Eq(((string)File_(0)["open"]!, (string)File_(0)["kind"]!, (string)File_(1)["kind"]!), ("audio", "file", "dir"));
+        Check.True(items[3]!["file"] is null, "つながっていない作品は開けない");
+        Check.Eq((await e.Get(dev, $"/api/file?root={Root(0)}&path=")).Text, "架空の音.mp3");
+        // ファイルの作品から、隣のファイルへは行けない
+        Check.True((await e.Get(dev, $"/api/file?root={Root(0)}&path={Uri.EscapeDataString("となりの作品.mp3")}")).Status != HttpStatusCode.OK);
+        Check.True((await e.Get(dev, $"/api/file?root={Root(1)}&path={Uri.EscapeDataString("../となりの作品.mp3")}")).Status != HttpStatusCode.OK);
+        Check.Eq((await e.Get(dev, $"/api/file?root={Root(1)}&path=1.txt")).Text, "中身");
+        // 束は、その束のファイルだけ
+        var list = (JsonArray)(await e.Get(dev, $"/api/list?root={Root(2)}&path=")).Json()["entries"]!;
+        Check.Eq(string.Join(",", list.Select(x => (string)x!["name"]!)), "束_1.txt,束_2.txt");
+        Check.Eq((await e.Get(dev, $"/api/file?root={Root(2)}&path={Uri.EscapeDataString("束_1.txt")}")).Status, HttpStatusCode.OK);
+        Check.True((await e.Get(dev, $"/api/file?root={Root(2)}&path={Uri.EscapeDataString("束ねない.txt")}")).Status != HttpStatusCode.OK);
+        // 公開フォルダーの一覧には出ない・書き込めない・つないでいない端末は開けない・R18 の設定を変えたら忘れる
+        Check.Eq(((JsonArray)(await e.Get(dev, "/api/roots")).Json()["roots"]!).Count, 0);
+        Check.Eq((await e.Send(dev, "POST", "/api/folder", new JsonObject { ["root"] = Root(1), ["dir"] = "", ["name"] = "架空" })).Status, HttpStatusCode.Forbidden);
+        Check.Eq((await e.Get("anon", $"/api/file?root={Root(0)}&path=")).Status, HttpStatusCode.Unauthorized);
+        e.Server.State.UpdateSettings(s => s with { ShelfHideR18 = !s.ShelfHideR18 });
+        Check.Eq((await e.Get(dev, $"/api/file?root={Root(0)}&path=")).Status, HttpStatusCode.NotFound);
+    }
+
+    [Test]
     public static async Task WithoutTheDesk_ThePhoneDoesNotShowIt()
     {
         await using var e = await Env.StartAsync();

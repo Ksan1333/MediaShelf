@@ -31,6 +31,7 @@ internal static class DeskApi
             Endpoints.Caller(st, ctx);
             if (!Ops.Contains(op)) throw ApiError.NotFound("その操作はありません");
             var reply = await AskAsync(st, op, await Req.JsonAsync(ctx), ctx.RequestAborted);
+            if (op == "works") st.Works.Attach(reply.Json, st.Options.Books);
             return Endpoints.Json(reply.Json);
         });
         app.MapGet("/api/desk/{op}", async (HttpContext ctx, string op) =>

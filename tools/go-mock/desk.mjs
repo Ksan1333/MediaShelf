@@ -1,12 +1,20 @@
 // 仮のサーバーの「整理・集める」（/api/desk/*）。本物は MediaShelf 本体（src/MediaShelf.App の PhoneDesk）。中身はすべて架空。
+import { addWorkRoot } from './files.mjs';
 const palette = ['#3B5BA9', '#A9473B', '#2F7D5B', '#7A4FB8', '#B8860B', '#2D6E8E', '#8E2D5C', '#4F6B2D'];
 const media = [['m1', 'イラスト'], ['m2', '漫画'], ['m3', '動画'], ['m4', '音声'], ['m5', 'ゲーム']];
 const names = ['灯台の朝', '星図の測量士', '海辺の自販機', 'きのこ探偵の事件簿 とても長い題名なので二行で切れるはずの見本', '夜行列車', '第七書架の司書', '屋上の天文部', '雨の観測所'];
 const kinds = { m1: 'image', m2: 'manga', m3: 'video', m4: 'audio', m5: 'game' };
+// 種類ごとの開き方。ゲームは開けない（file はあるが open がない）、16 個に 1 つはフォルダーの作品
+const ways = { m1: ['.png', 'image', null], m2: ['.zip', 'file', 'book'], m3: ['.mp4', 'video', null], m4: ['.mp3', 'file', 'audio'], m5: ['.exe', 'file', null] };
+const fileOf = (m, i) => {
+  if (i % 16 === 8) return { root: addWorkRoot(`架空のフォルダー ${i + 1}`, 'dir'), name: `架空のフォルダー ${i + 1}`, kind: 'dir', open: null, mime: null };
+  const [ext, kind, open] = ways[m], name = `架空の作品 ${i + 1}${ext}`;
+  return { root: addWorkRoot(name, kind), name, kind, open, mime: null };
+};
 let seq = 0;
 const work = (m, inbox, folder) => {
   const i = seq++;
-  return { id: `w${i}`, m, title: `${names[i % names.length]} ${i + 1}`, author: i % 3 ? '灯台工房' : null, kind: kinds[m], single: m !== 'm5', name: `架空の作品 ${i + 1}`, ext: '.png', folder,
+  return { file: fileOf(m, i), id: `w${i}`, m, title: `${names[i % names.length]} ${i + 1}`, author: i % 3 ? '灯台工房' : null, kind: kinds[m], single: m !== 'm5', name: `架空の作品 ${i + 1}`, ext: '.png', folder,
     size: 3e6 * (1 + (i % 40)), added: new Date(Date.parse('2026-12-17T09:00:00+09:00') - i * 3.6e6).toISOString(), age: 'general', ownAge: false, rating: i % 5 === 0 ? 4 : 0,
     color: i % 7 === 2 ? 'blue' : 'none', favorite: i % 6 === 1, tags: i % 2 ? ['風景', '海'] : [], candidates: ['灯台', '夜'], inbox, review: false, kept: false, v: '1' };
 };

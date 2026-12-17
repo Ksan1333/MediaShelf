@@ -26,6 +26,13 @@ export const saved = {
   get(id) { return this.all()[id] ?? null; },
   has(id) { return !!this.all()[id]; },
   put(meta) { const a = this.all(); a[meta.id] = meta; store.set('saved', a); },
+  /** 前の版で保存した作品に、探すためのタグを足す（端末に入っている作品の情報から。PC には聞かない） */
+  async fillTags(read) {
+    for (const m of this.list().filter((x) => !x.tags)) {
+      const w = await read(m.id).catch(() => null);
+      if (w && this.get(m.id)) this.put({ ...this.get(m.id), tags: w.tags ?? [] });
+    }
+  },
   drop(id) { const a = this.all(); delete a[id]; store.set('saved', a); },
   list() { return Object.values(this.all()).sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt)); },
   total() { return this.list().reduce((n, m) => n + (m.size || 0), 0); },
@@ -138,7 +145,7 @@ async function saveOne(q) {
     q.done = ++done; changed();
   }
   const w = q.work;
-  saved.put({ id: q.id, title: w.title, author: w.author, pages: w.pages, size: pkg.size, version: pkg.version, savedAt: new Date().toISOString(),
+  saved.put({ id: q.id, title: w.title, author: w.author, tags: w.tags ?? [], pages: w.pages, size: pkg.size, version: pkg.version, savedAt: new Date().toISOString(),
     cover: `/api/shelf/works/${encodeURIComponent(q.id)}/thumb`, rtl: w.rtl,
     series: w.series ? { id: w.series.id, title: w.series.title, label: w.series.label } : null, addedAt: w.addedAt });
   delete q.work;

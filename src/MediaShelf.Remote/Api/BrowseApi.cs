@@ -31,7 +31,7 @@ internal static class BrowseApi
     }
 
     public static RemoteRoot FindRoot(RemoteState st, long id)
-        => st.Db.Root(id) ?? throw ApiError.NotFound("公開フォルダーが見つかりません（PCで外された可能性があります）");
+        => st.Root(id) ?? throw ApiError.NotFound(Desk.WorkPlaces.IsWork(id) ? "この作品の場所が分からなくなりました。「整理」の一覧から開き直してください" : "公開フォルダーが見つかりません（PCで外された可能性があります）");
 
     /// <summary>
     /// フォルダーの中身。中身が前と同じなら（If-None-Match が ETag と合えば）、送らずに 304 を返す
@@ -42,9 +42,9 @@ internal static class BrowseApi
         var caller = Endpoints.Caller(st, ctx);
         var root = FindRoot(st, Req.QueryLong(ctx, "root"));
         var rel = Req.QueryStr(ctx, "path");
-        var dir = RemotePaths.ResolveExisting(root.Path, rel);
+        var dir = root.Only is not null && rel.Length == 0 ? RemotePaths.ResolveExisting(root.Path, rel) : root.Resolve(rel);
         if (!Directory.Exists(dir)) throw ApiError.BadRequest("フォルダーではありません");
-        var (entries, datesLeft) = await Task.Run(() => ListDir(st, root.Id, rel, dir));
+        var (entries, datesLeft) = await Task.Run(() => ListDir(st, root.Id, rel, dir, root.Only));
         var body = new JsonObject { ["root"] = RootJson(root, caller.IsOwner), ["path"] = rel, ["entries"] = entries };
         if (datesLeft > 0) body["datesLeft"] = datesLeft;
         var bytes = Encoding.UTF8.GetBytes(body.ToJsonString());
@@ -75,7 +75,7 @@ internal static class BrowseApi
             if (colon <= 0 || !long.TryParse(f.AsSpan(0, colon), out var id)) throw ApiError.BadRequest("フォルダーの指定が正しくありません");
             var root = FindRoot(st, id);
             var rel = f[(colon + 1)..];
-            var dir = RemotePaths.ResolveExisting(root.Path, rel);
+            var dir = root.Resolve(rel);
             if (!Directory.Exists(dir)) throw ApiError.BadRequest("フォルダーではありません");
             picks.Add((root, rel, dir));
         }
@@ -173,7 +173,7 @@ internal static class BrowseApi
     /// フォルダーの中身。写真・動画の撮影日時はキャッシュ（サイズと更新日時が同じとき）を使い、
     /// なければファイルから読んでキャッシュに入れる。待つのは少しの間だけで、まだ読んでいない数も返す（続きは裏で読む。<see cref="TakenDates"/>）。
     /// </summary>
-    private static (JsonArray Entries, int DatesLeft) ListDir(RemoteState st, long rootId, string rel, string dir)
+    private static (JsonArray Entries, int DatesLeft) ListDir(RemoteState st, long rootId, string rel, string dir, IReadOnlySet<string>? only)
     {
         var dirs = new List<(string Name, long? Modified)>();
         var files = new List<FileItem>();
@@ -181,6 +181,7 @@ internal static class BrowseApi
         {
             if (!IsShown(info)) continue;
             var name = info.Name;
+            if (only?.Contains(name) == false) continue;
             var t = FileTimes.Of(info);
             if (info is DirectoryInfo) dirs.Add((name, t.Modified));
             else if (info is FileInfo fi)
