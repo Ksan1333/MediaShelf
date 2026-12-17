@@ -1,6 +1,6 @@
 # ADR 0018: スマホからの操作はサーバーではなく本体にさせ、閉じていれば窓を出さずに起こす
 
-- 状態: 採用（次の版）
+- 状態: 採用（v4.1.0）
 - 日付: 2026-12-17
 - 関連: ADR 0017（入れるメディア）・docs/design/mediashelf-remote.md・docs/design/mediashelf-go.md
 

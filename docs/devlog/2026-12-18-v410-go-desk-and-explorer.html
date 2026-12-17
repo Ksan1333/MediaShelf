@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2026-12-18 v4.1.0 スマホから PC と同じ操作・画面の形をそろえる - MediaShelf 開発ログ</title>
+<link rel="stylesheet" href="devlog.css">
+</head>
+<body>
+<main>
+  <nav class="crumbs"><a href="index.html">開発ログ一覧</a></nav>
+  <h1>v4.1.0 スマホから PC と同じ操作・画面の形をそろえる</h1>
+  <p class="meta">2026-12-18 ・ v4.0.0 からの変更をまとめた版</p>
+
+  <section>
+    <h2>目的</h2>
+    <p>MediaShelf Go（スマホの画面）で、整理・集める・作るまでできるようにする。PC の画面は、エクスプローラーと同じ形にそろえ、フォルダーと保存先を MediaShelf に任せられるようにする。</p>
+  </section>
+
+  <section>
+    <h2>画面画像</h2>
+    <p>どれも架空のデータで、窓を出さずに描いたもの。</p>
+    <div class="compare">
+      <figure><img src="img/2026-12-18-v410-go-gallery.png" alt="MediaShelf Go のギャラリー"><figcaption>ギャラリー。PC のメディアが、公開フォルダーに足さなくても並ぶ</figcaption></figure>
+      <figure><img src="img/2026-12-18-v410-go-drawer.png" alt="MediaShelf Go のサイドバー"><figcaption>右へ払うと出るサイドバー。PC と同じ並び</figcaption></figure>
+      <figure><img src="img/2026-12-18-v410-go-back.png" alt="親の画面へ戻る印"><figcaption>その下の画面では、右へ払うと親の画面へ戻る</figcaption></figure>
+      <figure><img src="img/2026-12-18-v410-go-create.png" alt="MediaShelf Go の作る"><figcaption>作る。決めるのは絵・モデル・向き・枚数・品質だけ</figcaption></figure>
+      <figure><img src="img/2026-12-18-v410-go-saved.png" alt="MediaShelf Go の保存済み"><figcaption>保存済み。動画・音声・画像もオフラインで開ける</figcaption></figure>
+      <figure><img src="img/2026-12-18-v410-go-dark.png" alt="MediaShelf Go の暗い色"><figcaption>暗い画面の色</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>どう変えたか</h2>
+    <ul>
+      <li>スマホの頼みは、サーバーが名前付きパイプで本体に渡し、本体が PC の画面と同じ仕組みで行う。閉じていれば窓を出さずに起こす（ADR 0018）。</li>
+      <li>動画・音声は 8 MB ずつに分けて端末に入れ、Service Worker が頼まれた範囲を返す。「戻る」は、履歴をいつも親子の並びに保って親の画面へ戻す（ADR 0020）。</li>
+      <li>保存先はフォルダーではなくメディアで決める（ADR 0017）。ゲームの映像・音・タップは Sunshine と Moonlight に任せる（ADR 0019）。</li>
+      <li>「作る」のデータを <code>.ksanhub\MediaShelf\create</code> に移した。4.0.0 に戻すと、前の記録は見えない。</li>
+    </ul>
+    <p>ひとつずつの変更は <code>CHANGELOG.md</code> の [4.1.0]、今の決まりは仕様書の各章にある。</p>
+  </section>
+
+  <section>
+    <h2>確認方法</h2>
+    <pre>dotnet test MediaShelf.slnx -c Release
+dotnet run -c Release --project tests/MediaShelf.Remote.Tests
+cargo test --workspace --locked --release   # engine/
+node tools/engine-source.mjs check
+node tools/go-mock/check.mjs</pre>
+    <p>件数は <code>docs/RELEASE_NOTES.md</code>（タグ v4.1.0）。</p>
+  </section>
+
+  <section>
+    <h2>状況</h2>
+    <div class="status">
+      <span class="badge done">実装済み</span><ul><li>CHANGELOG の [4.1.0] のすべて。</li></ul>
+      <span class="badge unverified">未確認</span><ul><li>iPhone の実機：保存した動画の再生、画面の左端から右へ払ったときの動き。</li><li>スマホから頼んだ実際の生成と、本物のサイトからの保存。Sunshine の導入と Moonlight で遊ぶところ。</li><li>4.1.0 のインストーラーでの入れ直しと、4.0.0 からの更新。</li></ul>
+    </div>
+  </section>
+</main>
+</body>
+</html>

@@ -1,6 +1,6 @@
 # ADR 0020: MediaShelf Go の場所を決め直し、集める・作るは PC で行って、頼んだ端末が受け取る
 
-- 状態: 採用（次の版）
+- 状態: 採用（v4.1.0）
 - 日付: 2026-12-17
 - 関連: ADR 0018（スマホの頼みは本体がする）・ADR 0019（ゲームは Sunshine と Moonlight）・docs/design/mediashelf-go.md
 
