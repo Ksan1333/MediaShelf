@@ -8,7 +8,7 @@
 
     <Style x:Key="SettingsNote" TargetType="TextBlock" BasedOn="{StaticResource CollapseWhenEmpty}">
         <Setter Property="FontSize" Value="13" />
-        <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
         <Setter Property="TextWrapping" Value="Wrap" />
         <Setter Property="Margin" Value="0,2,0,0" />
     </Style>
@@ -24,11 +24,11 @@
                         <Border.ToolTip>
                             <TextBlock MaxWidth="420" TextWrapping="Wrap" FontSize="13" Text="{Binding Text, RelativeSource={RelativeSource TemplatedParent}}" />
                         </Border.ToolTip>
-                        <TextBlock x:Name="Mark" FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE9CE;" Foreground="{StaticResource SubtleTextBrush}" />
+                        <TextBlock x:Name="Mark" FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE9CE;" Foreground="{DynamicResource SubtleTextBrush}" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Mark" Property="Foreground" Value="{StaticResource TextBrush}" />
+                            <Setter TargetName="Mark" Property="Foreground" Value="{DynamicResource TextBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -43,7 +43,7 @@
 
     <Style TargetType="views:SettingsGroup">
         <Setter Property="Focusable" Value="False" />
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="views:SettingsGroup">
@@ -58,7 +58,7 @@
                                 <TextBlock Style="{StaticResource SettingsNote}" Text="{TemplateBinding Note}" />
                             </StackPanel>
                         </DockPanel>
-                        <Border CornerRadius="10" Padding="16,2" Background="{StaticResource SurfaceBrush}">
+                        <Border CornerRadius="10" Padding="16,2" Background="{DynamicResource SurfaceBrush}">
                             <ContentPresenter />
                         </Border>
                     </StackPanel>
@@ -68,12 +68,12 @@
     </Style>
 
     <Style TargetType="views:SettingsRows">
-        <Setter Property="LineBrush" Value="{StaticResource BorderBrush}" />
+        <Setter Property="LineBrush" Value="{DynamicResource BorderBrush}" />
     </Style>
 
     <Style TargetType="views:SettingsRow">
         <Setter Property="Focusable" Value="False" />
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="views:SettingsRow">
@@ -106,7 +106,7 @@
     </Style>
 
     <Style TargetType="views:SettingsSwitch">
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
         <Setter Property="Template">
@@ -114,8 +114,8 @@
                 <ControlTemplate TargetType="views:SettingsSwitch">
                     <DockPanel x:Name="Line" MinHeight="52" Background="Transparent">
                         <Border x:Name="Track" DockPanel.Dock="Right" Width="40" Height="20" Margin="16,0,0,0" CornerRadius="10" VerticalAlignment="Center"
-                                Background="Transparent" BorderBrush="{StaticResource SubtleTextBrush}" BorderThickness="1">
-                            <Ellipse x:Name="Knob" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left" Fill="{StaticResource SubtleTextBrush}" />
+                                Background="Transparent" BorderBrush="{DynamicResource SubtleTextBrush}" BorderThickness="1">
+                            <Ellipse x:Name="Knob" Width="12" Height="12" Margin="3,0" HorizontalAlignment="Left" Fill="{DynamicResource SubtleTextBrush}" />
                         </Border>
                         <StackPanel VerticalAlignment="Center" Margin="0,8">
                             <DockPanel HorizontalAlignment="Left">
@@ -127,8 +127,8 @@
                     </DockPanel>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{StaticResource AccentBrush}" />
-                            <Setter TargetName="Track" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentBrush}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
                             <Setter TargetName="Knob" Property="Fill" Value="White" />
                         </Trigger>

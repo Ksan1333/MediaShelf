@@ -13,7 +13,7 @@ namespace MediaShelf.App.Views;
 /// 160 枚分のテンプレートを作っていた（並べ直しの半分ほど）。ここでは 1 枚を Border 1 つ（サムネイルか種類の印）にして、コードで直接作る。
 /// サムネイルは今までどおり Thumbnail を読んだときに読み込みを頼み、届いたら描き直す。ぼかしはマウスを乗せると外す（RevealOnHover）。
 /// </summary>
-public class CoverMosaic : FrameworkElement
+public class CoverMosaic : FrameworkElement, Themes.IRepaint
 {
     public static readonly DependencyProperty CoversProperty = DependencyProperty.Register(
         nameof(Covers), typeof(IReadOnlyList<WorkRow>), typeof(CoverMosaic),
@@ -111,6 +111,8 @@ public class CoverMosaic : FrameworkElement
         base.OnMouseLeave(e);
         RefreshAll();
     }
+
+    void Themes.IRepaint.Repaint() => RefreshAll();
 
     private void RefreshAll()
     {

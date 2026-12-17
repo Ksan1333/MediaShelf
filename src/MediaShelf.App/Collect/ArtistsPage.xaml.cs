@@ -31,7 +31,7 @@ internal sealed partial class ArtistsPage : UserControl
         [("すべて", CreatorReviewFilter.All), ("未確認", CreatorReviewFilter.Unchecked), ("確認済み", CreatorReviewFilter.Checked), ("アイコンがない", CreatorReviewFilter.NoAvatar),
             ("アカウントが 1 つ以下", CreatorReviewFilter.FewAccounts), ("同じ人かもしれない", CreatorReviewFilter.MaybeSame)];
 
-    private static readonly Brush StarBrush = Themes.Palette.Brush("Favorite");
+    private static Brush StarBrush => Themes.Palette.Brush("Favorite");
 
     private readonly ShellViewModel shell;
     private readonly Store store;

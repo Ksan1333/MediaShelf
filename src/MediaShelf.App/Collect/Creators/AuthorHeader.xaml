@@ -69,7 +69,7 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <StackPanel TextElement.Foreground="{StaticResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}" TextElement.FontSize="13">
+    <StackPanel TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}" TextElement.FontSize="13">
         <Grid x:Name="Banner" MinHeight="176" Background="Transparent" TextElement.Foreground="White" MouseRightButtonUp="OnBannerMenu">
             <Grid.Resources>
                 <ResourceDictionary>
@@ -79,7 +79,7 @@
                     </ResourceDictionary.MergedDictionaries>
                 </ResourceDictionary>
             </Grid.Resources>
-            <Border CornerRadius="14" Background="{StaticResource SurfaceBrush}"/>
+            <Border CornerRadius="14" Background="{DynamicResource SurfaceBrush}"/>
             <Border x:Name="Backdrop" CornerRadius="14" RenderOptions.BitmapScalingMode="HighQuality"/>
             <Border x:Name="Shade" CornerRadius="14" Background="#B8141417" Visibility="Collapsed"/>
             <Grid x:Name="Body" Margin="24,20" VerticalAlignment="Center">

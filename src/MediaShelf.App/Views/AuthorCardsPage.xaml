@@ -15,7 +15,7 @@
     <DockPanel Margin="16,0,16,8" Background="Transparent" ContextMenu="{DynamicResource GalleryMenu}">
         <!-- 2026-11-13 ユーザー希望「作者別も似たようなUIに揃えられる？」: タグ別と同じく、左にメディアごとのまとまり（選ぶとそのメディアの作者だけ。開くと作者の名前） -->
         <Grid>
-            <TextBlock Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
+            <TextBlock Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0" TextWrapping="Wrap" MaxWidth="860" HorizontalAlignment="Left"
                        Text="まだ作者のフォルダーはありません。フォルダー画面などで、作者のフォルダーの名前を「作者^名前」に変えてください。">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
@@ -49,9 +49,9 @@
                                 </Border.InputBindings>
                                 <StackPanel>
                                     <Grid Height="{Binding DataContext.BlockThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                                        <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
+                                        <Border CornerRadius="12" Background="{DynamicResource Surface2Brush}">
                                             <TextBlock x:Name="AuthorGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE77B;" FontSize="44" Opacity="0.9"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Accent2Brush}" />
                                         </Border>
                                         <Border x:Name="AuthorPhoto" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
                                             <Border.Background>
@@ -61,7 +61,7 @@
                                                 <BlurEffect Radius="{Binding Cover.BlurRadius}" KernelType="Gaussian" />
                                             </Border.Effect>
                                         </Border>
-                                        <Border CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                                        <Border CornerRadius="12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
                                         <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" Style="{StaticResource ThumbBadge}">
                                             <StackPanel Orientation="Horizontal">
                                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="12" VerticalAlignment="Center" Foreground="White" />
@@ -73,7 +73,7 @@
                                     <StackPanel Margin="4,6,4,6">
                                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
                                                    FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                        <TextBlock Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                        <TextBlock Margin="0,1,0,0" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                                    Text="{Binding CardSubtitle}" ToolTip="{Binding CardSubtitle}"
                                                    FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                     </StackPanel>
@@ -96,7 +96,7 @@
                                     <Setter TargetName="AuthorPhoto" Property="Effect" Value="{x:Null}" />
                                 </MultiDataTrigger>
                                 <Trigger SourceName="AuthorCard" Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="AuthorCard" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                    <Setter TargetName="AuthorCard" Property="Background" Value="{DynamicResource SurfaceBrush}" />
                                 </Trigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>

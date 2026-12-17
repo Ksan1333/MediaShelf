@@ -12,16 +12,16 @@
     </Window.Resources>
     <StackPanel Margin="24,20,24,20">
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-        <TextBlock x:Name="Message" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" FontSize="13" />
-        <Border Margin="0,14,0,0" CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1">
+        <TextBlock x:Name="Message" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" FontSize="13" />
+        <Border Margin="0,14,0,0" CornerRadius="8" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1">
             <TextBox x:Name="InputBox" Margin="10,7" Background="Transparent" BorderThickness="0"
-                     Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
-                     SelectionBrush="{StaticResource AccentBrush}" TextChanged="OnInputChanged" />
+                     Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
+                     SelectionBrush="{DynamicResource AccentBrush}" TextChanged="OnInputChanged" />
         </Border>
-        <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+        <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
 
         <StackPanel x:Name="SuggestionPanel">
-            <TextBlock x:Name="SuggestionHeading" Text="候補（クリックで入力）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock x:Name="SuggestionHeading" Text="候補（クリックで入力）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" />
             <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="SuggestionList">
                     <ItemsControl.ItemsPanel>

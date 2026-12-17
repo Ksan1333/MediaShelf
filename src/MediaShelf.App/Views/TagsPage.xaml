@@ -16,7 +16,7 @@
         <!-- 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」:
              左に付け方ごとのフォルダー（すべて・AI タグ・自分で付けたタグ・フォルダータグ）。フォルダーを選ぶと右にそのタグを並べ、開くとタグの名前が並ぶ（押すとそのタグの作品） -->
         <Grid>
-            <TextBlock Text="まだタグはありません。作品を右クリック →「タグを編集…」で付けられます。" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0">
+            <TextBlock Text="まだタグはありません。作品を右クリック →「タグを編集…」で付けられます。" Foreground="{DynamicResource MutedBrush}" Margin="0,8,0,0">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Visibility" Value="Collapsed" />
@@ -53,9 +53,9 @@
                                     </Border.InputBindings>
                                     <StackPanel>
                                         <Grid Height="{Binding DataContext.BlockThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
-                                            <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
+                                            <Border CornerRadius="12" Background="{DynamicResource Surface2Brush}">
                                                 <TextBlock x:Name="TagGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" FontSize="44" Opacity="0.9"
-                                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource Accent2Brush}" />
                                             </Border>
                                             <Border x:Name="TagPhoto" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
                                                 <Border.Background>
@@ -65,7 +65,7 @@
                                                     <BlurEffect Radius="{Binding Cover.BlurRadius}" KernelType="Gaussian" />
                                                 </Border.Effect>
                                             </Border>
-                                            <Border x:Name="Frame" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                                            <Border x:Name="Frame" CornerRadius="12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
                                             <!-- 2026-11-24 ユーザー希望「20件以上登録されているタグをランダムで表示するものも混ぜてほしい」: 一番目のランダムのタグの印と、選び直すボタン -->
                                             <Button HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Cursor="Hand" Focusable="False"
                                                     Visibility="{Binding IsRandom, Converter={StaticResource BoolToVisibility}}"
@@ -73,7 +73,7 @@
                                                     ToolTip="20 件以上のタグからランダムに選んだタグです（この一覧を開くたびに変わります）。押すと、ほかのタグにします">
                                                 <Button.Template>
                                                     <ControlTemplate TargetType="Button">
-                                                        <Border x:Name="Chip" CornerRadius="10" Padding="8,3" Background="{StaticResource AccentBrush}">
+                                                        <Border x:Name="Chip" CornerRadius="10" Padding="8,3" Background="{DynamicResource AccentBrush}">
                                                             <StackPanel Orientation="Horizontal">
                                                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B1;" FontSize="12" Foreground="White" VerticalAlignment="Center" />
                                                                 <TextBlock Text="ランダム" Margin="5,0,0,0" FontSize="12" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" />
@@ -99,7 +99,7 @@
                                         <StackPanel Margin="4,6,4,6">
                                             <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
                                                        FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <TextBlock Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                            <TextBlock Margin="0,1,0,0" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                                        Text="{Binding CardSubtitle}"
                                                        FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                         </StackPanel>
@@ -122,7 +122,7 @@
                                         <Setter TargetName="TagPhoto" Property="Effect" Value="{x:Null}" />
                                     </MultiDataTrigger>
                                     <Trigger SourceName="TagCard" Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="TagCard" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                        <Setter TargetName="TagCard" Property="Background" Value="{DynamicResource SurfaceBrush}" />
                                     </Trigger>
                                 </DataTemplate.Triggers>
                             </DataTemplate>

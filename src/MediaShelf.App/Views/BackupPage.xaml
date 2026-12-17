@@ -21,7 +21,7 @@
             <views:PageColumns.Resources>
                 <Style x:Key="BackupCard" TargetType="Border">
                     <Setter Property="CornerRadius" Value="16" />
-                    <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                    <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
                     <Setter Property="Padding" Value="16,14" />
                 </Style>
                 <Style x:Key="BackupHeading" TargetType="TextBlock">
@@ -32,14 +32,14 @@
                 </Style>
                 <Style x:Key="BackupNote" TargetType="TextBlock">
                     <Setter Property="FontSize" Value="13" />
-                    <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                    <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
                     <Setter Property="TextWrapping" Value="Wrap" />
                     <Setter Property="Margin" Value="4,6,0,10" />
                 </Style>
             </views:PageColumns.Resources>
 
             <!-- 今の状態。すべてのバックアップはここから始める -->
-            <Border x:Name="BackupStatusCard" views:PageColumns.Column="0" CornerRadius="16" Padding="18,16" Background="{StaticResource SurfaceBrush}">
+            <Border x:Name="BackupStatusCard" views:PageColumns.Column="0" CornerRadius="16" Padding="18,16" Background="{DynamicResource SurfaceBrush}">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
                         <Button x:Name="BackupAllButton" Style="{StaticResource PrimaryButton}" Padding="18,9" Content="すべてバックアップ…" Command="{Binding BackupEverythingCommand}"
@@ -52,7 +52,7 @@
                                 <Setter Property="Background" Value="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=バックアップ, Source={x:Null}}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding BackupNeedsAttention}" Value="True">
-                                        <Setter Property="Background" Value="{StaticResource WarningFillBrush}" />
+                                        <Setter Property="Background" Value="{DynamicResource WarningFillBrush}" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
@@ -74,16 +74,16 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="BackupStateTitleText" FontSize="18" FontWeight="SemiBold" Text="{Binding BackupStateTitle}" TextWrapping="Wrap" />
-                        <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BackupStateDetail}" TextWrapping="Wrap" />
-                        <TextBlock x:Name="BackupLastRun" Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding BackupLastRunText}" TextWrapping="Wrap"
+                        <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding BackupStateDetail}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="BackupLastRun" Margin="0,3,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding BackupLastRunText}" TextWrapping="Wrap"
                                    Visibility="{Binding HasBackupLastRunText, Converter={StaticResource BoolToVisibility}}" />
                     </StackPanel>
                 </DockPanel>
             </Border>
 
             <!-- v1.3.0（2026-11-06 ユーザー希望「バックアップの進捗が分かるようにしたい」。仮 UI）: 進んでいるバックアップ -->
-            <Border x:Name="BackupProgressPanel" views:PageColumns.Column="0" CornerRadius="16" Padding="16,12" Background="{StaticResource Surface2Brush}"
-                    BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+            <Border x:Name="BackupProgressPanel" views:PageColumns.Column="0" CornerRadius="16" Padding="16,12" Background="{DynamicResource Surface2Brush}"
+                    BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
                     DataContext="{Binding BackupProgress}"
                     Visibility="{Binding DataContext.IsBackupInProgress, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
@@ -92,23 +92,23 @@
                                 ToolTip="いま写しているものを片付けて止める（写し終えたものはそのまま）"
                                 Command="{Binding DataContext.CancelBackupCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                         <TextBlock FontSize="15" FontWeight="SemiBold">
-                            <Run Text="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{StaticResource Accent2Brush}"
+                            <Run Text="{Binding Title, Mode=OneWay}" /><Run Text="  " /><Run Foreground="{DynamicResource Accent2Brush}"
                                 Text="{Binding Percent, Mode=OneWay, StringFormat={}{0:0}%}" />
                         </TextBlock>
                     </DockPanel>
                     <ProgressBar Margin="0,10,0,8" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay}"
                                  IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" />
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Speed}" />
-                        <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Detail}" />
+                        <TextBlock DockPanel.Dock="Right" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Speed}" />
+                        <TextBlock FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Detail}" />
                     </DockPanel>
-                    <TextBlock Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Current}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Margin="0,4,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Current}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Border>
 
             <!-- 中断した操作（§5.11: 復旧できるもの・手で確かめるものを出す） -->
-            <Border x:Name="InterruptedSection" views:PageColumns.Column="0" CornerRadius="16" Padding="16,12" Background="{StaticResource SurfaceBrush}"
-                    BorderBrush="{StaticResource WarningBrush}" BorderThickness="1"
+            <Border x:Name="InterruptedSection" views:PageColumns.Column="0" CornerRadius="16" Padding="16,12" Background="{DynamicResource SurfaceBrush}"
+                    BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1"
                     Visibility="{Binding HasInterrupted, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <DockPanel>
@@ -117,7 +117,7 @@
                                 ToolTip="片付けられるものは途中のコピーを消し、ほかは確認したことにして一覧から外す（元のファイルには触れない）"
                                 Visibility="{Binding HasManyInterrupted, Converter={StaticResource BoolToVisibility}}"
                                 Command="{Binding ResolveAllInterruptedCommand}" />
-                        <TextBlock FontWeight="SemiBold" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center"
+                        <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center"
                                    Text="{Binding Interrupted.Count, StringFormat=途中で止まった操作があります（{0} 件）}" />
                     </DockPanel>
                     <ItemsControl ItemsSource="{Binding Interrupted}">
@@ -136,7 +136,7 @@
                                     <StackPanel>
                                         <!-- 2026-11-14: 末尾（ファイル名）が「…」で切れていたので折り返す -->
                                         <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" />
-                                        <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Advice}" TextWrapping="Wrap" />
+                                        <TextBlock FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Advice}" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                             </DataTemplate>
@@ -154,7 +154,7 @@
             </StackPanel>
             <TextBlock Style="{StaticResource BackupNote}" Text="バックアップ先を元とまったく同じにそろえます（先に一覧を見せてから行います）。" ToolTip="バックアップ先をバックアップ元とまったく同じにします。大きさや更新日時が違うものは元のもので置き換え、元にないものと置き換えた古い方は、先の中のごみ箱フォルダー（.mediashelf-trash）へ移します（Windows のごみ箱は使いません。そこから戻せます）。行うのは押したときだけで、先に一覧を見せます。壊れていないか確かめるときは、行を右クリック →「中身を照合…」。" />
             <Border Style="{StaticResource BackupCard}" Visibility="{Binding HasNoMirrors, Converter={StaticResource BoolToVisibility}}">
-                <TextBlock Foreground="{StaticResource SubtleTextBrush}" Text="まだありません。「＋ 足す…」でフォルダーの組を決められます。" TextWrapping="Wrap" />
+                <TextBlock Foreground="{DynamicResource SubtleTextBrush}" Text="まだありません。「＋ 足す…」でフォルダーの組を決められます。" TextWrapping="Wrap" />
             </Border>
                     <ItemsControl x:Name="MirrorList" ItemsSource="{Binding Mirrors}" Focusable="False">
                         <ItemsControl.ItemsPanel>
@@ -186,7 +186,7 @@
                                             Command="{Binding DataContext.RunMirrorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                     <StackPanel>
                                         <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
+                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
                                             <TextBlock.ToolTip>
                                                 <TextBlock>
                                                     <Run Text="{Binding SourceText, Mode=OneWay}" /><Run Text="  →  " /><Run Text="{Binding TargetText, Mode=OneWay}" />
@@ -195,9 +195,9 @@
                                             <Run Text="{Binding StateText, Mode=OneWay}" /><Run Text="  ·  " /><Run Text="{Binding SourceText, Mode=OneWay}" /><Run Text="  →  " /><Run Text="{Binding TargetText, Mode=OneWay}" />
                                         </TextBlock>
                                         <!-- 2026-12-15: 列に分けるとカードが狭くなるので、実行と照合の結果は切らずに折り返す -->
-                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding LastRunText}" TextWrapping="Wrap" />
-                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding VerifyText}" TextWrapping="Wrap" />
-                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding ExcludesText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ExcludesText}"
+                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding LastRunText}" TextWrapping="Wrap" />
+                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding VerifyText}" TextWrapping="Wrap" />
+                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding ExcludesText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ExcludesText}"
                                                    Visibility="{Binding HasExcludes, Converter={StaticResource BoolToVisibility}}" />
                                     </StackPanel>
                                 </DockPanel>
@@ -238,9 +238,9 @@
                                     </StackPanel>
                                     <StackPanel>
                                         <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding PathText}">
-                                            <Run Text="{Binding KindText, Mode=OneWay}" Foreground="{StaticResource DangerTextBrush}" /><Run Text="  " /><Run Text="{Binding PathText, Mode=OneWay}" />
+                                            <Run Text="{Binding KindText, Mode=OneWay}" Foreground="{DynamicResource DangerTextBrush}" /><Run Text="  " /><Run Text="{Binding PathText, Mode=OneWay}" />
                                         </TextBlock>
-                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailText}" />
+                                        <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DetailText}" />
                                     </StackPanel>
                                 </DockPanel>
                             </DataTemplate>

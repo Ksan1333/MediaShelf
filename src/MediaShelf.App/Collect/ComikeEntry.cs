@@ -10,7 +10,8 @@ namespace MediaShelf.App.Collect;
 public sealed partial class ComikeEntry : ObservableObject
 {
     /// <summary>行きたさの色（◎ 金・○ 青・△ 灰）。作者別に登録しているだけの人は緑。</summary>
-    static readonly Brush MustBrush = Themes.Palette.Brush("WarningFill"), WantBrush = Frozen(0x64, 0xB5, 0xFF), MaybeBrush = Frozen(0xB8, 0xB8, 0xC0), KnownBrush = Frozen(0x30, 0xD1, 0x58);
+    static Brush MustBrush => Themes.Palette.Brush("WarningFill");
+    static readonly Brush WantBrush = Frozen(0x64, 0xB5, 0xFF), MaybeBrush = Frozen(0xB8, 0xB8, 0xC0), KnownBrush = Frozen(0x30, 0xD1, 0x58);
 
     readonly Action<ComikeEntry>? loadImage;
 

@@ -23,8 +23,8 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,8"
-            TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}">
+    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,8"
+            TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{DynamicResource TextBrush}">
         <Grid>
             <Grid.ColumnDefinitions>
                 <!-- 2026-12-15: 窓が狭いときは作品名の欄も縮める（前は 300 のままで、幅 1000 では再生位置のバーがなくなっていた）。幅 1280 からは 300 -->
@@ -37,7 +37,7 @@
             <DockPanel VerticalAlignment="Center">
                 <!-- 作品のサムネイル（なければ音符）。年齢区分のぼかしは一覧のカードと同じ（設定によりマウスを乗せると外す） -->
                 <Grid x:Name="Art" DockPanel.Dock="Left" Width="48" Height="48" Background="Transparent">
-                    <Border CornerRadius="8" Background="{StaticResource AccentBrush}">
+                    <Border CornerRadius="8" Background="{DynamicResource AccentBrush}">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="18" Foreground="White"
                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
@@ -75,10 +75,10 @@
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
                     <!-- 曲名は入る分だけ出し、入りきらなければ … で切る（2026-12-15: 前は … まで切れていた） -->
                     <DockPanel HorizontalAlignment="Left">
-                        <TextBlock Text="{Binding ItemText}" FontSize="13" Foreground="{StaticResource MutedBrush}" Margin="0,0,8,0" />
+                        <TextBlock Text="{Binding ItemText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" Margin="0,0,8,0" />
                         <!-- 読み込み中の印（2026-11-12） -->
                         <views:LoadingIndicator DockPanel.Dock="Right" Margin="8,0,0,0" Diameter="12" IsActive="{Binding IsLoading, Mode=OneWay}" />
-                        <TextBlock x:Name="ItemName" Text="{Binding ItemTitle}" FontSize="13" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                        <TextBlock x:Name="ItemName" Text="{Binding ItemTitle}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                    ToolTip="{Binding ItemTitle}" />
                     </DockPanel>
                 </StackPanel>
@@ -106,11 +106,11 @@
                     <Button Style="{StaticResource IconButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="次の曲" />
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center"
-                           Foreground="{StaticResource MutedBrush}" />
+                           Foreground="{DynamicResource MutedBrush}" />
                 <StackPanel VerticalAlignment="Center" Margin="12,0,0,0">
                     <Slider x:Name="SeekBar" Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}" Value="{Binding SeekPosition, Mode=TwoWay}"
                             views:SliderPress.ScrubTarget="{Binding}" ToolTip="再生位置" />
-                    <TextBlock Text="{Binding Error}" Foreground="{StaticResource DangerTextBrush}" FontSize="13" TextTrimming="CharacterEllipsis">
+                    <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerTextBrush}" FontSize="13" TextTrimming="CharacterEllipsis">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>
@@ -133,14 +133,14 @@
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
                             <Setter Property="Content" Value="&#xE8EE;" />
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding Repeat}" Value="All">
-                                    <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Repeat}" Value="One">
                                     <Setter Property="Content" Value="&#xE8ED;" />
-                                    <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
@@ -150,10 +150,10 @@
                 <Button Command="{Binding ToggleAutoNextWorkCommand}" Content="自動で次へ" ToolTip="{Binding AutoNextWorkText}">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource TextButton}">
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding AutoNextWork}" Value="True">
-                                    <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>

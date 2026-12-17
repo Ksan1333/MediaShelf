@@ -12,7 +12,7 @@
                 <ResourceDictionary Source="../Themes/Theme.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <Style x:Key="ChoiceItem" TargetType="ListBoxItem">
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
                 <Setter Property="Template">
                     <Setter.Value>
@@ -22,10 +22,10 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBrush}" />
                                     <Setter Property="Foreground" Value="White" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -37,15 +37,15 @@
                 <Setter Property="Margin" Value="0,14,0,6" />
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
             </Style>
             <Style x:Key="Field" TargetType="TextBox">
                 <Setter Property="Margin" Value="10,7" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
-                <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+                <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
             </Style>
         </ResourceDictionary>
     </Window.Resources>
@@ -53,22 +53,22 @@
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
 
         <TextBlock Style="{StaticResource FieldLabel}" Text="起動する EXE" />
-        <ListBox x:Name="ExeList" MaxHeight="150" Padding="4" Background="{StaticResource BgBrush}"
+        <ListBox x:Name="ExeList" MaxHeight="150" Padding="4" Background="{DynamicResource BgBrush}"
                  BorderThickness="0" ItemContainerStyle="{StaticResource ChoiceItem}" SelectionChanged="OnChanged" />
 
         <TextBlock Style="{StaticResource FieldLabel}" Text="作業フォルダー（作品フォルダーからの相対パス。空欄なら EXE のあるフォルダー）" TextWrapping="Wrap" />
-        <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+        <Border CornerRadius="8" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <TextBox x:Name="WorkingBox" Style="{StaticResource Field}" TextChanged="OnChanged" />
         </Border>
 
         <TextBlock Style="{StaticResource FieldLabel}" Text="引数（1 行に 1 つ。空白や引用符も、その行のまま 1 つの引数として渡します）" TextWrapping="Wrap" />
-        <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+        <Border CornerRadius="8" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <TextBox x:Name="ArgumentsBox" Style="{StaticResource Field}" AcceptsReturn="True" Height="88"
                      VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap" TextChanged="OnChanged" />
         </Border>
 
-        <TextBlock x:Name="ErrorText" Margin="0,8,0,0" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
-        <TextBlock Margin="0,10,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}"
+        <TextBlock x:Name="ErrorText" Margin="0,8,0,0" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+        <TextBlock Margin="0,10,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}"
                    Text="保存するだけで、起動はしません。管理者権限への昇格はしません。" />
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">

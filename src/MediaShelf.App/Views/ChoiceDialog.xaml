@@ -12,7 +12,7 @@
                 <ResourceDictionary Source="../Themes/Theme.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <Style x:Key="ChoiceItem" TargetType="ListBoxItem">
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
                 <Setter Property="Template">
                     <Setter.Value>
@@ -22,10 +22,10 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBrush}" />
                                     <Setter Property="Foreground" Value="White" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -37,8 +37,8 @@
     </Window.Resources>
     <StackPanel Margin="24,20,24,20">
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-        <TextBlock x:Name="Message" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
-        <ListBox x:Name="Options" Margin="0,12,0,0" MaxHeight="240" Padding="4" Background="{StaticResource BgBrush}"
+        <TextBlock x:Name="Message" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" />
+        <ListBox x:Name="Options" Margin="0,12,0,0" MaxHeight="240" Padding="4" Background="{DynamicResource BgBrush}"
                  BorderThickness="0" ItemContainerStyle="{StaticResource ChoiceItem}" MouseDoubleClick="OnDoubleClick" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button Style="{StaticResource GhostButton}" Content="キャンセル" IsCancel="True" MinWidth="96" />

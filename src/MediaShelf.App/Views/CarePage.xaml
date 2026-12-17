@@ -12,7 +12,7 @@
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <Style x:Key="Note" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="13" />
-                <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
                 <Style.Triggers>
                     <Trigger Property="Text" Value="">
@@ -24,21 +24,21 @@
             <Style x:Key="Alert" TargetType="Button">
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Margin" Value="0,0,0,12" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" CornerRadius="12" Padding="16,12" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource WarningBrush}" BorderThickness="1">
+                            <Border x:Name="Bd" CornerRadius="12" Padding="16,12" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource WarningBrush}" BorderThickness="1">
                                 <DockPanel>
-                                    <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource IconFont}" FontSize="16" Text="&#xE7BA;" Foreground="{StaticResource WarningBrush}" VerticalAlignment="Center" />
-                                    <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource IconFont}" FontSize="12" Text="&#xE76C;" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" />
+                                    <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource IconFont}" FontSize="16" Text="&#xE7BA;" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
+                                    <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource IconFont}" FontSize="12" Text="&#xE76C;" Foreground="{DynamicResource SubtleTextBrush}" VerticalAlignment="Center" />
                                     <ContentPresenter Margin="12,0" VerticalAlignment="Center" />
                                 </DockPanel>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -52,10 +52,10 @@
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" CornerRadius="16" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" />
+                            <Border x:Name="Bd" CornerRadius="16" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" />
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -64,7 +64,7 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid TextElement.Foreground="{StaticResource TextBrush}" TextElement.FontSize="14">
+    <Grid TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontSize="14">
         <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding IsCarePage, Converter={StaticResource BoolToVisibility}}">
             <StackPanel Margin="16,12,16,24" MaxWidth="1080" HorizontalAlignment="Stretch">
                 <Button x:Name="InterruptedAlert" Style="{StaticResource Alert}" Content="{Binding Interrupted.Count}" ContentStringFormat="途中で止まった操作があります（{0} 件）"
@@ -107,10 +107,10 @@
                                         <TextBlock Margin="0,4,0,0" IsHitTestVisible="False" Text="{Binding Detail}" FontSize="13" TextWrapping="Wrap" MaxHeight="54" TextTrimming="CharacterEllipsis">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
-                                                            <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
@@ -140,7 +140,7 @@
 
         <!-- 掃除（2026-12-15 の「データの掃除」。2026-12-16 に設定の「データ」から移した） -->
         <ScrollViewer x:Name="CleanupScroll" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsCleanupPage, Converter={StaticResource BoolToVisibility}}">
-            <Border Margin="16,12,16,24" MaxWidth="760" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="16" Padding="20,16" Background="{StaticResource SurfaceBrush}">
+            <Border Margin="16,12,16,24" MaxWidth="760" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="16" Padding="20,16" Background="{DynamicResource SurfaceBrush}">
                 <StackPanel>
                     <TextBlock Margin="0,0,0,16" Style="{StaticResource Note}" Text="要らなくなったデータを調べて、選んだものだけを消します。作品のファイルには触りません。自動では消しません。" />
                     <StackPanel>
@@ -182,7 +182,7 @@
                         </StackPanel>
                         <Button HorizontalAlignment="Left" Style="{StaticResource GhostButton}" Content="調べる" Command="{Binding MeasureCleanupCommand}"
                                 Visibility="{Binding HasNoCleanup, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock Margin="0,8,0,0" Text="調べています…（数十秒かかることがあります）" Foreground="{StaticResource SubtleTextBrush}"
+                        <TextBlock Margin="0,8,0,0" Text="調べています…（数十秒かかることがあります）" Foreground="{DynamicResource SubtleTextBrush}"
                                    Visibility="{Binding MeasureCleanupCommand.IsRunning, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Margin="0,8,0,0" Text="{Binding CleanupNote}" TextWrapping="Wrap">
                             <TextBlock.Style>

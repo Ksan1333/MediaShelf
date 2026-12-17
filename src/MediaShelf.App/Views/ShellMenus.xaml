@@ -64,7 +64,7 @@
         <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
                   Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{StaticResource Accent2Brush}" />
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{DynamicResource Accent2Brush}" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="{Binding PlacementTarget.Tag.EditTagsMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
@@ -180,7 +180,7 @@
         <MenuItem Header="{Binding PlacementTarget.Tag.DeleteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="Delete" CommandParameter="{Binding}"
                   Command="{Binding PlacementTarget.Tag.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
         <!-- 2026-11-22: 2 つ以上選んでいるときは、名前をまとめて変更（置換・連番） -->
@@ -227,7 +227,7 @@
         <Separator />
         <MenuItem Header="{Binding ActionFavoriteText}" Command="{Binding WorkActionCommand}" CommandParameter="favorite">
             <MenuItem.Icon>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{StaticResource Accent2Brush}" />
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{DynamicResource Accent2Brush}" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="タグを編集…" Command="{Binding WorkActionCommand}" CommandParameter="tags">
@@ -271,7 +271,7 @@
         <Separator />
         <MenuItem Header="ごみ箱へ" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
             <MenuItem.Icon>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename"
@@ -336,7 +336,7 @@
         <Separator />
         <MenuItem Header="ごみ箱へ" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
             <MenuItem.Icon>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename"
@@ -453,7 +453,7 @@
         <Separator />
         <MenuItem Header="ごみ箱へ" InputGestureText="Delete" CommandParameter="delete" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
         <!-- 2026-11-22: 2 つ以上選んでいるときは、名前をまとめて変更（置換・連番） -->
@@ -509,7 +509,7 @@
         <MenuItem Header="{Binding PlacementTarget.Tag.FavoriteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                   Command="{Binding PlacementTarget.Tag.ToggleFavoriteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{StaticResource Accent2Brush}" />
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE734;" Foreground="{DynamicResource Accent2Brush}" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="{Binding PlacementTarget.Tag.EditTagsMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
@@ -632,7 +632,7 @@
                   Visibility="{Binding PlacementTarget.Tag.CardIsTag, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="タグの名前の変更…" CommandParameter="rename"

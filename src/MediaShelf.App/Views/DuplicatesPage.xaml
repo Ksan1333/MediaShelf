@@ -28,7 +28,7 @@
                     </Style.Triggers>
                 </Style>
             </views:PageColumns.Style>
-            <Border x:Name="DuplicateStatusCard" views:PageColumns.Column="0" views:PageColumns.Span="-1" CornerRadius="16" Padding="18,16" Background="{StaticResource SurfaceBrush}">
+            <Border x:Name="DuplicateStatusCard" views:PageColumns.Column="0" views:PageColumns.Span="-1" CornerRadius="16" Padding="18,16" Background="{DynamicResource SurfaceBrush}">
                 <DockPanel>
                     <DockPanel.Style>
                         <Style TargetType="DockPanel">
@@ -69,7 +69,7 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="DuplicateTitleText" FontSize="18" FontWeight="SemiBold" Text="{Binding DuplicateTitle}" TextWrapping="Wrap" />
-                        <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateDetail}" TextWrapping="Wrap" />
+                        <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DuplicateDetail}" TextWrapping="Wrap" />
                         <!-- 探すフォルダー（2026-11-10 ユーザー希望「任意のフォルダだけを選んで探す」） -->
                         <WrapPanel x:Name="DuplicateFolderList" Margin="0,10,0,0" Orientation="Horizontal" IsEnabled="{Binding CanChangeDuplicateFolders}">
                             <ItemsControl ItemsSource="{Binding DuplicateFolders}" Focusable="False">
@@ -80,7 +80,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:DuplicateFolderChip}">
-                                        <Border x:Name="Chip" Margin="0,0,6,6" Padding="4,3,4,3" CornerRadius="10" Background="{StaticResource Surface2Brush}" ToolTip="{Binding ToolTip}">
+                                        <Border x:Name="Chip" Margin="0,0,6,6" Padding="4,3,4,3" CornerRadius="10" Background="{DynamicResource Surface2Brush}" ToolTip="{Binding ToolTip}">
                                             <StackPanel Orientation="Horizontal">
                                                 <!-- 2026-11-20 重複画面の段階③: 左の切り替え「残す側」（この中のファイルは自動では選ばない。保管の鍵とは別の印のピン） -->
                                                 <Button x:Name="KeepSideToggle" Margin="0,0,6,0" Padding="6,2" Style="{StaticResource FilterButton}" Tag="{Binding IsKeepSide}"
@@ -93,14 +93,14 @@
                                                           CommandParameter="{Binding Path}" Command="{Binding Data.ToggleDuplicateFolderCommand, Source={StaticResource Shell}}">
                                                     <TextBlock MaxWidth="420" FontSize="13" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
                                                 </CheckBox>
-                                                <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{StaticResource BgBrush}"
+                                                <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{DynamicResource BgBrush}"
                                                         Visibility="{Binding IsKeepSide, Converter={StaticResource BoolToVisibility}}">
-                                                    <TextBlock FontSize="13" Foreground="{StaticResource Accent2Brush}" Text="残す側" />
+                                                    <TextBlock FontSize="13" Foreground="{DynamicResource Accent2Brush}" Text="残す側" />
                                                 </Border>
                                                 <!-- 2026-11-20 重複画面の段階①: 完全バックアップの先（かその中）は探さない。チップは消さず、× で外してもらう -->
-                                                <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{StaticResource BgBrush}"
+                                                <Border Margin="6,0,0,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{DynamicResource BgBrush}"
                                                         Visibility="{Binding IsBackupTarget, Converter={StaticResource BoolToVisibility}}">
-                                                    <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Text="バックアップの先・探さない" />
+                                                    <TextBlock FontSize="13" Foreground="{DynamicResource WarningBrush}" Text="バックアップの先・探さない" />
                                                 </Border>
                                                 <Button Margin="6,0,0,0" Padding="6,1" Style="{StaticResource FilterButton}" Content="×" ToolTip="このフォルダーを外す（ファイルは変えない）"
                                                         CommandParameter="{Binding Path}" Command="{Binding Data.RemoveDuplicateFolderCommand, Source={StaticResource Shell}}" />
@@ -108,7 +108,7 @@
                                         </Border>
                                         <DataTemplate.Triggers>
                                             <DataTrigger Binding="{Binding IsKeepSide}" Value="True">
-                                                <Setter TargetName="Chip" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
                                             </DataTrigger>
                                         </DataTemplate.Triggers>
                                     </DataTemplate>
@@ -135,10 +135,10 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:DuplicateExcludedChip}">
-                                    <Border Margin="0,0,6,6" Padding="8,3,4,3" CornerRadius="10" Background="{StaticResource Surface2Brush}" ToolTip="{Binding ToolTip}">
+                                    <Border Margin="0,0,6,6" Padding="8,3,4,3" CornerRadius="10" Background="{DynamicResource Surface2Brush}" ToolTip="{Binding ToolTip}">
                                         <StackPanel Orientation="Horizontal">
-                                            <Border Margin="0,0,6,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{StaticResource BgBrush}">
-                                                <TextBlock FontSize="13" Foreground="{StaticResource WarningBrush}" Text="除外" />
+                                            <Border Margin="0,0,6,0" Padding="6,0" CornerRadius="6" VerticalAlignment="Center" Background="{DynamicResource BgBrush}">
+                                                <TextBlock FontSize="13" Foreground="{DynamicResource WarningBrush}" Text="除外" />
                                             </Border>
                                             <TextBlock MaxWidth="420" FontSize="13" VerticalAlignment="Center" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
                                             <Button Margin="6,0,0,0" Padding="6,1" Style="{StaticResource FilterButton}" Content="×" ToolTip="除外をやめる（次に探すときは、この中も探す）"
@@ -153,14 +153,14 @@
             </Border>
 
             <!-- 探している間の進み具合 -->
-            <Border x:Name="DuplicateProgressPanel" views:PageColumns.Column="-1" CornerRadius="16" Padding="16,12" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+            <Border x:Name="DuplicateProgressPanel" views:PageColumns.Column="-1" CornerRadius="16" Padding="16,12" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1"
                     Visibility="{Binding IsFindingDuplicates, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <TextBlock x:Name="DuplicateProgressHeading" FontSize="15" FontWeight="SemiBold" Text="{Binding DuplicateProgressText}" />
-                    <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateProgressDetail}" />
+                    <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DuplicateProgressDetail}" />
                     <ProgressBar Margin="0,10,0,8" Style="{StaticResource ThinProgressBar}" Value="{Binding DuplicateProgressPercent, Mode=OneWay}"
                                  IsIndeterminate="{Binding IsDuplicateProgressIndeterminate, Mode=OneWay}" />
-                    <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateProgressCurrent}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DuplicateProgressCurrent}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Border>
 
@@ -172,7 +172,7 @@
                     <Style TargetType="Border">
                         <Style.Triggers>
                             <Trigger Property="views:PageColumns.IsWide" Value="True">
-                                <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
                                 <Setter Property="Padding" Value="18,16" />
                             </Trigger>
                         </Style.Triggers>
@@ -204,7 +204,7 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock Margin="4,0,12,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicateSelectionText}" />
+                    <TextBlock Margin="4,0,12,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DuplicateSelectionText}" />
                 </WrapPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
                     <StackPanel.Style>
@@ -265,7 +265,7 @@
 
             <!-- 2026-11-20 重複画面の段階③: 左のツリーでフォルダーの組を選んでいる間だけ、どの側を残すかのボタン（絞った組の全部のページに効く）。
                  2026-11-21: 組み合わせの側の数だけ「『A』を残す」、フォルダーを選んでいる間は「『A』を残す」「『A』の重複を選ぶ」 -->
-            <Border x:Name="DuplicatePairBar" views:PageColumns.Column="-1" Padding="12,8" CornerRadius="12" Background="{StaticResource AccentSoftBrush}"
+            <Border x:Name="DuplicatePairBar" views:PageColumns.Column="-1" Padding="12,8" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}"
                     Visibility="{Binding HasDuplicatePairSides, Converter={StaticResource BoolToVisibility}}">
                 <DockPanel VerticalAlignment="Center">
                     <ItemsControl VerticalAlignment="Center" Focusable="False" IsEnabled="{Binding CanSelectDuplicates}"
@@ -309,14 +309,14 @@
         <DockPanel DockPanel.Dock="Bottom" Margin="16,6,16,10" Visibility="{Binding HasDuplicatePages, Converter={StaticResource BoolToVisibility}}">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                 <Button Style="{StaticResource FilterButton}" Content="‹ 前へ" Command="{Binding PrevDuplicatePageCommand}" IsEnabled="{Binding CanPrevDuplicatePage}" />
-                <TextBlock Margin="14,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DuplicatePageText}" />
+                <TextBlock Margin="14,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DuplicatePageText}" />
                 <Button Style="{StaticResource FilterButton}" Content="次へ ›" Command="{Binding NextDuplicatePageCommand}" IsEnabled="{Binding CanNextDuplicatePage}" />
             </StackPanel>
         </DockPanel>
 
         <ScrollViewer x:Name="DuplicateScroll" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="16,0,16,16">
-                <TextBlock Margin="4,12" Foreground="{StaticResource SubtleTextBrush}" Text="この種類の重複はありません。" TextWrapping="Wrap"
+                <TextBlock Margin="4,12" Foreground="{DynamicResource SubtleTextBrush}" Text="この種類の重複はありません。" TextWrapping="Wrap"
                            Visibility="{Binding IsDuplicateEmpty, Converter={StaticResource BoolToVisibility}}" />
                 <ItemsControl x:Name="DuplicateGroupList" ItemsSource="{Binding DuplicateGroups}" Focusable="False">
                     <ItemsControl.ItemsPanel>
@@ -328,25 +328,25 @@
                         <DataTemplate DataType="{x:Type vm:DuplicateGroupRow}">
                             <!-- 2026-11-10 ユーザー指摘「重複ファイルは一つの要素で幅を取りすぎ」: ファイルごとのカード（幅 208・高さ 140 の絵）をやめ、
                                  組の左に見本の絵を 1 つ（中身が同じなので）、右にファイルを 1 行ずつ並べる -->
-                            <Border x:Name="GroupCard" CornerRadius="12" Padding="10" Background="{StaticResource SurfaceBrush}">
+                            <Border x:Name="GroupCard" CornerRadius="12" Padding="10" Background="{DynamicResource SurfaceBrush}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
-                                    <Border x:Name="CoverBox" Width="96" Height="72" VerticalAlignment="Top" CornerRadius="8" Background="{StaticResource Surface2Brush}" ClipToBounds="True"
+                                    <Border x:Name="CoverBox" Width="96" Height="72" VerticalAlignment="Top" CornerRadius="8" Background="{DynamicResource Surface2Brush}" ClipToBounds="True"
                                             ToolTip="クリックで開く" Cursor="Hand"><!-- 2026-11-10 ユーザー希望「サムネクリックで開いて」: 1 回押すと開く（行のダブルクリックで開くのはやめた） -->
                                         <Border.InputBindings>
                                             <MouseBinding MouseAction="LeftClick" CommandParameter="{Binding Cover}" Command="{Binding Data.OpenDuplicateFileCommand, Source={StaticResource Shell}}" />
                                         </Border.InputBindings>
                                         <Grid>
-                                            <TextBlock x:Name="KindFallback" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding Cover.KindText}" />
+                                            <TextBlock x:Name="KindFallback" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource MutedBrush}" Text="{Binding Cover.KindText}" />
                                             <!-- R18 のぼかしはしない（2026-11-10 ユーザー「R18は関係ないです」） -->
                                             <Image Source="{Binding Cover.Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
                                         </Grid>
                                     </Border>
                                     <StackPanel x:Name="GroupFiles" Grid.Column="1" Margin="12,0,0,0">
-                                        <TextBlock Margin="8,0,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding HeaderText}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Margin="8,0,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding HeaderText}" TextTrimming="CharacterEllipsis" />
                                         <ItemsControl x:Name="ExactFileList" ItemsSource="{Binding Files}" Focusable="False">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type vm:DuplicateFileRow}">
@@ -392,29 +392,29 @@
                                                             <CheckBox x:Name="Pick" VerticalAlignment="Center" IsChecked="{Binding IsChecked, Mode=TwoWay}" ToolTip="ごみ箱へ移すものに選ぶ" />
                                                             <!-- 2026-11-14: 保管のファイルは選べないので、チェックの代わりに鍵を出す -->
                                                             <TextBlock x:Name="KeptLock" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}"
-                                                                       FontSize="14" Foreground="{StaticResource WarningBrush}" Text="&#xE72E;" ToolTip="保管フォルダーのファイルはごみ箱へ移しません" />
+                                                                       FontSize="14" Foreground="{DynamicResource WarningBrush}" Text="&#xE72E;" ToolTip="保管フォルダーのファイルはごみ箱へ移しません" />
                                                             <TextBlock x:Name="NameText" Grid.Column="1" Margin="6,0,0,0" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
                                                             <!-- 入りきらないときは頭を切る（末尾のフォルダー名を残す）。2026-11-21: ドライブからのフルパスにし、指を乗せると全部を出す -->
-                                                            <views:HeadTrimmedText x:Name="PlaceText" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding FolderText}"
+                                                            <views:HeadTrimmedText x:Name="PlaceText" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding FolderText}"
                                                                                    ToolTip="{Binding FolderText}" />
                                                             <TextBlock Grid.Column="3" Margin="8,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="13"
-                                                                       Foreground="{StaticResource SubtleTextBrush}" Text="{Binding FileSizeText}" />
-                                                            <TextBlock Grid.Column="4" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding DateText}" />
+                                                                       Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding FileSizeText}" />
+                                                            <TextBlock Grid.Column="4" Margin="12,0,0,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DateText}" />
                                                             <Grid Grid.Column="5" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Right">
-                                                                <Border x:Name="KeptBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource WarningFillBrush}" Visibility="Collapsed"
+                                                                <Border x:Name="KeptBadge" Padding="8,1" CornerRadius="8" Background="{DynamicResource WarningFillBrush}" Visibility="Collapsed"
                                                                         ToolTip="保管フォルダーのファイルはごみ箱へ移しません">
                                                                     <TextBlock FontSize="12" Foreground="Black" Text="保管" />
                                                                 </Border>
-                                                                <Border x:Name="RecycleBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource DangerBrush}" Visibility="Collapsed">
+                                                                <Border x:Name="RecycleBadge" Padding="8,1" CornerRadius="8" Background="{DynamicResource DangerBrush}" Visibility="Collapsed">
                                                                     <TextBlock FontSize="12" Foreground="White" Text="ごみ箱へ" />
                                                                 </Border>
                                                                 <!-- 2026-11-20 重複画面の段階③: 残す側のフォルダーの中（まとめては選ばない）。ごみ箱へ・保管の札とは重ならず、「残す」より先に出す -->
-                                                                <Border x:Name="KeepSideBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource Accent2FillBrush}"
+                                                                <Border x:Name="KeepSideBadge" Padding="8,1" CornerRadius="8" Background="{DynamicResource Accent2FillBrush}"
                                                                         Visibility="{Binding ShowKeepSideBadge, Converter={StaticResource BoolToVisibility}}" ToolTip="残す側のフォルダーのファイル（自動・まとめては選びません）">
                                                                     <TextBlock FontSize="12" Foreground="Black" Text="残す側" />
                                                                 </Border>
                                                                 <!-- 2026-11-20 重複画面の段階②: 組のほかのファイルを選んでいて、自分は選んでいない（残る）。ごみ箱へ・保管の札とは重ならない -->
-                                                                <Border x:Name="KeepBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource SuccessFillBrush}"
+                                                                <Border x:Name="KeepBadge" Padding="8,1" CornerRadius="8" Background="{DynamicResource SuccessFillBrush}"
                                                                         Visibility="{Binding ShowKeepBadge, Converter={StaticResource BoolToVisibility}}" ToolTip="組のほかのファイルをごみ箱へ移し、これを残します">
                                                                     <TextBlock FontSize="12" Foreground="Black" Text="残す" />
                                                                 </Border>
@@ -423,7 +423,7 @@
                                                     </Border>
                                                     <DataTemplate.Triggers>
                                                         <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                                            <Setter TargetName="Card" Property="Background" Value="{DynamicResource Surface2Brush}" />
                                                         </Trigger>
                                                         <Trigger SourceName="Card" Property="views:PageColumns.IsNarrow" Value="True">
                                                             <Setter TargetName="NameText" Property="Grid.ColumnSpan" Value="2" />
@@ -433,7 +433,7 @@
                                                             <Setter TargetName="PlaceText" Property="Margin" Value="6,1,0,0" />
                                                         </Trigger>
                                                         <DataTrigger Binding="{Binding IsChecked}" Value="True">
-                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
                                                             <Setter TargetName="NameText" Property="Opacity" Value="0.6" />
                                                             <Setter TargetName="RecycleBadge" Property="Visibility" Value="Visible" />
                                                         </DataTrigger>
@@ -459,7 +459,7 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type vm:DuplicateFileRow}">
                                                     <Border x:Name="SimilarCard" Padding="8" CornerRadius="10" BorderThickness="1"
-                                                            Background="{StaticResource Surface2Brush}" BorderBrush="Transparent" ToolTip="{Binding ToolTipText}" Cursor="Hand"
+                                                            Background="{DynamicResource Surface2Brush}" BorderBrush="Transparent" ToolTip="{Binding ToolTipText}" Cursor="Hand"
                                                             MouseLeftButtonDown="OnDuplicateRowMouseDown">
                                                         <Border.ContextMenu>
                                                             <ContextMenu Style="{StaticResource DarkContextMenu}">
@@ -485,11 +485,11 @@
                                                         </Border.ContextMenu>
                                                         <StackPanel>
                                                             <!-- 絵（押すと開く。OnDuplicateRowMouseDown が名前 SimilarThumb で見分ける） -->
-                                                            <Border x:Name="SimilarThumb" Height="180" CornerRadius="8" Background="{StaticResource SurfaceBrush}" ClipToBounds="True"
+                                                            <Border x:Name="SimilarThumb" Height="180" CornerRadius="8" Background="{DynamicResource SurfaceBrush}" ClipToBounds="True"
                                                                     ToolTip="クリックで開いて確かめる">
                                                                 <Grid>
                                                                     <TextBlock x:Name="SimilarKindFallback" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="13"
-                                                                               Foreground="{StaticResource MutedBrush}" Text="{Binding KindText}" />
+                                                                               Foreground="{DynamicResource MutedBrush}" Text="{Binding KindText}" />
                                                                     <Image Source="{Binding Thumbnail}" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality" />
                                                                     <Border Margin="6" Padding="8,2" HorizontalAlignment="Left" VerticalAlignment="Top" CornerRadius="8" Background="#CC000000"
                                                                             Visibility="{Binding Group.IsSimilar, Converter={StaticResource BoolToVisibility}}">
@@ -500,19 +500,19 @@
                                                             <DockPanel Margin="0,8,0,0">
                                                                 <CheckBox x:Name="SimilarPick" DockPanel.Dock="Left" VerticalAlignment="Center" IsChecked="{Binding IsChecked, Mode=TwoWay}" ToolTip="ごみ箱へ移すものに選ぶ" />
                                                                 <TextBlock x:Name="SimilarKeptLock" DockPanel.Dock="Left" Visibility="Collapsed" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}"
-                                                                           FontSize="14" Foreground="{StaticResource WarningBrush}" Text="&#xE72E;" ToolTip="保管フォルダーのファイルはごみ箱へ移しません" />
+                                                                           FontSize="14" Foreground="{DynamicResource WarningBrush}" Text="&#xE72E;" ToolTip="保管フォルダーのファイルはごみ箱へ移しません" />
                                                                 <Grid DockPanel.Dock="Right" Margin="6,0,0,0" VerticalAlignment="Center">
-                                                                    <Border x:Name="SimilarKeptBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource WarningFillBrush}" Visibility="Collapsed">
+                                                                    <Border x:Name="SimilarKeptBadge" Padding="8,1" CornerRadius="8" Background="{DynamicResource WarningFillBrush}" Visibility="Collapsed">
                                                                         <TextBlock FontSize="12" Foreground="Black" Text="保管" />
                                                                     </Border>
-                                                                    <Border x:Name="SimilarRecycleBadge" Padding="8,1" CornerRadius="8" Background="{StaticResource DangerBrush}" Visibility="Collapsed">
+                                                                    <Border x:Name="SimilarRecycleBadge" Padding="8,1" CornerRadius="8" Background="{DynamicResource DangerBrush}" Visibility="Collapsed">
                                                                         <TextBlock FontSize="12" Foreground="White" Text="ごみ箱へ" />
                                                                     </Border>
-                                                                    <Border Padding="8,1" CornerRadius="8" Background="{StaticResource Accent2FillBrush}"
+                                                                    <Border Padding="8,1" CornerRadius="8" Background="{DynamicResource Accent2FillBrush}"
                                                                             Visibility="{Binding ShowKeepSideBadge, Converter={StaticResource BoolToVisibility}}">
                                                                         <TextBlock FontSize="12" Foreground="Black" Text="残す側" />
                                                                     </Border>
-                                                                    <Border Padding="8,1" CornerRadius="8" Background="{StaticResource SuccessFillBrush}"
+                                                                    <Border Padding="8,1" CornerRadius="8" Background="{DynamicResource SuccessFillBrush}"
                                                                             Visibility="{Binding ShowKeepBadge, Converter={StaticResource BoolToVisibility}}">
                                                                         <TextBlock FontSize="12" Foreground="Black" Text="残す" />
                                                                     </Border>
@@ -521,23 +521,23 @@
                                                                            TextTrimming="CharacterEllipsis" />
                                                             </DockPanel>
                                                             <!-- 入りきらないときは頭を切る（末尾のフォルダー名を残す）。指を乗せると全部を出す -->
-                                                            <views:HeadTrimmedText Margin="0,4,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding FolderText}"
+                                                            <views:HeadTrimmedText Margin="0,4,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding FolderText}"
                                                                                    ToolTip="{Binding FolderText}" />
-                                                            <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding SimilarSizeText}"
+                                                            <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding SimilarSizeText}"
                                                                        TextTrimming="CharacterEllipsis" />
-                                                            <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding SimilarDateText}"
+                                                            <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding SimilarDateText}"
                                                                        TextTrimming="CharacterEllipsis" />
                                                         </StackPanel>
                                                     </Border>
                                                     <DataTemplate.Triggers>
                                                         <Trigger SourceName="SimilarCard" Property="IsMouseOver" Value="True">
-                                                            <Setter TargetName="SimilarCard" Property="BorderBrush" Value="{StaticResource SubtleTextBrush}" />
+                                                            <Setter TargetName="SimilarCard" Property="BorderBrush" Value="{DynamicResource SubtleTextBrush}" />
                                                         </Trigger>
                                                         <DataTrigger Binding="{Binding HasThumbnail}" Value="True">
                                                             <Setter TargetName="SimilarKindFallback" Property="Visibility" Value="Collapsed" />
                                                         </DataTrigger>
                                                         <DataTrigger Binding="{Binding IsChecked}" Value="True">
-                                                            <Setter TargetName="SimilarCard" Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+                                                            <Setter TargetName="SimilarCard" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
                                                             <Setter TargetName="SimilarName" Property="Opacity" Value="0.6" />
                                                             <Setter TargetName="SimilarRecycleBadge" Property="Visibility" Value="Visible" />
                                                         </DataTrigger>

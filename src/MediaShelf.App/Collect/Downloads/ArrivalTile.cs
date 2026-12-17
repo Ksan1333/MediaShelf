@@ -15,7 +15,7 @@ namespace MediaShelf.App.Collect.Downloads;
 /// 届いた絵 1 枚（2026-12-16 ユーザー承認の絵）。待っている間は色のない暗い絵に時計、保存している間は下から色がつき、届いたら絵のまま。
 /// 左上にサイトの印、右下に動画の長さ・ページ数、下に題名。たくさん並ぶので、部品を組まずに自分で描く。
 /// </summary>
-internal sealed class ArrivalTile : FrameworkElement
+internal sealed class ArrivalTile : FrameworkElement, Themes.IRepaint
 {
     /// <summary>絵の下の題名の高さ（絵との間を含む）。</summary>
     public const double CaptionHeight = 24;
@@ -25,15 +25,15 @@ internal sealed class ArrivalTile : FrameworkElement
     /// <summary>待っている・保存している間の、色のない絵の明るさ。</summary>
     private const double WaitingLight = 0.42, WorkingLight = 0.5;
 
-    private static readonly Brush Ground = Themes.Palette.Brush("Surface");
+    private static Brush Ground => Themes.Palette.Brush("Surface");
     private static readonly Brush Pill = SiteMark.Frozen(new SolidColorBrush(Color.FromArgb(0xB8, 0, 0, 0)));
     private static readonly Brush ButtonGround = SiteMark.Frozen(new SolidColorBrush(Color.FromArgb(0xD8, 0x1C, 0x1C, 0x1E)));
     private static readonly Brush ButtonHover = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x5C)));
-    private static readonly Brush Text = Themes.Palette.Brush("SoftText");
-    private static readonly Brush Muted = Themes.Palette.Brush("SubtleText");
-    private static readonly Brush Warning = Themes.Palette.Brush("Warning");
-    private static readonly Pen HoverEdge = SiteMark.FrozenPen(Themes.Palette.Brush("Edge"), 1);
-    private static readonly Pen CurrentEdge = SiteMark.FrozenPen(Themes.Palette.Brush("Accent2"), 2);
+    private static Brush Text => Themes.Palette.Brush("SoftText");
+    private static Brush Muted => Themes.Palette.Brush("SubtleText");
+    private static Brush Warning => Themes.Palette.Brush("Warning");
+    private static Pen HoverEdge => Themes.Palette.Pen("Edge", 1);
+    private static Pen CurrentEdge => Themes.Palette.Pen("Accent2", 2);
     private static readonly Typeface Icons = new(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     private readonly ContainerVisual _frame = new();
@@ -165,6 +165,8 @@ internal sealed class ArrivalTile : FrameworkElement
     }
 
     private Size PictureSize => new(ActualWidth, Math.Max(0, ActualHeight - CaptionHeight));
+
+    void Themes.IRepaint.Repaint() => Redraw();
 
     private void Redraw()
     {

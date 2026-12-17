@@ -21,13 +21,23 @@ public sealed class PaletteTests
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
     }
 
+    public static TheoryData<bool, string> Looks()
+    {
+        var data = new TheoryData<bool, string>();
+        foreach (var skin in Skin.All)
+        {
+            data.Add(false, skin.Id);
+            data.Add(true, skin.Id);
+        }
+        return data;
+    }
+
     /// <summary>どちらの色でも、文字がどの面の上でも読める。ユーザーは 2 度「地と文字が近くて見にくい」と指摘している。</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Text_IsReadableOnEverySurface(bool light)
+    [MemberData(nameof(Looks))]
+    public void Text_IsReadableOnEverySurface(bool light, string skin)
     {
-        var palette = new Palette(light);
+        var palette = new Palette(light, Skin.Of(skin));
         Color Of(string name) => (Color)palette[name + "Color"];
         var bad = new List<string>();
         void Check(string text, string ground, double minimum)
@@ -47,16 +57,21 @@ public sealed class PaletteTests
             Check(text, "AccentSoft", 4.5);
         for (var i = 1; i <= 7; i++)
             Check($"Section{i}", "Panel", 4.5);
+        // 白い文字を載せるボタンと、選んでいるボタン
+        foreach (var (ground, minimum) in new[] { ("AccentButton", 4.5), ("AccentDeep", 4.5), ("Accent", 3.4) })
+        {
+            if (Contrast(Colors.White, Of(ground)) is var ratio && ratio < minimum)
+                bad.Add($"白 / {ground}: {ratio:F2}");
+        }
         Assert.True(bad.Count == 0, string.Join("\n", bad));
     }
 
     /// <summary>選んだもの・乗せたものの地が、まわりの地と見分けられる。</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ChosenRows_StandOutFromTheGround(bool light)
+    [MemberData(nameof(Looks))]
+    public void ChosenRows_StandOutFromTheGround(bool light, string skin)
     {
-        var palette = new Palette(light);
+        var palette = new Palette(light, Skin.Of(skin));
         foreach (var (chosen, ground) in new[] { ("Surface2", "Chrome"), ("Surface2", "Panel"), ("Surface3", "Surface2"), ("Surface3", "Popup"), ("AccentSoft", "Panel") })
         {
             var ratio = Contrast((Color)palette[chosen + "Color"], (Color)palette[ground + "Color"]);
@@ -75,5 +90,80 @@ public sealed class PaletteTests
         Assert.Equal(AppTheme.Dark, store.Load().Theme);
         store.Save(store.Load() with { Theme = AppTheme.System });
         Assert.Equal(AppTheme.System, store.Load().Theme);
+    }
+
+    /// <summary>背景の画像を敷いたときに透けるのは窓の地だけ。カード・メニューなどの面は透けない。</summary>
+    [Fact]
+    public void OnlyTheWindowGround_LetsThePictureThrough()
+    {
+        var picture = new DrawingImage();
+        picture.Freeze();
+        var plain = new Palette(false);
+        var with = new Palette(false, Skin.Standard, picture, PictureStrength.Clear);
+        foreach (var name in new[] { "ShellChrome", "ShellPanel" })
+        {
+            Assert.Equal(255, ((Color)plain[name + "Color"]).A);
+            Assert.InRange(((Color)with[name + "Color"]).A, 60, 220);
+        }
+        foreach (var name in new[] { "Chrome", "Panel", "Surface", "Surface2", "Popup" })
+            Assert.Equal((Color)plain[name + "Color"], (Color)with[name + "Color"]);
+        Assert.IsType<ImageBrush>(with["ShellPictureBrush"]);
+        Assert.IsType<SolidColorBrush>(plain["ShellPictureBrush"]);
+    }
+
+    /// <summary>画面の色は、開いたまま替わる。XAML は DynamicResource で引き、コードは描くたびに引く（static readonly に覚えると、替えても古い色のまま残る）。</summary>
+    [Fact]
+    public void Colors_AreNeverKeptByTheScreens()
+    {
+        var names = new Palette(false).MergedDictionaries[0].Keys.Cast<string>().ToHashSet();
+        var bad = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App"), "*.*", SearchOption.AllDirectories))
+        {
+            if (path.Contains(@"\obj\", StringComparison.Ordinal) || path.Contains(@"\bin\", StringComparison.Ordinal))
+                continue;
+            if (path.EndsWith(".xaml", StringComparison.Ordinal))
+                bad.AddRange(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(path), @"\{StaticResource (\w+)\}").Where(m => names.Contains(m.Groups[1].Value)).Select(m => $"{Path.GetFileName(path)}: {m.Value}"));
+            else if (path.EndsWith(".cs", StringComparison.Ordinal))
+                bad.AddRange(System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(path), @"static readonly [^;\n]*Palette\.(Brush|Color|Pick|Pen)\(").Select(m => $"{Path.GetFileName(path)}: {m.Value}"));
+        }
+        Assert.True(bad.Count == 0, string.Join("\n", bad));
+    }
+
+    /// <summary>背景の画像は、大きければ縮めてデータのフォルダーに写す。ほかの名前のファイルには触らない。</summary>
+    [Fact]
+    public void BackgroundPicture_IsCopiedSmall_AndOnlyOursAreRemoved()
+    {
+        using var temp = new TempDirectory();
+        var source = temp.Combine("架空の壁紙.png");
+        var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(
+            System.Windows.Media.Imaging.BitmapSource.Create(3000, 1500, 96, 96, PixelFormats.Gray8, null, new byte[3000 * 1500], 3000)));
+        using (var stream = File.Create(source))
+            encoder.Save(stream);
+        var folder = temp.Combine("data");
+
+        var name = BackgroundPicture.Import(source, folder);
+        var read = Assert.IsAssignableFrom<System.Windows.Media.Imaging.BitmapSource>(BackgroundPicture.Load(folder, name));
+        Assert.Equal((2560, 1280), (read.PixelWidth, read.PixelHeight));
+
+        File.WriteAllText(Path.Combine(folder, "settings.json"), "{}");
+        BackgroundPicture.Remove(folder, "settings.json");
+        BackgroundPicture.Remove(folder, @"..\架空の壁紙.png");
+        Assert.True(File.Exists(Path.Combine(folder, "settings.json")));
+        Assert.True(File.Exists(source));
+        BackgroundPicture.Remove(folder, name);
+        Assert.Null(BackgroundPicture.Load(folder, name));
+    }
+
+    /// <summary>色の組と背景の画像も設定に残る。なくなった名前の組は標準になる。</summary>
+    [Fact]
+    public void Look_IsRemembered()
+    {
+        using var temp = new TempDirectory();
+        var store = new ViewSettingsStore(temp.Combine("settings.json"));
+        Assert.Equal(new Look(), store.Load().Look);
+        store.Save(store.Load() with { Skin = "sakura", BackgroundPicture = "background-1.jpg", BackgroundStrength = PictureStrength.Clear });
+        Assert.Equal(new Look(AppTheme.Dark, "sakura", "background-1.jpg", PictureStrength.Clear), store.Load().Look);
+        Assert.Same(Skin.Standard, Skin.Of("架空の組"));
     }
 }

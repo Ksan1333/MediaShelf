@@ -2,7 +2,8 @@
                  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
-                 xmlns:views="clr-namespace:MediaShelf.App.Views" FontSize="14">
+                 xmlns:themes="clr-namespace:MediaShelf.App.Themes"
+             xmlns:views="clr-namespace:MediaShelf.App.Views" FontSize="14">
     <!-- 窓のいちばん上の帯。アイコン・戻る・進む・更新・画面のタブ・検索・窓のボタン -->
     <views:ShellPage.Resources>
         <ResourceDictionary>
@@ -29,7 +30,7 @@
             </Style>
         </ResourceDictionary>
     </views:ShellPage.Resources>
-    <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" Background="{StaticResource ChromeBrush}" Height="42">
+    <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" Background="Transparent" Height="42">
         <!-- 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり、サイドバーの雰囲気もこんな感じにしてみてほしい。だいぶすっきりすると思う」:
              アプリのアイコン・戻る・進む・更新・サイドバーの開閉 → 画面のタブ → 検索 → 窓のボタンを、最上段の 1 行に並べる -->
         <DockPanel>
@@ -125,21 +126,22 @@
                 <!-- タグの候補。押すと「含む」、右の「除く」で「除く」の札にする -->
                 <Popup x:Name="TagSuggestPopup" PlacementTarget="{Binding ElementName=GallerySearchBox}" Placement="Bottom" VerticalOffset="4"
                        StaysOpen="True" AllowsTransparency="True" Focusable="False" IsOpen="{Binding HasTagSuggestions, Mode=OneWay}">
-                    <Border Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4" MinWidth="280" MaxWidth="420">
+                    <Border Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4" MinWidth="280" MaxWidth="420">
                         <StackPanel>
-                            <TextBlock Margin="8,4,8,6" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="タグで絞り込む" />
+                            <TextBlock Margin="8,4,8,6" FontSize="13" Foreground="{DynamicResource MutedBrush}" Text="タグで絞り込む" />
                             <ListBox x:Name="TagSuggestList" ItemsSource="{Binding TagSuggestions}" Focusable="False" Background="Transparent" BorderThickness="0"
-                                     Foreground="{StaticResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                     Foreground="{DynamicResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                                 <ListBox.Resources>
-                                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
-                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
-                                    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{StaticResource TextColor}" />
-                                    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+                                    <ResourceDictionary>
+                                        <ResourceDictionary.MergedDictionaries>
+                                            <themes:RowColors />
+                                        </ResourceDictionary.MergedDictionaries>
+                                    </ResourceDictionary>
                                 </ListBox.Resources>
                                 <ListBox.ItemContainerStyle>
                                     <Style TargetType="ListBoxItem">
                                         <Setter Property="Focusable" Value="False" />
-                                        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                                         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                         <Setter Property="Padding" Value="0" />
                                     </Style>
@@ -150,8 +152,8 @@
                                             <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Focusable="False" Margin="8,2,4,2" Padding="8,2" FontSize="13"
                                                     Content="除く" ToolTip="このタグの作品を除く" CommandParameter="{Binding}"
                                                     Command="{Binding DataContext.ExcludeTagSuggestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat=N0}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
-                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" Margin="8,0,8,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat=N0}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" Margin="8,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                                             <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,6" />
                                         </DockPanel>
                                     </DataTemplate>

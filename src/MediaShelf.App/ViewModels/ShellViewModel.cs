@@ -334,7 +334,7 @@ public sealed partial class ShellViewModel : ObservableObject
             TabsInSidebar: TabsInSidebar,
             DateRail: DateRail,
             LibraryHome: _libraryHome.Path,
-            Theme: Themes.Palette.Chosen,
+            Theme: Look.Theme, Skin: Look.Skin, BackgroundPicture: Look.Picture, BackgroundStrength: Look.Strength,
             Keys: KeyMap.Save(),
             LastDuplicates: _lastDuplicates,
             DuplicateOffFolders: _duplicateOffFolders.Count > 0 ? [.. _duplicateOffFolders] : null,

@@ -86,7 +86,7 @@
                             </Grid>
                         </ScrollViewer>
                         <StackPanel x:Name="StageEmpty" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="360" IsHitTestVisible="False" Visibility="Collapsed">
-                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE91B;" FontSize="40" HorizontalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Style="{StaticResource Glyph}" Text="&#xE91B;" FontSize="40" HorizontalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                             <TextBlock Margin="0,14,0,6" FontSize="16" FontWeight="SemiBold" TextAlignment="Center" Text="できたものがここに並びます" />
                             <TextBlock x:Name="StageHint" Style="{StaticResource Sub}" TextAlignment="Center" />
                         </StackPanel>

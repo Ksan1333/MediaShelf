@@ -23,23 +23,23 @@
                 </StackPanel>
             </Button>
             <!-- 2026-12-15: 件数は左下に出す（前は題名の横） -->
-            <TextBlock Text="{Binding CountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+            <TextBlock Text="{Binding CountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}" />
-            <TextBlock Text="{Binding TagCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+            <TextBlock Text="{Binding TagCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" />
-            <TextBlock Text="{Binding AuthorCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+            <TextBlock Text="{Binding AuthorCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" />
-            <TextBlock Text="{Binding ArtistsCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+            <TextBlock Text="{Binding ArtistsCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
-            <TextBlock Text="{Binding ComikeCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+            <TextBlock Text="{Binding ComikeCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
-            <TextBlock Text="{Binding CreateCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}"
+            <TextBlock Text="{Binding CreateCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        Visibility="{Binding IsCreatePage, Converter={StaticResource BoolToVisibility}}" />
             <!-- v1.12.0: 進んでいる作業と「中止」は右下のパネル（ActivityPanel）に移した。ここは知らせだけ -->
             <!-- 2026-11-23: 長い結果は要点だけを出し、「くわしく」で全部を見る。切れた文はマウスを乗せると全部出る -->
             <Button DockPanel.Dock="Right" Margin="12,0,0,0" Padding="12,3" Style="{StaticResource FilterButton}" Content="くわしく"
                     Command="{Binding ShowStatusDetailsCommand}" Visibility="{Binding HasStatusDetails, Converter={StaticResource BoolToVisibility}}" />
-            <TextBlock FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+            <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}" Text="{Binding StatusText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
                        ToolTip="{Binding StatusText}" />
         </DockPanel>
     </Border>

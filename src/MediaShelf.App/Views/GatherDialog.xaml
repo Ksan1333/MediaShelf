@@ -16,7 +16,7 @@
             <ItemsControl x:Name="RowList">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border CornerRadius="8" Background="{StaticResource BgBrush}" Padding="14,10" Margin="0,0,0,8">
+                        <Border CornerRadius="8" Background="{DynamicResource BgBrush}" Padding="14,10" Margin="0,0,0,8">
                             <DockPanel>
                                 <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked}" IsEnabled="{Binding CanCheck}" VerticalAlignment="Center" Margin="0,0,12,0"
                                           AutomationProperties.Name="{Binding Title}" Click="OnChecked" />
@@ -24,9 +24,9 @@
                                         Visibility="{Binding PickVisibility}" Click="OnPick" />
                                 <StackPanel>
                                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{Binding From}" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" />
+                                    <TextBlock Text="{Binding From}" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" />
                                     <TextBlock Text="{Binding ToText}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="{Binding ToVisibility}" />
-                                    <TextBlock Text="{Binding Note}" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Visibility="{Binding NoteVisibility}" />
+                                    <TextBlock Text="{Binding Note}" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Visibility="{Binding NoteVisibility}" />
                                 </StackPanel>
                             </DockPanel>
                         </Border>

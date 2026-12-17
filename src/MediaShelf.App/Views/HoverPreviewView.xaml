@@ -33,8 +33,8 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Border x:Name="Frame" Width="400" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1" Padding="8"
-            TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}">
+    <Border x:Name="Frame" Width="400" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Padding="8"
+            TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{DynamicResource TextBrush}">
         <StackPanel>
             <Grid x:Name="Media" Background="#FF000000" ClipToBounds="True" MouseWheel="OnMediaWheel">
                 <Grid.Style>
@@ -50,7 +50,7 @@
                 </Grid.Style>
                 <Image Style="{StaticResource Blurred}" Source="{Binding Thumbnail}"
                        Visibility="{Binding IsCard, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B9;" FontSize="40" Foreground="{StaticResource MutedBrush}"
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B9;" FontSize="40" Foreground="{DynamicResource MutedBrush}"
                            HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -71,7 +71,7 @@
                     <Image Style="{StaticResource Blurred}" Source="{Binding Viewer.DisplayedPages[0].Image, FallbackValue={x:Null}}"
                            Visibility="{Binding Viewer.DisplayedPages[0].StillVisibility, FallbackValue=Visible}" />
                     <Image Style="{StaticResource Blurred}" views:ImageAnimator.Animation="{Binding Viewer.DisplayedPages[0].Animation, FallbackValue={x:Null}}" />
-                    <TextBlock Margin="16" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource WarningBrush}"
+                    <TextBlock Margin="16" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}"
                                Text="{Binding Viewer.DisplayedPages[0].Error, FallbackValue={x:Null}}" />
                 </Grid>
                 <!-- 動画（mpv が描く。音は出さない） -->
@@ -82,7 +82,7 @@
             <DockPanel Margin="0,6,0,0" Visibility="{Binding CanTurnPages, Converter={StaticResource BoolToVisibility}}">
                 <Button DockPanel.Dock="Left" Style="{StaticResource IconButton}" Command="{Binding Viewer.LeftCommand}" Content="&#xE76B;" ToolTip="左のページ" />
                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Command="{Binding Viewer.RightCommand}" Content="&#xE76C;" ToolTip="右のページ" />
-                <TextBlock Text="{Binding Viewer.PageText}" FontSize="13" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding Viewer.PageText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </DockPanel>
 
             <!-- 動画: 再生 / 一時停止と小さいシークバー -->
@@ -100,21 +100,21 @@
                     </Button.Style>
                 </Button>
                 <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" Text="{Binding Player.TimeText}" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{StaticResource MutedBrush}" />
+                           Foreground="{DynamicResource MutedBrush}" />
                 <Slider Style="{StaticResource PlayerSlider}" Margin="8,0,0,0" VerticalAlignment="Center" Focusable="False" Minimum="0"
                         Maximum="{Binding Player.SeekMaximum, FallbackValue=1}" Value="{Binding Player.SeekPosition, Mode=TwoWay, FallbackValue=0}"
                         views:SliderPress.ScrubTarget="{Binding Player}" ToolTip="再生位置（音は出しません）" />
             </DockPanel>
 
             <DockPanel Margin="0,6,0,0">
-            <TextBlock x:Name="Keys" DockPanel.Dock="Right" Visibility="Collapsed" Margin="16,0,2,0" FontSize="13" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Right"
+            <TextBlock x:Name="Keys" DockPanel.Dock="Right" Visibility="Collapsed" Margin="16,0,2,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Right"
                        Text="矢印 前後の項目　　Enter 開く　　Space・Esc 閉じる" />
             <TextBlock Margin="2,0,2,0" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
             </DockPanel>
-            <TextBlock Margin="2,1,2,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis">
+            <TextBlock Margin="2,1,2,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis">
                 <Run Text="{Binding Detail, Mode=OneWay}" />
-                <Run Text="{Binding Error, Mode=OneWay}" Foreground="{StaticResource DangerTextBrush}" />
-                <Run Text="{Binding Player.Error, Mode=OneWay}" Foreground="{StaticResource DangerTextBrush}" />
+                <Run Text="{Binding Error, Mode=OneWay}" Foreground="{DynamicResource DangerTextBrush}" />
+                <Run Text="{Binding Player.Error, Mode=OneWay}" Foreground="{DynamicResource DangerTextBrush}" />
             </TextBlock>
         </StackPanel>
     </Border>

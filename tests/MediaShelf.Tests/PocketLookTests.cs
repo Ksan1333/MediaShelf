@@ -33,7 +33,8 @@ public sealed class PocketLookTests : IDisposable
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(Application).TypeHandle);
         var theme = new ResourceDictionary { Source = new Uri("pack://application:,,,/MediaShelf;component/Themes/Theme.xaml") };
         // 色は取り込んだ表（Palette）にあるので、中の辞書の名前も集める
-        return theme.Keys.OfType<string>().Concat(theme.MergedDictionaries.SelectMany(d => d.Keys.OfType<string>())).Distinct()
+        static IEnumerable<string> KeysOf(ResourceDictionary d) => d.Keys.OfType<string>().Concat(d.MergedDictionaries.SelectMany(KeysOf));
+        return KeysOf(theme).Distinct()
             .Where(k => theme[k] is SolidColorBrush)
             .ToDictionary(k => k, k => ((SolidColorBrush)theme[k]).Color);
     });

@@ -15,28 +15,28 @@
                 <Setter Property="Margin" Value="10,7" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
-                <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+                <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
             </Style>
             <Style x:Key="FieldBox" TargetType="Border">
                 <Setter Property="CornerRadius" Value="8" />
-                <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
-                <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+                <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
             </Style>
             <Style x:Key="Label" TargetType="TextBlock">
                 <Setter Property="Width" Value="96" />
                 <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
             </Style>
         </ResourceDictionary>
     </Window.Resources>
     <StackPanel Margin="24,20,24,20">
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
         <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-            <RadioButton x:Name="ReplaceMode" Content="置換" GroupName="Mode" IsChecked="True" Foreground="{StaticResource TextBrush}" Checked="OnChanged" />
-            <RadioButton x:Name="NumberMode" Content="連番" GroupName="Mode" Margin="20,0,0,0" Foreground="{StaticResource TextBrush}" Checked="OnChanged" />
+            <RadioButton x:Name="ReplaceMode" Content="置換" GroupName="Mode" IsChecked="True" Foreground="{DynamicResource TextBrush}" Checked="OnChanged" />
+            <RadioButton x:Name="NumberMode" Content="連番" GroupName="Mode" Margin="20,0,0,0" Foreground="{DynamicResource TextBrush}" Checked="OnChanged" />
         </StackPanel>
         <StackPanel x:Name="ReplacePanel" Margin="0,12,0,0">
             <DockPanel>
@@ -52,7 +52,7 @@
                 </Border>
             </DockPanel>
             <CheckBox x:Name="IgnoreCaseBox" Content="大文字と小文字を区別しない" IsChecked="True" Margin="96,8,0,0"
-                      Foreground="{StaticResource TextBrush}" Checked="OnChanged" Unchecked="OnChanged" />
+                      Foreground="{DynamicResource TextBrush}" Checked="OnChanged" Unchecked="OnChanged" />
         </StackPanel>
         <StackPanel x:Name="NumberPanel" Margin="0,12,0,0" Visibility="Collapsed">
             <DockPanel>
@@ -67,23 +67,23 @@
                     <TextBox x:Name="StartBox" Style="{StaticResource Field}" Text="1" TextChanged="OnChanged" />
                 </Border>
             </DockPanel>
-            <TextBlock Margin="96,8,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+            <TextBlock Margin="96,8,0,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
                        Text="「#」が番号になります（「###」なら 001・002…）。「#」がなければ後ろに「 (1)」を付けます。番号は一覧の並びの順です。" />
         </StackPanel>
-        <TextBlock x:Name="ErrorText" Margin="0,10,0,0" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
-        <TextBlock x:Name="PreviewLabel" Text="変更内容" Margin="0,14,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
-        <Border x:Name="PreviewPanel" CornerRadius="8" Background="{StaticResource BgBrush}" Padding="10,8" Height="220">
+        <TextBlock x:Name="ErrorText" Margin="0,10,0,0" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+        <TextBlock x:Name="PreviewLabel" Text="変更内容" Margin="0,14,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" />
+        <Border x:Name="PreviewPanel" CornerRadius="8" Background="{DynamicResource BgBrush}" Padding="10,8" Height="220">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="PreviewList">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding}" FontSize="13" Margin="0,2" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
+                            <TextBlock Text="{Binding}" FontSize="13" Margin="0,2" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
         </Border>
-        <TextBlock Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+        <TextBlock Margin="0,10,0,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
                    Text="拡張子は変えません。同じ名前のファイルがあるときは上書きせず、その作品は飛ばします。付属ファイル（字幕・JSON・表紙）も合わせて名前を変えます。" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button Style="{StaticResource GhostButton}" Content="キャンセル" IsCancel="True" MinWidth="96" />

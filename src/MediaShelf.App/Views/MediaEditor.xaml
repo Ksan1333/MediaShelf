@@ -15,50 +15,50 @@
                 <Setter Property="Margin" Value="0,14,0,4" />
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
             <Style x:Key="Hint" TargetType="TextBlock">
                 <Setter Property="Margin" Value="0,0,0,6" />
                 <Setter Property="FontSize" Value="13" />
-                <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
             <Style x:Key="Field" TargetType="TextBox">
                 <Setter Property="Margin" Value="10,6" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-                <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
-                <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+                <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
             </Style>
             <Style x:Key="FieldBox" TargetType="Border">
                 <Setter Property="CornerRadius" Value="8" />
-                <Setter Property="Background" Value="{StaticResource BgBrush}" />
-                <Setter Property="BorderBrush" Value="{StaticResource MutedBrush}" />
+                <Setter Property="Background" Value="{DynamicResource BgBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource MutedBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
             </Style>
             <Style x:Key="Check" TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
                 <Setter Property="Margin" Value="0,3,16,3" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="Background" Value="Transparent" />
             </Style>
             <Style x:Key="ChipItem" TargetType="ListBoxItem">
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ListBoxItem">
-                            <Border x:Name="Bd" Margin="0,0,6,6" Background="{StaticResource Surface3Brush}" Padding="8,5" CornerRadius="6">
+                            <Border x:Name="Bd" Margin="0,0,6,6" Background="{DynamicResource Surface3Brush}" Padding="8,5" CornerRadius="6">
                                 <ContentPresenter />
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentBrush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentBrush}" />
                                     <Setter Property="Foreground" Value="White" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
@@ -87,26 +87,26 @@
             </Style>
             <Style x:Key="Option" TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
                 <Setter Property="Margin" Value="0,4,0,4" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="VerticalContentAlignment" Value="Top" />
             </Style>
             <Style x:Key="OptionTitle" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="14" />
                 <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
             </Style>
             <Style x:Key="OptionHint" TargetType="TextBlock">
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="Margin" Value="0,2,0,0" />
-                <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
             <Style x:Key="Example" TargetType="Border">
                 <Setter Property="Margin" Value="0,8,0,4" />
                 <Setter Property="Padding" Value="12,8" />
                 <Setter Property="CornerRadius" Value="8" />
-                <Setter Property="Background" Value="{StaticResource Surface3Brush}" />
+                <Setter Property="Background" Value="{DynamicResource Surface3Brush}" />
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -140,12 +140,12 @@
                         <TextBox x:Name="EmojiBox" Style="{StaticResource Field}" Margin="6,3" FontFamily="Segoe UI Emoji" FontSize="18" TextAlignment="Center"
                                  TextChanged="OnEmojiChanged" />
                     </Border>
-                    <TextBlock Margin="10,0,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"
+                    <TextBlock Margin="10,0,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"
                                Text="Win＋. を押すか 1 文字入れます（白黒で表示）" />
                 </DockPanel>
 
                 <TextBlock Style="{StaticResource FieldLabel}" Text="開き方（ダブルクリックしたときの画面）" />
-                <TextBlock x:Name="OpenAsHint" Style="{StaticResource Hint}" Foreground="{StaticResource TextBrush}" />
+                <TextBlock x:Name="OpenAsHint" Style="{StaticResource Hint}" Foreground="{DynamicResource TextBrush}" />
                 <ListBox x:Name="OpenAsBox" Style="{StaticResource Chips}" SelectionChanged="OnOpenAsPicked" DisplayMemberPath="Label" />
             </StackPanel>
 
@@ -164,7 +164,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <TextBlock x:Name="NoFolderText" FontSize="13" Foreground="{StaticResource WarningBrush}" Text="対象フォルダーがありません（何も出ません）" Margin="0,0,0,6" />
+                <TextBlock x:Name="NoFolderText" FontSize="13" Foreground="{DynamicResource WarningBrush}" Text="対象フォルダーがありません（何も出ません）" Margin="0,0,0,6" />
                 <Button x:Name="AddFolderButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Click="OnAddFolder"
                         ToolTip="まだ登録していないフォルダーも選べます（保存すると登録して読み込みます）" />
 
@@ -192,7 +192,7 @@
                 </StackPanel>
 
                 <TextBlock Style="{StaticResource FieldLabel}" Text="出すファイルの種類（拡張子）" />
-                <ItemsControl x:Name="ExtensionList" Foreground="{StaticResource TextBrush}">
+                <ItemsControl x:Name="ExtensionList" Foreground="{DynamicResource TextBrush}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <WrapPanel />
@@ -251,8 +251,8 @@
                 <ListBox x:Name="DepthBox" Style="{StaticResource Chips}" SelectionChanged="OnChanged" DisplayMemberPath="Label" />
                 <Border Style="{StaticResource Example}">
                     <StackPanel>
-                        <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="例（対象フォルダーが CG のとき）" />
-                        <TextBlock x:Name="DepthExample" FontSize="13" Margin="0,4,0,0" Foreground="{StaticResource TextBrush}" TextWrapping="Wrap" />
+                        <TextBlock FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="例（対象フォルダーが CG のとき）" />
+                        <TextBlock x:Name="DepthExample" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" />
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -268,7 +268,7 @@
                 <Button x:Name="CancelButton" Style="{StaticResource GhostButton}" Content="やめる" Click="OnCancel" MinWidth="96" />
                 <Button x:Name="OkButton" Style="{StaticResource PrimaryButton}" Content="保存" MinWidth="110" Margin="10,0,0,0" Click="OnOk" />
             </StackPanel>
-            <TextBlock x:Name="ErrorText" Margin="0,0,12,0" FontSize="13" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <TextBlock x:Name="ErrorText" Margin="0,0,12,0" FontSize="13" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
         </DockPanel>
     </StackPanel>
 </UserControl>

@@ -49,13 +49,13 @@ public static class KindVisuals
         return freezable;
     }
 
-    private sealed class KindConverter(Func<MediaKind, object> convert) : IValueConverter
+    private sealed class KindConverter(Func<MediaKind, object> convert) : Themes.IPaintConverter
     {
         // NavTiles と同じく、別々のスレッドで描く画面（並列に動く描画のテスト）から同時に足しても壊れないものにする（2026-11-20。値は Freeze 済みのブラシか文字）
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<MediaKind, object> _cache = new();
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<(MediaKind, Color), object> _cache = new();
 
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
-            _cache.GetOrAdd(value is MediaKind k ? k : MediaKind.Mixed, convert);
+            _cache.GetOrAdd((value is MediaKind k ? k : MediaKind.Mixed, Themes.Palette.Color("Surface2")), key => convert(key.Item1));
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
             throw new NotSupportedException();

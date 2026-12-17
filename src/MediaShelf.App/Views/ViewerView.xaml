@@ -55,7 +55,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
+        <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
             <DockPanel LastChildFill="True">
                 <!-- 2026-12-16 ユーザー希望「ビュワーでも作品を評価できるようにしてほしい」: 見ている作品の★。送っても動かないよう、右の端に置く -->
                 <views:RatingStars DockPanel.Dock="Right" Margin="12,0,0,0" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
@@ -158,7 +158,7 @@
                 <StackPanel Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560"
                                ToolTip="{Binding Title}" />
-                    <TextBlock Margin="14,0,0,0" Text="{Binding PageText}" Foreground="{StaticResource MutedBrush}" />
+                    <TextBlock Margin="14,0,0,0" Text="{Binding PageText}" Foreground="{DynamicResource MutedBrush}" />
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -194,7 +194,7 @@
                                            RenderOptions.BitmapScalingMode="HighQuality" />
                                                     <!-- 読めないページ: 理由を出す（ほかのページは読める） -->
                                     <Viewbox Stretch="Uniform" HorizontalAlignment="{Binding Align}">
-                                    <Border Width="600" Height="850" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}"
+                                    <Border Width="600" Height="850" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}"
                                             BorderThickness="1">
                                         <Border.Style>
                                             <Style TargetType="Border">
@@ -207,7 +207,7 @@
                                         </Border.Style>
                                         <StackPanel VerticalAlignment="Center" Margin="40">
                                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE783;" FontSize="48" HorizontalAlignment="Center"
-                                                       Foreground="{StaticResource WarningBrush}" />
+                                                       Foreground="{DynamicResource WarningBrush}" />
                                             <TextBlock Margin="0,18,0,0" FontSize="22" TextWrapping="Wrap" TextAlignment="Center" Text="{Binding Error}" />
                                         </StackPanel>
                                     </Border>
@@ -224,16 +224,16 @@
             <Button Style="{StaticResource PageEdgeButton}" HorizontalAlignment="Right" Margin="0,0,10,0" Command="{Binding RightCommand}" IsEnabled="{Binding CanGoRight}"
                     Content="&#xE76C;" ToolTip="{Binding RightText}" />
             <!-- 読み込み中の印（2026-11-12）: 大きいページ・遅いドライブで、次のページを読むのに 0.3 秒以上かかるときだけ真ん中に出す -->
-            <views:LoadingIndicator Diameter="36" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextBrush}"
+            <views:LoadingIndicator Diameter="36" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource TextBrush}"
                                     IsPill="True" Text="読み込んでいます…" IsActive="{Binding IsPageLoading, Mode=OneWay}" />
         </Grid>
         </DockPanel>
 
         <!-- 送り（2026-11-08 ユーザー指摘「再生ボタンや送りボタン、シークバーが押しづらい」）。動画の操作バーと同じ形。ズームなどは上の帯から移した -->
-        <Border Grid.Row="2" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,4,16,10">
+        <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,4,16,10">
             <StackPanel>
                 <DockPanel Visibility="{Binding HasManyPages, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding PageText}" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                    <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding PageText}" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                     <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding PageMaximum}" Value="{Binding PagePosition, Mode=TwoWay}"
                             IsDirectionReversed="{Binding IsRightToLeft}" VerticalAlignment="Center" ToolTip="ページの位置（押した位置へ移る。ドラッグで続けて送る）" />
                 </DockPanel>

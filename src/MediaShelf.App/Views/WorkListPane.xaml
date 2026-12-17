@@ -27,11 +27,11 @@
         <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）: 選んだ作品を右に大きく出す。
              一覧の横に並べる「並べて表示」（v0.23.0〜v0.34.0）は v0.35.0 で外した -->
         <Border Grid.Column="2" Width="420" Margin="0,0,16,8" CornerRadius="8" Padding="16"
-                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                 Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
             <Grid>
-                <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="作品を選ぶと、ここに大きく出します。"
+                <TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="作品を選ぶと、ここに大きく出します。"
                            Visibility="{Binding HasNoSelectedWork, Converter={StaticResource BoolToVisibility}}" />
                 <ScrollViewer VerticalScrollBarVisibility="Auto" DataContext="{Binding SelectedWork}"
                               Visibility="{Binding DataContext.HasSelectedWork, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
@@ -71,7 +71,7 @@
                             </Border>
                         </Grid>
                         <TextBlock Margin="0,14,0,0" Text="{Binding DisplayName}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
-                        <TextBlock Margin="0,6,0,0" Text="{Binding LocationLabel}" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" />
+                        <TextBlock Margin="0,6,0,0" Text="{Binding LocationLabel}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" />
                         <Grid Margin="0,12,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="80" />
@@ -80,22 +80,22 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
                             </Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Text="作者" Visibility="{Binding Visibility, ElementName=PaneAuthor}" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Grid.Row="0" Text="作者" Visibility="{Binding Visibility, ElementName=PaneAuthor}" Foreground="{DynamicResource MutedBrush}" />
                             <TextBlock x:Name="PaneAuthor" Style="{StaticResource CollapseWhenEmpty}" Grid.Row="0" Grid.Column="1" Text="{Binding Author}" TextWrapping="Wrap" />
-                            <TextBlock Grid.Row="1" Text="日付" Visibility="{Binding Visibility, ElementName=PaneDate}" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="1" Text="日付" Visibility="{Binding Visibility, ElementName=PaneDate}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
                             <TextBlock x:Name="PaneDate" Style="{StaticResource CollapseWhenEmpty}" Grid.Row="1" Grid.Column="1" Text="{Binding DateText}" Margin="0,4,0,0" />
-                            <TextBlock Grid.Row="2" Text="容量" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="2" Text="容量" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
                             <TextBlock Grid.Row="2" Grid.Column="1" Margin="0,4,0,0">
                                 <Run Text="{Binding SizeText, Mode=OneWay}" /><Run Text="（" /><Run Text="{Binding UnitLabel, Mode=OneWay}" /><Run Text="）" />
                             </TextBlock>
-                            <TextBlock Grid.Row="3" Text="年齢区分" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="3" Text="年齢区分" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
                             <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding AgeLabel}" Margin="0,4,0,0" />
-                            <TextBlock Grid.Row="4" Text="タグ" Visibility="{Binding Visibility, ElementName=PaneTags}" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="4" Text="タグ" Visibility="{Binding Visibility, ElementName=PaneTags}" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
                             <TextBlock x:Name="PaneTags" Style="{StaticResource CollapseWhenEmpty}" Grid.Row="4" Grid.Column="1" Text="{Binding TagsText}" TextWrapping="Wrap" Margin="0,4,0,0" />
-                            <TextBlock Grid.Row="5" Text="判定" Foreground="{StaticResource MutedBrush}" Margin="0,4,0,0" />
+                            <TextBlock Grid.Row="5" Text="判定" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
                             <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Reason}" TextWrapping="Wrap" Margin="0,4,0,0" />
                         </Grid>
-                        <TextBlock Margin="0,14,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+                        <TextBlock Margin="0,14,0,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
                                    Text="Enter かダブルクリックで開く。左のツリーへドラッグして移す・Del ごみ箱へ・T タグ・R 年齢区分" />
                     </StackPanel>
                 </ScrollViewer>
@@ -105,7 +105,7 @@
         <!-- 2026-11-22 ユーザー希望「詳細ペイン（選んだ作品の情報とプレビューを右に出しっぱなし）」: エクスプローラーの詳細ウィンドウと同じく、
              選んだ作品の絵と情報（画像は EXIF も）を右に出したままにする。Alt+Shift+P・一覧の右クリックで出す・しまう。新着の整理の「大きく表示」中はそちら -->
         <Border Grid.Column="2" Width="340" Margin="0,0,24,16" CornerRadius="16" Padding="16,12,16,16"
-                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Visibility" Value="Collapsed" />
@@ -127,7 +127,7 @@
                     <TextBlock Text="詳細" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </DockPanel>
                 <Grid>
-                    <TextBlock Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap" Text="{Binding DetailsEmptyText}"
+                    <TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="{Binding DetailsEmptyText}"
                                Visibility="{Binding HasNoDetailsWork, Converter={StaticResource BoolToVisibility}}" />
                     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False"
                                   Visibility="{Binding HasDetailsWork, Converter={StaticResource BoolToVisibility}}">
@@ -164,14 +164,14 @@
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type vm:InfoRow}">
                                         <StackPanel Margin="0,0,0,8">
-                                            <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{StaticResource MutedBrush}" />
-                                            <TextBlock Margin="0,1,0,0" Text="{Binding Value}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
+                                            <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{DynamicResource MutedBrush}" />
+                                            <TextBlock Margin="0,1,0,0" Text="{Binding Value}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" />
                                         </StackPanel>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <StackPanel Visibility="{Binding Visibility, ElementName=DetailsTags}">
-                                <TextBlock Text="タグ" FontSize="13" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock Text="タグ" FontSize="13" Foreground="{DynamicResource MutedBrush}" />
                             </StackPanel>
                             <TextBlock x:Name="DetailsTags" Margin="0,1,0,0" Text="{Binding DetailsWork.TagsText}" TextWrapping="Wrap" Style="{StaticResource CollapseWhenEmpty}" />
                         </StackPanel>
@@ -232,7 +232,7 @@
                             <TextBlock DockPanel.Dock="Bottom" Height="24" Padding="1,5,4,0" FontSize="13" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
                                        Visibility="{Binding Data.IsWall, Source={StaticResource Shell}, Converter={StaticResource BoolToVisibility}}" />
                             <Grid MouseMove="OnCardScrubMove" Background="Transparent">
-                                <Border CornerRadius="6" Background="{StaticResource SurfaceBrush}">
+                                <Border CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
                                     <!-- 絵のないもの: 種類のアイコンと名前 -->
                                     <StackPanel x:Name="Glyph" VerticalAlignment="Center" Margin="10,0">
                                         <TextBlock FontFamily="{StaticResource IconFont}" FontSize="28" HorizontalAlignment="Center"
@@ -240,7 +240,7 @@
                                                    Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
                                         <!-- 作者のページでは絵の下に名前が出るので、ここには出さない（下の Triggers） -->
                                         <TextBlock x:Name="GlyphName" Margin="0,8,0,0" FontSize="13" LineHeight="18" Text="{Binding DisplayName}" TextAlignment="Center" TextWrapping="Wrap" MaxHeight="36"
-                                                   TextTrimming="CharacterEllipsis" Foreground="{StaticResource SubtleTextBrush}" />
+                                                   TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubtleTextBrush}" />
                                     </StackPanel>
                                 </Border>
                                 <!-- ぼかし（§5.9）: ぼかさない作品・マウスを乗せたときは Effect を外す（下の Triggers） -->
@@ -266,7 +266,7 @@
                                     </Border.Background>
                                     <Grid VerticalAlignment="Bottom" Height="3" Margin="10,0,10,6">
                                         <Rectangle Fill="#66FFFFFF" RadiusX="1.5" RadiusY="1.5" />
-                                        <Rectangle Fill="{StaticResource AccentBrush}" RadiusX="1.5" RadiusY="1.5" RenderTransformOrigin="0,0.5">
+                                        <Rectangle Fill="{DynamicResource AccentBrush}" RadiusX="1.5" RadiusY="1.5" RenderTransformOrigin="0,0.5">
                                             <Rectangle.RenderTransform>
                                                 <ScaleTransform ScaleX="{Binding ScrubPosition}" />
                                             </Rectangle.RenderTransform>
@@ -280,17 +280,17 @@
                                 </Border>
                                 <!-- 状態は右下（小アイコンで種類のラベルと重ならないように）。v1.7.0: 理由はマウスを乗せると出す（受信箱の「要確認」ではカードにも 2 行で出す） -->
                                 <Border x:Name="StateBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" CornerRadius="9" Padding="7,2"
-                                        Background="{StaticResource WarningFillBrush}" ToolTip="{Binding ReviewReason}"
+                                        Background="{DynamicResource WarningFillBrush}" ToolTip="{Binding ReviewReason}"
                                         Visibility="{Binding HasState, Converter={StaticResource BoolToVisibility}}">
                                     <TextBlock Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" Foreground="Black" />
                                 </Border>
                                 <!-- お気に入りは左下に星。2026-11-22: その右に★評価の札と色ラベルの点 -->
                                 <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" Orientation="Horizontal">
                                     <Border CornerRadius="11" Width="22" Height="22" Margin="0,0,4,0"
-                                            Background="{StaticResource BadgeBrush}" ToolTip="お気に入り"
+                                            Background="{DynamicResource BadgeBrush}" ToolTip="お気に入り"
                                             Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
                                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource BadgeStarBrush}" />
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource BadgeStarBrush}" />
                                     </Border>
                                 </StackPanel>
                                 <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。
@@ -301,7 +301,7 @@
                                             Background="{Binding EffectiveAgeRating, Converter={x:Static views:AgeVisuals.Badge}}" ToolTip="{Binding AgeBadgeToolTip}">
                                         <TextBlock Text="{Binding AgeShortLabel}" FontSize="12" FontWeight="SemiBold" Foreground="White" />
                                     </Border>
-                                    <Border x:Name="SelectionMark" Width="22" Height="22" Margin="4,0,0,0" CornerRadius="11" Background="{StaticResource AccentBrush}"
+                                    <Border x:Name="SelectionMark" Width="22" Height="22" Margin="4,0,0,0" CornerRadius="11" Background="{DynamicResource AccentBrush}"
                                             BorderBrush="White" BorderThickness="1.5" Visibility="Collapsed">
                                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" FontSize="11" Foreground="White"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -355,13 +355,13 @@
                             <Setter TargetName="Icon" Property="Effect" Value="{x:Null}" />
                         </MultiDataTrigger>
                         <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource EdgeBrush}" />
+                            <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource EdgeBrush}" />
                             <Setter TargetName="Frame" Property="BorderThickness" Value="1" />
                         </Trigger>
                         <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                            <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
-                            <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                            <Setter TargetName="Card" Property="Background" Value="{DynamicResource SurfaceBrush}" />
                         </DataTrigger>
                     </DataTemplate.Triggers>
                 </DataTemplate>
@@ -390,9 +390,9 @@
                 </DataTemplate>
             </ContentControl.ContentTemplate>
         </ContentControl>
-        <Border CornerRadius="8" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+        <Border CornerRadius="8" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <ListView x:Name="WorkListView" SizeChanged="OnWorkListSizeChanged" GridViewColumnHeader.Click="OnGridHeaderClick" PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease" AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
-                      Foreground="{StaticResource TextBrush}" ItemContainerStyle="{DynamicResource WorkListItem}"
+                      Foreground="{DynamicResource TextBrush}" ItemContainerStyle="{DynamicResource WorkListItem}"
                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                       VirtualizingPanel.IsVirtualizingWhenGrouping="True">
                 <ListView.GroupStyle>
@@ -411,10 +411,10 @@
                                                     </Border.InputBindings>
                                                     <StackPanel Orientation="Horizontal">
                                                         <TextBlock x:Name="Chevron" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" Width="18"
-                                                                   VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
-                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                                                                   VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+                                                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
                                                         <TextBlock Text="{Binding ItemCount}" Margin="10,0,0,0" FontSize="13" VerticalAlignment="Center"
-                                                                   Foreground="{StaticResource Accent2Brush}" />
+                                                                   Foreground="{DynamicResource Accent2Brush}" />
                                                     </StackPanel>
                                                 </Border>
                                                 <ItemsPresenter x:Name="Rows" />
@@ -467,7 +467,7 @@
              この一覧のボタン（作品にしか使えない命令）に渡されて、アプリが落ちていた -->
         <ListView x:Name="PostList" Margin="16,0,0,8" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended"
                   SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick"
-                  BorderThickness="0" Background="Transparent" Foreground="{StaticResource TextBrush}" ItemContainerStyle="{DynamicResource PostListItem}"
+                  BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextBrush}" ItemContainerStyle="{DynamicResource PostListItem}"
                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
                   VirtualizingPanel.IsVirtualizingWhenGrouping="True"
@@ -486,8 +486,8 @@
                     <GroupStyle.HeaderTemplate>
                         <DataTemplate>
                             <StackPanel Orientation="Horizontal" Margin="4,14,0,6">
-                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
-                                <TextBlock Text="{Binding ItemCount}" Margin="10,0,0,0" FontSize="13" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" />
+                                <TextBlock Text="{Binding ItemCount}" Margin="10,0,0,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource Accent2Brush}" />
                             </StackPanel>
                         </DataTemplate>
                     </GroupStyle.HeaderTemplate>
@@ -512,9 +512,9 @@
                         </Grid.ColumnDefinitions>
                         <!-- サムネイル -->
                         <Grid Width="96" Height="64" VerticalAlignment="Center">
-                            <Border CornerRadius="8" Background="{StaticResource Surface2Brush}">
+                            <Border CornerRadius="8" Background="{DynamicResource Surface2Brush}">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE91B;" FontSize="22" Opacity="0.7"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                             </Border>
                             <Border x:Name="PostPhoto" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="8" ClipToBounds="True" Visibility="Collapsed">
                                 <Border.Background>
@@ -524,12 +524,12 @@
                                     <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
                                 </Border.Effect>
                             </Border>
-                            <Border CornerRadius="8" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                            <Border CornerRadius="8" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
                         </Grid>
                         <!-- 題・日付・ファイルの一覧（2026-11-11 ユーザー希望「もっと薄く」: ファイルは 1 行だけ、はみ出す分は切る） -->
                         <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
                             <TextBlock Text="{Binding DisplayName}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
-                            <TextBlock Margin="0,1,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="{Binding PostInfoText}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Margin="0,1,0,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" Text="{Binding PostInfoText}" TextTrimming="CharacterEllipsis" />
                             <ItemsControl Margin="0,4,0,0" ItemsSource="{Binding PostFileChips}" Focusable="False" ClipToBounds="True">
                                 <ItemsControl.ItemsPanel>
                                     <ItemsPanelTemplate>
@@ -538,7 +538,7 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Margin="0,0,6,0" Padding="7,1" CornerRadius="6" Background="{StaticResource Surface2Brush}" MaxWidth="260">
+                                        <Border Margin="0,0,6,0" Padding="7,1" CornerRadius="6" Background="{DynamicResource Surface2Brush}" MaxWidth="260">
                                             <TextBlock Text="{Binding}" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
                                         </Border>
                                     </DataTemplate>
@@ -555,7 +555,7 @@
                             </Button>
                             <Button Style="{StaticResource FilterButton}" Margin="6,0,0,0" ToolTip="投稿のファイルをまるごとごみ箱へ (Del)" CommandParameter="{Binding}"
                                     Command="{Binding Data.DeleteCommand, Source={StaticResource Shell}}">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" />
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -580,8 +580,8 @@
                 </Style>
             </StackPanel.Style>
             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" FontSize="48" HorizontalAlignment="Center"
-                       Foreground="{StaticResource AccentBrush}" />
-            <TextBlock Margin="0,14,0,0" FontSize="15" Foreground="{StaticResource MutedBrush}" Text="{Binding EmptyMessage}" />
+                       Foreground="{DynamicResource AccentBrush}" />
+            <TextBlock Margin="0,14,0,0" FontSize="15" Foreground="{DynamicResource MutedBrush}" Text="{Binding EmptyMessage}" />
             <Button Margin="0,16,0,0" HorizontalAlignment="Center" Style="{StaticResource PrimaryButton}" Content="フォルダーを追加…" Command="{Binding AddFoldersCommand}"
                     ToolTip="中身を見て、動画・画像などに自動で分けます（ファイルは動かしません）" Visibility="{Binding ShowAddFolders, Converter={StaticResource BoolToVisibility}}" />
         </StackPanel>

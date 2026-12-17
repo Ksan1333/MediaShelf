@@ -11,6 +11,9 @@ namespace MediaShelf.App.Diagnostics;
 /// </summary>
 public static class SnapshotRenderer
 {
+    /// <summary>一度描いてから、その場で見た目を替えて書き出す（--switch-look）。</summary>
+    internal static Action<FrameworkElement>? SwitchLook { get; set; }
+
     public static BitmapSource Render(FrameworkElement element, int width, int height, double scale = 1.0)
     {
         ArgumentNullException.ThrowIfNull(element);
@@ -31,6 +34,12 @@ public static class SnapshotRenderer
 
     public static void RenderToPng(FrameworkElement element, int width, int height, double scale, string outputPath)
     {
+        if (SwitchLook is { } change)
+        {
+            SwitchLook = null;
+            Render(element, width, height, scale);
+            change(element);
+        }
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(Render(element, width, height, scale)));
 

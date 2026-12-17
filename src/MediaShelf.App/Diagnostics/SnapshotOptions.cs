@@ -47,6 +47,15 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
 
     /// <summary>ライトの色で描く（--light。2026-12-16）。</summary>
     public bool Light { get; init; }
+
+    /// <summary>色の組（--skin 桜 など。設定の名前）。</summary>
+    public string Skin { get; init; } = "";
+
+    /// <summary>窓の背景に敷く画像のファイル（--background）。</summary>
+    public string? Background { get; init; }
+
+    /// <summary>--switch-look: いつものダークで一度描いてから、上の見た目にその場で替えて描く（起動のときから替えた絵と同じになるはず）。</summary>
+    public bool SwitchLook { get; init; }
     public string? Page { get; init; }
     public string? Folder { get; init; }
     public string? Dialog { get; init; }
@@ -124,7 +133,8 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? output = null;
         int width = DefaultWidth, height = DefaultHeight;
         double scale = 1.0;
-        bool demo = false, list = false, desc = false, favorites = false, multi = false, play = false, preview = false, oneByOne = false, history = false, info = false, tabs = false, inGroup = false, detached = false, split = false, light = false;
+        bool demo = false, list = false, desc = false, favorites = false, multi = false, play = false, preview = false, oneByOne = false, history = false, info = false, tabs = false, inGroup = false, detached = false, split = false, light = false, switchLook = false;
+        string? skin = null, background = null;
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
         var groupBy = GroupBy.None;
@@ -137,7 +147,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--info" or "--tabs" or "--in-group" or "--no-sidebar" or "--detached" or "--split" or "--masonry" or "--light")
+            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--info" or "--tabs" or "--in-group" or "--no-sidebar" or "--detached" or "--split" or "--masonry" or "--light" or "--switch-look")
             {
                 masonry |= name == "--masonry";
                 split |= name == "--split";
@@ -147,6 +157,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 oneByOne |= name == "--one-by-one";
                 history |= name == "--history";
                 light |= name == "--light";
+                switchLook |= name == "--switch-look";
                 info |= name == "--info";
                 tabs |= name == "--tabs";
                 inGroup |= name == "--in-group";
@@ -158,7 +169,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 desc |= name == "--desc";
                 continue;
             }
-            if (name is not ("--render-snapshot" or "--size" or "--scale" or "--card-size" or "--group-by" or "--group-display" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-file" or "--open-next" or "--contents" or "--hover" or "--ext" or "--settings-tab" or "--destination-search"))
+            if (name is not ("--render-snapshot" or "--skin" or "--background" or "--size" or "--scale" or "--card-size" or "--group-by" or "--group-display" or "--page" or "--folder" or "--dialog" or "--sort" or "--tag" or "--open" or "--open-file" or "--open-next" or "--contents" or "--hover" or "--ext" or "--settings-tab" or "--destination-search"))
                 continue;
 
             var value = i + 1 < args.Count ? args[++i] : null;
@@ -173,6 +184,8 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--folder" => (folder = value) is not null,
                 "--dialog" => Dialogs.Contains(dialog = value),
                 "--tag" => (tag = value).Length > 0,
+                "--skin" => (skin = Themes.Skin.All.FirstOrDefault(s => s.Label == value)?.Id) is not null,
+                "--background" => File.Exists(background = Path.GetFullPath(value)),
                 "--open" => (open = value).Length > 0,
                 "--open-file" => (openFile = value).Length > 0,
                 "--contents" => (contents = value) is not null,
@@ -192,7 +205,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Masonry = masonry, Light = light, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch, NoSidebar = noSidebar, Detached = detached, Split = split };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Masonry = masonry, Light = light, Skin = skin ?? "", Background = background, SwitchLook = switchLook, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch, NoSidebar = noSidebar, Detached = detached, Split = split };
         return true;
     }
 

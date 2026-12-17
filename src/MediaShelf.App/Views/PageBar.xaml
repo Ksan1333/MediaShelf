@@ -52,7 +52,7 @@
                 <Setter Property="CornerRadius" Value="6" />
                 <Setter Property="Padding" Value="2,1" />
                 <Setter Property="MinHeight" Value="32" />
-                <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+                <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
                 <Setter Property="ClipToBounds" Value="True" />
             </Style>
         </ResourceDictionary>
@@ -121,7 +121,7 @@
                         <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Border Margin="6,0" CornerRadius="6" Background="{StaticResource SurfaceBrush}" Padding="1" IsEnabled="{Binding IsGalleryPage}" Style="{StaticResource PageToolSegment}">
+                <Border Margin="6,0" CornerRadius="6" Background="{DynamicResource SurfaceBrush}" Padding="1" IsEnabled="{Binding IsGalleryPage}" Style="{StaticResource PageToolSegment}">
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource SegmentButton}" Content="&#xE8FD;" ToolTip="詳細（リスト）"
                                 Command="{Binding ShowListCommand}" Tag="{Binding IsListView}" />
@@ -237,7 +237,7 @@
                 </Button.ContextMenu>
             </Button>
             <Button Style="{StaticResource BarFilter}" Command="{Binding ClearFiltersCommand}" Content="絞り込みを解除"
-                    Foreground="{StaticResource MutedBrush}"
+                    Foreground="{DynamicResource MutedBrush}"
                     Visibility="{Binding HasWorkFilter, Converter={StaticResource BoolToVisibility}}" />
         </StackPanel>
         <!-- 2026-11-13: 作者別にもタグ別と同じ帯（作者別 › まとまり） -->
@@ -247,7 +247,7 @@
                 <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
             <StackPanel Orientation="Horizontal">
                 <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="作者別" Command="{Binding SelectAuthorGroupCommand}" CommandParameter="{x:Static vm:ShellViewModel.AllAuthorsGroup}" />
-                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                 <Button Style="{StaticResource CrumbButton}" Content="{Binding AuthorGroup}" Command="{Binding SelectAuthorGroupCommand}" CommandParameter="{Binding AuthorGroup}" />
             </StackPanel>
             </DockPanel>
@@ -259,9 +259,9 @@
                 <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
             <StackPanel Orientation="Horizontal">
                 <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="設定" ToolTip="設定の「タグ」へ戻る" Command="{Binding OpenTagSettingsCommand}" />
-                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                 <Button Style="{StaticResource CrumbButton}" Content="{x:Static vm:ShellViewModel.TagsLabel}" Command="{Binding SelectTagGroupCommand}" CommandParameter="{x:Static vm:ShellViewModel.AllTagsGroup}" />
-                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                 <Button Style="{StaticResource CrumbButton}" Content="{Binding TagGroup}" Command="{Binding SelectTagGroupCommand}" CommandParameter="{Binding TagGroup}" />
             </StackPanel>
             </DockPanel>
@@ -273,10 +273,10 @@
                 <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
             <StackPanel Orientation="Horizontal">
                 <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="{x:Static vm:ShellViewModel.CareLabel}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="{x:Static vm:ShellViewModel.CareLabel}" />
-                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                 <Button Style="{StaticResource CrumbButton}" Content="バックアップ" Command="{Binding SelectBackupSectionCommand}"
                         CommandParameter="{x:Static vm:ShellViewModel.BackupStatusSection}" />
-                <TextBlock x:Name="BackupCrumbSep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock x:Name="BackupCrumbSep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                 <Button x:Name="BackupCrumb" Style="{StaticResource CrumbButton}" Content="{Binding BackupSection}" Command="{Binding SelectBackupSectionCommand}"
                         CommandParameter="{Binding BackupSection}" />
             </StackPanel>
@@ -288,9 +288,9 @@
                 <ContentControl DockPanel.Dock="Left" Focusable="False" Content="{Binding}" ContentTemplate="{StaticResource PageArrows}" />
             <StackPanel Orientation="Horizontal">
                 <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="{x:Static vm:ShellViewModel.CareLabel}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="{x:Static vm:ShellViewModel.CareLabel}" />
-                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                 <Button Style="{StaticResource CrumbButton}" Content="重複" Command="{Binding SetDuplicateKindCommand}" CommandParameter="すべて" />
-                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                 <!-- 2026-11-20 重複画面の段階③: 左のツリーで選んだもの（種類か、フォルダーの組）。今いる場所なので押しても変わらない -->
                 <Button Style="{StaticResource CrumbButton}" Content="{Binding DuplicateCrumbText}" />
             </StackPanel>
@@ -304,7 +304,7 @@
             <StackPanel Orientation="Horizontal">
                 <Button Style="{StaticResource CrumbButton}" Margin="6,0,0,0" Content="設定" Command="{Binding SelectSettingsSectionCommand}"
                         CommandParameter="{Binding Source={x:Static vm:ShellViewModel.SettingsSections}, Path=[0]}" />
-                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                 <Button Style="{StaticResource CrumbButton}" Content="{Binding SettingsCrumbText}" Command="{Binding SelectSettingsSectionCommand}"
                         CommandParameter="{Binding SettingsSection}" />
             </StackPanel>
@@ -371,7 +371,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type vm:TagFilterRow}">
-                        <Border x:Name="Chip" Style="{StaticResource TagChip}" Margin="0,0,6,0" Background="{StaticResource AccentSoftBrush}" BorderBrush="{StaticResource AccentBrush}">
+                        <Border x:Name="Chip" Style="{StaticResource TagChip}" Margin="0,0,6,0" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}">
                             <StackPanel Orientation="Horizontal">
                                 <!-- 2026-11-13: 札を押すと 含む ⇔ 除く を切り替える（前はタグのメニューで切り替えていた） -->
                                 <TextBlock Text="{Binding ChipText}" VerticalAlignment="Center" Cursor="Hand" ToolTip="押すと 含む（＋）⇔ 除く（－）を切り替えます">
@@ -386,22 +386,22 @@
                         </Border>
                         <DataTemplate.Triggers>
                             <DataTrigger Binding="{Binding IsExcluded}" Value="True">
-                                <Setter TargetName="Chip" Property="Background" Value="{StaticResource Surface2Brush}" />
-                                <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource DangerBrush}" />
+                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
                             </DataTrigger>
                         </DataTemplate.Triggers>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
             <Button Style="{StaticResource FilterButton}" Command="{Binding ClearFiltersCommand}" Content="絞り込みを解除"
-                    Foreground="{StaticResource MutedBrush}"
+                    Foreground="{DynamicResource MutedBrush}"
                     Visibility="{Binding HasActiveFilter, Converter={StaticResource BoolToVisibility}}" />
         </WrapPanel>
 
         <!-- フォルダー画面のアドレスバー（エクスプローラーと同じく 戻る・進む・上へ ＋ パンくず） -->
         <!-- 受信箱の操作（§5.10。仮 UI）。v0.79.0: 選んだ作品を「入れる先」へすぐ移すか、ごみ箱へ移す（確認なし。一覧からすぐ外れる） -->
         <!-- 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を…下に移して」（同日「パンくずリストの下においてほしいという意図だった」）: パンくずの下、タブ（行 5）の下（行 6） -->
-        <Border x:Name="InboxBand" Grid.Row="6" Grid.ColumnSpan="2" Margin="0,10,0,0" CornerRadius="16" Background="{StaticResource SurfaceBrush}" Padding="10,8"
+        <Border x:Name="InboxBand" Grid.Row="6" Grid.ColumnSpan="2" Margin="0,10,0,0" CornerRadius="16" Background="{DynamicResource SurfaceBrush}" Padding="10,8"
                 Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
             <!-- v0.81.0（2026-11-06 ユーザー回答）: 1 段目 = 操作と「入れる先を探す」、2 段目 = 入れる先（最近使った先 → メディアごとの「動画 ▾」）、
                  探しているときは 3 段目に探した先。説明はマウスを乗せると出す -->
@@ -424,7 +424,7 @@
                     <WrapPanel VerticalAlignment="Center">
                         <Button Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（確認なし。ごみ箱から戻せます）">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{StaticResource DangerBrush}" VerticalAlignment="Center" />
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" />
                                 <TextBlock Margin="8,0,0,0" Text="ごみ箱へ（Del）" />
                             </StackPanel>
                         </Button>
@@ -436,7 +436,7 @@
                                 Visibility="{Binding SelectedWork.CanMarkReviewed, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
                                 ToolTip="集めるで保存した音声作品を確かめたことにして、新着の整理から外します（ファイルは保存先に置いたまま。右クリックの「新着の整理に戻す」で戻せます）">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
                                 <TextBlock Margin="8,0,0,0" Text="確認済みにする" />
                             </StackPanel>
                         </Button>
@@ -445,10 +445,10 @@
                 <!-- 2026-11-13 ユーザー希望「新着の整理の上部の入れる先、各メディアボタンは削除してください」: 入れる先の段（最近使った先・メディアごとの ▾）をなくした。
                      移すときは左のツリーへドラッグするか、右クリックの「入れる先」・「入れる先を探す」を使う -->
                 <!-- 探した先（押すとすぐ移す） -->
-                <TextBlock Margin="2,6,0,2" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="見つかりません（入れる先から 3 階層下までを探します）"
+                <TextBlock Margin="2,6,0,2" FontSize="13" Foreground="{DynamicResource MutedBrush}" Text="見つかりません（入れる先から 3 階層下までを探します）"
                            Visibility="{Binding ShowNoDestinationResults, Converter={StaticResource BoolToVisibility}}" />
                 <WrapPanel Margin="0,6,0,0" Visibility="{Binding HasDestinationResults, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Margin="2,0,8,0" VerticalAlignment="Center" FontSize="13" Foreground="{StaticResource MutedBrush}" Text="見つかった先" />
+                    <TextBlock Margin="2,0,8,0" VerticalAlignment="Center" FontSize="13" Foreground="{DynamicResource MutedBrush}" Text="見つかった先" />
                     <ItemsControl ItemsSource="{Binding DestinationResults}">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
@@ -459,7 +459,7 @@
                             <DataTemplate DataType="{x:Type vm:MoveDestination}">
                                 <Button Margin="0,0,6,4" Style="{StaticResource FilterButton}" Command="{Binding Command}" CommandParameter="{Binding}" ToolTip="{Binding FolderText}">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="11" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="11" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                                         <TextBlock Margin="6,0,0,0" Text="{Binding Header}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
@@ -484,7 +484,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:Breadcrumb}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="Sep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock x:Name="Sep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                                 <Button Style="{StaticResource CrumbButton}" Content="{Binding Label}" CommandParameter="{Binding}"
                                         Command="{Binding DataContext.GoToBreadcrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                             </StackPanel>
@@ -531,7 +531,7 @@
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type vm:PageCrumb}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" MinHeight="30">
-                            <TextBlock x:Name="Sep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock x:Name="Sep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                             <Button x:Name="Crumb" Style="{StaticResource CrumbButton}" Content="{Binding Label}" CommandParameter="{Binding}"
                                     Command="{Binding DataContext.GoToPageCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                             <TextBlock x:Name="Current" Text="{Binding Label}" Margin="6,0" VerticalAlignment="Center" FontWeight="SemiBold" Visibility="Collapsed" />
@@ -565,7 +565,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:GroupCrumb}">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="Sep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock x:Name="Sep" Text="›" Margin="2,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                                 <Button x:Name="Crumb" Style="{StaticResource CrumbButton}" Content="{Binding Label}" CommandParameter="{Binding}"
                                         Command="{Binding DataContext.GoToGroupCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                 <TextBlock x:Name="Current" Text="{Binding Label}" Margin="6,0" VerticalAlignment="Center" FontWeight="SemiBold" Visibility="Collapsed" />

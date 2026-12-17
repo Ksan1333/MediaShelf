@@ -36,9 +36,9 @@ internal sealed class ProgressRing : FrameworkElement
 {
     private const double Thickness = 4;
 
-    private static readonly Pen Track = Round(Themes.Palette.Color("Surface3"));
-    private static readonly Pen Accent = Round(Themes.Palette.Color("Accent"));
-    private static readonly Pen Success = Round(Themes.Palette.Color("Success"));
+    private static Pen Track => Themes.Palette.Pen("Surface3", Thickness, round: true);
+    private static Pen Accent => Themes.Palette.Pen("Accent", Thickness, round: true);
+    private static Pen Success => Themes.Palette.Pen("Success", Thickness, round: true);
     private static readonly Typeface Icons = new(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     private double value;
@@ -52,13 +52,6 @@ internal sealed class ProgressRing : FrameworkElement
             return;
         (this.value, this.mark) = (value, mark);
         InvalidateVisual();
-    }
-
-    private static Pen Round(Color color)
-    {
-        var pen = new Pen(new SolidColorBrush(color), Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        pen.Freeze();
-        return pen;
     }
 
     protected override void OnRender(DrawingContext dc)

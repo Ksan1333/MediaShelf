@@ -94,7 +94,7 @@ public sealed partial class CollectView : UserControl
         var theme = () => new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) };
         if (!app.Dispatcher.CheckAccess())
             Resources.MergedDictionaries.Add(theme()); // テストで別のスレッドの App があるときは、この画面の中だけに入れる
-        else if (app.TryFindResource("MediaPickShuBrush") is null)
+        else if (app.TryFindResource("MediaPickHeading") is null)
             app.Resources.MergedDictionaries.Add(theme());
     }
 
@@ -103,7 +103,7 @@ public sealed partial class CollectView : UserControl
         EnsureTheme();
         this.shell = shell;
         this.dataFolder = dataFolder;
-        Background = Themes.Palette.Brush("Panel"); // 本体の面（Theme.xaml の PanelBrush）と同じ
+        Background = Brushes.Transparent; // 地は窓の本体の面（ShellView の MainPanel）。背景の画像が透けるように、重ねて塗らない
         Content = root;
         if (CollectTakeover.IsOwned(dataFolder))
             Start();
@@ -342,7 +342,7 @@ public sealed partial class CollectView : UserControl
         if (!CollectTakeover.IsOwned(dataFolder))
             return null;
         var app = Application.Current;
-        if (app is not null && app.Dispatcher.CheckAccess() && app.TryFindResource("MediaPickShuBrush") is null)
+        if (app is not null && app.Dispatcher.CheckAccess() && app.TryFindResource("MediaPickHeading") is null)
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
         var folder = CollectFolder(dataFolder);
         Directory.CreateDirectory(folder);

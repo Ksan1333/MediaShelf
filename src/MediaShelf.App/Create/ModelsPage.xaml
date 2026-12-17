@@ -59,7 +59,7 @@
                 <TextBlock Grid.Column="5" Style="{StaticResource ColumnHead}" Text="使った回数" />
             </Grid>
             <Grid>
-                <ListBox x:Name="List" Background="Transparent" BorderThickness="0" Foreground="{StaticResource TextBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible"
+                <ListBox x:Name="List" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible"
                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="モデル">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
@@ -74,10 +74,10 @@
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource SurfaceBrush}" />
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
                                             </Trigger>
                                             <DataTrigger Binding="{Binding IsHeading}" Value="True">
                                                 <Setter TargetName="Bd" Property="Background" Value="Transparent" />
@@ -94,7 +94,7 @@
                         <DataTemplate DataType="{x:Type create:ModelRow}">
                             <Grid>
                                 <TextBlock x:Name="Head" Margin="2,18,0,6" FontSize="15" FontWeight="SemiBold" Text="{Binding Name}" Visibility="Collapsed" />
-                                <Border x:Name="Row" Height="44" Background="Transparent" BorderBrush="{StaticResource Surface2Brush}" BorderThickness="0,0,0,1" MouseRightButtonUp="OnRowMenu">
+                                <Border x:Name="Row" Height="44" Background="Transparent" BorderBrush="{DynamicResource Surface2Brush}" BorderThickness="0,0,0,1" MouseRightButtonUp="OnRowMenu">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="58" />
@@ -128,10 +128,10 @@
                                     <Setter TargetName="Moving" Property="Visibility" Value="Visible" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding IsOn}" Value="False">
-                                    <Setter TargetName="NameText" Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                                    <Setter TargetName="NameText" Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
                                 </DataTrigger>
                                 <DataTrigger Binding="{Binding Count}" Value="0">
-                                    <Setter TargetName="UsedText" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                    <Setter TargetName="UsedText" Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>

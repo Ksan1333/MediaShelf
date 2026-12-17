@@ -15,18 +15,18 @@
             <!-- 動画の操作バー。画面の下と、全画面で重ねて出す欄（Overlay）で共通。
                  2026-11-08 ユーザー指摘「再生ボタンや送りボタン、シークバーが押しづらい」: 再生の操作を帯の真ん中に大きく置き、左に話・音声・字幕、右に速度・音量を分けた -->
             <DataTemplate x:Key="ControlBar">
-            <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,4,16,10">
+            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,4,16,10">
                 <StackPanel>
                     <DockPanel>
                         <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center"
-                                   Foreground="{StaticResource MutedBrush}" />
+                                   Foreground="{DynamicResource MutedBrush}" />
                         <!-- ToolTip は付けない（指している位置の時刻を OnSeekHover で出す） -->
                         <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}"
                                 Value="{Binding SeekPosition, Mode=TwoWay}" VerticalAlignment="Center" views:SliderPress.ScrubTarget="{Binding}"
                                 MouseMove="OnSeekHover" MouseLeave="OnSeekLeave" LostMouseCapture="OnSeekLeave" AutomationProperties.Name="再生位置" />
                     </DockPanel>
                     <!-- 開けなかったときの理由 -->
-                    <TextBlock Margin="0,4,0,0" Text="{Binding Error}" Foreground="{StaticResource DangerTextBrush}" FontSize="13">
+                    <TextBlock Margin="0,4,0,0" Text="{Binding Error}" Foreground="{DynamicResource DangerTextBrush}" FontSize="13">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>
@@ -55,10 +55,10 @@
                             <Button Command="{Binding ToggleAutoNextWorkCommand}" Content="自動で次へ" ToolTip="{Binding AutoNextWorkText}">
                                 <Button.Style>
                                     <Style TargetType="Button" BasedOn="{StaticResource ZoneButton}">
-                                        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding AutoNextWork}" Value="True">
-                                                <Setter Property="Foreground" Value="{StaticResource Accent2Brush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -128,7 +128,7 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <Border x:Name="Header" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
+        <Border x:Name="Header" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="14,8">
             <DockPanel>
                 <!-- 2026-12-16 ユーザー希望「ビュワーでも作品を評価できるようにしてほしい」: 見ている作品の★。送っても動かないよう、右の端に置く -->
                 <views:RatingStars DockPanel.Dock="Right" Margin="12,0,0,0" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
@@ -173,11 +173,11 @@
                 </Button>
                 <StackPanel Orientation="Horizontal" Margin="16,0" VerticalAlignment="Center">
                     <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="560" ToolTip="{Binding Title}" />
-                    <TextBlock Margin="14,0,0,0" Text="{Binding ItemText}" Foreground="{StaticResource MutedBrush}" />
-                    <TextBlock Margin="10,0,0,0" Text="{Binding ItemTitle}" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="360"
+                    <TextBlock Margin="14,0,0,0" Text="{Binding ItemText}" Foreground="{DynamicResource MutedBrush}" />
+                    <TextBlock Margin="10,0,0,0" Text="{Binding ItemTitle}" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" MaxWidth="360"
                                Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 読み込み中の印（2026-11-12）。映像の上には重ねられない（映像は別のウィンドウ）ので、上の帯の題の横に出す -->
-                    <views:LoadingIndicator Margin="14,0,0,0" Diameter="16" Foreground="{StaticResource MutedBrush}" Text="読み込んでいます…"
+                    <views:LoadingIndicator Margin="14,0,0,0" Diameter="16" Foreground="{DynamicResource MutedBrush}" Text="読み込んでいます…"
                                             IsActive="{Binding IsLoading, Mode=OneWay}" />
                 </StackPanel>
             </DockPanel>
@@ -201,8 +201,8 @@
 
         <!-- シークバーの上に、指している位置の時刻を出す（映像の上にも出せるよう Popup） -->
         <Popup x:Name="SeekTip" Placement="Relative" AllowsTransparency="True" IsHitTestVisible="False" Focusable="False" StaysOpen="True">
-            <Border x:Name="SeekTipBody" Background="{StaticResource Surface3Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,3">
-                <TextBlock x:Name="SeekTipText" FontSize="13" Foreground="{StaticResource TextBrush}" />
+            <Border x:Name="SeekTipBody" Background="{DynamicResource Surface3Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8,3">
+                <TextBlock x:Name="SeekTipText" FontSize="13" Foreground="{DynamicResource TextBrush}" />
             </Border>
         </Popup>
 

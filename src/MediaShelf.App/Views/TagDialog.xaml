@@ -12,10 +12,10 @@
     <StackPanel Margin="24,20,24,20">
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
 
-        <TextBlock x:Name="CurrentHeading" Text="付けているタグ" Margin="0,16,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
-        <Border CornerRadius="8" Background="{StaticResource BgBrush}" Padding="8,6" MinHeight="40">
+        <TextBlock x:Name="CurrentHeading" Text="付けているタグ" Margin="0,16,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" />
+        <Border CornerRadius="8" Background="{DynamicResource BgBrush}" Padding="8,6" MinHeight="40">
             <Grid>
-                <TextBlock x:Name="NoTags" Text="まだタグはありません" FontSize="13" Margin="4,4" Foreground="{StaticResource MutedBrush}" />
+                <TextBlock x:Name="NoTags" Text="まだタグはありません" FontSize="13" Margin="4,4" Foreground="{DynamicResource MutedBrush}" />
                 <ItemsControl x:Name="CurrentList">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -24,7 +24,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Style="{StaticResource TagChip}" Background="{StaticResource AccentSoftBrush}" BorderBrush="{StaticResource AccentBrush}">
+                            <Border Style="{StaticResource TagChip}" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{Binding}" VerticalAlignment="Center" />
                                     <Button Style="{StaticResource ChipRemoveButton}" Tag="{Binding}" Click="OnRemove" ToolTip="外す" />
@@ -38,10 +38,10 @@
 
         <DockPanel Margin="0,12,0,0">
             <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="追加" Margin="8,0,0,0" Click="OnAdd" />
-            <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1">
+            <Border CornerRadius="8" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1">
                 <Grid>
                     <!-- v0.60.0: 未入力のときの例（入れ始めると消える） -->
-                    <TextBlock Margin="12,7" IsHitTestVisible="False" Foreground="{StaticResource MutedBrush}" Text="タグを入力（例: ジャンル:SF）">
+                    <TextBlock Margin="12,7" IsHitTestVisible="False" Foreground="{DynamicResource MutedBrush}" Text="タグを入力（例: ジャンル:SF）">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -54,18 +54,18 @@
                         </TextBlock.Style>
                     </TextBlock>
                     <TextBox x:Name="InputBox" Margin="10,7" Background="Transparent" BorderThickness="0"
-                             Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
+                             Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
                              AutomationProperties.Name="追加するタグ"
-                             SelectionBrush="{StaticResource AccentBrush}" TextChanged="OnInputChanged" KeyDown="OnInputKeyDown" />
+                             SelectionBrush="{DynamicResource AccentBrush}" TextChanged="OnInputChanged" KeyDown="OnInputKeyDown" />
                 </Grid>
             </Border>
         </DockPanel>
-        <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+        <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
                    Text="「軸:値」の形（例「原作:東方」「ジャンル:甘々」）でも、そのままの言葉でも付けられます。カンマ・読点で区切ると一度に複数を追加します。全角/半角・大文字/小文字の違いは同じタグとして扱います。" />
-        <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+        <TextBlock x:Name="ErrorText" Margin="0,6,0,0" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
 
         <StackPanel x:Name="PartialPanel">
-            <TextBlock Text="一部の作品に付いているタグ（クリックで全部に付ける・× で全部から外す）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock Text="一部の作品に付いているタグ（クリックで全部に付ける・× で全部から外す）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" />
             <ItemsControl x:Name="PartialList">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -74,7 +74,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Style="{StaticResource TagChip}" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}">
+                        <Border Style="{StaticResource TagChip}" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource AccentBrush}">
                             <StackPanel Orientation="Horizontal">
                                 <Button Style="{StaticResource ChipTextButton}" Content="{Binding}" Tag="{Binding}" Click="OnPromote" ToolTip="選んだ作品すべてに付ける" />
                                 <Button Style="{StaticResource ChipRemoveButton}" Tag="{Binding}" Click="OnRemovePartial" ToolTip="選んだ作品すべてから外す" />
@@ -86,7 +86,7 @@
         </StackPanel>
 
         <StackPanel x:Name="CandidatePanel">
-            <TextBlock Text="名前から読み取った候補（クリックで追加）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock Text="名前から読み取った候補（クリックで追加）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" />
             <ItemsControl x:Name="CandidateList">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -102,7 +102,7 @@
         </StackPanel>
 
         <StackPanel x:Name="SuggestionPanel">
-            <TextBlock x:Name="SuggestionHeading" Text="よく使うタグ（クリックで追加）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
+            <TextBlock x:Name="SuggestionHeading" Text="よく使うタグ（クリックで追加）" Margin="0,14,0,6" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" />
             <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="SuggestionList">
                     <ItemsControl.ItemsPanel>
@@ -114,7 +114,7 @@
                         <DataTemplate>
                             <Button Style="{StaticResource ChipButton}" Tag="{Binding Name}" Click="OnSuggestion">
                                 <TextBlock>
-                                    <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Count, Mode=OneWay}" Foreground="{StaticResource MutedBrush}" FontSize="13" />
+                                    <Run Text="{Binding Name, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Count, Mode=OneWay}" Foreground="{DynamicResource MutedBrush}" FontSize="13" />
                                 </TextBlock>
                             </Button>
                         </DataTemplate>

@@ -7,50 +7,9 @@
     </ResourceDictionary.MergedDictionaries>
     <!--
         集めるの画面（MediaPick から移した画面）の色と部品（統合の段階3。2026-11-11）。
-        移した画面が使っていた色の名前（WPF-UI の名前と MediaPick の名前）を、MediaShelf の黒地・グレーの面・青の強調色に当て直す。
+        移した画面が使っていた色の名前（WPF-UI の名前）は、Palette.cs の Aliases で今の色に当てる。
         和モダンの見た目は持ち込まない（移行計画の方針）。
     -->
-
-    <!-- ───── WPF-UI の色の名前 ───── -->
-    <SolidColorBrush x:Key="ApplicationBackgroundBrush" Color="{StaticResource PanelColor}" />
-    <SolidColorBrush x:Key="TextFillColorPrimaryBrush" Color="{StaticResource TextColor}" />
-    <SolidColorBrush x:Key="TextFillColorSecondaryBrush" Color="{StaticResource SubtleTextColor}" />
-    <SolidColorBrush x:Key="TextFillColorTertiaryBrush" Color="{StaticResource MutedColor}" />
-    <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="{StaticResource SurfaceColor}" />
-    <SolidColorBrush x:Key="CardBackgroundFillColorSecondaryBrush" Color="{StaticResource Surface2Color}" />
-    <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="{StaticResource BorderColor}" />
-    <SolidColorBrush x:Key="ControlFillColorSecondaryBrush" Color="{StaticResource Surface2Color}" />
-    <SolidColorBrush x:Key="SubtleFillColorSecondaryBrush" Color="{StaticResource Surface3Color}" />
-    <SolidColorBrush x:Key="SubtleFillColorTertiaryBrush" Color="{StaticResource Surface2Color}" />
-    <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="{StaticResource BorderColor}" />
-    <SolidColorBrush x:Key="SystemAccentColorPrimaryBrush" Color="{StaticResource AccentColor}" />
-    <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="{StaticResource DangerTextColor}" />
-
-    <!-- ───── MediaPick の色の名前（墨→白い文字、紙→グレーの面、朱→青） ───── -->
-
-    <SolidColorBrush x:Key="MediaPickSumiBrush" Color="{StaticResource TextColor}" />
-    <SolidColorBrush x:Key="MediaPickSumiSoftBrush" Color="{StaticResource Surface3Color}" />
-    <SolidColorBrush x:Key="MediaPickInkBrush" Color="{StaticResource SubtleTextColor}" />
-    <SolidColorBrush x:Key="MediaPickMutedBrush" Color="{StaticResource MutedColor}" />
-    <SolidColorBrush x:Key="MediaPickKinariBrush" Color="{StaticResource PanelColor}" />
-    <SolidColorBrush x:Key="MediaPickPaperBrush" Color="{StaticResource SurfaceColor}" />
-    <SolidColorBrush x:Key="MediaPickPaperDeepBrush" Color="{StaticResource Surface2Color}" />
-    <SolidColorBrush x:Key="MediaPickWashiBrush" Color="{StaticResource Surface3Color}" />
-    <SolidColorBrush x:Key="MediaPickLineBrush" Color="{StaticResource BorderColor}" />
-    <SolidColorBrush x:Key="MediaPickShuBrush" Color="{StaticResource AccentColor}" />
-    <SolidColorBrush x:Key="MediaPickShuDarkBrush" Color="{StaticResource AccentDeepColor}" />
-    <SolidColorBrush x:Key="MediaPickShuBrightBrush" Color="{StaticResource Accent2Color}" />
-    <SolidColorBrush x:Key="MediaPickAiBrush" Color="{StaticResource AccentSoftColor}" />
-    <SolidColorBrush x:Key="MediaPickKinBrush" Color="{StaticResource WarningColor}" />
-    <SolidColorBrush x:Key="MediaPickKinLightBrush" Color="{StaticResource WarningColor}" />
-    <SolidColorBrush x:Key="MediaPickOnSumiBrush" Color="{StaticResource BgColor}" />
-    <SolidColorBrush x:Key="MediaPickOnSumiMutedBrush" Color="{StaticResource Surface3Color}" />
-
-    <LinearGradientBrush x:Key="MediaPickShineBrush" StartPoint="0,0" EndPoint="1,0">
-        <GradientStop Color="{StaticResource AccentColor}" Offset="0" />
-        <GradientStop Color="{StaticResource Accent2Color}" Offset="0.5" />
-        <GradientStop Color="{StaticResource AccentColor}" Offset="1" />
-    </LinearGradientBrush>
 
     <FontFamily x:Key="MediaPickMincho">Yu Gothic UI, Meiryo UI, Segoe UI</FontFamily>
     <FontFamily x:Key="MediaPickGothic">Yu Gothic UI, Meiryo UI, Segoe UI</FontFamily>
@@ -58,13 +17,13 @@
     <Style x:Key="MediaPickHeading" TargetType="TextBlock">
         <Setter Property="FontWeight" Value="Bold" />
         <Setter Property="FontSize" Value="22" />
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
     </Style>
 
     <Style x:Key="MediaPickSectionLabel" TargetType="TextBlock">
         <Setter Property="FontSize" Value="13" />
         <Setter Property="FontWeight" Value="Bold" />
-        <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
         <Setter Property="Margin" Value="14,14,0,4" />
     </Style>
 
@@ -73,8 +32,8 @@
 
     <!-- ───── ボタン ───── -->
     <Style TargetType="{x:Type ui:Button}">
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-        <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="Padding" Value="12,6" />
         <Setter Property="FontSize" Value="13" />
@@ -119,7 +78,7 @@
         </Setter>
         <Style.Triggers>
             <Trigger Property="Appearance" Value="Primary">
-                <Setter Property="Background" Value="{StaticResource AccentBrush}" />
+                <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
                 <Setter Property="Foreground" Value="White" />
                 <Setter Property="FontWeight" Value="SemiBold" />
             </Trigger>
@@ -127,12 +86,12 @@
                 <Setter Property="Background" Value="Transparent" />
             </Trigger>
             <Trigger Property="Appearance" Value="Caution">
-                <Setter Property="Background" Value="{StaticResource WarningSoftBrush}" />
-                <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
-                <Setter Property="BorderBrush" Value="{StaticResource WarningBrush}" />
+                <Setter Property="Background" Value="{DynamicResource WarningSoftBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
             </Trigger>
             <Trigger Property="Appearance" Value="Danger">
-                <Setter Property="Background" Value="{StaticResource DangerBrush}" />
+                <Setter Property="Background" Value="{DynamicResource DangerBrush}" />
                 <Setter Property="Foreground" Value="White" />
             </Trigger>
         </Style.Triggers>
@@ -140,25 +99,25 @@
 
     <!-- ───── 入力欄 ───── -->
     <Style TargetType="{x:Type ui:TextBox}">
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-        <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
-        <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}" />
-        <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+        <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
         <Setter Property="Padding" Value="10,6" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ui:TextBox}">
-                    <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                    <Border x:Name="Bd" CornerRadius="8" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                         <Grid Margin="{TemplateBinding Padding}">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <ContentPresenter x:Name="IconPart" Content="{TemplateBinding Icon}" Margin="0,0,8,0" VerticalAlignment="Center"
-                                              TextElement.Foreground="{StaticResource MutedBrush}" />
-                            <TextBlock x:Name="Hint" Grid.Column="1" Text="{TemplateBinding PlaceholderText}" Foreground="{StaticResource MutedBrush}"
+                                              TextElement.Foreground="{DynamicResource MutedBrush}" />
+                            <TextBlock x:Name="Hint" Grid.Column="1" Text="{TemplateBinding PlaceholderText}" Foreground="{DynamicResource MutedBrush}"
                                        VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Visibility="Collapsed" Margin="2,0,0,0"
                                        TextTrimming="CharacterEllipsis" IsHitTestVisible="False" />
                             <ScrollViewer x:Name="PART_ContentHost" Grid.Column="1" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
@@ -172,7 +131,7 @@
                             <Setter TargetName="Hint" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
@@ -195,12 +154,12 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ui:ToggleSwitch}">
                     <Grid Background="Transparent">
-                        <Border x:Name="Track" Width="40" Height="22" CornerRadius="11" Background="{StaticResource Surface3Brush}" />
+                        <Border x:Name="Track" Width="40" Height="22" CornerRadius="11" Background="{DynamicResource Surface3Brush}" />
                         <Ellipse x:Name="Knob" Width="16" Height="16" Fill="White" HorizontalAlignment="Left" Margin="3,0,0,0" />
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Track" Property="Background" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentBrush}" />
                             <Setter TargetName="Knob" Property="Margin" Value="21,0,0,0" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
@@ -218,7 +177,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ui:ProgressRing}">
                     <Viewbox>
-                        <Path Width="16" Height="16" Stroke="{StaticResource AccentBrush}" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                        <Path Width="16" Height="16" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                               Data="M8,1.5 A6.5,6.5 0 1 1 1.5,8" RenderTransformOrigin="0.5,0.5">
                             <Path.RenderTransform>
                                 <RotateTransform x:Name="Spin" />
@@ -248,7 +207,7 @@
 
     <!-- ───── 選ぶ欄（MediaShelf の画面には ComboBox がないので、ここで暗い見た目にする） ───── -->
     <Style TargetType="ComboBoxItem">
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Padding" Value="10,6" />
         <Setter Property="Template">
             <Setter.Value>
@@ -258,10 +217,10 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface3Brush}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -270,8 +229,8 @@
     </Style>
 
     <Style TargetType="ComboBox">
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-        <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="Padding" Value="10,4,30,4" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -283,13 +242,13 @@
                                       IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                             <ToggleButton.Template>
                                 <ControlTemplate TargetType="ToggleButton">
-                                    <Border x:Name="Bd" CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
-                                        <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="{StaticResource MutedBrush}"
+                                    <Border x:Name="Bd" CornerRadius="8" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                        <TextBlock Text="&#xE70D;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" Foreground="{DynamicResource MutedBrush}"
                                                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0" />
                                     </Border>
                                     <ControlTemplate.Triggers>
                                         <Trigger Property="IsMouseOver" Value="True">
-                                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface3Brush}" />
                                         </Trigger>
                                     </ControlTemplate.Triggers>
                                 </ControlTemplate>
@@ -299,11 +258,11 @@
                                           Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                           ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" />
                         <TextBox x:Name="PART_EditableTextBox" Visibility="Collapsed" Margin="6,2,28,2" Background="Transparent" BorderThickness="0"
-                                 Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}" VerticalContentAlignment="Center"
+                                 Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}" VerticalContentAlignment="Center"
                                  IsReadOnly="{TemplateBinding IsReadOnly}" />
                         <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade"
                                IsOpen="{TemplateBinding IsDropDownOpen}">
-                            <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="4" Margin="0,4,0,0"
+                            <Border CornerRadius="8" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="4" Margin="0,4,0,0"
                                     MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
                                     MaxHeight="{TemplateBinding MaxDropDownHeight}">
                                 <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -328,24 +287,24 @@
 
     <!-- ───── 表（確認・保存の一覧・YouTube の一覧表示。2026-12-16: 前は Windows の白い表のままで、暗い画面から浮いていた） ───── -->
     <Style TargetType="DataGrid">
-        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+        <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="RowBackground" Value="Transparent" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="RowHeight" Value="36" />
     </Style>
     <Style TargetType="DataGridColumnHeader">
-        <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
-        <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
+        <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Padding" Value="10,8" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="DataGridColumnHeader">
                     <Grid>
-                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+                        <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
                             <ContentPresenter VerticalAlignment="Center" />
                         </Border>
                         <Thumb x:Name="PART_LeftHeaderGripper" HorizontalAlignment="Left" Width="6" Cursor="SizeWE" Opacity="0" />
@@ -359,15 +318,15 @@
         <Setter Property="Background" Value="Transparent" />
         <Style.Triggers>
             <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
+                <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
             </Trigger>
             <Trigger Property="IsSelected" Value="True">
-                <Setter Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
             </Trigger>
         </Style.Triggers>
     </Style>
     <Style TargetType="DataGridCell">
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="DataGridCell">
@@ -376,7 +335,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -384,8 +343,8 @@
         </Setter>
     </Style>
     <Style TargetType="DatePickerTextBox">
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-        <Setter Property="CaretBrush" Value="{StaticResource TextBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Template">
             <Setter.Value>
@@ -399,9 +358,9 @@
         </Setter>
     </Style>
     <Style TargetType="DatePicker">
-        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
-        <Setter Property="Background" Value="{StaticResource Surface2Brush}" />
-        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+        <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Height" Value="32" />
         <Setter Property="MinWidth" Value="124" />
@@ -413,14 +372,14 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type ui:InfoBar}">
-                    <Border x:Name="Bd" CornerRadius="8" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" Padding="12,8">
+                    <Border x:Name="Bd" CornerRadius="8" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" Padding="12,8">
                         <DockPanel>
                             <Button x:Name="PART_Close" DockPanel.Dock="Right" Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                    Foreground="{StaticResource MutedBrush}" Background="Transparent" BorderThickness="0" Cursor="Hand" VerticalAlignment="Top" Padding="4" />
-                            <Border x:Name="Mark" DockPanel.Dock="Left" Width="4" CornerRadius="2" Background="{StaticResource AccentBrush}" Margin="0,0,10,0" />
+                                    Foreground="{DynamicResource MutedBrush}" Background="Transparent" BorderThickness="0" Cursor="Hand" VerticalAlignment="Top" Padding="4" />
+                            <Border x:Name="Mark" DockPanel.Dock="Left" Width="4" CornerRadius="2" Background="{DynamicResource AccentBrush}" Margin="0,0,10,0" />
                             <StackPanel>
                                 <TextBlock Text="{TemplateBinding Title}" FontWeight="SemiBold" Foreground="White" />
-                                <TextBlock Text="{TemplateBinding Message}" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" FontSize="13" />
+                                <TextBlock Text="{TemplateBinding Message}" Foreground="{DynamicResource SubtleTextBrush}" TextWrapping="Wrap" Margin="0,2,0,0" FontSize="13" />
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -429,13 +388,13 @@
                             <Setter TargetName="PART_Close" Property="Visibility" Value="Collapsed" />
                         </Trigger>
                         <Trigger Property="Severity" Value="Success">
-                            <Setter TargetName="Mark" Property="Background" Value="{StaticResource SuccessBrush}" />
+                            <Setter TargetName="Mark" Property="Background" Value="{DynamicResource SuccessBrush}" />
                         </Trigger>
                         <Trigger Property="Severity" Value="Warning">
-                            <Setter TargetName="Mark" Property="Background" Value="{StaticResource WarningBrush}" />
+                            <Setter TargetName="Mark" Property="Background" Value="{DynamicResource WarningBrush}" />
                         </Trigger>
                         <Trigger Property="Severity" Value="Error">
-                            <Setter TargetName="Mark" Property="Background" Value="{StaticResource DangerBrush}" />
+                            <Setter TargetName="Mark" Property="Background" Value="{DynamicResource DangerBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

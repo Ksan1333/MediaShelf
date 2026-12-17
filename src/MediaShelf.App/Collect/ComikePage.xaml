@@ -18,25 +18,25 @@
         </ResourceDictionary.MergedDictionaries>
         <Style x:Key="Sub" TargetType="TextBlock">
             <Setter Property="FontSize" Value="13"/>
-            <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}"/>
         </Style>
         <Style x:Key="Section" TargetType="TextBlock">
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
         </Style>
         <!-- 絞り込みの札（選んだものは青い地と枠。作者別と同じ） -->
         <ControlTemplate x:Key="ChipTemplate" TargetType="ToggleButton">
-            <Border x:Name="Bd" CornerRadius="13" Padding="{TemplateBinding Padding}" BorderThickness="1" Background="{StaticResource Surface2Brush}" BorderBrush="Transparent">
+            <Border x:Name="Bd" CornerRadius="13" Padding="{TemplateBinding Padding}" BorderThickness="1" Background="{DynamicResource Surface2Brush}" BorderBrush="Transparent">
                 <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}"/>
+                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface3Brush}"/>
                 </Trigger>
                 <Trigger Property="IsChecked" Value="True">
-                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}"/>
-                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter TargetName="Bd" Property="Opacity" Value="0.45"/>
@@ -44,7 +44,7 @@
             </ControlTemplate.Triggers>
         </ControlTemplate>
         <Style x:Key="Chip" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Height" Value="28"/>
@@ -55,7 +55,7 @@
             <Setter Property="Template" Value="{StaticResource ChipTemplate}"/>
         </Style>
         <Style x:Key="MarkChip" TargetType="ToggleButton">
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
             <Setter Property="FontSize" Value="15"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Height" Value="28"/>
@@ -67,7 +67,7 @@
         </Style>
         <!-- 真ん中の切り替え（カット・配置図・サイト） -->
         <Style x:Key="ModeButton" TargetType="RadioButton">
-            <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Height" Value="28"/>
             <Setter Property="Padding" Value="12,0"/>
@@ -84,11 +84,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                             </Trigger>
                             <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface3Brush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -97,7 +97,7 @@
         </Style>
         <!-- ホールのタブ（日のタブより弱く。選んだものは下線） -->
         <Style x:Key="HallTab" TargetType="ListBoxItem">
-            <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}"/>
             <Setter Property="Template">
@@ -108,11 +108,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
-                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
                                 <Setter Property="FontWeight" Value="SemiBold"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
@@ -134,11 +134,11 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource Surface2Brush}"/>
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Surface2Brush}"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource AccentSoftBrush}"/>
-                                <Setter TargetName="Bg" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -165,16 +165,16 @@
         </Style>
         <!-- サークルのカード：カット（なければ代表の作品）・場所・名前 -->
         <DataTemplate x:Key="CircleCard" DataType="{x:Type local:ComikeEntry}">
-            <Border x:Name="Card" Margin="0,0,10,10" CornerRadius="10" BorderThickness="2" BorderBrush="Transparent" Background="{StaticResource SurfaceBrush}" Cursor="Hand"
+            <Border x:Name="Card" Margin="0,0,10,10" CornerRadius="10" BorderThickness="2" BorderBrush="Transparent" Background="{DynamicResource SurfaceBrush}" Cursor="Hand"
                     ToolTip="{Binding Hint}" MouseLeftButtonDown="OnCardClick" MouseRightButtonUp="OnCardRightClick">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Bottom" Margin="8,6,8,8">
-                        <TextBlock Text="{Binding Place}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Accent2Brush}"/>
-                        <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Place}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Accent2Brush}"/>
+                        <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <Border CornerRadius="8,8,0,0" Background="{StaticResource Surface2Brush}" ClipToBounds="True">
+                    <Border CornerRadius="8,8,0,0" Background="{DynamicResource Surface2Brush}" ClipToBounds="True">
                         <Grid Height="{Binding CardImageHeight, RelativeSource={RelativeSource AncestorType=local:ComikePage}}" ClipToBounds="True">
-                            <TextBlock Text="カットなし" FontSize="13" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoImageVisibility}"/>
+                            <TextBlock Text="カットなし" FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding NoImageVisibility}"/>
                             <Image x:Name="Art" Style="{StaticResource Picture}" Source="{Binding Image}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Top"/>
                             <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Width="26" Height="26" CornerRadius="13" Background="{Binding Brush}" Visibility="{Binding MarkVisibility}">
                                 <TextBlock Text="{Binding Mark}" FontSize="14" FontWeight="Bold" Foreground="#FF101012" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -189,11 +189,11 @@
             </Border>
             <DataTemplate.Triggers>
                 <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Card" Property="Background" Value="{StaticResource Surface2Brush}"/>
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource Surface2Brush}"/>
                 </Trigger>
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                    <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
-                    <Setter TargetName="Card" Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
@@ -226,8 +226,8 @@
                 <RadioButton x:Name="ShowKnown" Style="{StaticResource Chip}" GroupName="ComikeScope" Checked="OnScopeChanged" ToolTip="作者別に登録している作者のうち、この回に出るサークル（アカウントが同じもの）"/>
                 <RadioButton x:Name="ShowEverything" Style="{StaticResource Chip}" GroupName="ComikeScope" Checked="OnScopeChanged" ToolTip="この回のすべてのサークル"/>
                 <StackPanel Orientation="Horizontal" Margin="8,0,0,0">
-                    <ToggleButton x:Name="OnlyMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{StaticResource FavoriteBrush}" Click="OnMarkFilter" ToolTip="本命だけ"/>
-                    <ToggleButton x:Name="OnlyWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{StaticResource Accent2Brush}" Click="OnMarkFilter" ToolTip="行きたいだけ"/>
+                    <ToggleButton x:Name="OnlyMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnMarkFilter" ToolTip="本命だけ"/>
+                    <ToggleButton x:Name="OnlyWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnMarkFilter" ToolTip="行きたいだけ"/>
                     <ToggleButton x:Name="OnlyMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnMarkFilter" ToolTip="余裕があればだけ"/>
                 </StackPanel>
             </WrapPanel>
@@ -243,8 +243,8 @@
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Left" Width="20" Text="{Binding Mark}" FontSize="14" Foreground="{Binding Brush}" VerticalAlignment="Center"/>
                             <StackPanel>
-                                <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding SubText}" FontSize="13" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding SubText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </DockPanel>
                     </DataTemplate>
@@ -254,7 +254,7 @@
 
         <!-- ───── 日・ホールと、真ん中の切り替え ───── -->
         <DockPanel x:Name="TabsRow" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,0,0,10">
-            <Border DockPanel.Dock="Right" Margin="12,0,0,0" Padding="2" CornerRadius="8" Background="{StaticResource Surface2Brush}" VerticalAlignment="Top">
+            <Border DockPanel.Dock="Right" Margin="12,0,0,0" Padding="2" CornerRadius="8" Background="{DynamicResource Surface2Brush}" VerticalAlignment="Top">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="CutsMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE8B9;" Content="カット" IsChecked="True" Checked="OnModeChanged" ToolTip="サークルカットを並べる"/>
                     <RadioButton x:Name="MapMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE707;" Content="配置図" Checked="OnModeChanged" ToolTip="ホールの配置図に、お気に入りの場所を出す"/>
@@ -285,7 +285,7 @@
                         <DataTemplate DataType="{x:Type local:ComikeTab}">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{Binding Text}" FontSize="13"/>
-                                <TextBlock Text="{Binding Count, StringFormat=N0}" FontSize="13" Margin="5,0,0,0" Foreground="{StaticResource MutedBrush}"/>
+                                <TextBlock Text="{Binding Count, StringFormat=N0}" FontSize="13" Margin="5,0,0,0" Foreground="{DynamicResource MutedBrush}"/>
                             </StackPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
@@ -294,14 +294,14 @@
         </DockPanel>
 
         <!-- 作者別にまだ登録していないお気に入りがあるとき -->
-        <Border x:Name="RegisterBar" Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="14,7,7,7" CornerRadius="8" Background="{StaticResource AccentSoftBrush}" Visibility="Collapsed">
+        <Border x:Name="RegisterBar" Grid.Row="2" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,0,0,10" Padding="14,7,7,7" CornerRadius="8" Background="{DynamicResource AccentSoftBrush}" Visibility="Collapsed">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Style="{StaticResource ToolButton}" Click="OnHideRegisterBar" ToolTip="閉じる" AutomationProperties.Name="閉じる">
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" FontSize="11"/>
                 </Button>
                 <ui:Button x:Name="RegisterButton" DockPanel.Dock="Right" Content="作者別に登録" Appearance="Primary" Padding="12,4" Margin="12,0,6,0" Click="OnRegister"
                            ToolTip="お気に入りのサークルの作者を作者別に登録し、お気に入りと「C109」「C109-1日目」・ジャンルのタグを付ける"/>
-                <TextBlock x:Name="RegisterText" FontSize="13" Foreground="{StaticResource TextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                <TextBlock x:Name="RegisterText" FontSize="13" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center" TextWrapping="Wrap"/>
             </DockPanel>
         </Border>
 
@@ -331,7 +331,7 @@
                 </ListBox.ItemTemplate>
             </ListBox>
 
-            <Border x:Name="MapPane" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource BorderBrush}" Margin="0,0,0,4" Visibility="Collapsed">
+            <Border x:Name="MapPane" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Margin="0,0,0,4" Visibility="Collapsed">
                 <DockPanel>
                     <!-- 凡例と大きさのボタンは、図に重ねない -->
                     <DockPanel DockPanel.Dock="Bottom" Margin="14,0,8,6">
@@ -340,7 +340,7 @@
                             <Button Style="{StaticResource ToolButton}" Click="OnMapZoomIn" ToolTip="大きく（＋・ホイール）" AutomationProperties.Name="大きく"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;"/></Button>
                             <Button Style="{StaticResource ToolButton}" Click="OnMapFit" ToolTip="ホール全体を見せる（0）"><TextBlock Text="全体" FontSize="13"/></Button>
                         </StackPanel>
-                        <TextBlock FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SubtleTextBrush}"><Run Text="●" Foreground="{StaticResource WarningFillBrush}"/><Run Text=" 本命　"/><Run Text="●" Foreground="{StaticResource Accent2FillBrush}"/><Run Text=" 行きたい　"/><Run Text="●" Foreground="#FFB8B8C0"/><Run Text=" 余裕があれば　"/><Run Text="●" Foreground="{StaticResource SuccessFillBrush}"/><Run Text=" 作者別の人"/></TextBlock>
+                        <TextBlock FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubtleTextBrush}"><Run Text="●" Foreground="{DynamicResource WarningFillBrush}"/><Run Text=" 本命　"/><Run Text="●" Foreground="{DynamicResource Accent2FillBrush}"/><Run Text=" 行きたい　"/><Run Text="●" Foreground="#FFB8B8C0"/><Run Text=" 余裕があれば　"/><Run Text="●" Foreground="{DynamicResource SuccessFillBrush}"/><Run Text=" 作者別の人"/></TextBlock>
                     </DockPanel>
                     <local:ComikeMapView x:Name="Map" Margin="6,6,6,2"/>
                 </DockPanel>
@@ -368,18 +368,18 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type local:ComikeSite}">
-                                <ToggleButton Content="{Binding Label}" IsChecked="{Binding IsCurrent, Mode=OneWay}" Click="OnSiteTab" ToolTip="{Binding Url}" Foreground="{StaticResource TextBrush}"
+                                <ToggleButton Content="{Binding Label}" IsChecked="{Binding IsCurrent, Mode=OneWay}" Click="OnSiteTab" ToolTip="{Binding Url}" Foreground="{DynamicResource TextBrush}"
                                               FontSize="13" Height="28" Padding="11,0" Margin="0,1,6,4" Cursor="Hand" Template="{StaticResource ChipTemplate}"/>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </DockPanel>
-                <Border x:Name="BrowserHost" CornerRadius="10" BorderThickness="1" BorderBrush="{StaticResource BorderBrush}" Background="{StaticResource SurfaceBrush}" Margin="0,0,0,4"/>
+                <Border x:Name="BrowserHost" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource SurfaceBrush}" Margin="0,0,0,4"/>
             </DockPanel>
 
             <!-- まだ何もない・見つからない・読み込み中 -->
             <StackPanel x:Name="EmptyPane" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460" Visibility="Collapsed">
-                <TextBlock x:Name="EmptyTitle" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}"/>
+                <TextBlock x:Name="EmptyTitle" FontSize="18" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
                 <TextBlock x:Name="EmptyText" Style="{StaticResource Sub}" FontSize="14" Margin="0,10,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
                 <StackPanel x:Name="EmptyButtons" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
                     <ui:Button x:Name="EmptyImport" Content="PDF を取り込む…" Appearance="Primary" Icon="{ui:SymbolIcon DocumentArrowUp20}" Padding="14,7" Margin="0,0,8,0" Click="OnImport"/>
@@ -391,37 +391,37 @@
         </Grid>
 
         <!-- ───── 右：選んだサークル ───── -->
-        <Border x:Name="DetailPane" Grid.Row="3" Grid.Column="3" Margin="12,0,0,4" CornerRadius="12" Background="{StaticResource SurfaceBrush}">
+        <Border x:Name="DetailPane" Grid.Row="3" Grid.Column="3" Margin="12,0,0,4" CornerRadius="12" Background="{DynamicResource SurfaceBrush}">
             <Grid>
                 <TextBlock x:Name="NoSelection" Style="{StaticResource Sub}" Text="サークルを選ぶと、場所と作品を出します。" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="24"/>
                 <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Visibility="Collapsed">
                     <StackPanel Margin="14,14,12,16">
                         <DockPanel>
                             <!-- カット。画像のファイルを落とす・右クリックで貼り付けもできる -->
-                            <Border x:Name="CutFrame" DockPanel.Dock="Left" Width="132" Height="188" CornerRadius="8" Background="{StaticResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" VerticalAlignment="Top"
+                            <Border x:Name="CutFrame" DockPanel.Dock="Left" Width="132" Height="188" CornerRadius="8" Background="{DynamicResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" VerticalAlignment="Top"
                                     MouseLeftButtonUp="OnCutClick" MouseRightButtonUp="OnCutRightClick" ToolTip="押すと、カットを保存する方法を選べます（画像のファイルを落としてもよい）">
                                 <Grid>
                                     <StackPanel x:Name="NoCut" VerticalAlignment="Center" Margin="8">
-                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" FontSize="18" HorizontalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}"/>
-                                        <TextBlock Text="サークルカットを&#10;保存" FontSize="13" Margin="0,8,0,0" TextAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}"/>
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" FontSize="18" HorizontalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}"/>
+                                        <TextBlock Text="サークルカットを&#10;保存" FontSize="13" Margin="0,8,0,0" TextAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}"/>
                                     </StackPanel>
                                     <Image x:Name="CutImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                                 </Grid>
                             </Border>
                             <StackPanel Margin="14,0,0,0">
                                 <TextBlock x:Name="DayText" Style="{StaticResource Sub}"/>
-                                <TextBlock x:Name="PlaceText" FontSize="24" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" Margin="0,1,0,0"/>
+                                <TextBlock x:Name="PlaceText" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,1,0,0"/>
                                 <Button x:Name="HallButton" Style="{StaticResource CrumbButton}" Margin="-6,0,0,0" HorizontalAlignment="Left" Click="OnShowOnMap" ToolTip="配置図でこの場所を見る"/>
                                 <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                                    <ToggleButton x:Name="MarkMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{StaticResource FavoriteBrush}" Click="OnSetMark" ToolTip="本命"/>
-                                    <ToggleButton x:Name="MarkWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{StaticResource Accent2Brush}" Click="OnSetMark" ToolTip="行きたい"/>
+                                    <ToggleButton x:Name="MarkMust" Style="{StaticResource MarkChip}" Content="◎" Foreground="{DynamicResource FavoriteBrush}" Click="OnSetMark" ToolTip="本命"/>
+                                    <ToggleButton x:Name="MarkWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnSetMark" ToolTip="行きたい"/>
                                     <ToggleButton x:Name="MarkMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnSetMark" ToolTip="余裕があれば"/>
                                 </StackPanel>
                                 <TextBlock x:Name="MarkText" Style="{StaticResource Sub}" Margin="0,5,0,0" TextWrapping="Wrap"/>
                             </StackPanel>
                         </DockPanel>
-                        <TextBlock x:Name="NameText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0" Foreground="{StaticResource TextBrush}"/>
-                        <TextBlock x:Name="AuthorText" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{StaticResource SubtleTextBrush}"/>
+                        <TextBlock x:Name="NameText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0" Foreground="{DynamicResource TextBrush}"/>
+                        <TextBlock x:Name="AuthorText" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}"/>
                         <TextBlock x:Name="GenreText" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,4,0,0"/>
 
                         <ItemsControl x:Name="SiteButtons" Focusable="False" Margin="0,12,0,0">
@@ -448,9 +448,9 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate DataType="{x:Type local:ComikeWorkTile}">
-                                    <Border Margin="0,0,6,6" Height="96" CornerRadius="7" Background="{StaticResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" ToolTip="{Binding Hint}" MouseLeftButtonUp="OnWorkClick">
+                                    <Border Margin="0,0,6,6" Height="96" CornerRadius="7" Background="{DynamicResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" ToolTip="{Binding Hint}" MouseLeftButtonUp="OnWorkClick">
                                         <Grid ClipToBounds="True">
-                                            <TextBlock Text="{Binding Site}" FontSize="13" Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
+                                            <TextBlock Text="{Binding Site}" FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
                                             <Image Style="{StaticResource Picture}" Source="{Binding Image}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                         </Grid>
                                     </Border>

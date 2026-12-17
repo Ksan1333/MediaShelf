@@ -13,27 +13,27 @@
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
         <DockPanel Margin="0,16,0,0">
             <TextBlock x:Name="Extension" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
-                       Foreground="{StaticResource MutedBrush}" />
-            <Border CornerRadius="8" Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource AccentBrush}" BorderThickness="1">
+                       Foreground="{DynamicResource MutedBrush}" />
+            <Border CornerRadius="8" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1">
                 <TextBox x:Name="NameBox" Margin="10,7" Background="Transparent" BorderThickness="0"
-                         Foreground="{StaticResource TextBrush}" CaretBrush="{StaticResource TextBrush}"
-                         SelectionBrush="{StaticResource AccentBrush}" TextChanged="OnNameChanged" />
+                         Foreground="{DynamicResource TextBrush}" CaretBrush="{DynamicResource TextBrush}"
+                         SelectionBrush="{DynamicResource AccentBrush}" TextChanged="OnNameChanged" />
             </Border>
         </DockPanel>
-        <TextBlock x:Name="ErrorText" Margin="0,8,0,0" Foreground="{StaticResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
-        <TextBlock x:Name="PreviewLabel" Text="変更内容" Margin="0,14,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource MutedBrush}" />
-        <Border x:Name="PreviewPanel" CornerRadius="8" Background="{StaticResource BgBrush}" Padding="10,8" MaxHeight="160">
+        <TextBlock x:Name="ErrorText" Margin="0,8,0,0" Foreground="{DynamicResource DangerTextBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
+        <TextBlock x:Name="PreviewLabel" Text="変更内容" Margin="0,14,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource MutedBrush}" />
+        <Border x:Name="PreviewPanel" CornerRadius="8" Background="{DynamicResource BgBrush}" Padding="10,8" MaxHeight="160">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <ItemsControl x:Name="PreviewList">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <TextBlock Text="{Binding}" FontSize="13" Margin="0,2" TextWrapping="Wrap" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock Text="{Binding}" FontSize="13" Margin="0,2" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </ScrollViewer>
         </Border>
-        <TextBlock Margin="0,10,0,0" FontSize="13" Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"
+        <TextBlock Margin="0,10,0,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
                    Text="同じ名前のファイルがあるときは上書きしません。付属ファイル（字幕・JSON・表紙）も合わせて名前を変えます。" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button Style="{StaticResource GhostButton}" Content="キャンセル" IsCancel="True" MinWidth="96" />

@@ -83,11 +83,11 @@ internal sealed record RouteBarView
 /// <summary>サイトの画面の上の帯。<see cref="Show"/> で描き、押されたら知らせるだけ（何をするかは <see cref="CollectView"/>）。</summary>
 internal sealed partial class RouteBar : UserControl
 {
-    static readonly Brush CountBrush = Themes.Palette.Pick(0xFFB9DCFF, 0xFF0060C0);
+    static Brush CountBrush => Themes.Palette.Pick(0xFFB9DCFF, 0xFF0060C0);
     static readonly Brush TileBrush = Frozen(0x43, 0x43, 0x49);
-    static readonly Brush BarBrush = Themes.Palette.Brush("Surface"); // 帯の地（Theme.xaml の SurfaceBrush）。✓ や絵の輪に使う
-    static readonly Brush LineBrush = Themes.Palette.Brush("Surface3");
-    static readonly Brush DoneBrush = Themes.Palette.Brush("Accent");
+    static Brush BarBrush => Themes.Palette.Brush("Surface"); // 帯の地（Theme.xaml の SurfaceBrush）。✓ や絵の輪に使う
+    static Brush LineBrush => Themes.Palette.Brush("Surface3");
+    static Brush DoneBrush => Themes.Palette.Brush("Accent");
 
     /// <summary>サイトのアイコンを押した（画面の名前）。</summary>
     public event Action<string>? SiteChosen;

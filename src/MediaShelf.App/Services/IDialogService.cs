@@ -28,6 +28,9 @@ public interface IDialogService
 {
     string? PickFolder(string title);
 
+    /// <summary>画像のファイルを 1 つ選ぶ。キャンセルは null。</summary>
+    string? SelectPicture(string title) => null;
+
     /// <summary>
     /// フォルダーを複数選ぶ（2026-11-21 ユーザー希望「フォルダを足す画面で複数フォルダを選びたい」。Ctrl・Shift で何個でも選べる）。
     /// キャンセルは空。この画面を持たないもの（テストなど）は PickFolder の 1 つだけを返す。
@@ -129,6 +132,12 @@ public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<IReadOnlyList<M
 
 public sealed class WpfDialogService : IDialogService
 {
+    public string? SelectPicture(string title)
+    {
+        var dialog = new OpenFileDialog { Title = title, Filter = "画像|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff" };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
     public string? PickFolder(string title)
     {
         var dialog = new OpenFolderDialog { Title = title, Multiselect = false };

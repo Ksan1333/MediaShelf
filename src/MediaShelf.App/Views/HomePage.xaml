@@ -16,7 +16,7 @@
             <!-- アイコン・カード・検索欄で同じ動き（乗せると明るく、押すともう 1 段明るく） -->
             <Style x:Key="HomeButton" TargetType="Button">
                 <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="Background" Value="Transparent" />
                 <Setter Property="BorderBrush" Value="Transparent" />
                 <Setter Property="BorderThickness" Value="1" />
@@ -32,13 +32,13 @@
                                     <Setter TargetName="Bd" Property="CornerRadius" Value="23" />
                                 </Trigger>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
                                 </Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface3Brush}" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -55,11 +55,11 @@
             </Grid.RowDefinitions>
             <!-- まだ作品がないとき -->
             <Border Grid.Row="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" MaxWidth="560" CornerRadius="16" Padding="20,16" Margin="16,16,16,28"
-                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                     Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
-                    <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" FontSize="14"
+                    <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" FontSize="14"
                                Text="作品のあるフォルダーを選ぶだけです。中身を見て、動画・画像などに自動で分けます。" />
                     <StackPanel Orientation="Horizontal">
                         <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加…" Command="{Binding AddFoldersCommand}" />
@@ -68,11 +68,11 @@
             </Border>
             <StackPanel Grid.Row="1" Margin="16,0">
                 <Button x:Name="HomeSearch" Style="{StaticResource HomeButton}" MaxWidth="560" Height="46" Padding="18,0" HorizontalContentAlignment="Left"
-                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" Command="{Binding OpenHomeSearchCommand}"
+                        Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" Command="{Binding OpenHomeSearchCommand}"
                         AutomationProperties.Name="作品・作者・タグ・画面の名前で探す">
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="15" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
-                        <TextBlock Margin="12,0,0,0" Text="作品・作者・タグ・画面の名前で探す" FontSize="14" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="15" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+                        <TextBlock Margin="12,0,0,0" Text="作品・作者・タグ・画面の名前で探す" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                     </StackPanel>
                 </Button>
                 <!-- よく使う画面（左の一覧と同じ名前・アイコン・色） -->
@@ -107,7 +107,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Button Style="{StaticResource HomeButton}" Width="250" Height="78" Margin="7" Padding="18,0" HorizontalContentAlignment="Left"
-                                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" AutomationProperties.Name="{Binding Detail}"
+                                    Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" AutomationProperties.Name="{Binding Detail}"
                                     Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Page}">
                                 <StackPanel Orientation="Horizontal">
                                     <Border Style="{StaticResource NavTile}" Width="44" Height="44" CornerRadius="12" Background="{Binding Page, Converter={x:Static views:NavTiles.Brush}}">
@@ -118,10 +118,10 @@
                                         <TextBlock Text="{Binding Detail}" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
                                                     <Style.Triggers>
                                                         <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
-                                                            <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
                                                         </DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>

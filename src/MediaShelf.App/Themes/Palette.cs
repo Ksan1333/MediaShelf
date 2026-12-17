@@ -1,18 +1,26 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using Microsoft.Win32;
 
 namespace MediaShelf.App.Themes;
 
-/// <summary>画面の色（2026-12-16。Kiln の統合の段階 5）。System は Windows の「アプリ モードの選択」に合わせる。</summary>
+/// <summary>画面の色。System は Windows の「アプリ モードの選択」に合わせる。</summary>
 public enum AppTheme { Dark, Light, System }
 
+/// <summary>背景の画像の見え方。</summary>
+public enum PictureStrength { Faint, Medium, Clear }
+
+/// <summary>設定で選んだ見た目（テーマ・色の組・背景の画像）。</summary>
+public sealed record Look(AppTheme Theme = AppTheme.Dark, string Skin = "", string? Picture = null, PictureStrength Strength = PictureStrength.Medium);
+
 /// <summary>
-/// 画面の色の表。ダークとライトの 2 組があり、どちらを使うかは起動のときに 1 回だけ決める（色は StaticResource で配るので、開いたままでは変えない）。
-/// 色はここだけで定義する。Theme.xaml と CollectTheme.xaml が取り込み、コードで描く部品は <see cref="Pick"/> で選ぶ。
-/// ダークの値は MediaShelf Pocket のダークと同じ（2026-11-09 ユーザー希望）で、2026-12-15 に面を 1 段ずつ明るくした。
+/// 画面の色の表。ダークとライトの 2 組に、色の組（<see cref="Skin"/>）を重ねる。色はここだけで定義する。
+/// XAML は <c>{DynamicResource 〜Brush}</c> で使い、コードで描く部品は <see cref="Brush"/>・<see cref="Pick"/>・<see cref="Pen"/> を描くたびに呼ぶ
+/// （static readonly に覚えない）。<see cref="Apply"/> で、開いている画面もその場で替わる。
 /// </summary>
-public sealed class Palette : ResourceDictionary
+public sealed class Palette : LiveColors
 {
     /// <summary>名前・ダーク・ライト。名前に「Brush」を付けたブラシと、「Color」を付けた色を作る。</summary>
     private static readonly (string Name, uint Dark, uint Light)[] Table =
@@ -64,54 +72,221 @@ public sealed class Palette : ResourceDictionary
         ("Section7", 0xFF9BD88A, 0xFF3B7A2A),
     ];
 
-    /// <summary>ライトの色を使うか。</summary>
-    public static bool IsLight { get; private set; }
+    /// <summary>コードで描く部品と、集めるの画面が使う別の名前（右の名前と同じ色）。</summary>
+    private static readonly (string Name, string Of)[] Aliases =
+    [
+        ("ApplicationBackground", "Panel"),
+        ("TextFillColorPrimary", "Text"),
+        ("TextFillColorSecondary", "SubtleText"),
+        ("TextFillColorTertiary", "Muted"),
+        ("CardBackgroundFillColorDefault", "Surface"),
+        ("CardBackgroundFillColorSecondary", "Surface2"),
+        ("CardStrokeColorDefault", "Border"),
+        ("ControlFillColorSecondary", "Surface2"),
+        ("SubtleFillColorSecondary", "Surface3"),
+        ("SystemAccentColorPrimary", "Accent"),
+        ("SystemFillColorCritical", "DangerText"),
+    ];
+
+    /// <summary>1 つの見た目の、すべての色とブラシ（作ったら変えない。どのスレッドからも使える）。</summary>
+    private sealed class Set
+    {
+        private readonly bool _named;
+        public readonly bool IsLight;
+        public readonly Dictionary<string, Color> Colors = [];
+        public readonly Dictionary<string, Brush> Brushes = [];
+        public readonly ConcurrentDictionary<(uint, uint), Brush> Picks = new();
+        public readonly ConcurrentDictionary<(string, double, bool), Pen> Pens = new();
+
+        /// <param name="named">画面を替えるときに、このブラシを今の色のものへ取り替えてよいか（いつも黒い地の画面のものは替えない）。</param>
+        public Set(bool light, Skin skin, ImageSource? picture, PictureStrength strength, bool named)
+        {
+            (IsLight, _named) = (light, named);
+            foreach (var (name, dark, lit) in Table)
+                Add(name, skin.Tint(name, From(light ? lit : dark), light));
+            foreach (var (name, of) in Aliases)
+                Add(name, Colors[of]);
+            // 窓の地。背景の画像を敷いているときだけ、下の絵が透ける（ほかの面は、文字を読めるように透けない）。本体の面は窓の地に重なるので、その分うすく
+            var (chrome, panel) = picture is null ? (1.0, 1.0) : strength switch
+            {
+                PictureStrength.Faint => (0.86, 0.60),
+                PictureStrength.Clear => (0.66, 0.40),
+                _ => (0.76, 0.50),
+            };
+            Add("ShellChrome", Faded(Colors["Chrome"], chrome));
+            Add("ShellPanel", Faded(Colors["Panel"], panel));
+            Keep("ShellPicture", picture is null ? System.Windows.Media.Brushes.Transparent.Clone()
+                : new ImageBrush(picture) { Stretch = Stretch.UniformToFill });
+            Keep("Veil2", new LinearGradientBrush(Colors["VeilTop"], Colors["VeilBottom"], 90));
+        }
+
+        private void Add(string name, Color color)
+        {
+            Colors[name] = color;
+            Keep(name, new SolidColorBrush(color));
+        }
+
+        private void Keep(string name, Brush brush)
+        {
+            brush.Freeze();
+            Brushes[name] = brush;
+            if (_named)
+                Names.Add(brush, name);
+        }
+
+        private static Color Faded(Color c, double alpha) => System.Windows.Media.Color.FromArgb((byte)Math.Round(255 * alpha), c.R, c.G, c.B);
+    }
+
+    /// <summary>ブラシ → 表の名前。コードで入れたブラシを、今の色の同じ名前のものに取り替えるのに使う。</summary>
+    private static readonly ConditionalWeakTable<Brush, object> Names = [];
+
+    private static readonly Set Dark = new(false, Skin.Standard, null, default, named: false);
+    private static Set _now = new(false, Skin.Standard, null, default, named: true);
 
     [ThreadStatic] private static bool _dark;
+    private readonly Set? _fixed;
+
+    /// <summary>ライトの色を使うか。</summary>
+    public static bool IsLight => _now.IsLight;
 
     /// <summary>窓の地。</summary>
     public static Brush Window => Brush("Chrome");
 
-    public Palette() : this(IsLight && !_dark) { }
-
-    internal Palette(bool light)
+    public Palette()
     {
-        foreach (var (name, dark, lit) in Table)
-        {
-            var color = From(light ? lit : dark);
-            var brush = new SolidColorBrush(color);
-            brush.Freeze();
-            this[name + "Color"] = color;
-            this[name + "Brush"] = brush;
-        }
+        if (_dark)
+            _fixed = Dark; // いつも黒い地の画面の中。見た目を替えても替わらない
+        Start(live: !_dark);
     }
 
-    /// <summary>設定で選んだもの。どの窓でも同じで、画面に効くのは次の起動から。</summary>
-    public static AppTheme Chosen { get; set; }
+    internal Palette(bool light, Skin? skin = null, ImageSource? picture = null, PictureStrength strength = PictureStrength.Medium)
+    {
+        _fixed = new Set(light, skin ?? Skin.Standard, picture, strength, named: false);
+        Start(live: false);
+    }
 
-    /// <summary>今の画面の色と、選んだものの色が違うか（次の起動で替わる）。</summary>
-    public static bool ChangesOnRestart => Resolve(Chosen) != IsLight;
+    protected override ResourceDictionary Make()
+    {
+        var set = _fixed ?? _now;
+        var made = new ResourceDictionary();
+        foreach (var (name, color) in set.Colors)
+            made[name + "Color"] = color;
+        foreach (var (name, brush) in set.Brushes)
+            made[name + "Brush"] = brush;
+        return made;
+    }
 
-    /// <summary>起動のとき、画面を作る前に 1 回だけ決める。</summary>
-    public static void Choose(AppTheme theme) => IsLight = Resolve(Chosen = theme);
+    /// <summary>設定で選んだもの。どの窓でも同じ。</summary>
+    public static Look Chosen { get; private set; } = new();
+
+    /// <summary>選び直したときに、開いている画面の色を替える処理（App が入れる。テスト・見本の画面では、設定だけが変わる）。</summary>
+    public static Action<Look>? Changer { get; set; }
+
+    /// <summary>設定で選び直した。</summary>
+    public static void Change(Look look)
+    {
+        Chosen = look;
+        Changer?.Invoke(look);
+    }
+
+    /// <summary>「OS に合わせる」で、Windows の色が今の画面と違うか。</summary>
+    public static bool IsBehindWindows => Chosen.Theme == AppTheme.System && WindowsIsLight() != IsLight;
+
+    /// <summary>選んだ見た目にする。画像は、読み込みに時間がかかるので先に読んでから渡す。</summary>
+    public static void Choose(Look look, ImageSource? picture = null)
+    {
+        Chosen = look;
+        _now = new Set(Resolve(look.Theme), Skin.Of(look.Skin), picture, look.Strength, named: true);
+    }
+
+    /// <summary>選んだ見た目にして、開いている窓の色もその場で替える。画面のスレッドで呼ぶ。</summary>
+    public static void Apply(Look look, ImageSource? picture, IEnumerable<FrameworkElement> windows)
+    {
+        Choose(look, picture);
+        RefreshAll();
+        foreach (var window in windows)
+            Repaint(window);
+    }
+
+    /// <summary>DynamicResource では届かないもの（コードで入れたブラシ・自分で描く部品・色を作る変換）を、今の色に替える。</summary>
+    internal static void Repaint(DependencyObject element)
+    {
+        var locals = element.GetLocalValueEnumerator();
+        List<(DependencyProperty, Brush)>? changes = null;
+        while (locals.MoveNext())
+        {
+            if (locals.Current.Value is Brush old && !locals.Current.Property.ReadOnly && Current(old) is { } now && now != old)
+                (changes ??= []).Add((locals.Current.Property, now));
+        }
+        foreach (var (property, brush) in changes ?? [])
+            element.SetValue(property, brush);
+        foreach (var property in Painted)
+        {
+            if (System.Windows.Data.BindingOperations.GetBindingExpression(element, property) is { } binding
+                && (binding.ParentBinding.Converter is IPaintConverter || element.GetValue(property) is Brush shown && Current(shown) is { } fresh && fresh != shown))
+                binding.UpdateTarget();
+        }
+        if (element is System.Windows.Controls.TextBlock text)
+        {
+            foreach (var inline in text.Inlines)
+                Repaint(inline);
+        }
+        else if (element is System.Windows.Documents.Span span)
+        {
+            foreach (var inline in span.Inlines)
+                Repaint(inline);
+        }
+        if (element is UIElement drawn && element.GetType().Assembly == typeof(Palette).Assembly)
+            drawn.InvalidateVisual();
+        if (element is IRepaint own)
+            own.Repaint();
+        if (element is not Visual)
+            return;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            Repaint(VisualTreeHelper.GetChild(element, i));
+    }
+
+    /// <summary>色を作る変換（<see cref="IPaintConverter"/>）や、色を返すデータを結び付けているプロパティ。</summary>
+    private static readonly DependencyProperty[] Painted =
+    [
+        System.Windows.Controls.Border.BackgroundProperty, System.Windows.Controls.TextBlock.ForegroundProperty, System.Windows.Shapes.Shape.FillProperty,
+    ];
+
+    private static Brush? Current(Brush brush) => !Names.TryGetValue(brush, out var name) ? null : name switch
+    {
+        string named => _now.Brushes[named],
+        (uint dark, uint light) => Pick(dark, light),
+        _ => null,
+    };
 
     private static bool Resolve(AppTheme theme) => theme == AppTheme.Light || theme == AppTheme.System && WindowsIsLight();
 
     /// <summary>コードで描く部品の色（名前は表のもの）。</summary>
-    public static Color Color(string name)
-    {
-        foreach (var row in Table)
-        {
-            if (row.Name == name)
-                return From(IsLight ? row.Light : row.Dark);
-        }
-        throw new ArgumentException("色の表にない名前: " + name);
-    }
+    public static Color Color(string name) => _now.Colors.TryGetValue(name, out var color) ? color : throw new ArgumentException("色の表にない名前: " + name);
 
-    public static Brush Brush(string name) => Frozen(Color(name));
+    public static Brush Brush(string name) => _now.Brushes.TryGetValue(name, out var brush) ? brush : throw new ArgumentException("色の表にない名前: " + name);
+
+    /// <summary>表の色の線。</summary>
+    public static Pen Pen(string name, double thickness, bool round = false) => _now.Pens.GetOrAdd((name, thickness, round), static key =>
+    {
+        var cap = key.Item3 ? PenLineCap.Round : PenLineCap.Flat;
+        var pen = new Pen(Brush(key.Item1), key.Item2) { StartLineCap = cap, EndLineCap = cap };
+        pen.Freeze();
+        return pen;
+    });
 
     /// <summary>表にない、その部品だけの色。</summary>
-    public static Brush Pick(uint dark, uint light) => Frozen(From(IsLight ? light : dark));
+    public static Brush Pick(uint dark, uint light)
+    {
+        var set = _now;
+        return set.Picks.GetOrAdd((dark, light), key =>
+        {
+            var brush = new SolidColorBrush(From(set.IsLight ? key.Item2 : key.Item1));
+            brush.Freeze();
+            Names.Add(brush, key);
+            return brush;
+        });
+    }
 
     /// <summary>ビューア・動画のように、いつも黒い地の画面の色と部品（Theme.xaml のダーク）。</summary>
     internal static void LoadDark(ResourceDictionary into)
@@ -119,13 +294,6 @@ public sealed class Palette : ResourceDictionary
         _dark = true;
         try { into.Source = new Uri("/MediaShelf;component/Themes/Theme.xaml", UriKind.Relative); }
         finally { _dark = false; }
-    }
-
-    private static SolidColorBrush Frozen(Color color)
-    {
-        var brush = new SolidColorBrush(color);
-        brush.Freeze();
-        return brush;
     }
 
     private static Color From(uint argb) => System.Windows.Media.Color.FromArgb((byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
@@ -136,6 +304,72 @@ public sealed class Palette : ResourceDictionary
         try { return Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0) is 1; }
         catch (Exception e) when (e is System.IO.IOException or System.Security.SecurityException) { return false; }
     }
+}
+
+/// <summary>今の色からブラシを作る変換。見た目を替えたとき、結び付けたところを作り直す。</summary>
+public interface IPaintConverter : System.Windows.Data.IValueConverter;
+
+/// <summary>絵を先に描いて持っておく部品。見た目を替えたときに描き直す。</summary>
+internal interface IRepaint
+{
+    void Repaint();
+}
+
+/// <summary>見た目を替えると、中身を入れ替える資源。</summary>
+public abstract class LiveColors : ResourceDictionary
+{
+    [ThreadStatic] private static List<WeakReference<LiveColors>>? _alive;
+
+    protected abstract ResourceDictionary Make();
+
+    protected void Start(bool live)
+    {
+        MergedDictionaries.Add(Make());
+        if (!live)
+            return;
+        _alive ??= [];
+        if (_alive.Count % 64 == 63)
+            _alive.RemoveAll(w => !w.TryGetTarget(out _));
+        _alive.Add(new(this));
+    }
+
+    /// <summary>このスレッドの画面が使っているものを、すべて今の色にする。</summary>
+    internal static void RefreshAll()
+    {
+        foreach (var weak in _alive?.ToArray() ?? [])
+        {
+            if (weak.TryGetTarget(out var colors))
+                colors.MergedDictionaries[0] = colors.Make();
+        }
+        _alive?.RemoveAll(w => !w.TryGetTarget(out _));
+    }
+}
+
+/// <summary>一覧・ツリーの、選んだ行の色（Windows の部品が使う名前で配る）。</summary>
+public sealed class RowColors : LiveColors
+{
+    private string _inactive = "AccentSoft";
+
+    public RowColors() => Start(live: true);
+
+    /// <summary>ほかの所を押しているときの、選んだ行の地。</summary>
+    public string Inactive
+    {
+        get => _inactive;
+        set
+        {
+            _inactive = value;
+            MergedDictionaries[0] = Make();
+        }
+    }
+
+    protected override ResourceDictionary Make() => new()
+    {
+        [SystemColors.HighlightBrushKey] = Palette.Brush("AccentSoft"),
+        [SystemColors.HighlightTextBrushKey] = Palette.Brush("Text"),
+        [SystemColors.InactiveSelectionHighlightBrushKey] = Palette.Brush(_inactive),
+        [SystemColors.InactiveSelectionHighlightTextBrushKey] = Palette.Brush("Text"),
+    };
 }
 
 /// <summary>いつも黒い地の画面（ビューア・動画）が、Theme.xaml の代わりに取り込む。</summary>

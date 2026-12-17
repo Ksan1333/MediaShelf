@@ -16,10 +16,10 @@ internal sealed class DayRail : FrameworkElement
 {
     private const double RowHeight = 27, MonthHeight = 33, TopSpace = 4, DayWidth = 34, LongestBar = 47;
 
-    private static readonly Brush Bar = Themes.Palette.Brush("Track");
-    private static readonly Brush Accent = Themes.Palette.Brush("Accent");
-    private static readonly Brush Muted = Themes.Palette.Brush("SubtleText");
-    private static readonly Brush HoverBrush = Themes.Palette.Brush("Hover");
+    private static Brush Bar => Themes.Palette.Brush("Track");
+    private static Brush Accent => Themes.Palette.Brush("Accent");
+    private static Brush Muted => Themes.Palette.Brush("SubtleText");
+    private static Brush HoverBrush => Themes.Palette.Brush("Hover");
 
     /// <summary>1 行（日か、月の見出し）。</summary>
     private readonly record struct Row(RailMark? Mark, string Label, double Top, double Height);

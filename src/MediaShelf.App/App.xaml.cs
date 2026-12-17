@@ -17,10 +17,43 @@ public partial class App : Application
     private WinEHook? _winE;
 
     /// <summary>画面の色を決め、集めるの画面（MediaPick から移した画面）の色と部品をアプリ全体の資源に入れる。窓を作る前に 1 回だけ呼ぶ。</summary>
-    private void UseTheme(Themes.AppTheme theme)
+    private void UseTheme(Themes.Look look, System.Windows.Media.ImageSource? picture = null)
     {
-        Themes.Palette.Choose(theme);
+        Themes.Palette.Choose(look, picture);
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
+    }
+
+    private int _lookTurn;
+    private (string? Name, System.Windows.Media.ImageSource? Image) _background;
+
+    /// <summary>設定で選んだ見た目に、開いている窓の色を替える。背景の画像は裏で読む。</summary>
+    private async Task ChangeLookAsync(Themes.Look look, string folder)
+    {
+        var turn = ++_lookTurn;
+        if (look.Picture != _background.Name)
+        {
+            var image = await Task.Run(() => Themes.BackgroundPicture.Load(folder, look.Picture));
+            if (turn != _lookTurn)
+                return; // 読んでいる間に選び直した
+            _background = (look.Picture, image);
+        }
+        UiActivity.Mark("見た目を替える");
+        Themes.Palette.Apply(look, _background.Image, Windows.Cast<Window>());
+    }
+
+    /// <summary>選び直したら（設定）・Windows の色が替わったら（「OS に合わせる」のとき）、開いている画面の色を替える。</summary>
+    private void FollowLook(string folder)
+    {
+        Themes.Palette.Changer = look => _ = ChangeLookAsync(look, folder);
+        Microsoft.Win32.UserPreferenceChangedEventHandler follow = (_, args) =>
+        {
+            if (args.Category == Microsoft.Win32.UserPreferenceCategory.General)
+                Dispatcher.InvokeAsync(() => Themes.Palette.IsBehindWindows ? ChangeLookAsync(Themes.Palette.Chosen, folder) : Task.CompletedTask);
+        };
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += follow;
+        Exit += (_, _) => Microsoft.Win32.SystemEvents.UserPreferenceChanged -= follow;
+        if (Themes.Palette.Chosen.Picture is not null)
+            _ = ChangeLookAsync(Themes.Palette.Chosen, folder);
     }
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -37,7 +70,17 @@ public partial class App : Application
 
         if (options is not null)
         {
-            UseTheme(options.Light ? Themes.AppTheme.Light : Themes.AppTheme.Dark);
+            var look = new Themes.Look(options.Light ? Themes.AppTheme.Light : Themes.AppTheme.Dark, options.Skin);
+            var picture = options.Background is { } file ? Themes.BackgroundPicture.Read(file) : null;
+            if (options.SwitchLook)
+            {
+                UseTheme(new());
+                SnapshotRenderer.SwitchLook = element => Themes.Palette.Apply(look, picture, [element]);
+            }
+            else
+            {
+                UseTheme(look, picture);
+            }
             // --render-snapshot: ウィンドウを作らずに画面を PNG に書き出して終了する（§7.3）
             try
             {
@@ -73,7 +116,7 @@ public partial class App : Application
 
         var (storedDirectory, moved) = AppComposition.ResolveDataDirectory(AppComposition.PreviousDataDirectory, AppComposition.DefaultDataDirectory);
         var copied = AppComposition.CopyLegacyData(AppComposition.LegacyDataDirectory, storedDirectory);
-        UseTheme(new ViewSettingsStore(Path.Combine(storedDirectory, "settings.json")).Load().Theme); // 最初の窓（データを写す・DB を更新する）より前
+        UseTheme(new ViewSettingsStore(Path.Combine(storedDirectory, "settings.json")).Load().Look); // 最初の窓（データを写す・DB を更新する）より前
         // .ksanhub が別のドライブ（USB の HDD など）にあれば、SSD に写したもので動かし、終わるたびに書き戻す（2026-11-12）。
         // エクスプローラーから開いたビュワーだけの起動では、写すのを待たせない（写し直しが要るときは .ksanhub 側をそのまま使う）
         var placement = await Views.DataMirrorWindow.PrepareAsync(this, storedDirectory, allowSeed: OpenFileChannel.PathFromArgs(e.Args, skipExe: false) is null && !background);
@@ -114,6 +157,7 @@ public partial class App : Application
         else if (moved)
             shell.StatusText = "データの場所を %USERPROFILE%\\.ksanhub\\MediaShelf に移しました";
         MainWindow = new MainWindow { DataContext = shell };
+        FollowLook(dataDirectory);
         // 2026-11-18: タブを別の窓に分ける（Views/TabWindows）。分けた窓は作品の一覧をこの窓と共有する
         Views.TabWindows.Attach(new ViewModels.ShellWindowGroup(shell));
         // 再生中に閉じても、続きからの位置を保存する

@@ -10,8 +10,8 @@ namespace MediaShelf.App.Collect.Downloads;
 /// <summary>日の見出し（2026-12-16）: 左に「今夜 12月16日 水曜日」、右にサイトごとの件数と合計。</summary>
 internal sealed class ArrivalHeader : FrameworkElement
 {
-    private static readonly Brush Text = Themes.Palette.Brush("SoftText");
-    private static readonly Brush Muted = Themes.Palette.Brush("SubtleText");
+    private static Brush Text => Themes.Palette.Brush("SoftText");
+    private static Brush Muted => Themes.Palette.Brush("SubtleText");
 
     private ArrivalDay? _day;
 

@@ -31,7 +31,7 @@ internal enum CardShape
 /// 作者の棚のカード 1 枚（2026-12-16 ユーザー承認の絵）。新しい作品の絵を大きく 1 枚と小さく 2 枚、その下に顔・名前・メディアごとの件数。
 /// 何百枚も並ぶので、部品を組まずに自分で描く。
 /// </summary>
-internal sealed class CreatorTile : FrameworkElement
+internal sealed class CreatorTile : FrameworkElement, Themes.IRepaint
 {
     private const double Corner = 14, SlimHeight = 52, SlimFace = 32, TextHeight = 64, Edge = 12;
 
@@ -40,17 +40,17 @@ internal sealed class CreatorTile : FrameworkElement
 
     private const int PictureCount = 3;
 
-    private static readonly Brush Ground = Themes.Palette.Brush("Surface");
-    private static readonly Brush GroundHover = Themes.Palette.Brush("Surface2");
-    private static readonly Brush NoPicture = Themes.Palette.Pick(0xFF3A3A3F, 0xFFD3D3DB);
+    private static Brush Ground => Themes.Palette.Brush("Surface");
+    private static Brush GroundHover => Themes.Palette.Brush("Surface2");
+    private static Brush NoPicture => Themes.Palette.Pick(0xFF3A3A3F, 0xFFD3D3DB);
     private static readonly Brush Pill = SiteMark.Frozen(new SolidColorBrush(Color.FromArgb(0xB8, 0, 0, 0)));
-    private static readonly Brush Text = Themes.Palette.Brush("SoftText");
-    private static readonly Brush Subtle = Themes.Palette.Brush("SubtleText");
-    private static readonly Brush Star = Themes.Palette.Brush("Favorite");
+    private static Brush Text => Themes.Palette.Brush("SoftText");
+    private static Brush Subtle => Themes.Palette.Brush("SubtleText");
+    private static Brush Star => Themes.Palette.Brush("Favorite");
     private static readonly Brush Button = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0x00, 0x71, 0xE3))); // Theme.xaml の BarPrimary と同じ青
     private static readonly Brush ButtonHover = SiteMark.Frozen(new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF)));
-    private static readonly Pen HoverEdge = SiteMark.FrozenPen(Themes.Palette.Brush("Edge"), 1);
-    private static readonly Pen CurrentEdge = SiteMark.FrozenPen(Themes.Palette.Brush("Accent2"), 2);
+    private static Pen HoverEdge => Themes.Palette.Pen("Edge", 1);
+    private static Pen CurrentEdge => Themes.Palette.Pen("Accent2", 2);
     private static readonly Typeface Icons = new(new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     /// <summary>絵 1 枚の置き場所（切り抜く枠と、ぼかせる絵）。</summary>
@@ -182,6 +182,8 @@ internal sealed class CreatorTile : FrameworkElement
     }
 
     private double PictureHeight => _shape == CardShape.Slim ? 0 : Math.Max(0, ActualHeight - TextHeight);
+
+    void Themes.IRepaint.Repaint() => Redraw();
 
     private void Redraw()
     {

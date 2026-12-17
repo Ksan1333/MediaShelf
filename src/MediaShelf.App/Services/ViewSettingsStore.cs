@@ -103,6 +103,9 @@ public sealed record ViewSettings(
     Dictionary<string, FolderViewSettings>? FolderViews = null,
     int MediaFormatsVersion = 0,
     Themes.AppTheme Theme = Themes.AppTheme.Dark, // 2026-12-16: 画面の色（ダーク・ライト・Windows に合わせる）
+    string Skin = "", // 2026-12-17: 色の組（空は標準）
+    string? BackgroundPicture = null, // 2026-12-17: 窓の背景の画像（データのフォルダーに写したファイルの名前）
+    Themes.PictureStrength BackgroundStrength = Themes.PictureStrength.Medium,
     bool TabsInSidebar = true, // 2026-12-16: 画面のタブをサイドバーに縦に並べる（切ると窓のいちばん上）
     Dictionary<string, string>? Keys = null, // 2026-12-16: 変えたキーの割り当て（操作の Id → キー。空は「なし」）
     ViewModels.DuplicateMemo? LastDuplicates = null, // 2026-12-16: 前に重複を探した日と、空けられる大きさ（お手入れに出す）
@@ -114,6 +117,10 @@ public sealed record ViewSettings(
     bool DateRail = true, // 2026-12-16: 日付の順の一覧で、スクロールバーの代わりに日付の列を出す
     bool Masonry = false) // 2026-12-15: 段組み。MediaFormatsVersion は 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）
 {
+    /// <summary>見た目（テーマ・色の組・背景の画像）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Themes.Look Look => new(Theme, Skin ?? "", BackgroundPicture, BackgroundStrength);
+
     /// <summary>共通の表示（メディアごとの表示を決めていない項目で使う）。設定ファイルには書かない。</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public MediaViewSettings CommonView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay, Masonry);

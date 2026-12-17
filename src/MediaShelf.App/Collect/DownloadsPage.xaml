@@ -18,7 +18,7 @@
             <BooleanToVisibilityConverter x:Key="Bool"/>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid x:Name="Body" Margin="16,0,16,0" TextElement.Foreground="{StaticResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}">
+    <Grid x:Name="Body" Margin="16,0,16,0" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -54,26 +54,26 @@
         </DockPanel>
 
         <!-- 進み具合 -->
-        <Border x:Name="Strip" Grid.Row="1" Margin="0,0,0,14" Padding="14,9,12,9" MinHeight="62" CornerRadius="14" Background="{StaticResource SurfaceBrush}" Visibility="Collapsed">
+        <Border x:Name="Strip" Grid.Row="1" Margin="0,0,0,14" Padding="14,9,12,9" MinHeight="62" CornerRadius="14" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
             <StackPanel VerticalAlignment="Center">
                 <DockPanel x:Name="ProgressRow" LastChildFill="True">
                     <collect:ProgressRing x:Name="Ring" DockPanel.Dock="Left" Width="42" Height="42" Margin="0,0,14,0"/>
                     <StackPanel x:Name="StripButtons" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="ProblemButton" Style="{StaticResource GhostButton}" Background="Transparent" Padding="10,8" Margin="12,0,0,0" FontSize="14" Click="OnShowProblems"
-                                Foreground="{StaticResource WarningBrush}" ToolTip="理由を見る">
+                                Foreground="{DynamicResource WarningBrush}" ToolTip="理由を見る">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7BA;" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="ProblemText" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="RetryButton" Style="{StaticResource BarButton}" Height="36" Margin="6,0,0,0" Background="{StaticResource Surface2Brush}" Click="OnRetryAll"
+                        <Button x:Name="RetryButton" Style="{StaticResource BarButton}" Height="36" Margin="6,0,0,0" Background="{DynamicResource Surface2Brush}" Click="OnRetryAll"
                                 ToolTip="途中で止まったものを、全部もう一度保存します">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" FontSize="13" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="RetryText" Text="もう一度" Margin="9,0,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="PauseButton" Style="{StaticResource BarButton}" Height="36" Background="{StaticResource Surface2Brush}" Click="OnPause">
+                        <Button x:Name="PauseButton" Style="{StaticResource BarButton}" Height="36" Background="{DynamicResource Surface2Brush}" Click="OnPause">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="PauseIcon" FontFamily="{StaticResource IconFont}" Text="&#xE769;" FontSize="13" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="PauseText" Text="一時停止" Margin="9,0,0,0" VerticalAlignment="Center"/>
@@ -84,7 +84,7 @@
                     </StackPanel>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock x:Name="StripTitle" FontSize="15" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock x:Name="StripDetail" FontSize="13" Margin="0,2,0,0" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="StripDetail" FontSize="13" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                 </DockPanel>
                 <!-- 「この人の作品をまとめて保存」で、作品を集めている途中のもの（確かめると、下の壁に並ぶ） -->
@@ -93,9 +93,9 @@
                         <DataTemplate DataType="{x:Type downloads:CollectTask}">
                             <DockPanel Margin="0,4">
                                 <collect:SiteDot DockPanel.Dock="Left" Source="{Binding Source}" Width="24" Height="24" Margin="9,0,23,0"/>
-                                <Button DockPanel.Dock="Right" Style="{StaticResource BarButton}" Height="32" Margin="12,0,0,0" Background="{StaticResource Surface2Brush}" Content="中止" Click="OnCancelCollect"
+                                <Button DockPanel.Dock="Right" Style="{StaticResource BarButton}" Height="32" Margin="12,0,0,0" Background="{DynamicResource Surface2Brush}" Content="中止" Click="OnCancelCollect"
                                         ToolTip="作品を集めるのを中止します"/>
-                                <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="13" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}"/>
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Detail}" FontSize="13" Margin="16,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}"/>
                                 <TextBlock Text="{Binding Title}" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                             </DockPanel>
                         </DataTemplate>
@@ -108,7 +108,7 @@
                     </DockPanel.Resources>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                         <Button x:Name="ClearCreate" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="12,6" FontSize="13" Content="終わったものを消す" ToolTip="この一覧から消します（置いたファイルは消えません）"/>
-                        <TextBlock Text="モデルと参考画像" FontSize="14" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}"/>
+                        <TextBlock Text="モデルと参考画像" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}"/>
                     </DockPanel>
                     <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto" Focusable="False">
                         <StackPanel x:Name="CreateList"/>
@@ -136,7 +136,7 @@
                         ToolTip="この一覧から消します（もう一度保存したいときは、サイトから選び直します）"/>
                 <Button x:Name="RetryProblemsButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="14,7" FontSize="14" Content="全部もう一度" Click="OnRetryAll"
                         ToolTip="途中で止まったものを、全部もう一度保存します（サイトから取れないものは除く）"/>
-                <TextBlock FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextBrush}" Text="取れなかったもの" VerticalAlignment="Center"/>
+                <TextBlock FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextBrush}" Text="取れなかったもの" VerticalAlignment="Center"/>
             </DockPanel>
             <ItemsControl x:Name="ProblemList" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
                           ScrollViewer.CanContentScroll="True">
@@ -154,9 +154,9 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate DataType="{x:Type downloads:DownloadJob}">
-                        <Border Margin="0,0,0,8" Padding="12" CornerRadius="12" Background="{StaticResource SurfaceBrush}" MouseRightButtonUp="OnProblemMenu">
+                        <Border Margin="0,0,0,8" Padding="12" CornerRadius="12" Background="{DynamicResource SurfaceBrush}" MouseRightButtonUp="OnProblemMenu">
                             <DockPanel>
-                                <Border DockPanel.Dock="Left" Width="96" Height="54" CornerRadius="8" Margin="0,0,14,0" VerticalAlignment="Center" Background="{StaticResource Surface3Brush}">
+                                <Border DockPanel.Dock="Left" Width="96" Height="54" CornerRadius="8" Margin="0,0,14,0" VerticalAlignment="Center" Background="{DynamicResource Surface3Brush}">
                                     <Grid ClipToBounds="True">
                                         <Border CornerRadius="8" RenderOptions.BitmapScalingMode="HighQuality" Effect="{DynamicResource ProblemBlur}">
                                             <Border.Background>
@@ -176,7 +176,7 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock Text="{Binding Title}" ToolTip="{Binding Title}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                                     <TextBlock Text="{Binding ProblemText, Mode=OneWay}" ToolTip="{Binding ProblemText, Mode=OneWay}" FontSize="13" Margin="0,4,0,0" LineHeight="18" MaxHeight="36" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
-                                               Foreground="{StaticResource SubtleTextBrush}"/>
+                                               Foreground="{DynamicResource SubtleTextBrush}"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
@@ -187,9 +187,9 @@
 
         <!-- 何もないとき -->
         <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,60" Visibility="Collapsed">
-            <TextBlock FontFamily="{StaticResource IconFont}" FontSize="40" Text="&#xE896;" HorizontalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+            <TextBlock FontFamily="{StaticResource IconFont}" FontSize="40" Text="&#xE896;" HorizontalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
             <TextBlock x:Name="EmptyTitle" FontSize="17" FontWeight="SemiBold" Margin="0,16,0,6" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
-            <TextBlock x:Name="EmptyHint" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"/>
+            <TextBlock x:Name="EmptyHint" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}"/>
             <Button x:Name="EmptyButton" Style="{StaticResource GhostButton}" Margin="0,18,0,0" Padding="18,9" FontSize="14" HorizontalAlignment="Center" Click="OnEmptyButton"/>
         </StackPanel>
         <views:LoadingIndicator x:Name="Loading" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Diameter="32" Text="届いたものを読み込んでいます…"/>

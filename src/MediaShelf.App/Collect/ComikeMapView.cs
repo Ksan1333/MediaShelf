@@ -13,21 +13,21 @@ namespace MediaShelf.App.Collect;
 /// お気に入りのサークルの机を行きたさの色で塗る。ホイールで大きさ、ドラッグで場所を変え、机を押すとそのサークルを選ぶ。
 /// 机の形は 1 つの図形に、番号は 1 つの文字の並びにまとめてあるので、2,000 を超える机でも動かすたびに描き直さない（大きさを変えたときに印だけ描き直す）。
 /// </summary>
-public sealed class ComikeMapView : FrameworkElement
+public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
 {
     // 地は本体の面（PanelBrush）、ほかはその上で読める明るさ
-    static readonly Brush Ground = Themes.Palette.Brush("Panel");
-    static readonly Brush DeskFill = Themes.Palette.Pick(0xFF3A3A42, 0xFFE9E9EE);
-    static readonly Brush WallFill = Themes.Palette.Pick(0xFF4A4A55, 0xFFDADAE3);
-    static readonly Brush BuildingFill = Themes.Palette.Pick(0xFF6B6B77, 0xFF9A9AA6);
-    static readonly Brush StructureFill = Themes.Palette.Pick(0xFF2D2D32, 0xFFEFEFF3);
-    static readonly Brush NumberBrush = Themes.Palette.Pick(0xFFC9C9D0, 0xFF45454D);
-    static readonly Brush BlockBrush = Themes.Palette.Brush("Accent2");
-    static readonly Brush ToiletBrush = Themes.Palette.Brush("Muted");
+    static Brush Ground => Themes.Palette.Brush("Panel");
+    static Brush DeskFill => Themes.Palette.Pick(0xFF3A3A42, 0xFFE9E9EE);
+    static Brush WallFill => Themes.Palette.Pick(0xFF4A4A55, 0xFFDADAE3);
+    static Brush BuildingFill => Themes.Palette.Pick(0xFF6B6B77, 0xFF9A9AA6);
+    static Brush StructureFill => Themes.Palette.Pick(0xFF2D2D32, 0xFFEFEFF3);
+    static Brush NumberBrush => Themes.Palette.Pick(0xFFC9C9D0, 0xFF45454D);
+    static Brush BlockBrush => Themes.Palette.Brush("Accent2");
+    static Brush ToiletBrush => Themes.Palette.Brush("Muted");
     static readonly Brush LabelGround = Frozen("#F0101012");
-    static readonly Pen DeskPen = FrozenPen(Themes.Palette.Pick(0xFF62626E, 0xFFAFAFBA), 1.2);
-    static readonly Pen WallPen = FrozenPen(Themes.Palette.Pick(0xFFA0A0AE, 0xFF70707C), 2.4);
-    static readonly Brush LineBrush = Themes.Palette.Pick(0xFF5A5A65, 0xFFB4B4BE);
+    static Pen DeskPen => FrozenPen(Themes.Palette.Pick(0xFF62626E, 0xFFAFAFBA), 1.2);
+    static Pen WallPen => FrozenPen(Themes.Palette.Pick(0xFFA0A0AE, 0xFF70707C), 2.4);
+    static Brush LineBrush => Themes.Palette.Pick(0xFF5A5A65, 0xFFB4B4BE);
     static readonly Brush DarkText = Frozen("#FF101012");
 
     /// <summary>机の番号の文字（数字だけ）。</summary>
@@ -227,6 +227,12 @@ public sealed class ComikeMapView : FrameworkElement
     const double NumberRatio = 0.56;
 
     /// <summary>机・柱・線・番号（その日に置く机だけ）。</summary>
+    void Themes.IRepaint.Repaint()
+    {
+        DrawBase();
+        DrawMarks();
+    }
+
     void DrawBase()
     {
         using var dc = shapes.RenderOpen();

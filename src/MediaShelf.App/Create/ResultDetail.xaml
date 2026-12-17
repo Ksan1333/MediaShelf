@@ -3,7 +3,7 @@
     <UserControl.Resources>
         <ResourceDictionary Source="CreateParts.xaml" />
     </UserControl.Resources>
-    <Border CornerRadius="12" Background="{StaticResource SurfaceBrush}" Margin="0,0,0,10">
+    <Border CornerRadius="12" Background="{DynamicResource SurfaceBrush}" Margin="0,0,0,10">
         <Grid>
             <StackPanel x:Name="Nothing" VerticalAlignment="Center" Margin="30">
                 <TextBlock Style="{StaticResource Sub}" TextAlignment="Center" Text="選んだものの設定とプロンプトがここに出ます。ダブルクリックかEnterで大きく見られます。" />
@@ -35,7 +35,7 @@
                         <Expander x:Name="NegativeFold" Style="{StaticResource Fold}" Header="ネガティブプロンプト">
                             <TextBox x:Name="Negative" Style="{StaticResource Area}" IsReadOnly="True" MinHeight="0" MaxHeight="150" FontSize="13" />
                         </Expander>
-                        <Border x:Name="ReviewBox" Margin="0,14,0,0" Padding="12,10" CornerRadius="8" Background="{StaticResource Surface2Brush}">
+                        <Border x:Name="ReviewBox" Margin="0,14,0,0" Padding="12,10" CornerRadius="8" Background="{DynamicResource Surface2Brush}">
                             <TextBlock x:Name="ReviewText" FontSize="13" TextWrapping="Wrap" />
                         </Border>
                     </StackPanel>

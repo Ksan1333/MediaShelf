@@ -27,11 +27,11 @@
                             <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
                             <Setter Property="FontSize" Value="18" />
                             <Setter Property="Content" Value="&#xE734;" />
-                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsOn}" Value="True">
                                     <Setter Property="Content" Value="&#xE735;" />
-                                    <Setter Property="Foreground" Value="{StaticResource FavoriteBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource FavoriteBrush}" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>

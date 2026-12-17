@@ -16,7 +16,7 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid x:Name="Body" Margin="16,0,16,0" TextElement.Foreground="{StaticResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}">
+    <Grid x:Name="Body" Margin="16,0,16,0" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -59,7 +59,7 @@
         <creators:ChipRow x:Name="Chips" Margin="0,0,0,12"/>
 
         <!-- 何度も保存しているのに、まだ登録していない人がいるとき -->
-        <Border x:Name="Strip" Grid.Row="1" Margin="0,0,0,12" Padding="12,0,8,0" Height="46" CornerRadius="12" Background="{StaticResource AccentSoftBrush}" Visibility="Collapsed">
+        <Border x:Name="Strip" Grid.Row="1" Margin="0,0,0,12" Padding="12,0,8,0" Height="46" CornerRadius="12" Background="{DynamicResource AccentSoftBrush}" Visibility="Collapsed">
             <DockPanel>
                 <Button x:Name="StripCloseButton" DockPanel.Dock="Right" Style="{StaticResource NavButton}" Margin="6,0,0,0" FontSize="11" Content="&#xE711;" Click="OnStripClose"
                         ToolTip="閉じる（新しい人が増えたら、また知らせます）"/>
@@ -77,9 +77,9 @@
 
         <!-- 並べる人がいないとき -->
         <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,60" MaxWidth="560" Visibility="Collapsed">
-            <TextBlock FontFamily="{StaticResource IconFont}" FontSize="40" Text="&#xE77B;" HorizontalAlignment="Center" Foreground="{StaticResource MutedBrush}"/>
+            <TextBlock FontFamily="{StaticResource IconFont}" FontSize="40" Text="&#xE77B;" HorizontalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
             <TextBlock x:Name="EmptyTitle" FontSize="17" FontWeight="SemiBold" Margin="0,16,0,6" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
-            <TextBlock x:Name="EmptyHint" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}"/>
+            <TextBlock x:Name="EmptyHint" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}"/>
             <Button x:Name="EmptyButton" Style="{StaticResource GhostButton}" Margin="0,18,0,0" Padding="18,9" FontSize="14" HorizontalAlignment="Center" Click="OnEmptyButton"/>
         </StackPanel>
         <views:LoadingIndicator x:Name="Loading" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Diameter="32" Text="作者を読み込んでいます…"/>

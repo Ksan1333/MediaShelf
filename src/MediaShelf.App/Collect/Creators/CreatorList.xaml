@@ -25,10 +25,10 @@
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}"/>
                                 </Trigger>
                                 <Trigger Property="IsSelected" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}"/>
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -37,7 +37,7 @@
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <ListBox x:Name="People" Background="Transparent" BorderThickness="0" Padding="0" Foreground="{StaticResource TextBrush}" FontFamily="{StaticResource UiFont}" FontSize="13"
+    <ListBox x:Name="People" Background="Transparent" BorderThickness="0" Padding="0" Foreground="{DynamicResource TextBrush}" FontFamily="{StaticResource UiFont}" FontSize="13"
              AutomationProperties.Name="作者の一覧" ItemContainerStyle="{StaticResource Person}" SelectionChanged="OnPicked"
              PreviewMouseRightButtonDown="OnRightDown" PreviewMouseRightButtonUp="OnRightUp" PreviewMouseDown="OnMouseDown"
              ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
@@ -46,10 +46,10 @@
                 <DockPanel>
                     <creators:FaceMark Face="{Binding}" Width="32" Height="32"/>
                     <TextBlock DockPanel.Dock="Right" Margin="6,0,2,0" FontFamily="{StaticResource IconFont}" FontSize="11" Text="&#xE735;" VerticalAlignment="Center"
-                               Foreground="{StaticResource FavoriteBrush}" Visibility="{Binding FavoriteVisibility}"/>
+                               Foreground="{DynamicResource FavoriteBrush}" Visibility="{Binding FavoriteVisibility}"/>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Text="{Binding ShortText}" TextTrimming="CharacterEllipsis" Foreground="{StaticResource SubtleTextBrush}"/>
+                        <TextBlock Text="{Binding ShortText}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubtleTextBrush}"/>
                     </StackPanel>
                 </DockPanel>
             </DataTemplate>

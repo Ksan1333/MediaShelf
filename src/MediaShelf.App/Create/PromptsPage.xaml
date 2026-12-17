@@ -25,10 +25,10 @@
                                 <DataTemplate DataType="{x:Type create:PromptRow}">
                                     <StackPanel>
                                         <DockPanel>
-                                            <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Side}" />
+                                            <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Side}" />
                                             <TextBlock FontSize="14" FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
                                         </DockPanel>
-                                        <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Text}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>

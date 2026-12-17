@@ -19,8 +19,8 @@ public sealed class LoadingIndicator : Control
 
     static readonly Brush Accent = Frozen(Color.FromRgb(0x0A, 0x84, 0xFF));
     static readonly Brush Track = Frozen(Color.FromArgb(0x40, 0x8E, 0x8E, 0x93));
-    static readonly Brush PillBackground = Themes.Palette.Pick(0xE62C2C2E, 0xF2FFFFFF);
-    static readonly Brush PillBorder = Themes.Palette.Pick(0x33FFFFFF, 0x33000000);
+    static Brush PillBackground => Themes.Palette.Pick(0xE62C2C2E, 0xF2FFFFFF);
+    static Brush PillBorder => Themes.Palette.Pick(0x33FFFFFF, 0x33000000);
 
     public static readonly DependencyProperty IsActiveProperty = DependencyProperty.Register(nameof(IsActive), typeof(bool), typeof(LoadingIndicator),
         new PropertyMetadata(false, (d, _) => ((LoadingIndicator)d).Update()));

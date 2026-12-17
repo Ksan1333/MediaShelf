@@ -15,7 +15,7 @@ public sealed class HeadTrimmedText : FrameworkElement
         new FrameworkPropertyMetadata("", FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
 
     public static readonly DependencyProperty ForegroundProperty = TextElement.ForegroundProperty.AddOwner(typeof(HeadTrimmedText),
-        new FrameworkPropertyMetadata(Themes.Palette.Brush("Text"), FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.Inherits));
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.Inherits));
 
     public static readonly DependencyProperty FontSizeProperty = TextElement.FontSizeProperty.AddOwner(typeof(HeadTrimmedText),
         new FrameworkPropertyMetadata(13.0, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender | FrameworkPropertyMetadataOptions.Inherits));
@@ -29,9 +29,9 @@ public sealed class HeadTrimmedText : FrameworkElement
         set => SetValue(TextProperty, value);
     }
 
-    public Brush Foreground
+    public Brush? Foreground
     {
-        get => (Brush)GetValue(ForegroundProperty);
+        get => (Brush?)GetValue(ForegroundProperty);
         set => SetValue(ForegroundProperty, value);
     }
 
@@ -49,7 +49,7 @@ public sealed class HeadTrimmedText : FrameworkElement
 
     private FormattedText Format(string text) =>
         new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
-            FontSize, Foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            FontSize, Foreground ?? Themes.Palette.Brush("Text"), VisualTreeHelper.GetDpi(this).PixelsPerDip);
 
     protected override Size MeasureOverride(Size availableSize)
     {

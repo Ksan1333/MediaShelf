@@ -15,7 +15,7 @@
     </Window.Resources>
     <StackPanel Margin="24,18,24,18">
         <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" />
-        <TextBlock Margin="0,4,0,4" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap"
+        <TextBlock Margin="0,4,0,4" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" TextWrapping="Wrap"
                    Text="「メディア別」に並ぶ分類です。名前を変えても、作品・タグ・設定はそのままです。" />
         <ContentControl x:Name="EditorHost" Focusable="False" />
     </StackPanel>

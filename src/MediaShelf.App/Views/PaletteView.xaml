@@ -10,8 +10,8 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <!-- 新しいタブの窓（2026-12-16 ユーザー希望「タブを追加しようとするとこんなのが出るのが良い」）。入力欄・行・下のキーの説明だけ -->
-    <Border Width="640" Margin="16" CornerRadius="12" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-            TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{StaticResource TextBrush}" SnapsToDevicePixels="True">
+    <Border Width="640" Margin="16" CornerRadius="12" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+            TextElement.FontFamily="{StaticResource UiFont}" TextElement.Foreground="{DynamicResource TextBrush}" SnapsToDevicePixels="True">
         <Border.Effect>
             <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.5" Color="Black" />
         </Border.Effect>
@@ -19,12 +19,12 @@
             <TextBox x:Name="Input" DockPanel.Dock="Top" Margin="8" Style="{StaticResource SearchBox}" FontSize="14"
                      Tag="画面・フォルダー・作者・タグ・作品の名前・パス・作品の URL か番号（&gt; で操作）" AutomationProperties.Name="開くものを入力"
                      Text="{Binding PaletteText, UpdateSourceTrigger=PropertyChanged}" />
-            <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource BorderBrush}" />
-            <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,8">
-                <TextBlock FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="{Binding PaletteFooter}" />
+            <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource BorderBrush}" />
+            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,8">
+                <TextBlock FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding PaletteFooter}" />
             </Border>
             <Grid MinHeight="60">
-                <TextBlock Margin="18,18" FontSize="13" Foreground="{StaticResource SubtleTextBrush}" Text="見つかりません">
+                <TextBlock Margin="18,18" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="見つかりません">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -41,7 +41,7 @@
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="Focusable" Value="False" />
-                            <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                             <Setter Property="Cursor" Value="Hand" />
                             <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnRowClick" />
                             <Setter Property="Template">
@@ -52,10 +52,10 @@
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
                                             </Trigger>
                                             <Trigger Property="IsSelected" Value="True">
-                                                <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
@@ -66,10 +66,10 @@
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type vm:PaletteRow}">
                             <DockPanel>
-                                <TextBlock DockPanel.Dock="Left" Width="28" FontFamily="{StaticResource IconFont}" FontSize="15" Text="{Binding Glyph}" Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
-                                <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" FontSize="13" Text="{Binding Hint}" Foreground="{StaticResource SubtleTextBrush}" VerticalAlignment="Center" />
+                                <TextBlock DockPanel.Dock="Left" Width="28" FontFamily="{StaticResource IconFont}" FontSize="15" Text="{Binding Glyph}" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
+                                <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" FontSize="13" Text="{Binding Hint}" Foreground="{DynamicResource SubtleTextBrush}" VerticalAlignment="Center" />
                                 <TextBlock DockPanel.Dock="Left" MaxWidth="380" FontSize="14" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                <TextBlock Margin="10,0,0,0" FontSize="13" Text="{Binding Detail}" Foreground="{StaticResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                <TextBlock Margin="10,0,0,0" FontSize="13" Text="{Binding Detail}" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                             </DockPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>

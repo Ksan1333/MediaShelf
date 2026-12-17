@@ -18,14 +18,14 @@
                                 FontFamily="{StaticResource IconFont}" Content="&#xE8C8;" ToolTip="コピー" AutomationProperties.Name="{Binding Label, StringFormat={}{0}をコピー}"
                                 Command="{Binding DataContext.CopyInfoCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding}"
                                 Visibility="{Binding CanCopy, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Label}" FontSize="13" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                     </DockPanel>
-                    <TextBlock Margin="0,2,0,0" Text="{Binding Value}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" />
+                    <TextBlock Margin="0,2,0,0" Text="{Binding Value}" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" />
                 </StackPanel>
             </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Border Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,0,0,0" TextElement.Foreground="{StaticResource TextBrush}">
+    <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1,0,0,0" TextElement.Foreground="{DynamicResource TextBrush}">
         <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="16,12,8,6">
                 <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,4" Command="{Binding ToggleWorkInfoCommand}"
@@ -38,11 +38,11 @@
                     <!-- 2026-12-16: 生成したもの・参考画像は、プロンプトと設定を先に -->
                     <StackPanel Visibility="{Binding HasMadeInfo, Converter={StaticResource BoolToVisibility}}">
                         <ItemsControl x:Name="MadeList" ItemsSource="{Binding MadeInfoRows}" ItemTemplate="{StaticResource InfoRowTemplate}" Focusable="False" />
-                        <Border Height="1" Margin="0,4,0,12" Background="{StaticResource BorderBrush}" />
+                        <Border Height="1" Margin="0,4,0,12" Background="{DynamicResource BorderBrush}" />
                     </StackPanel>
                     <ItemsControl ItemsSource="{Binding WorkInfoRows}" ItemTemplate="{StaticResource InfoRowTemplate}" Focusable="False" />
                     <StackPanel Visibility="{Binding HasWorkInfoTags, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="タグ（押すと、そのタグの作品を一覧に出す）" FontSize="13" Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock Text="タグ（押すと、そのタグの作品を一覧に出す）" FontSize="13" Foreground="{DynamicResource MutedBrush}" />
                         <ItemsControl x:Name="TagList" ItemsSource="{Binding WorkInfoTags}" Margin="0,4,0,10" Focusable="False">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
@@ -55,25 +55,25 @@
                                         <Button.Template>
                                             <ControlTemplate TargetType="Button">
                                                 <Border x:Name="Chip" CornerRadius="10" BorderThickness="1" ClipToBounds="True"
-                                                        Background="{StaticResource Surface2Brush}" BorderBrush="{StaticResource BorderBrush}">
+                                                        Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource BorderBrush}">
                                                     <Grid>
-                                                        <Border CornerRadius="9" Background="{StaticResource AccentSoftBrush}" HorizontalAlignment="Stretch"
+                                                        <Border CornerRadius="9" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Stretch"
                                                                 RenderTransformOrigin="0,0.5">
                                                             <Border.RenderTransform>
                                                                 <ScaleTransform ScaleX="{Binding Meter}" />
                                                             </Border.RenderTransform>
                                                         </Border>
                                                         <StackPanel Orientation="Horizontal" Margin="10,3">
-                                                            <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextBrush}" />
+                                                            <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TextBrush}" />
                                                             <TextBlock Text="{Binding ScoreText}" Margin="6,0,0,0" FontSize="12" VerticalAlignment="Center"
-                                                                       Foreground="{StaticResource SubtleTextBrush}"
+                                                                       Foreground="{DynamicResource SubtleTextBrush}"
                                                                        Visibility="{Binding HasScore, Converter={StaticResource BoolToVisibility}}" />
                                                         </StackPanel>
                                                     </Grid>
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Chip" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                                        <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -84,7 +84,7 @@
                         </ItemsControl>
                     </StackPanel>
                     <StackPanel Visibility="{Binding HasPartInfo, Converter={StaticResource BoolToVisibility}}">
-                        <Border Height="1" Margin="0,4,0,12" Background="{StaticResource BorderBrush}" />
+                        <Border Height="1" Margin="0,4,0,12" Background="{DynamicResource BorderBrush}" />
                         <ItemsControl ItemsSource="{Binding PartInfoRows}" ItemTemplate="{StaticResource InfoRowTemplate}" Focusable="False" />
                     </StackPanel>
                 </StackPanel>
