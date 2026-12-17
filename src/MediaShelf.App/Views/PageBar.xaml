@@ -25,24 +25,18 @@
             <!-- 2026-11-27 ユーザー希望「パンくずリストのレイアウトが微妙に異なる矢印がないとか」: どのパンくずの帯も、左に 戻る・進む・上へ、右に 最新の状態にする（使えないときは淡色） -->
             <DataTemplate x:Key="PageArrows">
                 <StackPanel Orientation="Horizontal">
-                    <Button Style="{StaticResource NavButton}" Content="&#xE74A;" ToolTip="上へ (Alt+↑)" Command="{Binding PageUpCommand}" IsEnabled="{Binding CanPageUp}"
+                    <Button Style="{StaticResource NavButton}" Content="&#xE74A;" views:KeyTip.Text="上へ（[go.up]）" Command="{Binding PageUpCommand}" IsEnabled="{Binding CanPageUp}"
                             AutomationProperties.Name="上へ" ToolTipService.ShowOnDisabled="True" />
                 </StackPanel>
             </DataTemplate>
 
-            <!-- 操作のアイコン: その画面で使えないものは、場所だけ空けておく（ほかのアイコンの位置が画面によって変わらないように） -->
-            <Style x:Key="PageTool" TargetType="Button" BasedOn="{StaticResource ToolButton}">
-                <Style.Triggers>
-                    <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Visibility" Value="Hidden" />
-                    </Trigger>
-                </Style.Triggers>
-            </Style>
+            <!-- 操作のアイコン: その画面で使えないものも、淡色で同じ場所に残す（ui-principles.md） -->
+            <Style x:Key="PageTool" TargetType="Button" BasedOn="{StaticResource ToolButton}" />
 
             <Style x:Key="PageToolSegment" TargetType="Border">
                 <Style.Triggers>
                     <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Visibility" Value="Hidden" />
+                        <Setter Property="Opacity" Value="0.35" />
                     </Trigger>
                 </Style.Triggers>
             </Style>
@@ -61,6 +55,7 @@
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
             <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -78,8 +73,8 @@
         <!-- 2026-11-27 ユーザー希望「トップバーはすべての画面で共通にして」（回答「一覧の画面で同じ形」）: タグ別・作者別にも同じボタンを同じ位置に出し、
              その画面で使えないボタン（カードとリスト・並べ替え・グループ・表示）は淡色にする -->
         <!-- 2026-12-15: 使えないアイコンが並ぶのをやめた。1 つも使えない画面（サイト・ダウンロード・設定など）では出さず、パンくずを右端まで広げる。
-             出すときは、どの画面でも同じ位置（使えないものは場所だけ空ける。2026-11-27 ユーザー「並びの位置が変わるの嫌」） -->
-        <StackPanel x:Name="PageTools" Grid.Column="1" Margin="10,0,0,0" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+             出すときは、どの画面でも同じ位置（使えないものは淡色で残す。2026-11-27 ユーザー「並びの位置が変わるの嫌」） -->
+        <StackPanel x:Name="PageTools" Grid.Column="2" Margin="10,0,0,0" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                     Visibility="{Binding HasPageTools, Converter={StaticResource BoolToVisibility}}">
             <!-- 作者のページ: 作者別の並びで、前・次の人へ（2026-12-16） -->
             <StackPanel x:Name="AuthorSteps" Orientation="Horizontal" Visibility="{Binding ShowAuthorParts, Converter={StaticResource BoolToVisibility}}">
@@ -142,7 +137,7 @@
                     </StackPanel>
                 </Border>
                 <Button Style="{StaticResource PageTool}" Tag="{Binding DetailsPaneOn}" Command="{Binding ToggleDetailsPaneCommand}" IsEnabled="{Binding IsGalleryPage}"
-                        ToolTip="詳細ペイン（Alt+Shift+P）" AutomationProperties.Name="詳細ペイン">
+                        views:KeyTip.Text="詳細ペイン（[view.details]）" AutomationProperties.Name="詳細ペイン">
                     <!-- 右に欄のある窓 -->
                     <Path Data="M0.5,0.5 H15.5 V12.5 H0.5 Z M10,0.5 V12.5" StrokeThickness="1.1" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
                 </Button>
@@ -162,10 +157,6 @@
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding ShowRescanTool}" Value="False">
                                 <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <!-- タグ別は、絞り込みの位置が変わらないように場所だけ空ける -->
-                            <DataTrigger Binding="{Binding IsTagsPage}" Value="True">
-                                <Setter Property="Visibility" Value="Hidden" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -191,7 +182,7 @@
         </StackPanel>
         <!-- 2026-11-13 の、タグ別・作者別の題名の行の高さをそろえる空きと、作者別だけの再走査のボタンは、2026-11-27 から右上の共通のボタン（作者別では再走査だけ使える）にした -->
         <!-- 2026-11-13: タグ別・作者別の検索欄も、ほかの画面と同じ位置・幅（題名の下）。説明は検索欄の右の ⓘ -->
-        <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Orientation="Horizontal"
+        <StackPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,8,0,0" Orientation="Horizontal"
                     Visibility="{Binding ShowTagFilterRow, Converter={StaticResource BoolToVisibility}}">
             <!-- 2026-11-13 ユーザー希望「タグ別のiアイコンは要らないです」: 使い方の ⓘ をなくした -->
             <!-- 2026-11-13 ユーザー希望「タグ別でもお気に入りのみ、年齢区分、メディアを出してほしい」: 一覧と同じ絞り込み（合う作品のあるタグだけ、合う作品の数で出す） -->
@@ -313,7 +304,7 @@
         <!-- 絞り込みバー（§5.3）: お気に入り・年齢区分・タグ（含む／除く）。ボタンを押すと下にメニューを開く -->
         <!-- v0.72.0: 検索欄も同じ行に並べる（一覧を上から始める） -->
         <!-- 2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」: 新着の整理（要確認も）には出さない -->
-        <WrapPanel Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Orientation="Horizontal"
+        <WrapPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,8,0,0" Orientation="Horizontal"
                    Visibility="{Binding ShowGalleryFilterRow, Converter={StaticResource BoolToVisibility}}">
             <Button Style="{StaticResource BarFilter}" IsEnabled="{Binding ShowWorkFilters}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
                 <StackPanel Orientation="Horizontal">
@@ -401,7 +392,7 @@
         <!-- フォルダー画面のアドレスバー（エクスプローラーと同じく 戻る・進む・上へ ＋ パンくず） -->
         <!-- 受信箱の操作（§5.10。仮 UI）。v0.79.0: 選んだ作品を「入れる先」へすぐ移すか、ごみ箱へ移す（確認なし。一覧からすぐ外れる） -->
         <!-- 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を…下に移して」（同日「パンくずリストの下においてほしいという意図だった」）: パンくずの下、タブ（行 5）の下（行 6） -->
-        <Border x:Name="InboxBand" Grid.Row="6" Grid.ColumnSpan="2" Margin="0,10,0,0" CornerRadius="16" Background="{DynamicResource SurfaceBrush}" Padding="10,8"
+        <Border x:Name="InboxBand" Grid.Row="6" Grid.ColumnSpan="3" Margin="0,10,0,0" CornerRadius="16" Background="{DynamicResource SurfaceBrush}" Padding="10,8"
                 Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}">
             <!-- v0.81.0（2026-11-06 ユーザー回答）: 1 段目 = 操作と「入れる先を探す」、2 段目 = 入れる先（最近使った先 → メディアごとの「動画 ▾」）、
                  探しているときは 3 段目に探した先。説明はマウスを乗せると出す -->
@@ -499,7 +490,7 @@
         </Border>
         <!-- v0.66.0: 画面の中のタブ（受信箱: 新しく入った作品／要確認）。件数つき。
              2026-11-27: 2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」: パンくずの下（行 5） -->
-        <ListBox x:Name="PageTabBox" Grid.Row="5" Grid.ColumnSpan="2" Margin="0,10,0,0" HorizontalAlignment="Left" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
+        <ListBox x:Name="PageTabBox" Grid.Row="5" Grid.ColumnSpan="3" Margin="0,10,0,0" HorizontalAlignment="Left" ItemsSource="{Binding PageTabs}" SelectedItem="{Binding SelectedPageTab}" views:SelectOnPress.IsEnabled="True"
                  Visibility="{Binding HasPageTabs, Converter={StaticResource BoolToVisibility}}"
                  Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource UnderlineTab}"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="画面の中のタブ">
@@ -515,7 +506,7 @@
         <!-- 2026-11-27 ユーザー希望「全ての画面で検索バーのレイアウトを一致させて」「ダウンロードやバックアップ重複もギャラリーと同じような表示に」:
              検索バーのない画面（ホーム・サイト・ダウンロード・新着の整理・バックアップ・重複・設定）にも、同じ並びを淡色で出す -->
         <!-- 2026-11-27 ユーザー希望「後全ての画面でパンくずリストを出して」: ほかのパンくずがない画面は、画面の名前のパンくず（メディア別 › 動画 など） -->
-        <ContentControl x:Name="ComikeSearchHost" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,8,0,0" Focusable="False"
+        <ContentControl x:Name="ComikeSearchHost" Grid.Row="1" Grid.ColumnSpan="3" Margin="0,8,0,0" Focusable="False"
                         Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
         <Border x:Name="PlainCrumbBar" Grid.Row="0" Style="{StaticResource CrumbBar}"
                 Visibility="{Binding ShowPlainCrumb, Converter={StaticResource BoolToVisibility}}">
@@ -549,6 +540,13 @@
             </ItemsControl>
             </DockPanel>
         </Border>
+        <!-- 並べ替え・グループをこの画面だけに覚えているとき: どこに覚えたかと「既定に戻す」。右のアイコンの位置は変えず、パンくずの幅を縮める -->
+        <StackPanel x:Name="OwnView" Grid.Column="1" Margin="10,0,0,0" Orientation="Horizontal" VerticalAlignment="Center"
+                    Visibility="{Binding HasOwnView, Converter={StaticResource BoolToVisibility}}" ToolTip="{Binding ViewScopeNote}">
+            <TextBlock Text="{Binding OwnViewText}" FontSize="13" MaxWidth="170" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
+            <Button Margin="6,0,0,0" Height="28" Padding="9,0" FontSize="13" Style="{StaticResource GhostButton}" Content="既定に戻す" Command="{Binding ResetOwnViewCommand}"
+                    ToolTip="並べ替え・グループ・表示の形を、この画面のはじめの形に戻します" />
+        </StackPanel>
         <!-- 「フォルダーにまとめる」でグループに入っているとき（v0.58.0）。フォルダー画面のアドレスバーと同じ場所 -->
         <Border x:Name="GroupBar" Grid.Row="0" Style="{StaticResource CrumbBar}"
                 Visibility="{Binding ShowGroupBar, Converter={StaticResource BoolToVisibility}}">

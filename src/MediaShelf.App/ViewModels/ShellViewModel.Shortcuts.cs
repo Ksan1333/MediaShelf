@@ -86,6 +86,9 @@ public sealed partial class ShellViewModel
         return true;
     }
 
+    /// <summary>文の終わりに付ける「（今のキー）」。キーを外していれば何も付けない。</summary>
+    private string KeyNote(string id) => KeyMap.KeysOf(id) is { Length: > 0 } keys ? $"（{keys}）" : "";
+
     /// <summary>決まったキーに戻す。</summary>
     [RelayCommand]
     private void ResetShortcut(ShortcutRow? row)
@@ -97,6 +100,8 @@ public sealed partial class ShellViewModel
     private void ChangeShortcut(ShortcutRow row, KeyChord? keys)
     {
         var taken = KeyMap.Set(row.Shortcut, keys);
+        OnPropertyChanged(nameof(SidebarToggleText));
+        OnPropertyChanged(nameof(SearchHint));
         ShortcutNote = taken is null ? "" : $"{keys} は「{taken.Text}」に使っていたので、そちらのキーを外しました";
         RefreshShortcutRows();
         SaveSettings();

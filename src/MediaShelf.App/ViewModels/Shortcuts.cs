@@ -136,6 +136,9 @@ public sealed class KeyMap
 
     public KeyChord? Of(Shortcut shortcut) => _changed.TryGetValue(shortcut.Id, out var keys) ? keys : shortcut.Default;
 
+    /// <summary>操作の今のキー（外していれば空の文字）。メニューとツールチップに書く。</summary>
+    public string KeysOf(string id) => Of(All.First(s => s.Id == id))?.ToString() ?? "";
+
     /// <summary>キーを割り当てる（null は「なし」）。同じキーを使っていた操作は「なし」になる（その操作を返す）。</summary>
     public Shortcut? Set(Shortcut shortcut, KeyChord? keys)
     {

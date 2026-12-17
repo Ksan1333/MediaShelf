@@ -533,6 +533,7 @@ public sealed partial class ShellViewModel
         var (media, group) = (_openMedia, _openGroup);
         ApplyViewFor(ViewNav);
         (_openMedia, _openGroup) = (media, group);
+        RaiseViewScope(); // 戻したメディアの名前で出す
     }
 
     /// <summary>グループ・メディアのカードから出たことにする（項目・グループの切り替え）。メディアから出たら絞り込みが変わる。</summary>

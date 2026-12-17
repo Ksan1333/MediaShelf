@@ -124,6 +124,40 @@ public sealed class FolderTreeTests : IDisposable
         return Task.CompletedTask;
     });
 
+    /// <summary>この画面だけに覚えた並べ方は、どこに覚えたかと「既定に戻す」を出し、戻すとはじめの形になる（ほかの画面の分は変えない）。</summary>
+    [Fact]
+    public void OwnView_IsNamed_AndCanBeReset() => UiThread.Run(() =>
+    {
+        Library();
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == ShellViewModel.MediaHubLabel);
+        Assert.False(shell.HasOwnView);
+        OpenMedia(shell, BookMedia);
+        Assert.False(shell.HasOwnView); // まだ変えていない
+
+        shell.SortDescending = true;
+        Assert.Equal((true, $"「{BookMedia}」だけの並べ方"), (shell.HasOwnView, shell.OwnViewText));
+        shell.OpenItemCommand.Execute(Card(shell, "作者^架空A"));
+        Assert.False(shell.HasOwnView); // 入ったフォルダーには、まだ覚えていない
+        shell.GroupBy = GroupBy.Year;
+        Assert.Equal((true, "「作者^架空A」だけの並べ方"), (shell.HasOwnView, shell.OwnViewText));
+
+        shell.ResetOwnViewCommand.Execute(null);
+        Assert.Equal((false, GroupBy.Tree, true), (shell.HasOwnView, shell.GroupBy, shell.SortDescending)); // フォルダーの分だけ忘れ、メディアの並べ方になる
+        Assert.Equal([ShellViewModel.MediaHubLabel, BookMedia, "作者^架空A"], Crumbs(shell)); // 同じフォルダーにいる
+
+        shell.CloseGroupCommand.Execute(null);
+        Assert.True(shell.HasOwnView);
+        shell.ResetOwnViewCommand.Execute(null);
+        Assert.Equal((false, false), (shell.HasOwnView, shell.SortDescending));
+        Assert.Equal(["作者^架空A/", "作者^架空B/", "架空の本 単品"], Shown(shell));
+
+        var again = Shell(); // 忘れたことも覚えている
+        OpenMedia(again, BookMedia);
+        Assert.False(again.HasOwnView);
+        return Task.CompletedTask;
+    });
+
     [Fact]
     public void Media_IsBrowsedByFolders_LikeExplorer() => UiThread.Run(() =>
     {

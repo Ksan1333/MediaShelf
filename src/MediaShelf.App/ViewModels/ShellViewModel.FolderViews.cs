@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 
 namespace MediaShelf.App.ViewModels;
@@ -24,12 +25,46 @@ public sealed partial class ShellViewModel
     /// <summary>右上のメニュー・右クリックの先頭に出す一文（どこに覚えるか）。</summary>
     public string ViewScopeNote => _scopeFolder is { } folder ? $"並べ替え・グループは「{TreeLabel(folder)}」だけに覚えます" : MediaViewNote;
 
-    public bool HasViewScopeNote => _scopeFolder is not null || UsesMediaView;
+    /// <summary>並べ替え・グループ・表示の形を、この画面（メディア・作者のページ・入ったフォルダー）だけに覚えていて、はじめの形と違う。</summary>
+    public bool HasOwnView => IsGalleryPage && (_scopeFolder is { } folder
+        ? _folderViews.TryGetValue(folder, out var own) && own != new FolderViewSettings(ScopeBaseView.SortBy, ScopeBaseView.SortDescending, ScopeBaseView.GroupBy)
+        : _viewMediaId is { } id && _mediaViews.TryGetValue(id, out var kept) && kept with { CardSize = default } != DefaultViewOf(id) with { CardSize = default });
+
+    /// <summary>パンくずの右に出す「どこに覚えたか」。</summary>
+    public string OwnViewText => _scopeFolder is { } folder ? $"「{TreeLabel(folder)}」だけの並べ方"
+        : ViewNav?.Media is { } media ? $"「{media.Name}」だけの並べ方" : "作者のページの並べ方";
 
     private void RaiseViewScope()
     {
         OnPropertyChanged(nameof(ViewScopeNote));
-        OnPropertyChanged(nameof(HasViewScopeNote));
+        OnPropertyChanged(nameof(HasOwnView));
+        OnPropertyChanged(nameof(OwnViewText));
+    }
+
+    /// <summary>「既定に戻す」: この画面だけに覚えた並べ替え・グループ・表示の形を忘れて、はじめの形で並べ直す（作品には触れない）。</summary>
+    [RelayCommand]
+    private void ResetOwnView()
+    {
+        if (!HasOwnView)
+            return;
+        var name = _scopeFolder is { } scope ? TreeLabel(scope) : ViewNav?.Media?.Name ?? "作者のページ";
+        if (_scopeFolder is { } folder)
+        {
+            _folderViews.Remove(folder);
+            _scopeFolder = null;
+            MoveToFolderScope(folder);
+        }
+        else
+        {
+            _mediaViews.Remove(_viewMediaId!);
+            ApplyOpenMediaView();
+            ResetShown();
+            ApplyFilter();
+            RefreshMediaRows(); // 設定の行の「一覧: …」
+        }
+        RaiseViewScope();
+        SaveSettings();
+        StatusText = $"「{name}」の並べ方を、はじめの形に戻しました";
     }
 
     private void LoadFolderViews(ViewSettings view)

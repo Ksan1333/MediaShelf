@@ -51,7 +51,7 @@
                 <StackPanel Margin="0,8,0,0" Orientation="Horizontal" IsEnabled="{Binding HasSelectedWork}">
                     <Button Style="{StaticResource PrimaryButton}" Command="{Binding MarkReviewedCommand}" IsEnabled="{Binding SelectedWork.CanMarkReviewed, FallbackValue=False}"
                             Content="確認済みにする" ToolTip="今の場所に置いたまま、新着の整理から外します（右クリックの「新着の整理に戻す」で戻せます）" />
-                    <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（Del。確認なし。Ctrl+Z で戻せます）">
+                    <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" views:KeyTip.Text="ごみ箱へ移す（[file.delete]）。確認なしで移します。元に戻せます（[file.undo]）">
                         <StackPanel Orientation="Horizontal">
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" />
                             <TextBlock Margin="8,0,0,0" Text="ごみ箱へ" Foreground="{DynamicResource DangerTextBrush}" />
@@ -150,7 +150,7 @@
             <DockPanel>
                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
                     <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,4" Command="{Binding ToggleDetailsPaneCommand}"
-                            ToolTip="詳細ペインをしまう（Alt+Shift+P）" FontFamily="{StaticResource IconFont}" Content="&#xE711;" AutomationProperties.Name="詳細ペインをしまう" />
+                            views:KeyTip.Text="詳細ペインをしまう（[view.details]）" FontFamily="{StaticResource IconFont}" Content="&#xE711;" AutomationProperties.Name="詳細ペインをしまう" />
                     <TextBlock Text="詳細" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
                 </DockPanel>
                 <Grid>
@@ -580,7 +580,7 @@
                                     Command="{Binding Data.RevealCommand, Source={StaticResource Shell}}">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
                             </Button>
-                            <Button Style="{StaticResource FilterButton}" Margin="6,0,0,0" ToolTip="投稿のファイルをまるごとごみ箱へ (Del)" CommandParameter="{Binding}"
+                            <Button Style="{StaticResource FilterButton}" Margin="6,0,0,0" views:KeyTip.Text="投稿のファイルをまるごとごみ箱へ（[file.delete]）" CommandParameter="{Binding}"
                                     Command="{Binding Data.DeleteCommand, Source={StaticResource Shell}}">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
                             </Button>

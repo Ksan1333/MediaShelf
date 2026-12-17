@@ -37,7 +37,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// マンガの読み方（§5.5）の既定: 右綴じの見開き、表紙は 1 ページだけで表示する。
 /// 再生（§5.4 / §5.6）: 音量（0〜100）を次の再生にも使う。
 /// 受信箱（§5.10）: InboxPane は、選んだ作品を大きく出す右の欄。アプリ内の完全削除は 2026-11-23 になくした（ユーザー希望）。
-/// 小さいビューア（v0.30.0）: ClickToPreview は作品の単クリックで小さいビューアを出す（v1.9.0 から既定は出さない）。
+/// 小さいビューア（v0.30.0）: HoverToPreview は、要確認で作品にマウスを乗せると出す。
 /// 再生（v0.28.0）: AutoNextWork は作品の最後まで再生したら次の作品へ進む（既定は進まない）。
 /// ビューア（v0.31.0）: ReaderSlideshowSeconds はスライドショーの間隔（3 / 5 / 10 秒）。
 /// タグ（v0.40.0）: 走査のときの自動のタグは 2026-11-23 になくした（ユーザー希望。前に付けたタグは残る）。
@@ -67,7 +67,7 @@ public sealed record ViewSettings(
     double PlayerVolume = 100,
     int GroupingVersion = ViewSettings.CurrentGroupingVersion,
     bool InboxPane = true, // 新着の整理の右の欄（選んだ作品を大きく・入れる先・確認済み・ごみ箱）
-    bool ClickToPreview = false,
+    bool HoverToPreview = true,
     bool AutoNextWork = false,
     int ReaderSlideshowSeconds = 5,
     List<string>? LibraryItems = null,
@@ -76,7 +76,6 @@ public sealed record ViewSettings(
     Dictionary<string, MediaViewSettings>? MediaViews = null,
     bool ShowWorkInfo = false,
     int ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
-    int ClickPreviewVersion = ViewSettings.CurrentClickPreviewVersion,
     int WorkInfoVersion = ViewSettings.CurrentWorkInfoVersion,
     bool AiTagWhenRegistered = true,
     List<RecentDestinationState>? RecentDestinations = null,
@@ -150,12 +149,6 @@ public sealed record ViewSettings(
     public const int FolderTreeDefaultsVersion = 4;
 
     /// <summary>
-    /// 1: 単クリックの小さいビューアの既定を切にした版（v1.9.0。2026-11-09 ユーザー「邪魔な気もする」「試してほしい」）。
-    /// それより前の設定ファイルの「入」は当時の既定なので、1 回だけ切にする。入に戻した分は覚える。
-    /// </summary>
-    public const int CurrentClickPreviewVersion = 1;
-
-    /// <summary>
     /// 1: 開いたときに情報の欄を出さない（既定）にそろえた版（v1.15.0。2026-11-11 ユーザー「エクスプローラーから開いたとき以外も情報は標準で閉じてほしい」）。
     /// それより前の設定ファイルの「出す」は、1 回だけ「出さない」にする。そのあと設定で出すにした分は覚える。
     /// </summary>
@@ -212,8 +205,6 @@ public sealed class ViewSettingsStore(string path)
                     ViewDefaultsVersion = ViewSettings.CurrentViewDefaultsVersion,
                 };
             }
-            if (!text.Contains($"\"{nameof(ViewSettings.ClickPreviewVersion)}\"", StringComparison.Ordinal))
-                settings = settings with { ClickToPreview = false };
             if (!text.Contains($"\"{nameof(ViewSettings.WorkInfoVersion)}\"", StringComparison.Ordinal))
                 settings = settings with { ShowWorkInfo = false };
             return WithoutRemovedViews(settings);

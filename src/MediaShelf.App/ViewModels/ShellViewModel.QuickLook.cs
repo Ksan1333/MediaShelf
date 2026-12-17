@@ -23,8 +23,19 @@ public sealed partial class ShellViewModel
             return false;
         HideHoverPreview();
         IsQuickLook = true;
-        _ = ShowHoverPreviewAsync(row.Work, clicked: true);
+        _ = ShowHoverPreviewAsync(row.Work, quickLook: true);
         return true;
+    }
+
+    /// <summary>右クリックの「開かずに見る」（Space と同じ）。</summary>
+    [RelayCommand]
+    private void QuickLook(WorkRow? row)
+    {
+        if (row is null || !IsGalleryPage)
+            return;
+        HideHoverPreview();
+        IsQuickLook = true;
+        _ = ShowHoverPreviewAsync(row.Work, quickLook: true);
     }
 
     /// <summary>選ぶ項目が変わった: 大きく見ていれば、その項目に替える（フォルダーなど見られないものなら閉じる）。</summary>
@@ -33,7 +44,7 @@ public sealed partial class ShellViewModel
         if (!IsQuickLook)
             return;
         if (item is WorkRow row)
-            _ = ShowHoverPreviewAsync(row.Work, clicked: true);
+            _ = ShowHoverPreviewAsync(row.Work, quickLook: true);
         else
             HideHoverPreview();
     }

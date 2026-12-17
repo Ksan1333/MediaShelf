@@ -36,11 +36,11 @@
         <DockPanel>
             <StackPanel x:Name="TopNav" DockPanel.Dock="Left" Orientation="Horizontal" Width="232" VerticalAlignment="Center">
                 <Image x:Name="BrandMark" Margin="17,0,9,0" Width="20" Height="20" Source="{StaticResource AppLogo}" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="MediaShelf" />
-                <Button Style="{StaticResource NavButton}" Content="&#xE72B;" ToolTip="戻る (Alt+←)" Command="{Binding PageBackCommand}" IsEnabled="{Binding CanPageBack}"
+                <Button Style="{StaticResource NavButton}" Content="&#xE72B;" views:KeyTip.Text="戻る（[go.back]）" Command="{Binding PageBackCommand}" IsEnabled="{Binding CanPageBack}"
                         AutomationProperties.Name="戻る" ToolTipService.ShowOnDisabled="True" WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Button Style="{StaticResource NavButton}" Content="&#xE72A;" ToolTip="進む (Alt+→)" Command="{Binding PageForwardCommand}" IsEnabled="{Binding CanPageForward}"
+                <Button Style="{StaticResource NavButton}" Content="&#xE72A;" views:KeyTip.Text="進む（[go.forward]）" Command="{Binding PageForwardCommand}" IsEnabled="{Binding CanPageForward}"
                         AutomationProperties.Name="進む" ToolTipService.ShowOnDisabled="True" WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Button Style="{StaticResource NavButton}" Content="&#xE72C;" ToolTip="最新の状態にする (F5)" Command="{Binding PageReloadCommand}" IsEnabled="{Binding CanPageReload}"
+                <Button Style="{StaticResource NavButton}" Content="&#xE72C;" views:KeyTip.Text="最新の状態にする（[go.reload]）" Command="{Binding PageReloadCommand}" IsEnabled="{Binding CanPageReload}"
                         AutomationProperties.Name="最新の状態にする" ToolTipService.ShowOnDisabled="True" WindowChrome.IsHitTestVisibleInChrome="True" />
                 <Button x:Name="SidebarToggleButton" Margin="16,0,0,0" Style="{StaticResource NavButton}" Content="&#xE90D;" FontSize="15" Focusable="False" Command="{Binding ToggleSidebarCommand}"
                         ToolTip="{Binding SidebarToggleText}" AutomationProperties.Name="{Binding SidebarToggleText}" WindowChrome.IsHitTestVisibleInChrome="True" />
@@ -93,7 +93,7 @@
                                 <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="14" Text="{Binding Glyph}" Foreground="{Binding TileKey, Converter={x:Static views:NavTiles.Brush}}" />
                                 <TextBlock Grid.Column="1" Margin="8,0,0,0" FontSize="13" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Style="{StaticResource TabLabel}" />
                                 <Border Grid.Column="2" Style="{StaticResource TabClosePart}">
-                                <Button Style="{StaticResource ChipRemoveButton}" ToolTip="タブを閉じる (Ctrl+W)"
+                                <Button Style="{StaticResource ChipRemoveButton}" views:KeyTip.Text="タブを閉じる（[tab.close]）"
                                         Command="{Binding DataContext.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
                                         Visibility="{Binding CanClose, Converter={StaticResource BoolToVisibility}}" />
                                 </Border>
@@ -103,7 +103,7 @@
                 </ListBox>
             </Decorator>
             <Button DockPanel.Dock="Left" Style="{StaticResource NavButton}" Content="&#xE710;" FontSize="12" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
-                    Command="{Binding OpenPaletteCommand}" ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ"
+                    Command="{Binding OpenPaletteCommand}" views:KeyTip.Text="新しいタブ（[tab.new]）" AutomationProperties.Name="新しいタブ"
                     Visibility="{Binding ShowTopTabs, Converter={StaticResource BoolToVisibility}}" />
             <!-- 検索（2026-12-15: 題名の下の段から最上段の真ん中へ。左右の空きは窓をつかんで動かすところ）。ビューア・動画だけを出している間は出さない -->
             <Grid x:Name="TopSearch" Margin="24,0,48,0" VerticalAlignment="Center">

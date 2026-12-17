@@ -113,6 +113,47 @@ public sealed class PaletteAndKeysTests : IDisposable
     // ---- 新しいタブの窓 ----
 
     /// <summary>何も打たなければ、今のフォルダー・ホーム・開いているタブ・お気に入り。Enter で新しいタブに開く。</summary>
+    /// <summary>メニューとツールチップのキーは、変えた割り当てのとおりに出る。外した操作は、かっこごと出さない。</summary>
+    [Fact]
+    public void MenusAndTooltips_ShowTheCurrentKeys() => UiThread.Run(() =>
+    {
+        var map = new KeyMap();
+        Assert.Equal("新しいタブ（Ctrl+T）", KeyTip.Fill("新しいタブ（[tab.new]）", map));
+        map.Set(Key("tab.new"), new(ModifierKeys.Control, System.Windows.Input.Key.J));
+        map.Set(Key("file.undo"), null);
+        Assert.Equal("新しいタブ（Ctrl+J）", KeyTip.Fill("新しいタブ（[tab.new]）", map));
+        Assert.Equal("ごみ箱へ（Delete）。元に戻せます", KeyTip.Fill("ごみ箱へ（[file.delete]）。元に戻せます（[file.undo]）", map));
+
+        var item = new System.Windows.Controls.MenuItem();
+        KeyTip.SetId(item, "file.rename");
+        Assert.Equal("F2", item.InputGestureText);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>変えられるキーを画面に直に書くと、割り当てを変えたときに違うキーが出る。KeyTip で書く。</summary>
+    [Fact]
+    public void ChangeableKeys_AreNotWrittenIntoTheScreens()
+    {
+        var changeable = KeyMap.All.Where(s => s.CanChange).Select(s => s.Keys).ToHashSet();
+        var views = Path.Combine(RepositoryRoot(), "src", "MediaShelf.App", "Views");
+        var ids = KeyMap.All.Select(s => s.Id).ToHashSet();
+        foreach (var file in Directory.EnumerateFiles(views, "*.xaml"))
+        {
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain(System.Text.RegularExpressions.Regex.Matches(text, "InputGestureText=\"([^\"]*)\"").Select(m => m.Groups[1].Value), changeable.Contains);
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "KeyTip\\.Id=\"([^\"]*)\"|\\[([a-z]+\\.[a-z-]+)\\]"))
+                Assert.Contains(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value, ids);
+        }
+    }
+
+    private static string RepositoryRoot()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(folder.FullName, "MediaShelf.slnx")))
+            folder = folder.Parent!;
+        return folder.FullName;
+    }
+
     [Fact]
     public async Task EmptyPalette_OffersHereTabsAndPins()
     {

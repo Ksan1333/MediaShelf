@@ -64,7 +64,7 @@ public sealed partial class ShellViewModel
     partial void OnTabsInSidebarChanged(bool value) => SaveSettings();
 
     /// <summary>切り替えのボタンの説明。</summary>
-    public string SidebarToggleText => IsSidebarCollapsed ? "サイドバーを開く (Ctrl+B)" : "サイドバーを閉じる (Ctrl+B)";
+    public string SidebarToggleText => (IsSidebarCollapsed ? "サイドバーを開く" : "サイドバーを閉じる") + KeyNote("view.sidebar");
 
     partial void OnIsSidebarCollapsedChanged(bool value) => SaveSettings();
 

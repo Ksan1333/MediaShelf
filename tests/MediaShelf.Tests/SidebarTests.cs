@@ -29,11 +29,11 @@ public sealed class SidebarTests : IDisposable
     {
         var shell = CreateShell();
         Assert.False(shell.IsSidebarCollapsed);
-        Assert.Equal("サイドバーを閉じる (Ctrl+B)", shell.SidebarToggleText);
+        Assert.Equal("サイドバーを閉じる（Ctrl+B）", shell.SidebarToggleText);
 
         shell.ToggleSidebarCommand.Execute(null);
         Assert.True(shell.IsSidebarCollapsed);
-        Assert.Equal("サイドバーを開く (Ctrl+B)", shell.SidebarToggleText);
+        Assert.Equal("サイドバーを開く（Ctrl+B）", shell.SidebarToggleText);
         Assert.True(CreateShell().IsSidebarCollapsed);
 
         shell.ToggleSidebarCommand.Execute(null);

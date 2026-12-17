@@ -9,9 +9,9 @@ public sealed partial class ShellViewModel
 {
     /// <summary>検索欄の案内（「動画 を検索（Ctrl+F）」。ホームでは全部の作品から探す）。</summary>
     public string SearchHint => IsHomePage ? "ライブラリ全体を検索（Enter）"
-        : IsAuthorView ? $"{AuthorViewName} の作品を検索（Ctrl+F）"
-        : IsTagView ? $"タグ「{TagViewName}」の作品を検索（Ctrl+F）"
-        : $"{PageTitleNav?.Label} を検索（Ctrl+F）";
+        : IsAuthorView ? $"{AuthorViewName} の作品を検索{KeyNote("go.search")}"
+        : IsTagView ? $"タグ「{TagViewName}」の作品を検索{KeyNote("go.search")}"
+        : $"{PageTitleNav?.Label} を検索{KeyNote("go.search")}";
 
     /// <summary>絞り込みの段をボタンで開いている（この窓の間だけ覚える）。</summary>
     private bool _filterRowOpen;
@@ -44,11 +44,11 @@ public sealed partial class ShellViewModel
         RaiseTopBar();
     }
 
-    /// <summary>絞り込み〜詳細ペインのアイコンを出す画面か（その中で使えないものは、場所だけ空けておく）。</summary>
+    /// <summary>絞り込み〜詳細ペインのアイコンを出す画面か（その中で使えないものは、淡色で残す）。</summary>
     public bool ShowPageTools => CanShowFilters || IsGalleryPage;
 
     /// <summary>再走査（走査中は中止）を出す画面か。一覧では、使えないフォルダーでも薄く出しておく（フォルダーを移るたびに出たり消えたりしないように）。</summary>
-    public bool ShowRescanTool => IsGalleryPage || IsHomePage || IsAuthorsPage;
+    public bool ShowRescanTool => IsGalleryPage || IsHomePage || IsAuthorsPage || IsTagsPage;
 
     /// <summary>操作のアイコンを 1 つでも出すか（出さない画面では、パンくずを右端まで広げる）。</summary>
     public bool HasPageTools => ShowPageTools || ShowRescanTool || ShowArrivalParts || IsCreatePage;

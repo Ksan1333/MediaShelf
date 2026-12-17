@@ -22,6 +22,8 @@ public sealed partial class ShellViewModel
 
     public bool IsMultiSelected => SelectionCount > 1;
 
+    public bool IsOneSelected => SelectionCount == 1;
+
     /// <summary>右クリックメニューの先頭に出す「3 件を選択中」。</summary>
     public string SelectionText => $"{SelectionCount:N0} 件を選択中（まとめて変更します）";
 
@@ -190,6 +192,7 @@ public sealed partial class ShellViewModel
     {
         OnPropertyChanged(nameof(SelectionCount));
         OnPropertyChanged(nameof(IsMultiSelected));
+        OnPropertyChanged(nameof(IsOneSelected));
         OnPropertyChanged(nameof(SelectionText));
         OnPropertyChanged(nameof(FavoriteMenuText));
         OnPropertyChanged(nameof(EditTagsMenuText));

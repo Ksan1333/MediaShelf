@@ -57,7 +57,7 @@ public partial class ShellView : UserControl
             if (e.NewValue is ShellViewModel shell)
             {
                 shell.PropertyChanged += OnShellChanged;
-                shell.ClickPreviewRequested += OnClickPreview;
+                KeyTip.Map = shell.KeyMap; // メニューとツールチップのキー（どの窓も同じ割り当て）
                 shell.RevealItemRequested += List.OnRevealItem;
                 shell.RailChanged += List.QueueDateRail;
                 List.QueueDateRail();

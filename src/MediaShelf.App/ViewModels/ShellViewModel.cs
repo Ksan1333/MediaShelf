@@ -205,7 +205,7 @@ public sealed partial class ShellViewModel : ObservableObject
         KeyMap = new KeyMap(view.Keys);
         _recentFolders.AddRange(view.RecentFolders ?? []);
         _lastDuplicates = view.LastDuplicates;
-        ClickToPreview = view.ClickToPreview;
+        HoverToPreview = view.HoverToPreview;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         SplitRatio = ClampSplitRatio(view.SplitRatio);
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
@@ -318,7 +318,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _commonView.SortBy, _commonView.SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
             InboxPane: IsInboxPreview,
-            ClickToPreview: ClickToPreview, AutoNextWork: AutoNextWork,
+            HoverToPreview: HoverToPreview, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds,
             LibraryItems: null,
             PendingRescans: _pendingRescans.Count > 0 ? [.. _pendingRescans] : null, GroupDisplay: _commonView.GroupDisplay,

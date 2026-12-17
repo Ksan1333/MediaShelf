@@ -17,20 +17,27 @@ public sealed partial class ShellViewModel
     public partial HoverPreviewViewModel? HoverPreview { get; private set; }
 
     /// <summary>
-    /// マウスを乗せただけで小さいビューアを出す画面か（整理の画面）。
+    /// マウスを乗せただけで小さいビューアを出す画面か（要確認。設定で切れる）。
     /// 2026-11-15 ユーザー希望「新着の整理のメディアにホバーしたらプレビューする機能消してほしい」: 新着の整理では出さない（要確認だけ）。
     /// </summary>
-    public bool IsHoverPreviewPage => SelectedNav?.Label == "要確認";
+    public bool IsHoverPreviewPage => HoverToPreview && SelectedNav?.Label == "要確認";
 
-    /// <summary>出している小さいビューアをこの画面で出したままにできるか（整理の画面か、一覧で単クリックで出したとき）。</summary>
-    public bool CanKeepHoverPreview => IsQuickLook || IsHoverPreviewPage || (ClickToPreview && IsGalleryPage);
+    /// <summary>設定: 要確認で、作品にマウスを乗せると小さいビューアを出す。開かずに見るのは、どの一覧でも Space（クイックルック）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHoverPreviewPage))]
+    public partial bool HoverToPreview { get; set; } = true;
+
+    partial void OnHoverToPreviewChanged(bool value) => SaveSettings();
+
+    /// <summary>出している小さいビューアをこの画面で出したままにできるか（クイックルックか、マウスを乗せて出す画面）。</summary>
+    public bool CanKeepHoverPreview => IsQuickLook || IsHoverPreviewPage;
 
     private int _hoverOpen;
 
-    /// <summary>作品にマウスを乗せた・単クリックした（clicked。v0.30.0 からどの一覧でも）: 小さいビューアを用意して出す（同じ作品なら何もしない）。</summary>
-    public async Task ShowHoverPreviewAsync(WorkSummary work, bool clicked = false)
+    /// <summary>作品にマウスを乗せた・クイックルックで見る（quickLook。どの一覧でも）: 小さいビューアを用意して出す（同じ作品なら何もしない）。</summary>
+    public async Task ShowHoverPreviewAsync(WorkSummary work, bool quickLook = false)
     {
-        if (!(IsHoverPreviewPage || (clicked && IsGalleryPage)) || HoverPreview?.Work.Id == work.Id)
+        if (!(IsHoverPreviewPage || (quickLook && IsGalleryPage)) || HoverPreview?.Work.Id == work.Id)
             return;
         var request = ++_hoverOpen;
         // 2026-12-16: フォルダー画面のファイル（クイックルック）は、ライブラリを通さずにそのファイルを開く

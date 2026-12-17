@@ -1,6 +1,7 @@
 <UserControl x:Class="MediaShelf.App.Views.WorkActions"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:MediaShelf.App.Views"
              xmlns:themes="clr-namespace:MediaShelf.App.Themes"
              IsEnabled="{Binding HasActionWork, FallbackValue=False}">
     <!-- ビューア・動画のプレイヤーの操作の段の右の端（お気に入り・情報・削除・…）。右クリックメニューと同じ操作を、見ている作品か左の一覧で選んだ作品（ActionTargets）に行う。
@@ -44,19 +45,19 @@
             </Button.Style>
         </Button>
         <Button x:Name="DeleteButton" Style="{StaticResource ActionButton}" CommandParameter="delete" Foreground="{DynamicResource DangerTextBrush}" Content="&#xE74D;"
-                ToolTip="ごみ箱へ移す（Delete。確認なし。見ている作品なら次の作品を出す。Ctrl+Z で元に戻せる）" AutomationProperties.Name="削除" />
+                views:KeyTip.Text="ごみ箱へ移す（[file.delete]）。確認なしで移し、次の作品を出します。元に戻せます（[file.undo]）" AutomationProperties.Name="削除" />
         <Button x:Name="MoreButton" Style="{StaticResource ActionButton}" Margin="0" Command="{x:Null}" Click="OnMoreClick" Content="&#xE712;"
                 ToolTip="名前の変更・タグ・年齢区分・入れる先・場所を開くなど" AutomationProperties.Name="その他">
             <Button.ContextMenu>
                 <ContextMenu Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="OnDestinationSubmenuOpened">
                     <!-- ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがないときは淡色） -->
-                    <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}">
+                    <MenuItem Header="{Binding UndoText}" views:KeyTip.Id="file.undo" Command="{Binding UndoCommand}">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
                         </MenuItem.Icon>
                     </MenuItem>
                     <Separator />
-                    <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename" IsEnabled="{Binding IsActionSingle}">
+                    <MenuItem Header="名前の変更…" views:KeyTip.Id="file.rename" Command="{Binding WorkActionCommand}" CommandParameter="rename" IsEnabled="{Binding IsActionSingle}">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                         </MenuItem.Icon>

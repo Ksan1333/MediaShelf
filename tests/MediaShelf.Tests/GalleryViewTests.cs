@@ -249,25 +249,17 @@ public sealed class GalleryViewTests : IDisposable
         Assert.Equal(["架空作者A › fan", "架空作者A › fan", "架空作者B › fan", "架空作者B", "架空作者C"], rows.Select(r => r.GroupLabel));
     }
 
-    /// <summary>
-    /// v1.9.0（2026-11-09 ユーザー「邪魔な気もする」「試してほしい」）: 単クリックの小さいビューアは既定で切。
-    /// 前の版の設定ファイルの「入」は当時の既定なので 1 回だけ切にし、入に戻したらその選択を覚える。
-    /// </summary>
+    /// <summary>要確認でマウスを乗せて見るのは、はじめは入。切にしたら覚える。</summary>
     [Fact]
-    public void ClickPreview_IsOffByDefault_OldSettingsTurnOffOnce_AndTurningItOnIsRemembered()
+    public void HoverToPreview_IsOnByDefault_AndTurningItOffIsRemembered()
     {
-        Assert.False(new ViewSettings().ClickToPreview);
-
-        var old = _temp.WriteFile(@"data\old-click.json", """{ "ClickToPreview": true, "GroupingVersion": 1, "ViewDefaultsVersion": 2 }""");
-        Assert.False(new ViewSettingsStore(old).Load().ClickToPreview);
-
-        var path = _temp.Combine("data", "click.json");
-        File.WriteAllText(path, """{ "ClickToPreview": true, "GroupingVersion": 1, "ViewDefaultsVersion": 2 }""");
+        Assert.True(new ViewSettings().HoverToPreview);
+        var path = _temp.Combine("data", "hover.json");
         var shell = Shell(new ViewSettingsStore(path));
-        Assert.False(shell.ClickToPreview);
-        shell.ClickToPreview = true;
-        Assert.True(new ViewSettingsStore(path).Load().ClickToPreview);
-        Assert.True(Shell(new ViewSettingsStore(path)).ClickToPreview);
+        Assert.True(shell.HoverToPreview);
+        shell.HoverToPreview = false;
+        Assert.False(new ViewSettingsStore(path).Load().HoverToPreview);
+        Assert.False(Shell(new ViewSettingsStore(path)).HoverToPreview);
     }
 
     /// <summary>v1.15.0（2026-11-11 ユーザー「情報は標準で閉じてほしい」）: 情報の欄は既定で出さない。前の版の「出す」は 1 回だけ出さないにし、そのあと出すにしたら覚える。</summary>
@@ -277,7 +269,7 @@ public sealed class GalleryViewTests : IDisposable
         Assert.False(new ViewSettings().ShowWorkInfo);
 
         var path = _temp.Combine("data", "info.json");
-        File.WriteAllText(path, """{ "ShowWorkInfo": true, "GroupingVersion": 1, "ViewDefaultsVersion": 2, "ClickPreviewVersion": 1 }""");
+        File.WriteAllText(path, """{ "ShowWorkInfo": true, "GroupingVersion": 1, "ViewDefaultsVersion": 2 }""");
         var shell = Shell(new ViewSettingsStore(path));
         Assert.False(shell.ShowWorkInfoOnOpen);
         shell.ShowWorkInfoOnOpen = true;

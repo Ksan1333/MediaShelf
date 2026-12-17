@@ -61,23 +61,6 @@ public partial class ShellView
         (_pendingWork, _pendingAnchor) = (null, null);
     }
 
-    /// <summary>一覧の単クリック（v0.30.0）: すぐに、クリックした作品の上に小さいビューアを出す。</summary>
-    private void OnClickPreview(WorkRow row)
-    {
-        if (DataContext is not ShellViewModel shell)
-            return;
-        var (work, anchor) = FindHoverWork(Mouse.DirectlyOver as DependencyObject);
-        if (work?.Id != row.Work.Id || anchor is null)
-            return;
-        CancelPendingHover();
-        if (shell.HoverPreview?.Work.Id == work.Id)
-            return;
-        _hoverAnchor = anchor;
-        HoverPopup.IsOpen = false;
-        HoverPopup.PlacementTarget = anchor;
-        _ = shell.ShowHoverPreviewAsync(work, clicked: true);
-    }
-
     private void OpenHoverPreview()
     {
         _hoverOpenTimer.Stop();

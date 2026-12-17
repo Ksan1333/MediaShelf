@@ -47,12 +47,6 @@ public sealed partial class ShellViewModel
     /// <summary>右の欄に作品の情報を出す（新着の整理の右の欄）。</summary>
     public bool ShowDetailPane => ShowInboxPreview;
 
-    /// <summary>設定: 単クリックで作品の上に小さいビューアを出す（v1.9.0 から既定は出さない）。</summary>
-    [ObservableProperty]
-    public partial bool ClickToPreview { get; set; }
-
-    partial void OnClickToPreviewChanged(bool value) => SaveSettings();
-
     /// <summary>ビューアだけのとき、サイドバーに出すメディアの一覧（表示中の一覧でアプリ内で開ける作品）。</summary>
     [ObservableProperty]
     public partial IReadOnlyList<WorkRow> ViewerItems { get; private set; } = [];
@@ -259,8 +253,7 @@ public sealed partial class ShellViewModel
     public Task WhenProgressSaved() => _progressSave;
 
     /// <summary>
-    /// 作品の単クリック: 選び、設定が有効なら作品の上に小さいビューアを出す（v0.30.0。2026-10-30 ユーザー希望: 一覧を狭めない。
-    /// 出すのは画面 = ShellView。Ctrl / Shift のクリックは出さない）。
+    /// 作品の単クリック: 選ぶ。ギャラリーと並べているときは、右のビューアにも出す。
     /// </summary>
     [RelayCommand]
     private void Click(GalleryItem? item)
@@ -268,15 +261,9 @@ public sealed partial class ShellViewModel
         Select(item);
         if (item is WorkRow clicked && IsGalleryActive)
         {
-            ShowInSplitViewer(clicked); // 2026-11-22: ギャラリーと並べているときは、右のビューアに出す（小さいビューアは出さない）
-            return;
+            ShowInSplitViewer(clicked); // 2026-11-22: ギャラリーと並べているときは、右のビューアに出す
         }
-        if (item is WorkRow row && ClickToPreview && IsGalleryPage && !IsLoose(row.Work) && !IsMediaListVisible)
-            ClickPreviewRequested?.Invoke(row);
     }
-
-    /// <summary>単クリックで小さいビューアを出してほしい。</summary>
-    public event Action<WorkRow>? ClickPreviewRequested;
 
     /// <summary>ビューアがその作品を出しているか（画像は、一覧の画像を順に見ているならそのページへ移る）。</summary>
     private bool ViewerShows(WorkRow row)

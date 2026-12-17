@@ -13,10 +13,16 @@
     <ContextMenu x:Key="WorkMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened" Opened="OnWorkMenuOpened">
         <MenuItem Header="{Binding PlacementTarget.Tag.SelectionText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" IsEnabled="False"
                   Visibility="{Binding PlacementTarget.Tag.IsMultiSelected, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
-        <MenuItem Header="{Binding OpenMenuText}" FontWeight="Bold" CommandParameter="{Binding}"
+        <MenuItem Header="{Binding OpenMenuText}" FontWeight="Bold" InputGestureText="Enter" CommandParameter="{Binding}"
                   Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="開かずに見る" InputGestureText="Space" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.IsGalleryPage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.QuickLookCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7B3;" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="新しいタブで開く" CommandParameter="{Binding}"
@@ -148,12 +154,12 @@
         </MenuItem>
         <Separator />
         <!-- 2026-11-22 ユーザー希望「切り取り・コピー・貼り付け（Ctrl+X/C/V）」: エクスプローラーと同じ形でクリップボードに置く -->
-        <MenuItem Header="切り取り" InputGestureText="Ctrl+X" CommandParameter="cut" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+        <MenuItem Header="切り取り" views:KeyTip.Id="file.cut" CommandParameter="cut" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C6;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="ファイルをコピー" InputGestureText="Ctrl+C" CommandParameter="copy" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+        <MenuItem Header="ファイルをコピー" views:KeyTip.Id="file.copy" CommandParameter="copy" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
             </MenuItem.Icon>
@@ -163,7 +169,7 @@
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
             </MenuItem.Icon>
-            <MenuItem Header="パスをコピー" CommandParameter="{Binding}"
+            <MenuItem Header="パスをコピー" views:KeyTip.Id="file.copy-path" CommandParameter="{Binding}"
                       Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                 <MenuItem.Icon>
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71B;" />
@@ -177,21 +183,21 @@
             </MenuItem>
         </MenuItem>
         <Separator />
-        <MenuItem Header="{Binding PlacementTarget.Tag.DeleteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="Delete" CommandParameter="{Binding}"
+        <MenuItem Header="{Binding PlacementTarget.Tag.DeleteMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" views:KeyTip.Id="file.delete" CommandParameter="{Binding}"
                   Command="{Binding PlacementTarget.Tag.DeleteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
         <!-- 2026-11-22: 2 つ以上選んでいるときは、名前をまとめて変更（置換・連番） -->
-        <MenuItem Header="{Binding PlacementTarget.Tag.BulkRenameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="F2"
+        <MenuItem Header="{Binding PlacementTarget.Tag.BulkRenameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" views:KeyTip.Id="file.rename"
                   Visibility="{Binding PlacementTarget.Tag.CanBulkRename, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.BulkRenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="名前の変更" InputGestureText="F2" CommandParameter="{Binding}"
+        <MenuItem Header="名前の変更" views:KeyTip.Id="file.rename" CommandParameter="{Binding}"
                   Command="{Binding PlacementTarget.Tag.RenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
@@ -201,6 +207,12 @@
                   Command="{Binding PlacementTarget.Tag.ExcludeFromLibraryCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BB;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="プロパティ" views:KeyTip.Id="file.properties" Command="{Binding PlacementTarget.Tag.ShowSelectedPropertiesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                  IsEnabled="{Binding PlacementTarget.Tag.IsOneSelected, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="保管フォルダーの作品は変更できません" IsEnabled="False"
@@ -264,17 +276,17 @@
             </MenuItem.Icon>
         </MenuItem>
         <Separator />
-        <MenuItem Header="パスをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path"
+        <MenuItem Header="パスをコピー" views:KeyTip.Id="file.copy-path" Command="{Binding WorkActionCommand}" CommandParameter="copy-path"
                   Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
         <MenuItem Header="タイトルをコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-title"
                   Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}" />
         <Separator />
-        <MenuItem Header="ごみ箱へ" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
+        <MenuItem Header="ごみ箱へ" views:KeyTip.Id="file.delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename"
+        <MenuItem Header="名前の変更…" views:KeyTip.Id="file.rename" Command="{Binding WorkActionCommand}" CommandParameter="rename"
                   Visibility="{Binding IsActionSingle, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
@@ -282,7 +294,7 @@
         </MenuItem>
         <MenuItem Header="ライブラリから解除（ファイルは残す）" Command="{Binding WorkActionCommand}" CommandParameter="exclude" />
         <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
-        <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
+        <MenuItem Header="{Binding UndoText}" views:KeyTip.Id="file.undo" Command="{Binding UndoCommand}"
                   Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
@@ -326,7 +338,7 @@
             </MenuItem.Icon>
         </MenuItem>
         <Separator />
-        <MenuItem Header="パスのコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-path">
+        <MenuItem Header="パスのコピー" views:KeyTip.Id="file.copy-path" Command="{Binding WorkActionCommand}" CommandParameter="copy-path">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
             </MenuItem.Icon>
@@ -334,26 +346,26 @@
         <MenuItem Header="名前のコピー" Command="{Binding WorkActionCommand}" CommandParameter="copy-name"
                   Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}" />
         <Separator />
-        <MenuItem Header="ごみ箱へ" InputGestureText="Delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
+        <MenuItem Header="ごみ箱へ" views:KeyTip.Id="file.delete" Command="{Binding WorkActionCommand}" CommandParameter="delete">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="名前の変更…" InputGestureText="F2" Command="{Binding WorkActionCommand}" CommandParameter="rename"
+        <MenuItem Header="名前の変更…" views:KeyTip.Id="file.rename" Command="{Binding WorkActionCommand}" CommandParameter="rename"
                   Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
             </MenuItem.Icon>
         </MenuItem>
         <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
-        <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
+        <MenuItem Header="{Binding UndoText}" views:KeyTip.Id="file.undo" Command="{Binding UndoCommand}"
                   Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
             </MenuItem.Icon>
         </MenuItem>
         <Separator />
-        <MenuItem Header="プロパティ" InputGestureText="Alt+Enter" Command="{Binding WorkActionCommand}" CommandParameter="properties"
+        <MenuItem Header="プロパティ" views:KeyTip.Id="file.properties" Command="{Binding WorkActionCommand}" CommandParameter="properties"
                   Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" />
@@ -363,7 +375,7 @@
 
     <!-- 画面のタブの右クリック（v0.71.0）。DataContext はタブ、PlacementTarget.Tag は ShellViewModel -->
     <ContextMenu x:Key="ScreenTabMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
-        <MenuItem Header="新しいタブ" InputGestureText="Ctrl+T"
+        <MenuItem Header="新しいタブ" views:KeyTip.Id="tab.new"
                   Command="{Binding PlacementTarget.Tag.NewTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" />
@@ -376,7 +388,7 @@
             </MenuItem.Icon>
         </MenuItem>
         <Separator />
-        <MenuItem Header="タブを閉じる" InputGestureText="Ctrl+W" CommandParameter="{Binding}" IsEnabled="{Binding CanClose}"
+        <MenuItem Header="タブを閉じる" views:KeyTip.Id="tab.close" CommandParameter="{Binding}" IsEnabled="{Binding CanClose}"
                   Command="{Binding PlacementTarget.Tag.CloseTabCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE711;" />
@@ -404,10 +416,16 @@
     <!-- 2026-11-13: フォルダー画面のファイル（PC のファイルそのもの）の右クリック。DataContext はファイルの行、PlacementTarget.Tag は ShellViewModel。
          エクスプローラーから開いたファイルと同じく、ファイルの操作だけを出す（タグ・お気に入りなど DB の操作は出さない） -->
     <ContextMenu x:Key="DiskFileMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" Opened="OnWorkMenuOpened">
-        <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
+        <MenuItem Header="開く" FontWeight="Bold" InputGestureText="Enter" CommandParameter="{Binding}"
                   Command="{Binding PlacementTarget.Tag.OpenItemCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8E5;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="開かずに見る" InputGestureText="Space" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.IsGalleryPage, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.QuickLookCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7B3;" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="プログラムから開く…" CommandParameter="open-with" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -434,43 +452,43 @@
         </MenuItem>
         <Separator />
         <!-- 2026-11-22 ユーザー希望「切り取り・コピー・貼り付け（Ctrl+X/C/V）」: エクスプローラーと同じ形でクリップボードに置く -->
-        <MenuItem Header="切り取り" InputGestureText="Ctrl+X" CommandParameter="cut" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+        <MenuItem Header="切り取り" views:KeyTip.Id="file.cut" CommandParameter="cut" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C6;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="ファイルをコピー" InputGestureText="Ctrl+C" CommandParameter="copy" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+        <MenuItem Header="ファイルをコピー" views:KeyTip.Id="file.copy" CommandParameter="copy" Command="{Binding PlacementTarget.Tag.CopyToClipboardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="パスのコピー" CommandParameter="copy-path" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+        <MenuItem Header="パスのコピー" views:KeyTip.Id="file.copy-path" CommandParameter="copy-path" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="名前のコピー" CommandParameter="copy-name" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
         <Separator />
-        <MenuItem Header="ごみ箱へ" InputGestureText="Delete" CommandParameter="delete" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+        <MenuItem Header="ごみ箱へ" views:KeyTip.Id="file.delete" CommandParameter="delete" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" />
             </MenuItem.Icon>
         </MenuItem>
         <!-- 2026-11-22: 2 つ以上選んでいるときは、名前をまとめて変更（置換・連番） -->
-        <MenuItem Header="{Binding PlacementTarget.Tag.BulkRenameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" InputGestureText="F2"
+        <MenuItem Header="{Binding PlacementTarget.Tag.BulkRenameMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" views:KeyTip.Id="file.rename"
                   Visibility="{Binding PlacementTarget.Tag.CanBulkRename, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.BulkRenameCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="名前の変更…" InputGestureText="F2" CommandParameter="rename" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+        <MenuItem Header="名前の変更…" views:KeyTip.Id="file.rename" CommandParameter="rename" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
             </MenuItem.Icon>
         </MenuItem>
         <Separator />
-        <MenuItem Header="プロパティ" InputGestureText="Alt+Enter" CommandParameter="properties" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+        <MenuItem Header="プロパティ" views:KeyTip.Id="file.properties" CommandParameter="properties" Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" />
             </MenuItem.Icon>
@@ -484,7 +502,7 @@
     <ContextMenu x:Key="CardMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}" MenuItem.SubmenuOpened="DestinationSubmenuOpened"
                  Opened="OnCardMenuOpened" Closed="OnCardMenuClosed">
         <MenuItem Header="{Binding PlacementTarget.Tag.CardSelectionText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" IsEnabled="False" />
-        <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}"
+        <MenuItem Header="開く" FontWeight="Bold" InputGestureText="Enter" CommandParameter="{Binding}"
                   Visibility="{Binding PlacementTarget.Tag.CardCanOpen, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.OpenCardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
@@ -579,14 +597,14 @@
             </MenuItem.Icon>
         </MenuItem>
         <Separator />
-        <MenuItem Header="切り取り" InputGestureText="Ctrl+X" CommandParameter="cut"
+        <MenuItem Header="切り取り" views:KeyTip.Id="file.cut" CommandParameter="cut"
                   Visibility="{Binding PlacementTarget.Tag.CardCanCopyFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C6;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="コピー" InputGestureText="Ctrl+C" CommandParameter="copy"
+        <MenuItem Header="コピー" views:KeyTip.Id="file.copy" CommandParameter="copy"
                   Visibility="{Binding PlacementTarget.Tag.CardCanCopyFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
@@ -769,8 +787,9 @@
          表示・並べ替え・グループで表示・最新の情報に更新（再走査）→ 貼り付け・元に戻す → 新しいフォルダー の順。詳細ペインは「表示」の中 -->
     <ContextMenu x:Key="GalleryMenu" Style="{StaticResource DarkContextMenu}">
         <!-- v0.64.0 このメディアだけの表示。v0.65.0: メディアを開いているときは、変えるとそのメディアに覚える -->
-        <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False"
-                  Visibility="{Binding HasViewScopeNote, Converter={StaticResource BoolToVisibility}}" />
+        <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False" />
+        <MenuItem Header="既定の並べ方に戻す" Command="{Binding ResetOwnViewCommand}" IsEnabled="{Binding HasOwnView}" />
+        <Separator />
         <MenuItem Header="表示" Visibility="{Binding BackgroundHasSizes, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xF0E2;" />
@@ -791,7 +810,7 @@
             <Separator />
             <MenuItem Header="日付の列（日付の順のとき）" IsCheckable="True" IsChecked="{Binding DateRail, Mode=OneWay}" Command="{Binding ToggleDateRailCommand}"
                       Visibility="{Binding BackgroundHasListOptions, Converter={StaticResource BoolToVisibility}}" />
-            <MenuItem Header="詳細ペイン" InputGestureText="Alt+Shift+P" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
+            <MenuItem Header="詳細ペイン" views:KeyTip.Id="view.details" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
                 <MenuItem.Icon>
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A0;" />
                 </MenuItem.Icon>
@@ -922,20 +941,20 @@
         </MenuItem>
         <Separator />
         <!-- 2026-11-22: 貼り付け（Ctrl+V。エクスプローラーから落としたときと同じ先）・新しいフォルダー（フォルダー画面だけ） -->
-        <MenuItem Header="貼り付け" InputGestureText="Ctrl+V" Command="{Binding PasteFromClipboardCommand}">
+        <MenuItem Header="貼り付け" views:KeyTip.Id="file.paste" Command="{Binding PasteFromClipboardCommand}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE77F;" />
             </MenuItem.Icon>
         </MenuItem>
         <!-- 2026-11-20 ユーザー指摘「削除の取り消しができない」: ごみ箱へ移した・移した操作を戻す（Ctrl+Z と同じ。戻せるものがあるときだけ出す） -->
-        <MenuItem Header="{Binding UndoText}" InputGestureText="Ctrl+Z" Command="{Binding UndoCommand}"
+        <MenuItem Header="{Binding UndoText}" views:KeyTip.Id="file.undo" Command="{Binding UndoCommand}"
                   Visibility="{Binding CanUndo, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
             </MenuItem.Icon>
         </MenuItem>
         <Separator Visibility="{Binding CanCreateFolder, Converter={StaticResource BoolToVisibility}}" />
-        <MenuItem Header="新しいフォルダー…" InputGestureText="Ctrl+Shift+N" Command="{Binding NewFolderCommand}"
+        <MenuItem Header="新しいフォルダー…" views:KeyTip.Id="file.new-folder" Command="{Binding NewFolderCommand}"
                   Visibility="{Binding CanCreateFolder, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
@@ -954,8 +973,9 @@
          右上のボタンを「並べ替え」「グループ」「表示」の 3 つに分け、それぞれのメニュー（中身は右クリックの同じ名前の段と同じ）を出す。
          DataContext は ShellViewModel（ShellView.OnTopMenuClick が渡す） -->
     <ContextMenu x:Key="SortMenu" Style="{StaticResource DarkContextMenu}">
-        <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False"
-                  Visibility="{Binding HasViewScopeNote, Converter={StaticResource BoolToVisibility}}" />
+        <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False" />
+        <MenuItem Header="既定の並べ方に戻す" Command="{Binding ResetOwnViewCommand}" IsEnabled="{Binding HasOwnView}" />
+        <Separator />
         <MenuItem Header="名前" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Name}"
                   IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Name}}" />
         <MenuItem Header="日付（投稿日・発行日）" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Date}"
@@ -988,8 +1008,9 @@
         <MenuItem Header="タグ別（タグのカードで分ける。タグが複数なら、そのすべてに入る）" Command="{Binding SetCardGroupingCommand}" CommandParameter="tag" IsChecked="{Binding IsCardByTag, Mode=OneWay}"
                   Visibility="{Binding ShowCardGroupingChoices, Converter={StaticResource BoolToVisibility}}" />
         <Separator Visibility="{Binding ShowCardGroupingChoices, Converter={StaticResource BoolToVisibility}}" />
-        <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False"
-                  Visibility="{Binding HasViewScopeNote, Converter={StaticResource BoolToVisibility}}" />
+        <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False" />
+        <MenuItem Header="既定の並べ方に戻す" Command="{Binding ResetOwnViewCommand}" IsEnabled="{Binding HasOwnView}" />
+        <Separator />
         <MenuItem Header="なし（グループに分けない）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.None}"
                   IsChecked="{Binding GroupBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:GroupBy.None}}" />
         <MenuItem Header="フォルダーの階層（エクスプローラーのように入る）" Command="{Binding SetGroupByCommand}" CommandParameter="{x:Static svc:GroupBy.Tree}"
@@ -1026,7 +1047,7 @@
         <MenuItem Header="詳細（リスト）" Command="{Binding ShowListCommand}"
                   IsChecked="{Binding BackgroundViewMode, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter=Details}" />
         <Separator />
-        <MenuItem Header="詳細ペイン" InputGestureText="Alt+Shift+P" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
+        <MenuItem Header="詳細ペイン" views:KeyTip.Id="view.details" IsCheckable="True" IsChecked="{Binding DetailsPaneOn, Mode=OneWay}" Command="{Binding ToggleDetailsPaneCommand}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A0;" />
             </MenuItem.Icon>

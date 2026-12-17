@@ -120,7 +120,7 @@
                     <Border Height="1" Margin="8,4,8,0" Background="{DynamicResource BorderBrush}" />
                     <DockPanel Margin="10,2,0,2" Style="{StaticResource SidebarExpandedOnly}">
                         <Button DockPanel.Dock="Right" Style="{StaticResource NavButton}" Content="&#xE710;" FontSize="12" Command="{Binding OpenPaletteCommand}"
-                                ToolTip="新しいタブ (Ctrl+T)" AutomationProperties.Name="新しいタブ" />
+                                views:KeyTip.Text="新しいタブ（[tab.new]）" AutomationProperties.Name="新しいタブ" />
                         <TextBlock Text="タブ" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}" />
                     </DockPanel>
                     <!-- 閉じている間は見出しを出さないので、線の下を少しあける -->
@@ -416,7 +416,7 @@
                 <DockPanel DockPanel.Dock="Top" Margin="6,0,0,6">
                     <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="13" Command="{Binding ClearPicksCommand}" Content="解除" ToolTip="選択を解除（Esc）"
                             Visibility="{Binding HasPicks, Converter={StaticResource BoolToVisibility}}" />
-                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,4,0" Padding="8,3" FontSize="13" Command="{Binding PickAllCommand}" Content="すべて選択" ToolTip="一覧の作品をすべて選ぶ（Ctrl+A）" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,4,0" Padding="8,3" FontSize="13" Command="{Binding PickAllCommand}" Content="すべて選択" views:KeyTip.Text="一覧の作品をすべて選ぶ（[file.all]）" />
                     <Grid VerticalAlignment="Center">
                         <TextBlock Text="{Binding ViewerItemsText}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ViewerItemsText}">
                             <TextBlock.Style>

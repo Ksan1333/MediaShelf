@@ -80,8 +80,8 @@ public sealed partial class ShellViewModel
     /// <summary>今開いている一覧がメディアで、表示をそのメディアに覚えるか。</summary>
     public bool UsesMediaView => _viewMediaId is not null;
 
-    /// <summary>右クリックの先頭に出す一文（メディア・作者のページを開いているときだけ）。</summary>
-    public string MediaViewNote => ViewNav?.Media is { } media ? $"表示は「{media.Name}」だけに覚えます" : IsAuthorView ? "表示は作者のページだけに覚えます（どの作者も同じ）" : "";
+    /// <summary>右クリックの先頭に出す一文。</summary>
+    public string MediaViewNote => ViewNav?.Media is { } media ? $"表示は「{media.Name}」だけに覚えます" : IsAuthorView ? "表示は作者のページだけに覚えます（どの作者も同じ）" : "並べ替え・グループは、ほかの一覧と共通です";
 
     private MediaViewSettings CurrentView => new(CardSize, IsGridView, SortBy, SortDescending, GroupBy, GroupDisplay, IsMasonry);
 
@@ -104,7 +104,11 @@ public sealed partial class ShellViewModel
     /// </summary>
     private MediaViewSettings ViewOfMedia(MediaShelf.Core.Model.MediaDefinition? media) =>
         media is not null && _mediaViews.TryGetValue(media.Id, out var own) ? own
-            : media is null ? _commonView
+            : DefaultViewOf(media);
+
+    /// <summary>まだ表示を変えていないときの形（「既定に戻す」の先でもある）。</summary>
+    private MediaViewSettings DefaultViewOf(MediaShelf.Core.Model.MediaDefinition? media) =>
+        media is null ? _commonView
             // v1.15.0（2026-11-11 ユーザー希望「まず作者でフォルダが分かれてるからそれをフォルダとして表示して、開いたら作品ごとに表示」）:
             // ファンサイトは、まだ表示を変えていなければ作者のフォルダーのカードで開き、入ると投稿の行（同日「並び順は日付順」）
             : media.BuiltinKey == MediaShelf.Core.Model.BuiltinMedia.Fan ? _commonView with { GroupBy = GroupBy.Tree, GroupDisplay = GroupDisplay.Folders, SortBy = SortBy.Date, SortDescending = false }
@@ -134,8 +138,13 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>作者のページの表示（まだ変えていなければ、新しい順に、絵の形のまま並べる）。</summary>
-    private MediaViewSettings ViewOfAuthorPage => _mediaViews.TryGetValue(AuthorPageView, out var own) ? own
-        : _commonView with { IsGridView = true, Masonry = true, SortBy = SortBy.Date, SortDescending = true, GroupBy = GroupBy.None };
+    private MediaViewSettings ViewOfAuthorPage => _mediaViews.TryGetValue(AuthorPageView, out var own) ? own : DefaultViewOfAuthorPage;
+
+    private MediaViewSettings DefaultViewOfAuthorPage =>
+        _commonView with { IsGridView = true, Masonry = true, SortBy = SortBy.Date, SortDescending = true, GroupBy = GroupBy.None };
+
+    private MediaViewSettings DefaultViewOf(string viewId) =>
+        viewId == AuthorPageView ? DefaultViewOfAuthorPage : DefaultViewOf(_media.FirstOrDefault(m => m.Id == viewId));
 
     /// <summary>項目に合う表示にする（メディア・作者のページなら覚えた表示、まだなければ共通の表示）。一覧は呼び出し側が作り直す。</summary>
     private void ApplyViewFor(NavItem? item)
@@ -171,11 +180,13 @@ public sealed partial class ShellViewModel
         if (_applyingView)
             return;
         _cardSizes[SizeKey(ViewNav)] = CardSize; // 大きさは画面ごと（共通の表示の大きさは、まだ変えていない画面の既定として残す）
-        if (RememberFolderView())
-            return; // 2026-11-27: フォルダーの中で変えた並べ替え・グループは、そのフォルダーだけに覚える
-        if (_viewMediaId is { } id)
-            _mediaViews[id] = CurrentView;
-        else
-            _commonView = CurrentView with { CardSize = _commonView.CardSize };
+        if (!RememberFolderView()) // 2026-11-27: フォルダーの中で変えた並べ替え・グループは、そのフォルダーだけに覚える
+        {
+            if (_viewMediaId is { } id)
+                _mediaViews[id] = CurrentView;
+            else
+                _commonView = CurrentView with { CardSize = _commonView.CardSize };
+        }
+        RaiseViewScope();
     }
 }

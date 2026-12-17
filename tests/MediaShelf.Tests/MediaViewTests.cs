@@ -83,7 +83,7 @@ public sealed class MediaViewTests : IDisposable
         shell.SelectedNav = Nav(shell, "メディア別");
         Assert.Equal(common, Current(shell));
         Assert.False(shell.UsesMediaView);
-        Assert.Equal("", shell.MediaViewNote);
+        Assert.Equal("並べ替え・グループは、ほかの一覧と共通です", shell.MediaViewNote);
         Assert.Equal(3, shell.Works.Count);
 
         // すべてで変えると共通が変わる（音声は覚えたまま）

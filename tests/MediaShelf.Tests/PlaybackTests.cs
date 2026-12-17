@@ -513,7 +513,7 @@ public sealed class PlaybackTests : IDisposable
         Assert.Null(shell.Player); // 開いただけでは再生しない
         Assert.Equal("02 おわり.mp3（2 曲目）の " + PlayerViewModel.Clock(progress.PositionMs.Value / 1000.0) + " から", shell.Contents!.ResumeText);
         shell.Contents.ResumeCommand.Execute(null);
-        await WaitUntil(() => shell.Player is not null, "続きから再生");
+        await WaitUntil(() => shell.Player is not null && shell.StatusText.Contains("続きから", StringComparison.Ordinal), "続きから再生"); // 知らせは、プレイヤーを出したあとに替わる
         Assert.Equal(1, shell.Player!.Index);
         Assert.Contains("続きから", shell.StatusText);
 
@@ -1214,31 +1214,28 @@ public sealed class PlaybackTests : IDisposable
         Assert.Single(factory.Created);
     }
 
+    /// <summary>開かずに見るのは Space（クイックルック）だけ。単クリックは選ぶだけで、マウスを乗せて出すのは要確認だけ（設定で切れる）。</summary>
     [Fact]
-    public async Task Click_AsksForTheSmallViewer_WithoutNarrowingTheList()
+    public async Task Previews_AreSpace_AndHoverOnTheReviewPage_WhichCanBeTurnedOff()
     {
         var (_, shell, _) = DemoShell(new FakeFactory());
         var manga = Row(shell, "架空のまんが 第1巻");
-        var asked = new List<WorkRow>();
-        shell.ClickPreviewRequested += asked.Add;
-        shell.ClickToPreview = true; // v1.9.0 から既定は切
 
         shell.ClickCommand.Execute(manga);
-        Assert.Equal([manga], asked);
         Assert.Same(manga, shell.SelectedItem);
-        Assert.Null(shell.Viewer); // 選ぶだけで、ビューアは開かない
-
-        await shell.ShowHoverPreviewAsync(manga.Work); // 「すべて」ではマウスを乗せただけでは出さない
+        Assert.Null(shell.Viewer);
         Assert.Null(shell.HoverPreview);
-        await shell.ShowHoverPreviewAsync(manga.Work, clicked: true);
-        Assert.True(shell.HoverPreview!.IsPages);
-        Assert.True(shell.CanKeepHoverPreview);
-
-        shell.ClickToPreview = false; // 設定で切ると、選ぶだけ
         Assert.False(shell.CanKeepHoverPreview);
-        shell.ClickCommand.Execute(manga);
-        Assert.Single(asked);
+        await shell.ShowHoverPreviewAsync(manga.Work, quickLook: true);
+        Assert.True(shell.HoverPreview!.IsPages);
         shell.HideHoverPreview();
+
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "要確認");
+        Assert.True(shell.IsHoverPreviewPage);
+        shell.HoverToPreview = false;
+        Assert.False(shell.IsHoverPreviewPage);
+        await shell.ShowHoverPreviewAsync(manga.Work);
+        Assert.Null(shell.HoverPreview);
     }
 
     [Fact]
