@@ -227,8 +227,6 @@ public sealed partial class ShellViewModel
                     if (addTask.IsCompletedSuccessfully)
                     {
                         await RefreshWorksAsync(new HashSet<string> { work.Id });
-                        if (IsHomePage)
-                            await RefreshHomeAsync(); // v0.57.0: 最近使ったに出す
                         var total = _allWorks.FirstOrDefault(w => w.Id == work.Id)?.PlayTime ?? played;
                         StatusText = $"「{work.Title}」を終了しました（今回 {PlayTimeText.Format(played)}、合計 {PlayTimeText.Format(total)}）";
                     }

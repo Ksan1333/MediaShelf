@@ -533,8 +533,6 @@ public sealed partial class ShellViewModel
             return;
         var last = _viewerWork ?? (viewer.CurrentPage < _viewerImages.Count ? _viewerImages[viewer.CurrentPage] : null);
         DisposeViewer();
-        if (IsHomePage)
-            _ = RefreshHomeAsync(); // v0.57.0: 続きからを今のページにする
         if (last is not null && GalleryRowOf(last) is var shown && Works.Contains(shown))
             SelectedItem = shown; // フォルダー画面ではそのファイルの行
         // ビュワーだけのモードで開いていたら、ここからふつうの MediaShelf として動く（v1.13.0）

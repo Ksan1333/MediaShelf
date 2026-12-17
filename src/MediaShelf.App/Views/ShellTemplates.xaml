@@ -181,10 +181,6 @@
                                TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
                     <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
-                    <!-- v0.60.0: ホームの「続きから」で、どこまで進んだか -->
-                    <TextBlock Text="{Binding ResumeText}" Margin="0,2,0,0" Foreground="{StaticResource Accent2Brush}" TextTrimming="CharacterEllipsis"
-                               Style="{StaticResource CollapseWhenEmpty}"
-                               FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
                     <!-- v0.60.0: 要確認の作品は、なぜ確認が要るか（判定根拠）を出す。v0.78.0: 2 行まで折り返す（1 行では理由が切れて読めなかった）。
                          v1.7.0: カードに出すのは新着の整理の「要確認」だけ（ほかの一覧では 1 枚だけ背が伸びて、同じ行のカードの下が空いていた）。ほかは札にマウスを乗せると出す -->
                     <TextBlock x:Name="ReviewReasonText" Text="{Binding ReviewReason}" Margin="0,2,0,0" Foreground="{StaticResource WarningBrush}" TextTrimming="CharacterEllipsis"

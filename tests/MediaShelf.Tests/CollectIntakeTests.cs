@@ -165,30 +165,27 @@ public sealed class CollectIntakeTests : IDisposable
     });
 
     /// <summary>
-    /// 2026-11-17: ホームを見ているときに保存しても、段（お気に入り・続きから・最近使った）に出ない作品なら段は作り直さず、上の数だけ数え直す。
+    /// ホームを見ているときに保存したら、カードの新着の数を数え直す。
     /// </summary>
     [Fact]
-    public void SavedWork_OnTheHome_RecountsWithoutRebuildingTheCards() => UiThread.Run(async () =>
+    public void SavedWork_OnTheHome_RecountsTheInbox() => UiThread.Run(async () =>
     {
-        Write(@"2_manga\作者^架空の作家\架空の本 1.zip");
+        Write(@"@tmp\架空の本 1.zip");
         Directory.CreateDirectory(_rootPath);
         _library.AddRoot(_rootPath);
         _library.ScanRoot(_library.GetRoots().Single());
-        _library.SetFavorite(_library.ListWorks(), true);
         var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
         shell.Reload();
         shell.SavedIntakeDelay = TimeSpan.FromMilliseconds(10);
         shell.ShowHome();
-        await shell.WhenHomeLoaded();
-        var sections = shell.HomeSections;
-        Assert.Equal(1, shell.HomeStats.Single(s => s.Label == "作品").Count);
+        await shell.Home.Loading;
+        Assert.Equal("1 件", shell.Home.Cards[0].Title);
 
-        await shell.TakeInSavedAsync([Write(@"2_manga\作者^架空の作家\架空の本 2.zip")]);
+        await shell.TakeInSavedAsync([Write(@"@tmp\架空の本 2.zip")]);
         await shell.WhenSavedTakenIn();
-        await shell.WhenHomeLoaded();
+        await shell.Home.Loading;
 
-        Assert.Same(sections, shell.HomeSections);
-        Assert.Equal(2, shell.HomeStats.Single(s => s.Label == "作品").Count);
+        Assert.Equal("2 件", shell.Home.Cards[0].Title);
     });
 
     private sealed class NullOpener : IFileOpener

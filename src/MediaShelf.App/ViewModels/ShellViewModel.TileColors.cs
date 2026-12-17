@@ -81,8 +81,7 @@ public partial class ShellViewModel
         NavView?.Refresh();
         OnPropertyChanged(nameof(AllNavItem));
         OnPropertyChanged(nameof(AllColorChoices));
-        if (IsHomePage)
-            BuildHome();
+        Home.RaiseColors();
         var name = choice.Key == AllTileKey ? AllTileKey : _media.FirstOrDefault(m => m.Id == choice.Key)?.Name ?? "メディア";
         StatusText = choice.Hex is null ? $"「{name}」のアイコンを既定の色に戻しました" : $"「{name}」のアイコンを{choice.Name}にしました";
     }

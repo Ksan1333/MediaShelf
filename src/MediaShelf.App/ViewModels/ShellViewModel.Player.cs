@@ -273,8 +273,6 @@ public sealed partial class ShellViewModel
     {
         var last = _playerWork;
         StopPlayer();
-        if (IsHomePage)
-            _ = RefreshHomeAsync(); // v0.57.0: 続きからを今の位置にする
         if (last is not null && GalleryRowOf(last) is var shown && Works.Contains(shown))
             SelectedItem = shown; // フォルダー画面ではそのファイルの行
         // ビュワーだけのモードで再生していたら、ここからふつうの MediaShelf として動く（v1.13.0）

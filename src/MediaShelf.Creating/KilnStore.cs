@@ -257,6 +257,12 @@ public sealed class KilnStore
                (SELECT COUNT(*) FROM images WHERE verdict IN ('cracked','bisque') AND file_deleted=0)
         """, r => new OutCounts(r.Int(), r.Int(), r.Int(), r.Int(), r.Int()))[0];
 
+    /// <summary>★を付けていない画像の数（失敗の判定のものと、library〈生成作品の置き場〉の中のものは数えない）。</summary>
+    public int CountUnrated(string? library) => (int)One<long>("""
+        SELECT COUNT(*) FROM images WHERE file_deleted=0 AND verdict='fired' AND rating=0
+          AND (@1 IS NULL OR substr(replace(path,'/','\'),1,length(@1)) != @1 COLLATE NOCASE)
+        """, library is null ? null : library.TrimEnd('\\') + "\\");
+
     public bool SetRating(long id, int rating) => Exec("UPDATE images SET rating=@2 WHERE id=@1", id, Math.Clamp(rating, 0, KilnImage.God)) == 1;
 
     /// <summary>採用・除外を手で直す。</summary>

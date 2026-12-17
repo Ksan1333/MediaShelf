@@ -92,7 +92,7 @@ public partial class ShellViewModel
             SelectedNav = again is not null && IsNavReachable(again) ? again : _nav.First(n => n.Label == MediaHubLabel);
         }
         else if (selected is { IsHome: true })
-            BuildHome(); // v0.58.0: 隠した・出したメディアの作品をホームにも反映する
+            RefreshHome();
         else if (selected is not null)
             ApplyFilter(); // v0.72.0: 「すべて」は隠したメディアの作品を出さないので、出す・隠すで作り直す
     }

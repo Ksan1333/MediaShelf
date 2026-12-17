@@ -152,13 +152,12 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
             view.Measure(new System.Windows.Size(1280, 800));
             view.Arrange(new System.Windows.Rect(0, 0, 1280, 800));
             view.UpdateLayout();
-            await shell.WhenHomeLoaded();
+            await shell.Home.Loading;
         }
         await ReportUi("起動: キャッシュから出す（ホーム）", async () => { await shell.ShowCachedLibraryAsync(); await Layout(); });
         await ReportUi("起動: DB から読み直す（ホーム）", async () => { await shell.ReloadAsync(); await Layout(); });
         for (var i = 1; i <= 3; i++)
             await ReportUi($"保存のあとの読み直し {i} 回目（ホーム）", async () => { await shell.ReloadAsync(); await Layout(); });
-        Measure("ホームの記録（ListActivity）", () => library.ListActivity());
         shell.SelectedNav = shell.NavItems.First(n => n.Label == "画像");
         await Layout();
         await ReportUi("保存のあとの読み直し（画像の一覧）", async () => { await shell.ReloadAsync(); await Layout(); });
@@ -200,7 +199,7 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
                 view.Measure(new System.Windows.Size(1280, 800));
                 view.Arrange(new System.Windows.Rect(0, 0, 1280, 800));
                 view.UpdateLayout();
-                await shell.WhenHomeLoaded();
+                await shell.Home.Loading;
             }
             await shell.ReloadAsync();
             await Layout();
@@ -275,7 +274,7 @@ public sealed class RealLibraryTimingTests(ITestOutputHelper output)
             view.Measure(new System.Windows.Size(1280, 800));
             view.Arrange(new System.Windows.Rect(0, 0, 1280, 800));
             view.UpdateLayout();
-            await shell.WhenHomeLoaded();
+            await shell.Home.Loading;
         }
         await shell.ReloadAsync();
         await Layout();

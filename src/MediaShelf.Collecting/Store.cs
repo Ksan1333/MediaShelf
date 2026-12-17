@@ -821,6 +821,20 @@ public sealed partial class Store
         return list;
     }
 
+    /// <summary>保存待ち・処理中の数と、取れなかった数（エラーで止まった・取得できない）。</summary>
+    public (int Active, int Failed) CountDownloads()
+    {
+        using var c = Open();
+        using var cmd = Cmd(c, """
+            SELECT COUNT(*) FILTER (WHERE error IS NULL),
+                   COUNT(*) FILTER (WHERE error IS NOT NULL) + (SELECT COUNT(*) FROM download_unavailable)
+            FROM download_queue
+            """);
+        using var r = cmd.ExecuteReader();
+        r.Read();
+        return (r.GetInt32(0), r.GetInt32(1));
+    }
+
     // ───────────── 再生リストの情報（タイトル・サムネイル・動画数） ─────────────
 
     public void SavePlaylistMeta(IEnumerable<PlaylistMeta> metas)

@@ -11,83 +11,129 @@
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         </ResourceDictionary>
     </views:ShellPage.Resources>
-    <Grid ContextMenu="{DynamicResource GalleryMenu}" Background="Transparent">
-        <Grid.Resources>
-            <Style x:Key="HomeShortcut" TargetType="Button">
-                <Setter Property="Width" Value="128" />
-                <Setter Property="Margin" Value="8,0" />
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Background="Transparent" ContextMenu="{DynamicResource GalleryMenu}">
+        <ScrollViewer.Resources>
+            <!-- アイコン・カード・検索欄で同じ動き（乗せると明るく、押すともう 1 段明るく） -->
+            <Style x:Key="HomeButton" TargetType="Button">
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="16" Padding="8,14,8,12">
-                                <ContentPresenter />
+                            <Border x:Name="Bd" CornerRadius="16" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" />
                             </Border>
                             <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                <Trigger Property="Height" Value="46">
+                                    <Setter TargetName="Bd" Property="CornerRadius" Value="23" />
                                 </Trigger>
-                                <Trigger Property="IsPressed" Value="True">
+                                <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
                                 </Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
             </Style>
-        </Grid.Resources>
-        <Grid.RowDefinitions>
-            <!-- 上に広く空け、アイコンの段は真ん中より少し下 -->
-            <RowDefinition Height="11*" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="7*" />
-        </Grid.RowDefinitions>
-        <!-- まだ作品がないとき -->
-        <Border Grid.Row="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" MaxWidth="560" CornerRadius="16" Padding="20,16" Margin="16,0,16,28"
-                Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-                Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
-            <StackPanel>
-                <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
-                <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" FontSize="14"
-                           Text="作品のあるフォルダーを選ぶだけです。中身を見て、動画・画像などに自動で分けます。" />
-                <StackPanel Orientation="Horizontal">
-                    <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加…" Command="{Binding AddFoldersCommand}" />
+        </ScrollViewer.Resources>
+        <Grid MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
+            <Grid.RowDefinitions>
+                <!-- 真ん中より少し上に置く -->
+                <RowDefinition Height="5*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="7*" />
+            </Grid.RowDefinitions>
+            <!-- まだ作品がないとき -->
+            <Border Grid.Row="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" MaxWidth="560" CornerRadius="16" Padding="20,16" Margin="16,16,16,28"
+                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                    Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" FontSize="14"
+                               Text="作品のあるフォルダーを選ぶだけです。中身を見て、動画・画像などに自動で分けます。" />
+                    <StackPanel Orientation="Horizontal">
+                        <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加…" Command="{Binding AddFoldersCommand}" />
+                    </StackPanel>
                 </StackPanel>
+            </Border>
+            <StackPanel Grid.Row="1" Margin="16,0">
+                <Button x:Name="HomeSearch" Style="{StaticResource HomeButton}" MaxWidth="560" Height="46" Padding="18,0" HorizontalContentAlignment="Left"
+                        Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" Command="{Binding OpenHomeSearchCommand}"
+                        AutomationProperties.Name="作品・作者・タグ・画面の名前で探す">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="15" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                        <TextBlock Margin="12,0,0,0" Text="作品・作者・タグ・画面の名前で探す" FontSize="14" VerticalAlignment="Center" Foreground="{StaticResource MutedBrush}" />
+                    </StackPanel>
+                </Button>
+                <!-- よく使う画面（左の一覧と同じ名前・アイコン・色） -->
+                <ItemsControl x:Name="HomeShortcuts" Margin="0,40,0,0" ItemsSource="{Binding Home.Shortcuts}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel HorizontalAlignment="Center" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource HomeButton}" Width="118" Padding="4,12"
+                                    Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Label}">
+                                <StackPanel>
+                                    <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
+                                            Background="{Binding Converter={x:Static views:NavTiles.Brush}}">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <TextBlock Margin="0,10,0,0" Text="{Binding Label}" FontSize="14" TextAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- 今の様子（押すとその画面へ） -->
+                <ItemsControl x:Name="HomeCards" Margin="0,40,0,24" ItemsSource="{Binding Home.Cards}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel HorizontalAlignment="Center" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource HomeButton}" Width="250" Height="78" Margin="7" Padding="18,0" HorizontalContentAlignment="Left"
+                                    Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource BorderBrush}" AutomationProperties.Name="{Binding Detail}"
+                                    Command="{Binding DataContext.OpenHomeLinkCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}" CommandParameter="{Binding Page}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Style="{StaticResource NavTile}" Width="44" Height="44" CornerRadius="12" Background="{Binding Page, Converter={x:Static views:NavTiles.Brush}}">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding Glyph}" FontSize="20" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel Margin="12,0,0,0" MaxWidth="156" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Detail}" FontSize="13" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource SubtleTextBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding NeedsAttention}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource WarningBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
-        </Border>
-        <!-- アイコン（押すとその画面へ）。MediaPick は「集める › サイト」、MediaRelay は「ツール › スマホから見る」に取り込んだもの -->
-        <WrapPanel Grid.Row="1" HorizontalAlignment="Center">
-            <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="サイト" ToolTip="集める › サイト（前の MediaPick）">
-                <StackPanel HorizontalAlignment="Center">
-                    <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
-                            Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=サイト, Source={x:Null}}">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE774;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Margin="0,10,0,0" Text="集める" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
-                </StackPanel>
-            </Button>
-            <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="スマホから見る" ToolTip="ツール › スマホから見る（前の MediaRelay）">
-                <StackPanel HorizontalAlignment="Center">
-                    <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
-                            Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=スマホから見る, Source={x:Null}}">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EA;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Margin="0,10,0,0" Text="スマホから見る" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
-                </StackPanel>
-            </Button>
-            <Button Style="{StaticResource HomeShortcut}" Command="{Binding OpenHomeLinkCommand}" CommandParameter="お手入れ" ToolTip="ツール › お手入れ（バックアップ・重複・掃除）">
-                <StackPanel HorizontalAlignment="Center">
-                    <Border Style="{StaticResource NavTile}" Width="64" Height="64" CornerRadius="18" HorizontalAlignment="Center"
-                            Background="{Binding Converter={x:Static views:NavTiles.Brush}, ConverterParameter=お手入れ, Source={x:Null}}">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE90F;" FontSize="30" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <TextBlock Margin="0,10,0,0" Text="お手入れ" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
-                </StackPanel>
-            </Button>
-        </WrapPanel>
-    </Grid>
+        </Grid>
+    </ScrollViewer>
 </views:ShellPage>

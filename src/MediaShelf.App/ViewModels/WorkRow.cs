@@ -508,24 +508,6 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
         : Work.Kind == MediaKind.Mixed ? "種類が決まりません" + (Work.Reason is { Length: > 0 } r ? $"（{r}）" : "")
         : Work.Reason is { Length: > 0 } reason ? reason : "判定に迷いました";
 
-    /// <summary>v0.60.0: ホームの「続きから」で、どこまで進んだか（例「12 ページ目から」「3 曲目 · 1:35 から」）。ほかでは空。</summary>
-    [ObservableProperty]
-    public partial string ResumeText { get; set; } = "";
-
-    /// <summary>続きからの位置を、カードに出す短い言葉にする。Page は 0 始まり（音声・動画では何曲目・何話目）。</summary>
-    public static string FormatResume(MediaKind kind, int? page, long? positionMs)
-    {
-        var parts = new List<string>();
-        if (page is > 0)
-            parts.Add(kind switch { MediaKind.Audio => $"{page + 1} 曲目", MediaKind.Video => $"{page + 1} 話目", _ => $"{page + 1} ページ目" });
-        if (positionMs is > 0 && kind != MediaKind.Manga)
-        {
-            var t = TimeSpan.FromMilliseconds(positionMs.Value);
-            parts.Add(t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture) : t.ToString(@"m\:ss", CultureInfo.InvariantCulture));
-        }
-        return parts.Count == 0 ? "" : string.Join(" · ", parts) + " から";
-    }
-
     public override string StateLabel => rootState switch
     {
         RootState.Offline => "オフライン",

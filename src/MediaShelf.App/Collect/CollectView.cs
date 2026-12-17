@@ -214,6 +214,7 @@ public sealed partial class CollectView : UserControl
         {
             if (downloads.Find(source, id) is { State: DownloadState.Completed, Path: { } path })
                 _ = shell.TakeInSavedAsync([path]);
+            shell.OnDownloadsChanged();
         });
 
         CleanupPartialFiles(store, downloads);

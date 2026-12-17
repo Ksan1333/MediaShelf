@@ -169,6 +169,7 @@ public sealed partial class ShellViewModel
         RestartRootWatchers(); // 2026-11-22: 登録したフォルダーの変化を見張る
         RefreshMediaRows(); // 対象フォルダーの表示はルートの名前を使う
         _allWorks = data.Works;
+        _worksRead = true;
         RaisePageTabs(); // v0.66.0: タブの件数
         _policies = data.Policies;
         RefreshFolderListRows();
@@ -188,8 +189,6 @@ public sealed partial class ShellViewModel
         RefreshMediaFilters();
         BuildDestinations(); // v0.79.0: 新着の整理の入れる先（ルートの名前・フォルダーの扱いを使う）
         ApplyFilter();
-        if (IsHomePage)
-            _ = RefreshHomeAsync();
         PublishLibrary(); // 2026-11-18: タブを分けた窓にも知らせる（全体）
     }
 

@@ -85,7 +85,6 @@ public static class NavTiles
         "作者別" => Color.FromRgb(0x34, 0xC7, 0x59),
         "設定" => Color.FromRgb(0x63, 0x63, 0x66),
         "要確認" => Color.FromRgb(0xFF, 0x9F, 0x0A),
-        "favorites" => Color.FromRgb(0xE5, 0xA0, 0x00),
         _ => Gray,
     };
 
@@ -110,12 +109,11 @@ public static class NavTiles
         NavItem nav => ColorOfScreen(nav.Label),
         MediaRow row => ColorOfMedia(row.Media),
         MediaDefinition media => ColorOfMedia(media),
-        HomeStat stat => ColorOfScreen(stat.Key),
         string label => ColorOfScreen(label),
         _ => Gray,
     };
 
-    /// <summary>NavItem・MediaRow・MediaDefinition・HomeStat・画面の名前から札の地のブラシを作る。</summary>
+    /// <summary>NavItem・MediaRow・MediaDefinition・画面の名前から札の地のブラシを作る。</summary>
     public static readonly IValueConverter Brush = new TileConverter();
 
     private static LinearGradientBrush Tile(Color color)

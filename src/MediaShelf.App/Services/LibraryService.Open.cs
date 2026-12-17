@@ -249,9 +249,6 @@ public sealed partial class LibraryService
 
     public WorkProgress? GetProgress(WorkSummary work) => store.GetProgress(work.Id);
 
-    /// <summary>最後に使った作品（v0.57.0。ホームの「続きから」「最近使った」）。</summary>
-    public IReadOnlyList<WorkActivity> ListActivity(int limit = 200) => store.ListActivity(limit);
-
     public void SaveProgress(WorkSummary work, int? page, long? positionMs) => store.SaveProgress(work.Id, page, positionMs);
 
     // ---- ZIP のゲームの展開（v0.38.0。§5.8・2026-10-30 ユーザー決定: ZIP の隣に展開し、展開後はフォルダーのゲームとして扱う） ----

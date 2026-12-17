@@ -157,16 +157,6 @@ public sealed record FileAiResult(string VolumeId, string Path, long SizeBytes, 
 public sealed record WorkProgress(int? Page, long? PositionMs, DateTime UpdatedAt);
 
 /// <summary>
-/// 作品を最後に使った記録（v0.57.0。ホーム）。続きから（開いた・再生した位置）と、遊んだ時間（ゲームを起動して終わった日時）の新しいほう。
-/// Page・PositionMs は続きからの位置（なければ null）。
-/// </summary>
-public sealed record WorkActivity(string WorkId, int? Page, long? PositionMs, DateTime LastUsed)
-{
-    /// <summary>途中まで見た・聴いた・読んだ（最初の位置ではない）。</summary>
-    public bool IsInProgress => Page is > 0 || PositionMs is > 0;
-}
-
-/// <summary>
 /// ゲームの起動の設定（§5.8）。ExePath と WorkingDirectory は作品フォルダーからの相対パス（作業フォルダーの既定は EXE の親）。
 /// 引数は配列のまま持つ（シェルの文字列にしない）。
 /// </summary>

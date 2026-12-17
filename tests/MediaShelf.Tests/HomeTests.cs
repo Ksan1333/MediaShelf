@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
@@ -70,157 +71,6 @@ public sealed class HomeTests : IDisposable
         shell.Reload();
         return shell;
     }
-
-    private static IReadOnlyList<string> Titles(ShellViewModel shell, string section) =>
-        shell.HomeSections.Single(s => s.Title == section).Works.Select(w => w.Title).Order(StringComparer.Ordinal).ToList();
-
-    /// <summary>
-    /// 2026-11-24 ユーザー希望「ホーム画面がどうしても重いのでキャッシュしたものを出すようにして、裏で更新する」: 前回のホームの段と上の数を覚え、
-    /// 次に開いたときは使った記録を DB から読む前にそれを出す（数も「…」にしない）。裏で読み直したら今の記録で作り直す。
-    /// </summary>
-    [Fact]
-    public async Task Home_ShowsTheCachedSectionsFirst_ThenRefreshes()
-    {
-        Library();
-        _library.SaveProgress(Work("架空の動画"), 0, 754_000);
-        _library.SetFavorite([Work("架空のまんが")], true);
-        var data = _temp.Combine("data");
-        var first = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), dataDirectory: data));
-        first.Reload();
-        first.ShowHome();
-        await first.WhenHomeLoaded();
-        var cache = Path.Combine(data, ShellViewModel.HomeCacheFileName);
-        for (var i = 0; i < 50 && !File.Exists(cache); i++)
-            await Task.Delay(20);
-        Assert.True(File.Exists(cache));
-        await Task.Delay(100); // 数を書き足す分
-        Assert.True(File.ReadAllText(cache).Contains("754000", StringComparison.Ordinal), File.ReadAllText(cache));
-
-        // 記録を変えても、次のホームはまず前回の段を出す
-        _library.SaveProgress(Work("架空の見ていない動画"), 0, 5_000);
-        var second = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), dataDirectory: data));
-        second.Reload();
-        second.ShowHome();
-        for (var i = 0; i < 100 && second.HomeSections.Count == 0; i++)
-            await Task.Delay(10);
-        await second.WhenHomeLoaded();
-        Assert.Equal(["架空のまんが"], Titles(second, "お気に入り"));
-        Assert.Equal(["架空の動画", "架空の見ていない動画"], Titles(second, "続きから")); // 読み直したら今の記録
-        Assert.All(second.HomeStats, s => Assert.NotNull(s.Count));
-    }
-
-    [Fact]
-    public void Activity_CombinesResumePositionsAndPlayTime()
-    {
-        Library();
-        var video = Work("架空の動画");
-        var game = Work("架空のゲーム");
-        _library.SaveProgress(video, 0, 60_000);
-        _library.AddPlayTime(game, TimeSpan.FromMinutes(5));
-
-        var activity = _library.ListActivity();
-
-        Assert.Equal(new[] { game.Id, video.Id }.Order(StringComparer.Ordinal), activity.Select(a => a.WorkId).Order(StringComparer.Ordinal));
-        Assert.True(activity.Single(a => a.WorkId == video.Id).IsInProgress);
-        Assert.False(activity.Single(a => a.WorkId == game.Id).IsInProgress); // ゲームは位置がない
-        Assert.Equal(2, _library.ListActivity(limit: 2).Count);
-        Assert.Single(_library.ListActivity(limit: 1));
-    }
-
-    [Fact]
-    public void Home_ShowsResumeRecentFavoritesAndRecentlyUsed() => UiThread.Run(async () =>
-    {
-        Library();
-        _library.SaveProgress(Work("架空の動画"), 0, 754_000);
-        _library.SaveProgress(Work("架空のまんが"), 12, null);
-        _library.AddPlayTime(Work("架空のゲーム"), TimeSpan.FromMinutes(3));
-        _library.SaveProgress(Work("架空の見ていない動画"), 0, 0); // 開いただけ（最初の位置）
-        _library.SetFavorite([Work("架空のまんが")], true);
-        var shell = Shell();
-        shell.SetMediaShown(BuiltinMedia.Game, true); // ゲームは初期で隠すメディア
-
-        shell.ShowHome();
-        await shell.WhenHomeLoaded();
-
-        Assert.True(shell.IsHomePage);
-        Assert.False(shell.IsPlaceholderPage);
-        Assert.Equal(["お気に入り", "続きから", "最近使った"], shell.HomeSections.Select(s => s.Title)); // v0.58.0: お気に入りが一番上、最近追加なし
-        Assert.Equal(["架空のまんが", "架空の動画"], Titles(shell, "続きから"));
-        Assert.Equal(["架空のゲーム", "架空の見ていない動画"], Titles(shell, "最近使った")); // 続きからに出したものは重ねない
-        Assert.Equal(["架空のまんが"], Titles(shell, "お気に入り"));
-        Assert.DoesNotContain(shell.HomeSections.SelectMany(s => s.Works), w => w.Title == "架空の絵");
-        // v0.78.0: 作品の数は「すべて」と同じ（隠した画像の 1 件は数えない。前は 5）
-        Assert.Equal([("作品", 4), ("新着の整理", 0), ("要確認", 0), ("お気に入り", 1)], shell.HomeStats.Select(s => (s.Label, s.Count ?? -1)));
-
-        // カードは一覧と同じ: 右クリックで選び、その作品に操作できる
-        var manga = shell.HomeSections[0].Works.Single(w => w.Title == "架空のまんが");
-        Assert.Contains(manga, shell.Works);
-        shell.ContextSelectCommand.Execute(manga);
-        Assert.Equal([manga], shell.SelectedWorks);
-    });
-
-    /// <summary>v0.60.0: 続きからのカードに、どこまで進んだかを出す。ホームを離れたら消す（ほかの一覧には出さない）。</summary>
-    [Fact]
-    public void Home_ResumeCards_ShowHowFarYouGot_OnlyOnTheHomePage() => UiThread.Run(async () =>
-    {
-        Library();
-        _library.SaveProgress(Work("架空の動画"), 0, 754_000);
-        _library.SaveProgress(Work("架空のまんが"), 12, null);
-        var shell = Shell();
-
-        shell.ShowHome();
-        await shell.WhenHomeLoaded();
-
-        var resume = shell.HomeSections.Single(s => s.Title == "続きから").Works;
-        Assert.Equal("12:34 から", resume.Single(w => w.Title == "架空の動画").ResumeText);
-        Assert.Equal("13 ページ目 から", resume.Single(w => w.Title == "架空のまんが").ResumeText);
-
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
-        Assert.All(resume, w => Assert.Equal("", w.ResumeText));
-    });
-
-    /// <summary>
-    /// 2026-11-17 ユーザー指摘「MediaShelf が重い。特にホーム」: 中身が変わっていなければ、ホームの段（カード）を作り直さない。
-    /// ほかの画面から戻ったとき・使った記録を読み直したときも同じ段のまま。続きからの位置は戻ったときにまた出す。中身が変われば作り直す。
-    /// </summary>
-    [Fact]
-    public void Home_KeepsItsCards_WhenNothingChanged() => UiThread.Run(async () =>
-    {
-        Library();
-        _library.SaveProgress(Work("架空の動画"), 0, 754_000);
-        _library.SetFavorite([Work("架空のまんが")], true);
-        var shell = Shell();
-        shell.ShowHome();
-        await shell.WhenHomeLoaded();
-        var sections = shell.HomeSections;
-        var video = sections.Single(s => s.Title == "続きから").Works.Single();
-
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
-        Assert.Equal("", video.ResumeText);
-        shell.ShowHome();
-        await shell.WhenHomeLoaded();
-
-        Assert.Same(sections, shell.HomeSections);
-        Assert.Equal("12:34 から", video.ResumeText);
-        Assert.Contains(video, shell.Works); // 一覧（選ぶ・右クリック）もホームの作品
-        Assert.Contains(video, shell.Items);
-
-        // 全体を読み直すと作品の行は新しくなる（段も新しく）。続く使った記録の読み直しでは、もう作り直さない
-        await shell.ReloadAsync();
-        await shell.WhenHomeLoaded(); // 2026-11-23: 段は裏で選んでから作る
-        var reloaded = shell.HomeSections;
-        Assert.NotSame(sections, reloaded);
-        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
-        shell.ShowHome();
-        await shell.WhenHomeLoaded();
-        Assert.Same(reloaded, shell.HomeSections);
-
-        // 中身が変われば作り直す
-        _library.SetFavorite([Work("架空の動画")], true);
-        await shell.ReloadAsync();
-        await shell.WhenHomeLoaded();
-        Assert.Equal(["架空のまんが", "架空の動画"], Titles(shell, "お気に入り"));
-    });
 
     /// <summary>v0.60.0: 見出し「仕分け」（「整理」の下の「整理」をやめた）。準備中の「棚」は出さない。</summary>
     [Fact]
@@ -327,54 +177,47 @@ public sealed class HomeTests : IDisposable
         return Task.CompletedTask;
     });
 
+    private static HomeCard Card(ShellViewModel shell, string page) => shell.Home.Cards.Single(c => c.Page == page);
+
+    /// <summary>起動では読み込む前にホームへ切り替え、重い「すべて」の一覧を作らない。ホームに作品は並ばない。</summary>
     [Fact]
-    public void Home_ShowsHiddenMediaWorks_OnceTheMediaIsShown() => UiThread.Run(async () =>
+    public void Startup_OpensHomeBeforeLoading_AndBuildsNoList() => UiThread.Run(async () =>
     {
         Library();
-        _library.SetFavorite([Work("架空の絵")], true);
-        var shell = Shell();
-        shell.ShowHome();
-        await shell.WhenHomeLoaded();
-        Assert.DoesNotContain("架空の絵", Titles(shell, "お気に入り")); // 画像は初期で隠すメディア
-
-        shell.SetMediaShown(BuiltinMedia.Image, true);
-        await shell.WhenHomeLoaded();
-
-        Assert.Contains("架空の絵", Titles(shell, "お気に入り"));
-    });
-
-    [Fact]
-    public void Startup_OpensHomeBeforeLoading_AndDoesNotBuildAllWorks() => UiThread.Run(async () =>
-    {
-        // v0.58.0: 起動では読み込む前にホームへ切り替え、重い「すべて」の一覧を作らない
-        Library();
-        _library.SetFavorite([Work("架空の動画")], true);
         var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
         shell.ShowHome();
+        await shell.Home.Loading;
+        Assert.Equal("…", Card(shell, "新着の整理").Title); // まだ読んでいないのに「0 件」「ようこそ」と出さない
+        Assert.False(shell.IsHomeWelcome);
+
         await shell.ReloadAsync();
-        await shell.WhenHomeLoaded();
+        await shell.Home.Loading;
 
         Assert.True(shell.IsHomePage);
-        Assert.Equal(["架空の動画"], shell.Works.Select(w => w.Title)); // 一覧はホームに出した作品だけ
-        Assert.Equal(["架空の動画"], Titles(shell, "お気に入り"));
+        Assert.False(shell.IsHomeWelcome);
+        Assert.Empty(shell.Works);
+        Assert.Equal(("0 件", "新着はありません"), (Card(shell, "新着の整理").Title, Card(shell, "新着の整理").Detail));
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "メディア別");
+        Assert.NotEmpty(shell.Works);
+        shell.ShowHome();
+        Assert.Empty(shell.Works);
     });
 
+    /// <summary>よく使う画面のアイコンとカードは、押すとその画面へ移る（どれも左の一覧から行ける画面の名前）。</summary>
     [Fact]
-    public void HomeLinks_OpenThePage_FavoritesOpenAllWorksFilteredToFavorites() => UiThread.Run(async () =>
+    public void IconsAndCards_OpenTheirPage() => UiThread.Run(() =>
     {
-        Library();
-        _library.SetFavorite([Work("架空の動画")], true);
         var shell = Shell();
         shell.ShowHome();
-        await shell.WhenHomeLoaded();
-
-        shell.OpenHomeLinkCommand.Execute("favorites");
-        Assert.Equal("メディア別", shell.SelectedNav.Label);
-        Assert.True(shell.FavoritesOnly);
-        Assert.Equal(["架空の動画"], shell.Works.Select(w => w.Title));
-
-        shell.OpenHomeLinkCommand.Execute("要確認");
-        Assert.Equal("要確認", shell.SelectedNav.Label);
+        Assert.Equal(["サイト", "新着の整理", "作者別", "生成", "お手入れ", "スマホから見る"], shell.Home.Shortcuts.Select(n => n.Label));
+        Assert.Equal(["新着の整理", "ダウンロード", "生成結果", "バックアップ"], shell.Home.Cards.Select(c => c.Page));
+        foreach (var label in shell.Home.Shortcuts.Select(n => n.Label).Concat(shell.Home.Cards.Select(c => c.Page)).Append("要確認"))
+        {
+            shell.ShowHome();
+            shell.OpenHomeLinkCommand.Execute(label);
+            Assert.Equal(label, shell.SelectedNav.Label);
+        }
+        return Task.CompletedTask;
     });
 
     [Fact]
@@ -382,12 +225,68 @@ public sealed class HomeTests : IDisposable
     {
         var shell = Shell();
         shell.ShowHome();
-        await shell.WhenHomeLoaded();
+        await shell.Home.Loading;
 
         Assert.True(shell.IsHomeWelcome);
-        Assert.All(shell.HomeSections, s => Assert.True(s.IsEmpty));
         Assert.True(shell.HasNoRoots);
     });
+
+    /// <summary>ホームの検索欄: 探す窓を「今のタブで開く」形で出し、画面・作者・タグ・作品を探せる。</summary>
+    [Fact]
+    public void Search_FindsPagesAndTags_InTheSameTab() => UiThread.Run(() =>
+    {
+        Library();
+        _library.SetTagsForWorks([Work("架空の動画")], ["架空のタグ"], []);
+        var shell = Shell();
+        shell.ShowHome();
+        shell.OpenHomeSearchCommand.Execute(null);
+        Assert.Equal((true, true, ""), (shell.IsPaletteOpen, shell.PaletteInPlace, shell.PaletteText));
+
+        shell.PaletteText = "架空のタグ";
+        Assert.Equal(["タグ", "検索"], shell.PaletteRows.Where(r => r.Hint is "タグ" or "検索").Select(r => r.Hint));
+        shell.RunPalette(other: false);
+        Assert.True(shell.IsTagView);
+        Assert.Equal(["架空の動画"], shell.Works.Select(w => w.Title));
+        Assert.Single(shell.ScreenTabs);
+        return Task.CompletedTask;
+    });
+
+    /// <summary>カードの文。読めない間は「…」、手当てが要るものだけ目立たせる。</summary>
+    [Fact]
+    public void Cards_SayWhatIsWaiting()
+    {
+        var now = new DateTime(2026, 12, 17, 12, 0, 0, DateTimeKind.Local);
+        string[] Say(HomeNumbers n, string? running = null) =>
+            [.. HomeViewModel.Describe(n, running, now.ToUniversalTime()).Select(c => $"{c.Title}／{c.Detail}{(c.NeedsAttention ? "！" : "")}")];
+        BackupRun Run(DateTime at, string state = BackupRun.Done) => new(at.ToUniversalTime(), state);
+
+        Assert.Equal(["…／新着を整理する", "…／ダウンロードを見る", "…／選んでいない生成結果", "…／バックアップ"], Say(HomeNumbers.Unknown));
+        Assert.Equal(["1,024 件／新着を整理する", "保存中 3 件／取れなかったもの 2 件！", "18 枚／選んでいない生成結果", "今日 3:10／バックアップは済んでいます"],
+            Say(new(1024, (3, 2), 18, [Run(now.Date.AddHours(3).AddMinutes(10)), Run(now.AddDays(-3))])));
+
+        string Backup(params BackupRun?[] runs) => Say(new(0, (0, 0), 0, runs))[3];
+        Assert.Equal("未設定／バックアップ先を決めてください！", Backup());
+        Assert.Equal("まだです／バックアップをまだしていません！", Backup(null, null));
+        Assert.Equal("昨日 12:00／1 組がまだです！", Backup(Run(now.AddDays(-1)), null));
+        Assert.Equal("12/10 12:00／前回は途中までです！", Backup(Run(now.AddDays(-7), BackupRun.Partial)));
+        Assert.Equal("11/17 12:00／30 日行っていません！", Backup(Run(now.AddDays(-30))));
+        Assert.Equal("実行中 45%／バックアップしています", Say(HomeNumbers.Unknown, "45%")[3]);
+        Assert.Equal("2025/12/17", HomeViewModel.DescribeTime(now.AddYears(-1), now));
+    }
+
+    /// <summary>ダウンロードの数は、保存待ち・処理中と、取れなかったもの（エラーと取得できない）に分けて数える。</summary>
+    [Fact]
+    public void DownloadCounts_SplitWaitingAndFailed()
+    {
+        var store = new MediaShelf.Collecting.Store(_temp.Combine("collect.db"));
+        Assert.Equal((0, 0), store.CountDownloads());
+        store.AddQueued("pixiv", "1", "https://example.com/1", "架空 1");
+        store.AddQueued("pixiv", "2", "https://example.com/2", "架空 2");
+        store.RecordQueuedFailure("pixiv", "3", "https://example.com/3", "架空 3", null, "エラー");
+        store.RecordUnavailable("pixiv", "4", "架空 4", null, null, "削除されています");
+        Assert.Equal((2, 2), store.CountDownloads());
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+    }
 
     [Fact]
     public void SettingsRoots_ShowPathAndWorkCount()

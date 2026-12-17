@@ -17,7 +17,7 @@
         </Border.Effect>
         <DockPanel>
             <TextBox x:Name="Input" DockPanel.Dock="Top" Margin="8" Style="{StaticResource SearchBox}" FontSize="14"
-                     Tag="フォルダー・作者・作品の名前・パス・作品の URL か番号（&gt; で操作）" AutomationProperties.Name="開くものを入力"
+                     Tag="画面・フォルダー・作者・タグ・作品の名前・パス・作品の URL か番号（&gt; で操作）" AutomationProperties.Name="開くものを入力"
                      Text="{Binding PaletteText, UpdateSourceTrigger=PropertyChanged}" />
             <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource BorderBrush}" />
             <Border DockPanel.Dock="Bottom" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="18,8">

@@ -1,0 +1,108 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.Core.Catalog;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>ホームの下に並ぶカード 1 枚（今の様子。押すと Page の画面へ）。</summary>
+public sealed record HomeCard(string Page, string Glyph, string Title, string Detail, bool NeedsAttention = false);
+
+/// <summary>
+/// ホーム（docs/spec/window.md の 6.19）。検索欄・よく使う画面のアイコン・今の様子のカード 4 枚。数は裏で読み、ホームを出している間だけ読み直す。
+/// </summary>
+public sealed partial class HomeViewModel : ObservableObject
+{
+    private static readonly string[] ShortcutLabels =
+        [ShellViewModel.SitesLabel, "新着の整理", ShellViewModel.AuthorsLabel, ShellViewModel.GenerateLabel, ShellViewModel.CareLabel, ShellViewModel.RemoteLabel];
+
+    private readonly ShellViewModel _shell;
+
+    private HomeNumbers _numbers = HomeNumbers.Unknown;
+
+    private bool _again;
+
+    public HomeViewModel(ShellViewModel shell)
+    {
+        _shell = shell;
+        Cards = Describe(_numbers, null, DateTime.UtcNow);
+    }
+
+    /// <summary>よく使う画面（左の一覧の項目と同じ名前・アイコン・色）。</summary>
+    public IReadOnlyList<NavItem> Shortcuts => [.. ShortcutLabels.Select(label => _shell.NavItems.First(n => n.Label == label))];
+
+    [ObservableProperty]
+    public partial IReadOnlyList<HomeCard> Cards { get; private set; }
+
+    /// <summary>数を読み終えるまで（テスト・画面の書き出し用）。</summary>
+    public Task Loading { get; private set; } = Task.CompletedTask;
+
+    /// <summary>数を読み直す（読んでいる途中なら、終わってからもう 1 回だけ）。</summary>
+    public void Refresh()
+    {
+        _again = true;
+        if (Loading.IsCompleted)
+            Loading = ReadAsync();
+    }
+
+    private async Task ReadAsync()
+    {
+        while (_again)
+        {
+            _again = false;
+            _numbers = await Task.Run(_shell.HomeReader());
+            Show();
+        }
+    }
+
+    /// <summary>カードの文だけを書き直す（バックアップの進み具合が変わったとき）。</summary>
+    internal void Show()
+    {
+        var cards = Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow);
+        if (!cards.SequenceEqual(Cards))
+            Cards = cards;
+    }
+
+    /// <summary>アイコンの色を変えたとき（描き直す）。</summary>
+    internal void RaiseColors()
+    {
+        OnPropertyChanged(nameof(Shortcuts));
+        Cards = [.. Cards];
+    }
+
+    /// <param name="backupRunning">バックアップの途中なら、その割合（分からなければ空）。</param>
+    internal static IReadOnlyList<HomeCard> Describe(HomeNumbers n, string? backupRunning, DateTime nowUtc) =>
+    [
+        new("新着の整理", "", n.Inbox is { } inbox ? $"{inbox:N0} 件" : "…", n.Inbox == 0 ? "新着はありません" : "新着を整理する"),
+        new(ShellViewModel.DownloadsLabel, "",
+            n.Downloads is not { } d ? "…" : d.Active > 0 ? $"保存中 {d.Active:N0} 件" : "保存待ちなし",
+            n.Downloads is { Failed: > 0 and var failed } ? $"取れなかったもの {failed:N0} 件" : "ダウンロードを見る", n.Downloads is { Failed: > 0 }),
+        new(ShellViewModel.ResultsLabel, "", n.Unrated is { } images ? $"{images:N0} 枚" : "…", "選んでいない生成結果"),
+        Backup(n.Backups, backupRunning, nowUtc),
+    ];
+
+    private static HomeCard Backup(IReadOnlyList<BackupRun?>? runs, string? running, DateTime nowUtc)
+    {
+        HomeCard Card(string title, string detail, bool attention = false) => new(ShellViewModel.BackupLabel, attention ? "" : "", title, detail, attention);
+        if (running is not null)
+            return Card($"実行中 {running}".TrimEnd(), "バックアップしています");
+        if (runs is null)
+            return Card("…", "バックアップ");
+        if (runs.Count == 0)
+            return Card("未設定", "バックアップ先を決めてください", true);
+        if (runs.OfType<BackupRun>().MaxBy(r => r.AtUtc) is not { } last)
+            return Card("まだです", "バックアップをまだしていません", true);
+        var at = DescribeTime(last.AtUtc.ToLocalTime(), nowUtc.ToLocalTime());
+        if (runs.Count(r => r is null) is > 0 and var never)
+            return Card(at, $"{never:N0} 組がまだです", true);
+        if (runs.Any(r => r!.State != BackupRun.Done))
+            return Card(at, "前回は途中までです", true);
+        var days = (int)(nowUtc - last.AtUtc).TotalDays;
+        return days >= 14 ? Card(at, $"{days:N0} 日行っていません", true) : Card(at, "バックアップは済んでいます");
+    }
+
+    internal static string DescribeTime(DateTime at, DateTime now) => (now.Date - at.Date).Days switch
+    {
+        0 => $"今日 {at:H:mm}",
+        1 => $"昨日 {at:H:mm}",
+        _ => at.Year == now.Year ? $"{at:M/d H:mm}" : $"{at:yyyy/M/d}",
+    };
+}

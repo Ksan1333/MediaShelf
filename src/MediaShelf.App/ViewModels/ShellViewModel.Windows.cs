@@ -286,8 +286,6 @@ public sealed partial class ShellViewModel
                 RefreshTagFilters();
                 RefreshMediaFilters();
                 ApplyWorkChanges(changes);
-                if (IsHomePage)
-                    _ = RefreshHomeAsync();
                 return;
             }
             Volatile.Write(ref _tagIndex, index);

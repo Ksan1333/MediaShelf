@@ -351,7 +351,12 @@ public sealed partial class ShellViewModel
         UiActivity.Mark("ApplyFilter"); // 2026-11-20 フリーズ対策の見張り（今の画面の一覧を作り直す。#2）
         if (SelectedNav?.IsHome == true)
         {
-            BuildHome(); // v0.57.0: 作品が変わったら（お気に入り・走査など）ホームも作り直す
+            // ホームに作品は並ばない（カードの数だけ読み直す）
+            _folders = [];
+            _filtered = [];
+            Works = [];
+            Items = [];
+            RefreshHome();
             return;
         }
         if (IsAuthorsPage)

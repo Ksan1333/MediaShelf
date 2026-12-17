@@ -236,8 +236,6 @@ public sealed partial class ShellViewModel
             top.Forget();
         _destinationIndex = null;
         ApplyWorkChanges(changes); // 新着の整理から出た作品を外す（ほかの行・カードはそのまま）
-        if (IsHomePage)
-            _ = RefreshHomeAsync();
         PublishLibrary(ids); // 2026-11-18: タブを分けた窓にも知らせる
     }
 

@@ -471,7 +471,7 @@ public static class SnapshotScenario
                         shell.ToggleMediaEditorCommand.Execute(mediaRow); // 2026-11-12: 「--open メディアの名前」でその行の設定を開いて描く
                 }
                 if (shell.IsHomePage)
-                    Wait(shell.WhenHomeLoaded()); // v0.57.0: 使った記録を読み終えるまで
+                    Wait(shell.Home.Loading);
                 if (shell.IsPostView)
                     Wait(shell.WhenPostFilesLoaded()); // v1.15.0: ファンサイトの投稿のファイルの一覧
                 if (options.Extension is { } extension)

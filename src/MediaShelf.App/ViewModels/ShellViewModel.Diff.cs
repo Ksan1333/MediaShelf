@@ -195,8 +195,7 @@ public sealed partial class ShellViewModel
                 ApplyFilter();
                 return true;
             }
-            if (IsHomePage)
-                StartHomeStats(); // 段はそのまま。上の数（作品・新着の整理など）だけ数え直す
+            RefreshHome(); // ホームなら、カードの数だけ数え直す
             return false;
         }
         if (moves.Count == 0)

@@ -43,8 +43,6 @@ public sealed partial class ShellViewModel
         // タグから来た一覧（ShowTagJump）は、このあとでそのタグを付け直す
         ClearTagFilterStates();
         HideHoverPreview();
-        if (value is not { IsHome: true })
-            ClearResumeTexts(); // v0.60.0: 続きからの位置はホームのカードだけに出す
         RaisePageTabs(); // v0.66.0: 左の一覧の選択（タブなら持ち主）と画面の中のタブ
         OnPropertyChanged(nameof(ViewerItemsText));
         OnPropertyChanged(nameof(IsHoverPreviewPage));
@@ -122,8 +120,6 @@ public sealed partial class ShellViewModel
         // 一覧を作るので、ここでは作らない（前は 2 回作っていた。1 回目は入っていたメディアを外したままの一覧で、メディア別では全作品を当てはめ直していた）
         if (!_switchingTab)
             ApplyFilter();
-        if (value.IsHome)
-            _ = RefreshHomeAsync();
         UpdateTabTitle(); // v0.71.0
     }
 

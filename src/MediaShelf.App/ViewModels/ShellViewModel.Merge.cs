@@ -116,17 +116,12 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 入れ替えた作品（前の内容・今の内容）のどれかが、今の画面の一覧に出る（出ていた）か。出ないなら一覧は前と同じ。
-    /// ホームは段（お気に入り・続きから・最近使った）に出る作品か。作者別・タグ別・フォルダー画面は全体から作るので、いつも作り直す。
+    /// ホームに作品は並ばない。作者別・タグ別・フォルダー画面は全体から作るので、いつも作り直す。
     /// </summary>
     private bool ShowsAnyOf(IReadOnlyList<WorkSummary> touched)
     {
         if (IsHomePage)
-        {
-            if (_allWorks.Count == 0)
-                return true;
-            var used = _activity.Select(a => a.WorkId).ToHashSet(StringComparer.Ordinal);
-            return touched.Any(w => w.IsFavorite || used.Contains(w.Id));
-        }
+            return false;
         if (IsAuthorsPage || IsTagsPage || IsFolderMode)
             return true;
         return SelectedNav?.Filter is not { } filter || touched.Any(filter);

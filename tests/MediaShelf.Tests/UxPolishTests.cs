@@ -22,16 +22,6 @@ public sealed class UxPolishTests
         File.ReadAllText(Path.Combine([AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", .. path]));
 
     [Fact]
-    public void Resume_IsShownAsPagesTracksOrTime()
-    {
-        Assert.Equal("13 ページ目 から", WorkRow.FormatResume(MediaKind.Manga, 12, null));
-        Assert.Equal("12:34 から", WorkRow.FormatResume(MediaKind.Video, 0, 754_000));
-        Assert.Equal("3 曲目 · 1:35 から", WorkRow.FormatResume(MediaKind.Audio, 2, 95_000));
-        Assert.Equal("2 話目 · 1:02:03 から", WorkRow.FormatResume(MediaKind.Video, 1, 3_723_000));
-        Assert.Equal("", WorkRow.FormatResume(MediaKind.Video, 0, 0));
-    }
-
-    [Fact]
     public void CardSubtitle_WithoutAuthor_ShowsExtensionOrFolder_NotJustFile()
     {
         Assert.Equal("MP4 · 2.0 KB", Row(Summary(@"10_video\架空の動画.mp4", WorkUnit.File, MediaKind.Video)).Subtitle);

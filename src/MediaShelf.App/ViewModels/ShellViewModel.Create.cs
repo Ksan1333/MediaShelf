@@ -32,6 +32,7 @@ public sealed partial class ShellViewModel
             if (_create is { } old)
             {
                 old.PropertyChanged -= OnCreateChanged;
+                old.ResultsChanged -= RefreshHome;
                 old.Run.PropertyChanged -= OnRunChanged;
                 old.Notice -= OnCreateNotice;
             }
@@ -39,6 +40,7 @@ public sealed partial class ShellViewModel
             if (value is not null)
             {
                 value.PropertyChanged += OnCreateChanged;
+                value.ResultsChanged += RefreshHome;
                 value.Run.PropertyChanged += OnRunChanged;
                 value.Notice += OnCreateNotice;
             }

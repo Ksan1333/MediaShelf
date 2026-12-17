@@ -14,7 +14,7 @@ public sealed record PaletteRow(string Glyph, string Title, string Detail, strin
 
 // ---- 新しいタブの窓（2026-12-16 ユーザー希望「タブを追加しようとするとこんなのが出るのが良い」）----
 // 入力欄と行だけの小さな窓。何も打たなければ、今のフォルダー・開いているタブ・最近使ったフォルダー・お気に入り。
-// 打つと、画面・フォルダー・作者・作品を探す。パスを打つとその中のフォルダーを、「>」で始めると操作を出す。
+// 打つと、画面・フォルダー・作者・タグ・作品を探す。パスを打つとその中のフォルダーを、「>」で始めると操作を出す。
 public sealed partial class ShellViewModel
 {
     private const int MaxRecentFolders = 12;
@@ -151,6 +151,8 @@ public sealed partial class ShellViewModel
             yield return FolderRow(path, hint, name);
         foreach (var name in AuthorNamesForPalette().Where(n => MatchesAll(n, words)).Take(10))
             yield return AuthorRow(name);
+        foreach (var tag in TagItems.Where(t => MatchesAll(t.Name, words)).OrderByDescending(t => t.Name.Length == text.Length).Take(8))
+            yield return TagRow(tag.Name);
         yield return new("\uE721", $"「{text}」の作品を探す", "ライブラリ全体から", "検索", newTab =>
         {
             if (newTab)
@@ -187,6 +189,14 @@ public sealed partial class ShellViewModel
             OpenAuthorNameInNewTab(name);
         else
             OpenAuthorByName(name);
+    });
+
+    private PaletteRow TagRow(string name) => new("\uE8EC", name, "", "タグ", newTab =>
+    {
+        if (newTab)
+            AddTab(new ScreenTab { NavLabel = TagViewPrefix + name });
+        else
+            OpenTagView(name);
     });
 
     private PaletteRow TabRow(ScreenTab tab) => new(tab.Glyph, tab.Title, tab.Path == tab.Title ? "" : tab.Path, "開いているタブ", _ => ActiveTab = tab);

@@ -45,9 +45,9 @@ public sealed class UiTidyTests : IDisposable
 
     private static NavItem Nav(ShellViewModel shell, string label) => shell.NavItems.Single(n => n.Label == label);
 
-    /// <summary>2: ホームの作品・お気に入りの数は、押して開く「すべて」の件数と同じ（隠したメディアだけの作品は数えない）。</summary>
+    /// <summary>2: 「メディア別」には、隠したメディアだけの作品は出ない。</summary>
     [Fact]
-    public void HomeCounts_MatchTheAllList() => UiThread.Run(async () =>
+    public void AllList_LeavesOutHiddenMedia() => UiThread.Run(() =>
     {
         Library();
         var shell = Shell();
@@ -56,9 +56,7 @@ public sealed class UiTidyTests : IDisposable
         shell.SelectedNav = Nav(shell, "メディア別");
         var all = shell.Works.Count;
         Assert.Equal(3, all); // 画像は隠したメディアなので出ない
-        shell.SelectedNav = shell.NavItems.First(n => n.IsHome);
-        await shell.WhenHomeLoaded(); // 2026-11-13: 上の数は裏で数える
-        Assert.Equal(all, shell.HomeStats.Single(s => s.Label == "作品").Count);
+        return Task.CompletedTask;
     });
 
     /// <summary>6: カードの種類の札は、一覧に種類が 2 つ以上あるときだけ出す。</summary>
