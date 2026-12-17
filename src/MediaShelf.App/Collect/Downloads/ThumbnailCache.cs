@@ -11,7 +11,7 @@ namespace MediaShelf.App.Collect.Downloads;
 /// </summary>
 public sealed class ThumbnailCache(string folder)
 {
-    const long MaxBytes = 5 << 20;
+    const long MaxBytes = 5 << 20, MaxTeaserBytes = 12 << 20;
     static readonly HttpClient http = CreateClient();
 
     static HttpClient CreateClient()
@@ -31,16 +31,16 @@ public sealed class ThumbnailCache(string folder)
         return new ThumbnailCache(pages);
     }
 
-    /// <summary>before より前に取った絵を消す。</summary>
+    /// <summary>before より前に取った絵・短い動画を消す。</summary>
     internal static void Prune(string folder, DateTime before)
     {
         try
         {
             if (!Directory.Exists(folder))
                 return;
-            foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*.img"))
+            foreach (var file in new DirectoryInfo(folder).EnumerateFiles())
             {
-                if (file.LastWriteTimeUtc < before)
+                if (file.LastWriteTimeUtc < before && file.Extension is ".img" or ".mp4" or ".part")
                     file.Delete();
             }
         }
@@ -65,24 +65,59 @@ public sealed class ThumbnailCache(string folder)
     public async Task<string?> FetchAsync(string source, string id, string? imageUrl, string? referer)
     {
         if (id.Length == 0) return null;
-        var path = PathFor(source, id);
+        return await FetchFileAsync(PathFor(source, id), imageUrl, referer, "image/", MaxBytes, CancellationToken.None);
+    }
+
+    /// <summary>作品に乗せたときに流す短い動画。未取得なら取得して保存し、その場所を返す。取得できなければ null。</summary>
+    public async Task<string?> FetchTeaserAsync(string source, string id, string? url, string? referer, CancellationToken ct) =>
+        id.Length == 0 ? null : await FetchFileAsync(Path.Combine(folder, $"{source}-{id}.mp4"), url, referer, "video/", MaxTeaserBytes, ct);
+
+    /// <summary>読めなかった控えを捨てる（次は取り直す）。</summary>
+    public void Forget(string source, string id)
+    {
+        try { File.Delete(PathFor(source, id)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>小さい文字のファイルを読む（控えは残さない）。読めなければ null。</summary>
+    public static async Task<string?> ReadTextAsync(string url, string referer, CancellationToken ct)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Referrer = new Uri(referer);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxBytes) return null;
+            return await response.Content.ReadAsStringAsync(ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<string?> FetchFileAsync(string path, string? url, string? referer, string type, long most, CancellationToken ct)
+    {
         if (File.Exists(path)) return path;
-        if (!Uri.TryCreate(imageUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) return null;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) return null;
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             if (Uri.TryCreate(referer, UriKind.Absolute, out var r)) request.Headers.Referrer = r;
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode) return null;
-            if (response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true) return null;
-            if (response.Content.Headers.ContentLength > MaxBytes) return null;
-            var bytes = await response.Content.ReadAsByteArrayAsync();
-            if (bytes.Length == 0 || bytes.Length > MaxBytes) return null;
-            Directory.CreateDirectory(folder);
-            await File.WriteAllBytesAsync(path, bytes);
+            if (response.Content.Headers.ContentType?.MediaType?.StartsWith(type, StringComparison.OrdinalIgnoreCase) != true) return null;
+            if (response.Content.Headers.ContentLength > most) return null;
+            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+            if (bytes.Length == 0 || bytes.Length > most) return null;
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            // 書きかけのファイルを、取り終えた控えと見間違えないように、書き終えてから名前を変える
+            var part = $"{path}.{Guid.NewGuid():N}.part";
+            await File.WriteAllBytesAsync(part, bytes, CancellationToken.None);
+            File.Move(part, path, overwrite: true);
             return path;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or UnauthorizedAccessException)
         {
             return null;
         }

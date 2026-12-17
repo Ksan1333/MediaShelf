@@ -156,13 +156,13 @@ internal static class DemoArrivals
     }
 
     /// <summary>サイトの一覧に並べる架空の作品（保存中・待機中・保存済みと、もう見たものを混ぜる）。絵も作る。</summary>
-    public static List<(string Id, string Url, string? Title, string? Thumb)> SiteItems(Store store, DownloadService downloads, string source, int seen)
+    public static List<(string Id, string Url, string? Title, string? Thumb, string? Preview)> SiteItems(Store store, DownloadService downloads, string source, int seen)
     {
-        var items = new List<(string Id, string Url, string? Title, string? Thumb)>();
+        var items = new List<(string Id, string Url, string? Title, string? Thumb, string? Preview)>();
         for (var i = 0; i < 25; i++)
         {
             var id = source == Sources.Pawchive ? $"patreon.{100 + i}.{900000 + i}" : (900000 + i).ToString();
-            items.Add((id, Sources.CanonicalUrl(source, id), Titles[(i * 7 + 3) % Titles.Length] + (i % 6 == 2 ? "　とても長い題名のときに 2 行で切れるかを見るための見本の作品" : ""), "https://example.invalid/" + id));
+            items.Add((id, Sources.CanonicalUrl(source, id), Titles[(i * 7 + 3) % Titles.Length] + (i % 6 == 2 ? "　とても長い題名のときに 2 行で切れるかを見るための見本の作品" : ""), "https://example.invalid/" + id, null));
             SavePicture(downloads.Thumbs.Browsing, source, id, 6000 + i * 13);
         }
         store.MarkReviewed(source, items.Skip(25 - seen).Select(i => (i.Id, (string?)i.Url, i.Title)));

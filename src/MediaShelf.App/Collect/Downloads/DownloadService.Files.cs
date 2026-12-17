@@ -192,7 +192,7 @@ public sealed partial class DownloadService
         try { src = await response.Content.ReadAsStreamAsync(ct); }
         catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or HttpRequestException) { throw new BrokenTransferException(ex); }
         await using var source = src;
-        await using var dst = new FileStream(path, from > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true);
+        await using var dst = new FileStream(path, from > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20, useAsync: true); // まとめて書く（HDD で、ほかの読み書きの合間に細かく割り込まない）
         var buffer = new byte[1 << 16];
         long received = from, lastReport = 0;
         while (true)
@@ -201,6 +201,7 @@ public sealed partial class DownloadService
             try { read = await src.ReadAsync(buffer, ct); }
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or HttpRequestException) { throw new BrokenTransferException(ex); }
             if (read == 0) break;
+            await SaveGate.WaitAsync(ct);
             await dst.WriteAsync(buffer.AsMemory(0, read), ct);
             received += read;
             if (Environment.TickCount64 - lastReport >= 250)

@@ -89,6 +89,7 @@ public sealed class SiteFlowTests : IDisposable
             await CollectWindow.WaitAsync(() => collect.ShownPages.SequenceEqual(["hitomi.la"]) && Count(collect) == "未確認 25件", "hitomi.la の一覧");
             Assert.Equal(24, Reviewed(collect, Sources.Rule34Video, VideoIds(2)));
             Assert.Equal("Pawchiveへ", bar.NextSiteText.Text);
+            Assert.All(Page(collect, "hitomi.la").ItemsView!.Items, i => Assert.Equal($"架空の漫画 {i.Id}", i.Name)); // 絵のリンクの中は空白だけ
             Assert.Equal("https://hitomi.la/popular/today-japanese.html", address.Text);
 
             await CollectWindow.PressAsync(bar.NextSiteButton, "Pawchive へ");
@@ -267,6 +268,8 @@ public sealed class SiteFlowTests : IDisposable
             Assert.True(Frame(collect, Sources.Rule34Video).IsAside); // ページは画面の外で動いている
             Assert.Equal(VideoIds(1).Skip(4), items.Tiles.Select(t => t.Item.Id)); // ページの並びの順。もう見たものは出さない
             Assert.Equal((4, "架空の動画 1005"), (items.HiddenCount, items.Tiles[0].Item.Name));
+            Assert.Equal("https://example.invalid/contents/1006.jpg", items.Tiles[1].Item.Thumb); // まだ読み込まれていない絵
+            Assert.Equal("https://example.invalid/get_file/1005_preview.mp4/", items.Tiles[0].Item.Preview);
 
             var tile = items.Tiles[0];
             tile.Press(new Point(100, 100));

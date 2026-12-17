@@ -5,6 +5,8 @@ using System.Text;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using MediaShelf.App.Collect;
+using MediaShelf.App.Collect.Downloads;
+using MediaShelf.Collecting;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -130,6 +132,55 @@ public sealed class WebViewSleepTests
         finally
         {
             await CloseAsync(view, window, environment);
+        }
+    });
+
+    /// <summary>動画を開いている間、ブラウザの保存は止まって譲り、済んだら続きから最後まで受け取る。止めている間の取りやめも効く。</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Download_YieldsWhileAVideoOpens_AndGoesOn(bool cancel) => UiThread.Run(async () =>
+    {
+        using var temp = new TempDirectory();
+        using var server = new TestServer();
+        var (_, view, window, environment) = await OpenAsync(temp, server.PageUrl, TimeSpan.FromSeconds(60));
+        var store = new Store(temp.Combine("collect.db"));
+        try
+        {
+            var service = new DownloadService(store, System.Windows.Threading.Dispatcher.CurrentDispatcher, new ThumbnailCache(temp.Combine("thumbs")), temp.Combine("data"));
+            var job = new DownloadJob(Sources.Rule34Video, "1", "https://rule34video.com/video/1/", "架空の動画") { State = DownloadState.Downloading };
+            var file = temp.Combine("架空の保存.bin");
+            var started = new TaskCompletionSource<CoreWebView2DownloadOperation>();
+            view.CoreWebView2.DownloadStarting += (_, a) =>
+            {
+                (a.ResultFilePath, a.Handled) = (file, true);
+                started.TrySetResult(a.DownloadOperation);
+            };
+            await view.CoreWebView2.ExecuteScriptAsync("document.getElementById('save').click()");
+            var operation = await started.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            var tracking = service.TrackAsync(job, operation);
+            await Task.Delay(500);
+
+            SaveGate.Hold(TimeSpan.FromSeconds(30));
+            await Task.Delay(300);
+            Assert.Equal(CoreWebView2DownloadInterruptReason.UserPaused, operation.InterruptReason);
+            var received = operation.BytesReceived;
+            await Task.Delay(700);
+            Assert.Equal((received, false), (operation.BytesReceived, tracking.IsCompleted));
+            if (cancel)
+                job.CancelDownload!();
+            else
+                SaveGate.Release();
+            await tracking.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal(cancel ? DownloadState.Canceled : DownloadState.Completed, job.State);
+            if (!cancel)
+                Assert.Equal(TestServer.FileSize, new FileInfo(file).Length);
+        }
+        finally
+        {
+            SaveGate.Release();
+            await CloseAsync(view, window, environment);
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         }
     });
 

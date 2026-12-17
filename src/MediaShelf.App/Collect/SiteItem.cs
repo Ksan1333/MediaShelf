@@ -4,7 +4,7 @@ using MediaShelf.App.Collect.Downloads;
 namespace MediaShelf.App.Collect;
 
 /// <summary>サイトの一覧から読み取った作品 1 つ（<see cref="SiteItemsView"/> に並べる）。画面のスレッドで使う。</summary>
-internal sealed class SiteItem(string id, string url, string? title, string? thumb)
+internal sealed class SiteItem(string id, string url, string? title, string? thumb, string? preview = null)
 {
     public string Id { get; } = id;
 
@@ -14,6 +14,9 @@ internal sealed class SiteItem(string id, string url, string? title, string? thu
 
     /// <summary>絵の URL（絵のない投稿なら null）。</summary>
     public string? Thumb { get; private set; } = thumb;
+
+    /// <summary>乗せたときに流す短い動画の URL（Rule34Video）。</summary>
+    public string? Preview { get; private set; } = preview;
 
     public string Name => Title ?? $"ID {Id}";
 
@@ -44,6 +47,9 @@ internal sealed class SiteItem(string id, string url, string? title, string? thu
     /// <summary>絵がない・読めなかった。</summary>
     public bool HasNoPicture { get; set; }
 
+    /// <summary>絵を読めなかった回数（何回かは、間を置いて取り直す）。</summary>
+    public int PictureFailures { get; set; }
+
     public bool IsBusy => Job is DownloadState.Waiting or DownloadState.Preparing or DownloadState.Downloading;
 
     public bool IsFailed => !IsSaved && Job is DownloadState.Failed or DownloadState.Unavailable;
@@ -72,13 +78,14 @@ internal sealed class SiteItem(string id, string url, string? title, string? thu
         return before != (IsReviewed, IsSaved, Job, Percent);
     }
 
-    /// <summary>遅れて分かった題名・絵を足す。絵が分かったら true。</summary>
-    public bool Learn(string? title, string? thumb)
+    /// <summary>遅れて分かった題名・絵・短い動画を足す。絵が分かったら true。</summary>
+    public bool Learn(string? title, string? thumb, string? preview = null)
     {
         Title ??= title;
+        Preview ??= preview;
         if (Thumb is not null || thumb is null)
             return false;
-        (Thumb, HasNoPicture) = (thumb, false);
+        (Thumb, HasNoPicture, PictureFailures) = (thumb, false, 0);
         return true;
     }
 

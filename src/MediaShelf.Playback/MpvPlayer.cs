@@ -59,7 +59,8 @@ public sealed class MpvPlayer : IMediaPlayer
     public event Action<PlaybackEnd>? Ended;
     public event Action<PlayerInput>? Input;
 
-    public static MpvPlayer Create(PlayerOptions options)
+    /// <param name="shaderCache">映像を描く部品（シェーダー）の控えを置くフォルダー。なければ、動画を開くたびに作り直す（0.3〜0.4 秒遅くなる）。</param>
+    public static MpvPlayer Create(PlayerOptions options, string? shaderCache = null)
     {
         nint handle;
         try
@@ -75,7 +76,7 @@ public sealed class MpvPlayer : IMediaPlayer
 
         try
         {
-            foreach (var (name, value) in OptionsFor(options))
+            foreach (var (name, value) in OptionsFor(options, shaderCache))
             {
                 var result = LibMpv.mpv_set_option_string(handle, name, value);
                 if (result < 0)
@@ -101,7 +102,7 @@ public sealed class MpvPlayer : IMediaPlayer
         return new MpvPlayer(handle) { Volume = Math.Clamp(options.Volume, 0, 100), Speed = options.Speed };
     }
 
-    private static IEnumerable<(string Name, string Value)> OptionsFor(PlayerOptions options)
+    private static IEnumerable<(string Name, string Value)> OptionsFor(PlayerOptions options, string? shaderCache)
     {
         // 利用者の mpv の設定・スクリプト・外部プログラム（yt-dlp）を読まない／動かさない
         yield return ("config", "no");
@@ -139,6 +140,8 @@ public sealed class MpvPlayer : IMediaPlayer
         {
             yield return ("wid", ((long)options.VideoWindow).ToString(CultureInfo.InvariantCulture));
             yield return ("hwdec", "auto-safe");
+            if (shaderCache is not null)
+                yield return ("gpu-shader-cache-dir", shaderCache); // config=no だと、置き場所を渡さない限り控えを残さない
         }
         yield return ("force-window", "no");
     }
@@ -433,7 +436,7 @@ public sealed class MpvPlayer : IMediaPlayer
     }
 }
 
-public sealed class MpvPlayerFactory : IMediaPlayerFactory
+public sealed class MpvPlayerFactory(string? shaderCache = null) : IMediaPlayerFactory
 {
-    public IMediaPlayer Create(PlayerOptions options) => MpvPlayer.Create(options);
+    public IMediaPlayer Create(PlayerOptions options) => MpvPlayer.Create(options, shaderCache);
 }

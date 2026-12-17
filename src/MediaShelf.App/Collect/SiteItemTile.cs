@@ -75,6 +75,23 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
         }
     }
 
+    /// <summary>乗せている間、絵の代わりに見せるもの（<see cref="SiteItemPreview"/> が入れる）。</summary>
+    public SiteMoving? Moving
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            DrawPicture();
+            DrawOver();
+        }
+    }
+
+    /// <summary>マウスが乗った・離れた。</summary>
+    public event Action<SiteItemTile, bool>? HoverChanged;
+
     public event Action<SiteItemTile>? Pressed;
 
     /// <summary>左上のボタンか、ホイールのボタンで押した（作品のページを開く）。</summary>
@@ -114,26 +131,31 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
             return;
         var area = new Rect(size);
         _frame.Clip = new RectangleGeometry(area, Corner, Corner);
-        var blur = Blur.Radius > 0 && !(Blur.RevealOnHover && _hover) && Item.Picture is not null ? Blur.Radius : 0;
+        var blur = Blur.Radius > 0 && !(Blur.RevealOnHover && _hover) && (Item.Picture ?? Moving?.Image ?? (object?)Moving?.Video) is not null ? Blur.Radius : 0;
         _picture.Effect = blur > 0 ? new BlurEffect { Radius = blur, KernelType = KernelType.Gaussian, RenderingBias = RenderingBias.Performance } : null;
         using var dc = _picture.RenderOpen();
         // ぼかすと縁が透けるので、枠の外まで敷いておく
         var paper = Rect.Inflate(area, blur * 2, blur * 2);
         dc.DrawRectangle(Ground, null, paper);
-        if (Item.Picture is not { } picture)
+        if (Moving?.Video is { NaturalVideoWidth: > 0, NaturalVideoHeight: > 0 } video)
+        {
+            dc.DrawVideo(video, Cover(video.NaturalVideoWidth, video.NaturalVideoHeight, paper));
+            return;
+        }
+        if ((Moving?.Image ?? Item.Picture) is not { } picture)
             return;
         dc.PushOpacity(Item.IsDimmed && !_hover ? DimLight : 1);
-        dc.DrawImage(picture, Cover(picture, paper));
+        dc.DrawImage(picture, Cover(picture.Width, picture.Height, paper));
         dc.Pop();
     }
 
     /// <summary>形を変えずに、枠いっぱいに見せる置き場所（縦長の絵は、顔のある上寄りを残す）。</summary>
-    private static Rect Cover(ImageSource picture, Rect area)
+    private static Rect Cover(double pictureWidth, double pictureHeight, Rect area)
     {
-        var scale = Math.Max(area.Width / picture.Width, area.Height / picture.Height);
+        var scale = Math.Max(area.Width / pictureWidth, area.Height / pictureHeight);
         if (!double.IsFinite(scale))
             return area;
-        var (width, height) = (picture.Width * scale, picture.Height * scale);
+        var (width, height) = (pictureWidth * scale, pictureHeight * scale);
         return new Rect(area.Left + (area.Width - width) / 2, area.Top + (area.Height - height) * 0.35, width, height);
     }
 
@@ -146,7 +168,7 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
         using var dc = _over.RenderOpen();
         var area = new Rect(size);
         var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
-        if (Item.Picture is null)
+        if (Item.Picture is null && Moving is null)
             DrawGlyph(dc, "\uE8B9", Muted, 26, new Point(size.Width / 2, size.Height / 2), dpi); // 絵
         if (Item.Job == DownloadState.Downloading)
         {
@@ -157,6 +179,8 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
         }
         if (Item.StatusText is { Length: > 0 } status)
             DrawPill(dc, status, Item.IsSaved ? Saved : Brushes.White, Item.IsBusy ? Busy : Item.IsFailed ? Bad : Pill, new Point(7, size.Height - 12 - 24), false, dpi);
+        if (Moving?.Label is { Length: > 0 } label)
+            DrawPill(dc, label, Brushes.White, Pill, new Point(size.Width - 7, size.Height - 12 - 24), true, dpi);
         if (_hover || IsCurrent)
         {
             if (ActionText is { Length: > 0 } action)
@@ -211,8 +235,11 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
         var open = hover && OpenButton.Contains(at);
         if (hover == _hover && open == _hoverOpen)
             return;
+        var changed = hover != _hover;
         (_hover, _hoverOpen) = (hover, open);
         Repaint();
+        if (changed)
+            HoverChanged?.Invoke(this, hover);
     }
 
     protected override void OnMouseUp(MouseButtonEventArgs e)

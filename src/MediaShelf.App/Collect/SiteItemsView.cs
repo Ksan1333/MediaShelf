@@ -26,6 +26,7 @@ internal sealed class SiteItemsView : UserControl
     private List<SiteItem> _earlier = [], _page = [];
 
     private bool _isRevealed;
+    private readonly SiteItemPreview _preview = new();
 
     /// <param name="wide">絵が横長のサイトか（動画）。</param>
     public SiteItemsView(bool wide)
@@ -35,6 +36,7 @@ internal sealed class SiteItemsView : UserControl
         FontFamily = (FontFamily)FindResource("UiFont");
         Focusable = false;
         _shelf = new Shelf(this, wide);
+        _preview.PictureWidth = _shelf.PictureWidth;
         _more = MoreButton();
         _more.Margin = new Thickness(0, 20, 0, 28);
         _scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Content = new StackPanel { Margin = new Thickness(0, 0, 10, 0), Children = { _shelf, _more } } };
@@ -52,7 +54,8 @@ internal sealed class SiteItemsView : UserControl
         };
         _loading = new LoadingIndicator { Text = "サイトを開いています…", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("SubtleTextBrush") };
         Content = new Grid { Children = { _scroll, _empty, _loading } };
-        IsVisibleChanged += (_, _) => WantPictures();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) _preview.Stop(); WantPictures(); };
+        Unloaded += (_, _) => _preview.Stop();
 
         Button MoreButton()
         {
@@ -77,8 +80,14 @@ internal sealed class SiteItemsView : UserControl
     /// <summary>右クリックのメニューの中身。</summary>
     public Action<SiteItem, ContextMenu>? FillMenu { get; init; }
 
-    /// <summary>絵のファイルを取ってくる（取れなければ null）。</summary>
-    public Func<SiteItem, Task<string?>>? FetchPicture { get; init; }
+    /// <summary>絵のファイルを取ってくる（取れなければ null）。true なら、控えを使わずに取り直す。</summary>
+    public Func<SiteItem, bool, Task<string?>>? FetchPicture { get; init; }
+
+    /// <summary>乗せたときに流す短い動画（<see cref="SiteItemPreview.FetchTeaser"/>）。</summary>
+    public Func<SiteItem, CancellationToken, Task<string?>>? FetchTeaser { init => _preview.FetchTeaser = value; }
+
+    /// <summary>乗せたときに見せるページの絵（<see cref="SiteItemPreview.FetchPages"/>）。</summary>
+    public Func<SiteItem, CancellationToken, IAsyncEnumerable<(string Path, string Label)>>? FetchPages { init => _preview.FetchPages = value; }
 
     /// <summary>読み取った作品の全部（隠しているものも）。</summary>
     public IEnumerable<SiteItem> Items => _earlier.Concat(_page);
@@ -166,7 +175,7 @@ internal sealed class SiteItemsView : UserControl
     /// ページの作品が届いた。同じページなら（並びの続きが遅れて届いた・作品のページから戻った）中身を合わせ、「続きを読む」なら下に足し、ほかのページなら入れ替える。
     /// </summary>
     /// <param name="setState">初めて並べる作品の、確認・保存の様子を入れる。</param>
-    public void Show(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb)> found, Action<IReadOnlyList<SiteItem>> setState)
+    public void Show(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb, string? Preview)> found, Action<IReadOnlyList<SiteItem>> setState)
     {
         if (found.Count == 0)
             return;
@@ -190,9 +199,9 @@ internal sealed class SiteItemsView : UserControl
         foreach (var f in found.DistinctBy(f => f.Id).Where(f => !before.Contains(f.Id)))
         {
             if (!known.TryGetValue(f.Id, out var item))
-                made.Add(item = new SiteItem(f.Id, f.Url, f.Title, f.Thumb));
+                made.Add(item = new SiteItem(f.Id, f.Url, f.Title, f.Thumb, f.Preview));
             else
-                item.Learn(f.Title, f.Thumb);
+                item.Learn(f.Title, f.Thumb, f.Preview);
             page.Add(item);
         }
         _page = page;
@@ -225,6 +234,8 @@ internal sealed class SiteItemsView : UserControl
         var shown = Hide && !_isRevealed ? all.Where(i => !i.IsHidable).ToList() : all;
         HiddenCount = all.Count - shown.Count;
         _shelf.Show(shown);
+        if (_preview.Tile is { } moving && !_shelf.Tiles.Contains(moving))
+            _preview.Stop();
         UpdateAreas();
         Dispatcher.BeginInvoke(WantPictures, System.Windows.Threading.DispatcherPriority.Loaded); // 並べ終わって、場所が決まってから
         Changed?.Invoke();
@@ -258,7 +269,11 @@ internal sealed class SiteItemsView : UserControl
 
     // ───────────── 絵 ─────────────
 
-    private const int Readers = 6;
+    private const int Readers = 6, PictureTries = 4;
+
+    /// <summary>読めなかった絵を取り直すまで（2 回目からは、回数の分だけ長く待つ）。</summary>
+    internal static TimeSpan PictureRetry { get; set; } = TimeSpan.FromSeconds(2);
+
     private readonly HashSet<SiteItem> _reading = [];
 
     /// <summary>絵を読み終えているか（見本の画面・テスト）。</summary>
@@ -297,7 +312,7 @@ internal sealed class SiteItemsView : UserControl
         ImageSource? picture = null;
         try
         {
-            if (item.Thumb is not null && await FetchPicture!(item) is { } path)
+            if (item.Thumb is not null && await FetchPicture!(item, item.PictureFailures > 0) is { } path)
                 picture = await Task.Run(() => SitePicture.Load(path, _shelf.PictureWidth));
         }
         finally
@@ -305,8 +320,20 @@ internal sealed class SiteItemsView : UserControl
             _reading.Remove(item);
         }
         (item.Picture, item.HasNoPicture) = (picture, picture is null);
+        if (picture is not null)
+            item.PictureFailures = 0;
+        else if (item.Thumb is not null && ++item.PictureFailures < PictureTries)
+            _ = RetryAsync(item);
         _shelf.Tiles.FirstOrDefault(t => t.Item == item)?.Repaint();
         WantPictures(); // 次のもの
+    }
+
+    /// <summary>通信が切れた・サイトが混んでいた絵は、間を置いて取り直す。</summary>
+    private async Task RetryAsync(SiteItem item)
+    {
+        await Task.Delay(PictureRetry * item.PictureFailures);
+        item.HasNoPicture = false;
+        WantPictures();
     }
 
     // ───────────── 並べる ─────────────
@@ -364,6 +391,13 @@ internal sealed class SiteItemsView : UserControl
             var tile = new SiteItemTile(item) { Blur = _owner.Blur };
             tile.Pressed += t => { Select(t); _owner.Pressed?.Invoke(t.Item); };
             tile.Opened += t => { Select(t); _owner.Opened?.Invoke(t.Item); };
+            tile.HoverChanged += (t, hover) =>
+            {
+                if (hover)
+                    _owner._preview.Start(t);
+                else if (_owner._preview.Tile == t)
+                    _owner._preview.Stop();
+            };
             return tile;
         }
 

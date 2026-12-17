@@ -341,7 +341,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     // ───────────── ページ上のボタンからの要求 ─────────────
 
-    sealed record PageItem(string Id, string Url, string? Title, string? Thumb = null);
+    sealed record PageItem(string Id, string Url, string? Title, string? Thumb = null, string? Preview = null);
 
     void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -401,9 +401,10 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 url = Sources.CanonicalUrl(source, id);
             var title = x.TryGetProperty("title", out var t) ? t.GetString() : null;
             // サムネイルは http(s) の URL だけを受け付ける（取得は ThumbnailCache が画像に限って行う）
-            var thumb = x.TryGetProperty("thumb", out var th) && th.ValueKind == JsonValueKind.String ? th.GetString() : null;
-            if (!(Uri.TryCreate(thumb, UriKind.Absolute, out var tu) && tu.Scheme is "https" or "http" && thumb!.Length <= 2000)) thumb = null;
-            yield return new(id, url!, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), thumb);
+            yield return new(id, url!, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), Web("thumb"), Web("preview"));
+
+            string? Web(string name) => x.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 and <= 2000 } text
+                && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? text : null;
         }
     }
 

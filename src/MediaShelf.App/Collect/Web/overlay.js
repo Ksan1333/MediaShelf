@@ -29,15 +29,21 @@
   // rule34video などは作品を開くとき、ページを読み直さずに URL だけ変える（重ねて表示する）ので、URL が変わったら付け直す
   let pageId = idOf(location.href);
 
+  // 題名の候補を順に見て、空白だけでない最初のものを使う
   const titleOf = (a) => {
-    const t = a.getAttribute('title')
-      || a.querySelector('.post-card__header')?.textContent
-      || a.querySelector('img')?.getAttribute('alt')?.replace(/^Cover of /, '')
+    const box = a.closest('[class*="gallery"], .dj, .manga, .acg, .cg, .anime, .imageset, .item, li, article');
+    const inBox = (selector) => [...(box?.querySelectorAll(selector) || [])].map((e) => e.textContent);
+    const found = [
+      a.getAttribute('title'),
+      a.querySelector('.post-card__header')?.textContent,
+      a.querySelector('img')?.getAttribute('alt')?.replace(/^Cover of /, ''),
       // ASMR Online のカバー（Quasar の q-img）は <img> でなく role="img" の枠に作品名を持つ
-      || a.querySelector('[role="img"]')?.getAttribute('aria-label')?.replace(/^Cover of /, '')
-      || a.closest('[class*="gallery"], .dj, .manga, .acg, .cg, .item, li, article')?.querySelector('h1, h2, h3, .title, .lillie')?.textContent
-      || a.textContent;
-    return (t || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      a.querySelector('[role="img"]')?.getAttribute('aria-label')?.replace(/^Cover of /, ''),
+      ...inBox('h1, h2, h3'), ...inBox('.title, .lillie'), // hitomi.la の絵のリンクも .lillie（中は空白だけ）なので、見出しを先に見る
+      a.textContent,
+    ];
+    for (const t of found) { const name = (t || '').replace(/\s+/g, ' ').trim(); if (name) return name.slice(0, 200); }
+    return '';
   };
 
 
@@ -54,11 +60,14 @@
       const bg = a.querySelector('[role="img"] [style*="background-image"]')?.style.backgroundImage.match(/url\(["']?([^"')]+)["']?\)/);
       return bg ? absUrl(bg[1]) : '';
     }
-    for (const s of [img.getAttribute('data-original'), img.getAttribute('data-src'), img.getAttribute('src'), img.currentSrc]) {
+    // data-rd-src は Rule34Video の、まだ見えていない絵（src は透明の絵のまま）
+    for (const s of [img.getAttribute('data-original'), img.getAttribute('data-src'), img.getAttribute('data-rd-src'), img.getAttribute('data-rd-jpg'), img.getAttribute('src'), img.currentSrc]) {
       if (s && !s.startsWith('data:')) { const u = absUrl(s); if (u) return u; }
     }
     return '';
   }
+  // Rule34Video の、乗せたときに流れる短い動画
+  const previewOf = (a) => { const s = a.querySelector('[data-preview]')?.getAttribute('data-preview'); return s ? absUrl(s) : ''; };
   function withThumb(id) {
     let thumb = '';
     if (id === pageId) thumb = absUrl(document.querySelector('meta[property="og:image"]')?.content || '');
@@ -521,8 +530,10 @@
     const rows = new Map();
     const links = [...entries].filter(([a]) => a.isConnected).sort(([a], [b]) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
     for (const [a, { id }] of links) {
-      const row = rows.get(id) || { ...known[id], thumb: '' };
+      if (!known[id].title) known[id].title = titleOf(a); // 読み取ったときは、題名がまだ出ていなかった
+      const row = rows.get(id) || { ...known[id], thumb: '', preview: '' };
       if (!row.thumb) row.thumb = thumbOf(a);
+      if (!row.preview) row.preview = previewOf(a);
       rows.set(id, row);
     }
     if (!rows.size) return;

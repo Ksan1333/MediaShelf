@@ -20,7 +20,8 @@
   const main = document.querySelector('main'), PER = 24, LAST = 4;
   const no = () => +(location.pathname.match(/^\/(?:latest-updates|models\/[^/]+)\/(\d+)\//) || [0, 1])[1];
   const card = (id) => `<div class="item thumb video_${id}"><a class="th" href="/video/${id}/fictional-${id}/" title="架空の動画 ${id}">
-    <div class="img"><img class="lazy-load" data-original="/thumbs/${id}.svg" alt="架空の動画 ${id}"><div class="time">3:21</div></div><div class="thumb_title">架空の動画 ${id}</div></a></div>`;
+    <div class="img" data-preview="https://example.invalid/get_file/${id}_preview.mp4/">${id % 2 ? `<img class="lazy-load" data-original="/thumbs/${id}.svg" alt="架空の動画 ${id}">`
+      : `<img class="thumb rd-lz" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-rd-src="https://example.invalid/contents/${id}.jpg" alt="架空の動画 ${id}">`}<div class="time">3:21</div></div><div class="thumb_title">架空の動画 ${id}</div></a></div>`;
   const base = location.pathname.match(/^\/models\/[^/]+\//)?.[0] || '/latest-updates/';
   const pager = (n) => `<div class="pagination" id="pager"><div class="pagination-holder"><ul>${Array.from({ length: LAST }, (_, i) => i + 1 === n
     ? `<li class="item page-current"><span>${i + 1}</span></li>` : `<li class="item"><a href="${base}${i + 1}/" data-action="ajax" data-parameters="from:${i + 1}">0${i + 1}</a></li>`).join('')}

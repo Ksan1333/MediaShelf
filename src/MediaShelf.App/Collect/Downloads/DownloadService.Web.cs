@@ -285,10 +285,17 @@ public sealed partial class DownloadService
     }
 
     /// <param name="requeue">容量不足のとき、待機中に戻して一時停止する（保存ボタンから始めたもの。サイトのリンクを直接押したものは失敗にする）。</param>
-    async Task TrackAsync(DownloadJob job, CoreWebView2DownloadOperation op, bool requeue = false)
+    internal async Task TrackAsync(DownloadJob job, CoreWebView2DownloadOperation op, bool requeue = false)
     {
         var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        job.CancelDownload = () => { try { op.Cancel(); } catch (InvalidOperationException) { } };
+        var (yielded, canceled) = (false, false);
+        job.CancelDownload = () =>
+        {
+            if (op.State == CoreWebView2DownloadState.Completed) return;
+            canceled = true;
+            try { op.Cancel(); } catch (InvalidOperationException) { }
+            if (yielded) done.TrySetResult(false); // 止めている間に取りやめると、状態は「中断」のままで知らせが来ない
+        };
         op.BytesReceivedChanged += (_, _) =>
         {
             job.SetBytes(op.BytesReceived, (long)(op.TotalBytesToReceive ?? 0));
@@ -297,12 +304,37 @@ public sealed partial class DownloadService
         op.StateChanged += (_, _) =>
         {
             if (op.State == CoreWebView2DownloadState.Completed) done.TrySetResult(true);
-            else if (op.State == CoreWebView2DownloadState.Interrupted) done.TrySetResult(false);
+            else if (op.State == CoreWebView2DownloadState.Interrupted && op.InterruptReason != CoreWebView2DownloadInterruptReason.UserPaused) done.TrySetResult(false);
         };
         if (op.State == CoreWebView2DownloadState.Completed) done.TrySetResult(true);
         else if (op.State == CoreWebView2DownloadState.Interrupted) done.TrySetResult(false);
 
-        if (await done.Task)
+        // 動画を開いている間は止めておく（SaveGate）
+        void Yield()
+        {
+            if (done.Task.IsCompleted) return;
+            try
+            {
+                if (SaveGate.IsHeld && !yielded && op.State == CoreWebView2DownloadState.InProgress)
+                {
+                    yielded = true;
+                    op.Pause();
+                }
+                else if (!SaveGate.IsHeld && yielded)
+                {
+                    yielded = false;
+                    if (op.State == CoreWebView2DownloadState.Interrupted) op.Resume();
+                }
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException) { Log($"保存を止めて譲れない {job.Source}：{ex.Message}"); }
+        }
+        void OnGate() => dispatcher.BeginInvoke(Yield);
+        SaveGate.Changed += OnGate;
+        Yield();
+        bool completed;
+        try { completed = await done.Task; }
+        finally { SaveGate.Changed -= OnGate; }
+        if (completed)
         {
             job.SetBytes(op.BytesReceived, op.BytesReceived);
             var path = op.ResultFilePath;
@@ -324,7 +356,7 @@ public sealed partial class DownloadService
             job.CompletedAt = DateTimeOffset.Now;
             job.LogId = store.AddDownloadLog(job.Source, job.Id, job.Title, job.Url, path);
         }
-        else if (op.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled || job.Cancellation.IsCancellationRequested)
+        else if (canceled || op.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled || job.Cancellation.IsCancellationRequested)
             job.State = DownloadState.Canceled;
         else if (requeue && await StopIfOutOfSpaceAsync(job, op.InterruptReason == CoreWebView2DownloadInterruptReason.FileNoSpace))
         {

@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -67,7 +68,12 @@ internal sealed partial class SitePage
     {
         if (!CanHide)
             return;
-        items = new SiteItemsView(wide: source == Sources.Rule34Video) { Hide = Hides, FetchPicture = FetchPictureAsync, FillMenu = FillItemMenu };
+        items = new SiteItemsView(wide: source == Sources.Rule34Video)
+        {
+            Hide = Hides, FetchPicture = FetchPictureAsync, FillMenu = FillItemMenu,
+            FetchTeaser = source == Sources.Rule34Video ? (item, ct) => downloads.Thumbs.Browsing.FetchTeaserAsync(source, item.Id, item.Preview, RefererOf(item), ct) : null,
+            FetchPages = source == Sources.Hitomi ? FetchPagesAsync : null,
+        };
         items.Pressed += PressListed;
         items.Opened += item => Navigate(item.Url);
         items.MoreRequested += () =>
@@ -189,7 +195,7 @@ internal sealed partial class SitePage
         if (items is null || found.Count == 0)
             return;
         moreLimit.Stop();
-        items.Show([.. found.Select(i => (i.Id, i.Url, i.Title, i.Thumb))], made => SetStates(made));
+        items.Show([.. found.Select(i => (i.Id, i.Url, i.Title, i.Thumb, i.Preview))], made => SetStates(made));
         UpdateItems();
     }
 
@@ -220,7 +226,7 @@ internal sealed partial class SitePage
         return page with { Shown = all.Count, Fresh = all.Count(i => i.IsFresh), Seen = all.Count(i => i.IsSeen && !i.IsTouched) };
     }
 
-    static PageItem AsPageItem(SiteItem item) => new(item.Id, item.Url, item.Title, item.Thumb);
+    static PageItem AsPageItem(SiteItem item) => new(item.Id, item.Url, item.Title, item.Thumb, item.Preview);
 
     IEnumerable<PageItem> ListedItems() => ShowsItems ? items!.Items.Select(AsPageItem) : [];
 
@@ -274,16 +280,38 @@ internal sealed partial class SitePage
     }
 
     /// <summary>絵のファイル。保存した作品の控えがあればそれを、なければサイトで見えている絵を取ってくる。</summary>
-    async Task<string?> FetchPictureAsync(SiteItem item)
+    async Task<string?> FetchPictureAsync(SiteItem item, bool again)
     {
         var saved = downloads.Thumbs.PathFor(source, item.Id);
-        if (File.Exists(saved))
+        if (!again && File.Exists(saved))
             return saved;
-        return await downloads.Thumbs.Browsing.FetchAsync(source, item.Id, item.Thumb, IsSiteUrl(Address) ? Address : item.Url);
+        if (again)
+            downloads.Thumbs.Browsing.Forget(source, item.Id);
+        return await downloads.Thumbs.Browsing.FetchAsync(source, item.Id, item.Thumb, RefererOf(item));
+    }
+
+    string RefererOf(SiteItem item) => IsSiteUrl(Address) ? Address : item.Url;
+
+    /// <summary>乗せたときに見せるページの絵の数（hitomi.la）。</summary>
+    const int HoverPages = 6;
+
+    /// <summary>hitomi.la の作品の中から、何ページかの小さい絵を取ってくる。</summary>
+    async IAsyncEnumerable<(string Path, string Label)> FetchPagesAsync(SiteItem item, [EnumeratorCancellation] CancellationToken ct)
+    {
+        const string Referer = "https://hitomi.la/";
+        if (await ThumbnailCache.ReadTextAsync(HitomiPages.GalleryUrl(item.Id, item.Thumb), Referer, ct) is not { } script)
+            yield break;
+        var pages = HitomiPages.Parse(script);
+        foreach (var page in HitomiPages.Pick(pages.Count, HoverPages))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await downloads.Thumbs.Browsing.FetchAsync(source, $"{item.Id}-p{page + 1}", HitomiPages.ThumbUrl(pages[page], item.Thumb), Referer) is { } path)
+                yield return (path, $"{page + 1} / {pages.Count}");
+        }
     }
 
     /// <summary>見本の画面: 架空の作品を並べる。</summary>
-    internal void ShowDemoItems(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb)> found)
+    internal void ShowDemoItems(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb, string? Preview)> found)
     {
         items?.Show(found, made => SetStates(made));
         UpdateItems();

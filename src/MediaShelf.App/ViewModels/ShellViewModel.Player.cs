@@ -1,6 +1,8 @@
 using System.Data.Common;
+using System.Diagnostics;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
@@ -119,6 +121,9 @@ public sealed partial class ShellViewModel
             open.Resume();
             return;
         }
+        if (work.Kind == MediaKind.Video)
+            HoldSaves(OpeningLimit);
+        _playerOpening = Stopwatch.GetTimestamp();
         await _variantSave;
         var roots = _roots;
         var request = ++_playerOpen;
@@ -131,6 +136,7 @@ public sealed partial class ShellViewModel
             return; // あとから別の作品を開いた
         if (items is null)
         {
+            _playerOpening = null;
             StatusText = $"「{row.Title}」を再生できません: {error}";
             return;
         }
@@ -142,6 +148,43 @@ public sealed partial class ShellViewModel
         StatusText = start > 0 || index > 0
             ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します（続きから）"
             : $"「{row.Title}」を再生します";
+    }
+
+    /// <summary>動画を開いている間、保存の書き込みを待たせる長さの上限。</summary>
+    private static readonly TimeSpan OpeningLimit = TimeSpan.FromSeconds(12);
+
+    /// <summary>動画を開いている間、保存の書き込みを待たせるか（アプリ全体に効くので、テスト・見本の画面ではしない）。</summary>
+    public bool YieldSaves { get; init; }
+
+    private void HoldSaves(TimeSpan atMost)
+    {
+        if (YieldSaves)
+            SaveGate.Hold(atMost);
+    }
+
+    /// <summary>動画を開く操作をした時刻（測るため）。</summary>
+    private long? _playerOpening;
+
+    /// <summary>
+    /// 開いた動画が流れ始めるまで保存の書き込みを待たせ、2 秒以上かかったら、どこで待ったかを crash.log に残す（作品の名前は書かない）。
+    /// </summary>
+    private void WatchOpening(PlayerViewModel player, long began, long creating, long created)
+    {
+        var isFirst = true;
+        player.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(PlayerViewModel.IsLoading) || !ReferenceEquals(Player, player))
+                return;
+            if (player.IsLoading)
+            {
+                HoldSaves(OpeningLimit); // 次の動画へ進んだ
+                return;
+            }
+            HoldSaves(TimeSpan.FromSeconds(1.5)); // 最初のコマが出て、先を少し読むまで
+            if (isFirst && Stopwatch.GetElapsedTime(began) is { TotalSeconds: >= 2 } total)
+                MediaShelf.App.Collect.CrashLog.Write($"動画の始まり {total.TotalSeconds:0.0} 秒（一覧と続きから {Stopwatch.GetElapsedTime(began, creating).TotalSeconds:0.0}・再生部品 {Stopwatch.GetElapsedTime(creating, created).TotalSeconds:0.0}・ファイル {Stopwatch.GetElapsedTime(created).TotalSeconds:0.0}）");
+            isFirst = false;
+        };
     }
 
     /// <summary>
@@ -156,6 +199,9 @@ public sealed partial class ShellViewModel
         try
         {
             StopPlayer(); // 二重再生しない
+            if (isVideo)
+                HoldSaves(OpeningLimit);
+            var creating = Stopwatch.GetTimestamp();
             IMediaPlayer media;
             try
             {
@@ -175,6 +221,9 @@ public sealed partial class ShellViewModel
                 (_viewerList, _viewerListLabel) = kept;
             }
             StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex);
+            if (isVideo)
+                WatchOpening(Player!, _playerOpening is { } began && began < creating ? began : creating, creating, Stopwatch.GetTimestamp());
+            _playerOpening = null;
         }
         finally
         {
@@ -301,6 +350,8 @@ public sealed partial class ShellViewModel
             SaveResume(row.Work, _resumeIndex(index), seconds);
         }
         player.Dispose();
+        if (YieldSaves)
+            SaveGate.Release();
         ++_playerOpen;
         _playerWork = null;
         Player = null;

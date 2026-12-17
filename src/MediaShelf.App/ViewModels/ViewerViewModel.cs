@@ -475,6 +475,10 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         _disposed = true;
         StopSlideshow();
         _version++;
-        _source.Dispose();
+        // 画面のスレッドでは待たない: ファイルを閉じるだけでも、混んでいる外付けドライブでは何秒も止まる（2026-12-17 に 10 秒）
+        if (SynchronizationContext.Current is System.Windows.Threading.DispatcherSynchronizationContext)
+            _ = Task.Run(_source.Dispose);
+        else
+            _source.Dispose();
     }
 }
