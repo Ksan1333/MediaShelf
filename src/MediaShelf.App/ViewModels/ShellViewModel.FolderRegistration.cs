@@ -165,12 +165,11 @@ public partial class ShellViewModel
         {
             if (!IsRootUnused(id) || Roots.FirstOrDefault(r => r.Id == id) is not { } root)
                 continue;
-            if (root.WorkCount == 0 && !_policies.All.Any(s => s.RootId == id))
+            if (!_policies.All.Any(s => s.RootId == id) && (await WorksOfRootAsync(id)).Count == 0)
             {
                 var status = StatusText;
                 await Task.Run(() => _library.RemoveRoot(id));
-                if (_pendingRescans.Remove(id) | _recentDestinations.RemoveAll(r => r.RootId == id) > 0)
-                    SaveSettings();
+                ForgetRoot(id);
                 await ReloadAsync();
                 StatusText = status;
                 continue;

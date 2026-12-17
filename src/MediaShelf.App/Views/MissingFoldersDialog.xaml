@@ -1,0 +1,45 @@
+<Window x:Class="MediaShelf.App.Views.MissingFoldersDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="見つからないフォルダー" Width="720" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource SurfaceBrush}" FontSize="14"
+        FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
+    <!-- 2026-12-17 ユーザー希望「ルートなし系どうにかならない？」: フォルダーごとに、今の場所に直すか、記録を消すかを選ぶ -->
+    <Window.Resources>
+        <ResourceDictionary Source="../Themes/Theme.xaml" />
+    </Window.Resources>
+    <StackPanel Margin="24,20,24,20">
+        <TextBlock Text="見つからないフォルダー" FontSize="18" FontWeight="SemiBold" />
+        <TextBlock Margin="0,12,0,0" TextWrapping="Wrap"
+                   Text="名前を変えたか、動かしたか、消したフォルダーです。今の場所に直すと、タグ・お気に入り・続きからもそのまま戻ります。どれを選んでも、ファイルは動かしも消しもしません。" />
+        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="460" Margin="0,12,0,0">
+            <ItemsControl x:Name="RowList" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border CornerRadius="8" Background="{DynamicResource BgBrush}" Padding="14,10" Margin="0,0,0,8">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding From}" FontSize="13" Margin="0,4,0,8" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" />
+                                <RadioButton Content="そのまま（あとで決める）" IsChecked="{Binding IsKept}" Margin="0,2" Click="OnChosen" />
+                                <DockPanel Margin="0,2">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="場所を選ぶ…" Margin="12,0,0,0" VerticalAlignment="Center" Click="OnPick" />
+                                    <RadioButton IsChecked="{Binding IsMoved}" IsEnabled="{Binding HasPlace}" VerticalAlignment="Center" Click="OnChosen">
+                                        <TextBlock Text="{Binding PlaceText}" TextWrapping="Wrap" />
+                                    </RadioButton>
+                                </DockPanel>
+                                <RadioButton IsChecked="{Binding IsRemoved}" Margin="0,2" Click="OnChosen">
+                                    <TextBlock Text="{Binding RemoveText}" TextWrapping="Wrap" />
+                                </RadioButton>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Style="{StaticResource GhostButton}" Content="キャンセル" IsCancel="True" IsDefault="True" MinWidth="96" />
+            <Button x:Name="OkButton" Style="{StaticResource PrimaryButton}" MinWidth="130" Margin="10,0,0,0" Click="OnOk" />
+        </StackPanel>
+    </StackPanel>
+</Window>

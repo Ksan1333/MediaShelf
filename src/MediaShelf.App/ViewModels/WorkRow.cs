@@ -511,7 +511,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public override string StateLabel => rootState switch
     {
         RootState.Offline => "オフライン",
-        RootState.Missing => "ルートなし",
+        RootState.Missing => "見つからない",
         _ when Work.Availability == Availability.Missing => "見つからない",
         _ when Work.NeedsReview => "要確認",
         // ZIP のままのゲームは起動しない（開くと展開を確かめる。v0.38.0）。RAR・7z のゲームも未展開（既定のアプリで開く）

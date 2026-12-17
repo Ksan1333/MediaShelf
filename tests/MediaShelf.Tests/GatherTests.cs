@@ -146,6 +146,126 @@ public sealed class GatherTests : IDisposable
         Assert.Equal(Path.Combine(now, @"旅\写真1.mp4"), Path.Combine(root.CurrentPath!, work.SourcePath));
     });
 
+    // ---- なくなったフォルダー（2026-12-17 ユーザー希望「ルートなし系どうにかならない？」） ----
+
+    /// <summary>なくなったフォルダーの作品は一覧に出さず、お手入れに知らせを出す。フォルダーが戻れば、また出る。</summary>
+    [Fact]
+    public void AMissingFolder_LeavesTheLists_AndComesBackWithTheFolder() => UiThread.Run(async () =>
+    {
+        var (shell, _) = await LibraryAsync();
+        var (folder, away) = (Path.Combine(_old, "写真"), Path.Combine(_old, "別の所"));
+        string[] Titles() => [.. shell.LibraryWorks.Select(w => w.Title).Order()];
+        Assert.Contains("写真1", Titles());
+        Assert.False(shell.HasMissingFolders);
+
+        Directory.Move(folder, away);
+        shell.Reload();
+        Assert.DoesNotContain("写真1", Titles());
+        Assert.Contains("本1", Titles());
+        Assert.True(shell.HasMissingFolders);
+        Assert.Contains("「お手入れ」で直せます", shell.StatusText);
+        Assert.Contains(_library.ListWorks(), w => w.Title == "写真1"); // 記録は残す
+
+        Directory.Move(away, folder);
+        shell.Reload();
+        Assert.Contains("写真1", Titles());
+        Assert.False(shell.HasMissingFolders);
+    });
+
+    /// <summary>名前を変えた・途中のフォルダーの名前を変えた・登録したフォルダーの中へ移したものは、今の場所を見つける。違うフォルダーは勧めない。</summary>
+    [Theory]
+    [InlineData(@"E\Old\写真", @"E\Old\写真（整理済み）", @"E\Old\写真（整理済み）")]
+    [InlineData(@"E\Old", @"E\Older", @"E\Older\写真")]
+    [InlineData(@"E\Old\写真", @"E\Home\絵\写真", @"E\Home\絵\写真")]
+    [InlineData(@"E\Old\写真", @"E\Old\深い\所\名前も違う", null)]
+    public async Task TheNewPlace_IsFoundByTheFilesInside(string from, string to, string? found)
+    {
+        await LibraryAsync();
+        Directory.CreateDirectory(Path.GetDirectoryName(_temp.Combine(to))!);
+        Directory.Move(_temp.Combine(from), _temp.Combine(to));
+        var missing = _library.FindMissingFolders().Single(f => f.Path == Path.Combine(_old, "写真"));
+        Assert.Equal((1, found is null ? null : _temp.Combine(found)), (missing.Works, missing.Candidate));
+    }
+
+    [Fact]
+    public void FixingAMissingFolder_KeepsTheRecords_AndRemovingForgetsOnlyWhatWasChosen() => UiThread.Run(async () =>
+    {
+        var (shell, dialogs) = await LibraryAsync();
+        var (photo, book) = (Work("写真1"), Work("本1"));
+        _library.SetFavorite([photo, book], true);
+        var now = Path.Combine(_old, "写真（整理済み）");
+        Directory.Move(Path.Combine(_old, "写真"), now);
+        Directory.Move(Path.Combine(_old, "本"), _temp.Combine("E", "どこか"));
+        shell.Reload();
+
+        // やめれば何も変わらない
+        dialogs.Fix = _ => null;
+        await shell.FixMissingFoldersCommand.ExecuteAsync(null);
+        Assert.Equal(2, _library.GetRoots().Count(r => r.State == RootState.Missing));
+
+        dialogs.Fix = folders => [.. folders.Select(f => new MissingFolderChoice(f, f.Candidate))]; // 本は今の場所が分からないので、記録を消す
+        await shell.FixMissingFoldersCommand.ExecuteAsync(null);
+
+        var fixedWork = _library.ListWorks().Single(w => w.Id == photo.Id);
+        Assert.True(fixedWork.IsFavorite);
+        Assert.Equal(now, _library.GetRoots().Single(r => r.Root.Id == fixedWork.RootId).CurrentPath);
+        Assert.DoesNotContain(_library.ListWorks(), w => w.Id == book.Id);
+        Assert.True(File.Exists(_temp.Combine("E", "どこか", "棚", "本1.mp4"))); // ファイルには触れない
+        Assert.False(shell.HasMissingFolders);
+        Assert.Contains("1 件の場所を直しました", shell.StatusText);
+        Assert.Contains("1 個のフォルダーの記録を消しました", shell.StatusText);
+    });
+
+    /// <summary>選んでいるあいだに戻ったフォルダーの記録は、消すと決めていても消さない。</summary>
+    [Fact]
+    public void AFolderThatCameBack_IsNotForgotten() => UiThread.Run(async () =>
+    {
+        var (shell, dialogs) = await LibraryAsync();
+        var (folder, away) = (Path.Combine(_old, "写真"), _temp.Combine("E", "よそ"));
+        Directory.Move(folder, away);
+        shell.Reload();
+        dialogs.Fix = folders =>
+        {
+            Directory.Move(away, folder);
+            return [.. folders.Select(f => new MissingFolderChoice(f, null))];
+        };
+        await shell.FixMissingFoldersCommand.ExecuteAsync(null);
+        Assert.Contains(shell.LibraryWorks, w => w.Title == "写真1");
+    });
+
+    /// <summary>なくなったフォルダーが使われなくなっても、作品の記録があれば黙って消さない（一覧にないので 0 件に見える）。</summary>
+    [Fact]
+    public void AnUnusedMissingFolder_IsNotForgottenWithoutAsking() => UiThread.Run(async () =>
+    {
+        var (shell, dialogs) = await LibraryAsync();
+        var root = Work("写真1").RootId;
+        Directory.Move(Path.Combine(_old, "写真"), _temp.Combine("E", "よそ"));
+        shell.Reload();
+        dialogs.Answer = false;
+        var media = _library.GetMediaDefinitions().Single(m => m.Name == "絵");
+        var edit = shell.BeginMediaEdit(shell.MediaRows.Single(m => m.Name == "絵"))!.Initial;
+        await shell.SaveMediaAsync(media.Id, edit with { Folders = [.. media.Folders.Where(f => f.RootId != root)] });
+        Assert.Contains("使われなくなりました", Assert.Single(dialogs.Asked));
+        Assert.Contains(_library.ListWorks(), w => w.Title == "写真1");
+    });
+
+    /// <summary>窓: 今の場所が見つかっていれば「直す」を選んでおき、消すほうは選ばない。どの行も、選べるのは 1 つだけ。</summary>
+    [Fact]
+    public void TheDialog_NeverStartsWithRemoving_AndKeepsOneChoice() => StaRunner.Run(() =>
+    {
+        var found = new MissingFolder("1", "甲", @"D:\甲", 3, 1, 0, @"D:\乙");
+        var lost = new MissingFolder("2", "丙", @"D:\丙", 2, 0, 0, null);
+        var dialog = new MediaShelf.App.Views.MissingFoldersDialog([found, lost], () => null);
+        Assert.Equal([new MissingFolderChoice(found, @"D:\乙")], dialog.Choices);
+        var row = new MediaShelf.App.Views.MissingFoldersDialog.Row(found) { IsRemoved = true };
+        Assert.Equal((false, false, true), (row.IsKept, row.IsMoved, row.IsRemoved));
+        row.IsMoved = true;
+        Assert.Equal((false, true, false), (row.IsKept, row.IsMoved, row.IsRemoved));
+        Assert.Contains("お気に入り 1 件", row.RemoveText);
+        dialog.Close();
+        return 0;
+    });
+
     [Fact]
     public void AKeptFolder_IsShownButNotMoved() => UiThread.Run(async () =>
     {
@@ -212,7 +332,19 @@ public sealed class GatherTests : IDisposable
 
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
-        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+        public Func<IReadOnlyList<MissingFolder>, IReadOnlyList<MissingFolderChoice>?> Fix { get; set; } = _ => null;
+
+        public IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders) => Fix(folders);
+
+        public bool Answer { get; set; } = true;
+
+        public List<string> Asked { get; } = [];
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
+        {
+            Asked.Add(heading);
+            return Answer;
+        }
 
         public IReadOnlyList<GatherChoice>? ConfirmGather(string home, IReadOnlyList<GatherItem> items) => Choose(Shown = items);
     }

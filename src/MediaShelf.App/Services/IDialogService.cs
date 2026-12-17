@@ -98,6 +98,9 @@ public interface IDialogService
     /// <summary>メディアのフォルダーを 1 か所に集める前の一覧（2026-12-17）。選んだものを返す。やめたら null。</summary>
     IReadOnlyList<GatherChoice>? ConfirmGather(string home, IReadOnlyList<GatherItem> items) => null;
 
+    /// <summary>見つからないフォルダーの直し方を選ぶ（2026-12-17）。決めたものを返す。やめたら null。</summary>
+    IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders) => null;
+
     /// <summary>今あるメディアの設定を、メディアの画面から窓で変える（2026-12-17 ユーザー希望「設定画面にいって設定するのではなく、メディア画面やサイト画面で設定できると楽」）。</summary>
     MediaEditRequest? EditMediaSettings(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null) => EditMedia(heading, initial, defaults, validate, options);
@@ -231,6 +234,12 @@ public sealed class WpfDialogService : IDialogService
     public IReadOnlyList<GatherChoice>? ConfirmGather(string home, IReadOnlyList<GatherItem> items)
     {
         var dialog = new GatherDialog(home, items, () => PickFolder("今あるフォルダーを選ぶ")) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Choices : null;
+    }
+
+    public IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders)
+    {
+        var dialog = new MissingFoldersDialog(folders, () => PickFolder("今ある場所を選ぶ")) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Choices : null;
     }
 

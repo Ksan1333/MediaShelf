@@ -328,7 +328,7 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
                 "duplicates-recycle" => new SnapshotDialogs(null), // 2026-11-20 重複画面の段階①: ごみ箱へ移す確認（フォルダーごとの件数と作品への影響）
                 "mirror-excludes-error" => new SnapshotDialogs(@"D:\写し\*.tmp"), // ドライブ名から書いた型（相対パスで書くよう案内する）
@@ -1225,6 +1225,17 @@ public static class SnapshotScenario
         return Task.CompletedTask;
     }
 
+    private static Task ShowSampleMissingFolders(SnapshotDialogs dialogs)
+    {
+        dialogs.ConfirmMissingFolders(
+        [
+            new MissingFolder("", "架空の写真", @"D:\架空のライブラリ\架空の写真", 1234, 12, 340, @"D:\架空のライブラリ\架空の写真（整理済み）"),
+            new MissingFolder("", "同人誌", @"D:\架空の本\同人誌", 56, 3, 0, null),
+            new MissingFolder("", "古い動画", @"D:\架空の動画\古い動画", 8, 0, 0, null),
+        ]);
+        return Task.CompletedTask;
+    }
+
     private static Task AddSampleMedia(ShellViewModel shell)
     {
         shell.UseLibraryHomeForSnapshot(@"D:\架空のライブラリ");
@@ -1282,6 +1293,7 @@ public static class SnapshotScenario
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
+            "missing-folders" => ShowSampleMissingFolders(dialogs), // 2026-12-17: 見つからないフォルダーの直し方（架空の場所）
             "gather" => ShowSampleGather(dialogs), // 2026-12-17: フォルダーを 1 か所に集める前の一覧（架空の場所）
             "media-add" => AddSampleMedia(shell), // 2026-12-17: 名前だけで足す（フォルダーは作らない。偽のダイアログはキャンセルになる）
             "media" or "media-grouping" => ShowMediaEditor(shell, dialogs, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）

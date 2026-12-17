@@ -166,7 +166,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
         }
         if (ids.Count == 0)
             return new Loaded(baseKey, generation, DateTime.UtcNow, [], new Dictionary<string, WorkSummary>());
-        var works = _library.ListWorks(ids, includeMissing: false); // ListWorks がフォルダーの設定を付ける
+        var works = LibraryService.WithoutMissingFolders(_library.ListWorks(ids, includeMissing: false), Roots()); // ListWorks がフォルダーの設定を付ける
         var matchers = _library.GetMediaDefinitions().Where(m => !m.Hidden).Select(m => new MediaMatcher(m)).ToList();
         var hideR18 = HideR18();
         var list = new List<ShelfWork>();

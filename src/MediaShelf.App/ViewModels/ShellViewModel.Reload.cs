@@ -140,7 +140,10 @@ public sealed partial class ShellViewModel
         // フォルダーの名前を変えたあとの古いパスの作品が、自動のタグが付いているので消されずに残り、新しい作品の横に並んでいた（全体で約 9 万件）。
         // DB には残す（ファイルが戻れば同じ作品としてタグ・お気に入りごと戻る）。
         // 2026-11-12 ユーザー希望「全体的に動作を軽量化」: 見つからない作品は DB から読まない（そのタグが 230 万件のうち 200 万件あった）
-        var works = _library.ListWorks(includeMissing: false);
+        // 2026-12-17: なくなったフォルダーの作品も出さない。この一覧でキャッシュを書くときは DB の印を付けない（フォルダーが戻っても DB は変わらないので、次の起動で比べ直す）
+        var works = LibraryService.WithoutMissingFolders(_library.ListWorks(includeMissing: false), roots);
+        if (roots.Any(r => r.State == RootState.Missing))
+            token = null;
         var index = WorkTagIndex.Build(works); // 画面のスレッドで数えずに済むように
         Volatile.Write(ref _tagIndex, index);
         // タグの件数は DB で数えず、出す作品から数える（起動のキャッシュから出すときと同じ。見つからない作品の分を数えない）
@@ -167,6 +170,7 @@ public sealed partial class ShellViewModel
             ResetDiskTree(); // 2026-11-13: フォルダー画面の左のツリーの「登録したフォルダー」
         _roots = data.Roots;
         RestartRootWatchers(); // 2026-11-22: 登録したフォルダーの変化を見張る
+        MissingFoldersChanged();
         RefreshMediaRows(); // 対象フォルダーの表示はルートの名前を使う
         _allWorks = data.Works;
         _worksRead = true;

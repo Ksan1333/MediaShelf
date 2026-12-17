@@ -94,6 +94,40 @@ public sealed class WorksCacheTests : IDisposable
     }
 
     /// <summary>
+    /// 登録したフォルダーがなくなっているあいだの起動では、キャッシュからも作品を出さない。そのあいだに書いたキャッシュには DB の印を付けないので、
+    /// フォルダーが戻れば（DB は変わっていない）、次の起動で作品が戻る。
+    /// </summary>
+    [Fact]
+    public void AMissingFolder_IsNotShownFromTheCache_AndComesBackLater() => UiThread.Run(async () =>
+    {
+        var folder = _library.GetRoots().Single().CurrentPath!;
+        var started = DateTime.UtcNow.AddSeconds(-2);
+        var first = Shell();
+        await first.ReloadAsync();
+        await WaitForCacheAsync(started);
+        var count = first.LibraryWorks.Count;
+        Assert.True(count > 0);
+
+        Directory.Move(folder, folder + "x");
+        var second = Shell();
+        Assert.True(await second.ShowCachedLibraryAsync());
+        Assert.Empty(second.LibraryWorks);
+        Assert.True(second.HasMissingFolders);
+        File.Delete(CacheFile); // なくなっているあいだの一覧で書き直させる
+        started = DateTime.UtcNow.AddSeconds(-2);
+        var third = Shell();
+        await third.ReloadAsync();
+        await WaitForCacheAsync(started);
+
+        Directory.Move(folder + "x", folder);
+        var last = Shell();
+        await last.ShowCachedLibraryAsync();
+        await last.ReloadAsync();
+        Assert.Equal(count, last.LibraryWorks.Count);
+        Assert.False(last.HasMissingFolders);
+    });
+
+    /// <summary>
     /// 2 回目の起動はキャッシュから出す（DB を読む前に同じ件数の一覧が出る）。DB と同じなら読み直しても一覧を差し替えない。
     /// 前回のあとで DB が変わっていれば、読み直したときに差し替え、キャッシュも書き換える。
     /// </summary>

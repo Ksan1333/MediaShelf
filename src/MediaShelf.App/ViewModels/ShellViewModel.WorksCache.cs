@@ -57,7 +57,7 @@ public sealed partial class ShellViewModel
         var roots = _library.GetRoots();
         RefreshReviewSaves(roots);
         // 見つからない作品は出さない（前の版で書いたキャッシュには入っている。LoadSnapshot と同じ）
-        var works = _library.WithPolicies([.. raw.Where(w => w.Availability != MediaShelf.Core.Model.Availability.Missing)]);
+        var works = LibraryService.WithoutMissingFolders(_library.WithPolicies([.. raw.Where(w => w.Availability != MediaShelf.Core.Model.Availability.Missing)]), roots);
         var rows = Task.Run(() => PrepareRows(roots, works)); // 2026-12-15: タグを数えるあいだに、一覧の行も並べて作っておく
         var index = WorkTagIndex.Build(works);
         Volatile.Write(ref _tagIndex, index);

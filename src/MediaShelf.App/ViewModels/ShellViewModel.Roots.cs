@@ -106,10 +106,17 @@ public sealed partial class ShellViewModel
         await ConfirmAndRemoveRootAsync(root, $"「{root.Name}」の登録を外しますか？", "登録を外す");
     }
 
+    /// <summary>登録の中の作品（見つからない作品は除く）。</summary>
+    private async Task<IReadOnlyList<WorkSummary>> WorksOfRootAsync(string rootId) =>
+        _roots.Any(r => r.Root.Id == rootId && r.State == RootState.Missing)
+            ? await Task.Run(() => _library.ListWorksIn(rootId, [""]))
+            : [.. _allWorks.Where(w => w.RootId == rootId)];
+
     /// <summary>確かめてから登録を外す（v0.59.0。v0.62.0 から使われなくなったフォルダーの確認にも使う）。外したら true。</summary>
     private async Task<bool> ConfirmAndRemoveRootAsync(RootRow root, string heading, string confirmText)
     {
-        var marked = _allWorks.Where(w => w.RootId == root.Id).ToList();
+        // なくなったフォルダーの作品は一覧にないので、DB から数える
+        var marked = await WorksOfRootAsync(root.Id);
         var favorites = marked.Count(w => w.IsFavorite);
         var tagged = marked.Count(w => w.Tags.Count > 0);
         var details = new List<string>
@@ -124,8 +131,7 @@ public sealed partial class ShellViewModel
             return false;
         await Task.Run(() => _library.RemoveRoot(root.Id));
         // v0.81.0 から: 最近使った入れる先のうち、このフォルダーの中のものも忘れる
-        if (_pendingRescans.Remove(root.Id) | _recentDestinations.RemoveAll(r => r.RootId == root.Id) > 0)
-            SaveSettings();
+        ForgetRoot(root.Id);
         await ReloadAsync();
         StatusText = $"「{root.Name}」の登録を外しました（ファイルはそのままです）";
         return true;

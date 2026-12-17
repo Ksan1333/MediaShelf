@@ -73,6 +73,8 @@
                 <Button x:Name="ProblemAlert" Style="{StaticResource Alert}" Content="{Binding MirrorProblemsHeading}"
                         Command="{Binding OpenBackupSectionCommand}" CommandParameter="{x:Static vm:ShellViewModel.BackupProblemSection}"
                         Visibility="{Binding HasMirrorProblems, Converter={StaticResource BoolToVisibility}}" />
+                <Button x:Name="MissingFoldersAlert" Style="{StaticResource Alert}" Content="{Binding MissingFoldersText}" Command="{Binding FixMissingFoldersCommand}"
+                        Visibility="{Binding HasMissingFolders, Converter={StaticResource BoolToVisibility}}" />
                 <ItemsControl x:Name="Cards" ItemsSource="{Binding CareCards}" Focusable="False">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
