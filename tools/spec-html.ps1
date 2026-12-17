@@ -1,4 +1,5 @@
-﻿# 仕様書（docs/APP_SPECIFICATION.md）をブラウザで読める HTML にする。正は .md のまま（上書きしない）。
+﻿# 仕様書（目次の docs/APP_SPECIFICATION.md と、章ごとの docs/spec/*.md）を、ブラウザで読める 1 つの HTML にする。正は .md のまま（上書きしない）。
+# 章の順番は目次の表の順（表にない docs/spec/*.md があれば止める）。
 # 出力: docs/spec/index.html（仕様書は1つだけ。2026-11-16 までは版ごとの HTML と一覧を作っていた）。スタイルは開発ログと同じ devlog.css。
 # 使う Markdown: 見出し（# ## ###）、箇条書き（- と 1.、字下げで入れ子）、表、`コード`、**太字**、[リンク](URL)。
 # 使い方: tools/spec-html.ps1   （リリースのたびに実行する。HTML は .md から作り直す）
@@ -63,6 +64,7 @@ function Convert-Markdown([string[]] $lines) {
             }
             $section++
             $id = Slug $text $section
+            if ($text -match '^(.*?)\s*\{#([\w-]+)\}$') { $text = $Matches[1]; $id = $Matches[2] }  # ファイルの頭（目次の表から飛ぶ先）
             if ($level -le 3) { $toc.Add("<li class=""l$level""><a href=""#$id"">$(Inline $text)</a></li>") }
             [void]$html.AppendLine("<h$level id=""$id"">$(Inline $text)</h$level>")
             continue
@@ -114,7 +116,20 @@ function Convert-Markdown([string[]] $lines) {
 }
 
 $specFile = Join-Path $docs 'APP_SPECIFICATION.md'
-$doc = Convert-Markdown ([IO.File]::ReadAllLines($specFile, $utf8))
+$index = [IO.File]::ReadAllText($specFile, $utf8)
+$names = @([regex]::Matches($index, '\(spec/([\w-]+)\.md\)') | ForEach-Object { $_.Groups[1].Value })
+$missing = @(Get-ChildItem $outDir -Filter *.md | Where-Object { $names -notcontains $_.BaseName })
+if ($names.Count -eq 0 -or $missing.Count -gt 0) { throw "docs\APP_SPECIFICATION.md の表にない章があります: $($missing.Name -join ', ')" }
+$lines = New-Object System.Collections.Generic.List[string]
+$lines.AddRange([string[]](($index -replace '\(spec/([\w-]+)\.md\)', '(#f-$1)' -replace '\(history/', '(../history/') -split '\r?\n'))
+foreach ($name in $names) {
+    $chapter = [IO.File]::ReadAllLines((Join-Path $outDir "$name.md"), $utf8)
+    $lines.Add('')
+    $lines.Add(($chapter[0] -replace '^# ', '## ') + " {#f-$name}")
+    # ファイルの頭の案内の行は要らない。章（##）は 1 段下げて、ファイルの題名の下に置く
+    foreach ($line in ($chapter | Select-Object -Skip 1)) { if ($line -notmatch '^仕様書の一部（') { $lines.Add(($line -replace '^## ', '### ')) } }
+}
+$doc = Convert-Markdown $lines.ToArray()
 $page = @"
 <!doctype html>
 <html lang="ja">
@@ -134,7 +149,7 @@ $page = @"
 <main>
   <nav class="crumbs"><a href="../devlog/index.html">開発ログ</a></nav>
   <h1>$(Escape $doc.Title)</h1>
-  <p class="meta">元の文書: <code>docs/APP_SPECIFICATION.md</code>（この HTML は tools/spec-html.ps1 で作ったもの）。前の版の仕様書は、各版のタグの <code>docs/APP_SPECIFICATION_v&lt;版&gt;.md</code> にある。</p>
+  <p class="meta">元の文書: <code>docs/APP_SPECIFICATION.md</code> と <code>docs/spec/*.md</code>（この HTML は tools/spec-html.ps1 で作ったもの）。前の版の仕様書は、各版のタグの <code>docs/APP_SPECIFICATION_v&lt;版&gt;.md</code> にある。</p>
   <section><h2>目次</h2><nav class="toc"><ul>
 $($doc.Toc)
   </ul></nav></section>

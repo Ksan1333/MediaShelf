@@ -47,7 +47,7 @@ dotnet run -c Release --project tests/MediaShelf.Remote.Tests -- --serve 8770 $e
 
 ## データの場所
 
-`%USERPROFILE%\.ksanhub\MediaShelf`（環境変数 `KSANHUB_HOME` があれば、その中の `MediaShelf`）。「作る」の記録は `.ksanhub\Kiln`。詳しくは `docs/APP_SPECIFICATION.md` の 2 章。
+`%USERPROFILE%\.ksanhub\MediaShelf`（環境変数 `KSANHUB_HOME` があれば、その中の `MediaShelf`）。「作る」の記録は `.ksanhub\Kiln`。詳しくは `docs/spec/overview.md` の 2 章。
 
 ## 構成
 

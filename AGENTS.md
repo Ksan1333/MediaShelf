@@ -4,3 +4,25 @@
 ## このプロジェクトの決まり
 
 - 改良とリファクタリングは `docs/design/refactoring-plan.md` の順番で進める（2026-12-17 から）。機能を足す・画面の配置を変える前に、この計画の 0 章を読む。
+- 仕様書は `docs/spec/` に章ごとに分けてある（目次は `docs/APP_SPECIFICATION.md`）。**全部は読まず、下の表の 1〜2 個だけを読む。** 振る舞いを変えたら、そのファイルの文を今の形に書き換える（「v○ から」「前は…」を足さない。経緯は CHANGELOG）。
+- `docs/history/` は過去の記録。作業では読まない（経緯を調べるときに grep で引く）。
+
+## 作業ごとに読む仕様のファイル
+
+| 作業 | `docs/spec/` のファイル |
+| --- | --- |
+| プロジェクトの分け方・DB や設定の置き場所・DB の版上げ・配布 | `overview.md` |
+| 走査・作品の判定・フォルダーの設定・名前の読み取り・巻をまとめる | `scanning.md` |
+| サイドバー・メディアの編集・ホーム・タブ・分けた窓・右下の進み具合 | `window.md` |
+| 作品の一覧（カード・リスト・並べ替え・グループ・絞り込み・選択・右クリック・詳細ペイン） | `list.md` |
+| フォルダー画面・ほかのアプリから開く・切り取りと貼り付け・落として入れる | `folders.md` |
+| タグ・自動のタグ・AI のタグと年齢区分 | `tags.md` |
+| ビューア・動画と音声・作品の中身の画面・ゲームの起動 | `viewer.md` |
+| 新着の整理・入れる先・移動・途中で止まった操作 | `inbox.md` |
+| 作者別・サイト・ダウンロード | `authors-collect.md` |
+| 重複・似た画像 | `duplicates.md` |
+| 設定・ガイド | `settings.md` |
+| スマホから見る（MediaShelf Go）・作る・コミケモード | `phone-create-comike.md`（Go の画面は `docs/design/mediashelf-go.md` も） |
+| 名前の変更・削除・元に戻す・ライブラリから解除 | `file-operations.md` |
+| 完全バックアップ・中身の照合 | `backup.md` |
+| 起動の速さ・画面が止まる（crash.log） | `performance.md`（集計は `node tools/stall-report.mjs`） |
