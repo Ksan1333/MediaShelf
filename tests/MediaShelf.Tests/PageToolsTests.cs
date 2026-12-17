@@ -79,15 +79,15 @@ public sealed class PageToolsTests : IDisposable
         {
             shell.SelectedNav = Nav(shell, page);
             UiThread.Layout(view, 1280, 800);
-            var bar = Assert.Single(All<Border>(view), b => ReferenceEquals(b.Style, view.FindResource("CrumbBar")) && IsShown(b));
-            return (buttons.Select(name => (Name: name, Button: (FrameworkElement)view.FindName(name))).Where(b => IsShown(b.Button))
+            var bar = Assert.Single(All<Border>(view), b => ReferenceEquals(b.Style, view.Bar.FindResource("CrumbBar")) && IsShown(b));
+            return (buttons.Select(name => (Name: name, Button: (FrameworkElement)view.FindPart(name)!)).Where(b => IsShown(b.Button))
                     .ToDictionary(b => b.Name, b => Math.Round(b.Button.TranslatePoint(new Point(), view).X, 1)),
                 Math.Round(bar.TranslatePoint(new Point(bar.ActualWidth, 0), view).X, 1));
         }
 
         var (all, crumb) = Look("動画");
         Assert.Equal(buttons, all.Keys);
-        var right = all["RescanButton"] + ((FrameworkElement)view.FindName("RescanButton")).ActualWidth;
+        var right = all["RescanButton"] + ((FrameworkElement)view.FindPart("RescanButton")!).ActualWidth;
         Assert.True(crumb < all["FilterToggle"]);
 
         void Check(string page, double crumbRight, params string[] shown)
@@ -136,8 +136,8 @@ public sealed class PageToolsTests : IDisposable
         UiThread.Layout(view, 1280, 800);
 
         Assert.True(shell.IsTagsPage);
-        var bar = Assert.Single(All<Border>(view), b => ReferenceEquals(b.Style, view.FindResource("CrumbBar")) && IsShown(b));
-        Assert.Equal(["設定", "タグの一覧", "すべて"], All<Button>(bar).Where(b => ReferenceEquals(b.Style, view.FindResource("CrumbButton"))).Select(b => b.Content as string));
+        var bar = Assert.Single(All<Border>(view), b => ReferenceEquals(b.Style, view.Bar.FindResource("CrumbBar")) && IsShown(b));
+        Assert.Equal(["設定", "タグの一覧", "すべて"], All<Button>(bar).Where(b => ReferenceEquals(b.Style, view.Bar.FindResource("CrumbButton"))).Select(b => b.Content as string));
         var row = (ListBoxItem)((ListBox)view.FindPart("FooterNavList")!).ItemContainerGenerator.ContainerFromIndex(0);
         Assert.True(row.IsSelected);
         row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });

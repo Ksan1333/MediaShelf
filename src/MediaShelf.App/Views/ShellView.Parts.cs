@@ -6,7 +6,7 @@ namespace MediaShelf.App.Views;
 // 部品（上の帯・サイドバー・一覧など）の中の、ここからも使うもの。部品をまたぐ処理（タブの置き場所・並べて表示・ドラッグ）は ShellView にある。
 public partial class ShellView
 {
-    private ShellPage[] Parts => [Top, Side];
+    private ShellPage[] Parts => [Top, Side, Activity, Status, Bar];
 
     // 上の帯
     internal FrameworkElement ScreenTabStrip => Top.ScreenTabStrip;
@@ -35,4 +35,10 @@ public partial class ShellView
     internal TextBlock VersionText => Side.VersionText;
     internal ContentControl ArtistsSideHost => Side.ArtistsSideHost;
     internal ContentControl ComikeSideHost => Side.ComikeSideHost;
+
+    // 画面の上の帯
+    internal ContentControl ArrivalToolsHost => Bar.ArrivalToolsHost;
+    internal ContentControl ArtistsToolsHost => Bar.ArtistsToolsHost;
+    internal ContentControl ComikeSearchHost => Bar.ComikeSearchHost;
+    internal ContentControl CreateToolsHost => Bar.CreateToolsHost;
 }

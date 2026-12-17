@@ -155,6 +155,10 @@ public partial class ShellView : UserControl
     private static readonly (string Header, Services.SortBy Sort)[] SortableColumns =
         [("種類", Services.SortBy.Kind), ("名前", Services.SortBy.Name), ("日付", Services.SortBy.Date), ("容量", Services.SortBy.Size)];
 
+    /// <summary>
+    /// サイドバーの上の段（項目の一覧）は項目の高さで、区切り線はツールの最後の項目のすぐ下（2026-11-27 ユーザー希望
+    /// 「区切り線はツールの重複のすぐ下においてほしい」）。窓が低いときだけ、下のツリーに 120 残して一覧をスクロールにする。
+    /// </summary>
     internal void FitSideNavList()
     {
         // 閉じている間は下の段がないので、一覧は高さいっぱい
@@ -206,25 +210,6 @@ public partial class ShellView : UserControl
             SidebarSplit.Children.Add(SidebarTrees);
         }
         FitSideNavList();
-    }
-
-    private void OnTopMenuClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { Tag: string key } button || TryFindResource(key) is not ContextMenu menu)
-            return;
-        menu.PlacementTarget = button;
-        menu.Placement = PlacementMode.Bottom;
-        menu.DataContext = DataContext;
-        menu.Closed += Reset;
-        menu.IsOpen = true;
-
-        // 閉じたら右クリックのときの出し方（マウスの位置）に戻す
-        void Reset(object? s, RoutedEventArgs a)
-        {
-            menu.Closed -= Reset;
-            menu.Placement = PlacementMode.MousePoint;
-            menu.ClearValue(ContextMenu.PlacementTargetProperty);
-        }
     }
 
     /// <summary>列の見出しを押した: その列で並べ替える（同じ列なら向きを逆に）。</summary>
@@ -1058,17 +1043,6 @@ public partial class ShellView : UserControl
         if (fullScreen && DataContext is ShellViewModel shell)
             shell.SetGalleryActive(false); // 全画面のキーはビューアに効かせる
         ApplySplitLayout();
-    }
-
-    /// <summary>絞り込みバーのボタン: 左クリックでボタンの下にメニューを開く。</summary>
-    private void OnDropDownClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { ContextMenu: { } menu } button)
-            return;
-        menu.DataContext = DataContext;
-        menu.PlacementTarget = button;
-        menu.Placement = PlacementMode.Bottom;
-        menu.IsOpen = true;
     }
 
     /// <summary>
