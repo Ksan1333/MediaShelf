@@ -539,8 +539,8 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>受信箱の「残す」（前の版）・「確認済みにする」で確認済みにした作品（右クリックで受信箱に戻せる）。</summary>
     public bool CanReturnToInbox => (Work.Policy.Handling == FolderHandling.Inbox || Work.AwaitsReview) && Work.ReviewedAt is not null;
 
-    /// <summary>「確認済みにする」を出す: 集めるで保存した音声作品で、まだ確認していない（2026-11-29。ADR 0013）。</summary>
-    public bool CanMarkReviewed => Work.AwaitsReview && Work.ReviewedAt is null;
+    /// <summary>「確認済みにする」ができる: 新着の整理に出ている作品（新着のフォルダーの作品と、集めるで保存した音声作品〔ADR 0013〕）。</summary>
+    public bool CanMarkReviewed => Work.IsInInbox;
 
     public bool IsInInbox => Work.IsInInbox;
 

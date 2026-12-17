@@ -44,7 +44,7 @@ public sealed partial class ShellViewModel
 
     public ViewerViewModel? FullViewer => Viewer;
 
-    /// <summary>右の欄に作品の情報を出す（受信箱の「大きく表示」）。</summary>
+    /// <summary>右の欄に作品の情報を出す（新着の整理の右の欄）。</summary>
     public bool ShowDetailPane => ShowInboxPreview;
 
     /// <summary>設定: 単クリックで作品の上に小さいビューアを出す（v1.9.0 から既定は出さない）。</summary>

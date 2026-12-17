@@ -4,20 +4,10 @@ using System.Windows.Controls.Primitives;
 
 namespace MediaShelf.App.Views;
 
-/// <summary>ビューア・動画のプレイヤーの下の操作の帯。▾ のボタンは左クリックでボタンの上にメニューを開く。</summary>
+/// <summary>ビューア・動画のプレイヤーの下の、入れる先の帯。▾ のボタンは左クリックでボタンの上にメニューを開く。</summary>
 public partial class WorkActionBar : UserControl
 {
     public WorkActionBar() => InitializeComponent();
-
-    private void OnDropDownClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { ContextMenu: { } menu } button)
-            return;
-        menu.DataContext = DataContext;
-        menu.PlacementTarget = button;
-        menu.Placement = PlacementMode.Top;
-        menu.IsOpen = true;
-    }
 
     /// <summary>
     /// 受信箱で開いたときの入れる先の「動画 ▾」（v1.4.0）: そのメディアのフォルダーのメニューをボタンの上に出す。

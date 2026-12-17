@@ -454,7 +454,6 @@ public static class SnapshotScenario
                     Wait(shell.FolderCoversLoading);
                     shell.LoadThumbnailsNow(shell.Items.OfType<FolderItem>().SelectMany(i => i.Covers ?? []));
                 }
-                shell.IsInboxPreview = options.Preview;
                 // 2026-11-24: 新着の整理のまとめ方（--page 新着の整理 --settings-tab author / folder）
                 if (shell.IsInboxPage && options.SettingsTab is "author" or "folder")
                     shell.SetInboxGroupingCommand.Execute(options.SettingsTab);
@@ -972,7 +971,7 @@ public static class SnapshotScenario
         System.Windows.FrameworkElement target;
         System.Windows.Controls.ContextMenu menu;
         object? card;
-        if (options.Dialog == "undo-menu" && Descendants(view).OfType<WorkActionBar>().FirstOrDefault() is { } bar
+        if (options.Dialog == "undo-menu" && Descendants(view).OfType<WorkActions>().FirstOrDefault() is { } bar
             && bar.FindName("MoreButton") is System.Windows.Controls.Button { ContextMenu: { } moreMenu } more)
         {
             // 2026-11-20: ビューア・プレイヤーの下の帯の「その他」（--open と組み合わせる。先頭が「元に戻す」）

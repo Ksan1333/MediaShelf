@@ -36,7 +36,7 @@ public enum BlurStrength { Weak, Medium, Strong }
 /// ぼかし（§5.9）の既定: BlurFrom 以上の年齢区分をぼかし、マウスを乗せると見える（ユーザー決定 2026-10-29: R18）。
 /// マンガの読み方（§5.5）の既定: 右綴じの見開き、表紙は 1 ページだけで表示する。
 /// 再生（§5.4 / §5.6）: 音量（0〜100）を次の再生にも使う。
-/// 受信箱（§5.10）: InboxPreview は 1 件ずつ大きく見るプレビュー。アプリ内の完全削除は 2026-11-23 になくした（ユーザー希望）。
+/// 受信箱（§5.10）: InboxPane は、選んだ作品を大きく出す右の欄。アプリ内の完全削除は 2026-11-23 になくした（ユーザー希望）。
 /// 小さいビューア（v0.30.0）: ClickToPreview は作品の単クリックで小さいビューアを出す（v1.9.0 から既定は出さない）。
 /// 再生（v0.28.0）: AutoNextWork は作品の最後まで再生したら次の作品へ進む（既定は進まない）。
 /// ビューア（v0.31.0）: ReaderSlideshowSeconds はスライドショーの間隔（3 / 5 / 10 秒）。
@@ -66,7 +66,7 @@ public sealed record ViewSettings(
     bool ReaderCoverAlone = true,
     double PlayerVolume = 100,
     int GroupingVersion = ViewSettings.CurrentGroupingVersion,
-    bool InboxPreview = false,
+    bool InboxPane = true, // 新着の整理の右の欄（選んだ作品を大きく・入れる先・確認済み・ごみ箱）
     bool ClickToPreview = false,
     bool AutoNextWork = false,
     int ReaderSlideshowSeconds = 5,

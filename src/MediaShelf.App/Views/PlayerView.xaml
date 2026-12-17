@@ -12,21 +12,12 @@
                 <themes:DarkTheme />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
-            <!-- 動画の操作バー。画面の下と、全画面で重ねて出す欄（Overlay）で共通。
-                 2026-11-08 ユーザー指摘「再生ボタンや送りボタン、シークバーが押しづらい」: 再生の操作を帯の真ん中に大きく置き、左に話・音声・字幕、右に速度・音量を分けた -->
+            <!-- 動画の操作バー。画面の下と、全画面で重ねて出す欄（Overlay）で共通。 -->
             <DataTemplate x:Key="ControlBar">
-            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,4,16,10">
+            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,8">
                 <StackPanel>
-                    <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource MutedBrush}" />
-                        <!-- ToolTip は付けない（指している位置の時刻を OnSeekHover で出す） -->
-                        <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}"
-                                Value="{Binding SeekPosition, Mode=TwoWay}" VerticalAlignment="Center" views:SliderPress.ScrubTarget="{Binding}"
-                                MouseMove="OnSeekHover" MouseLeave="OnSeekLeave" LostMouseCapture="OnSeekLeave" AutomationProperties.Name="再生位置" />
-                    </DockPanel>
                     <!-- 開けなかったときの理由 -->
-                    <TextBlock Margin="0,4,0,0" Text="{Binding Error}" Foreground="{DynamicResource DangerTextBrush}" FontSize="13">
+                    <TextBlock Margin="0,0,0,6" Text="{Binding Error}" Foreground="{DynamicResource DangerTextBrush}" FontSize="13">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Style.Triggers>
@@ -37,9 +28,42 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <views:TransportPanel Margin="0,2,0,0">
-                        <!-- 左: この作品の中を選ぶ -->
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- 操作の段（ビューアと同じ並び）: 送りと再生・再生の位置・この作品の中と音・作品の操作。幅が足りなければ TransportPanel が段を分ける -->
+                    <views:TransportPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Style="{StaticResource TransportIconButton}" Command="{Binding PreviousWorkCommand}" Content="&#xE892;" ToolTip="一覧で前の作品（Ctrl+←）" />
+                            <Button Style="{StaticResource TransportButton}" Command="{Binding PreviousItemCommand}" Content="前の話" ToolTip="この作品の前の話（再生の途中なら先頭へ）"
+                                    Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Style="{StaticResource TransportButton}" Command="{Binding SeekBackwardCommand}" Content="−10秒" ToolTip="10 秒戻る（←）" />
+                            <Button Command="{Binding TogglePauseCommand}" ToolTip="再生 / 一時停止（Space）">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource BarPlayButton}">
+                                        <Setter Property="Content" Value="&#xE769;" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPaused}" Value="True">
+                                                <Setter Property="Content" Value="&#xE768;" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsFinished}" Value="True">
+                                                <Setter Property="Content" Value="&#xE72C;" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <Button Style="{StaticResource TransportButton}" Command="{Binding SeekForwardCommand}" Content="+10秒" ToolTip="10 秒進む（→）" />
+                            <Button Style="{StaticResource TransportButton}" Command="{Binding NextItemCommand}" Content="次の話" ToolTip="この作品の次の話"
+                                    Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
+                            <Button Style="{StaticResource TransportIconButton}" Command="{Binding NextWorkCommand}" Content="&#xE893;" ToolTip="一覧で次の作品（Ctrl+→）" />
+                        </StackPanel>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource MutedBrush}" />
+                            <!-- ToolTip は付けない（指している位置の時刻を OnSeekHover で出す） -->
+                            <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding SeekMaximum}"
+                                    Value="{Binding SeekPosition, Mode=TwoWay}" VerticalAlignment="Center" views:SliderPress.ScrubTarget="{Binding}"
+                                    MouseMove="OnSeekHover" MouseLeave="OnSeekLeave" LostMouseCapture="OnSeekLeave" AutomationProperties.Name="再生位置" />
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal">
                             <Button Style="{StaticResource ZoneButton}" Click="OnItemsClick" Content="話の一覧" ToolTip="この作品の中の動画を選んで再生する"
                                     Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
                             <StackPanel Orientation="Horizontal" Visibility="{Binding HasChapters,Converter={StaticResource BoolToVisibility}}">
@@ -64,35 +88,6 @@
                                     </Style>
                                 </Button.Style>
                             </Button>
-                        </StackPanel>
-                        <!-- 中央: 再生と送り -->
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Style="{StaticResource TransportIconButton}" Command="{Binding PreviousWorkCommand}" Content="&#xE892;" ToolTip="一覧で前の作品（Ctrl+←）" />
-                            <Button Style="{StaticResource TransportButton}" Command="{Binding PreviousItemCommand}" Content="前の話" ToolTip="この作品の前の話（再生の途中なら先頭へ）"
-                                    Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
-                            <Button Style="{StaticResource TransportButton}" Command="{Binding SeekBackwardCommand}" Content="−10秒" ToolTip="10 秒戻る（←）" />
-                            <Button Command="{Binding TogglePauseCommand}" ToolTip="再生 / 一時停止（Space）">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource TransportPlayButton}">
-                                        <Setter Property="Content" Value="&#xE769;" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsPaused}" Value="True">
-                                                <Setter Property="Content" Value="&#xE768;" />
-                                            </DataTrigger>
-                                            <DataTrigger Binding="{Binding IsFinished}" Value="True">
-                                                <Setter Property="Content" Value="&#xE72C;" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                            </Button>
-                            <Button Style="{StaticResource TransportButton}" Command="{Binding SeekForwardCommand}" Content="+10秒" ToolTip="10 秒進む（→）" />
-                            <Button Style="{StaticResource TransportButton}" Command="{Binding NextItemCommand}" Content="次の話" ToolTip="この作品の次の話"
-                                    Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
-                            <Button Style="{StaticResource TransportIconButton}" Command="{Binding NextWorkCommand}" Content="&#xE893;" ToolTip="一覧で次の作品（Ctrl+→）" />
-                        </StackPanel>
-                        <!-- 右: 聞こえ方・見え方 -->
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Style="{StaticResource ZoneButton}" Click="OnSpeedClick" MinWidth="58" ToolTip="再生速度（[ で遅く・] で速く）">
                                 <TextBlock>
                                     <Run Text="{Binding SpeedText, Mode=OneWay}" /><Run Text=" ▾" />
@@ -114,6 +109,18 @@
                                     Value="{Binding Volume, Mode=TwoWay}" ToolTip="音量（↑ / ↓）" />
                             <Button Style="{StaticResource ZoneIconButton}" Margin="0" Click="OnFullScreenClick" Content="&#xE740;" ToolTip="全画面（F11）" />
                         </StackPanel>
+                        <!-- 全画面で重ねて出す欄（OverlayBar）には出さない -->
+                        <views:WorkActions DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}">
+                            <views:WorkActions.Style>
+                                <Style TargetType="views:WorkActions">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=ContentControl}}" Value="overlay">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </views:WorkActions.Style>
+                        </views:WorkActions>
                     </views:TransportPanel>
                 </StackPanel>
             </Border>
@@ -194,10 +201,10 @@
         </DockPanel>
 
         <!-- 操作バー（全画面では隠し、マウスを動かすと映像の上に重ねて出す。v0.28.0） -->
-        <ContentControl x:Name="Bar" Grid.Row="2" Content="{Binding}" ContentTemplate="{StaticResource ControlBar}" Focusable="False" />
+        <ContentControl x:Name="Bar" Grid.Row="3" Content="{Binding}" ContentTemplate="{StaticResource ControlBar}" Focusable="False" />
 
-        <!-- 右クリックメニューと同じ操作（v0.24.0） -->
-        <views:WorkActionBar x:Name="ActionBar" Grid.Row="3" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
+        <!-- 新着の整理で開いたときの入れる先と、左の一覧で選んだ作品 -->
+        <views:WorkActionBar x:Name="ActionBar" Grid.Row="2" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
 
         <!-- シークバーの上に、指している位置の時刻を出す（映像の上にも出せるよう Popup） -->
         <Popup x:Name="SeekTip" Placement="Relative" AllowsTransparency="True" IsHitTestVisible="False" Focusable="False" StaysOpen="True">
@@ -209,7 +216,7 @@
         <!-- 全画面で重ねて出す操作バー（映像のウィンドウの上には WPF の要素を描けないので、別のウィンドウ = Popup で出す） -->
         <Popup x:Name="Overlay" Grid.Row="1" PlacementTarget="{Binding ElementName=Video}" Placement="Relative" AllowsTransparency="True"
                StaysOpen="True" Focusable="False" PopupAnimation="Fade">
-            <ContentControl x:Name="OverlayBar" Content="{Binding}" ContentTemplate="{StaticResource ControlBar}" Focusable="False" Opacity="0.94"
+            <ContentControl x:Name="OverlayBar" Tag="overlay" Content="{Binding}" ContentTemplate="{StaticResource ControlBar}" Focusable="False" Opacity="0.94"
                             MouseEnter="OnOverlayMouse" MouseMove="OnOverlayMouse" />
         </Popup>
     </Grid>

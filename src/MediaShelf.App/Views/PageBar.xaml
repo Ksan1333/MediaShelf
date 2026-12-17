@@ -419,7 +419,7 @@
                             </TextBox.InputBindings>
                         </TextBox>
                         <Button Style="{StaticResource FilterButton}" Margin="0" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
-                                ToolTip="選んだ作品を右に大きく出して、1 件ずつ確認する" />
+                                ToolTip="選んだ作品を右に大きく出して、入れる先を選ぶ" />
                     </StackPanel>
                     <WrapPanel VerticalAlignment="Center">
                         <Button Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（確認なし。ごみ箱から戻せます）">
@@ -431,10 +431,9 @@
                         <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding EditTagsCommand}" Content="タグ（T）" />
                         <!-- v0.80.0（2026-11-06 ユーザー希望「分類の時の年齢制限は復活」）: 年齢区分（R）を戻した -->
                         <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding ChooseAgeRatingCommand}" Content="年齢区分（R）" />
-                        <!-- 2026-11-29 ユーザー回答「音声に関しては1で」（ADR 0013）: 集めるで保存した音声作品を選んでいるときだけ出す。ファイルはそのまま新着の整理から外す -->
                         <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding MarkReviewedCommand}"
-                                Visibility="{Binding SelectedWork.CanMarkReviewed, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}"
-                                ToolTip="集めるで保存した音声作品を確かめたことにして、新着の整理から外します（ファイルは保存先に置いたまま。右クリックの「新着の整理に戻す」で戻せます）">
+                                IsEnabled="{Binding SelectedWork.CanMarkReviewed, FallbackValue=False}" Visibility="{Binding IsInboxPaneClosed, Converter={StaticResource BoolToVisibility}}"
+                                ToolTip="選んだ作品を確かめたことにして、新着の整理から外します（ファイルは今の場所に置いたまま。右クリックの「新着の整理に戻す」で戻せます）">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
                                 <TextBlock Margin="8,0,0,0" Text="確認済みにする" />

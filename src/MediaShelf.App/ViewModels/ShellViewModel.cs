@@ -193,7 +193,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _readerOptions = new ReaderOptions(view.ReaderSpread, view.ReaderRightToLeft, view.ReaderCoverAlone,
             ViewerViewModel.SlideshowChoices.Contains(view.ReaderSlideshowSeconds) ? view.ReaderSlideshowSeconds : 5);
         _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
-        IsInboxPreview = view.InboxPreview;
+        IsInboxPreview = view.InboxPane;
         _inboxGrouping = Enum.IsDefined(view.InboxGrouping) ? view.InboxGrouping : InboxGrouping.Media;
         _folderGrouping = view.FolderGrouping is { } folderGrouping && Enum.IsDefined(folderGrouping) ? folderGrouping : null;
         IsSidebarCollapsed = view.SidebarCollapsed;
@@ -317,7 +317,7 @@ public sealed partial class ShellViewModel : ObservableObject
             _commonView.CardSize, _commonView.GroupBy, _commonView.IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover,
             _commonView.SortBy, _commonView.SortDescending,
             _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
-            InboxPreview: IsInboxPreview,
+            InboxPane: IsInboxPreview,
             ClickToPreview: ClickToPreview, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds,
             LibraryItems: null,

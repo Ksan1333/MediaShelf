@@ -884,7 +884,7 @@ public partial class ShellView : UserControl
     {
         for (var node = e.OriginalSource as DependencyObject; node is not null && !ReferenceEquals(node, sender); node = ParentOf(node))
         {
-            if (node is ButtonBase or TextBoxBase or ScrollBar or Slider or TransportPanel or WorkActionBar or WorkInfoPanel)
+            if (node is ButtonBase or TextBoxBase or ScrollBar or Slider or TransportPanel or WorkActionBar or WorkActions or WorkInfoPanel)
                 return;
         }
         e.Handled = true;

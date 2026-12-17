@@ -24,19 +24,48 @@
         </Grid.ColumnDefinitions>
         <!-- 日付の順の一覧の、右端の日付の列（2026-12-16。出している間はスクロールバーの代わり。ShellView.DateRail） -->
         <views:DayRail x:Name="GalleryRail" Grid.Column="1" Margin="4,0,16,8" Visibility="Collapsed" />
-        <!-- 受信箱の「大きく表示」（§5.10 の 1 件ずつのプレビュー。P3-3。仮 UI）: 選んだ作品を右に大きく出す。
+        <!-- 新着の整理の右の欄: 選んだ作品を大きく出し、その下に入れる先・「確認済みにする」・「ごみ箱へ」を置く。
              一覧の横に並べる「並べて表示」（v0.23.0〜v0.34.0）は v0.35.0 で外した -->
-        <Border Grid.Column="2" Width="420" Margin="0,0,16,8" CornerRadius="8" Padding="16"
+        <Border x:Name="InboxPane" Grid.Column="2" Width="380" Margin="0,0,16,8" CornerRadius="16" Padding="16"
                 Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
                 Visibility="{Binding ShowDetailPane, Converter={StaticResource BoolToVisibility}}">
             <DockPanel>
+            <!-- 押すものは、作品の名前の長さで動かないよう、下の端から積む -->
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                <TextBlock Margin="0,0,0,6" FontSize="14" FontWeight="SemiBold" Text="入れる先（押すと移す）" />
+                <TextBlock FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="まだありません（メディア別の「メディアを足す」で作れます）"
+                           Visibility="{Binding HasNoDestinations, Converter={StaticResource BoolToVisibility}}" />
+                <ItemsControl x:Name="PaneDestinationList" ItemsSource="{Binding PaneDestinations}" IsEnabled="{Binding HasSelectedWork}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Style="{StaticResource GhostButton}" Height="36" Margin="0,0,0,5" Padding="12,0" HorizontalContentAlignment="Left"
+                                    Command="{Binding Command}" CommandParameter="{Binding}" ToolTip="{Binding FolderText}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="15" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
+                                    <TextBlock Margin="10,0,0,0" Text="{Binding Header}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="290" />
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <StackPanel Margin="0,8,0,0" Orientation="Horizontal" IsEnabled="{Binding HasSelectedWork}">
+                    <Button Style="{StaticResource PrimaryButton}" Command="{Binding MarkReviewedCommand}" IsEnabled="{Binding SelectedWork.CanMarkReviewed, FallbackValue=False}"
+                            Content="確認済みにする" ToolTip="今の場所に置いたまま、新着の整理から外します（右クリックの「新着の整理に戻す」で戻せます）" />
+                    <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Command="{Binding DeleteCommand}" ToolTip="ごみ箱へ移す（Del。確認なし。Ctrl+Z で戻せます）">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Center" />
+                            <TextBlock Margin="8,0,0,0" Text="ごみ箱へ" Foreground="{DynamicResource DangerTextBrush}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </StackPanel>
             <Grid>
                 <TextBlock Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap" Text="作品を選ぶと、ここに大きく出します。"
                            Visibility="{Binding HasNoSelectedWork, Converter={StaticResource BoolToVisibility}}" />
                 <ScrollViewer VerticalScrollBarVisibility="Auto" DataContext="{Binding SelectedWork}"
                               Visibility="{Binding DataContext.HasSelectedWork, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
-                        <Grid Height="300" ClipToBounds="True">
+                        <Grid Height="240" ClipToBounds="True">
                             <Border CornerRadius="10" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
                                 <TextBlock FontFamily="{StaticResource IconFont}" FontSize="64" Opacity="0.85"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -95,15 +124,13 @@
                             <TextBlock Grid.Row="5" Text="判定" Foreground="{DynamicResource MutedBrush}" Margin="0,4,0,0" />
                             <TextBlock Grid.Row="5" Grid.Column="1" Text="{Binding Reason}" TextWrapping="Wrap" Margin="0,4,0,0" />
                         </Grid>
-                        <TextBlock Margin="0,14,0,0" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
-                                   Text="Enter かダブルクリックで開く。左のツリーへドラッグして移す・Del ごみ箱へ・T タグ・R 年齢区分" />
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
             </DockPanel>
         </Border>
         <!-- 2026-11-22 ユーザー希望「詳細ペイン（選んだ作品の情報とプレビューを右に出しっぱなし）」: エクスプローラーの詳細ウィンドウと同じく、
-             選んだ作品の絵と情報（画像は EXIF も）を右に出したままにする。Alt+Shift+P・一覧の右クリックで出す・しまう。新着の整理の「大きく表示」中はそちら -->
+             選んだ作品の絵と情報（画像は EXIF も）を右に出したままにする。Alt+Shift+P・一覧の右クリックで出す・しまう。新着の整理の右の欄中はそちら -->
         <Border Grid.Column="2" Width="340" Margin="0,0,24,16" CornerRadius="16" Padding="16,12,16,16"
                 Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
             <Border.Style>

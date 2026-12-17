@@ -895,29 +895,52 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal(59, fake.SeekedTo);
     }
 
-    /// <summary>下の帯はお気に入り・名前の変更・削除・詳細（i。2026-11-13）・その他だけ。ほかの操作はその他のメニューにある。</summary>
+    /// <summary>操作の段の右の端は、お気に入り・情報・削除・「…」だけ。ほかの操作（名前の変更も）は「…」の中にある。</summary>
     private void ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu()
     {
         UiThread.Run(() =>
         {
-            var bar = new MediaShelf.App.Views.WorkActionBar();
-            var main = (System.Windows.Controls.WrapPanel)bar.FindName("MainActions");
-            var parameters = main.Children.OfType<System.Windows.Controls.Button>().Select(b => b.CommandParameter as string).ToList();
-            Assert.Equal(["favorite", "rename", "delete", null, null], parameters);
-            var info = (System.Windows.Controls.Button)bar.FindName("InfoButton");
-            Assert.Equal("詳細", System.Windows.Automation.AutomationProperties.GetName(info)); // 2026-11-13: 右の情報の欄を出す・しまう
-            Assert.Same(info, main.Children[3]);
-            Assert.Same(bar.FindResource("BarDangerButton"), main.Children.OfType<System.Windows.Controls.Button>().ElementAt(2).Style); // 削除は赤
-            Assert.Equal(System.Windows.HorizontalAlignment.Center, main.HorizontalAlignment); // 中央ぞろえ
+            var bar = new MediaShelf.App.Views.WorkActions();
+            var main = (System.Windows.Controls.StackPanel)bar.FindName("MainActions");
+            var buttons = main.Children.OfType<System.Windows.Controls.Button>().ToList();
+            Assert.Equal(["favorite", null, "delete", null], buttons.Select(b => b.CommandParameter as string));
+            Assert.Equal(["詳細", "削除", "その他"], buttons.Skip(1).Select(System.Windows.Automation.AutomationProperties.GetName));
+            Assert.False(bar.IsEnabled); // 作品を見ていないときは、消さずに淡色で残す
 
-            var more = (System.Windows.Controls.Button)bar.FindName("MoreButton");
-            var items = more.ContextMenu!.Items.OfType<System.Windows.Controls.MenuItem>().ToList();
-            Assert.Contains(items, i => (i.Header as string) == "情報");
-            Assert.Contains(items, i => (i.CommandParameter as string) == "tags");
-            Assert.Contains(items, i => (i.Header as string) == "年齢区分");
-            Assert.Contains(items, i => (i.Header as string) == "入れる先");
-            foreach (var action in new[] { "prompt", "reveal", "external", "contents", "browser", "exe", "return", "copy-path", "copy-title", "exclude" })
+            var items = buttons[3].ContextMenu!.Items.OfType<System.Windows.Controls.MenuItem>().ToList();
+            foreach (var header in new[] { "情報", "年齢区分", "入れる先" })
+                Assert.Contains(items, i => (i.Header as string) == header);
+            foreach (var action in new[] { "rename", "tags", "prompt", "reveal", "external", "contents", "browser", "exe", "return", "copy-path", "copy-title", "exclude" })
                 Assert.Contains(items, i => (i.CommandParameter as string) == action);
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>操作の段は、広いと 1 段。狭いと位置のスライダーを上に分け、もっと狭いと作品の操作を下に分ける。送りは左の端・作品の操作は右の端から動かない。</summary>
+    [Theory]
+    [InlineData(1000, 1)]
+    [InlineData(640, 2)]
+    [InlineData(440, 3)]
+    public void TransportPanel_FoldsWithoutMovingTheEnds(double width, int rows)
+    {
+        UiThread.Run(() =>
+        {
+            var parts = new[] { 250d, 10, 180, 150 }.Select(w => new System.Windows.Controls.Border { MinWidth = w, Height = 40 }).ToList();
+            var panel = new MediaShelf.App.Views.TransportPanel();
+            parts.ForEach(p => panel.Children.Add(p));
+            panel.Measure(new System.Windows.Size(width, double.PositiveInfinity));
+            panel.Arrange(new System.Windows.Rect(panel.DesiredSize));
+            System.Windows.Rect At(int i) => System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(parts[i]);
+
+            Assert.Equal((rows * 40) + ((rows - 1) * 4), panel.DesiredSize.Height);
+            Assert.Equal(0, At(0).Left);
+            Assert.Equal(width, At(3).Right);
+            Assert.Equal(rows == 1 ? width - 250 - 180 - 150 - (14 * 3) : width, At(1).Width);
+
+            parts[1].Visibility = System.Windows.Visibility.Collapsed; // 1 ページだけの本: スライダーの段をなくす
+            panel.Measure(new System.Windows.Size(1000, double.PositiveInfinity));
+            panel.Arrange(new System.Windows.Rect(panel.DesiredSize));
+            Assert.Equal((0, 1000), (At(0).Left, At(3).Right));
             return Task.CompletedTask;
         });
     }

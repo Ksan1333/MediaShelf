@@ -112,6 +112,31 @@ public sealed class InboxTests : IDisposable
         Assert.DoesNotContain(shell.Works, w => w.Work.SourcePath.StartsWith("10_video", StringComparison.Ordinal));
     }
 
+    /// <summary>右の欄: 最近使った先を先に、同じ先は 1 つにして並べ、押すと選んだ作品を移す。新着のフォルダーの作品も「確認済みにする」で外せる。</summary>
+    [Fact]
+    public async Task InboxPane_MovesTheSelectedWork_AndMarksItReviewed()
+    {
+        MakeInbox("40_voice");
+        var shell = Shell();
+        ShowInbox(shell);
+
+        Assert.Equal(shell.Destinations.Take(5).Select(d => d.Header), shell.PaneDestinations.Select(d => d.Header));
+        var used = shell.Destinations[^1];
+        shell.SeedRecentDestination(used.RootId, used.RelativePath);
+        Assert.Equal(used.RelativePath, shell.PaneDestinations[0].RelativePath);
+        Assert.Single(shell.PaneDestinations, d => d.RelativePath == used.RelativePath);
+
+        var row = shell.Works[0];
+        shell.SelectedItem = row;
+        Assert.True(row.CanMarkReviewed);
+        await shell.MarkReviewedCommand.ExecuteAsync(null);
+        Assert.DoesNotContain(shell.Works, w => w.Work.Id == row.Work.Id);
+        var kept = _library.ListWorks().Single(w => w.Id == row.Work.Id);
+        Assert.NotNull(kept.ReviewedAt);
+        Assert.Equal(row.Work.SourcePath, kept.SourcePath); // 場所は変わらない
+        Assert.NotNull(shell.SelectedWork); // 同じ位置の次の作品を選ぶ
+    }
+
     [Fact]
     public async Task KeptInOlderVersions_StayOutOfTheInbox_AndCanBeReturned()
     {

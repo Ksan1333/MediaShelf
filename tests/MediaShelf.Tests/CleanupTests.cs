@@ -149,13 +149,16 @@ public sealed class CleanupTests : IDisposable
     public void InboxPreview_ShowsOnlyOnTheInboxPage()
     {
         var shell = Shell();
-        shell.ToggleInboxPreviewCommand.Execute(null);
-        Assert.True(shell.IsInboxPreview);
+        Assert.True(shell.IsInboxPreview); // はじめから出す
         Assert.False(shell.ShowInboxPreview);
-        Assert.Equal("大きく表示をやめる", shell.InboxPreviewText);
+        Assert.Equal("右の欄をしまう", shell.InboxPreviewText);
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         Assert.True(shell.ShowInboxPreview);
+
+        shell.ToggleInboxPreviewCommand.Execute(null);
+        Assert.False(shell.ShowInboxPreview);
+        Assert.True(shell.IsInboxPaneClosed); // しまっているあいだは「確認済みにする」を帯に出す
     }
 
     private sealed class Opener : IFileOpener

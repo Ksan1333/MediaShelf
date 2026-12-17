@@ -151,12 +151,21 @@ public sealed partial class ShellViewModel
         return list;
     }
 
+    /// <summary>新着の整理の右の欄に並べる入れる先の数。これより多いと、低い窓で選んだ作品の絵が見えなくなる。</summary>
+    private const int PaneDestinationCount = 5;
+
+    /// <summary>新着の整理の右の欄の入れる先: 作品の作者のフォルダー・最近使った先・メディアのフォルダーの順。</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<MoveDestination> PaneDestinations { get; private set; } = [];
+
     /// <summary>入れる先の候補の先頭の作者のフォルダーを作り直す（選んだ作品・ビューアの作品が変わったとき）。</summary>
     private void RefreshAuthorDestinations()
     {
         AuthorDestinations = AuthorDestinationsFor(IsInboxPage ? SelectedWork : null, MoveToCommand);
         ActionAuthorDestinations = AuthorDestinationsFor(IsInboxPage ? ActionSingle : null, ActionMoveToCommand);
         DestinationMenu = [.. AuthorDestinations, .. RecentDestinations, .. DestinationGroups];
+        PaneDestinations = [.. AuthorDestinations.Concat(RecentDestinations).Concat(Destinations)
+            .DistinctBy(d => (d.RootId, d.RelativePath.ToUpperInvariant())).Take(PaneDestinationCount)];
         ActionDestinationMenu = [.. ActionAuthorDestinations, .. ActionRecentDestinations, .. ActionDestinationGroups];
     }
 }

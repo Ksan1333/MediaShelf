@@ -229,67 +229,53 @@
         </Grid>
         </DockPanel>
 
-        <!-- 送り（2026-11-08 ユーザー指摘「再生ボタンや送りボタン、シークバーが押しづらい」）。動画の操作バーと同じ形。ズームなどは上の帯から移した -->
-        <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="16,4,16,10">
-            <StackPanel>
+        <!-- 新着の整理で開いたときの入れる先と、左の一覧で選んだ作品 -->
+        <views:WorkActionBar Grid.Row="2" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
+
+        <!-- 操作の段（動画と同じ並び）: 送りと再生・ページの位置・見え方・作品の操作。幅が足りなければ TransportPanel が段を分ける -->
+        <Border Grid.Row="3" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="14,8">
+            <views:TransportPanel>
+                <StackPanel Orientation="Horizontal">
+                    <!-- 前後の作品は本のときだけ（画像は左右の矢印が前後の画像）。まとめた書庫の巻では前後の巻（ADR 0012） -->
+                    <Button Style="{StaticResource TransportIconButton}" Command="{Binding VolumeLeftCommand}" IsEnabled="{Binding IsBook}" Content="&#xE892;" ToolTip="{Binding StepLeftToolTip}" ToolTipService.ShowOnDisabled="True" />
+                    <Button Style="{StaticResource TransportIconButton}" Command="{Binding LeftCommand}" IsEnabled="{Binding CanGoLeft}" Content="&#xE76B;" ToolTip="{Binding LeftText}" />
+                    <!-- スライドショー（右クリックで間隔） -->
+                    <Button Command="{Binding ToggleSlideshowCommand}" ToolTip="{Binding SlideshowText}" ToolTipService.ShowOnDisabled="True">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource BarPlayButton}">
+                                <Setter Property="Content" Value="&#xE768;" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsSlideshow}" Value="True">
+                                        <Setter Property="Content" Value="&#xE769;" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Button.ContextMenu>
+                            <ContextMenu Style="{StaticResource DarkContextMenu}">
+                                <MenuItem Header="3 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="3" />
+                                <MenuItem Header="5 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="5" />
+                                <MenuItem Header="10 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="10" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                    <Button Style="{StaticResource TransportIconButton}" Command="{Binding RightCommand}" IsEnabled="{Binding CanGoRight}" Content="&#xE76C;" ToolTip="{Binding RightText}" />
+                    <Button Style="{StaticResource TransportIconButton}" Command="{Binding VolumeRightCommand}" IsEnabled="{Binding IsBook}" Content="&#xE893;" ToolTip="{Binding StepRightToolTip}" ToolTipService.ShowOnDisabled="True" />
+                </StackPanel>
                 <DockPanel Visibility="{Binding HasManyPages, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" Text="{Binding PageText}" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
                     <Slider Style="{StaticResource PlayerSlider}" Minimum="0" Maximum="{Binding PageMaximum}" Value="{Binding PagePosition, Mode=TwoWay}"
                             IsDirectionReversed="{Binding IsRightToLeft}" VerticalAlignment="Center" ToolTip="ページの位置（押した位置へ移る。ドラッグで続けて送る）" />
                 </DockPanel>
-                <views:TransportPanel Margin="0,2,0,0">
-                    <!-- 左: 前後の作品（画像は左右の矢印が前後の画像なので、本のときだけ）。まとめた書庫の巻では前後の巻（ADR 0012） -->
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding IsBook, Converter={StaticResource BoolToVisibility}}">
-                        <Button Style="{StaticResource ZoneButton}" Command="{Binding VolumeLeftCommand}" ToolTip="{Binding StepLeftToolTip}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE892;" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <TextBlock Text="{Binding StepLabel}" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-                        <Button Style="{StaticResource ZoneButton}" Command="{Binding VolumeRightCommand}" ToolTip="{Binding StepRightToolTip}">
-                            <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="{Binding StepLabel}" VerticalAlignment="Center" />
-                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE893;" VerticalAlignment="Center" Margin="6,0,0,0" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                    <!-- 中央: 送りとスライドショー（v0.31.0。右クリックで間隔） -->
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource TransportIconButton}" Command="{Binding LeftCommand}" IsEnabled="{Binding CanGoLeft}" MinWidth="64" Content="&#xE76B;" ToolTip="{Binding LeftText}" />
-                        <Button Command="{Binding ToggleSlideshowCommand}" ToolTip="{Binding SlideshowText}" ToolTipService.ShowOnDisabled="True">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource TransportPlayButton}">
-                                    <Setter Property="Content" Value="&#xE768;" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsSlideshow}" Value="True">
-                                            <Setter Property="Content" Value="&#xE769;" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <Button.ContextMenu>
-                                <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                    <MenuItem Header="3 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="3" />
-                                    <MenuItem Header="5 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="5" />
-                                    <MenuItem Header="10 秒ごと" Command="{Binding SetSlideshowSecondsCommand}" CommandParameter="10" />
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                        </Button>
-                        <Button Style="{StaticResource TransportIconButton}" Command="{Binding RightCommand}" IsEnabled="{Binding CanGoRight}" MinWidth="64" Content="&#xE76C;" ToolTip="{Binding RightText}" />
-                    </StackPanel>
-                    <!-- 右: 見え方 -->
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button Style="{StaticResource ZoneIconButton}" Margin="0,0,2,0" Command="{Binding ZoomOutCommand}" ToolTip="縮小（Ctrl+ホイール）" Content="&#xE71F;" />
-                        <Button Style="{StaticResource ZoneButton}" Margin="0,0,2,0" Command="{Binding ResetZoomCommand}" ToolTip="画面に合わせる（Ctrl+0）"
-                                Content="{Binding Zoom}" ContentStringFormat="{}{0:P0}" MinWidth="64" />
-                        <Button Style="{StaticResource ZoneIconButton}" Command="{Binding ZoomInCommand}" ToolTip="拡大（Ctrl+ホイール）" Content="&#xE8A3;" />
-                        <Button Style="{StaticResource ZoneIconButton}" Margin="0" Command="{Binding RotateCommand}" ToolTip="回転して表示（R。元のファイルは変えない）" Content="&#xE7AD;" />
-                    </StackPanel>
-                </views:TransportPanel>
-            </StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <Button Style="{StaticResource ZoneIconButton}" Margin="0,0,2,0" Command="{Binding ZoomOutCommand}" ToolTip="縮小（Ctrl+ホイール）" Content="&#xE71F;" />
+                    <Button Style="{StaticResource ZoneButton}" Margin="0,0,2,0" Command="{Binding ResetZoomCommand}" ToolTip="画面に合わせる（Ctrl+0）"
+                            Content="{Binding Zoom}" ContentStringFormat="{}{0:P0}" MinWidth="64" />
+                    <Button Style="{StaticResource ZoneIconButton}" Command="{Binding ZoomInCommand}" ToolTip="拡大（Ctrl+ホイール）" Content="&#xE8A3;" />
+                    <Button Style="{StaticResource ZoneIconButton}" Margin="0" Command="{Binding RotateCommand}" ToolTip="回転して表示（R。元のファイルは変えない）" Content="&#xE7AD;" />
+                </StackPanel>
+                <views:WorkActions DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
+            </views:TransportPanel>
         </Border>
-
-        <!-- 右クリックメニューと同じ操作（v0.24.0） -->
-        <views:WorkActionBar Grid.Row="3" DataContext="{Binding DataContext, RelativeSource={RelativeSource AncestorType=views:ShellView}}" />
     </Grid>
 </UserControl>
