@@ -155,7 +155,7 @@ public sealed class FolderOrganizeTests : IDisposable
             view.UpdateLayout();
         }
         Layout();
-        var list = (System.Windows.Controls.ItemsControl)view.FindName("CardList");
+        var list = (System.Windows.Controls.ItemsControl)view.FindPart("CardList")!;
         Assert.True(shell.ShowCardList);
         var scroller = FindScroller(list)!;
         Assert.Equal(0, scroller.VerticalOffset);

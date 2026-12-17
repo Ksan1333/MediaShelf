@@ -1,0 +1,137 @@
+<views:ShellPage x:Class="MediaShelf.App.Views.TagsPage"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
+                 xmlns:views="clr-namespace:MediaShelf.App.Views" FontSize="14">
+    <!-- タグの一覧（6.4）。 -->
+    <views:ShellPage.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        </ResourceDictionary>
+    </views:ShellPage.Resources>
+    <DockPanel Margin="16,0,16,8" Background="Transparent" ContextMenu="{DynamicResource GalleryMenu}">
+        <!-- 2026-11-13 ユーザー希望「タグ画面も同じような画面でタグ一覧を出したい。AIタグなのかフォルダタグなのかでフォルダ分けしてる感じ」:
+             左に付け方ごとのフォルダー（すべて・AI タグ・自分で付けたタグ・フォルダータグ）。フォルダーを選ぶと右にそのタグを並べ、開くとタグの名前が並ぶ（押すとそのタグの作品） -->
+        <Grid>
+            <TextBlock Text="まだタグはありません。作品を右クリック →「タグを編集…」で付けられます。" Foreground="{StaticResource MutedBrush}" Margin="0,8,0,0">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding TagItems.Count}" Value="0">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <!-- v0.69.0（2026-11-05 ユーザー希望「タグはブロックフォルダとして出してほしい（今は横長）」）: フォルダーのカード。
+                 絵はそのタグの最初の作品、右下に件数。ダブルクリックで作品を見る、右クリックで名前の変更・統合など -->
+            <ScrollViewer Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding VisibleTagItems}" SizeChanged="OnBlockListSizeChanged" Margin="0,0,-16,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:TagItem}">
+                                <Border x:Name="TagCard" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand" Focusable="True" views:LazyMenu.Key="CardMenu"
+                                        Width="{Binding DataContext.BlockCardWidth, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        Background="Transparent"
+                                        ToolTip="ダブルクリックで、このタグの作品を見る"
+                                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                    <Border.InputBindings>
+                                        <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
+                                                      Command="{Binding DataContext.ShowTagWorksCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        <KeyBinding Key="Enter" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.ShowTagWorksCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                    </Border.InputBindings>
+                                    <StackPanel>
+                                        <Grid Height="{Binding DataContext.BlockThumbHeight, RelativeSource={RelativeSource AncestorType=UserControl}}">
+                                            <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
+                                                <TextBlock x:Name="TagGlyph" FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" FontSize="44" Opacity="0.9"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource Accent2Brush}" />
+                                            </Border>
+                                            <Border x:Name="TagPhoto" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
+                                                <Border.Background>
+                                                    <ImageBrush ImageSource="{Binding Cover.Thumbnail}" Stretch="UniformToFill" />
+                                                </Border.Background>
+                                                <Border.Effect>
+                                                    <BlurEffect Radius="{Binding Cover.BlurRadius}" KernelType="Gaussian" />
+                                                </Border.Effect>
+                                            </Border>
+                                            <Border x:Name="Frame" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                                            <!-- 2026-11-24 ユーザー希望「20件以上登録されているタグをランダムで表示するものも混ぜてほしい」: 一番目のランダムのタグの印と、選び直すボタン -->
+                                            <Button HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Cursor="Hand" Focusable="False"
+                                                    Visibility="{Binding IsRandom, Converter={StaticResource BoolToVisibility}}"
+                                                    Command="{Binding DataContext.ShuffleRandomTagCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    ToolTip="20 件以上のタグからランダムに選んだタグです（この一覧を開くたびに変わります）。押すと、ほかのタグにします">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="Chip" CornerRadius="10" Padding="8,3" Background="{StaticResource AccentBrush}">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B1;" FontSize="12" Foreground="White" VerticalAlignment="Center" />
+                                                                <TextBlock Text="ランダム" Margin="5,0,0,0" FontSize="12" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Chip" Property="Opacity" Value="0.85" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                            <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" Style="{StaticResource ThumbBadge}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" FontSize="12" VerticalAlignment="Center"
+                                                               Foreground="White" />
+                                                    <TextBlock Text="{Binding Info.Count, StringFormat={}{0:N0}}" Margin="4,0,0,0" FontSize="12" FontWeight="Medium"
+                                                               Foreground="White" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                        <StackPanel Margin="4,6,4,6">
+                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"
+                                                       FontSize="{Binding DataContext.CardTitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <TextBlock Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                                                       Text="{Binding CardSubtitle}"
+                                                       FontSize="{Binding DataContext.CardSubtitleFontSize, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding Cover.HasThumbnail}" Value="True">
+                                        <Setter TargetName="TagGlyph" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="TagPhoto" Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                    <!-- 2026-11-23 ユーザー指摘「タグ別で見た時にサムネがぼかされる（設定に準拠してほしい）」: 表紙の作品をぼかす設定のときだけぼかす（前はいつもぼかしていた） -->
+                                    <DataTrigger Binding="{Binding Cover.IsBlurred}" Value="False">
+                                        <Setter TargetName="TagPhoto" Property="Effect" Value="{x:Null}" />
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsMouseOver, ElementName=TagCard}" Value="True" />
+                                            <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter TargetName="TagPhoto" Property="Effect" Value="{x:Null}" />
+                                    </MultiDataTrigger>
+                                    <Trigger SourceName="TagCard" Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="TagCard" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                                    </Trigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Button Style="{StaticResource FilterButton}" HorizontalAlignment="Left" Margin="0,0,0,16" Content="さらに表示" Command="{Binding ShowMoreTagsCommand}"
+                            Visibility="{Binding HasMoreTags, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</views:ShellPage>

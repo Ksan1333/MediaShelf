@@ -127,7 +127,7 @@ public sealed class RootRemoveTests : IDisposable
     [Fact]
     public void SettingsXaml_HasNoRootCard_AndFillsTheWidth()
     {
-        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var xaml = ShellXaml.Read();
         Assert.DoesNotContain("DataContext.RemoveRootCommand", xaml); // v0.62.0: 外すのは、使われなくなったときの確認から
         var column = xaml[xaml.IndexOf("x:Name=\"SettingsColumn\"", StringComparison.Ordinal)..];
         // 2026-11-15 ユーザー希望「設定画面もほかの画面と統一して」: 真ん中に寄せず、バックアップと同じく右まで広げる

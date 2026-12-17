@@ -51,21 +51,6 @@ public partial class ShellView
         page.OnShown();
     }
 
-    private bool _createSettingsReady;
-
-    /// <summary>設定の「作る」の節。生成の記録がまだないうちに作ったものは、用意ができたら作り直す。</summary>
-    private void ShowCreateSettings(ShellViewModel shell)
-    {
-        if (shell.Create is not { } hub || CreateSettingsHost.Children.Count > 0 && _createSettingsReady == hub.IsReady)
-            return;
-        _createSettingsReady = hub.IsReady;
-        CreateSettingsHost.Children.Clear();
-        if (!CreateSettingsHost.Resources.Contains("Field"))
-            CreateSettingsHost.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Create/CreateParts.xaml", UriKind.Relative) });
-        foreach (var group in new CreateSettings(CreateSettingsHost, shell, hub).Groups)
-            CreateSettingsHost.Children.Add(group);
-    }
-
     /// <summary>画面の中に書いた検索欄・アイコンを、窓の最上段へ移せるように外す。</summary>
     private static void Detach(FrameworkElement? part)
     {

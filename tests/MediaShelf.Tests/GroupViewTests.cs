@@ -273,7 +273,7 @@ public sealed class GroupViewTests : IDisposable
     [Fact]
     public void Xaml_GroupCardsShareTheCardMenu()
     {
-        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var xaml = ShellXaml.Read();
         // 2026-11-24 ユーザー希望「全ての画面でできる操作を統一してほしい」: フォルダー・作者・タグと同じ CardMenu
         var menu = xaml[xaml.IndexOf("x:Key=\"CardMenu\"", StringComparison.Ordinal)..];
         menu = menu[..menu.IndexOf("</ContextMenu>", StringComparison.Ordinal)];
@@ -294,7 +294,7 @@ public sealed class GroupViewTests : IDisposable
     [Fact]
     public void Xaml_OffersTheDisplayStyles_AndLoadsMoreOnScroll()
     {
-        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var xaml = ShellXaml.Read();
         Assert.DoesNotContain("SetGroupDisplayCommand", xaml); // 2026-11-22: 見せ方のメニューはなくした
         foreach (var removed in new[] { "Auto", "Kind", "Folder", "TopFolder" })
             Assert.DoesNotContain($"svc:GroupBy.{removed}}}", xaml);
@@ -554,7 +554,7 @@ public sealed class GroupViewTests : IDisposable
         Assert.Equal("2 件", tag.CardSubtitle);
         Assert.False(shell.HasMoreTags);
 
-        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var xaml = ShellXaml.Read();
         var page = xaml[xaml.IndexOf("ItemsSource=\"{Binding VisibleTagItems}\"", StringComparison.Ordinal)..];
         page = page[..page.IndexOf("</ScrollViewer>", StringComparison.Ordinal)];
         Assert.Contains("<WrapPanel />", page); // 横長の行ではなくカード

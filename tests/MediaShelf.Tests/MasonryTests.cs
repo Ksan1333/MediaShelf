@@ -58,7 +58,7 @@ public sealed class MasonryTests : IDisposable
         var view = new ShellView { DataContext = shell };
         void Layout() => UiThread.Layout(view, 1280, 800);
         Layout();
-        var list = (ItemsControl)view.FindName("MasonryList");
+        var list = (ItemsControl)view.FindPart("MasonryList")!;
         Assert.Equal(Visibility.Visible, list.Visibility);
         return (Find<MasonryPanel>(list)!, Find<ScrollViewer>(list)!, Layout);
     }
@@ -187,7 +187,7 @@ public sealed class MasonryTests : IDisposable
         shell.ShowMasonryCommand.Execute(null);
         var view = new ShellView { DataContext = shell };
         LayoutOnce(); // あとに回した仕事（Background）は、まだ動かない
-        var panel = Find<MasonryPanel>((ItemsControl)view.FindName("MasonryList"))!;
+        var panel = Find<MasonryPanel>((ItemsControl)view.FindPart("MasonryList")!)!;
         var visible = Enumerable.Range(0, Count).Where(i => panel.PlaceOf(i).Top < panel.ViewportHeight).ToList();
         Assert.Equal(visible, Made());
 

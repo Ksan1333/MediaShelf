@@ -413,11 +413,11 @@ public sealed class AuthorTests : IDisposable
     [Fact]
     public void Xaml_CardMenuMatchesTheMediaCards()
     {
-        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var xaml = ShellXaml.Read();
         string Menu(string key)
         {
             var menu = xaml[xaml.IndexOf($"x:Key=\"{key}\"", StringComparison.Ordinal)..];
-            return menu[..menu.IndexOf("            </ContextMenu>", StringComparison.Ordinal)];
+            return menu[..menu.IndexOf("</ContextMenu>", StringComparison.Ordinal)];
         }
         var card = Menu("CardMenu");
         foreach (var command in new[] { "ToggleFavoriteCommand", "EditTagsCommand", "TagWithAiCommand", "RemoveAiTagsCommand", "SetWorkAgeRatingCommand", "DestinationMenu", "DeleteCardCommand" })

@@ -1396,7 +1396,7 @@ public sealed class ReaderTests : IDisposable
 
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
         var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
-        var list = (System.Windows.Controls.ListBox)view.FindName("ViewerItemList");
+        var list = (System.Windows.Controls.ListBox)view.FindPart("ViewerItemList")!;
         window.Show();
         try
         {
@@ -1439,7 +1439,7 @@ public sealed class ReaderTests : IDisposable
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
         var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
         var column = (System.Windows.Controls.ColumnDefinition)view.FindName("SidebarColumn");
-        var sidebar = (System.Windows.FrameworkElement)view.FindName("Sidebar");
+        var sidebar = (System.Windows.FrameworkElement)view.FindPart("Sidebar")!;
         window.Show();
         try
         {
@@ -1485,7 +1485,7 @@ public sealed class ReaderTests : IDisposable
         var picture = shell.Works.Single(w => w.Title.Contains("架空の写真 150", StringComparison.Ordinal));
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
         var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
-        var list = (System.Windows.Controls.ListBox)view.FindName("ViewerItemList");
+        var list = (System.Windows.Controls.ListBox)view.FindPart("ViewerItemList")!;
         var picks = 0;
         var notices = 0;
         list.SelectionChanged += (_, _) => picks++;

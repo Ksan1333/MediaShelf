@@ -80,9 +80,9 @@ public sealed class SidebarPartsTests : IDisposable
         shell.NewTabCommand.Execute(null);
         var view = new ShellView { DataContext = shell };
         UiThread.Layout(view, 1280, 720);
-        var host = (Decorator)view.FindName("SideTabHost");
-        var top = (Decorator)view.FindName("TopTabHost");
-        var box = (ListBox)view.FindName("ScreenTabBox");
+        var host = (Decorator)view.FindPart("SideTabHost")!;
+        var top = (Decorator)view.FindPart("TopTabHost")!;
+        var box = (ListBox)view.FindPart("ScreenTabBox")!;
         Assert.Same(box, host.Child);
         Assert.Equal(Orientation.Vertical, TabWindows.PanelOf(box)!.Orientation);
         var first = (FrameworkElement)box.ItemContainerGenerator.ContainerFromIndex(0);

@@ -212,7 +212,7 @@ public sealed class PocketLookTests : IDisposable
     [Fact]
     public void OpenRecycleBin_MovedToTheGalleryMenu()
     {
-        var shell = Source("Views", "ShellView.xaml");
+        var shell = ShellXaml.Read();
         Assert.Contains("<MenuItem Header=\"ごみ箱を開く\" Command=\"{Binding OpenRecycleBinCommand}\"", shell);
         Assert.DoesNotContain("AutomationProperties.Name=\"ごみ箱を開く\"", shell);
     }

@@ -60,7 +60,7 @@ public sealed class HomeSearchTests : IDisposable
     public void Enter_SearchesTheWholeLibrary() => OnUi(() =>
     {
         var (view, shell) = OpenHome();
-        var box = (TextBox)view.FindName("GallerySearchBox");
+        var box = (TextBox)view.FindPart("GallerySearchBox")!;
         Assert.Equal(Visibility.Visible, box.Visibility);
         Assert.False(shell.ShowPlaceholderSearch);
         Assert.Equal("ライブラリ全体を検索（Enter）", shell.SearchHint);

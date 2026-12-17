@@ -156,7 +156,7 @@ public sealed class DateRailTests : IDisposable
         var view = new ShellView { DataContext = shell };
         Settle(view);
 
-        var rail = (DayRail)view.FindName("GalleryRail");
+        var rail = (DayRail)view.FindPart("GalleryRail")!;
         var marks = shell.RailOfItems().Marks;
         Assert.Equal(30, marks.Count);
         Assert.Equal(Visibility.Visible, rail.Visibility);

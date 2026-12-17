@@ -403,7 +403,7 @@ public sealed class HomeTests : IDisposable
     [Fact]
     public void Sidebar_NoLongerListsRoots()
     {
-        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views", "ShellView.xaml"));
+        var xaml = ShellXaml.Read();
         var sidebar = xaml[..xaml.IndexOf("ItemsSource=\"{Binding NavView}\"", StringComparison.Ordinal)];
 
         Assert.DoesNotContain("{Binding Roots}", sidebar);

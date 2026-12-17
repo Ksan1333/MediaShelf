@@ -77,7 +77,7 @@ public sealed class SettingsLayoutTests : IDisposable
     [Fact]
     public void Xaml_PutsMediaFirst_AndDropsTranslationAndNamingCards()
     {
-        var shell = Xaml("Views", "ShellView.xaml");
+        var shell = ShellXaml.Read();
         int At(string heading) => shell.IndexOf($"<views:SettingsGroup Header=\"{heading}\"", StringComparison.Ordinal);
         // v1.0.2: 1 ページにして、カードの見出しを「メディアの一覧」「受信箱にするフォルダー」にした（節の名前と重ねない）
         Assert.True(At("メディアの一覧") > 0);

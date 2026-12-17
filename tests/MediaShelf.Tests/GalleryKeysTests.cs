@@ -159,7 +159,7 @@ public sealed class GalleryKeysTests : IDisposable
     public void Cards_FollowTheKeys_AndStayOnScreen() => OnUi(() =>
     {
         var (shell, view, layout) = Show();
-        var list = (ItemsControl)view.FindName("CardList");
+        var list = (ItemsControl)view.FindPart("CardList")!;
         var columns = shell.ColumnCount;
         Assert.True(columns > 3);
 
@@ -191,7 +191,7 @@ public sealed class GalleryKeysTests : IDisposable
     public void AfterScrolling_TheFirstKeyPicksWhatIsOnScreen() => OnUi(() =>
     {
         var (shell, view, layout) = Show();
-        var list = (ItemsControl)view.FindName("CardList");
+        var list = (ItemsControl)view.FindPart("CardList")!;
         var scroller = Find<ScrollViewer>(list);
         scroller.ScrollToVerticalOffset(1500);
         layout();
@@ -251,7 +251,7 @@ public sealed class GalleryKeysTests : IDisposable
         {
             Assert.True(Press(shell, view, layout, Key.Down));
             Assert.IsType<WorkRow>(shell.SelectedItem);
-            AssertOnScreen((ItemsControl)view.FindName("CardList"), shell.SelectedItem!);
+            AssertOnScreen((ItemsControl)view.FindPart("CardList")!, shell.SelectedItem!);
         }
     });
 
@@ -259,7 +259,7 @@ public sealed class GalleryKeysTests : IDisposable
     public void Masonry_MovesByPlace() => OnUi(() =>
     {
         var (shell, view, layout) = Show(masonry: true);
-        var list = (ItemsControl)view.FindName("MasonryList");
+        var list = (ItemsControl)view.FindPart("MasonryList")!;
         var panel = Find<MasonryPanel>(list);
         // 縦長・横長・正方形を混ぜる
         for (var i = 0; i < shell.Works.Count; i++)
@@ -342,10 +342,10 @@ public sealed class GalleryKeysTests : IDisposable
     {
         var (shell, view, _) = Show();
         Assert.True(view.IsForGallery(null, enter: true));
-        Assert.True(view.IsForGallery((IInputElement)view.FindName("Gallery"), enter: true));
-        Assert.False(view.IsForGallery((IInputElement)view.FindName("GallerySearchBox"), enter: false)); // 検索欄
-        Assert.False(view.IsForGallery((IInputElement)view.FindName("SideNavList"), enter: false)); // 左の一覧
-        Assert.False(view.IsForGallery((IInputElement)view.FindName("DiskTreeView"), enter: true)); // 左のツリー
+        Assert.True(view.IsForGallery((IInputElement)view.FindPart("Gallery")!, enter: true));
+        Assert.False(view.IsForGallery((IInputElement)view.FindPart("GallerySearchBox")!, enter: false)); // 検索欄
+        Assert.False(view.IsForGallery((IInputElement)view.FindPart("SideNavList")!, enter: false)); // 左の一覧
+        Assert.False(view.IsForGallery((IInputElement)view.FindPart("DiskTreeView")!, enter: true)); // 左のツリー
         // 上のボタンを押したあと: 矢印は一覧へ、Enter はそのボタンへ
         var button = All<Button>((DependencyObject)view.FindName("MainContent")).First();
         Assert.True(view.IsForGallery(button, enter: false));
@@ -354,7 +354,7 @@ public sealed class GalleryKeysTests : IDisposable
         // 詳細の一覧は、ListView が自分で動かす
         shell.ShowListCommand.Execute(null);
         Assert.False(view.OnGalleryKey(shell, Key.Down, ModifierKeys.None, isRepeat: false));
-        Assert.Same(view.FindName("GallerySearchBox"), view.SearchBoxOf(shell));
+        Assert.Same(view.FindPart("GallerySearchBox")!, view.SearchBoxOf(shell));
     });
 
     private static BitmapSource Picture(int width, int height) =>

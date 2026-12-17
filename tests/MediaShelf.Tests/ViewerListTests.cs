@@ -29,7 +29,7 @@ public sealed class ViewerListTests
     public void LongNames_TakeTwoLines_WithoutMakingTheRowTaller() => UiThread.Run(async () =>
     {
         await Task.Yield(); // 失敗を、スレッドの外へ飛ばさずに返す
-        var template = ((ListBox)new ShellView().FindName("ViewerItemList")).ItemTemplate;
+        var template = ((ListBox)new ShellView().FindPart("ViewerItemList")!).ItemTemplate;
         (double Name, double Row) Heights(string title)
         {
             var row = new WorkRow(new WorkSummary("w", "r1", @"30_manga\" + title + ".zip", WorkUnit.File, MediaKind.Manga, title,

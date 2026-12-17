@@ -330,7 +330,7 @@ public sealed class PageColumnsTests : IDisposable
     {
         var (view, shell) = Open("設定");
         UiThread.Layout(view, Ordinary, 800);
-        Assert.Same(view.FindName("SettingsSearchBox"), view.SearchBoxOf(shell)); // Ctrl+F
+        Assert.Same(view.FindPart("SettingsSearchBox")!, view.SearchBoxOf(shell)); // Ctrl+F
         shell.SettingsSearch = "ぼかし 強さ";
         UiThread.Layout(view, Ordinary, 800);
         Assert.Equal(["SettingsSectionView"], ShownSettings(view));

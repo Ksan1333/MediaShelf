@@ -62,7 +62,7 @@ public partial class ShellView : UserControl
                 shell.RevealItemRequested += OnRevealItem;
                 shell.RailChanged += QueueDateRail;
                 QueueDateRail();
-                shell.BackupSectionRequested += ScrollToBackupSection;
+                shell.BackupSectionRequested += section => Page<BackupPage>(BackupHost).ScrollTo(section);
                 shell.SettingsSectionRequested += ShowSettingsSection;
                 shell.ShortcutRequested += RunShortcut;
                 shell.SitePageRequested += OpenSitePage;
@@ -84,7 +84,7 @@ public partial class ShellView : UserControl
                     ShowComike(shell);
                 ShowCreate(shell);
                 if (shell.IsSettingsPage)
-                    ShowCollectSettings(shell);
+                    Page<SettingsPage>(SettingsHost).ShowCollectSettings(shell);
                 ApplySplitLayout(); // 2026-11-22: 画面を作る前にギャラリーと並べてビューアを開いていたとき
             }
         };
@@ -140,46 +140,6 @@ public partial class ShellView : UserControl
             && DataContext is ShellViewModel shell)
             shell.OnDrivesChanged();
         return 0;
-    }
-
-    /// <summary>バックアップの左のツリー・帯で選んだ節まで送る（2026-11-14）。今の状態なら一番上へ。</summary>
-    private void ScrollToBackupSection(string section)
-    {
-        FrameworkElement? target = section switch
-        {
-            ShellViewModel.BackupInterruptedSection => InterruptedSection,
-            ShellViewModel.BackupMirrorSection => MirrorSection,
-            ShellViewModel.BackupProblemSection => MirrorProblemSection,
-            _ => null,
-        };
-        // 2026-11-14 ユーザー指摘（組を押しても節の頭へ行くだけ）: ツリーで組を押したら、その組の行へ
-        if (section.StartsWith(ShellViewModel.MirrorKeyPrefix, StringComparison.Ordinal) && DataContext is ShellViewModel shell
-            && shell.MirrorIndexOf(section) is >= 0 and var index)
-        {
-            MirrorList.UpdateLayout();
-            target = MirrorList.ItemContainerGenerator.ContainerFromIndex(index) as FrameworkElement ?? MirrorSection;
-        }
-        if (target is null || !target.IsVisible)
-        {
-            BackupScroll.ScrollToTop();
-            Flash(BackupStatusCard);
-            return;
-        }
-        var top = target.TransformToAncestor(BackupColumn).Transform(new Point(0, 0)).Y;
-        BackupScroll.ScrollToVerticalOffset(Math.Max(0, top - 8));
-        Flash(target);
-    }
-
-    /// <summary>
-    /// 送った先を一瞬薄くして戻す（2026-11-14 ユーザー指摘: 画面に収まっていると、ツリーを押しても何も起きないように見えた）。
-    /// </summary>
-    private static void Flash(UIElement element)
-    {
-        var blink = new System.Windows.Media.Animation.DoubleAnimation(0.35, 1.0, TimeSpan.FromMilliseconds(600))
-        {
-            EasingFunction = new System.Windows.Media.Animation.QuadraticEase(),
-        };
-        element.BeginAnimation(OpacityProperty, blink);
     }
 
     /// <summary>v0.60.0: 詳細（リスト）の見出しと並べ替えの対応。ここにない列（作者・タグなど）は押しても並べ替えない。</summary>
@@ -442,20 +402,6 @@ public partial class ShellView : UserControl
     /// <summary>「ツール › スマホから見る」のページ（2026-11-30）。初めて開いたときに作る（見えている間だけサーバーに問い合わせる）。</summary>
     private void ShowCare() => CareHost.Content ??= new CarePage(); // お手入れ（2026-12-16）
 
-    /// <summary>行の「…」: その行の右クリックのメニューを、ボタンの下に出す。</summary>
-    private void OnRowMenuClick(object sender, RoutedEventArgs e)
-    {
-        for (DependencyObject? at = sender as Button; at is not null; at = VisualTreeHelper.GetParent(at))
-            if (at is FrameworkElement { ContextMenu: { } menu })
-            {
-                menu.PlacementTarget = (UIElement)sender;
-                menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-                menu.DataContext = (sender as FrameworkElement)?.DataContext;
-                menu.IsOpen = true;
-                return;
-            }
-    }
-
     private void ShowRemote()
     {
         if (RemoteHost.Content is not null)
@@ -504,30 +450,6 @@ public partial class ShellView : UserControl
         (ComikeHost.Content as MediaShelf.App.Collect.ComikePage)?.PlaceParts(ComikeSearchHost, ComikeSideHost);
     }
 
-    /// <summary>設定の「集める」の節。引き継いだあと、初めて設定を開いたときに作る（引き継ぐ前は案内だけ）。</summary>
-    private void ShowCollectSettings(ShellViewModel shell)
-    {
-        if (CollectSettingsHost.Content is not null)
-            return;
-        if (shell.DataDirectory.Length == 0 || shell.IsDetachedWindow)
-        {
-            // 2026-11-23: 説明だけの空の節にしない（見本の画面・別のウィンドウでは設定を読み書きしない）
-            CollectSettingsEmpty.Text = shell.IsDetachedWindow ? "集めるの設定は、最初のウィンドウの設定で変えられます。" : "この画面では集めるの設定を読み込んでいません。";
-            CollectSettingsEmpty.Visibility = Visibility.Visible;
-            return;
-        }
-        var panel = MediaShelf.App.Collect.CollectView.CreateSettings(shell, shell.DataDirectory, () => _collect?.RefreshFolders());
-        if (panel is not null)
-            // 2026-12-06: YouTube のログイン（ボット判定の対策）。集めるの画面で Google のログインのページを開く
-            panel.OpenInBrowser = url =>
-            {
-                shell.ShowNavPage(ShellViewModel.SitesLabel);
-                _collect?.OpenLogin(url);
-            };
-        CollectSettingsHost.Content = panel;
-        CollectSettingsEmpty.Visibility = panel is null ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (sender is not ShellViewModel shell)
@@ -555,13 +477,13 @@ public partial class ShellView : UserControl
         if (e.PropertyName is nameof(ShellViewModel.CreatePageName) or nameof(ShellViewModel.Create))
             ShowCreate(shell);
         if (e.PropertyName is nameof(ShellViewModel.SettingsSection) or nameof(ShellViewModel.SettingsSearch))
-            UpdateSettings(shell);
+            (PageOf(SettingsHost) as SettingsPage)?.Update(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
         if (e.PropertyName is nameof(ShellViewModel.IsSplitShown) or nameof(ShellViewModel.SplitRatio))
             ApplySplitLayout();
         if (e.PropertyName == nameof(ShellViewModel.DuplicatePageText))
-            Built<ScrollViewer>(DuplicatesHost, "DuplicateScroll")?.ScrollToTop(); // v1.12.0: ページを替えたら上から見る
+            (PageOf(DuplicatesHost) as DuplicatesPage)?.DuplicateScroll.ScrollToTop(); // v1.12.0: ページを替えたら上から見る
         if (e.PropertyName == nameof(ShellViewModel.HoverPreview))
             OnHoverPreviewChanged(shell);
         if (!IsFullScreen)
@@ -1244,48 +1166,6 @@ public partial class ShellView : UserControl
             shell.ReturnToSidebarItem(item);
     }
 
-    /// <summary>押すとメニューを出すボタン（v1.12.0。アイコンの色）。</summary>
-    private void OnOpenButtonMenu(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { ContextMenu: { } menu } button)
-            return;
-        menu.PlacementTarget = button;
-        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-        menu.IsOpen = true;
-    }
-    /// <summary>重複の行を押した（チェックボックスはそれ自身で切り替わるので除く）。</summary>
-    private void OnDuplicateRowMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (e.OriginalSource is DependencyObject source && FindAncestor<CheckBox>(source) is not null)
-            return;
-        if (sender is FrameworkElement { DataContext: ViewModels.DuplicateFileRow row } && DataContext is ShellViewModel shell)
-        {
-            // 2026-11-24: 似ている画像のカードの絵を押したら開いて確かめる（選びは変えない）
-            if (e.OriginalSource is DependencyObject hit && IsInsideNamed(hit, "SimilarThumb", (DependencyObject)sender))
-                shell.OpenDuplicateFileCommand.Execute(row);
-            else
-                shell.ClickDuplicateRow(row);
-            e.Handled = true;
-        }
-    }
-
-    /// <summary>node から stop までの間に、名前が name の要素があるか。</summary>
-    private static bool IsInsideNamed(DependencyObject? node, string name, DependencyObject stop)
-    {
-        for (; node is not null && node != stop; node = node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
-            if (node is FrameworkElement { Name: var n } && n == name)
-                return true;
-        return false;
-    }
-
-    private static T? FindAncestor<T>(DependencyObject? node) where T : DependencyObject
-    {
-        for (; node is not null; node = node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
-            if (node is T found)
-                return found;
-        return null;
-    }
-
     /// <summary>リスト表示で Ctrl / Shift による選択が変わったら、件数などを更新する。</summary>
     private void OnListSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         (DataContext as ShellViewModel)?.NotifyListSelectionChanged();
@@ -1383,17 +1263,6 @@ public partial class ShellView : UserControl
         menu.IsOpen = true;
     }
 
-    /// <summary>一覧の行の中のボタン: 行（ボタンの DataContext）を相手にするメニューを、ボタンの下に開く。</summary>
-    private void OnRowDropDownClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { ContextMenu: { } menu } button)
-            return;
-        menu.DataContext = button.DataContext;
-        menu.PlacementTarget = button;
-        menu.Placement = PlacementMode.Bottom;
-        menu.IsOpen = true;
-    }
-
     /// <summary>
     /// カードを押したら検索欄からフォーカスを外し、キー操作を一覧で受けられるようにする。2026-11-24: 左のツリーにフォーカスが残っている・
     /// どこにもないとき（ツリーで選んだフォルダーではなく、押したカードを Ctrl+X・Ctrl+C の相手にする）も。
@@ -1410,16 +1279,6 @@ public partial class ShellView : UserControl
         if (DataContext is ShellViewModel shell)
             // 左の余白 16 と、右のスクロールバー 16（最後のカードの右端が、上の操作の行の右端とそろう）
             shell.SetCardLayout(e.NewSize.Width - 32);
-    }
-
-    /// <summary>
-    /// タグ別・作者別の一覧の幅に合わせて、カードの幅を決める。一覧は右に 16 はみ出させてあり（最後のカードの右の余白の分）、
-    /// 最後のカードの右端が検索欄などの右端とそろう。
-    /// </summary>
-    private void OnBlockListSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (DataContext is ShellViewModel shell && e.WidthChanged)
-            shell.SetBlockCardLayout(e.NewSize.Width - ShellViewModel.CardGap - 0.5);
     }
 
     private bool _showMorePending;

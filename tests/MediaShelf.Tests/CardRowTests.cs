@@ -48,7 +48,7 @@ public sealed class CardRowTests : IDisposable
         void Layout() => UiThread.Layout(view, 1280, 800);
         Layout();
         Assert.True(shell.ShowCardList);
-        return (shell, (ItemsControl)view.FindName("CardList"), Layout);
+        return (shell, (ItemsControl)view.FindPart("CardList")!, Layout);
     }
 
     private static void OnUi(Action body) => UiThread.Run(async () =>

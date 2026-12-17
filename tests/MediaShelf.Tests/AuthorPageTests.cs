@@ -312,7 +312,7 @@ public sealed class AuthorPageTests : IDisposable
 
             Assert.Equal(0, passes);
             p.Layout();
-            var list = ((CreatorList)((ContentControl)p.View.FindName("ArtistsSideHost")).Content).People;
+            var list = ((CreatorList)((ContentControl)p.View.FindPart("ArtistsSideHost")!).Content).People;
             Assert.Equal("架空の人40", ((ArtistRow)list.SelectedItem).Name);
             var item = Assert.IsType<ListBoxItem>(list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem));
             Assert.InRange(item.TranslatePoint(default, list).Y, 0, list.ActualHeight - item.ActualHeight);
@@ -336,7 +336,7 @@ public sealed class AuthorPageTests : IDisposable
             shell.ImageShapes.Remember(shell.Works[i], (i % 3) switch { 0 => Picture(100, 150), 1 => Picture(160, 90), _ => Picture(80, 80) });
         var view = new ShellView { DataContext = shell };
         UiThread.Layout(view, 1280, 800);
-        var panel = Find<MasonryPanel>((ItemsControl)view.FindName("MasonryList")).Single();
+        var panel = Find<MasonryPanel>((ItemsControl)view.FindPart("MasonryList")!).Single();
         var width = panel.ViewportWidth;
 
         Assert.Equal(91, shell.MasonryItems.Count);

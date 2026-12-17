@@ -443,7 +443,7 @@ public sealed class ArtistsTests : IDisposable
         var view = new ShellView { DataContext = shell };
         UiThread.Layout(view, 1280, 800);
 
-        var list = Assert.IsType<CreatorList>(((ContentControl)view.FindName("ArtistsSideHost")).Content).People;
+        var list = Assert.IsType<CreatorList>(((ContentControl)view.FindPart("ArtistsSideHost")!).Content).People;
         Assert.Equal("架空作家G", Assert.IsType<ArtistRow>(list.SelectedItem).Name);
         var item = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem);
         var name = Find<TextBlock>(item).Single(t => t.Text == "架空作家G");
@@ -492,12 +492,12 @@ public sealed class ArtistsTests : IDisposable
         var page = (ArtistsPage)((ContentControl)view.FindName("ArtistsHost")).Content;
         Assert.Same(page.SearchBox, view.SearchBoxOf(shell));
         shell.OpenAuthorByName("架空作家G");
-        Assert.Same(view.FindName("GallerySearchBox"), view.SearchBoxOf(shell));
+        Assert.Same(view.FindPart("GallerySearchBox")!, view.SearchBoxOf(shell));
         Assert.Equal("架空作家G の作品を検索（Ctrl+F）", shell.SearchHint);
         shell.SelectedNav = shell.NavItems.First(n => n.IsTags);
-        Assert.Same(view.FindName("TagSearchBox"), view.SearchBoxOf(shell));
+        Assert.Same(view.FindPart("TagSearchBox")!, view.SearchBoxOf(shell));
         shell.SelectedNav = shell.NavItems.First(n => n.IsSettings);
-        Assert.Same(view.FindName("SettingsSearchBox"), view.SearchBoxOf(shell)); // 2026-12-16: 設定を探す
+        Assert.Same(view.FindPart("SettingsSearchBox")!, view.SearchBoxOf(shell)); // 2026-12-16: 設定を探す
         return 0;
     });
 

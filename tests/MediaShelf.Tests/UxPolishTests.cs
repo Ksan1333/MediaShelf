@@ -58,7 +58,7 @@ public sealed class UxPolishTests
     [Fact]
     public void Xaml_ShowsChosenSettings_KeyboardFocus_AndNoVersionNotes()
     {
-        var shell = Xaml("Views", "ShellView.xaml");
+        var shell = ShellXaml.Read();
         var theme = Xaml("Themes", "Theme.xaml");
         Assert.DoesNotContain("今の設定: ", shell); // 選んだボタンを強調色で示すので、文の説明は要らない
         Assert.Contains("ChoiceButton", shell);
