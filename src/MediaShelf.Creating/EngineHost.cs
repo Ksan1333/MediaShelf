@@ -25,6 +25,7 @@ public sealed record EngineVersion(string Version, int Protocol, int Schema);
 /// </summary>
 public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAsyncDisposable
 {
+    readonly string dataDir = CreateFolder.Current(ksanHome);
     readonly SemaphoreSlim starting = new(1, 1);
     KillOnCloseJob? job;
     Process? process;
@@ -138,6 +139,7 @@ public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAs
         if (input) i.StandardInputEncoding = new UTF8Encoding(false);
         i.ArgumentList.Add(verb);
         i.Environment["KSANHUB_HOME"] = ksanHome;
+        i.Environment["MEDIASHELF_CREATE_DIR"] = dataDir; // 画面が読む kiln.db と、同じ場所を使わせる
         return i;
     }
 

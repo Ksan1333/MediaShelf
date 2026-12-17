@@ -357,7 +357,11 @@ internal sealed class CreateSettings
     {
         if (!_shell.ConfirmCreate("バックアップから戻しますか？", "生成の記録と設定を、このバックアップの時点に戻します。", [dir], "戻す"))
             return;
-        _shell.StatusText = await _hub.TryAsync(() => _hub.CallAsync("backup_restore", new { dir, stamp })) is { } error ? "戻せませんでした: " + error : "バックアップから戻しました。設定の画面を開き直すと、戻した値が出ます";
+        _shell.StatusText = await _hub.TryAsync(async () =>
+        {
+            await _hub.CallAsync("backup_restore", new { dir, stamp });
+            await _hub.RepairPathsAsync();
+        }) is { } error ? "戻せませんでした: " + error : "バックアップから戻しました。設定の画面を開き直すと、戻した値が出ます";
         await _hub.PrepareDatabaseAsync();
     }
 

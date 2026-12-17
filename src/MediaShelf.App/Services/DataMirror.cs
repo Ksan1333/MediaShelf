@@ -15,6 +15,7 @@ public sealed record DataPlacement(string WorkDirectory, string? MirrorTo, bool 
 /// %LOCALAPPDATA%\ksanhub-ssd\MediaShelf に写したもの（作業用）で動かし、終わるたびに .ksanhub\MediaShelf へ書き戻す。
 /// KsanHub のバックアップ・場所の移動は、これまでどおり .ksanhub\MediaShelf を見る。
 /// <list type="bullet">
+/// <item>「作る」のデータ（create。ComfyUI とモデルで数十 GB になる）は写さず、いつも .ksanhub 側を使う。</item>
 /// <item>初めて（作業用がない）: .ksanhub\MediaShelf を丸ごと写す（ブラウザーのキャッシュは写さない）。</item>
 /// <item>書き戻した時点の library.db の大きさと日時を作業用に控える。.ksanhub 側の library.db がそれと違えば
 /// （KsanHub で戻したなど）、作業用を .old に退けて写し直す。</item>
@@ -180,7 +181,8 @@ public static class DataMirror
     private static IEnumerable<FileInfo> Files(string directory, bool seeding)
     {
         var pending = new Stack<DirectoryInfo>();
-        pending.Push(new DirectoryInfo(directory));
+        var top = new DirectoryInfo(directory);
+        pending.Push(top);
         while (pending.Count > 0)
         {
             var current = pending.Pop();
@@ -197,7 +199,8 @@ public static class DataMirror
             {
                 if (entry is DirectoryInfo sub)
                 {
-                    if (!SkippedDirectories.Contains(sub.Name) && sub.LinkTarget is null)
+                    if (!SkippedDirectories.Contains(sub.Name) && sub.LinkTarget is null
+                        && !(current == top && sub.Name.Equals(MediaShelf.Creating.CreateFolder.Name, StringComparison.OrdinalIgnoreCase)))
                         pending.Push(sub);
                 }
                 else if (entry is FileInfo file && Copies(file.Name, seeding))

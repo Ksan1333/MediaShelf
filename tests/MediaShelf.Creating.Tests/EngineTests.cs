@@ -94,7 +94,7 @@ public class EngineTests
             var v = await h.VersionAsync();
             Assert.Equal((EngineProtocol.Version, EngineProtocol.Schema), (v!.Protocol, v.Schema));
             await h.MigrateAsync();
-            Assert.True(File.Exists(Path.Combine(home, "Kiln", "kiln.db")));
+            Assert.True(File.Exists(Path.Combine(CreateFolder.NewPath(home), "kiln.db")));
             var size = await h.CallAsync<int[]>("recommended_size", new { baseModel = "sdxl", orientation = "square" });
             Assert.Equal([1024, 1024], size);
             Assert.Equal(EngineState.Running, h.State);

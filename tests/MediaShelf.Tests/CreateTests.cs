@@ -146,7 +146,7 @@ public sealed class CreateRulesTests
         var demo = Path.Combine(temp.Path, "demo");
         DemoKiln.CreateDatabase(demo);
         await host.StopAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(Columns(Path.Combine(temp.Path, "Kiln", "kiln.db")), Columns(Path.Combine(demo, "Kiln", "kiln.db")));
+        Assert.Equal(Columns(Path.Combine(CreateFolder.NewPath(temp.Path), "kiln.db")), Columns(Path.Combine(CreateFolder.NewPath(demo), "kiln.db")));
     }
 
     private static List<string> Columns(string file)

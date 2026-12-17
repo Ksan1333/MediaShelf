@@ -101,6 +101,20 @@ public sealed class DataMirrorTests : IDisposable
         Assert.Equal(new DataPlacement(Ssd, Hdd), second);
     }
 
+    /// <summary>「作る」のデータ（ComfyUI とモデルで数十 GB）は、写しも書き戻しもしない。ほかの階層の同じ名前は写す。</summary>
+    [Fact]
+    public void CreateFolder_IsNeverCopied()
+    {
+        CreateHdd();
+        _temp.WriteFile(Path.Combine("hdd", "MediaShelf", "create", "kiln.db"), "x");
+        _temp.WriteFile(Path.Combine("hdd", "MediaShelf", "thumbs", "create", "c.jpg"), "c");
+
+        DataMirror.Prepare(Hdd, Ssd);
+
+        Assert.False(Directory.Exists(Path.Combine(Ssd, "create")));
+        Assert.True(File.Exists(Path.Combine(Ssd, "thumbs", "create", "c.jpg")));
+    }
+
     [Fact]
     public void Mirror_WritesBackChanges_AndTheNextStartKeepsTheSsdCopy()
     {

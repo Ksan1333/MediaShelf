@@ -23,6 +23,7 @@ fn start(home: &std::path::Path, name: &str, idle: u64) -> Child {
     let mut child = Command::new(env!("CARGO_BIN_EXE_kiln-engine"))
         .arg("serve")
         .env("KSANHUB_HOME", home)
+        .env("MEDIASHELF_CREATE_DIR", home.join("MediaShelf").join("create"))
         .env("APPDATA", home.join("appdata"))
         .stdin(Stdio::piped())
         .spawn()

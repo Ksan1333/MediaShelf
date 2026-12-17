@@ -1,6 +1,7 @@
 using System.IO;
 using MediaShelf.Collecting;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Creating;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
 using MediaShelf.Playback;
@@ -128,9 +129,13 @@ public static class AppComposition
         return (result.Imported && (first || !result.CountsMatch)) || failed ? result.Message : null;
     }
 
-    /// <summary>「作る」のデータと生成エンジン（起動はしない）。生成のデータは .ksanhub\Kiln（前の Kiln と同じ場所）を、そのまま読み書きする。</summary>
-    public static Create.CreateHub CreateCreateHub(string dataDirectory) =>
-        new(MediaShelf.Collecting.KsanHome.Of(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), dataDirectory, new WindowsRecycleBin());
+    /// <summary>「作る」のデータと生成エンジン（起動はしない）。生成のデータは <see cref="CreateFolder"/>。前の場所（.ksanhub\Kiln）にあれば、ここで移す。</summary>
+    public static Create.CreateHub CreateCreateHub(string dataDirectory)
+    {
+        var home = MediaShelf.Collecting.KsanHome.Of(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        CreateFolder.Prepare(home);
+        return new(home, dataDirectory, new WindowsRecycleBin());
+    }
 
     public static ThumbnailService CreateThumbnails(string dataDirectory) =>
         new(Path.Combine(dataDirectory, "thumbs"), new WindowsShellThumbnailProvider());

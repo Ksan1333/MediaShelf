@@ -28,14 +28,14 @@ public static class DemoKiln
     /// <summary>表だけの、空の生成の記録を作る。</summary>
     public static void CreateDatabase(string ksanHome)
     {
-        var folder = Directory.CreateDirectory(Path.Combine(ksanHome, "Kiln")).FullName;
+        var folder = Directory.CreateDirectory(CreateFolder.NewPath(ksanHome)).FullName;
         using var stream = typeof(DemoKiln).Assembly.GetManifestResourceStream("MediaShelf.kiln-schema.sql")!;
         using var reader = new StreamReader(stream);
         using var db = Open(folder);
         Run(db, reader.ReadToEnd());
     }
 
-    /// <param name="ksanHome">一時フォルダー（この下の Kiln と ComfyUI に書く）。</param>
+    /// <param name="ksanHome">一時フォルダー（この下の MediaShelf\create と ComfyUI に書く）。</param>
     public static CreateHub Create(string ksanHome, string uiFolder, bool empty = false)
     {
         // 生成エンジンの代わりに、中身のないファイルを置く（見本では起動しない）
@@ -176,7 +176,7 @@ public static class DemoKiln
 
     private static void Fill(string ksanHome)
     {
-        var (data, comfy) = (Path.Combine(ksanHome, "Kiln"), Path.Combine(ksanHome, "ComfyUI"));
+        var (data, comfy) = (CreateFolder.NewPath(ksanHome), Path.Combine(ksanHome, "ComfyUI"));
         using var db = Open(data);
         var settings = new JsonObject
         {

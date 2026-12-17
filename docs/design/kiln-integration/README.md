@@ -268,7 +268,7 @@ ComfyUIの制御と生成キュー以外は、集める側（MediaPick由来）�
 
 - ファイルを消しても、kiln.dbの記録（プロンプト・シード・判定・タグ）は残す。品質チェックの学習と傾向の分析に使う（今のKilnと同じ）
 - PNGに埋め込まれる生成情報（プロンプトなど）はそのまま残し、kiln.dbと両方で持つ
-- 今のKilnのデータ（`.ksanhub\Kiln`のkiln.db・ComfyUI・webview）は、場所を変えずにそのまま使う
+- 今のKilnのデータ（`.ksanhub\Kiln`のkiln.db・ComfyUI・webview）は、場所を変えずにそのまま使う（2026-12-17 のユーザーの希望で変更：`.ksanhub\MediaShelf\create` へ移す。`CreateFolder`）
 
 ## 安全対策
 

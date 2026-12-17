@@ -34,18 +34,20 @@ public sealed partial class CreateHub : ObservableObject
     private readonly DispatcherTimer _schedule;
     private readonly Func<GpuReading?> _readGpu;
     private readonly string _uiFile;
+    private readonly string _ksanHome;
     private JsonObject _uiState;
     private int _watchers;
 
-    /// <param name="ksanHome">&lt;.ksanhub&gt;（この下の Kiln が生成のデータ）。</param>
+    /// <param name="ksanHome">&lt;.ksanhub&gt;（生成のデータは、この下の <see cref="CreateFolder"/>）。</param>
     /// <param name="uiFolder">画面の前回の設定を覚えるフォルダー（MediaShelf のデータの場所）。</param>
     public CreateHub(string ksanHome, string uiFolder, IRecycleBin trash, string? engineExe = null, Func<GpuReading?>? readGpu = null)
     {
         _ui = Dispatcher.CurrentDispatcher;
         _readGpu = readGpu ?? Gpu.Read;
+        _ksanHome = ksanHome;
         _uiFile = Path.Combine(uiFolder, "create.json");
         _uiState = ReadUi();
-        Store = new KilnStore(Path.Combine(ksanHome, "Kiln"));
+        Store = new KilnStore(CreateFolder.Current(ksanHome));
         Models = new ModelFiles(Store, trash);
         Files = new KilnFiles(Store, trash);
         Engine = new EngineHost(engineExe ?? EngineHost.DefaultExe, ksanHome, TimeSpan.FromMinutes(UiNumber("idleMinutes", 10)));
@@ -65,6 +67,9 @@ public sealed partial class CreateHub : ObservableObject
     }
 
     public KilnStore Store { get; }
+
+    /// <summary>前の場所（.ksanhub\Kiln）のころに取ったバックアップを戻したあと、記録の絶対パスを今の場所に直す。</summary>
+    public Task RepairPathsAsync() => Task.Run(() => CreateFolder.RepairPaths(_ksanHome));
 
     public ModelFiles Models { get; }
 

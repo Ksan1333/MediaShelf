@@ -28,7 +28,7 @@ public sealed class KilnStore
     readonly string connectionString;
     readonly string dataDir;
 
-    /// <param name="dataDir">kiln.db のあるフォルダー（&lt;.ksanhub&gt;\Kiln）。</param>
+    /// <param name="dataDir">kiln.db のあるフォルダー（<see cref="CreateFolder"/>）。</param>
     public KilnStore(string dataDir)
     {
         this.dataDir = dataDir;

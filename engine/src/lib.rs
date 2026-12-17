@@ -882,19 +882,23 @@ async fn set_work_dir(
         .map_err(|e| e.to_string())?
 }
 
-/// KsanHub のデータの場所（KSANHUB_HOME）を移したあとも、ComfyUI の場所が前の場所の Kiln の ComfyUI
-/// （`<前の場所>\.ksanhub\Kiln\ComfyUI`。Kiln が入れた ComfyUI の置き場）を指したままなら、今のデータの場所の同じフォルダ
+/// KsanHub のデータの場所（KSANHUB_HOME）を移したあとも、ComfyUI の場所が前の場所の ComfyUI
+/// （`<前の場所>\.ksanhub\MediaShelf\create\ComfyUI`、4.0.0 までは `…\Kiln\ComfyUI`。アプリが入れた ComfyUI の置き場）を指したままなら、今のデータの場所の同じフォルダ
 /// （`<データの場所>\ComfyUI`）を返す。今の場所に ComfyUI がそろっている（移したときにいっしょに写した）ときだけ。
 /// 前の場所は控えとして残るので、付け替えないと、遅いドライブに残った控えの ComfyUI を使い続ける。
-/// 自分で別の場所に入れた ComfyUI（`…\Kiln\ComfyUI` でないもの）は変えない。
+/// 自分で別の場所に入れた ComfyUI（上の形でないもの）は変えない。
 fn rebase_comfy_dir(comfy_dir: &str, data_dir: &std::path::Path) -> Option<String> {
     use std::path::Path;
     let old = Path::new(comfy_dir.trim());
-    let name = |p: Option<&Path>| p.and_then(Path::file_name).map(|n| n.to_string_lossy().to_lowercase());
-    let kiln_managed = name(Some(old)).as_deref() == Some("comfyui")
-        && name(old.parent()).as_deref() == Some("kiln")
-        && name(old.parent().and_then(Path::parent)).as_deref() == Some(".ksanhub");
-    if !kiln_managed {
+    let mut up = old.ancestors().map(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default());
+    let mut next = || up.next().unwrap_or_default();
+    let managed = next() == "comfyui"
+        && match next().as_str() {
+            "kiln" => next() == ".ksanhub",
+            "create" => next() == "mediashelf" && next() == ".ksanhub",
+            _ => false,
+        };
+    if !managed {
         return None;
     }
     let new = data_dir.join("ComfyUI");
@@ -922,28 +926,13 @@ pub(crate) fn ksan_home(home: &std::path::Path) -> PathBuf {
     home.join(".ksanhub")
 }
 
-/// データの置き場: `%USERPROFILE%\.ksanhub\Kiln`（自作アプリのデータをまとめる場所。[`ksan_home`]）。
-/// 前の場所（`%APPDATA%\com.ksan1333.kiln`）にあれば、フォルダーごと移す（同じドライブなので名前を変えるだけ）。
-/// 使用中などで移せなければ、今回は前の場所を使い、次に開いたときにまた試す。
-/// 戻り値: (使う場所, 前の場所から移したか)
-fn resolve_data_dir(home: Option<PathBuf>, legacy: PathBuf) -> (PathBuf, bool) {
-    let Some(home) = home else {
-        return (legacy, false);
-    };
-    let dir = ksan_home(&home).join("Kiln");
-    if dir.exists() || !legacy.exists() {
-        return (dir, false);
-    }
-    let moved = dir
-        .parent()
-        .map(|p| std::fs::create_dir_all(p).is_ok())
-        .unwrap_or(false)
-        && std::fs::rename(&legacy, &dir).is_ok();
-    if moved {
-        (dir, true)
-    } else {
-        (legacy, false)
-    }
+/// データの置き場（`<データをまとめる場所>\MediaShelf\create`）。画面が読む kiln.db と必ず同じになるように、MediaShelf が決めて渡す
+/// （前の場所 `.ksanhub\Kiln` から移すのも MediaShelf。`CreateFolder`）。
+pub(crate) fn data_dir() -> Result<PathBuf, String> {
+    std::env::var_os("MEDIASHELF_CREATE_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or_else(|| "データの場所が分かりません（生成エンジンは MediaShelf から起動します）".into())
 }
 
 #[cfg(test)]
@@ -955,7 +944,7 @@ mod comfy_dir_tests {
         let root = std::env::temp_dir().join(format!("kiln-comfydir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let old = root.join("E").join("@KSAN").join(".ksanhub").join("Kiln").join("ComfyUI");
-        let data = root.join("C").join(".ksanhub-local").join(".ksanhub").join("Kiln");
+        let data = root.join("C").join(".ksanhub").join("MediaShelf").join("create");
         std::fs::create_dir_all(old.join("ComfyUI")).unwrap();
         let old_s = old.display().to_string();
         // 今の場所に ComfyUI がなければ、変えない
@@ -966,6 +955,9 @@ mod comfy_dir_tests {
         assert_eq!(rebase_comfy_dir(&old_s, &data).as_deref(), Some(new_s.as_str()));
         // 大文字・小文字や末尾の区切りが違っても、前の場所の Kiln の ComfyUI なら同じ
         assert_eq!(rebase_comfy_dir(&format!("{}\\", old_s.to_uppercase()), &data).as_deref(), Some(new_s.as_str()));
+        // 今の形の場所（MediaShelf\create）から移したときも同じ
+        let moved = root.join("E").join(".ksanhub").join("MediaShelf").join("create").join("ComfyUI").display().to_string();
+        assert_eq!(rebase_comfy_dir(&moved, &data).as_deref(), Some(new_s.as_str()));
         // もう今の場所なら、変えない
         assert_eq!(rebase_comfy_dir(&new_s, &data), None);
         // 自分で入れた ComfyUI・空の設定は、変えない
@@ -974,64 +966,6 @@ mod comfy_dir_tests {
         let other_home = root.join("D").join("apps").join("Kiln").join("ComfyUI").display().to_string();
         assert_eq!(rebase_comfy_dir(&other_home, &data), None);
         assert_eq!(rebase_comfy_dir("", &data), None);
-        let _ = std::fs::remove_dir_all(&root);
-    }
-}
-
-#[cfg(test)]
-mod data_dir_tests {
-    use super::resolve_data_dir;
-
-    fn tmp(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("kiln-datadir-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-
-    #[test]
-    fn moves_the_old_folder_once() {
-        let root = tmp("move");
-        let legacy = root.join("roaming").join("com.ksan1333.kiln");
-        std::fs::create_dir_all(legacy.join("images")).unwrap();
-        std::fs::write(legacy.join("kiln.db"), b"db").unwrap();
-        let home = root.join("home");
-        let (dir, moved) = resolve_data_dir(Some(home.clone()), legacy.clone());
-        assert!(moved);
-        assert_eq!(dir, home.join(".ksanhub").join("Kiln"));
-        assert!(dir.join("kiln.db").exists() && dir.join("images").is_dir());
-        assert!(!legacy.exists());
-        // 2 回目は何もしない
-        assert_eq!(resolve_data_dir(Some(home.clone()), legacy), (dir, false));
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn new_install_uses_the_new_place() {
-        let root = tmp("new");
-        let (dir, moved) = resolve_data_dir(Some(root.join("home")), root.join("none"));
-        assert!(!moved);
-        assert_eq!(dir, root.join("home").join(".ksanhub").join("Kiln"));
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn keeps_the_old_folder_while_in_use() {
-        use std::os::windows::fs::OpenOptionsExt;
-        let root = tmp("lock");
-        let legacy = root.join("old");
-        std::fs::create_dir_all(&legacy).unwrap();
-        let f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .share_mode(0)
-            .open(legacy.join("kiln.db"))
-            .unwrap();
-        let (dir, moved) = resolve_data_dir(Some(root.join("home")), legacy.clone());
-        assert!(!moved);
-        assert_eq!(dir, legacy);
-        drop(f);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
@@ -1167,18 +1101,9 @@ pub fn setup(app: &AppHandle, idle_secs: u64) -> Result<(), String> {
 
 pub use lifecycle::stop;
 
-/// データの場所。前の場所（Kiln の古い版）にあれば移す。
 fn open_data_dir() -> Result<PathBuf, String> {
-    let home = std::env::home_dir();
-    let legacy = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default().join("com.ksan1333.kiln");
-    let (dir, moved) = resolve_data_dir(home, legacy.clone());
+    let dir = data_dir()?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    if moved {
-        // 記録にある画像の場所（絶対パス）を、移した先に付け替える
-        if let Ok(store) = Store::open(&dir.join("kiln.db")) {
-            let _ = store.rebase_image_paths(&legacy.join("images").display().to_string(), &dir.join("images").display().to_string());
-        }
-    }
     Ok(dir)
 }
 

@@ -21,7 +21,7 @@ sealed class FakeTrash(string dir) : IRecycleBin
 public sealed class StoreTests : IAsyncLifetime
 {
     readonly string home = Directory.CreateTempSubdirectory("mediashelf-kiln-").FullName;
-    string Data => Path.Combine(home, "Kiln");
+    string Data => CreateFolder.NewPath(home);
     KilnStore store = null!;
     FakeTrash trash = null!;
 

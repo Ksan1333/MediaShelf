@@ -203,7 +203,7 @@ docs/               仕様の要点、デザイン方針、devlog
 
 インストールせずに使うなら、自分でビルドした exe 単体を使う。前提ソフト（下の「動かし方」）を入れたうえで `npm install` → `npm run build:exe`。`target\release\kiln.exe` ができる（初回は 10 分ほど）。
 
-exe は1ファイルで動く（画面も中に入っている）。設定と記録はアプリのデータフォルダ（`%USERPROFILE%\.ksanhub\Kiln`。自作アプリのデータをまとめる場所）に、画像は作業フォルダ（既定は同じ場所）に置く。前の場所（`%APPDATA%\com.ksan1333.kiln`）にデータがあれば、初めて開いたときにフォルダーごと移し、記録にある画像の場所も付け替える（使用中で移せなければ前の場所のまま使い、次に開いたときにまた試す）。表示用データ（WebView2）も `.ksanhub\Kiln\webview` に置き、前の `%LOCALAPPDATA%\com.ksan1333.kiln\EBWebView` にあれば同じように移す。
+exe は1ファイルで動く（画面も中に入っている）。設定と記録はアプリのデータフォルダ（MediaShelf が `MEDIASHELF_CREATE_DIR` で渡す `.ksanhub\MediaShelf\create`。以下は単体の Kiln のときの説明で、そのときは `%USERPROFILE%\.ksanhub\Kiln`。自作アプリのデータをまとめる場所）に、画像は作業フォルダ（既定は同じ場所）に置く。前の場所（`%APPDATA%\com.ksan1333.kiln`）にデータがあれば、初めて開いたときにフォルダーごと移し、記録にある画像の場所も付け替える（使用中で移せなければ前の場所のまま使い、次に開いたときにまた試す）。表示用データ（WebView2）も `.ksanhub\Kiln\webview` に置き、前の `%LOCALAPPDATA%\com.ksan1333.kiln\EBWebView` にあれば同じように移す。
 
 ## 動かし方（Windows）
 

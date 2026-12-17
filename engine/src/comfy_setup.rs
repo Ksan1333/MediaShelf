@@ -1,7 +1,7 @@
 //! ComfyUI のポータブル版を、公式の配布元（Comfy-Org/ComfyUI。旧 comfyanonymous/ComfyUI の GitHub Releases）から取って入れる。
 //! - 取るのは NVIDIA 用のポータブル版（ComfyUI_windows_portable_nvidia.7z）。NVIDIA の GPU がない PC では、同じものを CPU で動かす（起動の引数に --cpu）
 //! - 7z の展開には、7-Zip 公式（ip7z/7zip の GitHub Releases）の 7zr.exe を使う。どちらも SHA-256 を確かめてから使う
-//! - 入れる場所は <KSANHUB_HOME か %USERPROFILE%\.ksanhub>\Kiln\ComfyUI（中身はポータブル版のフォルダ）。できあがるまで本来の場所には置かない
+//! - 入れる場所は <データの場所>\ComfyUI（[`crate::data_dir`]。中身はポータブル版のフォルダ）。できあがるまで本来の場所には置かない
 //! - その場所にすでに何かあれば、取らずに止める（モデルが入っていることがあるので、退けたり上書きしたりしない）
 
 use std::fs;
@@ -32,9 +32,8 @@ const FOLDER: &str = "ComfyUI";
 pub(crate) static BUSY: AtomicBool = AtomicBool::new(false);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
-/// Kiln のデータの場所（KsanHub の決まり）
 fn install_root() -> Result<PathBuf, String> {
-    Ok(crate::ksan_home(&std::env::home_dir().ok_or("ユーザーのフォルダーが分かりません")?).join("Kiln"))
+    crate::data_dir()
 }
 
 fn already_there(dest: &Path) -> String {
