@@ -99,8 +99,12 @@ public sealed class PageToolsTests : IDisposable
         }
         Check("メディア別", crumb, buttons);
         Check("フォルダー", crumb, buttons); // 再走査は、使えないフォルダーでも薄く出しておく
-        Check("新着の整理", crumb, [.. buttons.Skip(1)]); // 絞り込みのない画面
-        Check(ShellViewModel.TagsLabel, crumb, "FilterToggle");
+        string[] Faint() => [.. buttons.Where(name => !((FrameworkElement)view.FindPart(name)!).IsEnabled)];
+        Check("新着の整理", crumb, buttons); // 使えないものは、淡色で同じ場所に残す
+        Assert.Contains("FilterToggle", Faint());
+        Assert.DoesNotContain("SortMenuButton", Faint());
+        Check(ShellViewModel.TagsLabel, crumb, buttons);
+        Assert.Equal(buttons.Skip(1), Faint()); // タグの一覧で使えるのは、絞り込みだけ
         Check("ホーム", Math.Round(all["RescanButton"] - 10, 1), "RescanButton");
         Check("作者別", Math.Round(all["RescanButton"] - 10, 1), "RescanButton");
         foreach (var page in new[] { "バックアップ", "重複", "設定" })
