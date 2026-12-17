@@ -20,8 +20,6 @@ public partial class ShellView
     private WorkRow? _workDragRow;
     private Point _workDragStart;
     private bool _workDragDeferredClick;
-    private TreeViewItem? _dropTarget;
-    private DateTime _dropTargetSince;
 
     internal void OnWorkDragPress(object sender, MouseButtonEventArgs e)
     {
@@ -29,7 +27,7 @@ public partial class ShellView
         _workDragDeferredClick = false;
         // 新着の整理（左の入れる先のツリーへ）と、フォルダー画面（一覧のフォルダー・左のツリーへ。2026-11-20）でドラッグできる
         // 2026-11-23: メディア別などのフォルダーの階層でも、作品をフォルダーのカードへドラッグして移せる
-        if (DataContext is not ShellViewModel shell || !(shell.ShowFolderTree || shell.CanDragDiskFiles || shell.CanDragLibraryWorks) || sender is not IInputElement area
+        if (DataContext is not ShellViewModel shell || !(shell.CanDragDiskFiles || shell.CanDragLibraryWorks) || sender is not IInputElement area
             || WorkRowAt(e.OriginalSource as DependencyObject, sender as DependencyObject) is not { } row)
             return;
         _workDragRow = row;
@@ -59,7 +57,6 @@ public partial class ShellView
         var data = new DataObject();
         data.SetData(WorkRowsFormat, rows);
         DragDrop.DoDragDrop(area, data, DragDropEffects.Move);
-        ClearDropTarget();
         SetGalleryDropTarget(null);
         SetDiskTreeDropTarget(null);
     }
@@ -92,50 +89,6 @@ public partial class ShellView
         return null;
     }
 
-    internal void OnFolderTreeDragOver(object sender, DragEventArgs e)
-    {
-        e.Handled = true;
-        var item = DropItemAt(e.OriginalSource as DependencyObject);
-        var ok = e.Data.GetDataPresent(WorkRowsFormat) && item?.DataContext is MoveDestination { Kind: DestinationKind.Folder };
-        e.Effects = ok ? DragDropEffects.Move : DragDropEffects.None;
-        if (!ReferenceEquals(item, _dropTarget))
-        {
-            ClearDropTarget();
-            _dropTarget = item;
-            _dropTargetSince = DateTime.UtcNow;
-            if (ok && item is not null)
-                item.IsSelected = true; // 落とす先を目立たせる
-        }
-        // しばらく止めたら中を開く（深いフォルダーへドラッグしたまま進める）
-        else if (ok && item is { IsExpanded: false } && DateTime.UtcNow - _dropTargetSince > HoverExpandDelay)
-            item.IsExpanded = true;
-        AutoScroll(e);
-    }
-
-    internal void OnFolderTreeDragLeave(object sender, DragEventArgs e)
-    {
-        if (e.OriginalSource is DependencyObject source && !FolderTree.IsAncestorOf(source))
-            ClearDropTarget();
-    }
-
-    internal async void OnFolderTreeDrop(object sender, DragEventArgs e)
-    {
-        e.Handled = true;
-        var item = DropItemAt(e.OriginalSource as DependencyObject);
-        ClearDropTarget();
-        if (DataContext is not ShellViewModel shell || e.Data.GetData(WorkRowsFormat) is not IReadOnlyList<WorkRow> rows
-            || item?.DataContext is not MoveDestination { Kind: DestinationKind.Folder } destination)
-            return;
-        try
-        {
-            await shell.DropOnDestinationAsync(rows, destination);
-        }
-        catch (Exception ex)
-        {
-            shell.StatusText = "移せませんでした: " + ex.Message;
-        }
-    }
-
     private static TreeViewItem? DropItemAt(DependencyObject? source)
     {
         for (var node = source; node is not null; node = ParentOf(node))
@@ -148,19 +101,10 @@ public partial class ShellView
         return null;
     }
 
-    private void ClearDropTarget()
-    {
-        if (_dropTarget is { } item)
-            item.IsSelected = false;
-        _dropTarget = null;
-    }
-
     /// <summary>ツリー・一覧の上端・下端の近くでは、ドラッグしたままスクロールする。</summary>
-    private void AutoScroll(DragEventArgs e) => AutoScroll(e, FolderTree);
-
     private static void AutoScroll(DragEventArgs e, FrameworkElement area)
     {
-        if (FindChild<ScrollViewer>(area) is not { } scroller)
+        if ((area as ScrollViewer ?? FindChild<ScrollViewer>(area)) is not { } scroller)
             return;
         var y = e.GetPosition(area).Y;
         const double edge = 28;
@@ -169,6 +113,9 @@ public partial class ShellView
         else if (y > area.ActualHeight - edge)
             scroller.LineDown();
     }
+
+    /// <summary>フォルダーのツリーの端の近く: サイドバーの中のツリーは、サイドバー全体を送る。</summary>
+    private void AutoScrollTree(DragEventArgs e, TreeView tree) => AutoScroll(e, Side.IsAncestorOf(tree) ? Side.SideScroll : tree);
 
     // ---- フォルダー画面: ファイルを一覧のフォルダー（カード・リストの行）・左のツリーへ落とす（2026-11-20 ユーザー指摘「フォルダなのにファイルを一覧のフォルダに移動できない」）----
 
@@ -280,12 +227,12 @@ public partial class ShellView
         // しばらく止めたら中を開く（深いフォルダーへドラッグしたまま進める。選ぶとそのフォルダーを開いてしまうので、選ばずに目立たせる）
         if (node is { IsExpanded: false, FolderPath: not null } && DateTime.UtcNow - _diskTreeDropSince > HoverExpandDelay)
             node.IsExpanded = true;
-        AutoScroll(e, DiskTreeView);
+        AutoScrollTree(e, (TreeView)sender);
     }
 
     internal void OnDiskTreeDragLeave(object sender, DragEventArgs e)
     {
-        if (!IsInside(DiskTreeView, e))
+        if (!IsInside((TreeView)sender, e))
             SetDiskTreeDropTarget(null);
     }
 

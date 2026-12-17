@@ -130,12 +130,11 @@ public partial class ComikePage : UserControl
 
     // ───────────── 部品の置き場所（作者別と同じ） ─────────────
 
-    /// <summary>上の段（検索・絞り込み）を画面の検索バーの場所へ、サークルの一覧をサイドバーの下の段へ移す。</summary>
-    public void PlaceParts(ContentControl searchHost, ContentControl listHost)
+    /// <summary>上の段（検索・絞り込み）を画面の検索バーの場所へ移す。</summary>
+    public void PlaceParts(ContentControl searchHost)
     {
         Move(TopBar, searchHost);
         TopBar.Margin = new Thickness(0);
-        Move(ListPane, listHost);
         PageGrid.ColumnDefinitions[0].Width = PageGrid.ColumnDefinitions[1].Width = new GridLength(0);
 
         static void Move(FrameworkElement element, ContentControl host)
@@ -312,11 +311,6 @@ public partial class ComikePage : UserControl
             tab.Count = tab.Key.Length == 0 ? today.Count : today.Count(e => e.Circle.Hall == tab.Key);
 
         shown = Hall.Length == 0 ? today : [.. today.Where(e => e.Circle.Hall == Hall)];
-        var wasLoading = loading;
-        loading = true;
-        CircleList.ItemsSource = shown;
-        CircleList.SelectedItem = selected is not null && shown.Contains(selected) ? selected : null;
-        loading = wasLoading;
         ShowCards();
         ShowEmpty();
         ShowRegisterBar();
@@ -483,12 +477,6 @@ public partial class ComikePage : UserControl
         selected = entry;
         if (entry is not null)
             entry.IsSelected = true;
-        var wasLoading = loading;
-        loading = true;
-        CircleList.SelectedItem = entry is not null && shown.Contains(entry) ? entry : null;
-        loading = wasLoading;
-        if (CircleList.SelectedItem is { } item)
-            CircleList.ScrollIntoView(item);
         ShowDetail();
         switch (Mode)
         {
@@ -509,30 +497,6 @@ public partial class ComikePage : UserControl
         if (shown.IndexOf(entry) is var index and >= 0 && Cards.Items.Count > index / CardColumns)
             Cards.ScrollIntoView(Cards.Items[index / CardColumns]);
     }
-
-    void OnListSelected(object sender, SelectionChangedEventArgs e)
-    {
-        if (!loading && CircleList.SelectedItem is ComikeEntry entry)
-            Select(entry);
-    }
-
-    /// <summary>一覧のダブルクリック：配置図で場所を見る。</summary>
-    void OnListDoubleClick(object sender, MouseButtonEventArgs e)
-    {
-        if (EntryAt(e.OriginalSource) is { } entry)
-            ShowOnMap(entry);
-    }
-
-    void OnListRightClick(object sender, MouseButtonEventArgs e)
-    {
-        if (EntryAt(e.OriginalSource) is not { } entry)
-            return;
-        e.Handled = true;
-        Select(entry);
-        OpenMenu(entry, CircleList);
-    }
-
-    static ComikeEntry? EntryAt(object source) => (source as FrameworkElement)?.DataContext as ComikeEntry ?? (source as FrameworkContentElement)?.DataContext as ComikeEntry;
 
     void OnCardClick(object sender, MouseButtonEventArgs e)
     {

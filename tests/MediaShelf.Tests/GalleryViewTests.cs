@@ -519,10 +519,10 @@ public sealed class GalleryViewTests : IDisposable
         shell.OpenRemotePage();
         Assert.Equal(("ツール", false, true, false, false), (shell.SelectedNav!.Section, shell.IsGalleryPage, shell.IsRemotePage, shell.IsBackupPage, shell.IsPlaceholderPage));
 
-        // 2026-12-15: コミケモード。検索の段とサークルの一覧を自分で持つ（作者別と同じ）
+        // 2026-12-15: コミケモード。検索の段を自分で持つ
         shell.SelectedNav = shell.NavItems.Single(n => n.IsComike);
         Assert.Equal(("ツール", false, true, false, false), (shell.SelectedNav.Section, shell.IsGalleryPage, shell.IsComikePage, shell.IsPlaceholderPage, shell.ShowPlaceholderSearch));
-        Assert.Equal((true, false), (shell.SidebarShowsComikeList, shell.SidebarShowsDiskTree));
+        Assert.False(shell.ShowInnerTree); // 2026-12-17: サークルの一覧は出さない（カード・配置図から選ぶ）
 
         Assert.DoesNotContain(shell.NavItems, n => n.Label == "ガイド"); // 2026-11-11 ユーザー指示「ガイド機能は削除してください」
 

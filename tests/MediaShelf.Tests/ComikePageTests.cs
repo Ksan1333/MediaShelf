@@ -306,16 +306,15 @@ public sealed class ComikePageTests : IDisposable
     });
 
     [Fact]
-    public void Parts_MoveToTheSearchBarAndTheSidebar() => UiThread.Run(async () =>
+    public void Parts_MoveToTheSearchBar() => UiThread.Run(async () =>
     {
         var o = await OpenAsync();
-        var (search, list) = (new ContentControl(), new ContentControl());
-        o.Page.PlaceParts(search, list);
-        o.Page.PlaceParts(search, list); // 何度呼んでもよい
+        var search = new ContentControl();
+        o.Page.PlaceParts(search);
+        o.Page.PlaceParts(search); // 何度呼んでもよい
         Assert.Same(o.Find<DockPanel>("TopBar"), search.Content);
-        Assert.Same(o.Find<Grid>("ListPane"), list.Content);
-        var (otherSearch, otherList) = (new ContentControl(), new ContentControl());
-        o.Page.PlaceParts(otherSearch, otherList);
+        var otherSearch = new ContentControl();
+        o.Page.PlaceParts(otherSearch);
         Assert.Null(search.Content);
         Assert.NotNull(otherSearch.Content);
         o.Layout(1600);

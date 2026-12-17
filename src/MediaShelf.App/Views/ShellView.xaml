@@ -106,14 +106,14 @@
             <!-- 見出し・操作 -->
             <views:PageBar x:Name="Bar" DockPanel.Dock="Top" />
 
-            <!-- 2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」: サイドバーを閉じている間は、サイドバーの下の段のツリー（SidebarTrees）を
-                 ここに移して画面の左に出す（ShellView.PlaceSidebarTrees） -->
-            <Border x:Name="InnerTreePane" Style="{StaticResource SideTreePane}" Margin="16,0,0,12"
-                    Visibility="{Binding ShowInnerTree, Converter={StaticResource BoolToVisibility}}" />
+            <!-- その画面だけの目次（設定の節・タグ・作者・重複の種類・バックアップの節）。サイドバーを閉じている間は、フォルダーのツリーも -->
+            <Border x:Name="InnerTreePane" Style="{StaticResource SideTreePane}"
+                    Visibility="{Binding ShowInnerTree, Converter={StaticResource BoolToVisibility}}">
+                <views:ScreenTreePane x:Name="Trees" />
+            </Border>
             <!-- 選んだ項目の画面（一覧・設定・準備中）。どの項目を選んでもすぐ切り替える -->
             <Grid>
             <DockPanel>
-            <!-- 2026-11-27: フォルダー・メディア別・作者・タグ・入れる先のツリーは、画面の左ではなくサイドバーの下の段に出す -->
             <views:WorkListPane x:Name="List" />
             </DockPanel>
 

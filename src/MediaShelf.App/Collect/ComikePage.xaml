@@ -120,31 +120,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <!-- サイドバーのサークルの行（作者別の行と同じ形） -->
-        <Style x:Key="CircleItem" TargetType="ListBoxItem">
-            <Setter Property="Margin" Value="0,1"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="ToolTip" Value="{Binding Hint}"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="Bg" CornerRadius="9" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
-                            <ContentPresenter Margin="6,4,6,4"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Surface2Brush}"/>
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
-                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <!-- 絵（R-18 の作品の絵は、設定の「ぼかし」に従う。マウスを乗せると見える設定なら外す） -->
         <Style x:Key="Picture" TargetType="Image">
             <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality"/>
@@ -232,25 +207,6 @@
                 </StackPanel>
             </WrapPanel>
         </DockPanel>
-
-        <!-- ───── サークルの一覧（サイドバーの下の段へ） ───── -->
-        <Grid x:Name="ListPane" Grid.Row="3">
-            <ListBox x:Name="CircleList" Background="Transparent" BorderThickness="0" SelectionChanged="OnListSelected" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     ItemContainerStyle="{StaticResource CircleItem}" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                     PreviewMouseRightButtonUp="OnListRightClick" MouseDoubleClick="OnListDoubleClick" AutomationProperties.Name="サークルの一覧">
-                <ListBox.ItemTemplate>
-                    <DataTemplate DataType="{x:Type local:ComikeEntry}">
-                        <DockPanel>
-                            <TextBlock DockPanel.Dock="Left" Width="20" Text="{Binding Mark}" FontSize="14" Foreground="{Binding Brush}" VerticalAlignment="Center"/>
-                            <StackPanel>
-                                <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding SubText}" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                        </DockPanel>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-        </Grid>
 
         <!-- ───── 日・ホールと、真ん中の切り替え ───── -->
         <DockPanel x:Name="TabsRow" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,0,0,10">

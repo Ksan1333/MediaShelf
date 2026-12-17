@@ -1,53 +1,70 @@
 namespace MediaShelf.App.ViewModels;
 
-// ---- サイドバーの下の段のツリー（2026-11-27 ユーザー希望「フォルダはサイドバーの下の方に移動してみて。つまり、サイドバーを一つにする。
-//      サイドバーの真ん中あたりで分割線」。ユーザー回答「いつもフォルダーのツリー」）----
-// 前は画面の左にもう 1 つの欄（フォルダー・メディア別・作者・タグのツリー）を出していた。今はサイドバーの区切り線の下に出す。
-// ふだんはフォルダーのツリー（登録したフォルダーと PC。押すとフォルダーの画面で開く）。タグの一覧・タグの作品の画面はタグのツリー、
-// 作者別・作者の画面は作者のツリー（メディア別もフォルダーのツリー）、新着の整理は入れる先のツリー、重複は種類のツリー、バックアップは節のツリー。
+/// <summary>サイドバーの、フォルダーを並べるまとまりの見出し（項目の見出しと同じ形で出す）。</summary>
+public sealed record SideSection(string Name, int ItemCount);
+
+// ---- サイドバーのフォルダーと、画面の左の目次 ----
+// サイドバーはどの画面でも同じ並び: ホーム・お気に入り・ライブラリ・集める・作る・ツール・PC・設定
+// （2026-12-17 ユーザー希望「サイドバーを完全に固定にしよう」。前は下の段が、画面ごとにその画面の一覧に替わっていた）。
+// 設定の節・タグ・作者・重複の種類・バックアップの節は、画面の中の左（ScreenTreePane）に出す。
 public sealed partial class ShellViewModel
 {
-    public bool SidebarShowsTagTree => IsTagsPage || IsTagView;
+    private const string PcGroup = "PC";
 
-    public bool SidebarShowsAuthorTree => !SidebarShowsTagTree && !SidebarShowsArtistList && (IsAuthorCardsPage || ShowAuthorTreeInView);
+    /// <summary>お気に入りのフォルダー（エクスプローラーのピン留め）。</summary>
+    public System.Collections.ObjectModel.ObservableCollection<SideTreeNode> PinnedFolders => FoldersOf(PinnedGroup);
 
-    /// <summary>新着の整理の入れる先のツリー（同日ユーザー希望「新着の整理、重複のときは内側のサイドバーを外側のサイドバーのフォルダに置き換えてほしい」）。</summary>
-    public bool SidebarShowsInboxTree => ShowFolderTree;
+    public bool HasPinnedFolders => PinnedFolders.Count > 0;
 
-    public bool SidebarShowsDuplicateTree => IsDuplicatesPage;
+    /// <summary>PC のドライブ。</summary>
+    public System.Collections.ObjectModel.ObservableCollection<SideTreeNode> PcDrives => FoldersOf(PcGroup);
 
-    /// <summary>バックアップの節のツリー（2026-11-27 ユーザー希望「バックアップのサイドバーもサイドバーに入れて」）。</summary>
-    public bool SidebarShowsBackupTree => IsBackupPage;
+    public SideSection PinnedSection => new(PinnedGroup, PinnedFolders.Count);
 
-    /// <summary>設定の節のツリー（2026-11-27。前は設定の画面の左の欄）。</summary>
-    public bool SidebarShowsSettingsTree => IsSettingsPage;
+    public SideSection PcSection => new(PcGroup, PcDrives.Count);
 
-    /// <summary>
-    /// 作者のページの、ほかの作者へ移る一覧（2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」）。
-    /// 2026-12-16: 作者別は棚になったので、出すのは作者のページだけ。
-    /// </summary>
-    public bool SidebarShowsArtistList => ShowAuthorParts;
+    private System.Collections.ObjectModel.ObservableCollection<SideTreeNode> FoldersOf(string group) => DiskTree.FirstOrDefault(n => n.Key == group)?.Children ?? [];
 
-    public bool SidebarShowsDiskTree => !SidebarShowsTagTree && !SidebarShowsAuthorTree && !SidebarShowsInboxTree && !SidebarShowsDuplicateTree && !SidebarShowsBackupTree && !SidebarShowsSettingsTree && !SidebarShowsArtistList && !SidebarShowsComikeList;
+    private void RaiseSideFolders()
+    {
+        OnPropertyChanged(nameof(PinnedFolders));
+        OnPropertyChanged(nameof(HasPinnedFolders));
+        OnPropertyChanged(nameof(PinnedSection));
+        OnPropertyChanged(nameof(PcDrives));
+        OnPropertyChanged(nameof(PcSection));
+    }
 
-    /// <summary>
-    /// サイドバーを閉じている間、下の段のツリーを画面の左に出すか（2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」）。
-    /// 作品の一覧・タグ別・作者のカード・重複の画面だけ（設定・バックアップは自分のツリー、ホーム・作者の棚・集めるは出さない）。
-    /// </summary>
-    public bool ShowInnerTree => IsSidebarCollapsed && !IsSplitShown && (IsGalleryPage || IsTagsPage || IsAuthorCardsPage || IsComikePage || IsDuplicatesPage || IsBackupPage || IsSettingsPage);
+    public bool PaneShowsTagTree => IsTagsPage || IsTagView;
+
+    public bool PaneShowsAuthorTree => !PaneShowsTagTree && !PaneShowsArtistList && (IsAuthorCardsPage || ShowAuthorTreeInView);
+
+    public bool PaneShowsDuplicateTree => IsDuplicatesPage;
+
+    public bool PaneShowsBackupTree => IsBackupPage;
+
+    public bool PaneShowsSettingsTree => IsSettingsPage;
+
+    /// <summary>作者のページの、ほかの作者へ移る一覧。</summary>
+    public bool PaneShowsArtistList => ShowAuthorParts;
+
+    /// <summary>サイドバーを閉じている間（アイコンだけで、フォルダーが見えない）だけ、作品の一覧の画面の左にフォルダーのツリーを出す。</summary>
+    public bool PaneShowsDiskTree => IsSidebarCollapsed && IsGalleryPage && !IsInboxPage && !PaneShowsTagTree && !PaneShowsAuthorTree && !PaneShowsArtistList;
+
+    /// <summary>画面の左の目次を出すか（ギャラリーとビューアを並べている間は、幅がないので出さない）。</summary>
+    public bool ShowInnerTree => !IsSplitShown
+        && (PaneShowsTagTree || PaneShowsAuthorTree || PaneShowsDuplicateTree || PaneShowsBackupTree || PaneShowsSettingsTree || PaneShowsArtistList || PaneShowsDiskTree);
 
     private void RaiseSidebarTree()
     {
         OnPropertyChanged(nameof(ShowInnerTree));
-        OnPropertyChanged(nameof(SidebarShowsTagTree));
-        OnPropertyChanged(nameof(SidebarShowsAuthorTree));
-        OnPropertyChanged(nameof(SidebarShowsDuplicateTree));
-        OnPropertyChanged(nameof(SidebarShowsBackupTree));
-        OnPropertyChanged(nameof(SidebarShowsSettingsTree));
-        OnPropertyChanged(nameof(SidebarShowsArtistList));
-        OnPropertyChanged(nameof(SidebarShowsComikeList));
+        OnPropertyChanged(nameof(PaneShowsTagTree));
+        OnPropertyChanged(nameof(PaneShowsAuthorTree));
+        OnPropertyChanged(nameof(PaneShowsDuplicateTree));
+        OnPropertyChanged(nameof(PaneShowsBackupTree));
+        OnPropertyChanged(nameof(PaneShowsSettingsTree));
+        OnPropertyChanged(nameof(PaneShowsArtistList));
         RaisePageLayout(); // 2026-11-27: 検索バー・パンくず
-        OnPropertyChanged(nameof(SidebarShowsDiskTree));
+        OnPropertyChanged(nameof(PaneShowsDiskTree));
     }
 
     /// <summary>フォルダーのツリーの行を押した: フォルダーの画面でなければ、フォルダーの画面に移ってから開く。</summary>

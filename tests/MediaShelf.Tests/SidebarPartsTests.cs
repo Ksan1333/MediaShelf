@@ -1,5 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
@@ -70,6 +72,54 @@ public sealed class SidebarPartsTests : IDisposable
         Assert.Contains("ツール", again.ClosedNavSections);
         again.ToggleNavSection("ツール");
         Assert.DoesNotContain("ツール", CreateShell().ClosedNavSections);
+    }
+
+    /// <summary>
+    /// 2026-12-17 ユーザー希望「サイドバーを完全に固定にしよう。お気に入り、ライブラリ、集める、作る、ツール、PCという順で」。
+    /// どの画面に移っても見出しの並びが変わらず、その画面だけの一覧は画面の中の左に出る（コミケモード・新着の整理には出さない）。
+    /// </summary>
+    [Fact]
+    public void Sidebar_IsTheSameOnEveryPage() => UiThread.Run(async () =>
+    {
+        _pins.Folders = [new(_temp.Combine("a"), "架空の棚 A")];
+        var shell = CreateShell();
+        await shell.RefreshPinnedAsync(force: true);
+        var view = new ShellView { DataContext = shell };
+        var side = (FrameworkElement)view.FindPart("SideScroll")!;
+        List<string> Headings() => [.. Inside(side).OfType<TextBlock>().Where(t => Shown(t) && t.FontWeight == FontWeights.SemiBold && t.DataContext is SideSection or CollectionViewGroup && t.Text.Length > 0)
+            .OrderBy(t => t.TranslatePoint(default, side).Y).Select(t => t.Text)];
+
+        foreach (var label in new[] { "ホーム", "フォルダー", "メディア別", "新着の整理", "重複", "バックアップ", "コミケモード", "設定", "タグの一覧" })
+        {
+            shell.SelectedNav = shell.NavItems.Single(n => n.Label == label);
+            UiThread.Layout(view, 1400, 1400);
+            Assert.Equal(["お気に入り", "ライブラリ", "集める", "作る", "ツール", "PC"], Headings());
+            Assert.Equal(label is "重複" or "バックアップ" or "設定" or "タグの一覧", shell.ShowInnerTree);
+        }
+        Assert.Equal("架空の棚 A", Assert.Single(shell.PinnedFolders).Header);
+
+        shell.ToggleNavSection("お気に入り");
+        shell.ToggleNavSection("PC");
+        UiThread.Layout(view, 1400, 1400);
+        Assert.False(Shown((UIElement)view.FindPart("PinnedTreeView")!));
+        Assert.False(Shown((UIElement)view.FindPart("DiskTreeView")!));
+
+        // 閉じている間はアイコンだけ。フォルダーが見えないので、一覧の画面の左にツリーを出す
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別");
+        shell.IsSidebarCollapsed = true;
+        UiThread.Layout(view, 1400, 1400);
+        Assert.True(Shown((UIElement)view.FindPart("InnerDiskTree")!));
+    });
+
+    private static IEnumerable<DependencyObject> Inside(DependencyObject root) =>
+        Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i)).SelectMany(c => Inside(c).Prepend(c));
+
+    private static bool Shown(DependencyObject element)
+    {
+        for (var node = element; node is not null; node = VisualTreeHelper.GetParent(node))
+            if (node is UIElement { Visibility: not Visibility.Visible })
+                return false;
+        return true;
     }
 
     /// <summary>タブの並びは 1 つだけで、ふだんはサイドバーに縦、設定で切ると窓のいちばん上に横。</summary>

@@ -14,6 +14,7 @@ public partial class ShellView : UserControl
     public ShellView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => InnerTreePane.Tag = e.NewSize.Width < 960; // 狭い窓では、画面の左の目次を細くする（SideTreePane）
         Templates.Host = this;
         ViewerListScroll.Attach(ViewerItemList); // サイドバーのメディアの一覧: 見ている作品が変わったら見えるようにする
         var version = typeof(ShellView).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?";
@@ -66,7 +67,6 @@ public partial class ShellView : UserControl
                 shell.ShortcutRequested += RunShortcut;
                 shell.SitePageRequested += OpenSitePage;
                 List.UpdateSortHeaders(shell);
-                PlaceSidebarTrees(shell); // 2026-11-27: 閉じたまま起動したら、ツリーは画面の左
                 PlaceTabs(shell);
                 shell.VideoWindow = _videoWindow;
                 // 2026-11-24: 新着の整理の「作者を登録…」は、集めるの作者の登録（X を探して入れる）を使う
@@ -147,18 +147,6 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>
-    /// サイドバーの上の段（項目の一覧）は項目の高さで、区切り線はツールの最後の項目のすぐ下（2026-11-27 ユーザー希望
-    /// 「区切り線はツールの重複のすぐ下においてほしい」）。窓が低いときだけ、下のツリーに 120 残して一覧をスクロールにする。
-    /// </summary>
-    internal void FitSideNavList()
-    {
-        // 閉じている間は下の段がないので、一覧は高さいっぱい
-        var collapsed = DataContext is ShellViewModel { IsSidebarCollapsed: true };
-        SideNavList.MaxHeight = collapsed ? double.PositiveInfinity : Math.Max(100, SidebarSplit.ActualHeight - 130);
-        FitTabs();
-    }
-
-    /// <summary>
     /// タブの並び（ScreenTabBox）を、サイドバーの下の段（縦）か、窓のいちばん上の帯（横）に置く（2026-12-16 ユーザー希望「画面の並べ方はこれ参考にして」）。
     /// 並びは 1 つだけで、選び・ドラッグ・右クリックはどちらでも同じ。
     /// </summary>
@@ -179,28 +167,6 @@ public partial class ShellView : UserControl
         ScreenTabBox.MaxHeight = side ? Math.Max(3, Math.Floor(Sidebar.ActualHeight * 0.3 / 34)) * 34 : double.PositiveInfinity;
         // 左のボタン（232）・＋ボタン（32）・窓のボタン（46×3）と、検索欄（240 と左右の空き 72）を残す
         ScreenTabBox.MaxWidth = side ? double.PositiveInfinity : Math.Max(0, ScreenTabStrip.ActualWidth - TopNav.Width - 32 - 46 * 3 - 240 - 72);
-    }
-
-    /// <summary>
-    /// サイドバーの下の段のツリー（SidebarTrees）を、閉じている間は画面の左（InnerTreePane）、開いている間はサイドバーに置く
-    /// （2026-11-27 ユーザー希望「フォルダは非表示になるので、内側にフォルダを表示する」）。ツリーは 1 つだけで、ドラッグで移す・スクロールの位置などはそのまま。
-    /// </summary>
-    private void PlaceSidebarTrees(ShellViewModel shell)
-    {
-        if (shell.IsSidebarCollapsed)
-        {
-            if (!ReferenceEquals(InnerTreePane.Child, SidebarTrees))
-            {
-                SidebarSplit.Children.Remove(SidebarTrees);
-                InnerTreePane.Child = SidebarTrees;
-            }
-        }
-        else if (!SidebarSplit.Children.Contains(SidebarTrees))
-        {
-            InnerTreePane.Child = null;
-            SidebarSplit.Children.Add(SidebarTrees);
-        }
-        FitSideNavList();
     }
 
     /// <summary>
@@ -363,7 +329,7 @@ public partial class ShellView : UserControl
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-        (ComikeHost.Content as MediaShelf.App.Collect.ComikePage)?.PlaceParts(ComikeSearchHost, ComikeSideHost);
+        (ComikeHost.Content as MediaShelf.App.Collect.ComikePage)?.PlaceParts(ComikeSearchHost);
     }
 
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -374,8 +340,6 @@ public partial class ShellView : UserControl
             List.UpdateSortHeaders(shell);
         if (e.PropertyName is nameof(ShellViewModel.IsGridView) or nameof(ShellViewModel.IsMasonry) or nameof(ShellViewModel.IsPostView) or nameof(ShellViewModel.IsGalleryPage))
             List.QueueDateRail();
-        if (e.PropertyName == nameof(ShellViewModel.IsSidebarCollapsed))
-            PlaceSidebarTrees(shell); // 2026-11-27
         if (e.PropertyName == nameof(ShellViewModel.IsPaletteOpen))
             ShowPalette(shell);
         if (e.PropertyName == nameof(ShellViewModel.ShowSideTabs))
@@ -516,7 +480,7 @@ public partial class ShellView : UserControl
         var folder = shell.IsFolderMode;
         // 2026-11-24 ユーザー指摘「フォルダー上で Ctrl+X や C、V がきかない」: 左のツリーで選んだフォルダーの切り取り・コピー（貼り付けは、開いているそのフォルダーへ）
         if (folder && !typing && !isRepeat && modifiers == ModifierKeys.Control && key is Key.X or Key.C
-            && DiskTreeView.IsKeyboardFocusWithin && DiskTreeView.SelectedItem is SideTreeNode { FolderPath: { } treeFolder })
+            && FolderTrees.FirstOrDefault(t => t.IsKeyboardFocusWithin)?.SelectedItem is SideTreeNode { FolderPath: { } treeFolder })
         {
             shell.CopyFolderToClipboard(treeFolder, key == Key.X);
             return true;

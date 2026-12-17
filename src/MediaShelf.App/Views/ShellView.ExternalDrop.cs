@@ -49,7 +49,7 @@ public partial class ShellView
         {
             if (node is FrameworkElement { DataContext: FolderItem or GroupCard } card && (card is ListViewItem || card.Name == "Card"))
                 return card.DataContext;
-            if (node is TreeViewItem { DataContext: SideTreeNode or MoveDestination } item)
+            if (node is TreeViewItem { DataContext: SideTreeNode } item)
                 return item.DataContext;
         }
         return null;
@@ -112,7 +112,7 @@ public partial class ShellView
         e.Handled = true;
     }
 
-    /// <summary>落とす先を目立たせる（一覧のフォルダー・メディアのカードは枠、左のツリーは行の色。新着の整理の入れる先のツリーは行を選ぶ）。null なら消す。</summary>
+    /// <summary>落とす先を目立たせる（一覧のフォルダー・メディアのカードは枠、左のツリーは行の色）。null なら消す。</summary>
     private void ShowExternalTarget(object? target, DragEventArgs e)
     {
         if (!ReferenceEquals(target, _externalTarget))
@@ -122,30 +122,17 @@ public partial class ShellView
         }
         SetGalleryDropTarget(target as GalleryItem);
         SetDiskTreeDropTarget(target as SideTreeNode);
-        var item = target is MoveDestination ? DropItemAt(e.OriginalSource as DependencyObject) : null;
-        if (!ReferenceEquals(item, _dropTarget))
-        {
-            ClearDropTarget();
-            _dropTarget = item;
-            if (item is not null)
-                item.IsSelected = true;
-        }
     }
 
     /// <summary>ツリーの行の上でしばらく止めたら中を開き、ツリー・一覧の端ではスクロールする（作品をドラッグするときと同じ。見えていない先へも落とせるように）。</summary>
     private void ExpandAndScroll(DragEventArgs e)
     {
-        if (_externalTarget is not null && DateTime.UtcNow - _externalTargetSince > HoverExpandDelay)
-        {
-            if (_externalTarget is SideTreeNode { IsExpanded: false, FolderPath: not null } node)
-                node.IsExpanded = true;
-            else if (_dropTarget is { IsExpanded: false } item)
-                item.IsExpanded = true;
-        }
-        if (DiskTreeView.IsVisible && IsInside(DiskTreeView, e))
-            AutoScroll(e, DiskTreeView);
-        else if (FolderTree.IsVisible && IsInside(FolderTree, e))
-            AutoScroll(e);
+        if (_externalTarget is SideTreeNode { IsExpanded: false, FolderPath: not null } node && DateTime.UtcNow - _externalTargetSince > HoverExpandDelay)
+            node.IsExpanded = true;
+        if (Side.SideScroll.IsVisible && IsInside(Side.SideScroll, e))
+            AutoScroll(e, Side.SideScroll);
+        else if (Trees.InnerDiskTree.IsVisible && IsInside(Trees.InnerDiskTree, e))
+            AutoScroll(e, Trees.InnerDiskTree);
         else if (CardList.IsVisible && IsInside(CardList, e))
             AutoScroll(e, CardList);
         else if (MasonryList.IsVisible && IsInside(MasonryList, e))

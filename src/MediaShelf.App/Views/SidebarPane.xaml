@@ -4,7 +4,7 @@
                  xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
                  xmlns:themes="clr-namespace:MediaShelf.App.Themes"
              xmlns:views="clr-namespace:MediaShelf.App.Views" FontSize="14">
-    <!-- サイドバー。項目の一覧・下の段のツリー・ビューアの間のメディアの一覧・縦のタブ -->
+    <!-- サイドバー。ホーム・お気に入り・項目の一覧・PC・設定（どの画面でも同じ並び）と、ビューアの間のメディアの一覧・縦のタブ -->
     <views:ShellPage.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -47,6 +47,82 @@
                     </DataTrigger>
                 </Style.Triggers>
             </Style>
+
+            <!-- 項目の行（ホームと、見出しごとの項目で同じ） -->
+            <Style x:Key="SideNavItem" TargetType="ListBoxItem" BasedOn="{StaticResource NavItem}">
+                <Style.Triggers>
+                    <!-- 2026-11-27: 閉じている間はアイコンだけなので、余白を左右同じに -->
+                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                        <Setter Property="Padding" Value="5" />
+                    </DataTrigger>
+                </Style.Triggers>
+                <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}" />
+                <Setter Property="ContextMenu" Value="{DynamicResource NavMenu}" />
+                <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnNavRightButtonDown" />
+                <EventSetter Event="MouseLeftButtonUp" Handler="OnNavItemClick" />
+            </Style>
+
+            <DataTemplate x:Key="SideNavRow" DataType="{x:Type vm:NavItem}">
+                <StackPanel Orientation="Horizontal" Style="{StaticResource SidebarNavRow}">
+                    <Border Style="{StaticResource NavTile}">
+                        <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="16" Text="{Binding Glyph}" Foreground="{Binding Converter={x:Static views:NavTiles.Brush}}" />
+                    </Border>
+                    <TextBlock Margin="8,0,0,0" Text="{Binding Label}" FontSize="13" VerticalAlignment="Center" Style="{StaticResource SidebarLabel}" />
+                    <!-- 生成の進み具合（2026-12-16） -->
+                    <StackPanel x:Name="Badge" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
+                        <Ellipse Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" />
+                        <TextBlock Margin="5,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Style="{StaticResource SidebarLabel}"
+                                   Text="{Binding DataContext.CreateBadge, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                    </StackPanel>
+                </StackPanel>
+                <DataTemplate.Triggers>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding Label}" Value="生成" />
+                            <Condition Binding="{Binding DataContext.HasCreateBadge, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
+                        </MultiDataTrigger.Conditions>
+                        <Setter TargetName="Badge" Property="Visibility" Value="Visible" />
+                    </MultiDataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+
+            <!-- 見出し（お気に入り・ライブラリ・集める・作る・ツール・PC）。押すと、そのまとまりを閉じる・開く -->
+            <DataTemplate x:Key="SideSectionHeader">
+                <StackPanel x:Name="Header" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnNavSectionClick" ToolTip="押すと閉じる・開く">
+                    <Border Height="1" Margin="8,7,8,0" Background="{DynamicResource BorderBrush}" />
+                    <DockPanel Margin="10,8,12,4">
+                        <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}">
+                            <TextBlock.Visibility>
+                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.WhenClosed}">
+                                    <Binding Path="Name" />
+                                    <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                    <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                </MultiBinding>
+                            </TextBlock.Visibility>
+                        </TextBlock>
+                        <!-- 2026-12-16: 閉じている間は、中の項目の数も出す -->
+                        <TextBlock DockPanel.Dock="Right" Margin="0,0,6,0" Text="{Binding ItemCount}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}">
+                            <TextBlock.Visibility>
+                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.WhenClosed}">
+                                    <Binding Path="Name" />
+                                    <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                    <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                </MultiBinding>
+                            </TextBlock.Visibility>
+                        </TextBlock>
+                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SubtleTextBrush}" />
+                    </DockPanel>
+                </StackPanel>
+                <DataTemplate.Triggers>
+                    <!-- 閉じている間は見出しの文字を出さない（アイコンだけ）。同日ユーザー希望「サイドバーの閉じた時のアイコンの位置は閉じてないときと同じ高さにおいて」で、見出しの高さは残す -->
+                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
+                        <Setter TargetName="Header" Property="Visibility" Value="Hidden" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Name}" Value="">
+                        <Setter TargetName="Header" Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
         </ResourceDictionary>
     </views:ShellPage.Resources>
     <Border x:Name="Sidebar" Margin="8,0,0,6" Background="Transparent">
@@ -131,270 +207,115 @@
             <!-- ルートの一覧は v0.57.0 から設定の「ルート」だけに出す（サイドバーの項目が隠れるため。2026-11-04 ユーザー指定） -->
 
             <Grid>
-            <!-- 2026-11-27 ユーザー希望「フォルダはサイドバーの下の方に移動してみて。つまり、サイドバーを一つにする。サイドバーの真ん中あたりで分割線」:
-                 上に項目の一覧、区切り線（ドラッグで高さを変えられる）の下にツリー。ふだんはフォルダーのツリー（押すとフォルダーの画面で開く）、
-                 タグ別・作者別ではそのツリー（メディア別もフォルダーのツリー。ユーザー回答「いつもフォルダーのツリー」） -->
-            <!-- 同日ユーザー希望「区切り線はツールの重複のすぐ下においてほしい」: 上の段は項目の高さ（Auto）。窓が低いときは下の段に 130 残して上の段をスクロール（OnSidebarSplitSizeChanged） -->
-            <Grid x:Name="SidebarSplit" Style="{StaticResource SidebarNavPart}" SizeChanged="OnSidebarSplitSizeChanged">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <!-- 閉じている間はツリーを画面の中（InnerTreePane）に出すので、下の段はなし -->
-                <RowDefinition>
-                    <RowDefinition.Style>
-                        <Style TargetType="RowDefinition">
-                            <Setter Property="Height" Value="*" />
-                            <Setter Property="MinHeight" Value="80" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
-                                    <Setter Property="Height" Value="0" />
-                                    <Setter Property="MinHeight" Value="0" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </RowDefinition.Style>
-                </RowDefinition>
-            </Grid.RowDefinitions>
-            <ListBox x:Name="SideNavList" Grid.Row="0" ItemsSource="{Binding NavView}" SelectedItem="{Binding SidebarNav}"
-                     views:SelectOnPress.IsEnabled="True"
-                     BorderThickness="0" Background="Transparent"
-                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                <!-- v0.71.0: 右クリックで「新しいタブで開く」（右クリックでは選ばない）、中クリックでも新しいタブに開く -->
-                <ListBox.ItemContainerStyle>
-                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource NavItem}">
+            <!-- どの画面でも同じ並び（2026-12-17 ユーザー希望「サイドバーを完全に固定にしよう。お気に入り、ライブラリ、集める、作る、ツール、PCという順で」）。
+                 その画面だけの一覧は、画面の中の左（ScreenTreePane）に出す。入りきらないときは、全体を 1 つのスクロールで送る -->
+            <ScrollViewer x:Name="SideScroll" Margin="0,0,-8,0" Focusable="False" HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="OnSideWheel">
+                <ScrollViewer.Style>
+                    <Style TargetType="ScrollViewer" BasedOn="{StaticResource {x:Type ScrollViewer}}">
+                        <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+                        <!-- スクロールバーは項目の上に重ね、マウスを乗せている間だけ出す（出し入れで項目の幅が変わらないように） -->
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="ScrollViewer">
+                                    <Grid Background="Transparent">
+                                        <ScrollContentPresenter />
+                                        <ScrollBar x:Name="PART_VerticalScrollBar" HorizontalAlignment="Right" Opacity="0" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
+                                                   Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}" Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" />
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="PART_VerticalScrollBar" Property="Opacity" Value="1" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
                         <Style.Triggers>
-                            <!-- 2026-11-27: 閉じている間はアイコンだけなので、余白を左右同じに -->
-                            <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                                <Setter Property="Padding" Value="5" />
+                            <DataTrigger Binding="{Binding IsNavVisible}" Value="False">
+                                <Setter Property="Visibility" Value="Collapsed" />
                             </DataTrigger>
-                        </Style.Triggers>
-                        <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}" />
-                        <Setter Property="ContextMenu" Value="{DynamicResource NavMenu}" />
-                        <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnNavRightButtonDown" />
-                        <EventSetter Event="MouseLeftButtonUp" Handler="OnNavItemClick" />
-                    </Style>
-                </ListBox.ItemContainerStyle>
-                <!-- セクション見出し（ライブラリ / アプリ） -->
-                <ListBox.Style>
-                    <Style TargetType="ListBox">
-                        <Style.Triggers>
                             <DataTrigger Binding="{Binding IsSidebarCollapsed}" Value="True">
-                                <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Hidden" />
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Setter Property="VerticalScrollBarVisibility" Value="Hidden" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
-                </ListBox.Style>
-                <ListBox.GroupStyle>
-                    <GroupStyle>
-                        <!-- 2026-12-16: 見出しを押すと、そのまとまりを閉じる・開く（お気に入り・PC・タブも並ぶので、低い窓ではすぐいっぱいになるため） -->
-                        <GroupStyle.ContainerStyle>
-                            <Style TargetType="GroupItem">
-                                <Setter Property="Template">
-                                    <Setter.Value>
-                                        <ControlTemplate TargetType="GroupItem">
-                                            <StackPanel>
-                                                <ContentPresenter />
-                                                <ItemsPresenter>
-                                                    <ItemsPresenter.Visibility>
-                                                        <MultiBinding Converter="{x:Static views:NavSectionVisibility.Instance}">
-                                                            <Binding Path="Name" />
-                                                            <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                                            <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                                        </MultiBinding>
-                                                    </ItemsPresenter.Visibility>
-                                                </ItemsPresenter>
-                                            </StackPanel>
-                                        </ControlTemplate>
-                                    </Setter.Value>
-                                </Setter>
-                            </Style>
-                        </GroupStyle.ContainerStyle>
-                        <GroupStyle.HeaderTemplate>
-                            <DataTemplate>
-                                <StackPanel x:Name="Header" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnNavSectionClick" ToolTip="押すと閉じる・開く">
-                                    <Border Height="1" Margin="8,7,8,0" Background="{DynamicResource BorderBrush}" />
-                                    <DockPanel Margin="10,8,12,4">
-                                        <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}">
-                                            <TextBlock.Visibility>
-                                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.WhenClosed}">
-                                                    <Binding Path="Name" />
-                                                    <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                                    <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                                </MultiBinding>
-                                            </TextBlock.Visibility>
-                                        </TextBlock>
-                                        <!-- 2026-12-16: 閉じている間は、中の項目の数も出す -->
-                                        <TextBlock DockPanel.Dock="Right" Margin="0,0,6,0" Text="{Binding ItemCount}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}">
-                                            <TextBlock.Visibility>
-                                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.WhenClosed}">
-                                                    <Binding Path="Name" />
-                                                    <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                                    <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                                </MultiBinding>
-                                            </TextBlock.Visibility>
-                                        </TextBlock>
-                                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SubtleTextBrush}" />
-                                    </DockPanel>
-                                </StackPanel>
-                                <DataTemplate.Triggers>
-                                    <!-- 閉じている間は見出しの文字を出さない（アイコンだけ）。同日ユーザー希望「サイドバーの閉じた時のアイコンの位置は閉じてないときと同じ高さにおいて」で、見出しの高さは残す -->
-                                    <DataTrigger Binding="{Binding DataContext.IsSidebarCollapsed, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
-                                        <Setter TargetName="Header" Property="Visibility" Value="Hidden" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding Name}" Value="">
-                                        <Setter TargetName="Header" Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                </DataTemplate.Triggers>
-                            </DataTemplate>
-                        </GroupStyle.HeaderTemplate>
-                    </GroupStyle>
-                </ListBox.GroupStyle>
-                <ListBox.ItemTemplate>
-                    <DataTemplate DataType="{x:Type vm:NavItem}">
-                        <StackPanel Orientation="Horizontal" Style="{StaticResource SidebarNavRow}">
-                            <Border Style="{StaticResource NavTile}">
-                                <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="16" Text="{Binding Glyph}" Foreground="{Binding Converter={x:Static views:NavTiles.Brush}}" />
-                            </Border>
-                            <TextBlock Margin="8,0,0,0" Text="{Binding Label}" FontSize="13" VerticalAlignment="Center" Style="{StaticResource SidebarLabel}" />
-                            <!-- 生成の進み具合（2026-12-16） -->
-                            <StackPanel x:Name="Badge" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed">
-                                <Ellipse Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center" />
-                                <TextBlock Margin="5,0,0,0" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Style="{StaticResource SidebarLabel}"
-                                           Text="{Binding DataContext.CreateBadge, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                            </StackPanel>
+                </ScrollViewer.Style>
+                <StackPanel Margin="0,0,8,12">
+                    <ListBox x:Name="HomeNavList" ItemsSource="{Binding HomeNavs}" SelectedItem="{Binding HomeNav}" views:SelectOnPress.IsEnabled="True"
+                             BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             ItemContainerStyle="{StaticResource SideNavItem}" ItemTemplate="{StaticResource SideNavRow}" />
+                    <StackPanel Visibility="{Binding HasPinnedFolders, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel Style="{StaticResource SidebarExpandedOnly}">
+                            <ContentControl Focusable="False" Content="{Binding PinnedSection}" ContentTemplate="{StaticResource SideSectionHeader}" />
+                            <TreeView x:Name="PinnedTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding PinnedFolders}" AutomationProperties.Name="お気に入りのフォルダー"
+                                      MaxHeight="{Binding ViewportHeight, ElementName=SideScroll}"
+                                      AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop">
+                                <TreeView.Visibility>
+                                    <MultiBinding Converter="{x:Static views:NavSectionVisibility.Instance}">
+                                        <Binding Path="PinnedSection.Name" />
+                                        <Binding Path="ClosedNavSections" />
+                                        <Binding Path="IsSidebarCollapsed" />
+                                    </MultiBinding>
+                                </TreeView.Visibility>
+                                <TreeView.Resources>
+                                    <themes:RowColors />
+                                </TreeView.Resources>
+                            </TreeView>
                         </StackPanel>
-                        <DataTemplate.Triggers>
-                            <MultiDataTrigger>
-                                <MultiDataTrigger.Conditions>
-                                    <Condition Binding="{Binding Label}" Value="生成" />
-                                    <Condition Binding="{Binding DataContext.HasCreateBadge, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
-                                </MultiDataTrigger.Conditions>
-                                <Setter TargetName="Badge" Property="Visibility" Value="Visible" />
-                            </MultiDataTrigger>
-                        </DataTemplate.Triggers>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
-            </ListBox>
-            <!-- 同日ユーザー希望「サイドバーの分割線が重複のすぐ下にありすぎて違和感なので、少しスペースを設けて」: 線の上に 10 あける -->
-            <GridSplitter x:Name="SidebarSplitter" Grid.Row="1" Height="11" Margin="0,10,0,0" Style="{StaticResource SidebarExpandedOnly}" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"
-                          Cursor="SizeNS" Focusable="False" ResizeBehavior="PreviousAndNext" ToolTip="ドラッグで高さを変えます">
-                <GridSplitter.Template>
-                    <ControlTemplate TargetType="GridSplitter">
-                        <Border Background="Transparent">
-                            <Border Height="1" Margin="8,0" Background="{DynamicResource BorderBrush}" VerticalAlignment="Center" />
-                        </Border>
-                    </ControlTemplate>
-                </GridSplitter.Template>
-            </GridSplitter>
-            <!-- 右の余白（8）にスクロールバーを入れて、ドライブの空きが切れないようにする -->
-            <Grid x:Name="SidebarTrees" Grid.Row="2" Margin="0,0,-8,0" TextElement.FontSize="13">
-                <TreeView x:Name="DiskTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="disk" AutomationProperties.Name="フォルダーのツリー"
-                          AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop"
-                          Visibility="{Binding SidebarShowsDiskTree, Converter={StaticResource BoolToVisibility}}">
-                    <TreeView.Resources>
-                        <themes:RowColors />
-                    </TreeView.Resources>
-                </TreeView>
-                <!-- 2026-11-27 ユーザー希望「作者別のレイアウトが大きく違うのが少し気になる。どうにかして統一できないだろうか？作者一覧をサイドバーに移してしまうとか」: 作者の一覧（CreatorList）。
-                     2026-12-16: 作者の棚（作者別）を作ったので、作者のページを開いている間だけ -->
-                <ContentControl x:Name="ArtistsSideHost" Focusable="False" Visibility="{Binding SidebarShowsArtistList, Converter={StaticResource BoolToVisibility}}" />
-                <!-- 2026-12-15: コミケモードのサークルの一覧（作者別と同じ置き方。ComikePage.PlaceParts） -->
-                <ContentControl x:Name="ComikeSideHost" Focusable="False" Visibility="{Binding SidebarShowsComikeList, Converter={StaticResource BoolToVisibility}}" />
-                <TreeView Style="{DynamicResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり"
-                          Visibility="{Binding SidebarShowsAuthorTree, Converter={StaticResource BoolToVisibility}}">
-                    <TreeView.Resources>
-                        <themes:RowColors />
-                    </TreeView.Resources>
-                </TreeView>
-                <TreeView x:Name="TagTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり"
-                          Visibility="{Binding SidebarShowsTagTree, Converter={StaticResource BoolToVisibility}}">
-                    <TreeView.Resources>
-                        <themes:RowColors />
-                    </TreeView.Resources>
-                </TreeView>
-                <!-- 2026-11-27 ユーザー希望「新着の整理、重複のときは内側のサイドバーを外側のサイドバーのフォルダに置き換えてほしい」:
-                     新着の整理は入れる先のツリー（2026-11-12。作品をドラッグしてフォルダーに落とすと、そこへ移す）、重複は種類のツリー -->
-                <DockPanel Visibility="{Binding ShowFolderTree, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock DockPanel.Dock="Top" Margin="4,0,4,6" FontSize="13" Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"
-                               Text="作品をフォルダーへドラッグすると移します（Ctrl・Shift で複数選べます）" />
-                    <TreeView x:Name="FolderTree" ItemsSource="{Binding DestinationGroups}" views:ScrollMemory.Key="inbox" Background="Transparent" BorderThickness="0"
-                              Foreground="{DynamicResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AllowDrop="True"
-                              DragOver="OnFolderTreeDragOver" DragLeave="OnFolderTreeDragLeave" Drop="OnFolderTreeDrop"
-                              AutomationProperties.Name="入れる先のフォルダー">
-                        <TreeView.Resources>
-                            <ResourceDictionary>
-                                <ResourceDictionary.MergedDictionaries>
-                                    <themes:RowColors Inactive="Surface3" />
-                                </ResourceDictionary.MergedDictionaries>
-                                <HierarchicalDataTemplate DataType="{x:Type vm:MoveDestination}" ItemsSource="{Binding Children}">
-                                    <StackPanel x:Name="Row" Orientation="Horizontal" Margin="0,3" Background="Transparent" ToolTip="{Binding FolderText}">
-                                        <StackPanel.ContextMenu>
-                                            <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                                <!-- 2026-11-20 ユーザー希望「入れる先で新しいフォルダを追加はなくていい」: 「新しいフォルダーを作って入れる…」はなくした -->
-                                                <MenuItem Style="{StaticResource DarkMenuItem}" Header="選んだ作品をここに入れる" Command="{Binding Command}" CommandParameter="{Binding}" />
-                                            </ContextMenu>
-                                        </StackPanel.ContextMenu>
-                                        <TextBlock x:Name="Glyph" Width="22" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13"
-                                                   Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
-                                        <TextBlock x:Name="Name" Text="{Binding TreeHeader}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                    <HierarchicalDataTemplate.Triggers>
-                                        <DataTrigger Binding="{Binding Kind}" Value="Group">
-                                            <Setter TargetName="Glyph" Property="Text" Value="&#xE8F1;" />
-                                            <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                            <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
-                                            <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
-                                            <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
-                                        </DataTrigger>
-                                        <DataTrigger Binding="{Binding Kind}" Value="Placeholder">
-                                            <Setter TargetName="Glyph" Property="Text" Value="" />
-                                            <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource MutedBrush}" />
-                                            <Setter TargetName="Row" Property="ContextMenu" Value="{x:Null}" />
-                                            <Setter TargetName="Row" Property="ToolTip" Value="{x:Null}" />
-                                        </DataTrigger>
-                                    </HierarchicalDataTemplate.Triggers>
-                                </HierarchicalDataTemplate>
-                            </ResourceDictionary>
-                        </TreeView.Resources>
-                        <TreeView.ItemContainerStyle>
-                            <Style TargetType="TreeViewItem">
-                                <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
-                                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                                <Setter Property="Padding" Value="4,1" />
-                                <Style.Triggers>
-                                    <!-- 「ここに入れる」はツリーに出さない（右クリックに出す）。中にフォルダーがないフォルダーは開くしるしを出さない -->
-                                    <DataTrigger Binding="{Binding IsTreeNode}" Value="False">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                    </DataTrigger>
-                                    <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
-                                        <Setter Property="Focusable" Value="False" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TreeView.ItemContainerStyle>
-                    </TreeView>
-                </DockPanel>
-                <TreeView Style="{DynamicResource SideTree}" ItemsSource="{Binding DuplicateTree}" AutomationProperties.Name="重複の種類"
-                          Visibility="{Binding SidebarShowsDuplicateTree, Converter={StaticResource BoolToVisibility}}">
-                    <TreeView.Resources>
-                        <themes:RowColors />
-                    </TreeView.Resources>
-                </TreeView>
-                <!-- 2026-11-27 ユーザー希望「バックアップのサイドバーもサイドバーに入れて」: 前は画面の左の欄（BackupTreePane） -->
-                <TreeView x:Name="SettingsSideTree" Style="{DynamicResource SideTree}" ItemsSource="{Binding SettingsTree}" AutomationProperties.Name="設定の節"
-                          Visibility="{Binding SidebarShowsSettingsTree, Converter={StaticResource BoolToVisibility}}">
-                    <TreeView.Resources>
-                        <themes:RowColors />
-                    </TreeView.Resources>
-                </TreeView>
-                <TreeView x:Name="BackupSideTree" Style="{DynamicResource SideTree}" ItemsSource="{Binding BackupTree}" AutomationProperties.Name="バックアップの節"
-                          Visibility="{Binding SidebarShowsBackupTree, Converter={StaticResource BoolToVisibility}}">
-                    <TreeView.Resources>
-                        <themes:RowColors />
-                    </TreeView.Resources>
-                </TreeView>
-            </Grid>
-            </Grid>
+                    </StackPanel>
+                    <ListBox x:Name="SideNavList" ItemsSource="{Binding NavView}" SelectedItem="{Binding SidebarNav}"
+                             views:SelectOnPress.IsEnabled="True"
+                             BorderThickness="0" Background="Transparent"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             ItemContainerStyle="{StaticResource SideNavItem}" ItemTemplate="{StaticResource SideNavRow}">
+                        <ListBox.GroupStyle>
+                            <GroupStyle HeaderTemplate="{StaticResource SideSectionHeader}">
+                                <!-- 2026-12-16: 見出しを押すと、そのまとまりを閉じる・開く（お気に入り・PC・タブも並ぶので、低い窓ではすぐいっぱいになるため） -->
+                                <GroupStyle.ContainerStyle>
+                                    <Style TargetType="GroupItem">
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="GroupItem">
+                                                    <StackPanel>
+                                                        <ContentPresenter />
+                                                        <ItemsPresenter>
+                                                            <ItemsPresenter.Visibility>
+                                                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.Instance}">
+                                                                    <Binding Path="Name" />
+                                                                    <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                                    <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                                </MultiBinding>
+                                                            </ItemsPresenter.Visibility>
+                                                        </ItemsPresenter>
+                                                    </StackPanel>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </GroupStyle.ContainerStyle>
+                            </GroupStyle>
+                        </ListBox.GroupStyle>
+                    </ListBox>
+                    <StackPanel Style="{StaticResource SidebarExpandedOnly}">
+                        <ContentControl Focusable="False" Content="{Binding PcSection}" ContentTemplate="{StaticResource SideSectionHeader}" />
+                        <TreeView x:Name="DiskTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding PcDrives}" AutomationProperties.Name="PC のドライブ"
+                                  MaxHeight="{Binding ViewportHeight, ElementName=SideScroll}"
+                                  AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop">
+                            <TreeView.Visibility>
+                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.Instance}">
+                                    <Binding Path="PcSection.Name" />
+                                    <Binding Path="ClosedNavSections" />
+                                    <Binding Path="IsSidebarCollapsed" />
+                                </MultiBinding>
+                            </TreeView.Visibility>
+                            <TreeView.Resources>
+                                <themes:RowColors />
+                            </TreeView.Resources>
+                        </TreeView>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
             <!-- ビューアだけのとき: サイドバーにメディアの一覧（表示中の一覧でアプリ内で開ける作品）を出す。選ぶとその作品に移る -->
             <DockPanel>
                 <!-- 2026-11-27: サイドバーを閉じている間は、ビューアでもメディアの一覧ではなく項目のアイコンの列 -->

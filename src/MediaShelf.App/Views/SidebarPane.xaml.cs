@@ -6,17 +6,34 @@ using MediaShelf.App.ViewModels;
 
 namespace MediaShelf.App.Views;
 
-/// <summary>サイドバー。項目の一覧・下の段のツリー・ビューアの間のメディアの一覧・縦のタブ（ShellView の部品）。</summary>
+/// <summary>サイドバー。ホーム・お気に入り・項目の一覧・PC・設定・ビューアの間のメディアの一覧・縦のタブ（ShellView の部品）。</summary>
 public partial class SidebarPane : ShellPage
 {
     public SidebarPane() => InitializeComponent();
 
-    private void OnSidebarSplitSizeChanged(object sender, SizeChangedEventArgs e) => ShellHost?.FitSideNavList();
+    /// <summary>
+    /// ホイール: サイドバー全体を送る（中の一覧とツリーは、自分では送らないのにホイールを受け取ってしまう）。
+    /// 中身が多くて自分で送れるツリーの上では、端に着くまではそのツリーを送る。
+    /// </summary>
+    private void OnSideWheel(object sender, MouseWheelEventArgs e)
+    {
+        for (var node = e.OriginalSource as DependencyObject; node is not null && !ReferenceEquals(node, SideScroll); node = ShellView.ParentOf(node))
+            if (node is ScrollViewer { ScrollableHeight: > 0 } inner && (e.Delta > 0 ? inner.VerticalOffset > 0 : inner.VerticalOffset < inner.ScrollableHeight))
+                return;
+        SideScroll.ScrollToVerticalOffset(SideScroll.VerticalOffset - e.Delta / 120.0 * 48);
+        e.Handled = true;
+    }
 
-    /// <summary>左の一覧の見出し（ライブラリ・集める・ツール）を押した: そのまとまりを閉じる・開く。</summary>
+    /// <summary>見出し（お気に入り・ライブラリ・集める・作る・ツール・PC）を押した: そのまとまりを閉じる・開く。</summary>
     private void OnNavSectionClick(object sender, MouseButtonEventArgs e)
     {
-        if (sender is FrameworkElement { DataContext: CollectionViewGroup { Name: string section } } && DataContext is ShellViewModel shell)
+        var section = (sender as FrameworkElement)?.DataContext switch
+        {
+            CollectionViewGroup { Name: string name } => name,
+            SideSection side => side.Name,
+            _ => null,
+        };
+        if (section is not null && DataContext is ShellViewModel shell)
             shell.ToggleNavSection(section);
     }
 
@@ -95,7 +112,4 @@ public partial class SidebarPane : ShellPage
     private void OnDiskTreeDragOver(object sender, DragEventArgs e) => ShellHost?.OnDiskTreeDragOver(sender, e);
     private void OnDiskTreeDragLeave(object sender, DragEventArgs e) => ShellHost?.OnDiskTreeDragLeave(sender, e);
     private void OnDiskTreeDrop(object sender, DragEventArgs e) => ShellHost?.OnDiskTreeDrop(sender, e);
-    private void OnFolderTreeDragOver(object sender, DragEventArgs e) => ShellHost?.OnFolderTreeDragOver(sender, e);
-    private void OnFolderTreeDragLeave(object sender, DragEventArgs e) => ShellHost?.OnFolderTreeDragLeave(sender, e);
-    private void OnFolderTreeDrop(object sender, DragEventArgs e) => ShellHost?.OnFolderTreeDrop(sender, e);
 }

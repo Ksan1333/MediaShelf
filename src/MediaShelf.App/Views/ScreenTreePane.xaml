@@ -1,0 +1,56 @@
+<views:ShellPage x:Class="MediaShelf.App.Views.ScreenTreePane"
+                 xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                 xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                 xmlns:themes="clr-namespace:MediaShelf.App.Themes"
+                 xmlns:views="clr-namespace:MediaShelf.App.Views" FontSize="14">
+    <!-- 画面の左の目次（設定・タグの一覧・作者のページ・重複・バックアップ）。サイドバーはどの画面でも同じなので、その画面だけの一覧はここに出す。
+         サイドバーを閉じている間は、作品の一覧の画面ではフォルダーのツリーを出す -->
+    <views:ShellPage.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        </ResourceDictionary>
+    </views:ShellPage.Resources>
+    <Grid TextElement.FontSize="13">
+        <TreeView x:Name="InnerDiskTree" Style="{DynamicResource SideTree}" ItemsSource="{Binding DiskTree}" views:ScrollMemory.Key="inner-disk" AutomationProperties.Name="フォルダーのツリー"
+                  AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop"
+                  Visibility="{Binding PaneShowsDiskTree, Converter={StaticResource BoolToVisibility}}">
+            <TreeView.Resources>
+                <themes:RowColors />
+            </TreeView.Resources>
+        </TreeView>
+        <ContentControl x:Name="ArtistsSideHost" Focusable="False" Visibility="{Binding PaneShowsArtistList, Converter={StaticResource BoolToVisibility}}" />
+        <TreeView Style="{DynamicResource SideTree}" ItemsSource="{Binding AuthorTree}" views:ScrollMemory.Key="authors" AutomationProperties.Name="作者のまとまり"
+                  Visibility="{Binding PaneShowsAuthorTree, Converter={StaticResource BoolToVisibility}}">
+            <TreeView.Resources>
+                <themes:RowColors />
+            </TreeView.Resources>
+        </TreeView>
+        <TreeView x:Name="TagTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding TagTree}" views:ScrollMemory.Key="tags" AutomationProperties.Name="タグのまとまり"
+                  Visibility="{Binding PaneShowsTagTree, Converter={StaticResource BoolToVisibility}}">
+            <TreeView.Resources>
+                <themes:RowColors />
+            </TreeView.Resources>
+        </TreeView>
+        <TreeView Style="{DynamicResource SideTree}" ItemsSource="{Binding DuplicateTree}" AutomationProperties.Name="重複の種類"
+                  Visibility="{Binding PaneShowsDuplicateTree, Converter={StaticResource BoolToVisibility}}">
+            <TreeView.Resources>
+                <themes:RowColors />
+            </TreeView.Resources>
+        </TreeView>
+        <TreeView x:Name="SettingsSideTree" Style="{DynamicResource SideTree}" ItemsSource="{Binding SettingsTree}" AutomationProperties.Name="設定の節"
+                  Visibility="{Binding PaneShowsSettingsTree, Converter={StaticResource BoolToVisibility}}">
+            <TreeView.Resources>
+                <themes:RowColors />
+            </TreeView.Resources>
+        </TreeView>
+        <TreeView x:Name="BackupSideTree" Style="{DynamicResource SideTree}" ItemsSource="{Binding BackupTree}" AutomationProperties.Name="バックアップの節"
+                  Visibility="{Binding PaneShowsBackupTree, Converter={StaticResource BoolToVisibility}}">
+            <TreeView.Resources>
+                <themes:RowColors />
+            </TreeView.Resources>
+        </TreeView>
+    </Grid>
+</views:ShellPage>

@@ -330,7 +330,7 @@ public sealed class CreatePageTests : IDisposable
     public void Run_ShowsABarOnOtherPages() => Run((shell, hub) =>
     {
         shell.OpenCreatePage(ShellViewModel.ResultsLabel);
-        Assert.True(shell.SidebarShowsDiskTree);
+        Assert.False(shell.ShowInnerTree);
         DemoKiln.PoseRun(hub);
         var bar = Assert.Single(shell.Activities);
         Assert.Equal(75, bar.Percent);

@@ -10,7 +10,7 @@ public sealed partial class ShellViewModel
 {
     /// <summary>左の一覧を閉じている。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SidebarToggleText), nameof(ShowInnerTree), nameof(SideTabsIconOnly))]
+    [NotifyPropertyChangedFor(nameof(SidebarToggleText), nameof(PaneShowsDiskTree), nameof(ShowInnerTree), nameof(SideTabsIconOnly))]
     public partial bool IsSidebarCollapsed { get; set; }
 
     /// <summary>
@@ -24,7 +24,7 @@ public sealed partial class ShellViewModel
     /// <summary>今、タブをサイドバーに出すか（ギャラリーと並べている間はサイドバーがないので、上に出す）。</summary>
     public bool ShowSideTabs => TabsInSidebar && !IsSplitShown;
 
-    /// <summary>左の一覧で閉じてある見出し（ライブラリ・集める・ツール）。設定ファイルでは、ツリーのまとまりと一緒に覚える。</summary>
+    /// <summary>左の一覧で閉じてある見出し（お気に入り・ライブラリ・集める・作る・ツール・PC）。設定ファイルでは、ツリーのまとまりと一緒に覚える。</summary>
     public IReadOnlyCollection<string> ClosedNavSections { get; private set; } = [];
 
     /// <summary>見出しを押した。閉じたサイドバーではアイコンをいつも全部出すので、切り替えない。</summary>
@@ -34,6 +34,8 @@ public sealed partial class ShellViewModel
             return;
         if (!_closedGroups.Remove(section))
             _closedGroups.Add(section);
+        if (_diskTree?.FirstOrDefault(n => n.Key == section) is { } folders)
+            folders.IsExpanded = !_closedGroups.Contains(section); // 閉じたサイドバーの代わりに出すツリーも同じに
         RefreshNavSections();
         SaveSettings();
     }

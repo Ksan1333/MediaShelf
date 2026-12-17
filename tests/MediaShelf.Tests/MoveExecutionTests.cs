@@ -198,7 +198,6 @@ public sealed class MoveExecutionTests : IDisposable
     public async Task FolderTree_DropsSelectedWorksIntoASubfolder_AndKeepsTheTreeOpen()
     {
         var shell = InboxShell(new Dialogs { ConfirmResult = false });
-        Assert.True(shell.ShowFolderTree);
         Assert.True(shell.DestinationGroups.Single(g => g.Header == "アニメ").IsExpanded); // メディアのまとまりは開いておく
         Assert.Equal("20_anime", shell.Destinations.Single(d => d.Header == "アニメ: 20_anime").TreeHeader); // 「アニメ: 」は付けない
         shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().Single(c => c.Label == "動画")); // 新着の整理はメディアのカードから

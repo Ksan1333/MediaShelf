@@ -15,7 +15,7 @@ public partial class ShellViewModel
     public NavItem? SidebarNav
     {
         // 下の段（ガイド・設定）と、左の一覧にない画面（タグの一覧・タグの画面）を開いているときは、左の一覧では何も選ばない（選んだままに見えないように）
-        get => SelectedNav is { IsFooter: true } || SidebarOf(SelectedNav) is { IsTags: true } ? null : SidebarOf(SelectedNav);
+        get => SelectedNav is { IsFooter: true } or { IsHome: true } || SidebarOf(SelectedNav) is { IsTags: true } ? null : SidebarOf(SelectedNav);
         set
         {
             // 一覧を作り直したとき（項目を隠したなど）に null が来ることがある。タブの中にいるときに持ち主を選び直しても、タブは変えない
@@ -59,6 +59,19 @@ public partial class ShellViewModel
 
     /// <summary>画面の題名に出す項目（タブの画面なら持ち主）。</summary>
     public NavItem PageTitleNav => HostOf(SelectedNav);
+
+    /// <summary>サイドバーのいちばん上（ホーム）。</summary>
+    public IReadOnlyList<NavItem> HomeNavs => _nav.Where(n => n.IsHome).ToList();
+
+    public NavItem? HomeNav
+    {
+        get => SelectedNav is { IsHome: true } home ? home : null;
+        set
+        {
+            if (value is not null && !ReferenceEquals(value, SelectedNav))
+                SelectedNav = value;
+        }
+    }
 
     /// <summary>左の一覧の下の段の項目（ガイド・設定。2026-11-10 ユーザー「サイドバーがごちゃついてるので直してほしい」）。</summary>
     public IReadOnlyList<NavItem> FooterNavs => _nav.Where(n => n.IsFooter).ToList();
@@ -138,6 +151,7 @@ public partial class ShellViewModel
     {
         _tabCounts.Clear(); // メディアを隠したなど、一覧が同じでも件数が変わることがある
         OnPropertyChanged(nameof(SidebarNav));
+        OnPropertyChanged(nameof(HomeNav));
         OnPropertyChanged(nameof(FooterNav));
         OnPropertyChanged(nameof(PageTitleNav));
         RaiseTopBar();

@@ -174,6 +174,7 @@ public sealed class ScreenTabTests : IDisposable
         shell.NewTabCommand.Execute(null);
         shell.SelectedNav = Nav(shell, "メディア別");
         Assert.Equal(2, shell.ScreenTabs.Count);
+        ViewSettingsStore.Flush();
         Assert.DoesNotContain("\"Tabs\"", File.ReadAllText(path)); // 開いたタブは書かない（前回の分も消える）
 
         var next = Shell(new ViewSettingsStore(path));
@@ -280,8 +281,10 @@ public sealed class ScreenTabTests : IDisposable
         Assert.True(main.SelectedNav.IsSettings);
 
         // 分けた窓は設定ファイルに書かない（メインの窓の設定を古い値で上書きしない）
+        ViewSettingsStore.Flush();
         var before = File.Exists(path) ? File.ReadAllText(path) : "";
         detached.CardSize = detached.CardSize == CardSize.Large ? CardSize.Small : CardSize.Large;
+        ViewSettingsStore.Flush();
         Assert.Equal(before, File.Exists(path) ? File.ReadAllText(path) : "");
     }
 

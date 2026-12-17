@@ -388,7 +388,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>入れる先（メディアに登録したフォルダー。メディアの並び → 対象フォルダーの並び。同じフォルダーは 1 つだけ）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasDestinations), nameof(HasNoDestinations), nameof(ShowFolderTree), nameof(SidebarShowsInboxTree), nameof(SidebarShowsDiskTree))]
+    [NotifyPropertyChangedFor(nameof(HasDestinations), nameof(HasNoDestinations), nameof(PaneShowsDiskTree))]
     public partial IReadOnlyList<MoveDestination> Destinations { get; private set; } = [];
 
     /// <summary>受信箱の帯のメディアのまとまり（「動画 ▾」）。</summary>
@@ -711,13 +711,6 @@ public sealed partial class ShellViewModel
         if (destination.Kind == DestinationKind.Found)
             DestinationQuery = "";
     }
-
-    // （2026-11-12 ユーザー希望「整理の画面に、Android Studio のプロジェクトのような入れる先のフォルダーのツリーを出して、
-    // 複数選んでドラッグで移したい」）: 新着の整理では左に入れる先のツリー（メディア › 対象フォルダー › 中のフォルダー）を出し、
-    // 作品をドラッグしてフォルダーに落とすとそこへ移す。移し方は「入れる先」と同じ（確認なし・上書きしない・別ドライブは照合してから元を消す）。
-
-    /// <summary>新着の整理の左に入れる先のツリーを出すか。</summary>
-    public bool ShowFolderTree => IsInboxPage && HasDestinations;
 
     /// <summary>ドラッグで移す作品: row が複数選択の一部なら選んだ作品すべて、そうでなければ row だけ。</summary>
     public IReadOnlyList<WorkRow> DragTargetsOf(WorkRow row) => TargetsOf(row);

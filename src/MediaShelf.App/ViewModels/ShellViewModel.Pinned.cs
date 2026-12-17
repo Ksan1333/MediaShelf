@@ -58,6 +58,7 @@ public sealed partial class ShellViewModel
             _diskTree.RemoveAt(at);
         else if (group is not null)
             _diskTree.Insert(0, group);
+        RaiseSideFolders();
     }
 
     private SideTreeNode? BuildPinnedNode() => _pinned.Count == 0 ? null

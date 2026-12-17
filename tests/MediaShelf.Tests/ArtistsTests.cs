@@ -99,7 +99,7 @@ public sealed class ArtistsTests : IDisposable
         Assert.Empty(before.VisibleAuthorItems);
         Assert.Contains(nameof(ShellViewModel.VisibleAuthorItems), changed);
         Assert.Contains(nameof(ShellViewModel.ShowAuthorParts), changed);
-        Assert.Contains(nameof(ShellViewModel.SidebarShowsArtistList), changed);
+        Assert.Contains(nameof(ShellViewModel.PaneShowsArtistList), changed);
     }
 
     [Fact]
@@ -433,13 +433,13 @@ public sealed class ArtistsTests : IDisposable
         return 0;
     });
 
-    /// <summary>2026-12-15: お気に入りの星があっても、サイドバーの一覧で名前が切れない（前は「架空作…」と 3 文字しか見えなかった）。今見ている人を選んだ形にする。</summary>
+    /// <summary>2026-12-15: お気に入りの星があっても、画面の左の一覧で名前が切れない（前は「架空作…」と 3 文字しか見えなかった）。今見ている人を選んだ形にする。</summary>
     private void SidebarList_ShowsTheWholeName_AndTheCurrentPerson() => StaRunner.Run(() =>
     {
         var shell = Shell(owned: true);
         OpenStore().SaveCreator(null, new CreatorDraft("架空作家G", "イラスト", null, true, [], []));
         shell.OpenAuthorByName("架空作家G");
-        Assert.True(shell.SidebarShowsArtistList);
+        Assert.True(shell.PaneShowsArtistList);
         var view = new ShellView { DataContext = shell };
         UiThread.Layout(view, 1280, 800);
 
@@ -462,9 +462,9 @@ public sealed class ArtistsTests : IDisposable
         Assert.Equal("架空作家G", shell.AuthorPage!.Name);
         Assert.Equal("架空作家G", ((ArtistRow)list.SelectedItem).Name);
 
-        shell.ShowNavPage(ShellViewModel.AuthorsLabel); // 棚では、ふだんのフォルダーのツリー
-        Assert.False(shell.SidebarShowsArtistList);
-        Assert.True(shell.SidebarShowsDiskTree);
+        shell.ShowNavPage(ShellViewModel.AuthorsLabel); // 棚では、画面の左に一覧を出さない
+        Assert.False(shell.PaneShowsArtistList);
+        Assert.False(shell.ShowInnerTree);
         return 0;
     });
 
@@ -613,11 +613,11 @@ public sealed class ArtistsTests : IDisposable
         var page = Draw("作者のページ");
         Assert.Equal(0, Count(Area(page, 248, 92, 1170, 176), button)); // 登録して確かめた人の見出しには、青いボタンがない
         Assert.True(Area(page, 248, 324, 1160, 240).Distinct().Count() > 2000); // 開いてすぐ、作品が並ぶ
-        // サイドバーの一覧（y=664〜782）の、今の人。どこまで動いているかは並べる順で少し変わるので、行がまるごと見えていることを確かめる
-        Assert.True(Count(Area(page, 9, 664, 198, 118), chosen) > 6500, $"今の人の行が見えていない: {Count(Area(page, 9, 664, 198, 118), chosen)}");
+        // 画面の左の一覧で、今の人の行がまるごと見えている
+        Assert.True(Count(Area(page, 249, 92, 258, 758), chosen) > 6500, $"今の人の行が見えていない: {Count(Area(page, 249, 92, 258, 758), chosen)}");
 
         var stranger = Draw("作者のページ", open: "架空の投稿者");
-        Assert.True(Count(Area(stranger, 1237, 178, 113, 34), button) > 1000); // 「作者に登録」
+        Assert.True(Count(Area(stranger, 524, 92, 900, 260), button) > 1000); // 「作者に登録」
     }
 
     private static IEnumerable<uint> Area(uint[] pixels, int x, int y, int width, int height) =>

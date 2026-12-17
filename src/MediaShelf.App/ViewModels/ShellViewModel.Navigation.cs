@@ -71,7 +71,6 @@ public sealed partial class ShellViewModel
             LeaveAuthorPage();
         OnPropertyChanged(nameof(IsTagView));
         OnPropertyChanged(nameof(IsInboxPage));
-        OnPropertyChanged(nameof(ShowFolderTree));
         OnPropertyChanged(nameof(ShowDiskTree));
         OnPropertyChanged(nameof(ShowTagTreeInView));
         OnPropertyChanged(nameof(ShowGalleryFilterBar));

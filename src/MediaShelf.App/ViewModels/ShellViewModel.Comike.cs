@@ -12,9 +12,6 @@ public sealed partial class ShellViewModel
 
     public bool IsComikePage => SelectedNav?.IsComike == true;
 
-    /// <summary>サークルの一覧をサイドバーの下の段に出す（作者別の作者の一覧と同じ）。</summary>
-    public bool SidebarShowsComikeList => IsComikePage;
-
     /// <summary>左下に出す数（お気に入りと保存したカット）。</summary>
     [ObservableProperty]
     public partial string ComikeCountText { get; set; } = "";

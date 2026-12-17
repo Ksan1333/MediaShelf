@@ -201,8 +201,9 @@ public sealed class AuthorPageTests : IDisposable
     [Fact]
     public void Header_MovesTheAccountsBelow_WhenNarrow() => OnScreen(Shell(), "架空作家A", p =>
     {
+        p.Layout(1600); // 画面の左に、ほかの作者の一覧がある
         Assert.Equal((0, 2), Place());
-        foreach (var width in new[] { 1000.0, 800 })
+        foreach (var width in new[] { 1280.0, 1000, 800 })
         {
             p.Layout(width);
             Assert.Equal((1, 0), Place());
@@ -211,7 +212,7 @@ public sealed class AuthorPageTests : IDisposable
                 Assert.InRange(button.TranslatePoint(new Point(button.ActualWidth, 0), p.Header).X, button.ActualWidth, edge);
             Assert.True(p.On<TextBlock>("NameText").ActualWidth > 100);
         }
-        p.Layout(1280);
+        p.Layout(1600);
         Assert.Equal((0, 2), Place());
 
         (int Row, int Column) Place() => (Grid.GetRow(p.On<Grid>("Side")), Grid.GetColumn(p.On<Grid>("Side")));

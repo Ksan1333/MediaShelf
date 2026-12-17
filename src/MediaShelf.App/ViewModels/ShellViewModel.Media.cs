@@ -136,7 +136,7 @@ public partial class ShellViewModel
     };
 
     // v0.66.0: タブの項目は左の一覧に出さない。2026-11-11: メディアも出さない（メディア別のカードから入る）。2026-12-16: タグの一覧も（設定の「タグ」から開く）
-    private bool IsNavShown(NavItem item) => !item.IsTab && !item.IsFooter && !item.IsMedia && !item.IsTags && IsNavReachable(item);
+    private bool IsNavShown(NavItem item) => !item.IsTab && !item.IsFooter && !item.IsHome && !item.IsMedia && !item.IsTags && IsNavReachable(item);
 
     private void ReloadMedia()
     {

@@ -182,7 +182,7 @@ public sealed partial class ShellViewModel
             UsedRatio = s.TotalBytes > 0 ? Math.Clamp(1 - (double)s.FreeBytes / s.TotalBytes, 0, 1) : null,
             SideText = s.TotalBytes > 0 ? DriveFreeText(s.FreeBytes) : null,
         }).ToList();
-        tree.Add(GroupNode("PC", drives, "この PC のドライブ", "\uE977"));
+        tree.Add(GroupNode(PcGroup, drives, "この PC のドライブ", "\uE977"));
         return tree;
     }
 
@@ -196,6 +196,7 @@ public sealed partial class ShellViewModel
     {
         _diskTree = null;
         OnPropertyChanged(nameof(DiskTree));
+        RaiseSideFolders();
     }
 
     /// <summary>左のツリーを作ったときの「登録したフォルダー」（メディア・新着の整理・ルートが変わったら比べる）。</summary>
@@ -215,7 +216,10 @@ public sealed partial class ShellViewModel
         {
             // 閉じたまとまりは覚える（2026-12-16: サイドバーにお気に入りとタブも並ぶので、使わないまとまりを閉じたままにできるように）
             if (e.PropertyName == nameof(SideTreeNode.IsExpanded) && (node.IsExpanded ? _closedGroups.Remove(header) : _closedGroups.Add(header)))
+            {
+                RefreshNavSections();
                 SaveSettings();
+            }
         };
         foreach (var child in children)
             node.Children.Add(child);
@@ -316,10 +320,12 @@ public sealed partial class ShellViewModel
         // 2026-11-27: サイドバーの下の段のフォルダーのツリーは、どの画面でも出ているので先に扱う（設定・バックアップの画面の節と取り違えない）
         if (node is { Kind: SideNodeKind.Folder or SideNodeKind.Drive, Key: { } diskPath })
         {
+            foreach (var other in DiskNodes().Where(n => n.IsSelected && !ReferenceEquals(n, node)).ToList())
+                other.IsSelected = false; // お気に入りと PC は別のツリーなので、前に選んだほうを外す
             OpenDiskNodeFromSidebar(FolderLocation.OnDisk(diskPath));
             return;
         }
-        if (node is { Kind: SideNodeKind.Group, Key: "PC" } && _diskTree?.Contains(node) == true)
+        if (node is { Kind: SideNodeKind.Group, Key: PcGroup } && _diskTree?.Contains(node) == true)
         {
             OpenDiskNodeFromSidebar(FolderLocation.Top); // ドライブの一覧
             return;

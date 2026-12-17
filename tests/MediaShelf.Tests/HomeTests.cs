@@ -86,7 +86,8 @@ public sealed class HomeTests : IDisposable
         // v1.12.0（2026-11-10 ユーザー指定）: 受信箱は「新着の整理」に名前を変え、バックアップと重複はホームの中のタブ
         // 2026-11-11 ユーザー指定「ライブラリセクションをすべて、メディア別、作者別、タグ別としてまとめて。ツールはバックアップと重複と新着の整理」
         // 「全ては消してフォルダを持ってこよう」: メディアは左の一覧に出さない
-        Assert.Equal(["ホーム"], shown.Where(n => n.Section == "").Select(n => n.Label));
+        Assert.Equal(["ホーム"], shell.HomeNavs.Select(n => n.Label)); // 2026-12-17: ホームの下にお気に入りが入るので、別の一覧
+        Assert.DoesNotContain(shown, n => n.Section == "");
         // 2026-12-16 ユーザー「タグ別の画面がいらないかもしれん。使ったことないから」: タグの一覧は、設定の「タグ」から開く
         Assert.Equal(["フォルダー", "メディア別", "作者別"], shown.Where(n => n.Section == "ライブラリ").Select(n => n.Label));
         // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで」: 重複の上に「スマホから見る」。2026-12-15 ユーザー「できればコミケモードが欲しいんだ。ツールあたりに」
@@ -98,7 +99,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(["設定"], shell.FooterNavs.Select(n => n.Label)); // 2026-11-11 ガイドは削除
         // 2026-12-16: Kiln を統合した「作る」の欄。GPU の温度・生成のコツは、生成の画面から開く
         Assert.Equal(["生成", "生成結果", "プロンプト", "モデル"], shown.Where(n => n.Section == "作る").Select(n => n.Label));
-        Assert.Equal(["", "ライブラリ", "集める", "作る", "ツール"], shown.Select(n => n.Section).Distinct());
+        Assert.Equal(["ライブラリ", "集める", "作る", "ツール"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 前の「整理」の画面はなくしたまま
         Assert.DoesNotContain(items, n => n.Label == "一括命名");
         return Task.CompletedTask;

@@ -475,11 +475,35 @@
     <Style x:Key="SideTreePane" TargetType="Border">
         <Setter Property="DockPanel.Dock" Value="Left" />
         <Setter Property="Width" Value="260" />
+        <Setter Property="Margin" Value="16,0,0,12" />
         <Setter Property="CornerRadius" Value="16" />
         <Setter Property="Padding" Value="8,10" />
         <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
         <Setter Property="BorderThickness" Value="1" />
+        <Style.Triggers>
+            <!-- 節の名前だけの短い目次は、細く、枠なしで出す -->
+            <DataTrigger Binding="{Binding PaneShowsSettingsTree}" Value="True">
+                <Setter Property="Width" Value="172" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="0,10,4,10" />
+            </DataTrigger>
+            <!-- 狭い窓では細くする。作者の一覧は出さない（前・次の作者のボタンで移れる） -->
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                <Setter Property="MaxWidth" Value="180" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True" />
+                    <Condition Binding="{Binding PaneShowsArtistList}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="MaxWidth" Value="0" />
+                <Setter Property="Margin" Value="0" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="BorderThickness" Value="0" />
+            </MultiDataTrigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="SideTree" TargetType="TreeView">
