@@ -51,13 +51,33 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid>
-        <!-- 検索欄とアイコンは、出すときに窓の最上段・パンくずの右へ移す（ShellView.Create.cs） -->
+        <!-- 検索欄とアイコンは、出すときに上の段（NavBar）へ移す（ShellView.Create.cs） -->
         <TextBox x:Name="SearchPart" TextChanged="OnSearch" ToolTip="プロンプト・モデル・LoRAの名前で探す（空白で区切ると、すべてを含むもの）" />
         <StackPanel x:Name="ToolsPart" Orientation="Horizontal">
-            <Button x:Name="FilterTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE71C;" ToolTip="絞り込み（★・タグ・日付）" Click="OnFilter" />
-            <Button x:Name="SizeTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE8B9;" ToolTip="絵の大きさ" Click="OnSize" />
-            <Button x:Name="MoreTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE712;" ToolTip="片付け・フォルダー" Click="OnMore" />
-            <Button x:Name="PaneTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE90D;" ToolTip="右の欄" Click="OnPane" />
+            <Button x:Name="SizeTool" Style="{DynamicResource PageTool}" ToolTip="絵の大きさ" Click="OnSize">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B9;" VerticalAlignment="Center" />
+                    <TextBlock Style="{DynamicResource BarLabel}" Text="表示" />
+                </StackPanel>
+            </Button>
+            <Button x:Name="FilterTool" Style="{DynamicResource PageTool}" ToolTip="絞り込み（★・タグ・日付）" Click="OnFilter">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" VerticalAlignment="Center" />
+                    <TextBlock Style="{DynamicResource BarLabel}" Text="フィルター" />
+                </StackPanel>
+            </Button>
+            <Button x:Name="MoreTool" Style="{DynamicResource PageTool}" ToolTip="片付け・フォルダー" Click="OnMore">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEA99;" VerticalAlignment="Center" />
+                    <TextBlock Style="{DynamicResource BarLabel}" Text="片付け" />
+                </StackPanel>
+            </Button>
+            <Button x:Name="PaneTool" Style="{DynamicResource PageTool}" ToolTip="右の欄" Click="OnPane">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE90D;" VerticalAlignment="Center" />
+                    <TextBlock Style="{DynamicResource BarLabel}" Text="右の欄" />
+                </StackPanel>
+            </Button>
         </StackPanel>
         <DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="18,4,18,8">

@@ -82,7 +82,7 @@ internal sealed partial class ArtistsPage : UserControl
         Shelf.InvalidateMeasure();
     }
 
-    /// <summary>検索欄と 3 つのアイコンを、窓の最上段とパンくずの右へ移す。</summary>
+    /// <summary>検索欄と 3 つのアイコンを、上の段（NavBar）へ移す。</summary>
     public void PlaceParts(ContentControl searchHost, ContentControl toolsHost)
     {
         Move(SearchBox, searchHost);

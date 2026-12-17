@@ -51,7 +51,7 @@ public partial class ShellView
         page.OnShown();
     }
 
-    /// <summary>画面の中に書いた検索欄・アイコンを、窓の最上段へ移せるように外す。</summary>
+    /// <summary>画面の中に書いた検索欄・アイコンを、上の段へ移せるように外す。</summary>
     private static void Detach(FrameworkElement? part)
     {
         if (part?.Parent is Panel panel)

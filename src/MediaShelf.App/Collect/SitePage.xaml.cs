@@ -18,7 +18,7 @@ namespace MediaShelf.App.Collect;
 
 /// <summary>
 /// 公式サイトを表示し、一覧・作品ページに保存ボタンと確認状態を重ねる画面。
-/// 自分のボタンは持たず、URL・戻れるか・ページの中身を <see cref="ISiteScreen"/> で知らせる（ボタンは画面の上の帯と窓の最上段。2026-12-16）。
+/// 自分のボタンは持たず、URL・戻れるか・ページの中身を <see cref="ISiteScreen"/> で知らせる（ボタンは画面の上の帯と上の段。2026-12-16）。
 /// </summary>
 internal sealed partial class SitePage : UserControl, ISiteScreen
 {
@@ -187,7 +187,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         }
     }
 
-    // ───────────── 帯と窓の最上段に出す状態（ISiteScreen） ─────────────
+    // ───────────── 帯と上の段に出す状態（ISiteScreen） ─────────────
 
     public string Address => view.CoreWebView2?.Source ?? "";
 
@@ -692,7 +692,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>帯で押したことを、ページの overlay.js に伝える。</summary>
     void BarAction(string action) => Post(new { type = "bar-action", action });
 
-    // ───────────── 帯と窓の最上段から ─────────────
+    // ───────────── 帯と上の段から ─────────────
 
     public async void GoBack()
     {

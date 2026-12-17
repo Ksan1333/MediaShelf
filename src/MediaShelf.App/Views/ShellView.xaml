@@ -26,10 +26,8 @@
             <!-- v1.4.2: カードのテンプレートから画面の ViewModel を読む中継（祖先をたどらない。ShellProxy.cs） -->
             <views:ShellProxy x:Key="Shell" Data="{Binding}" />
 
+            <!-- タブの下の段の検索欄（NavBar） -->
             <Style x:Key="BarSearch" TargetType="TextBox" BasedOn="{StaticResource SearchBox}">
-                <!-- 2026-12-15: 最上段の真ん中。空いている幅に合わせて伸び、広い窓では 560 まで -->
-                <Setter Property="MaxWidth" Value="560" />
-                <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
                 <Style.Triggers>
@@ -46,6 +44,7 @@
              左の一覧と画面はタブの中身として下に出す。空いているところをつかむと窓を動かせ、ダブルクリックで最大化する）。タブごとに場所を覚える。再生中の音声・動画はどのタブでも共通。
              Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次へ。中クリックで閉じる。左の一覧・フォルダー・グループは右クリック／中クリックで新しいタブに開ける -->
         <views:TopBar x:Name="Top" DockPanel.Dock="Top" />
+        <views:NavBar x:Name="Nav" DockPanel.Dock="Top" />
     <!-- タブの中身: 左の一覧と画面 -->
     <Grid>
         <Grid.ColumnDefinitions>

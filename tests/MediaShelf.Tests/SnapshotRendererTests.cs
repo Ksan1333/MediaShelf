@@ -66,9 +66,9 @@ public sealed class SnapshotRendererTests : IDisposable
         Assert.True(new FileInfo(path).Length > 1000);
     }
 
-    /// <summary>画面のタブを描く（2026-12-16 からサイドバーの下に縦）。足したタブの行が増え、今のタブだけ地が明るい。</summary>
+    /// <summary>画面のタブを描く（窓のいちばん上に横）。足した分だけ並び、今のタブだけが、下の段と同じ色でつながる。</summary>
     [Fact]
-    public void ScreenTabs_AreDrawnInTheSidebar()
+    public void ScreenTabs_AreDrawnOnTop()
     {
         var one = Path.Combine(_tempDir, "one-tab.png");
         var three = Path.Combine(_tempDir, "three-tabs.png");
@@ -80,13 +80,11 @@ public sealed class SnapshotRendererTests : IDisposable
         });
         var (onePixels, threePixels) = StaRunner.Run(() => (Pixels(one), Pixels(three)));
 
-        // タブの行は下から積み上がる（いちばん下の行は、どちらも設定のすぐ上）。1 行 34
-        static bool IsActiveTab(uint p) => (p & 0xFFFFFF) == 0x343438;
-        static bool IsActiveRow(uint[] pixels, int fromBottom) =>
-            Enumerable.Range(0, 16).All(dy => Enumerable.Range(140, 40).All(x => IsActiveTab(pixels[(730 - 34 * fromBottom + dy) * 1280 + x])));
-        Assert.True(IsActiveRow(onePixels, 0));
-        Assert.True(IsActiveRow(threePixels, 2)); // 今のタブ（いちばん上）だけ
-        Assert.False(IsActiveRow(threePixels, 1) || IsActiveRow(threePixels, 0));
+        // タブは左から幅 190。文字の下（y=37）の地を、下の段（y=45）と比べる
+        static bool IsActive(uint[] pixels, int tab) => Enumerable.Range(20 + 190 * tab, 150).All(x => pixels[37 * 1280 + x] == pixels[45 * 1280 + x]);
+        Assert.Equal((true, false), (IsActive(onePixels, 0), IsActive(onePixels, 1)));
+        Assert.Equal((true, false, false), (IsActive(threePixels, 0), IsActive(threePixels, 1), IsActive(threePixels, 2))); // 今のタブだけ
+        Assert.False(Enumerable.Range(400, 150).SelectMany(x => Enumerable.Range(10, 30).Select(y => y * 1280 + x)).All(i => onePixels[i] == threePixels[i])); // 3 つ目のタブの題名
     }
 
     /// <summary>
@@ -108,11 +106,11 @@ public sealed class SnapshotRendererTests : IDisposable
         var first = StaRunner.Run(() => Pixels(welcome));
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が下がった
         // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
-        Assert.Contains(Enumerable.Range(285, 45).SelectMany(y => Enumerable.Range(264, 230).Select(x => first[y * 1280 + x])), IsAccent); // 「引き継いで始める」
+        Assert.Contains(Enumerable.Range(338, 45).SelectMany(y => Enumerable.Range(264, 230).Select(x => first[y * 1280 + x])), IsAccent); // 「引き継いで始める」
         var second = StaRunner.Run(() => Pixels(sites));
-        // 選んだサイトのタブ。2026-12-15: 画面の名前のパンくずの段に入れた（前は次の段）
-        Assert.Contains(Enumerable.Range(52, 28).SelectMany(y => Enumerable.Range(335, 45).Select(x => second[y * 1280 + x])), IsAccent);
-        Assert.DoesNotContain(Enumerable.Range(285, 45).SelectMany(y => Enumerable.Range(264, 230).Select(x => second[y * 1280 + x])), IsAccent); // 案内はもう出ない
+        // 選んだサイトの札（上の段のすぐ下の帯）
+        Assert.Contains(Enumerable.Range(140, 55).SelectMany(y => Enumerable.Range(335, 45).Select(x => second[y * 1280 + x])), IsAccent);
+        Assert.DoesNotContain(Enumerable.Range(338, 45).SelectMany(y => Enumerable.Range(264, 230).Select(x => second[y * 1280 + x])), IsAccent); // 案内はもう出ない
     }
 
     /// <summary>コミケモード（2026-12-15）を、左の一覧から通しで描く（一覧と配置図。サークル・配置図は架空。中身は ComikePageTests で確かめる）。</summary>
@@ -155,10 +153,10 @@ public sealed class SnapshotRendererTests : IDisposable
         static bool IsColorful(uint p) => new[] { p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF } is var c && c.Max() - c.Min() > 70;
         double Colorful(uint[] pixels, int top, int height) =>
             Enumerable.Range(top, height).SelectMany(y => Enumerable.Range(250, 1210).Select(x => pixels[y * 1600 + x])).Average(p => IsColorful(p) ? 1.0 : 0);
-        Assert.True(Colorful(wallPixels, 215, 155) > 0.5, "届いた絵に色がない"); // 1 段目: 全部届いた
-        Assert.True(Colorful(wallPixels, 655, 185) < 0.05, "待っている絵に色がある"); // 3 段目: 全部待っている
-        Assert.True(Colorful(problemPixels, 250, 600) < 0.05);
-        Assert.Equal(0x2A2A2Du, problemPixels[293 * 1600 + 1000] & 0xFFFFFF); // 取れなかったものの 1 行目
+        Assert.True(Colorful(wallPixels, 268, 155) > 0.5, "届いた絵に色がない"); // 1 段目: 全部届いた
+        Assert.True(Colorful(wallPixels, 708, 185) < 0.05, "待っている絵に色がある"); // 3 段目: 全部待っている
+        Assert.True(Colorful(problemPixels, 303, 600) < 0.05);
+        Assert.Equal(0x2A2A2Du, problemPixels[346 * 1600 + 1000] & 0xFFFFFF); // 取れなかったものの 1 行目
     }
 
     /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>
@@ -172,9 +170,9 @@ public sealed class SnapshotRendererTests : IDisposable
             return 0;
         });
         var pixels = StaRunner.Run(() => Pixels(path));
-        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした（カードは y=92 から）
+        // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした。2026-12-17: 上の段が 2 段になった（カードは y=145 から）
         const uint background = 0x202022;
-        Assert.NotEqual(background, pixels[110 * 1280 + 760] & 0xFFFFFF);
+        Assert.NotEqual(background, pixels[163 * 1280 + 760] & 0xFFFFFF);
     }
 
     /// <summary>
@@ -202,15 +200,14 @@ public sealed class SnapshotRendererTests : IDisposable
         // 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 新着の整理には淡色の検索バーを出さなくなり、帯は 46 上がった
         // 2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」: タブと帯はパンくずの下になり、帯は 96 下がった（グループのパンくずは帯の上、y=150〜188）
         // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
-        Assert.Equal(0, Diff(140, 178));
-        Assert.True(Diff(193, 326) > 200, "入れる先がメディアで絞られていない");
+        Assert.Equal(0, Diff(193, 231));
+        Assert.True(Diff(246, 379) > 200, "入れる先がメディアで絞られていない");
         Assert.True(Diff(55, 76) > 200, "グループのパンくずが出ていない");
     }
 
     /// <summary>
-    /// 設定は左に目次、右に選んだ節だけ（2026-12-16。v1.0.2 からは 1 ページにつないでいた）。目次で「表示」を選ぶと、
-    /// 右の頭（y=150〜300）が「表示」の節に替わり、目次の印（メディアの行 y=158〜182・表示の行 y=211〜235）と帯の節の名前も動く。サイドバー（x&lt;230）は同じ。
-    /// 2026-11-15: 目次をほかの画面と同じ左のツリー（x=265〜483）にし、上に帯（設定 › 節。y=95〜131）を出した。
+    /// 設定は左に目次、右に選んだ節だけ。目次で「表示」を選ぶと、右の頭が「表示」の節に替わり、目次の印（1 行目のメディア・2 行目の表示）と
+    /// アドレスバーの節の名前も動く。サイドバー（x&lt;230）は同じ。
     /// </summary>
     [Fact]
     public void Settings_TocShowsTheChosenSection()
@@ -229,13 +226,12 @@ public sealed class SnapshotRendererTests : IDisposable
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => a[y * 1280 + x] != b[y * 1280 + x]));
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、目次はサイドバーのツリー（メディアの行 y=591〜617・表示の行 y=644〜670）に移し、パンくず（y=150〜188）は検索バーの下
         // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
-        Assert.Equal(0, Diff(0, 230, 42, 488));
-        Assert.True(Diff(520, 1240, 92, 240) > 2000, "右の頭が「表示」の節に替わっていない");
-        // 2026-11-30・12-15: ツールに「スマホから見る」「コミケモード」が入り、ツリーは 1 行ずつ下がった。2026-12-16:「タグ別」を外して 1 行、「重複」と「バックアップ」を「お手入れ」にまとめてもう 1 行上がった（メディアの行 y=500〜524・表示の行 y=550〜575）
-        Assert.True(Diff(20, 220, 573, 598) > 200, "目次のメディアの印が外れていない");
-        // 2026-12-16:「新着の整理」を「メディア」に入れたので、「表示」は 2 行目（y=525〜549）
-        Assert.True(Diff(20, 220, 599, 624) > 200, "目次の表示に印が付いていない");
-        Assert.True(Diff(320, 420, 55, 76) > 50, "帯の節の名前が替わっていない");
+        Assert.Equal(0, Diff(0, 230, 135, 790));
+        Assert.True(Diff(430, 1240, 145, 293) > 2000, "右の頭が「表示」の節に替わっていない");
+        // 2026-12-17: 目次はサイドバーから画面の中の左（x=250〜420）へ移した
+        Assert.True(Diff(250, 420, 156, 181) > 200, "目次のメディアの印が外れていない");
+        Assert.True(Diff(250, 420, 182, 207) > 200, "目次の表示に印が付いていない");
+        Assert.True(Diff(290, 420, 55, 76) > 50, "帯の節の名前が替わっていない");
     }
 
     /// <summary>
@@ -261,9 +257,9 @@ public sealed class SnapshotRendererTests : IDisposable
         // 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 新着の整理には淡色の検索バーを出さなくなり、帯は 46 上がった
         // 2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」: タブと帯はパンくずの下になり、帯は 96 下がった
         // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
-        Assert.Equal(0, Diff(142, 176, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
-        Assert.True(Diff(182, 210, 320, 700) > 500, "見つかった先が描かれていない");
-        Assert.True(Diff(146, 172, 940, 1140) > 20, "探す欄に言葉が描かれていない");
+        Assert.Equal(0, Diff(195, 229, 280, 900)); // 操作のボタン（帯が伸びて角丸は動くので左右を除く）
+        Assert.True(Diff(235, 263, 320, 700) > 500, "見つかった先が描かれていない");
+        Assert.True(Diff(199, 225, 940, 1140) > 20, "探す欄に言葉が描かれていない");
     }
 
     private static uint[] Pixels(string path)

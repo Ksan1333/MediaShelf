@@ -160,13 +160,13 @@ public partial class ShellView : UserControl
         FitTabs();
     }
 
-    /// <summary>タブの並びの大きさの上限: 縦ならサイドバーの高さの 3 割（3 つ分は必ず出す）、横なら検索欄などを除いた帯の幅。</summary>
+    /// <summary>タブの並びの大きさの上限: 縦ならサイドバーの高さの 3 割（3 つ分は必ず出す）、横なら窓のボタンなどを除いた帯の幅。</summary>
     private void FitTabs()
     {
         var side = ReferenceEquals(SideTabHost.Child, ScreenTabBox);
         ScreenTabBox.MaxHeight = side ? Math.Max(3, Math.Floor(Sidebar.ActualHeight * 0.3 / 34)) * 34 : double.PositiveInfinity;
-        // 左のボタン（232）・＋ボタン（32）・窓のボタン（46×3）と、検索欄（240 と左右の空き 72）を残す
-        ScreenTabBox.MaxWidth = side ? double.PositiveInfinity : Math.Max(0, ScreenTabStrip.ActualWidth - TopNav.Width - 32 - 46 * 3 - 240 - 72);
+        // 左の余白（8）・＋ボタン（32）・窓のボタン（46×3）と、窓をつかんで動かす空き（60）を残す
+        ScreenTabBox.MaxWidth = side ? double.PositiveInfinity : Math.Max(0, ScreenTabStrip.ActualWidth - 8 - 32 - 46 * 3 - 60);
     }
 
     /// <summary>
@@ -219,8 +219,8 @@ public partial class ShellView : UserControl
             SharedCollectHost?.ReleaseCollect();
             CollectHost.Content = collect;
             SharedCollectHost = this;
-            collect.PlaceParts(SiteAddressHost, ArrivalSearchHost, ArrivalToolsHost); // 2026-12-16: サイトの URL の欄・届いたものの検索欄は、この窓の最上段に
-            shell.SiteBrowser = collect; // 最上段の ← → ⟳ を、サイトの画面で使う
+            collect.PlaceParts(SiteAddressHost, ArrivalSearchHost, ArrivalToolsHost); // 2026-12-16: サイトの URL の欄・届いたものの検索欄は、この上の段に
+            shell.SiteBrowser = collect; // 上の段の ← → ⟳ を、サイトの画面で使う
         }
         if (shell.Group is { } group)
             group.CollectHolder = shell;
@@ -306,7 +306,7 @@ public partial class ShellView : UserControl
         if (shell.IsArtistsPage && ArtistsHost.Content is null)
         {
             var page = new MediaShelf.App.Collect.ArtistsPage(shell, creators);
-            page.PlaceParts(ArtistsSearchHost, ArtistsToolsHost); // 検索欄は最上段、3 つのアイコンはパンくずの右（ダウンロードと同じ置き方）
+            page.PlaceParts(ArtistsSearchHost, ArtistsToolsHost); // 検索欄とボタンは上の段（ダウンロードと同じ置き方）
             ArtistsHost.Content = page;
         }
         if (shell.ShowAuthorParts && ArtistsSideHost.Content is null)
@@ -329,7 +329,7 @@ public partial class ShellView : UserControl
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-        (ComikeHost.Content as MediaShelf.App.Collect.ComikePage)?.PlaceParts(ComikeSearchHost);
+        (ComikeHost.Content as MediaShelf.App.Collect.ComikePage)?.PlaceParts(ComikeBoxHost, ComikeSearchHost);
     }
 
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -516,16 +516,8 @@ public partial class ShellView : UserControl
             (ModifierKeys.None, Key.Back) when shell.IsTagsPage && !typing => shell.PageUpCommand,
             // 2026-11-13: フォルダー画面のファイルは、エクスプローラーから開いたファイルと同じ操作
             (ModifierKeys.None, Key.F5) when folder => shell.ReloadFolderCommand,
-            // 2026-11-22: 2 つ以上選んでいれば、名前をまとめて変更（置換・連番）
-            (ModifierKeys.None, Key.F2) when !typing && shell.IsGalleryPage && shell.IsMultiSelected => shell.BulkRenameCommand,
-            (ModifierKeys.None, Key.F2) when folder && !typing && shell.IsDiskSingle => new ParameterCommand(shell.DiskFileActionCommand, "rename"),
-            // 2026-11-22 ユーザー希望「フォルダー画面でフォルダーを削除できるようにしてほしい」
-            (ModifierKeys.None, Key.Delete) when folder && !typing && shell.HasDiskFolderSelection => shell.DeleteSelectedFoldersCommand,
-            (ModifierKeys.None, Key.Delete) when folder && !typing && shell.IsDiskSingle | shell.IsMultiSelected => new ParameterCommand(shell.DiskFileActionCommand, "delete"),
-            (ModifierKeys.None, Key.F2) when !folder && !typing && shell.SelectedWork is not null => shell.RenameCommand,
-            (ModifierKeys.None, Key.Delete) when !folder && !typing && shell.SelectedWork is not null => shell.DeleteCommand,
-            // 2026-11-24 ユーザー指摘「新着を整理で削除できない」: グループのカード（メディア・作者・フォルダー）を選んで Delete を押すと、中の作品をごみ箱へ
-            (ModifierKeys.None, Key.Delete) when !folder && !typing && !isRepeat && shell.SelectedItem is GroupCard => shell.DeleteSelectedGroupsCommand,
+            (ModifierKeys.None, Key.F2) when !typing => shell.RenameSelectionAction,
+            (ModifierKeys.None, Key.Delete) when !typing && !(isRepeat && shell.SelectedItem is GroupCard) => shell.DeleteSelectionAction,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
             // 2026-11-22: 切り取り・コピー・貼り付け・新しいフォルダー（エクスプローラーと同じキー）
             (ModifierKeys.Control, Key.X) when !typing && shell.IsGalleryPage && !isRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "cut"),
@@ -913,6 +905,10 @@ public partial class ShellView : UserControl
     {
         Viewer.Margin = default;
         ScreenTabStrip.Visibility = _viewerFullScreen ? Visibility.Collapsed : Visibility.Visible;
+        if (_viewerFullScreen)
+            Nav.Visibility = Visibility.Collapsed;
+        else
+            Nav.ClearValue(VisibilityProperty);
     }
 
     /// <summary>

@@ -7,8 +7,7 @@ public sealed record PageCrumb(string Label, NavItem? Target, bool IsCurrent);
 
 // ---- すべての画面で同じ形（2026-11-27 ユーザー希望「全ての画面で検索バーのレイアウトを一致させて」「後全ての画面でパンくずリストを出して」
 //      「ダウンロードやバックアップ重複もギャラリーと同じような表示にしてトップバー、検索バー、パンくずリストを出すようにして。全ての画面のレイアウトを統一させたい」）----
-// 検索欄は最上段、パンくずと操作のアイコンはその下の 1 行で、どの画面でも同じ位置に出す（2026-12-15。アイコンは ShellViewModel.TopBar.cs）。
-// 検索を使えない画面では、検索欄を淡色で出す（押せない。設定だけは出さない）。パンくずは画面ごとの帯（フォルダーのアドレスバー・タグ別・設定など）がなければ、画面の名前のパンくず。
+// タブの下の 2 段（NavBar）: 戻る・進む・アドレスバー（パンくず）・検索と、操作のボタン。どの画面でも同じ場所に出し、使えないものは淡色。
 public sealed partial class ShellViewModel
 {
     /// <summary>
@@ -20,10 +19,10 @@ public sealed partial class ShellViewModel
     /// <summary>検索バーを、その画面で使えない形（淡色）で出す（一覧・ホーム・タグ別・作者別のほか）。
     /// 新着の整理も出す（タブと操作の帯はパンくずの下。2026-11-27 ユーザー指摘「新着の整理が望んだとおりになっていない。パンくずリストの下においてほしいという意図だった」）。
     /// 設定では出さない（2026-12-15 ユーザー「設定についてはかくそう」）。</summary>
-    public bool ShowPlaceholderSearch => !ShowSearchBox && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage && !ShowSiteAddress && !ShowArrivalParts
+    public bool ShowPlaceholderSearch => !ShowSearchBox && !IsTagsPage && !IsAuthorCardsPage && !IsSettingsPage && !ShowArrivalParts
         && !IsArtistsPage && !IsComikePage && !HasCreateSearch; // 作者の画面・コミケモードは自分の検索の段（ArtistsPage.PlaceParts・ComikePage.PlaceParts）
 
-    /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。サイトの画面では、代わりに巡回の帯が出る（RouteBar）。</summary>
+    /// <summary>画面の名前のパンくずを出す（ほかのパンくず・アドレスバーがない画面）。サイトの画面では、代わりに URL の欄。</summary>
     public bool ShowPlainCrumb => !(IsTagsPage || IsAuthorCardsPage || IsBackupPage || IsDuplicatesPage || IsSettingsPage || IsFolderMode || ShowGroupBar || ShowSiteAddress);
 
     private ISiteBrowser? _siteBrowser;
@@ -46,11 +45,11 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// サイトの画面をこの窓に出している（2026-12-16）: 最上段の検索欄の場所にサイトの URL の欄を出し、← → ⟳ は開いているページの戻る・進む・読み直すにする。
+    /// サイトの画面をこの窓に出している（2026-12-16）: アドレスバーをサイトの URL の欄にし、← → ⟳ は開いているページの戻る・進む・読み直すにする。
     /// </summary>
     public bool ShowSiteAddress => CollectPageName == SitesLabel && SiteBrowser is { IsReady: true };
 
-    /// <summary>ダウンロードの画面をこの窓に出している（2026-12-16）: 最上段に届いたものの検索欄、パンくずの右に 絞り込み・絵の大きさ・保存先を開く を出す。</summary>
+    /// <summary>ダウンロードの画面をこの窓に出している（2026-12-16）: 検索欄と、表示・フィルター・保存先を開くを、この画面のものにする。</summary>
     public bool ShowArrivalParts => CollectPageName == DownloadsLabel && SiteBrowser is { IsReady: true };
 
     /// <summary>画面の名前のパンくず（メディアは「メディア別 › 動画」、新着の整理の中の画面は「新着の整理 › 要確認」）。</summary>
@@ -95,7 +94,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(ShowSearchBox));
         OnPropertyChanged(nameof(ShowSiteAddress));
         OnPropertyChanged(nameof(ShowArrivalParts));
-        OnPropertyChanged(nameof(HasPageTools));
+        OnPropertyChanged(nameof(UsesCommonTools));
+        OnPropertyChanged(nameof(HasCreateTools));
         OnPropertyChanged(nameof(ShowPlaceholderSearch));
         OnPropertyChanged(nameof(ShowPlainCrumb));
         OnPropertyChanged(nameof(PlainCrumbs));

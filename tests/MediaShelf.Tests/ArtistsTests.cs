@@ -604,20 +604,20 @@ public sealed class ArtistsTests : IDisposable
         const uint button = 0x0071E3, chosen = 0x18334E, chosenEdge = 0x0A84FF; // 青いボタン・選んだものの地と枠
 
         var shelf = Draw("作者の棚");
-        Assert.True(Count(Area(shelf, 1300, 92, 118, 34), button) > 1000); // 「作者を登録」
-        Assert.True(Count(Area(shelf, 1274, 145, 98, 32), button) > 1000); // 「見て登録する」
-        Assert.True(Count(Area(shelf, 248, 92, 80, 32), chosen) > 500 && Count(Area(shelf, 248, 92, 80, 32), chosenEdge) > 50); // 選んでいる札「すべて」
-        Assert.Equal(0, Count(Area(shelf, 337, 92, 820, 32), chosen)); // ほかの札は選んでいない
-        Assert.True(Area(shelf, 248, 200, 1160, 130).Distinct().Count() > 2000); // カードの絵
+        Assert.True(Count(Area(shelf, 1300, 145, 118, 34), button) > 1000); // 「作者を登録」
+        Assert.True(Count(Area(shelf, 1274, 198, 98, 32), button) > 1000); // 「見て登録する」
+        Assert.True(Count(Area(shelf, 248, 145, 80, 32), chosen) > 500 && Count(Area(shelf, 248, 145, 80, 32), chosenEdge) > 50); // 選んでいる札「すべて」
+        Assert.Equal(0, Count(Area(shelf, 337, 145, 820, 32), chosen)); // ほかの札は選んでいない
+        Assert.True(Area(shelf, 248, 253, 1160, 130).Distinct().Count() > 2000); // カードの絵
 
         var page = Draw("作者のページ");
-        Assert.Equal(0, Count(Area(page, 248, 92, 1170, 176), button)); // 登録して確かめた人の見出しには、青いボタンがない
-        Assert.True(Area(page, 248, 324, 1160, 240).Distinct().Count() > 2000); // 開いてすぐ、作品が並ぶ
+        Assert.Equal(0, Count(Area(page, 248, 145, 1170, 176), button)); // 登録して確かめた人の見出しには、青いボタンがない
+        Assert.True(Area(page, 248, 377, 1160, 240).Distinct().Count() > 2000); // 開いてすぐ、作品が並ぶ
         // 画面の左の一覧で、今の人の行がまるごと見えている
-        Assert.True(Count(Area(page, 249, 92, 258, 758), chosen) > 6500, $"今の人の行が見えていない: {Count(Area(page, 249, 92, 258, 758), chosen)}");
+        Assert.True(Count(Area(page, 249, 145, 258, 705), chosen) > 6500, $"今の人の行が見えていない: {Count(Area(page, 249, 145, 258, 705), chosen)}");
 
         var stranger = Draw("作者のページ", open: "架空の投稿者");
-        Assert.True(Count(Area(stranger, 524, 92, 900, 260), button) > 1000); // 「作者に登録」
+        Assert.True(Count(Area(stranger, 524, 145, 900, 260), button) > 1000); // 「作者に登録」
     }
 
     private static IEnumerable<uint> Area(uint[] pixels, int x, int y, int width, int height) =>

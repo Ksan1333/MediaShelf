@@ -105,7 +105,7 @@ public sealed record ViewSettings(
     string Skin = "", // 2026-12-17: 色の組（空は標準）
     string? BackgroundPicture = null, // 2026-12-17: 窓の背景の画像（データのフォルダーに写したファイルの名前）
     Themes.PictureStrength BackgroundStrength = Themes.PictureStrength.Medium,
-    bool TabsInSidebar = true, // 2026-12-16: 画面のタブをサイドバーに縦に並べる（切ると窓のいちばん上）
+    bool SideTabs = false, // 2026-12-17: 画面のタブをサイドバーに縦に並べる（はじめは窓のいちばん上。前の TabsInSidebar は引き継がない）
     Dictionary<string, string>? Keys = null, // 2026-12-16: 変えたキーの割り当て（操作の Id → キー。空は「なし」）
     ViewModels.DuplicateMemo? LastDuplicates = null, // 2026-12-16: 前に重複を探した日と、空けられる大きさ（お手入れに出す）
     List<string>? DuplicateOffFolders = null, // 2026-12-16: 重複を探すフォルダーのうち、チェックを外したもの

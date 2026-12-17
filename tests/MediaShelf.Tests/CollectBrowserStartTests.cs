@@ -177,7 +177,7 @@ public sealed class CollectBrowserStartTests : IDisposable
             var changed = new List<string?>();
             shell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
             shell.SiteBrowser = collect.View;
-            Assert.Equal((true, false, false), (shell.ShowSiteAddress, shell.ShowPlainCrumb, shell.ShowPlaceholderSearch));
+            Assert.Equal((true, false, true), (shell.ShowSiteAddress, shell.ShowPlainCrumb, shell.ShowPlaceholderSearch));
             Assert.Contains(nameof(ShellViewModel.ShowSiteAddress), changed);
             Assert.Equal((false, false, false), (shell.CanPageBack, shell.CanPageForward, shell.CanPageReload)); // まだどのページも出していない
             collect.View.Show(ShellViewModel.SitesLabel);

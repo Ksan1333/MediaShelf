@@ -6,21 +6,26 @@ namespace MediaShelf.App.Views;
 // 部品（上の帯・サイドバー・一覧など）の中の、ここからも使うもの。部品をまたぐ処理（タブの置き場所・並べて表示・ドラッグ）は ShellView にある。
 public partial class ShellView
 {
-    private ShellPage[] Parts => [Top, Side, Activity, Status, Bar, List, Trees];
+    private ShellPage[] Parts => [Top, Nav, Side, Activity, Status, Bar, List, Trees];
 
     // 上の帯
     internal FrameworkElement ScreenTabStrip => Top.ScreenTabStrip;
-    internal FrameworkElement TopNav => Top.TopNav;
     internal Decorator TopTabHost => Top.TopTabHost;
     internal ListBox ScreenTabBox => Top.ScreenTabBox;
-    internal TextBox GallerySearchBox => Top.GallerySearchBox;
-    internal TextBox SettingsSearchBox => Top.SettingsSearchBox;
-    internal TextBox TagSearchBox => Top.TagSearchBox;
-    internal TextBox AuthorSearchBox => Top.AuthorSearchBox;
-    internal ContentControl SiteAddressHost => Top.SiteAddressHost;
-    internal ContentControl ArrivalSearchHost => Top.ArrivalSearchHost;
-    internal ContentControl ArtistsSearchHost => Top.ArtistsSearchHost;
-    internal ContentControl CreateSearchHost => Top.CreateSearchHost;
+
+    // タブの下の 2 段
+    internal TextBox GallerySearchBox => Nav.GallerySearchBox;
+    internal TextBox SettingsSearchBox => Nav.SettingsSearchBox;
+    internal TextBox TagSearchBox => Nav.TagSearchBox;
+    internal TextBox AuthorSearchBox => Nav.AuthorSearchBox;
+    internal ContentControl SiteAddressHost => Nav.SiteAddressHost;
+    internal ContentControl ArrivalSearchHost => Nav.ArrivalSearchHost;
+    internal ContentControl ArtistsSearchHost => Nav.ArtistsSearchHost;
+    internal ContentControl ComikeBoxHost => Nav.ComikeBoxHost;
+    internal ContentControl CreateSearchHost => Nav.CreateSearchHost;
+    internal ContentControl ArrivalToolsHost => Nav.ArrivalToolsHost;
+    internal ContentControl ArtistsToolsHost => Nav.ArtistsToolsHost;
+    internal ContentControl CreateToolsHost => Nav.CreateToolsHost;
 
     // サイドバー
     internal Border Sidebar => Side.Sidebar;
@@ -37,10 +42,7 @@ public partial class ShellView
     internal ContentControl ArtistsSideHost => Trees.ArtistsSideHost;
 
     // 画面の上の帯
-    internal ContentControl ArrivalToolsHost => Bar.ArrivalToolsHost;
-    internal ContentControl ArtistsToolsHost => Bar.ArtistsToolsHost;
     internal ContentControl ComikeSearchHost => Bar.ComikeSearchHost;
-    internal ContentControl CreateToolsHost => Bar.CreateToolsHost;
 
     // 一覧
     internal ItemsControl CardList => List.CardList;

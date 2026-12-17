@@ -25,19 +25,23 @@
             <RowDefinition/>
         </Grid.RowDefinitions>
 
-        <!-- 窓の最上段の検索欄と、パンくずの右のアイコンへ移す部品（PlaceParts） -->
+        <!-- 上の段（NavBar）の検索欄とボタンの場所へ移す部品（PlaceParts） -->
         <Grid x:Name="Parts" Visibility="Collapsed">
             <TextBox x:Name="SearchBox" Style="{DynamicResource BarSearch}" Tag="届いたものを検索（Ctrl+F）" ToolTip="題名・サイトの名前・作品の番号で探します"
                      AutomationProperties.Name="届いたものを検索" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"/>
             <StackPanel x:Name="Tools" Orientation="Horizontal">
-                <Button x:Name="FilterButton" Style="{DynamicResource PageTool}" Click="OnToggleFilters" ToolTip="絞り込み（サイト・取れなかったもの）" AutomationProperties.Name="絞り込み">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;"/>
-                </Button>
                 <Button x:Name="SizeButton" Style="{DynamicResource PageTool}" Click="OnSizeMenu" ToolTip="絵の大きさ" AutomationProperties.Name="絵の大きさ">
                     <StackPanel Orientation="Horizontal">
                         <Path Data="M0,0 H6 V8 H0 Z M0,10 H6 V13 H0 Z M8,0 H14 V4 H8 Z M8,6 H14 V13 H8 Z" StrokeThickness="1.1" VerticalAlignment="Center"
                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        <TextBlock Style="{DynamicResource BarLabel}" Text="表示"/>
                         <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Button x:Name="FilterButton" Style="{DynamicResource PageTool}" Click="OnToggleFilters" ToolTip="絞り込み（サイト・取れなかったもの）" AutomationProperties.Name="絞り込み">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" VerticalAlignment="Center"/>
+                        <TextBlock Style="{DynamicResource BarLabel}" Text="フィルター"/>
                     </StackPanel>
                 </Button>
                 <Button x:Name="FolderButton" Style="{DynamicResource PageTool}" Click="OnFolder" ToolTip="保存先を開く" AutomationProperties.Name="保存先を開く">

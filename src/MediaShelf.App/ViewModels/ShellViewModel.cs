@@ -197,7 +197,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _inboxGrouping = Enum.IsDefined(view.InboxGrouping) ? view.InboxGrouping : InboxGrouping.Media;
         _folderGrouping = view.FolderGrouping is { } folderGrouping && Enum.IsDefined(folderGrouping) ? folderGrouping : null;
         IsSidebarCollapsed = view.SidebarCollapsed;
-        TabsInSidebar = view.TabsInSidebar;
+        TabsInSidebar = view.SideTabs;
         DateRail = view.DateRail;
         _libraryHome.Path = string.IsNullOrWhiteSpace(view.LibraryHome) ? null : view.LibraryHome;
         _closedGroups.UnionWith(view.ClosedSideGroups ?? []);
@@ -331,7 +331,7 @@ public sealed partial class ShellViewModel : ObservableObject
             ScanScopeVersion: _scanScopeVersion,
             CardSizes: _cardSizes.Count > 0 ? new Dictionary<string, CardSize>(_cardSizes) : null,
             SidebarCollapsed: IsSidebarCollapsed,
-            TabsInSidebar: TabsInSidebar,
+            SideTabs: TabsInSidebar,
             DateRail: DateRail,
             LibraryHome: _libraryHome.Path,
             Theme: Look.Theme, Skin: Look.Skin, BackgroundPicture: Look.Picture, BackgroundStrength: Look.Strength,

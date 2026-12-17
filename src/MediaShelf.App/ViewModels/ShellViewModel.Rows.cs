@@ -317,7 +317,6 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(OpenGroupLabel));
         OnPropertyChanged(nameof(GroupCrumbText));
         OnPropertyChanged(nameof(GroupCrumbs));
-        OnPropertyChanged(nameof(GroupBackToolTip));
         OnPropertyChanged(nameof(CountText));
         OnPropertyChanged(nameof(CanToggleAllGroups));
         OnPropertyChanged(nameof(CanCreateFolder)); // 2026-11-23: フォルダーの階層の中でもフォルダーを作れる

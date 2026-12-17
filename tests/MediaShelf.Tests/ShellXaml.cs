@@ -7,7 +7,7 @@ internal static class ShellXaml
 {
     private static readonly string[] Files =
     [
-        "ShellView", "ShellMenus", "ShellTemplates", "TopBar", "SidebarPane", "ActivityPanel", "StatusLine", "PageBar", "WorkListPane",
+        "ShellView", "ShellMenus", "ShellTemplates", "TopBar", "NavBar", "SidebarPane", "ScreenTreePane", "ActivityPanel", "StatusLine", "PageBar", "WorkListPane",
         "SettingsPage", "TagsPage", "AuthorCardsPage", "BackupPage", "DuplicatesPage", "HomePage",
     ];
 

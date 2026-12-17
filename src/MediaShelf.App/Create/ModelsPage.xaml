@@ -19,8 +19,18 @@
     <Grid>
         <TextBox x:Name="SearchPart" TextChanged="OnSearch" ToolTip="名前・ベースモデル・トリガー語で絞り込む" />
         <StackPanel x:Name="ToolsPart" Orientation="Horizontal">
-            <Button x:Name="SortTool" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE8CB;" ToolTip="並べ方" Click="OnSort" />
-            <Button Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE72C;" ToolTip="ファイルを読み直す" Click="OnReload" />
+            <Button x:Name="SortTool" Style="{DynamicResource PageTool}" ToolTip="並べ方" Click="OnSort">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" VerticalAlignment="Center" />
+                    <TextBlock Style="{DynamicResource BarLabel}" Text="並べ替え" />
+                </StackPanel>
+            </Button>
+            <Button Style="{DynamicResource PageTool}" ToolTip="ファイルを読み直す" Click="OnReload">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72C;" VerticalAlignment="Center" />
+                    <TextBlock Style="{DynamicResource BarLabel}" Text="読み直す" />
+                </StackPanel>
+            </Button>
         </StackPanel>
         <DockPanel Margin="18,4,12,0">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,6,10">

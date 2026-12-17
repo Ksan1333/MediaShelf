@@ -425,8 +425,8 @@
                         <views:SettingsRows>
                             <views:SettingsRow Header="タブの場所" Note="タブの右クリックでも切り替えられます">
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Style="{StaticResource ChoiceButton}" Content="サイドバー（縦）" Command="{Binding SetTabPlaceCommand}" CommandParameter="side" Tag="{Binding TabsInSidebar}" />
-                                    <Button Style="{StaticResource ChoiceButton}" Content="窓の上（横）" Margin="6,0,0,0" Command="{Binding SetTabPlaceCommand}" CommandParameter="top" Tag="{Binding TabsOnTop}" />
+                                    <Button Style="{StaticResource ChoiceButton}" Content="窓の上（横）" Command="{Binding SetTabPlaceCommand}" CommandParameter="top" Tag="{Binding TabsOnTop}" />
+                                    <Button Style="{StaticResource ChoiceButton}" Content="サイドバー（縦）" Margin="6,0,0,0" Command="{Binding SetTabPlaceCommand}" CommandParameter="side" Tag="{Binding TabsInSidebar}" />
                                 </StackPanel>
                             </views:SettingsRow>
                         </views:SettingsRows>

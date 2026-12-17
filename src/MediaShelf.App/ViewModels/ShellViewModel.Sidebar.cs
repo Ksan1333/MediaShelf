@@ -14,12 +14,11 @@ public sealed partial class ShellViewModel
     public partial bool IsSidebarCollapsed { get; set; }
 
     /// <summary>
-    /// 画面のタブをサイドバーに縦に並べるか（設定の「表示」。2026-12-16 ユーザー希望「画面の並べ方はこれ参考にして」: お気に入り・PC・タブの順に縦に並べる）。
-    /// 切ると、前と同じく窓のいちばん上に横に並べる。
+    /// 画面のタブをサイドバーに縦に並べるか（設定の「表示」）。はじめは、エクスプローラーと同じく窓のいちばん上に横（2026-12-17）。
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowTopTabs), nameof(SideTabsIconOnly), nameof(ShowSideTabs), nameof(TabsOnTop), nameof(TabPlaceText))]
-    public partial bool TabsInSidebar { get; set; } = true;
+    public partial bool TabsInSidebar { get; set; }
 
     /// <summary>今、タブをサイドバーに出すか（ギャラリーと並べている間はサイドバーがないので、上に出す）。</summary>
     public bool ShowSideTabs => TabsInSidebar && !IsSplitShown;

@@ -4,7 +4,7 @@
                  xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
                  xmlns:themes="clr-namespace:MediaShelf.App.Themes"
              xmlns:views="clr-namespace:MediaShelf.App.Views" FontSize="14">
-    <!-- 窓のいちばん上の帯。アイコン・戻る・進む・更新・画面のタブ・検索・窓のボタン -->
+    <!-- 窓のいちばん上の段。画面のタブと窓のボタン（2026-12-17 ユーザー希望: エクスプローラーと同じ形） -->
     <views:ShellPage.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -31,19 +31,11 @@
         </ResourceDictionary>
     </views:ShellPage.Resources>
     <Border x:Name="ScreenTabStrip" SizeChanged="OnTabStripSizeChanged" Background="Transparent" Height="42">
-        <!-- 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり、サイドバーの雰囲気もこんな感じにしてみてほしい。だいぶすっきりすると思う」:
-             アプリのアイコン・戻る・進む・更新・サイドバーの開閉 → 画面のタブ → 検索 → 窓のボタンを、最上段の 1 行に並べる -->
         <DockPanel>
-            <StackPanel x:Name="TopNav" DockPanel.Dock="Left" Orientation="Horizontal" Width="232" VerticalAlignment="Center">
-                <Image x:Name="BrandMark" Margin="17,0,9,0" Width="20" Height="20" Source="{StaticResource AppLogo}" RenderOptions.BitmapScalingMode="HighQuality" AutomationProperties.Name="MediaShelf" />
-                <Button Style="{StaticResource NavButton}" Content="&#xE72B;" views:KeyTip.Text="戻る（[go.back]）" Command="{Binding PageBackCommand}" IsEnabled="{Binding CanPageBack}"
-                        AutomationProperties.Name="戻る" ToolTipService.ShowOnDisabled="True" WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Button Style="{StaticResource NavButton}" Content="&#xE72A;" views:KeyTip.Text="進む（[go.forward]）" Command="{Binding PageForwardCommand}" IsEnabled="{Binding CanPageForward}"
-                        AutomationProperties.Name="進む" ToolTipService.ShowOnDisabled="True" WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Button Style="{StaticResource NavButton}" Content="&#xE72C;" views:KeyTip.Text="最新の状態にする（[go.reload]）" Command="{Binding PageReloadCommand}" IsEnabled="{Binding CanPageReload}"
-                        AutomationProperties.Name="最新の状態にする" ToolTipService.ShowOnDisabled="True" WindowChrome.IsHitTestVisibleInChrome="True" />
-                <Button x:Name="SidebarToggleButton" Margin="16,0,0,0" Style="{StaticResource NavButton}" Content="&#xE90D;" FontSize="15" Focusable="False" Command="{Binding ToggleSidebarCommand}"
-                        ToolTip="{Binding SidebarToggleText}" AutomationProperties.Name="{Binding SidebarToggleText}" WindowChrome.IsHitTestVisibleInChrome="True" />
+            <!-- タブをサイドバーに並べているときは、ここにアプリの名前 -->
+            <StackPanel x:Name="Brand" DockPanel.Dock="Left" Margin="14,0,0,0" Orientation="Horizontal" VerticalAlignment="Center" Visibility="{Binding ShowSideTabs, Converter={StaticResource BoolToVisibility}}">
+                <Image Width="20" Height="20" Source="{StaticResource AppLogo}" RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Margin="10,0,0,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}" Text="MediaShelf" />
             </StackPanel>
             <!-- 窓のボタン（最小化・最大化・閉じる）。帯の右上 -->
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" WindowChrome.IsHitTestVisibleInChrome="True">
@@ -57,11 +49,8 @@
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BB;" FontSize="10" />
                 </Button>
             </StackPanel>
-            <!-- 2026-11-13: サイドバーを閉じる・開くボタンは、サイドバーの右上のつまみ（SidebarHandle）に移した -->
-            <!-- 2026-11-27 ユーザー希望「Youtubeみたいにしたい。ホームから全体的に下に下げて、三本戦とMediaShelfアイコンと文言を置く」: アプリの名前は
-                 タブの帯の左端（2026-11-24〜）からサイドバーのいちばん上（≡ の右）へ移した（BrandMark。押しても何もしない） -->
-            <!-- 2026-12-16: タブの置き場所は 2 つ。ふだんはサイドバーの下の段に縦（SideTabHost）、設定で切ったときとギャラリーと並べている間は、ここに横（ShellView.PlaceTabs） -->
-            <Decorator x:Name="TopTabHost" DockPanel.Dock="Left">
+            <!-- タブの置き場所は 2 つ。ふだんと、ギャラリーと並べている間は、ここに横。設定で選ぶと、サイドバーの下に縦（ShellView.PlaceTabs） -->
+            <Decorator x:Name="TopTabHost" DockPanel.Dock="Left" Margin="8,0,0,0" VerticalAlignment="Bottom">
                 <ListBox x:Name="ScreenTabBox" WindowChrome.IsHitTestVisibleInChrome="True" VerticalAlignment="Center" ItemsSource="{Binding ScreenTabs}" SelectedItem="{Binding ActiveTab}" views:SelectOnPress.IsEnabled="True" views:TabDragReorder.IsEnabled="True"
                          Background="Transparent" BorderThickness="0" Padding="0" ItemContainerStyle="{StaticResource ScreenTabItem}"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
@@ -102,80 +91,9 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
             </Decorator>
-            <Button DockPanel.Dock="Left" Style="{StaticResource NavButton}" Content="&#xE710;" FontSize="12" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
+            <Button HorizontalAlignment="Left" Margin="4,6,0,0" Style="{StaticResource NavButton}" Content="&#xE710;" FontSize="12" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True"
                     Command="{Binding OpenPaletteCommand}" views:KeyTip.Text="新しいタブ（[tab.new]）" AutomationProperties.Name="新しいタブ"
                     Visibility="{Binding ShowTopTabs, Converter={StaticResource BoolToVisibility}}" />
-            <!-- 検索（2026-12-15: 題名の下の段から最上段の真ん中へ。左右の空きは窓をつかんで動かすところ）。ビューア・動画だけを出している間は出さない -->
-            <Grid x:Name="TopSearch" Margin="24,0,48,0" VerticalAlignment="Center">
-                <Grid.Style>
-                    <Style TargetType="Grid">
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsMediaListVisible}" Value="True">
-                                <Setter Property="Visibility" Value="Collapsed" />
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding IsSplitShown}" Value="True">
-                                <Setter Property="Visibility" Value="Visible" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Grid.Style>
-                <TextBox x:Name="GallerySearchBox" Style="{DynamicResource BarSearch}" Visibility="{Binding ShowSearchBox, Converter={StaticResource BoolToVisibility}}"
-                         Tag="{Binding SearchHint}" ToolTip="タイトル・作者・タグ・ID で探します。2 文字以上入れるとタグの候補が出て、選ぶとそのタグで絞り込みます（↑↓ で選んで Enter）"
-                         PreviewKeyDown="OnGallerySearchKeyDown" LostKeyboardFocus="OnGallerySearchLostFocus"
-                         Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
-                <!-- タグの候補。押すと「含む」、右の「除く」で「除く」の札にする -->
-                <Popup x:Name="TagSuggestPopup" PlacementTarget="{Binding ElementName=GallerySearchBox}" Placement="Bottom" VerticalOffset="4"
-                       StaysOpen="True" AllowsTransparency="True" Focusable="False" IsOpen="{Binding HasTagSuggestions, Mode=OneWay}">
-                    <Border Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="10" Padding="4" MinWidth="280" MaxWidth="420">
-                        <StackPanel>
-                            <TextBlock Margin="8,4,8,6" FontSize="13" Foreground="{DynamicResource MutedBrush}" Text="タグで絞り込む" />
-                            <ListBox x:Name="TagSuggestList" ItemsSource="{Binding TagSuggestions}" Focusable="False" Background="Transparent" BorderThickness="0"
-                                     Foreground="{DynamicResource TextBrush}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                                <ListBox.Resources>
-                                    <ResourceDictionary>
-                                        <ResourceDictionary.MergedDictionaries>
-                                            <themes:RowColors />
-                                        </ResourceDictionary.MergedDictionaries>
-                                    </ResourceDictionary>
-                                </ListBox.Resources>
-                                <ListBox.ItemContainerStyle>
-                                    <Style TargetType="ListBoxItem">
-                                        <Setter Property="Focusable" Value="False" />
-                                        <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
-                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                        <Setter Property="Padding" Value="0" />
-                                    </Style>
-                                </ListBox.ItemContainerStyle>
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type vm:TagFilterRow}">
-                                        <DockPanel Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnTagSuggestionClick" ToolTip="このタグの作品だけを出す">
-                                            <Button DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Focusable="False" Margin="8,2,4,2" Padding="8,2" FontSize="13"
-                                                    Content="除く" ToolTip="このタグの作品を除く" CommandParameter="{Binding}"
-                                                    Command="{Binding DataContext.ExcludeTagSuggestionCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding Count, StringFormat=N0}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
-                                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" Margin="8,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" />
-                                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,6" />
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                        </StackPanel>
-                    </Border>
-                </Popup>
-                <TextBox x:Name="SettingsSearchBox" Style="{DynamicResource BarSearch}" Visibility="{Binding IsSettingsPage, Converter={StaticResource BoolToVisibility}}" Tag="設定を探す（Ctrl+F）"
-                         AutomationProperties.Name="設定を探す" Text="{Binding SettingsSearch, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
-                <TextBox x:Name="TagSearchBox" Style="{DynamicResource BarSearch}" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Tag="タグ・別名で検索（Ctrl+F）" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
-                <TextBox x:Name="AuthorSearchBox" Style="{DynamicResource BarSearch}" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Tag="作者の名前で検索（Ctrl+F）" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
-                <TextBox Style="{DynamicResource BarSearch}" Visibility="{Binding ShowPlaceholderSearch, Converter={StaticResource BoolToVisibility}}" Tag="検索" IsEnabled="False" ToolTip="この画面では使えません" />
-                <!-- サイトの URL の欄（2026-12-16。中身は CollectView.PlaceAddress が入れる。前はサイトの画面の中に 1 段取っていた） -->
-                <ContentControl x:Name="SiteAddressHost" Focusable="False" Visibility="{Binding ShowSiteAddress, Converter={StaticResource BoolToVisibility}}" />
-                <!-- ダウンロードの画面の検索欄（2026-12-16。中身は DownloadsPage.PlaceParts が入れる） -->
-                <ContentControl x:Name="ArrivalSearchHost" Focusable="False" Visibility="{Binding ShowArrivalParts, Converter={StaticResource BoolToVisibility}}" />
-                <!-- 作者別の検索欄（2026-12-16。中身は ArtistsPage.PlaceParts が入れる。前は題名の下に 1 段取っていた） -->
-                <ContentControl x:Name="ArtistsSearchHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
-                <!-- 作るの画面の検索欄（2026-12-16。生成結果・プロンプト・モデル。ShellView.Create.cs が入れる） -->
-                <ContentControl x:Name="CreateSearchHost" Focusable="False" Visibility="{Binding HasCreateSearch, Converter={StaticResource BoolToVisibility}}" />
-            </Grid>
         </DockPanel>
     </Border>
 </views:ShellPage>

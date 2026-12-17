@@ -66,49 +66,39 @@ public sealed class PageToolsTests : IDisposable
         }
     }
 
+    /// <summary>2026-12-17 ユーザー希望「できれば全ての画面で統一してほしい」: どの画面でも同じボタンが同じ場所に出て、使えないものは淡色。</summary>
     [Fact]
-    public void Tools_KeepTheirPlaces_AndAreGoneWhereNothingWorks() => UiThread.Run(async () =>
+    public void Bar_IsTheSameOnEveryPage() => UiThread.Run(async () =>
     {
         await Task.Yield();
         var shell = Shell();
         while (shell.IsScanning) // 隠していたメディアを出すと走査する（その間、再走査の場所は「中止」になる）
             await Task.Delay(10);
         var view = new ShellView { DataContext = shell };
-        string[] buttons = ["FilterToggle", "SortMenuButton", "GroupMenuButton", "ViewMenuButton", "RescanButton"];
-        (Dictionary<string, double> Tools, double CrumbRight) Look(string page)
+        string[] buttons = ["NewButton", "SortMenuButton", "GroupMenuButton", "ViewMenuButton", "FilterToggle", "MoreButton", "RescanButton", "DetailsButton"];
+        string[] fixedParts = ["SidebarToggleButton", "AddressBar", "GallerySearchBox", .. buttons];
+        FrameworkElement Part(string name) => (FrameworkElement)view.FindPart(name)!;
+        Dictionary<string, double> Look(string page)
         {
             shell.SelectedNav = Nav(shell, page);
             UiThread.Layout(view, 1280, 800);
-            var bar = Assert.Single(All<Border>(view), b => ReferenceEquals(b.Style, view.Bar.FindResource("CrumbBar")) && IsShown(b));
-            return (buttons.Select(name => (Name: name, Button: (FrameworkElement)view.FindPart(name)!)).Where(b => IsShown(b.Button))
-                    .ToDictionary(b => b.Name, b => Math.Round(b.Button.TranslatePoint(new Point(), view).X, 1)),
-                Math.Round(bar.TranslatePoint(new Point(bar.ActualWidth, 0), view).X, 1));
+            return fixedParts.Where(name => IsShown(Part(name))).ToDictionary(name => name, name => Math.Round(Part(name).TranslatePoint(new Point(), view).X, 1));
         }
+        string[] Usable() => [.. buttons.Where(name => Part(name).IsEnabled)];
 
-        var (all, crumb) = Look("動画");
-        Assert.Equal(buttons, all.Keys);
-        var right = all["RescanButton"] + ((FrameworkElement)view.FindPart("RescanButton")!).ActualWidth;
-        Assert.True(crumb < all["FilterToggle"]);
-
-        void Check(string page, double crumbRight, params string[] shown)
+        var all = Look("動画");
+        Assert.Equal(fixedParts, all.Keys);
+        Assert.Equal(fixedParts.Except(["AddressBar", "GallerySearchBox", "SidebarToggleButton"]), buttons.OrderBy(n => all[n]));
+        foreach (var page in new[] { "ホーム", "フォルダー", "メディア別", "作者別", "サイト", "ダウンロード", "新着の整理", "バックアップ", "重複", "スマホから見る", "コミケモード", "設定", ShellViewModel.TagsLabel })
         {
-            var (tools, end) = Look(page);
-            Assert.Equal((page, string.Join(" ", shown)), (page, string.Join(" ", tools.Keys)));
-            Assert.All(tools, t => Assert.Equal((page, t.Key, all[t.Key]), (page, t.Key, t.Value)));
-            Assert.Equal((page, crumbRight), (page, end));
+            var parts = Look(page);
+            Assert.Equal((page, 0), (page, buttons.Except(parts.Keys).Count()));
+            Assert.All(parts, p => Assert.Equal((page, p.Key, all[p.Key]), (page, p.Key, p.Value)));
         }
-        Check("メディア別", crumb, buttons);
-        Check("フォルダー", crumb, buttons); // 再走査は、使えないフォルダーでも薄く出しておく
-        string[] Faint() => [.. buttons.Where(name => !((FrameworkElement)view.FindPart(name)!).IsEnabled)];
-        Check("新着の整理", crumb, buttons); // 使えないものは、淡色で同じ場所に残す
-        Assert.Contains("FilterToggle", Faint());
-        Assert.DoesNotContain("SortMenuButton", Faint());
-        Check(ShellViewModel.TagsLabel, crumb, buttons);
-        Assert.Equal(buttons.Skip(1), Faint()); // タグの一覧で使えるのは、絞り込みだけ
-        Check("ホーム", Math.Round(all["RescanButton"] - 10, 1), "RescanButton");
-        Check("作者別", Math.Round(all["RescanButton"] - 10, 1), "RescanButton");
-        foreach (var page in new[] { "バックアップ", "重複", "設定" })
-            Check(page, Math.Round(right, 1));
+        Assert.Equal(["NewButton", "FilterToggle", "MoreButton"], Usable()); // タグの一覧で使えるのは、絞り込みだけ
+        Look("新着の整理");
+        Assert.DoesNotContain("FilterToggle", Usable());
+        Assert.Contains("SortMenuButton", Usable());
 
         // 絞り込みの段は、絞り込みのボタンで出し入れする（一覧とタグの一覧は別の段）
         bool HasFilterRow() => All<Button>(view).Any(b => ReferenceEquals(b.Command, shell.ToggleFavoritesOnlyCommand) && IsShown(b));
@@ -140,22 +130,46 @@ public sealed class PageToolsTests : IDisposable
         UiThread.Layout(view, 1280, 800);
 
         Assert.True(shell.IsTagsPage);
-        var bar = Assert.Single(All<Border>(view), b => ReferenceEquals(b.Style, view.Bar.FindResource("CrumbBar")) && IsShown(b));
-        Assert.Equal(["設定", "タグの一覧", "すべて"], All<Button>(bar).Where(b => ReferenceEquals(b.Style, view.Bar.FindResource("CrumbButton"))).Select(b => b.Content as string));
+        var bar = Assert.Single(All<Border>(view), b => b.Name == "AddressBar");
+        Assert.Equal(["設定", "タグの一覧", "すべて"], All<Button>(bar).Where(b => IsShown(b) && ReferenceEquals(b.Style, view.Nav.FindResource("CrumbButton"))).Select(b => b.Content as string));
         var row = (ListBoxItem)((ListBox)view.FindPart("FooterNavList")!).ItemContainerGenerator.ContainerFromIndex(0);
         Assert.True(row.IsSelected);
         row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
         Assert.Equal((true, "メディア"), (shell.IsSettingsPage, shell.SettingsSection));
     });
 
+    /// <summary>切り取り・名前の変更・ごみ箱へのボタンは、選ぶと使えるようになる（キーと同じ操作）。</summary>
     [Fact]
-    public void CollectPages_HaveNoTools()
+    public void FileButtons_FollowTheSelection() => UiThread.Run(async () =>
+    {
+        var shell = Shell();
+        while (shell.IsScanning) // 走査中は、名前の変更・削除ができない
+            await Task.Delay(10);
+        (bool Copy, bool Rename, bool Delete) State() => (shell.CanCopySelection, shell.CanRenameSelection, shell.CanDeleteSelection);
+        shell.SelectedNav = Nav(shell, "ホーム");
+        Assert.Equal((false, false, false), State());
+
+        shell.SelectedNav = Nav(shell, "動画");
+        shell.SetGroupByCommand.Execute(GroupBy.None);
+        shell.SelectedItem = null;
+        Assert.Equal((false, false, false), State());
+        var changed = new List<string?>();
+        shell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        shell.SelectedItem = shell.Items.OfType<WorkRow>().First();
+        Assert.Equal((true, true, true), State());
+        Assert.Contains(nameof(ShellViewModel.CanDeleteSelection), changed);
+        Assert.Same(shell.RenameCommand, shell.RenameSelectionAction);
+        Assert.Same(shell.DeleteCommand, shell.DeleteSelectionAction);
+    });
+
+    [Fact]
+    public void CollectPages_HaveNoFilterRow()
     {
         var shell = Shell();
         foreach (var page in new[] { "サイト", "ダウンロード", "スマホから見る", "コミケモード" })
         {
             shell.SelectedNav = Nav(shell, page);
-            Assert.Equal((page, false, false), (page, shell.HasPageTools, shell.CanShowFilters));
+            Assert.Equal((page, false), (page, shell.CanShowFilters));
         }
     }
 

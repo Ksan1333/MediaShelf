@@ -184,7 +184,7 @@ public sealed class PocketLookTests : IDisposable
     public void SelectedCard_ShowsAMarkAndAThickFrame()
     {
         var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "multi.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別", Multi = true });
-        int Accent(int left, int right) => Enumerable.Range(92, 95).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == 0x0A84FF));
+        int Accent(int left, int right) => Enumerable.Range(145, 95).Sum(y => Enumerable.Range(left, right - left).Count(x => (pixels[y * 1280 + x] & 0xFFFFFF) == 0x0A84FF));
         // 2026-11-20: エクスプローラーと同じ並び（フォルダーの作品が先・ファイル名の順）で、選んだ「架空のまんが 第2巻」は 5 枚目、4 枚目（第1巻）は選んでいない
         Assert.True(Accent(832, 962) > 400, $"選んだカード: {Accent(832, 962)}");
         Assert.Equal(0, Accent(686, 816));
@@ -199,11 +199,11 @@ public sealed class PocketLookTests : IDisposable
         static bool Yellow(uint p) => (p >> 16 & 255) > 180 && (p >> 8 & 255) > 150 && (p & 255) < 110;
         var all = Render(new SnapshotOptions(Path.Combine(_tempDir, "all.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別" });
         var review = Render(new SnapshotOptions(Path.Combine(_tempDir, "review.png"), 1280, 800, 1.0, Demo: true) { Page = "要確認" });
-        // カードの文字の欄（すべて: y=195〜240、要確認: y=285〜325。2026-12-15 に上へ詰めた）
+        // カードの文字の欄（すべて: y=248〜293、要確認: y=338〜378）
         int Count(uint[] pixels, int top, int bottom) => Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(248, 1000).Count(x => Yellow(pixels[y * 1280 + x])));
-        Assert.Equal(0, Count(all, 195, 240));
+        Assert.Equal(0, Count(all, 248, 293));
         // 2026-11-27 ユーザー希望「新しく入った作品の段とゴミ箱への段を新着の整理タイトルバーの下に移して」: 新着の整理には淡色の検索バーを出さなくなり、帯は 46 上がった
-        Assert.True(Count(review, 285, 325) > 50, "要確認の画面に理由が描かれていない");
+        Assert.True(Count(review, 338, 378) > 50, "要確認の画面に理由が描かれていない");
     }
 
     /// <summary>「ごみ箱へ」と同じ絵の「ごみ箱を開く」を帯に並べない（一覧の右クリックへ移した）。</summary>
@@ -215,12 +215,12 @@ public sealed class PocketLookTests : IDisposable
         Assert.DoesNotContain("AutomationProperties.Name=\"ごみ箱を開く\"", shell);
     }
 
-    /// <summary>狭いウィンドウ（960 幅）でもパンくずと操作のアイコンが 1 行に収まり、カードの始まりが広いときと同じ（y=92）。</summary>
+    /// <summary>狭いウィンドウ（960 幅）でもパンくずと操作のアイコンが 1 行に収まり、カードの始まりが広いときと同じ（y=145）。</summary>
     [Fact]
     public void FilterRow_StaysOnOneLine_InANarrowWindow()
     {
         var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "narrow.png"), 960, 600, 1.0, Demo: true) { Page = "メディア別" });
-        Assert.NotEqual(0x202022u, pixels[110 * 960 + 300] & 0xFFFFFF);
+        Assert.NotEqual(0x202022u, pixels[163 * 960 + 300] & 0xFFFFFF);
     }
 
     private static uint[] Render(SnapshotOptions options)

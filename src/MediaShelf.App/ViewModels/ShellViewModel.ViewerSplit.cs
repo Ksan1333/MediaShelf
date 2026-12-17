@@ -80,6 +80,8 @@ public sealed partial class ShellViewModel
             RefreshHome();
         if (AffectsPageArrows(e.PropertyName))
             RaisePageArrows();
+        if (AffectsNavBar(e.PropertyName))
+            RaiseNavBar();
         if (e.PropertyName is nameof(HasActiveFilter) or nameof(HasWorkFilter) or nameof(ShowGalleryFilterBar))
             RaiseTopBar();
     }

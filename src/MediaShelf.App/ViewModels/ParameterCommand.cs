@@ -1,6 +1,6 @@
 using System.Windows.Input;
 
-namespace MediaShelf.App.Views;
+namespace MediaShelf.App.ViewModels;
 
 /// <summary>引数を決めたコマンド（キーの割り当てで、引数を取るコマンドを引数なしで呼ぶ）。</summary>
 internal sealed class ParameterCommand(ICommand inner, object? parameter) : ICommand

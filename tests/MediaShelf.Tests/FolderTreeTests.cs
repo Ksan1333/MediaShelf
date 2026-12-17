@@ -178,7 +178,6 @@ public sealed class FolderTreeTests : IDisposable
         Assert.Equal(["シリーズ甲/", "架空の本 一"], Shown(shell));
         Assert.Equal([ShellViewModel.MediaHubLabel, BookMedia, "作者^架空A"], Crumbs(shell));
         Assert.Equal($"{BookMedia} › 作者^架空A", shell.OpenGroupLabel);
-        Assert.Equal("1 つ上のフォルダーへ戻る (Backspace / Alt+←)", shell.GroupBackToolTip);
 
         shell.OpenItemCommand.Execute(Card(shell, "シリーズ甲"));
         Assert.Equal(["架空の本 甲1", "架空の本 甲2"], Shown(shell));

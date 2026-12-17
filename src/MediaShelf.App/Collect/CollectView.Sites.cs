@@ -19,7 +19,7 @@ namespace MediaShelf.App.Collect;
 /// <summary>
 /// サイトの画面の帯・URL の欄・巡回（2026-12-16 ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」）。
 /// 前は サイトのタブ・操作の段・URL の段 が 3 段あった。今は画面の上の帯（<see cref="RouteBar"/>）1 段で、
-/// 戻る・進む・更新と URL は窓の最上段（ほかの画面の ← → ⟳ と検索欄の場所。<see cref="ISiteBrowser"/>・<see cref="PlaceParts"/>）。
+/// 戻る・進む・更新と URL は上の段（ほかの画面の ← → ⟳ と検索欄の場所。<see cref="ISiteBrowser"/>・<see cref="PlaceParts"/>）。
 /// </summary>
 public sealed partial class CollectView : ISiteBrowser
 {
@@ -332,7 +332,7 @@ public sealed partial class CollectView : ISiteBrowser
         return path.Length <= 40 || parts.Length <= 4 ? path : $@"{parts[0]}\…\{parts[^2]}\{parts[^1]}";
     }
 
-    // ───────────── 窓の最上段の ← → ⟳（ISiteBrowser） ─────────────
+    // ───────────── 上の段の ← → ⟳（ISiteBrowser） ─────────────
 
     public bool IsReady => bar is not null;
 
@@ -355,7 +355,7 @@ public sealed partial class CollectView : ISiteBrowser
     readonly TextBox address = new();
 
     /// <summary>
-    /// URL の欄を、この画面を出している窓の最上段（検索欄の場所）へ入れる。ほかの窓へ移したら、移った先の場所を渡す（null なら外すだけ）。
+    /// URL の欄を、この画面を出している上の段（アドレスバー）へ入れる。ほかの窓へ移したら、移った先の場所を渡す（null なら外すだけ）。
     /// </summary>
     void PlaceAddress(ContentControl? host)
     {

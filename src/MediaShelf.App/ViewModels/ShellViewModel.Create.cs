@@ -65,6 +65,9 @@ public sealed partial class ShellViewModel
     /// <summary>検索欄のある作るの画面（生成結果・プロンプト・モデル）。</summary>
     public bool HasCreateSearch => CreatePageName is ResultsLabel or PromptsLabel or ModelsLabel && _create is not null;
 
+    /// <summary>並べ替え・絞り込みのボタンを自分で持つ画面か（生成結果・モデル）。</summary>
+    public bool HasCreateTools => CreatePageName is ResultsLabel or ModelsLabel && _create is not null;
+
     /// <summary>生成の画面へ渡すもの（生成結果・プロンプト・モデルの「この設定で生成」）。画面が受け取ったら消す。</summary>
     public GeneratePreset? PendingPreset { get; set; }
 
@@ -208,6 +211,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsCreatePage));
         OnPropertyChanged(nameof(CreatePageName));
         OnPropertyChanged(nameof(HasCreateSearch));
+        OnPropertyChanged(nameof(HasCreateTools));
+        OnPropertyChanged(nameof(UsesCommonTools));
         ShowRunActivity();
         ShowDownloads();
     }

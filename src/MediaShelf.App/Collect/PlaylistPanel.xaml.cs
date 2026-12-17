@@ -145,7 +145,7 @@ public partial class PlaylistPanel : UserControl
         }
     }
 
-    /// <summary>再生リストの URL は登録し、動画の URL はそのまま保存する（窓の最上段の URL の欄からも呼ぶ）。</summary>
+    /// <summary>再生リストの URL は登録し、動画の URL はそのまま保存する（上の段の URL の欄からも呼ぶ）。</summary>
     public async void AddLines(string text)
     {
         var lines = InputLines();

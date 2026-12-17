@@ -1,7 +1,7 @@
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>
-/// サイトの画面のブラウザ（2026-12-16）。窓の最上段の ← → ⟳ は、サイトの画面を出している窓では、開いているページの戻る・進む・読み直すになる。
+/// サイトの画面のブラウザ（2026-12-16）。上の段の ← → ⟳ は、サイトの画面を出している窓では、開いているページの戻る・進む・読み直すになる。
 /// 中身は集めるの画面（Collect/CollectView）。画面はアプリに 1 つなので、出している窓の <see cref="ShellViewModel.SiteBrowser"/> にだけ入れる。
 /// </summary>
 public interface ISiteBrowser

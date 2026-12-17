@@ -155,13 +155,13 @@ public sealed class CareTests : IDisposable
     public void TabPlace_CanBeChosen()
     {
         var shell = Shell();
-        Assert.Equal((true, "タブを窓の上に並べる"), (shell.ShowSideTabs, shell.TabPlaceText));
-        shell.SetTabPlaceCommand.Execute("top");
-        Assert.True(shell.ShowTopTabs && shell.TabsOnTop);
+        Assert.Equal((true, "タブをサイドバーに並べる"), (shell.ShowTopTabs && shell.TabsOnTop, shell.TabPlaceText));
+        shell.SetTabPlaceCommand.Execute("side");
+        Assert.True(shell.ShowSideTabs);
         var again = Shell();
-        Assert.True(again.ShowTopTabs);
-        again.ToggleTabPlaceCommand.Execute(null);
         Assert.True(again.ShowSideTabs);
+        again.ToggleTabPlaceCommand.Execute(null);
+        Assert.True(again.ShowTopTabs);
     }
 
     /// <summary>まだ何もしていないときの文と、決めることが残っているときのボタン（その場でフォルダーを選ぶ）。</summary>

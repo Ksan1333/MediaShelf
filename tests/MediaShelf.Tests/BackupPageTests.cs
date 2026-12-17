@@ -110,19 +110,19 @@ public sealed class BackupPageTests : IDisposable
 
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が 57 下がった
         // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした（108 上がった）
-        Assert.True(Count(266, 310, 127, 171, 0xFFD60A) > 500, "状態の札が黄色でない");
-        Assert.True(Count(1095, 1240, 130, 166, 0x0A84FF) > 2000, "すべてバックアップのボタンが描かれていない");
+        Assert.True(Count(542, 586, 188, 232, 0xFFD60A) > 500, "状態の札が黄色でない");
+        Assert.True(Count(1095, 1240, 192, 228, 0x0A84FF) > 2000, "すべてバックアップのボタンが描かれていない");
 
-        int TextPixels(int top, int bottom) =>
-            Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(340, 240).Count(x => ((pixels[y * 1280 + x] >> 8) & 0xFF) > 0x70));
-        Assert.True(TextPixels(167, 181) > 150, "先頭のカードに最後の実行が描かれていない");
+        int TextPixels(int top, int bottom) => // 2026-12-17: 目次を画面の中の左へ移し、上の段が 2 段になった
+            Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(600, 240).Count(x => ((pixels[y * 1280 + x] >> 8) & 0xFF) > 0x70));
+        Assert.True(TextPixels(236, 250) > 150, "先頭のカードに最後の実行が描かれていない");
         Assert.True(TextPixels(MirrorRunLine, MirrorRunLine + 13) > 150, "完全バックアップの行に最後の実行が描かれていない");
         Assert.True(TextPixels(MirrorVerifyLine, MirrorVerifyLine + 13) > 150, "完全バックアップの行に中身の照合が描かれていない");
         var red = Enumerable.Range(ProblemTop, 20).Sum(y => Enumerable.Range(264, 960).Count(x => ((pixels[y * 1280 + x] >> 16) & 0xFF) > 0xB0 && ((pixels[y * 1280 + x] >> 8) & 0xFF) < 0x70));
         Assert.True(red > 50, $"合わないファイルの種類が赤で描かれていない（{red}）");
 
         // 一覧のあとには何も描かれない（縦に余っている下の方は地の色だけ）
-        var lastDrawn = Enumerable.Range(0, 1350).Reverse().First(y => Enumerable.Range(500, 740).Any(x => (pixels[y * 1280 + x] & 0xFFFFFF) != 0x202022));
+        var lastDrawn = Enumerable.Range(0, 1350).Reverse().First(y => Enumerable.Range(520, 720).Any(x => (pixels[y * 1280 + x] & 0xFFFFFF) != 0x202022));
         Assert.True(lastDrawn < ProblemTop + 60, $"下の端が y={lastDrawn}（余計なものが描かれている）");
     }
 
@@ -131,11 +131,11 @@ public sealed class BackupPageTests : IDisposable
     // 2026-11-27: 左のツリーをサイドバーへ移したので、左へ 236 ずれた（状態の札・文字の x）
     // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、下へ 57 ずれた
     // 2026-12-15 ユーザー指摘「画面を最大にすると…バックアップで画面が横にびよーんと伸びる」: 完全バックアップを 1 組 1 枚のカードにしたので、行は上へ、下の一覧は下へずれた
-    private const int MirrorRunLine = 436;
+    private const int MirrorRunLine = 507;
 
-    private const int MirrorVerifyLine = 456;
+    private const int MirrorVerifyLine = 526;
 
     // 2026-11-20 段階⑤: 完全バックアップの見本に 2 つ目の組（組をまたいで移す見本）と、1 つ目の組の除外の行を足したので、合わないファイルの一覧が下へずれた
     // 2026-11-27: 左のツリーをサイドバーへ移して幅が広がり、説明が 1 行に収まったので上へずれた
-    private const int ProblemTop = 715;
+    private const int ProblemTop = 802;
 }

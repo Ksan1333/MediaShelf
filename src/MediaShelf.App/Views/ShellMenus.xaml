@@ -969,6 +969,61 @@
         </MenuItem>
     </ContextMenu>
 
+    <!-- 上の段の「新規作成」と「…」（NavBar）。使えないものは淡色 -->
+    <ContextMenu x:Key="NewMenu" Style="{StaticResource DarkContextMenu}">
+        <MenuItem Header="新しいフォルダー…" views:KeyTip.Id="file.new-folder" Command="{Binding NewFolderCommand}" IsEnabled="{Binding CanCreateFolder}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F4;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="新しいタブ" views:KeyTip.Id="tab.new" Command="{Binding OpenPaletteCommand}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <Separator />
+        <MenuItem Header="フォルダーを追加…" Command="{Binding AddFoldersCommand}" ToolTip="中身を見て、動画・画像などに自動で分けます（ファイルは動かしません）">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="メディアを足す…" Command="{Binding AddMediaCommand}" ToolTip="名前を決めるだけで足せます（フォルダーは MediaShelf が作ります）">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" />
+            </MenuItem.Icon>
+        </MenuItem>
+    </ContextMenu>
+
+    <ContextMenu x:Key="MoreMenu" Style="{StaticResource DarkContextMenu}">
+        <MenuItem Header="{Binding UndoText}" views:KeyTip.Id="file.undo" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7A7;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <Separator />
+        <MenuItem Header="すべて選択" Command="{Binding SelectAllCommand}" IsEnabled="{Binding IsGalleryPage}" views:KeyTip.Id="file.all">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B3;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="パスをコピー" views:KeyTip.Id="file.copy-path" Command="{Binding CopySelectedPathsCommand}" IsEnabled="{Binding CanCopySelection}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="プロパティ" views:KeyTip.Id="file.properties" Command="{Binding ShowSelectedPropertiesCommand}" IsEnabled="{Binding CanCopySelection}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE946;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <Separator />
+        <MenuItem Header="ごみ箱を開く" Command="{Binding OpenRecycleBinCommand}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
+            </MenuItem.Icon>
+        </MenuItem>
+    </ContextMenu>
+
     <!-- 2026-11-27 ユーザー希望「ギャラリー右上のmenuを変えて。並び替えとグループ化と表示で分けて（プルダウンメニューを）」:
          右上のボタンを「並べ替え」「グループ」「表示」の 3 つに分け、それぞれのメニュー（中身は右クリックの同じ名前の段と同じ）を出す。
          DataContext は ShellViewModel（ShellView.OnTopMenuClick が渡す） -->

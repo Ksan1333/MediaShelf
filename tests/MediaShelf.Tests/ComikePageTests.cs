@@ -309,13 +309,16 @@ public sealed class ComikePageTests : IDisposable
     public void Parts_MoveToTheSearchBar() => UiThread.Run(async () =>
     {
         var o = await OpenAsync();
-        var search = new ContentControl();
-        o.Page.PlaceParts(search);
-        o.Page.PlaceParts(search); // 何度呼んでもよい
+        var (box, search) = (new ContentControl(), new ContentControl());
+        o.Page.PlaceParts(box, search);
+        o.Page.PlaceParts(box, search); // 何度呼んでもよい
+        Assert.Same(o.Page.SearchBox, box.Content);
         Assert.Same(o.Find<DockPanel>("TopBar"), search.Content);
-        var otherSearch = new ContentControl();
-        o.Page.PlaceParts(otherSearch);
+        var (otherBox, otherSearch) = (new ContentControl(), new ContentControl());
+        o.Page.PlaceParts(otherBox, otherSearch);
+        Assert.Null(box.Content);
         Assert.Null(search.Content);
+        Assert.NotNull(otherBox.Content);
         Assert.NotNull(otherSearch.Content);
         o.Layout(1600);
         Assert.True(o.Page.CardColumns >= 6); // 広い窓では列が増える

@@ -286,7 +286,7 @@ public sealed partial class CollectView : UserControl
         root.Children.Add(pageHost);
         if (pending is not null)
             Show(pending); // 引き継ぎの案内から始めたとき。ふだんは、作ったあとに呼ばれる Show で最初の画面を作る（作者別から来たときは、まだどれも作らない）
-        UpdateSites(); // 窓の最上段に URL の欄を出せるようになった
+        UpdateSites(); // 上の段に URL の欄を出せるようになった
         if (IsLoaded)
             _ = InitializeBrowsersAsync();
         else

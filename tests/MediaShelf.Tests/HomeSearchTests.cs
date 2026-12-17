@@ -66,19 +66,19 @@ public sealed class HomeSearchTests : IDisposable
         Assert.Equal("ライブラリ全体を検索（Enter）", shell.SearchHint);
         Assert.Same(box, view.SearchBoxOf(shell)); // Ctrl+F で移る先
 
-        Assert.False(view.Top.SearchFromHome(shell)); // 何も入れていなければ、ホームのまま
+        Assert.False(view.Nav.SearchFromHome(shell)); // 何も入れていなければ、ホームのまま
         Assert.True(shell.IsHomePage);
 
         box.Text = "架空の海"; // 打っている間（少し待ってから渡る）も、ホームのまま
         shell.SearchText = "架空の海";
         Assert.True(shell.IsHomePage);
 
-        Assert.True(view.Top.SearchFromHome(shell));
+        Assert.True(view.Nav.SearchFromHome(shell));
         Assert.Equal("メディア別", shell.SelectedNav.Label);
         Assert.Equal("架空の海", shell.SearchText);
         Assert.Equal(["架空の海", "架空の海の音"], shell.Works.Select(w => w.Title).Order(StringComparer.Ordinal)); // 動画からも音声からも
         Assert.StartsWith("メディア別", shell.SearchHint);
-        Assert.False(view.Top.SearchFromHome(shell)); // ホームのときだけ
+        Assert.False(view.Nav.SearchFromHome(shell)); // ホームのときだけ
     });
 
     /// <summary>一覧に残っていたお気に入り・評価の絞り込みは外す（全体から探すつもりなので）。年齢区分は、見せないために使っていることがあるので残す。</summary>
@@ -92,7 +92,7 @@ public sealed class HomeSearchTests : IDisposable
         shell.ShowHome();
 
         shell.SearchText = "架空の山";
-        Assert.True(view.Top.SearchFromHome(shell));
+        Assert.True(view.Nav.SearchFromHome(shell));
         Assert.False(shell.FavoritesOnly);
         Assert.False(shell.ShowR18);
         Assert.Equal(["架空の山"], shell.Works.Select(w => w.Title));

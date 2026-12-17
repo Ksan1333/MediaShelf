@@ -147,7 +147,7 @@ internal sealed partial class DownloadsPage : UserControl
     /// <summary>日の見出しにサイトごとの件数を並べる順（巡回の順）。</summary>
     public Func<IReadOnlyList<string>> SiteOrder { get; init; } = () => [];
 
-    /// <summary>検索欄と 3 つのアイコンを、窓の最上段とパンくずの右へ移す（null なら外すだけ）。</summary>
+    /// <summary>検索欄と 3 つのアイコンを、上の段（NavBar）へ移す（null なら外すだけ）。</summary>
     public void PlaceParts(ContentControl? searchHost, ContentControl? toolsHost)
     {
         Move(SearchBox, searchHost);

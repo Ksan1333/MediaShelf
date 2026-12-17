@@ -131,8 +131,12 @@ public partial class ComikePage : UserControl
     // ───────────── 部品の置き場所（作者別と同じ） ─────────────
 
     /// <summary>上の段（検索・絞り込み）を画面の検索バーの場所へ移す。</summary>
-    public void PlaceParts(ContentControl searchHost)
+    public void PlaceParts(ContentControl boxHost, ContentControl searchHost)
     {
+        SearchBox.SetResourceReference(StyleProperty, "BarSearch");
+        SearchBox.Width = double.NaN;
+        SearchBox.Margin = new Thickness(0);
+        Move(SearchBox, boxHost);
         Move(TopBar, searchHost);
         TopBar.Margin = new Thickness(0);
         PageGrid.ColumnDefinitions[0].Width = PageGrid.ColumnDefinitions[1].Width = new GridLength(0);

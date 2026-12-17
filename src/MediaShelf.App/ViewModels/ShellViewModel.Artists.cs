@@ -39,6 +39,7 @@ public sealed partial class ShellViewModel
     {
         _artistsAvailable = null;
         OnPropertyChanged(nameof(IsArtistsPage));
+        OnPropertyChanged(nameof(UsesCommonTools));
         OnPropertyChanged(nameof(IsAuthorCardsPage));
         OnPropertyChanged(nameof(VisibleAuthorItems));
         OnPropertyChanged(nameof(ShowAuthorParts)); // 作者のページを見ているとき

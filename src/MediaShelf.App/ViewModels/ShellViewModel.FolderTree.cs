@@ -334,11 +334,6 @@ public sealed partial class ShellViewModel
         return [.. Works.Where(w => picked.Contains(w) || keys.Any(k => IsInTreeFolder(w.GroupLabel, k)))];
     }
 
-    /// <summary>グループの帯の戻るボタンのヒント。</summary>
-    public string GroupBackToolTip => IsTreeView && _openGroup is not null
-        ? "1 つ上のフォルダーへ戻る (Backspace / Alt+←)"
-        : "グループの一覧へ戻る (Backspace / Alt+←)";
-
     /// <summary>フォルダーの階層のカードの右クリック「エクスプローラーで開く」。</summary>
     [RelayCommand]
     private void RevealTreeFolder(GroupCard? card)

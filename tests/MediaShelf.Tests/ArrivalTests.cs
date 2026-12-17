@@ -999,9 +999,9 @@ public sealed class ArrivalPageTests : IDisposable
             var changed = new List<string?>();
             shell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
             shell.SiteBrowser = collect.View;
-            Assert.Equal((true, false, true), (shell.ShowArrivalParts, shell.ShowPlaceholderSearch, shell.HasPageTools));
+            Assert.Equal((true, false, false), (shell.ShowArrivalParts, shell.ShowPlaceholderSearch, shell.UsesCommonTools));
             Assert.Contains(nameof(ShellViewModel.ShowArrivalParts), changed);
-            Assert.Contains(nameof(ShellViewModel.HasPageTools), changed);
+            Assert.Contains(nameof(ShellViewModel.UsesCommonTools), changed);
             shell.ShowNavPage(ShellViewModel.SitesLabel);
             Assert.False(shell.ShowArrivalParts);
             shell.SiteBrowser = null;

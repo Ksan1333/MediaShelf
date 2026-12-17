@@ -3,10 +3,10 @@ using System.Windows.Controls;
 
 namespace MediaShelf.App.Create;
 
-/// <summary>作るの画面 1 つ。検索欄とアイコンは、窓の最上段とパンくずの右に置く（ほかの画面と同じ場所）。</summary>
+/// <summary>作るの画面 1 つ。検索欄とアイコンは、上の段（NavBar）に置く（ほかの画面と同じ場所）。</summary>
 public interface ICreatePage
 {
-    /// <summary>最上段に置く検索欄（なければ null）。</summary>
+    /// <summary>上の段に置く検索欄（なければ null）。</summary>
     TextBox? Search => null;
 
     /// <summary>パンくずの右に置くアイコン（なければ null）。</summary>

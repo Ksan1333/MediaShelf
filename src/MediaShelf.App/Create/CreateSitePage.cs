@@ -427,7 +427,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     private async Task SaveImagesAsync(object request) =>
         _status(await _hub.TryAsync(() => _hub.CallAsync("refs_save", new { req = request })) ?? "参考画像に保存しています（作る › 生成結果で見られます）");
 
-    // ---- 帯と窓の最上段（ISiteScreen） ----
+    // ---- 帯と上の段（ISiteScreen） ----
 
     public string Address => _view.CoreWebView2?.Source is { } url && !url.StartsWith("about:", StringComparison.OrdinalIgnoreCase) ? url : "";
 

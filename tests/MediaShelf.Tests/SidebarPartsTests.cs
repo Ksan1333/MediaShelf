@@ -122,11 +122,13 @@ public sealed class SidebarPartsTests : IDisposable
         return true;
     }
 
-    /// <summary>タブの並びは 1 つだけで、ふだんはサイドバーに縦、設定で切ると窓のいちばん上に横。</summary>
+    /// <summary>タブの並びは 1 つだけで、ふだんは窓のいちばん上に横、設定で選ぶとサイドバーに縦。</summary>
     [Fact]
     public void TabList_LivesInTheSidebar_OrOnTop() => UiThread.Run(() =>
     {
         var shell = CreateShell();
+        Assert.True(shell.TabsOnTop);
+        shell.TabsInSidebar = true;
         shell.NewTabCommand.Execute(null);
         var view = new ShellView { DataContext = shell };
         UiThread.Layout(view, 1280, 720);

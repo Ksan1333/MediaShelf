@@ -2,9 +2,8 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace MediaShelf.App.ViewModels;
 
-// ---- 最上段の検索と、操作の行の絞り込み（2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…だいぶすっきりすると思う」）----
-// お気に入り・年齢区分・メディアの絞り込みの段は、ふだんは隠し、絞り込みのボタンで開く。絞り込んでいる間は、開いていなくても出す。
-// 操作のアイコンは、1 つも使えない画面（サイト・ダウンロード・設定など）では出さない。出すときは、どの画面でも同じ位置。
+// ---- 検索欄の案内と、絞り込みの段 ----
+// お気に入り・年齢区分・メディアの絞り込みの段は、ふだんは隠し、「フィルター」で開く。絞り込んでいる間は、開いていなくても出す。
 public sealed partial class ShellViewModel
 {
     /// <summary>検索欄の案内（「動画 を検索（Ctrl+F）」。ホームでは全部の作品から探す）。</summary>
@@ -44,15 +43,6 @@ public sealed partial class ShellViewModel
         RaiseTopBar();
     }
 
-    /// <summary>絞り込み〜詳細ペインのアイコンを出す画面か（その中で使えないものは、淡色で残す）。</summary>
-    public bool ShowPageTools => CanShowFilters || IsGalleryPage;
-
-    /// <summary>再走査（走査中は中止）を出す画面か。一覧では、使えないフォルダーでも薄く出しておく（フォルダーを移るたびに出たり消えたりしないように）。</summary>
-    public bool ShowRescanTool => IsGalleryPage || IsHomePage || IsAuthorsPage || IsTagsPage;
-
-    /// <summary>操作のアイコンを 1 つでも出すか（出さない画面では、パンくずを右端まで広げる）。</summary>
-    public bool HasPageTools => ShowPageTools || ShowRescanTool || ShowArrivalParts || IsCreatePage;
-
     private void RaiseTopBar()
     {
         if (!IsFiltering)
@@ -62,8 +52,5 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(ShowGalleryFilterRow));
         OnPropertyChanged(nameof(ShowTagFilterRow));
         OnPropertyChanged(nameof(IsFilterLit));
-        OnPropertyChanged(nameof(ShowPageTools));
-        OnPropertyChanged(nameof(ShowRescanTool));
-        OnPropertyChanged(nameof(HasPageTools));
     }
 }
