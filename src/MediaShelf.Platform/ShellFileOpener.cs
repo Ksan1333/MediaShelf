@@ -87,13 +87,6 @@ public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = nu
         return Start(new ProcessStartInfo("explorer.exe", "/select,\"" + fullPath + "\"") { UseShellExecute = false });
     }
 
-    public OpenResult OpenRecycleBin()
-    {
-        var info = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-        info.ArgumentList.Add("shell:RecycleBinFolder");
-        return Start(info);
-    }
-
     public OpenResult OpenWith(string fullPath)
     {
         if (!File.Exists(fullPath))
@@ -116,6 +109,41 @@ public sealed class ShellFileOpener(Func<ProcessStartInfo, Process?>? start = nu
             return OpenResult.Failed;
         }
     }
+
+    public string? TypeName(string fullPath)
+    {
+        try
+        {
+            // 拡張子だけで調べる（ファイルは開かない）
+            return SHGetFileInfo(Path.GetFileName(fullPath), FileAttributeNormal, out var info, (uint)System.Runtime.InteropServices.Marshal.SizeOf<SHFILEINFO>(),
+                ShgfiTypeName | ShgfiUseFileAttributes) != IntPtr.Zero && info.szTypeName is { Length: > 0 } name ? name : null;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private const uint FileAttributeNormal = 0x80;
+    private const uint ShgfiTypeName = 0x400;
+    private const uint ShgfiUseFileAttributes = 0x10;
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct SHFILEINFO
+    {
+        public IntPtr hIcon;
+        public int iIcon;
+        public uint dwAttributes;
+
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 260)]
+        public string szDisplayName;
+
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 80)]
+        public string szTypeName;
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", EntryPoint = "SHGetFileInfoW", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr SHGetFileInfo(string pszPath, uint dwFileAttributes, out SHFILEINFO psfi, uint cbFileInfo, uint uFlags);
 
     private const uint SHOP_FILEPATH = 0x2;
 

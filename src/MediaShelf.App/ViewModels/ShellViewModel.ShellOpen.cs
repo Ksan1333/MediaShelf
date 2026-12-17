@@ -6,7 +6,7 @@ namespace MediaShelf.App.ViewModels;
 // ---- 既定のアプリ・エクスプローラーで開く（2026-11-20 フリーズ対策 #3）----
 // 開く前にファイル・フォルダーがあるかを確かめるので、止まっている HDD は回り出すまで返らない（起動そのものに時間がかかることもある）。
 // 前は画面のスレッドで呼んでいて、その間は画面が止まっていた。確かめと起動は裏で行い、終わったら結果を状態欄に出す。
-// プロパティの画面（ShowProperties）はこのプロセスの中に出すので、画面のスレッドのまま。
+// Windows のプロパティの画面（IFileOpener.ShowProperties）はこのプロセスの中に出すので、画面のスレッドのまま。
 public sealed partial class ShellViewModel
 {
     private Task _shellOpen = Task.CompletedTask;

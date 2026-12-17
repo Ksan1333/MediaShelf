@@ -206,6 +206,49 @@ public sealed class WorkFileOperationsTests : IDisposable
         Assert.Null(RecycleBinFolder.Read(Path.Combine(bin, "$RABC123.mp4")));
     }
 
+    /// <summary>2026-12-17 アプリの中のごみ箱: 一覧・選んで戻す・完全に消す。中身のない情報は出さず、上書きせず、ごみ箱の名前でないものは消さない。</summary>
+    [Fact]
+    public void RecycleBinFolder_ListsRestoresAndPurges()
+    {
+        var bin = _temp.Combine("bin");
+        Directory.CreateDirectory(bin);
+        void Put(string id, string ext, string original, bool folder = false)
+        {
+            RecycleBinFolder.WriteInfo(Path.Combine(bin, $"$I{id}{ext}"), original, DateTime.UtcNow, 3);
+            if (folder)
+            {
+                Directory.CreateDirectory(Path.Combine(bin, $"$R{id}", "奥"));
+                File.WriteAllText(Path.Combine(bin, $"$R{id}", "奥", "a.txt"), "abc");
+                File.SetAttributes(Path.Combine(bin, $"$R{id}", "奥", "a.txt"), FileAttributes.ReadOnly);
+            }
+            else
+                File.WriteAllText(Path.Combine(bin, $"$R{id}{ext}"), "abc");
+        }
+        var (movie, taken, album) = (Path.Combine(_root, "なくなったフォルダー", "動画.mp4"), Path.Combine(_root, "ある.txt"), Path.Combine(_root, "アルバム"));
+        File.WriteAllText(taken, "今あるもの");
+        Put("AAAAAA", ".mp4", movie);
+        Put("BBBBBB", ".txt", taken);
+        Put("CCCCCC", "", album, folder: true);
+        RecycleBinFolder.WriteInfo(Path.Combine(bin, "$IDDDDDD.txt"), Path.Combine(_root, "中身なし.txt"), DateTime.UtcNow, 1);
+
+        var items = RecycleBinFolder.List(bin);
+        Assert.Equal(new[] { movie, taken, album }.Order(StringComparer.Ordinal), items.Select(i => i.OriginalPath).Order(StringComparer.Ordinal));
+
+        var (restored, error) = RecycleBinFolder.Restore([.. items.Where(i => i.OriginalPath != album)]);
+        Assert.Equal([movie], restored.Select(i => i.OriginalPath));
+        Assert.Contains("上書きしません", error);
+        Assert.Equal(("abc", "今あるもの"), (File.ReadAllText(movie), File.ReadAllText(taken)));
+
+        var (_, refused) = RecycleBinFolder.Purge([new RecycledItem(Path.Combine(bin, "$IX.txt"), taken, taken, DateTime.UtcNow, 1)]);
+        Assert.Contains("消しません", refused);
+        Assert.True(File.Exists(taken));
+
+        var (purged, none) = RecycleBinFolder.Purge(RecycleBinFolder.List(bin)); // 読み取り専用のファイルの入ったフォルダーも
+        Assert.Equal((2, (string?)null), (purged.Count, none));
+        Assert.Empty(RecycleBinFolder.List(bin));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(bin, "$R*"));
+    }
+
     /// <summary>2026-11-20「削除の取り消し」: ごみ箱のフォルダーから元の場所へ戻す（取り消す操作より後に入ったうちの新しいほう・上書きしない・フォルダーも戻す）。</summary>
     [Fact]
     public void RecycleBinFolder_Restore_PutsTheNewestBack_WithoutOverwriting()
@@ -300,6 +343,16 @@ internal sealed class FakeRecycleBin : IRecycleBin
                 File.Delete(path);
         }
         return null;
+    }
+
+    public IReadOnlyList<RecycledItem> List() => [.. _held.Select(h => new RecycledItem("", h.Held, h.Original, h.At, 1))];
+
+    public (IReadOnlyList<RecycledItem> Done, string? Error) Restore(IReadOnlyList<RecycledItem> items) => (items, Restore([.. items.Select(i => i.OriginalPath)], DateTime.MinValue));
+
+    public (IReadOnlyList<RecycledItem> Done, string? Error) Purge(IReadOnlyList<RecycledItem> items)
+    {
+        _held.RemoveAll(h => items.Any(i => i.DataPath == h.Held));
+        return (items, null);
     }
 
     public string? Restore(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc)

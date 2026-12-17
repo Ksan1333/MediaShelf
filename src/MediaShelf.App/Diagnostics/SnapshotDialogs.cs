@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
 using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using MediaShelf.Core.Catalog;
 
@@ -111,6 +112,14 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         Captured = new GatherDialog(home, items, () => null);
         return null;
     }
+
+    public bool ShowProperties(FilePropertiesViewModel properties)
+    {
+        Captured = new PropertiesDialog(properties);
+        return false;
+    }
+
+    public void ShowRecycleBin(RecycleBinViewModel bin) => Captured = new RecycleBinDialog(bin);
 
     public IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders)
     {

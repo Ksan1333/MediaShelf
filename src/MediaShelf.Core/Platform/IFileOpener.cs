@@ -22,12 +22,12 @@ public interface IFileOpener
     /// <summary>エクスプローラーで親フォルダーを開き、その項目を選んだ状態にする（右クリックの「ファイルの場所を開く」）。</summary>
     OpenResult Reveal(string fullPath);
 
-    /// <summary>エクスプローラーでごみ箱を開く（§5.13「ごみ箱を開く」。完全削除はユーザーがそこで行う）。</summary>
-    OpenResult OpenRecycleBin() => OpenResult.Failed;
-
     /// <summary>「プログラムから開く」の画面を出す（v1.14.0。エクスプローラーから開いたファイルの右クリック）。</summary>
     OpenResult OpenWith(string fullPath) => OpenResult.Failed;
 
     /// <summary>エクスプローラーと同じプロパティの画面を出す（v1.14.0）。</summary>
     OpenResult ShowProperties(string fullPath) => OpenResult.Failed;
+
+    /// <summary>Windows が付けた種類の名前（「JPG ファイル」など。分からなければ null）。</summary>
+    string? TypeName(string fullPath) => null;
 }

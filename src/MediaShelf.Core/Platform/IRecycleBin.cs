@@ -1,5 +1,8 @@
 namespace MediaShelf.Core.Platform;
 
+/// <summary>ごみ箱に入っている 1 つ（$I の情報と、中身の $R）。</summary>
+public sealed record RecycledItem(string InfoPath, string DataPath, string OriginalPath, DateTime DeletedUtc, long Size);
+
 /// <summary>
 /// ごみ箱への移動（§5.13）。アプリの「削除」はこれだけを使い、完全削除はしない。
 /// ごみ箱が使えないドライブ（ネットワーク等）では削除を拒否する。
@@ -24,4 +27,13 @@ public interface IRecycleBin
     /// 元の場所に同じ名前のものがあれば上書きしない。戻せなかったものがあれば理由を返す（null はすべて戻せた）。
     /// </summary>
     string? Restore(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc) => "ごみ箱から戻せません";
+
+    /// <summary>すべてのドライブのごみ箱に入っているもの（このユーザーの分。順番は決まっていない）。</summary>
+    IReadOnlyList<RecycledItem> List() => [];
+
+    /// <summary>選んだものを元の場所へ戻す（上書きしない）。戻したものと、戻せなかったものの理由（最初の 1 つ）を返す。</summary>
+    (IReadOnlyList<RecycledItem> Done, string? Error) Restore(IReadOnlyList<RecycledItem> items) => ([], "ごみ箱から戻せません");
+
+    /// <summary>選んだものを完全に消す（戻せない。画面で確かめてから呼ぶ）。消したものと、消せなかったものの理由（最初の 1 つ）を返す。</summary>
+    (IReadOnlyList<RecycledItem> Done, string? Error) Purge(IReadOnlyList<RecycledItem> items) => ([], "ごみ箱から消せません");
 }

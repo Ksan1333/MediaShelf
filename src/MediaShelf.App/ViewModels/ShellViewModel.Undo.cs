@@ -1,6 +1,7 @@
 using System.IO;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Platform;
 using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
@@ -17,9 +18,11 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// 取り消せる 1 つの操作。Label は「「名前」をごみ箱へ移した」の形、Undone は戻したときの知らせ。
     /// Undo は戻して、戻せなかったものの理由を返す（null はすべて戻せた）。Forget は取り消せなくなったときの片付け。
+    /// Recycled は、ごみ箱へ移したもの（Id は作品。ライブラリの外のものは空。2026-12-17）。
     /// Works は、戻すまで記録を「見つからない」にしてある作品（データの掃除で消さないように。2026-12-15）。
     /// </summary>
-    private sealed record UndoStep(string Label, string Undone, Func<Task<string?>> Undo, Action? Forget = null, IReadOnlyCollection<string>? Works = null);
+    private sealed record UndoStep(string Label, string Undone, Func<Task<string?>> Undo, Action? Forget = null, IReadOnlyCollection<string>? Works = null,
+        IReadOnlyList<(string Id, string FullPath)>? Recycled = null);
 
     /// <summary>覚えている操作（古い順。最後が次に戻すもの）。</summary>
     private readonly List<UndoStep> _undoSteps = [];
@@ -147,7 +150,45 @@ public sealed partial class ShellViewModel
                 await MergeWorksAsync(ids);
             await AfterFilesReturnedAsync(viewerBefore);
             return errors.FirstOrDefault(e => e is not null);
-        }, ids.Count == 0 ? null : () => _library.ForgetRecycled(ids), ids));
+        }, ids.Count == 0 ? null : () => _library.ForgetRecycled(ids), ids,
+            [.. works.SelectMany(r => r.Plan.Paths.Select(p => (r.Work.Id, Path.Combine(r.Plan.RootPath, p)))), .. files.Select(f => ("", f))]));
+    }
+
+    /// <summary>「ごみ箱を開く」: アプリの画面の上に重ねて出す（<see cref="RecycleBinViewModel"/>）。</summary>
+    [RelayCommand]
+    private void OpenRecycleBin() =>
+        _dialogs.ShowRecycleBin(new RecycleBinViewModel(new RecycleBinActions(_library.ListRecycled, RestoreFromBinAsync, PurgeFromBinAsync)));
+
+    private async Task<(IReadOnlyList<RecycledItem> Done, string? Error)> RestoreFromBinAsync(IReadOnlyList<RecycledItem> items)
+    {
+        var hidden = _undoSteps.SelectMany(s => s.Recycled ?? []).Where(r => r.Id.Length > 0).ToList();
+        var (done, error, works) = await Task.Run(() => _library.RestoreRecycled(items, hidden));
+        DropUndoOf(done);
+        if (works.Count > 0)
+            await MergeWorksAsync(works);
+        if (done.Count > 0)
+            await AfterFilesReturnedAsync();
+        return (done, error);
+    }
+
+    private async Task<(IReadOnlyList<RecycledItem> Done, string? Error)> PurgeFromBinAsync(IReadOnlyList<RecycledItem> items)
+    {
+        var result = await Task.Run(() => _library.PurgeRecycled(items));
+        DropUndoOf(result.Done);
+        return result;
+    }
+
+    /// <summary>ごみ箱の画面で戻した・消したものは、「元に戻す」から外す（1 つの操作の一部だけなら、残りのために残す）。</summary>
+    private void DropUndoOf(IReadOnlyList<RecycledItem> items)
+    {
+        var paths = items.Select(i => i.OriginalPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var step in _undoSteps.Where(s => s.Recycled is { Count: > 0 } files && files.All(f => paths.Contains(f.FullPath))).ToList())
+        {
+            _undoSteps.Remove(step);
+            if (step.Forget is { } forget)
+                _ = Task.Run(forget); // 戻したもの（見えるもの）の記録は消さない
+        }
+        NotifyUndo();
     }
 
     /// <summary>

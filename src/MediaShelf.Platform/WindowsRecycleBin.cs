@@ -115,6 +115,36 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
         return error;
     }
 
+    /// <summary>すべてのドライブのごみ箱に入っているもの（このユーザーの分。眠っているドライブは起きるまで待つので、裏で呼ぶ）。</summary>
+    public IReadOnlyList<RecycledItem> List()
+    {
+        if (System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value is not { } sid)
+            return [];
+        var items = new List<RecycledItem>();
+        foreach (var drive in DriveInfo.GetDrives())
+        {
+            if (drive.DriveType is DriveType.Fixed or DriveType.Removable && drive.IsReady)
+                items.AddRange(RecycleBinFolder.List(Path.Combine(drive.Name, "$Recycle.Bin", sid)));
+        }
+        return items;
+    }
+
+    public (IReadOnlyList<RecycledItem> Done, string? Error) Restore(IReadOnlyList<RecycledItem> items)
+    {
+        var result = RecycleBinFolder.Restore(items);
+        foreach (var item in result.Done)
+            Notify(item.OriginalPath);
+        SHUpdateRecycleBinIcon();
+        return result;
+    }
+
+    public (IReadOnlyList<RecycledItem> Done, string? Error) Purge(IReadOnlyList<RecycledItem> items)
+    {
+        var result = RecycleBinFolder.Purge(items);
+        SHUpdateRecycleBinIcon();
+        return result;
+    }
+
     /// <summary>戻したものをエクスプローラーに知らせる（開いているウィンドウの表示を新しくする）。</summary>
     private static void Notify(string path)
     {

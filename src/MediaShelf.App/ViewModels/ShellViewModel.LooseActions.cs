@@ -66,7 +66,7 @@ public sealed partial class ShellViewModel
                 OpenInBackground(() => _opener.OpenWith(single.Work.SourcePath), result => Said(result, single, "を開くアプリを選びます", "を開くアプリを選べませんでした"));
                 break;
             case "properties" when single is not null:
-                StatusText = Said(_opener.ShowProperties(single.Work.SourcePath), single, "のプロパティを開きました", "のプロパティを開けませんでした");
+                await ShowPropertiesOfAsync(single.Work.SourcePath);
                 break;
         }
     }

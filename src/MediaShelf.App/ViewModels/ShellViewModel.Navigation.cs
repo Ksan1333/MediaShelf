@@ -48,7 +48,6 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsHoverPreviewPage));
         OnPropertyChanged(nameof(IsFolderMode));
         OnPropertyChanged(nameof(ShowWorkFilters));
-        OnPropertyChanged(nameof(CanUseMediaFilter));
         OnPropertyChanged(nameof(IsGalleryPage));
         OnPropertyChanged(nameof(ShowGroupBar));
         OnPropertyChanged(nameof(GroupCrumbs));

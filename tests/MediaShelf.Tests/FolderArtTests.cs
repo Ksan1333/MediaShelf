@@ -33,6 +33,27 @@ public sealed class FolderArtTests : IDisposable
         }
     }
 
+    private readonly PropertyDialogs _dialogs = new();
+
+    private sealed class PropertyDialogs : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+
+        public List<FilePropertiesViewModel> Properties { get; } = [];
+
+        public bool WantsWindows { get; set; }
+
+        public bool ShowProperties(FilePropertiesViewModel properties)
+        {
+            Properties.Add(properties);
+            return WantsWindows;
+        }
+    }
+
     private sealed class Opener(List<string> properties) : IFileOpener
     {
         public OpenResult Open(string fullPath) => OpenResult.Opened;
@@ -60,7 +81,7 @@ public sealed class FolderArtTests : IDisposable
         var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
         database.Migrate();
         var library = new LibraryService(new CatalogStore(database), new FakeVolumeCatalog(), new DirectoryWalker(new ZipInspector()));
-        return new ShellViewModel(library, new Opener(_properties), new WpfDialogService(), clipboard: new Clip(_copied));
+        return new ShellViewModel(library, new Opener(_properties), _dialogs, clipboard: new Clip(_copied));
     }
 
     private async Task<ShellViewModel> AtShelf()
@@ -147,13 +168,18 @@ public sealed class FolderArtTests : IDisposable
         Assert.Equal(_temp.Combine("棚"), _copied[^1]);
         shell.SelectedItem = shell.Items.OfType<FolderItem>().First(f => f.Title == "空");
         shell.CopySelectedPathsCommand.Execute(null);
-        shell.ShowSelectedPropertiesCommand.Execute(null);
-        Assert.Equal((_temp.Combine("棚", "空"), _temp.Combine("棚", "空")), (_copied[^1], _properties[^1]));
+        Assert.Equal(_temp.Combine("棚", "空"), _copied[^1]);
+        await shell.ShowSelectedPropertiesCommand.ExecuteAsync(null); // アプリの中に出す（2026-12-17）。Windows の画面は、押したときだけ
+        Assert.Equal(_temp.Combine("棚", "空"), _dialogs.Properties.Single().Path);
+        Assert.Empty(_properties);
+        _dialogs.WantsWindows = true;
+        await shell.ShowSelectedPropertiesCommand.ExecuteAsync(null);
+        Assert.Equal([_temp.Combine("棚", "空")], _properties);
         shell.SelectAllCommand.Execute(null);
         shell.CopySelectedPathsCommand.Execute(null);
         Assert.Contains(_temp.Combine("棚", "単品.png"), _copied[^1].Split(Environment.NewLine));
-        shell.ShowSelectedPropertiesCommand.Execute(null);
-        Assert.Single(_properties); // 2 つ以上なら開かない
+        await shell.ShowSelectedPropertiesCommand.ExecuteAsync(null);
+        Assert.Equal(2, _dialogs.Properties.Count); // 2 つ以上なら開かない
     });
 
     [Fact]

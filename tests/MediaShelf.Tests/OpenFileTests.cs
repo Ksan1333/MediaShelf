@@ -433,7 +433,8 @@ public sealed class OpenFileTests : IDisposable
     {
         // 2026-11-11 ユーザー希望「エクスプローラーから直接開いた時でも右クリックでエクスプローラーと同じ操作はできるようにしたい」
         var opener = new RecordingOpener();
-        var (shell, folder, ext, _) = await OpenLooseImages(new ScriptedDialogs(), opener: opener);
+        var dialogs = new ScriptedDialogs();
+        var (shell, folder, ext, _) = await OpenLooseImages(dialogs, opener: opener);
 
         Assert.False(shell.HasActionWork);
         Assert.True(shell.IsLooseAction);
@@ -444,7 +445,8 @@ public sealed class OpenFileTests : IDisposable
         await shell.WorkActionCommand.ExecuteAsync("properties");
         await shell.WorkActionCommand.ExecuteAsync("open-with");
         var path = Path.Combine(folder, "い" + ext);
-        Assert.Equal([$"reveal:{path}", $"properties:{path}", $"open-with:{path}"], opener.Calls);
+        Assert.Equal([$"reveal:{path}", $"open-with:{path}"], opener.Calls);
+        Assert.Equal(path, dialogs.Properties?.Path); // アプリの中に出す
 
         // 左の一覧で 2 枚選ぶと、相手はその 2 枚（1 件だけの操作は出さない）
         shell.TogglePickCommand.Execute(shell.ViewerItems[0]);
@@ -738,6 +740,14 @@ public sealed class OpenFileTests : IDisposable
         public string? RenameAnswer { get; init; }
 
         public string? LastConfirm { get; private set; }
+
+        public FilePropertiesViewModel? Properties { get; private set; }
+
+        public bool ShowProperties(FilePropertiesViewModel properties)
+        {
+            Properties = properties;
+            return false;
+        }
 
         public string? RenameCurrent { get; private set; }
 

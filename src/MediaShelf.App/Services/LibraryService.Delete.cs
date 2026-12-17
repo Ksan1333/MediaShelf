@@ -135,6 +135,35 @@ public sealed partial class LibraryService
     public string? RestoreLoose(IReadOnlyList<string> fullPaths, DateTime deletedAfterUtc) =>
         recycleBin is null ? "ごみ箱が使えません" : OwnChanges.Run(() => recycleBin.Restore(fullPaths, deletedAfterUtc));
 
+    /// <summary>ごみ箱に入っているもの（新しく入れた順）。</summary>
+    public IReadOnlyList<RecycledItem> ListRecycled() => [.. (recycleBin?.List() ?? []).OrderByDescending(i => i.DeletedUtc)];
+
+    /// <summary>
+    /// ごみ箱の画面で選んだものを元の場所へ戻す。記録の残っている作品（hidden: 取り消せるように「見つからない」にしてあるもの）は、見えるようにして Works に返す。
+    /// 記録のないものは、フォルダーの見張りが見つけて一覧に入れる（自分の変更とは印を付けない）。
+    /// </summary>
+    public (IReadOnlyList<RecycledItem> Done, string? Error, IReadOnlyList<string> Works) RestoreRecycled(IReadOnlyList<RecycledItem> items, IReadOnlyList<(string Id, string FullPath)> hidden)
+    {
+        if (recycleBin is null)
+            return ([], "ごみ箱が使えません", []);
+        var (done, error) = recycleBin.Restore(items);
+        var paths = done.Select(i => i.OriginalPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var works = hidden.Where(w => paths.Contains(w.FullPath)).Select(w => w.Id).Distinct().ToList();
+        try
+        {
+            RetryWhileBusy(() => store.SetWorksMissing(works, missing: false));
+        }
+        catch (SqliteException ex)
+        {
+            error ??= $"ごみ箱から戻しましたが、DB の更新に失敗しました（再走査すると一覧に戻ります）: {ex.Message}";
+        }
+        return (done, error, works);
+    }
+
+    /// <summary>ごみ箱の画面で選んだものを完全に消す（戻せない。画面で確かめてから呼ぶ）。</summary>
+    public (IReadOnlyList<RecycledItem> Done, string? Error) PurgeRecycled(IReadOnlyList<RecycledItem> items) =>
+        recycleBin?.Purge(items) ?? ([], "ごみ箱が使えません");
+
     /// <summary>
     /// エクスプローラーから落としたファイル・フォルダーを入れる（2026-11-22 ユーザー希望「エクスプローラーからファイルをドラッグアンドドロップして入れることができるようにしてほしい(MediaShelfに)」）。
     /// from（フルパス）を to（フルパス。まだないこと）へ写すか移す。整理で移すのと同じ部品（<see cref="MoveExecutor"/>）で、同じドライブへ移すときは名前の付け替え、

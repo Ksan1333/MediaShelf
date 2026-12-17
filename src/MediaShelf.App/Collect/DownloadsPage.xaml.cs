@@ -45,7 +45,7 @@ internal sealed partial class DownloadsPage : UserControl
     private List<DownloadJob> problems = [];
     private string? site;
     private string shownKey = "", chipsKey = "";
-    private bool isLoaded, showsProblems, filtersOpen, isScheduled, isNarrow;
+    private bool isLoaded, showsProblems, isScheduled, isNarrow;
 
     /// <summary>画面に出ているか。</summary>
     private bool isShown;
@@ -486,7 +486,6 @@ internal sealed partial class DownloadsPage : UserControl
     internal void ShowProblems(bool show)
     {
         showsProblems = show;
-        filtersOpen |= show; // 壁へ戻る札が見えるように
         UpdateStrip();
         UpdateFilters();
         UpdateAreas();
@@ -531,16 +530,27 @@ internal sealed partial class DownloadsPage : UserControl
 
     // ───────────── 絞り込み・検索 ─────────────
 
-    private void OnToggleFilters(object sender, RoutedEventArgs e)
-    {
-        filtersOpen = !filtersOpen;
-        UpdateFilters();
-    }
+    private void OnFilterMenu(object sender, RoutedEventArgs e) => FilterMenu().IsOpen = true;
 
-    internal void OpenFilters()
+    /// <summary>「フィルター」のメニュー: すべて・サイトごと・取れなかったもの・記録を消す。</summary>
+    internal ContextMenu FilterMenu()
     {
-        filtersOpen = true;
-        UpdateFilters();
+        var menu = MenuAt(FilterButton);
+        Add(menu, "すべて", () => SetSite(null), site is null && !showsProblems);
+        var order = SitesInOrder;
+        foreach (var source in all.Select(i => i.Source).Distinct().OrderBy(s => order.IndexOf(s) is >= 0 and var at ? at : int.MaxValue))
+            Add(menu, Sources.DisplayName(source), () => SetSite(source), site == source && !showsProblems);
+        if (problems.Count > 0 || showsProblems)
+        {
+            menu.Items.Add(new Separator());
+            Add(menu, $"取れなかったもの {problems.Count}", () => ShowProblems(true), showsProblems);
+        }
+        if (all.Any(i => i.IsDone))
+        {
+            menu.Items.Add(new Separator());
+            Add(menu, "届いたものの記録を消す…", ClearHistory);
+        }
+        return menu;
     }
 
     private void OnSearchChanged(object sender, TextChangedEventArgs e)
@@ -562,7 +572,7 @@ internal sealed partial class DownloadsPage : UserControl
             Wall.Focus();
     }
 
-    private void SetSite(string? source)
+    internal void SetSite(string? source)
     {
         site = source;
         showsProblems = false;
@@ -571,43 +581,26 @@ internal sealed partial class DownloadsPage : UserControl
         _ = SearchAsync();
     }
 
-    /// <summary>絞り込みの段: すべて・サイトごと・取れなかったもの。</summary>
+    /// <summary>今の条件の札（サイト・取れなかったもの）。押すと、すべてに戻る。</summary>
     private void UpdateFilters()
     {
-        FilterButton.Tag = filtersOpen || site is not null || showsProblems;
-        FilterRow.Visibility = filtersOpen ? Visibility.Visible : Visibility.Collapsed;
-        ClearHistoryButton.Visibility = !showsProblems && all.Any(i => i.IsDone) ? Visibility.Visible : Visibility.Collapsed;
-        var order = SitesInOrder;
-        var sites = all.Select(i => i.Source).Distinct().OrderBy(s => order.IndexOf(s) is >= 0 and var at ? at : int.MaxValue).ToList();
-        var key = $"{string.Join(',', sites)}/{site}/{showsProblems}/{problems.Count}";
-        if (key == chipsKey)
+        var text = showsProblems ? $"取れなかったもの {problems.Count}" : site is null ? "" : Sources.DisplayName(site);
+        FilterButton.Tag = text.Length > 0;
+        Chips.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (text == chipsKey)
             return;
-        chipsKey = key;
+        chipsKey = text;
         Chips.Children.Clear();
-        Chip("すべて", null, site is null && !showsProblems, () => SetSite(null));
-        foreach (var source in sites)
-            Chip(Sources.DisplayName(source), source, site == source && !showsProblems, () => SetSite(source));
-        if (problems.Count > 0 || showsProblems)
-        {
-            Chips.Children.Add(new Border { Width = 1, Height = 20, Margin = new Thickness(4, 0, 12, 8), VerticalAlignment = VerticalAlignment.Center, Background = (System.Windows.Media.Brush)FindResource("BorderBrush") });
-            Chip($"取れなかったもの {problems.Count}", null, showsProblems, () => ShowProblems(true));
-        }
-
-        void Chip(string text, string? source, bool isOn, Action act)
-        {
-            var label = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center };
-            object content = label;
-            if (source is not null)
-            {
-                var row = new StackPanel { Orientation = Orientation.Horizontal };
-                row.Children.Add(new SiteDot { Source = source, Width = 18, Height = 18, Margin = new Thickness(-4, 0, 7, 0) });
-                row.Children.Add(label);
-                content = row;
-            }
-            var chip = new Button { Content = content, Tag = isOn, Style = (Style)FindResource("FilterButton"), Margin = new Thickness(0, 0, 8, 8), Height = 32, Padding = new Thickness(14, 0, 14, 0) };
-            chip.Click += (_, _) => act();
-            Chips.Children.Add(chip);
-        }
+        if (text.Length == 0)
+            return;
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        if (!showsProblems)
+            row.Children.Add(new SiteDot { Source = site!, Width = 18, Height = 18, Margin = new Thickness(-4, 0, 7, 0) });
+        row.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = "\uE711", FontFamily = (System.Windows.Media.FontFamily)FindResource("IconFont"), FontSize = 9, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+        var chip = new Button { Content = row, Tag = true, Style = (Style)FindResource("FilterButton"), Margin = new Thickness(0, 0, 8, 8), Height = 32, Padding = new Thickness(14, 0, 14, 0), ToolTip = "この条件を外す" };
+        chip.Click += (_, _) => SetSite(null);
+        Chips.Children.Add(chip);
     }
 
     /// <summary>壁・取れなかったもの・何もないときの案内の、どれを出すか。</summary>
@@ -648,7 +641,7 @@ internal sealed partial class DownloadsPage : UserControl
         Scroller.VerticalScrollBarVisibility = shows ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Auto;
     }
 
-    private void OnClearHistory(object sender, RoutedEventArgs e)
+    private void ClearHistory()
     {
         var count = all.Count(i => i.IsDone);
         var answer = MessageBox.Show(Window.GetWindow(this)!,

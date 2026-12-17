@@ -4,4 +4,7 @@ namespace MediaShelf.App.Views;
 public partial class PageBar : ShellPage
 {
     public PageBar() => InitializeComponent();
+
+    /// <summary>条件の札は、いつも「選んでいる」色にする（FilterButton は Tag が true のとき色を付ける）。</summary>
+    public static object On { get; } = true;
 }

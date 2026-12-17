@@ -38,10 +38,11 @@
                         <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
-                <Button x:Name="FilterButton" Style="{DynamicResource PageTool}" Click="OnToggleFilters" ToolTip="絞り込み（サイト・取れなかったもの）" AutomationProperties.Name="絞り込み">
+                <Button x:Name="FilterButton" Style="{DynamicResource PageTool}" Click="OnFilterMenu" ToolTip="絞り込み（サイト・取れなかったもの）" AutomationProperties.Name="絞り込み">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" VerticalAlignment="Center"/>
                         <TextBlock Style="{DynamicResource BarLabel}" Text="フィルター"/>
+                        <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
                 <Button x:Name="FolderButton" Style="{DynamicResource PageTool}" Click="OnFolder" ToolTip="保存先を開く" AutomationProperties.Name="保存先を開く">
@@ -50,12 +51,8 @@
             </StackPanel>
         </Grid>
 
-        <!-- 絞り込みの段（ふだんは出さない）。サイトの札は DownloadsPage.xaml.cs が入れる -->
-        <DockPanel x:Name="FilterRow" Margin="0,0,0,12" Visibility="Collapsed">
-            <Button x:Name="ClearHistoryButton" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Margin="12,0,0,0" VerticalAlignment="Top" Click="OnClearHistory"
-                    Content="届いたものの記録を消す…" ToolTip="この画面に並んでいる記録だけを消します（保存したファイルは残ります）"/>
-            <WrapPanel x:Name="Chips" Margin="0,0,0,-8"/>
-        </DockPanel>
+        <!-- 今の条件（絞り込んでいる間だけ）。選ぶのは「フィルター」のメニュー（DownloadsPage.FilterMenu） -->
+        <WrapPanel x:Name="Chips" Margin="0,0,0,4" Visibility="Collapsed"/>
 
         <!-- 進み具合 -->
         <Border x:Name="Strip" Grid.Row="1" Margin="0,0,0,14" Padding="14,9,12,9" MinHeight="62" CornerRadius="14" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">

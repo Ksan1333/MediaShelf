@@ -23,7 +23,16 @@ public partial class NavBar : ShellPage
     /// <summary>▾ のあるボタン: ボタンの Tag のメニュー（ShellMenus）を、ボタンの下に出す。</summary>
     private void OnTopMenuClick(object sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string key } button || TryFindResource(key) is not ContextMenu menu)
+        if (sender is Button { Tag: string key } button)
+            OpenBelow(button, key);
+    }
+
+    /// <summary>フィルター（Tag は、絞り込んでいる印に使っている）。</summary>
+    private void OnFilterClick(object sender, RoutedEventArgs e) => OpenBelow((Button)sender, "FilterMenu");
+
+    private void OpenBelow(Button button, string key)
+    {
+        if (TryFindResource(key) is not ContextMenu menu)
             return;
         menu.PlacementTarget = button;
         menu.Placement = PlacementMode.Bottom;

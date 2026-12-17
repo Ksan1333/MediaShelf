@@ -93,6 +93,34 @@ public sealed class FolderOrganizeTests : IDisposable
         Assert.False(shell.CanUndo);
     }
 
+    /// <summary>アプリの中のごみ箱（2026-12-17）から戻すと、一覧にも同じ作品のまま戻り、「元に戻す」からは外れる。完全に消したものも外れる。</summary>
+    [Fact]
+    public async Task RecycleBin_InTheApp_ReturnsTheSameWork()
+    {
+        var (shell, dialogs) = await FolderScreen(CgFolder);
+        var work = WorkAt(@"60_picture\架空のCG集\002.png");
+        shell.SelectCommand.Execute(shell.Works[1]);
+        await shell.DiskFileActionCommand.ExecuteAsync("delete");
+        shell.SelectCommand.Execute(shell.Works[0]);
+        await shell.DiskFileActionCommand.ExecuteAsync("delete");
+        Assert.Equal(2, shell.UndoCount);
+
+        shell.OpenRecycleBinCommand.Execute(null);
+        var bin = dialogs.Bin!;
+        await bin.LoadAsync();
+        Assert.Equal(["001.png", "002.png"], bin.Rows.Select(r => r.Name)); // 新しく入れた順
+        await bin.RestoreCommand.ExecuteAsync(bin.Rows.Where(r => r.Name == "002.png").ToList());
+
+        Assert.True(File.Exists(Path.Combine(CgFolder, "002.png")));
+        Assert.Equal(["002.png", "003.png"], Names(shell.Works));
+        Assert.Contains(_library.ListWorks(includeMissing: false), w => w.Id == work.Id);
+        Assert.Equal(1, shell.UndoCount);
+
+        bin.AskEmptyCommand.Execute(null);
+        await bin.PurgeCommand.ExecuteAsync(null);
+        Assert.Equal(("ごみ箱は空です", false), (bin.EmptyText, shell.CanUndo));
+    }
+
     /// <summary>
     /// フォルダー画面でフォルダーを Delete（2026-11-22 ユーザー希望「フォルダー画面でフォルダーを削除できるようにしてほしい」）:
     /// 確認なしでフォルダーごとごみ箱へ移し、中の作品もライブラリから外す。Ctrl+Z でフォルダーも作品も同じ記録のまま戻る。
@@ -394,6 +422,10 @@ public sealed class FolderOrganizeTests : IDisposable
     private sealed class Dialogs : IDialogService
     {
         public string? Confirmed { get; private set; }
+
+        public RecycleBinViewModel? Bin { get; private set; }
+
+        public void ShowRecycleBin(RecycleBinViewModel bin) => Bin = bin;
 
         public string? PickFolder(string title) => null;
 

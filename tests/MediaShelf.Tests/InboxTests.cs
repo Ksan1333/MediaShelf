@@ -287,30 +287,11 @@ public sealed class InboxTests : IDisposable
         Assert.Equal("親フォルダーに従う（新着の整理）", shell.Items.OfType<FolderItem>().Single(f => f.Title == "単体").InheritedHandlingText);
     }
 
-    [Fact]
-    public void OpenRecycleBin_AsksTheShell()
-    {
-        var opener = new Opener();
-        var shell = Shell(opener: opener);
-
-        shell.OpenRecycleBinCommand.Execute(null);
-
-        Assert.Equal(1, opener.RecycleBinOpened);
-    }
-
     private sealed class Opener : IFileOpener
     {
-        public int RecycleBinOpened { get; private set; }
-
         public OpenResult Open(string fullPath) => OpenResult.Opened;
 
         public OpenResult Reveal(string fullPath) => OpenResult.Opened;
-
-        public OpenResult OpenRecycleBin()
-        {
-            RecycleBinOpened++;
-            return OpenResult.Opened;
-        }
     }
 
     private sealed class Dialogs : IDialogService

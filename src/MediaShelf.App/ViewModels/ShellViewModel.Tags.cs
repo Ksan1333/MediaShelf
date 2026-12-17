@@ -108,7 +108,6 @@ public sealed partial class ShellViewModel
 
     private void OnFiltersChanged()
     {
-        _filterRowHidden = false;
         NotifyFilterState();
         ApplyFilter();
     }

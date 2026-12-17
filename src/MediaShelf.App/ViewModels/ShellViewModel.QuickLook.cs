@@ -74,14 +74,29 @@ public sealed partial class ShellViewModel
     }
 
     [RelayCommand]
-    private void ShowSelectedProperties()
+    private async Task ShowSelectedPropertiesAsync()
     {
         if (SelectedPaths() is not [var path])
         {
             StatusText = "プロパティは、1 つだけ選んでから開いてください";
             return;
         }
+        await ShowPropertiesOfAsync(path);
+    }
+
+    /// <summary>
+    /// プロパティを、アプリの画面の上に重ねて出す（2026-12-17 ユーザー希望）。情報は裏で読む（眠っているディスクで画面を止めない）。
+    /// Windows の画面でしか見られないもの（セキュリティなど）は、札の「Windows のプロパティ…」から。
+    /// </summary>
+    private async Task ShowPropertiesOfAsync(string path)
+    {
         var name = Path.GetFileName(path.TrimEnd('\\')) is { Length: > 0 } last ? last : path;
-        StatusText = _opener.ShowProperties(path) == OpenResult.Opened ? $"「{name}」のプロパティを開きました" : $"「{name}」のプロパティを開けませんでした";
+        if (await Task.Run(() => FilePropertiesViewModel.Read(path, _opener.TypeName, Copy)) is not { } properties)
+        {
+            StatusText = $"「{name}」が見つからないか、読めません";
+            return;
+        }
+        if (_dialogs.ShowProperties(properties))
+            StatusText = _opener.ShowProperties(path) == OpenResult.Opened ? $"「{name}」のプロパティを開きました" : $"「{name}」のプロパティを開けませんでした";
     }
 }

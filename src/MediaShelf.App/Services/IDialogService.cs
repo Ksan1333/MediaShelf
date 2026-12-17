@@ -98,6 +98,12 @@ public interface IDialogService
     /// <summary>メディアのフォルダーを 1 か所に集める前の一覧（2026-12-17）。選んだものを返す。やめたら null。</summary>
     IReadOnlyList<GatherChoice>? ConfirmGather(string home, IReadOnlyList<GatherItem> items) => null;
 
+    /// <summary>プロパティを、アプリの画面の上に重ねて出す（2026-12-17）。「Windows のプロパティ…」を押して閉じたら true。</summary>
+    bool ShowProperties(MediaShelf.App.ViewModels.FilePropertiesViewModel properties) => false;
+
+    /// <summary>ごみ箱を、アプリの画面の上に重ねて出す（2026-12-17）。</summary>
+    void ShowRecycleBin(MediaShelf.App.ViewModels.RecycleBinViewModel bin) { }
+
     /// <summary>見つからないフォルダーの直し方を選ぶ（2026-12-17）。決めたものを返す。やめたら null。</summary>
     IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders) => null;
 
@@ -236,6 +242,18 @@ public sealed class WpfDialogService : IDialogService
         var dialog = new GatherDialog(home, items, () => PickFolder("今あるフォルダーを選ぶ")) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Choices : null;
     }
+
+    public bool ShowProperties(MediaShelf.App.ViewModels.FilePropertiesViewModel properties)
+    {
+        var dialog = new PropertiesDialog(properties) { Owner = FrontWindow };
+        dialog.ShowDialog();
+        return dialog.WantsWindows;
+    }
+
+    public void ShowRecycleBin(MediaShelf.App.ViewModels.RecycleBinViewModel bin) => new RecycleBinDialog(bin) { Owner = FrontWindow }.ShowDialog();
+
+    /// <summary>重ねて出す相手の窓（分けた窓から開いたときは、その窓）。</summary>
+    private static Window? FrontWindow => Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current?.MainWindow;
 
     public IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders)
     {

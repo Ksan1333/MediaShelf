@@ -100,19 +100,19 @@ public sealed class PageToolsTests : IDisposable
         Assert.DoesNotContain("FilterToggle", Usable());
         Assert.Contains("SortMenuButton", Usable());
 
-        // 絞り込みの段は、絞り込みのボタンで出し入れする（一覧とタグの一覧は別の段）
+        // 条件の段は、絞り込んでいる間だけ出す（一覧とタグの一覧で同じ段）。フォルダー画面では絞り込めない
         bool HasFilterRow() => All<Button>(view).Any(b => ReferenceEquals(b.Command, shell.ToggleFavoritesOnlyCommand) && IsShown(b));
         foreach (var page in new[] { "動画", ShellViewModel.TagsLabel })
         {
             Look(page);
             Assert.False(HasFilterRow());
-            shell.ToggleFilterBarCommand.Execute(null);
+            shell.FavoritesOnly = true;
             Look(page);
             Assert.True(HasFilterRow());
-            shell.ToggleFilterBarCommand.Execute(null);
-            Look(page);
-            Assert.False(HasFilterRow());
+            shell.FavoritesOnly = false;
         }
+        Look("フォルダー");
+        Assert.DoesNotContain("FilterToggle", Usable());
     });
 
     /// <summary>2026-12-16: タグの一覧は、設定の「タグ」のボタンから開く。選ばれて見えているサイドバーの「設定」を押すと、設定の「タグ」に戻る。</summary>
@@ -173,40 +173,38 @@ public sealed class PageToolsTests : IDisposable
         }
     }
 
-    /// <summary>絞り込みのボタンは、絞り込んでいる間も段を隠せる（前は、押しても何も変わらなかった）。印は残り、絞り込みを変えるとまた出る。</summary>
+    /// <summary>2026-12-17 ユーザー希望「プルダウンでメニューが出るように」: フィルターのボタンはメニューを出し、選んだ条件は札になる。札を押すと外れる。</summary>
     [Fact]
-    public void FilterButton_HidesTheRow_EvenWhileFiltering()
+    public void FilterMenu_SetsTheConditions_AndTheChipsRemoveThem() => UiThread.Run(async () =>
     {
+        await Task.Yield();
         var shell = Shell();
         shell.SelectedNav = Nav(shell, "動画");
-        (bool Row, bool Lit) State() => (shell.ShowGalleryFilterRow, shell.IsFilterLit);
-        void Press() => shell.ToggleFilterBarCommand.Execute(null);
+        var view = new ShellView { DataContext = shell };
+        UiThread.Layout(view, 1280, 800);
+        var menu = (ContextMenu)view.Nav.FindResource("FilterMenu");
+        menu.DataContext = shell;
+        MenuItem Item(string header) => menu.Items.OfType<MenuItem>().Single(m => Equals(m.Header, header));
+        string[] Chips()
+        {
+            UiThread.Layout(view, 1280, 800);
+            return [.. All<Button>(view).Where(b => Equals(b.ToolTip, "この条件を外す") && b.Content is string && IsShown(b)).Select(b => (string)b.Content)];
+        }
 
-        Assert.Equal((false, false), State());
-        Press();
-        Assert.Equal((true, true), State());
-        Press();
-        Assert.Equal((false, false), State());
+        Assert.Empty(Chips());
+        Item("お気に入りのみ").IsChecked = true;
+        Item("R18").IsChecked = false;
+        shell.MediaFilters[0].IsChecked = true;
+        Assert.Equal((true, false, true), (shell.FavoritesOnly, shell.ShowR18, shell.ShowFilterRow));
+        Assert.Equal(["お気に入りのみ", "年齢区分: 未分類・一般・R15", "メディア: " + shell.MediaFilters[0].Name], Chips());
 
-        shell.FavoritesOnly = true; // 開いていなくても、絞り込むと出る
-        Assert.Equal((true, true), State());
-        Press();
-        Assert.Equal((false, true), State());
-        Press();
-        Assert.Equal((true, true), State());
-        Press();
-        shell.ShowR18 = false; // 隠したあとで絞り込みを変えた
-        Assert.Equal((true, true), State());
-
-        Press();
+        shell.ClearAgeFilterCommand.Execute(null);
+        shell.ClearMediaFilterCommand.Execute(null);
+        Assert.Equal(["お気に入りのみ"], Chips());
         shell.ClearFiltersCommand.Execute(null);
-        Assert.Equal((false, false), State());
-        shell.FavoritesOnly = true; // 前に隠したことは引きずらない
-        Assert.Equal((true, true), State());
-
-        shell.SelectedNav = Nav(shell, "設定");
-        Assert.Equal((false, false), State());
-    }
+        Assert.Empty(Chips());
+        Assert.False(shell.ShowFilterRow);
+    });
 
     private sealed class NullOpener : IFileOpener
     {

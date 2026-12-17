@@ -718,11 +718,12 @@ public sealed class ArrivalPageTests : IDisposable
 
         public ArrivalWall Wall => Find<ArrivalWall>("Wall");
 
-        public List<string> Chips => [.. Find<WrapPanel>("Chips").Children.OfType<Button>().Select(ChipText)];
+        /// <summary>今の条件の札（なければ空）。</summary>
+        public List<string> Chips => [.. Find<WrapPanel>("Chips").Children.OfType<Button>().Select(b => ((StackPanel)b.Content).Children.OfType<TextBlock>().First().Text)];
 
-        public void Press(string chip) => Find<WrapPanel>("Chips").Children.OfType<Button>().Single(b => ChipText(b) == chip).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        public List<string> Filters => [.. Page.FilterMenu().Items.OfType<MenuItem>().Select(m => (string)m.Header)];
 
-        private static string ChipText(Button chip) => (chip.Content as TextBlock ?? ((StackPanel)chip.Content).Children.OfType<TextBlock>().Single()).Text;
+        public void Press(string filter) => Page.FilterMenu().Items.OfType<MenuItem>().Single(m => Equals(m.Header, filter)).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     }
 
     private async Task<PageParts> OpenPage(Action<Store>? prepare = null, double width = 1300)
@@ -853,10 +854,11 @@ public sealed class ArrivalPageTests : IDisposable
             await parts.Page.RefreshAsync();
             Assert.Equal(("取れなかったものが 1件あります", "理由を見る"), (parts.Text("StripTitle"), parts.Text("ProblemText"))); // サイトから取れないものは、その日のうちだけ数える
 
-            Assert.False(parts.Shows("FilterRow"));
+            Assert.False(parts.Shows("Chips"));
             parts.Find<Button>("ProblemButton").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            Assert.Equal((true, true, false), (parts.Shows("FilterRow"), parts.Shows("ProblemArea"), parts.Shows("WallArea")));
-            Assert.Equal(["すべて", "Rule34Video", "hitomi.la", "取れなかったもの 2"], parts.Chips);
+            Assert.Equal((true, true, false), (parts.Shows("Chips"), parts.Shows("ProblemArea"), parts.Shows("WallArea")));
+            Assert.Equal(["取れなかったもの 2"], parts.Chips);
+            Assert.Equal(["すべて", "Rule34Video", "hitomi.la", "取れなかったもの 2", "届いたものの記録を消す…"], parts.Filters);
             Assert.Equal([failed, gone], parts.Find<ItemsControl>("ProblemList").Items.Cast<DownloadJob>());
             Assert.EndsWith("架空の理由", failed.ProblemText, StringComparison.Ordinal);
             Assert.EndsWith("サイトから取れません：動画が削除されています", gone.ProblemText, StringComparison.Ordinal);

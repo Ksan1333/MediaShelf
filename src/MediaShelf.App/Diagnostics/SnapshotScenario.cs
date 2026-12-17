@@ -328,7 +328,7 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
                 "duplicates-recycle" => new SnapshotDialogs(null), // 2026-11-20 重複画面の段階①: ごみ箱へ移す確認（フォルダーごとの件数と作品への影響）
                 "mirror-excludes-error" => new SnapshotDialogs(@"D:\写し\*.tmp"), // ドライブ名から書いた型（相対パスで書くよう案内する）
@@ -889,7 +889,7 @@ public static class SnapshotScenario
                     Wait(Task.Delay(300)); // 表の列の幅は、並べたあとに決まる
                 }
             }
-            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "artist-menu" or "artist-page-menu" or "disk-file-menu" or "sort-menu" or "group-menu" or "view-menu"
+            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "artist-menu" or "artist-page-menu" or "disk-file-menu" or "sort-menu" or "group-menu" or "view-menu" or "filter-menu"
                 or "inbox-saved-audio-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
@@ -980,11 +980,11 @@ public static class SnapshotScenario
             more.ContextMenu = null; // 枠に入れるので、ボタンからは外す
             card = shell;
         }
-        else if (options.Dialog is "sort-menu" or "group-menu" or "view-menu")
+        else if (options.Dialog is "sort-menu" or "group-menu" or "view-menu" or "filter-menu")
         {
             // 2026-11-27: 一覧の右上の 3 つのボタン（並べ替え・グループ・表示）のメニュー
-            var key = options.Dialog switch { "sort-menu" => "SortMenu", "group-menu" => "GroupingMenu", _ => "ViewMenu" };
-            target = Descendants(view).OfType<System.Windows.Controls.Button>().FirstOrDefault(b => Equals(b.Tag, key))
+            var key = options.Dialog switch { "sort-menu" => "SortMenu", "group-menu" => "GroupingMenu", "filter-menu" => "FilterMenu", _ => "ViewMenu" };
+            target = Descendants(view).OfType<System.Windows.Controls.Button>().FirstOrDefault(b => Equals(b.Tag, key) || (key == "FilterMenu" && b.Name == "FilterToggle"))
                 ?? throw new InvalidOperationException("右上のボタンがありません: " + key);
             menu = (System.Windows.Controls.ContextMenu)view.FindResource(key);
             card = shell;
@@ -1225,6 +1225,28 @@ public static class SnapshotScenario
         return Task.CompletedTask;
     }
 
+    private static async Task ShowSampleRecycleBin(SnapshotDialogs dialogs, bool asks)
+    {
+        var now = new DateTime(2026, 12, 17, 3, 0, 0, DateTimeKind.Utc);
+        var bin = new RecycleBinViewModel(new RecycleBinActions(() => [.. Enumerable.Range(1, 24).Select(i => new MediaShelf.Core.Platform.RecycledItem("", "",
+            i % 5 == 0 ? $@"D:\架空のライブラリ\本\架空のまんが 第{i}巻" : $@"D:\架空のライブラリ\{(i % 2 == 0 ? "動画" : "絵")}\架空の作品 {i:00}.{(i % 2 == 0 ? "mp4" : "png")}", now.AddHours(-i * 7), 3_456_789L * i * i))],
+            items => Task.FromResult((items, (string?)null)), items => Task.FromResult((items, (string?)null))));
+        await bin.LoadAsync();
+        if (asks)
+            bin.AskPurgeCommand.Execute(bin.Rows.Take(3).ToList());
+        dialogs.ShowRecycleBin(bin);
+    }
+
+    private static Task ShowSampleProperties(SnapshotDialogs dialogs)
+    {
+        dialogs.ShowProperties(new FilePropertiesViewModel(@"D:\架空のライブラリ\絵\架空の夕景 01.png", "架空の夕景 01.png", "\uE8A5",
+        [
+            new("種類", "PNG ファイル（.png）"), new("場所", @"D:\架空のライブラリ\絵", CanCopy: true), new("大きさ", FilePropertiesViewModel.SizeText(4_812_345)),
+            new("画像の大きさ", "2,480 × 3,508 px"), new("作成日時", "2026/12/01 21:30"), new("更新日時", "2026/12/03 08:15"), new("アクセス日時", "2026/12/17 12:00"), new("属性", "読み取り専用"),
+        ]));
+        return Task.CompletedTask;
+    }
+
     private static Task ShowSampleMissingFolders(SnapshotDialogs dialogs)
     {
         dialogs.ConfirmMissingFolders(
@@ -1293,6 +1315,8 @@ public static class SnapshotScenario
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
+            "recycle-bin" or "recycle-bin-purge" => ShowSampleRecycleBin(dialogs, options.Dialog == "recycle-bin-purge"), // 2026-12-17: ごみ箱（架空のもの）
+            "properties" => ShowSampleProperties(dialogs), // 2026-12-17: 画面に重ねて出すプロパティ（架空のファイル）
             "missing-folders" => ShowSampleMissingFolders(dialogs), // 2026-12-17: 見つからないフォルダーの直し方（架空の場所）
             "gather" => ShowSampleGather(dialogs), // 2026-12-17: フォルダーを 1 か所に集める前の一覧（架空の場所）
             "media-add" => AddSampleMedia(shell), // 2026-12-17: 名前だけで足す（フォルダーは作らない。偽のダイアログはキャンセルになる）

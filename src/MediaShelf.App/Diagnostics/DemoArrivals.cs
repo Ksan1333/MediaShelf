@@ -131,7 +131,7 @@ internal static class DemoArrivals
         if (scene == Searching)
             await page.SearchAsync();
         if (scene == Filtering)
-            page.OpenFilters();
+            page.SetSite(Sources.Hitomi);
     }
 
     /// <summary>これから届くもの（保存中・待機中・取れなかったもの）。絵も作る。</summary>

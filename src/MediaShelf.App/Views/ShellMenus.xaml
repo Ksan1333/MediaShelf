@@ -962,7 +962,7 @@
         </MenuItem>
         <Separator />
         <!-- v1.7.0: 受信箱の帯から移した（「ごみ箱へ」と同じ絵のボタンが並んでいて紛らわしかった） -->
-        <MenuItem Header="ごみ箱を開く" Command="{Binding OpenRecycleBinCommand}" ToolTip="エクスプローラーのごみ箱を開く（完全に消すときはごみ箱で行う）">
+        <MenuItem Header="ごみ箱を開く" Command="{Binding OpenRecycleBinCommand}" ToolTip="消したものを見て、元の場所へ戻す・完全に消す">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />
             </MenuItem.Icon>
@@ -1088,6 +1088,30 @@
                   Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
         <MenuItem Header="すべての見出しを畳む" Command="{Binding CollapseAllGroupsCommand}"
                   Visibility="{Binding CanToggleAllGroups, Converter={StaticResource BoolToVisibility}}" />
+    </ContextMenu>
+
+    <!-- 上の段の「フィルター」。いくつも続けて選べるよう、押しても閉じない -->
+    <ContextMenu x:Key="FilterMenu" Style="{StaticResource DarkContextMenu}">
+        <MenuItem Header="お気に入りのみ" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding FavoritesOnly}" />
+        <Separator />
+        <MenuItem Header="表示する年齢区分" IsEnabled="False" />
+        <MenuItem Header="未分類" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowUnrated}" />
+        <MenuItem Header="一般" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowGeneral}" />
+        <MenuItem Header="R15" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowR15}" />
+        <MenuItem Header="R18" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowR18}" />
+        <Separator />
+        <MenuItem Header="{Binding MediaFilterLabel}" ItemsSource="{Binding MediaFilters}" IsEnabled="{Binding HasMediaChoices}">
+            <MenuItem.ItemContainerStyle>
+                <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
+                    <Setter Property="StaysOpenOnClick" Value="True" />
+                    <Setter Property="IsCheckable" Value="True" />
+                    <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=TwoWay}" />
+                    <Setter Property="Header" Value="{Binding Name}" />
+                </Style>
+            </MenuItem.ItemContainerStyle>
+        </MenuItem>
+        <Separator />
+        <MenuItem Header="絞り込みを解除" Command="{Binding ClearFiltersCommand}" IsEnabled="{Binding ShowFilterRow}" />
     </ContextMenu>
 
     <ContextMenu x:Key="ViewMenu" Style="{StaticResource DarkContextMenu}">

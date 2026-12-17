@@ -10,121 +10,34 @@
                 <ResourceDictionary Source="../Themes/Theme.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
-            <!-- 2026-11-27 ユーザー希望「タグ別の淡色をもっと分かりやすくして」: 右上のボタンが使えない画面では、はっきり薄く（押せないことが分かるように） -->
-            <!-- 同日ユーザー希望「全ての画面で検索バーのレイアウトを一致させて」: 検索バーの絞り込みのボタン（使えない画面では淡色。間はどの画面も同じ） -->
-            <Style x:Key="BarFilter" TargetType="Button" BasedOn="{StaticResource FilterButton}">
-                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
-                <Style.Triggers>
-                    <Trigger Property="IsEnabled" Value="False">
-                        <Setter Property="Opacity" Value="0.4" />
-                    </Trigger>
-                </Style.Triggers>
+            <!-- 今の条件の札の中身（文字と ×）。押すと外す -->
+            <DataTemplate x:Key="RemovableText">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="{Binding}" />
+                    <TextBlock Margin="8,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="9" Text="&#xE711;" VerticalAlignment="Center" />
+                </StackPanel>
+            </DataTemplate>
+            <Style x:Key="ConditionChip" TargetType="Button" BasedOn="{StaticResource FilterButton}">
+                <Setter Property="Tag" Value="{x:Static views:PageBar.On}" />
+                <Setter Property="ContentTemplate" Value="{StaticResource RemovableText}" />
+                <Setter Property="ToolTip" Value="この条件を外す" />
             </Style>
         </ResourceDictionary>
     </views:ShellPage.Resources>
     <StackPanel Margin="16,2,16,10">
-        <StackPanel Margin="0,8,0,0" Orientation="Horizontal"
-                    Visibility="{Binding ShowTagFilterRow, Converter={StaticResource BoolToVisibility}}">
-            <!-- 2026-11-13 ユーザー希望「タグ別のiアイコンは要らないです」: 使い方の ⓘ をなくした -->
-            <!-- 2026-11-13 ユーザー希望「タグ別でもお気に入りのみ、年齢区分、メディアを出してほしい」: 一覧と同じ絞り込み（合う作品のあるタグだけ、合う作品の数で出す） -->
-            <Button Style="{StaticResource BarFilter}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
-                    <TextBlock Margin="6,0,0,0" Text="お気に入りのみ" />
-                </StackPanel>
-            </Button>
-            <Button Style="{StaticResource BarFilter}" Click="OnDropDownClick" Tag="{Binding IsAgeFiltered}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding AgeFilterLabel}" />
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
-                </StackPanel>
-                <Button.ContextMenu>
-                    <ContextMenu Style="{StaticResource DarkContextMenu}">
-                        <MenuItem Header="表示する年齢区分" IsEnabled="False" />
-                        <MenuItem Header="未分類" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowUnrated}" />
-                        <MenuItem Header="一般" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowGeneral}" />
-                        <MenuItem Header="R15" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowR15}" />
-                        <MenuItem Header="R18" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowR18}" />
-                    </ContextMenu>
-                </Button.ContextMenu>
-            </Button>
-            <Button Style="{StaticResource BarFilter}" Click="OnDropDownClick" Tag="{Binding HasMediaFilter}" IsEnabled="{Binding HasMediaChoices}"
-                    ToolTip="チェックしたメディアの作品だけを出します（複数チェックすると、どれかに入る作品）">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" VerticalAlignment="Center" />
-                    <TextBlock Margin="6,0,0,0" Text="{Binding MediaFilterLabel}" />
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
-                </StackPanel>
-                <Button.ContextMenu>
-                    <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding MediaFilters}" MaxHeight="420">
-                        <ContextMenu.ItemContainerStyle>
-                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-                                <Setter Property="StaysOpenOnClick" Value="True" />
-                                <Setter Property="IsCheckable" Value="True" />
-                                <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=TwoWay}" />
-                                <Setter Property="Header" Value="{Binding Name}" />
-                            </Style>
-                        </ContextMenu.ItemContainerStyle>
-                    </ContextMenu>
-                </Button.ContextMenu>
-            </Button>
-            <Button Style="{StaticResource BarFilter}" Command="{Binding ClearFiltersCommand}" Content="絞り込みを解除"
-                    Foreground="{DynamicResource MutedBrush}"
-                    Visibility="{Binding HasWorkFilter, Converter={StaticResource BoolToVisibility}}" />
-        </StackPanel>
-        <!-- 絞り込みバー（§5.3）: お気に入り・年齢区分・タグ（含む／除く）。ボタンを押すと下にメニューを開く -->
-        <!-- 2026-11-13 ユーザー希望「整理画面では検索お気に入りのみ年齢区分タグメディアいらないです」: 新着の整理（要確認も）には出さない -->
-        <WrapPanel Margin="0,8,0,0" Orientation="Horizontal"
-                   Visibility="{Binding ShowGalleryFilterRow, Converter={StaticResource BoolToVisibility}}">
-            <Button Style="{StaticResource BarFilter}" IsEnabled="{Binding ShowWorkFilters}" Command="{Binding ToggleFavoritesOnlyCommand}" Tag="{Binding FavoritesOnly}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" VerticalAlignment="Center" />
-                    <TextBlock Margin="6,0,0,0" Text="お気に入りのみ" />
-                </StackPanel>
-            </Button>
-            <Button Style="{StaticResource BarFilter}" IsEnabled="{Binding ShowWorkFilters}" Click="OnDropDownClick" Tag="{Binding IsAgeFiltered}">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock Text="{Binding AgeFilterLabel}" />
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
-                </StackPanel>
-                <Button.ContextMenu>
-                    <ContextMenu Style="{StaticResource DarkContextMenu}">
-                        <MenuItem Header="表示する年齢区分" IsEnabled="False" />
-                        <MenuItem Header="未分類" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowUnrated}" />
-                        <MenuItem Header="一般" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowGeneral}" />
-                        <MenuItem Header="R15" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowR15}" />
-                        <MenuItem Header="R18" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowR18}" />
-                    </ContextMenu>
-                </Button.ContextMenu>
-            </Button>
-            <!-- 2026-11-13 ユーザー希望「上部メニューのタグを推すとやっぱり重い。タグボタンは消して検索できるようにしよう」: 「タグ」ボタン（全タグのメニュー）をなくし、
-                 検索欄に 2 文字以上入れるとタグの候補を出す（GallerySearchBox の下の TagSuggestPopup） -->
-            <!-- 2026-11-13 ユーザー希望「ギャラリーの上メニューで共通で拡張子を消してメディアボタンをいれてほしい」: 隠していないメディアを並べ、チェックしたメディアの作品だけを出す
-                 （v0.56.0〜 は拡張子） -->
-            <Button Style="{StaticResource BarFilter}" Click="OnDropDownClick" Tag="{Binding HasMediaFilter}" IsEnabled="{Binding CanUseMediaFilter}"
-                    ToolTip="チェックしたメディアの作品だけを出します（複数チェックすると、どれかに入る作品）">
-                <StackPanel Orientation="Horizontal">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8F1;" VerticalAlignment="Center" />
-                    <TextBlock Margin="6,0,0,0" Text="{Binding MediaFilterLabel}" />
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="8,0,0,0" VerticalAlignment="Center" />
-                </StackPanel>
-                <Button.ContextMenu>
-                    <ContextMenu Style="{StaticResource DarkContextMenu}" ItemsSource="{Binding MediaFilters}" MaxHeight="420">
-                        <ContextMenu.ItemContainerStyle>
-                            <Style TargetType="MenuItem" BasedOn="{StaticResource {x:Type MenuItem}}">
-                                <Setter Property="StaysOpenOnClick" Value="True" />
-                                <Setter Property="IsCheckable" Value="True" />
-                                <Setter Property="IsChecked" Value="{Binding IsChecked, Mode=TwoWay}" />
-                                <Setter Property="Header" Value="{Binding Name}" />
-                            </Style>
-                        </ContextMenu.ItemContainerStyle>
-                    </ContextMenu>
-                </Button.ContextMenu>
-            </Button>
+        <!-- 今の条件（絞り込んでいる間だけ）。選ぶのは上の段の「フィルター」のメニュー（FilterMenu）、タグは検索欄の候補から -->
+        <WrapPanel x:Name="FilterRow" Margin="0,8,0,0" Orientation="Horizontal"
+                   Visibility="{Binding ShowFilterRow, Converter={StaticResource BoolToVisibility}}">
+            <Button Style="{StaticResource ConditionChip}" Command="{Binding ToggleFavoritesOnlyCommand}" Content="お気に入りのみ"
+                    Visibility="{Binding FavoritesOnly, Converter={StaticResource BoolToVisibility}}" />
+            <Button Style="{StaticResource ConditionChip}" Command="{Binding ClearAgeFilterCommand}" Content="{Binding AgeFilterLabel}"
+                    Visibility="{Binding IsAgeFiltered, Converter={StaticResource BoolToVisibility}}" />
+            <Button Style="{StaticResource ConditionChip}" Command="{Binding ClearMediaFilterCommand}" Content="{Binding MediaFilterLabel}"
+                    Visibility="{Binding HasMediaFilter, Converter={StaticResource BoolToVisibility}}" />
             <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleTagMatchCommand}" Content="{Binding TagMatchLabel}"
                     ToolTip="「含む」タグが複数あるとき: すべて含む作品か、どれかを含む作品か"
                     Visibility="{Binding ShowTagMatch, Converter={StaticResource BoolToVisibility}}" />
-            <ItemsControl ItemsSource="{Binding ActiveTagFilters}" VerticalAlignment="Center">
+            <ItemsControl ItemsSource="{Binding ActiveTagFilters}" VerticalAlignment="Center" Visibility="{Binding ShowTagChips, Converter={StaticResource BoolToVisibility}}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
                         <WrapPanel />
@@ -155,8 +68,7 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
             <Button Style="{StaticResource FilterButton}" Command="{Binding ClearFiltersCommand}" Content="絞り込みを解除"
-                    Foreground="{DynamicResource MutedBrush}"
-                    Visibility="{Binding HasActiveFilter, Converter={StaticResource BoolToVisibility}}" />
+                    Foreground="{DynamicResource MutedBrush}" />
         </WrapPanel>
 
         <!-- 受信箱の操作（§5.10。仮 UI）。v0.79.0: 選んだ作品を「入れる先」へすぐ移すか、ごみ箱へ移す（確認なし。一覧からすぐ外れる） -->

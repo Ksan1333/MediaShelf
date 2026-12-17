@@ -427,11 +427,12 @@
                         <TextBlock Margin="7,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
                     </StackPanel>
                         </Button>
-                        <Button x:Name="FilterToggle" Style="{StaticResource PageTool}" Tag="{Binding IsFilterLit}" Command="{Binding ToggleFilterBarCommand}" IsEnabled="{Binding CanShowFilters}"
+                        <Button x:Name="FilterToggle" Style="{StaticResource PageTool}" Tag="{Binding ShowFilterRow}" Click="OnFilterClick" IsEnabled="{Binding CanShowFilters}"
                                 ToolTip="フィルター（お気に入り・年齢区分・メディアで絞り込む）" AutomationProperties.Name="絞り込み">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" VerticalAlignment="Center" />
                                 <TextBlock Style="{DynamicResource BarLabel}" Text="フィルター" />
+                                <TextBlock Margin="7,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center" />
                             </StackPanel>
                         </Button>
                     </StackPanel>

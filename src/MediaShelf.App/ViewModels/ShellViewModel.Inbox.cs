@@ -45,14 +45,6 @@ public sealed partial class ShellViewModel
         SelectNextAfterRemoval(next);
     }
 
-    /// <summary>「ごみ箱を開く」（§5.13）: エクスプローラーでごみ箱を出す。完全削除はユーザーがそこで行う。</summary>
-    [RelayCommand]
-    private void OpenRecycleBin()
-    {
-        if (_opener.OpenRecycleBin() != OpenResult.Opened)
-            StatusText = "ごみ箱を開けませんでした";
-    }
-
     /// <summary>外す作品のうち、一覧で最初の位置（外したあとに同じ位置の作品を選ぶため）。</summary>
     private int FirstIndexOf(IReadOnlySet<string> ids)
     {

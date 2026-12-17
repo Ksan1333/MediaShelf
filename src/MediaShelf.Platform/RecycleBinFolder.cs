@@ -1,9 +1,7 @@
 using System.Text;
+using MediaShelf.Core.Platform;
 
 namespace MediaShelf.Platform;
-
-/// <summary>ごみ箱に入っている 1 つ（$I の情報と、中身の $R）。</summary>
-public sealed record RecycledItem(string InfoPath, string DataPath, string OriginalPath, DateTime DeletedUtc, long Size);
 
 /// <summary>
 /// ドライブのごみ箱のフォルダー（<c>X:\$Recycle.Bin\&lt;SID&gt;</c>）を読み、ごみ箱へ移したものを元の場所へ戻す（2026-11-20「削除の取り消し」）。
@@ -134,36 +132,120 @@ public static class RecycleBinFolder
                 error ??= $"「{name}」がごみ箱に見つかりません";
                 continue;
             }
-            if (File.Exists(key) || Directory.Exists(key))
+            if (RestoreOne(item, key) is { } failed)
             {
-                error ??= $"「{name}」と同じ名前のものが元の場所にあるため、戻しません（上書きしません）";
+                error ??= failed;
                 continue;
-            }
-            try
-            {
-                if (Path.GetDirectoryName(key) is { Length: > 0 } parent)
-                    Directory.CreateDirectory(parent); // 入っていたフォルダーも消えていれば作り直す（エクスプローラーと同じ）
-                if (Directory.Exists(item.DataPath))
-                    Directory.Move(item.DataPath, key);
-                else
-                    File.Move(item.DataPath, key);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                error ??= $"「{name}」を戻せませんでした: {ex.Message}";
-                continue;
-            }
-            try
-            {
-                File.Delete(item.InfoPath);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // 情報だけが残っても、ごみ箱の一覧に中身のない項目が出るだけ
             }
             restored.Add(original);
         }
         return (restored, error);
+    }
+
+    /// <summary>1 つを original へ戻す（上書きしない）。戻せなければ理由。</summary>
+    private static string? RestoreOne(RecycledItem item, string original)
+    {
+        var name = Path.GetFileName(original);
+        if (File.Exists(original) || Directory.Exists(original))
+            return $"「{name}」と同じ名前のものが元の場所にあるため、戻しません（上書きしません）";
+        try
+        {
+            if (Path.GetDirectoryName(original) is { Length: > 0 } parent)
+                Directory.CreateDirectory(parent); // 入っていたフォルダーも消えていれば作り直す（エクスプローラーと同じ）
+            if (Directory.Exists(item.DataPath))
+                Directory.Move(item.DataPath, original);
+            else
+                File.Move(item.DataPath, original);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"「{name}」を戻せませんでした: {ex.Message}";
+        }
+        DeleteInfo(item);
+        return null;
+    }
+
+    /// <summary>情報（$I）を消す。残っても、ごみ箱の一覧には中身のないものを出さないので困らない。</summary>
+    private static void DeleteInfo(RecycledItem item)
+    {
+        try
+        {
+            File.Delete(item.InfoPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>ごみ箱のフォルダーに入っているもの（中身のない情報は除く）。</summary>
+    public static IReadOnlyList<RecycledItem> List(string bin)
+    {
+        if (!Directory.Exists(bin))
+            return [];
+        try
+        {
+            return [.. Directory.EnumerateFiles(bin, "$I*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = true }).Select(Read).OfType<RecycledItem>()
+                .Where(i => File.Exists(i.DataPath) || Directory.Exists(i.DataPath))];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>選んだものを元の場所へ戻す。</summary>
+    public static (IReadOnlyList<RecycledItem> Done, string? Error) Restore(IReadOnlyList<RecycledItem> items) => Each(items, i => RestoreOne(i, Normalize(i.OriginalPath)));
+
+    /// <summary>選んだものを完全に消す（戻せない）。</summary>
+    public static (IReadOnlyList<RecycledItem> Done, string? Error) Purge(IReadOnlyList<RecycledItem> items) => Each(items, PurgeOne);
+
+    private static (IReadOnlyList<RecycledItem> Done, string? Error) Each(IReadOnlyList<RecycledItem> items, Func<RecycledItem, string?> act)
+    {
+        var done = new List<RecycledItem>();
+        string? error = null;
+        foreach (var item in items)
+        {
+            if (act(item) is { } failed)
+                error ??= failed;
+            else
+                done.Add(item);
+        }
+        return (done, error);
+    }
+
+    private static string? PurgeOne(RecycledItem item)
+    {
+        // 消してよいのは、情報の隣にある、ごみ箱の名前（$R…）のものだけ
+        var name = Path.GetFileName(item.OriginalPath);
+        if (!Path.GetFileName(item.DataPath).StartsWith("$R", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Path.GetDirectoryName(item.DataPath), Path.GetDirectoryName(item.InfoPath), StringComparison.OrdinalIgnoreCase))
+            return $"「{name}」はごみ箱のものではないため、消しません";
+        try
+        {
+            if (Directory.Exists(item.DataPath))
+            {
+                var folder = new DirectoryInfo(item.DataPath);
+                if (!folder.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    // 読み取り専用のファイルがあると消せないので、先に外す（リンクの先には触れない）
+                    foreach (var file in folder.EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = true }))
+                        if (file.IsReadOnly)
+                            file.IsReadOnly = false;
+                }
+                folder.Delete(recursive: true);
+            }
+            else if (File.Exists(item.DataPath))
+            {
+                File.SetAttributes(item.DataPath, FileAttributes.Normal);
+                File.Delete(item.DataPath);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"「{name}」を消せませんでした: {ex.Message}";
+        }
+        DeleteInfo(item);
+        return null;
     }
 
     private static string Normalize(string path)
