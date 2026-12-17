@@ -141,6 +141,12 @@ internal sealed partial class DownloadsPage : UserControl
     /// <summary>届いたものを開く（場所・左の一覧に並べるもの・一覧の名前）。</summary>
     public Action<string, IReadOnlyList<string>, string>? OpenArrivals { get; init; }
 
+    /// <summary>フォルダーを開く（CollectView が、今この画面を出している窓のフォルダー画面につなぐ）。</summary>
+    public Action<string>? ShowFolder { get; init; }
+
+    /// <summary>ファイルの入っているフォルダーを開いて選ぶ。</summary>
+    public Action<string>? ShowPlaceOf { get; init; }
+
     /// <summary>サイトの画面へ（何も届いていないときのボタン）。</summary>
     public Action? OpenSites { get; init; }
 
@@ -701,7 +707,7 @@ internal sealed partial class DownloadsPage : UserControl
             status(folder is null ? "保存先がまだ決まっていません。サイトの画面の「…」から選べます。" : $"保存先のフォルダーが見つかりません：{folder}");
             return;
         }
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        ShowFolder?.Invoke(folder);
     }
 
     // ───────────── 1 件ずつの操作 ─────────────
@@ -748,7 +754,7 @@ internal sealed partial class DownloadsPage : UserControl
     private void Reveal(ArrivalItem item)
     {
         if (item.Path is { } path && (File.Exists(path) || Directory.Exists(path)))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            ShowPlaceOf?.Invoke(path);
         else
             status("保存した場所に、このファイルはありません（保存したあとに、移したか消したもの）。");
     }
@@ -768,7 +774,7 @@ internal sealed partial class DownloadsPage : UserControl
         if (item.IsDone)
         {
             Add(menu, "開く", () => OpenItem(item));
-            Add(menu, "エクスプローラーで表示", () => Reveal(item));
+            Add(menu, "ファイルの場所を開く", () => Reveal(item));
         }
         else if (job is not null && ArrivalTile.CanDrop(item))
             Add(menu, "取りやめる", () => downloads.Withdraw(job));

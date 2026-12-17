@@ -187,24 +187,6 @@ public sealed class DriveCacheTests : IDisposable
         Assert.Empty(shell.AutoInboxFolderRows);
     });
 
-    /// <summary>「場所を開く」も、止まっている HDD を待たずに返る（開いたら状態欄に出す）。</summary>
-    [Fact]
-    public void Reveal_DoesNotWaitForASlowDrive() => UiThread.Run(async () =>
-    {
-        using var gate = new ManualResetEventSlim();
-        var opener = new SlowOpener(gate);
-        var shell = Shell(new DriveCache(() => []), opener);
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ドキュメント");
-        var row = shell.Works[0];
-
-        shell.RevealCommand.Execute(row);
-        Assert.False(shell.ShellOpening.IsCompleted); // 開き終わるのを待たずに返る
-        gate.Set();
-        await shell.ShellOpening;
-        Assert.Equal($"「{row.Title}」の場所を開きました", shell.StatusText);
-        Assert.Single(opener.Revealed);
-    });
-
     /// <summary>ドライブを渡さずに作った画面（テスト・見本の画面）は、前と同じくその場で読む。</summary>
     [Fact]
     public void ShellWithoutACache_ReadsTheDrivesInline()

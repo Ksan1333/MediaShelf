@@ -312,7 +312,7 @@ internal sealed class CreateSettings
     private void Data()
     {
         var rows = Group("保存先とデータ", "", "フォルダー バックアップ 復元 片付け 退避先");
-        Row(rows, "生成した画像の置き場", _hub.Store.WorkDir, Buttons(_parts.Button("開く", () => CreatePages.OpenFolder(_hub.Store.WorkDir)), Ask("変える", "移しています…", async () =>
+        Row(rows, "生成した画像の置き場", _hub.Store.WorkDir, Buttons(_parts.Button("開く", () => CreatePages.OpenFolder(_shell, _hub.Store.WorkDir)), Ask("変える", "移しています…", async () =>
         {
             if (_shell.PickCreateFolder("生成した画像の新しい置き場を選ぶ") is not { } dir
                 || !_shell.ConfirmCreate("生成した画像の置き場を変えますか？", "今ある画像と動画も、新しい場所へ移します。量が多いと時間がかかります。", [$"今：{_hub.Store.WorkDir}", $"新しい場所：{dir}"], "移す"))

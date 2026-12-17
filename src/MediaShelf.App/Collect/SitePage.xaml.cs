@@ -771,13 +771,16 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         if (SavePlaceMenu.PickFolder(Window.GetWindow(this), store, source, status)) RefreshFolder();
     }
 
+    /// <summary>フォルダーを開く（CollectView が、今この画面を出している窓のフォルダー画面につなぐ）。</summary>
+    public Action<string>? ShowFolder { get; init; }
+
     public void OpenFolder()
     {
         // サイト名のフォルダ（まだ1件も保存していなければ、その上の保存先）を開く
         var folder = source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store)
             : FileNames.ResolveSaveFolder(store, source) is { } site && Directory.Exists(site) ? site : FileNames.ResolveFolder(store, source);
         if (folder is null || !Directory.Exists(folder)) { status("保存先が未設定か、フォルダが見つかりません。"); return; }
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        ShowFolder?.Invoke(folder);
     }
 
     int blockedAds;

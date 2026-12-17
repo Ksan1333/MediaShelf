@@ -433,6 +433,12 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE7AC;" />
             </MenuItem.Icon>
         </MenuItem>
+        <MenuItem Header="エクスプローラーで表示" CommandParameter="explorer" IsEnabled="{Binding PlacementTarget.Tag.IsDiskSingle, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                  Command="{Binding PlacementTarget.Tag.DiskFileActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <Separator />
         <!-- 2026-11-22 ユーザー希望「フォルダ別でもAI分析できるようにしてほしい」: ライブラリに入っているファイルなら、その作品に AI でタグを付ける。
              ライブラリに入っていないファイルだけなら、押せない項目で付けられないことを知らせる -->
@@ -516,7 +522,7 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8A7;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="エクスプローラーで開く" CommandParameter="reveal"
+        <MenuItem Header="{Binding PlacementTarget.Tag.CardRevealText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="reveal"
                   Visibility="{Binding PlacementTarget.Tag.CardCanReveal, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>

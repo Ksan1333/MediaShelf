@@ -104,17 +104,12 @@ internal static class CreatePages
             Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose();
     }
 
-    public static void Reveal(string path)
-    {
-        if (System.IO.File.Exists(path))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\""))?.Dispose();
-    }
-
-    public static bool OpenFolder(string folder)
+    /// <summary>フォルダー画面で開く。なければ false。</summary>
+    public static bool OpenFolder(ShellViewModel shell, string folder)
     {
         if (!System.IO.Directory.Exists(folder))
             return false;
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\""))?.Dispose();
+        shell.ShowFolder(folder);
         return true;
     }
 

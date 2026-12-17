@@ -79,19 +79,14 @@ public sealed partial class ShellViewModel
         });
     }
 
-    /// <summary>右クリックの「ファイルの場所を開く」。エクスプローラーで作品を選んだ状態にする（ファイルは開かない）。</summary>
+    /// <summary>右クリックの「ファイルの場所を開く」。フォルダー画面の新しいタブで、作品を選んだ状態にする（ファイルは開かない）。</summary>
     [RelayCommand]
     private void Reveal(WorkRow? row)
     {
         if (!TryResolvePath(ref row, out var path))
             return;
         var title = row.Title;
-        OpenInBackground(() => _opener.Reveal(path), result => result switch // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
-        {
-            OpenResult.Opened => $"「{title}」の場所を開きました",
-            OpenResult.NotFound => $"「{title}」が見つかりません。再走査してください",
-            _ => $"「{title}」の場所を開けませんでした",
-        });
+        ShowPlaceOf(path, title);
     }
 
     [RelayCommand]

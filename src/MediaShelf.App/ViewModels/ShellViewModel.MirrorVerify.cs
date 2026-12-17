@@ -149,13 +149,7 @@ public sealed partial class ShellViewModel
 
     private void RevealProblem(string? path)
     {
-        if (path is null)
-            return;
-        OpenInBackground(() => _opener.Reveal(path), result => result switch // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
-        {
-            OpenResult.Opened => $"「{System.IO.Path.GetFileName(path)}」の場所を開きました",
-            OpenResult.NotFound => $"見つかりません: {path}",
-            _ => $"場所を開けませんでした: {path}",
-        });
+        if (path is not null)
+            ShowPlaceOf(path);
     }
 }

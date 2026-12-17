@@ -1177,13 +1177,7 @@ public partial class ShellViewModel
     {
         if (row is null)
             return;
-        var (name, path) = (row.Name, row.File.FullPath);
-        OpenInBackground(() => _opener.Reveal(path), result => result switch // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
-        {
-            OpenResult.Opened => $"「{name}」の場所を開きました",
-            OpenResult.NotFound => $"見つかりません: {path}",
-            _ => $"場所を開けませんでした: {path}",
-        });
+        ShowPlaceOf(row.File.FullPath, row.Name);
     }
 
     /// <summary>ごみ箱へ移している（順番を待っている）ファイル（2026-11-21。あとから移す分の確認で、作品ごと消えるかの数に入れる）。</summary>

@@ -280,12 +280,11 @@ public sealed class LibraryServiceTests : IDisposable
         var row = shell.Works.Single(w => w.Title == "架空の音声作品");
         var path = Path.Combine(_temp.Combine("E", DemoLibrary.RootName), row.Work.SourcePath);
 
-        shell.RevealCommand.Execute(row);
         shell.CopyPathCommand.Execute(row);
         shell.SelectedWork = row;
         shell.CopyTitleCommand.Execute(null); // 引数なしは選択中の作品
 
-        Assert.Equal(["select:" + path], opened);
+        Assert.Empty(opened);
         Assert.Equal([path, "架空の音声作品"], clipboard.Texts);
     }
 

@@ -1809,8 +1809,12 @@ public sealed class MirrorTests : IDisposable
         Assert.Equal("中身が合わないファイルが 1 件あります", shell.BackupStateTitle);
 
         shell.RevealMirrorProblemTargetCommand.Execute(problem);
+        await shell.ShellOpening;
+        Assert.Equal(Path.Combine(_target, "中"), shell.ActiveTab.Location.Path); // 2026-12-17: アプリのフォルダー画面のタブで開く
         shell.RevealMirrorProblemSourceCommand.Execute(problem);
-        Assert.Equal([Path.Combine(_target, @"中\壊れた.sav"), Path.Combine(_source, @"中\壊れた.sav")], opener.Revealed);
+        await shell.ShellOpening;
+        Assert.Equal((3, "「壊れた.sav」の場所を開きました"), (shell.ScreenTabs.Count, shell.StatusText));
+        Assert.Empty(opener.Revealed);
 
         await shell.DismissMirrorProblemCommand.ExecuteAsync(problem);
         shell.LoadBackups();

@@ -195,7 +195,7 @@ public partial class ResultDetail : UserControl
         if (One is { Ref: { PageUrl.Length: > 0 } reference })
             Button(Others, "元のページを開く", reference.PageUrl, () => CreatePages.OpenUrl(reference.PageUrl));
         if (One is { } single)
-            Button(Others, "場所を開く", "エクスプローラーで表示します", () => CreatePages.Reveal(single.Shown));
+            Button(Others, "場所を開く", "入っているフォルダーを、新しいタブで開きます", () => _shell.ShowPlaceOf(single.Shown));
         Button(Others, "ごみ箱に入れる", "ファイルをごみ箱に入れます（Delete）", () => _ = _page.DeleteAsync(_items));
     }
 

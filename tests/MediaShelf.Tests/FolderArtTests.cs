@@ -160,6 +160,35 @@ public sealed class FolderArtTests : IDisposable
         }
     });
 
+    /// <summary>2026-12-17 ユーザー希望「アプリのフォルダー画面で開くように」: 入っているフォルダーをタブで開いて選ぶ。同じフォルダーのタブがあれば増やさない。</summary>
+    [Fact]
+    public void ShowPlace_OpensTheFolderTab_AndSelects() => UiThread.Run(async () =>
+    {
+        var shell = await AtShelf();
+        shell.SelectedNav = shell.NavItems.First(n => n.IsHome);
+        async Task<string?> Selected(string path)
+        {
+            shell.ShowPlaceOf(path);
+            await shell.ShellOpening;
+            return shell.SelectedItem?.Title;
+        }
+
+        Assert.Equal("単品2", Path.GetFileNameWithoutExtension(await Selected(_temp.Combine("棚", "単品2.png"))));
+        Assert.Equal((2, _temp.Combine("棚")), (shell.ScreenTabs.Count, shell.ActiveTab.Location.Path));
+        Assert.Equal("空", await Selected(_temp.Combine("棚", "空"))); // フォルダーは、親の中で選ぶ
+        shell.SearchText = "単品";
+        WritePng(_temp.Combine("棚", "あとから.png"));
+        Assert.Equal("あとから", Path.GetFileNameWithoutExtension(await Selected(_temp.Combine("棚", "あとから.png")))); // 検索で隠れていても・あとから増えても
+        Assert.Equal(2, shell.ScreenTabs.Count);
+
+        shell.ShowFolder(_temp.Combine("棚", "奥"));
+        await shell.ShellOpening;
+        Assert.Equal((3, _temp.Combine("棚", "奥")), (shell.ScreenTabs.Count, shell.ActiveTab.Location.Path));
+        shell.ShowPlaceOf(_temp.Combine("棚", "ない.png"));
+        await shell.ShellOpening;
+        Assert.Equal((3, "「ない.png」が見つかりません"), (shell.ScreenTabs.Count, shell.StatusText));
+    });
+
     [Fact]
     public void PathAndProperties_UseTheSelection_OrTheOpenFolder() => UiThread.Run(async () =>
     {

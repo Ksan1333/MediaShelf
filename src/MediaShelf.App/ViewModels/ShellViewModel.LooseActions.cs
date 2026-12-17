@@ -36,7 +36,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// ライブラリの外のファイルの操作。action は open-with / reveal / copy-path / copy-name / rename / delete / properties。
+    /// ライブラリの外のファイルの操作。action は open-with / reveal（フォルダー画面で開く）/ explorer（エクスプローラーで表示）/ copy-path / copy-name / rename / delete / properties。
     /// それ以外（タグなど DB の操作）は何もしない。
     /// </summary>
     private async Task LooseActionAsync(string action, IReadOnlyList<WorkRow> targets)
@@ -59,6 +59,9 @@ public sealed partial class ShellViewModel
                 await RenameLooseAsync(single);
                 break;
             case "reveal" when single is not null:
+                ShowPlaceOf(single.Work.SourcePath);
+                break;
+            case "explorer" when single is not null:
                 // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
                 OpenInBackground(() => _opener.Reveal(single.Work.SourcePath), result => Said(result, single, "の場所を開きました", "の場所を開けませんでした"));
                 break;

@@ -102,6 +102,9 @@ public sealed partial class ShellViewModel
     private bool MenuFolderIsSelected => _menuCard is FolderItem folder && ReferenceEquals(SelectedItem, folder);
 
     /// <summary>エクスプローラーで開ける（フォルダー・フォルダーの階層のカード・作者）。</summary>
+    /// <summary>作者のカードは、作者のフォルダーをアプリの中で開く（フォルダーのカードはもう中にいるので、エクスプローラーで開く）。</summary>
+    public string CardRevealText => _menuCard is AuthorItem or AuthorMediaCard ? "フォルダーを開く" : "エクスプローラーで開く";
+
     public bool CardCanReveal => _menuCard is FolderItem or AuthorItem or AuthorMediaCard or GroupCard { IsTreeFolder: true };
 
     private static string CardTitle(object card) => card switch
@@ -150,7 +153,7 @@ public sealed partial class ShellViewModel
         foreach (var name in new[]
         {
             nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardCanPin), nameof(CardPinText), nameof(CardCanDeleteFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
-            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
+            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardRevealText), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
             nameof(CardIsMedia), nameof(CardCanArrangeMedia), nameof(CardCanHideMedia), nameof(CardCanDeleteMedia), nameof(CardCanOpen), nameof(CardCanDelete), nameof(CardCanDeleteWorks), nameof(CardDeleteText), nameof(CardIsDiskFolder), nameof(CardCanCopyFolder),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
         })
@@ -309,7 +312,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// カードだけの操作（それぞれの画面の前のメニューと同じ）。action は reveal（エクスプローラーで開く）/ rescan（作者の再走査）/
+    /// カードだけの操作（それぞれの画面の前のメニューと同じ）。action は reveal（エクスプローラーで開く。作者はフォルダー画面で）/ rescan（作者の再走査）/
     /// rename・merge・aliases・delete（タグ）。
     /// </summary>
     [RelayCommand]

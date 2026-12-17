@@ -43,7 +43,7 @@ internal sealed partial class CreatorDesk
         menu.PlacementTarget = at;
         if (row.Local is not null)
         {
-            menu.Items.Add(Item("フォルダーをエクスプローラーで開く", "\uE838", () => shell.RevealAuthorFolders(row.Key, row.Name)));
+            menu.Items.Add(Item("フォルダーを開く", "\uE838", () => shell.RevealAuthorFolders(row.Key, row.Name)));
             menu.Items.Add(Item("この人のフォルダーを再走査", "\uE72C", () => _ = shell.RescanAuthorFoldersAsync(row.Key, row.Name)));
             menu.Items.Add(new Separator());
         }

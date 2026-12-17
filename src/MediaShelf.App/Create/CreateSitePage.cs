@@ -509,7 +509,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
 
     public void OpenFolder()
     {
-        if (!CreatePages.OpenFolder(FolderText))
+        if (!CreatePages.OpenFolder(_shell, FolderText))
             _status("ComfyUI の models フォルダーが見つかりません。設定の「作る」で ComfyUI の場所を確かめてください");
     }
 }

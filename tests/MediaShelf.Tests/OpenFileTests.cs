@@ -441,11 +441,16 @@ public sealed class OpenFileTests : IDisposable
         Assert.True(shell.IsLooseSingle);
         Assert.Equal("い" + ext, shell.LooseTargetText);
 
-        await shell.WorkActionCommand.ExecuteAsync("reveal");
         await shell.WorkActionCommand.ExecuteAsync("properties");
         await shell.WorkActionCommand.ExecuteAsync("open-with");
+        await shell.WorkActionCommand.ExecuteAsync("reveal");
+        await shell.ShellOpening;
         var path = Path.Combine(folder, "い" + ext);
-        Assert.Equal([$"reveal:{path}", $"open-with:{path}"], opener.Calls);
+        Assert.Equal([$"open-with:{path}"], opener.Calls);
+        Assert.Equal((2, folder), (shell.ScreenTabs.Count, shell.ActiveTab.Location.Path)); // 場所は、アプリのフォルダー画面のタブで開く
+        Assert.Equal("い" + ext, Path.GetFileName((shell.SelectedItem as WorkRow)?.Work.SourcePath));
+        shell.ActiveTab = shell.ScreenTabs[0]; // 見ていた画像は元のタブに残っている
+        Assert.Equal("い" + ext, shell.LooseTargetText);
         Assert.Equal(path, dialogs.Properties?.Path); // アプリの中に出す
 
         // 左の一覧で 2 枚選ぶと、相手はその 2 枚（1 件だけの操作は出さない）

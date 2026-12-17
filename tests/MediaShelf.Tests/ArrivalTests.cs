@@ -958,7 +958,7 @@ public sealed class ArrivalPageTests : IDisposable
                 page.FillItemMenu(menu, item);
                 return [.. menu.Items.OfType<MenuItem>().Select(m => (string)m.Header)];
             }
-            Assert.Equal(["開く", "エクスプローラーで表示", "作品のページを開く", "この記録を消す（ファイルは残ります）"], Menu(wall.Tiles.First().Item!));
+            Assert.Equal(["開く", "ファイルの場所を開く", "作品のページを開く", "この記録を消す（ファイルは残ります）"], Menu(wall.Tiles.First().Item!));
             Assert.Equal(["取りやめる", "作品のページを開く"], Menu(new ArrivalItem(AddJob(parts, "40", "待っている本", DownloadState.Waiting))));
             Assert.Equal(["もう一度保存する", "作品のページを開く", "この一覧から消す"], Menu(new ArrivalItem(AddJob(parts, "41", "取れなかった本", DownloadState.Failed))));
 

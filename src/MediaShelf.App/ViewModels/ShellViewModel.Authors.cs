@@ -231,7 +231,7 @@ public sealed partial class ShellViewModel
     /// <summary>作者の画面を新しいタブで開く（作者のカード・登録した作者の一覧の右クリック）。</summary>
     public void OpenAuthorNameInNewTab(string name, string? media = null) => AddTab(new ScreenTab { NavLabel = AuthorFolders.Prefix + name, OpenGroup = media });
 
-    /// <summary>作者のカードの右クリック「フォルダーを開く」: その作者のフォルダー（メディアごと。多くても 5 つまで）をエクスプローラーで開く。</summary>
+    /// <summary>作者のカードの右クリック「フォルダーを開く」: その作者のフォルダー（メディアごと。多くても 5 つまで）をフォルダー画面のタブで開く。</summary>
     [RelayCommand]
     private void RevealAuthor(AuthorItem? author)
     {

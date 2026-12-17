@@ -579,7 +579,7 @@ public partial class ResultsPage : UserControl, ICreatePage
             var adopted = images.All(i => i.Image!.Adopted);
             CreatePages.Add(menu, adopted ? "除外する" : "採用に戻す", () => SetAdopted(images, !adopted));
         }
-        CreatePages.Add(menu, "ファイルの場所を開く", () => CreatePages.Reveal(item.Shown));
+        CreatePages.Add(menu, "ファイルの場所を開く", () => _shell.ShowPlaceOf(item.Shown));
         CreatePages.Add(menu, "ごみ箱に入れる", () => _ = DeleteAsync(items));
     }
 
@@ -678,7 +678,7 @@ public partial class ResultsPage : UserControl, ICreatePage
 
     private void OpenFolder(string folder)
     {
-        if (!CreatePages.OpenFolder(folder))
+        if (!CreatePages.OpenFolder(_shell, folder))
             _shell.StatusText = "フォルダーがまだありません";
     }
 

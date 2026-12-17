@@ -296,7 +296,7 @@ public partial class ModelsPage : UserControl, ICreatePage
             menu.Items.Add(new Separator());
         }
         CreatePages.Add(menu, model.Archived ? "ONにする（ComfyUIに戻す）" : "OFFにする（退避先へ移す）", () => _ = SetActiveAsync(row, model.Archived)).IsEnabled = row.CanMove;
-        CreatePages.Add(menu, "エクスプローラーで表示", () => CreatePages.Reveal(model.Path));
+        CreatePages.Add(menu, "ファイルの場所を開く", () => _shell.ShowPlaceOf(model.Path));
         CreatePages.Add(menu, "ファイル名をコピー", () => CreatePages.Copy(Path.GetFileName(model.Path)));
         if (model.Sidecar?.TrainedWords is { Length: > 0 } words)
             CreatePages.Add(menu, "トリガー語をコピー", () => CreatePages.Copy(string.Join(", ", words)));

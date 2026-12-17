@@ -100,10 +100,16 @@ public sealed partial class ShellViewModel
             return false;
         if (path.Length > 3)
             path = path.TrimEnd('\\');
-        var location = path.Length == 0 ? FolderLocation.Top : FolderLocation.OnDisk(path);
+        OpenFolderTab(path.Length == 0 ? FolderLocation.Top : FolderLocation.OnDisk(path), inPlace);
+        return true;
+    }
+
+    /// <summary>フォルダーを、フォルダー画面のタブで開く（inPlace なら今のタブ）。</summary>
+    private void OpenFolderTab(FolderLocation location, bool inPlace)
+    {
         // 同じフォルダーのタブがあれば、そちらへ（同じものを何度開いても、タブを増やさない）
         if (!IsMediaListVisible && IsFolderMode && IsSamePlace(_location, location))
-            return true;
+            return;
         var folders = _nav.First(n => n.IsFolderBrowser).Label;
         if (ScreenTabs.FirstOrDefault(t => t != _activeTab && t.Viewer is null && t.NavLabel == folders && IsSamePlace(t.Location, location)) is { } open)
             ActiveTab = open;
@@ -111,7 +117,6 @@ public sealed partial class ShellViewModel
             OpenDiskNodeFromSidebar(location);
         else
             AddTab(new ScreenTab { NavLabel = folders, Location = location });
-        return true;
     }
 
     private static bool IsSamePlace(FolderLocation a, FolderLocation b) =>

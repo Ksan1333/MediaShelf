@@ -806,11 +806,14 @@ public partial class PlaylistPanel : UserControl
         if (SavePlaceMenu.PickFolder(Window.GetWindow(this), store, Sources.YouTube, status)) RefreshFolder();
     }
 
+    /// <summary>フォルダーを開く（CollectView が、今この画面を出している窓のフォルダー画面につなぐ）。</summary>
+    public Action<string>? ShowFolder { get; init; }
+
     void OnOpenFolder(object sender, RoutedEventArgs e)
     {
         var folder = FileNames.ResolveFolder(store, Sources.YouTube);
         if (folder is null || !Directory.Exists(folder)) status("YouTube の保存先が未設定か、フォルダが見つかりません。");
-        else Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
+        else ShowFolder?.Invoke(folder);
     }
 
     void OnOpenList(object sender, RoutedEventArgs e)

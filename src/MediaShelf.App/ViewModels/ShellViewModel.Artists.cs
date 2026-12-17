@@ -249,14 +249,12 @@ public sealed partial class ShellViewModel
         return name.Length == 0 ? null : new AuthorFolder(path[..end], name);
     }
 
-    /// <summary>作者のフォルダーをエクスプローラーで開く（label があれば、そのメディアのフォルダーだけ。多くても 5 つまで）。</summary>
+    /// <summary>作者のフォルダーをフォルダー画面のタブで開く（label があれば、そのメディアのフォルダーだけ。多くても 5 つまで）。</summary>
     public void RevealAuthorFolders(string key, string name, string? label = null)
     {
         var paths = OnlineFolderPaths(WorksOfAuthor(FolderAuthorKey(key)).Where(w => label is null || w.Label == label)
             .Select(w => (w.Work.RootId, w.FolderPath)).Distinct().Take(5));
-        // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
-        OpenInBackground(() => paths.Count(p => _opener.Open(p) == OpenResult.Opened),
-            opened => opened > 0 ? $"「{name}」のフォルダーを開きました" : $"「{name}」のフォルダーを開けませんでした（ドライブが接続されていないかもしれません）");
+        ShowFolders(paths, name);
     }
 
     /// <summary>つながっているルートのフォルダーの絶対パス（フォルダーを開くときに使う。問い合わせない）。</summary>

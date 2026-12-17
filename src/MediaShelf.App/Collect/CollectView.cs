@@ -250,13 +250,13 @@ public sealed partial class CollectView : UserControl
             pages.Add((name, () =>
             {
                 // 2026-11-13: 前は窓の右端までくっついていた。上の帯と同じ 16 の余白を左右にとる
-                var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin };
+                var page = new SitePage(store, downloads, source, home, SetStatus) { Margin = PageMargin, ShowFolder = path => Holder.ShowFolder(path) };
                 page.RegisterCreatorRequested += RegisterCreator;
                 // サイトのアイコンは、ページを開いたときにブラウザが読んだものを覚える
                 page.FaviconLoaded += png => { if (icons.Save(source, png) is { } image) SetIcon(source, image); };
                 return page;
             }));
-        pages.Add((YouTubePageName, () => new PlaylistPanel(store, downloads, folder, SetStatus) { ShowSavePlace = target => SavePlaceMenu.Open(shell, store, Sources.YouTube, SetStatus, RefreshFolders, target), DescribeSavePlace = () => shell.DescribeSavePlace(store, Sources.YouTube), Margin = new Thickness(8, 0, 6, 0) })); // 左右を上の帯にそろえる
+        pages.Add((YouTubePageName, () => new PlaylistPanel(store, downloads, folder, SetStatus) { ShowFolder = path => Holder.ShowFolder(path), ShowSavePlace = target => SavePlaceMenu.Open(shell, store, Sources.YouTube, SetStatus, RefreshFolders, target), DescribeSavePlace = () => shell.DescribeSavePlace(store, Sources.YouTube), Margin = new Thickness(8, 0, 6, 0) })); // 左右を上の帯にそろえる
         pages.Add((LoginPageName, () => new LoginPage(() => Select(YouTubePageName), SetStatus) { Margin = PageMargin }));
         // Kiln から移したサイト（2026-12-16。Kiln の統合の段階 4）。モデルのダウンロードと参考画像の保存は「作る」の生成エンジンが行う
         if (shell.Create is { } create)
@@ -270,6 +270,8 @@ public sealed partial class CollectView : UserControl
             {
                 OpenArrivals = (path, paths, label) => _ = Holder.OpenArrivalsAsync(path, paths, label),
                 OpenPage = url => { var window = Holder; OpenFrom(window, url, DownloadsPageName, () => window.ShowNavPage(DownloadsPageName)); },
+                ShowFolder = path => Holder.ShowFolder(path),
+                ShowPlaceOf = path => Holder.ShowPlaceOf(path),
                 OpenSites = () => Holder.ShowNavPage(ShellViewModel.SitesLabel),
                 SiteOrder = () => route?.Order ?? [],
             };
