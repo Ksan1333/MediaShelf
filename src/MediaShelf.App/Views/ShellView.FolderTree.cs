@@ -92,7 +92,7 @@ public partial class ShellView
         return null;
     }
 
-    private void OnFolderTreeDragOver(object sender, DragEventArgs e)
+    internal void OnFolderTreeDragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
         var item = DropItemAt(e.OriginalSource as DependencyObject);
@@ -112,13 +112,13 @@ public partial class ShellView
         AutoScroll(e);
     }
 
-    private void OnFolderTreeDragLeave(object sender, DragEventArgs e)
+    internal void OnFolderTreeDragLeave(object sender, DragEventArgs e)
     {
         if (e.OriginalSource is DependencyObject source && !FolderTree.IsAncestorOf(source))
             ClearDropTarget();
     }
 
-    private async void OnFolderTreeDrop(object sender, DragEventArgs e)
+    internal async void OnFolderTreeDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
         var item = DropItemAt(e.OriginalSource as DependencyObject);
@@ -268,7 +268,7 @@ public partial class ShellView
             item.IsDropTarget = true;
     }
 
-    private void OnDiskTreeDragOver(object sender, DragEventArgs e)
+    internal void OnDiskTreeDragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
         var node = DropItemAt(e.OriginalSource as DependencyObject)?.DataContext as SideTreeNode;
@@ -283,13 +283,13 @@ public partial class ShellView
         AutoScroll(e, DiskTreeView);
     }
 
-    private void OnDiskTreeDragLeave(object sender, DragEventArgs e)
+    internal void OnDiskTreeDragLeave(object sender, DragEventArgs e)
     {
         if (!IsInside(DiskTreeView, e))
             SetDiskTreeDropTarget(null);
     }
 
-    private async void OnDiskTreeDrop(object sender, DragEventArgs e)
+    internal async void OnDiskTreeDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
         var path = (DropItemAt(e.OriginalSource as DependencyObject)?.DataContext as SideTreeNode)?.FolderPath;

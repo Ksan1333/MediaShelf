@@ -474,6 +474,7 @@
         <views:CardRowPanel Items="{Binding Items}" />
     </DataTemplate>
 
+    <!-- 2026-11-13: フォルダー画面・タグ別の左のツリー（新着の整理のツリーと同じ見た目）。行を選ぶとそこを開く -->
     <Style x:Key="SideTreePane" TargetType="Border">
         <Setter Property="DockPanel.Dock" Value="Left" />
         <Setter Property="Width" Value="260" />

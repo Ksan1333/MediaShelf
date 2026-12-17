@@ -138,7 +138,7 @@ public sealed class PageToolsTests : IDisposable
         Assert.True(shell.IsTagsPage);
         var bar = Assert.Single(All<Border>(view), b => ReferenceEquals(b.Style, view.FindResource("CrumbBar")) && IsShown(b));
         Assert.Equal(["設定", "タグの一覧", "すべて"], All<Button>(bar).Where(b => ReferenceEquals(b.Style, view.FindResource("CrumbButton"))).Select(b => b.Content as string));
-        var row = (ListBoxItem)((ListBox)view.FindName("FooterNavList")).ItemContainerGenerator.ContainerFromIndex(0);
+        var row = (ListBoxItem)((ListBox)view.FindPart("FooterNavList")!).ItemContainerGenerator.ContainerFromIndex(0);
         Assert.True(row.IsSelected);
         row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
         Assert.Equal((true, "メディア"), (shell.IsSettingsPage, shell.SettingsSection));

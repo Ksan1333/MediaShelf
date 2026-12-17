@@ -42,8 +42,8 @@ public sealed class NestedArchiveTests : IDisposable
         row.Children.Add(branch);
         var item = new System.Windows.Controls.ListBoxItem { Content = row };
 
-        Assert.True(MediaShelf.App.Views.ShellView.IsOnVolumeBranch(label));
-        Assert.False(MediaShelf.App.Views.ShellView.IsOnVolumeBranch(title)); // 作品の行の上は今までどおり作品のメニュー
+        Assert.True(MediaShelf.App.Views.SidebarPane.IsOnVolumeBranch(label));
+        Assert.False(MediaShelf.App.Views.SidebarPane.IsOnVolumeBranch(title)); // 作品の行の上は今までどおり作品のメニュー
         return Task.CompletedTask;
     });
 
