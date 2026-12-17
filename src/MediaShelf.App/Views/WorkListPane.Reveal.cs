@@ -10,9 +10,9 @@ namespace MediaShelf.App.Views;
 // 2026-11-22 ユーザー指摘「削除したときに画面がその高さのままで、削除したファイルに追従しない」:
 // 消したあとに同じ位置の項目を選んでも、一覧はそのままの高さだった（選んだ項目が画面の外に出ていることがある）。
 // 見えていればそのまま、外にあれば見える位置まで（最小の量だけ）動かす。
-public partial class ShellView
+public partial class WorkListPane
 {
-    private void OnRevealItem(GalleryItem item) =>
+    internal void OnRevealItem(GalleryItem item) =>
         // 一覧の作り直し（行の入れ替え）が終わってから探す
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => RevealItem(item));
 

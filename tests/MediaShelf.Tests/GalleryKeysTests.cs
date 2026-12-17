@@ -140,7 +140,7 @@ public sealed class GalleryKeysTests : IDisposable
 
     private static bool Press(ShellViewModel shell, ShellView view, Action layout, Key key, ModifierKeys modifiers = ModifierKeys.None)
     {
-        var used = view.OnGalleryKey(shell, key, modifiers, isRepeat: false);
+        var used = view.List.OnGalleryKey(shell, key, modifiers, isRepeat: false);
         layout();
         return used;
     }
@@ -237,7 +237,7 @@ public sealed class GalleryKeysTests : IDisposable
         Press(shell, view, layout, Key.Right);
         Assert.True(Press(shell, view, layout, Key.Enter));
         Assert.Equal(shell.Works[1].DisplayName, Path.GetFileName(Assert.Single(_opener.Opened)));
-        Assert.True(view.OnGalleryKey(shell, Key.Enter, ModifierKeys.None, isRepeat: true)); // 押したままで何度も開かない
+        Assert.True(view.List.OnGalleryKey(shell, Key.Enter, ModifierKeys.None, isRepeat: true)); // 押したままで何度も開かない
         Assert.Single(_opener.Opened);
         Assert.False(Press(shell, view, layout, Key.Enter, ModifierKeys.Control));
     });
@@ -341,19 +341,19 @@ public sealed class GalleryKeysTests : IDisposable
     public void Keys_AreLeftToTextBoxesAndLists() => OnUi(() =>
     {
         var (shell, view, _) = Show();
-        Assert.True(view.IsForGallery(null, enter: true));
-        Assert.True(view.IsForGallery((IInputElement)view.FindPart("Gallery")!, enter: true));
-        Assert.False(view.IsForGallery((IInputElement)view.FindPart("GallerySearchBox")!, enter: false)); // 検索欄
-        Assert.False(view.IsForGallery((IInputElement)view.FindPart("SideNavList")!, enter: false)); // 左の一覧
-        Assert.False(view.IsForGallery((IInputElement)view.FindPart("DiskTreeView")!, enter: true)); // 左のツリー
+        Assert.True(view.List.IsForGallery(null, enter: true));
+        Assert.True(view.List.IsForGallery((IInputElement)view.FindPart("Gallery")!, enter: true));
+        Assert.False(view.List.IsForGallery((IInputElement)view.FindPart("GallerySearchBox")!, enter: false)); // 検索欄
+        Assert.False(view.List.IsForGallery((IInputElement)view.FindPart("SideNavList")!, enter: false)); // 左の一覧
+        Assert.False(view.List.IsForGallery((IInputElement)view.FindPart("DiskTreeView")!, enter: true)); // 左のツリー
         // 上のボタンを押したあと: 矢印は一覧へ、Enter はそのボタンへ
         var button = All<Button>((DependencyObject)view.FindName("MainContent")).First();
-        Assert.True(view.IsForGallery(button, enter: false));
-        Assert.False(view.IsForGallery(button, enter: true));
+        Assert.True(view.List.IsForGallery(button, enter: false));
+        Assert.False(view.List.IsForGallery(button, enter: true));
 
         // 詳細の一覧は、ListView が自分で動かす
         shell.ShowListCommand.Execute(null);
-        Assert.False(view.OnGalleryKey(shell, Key.Down, ModifierKeys.None, isRepeat: false));
+        Assert.False(view.List.OnGalleryKey(shell, Key.Down, ModifierKeys.None, isRepeat: false));
         Assert.Same(view.FindPart("GallerySearchBox")!, view.SearchBoxOf(shell));
     });
 

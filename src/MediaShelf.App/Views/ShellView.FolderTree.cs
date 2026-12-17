@@ -23,7 +23,7 @@ public partial class ShellView
     private TreeViewItem? _dropTarget;
     private DateTime _dropTargetSince;
 
-    private void OnWorkDragPress(object sender, MouseButtonEventArgs e)
+    internal void OnWorkDragPress(object sender, MouseButtonEventArgs e)
     {
         _workDragRow = null;
         _workDragDeferredClick = false;
@@ -42,7 +42,7 @@ public partial class ShellView
         }
     }
 
-    private void OnWorkDragMove(object sender, MouseEventArgs e)
+    internal void OnWorkDragMove(object sender, MouseEventArgs e)
     {
         if (_workDragRow is not { } row || e.LeftButton != MouseButtonState.Pressed || sender is not DependencyObject area
             || DataContext is not ShellViewModel shell)
@@ -64,7 +64,7 @@ public partial class ShellView
         SetDiskTreeDropTarget(null);
     }
 
-    private void OnWorkDragRelease(object sender, MouseButtonEventArgs e)
+    internal void OnWorkDragRelease(object sender, MouseButtonEventArgs e)
     {
         if (_workDragDeferredClick && _workDragRow is { } row && DataContext is ShellViewModel shell)
         {
@@ -216,7 +216,7 @@ public partial class ShellView
     /// <summary>落とす先のフォルダーのパス（PC のフォルダーのカード・行だけ）。</summary>
     private static string? DiskFolderPath(FolderItem? folder) => folder is { Location: { IsDisk: true, Path: { Length: > 0 } path } } ? path : null;
 
-    private void OnGalleryDragOver(object sender, DragEventArgs e)
+    internal void OnGalleryDragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
         var source = e.OriginalSource as DependencyObject;
@@ -229,14 +229,14 @@ public partial class ShellView
             AutoScroll(e, area);
     }
 
-    private void OnGalleryDragLeave(object sender, DragEventArgs e)
+    internal void OnGalleryDragLeave(object sender, DragEventArgs e)
     {
         // 中の部品の間を動いたときにも届くので、一覧の外へ出たときだけ消す（消してすぐ付け直すとちらつく）
         if (sender is FrameworkElement area && !IsInside(area, e))
             SetGalleryDropTarget(null);
     }
 
-    private async void OnGalleryDrop(object sender, DragEventArgs e)
+    internal async void OnGalleryDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
         var path = DiskFolderPath(FolderItemAt(e.OriginalSource as DependencyObject, sender as DependencyObject));

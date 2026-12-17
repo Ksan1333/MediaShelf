@@ -9,24 +9,12 @@ namespace MediaShelf.App.Views;
 // ---- カード表示・段組みのキー操作（2026-12-15） ----
 // 前はカードをマウスでしか選べなかった（詳細の一覧は ListView なので、はじめから矢印と Enter が使える）。エクスプローラーと同じく、
 // 矢印・Home / End・PageUp / PageDown で選び、Shift を押しながらなら範囲で選び、Enter で開く。
-public partial class ShellView
+public partial class WorkListPane
 {
     /// <summary>キーで最後に選んだ項目と、↑↓ を続けている間の列（<see cref="GalleryMove.InRows"/>）。</summary>
     private GalleryItem? _keyItem;
 
     private int _keyColumn = -1;
-
-    /// <summary>今の画面の検索欄（Ctrl+F で移る先。v0.60.0 から一覧とタグ、2026-12-15 から作者別・ホームも）。なければ null。</summary>
-    internal TextBox? SearchBoxOf(ShellViewModel shell) =>
-        shell.ShowSearchBox ? GallerySearchBox
-        : shell.IsTagsPage ? TagSearchBox
-        : shell.IsSettingsPage ? SettingsSearchBox
-        : shell.IsAuthorCardsPage ? AuthorSearchBox
-        : shell.IsArtistsPage ? (ArtistsHost.Content as Collect.ArtistsPage)?.SearchBox
-        : shell.IsComikePage ? (ComikeHost.Content as Collect.ComikePage)?.SearchBox
-        : shell.IsCreatePage ? CreateSearchBox
-        : shell.ShowArrivalParts ? _collect?.ArrivalSearch
-        : null;
 
     /// <summary>一覧のキーなら、動かして true。</summary>
     internal bool OnGalleryKey(ShellViewModel shell, Key key, ModifierKeys modifiers, bool isRepeat)
@@ -57,8 +45,8 @@ public partial class ShellView
     /// 操作のボタンを押したあとは、矢印は一覧へ、Enter はそのボタンへ。
     /// </summary>
     internal bool IsForGallery(IInputElement? focused, bool enter) =>
-        focused is null or Window || ReferenceEquals(focused, this) || ReferenceEquals(focused, Gallery)
-        || !enter && focused is ButtonBase and not RadioButton && IsWithin((DependencyObject)focused, MainContent);
+        focused is null or Window || ReferenceEquals(focused, ShellHost) || ReferenceEquals(focused, Gallery)
+        || !enter && focused is ButtonBase and not RadioButton && ShellHost is { } host && ShellView.IsWithin((DependencyObject)focused, host.MainContent);
 
     /// <summary>選ぶ項目を動かして、見えるところまでスクロールする。</summary>
     internal void MoveInGallery(ShellViewModel shell, Key key, bool extend)

@@ -14,6 +14,6 @@ internal static class ShellXaml
     public static string Read()
     {
         var views = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "MediaShelf.App", "Views");
-        return string.Join(Environment.NewLine, Files.Select(f => Path.Combine(views, f + ".xaml")).Where(File.Exists).Select(File.ReadAllText));
+        return string.Join(Environment.NewLine, Files.Select(f => Path.Combine(views, f + ".xaml")).Select(File.ReadAllText));
     }
 }

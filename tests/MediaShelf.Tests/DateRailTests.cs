@@ -122,7 +122,7 @@ public sealed class DateRailTests : IDisposable
         for (var i = 0; i < 3; i++)
         {
             UiThread.Layout(view, 1440, 900);
-            view.UpdateDateRail();
+            view.List.UpdateDateRail();
         }
         UiThread.Layout(view, 1440, 900);
     }
@@ -163,12 +163,12 @@ public sealed class DateRailTests : IDisposable
         Assert.Equal(marks[0].Key, rail.Current);
         Draw(view, $"rail-{look}-top");
 
-        var list = (ItemsControl)view.FindName(shell.ShowDetailList ? "WorkListView" : shell.ShowMasonryList ? "MasonryList" : "CardList");
+        var list = (ItemsControl)view.FindPart(shell.ShowDetailList ? "WorkListView" : shell.ShowMasonryList ? "MasonryList" : "CardList")!;
         Assert.Equal(ScrollBarVisibility.Hidden, ScrollViewer.GetVerticalScrollBarVisibility(list));
         var scroller = RailScroll.Find<ScrollViewer>(list)!;
         foreach (var day in (int[])[17, 4, 11])
         {
-            view.PickRail(marks[day]);
+            view.List.PickRail(marks[day]);
             Assert.Equal(day, DayAtTop(list, marks, shell));
             UiThread.Layout(view, 1440, 900);
             await Dispatcher.Yield(DispatcherPriority.SystemIdle); // 近くの行を作り終えて、合わせ直すまで

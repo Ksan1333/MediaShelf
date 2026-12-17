@@ -6,7 +6,7 @@ using MediaShelf.App.ViewModels;
 namespace MediaShelf.App.Views;
 
 // ---- 一覧の右端の日付の列（2026-12-16。どの並びで出すかは ShellViewModel.DateRail）----
-public partial class ShellView
+public partial class WorkListPane
 {
     private (IReadOnlyList<GalleryItem> Items, IReadOnlyList<RailMark> Marks) _rail = ([], []);
     private bool _railQueued;
@@ -39,7 +39,7 @@ public partial class ShellView
     }
 
     /// <summary>並び・表示が変わった: 続けて変わるときは、まとめて 1 回だけ作り直す（画面を描く前）。</summary>
-    private void QueueDateRail()
+    internal void QueueDateRail()
     {
         if (_railQueued)
             return;
