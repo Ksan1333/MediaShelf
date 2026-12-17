@@ -92,23 +92,6 @@ public partial class ShellView
         return null;
     }
 
-    /// <summary>フォルダー画面・タグ別の左のツリーで行を選んだ: そこを開く（2026-11-13）。</summary>
-    private void OnSideTreeSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
-    {
-        // 押した・キーで動かしたときだけ開く（画面を移ったときに、今のタグの行を選び直したのでは開かない）
-        if (e.NewValue is SideTreeNode node && DataContext is ShellViewModel shell && sender is TreeView tree && IsUserSelection(tree))
-            shell.OpenSideNode(node);
-    }
-
-    /// <summary>
-    /// このツリーの中を押しているか、このツリーにいてキーで動かしているか。2026-12-15: 前は場所を見ていなかったので、一覧のスクロールバーなど
-    /// ほかの所を押している間に裏の作業でツリーが作り直されると、WPF が選び直した先頭の行を開いて、絞り込みが「すべて」に戻ることがあった。
-    /// </summary>
-    private static bool IsUserSelection(TreeView tree) =>
-        (tree.IsMouseOver && Mouse.LeftButton == MouseButtonState.Pressed)
-        || (tree.IsKeyboardFocusWithin
-            && new[] { Key.Up, Key.Down, Key.Left, Key.Right, Key.Home, Key.End, Key.PageUp, Key.PageDown }.Any(Keyboard.IsKeyDown));
-
     private void OnFolderTreeDragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;

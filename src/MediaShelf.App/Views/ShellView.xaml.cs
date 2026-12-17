@@ -14,6 +14,7 @@ public partial class ShellView : UserControl
     public ShellView()
     {
         InitializeComponent();
+        Templates.Host = this;
         ViewerListScroll.Attach(ViewerItemList); // サイドバーのメディアの一覧: 見ている作品が変わったら見えるようにする
         var version = typeof(ShellView).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "?";
         // ビルドメタデータ（+コミットハッシュ）は表示しない
@@ -89,6 +90,13 @@ public partial class ShellView : UserControl
             }
         };
     }
+
+    /// <summary>カード・行・ツリーの見た目と、右クリックのメニュー。</summary>
+    internal ShellTemplates Templates => Resources.MergedDictionaries.OfType<ShellTemplates>().Single();
+
+    private void OnCardScrubMove(object sender, MouseEventArgs e) => Templates.OnCardScrubMove(sender, e);
+
+    private void OnCardScrubLeave(object sender, MouseEventArgs e) => Templates.OnCardScrubLeave(sender, e);
 
     private nint _videoWindow;
 
@@ -675,72 +683,6 @@ public partial class ShellView : UserControl
         return true;
     }
 
-    /// <summary>「入れる先」のメニューを開いたとき: 中のフォルダーを裏で読む（v0.79.0）。</summary>
-    /// <summary>フォルダー・作者・タグのカードのメニュー（CardMenu）を開いた: カードの中の作品を相手に決める（2026-11-13）。</summary>
-    private void OnCardMenuOpened(object sender, RoutedEventArgs e)
-    {
-        if (sender is ContextMenu { DataContext: { } card } menu && DataContext is ShellViewModel shell)
-        {
-            _openedCards.AddOrUpdate(menu, card);
-            shell.PrepareCardMenu(card);
-        }
-    }
-
-    /// <summary>
-    /// カードのメニューを開いたときの相手（閉じたときに忘れる相手）。閉じるまでに一覧が作り直されるとメニューの DataContext が変わるので、
-    /// 閉じたときの DataContext ではなく開いたときの相手で忘れる（2026-12-01 ユーザー指摘: 前に右クリックしたカードの作品が残り、
-    /// あとで作品の右クリックの「入れる先」を選ぶと、選んだ作品ではなくその作品が移った）。
-    /// </summary>
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<ContextMenu, object> _openedCards = new();
-
-    /// <summary>作品の右クリックのメニューを開いた: カードのメニューの相手が残っていても使わない（相手は選んでいる作品）。</summary>
-    private void OnWorkMenuOpened(object sender, RoutedEventArgs e)
-    {
-        if (DataContext is ShellViewModel shell)
-            shell.ForgetCardMenu();
-    }
-
-    /// <summary>左のツリーの作者・タグの行の右クリック: カードと同じメニュー（2026-11-13 ユーザー希望「作者別とタグ別でも出るようにしてよ」）。</summary>
-    private void OnSideTreeItemRightClick(object sender, MouseButtonEventArgs e)
-    {
-        if (e.Handled || sender is not TreeViewItem { DataContext: SideTreeNode node } item || DataContext is not ShellViewModel shell
-            || shell.CardForTreeNode(node) is not { } card || TryFindResource("CardMenu") is not ContextMenu menu)
-            return;
-        e.Handled = true; // 入れ子の行（外側の行）では開かない
-        item.Tag = shell; // CardMenu は PlacementTarget.Tag（ShellViewModel）の操作を使う
-        menu.PlacementTarget = item;
-        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
-        menu.DataContext = card;
-        menu.IsOpen = true;
-    }
-
-    /// <summary>閉じた: 項目の実行（閉じたあとに動く）が済んでから、相手を忘れる。</summary>
-    private void OnCardMenuClosed(object sender, RoutedEventArgs e)
-    {
-        if (sender is ContextMenu menu && _openedCards.TryGetValue(menu, out var card) && DataContext is ShellViewModel shell)
-        {
-            _openedCards.Remove(menu);
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => shell.EndCardMenu(card));
-        }
-    }
-
-    private void DestinationSubmenuOpened(object sender, RoutedEventArgs e)
-    {
-        if (e.OriginalSource is MenuItem item)
-            ShellViewModel.OpenDestinationSubmenu(item);
-    }
-
-    /// <summary>受信箱の帯の入れる先のボタンの右クリック: 中のフォルダーを選ぶメニューを、その入れる先で開く。</summary>
-    /// <summary>受信箱の帯の「動画 ▾」（v0.81.0）: 押すと、そのメディアのフォルダーのメニューを下に出す（右クリックでも出る）。</summary>
-    private void DestinationGroupClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is not Button { ContextMenu: { } menu } button)
-            return;
-        menu.PlacementTarget = button;
-        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
-        menu.IsOpen = true;
-    }
-
     /// <summary>
     /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・F2 名前の変更・T タグ・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除・
     /// Ctrl+Z 元に戻す（2026-11-20）。相手は下の帯と同じ（左の一覧で選んだ作品、なければ見ている作品）。押しっぱなしで続けて消さない・戻さない。
@@ -1177,7 +1119,6 @@ public partial class ShellView : UserControl
             && e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement((ItemsControl)sender, source) is not null)
             shell.ClickCommand.Execute(row);
     }
-
 
     /// <summary>
     /// サイドバーの一覧を押した: 丸を押した・Ctrl は見ている作品を変えずに選ぶ、Shift は範囲で選ぶ。

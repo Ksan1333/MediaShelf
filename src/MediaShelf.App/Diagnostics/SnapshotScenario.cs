@@ -710,7 +710,7 @@ public static class SnapshotScenario
                 // アイコンの色のメニューの項目だけを描く（ContextMenu は画面画像に写らず、ほかの要素の中にも置けないため。
                 // メニューと同じ項目の書式で、動画の行の色を縦に並べる）
                 var view = new ShellView { DataContext = shell };
-                var colorMenu = (System.Windows.Controls.ContextMenu)view.FindResource("TileColorMenu");
+                var colorMenu = (System.Windows.Controls.ContextMenu)new SettingsPage().FindResource("TileColorMenu");
                 var items = new System.Windows.Controls.StackPanel { Width = 260, HorizontalAlignment = System.Windows.HorizontalAlignment.Left };
                 foreach (var choice in shell.MediaRows.First(r => r.Name == "動画").ColorChoices)
                     items.Children.Add(new System.Windows.Controls.MenuItem { DataContext = choice, Style = colorMenu.ItemContainerStyle });

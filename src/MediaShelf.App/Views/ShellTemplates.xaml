@@ -1,0 +1,588 @@
+<ResourceDictionary x:Class="MediaShelf.App.Views.ShellTemplates"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
+                    xmlns:views="clr-namespace:MediaShelf.App.Views"
+                    xmlns:creators="clr-namespace:MediaShelf.App.Collect.Creators">
+    <!-- 作品・フォルダー・まとまりのカードと行、サイドバーのツリーの見た目（ShellView の資源） -->
+    <ResourceDictionary.MergedDictionaries>
+        <views:ShellMenus />
+    </ResourceDictionary.MergedDictionaries>
+    <!-- カードのテンプレートから画面の ViewModel を読む中継（祖先をたどらない。ShellProxy.cs） -->
+    <views:ShellProxy x:Key="Shell" Data="{Binding}" />
+    <!-- リストの行: 作品とフォルダーで右クリックメニューを分ける（スタイルの値は 1 つを使い回すので、カードと違って行ごとには作らない） -->
+    <Style x:Key="WorkListItem" TargetType="ListViewItem" BasedOn="{StaticResource DarkListItem}">
+        <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+        <!-- 2026-11-20: フォルダー画面でファイルをドラッグしてフォルダーの行の上にあるとき（落とすとそこへ移す）は青く囲む -->
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListViewItem">
+                    <Border x:Name="Bd" Background="Transparent" Padding="4,6" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+                        <GridViewRowPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface2Brush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                        </Trigger>
+                        <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{StaticResource Accent2Brush}" />
+                            <Setter TargetName="Bd" Property="BorderThickness" Value="2" />
+                        </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="ContextMenu" Value="{StaticResource WorkMenu}" />
+        <!-- 複数選択（Ctrl / Shift はリストが処理する）。選択の印を項目と合わせる -->
+        <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsFolder}" Value="True">
+                <Setter Property="ContextMenu" Value="{StaticResource CardMenu}" />
+            </DataTrigger>
+            <!-- 2026-11-13: フォルダー画面のファイル -->
+            <DataTrigger Binding="{Binding IsDiskFile}" Value="True">
+                <Setter Property="ContextMenu" Value="{StaticResource DiskFileMenu}" />
+            </DataTrigger>
+            <!-- v0.59.0: 「フォルダーにまとめる」のグループは、中の作品をまとめて変えるメニュー（2026-11-24: フォルダー・作者・タグと同じ CardMenu）。
+                 フォルダーの階層のカード・メディアのカードも IsFolder なので、上の CardMenu になる -->
+            <DataTrigger Binding="{Binding KindLabel}" Value="グループ">
+                <Setter Property="ContextMenu" Value="{StaticResource CardMenu}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- v1.15.0 ファンサイトの投稿の行（詳細の行と同じメニュー・選択。中身は ItemTemplate） -->
+    <Style x:Key="PostListItem" TargetType="ListViewItem" BasedOn="{StaticResource WorkListItem}">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListViewItem">
+                    <Border x:Name="Bd" Background="Transparent" Padding="8,2" CornerRadius="10" Margin="0,0,0,2">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource SurfaceBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{StaticResource Surface3Brush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- カード 1 枚 -->
+    <DataTemplate DataType="{x:Type vm:WorkRow}">
+        <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
+                Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
+                Background="Transparent" MouseLeave="OnCardScrubLeave"
+                Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="WorkMenu">
+            <Border.InputBindings>
+                <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.ClickCommand, Source={StaticResource Shell}}" />
+                <!-- エクスプローラーと同じく、右クリックでも選ぶ -->
+                <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.ContextSelectCommand, Source={StaticResource Shell}}" />
+                <!-- 複数選択: Ctrl+クリックで追加・外す、Shift+クリックで範囲 -->
+                <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.ToggleSelectCommand, Source={StaticResource Shell}}" />
+                <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.SelectRangeCommand, Source={StaticResource Shell}}" />
+                <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
+            </Border.InputBindings>
+            <StackPanel>
+                <Grid Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}" MouseMove="OnCardScrubMove" Background="Transparent">
+                    <Border CornerRadius="12" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
+                        <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" FontSize="40" Opacity="0.85"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}"
+                                   Text="{Binding Kind, Converter={x:Static views:KindVisuals.Glyph}}" />
+                    </Border>
+                    <!-- ぼかし（§5.9）: ぼかさない作品・マウスを乗せたときは Effect を外す（下の Triggers）。
+                         縮小の設定（BitmapScalingMode）は枠のほうに付ける（ImageBrush に付けても効かず、細い線や文字が途切れて粗く見える。2026-12-15） -->
+                    <Border x:Name="Photo" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
+                        <Border.Background>
+                            <ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" />
+                        </Border.Background>
+                        <Border.Effect>
+                            <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
+                        </Border.Effect>
+                    </Border>
+                    <Image x:Name="Icon" Source="{Binding Thumbnail}" Width="72" Height="72" Visibility="Collapsed"
+                           RenderOptions.BitmapScalingMode="HighQuality">
+                        <Image.Effect>
+                            <BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian" />
+                        </Image.Effect>
+                    </Image>
+                    <!-- 2026-11-22 動画カードのスクラブ: マウスの横位置のコマと、位置を示す細い棒 -->
+                    <Border CornerRadius="12" RenderOptions.BitmapScalingMode="HighQuality" ClipToBounds="True" IsHitTestVisible="False"
+                            Visibility="{Binding HasScrubFrame, Converter={StaticResource BoolToVisibility}}">
+                        <Border.Background>
+                            <ImageBrush ImageSource="{Binding ScrubFrame}" Stretch="UniformToFill" />
+                        </Border.Background>
+                        <Grid VerticalAlignment="Bottom" Height="3" Margin="10,0,10,6">
+                            <Rectangle Fill="#66FFFFFF" RadiusX="1.5" RadiusY="1.5" />
+                            <Rectangle Fill="{StaticResource AccentBrush}" RadiusX="1.5" RadiusY="1.5" RenderTransformOrigin="0,0.5">
+                                <Rectangle.RenderTransform>
+                                    <ScaleTransform ScaleX="{Binding ScrubPosition}" />
+                                </Rectangle.RenderTransform>
+                            </Rectangle>
+                        </Grid>
+                    </Border>
+                    <Border x:Name="Frame" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Style="{StaticResource ThumbBadge}"
+                            Visibility="{Binding Data.ShowKindBadges, Source={StaticResource Shell}, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding KindLabel}" FontSize="12" FontWeight="Medium" Foreground="White" />
+                    </Border>
+                    <!-- 状態は右下（小アイコンで種類のラベルと重ならないように）。v1.7.0: 理由はマウスを乗せると出す（受信箱の「要確認」ではカードにも 2 行で出す） -->
+                    <Border x:Name="StateBadge" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" CornerRadius="9" Padding="7,2"
+                            Background="{StaticResource WarningFillBrush}" ToolTip="{Binding ReviewReason}"
+                            Visibility="{Binding HasState, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{Binding StateLabel}" FontSize="12" FontWeight="SemiBold" Foreground="Black" />
+                    </Border>
+                    <!-- お気に入りは左下に星。2026-11-22: その右に★評価の札と色ラベルの点 -->
+                    <StackPanel HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" Orientation="Horizontal">
+                        <Border CornerRadius="11" Width="22" Height="22" Margin="0,0,4,0"
+                                Background="{StaticResource BadgeBrush}" ToolTip="お気に入り"
+                                Visibility="{Binding IsFavorite, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource BadgeStarBrush}" />
+                        </Border>
+                    </StackPanel>
+                    <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。
+                         2026-11-22 ユーザー希望「年齢区分をラベルで出してほしい」: 札は区分の分かる作品すべてに、区分ごとの色で出す
+                         （設定で出さないにしたら、前と同じくぼかした作品だけ。下の Triggers） -->
+                    <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="6" Orientation="Horizontal">
+                        <Border x:Name="AgeBadge" CornerRadius="9" Padding="7,2" VerticalAlignment="Center" Visibility="Collapsed"
+                                Background="{Binding EffectiveAgeRating, Converter={x:Static views:AgeVisuals.Badge}}" ToolTip="{Binding AgeBadgeToolTip}">
+                            <TextBlock Text="{Binding AgeShortLabel}" FontSize="12" FontWeight="SemiBold" Foreground="White" />
+                        </Border>
+                        <Border x:Name="SelectionMark" Width="22" Height="22" Margin="4,0,0,0" CornerRadius="11" Background="{StaticResource AccentBrush}"
+                                BorderBrush="White" BorderThickness="1.5" Visibility="Collapsed">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" FontSize="11" Foreground="White"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </StackPanel>
+                </Grid>
+                <!-- ファイル名の欄（小さめ・2 行まで。2026-11-23。大きさはカードの大中小に合わせる） -->
+                <StackPanel Margin="4,6,4,6">
+                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
+                               FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}"
+                               TextWrapping="Wrap" LineStackingStrategy="BlockLineHeight"
+                               LineHeight="{Binding Data.CardTitleLineHeight, Source={StaticResource Shell}}"
+                               Height="{Binding Data.CardTitleHeight, Source={StaticResource Shell}}"
+                               TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
+                    <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                               FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
+                    <!-- v0.60.0: ホームの「続きから」で、どこまで進んだか -->
+                    <TextBlock Text="{Binding ResumeText}" Margin="0,2,0,0" Foreground="{StaticResource Accent2Brush}" TextTrimming="CharacterEllipsis"
+                               Style="{StaticResource CollapseWhenEmpty}"
+                               FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
+                    <!-- v0.60.0: 要確認の作品は、なぜ確認が要るか（判定根拠）を出す。v0.78.0: 2 行まで折り返す（1 行では理由が切れて読めなかった）。
+                         v1.7.0: カードに出すのは新着の整理の「要確認」だけ（ほかの一覧では 1 枚だけ背が伸びて、同じ行のカードの下が空いていた）。ほかは札にマウスを乗せると出す -->
+                    <TextBlock x:Name="ReviewReasonText" Text="{Binding ReviewReason}" Margin="0,2,0,0" Foreground="{StaticResource WarningBrush}" TextTrimming="CharacterEllipsis"
+                               TextWrapping="Wrap" MaxHeight="34"
+                               ToolTip="{Binding ReviewReason}" Style="{StaticResource CollapseWhenEmpty}"
+                               FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Data.ShowReviewReasons, Source={StaticResource Shell}}" Value="False">
+                <Setter TargetName="ReviewReasonText" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding ReviewReason}" Value="">
+                <Setter TargetName="StateBadge" Property="ToolTip" Value="{x:Null}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter TargetName="SelectionMark" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsBlurred}" Value="True">
+                <Setter TargetName="AgeBadge" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding Data.ShowAgeBadges, Source={StaticResource Shell}}" Value="True" />
+                    <Condition Binding="{Binding HasAgeBadge}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="AgeBadge" Property="Visibility" Value="Visible" />
+            </MultiDataTrigger>
+            <DataTrigger Binding="{Binding HasThumbnail}" Value="True">
+                <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Photo" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding HasThumbnail}" Value="True" />
+                    <Condition Binding="{Binding IsIconThumbnail}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Photo" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Icon" Property="Visibility" Value="Visible" />
+            </MultiDataTrigger>
+            <DataTrigger Binding="{Binding IsBlurred}" Value="False">
+                <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+                <Setter TargetName="Icon" Property="Effect" Value="{x:Null}" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsMouseOver, ElementName=Card}" Value="True" />
+                    <Condition Binding="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+                <Setter TargetName="Icon" Property="Effect" Value="{x:Null}" />
+            </MultiDataTrigger>
+            <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+                <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+            </Trigger>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
+                <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- フォルダー画面のフォルダー（ダブルクリックで中に入る） -->
+    <DataTemplate DataType="{x:Type vm:FolderItem}">
+        <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
+                Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
+                Background="Transparent"
+                Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="CardMenu">
+            <Border.InputBindings>
+                <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.SelectCommand, Source={StaticResource Shell}}" />
+                <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.ContextSelectCommand, Source={StaticResource Shell}}" />
+                <!-- 複数選択: Ctrl+クリックで追加・外す、Shift+クリックで範囲 -->
+                <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.ToggleSelectCommand, Source={StaticResource Shell}}" />
+                <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.SelectRangeCommand, Source={StaticResource Shell}}" />
+                <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
+            </Border.InputBindings>
+            <StackPanel>
+                <Border x:Name="Frame" Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}"
+                        CornerRadius="12" Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+                    <Grid>
+                        <!-- 2026-12-16: 黄色いフォルダーに、中の絵をのぞかせる。ドライブは使っている割合の線 -->
+                        <views:FolderArt x:Name="Art" Covers="{Binding Covers}" RevealOnHover="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" />
+                        <StackPanel x:Name="Drive" Visibility="Collapsed" VerticalAlignment="Center" Margin="16,0">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xEDA2;" FontSize="44" HorizontalAlignment="Center" Foreground="{StaticResource SubtleTextBrush}" />
+                            <ProgressBar Style="{StaticResource ThinProgressBar}" Margin="0,6,0,0" Maximum="1" Value="{Binding UsedRatio, Mode=OneWay, TargetNullValue=0}" Foreground="{StaticResource FolderBrush}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <StackPanel Margin="4,6,4,6">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
+                               FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}" />
+                    <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                               FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+                <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+            </Trigger>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
+                <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsDrive}" Value="True">
+                <Setter TargetName="Art" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Drive" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <!-- 2026-11-20: ファイルをドラッグしてこのフォルダーの上にあるとき（落とすとここへ移す） -->
+            <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Accent2Brush}" />
+                <Setter TargetName="Frame" Property="BorderThickness" Value="3" />
+                <Setter TargetName="Frame" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- 「フォルダーにまとめる」のグループ（v0.58.0。ダブルクリックで中に入る）。表紙は最初の作品（ぼかしも同じ） -->
+    <DataTemplate DataType="{x:Type vm:GroupCard}">
+        <Border x:Name="Card" Margin="0,0,16,16" CornerRadius="14" Cursor="Hand"
+                Width="{Binding Data.CardWidth, Source={StaticResource Shell}}"
+                Background="Transparent"
+                Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="CardMenu">
+            <Border.InputBindings>
+                <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.SelectCommand, Source={StaticResource Shell}}" />
+                <MouseBinding Gesture="RightClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.ContextSelectCommand, Source={StaticResource Shell}}" />
+                <!-- v0.59.0: 複数のグループをまとめて選ぶ -->
+                <MouseBinding Gesture="Ctrl+LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.ToggleSelectCommand, Source={StaticResource Shell}}" />
+                <MouseBinding Gesture="Shift+LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.SelectRangeCommand, Source={StaticResource Shell}}" />
+                <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
+            </Border.InputBindings>
+            <StackPanel>
+                <Grid Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}">
+                    <Border CornerRadius="12" Background="{StaticResource Surface2Brush}">
+                        <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="44"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource FolderBrush}" />
+                    </Border>
+                    <Border x:Name="Photo" RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="12" Visibility="Collapsed" ClipToBounds="True">
+                        <Border.Background>
+                            <ImageBrush ImageSource="{Binding Cover.Thumbnail}" Stretch="UniformToFill" />
+                        </Border.Background>
+                        <Border.Effect>
+                            <BlurEffect Radius="{Binding Cover.BlurRadius}" KernelType="Gaussian" />
+                        </Border.Effect>
+                    </Border>
+                    <!-- v0.72.0: 2 件以上のグループは、最初の 4 件を 2×2 に並べる（中身で見分けられるように）。v1.4.2: 軽い部品にした（CoverMosaic.cs） -->
+                    <views:CoverMosaic x:Name="Mosaic" Visibility="Collapsed" Margin="6" Covers="{Binding Covers}"
+                                       RevealOnHover="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" />
+                    <!-- メディア別・新着の整理のメディアのカード: 設定で選んだ色の地にメディアのアイコン（2026-11-11 ユーザー希望「メディア別は設定でやった色で付けてほしい」） -->
+                    <Border x:Name="MediaTile" CornerRadius="12" Visibility="Collapsed"
+                            Background="{Binding MediaNav, Converter={x:Static views:NavTiles.Brush}}">
+                        <TextBlock Style="{StaticResource NavTileGlyph}" FontSize="44" Text="{Binding MediaGlyph}" />
+                    </Border>
+                    <Border x:Name="Frame" CornerRadius="12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="1" IsHitTestVisible="False" />
+                    <!-- フォルダーの印と件数（右下） -->
+                    <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" Style="{StaticResource ThumbBadge}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="White" />
+                            <TextBlock Text="{Binding Count, StringFormat={}{0:N0}}" Margin="4,0,0,0" FontSize="12" FontWeight="Medium"
+                                       Foreground="White" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                    <!-- v0.72.0: 左上の「グループ」「メディア」の札はなくした（右下のフォルダーの印と件数で分かる） -->
+                </Grid>
+                <StackPanel Margin="4,6,4,6">
+                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
+                               FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}" />
+                    <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{StaticResource MutedBrush}" TextTrimming="CharacterEllipsis"
+                               FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Cover.HasThumbnail}" Value="True">
+                <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Photo" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Cover.IsIconThumbnail}" Value="True">
+                <Setter TargetName="Photo" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Glyph" Property="Visibility" Value="Visible" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Cover.IsBlurred}" Value="False">
+                <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsMosaic}" Value="True">
+                <Setter TargetName="Mosaic" Property="Visibility" Value="Visible" />
+                <Setter TargetName="Photo" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsMediaCard}" Value="True">
+                <Setter TargetName="MediaTile" Property="Visibility" Value="Visible" />
+                <Setter TargetName="Mosaic" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Photo" Property="Visibility" Value="Collapsed" />
+                <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsMouseOver, ElementName=Card}" Value="True" />
+                    <Condition Binding="{Binding Data.RevealOnHover, Source={StaticResource Shell}}" Value="True" />
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+            </MultiDataTrigger>
+            <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+                <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+            </Trigger>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
+                <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+            </DataTrigger>
+            <!-- 2026-11-22: エクスプローラーからファイルをドラッグしてこのメディアのカードの上にあるとき（落とすとこのメディアの新着の整理へ入れる）。
+                 枠はメディアの色の地とアイコンの上にあるので、地は塗らない -->
+            <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Accent2Brush}" />
+                <Setter TargetName="Frame" Property="BorderThickness" Value="3" />
+                <Setter TargetName="Card" Property="Background" Value="{StaticResource SurfaceBrush}" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- 一覧の最後の「さらに表示」（v0.58.0。下までスクロールしても足す） -->
+    <DataTemplate DataType="{x:Type vm:MoreRow}">
+        <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Center" Margin="0,4,16,20" Padding="20,8"
+                Content="{Binding Text}" Command="{Binding Data.ShowMoreCommand, Source={StaticResource Shell}}" />
+    </DataTemplate>
+
+    <!-- 作者のページの見出し（2026-12-16。作品と一緒にスクロールする） -->
+    <DataTemplate DataType="{x:Type vm:AuthorHeaderRow}">
+        <creators:AuthorHeader Page="{Binding Page}" Shell="{Binding Data, Source={StaticResource Shell}}" />
+    </DataTemplate>
+
+    <!-- グループの見出し（クリックで折りたたみ） -->
+    <DataTemplate DataType="{x:Type vm:GroupHeaderRow}">
+        <!-- 2026-11-24 ユーザー希望「全ての画面でできる操作を統一してほしい」: 見出しの右クリックも、グループのカードと同じメニュー（見出しの下の作品にまとめて行う。前はごみ箱へだけ） -->
+        <Border Background="Transparent" Cursor="Hand" Margin="0,6,16,14" Padding="0,4"
+                Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="CardMenu">
+            <Border.InputBindings>
+                <MouseBinding Gesture="LeftClick" CommandParameter="{Binding}"
+                              Command="{Binding Data.ToggleGroupCommand, Source={StaticResource Shell}}" />
+            </Border.InputBindings>
+            <DockPanel>
+                <TextBlock x:Name="Chevron" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="11" Width="20"
+                           Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                <Ellipse x:Name="Dot" Width="9" Height="9" Margin="0,0,9,0" VerticalAlignment="Center"
+                         Fill="{Binding Kind, Converter={x:Static views:KindVisuals.Brush}}" />
+                <!-- 2026-11-22: 年齢区分でまとめたときは、カードの札と同じ色の点 -->
+                <Ellipse x:Name="AgeDot" Width="9" Height="9" Margin="0,0,9,0" VerticalAlignment="Center"
+                         Fill="{Binding Age, Converter={x:Static views:AgeVisuals.Badge}}" />
+                <TextBlock Text="{Binding Label}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <Border CornerRadius="9" Padding="8,1" Margin="10,0,0,0" Background="{StaticResource AccentSoftBrush}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding CountText}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Accent2Brush}" />
+                </Border>
+                <Rectangle Height="1" Margin="14,0,0,0" Fill="{StaticResource BorderBrush}" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+        <DataTemplate.Triggers>
+            <DataTrigger Binding="{Binding IsCollapsed}" Value="True">
+                <Setter TargetName="Chevron" Property="Text" Value="&#xE76C;" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Kind}" Value="{x:Null}">
+                <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Age}" Value="{x:Null}">
+                <Setter TargetName="AgeDot" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </DataTemplate.Triggers>
+    </DataTemplate>
+
+    <!-- カード 1 行 -->
+    <DataTemplate DataType="{x:Type vm:CardRow}">
+        <!-- 作品とフォルダーは型ごとのテンプレートで描く。行が使い回されても、カードの部品は作り直さない（CardRowPanel.cs） -->
+        <views:CardRowPanel Items="{Binding Items}" />
+    </DataTemplate>
+
+    <Style x:Key="SideTreePane" TargetType="Border">
+        <Setter Property="DockPanel.Dock" Value="Left" />
+        <Setter Property="Width" Value="260" />
+        <Setter Property="CornerRadius" Value="16" />
+        <Setter Property="Padding" Value="8,10" />
+        <Setter Property="Background" Value="{StaticResource SurfaceBrush}" />
+        <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style x:Key="SideTree" TargetType="TreeView">
+        <Style.Resources>
+            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
+            <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="{StaticResource AccentSoftColor}" />
+            <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="{StaticResource TextColor}" />
+        </Style.Resources>
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="Margin" Value="-8,0,0,0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True" />
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling" />
+        <EventSetter Event="SelectedItemChanged" Handler="OnSideTreeSelected" />
+        <Setter Property="ItemContainerStyle">
+            <Setter.Value>
+                <Style TargetType="TreeViewItem">
+                    <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                    <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
+                    <Setter Property="Foreground" Value="{StaticResource TextBrush}" />
+                    <!-- 2026-11-13: 作者・タグの行の右クリックはカードと同じメニュー（CardMenu） -->
+                    <EventSetter Event="MouseRightButtonUp" Handler="OnSideTreeItemRightClick" />
+                    <Setter Property="Padding" Value="4,1" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsPlaceholder}" Value="True">
+                            <Setter Property="Focusable" Value="False" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <HierarchicalDataTemplate DataType="{x:Type vm:SideTreeNode}" ItemsSource="{Binding Children}">
+        <Grid x:Name="Row" Margin="0,3" Background="Transparent" ToolTip="{Binding ToolTip}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="Glyph" Width="22" FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="13"
+                       Foreground="{StaticResource Accent2Brush}" VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="Name" MaxWidth="170" Text="{Binding Header}" TextTrimming="CharacterEllipsis" />
+                <!-- 2026-11-20 重複画面の段階③: 2 行目の小さい文字（フォルダーの組の「12 組・3.4 GB」） -->
+                <Grid x:Name="Usage" Height="2" Margin="0,3,0,0" Visibility="Collapsed">
+                    <Border CornerRadius="1" Background="{StaticResource Surface3Brush}" />
+                    <Border CornerRadius="1" Background="{StaticResource UsageBrush}" RenderTransformOrigin="0,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform ScaleX="{Binding UsedRatio}" />
+                        </Border.RenderTransform>
+                    </Border>
+                </Grid>
+                <TextBlock x:Name="Sub" MaxWidth="170" Margin="0,1,0,0" Text="{Binding SubHeader}" FontSize="13" Foreground="{StaticResource SubtleTextBrush}"
+                           TextTrimming="CharacterEllipsis" Visibility="Collapsed" />
+            </StackPanel>
+            <TextBlock Grid.Column="2" Margin="6,0,0,0" Text="{Binding CountText}" FontSize="13" Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+        </Grid>
+        <HierarchicalDataTemplate.Triggers>
+            <DataTrigger Binding="{Binding Kind}" Value="Group">
+                <Setter TargetName="Glyph" Property="Text" Value="&#xE8F1;" />
+                <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource MutedBrush}" />
+                <Setter TargetName="Name" Property="FontWeight" Value="SemiBold" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Kind}" Value="Drive">
+                <Setter TargetName="Glyph" Property="Text" Value="&#xEDA2;" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding HasUsage}" Value="True">
+                <Setter TargetName="Usage" Property="Visibility" Value="Visible" />
+                <Setter TargetName="Name" Property="Width" Value="106" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Kind}" Value="Tag">
+                <Setter TargetName="Glyph" Property="Text" Value="&#xE8EC;" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding Kind}" Value="Placeholder">
+                <Setter TargetName="Glyph" Property="Text" Value="" />
+                <Setter TargetName="Name" Property="Foreground" Value="{StaticResource MutedBrush}" />
+            </DataTrigger>
+            <!-- 2026-11-14: 行ごとのアイコン（バックアップ・重複のツリー） -->
+            <DataTrigger Binding="{Binding HasGlyph}" Value="True">
+                <Setter TargetName="Glyph" Property="Text" Value="{Binding Glyph}" />
+                <Setter TargetName="Glyph" Property="Foreground" Value="{StaticResource Accent2Brush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding HasSubHeader}" Value="True">
+                <Setter TargetName="Sub" Property="Visibility" Value="Visible" />
+                <!-- 2 段目の行（重複の左のツリーは幅 220）。入りきらない名前は「…」で切り、ツールチップに全部 -->
+                <Setter TargetName="Name" Property="MaxWidth" Value="136" />
+                <Setter TargetName="Sub" Property="MaxWidth" Value="136" />
+                <Setter TargetName="Name" Property="FontWeight" Value="Normal" />
+                <Setter TargetName="Glyph" Property="VerticalAlignment" Value="Top" />
+                <Setter TargetName="Glyph" Property="Margin" Value="0,2,0,0" />
+            </DataTrigger>
+            <!-- 2026-11-20: フォルダー画面でファイルをドラッグしてこの行の上にあるとき（落とすとここへ移す） -->
+            <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                <Setter TargetName="Row" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                <Setter TargetName="Name" Property="Foreground" Value="{StaticResource TextBrush}" />
+            </DataTrigger>
+        </HierarchicalDataTemplate.Triggers>
+    </HierarchicalDataTemplate>
+</ResourceDictionary>
