@@ -35,5 +35,5 @@ public partial class ShellView
     }
 
     /// <summary>名前の部品（もう作った画面の中も探す。なければ null）。</summary>
-    internal object? FindPart(string name) => FindName(name) ?? Home.FindName(name) ?? PageHosts.Select(h => Built<object>(h, name)).FirstOrDefault(p => p is not null);
+    internal object? FindPart(string name) => FindName(name) ?? Home.FindName(name) ?? Parts.Select(p => p.FindName(name)).FirstOrDefault(p => p is not null) ?? PageHosts.Select(h => Built<object>(h, name)).FirstOrDefault(p => p is not null);
 }

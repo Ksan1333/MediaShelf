@@ -6,7 +6,7 @@ namespace MediaShelf.App.Views;
 
 // 検索欄のタグの候補（2026-11-13 ユーザー希望「タグボタンは消して検索できるようにしよう。検索するときは予測変換でタグ一覧を出してみてほしい」）。
 // 文字を入れているあいだも検索欄から離れないように、候補の行はフォーカスを取らない。↑↓ で候補を選び、Enter でそのタグにする（選んでいなければふつうの検索のまま）。
-public partial class ShellView
+public partial class TopBar
 {
     private void OnGallerySearchKeyDown(object sender, KeyEventArgs e)
     {

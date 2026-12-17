@@ -30,7 +30,6 @@ public partial class ShellView : UserControl
         VideoPlayer.WorkMenuRequested += () => OpenViewedWorkMenu(VideoPlayer, overVideo: true); // v0.72.0
         InitHoverPreview();
         PrepareDateRail();
-        ScreenTabBox.SelectionChanged += OnScreenTabSelected;
         // 窓のボタン（タブの帯の右上）: 最大化と元に戻すの絵を窓の状態に合わせる
         Loaded += (_, _) =>
         {
@@ -99,6 +98,8 @@ public partial class ShellView : UserControl
     private void OnCardScrubLeave(object sender, MouseEventArgs e) => Templates.OnCardScrubLeave(sender, e);
 
     private nint _videoWindow;
+
+    private void OnWindowStateChanged(object? sender, EventArgs e) => Top.ShowWindowState(sender is Window { WindowState: WindowState.Maximized });
 
     private void OnWindowActivated(object? sender, EventArgs e)
     {
@@ -1012,28 +1013,10 @@ public partial class ShellView : UserControl
     /// 画面のタブの帯の幅が変わったら、タブの並びの幅を「帯 − 左右の余白 − ＋ボタン」までにする（v0.72.0）。
     /// その幅に入らないとき、TabStripPanel が全部のタブを同じ幅に縮める。
     /// </summary>
-    private void OnTabStripSizeChanged(object sender, SizeChangedEventArgs e)
+    internal void OnTabStripSizeChanged(object sender, SizeChangedEventArgs e)
     {
         FitTabs();
         PlaceViewerBelowTabs();
-    }
-
-    /// <summary>
-    /// タブを選び直した（2026-11-12「タブをアニメーションのように塗るっと動くようにしたい」）: 今のタブの地をふわっと出す。
-    /// 最初の表示（窓を開いたとき）はすぐ出す（画面の確かめの絵にも、選んだタブがそのまま描かれるように）。
-    /// </summary>
-    private void OnScreenTabSelected(object sender, SelectionChangedEventArgs e)
-    {
-        if (!ScreenTabBox.IsLoaded || ScreenTabBox.SelectedItem is not { } tab
-            || ScreenTabBox.ItemContainerGenerator.ContainerFromItem(tab) is not ListBoxItem item)
-            return;
-        item.BringIntoView(); // 2026-12-16: サイドバーの縦の並びは、多いとスクロールする
-        item.ApplyTemplate();
-        if (item.Template?.FindName("Sel", item) is UIElement selected)
-            selected.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, new Duration(TimeSpan.FromMilliseconds(180)))
-            {
-                EasingFunction = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut },
-            });
     }
 
     /// <summary>画面上の点（物理ピクセル）が、タブの帯の上か（2026-11-18: 分けたタブを、別の窓の帯の上で離して戻す）。</summary>
@@ -1059,34 +1042,6 @@ public partial class ShellView : UserControl
     {
         Viewer.Margin = default;
         ScreenTabStrip.Visibility = _viewerFullScreen ? Visibility.Collapsed : Visibility.Visible;
-    }
-
-    // ── 窓のボタン（2026-11-12。タブの帯をタイトルバーの位置に移したので自分で出す） ──
-
-    private void OnMinimizeWindow(object sender, RoutedEventArgs e)
-    {
-        if (Window.GetWindow(this) is { } window)
-            SystemCommands.MinimizeWindow(window);
-    }
-
-    private void OnMaximizeWindow(object sender, RoutedEventArgs e)
-    {
-        if (Window.GetWindow(this) is not { } window)
-            return;
-        if (window.WindowState == WindowState.Maximized)
-            SystemCommands.RestoreWindow(window);
-        else
-            SystemCommands.MaximizeWindow(window);
-    }
-
-    private void OnCloseWindow(object sender, RoutedEventArgs e) => Window.GetWindow(this)?.Close();
-
-    private void OnWindowStateChanged(object? sender, EventArgs e)
-    {
-        var maximized = sender is Window { WindowState: WindowState.Maximized };
-        MaximizeGlyph.Text = maximized ? "\uE923" : "\uE922"; // 元に戻す・最大化
-        MaximizeButton.ToolTip = maximized ? "元に戻す" : "最大化";
-        System.Windows.Automation.AutomationProperties.SetName(MaximizeButton, maximized ? "元に戻す" : "最大化");
     }
 
     /// <summary>左の一覧の見出し（ライブラリ・集める・ツール）を押した: そのまとまりを閉じる・開く。</summary>
