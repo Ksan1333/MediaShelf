@@ -16,7 +16,8 @@
     </views:ShellPage.Resources>
     <Grid x:Name="Gallery" Background="Transparent" ContextMenu="{DynamicResource GalleryMenu}"
           Visibility="{Binding IsGalleryPage, Converter={StaticResource BoolToVisibility}}"
-          Focusable="True" FocusVisualStyle="{x:Null}" PreviewMouseDown="OnGalleryMouseDown">
+          Focusable="True" FocusVisualStyle="{x:Null}" PreviewMouseDown="OnGalleryMouseDown"
+          PreviewMouseLeftButtonDown="OnMarqueePress" PreviewMouseMove="OnMarqueeMove" PreviewMouseLeftButtonUp="OnMarqueeRelease" LostMouseCapture="OnMarqueeLost">
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="GalleryListColumn" Width="*" />
             <ColumnDefinition x:Name="GalleryRailColumn" Width="Auto" />
@@ -612,5 +613,13 @@
             <Button Margin="0,16,0,0" HorizontalAlignment="Center" Style="{StaticResource PrimaryButton}" Content="フォルダーを追加…" Command="{Binding AddFoldersCommand}"
                     ToolTip="中身を見て、動画・画像などに自動で分けます（ファイルは動かしません）" Visibility="{Binding ShowAddFolders, Converter={StaticResource BoolToVisibility}}" />
         </StackPanel>
+        <!-- ドラッグで囲んで選ぶときの四角（WorkListPane.Marquee.cs） -->
+        <Canvas ClipToBounds="True" IsHitTestVisible="False">
+            <Border x:Name="MarqueeBox" Visibility="Collapsed" CornerRadius="2" BorderThickness="1" BorderBrush="{DynamicResource Accent2Brush}">
+                <Border.Background>
+                    <SolidColorBrush Color="#0A84FF" Opacity="0.22" />
+                </Border.Background>
+            </Border>
+        </Canvas>
     </Grid>
 </views:ShellPage>

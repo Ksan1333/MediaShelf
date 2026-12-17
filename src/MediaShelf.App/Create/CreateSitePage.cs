@@ -47,7 +47,8 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Create/CreateParts.xaml", UriKind.Relative) });
         Foreground = (Brush)FindResource("TextBrush");
         FontFamily = (FontFamily)FindResource("UiFont");
-        WebViewSleep.Attach(this, _view);
+        var frame = new BrowserFrame(_view);
+        WebViewSleep.Attach(frame, _view);
         _return = new ReturnPoint(() => _view.CoreWebView2);
         _return.Changed += () => Changed?.Invoke();
 
@@ -56,7 +57,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         grid.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 320 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(_side);
-        grid.Children.Add(_view);
+        grid.Children.Add(frame);
         var splitter = new GridSplitter { Width = 10, Background = Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndNext, HorizontalAlignment = HorizontalAlignment.Stretch, ToolTip = "右の欄の幅" };
         AutomationProperties.SetName(splitter, "右の欄の幅");
         splitter.DragCompleted += (_, _) => _hub.SaveUi("sitePanelWidth", _side.ActualWidth);

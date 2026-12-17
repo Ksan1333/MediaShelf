@@ -14,6 +14,7 @@ public partial class WorkListPane : ShellPage
     {
         InitializeComponent();
         PrepareDateRail();
+        PrepareMarquee();
     }
 
     /// <summary>v0.60.0: 詳細（リスト）の見出しと並べ替えの対応。ここにない列（作者・タグなど）は押しても並べ替えない。</summary>
@@ -131,7 +132,11 @@ public partial class WorkListPane : ShellPage
     }
 
     // ドラッグは一覧とサイドバーのツリーにまたがるので、ShellView で受ける（ShellView.FolderTree.cs）
-    private void OnWorkDragPress(object sender, MouseButtonEventArgs e) => ShellHost?.OnWorkDragPress(sender, e);
+    private void OnWorkDragPress(object sender, MouseButtonEventArgs e)
+    {
+        if (!IsMarqueeArmed) // 囲み始めるところなら、行のドラッグにはしない
+            ShellHost?.OnWorkDragPress(sender, e);
+    }
     private void OnWorkDragRelease(object sender, MouseButtonEventArgs e) => ShellHost?.OnWorkDragRelease(sender, e);
     private void OnWorkDragMove(object sender, MouseEventArgs e) => ShellHost?.OnWorkDragMove(sender, e);
     private void OnGalleryDragOver(object sender, DragEventArgs e) => ShellHost?.OnGalleryDragOver(sender, e);

@@ -27,7 +27,14 @@ public partial class AudioSheetView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        Body.IsVisibleChanged += (_, _) => OutChanged?.Invoke();
     }
+
+    /// <summary>シートが出ているか（引き出している途中・しまっている途中も）。</summary>
+    internal bool IsOut => Body.IsVisible;
+
+    /// <summary><see cref="IsOut"/> が変わった。</summary>
+    internal event Action? OutChanged;
 
     private double BodyHeight => SheetHeight.For(Host.ActualHeight);
 

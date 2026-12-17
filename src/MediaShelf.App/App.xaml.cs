@@ -68,6 +68,7 @@ public partial class App : Application
             return;
         }
 
+        Views.ExplorerMenu.IsOn = options is null;
         if (options is not null)
         {
             var look = new Themes.Look(options.Light ? Themes.AppTheme.Light : Themes.AppTheme.Dark, options.Skin);

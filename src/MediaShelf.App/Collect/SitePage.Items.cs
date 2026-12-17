@@ -1,0 +1,291 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using MediaShelf.App.Collect.Downloads;
+using MediaShelf.App.Create;
+using MediaShelf.Collecting;
+
+namespace MediaShelf.App.Collect;
+
+/// <summary>
+/// サイトのページの代わりに、読み取った作品を並べて見せるところ（Rule34Video・hitomi.la・Pawchive）。
+/// サイトのページは画面の外で動かし続け（<see cref="BrowserFrame.IsAside"/>）、ログイン・戻る進む・次のページ・作者の記録は、そのページがこれまでどおり行う。
+/// 作品が並ぶページのときだけ並べ、作品のページ・ログインや確認の画面では、サイトのページを出す。
+/// </summary>
+internal sealed partial class SitePage
+{
+    /// <summary>作品のないページが届いてから、サイトのページに替えるまで（一覧を入れ替える途中の、空の一瞬では替えない）。</summary>
+    static readonly TimeSpan PlainAfter = TimeSpan.FromMilliseconds(700);
+
+    /// <summary>「続きを読む」を待つ長さ。</summary>
+    static readonly TimeSpan MoreLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>続けて押した 2 回目を無視する長さ（ダブルクリックで、保存してすぐ取りやめないように）。</summary>
+    const int PressGap = 800;
+
+    /// <summary>作品を並べる画面（並べないサイトでは null）。</summary>
+    SiteItemsView? items;
+
+    /// <summary>今は、作品を並べるページか（サイトのページをそのまま見る設定とは別）。</summary>
+    bool onList = true;
+
+    readonly DispatcherTimer toPlain = new() { Interval = PlainAfter };
+    readonly DispatcherTimer moreLimit = new() { Interval = MoreLimit };
+    readonly Dictionary<bool, Button> modes = [];
+    TextBlock? hint;
+
+    /// <summary>作品を並べて見せているか。</summary>
+    internal bool ShowsItems => items is not null && onList && !IsPlain && !IsList;
+
+    internal SiteItemsView? ItemsView => items;
+
+    /// <summary>絵のぼかし（設定の「ぼかし」。集めるの画面が入れる）。</summary>
+    public (double Radius, bool RevealOnHover) Blur { set => items?.Blur = value; }
+
+    /// <summary>このサイトは、作品を並べずにページをそのまま見せるか（サイトごとに覚える）。</summary>
+    public bool IsPlain
+    {
+        get => PlainSites.Contains(source);
+        set
+        {
+            var sites = PlainSites.Where(s => s != source).ToList();
+            if (value)
+                sites.Add(source);
+            store.SetSetting(SettingKeys.PlainSites, sites.Count > 0 ? string.Join(',', sites) : null);
+            UpdateItems();
+            Changed?.Invoke();
+            FocusPage();
+        }
+    }
+
+    string[] PlainSites => store.GetSetting(SettingKeys.PlainSites)?.Split(',', StringSplitOptions.RemoveEmptyEntries) ?? [];
+
+    void InitItems()
+    {
+        if (!CanHide)
+            return;
+        items = new SiteItemsView(wide: source == Sources.Rule34Video) { Hide = Hides, FetchPicture = FetchPictureAsync, FillMenu = FillItemMenu };
+        items.Pressed += PressListed;
+        items.Opened += item => Navigate(item.Url);
+        items.MoreRequested += () =>
+        {
+            moreLimit.Stop();
+            moreLimit.Start();
+            GoNextPage();
+        };
+        items.Changed += () => { UpdateHint(); Changed?.Invoke(); };
+        toPlain.Tick += (_, _) =>
+        {
+            toPlain.Stop();
+            if (page is { Kind: SitePageKind.None })
+                SetOnList(false);
+        };
+        moreLimit.Tick += (_, _) =>
+        {
+            moreLimit.Stop();
+            if (!items.IsReadingMore)
+                return;
+            items.StopReading();
+            status("続きのページが届きませんでした。もう一度「続きを読む」を押すか、「サイトのページ」で確かめてください。");
+        };
+        ContentHost.Children.Add(items);
+        StripHost.Content = MakeStrip();
+        UpdateItems();
+    }
+
+    // ───────────── 出し分け ─────────────
+
+    /// <summary>ほかのページへ移り始めた。作品のページなら、すぐサイトのページに替える。</summary>
+    void OnLeaving(string url)
+    {
+        if (Sources.TryParseUrl(url, out var s, out _) && s == source)
+            SetOnList(false);
+    }
+
+    /// <summary>ページの中身が分かった。</summary>
+    void OnPageShown(PageBarState now)
+    {
+        if (items is null)
+            return;
+        toPlain.Stop();
+        items.HasNext = now.Next > 0;
+        if (now.Kind is SitePageKind.List or SitePageKind.Creator)
+            SetOnList(true);
+        else
+        {
+            if (now.Kind == SitePageKind.Item)
+                SetOnList(false);
+            else if (onList)
+                toPlain.Start();
+            else
+                UpdateItems();
+        }
+    }
+
+    void SetOnList(bool value)
+    {
+        if (items is null)
+            return;
+        onList = value;
+        if (!value)
+            items.StopReading();
+        UpdateItems();
+    }
+
+    /// <summary>作品の並びとサイトのページの、どちらを出すか。</summary>
+    void UpdateItems()
+    {
+        if (items is null)
+            return;
+        var shows = ShowsItems;
+        frame.IsAside = shows;
+        items.Visibility = shows ? Visibility.Visible : Visibility.Collapsed;
+        items.IsLoading = IsLoading || page is null || items.IsEmpty;
+        // 切り替えの段は、作品の並ぶページだけ。読み込みの間は、ページの高さが変わらないようにそのまま
+        if (IsList || !onList)
+            StripHost.Visibility = Visibility.Collapsed;
+        else if (shows || page is { Kind: SitePageKind.List or SitePageKind.Creator })
+            StripHost.Visibility = Visibility.Visible;
+        foreach (var (plain, button) in modes)
+            button.Tag = plain == IsPlain;
+        UpdateHint();
+    }
+
+    FrameworkElement MakeStrip()
+    {
+        var theme = items!;
+        hint = new TextBlock { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "SubtleTextBrush");
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 0, 0) };
+        foreach (var (text, plain, tip) in new[] { ("作品を並べる", false, "読み取った作品だけを並べる"), ("サイトのページ", true, "サイトのページをそのまま見る（分類・並べ替え・ログインなど）") })
+        {
+            var button = modes[plain] = new Button
+            {
+                Content = text, ToolTip = tip, Style = (Style)theme.FindResource("SegmentButton"), FontFamily = (FontFamily)theme.FindResource("UiFont"), FontSize = 13, Width = double.NaN, MinWidth = 108,
+            };
+            AutomationProperties.SetName(button, text);
+            button.Click += (_, _) => IsPlain = plain;
+            buttons.Children.Add(button);
+        }
+        DockPanel.SetDock(buttons, Dock.Right);
+        return new DockPanel { Margin = new Thickness(0, 0, 0, 8), Children = { buttons, hint } };
+    }
+
+    void UpdateHint()
+    {
+        if (hint is null)
+            return;
+        hint.Text = !ShowsItems || items!.IsEmpty ? "" : "押すと保存、もう一度押すと取りやめ。作品のページは、左上のボタンか右クリックから。" + (items.HiddenCount > 0 ? $"　見たもの {items.HiddenCount}件を隠しています" : "");
+    }
+
+    // ───────────── 作品 ─────────────
+
+    /// <summary>ページから読み取った作品が届いた。</summary>
+    void ShowItems(List<PageItem> found)
+    {
+        if (items is null || found.Count == 0)
+            return;
+        moreLimit.Stop();
+        items.Show([.. found.Select(i => (i.Id, i.Url, i.Title, i.Thumb))], made => SetStates(made));
+        UpdateItems();
+    }
+
+    List<SiteItem> SetStates(IReadOnlyList<SiteItem> list)
+    {
+        var states = store.GetStates(source, list.Select(i => i.Id).ToList());
+        return [.. list.Where(i =>
+        {
+            states.TryGetValue(i.Id, out var state);
+            return i.SetState(state?.Reviewed ?? false, state?.Saved ?? false, downloads.Find(source, i.Id));
+        })];
+    }
+
+    void RefreshItems(IReadOnlyCollection<string> ids)
+    {
+        if (items is null)
+            return;
+        var wanted = ids.ToHashSet();
+        items.Refresh(SetStates([.. items.Items.Where(i => wanted.Contains(i.Id))]));
+    }
+
+    /// <summary>帯の数を、並べた作品の数にする。</summary>
+    PageBarState? Counted(PageBarState? page)
+    {
+        if (page is not { Kind: SitePageKind.List or SitePageKind.Creator } || !ShowsItems || items!.IsEmpty)
+            return page;
+        var all = items.Items.ToList();
+        return page with { Shown = all.Count, Fresh = all.Count(i => i.IsFresh), Seen = all.Count(i => i.IsSeen && !i.IsTouched) };
+    }
+
+    static PageItem AsPageItem(SiteItem item) => new(item.Id, item.Url, item.Title, item.Thumb);
+
+    IEnumerable<PageItem> ListedItems() => ShowsItems ? items!.Items.Select(AsPageItem) : [];
+
+    /// <summary>見終わった作品は、並びが動かないように、隠さずに薄くする。</summary>
+    void MarkDone(IEnumerable<string> ids)
+    {
+        if (items is null)
+            return;
+        var done = ids.ToHashSet();
+        foreach (var item in items.Items.Where(i => done.Contains(i.Id)))
+            item.IsDone = true;
+    }
+
+    /// <summary>並べた作品を押した: 保存、待っている・保存している間なら取りやめ。</summary>
+    void PressListed(SiteItem item)
+    {
+        var now = Environment.TickCount64;
+        if (item.PressedAt != long.MinValue && now - item.PressedAt < PressGap)
+            return;
+        if (item.IsSaved)
+        {
+            status($"もう保存してあります：{item.Name}");
+            return;
+        }
+        item.PressedAt = now;
+        item.IsTouched = true;
+        if (item.IsBusy)
+        {
+            Withdraw(AsPageItem(item));
+            return;
+        }
+        StartDownload(AsPageItem(item));
+        _ = RecordAuthorsAsync([AsPageItem(item)]);
+    }
+
+    void FillItemMenu(SiteItem item, ContextMenu menu)
+    {
+        Add(item.IsSaved ? "保存済み" : item.IsBusy ? "保存を取りやめる" : "保存する", () => { item.PressedAt = long.MinValue; PressListed(item); }, !item.IsSaved);
+        Add("確認済みにする", () => Confirm([AsPageItem(item)]), !item.IsReviewed);
+        menu.Items.Add(new Separator());
+        Add("作品のページを開く", () => Navigate(item.Url));
+        Add("既定のブラウザーで開く", () => CreatePages.OpenUrl(item.Url));
+        Add("URL をコピー", () => status(CreatePages.Copy(item.Url) ? "URL をコピーしました。" : "URL をコピーできませんでした。"));
+
+        void Add(string text, Action act, bool isEnabled = true)
+        {
+            var entry = new MenuItem { Header = text, IsEnabled = isEnabled };
+            entry.Click += (_, _) => act();
+            menu.Items.Add(entry);
+        }
+    }
+
+    /// <summary>絵のファイル。保存した作品の控えがあればそれを、なければサイトで見えている絵を取ってくる。</summary>
+    async Task<string?> FetchPictureAsync(SiteItem item)
+    {
+        var saved = downloads.Thumbs.PathFor(source, item.Id);
+        if (File.Exists(saved))
+            return saved;
+        return await downloads.Thumbs.Browsing.FetchAsync(source, item.Id, item.Thumb, IsSiteUrl(Address) ? Address : item.Url);
+    }
+
+    /// <summary>見本の画面: 架空の作品を並べる。</summary>
+    internal void ShowDemoItems(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb)> found)
+    {
+        items?.Show(found, made => SetStates(made));
+        UpdateItems();
+    }
+}

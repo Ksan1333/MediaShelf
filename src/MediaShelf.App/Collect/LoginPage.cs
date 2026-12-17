@@ -19,8 +19,9 @@ internal sealed class LoginPage : UserControl, ISiteScreen
     public LoginPage(Action back, Action<string> status)
     {
         (this.back, this.status) = (back, status);
-        WebViewSleep.Attach(this, view); // 見ていないあいだはページを眠らせる
-        Content = view;
+        var frame = new BrowserFrame(view);
+        Content = frame;
+        WebViewSleep.Attach(frame, view); // 見ていないあいだはページを眠らせる
     }
 
     public event Action? Changed;

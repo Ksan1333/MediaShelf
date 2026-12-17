@@ -156,6 +156,8 @@ public static class SettingKeys
     public const string HideSeen = "hide_seen";
     /// <summary>作品を隠せないサイトの一覧で、もう見た作品を薄くするか。"false" 以外（既定）は薄くする。</summary>
     public const string DimSeen = "dim_seen";
+    /// <summary>作品を並べずに、サイトのページをそのまま見せるサイト（提供元のカンマ区切り。2026-12-17）。</summary>
+    public const string PlainSites = "plain_sites";
     /// <summary>ダウンロードの画面の絵の大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>
     public const string ArrivalSize = "arrival_size";
     /// <summary>作者別のカードの大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>

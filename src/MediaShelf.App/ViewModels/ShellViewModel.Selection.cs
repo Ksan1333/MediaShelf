@@ -186,7 +186,11 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>リスト表示で選択が変わったとき（Ctrl / Shift はリストが処理し、印だけが変わる）。</summary>
-    public void NotifyListSelectionChanged() => OnSelectionChanged();
+    public void NotifyListSelectionChanged()
+    {
+        if (_areaBase is null) // 囲んでいる間は、離したときに 1 回だけ
+            OnSelectionChanged();
+    }
 
     private void OnSelectionChanged()
     {

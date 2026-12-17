@@ -14,6 +14,7 @@ namespace MediaShelf.Tests;
 /// 2026-11-17 ユーザー指摘「MediaShelf が重い。集める機能を集約したのがまずかったのか？」: 見ていないサイトの画面のブラウザを眠らせる。
 /// この PC の WebView2 を、見えない窓（画面には出ない）の中で動かして確かめる。ページはテストの中で作る（外のサイトにはつながない）。
 /// </summary>
+[Collection(ViewCollection.Name)] // SiteFlowTests がブラウザの起動の引数（環境変数）を変えるので、同時に動かさない
 public sealed class WebViewSleepTests
 {
     /// <summary>集めるのブラウザと同じ起動の引数（隠れたページも速さを落とさない）。</summary>

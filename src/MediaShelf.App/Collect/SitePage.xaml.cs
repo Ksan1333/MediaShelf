@@ -30,6 +30,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     readonly string home;
     readonly Action<string> status;
     readonly WebView2 view = new();
+    readonly BrowserFrame frame;
 
     /// <summary>
     /// 取込リストの画面。初めて出したときに作る（2026-12-15: 日付の欄と表の部品が重く、サイトを最初に開くと、見えていないこの画面だけで約 0.4 秒止まっていた）。
@@ -60,8 +61,10 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         this.source = source;
         this.home = home;
         this.status = status;
-        ContentHost.Children.Add(view);
-        WebViewSleep.Attach(this, view); // 2026-11-17: 見ていないあいだはページを眠らせる
+        frame = new BrowserFrame(view);
+        ContentHost.Children.Add(frame);
+        InitItems();
+        WebViewSleep.Attach(frame, view); // 2026-11-17: 見ていないあいだはページを眠らせる
         downloads.Changed += (src, id) => { if (id.Length > 0 && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
         downloads.ProgressChanged += (src, id) => { if (id.Length > 0 && IsVisible && IdsShowing(src, id) is { Count: > 0 } ids) PushStates(ids); };
     }
@@ -77,7 +80,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         {
             source, host = HostPattern(source), pattern = ItemPattern(source),
             dlHint = source == Sources.Rule34Video ? "最高画質で保存" : "保存",
-            canHide = CanHide, hide = Hides,
+            canHide = CanHide, hide = Hides, list = CanHide,
             // X は動画がリンクの中にないので、動画付きの投稿（article）ごとにボタンを付ける
             // DLsite Play（play.dlsite.com）は作品のリンクがないことがあるので、サムネイルの画像の作品番号でも探す
             mode = source == Sources.X ? "x" : source == Sources.Dlsite ? "dlsite" : "links",
@@ -151,7 +154,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         // 別のページが届いたら、前のページの中身は忘れる（新しいページの overlay.js が送り直す。何も送らないページのために、8 秒たったら押せるようにする）
         core.ContentLoading += (_, _) => { Page = null; loadedAt = DateTimeOffset.Now; HoldFinish(TimeSpan.FromSeconds(8)); };
         // ページの読み込み中の印（2026-11-12）。上で止めた移動では出さない
-        core.NavigationStarting += (_, a) => { if (!a.Cancel) SetLoading(true); };
+        core.NavigationStarting += (_, a) => { if (!a.Cancel) { OnLeaving(a.Uri); SetLoading(true); } };
         core.NavigationCompleted += async (_, e) =>
         {
             SetLoading(false);
@@ -199,7 +202,10 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     public string? ReturnLabel => returnPoint.Armed ? returnPoint.Label : null;
 
-    public PageBarState? Page { get; private set; }
+    /// <summary>ページの中身。作品を自分で並べているときは、並べた作品の数にする（「続きを読む」で足した分も入る）。</summary>
+    public PageBarState? Page { get => Counted(page); private set => page = value; }
+
+    PageBarState? page;
 
     public bool IsList => view.Visibility != Visibility.Visible;
 
@@ -230,7 +236,11 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     public void SetHides(bool hide) => store.SetSetting(CanHide ? SettingKeys.HideSeen : SettingKeys.DimSeen, hide ? null : "false");
 
     /// <summary>隠す・出すの切り替えを、開いているページに伝える。</summary>
-    public void PushMode() => Post(new { type = "mode", hide = Hides });
+    public void PushMode()
+    {
+        items?.Hide = Hides;
+        Post(new { type = "mode", hide = Hides });
+    }
 
     /// <summary>設定画面などで保存先が変わったとき。</summary>
     public void RefreshFolder() => Changed?.Invoke();
@@ -240,19 +250,25 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     void SetLoading(bool loading)
     {
         IsLoading = loading;
+        UpdateItems();
         Changed?.Invoke();
     }
 
     /// <summary>見本の画面: 架空のページの状態を、すぐ押せる形で出す。</summary>
-    internal void ShowDemo(PageBarState page) => (Page, IsLoading, CanFinish) = (page, false, true);
+    internal void ShowDemo(PageBarState page)
+    {
+        (this.page, IsLoading, CanFinish) = (page, false, true);
+        OnPageShown(page);
+    }
 
     /// <summary>ページの中身が届いた（overlay.js の type: bar）。</summary>
     void ShowPage(PageBarState page)
     {
         // 新しいページか（Rule34Video は読み直さずに一覧だけを入れ替えるので、次のページの番号でも見分ける）
-        var turned = Page is null || Page.Next != page.Next;
-        Page = page;
+        var turned = this.page is null || this.page.Next != page.Next;
+        this.page = page;
         IsLoading = false; // 絵が遅れて届いていても、もう見られる
+        OnPageShown(page);
         if (turned) HoldFinish(Settle);
         else Changed?.Invoke();
     }
@@ -354,11 +370,14 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 case "cancel":
                     foreach (var item in Items(root.GetProperty("items"))) Withdraw(item);
                     break;
+                case "list":
+                    ShowItems([.. Items(root.GetProperty("items"))]);
+                    break;
                 case "bar":
                     ShowPage(PageBarState.Parse(root));
                     break;
                 case "confirm":
-                    Confirm(Items(root.GetProperty("shown")).ToList());
+                    Confirm([.. Items(root.GetProperty("shown")).Concat(ListedItems()).DistinctBy(i => i.Id)]);
                     finishing?.TrySetResult();
                     break;
             }
@@ -426,6 +445,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     void Confirm(List<PageItem> shown)
     {
         if (shown.Count == 0) return;
+        MarkDone(shown.Select(i => i.Id));
         store.MarkReviewed(source, shown.Select(i => (i.Id, (string?)i.Url, i.Title)));
         status($"{Sources.DisplayName(source)} の {shown.Count}件を確認済みにしました。");
         PushStates(shown.Select(i => i.Id));
@@ -657,9 +677,10 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>ページ上のバッジに、確認・保存・進捗の状態を送る。</summary>
     void PushStates(IEnumerable<string> ids)
     {
-        if (view.CoreWebView2 is null) return;
         var list = ids.Distinct().ToList();
         if (list.Count == 0) return;
+        RefreshItems(list);
+        if (view.CoreWebView2 is null) return;
         var saved = store.GetStates(source, list);
         // ASMR Online の作品は DLsite の作品番号なので、DLsite で保存した作品も保存済みとして出す。
         // 翻訳版を日本語版の DLsite の保存に回したものは、回した先の保存の状態（待機・進み具合・失敗・保存済み）を出す（2026-11-12）
@@ -709,7 +730,11 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>サイトの最初のページ。</summary>
     public void GoHome() { finishedAt = null; returnPoint.Clear(); ShowSite(); Navigate(home); }
 
-    public void FocusPage() => view.Focus();
+    public void FocusPage()
+    {
+        if (ShowsItems) items!.FocusItems();
+        else view.Focus();
+    }
 
     public void PressItem() => BarAction("item");
 
@@ -725,6 +750,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         else
             review.Reload();
         review.Visibility = Visibility.Visible;
+        UpdateItems();
         Changed?.Invoke();
     }
 
@@ -733,6 +759,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         if (review is not null) review.Visibility = Visibility.Collapsed;
         view.Visibility = Visibility.Visible;
+        UpdateItems();
         Changed?.Invoke();
     }
 

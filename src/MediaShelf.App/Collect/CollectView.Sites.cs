@@ -13,6 +13,7 @@ using MediaShelf.App.Diagnostics;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
 using MediaShelf.Collecting;
+using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.Collect;
 
@@ -88,6 +89,13 @@ public sealed partial class CollectView : ISiteBrowser
         if (shell.Create is { } create)
             create.DownloadsChanged += timer.Start;
 
+        shell.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is not (nameof(ShellViewModel.BlurEnabled) or nameof(ShellViewModel.BlurFrom) or nameof(ShellViewModel.BlurStrength) or nameof(ShellViewModel.RevealOnHover)))
+                return;
+            foreach (var page in created.Values.OfType<SitePage>())
+                page.Blur = SiteBlur;
+        };
         SetUpAddress();
         return made;
     }
@@ -111,6 +119,9 @@ public sealed partial class CollectView : ISiteBrowser
         UpdateAddress();
         BrowserChanged?.Invoke();
     }
+
+    /// <summary>並べた作品の絵のぼかし（ダウンロードの画面と同じ決まり）。</summary>
+    (double Radius, bool RevealOnHover) SiteBlur => (shell.BlurEnabled && shell.BlurFrom <= AgeRating.R18 ? shell.BlurRadius : 0, shell.RevealOnHover);
 
     static bool IsCreateSite(string name) => CreateSites.All.Any(s => s.Name == name);
 
@@ -171,14 +182,21 @@ public sealed partial class CollectView : ISiteBrowser
             site.ShowList();
         }
         else if (kind != "site-loading")
+        {
+            if (kind != "site-item" && downloads is not null)
+                site.ShowDemoItems(DemoArrivals.SiteItems(store!, downloads, site.Source, seen: kind == "site-creator" ? 0 : 7));
             site.ShowDemo(kind switch
             {
                 "site-item" => new PageBarState(SitePageKind.Item, Bulk: "架空の作者", Item: SiteItemState.Busy, Percent: 62),
                 "site-creator" => new PageBarState(SitePageKind.Creator, Shown: 24, Fresh: 24, Next: 2, Bulk: "架空の作者"),
                 _ => new PageBarState(SitePageKind.List, Shown: 25, Fresh: 18, Seen: 7, Next: 2),
             });
+        }
         UpdateSites();
     }
+
+    /// <summary>今のサイトで並べている作品（見本の画面・テスト）。</summary>
+    internal SiteItemsView? SiteItems => Site is { ShowsItems: true } site ? site.ItemsView : null;
 
     // ───────────── 押したとき ─────────────
 
@@ -305,6 +323,8 @@ public sealed partial class CollectView : ISiteBrowser
             menu.Items.Add(new Separator());
             if (site is { IsList: false, Page: { Shown: > 0 } page })
                 Add(menu, $"並んでいる {page.Shown}件を確認済みにする", () => _ = site.FinishAsync(), isEnabled: site.CanFinish);
+            if (site is { CanHide: true, IsList: false })
+                Add(menu, "作品を並べず、サイトのページをそのまま見る", () => site.IsPlain = !site.IsPlain, site.IsPlain);
             Add(menu, site.CanHide ? "もう見た作品を隠す" : "もう見た作品を薄くする", () => SetHides(!site.Hides), site.Hides);
             menu.Items.Add(new Separator());
             Add(menu, "最初のページを開く", site.GoHome);

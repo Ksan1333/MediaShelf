@@ -507,9 +507,29 @@
       if (Date.now() < topWhenChanged) { topWhenChanged = 0; scrollTo({ top: 0 }); }
     }
     nextNumber = findNext()?.number || 0;
+    sendList();
     applyHide();
     queueLayout();
     updateBar();
+  }
+
+  // ───── アプリが自分で並べる一覧（cfg.list。Rule34Video・hitomi.la・Pawchive） ─────
+  // 並んでいる作品を、ページの並びの順に送る。中身が変わらなければ送らない
+  let lastList = '';
+  function sendList() {
+    if (!cfg.list || pageId || document.readyState === 'loading') return;
+    const rows = new Map();
+    const links = [...entries].filter(([a]) => a.isConnected).sort(([a], [b]) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+    for (const [a, { id }] of links) {
+      const row = rows.get(id) || { ...known[id], thumb: '' };
+      if (!row.thumb) row.thumb = thumbOf(a);
+      rows.set(id, row);
+    }
+    if (!rows.size) return;
+    const items = [...rows.values()], json = JSON.stringify(items);
+    if (json === lastList) return;
+    lastList = json;
+    send({ type: 'list', items });
   }
 
   // ───── アプリの帯（2026-11-12 から、ページの下ではなくアプリの側に出す。ここは中身を送り、押されたら動く） ─────
@@ -592,7 +612,7 @@
     // 「戻る」で前のページがそのまま出てきたとき（読み直しではないので、この続きが動く）は、状態を読み直す
     addEventListener('pageshow', (e) => {
       if (!e.persisted) return;
-      lastBar = '';
+      lastBar = lastList = '';
       const all = Object.values(known);
       if (all.length) send({ type: 'scan', items: all });
       scan();

@@ -916,6 +916,24 @@ public sealed class PlaybackTests : IDisposable
         });
     }
 
+    /// <summary>ブラウザは WPF の部品より前に描かれるので、動画などを重ねている間は隠し、閉じたら戻す。並べて表示では隠さない（2026-12-17）。</summary>
+    private void Browser_IsHidden_WhileAVideoCoversIt() => UiThread.Run(async () =>
+    {
+        var (_, shell, _) = DemoShell(new FakeFactory());
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        UiThread.Layout(view, 1280, 800);
+        var host = (System.Windows.DependencyObject)view.FindPart("CollectHost")!;
+        Assert.False(MediaShelf.App.Collect.BrowserFrame.GetIsCovered(host));
+
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空アニメ - 01"));
+        Assert.True(shell.IsVideoOpen);
+        Assert.True(MediaShelf.App.Collect.BrowserFrame.GetIsCovered(host));
+
+        shell.ClosePlayerCommand.Execute(null);
+        UiThread.Layout(view, 1280, 800); // 戻すのは、次の動画が開かないと分かってから
+        Assert.False(MediaShelf.App.Collect.BrowserFrame.GetIsCovered(host));
+    });
+
     /// <summary>操作の段は、広いと 1 段。狭いと位置のスライダーを上に分け、もっと狭いと作品の操作を下に分ける。送りは左の端・作品の操作は右の端から動かない。</summary>
     [Theory]
     [InlineData(1000, 1)]
@@ -1446,5 +1464,8 @@ public sealed class PlaybackTests : IDisposable
 
         [Fact]
         public void ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu() => _tests.ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu();
+
+        [Fact]
+        public void Browser_IsHidden_WhileAVideoCoversIt() => _tests.Browser_IsHidden_WhileAVideoCoversIt();
     }
 }

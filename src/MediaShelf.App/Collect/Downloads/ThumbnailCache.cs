@@ -21,6 +21,32 @@ public sealed class ThumbnailCache(string folder)
         return c;
     }
 
+    /// <summary>サイトの作品を並べて見るための絵（保存していない作品の分も入るので、別の場所に置き、数日で消す）。</summary>
+    public ThumbnailCache Browsing => field ??= OpenBrowsing();
+
+    private ThumbnailCache OpenBrowsing()
+    {
+        var pages = Path.Combine(folder, "pages");
+        _ = Task.Run(() => Prune(pages, DateTime.UtcNow.AddDays(-3)));
+        return new ThumbnailCache(pages);
+    }
+
+    /// <summary>before より前に取った絵を消す。</summary>
+    internal static void Prune(string folder, DateTime before)
+    {
+        try
+        {
+            if (!Directory.Exists(folder))
+                return;
+            foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*.img"))
+            {
+                if (file.LastWriteTimeUtc < before)
+                    file.Delete();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // 次に開いたときに消す
+    }
+
     public string PathFor(string source, string id) => Path.Combine(folder, $"{source}-{id}.img");
 
     /// <summary>控えのある絵のファイルの名前（何千件もあるかどうかを 1 つずつ聞かずに済むように）。裏で呼ぶ。</summary>

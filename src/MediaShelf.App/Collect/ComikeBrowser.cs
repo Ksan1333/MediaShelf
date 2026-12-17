@@ -38,8 +38,9 @@ public sealed partial class ComikeBrowser : UserControl
     {
         this.status = status;
         this.environment = environment;
-        Content = view;
-        WebViewSleep.Attach(this, view);
+        var frame = new BrowserFrame(view);
+        Content = frame;
+        WebViewSleep.Attach(frame, view);
         IsVisibleChanged += (_, e) => { if (e.NewValue is true && pending is not null) _ = StartAsync(); };
     }
 

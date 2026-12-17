@@ -4,4 +4,7 @@ namespace MediaShelf.App.Views;
 public partial class ActivityPanel : ShellPage
 {
     public ActivityPanel() => InitializeComponent();
+
+    /// <summary>札（出す作業がないときは隠れている）。</summary>
+    internal System.Windows.FrameworkElement Card => Body;
 }

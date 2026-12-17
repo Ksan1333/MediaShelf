@@ -30,6 +30,7 @@ public partial class ShellView : UserControl
         VideoPlayer.FullScreenRequested += ToggleFullScreen;
         VideoPlayer.WorkMenuRequested += () => OpenViewedWorkMenu(VideoPlayer, overVideo: true); // v0.72.0
         InitHoverPreview();
+        InitCovers();
         // 窓のボタン（タブの帯の右上）: 最大化と元に戻すの絵を窓の状態に合わせる
         Loaded += (_, _) =>
         {
@@ -84,6 +85,7 @@ public partial class ShellView : UserControl
                 ShowCreate(shell);
                 if (shell.IsSettingsPage)
                     Page<SettingsPage>(SettingsHost).ShowCollectSettings(shell);
+                UpdateLoadingPill(shell);
                 ApplySplitLayout(); // 2026-11-22: 画面を作る前にギャラリーと並べてビューアを開いていたとき
             }
         };
@@ -360,6 +362,10 @@ public partial class ShellView : UserControl
             (PageOf(SettingsHost) as SettingsPage)?.Update(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsVideoOpen))
             UpdateVideoArea();
+        if (e.PropertyName is nameof(ShellViewModel.IsViewerOpen) or nameof(ShellViewModel.IsVideoOpen) or nameof(ShellViewModel.IsViewedHolding))
+            UpdateCovers();
+        if (e.PropertyName is nameof(ShellViewModel.IsCollectPage) or nameof(ShellViewModel.IsComikePage))
+            UpdateLoadingPill(shell);
         if (e.PropertyName is nameof(ShellViewModel.IsSplitShown) or nameof(ShellViewModel.SplitRatio))
             ApplySplitLayout();
         if (e.PropertyName == nameof(ShellViewModel.DuplicatePageText))
@@ -392,6 +398,11 @@ public partial class ShellView : UserControl
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
         var pressed = new KeyChord(Keyboard.Modifiers, key);
         if (shell.TakeRecordedKey(pressed)) // 設定の「キーボード」で、新しいキーを待っている
+        {
+            e.Handled = true;
+            return;
+        }
+        if (key == Key.Escape && List.EndMarquee(cancel: true)) // ドラッグで囲んでいる途中
         {
             e.Handled = true;
             return;
@@ -722,6 +733,7 @@ public partial class ShellView : UserControl
             Grid.SetColumn(element, column);
             Grid.SetColumnSpan(element, span);
         }
+        UpdateCovers();
     }
 
     /// <summary>区切りをドラッグし終えた: 右のビューアの幅の割合を覚える（星の値を割合に戻す）。</summary>

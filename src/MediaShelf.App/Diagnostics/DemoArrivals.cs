@@ -155,6 +155,27 @@ internal static class DemoArrivals
         }
     }
 
+    /// <summary>サイトの一覧に並べる架空の作品（保存中・待機中・保存済みと、もう見たものを混ぜる）。絵も作る。</summary>
+    public static List<(string Id, string Url, string? Title, string? Thumb)> SiteItems(Store store, DownloadService downloads, string source, int seen)
+    {
+        var items = new List<(string Id, string Url, string? Title, string? Thumb)>();
+        for (var i = 0; i < 25; i++)
+        {
+            var id = source == Sources.Pawchive ? $"patreon.{100 + i}.{900000 + i}" : (900000 + i).ToString();
+            items.Add((id, Sources.CanonicalUrl(source, id), Titles[(i * 7 + 3) % Titles.Length] + (i % 6 == 2 ? "　とても長い題名のときに 2 行で切れるかを見るための見本の作品" : ""), "https://example.invalid/" + id));
+            SavePicture(downloads.Thumbs.Browsing, source, id, 6000 + i * 13);
+        }
+        store.MarkReviewed(source, items.Skip(25 - seen).Select(i => (i.Id, (string?)i.Url, i.Title)));
+        foreach (var (at, state, percent) in new[] { (1, DownloadState.Downloading, 64.0), (2, DownloadState.Waiting, -1), (6, DownloadState.Failed, -1) })
+        {
+            var job = new DownloadJob(source, items[at].Id, items[at].Url, items[at].Title) { AddedAt = Now, State = state };
+            if (percent > 0)
+                job.SetBytes((long)(percent * 1_000_000), 100_000_000);
+            downloads.Jobs.Add(job);
+        }
+        return items;
+    }
+
     private static void SavePicture(ThumbnailCache thumbs, string source, string id, int seed)
     {
         var (width, height) = source switch

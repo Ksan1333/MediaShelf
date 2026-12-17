@@ -28,14 +28,30 @@ public partial class ShellMenus : ResourceDictionary
         {
             _openedCards.AddOrUpdate(menu, card);
             shell.PrepareCardMenu(card);
+            AddExplorerItems(menu, shell);
         }
+    }
+
+    /// <summary>エクスプローラーの右クリックと同じ項目を足す（ExplorerMenu。2026-12-17）。短いファイルのメニューは並べて、長いメニューは 1 段中に。</summary>
+    private static void AddExplorerItems(ContextMenu menu, ShellViewModel shell)
+    {
+        if (!ExplorerMenu.IsOn)
+            return;
+        var viewed = ReferenceEquals(menu.DataContext, shell); // ビューア・動画の上
+        var isFile = viewed ? shell.IsLooseAction : menu.DataContext is GalleryItem { IsDiskFile: true };
+        _ = ExplorerMenu.AttachAsync(menu, shell.MenuPaths(viewed), nested: !isFile,
+            name => shell.StatusText = $"「{name}」を実行できませんでした");
     }
 
     /// <summary>作品の右クリックのメニューを開いた: カードのメニューの相手が残っていても使わない（相手は選んでいる作品）。</summary>
     private void OnWorkMenuOpened(object sender, RoutedEventArgs e)
     {
         if (Shell is { } shell)
+        {
             shell.ForgetCardMenu();
+            if (sender is ContextMenu menu)
+                AddExplorerItems(menu, shell);
+        }
     }
 
     /// <summary>閉じた: 項目の実行（閉じたあとに動く）が済んでから、相手を忘れる。</summary>

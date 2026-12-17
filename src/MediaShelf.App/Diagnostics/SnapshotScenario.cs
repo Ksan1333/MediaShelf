@@ -882,7 +882,14 @@ public static class SnapshotScenario
             {
                 if (options.SettingsTab is null)
                     siteView.SelectTab("hitomi.la"); // 巡回の 2 つ目（1 つ目は見終わったところ）
-                siteView.ShowDemoPageBar(options.Dialog); // 上の帯（ページの中身はブラウザが別の窓に描くので写らない）
+                siteView.ShowDemoPageBar(options.Dialog); // 上の帯と、並べた作品（サイトのページそのものは、ブラウザが別の窓に描くので写らない）
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                for (var i = 0; i < 100 && siteView.SiteItems is { HasPictures: false } siteItems; i++)
+                {
+                    siteItems.WantPictures();
+                    Wait(Task.Delay(50));
+                }
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 if (options.Dialog == "site-list")
                 {
                     SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);

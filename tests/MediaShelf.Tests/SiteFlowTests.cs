@@ -245,4 +245,137 @@ public sealed class SiteFlowTests : IDisposable
             await collect.CloseAsync();
         }
     });
+
+    // ───────────── 作品を並べる（2026-12-17） ─────────────
+
+    private static SitePage Page(CollectWindow collect, string name) => (SitePage)collect.Created[name];
+
+    private static BrowserFrame Frame(CollectWindow collect, string source) => (BrowserFrame)collect.Browsers.Single(b => b.Page == source).Browser.Parent;
+
+    /// <summary>サイトのページの代わりに作品が並ぶ。押すと保存、もう一度で取りやめ。作品のページではサイトのページを出し、戻ると並びに戻る。</summary>
+    [Fact]
+    public void Works_AreListedInsteadOfThePage_AndPressedToSave() => UiThread.Run(async () =>
+    {
+        var collect = Open(store => store.MarkReviewed(Sources.Rule34Video, VideoIds(1).Take(4).Select(id => (id, (string?)null, (string?)null))));
+        try
+        {
+            collect.View.Show(ShellViewModel.SitesLabel);
+            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 20件", "一覧");
+            var page = Page(collect, "Rule34Video");
+            var items = page.ItemsView!;
+            Assert.True(page.ShowsItems);
+            Assert.True(Frame(collect, Sources.Rule34Video).IsAside); // ページは画面の外で動いている
+            Assert.Equal(VideoIds(1).Skip(4), items.Tiles.Select(t => t.Item.Id)); // ページの並びの順。もう見たものは出さない
+            Assert.Equal((4, "架空の動画 1005"), (items.HiddenCount, items.Tiles[0].Item.Name));
+
+            var tile = items.Tiles[0];
+            tile.Press(new Point(100, 100));
+            tile.Press(new Point(100, 100)); // ダブルクリック
+            var job = Assert.Single(collect.Downloads.Jobs);
+            Assert.Equal(("1005", DownloadState.Waiting), (job.Id, job.State));
+            Assert.Equal("待機中", tile.Item.StatusText);
+            Assert.Contains(tile, items.Tiles);
+            await Task.Delay(900);
+            tile.Press(new Point(100, 100));
+            Assert.Empty(collect.Downloads.Jobs);
+            Assert.Contains(tile, items.Tiles); // 取りやめても、その場に残る
+
+            tile.Press(new Point(20, 20)); // 左上のボタン: 作品のページ
+            await CollectWindow.WaitAsync(() => collect.Bar.ItemButton.Visibility == Visibility.Visible, "作品のページ");
+            Assert.False(page.ShowsItems);
+            Assert.False(Frame(collect, Sources.Rule34Video).IsAside);
+            page.GoBack();
+            await CollectWindow.WaitAsync(() => page.ShowsItems, "並びに戻る");
+            Assert.Contains(tile, items.Tiles); // 同じページなので、並べ直さない
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
+    /// <summary>「続きを読む」は、確認済みにせずに次のページを足す。見終わったら、足した分も全部確認済みにする。</summary>
+    [Fact]
+    public void ReadingOn_AddsTheNextPage_AndFinishingConfirmsThemAll() => UiThread.Run(async () =>
+    {
+        var collect = Open();
+        try
+        {
+            collect.View.Show(ShellViewModel.SitesLabel);
+            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 24件", "一覧");
+            var items = Page(collect, "Rule34Video").ItemsView!;
+            await CollectWindow.PressAsync(items.MoreButton, "続きを読む");
+            await CollectWindow.WaitAsync(() => items.Tiles.Count == 48, "2 ページ目を足す");
+            Assert.Equal(VideoIds(1).Concat(VideoIds(2)), items.Tiles.Select(t => t.Item.Id));
+            Assert.Equal(0, Reviewed(collect, Sources.Rule34Video, VideoIds(1)));
+            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 48件" && collect.Bar.NextPageButton.Content is "3ページ目へ", "帯の数");
+
+            await CollectWindow.PressAsync(collect.Bar.NextPageButton, "3ページ目へ");
+            await CollectWindow.WaitAsync(() => items.Tiles.Count == 24 && items.Tiles[0].Item.Id == "3001", "3 ページ目");
+            Assert.Equal(48, Reviewed(collect, Sources.Rule34Video, VideoIds(1).Concat(VideoIds(2))));
+            Assert.Equal(0, Reviewed(collect, Sources.Rule34Video, VideoIds(3)));
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
+    /// <summary>「サイトのページ」にすると、これまでどおりページを見せる（サイトごとに覚える）。</summary>
+    [Fact]
+    public void ThePlainPage_CanBeShownInstead_PerSite() => UiThread.Run(async () =>
+    {
+        var collect = Open(store => store.SetSetting(SettingKeys.PlainSites, Sources.Rule34Video));
+        try
+        {
+            collect.View.Show(ShellViewModel.SitesLabel);
+            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 24件", "一覧");
+            var page = Page(collect, "Rule34Video");
+            Assert.False(page.ShowsItems);
+            Assert.False(Frame(collect, Sources.Rule34Video).IsAside);
+            page.IsPlain = false;
+            Assert.True(page.ShowsItems);
+            Assert.Equal(24, page.ItemsView!.Tiles.Count);
+            Assert.Null(collect.Store.GetSetting(SettingKeys.PlainSites));
+
+            collect.View.SelectTab("Pawchive");
+            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 50件", "Pawchive");
+            Assert.Equal(50, Page(collect, "Pawchive").ItemsView!.Tiles.Count);
+            collect.View.SelectTab("X");
+            Assert.Null(Page(collect, "X").ItemsView); // ほかのサイトは、ページのまま
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
+    /// <summary>動画などを重ねたら、ブラウザは隠れる（別の窓なので、そのままだと重ねたものの上に描かれる）。下の端に重ねるときは、その分だけ短くなる。</summary>
+    [Fact]
+    public void TheBrowser_MakesRoom_ForWhatIsShownOverIt() => UiThread.Run(async () =>
+    {
+        var collect = Open(store => store.SetSetting(SettingKeys.PlainSites, Sources.Rule34Video));
+        try
+        {
+            collect.View.Show(ShellViewModel.SitesLabel);
+            await CollectWindow.WaitAsync(() => Count(collect) == "未確認 24件", "一覧");
+            var browser = collect.Browsers.Single(b => b.Page == Sources.Rule34Video).Browser;
+            Assert.True(browser.IsVisible);
+            BrowserFrame.SetIsCovered(collect.Host, true);
+            Assert.False(browser.IsVisible);
+            Assert.True(Page(collect, "Rule34Video").IsVisible); // 画面そのものは切り替えない（戻り先・並びを忘れないように）
+            BrowserFrame.SetIsCovered(collect.Host, false);
+            Assert.True(browser.IsVisible);
+
+            collect.Host.UpdateLayout();
+            var height = browser.ActualHeight;
+            BrowserFrame.SetBottomRoom(collect.Host, 90);
+            collect.Host.UpdateLayout();
+            Assert.Equal(height - 90, browser.ActualHeight, 0.5);
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
 }
