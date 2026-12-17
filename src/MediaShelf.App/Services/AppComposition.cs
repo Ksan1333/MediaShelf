@@ -148,6 +148,7 @@ public static class AppComposition
         {
             PinnedSource = new ExplorerPinnedFolders(), // 2026-12-16: エクスプローラーのお気に入り
             RefreshFoldersOnOpen = true, // 2026-11-13: 開いたフォルダーの変化を読む（テスト・見本の画面では読まない）
+            FallbackLibraryHome = ShellViewModel.DefaultLibraryHome, // 2026-12-17: メディアのフォルダーを MediaShelf が作る（テスト・見本の画面では作らない）
             ScrubVideoCards = true, // 2026-11-22: 動画のカードの上でマウスを左右に動かすとコマを出す
             WatchFileChanges = true, // 2026-11-22: ファイルの変更を見張って自動で反映する（テスト・見本の画面では見張らない）
         };

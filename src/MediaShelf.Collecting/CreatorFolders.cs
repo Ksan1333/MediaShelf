@@ -36,7 +36,8 @@ public static partial class CreatorFolders
     /// DLsite の作品の種類（音声・マンガ・動画）ごとの保存先。その種類の保存先、なければ DLsite の保存先、なければ共通の保存先。
     /// </summary>
     public static string? DlsiteRoot(Store store, string kind) =>
-        store.GetSetting(SettingKeys.SaveFolderFor(Dlsite.SettingSource(kind))) ?? FileNames.ResolveFolder(store, Sources.Dlsite);
+        FileNames.OwnFolder(store, Dlsite.SettingSource(kind)) ?? FileNames.OwnFolder(store, Sources.Dlsite)
+        ?? store.GetSetting(SettingKeys.SaveFolder) ?? FileNames.AutoFolder(store, Dlsite.SettingSource(kind));
 
     /// <summary>DLsite で保存した作品を入れるフォルダの名前（種類ごとの保存先の中。2026-11-29 ユーザー希望。ADR 0011）。</summary>
     public const string DlsiteFolderName = "Dlsite";
@@ -70,7 +71,7 @@ public static partial class CreatorFolders
 
     /// <summary>ASMR Online の保存先。ASMR Online の保存先、なければ DLsite の音声の保存先（なければ共通の保存先）。</summary>
     public static string? AsmrOneRoot(Store store) =>
-        store.GetSetting(SettingKeys.SaveFolderFor(Sources.AsmrOne)) ?? DlsiteRoot(store, Dlsite.Voice);
+        FileNames.OwnFolder(store, Sources.AsmrOne) ?? DlsiteRoot(store, Dlsite.Voice);
 
     /// <summary>
     /// ASMR Online の作品のフォルダ「保存先\作者^作者名」。作者名はサークルを登録した作者の名前か、サークル名。

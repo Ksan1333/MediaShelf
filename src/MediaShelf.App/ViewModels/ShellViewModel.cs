@@ -221,6 +221,7 @@ public sealed partial class ShellViewModel : ObservableObject
         IsSidebarCollapsed = view.SidebarCollapsed;
         TabsInSidebar = view.TabsInSidebar;
         DateRail = view.DateRail;
+        _libraryHome.Path = string.IsNullOrWhiteSpace(view.LibraryHome) ? null : view.LibraryHome;
         _closedGroups.UnionWith(view.ClosedSideGroups ?? []);
         RefreshNavSections();
         KeyMap = new KeyMap(view.Keys);
@@ -539,6 +540,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SidebarCollapsed: IsSidebarCollapsed,
             TabsInSidebar: TabsInSidebar,
             DateRail: DateRail,
+            LibraryHome: _libraryHome.Path,
             Theme: Themes.Palette.Chosen,
             Keys: KeyMap.Save(),
             LastDuplicates: _lastDuplicates,

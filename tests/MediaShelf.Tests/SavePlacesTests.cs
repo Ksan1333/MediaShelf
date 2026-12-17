@@ -1,0 +1,252 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using MediaShelf.App.Collect;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
+using MediaShelf.Collecting;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// フォルダーと保存先を MediaShelf に任せる（2026-12-17 ユーザー希望）: メディアは名前だけで足せ、サイトは入れるメディアで覚える。
+/// </summary>
+public sealed class SavePlacesTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly FakeVolumeCatalog _volumes = new();
+    private readonly LibraryService _library;
+    private readonly string _top;
+
+    public SavePlacesTests()
+    {
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), _volumes, new DirectoryWalker(new ZipInspector()));
+        _top = _temp.Combine("E", "Media");
+        Directory.CreateDirectory(_top);
+        _volumes.Set("vol-e", _temp.Combine("E"));
+    }
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _temp.Dispose();
+    }
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string fullPath) => OpenResult.Opened;
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
+    private sealed class Dialogs : IDialogService
+    {
+        public Func<MediaEditRequest, MediaEditOptions?, MediaEditRequest?> OnEdit { get; set; } = (_, _) => null;
+        public int Settings { get; private set; }
+
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+
+        public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults,
+            Func<MediaEditRequest, string?> validate, MediaEditOptions? options = null) => OnEdit(initial, options);
+
+        public MediaEditRequest? EditMediaSettings(string heading, MediaEditRequest initial, MediaEditRequest? defaults,
+            Func<MediaEditRequest, string?> validate, MediaEditOptions? options = null)
+        {
+            Settings++;
+            return OnEdit(initial, options);
+        }
+    }
+
+    private ShellViewModel Shell(Dialogs? dialogs = null, bool fallback = true)
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), dialogs ?? new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")))
+        {
+            FallbackLibraryHome = fallback ? _ => _top : null,
+        });
+        shell.Reload();
+        return shell;
+    }
+
+    private Store NewStore(ShellViewModel shell) => new(_temp.Combine("data", "collect.db")) { MediaFolder = shell.SaveFolderOf };
+
+    private async Task<string> AddAsync(ShellViewModel shell, Dialogs dialogs, string name, MediaKind openAs = MediaKind.Image)
+    {
+        dialogs.OnEdit = (initial, _) => initial with { Name = name, OpenAs = openAs };
+        await shell.AddMediaCommand.ExecuteAsync(null);
+        return shell.MediaRows.Single(r => r.Name == name).Media.Id;
+    }
+
+    [Fact]
+    public void AddingAMedia_NeedsOnlyAName_AndMediaShelfMakesTheFolder() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        string? shown = null;
+        dialogs.OnEdit = (initial, options) =>
+        {
+            shown = options!.AutoFolder!("架空の絵");
+            return initial with { Name = "架空の絵" };
+        };
+
+        await shell.AddMediaCommand.ExecuteAsync(null);
+
+        var path = Path.Combine(_top, "架空の絵");
+        Assert.Equal(path, shown); // 足す前に、どこに作るかを見せる
+        Assert.True(Directory.Exists(path));
+        var media = shell.MediaRows.Single(r => r.Name == "架空の絵").Media;
+        Assert.Equal(path, shell.FullPathOfMediaFolder(Assert.Single(media.Folders)));
+    });
+
+    [Fact]
+    public void WithoutAPlace_NothingIsMadeOnTheDisk() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs, fallback: false);
+        Assert.Null(shell.LibraryHomePath);
+        var id = await AddAsync(shell, dialogs, "架空の絵");
+        Assert.Empty(shell.MediaRows.Single(r => r.Media.Id == id).Media.Folders);
+        Assert.Empty(Directory.GetDirectories(_top));
+    });
+
+    [Fact]
+    public void TheHome_IsWhereMostMediaFoldersAre_AndCanBeChosen() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        await AddAsync(shell, dialogs, "架空の絵");
+        await AddAsync(shell, dialogs, "架空の本", MediaKind.Manga);
+        var plain = new ShellViewModel(_library, new NullOpener(), new Dialogs());
+        plain.Reload();
+        Assert.Equal(_top, plain.LibraryHomePath); // 2 つ並んでいる場所を選ぶ（渡した決め方は使わない）
+
+        var other = _temp.Combine("E", "Other");
+        shell.SetLibraryHome(other);
+        Assert.Equal(other, shell.LibraryHomePath);
+        Assert.Equal(other, Shell().LibraryHomePath); // 覚えている
+        shell.SetLibraryHome(null);
+        Assert.Equal(_top, shell.LibraryHomePath);
+    });
+
+    [Fact]
+    public void ChoosingAMediaForASite_MakesItsFolder_AndFollowsTheMedia() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        var store = NewStore(shell);
+        var id = await AddAsync(shell, dialogs, "架空の絵");
+
+        await shell.SetSaveMediaAsync(store, Sources.Pixiv, id);
+        Assert.Equal(Path.Combine(_top, "架空の絵"), FileNames.ResolveFolder(store, Sources.Pixiv));
+        Assert.Equal("架空の絵", shell.DescribeSavePlace(store, Sources.Pixiv));
+
+        // まだフォルダーのない基本メディアは、保存を始めるときに作ってメディアに足す
+        await shell.SetSaveMediaAsync(store, Sources.YouTube, null);
+        var video = shell.MediaRows.Single(r => r.Media.Id == BuiltinMedia.Video).Media;
+        Assert.Equal(FileNames.ResolveFolder(store, Sources.YouTube), shell.FullPathOfMediaFolder(Assert.Single(video.Folders)));
+        Assert.True(Directory.Exists(FileNames.ResolveFolder(store, Sources.YouTube)));
+        await Task.WhenAll(shell.EnsureSaveFolderAsync(store, Sources.YouTube), shell.EnsureSaveFolderAsync(store, Sources.YouTube));
+        Assert.Single(shell.MediaRows.Single(r => r.Media.Id == BuiltinMedia.Video).Media.Folders); // 2 回足さない
+    });
+
+    [Fact]
+    public void OldFolders_ThatAreAMediaFolder_BecomeTheMedia_AndOthersStay() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        var store = NewStore(shell);
+        var id = await AddAsync(shell, dialogs, "架空の絵");
+        var folder = Path.Combine(_top, "架空の絵");
+        store.SetSetting(SettingKeys.SaveFolderFor(Sources.Pixiv), folder + "\\");
+        store.SetSetting(SettingKeys.SaveFolderFor(Sources.YouTube), @"F:\架空の場所");
+        var before = FileNames.ResolveFolder(store, Sources.Pixiv)!.TrimEnd('\\');
+
+        shell.AdoptSaveFolders(store);
+
+        Assert.Null(store.GetSetting(SettingKeys.SaveFolderFor(Sources.Pixiv)));
+        Assert.Equal(id, store.GetSetting(SettingKeys.SaveMediaFor(Sources.Pixiv)));
+        Assert.Equal(before, FileNames.ResolveFolder(store, Sources.Pixiv)); // 保存する場所は変わらない
+        Assert.Equal(@"F:\架空の場所", FileNames.ResolveFolder(store, Sources.YouTube)); // 例外はそのまま
+
+        store.SetSetting(SettingKeys.SaveFolderFor(Sources.Pixiv), folder); // あとで自分で指定したものは、読み替えない
+        shell.AdoptSaveFolders(store);
+        Assert.Equal(folder, store.GetSetting(SettingKeys.SaveFolderFor(Sources.Pixiv)));
+    });
+
+    [Fact]
+    public void TheSiteMenu_ChoosesTheMedia_WithoutTheSettingsPage() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        var store = NewStore(shell);
+        var id = await AddAsync(shell, dialogs, "架空の絵");
+        var changed = 0;
+
+        var menu = SavePlaceMenu.Create(shell, store, Sources.Pixiv, _ => { }, () => changed++, () => null);
+        Assert.Contains("おまかせ", (string)menu.Header);
+        menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "架空の絵").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        for (var i = 0; i < 100 && changed == 0; i++)
+            await Task.Delay(20);
+
+        Assert.Equal(id, store.GetSetting(SettingKeys.SaveMediaFor(Sources.Pixiv)));
+        menu = SavePlaceMenu.Create(shell, store, Sources.Pixiv, _ => { }, () => { }, () => null);
+        Assert.Equal("入れるメディア：架空の絵", menu.Header);
+        Assert.Equal("架空の絵", menu.Items.OfType<MenuItem>().Single(m => m.IsChecked).Header);
+
+        // 例外として場所を指定しているときは、そこにチェック
+        store.SetSetting(SettingKeys.SaveFolderFor(Sources.Pixiv), @"F:\架空の場所");
+        menu = SavePlaceMenu.Create(shell, store, Sources.Pixiv, _ => { }, () => { }, () => null);
+        Assert.StartsWith("別のフォルダーを指定", (string)menu.Items.OfType<MenuItem>().Single(m => m.IsChecked).Header);
+    });
+
+    [Fact]
+    public void RareSettings_AppearOnlyWhenSearched() => UiThread.Run(async () =>
+    {
+        var rare = new SettingsGroup { Header = "めったに使わない" };
+        var row = new SettingsRow { Header = "ふつうの行" };
+        var hidden = new SettingsRow { Header = "隠れた行" };
+        var rows = new SettingsRows();
+        rows.Children.Add(row);
+        rows.Children.Add(hidden);
+        var usual = new SettingsGroup { Header = "いつもの", Content = rows };
+        SettingsSearch.SetOnlyWhenSearched(rare, true);
+        SettingsSearch.SetOnlyWhenSearched(hidden, true);
+        var root = new StackPanel();
+        root.Children.Add(rare);
+        root.Children.Add(usual);
+
+        SettingsSearch.Filter(root, text => text.Contains("隠れた"));
+        Assert.Equal((Visibility.Collapsed, Visibility.Visible, Visibility.Collapsed), (rare.Visibility, hidden.Visibility, row.Visibility));
+        SettingsSearch.Filter(root, text => text.Contains("めったに"));
+        Assert.Equal(Visibility.Visible, rare.Visibility);
+        SettingsSearch.Filter(root, null); // 検索をやめたら、また隠す
+        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed, Visibility.Visible), (rare.Visibility, hidden.Visibility, row.Visibility));
+        Assert.Equal(Visibility.Visible, usual.Visibility);
+        await Task.CompletedTask;
+    });
+
+    [Fact]
+    public void TheMediaScreen_OpensTheSameSettings() => UiThread.Run(async () =>
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        var id = await AddAsync(shell, dialogs, "架空の絵");
+        dialogs.OnEdit = (initial, _) => initial with { Name = "架空の絵2" };
+
+        await shell.EditMediaInDialogAsync(id);
+
+        Assert.Equal(1, dialogs.Settings);
+        Assert.Equal("架空の絵2", shell.MediaRows.Single(r => r.Media.Id == id).Name);
+        Assert.Single(shell.MediaRows.Single(r => r.Media.Id == id).Media.Folders); // フォルダーはそのまま
+    });
+}

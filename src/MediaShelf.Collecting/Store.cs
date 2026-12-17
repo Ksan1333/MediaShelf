@@ -11,6 +11,12 @@ public sealed partial class Store
     readonly string connectionString;
     readonly TimeProvider clock;
 
+    /// <summary>
+    /// 入れるメディアのフォルダーを答えるもの（提供元・メディアの ID〔null なら任せる〕→ フォルダーのフルパス。決められなければ null）。
+    /// MediaShelf がライブラリのメディアから答える（2026-12-17）。どのスレッドからも呼ぶ。
+    /// </summary>
+    public Func<string, string?, string?>? MediaFolder { get; set; }
+
     public Store(string path, TimeProvider? clock = null)
     {
         connectionString = new SqliteConnectionStringBuilder { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate }.ToString();
@@ -167,6 +173,26 @@ public sealed partial class Store
         using var c = Open();
         return Exec(c, "UPDATE meta SET value = $n || substr(value, length($o) + 1) WHERE substr(value, 1, length($o)) = $o",
             ("$o", oldPrefix), ("$n", newPrefix));
+    }
+
+    /// <summary>
+    /// フォルダーを移したとき、保存の記録・待っているダウンロード・指定した保存先の場所を付け替える（2026-12-17。メディアのフォルダーを 1 か所に集める）。
+    /// 付け替えた保存の記録の数を返す。
+    /// </summary>
+    public int RebaseSavedPaths(string from, string to)
+    {
+        (from, to) = (from.TrimEnd('\\'), to.TrimEnd('\\'));
+        if (from.Length == 0 || string.Equals(from, to, StringComparison.OrdinalIgnoreCase)) return 0;
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        string Update(string table, string column) =>
+            $"UPDATE {table} SET {column} = $n || substr({column}, length($o) + 1) WHERE ({column} = $o COLLATE NOCASE OR substr({column}, 1, length($o) + 1) = $o || '\\' COLLATE NOCASE)";
+        var done = Exec(c, Update("asset", "path"), ("$o", from), ("$n", to));
+        Exec(c, Update("job", "target_path"), ("$o", from), ("$n", to));
+        Exec(c, Update("download_log", "path"), ("$o", from), ("$n", to));
+        Exec(c, Update("meta", "value") + " AND key LIKE 'save_folder%'", ("$o", from), ("$n", to));
+        tx.Commit();
+        return done;
     }
 
     /// <summary>空文字・null は削除。</summary>

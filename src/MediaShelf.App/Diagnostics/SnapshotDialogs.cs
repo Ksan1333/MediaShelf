@@ -106,6 +106,12 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return null;
     }
 
+    public IReadOnlyList<GatherChoice>? ConfirmGather(string home, IReadOnlyList<GatherItem> items)
+    {
+        Captured = new GatherDialog(home, items, () => null);
+        return null;
+    }
+
     private static string MaskBackupPath(string text) =>
         System.Text.RegularExpressions.Regex.Replace(text, @"[A-Za-z]:\\[^（」\s]*?\\mirror(-backup)?\\", @"D:\");
 

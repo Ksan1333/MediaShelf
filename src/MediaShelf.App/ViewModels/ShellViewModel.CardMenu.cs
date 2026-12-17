@@ -59,7 +59,7 @@ public sealed partial class ShellViewModel
     public bool CardCanDelete => CardCanDeleteFolder || CardCanDeleteWorks;
 
     /// <summary>それぞれだけの操作・ごみ箱へのどれかがある（なければ、その前の区切りも出さない）。</summary>
-    public bool CardHasOwnActions => CardIsDiskFolder || CardCanReveal ||CardIsAuthor || CardIsTag || CardCanRenameFolder || CardCanChangeFolderSettings || CardCanDelete;
+    public bool CardHasOwnActions => CardIsMedia || CardIsDiskFolder || CardCanReveal ||CardIsAuthor || CardIsTag || CardCanRenameFolder || CardCanChangeFolderSettings || CardCanDelete;
 
     /// <summary>
     /// フォルダー画面のフォルダー（一覧のカード・左のツリーの行）に「新しいフォルダー…」「貼り付け」を出す（2026-11-24 ユーザー指摘
@@ -151,7 +151,7 @@ public sealed partial class ShellViewModel
         {
             nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardCanPin), nameof(CardPinText), nameof(CardCanDeleteFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
             nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
-            nameof(CardCanOpen), nameof(CardCanDelete), nameof(CardCanDeleteWorks), nameof(CardDeleteText), nameof(CardIsDiskFolder), nameof(CardCanCopyFolder),
+            nameof(CardIsMedia), nameof(CardCanOpen), nameof(CardCanDelete), nameof(CardCanDeleteWorks), nameof(CardDeleteText), nameof(CardIsDiskFolder), nameof(CardCanCopyFolder),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(HasAiTagsInTargets),
         })
             OnPropertyChanged(name);

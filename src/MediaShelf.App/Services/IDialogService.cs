@@ -92,6 +92,13 @@ public interface IDialogService
     MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options = null) => null;
 
+    /// <summary>メディアのフォルダーを 1 か所に集める前の一覧（2026-12-17）。選んだものを返す。やめたら null。</summary>
+    IReadOnlyList<GatherChoice>? ConfirmGather(string home, IReadOnlyList<GatherItem> items) => null;
+
+    /// <summary>今あるメディアの設定を、メディアの画面から窓で変える（2026-12-17 ユーザー希望「設定画面にいって設定するのではなく、メディア画面やサイト画面で設定できると楽」）。</summary>
+    MediaEditRequest? EditMediaSettings(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
+        MediaEditOptions? options = null) => EditMedia(heading, initial, defaults, validate, options);
+
     /// <summary>AI 生成画像の生成の情報（プロンプト・ネガティブ・設定。v0.56.0）を出す。copy はクリップボードへ写す（写せたら true）。</summary>
     void ShowAiPrompt(string heading, MediaShelf.Reading.AiPromptInfo info, Func<string, bool> copy) { }
 }
@@ -115,7 +122,9 @@ public sealed record MediaEditRequest(string Name, string Icon, MediaShelf.Core.
 /// メディアの編集画面の作り（v0.55.0）。PickFolder はフォルダーを選ぶ（ルートの外・キャンセルは null）、DescribeFolder は画面に出す場所。
 /// </summary>
 public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<IReadOnlyList<MediaShelf.Core.Model.MediaFolder>> PickFolder,
-    Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder, Func<IReadOnlyList<MediaShelf.Core.Model.MediaFolder>>? PickExcludedFolder = null);
+    Func<MediaShelf.Core.Model.MediaFolder, string> DescribeFolder, Func<IReadOnlyList<MediaShelf.Core.Model.MediaFolder>>? PickExcludedFolder = null,
+    Func<string, string?>? AutoFolder = null);
+// 2026-12-17: AutoFolder は、フォルダーを選ばなかったときに MediaShelf が作る場所（メディアの名前 → フルパス）。null なら作らない。
 // 2026-11-21: PickFolder・PickExcludedFolder は複数選べる（キャンセルは空）。
 
 public sealed class WpfDialogService : IDialogService
@@ -205,9 +214,21 @@ public sealed class WpfDialogService : IDialogService
 
 
     public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
-        MediaEditOptions? options = null)
+        MediaEditOptions? options = null) => ShowMediaDialog(heading, initial, defaults, validate, options, "足す");
+
+    public MediaEditRequest? EditMediaSettings(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
+        MediaEditOptions? options = null) => ShowMediaDialog(heading, initial, defaults, validate, options, "保存");
+
+    public IReadOnlyList<GatherChoice>? ConfirmGather(string home, IReadOnlyList<GatherItem> items)
     {
-        var dialog = new MediaDialog(heading, initial, defaults, validate, options, "足す") { Owner = Application.Current?.MainWindow };
+        var dialog = new GatherDialog(home, items, () => PickFolder("今あるフォルダーを選ぶ")) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Choices : null;
+    }
+
+    private static MediaEditRequest? ShowMediaDialog(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
+        MediaEditOptions? options, string okText)
+    {
+        var dialog = new MediaDialog(heading, initial, defaults, validate, options, okText) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 

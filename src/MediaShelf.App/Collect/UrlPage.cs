@@ -256,13 +256,7 @@ internal sealed class UrlPage : UserControl, ISiteScreen
 
     public void PickFolder()
     {
-        var current = FileNames.ResolveFolder(store, Sources.Web);
-        var dialog = new OpenFolderDialog { Title = "「URL から保存」の保存先を選ぶ" };
-        if (current != null && Directory.Exists(current)) dialog.InitialDirectory = current;
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        store.SetSetting(SettingKeys.SaveFolderFor(Sources.Web), dialog.FolderName);
-        RefreshFolder();
-        status("「URL から保存」の保存先を変更しました：" + FileNames.ResolveSaveFolder(store, Sources.Web));
+        if (SavePlaceMenu.PickFolder(Window.GetWindow(this), store, Sources.Web, status)) RefreshFolder();
     }
 
     public void OpenFolder()

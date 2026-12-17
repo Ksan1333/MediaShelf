@@ -18,7 +18,11 @@ public partial class ShellViewModel
     partial void OnFolderFormatListChanged(IReadOnlyList<FolderFormat> value)
     {
         OnPropertyChanged(nameof(FolderFormatRows));
+        OnPropertyChanged(nameof(HasNoOwnFormats));
     }
+
+    /// <summary>自分で作った形式がない（設定には検索したときだけ出す。作るのはフォルダーの右クリックの「形式」）。</summary>
+    public bool HasNoOwnFormats => FolderFormatList.All(f => f.IsBuiltIn);
 
     /// <summary>設定の画面の形式の一覧（用意した形式 → 自分で作った形式）。</summary>
     public IReadOnlyList<FolderFormatRow> FolderFormatRows =>

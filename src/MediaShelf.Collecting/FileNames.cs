@@ -67,9 +67,21 @@ public static partial class FileNames
         }
     }
 
-    /// <summary>提供元ごとの保存先、なければ共通の保存先。</summary>
+    /// <summary>
+    /// 提供元の保存先: その提供元で決めた場所（<see cref="OwnFolder"/>）、なければ前に決めた共通の保存先、それもなければ MediaShelf に任せる。
+    /// </summary>
     public static string? ResolveFolder(Store store, string source) =>
-        store.GetSetting(SettingKeys.SaveFolderFor(source)) ?? store.GetSetting(SettingKeys.SaveFolder);
+        OwnFolder(store, source) ?? store.GetSetting(SettingKeys.SaveFolder) ?? AutoFolder(store, source);
+
+    /// <summary>その提供元で決めた場所: 例外として指定したフォルダー、なければ入れるメディアのフォルダー。どちらも決めていなければ null。</summary>
+    public static string? OwnFolder(Store store, string source) =>
+        store.GetSetting(SettingKeys.SaveFolderFor(source))
+        ?? (store.GetSetting(SettingKeys.SaveMediaFor(source)) is { Length: > 0 } media
+            ? media == SettingKeys.AutoMedia ? AutoFolder(store, source) : store.MediaFolder?.Invoke(source, media) ?? AutoFolder(store, source)
+            : null);
+
+    /// <summary>MediaShelf に任せたときの場所（提供元に合うメディアのフォルダー）。</summary>
+    public static string? AutoFolder(Store store, string source) => store.MediaFolder?.Invoke(source, null);
 
     /// <summary>実際に保存するフォルダ（保存先の下のサイト名のフォルダ）。保存先が未設定なら null。</summary>
     public static string? ResolveSaveFolder(Store store, string source) =>

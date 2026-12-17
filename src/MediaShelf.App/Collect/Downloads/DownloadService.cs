@@ -32,6 +32,9 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
     /// <summary>pixiv は短い間隔で続けると制限されることがあるので、少し長めに空ける。</summary>
     static readonly TimeSpan IntervalBetweenPixiv = TimeSpan.FromSeconds(4);
 
+    /// <summary>保存を始める前に、提供元の入れ先のフォルダーを用意する（MediaShelf のメディアに足す。2026-12-17）。</summary>
+    public Func<string, Task>? EnsureFolder { get; init; }
+
     CoreWebView2Environment? environment;
     IntPtr hostWindow;
     readonly Dictionary<string, int> runningBySource = new();
@@ -472,6 +475,11 @@ public sealed class DownloadService(Store store, Dispatcher dispatcher, Thumbnai
         job.Detail = "保存先を確かめています…";
         job.Error = null;
         Raise(job.Source, job.Id);
+        if (EnsureFolder is { } ensure)
+        {
+            try { await ensure(job.Source); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { Log($"入れ先の用意に失敗 {job.Source}：{ex.Message}"); }
+        }
         if (await StopIfOutOfSpaceAsync(job, diskFull: false)) return;
         if (job.Cancellation.IsCancellationRequested)
         {

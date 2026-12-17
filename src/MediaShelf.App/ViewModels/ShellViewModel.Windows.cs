@@ -102,6 +102,8 @@ public sealed partial class ShellViewModel
             PinnedSource = PinnedSource,
             TabsInSidebar = TabsInSidebar,
             DateRail = DateRail,
+            FallbackLibraryHome = FallbackLibraryHome,
+            _libraryHome = _libraryHome,
             Create = Create,
         };
         shell._pinned = _pinned;

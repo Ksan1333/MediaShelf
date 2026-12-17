@@ -1,0 +1,42 @@
+<Window x:Class="MediaShelf.App.Views.GatherDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="フォルダーを 1 か所に集める" Width="720" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource SurfaceBrush}" FontSize="14"
+        FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
+    <!-- 2026-12-17 ユーザー決定「今あるファイルも 1 か所に集める」: 移す前に、どのフォルダーがどこへ移るかを 1 つずつ見せて選んでもらう -->
+    <Window.Resources>
+        <ResourceDictionary Source="../Themes/Theme.xaml" />
+    </Window.Resources>
+    <StackPanel Margin="24,20,24,20">
+        <TextBlock Text="フォルダーを 1 か所に集める" FontSize="18" FontWeight="SemiBold" />
+        <TextBlock x:Name="Message" Margin="0,12,0,0" TextWrapping="Wrap" />
+        <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="440" Margin="0,12,0,0">
+            <ItemsControl x:Name="RowList">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border CornerRadius="8" Background="{StaticResource BgBrush}" Padding="14,10" Margin="0,0,0,8">
+                            <DockPanel>
+                                <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked}" IsEnabled="{Binding CanCheck}" VerticalAlignment="Center" Margin="0,0,12,0"
+                                          AutomationProperties.Name="{Binding Title}" Click="OnChecked" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="今の場所を選ぶ…" VerticalAlignment="Center" Margin="12,0,0,0"
+                                        Visibility="{Binding PickVisibility}" Click="OnPick" />
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{Binding From}" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" />
+                                    <TextBlock Text="{Binding ToText}" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="{Binding ToVisibility}" />
+                                    <TextBlock Text="{Binding Note}" FontSize="13" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{StaticResource WarningBrush}" Visibility="{Binding NoteVisibility}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+            <Button Style="{StaticResource GhostButton}" Content="キャンセル" IsCancel="True" IsDefault="True" MinWidth="96" />
+            <Button x:Name="OkButton" Style="{StaticResource PrimaryButton}" MinWidth="130" Margin="10,0,0,0" Click="OnOk" />
+        </StackPanel>
+    </StackPanel>
+</Window>

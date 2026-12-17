@@ -190,8 +190,9 @@ public sealed partial class CollectView : UserControl
         CrashLog.Start(folder);
         try
         {
-            store = new Store(Path.Combine(dataFolder, CollectImport.FileName));
+            store = new Store(Path.Combine(dataFolder, CollectImport.FileName)) { MediaFolder = shell.SaveFolderOf };
             CollectImport.MarkOwned(store);
+            shell.AdoptSaveFolders(store);
             store.PruneBatches(TimeSpan.FromDays(7));
         }
         catch (Exception ex)
@@ -200,7 +201,11 @@ public sealed partial class CollectView : UserControl
             return;
         }
         var thumbs = new ThumbnailCache(Path.Combine(folder, "thumbs"));
-        downloads = new DownloadService(store, Dispatcher, thumbs, folder);
+        downloads = new DownloadService(store, Dispatcher, thumbs, folder)
+        {
+            // 2026-12-17: 入れるメディアにまだフォルダーがなければ、保存を始める前に作ってメディアに足す
+            EnsureFolder = source => Dispatcher.InvokeAsync(() => shell.EnsureSaveFolderAsync(store, source)).Task.Unwrap(),
+        };
         downloads.Notice += text => Dispatcher.BeginInvoke(() => SetStatus(text));
         downloads.AutoPaused += (source, message) => Dispatcher.BeginInvoke(() => SetStatus($"{Sources.DisplayName(source)}：{message}"));
         downloads.AutoResumed += source => Dispatcher.BeginInvoke(() => SetStatus($"{Sources.DisplayName(source)} の保存を自動で再開しました。"));
@@ -250,7 +255,7 @@ public sealed partial class CollectView : UserControl
                 page.FaviconLoaded += png => { if (icons.Save(source, png) is { } image) SetIcon(source, image); };
                 return page;
             }));
-        pages.Add((YouTubePageName, () => new PlaylistPanel(store, downloads, folder, SetStatus) { Margin = new Thickness(8, 0, 6, 0) })); // 左右を上の帯にそろえる
+        pages.Add((YouTubePageName, () => new PlaylistPanel(store, downloads, folder, SetStatus) { ShowSavePlace = target => SavePlaceMenu.Open(shell, store, Sources.YouTube, SetStatus, RefreshFolders, target), DescribeSavePlace = () => shell.DescribeSavePlace(store, Sources.YouTube), Margin = new Thickness(8, 0, 6, 0) })); // 左右を上の帯にそろえる
         pages.Add((UrlPageName, () =>
         {
             var page = new UrlPage(store, downloads, SetStatus) { Margin = PageMargin };
@@ -303,8 +308,8 @@ public sealed partial class CollectView : UserControl
     {
         var started = DateTime.Now;
         var sources = Sources.Downloadable.Concat([Dlsite.SettingSource(Dlsite.Manga), Dlsite.SettingSource(Dlsite.Video)]);
-        var folders = sources.Select(s => store.GetSetting(SettingKeys.SaveFolderFor(s))).Append(store.GetSetting(SettingKeys.SaveFolder)).OfType<string>().ToList();
-        var youtube = store.GetSetting(SettingKeys.SaveFolderFor(Sources.YouTube)) ?? store.GetSetting(SettingKeys.SaveFolder);
+        var folders = sources.Select(s => FileNames.OwnFolder(store, s)).Append(store.GetSetting(SettingKeys.SaveFolder)).OfType<string>().ToList();
+        var youtube = FileNames.ResolveFolder(store, Sources.YouTube);
         var keepYouTube = youtube is not null && downloads.Jobs.Any(j => j.Source == Sources.YouTube && j.IsActive);
         // PDF にまとめる途中だった投稿は、届いている画像を使って続ける
         var staged = downloads.Jobs.Where(j => j.Source == Sources.Pawchive && j.IsActive).Select(j => PostPdf.Staged("", j.Id)).ToList();
@@ -331,6 +336,7 @@ public sealed partial class CollectView : UserControl
         {
             (page as SitePage)?.RefreshFolder();
             (page as UrlPage)?.RefreshFolder();
+            (page as PlaylistPanel)?.RefreshFolder();
         }
     }
 
@@ -346,8 +352,9 @@ public sealed partial class CollectView : UserControl
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
         var folder = CollectFolder(dataFolder);
         Directory.CreateDirectory(folder);
-        var store = new Store(Path.Combine(dataFolder, CollectImport.FileName));
-        var panel = new SettingsPanel(store, folder, text => shell.StatusText = text);
+        var store = new Store(Path.Combine(dataFolder, CollectImport.FileName)) { MediaFolder = shell.SaveFolderOf };
+        shell.AdoptSaveFolders(store);
+        var panel = new SettingsPanel(store, folder, text => shell.StatusText = text, shell);
         if (app is null || !app.Dispatcher.CheckAccess())
             panel.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Collect/Ui/CollectTheme.xaml", UriKind.Relative) });
         panel.Saved += saved;

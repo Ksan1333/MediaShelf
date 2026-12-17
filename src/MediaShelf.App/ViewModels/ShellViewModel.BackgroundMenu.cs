@@ -17,6 +17,8 @@ public sealed partial class ShellViewModel
     private void NotifyBackgroundMenu()
     {
         OnPropertyChanged(nameof(BackgroundHasSizes));
+        OnPropertyChanged(nameof(BackgroundHasMediaSettings));
+        OnPropertyChanged(nameof(BackgroundCanAddMedia));
         OnPropertyChanged(nameof(BackgroundHasListOptions));
         OnPropertyChanged(nameof(BackgroundViewMode));
     }

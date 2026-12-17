@@ -26,7 +26,14 @@ public partial class ShellViewModel
 
     partial void OnAutoInboxFolderRowsChanged(IReadOnlyList<FolderListRow> value) => OnPropertyChanged(nameof(HasNoInboxFolderRows));
 
-    partial void OnInboxFolderRowsChanged(IReadOnlyList<FolderListRow> value) => OnPropertyChanged(nameof(HasNoInboxFolderRows));
+    partial void OnInboxFolderRowsChanged(IReadOnlyList<FolderListRow> value)
+    {
+        OnPropertyChanged(nameof(HasNoInboxFolderRows));
+        OnPropertyChanged(nameof(HasNoManualInboxFolders));
+    }
+
+    /// <summary>自分で決めた新着の整理のフォルダーがない（@tmp は自動なので、設定には検索したときだけ出す。足すのはフォルダーの右クリックの「扱い」）。</summary>
+    public bool HasNoManualInboxFolders => InboxFolderRows.Count == 0;
 
 
     /// <summary>あると確かめた @tmp のフォルダー（裏で確かめた結果。2026-11-20 フリーズ対策 #3）。</summary>

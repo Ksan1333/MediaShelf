@@ -119,6 +119,15 @@ public static class SettingKeys
     public const string SaveAsPdf = "save_as_pdf";
     /// <summary>提供元ごとの保存先（空なら共通の保存先）。</summary>
     public static string SaveFolderFor(string source) => "save_folder_" + source;
+    /// <summary>
+    /// 提供元ごとの入れるメディア（メディアの ID。<see cref="AutoMedia"/> なら MediaShelf が選ぶ。2026-12-17 ユーザー希望「保存先のフォルダ指定も
+    /// こちらで一切考慮せずやりたい。ただ例外的に指定することもできる」）。場所を指定した <see cref="SaveFolderFor"/> があれば、そちらが先。
+    /// </summary>
+    public static string SaveMediaFor(string source) => "save_media_" + source;
+    /// <summary>入れるメディアを MediaShelf に任せる印。</summary>
+    public const string AutoMedia = "auto";
+    /// <summary>メディアのフォルダーと同じ場所を指定していた保存先を、入れるメディアに読み替えた印（1 回だけ）。</summary>
+    public const string SaveMediaMigrated = "save_media_migrated";
     public const string YtDlpPath = "ytdlp_path";
     public const string FfmpegPath = "ffmpeg_path";
     public const string ArchivePath = "archive_path";

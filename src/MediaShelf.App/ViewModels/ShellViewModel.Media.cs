@@ -99,6 +99,7 @@ public partial class ShellViewModel
 
     private void RefreshMediaRows()
     {
+        OnPropertyChanged(nameof(LibraryHomePath)); // 置き場所のおまかせは、今のメディアのフォルダーで決まる
         // 開いている設定は、行を作り直しても開いたままにする
         var editing = MediaRows.Where(r => r.IsEditing).Select(r => r.Media.Id).ToHashSet(StringComparer.Ordinal);
         MediaRows = _media.Select(m => new MediaRow(m, SetMediaShown)
@@ -222,7 +223,16 @@ public partial class ShellViewModel
         var initial = new MediaEditRequest(NewMediaName(), "palette", MediaKind.Image, MediaExtensions.DefaultsOf(MediaKind.Image), [], null,
             ListGroupBy: GroupBy.Tree, ListDisplay: GroupDisplay.Folders); // 2026-11-22: 新しいメディアもフォルダーの階層が既定（ほかの分け方はなくした）
         var request = _dialogs.EditMedia("メディアを足す", initial, null, r => ValidateMediaEdit(r, null), MediaEditOptionsFor(null));
-        if (request is not null && await SaveMediaAsync(null, request)
+        if (request is null)
+            return;
+        // 2026-12-17: フォルダーを選ばなければ MediaShelf が作る
+        if (request.Folders is not { Count: > 0 } && LibraryHomePath is not null)
+        {
+            if (CreateMediaFolder(request.Name) is not { } made)
+                return;
+            request = request with { Folders = [made] };
+        }
+        if (await SaveMediaAsync(null, request)
             && _media.FirstOrDefault(m => string.Equals(m.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase)) is { } added)
             SetMediaListView(added.Id, request.ListGroupBy, request.ListDisplay);
     }
@@ -274,7 +284,8 @@ public partial class ShellViewModel
     private MediaEditOptions MediaEditOptionsFor(MediaDefinition? media)
     {
         return new(media is not { IsBuiltin: true }, PickMediaFolder, DescribeMediaFolder,
-            () => PickMediaFolders("走査から外すフォルダーを選ぶ（対象フォルダーの中）"));
+            () => PickMediaFolders("走査から外すフォルダーを選ぶ（対象フォルダーの中）"),
+            media is null ? NewMediaFolderPath : null);
     }
 
     /// <summary>

@@ -328,7 +328,7 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
                 "duplicates-recycle" => new SnapshotDialogs(null), // 2026-11-20 重複画面の段階①: ごみ箱へ移す確認（フォルダーごとの件数と作品への影響）
                 "mirror-excludes-error" => new SnapshotDialogs(@"D:\写し\*.tmp"), // ドライブ名から書いた型（相対パスで書くよう案内する）
@@ -1213,6 +1213,25 @@ public static class SnapshotScenario
         return Task.CompletedTask;
     }
 
+    private static Task ShowSampleGather(SnapshotDialogs dialogs)
+    {
+        const string home = @"D:\架空のライブラリ";
+        dialogs.ConfirmGather(home,
+        [
+            new GatherItem("画像", "", "", @"D:\架空の写真", home + @"\画像\架空の写真", 1234, GatherState.Ready, "移すと完全バックアップの組から外れます（入れ先をバックアップに入れてください）"),
+            new GatherItem("漫画", "", "", @"D:\架空の本\漫画", home + @"\漫画", 56, GatherState.Ready),
+            new GatherItem("同人誌", "", "", @"D:\架空の本\同人誌", "", 789, GatherState.Missing, "フォルダーが見つかりません"),
+            new GatherItem("動画", "", "", @"F:\架空の動画", "", 12, GatherState.Blocked, "別のドライブにあるので移しません（このまま使えます）"),
+        ]);
+        return Task.CompletedTask;
+    }
+
+    private static Task AddSampleMedia(ShellViewModel shell)
+    {
+        shell.UseLibraryHomeForSnapshot(@"D:\架空のライブラリ");
+        return shell.AddMediaCommand.ExecuteAsync(null);
+    }
+
     private static Task ShowSampleAiPrompt(SnapshotDialogs dialogs)
     {
         dialogs.ShowAiPrompt("「架空の生成画像 001」の生成の情報", new MediaShelf.Reading.AiPromptInfo("Stable Diffusion WebUI",
@@ -1264,6 +1283,8 @@ public static class SnapshotScenario
             "tag-rename-error" => shell.RenameTagCommand.ExecuteAsync(tag),
             "game-exe" => shell.EditGameSettingsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空のRPG", StringComparison.Ordinal))),
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
+            "gather" => ShowSampleGather(dialogs), // 2026-12-17: フォルダーを 1 か所に集める前の一覧（架空の場所）
+            "media-add" => AddSampleMedia(shell), // 2026-12-17: 名前だけで足す（フォルダーは作らない。偽のダイアログはキャンセルになる）
             "media" or "media-grouping" => ShowMediaEditor(shell, dialogs, shell.MediaRows.FirstOrDefault(r => r.Name == "CG") ?? shell.MediaRows[1]), // v0.55.0: 自分のメディア（対象フォルダー・拡張子・まとめ方）
             "media-builtin" => ShowMediaEditor(shell, dialogs, shell.MediaRows.First(r => r.Name == "画像")),
             "media-document" => ShowMediaEditor(shell, dialogs, shell.MediaRows.First(r => r.Name == "ドキュメント")), // 2026-12-01: 「巻を 1 つの zip にまとめる」（ADR 0015） // v0.55.1: 基本メディア（開き方は変えられない・まとめ方なし）

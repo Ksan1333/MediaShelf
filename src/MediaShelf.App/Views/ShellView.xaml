@@ -676,6 +676,13 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
                     </MenuItem.Icon>
                 </MenuItem>
+                <MenuItem Header="このメディアの設定…" CommandParameter="{Binding}"
+                          Visibility="{Binding PlacementTarget.Tag.CardIsMedia, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                          Command="{Binding PlacementTarget.Tag.EditCardMediaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <!-- 2026-11-13 ユーザー希望「フォルダの名前を変えれるようにしたい」: 中の作品のタグ・お気に入りなどは引き継ぐ -->
                 <MenuItem Header="名前の変更…" CommandParameter="rename-folder"
                           Visibility="{Binding PlacementTarget.Tag.CardCanRenameFolder, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
@@ -1330,6 +1337,19 @@
                 </MenuItem>
                 <!-- v0.72.0: 見出しの「再走査」「フォルダーを追加」のボタンはなくした（2026-11-05 ユーザー希望）。走査し直すのはここと設定の「すべて再走査」。フォルダーは設定のメディアの歯車から足す -->
                 <!-- 2026-11-11 ユーザー希望「現在開いている画面に表示されてるメディアを対象に」: 今の画面の範囲だけ走査し直す -->
+                <!-- 2026-12-17 ユーザー希望「設定画面にいって設定するのではなく、メディア画面やサイト画面で設定できると楽」 -->
+                <MenuItem Header="このメディアの設定…" Command="{Binding EditOpenedMediaCommand}" ToolTip="名前・フォルダー・ファイルの種類などを変えます"
+                          Visibility="{Binding BackgroundHasMediaSettings, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE713;" />
+                    </MenuItem.Icon>
+                </MenuItem>
+                <MenuItem Header="メディアを足す…" Command="{Binding AddMediaCommand}" ToolTip="名前を決めるだけで足せます（フォルダーは MediaShelf が作ります）"
+                          Visibility="{Binding BackgroundCanAddMedia, Converter={StaticResource BoolToVisibility}}">
+                    <MenuItem.Icon>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;" />
+                    </MenuItem.Icon>
+                </MenuItem>
                 <MenuItem Header="再走査" Command="{Binding RescanMediaCommand}" ToolTip="{Binding RescanMediaToolTip}"
                           Visibility="{Binding ShowRescanMedia, Converter={StaticResource BoolToVisibility}}">
                     <MenuItem.Icon>
@@ -3789,7 +3809,20 @@
                             </Grid>
                                 </StackPanel>
                             </views:SettingsGroup>
-                            <views:SettingsGroup Header="新着の整理にするフォルダー" x:Name="SettingsGroupInbox" Note="ここの作品が「新着の整理」に並びます" Words="受信箱 @tmp" Help="「新着の整理」から、メディアのフォルダーへ移して片付けます。登録したフォルダーのすぐ下の「@tmp」は、何もしなくても新着の整理になります。">
+                            <views:SettingsGroup Header="フォルダーの置き場所" Note="メディアのフォルダーは、ここに MediaShelf が作ります" Words="保存先 ライブラリ ルート">
+                                <views:SettingsRows>
+                                    <views:SettingsRow Header="置き場所" Note="{Binding LibraryHomePath}" Help="メディアを足すと、この中にメディアの名前のフォルダーを作ります。変えても、今あるフォルダーは動かしません。決めていなければ、今のメディアのフォルダーがいちばん多く並んでいる場所にします。">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Style="{StaticResource GhostButton}" Content="おまかせに戻す" Command="{Binding ResetLibraryHomeCommand}" Margin="0,0,8,0" Visibility="{Binding IsLibraryHomeChosen, Converter={StaticResource BoolToVisibility}}" />
+                                            <Button Style="{StaticResource GhostButton}" Content="変える…" Command="{Binding PickLibraryHomeCommand}" AutomationProperties.Name="置き場所を変える" />
+                                        </StackPanel>
+                                    </views:SettingsRow>
+                                    <views:SettingsRow Header="今あるフォルダーを集める" Note="移す前に一覧を出して確かめます" Help="置き場所の外にあるメディアのフォルダーを、置き場所の中へ丸ごと移します（同じドライブの中だけ）。タグ・お気に入り・続きからはそのまま残ります。見つからないフォルダーの場所も、ここで選び直せます。">
+                                        <Button Style="{StaticResource GhostButton}" Content="一覧を見る…" Command="{Binding GatherMediaFoldersCommand}" AutomationProperties.Name="今あるフォルダーを集める" />
+                                    </views:SettingsRow>
+                                </views:SettingsRows>
+                            </views:SettingsGroup>
+                            <views:SettingsGroup Header="新着の整理にするフォルダー" x:Name="SettingsGroupInbox" views:SettingsSearch.OnlyWhenSearched="{Binding HasNoManualInboxFolders}" Note="ここの作品が「新着の整理」に並びます" Words="受信箱 @tmp" Help="「新着の整理」から、メディアのフォルダーへ移して片付けます。登録したフォルダーのすぐ下の「@tmp」は、何もしなくても新着の整理になります。">
                                 <views:SettingsGroup.Actions>
                                     <StackPanel Orientation="Horizontal">
                                         <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Command="{Binding AddInboxFolderCommand}" ToolTip="新着の整理にするフォルダーを足す" />
@@ -3852,7 +3885,7 @@
                                     </views:SettingsRow>
                                 </views:SettingsRows>
                             </views:SettingsGroup>
-                            <views:SettingsGroup Header="ファイル名で 1 作品にまとめる型" Note="フォルダーの右クリック →「形式」で使います" Words="フォルダーの形式" Help="ファンサイトの投稿のように、1 つのフォルダーに何作品分ものファイルが並ぶときに使います。名前の形（例: 2024-08-11_夏の絵_1.jpg・_2.jpg）が同じものを 1 作品にまとめます。ふだんは触らなくて大丈夫です。">
+                            <views:SettingsGroup Header="ファイル名で 1 作品にまとめる型" views:SettingsSearch.OnlyWhenSearched="{Binding HasNoOwnFormats}" Note="フォルダーの右クリック →「形式」で使います" Words="フォルダーの形式" Help="ファンサイトの投稿のように、1 つのフォルダーに何作品分ものファイルが並ぶときに使います。名前の形（例: 2024-08-11_夏の絵_1.jpg・_2.jpg）が同じものを 1 作品にまとめます。ふだんは触らなくて大丈夫です。">
                                 <views:SettingsGroup.Actions>
                                     <StackPanel Orientation="Horizontal">
                                         <Button Style="{StaticResource GhostButton}" Content="＋ 形式…" Command="{Binding CreateFolderFormatCommand}" ToolTip="形式を作る" />

@@ -176,6 +176,8 @@ public partial class ShellView
             UpdateSettings(shell);
         if (!IsBuilt(SettingsHost))
             return;
+        if (SettingsGroupOf(place) is { } wanted)
+            wanted.Visibility = Visibility.Visible; // ほかの画面から名指しで開いたときは、ふだん隠しているまとまりも出す
         SettingsScroll.ScrollToTop();
         SettingsColumn.InvalidateArrange(); // 同じ節をもう一度選んだときも、並べ終わりの知らせを出す
     }

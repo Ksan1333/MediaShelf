@@ -76,7 +76,7 @@ public sealed partial class CollectView : ISiteBrowser
         made.ItemChosen += () => Screen?.PressItem();
         made.BulkChosen += () => Site?.PressBulk();
         made.SiteModeChosen += () => Site?.ShowSite();
-        made.FolderChosen += () => Screen?.PickFolder();
+        made.FolderChosen += () => Screen?.PickFolder(); // 入れるメディアがないときだけ出る
         made.HideChanged += SetHides;
         made.PanelChosen += () => (Screen as CreateSitePage)?.TogglePanel();
         made.MoreRequested += ShowMoreMenu;
@@ -305,8 +305,12 @@ public sealed partial class CollectView : ISiteBrowser
             Add(menu, site.IsList ? "サイトに戻る" : "確認したもの・保存したものの一覧", site.IsList ? site.ShowSite : site.ShowList);
         }
         menu.Items.Add(new Separator());
-        Add(menu, screen.FolderText.Length > 0 ? $"保存先を変える（今は {Shorten(screen.FolderText)}）…" : "保存先を選ぶ…", screen.PickFolder);
-        Add(menu, "保存先を開く", screen.OpenFolder, isEnabled: !screen.NeedsFolder);
+        if (store is not null)
+        {
+            foreach (var source in SavePlaceMenu.SourcesOf(screen is SitePage { Source: var s } ? s : Sources.Web))
+                menu.Items.Add(SavePlaceMenu.Create(shell, store, source, SetStatus, RefreshFolders, () => Window.GetWindow(this)));
+        }
+        Add(menu, "入れ先のフォルダーを開く", screen.OpenFolder, isEnabled: !screen.NeedsFolder);
         if (Site is { } current)
         {
             menu.Items.Add(new Separator());

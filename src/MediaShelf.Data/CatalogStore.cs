@@ -253,6 +253,69 @@ public sealed partial class CatalogStore(CatalogDatabase database)
         transaction.Commit();
     }
 
+    /// <summary>
+    /// フォルダーの記録を、別の場所（別の登録でもよい）へ付け替える（2026-12-17 ユーザー決定「今あるファイルも 1 か所に集める」）。作品・ファイル・フォルダーの設定・
+    /// ライブラリから解除した印・メディアの対象フォルダーを、from（fromRoot からの相対パス。"" は登録の全体）の下から to の下へ移す。作品の ID はそのまま
+    /// （タグ・お気に入り・続きからなどは保つ）。付け替える先に同じ場所の記録があるものは動かさず、その数を返す。ファイルには触れない。
+    /// </summary>
+    public (int Works, int Conflicts) MoveTree(string fromRootId, string from, string toRootId, string to)
+    {
+        (from, to) = (from.Replace('/', '\\').Trim('\\'), to.Replace('/', '\\').Trim('\\'));
+        var (works, conflicts) = (0, 0);
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        (string Table, string Column, bool HasKey)[] tables =
+        [
+            ("works", "source_path", true), ("assets", "relative_path", true), ("folder_settings", "relative_path", true),
+            ("excluded_works", "source_path", true), ("media_folders", "relative_path", false),
+        ];
+        foreach (var (table, column, hasKey) in tables)
+        {
+            var rows = new List<(long RowId, string Path)>();
+            using (var read = Command(connection, transaction, $"SELECT rowid, {column} FROM {table} WHERE root_id = $root;"))
+            {
+                read.Parameters.AddWithValue("$root", fromRootId);
+                using var reader = read.ExecuteReader();
+                while (reader.Read())
+                {
+                    if (IsUnder(reader.GetString(1), from))
+                        rows.Add((reader.GetInt64(0), reader.GetString(1)));
+                }
+            }
+            using var update = Command(connection, transaction,
+                $"UPDATE OR IGNORE {table} SET root_id = $to, {column} = $path{(hasKey ? ", path_key = $key" : "")} WHERE rowid = $row;");
+            foreach (var (rowId, path) in rows)
+            {
+                var rest = path[from.Length..].TrimStart('\\');
+                var moved = rest.Length == 0 ? to : to.Length == 0 ? rest : to + "\\" + rest;
+                update.Parameters.Clear();
+                update.Parameters.AddWithValue("$to", toRootId);
+                update.Parameters.AddWithValue("$path", moved);
+                update.Parameters.AddWithValue("$row", rowId);
+                if (hasKey)
+                    update.Parameters.AddWithValue("$key", PathKey(moved));
+                var done = update.ExecuteNonQuery();
+                if (table == "works")
+                    (works, conflicts) = (works + done, conflicts + 1 - done);
+            }
+        }
+        transaction.Commit();
+        return (works, conflicts);
+    }
+
+    /// <summary>完全バックアップの組のうち、移したフォルダー（ボリュームからの相対パス）をバックアップ元にしているものを、新しい場所に付け替える。</summary>
+    public void MoveMirrorSources(string volumeId, string from, string to)
+    {
+        foreach (var pair in GetMirrorPairs().Where(p => p.SourceVolumeId == volumeId && IsUnder(p.SourcePath, from)))
+        {
+            using var connection = database.Open();
+            using var command = Command(connection, null, "UPDATE mirror_pairs SET source_path = $path WHERE id = $id;");
+            command.Parameters.AddWithValue("$path", to + pair.SourcePath[from.Length..]);
+            command.Parameters.AddWithValue("$id", pair.Id);
+            command.ExecuteNonQuery();
+        }
+    }
+
     // ---- 走査結果の反映 ----
 
     /// <summary>

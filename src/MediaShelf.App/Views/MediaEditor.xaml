@@ -168,6 +168,8 @@
                 <Button x:Name="AddFolderButton" Style="{StaticResource GhostButton}" HorizontalAlignment="Left" Content="＋ フォルダーを足す…" Click="OnAddFolder"
                         ToolTip="まだ登録していないフォルダーも選べます（保存すると登録して読み込みます）" />
 
+                <!-- 2026-12-17: 足すときは名前だけで足りるように、ここから下は「詳しい設定」を開いたときだけ出す（MediaEditor.ShowAdvanced） -->
+                <StackPanel x:Name="DetailPanel">
                 <!-- 2026-11-14: 除外するフォルダー（対象フォルダーの中。走査しない） -->
                 <StackPanel x:Name="ExcludedPanel">
                     <TextBlock Style="{StaticResource FieldLabel}" Text="除外するフォルダー（走査しない）" />
@@ -219,6 +221,7 @@
                     <TextBlock Style="{StaticResource Hint}" Margin="0,4,0,0" TextWrapping="Wrap"
                                Text="対象フォルダーの中で、同じシリーズの書庫（作品名_v01.rar・作品名_v02-03.rar など）を「作品名.zip」にまとめます。元の書庫はごみ箱へ移します。" />
                 </StackPanel>
+                </StackPanel>
             </StackPanel>
         </Grid>
 
@@ -227,7 +230,7 @@
                 ToolTip="ふだんは「おまかせ」のままで大丈夫です">
             <StackPanel Orientation="Horizontal">
                 <TextBlock x:Name="AdvancedChevron" FontFamily="{StaticResource IconFont}" Text="&#xE76C;" FontSize="11" VerticalAlignment="Center" Margin="0,1,8,0" />
-                <TextBlock Text="詳しい設定: 作品のまとめ方（" VerticalAlignment="Center" /><TextBlock x:Name="AdvancedSummary" VerticalAlignment="Center" /><TextBlock Text="）" VerticalAlignment="Center" />
+                <TextBlock x:Name="AdvancedTitle" Text="詳しい設定: 作品のまとめ方（" VerticalAlignment="Center" /><TextBlock x:Name="AdvancedSummary" VerticalAlignment="Center" /><TextBlock Text="）" VerticalAlignment="Center" />
             </StackPanel>
         </Button>
         <StackPanel x:Name="AdvancedPanel" Margin="8,4,0,0" Visibility="Collapsed">

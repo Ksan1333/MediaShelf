@@ -208,8 +208,12 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     public string ItemLabel => source == Sources.Rule34Video ? "最高画質で保存" : "この作品を保存";
 
     /// <summary>このサイトの保存先（自分の保存先・ASMR Online なら DLsite の音声の保存先・共通の保存先の順）。</summary>
-    string? Folder => store.GetSetting(SettingKeys.SaveFolderFor(source))
-        ?? (source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store) : store.GetSetting(SettingKeys.SaveFolder));
+    string? Folder => source switch
+    {
+        Sources.AsmrOne => CreatorFolders.AsmrOneRoot(store),
+        Sources.Dlsite => CreatorFolders.DlsiteRoot(store, Dlsite.Voice),
+        _ => FileNames.ResolveFolder(store, source),
+    };
 
     bool AsksFolder => store.GetSetting(SettingKeys.AskSavePath) == "true";
 
@@ -764,16 +768,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     public void PickFolder()
     {
-        var current = FileNames.ResolveFolder(store, source);
-        var dialog = new OpenFolderDialog { Title = $"{Sources.DisplayName(source)} の保存先を選ぶ" };
-        if (current != null && Directory.Exists(current)) dialog.InitialDirectory = current;
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        store.SetSetting(SettingKeys.SaveFolderFor(source), dialog.FolderName);
-        if (store.GetSetting(SettingKeys.AskSavePath) == "true")
-            status("保存先を変更しました。「毎回保存先を選ぶ」がオンのため、保存のたびにこのフォルダから選べます。");
-        else
-            status($"{Sources.DisplayName(source)} の保存先を変更しました：{dialog.FolderName}");
-        RefreshFolder();
+        if (SavePlaceMenu.PickFolder(Window.GetWindow(this), store, source, status)) RefreshFolder();
     }
 
     public void OpenFolder()

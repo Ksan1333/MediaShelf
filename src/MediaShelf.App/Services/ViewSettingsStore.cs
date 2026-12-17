@@ -110,6 +110,7 @@ public sealed record ViewSettings(
     List<string>? BackupOffPairs = null, // 2026-12-16: お手入れでチェックを外した、完全バックアップの組
     List<string>? RecentFolders = null, // 2026-12-16: フォルダーの画面で最近開いたフォルダー（新しいタブの窓に出す）
     List<string>? ClosedSideGroups = null, // 2026-12-16: 左のツリーで閉じてあるまとまり
+    string? LibraryHome = null, // 2026-12-17: メディアのフォルダーを作る場所（null は MediaShelf が選ぶ）
     bool DateRail = true, // 2026-12-16: 日付の順の一覧で、スクロールバーの代わりに日付の列を出す
     bool Masonry = false) // 2026-12-15: 段組み。MediaFormatsVersion は 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）
 {

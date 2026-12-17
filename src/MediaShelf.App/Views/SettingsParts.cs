@@ -103,8 +103,19 @@ public sealed class SettingsRows : StackPanel
 }
 
 /// <summary>設定の検索: 当たった行と、そのまとまりだけを出す。</summary>
-internal static class SettingsSearch
+public static class SettingsSearch
 {
+    /// <summary>
+    /// ふだんは出さず、検索で当たったときだけ出す（2026-12-17 ユーザー希望「他にもこういう感じで簡略化できる設定とかないだろうか」）。
+    /// 使っていない設定・ほかの場所で変えられる設定のまとまりと行に付ける。
+    /// </summary>
+    public static readonly DependencyProperty OnlyWhenSearchedProperty = DependencyProperty.RegisterAttached("OnlyWhenSearched", typeof(bool), typeof(SettingsSearch),
+        new PropertyMetadata(false, (d, e) => ((UIElement)d).Visibility = (bool)e.NewValue ? Visibility.Collapsed : Visibility.Visible));
+
+    public static bool GetOnlyWhenSearched(DependencyObject d) => (bool)d.GetValue(OnlyWhenSearchedProperty);
+
+    public static void SetOnlyWhenSearched(DependencyObject d, bool value) => d.SetValue(OnlyWhenSearchedProperty, value);
+
     internal static void OnHelpChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         AutomationProperties.SetHelpText(d, e.NewValue as string ?? "");
 
@@ -116,12 +127,12 @@ internal static class SettingsSearch
         {
             var title = $"{group.Header} {group.Note} {group.Help} {group.Words}";
             var all = matches is null || matches(title);
-            var shown = all;
+            var shown = all && (matches is not null || !GetOnlyWhenSearched(group));
             foreach (var row in Find<SettingsRows>(group).SelectMany(r => r.Children.OfType<FrameworkElement>()))
             {
-                var hit = all || matches!($"{title} {TextOf(row)}");
+                var hit = matches is null ? !GetOnlyWhenSearched(row) : all || matches($"{title} {TextOf(row)}");
                 row.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
-                shown |= hit;
+                shown |= hit && matches is not null;
             }
             group.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
             any |= shown;

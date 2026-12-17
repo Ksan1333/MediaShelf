@@ -780,25 +780,30 @@ public partial class PlaylistPanel : UserControl
         return rows.Where(v => !skipped.Contains(v.VideoId)).ToList();
     }
 
-    void RefreshFolder()
+    /// <summary>入れるメディアを選ぶメニューを出す（なければフォルダーを選ぶ）。</summary>
+    public Action<FrameworkElement>? ShowSavePlace { get; init; }
+
+    /// <summary>今の入れ先の言い方（メディアの名前か、指定した場所）。</summary>
+    public Func<string>? DescribeSavePlace { get; init; }
+
+    public void RefreshFolder()
     {
-        var own = store.GetSetting(SettingKeys.SaveFolderFor(Sources.YouTube));
-        var folder = own ?? store.GetSetting(SettingKeys.SaveFolder);
-        FolderButton.Content = folder is null ? "保存先を選ぶ" : Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder;
+        var folder = FileNames.ResolveFolder(store, Sources.YouTube);
+        var place = DescribeSavePlace?.Invoke() is { Length: > 0 } text && !text.Contains('\\') ? text : null;
+        FolderButton.Content = folder is null ? "入れ先を選ぶ" : place ?? (Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } n ? n : folder);
         FolderButton.Appearance = folder is null ? ControlAppearance.Caution : ControlAppearance.Secondary;
-        FolderButton.ToolTip = (folder is null ? "YouTube の保存先が未設定です" : $"保存先：{folder}\\（再生リスト名）" + (own is null ? "　※共通の保存先" : ""))
+        FolderButton.ToolTip = (folder is null ? "YouTube の保存先が未設定です" : $"保存先：{folder}\\（再生リスト名）")
             + "\nクリックで変更";
     }
 
     void OnPickFolder(object sender, RoutedEventArgs e)
     {
-        var current = FileNames.ResolveFolder(store, Sources.YouTube);
-        var dialog = new OpenFolderDialog { Title = "YouTube の保存先を選ぶ（この中に再生リスト名のフォルダを作ります）" };
-        if (current != null && Directory.Exists(current)) dialog.InitialDirectory = current;
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        store.SetSetting(SettingKeys.SaveFolderFor(Sources.YouTube), dialog.FolderName);
-        status($"YouTube の保存先を変更しました：{dialog.FolderName}");
-        RefreshFolder();
+        if (ShowSavePlace is { } show)
+        {
+            show((FrameworkElement)sender);
+            return;
+        }
+        if (SavePlaceMenu.PickFolder(Window.GetWindow(this), store, Sources.YouTube, status)) RefreshFolder();
     }
 
     void OnOpenFolder(object sender, RoutedEventArgs e)

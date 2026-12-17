@@ -18,31 +18,25 @@ public partial class SettingsPanel : UserControl
     /// <summary>保存先が変わったとき。</summary>
     public event Action? Saved;
 
-    public SettingsPanel(Store store, string dataFolder, Action<string> status)
+    /// <summary>入れるメディアを選ぶのに使う（なければ、入れ先の行を出さない）。</summary>
+    readonly ViewModels.ShellViewModel? shell;
+
+    public SettingsPanel(Store store, string dataFolder, Action<string> status, ViewModels.ShellViewModel? shell = null)
     {
         InitializeComponent();
+        this.shell = shell;
         this.store = store;
         this.dataFolder = dataFolder;
         this.status = status;
         DataRow.Note = dataFolder;
         LoadValues();
-        IsVisibleChanged += (_, _) => { if (IsVisible) LoadValues(); };
+        IsVisibleChanged += (_, _) => { if (IsVisible) { LoadValues(); LookForDlsiteMoves(); } };
     }
 
     public void LoadValues()
     {
         loading = true;
-        CommonFolderBox.Text = store.GetSetting(SettingKeys.SaveFolder) ?? "";
-        Rule34FolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Sources.Rule34Video)) ?? "";
-        HitomiFolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Sources.Hitomi)) ?? "";
-        PawchiveFolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Sources.Pawchive)) ?? "";
-        XFolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Sources.X)) ?? "";
-        PixivFolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Sources.Pixiv)) ?? "";
-        DlsiteFolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Sources.Dlsite)) ?? "";
-        DlsiteMangaFolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Dlsite.SettingSource(Dlsite.Manga))) ?? "";
-        DlsiteVideoFolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Dlsite.SettingSource(Dlsite.Video))) ?? "";
-        AsmrOneFolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Sources.AsmrOne)) ?? "";
-        YouTubeFolderBox.Text = store.GetSetting(SettingKeys.SaveFolderFor(Sources.YouTube)) ?? "";
+        LoadSavePlaces();
         LoadTemplate();
         var numbered = store.GetSetting(SettingKeys.YouTubeOnExisting) == "number";
         ExistingNumber.IsChecked = numbered;
@@ -54,71 +48,88 @@ public partial class SettingsPanel : UserControl
         ArchiveBox.Text = store.GetSetting(SettingKeys.ArchivePath) ?? "";
         YtDlpBox.Text = store.GetSetting(SettingKeys.YtDlpPath) ?? "";
         FfmpegBox.Text = store.GetSetting(SettingKeys.FfmpegPath) ?? "";
+        OwnToolsToggle.IsChecked = UsesOwnTools();
+        ShowOwnTools(OwnToolsToggle.IsChecked == true);
         ShowKeyState();
         loading = false;
     }
 
-    static string KeyFor(string tag) => tag == "common" ? SettingKeys.SaveFolder : SettingKeys.SaveFolderFor(tag);
-
-    TextBox FolderBox(string tag) => tag switch
-    {
-        "common" => CommonFolderBox,
-        Sources.Rule34Video => Rule34FolderBox,
-        Sources.YouTube => YouTubeFolderBox,
-        Sources.Pawchive => PawchiveFolderBox,
-        Sources.X => XFolderBox,
-        Sources.Pixiv => PixivFolderBox,
-        Sources.Dlsite => DlsiteFolderBox,
-        "dlsite_manga" => DlsiteMangaFolderBox,
-        "dlsite_video" => DlsiteVideoFolderBox,
-        Sources.AsmrOne => AsmrOneFolderBox,
-        _ => HitomiFolderBox,
-    };
-
-    static string TagOf(object sender) => (string)((FrameworkElement)sender).Tag;
     static string Clean(string text) => text.Trim().Trim('"');
 
-    // ───── 保存先 ─────
+    // ───── サイトの入れ先 ─────
 
-    void OnPickFolder(object sender, RoutedEventArgs e)
-    {
-        var tag = TagOf(sender);
-        var box = FolderBox(tag);
-        var dialog = new OpenFolderDialog { Title = "保存先フォルダを選ぶ" };
-        var start = Clean(box.Text).Length > 0 ? Clean(box.Text) : store.GetSetting(SettingKeys.SaveFolder);
-        if (start != null && Directory.Exists(start)) dialog.InitialDirectory = start;
-        if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
-        box.Text = dialog.FolderName;
-        SaveFolder(tag);
-    }
+    /// <summary>入れ先の選び方 1 つ（任せる・メディア・指定した場所・場所を選ぶ）。</summary>
+    sealed record PlaceChoice(string Label, string? MediaId = null, bool IsFolder = false, bool Picks = false);
 
-    void OnFolderEdited(object sender, RoutedEventArgs e)
-    {
-        if (!loading) SaveFolder(TagOf(sender));
-    }
+    readonly Dictionary<string, ComboBox> places = [];
 
-    void OnClearFolder(object sender, RoutedEventArgs e)
+    void LoadSavePlaces()
     {
-        FolderBox(TagOf(sender)).Text = "";
-        SaveFolder(TagOf(sender));
-    }
-
-    void SaveFolder(string tag)
-    {
-        var key = KeyFor(tag);
-        var value = Clean(FolderBox(tag).Text);
-        if (value == (store.GetSetting(key) ?? "")) return;
-        if (value.Length > 0 && !Directory.Exists(value))
+        if (shell is null) return;
+        if (places.Count == 0)
         {
-            var answer = MessageBox.Show(Window.GetWindow(this), $"フォルダが存在しません。作成しますか？\n{value}", "MediaShelf", MessageBoxButton.YesNo);
-            if (answer != MessageBoxResult.Yes) { FolderBox(tag).Text = store.GetSetting(key) ?? ""; return; }
-            try { Directory.CreateDirectory(value); }
-            catch (Exception ex) { status("フォルダを作成できません：" + ex.Message); return; }
+            var at = 0;
+            foreach (var (source, name, _) in ViewModels.ShellViewModel.SaveSources)
+            {
+                var box = new ComboBox { MinWidth = 220, MaxWidth = 360, DisplayMemberPath = nameof(PlaceChoice.Label), Tag = source };
+                System.Windows.Automation.AutomationProperties.SetName(box, name + " の入れ先");
+                box.SelectionChanged += OnPlaceChanged;
+                SaveRows.Children.Insert(at++, new Views.SettingsRow { Header = name, Content = box });
+                places[source] = box;
+            }
         }
-        store.SetSetting(key, value);
-        status(value.Length > 0 ? $"保存先を変更しました：{value}"
-            : tag.StartsWith(Sources.Dlsite + "_") || tag == Sources.AsmrOne ? "DLsite の音声と同じ保存先を使うようにしました。" : "共通の保存先を使うようにしました。");
+        foreach (var (source, box) in places)
+        {
+            var auto = shell.AutoSaveMedia(source);
+            var items = new List<PlaceChoice> { new(auto is null ? "おまかせ" : $"おまかせ（{auto.Name}）") };
+            items.AddRange(shell.SaveMediaChoices.Select(m => new PlaceChoice(m.Name, m.MediaId)));
+            var chosen = store.GetSetting(SettingKeys.SaveMediaFor(source));
+            var follows = ViewModels.ShellViewModel.FollowsDlsite(store, source);
+            if (follows) items.Insert(0, new("DLsite と同じ", IsFolder: true));
+            var folder = store.GetSetting(SettingKeys.SaveFolderFor(source)) ?? (chosen is null && !follows ? store.GetSetting(SettingKeys.SaveFolder) : null);
+            if (folder is not null) items.Add(new(CollectView.Shorten(folder), IsFolder: true));
+            items.Add(new("別のフォルダーを指定…", Picks: true));
+            box.ItemsSource = items;
+            box.ToolTip = folder ?? FileNames.ResolveFolder(store, source);
+            box.SelectedItem = follows ? items[0] : folder is not null ? items.First(i => i.IsFolder) : items.FirstOrDefault(i => i.MediaId == chosen && i.MediaId is not null) ?? items[0];
+        }
+    }
+
+    async void OnPlaceChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (loading || shell is null || sender is not ComboBox { Tag: string source, SelectedItem: PlaceChoice choice }) return;
+        if (choice.Picks) SavePlaceMenu.PickFolder(Window.GetWindow(this), store, source, status);
+        else if (!choice.IsFolder) await shell.SetSaveMediaAsync(store, source, choice.MediaId);
+        loading = true;
+        LoadSavePlaces();
+        loading = false;
         Saved?.Invoke();
+    }
+
+    void OnOwnToolsChanged(object sender, RoutedEventArgs e) => ShowOwnTools(OwnToolsToggle.IsChecked == true);
+
+    void ShowOwnTools(bool show)
+    {
+        Views.SettingsSearch.SetOnlyWhenSearched(YtDlpRow, !show);
+        Views.SettingsSearch.SetOnlyWhenSearched(FfmpegRow, !show);
+    }
+
+    /// <summary>MediaShelf が入れたもの（データの場所の tools）ではない道具を指定しているか。</summary>
+    bool UsesOwnTools() => new[] { SettingKeys.YtDlpPath, SettingKeys.FfmpegPath }.Select(store.GetSetting).OfType<string>()
+        .Any(p => !string.Equals(Path.GetFileName(Path.GetDirectoryName(p)), "tools", StringComparison.OrdinalIgnoreCase));
+
+    bool lookedForMoves;
+
+    /// <summary>前の形で保存した DLsite の作品があるときだけ、移す行を出す（裏で 1 回だけ探す）。</summary>
+    async void LookForDlsiteMoves()
+    {
+        if (lookedForMoves) return;
+        lookedForMoves = true;
+        try
+        {
+            if ((await Task.Run(() => DlsiteMoves.Plan(store))).Count > 0) Views.SettingsSearch.SetOnlyWhenSearched(DlsiteMoveRow, false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { }
     }
 
     /// <summary>
@@ -188,7 +199,6 @@ public partial class SettingsPanel : UserControl
         status(on ? "これから保存する hitomi.la と Pawchive の作品を、PDF にまとめるようにしました。" : "hitomi.la と Pawchive の作品を、届いたままの形で保存するようにしました。");
     }
 
-    void OnOpenFolder(object sender, RoutedEventArgs e) => Open(Clean(FolderBox(TagOf(sender)).Text));
     void OnOpenData(object sender, RoutedEventArgs e) => Open(dataFolder);
 
     void Open(string folder)

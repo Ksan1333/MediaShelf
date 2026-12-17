@@ -14,112 +14,16 @@
     </UserControl.Resources>
 
     <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
-        <views:SettingsGroup Header="保存先" Note="空欄なら「共通」に保存します" Help="空欄のサイトは「共通」の保存先を使います。登録した作者の作品は保存先の中の「作者^名前」、登録していない作者の作品は「@tmp\名前」に入ります（作者を登録すると移します）。DLsite の作品は「Dlsite\[サークル名] 作品名」に入ります。">
-            <views:SettingsRows>
-                <views:SettingsRow Header="共通" IsField="True" Help="サイトごとの保存先を指定していないときに使います。Rule34Video・hitomi.la・Pawchive・X・pixiv の作品は、それぞれの保存先の中の「作者^作者名」のフォルダに保存します。登録していない作者の作品は、保存先の中の「@tmp」のフォルダに入れます（作者を登録すると、作者名のフォルダに移します）。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="common" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="開く" Tag="common" Click="OnOpenFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="CommonFolderBox" PlaceholderText="未設定" LostFocus="OnFolderEdited" Tag="common" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="Rule34Video" IsField="True" Help="空欄なら共通の保存先を使います。「作者^作者名\タイトル.mp4」に保存します（同じ名前のファイルがあれば「タイトル (2).mp4」）。登録していない作者の作品は「@tmp\作品ページの作者名」、作者が分からない作品は「@tmp\rule34video」に入れます。サイト画面右上のボタンからも変更できます。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="rule34video" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="rule34video" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="Rule34FolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="rule34video" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="hitomi.la" IsField="True" Help="空欄なら共通の保存先を使います。「作者^作者名\タイトル.zip」に保存します（同じ名前のファイルがあれば「タイトル (2).zip」）。登録していない作者の作品は「@tmp\作家名（なければサークル名）」、作者が分からない作品は「@tmp\hitomi.la」に入れます。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="hitomi" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="hitomi" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="HitomiFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="hitomi" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="Pawchive" IsField="True" Help="空欄なら共通の保存先を使います。「作者^作者名\yyyymmdd-タイトル_番号.拡張子」に保存します（同じ名前のファイルがあれば「yyyymmdd-タイトル (2)_番号.拡張子」）。登録していない作者の作品は「@tmp\投稿者名」（分からなければ「@tmp\投稿者ID」）に入れます。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="pawchive" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="pawchive" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="PawchiveFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="pawchive" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="X" IsField="True" Help="空欄なら共通の保存先を使います。「作者^作者名\yyyymmdd-投稿ID_番号.mp4」に保存します（動画が1本なら番号なし）。登録していない作者の作品は「@tmp\X の表示名」に入れます。ログインは X タブの中で行ってください。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="x" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="x" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="XFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="x" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="pixiv" IsField="True" Help="空欄なら共通の保存先を使います。「作者^作者名\yyyymmdd-タイトル_p番号.拡張子」に保存します（登録していない作者の作品は「@tmp\pixiv の作者名」。1枚だけなら番号なし。同じ名前のファイルがあれば「yyyymmdd-タイトル (2)_p0.jpg」のようにします。うごイラは GIF にします。ffmpeg が必要です）。R-18 などログインが必要な作品は、pixiv タブの中でログインしてください。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="pixiv" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="pixiv" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="PixivFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="pixiv" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="DLsite 音声・その他" IsField="True" Help="購入済みの作品を、種類ごとの保存先の中の「Dlsite\[サークル名] 作品名\」に保存します（zip は展開します）。ライブラリの作者の画面には、サークル名の作者として出ます。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="dlsite" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="dlsite" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="DlsiteFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="dlsite" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="DLsite マンガ・CG" IsField="True" Help="購入済みの作品を、種類ごとの保存先の中の「Dlsite\[サークル名] 作品名\」に保存します（zip は展開します）。ライブラリの作者の画面には、サークル名の作者として出ます。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="dlsite_manga" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="音声と同じ保存先に戻す" Tag="dlsite_manga" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="DlsiteMangaFolderBox" PlaceholderText="DLsite の音声と同じ" LostFocus="OnFolderEdited" Tag="dlsite_manga" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="DLsite 動画" IsField="True" Help="購入済みの作品を、種類ごとの保存先の中の「Dlsite\[サークル名] 作品名\」に保存します（zip は展開します）。ライブラリの作者の画面には、サークル名の作者として出ます。翻訳版の作品は、日本語版を保存します。声優も記録するので、DLsite の声優の検索ページ（作品ページの声優のリンク）を作者のアカウントに登録すると、その声優の作品が作者の画面に出ます。ログインは DLsite タブの中で行ってください。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="dlsite_video" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="音声と同じ保存先に戻す" Tag="dlsite_video" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="DlsiteVideoFolderBox" PlaceholderText="DLsite の音声と同じ" LostFocus="OnFolderEdited" Tag="dlsite_video" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="ASMR Online" IsField="True" Help="作品のファイルを、サイトのフォルダの構成のまま「作者^作者名\作品名\」に保存します（作者名はサークルを登録した作者の名前か、サークル名。DLsite で保存する作品の「Dlsite\[サークル名] 作品名\」とは別の形のままです）。外国語版の作品は日本語版を保存します（ASMR Online に日本語版がなければ、日本語版を DLsite の保存待ちに入れます）。DLsite で保存した作品は保存しません。空欄なら DLsite の音声の保存先を使います。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="asmrone" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="DLsite の音声と同じ保存先に戻す" Tag="asmrone" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="AsmrOneFolderBox" PlaceholderText="DLsite の音声と同じ" LostFocus="OnFolderEdited" Tag="asmrone" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
-                <views:SettingsRow Header="YouTube" IsField="True" Help="この中に再生リスト名のフォルダを作って保存します。空欄なら共通の保存先を使います。">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                            <ui:Button Content="選ぶ" Icon="{ui:SymbolIcon Folder24}" Tag="youtube" Click="OnPickFolder"/>
-                            <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon Dismiss24}" ToolTip="共通の保存先に戻す" Tag="youtube" Click="OnClearFolder" Margin="4,0,0,0" Width="36" Padding="0,6"/>
-                        </StackPanel>
-                        <ui:TextBox x:Name="YouTubeFolderBox" PlaceholderText="共通の保存先" LostFocus="OnFolderEdited" Tag="youtube" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </views:SettingsRow>
+        <!-- 2026-12-17 ユーザー希望「保存先のフォルダ指定もこちらで一切考慮せずやりたい。ただ例外的に指定することもできる」:
+             サイトごとのフォルダーの欄 11 個をやめ、入れるメディアを選ぶ行にした（行は SettingsPanel.xaml.cs が作る）。ふだんはサイトの画面の「…」で変える -->
+        <views:SettingsGroup Header="サイトの入れ先" Note="サイトの画面の「…」でも変えられます" Words="保存先 フォルダー メディア おまかせ"
+                             Help="サイトで保存した作品を、どのメディアに入れるかです。フォルダーは MediaShelf がメディアに合わせて決めます。登録した作者の作品は中の「作者^名前」、登録していない作者の作品は「@tmp\名前」に入ります。別の場所に入れたいサイトだけ「別のフォルダーを指定…」を選びます。">
+            <views:SettingsRows x:Name="SaveRows">
                 <views:SettingsSwitch x:Name="AskToggle" Content="保存のたびに保存先を選ぶ" Note="場所とファイル名を、始まるたびに確認します" Checked="OnAskChanged" Unchecked="OnAskChanged"/>
                 <views:SettingsSwitch x:Name="PdfToggle" Content="hitomi.la と Pawchive を PDF で保存する" Note="1 つの投稿が 1 つの PDF になります（これから保存する分）" Checked="OnPdfChanged" Unchecked="OnPdfChanged"
                                       Help="保存し終えたところで画像を 1 つの PDF にまとめ、元の zip や画像は残しません。JPEG と PNG は画質を変えずに入れ、WebP（hitomi.la の画像）は JPEG に変えるので、容量が元の約 2 倍になります。動く GIF・動画・zip の添付は、別のファイルのまま保存します。PDF にできなかったときは、元の形のまま残します。保存済みの作品は変わりません。"/>
                 <!-- 2026-11-29 ユーザーの回答「今までの分は新しい形に移す」（移す前に一覧を見せて確かめる。ADR 0011） -->
-                <views:SettingsRow Header="前の形で保存した DLsite の作品" Help="前の形（「作者^サークル名\作品名」）で保存した DLsite の作品を、同じ保存先の中の「Dlsite\[サークル名] 作品名」へ移します。ASMR Online で保存した作品は動かしません。">
+                <views:SettingsRow x:Name="DlsiteMoveRow" views:SettingsSearch.OnlyWhenSearched="True" Header="前の形で保存した DLsite の作品" Help="前の形（「作者^サークル名\作品名」）で保存した DLsite の作品を、同じ保存先の中の「Dlsite\[サークル名] 作品名」へ移します。ASMR Online で保存した作品は動かしません。">
                     <ui:Button x:Name="DlsiteMoveButton" Content="一覧を見て移す" Icon="{ui:SymbolIcon TextBulletListLtr24}" Click="OnMoveDlsiteWorks"
                                ToolTip="前の形で保存した DLsite の作品を探し、何をどこへ移すかの一覧を出します（移すのは一覧で「移す」を押したときだけ）"/>
                 </views:SettingsRow>
@@ -190,13 +94,14 @@
                                    Help="公式の配布元（GitHub）から最新版を取得し、ハッシュを照合してデータフォルダの tools に置きます。">
                     <ui:Button x:Name="InstallToolsButton" Content="入手・更新" Appearance="Primary" Icon="{ui:SymbolIcon ArrowDownload24}" Click="OnInstallTools"/>
                 </views:SettingsRow>
-                <views:SettingsRow Header="yt-dlp.exe" IsField="True" Help="自分で用意したものを使う場合は、ここで指定します。">
+                <views:SettingsSwitch x:Name="OwnToolsToggle" Content="自分で用意した yt-dlp・ffmpeg を使う" Note="ふだんは切のままで大丈夫です" Checked="OnOwnToolsChanged" Unchecked="OnOwnToolsChanged"/>
+                <views:SettingsRow x:Name="YtDlpRow" Header="yt-dlp.exe" IsField="True" Help="自分で用意したものを使う場合は、ここで指定します。">
                     <DockPanel>
                         <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickYtDlp"/>
                         <ui:TextBox x:Name="YtDlpBox" PlaceholderText="未設定" LostFocus="OnFileEdited" VerticalAlignment="Center"/>
                     </DockPanel>
                 </views:SettingsRow>
-                <views:SettingsRow Header="ffmpeg.exe" IsField="True" Help="映像と音声が別々の最高画質を結合するときと、サムネイルを動画ファイルに埋め込むときに使います。">
+                <views:SettingsRow x:Name="FfmpegRow" Header="ffmpeg.exe" IsField="True" Help="映像と音声が別々の最高画質を結合するときと、サムネイルを動画ファイルに埋め込むときに使います。">
                     <DockPanel>
                         <ui:Button DockPanel.Dock="Right" Content="選ぶ" Icon="{ui:SymbolIcon Document24}" Margin="8,0,0,0" Click="OnPickFfmpeg"/>
                         <ui:TextBox x:Name="FfmpegBox" PlaceholderText="未設定" LostFocus="OnFileEdited" VerticalAlignment="Center"/>

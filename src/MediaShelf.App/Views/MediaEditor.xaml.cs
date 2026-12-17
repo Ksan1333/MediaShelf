@@ -68,6 +68,11 @@ public partial class MediaEditor : UserControl
         OpenAsHint.Visibility = canChoose ? Visibility.Collapsed : Visibility.Visible;
         OpenAsHint.Text = $"{(OpenAsBox.SelectedItem as Choice<MediaKind>)?.Label}（基本メディアの開き方は変えられません）";
         DefaultsButton.Visibility = defaults is null ? Visibility.Collapsed : Visibility.Visible;
+        if (options?.AutoFolder is not null)
+        {
+            AdvancedTitle.Text = "詳しい設定: ファイルの種類・作品のまとめ方（";
+            ShowAdvanced(false);
+        }
         // まとめ方を変えてあるメディアは、詳しい設定を開いておく（変えてあることが見えるように）
         if (initial.Grouping is { } g && g != FolderGrouping.Auto)
             ShowAdvanced(true);
@@ -121,6 +126,8 @@ public partial class MediaEditor : UserControl
     public void ShowAdvanced(bool show)
     {
         AdvancedPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (_options?.AutoFolder is not null) // 足すとき
+            DetailPanel.Visibility = AdvancedPanel.Visibility;
         AdvancedChevron.Text = show ? "" : "";
     }
 
@@ -259,12 +266,21 @@ public partial class MediaEditor : UserControl
     {
         var value = Value;
         var error = _validate(value);
-        ErrorText.Text = error ?? (value.Folders is { Count: > 0 }
+        var auto = _folders.Count == 0 && value.Name.Trim().Length > 0 ? _options?.AutoFolder?.Invoke(value.Name.Trim()) : null;
+        ErrorText.Text = error ?? (value.Folders is { Count: > 0 } || auto is not null
             ? $"メディア別に「{value.Name.Trim()}」として並びます。"
             : "対象フォルダーがないので、まだ何も出ません。");
         ErrorText.Foreground = (System.Windows.Media.Brush)FindResource(error is null ? "Accent2Brush" : "DangerTextBrush");
         OkButton.IsEnabled = error is null;
         NoFolderText.Visibility = _folders.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // 2026-12-17: 足すときは、フォルダーを選ばなくてよい（MediaShelf が作る）。例外として自分で選ぶこともできる
+        if (_options?.AutoFolder is not null)
+        {
+            NoFolderText.Text = auto is null ? "フォルダーは MediaShelf が作ります" : $"MediaShelf が作ります：{auto}";
+            NoFolderText.TextWrapping = TextWrapping.Wrap;
+            NoFolderText.SetResourceReference(TextBlock.ForegroundProperty, "SubtleTextBrush");
+            AddFolderButton.Content = _folders.Count == 0 ? "今あるフォルダーを使う…" : "＋ フォルダーを足す…";
+        }
         // 除外は対象フォルダーがあるときだけ（選べないときは、すでにある除外だけ出す）
         ExcludedPanel.Visibility = _folders.Count > 0 || _excluded.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         AddExcludedButton.Visibility = _options is not null && _folders.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
