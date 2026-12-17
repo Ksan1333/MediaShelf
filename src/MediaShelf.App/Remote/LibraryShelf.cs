@@ -188,6 +188,55 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
         return new Loaded(baseKey, generation, DateTime.UtcNow, list, summaries);
     }
 
+    // ---- メディア別（2026-12-17） ----
+
+    public IReadOnlyList<ShelfMedia> Media() =>
+        [.. _library.GetMediaDefinitions().Where(m => !m.Hidden && m.Folders.Count > 0).OrderBy(m => m.SortOrder).Select(m => new ShelfMedia(m.Id, m.Name,
+            m.OpenAs.ToString().ToLowerInvariant(), [.. m.Folders.Select(f => $"{f.RootId}/{f.RelativePath.Replace('/', '\\').Trim('\\')}").Distinct(StringComparer.OrdinalIgnoreCase)]))];
+
+    private readonly Dictionary<string, (DateTime At, bool HideR18, byte[]? Picture)> _mediaCovers = new(StringComparer.Ordinal);
+
+    public async Task<byte[]?> MediaCoverAsync(string mediaId, CancellationToken ct)
+    {
+        var hideR18 = HideR18();
+        lock (_lock)
+            if (_mediaCovers.TryGetValue(mediaId, out var known) && known.HideR18 == hideR18 && DateTime.UtcNow - known.At < TimeSpan.FromMinutes(10))
+                return known.Picture;
+        var picture = await Task.Run(() => MediaCover(mediaId, hideR18), ct);
+        lock (_lock)
+            _mediaCovers[mediaId] = (DateTime.UtcNow, hideR18, picture);
+        return picture;
+    }
+
+    /// <summary>そのメディアの新しい作品のうち、絵のある最初の 1 つ。全部の作品は読まず、新しいほうから 40 件だけを見る。</summary>
+    private byte[]? MediaCover(string mediaId, bool hideR18)
+    {
+        if (_library.GetMediaDefinitions().FirstOrDefault(m => m.Id == mediaId && !m.Hidden) is not { Folders.Count: > 0 } media)
+            return null;
+        var ids = new List<string>();
+        using (var connection = _database.Open())
+        using (var command = connection.CreateCommand())
+        {
+            var places = media.Folders.Select((f, i) =>
+            {
+                var path = f.RelativePath.Replace('/', '\\').Trim('\\');
+                command.Parameters.AddWithValue($"$root{i}", f.RootId);
+                command.Parameters.AddWithValue($"$path{i}", path.Length == 0 ? "" : path + "\\");
+                return $"(root_id = $root{i} AND substr(source_path, 1, length($path{i})) = $path{i} COLLATE NOCASE)";
+            });
+            command.CommandText = $"SELECT id FROM works WHERE availability = 'online' AND ({string.Join(" OR ", places)}) ORDER BY created_at DESC LIMIT 40;";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                ids.Add(reader.GetString(0));
+        }
+        if (ids.Count == 0)
+            return null;
+        var matcher = new MediaMatcher(media);
+        var order = ids.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i, StringComparer.Ordinal);
+        return _library.ListWorks(ids).Where(w => matcher.Contains(w) && !(hideR18 && w.EffectiveAgeRating == AgeRating.R18))
+            .OrderBy(w => order[w.Id]).Take(6).Select(ThumbnailJpeg).FirstOrDefault(p => p is not null);
+    }
+
     private static string VersionOf(WorkSummary w) => $"{w.SizeBytes:x}-{w.UpdatedAt.Ticks:x}";
 
     private WorkSummary? Summary(string workId) => Current().Summaries.GetValueOrDefault(workId);
@@ -398,10 +447,10 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
     }
 
     /// <summary>MediaShelf のサムネイル（キャッシュにあればそれ、なければ作ってキャッシュする）を JPEG にしたもの。</summary>
-    private byte[]? ThumbnailJpeg(string workId)
+    private byte[]? ThumbnailJpeg(string workId) => Summary(workId) is { } work ? ThumbnailJpeg(work) : null;
+
+    private byte[]? ThumbnailJpeg(WorkSummary work)
     {
-        if (Summary(workId) is not { } work)
-            return null;
         var rootPath = Roots().FirstOrDefault(r => r.Root.Id == work.RootId) is { State: RootState.Online, CurrentPath: { } p } ? p : null;
         if (rootPath is null)
             return null;

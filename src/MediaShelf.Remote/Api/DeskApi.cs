@@ -16,10 +16,15 @@ internal static class DeskApi
     /// <summary>頼めること。ここにないものは本体に渡さない。</summary>
     internal static readonly HashSet<string> Ops = new(StringComparer.Ordinal)
     {
-        "status", "works", "places",
+        "status", "works", "places", "authors",
         "move", "delete", "reviewed", "unreview", "favorite", "rating", "color", "age", "tags", "rename", "undo", "play",
         "sites", "site-open", "site-more", "site-seen", "save", "jobs", "retry", "retry-all", "cancel", "pause", "forget",
+        "create", "create-start", "create-stop", "create-results",
+        "game-ready", "game-install",
     };
+
+    /// <summary>中身を開ける作品の一覧（返事の実際の場所を、仮の公開フォルダーの番号に替える）。</summary>
+    private static readonly HashSet<string> Listings = new(StringComparer.Ordinal) { "works", "create-results" };
 
     /// <summary>絵（作品のサムネイル・届いたもの・サイトの一覧の絵）。</summary>
     private static readonly HashSet<string> Pictures = new(StringComparer.Ordinal) { "thumb", "pic" };
@@ -31,7 +36,7 @@ internal static class DeskApi
             Endpoints.Caller(st, ctx);
             if (!Ops.Contains(op)) throw ApiError.NotFound("その操作はありません");
             var reply = await AskAsync(st, op, await Req.JsonAsync(ctx), ctx.RequestAborted);
-            if (op == "works") st.Works.Attach(reply.Json, st.Options.Books);
+            if (Listings.Contains(op)) st.Works.Attach(reply.Json, st.Options.Books);
             return Endpoints.Json(reply.Json);
         });
         app.MapGet("/api/desk/{op}", async (HttpContext ctx, string op) =>

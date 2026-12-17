@@ -195,7 +195,7 @@ public partial class App : Application
         if (FolderArgument.MessageFrom(e.Args, skipExe: false) is { } asked && asked != FolderArgument.HomeMessage)
             shell.OpenFromWindows(asked, inPlace: true);
 
-        var desk = new Remote.PhoneDesk(Dispatcher, shell, () => (MainWindow as MainWindow)?.Shell.CollectForPhone(shell)); // 2026-12-17: スマホからの整理と集める
+        var desk = new Remote.PhoneDesk(Dispatcher, shell, () => (MainWindow as MainWindow)?.Shell.CollectForPhone(shell), new Create.PhoneCreate(create)); // 2026-12-17: スマホからの整理と集める
         Task? reload = null;
         // ふつうの MediaShelf として動き始める: ライブラリを読み込み、再走査・自動のタグ
         async Task StartLibrary()
@@ -240,7 +240,7 @@ public partial class App : Application
 
         Views.TabWindows.BindBeforeShow(MainWindow); // 2026-11-25: 隠れている画面まで最初に並べない（TabWindows.BindBeforeShow）
         if (background && !_showRequested)
-            RunHidden(shell, desk, () => create.Run.IsActive);
+            RunHidden(shell, desk, () => create.Run.IsActive || desk.IsCreating);
         else
             MainWindow.Show();
         RenderWarmup.Stop(); // 2026-12-15: 先に始めておいた描画の準備（Program）は、ここで役目が終わる

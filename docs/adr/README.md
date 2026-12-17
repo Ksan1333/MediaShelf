@@ -23,3 +23,4 @@
 | [0017](0017-save-into-media.md) | 保存先はフォルダーではなく「入れるメディア」で決め、メディアのフォルダーは MediaShelf が作る | 採用（次の版） |
 | [0018](0018-phone-asks-the-desk.md) | スマホからの操作はサーバーではなく本体にさせ、閉じていれば窓を出さずに起こす | 採用（次の版） |
 | [0019](0019-play-games-through-moonlight.md) | スマホでゲームを遊ぶ映像・音・タップは Sunshine と Moonlight に任せ、MediaShelf Go は起動だけを受け持つ | 採用（次の版） |
+| [0020](0020-go-navigation-and-delivery.md) | MediaShelf Go の場所を決め直し、集める・作るは PC で行って、頼んだ端末が受け取る | 採用（次の版） |

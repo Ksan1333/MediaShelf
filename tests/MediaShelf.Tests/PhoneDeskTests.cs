@@ -272,6 +272,37 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.Equal(found.Count, found.Distinct().Count());
         Assert.Contains("架空の朗読", ((JsonArray)search["items"]!).Select(i => i!["title"]!.GetValue<string>()));
         Assert.Empty((JsonArray)search["folders"]!);
+
+        // 全部から探すと、ほかのメディアも新着も入る
+        var everywhere = (await AskAsync(shell, "works", new JsonObject { ["place"] = "all", ["q"] = "架空" })).Json;
+        var titles = ((JsonArray)everywhere["items"]!).Select(i => i!["title"]!.GetValue<string>()).ToList();
+        Assert.Contains("架空の朗読", titles);
+        Assert.Contains("架空の新着動画", titles);
+    });
+
+    /// <summary>作者別：PC の作者別と同じ人が、件数と新しい作品の絵つきで並び、押すとその人の作品だけになる。</summary>
+    [Fact]
+    public void Authors_AreListed_AndTheirWorksOpen() => UiThread.Run(async () =>
+    {
+        foreach (var (folder, file) in new[] { ("作者^架空サークルA", "1.mp3"), ("作者^架空サークルA", "2.mp3"), ("作者^架空サークルB", "3.mp3") })
+            File.WriteAllBytes(Path.Combine(Directory.CreateDirectory(Path.Combine(_root, "40_audio", folder)).FullName, "架空の曲 " + file), [1, 2, 3]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell();
+        var all = (await AskAsync(shell, "authors", new JsonObject { ["sort"] = "count" })).Json;
+        var people = ((JsonArray)all["items"]!).Cast<JsonObject>().ToList();
+        Assert.Equal(people.Count, all["total"]!.GetValue<int>());
+        Assert.NotEmpty(people);
+        var counts = people.Select(p => p["count"]!.GetValue<int>()).ToList();
+        Assert.Equal(counts.OrderDescending(), counts);
+
+        var first = people[0];
+        var name = first["name"]!.GetValue<string>();
+        var works = (await AskAsync(shell, "works", new JsonObject { ["place"] = "author", ["author"] = first["key"]!.GetValue<string>() })).Json;
+        Assert.Equal(counts[0], works["total"]!.GetValue<int>());
+        Assert.Contains(first["cover"]!["id"]!.GetValue<string>(), ((JsonArray)works["items"]!).Select(w => w!["id"]!.GetValue<string>()));
+        var found = (await AskAsync(shell, "authors", new JsonObject { ["q"] = name })).Json;
+        Assert.Contains(name, ((JsonArray)found["items"]!).Select(p => p!["name"]!.GetValue<string>()));
+        Assert.Equal(0, (await AskAsync(shell, "works", new JsonObject { ["place"] = "author", ["author"] = "いない架空の人" })).Json["total"]!.GetValue<int>());
     });
 
     [Fact]

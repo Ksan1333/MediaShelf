@@ -113,6 +113,8 @@ internal static class ShelfTests
         Check.Eq((await e.Get("anon", "/api/shelf/works")).Status, HttpStatusCode.Unauthorized);
         var media = (await e.Get(dev, "/api/shelf/media")).Json();
         Check.Eq((string?)media[0]!["id"], "manga");
+        Check.Eq(((string?)media[0]!["kind"], ((JsonArray)media[0]!["folders"]!).Count), ("manga", 0), "メディアの設定がない棚は、漫画の 1 つだけ");
+        Check.Eq((await e.Get(dev, "/api/shelf/media/manga/thumb")).Status, HttpStatusCode.NotFound);
 
         var list = (await e.Get(dev, "/api/shelf/works?group=series&sort=recent")).Json();
         var items = (JsonArray)list["items"]!;

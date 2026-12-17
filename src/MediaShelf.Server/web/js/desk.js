@@ -1,16 +1,20 @@
-// 整理（2026-12-17 ユーザー希望「MediaShelfGOでもPCと同じ操作ができるようにしたい。新着の整理、集める、今ある操作、メディア別の操作」）。
-// #/desk 新着・#/desk/media メディア別・#/desk/collect 集める・#/desk/site サイトの一覧（集めるの 2 つは desk-collect.js）。
+// PC の MediaShelf 本体に頼む画面の土台と、作品の一覧・操作（2026-12-17 ユーザー希望「MediaShelfGOでもPCと同じ操作ができるようにしたい」）。
+// #/gallery?m=<メディア> メディアの中・#/gallery?q= 全部から探す・#/authors?a=<作者> その人の作品・#/desk 新着の整理。
+// #/desk/collect 集める・#/desk/site サイトの一覧は desk-collect.js、#/create は create.js、作者の一覧は authors.js。
 // どれも PC の MediaShelf 本体がする。閉じていれば PC が窓を出さずに起こすので、起きるまで少し待って頼み直す（409 desk_starting）。
 import { net, reconnect, request, store } from './api.js';
 import { closeSite, showCollect, showSite } from './desk-collect.js';
+import { hasSunshine } from './game.js';
 import { icon } from './icons.js';
 import { canOpenWork, openWork } from './files.js';
-import { actionSheet, applyPendingScroll, ask, bindPress, currentRoute, esc, h, setScreen, viewButton, viewSheet } from './main.js';
+import { actionSheet, applyPendingScroll, ask, bindPress, esc, h, markSlot, setScreen, swapTo, viewButton, viewSheet } from './main.js';
+import { offlineAction } from './saved.js';
 
-const S = { media: store.get('desk.media', ''), inboxMedia: '', sort: store.get('desk.sort', 'new'), q: '', searching: false, select: false, sel: new Set(), items: [], total: 0, undo: null, key: '' };
-let turn = 0;   // 画面を替えたら、前の画面のための返事を捨てる
+const S = { inboxMedia: '', authorMedia: '', sort: store.get('desk.sort', 'new'), q: '', searching: false, select: false, sel: new Set(), items: [], total: 0, undo: null, key: '' };
+let turn = 0;   // 画面を替えたら（main.js の route も進める）、前の画面のための返事を捨てる
 export const newTurn = () => ++turn;
-export const isTurn = (t) => t === turn && currentRoute() === 'desk';
+export const isTurn = (t) => t === turn;
+newTurn.now = () => turn;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** PC に頼む。PC の MediaShelf を起こしている間は、waiting を呼びながら 2 秒おきに頼み直す（90 秒まで） */
@@ -58,74 +62,83 @@ async function change(op, args, after) {
 }
 const undo = (label, after) => change('undo', { label }, after);
 
-// ---------- 画面の頭 ----------
-export function head(part, buttons = '') {
-  const parts = [['', '新着'], ['media', 'メディア'], ['collect', '集める']];
-  return `<div class="top"><h1>整理</h1>${buttons}</div>
-    <nav class="seg places" aria-label="整理の中">${parts.map(([k, l]) => `<a href="#/desk${k ? `/${k}` : ''}" ${k === part ? 'aria-current="page"' : ''}>${l}</a>`).join('')}</nav>`;
+/** 作品を ID で聞く。gen:・clip: で始まるものは、作るの結果 */
+export async function findWorks(ids) {
+  const made = ids.filter((id) => /^(gen|clip):/.test(id)), rest = ids.filter((id) => !/^(gen|clip):/.test(id));
+  return [...(rest.length ? (await desk('works', { ids: rest })).items : []), ...(made.length ? (await desk('create-results', { ids: made })).items : [])];
 }
+
+// ---------- 画面の頭 ----------
+export const collectHead = () => `<div class="top"><h1>集める</h1><a class="btn plain-btn" href="#/desk" style="min-height:44px;padding:0 8px">${icon.inbox(20)}新着の整理</a></div>`;
 export const problem = (message) => `<div class="empty"><h2>読めませんでした</h2><p>${esc(message)}</p><p style="margin-top:16px"><button class="btn" data-act="again">もう一度読み込む</button></p></div>`;
 export const STARTING = '<p class="sub desk-wait" role="status">PC の MediaShelf を起こしています。10 秒から 1 分ほどかかります…</p>';
 
 export function showDesk(sub, params) {
-  const part = ['media', 'collect', 'site'].includes(sub) ? sub : '';
-  if (part !== 'site') closeSite();
-  // PC につながっていて、その PC に整理がない（前の版の MediaShelf）。タブの位置は変えず、ここで理由を出す
-  if (net.online && !store.get('desk', false)) {
-    newTurn();
-    setScreen(`${head(part === 'site' ? 'collect' : part)}<div class="empty">${icon.inbox(40)}<h2>この PC では使えません</h2><p>整理は、PC の MediaShelf に頼んで動かします。PC の MediaShelf を新しい版にすると使えます。</p></div>`);
-    return;
-  }
-  if (!net.canUseDesk) { drawClosed(part === 'site' ? 'collect' : part, () => showDesk(sub, params)); return; }
-  if (part === 'collect') showCollect();
-  else if (part === 'site') showSite(params);
-  else showWorks(part, params);
+  if (sub === 'media') { swapTo(`#/gallery?${params}`); return; }   // 前の版の「整理 › メディア」
+  if (sub !== 'site') closeSite();
+  const collect = sub === 'collect' || sub === 'site';
+  if (!ready(collect ? collectHead() : '<div class="top"><h1>新着の整理</h1></div>', () => showDesk(sub, params))) return;
+  if (sub === 'collect') showCollect();
+  else if (sub === 'site') showSite(params);
+  else showWorks('inbox', params);
 }
 
-function drawClosed(part, again) {
+/** PC の本体に頼める状態か。頼めなければ、head の下に理由を出して false（外出先では、押してから開く） */
+export function ready(head, again) {
+  if (net.canUseDesk && store.get('desk', false)) return true;
   newTurn();
-  const el = setScreen(`${head(part)}<div class="empty">${icon.cloudOff(40)}<h2>${net.online ? '外出先です' : 'PC につながっていません'}</h2>
-    <p>${net.online ? '一覧と小さな絵を読むのにデータを使います。作品そのものは読みません。保存や移動は PC がします。' : 'PC が眠っているか、インターネットにつながっていません。'}</p>
+  if (net.online && !store.get('desk', false)) {   // 前の版の MediaShelf
+    setScreen(`${head}<div class="empty">${icon.inbox(40)}<h2>この PC では使えません</h2><p>この画面は、PC の MediaShelf に頼んで動かします。PC の MediaShelf を新しい版にすると使えます。</p></div>`);
+    return false;
+  }
+  const el = setScreen(`${head}<div class="empty">${icon.cloudOff(40)}<h2>${net.online ? '外出先です' : 'PC につながっていません'}</h2>
+    <p>${net.online ? '一覧と小さな絵を読むのにデータを使います。動画・音声は、開く前にもう一度量を出します。' : 'PC が眠っているか、インターネットにつながっていません。保存したものは、下の「保存済み」から開けます。'}</p>
     <p style="margin-top:16px"><button class="btn ${net.online ? 'primary' : ''}" data-act="go">${net.online ? 'モバイル通信で開く' : 'もう一度つなぐ'}</button></p></div>`);
   el.querySelector('[data-act="go"]').addEventListener('click', async () => {
-    if (net.online) net.deskHere = true; else if (!(await reconnect())) { say('PC につながりませんでした。'); return; }
+    if (net.online) net.deskHere = net.filesHere = true; else if (!(await reconnect())) { say('PC につながりませんでした。'); return; }
     again();
   });
+  return false;
 }
 
-// ---------- 新着・メディア別 ----------
+// ---------- 作品の一覧（新着・メディアの中・作者の作品・全部から探す） ----------
 const COLORS = [['none', 'なし'], ['red', '赤'], ['orange', '橙'], ['yellow', '黄'], ['green', '緑'], ['blue', '青'], ['purple', '紫'], ['gray', '灰']];
 const AGES = [['inherit', 'フォルダーの設定に従う'], ['general', '全年齢'], ['r15', 'R15'], ['r18', 'R18'], ['unrated', '未設定']];
-const KINDS = { video: '動画', audio: '音声', manga: '漫画', game: 'ゲーム', image: '画像', mixed: '' };
+export const KINDS = { video: '動画', audio: '音声', manga: '漫画', game: 'ゲーム', image: '画像', mixed: '' };
 const fmtSize = (b) => (b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : b >= 1048576 ? `${Math.round(b / 1048576)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
-const thumb = (w) => `/api/desk/thumb?id=${encodeURIComponent(w.id)}&v=${encodeURIComponent(w.v)}`;
-const mediaLink = (m, root = '', path = '') => `#/desk/media?${new URLSearchParams({ m, ...(root ? { r: root, p: path } : {}) })}`;
-const kindIcon = (k) => (k === 'video' ? icon.play(26) : k === 'audio' ? icon.music(26) : k === 'manga' ? icon.book(26) : k === 'image' ? icon.image(26) : k === 'game' ? icon.game(26) : icon.file(26));
+export const thumb = (w) => `/api/desk/thumb?id=${encodeURIComponent(w.id)}&v=${encodeURIComponent(w.v)}`;
+/** 絵が作れなかったものは外す（下に置いた種類の印が見える） */
+export const dropBroken = (box) => box.addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
+const mediaLink = (m, root = '', path = '') => `#/gallery?${new URLSearchParams({ m, ...(root ? { r: root, p: path } : {}) })}`;
+export const kindIcon = (k) => (k === 'video' ? icon.play(26) : k === 'audio' ? icon.music(26) : k === 'manga' ? icon.book(26) : k === 'image' ? icon.image(26) : k === 'game' ? icon.game(26) : icon.file(26));
 
 function workHtml(w) {
   const on = S.sel.has(w.id);
   const marks = [w.favorite ? icon.heart(13) : '', w.rating ? `★${w.rating}` : ''].filter(Boolean).join(' ');
   return `<div class="dwork${on ? ' sel' : ''}" role="button" tabindex="0" data-id="${esc(w.id)}" aria-label="${esc(w.title)}" ${S.select ? `aria-pressed="${on}"` : ''}>
     <span class="dpic"><span class="ph">${kindIcon(w.kind)}</span><img src="${esc(thumb(w))}" alt="" loading="lazy" decoding="async" draggable="false">
-      ${marks ? `<span class="dmarks">${marks}</span>` : ''}${w.color !== 'none' ? `<i class="dcolor c-${w.color}"></i>` : ''}${S.select ? `<span class="mark">${on ? icon.check(14) : ''}</span>` : ''}</span>
+      ${markSlot(w.id)}${marks ? `<span class="dmarks">${marks}</span>` : ''}${w.color !== 'none' ? `<i class="dcolor c-${w.color}"></i>` : ''}${S.select ? `<span class="mark">${on ? icon.check(14) : ''}</span>` : ''}</span>
     <span class="t">${esc(w.title)}</span><span class="a">${esc(w.author ?? KINDS[w.kind] ?? '')}</span></div>`;
 }
 
-async function showWorks(part, params, keepScroll = false) {
-  const t = newTurn();
-  const inbox = part === '';
-  const media = inbox ? S.inboxMedia : params.get('m') || S.media;
-  const [root, path] = inbox ? ['', ''] : [params.get('r') ?? '', params.get('p') ?? ''];
-  const key = `${part}|${media}|${root}|${path}`;
-  if (S.key !== key) { S.key = key; S.items = []; S.select = false; S.sel = new Set(); }
-  if (!inbox && media) { S.media = media; store.set('desk.media', media); }
-  const args = { place: inbox ? 'inbox' : 'media', media, root, path, sort: S.sort, q: S.searching ? S.q : '' };
-  const again = (keep = false) => { if (currentRoute() === 'desk') showWorks(part, params, keep); };
-  const el = setScreen(`${head(part, `<button class="icon-btn" data-act="undo" aria-label="元に戻す" hidden>${icon.undo()}</button>
-      <button class="icon-btn" data-act="search" aria-label="${S.searching ? '探すのをやめる' : '探す'}">${S.searching ? icon.close() : icon.search()}</button>
-      <button class="btn plain-btn" data-act="select" style="min-height:44px;padding:0 8px">${S.select ? 'やめる' : '選ぶ'}</button>`)}
+/** part は inbox（新着の整理）・media（メディアの中）・author（その人の作品）・all（全部から探す） */
+export async function showWorks(part, params, keepScroll = false) {
+  const t = newTurn(), at = location.hash;
+  const inbox = part === 'inbox', inMedia = part === 'media', all = part === 'all', author = params.get('a') ?? '';
+  const [root, path] = inMedia ? [params.get('r') ?? '', params.get('p') ?? ''] : ['', ''];
+  const key = `${part}|${inMedia ? params.get('m') : author}|${root}|${path}`;
+  // 別の一覧へ移ったら、選んだものと探す言葉を忘れる（作品を開いて戻ったときは残す）
+  if (S.key !== key) Object.assign(S, { key, items: [], select: false, sel: new Set(), searching: all, q: '', authorMedia: '' });
+  const media = inbox ? S.inboxMedia : part === 'author' ? S.authorMedia : inMedia ? params.get('m') ?? '' : '';
+  const args = { place: part, media, author, root, path, sort: S.sort, q: S.searching ? S.q : '' };
+  const again = (keep = false) => { if (location.hash === at) showWorks(part, params, keep); };
+  const title = inbox ? '新着の整理' : all ? 'ギャラリーを探す' : part === 'author' ? params.get('n') || '作者' : '';
+  const up = all || (inMedia && !root) ? '#/gallery' : part === 'author' ? '#/authors' : inMedia ? mediaLink(media, path.includes('\\') ? root : '', path.split('\\').slice(0, -1).join('\\')) : '';
+  const el = setScreen(`<div class="top">${up ? `<a class="back" href="${esc(up)}" aria-label="戻る">${icon.back()}</a>` : ''}<h1 class="${up ? 'h-folder' : ''}" data-title>${esc(title)}</h1>${`<button class="icon-btn" data-act="undo" aria-label="元に戻す" hidden>${icon.undo()}</button>
+      ${all ? '' : `<button class="icon-btn" data-act="search" aria-label="${S.searching ? '探すのをやめる' : '探す'}">${S.searching ? icon.close() : icon.search()}</button>`}
+      <button class="btn plain-btn" data-act="select" style="min-height:44px;padding:0 8px">${S.select ? 'やめる' : '選ぶ'}</button>`}</div>
     ${S.searching ? `<label class="search">${icon.search(20)}<input type="search" placeholder="名前・作者・タグで探す" value="${esc(S.q)}" enterkeyhint="search" autocomplete="off"></label>` : ''}
-    <div data-crumbs></div><div data-body><p class="note">読み込んでいます…</p></div>
+    <div data-crumbs></div><div data-body>${all && !S.q ? ALL_HINT : '<p class="note">読み込んでいます…</p>'}</div>
     ${S.select ? `<div style="height:72px"></div><div class="selbar"><button class="icon-btn" data-act="select" aria-label="選ぶのをやめる">${icon.close()}</button><span class="grow" data-count></span>
       <button class="btn" data-act="more">ほか</button><button class="btn primary" data-act="move">移す</button></div>` : ''}`, keepScroll);
   const $ = (s) => el.querySelector(s);
@@ -137,9 +150,9 @@ async function showWorks(part, params, keepScroll = false) {
     for (const a of ['more', 'move']) $(`.selbar [data-act="${a}"]`).disabled = !S.sel.size;
   };
   el.querySelectorAll('[data-act="select"]').forEach((b) => b.addEventListener('click', () => { S.select = !S.select; S.sel = new Set(); again(true); }));
-  $('[data-act="search"]').addEventListener('click', () => { S.searching = !S.searching; S.q = ''; again(); if (S.searching) document.querySelector('.screen .search input')?.focus(); });
+  $('[data-act="search"]')?.addEventListener('click', () => { S.searching = !S.searching; S.q = ''; again(); if (S.searching) document.querySelector('.screen .search input')?.focus(); });
   let typing = 0;
-  $('.search input')?.addEventListener('input', (e) => { clearTimeout(typing); typing = setTimeout(() => { S.q = args.q = e.target.value; load(); }, 350); });
+  $('.search input')?.addEventListener('input', (e) => { clearTimeout(typing); typing = setTimeout(() => { S.q = args.q = e.target.value; if (all && !S.q.trim()) body.innerHTML = ALL_HINT; else load(); }, 350); });
   $('[data-act="undo"]').addEventListener('click', async () => {
     if (await ask({ title: '元に戻しますか？', body: S.undo, ok: '元に戻す' }) === 'ok') undo(S.undo, () => again(true));
   });
@@ -149,31 +162,33 @@ async function showWorks(part, params, keepScroll = false) {
   count();
 
   const draw = (r) => {
-    // 上の段は「新着・メディア・集める」だけにし、メディアと並べ方は 1 つのボタンにまとめる（2026-12-17 ユーザー希望「窮屈だから整理して欲しい」）
-    const kinds = root || (inbox && r.media.length < 2 && !media) ? [] : [...(inbox ? [['', 'すべて']] : []), ...r.media.map((m) => [m.id, m.name, m.count])];
-    const cur = media || r.current || '';
-    if (root) {
-      const names = path.split('\\').filter(Boolean);
-      $('[data-crumbs]').innerHTML = `<nav class="crumbs" style="margin-top:0" aria-label="フォルダーの道"><a href="${mediaLink(media)}">${esc(r.media.find((m) => m.id === media)?.name ?? 'メディア')}</a>${names.map((n, i) =>
+    // メディアの絞り込みと並べ方は、1 つのボタンにまとめる（2026-12-17 ユーザー希望「窮屈だから整理して欲しい」）
+    const kinds = inMedia || (r.media.length < 2 && !media) ? [] : [['', 'すべて'], ...r.media.map((m) => [m.id, m.name, m.count])];
+    const cur = media;
+    if (inMedia) {
+      const names = path.split('\\').filter(Boolean), mediaName = r.media.find((m) => m.id === media)?.name ?? 'メディア';
+      $('[data-title]').textContent = names.at(-1) ?? mediaName;
+      if (root) $('[data-crumbs]').innerHTML = `<nav class="crumbs" style="margin-top:0" aria-label="フォルダーの道"><a href="${mediaLink(media)}">${esc(mediaName)}</a>${names.map((n, i) =>
         (i === names.length - 1 ? `<span aria-current="page">${esc(n)}</span>` : `<a href="${mediaLink(media, root, names.slice(0, i + 1).join('\\'))}">${esc(n)}</a>`)).join('')}</nav>`;
     }
     const sorts = [['new', '新しい順'], ['name', '名前順'], ['rating', '評価順']];
     const left = S.total - S.items.length;
     const empty = S.searching && S.q ? '<div class="empty"><h2>見つかりません</h2><p>言葉を変えるか、ほかのメディアで探してください。</p></div>'
       : inbox ? `<div class="empty">${icon.check(40)}<h2>新着はありません</h2><p>「集める」で保存したものは、ここに届きます。</p></div>`
-        : `<div class="empty">${icon.folder(40)}<h2>作品はまだありません</h2><p>新着から、このメディアへ移すと並びます。</p></div>`;
+        : part === 'author' ? `<div class="empty">${icon.person(40)}<h2>作品が見つかりません</h2><p>移したか、消したのかもしれません。</p></div>`
+          : `<div class="empty">${icon.folder(40)}<h2>作品はまだありません</h2><p>新着から、このメディアへ移すと並びます。</p></div>`;
     const sortName = sorts.find(([k]) => k === S.sort)?.[1] ?? sorts[0][1];
     const kindName = kinds.find(([k]) => k === cur)?.[1];
     const bar = `<div class="files-head"><span class="note">${S.total ? `${S.total.toLocaleString()} 件` : ''}</span>${viewButton(kindName ? `${kindName}・${sortName}` : sortName)}</div>`;
     body.innerHTML = `${bar}${r.folders.length ? `<div class="list" style="margin-bottom:16px">${r.folders.map((f) => `<a class="item" href="${mediaLink(media || r.current || '', f.root, f.path)}">${icon.folder(22)}<span class="grow fr-name">${esc(f.name)}</span><span class="val">${f.count.toLocaleString()}</span>${icon.chevron(18)}</a>`).join('')}</div>` : ''}
       ${S.total ? `<div class="dgrid">${S.items.map(workHtml).join('')}</div>${left > 0 ? `<p style="text-align:center;margin:20px 0"><button class="btn" data-act="next">続きを出す（あと ${left.toLocaleString()} 件）</button></p>` : ''}` : r.folders.length ? '' : empty}`;
     body.querySelector('[data-act="view"]').addEventListener('click', () => viewSheet([
-      ...(kinds.length ? [{ title: 'メディア', list: kinds, cur, pick: (k) => { if (inbox) { S.inboxMedia = k; again(); } else location.hash = mediaLink(k); } }] : []),
+      ...(kinds.length ? [{ title: 'メディア', list: kinds, cur, pick: (k) => { S[inbox ? 'inboxMedia' : 'authorMedia'] = k; again(); } }] : []),
       { title: '並べ方', list: sorts, cur: S.sort, pick: (k) => { S.sort = k; store.set('desk.sort', k); again(); } }]));
     body.querySelector('[data-act="next"]')?.addEventListener('click', () => load(true));
     const grid = body.querySelector('.dgrid');
     if (!grid) return;
-    grid.addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
+    dropBroken(grid);
     const workOf = (x) => S.items.find((i) => i.id === x.dataset.id);
     const toggle = (x) => {
       const w = workOf(x);
@@ -218,8 +233,10 @@ async function showWorks(part, params, keepScroll = false) {
     S.undo = s.undo;
     $('[data-act="undo"]').hidden = !s.undo;
   }
+  if (all && !S.q.trim()) { $('.search input').focus(); return; }
   await load();
 }
+const ALL_HINT = '<p class="note" style="margin:0 4px">名前・作者・タグの言葉を入れると、全部のメディアと新着から探します。</p>';
 
 // ---------- 作品の操作 ----------
 /** 本棚の長押し・届いたものから：その作品を PC に聞いて、操作のメニューを出す */
@@ -242,6 +259,7 @@ function workMenu(works, after, selectMore = null) {
   const actions = [];
   if (one?.kind === 'game') actions.push({ icon: icon.game(20), label: 'PC で起動する', run: () => playGame(one) });
   if (one && canOpenWork(one)) actions.push({ icon: kindIcon(one.kind), label: '開く', run: () => openWork(one, S.items.includes(one) ? S.items : [one]) });
+  actions.push(...offlineAction(works));
   if (one && selectMore) actions.push({ icon: icon.check(20), label: 'ほかも選ぶ', run: selectMore });
   if (!all((w) => w.kept)) actions.push({ icon: icon.moveTo(20), label: 'フォルダーへ移す', run: () => movePicker(works, after) });
   if (all((w) => w.inbox || w.review)) actions.push({ icon: icon.check(20), label: '確認済みにする（場所はそのまま）', run: () => run('reviewed') });
@@ -268,8 +286,13 @@ async function playGame(w, exe = '') {
   let r;
   try { r = await desk('play', { ids: [w.id], exe }, { waiting: () => say('PC の MediaShelf を起こしています…') }); } catch (e) { await ask({ title: '起動できませんでした', body: e.message, cancel: '閉じる' }); return; }
   if (r.choices) { actionSheet({ title: '起動するファイル', sub: '選んだものを、次からも使います' }, r.choices.map((c) => ({ icon: icon.file(20), label: c, run: () => playGame(w, c) }))); return; }
+  if (await hasSunshine() === false) {
+    if (await ask({ title: r.message, body: 'スマホで遊ぶには、PC に Sunshine、スマホに Moonlight のアプリが要ります。この PC には、まだ Sunshine が入っていません。', ok: '入れ方を見る', cancel: '閉じる' }) === 'ok') location.hash = '#/game';
+    return;
+  }
   if (store.get('play.told', false)) { say(`${r.message}。Moonlight で開けます`); return; }
-  if (await ask({ title: r.message, body: 'スマホで遊ぶには、Moonlight のアプリを開いて、この PC の「Desktop」を選びます（PC に Sunshine が要ります）。Moonlight の設定の「Touch Mode」を「Touchscreen」にすると、タップが左クリック、長押しが右クリックになります。', ok: '次から出さない', cancel: '閉じる' }) === 'ok') store.set('play.told', true);
+  const told = await ask({ title: r.message, body: 'スマホで遊ぶには、Moonlight のアプリを開いて、この PC の「Desktop」を選びます。Moonlight の設定の「Touch Mode」を「Touchscreen」にすると、タップが左クリック、長押しが右クリックになります。', ok: '次から出さない', alt: '準備の手順を見る', cancel: '閉じる' });
+  if (told === 'ok') store.set('play.told', true); else if (told === 'alt') location.hash = '#/game';
 }
 
 /** 1 つ選ぶシート */

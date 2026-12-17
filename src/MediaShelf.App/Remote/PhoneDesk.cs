@@ -1,15 +1,17 @@
 using System.Windows.Threading;
 using MediaShelf.App.Collect;
+using MediaShelf.App.Create;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Remote.Desk;
 
 namespace MediaShelf.App.Remote;
 
 /// <summary>
-/// MediaShelf 本体の側で、スマホからの頼みごとに答える（2026-12-17）。整理は <see cref="ShellViewModel"/>、集めるは <see cref="CollectView"/> がする。
+/// MediaShelf 本体の側で、スマホからの頼みごとに答える（2026-12-17）。整理は <see cref="ShellViewModel"/>、集めるは <see cref="CollectView"/>、
+/// 作るは <see cref="PhoneCreate"/> がする。
 /// どちらも画面のスレッドで動かす（PC の画面の操作とぶつからないように）。絵だけは裏で作る。
 /// </summary>
-internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Func<CollectView?> collect)
+internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Func<CollectView?> collect, PhoneCreate? create = null)
 {
     private static readonly HashSet<string> CollectOps = new(StringComparer.Ordinal)
     {
@@ -29,6 +31,9 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
     /// <summary>スマホから頼まれた保存がまだ続いているか（集めるを使っていなければ false）。</summary>
     public bool IsCollecting => _collect?.HasActiveDownloads == true;
 
+    /// <summary>スマホから頼まれた生成の準備をしているか。</summary>
+    public bool IsCreating => create?.IsWorking == true;
+
     public async Task<DeskReply> HandleAsync(DeskRequest request, CancellationToken cancel)
     {
         Interlocked.Exchange(ref _lastAsked, Environment.TickCount64);
@@ -44,10 +49,14 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
             if (request.Op == "thumb")
             {
                 var id = request.Args["id"]?.GetValue<string>() ?? "";
-                return shell.PhoneThumbnail(id, request.HideR18) is { } picture ? new DeskReply(200, [], picture) : DeskChannel.Refuse("絵がありません", 404);
+                return (PhoneCreate.IsMade(id) ? create?.Thumbnail(id, request.HideR18) : shell.PhoneThumbnail(id, request.HideR18)) is { } picture ? new DeskReply(200, [], picture) : DeskChannel.Refuse("絵がありません", 404);
             }
+            if (request.Op is "game-ready" or "game-install")
+                return GameStream.Answer(request.Op);
             var answer = await dispatcher.InvokeAsync(async () =>
             {
+                if (request.Op.StartsWith("create", StringComparison.Ordinal))
+                    return create is null ? DeskChannel.Refuse("PC の「作る」を使えません") : await create.AnswerAsync(request);
                 if (!CollectOps.Contains(request.Op))
                     return await shell.AnswerPhoneAsync(request);
                 _collect ??= collect();

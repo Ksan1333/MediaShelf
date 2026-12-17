@@ -16,7 +16,9 @@ internal sealed partial class ImageForm
 {
     private Composed? _composed;
 
-    private string[] ExtraNegative => [.. NegativePresets.Where(p => State.NegativePresets.Contains(p.Name)).Select(p => p.Tags), .. State.ExtraNegative.Trim() is { Length: > 0 } own ? (string[])[own] : []];
+    private string[] ExtraNegative => ExtraNegativeOf(_hub, State);
+
+    internal static string[] ExtraNegativeOf(CreateHub hub, GenerateState state) => [.. NegativePresetsOf(hub).Where(p => state.NegativePresets.Contains(p.Name)).Select(p => p.Tags), .. state.ExtraNegative.Trim() is { Length: > 0 } own ? (string[])[own] : []];
 
     /// <summary>「作りたい絵」から、ローカル LLM にプロンプトを考えてもらう。失敗したら false（理由は画面に出す）。</summary>
     public async Task<bool> DraftAsync()
@@ -121,7 +123,7 @@ internal sealed partial class ImageForm
     }
 
     /// <summary>ComfyUI の一覧の書き方（Windows では \ 区切り）。</summary>
-    private static string ComfyName(string name) => name.Replace('/', '\\');
+    internal static string ComfyName(string name) => name.Replace('/', '\\');
 
     private async Task<Composed> ComposeAsync() =>
         _composed = await _hub.CallAsync<Composed>("compose_prompt", new { body = State.Body, baseModel = State.BaseModel, extraNegative = ExtraNegative });
@@ -174,24 +176,28 @@ internal sealed partial class ImageForm
 
     private sealed record PartsPick(string Te, string Type, string Vae);
 
-    private Dictionary<string, PartsPick> Picks => _hub.Ui<Dictionary<string, PartsPick>>("parts") ?? [];
+    private static Dictionary<string, PartsPick> PicksOf(CreateHub hub) => hub.Ui<Dictionary<string, PartsPick>>("parts") ?? [];
 
     /// <summary>ComfyUI につながってから、モデルに要るテキストエンコーダー・VAE を当てはめる。足りなければ、入れ方を画面に出して止める。</summary>
-    public async Task<RunRequest> FillPartsAsync(RunRequest request, CancellationToken cancel)
+    public Task<RunRequest> FillPartsAsync(RunRequest request, CancellationToken cancel) => FillPartsAsync(_hub, request, State.Checkpoint, ShowParts, cancel);
+
+    internal static async Task<RunRequest> FillPartsAsync(CreateHub hub, RunRequest request, string checkpoint, Action<PartsInfo>? show, CancellationToken cancel)
     {
-        var info = await _hub.CallAsync<PartsInfo>("model_parts", new { baseUrl = _hub.ComfyUrl, checkpoint = request.Params.Checkpoint }, cancel);
+        var info = await hub.CallAsync<PartsInfo>("model_parts", new { baseUrl = hub.ComfyUrl, checkpoint = request.Params.Checkpoint }, cancel);
         if (!info.Inspected || !info.NeedsTextEncoder && !info.NeedsVae)
             return request;
-        ShowParts(info);
-        var pick = PickOf(info);
+        show?.Invoke(info);
+        var pick = PickOf(hub, checkpoint, info);
         if (info.NeedsTextEncoder && pick.Te.Length == 0 || info.NeedsVae && pick.Vae.Length == 0)
             throw new EngineException("このモデルには、別に読み込むもの（テキストエンコーダー・VAE）が必要です。「モデル」の下の欄で入れるか選んでください");
         return request with { Params = request.Params with { Parts = new ModelParts(info.NeedsTextEncoder ? pick.Te : null, pick.Type, info.NeedsVae ? pick.Vae : null) } };
     }
 
-    private PartsPick PickOf(PartsInfo info)
+    private PartsPick PickOf(PartsInfo info) => PickOf(_hub, State.Checkpoint, info);
+
+    private static PartsPick PickOf(CreateHub hub, string checkpoint, PartsInfo info)
     {
-        var saved = Picks.GetValueOrDefault(CreateHub.LoraKey(State.Checkpoint));
+        var saved = PicksOf(hub).GetValueOrDefault(CreateHub.LoraKey(checkpoint));
         static string Keep(string[] list, string? value, string? suggested) => value is { Length: > 0 } && list.Contains(value) ? value : suggested ?? "";
         return new PartsPick(Keep(info.TextEncoders, saved?.Te, info.SuggestTextEncoder), info.ClipType, Keep(info.Vaes, saved?.Vae, info.SuggestVae));
     }
@@ -204,7 +210,7 @@ internal sealed partial class ImageForm
         var pick = PickOf(info);
         void Save(PartsPick next)
         {
-            var all = Picks;
+            var all = PicksOf(_hub);
             all[CreateHub.LoraKey(State.Checkpoint)] = pick = next;
             _hub.SaveUi("parts", all);
         }

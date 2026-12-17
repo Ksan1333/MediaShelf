@@ -190,8 +190,15 @@ public sealed class ShelfService(IShelf shelf)
         return o;
     }
 
+    /// <summary>メディア別のいちばん上（2026-12-17）。本体を起こさずに出せるよう、メディアの設定だけを返す（中の作品は、漫画は棚、ほかは本体に聞く）。</summary>
     public JsonArray Media()
-        => [new JsonObject { ["id"] = "manga", ["name"] = "マンガ", ["icon"] = "book", ["count"] = Current().Works.Count }];
+    {
+        var media = shelf.Media() is { Count: > 0 } defined ? defined : [new ShelfMedia("manga", "マンガ", "manga", [])];
+        return [.. media.Select(m => (JsonNode)new JsonObject
+        {
+            ["id"] = m.Id, ["name"] = m.Name, ["kind"] = m.Kind, ["folders"] = new JsonArray([.. m.Folders.Select(f => (JsonNode)f)]),
+        })];
+    }
 
     /// <summary>作品の一覧。group=series（既定）ならシリーズを 1 件にまとめる。sort：recent・added・author・title。filter：all・unread・reading・finished。</summary>
     public JsonObject List(string? q, string? sort, string? group, string? filter, int offset, int limit, string? folder = null)

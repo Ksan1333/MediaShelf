@@ -116,7 +116,10 @@ export const api = {
   logout: () => call('POST', 'logout'),
   package: (id) => call('GET', `shelf/works/${encodeURIComponent(id)}/package?profile=compact`),
   me: () => call('GET', 'me'),
-  works: (q = {}) => call('GET', `shelf/works?${new URLSearchParams({ group: 'series', limit: '1000', ...q })}`),
+  // PC のメディア別（公開フォルダーに登録していなくても出る。2026-12-17）。{ id, name, kind, folders }
+  media: () => call('GET', 'shelf/media'),
+  // folder はいくつも渡せる（どれかの下にある本）
+  works: ({ folder = [], ...q } = {}) => call('GET', `shelf/works?${new URLSearchParams([['group', 'series'], ['limit', '1000'], ...Object.entries(q), ...[folder].flat().map((f) => ['folder', f])])}`),
   // PC のライブラリのフォルダー（parent のすぐ下。なければいちばん上＝登録したフォルダー）。2026-12-02 ギャラリーをフォルダーでたどる
   folders: (parent) => call('GET', `shelf/folders${parent ? `?parent=${encodeURIComponent(parent)}` : ''}`),
   series: (id) => call('GET', `shelf/series/${encodeURIComponent(id)}`),

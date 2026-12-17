@@ -1,9 +1,10 @@
-// オフライン保存（設計書 8 章）。1 巻ずつ、PC が小さくしたページを Cache Storage に入れる。
+// オフライン保存（設計書 8 章）。漫画は 1 巻ずつ、PC が小さくしたページを Cache Storage に入れる。動画・音声・画像などは下の「漫画のほか」。
 // - 入れる名前は /saved/<作品 ID>/page/<番号>・/thumb・/work・/pages（sw.js が同じ名前で返す）
 // - 何を保存したかはこの端末の localStorage に覚える（作品の名前・巻・大きさ・保存した日時）
 // - 途中で止まっても、入れ終えたページは飛ばして続きから進める
 // - 外出先（モバイル通信かもしれない）では、使う量を出して確かめてから始める（9.1）
-import { api, net, store } from './api.js';
+import { api, net, request, store } from './api.js';
+import { findWorks } from './desk.js';
 
 const CACHE = 'msgo-saved';
 const MB = 1024 * 1024;
@@ -39,6 +40,8 @@ export const saved = {
 };
 
 export async function removeSaved(id) {
+  const q = queue.get(id);
+  if (q) q.state = 'gone';   // 取っている途中なら、次の 1 つを入れる前に止まる
   const cache = await caches.open(CACHE);
   for (const req of await cache.keys()) {
     if (new URL(req.url).pathname.startsWith(`/saved/${encodeURIComponent(id)}/`)) await cache.delete(req);
@@ -106,13 +109,13 @@ export async function run() {
       if (!q) break;
       q.state = 'running'; changed();
       try {
-        await saveOne(q);
+        await (q.media ? saveMedia(q) : saveOne(q));
         q.state = 'done';
       } catch (e) {
         if (q.state === 'running') { q.state = 'error'; q.error = net.online ? (e.message || '保存できませんでした') : 'つながらないので止めました'; }
       }
       queue.persist(); changed();
-      if (q.state === 'done') queue.items = queue.items.filter((x) => x !== q);
+      if (q.state === 'done' || q.state === 'gone') queue.items = queue.items.filter((x) => x !== q);
     }
   } finally { running = false; queue.persist(); changed(); }
 }
@@ -128,6 +131,7 @@ async function saveOne(q) {
     if (!(await cache.match(key))) {
       const res = await fetch(url, { credentials: 'same-origin' });
       if (!res.ok) throw new Error(`PC から ${res.status} が返りました`);
+      if (q.state !== 'running') throw new Error('止めました');
       await cache.put(key, res);
     }
     q.done = ++done; changed();
@@ -149,6 +153,143 @@ async function saveOne(q) {
     cover: `/api/shelf/works/${encodeURIComponent(q.id)}/thumb`, rtl: w.rtl,
     series: w.series ? { id: w.series.id, title: w.series.title, label: w.series.label } : null, addedAt: w.addedAt });
   delete q.work;
+}
+
+// ---------- 漫画のほか（動画・音声・画像・フォルダーの作品。2026-12-17） ----------
+// 大きいので 8 MB ずつ取って、かけらごとに入れる（/saved/<ID>/f/<番号>/<何個目>）。途中で止まっても、入れ終えたかけらは飛ばす。返すのは sw.js の savedFile。
+// ブラウザーが再生できない動画（MKV・AVI など）と「小さくして保存」は、PC が作り直した版（/api/lite）を入れる。
+const PART = 8 * MB;
+const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== '')).toString();
+const extOf = (name) => String(name ?? '').toLowerCase().split('.').pop();
+const VIDEO = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/mp4', webm: 'video/webm' };
+/** この端末がそのまま再生できそうな動画か */
+export const isPlayable = (name) => !!VIDEO[extOf(name)] && document.createElement('video').canPlayType(VIDEO[extOf(name)]) !== '';
+/** 入れたファイルのアドレス（Service Worker が答える） */
+export const savedUrl = (id, f) => `/saved/${encodeURIComponent(id)}/f/${f.i}?${qs({ size: f.stored, part: PART, type: f.type })}`;
+
+/** 保存の並びに足す。w は整理・生成結果の作品（file・size・v）か、公開フォルダーのファイル（id が「f:」で始まり、path を持つ）。もう足してあれば false */
+export async function enqueueMedia(w, { lite = false, wifi = false } = {}) {
+  if (saved.has(w.id) || queue.get(w.id)) return false;
+  const room = await roomFor(w.size || 0);
+  if (!room.ok) throw new Error(room.reason);
+  const { id, title, author, kind, file, size, v, added, path } = w;
+  queue.items.push({ id, title, size: size || 0, total: Math.max(1, size || 0), done: 0, state: wifi ? 'wifi' : 'waiting', lite, media: { id, title, author, kind, file, size, v, added, path } });
+  queue.persist();
+  try { navigator.storage?.persist?.(); } catch { /* 頼めなくても保存はできる */ }
+  changed();
+  run();
+  return true;
+}
+
+const stopped = (q) => { if (q.state !== 'running') throw new Error('止めました'); };
+const usable = (f) => f.kind === 'image' || f.kind === 'video' || f.open === 'audio' || f.open === 'text';
+/** フォルダーの作品の中のファイルを、下のフォルダーまで全部 */
+async function filesIn(root, q, path = '', depth = 0) {
+  stopped(q);
+  const { entries } = await request('GET', `list?${qs({ root, path })}`);
+  const out = [];
+  for (const e of entries) {
+    const p = path ? `${path}/${e.name}` : e.name;
+    if (e.kind === 'dir') { if (depth < 6) out.push(...await filesIn(root, q, p, depth + 1)); }
+    else if (usable(e)) out.push({ path: p, name: e.name, kind: e.kind, open: e.open, mime: e.mime, size: e.size ?? 0, modified: e.modified });
+  }
+  return out;
+}
+
+async function saveMedia(q) {
+  const cache = await caches.open(CACHE);
+  const base = `/saved/${encodeURIComponent(q.id)}`;
+  let w = q.media;
+  const open = w.id.startsWith('f:');   // 公開フォルダーのファイル
+  if (!open) {
+    // サーバーは開ける作品の番号を動いている間だけ覚えているので、保存のたびに聞き直す
+    [w] = await findWorks([q.id]);
+    if (!w?.file) throw new Error('PC に作品が見つかりません');
+  }
+  const root = w.file.root;
+  const files = w.file.kind === 'dir' ? await filesIn(root, q) : [{ path: w.path ?? '', name: w.file.name, kind: w.file.kind, open: w.file.open, mime: w.file.mime, size: w.size || 0, modified: Date.parse(w.added) || null }].filter(usable);
+  if (!files.length) throw new Error('この端末で開ける写真・動画・音声・文字が入っていません');
+  let before = 0;
+  const total = () => files.reduce((n, f) => n + (f.stored ?? f.size), 0);
+  for (const [i, f] of files.entries()) {
+    f.i = i;
+    const at = { root, path: f.path };
+    const tell = (bytes) => { q.total = Math.max(1, total()); q.done = before + bytes; changed(); };
+    let url = `/api/file?${qs(at)}`;
+    f.type = f.mime || 'application/octet-stream';
+    if (f.kind === 'video' && (q.lite || !isPlayable(f.name))) { await makeLite(q, at); url = `/api/lite?${qs(at)}`; f.type = 'video/mp4'; }
+    else if (f.kind === 'video') f.type = VIDEO[extOf(f.name)];
+    else if (f.kind === 'image' && ['heic', 'heif', 'tif', 'tiff', 'dng', 'avif'].includes(extOf(f.name))) { url = `/api/preview?${qs({ ...at, size: 2400 })}`; f.type = 'image/jpeg'; }
+    else if (f.open === 'text') { url = `/api/text?${qs(at)}`; f.type = 'application/json'; }
+    const got = await savePieces(q, cache, `${base}/f/${i}`, url, tell);
+    f.stored = got.size;
+    if (f.kind !== 'video' && got.type) f.type = got.type;   // PC が返した種類のまま出す
+    before += f.stored;
+  }
+  stopped(q);
+  const pic = await fetch(open ? `/api/thumb?${qs({ root, path: w.path, size: 320 })}` : `/api/desk/thumb?${qs({ id: q.id, v: w.v })}`, { credentials: 'same-origin' }).catch(() => null);
+  if (pic?.ok) await cache.put(`${base}/thumb`, pic);
+  stopped(q);
+  await cache.put(`${base}/files`, new Response(JSON.stringify(files), { headers: { 'Content-Type': 'application/json' } }));
+  saved.put({ id: q.id, kind: w.kind ?? 'other', title: w.title, author: w.author, tags: w.tags ?? [], v: w.v, root, size: before, savedAt: new Date().toISOString(), addedAt: w.added, single: w.file.kind !== 'dir', count: files.length });
+}
+
+/** PC に見られる形へ作り直してもらい、できるまで待つ */
+async function makeLite(q, at) {
+  for (;;) {
+    stopped(q);
+    const r = await request('POST', 'lite', at);
+    if (r.status === 'ready') break;
+    if (r.status === 'failed') throw new Error(r.message || 'PC が動画を作り直せませんでした');
+    q.making = r.progress != null ? `${Math.round(r.progress * 100)}%` : '';
+    q.making ||= '…';
+    changed();
+    await new Promise((res) => setTimeout(res, 1500));
+  }
+  delete q.making;
+}
+
+/** 1 つのファイルを、かけらに分けて入れる。入れた大きさと、PC が返した種類を返す */
+async function savePieces(q, cache, base, url, tell) {
+  const put = (n, blob, size) => { stopped(q); return cache.put(`${base}/${n}`, new Response(blob, { headers: { 'X-Size': String(size), 'X-Type': type } })); };
+  let size = null, type = '';
+  for (let n = 0; size == null || n * PART < size; n++) {
+    stopped(q);
+    const hit = await cache.match(`${base}/${n}`);
+    if (hit) { size = Number(hit.headers.get('X-Size')); type = hit.headers.get('X-Type') ?? ''; tell(Math.min(size, (n + 1) * PART)); continue; }
+    const res = await fetchAgain(url, `bytes=${n * PART}-${(n + 1) * PART - 1}`);
+    if (res.status === 416) return { size: 0, type };   // 空のファイル
+    type = res.headers.get('Content-Type') ?? '';
+    const blob = await res.blob();
+    if (res.status === 206) {
+      size = Number(/\/(\d+)$/.exec(res.headers.get('Content-Range') ?? '')?.[1] ?? 0);
+      if (!size || blob.size !== Math.min(PART, size - n * PART)) throw new Error('途中までしか届きませんでした');
+      await put(n, blob, size);
+      tell(Math.min(size, (n + 1) * PART));
+    } else {
+      // 範囲を付けても全部が返ってきた（小さくした写真・文字など）
+      size = blob.size;
+      for (let k = 0; k * PART < size; k++) await put(k, blob.slice(k * PART, (k + 1) * PART), size);
+      tell(size);
+      break;
+    }
+  }
+  return { size: size ?? 0, type };
+}
+/** 電波が一瞬切れただけなら、少し待って取り直す */
+async function fetchAgain(url, range) {
+  for (let i = 0; ; i++) {
+    let res = null;
+    try { res = await fetch(url, { headers: { Range: range }, credentials: 'same-origin' }); } catch (e) { if (i >= 2) throw new Error('PC につながりません'); }
+    if (res?.ok || res?.status === 416) return res;
+    if (res && (res.status < 500 || i >= 2)) throw new Error(`PC から ${res.status} が返りました`);
+    await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
+  }
+}
+
+/** 保存した作品の中のファイルの一覧 */
+export async function savedFiles(id) {
+  try { return await (await (await caches.open(CACHE)).match(`/saved/${encodeURIComponent(id)}/files`))?.json() ?? []; } catch { return []; }
 }
 
 window.addEventListener('online', () => { if (net.place === 'home' || net.wifiHere) resumeWifi(); });

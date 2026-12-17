@@ -42,6 +42,8 @@ public sealed partial class ShellViewModel
                 return Answer(await PhoneStatusAsync(request.HideR18));
             case "works":
                 return Answer(await PhoneWorksAsync(args, request.HideR18));
+            case "authors":
+                return Answer(await PhoneAuthorsAsync(args, request.HideR18));
             case "places":
                 return await PhonePlacesAsync(args);
             case "move":
@@ -219,7 +221,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>
-    /// 一覧。place が inbox なら新着の整理、media ならそのメディア（media と、その中のフォルダー root・path）。ids なら、その作品だけ。
+    /// 一覧。place が inbox なら新着の整理、media ならそのメディア（media と、その中のフォルダー root・path）、author ならその作者（author はキー）、all なら全部のメディアと新着。ids なら、その作品だけ。
     /// q は題名・作者・タグの言葉（空白で区切るとすべてを含むもの）。sort は new・name・rating。offset から 60 件ずつ。
     /// </summary>
     private async Task<JsonObject> PhoneWorksAsync(JsonObject args, bool hideR18)
@@ -228,6 +230,8 @@ public sealed partial class ShellViewModel
         var owners = matchers.Where(m => m.Media.Folders.Count > 0).ToList();
         var (place, mediaId, rootId, path) = (Text(args, "place"), Text(args, "media"), Text(args, "root"), Text(args, "path").Trim('\\'));
         var words = Text(args, "q").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var authors = place == "author" ? await AuthorsForPhoneAsync(hideR18) : null;
+        var authorKey = Text(args, "author");
         var (sort, offset, wanted) = (Text(args, "sort"), Math.Max(0, Number(args, "offset")), Strings(args["ids"]).ToHashSet(StringComparer.Ordinal));
         return await Task.Run(() =>
         {
@@ -238,6 +242,18 @@ public sealed partial class ShellViewModel
             if (wanted.Count > 0)
             {
                 list = all.Where(w => wanted.Contains(w.Id) && IsForPhone(w, matchers, hideR18));
+            }
+            else if (authors is not null)
+            {
+                // その人の作品。media はメディアの名前（作者のページの枝と同じ）
+                var works = authors.Index.GetValueOrDefault(authorKey) ?? [];
+                foreach (var m in AuthorItemSpec.CountMedia(works))
+                    media.Add(new JsonObject { ["id"] = m.Label, ["name"] = m.Label, ["count"] = m.Count });
+                list = works.Where(w => mediaId.Length == 0 || w.Label == mediaId).Select(w => w.Work);
+            }
+            else if (place == "all")
+            {
+                list = all.Where(w => w.Availability == Availability.Online && IsForPhone(w, matchers, hideR18));
             }
             else if (place == "inbox")
             {
@@ -325,6 +341,47 @@ public sealed partial class ShellViewModel
         }
     }
 
+    // ---- 作者別（2026-12-17） ----
+
+    /// <summary>スマホに見せる作品だけで作った作者の索引。作品・メディアの設定・「R18 を出さない」が変わるまで使い回す。</summary>
+    private (IReadOnlyList<WorkSummary>? Works, IReadOnlyList<MediaDefinition>? Media, bool HideR18, Task<AuthorsSnapshot>? Snapshot) _phoneAuthors;
+
+    private Task<AuthorsSnapshot> AuthorsForPhoneAsync(bool hideR18)
+    {
+        var (works, media, roots, matchers) = (_allWorks, _media, _roots, PhoneMatchers());
+        if (_phoneAuthors is { Snapshot: { IsFaulted: false } ready } && ReferenceEquals(_phoneAuthors.Works, works) && ReferenceEquals(_phoneAuthors.Media, media) && _phoneAuthors.HideR18 == hideR18)
+            return ready;
+        var build = Task.Run(() => AuthorsSnapshotOf([.. works.Where(w => IsForPhone(w, matchers, hideR18))], media, roots));
+        _phoneAuthors = (works, media, hideR18, build);
+        return build;
+    }
+
+    /// <summary>作者の一覧。q は名前の言葉、sort は name・new（最後に届いた順）・count。offset から 60 人ずつ。</summary>
+    private async Task<JsonObject> PhoneAuthorsAsync(JsonObject args, bool hideR18)
+    {
+        var (q, sort, offset) = (Text(args, "q").Trim(), Text(args, "sort"), Math.Max(0, Number(args, "offset")));
+        var snapshot = await AuthorsForPhoneAsync(hideR18);
+        return await Task.Run(() =>
+        {
+            var found = snapshot.Items.Concat(snapshot.TmpAuthors).Where(a => q.Length == 0 || a.Name.Contains(q, StringComparison.OrdinalIgnoreCase));
+            var sorted = (sort switch
+            {
+                "new" => found.OrderByDescending(a => a.LastArrived).ThenBy(a => a.Name, ExplorerOrder.Instance),
+                "count" => found.OrderByDescending(a => a.Count).ThenBy(a => a.Name, ExplorerOrder.Instance),
+                _ => found.OrderBy(a => a.Name, ExplorerOrder.Instance),
+            }).ToList();
+            var items = sorted.Skip(offset).Take(PhonePage).Select(a => (JsonNode)new JsonObject
+            {
+                ["key"] = a.Key, ["name"] = a.Name, ["count"] = a.Count, ["tmp"] = IsTmpAuthorKey(a.Key),
+                ["media"] = string.Join("・", a.Media.Take(3).Select(m => m.Label)),
+                ["cover"] = a.Covers is [var cover, ..] ? new JsonObject { ["id"] = cover.Id, ["kind"] = cover.Kind.ToString().ToLowerInvariant(), ["v"] = PhoneVersion(cover) } : null,
+            });
+            return new JsonObject { ["total"] = sorted.Count, ["offset"] = offset, ["items"] = new JsonArray([.. items]) };
+        });
+    }
+
+    private static string PhoneVersion(WorkSummary w) => $"{w.SizeBytes:x}-{w.UpdatedAt.Ticks:x}";
+
     private static JsonObject PhoneWork(WorkSummary w, IReadOnlyList<RootStatus> roots)
     {
         static JsonArray List(IEnumerable<string> values) => new([.. values.Select(v => (JsonNode)v)]);
@@ -355,7 +412,7 @@ public sealed partial class ShellViewModel
             ["inbox"] = w.IsInInbox,
             ["review"] = w.AwaitsReview && w.ReviewedAt is null,
             ["kept"] = w.IsKept,
-            ["v"] = $"{w.SizeBytes:x}-{w.UpdatedAt.Ticks:x}",
+            ["v"] = PhoneVersion(w),
         };
     }
 

@@ -1,12 +1,12 @@
 // 集める（2026-12-17 ユーザー回答「GO の中に新着の一覧も出す」）。進み具合と届いたもの・PC が読んだサイトの一覧。
 // サイトを開くのも保存するのも PC（PC のログインを使う）。この端末に来るのは、題名と小さな絵だけ。
 import { store } from './api.js';
-import { desk, head, isTurn, newTurn, openWorkById, problem, say, STARTING } from './desk.js';
+import { bindDeliver, deliverRow, unwant, want } from './deliver.js';
+import { collectHead, desk, dropBroken, isTurn, newTurn, openWorkById, problem, say, STARTING } from './desk.js';
 import { icon } from './icons.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, esc, setScreen } from './main.js';
 
 const pic = (source, id) => `/api/desk/pic?${new URLSearchParams({ source, id })}`;
-const dropBroken = (box) => box.addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
 const siteLink = (source, url = '') => `#/desk/site?${new URLSearchParams({ s: source, ...(url ? { u: url } : {}) })}`;
 async function tell(op, args, after) {
   try { say((await desk(op, args)).message); } catch (e) { await ask({ title: 'できませんでした', body: e.message, cancel: '閉じる' }); return false; }
@@ -19,7 +19,7 @@ const C = { arrived: [], total: 0 };
 
 export async function showCollect() {
   const t = newTurn();
-  const el = setScreen(`${head('collect')}
+  const el = setScreen(`${collectHead()}
     <div data-body><p class="note" style="margin-top:16px">読み込んでいます…</p></div>`, true);
   const $ = (s) => el.querySelector(s);
   const body = $('[data-body]');
@@ -35,7 +35,8 @@ export async function showCollect() {
   if (!isTurn(t)) return;
   body.innerHTML = `${sites.sites.length ? `<h2 class="section-title" style="margin-top:20px">サイトの新着を見る</h2><div class="sitegrid">${sites.sites.map((s) => `<a class="btn" href="${siteLink(s.source)}">${esc(s.name)}</a>`).join('')}</div>`
     : '<p class="note" style="margin:16px 4px">「R18 の作品を出さない」にしているので、サイトの一覧は出しません。</p>'}
-    <div data-jobs></div><div data-arrived></div>`;
+    ${deliverRow()}<div data-jobs></div><div data-arrived></div>`;
+  bindDeliver(body);
   const jobsBox = $('[data-jobs]'), arrivedBox = $('[data-arrived]');
   let jobsHtml = null, arrivedHtml = null;
 
@@ -80,7 +81,7 @@ export async function showCollect() {
       { icon: icon.reload(20), label: 'もう一度保存する', run: () => tell('retry', args, refresh) },
       { icon: icon.close(20), label: '一覧から外す', run: () => tell('forget', args, refresh) },
     ] : [
-      { icon: icon.close(20), label: '保存を取りやめる', danger: true, run: () => tell('cancel', args, refresh) },
+      { icon: icon.close(20), label: '保存を取りやめる', danger: true, run: () => { unwant(source, id); tell('cancel', args, refresh); } },
       { icon: icon.pause(20), label: `${j.site} の保存をすべて止める`, run: () => tell('pause', { source, on: true }, refresh) },
     ]);
   };
@@ -156,10 +157,11 @@ export async function showSite(params) {
   async function save(i) {
     site.touched.add(i.id);
     i.job = 'waiting'; redraw(i);
-    try { say((await desk('save', { source, ids: [i.id] })).message); i.seen = true; } catch (e) { i.job = null; say(e.message); }
+    try { say((await desk('save', { source, ids: [i.id] })).message); i.seen = true; want({ type: 'collect', source, id: i.id }); } catch (e) { i.job = null; say(e.message); }
     redraw(i);
   }
   async function cancel(i) {
+    unwant(source, i.id);
     // もう終わっていたら「もう終わっています」と返るので、保存済みにする
     try { say((await desk('cancel', { source, id: i.id })).message); } catch (e) { i.saved = true; say(e.message); }
     i.job = null;

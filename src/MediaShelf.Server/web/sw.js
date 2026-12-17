@@ -4,10 +4,11 @@
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
 // - コミケモードのカットと作品の絵も、js/comike-data.js が「msgo-comike」に API の道のまま入れたものを先に返す（会場で電波がなくても見られるように）
-const SHELL = 'msgo-shell-v12';
+const SHELL = 'msgo-shell-v13';
 const SAVED = 'msgo-saved';
 const COMIKE = 'msgo-comike';
 const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
+  'js/theme.js', 'js/drawer.js', 'js/saved.js', 'js/authors.js', 'js/create.js', 'js/deliver.js', 'js/game.js',
   'js/lazy.js', 'js/desk.js', 'js/desk-collect.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js',
   'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
@@ -33,6 +34,35 @@ const savedKey = (path) => {
   return null;
 };
 
+// 動画・音声などの保存（2026-12-17）：js/offline.js が 8 MB ずつのかけら（/saved/<作品 ID>/f/<番号>/<何個目>）で入れてある。
+// 再生は「何バイト目から」で頼んでくるので、その範囲だけをかけらから順に返す（全部をメモリに載せない）
+async function savedFile(req, url) {
+  const cache = await caches.open(SAVED);
+  const q = url.searchParams, size = Number(q.get('size')), part = Number(q.get('part'));
+  const headers = { 'Content-Type': q.get('type') || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'X-Content-Type-Options': 'nosniff' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get('range') ?? '');
+  const ranged = !!m && !!(m[1] || m[2]);
+  let from = 0, to = size - 1;
+  if (ranged && m[1] === '') from = Math.max(0, size - Number(m[2]));
+  else if (ranged) { from = Number(m[1]); if (m[2] !== '') to = Math.min(to, Number(m[2])); }
+  if (!(size > 0) || !(part > 0) || from > to) return new Response(null, { status: ranged ? 416 : 404, headers: { 'Content-Range': `bytes */${size || 0}` } });
+  const read = async (n) => (await cache.match(`${url.pathname}/${n}`))?.blob();
+  let n = Math.floor(from / part), blob = await read(n), at = from;
+  if (!blob) return new Response('保存したものが見つかりません', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  const body = new ReadableStream({
+    async pull(c) {
+      if (at > to) { c.close(); return; }
+      if (Math.floor(at / part) !== n) { n = Math.floor(at / part); blob = await read(n); }
+      const start = at - n * part, end = Math.min(blob?.size ?? 0, start + 1048576, to - n * part + 1);
+      if (end <= start) { c.error(new Error('保存したものが欠けています')); return; }
+      c.enqueue(new Uint8Array(await blob.slice(start, end).arrayBuffer()));
+      at += end - start;
+    },
+  }, { highWaterMark: 1 });
+  return new Response(body, { status: ranged ? 206 : 200, headers: { ...headers, 'Content-Length': String(to - from + 1), ...(ranged ? { 'Content-Range': `bytes ${from}-${to}/${size}` } : {}) } });
+}
+const savedThumb = async (id) => (await caches.open(SAVED)).match(`/saved/${encodeURIComponent(id)}/thumb`);
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -41,6 +71,15 @@ self.addEventListener('fetch', (e) => {
   const path = url.pathname;
   if (/^\/api\/comike\/circles\/\d+\/(cut|works\/[0-9a-f]+)$/.test(path)) {
     e.respondWith((async () => (await (await caches.open(COMIKE)).match(path + url.search)) ?? fetch(req))());
+    return;
+  }
+  if (/^\/saved\/[^/]+\/f\/\d+$/.test(path)) { e.respondWith(savedFile(req, url)); return; }
+  if (/^\/saved\/[^/]+\/thumb$/.test(path)) {
+    e.respondWith((async () => (await (await caches.open(SAVED)).match(path)) ?? new Response(null, { status: 404 }))());
+    return;
+  }
+  if (path === '/api/desk/thumb') {   // 保存した作品の絵は、PC に聞かない
+    e.respondWith((async () => (await savedThumb(url.searchParams.get('id') ?? '')) ?? fetch(req))());
     return;
   }
   if (path.startsWith('/api/')) {

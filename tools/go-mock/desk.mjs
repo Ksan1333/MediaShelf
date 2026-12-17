@@ -26,6 +26,15 @@ let problems = [{ source: 'hitomi', site: '漫画のサイト', id: 'j3', title:
 let paused = [{ source: 'dlsite', name: 'DLsite', reason: null }];
 const arrived = Array.from({ length: 80 }, (_, i) => ({ source: 'pixiv', id: `a${i}`, at: new Date(Date.parse('2026-12-17T08:00:00+09:00') - i * 5.4e6).toISOString(), site: 'pixiv', title: names[i % names.length], seconds: null, pages: null, work: i % 4 === 3 ? null : `w${i % 70}` }));
 let undo = null, page = 0, wakes = 0;
+// 作る（本物は PhoneCreate）。頼むと、聞くたびに進み、4 回目でできあがる
+const made = Array.from({ length: 14 }, (_, i) => madeWork(i, Date.parse('2026-12-16T20:00:00+09:00') - i * 6e5));
+function madeWork(i, at) {
+  return { id: `gen:${i + 1}`, kind: 'image', single: true, title: new Date(at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }), author: '架空のモデル', name: `架空の絵 ${i + 1}`, ext: '.png', size: 3e5, added: new Date(at).toISOString(), at: at / 1000,
+    prompt: 'lighthouse, night sky, beach', v: '1', file: { root: addWorkRoot(`架空の絵 ${i + 1}.png`, 'image'), name: `架空の絵 ${i + 1}.png`, kind: 'image', open: null, mime: 'image/png' } };
+}
+let making = null, sunshine = false, installing = 0;
+const run = () => (making ? { active: true, title: '生成しています', step: '', message: `${making.n} / 4`, fraction: making.n * 25, adopted: making.n, target: 4, clip: false, shown: true }
+  : { active: false, title: '', step: '', message: '', fraction: 0, adopted: 0, target: 0, clip: false, shown: false });
 const say = (message, more = {}) => [200, { message, ...more }];
 const refuse = (message) => [409, { error: 'desk_refused', message }];
 const places = [['r1', 'イラスト', 'イラスト'], ['r1', '漫画', '漫画'], ['r1', '動画', '動画'], ['r1', '音声', '音声'], ['r1', 'ゲーム', 'ゲーム']];
@@ -47,6 +56,7 @@ export async function handleDesk(req, res, p, url, send, readBody, wake) {
 }
 
 function answer(op, a) {
+  if (op === 'works' && a.ids?.length && a.ids.every((id) => !id.startsWith('w'))) return [200, { total: 0, offset: 0, items: [], media: [], current: null, folders: [] }];
   const ids = new Set(a.ids ?? []), picked = works.filter((w) => ids.has(w.id));
   const named = picked.length === 1 ? `「${picked[0].title}」` : `${picked.length} 件`;
   const keep = (label) => { const before = works.map((w) => ({ ...w })); undo = { label, run: () => { works = before; } }; return { undo: label }; };
@@ -54,16 +64,37 @@ function answer(op, a) {
     case 'status': return [200, { inbox: works.filter((w) => w.inbox).length, undo: undo?.label ?? null, busy: false, result: null, resultNumber: 0 }];
     case 'works': {
       if (ids.size) return [200, { total: picked.length, offset: 0, items: picked, media: [], current: null, folders: [] }];
-      const inbox = a.place === 'inbox', cur = a.media || (inbox ? '' : 'm1');
-      const base = works.filter((w) => w.inbox === inbox);
+      const inbox = a.place === 'inbox', inMedia = a.place === 'media', cur = a.media || (inMedia ? 'm1' : '');
+      const base = works.filter((w) => (a.place === 'all' ? true : a.place === 'author' ? (w.author ?? '未登録の架空') === a.author : w.inbox === inbox));
       let list = base.filter((w) => !cur || w.m === cur);
-      const folders = inbox || a.q ? [] : a.root ? [] : [{ root: 'r1', path: 'イラスト\\架空サークル', name: '架空サークル', count: 18 }, { root: 'r1', path: 'イラスト\\灯台工房', name: '灯台工房', count: 7 }];
+      const folders = !inMedia || a.q ? [] : a.root ? [] : [{ root: 'r1', path: 'イラスト\\架空サークル', name: '架空サークル', count: 18 }, { root: 'r1', path: 'イラスト\\灯台工房', name: '灯台工房', count: 7 }];
       if (a.q) list = list.filter((w) => `${w.title} ${w.author} ${w.tags}`.includes(a.q));
       if (a.sort === 'name') list = [...list].sort((x, y) => x.title.localeCompare(y.title, 'ja')); else if (a.sort === 'rating') list = [...list].sort((x, y) => y.rating - x.rating);
       const off = a.offset ?? 0;
-      return [200, { total: list.length, offset: off, items: list.slice(off, off + 60), folders, current: inbox ? null : cur,
-        media: media.map(([id, name]) => ({ id, name, ...(inbox ? { count: base.filter((w) => w.m === id).length } : {}) })).filter((x) => !inbox || x.count) }];
+      return [200, { total: list.length, offset: off, items: list.slice(off, off + 60), folders, current: inMedia ? cur : null,
+        media: media.map(([id, name]) => ({ id, name, ...(inMedia ? {} : { count: base.filter((w) => w.m === id).length }) })).filter((x) => a.place !== 'all' && (inMedia || x.count)) }];
     }
+    case 'authors': {
+      let list = [['灯台工房', false], ['未登録の架空', true]].map(([key, tmp]) => { const of = works.filter((w) => (w.author ?? '未登録の架空') === key); return { key, name: key, count: of.length, tmp, media: 'イラスト・漫画', cover: of[0] ? { id: of[0].id, kind: of[0].kind, v: '1' } : null }; });
+      for (let i = 1; i <= 70; i++) list.push({ key: `a${i}`, name: `架空サークル ${i}`, count: i, tmp: false, media: i % 2 ? '動画' : '音声', cover: i % 6 ? { id: `w${i}`, kind: i % 2 ? 'video' : 'audio', v: '1' } : null });
+      if (a.q) list = list.filter((x) => x.name.includes(a.q));
+      if (a.sort === 'count') list.sort((x, y) => y.count - x.count);
+      return [200, { total: list.length, offset: a.offset ?? 0, items: list.slice(a.offset ?? 0, (a.offset ?? 0) + 60) }];
+    }
+    case 'create': {
+      if (making && ++making.n > 4) { made.unshift(madeWork(made.length, Date.now())); making = null; }
+      return [200, { why: null, llm: true, hidden: false, problem: null, queue: 0, run: run(),
+        ...(a.form ? { models: [{ name: 'a.safetensors', title: '架空のモデル' }, { name: 'b.safetensors', title: 'もう 1 つの架空のモデル' }], form: { text: '', tags: false, checkpoint: 'a.safetensors', orientation: 'portrait', count: 4, gate: 'standard', useLoras: true, loras: ['架空の画風', '架空の背景'] } } : {}) }];
+    }
+    case 'create-start': making = { n: 0 }; return say('PC で生成を始めました', { at: Math.floor(Date.now() / 1000) });
+    case 'create-stop': making = null; return say('生成を止めました');
+    case 'create-results': {
+      let list = a.kind === 'clip' ? [] : a.ids ? made.filter((x) => a.ids.includes(x.id)) : made.filter((x) => !a.since || x.at >= a.since);
+      const off = a.offset ?? 0;
+      return [200, { total: list.length, offset: off, items: list.slice(off, off + 60), hidden: false }];
+    }
+    case 'game-ready': if (installing && !--installing) sunshine = true; return [200, { sunshine, installing: installing > 0, problem: null }];
+    case 'game-install': installing = 2; return [200, { sunshine, installing: true, problem: null }];
     case 'places':
       if (a.q) return [200, { places: places.filter((x) => x[1].includes(a.q)).map(([root, path, text]) => ({ root, path, text, more: null })) }];
       if (a.root) return [200, { here: a.path.replaceAll('\\', ' › '), places: a.path.split('\\').length > 2 ? [] : ['架空サークル', '灯台工房', '風景'].map((n, i) => ({ root: a.root, path: `${a.path}\\${n}`, text: n, more: i < 2 })) }];

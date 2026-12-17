@@ -32,6 +32,12 @@ public sealed record SeriesOverride(string WorkId, string? SeriesId, string? Ser
 public sealed record ShelfBookVolume(string Label, int First, int Count);
 
 /// <summary>
+/// PC のサイドバーの「メディア別」の 1 つ（2026-12-17）。Kind は開き方（manga・video・audio・image・game…）、
+/// Folders は対象フォルダー（<see cref="ShelfWork.Folder"/> と同じ「ルートの番号/相対パス」）。
+/// </summary>
+public sealed record ShelfMedia(string Id, string Name, string Kind, IReadOnlyList<string> Folders);
+
+/// <summary>
 /// MediaShelf の棚（library.db とファイル）を読むもの。MediaShelf.Server が MediaShelf.Data・Reading で実装して差し込む。
 /// 外の端末に見せない作品（隠したメディア・年齢区分。設計書 9.3）は、ここで出さない。
 /// シリーズのまとめ・並べ替え・JSON・続きからのそろえ方・保存の目録は MediaShelf.Remote が受け持つ。
@@ -40,6 +46,12 @@ public interface IShelf
 {
     /// <summary>棚が変わるたびに変わる値（一覧の ETag と、シリーズのまとめを覚えておく鍵）。</summary>
     string Revision { get; }
+
+    /// <summary>PC のメディア別の並び（隠したメディアは入れない）。公開フォルダーに登録していなくても出す（2026-12-17）。</summary>
+    IReadOnlyList<ShelfMedia> Media() => [];
+
+    /// <summary>メディアのカードの絵（いちばん新しい作品のサムネイル）。なければ null。</summary>
+    Task<byte[]?> MediaCoverAsync(string mediaId, CancellationToken ct) => Task.FromResult<byte[]?>(null);
 
     /// <summary>外の端末に見せる作品（漫画）。</summary>
     IReadOnlyList<ShelfWork> Works();

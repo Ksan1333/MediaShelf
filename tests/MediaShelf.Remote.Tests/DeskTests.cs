@@ -65,6 +65,22 @@ internal static class DeskTests
     }
 
     [Test]
+    public static async Task MadeThings_CanBeOpenedLikeWorks()
+    {
+        var (e, dev, desk) = await StartAsync();
+        await using var _ = e;
+        var path = Path.Combine(e.Root.Path, "架空の生成.txt");
+        File.WriteAllText(path, "できた絵");
+        desk.Answer = q => new DeskReply(200, q.Op == "create-results" ? new JsonObject { ["items"] = new JsonArray(new JsonObject { ["id"] = "gen:1", ["single"] = true, ["place"] = path }) } : new JsonObject { ["op"] = q.Op });
+        foreach (var op in new[] { "authors", "create", "create-start", "create-stop", "game-ready", "game-install" })
+            Check.Eq((string)(await e.Send(dev, "POST", $"/api/desk/{op}", new JsonObject())).Json()["op"]!, op);
+        var item = (await e.Send(dev, "POST", "/api/desk/create-results", new JsonObject())).Json()["items"]![0]!;
+        Check.True(item["place"] is null, "実際の場所は送らない");
+        Check.Eq((await e.Get(dev, $"/api/file?root={(long)item["file"]!["root"]!}&path=")).Text, "できた絵");
+        Check.Eq((await e.Send("anon", "POST", "/api/desk/game-install", new JsonObject())).Status, HttpStatusCode.Unauthorized, "つないでいない端末は、PC にソフトを入れられない");
+    }
+
+    [Test]
     public static async Task PicturesAreGivenWithTheirType()
     {
         var (e, dev, desk) = await StartAsync();

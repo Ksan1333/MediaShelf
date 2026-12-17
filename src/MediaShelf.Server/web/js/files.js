@@ -7,7 +7,10 @@ import './sha256.js';
 import { api, net, reconnect, request, store } from './api.js';
 import { icon } from './icons.js';
 import { lazyList } from './lazy.js';
-import { actionSheet, applyPendingScroll, ask, bindPress, deskPlace, esc, goBack, h, placeTabs, replaceHash, setScreen } from './main.js';
+import { findWorks } from './desk.js';
+import { actionSheet, applyPendingScroll, ask, bindPress, esc, goBack, h, replaceHash, setScreen, workPlace } from './main.js';
+import { saved, savedFiles, savedUrl } from './offline.js';
+import { keepOffline, offlineAction, thumbOf } from './saved.js';
 
 const S = {
   roots: null,           // 公開フォルダー（PC で公開したもの）
@@ -32,7 +35,7 @@ const relJoin = (dir, name) => (dir ? `${dir}/${name}` : name);
 const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
 const rootById = (id) => S.roots?.find((r) => r.id === id) ?? works.get(id) ?? null;
-/** 整理の作品を開くための、仮の公開フォルダー（番号 → { id, name }）。公開フォルダーの一覧には出さない */
+/** 作品を開くための、仮の公開フォルダー（番号 → { id, name, work }）。公開フォルダーの一覧には出さない */
 const works = new Map();
 export const isWorkRoot = (id) => Number(id) >= 2 ** 52;
 export const locHash = (root, path = '') => `#/files/${root}${path ? `/${path.split('/').map(encodeURIComponent).join('/')}` : ''}`;
@@ -52,17 +55,20 @@ const fmtDay = (ms) => { if (ms == null) return ''; const d = new Date(ms); retu
 // 家・外の Wi-Fi（「今は Wi-Fi」）・「制限しない」ではそのまま開く。外出先（モバイル通信かもしれない）では確かめてから開き、
 // 開いたあとはサムネイルと写真を小さくして読む（PC に保存するのはいつも元のファイル）。
 const mobileMaybe = () => net.place !== 'home' && !net.wifiHere;
-async function confirmData(title, bytes, what) {
-  if (!mobileMaybe()) return true;
+async function confirmData(title, bytes, what, e = null) {
+  if (!mobileMaybe() || e?.src) return true;   // 端末に保存したものは、通信を使わない
   const r = await ask({ title, body: `外出先です。${what}に約 ${fmtBytes(bytes)} を使います。モバイル通信なら、その分のデータ量がかかります。`, ok: 'それでも進める' });
   return r === 'ok';
 }
 
-const thumbUrl = (root, path, e, size = 320) => `/api/thumb?${qs({ root, path, size: net.light ? Math.round(size * 0.75) : size, q: net.light ? 70 : null, v: ver(e) })}`;
+const thumbUrl = (root, path, e, size = 320) => e?.art ?? `/api/thumb?${qs({ root, path, size: net.light ? Math.round(size * 0.75) : size, q: net.light ? 70 : null, v: ver(e) })}`;
 const ver = (e) => (e ? `${e.modified ?? 0}-${e.size ?? 0}` : null);
+/** 中身のアドレス：端末に保存したものは端末から、ほかは PC から */
+const srcOf = (e) => e.src ?? fileUrl(rootOf(e), pathOf(e));
 const fileUrl = (root, path, extra = {}) => `/api/file?${qs({ root, path, ...extra })}`;
 const SAFARI = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
 function viewUrl(root, e, path, full) {
+  if (e.src) return e.src;
   if (net.light && !full) return `/api/preview?${qs({ root, path, size: 1600, q: 75, v: ver(e) })}`;
   const ext = e.name.toLowerCase().split('.').pop();
   const convert = ['heic', 'heif', 'avif', 'tif', 'tiff', 'dng'].includes(ext);
@@ -71,16 +77,15 @@ function viewUrl(root, e, path, full) {
 }
 
 // ---------- 転送のタブに出す部分 ----------
-/** 転送のタブの「PC へ送る」（送れる公開フォルダー）。見るのはギャラリーの「フォルダー」。描いたあとで bindTransferSection を呼ぶ */
+/** 「写真・動画を PC へ送る」の画面の中身（送れる公開フォルダー）。描いたあとで bindTransferSection を呼ぶ */
 export function transferSectionHtml() {
-  return `<h2 class="section-title">写真・動画を PC へ送る</h2>
-    <div data-files-roots><div class="list"><div class="item"><span class="grow sub">読み込んでいます…</span></div></div></div>
+  return `<div data-files-roots><div class="list"><div class="item"><span class="grow sub">読み込んでいます…</span></div></div></div>
     <div data-uploads></div>`;
 }
 export async function bindTransferSection(root) {
   const slot = root.querySelector('[data-files-roots]');
   drawUploads(root);
-  const look = `<a class="item" href="#/files">${icon.folder(22)}<span class="grow">PC からスマホに保存する</span>${icon.chevron(18)}</a>`;
+  const look = `<a class="item" href="#/files">${icon.folder(22)}<span class="grow">PC の公開フォルダーを見る</span>${icon.chevron(18)}</a>`;
   if (!net.online) { slot.innerHTML = '<div class="list"><div class="item"><span class="grow">PC につながっていません</span></div></div>'; return; }
   let roots = [];
   if (net.canReadFiles) {
@@ -111,7 +116,7 @@ function drawUploads(root) {
 window.addEventListener('msgo:uploads', () => document.querySelectorAll('[data-uploads]').forEach((el) => drawUploads(el.parentElement)));
 
 // ---------- フォルダーの画面 ----------
-// 2026-12-16 ユーザー希望「PCデータを閲覧したい」：ギャラリーの上の切り替え「フォルダー」から、PC の公開フォルダーをたどる。
+// 2026-12-16 ユーザー希望「PCデータを閲覧したい」：サイドバーの「PC の公開フォルダー」から、PC の公開フォルダーをたどる。
 // 写真・動画のほか、漫画の書庫と PDF は漫画のビューアで、音声・文字はここで開く。虫めがねは、開いているフォルダーの下を全部、近い所から探す。
 // #/files（公開フォルダーの一覧。1 つだけなら、その中）・#/files/<番号>/<フォルダー…>・探すときは ?q=<言葉>。
 function parseFilesHash() {
@@ -153,17 +158,25 @@ export async function showFiles() {
     entries = r.entries;
     S.datesLeft = r.datesLeft ?? 0;
     const i = S.roots.findIndex((x) => x.id === r.root.id);
-    if (isWorkRoot(r.root.id)) works.set(r.root.id, r.root);
+    if (isWorkRoot(r.root.id)) works.set(r.root.id, { ...works.get(r.root.id), ...r.root });
     else if (i >= 0) S.roots[i] = { ...S.roots[i], ...r.root }; else S.roots.push(r.root);
   } catch (e) { S.error = e.message; }
   if (S.loc !== loc || !onFiles()) return;
-  if (before && entries && JSON.stringify(entries) === JSON.stringify(before)) return;
+  if (before && entries && JSON.stringify(entries) === JSON.stringify(before)) { openNext(); return; }
   S.entries = entries ?? [];
   draw(!!before);
+  openNext();
+}
+/** 「最後に見たメディア」で開くとき：フォルダーの一覧を出したあと、その中のこのファイルを開く */
+let next = null;   // { root, path }
+function openNext() {
+  const e = next && next.root === S.loc.root && S.entries.find((x) => pathOf(x) === next.path);
+  next = null;
+  if (e) openEntry(e, isMedia(e) ? sorted(S.entries.filter(isMedia), S.sort) : S.entries.filter((x) => x.open === e.open));
 }
 
-/** いちばん上の画面の頭（ギャラリーの題・読み直す・見る場所の切り替え） */
-const placeHead = (buttons = '') => `<div class="top"><h1>ギャラリー</h1>${buttons}</div>${placeTabs('files')}`;
+/** いちばん上の画面の頭 */
+const placeHead = (buttons = '') => `<div class="top"><h1>公開フォルダー</h1>${buttons}</div>`;
 
 function drawClosed() {
   const el = setScreen(`${placeHead()}
@@ -192,18 +205,17 @@ function drawRoots() {
 function crumbs(root, path) {
   const names = path.split('/').filter(Boolean);
   const list = [[rootById(root)?.name ?? 'フォルダー', locHash(root)], ...names.map((n, i) => [n, locHash(root, names.slice(0, i + 1).join('/'))])];
-  if (isWorkRoot(root)) list.unshift(['整理', deskPlace()]);
-  else if (S.roots.length > 1) list.unshift(['フォルダー', '#/files']);
+  if (isWorkRoot(root)) { const from = workPlace(); list.unshift([from.name, from.hash]); } else if (S.roots.length > 1) list.unshift(['公開フォルダー', '#/files']);
   return list;
 }
 function folderHead({ q = null, buttons = '' } = {}) {
   const { root, path } = S.loc;
   const list = crumbs(root, path);
   const here = list[list.length - 1], up = list[list.length - 2];
-  const find = isWorkRoot(root) ? '' : `<button class="icon-btn" data-act="find" aria-label="${q == null ? 'このフォルダーの下を探す' : '探すのをやめる'}">${q == null ? icon.search() : icon.close()}</button>`;
+  const find = isWorkRoot(root) ? (works.get(root)?.work ? `<button class="icon-btn" data-act="keep" aria-label="この作品をオフライン保存">${icon.download()}</button>` : '') : `<button class="icon-btn" data-act="find" aria-label="${q == null ? 'このフォルダーの下を探す' : '探すのをやめる'}">${q == null ? icon.search() : icon.close()}</button>`;
   const field = q == null ? '' : `<label class="search">${icon.search(20)}<input type="search" placeholder="${esc(here[0])} の下を名前で探す" value="${esc(q)}" enterkeyhint="search" autocomplete="off"></label>`;
   // 公開フォルダーが 1 つだけなら、一覧を飛ばしてその中を出している
-  if (!up) return `<div class="top"><h1>ギャラリー</h1>${buttons}${find}</div>${placeTabs('files')}${field || `<p class="note" style="margin:0 4px 12px">${esc(here[0])}の中です。ほかのフォルダーは、PC の「ツール › スマホから見る」で足せます。</p>`}`;
+  if (!up) return `${placeHead(buttons + find)}${field || `<p class="note" style="margin:0 4px 12px">${esc(here[0])}の中です。ほかのフォルダーは、PC の「ツール › スマホから見る」で足せます。</p>`}`;
   return `<div class="top"><a class="back" href="${up[1]}" aria-label="上のフォルダーへ">${icon.back()}</a><h1 class="h-folder">${esc(here[0])}</h1>${buttons}${find}</div>
     <nav class="crumbs" aria-label="フォルダーの道">${list.map(([n, href], i) => (i === list.length - 1 ? `<span aria-current="page">${esc(n)}</span>` : `<a href="${href}">${esc(n)}</a>`)).join('<span class="sep">›</span>')}</nav>${field}`;
 }
@@ -265,6 +277,7 @@ function draw(keepScroll = false) {
   const on = (act, fn) => el.querySelector(`[data-act="${act}"]`)?.addEventListener('click', fn);
   for (const act of ['select', 'unselect']) on(act, () => { S.select = !S.select; S.sel = new Set(); draw(true); });
   on('reload', () => showFiles());
+  on('keep', () => workSheet(works.get(S.loc.root).work));
   on('upload', pickUpload);
   on('mkdir', makeFolder);
   on('zip', () => zipSelected([...S.entries.filter((e) => S.sel.has(e.name))]));
@@ -307,23 +320,99 @@ async function openEntry(e, list) {
 export const canOpenWork = (w) => !!w.file && (w.file.kind !== 'file' || !!w.file.open);
 /** 整理の作品を開く：写真・動画・音声は一覧の同じ種類を前後に並べる。フォルダーの作品は、漫画なら棚の本として、ほかは中の一覧を出す */
 export async function openWork(w, list) {
-  const entry = (x) => ({ ...x.file, path: '', size: x.size, modified: Date.parse(x.added), album: x.author || '整理', art: x.file.open === 'audio' ? `/api/desk/thumb?${qs({ id: x.id, v: x.v })}` : null });
+  if (saved.has(w.id) && w.kind !== 'manga') { openSaved(saved.get(w.id)); return; }   // 保存してあれば、通信を使わない
+  const entry = (x) => ({ ...x.file, path: '', size: x.size, modified: Date.parse(x.added), album: x.author || x.title, art: x.file.kind === 'file' && x.file.open === 'audio' ? deskThumb(x) : null, work: x });
   if (w.file.kind === 'dir') {
     if (w.kind === 'manga') {
       try { await api.work(w.id); location.hash = `#/read/${encodeURIComponent(w.id)}`; return; } catch { /* 棚にない（新着など）：中の一覧を出す */ }
     }
-    works.set(w.file.root, { id: w.file.root, name: w.file.name });
+    works.set(w.file.root, { id: w.file.root, name: w.file.name, work: w });
     location.hash = locHash(w.file.root);
     return;
   }
   const entries = list.filter(canOpenWork).filter((x) => x.file.kind !== 'dir').map((x) => [x, entry(x)]);
   await openEntry(entries.find(([x]) => x === w)[1], entries.map(([, e]) => e));
 }
+const deskThumb = (w) => `/api/desk/thumb?${qs({ id: w.id, v: w.v })}`;
+const workSheet = (w) => actionSheet({ title: w.title, sub: [w.author, fmtBytes(w.size)].filter(Boolean).join('、') }, offlineAction([w]));
+/** オフライン保存で頼む相手：作品のファイルなら作品（フォルダーの作品は、まるごと）、公開フォルダーのファイルなら、そのファイル */
+function keepable(e) {
+  const root = rootOf(e), path = pathOf(e), w = e.work ?? works.get(root)?.work;
+  if (w) return w;
+  if (e.kind === 'dir' || isWorkRoot(root) || !(isMedia(e) || e.open === 'audio' || e.open === 'text')) return null;
+  return { id: `f:${root}:${path}`, title: e.name, author: rootById(root)?.name, kind: e.kind === 'file' ? (e.open === 'audio' ? 'audio' : 'other') : e.kind, size: e.size, path,
+    added: new Date(e.modified ?? Date.now()).toISOString(), file: { root, name: e.name, kind: e.kind, open: e.open, mime: e.mime } };
+}
+
+// ---------- 端末に保存したもの ----------
+/** 保存した作品の中のファイル（ビューアで開ける形） */
+export async function savedEntries(m) {
+  return (await savedFiles(m.id)).map((f) => ({ ...f, dir: parentOf(f.path), size: f.stored, src: savedUrl(m.id, f), art: m.single || f.open === 'audio' ? thumbOf(m.id) : null, album: m.title, saved: m }));
+}
+/** 保存した作品を開く。path があれば、その中のファイルから */
+export async function openSaved(m, path = null) {
+  if ((m.kind ?? 'manga') === 'manga' && m.pages) { location.hash = `#/read/${encodeURIComponent(m.id)}`; return; }
+  if (!m.single && path == null) { location.hash = `#/saved/${encodeURIComponent(m.id)}`; return; }
+  const list = await savedEntries(m), e = list.find((x) => x.path === path) ?? list[0];
+  if (!e) { toast('保存したものが見つかりません。端末が空きを作るために消したのかもしれません。'); return; }
+  openEntry(e, list.filter((x) => x.dir === e.dir));
+}
+
+// ---------- 最後に見たメディア・再生の続き ----------
+// どちらもこの端末だけが覚える（漫画の続きからは、今までどおり PC と合わせる。api.js の progress）。
+/** 写真・動画・音声を開いた：下のメニューの真ん中から、もう一度開けるように */
+function remember(e) {
+  if (!isMedia(e) && e.open !== 'audio') return;
+  const w = e.saved ?? e.work ?? works.get(rootOf(e))?.work, path = pathOf(e), root = e.src ? null : rootOf(e);
+  store.set('last', { at: new Date().toISOString(), kind: e.kind === 'file' ? 'audio' : e.kind, title: w?.title ?? e.name, path,
+    ...(w ? { id: w.id, cover: e.saved ? thumbOf(w.id) : deskThumb(w) } : { root, cover: thumbUrl(root, path, e) }) });
+}
+/** 「最後に見たメディア」を開く。last は store の 'last'（漫画のほか） */
+export async function openAgain(last) {
+  const m = last.id && saved.get(last.id);
+  if (m) { openSaved(m, last.path); return; }
+  if (!net.canReadFiles && !(await confirmData('モバイル通信で開きますか？', null, '開くのにデータ'))) return;
+  if (!last.id) { openIn(last.root, last.path); return; }
+  toast('PC に聞いています…', 30000);
+  try {
+    const [w] = await findWorks([last.id]);
+    hideToast();
+    if (!w?.file) toast('PC に見つかりません。移したか、消したのかもしれません。');
+    else if (w.file.kind === 'dir') { works.set(w.file.root, { id: w.file.root, name: w.file.name, work: w }); openIn(w.file.root, last.path); } else openWork(w, [w]);
+  } catch (e) { toast(e.message); }
+}
+function openIn(root, path) {
+  if (!net.canReadFiles) net.filesHere = true;   // 外出先で、確かめたあと
+  next = { root, path };
+  const hash = locHash(root, parentOf(path));
+  if (location.hash === hash) openNext(); else location.hash = hash;
+}
+const posKey = (e) => `${(e.saved ?? e.work ?? works.get(rootOf(e))?.work)?.id ?? rootOf(e)}|${pathOf(e)}`;
+export const positionOf = (last) => { const p = new Map(store.get('pos', [])).get(`${last.id ?? last.root}|${last.path}`); return p ? Math.round(p[0] / p[1] * 100) : 0; };
+/** 動画・音声の続きから：5 秒おきに覚え、次に開いたときにそこから始める。終わりまで見たら忘れる。新しいほうから 300 件 */
+function keepPosition(media, entryOf) {
+  let wrote = 0;
+  const put = (e, value) => { const k = posKey(e); store.set('pos', [...store.get('pos', []).filter(([x]) => x !== k), ...(value ? [[k, value]] : [])].slice(-300)); };
+  media.addEventListener('loadedmetadata', () => {
+    const p = new Map(store.get('pos', [])).get(posKey(entryOf()));
+    if (p && p[0] > 10 && p[0] < media.duration - 15) media.currentTime = p[0];
+  });
+  media.addEventListener('timeupdate', () => {
+    const { currentTime: at, duration } = media;
+    if (Math.abs(at - wrote) < 5 || !(duration > 60)) return;   // 短いものは、いつも頭から
+    wrote = at;
+    put(entryOf(), at > duration - 15 ? null : [Math.round(at), Math.round(duration)]);
+  });
+  media.addEventListener('ended', () => put(entryOf(), null));
+}
+
 function entryMenu(e, list) {
   if (S.select) return;
   const path = pathOf(e), dir = e.kind === 'dir';
   const actions = [{ icon: rowIcon(e), label: dir || e.open === 'book' || e.open || isMedia(e) ? '開く' : '詳しく見る', run: () => openEntry(e, list) }];
   if (e.dir != null) actions.push({ icon: icon.folder(22), label: '入っているフォルダーを開く', run: () => { location.hash = locHash(S.loc.root, e.dir); } });
+  const keep = keepable(e);
+  if (keep) actions.push(...offlineAction([keep]));
   actions.push({ icon: icon.download(20), label: dir ? 'ZIP で保存' : 'ファイルとして保存', val: dir ? '' : fmtBytes(e.size),
     run: async () => { if (dir) zipSelected([e]); else if (await confirmData('モバイル通信で保存しますか？', e.size, '保存')) downloadFile(e, path); } });
   actionSheet({ title: e.name, sub: dir ? 'フォルダー' : `${fmtDate(e.modified)} 更新` }, actions);
@@ -422,8 +511,9 @@ async function zipSelected(items) {
 }
 function downloadFile(e, path) {
   const a = h(`<a style="display:none"></a>`);
-  a.href = fileUrl(rootOf(e), path, { dl: 1 });
-  a.download = e.name;
+  a.href = e.src ?? fileUrl(rootOf(e), path, { dl: 1 });
+  // 見られる形に作り直して保存した動画は、中身（MP4）に合わせた名前にする
+  a.download = e.src && e.type === 'video/mp4' ? e.name.replace(/\.[^.]+$/, '.mp4') : e.name;
   document.body.append(a);
   a.click();
   a.remove();
@@ -431,7 +521,7 @@ function downloadFile(e, path) {
 async function shareFile(e, path) {
   toast('準備しています…', 60000);
   try {
-    const res = await fetch(fileUrl(rootOf(e), path), { credentials: 'same-origin' });
+    const res = await fetch(srcOf(e), { credentials: 'same-origin' });
     if (!res.ok) throw new Error(`読み込めませんでした（${res.status}）`);
     const blob = await res.blob();
     // 名前と更新日時は PC のまま。写真アプリの日付は撮影日時（ファイルの中の Exif）になる
@@ -553,6 +643,7 @@ export function closeFileViewer() {
   if (v.audio && 'mediaSession' in navigator) { navigator.mediaSession.metadata = null; for (const a of ['previoustrack', 'nexttrack']) navigator.mediaSession.setActionHandler(a, null); }
   v.el.remove();
   document.removeEventListener('keydown', v.onKey);
+  window.dispatchEvent(new Event('msgo:last'));
 }
 window.addEventListener('popstate', () => closeFileViewer());
 const leaveViewer = () => (history.state?.viewer ? history.back() : closeFileViewer());
@@ -640,25 +731,32 @@ function step(d) {
   Object.assign(viewer, { i: n, play: null, lite: null, ready: null, broken: false });
   drawViewer();
 }
+/** ビューアの中の「オフライン保存」。フォルダーの作品は、まるごと保存する */
+const keepBtn = (e, cls = 'btn') => (e.saved || !keepable(e) ? '' : `<button class="${cls}" data-act="keep">${icon.download(20)}オフライン保存</button>`);
+const bindKeep = (v, entryOf) => v.el.querySelector('[data-act="keep"]')?.addEventListener('click', () => {
+  const w = keepable(entryOf());
+  if (saved.has(w.id)) toast('もうこの端末に保存してあります。'); else keepOffline([w]);
+});
 const viewerTop = (title, count = '') => `<div class="chrome topbar"><button class="icon-btn" data-act="close" aria-label="閉じる">${icon.close()}</button>
   <div class="title">${esc(title)}</div><span class="note" data-k="count" style="padding-right:8px;font-variant-numeric:tabular-nums">${count}</span></div>`;
-const saveFile = async (e) => { if (await confirmData('モバイル通信で保存しますか？', e.size, '保存')) downloadFile(e, pathOf(e)); };
+const saveFile = async (e) => { if (await confirmData('モバイル通信で保存しますか？', e.size, '保存', e)) downloadFile(e, pathOf(e)); };
 
 function drawViewer() {
   const v = viewer;
   if (!v) return;
   const e = v.files[v.i];
   const path = pathOf(e);
-  const reduced = e.kind === 'image' && net.light && !v.full.has(e);
+  const reduced = e.kind === 'image' && !e.src && net.light && !v.full.has(e);
+  remember(e);
   let stage;
   v.zoom = { s: 1, x: 0, y: 0 };
   v.el.classList.remove('zoomed');
   if (e.kind !== 'image') v.el.classList.remove('hide-chrome');
   // 大きな写真は、届くまで一覧の小さい絵を広げて見せておく
-  const before = !reduced && e.size > 1024 * 1024 ? ` style="background-image: url('${esc(thumbUrl(rootOf(e), path, e))}')"` : '';
+  const before = !reduced && !e.src && e.size > 1024 * 1024 ? ` style="background-image: url('${esc(thumbUrl(rootOf(e), path, e))}')"` : '';
   if (e.kind === 'image') stage = `<div class="spread fv-photo"${before}><img class="fv-img" src="${esc(viewUrl(rootOf(e), e, path, !reduced))}" alt="${esc(e.name)}" draggable="false"></div>`;
-  else if (e.kind === 'video' && (net.light || v.broken) && !v.play) stage = videoChoice(e, path);
-  else if (e.kind === 'video') stage = `<video class="fv-video" controls autoplay playsinline preload="metadata" src="${esc(v.play === 'lite' ? `/api/lite?${qs({ root: rootOf(e), path, v: ver(e) })}` : fileUrl(rootOf(e), path))}"></video>`;
+  else if (e.kind === 'video' && !e.src && (net.light || v.broken) && !v.play) stage = videoChoice(e, path);
+  else if (e.kind === 'video') stage = `<video class="fv-video" controls autoplay playsinline preload="metadata" src="${esc(v.play === 'lite' ? `/api/lite?${qs({ root: rootOf(e), path, v: ver(e) })}` : srcOf(e))}"></video>`;
   else stage = `<div class="fv-msg">${icon.file(48)}<p>この種類のファイルはここでは表示できません。</p></div>`;
   const media = isMedia(e);
   const canShare = media && typeof navigator.canShare === 'function';
@@ -672,7 +770,7 @@ function drawViewer() {
       <div class="fv-actions">
         ${v.ready ? `<button class="btn primary" data-act="share-now">${icon.share(20)}共有シートを開く</button>`
           : canShare ? `<button class="btn primary" data-act="share">${icon.share(20)}${e.kind === 'video' ? 'ビデオに保存' : '写真に保存'}</button>` : ''}
-        <button class="btn" data-act="download">${icon.download(20)}ファイルとして保存</button>
+        ${keepBtn(e)}<button class="btn" data-act="download">${icon.download(20)}ファイルとして保存</button>
         ${reduced ? `<button class="btn plain-btn" data-act="full">元の画質で見る（${fmtBytes(e.size)}）</button>` : ''}
       </div>
       <p class="note fv-hint">${media ? `${canShare ? `「${e.kind === 'video' ? 'ビデオ' : '写真'}に保存」から共有シートの「${e.kind === 'video' ? 'ビデオ' : '画像'}を保存」を選ぶと、写真アプリに入ります。` : ''}写真アプリの日付は撮影日時になります。${reduced ? '表示しているのは縮小版です（保存するのは元の写真）。' : ''}` : '「ファイルとして保存」で、ファイル アプリに入ります。'}</p>
@@ -683,15 +781,19 @@ function drawViewer() {
   on('next', () => step(1));
   on('full', () => { v.full.add(e); drawViewer(); });
   on('download', () => saveFile(e));
-  on('share', async () => { if (await confirmData('モバイル通信で保存しますか？', e.size, '保存')) shareFile(e, path); });
+  bindKeep(v, () => e);
+  on('share', async () => { if (await confirmData('モバイル通信で保存しますか？', e.size, '保存', e)) shareFile(e, path); });
   on('share-now', async () => { const f = v.ready; v.ready = null; try { await navigator.share({ files: [f] }); } catch { /* 閉じただけ */ } drawViewer(); });
   on('lite', () => startLite(e, path));
   on('play-full', async () => { if (await confirmData('元の画質で再生しますか？', e.size, '再生')) { v.play = 'full'; drawViewer(); } });
   v.el.querySelector('.fv-img')?.addEventListener('load', (ev) => { ev.target.parentElement.style.backgroundImage = ''; }, { once: true });
   v.el.querySelector('.fv-img')?.addEventListener('error', (ev) => { ev.target.parentElement.style.backgroundImage = ''; ev.target.outerHTML = `<div class="fv-msg">${icon.image(48)}<p>この写真は表示できません（HEIC などは PC に ffmpeg が要ります）。</p></div>`; }, { once: true });
+  const video = v.el.querySelector('.fv-video');
+  if (video) keepPosition(video, () => e);
   // MKV・AVI など、ブラウザーがそのまま再生できない動画は、PC が作り直した版で見る
-  v.el.querySelector('.fv-video')?.addEventListener('error', (ev) => {
-    if (v.play === 'lite') { ev.target.outerHTML = `<div class="fv-msg">${icon.play(48)}<p>この動画はここでは再生できません。「ファイルとして保存」で開いてください。</p></div>`; return; }
+  video?.addEventListener('error', (ev) => {
+    if (viewer !== v) return;
+    if (v.play === 'lite' || e.src) { ev.target.outerHTML = `<div class="fv-msg">${icon.play(48)}<p>この動画はここでは再生できません。「ファイルとして保存」で開いてください。</p></div>`; return; }
     Object.assign(v, { broken: true, play: null, lite: null });
     drawViewer();
   }, { once: true });
@@ -744,7 +846,8 @@ function openAudio() {
       <p class="note fa-note" role="status"></p>
       <div class="fa-btns"><button class="btn" data-act="prev">${icon.back(20)}前の曲</button><button class="btn" data-act="next">次の曲${icon.chevron(20)}</button></div>
       <div class="list rows">${v.files.map((f, i) => `<button class="item" style="width:100%" data-t="${i}"><span class="grow fr-name">${esc(f.name)}</span><span class="val">${fmtBytes(f.size)}</span></button>`).join('')}</div>
-      <button class="btn block" data-act="download" style="margin-top:12px">${icon.download(20)}この曲をファイルとして保存</button>
+      <div style="margin-top:12px">${keepBtn(e, 'btn block')}</div>
+      <button class="btn block" data-act="download" style="margin-top:8px">${icon.download(20)}この曲をファイルとして保存</button>
     </div></div>`;
   v.audio = v.el.querySelector('audio');
   v.album = { name: baseName(dir), art: artUrl };
@@ -754,6 +857,8 @@ function openAudio() {
   on('prev', () => step(-1));
   on('next', () => step(1));
   on('download', () => saveFile(v.files[v.i]));
+  bindKeep(v, () => v.files[v.i]);
+  keepPosition(v.audio, () => v.files[v.i]);
   v.el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => playTrack(Number(b.dataset.t))));
   v.audio.addEventListener('ended', () => step(1));   // 同じ audio のまま次の曲へ（iOS は、画面を消していても続けられる）
   v.audio.addEventListener('error', () => { if (v.audio.src) v.el.querySelector('.fa-note').textContent = 'この曲はここでは再生できない形式か、読み込めませんでした。「ファイルとして保存」で開いてください。'; });
@@ -763,7 +868,7 @@ function openAudio() {
   }
   showTrack();
   // 外出先では、この曲から終わりまでの量を 1 回だけ確かめる
-  confirmData('モバイル通信で再生しますか？', v.files.slice(v.i).reduce((n, f) => n + (f.size ?? 0), 0), 'この曲から最後まで聞くの').then((ok) => { if (viewer === v) { if (ok) playTrack(v.i); else leaveViewer(); } });
+  confirmData('モバイル通信で再生しますか？', v.files.slice(v.i).reduce((n, f) => n + (f.size ?? 0), 0), 'この曲から最後まで聞くの', e).then((ok) => { if (viewer === v) { if (ok) playTrack(v.i); else leaveViewer(); } });
 }
 function showTrack() {
   const v = viewer, e = v.files[v.i];
@@ -781,7 +886,8 @@ function playTrack(i) {
   const v = viewer;
   v.i = i;
   showTrack();
-  v.audio.src = fileUrl(rootOf(v.files[i]), pathOf(v.files[i]));
+  remember(v.files[i]);
+  v.audio.src = srcOf(v.files[i]);
   v.audio.play().catch(() => { /* 自動で始められない端末では、再生ボタンを押してもらう */ });
 }
 
@@ -790,12 +896,13 @@ async function openText() {
   const v = viewer, e = v.files[v.i];
   v.el.innerHTML = `${viewerTop(e.name)}
     <div class="fv-text" tabindex="0"><p class="note">読み込んでいます…</p></div>
-    <div class="chrome bottombar"><button class="btn block" data-act="download">${icon.download(20)}ファイルとして保存（${fmtBytes(e.size)}）</button></div>`;
+    ${e.src ? '' : `<div class="chrome bottombar"><div class="fv-actions">${keepBtn(e)}<button class="btn" data-act="download">${icon.download(20)}ファイルとして保存（${fmtBytes(e.size)}）</button></div></div>`}`;
+  bindKeep(v, () => e);
   v.el.querySelector('[data-act="close"]').addEventListener('click', leaveViewer);
-  v.el.querySelector('[data-act="download"]').addEventListener('click', () => saveFile(e));
+  v.el.querySelector('[data-act="download"]')?.addEventListener('click', () => saveFile(e));
   const box = v.el.querySelector('.fv-text');
   try {
-    const r = await request('GET', `text?${qs({ root: rootOf(e), path: pathOf(e) })}`);
+    const r = e.src ? await (await fetch(e.src)).json() : await request('GET', `text?${qs({ root: rootOf(e), path: pathOf(e) })}`);
     box.textContent = r.text || '（何も書かれていません）';
     if (r.cut) box.append(h('<p class="note">長いので、初めの 1 MB だけを出しています。</p>'));
   } catch (err) { box.innerHTML = `<div class="fv-msg">${icon.text(48)}<p>${esc(err.message)}</p></div>`; }

@@ -132,10 +132,10 @@ function foldersJson(parent) {
   return { parent, path, here: inside.filter((w) => splitF(w.folder).parts.length === parts.length).length,
     folders: [...by].sort((a, b) => cmp(a[0], b[0])).map(([n, c]) => ({ id: `${root}/${[...parts, n].join('\\')}`, name: n, count: c })) };
 }
-function listItems({ q = '', sort = 'recent', group = 'series', filter = 'all', folder = '', exact = '' }) {
+function listItems({ q = '', sort = 'recent', group = 'series', filter = 'all', folder = [], exact = '' }) {
   const key = q.trim().toLowerCase();
   const hit = (...xs) => !key || xs.some((x) => String(x).toLowerCase().includes(key));
-  const inside = (w) => !folder || inFolder(w, folder, exact === '1');
+  const inside = (w) => !folder.length || folder.some((f) => inFolder(w, f, exact === '1'));
   let items = [];
   if (group === 'series') {
     for (const s of series.values()) if (s.volumes.map(workOf).some(inside) && hit(s.title, s.author, ...workOf(s.volumes[0]).tags)) items.push(seriesJson(s));
@@ -232,10 +232,14 @@ createServer(async (req, res) => {
     if (await handleFiles(req, res, p, url, send)) return;
     if (await handleDesk(req, res, p, url, send, readBody, Number(opt('wake', '0')))) return;
     if (p === '/api/me') return send(res, 200, { desk: true, owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
-    if (p === '/api/shelf/media') return send(res, 200, [{ id: 'manga', name: 'マンガ', icon: 'book', count: works.size }]);
+    // メディア別（PC のサイドバーの並び）。漫画は棚のフォルダー、ほかは本体（desk.mjs）に聞く
+    if (p === '/api/shelf/media') return send(res, 200, [['m2', '漫画', 'manga', ['r1/', 'r2/']], ['m3', '動画', 'video', ['r1/動画']], ['m4', '音声', 'audio', ['r1/音声']], ['m1', 'イラスト', 'image', ['r1/イラスト']], ['m5', 'ゲーム', 'game', ['r1/ゲーム']],
+      ['m6', '同人誌', 'manga', ['r2/']]].map(([id, name, kind, folders]) => ({ id, name, kind, folders })));
+    const cover = p.match(/^\/api\/shelf\/media\/m(\d)\/thumb$/);
+    if (cover) return cover[1] === '5' ? send(res, 404, { error: 'not_found' }) : send(res, 200, coverSvg(works.get(`w${Number(cover[1]) * 3}`), 640), types['.svg']);
     if (p === '/api/shelf/folders') return send(res, 200, foldersJson(url.searchParams.get('parent')));
     if (p === '/api/shelf/works') {
-      const items = listItems(Object.fromEntries(url.searchParams));
+      const items = listItems({ ...Object.fromEntries(url.searchParams), folder: url.searchParams.getAll('folder') });
       return send(res, 200, { items, next: null });
     }
     if (p === '/api/shelf/recent') {

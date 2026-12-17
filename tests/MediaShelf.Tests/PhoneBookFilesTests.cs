@@ -109,4 +109,23 @@ public sealed class PhoneBookFilesTests : IDisposable
         Assert.Equal(work.Id, shelf.WorkOf(path.ToUpperInvariant()));
         Assert.Null(shelf.WorkOf(Path.Combine(Path.GetDirectoryName(path)!, "ほかの本.zip")));
     }
+
+    /// <summary>メディア別のいちばん上：公開フォルダーに足していなくても、隠していないメディアが対象フォルダーつきで並ぶ。棚のフォルダーと同じ番号なので、そのままたどれる。</summary>
+    [Fact]
+    public async Task TheMedia_AreListedWithTheirFolders()
+    {
+        Put(@"Library\30_manga\架空の漫画.zip", ZipBytes(("1.jpg", Page)));
+        using var shelf = OpenShelf(library =>
+        {
+            library.AddRoot(_temp.Combine("E", "Library"));
+            library.ScanRoot(library.GetRoots().Single());
+        });
+        var media = shelf.Media();
+        Assert.NotEmpty(media);
+        Assert.All(media, m => Assert.NotEmpty(m.Folders));
+        var manga = media.First(m => m.Kind == "manga");
+        var work = Assert.Single(shelf.Works());
+        Assert.Contains(manga.Folders, f => MediaShelf.Remote.Shelf.ShelfService.InFolder(work, f));
+        Assert.Null(await shelf.MediaCoverAsync("ない架空のメディア", default));
+    }
 }

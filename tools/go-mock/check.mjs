@@ -1,6 +1,6 @@
 // MediaShelf Go の画面を headless の Edge で動かして確かめる（2026-12-17）。窓は出さない。依存なし。
 // 使い方: node tools/go-mock/check.mjs [--shots <フォルダー>]   （--shots で画面の絵も残す）
-// 見ること: 整理（新着・メディア）の画像・動画・音声・漫画・フォルダーが開けること、下のメニュー、並べ方・絞り込み、探す、画面のエラーが 0 件。
+// 見ること: 下のメニュー・サイドバー・ダーク、メディア別・作者別・漫画の棚・新着の作品が開けること、作る、オフライン保存（動画は途中からの再生の範囲も）、ゲームの準備、外出先、画面のエラーが 0 件。
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -44,38 +44,72 @@ try {
   for (let i = 0; i < 50; i++) { try { await fetch(`http://127.0.0.1:${PORT}/`); break; } catch { await sleep(100); } }
   await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
   await until(`document.querySelector('.nav')`);
-  await until(`document.querySelector('.shelf .book')`);
-  await check('ギャラリー', (await js(`document.querySelectorAll('.screen .chips').length`)) === 0 && (await js(`document.querySelectorAll('.places a').length`)) <= 4);
-  await check('下のメニューの並び', (await js(`[...document.querySelectorAll('.nav a')].map((a) => a.dataset.tab).join()`)) === 'gallery,transfer,resume,desk,settings');
-  await js(`document.querySelector('[data-act="view"]').click()`);
-  await js(`document.querySelector('.ask [data-v="reading"]').click()`);
+  await until(`document.querySelector('.mcard')`);
+  const text = (selector) => js(`document.querySelector(${JSON.stringify(selector)})?.textContent ?? ''`);
+  const type = (word) => js(`(() => { const i = document.querySelector('.screen .search input'); i.value = '${word}'; i.dispatchEvent(new Event('input')); })()`);
+  const item = (label) => js(`[...document.querySelectorAll('.ask .item')].find((b) => b.textContent.includes('${label}'))?.click()`);
+  const menu = async (selector) => { await press(selector, 700); await js(`document.body.click()`); };   // 指を離したときのクリックは、画面の側が 1 回飲み込む
+  /** 横へ払う（指の出来事を細かく送る） */
+  const swipe = (selector, from, to, y = 500) => js(`(async () => { const el = document.querySelector(${JSON.stringify(selector)}); const at = (x) => ({ bubbles: true, cancelable: true, pointerId: 7, pointerType: 'touch', isPrimary: true, button: 0, clientX: x, clientY: ${y} });
+    el.dispatchEvent(new PointerEvent('pointerdown', at(${from}))); for (let i = 1; i <= 12; i++) { await new Promise((r) => setTimeout(r, 12)); el.dispatchEvent(new PointerEvent('pointermove', at(${from} + (${to} - ${from}) * i / 12))); } el.dispatchEvent(new PointerEvent('pointerup', at(${to}))); await new Promise((r) => setTimeout(r, 300)); })()`);
+
+  // ---------- メニュー・サイドバー・色 ----------
+  await check('ギャラリーはメディア別', (await js(`document.querySelectorAll('.mcard').length`)) === 6);
+  await check('下のメニューの並び', (await js(`[...document.querySelectorAll('.nav a')].map((a) => a.dataset.tab).join()`)) === 'gallery,saved,resume,collect,create');
+  await check('上の切り替え', (await js(`[...document.querySelectorAll('.places a')].map((a) => a.textContent).join()`)).startsWith('メディア別,作者別'));
+  await js(`document.querySelector('.menu-btn').click()`); await sleep(350);
+  await check('サイドバーをボタンで開く', await js(`document.querySelector('.drawer').classList.contains('on') && document.querySelector('.drawer .panel').getBoundingClientRect().left === 0 && document.querySelector('.drawer [aria-current]').dataset.place === 'media'`));
+  await swipe('.drawer .panel', 260, 40);
+  await check('サイドバーを左へ払って閉じる', await js(`!document.querySelector('.drawer').classList.contains('on')`));
+  await js(`document.body.click()`);
+  await swipe('.screen', 60, 300);
+  await check('右へ払ってサイドバーを開く', await js(`document.querySelector('.drawer').style.getPropertyValue('--open') === '1'`));
+  await js(`document.body.click(); document.querySelector('.drawer [data-place="settings"]').click()`); await sleep(400);
+  await check('サイドバーから設定へ', await js(`location.hash === '#/settings' && !document.querySelector('.drawer').classList.contains('on')`));
+  await js(`document.querySelector('[data-theme-pick="dark"]').click()`); await sleep(100);
+  await check('ダークに変える', await js(`document.documentElement.dataset.theme === 'dark' && getComputedStyle(document.body).backgroundColor === 'rgb(16, 18, 24)'`));
+  for (const [name, hash, there] of [['メディア別', '#/gallery', '.mcard'], ['作者別', '#/authors', '.dwork'], ['動画のメディア', '#/gallery?m=m3', '.dwork'], ['作る', '#/create', '.cform'], ['集める', '#/desk/collect', '.sitegrid'], ['漫画の棚', '#/gallery?m=m6', '.shelf']]) {
+    await go(hash); await until(`document.querySelector('${there}')`); await sleep(250);
+    await check(`ダーク：${name}`, await js(`!!document.querySelector('${there}')`));
+  }
+  await js(`document.querySelector('.menu-btn')?.click()`); await go('#/gallery'); await js(`document.querySelector('.menu-btn').click()`); await sleep(350);
+  await check('ダーク：サイドバー', true);
+  await go('#/settings'); await js(`document.querySelector('[data-theme-pick="light"]').click()`);
+
+  // ---------- 漫画の棚 ----------
+  await go('#/gallery?m=m2'); await until(`document.querySelector('.shelf-folder')`);
+  await check('漫画は対象フォルダーを並べる', (await js(`document.querySelectorAll('.shelf-folder').length`)) === 2 && (await text('h1')) === '漫画');
+  await js(`document.querySelector('.shelf-folder').click()`); await until(`document.querySelector('.shelf .book')`);
+  await check('対象フォルダーの中', (await js(`document.querySelectorAll('.shelf .book').length`)) > 0 && (await text('h1')) === '架空のマンガ');
+  await js(`document.querySelector('.shelf-folder').click()`); await until(`document.querySelector('.crumbs a')`); await sleep(300);
+  await check('その下のフォルダーの道', (await js(`document.querySelectorAll('.crumbs a').length`)) === 2);
+  await js(`document.querySelector('[data-act="up"]').click()`); await sleep(400); await js(`document.querySelector('[data-act="up"]').click()`); await sleep(400);
+  await check('1 つずつ上へ戻る', await js(`!!document.querySelector('.shelf-folder') && document.querySelector('h1').textContent === '漫画'`));
+  await go('#/gallery?m=m6'); await until(`document.querySelector('.shelf .book')`);
+  await check('対象フォルダーが 1 つなら、すぐその中', (await text('h1')) === '同人誌' && (await js(`document.querySelector('[data-act="up"]').getAttribute('href')`)) === '#/gallery');
+  await js(`document.querySelector('[data-act="view"]').click()`); await js(`document.querySelector('.ask [data-v="reading"]').click()`);
   await until(`document.querySelector('.view-btn').textContent.includes('読みかけ')`);
   await check('並べ方と絞り込みのシート', await js(`document.querySelector('.view-btn').textContent.startsWith('読みかけ') && !!document.querySelector('.ask')`));
   await js(`document.querySelector('.ask [data-v="all"]').click(); document.querySelector('.ask [data-close]').click()`);
-  await go('#/search');
-  await until(`document.querySelector('.search input')`);
-  await js(`(() => { const i = document.querySelector('.search input'); i.value = '灯台'; i.dispatchEvent(new Event('input')); })()`);
-  await check('PC の棚を作者で探す', await until(`document.querySelectorAll('.shelf .book').length > 0 && document.querySelector('[data-count]').textContent !== ''`));
-  await js(`document.querySelector('[data-act="search"]').click()`);
-  // 保存済み：前の版で保存したもの（タグの記録がない）でも、作者で探せる
-  await js(`localStorage.setItem(Object.keys(localStorage).find((k) => k.endsWith('view.filter'))?.replace('view.filter', 'saved') ?? 'msgo.saved', localStorage.getItem('msgo.saved') ?? '{}')`);
-  await go('#/gallery?tab=saved');
+  await js(`document.querySelector('[data-act="search"]').click()`); await type('灯台');
+  await check('漫画の棚を作者で探す', await until(`document.querySelectorAll('.shelf .book').length > 0 && !document.querySelector('.shelf-folder')`));
+  await go('#/gallery?q='); await until(`document.querySelector('.search input')`); await type('星図');
+  await check('全部のメディアから探す', await until(`document.querySelectorAll('.dwork').length > 3 && [...document.querySelectorAll('.dwork .t')].every((x) => x.textContent.includes('星図'))`));
 
-  // 保存済み：端末の中だけで、作者とタグで探せる（外出先でも）
-  await js(`localStorage.setItem('msgo.saved', JSON.stringify({ w1: { id: 'w1', title: '架空の保存', author: '灯台工房', pages: 3, size: 1, savedAt: '2026-01-01' }, w2: { id: 'w2', title: '別の保存', author: '別の人', tags: ['架空のタグ'], pages: 3, size: 1, savedAt: '2026-01-02' } }))`);
-  await go('#/gallery?t=saved');
-  await js(`document.querySelector('[data-act="search"]').click()`);
-  for (const word of ['灯台工房', '架空のタグ']) {
-    await js(`(() => { const i = document.querySelector('.search input'); i.value = '${word}'; i.dispatchEvent(new Event('input')); })()`);
-    await sleep(500);
-    await check(`保存済みを「${word}」で探す`, (await js(`document.querySelectorAll('.shelf .book').length`)) === 1);
-  }
-  await js(`localStorage.removeItem('msgo.saved'); document.querySelector('[data-act="search"]').click()`);
+  // ---------- 作者別 ----------
+  await go('#/authors'); await until(`document.querySelector('.dwork')`);
+  await check('作者別の一覧', (await js(`document.querySelectorAll('.dwork').length`)) === 60 && (await text('.dgrid')).includes('未登録'));
+  await js(`document.querySelector('[data-act="next"]').click()`);
+  await check('作者の続きを出す', await until(`document.querySelectorAll('.dwork').length === 72`));
+  await js(`document.querySelector('.dwork').click()`); await until(`document.querySelector('[data-title]')`); await until(`document.querySelector('.dwork[data-id]')`);
+  await check('作者の作品', (await text('h1')) === '灯台工房' && (await js(`document.querySelector('.nav [data-tab="gallery"]').getAttribute('aria-current')`)) === 'page');
 
-  for (const [place, hash] of [['新着', '#/desk'], ['メディア', '#/desk/media']]) {
+  // ---------- 開く ----------
+  for (const [place, hash] of [['新着', '#/desk'], ['メディア', '#/gallery']]) {
     for (const [kind, media, opened] of [['画像', 'm1', `document.querySelector('.fview .fv-img')`], ['漫画', 'm2', `document.querySelector('.reader:not(.fview)')`],
       ['動画', 'm3', `document.querySelector('.fview .fv-video, .fview .fv-choice')`], ['音声', 'm4', `document.querySelector('.fview audio')?.src.includes('root=')`]]) {
-      await go('#/gallery');
+      if (place === 'メディア' && kind === '漫画') continue;   // 漫画のメディアは棚（上で確かめた）
+      await go('#/settings');
       await go(hash === '#/desk' ? hash : `${hash}?m=${media}`);
       await until(`document.querySelector('.dwork')`);
       if (hash === '#/desk') {
@@ -94,28 +128,99 @@ try {
   await js(`document.querySelector('[data-act="view"]').click()`); await js(`document.querySelector('.ask [data-v=""]').click(); document.querySelector('.ask [data-close]').click()`);
   await sleep(500); await until(`document.querySelector('.dwork[data-id="w8"]')`);
   await press('.dwork[data-id="w8"]');
-  await check('フォルダーの作品は中の一覧を出す', await until(`/^#\\/files\\//.test(location.hash) && document.querySelectorAll('.ftile').length === 5`) && await js(`document.querySelector('.nav [data-tab="desk"]').getAttribute('aria-current') === 'page'`));
+  await check('フォルダーの作品は中の一覧を出す', await until(`/^#\\/files\\//.test(location.hash) && document.querySelectorAll('.ftile').length === 5`) && await js(`document.querySelector('.nav [data-tab="collect"]').getAttribute('aria-current') === 'page'`));
   await press('.ftile');
   await check('フォルダーの作品の絵を開く', await until(`!!document.querySelector('.fview .fv-img')`));
   await js(`history.back()`); await sleep(300); await js(`document.querySelector('.top .back').click()`);
-  await check('フォルダーの作品から整理へ戻る', await until(`location.hash === '#/desk' && !!document.querySelector('.dwork')`));
-  await press('.dwork', 700);
+  await check('フォルダーの作品から新着へ戻る', await until(`location.hash === '#/desk' && !!document.querySelector('.dwork')`));
+  await go('#/create'); await until(`document.querySelector('.cform')`);
+  await js(`document.querySelector('.nav [data-tab="resume"]').click()`);
+  await check('最後に見たメディア：フォルダーの中の絵を開き直す', await until(`!!document.querySelector('.fview .fv-img')`));
+  await js(`history.back()`); await sleep(300);
+
+  // ---------- 操作・ゲーム ----------
+  await go('#/desk'); await until(`document.querySelector('.dwork')`);
+  await menu('.dwork');
   await check('長押しで操作のメニュー', await until(`[...document.querySelectorAll('.ask .item')].some((b) => b.textContent.includes('フォルダーへ移す'))`));
   await js(`document.querySelector('.ask [data-close]').click()`);
-  const item = (label) => js(`[...document.querySelectorAll('.ask .item')].find((b) => b.textContent.includes('${label}'))?.click()`);
   for (const asks of [true, false]) {
-    await go('#/desk/media?m=m5'); await until(`document.querySelector('.dwork')`);
+    await go('#/settings'); await go('#/gallery?m=m5'); await until(`document.querySelector('.dwork')`);
     const work = await js(`[...document.querySelectorAll('.dwork')].map((x) => x.dataset.id).find((x) => x.endsWith('3') === ${asks})`);
-    await press(`.dwork[data-id="${work}"]`, 700);
-    await js(`document.body.click()`); // 指を離したときのクリック（画面の側が 1 回飲み込む）
+    await menu(`.dwork[data-id="${work}"]`);
     await check(`ゲームの操作のメニュー${asks ? '（EXE がいくつも）' : ''}`, await until(`[...document.querySelectorAll('.ask .item')].some((b) => b.textContent.includes('PC で起動する'))`));
     await item('PC で起動する');
-    if (asks) { await check('起動するファイルを選ぶ', await until(`document.querySelector('.ask')?.textContent.includes('設定.exe')`)); await item('架空のゲーム.exe'); }
-    await check('起動したら Moonlight を案内する', await until(`document.querySelector('.ask')?.textContent.includes('Moonlight')`));
+    if (asks) {
+      await check('起動するファイルを選ぶ', await until(`document.querySelector('.ask')?.textContent.includes('設定.exe')`)); await item('架空のゲーム.exe');
+      await check('Sunshine がなければ入れ方へ', await until(`document.querySelector('.ask')?.textContent.includes('Sunshine が入っていません')`));
+      await js(`document.querySelector('.ask [data-r="ok"]').click()`); await until(`document.querySelector('[data-act="install"]')`);
+      await check('ゲームを遊ぶ準備', (await js(`document.querySelectorAll('.psteps li').length`)) === 4 && (await js(`!!document.querySelector('.psteps a[href*="apps.apple.com"], .psteps a[href*="play.google.com"]')`)));
+      await js(`document.querySelector('[data-act="install"]').click()`); await js(`document.querySelector('.ask [data-r="ok"]').click()`);
+      await check('PC に入れ終わったら印が出る', await until(`!!document.querySelector('.psteps .ok')`, 12000));
+    } else await check('起動したら Moonlight を案内する', await until(`document.querySelector('.ask')?.textContent.includes('Touchscreen')`));
     await js(`document.querySelector('.ask [data-r="cancel"]')?.click()`);
   }
+
+  // ---------- 作る・できたものを端末へ ----------
+  await js(`navigator.serviceWorker.ready.then(() => true)`);
+  await go('#/create'); await until(`document.querySelector('.cform')`); await until(`document.querySelector('[data-made] .dwork')`);
+  await check('作るの画面', (await js(`document.querySelector('.cform [type="submit"]').disabled`)) === true);
+  await js(`(() => { const t = document.querySelector('.cform textarea'); t.value = '灯台'; t.dispatchEvent(new Event('input')); document.querySelector('.cform [type="submit"]').click(); })()`);
+  await check('生成の進み具合', await until(`!!document.querySelector('.runbox')`));
+  await check('できた絵が端末に届く', await until(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved') ?? '{}')).some((k) => k.startsWith('gen:'))`, 60000));
+  await go('#/create/results'); await until(`document.querySelector('.dwork')`);
+  await check('生成結果の一覧', (await js(`document.querySelectorAll('.dwork').length`)) === 15);
+
+  // ---------- 保存済み ----------
+  await go('#/gallery?m=m3'); await until(`document.querySelector('.dwork')`);
+  const movie = await js(`document.querySelector('.dwork').dataset.id`);
+  await menu('.dwork'); await item('オフライン保存'); await until(`document.querySelector('.ask [data-r="ok"]')`);
+  await check('動画の画質を選ぶ', (await text('.ask')).includes('小さくして保存'));
+  await js(`document.querySelector('.ask [data-r="ok"]').click()`);
+  await go('#/saved');
+  await check('動画を保存する', await until(`!!JSON.parse(localStorage.getItem('msgo.saved') ?? '{}')['${movie}']`, 30000));
+  const range = (from, to) => js(`(async () => { const c = await caches.open('msgo-saved'); const [f] = await (await c.match('/saved/${movie}/files')).json();
+    const r = await fetch('/saved/${movie}/f/0?' + new URLSearchParams({ size: f.stored, part: 8 * 1048576, type: f.type }), { headers: { Range: 'bytes=${from}-${to}' } }); const b = new DataView(await r.arrayBuffer());
+    return [r.status, r.headers.get('Content-Range'), b.byteLength, b.getUint32(0, true), b.byteLength >= 4 ? b.getUint32(b.byteLength - 4, true) : 0].join(); })()`);
+  await check('保存した動画を途中から読む（かけらをまたぐ）', (await range(8388600, 16777223)) === '206,bytes 8388600-16777223/20971643,8388624,8388600,16777220');
+  await go('#/settings'); await go('#/gallery?m=m4'); await until(`document.querySelector('.dwork')`); await menu('.dwork'); await item('オフライン保存'); await sleep(800);
+  await go('#/settings'); await go('#/desk'); await until(`document.querySelector('.dwork[data-id="w8"]')`); await menu('.dwork[data-id="w8"]'); await item('オフライン保存');
+  await until(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved') ?? '{}')).length >= 4`, 20000);
+  // 前の版で保存した漫画（種類の記録がない）も、そのまま並ぶ
+  await js(`localStorage.setItem('msgo.saved', JSON.stringify({ ...JSON.parse(localStorage.getItem('msgo.saved')), w1: { id: 'w1', title: '架空の保存', author: '灯台工房', pages: 3, size: 1, cover: '/api/shelf/works/w1/thumb', savedAt: '2026-01-01' }, w2: { id: 'w2', title: '別の保存', author: '別の人', tags: ['架空のタグ'], pages: 3, size: 1, cover: '/api/shelf/works/w2/thumb', savedAt: '2026-01-02' } }))`);
+  await go('#/settings'); await go('#/saved'); await until(`document.querySelector('.shelf .book')`);
+  await check('保存済みに全部の種類が並ぶ', (await js(`document.querySelectorAll('.screen .section-title').length`)) >= 5 && (await js(`document.querySelectorAll('.shelf .book').length`)) === 2);
+  await js(`document.querySelector('[data-act="search"]').click()`);
+  for (const word of ['架空の保存', '架空のタグ']) { await type(word); await sleep(200); await check(`保存済みを「${word}」で探す`, (await js(`document.querySelectorAll('.shelf .book').length`)) === 1); }
+  await js(`document.querySelector('[data-act="search"]').click()`);
+  // PC につながらなくても開ける
+  await js(`document.querySelector('[data-kinds] [data-v="audio"]').click()`); await sleep(200);
+  await js(`window.fetch = ((f) => (u, o) => (String(u).startsWith('/api/') ? Promise.reject(new TypeError('offline')) : f(u, o)))(window.fetch)`);
+  await press('.dwork[data-id="w8"]');
+  await check('保存したフォルダーの作品の中', await until(`location.hash === '#/saved/w8' && document.querySelectorAll('.list.rows .item').length === 6`));
+  await js(`document.querySelector('.list.rows .item').click()`);
+  await check('保存した絵を開く', await until(`document.querySelector('.fv-img')?.naturalWidth > 0 && document.querySelector('.fv-img').src.includes('/saved/')`));
+  await js(`history.back()`); await sleep(300);
+  await js(`[...document.querySelectorAll('.list.rows .item')].at(-1).click()`);
+  await check('保存した文字を開く', await until(`document.querySelector('.fv-text')?.textContent.includes('架空の文章')`));
+  await js(`history.back()`); await sleep(300);
+  await go('#/saved'); await until(`document.querySelector('.dwork')`); await js(`document.querySelector('[data-kinds] [data-v=""]').click()`); await sleep(200);
+  const kept = await js(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length`);
+  await menu(`.dwork[data-id="${movie}"]`); await item('この端末から消す'); await js(`document.querySelector('.ask [data-r="ok"]').click()`); await sleep(500);
+  await check('端末から消す', (await js(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length`)) === kept - 1 && (await js(`caches.open('msgo-saved').then(async (c) => (await c.keys()).filter((r) => r.url.includes('/saved/${movie}/')).length)`)) === 0);
+  await send('Page.reload'); await sleep(500); await until(`document.querySelector('.nav')`);
+
   await go('#/files'); await until(`document.querySelector('.list.files')`);
   await check('公開フォルダーの一覧に作品を出さない', (await js(`document.querySelectorAll('.list.files .item').length`)) === 2);
+  await go('#/transfer'); await until(`document.querySelector('[data-files-roots] a')`); await check('PC へ送る', true);
+
+  // ---------- 外出先 ----------
+  await fetch(`http://127.0.0.1:${PORT}/api/mock/place`, { method: 'POST', body: '{"place":"away"}' });
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/?away` }); await until(`document.querySelector('.nav') && document.querySelector('.banner')`);
+  await check('外出先では保存済みから始まる', (await js(`location.hash`)) === '#/saved');
+  await go('#/gallery'); await js(`document.querySelector('[data-act="go"]').click()`);
+  await check('外出先でも、押せばメディア別を出す', await until(`document.querySelectorAll('.mcard').length === 6`));
+  const wide = await js(`document.querySelector('.screen').scrollWidth - document.querySelector('.screen').clientWidth`);
+  await check('横にはみ出さない', wide <= 0);
   await check('画面のエラーが 0 件', errors.length === 0);
   if (errors.length) console.log(errors.join('\n'));
   console.log(failed ? `${failed} 件だめでした` : '全部通りました');

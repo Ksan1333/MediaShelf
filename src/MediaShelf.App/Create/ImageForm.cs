@@ -240,8 +240,10 @@ internal sealed partial class ImageForm
         : IsExplore && Explore.State.UseUntil && ExploreState.NextTime(Explore.State.Until, DateTimeOffset.Now) is null ? "止める時刻を「07:00」のように書いてください"
         : null;
 
-    private IEnumerable<(string Name, string Tags)> NegativePresets =>
-        _hub.Setting<NegativePreset[]?>("negative_presets", null) is { } own ? own.Select(p => (p.Name, p.Tags)) : EngineDefaults.NegativePresets;
+    private IEnumerable<(string Name, string Tags)> NegativePresets => NegativePresetsOf(_hub);
+
+    private static IEnumerable<(string Name, string Tags)> NegativePresetsOf(CreateHub hub) =>
+        hub.Setting<NegativePreset[]?>("negative_presets", null) is { } own ? own.Select(p => (p.Name, p.Tags)) : EngineDefaults.NegativePresets;
 
     private sealed record NegativePreset(string Name, string Tags);
 
@@ -411,7 +413,7 @@ internal sealed partial class ImageForm
         var model = Find("Checkpoint", checkpoint);
         Recommendation? r = null;
         if (_hub.HasEngine)
-            try { r = await _hub.CallAsync<Recommendation>("auto_settings", new { input = new { baseModel = State.BaseModel, orientation = State.Orientation, checkpoint, checkpointBase = model?.BaseModel is { Length: > 0 } b ? b : null } }); }
+            try { r = await RecommendAsync(_hub, State, checkpoint, model); }
             catch (EngineException e) { _shell.StatusText = "おすすめの設定を調べられませんでした: " + e.Message; }
         if (turn != _align)
             return; // 続けて別のモデルを選んだ
@@ -437,7 +439,10 @@ internal sealed partial class ImageForm
         OnChanged();
     }
 
-    private static GenerateState Copy(GenerateState s) => System.Text.Json.JsonSerializer.Deserialize<GenerateState>(System.Text.Json.JsonSerializer.Serialize(s))!;
+    internal static Task<Recommendation> RecommendAsync(CreateHub hub, GenerateState state, string checkpoint, LocalModel? model) =>
+        hub.CallAsync<Recommendation>("auto_settings", new { input = new { baseModel = state.BaseModel, orientation = state.Orientation, checkpoint, checkpointBase = model?.BaseModel is { Length: > 0 } b ? b : null } });
+
+    internal static GenerateState Copy(GenerateState s) => System.Text.Json.JsonSerializer.Deserialize<GenerateState>(System.Text.Json.JsonSerializer.Serialize(s))!;
 
     private void Undo()
     {
@@ -532,8 +537,13 @@ internal sealed partial class ImageForm
     /// <summary>LoRA を使うと入れる語。</summary>
     private List<string> HeadsOf(string name, IReadOnlyList<string>? triggers = null)
     {
-        var words = _hub.Setting<Dictionary<string, string>>("lora_words", []).GetValueOrDefault(CreateHub.LoraKey(name), "");
-        if (triggers is null && Find("LORA", name) is { } model)
+        return HeadsOf(_hub, Find("LORA", name), name, triggers);
+    }
+
+    internal static List<string> HeadsOf(CreateHub hub, LocalModel? model, string name, IReadOnlyList<string>? triggers = null)
+    {
+        var words = hub.Setting<Dictionary<string, string>>("lora_words", []).GetValueOrDefault(CreateHub.LoraKey(name), "");
+        if (triggers is null && model is not null)
             triggers = model.Sidecar?.TrainedWords is { Length: > 0 } t ? t : LoraInfo.FileTriggers(model.Path);
         return PromptText.Heads(triggers ?? [], words);
     }

@@ -107,7 +107,9 @@ public sealed class RemotePageTests : IDisposable
     private static RenderTargetBitmap Snapshot(RemotePage page, string name)
     {
         const double width = 980;
-        var host = new Border { Background = new SolidColorBrush(PageBackground), Child = page, Width = width };
+        var host = new Border { Background = new SolidColorBrush(PageBackground), Child = page, Width = width,
+            // アプリの色（このテストだけを動かしても、アプリと同じ見た目で描く）
+            Resources = new ResourceDictionary { Source = new Uri("/MediaShelf;component/Themes/Theme.xaml", UriKind.Relative) } };
         // ScrollViewer は高さを決めないので、中身の高さで描く
         var content = (FrameworkElement)((ScrollViewer)page.Content).Content;
         content.Measure(new Size(width, double.PositiveInfinity));

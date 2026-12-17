@@ -53,11 +53,13 @@ const workRoots = new Map();
 export function addWorkRoot(name, kind) {
   const id = 2 ** 52 + workRoots.size;
   const root = { id, name, writable: false, tree: new Map() };
-  if (kind === 'dir') { dir(root, ''); for (let i = 1; i <= 5; i++) addFile(root, '', `架空の絵 ${i}.png`, { daysAgo: i, color: colors[i] }); addFile(root, '', '架空のあとがき.txt', { kind: 'file' }); }
+  if (kind === 'dir') { dir(root, ''); for (let i = 1; i <= 5; i++) addFile(root, '', `架空の絵 ${i}.png`, { daysAgo: i, color: colors[i] }); addFile(root, '', '架空のあとがき.txt', { kind: 'file' }); dir(root, '').get('架空のあとがき.txt').open = 'text'; }
   else { addFile(root, '', name, { kind, color: colors[workRoots.size % colors.length] }); dir(root, '').set('', dir(root, '').get(name)); }
   workRoots.set(id, root);
   return id;
 }
+const BIG = Buffer.alloc(20 * 1024 * 1024 + 123);
+for (let i = 0; i + 4 <= BIG.length; i += 4) BIG.writeUInt32LE(i, i);
 const findRoot = (id) => roots.find((r) => r.id === Number(id)) ?? workRoots.get(Number(id));
 const kindOf = (name) => (/\.(jpe?g|png|heic|heif|gif|webp)$/i.test(name) ? 'image' : /\.(mov|mp4|m4v)$/i.test(name) ? 'video' : 'file');
 const split = (path) => { const i = path.lastIndexOf('/'); return i < 0 ? ['', path] : [path.slice(0, i), path.slice(i + 1)]; };
@@ -105,6 +107,13 @@ export async function handleFiles(req, res, p, url, send) {
     if (!e || e.kind === 'dir') return send(res, 404, { error: 'not_found', message: 'ファイルが見つかりません' }), true;
     const extra = q.get('dl') ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(e.name)}` } : {};
     if (p === '/api/file' && e.kind === 'file') return send(res, 200, `架空のファイル：${e.name}\n`, 'text/plain; charset=utf-8', extra), true;
+    // 作品の動画は 20 MB（中身は番号の並び）。8 MB ずつの保存と、途中からの再生の範囲を確かめる
+    if (p === '/api/file' && e.kind === 'video' && workRoots.has(Number(q.get('root')))) {
+      const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
+      if (!m) return send(res, 200, BIG, 'video/mp4', extra), true;
+      const from = Number(m[1]), to = Math.min(BIG.length - 1, m[2] ? Number(m[2]) : BIG.length - 1);
+      return send(res, 206, BIG.subarray(from, to + 1), 'video/mp4', { ...extra, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${from}-${to}/${BIG.length}` }), true;
+    }
     if (p === '/api/file' && e.kind === 'video') return send(res, 200, Buffer.alloc(16), 'video/mp4', extra), true;   // 再生できない中身（画面の「再生できない」を確かめる）
     if (p === '/api/file' && e.data) return send(res, 200, e.data, e.mime || 'application/octet-stream', extra), true;
     const w = p === '/api/thumb' ? Number(q.get('size') ?? 320) : p === '/api/preview' ? Number(q.get('size') ?? 1600) : 1600;

@@ -25,6 +25,12 @@ internal static class ShelfApi
             });
 
         Route("GET", "/api/shelf/media", (_, s) => Task.FromResult(Endpoints.Json(s.Media())));
+        Route("GET", "/api/shelf/media/{id}/thumb", async (ctx, s) =>
+        {
+            var bytes = await s.Shelf.MediaCoverAsync(Id(ctx), ctx.RequestAborted) ?? throw ApiError.NotFound("絵がありません");
+            ctx.Response.Headers.CacheControl = "private, max-age=600"; // 新しい作品が入ると変わる
+            return Results.Bytes(bytes, DeskApi.TypeOf(bytes));
+        });
         Route("GET", "/api/shelf/works", (ctx, s) => List(ctx, s));
         Route("GET", "/api/shelf/folders", (ctx, s) => Task.FromResult(Endpoints.Json(s.Folders(ctx.Request.Query["parent"].ToString()))));
         Route("GET", "/api/shelf/recent", (_, s) => Task.FromResult(s.Recent() is { } r ? Endpoints.Json(r) : Results.Content("null", "application/json")));
