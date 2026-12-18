@@ -101,6 +101,8 @@ public class CreatorStoreTests
         var into = db.Store.SaveCreator(null, new("架空の作者A", null, "メモA", false, ["tagA"], [A("https://www.pixiv.net/users/1")]));
         var from = db.Store.SaveCreator(null, new("架空の作者A（別名）", null, "メモB", true, ["tagB", "tagA"], [A("https://x.com/creator_b"), A("https://www.pixiv.net/users/2")], Adult: true));
 
+        db.Store.RecordCreatorViewed(from);
+
         db.Store.MergeCreators(from, into);
 
         var c = Assert.Single(db.Store.GetCreators());
@@ -109,6 +111,7 @@ public class CreatorStoreTests
         Assert.Equal(["tagA", "tagB"], c.Tags.Order());
         Assert.True(c.Favorite && c.Adult);
         Assert.Equal("メモA\nメモB", c.Memo);
+        Assert.NotNull(c.ViewedAt); // 見た日時は、新しいほう
         Assert.Equal(1, c.SavedCount); // 移したアカウントの作品もつながる
         Assert.Equal((into, "架空の作者A"), db.Store.FindCreatorByAccount(Sources.X, "creator_b"));
         Assert.Throws<ArgumentException>(() => db.Store.MergeCreators(into, into));

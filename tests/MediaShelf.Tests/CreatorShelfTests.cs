@@ -269,6 +269,33 @@ public sealed class CreatorShelfTests
         Assert.Equal(tiles["架空の新人1"].Left, tiles["架空の新人6"].Left);
     });
 
+    /// <summary>畳んだまとまりは見出しと人数だけ。見出しの右のボタンで知らせる。</summary>
+    [Fact]
+    public void Shelf_DrawsOnlyTheHeaderOfClosedSections() => OnUi(() =>
+    {
+        var (shelf, scroller, layout) = MakeShelf(
+            [new("最近の人", CardShape.Picture, People(4)), new("久しぶりの人", CardShape.Picture, People(6, "架空の絵師"), ShelfAction.ShowNext),
+                new("ほかのお気に入り", CardShape.Slim, People(40, "架空の人"), ShelfAction.Open, IsClosed: true)], height: 900);
+        scroller.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(Theme) }); // 本物の見た目で、見出しの高さに入るか
+        scroller.SetResourceReference(Control.BackgroundProperty, "ShellPanelBrush");
+        layout();
+        Assert.Equal(10, shelf.Tiles.Count);
+        var buttons = Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(shelf)).Select(i => VisualTreeHelper.GetChild(shelf, i)).OfType<StackPanel>().Select(p => p.Children.OfType<Button>().Single()).ToList();
+        Assert.Equal(["ほかの人を見る", "見る"], buttons.Select(b => b.Content));
+        Assert.All(buttons, b => Assert.InRange(b.ActualHeight, 20, 26)); // 見出しの高さからはみ出さない
+        var pressed = new List<ShelfAction>();
+        shelf.SectionPressed += pressed.Add;
+        foreach (var button in buttons)
+            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal([ShelfAction.ShowNext, ShelfAction.Open], pressed);
+        var shot = new System.Windows.Media.Imaging.RenderTargetBitmap(1170, 900, 96, 96, PixelFormats.Pbgra32);
+        shot.Render(scroller);
+        var png = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "MediaShelf.Tests", "favorites-shelf.png");
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(png)!);
+        using var file = System.IO.File.Create(png);
+        new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(shot) } }.Save(file);
+    });
+
     /// <summary>矢印・Home / End・PageDown で選び、Enter で開く。見えない所へ移ったら、見えるまで動かす。</summary>
     [Fact]
     public void Shelf_CanBeUsedWithTheKeyboard() => OnUi(() =>

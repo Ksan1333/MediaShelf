@@ -249,6 +249,9 @@ public sealed partial class LibraryService
 
     public WorkProgress? GetProgress(WorkSummary work) => store.GetProgress(work.Id);
 
+    /// <summary>開いたことのある作品の場所と、最後に開いた日時。</summary>
+    public IReadOnlyList<(string Path, DateTime OpenedAt)> GetOpenedWorks() => store.GetOpenedWorks();
+
     public void SaveProgress(WorkSummary work, int? page, long? positionMs) => store.SaveProgress(work.Id, page, positionMs);
 
     // ---- ZIP のゲームの展開（v0.38.0。§5.8・2026-10-30 ユーザー決定: ZIP の隣に展開し、展開後はフォルダーのゲームとして扱う） ----

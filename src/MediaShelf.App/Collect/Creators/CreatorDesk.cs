@@ -93,14 +93,37 @@ internal sealed partial class CreatorDesk
     {
         if (e.PropertyName != nameof(ShellViewModel.SelectedNav))
             return;
+        if (!shell.IsAuthorView)
+            viewing = null;
         if (!IsShown)
         {
             isStale = true;
             return;
         }
         if (IsLoaded)
+        {
             ShowInList();
+            NoteViewed();
+        }
         Refresh();
+    }
+
+    /// <summary>今開いていて、見た日時をもう残した作者のページの名前。</summary>
+    private string? viewing;
+
+    /// <summary>作者のページを開いたら、見た日時を残す（画像の作品は、開いた記録がないので）。棚の場所は、次に並べ直すときに変わる。</summary>
+    private void NoteViewed()
+    {
+        if (!shell.IsAuthorView || shell.AuthorViewName is not { Length: > 0 } name || name == viewing)
+            return;
+        viewing = name;
+        if (Book.FindByName(name) is not { Data.Id: var id } row)
+            return;
+        row.SeenAt = DateTime.UtcNow;
+        if (SynchronizationContext.Current is DispatcherSynchronizationContext)
+            _ = Task.Run(() => Store.RecordCreatorViewed(id));
+        else
+            Store.RecordCreatorViewed(id);
     }
 
     /// <summary>作者のページの人が絞り込みで隠れていたら、絞り込みをやめる（ほかの画面から開いた人でも、前・次とサイドバーの一覧を使えるように）。</summary>
@@ -133,7 +156,7 @@ internal sealed partial class CreatorDesk
         var now = ++version;
         isStale = false;
         var isOnScreen = SynchronizationContext.Current is DispatcherSynchronizationContext; // テスト（画面のスレッドでない）では、その場で読む
-        var records = isOnScreen ? await Task.Run(() => CreatorBook.Read(Store)) : CreatorBook.Read(Store);
+        var records = isOnScreen ? await Task.Run(() => CreatorBook.Read(Store, shell.OpenedWorks())) : CreatorBook.Read(Store, shell.OpenedWorks());
         while (isOnScreen && shell.IsBuildingAuthors && now == version)
             await shell.WhenAuthorsBuilt();
         if (now != version)
@@ -151,6 +174,7 @@ internal sealed partial class CreatorDesk
         IsLoaded = true;
         if (isFirst)
             ShowInList();
+        NoteViewed();
         RaiseArranged(toTop: false);
     }
 
@@ -168,6 +192,13 @@ internal sealed partial class CreatorDesk
         Book.Filter = filter;
         Book.Arrange();
         RaiseArranged(toTop: true);
+    }
+
+    /// <summary>棚の見出しの右のボタン（ほかの人を見る・見る・畳む）。</summary>
+    public void PressSection(ShelfAction action)
+    {
+        Book.Press(action);
+        RaiseArranged(toTop: false);
     }
 
     private void RaiseArranged(bool toTop)

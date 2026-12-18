@@ -62,6 +62,12 @@ internal sealed class ArtistRow(Artist artist, AuthorItem? local, FoundAccount? 
         }
     }
 
+    /// <summary>最後に見た日時（UTC。作者のページを開いた・作品を開いた。記録がなければ null）。</summary>
+    public DateTime? SeenAt { get; internal set; }
+
+    /// <summary>最後に動いた日時（作品が届いた・見た。分からなければ null）。</summary>
+    public DateTime? ActiveAt => SeenAt is null || LastArrived > SeenAt ? LastArrived : SeenAt;
+
     /// <summary>「12月14日」（去年までは年も）。</summary>
     public static string DayText(DateTime local) => local.ToString(local.Year == DateTime.Now.Year ? "M月d日" : "yyyy年M月d日");
 

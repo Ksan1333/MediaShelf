@@ -252,6 +252,15 @@ public sealed class AuthorPageTests : IDisposable
         Assert.True(_library.Store.GetCreators().Single(c => c.Name == "架空作家A").Checked);
     });
 
+    /// <summary>作者のページを開くと、見た日時が残る（棚の「最近の人」「久しぶりの人」に使う）。開いていない人には残らない。</summary>
+    [Fact]
+    public void OpeningAPage_RecordsWhenThePersonWasSeen() => OnScreen(Shell(), "架空作家A", p =>
+    {
+        Assert.True(SpinWait.SpinUntil(() => _library.Store.GetCreators().Single(c => c.Name == "架空作家A").ViewedAt is not null, TimeSpan.FromSeconds(10)));
+        Assert.NotNull(p.Desk.Book.FindByName("架空作家A")!.SeenAt);
+        Assert.Null(_library.Store.GetCreators().Single(c => c.Name == "架空作家B").ViewedAt);
+    });
+
     /// <summary>ほかの画面から開いた人が棚の絞り込みで隠れていたら、絞り込みをやめる（前・次の人とサイドバーの一覧を使えるように）。</summary>
     [Fact]
     public void OpeningAPersonHiddenByTheFilter_ClearsTheFilter() => OnScreen(Shell(), null, p =>

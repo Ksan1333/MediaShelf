@@ -333,6 +333,63 @@ public sealed class CreatorBookTests : IDisposable
         Assert.Equal(["架空の絵師B"], Show(book, new(CreatorScope.Unregistered, Text: "絵師b")));
     }
 
+    /// <summary>
+    /// お気に入りが増えたら、最近動いた人・久しぶりの人（日替わりで 6 人）・ほかに分ける。作者のページか作品を見た人は「最近の人」に上がり、ほかの人は入れ替わらない。
+    /// </summary>
+    [Fact]
+    public void Favorites_AreSplitIntoRecentForgottenAndOthers()
+    {
+        var old = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        _library.Put(@"60_picture\作者^架空の新着", 1, new DateTime(2026, 11, 25, 0, 0, 0, DateTimeKind.Utc));
+        _library.Register("架空の新着", isFavorite: true);
+        for (var i = 1; i <= 14; i++)
+        {
+            _library.Put($@"60_picture\作者^架空作家{i}", 1, old);
+            _library.Register($"架空作家{i}", isFavorite: true);
+        }
+        _library.Register("架空の作品なし", isFavorite: true);
+        _library.Register("架空のふつうの人");
+        var now = _library.Now;
+        var shell = _library.Open();
+        var book = new CreatorBook(_ => true) { Now = () => now, Filter = new(CreatorScope.Favorite) };
+        void Read(params (string, DateTime)[] opened) => book.Fill(CreatorBook.Read(_library.Store, opened), shell);
+        List<string> In(string title) => Names(book.Sections.Single(s => s.Title == title).Rows);
+
+        Read((@"60_picture\作者^架空作家3\架空の絵 1.jpg", now.UtcDateTime.AddDays(-2)), (@"60_picture\作者^架空作家4\架空の絵 1.jpg", now.UtcDateTime.AddDays(-40)));
+        Assert.True(book.IsGroupedByUse);
+        Assert.Equal(["架空作家3", "架空の新着"], In("最近の人")); // 新しく動いた順。40 日前に開いた人は入らない
+        var forgotten = In("久しぶりの人");
+        Assert.Equal(CreatorBook.ForgottenCount, forgotten.Count);
+        var others = book.Sections[^1];
+        Assert.Equal(("ほかのお気に入り", true, 8, ShelfAction.Open), (others.Title, others.IsClosed, others.Rows.Count, others.Action)); // 13 − 6 ＋ 作品なし
+        Assert.Equal(16, book.Shown.Distinct().Count()); // 畳んだ人も、前・次の人とサイドバーには出る
+        Assert.False(book.IsDrawn(others.Rows[0]));
+
+        // 見た人だけが上がる
+        _library.Store.RecordCreatorViewed(book.FindByName(forgotten[0])!.Data!.Id);
+        Read();
+        Assert.Contains(forgotten[0], In("最近の人"));
+        Assert.Equal(forgotten[1..], In("久しぶりの人")[..5]);
+
+        // ほかの人に入れ替える・次の日は別の並び
+        var before = In("久しぶりの人");
+        book.Press(ShelfAction.ShowNext);
+        Assert.Empty(before.Intersect(In("久しぶりの人")));
+        now = now.AddDays(1);
+        book.Arrange();
+        Assert.NotEqual(before, In("久しぶりの人"));
+
+        book.Press(ShelfAction.Open);
+        Assert.Equal([("ほかのお気に入り", CardShape.Picture), ("手元にまだ作品がない人", CardShape.Slim)], book.Sections.Skip(2).Select(s => (s.Title, s.Shape)));
+        Assert.All(book.Shown, p => Assert.True(book.IsDrawn(p)));
+
+        // 探しているときと、ほかの札では分けない
+        Show(book, new(CreatorScope.Favorite, Text: "架空作家1"));
+        Assert.False(book.IsGroupedByUse);
+        Show(book, new(CreatorScope.WithWorks));
+        Assert.False(book.IsGroupedByUse);
+    }
+
     /// <summary>一覧を読み直しても、絞り込みはそのまま。絞っていたタグが誰にも付かなくなったら、そのタグだけをやめる。</summary>
     [Fact]
     public void Rereading_KeepsTheFilter_UnlessItsTagIsGone()

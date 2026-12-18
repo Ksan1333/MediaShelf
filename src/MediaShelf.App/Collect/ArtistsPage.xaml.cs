@@ -52,6 +52,7 @@ internal sealed partial class ArtistsPage : UserControl
         Shelf.Opened += Desk.Open;
         Shelf.OpenedInNewTab += Desk.OpenInNewTab;
         Shelf.RegisterRequested += Desk.Register;
+        Shelf.SectionPressed += Desk.PressSection;
         Shelf.MenuRequested += (row, at) => Desk.MenuFor(row, at).IsOpen = true;
         searchDelay.Tick += (_, _) => Search();
         shell.PropertyChanged += OnShellChanged;
@@ -119,9 +120,9 @@ internal sealed partial class ArtistsPage : UserControl
         if (wanted is { } name && Book.FindByName(name) is { } row)
         {
             wanted = null;
-            if (!Book.Shown.Contains(row))
+            if (!Book.IsDrawn(row))
             {
-                ClearFilter(); // 登録した人が、絞り込みで隠れないように
+                ClearFilter(); // 登録した人が、絞り込みや畳んだ中に隠れないように
                 row = Book.FindByName(name) ?? row;
             }
             Shelf.Reveal(row.Key);
@@ -369,7 +370,7 @@ internal sealed partial class ArtistsPage : UserControl
     private void UpdateRail()
     {
         var sort = Book.Filter.Sort;
-        List<ShelfSection> sections = shell.DateRail && sort is (CreatorSort.RecentlySaved or CreatorSort.Newest) ? [.. Book.Sections] : [];
+        List<ShelfSection> sections = shell.DateRail && !Book.IsGroupedByUse && sort is (CreatorSort.RecentlySaved or CreatorSort.Newest) ? [.. Book.Sections] : [];
         railRows = [.. sections.SelectMany(s => s.Rows)];
         marks = RailMark.Build(sections.SelectMany(s => s.Rows.Select(r => (PartOf(s.Shape), DayOf(r), (object)r))), DateOnly.FromDateTime(DateTime.Now));
         picked = null;

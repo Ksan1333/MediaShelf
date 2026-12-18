@@ -9,7 +9,12 @@ using MediaShelf.App.Services;
 namespace MediaShelf.App.Collect.Creators;
 
 /// <summary>棚のひとまとまり: 見出し（なければ空）と、同じ形のカードで並べる人。</summary>
-internal sealed record ShelfSection(string Title, CardShape Shape, IReadOnlyList<ArtistRow> Rows);
+/// <param name="Action">見出しの右のボタン。</param>
+/// <param name="IsClosed">畳んである（見出しと人数だけを出す）。</param>
+internal sealed record ShelfSection(string Title, CardShape Shape, IReadOnlyList<ArtistRow> Rows, ShelfAction Action = ShelfAction.None, bool IsClosed = false);
+
+/// <summary>見出しの右のボタンで行うこと。</summary>
+internal enum ShelfAction { None, ShowNext, Open, Close }
 
 /// <summary>
 /// 作者の棚（2026-12-16 ユーザー承認の絵）。作品の絵の入ったカードを、幅いっぱいに同じ大きさで並べる。手元に作品がない人は、低いカードにして下に並べる。
@@ -53,6 +58,9 @@ internal sealed class CreatorShelf : Panel, IScrollInfo
 
     public event Action<ArtistRow, FrameworkElement>? MenuRequested;
 
+    /// <summary>見出しの右のボタンを押した。</summary>
+    public event Action<ShelfAction>? SectionPressed;
+
     /// <summary>カードの幅の目安（窓の幅に合わせて広げる。大・中・小）。</summary>
     public double CardWidth
     {
@@ -81,7 +89,7 @@ internal sealed class CreatorShelf : Panel, IScrollInfo
         _sections = [.. sections.Where(s => s.Rows.Count > 0)];
         _toTop |= toTop;
         // 読み直すと同じ人でも別の行になる。選んでいた人は、新しい行で選び直す
-        _current = _current is { } old ? _sections.SelectMany(s => s.Rows).FirstOrDefault(r => r.Key == old.Key) : null;
+        _current = _current is { } old ? _sections.Where(s => !s.IsClosed).SelectMany(s => s.Rows).FirstOrDefault(r => r.Key == old.Key) : null;
         Relayout();
     }
 
@@ -148,6 +156,8 @@ internal sealed class CreatorShelf : Panel, IScrollInfo
                 _lines.Add(new Line(section, 0, 0, top, HeaderHeight));
                 top += HeaderHeight + HeaderSpace;
             }
+            if (section.IsClosed)
+                continue;
             var height = CreatorTile.HeightOf(section.Shape, _cardWidth);
             for (var first = 0; first < section.Rows.Count; first += _columns)
             {
@@ -266,8 +276,23 @@ internal sealed class CreatorShelf : Panel, IScrollInfo
         var count = new System.Windows.Documents.Run($"　{section.Rows.Count:N0}人") { FontSize = 13 };
         count.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "SubtleTextBrush");
         text.Inlines.Add(count);
-        InternalChildren.Add(text);
-        return _headers[section] = text;
+        var header = section.Action == ShelfAction.None ? (FrameworkElement)text : WithButton(text, section.Action);
+        InternalChildren.Add(header);
+        return _headers[section] = header;
+    }
+
+    private StackPanel WithButton(TextBlock text, ShelfAction action)
+    {
+        var (label, tip) = action switch
+        {
+            ShelfAction.ShowNext => ("ほかの人を見る", "しばらく見ていない別の人に入れ替えます（毎日、自動でも入れ替わります）"),
+            ShelfAction.Open => ("見る", "畳んである人を、ここに並べます"),
+            _ => ("畳む", "人数だけの表示に戻します"),
+        };
+        var button = new Button { Content = label, ToolTip = tip, FontSize = 13, Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        button.SetResourceReference(StyleProperty, "GhostButton");
+        button.Click += (_, _) => SectionPressed?.Invoke(action);
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { text, button } };
     }
 
     protected override Size ArrangeOverride(Size finalSize)

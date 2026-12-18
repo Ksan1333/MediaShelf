@@ -33,6 +33,7 @@ public sealed partial class Store
         EnsureColumn(c, "creator", "adult", "INTEGER NOT NULL DEFAULT 0");
         EnsureColumn(c, "creator", "avatar_checked_at", "TEXT");
         EnsureColumn(c, "creator", "links_checked_at", "TEXT");
+        EnsureColumn(c, "creator", "viewed_at", "TEXT"); // 2026-12-19: 作者のページを見た日時（久しぶりの人を選ぶ）
         EnsureColumn(c, "item_account", "thumb", "TEXT");
         // 作者を確かめた印。列を足したときは、自分で登録した作者（AI で足したもの以外）を確認済みにしておく
         if (EnsureColumn(c, "creator", "checked_at", "TEXT"))

@@ -28,6 +28,15 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
     /// <summary>これ以上の回数を保存していたら、登録していないことを知らせる。</summary>
     public const int OftenSaved = 3;
 
+    /// <summary>この日数のあいだに、作品が届いたか見た人は「最近の人」。</summary>
+    public const int RecentDays = 30;
+
+    /// <summary>「久しぶりの人」に一度に出す人数。</summary>
+    public const int ForgottenCount = 6;
+
+    /// <summary>お気に入りがこれより少なければ、分けずに並べる。</summary>
+    public const int FewFavorites = 12;
+
     /// <summary>登録した作者と、「作者^名前」のフォルダーだけの人（名前順）。</summary>
     public IReadOnlyList<ArtistRow> People { get; private set; } = [];
 
@@ -49,10 +58,19 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
 
     /// <summary>集めるの記録を読んだもの（裏で読む。<see cref="Read"/>）。</summary>
     /// <param name="Saved">まだ登録していない人の保存の記録（人のキーごと）。</param>
-    internal sealed record Records(IReadOnlyList<CreatorSummary> Creators, IReadOnlyDictionary<string, FoundAccount> Saved);
+    /// <param name="Opened">作品を最後に開いた日時（UTC。人のキーごと）。</param>
+    internal sealed record Records(IReadOnlyList<CreatorSummary> Creators, IReadOnlyDictionary<string, FoundAccount> Saved, IReadOnlyDictionary<string, DateTime> Opened);
 
-    public static Records Read(Store store)
+    /// <param name="openedWorks">開いたことのある作品の場所と日時。</param>
+    public static Records Read(Store store, IEnumerable<(string Path, DateTime OpenedAt)>? openedWorks = null)
     {
+        var opened = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+        foreach (var (path, at) in openedWorks ?? [])
+        {
+            if ((AuthorFolders.Find(path)?.Key ?? (ShellViewModel.TmpAuthorFolder(path) is { } tmp ? AuthorFolders.Key(tmp.Name) : null)) is { } author
+                && (!opened.TryGetValue(author, out var last) || last < at))
+                opened[author] = at;
+        }
         var saved = new Dictionary<string, FoundAccount>(StringComparer.Ordinal);
         foreach (var found in store.GetUnregisteredCreators(1)) // 保存の多い順
         {
@@ -63,7 +81,7 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
                 ? first with { SavedCount = first.SavedCount + found.SavedCount, LastSavedAt = first.LastSavedAt > found.LastSavedAt ? first.LastSavedAt : found.LastSavedAt }
                 : new FoundAccount(found.Source, found.AccountId, found.SavedCount, found.LastSavedAt);
         }
-        return new Records(store.GetCreators(), saved);
+        return new Records(store.GetCreators(), saved, opened);
     }
 
     /// <summary>
@@ -85,6 +103,11 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
         var waiting = shell.TmpAuthors([]).ToDictionary(a => a.Key, StringComparer.Ordinal); // 「@tmp\名前」のフォルダーだけの人
         People = [.. ArtistLinks.Merge(records.Creators, local.Values.Select(a => a.Name))
             .Select(a => new ArtistRow(a, local.GetValueOrDefault(a.Key) ?? TakeWaiting(a.Name), a.Creator is null ? records.Saved.GetValueOrDefault(a.Key) : null))];
+        foreach (var person in People)
+        {
+            var seen = ShellViewModel.AuthorKeysOf(person.Name).Select(k => records.Opened.TryGetValue(k, out var at) ? at : (DateTime?)null).Append(person.Data?.ViewedAt?.UtcDateTime);
+            person.SeenAt = seen.Max();
+        }
         var newcomers = waiting.Values.Select(a => new ArtistRow(new Artist(a.Key, a.Name, null, null), a, records.Saved.GetValueOrDefault(a.Key)));
         Unregistered = [.. People.Where(p => !p.IsRegistered).Concat(newcomers)
             .OrderByDescending(p => p.IsOftenSaved).ThenByDescending(p => p.IsOftenSaved ? p.Found!.SavedCount : p.LocalCount)
@@ -131,6 +154,7 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
     /// <summary>今の絞り込みで並べ直す。</summary>
     public void Arrange()
     {
+        IsGroupedByUse = false;
         Sections = Filter.Scope == CreatorScope.Unregistered ? ArrangeUnregistered() : ArrangePeople();
         Shown = [.. Sections.SelectMany(s => s.Rows)];
     }
@@ -165,6 +189,8 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
                 CreatorReviewFilter.MaybeSame => same!.ContainsKey(d.Id),
                 _ => true,
             })), f.Sort);
+        if (f is { Scope: CreatorScope.Favorite, Tag: null, Age: CreatorAge.All, Review: CreatorReviewFilter.All, Text.Length: 0 } && rows.Count > FewFavorites)
+            return ArrangeFavorites(rows, f.Sort);
         if (same is not null) // 似ている人どうしを隣に並べるので、手元の作品があるかどうかで分けない
             return [new ShelfSection("", CardShape.Picture, [.. rows.OrderBy(p => same[p.Data!.Id])])];
         List<ShelfSection> sections =
@@ -176,6 +202,64 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
         if (f is { Scope: CreatorScope.All, Text.Length: > 0, Tag: null, Age: CreatorAge.All, Review: CreatorReviewFilter.All })
             sections.Add(new("まだ登録していない人", CardShape.Found, [.. Unregistered.Where(p => ShellViewModel.IsTmpAuthorKey(p.Key) && Matches(p, f.Text))]));
         return sections;
+    }
+
+    // ───────────── お気に入り ─────────────
+
+    /// <summary>今の日時（テストで決める）。</summary>
+    internal Func<DateTimeOffset> Now { get; init; } = () => DateTimeOffset.Now;
+
+    private int _turn;
+    private bool _showsOthers;
+
+    /// <summary>お気に入りを、最近の人・久しぶりの人・ほかに分けて出している。</summary>
+    public bool IsGroupedByUse { get; private set; }
+
+    /// <summary>畳んだ中でなく、棚に出している人か。</summary>
+    public bool IsDrawn(ArtistRow row) => Sections.Any(s => !s.IsClosed && s.Rows.Contains(row));
+
+    /// <summary>見出しの右のボタン。</summary>
+    public void Press(ShelfAction action)
+    {
+        if (action == ShelfAction.ShowNext)
+            _turn++;
+        else
+            _showsOthers = action == ShelfAction.Open;
+        Arrange();
+    }
+
+    /// <summary>
+    /// 増えても見分けられるように、最近動いた人（新しい順）・久しぶりの人・ほかに分ける（2026-12-19 ユーザー承認「最近見ない人も思い出せるようにもしたい」）。
+    /// 久しぶりの人は、手元に作品があるのにしばらく見ていない人から、日替わりで少しだけ。星は外さない。
+    /// </summary>
+    private List<ShelfSection> ArrangeFavorites(List<ArtistRow> rows, CreatorSort sort)
+    {
+        IsGroupedByUse = true;
+        var now = Now();
+        var since = now.UtcDateTime.AddDays(-RecentDays);
+        List<ArtistRow> recent = [.. rows.Where(p => p.LocalCount > 0 && p.ActiveAt >= since)];
+        if (sort == CreatorSort.Name)
+            recent = [.. recent.OrderByDescending(p => p.ActiveAt)];
+        var day = now.LocalDateTime.Date.Ticks / TimeSpan.TicksPerDay;
+        // 順番は日付と名前だけで決める（1 人見て抜けても、ほかの人は入れ替わらない）
+        List<ArtistRow> away = [.. rows.Except(recent).Where(p => p.LocalCount > 0).OrderBy(p => Shuffled(day, p.Key)).ThenBy(p => p.Key, StringComparer.Ordinal)];
+        var hasMore = away.Count > ForgottenCount;
+        List<ArtistRow> forgotten = hasMore ? [.. Enumerable.Range(0, ForgottenCount).Select(i => away[(int)(((long)_turn * ForgottenCount + i) % away.Count)])] : away;
+        List<ArtistRow> others = [.. rows.Except(recent).Except(forgotten)];
+        List<ShelfSection> sections =
+        [
+            new("最近の人", CardShape.Picture, recent),
+            new("久しぶりの人", CardShape.Picture, forgotten, hasMore ? ShelfAction.ShowNext : ShelfAction.None),
+        ];
+        if (!_showsOthers)
+            return [.. sections, new("ほかのお気に入り", CardShape.Slim, others, ShelfAction.Open, IsClosed: true)];
+        List<ArtistRow> without = [.. others.Where(p => p.LocalCount == 0)];
+        return others.Count == without.Count
+            ? [.. sections, new("ほかのお気に入り", CardShape.Slim, without, ShelfAction.Close)]
+            : [.. sections, new("ほかのお気に入り", CardShape.Picture, [.. others.Where(p => p.LocalCount > 0)], ShelfAction.Close), new("手元にまだ作品がない人", CardShape.Slim, without)];
+
+        // FNV-1a（string.GetHashCode は起動のたびに変わる）
+        static uint Shuffled(long day, string key) => $"{day}:{key}".Aggregate(2166136261u, (hash, c) => unchecked((hash ^ c) * 16777619u));
     }
 
     private static List<ArtistRow> Sort(IEnumerable<ArtistRow> rows, CreatorSort sort) => sort switch

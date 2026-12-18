@@ -210,6 +210,9 @@ public sealed partial class ShellViewModel
     /// <summary>この名前の人のページを開いているか。</summary>
     public bool IsAuthorPageOf(string name) => IsAuthorView && AuthorKeysOf(AuthorViewName).Intersect(AuthorKeysOf(name), StringComparer.Ordinal).Any();
 
+    /// <summary>開いたことのある作品（作者別の「最近の人」「久しぶりの人」に使う。裏で読んでよい）。</summary>
+    internal IReadOnlyList<(string Path, DateTime OpenedAt)> OpenedWorks() => _library.GetOpenedWorks();
+
     /// <summary>グループに分けられる一覧か（作者のページは、分けずに全部を並べる）。</summary>
     public bool CanGroup => IsGalleryPage && !IsAuthorView;
 

@@ -103,6 +103,18 @@ public sealed partial class CatalogStore
         return new WorkProgress(reader.IsDBNull(0) ? null : reader.GetInt32(0), reader.IsDBNull(1) ? null : reader.GetInt64(1), ParseUtc(reader.GetString(2)));
     }
 
+    /// <summary>開いたことのある作品の場所と、最後に開いた日時（画像の作品は、続きからの位置がないので入らない）。</summary>
+    public List<(string Path, DateTime OpenedAt)> GetOpenedWorks()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT w.source_path, p.updated_at FROM work_progress p JOIN works w ON w.id = p.work_id;");
+        using var reader = command.ExecuteReader();
+        var opened = new List<(string, DateTime)>();
+        while (reader.Read())
+            opened.Add((reader.GetString(0), ParseUtc(reader.GetString(1))));
+        return opened;
+    }
+
     /// <summary>続きからの位置を保存する（作品が消えていれば何もしない）。</summary>
     public void SaveProgress(string workId, int? page, long? positionMs)
     {
