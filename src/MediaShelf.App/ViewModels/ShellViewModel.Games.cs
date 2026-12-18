@@ -137,7 +137,7 @@ public sealed partial class ShellViewModel
         if (work.Unit != WorkUnit.Folder)
         {
             if (GameCandidates.IsFlash(work.SourcePath) && _library.FullPathOf(work, _roots) is { } swf)
-                Launch(row, new GameLaunch(swf, Path.GetDirectoryName(swf)!, []), Path.GetFileName(swf));
+                await LaunchAsync(row, new GameLaunch(swf, Path.GetDirectoryName(swf)!, []), Path.GetFileName(swf));
             else if (GameCandidates.IsFlash(work.SourcePath))
                 StatusText = $"「{row.Title}」のドライブが接続されていません";
             else if (LibraryService.IsZipGame(work))
@@ -177,11 +177,15 @@ public sealed partial class ShellViewModel
             StatusText = $"「{row.Title}」の起動の設定が正しくありません。右クリックの「起動の設定…」で直してください";
             return;
         }
-        Launch(row, launch, settings.ExePath);
+        await LaunchAsync(row, launch, settings.ExePath);
     }
 
     /// <summary>起動して結果を出す（起動できたら true）。SWF は Ruffle に渡す。起動できたら最終利用日を記録し、終わるまでの時間を測る。</summary>
-    private bool Launch(WorkRow row, GameLaunch launch, string name)
+    /// <summary>
+    /// 起動する。EXE があるかを見るのと起動そのものは裏で行う（2026-12-18：画面のスレッドで起動していて、Go から起動するたびに
+    /// 眠っていたドライブや起動前の検査を待って、PC の画面が 10 秒ほど止まっていた。crash.log）。
+    /// </summary>
+    private async Task<bool> LaunchAsync(WorkRow row, GameLaunch launch, string name)
     {
         if (GameCandidates.IsFlash(launch.ExePath))
         {
@@ -195,7 +199,8 @@ public sealed partial class ShellViewModel
         var work = row.Work;
         var ui = SynchronizationContext.Current;
         _runningGames[work.Id] = DateTime.UtcNow;
-        var result = _games!.Launch(launch, played => OnGameExited(work, played, ui));
+        var games = _games!;
+        var result = await Task.Run(() => games.Launch(launch, played => OnGameExited(work, played, ui)));
         if (result == LaunchResult.Started)
             SavePlayback(work, 0, 0); // 最後に起動した日時（最終利用日）
         else
@@ -248,7 +253,7 @@ public sealed partial class ShellViewModel
                 await Task.Run(() => _library.SaveGameSettings(work, settings));
             shown = chosen;
         }
-        return Launch(new WorkRow(work, "", RootState.Online), launch, shown) ? Done($"{name}を PC で起動しました") : Failed(StatusText);
+        return await LaunchAsync(new WorkRow(work, "", RootState.Online), launch, shown) ? Done($"{name}を PC で起動しました") : Failed(StatusText);
     }
 
     /// <summary>ゲームが終わった（別のスレッドから呼ばれる）。時間を足し、UI のスレッドで一覧に反映する。</summary>
