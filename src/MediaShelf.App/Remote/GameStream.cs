@@ -22,7 +22,55 @@ internal static class GameStream
         .Any(f => File.Exists(Path.Combine(Environment.GetFolderPath(f), "Sunshine", "sunshine.exe")));
 
     /// <summary>winget を動かして、終わりの番号を返す（動かせなければ null。テストで差し替える）。</summary>
-    internal static Func<Task<int?>> Run { get; set; } = RunWingetAsync;
+    internal static Func<Task<int?>> Run { get; set; } = () => RunWingetAsync(PackageId);
+
+    // ---------- ゲームパッド（2026-12-18 ユーザー指摘「ボタン操作が利かない」） ----------
+    // Moonlight の画面のボタン・つないだコントローラーは、Sunshine が PC に仮のゲームパッドを作って伝える。それには ViGEmBus（ドライバー）が要る。
+    // 入っていないと、Sunshine の記録に「ViGEmBus is not installed」が出て、ボタンが何も効かない（マウスとキーボードは効く）。
+
+    public const string PadPackageId = "ViGEm.ViGEmBus";
+
+    private static Task<string?>? _padInstalling;
+    private static string _padProblem = "";
+
+    /// <summary>ViGEmBus があるか（テストで差し替える）。</summary>
+    internal static Func<bool> FindPad { get; set; } = () =>
+    {
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\ViGEmBus");
+        return key is not null;
+    };
+
+    internal static Func<Task<int?>> RunPad { get; set; } = () => RunWingetAsync(PadPackageId);
+
+    public static bool IsPadInstalled => FindPad();
+
+    public static bool IsPadInstalling => _padInstalling is { IsCompleted: false };
+
+    public static string PadProblem => IsPadInstalling || IsPadInstalled ? "" : _padProblem;
+
+    /// <summary>ViGEmBus を入れる。できたら null、できなければ理由。</summary>
+    public static Task<string?> InstallPadAsync()
+    {
+        lock (Gate)
+        {
+            if (!IsPadInstalling)
+            {
+                _padProblem = "";
+                _padInstalling = InstallPadCoreAsync();
+            }
+            return _padInstalling!;
+        }
+    }
+
+    private static async Task<string?> InstallPadCoreAsync()
+    {
+        if (IsPadInstalled)
+            return null;
+        var code = await RunPad();
+        _padProblem = IsPadInstalled ? "" : code is null ? "この PC では winget を使えません。ViGEmBus の配布ページから入れてください"
+            : $"ゲームパッドの部品を入れられませんでした。PC の画面に出る Windows の許可で「はい」を押したか、確かめてください（winget の番号 0x{code:X8}）";
+        return _padProblem.Length > 0 ? _padProblem : null;
+    }
 
     public static bool IsInstalled => Find();
 
@@ -55,11 +103,11 @@ internal static class GameStream
         return _problem.Length > 0 ? _problem : null;
     }
 
-    private static async Task<int?> RunWingetAsync()
+    private static async Task<int?> RunWingetAsync(string package)
     {
         var start = new ProcessStartInfo("winget.exe") { UseShellExecute = false, CreateNoWindow = true };
-        // 使用許諾（GPL-3.0）は、頼む前の確認に書いてある
-        foreach (var arg in new[] { "install", "--id", PackageId, "--exact", "--source", "winget", "--accept-source-agreements", "--accept-package-agreements" })
+        // 使用許諾（Sunshine は GPL-3.0、ViGEmBus は BSD-3-Clause）は、頼む前の確認に書いてある
+        foreach (var arg in new[] { "install", "--id", package, "--exact", "--source", "winget", "--accept-source-agreements", "--accept-package-agreements" })
             start.ArgumentList.Add(arg);
         try
         {
@@ -75,11 +123,17 @@ internal static class GameStream
         }
     }
 
-    /// <summary>スマホからの頼みごと（game-ready・game-install）。</summary>
+    /// <summary>スマホからの頼みごと（game-ready・game-install・game-pad-install）。</summary>
     public static DeskReply Answer(string op)
     {
         if (op == "game-install" && !IsInstalled)
             _ = InstallAsync();
-        return new DeskReply(200, new JsonObject { ["sunshine"] = IsInstalled, ["installing"] = IsInstalling, ["problem"] = Problem });
+        if (op == "game-pad-install" && !IsPadInstalled)
+            _ = InstallPadAsync();
+        return new DeskReply(200, new JsonObject
+        {
+            ["sunshine"] = IsInstalled, ["installing"] = IsInstalling, ["problem"] = Problem,
+            ["pad"] = IsPadInstalled, ["padInstalling"] = IsPadInstalling, ["padProblem"] = PadProblem,
+        });
     }
 }

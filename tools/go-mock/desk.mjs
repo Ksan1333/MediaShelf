@@ -36,7 +36,7 @@ function madeWork(i, at) {
   return { id: `gen:${i + 1}`, kind: 'image', single: true, title: new Date(at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }), author: '架空のモデル', name: `架空の絵 ${i + 1}`, ext: '.png', size: 3e5, added: new Date(at).toISOString(), at: at / 1000,
     prompt: 'lighthouse, night sky, beach', v: '1', file: { root: addWorkRoot(`架空の絵 ${i + 1}.png`, 'image'), name: `架空の絵 ${i + 1}.png`, kind: 'image', open: null, mime: 'image/png' } };
 }
-let making = null, sunshine = false, installing = 0;
+let making = null, sunshine = false, installing = 0, pad = false, padInstalling = 0;
 const run = () => (making ? { active: true, title: '生成しています', step: '', message: `${making.n} / 4`, fraction: making.n * 25, adopted: making.n, target: 4, clip: false, shown: true }
   : { active: false, title: '', step: '', message: '', fraction: 0, adopted: 0, target: 0, clip: false, shown: false });
 const say = (message, more = {}) => [200, { message, ...more }];
@@ -97,8 +97,9 @@ function answer(op, a) {
       const off = a.offset ?? 0;
       return [200, { total: list.length, offset: off, items: list.slice(off, off + 60), hidden: false }];
     }
-    case 'game-ready': if (installing && !--installing) sunshine = true; return [200, { sunshine, installing: installing > 0, problem: null }];
-    case 'game-install': installing = 2; return [200, { sunshine, installing: true, problem: null }];
+    case 'game-ready': if (installing && !--installing) sunshine = true; if (padInstalling && !--padInstalling) pad = true; return [200, { sunshine, installing: installing > 0, problem: null, pad, padInstalling: padInstalling > 0, padProblem: '' }];
+    case 'game-install': installing = 2; return [200, { sunshine, installing: true, problem: null, pad, padInstalling: padInstalling > 0, padProblem: '' }];
+    case 'game-pad-install': padInstalling = 2; return [200, { sunshine, installing: installing > 0, problem: null, pad, padInstalling: true, padProblem: '' }];
     case 'places':
       if (a.q) return [200, { places: places.filter((x) => x[1].includes(a.q)).map(([root, path, text]) => ({ root, path, text, more: null })) }];
       if (a.root) return [200, { here: a.path.replaceAll('\\', ' › '), places: a.path.split('\\').length > 2 ? [] : ['架空サークル', '灯台工房', '風景'].map((n, i) => ({ root: a.root, path: `${a.path}\\${n}`, text: n, more: i < 2 })) }];

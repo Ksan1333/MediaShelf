@@ -20,7 +20,7 @@ internal static class DeskApi
         "move", "delete", "reviewed", "unreview", "favorite", "rating", "color", "age", "tags", "rename", "undo", "play", "play-state", "play-view",
         "sites", "site-open", "site-more", "site-seen", "save", "jobs", "retry", "retry-all", "cancel", "pause", "forget",
         "create", "create-start", "create-stop", "create-results",
-        "game-ready", "game-install",
+        "game-ready", "game-install", "game-pad-install",
     };
 
     /// <summary>中身を開ける作品の一覧（返事の実際の場所を、仮の公開フォルダーの番号に替える）。</summary>

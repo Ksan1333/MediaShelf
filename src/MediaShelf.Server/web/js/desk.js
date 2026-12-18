@@ -4,7 +4,7 @@
 // どれも PC の MediaShelf 本体がする。閉じていれば PC が窓を出さずに起こすので、起きるまで少し待って頼み直す（409 desk_starting）。
 import { net, reconnect, request, store } from './api.js';
 import { closeSite, showCollect, showSite } from './desk-collect.js';
-import { hasSunshine, openMoonlight } from './game.js';
+import { hasPad, hasSunshine, openMoonlight } from './game.js';
 import { icon } from './icons.js';
 import { canOpenWork, openWork } from './files.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, esc, h, markSlot, setScreen, swapTo, viewButton, viewSheet } from './main.js';
@@ -340,7 +340,8 @@ async function followGame(w, message) {
     try { s = await desk('play-state', { ids: [w.id] }); } catch { break; }
     if (!open) break;
     if (s.state === 'ready') {
-      show('ゲームの窓が出ました', `${s.fill ? 'PC の主の画面に、ゲームだけを大きく映しています。' : s.moved ? 'PC の主の画面へ移しました。' : ''}Moonlight で「Desktop」を開くと遊べます。`);
+      const pad = await hasPad();
+      show('ゲームの窓が出ました', `${s.fill ? 'PC の主の画面に、ゲームだけを大きく映しています。' : s.moved ? 'PC の主の画面へ移しました。' : ''}Moonlight で「Desktop」を開くと遊べます。${pad === false ? '画面のボタンを使うには、PC にゲームパッドの部品が要ります（「準備の手順」の 2）。' : ''}`);
       showView(!!s.fill);
       break;
     }

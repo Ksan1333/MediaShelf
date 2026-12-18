@@ -118,4 +118,30 @@ public sealed class PhoneCreateTests : IDisposable
             (GameStream.Find, GameStream.Run) = (find, run);
         }
     }
+
+    /// <summary>ゲームパッドの部品（ViGEmBus）も、頼まれたときだけ 1 回入れる。Sunshine とは別に数える。</summary>
+    [Fact]
+    public async Task GamepadDriver_IsInstalledOnlyWhenAsked()
+    {
+        var (find, run, findPad, runPad) = (GameStream.Find, GameStream.Run, GameStream.FindPad, GameStream.RunPad);
+        try
+        {
+            var (pad, calls, sunshineCalls) = (false, 0, 0);
+            GameStream.Find = () => true;
+            GameStream.Run = () => { sunshineCalls++; return Task.FromResult<int?>(0); };
+            GameStream.FindPad = () => pad;
+            GameStream.RunPad = () => { calls++; pad = true; return Task.FromResult<int?>(0); };
+            Assert.False(GameStream.Answer("game-ready").Json["pad"]!.GetValue<bool>());
+            Assert.Equal(0, calls);
+            GameStream.Answer("game-pad-install");
+            Assert.Null(await GameStream.InstallPadAsync());
+            Assert.Equal((1, 0), (calls, sunshineCalls));
+            var ready = GameStream.Answer("game-ready").Json;
+            Assert.Equal((true, false, ""), (ready["pad"]!.GetValue<bool>(), ready["padInstalling"]!.GetValue<bool>(), ready["padProblem"]!.GetValue<string>()));
+        }
+        finally
+        {
+            (GameStream.Find, GameStream.Run, GameStream.FindPad, GameStream.RunPad) = (find, run, findPad, runPad);
+        }
+    }
 }

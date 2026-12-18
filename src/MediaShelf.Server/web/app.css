@@ -583,7 +583,7 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 .psteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .psteps li { padding: 14px 16px; border-radius: var(--r-list); background: var(--white); border: 1px solid var(--line); }
 .psteps h2 { margin: 0 0 4px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
-.psteps h2 .ok { margin-left: auto; color: var(--green); font-size: 14px; display: inline-flex; align-items: center; gap: 4px; }
+.psteps h2 .ok { margin-left: auto; color: var(--green); font-size: 14px; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; flex: none; }
 .psteps p { margin: 0; font-size: 14px; color: var(--ink2); }
 .psteps .btn { margin-top: 12px; }
 @media (min-width: 761px) {
