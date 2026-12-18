@@ -1,25 +1,44 @@
 using System.Windows.Media;
 using MediaShelf.App.Collect.Downloads;
+using MediaShelf.Collecting;
 
 namespace MediaShelf.App.Collect;
 
 /// <summary>サイトの一覧から読み取った作品 1 つ（<see cref="SiteItemsView"/> に並べる）。画面のスレッドで使う。</summary>
-internal sealed class SiteItem(string id, string url, string? title, string? thumb, string? preview = null, string? time = null)
+internal sealed class SiteItem(SiteFound found)
 {
-    public string Id { get; } = id;
+    public string Id { get; } = found.Id;
 
-    public string Url { get; } = url;
+    public string Url { get; } = found.Url;
 
-    public string? Title { get; private set; } = title;
+    public string? Title { get; private set; } = found.Title;
 
     /// <summary>絵の URL（絵のない投稿なら null）。</summary>
-    public string? Thumb { get; private set; } = thumb;
+    public string? Thumb { get; private set; } = found.Thumb;
 
     /// <summary>乗せたときに流す短い動画の URL（Rule34Video）。</summary>
-    public string? Preview { get; private set; } = preview;
+    public string? Preview { get; private set; } = found.Preview;
 
     /// <summary>再生時間（「3:21」の形。Rule34Video）。</summary>
-    public string? Time { get; private set; } = time;
+    public string? Time { get; private set; } = found.Time;
+
+    /// <summary>作者（hitomi.la）。</summary>
+    public string? Author { get; private set; } = found.Author;
+
+    /// <summary>ページ数（hitomi.la。分からなければ 0）。</summary>
+    public int Pages { get; private set; } = found.Pages;
+
+    /// <summary>作品の記録（hitomi.la。ページ数と、乗せたときに見せるページ）。</summary>
+    public HitomiGallery? Gallery { get; private set; }
+
+    /// <summary>作品の記録を読めなかった回数。</summary>
+    public int GalleryFailures { get; set; }
+
+    /// <summary>絵の幅 ÷ 高さ（まだ分からなければ null。絵を手放しても、並びが動かないように覚えておく）。</summary>
+    public double? Aspect { get; set; }
+
+    /// <summary>絵の右下に重ねる、長さの言葉（再生時間・ページ数）。</summary>
+    public string LengthText => Time ?? (Pages > 0 ? $"{Pages:N0}ページ" : "");
 
     public string Name => Title ?? $"ID {Id}";
 
@@ -82,15 +101,25 @@ internal sealed class SiteItem(string id, string url, string? title, string? thu
     }
 
     /// <summary>遅れて分かった題名・絵・短い動画を足す。絵が分かったら true。</summary>
-    public bool Learn(string? title, string? thumb, string? preview = null, string? time = null)
+    public bool Learn(SiteFound found)
     {
-        Title ??= title;
-        Preview ??= preview;
-        Time ??= time;
-        if (Thumb is not null || thumb is null)
+        Title ??= found.Title;
+        Preview ??= found.Preview;
+        Time ??= found.Time;
+        Author ??= found.Author;
+        if (Thumb is not null || found.Thumb is null)
             return false;
-        (Thumb, HasNoPicture, PictureFailures) = (thumb, false, 0);
+        (Thumb, HasNoPicture, PictureFailures) = (found.Thumb, false, 0);
         return true;
+    }
+
+    /// <summary>作品の記録から、ページ数・作者・絵の形を足す（一覧や絵から分かっているものは変えない）。</summary>
+    public void Learn(HitomiGallery gallery)
+    {
+        Gallery = gallery;
+        Pages = gallery.Pages.Count;
+        Author ??= gallery.Author;
+        Aspect ??= gallery.Aspect;
     }
 
     /// <summary>絵に重ねる様子の言葉（なければ空）。</summary>

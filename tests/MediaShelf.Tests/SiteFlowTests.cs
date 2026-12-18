@@ -89,7 +89,7 @@ public sealed class SiteFlowTests : IDisposable
             await CollectWindow.WaitAsync(() => collect.ShownPages.SequenceEqual(["hitomi.la"]) && Count(collect) == "未確認 25件", "hitomi.la の一覧");
             Assert.Equal(24, Reviewed(collect, Sources.Rule34Video, VideoIds(2)));
             Assert.Equal("Pawchiveへ", bar.NextSiteText.Text);
-            Assert.All(Page(collect, "hitomi.la").ItemsView!.Items, i => Assert.Equal($"架空の漫画 {i.Id}", i.Name)); // 絵のリンクの中は空白だけ
+            Assert.All(Page(collect, "hitomi.la").ItemsView!.Items, i => Assert.Equal(($"架空の漫画 {i.Id}", "架空の作者"), (i.Name, i.Author))); // 絵のリンクの中は空白だけ
             Assert.Equal("https://hitomi.la/popular/today-japanese.html", address.Text);
 
             await CollectWindow.PressAsync(bar.NextSiteButton, "Pawchive へ");

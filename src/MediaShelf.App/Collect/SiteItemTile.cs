@@ -16,7 +16,13 @@ namespace MediaShelf.App.Collect;
 internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
 {
     /// <summary>絵の下の題名（2 行）の高さ。絵との間を含む。</summary>
-    public const double CaptionHeight = 44;
+    private const double TitleHeight = 44;
+
+    /// <summary>絵の下の字の高さ（作者も出すなら 1 行多い）。</summary>
+    public static double CaptionHeightOf(bool withAuthor) => withAuthor ? TitleHeight + 19 : TitleHeight;
+
+    /// <summary>題名の下に作者を出すか（hitomi.la）。</summary>
+    public bool ShowsAuthor { get; init; }
 
     private const double Corner = 10, DimLight = 0.35;
 
@@ -111,13 +117,13 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
         Repaint();
     }
 
-    private Size PictureSize => new(ActualWidth, Math.Max(0, ActualHeight - CaptionHeight));
+    private Size PictureSize => new(ActualWidth, Math.Max(0, ActualHeight - CaptionHeightOf(ShowsAuthor)));
 
     public void Repaint()
     {
         DrawPicture();
         DrawOver();
-        var tip = Item.Name + (Item.Time is { } length ? $"（{length}）" : "") + "\n" + (_hoverOpen ? "作品のページを開く" : ActionText is { Length: > 0 } action ? $"押すと：{action}" : Item.StatusText);
+        var tip = Item.Name + (Item.LengthText is { Length: > 0 } length ? $"（{length}）" : "") + (Item.Author is { } author ? "\n" + author : "") + "\n" + (_hoverOpen ? "作品のページを開く" : ActionText is { Length: > 0 } action ? $"押すと：{action}" : Item.StatusText);
         if (ToolTip as string != tip)
             ToolTip = tip;
     }
@@ -177,12 +183,17 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
             dc.DrawRectangle(Bar, null, new Rect(0, size.Height - 5, size.Width * Math.Clamp(Item.Percent, 0, 100) / 100, 5));
             dc.Pop();
         }
+        double statusWidth = 0;
         if (Item.StatusText is { Length: > 0 } status)
-            DrawPill(dc, status, Item.IsSaved ? Saved : Brushes.White, Item.IsBusy ? Busy : Item.IsFailed ? Bad : Pill, new Point(7, size.Height - 12 - 24), false, dpi);
+            statusWidth = DrawPill(dc, status, Item.IsSaved ? Saved : Brushes.White, Item.IsBusy ? Busy : Item.IsFailed ? Bad : Pill, new Point(7, size.Height - 12 - 24), false, dpi);
         if (Moving?.Label is { Length: > 0 } label)
             DrawPill(dc, label, Brushes.White, Pill, new Point(size.Width - 7, size.Height - 12 - 24), true, dpi);
-        else if (Item.Time is { Length: > 0 } time)
-            DrawPill(dc, time, Brushes.White, Pill, new Point(size.Width - 7, size.Height - 12 - 24), true, dpi);   // 再生時間
+        else if (Item.LengthText is { Length: > 0 } length)
+        {
+            // 再生時間・ページ数。細い絵で左下の様子と重なるなら、その上に置く
+            var raised = statusWidth > 0 && statusWidth + PillWidth(length, dpi) + 7 * 3 > size.Width ? 28 : 0;
+            DrawPill(dc, length, Brushes.White, Pill, new Point(size.Width - 7, size.Height - 12 - 24 - raised), true, dpi);
+        }
         if (_hover || IsCurrent)
         {
             if (ActionText is { Length: > 0 } action)
@@ -202,6 +213,13 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
         title.MaxLineCount = 2;
         title.Trimming = TextTrimming.CharacterEllipsis;
         dc.DrawText(title, new Point(0, size.Height + 5));
+        if (!ShowsAuthor || Item.Author is not { Length: > 0 } author)
+            return;
+        var by = Formatted(author, Muted, dpi);
+        by.MaxTextWidth = Math.Max(10, size.Width);
+        by.MaxLineCount = 1;
+        by.Trimming = TextTrimming.CharacterEllipsis;
+        dc.DrawText(by, new Point(0, size.Height + 5 + title.Height + 1));
     }
 
     private FormattedText Formatted(string text, Brush brush, double dpi, bool bold = false) => new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
@@ -209,14 +227,18 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
 
     /// <summary>絵に重ねる札。</summary>
     /// <param name="fromRight">at を右上の角とする（ふだんは左上の角）。</param>
-    private void DrawPill(DrawingContext dc, string text, Brush brush, Brush ground, Point at, bool fromRight, double dpi)
+    /// <returns>札の幅。</returns>
+    private double DrawPill(DrawingContext dc, string text, Brush brush, Brush ground, Point at, bool fromRight, double dpi)
     {
         var label = Formatted(text, brush, dpi, bold: true);
-        var width = Math.Ceiling(label.Width) + 18;
+        var width = PillWidth(text, dpi);
         var left = fromRight ? at.X - width : at.X;
         dc.DrawRoundedRectangle(ground, null, new Rect(left, at.Y, width, 24), 12, 12);
         dc.DrawText(label, new Point(left + 9, at.Y + 12 - label.Height / 2));
+        return width;
     }
+
+    private double PillWidth(string text, double dpi) => Math.Ceiling(Formatted(text, Brushes.White, dpi, bold: true).Width) + 18;
 
     private static void DrawGlyph(DrawingContext dc, string glyph, Brush brush, double size, Point center, double dpi)
     {
@@ -269,7 +291,8 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
 
         protected override string GetClassNameCore() => nameof(SiteItemTile);
 
-        protected override string GetNameCore() => owner.Item.Name + (owner.Item.StatusText is { Length: > 0 } status ? $"（{status}）" : "");
+        protected override string GetNameCore() => owner.Item.Name + (owner.Item.Author is { } author ? "、" + author : "")
+            + (owner.Item.LengthText is { Length: > 0 } length ? "、" + length : "") + (owner.Item.StatusText is { Length: > 0 } status ? $"（{status}）" : "");
 
         public override object GetPattern(PatternInterface patternInterface) => patternInterface == PatternInterface.Invoke ? this : base.GetPattern(patternInterface);
 

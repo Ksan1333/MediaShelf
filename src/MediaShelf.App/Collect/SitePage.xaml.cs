@@ -125,14 +125,14 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             {
                 // サイトの公式リンクを直接押した場合も、保存済みなら止める
                 a.Cancel = true;
-                var item = new PageItem(own, core.Source, core.DocumentTitle);
+                var item = new SiteFound(own, core.Source, core.DocumentTitle);
                 Dispatcher.BeginInvoke(() => WarnAlreadySaved([item]));
                 return;
             }
             if (own != null)
             {
                 store.MarkReviewed(source, own, core.Source, core.DocumentTitle);
-                _ = RecordAuthorsAsync([new PageItem(own, core.Source, core.DocumentTitle)]);
+                _ = RecordAuthorsAsync([new SiteFound(own, core.Source, core.DocumentTitle)]);
             }
             downloads.Adopt(a, source, own, core.Source, core.DocumentTitle);
         };
@@ -341,8 +341,6 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     // ───────────── ページ上のボタンからの要求 ─────────────
 
-    sealed record PageItem(string Id, string Url, string? Title, string? Thumb = null, string? Preview = null, string? Time = null);
-
     void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         // サイト側のスクリプトからの偽装に備え、送信元の提供元と作品IDを必ず検証する
@@ -388,7 +386,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         }
     }
 
-    IEnumerable<PageItem> Items(JsonElement array)
+    IEnumerable<SiteFound> Items(JsonElement array)
     {
         foreach (var x in array.EnumerateArray())
         {
@@ -404,14 +402,15 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             // 再生時間は「3:21」「1:02:03」の形だけを受け付ける
             var time = x.TryGetProperty("time", out var tm) && tm.ValueKind == JsonValueKind.String && tm.GetString() is { } tt
                 && System.Text.RegularExpressions.Regex.IsMatch(tt, @"^\d{1,3}(:\d{2}){1,2}$") ? tt : null;
-            yield return new(id, url!, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), Web("thumb"), Web("preview"), time);
+            yield return new(id, url!, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), Web("thumb"), Web("preview"), time,
+                x.TryGetProperty("author", out var au) && au.ValueKind == JsonValueKind.String && au.GetString()?.Trim() is { Length: > 0 and <= 200 } author ? author : null);
 
             string? Web(string name) => x.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 and <= 2000 } text
                 && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? text : null;
         }
     }
 
-    void StartDownload(PageItem item)
+    void StartDownload(SiteFound item)
     {
         // 保存ボタンを押した作品は、その時点で確認済みにする
         store.MarkReviewed(source, item.Id, item.Url, item.Title);
@@ -438,7 +437,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     }
 
     /// <summary>保存を取りやめる（ページの「保存」をもう一度押した。2026-12-16 押し間違いを戻せるように）。</summary>
-    void Withdraw(PageItem item)
+    void Withdraw(SiteFound item)
     {
         if (JobOf(item.Id) is { IsActive: true } job && downloads.Withdraw(job))
             status($"保存を取りやめました：{item.Title ?? item.Id}");
@@ -446,7 +445,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     }
 
     /// <summary>見終わった作品を確認済みにする。</summary>
-    void Confirm(List<PageItem> shown)
+    void Confirm(List<SiteFound> shown)
     {
         if (shown.Count == 0) return;
         MarkDone(shown.Select(i => i.Id));
@@ -516,7 +515,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             }
 
             // 作品IDとURLをこちらでも確かめ、正しくないものは捨てる（ページの中身は信用しない）
-            var list = new List<PageItem>();
+            var list = new List<SiteFound>();
             foreach (var i in items)
             {
                 if (!Sources.IsValidId(source, i.Id)) continue;
@@ -588,7 +587,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// 保存した作品の投稿者（作者）を記録する。作者のページで保存したならそのユーザー、作品のページで保存したなら
     /// ページに載っている作者（モデル・投稿者・作家・サークル）のリンクから。一覧のページで保存したものは分からないので記録しない。
     /// </summary>
-    async Task RecordAuthorsAsync(IReadOnlyList<PageItem> items)
+    async Task RecordAuthorsAsync(IReadOnlyList<SiteFound> items)
     {
         if (items.Count == 0 || view.CoreWebView2 is not { } core || BulkCollect.UserPattern(source) is not { } pattern) return;
         try
@@ -649,7 +648,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     }
 
     /// <summary>保存済みの作品は二重に保存せず、警告して止める。</summary>
-    void WarnAlreadySaved(List<PageItem> items)
+    void WarnAlreadySaved(List<SiteFound> items)
     {
         var names = string.Join("\n", items.Take(10).Select(i => "・" + (i.Title ?? i.Id)))
             + (items.Count > 10 ? $"\n…ほか{items.Count - 10}件" : "");
@@ -791,7 +790,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
             if (!ids.Contains(id)) ids.Add(id);
         }
         if (ids.Count == 0) return false;
-        foreach (var id in ids) StartDownload(new PageItem(id, Sources.CanonicalUrl(source, id), null));
+        foreach (var id in ids) StartDownload(new SiteFound(id, Sources.CanonicalUrl(source, id), null));
         if (ids.Count == 1) { ShowSite(); Navigate(Sources.CanonicalUrl(source, ids[0])); }
         else status($"{ids.Count}件の保存を予約しました。進み具合は左の「ダウンロード」で確認できます。");
         return true;

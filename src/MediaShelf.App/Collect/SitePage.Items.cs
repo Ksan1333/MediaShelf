@@ -68,11 +68,12 @@ internal sealed partial class SitePage
     {
         if (!CanHide)
             return;
-        items = new SiteItemsView(wide: source == Sources.Rule34Video)
+        items = new SiteItemsView(wide: source == Sources.Rule34Video, fits: source == Sources.Hitomi)
         {
             Hide = Hides, FetchPicture = FetchPictureAsync, FillMenu = FillItemMenu,
             FetchTeaser = source == Sources.Rule34Video ? (item, ct) => downloads.Thumbs.Browsing.FetchTeaserAsync(source, item.Id, item.Preview, RefererOf(item), ct) : null,
             FetchPages = source == Sources.Hitomi ? FetchPagesAsync : null,
+            FetchGallery = source == Sources.Hitomi ? FetchGalleryAsync : null,
         };
         items.Pressed += PressListed;
         items.Opened += item => Navigate(item.Url);
@@ -190,12 +191,12 @@ internal sealed partial class SitePage
     // ───────────── 作品 ─────────────
 
     /// <summary>ページから読み取った作品が届いた。</summary>
-    void ShowItems(List<PageItem> found)
+    void ShowItems(List<SiteFound> found)
     {
         if (items is null || found.Count == 0)
             return;
         moreLimit.Stop();
-        items.Show([.. found.Select(i => (i.Id, i.Url, i.Title, i.Thumb, i.Preview, i.Time))], made => SetStates(made));
+        items.Show(found, made => SetStates(made));
         UpdateItems();
     }
 
@@ -226,9 +227,9 @@ internal sealed partial class SitePage
         return page with { Shown = all.Count, Fresh = all.Count(i => i.IsFresh), Seen = all.Count(i => i.IsSeen && !i.IsTouched) };
     }
 
-    static PageItem AsPageItem(SiteItem item) => new(item.Id, item.Url, item.Title, item.Thumb, item.Preview);
+    static SiteFound AsPageItem(SiteItem item) => new(item.Id, item.Url, item.Title, item.Thumb, item.Preview);
 
-    IEnumerable<PageItem> ListedItems() => ShowsItems ? items!.Items.Select(AsPageItem) : [];
+    IEnumerable<SiteFound> ListedItems() => ShowsItems ? items!.Items.Select(AsPageItem) : [];
 
     /// <summary>見終わった作品は、並びが動かないように、隠さずに薄くする。</summary>
     void MarkDone(IEnumerable<string> ids)
@@ -295,23 +296,30 @@ internal sealed partial class SitePage
     /// <summary>乗せたときに見せるページの絵の数（hitomi.la）。</summary>
     const int HoverPages = 6;
 
+    const string HitomiReferer = "https://hitomi.la/";
+
+    /// <summary>hitomi.la の作品の記録（ページ数・作者・表紙の形）。読めなければ null。</summary>
+    static async Task<HitomiGallery?> FetchGalleryAsync(SiteItem item, CancellationToken ct) =>
+        await ThumbnailCache.ReadTextAsync(HitomiPages.GalleryUrl(item.Id, item.Thumb), HitomiReferer, ct) is { } script ? HitomiPages.ParseGallery(script) : null;
+
     /// <summary>hitomi.la の作品の中から、何ページかの小さい絵を取ってくる。</summary>
     async IAsyncEnumerable<(string Path, string Label)> FetchPagesAsync(SiteItem item, [EnumeratorCancellation] CancellationToken ct)
     {
-        const string Referer = "https://hitomi.la/";
-        if (await ThumbnailCache.ReadTextAsync(HitomiPages.GalleryUrl(item.Id, item.Thumb), Referer, ct) is not { } script)
+        // 並べたときに読んであれば、もう一度は取りに行かない
+        if ((item.Gallery ?? await FetchGalleryAsync(item, ct)) is not { } gallery)
             yield break;
-        var pages = HitomiPages.Parse(script);
+        item.Learn(gallery);
+        var pages = gallery.Pages;
         foreach (var page in HitomiPages.Pick(pages.Count, HoverPages))
         {
             ct.ThrowIfCancellationRequested();
-            if (await downloads.Thumbs.Browsing.FetchAsync(source, $"{item.Id}-p{page + 1}", HitomiPages.ThumbUrl(pages[page], item.Thumb), Referer) is { } path)
+            if (await downloads.Thumbs.Browsing.FetchAsync(source, $"{item.Id}-p{page + 1}", HitomiPages.ThumbUrl(pages[page], item.Thumb), HitomiReferer) is { } path)
                 yield return (path, $"{page + 1} / {pages.Count}");
         }
     }
 
     /// <summary>見本の画面: 架空の作品を並べる。</summary>
-    internal void ShowDemoItems(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb, string? Preview, string? Time)> found)
+    internal void ShowDemoItems(IReadOnlyList<SiteFound> found)
     {
         items?.Show(found, made => SetStates(made));
         UpdateItems();

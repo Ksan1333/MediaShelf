@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using MediaShelf.App.Views;
+using MediaShelf.Collecting;
 
 namespace MediaShelf.App.Collect;
 
@@ -29,13 +30,14 @@ internal sealed class SiteItemsView : UserControl
     private readonly SiteItemPreview _preview = new();
 
     /// <param name="wide">絵が横長のサイトか（動画）。</param>
-    public SiteItemsView(bool wide)
+    /// <param name="fits">絵の形に合わせて幅を変え、行の高さをそろえて並べる（hitomi.la）。題名の下に作者も出す。</param>
+    public SiteItemsView(bool wide, bool fits = false)
     {
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Themes/Theme.xaml", UriKind.Relative) });
         Foreground = (Brush)FindResource("TextBrush");
         FontFamily = (FontFamily)FindResource("UiFont");
         Focusable = false;
-        _shelf = new Shelf(this, wide);
+        _shelf = new Shelf(this, wide, fits);
         _preview.PictureWidth = _shelf.PictureWidth;
         _more = MoreButton();
         _more.Margin = new Thickness(0, 20, 0, 28);
@@ -88,6 +90,9 @@ internal sealed class SiteItemsView : UserControl
 
     /// <summary>乗せたときに見せるページの絵（<see cref="SiteItemPreview.FetchPages"/>）。</summary>
     public Func<SiteItem, CancellationToken, IAsyncEnumerable<(string Path, string Label)>>? FetchPages { init => _preview.FetchPages = value; }
+
+    /// <summary>作品の記録（ページ数・作者）を取ってくる（hitomi.la。読めなければ null）。</summary>
+    public Func<SiteItem, CancellationToken, Task<HitomiGallery?>>? FetchGallery { get; init; }
 
     /// <summary>読み取った作品の全部（隠しているものも）。</summary>
     public IEnumerable<SiteItem> Items => _earlier.Concat(_page);
@@ -175,7 +180,7 @@ internal sealed class SiteItemsView : UserControl
     /// ページの作品が届いた。同じページなら（並びの続きが遅れて届いた・作品のページから戻った）中身を合わせ、「続きを読む」なら下に足し、ほかのページなら入れ替える。
     /// </summary>
     /// <param name="setState">初めて並べる作品の、確認・保存の様子を入れる。</param>
-    public void Show(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb, string? Preview, string? Time)> found, Action<IReadOnlyList<SiteItem>> setState)
+    public void Show(IReadOnlyList<SiteFound> found, Action<IReadOnlyList<SiteItem>> setState)
     {
         if (found.Count == 0)
             return;
@@ -199,9 +204,9 @@ internal sealed class SiteItemsView : UserControl
         foreach (var f in found.DistinctBy(f => f.Id).Where(f => !before.Contains(f.Id)))
         {
             if (!known.TryGetValue(f.Id, out var item))
-                made.Add(item = new SiteItem(f.Id, f.Url, f.Title, f.Thumb, f.Preview, f.Time));
+                made.Add(item = new SiteItem(f));
             else
-                item.Learn(f.Title, f.Thumb, f.Preview, f.Time);
+                item.Learn(f);
             page.Add(item);
         }
         _page = page;
@@ -305,6 +310,49 @@ internal sealed class SiteItemsView : UserControl
             if (_reading.Add(tile.Item))
                 _ = ReadAsync(tile.Item);
         }
+        if (FetchGallery is null)
+            return;
+        foreach (var tile in _shelf.Tiles.Where((t, i) => NeedsGallery(t.Item) && _shelf.TopOf(i) is var at && at > top - height && at < bottom + height).ToList())
+        {
+            if (_asking.Count >= Askers)
+                break;
+            if (NeedsGallery(tile.Item))
+                _ = AskAsync(tile.Item);
+        }
+    }
+
+    /// <summary>作品の記録を同時に読む数と、読めなかったときも含めて読む回数。</summary>
+    private const int Askers = 3, GalleryTries = 2;
+
+    private readonly HashSet<SiteItem> _asking = [];
+
+    /// <summary>ページ数がまだ分からないか（絵の URL のない作品は、記録の場所が分からないので聞かない）。</summary>
+    private bool NeedsGallery(SiteItem item) => item is { Pages: 0, Gallery: null, Thumb: not null, GalleryFailures: < GalleryTries } && !_asking.Contains(item);
+
+    /// <summary>見えている作品のページ数・作者を読む。</summary>
+    private async Task AskAsync(SiteItem item)
+    {
+        HitomiGallery? gallery = null;
+        _asking.Add(item);
+        try
+        {
+            gallery = await FetchGallery!(item, CancellationToken.None);
+        }
+        finally
+        {
+            _asking.Remove(item);
+        }
+        if (gallery is null)
+            item.GalleryFailures++;
+        else
+        {
+            var before = item.Aspect;
+            item.Learn(gallery);
+            if (item.Aspect != before)
+                _shelf.Reshape();
+            _shelf.Tiles.FirstOrDefault(t => t.Item == item)?.Repaint();
+        }
+        WantPictures(); // 次のもの
     }
 
     private async Task ReadAsync(SiteItem item)
@@ -321,7 +369,15 @@ internal sealed class SiteItemsView : UserControl
         }
         (item.Picture, item.HasNoPicture) = (picture, picture is null);
         if (picture is not null)
+        {
             item.PictureFailures = 0;
+            var aspect = picture.Width / picture.Height;
+            if (double.IsFinite(aspect) && aspect > 0 && Math.Abs(aspect - (item.Aspect ?? 0)) > 0.01)
+            {
+                item.Aspect = aspect;
+                _shelf.Reshape();
+            }
+        }
         else if (item.Thumb is not null && ++item.PictureFailures < PictureTries)
             _ = RetryAsync(item);
         _shelf.Tiles.FirstOrDefault(t => t.Item == item)?.Repaint();
@@ -338,19 +394,23 @@ internal sealed class SiteItemsView : UserControl
 
     // ───────────── 並べる ─────────────
 
-    /// <summary>同じ大きさの絵を、幅いっぱいに並べる。矢印で選び、Enter・Space で押す。</summary>
+    /// <summary>絵を幅いっぱいに並べる（同じ大きさか、絵の形に合わせた幅）。矢印で選び、Enter・Space で押す。</summary>
     private sealed class Shelf : Panel
     {
         private const double Gap = 14;
 
         private readonly SiteItemsView _owner;
         private readonly double _minWidth, _ratio;
-        private int _columns = 1;
-        private double _tileWidth = 200, _tileHeight = 300;
+        private readonly bool _fits;
+        private double _width = 1000;
+
+        /// <summary>タイルの場所（<see cref="Tiles"/> と同じ並び）。</summary>
+        private List<Rect> _places = [];
         private SiteItemTile? _current;
 
-        public Shelf(SiteItemsView owner, bool wide)
+        public Shelf(SiteItemsView owner, bool wide, bool fits)
         {
+            _fits = fits;
             (_owner, _minWidth, _ratio) = (owner, wide ? 236 : 178, wide ? 9.0 / 16 : 1.36);
             Background = Brushes.Transparent;
             Focusable = true;
@@ -361,9 +421,16 @@ internal sealed class SiteItemsView : UserControl
         public List<SiteItemTile> Tiles { get; private set; } = [];
 
         /// <summary>絵を読む幅（画素）。</summary>
-        public int PictureWidth => (int)Math.Ceiling(_minWidth * 2);
+        public int PictureWidth => (int)Math.Ceiling(_minWidth * (_fits ? 3 : 2));
 
-        public double TopOf(int index) => index / _columns * (_tileHeight + Gap);
+        public double TopOf(int index) => _places[index].Top;
+
+        /// <summary>絵の形が分かった（形に合わせて並べているときだけ、並べ直す）。</summary>
+        public void Reshape()
+        {
+            if (_fits)
+                InvalidateMeasure();
+        }
 
         public void Show(IReadOnlyList<SiteItem> items)
         {
@@ -382,13 +449,14 @@ internal sealed class SiteItemsView : UserControl
                     Children.Add(tile);
                 tile.Repaint();
             }
+            _places = Place(_width);
             InvalidateMeasure();
             InvalidateArrange();
         }
 
         private SiteItemTile Make(SiteItem item)
         {
-            var tile = new SiteItemTile(item) { Blur = _owner.Blur };
+            var tile = new SiteItemTile(item) { Blur = _owner.Blur, ShowsAuthor = _fits };
             tile.Pressed += t => { Select(t); _owner.Pressed?.Invoke(t.Item); };
             tile.Opened += t => { Select(t); _owner.Opened?.Invoke(t.Item); };
             tile.HoverChanged += (t, hover) =>
@@ -416,19 +484,45 @@ internal sealed class SiteItemsView : UserControl
         protected override Size MeasureOverride(Size available)
         {
             var width = double.IsFinite(available.Width) ? available.Width : 1000;
-            _columns = Math.Max(1, (int)((width + Gap) / (_minWidth + Gap)));
-            _tileWidth = Math.Floor((width - Gap * (_columns - 1)) / _columns);
-            _tileHeight = Math.Round(_tileWidth * _ratio) + SiteItemTile.CaptionHeight;
-            foreach (UIElement child in Children)
-                child.Measure(new Size(_tileWidth, _tileHeight));
-            var rows = (Tiles.Count + _columns - 1) / _columns;
-            return new Size(width, Math.Max(0, rows * (_tileHeight + Gap) - Gap));
+            _width = width;
+            _places = Place(width);
+            for (var i = 0; i < Tiles.Count; i++)
+                Tiles[i].Measure(_places[i].Size);
+            InvalidateArrange(); // 高さが同じままでも、行の中の幅が変わっていることがある
+            return new Size(width, _places.Count > 0 ? _places[^1].Bottom : 0);
+        }
+
+        private List<Rect> Place(double width)
+        {
+            var caption = SiteItemTile.CaptionHeightOf(_fits);
+            if (_fits)
+                return SiteRows.Place([.. Tiles.Select(t => t.Item.Aspect)], width, Gap, caption);
+            var columns = Math.Max(1, (int)((width + Gap) / (_minWidth + Gap)));
+            var tileWidth = Math.Max(1, Math.Floor((width - Gap * (columns - 1)) / columns));
+            var tileHeight = Math.Round(tileWidth * _ratio) + caption;
+            return [.. Enumerable.Range(0, Tiles.Count).Select(i => new Rect(i % columns * (tileWidth + Gap), i / columns * (tileHeight + Gap), tileWidth, tileHeight))];
+        }
+
+        /// <summary>上（-1）か下（1）の行の、いちばん近い絵。行がなければ今のまま。</summary>
+        private int Beside(int at, int step)
+        {
+            if (at < 0)
+                return 0;
+            var from = _places[at];
+            var next = at;
+            while (next >= 0 && next < _places.Count && _places[next].Top == from.Top)
+                next += step;
+            if (next < 0 || next >= _places.Count)
+                return at;
+            var row = _places[next].Top;
+            var middle = from.Left + from.Width / 2;
+            return Enumerable.Range(0, _places.Count).Where(i => _places[i].Top == row).MinBy(i => Math.Abs(_places[i].Left + _places[i].Width / 2 - middle));
         }
 
         protected override Size ArrangeOverride(Size final)
         {
             for (var i = 0; i < Tiles.Count; i++)
-                Tiles[i].Arrange(new Rect(i % _columns * (_tileWidth + Gap), TopOf(i), _tileWidth, _tileHeight));
+                Tiles[i].Arrange(_places[i]);
             return final;
         }
 
@@ -472,8 +566,8 @@ internal sealed class SiteItemsView : UserControl
             {
                 Key.Left => at - 1,
                 Key.Right => at + 1,
-                Key.Up => at - _columns,
-                Key.Down => at + _columns,
+                Key.Up => Beside(at, -1),
+                Key.Down => Beside(at, 1),
                 Key.Home => 0,
                 Key.End => Tiles.Count - 1,
                 _ => null,

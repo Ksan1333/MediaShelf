@@ -3,6 +3,12 @@ using System.Text.RegularExpressions;
 
 namespace MediaShelf.Collecting;
 
+/// <summary>hitomi.la の作品の記録から読んだもの。</summary>
+/// <param name="Pages">ページの順の、絵の番号（hash）。</param>
+/// <param name="Author">作家（いなければサークル）。何人かいれば「・」でつなぐ。</param>
+/// <param name="Aspect">表紙の幅 ÷ 高さ。</param>
+public sealed record HitomiGallery(IReadOnlyList<string> Pages, string? Author, double? Aspect);
+
 /// <summary>
 /// hitomi.la の作品の、ページごとの小さい絵の場所。作品の記録（galleries/ID.js）にある絵の番号（hash）から、サイトと同じ決まりで URL を作る。
 /// </summary>
@@ -19,25 +25,44 @@ public static partial class HitomiPages
         Uri.TryCreate(thumb, UriKind.Absolute, out var uri) && uri.Host.StartsWith("tn.", StringComparison.Ordinal) && uri.Host.Count(c => c == '.') >= 2 ? uri.Host[3..] : Domain;
 
     /// <summary>作品の記録（var galleryinfo = {…}）から、ページの順の hash を読む。読めなければ空。</summary>
-    public static IReadOnlyList<string> Parse(string script)
+    public static IReadOnlyList<string> Parse(string script) => ParseGallery(script)?.Pages ?? [];
+
+    /// <summary>作品の記録から、ページ・作者・表紙の形を読む。読めなければ null。</summary>
+    public static HitomiGallery? ParseGallery(string script)
     {
         var start = script.IndexOf('{');
         var end = script.LastIndexOf('}');
         if (start < 0 || end <= start)
-            return [];
+            return null;
         try
         {
             using var json = JsonDocument.Parse(script.AsMemory(start, end - start + 1));
             if (!json.RootElement.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array)
-                return [];
-            return [.. files.EnumerateArray()
+                return null;
+            IReadOnlyList<string> pages = [.. files.EnumerateArray()
                 .Select(f => f.ValueKind == JsonValueKind.Object && f.TryGetProperty("hash", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString()! : "")
                 .Where(h => Hash().IsMatch(h))];
+            var cover = files.EnumerateArray().FirstOrDefault();
+            double? aspect = Side(cover, "width") is { } width && Side(cover, "height") is { } height ? width / height : null;
+            return new HitomiGallery(pages, Names(json.RootElement, "artists", "artist") ?? Names(json.RootElement, "groups", "group"), aspect);
         }
         catch (JsonException)
         {
-            return [];
+            return null;
         }
+    }
+
+    private static double? Side(JsonElement file, string name) =>
+        file.ValueKind == JsonValueKind.Object && file.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out var side) && side > 0 ? side : null;
+
+    private static string? Names(JsonElement root, string list, string name)
+    {
+        if (!root.TryGetProperty(list, out var people) || people.ValueKind != JsonValueKind.Array)
+            return null;
+        var names = people.EnumerateArray()
+            .Select(p => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(name, out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()!.Trim() : "")
+            .Where(n => n.Length > 0).Distinct().ToList();
+        return names.Count > 0 ? string.Join("・", names) : null;
     }
 
     /// <summary>count ページの中から、表紙を除いて均等に most 枚まで選ぶ（0 から数えたページの番号）。</summary>

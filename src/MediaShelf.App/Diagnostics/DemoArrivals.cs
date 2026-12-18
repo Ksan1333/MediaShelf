@@ -156,13 +156,14 @@ internal static class DemoArrivals
     }
 
     /// <summary>サイトの一覧に並べる架空の作品（保存中・待機中・保存済みと、もう見たものを混ぜる）。絵も作る。</summary>
-    public static List<(string Id, string Url, string? Title, string? Thumb, string? Preview, string? Time)> SiteItems(Store store, DownloadService downloads, string source, int seen)
+    public static List<SiteFound> SiteItems(Store store, DownloadService downloads, string source, int seen)
     {
-        var items = new List<(string Id, string Url, string? Title, string? Thumb, string? Preview, string? Time)>();
+        var items = new List<SiteFound>();
         for (var i = 0; i < 25; i++)
         {
             var id = source == Sources.Pawchive ? $"patreon.{100 + i}.{900000 + i}" : (900000 + i).ToString();
-            items.Add((id, Sources.CanonicalUrl(source, id), Titles[(i * 7 + 3) % Titles.Length] + (i % 6 == 2 ? "　とても長い題名のときに 2 行で切れるかを見るための見本の作品" : ""), "https://example.invalid/" + id, null, source == Sources.Rule34Video ? $"{(i * 7 + 2) % 23}:{(i * 13 + 5) % 60:00}" : null));
+            items.Add(new SiteFound(id, Sources.CanonicalUrl(source, id), Titles[(i * 7 + 3) % Titles.Length] + (i % 6 == 2 ? "　とても長い題名のときに 2 行で切れるかを見るための見本の作品" : ""), "https://example.invalid/" + id, null, source == Sources.Rule34Video ? $"{(i * 7 + 2) % 23}:{(i * 13 + 5) % 60:00}" : null,
+                source == Sources.Hitomi ? (i % 5 == 4 ? "架空の作者・もうひとりの架空の作者" : "架空の作者") : null, source == Sources.Hitomi ? 18 + i * 37 % 210 : 0));
             SavePicture(downloads.Thumbs.Browsing, source, id, 6000 + i * 13);
         }
         store.MarkReviewed(source, items.Skip(25 - seen).Select(i => (i.Id, (string?)i.Url, i.Title)));
@@ -181,7 +182,7 @@ internal static class DemoArrivals
         var (width, height) = source switch
         {
             Sources.Rule34Video => (640, 360),
-            Sources.Hitomi => (400, (seed % 4) switch { 0 => 560, 1 => 590, 2 => 530, _ => 570 }),
+            Sources.Hitomi => (400, (seed % 7) switch { 0 => 560, 1 => 590, 2 => 280, 3 => 570, 4 => 400, 5 => 530, _ => 225 }),
             _ => (seed % 5) switch { 0 => (400, 500), 1 => (420, 420), 2 => (600, 420), 3 => (400, 640), _ => (400, 480) },
         };
         var path = thumbs.PathFor(source, id);

@@ -17,18 +17,37 @@ public sealed class SitePreviewTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    private string Picture(string name, Color color)
+    private string Picture(string name, Color color, int width = 300, int height = 400)
     {
         var visual = new DrawingVisual();
         using (var dc = visual.RenderOpen())
-            dc.DrawRectangle(new SolidColorBrush(color), null, new Rect(0, 0, 300, 400));
-        var bitmap = new RenderTargetBitmap(300, 400, 96, 96, PixelFormats.Pbgra32);
+            dc.DrawRectangle(new SolidColorBrush(color), null, new Rect(0, 0, width, height));
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(visual);
         var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(bitmap) } };
         var path = _temp.Combine(name);
         using var file = File.Create(path);
         encoder.Save(file);
         return path;
+    }
+
+    /// <summary>窓を出さずに並べて描き、見られるように残す。</summary>
+    private static void Draw(SiteItemsView view, int width, int height, string name)
+    {
+        (view.Width, view.Height) = (width, height);
+        view.Measure(new Size(width, height));
+        view.Arrange(new Rect(0, 0, width, height));
+        view.UpdateLayout();
+        var shot = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        var ground = new DrawingVisual();
+        using (var dc = ground.RenderOpen())
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x24)), null, new Rect(0, 0, width, height));
+        shot.Render(ground);
+        shot.Render(view);
+        var png = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", name);
+        Directory.CreateDirectory(Path.GetDirectoryName(png)!);
+        using var file = File.Create(png);
+        new PngBitmapEncoder { Frames = { BitmapFrame.Create(shot) } }.Save(file);
     }
 
     [Fact]
@@ -56,29 +75,83 @@ public sealed class SitePreviewTests : IDisposable
         {
             FetchPicture = (_, again) => { asked.Add(again); return Task.FromResult(asked.Count < 3 ? null : good); },
         };
-        view.Show([("1", "https://rule34video.com/video/1/", "架空", "https://example.invalid/1.jpg", null, "3:21"), ("2", "https://rule34video.com/video/2/", "絵のない作品", null, null, null)], _ => { });
+        view.Show([new SiteFound("1", "https://rule34video.com/video/1/", "架空", "https://example.invalid/1.jpg", null, "3:21"), new SiteFound("2", "https://rule34video.com/video/2/", "絵のない作品", null, null, null)], _ => { });
         await CollectWindow.WaitAsync(() => view.Tiles[0].Item.Picture is not null, "絵の取り直し");
         Assert.Equal([false, true, true], asked);
         Assert.Null(view.Tiles[1].Item.Picture);
         Assert.Equal(("3:21", null), (view.Tiles[0].Item.Time, view.Tiles[1].Item.Time));
 
         // 再生時間を絵の右下に重ねる（2026-12-18 ユーザー「rule34video で再生時間をだして」）。描いた絵を見られるように残す
-        view.Width = 640;
-        view.Height = 420;
-        view.Measure(new Size(640, 420));
-        view.Arrange(new Rect(0, 0, 640, 420));
-        view.UpdateLayout();
-        var shot = new RenderTargetBitmap(640, 420, 96, 96, PixelFormats.Pbgra32);
-        var ground = new DrawingVisual();
-        using (var dc = ground.RenderOpen())
-            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x24)), null, new Rect(0, 0, 640, 420));
-        shot.Render(ground);
-        shot.Render(view);
-        var png = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", "site-item-time.png");
-        Directory.CreateDirectory(Path.GetDirectoryName(png)!);
-        using (var file = File.Create(png))
-            new PngBitmapEncoder { Frames = { BitmapFrame.Create(shot) } }.Save(file);
+        Draw(view, 640, 420, "site-item-time.png");
     });
+
+    /// <summary>hitomi.la は、絵の形に合わせて行をそろえ、ページ数と作者を出す（2026-12-18 ユーザー希望）。</summary>
+    [Fact]
+    public void Hitomi_FitsPictureShapes_AndShowsPagesAndAuthors() => UiThread.Run(async () =>
+    {
+        var shapes = new (int W, int H)[] { (300, 420), (420, 300), (300, 300), (300, 430), (640, 360), (300, 400), (300, 420), (500, 300), (200, 700), (300, 420), (300, 410) };
+        var paths = shapes.Select((s, i) => Picture($"h{i}.png", Color.FromRgb((byte)(60 + i * 15), 90, (byte)(200 - i * 12)), s.W, s.H)).ToList();
+        var asked = new List<string>();
+        var view = new SiteItemsView(wide: false, fits: true)
+        {
+            FetchPicture = (item, _) => Task.FromResult<string?>(paths[int.Parse(item.Id)]),
+            FetchGallery = (item, _) =>
+            {
+                asked.Add(item.Id);
+                return Task.FromResult(item.Id == "3" ? null : new HitomiGallery([.. Enumerable.Repeat("x", 20 + int.Parse(item.Id))], "記録の作者", null));
+            },
+        };
+        view.Show([.. shapes.Select((_, i) => new SiteFound($"{i}", $"https://hitomi.la/galleries/{i}.html",
+            $"架空の漫画 {i}" + (i == 4 ? " とても長い題名のときに 2 行で切れるかを見るための見本の題名をさらに長くして、どこまでも続くようにしたもの" : ""),
+            $"https://example.invalid/{i}.webp", Author: i == 1 ? null : "架空の作者"))], made => made[6].SetState(false, true, null));
+        Draw(view, 1000, 1100, "site-hitomi-before.png");
+        await CollectWindow.WaitAsync(() => view.Tiles.All(t => t.Item.Picture is not null) && asked.Count >= 12, "絵とページ数");
+        Draw(view, 1000, 1100, "site-hitomi.png");
+
+        Assert.Equal(("21ページ", "記録の作者"), (view.Tiles[1].Item.LengthText, view.Tiles[1].Item.Author)); // 一覧に作者がなければ、記録から
+        Assert.Equal("架空の作者", view.Tiles[0].Item.Author);
+        Assert.Equal(("", 2), (view.Tiles[3].Item.LengthText, asked.Count(a => a == "3"))); // 読めなければ 2 回まで
+        var places = view.Tiles.Select(t => (At: t.TranslatePoint(default, view), t.ActualWidth, Height: t.ActualHeight - SiteItemTile.CaptionHeightOf(true))).ToList();
+        foreach (var row in places.GroupBy(p => p.At.Y))
+            Assert.Single(row.Select(p => p.Height).Distinct()); // 行の中は同じ高さ
+        for (var i = 0; i < places.Count; i++)
+        {
+            if (i != 8) // 極端に細長い絵だけは、切って見せる
+                Assert.InRange(places[i].ActualWidth / places[i].Height, shapes[i].W / (double)shapes[i].H - 0.04, shapes[i].W / (double)shapes[i].H + 0.04);
+        }
+    });
+
+    [Fact]
+    public void SiteRows_FillTheWidth_InOrder_WithoutOverlap()
+    {
+        var random = new Random(5);
+        foreach (var width in new[] { 120.0, 400, 987, 1600, 2500 })
+        {
+            List<double?> aspects = [.. Enumerable.Range(0, 60).Select(i => i % 9 == 0 ? (double?)null : 0.3 + random.NextDouble() * 2.5)];
+            var places = SiteRows.Place(aspects, width, 14, 63);
+            Assert.Equal(60, places.Count);
+            var rows = places.GroupBy(p => p.Top).ToList();
+            Assert.All(rows, r => Assert.True(r.Max(p => p.Right) <= width + 0.01));
+            Assert.All(rows.SkipLast(1).Where(_ => width >= 987), r => Assert.Equal(width, r.Max(p => p.Right), 2));
+            Assert.All(rows, r => Assert.All(r.Zip(r.Skip(1)), p => Assert.Equal(p.First.Right + 14, p.Second.Left, 2)));
+            Assert.All(rows.Zip(rows.Skip(1)), p => Assert.Equal(p.First.First().Bottom + 14, p.Second.Key, 2));
+        }
+        Assert.Empty(SiteRows.Place([], 1000, 14, 63));
+    }
+
+    [Fact]
+    public void HitomiGallery_ReadsPagesAuthorsAndShape()
+    {
+        var hash = new string('0', 61) + "abc";
+        var file = $"{{\"hash\":\"{hash}\",\"width\":1000,\"height\":2000}}";
+        var both = HitomiPages.ParseGallery($"var galleryinfo = {{\"artists\":[{{\"artist\":\"aaa\"}},{{\"artist\":\"bbb\"}}],\"groups\":[{{\"group\":\"g\"}}],\"files\":[{file},{file}]}}")!;
+        Assert.Equal((2, "aaa・bbb", 0.5), (both.Pages.Count, both.Author, both.Aspect!.Value));
+        var group = HitomiPages.ParseGallery($"var galleryinfo = {{\"artists\":null,\"groups\":[{{\"group\":\"g\"}}],\"files\":[{{\"hash\":\"{hash}\"}}]}}")!;
+        Assert.Equal("g", group.Author);
+        Assert.Null(group.Aspect);
+        Assert.Null(HitomiPages.ParseGallery("<html>"));
+        Assert.Null(HitomiPages.ParseGallery("var galleryinfo = {\"files\":[]}")!.Author);
+    }
 
     /// <summary>乗せていると、ページの絵を順に見せて繰り返す。離れたら元の絵に戻り、通り過ぎただけなら取りに行かない。</summary>
     [Fact]
@@ -88,7 +161,7 @@ public sealed class SitePreviewTests : IDisposable
         var paths = new[] { Picture("1.png", Colors.Red), Picture("2.png", Colors.Blue) };
         var asked = 0;
         var view = new SiteItemsView(wide: false) { FetchPicture = (_, _) => Task.FromResult<string?>(null), FetchPages = Pages };
-        view.Show([("1", "https://hitomi.la/galleries/1.html", "架空", null, null, null), ("2", "https://hitomi.la/galleries/2.html", "架空 2", null, null, null)], _ => { });
+        view.Show([new SiteFound("1", "https://hitomi.la/galleries/1.html", "架空", null, null, null), new SiteFound("2", "https://hitomi.la/galleries/2.html", "架空 2", null, null, null)], _ => { });
         var tile = view.Tiles[0];
 
         view.Tiles[1].SetHover(true, new Point(60, 60));
