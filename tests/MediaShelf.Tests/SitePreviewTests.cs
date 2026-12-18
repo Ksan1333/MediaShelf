@@ -56,10 +56,28 @@ public sealed class SitePreviewTests : IDisposable
         {
             FetchPicture = (_, again) => { asked.Add(again); return Task.FromResult(asked.Count < 3 ? null : good); },
         };
-        view.Show([("1", "https://rule34video.com/video/1/", "架空", "https://example.invalid/1.jpg", null), ("2", "https://rule34video.com/video/2/", "絵のない作品", null, null)], _ => { });
+        view.Show([("1", "https://rule34video.com/video/1/", "架空", "https://example.invalid/1.jpg", null, "3:21"), ("2", "https://rule34video.com/video/2/", "絵のない作品", null, null, null)], _ => { });
         await CollectWindow.WaitAsync(() => view.Tiles[0].Item.Picture is not null, "絵の取り直し");
         Assert.Equal([false, true, true], asked);
         Assert.Null(view.Tiles[1].Item.Picture);
+        Assert.Equal(("3:21", null), (view.Tiles[0].Item.Time, view.Tiles[1].Item.Time));
+
+        // 再生時間を絵の右下に重ねる（2026-12-18 ユーザー「rule34video で再生時間をだして」）。描いた絵を見られるように残す
+        view.Width = 640;
+        view.Height = 420;
+        view.Measure(new Size(640, 420));
+        view.Arrange(new Rect(0, 0, 640, 420));
+        view.UpdateLayout();
+        var shot = new RenderTargetBitmap(640, 420, 96, 96, PixelFormats.Pbgra32);
+        var ground = new DrawingVisual();
+        using (var dc = ground.RenderOpen())
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x20, 0x24)), null, new Rect(0, 0, 640, 420));
+        shot.Render(ground);
+        shot.Render(view);
+        var png = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", "site-item-time.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(png)!);
+        using (var file = File.Create(png))
+            new PngBitmapEncoder { Frames = { BitmapFrame.Create(shot) } }.Save(file);
     });
 
     /// <summary>乗せていると、ページの絵を順に見せて繰り返す。離れたら元の絵に戻り、通り過ぎただけなら取りに行かない。</summary>
@@ -70,7 +88,7 @@ public sealed class SitePreviewTests : IDisposable
         var paths = new[] { Picture("1.png", Colors.Red), Picture("2.png", Colors.Blue) };
         var asked = 0;
         var view = new SiteItemsView(wide: false) { FetchPicture = (_, _) => Task.FromResult<string?>(null), FetchPages = Pages };
-        view.Show([("1", "https://hitomi.la/galleries/1.html", "架空", null, null), ("2", "https://hitomi.la/galleries/2.html", "架空 2", null, null)], _ => { });
+        view.Show([("1", "https://hitomi.la/galleries/1.html", "架空", null, null, null), ("2", "https://hitomi.la/galleries/2.html", "架空 2", null, null, null)], _ => { });
         var tile = view.Tiles[0];
 
         view.Tiles[1].SetHover(true, new Point(60, 60));

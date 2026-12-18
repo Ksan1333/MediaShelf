@@ -341,7 +341,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     // ───────────── ページ上のボタンからの要求 ─────────────
 
-    sealed record PageItem(string Id, string Url, string? Title, string? Thumb = null, string? Preview = null);
+    sealed record PageItem(string Id, string Url, string? Title, string? Thumb = null, string? Preview = null, string? Time = null);
 
     void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -401,7 +401,10 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 url = Sources.CanonicalUrl(source, id);
             var title = x.TryGetProperty("title", out var t) ? t.GetString() : null;
             // サムネイルは http(s) の URL だけを受け付ける（取得は ThumbnailCache が画像に限って行う）
-            yield return new(id, url!, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), Web("thumb"), Web("preview"));
+            // 再生時間は「3:21」「1:02:03」の形だけを受け付ける
+            var time = x.TryGetProperty("time", out var tm) && tm.ValueKind == JsonValueKind.String && tm.GetString() is { } tt
+                && System.Text.RegularExpressions.Regex.IsMatch(tt, @"^\d{1,3}(:\d{2}){1,2}$") ? tt : null;
+            yield return new(id, url!, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), Web("thumb"), Web("preview"), time);
 
             string? Web(string name) => x.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 and <= 2000 } text
                 && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? text : null;

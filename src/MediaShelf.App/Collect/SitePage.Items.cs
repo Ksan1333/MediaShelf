@@ -195,7 +195,7 @@ internal sealed partial class SitePage
         if (items is null || found.Count == 0)
             return;
         moreLimit.Stop();
-        items.Show([.. found.Select(i => (i.Id, i.Url, i.Title, i.Thumb, i.Preview))], made => SetStates(made));
+        items.Show([.. found.Select(i => (i.Id, i.Url, i.Title, i.Thumb, i.Preview, i.Time))], made => SetStates(made));
         UpdateItems();
     }
 
@@ -311,7 +311,7 @@ internal sealed partial class SitePage
     }
 
     /// <summary>見本の画面: 架空の作品を並べる。</summary>
-    internal void ShowDemoItems(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb, string? Preview)> found)
+    internal void ShowDemoItems(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb, string? Preview, string? Time)> found)
     {
         items?.Show(found, made => SetStates(made));
         UpdateItems();

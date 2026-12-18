@@ -4,7 +4,7 @@ using MediaShelf.App.Collect.Downloads;
 namespace MediaShelf.App.Collect;
 
 /// <summary>サイトの一覧から読み取った作品 1 つ（<see cref="SiteItemsView"/> に並べる）。画面のスレッドで使う。</summary>
-internal sealed class SiteItem(string id, string url, string? title, string? thumb, string? preview = null)
+internal sealed class SiteItem(string id, string url, string? title, string? thumb, string? preview = null, string? time = null)
 {
     public string Id { get; } = id;
 
@@ -17,6 +17,9 @@ internal sealed class SiteItem(string id, string url, string? title, string? thu
 
     /// <summary>乗せたときに流す短い動画の URL（Rule34Video）。</summary>
     public string? Preview { get; private set; } = preview;
+
+    /// <summary>再生時間（「3:21」の形。Rule34Video）。</summary>
+    public string? Time { get; private set; } = time;
 
     public string Name => Title ?? $"ID {Id}";
 
@@ -79,10 +82,11 @@ internal sealed class SiteItem(string id, string url, string? title, string? thu
     }
 
     /// <summary>遅れて分かった題名・絵・短い動画を足す。絵が分かったら true。</summary>
-    public bool Learn(string? title, string? thumb, string? preview = null)
+    public bool Learn(string? title, string? thumb, string? preview = null, string? time = null)
     {
         Title ??= title;
         Preview ??= preview;
+        Time ??= time;
         if (Thumb is not null || thumb is null)
             return false;
         (Thumb, HasNoPicture, PictureFailures) = (thumb, false, 0);

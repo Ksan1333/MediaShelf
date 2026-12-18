@@ -117,7 +117,7 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
     {
         DrawPicture();
         DrawOver();
-        var tip = Item.Name + "\n" + (_hoverOpen ? "作品のページを開く" : ActionText is { Length: > 0 } action ? $"押すと：{action}" : Item.StatusText);
+        var tip = Item.Name + (Item.Time is { } length ? $"（{length}）" : "") + "\n" + (_hoverOpen ? "作品のページを開く" : ActionText is { Length: > 0 } action ? $"押すと：{action}" : Item.StatusText);
         if (ToolTip as string != tip)
             ToolTip = tip;
     }
@@ -181,6 +181,8 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
             DrawPill(dc, status, Item.IsSaved ? Saved : Brushes.White, Item.IsBusy ? Busy : Item.IsFailed ? Bad : Pill, new Point(7, size.Height - 12 - 24), false, dpi);
         if (Moving?.Label is { Length: > 0 } label)
             DrawPill(dc, label, Brushes.White, Pill, new Point(size.Width - 7, size.Height - 12 - 24), true, dpi);
+        else if (Item.Time is { Length: > 0 } time)
+            DrawPill(dc, time, Brushes.White, Pill, new Point(size.Width - 7, size.Height - 12 - 24), true, dpi);   // 再生時間
         if (_hover || IsCurrent)
         {
             if (ActionText is { Length: > 0 } action)

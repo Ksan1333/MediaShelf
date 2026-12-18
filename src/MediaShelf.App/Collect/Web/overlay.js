@@ -68,6 +68,8 @@
   }
   // Rule34Video の、乗せたときに流れる短い動画
   const previewOf = (a) => { const s = a.querySelector('[data-preview]')?.getAttribute('data-preview'); return s ? absUrl(s) : ''; };
+  // 再生時間（rule34video は絵に重ねた .time。2026-12-18 ユーザー「再生時間をだして」）
+  const timeOf = (a) => { const t = ((a.querySelector('.time') || a.closest('.item')?.querySelector('.time'))?.textContent || '').trim(); return /^\d{1,3}(:\d{2}){1,2}$/.test(t) ? t : ''; };
   function withThumb(id) {
     let thumb = '';
     if (id === pageId) thumb = absUrl(document.querySelector('meta[property="og:image"]')?.content || '');
@@ -531,9 +533,10 @@
     const links = [...entries].filter(([a]) => a.isConnected).sort(([a], [b]) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
     for (const [a, { id }] of links) {
       if (!known[id].title) known[id].title = titleOf(a); // 読み取ったときは、題名がまだ出ていなかった
-      const row = rows.get(id) || { ...known[id], thumb: '', preview: '' };
+      const row = rows.get(id) || { ...known[id], thumb: '', preview: '', time: '' };
       if (!row.thumb) row.thumb = thumbOf(a);
       if (!row.preview) row.preview = previewOf(a);
+      if (!row.time) row.time = timeOf(a);
       rows.set(id, row);
     }
     if (!rows.size) return;

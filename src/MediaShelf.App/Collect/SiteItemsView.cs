@@ -175,7 +175,7 @@ internal sealed class SiteItemsView : UserControl
     /// ページの作品が届いた。同じページなら（並びの続きが遅れて届いた・作品のページから戻った）中身を合わせ、「続きを読む」なら下に足し、ほかのページなら入れ替える。
     /// </summary>
     /// <param name="setState">初めて並べる作品の、確認・保存の様子を入れる。</param>
-    public void Show(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb, string? Preview)> found, Action<IReadOnlyList<SiteItem>> setState)
+    public void Show(IReadOnlyList<(string Id, string Url, string? Title, string? Thumb, string? Preview, string? Time)> found, Action<IReadOnlyList<SiteItem>> setState)
     {
         if (found.Count == 0)
             return;
@@ -199,9 +199,9 @@ internal sealed class SiteItemsView : UserControl
         foreach (var f in found.DistinctBy(f => f.Id).Where(f => !before.Contains(f.Id)))
         {
             if (!known.TryGetValue(f.Id, out var item))
-                made.Add(item = new SiteItem(f.Id, f.Url, f.Title, f.Thumb, f.Preview));
+                made.Add(item = new SiteItem(f.Id, f.Url, f.Title, f.Thumb, f.Preview, f.Time));
             else
-                item.Learn(f.Title, f.Thumb, f.Preview);
+                item.Learn(f.Title, f.Thumb, f.Preview, f.Time);
             page.Add(item);
         }
         _page = page;

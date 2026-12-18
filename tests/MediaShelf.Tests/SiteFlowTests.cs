@@ -270,6 +270,7 @@ public sealed class SiteFlowTests : IDisposable
             Assert.Equal((4, "架空の動画 1005"), (items.HiddenCount, items.Tiles[0].Item.Name));
             Assert.Equal("https://example.invalid/contents/1006.jpg", items.Tiles[1].Item.Thumb); // まだ読み込まれていない絵
             Assert.Equal("https://example.invalid/get_file/1005_preview.mp4/", items.Tiles[0].Item.Preview);
+            Assert.Equal("3:21", items.Tiles[0].Item.Time); // 再生時間を絵に重ねる
 
             var tile = items.Tiles[0];
             tile.Press(new Point(100, 100));
