@@ -226,10 +226,15 @@ public sealed partial class ShellViewModel
         if (_games is null || work.Kind != MediaKind.Game)
             return Failed("ゲームの作品ではありません");
         var name = $"「{UndoName(work.Title)}」";
-        if (_runningGames.ContainsKey(work.Id))
-            return Done($"{name}は、もう PC で動いています");
         if (_library.FullPathOf(work, _roots) is not { } path)
-            return Failed($"{name}のドライブが接続されていません");
+            return _runningGames.ContainsKey(work.Id) ? Done($"{name}は、もう PC で動いています") : Failed($"{name}のドライブが接続されていません");
+        if (_runningGames.ContainsKey(work.Id))
+        {
+            // PC で起動したゲームも、Go で遊べるように窓を見張る
+            if (!_phoneGames.TryGetValue(work.Id, out var watched) || watched.State is "exited" or "slow")
+                WatchGameWindow(work.Id, work.Unit == WorkUnit.Folder ? path : Path.GetDirectoryName(path)!);
+            return Done($"{name}は、もう PC で動いています");
+        }
         GameLaunch? launch;
         string shown;
         if (GameCandidates.IsFlash(work.SourcePath) && work.Unit != WorkUnit.Folder)

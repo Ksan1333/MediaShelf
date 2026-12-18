@@ -51,8 +51,6 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
                 var id = request.Args["id"]?.GetValue<string>() ?? "";
                 return (PhoneCreate.IsMade(id) ? create?.Thumbnail(id, request.HideR18) : shell.PhoneThumbnail(id, request.HideR18)) is { } picture ? new DeskReply(200, [], picture) : DeskChannel.Refuse("絵がありません", 404);
             }
-            if (request.Op is "game-ready" or "game-install" or "game-pad-install")
-                return GameStream.Answer(request.Op);
             var answer = await dispatcher.InvokeAsync(async () =>
             {
                 if (request.Op.StartsWith("create", StringComparison.Ordinal))

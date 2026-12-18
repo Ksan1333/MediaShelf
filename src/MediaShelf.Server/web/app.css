@@ -591,3 +591,37 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
   .cform, .runbox, .psteps { max-width: 640px; }
 }
 @media (prefers-reduced-motion: reduce) { .drawer.slide .panel, .drawer.slide .shade { transition: none; } }
+
+/* Go の中でゲームを遊ぶ（ADR 0022）。縦向きは絵の下にボタン、横向きは絵の左右にボタンを重ねる */
+.player { position: fixed; inset: 0; z-index: 60; background: #000; color: #FFFFFF; display: flex; flex-direction: column; user-select: none; -webkit-user-select: none; touch-action: none; -webkit-touch-callout: none; }
+.pl-top { display: flex; align-items: center; gap: 8px; padding: calc(var(--safe-t) + 6px) 10px 6px; }
+.pl-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-btn { width: 44px; height: 44px; border-radius: var(--r-pill); display: flex; align-items: center; justify-content: center; color: #FFFFFF; background: rgba(255,255,255,0.12); }
+.pl-btn[aria-pressed="false"] { background: transparent; opacity: 0.7; }
+.pl-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.pl-screen { width: 100%; height: 100%; object-fit: contain; }
+.pl-screen:not([src]) { visibility: hidden; }
+.pl-msg { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); margin: 0; text-align: center; font-size: 14px; color: rgba(255,255,255,0.85); pointer-events: none; }
+.pl-pad { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "small small small" "dpad . acts"; align-items: center; gap: 12px 8px; padding: 10px 14px calc(var(--safe-b) + 14px); }
+.player.no-pad .pl-pad { display: none; }
+.pl-key { display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 14px; background: rgba(255,255,255,0.16); color: #FFFFFF; font-weight: 700; font-size: 15px; touch-action: none; }
+.pl-key.on { background: rgba(255,255,255,0.42); }
+.pl-dpad { grid-area: dpad; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(3, 52px); gap: 4px; }
+.pl-dpad .pl-key { font-size: 18px; }
+.pl-up { grid-column: 2; grid-row: 1; } .pl-left { grid-column: 1; grid-row: 2; } .pl-right { grid-column: 3; grid-row: 2; } .pl-down { grid-column: 2; grid-row: 3; }
+.pl-small { grid-area: small; display: grid; grid-template-columns: repeat(4, 64px); justify-content: center; gap: 6px; }
+.pl-small .pl-key { height: 36px; font-size: 13px; border-radius: 10px; }
+.pl-acts { grid-area: acts; display: grid; grid-template-columns: 64px 64px; grid-template-rows: 64px 64px; gap: 6px; }
+.pl-act { border-radius: 50%; }
+.pl-act.pl-z { grid-column: 2; grid-row: 1; background: rgba(124,58,237,0.75); }
+.pl-act.pl-x { grid-column: 1; grid-row: 2; }
+@media (orientation: landscape) {
+  .player { display: block; }
+  .pl-top { position: absolute; left: 0; right: 0; top: 0; z-index: 2; background: linear-gradient(rgba(0,0,0,0.55), transparent); }
+  .pl-stage { position: absolute; inset: 0; }
+  .pl-pad { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 0 calc(env(safe-area-inset-right, 0px) + 16px) calc(var(--safe-b) + 12px) calc(env(safe-area-inset-left, 0px) + 16px); pointer-events: none; }
+  .pl-pad > * { pointer-events: auto; }
+  .pl-pad { grid-template-areas: "dpad . acts"; }
+  .pl-small { grid-template-columns: repeat(2, 60px); position: fixed; right: calc(env(safe-area-inset-right, 0px) + 16px); top: calc(var(--safe-t) + 64px); opacity: 0.9; }
+  .pl-key { background: rgba(255,255,255,0.14); }
+}

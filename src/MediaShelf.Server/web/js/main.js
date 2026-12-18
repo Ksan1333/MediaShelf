@@ -9,7 +9,6 @@ import { showCreate } from './create.js';
 import { bindDeliver, deliverRow, startDelivery } from './deliver.js';
 import { kindIcon, newTurn, openWorkById, problem, ready, say, showDesk, showWorks } from './desk.js';
 import { bindDrawer, openDrawer } from './drawer.js';
-import { showGame } from './game.js';
 import { icon } from './icons.js';
 import { enqueue, fmtSize, offlineSupported, packageOf, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
 import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, transferSectionHtml } from './files.js';
@@ -89,7 +88,7 @@ function start() {
   // 使っている途中で PC の MediaShelf が閉じられた：一覧は保存済みだけにする（ビューアはそのまま。保存した作品なら読み続けられる）
   window.addEventListener('msgo:pcdown', () => {
     const r = currentRoute();
-    if (['gallery', 'authors', 'files', 'desk', 'create', 'game'].includes(r)) route();
+    if (['gallery', 'authors', 'files', 'desk', 'create'].includes(r)) route();
     refreshRecent();
   });
   if (net.place === 'home' && net.online) resumeWifi(); else run();
@@ -186,7 +185,7 @@ function draw() {
     case 'saved': return showSaved(idClean);
     case 'authors': return showAuthors(params);
     case 'create': return showCreate(idClean);
-    case 'game': return showGame();
+    case 'game': swapTo('#/desk'); return;   // 前の版の「ゲームを遊ぶ準備」（ADR 0022 でなくした）
     case 'transfer': return showTransfer();
     case 'files': return showFiles();
     case 'comike': return showComike(idClean, params);

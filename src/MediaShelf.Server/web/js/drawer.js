@@ -8,7 +8,7 @@ const GROUPS = [
   ['ライブラリ', [['media', 'メディア別', '#/gallery', 'gallery'], ['authors', '作者別', '#/authors', 'person'], ['saved', '保存済み', '#/saved', 'download'], ['files', 'PC の公開フォルダー', '#/files', 'folder']]],
   ['集める', [['collect', 'サイト・ダウンロード', '#/desk/collect', 'globe'], ['inbox', '新着の整理', '#/desk', 'inbox']]],
   ['作る', [['create', '生成', '#/create', 'pencil'], ['results', '生成結果', '#/create/results', 'image']]],
-  ['ツール', [['comike', 'コミケモード', '#/comike', 'map'], ['transfer', '写真・動画を PC へ送る', '#/transfer', 'upload'], ['game', 'ゲームを遊ぶ準備', '#/game', 'game']]],
+  ['ツール', [['comike', 'コミケモード', '#/comike', 'map'], ['transfer', '写真・動画を PC へ送る', '#/transfer', 'upload']]],
   ['', [['settings', '設定', '#/settings', 'settings']]],
 ];
 

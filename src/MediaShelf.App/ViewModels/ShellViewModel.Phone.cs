@@ -109,8 +109,8 @@ public sealed partial class ShellViewModel
                 return await ChangeAsync(request, (works, a) => LaunchForPhoneAsync(works[0], Text(a, "exe")));
             case "play-state":
                 return Answer(PlayStateForPhone(args));
-            case "play-view":
-                return await PlayViewForPhoneAsync(args);
+            case "play-window":
+                return Answer(await PlayWindowForServerAsync(args));
             case "undo":
                 return await UndoForPhoneAsync(args);
             default:

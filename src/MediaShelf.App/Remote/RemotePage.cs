@@ -97,8 +97,7 @@ internal sealed class RemotePage : UserControl
         _body.Children.Add(Card("公開フォルダー", _rootsPanel,
             "スマホから見せるフォルダーです。「スマホから書き込める」にしたフォルダーには、スマホから写真を送れます。"));
         _body.Children.Add(Card("外からつなぐ", _pcPanel, null));
-        _body.Children.Add(Card("スマホでゲームを遊ぶ", _gamePanel,
-            "PC で動かしたゲームの映像と音を、スマホに送って遊べます。PC に Sunshine、スマホに Moonlight（どちらも無料）を入れて使います。"));
+        _body.Children.Add(Card("スマホでゲームを遊ぶ", Wrap("PC を鍵をかけずにつけておけば、MediaShelf Go でゲームを押して「PC で起動する」を押すと、PC で動いたゲームの窓が Go に映り、Go の十字ボタン・決定・戻るのボタンとタップで遊べます。遊んでいる間は、PC のキーボードとマウスをゲームが使います。", _sub), null));
         _body.Children.Add(Card("設定", BuildSettings(), null));
         _body.Children.Add(Card("転送の記録", _historyPanel, null));
         column.Children.Add(_body);
@@ -128,7 +127,6 @@ internal sealed class RemotePage : UserControl
     {
         _sample = true;
         _timer.Stop();
-        RenderGame(installed: false, installing: false, "");
         Render(System.Text.Json.Nodes.JsonNode.Parse(SampleState)!.AsObject());
         RenderHistory(System.Text.Json.Nodes.JsonNode.Parse(SampleHistory)!.AsObject());
     }
@@ -207,7 +205,6 @@ internal sealed class RemotePage : UserControl
             return;
         }
         Render(_state);
-        RenderGame(GameStream.IsInstalled, GameStream.IsInstalling, GameStream.Problem);
         await RefreshHistoryAsync();
     }
 
@@ -391,60 +388,6 @@ internal sealed class RemotePage : UserControl
             ? $"ffmpeg：見つかりました（{(version.Length > 0 ? version : "版は不明")}）"
             : "ffmpeg：見つかりません（HEIC の写真・動画のサムネイルと低画質版が作れません）";
         _pcPanel.Children.Add(Text(ffText, 13, found ? _sub : _danger, margin: new Thickness(0, 10, 0, 0)));
-    }
-
-    // ---- スマホでゲームを遊ぶ（2026-12-17） ----
-
-    private readonly StackPanel _gamePanel = new();
-    private (bool, bool, string)? _gameShown;
-
-    private void RenderGame(bool installed, bool installing, string problem)
-    {
-        if (_gameShown == (installed, installing, problem))
-            return;
-        _gameShown = (installed, installing, problem);
-        _gamePanel.Children.Clear();
-        _gamePanel.Children.Add(Text(installed ? "Sunshine：入っています" : installing ? "Sunshine：入れています…（Windows の許可が出たら「はい」を押してください）" : "Sunshine：この PC に入っていません", 13, installed ? _ink : _sub,
-            margin: new Thickness(0, 8, 0, 0)));
-        if (problem.Length > 0)
-            _gamePanel.Children.Add(Wrap(problem, _danger));
-        var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        if (installed)
-        {
-            buttons.Children.Add(Open("Sunshine の設定を開く", GameStream.SetupAddress));
-            _gamePanel.Children.Add(Wrap("はじめて使うときは、Sunshine の設定で名前とパスワードを決めます。スマホの Moonlight でこの PC を選ぶと数字が出るので、Sunshine の設定の「PIN」に入れるとつながります。", _sub));
-            _gamePanel.Children.Add(Wrap("設定のページは、この PC の中だけのページです。ブラウザーが証明書の警告を出しますが、「詳細」から開けます。", _sub));
-        }
-        else
-        {
-            var install = MakeButton(installing ? "入れています…" : "Sunshine を入れる");
-            install.Click += async (_, _) =>
-            {
-                if (!Confirm("この PC に Sunshine を入れます。\n\n・配布元：LizardByte（オープンソース。ライセンスは GPL-3.0）\n・Windows の winget で入れます。途中で Windows の許可が出ます\n・Windows の起動と一緒に動き、家の中の機器から画面を見られるようになります（PIN でつないだ機器だけ）"))
-                    return;
-                var work = GameStream.InstallAsync();
-                RenderGame(GameStream.IsInstalled, GameStream.IsInstalling, GameStream.Problem);
-                await work;
-                RenderGame(GameStream.IsInstalled, GameStream.IsInstalling, GameStream.Problem);
-            };
-            (install.IsEnabled, install.Margin) = (!installing, new Thickness(0, 0, 8, 0));
-            buttons.Children.Add(install);
-            buttons.Children.Add(Open("配布ページを開く", GameStream.ReleasesAddress));
-        }
-        _gamePanel.Children.Add(buttons);
-        _gamePanel.Children.Add(Wrap("スマホには、App Store か Google Play で「Moonlight Game Streaming」を入れます。MediaShelf Go の「ツール › ゲームを遊ぶ準備」からも開けます。", _sub));
-
-        Button Open(string label, string address)
-        {
-            var button = MakeButton(label);
-            button.Margin = new Thickness(0, 0, 8, 0);
-            button.Click += (_, _) =>
-            {
-                try { using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(address) { UseShellExecute = true }); }
-                catch (System.ComponentModel.Win32Exception) { Show("ブラウザーを開けませんでした。\n" + address); }
-            };
-            return button;
-        }
     }
 
     private async Task RefreshHistoryAsync()

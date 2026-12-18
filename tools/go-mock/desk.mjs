@@ -15,7 +15,7 @@ const fileOf = (m, i) => {
 };
 let seq = 0;
 const played = new Map();
-const unfilled = new Set();   // 「元の窓に戻す」を押した作品   // 起動した作品 → 時刻（play-state は 2.5 秒は読み込み中、そのあと窓が出たと答える）
+export const playInputs = [];   // /api/play/input で届いたもの（確かめるため）
 const work = (m, inbox, folder) => {
   const i = seq++;
   return { file: fileOf(m, i), id: `w${i}`, m, title: `${names[i % names.length]} ${i + 1}`, author: i % 3 ? '灯台工房' : null, kind: kinds[m], single: m !== 'm5', name: `架空の作品 ${i + 1}`, ext: '.png', folder,
@@ -36,7 +36,7 @@ function madeWork(i, at) {
   return { id: `gen:${i + 1}`, kind: 'image', single: true, title: new Date(at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }), author: '架空のモデル', name: `架空の絵 ${i + 1}`, ext: '.png', size: 3e5, added: new Date(at).toISOString(), at: at / 1000,
     prompt: 'lighthouse, night sky, beach', v: '1', file: { root: addWorkRoot(`架空の絵 ${i + 1}.png`, 'image'), name: `架空の絵 ${i + 1}.png`, kind: 'image', open: null, mime: 'image/png' } };
 }
-let making = null, sunshine = false, installing = 0, pad = false, padInstalling = 0;
+let making = null;
 const run = () => (making ? { active: true, title: '生成しています', step: '', message: `${making.n} / 4`, fraction: making.n * 25, adopted: making.n, target: 4, clip: false, shown: true }
   : { active: false, title: '', step: '', message: '', fraction: 0, adopted: 0, target: 0, clip: false, shown: false });
 const say = (message, more = {}) => [200, { message, ...more }];
@@ -97,9 +97,6 @@ function answer(op, a) {
       const off = a.offset ?? 0;
       return [200, { total: list.length, offset: off, items: list.slice(off, off + 60), hidden: false }];
     }
-    case 'game-ready': if (installing && !--installing) sunshine = true; if (padInstalling && !--padInstalling) pad = true; return [200, { sunshine, installing: installing > 0, problem: null, pad, padInstalling: padInstalling > 0, padProblem: '' }];
-    case 'game-install': installing = 2; return [200, { sunshine, installing: true, problem: null, pad, padInstalling: padInstalling > 0, padProblem: '' }];
-    case 'game-pad-install': padInstalling = 2; return [200, { sunshine, installing: installing > 0, problem: null, pad, padInstalling: true, padProblem: '' }];
     case 'places':
       if (a.q) return [200, { places: places.filter((x) => x[1].includes(a.q)).map(([root, path, text]) => ({ root, path, text, more: null })) }];
       if (a.root) return [200, { here: a.path.replaceAll('\\', ' › '), places: a.path.split('\\').length > 2 ? [] : ['架空サークル', '灯台工房', '風景'].map((n, i) => ({ root: a.root, path: `${a.path}\\${n}`, text: n, more: i < 2 })) }];
@@ -115,8 +112,7 @@ function answer(op, a) {
     case 'tags': for (const w of picked) w.tags = [...new Set([...w.tags, ...a.add])].filter((t) => !a.remove.includes(t)); return say(`${named}のタグを変えました`);
     case 'rename': if (/[\\/:*?"<>|]/.test(a.name)) return refuse('名前に使えない文字があります'); picked[0].name = picked[0].title = a.name; return say(`名前を「${a.name}」に変えました`);
     case 'play': if (picked[0].id.endsWith('3') && !a.exe) return [200, { message: '起動する EXE を選んでください', choices: ['架空のゲーム.exe', '設定.exe'] }]; played.set(picked[0].id, Date.now()); return say(`${named}を PC で起動しました`);
-    case 'play-state': { const at = played.get(a.ids?.[0]); if (at == null) return [200, { state: 'none' }]; const seconds = Math.round((Date.now() - at) / 1000); return [200, Date.now() - at < 2500 ? { state: 'loading', seconds } : { state: 'ready', seconds, moved: true, fill: !unfilled.has(a.ids[0]) }]; }
-    case 'play-view': if (a.fill) unfilled.delete(a.ids[0]); else unfilled.add(a.ids[0]); return say(a.fill ? 'ゲームだけを PC の主の画面いっぱいに映しました' : 'ゲームの窓を元に戻しました');
+    case 'play-state': { const at = played.get(a.ids?.[0]); if (at == null) return [200, { state: 'none' }]; const seconds = Math.round((Date.now() - at) / 1000); return [200, Date.now() - at < 2500 ? { state: 'loading', seconds } : { state: 'ready', seconds }]; }
     case 'sites': return [200, { hidden: false, sites: sites.map(([source, name]) => ({ source, name, home: '' })) }];
     case 'site-open': page = 0; // 続けて 1 ページ目を返す
     // falls through
@@ -130,4 +126,27 @@ function answer(op, a) {
     case 'pause': paused = paused.filter((x) => x.source !== a.source); if (a.on) paused.push({ source: a.source, name: sites.find((s) => s[0] === a.source)?.[1] ?? a.source, reason: null }); return say(a.on ? '保存を止めました' : '保存を再開しました');
     default: return [404, { error: 'not_found', message: 'その操作はありません' }];
   }
+}
+
+// ---------- Go の中でゲームを遊ぶ（ADR 0022）：起動して 2.5 秒たつと窓が出て、絵が 1 秒ごとに変わる ----------
+export async function handlePlay(req, res, p, url, send, readBody) {
+  if (p === '/api/play/frame') {
+    const id = url.searchParams.get('id') ?? '';
+    const at = played.get(id);
+    if (at == null || Date.now() - at < 2500) { send(res, 409, { error: 'no_window', message: 'PC にゲームの窓がありません' }); return true; }
+    const seq = Math.floor((Date.now() - at) / 1000);
+    if (seq <= Number(url.searchParams.get('after') ?? 0)) { await new Promise((r) => setTimeout(r, 300)); res.writeHead(204, { 'X-Frame': String(seq), 'Cache-Control': 'no-store' }); res.end(); return true; }
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#1F3A5F"/><rect x="40" y="320" width="560" height="120" rx="12" fill="#0B1424" stroke="#9FB4D9"/><text x="70" y="380" font-size="28" fill="#FFFFFF" font-family="sans-serif">架空のゲームの画面 ${seq}</text></svg>`;
+    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'X-Frame': String(seq), 'Cache-Control': 'no-store' });
+    res.end(svg);
+    return true;
+  }
+  if (p === '/api/mock/play-inputs') { send(res, 200, playInputs); return true; }
+  if (p === '/api/play/input' && req.method === 'POST') {
+    const body = await readBody(req);
+    playInputs.push(body);
+    send(res, played.has(body.id) ? 200 : 409, played.has(body.id) ? { ok: true } : { error: 'no_window' });
+    return true;
+  }
+  return false;
 }

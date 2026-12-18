@@ -40,6 +40,8 @@ public sealed class RemoteOptions
 
     /// <summary>MediaShelf 本体への頼みごと（整理と集める。2026-12-17）。なければ使えない。</summary>
     public Desk.IDesk? Desk { get; init; }
+    /// <summary>Go の中でゲームを遊ぶ（窓の絵とキー・マウス。ADR 0022）。なければ /api/play は 404。</summary>
+    public Desk.IGamePlay? Play { get; init; }
     /// <summary>公開フォルダーの中の書庫・PDF を本として読むもの。null なら、ファイルとして保存するだけ。</summary>
     public IBookFiles? Books { get; init; }
     public TimeZoneInfo LocalZone { get; init; } = TimeZoneInfo.Local;

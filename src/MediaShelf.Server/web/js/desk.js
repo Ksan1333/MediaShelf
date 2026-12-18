@@ -4,7 +4,7 @@
 // どれも PC の MediaShelf 本体がする。閉じていれば PC が窓を出さずに起こすので、起きるまで少し待って頼み直す（409 desk_starting）。
 import { net, reconnect, request, store } from './api.js';
 import { closeSite, showCollect, showSite } from './desk-collect.js';
-import { hasPad, hasSunshine, openMoonlight } from './game.js';
+import { openPlayer } from './play.js';
 import { icon } from './icons.js';
 import { canOpenWork, openWork } from './files.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, esc, h, markSlot, setScreen, swapTo, viewButton, viewSheet } from './main.js';
@@ -289,68 +289,12 @@ function gameSheet(w, menu) {
   actionSheet({ title: w.title, sub: [w.author, KINDS[w.kind], fmtSize(w.size)].filter(Boolean).join('、') }, actions);
 }
 
-/** PC でゲームを起動する。映像・音・タップは Moonlight（iPhone のアプリ）が受け持つので、ここは起動だけ（ADR 0019） */
+/** PC でゲームを起動し、Go の中で遊ぶ画面を開く（ADR 0022） */
 async function playGame(w, exe = '') {
   let r;
   try { r = await desk('play', { ids: [w.id], exe }, { waiting: () => say('PC の MediaShelf を起こしています…') }); } catch (e) { await ask({ title: '起動できませんでした', body: e.message, cancel: '閉じる' }); return; }
   if (r.choices) { actionSheet({ title: '起動するファイル', sub: '選んだものを、次からも使います' }, r.choices.map((c) => ({ icon: icon.file(20), label: c, run: () => playGame(w, c) }))); return; }
-  if (await hasSunshine() === false) {
-    if (await ask({ title: r.message, body: 'スマホで遊ぶには、PC に Sunshine、スマホに Moonlight のアプリが要ります。この PC には、まだ Sunshine が入っていません。', ok: '入れ方を見る', cancel: '閉じる' }) === 'ok') location.hash = '#/game';
-    return;
-  }
-  followGame(w, r.message);
-}
-
-/**
- * 起動したあと（2026-12-18 ユーザー「起動がかなり遅い」「Moonlightが立ち上がらず、接続方法を説明される」）：PC がゲームの窓を見つけるまで
- * 2 秒おきに様子（play-state）を聞いて出し、いつでも押せる「Moonlight を開く」を置く。外付けの HDD のゲームは窓が出るまで 1 分ほどかかる
- */
-async function followGame(w, message) {
-  document.querySelector('.ask')?.remove();
-  const el = h(`<div class="ask" role="dialog" aria-modal="true"><div class="sheet"><div class="grab"></div>
-    <h2 class="ask-title"></h2><p class="sub play-state" style="font-size:14px" role="status"></p>
-    <div class="btns"><button class="btn primary block" data-r="moon">${icon.play(20)}Moonlight を開く</button>
-    <button class="btn block" data-r="view" hidden></button><button class="btn block" data-r="guide">準備の手順</button><button class="btn block plain-btn" data-r="close">閉じる</button></div></div></div>`);
-  let open = true;
-  const close = () => { open = false; el.remove(); };
-  const show = (title, body) => { el.querySelector('.ask-title').textContent = title; el.querySelector('.play-state').textContent = body; };
-  el.addEventListener('click', (e) => { if (e.target === el) close(); });
-  el.querySelector('[data-r="close"]').addEventListener('click', close);
-  el.querySelector('[data-r="guide"]').addEventListener('click', () => { close(); location.hash = '#/game'; });
-  el.querySelector('[data-r="moon"]').addEventListener('click', () => { close(); openMoonlight(); });
-  // ゲームだけを映す・元の窓に戻す（2026-12-18 ユーザー指摘「パソコン全体の画面がでてしまう」）
-  const view = el.querySelector('[data-r="view"]');
-  let fill = false;
-  const showView = (on) => { fill = on; view.hidden = false; view.textContent = on ? 'PC の窓を元に戻す' : 'ゲームだけを映す'; };
-  view.addEventListener('click', async () => {
-    view.disabled = true;
-    try {
-      const r = await desk('play-view', { ids: [w.id], fill: !fill });
-      showView(!fill);
-      show('ゲームの窓が出ました', `${fill ? 'PC の主の画面に、ゲームだけを大きく映しています。' : 'PC のゲームの窓を元に戻しました。'}Moonlight で「Desktop」を開くと遊べます。`);
-      say(r.message);
-    } catch (e) { say(e.message); }
-    view.disabled = false;
-  });
-  document.body.append(el);
-  show(message, 'PC でゲームを読み込んでいます…');
-  const started = Date.now();
-  while (open && el.isConnected) {
-    let s;
-    try { s = await desk('play-state', { ids: [w.id] }); } catch { break; }
-    if (!open) break;
-    if (s.state === 'ready') {
-      const pad = await hasPad();
-      show('ゲームの窓が出ました', `${s.fill ? 'PC の主の画面に、ゲームだけを大きく映しています。' : s.moved ? 'PC の主の画面へ移しました。' : ''}Moonlight で「Desktop」を開くと遊べます。${pad === false ? '画面のボタンを使うには、PC にゲームパッドの部品が要ります（「準備の手順」の 2）。' : ''}`);
-      showView(!!s.fill);
-      break;
-    }
-    if (s.state === 'exited') { show('ゲームが終わりました', '窓が出る前に終わりました。PC で一度起動して、エラーが出ていないか見てください。'); break; }
-    if (s.state === 'slow') { show('まだ窓が出ません', '3 分たっても窓が出ません。ゲームのドライブが遅いか、PC の画面で何か聞かれているのかもしれません。Moonlight で PC の画面を見られます。'); break; }
-    if (s.state !== 'loading') break;
-    show(message, `PC でゲームを読み込んでいます…（${Math.max(s.seconds ?? 0, Math.round((Date.now() - started) / 1000))} 秒）外付けのドライブのゲームは 1 分ほどかかります`);
-    await sleep(2000);
-  }
+  openPlayer(w);   // PC で窓が出るまで「読み込んでいます」を出し、出たらゲームの絵とボタン（ADR 0022）
 }
 
 /** 1 つ選ぶシート */

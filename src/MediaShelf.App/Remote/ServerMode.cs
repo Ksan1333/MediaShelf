@@ -141,6 +141,7 @@ internal sealed class ServerHost(Application app)
         _comike = new PhoneComike(work);
         ShelfProblem = problem;
         RemoteServer? server = null;
+        var desk = new DeskClient(); // 2026-12-17: 整理と集めるは、本体に頼む
         try
         {
             server = RemoteServer.Create(new RemoteOptions
@@ -153,7 +154,8 @@ internal sealed class ServerHost(Application app)
                 Resizer = new WpfImageResizer(),
                 Shelf = shelf,
                 Comike = _comike,
-                Desk = new DeskClient(), // 2026-12-17: 整理と集めるは、本体に頼む
+                Desk = desk,
+                Play = new GamePlayer(desk), // 2026-12-18: Go の中でゲームを遊ぶ（ADR 0022）
                 Books = shelf,
                 Mdns = true,
             });

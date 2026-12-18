@@ -44,6 +44,7 @@ internal static class Endpoints
         ComikeApi.Map(app, st);
         // 整理と集める（MediaShelf 本体に頼む）
         DeskApi.Map(app, st);
+        PlayApi.Map(app, st);
         // PC の持ち主だけ（MediaShelf 本体の設定の「スマホから見る」）
         AdminApi.Map(app, st);
         app.Map("/api/{**rest}", (RequestDelegate)(_ => Task.FromException(ApiError.NotFound("その API はありません"))));
