@@ -11,7 +11,7 @@ public sealed partial class ShellViewModel
 {
     /// <summary>まとめる（進み具合を作業の欄に出す）。中止したら OperationCanceledException（書きかけの zip は消してある）。</summary>
     private async Task<VolumeMergeSummary> MergeVolumesWithProgressAsync(IReadOnlyList<(RootStatus Root, VolumeBundlePlan Plan)> plans,
-        CancellationToken cancellationToken)
+        ISet<string> receiving, CancellationToken cancellationToken)
     {
         var activity = BeginActivity($"巻をまとめています（0 / {plans.Count:N0} シリーズ）", ScanAllCancelCommand);
         activity.Percent = 0;
@@ -34,6 +34,13 @@ public sealed partial class ShellViewModel
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var (root, plan) = plans[k];
+                // まとめている間に漫画を入れ始めたら、そのフォルダーの残りは次の走査に回す（同じディスクの取り合いにしない）
+                if (receiving.Contains(plan.Folder) || await Task.Run(() => VolumeBundles.IsReceiving(plan.Folder, VolumeBundles.ArrivalWait), cancellationToken))
+                {
+                    receiving.Add(plan.Folder);
+                    before += sizes[k];
+                    continue;
+                }
                 var index = k;
                 var offset = before;
                 var progress = new ForwardProgress<VolumeMergeProgress>(p => throttled.Report(p with

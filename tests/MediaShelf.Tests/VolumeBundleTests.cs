@@ -25,6 +25,14 @@ public sealed class VolumeBundleTests : IDisposable
 
     private string Folder => _temp.Combine("shelf");
 
+    /// <summary>何分か前に入った書庫にする（フォルダーに入った時刻は、作った日時と更新日時の新しいほう）。</summary>
+    private static void Age(string file, int minutes)
+    {
+        var at = DateTime.UtcNow.AddMinutes(-minutes);
+        File.SetCreationTimeUtc(file, at);
+        File.SetLastWriteTimeUtc(file, at);
+    }
+
     private string Volume(string name, int pages, string tag = "")
     {
         Directory.CreateDirectory(Folder);
@@ -210,8 +218,21 @@ public sealed class VolumeBundleTests : IDisposable
 
         Assert.Empty(VolumeBundles.Plan(Folder));
         foreach (var file in Directory.GetFiles(Folder))
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-2));
+            Age(file, 2);
         Assert.Single(VolumeBundles.Plan(Folder));
+
+        // 2026-12-18: 次々に入れている途中のフォルダーは、入れ終わるまでまとめない（同じディスクの取り合いで、どちらも遅くなる）
+        Assert.True(VolumeBundles.IsReceiving(Folder, TimeSpan.FromMinutes(5)));
+        foreach (var file in Directory.GetFiles(Folder))
+            Age(file, 10);
+        Assert.False(VolumeBundles.IsReceiving(Folder, TimeSpan.FromMinutes(5)));
+        Assert.Null(VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder)), new FakeRecycleBin()).Error);
+        Assert.False(VolumeBundles.IsReceiving(Folder, TimeSpan.FromMinutes(5))); // 今まとめた zip は、入れたものに数えない
+
+        // 元の更新日時を引き継いだコピーも、入った時刻で見る
+        File.SetLastWriteTimeUtc(Volume("Kakuu_Hon_v03.rar", 1), DateTime.UtcNow.AddYears(-1));
+        Assert.Empty(VolumeBundles.Plan(Folder));
+        Assert.True(VolumeBundles.IsReceiving(Folder, TimeSpan.FromMinutes(5)));
     }
 
     [Fact]
@@ -283,7 +304,7 @@ public sealed class VolumeBundleTests : IDisposable
                 Rar(Path.Combine(folder, name), [Text("001.png", folder + name)]);
         }
         foreach (var file in Directory.GetFiles(_temp.Combine("E", "lib"), "*", SearchOption.AllDirectories))
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5)); // 走査のときは、更新から 1 分たった書庫だけまとめる
+            Age(file, 10); // 走査のときは、更新から 1 分たった書庫だけまとめる
         var rootId = library.AddRoot(_temp.Combine("E", "lib")).Root!.Id;
         library.ScanRoot(library.GetRoots().Single());
         Assert.Equal(4, library.ListWorks().Count(w => w.Availability == MediaShelf.Core.Model.Availability.Online));
@@ -294,6 +315,11 @@ public sealed class VolumeBundleTests : IDisposable
         var plans = library.PlanVolumeMerges(root, null);
         Assert.Equal(Path.Combine(marked, "Kakuu_Hon.zip"), Assert.Single(plans).Target);
         Assert.Empty(library.PlanVolumeMerges(root, ["ほか"])); // フォルダーだけの走査では、その中だけ
+        var arriving = Rar(Path.Combine(marked, "Kakuu_Hon_v09.rar"), [Text("001.png", "v9")]);
+        var receiving = new List<string>();
+        Assert.Empty(library.PlanVolumeMerges(root, null, receiving)); // 入れている途中
+        Assert.Equal([marked], receiving);
+        File.Delete(arriving);
         var summary = library.MergeVolumes([.. plans.Select(plan => (root, plan))], null, CancellationToken.None);
         library.ScanRoot(root);
 
@@ -362,7 +388,7 @@ public sealed class VolumeBundleTests : IDisposable
                 Rar(Path.Combine(lib, folder, name), [Text("001.png", folder + name)]);
         }
         foreach (var file in Directory.GetFiles(lib, "*", SearchOption.AllDirectories))
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+            Age(file, 10);
         var rootId = library.AddRoot(lib).Root!.Id;
         var book = library.GetMediaDefinitions().First(m => m.OpenAs == MediaShelf.Core.Model.MediaKind.Manga);
         library.SaveMediaDefinition(book.Id, book.Name, book.Icon, book.OpenAs, book.Extensions,
@@ -422,7 +448,7 @@ public sealed class VolumeBundleTests : IDisposable
             using var entry = zip.CreateEntry("Kakuu_Hon_03.rar", CompressionLevel.NoCompression).Open();
             entry.Write(three);
         }
-        File.SetLastWriteTimeUtc(bundle, DateTime.UtcNow.AddMinutes(-5));
+        Age(bundle, 10);
         Assert.True(VolumeBundles.NeedsRework(bundle));
 
         var plan = Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero));
@@ -451,7 +477,7 @@ public sealed class VolumeBundleTests : IDisposable
             zip.CreateEntryFromFile(Volume("Kakuu_Hon_02.rar", 1), "Kakuu_Hon_02.rar", CompressionLevel.NoCompression);
         }
         File.Delete(Path.Combine(Folder, "Kakuu_Hon_02.rar"));
-        File.SetLastWriteTimeUtc(bundle, DateTime.UtcNow.AddMinutes(-5));
+        Age(bundle, 10);
 
         Assert.Null(VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin()).Error);
 
@@ -544,7 +570,7 @@ public sealed class VolumeBundleTests : IDisposable
         foreach (var name in new[] { "Aaa_v01.rar", "Aaa_v02.rar", "Bbb_v01.rar", "Bbb_v02.rar" })
             Rar(Path.Combine(shelf, name), [Text("001.png", name)]);
         foreach (var file in Directory.GetFiles(shelf))
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+            Age(file, 10);
         var rootId = library.AddRoot(_temp.Combine("E", "lib")).Root!.Id;
         library.SetFolderSetting(new FolderSetting(rootId, "商業", null, null, MergeVolumes: true));
         var root = library.GetRoots().Single();
@@ -577,7 +603,7 @@ public sealed class VolumeBundleTests : IDisposable
         foreach (var name in new[] { "Aaa_v01.rar", "Aaa_v02.rar", "Bbb_v01.rar", "Bbb_v02.rar" })
             Rar(Path.Combine(shelf, name), [Text("001.png", name)]);
         foreach (var file in Directory.GetFiles(shelf))
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+            Age(file, 10);
         var rootId = library.AddRoot(_temp.Combine("E", "lib")).Root!.Id;
         library.SetFolderSetting(new FolderSetting(rootId, "商業", null, null, MergeVolumes: true));
         var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), new Dialogs(),
@@ -616,7 +642,7 @@ public sealed class VolumeBundleTests : IDisposable
         foreach (var name in new[] { "Aaa_v01.rar", "Aaa_v02.rar", "Bbb_v01.rar", "Bbb_v02.rar", "Ccc.rar" })
             Rar(Path.Combine(shelf, name), [Text("001.png", name)]);
         foreach (var file in Directory.GetFiles(shelf))
-            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+            Age(file, 10);
         var rootId = library.AddRoot(lib).Root!.Id;
         var book = library.GetMediaDefinitions().First(m => m.OpenAs == MediaShelf.Core.Model.MediaKind.Manga);
         library.SaveMediaDefinition(book.Id, book.Name, book.Icon, book.OpenAs, book.Extensions,

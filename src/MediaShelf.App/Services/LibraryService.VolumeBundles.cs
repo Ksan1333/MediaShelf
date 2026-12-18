@@ -26,9 +26,10 @@ public sealed partial class LibraryService
     /// 走査の前にまとめるシリーズ。まとめるフォルダーは、フォルダーの設定「巻をまとめる」を付けたフォルダー（そのフォルダーだけ）と、
     /// 「巻をまとめる」を選んだ本のメディア（2026-12-01 ユーザー希望「メディアがドキュメントの場合に、設定で巻をまとめるか否か選べると👍」）の
     /// 対象フォルダーとその中のすべてのフォルダー（除外するフォルダー・@tmp・隠しフォルダーは除く）。走査する範囲の外・保管のフォルダーではまとめない。
+    /// 書庫を入れている途中のフォルダー（<see cref="VolumeBundles.IsReceiving"/>）はまとめず、receiving に足す。
     /// folders はフォルダーだけの走査のときの範囲（null はルート全体）。ディスクを見るので画面のスレッドでは呼ばない。
     /// </summary>
-    public IReadOnlyList<VolumeBundlePlan> PlanVolumeMerges(RootStatus root, IReadOnlyCollection<string>? folders)
+    public IReadOnlyList<VolumeBundlePlan> PlanVolumeMerges(RootStatus root, IReadOnlyCollection<string>? folders, ICollection<string>? receiving = null)
     {
         if (root.State != RootState.Online || root.CurrentPath is not { } rootPath || recycleBin is null)
             return [];
@@ -67,7 +68,12 @@ public sealed partial class LibraryService
                 continue;
             try
             {
-                plans.AddRange(VolumeBundles.Plan(folder));
+                if (VolumeBundles.Plan(folder) is not { Count: > 0 } found)
+                    continue;
+                if (VolumeBundles.IsReceiving(folder, VolumeBundles.ArrivalWait))
+                    receiving?.Add(folder);
+                else
+                    plans.AddRange(found);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

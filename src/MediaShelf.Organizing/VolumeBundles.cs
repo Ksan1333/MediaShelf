@@ -74,6 +74,32 @@ public static partial class VolumeBundles
     [GeneratedRegex(@"^(?<stem>.+?) \(\d+\)$")]
     private static partial Regex CopyNumber();
 
+    /// <summary>この間に書庫が入ったフォルダーは、まだ入れている途中とみる。</summary>
+    public static readonly TimeSpan ArrivalWait = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// 書庫を入れている途中のフォルダーか（within の間に、まとめた zip でない書庫が入った）。途中でまとめると、同じディスクのコピーと
+    /// 取り合いになって両方が遅くなる（2026-12-18 ユーザー「漫画の自動zip結合がめっちゃ時間かかってる」。外付けの HDD で 1 秒に 1〜4 MB だった）。
+    /// </summary>
+    public static bool IsReceiving(string folder, TimeSpan within)
+    {
+        if (within <= TimeSpan.Zero)
+            return false;
+        var since = DateTime.UtcNow - within;
+        try
+        {
+            return new DirectoryInfo(folder).EnumerateFiles()
+                .Any(f => ArchiveExtensions.Contains(f.Extension) && ArrivedUtc(f) > since && !IsBundle(f.FullName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>フォルダーに入った時刻（コピーは元の更新日時を引き継ぐことがあるので、作った日時も見る）。</summary>
+    private static DateTime ArrivedUtc(FileInfo file) => file.CreationTimeUtc > file.LastWriteTimeUtc ? file.CreationTimeUtc : file.LastWriteTimeUtc;
+
     /// <summary>
     /// フォルダーのすぐ下の書庫から、まとめるシリーズを決める（中のフォルダーは見ない）。巻が 2 つ以上あるシリーズと、rar など zip でない書庫（巻が 1 つ・巻の番号がないものも。zip に詰め替える）。
     /// すでにまとめた zip（中身が書庫だけの zip で、名前に巻の番号がないもの）があれば、そこへ足す。前に落ちて残った書きかけは消す。
@@ -102,7 +128,7 @@ public static partial class VolumeBundles
             }
             if ((attributes & (FileAttributes.Hidden | FileAttributes.System)) != 0 || !ArchiveExtensions.Contains(Path.GetExtension(path)))
                 continue;
-            if (File.GetLastWriteTimeUtc(path) > newest)
+            if (ArrivedUtc(new FileInfo(path)) > newest)
                 continue;
             files.Add(path);
         }

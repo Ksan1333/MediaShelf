@@ -171,16 +171,17 @@ public sealed partial class ShellViewModel
             // 2026-12-01。ADR 0015: 「巻を 1 つの zip にまとめる」を選んだメディア・フォルダーは、走査より先に、すべてのルートの巻をまとめる
             // （2026-12-01 ユーザー指摘「走査中としかでてなくていまどのまんがをどこまで進めたのかがわかりにくい」: 前はルートごとに走査の直前にまとめていたので、
             // 前のルートの走査が終わるまでまとめ始めず、「走査中」しか出なかった。今は何シリーズ目か・どのまんがのどの巻か・段階・大きさを出す）
+            var receiving = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // 書庫を入れている途中なので、まとめなかったフォルダー
             var mergePlans = new List<(RootStatus Root, MediaShelf.Organizing.VolumeBundlePlan Plan)>();
             foreach (var root in roots.Where(r => r.State == RootState.Online))
             {
                 var part = folders?.GetValueOrDefault(root.Root.Id);
-                var found = await Task.Run(() => _library.PlanVolumeMerges(root, part), cancellationToken);
+                var found = await Task.Run(() => _library.PlanVolumeMerges(root, part, receiving), cancellationToken);
                 mergePlans.AddRange(found.Select(plan => (root, plan)));
             }
             if (mergePlans.Count > 0)
             {
-                var merged = await MergeVolumesWithProgressAsync(mergePlans, cancellationToken);
+                var merged = await MergeVolumesWithProgressAsync(mergePlans, receiving, cancellationToken);
                 bundled += merged.Bundles;
                 bundledVolumes += merged.Volumes;
                 bundleErrors.AddRange(merged.Errors);
@@ -241,6 +242,8 @@ public sealed partial class ShellViewModel
                 if (bundleErrors.Count > 0 && auto is null)
                     _dialogs.ShowInfo("まとめられなかったシリーズがあります", "これらのシリーズは元の書庫のまま残しています。", bundleErrors);
             }
+            if (receiving.Count > 0)
+                StatusText += "・漫画を入れている途中なので、巻はまとめていません（5 分入らなくなってからの走査でまとめます）";
             if (before is not null && added > 0)
                 _registeredAiTagging = TagRegisteredWithAiAsync(before); // 裏で付ける（走査は待たない。進み具合は AI のタグの欄）
         }
