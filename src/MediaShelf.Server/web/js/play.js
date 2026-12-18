@@ -20,7 +20,7 @@ export function openPlayer(w) {
     <div class="pl-top"><button class="pl-btn" data-act="close" aria-label="閉じる">${icon.close(20)}</button>
       <div class="pl-title">${esc(w.title)}</div>
       <button class="pl-btn" data-act="pad" aria-label="ボタンを隠す" aria-pressed="true">${icon.game(20)}</button></div>
-    <div class="pl-stage"><img class="pl-screen" alt="" draggable="false"><p class="pl-msg" role="status">PC でゲームを読み込んでいます…</p></div>
+    <div class="pl-stage"><canvas class="pl-screen" width="0" height="0"></canvas><p class="pl-msg" role="status">PC でゲームを読み込んでいます…</p></div>
     <div class="pl-pad">
       <div class="pl-dpad">${PAD.map(([k, t, l]) => `<button class="pl-key pl-${k}" data-key="${k}" aria-label="${l}">${t}</button>`).join('')}</div>
       <div class="pl-small">${SMALL.map(([k, t]) => `<button class="pl-key" data-key="${k}">${t}</button>`).join('')}</div>
@@ -29,7 +29,21 @@ export function openPlayer(w) {
   document.body.append(el);
   const img = el.querySelector('.pl-screen');
   const msg = el.querySelector('.pl-msg');
-  let open = true, shown = null;
+  let open = true, shown = false;
+  const ctx = img.getContext('2d');
+  /** 届いた絵を裏で読み終えてから描き替える（読む間も前の絵が残るので、ちらつかない） */
+  const draw = async (blob) => {
+    const url = URL.createObjectURL(blob);
+    try {
+      const pic = new Image();
+      pic.src = url;
+      await pic.decode();
+      if (img.width !== pic.naturalWidth || img.height !== pic.naturalHeight) [img.width, img.height] = [pic.naturalWidth, pic.naturalHeight];
+      ctx.drawImage(pic, 0, 0);
+      shown = true;
+      return true;
+    } catch { return false; } finally { URL.revokeObjectURL(url); }
+  };
   const say = (text) => { msg.textContent = text; msg.hidden = !text; };
 
   // ---------- 送る ----------
@@ -56,9 +70,9 @@ export function openPlayer(w) {
   // 絵のタップ：映っている絵の中の場所（0〜1）を左クリックとして送る。押したままなぞるとドラッグ
   const spot = (e) => {
     const r = img.getBoundingClientRect();
-    if (!img.naturalWidth || !r.width) return null;
-    const scale = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
-    const [cw, ch] = [img.naturalWidth * scale, img.naturalHeight * scale];
+    if (!img.width || !r.width) return null;
+    const scale = Math.min(r.width / img.width, r.height / img.height);
+    const [cw, ch] = [img.width * scale, img.height * scale];
     const [x, y] = [(e.clientX - r.left - (r.width - cw) / 2) / cw, (e.clientY - r.top - (r.height - ch) / 2) / ch];
     return x < 0 || y < 0 || x > 1 || y > 1 ? null : { x, y };
   };
@@ -89,7 +103,6 @@ export function openPlayer(w) {
   const close = () => {
     open = false;
     for (const key of [...held.keys()]) release(key);
-    if (shown) URL.revokeObjectURL(shown);
     el.remove();
     document.removeEventListener('visibilitychange', onHide);
   };
@@ -112,13 +125,8 @@ export function openPlayer(w) {
       if (!open) break;
       if (res?.status === 200) {
         after = Number(res.headers.get('X-Frame')) || after + 1;
-        const url = URL.createObjectURL(await res.blob());
-        img.src = url;
-        await img.decode().catch(() => {});
-        if (shown) URL.revokeObjectURL(shown);
-        shown = url;
-        fails = 0;
-        say('');
+        // 読めなかった絵は捨てて、前の絵のまま次を頼む
+        if (await draw(await res.blob().catch(() => new Blob()))) { fails = 0; say(''); }
         continue;
       }
       if (res?.status === 204) { after = Number(res.headers.get('X-Frame')) || after; fails = 0; continue; }
@@ -133,7 +141,8 @@ export function openPlayer(w) {
         continue;
       }
       fails++;
-      say(res ? 'PC から絵を受け取れません' : 'PC につながりません');
+      // 映っているあいだは、一瞬つながらないだけなら前の絵のまま黙って頼み直す（3 回続けば知らせる）
+      if (!shown || fails >= 3) say(res ? 'PC から絵を受け取れません' : 'PC につながりません');
       await sleep(Math.min(5000, 600 * fails));
     }
   })();

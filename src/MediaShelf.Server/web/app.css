@@ -600,8 +600,8 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 .pl-btn[aria-pressed="false"] { background: transparent; opacity: 0.7; }
 .pl-stage { position: relative; flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .pl-screen { width: 100%; height: 100%; object-fit: contain; }
-.pl-screen:not([src]) { visibility: hidden; }
-.pl-msg { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); margin: 0; text-align: center; font-size: 14px; color: rgba(255,255,255,0.85); pointer-events: none; }
+.pl-screen[width="0"] { visibility: hidden; }
+.pl-msg { position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); margin: 0; text-align: center; font-size: 14px; color: rgba(255,255,255,0.9); pointer-events: none; padding: 8px 12px; border-radius: 10px; background: rgba(0,0,0,0.6); }
 .pl-pad { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "small small small" "dpad . acts"; align-items: center; gap: 12px 8px; padding: 10px 14px calc(var(--safe-b) + 14px); }
 .player.no-pad .pl-pad { display: none; }
 .pl-key { display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 14px; background: rgba(255,255,255,0.16); color: #FFFFFF; font-weight: 700; font-size: 15px; touch-action: none; }

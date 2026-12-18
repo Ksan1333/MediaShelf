@@ -15,7 +15,8 @@ const fileOf = (m, i) => {
 };
 let seq = 0;
 const played = new Map();
-export const playInputs = [];   // /api/play/input で届いたもの（確かめるため）
+export const playInputs = [];
+let playFails = 0;   // /api/mock/play-fail のあと、絵を 2 回しくじる   // /api/play/input で届いたもの（確かめるため）
 const work = (m, inbox, folder) => {
   const i = seq++;
   return { file: fileOf(m, i), id: `w${i}`, m, title: `${names[i % names.length]} ${i + 1}`, author: i % 3 ? '灯台工房' : null, kind: kinds[m], single: m !== 'm5', name: `架空の作品 ${i + 1}`, ext: '.png', folder,
@@ -131,6 +132,7 @@ function answer(op, a) {
 // ---------- Go の中でゲームを遊ぶ（ADR 0022）：起動して 2.5 秒たつと窓が出て、絵が 1 秒ごとに変わる ----------
 export async function handlePlay(req, res, p, url, send, readBody) {
   if (p === '/api/play/frame') {
+    if (playFails > 0) { playFails--; send(res, 503, { error: 'mock' }); return true; }
     const id = url.searchParams.get('id') ?? '';
     const at = played.get(id);
     if (at == null || Date.now() - at < 2500) { send(res, 409, { error: 'no_window', message: 'PC にゲームの窓がありません' }); return true; }
@@ -142,6 +144,7 @@ export async function handlePlay(req, res, p, url, send, readBody) {
     return true;
   }
   if (p === '/api/mock/play-inputs') { send(res, 200, playInputs); return true; }
+  if (p === '/api/mock/play-fail') { playFails = 2; send(res, 200, { ok: true }); return true; }
   if (p === '/api/play/input' && req.method === 'POST') {
     const body = await readBody(req);
     playInputs.push(body);

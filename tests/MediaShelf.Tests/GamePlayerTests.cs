@@ -100,6 +100,19 @@ public sealed class GamePlayerTests
         await WaitAsync(() => { lock (window.Shots) return window.Shots.Contains(true); });
     }
 
+    [Fact]
+    public async Task ABriefBlackShot_KeepsTheLastFrame()
+    {
+        // 2026-12-18 ユーザー「やはりちらつきますね…送れなかった時は直前の画面をそのまま表示するとか」
+        var window = new FakeWindow();
+        var player = new GamePlayer(new FakeDesk(7), window.Windows, TimeSpan.FromMilliseconds(5));
+        var first = await player.FrameAsync("w1", 0, 960, CancellationToken.None);
+        window.BlackWhenPrinted = true;
+        var next = player.FrameAsync("w1", first!.Seq, 960, CancellationToken.None);
+        Assert.NotSame(next, await Task.WhenAny(next, Task.Delay(600)));   // 1 秒までの真っ黒は送らない（前の絵のまま）
+        Assert.NotNull((await next)!.Jpeg);   // 続けば暗転の場面として送る
+    }
+
     private static async Task WaitAsync(Func<bool> done, TimeSpan? limit = null)
     {
         var until = DateTime.UtcNow + (limit ?? TimeSpan.FromSeconds(5));

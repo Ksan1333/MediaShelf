@@ -34,6 +34,8 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
 
     /// <summary>変わらない絵を待つ長さ（過ぎたら「変わっていない」と返す）。</summary>
     internal static readonly TimeSpan FrameWait = TimeSpan.FromSeconds(1.5);
+    /// <summary>真っ黒がこれより短ければ、ゲームの絵ではなく撮りそこないとみて送らない。</summary>
+    internal static readonly TimeSpan BlackHold = TimeSpan.FromSeconds(1);
 
     private readonly Windows _windows = windows ?? Real;
     private readonly TimeSpan _interval = interval ?? TimeSpan.FromMilliseconds(50);
@@ -120,6 +122,7 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
         private int _side = 960, _shotSide;
         private bool _fromScreen;
         private int _black, _shots;
+        private DateTime _blackSince = DateTime.MaxValue;
         private DateTime _asked = DateTime.UtcNow;
         private Task? _loop;
         private volatile bool _gone;
@@ -212,8 +215,16 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
                             else if (++_black >= 3)
                                 _fromScreen = true;
                         }
-                        var print = frame.Print();
-                        if (print != _print || side != _shotSide || _jpeg is null)
+                        // 一瞬だけの真っ黒（Chromium 系の窓は PrintWindow がときどき黒を返す）は送らず、前の絵を残す。
+                        // 2026-12-18 ユーザー「やはりちらつきますね…送れなかった時は直前の画面をそのまま表示するとか」。暗転の場面は BlackHold 続けば送る
+                        var now = DateTime.UtcNow;
+                        if (!black)
+                            _blackSince = DateTime.MaxValue;
+                        else if (_blackSince == DateTime.MaxValue)
+                            _blackSince = now;
+                        var skip = black && _jpeg is not null && now - _blackSince < BlackHold;
+                        var print = skip ? _print : frame.Print();
+                        if (!skip && (print != _print || side != _shotSide || _jpeg is null))
                         {
                             var jpeg = Encode(frame, side);
                             TaskCompletionSource done;

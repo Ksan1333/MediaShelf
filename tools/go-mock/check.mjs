@@ -179,7 +179,10 @@ try {
   await item('PC で起動する');
   // Go の中でゲームを遊ぶ（ADR 0022）
   await check('押したら、ゲームの画面が開いて読み込み中を出す', await until(`document.querySelector('.player .pl-msg')?.textContent.includes('読み込んでいます')`));
-  await check('窓が出たら、ゲームの絵が映る', await until(`(document.querySelector('.player .pl-screen')?.naturalWidth ?? 0) > 0 && document.querySelector('.player .pl-msg').hidden`, 8000));
+  await check('窓が出たら、ゲームの絵が映る', await until(`(document.querySelector('.player .pl-screen')?.width ?? 0) > 0 && document.querySelector('.player .pl-msg').hidden`, 8000));
+  await js(`fetch('/api/mock/play-fail')`);
+  await sleep(1500);
+  await check('一瞬受け取れなくても、前の絵のまま黙っている', await js(`document.querySelector('.player .pl-screen').width > 0 && document.querySelector('.player .pl-msg').hidden`));
   await js(`(() => { const b = document.querySelector('.player [data-key="z"]'); b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 5 })); setTimeout(() => b.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 5 })), 1200); })()`);
   await js(`(() => { const i = document.querySelector('.player .pl-screen'); const r = i.getBoundingClientRect(); const at = { bubbles: true, pointerId: 6, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }; i.dispatchEvent(new PointerEvent('pointerdown', at)); i.dispatchEvent(new PointerEvent('pointerup', at)); })()`);
   await sleep(1600);
