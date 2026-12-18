@@ -1,4 +1,6 @@
 // 仮のサーバーの「整理・集める」（/api/desk/*）。本物は MediaShelf 本体（src/MediaShelf.App の PhoneDesk）。中身はすべて架空。
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { addWorkRoot } from './files.mjs';
 const palette = ['#3B5BA9', '#A9473B', '#2F7D5B', '#7A4FB8', '#B8860B', '#2D6E8E', '#8E2D5C', '#4F6B2D'];
 const media = [['m1', 'イラスト'], ['m2', '漫画'], ['m3', '動画'], ['m4', '音声'], ['m5', 'ゲーム']];
@@ -15,8 +17,8 @@ const fileOf = (m, i) => {
 };
 let seq = 0;
 const played = new Map();
-export const playInputs = [];
-let playFails = 0;   // /api/mock/play-fail のあと、絵を 2 回しくじる   // /api/play/input で届いたもの（確かめるため）
+export const playInputs = [];   // 遊ぶ画面から届いた操作（確かめるため）
+const padKeys = new Map(), stopped = new Set();
 const work = (m, inbox, folder) => {
   const i = seq++;
   return { file: fileOf(m, i), id: `w${i}`, m, title: `${names[i % names.length]} ${i + 1}`, author: i % 3 ? '灯台工房' : null, kind: kinds[m], single: m !== 'm5', name: `架空の作品 ${i + 1}`, ext: '.png', folder,
@@ -113,7 +115,11 @@ function answer(op, a) {
     case 'tags': for (const w of picked) w.tags = [...new Set([...w.tags, ...a.add])].filter((t) => !a.remove.includes(t)); return say(`${named}のタグを変えました`);
     case 'rename': if (/[\\/:*?"<>|]/.test(a.name)) return refuse('名前に使えない文字があります'); picked[0].name = picked[0].title = a.name; return say(`名前を「${a.name}」に変えました`);
     case 'play': if (picked[0].id.endsWith('3') && !a.exe) return [200, { message: '起動する EXE を選んでください', choices: ['架空のゲーム.exe', '設定.exe'] }]; played.set(picked[0].id, Date.now()); return say(`${named}を PC で起動しました`);
-    case 'play-state': { const at = played.get(a.ids?.[0]); if (at == null) return [200, { state: 'none' }]; const seconds = Math.round((Date.now() - at) / 1000); return [200, Date.now() - at < 2500 ? { state: 'loading', seconds } : { state: 'ready', seconds }]; }
+    case 'play-setup': return [200, { engine: 'mv', keys: padKeys.get(a.ids?.[0]) ?? null, start: 42 }];
+    case 'play-keys': if (a.keys) padKeys.set(a.ids[0], a.keys); else padKeys.delete(a.ids[0]); return say(a.keys ? 'ボタンの並びを覚えました' : 'ボタンをはじめの並びに戻しました');
+    case 'play-stop': if (a.force) played.delete(a.ids[0]); else stopped.add(a.ids[0]); return say(a.force ? `${named}を終わらせました` : `${named}に閉じるよう頼みました`);
+    case 'play-restart': stopped.delete(a.ids[0]); played.set(a.ids[0], Date.now()); return say(`${named}を PC で起動しました`);
+    case 'play-state': { const at = played.get(a.ids?.[0]); if (at == null || stopped.has(a.ids?.[0])) return [200, { state: at == null ? 'none' : 'exited' }]; const seconds = Math.round((Date.now() - at) / 1000); return [200, Date.now() - at < 2500 ? { state: 'loading', seconds } : { state: 'ready', seconds }]; }
     case 'sites': return [200, { hidden: false, sites: sites.map(([source, name]) => ({ source, name, home: '' })) }];
     case 'site-open': page = 0; // 続けて 1 ページ目を返す
     // falls through
@@ -129,27 +135,80 @@ function answer(op, a) {
   }
 }
 
-// ---------- Go の中でゲームを遊ぶ（ADR 0022）：起動して 2.5 秒たつと窓が出て、絵が 1 秒ごとに変わる ----------
-export async function handlePlay(req, res, p, url, send, readBody) {
-  if (p === '/api/play/frame') {
-    if (playFails > 0) { playFails--; send(res, 503, { error: 'mock' }); return true; }
-    const id = url.searchParams.get('id') ?? '';
-    const at = played.get(id);
-    if (at == null || Date.now() - at < 2500) { send(res, 409, { error: 'no_window', message: 'PC にゲームの窓がありません' }); return true; }
-    const seq = Math.floor((Date.now() - at) / 1000);
-    if (seq <= Number(url.searchParams.get('after') ?? 0)) { await new Promise((r) => setTimeout(r, 300)); res.writeHead(204, { 'X-Frame': String(seq), 'Cache-Control': 'no-store' }); res.end(); return true; }
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="#1F3A5F"/><rect x="40" y="320" width="560" height="120" rx="12" fill="#0B1424" stroke="#9FB4D9"/><text x="70" y="380" font-size="28" fill="#FFFFFF" font-family="sans-serif">架空のゲームの画面 ${seq}</text></svg>`;
-    res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'X-Frame': String(seq), 'Cache-Control': 'no-store' });
-    res.end(svg);
-    return true;
-  }
+// ---------- Go の中でゲームを遊ぶ（ADR 0022）：WebSocket（/api/play/ws）。起動して 2.5 秒たつと窓が出て、絵が 1 秒ごとに変わり、音（小さな音）を送る ----------
+const frames = [0, 1, 2].map((i) => fs.readFileSync(new URL(`./play/frame${i}.jpg`, import.meta.url)));
+const sockets = new Set();
+let playLocked = false, playFront = false;
+
+/** 確かめる側が使う：届いた操作・つなぎを一度切る・ロック・窓を前に出せない */
+export async function handlePlay(req, res, p, url, send) {
   if (p === '/api/mock/play-inputs') { send(res, 200, playInputs); return true; }
-  if (p === '/api/mock/play-fail') { playFails = 2; send(res, 200, { ok: true }); return true; }
-  if (p === '/api/play/input' && req.method === 'POST') {
-    const body = await readBody(req);
-    playInputs.push(body);
-    send(res, played.has(body.id) ? 200 : 409, played.has(body.id) ? { ok: true } : { error: 'no_window' });
-    return true;
-  }
+  if (p === '/api/mock/play-fail') { for (const s of sockets) s.destroy(); send(res, 200, { ok: true }); return true; }
+  if (p === '/api/mock/play-lock') { playLocked = url.searchParams.get('on') === '1'; send(res, 200, { ok: true }); return true; }
+  if (p === '/api/mock/play-front') { playFront = true; send(res, 200, { ok: true }); return true; }
   return false;
+}
+
+/** WebSocket の 1 つの枠（PC から送るものは隠さない） */
+const wsFrame = (op, data) => {
+  const len = data.length;
+  const head = len < 126 ? Buffer.from([0x80 | op, len]) : len < 65536 ? Buffer.from([0x80 | op, 126, len >> 8, len & 255]) : (() => { const b = Buffer.alloc(10); b[0] = 0x80 | op; b[1] = 127; b.writeBigUInt64BE(BigInt(len), 2); return b; })();
+  return Buffer.concat([head, data]);
+};
+
+export function handlePlayUpgrade(req, socket, allowed) {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname !== '/api/play/ws' || !allowed(req)) { socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n'); return; }
+  const id = url.searchParams.get('id') ?? '';
+  const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  sockets.add(socket);
+  let buf = Buffer.alloc(0), audio = false, sent = 0, inFlight = 0, closed = false, startedAt = null, base = 0;
+  const text = (o) => { if (!closed) socket.write(wsFrame(1, Buffer.from(JSON.stringify(o)))); };
+  const bin = (b) => { if (!closed) socket.write(wsFrame(2, b)); };
+  const windowUp = () => played.has(id) && Date.now() - played.get(id) >= 2500;
+  const tick = setInterval(() => {
+    if (!windowUp()) return;
+    if (played.get(id) !== startedAt) { startedAt = played.get(id); base = sent; }   // 起動し直した：番号は増え続ける
+    const seq = base + Math.floor((Date.now() - startedAt) / 1000) + 1;
+    if (seq > sent && inFlight < 2) {
+      sent = seq; inFlight++;
+      const head = Buffer.alloc(5); head[0] = 1; head.writeInt32LE(seq, 1);
+      bin(Buffer.concat([head, frames[seq % 3]]));
+    }
+    if (audio) {
+      const pcm = Buffer.alloc(1 + 960 * 4); pcm[0] = 2;
+      for (let i = 0; i < 960; i++) { const v = Math.round(Math.sin(i / 12) * 300); pcm.writeInt16LE(v, 1 + i * 4); pcm.writeInt16LE(v, 3 + i * 4); }
+      bin(pcm);
+    }
+  }, 40);
+  const state = () => text({ t: 'state', window: windowUp(), locked: playLocked, level: 0 });
+  const stateTick = setInterval(state, 700);
+  state();
+  const handle = (m) => {
+    if (m.t === 'hello') audio = !!m.audio;
+    else if (m.t === 'audio') audio = !!m.on;
+    else if (m.t === 'ack') inFlight = Math.max(0, inFlight - 1);
+    else if (m.t === 'in') {
+      playInputs.push(m);
+      if (playFront) { playFront = false; text({ t: 'warn', code: 'front' }); }
+    }
+  };
+  socket.on('data', (chunk) => {
+    buf = Buffer.concat([buf, chunk]);
+    while (buf.length >= 2) {
+      const op = buf[0] & 15; let len = buf[1] & 127, at = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; } else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); at = 10; }
+      if (buf.length < at + 4 + len) return;
+      const mask = buf.subarray(at, at + 4), data = Buffer.from(buf.subarray(at + 4, at + 4 + len));
+      for (let i = 0; i < data.length; i++) data[i] ^= mask[i % 4];
+      buf = buf.subarray(at + 4 + len);
+      if (op === 8) { socket.end(wsFrame(8, Buffer.alloc(0))); return; }
+      if (op === 9) { socket.write(wsFrame(10, data)); continue; }
+      if (op === 1) { try { handle(JSON.parse(data.toString('utf8'))); } catch { /* 読めない */ } }
+    }
+  });
+  const end = () => { closed = true; clearInterval(tick); clearInterval(stateTick); sockets.delete(socket); };
+  socket.on('close', end);
+  socket.on('error', end);
 }

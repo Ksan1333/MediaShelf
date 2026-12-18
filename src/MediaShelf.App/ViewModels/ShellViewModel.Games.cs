@@ -232,7 +232,7 @@ public sealed partial class ShellViewModel
         {
             // PC で起動したゲームも、Go で遊べるように窓を見張る
             if (!_phoneGames.TryGetValue(work.Id, out var watched) || watched.State is "exited" or "slow")
-                WatchGameWindow(work.Id, work.Unit == WorkUnit.Folder ? path : Path.GetDirectoryName(path)!);
+                WatchGameWindow(work.Id, work.Unit == WorkUnit.Folder ? path : Path.GetDirectoryName(path)!, launched: false);
             return Done($"{name}は、もう PC で動いています");
         }
         GameLaunch? launch;

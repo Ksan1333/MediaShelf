@@ -109,6 +109,14 @@ public sealed partial class ShellViewModel
                 return await ChangeAsync(request, (works, a) => LaunchForPhoneAsync(works[0], Text(a, "exe")));
             case "play-state":
                 return Answer(PlayStateForPhone(args));
+            case "play-setup":
+                return await ChangeAsync(request, (works, _) => PlaySetupForPhoneAsync(works[0]));
+            case "play-keys":
+                return await ChangeAsync(request, (works, a) => Task.FromResult(PlayKeysForPhone(works[0], a)));
+            case "play-stop":
+                return await ChangeAsync(request, (works, a) => StopGameForPhoneAsync(works[0], a["force"] is JsonValue f && f.TryGetValue<bool>(out var force) && force));
+            case "play-restart":
+                return await ChangeAsync(request, (works, _) => RestartGameForPhoneAsync(works[0]));
             case "play-window":
                 return Answer(await PlayWindowForServerAsync(args));
             case "undo":

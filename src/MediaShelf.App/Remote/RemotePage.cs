@@ -97,7 +97,7 @@ internal sealed class RemotePage : UserControl
         _body.Children.Add(Card("公開フォルダー", _rootsPanel,
             "スマホから見せるフォルダーです。「スマホから書き込める」にしたフォルダーには、スマホから写真を送れます。"));
         _body.Children.Add(Card("外からつなぐ", _pcPanel, null));
-        _body.Children.Add(Card("スマホでゲームを遊ぶ", Wrap("PC を鍵をかけずにつけておけば、MediaShelf Go でゲームを押して「PC で起動する」を押すと、PC で動いたゲームの窓が Go に映り、Go の十字ボタン・決定・戻るのボタンとタップで遊べます。遊んでいる間は、PC のキーボードとマウスをゲームが使います。", _sub), null));
+        _body.Children.Add(Card("スマホでゲームを遊ぶ", Wrap("PC を鍵をかけずにつけておけば、MediaShelf Go でゲームを押して「PC で起動する」を押すと、PC で動いたゲームの窓と音が Go に届き、Go の十字ボタン・決定・戻るのボタンとタップで遊べます（ボタンは作品ごとに変えられます）。遊んでいる間は、PC のキーボードとマウスをゲームが使います。PC がロック中・スリープ中は遊べません。", _sub), null));
         _body.Children.Add(Card("設定", BuildSettings(), null));
         _body.Children.Add(Card("転送の記録", _historyPanel, null));
         column.Children.Add(_body);

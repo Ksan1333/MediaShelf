@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { handleDesk, handlePlay } from './desk.mjs';
+import { handleDesk, handlePlay, handlePlayUpgrade } from './desk.mjs';
 import { handleFiles } from './files.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -231,7 +231,7 @@ createServer(async (req, res) => {
     if (p.startsWith('/api/') && !device && !openAll) return send(res, 401, { error: 'unauthorized', message: 'ペアリングしてください' });
     if (await handleFiles(req, res, p, url, send)) return;
     if (await handleDesk(req, res, p, url, send, readBody, Number(opt('wake', '0')))) return;
-    if (await handlePlay(req, res, p, url, send, readBody)) return;
+    if (await handlePlay(req, res, p, url, send)) return;
     if (p === '/api/me') return send(res, 200, { desk: true, owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
     // メディア別（PC のサイドバーの並び）。漫画は棚のフォルダー、ほかは本体（desk.mjs）に聞く
     if (p === '/api/shelf/media') return send(res, 200, [['m2', '漫画', 'manga', ['r1/', 'r2/']], ['m3', '動画', 'video', ['r1/動画']], ['m4', '音声', 'audio', ['r1/音声']], ['m1', 'イラスト', 'image', ['r1/イラスト']], ['m5', 'ゲーム', 'game', ['r1/ゲーム']],
@@ -308,4 +308,4 @@ createServer(async (req, res) => {
     console.error(e);
     return send(res, 500, { error: 'server' });
   }
-}).listen(port, '127.0.0.1', () => console.log(`MediaShelf Go の仮サーバー: http://127.0.0.1:${port}/ （${place === 'away' ? '外出先' : '家'}）`));
+}).on('upgrade', (req, socket) => handlePlayUpgrade(req, socket, (r) => openAll || tokens.has(/(?:^|;\s*)ms_token=([^;]+)/.exec(r.headers.cookie ?? '')?.[1]))).listen(port, '127.0.0.1', () => console.log(`MediaShelf Go の仮サーバー: http://127.0.0.1:${port}/ （${place === 'away' ? '外出先' : '家'}）`));

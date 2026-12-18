@@ -200,5 +200,5 @@ Windows で確かめたこと（2026-11-30。窓は出さずに、一時のコ�
 - `App/Remote/DeskChannel.cs`：サーバーと本体をつなぐ名前付きパイプ。本体が動いていなければ `--background` で起こす
 - `App/Remote/PhoneDesk.cs`：本体の受け口。ライブラリは `ShellViewModel.Phone.cs`、集めるは `CollectView.Phone.cs`（サイトの一覧は `SiteReader`）
 - `GET /api/shelf/media`：メディア別のいちばん上（`id`・`name`・`kind`・`folders`）。本体を起こさずに、サーバーが library.db とメディアの設定から答える。`/api/shelf/media/{id}/thumb` は、そのメディアの新しい作品の絵。R18 を出さない設定なら、R18 の絵は使わない
-- 操作に `authors`（作者別）・`create`・`create-start`・`create-stop`・`create-results`（作る。本体の `Create/PhoneCreate.cs`）を足した。ゲームは `play`・`play-state`（ADR 0022。サーバーだけが頼む `play-window` は端末からは頼めない）。`works` の `place` は `inbox`・`media`・`author`・`all`。`create-results` の作品も、`works` と同じ仮の番号で開く（ADR 0020）
+- 操作に `authors`（作者別）・`create`・`create-start`・`create-stop`・`create-results`（作る。本体の `Create/PhoneCreate.cs`）を足した。ゲームは `play`・`play-state`・`play-setup`・`play-keys`・`play-stop`・`play-restart`（ADR 0022。サーバーだけが頼む `play-window` は端末からは頼めない）。絵・音・操作は `/api/play/ws`（`Api/PlayApi.cs`）。`works` の `place` は `inbox`・`media`・`author`・`all`。`create-results` の作品も、`works` と同じ仮の番号で開く（ADR 0020）
 - 試し方：`PhoneDeskTests`・`PhoneCreateTests`・`PhoneCollectTests`（架空のフォルダーとページ）と `DeskTests`（API）。本物の exe を、環境変数でデータの場所を変えたつもりで試しに起動しない（利用者の環境変数が先に読まれ、本物のデータで動く）

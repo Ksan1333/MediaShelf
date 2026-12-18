@@ -11,8 +11,10 @@ namespace MediaShelf.App.ViewModels;
 /// </summary>
 public sealed partial class ShellViewModel
 {
-    internal sealed class PhoneGame(DateTime startedUtc, string folder)
+    internal sealed class PhoneGame(DateTime startedUtc, string folder, bool launched)
     {
+        /// <summary>Go から起動した（もう動いていたゲームを見張り始めたのではない）。窓が出るまでの時間を覚える。</summary>
+        public bool Launched { get; } = launched;
         public DateTime StartedUtc { get; } = startedUtc;
         public string Folder { get; } = folder;
         public volatile string State = "loading";
@@ -33,9 +35,9 @@ public sealed partial class ShellViewModel
     /// <summary>見張り終えるまで（テスト用）。</summary>
     internal Task GameWatch { get; private set; } = Task.CompletedTask;
 
-    private void WatchGameWindow(string workId, string folder)
+    private void WatchGameWindow(string workId, string folder, bool launched = true)
     {
-        var game = new PhoneGame(DateTime.UtcNow, folder);
+        var game = new PhoneGame(DateTime.UtcNow, folder, launched);
         _phoneGames[workId] = game;
         GameWatch = WatchGameWindowAsync(workId, game);
     }
@@ -49,6 +51,8 @@ public sealed partial class ShellViewModel
             var hwnd = await Task.Run(() => FindGameWindow(game.Folder));
             if (hwnd != 0)
             {
+                if (game.State != "ready" && game.Launched && game.Window == 0)
+                    RememberGameStart(workId, DateTime.UtcNow - game.StartedUtc);
                 (missing, game.Window, game.State) = (0, hwnd, "ready");
             }
             else if (game.State == "ready")

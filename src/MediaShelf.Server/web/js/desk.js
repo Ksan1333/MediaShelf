@@ -4,7 +4,7 @@
 // どれも PC の MediaShelf 本体がする。閉じていれば PC が窓を出さずに起こすので、起きるまで少し待って頼み直す（409 desk_starting）。
 import { net, reconnect, request, store } from './api.js';
 import { closeSite, showCollect, showSite } from './desk-collect.js';
-import { openPlayer } from './play.js';
+import { openPlayer, primeAudio } from './play.js';
 import { icon } from './icons.js';
 import { canOpenWork, openWork } from './files.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, esc, h, markSlot, setScreen, swapTo, viewButton, viewSheet } from './main.js';
@@ -291,6 +291,7 @@ function gameSheet(w, menu) {
 
 /** PC でゲームを起動し、Go の中で遊ぶ画面を開く（ADR 0022） */
 async function playGame(w, exe = '') {
+  primeAudio();   // 押したその場で音の部品を起こす（iPhone は、あとからでは音を出させない）
   let r;
   try { r = await desk('play', { ids: [w.id], exe }, { waiting: () => say('PC の MediaShelf を起こしています…') }); } catch (e) { await ask({ title: '起動できませんでした', body: e.message, cancel: '閉じる' }); return; }
   if (r.choices) { actionSheet({ title: '起動するファイル', sub: '選んだものを、次からも使います' }, r.choices.map((c) => ({ icon: icon.file(20), label: c, run: () => playGame(w, c) }))); return; }

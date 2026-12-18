@@ -101,9 +101,9 @@ public static partial class GameWindows
             return false;
         if (IsIconic(hwnd))
             ShowWindow(hwnd, SwRestore);
-        var front = GetForegroundWindow();
-        if (front == hwnd)
+        if (OwnsFront(hwnd))
             return true;
+        var front = GetForegroundWindow();
         var mine = GetCurrentThreadId();
         var theirs = front == 0 ? 0 : GetWindowThreadProcessId(front, out _);
         var attached = theirs != 0 && theirs != mine && AttachThreadInput(mine, theirs, true);
@@ -111,13 +111,21 @@ public static partial class GameWindows
         {
             BringWindowToTop(hwnd);
             SetForegroundWindow(hwnd);
+            if (!OwnsFront(hwnd))
+            {
+                // 前に出すのを断られたら、何も起きないキーの入力を 1 つ入れてから頼み直す（最後に入力をしたプロセスとして許される）
+                var nothing = new Input { Type = InputKeyboard, Data = new InputData { Keyboard = new KeyboardInput { Vk = 0xFF } } };
+                var release = nothing with { Data = new InputData { Keyboard = new KeyboardInput { Vk = 0xFF, Flags = KeyUp } } };
+                SendInput(2, [nothing, release], Marshal.SizeOf<Input>());
+                SetForegroundWindow(hwnd);
+            }
         }
         finally
         {
             if (attached)
                 AttachThreadInput(mine, theirs, false);
         }
-        return GetForegroundWindow() == hwnd;
+        return OwnsFront(hwnd);
     }
 
     /// <summary>キーを押す・離す（スキャンコードで送る。DirectInput で読むゲームにも届く）。知らないキーは何もしない。</summary>
@@ -147,12 +155,119 @@ public static partial class GameWindows
         SendInput(1, [input], Marshal.SizeOf<Input>());
     }
 
-    private static readonly Dictionary<string, (ushort Code, bool Extended)> Scan = new(StringComparer.Ordinal)
+    /// <summary>キーの名前 → スキャンコード（英語・日本語のキーボードで同じ所）。</summary>
+    private static readonly Dictionary<string, (ushort Code, bool Extended)> Scan = BuildScan();
+
+    private static Dictionary<string, (ushort Code, bool Extended)> BuildScan()
     {
-        ["up"] = (0x48, true), ["down"] = (0x50, true), ["left"] = (0x4B, true), ["right"] = (0x4D, true),
-        ["z"] = (0x2C, false), ["x"] = (0x2D, false), ["c"] = (0x2E, false), ["a"] = (0x1E, false), ["s"] = (0x1F, false),
-        ["shift"] = (0x2A, false), ["ctrl"] = (0x1D, false), ["enter"] = (0x1C, false), ["esc"] = (0x01, false), ["space"] = (0x39, false), ["tab"] = (0x0F, false),
-    };
+        var scan = new Dictionary<string, (ushort Code, bool Extended)>(StringComparer.Ordinal)
+        {
+            ["up"] = (0x48, true), ["down"] = (0x50, true), ["left"] = (0x4B, true), ["right"] = (0x4D, true),
+            ["shift"] = (0x2A, false), ["ctrl"] = (0x1D, false), ["alt"] = (0x38, false), ["enter"] = (0x1C, false), ["esc"] = (0x01, false),
+            ["space"] = (0x39, false), ["tab"] = (0x0F, false), ["backspace"] = (0x0E, false),
+            ["pageup"] = (0x49, true), ["pagedown"] = (0x51, true), ["home"] = (0x47, true), ["end"] = (0x4F, true), ["insert"] = (0x52, true), ["delete"] = (0x53, true),
+            ["0"] = (0x0B, false), ["f11"] = (0x57, false), ["f12"] = (0x58, false),
+        };
+        // キーボードの並び順に、続いた番号が振られている
+        foreach (var (row, first) in new[] { ("qwertyuiop", 0x10), ("asdfghjkl", 0x1E), ("zxcvbnm", 0x2C), ("123456789", 0x02) })
+            for (var i = 0; i < row.Length; i++)
+                scan[row[i].ToString()] = ((ushort)(first + i), false);
+        for (var n = 1; n <= 10; n++)
+            scan[$"f{n}"] = ((ushort)(0x3A + n), false);
+        return scan;
+    }
+
+    /// <summary>文字を打つ（名前の入力など。キーボードの並びに関係なく、その文字として届く）。</summary>
+    public static void Text(string text)
+    {
+        var inputs = new List<Input>();
+        foreach (var c in text.Replace("\r\n", "\n"))
+        {
+            if (c == '\n')
+            {
+                Key("enter", true);
+                Key("enter", false);
+                continue;
+            }
+            inputs.Add(new Input { Type = InputKeyboard, Data = new InputData { Keyboard = new KeyboardInput { Scan = c, Flags = KeyUnicode } } });
+            inputs.Add(new Input { Type = InputKeyboard, Data = new InputData { Keyboard = new KeyboardInput { Scan = c, Flags = KeyUnicode | KeyUp } } });
+            SendInput((uint)inputs.Count, [.. inputs], Marshal.SizeOf<Input>());
+            inputs.Clear();
+        }
+    }
+
+    /// <summary>
+    /// 前にある窓がゲームのものか（窓そのものか、同じプロセスの窓。ゲームが出した確認の小さな窓が前にあっても、キーはゲームに届く）。
+    /// </summary>
+    public static bool OwnsFront(nint hwnd)
+    {
+        var front = GetForegroundWindow();
+        if (front == 0 || hwnd == 0)
+            return false;
+        if (front == hwnd)
+            return true;
+        GetWindowThreadProcessId(front, out var theirs);
+        GetWindowThreadProcessId(hwnd, out var mine);
+        return theirs == mine;
+    }
+
+    /// <summary>窓を持つプロセスの番号（なければ 0）。</summary>
+    public static uint ProcessOf(nint hwnd)
+    {
+        if (hwnd == 0 || !IsWindow(hwnd))
+            return 0;
+        GetWindowThreadProcessId(hwnd, out var pid);
+        return pid;
+    }
+
+    /// <summary>
+    /// PC がロックされているか（ロック中は前に出せる窓がなく、キーもマウスもゲームに届かない）。
+    /// 入力を受けている画面（デスクトップ）を開けなければ、ロックの画面に替わっている。
+    /// </summary>
+    public static bool IsLocked()
+    {
+        var desktop = OpenInputDesktop(0, false, DesktopSwitchDesktop);
+        if (desktop == 0)
+            return true;
+        CloseDesktop(desktop);
+        return false;
+    }
+
+    /// <summary>窓に「閉じて」と頼む（ゲームによっては終わる前に確かめる）。</summary>
+    public static bool Close(nint hwnd) => hwnd != 0 && IsWindow(hwnd) && PostMessage(hwnd, WmClose, 0, 0);
+
+    /// <summary>
+    /// folder の下の EXE で動いているプロセスを、子のプロセスごと終わらせる（Go の「ゲームを終わる」「起動し直す」で、閉じても終わらないとき）。
+    /// 終わらせたプロセスの数を返す。
+    /// </summary>
+    public static int KillUnder(string folder)
+    {
+        // ドライブそのものや、深さ 1 のフォルダー（E:\Games など、ほかのゲームも入っている所）の下は終わらせない
+        var full = Path.GetFullPath(folder).TrimEnd('\\', '/');
+        if (full.Count(c => c == '\\') < 2)
+            return 0;
+        var prefix = full + "\\";
+        var killed = 0;
+        foreach (var process in System.Diagnostics.Process.GetProcesses())
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.Id != Environment.ProcessId && ImagePath((uint)process.Id) is { } path && path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        process.Kill(entireProcessTree: true);
+                        killed++;
+                    }
+                }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                {
+                    // もう終わった・終わらせられない（管理者で動いているなど）
+                }
+            }
+        }
+        return killed;
+    }
 
     // ---------- 下回り ----------
 
@@ -189,7 +304,8 @@ public static partial class GameWindows
     private const int SwRestore = 9;
     private const uint PwClientOnly = 1, PwRenderFullContent = 2, SrcCopy = 0x00CC0020, CaptureBlt = 0x40000000;
     private const uint InputMouse = 0, InputKeyboard = 1;
-    private const uint KeyExtended = 0x1, KeyUp = 0x2, KeyScanCode = 0x8, MouseLeftDown = 0x2, MouseLeftUp = 0x4;
+    private const uint KeyExtended = 0x1, KeyUp = 0x2, KeyUnicode = 0x4, KeyScanCode = 0x8, MouseLeftDown = 0x2, MouseLeftUp = 0x4;
+    private const uint DesktopSwitchDesktop = 0x0100, WmClose = 0x0010;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect { public int Left, Top, Right, Bottom; }
@@ -239,6 +355,9 @@ public static partial class GameWindows
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(nint hwnd);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] private static extern bool CloseDesktop(nint desktop);
+    [DllImport("user32.dll")] private static extern bool PostMessage(nint hwnd, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32.dll")] private static extern bool PrintWindow(nint hwnd, nint dc, uint flags);
     [DllImport("user32.dll")] private static extern nint GetDC(nint hwnd);

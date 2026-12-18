@@ -195,6 +195,66 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.Equal(409, (await AskAsync(shell, "play", For(other))).Status);
     });
 
+    /// <summary>Go の遊ぶ画面から：道具に合うボタン・作品ごとのボタン・窓が出るまでの時間・終わらせる・起動し直す（2026-12-18 ユーザー「1〜9 をやって」）。</summary>
+    [Fact]
+    public void Game_CanBeSetUp_Stopped_AndRestartedFromGo() => UiThread.Run(async () =>
+    {
+        var folder = _library.ListWorks().Single(w => w.Kind == MediaKind.Game && w.Title.Contains("架空のゲーム"));
+        var path = _library.FullPathOf(folder, _library.GetRoots())!;
+        var exe = Directory.EnumerateFiles(path, "Game.exe", SearchOption.AllDirectories).Single();
+        Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(exe)!, "www", "js"));
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(exe)!, "www", "js", "rpg_core.js"), "// 架空");
+        var launcher = new Launcher();
+        var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new NoDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        var shown = false;
+        var closed = new List<nint>();
+        var killed = new List<string>();
+        shell.FindGameWindow = _ => shown ? 42 : 0;
+        shell.IsGameWindowAlive = h => shown && h == 42;
+        shell.GameWindowPoll = TimeSpan.FromMilliseconds(5);
+        shell.CloseGameWindow = h => { closed.Add(h); return true; };
+        shell.KillGameProcesses = f => { killed.Add(f); shown = false; launcher.Exit?.Invoke(TimeSpan.FromMinutes(1)); return 1; };
+
+        var setup = (await AskAsync(shell, "play-setup", For(folder.Id))).Json;
+        Assert.Equal("mv", setup["engine"]!.GetValue<string>());   // ツクール MV のフォルダー
+        Assert.Null(setup["keys"]);
+        Assert.Null(setup["start"]);
+
+        var pad = new JsonObject { ["a"] = "enter", ["b"] = "esc", ["small"] = new JsonArray("shift", "q") };
+        Assert.Equal(200, (await AskAsync(shell, "play-keys", For(folder.Id, ("keys", pad)))).Status);
+        Assert.Equal("enter", (await AskAsync(shell, "play-setup", For(folder.Id))).Json["keys"]!["a"]!.GetValue<string>());
+        var bad = new JsonObject { ["a"] = "lwin", ["b"] = "esc", ["small"] = new JsonArray() };
+        Assert.Equal(409, (await AskAsync(shell, "play-keys", For(folder.Id, ("keys", bad)))).Status);   // Windows キーなどは押せない
+        Assert.Equal(200, (await AskAsync(shell, "play-keys", For(folder.Id, ("keys", null)))).Status);
+        Assert.Null((await AskAsync(shell, "play-setup", For(folder.Id))).Json["keys"]);
+
+        Assert.Equal(409, (await AskAsync(shell, "play-stop", For(folder.Id))).Status);   // まだ窓がない
+
+        await AskAsync(shell, "play", For(folder.Id, ("exe", exe.Replace(path + "\\", "", StringComparison.OrdinalIgnoreCase))));
+        Assert.Single(launcher.Launched);
+        await Task.Delay(30);
+        shown = true;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while ((await AskAsync(shell, "play-state", For(folder.Id))).Json["state"]!.GetValue<string>() != "ready" && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+        Assert.NotNull((await AskAsync(shell, "play-setup", For(folder.Id))).Json["start"]);   // 窓が出るまでの時間を覚えた
+
+        Assert.Equal(200, (await AskAsync(shell, "play-stop", For(folder.Id))).Status);
+        Assert.Equal([42], closed);   // まず窓に閉じてと頼む
+        Assert.Empty(killed);
+
+        var restarted = await AskAsync(shell, "play-restart", For(folder.Id));
+        Assert.True(restarted.Status == 200, Message(restarted));
+        Assert.Single(killed);
+        Assert.Equal(2, launcher.Launched.Count);   // 終わらせてから起動し直した
+
+        Assert.Equal(200, (await AskAsync(shell, "play-stop", For(folder.Id, ("force", true)))).Status);
+        Assert.Equal(2, killed.Count);
+        Assert.All(killed, f => Assert.Equal(path, f));   // ゲームのフォルダーの下だけを終わらせる
+    });
+
     private sealed class Launcher : MediaShelf.Games.IGameLauncher
     {
         public List<MediaShelf.Games.GameLaunch> Launched { get; } = [];

@@ -195,6 +195,7 @@ public sealed class RemoteServer : IAsyncDisposable
         app.Use((ctx, next) => PeerGuard(state, ctx, next));
         app.UseResponseCompression();
         app.Use(Errors);
+        app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15) });   // Go の中でゲームを遊ぶ（/api/play/ws。ADR 0022）
         Endpoints.Map(app, state);
         // 画面のファイル（拡張子のある道も含める。MapFallback だけだと「.」のある道は来ない）
         app.MapFallback("{**path}", WebAssets.Serve);
