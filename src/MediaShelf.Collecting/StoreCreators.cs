@@ -227,7 +227,7 @@ public sealed partial class Store
     /// <summary>
     /// 作者に足すだけの変更（2026-12-15: コミケの参加者・ジャンル）。今あるタグ・メモ・名前は変えない。メモの行は、同じ行がなければ最後に足す。
     /// </summary>
-    public void AddToCreator(long id, IEnumerable<string> tags, string? memoLine = null, bool favorite = false)
+    public void AddToCreator(long id, IEnumerable<string> tags, string? memoLine = null)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
@@ -244,7 +244,6 @@ public sealed partial class Store
             if (memo is null || !memo.Split('\n').Any(l => l.Trim() == line.Trim()))
                 Exec(c, "UPDATE creator SET memo=$m WHERE id=$id", ("$m", memo is null ? line : memo + "\n" + line), ("$id", id));
         }
-        if (favorite) Exec(c, "UPDATE creator SET favorite=1 WHERE id=$id", ("$id", id));
         tx.Commit();
     }
 

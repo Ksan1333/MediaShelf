@@ -154,7 +154,7 @@ public class ComikeTests
         using var db = new TestDb();
         // 前からの作者: pixiv が同じ（名前は違う）・サークル名がかっこの中・X が同じ
         var known = db.Store.SaveCreator(null, new("前からの名前", "クリエイター", "前からのメモ", false, ["絵師", "東方"], [CreatorAccounts.Parse("https://www.pixiv.net/users/900001")!], false));
-        var booth = db.Store.SaveCreator(null, new("別の作者 (二番目の店)", null, null, false, [], []));
+        var booth = db.Store.SaveCreator(null, new("別の作者 (二番目の店)", null, null, true, [], []));
         var circles = Comike.ParseCircles(Circles, "east123", 2);
         var fresh = Circle(200, 1, "west12", "西い02b", "新しい店", "新しい作者, New Author", "VTuber") with { X = "new_user", Pixiv = "900200", Adult = true };
         db.Store.SaveComikeFavorites("C109", [(circles[0], ComikePriority.Must), (circles[1], ComikePriority.Want), (fresh, ComikePriority.Want)]);
@@ -165,13 +165,13 @@ public class ComikeTests
         var creators = db.Store.GetCreators().ToDictionary(c => c.Id);
         Assert.Equal(3, creators.Count);
         var a = creators[known];
-        Assert.Equal(("前からの名前", "クリエイター", true, false), (a.Name, a.Kind, a.Favorite, a.Adult));
+        Assert.Equal(("前からの名前", "クリエイター", false, false), (a.Name, a.Kind, a.Favorite, a.Adult));
         Assert.Equal("前からのメモ\nC109 2日目 東ア05ab 架空書房", a.Memo);
         Assert.Equal(["C109", "C109-2日目", "東方", "絵師", "艦これ"], a.Tags.Order(StringComparer.Ordinal));
         Assert.Equal([Sources.Pixiv, Sources.X, Sources.Dlsite, Sources.Web], a.Accounts.Select(x => x.Source)); // 足りないアカウントを足す
-        Assert.True(creators[booth].Favorite);
+        Assert.True(creators[booth].Favorite); // 前からのお気に入りは外さず、新しくは付けない
         var b = creators.Values.Single(c => c.Id != known && c.Id != booth);
-        Assert.Equal(("新しい作者", "C109 1日目 西い02b 新しい店", true, true), (b.Name, b.Memo, b.Favorite, b.Adult));
+        Assert.Equal(("新しい作者", "C109 1日目 西い02b 新しい店", false, true), (b.Name, b.Memo, b.Favorite, b.Adult));
         Assert.Equal(["C109", "C109-1日目", "Vtuber"], b.Tags.Order(StringComparer.Ordinal));
         // お気に入りのサークルとつながる
         Assert.All(db.Store.GetComikeFavorites("C109"), f => Assert.NotNull(f.CreatorId));

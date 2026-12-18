@@ -62,10 +62,10 @@ public static class ComikeCreators
     }
 
     /// <summary>
-    /// お気に入りのサークルを作者別に登録する。前からの作者は、名前・種類・今あるタグとアカウントを変えず、お気に入り・タグ・足りないアカウント・メモの 1 行だけを足す。
+    /// お気に入りのサークルを作者別に登録する。前からの作者は、名前・種類・今あるタグとアカウントを変えず、タグ・足りないアカウント・メモの 1 行だけを足す。
+    /// 作者のお気に入りは付けも外しもしない（2026-12-19: まとめて登録すると、作者のお気に入りが一度に 152 人増えて、見分けに使えなくなった。行くサークルはコミケの画面とタグで分かる）。
     /// </summary>
-    /// <param name="favorite">作者もお気に入りにする（false でも、前からのお気に入りは外さない）。</param>
-    public static ComikeRegisterResult Register(Store store, string eventId, IReadOnlyList<ComikeFavorite> favorites, bool favorite = true)
+    public static ComikeRegisterResult Register(Store store, string eventId, IReadOnlyList<ComikeFavorite> favorites)
     {
         var creators = store.GetCreators();
         var ids = new HashSet<long>();
@@ -79,13 +79,13 @@ public static class ComikeCreators
             if (existing is not null)
             {
                 id = existing.Id;
-                store.AddToCreator(id, tags, MemoLine(eventId, circle), favorite);
+                store.AddToCreator(id, tags, MemoLine(eventId, circle));
                 store.AddFoundCreatorAccounts(id, Accounts(circle));
                 updated++;
             }
             else
             {
-                id = store.SaveCreator(null, new(NewName(creators, circle), null, MemoLine(eventId, circle), favorite, tags, Accounts(circle), circle.Adult));
+                id = store.SaveCreator(null, new(NewName(creators, circle), null, MemoLine(eventId, circle), false, tags, Accounts(circle), circle.Adult));
                 added++;
                 creators = store.GetCreators(); // 同じ作者のサークルが 2 つあれば、次からは今の作者に足す
             }

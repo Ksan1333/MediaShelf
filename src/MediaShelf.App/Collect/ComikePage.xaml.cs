@@ -1128,7 +1128,7 @@ public partial class ComikePage : UserControl
     /// <summary>作者別に登録した・アカウントを足した（作者の ID）。集めるで保存した作品を、作者のフォルダーへ移すのに使う。</summary>
     public event Action<IReadOnlyList<long>>? Registered;
 
-    /// <summary>サークルの作者を作者別に登録する（日とジャンルのタグ・pixiv や X のアカウントを付ける。お気に入りのサークルなら、作者もお気に入りにする）。</summary>
+    /// <summary>サークルの作者を作者別に登録する（日とジャンルのタグ・pixiv や X のアカウントを付ける。作者のお気に入りは変えない）。</summary>
     async void Register(IReadOnlyList<ComikeEntry> list)
     {
         if (list.Count == 0)
@@ -1138,8 +1138,7 @@ public partial class ComikePage : UserControl
         {
             var id = comike.Id;
             var items = list.Select(e => new ComikeFavorite(id, e.Circle, e.Priority ?? ComikePriority.Want, e.Memo, e.Creator?.Id, DateTimeOffset.Now)).ToList();
-            var favorite = list.All(e => e.IsFavorite); // お気に入りでないサークルから 1 人だけ登録したときは、作者もお気に入りにしない
-            var result = await Run(() => ComikeCreators.Register(store, id, items, favorite));
+            var result = await Run(() => ComikeCreators.Register(store, id, items));
             await ReloadAsync();
             status($"作者別に {result.Added:N0} 人を登録しました" + (result.Updated > 0 ? $"（前から登録していた {result.Updated:N0} 人には、足りないタグとアカウントを足しました）。" : "。"));
             Registered?.Invoke(result.Creators);

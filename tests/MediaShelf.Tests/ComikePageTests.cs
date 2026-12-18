@@ -302,7 +302,7 @@ public sealed class ComikePageTests : IDisposable
         Assert.Contains("作者別に", Said(o).Status.Last());
         var creators = o.Store.GetCreators().ToDictionary(c => c.Id);
         Assert.All(o.Store.GetComikeFavorites("C109"), f => Assert.Contains($"C109-{f.Circle.Day}日目", creators[f.CreatorId!.Value].Tags));
-        Assert.All(creators.Values, c => Assert.True(c.Favorite));
+        Assert.DoesNotContain(creators.Values, c => c.Favorite); // 作者のお気に入りは付けない（2026-12-19）
     });
 
     [Fact]
