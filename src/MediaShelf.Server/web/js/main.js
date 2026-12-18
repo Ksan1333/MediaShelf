@@ -41,9 +41,25 @@ let searchTimer = null;
 const scrollMemo = new Map(); // 画面ごとのスクロールの位置（ビューアから戻ったとき元の所に戻す）
 let pendingScroll = null;
 
+// ---------- 新しい版 ----------
+// 画面のファイルは覚えたものを先に出し、新しい版は裏で取ってくる（sw.js）。そのままだと開き直すまで前の版で動くので
+// （2026-12-18 ユーザー指摘「PCで起動するを押すと、スマホで遊ぶにはMoonlight...と出る」：前の版の案内が出ていた）、新しい版が届いたら知らせる
+function watchUpdate() {
+  if (!navigator.serviceWorker.controller) return;   // 初めて開いたとき（届いたのは今の版）
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (document.querySelector('.update-toast')) return;
+    const el = h('<div class="toast update-toast" role="status"><span class="grow">MediaShelf Go の新しい版が届きました</span><button>更新する</button></div>');
+    el.querySelector('button').addEventListener('click', () => location.reload());
+    document.body.append(el);
+  });
+}
+
 // ---------- 起動 ----------
 async function boot() {
-  if (offlineSupported) navigator.serviceWorker.register('sw.js').catch(() => { /* 保存が使えないだけ */ });
+  if (offlineSupported) {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* 保存が使えないだけ */ });
+    watchUpdate();
+  }
   try {
     if (!(await reconnect())) net.online = false;
   } catch { showPair(); return; }
