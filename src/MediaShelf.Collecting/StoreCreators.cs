@@ -14,7 +14,7 @@ public sealed record CreatorDraft(string Name, string? Kind, string? Memo, bool 
 public sealed record CreatorSummary(long Id, string Name, string? Kind, string? Memo, bool Favorite,
     IReadOnlyList<string> Tags, IReadOnlyList<AccountRef> Accounts, int SavedCount, int KnownCount, DateTimeOffset UpdatedAt,
     bool Adult = false, bool AvatarChecked = false, bool LinksChecked = false,
-    bool Checked = false, DateTimeOffset? CreatedAt = null, DateTimeOffset? LastSavedAt = null, DateTimeOffset? ViewedAt = null);
+    DateTimeOffset? CreatedAt = null, DateTimeOffset? LastSavedAt = null, DateTimeOffset? ViewedAt = null);
 
 /// <summary>作者の作品（保存済みか、作者ページで見つけた作品）。</summary>
 /// <param name="Thumb">作者ページで見つけたときのサムネイルの URL。</param>
@@ -180,13 +180,6 @@ public sealed partial class Store
         Exec(c, "DELETE FROM creator WHERE id=$id", ("$id", id));
     }
 
-    /// <summary>作者を「確認済み」にする（false なら外す）。</summary>
-    public void SetCreatorChecked(long id, bool value)
-    {
-        using var c = Open();
-        Exec(c, "UPDATE creator SET checked_at=$v WHERE id=$id", ("$v", value ? Iso(Now) : null), ("$id", id));
-    }
-
     /// <summary>作者のアイコンを取りに行った（取れなかったときも記録して、毎回は取りに行かない）。</summary>
     public void MarkCreatorAvatarChecked(long id)
     {
@@ -293,7 +286,7 @@ public sealed partial class Store
             while (r.Read()) counts[r.GetInt64(0)] = (r.GetInt32(1), r.GetInt32(2), Str(r, 3));
 
         var list = new List<CreatorSummary>();
-        using (var cmd = Cmd(c, "SELECT id, name, kind, memo, favorite, updated_at, adult, avatar_checked_at, links_checked_at, checked_at, created_at, viewed_at FROM creator ORDER BY favorite DESC, name COLLATE NOCASE, id"))
+        using (var cmd = Cmd(c, "SELECT id, name, kind, memo, favorite, updated_at, adult, avatar_checked_at, links_checked_at, created_at, viewed_at FROM creator ORDER BY favorite DESC, name COLLATE NOCASE, id"))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
             {
@@ -301,8 +294,8 @@ public sealed partial class Store
                 counts.TryGetValue(id, out var n);
                 list.Add(new(id, r.GetString(1), Str(r, 2), Str(r, 3), r.GetInt32(4) != 0,
                     tags.GetValueOrDefault(id) ?? [], accounts.GetValueOrDefault(id) ?? [], n.Saved, n.Known, Dto(r, 5)!.Value,
-                    r.GetInt32(6) != 0, !r.IsDBNull(7), !r.IsDBNull(8), !r.IsDBNull(9), Dto(r, 10),
-                    n.Last is { } last && DateTimeOffset.TryParse(last, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : null, Dto(r, 11)));
+                    r.GetInt32(6) != 0, !r.IsDBNull(7), !r.IsDBNull(8), Dto(r, 9),
+                    n.Last is { } last && DateTimeOffset.TryParse(last, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : null, Dto(r, 10)));
             }
         return list;
     }

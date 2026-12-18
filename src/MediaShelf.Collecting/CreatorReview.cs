@@ -19,9 +19,6 @@ public enum CreatorSort
 public enum CreatorReviewFilter
 {
     All,
-    /// <summary>まだ「確認済み」にしていない作者。</summary>
-    Unchecked,
-    Checked,
     /// <summary>アイコンが取れていない作者。</summary>
     NoAvatar,
     /// <summary>アカウントが1つ以下の作者。</summary>

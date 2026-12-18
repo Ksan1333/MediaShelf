@@ -9,7 +9,7 @@ internal static class ComikeTests
     private static async Task<(Env Env, string Dev, DevComike Comike)> StartAsync()
     {
         DevComike? comike = null;
-        var e = await Env.StartAsync((env, o) => Env.With(o, comike: comike = DevComike.Create(Path.Combine(env.Data.Path, "comike"), draw: false)));
+        var e = await Env.StartAsync((env, o) => Env.With(o, comike: comike = DevComike.Create(Path.Combine(env.Data.Path, "comike"), draw: false), marks: () => (false, true)));
         return (e, Env.Dev(await e.PairDevice()), comike!);
     }
 
@@ -21,7 +21,9 @@ internal static class ComikeTests
         var (e, dev, comike) = await StartAsync();
         await using var _ = e;
         Check.Eq((await e.Get("anon", "/api/comike")).Status, HttpStatusCode.Unauthorized);
-        Check.True((bool)(await e.Get(dev, "/api/me")).Json()["comike"]!, "ギャラリーに「コミケ」を出す印");
+        var me = (await e.Get(dev, "/api/me")).Json();
+        Check.True((bool)me["comike"]!, "ギャラリーに「コミケ」を出す印");
+        Check.Eq(((bool)me["ratings"]!, (bool)me["bookmarks"]!), (false, true), "PC の設定で入れた印だけを出す");
 
         var r = await e.Get(dev, "/api/comike");
         Check.Eq(r.Status, HttpStatusCode.OK, r.Text);

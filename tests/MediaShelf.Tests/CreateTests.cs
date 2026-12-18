@@ -377,6 +377,33 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    /// <summary>キャラクターのタブは、作ったものがある間だけ出る。なければ「生成」の「キャラクターを作る…」から開ける。</summary>
+    [Fact]
+    public void Prompts_HideTheCharactersTab_UntilThereIsOne() => Run((shell, hub) =>
+    {
+        foreach (var c in hub.Store.Characters())
+            hub.Store.DeleteCharacter(c.Id);
+        var page = new PromptsPage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        var tab = (RadioButton)((Panel)page.FindName("Tabs")).Children[(int)PromptsPage.Tab.Characters];
+        Assert.Equal(Visibility.Collapsed, tab.Visibility);
+
+        shell.OpenCharacters();
+        Assert.Equal(ShellViewModel.PromptsLabel, shell.CreatePageName);
+        page.OnShown();
+        Wait(page.Loading);
+        Assert.Equal((true, Visibility.Visible, false), (tab.IsChecked, tab.Visibility, shell.WantsCharacters));
+
+        page.Open(PromptsPage.Tab.Recipes);
+        Wait(page.Loading);
+        Assert.Equal(Visibility.Collapsed, tab.Visibility);
+        hub.Store.SaveCharacter(new KilnCharacter(0, "架空の子", "illustrious", "1girl", [], null, "", 0));
+        page.OnShown();
+        Assert.Equal(Visibility.Visible, tab.Visibility);
+        page.Close();
+    });
+
     /// <summary>プロンプトの画面: 広いときは、近い画像を入力の欄の右に並べる。品質タグ（masterpiece など）は見ない。</summary>
     [Fact]
     public void Prompts_ShowSimilarPictures_BesideTheForm() => Run((shell, hub) =>
@@ -497,6 +524,7 @@ public sealed class CreatePageTests : IDisposable
         Wait(shell.RateViewedAsync(2));
         Assert.Equal(2, hub.Store.Image(image.Id)!.Rating);
         Assert.Equal(2, shell.Works.Single().Work.Rating);
+        Assert.False(shell.ShowRatings); // 作品の★を使わない設定でも、生成したものには付けられる
         shell.CloseViewerCommand.Execute(null);
     });
 

@@ -28,7 +28,7 @@ internal sealed partial class ArtistsPage : UserControl
     private static readonly (string Name, CreatorAge Age)[] Ages = [("すべて", CreatorAge.All), ("全年齢だけ", CreatorAge.General), ("R-18 だけ", CreatorAge.Adult)];
 
     private static readonly (string Name, CreatorReviewFilter Review)[] Reviews =
-        [("すべて", CreatorReviewFilter.All), ("未確認", CreatorReviewFilter.Unchecked), ("確認済み", CreatorReviewFilter.Checked), ("アイコンがない", CreatorReviewFilter.NoAvatar),
+        [("すべて", CreatorReviewFilter.All), ("アイコンがない", CreatorReviewFilter.NoAvatar),
             ("アカウントが 1 つ以下", CreatorReviewFilter.FewAccounts), ("同じ人かもしれない", CreatorReviewFilter.MaybeSame)];
 
     private static Brush StarBrush => Themes.Palette.Brush("Favorite");

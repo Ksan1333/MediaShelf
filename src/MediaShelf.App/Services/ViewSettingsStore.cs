@@ -91,6 +91,8 @@ public sealed record ViewSettings(
     List<IgnoredDuplicateState>? IgnoredDuplicates = null,
     bool RecycleJournalChecked = false,
     bool ShowAgeBadges = true,
+    bool ShowRatings = false,
+    bool ShowBookmarks = false,
     bool SplitWithGallery = false,
     double SplitRatio = 0.5,
     bool ShowDetailsPane = false,

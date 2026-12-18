@@ -228,14 +228,13 @@ public sealed class CreatorBookTests : IDisposable
 
     // ───────────── 絞り込みと並べ方 ─────────────
 
-    /// <summary>作品のある 2 人（A はお気に入り・R-18・確認済み）と、登録しただけの C、フォルダーだけの D。</summary>
+    /// <summary>作品のある 2 人（A はお気に入り・R-18）と、登録しただけの C、フォルダーだけの D。</summary>
     private CreatorBook People()
     {
         _library.Put(@"60_picture\作者^架空作家A", 3, new DateTime(2026, 12, 3, 0, 0, 0, DateTimeKind.Utc));
         _library.Put(@"60_picture\作者^架空作家B", 1, new DateTime(2026, 12, 9, 0, 0, 0, DateTimeKind.Utc));
         _library.Put(@"60_picture\作者^架空作家D", 5, new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var a = _library.Register("架空作家A", "漫画 C109", isFavorite: true, isAdult: true, kind: "イラスト", memo: "新刊は冬だけ", urls: ["https://www.pixiv.net/users/900", "https://x.com/fic_a"]);
-        _library.Store.SetCreatorChecked(a, true);
         _library.Now = _library.Now.AddHours(1);
         _library.Register("架空作家B", "漫画", urls: "https://x.com/fic_b");
         _library.Now = _library.Now.AddHours(1);
@@ -258,8 +257,6 @@ public sealed class CreatorBookTests : IDisposable
         // 登録の内容での絞り込みには、フォルダーだけの人は入らない
         Assert.Equal(["架空作家B", "架空作家C"], Show(book, new(Age: CreatorAge.General)));
         Assert.Equal(["架空作家A"], Show(book, new(Age: CreatorAge.Adult)));
-        Assert.Equal(["架空作家B", "架空作家C"], Show(book, new(Review: CreatorReviewFilter.Unchecked)));
-        Assert.Equal(["架空作家A"], Show(book, new(Review: CreatorReviewFilter.Checked)));
         Assert.Equal(["架空作家B", "架空作家C"], Show(book, new(Review: CreatorReviewFilter.NoAvatar)));
         Assert.Equal(["架空作家B", "架空作家C"], Show(book, new(Review: CreatorReviewFilter.FewAccounts)));
         // 組み合わせ

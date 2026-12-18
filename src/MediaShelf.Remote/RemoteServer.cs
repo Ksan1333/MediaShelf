@@ -38,6 +38,9 @@ public sealed class RemoteOptions
     /// <summary>コミケモード（collect.db）を読むもの。null なら /api/comike は 404。</summary>
     public IComike? Comike { get; init; }
 
+    /// <summary>PC の設定で、作品の★・色ラベル（Ratings）と、しおり（Bookmarks）を使うか。null なら出さない（2026-12-19）。</summary>
+    public Func<(bool Ratings, bool Bookmarks)>? Marks { get; init; }
+
     /// <summary>MediaShelf 本体への頼みごと（整理と集める。2026-12-17）。なければ使えない。</summary>
     public Desk.IDesk? Desk { get; init; }
     /// <summary>Go の中でゲームを遊ぶ（窓の絵とキー・マウス。ADR 0022）。なければ /api/play は 404。</summary>

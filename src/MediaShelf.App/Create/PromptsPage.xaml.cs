@@ -68,8 +68,27 @@ public partial class PromptsPage : UserControl, ICreatePage
     public void OnShown()
     {
         _shell.CreateCountText = "";
+        ShowCharactersTab();
+        if (_shell.WantsCharacters)
+        {
+            _shell.WantsCharacters = false;
+            if (_tab != Tab.Characters)
+            {
+                Open(Tab.Characters);
+                return;
+            }
+        }
         if (!_dirty)
             Loading = LoadAsync(Selected?.Data);
+    }
+
+    /// <summary>「キャラクター」のタブは、作ったものがあるか、開いているときだけ出す（2026-12-19 ユーザー決定。はじめの 1 人は「生成」の「キャラクターを足す」から作る）。</summary>
+    private void ShowCharactersTab()
+    {
+        var any = _tab == Tab.Characters;
+        try { any = any || _hub.IsReady && _hub.Store.Characters().Count > 0; }
+        catch (SqliteException) { } // 読めない間は、出さない
+        Tabs.Children[(int)Tab.Characters].Visibility = any ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void OnHidden() => SaveIfDirty();
@@ -88,6 +107,7 @@ public partial class PromptsPage : UserControl, ICreatePage
 
     private async Task LoadAsync(object? pick)
     {
+        ShowCharactersTab();
         var trends = _tab == Tab.Trends;
         Both.Visibility = trends ? Visibility.Collapsed : Visibility.Visible;
         TrendScroll.Visibility = trends ? Visibility.Visible : Visibility.Collapsed;

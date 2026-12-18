@@ -164,9 +164,11 @@ internal sealed partial class ImageForm
         _parts.Pick(detail, "スケジューラー", () => [.. Schedulers.Append(State.Scheduler).Distinct().Select(s => (s, s))], () => State.Scheduler, v => State.Scheduler = v);
         _parts.Label(detail, "シード（空なら毎回新しく。同じ番号なら同じ絵になります）");
         _parts.Box(detail, "シード", "毎回新しく", () => State.Seed?.ToString(CultureInfo.InvariantCulture) ?? "", t => State.Seed = ulong.TryParse(t.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var s) ? s : null);
-        _parts.Label(detail, "ワークフロー（設定の「作る」で取り込んだもの）");
-        _parts.Pick(detail, "ワークフロー", () => [("", "標準（MediaShelfが組む）"), .. Workflows()], () => State.WorkflowId?.ToString(CultureInfo.InvariantCulture) ?? "",
+        var flowLabel = _parts.Label(detail, "ワークフロー（設定の「作る」で取り込んだもの）");
+        var flow = _parts.Pick(detail, "ワークフロー", () => [("", "標準（MediaShelfが組む）"), .. Workflows()], () => State.WorkflowId?.ToString(CultureInfo.InvariantCulture) ?? "",
             v => State.WorkflowId = v.Length > 0 ? long.Parse(v, CultureInfo.InvariantCulture) : null);
+        // 取り込んだワークフローがなければ、選ぶものがないので出さない（2026-12-19）
+        _parts.Refresh += () => flow.Visibility = flowLabel.Visibility = flow.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         _parts.Label(detail, "動画にするときの動き（空なら、画像を見てLLMが考えます）");
         _parts.Box(detail, "動画にするときの動き", "The camera slowly pushes in.", () => State.ClipMotion, t => State.ClipMotion = t);
         ShowAll();
@@ -379,6 +381,7 @@ internal sealed partial class ImageForm
     {
         foreach (var c in _hub.Store.Characters())
             CreatePages.Add(menu, c.Name, () => Load(new GeneratePreset { Label = c.Name, Prepend = c.Tags, BaseModel = c.BaseModel, Checkpoint = c.Checkpoint, AddLoras = [.. c.Loras.Select(l => new LoraSpec(l.Name, l.Strength))] }));
+        CreatePages.Add(menu, "キャラクターを作る・直す…", _shell.OpenCharacters);
     }
 
     private void SaveRecipe()

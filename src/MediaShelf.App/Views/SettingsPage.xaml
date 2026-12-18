@@ -337,6 +337,10 @@
                             <views:SettingsSwitch Content="要確認で、マウスを乗せると小さく見る" Note="どの一覧でも、選んで Space を押すと、開かずに大きく見られます" IsChecked="{Binding HoverToPreview}" />
                             <views:SettingsSwitch Content="開いたら、右に情報の欄を出す" Note="開いている間は I で出し入れできます" IsChecked="{Binding ShowWorkInfoOnOpen}"
                                                   Help="ビューア・動画を開いたときの、初めの状態です。開いている間に「情報」・I で出し入れすると、その状態を覚えます。" />
+                            <views:SettingsSwitch Content="しおりを使う" Note="漫画の画面に、しおりのボタンを出します（スマホにも）" IsChecked="{Binding ShowBookmarks}"
+                                                  Help="PC では B キーでも、出しているページに付け外しできます。切にしても、付けたしおりは消えません。" />
+                            <views:SettingsSwitch Content="作品に★と色ラベルを付ける" Note="★はビューア・動画とスマホ、色ラベルはスマホに出します" IsChecked="{Binding ShowRatings}"
+                                                  Help="切にしても、付けた★と色は消えません。生成した画像の★は、この設定に関わらず、いつも出します。" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
                     <views:SettingsGroup Header="年齢区分とぼかし" Note="未分類の作品はぼかしません" Words="R18 R15 一般" Help="年齢区分は、フォルダー・作品の右クリック →「年齢区分」でも付けられます。">

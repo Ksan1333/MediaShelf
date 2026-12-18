@@ -141,7 +141,6 @@ internal sealed partial class AuthorHeader : UserControl
         Show(CollectButton, places.Count > 0);
         CollectButton.ToolTip = places.Count == 1 ? $"{CreatorDesk.SiteOf(places[0])} のこの作者の作品を、まとめて保存する" : "サイトを選んで、この作者の作品をまとめて保存する";
         Show(RegisterButton, isUnregistered);
-        Show(CheckButton, c is { Checked: false } && desk!.Book.Filter.Review == CreatorReviewFilter.Unchecked); // 「未確認」だけを順に見ているとき
         Show(MoreButton, row is not null);
         FillBackdrop();
         InvalidateMeasure(); // 印とボタンの数で、並べ方が変わる（MeasureOverride）
@@ -362,12 +361,6 @@ internal sealed partial class AuthorHeader : UserControl
     {
         if (row is not null)
             desk?.Register(row);
-    }
-
-    private void OnCheck(object sender, RoutedEventArgs e)
-    {
-        if (row is not null)
-            desk?.ToggleChecked(row);
     }
 
     private void OnCollect(object sender, RoutedEventArgs e)

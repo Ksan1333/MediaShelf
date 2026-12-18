@@ -17,6 +17,7 @@ public sealed record RatingStar(int Value, bool IsOn, string Name, string ToolTi
 // ライブラリの作品は作品の DB、生成したものは生成の記録（生成結果の★と同じもの。★6 まで）に書き、両方にあるものは両方に書く。
 // ライブラリの外の参考画像は、生成結果と同じく「お気に入り」の★ 1 つ。どちらにもないファイルには付けられない（★を出さない）。
 // 2026-11-27 に一覧からなくした評価（札・並べ替え・絞り込み・右クリック）は、戻していない。
+// 2026-12-19 から、ライブラリの作品の★は設定（ShowRatings）で入れたときだけ。生成したものの★は、いつも出す。
 public sealed partial class ShellViewModel
 {
     /// <summary>見ている作品の★（上の帯。付けられないものなら空）。</summary>
@@ -65,7 +66,7 @@ public sealed partial class ShellViewModel
         if (path is null)
         {
             var place = new RatingPlace(work, null, null, null);
-            ShowViewedStars(place.Max, RatingShown(row.Work.Id, place.Rating));
+            ShowViewedStars(StarsOf(place), RatingShown(row.Work.Id, place.Rating));
             return;
         }
         _viewedRatingTask = LoadViewedRatingAsync(row.Work.Id, work, path, Create!, load);
@@ -76,8 +77,13 @@ public sealed partial class ShellViewModel
         // 続けて送っているときは、もう見ていないものを読まない
         var place = await Task.Run(() => load == Volatile.Read(ref _viewedRatingLoad) ? PlaceOf(work, path, hub) : null);
         if (place is not null && load == _viewedRatingLoad)
-            ShowViewedStars(place.Max, RatingShown(id, place.Rating));
+            ShowViewedStars(StarsOf(place), RatingShown(id, place.Rating));
     }
+
+    /// <summary>出す★の数。作品の★を使わない設定なら、生成したものだけに出す。</summary>
+    private int StarsOf(RatingPlace place) => CanRate(place) ? place.Max : 0;
+
+    private bool CanRate(RatingPlace place) => ShowRatings || place.IsMade;
 
     /// <summary>★を書く先を調べる。DB を読むので、裏で呼ぶ。</summary>
     private static RatingPlace PlaceOf(WorkSummary? work, string? path, CreateHub? hub)
@@ -133,9 +139,12 @@ public sealed partial class ShellViewModel
             var place = await Task.Run(() =>
             {
                 var found = PlaceOf(work, path, hub);
-                WriteRating(found, Math.Clamp(rating, 0, found.Max), hub);
+                if (CanRate(found))
+                    WriteRating(found, Math.Clamp(rating, 0, found.Max), hub);
                 return found;
             });
+            if (!CanRate(place))
+                return; // ★を出していないので、数字のキーでも何もしない
             if (place.Max == 0)
             {
                 StatusText = "ライブラリに入っていないファイルには、評価を付けられません";

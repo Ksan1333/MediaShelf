@@ -187,6 +187,8 @@ public sealed partial class ShellViewModel : ObservableObject
         BlurStrength = view.BlurStrength;
         RevealOnHover = view.RevealOnHover;
         ShowAgeBadges = view.ShowAgeBadges;
+        ShowRatings = view.ShowRatings;
+        ShowBookmarks = view.ShowBookmarks;
         SortBy = view.SortBy;
         SortDescending = view.SortDescending;
         LoadMediaViews(view); // v0.64.0: 上の代入で覚えた途中の値を、読んだ共通の表示で置き換える
@@ -350,6 +352,8 @@ public sealed partial class ShellViewModel : ObservableObject
             IgnoredDuplicates: IgnoredDuplicatesState(),
             RecycleJournalChecked: _recycleJournalChecked,
             ShowAgeBadges: ShowAgeBadges,
+            ShowRatings: ShowRatings,
+            ShowBookmarks: ShowBookmarks,
             SplitWithGallery: SplitWithGallery,
             SplitRatio: SplitRatio,
             ShowDetailsPane: DetailsPaneOn,

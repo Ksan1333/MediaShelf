@@ -5,7 +5,7 @@
 // - 下のメニュー：ページのスライダー（動かしている間は小さな絵と番号）・残りのページ・ページの一覧
 // - 横向きは見開き（表紙は 1 ページだけ）。最後のページの先は「次の巻」
 // - 開いたとき、PC の続きからの方が新しく先のページなら「移動しますか？」を出す
-import { api, isFileBook, net, pageUrl, progress, settings } from './api.js';
+import { api, isFileBook, marks, net, pageUrl, progress, settings } from './api.js';
 import { icon } from './icons.js';
 import { esc, swallowNextClick } from './main.js';
 import { prefs, removeSaved, saved } from './offline.js';
@@ -79,7 +79,7 @@ class Reader {
     r.append(h(`<div class="chrome topbar">
       <button class="icon-btn" data-act="close" aria-label="閉じる">${icon.back()}</button>
       <div class="title">${esc(this.titleText)}</div>
-      ${isFileBook(this.w.id) ? '' : `<button class="icon-btn" data-act="mark" aria-label="しおり" aria-pressed="false">${icon.bookmark()}</button>`}
+      ${isFileBook(this.w.id) || !marks.bookmarks ? '' : `<button class="icon-btn" data-act="mark" aria-label="しおり" aria-pressed="false">${icon.bookmark()}</button>`}
       <button class="icon-btn" data-act="layout" aria-label="表示の設定">${icon.layout()}</button>
     </div>`));
     r.append(h(`<div class="chrome bottombar">
@@ -417,13 +417,13 @@ class Reader {
     return el;
   }
   pagesSheet() {
-    const marks = this.bookmarks;
+    const marked = marks.bookmarks ? this.bookmarks : new Set();
     // まとめた書庫は今の巻のページだけ。上に巻を切り替えるチップ
     const lo = this.lo;
     const el = this.sheet(`<div class="top" style="min-height:40px"><h1 style="font-size:17px">${this.vols ? esc(this.vols[this.vi].label) : 'ページ'}</h1><button class="icon-btn" data-act="x" aria-label="閉じる">${icon.close()}</button></div>
       ${this.vols ? `<div class="chips tight" aria-label="巻">${this.vols.map((v, i) => `<button class="chip" data-v="${i}" aria-pressed="${i === this.vi}">${esc(v.label)}</button>`).join('')}</div>` : ''}
       <div class="thumbs">${Array.from({ length: this.len }, (_, k) => lo + k).map((n) => `<button data-p="${n}" ${this.views[this.viewOf(this.page)].includes(n) ? 'aria-current="true"' : ''}>
-        <img loading="lazy" src="/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60" alt=""><span>${marks.has(n) ? '★ ' : ''}${n - lo + 1}</span></button>`).join('')}</div>`);
+        <img loading="lazy" src="/api/shelf/works/${encodeURIComponent(this.w.id)}/pages/${n}?w=240&q=60" alt=""><span>${marked.has(n) ? '★ ' : ''}${n - lo + 1}</span></button>`).join('')}</div>`);
     el.querySelector('[data-act="x"]').addEventListener('click', () => this.closeSheet());
     el.querySelectorAll('[data-v]').forEach((b) => b.addEventListener('click', () => {
       const i = Number(b.dataset.v);

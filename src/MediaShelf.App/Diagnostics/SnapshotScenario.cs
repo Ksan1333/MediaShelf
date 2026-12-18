@@ -695,6 +695,7 @@ public static class SnapshotScenario
             }
             if (options.Multi && shell.IsMediaListVisible)
                 shell.SeedPicks(3); // ビューアの左の一覧で 3 件を選んだ状態（下の帯が選んだ作品を相手にする）
+            shell.ShowRatings = shell.ShowBookmarks = options.Marks;
             if (options.Info)
             {
                 shell.ShowWorkInfo = true; // v0.67.0: 情報の欄

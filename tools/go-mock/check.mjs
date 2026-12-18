@@ -245,7 +245,19 @@ try {
   await go('#/desk'); await until(`document.querySelector('.dwork')`);
   await menu('.dwork');
   await check('長押しで操作のメニュー', await until(`[...document.querySelectorAll('.ask .item')].some((b) => b.textContent.includes('フォルダーへ移す'))`));
+  // 作品の★・色ラベル・しおりは、PC の設定で入れたときだけ（2026-12-19）
+  const items = `[...document.querySelectorAll('.ask .item')].map((b) => b.textContent).join()`;
+  await check('★と色ラベルは、ふだんは出さない', await js(`!/評価|色ラベル/.test(${items}) && ${items}.includes('タグ') && !document.querySelector('.dcolor') && !document.body.textContent.includes('★')`));
   await js(`document.querySelector('.ask [data-close]').click()`);
+  const book = await js(`fetch('/api/shelf/works?group=work').then((r) => r.json()).then((r) => r.items.find((x) => x.pages && !x.bundle)?.id)`);
+  await go('#/read/' + encodeURIComponent(book)); await until(`document.querySelector('.reader .topbar')`);
+  await check('しおりは、ふだんは出さない', await js(`!!document.querySelector('.reader .topbar') && !document.querySelector('[data-act="mark"]')`));
+  await js(`localStorage.setItem('msgo.ratings', 'true'); localStorage.setItem('msgo.bookmarks', 'true')`);
+  await go('#/gallery'); await go('#/read/' + encodeURIComponent(book));
+  await check('設定で入れると、しおりを出す', await until(`!!document.querySelector('[data-act="mark"]')`));
+  await go('#/desk'); await until(`document.querySelector('.dwork')`); await menu('.dwork');
+  await check('設定で入れると、★と色ラベルを出す', await until(`/評価.*色ラベル.*タグ/.test(${items}) && !!document.querySelector('.dcolor')`));
+  await js(`document.querySelector('.ask [data-close]').click(); localStorage.setItem('msgo.ratings', 'false'); localStorage.setItem('msgo.bookmarks', 'false')`);
   for (const asks of [true, false]) {
     await go('#/settings'); await go('#/gallery?m=m5'); await until(`document.querySelector('.dwork')`);
     const work = await js(`[...document.querySelectorAll('.dwork')].map((x) => x.dataset.id).find((x) => x.endsWith('3') === ${asks})`);

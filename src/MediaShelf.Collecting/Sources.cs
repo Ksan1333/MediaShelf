@@ -20,7 +20,7 @@ public static partial class Sources
     public const string Web = "web";
 
     /// <summary>ダウンロード画面でサイトごとに扱う提供元。</summary>
-    public static readonly string[] Downloadable = [Rule34Video, Hitomi, Pawchive, X, Pixiv, Dlsite, AsmrOne, YouTube];
+    public static readonly string[] Downloadable = [Rule34Video, Hitomi, Pawchive, AsmrOne, YouTube, Pixiv, X, Dlsite];
 
     public static string DisplayName(string source) => source switch
     {

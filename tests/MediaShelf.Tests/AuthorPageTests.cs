@@ -145,7 +145,7 @@ public sealed class AuthorPageTests : IDisposable
         var accounts = p.On<WrapPanel>("Accounts").Children.OfType<Button>().ToList();
         Assert.Equal(["pixiv　900", "X　fic_a", $"example.invalid　{Site}", "アカウントを足す・直す"], accounts.Select(b => ((string)b.ToolTip).Split('\n')[0]));
         Assert.All(accounts, b => Assert.True(b.ActualWidth == 38 && IsShown(b)));
-        Assert.Equal((true, false, false, true), (p.Shows("CollectButton"), p.Shows("RegisterButton"), p.Shows("CheckButton"), p.Shows("MoreButton")));
+        Assert.Equal((true, false, true), (p.Shows("CollectButton"), p.Shows("RegisterButton"), p.Shows("MoreButton")));
 
         // メディアの札。押すとそのメディアの作品だけになり、「すべて」で戻る
         Assert.True(p.Shows("Bottom"));
@@ -237,20 +237,6 @@ public sealed class AuthorPageTests : IDisposable
             Assert.Equal(rows, accounts.Children.OfType<Button>().GroupBy(b => b.TranslatePoint(default, accounts).Y).OrderBy(r => r.Key).Select(r => r.Count()));
         });
     }
-
-    /// <summary>「未確認」だけを順に見ているときは「確認済みにして次へ」が出て、押すと次の人のページへ進む。</summary>
-    [Fact]
-    public void Header_StepsThroughThePeopleToCheck() => OnScreen(Shell(), "架空作家A", p =>
-    {
-        p.Desk.SetFilter(new CreatorFilter(Review: CreatorReviewFilter.Unchecked));
-        Assert.True(p.Shows("CheckButton"));
-
-        Press(p.On<Button>("CheckButton"));
-
-        Assert.Equal("架空作家B", p.Shell.AuthorPage!.Name);
-        Assert.Equal(["架空作家B"], p.Desk.Book.Shown.Select(r => r.Name));
-        Assert.True(_library.Store.GetCreators().Single(c => c.Name == "架空作家A").Checked);
-    });
 
     /// <summary>作者のページを開くと、見た日時が残る（棚の「最近の人」「久しぶりの人」に使う）。開いていない人には残らない。</summary>
     [Fact]
@@ -439,10 +425,10 @@ public sealed class AuthorPageTests : IDisposable
             Assert.Null(p.Desk.Book.Filter.Tag);
 
             var menu = p.Page.FilterMenu();
-            Assert.Equal(["年齢区分", "すべて", "全年齢だけ", "R-18 だけ", "登録の内容を確かめる", "すべて", "未確認", "確認済み", "アイコンがない", "アカウントが 1 つ以下", "同じ人かもしれない"],
+            Assert.Equal(["年齢区分", "すべて", "全年齢だけ", "R-18 だけ", "登録の内容を確かめる", "すべて", "アイコンがない", "アカウントが 1 つ以下", "同じ人かもしれない"],
                 menu.Items.OfType<MenuItem>().Select(i => (string)i.Header));
             Choose(menu, "R-18 だけ");
-            Choose(p.Page.FilterMenu(), "未確認");
+            Choose(p.Page.FilterMenu(), "アイコンがない");
             Assert.Equal(["架空作家A"], p.Desk.Book.Shown.Select(r => r.Name));
             Assert.Equal(true, p.At<Button>("FilterButton").Tag); // 絞り込んでいる印
             Press(Find<Chip>(p.At<ChipRow>("Chips")).Single(c => c.Text == "R-18 だけ"));
@@ -454,12 +440,12 @@ public sealed class AuthorPageTests : IDisposable
             Assert.Equal("どこにもない言葉", p.Page.SearchBox.Text);
             Press(p.At<Button>("EmptyButton")); // ほかの絞り込みだけをやめて、同じ言葉で探す
             Assert.Equal("「どこにもない言葉」を作者に登録", (string)p.At<Button>("EmptyButton").Content);
-            p.Desk.SetFilter(p.Desk.Book.Filter with { Text = "", Review = CreatorReviewFilter.Unchecked });
+            p.Desk.SetFilter(p.Desk.Book.Filter with { Text = "", Review = CreatorReviewFilter.NoAvatar });
             Assert.Equal("", p.Page.SearchBox.Text);
             Assert.Equal(Visibility.Collapsed, p.At<UIElement>("EmptyState").Visibility);
         });
 
-        OnScreen(_library.Open(), null, p => Assert.Equal(new CreatorFilter(Review: CreatorReviewFilter.Unchecked, Sort: CreatorSort.MostSaved), p.Desk.Book.Filter));
+        OnScreen(_library.Open(), null, p => Assert.Equal(new CreatorFilter(Review: CreatorReviewFilter.NoAvatar, Sort: CreatorSort.MostSaved), p.Desk.Book.Filter));
 
         static void Choose(ContextMenu menu, string header) => menu.Items.OfType<MenuItem>().Last(i => (string)i.Header == header).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
     }

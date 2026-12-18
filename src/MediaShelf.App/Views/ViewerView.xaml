@@ -70,7 +70,8 @@
                         <Button Style="{StaticResource FilterButton}" Margin="6,0,0,0" Tag="{Binding IsRightToLeft}" Command="{Binding ToggleDirectionCommand}"
                                 Content="{Binding DirectionText}" ToolTip="右綴じ（右から左へ読む）/ 左綴じ" />
                     </StackPanel>
-                    <!-- しおり（マンガだけ。v0.31.0） -->
+                    <!-- しおり（マンガだけ。v0.31.0。2026-12-19 から、設定で入れたときだけ） -->
+                    <Border Visibility="{Binding DataContext.ShowBookmarks, RelativeSource={RelativeSource AncestorType=views:ShellView}, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
                     <StackPanel Orientation="Horizontal" Margin="6,0,0,0" Visibility="{Binding IsBook, Converter={StaticResource BoolToVisibility}}">
                         <Button Style="{StaticResource FilterButton}" Tag="{Binding IsBookmarked}" Command="{Binding ToggleBookmarkCommand}"
                                 ToolTip="このページにしおりを付ける / 外す（B）">
@@ -92,6 +93,7 @@
                             </Button.ContextMenu>
                         </Button>
                     </StackPanel>
+                    </Border>
                     <!-- PDF の目次（v0.36.0。目次が付いている PDF だけ） -->
                     <Button Style="{StaticResource GhostButton}" Margin="6,0,0,0" Click="OnMenuButtonClick" ToolTip="目次（PDF に付いている目次から選んで移る）"
                             Visibility="{Binding HasOutline, Converter={StaticResource BoolToVisibility}}">

@@ -154,6 +154,7 @@ internal sealed class ServerHost(Application app)
                 Resizer = new WpfImageResizer(),
                 Shelf = shelf,
                 Comike = _comike,
+                Marks = () => new ViewSettingsStore(Path.Combine(work, "settings.json")).Load() is { } view ? (view.ShowRatings, view.ShowBookmarks) : default,
                 Desk = desk,
                 Play = new GamePlayer(desk), // 2026-12-18: Go の中でゲームを遊ぶ（ADR 0022）
                 Books = shelf,

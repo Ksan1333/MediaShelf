@@ -25,16 +25,16 @@ namespace MediaShelf.App.Collect;
 /// </summary>
 public sealed partial class CollectView : UserControl
 {
-    /// <summary>サイトの一覧（提供元・名前・最初に開くページ）。MediaPick と同じ並び。</summary>
+    /// <summary>サイトの一覧（提供元・名前・最初に開くページ）。MediaPick の並びから、あまり使わない pixiv・X・DLsite を後ろにした（2026-12-19 ユーザー決定）。</summary>
     static readonly (string Source, string Name, string Home)[] SiteList =
     [
         (Sources.Rule34Video, "Rule34Video", "https://rule34video.com/?post_date_from=1&sort_by=video_viewed"),
         (Sources.Hitomi, "hitomi.la", "https://hitomi.la/popular/today-japanese.html"),
         (Sources.Pawchive, "Pawchive", "https://pawchive.pw/posts/popular"),
-        (Sources.X, "X", "https://x.com/home"),
-        (Sources.Pixiv, "pixiv", "https://www.pixiv.net/"),
-        (Sources.Dlsite, "DLsite", Dlsite.PlayHome),
         (Sources.AsmrOne, "ASMR Online", AsmrOne.Home),
+        (Sources.Pixiv, "pixiv", "https://www.pixiv.net/"),
+        (Sources.X, "X", "https://x.com/home"),
+        (Sources.Dlsite, "DLsite", Dlsite.PlayHome),
     ];
 
     readonly ShellViewModel shell;

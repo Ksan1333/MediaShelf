@@ -30,7 +30,7 @@ public sealed partial class CollectView : ISiteBrowser
     SiteRoute? route;
 
     /// <summary>あまり使わないので、帯の「ほかのサイト」にまとめるサイト（2026-12-16。巡回に入れれば、帯に並ぶ）。</summary>
-    static readonly string[] RareSites = [Sources.X, Sources.Dlsite, Sources.AsmrOne];
+    static readonly string[] RareSites = [Sources.AsmrOne, Sources.Pixiv, Sources.X, Sources.Dlsite];
 
     /// <summary>今出している画面の名前。</summary>
     string current = "";

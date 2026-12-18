@@ -597,6 +597,7 @@ public partial class ShellView : UserControl
             Key.Escape when IsFullScreen => null,
             Key.Escape => shell.CloseViewerCommand,
             Key.I when Keyboard.Modifiers == ModifierKeys.None => shell.ToggleWorkInfoCommand, // v0.67.0: 情報の欄
+            Key.B when !shell.ShowBookmarks => null, // しおりは、設定で入れたときだけ
             _ => ViewerCommand(viewer, key),
         };
         if (key == Key.F11 || (key == Key.Escape && IsFullScreen))

@@ -218,6 +218,22 @@ public sealed partial class ShellViewModel
 
     partial void OnShowAgeBadgesChanged(bool value) => SaveSettings();
 
+    /// <summary>作品の★（と、スマホの色ラベル）を使うか（2026-12-19 ユーザー決定: 使っていないので、ふだんは出さない）。生成した画像の★は、いつも出す。</summary>
+    [ObservableProperty]
+    public partial bool ShowRatings { get; set; }
+
+    partial void OnShowRatingsChanged(bool value)
+    {
+        SaveSettings();
+        RefreshViewedRating();
+    }
+
+    /// <summary>漫画のしおりを使うか（同じ決定）。付けたしおりは残す。</summary>
+    [ObservableProperty]
+    public partial bool ShowBookmarks { get; set; }
+
+    partial void OnShowBookmarksChanged(bool value) => SaveSettings();
+
     private void OnBlurChanged()
     {
         foreach (var row in _rowCache.Values.Concat(_diskRows.Values).Concat(_folderCovers.Values.SelectMany(c => c.Covers)))

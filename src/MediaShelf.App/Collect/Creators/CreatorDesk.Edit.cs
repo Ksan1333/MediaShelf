@@ -102,19 +102,6 @@ internal sealed partial class CreatorDesk
         tools.RaiseChanged();
     }
 
-    /// <summary>確かめた印を付け外しする。「未確認だけ」を順に見ているときは、次の人のページへ進む。</summary>
-    public void ToggleChecked(ArtistRow row)
-    {
-        if (row.Data is not { } c)
-            return;
-        Store.SetCreatorChecked(c.Id, !c.Checked);
-        var leaves = Book.Filter.Review is CreatorReviewFilter.Unchecked or CreatorReviewFilter.Checked;
-        if (leaves && shell.IsAuthorPageOf(c.Name) && (Neighbor(row, 1) ?? Neighbor(row, -1)) is { } next)
-            Open(next);
-        Say(c.Checked ? $"「{c.Name}」の確認済みを外しました。" : $"「{c.Name}」を確認済みにしました。");
-        tools.RaiseChanged();
-    }
-
     /// <summary>棚の並びで、その名前の人の前（-1）・次（1）の人。端・棚にいない人なら null。</summary>
     public ArtistRow? Neighbor(string name, int step) => Book.FindByName(name) is { } row ? Neighbor(row, step) : null;
 

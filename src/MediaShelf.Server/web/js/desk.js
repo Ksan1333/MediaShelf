@@ -2,7 +2,7 @@
 // #/gallery?m=<メディア> メディアの中・#/gallery?q= 全部から探す・#/authors?a=<作者> その人の作品・#/desk 新着の整理。
 // #/desk/collect 集める・#/desk/site サイトの一覧は desk-collect.js、#/create は create.js、作者の一覧は authors.js。
 // どれも PC の MediaShelf 本体がする。閉じていれば PC が窓を出さずに起こすので、起きるまで少し待って頼み直す（409 desk_starting）。
-import { net, reconnect, request, store } from './api.js';
+import { marks as uses, net, reconnect, request, store } from './api.js';
 import { closeSite, showCollect, showSite } from './desk-collect.js';
 import { openPlayer, primeAudio } from './play.js';
 import { icon } from './icons.js';
@@ -114,10 +114,10 @@ export const kindIcon = (k) => (k === 'video' ? icon.play(26) : k === 'audio' ? 
 
 function workHtml(w) {
   const on = S.sel.has(w.id);
-  const marks = [w.favorite ? icon.heart(13) : '', w.rating ? `★${w.rating}` : ''].filter(Boolean).join(' ');
+  const marks = [w.favorite ? icon.heart(13) : '', uses.ratings && w.rating ? `★${w.rating}` : ''].filter(Boolean).join(' ');
   return `<div class="dwork${on ? ' sel' : ''}" role="button" tabindex="0" data-id="${esc(w.id)}" aria-label="${esc(w.title)}" ${S.select ? `aria-pressed="${on}"` : ''}>
     <span class="dpic"><span class="ph">${kindIcon(w.kind)}</span><img src="${esc(thumb(w))}" alt="" loading="lazy" decoding="async" draggable="false">
-      ${markSlot(w.id)}${w.kind === 'game' || w.kind === 'audio' ? `<span class="dplay">${icon.play(16)}</span>` : ''}${marks ? `<span class="dmarks">${marks}</span>` : ''}${w.color !== 'none' ? `<i class="dcolor c-${w.color}"></i>` : ''}${S.select ? `<span class="mark">${on ? icon.check(14) : ''}</span>` : ''}</span>
+      ${markSlot(w.id)}${w.kind === 'game' || w.kind === 'audio' ? `<span class="dplay">${icon.play(16)}</span>` : ''}${marks ? `<span class="dmarks">${marks}</span>` : ''}${uses.ratings && w.color !== 'none' ? `<i class="dcolor c-${w.color}"></i>` : ''}${S.select ? `<span class="mark">${on ? icon.check(14) : ''}</span>` : ''}</span>
     <span class="t">${esc(w.title)}</span><span class="a">${esc(w.author ?? KINDS[w.kind] ?? '')}</span></div>`;
 }
 
@@ -130,7 +130,7 @@ export async function showWorks(part, params, keepScroll = false) {
   // 別の一覧へ移ったら、選んだものと探す言葉を忘れる（作品を開いて戻ったときは残す）
   if (S.key !== key) Object.assign(S, { key, items: [], select: false, sel: new Set(), searching: all, q: '', authorMedia: '' });
   const media = inbox ? S.inboxMedia : part === 'author' ? S.authorMedia : inMedia ? params.get('m') ?? '' : '';
-  const args = { place: part, media, author, root, path, sort: S.sort, q: S.searching ? S.q : '' };
+  const args = { place: part, media, author, root, path, sort: S.sort === 'rating' && !uses.ratings ? 'new' : S.sort, q: S.searching ? S.q : '' };
   const again = (keep = false) => { if (location.hash === at) showWorks(part, params, keep); };
   const title = inbox ? '新着の整理' : all ? 'ギャラリーを探す' : part === 'author' ? params.get('n') || '作者' : '';
   const up = all || (inMedia && !root) ? '#/gallery' : part === 'author' ? '#/authors' : inMedia ? mediaLink(media, path.includes('\\') ? root : '', path.split('\\').slice(0, -1).join('\\')) : '';
@@ -171,7 +171,7 @@ export async function showWorks(part, params, keepScroll = false) {
       if (root) $('[data-crumbs]').innerHTML = `<nav class="crumbs" style="margin-top:0" aria-label="フォルダーの道"><a href="${mediaLink(media)}">${esc(mediaName)}</a>${names.map((n, i) =>
         (i === names.length - 1 ? `<span aria-current="page">${esc(n)}</span>` : `<a href="${mediaLink(media, root, names.slice(0, i + 1).join('\\'))}">${esc(n)}</a>`)).join('')}</nav>`;
     }
-    const sorts = [['new', '新しい順'], ['name', '名前順'], ['rating', '評価順']];
+    const sorts = [['new', '新しい順'], ['name', '名前順'], ...(uses.ratings ? [['rating', '評価順']] : [])];
     const left = S.total - S.items.length;
     const empty = S.searching && S.q ? '<div class="empty"><h2>見つかりません</h2><p>言葉を変えるか、ほかのメディアで探してください。</p></div>'
       : inbox ? `<div class="empty">${icon.check(40)}<h2>新着はありません</h2><p>「集める」で保存したものは、ここに届きます。</p></div>`
@@ -263,10 +263,10 @@ function workMenu(works, after, selectMore = null) {
   if (one && selectMore) actions.push({ icon: icon.check(20), label: 'ほかも選ぶ', run: selectMore });
   if (!all((w) => w.kept)) actions.push({ icon: icon.moveTo(20), label: 'フォルダーへ移す', run: () => movePicker(works, after) });
   if (all((w) => w.inbox || w.review)) actions.push({ icon: icon.check(20), label: '確認済みにする（場所はそのまま）', run: () => run('reviewed') });
-  actions.push({ icon: icon.heart(20), label: fav ? 'お気に入りから外す' : 'お気に入りに入れる', run: () => run('favorite', { on: !fav }) },
-    { icon: icon.star(20), label: '評価', val: one?.rating ? `★${one.rating}` : '', run: () => choose('評価', works, [5, 4, 3, 2, 1, 0].map((n) => [n, n ? '★'.repeat(n) : 'なし']), one?.rating, (value) => run('rating', { value })) },
-    { icon: icon.bookmark(20), label: '色ラベル', val: one && one.color !== 'none' ? COLORS.find(([k]) => k === one.color)?.[1] : '', run: () => choose('色ラベル', works, COLORS, one?.color, (value) => run('color', { value }), (k) => `<i class="dot c-${k}"></i>`) },
-    { icon: icon.tag(20), label: 'タグ', val: one ? one.tags.slice(0, 2).join('、') : '', run: () => tagSheet(works, run) },
+  actions.push({ icon: icon.heart(20), label: fav ? 'お気に入りから外す' : 'お気に入りに入れる', run: () => run('favorite', { on: !fav }) });
+  if (uses.ratings) actions.push({ icon: icon.star(20), label: '評価', val: one?.rating ? `★${one.rating}` : '', run: () => choose('評価', works, [5, 4, 3, 2, 1, 0].map((n) => [n, n ? '★'.repeat(n) : 'なし']), one?.rating, (value) => run('rating', { value })) },
+    { icon: icon.bookmark(20), label: '色ラベル', val: one && one.color !== 'none' ? COLORS.find(([k]) => k === one.color)?.[1] : '', run: () => choose('色ラベル', works, COLORS, one?.color, (value) => run('color', { value }), (k) => `<i class="dot c-${k}"></i>`) });
+  actions.push({ icon: icon.tag(20), label: 'タグ', val: one ? one.tags.slice(0, 2).join('、') : '', run: () => tagSheet(works, run) },
     { icon: icon.file(20), label: '年齢区分', val: one ? AGES.find(([k]) => k === one.age)?.[1] : '', run: () => choose('年齢区分', works, AGES, one ? (one.ownAge ? one.age : 'inherit') : null, (value) => run('age', { value })) });
   if (one && !one.kept) actions.push({ icon: icon.pencil(20), label: '名前を変える', run: () => renameSheet(one, run) });
   if (!all((w) => w.kept)) actions.push({ icon: icon.trash(20), label: 'PC のごみ箱へ', danger: true, run: async () => {

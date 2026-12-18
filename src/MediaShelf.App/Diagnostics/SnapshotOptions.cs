@@ -89,6 +89,8 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
 
     /// <summary>--info: ビューア・動画の右に情報の欄を出す（v0.67.0）。</summary>
     public bool Info { get; init; }
+    /// <summary>作品の★としおりを、設定で入れた状態で描く（2026-12-19。ふだんは出さない）。</summary>
+    public bool Marks { get; init; }
 
     /// <summary>--in-group: 一覧の最初のグループ（フォルダーにまとめたカード）に入った状態で描く（v0.80.0）。</summary>
     public bool InGroup { get; init; }

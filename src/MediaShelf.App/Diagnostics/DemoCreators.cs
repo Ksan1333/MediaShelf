@@ -193,7 +193,7 @@ internal static class DemoCreators
                 desk.SetFilter(new CreatorFilter(Sort: CreatorSort.RecentlySaved));
                 break;
             case Filtered:
-                desk.SetFilter(new CreatorFilter(CreatorScope.WithWorks, Tag: "漫画", Age: CreatorAge.Adult, Review: CreatorReviewFilter.Unchecked));
+                desk.SetFilter(new CreatorFilter(CreatorScope.WithWorks, Tag: "漫画", Age: CreatorAge.Adult, Review: CreatorReviewFilter.FewAccounts));
                 break;
             case Searching:
                 desk.SetFilter(new CreatorFilter(Text: name ?? "絵師"));

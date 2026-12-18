@@ -97,6 +97,16 @@ public sealed partial class ShellViewModel
             SelectedNav = nav;
     }
 
+    /// <summary>プロンプトの画面を、キャラクターの一覧で開く（1 人もいない間は、ふだんタブを出していないため）。</summary>
+    internal void OpenCharacters()
+    {
+        WantsCharacters = true;
+        OpenCreatePage(PromptsLabel);
+    }
+
+    /// <summary>次に出すプロンプトの画面で、キャラクターの一覧を開く。</summary>
+    internal bool WantsCharacters { get; set; }
+
     private StatusActivity? _runActivity;
     private readonly Dictionary<CreateDownload, StatusActivity> _downloadActivities = [];
     private readonly HashSet<CreateDownload> _watchedDownloads = [];

@@ -91,10 +91,10 @@ internal sealed class Env : IAsyncDisposable
         => Call(who, method, uri, new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
 
     /// <summary>テストの既定に、棚・コミケモード・本の読み方を足したもの。</summary>
-    public static RemoteOptions With(RemoteOptions o, IShelf? shelf = null, IComike? comike = null, IBookFiles? books = null) => new()
+    public static RemoteOptions With(RemoteOptions o, IShelf? shelf = null, IComike? comike = null, IBookFiles? books = null, Func<(bool, bool)>? marks = null) => new()
     {
         DataDir = o.DataDir, CacheDir = o.CacheDir, OwnerKey = o.OwnerKey, Port = o.Port, LoopbackOnly = o.LoopbackOnly, Version = o.Version,
-        PeerOverride = o.PeerOverride, TailscaleStatus = o.TailscaleStatus, Shelf = shelf, Comike = comike, Books = books,
+        PeerOverride = o.PeerOverride, TailscaleStatus = o.TailscaleStatus, Shelf = shelf, Comike = comike, Books = books, Marks = marks,
     };
 
     public static string Dev(string token) => "token:" + token;
@@ -193,6 +193,7 @@ internal static class ApiTests
         var me = (await e.Get(Env.Dev(token), "/api/me")).Json();
         Check.Eq(((bool?)me["owner"], (string?)me["deviceName"], (string?)me["place"]), (false, "[端末名]", "home"));
         Check.True(me["wake"] is JsonArray);
+        Check.Eq(((bool?)me["ratings"], (bool?)me["bookmarks"]), (false, false), "PC の設定が読めなければ、★としおりは出さない");
         // Cookie でも通る
         Check.Eq((await e.Get("anon", "/api/me", ("Cookie", $"ms_token={token}"))).Status, HttpStatusCode.OK);
         // 接続を解除すると、登録も消える

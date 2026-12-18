@@ -1,7 +1,7 @@
 // MediaShelf Go：画面の切り替えと、ギャラリー（メディア別のいちばん上と漫画の棚）・シリーズ・作品・送る・設定・ペアリングの画面。
 // 下のメニューは「ギャラリー／保存済み／最後に見たメディア（真ん中・大きく）／集める／作る」、ギャラリーの上は「メディア別／作者別／コミケモード」、
 // 残り（公開フォルダー・新着の整理・送る・設定など）はサイドバー（drawer.js）。2026-12-17 ユーザー決定（ADR 0020）。
-import { api, coverUrl, net, progress, reconnect, settings, store } from './api.js';
+import { api, coverUrl, marks, net, progress, reconnect, settings, store } from './api.js';
 import { closeComikeMap, showComike } from './comike.js';
 import { comikeToday, sendChanges } from './comike-data.js';
 import { showAuthors } from './authors.js';
@@ -497,7 +497,7 @@ function openMenu(key) {
     actions.push({ icon: icon.download(20), label: '端末にダウンロード（外でも読む）', run: () => startSaving([it]) });
   }
   if (net.canReadPc && store.get('desk', false)) actions.push({ icon: icon.moveTo(20), label: '整理する（移す・タグ・ごみ箱）', run: () => openWorkById(it.id, () => { if (currentRoute() === 'gallery') showGallery(true); }) });
-  if (net.canReadPc) actions.push({ icon: icon.file(20), label: '作品の情報（しおり・タグ）', run: () => { location.hash = `#/work/${encodeURIComponent(it.id)}`; } });
+  if (net.canReadPc) actions.push({ icon: icon.file(20), label: marks.bookmarks ? '作品の情報（しおり・タグ）' : '作品の情報（タグ）', run: () => { location.hash = `#/work/${encodeURIComponent(it.id)}`; } });
   actionSheet({ ...it, sub: [it.author, it.pages ? `${it.pages} ページ` : null, p?.finished ? '読了' : reading ? `${p.page + 1} ページまで` : null].filter(Boolean).join('・') }, actions);
 }
 
@@ -789,7 +789,7 @@ async function showWork(id) {
     </div>
     <div data-slot></div>
     ${w.series?.duplicate ? '<p class="note dup">この巻はシリーズの中で番号が重なっています（別の版か、同じものがもう 1 冊）。</p>' : ''}
-    ${(w.bookmarks ?? []).length ? `<h2 class="section-title">しおり</h2><div class="list">${w.bookmarks.map((b) => `<a class="item" href="#/read/${encodeURIComponent(w.id)}?p=${b}">${icon.bookmarkOn(20)}<span class="grow">${b + 1} ページ</span>${icon.chevron(18)}</a>`).join('')}</div>` : ''}
+    ${marks.bookmarks && (w.bookmarks ?? []).length ? `<h2 class="section-title">しおり</h2><div class="list">${w.bookmarks.map((b) => `<a class="item" href="#/read/${encodeURIComponent(w.id)}?p=${b}">${icon.bookmarkOn(20)}<span class="grow">${b + 1} ページ</span>${icon.chevron(18)}</a>`).join('')}</div>` : ''}
     ${w.next ? `<h2 class="section-title">次の巻</h2><div class="list"><a class="item" href="#/work/${encodeURIComponent(w.next.id)}"><span class="grow">${esc(w.next.label)}</span>${icon.chevron(18)}</a></div>` : ''}`;
   root.querySelector('[data-slot]').replaceWith(saveSlot(w));
 }

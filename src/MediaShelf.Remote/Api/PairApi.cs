@@ -74,6 +74,7 @@ internal static class PairApi
         var caller = Endpoints.Caller(st, ctx);
         var wake = new JsonArray();
         foreach (var w in st.Options.Host.WakeTargets()) wake.Add(new JsonObject { ["mac"] = w.Mac, ["wired"] = w.Wired });
+        var marks = st.Options.Marks?.Invoke() ?? default;
         return Endpoints.Json(new JsonObject
         {
             ["owner"] = caller.IsOwner,
@@ -88,6 +89,9 @@ internal static class PairApi
             ["comike"] = st.Options.Comike?.Events().Count > 0,
             // ギャラリーに「整理」を出すか（2026-12-17）
             ["desk"] = st.Options.Desk is not null,
+            // 作品の★・色ラベルと、しおりを出すか（PC の設定。2026-12-19）
+            ["ratings"] = marks.Ratings,
+            ["bookmarks"] = marks.Bookmarks,
         });
     }
 

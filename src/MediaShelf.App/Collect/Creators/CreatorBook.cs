@@ -182,8 +182,6 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
             && Matches(p, f.Text)
             && (f.Review == CreatorReviewFilter.All || p.Data is { } d && f.Review switch
             {
-                CreatorReviewFilter.Unchecked => !d.Checked,
-                CreatorReviewFilter.Checked => d.Checked,
                 CreatorReviewFilter.NoAvatar => !hasAvatar(d.Id), // アイコンは裏で読むので、ファイルがあるかで見る
                 CreatorReviewFilter.FewAccounts => d.Accounts.Count <= 1,
                 CreatorReviewFilter.MaybeSame => same!.ContainsKey(d.Id),

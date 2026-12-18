@@ -743,12 +743,18 @@ public sealed class ReaderTests : IDisposable
     [Fact]
     public async Task Viewer_StarsRateTheViewedWork()
     {
-        var (library, shell, _) = DemoShell();
+        var (library, shell, settings) = DemoShell();
         var row = Row(shell, "架空のまんが 第1巻");
         var id = row.Work.Id;
         int Saved() => library.ListWorks().Single(w => w.Id == id).Rating;
         Assert.False(shell.CanRateViewed);
         await shell.OpenCommand.ExecuteAsync(row);
+        // 2026-12-19: 設定で入れるまでは、★を出さず、数字のキーでも付かない
+        Assert.False(shell.CanRateViewed);
+        var before = shell.StatusText;
+        await shell.RateViewedAsync(3);
+        Assert.Equal((0, before, false), (Saved(), shell.StatusText, shell.CanRateViewed));
+        shell.ShowRatings = true; // 開いたままでも、すぐ出る
         Assert.Equal((5, 0), (shell.ViewedStars.Count, shell.ViewedRating));
 
         await shell.PressStarCommand.ExecuteAsync(shell.ViewedStars[3]);
@@ -781,6 +787,9 @@ public sealed class ReaderTests : IDisposable
         Assert.False(shell.CanRateViewed);
         await shell.RateViewedAsync(3);
         Assert.Equal("ライブラリに入っていないファイルには、評価を付けられません", shell.StatusText);
+
+        var again = new ShellViewModel(library, new NullOpener(), new NullDialogs(), settings: new ViewSettingsStore(settings));
+        Assert.Equal((true, false), (again.ShowRatings, again.ShowBookmarks)); // 覚えている。しおりは、別の設定
     }
 
     [Theory]

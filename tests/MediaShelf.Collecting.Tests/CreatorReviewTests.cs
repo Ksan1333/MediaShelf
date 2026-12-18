@@ -1,5 +1,3 @@
-using Microsoft.Data.Sqlite;
-
 namespace MediaShelf.Collecting.Tests;
 
 public class CreatorReviewTests
@@ -8,39 +6,6 @@ public class CreatorReviewTests
 
     static CreatorSummary C(long id, string name, params string[] urls) =>
         new(id, name, null, null, false, [], urls.Select(A).ToList(), 0, 0, DateTimeOffset.UnixEpoch);
-
-    [Fact]
-    public void 確認済みの印を付け外しでき_一覧に出る()
-    {
-        using var db = new TestDb();
-        var id = db.Store.SaveCreator(null, new CreatorDraft("作者A", null, null, false, ["AI追加"], []));
-        Assert.False(db.Store.GetCreators().Single().Checked);
-        db.Store.SetCreatorChecked(id, true);
-        Assert.True(db.Store.GetCreators().Single().Checked);
-        db.Store.SetCreatorChecked(id, false);
-        Assert.False(db.Store.GetCreators().Single().Checked);
-    }
-
-    [Fact]
-    public void 確認済みの列を足したときは_AIで足した作者以外を確認済みにする()
-    {
-        using var db = new TestDb();
-        db.Store.SaveCreator(null, new CreatorDraft("自分で登録", null, null, false, ["絵師"], []));
-        db.Store.SaveCreator(null, new CreatorDraft("AIで登録", null, null, false, ["AI追加"], []));
-        var path = Path.Combine(db.Folder, "test.db");
-        using (var c = new SqliteConnection($"Data Source={path}"))
-        {
-            c.Open();
-            using var cmd = c.CreateCommand();
-            cmd.CommandText = "ALTER TABLE creator DROP COLUMN checked_at";
-            cmd.ExecuteNonQuery();
-        }
-        SqliteConnection.ClearAllPools();
-        var store = new Store(path, db.Clock);
-        var cs = store.GetCreators();
-        Assert.True(cs.Single(c => c.Name == "自分で登録").Checked);
-        Assert.False(cs.Single(c => c.Name == "AIで登録").Checked);
-    }
 
     [Fact]
     public void 最近保存した順と登録が新しい順に並べられる()

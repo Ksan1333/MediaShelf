@@ -59,7 +59,6 @@ internal sealed partial class CreatorDesk
         {
             items.Add(Item("作者の登録を編集…", "\uE70F", () => Edit(row)));
             items.Add(Item(c.Favorite ? "作者をお気に入りから外す" : "作者をお気に入りにする", c.Favorite ? "\uE735" : "\uE734", () => ToggleFavorite(row)));
-            items.Add(Item(c.Checked ? "確認済みを外す" : "確認済みにする", "\uE73E", () => ToggleChecked(row)));
             items.Add(SearchMenu(row));
             items.Add(Item("アイコンを取り直す", "\uE895", () => RefetchAvatar(row)));
         }

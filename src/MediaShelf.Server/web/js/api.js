@@ -11,6 +11,12 @@ const store = {
 };
 export { store };
 
+/** PC の設定で使うことにした印（作品の★と色ラベル・しおり。ふだんは出さない） */
+export const marks = {
+  get ratings() { return store.get('ratings', false); },
+  get bookmarks() { return store.get('bookmarks', false); },
+};
+
 export const settings = {
   // 外出先の扱い：'saved'（外出先では保存済みだけ）・'free'（制限しない）
   get away() { return store.get('away', 'saved'); },
@@ -140,6 +146,8 @@ export async function reconnect() {
   net.place = me.place === 'away' ? 'away' : 'home';
   store.set('comike', !!me.comike);
   store.set('desk', !!me.desk);
+  store.set('ratings', !!me.ratings);
+  store.set('bookmarks', !!me.bookmarks);
   return true;
 }
 

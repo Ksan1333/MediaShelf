@@ -35,9 +35,6 @@ public sealed partial class Store
         EnsureColumn(c, "creator", "links_checked_at", "TEXT");
         EnsureColumn(c, "creator", "viewed_at", "TEXT"); // 2026-12-19: 作者のページを見た日時（久しぶりの人を選ぶ）
         EnsureColumn(c, "item_account", "thumb", "TEXT");
-        // 作者を確かめた印。列を足したときは、自分で登録した作者（AI で足したもの以外）を確認済みにしておく
-        if (EnsureColumn(c, "creator", "checked_at", "TEXT"))
-            Exec(c, "UPDATE creator SET checked_at=updated_at WHERE id NOT IN (SELECT creator_id FROM creator_tag WHERE tag='AI追加')");
         // DLsite のサークルのページを「Web」でなく DLsite のアカウント（RG12345）として扱うようにしたので、前に登録したものも直す
         MigrateDlsiteAccounts(c);
         // hitomi.la の作者の URL を日本語の一覧にそろえる（2026-11-22 ユーザー希望「今の登録も書き換える」。1 回だけ）
