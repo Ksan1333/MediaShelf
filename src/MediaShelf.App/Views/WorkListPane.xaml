@@ -238,7 +238,7 @@
                       AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop">
             <ItemsControl.Resources>
                 <DataTemplate DataType="{x:Type vm:WorkRow}">
-                    <Border x:Name="Card" CornerRadius="6" Cursor="Hand" ToolTip="{Binding DisplayName}"
+                    <Border x:Name="Card" CornerRadius="6" Cursor="Hand" ToolTip="{Binding NameToolTip}"
                             Background="Transparent" MouseLeave="OnCardScrubLeave"
                             Tag="{Binding Data, Source={StaticResource Shell}}" views:LazyMenu.Key="WorkMenu">
                         <Border.InputBindings>

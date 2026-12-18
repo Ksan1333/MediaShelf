@@ -309,6 +309,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     private string? _displayName;
 
+    /// <summary>カードのヒント: 名前と、漫画なら巻の印（v01s など）の見方。</summary>
+    public string NameToolTip => Work.Kind == MediaKind.Manga && MediaShelf.Organizing.VolumeMarks.Describe(DisplayName) is { } mark ? $"{DisplayName}\n{mark}" : DisplayName;
+
     private string? _seriesKey;
     private string? _groupFolder;
 

@@ -25,6 +25,27 @@ public sealed class VolumeBundleTests : IDisposable
 
     private string Folder => _temp.Combine("shelf");
 
+    /// <summary>巻の番号のあとの印の見方（推測）。印のない名前・意味の分からない印では出さない。</summary>
+    [Theory]
+    [InlineData("Kakuu_Hon_v01s.rar", "s は")]
+    [InlineData("Kakuu_Hon_v02-04s.zip", "s は")]
+    [InlineData("Kakuu_Hon_v01b", "b は")]
+    [InlineData("Kakuu_Hon_01-03w1.zip", "w は")]
+    [InlineData("Kakuu_Hon_v11_fix.rar", "fix は")]
+    [InlineData("Kakuu_Hon_04_fixw (1).rar", "fix は、ページの抜けなどを直した版。w は")]
+    [InlineData("Kakuu_Hon_v01.rar", null)]
+    [InlineData("Kakuu_Hon_v01r.rar", null)]
+    [InlineData("架空の本 第01巻.zip", null)]
+    [InlineData("Kakuu Books.zip", null)]
+    public void VolumeMarks_AreExplained(string name, string? expected)
+    {
+        var said = VolumeMarks.Describe(name);
+        if (expected is null)
+            Assert.Null(said);
+        else
+            Assert.StartsWith("巻の印：" + expected, said, StringComparison.Ordinal);
+    }
+
     /// <summary>何分か前に入った書庫にする（フォルダーに入った時刻は、作った日時と更新日時の新しいほう）。</summary>
     private static void Age(string file, int minutes)
     {

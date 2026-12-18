@@ -101,6 +101,9 @@ public interface IDialogService
     /// <summary>プロパティを、アプリの画面の上に重ねて出す（2026-12-17）。「Windows のプロパティ…」を押して閉じたら true。</summary>
     bool ShowProperties(MediaShelf.App.ViewModels.FilePropertiesViewModel properties) => false;
 
+    /// <summary>テキストのファイルを、アプリの画面の上に重ねて読む（2026-12-19）。「既定のアプリで開く」を押して閉じたら true。</summary>
+    bool ShowText(MediaShelf.App.ViewModels.TextFile file) => false;
+
     /// <summary>ごみ箱を、アプリの画面の上に重ねて出す（2026-12-17）。</summary>
     void ShowRecycleBin(MediaShelf.App.ViewModels.RecycleBinViewModel bin) { }
 
@@ -248,6 +251,13 @@ public sealed class WpfDialogService : IDialogService
         var dialog = new PropertiesDialog(properties) { Owner = FrontWindow };
         dialog.ShowDialog();
         return dialog.WantsWindows;
+    }
+
+    public bool ShowText(MediaShelf.App.ViewModels.TextFile file)
+    {
+        var dialog = new TextDialog(file) { Owner = FrontWindow };
+        dialog.ShowDialog();
+        return dialog.WantsOutside;
     }
 
     public void ShowRecycleBin(MediaShelf.App.ViewModels.RecycleBinViewModel bin) => new RecycleBinDialog(bin) { Owner = FrontWindow }.ShowDialog();

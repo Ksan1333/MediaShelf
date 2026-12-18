@@ -528,6 +528,11 @@ public sealed partial class ShellViewModel
             OpenImages(row); // 一覧の画像（ライブラリの作品の画像も）を一覧の並びで前後へ送る
             return;
         }
+        if (WorkContentsViewModel.IsTextFile(row.Work.SourcePath))
+        {
+            await ShowTextAsync(row.Work.SourcePath);
+            return;
+        }
         using var loading = BeginLoading($"「{row.Title}」を開いています…");
         await OpenLooseRowAsync(row);
     }

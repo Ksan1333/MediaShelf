@@ -61,6 +61,12 @@ public partial class ShellViewModel
             StatusText = $"「{name}」が見つかりません";
             return;
         }
+        // テキストは、作品の中のファイルでも、その文字を読む
+        if (WorkContentsViewModel.IsTextFile(full) && File.Exists(full))
+        {
+            await ShowTextAsync(full);
+            return;
+        }
         using var loading = BeginLoading($"「{name}」を開いています…");
         // メディアのファイル（画像・動画・音声・ZIP・PDF）は、同じフォルダーのメディアをすべて、エクスプローラーの窓と同じ順に左の一覧へ並べて開く
         // （2026-11-21 ユーザー希望「エクスプローラーなどから直接メディアクリックして開いた場合は純粋に同じフォルダにあるメディアをすべて表示する形式にして。
@@ -274,11 +280,33 @@ public partial class ShellViewModel
         return OpenLooseAsync(row.Work.SourcePath);
     }
 
+    /// <summary>テキストのファイルを、アプリの画面の上に重ねて読む（2026-12-19 ユーザー「mdやtxtファイルのようなテキスト形式もアプリ内で確認できるようにしたい」）。</summary>
+    private async Task ShowTextAsync(string path)
+    {
+        var name = Path.GetFileName(path);
+        TextFile? text;
+        using (BeginLoading($"「{name}」を開いています…"))
+            text = await Task.Run(() => TextFile.Read(path));
+        if (text is null)
+        {
+            StatusText = $"「{name}」を読めませんでした";
+            return;
+        }
+        StatusText = $"「{name}」を開きました";
+        if (_dialogs.ShowText(text))
+            await OpenOutsideAsync(path, name, null);
+    }
+
     /// <summary>withSiblings: ほかのアプリから開いたとき、同じフォルダーの同じ種類のファイルを左の一覧に並べる。</summary>
     private async Task OpenLooseAsync(string path, bool withSiblings = false)
     {
         var isFolder = Directory.Exists(path);
         var category = isFolder ? FileCategory.Other : FileClassifier.Classify(path);
+        if (!isFolder && WorkContentsViewModel.IsTextFile(path))
+        {
+            await ShowTextAsync(path);
+            return;
+        }
         // 外から開いた同じフォルダーのメディアの一覧の中の画像: 一覧の画像を一覧の並びのまま前後へ送る（2026-11-21）
         if (category == FileCategory.Image && _viewerList?.FirstOrDefault(r => IsLoose(r.Work) && string.Equals(r.Work.SourcePath, path, StringComparison.OrdinalIgnoreCase)) is { } listed)
         {
@@ -344,7 +372,11 @@ public partial class ShellViewModel
             }
             inAppError = error;
         }
-        // アプリ内で開けない形式（と、画像の入っていない書庫）は既定のアプリで開く（2026-11-20 フリーズ対策 #3: 確かめと起動は裏で）
+        await OpenOutsideAsync(path, title, inAppError);
+    }
+
+    /// <summary>アプリ内で開けない形式（と、画像の入っていない書庫）は既定のアプリで開く（2026-11-20 フリーズ対策 #3: 確かめと起動は裏で）。</summary>
+    private async Task OpenOutsideAsync(string path, string title, string? inAppError) =>
         StatusText = await _drives.QueryAsync(() => _opener.Open(path)) switch
         {
             OpenResult.Opened => $"「{title}」を開きました",
@@ -354,7 +386,6 @@ public partial class ShellViewModel
             OpenResult.SelfAssociated => SelfAssociatedText(title, inAppError),
             _ => $"「{title}」を開けませんでした",
         };
-    }
 
     /// <summary>既定のアプリが MediaShelf なので、既定のアプリでは開かなかったときの文（2026-11-28）。</summary>
     private static string SelfAssociatedText(string title, string? inAppError) =>

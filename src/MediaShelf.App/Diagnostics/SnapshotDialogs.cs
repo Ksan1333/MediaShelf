@@ -119,6 +119,12 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return false;
     }
 
+    public bool ShowText(TextFile file)
+    {
+        Captured = new TextDialog(file);
+        return false;
+    }
+
     public void ShowRecycleBin(RecycleBinViewModel bin) => Captured = new RecycleBinDialog(bin);
 
     public IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders)

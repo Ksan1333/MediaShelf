@@ -97,6 +97,53 @@ public sealed class OpenFileTests : IDisposable
         Assert.Equal(count, library.ListWorks().Count); // ライブラリには足さない
     }
 
+    /// <summary>テキストは、既定のアプリではなくアプリの中で読む（2026-12-19 ユーザー希望）。作品のフォルダーの中のファイルでも、その文字を出す。</summary>
+    [Fact]
+    public async Task OpenFile_Text_IsReadInTheApp()
+    {
+        var (opener, dialogs) = (new CountingOpener(), new ScriptedDialogs());
+        var (library, shell, root) = DemoShell(opener: opener, dialogs: dialogs);
+        var folder = library.ListWorks().First(w => w.Unit == WorkUnit.Folder);
+        var path = Path.Combine(root, folder.SourcePath, "説明.md");
+        File.WriteAllText(path, "# 架空の見出し\n本文");
+
+        await shell.OpenFileAsync(path);
+        Assert.Equal(("説明.md", "# 架空の見出し\n本文", ""), (dialogs.Text!.Name, dialogs.Text.Text, dialogs.Text.Note));
+        Assert.Null(shell.Viewer);
+        Assert.Equal(0, opener.Count);
+
+        dialogs.WantsOutside = true;
+        await shell.OpenFileAsync(path);
+        Assert.Equal(1, opener.Count);
+    }
+
+    [Fact]
+    public void TextFile_ReadsShiftJis_AndOnlyTheHeadOfBigFiles()
+    {
+        var path = _temp.Combine("a.txt");
+        File.WriteAllBytes(path, [0x89, 0xCB, 0x8B, 0xF3]); // 「架空」（Shift_JIS）
+        Assert.Equal("架空", TextFile.Read(path)!.Text);
+        File.WriteAllText(path, "あいう\nえおか\nきくけ");
+        var cut = TextFile.Read(path, most: 22)!; // 3 行目の途中（字の途中）まで
+        Assert.Equal((true, "あいう\nえおか\n"), (cut.IsCut, cut.Text));
+        File.WriteAllText(path, "");
+        Assert.Equal("中身は空です", TextFile.Read(path)!.Note);
+        Assert.Null(TextFile.Read(_temp.Combine("ない.txt")));
+    }
+
+    private sealed class CountingOpener : IFileOpener
+    {
+        public int Count { get; private set; }
+
+        public OpenResult Open(string fullPath)
+        {
+            Count++;
+            return OpenResult.Opened;
+        }
+
+        public OpenResult Reveal(string fullPath) => OpenResult.Opened;
+    }
+
     [Fact]
     public async Task OpenFile_AtStartup_FromHome_OpensTheViewer()
     {
@@ -752,6 +799,16 @@ public sealed class OpenFileTests : IDisposable
         {
             Properties = properties;
             return false;
+        }
+
+        public TextFile? Text { get; private set; }
+
+        public bool WantsOutside { get; set; }
+
+        public bool ShowText(TextFile file)
+        {
+            Text = file;
+            return WantsOutside;
         }
 
         public string? RenameCurrent { get; private set; }

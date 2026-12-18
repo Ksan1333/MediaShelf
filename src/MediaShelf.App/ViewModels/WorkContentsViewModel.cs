@@ -115,7 +115,11 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     private const long MaxImageBytes = 64L * 1024 * 1024;
     private const long MaxTextBytes = 2L * 1024 * 1024;
     // .lrc（歌詞）・字幕もテキストとして見せる（2026-11-13）
-    private static readonly string[] TextExtensions = [".txt", ".md", ".log", ".csv", ".ini", ".nfo", ".lrc", ".srt", ".vtt", ".cue"];
+    private static readonly string[] TextExtensions =
+    [
+        ".txt", ".md", ".markdown", ".log", ".csv", ".tsv", ".ini", ".cfg", ".conf", ".nfo", ".lrc", ".srt", ".vtt", ".ass", ".ssa", ".cue",
+        ".json", ".xml", ".yaml", ".yml", ".toml", ".css", ".js", ".py", ".ps1", ".bat", ".cmd",
+    ];
 
     private readonly Func<ContentEntry, long, byte[]?> _read;
     private int _previewVersion;

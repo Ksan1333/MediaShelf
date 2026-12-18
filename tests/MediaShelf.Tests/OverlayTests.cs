@@ -71,6 +71,24 @@ public sealed class OverlayTests : IDisposable
         Assert.Single(bin.Rows); // 消せなかったものは残る
     }
 
+    [Fact]
+    public void TextDialog_ShowsTheText() => UiThread.Run(async () =>
+    {
+        var dialog = new MediaShelf.App.Views.TextDialog(new TextFile(@"D:\架空\説明.md", "# 架空の見出し\n\n" + string.Concat(Enumerable.Repeat("架空の本文です。長い行は、札の幅で折り返します。", 12)) + "\n\n- 箇条書き\n- もう 1 つ", false));
+        var content = (System.Windows.FrameworkElement)dialog.Content;
+        UiThread.Layout(content, 1000, 640);
+        Assert.True(dialog.Body.IsReadOnly);
+        Assert.InRange(dialog.Body.ActualHeight, 400, 600);
+        var shot = new System.Windows.Media.Imaging.RenderTargetBitmap(1000, 640, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        shot.Render(content);
+        var png = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", "text-dialog.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(png)!);
+        using (var file = File.Create(png))
+            new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(shot) } }.Save(file);
+        dialog.Close();
+        await Task.CompletedTask;
+    });
+
     /// <summary>窓は枠がなく、後ろを暗くして札を真ん中に出す。下のボタンは、選ぶまで使えない。</summary>
     [Fact]
     public void Dialogs_AreOverlays() => UiThread.Run(async () =>

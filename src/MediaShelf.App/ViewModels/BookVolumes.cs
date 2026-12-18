@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.Organizing;
 using MediaShelf.Reading;
 
 namespace MediaShelf.App.ViewModels;
@@ -103,7 +104,7 @@ public sealed partial class BookVolumeItem(int index, string name, string label,
     /// <summary>枝のいちばん下（線をこの巻の中ほどで止める）。</summary>
     public bool IsLast { get; } = isLast;
 
-    public string ToolTip => $"{Name}（{PageCount:N0} ページ）";
+    public string ToolTip => $"{Name}（{PageCount:N0} ページ）" + (VolumeMarks.Describe(Name) is { } mark ? "\n" + mark : "");
 
     /// <summary>ビューアで開いている巻。</summary>
     [ObservableProperty]
