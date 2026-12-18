@@ -78,6 +78,7 @@ public static class NavTiles
         "モデル" => Color.FromRgb(0x9A, 0x64, 0x40),
         "GPUの温度" => Color.FromRgb(0xC2, 0x4B, 0x2F),
         "生成のコツ" => Color.FromRgb(0x6B, 0x7F, 0x3A),
+        "新刊" => Color.FromRgb(0xE5, 0x6B, 0x3C), // 2026-12-18: ホームの新刊のカード
         "スマホから見る" => Color.FromRgb(0xBF, 0x5A, 0xF2),
         "コミケモード" => Color.FromRgb(0xE5, 0x6B, 0xC4),
         "メディア別" => Color.FromRgb(0x00, 0xA8, 0x9F),

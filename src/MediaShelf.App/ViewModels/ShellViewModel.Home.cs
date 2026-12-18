@@ -46,6 +46,11 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void OpenHomeLink(string? label)
     {
+        if (label == NewReleasesLabel)
+        {
+            ShowNewVolumes();
+            return;
+        }
         if (_nav.FirstOrDefault(n => n.Label == label) is { } nav && IsNavReachable(nav))
             SelectedNav = nav;
     }

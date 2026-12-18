@@ -206,6 +206,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _recentFolders.AddRange(view.RecentFolders ?? []);
         _lastDuplicates = view.LastDuplicates;
         HoverToPreview = view.HoverToPreview;
+        _checkNewReleases = view.CheckNewReleases;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         SplitRatio = ClampSplitRatio(view.SplitRatio);
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
@@ -333,6 +334,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SidebarCollapsed: IsSidebarCollapsed,
             SideTabs: TabsInSidebar,
             DateRail: DateRail,
+            CheckNewReleases: CheckNewReleases,
             LibraryHome: _libraryHome.Path,
             Theme: Look.Theme, Skin: Look.Skin, BackgroundPicture: Look.Picture, BackgroundStrength: Look.Strength,
             Keys: KeyMap.Save(),

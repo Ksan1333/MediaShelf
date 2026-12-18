@@ -470,7 +470,11 @@ public static class SnapshotScenario
                         shell.ToggleMediaEditorCommand.Execute(mediaRow); // 2026-11-12: 「--open メディアの名前」でその行の設定を開いて描く
                 }
                 if (shell.IsHomePage)
+                {
+                    // 2026-12-18: 新刊のカードの見本（架空のシリーズ）
+                    shell.ShowNewVolumes([new("A", "架空のまんが", 3, "2027-01-09", "https://ndlsearch.ndl.go.jp/", 2, 1), new("B", "星空の測量士", 7, "2026-11", "https://ndlsearch.ndl.go.jp/", 5, 2)]);
                     Wait(shell.Home.Loading);
+                }
                 if (shell.IsPostView)
                     Wait(shell.WhenPostFilesLoaded()); // v1.15.0: ファンサイトの投稿のファイルの一覧
                 if (options.Extension is { } extension)

@@ -483,6 +483,13 @@
             <!-- 集める（MediaPick から移した設定。2026-11-11 ユーザー希望「設定で MediaPick の設定を出来るようにしてください」）。中身は Collect/SettingsPanel.xaml -->
             <StackPanel x:Name="SettingsSectionCollect" Margin="0,0,0,20">
                 <Label Content="集める" Tag="&#xE896;" Style="{StaticResource SettingsSectionLabel}" Foreground="{DynamicResource Section4Brush}" />
+                <views:SettingsGroup Header="新刊" Margin="0,0,0,20" Words="新刊 新しい巻 発売 国立国会図書館 漫画 シリーズ">
+                    <views:SettingsRows>
+                        <views:SettingsSwitch x:Name="CheckNewReleasesCheck" Content="持っている漫画の新刊を調べる" IsChecked="{Binding CheckNewReleases}"
+                                              Note="新しい巻が出たら（出る予定も）、ホームにカードを出します"
+                                              Help="漫画のシリーズの名前を国立国会図書館サーチ（読みで当たらなければ Wikipedia）に送り、持っている最後の巻より新しい巻を探します。1 シリーズ 7 日に 1 回、20 秒に 1 件ずつ調べます。R18 の作品は調べません。" />
+                    </views:SettingsRows>
+                </views:SettingsGroup>
                 <TextBlock x:Name="CollectSettingsEmpty" Style="{StaticResource SettingsNote}" Visibility="Collapsed"
                            Text="左の一覧の「集める」の「サイト」で MediaPick から引き継ぐと、ここで設定できます。" />
                 <ContentControl x:Name="CollectSettingsHost" Focusable="False" />
