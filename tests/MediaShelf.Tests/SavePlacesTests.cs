@@ -289,6 +289,35 @@ public sealed class SavePlacesTests : IDisposable
         Assert.Contains("もう入っています", shell.StatusText);
     });
 
+    /// <summary>2026-12-18: フォルダーの右クリックの「MediaShelf に追加」。いくつも選ぶと 1 つずつ届くので、読み込みを待ってまとめて入れる。</summary>
+    [Fact]
+    public void FoldersAddedFromExplorer_WaitForTheLibrary_AndGoInTogether() => UiThread.Run(async () =>
+    {
+        var shell = Shell(new Dialogs());
+        void Put(string path)
+        {
+            var full = Path.Combine(_top, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllBytes(full, new byte[100]);
+        }
+        Put(@"架空の動画\a.mp4");
+        Put(@"架空の絵\b.png");
+        var loaded = new TaskCompletionSource();
+        var first = shell.AddFolderFromWindowsAsync(Path.Combine(_top, "架空の動画") + "\\", loaded.Task);
+        var second = shell.AddFolderFromWindowsAsync(Path.Combine(_top, "架空の絵"), loaded.Task);
+        Assert.Same(first, second); // まとめて入れる
+        await Task.Delay(50);
+        Assert.Empty(shell.MediaRows.Single(r => r.Media.BuiltinKey == BuiltinMedia.Video).Media.Folders); // 読み込みが終わるまで待つ
+        loaded.SetResult();
+        await first;
+        string[] FoldersOf(string key) => [.. shell.MediaRows.Single(r => r.Media.BuiltinKey == key).Media.Folders.Select(f => Path.GetFileName(shell.FullPathOfMediaFolder(f)!))];
+        Assert.Equal(["架空の動画"], FoldersOf(BuiltinMedia.Video));
+        Assert.Equal(["架空の絵"], FoldersOf(BuiltinMedia.Image));
+
+        await shell.AddFolderFromWindowsAsync(Path.Combine(_top, "ない場所"), null); // 消えたフォルダーは黙って飛ばす
+        Assert.Equal(["架空の動画"], FoldersOf(BuiltinMedia.Video));
+    });
+
     /// <summary>設定の「メディア」に行かずに、メディア別の右クリックから並べ替え・隠す・出す・消すができる。</summary>
     [Fact]
     public void TheMediaCards_CanBeArrangedHiddenAndDeleted() => UiThread.Run(async () =>

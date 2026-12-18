@@ -210,4 +210,61 @@ public sealed class FolderHandlerTests : IDisposable
         Assert.Equal((true, 3), (shell.IsHomePage, shell.ScreenTabs.Count));
         Assert.False(shell.OpenFromWindows(@"C:\架空.png", inPlace: false));
     }
+
+    private const string AddKey = @"Classes\Directory\shell\MediaShelf.AddFolder";
+    private const string AddBackgroundKey = @"Classes\Directory\Background\shell\MediaShelf.AddFolder";
+
+    /// <summary>2026-12-18 ユーザー希望「メディアをフォルダ右クリックで登録したりできるだろうか？」: フォルダーの上と、フォルダーの中の何もないところに出す。</summary>
+    [Fact]
+    public void AddMenu_OnAndOff_AndRemembersBeingTurnedOff()
+    {
+        using var root = Root();
+        Assert.True(FolderHandler.EnsureAddMenu(root, Exe)); // 初めは入れる
+        Assert.True(FolderHandler.HasAddMenu(root));
+        using (var verb = root.OpenSubKey(AddKey))
+            Assert.Equal(("MediaShelf に追加", "\"C:\\Apps\\MediaShelf\\MediaShelf.exe\",0"), (verb!.GetValue("") as string, verb.GetValue("Icon") as string));
+        Assert.Equal("\"C:\\Apps\\MediaShelf\\MediaShelf.exe\" --add-folder \"%1\"", Read(root, AddKey + @"\command").Command);
+        Assert.Equal("\"C:\\Apps\\MediaShelf\\MediaShelf.exe\" --add-folder \"%V\"", Read(root, AddBackgroundKey + @"\command").Command);
+        Assert.False(FolderHandler.EnsureAddMenu(root, Exe)); // 入っていれば書かない
+        Assert.True(FolderHandler.EnsureAddMenu(root, @"D:\新しい場所\MediaShelf.exe")); // exe が動いたら書き直す
+        Assert.Contains(@"D:\新しい場所", Read(root, AddKey + @"\command").Command);
+
+        FolderHandler.SetAddMenu(root, Exe, on: false);
+        Assert.False(FolderHandler.HasAddMenu(root));
+        Assert.Null(root.OpenSubKey(@"Classes\Directory")); // 空のキーを残さない
+        Assert.False(FolderHandler.EnsureAddMenu(root, Exe)); // 外したら、起動時に入れ直さない
+        Assert.False(FolderHandler.HasAddMenu(root));
+
+        FolderHandler.SetAddMenu(root, Exe, on: true); // スイッチで入れ直せば、外したことを忘れる
+        FolderHandler.SetAddMenu(root, "", on: false); // アンインストール: 外すが覚えない
+        Assert.Null(root.OpenSubKey("MediaShelf"));
+        Assert.True(FolderHandler.EnsureAddMenu(root, Exe));
+    }
+
+    [Theory]
+    [InlineData(@"C:\架空\絵", @"C:\架空\絵")]
+    [InlineData("D:\"", @"D:\")] // "D:\" は D:" と渡ってくる
+    public void AddArgument_IsReadAsAFolderToAdd(string raw, string folder)
+    {
+        var message = FolderArgument.MessageFrom(["MediaShelf.exe", "--add-folder", raw])!;
+        Assert.Equal(folder, FolderArgument.AddedFolderOf(message));
+        Assert.Null(FolderArgument.FolderOf(message)); // 開くのではない
+        Assert.False(FolderArgument.IsForExplorer(message));
+        Assert.Null(FolderArgument.AddedFolderOf(FolderArgument.MessageFor(@"C:\架空")));
+        Assert.Null(FolderArgument.AddedFolderOf(FolderArgument.HomeMessage));
+    }
+
+    [Fact]
+    public void Settings_AddMenuSwitch()
+    {
+        var shell = Shell();
+        shell.EnsureAddFolderMenu();
+        Assert.True(shell.AddsFolderMenu);
+        shell.AddsFolderMenu = false;
+        Assert.False(shell.AddsFolderMenu);
+        shell.EnsureAddFolderMenu(); // 外したら、次の起動でも入れない
+        Assert.False(shell.AddsFolderMenu);
+        shell.AddsFolderMenu = true;
+        Assert.True(shell.AddsFolderMenu);
+    }
 }

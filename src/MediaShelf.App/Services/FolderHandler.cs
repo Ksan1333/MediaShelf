@@ -126,6 +126,72 @@ public static class FolderHandler
         }
     }
 
+    // ---- フォルダーの右クリックの「MediaShelf に追加」（2026-12-18 ユーザー希望「メディアをフォルダ右クリックで登録したりできるだろうか？
+    // 本当に極限までメディアを意識しなくても使えるようにしたい」）。フォルダーの上と、フォルダーの中の何もないところ（今のフォルダー）に出す。
+    // Windows 11 では「その他のオプションを確認」の中に出る（新しいメニューに直接出すには、アプリのパッケージが要る）
+
+    /// <summary>右クリックの項目のキー（フォルダーの上・フォルダーの中の何もないところ）。</summary>
+    private static readonly string[] AddMenuKeys = [@"Classes\Directory\shell\MediaShelf.AddFolder", @"Classes\Directory\Background\shell\MediaShelf.AddFolder"];
+
+    /// <summary>利用者が右クリックの項目を外した（起動時に自動で入れ直さない）しるし。</summary>
+    private const string AddMenuOffValue = "AddMenuOff";
+
+    public const string AddMenuLabel = "MediaShelf に追加";
+
+    public static string AddMenuCommand(string exe, bool background) => $"\"{exe}\" {FolderArgument.Add} \"{(background ? "%V" : "%1")}\"";
+
+    public static bool HasAddMenu(RegistryKey software) => AddMenuKeys.All(k =>
+    {
+        using var command = software.OpenSubKey(k + @"\command");
+        return command?.GetValue("") is string text && text.Contains("MediaShelf.exe\" " + FolderArgument.Add, StringComparison.OrdinalIgnoreCase);
+    });
+
+    /// <summary>右クリックの項目を入れる・外す。外したら、起動時に入れ直さないように覚える（入れたら忘れる）。</summary>
+    public static void SetAddMenu(RegistryKey software, string exe, bool on)
+    {
+        for (var i = 0; i < AddMenuKeys.Length; i++)
+        {
+            if (on)
+            {
+                using var verb = software.CreateSubKey(AddMenuKeys[i]);
+                verb.SetValue("", AddMenuLabel);
+                verb.SetValue("Icon", $"\"{exe}\",0");
+                using var command = verb.CreateSubKey("command");
+                command.SetValue("", AddMenuCommand(exe, background: i == 1));
+            }
+            else
+            {
+                software.DeleteSubKeyTree(AddMenuKeys[i], throwOnMissingSubKey: false);
+                PruneEmpty(software, AddMenuKeys[i][..AddMenuKeys[i].LastIndexOf('\\')]);
+            }
+        }
+        if (on)
+        {
+            using var own = software.OpenSubKey("MediaShelf", writable: true);
+            own?.DeleteValue(AddMenuOffValue, throwOnMissingValue: false);
+            PruneEmpty(software, "MediaShelf");
+        }
+        else if (exe.Length > 0) // アンインストールで外すとき（exe なし）は覚えない
+        {
+            using var own = software.CreateSubKey("MediaShelf");
+            own.SetValue(AddMenuOffValue, 1);
+        }
+    }
+
+    /// <summary>まだ入っていなくて、利用者が外したこともなければ入れる（起動時。入れたら true）。</summary>
+    public static bool EnsureAddMenu(RegistryKey software, string exe)
+    {
+        using (var own = software.OpenSubKey("MediaShelf"))
+            if (own?.GetValue(AddMenuOffValue) is not null)
+                return false;
+        // 入っていても、exe の場所が変わっていれば書き直す
+        using (var command = software.OpenSubKey(AddMenuKeys[0] + @"\command"))
+            if (HasAddMenu(software) && command?.GetValue("") as string == AddMenuCommand(exe, background: false))
+                return false;
+        SetAddMenu(software, exe, on: true);
+        return true;
+    }
+
     /// <summary>この利用者の登録で、Win+E を MediaShelf で開くことになっているか（読めなければ false）。</summary>
     public static bool IsWinEOn()
     {
@@ -148,6 +214,11 @@ public static class FolderArgument
 
     public const string Home = "--home";
 
+    /// <summary>フォルダーの右クリックの「MediaShelf に追加」（2026-12-18）。</summary>
+    public const string Add = "--add-folder";
+
+    private const string AddPrefix = "<add>";
+
     /// <summary>動いている MediaShelf に渡す知らせ（パスに使えない文字で始め、開くファイルと見分ける）。</summary>
     public const string HomeMessage = "<home>";
 
@@ -166,6 +237,8 @@ public static class FolderArgument
                 return HomeMessage;
             if (string.Equals(args[i], Open, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
                 return MessageFor(args[i + 1]);
+            if (string.Equals(args[i], Add, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Count)
+                return AddPrefix + (args[i + 1].EndsWith('"') ? args[i + 1].TrimEnd('"') + "\\" : args[i + 1]);
         }
         return null;
     }
@@ -182,6 +255,10 @@ public static class FolderArgument
     /// <summary>知らせのフォルダー（空はドライブの一覧。フォルダーの知らせでなければ null）。</summary>
     public static string? FolderOf(string message) =>
         message.StartsWith(FolderPrefix, StringComparison.Ordinal) ? message[FolderPrefix.Length..] : null;
+
+    /// <summary>右クリックで「MediaShelf に追加」したフォルダー（その知らせでなければ null）。</summary>
+    public static string? AddedFolderOf(string message) =>
+        message.StartsWith(AddPrefix, StringComparison.Ordinal) && message.Length > AddPrefix.Length ? message[AddPrefix.Length..] : null;
 
     /// <summary>MediaShelf では出せない場所（コントロールパネル・ごみ箱・ライブラリなど、ディスクのフォルダーでないもの）。</summary>
     public static bool IsForExplorer(string message) => FolderOf(message) is { Length: > 0 } path && !Path.IsPathFullyQualified(path);

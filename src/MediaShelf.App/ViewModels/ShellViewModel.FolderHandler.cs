@@ -29,6 +29,70 @@ public sealed partial class ShellViewModel
         }
     }
 
+    /// <summary>フォルダーの右クリックに「MediaShelf に追加」を出す（2026-12-18）。</summary>
+    public bool AddsFolderMenu
+    {
+        get => ReadAssociation(FolderHandler.HasAddMenu);
+        set => ChangeFolderHandler(value, FolderHandler.SetAddMenu,
+            value ? "フォルダーの右クリックに「MediaShelf に追加」を出しました（Windows 11 では「その他のオプションを確認」の中）" : "フォルダーの右クリックから「MediaShelf に追加」を外しました");
+    }
+
+    /// <summary>起動時: 右クリックの「MediaShelf に追加」を、外したことがなければ入れる（入れるかどうかを考えさせない）。</summary>
+    public void EnsureAddFolderMenu()
+    {
+        if (AssociationExe is not { } exe)
+            return;
+        try
+        {
+            using var root = AssociationRoot();
+            if (root is not null && FolderHandler.EnsureAddMenu(root, exe))
+                FileAssociation.NotifyShell();
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            // 入れられなくても、設定のスイッチから入れられる
+        }
+        OnPropertyChanged(nameof(AddsFolderMenu));
+    }
+
+    private readonly List<string> _windowsAdds = [];
+    private Task? _windowsAdding;
+
+    /// <summary>
+    /// 右クリックの「MediaShelf に追加」で届いたフォルダーを、「フォルダーを追加…」と同じく中身に合うメディアに入れる。
+    /// いくつも選んで押すと 1 つずつ届くので、少し待ってまとめて入れる。読み込み・走査が終わるのを待ってから入れる。
+    /// </summary>
+    public Task AddFolderFromWindowsAsync(string path, Task? loaded)
+    {
+        if (path.Length > 3)
+            path = path.TrimEnd('\\');
+        _windowsAdds.Add(path);
+        return _windowsAdding ??= RunWindowsAddsAsync(loaded);
+    }
+
+    private async Task RunWindowsAddsAsync(Task? loaded)
+    {
+        try
+        {
+            if (loaded is not null)
+                await loaded;
+            while (_windowsAdds.Count > 0)
+            {
+                await Task.Delay(400); // 同時に選んだほかのフォルダーが届くのを待つ
+                while (IsScanning)
+                    await Task.Delay(1000);
+                var batch = _windowsAdds.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists).ToList();
+                _windowsAdds.Clear();
+                if (batch.Count > 0)
+                    await AddFoldersAsync(batch);
+            }
+        }
+        finally
+        {
+            _windowsAdding = null;
+        }
+    }
+
     /// <summary>今どのアプリが受け持っているか（ほかのアプリのときだけ）。</summary>
     public string FolderHandlerText
     {
@@ -83,6 +147,7 @@ public sealed partial class ShellViewModel
         }
         OnPropertyChanged(nameof(OpensFolders));
         OnPropertyChanged(nameof(OpensWinE));
+        OnPropertyChanged(nameof(AddsFolderMenu));
         OnPropertyChanged(nameof(FolderHandlerText));
     }
 

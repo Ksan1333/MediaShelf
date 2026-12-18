@@ -505,6 +505,12 @@
                                                   Help="Windows によっては、MediaShelf か「スマホから見る」のサーバーが動いている間だけ効きます（動いていないときはエクスプローラーが開きます）。" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
+                    <views:SettingsGroup Header="フォルダーの右クリック" Words="MediaShelf に追加 登録 コンテキストメニュー">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch x:Name="AddsFolderMenuCheck" Content="「MediaShelf に追加」を出す" IsChecked="{Binding AddsFolderMenu}"
+                                                  Help="エクスプローラーでフォルダーを右クリックして「MediaShelf に追加」を押すと、中身を見て合うメディアに入れます（ファイルは動かしません）。Windows 11 では「その他のオプションを確認」の中に出ます。" />
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
                     <views:SettingsGroup Header="ファイルを MediaShelf で開く" Note="{Binding ImageOpenerText}" Words="エクスプローラーから開く 関連付け 既定のアプリ プログラムから開く" Help="エクスプローラーで画像・ドキュメント（ZIP・RAR・7z・PDF）・動画を開いたときに使います。ライブラリを読み込まずにビューアだけで開き、「一覧に戻る」か左上の MediaShelf を押すと、いつもの MediaShelf になります。画像は同じ投稿の画像を並べて開きます。">
                         <views:SettingsRows>
                             <views:SettingsRow Header="Windows への登録" Note="画像・ドキュメント・動画">

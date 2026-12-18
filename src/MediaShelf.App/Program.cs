@@ -104,6 +104,7 @@ public static class Program
             {
                 Services.FolderHandler.SetFolders(software, "", on: false); // 2026-12-16: 前の登録（エクスプローラー・ほかのアプリ）に戻す
                 Services.FolderHandler.SetWinE(software, "", on: false);
+                Services.FolderHandler.SetAddMenu(software, "", on: false); // 2026-12-18: 右クリックの「MediaShelf に追加」
                 Services.FileAssociation.Unregister(software);
             }
             Services.FileAssociation.NotifyShell();

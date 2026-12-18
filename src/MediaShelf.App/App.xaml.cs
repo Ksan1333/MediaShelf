@@ -191,9 +191,17 @@ public partial class App : Application
         // 前回のタブは開き直さない（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）。
         // 窓を出す前に切り替えて、最初の画面を 2 度描かない（v1.14.0）
         shell.ShowHome();
+        var loadedSource = new TaskCompletionSource(); // ライブラリを読み込み終えた（右クリックの「MediaShelf に追加」はそれから入れる）
+        Task WhenLoaded() => loadedSource.Task;
         // 2026-12-16: フォルダーを開くよう頼まれて起動した（ホームの代わりに、そのフォルダーを出す）
         if (FolderArgument.MessageFrom(e.Args, skipExe: false) is { } asked && asked != FolderArgument.HomeMessage)
-            shell.OpenFromWindows(asked, inPlace: true);
+        {
+            // 2026-12-18: 右クリックの「MediaShelf に追加」で起動した（ホームのまま、読み込んでから入れる）
+            if (FolderArgument.AddedFolderOf(asked) is { } added)
+                _ = Dispatcher.InvokeAsync(() => shell.AddFolderFromWindowsAsync(added, WhenLoaded()));
+            else
+                shell.OpenFromWindows(asked, inPlace: true);
+        }
 
         var desk = new Remote.PhoneDesk(Dispatcher, shell, () => (MainWindow as MainWindow)?.Shell.CollectForPhone(shell), new Create.PhoneCreate(create)); // 2026-12-17: スマホからの整理と集める
         Task? reload = null;
@@ -216,6 +224,8 @@ public partial class App : Application
             // MediaPick のデータを取り込む（統合の段階2）。ライブラリの読み込みと並べて、裏で済ませる
             var import = Task.Run(() => AppComposition.ImportMediaPick(dataDirectory));
             await reload;
+            loadedSource.TrySetResult();
+            shell.EnsureAddFolderMenu(); // 2026-12-18: 右クリックの「MediaShelf に追加」（外したことがなければ入れる）
             desk.Ready();
             if (await import is { } imported)
                 shell.StatusText = imported;
@@ -267,6 +277,14 @@ public partial class App : Application
         UpdateWinE();
         _ = messages.ReadyAsync(async path =>
         {
+            // 2026-12-18: 右クリックの「MediaShelf に追加」
+            if (FolderArgument.AddedFolderOf(path) is { } added)
+            {
+                if (shell.IsViewerOnly)
+                    _ = shell.LeaveViewerOnlyAsync();
+                await shell.AddFolderFromWindowsAsync(added, WhenLoaded());
+                return;
+            }
             // 2026-12-16: Windows から頼まれたフォルダー・Win+E
             if (path == FolderArgument.HomeMessage || FolderArgument.FolderOf(path) is not null)
             {
