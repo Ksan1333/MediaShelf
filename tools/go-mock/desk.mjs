@@ -7,6 +7,8 @@ const kinds = { m1: 'image', m2: 'manga', m3: 'video', m4: 'audio', m5: 'game' }
 // 種類ごとの開き方。ゲームは開けない（file はあるが open がない）、16 個に 1 つはフォルダーの作品
 const ways = { m1: ['.png', 'image', null], m2: ['.zip', 'file', 'book'], m3: ['.mp4', 'video', null], m4: ['.mp3', 'file', 'audio'], m5: ['.exe', 'file', null] };
 const fileOf = (m, i) => {
+  // ゲームの多くと、音声の一部はフォルダーの作品（本物のゲームは、たいていフォルダー）
+  if (m === 'm5' && i % 2 === 0 || m === 'm4' && i % 16 === 3) { const name = `架空のフォルダー ${i + 1}`; return { root: addWorkRoot(name, 'dir', m === 'm5' ? 'game' : 'audio'), name, kind: 'dir', open: null, mime: null }; }
   if (i % 16 === 8) return { root: addWorkRoot(`架空のフォルダー ${i + 1}`, 'dir'), name: `架空のフォルダー ${i + 1}`, kind: 'dir', open: null, mime: null };
   const [ext, kind, open] = ways[m], name = `架空の作品 ${i + 1}${ext}`;
   return { root: addWorkRoot(name, kind), name, kind, open, mime: null };

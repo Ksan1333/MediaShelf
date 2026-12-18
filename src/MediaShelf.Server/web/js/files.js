@@ -331,11 +331,37 @@ export async function openWork(w, list) {
       try { await api.work(w.id); location.hash = `#/read/${encodeURIComponent(w.id)}`; return; } catch { /* 棚にない（新着など）：中の一覧を出す */ }
     }
     works.set(w.file.root, { id: w.file.root, name: w.file.name, work: w });
-    location.hash = locHash(w.file.root);
+    // 音声のフォルダーは、中の一覧ではなく、すぐ 1 曲目から鳴らす（2026-12-18 ユーザー「フォルダをタップした時点で再生したい」）
+    // 一覧へは移らないので、「戻る」で元の画面へ戻る
+    const t = w.kind === 'audio' ? await firstTrack(w.file.root) : null;
+    if (!t) { location.hash = locHash(w.file.root); return; }
+    const list = t.tracks.map((x) => ({ ...x, root: w.file.root, dir: t.dir, work: w, album: w.title, art: deskThumb(w) }));
+    await openEntry(list[0], list);
     return;
   }
   const entries = list.filter(canOpenWork).filter((x) => x.file.kind !== 'dir').map((x) => [x, entry(x)]);
   await openEntry(entries.find(([x]) => x === w)[1], entries.map(([, e]) => e));
+}
+/** 曲を探す順：mp3・m4a などの小さい形を先に、wav・flac・SE なし・おまけは後に。同じなら名前の順 */
+const trackRank = (name) => (/(^|[^a-z])(mp3|m4a|aac|ogg|opus)([^a-z]|$)/i.test(name) ? 0 : /wav|flac|ハイレゾ|hi-?res|se\s*(なし|無し|off)|おまけ|特典|bonus|omake/i.test(name) ? 2 : 1);
+const byTrack = (a, b) => trackRank(a.name) - trackRank(b.name) || byName(a, b);
+/** フォルダーの作品の曲：曲のある最初のフォルダー（直下になければ、形の良いフォルダーから 3 段下まで）と、その曲を名前の順で。なければ null */
+async function firstTrack(root) {
+  toast('曲を探しています…', 30000);
+  try {
+    let level = [''];
+    for (let depth = 0; depth < 4 && level.length; depth++) {
+      const below = [];
+      for (const path of level.slice(0, 8)) {
+        const { entries } = await request('GET', `list?${qs({ root, path })}`);
+        const tracks = entries.filter((x) => x.open === 'audio').sort(byTrack);
+        if (tracks.length) return { dir: path, tracks: tracks.sort(byName) };
+        below.push(...entries.filter((x) => x.kind === 'dir').sort(byTrack).map((x) => relJoin(path, x.name)));
+      }
+      level = below;
+    }
+    return null;
+  } catch { return null; } finally { hideToast(); }
 }
 const deskThumb = (w) => `/api/desk/thumb?${qs({ id: w.id, v: w.v })}`;
 const workSheet = (w) => actionSheet({ title: w.title, sub: [w.author, fmtBytes(w.size)].filter(Boolean).join('、') }, offlineAction([w]));
@@ -356,8 +382,10 @@ export async function savedEntries(m) {
 /** 保存した作品を開く。path があれば、その中のファイルから */
 export async function openSaved(m, path = null) {
   if ((m.kind ?? 'manga') === 'manga' && m.pages) { location.hash = `#/read/${encodeURIComponent(m.id)}`; return; }
+  const all = !m.single && path == null && m.kind === 'audio' ? await savedEntries(m) : null;
+  if (all) path = all.filter((x) => x.open === 'audio').sort((a, b) => trackRank(a.path) - trackRank(b.path) || a.path.localeCompare(b.path, 'ja', { numeric: true }))[0]?.path ?? null;
   if (!m.single && path == null) { location.hash = `#/saved/${encodeURIComponent(m.id)}`; return; }
-  const list = await savedEntries(m), e = list.find((x) => x.path === path) ?? list[0];
+  const list = all ?? await savedEntries(m), e = list.find((x) => x.path === path) ?? list[0];
   if (!e) { toast('保存したものが見つかりません。端末が空きを作るために消したのかもしれません。'); return; }
   openEntry(e, list.filter((x) => x.dir === e.dir));
 }
@@ -839,8 +867,9 @@ function jacketOf(e) {
 }
 function openAudio() {
   const v = viewer, e = v.files[v.i];
-  const art = jacketOf(e), dir = e.album ?? ((e.dir ?? S.loc.path) || rootById(S.loc.root)?.name || '');
-  const artUrl = e.art ?? (art ? thumbUrl(rootOf(art), pathOf(art), art, 640) : null);
+  const owner = e.src ? null : works.get(rootOf(e))?.work;   // フォルダーの作品なら、題名と作品の絵を使う（mp3 などの下のフォルダーには絵がないことが多い）
+  const art = jacketOf(e), dir = e.album ?? owner?.title ?? ((e.dir ?? S.loc.path) || rootById(S.loc.root)?.name || '');
+  const artUrl = e.art ?? (art ? thumbUrl(rootOf(art), pathOf(art), art, 640) : owner ? deskThumb(owner) : null);
   v.el.classList.add('faudio');
   v.el.innerHTML = `${viewerTop(baseName(dir))}
     <div class="fa-body"><div class="fa-in">

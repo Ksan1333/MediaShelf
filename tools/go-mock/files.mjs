@@ -50,10 +50,17 @@ function addFile(root, path, name, { kind = 'image', size, daysAgo = 3, taken = 
 const rootJson = (r) => ({ id: r.id, name: r.name, writable: r.writable });
 /** 整理の作品の仮の公開フォルダー（本物はサーバーの WorkPlaces）。ファイルの作品は、場所が空の 1 つだけ */
 const workRoots = new Map();
-export function addWorkRoot(name, kind) {
+export function addWorkRoot(name, kind, layout = '') {
   const id = 2 ** 52 + workRoots.size;
   const root = { id, name, writable: false, tree: new Map() };
-  if (kind === 'dir') { dir(root, ''); for (let i = 1; i <= 5; i++) addFile(root, '', `架空の絵 ${i}.png`, { daysAgo: i, color: colors[i] }); addFile(root, '', '架空のあとがき.txt', { kind: 'file' }); dir(root, '').get('架空のあとがき.txt').open = 'text'; }
+  const audio = (path, n) => { addFile(root, path, n, { kind: 'file', size: 4.2e6 }); dir(root, path).get(n).open = 'audio'; dir(root, path).get(n).mime = 'audio/mpeg'; };
+  if (layout === 'audio') {   // 音声の作品によくある形：直下に絵と説明、曲は wav・mp3 の下のフォルダー
+    addFile(root, '', '架空のジャケット.png', { color: colors[2] }); addFile(root, '', '架空の説明.txt', { kind: 'file' });
+    addDir(root, '', 'wav', 3); addDir(root, '', 'mp3', 3);
+    for (const n of ['02_架空の二曲目', '01_架空の一曲目', '03_架空の三曲目']) { audio('wav', `${n}.wav`); audio('mp3', `${n}.mp3`); }
+  } else if (layout === 'game') {
+    addFile(root, '', '架空のゲーム.exe', { kind: 'file' }); addDir(root, '', 'data', 3);
+  } else if (kind === 'dir') { dir(root, ''); for (let i = 1; i <= 5; i++) addFile(root, '', `架空の絵 ${i}.png`, { daysAgo: i, color: colors[i] }); addFile(root, '', '架空のあとがき.txt', { kind: 'file' }); dir(root, '').get('架空のあとがき.txt').open = 'text'; }
   else { addFile(root, '', name, { kind, color: colors[workRoots.size % colors.length] }); dir(root, '').set('', dir(root, '').get(name)); }
   workRoots.set(id, root);
   return id;

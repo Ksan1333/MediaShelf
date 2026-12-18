@@ -478,6 +478,7 @@ img.blur { filter: blur(9px); }
 .dpic.tall { aspect-ratio: 4 / 3; }
 .dpic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .dpic .dmarks { position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 3px; min-height: 24px; padding: 0 8px; border-radius: var(--r-pill); background: var(--white); color: var(--ink); font-size: 13px; font-weight: 700; box-shadow: var(--shadow-badge); }
+.dpic .dplay { position: absolute; right: 6px; bottom: 6px; width: 30px; height: 30px; border-radius: var(--r-pill); background: rgba(21, 24, 31, 0.55); color: #FFFFFF; display: flex; align-items: center; justify-content: center; }
 .dpic .dcolor { position: absolute; left: 0; right: 0; top: 0; height: 5px; }
 .dpic .mark { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: var(--r-pill); border: 2px solid #FFFFFF; background: rgba(21, 24, 31, 0.35); color: var(--white); display: flex; align-items: center; justify-content: center; }
 .dwork.sel .mark { background: var(--ink); }

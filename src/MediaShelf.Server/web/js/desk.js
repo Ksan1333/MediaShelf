@@ -117,7 +117,7 @@ function workHtml(w) {
   const marks = [w.favorite ? icon.heart(13) : '', w.rating ? `★${w.rating}` : ''].filter(Boolean).join(' ');
   return `<div class="dwork${on ? ' sel' : ''}" role="button" tabindex="0" data-id="${esc(w.id)}" aria-label="${esc(w.title)}" ${S.select ? `aria-pressed="${on}"` : ''}>
     <span class="dpic"><span class="ph">${kindIcon(w.kind)}</span><img src="${esc(thumb(w))}" alt="" loading="lazy" decoding="async" draggable="false">
-      ${markSlot(w.id)}${marks ? `<span class="dmarks">${marks}</span>` : ''}${w.color !== 'none' ? `<i class="dcolor c-${w.color}"></i>` : ''}${S.select ? `<span class="mark">${on ? icon.check(14) : ''}</span>` : ''}</span>
+      ${markSlot(w.id)}${w.kind === 'game' || w.kind === 'audio' ? `<span class="dplay">${icon.play(16)}</span>` : ''}${marks ? `<span class="dmarks">${marks}</span>` : ''}${w.color !== 'none' ? `<i class="dcolor c-${w.color}"></i>` : ''}${S.select ? `<span class="mark">${on ? icon.check(14) : ''}</span>` : ''}</span>
     <span class="t">${esc(w.title)}</span><span class="a">${esc(w.author ?? KINDS[w.kind] ?? '')}</span></div>`;
 }
 
@@ -201,7 +201,7 @@ export async function showWorks(part, params, keepScroll = false) {
     bindPress(grid, '.dwork', (x) => {
       if (S.select) { toggle(x); return; }
       const w = workOf(x);
-      if (canOpenWork(w)) openWork(w, S.items); else menu(w);
+      if (w.kind === 'game') gameSheet(w, menu); else if (canOpenWork(w)) openWork(w, S.items); else menu(w);
     }, (x) => { if (S.select) toggle(x); else menu(workOf(x)); });
   };
   async function load(more = false) {
@@ -279,6 +279,14 @@ function workMenu(works, after, selectMore = null) {
   menu.insertAdjacentHTML('afterbegin', `<span class="dpic menu-pic"><img src="${esc(thumb(one))}" alt=""></span>`);
   menu.querySelector('.menu-pic img').addEventListener('error', (e) => e.target.parentElement.remove());
   menu.querySelector('.sub').insertAdjacentHTML('afterend', `<div class="note" style="overflow-wrap:anywhere">${esc(one.folder)}</div>`);
+}
+
+/** ゲームを押した：起動を先頭に出す（中の一覧を開くと、起動が長押しの奥にしかなかった。2026-12-18 ユーザー「プレイボタンが見当たらなかった」） */
+function gameSheet(w, menu) {
+  const actions = [{ icon: icon.play(20), label: 'PC で起動する', run: () => playGame(w) }];
+  if (canOpenWork(w)) actions.push({ icon: icon.folder(20), label: '中のファイルを見る', run: () => openWork(w, S.items) });
+  actions.push({ icon: icon.menu(20), label: 'ほかの操作', run: () => menu(w) });
+  actionSheet({ title: w.title, sub: [w.author, KINDS[w.kind], fmtSize(w.size)].filter(Boolean).join('、') }, actions);
 }
 
 /** PC でゲームを起動する。映像・音・タップは Moonlight（iPhone のアプリ）が受け持つので、ここは起動だけ（ADR 0019） */

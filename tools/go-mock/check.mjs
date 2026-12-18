@@ -164,6 +164,21 @@ try {
   await js(`document.querySelector('.nav [data-tab="resume"]').click()`);
   await check('最後に見たメディア：フォルダーの中の絵を開き直す', await until(`!!document.querySelector('.fview .fv-img')`));
   await js(`history.back()`); await sleep(300);
+  await go('#/desk');
+  await until(`document.querySelector('.dwork[data-id="w3"]')`);
+  await check('音声とゲームの絵に ▶ の印', await js(`!!document.querySelector('.dwork[data-id="w3"] .dplay') && !document.querySelector('.dwork[data-id="w0"] .dplay')`));
+  await press('.dwork[data-id="w3"]');
+  await check('音声のフォルダーの作品は、押すとすぐ mp3 の 1 曲目を鳴らす', await until(`decodeURIComponent(document.querySelector('.fview audio')?.src ?? '').includes('mp3/01_架空の一曲目.mp3')`)
+    && await js(`document.querySelectorAll('.fview [data-t]').length === 3 && !!document.querySelector('.fview .fa-art img')`));
+  await js(`history.back()`); await sleep(400);
+  await check('鳴らした音声から、そのまま新着へ戻る', await until(`location.hash === '#/desk' && !document.querySelector('.fview')`));
+  await go('#/settings'); await go('#/gallery?m=m5'); await until(`document.querySelector('.dwork[data-id="w78"]')`);
+  await press('.dwork[data-id="w78"]');
+  await check('ゲームは押すと「PC で起動する」が先頭のシート', await until(`document.querySelector('.ask .item')?.textContent.includes('PC で起動する')`)
+    && await js(`[...document.querySelectorAll('.ask .item')].some((b) => b.textContent.includes('中のファイルを見る'))`));
+  await item('PC で起動する');
+  await check('押したシートから起動する', await until(`(document.querySelector('.ask, .note-toast')?.textContent ?? '').includes('PC で起動しました')`));
+  await js(`document.querySelector('.ask [data-r]')?.click()`); await sleep(300);
 
   // ---------- 操作・ゲーム ----------
   await go('#/desk'); await until(`document.querySelector('.dwork')`);
