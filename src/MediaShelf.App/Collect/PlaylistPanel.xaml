@@ -181,7 +181,7 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Button Width="212" Margin="0,0,6,8" Padding="0" Cursor="Hand" Click="OnOpenVideo"
+                                    <Button x:Name="Tile" Width="212" Margin="0,0,6,8" Padding="0" Cursor="Hand" Click="OnOpenVideo"
                                             ToolTip="{Binding Title}" Background="Transparent" BorderThickness="0"
                                             HorizontalContentAlignment="Stretch">
                                         <Button.Template>
@@ -201,7 +201,7 @@
                                                     Background="{DynamicResource ControlFillColorSecondaryBrush}">
                                                 <Grid>
                                                     <ui:SymbolIcon Symbol="VideoClip24" FontSize="28" Foreground="{DynamicResource TextFillColorTertiaryBrush}"/>
-                                                    <Image Source="{Binding ThumbUrl}" Stretch="UniformToFill"/>
+                                                    <Image x:Name="Thumb" Source="{Binding ThumbUrl}" Stretch="UniformToFill" Loaded="OnThumbLoaded"/>
                                                     <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6" Padding="6,2" CornerRadius="4"
                                                             Background="{Binding BadgeColor}" Visibility="{Binding HasBadge, Converter={StaticResource Bool}}">
                                                         <TextBlock Text="{Binding BadgeText}" Foreground="White" FontSize="12" FontWeight="SemiBold"/>
@@ -281,6 +281,16 @@
                                             <TextBlock Text="{Binding ListsText}" Style="{StaticResource Secondary}" FontSize="13" Margin="2,2,2,0"/>
                                         </StackPanel>
                                     </Button>
+                                    <DataTemplate.Triggers>
+                                        <MultiDataTrigger>
+                                            <MultiDataTrigger.Conditions>
+                                                <Condition Binding="{Binding IsSaved}" Value="True"/>
+                                                <Condition Binding="{Binding IsMouseOver, ElementName=Tile}" Value="False"/>
+                                            </MultiDataTrigger.Conditions>
+                                            <Setter TargetName="Thumb" Property="Opacity" Value="0.35"/>
+                                            <Setter TargetName="Tile" Property="Foreground" Value="{DynamicResource TextFillColorTertiaryBrush}"/>
+                                        </MultiDataTrigger>
+                                    </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -289,7 +299,7 @@
                 </ScrollViewer>
 
                 <DataGrid x:Name="VideoGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
-                          GridLinesVisibility="None" Visibility="Collapsed">
+                          GridLinesVisibility="None" Visibility="Collapsed" LoadingRow="OnLoadingRow">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="タイトル" Binding="{Binding Title, Mode=OneWay}" Width="*"/>
                         <DataGridTextColumn Header="長さ" Binding="{Binding DurationText, Mode=OneWay}"/>

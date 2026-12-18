@@ -483,7 +483,8 @@ img.blur { filter: blur(9px); }
 .dpic .mark { position: absolute; top: 6px; right: 6px; width: 26px; height: 26px; border-radius: var(--r-pill); border: 2px solid #FFFFFF; background: rgba(21, 24, 31, 0.35); color: var(--white); display: flex; align-items: center; justify-content: center; }
 .dwork.sel .mark { background: var(--ink); }
 .dwork.sel .dpic img, .dwork.s-seen .dpic img { opacity: 0.55; }
-.dwork.sel .dpic:has(img) .ph, .dwork.s-seen .dpic:has(img) .ph { visibility: hidden; }
+.dwork.s-done .dpic img { opacity: 0.4; filter: grayscale(1); }
+.dwork.sel .dpic:has(img) .ph, .dwork.s-seen .dpic:has(img) .ph, .dwork.s-done .dpic:has(img) .ph { visibility: hidden; }
 body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px); }
 .dwork.s-done .dmarks { color: var(--green); }
 .dwork.s-bad .dmarks { color: var(--danger); }

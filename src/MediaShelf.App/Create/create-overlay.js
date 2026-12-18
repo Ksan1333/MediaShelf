@@ -167,8 +167,14 @@
     return ["ComfyUIに置く", "", ICON.dl];
   }
 
+  // 手持ち・保存済みのカードは、絵を灰色で薄くする（乗せると戻る）
+  const PAGE_STYLE = `
+  [data-ms-have] img, [data-ms-have] video { opacity: .35 !important; filter: grayscale(1) !important; transition: opacity .2s; }
+  [data-ms-have]:hover img, [data-ms-have]:hover video { opacity: .9 !important; filter: none !important; }`;
+
   function render(e) {
     const st = state[e.key];
+    if (!e.inline) e.el.toggleAttribute("data-ms-have", !!st && (st.s === "saved" || st.s === "local" || st.s === "off"));
     const [text, cls, icon] = label(e.kind, st);
     const key = `${cls}|${text}`;
     const btn = e.ov.querySelector(".btn");
@@ -209,7 +215,7 @@
     ov.innerHTML = `<button type="button" class="btn"></button>${inline ? "" : '<div class="prog"><i></i></div>'}`;
     const btn = ov.querySelector(".btn");
     for (const type of ["pointerdown", "mousedown", "mouseup", "touchstart"]) btn.addEventListener(type, (ev) => ev.stopPropagation(), true);
-    const e = { key: info.key, kind: info.kind, act: info.act, ov, inline, pos: null };
+    const e = { el, key: info.key, kind: info.kind, act: info.act, ov, inline, pos: null };
     btn.addEventListener(
       "click",
       (ev) => {
@@ -381,6 +387,9 @@
 
   function start() {
     const prev = { href: location.href };
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(PAGE_STYLE);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     scan();
     addEventListener("scroll", queueLayout, { capture: true, passive: true });
     addEventListener("resize", queueLayout, { passive: true });

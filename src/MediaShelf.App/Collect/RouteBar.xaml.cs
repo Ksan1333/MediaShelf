@@ -372,7 +372,9 @@ internal sealed partial class RouteBar : UserControl
         Set(HideText, hiding);
         HideToggle.IsChecked = v.Hide;
         HideText.Text = $"見たもの {page.Seen}件を{(v.CanHide ? "隠す" : "薄くする")}";
-        HideToggle.ToolTip = HideText.ToolTip = "このページを開いたときに、もう確認済み・保存済みだった作品を" + (v.CanHide ? "隠します" : "薄くします");
+        HideToggle.ToolTip = HideText.ToolTip = v.CanHide
+            ? "このページを開いたときに、もう確認済み・保存済みだった作品を隠します（隠さないときも、保存済みは灰色で出します）"
+            : "このページを開いたときに、もう確認済みだった作品を薄くします（保存済みは、いつも灰色で出します）";
         AutomationProperties.SetName(HideToggle, HideText.Text);
 
         Set(FolderButton, v.IsBrowser && v.NeedsFolder);

@@ -55,7 +55,7 @@ internal sealed class SiteItem(SiteFound found)
     /// <summary>並べたときには、もう見ていた（隠す対象）。</summary>
     public bool IsSeen { get; private set; }
 
-    /// <summary>この一覧で保存に触った（届いても取りやめても、隠さずに残す）。</summary>
+    /// <summary>この一覧で保存に触った（届いても取りやめても、隠さずに残す。届いたら灰色）。</summary>
     public bool IsTouched { get; set; }
 
     /// <summary>この一覧で見終わった・確認済みにした（並びが動かないように、隠さずに薄くする）。</summary>
@@ -81,8 +81,8 @@ internal sealed class SiteItem(SiteFound found)
 
     public bool IsHidable => IsSeen && !IsTouched && !IsBusy;
 
-    /// <summary>薄く見せるか。</summary>
-    public bool IsDimmed => (IsSeen || IsDone) && !IsTouched && !IsBusy;
+    /// <summary>灰色で薄く見せるか。保存済みは、この一覧で保存したものもすぐ灰色にする。</summary>
+    public bool IsDimmed => IsSaved || ((IsSeen || IsDone) && !IsTouched && !IsBusy);
 
     private bool _judged;
 

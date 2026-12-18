@@ -74,7 +74,7 @@ public partial class PlaylistPanel : UserControl
 
     /// <summary>archive.txt にない動画1本。</summary>
     public sealed record VideoRow(string VideoId, string Title, string BadgeText, string BadgeColor, string ListsText,
-        IReadOnlyList<string> Lists, bool CanSave, bool IsSkipped = false, string DurationText = "", bool CanRedownload = false)
+        IReadOnlyList<string> Lists, bool CanSave, bool IsSkipped = false, string DurationText = "", bool CanRedownload = false, bool IsSaved = false)
     {
         public bool HasDuration => DurationText.Length > 0;
         /// <summary>YouTube が公開しているサムネイル（320×180）。</summary>
@@ -560,8 +560,24 @@ public partial class PlaylistPanel : UserControl
         return new VideoRow(c.VideoId, c.Title ?? "（タイトル不明）", badge, color,
             string.Join(", ", c.Playlists.Select(ListTitle)), c.Playlists,
             c.IsAvailable && job is not { IsActive: true } && !saved && !archiveIds.Contains(c.VideoId) && !skipped, skipped,
-            YouTubeCandidate.FormatDuration(c.DurationSec), redownload);
+            YouTubeCandidate.FormatDuration(c.DurationSec), redownload,
+            job is not { IsActive: true } && (job?.State == DownloadState.Completed || archiveIds.Contains(c.VideoId)));
     }
+
+    /// <summary>保存済みの動画の絵を灰色にする（薄くするのは XAML）。絵が届いてから変える。</summary>
+    void OnThumbLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Image { DataContext: VideoRow { IsSaved: true }, Source: System.Windows.Media.Imaging.BitmapSource picture } image)
+            return;
+        void Paint() => image.Source = Downloads.ArrivalPictures.GrayOf(picture) ?? picture;
+        if (picture.IsDownloading)
+            picture.DownloadCompleted += (_, _) => Paint();
+        else if (picture.Format != System.Windows.Media.PixelFormats.Gray8)
+            Paint();
+    }
+
+    /// <summary>リストの行も、保存済みは薄くする（行は使い回されるので、毎回入れる）。</summary>
+    void OnLoadingRow(object? sender, DataGridRowEventArgs e) => e.Row.Opacity = e.Row.Item is VideoRow { IsSaved: true } ? 0.5 : 1;
 
     void RefreshVideos()
     {

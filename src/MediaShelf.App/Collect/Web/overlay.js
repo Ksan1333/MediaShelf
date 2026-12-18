@@ -91,7 +91,7 @@
   // サムネイルの位置に合わせて並べる。サイトのDOMには「隠す」「薄く表示」用のクラスだけを付ける。
   const PAGE_STYLE = `
   .md-gone { display: none !important; }
-  .md-dim img, .md-dim video, .md-dim [role="img"] { opacity: .35 !important; filter: grayscale(.7) !important; transition: opacity .2s; }
+  .md-dim img, .md-dim video, .md-dim [role="img"] { opacity: .35 !important; filter: grayscale(1) !important; transition: opacity .2s; }
   .md-dim:hover img, .md-dim:hover video, .md-dim:hover [role="img"] { opacity: .9 !important; filter: none !important; }`;
   // ↑ ASMR Online のカバー（Quasar の q-img）は <img> でなく、role="img" の枠の背景の画像なので、枠ごと薄くする（2026-11-12 ユーザー報告「網掛がかからない」）
 
@@ -246,7 +246,8 @@
   function draw(a, { id, ov }) {
     const st = state[id] || {};
     const busy = isBusy(st);
-    a.classList.toggle('md-dim', !busy && !kept.has(id) && (seen.has(id) || done.has(id)) && (cfg.canHide || hide));
+    // 保存済みは、設定に関係なく、この画面で保存したものもすぐ灰色にする（2026-12-19 ユーザー「全てのサイトで保存済みは出さないか、灰色に」）
+    a.classList.toggle('md-dim', !busy && (!!st.s || (!kept.has(id) && (seen.has(id) || done.has(id)) && (cfg.canHide || hide))));
     ov.classList.toggle('busy', busy);
     ov.querySelector('.badge').classList.toggle('show', (seen.has(id) || done.has(id)) && !!st.r && !st.s && !busy && !st.f);
     const [text, cls] = st.s ? ['保存済み', 'saved'] : st.f ? ['もう一度', 'fail']
@@ -273,7 +274,7 @@
   const shownIds = () => [...new Set([...entries].filter(([a]) => a.isConnected).map(([, e]) => e.id))];
 
   // ───── もう見た作品を隠す（2026-12-16） ─────
-  // 「見た」は、この画面を開いたときにもう確認済み・保存済みだったもの。この画面で保存したもの（kept）は、届くまで見えるように残し、
+  // 「見た」は、この画面を開いたときにもう確認済み・保存済みだったもの。この画面で保存したもの（kept）は隠さずに残し（届いたら灰色）、
   // この画面で「見終わった」にしたもの（done）は、並びが動かないように薄くするだけにする。
   const seen = new Set(), judged = new Set(), kept = new Set(), done = new Set();
   let hide = cfg.hide !== false;   // 隠せるサイトでは隠す・隠せないサイトでは薄くする

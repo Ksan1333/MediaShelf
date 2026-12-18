@@ -150,9 +150,19 @@ internal sealed class SiteItemTile : FrameworkElement, Themes.IRepaint
         }
         if ((Moving?.Image ?? Item.Picture) is not { } picture)
             return;
-        dc.PushOpacity(Item.IsDimmed && !_hover ? DimLight : 1);
-        dc.DrawImage(picture, Cover(picture.Width, picture.Height, paper));
+        var dimmed = Item.IsDimmed && !_hover;
+        dc.PushOpacity(dimmed ? DimLight : 1);
+        dc.DrawImage(dimmed ? Gray(picture) : picture, Cover(picture.Width, picture.Height, paper));
         dc.Pop();
+    }
+
+    private (ImageSource Of, ImageSource Gray)? _gray;
+
+    private ImageSource Gray(ImageSource picture)
+    {
+        if (_gray is not { } made || made.Of != picture)
+            _gray = made = (picture, Downloads.ArrivalPictures.GrayOf(picture as System.Windows.Media.Imaging.BitmapSource) ?? picture);
+        return made.Gray;
     }
 
     /// <summary>形を変えずに、枠いっぱいに見せる置き場所（縦長の絵は、顔のある上寄りを残す）。</summary>

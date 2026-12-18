@@ -92,7 +92,7 @@ public sealed class SitePreviewTests : IDisposable
         var shapes = new (int W, int H)[] { (300, 420), (420, 300), (300, 300), (300, 430), (640, 360), (300, 400), (300, 420), (500, 300), (200, 700), (300, 420), (300, 410) };
         var paths = shapes.Select((s, i) => Picture($"h{i}.png", Color.FromRgb((byte)(60 + i * 15), 90, (byte)(200 - i * 12)), s.W, s.H)).ToList();
         var asked = new List<string>();
-        var view = new SiteItemsView(wide: false, fits: true)
+        var view = new SiteItemsView(wide: false, fits: true, authors: true)
         {
             FetchPicture = (item, _) => Task.FromResult<string?>(paths[int.Parse(item.Id)]),
             FetchGallery = (item, _) =>
@@ -120,6 +120,44 @@ public sealed class SitePreviewTests : IDisposable
                 Assert.InRange(places[i].ActualWidth / places[i].Height, shapes[i].W / (double)shapes[i].H - 0.04, shapes[i].W / (double)shapes[i].H + 0.04);
         }
     });
+
+    /// <summary>Pawchive も絵の形に合わせて並べる（2026-12-19 ユーザー希望）。作者の行はなく、絵のない投稿も混ざる。</summary>
+    [Fact]
+    public void Pawchive_FitsPictureShapes_WithoutAuthors() => UiThread.Run(async () =>
+    {
+        var shapes = new (int W, int H)[] { (400, 500), (420, 420), (600, 420), (400, 640), (0, 0), (640, 360), (400, 480), (420, 420), (400, 500) };
+        var paths = shapes.Select((s, i) => s.W == 0 ? null : Picture($"p{i}.png", Color.FromRgb((byte)(40 + i * 12), (byte)(150 - i * 8), 120), s.W, s.H)).ToList();
+        var view = new SiteItemsView(wide: false, fits: true) { FetchPicture = (item, _) => Task.FromResult(paths[int.Parse(item.Id)]) };
+        view.Show([.. shapes.Select((s, i) => new SiteFound($"{i}", $"https://example.invalid/{i}", $"架空の投稿 {i}", s.W == 0 ? null : $"https://example.invalid/{i}.jpg"))], _ => { });
+        Draw(view, 1000, 800, "site-pawchive.png");
+        await CollectWindow.WaitAsync(() => view.Tiles.All(t => t.Item.Picture is not null || t.Item.HasNoPicture), "絵");
+        Draw(view, 1000, 800, "site-pawchive.png");
+        for (var i = 0; i < shapes.Length; i++)
+        {
+            if (shapes[i].W > 0)
+                Assert.Equal(shapes[i].W / (double)shapes[i].H, view.Tiles[i].ActualWidth / (view.Tiles[i].ActualHeight - SiteItemTile.CaptionHeightOf(false)), 0.04);
+        }
+    });
+
+    /// <summary>保存済みは、この一覧で保存したものも、届いたらすぐ灰色にする。隠すのは、並べたときに保存済みだったものだけ（2026-12-19 ユーザー希望）。</summary>
+    [Fact]
+    public void SavedWorks_TurnGray_EvenWhenSavedHere()
+    {
+        SiteItem Made(bool reviewed, bool saved)
+        {
+            var item = new SiteItem(new SiteFound("1", "https://example.invalid/1", "架空"));
+            item.SetState(reviewed, saved, null);
+            return item;
+        }
+        var here = Made(false, false);
+        here.IsTouched = true;
+        here.SetState(true, false, null);
+        Assert.False(here.IsDimmed);
+        here.SetState(true, true, null);
+        Assert.Equal((true, false, "保存済み"), (here.IsDimmed, here.IsHidable, here.StatusText));
+        var before = Made(true, true);
+        Assert.Equal((true, true), (before.IsDimmed, before.IsHidable));
+    }
 
     [Fact]
     public void SiteRows_FillTheWidth_InOrder_WithoutOverlap()

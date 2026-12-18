@@ -30,14 +30,15 @@ internal sealed class SiteItemsView : UserControl
     private readonly SiteItemPreview _preview = new();
 
     /// <param name="wide">絵が横長のサイトか（動画）。</param>
-    /// <param name="fits">絵の形に合わせて幅を変え、行の高さをそろえて並べる（hitomi.la）。題名の下に作者も出す。</param>
-    public SiteItemsView(bool wide, bool fits = false)
+    /// <param name="fits">絵の形に合わせて幅を変え、行の高さをそろえて並べる（hitomi.la・Pawchive）。</param>
+    /// <param name="authors">題名の下に作者を出す（hitomi.la）。</param>
+    public SiteItemsView(bool wide, bool fits = false, bool authors = false)
     {
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/MediaShelf;component/Themes/Theme.xaml", UriKind.Relative) });
         Foreground = (Brush)FindResource("TextBrush");
         FontFamily = (FontFamily)FindResource("UiFont");
         Focusable = false;
-        _shelf = new Shelf(this, wide, fits);
+        _shelf = new Shelf(this, wide, fits, authors);
         _preview.PictureWidth = _shelf.PictureWidth;
         _more = MoreButton();
         _more.Margin = new Thickness(0, 20, 0, 28);
@@ -401,16 +402,16 @@ internal sealed class SiteItemsView : UserControl
 
         private readonly SiteItemsView _owner;
         private readonly double _minWidth, _ratio;
-        private readonly bool _fits;
+        private readonly bool _fits, _authors;
         private double _width = 1000;
 
         /// <summary>タイルの場所（<see cref="Tiles"/> と同じ並び）。</summary>
         private List<Rect> _places = [];
         private SiteItemTile? _current;
 
-        public Shelf(SiteItemsView owner, bool wide, bool fits)
+        public Shelf(SiteItemsView owner, bool wide, bool fits, bool authors)
         {
-            _fits = fits;
+            (_fits, _authors) = (fits, authors);
             (_owner, _minWidth, _ratio) = (owner, wide ? 236 : 178, wide ? 9.0 / 16 : 1.36);
             Background = Brushes.Transparent;
             Focusable = true;
@@ -456,7 +457,7 @@ internal sealed class SiteItemsView : UserControl
 
         private SiteItemTile Make(SiteItem item)
         {
-            var tile = new SiteItemTile(item) { Blur = _owner.Blur, ShowsAuthor = _fits };
+            var tile = new SiteItemTile(item) { Blur = _owner.Blur, ShowsAuthor = _authors };
             tile.Pressed += t => { Select(t); _owner.Pressed?.Invoke(t.Item); };
             tile.Opened += t => { Select(t); _owner.Opened?.Invoke(t.Item); };
             tile.HoverChanged += (t, hover) =>
@@ -494,7 +495,7 @@ internal sealed class SiteItemsView : UserControl
 
         private List<Rect> Place(double width)
         {
-            var caption = SiteItemTile.CaptionHeightOf(_fits);
+            var caption = SiteItemTile.CaptionHeightOf(_authors);
             if (_fits)
                 return SiteRows.Place([.. Tiles.Select(t => t.Item.Aspect)], width, Gap, caption);
             var columns = Math.Max(1, (int)((width + Gap) / (_minWidth + Gap)));

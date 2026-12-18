@@ -68,7 +68,7 @@ internal sealed partial class SitePage
     {
         if (!CanHide)
             return;
-        items = new SiteItemsView(wide: source == Sources.Rule34Video, fits: source == Sources.Hitomi)
+        items = new SiteItemsView(wide: source == Sources.Rule34Video, fits: source is Sources.Hitomi or Sources.Pawchive, authors: source == Sources.Hitomi)
         {
             Hide = Hides, FetchPicture = FetchPictureAsync, FillMenu = FillItemMenu,
             FetchTeaser = source == Sources.Rule34Video ? (item, ct) => downloads.Thumbs.Browsing.FetchTeaserAsync(source, item.Id, item.Preview, RefererOf(item), ct) : null,

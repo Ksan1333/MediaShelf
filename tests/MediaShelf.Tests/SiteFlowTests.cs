@@ -40,6 +40,11 @@ public sealed class SiteFlowTests : IDisposable
     /// <summary>架空のページ（絵は、取りに行かないように中に書き込む）。</summary>
     private static string? FakeSite(string source)
     {
+        // 絵のリンクを並べただけのページ（隠さずに薄くするサイト）
+        if (source == Sources.Pixiv)
+            return "<!doctype html><title>pixiv</title><body>" + string.Concat(Enumerable.Range(1, 3).Select(i =>
+                $"<a href=\"/artworks/{i}\"><img width=200 height=200 src=\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMjAiIGhlaWdodD0iMTgwIi8+\"></a>"
+                + $"<a href=\"/images/{i}\"><img width=200 height=200 src=\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMjAiIGhlaWdodD0iMTgwIi8+\"></a>"));
         var name = source switch { Sources.Rule34Video => "rule34video", Sources.Hitomi => "hitomi", Sources.Pawchive => "pawchive", _ => null };
         return name is null ? null : File.ReadAllText(Path.Combine(Folder(), name + ".html"))
             .Replace("/thumbs/${id}.svg", "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMjAiIGhlaWdodD0iMTgwIi8+");
@@ -140,6 +145,87 @@ public sealed class SiteFlowTests : IDisposable
             await collect.CloseAsync();
         }
     });
+
+    /// <summary>隠さないサイトでも、保存済みはいつも灰色にする（「薄くする」を切っていても）。Civitai などの重ねるスクリプトも同じ（2026-12-19）。</summary>
+    [Fact]
+    public void SavedWorks_AreAlwaysGray_OnPagesThatAreNotHidden() => UiThread.Run(async () =>
+    {
+        var collect = Open(store =>
+        {
+            store.SetSetting(SettingKeys.DimSeen, "false");
+            store.RecordSaved(Sources.Pixiv, "1", null, "架空の絵", _temp.Combine("a.png"));
+            store.MarkReviewed(Sources.Pixiv, "2", null, null);
+        });
+        try
+        {
+            collect.View.SelectTab("pixiv");
+            await CollectWindow.WaitAsync(() => collect.ShownPages.SequenceEqual(["pixiv"]) && Count(collect) == "未確認 1件", "pixiv の一覧");
+            Assert.Equal("\"/artworks/1\"", await collect.RunAsync(Sources.Pixiv, "[...document.querySelectorAll('.md-dim')].map((a) => a.getAttribute('href')).join()"));
+
+            using var stream = typeof(SiteItem).Assembly.GetManifestResourceStream("MediaShelf.create-overlay.js")!;
+            var script = await new StreamReader(stream).ReadToEndAsync();
+            await collect.RunAsync(Sources.Pixiv, "((location) => {" + script + "\n})({ hostname: 'civitai.com', href: 'https://civitai.com/images' })");
+            Assert.Equal("\"/images/1\"", await collect.RunAsync(Sources.Pixiv, "(window.__mediaShelfSite.state({ 'i:1': { s: 'saved' }, 'i:2': { s: 'busy', p: 5 } }), "
+                + "[...document.querySelectorAll('[data-ms-have]')].map((a) => a.getAttribute('href')).join())"));
+        }
+        finally
+        {
+            await collect.CloseAsync();
+        }
+    });
+
+    /// <summary>YouTube の一覧でも、保存済みの動画の絵は灰色で薄くする（2026-12-19）。絵は取りに行かせず、手元で作る。</summary>
+    [Fact]
+    public void SavedVideos_AreGray_OnTheYouTubeScreen() => UiThread.Run(async () =>
+    {
+        var proxy = System.Net.WebRequest.DefaultWebProxy;
+        System.Net.WebRequest.DefaultWebProxy = new System.Net.WebProxy("http://127.0.0.1:9"); // 外へ出さない
+        var collect = Open();
+        try
+        {
+            var panel = new PlaylistPanel(collect.Store, collect.Downloads, _temp.Combine("youtube"), _ => { });
+            panel.VideoTiles.ItemsSource = new[]
+            {
+                new PlaylistPanel.VideoRow("a", "架空の動画（未保存）", "未保存", "#636366", "", [], CanSave: true, DurationText: "3:21"),
+                new PlaylistPanel.VideoRow("b", "架空の動画（保存済み）", "✓ 保存済み", "#1F7A3A", "", [], CanSave: false, DurationText: "3:21", CanRedownload: true, IsSaved: true),
+            };
+            UiThread.Layout(panel, 1000, 500);
+            var images = Images(panel.VideoTiles).Where(i => i.Name == "Thumb").ToList();
+            Assert.Equal([1, 0.35], images.Select(i => i.Opacity));
+            var pixels = Enumerable.Repeat(new byte[] { 40, 90, 220, 255 }, 64).SelectMany(x => x).ToArray();
+            foreach (var image in images)
+            {
+                image.Source = System.Windows.Media.Imaging.BitmapSource.Create(8, 8, 96, 96, System.Windows.Media.PixelFormats.Bgra32, null, pixels, 32);
+                image.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            }
+            Assert.Equal([System.Windows.Media.PixelFormats.Bgra32, System.Windows.Media.PixelFormats.Gray8],
+                images.Select(i => ((System.Windows.Media.Imaging.BitmapSource)i.Source).Format));
+            UiThread.Layout(panel, 1000, 500);
+            var shot = new System.Windows.Media.Imaging.RenderTargetBitmap(1000, 500, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            shot.Render(panel);
+            var png = Path.Combine(Path.GetTempPath(), "MediaShelf.Tests", "site-youtube.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(png)!);
+            using var file = File.Create(png);
+            new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(shot) } }.Save(file);
+        }
+        finally
+        {
+            await collect.CloseAsync();
+            System.Net.WebRequest.DefaultWebProxy = proxy;
+        }
+    });
+
+    private static IEnumerable<Image> Images(DependencyObject from)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(from); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(from, i);
+            if (child is Image image)
+                yield return image;
+            foreach (var inner in Images(child))
+                yield return inner;
+        }
+    }
 
     /// <summary>一覧の「保存」は 1 度押すと予約し、もう一度押すと取りやめる（押し間違いを戻せるように）。すぐの 2 度押しでは取りやめない。</summary>
     [Fact]
