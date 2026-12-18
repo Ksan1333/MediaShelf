@@ -24,3 +24,4 @@
 | [0018](0018-phone-asks-the-desk.md) | スマホからの操作はサーバーではなく本体にさせ、閉じていれば窓を出さずに起こす | 採用（v4.1.0） |
 | [0019](0019-play-games-through-moonlight.md) | スマホでゲームを遊ぶ映像・音・タップは Sunshine と Moonlight に任せ、MediaShelf Go は起動だけを受け持つ | 採用（v4.1.0） |
 | [0020](0020-go-navigation-and-delivery.md) | MediaShelf Go の場所を決め直し、集める・作るは PC で行って、頼んだ端末が受け取る | 採用（v4.1.0） |
+| [0021](0021-route-folders-by-name-shape.md) | 足したフォルダーは、名前の形がいちばん似ているメディアに入れる。成人向けはメディアではなく年齢区分で分ける | 採用（次の版） |

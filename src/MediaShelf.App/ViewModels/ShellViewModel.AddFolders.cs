@@ -1,5 +1,6 @@
 using System.IO;
 using CommunityToolkit.Mvvm.Input;
+using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
@@ -21,8 +22,15 @@ public sealed partial class ShellViewModel
     /// フォルダーの中身から、合うメディアの開き方を決める（多い順。作品になるファイルがなければ空）。
     /// 数ではなく大きさで比べる（動画の横の小さな絵・音声の横の表紙に引きずられないように）。ファイルの中は読まない。
     /// </summary>
-    internal static IReadOnlyList<MediaKind> KindsIn(string folder)
+    internal static IReadOnlyList<MediaKind> KindsIn(string folder) => ReadContents(folder).Kinds;
+
+    /// <summary>種類ごとに覚える名前の数の上限（名前の形を比べるのに使う。ADR 0021）。</summary>
+    private const int NameSampleLimit = 500;
+
+    /// <summary>フォルダーの中身: 合う開き方（多い順）と、開き方ごとのファイルの名前（名前の形で入れるメディアを選ぶ。ADR 0021）。</summary>
+    internal static (IReadOnlyList<MediaKind> Kinds, IReadOnlyDictionary<MediaKind, List<string>> Names) ReadContents(string folder)
     {
+        var names = new Dictionary<MediaKind, List<string>>();
         var sizes = new Dictionary<MediaKind, long>();
         long other = 0;
         var hasGame = false;
@@ -43,6 +51,13 @@ public sealed partial class ShellViewModel
                 var size = file.Length + 1; // 空のファイルも 1 つとして数える
                 if (kind == MediaKind.Game)
                     hasGame = true;
+                if (kind is { } named)
+                {
+                    if (!names.TryGetValue(named, out var list))
+                        names[named] = list = [];
+                    if (list.Count < NameSampleLimit)
+                        list.Add(file.Name);
+                }
                 if (kind is { } known && known != MediaKind.Game)
                     sizes[known] = sizes.GetValueOrDefault(known) + size;
                 else
@@ -51,12 +66,40 @@ public sealed partial class ShellViewModel
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return [];
+            return ([], names);
         }
         var total = sizes.Values.Sum();
         if (hasGame && other >= total)
-            return [MediaKind.Game];
-        return [.. sizes.Where(s => s.Value >= total * KindShare).OrderByDescending(s => s.Value).Select(s => s.Key)];
+            return ([MediaKind.Game], names);
+        return ([.. sizes.Where(s => s.Value >= total * KindShare).OrderByDescending(s => s.Value).Select(s => s.Key)], names);
+    }
+
+    /// <summary>
+    /// 入れるメディアを選ぶ（ADR 0021）。同じ開き方の出しているメディアが 2 つ以上あれば、今それぞれに入っている作品の名前の形に
+    /// いちばん似ているほうに入れる（例: 「[サークル (作者)] 題」の並ぶフォルダーは同人誌、品番の並ぶフォルダーは AV）。
+    /// 決めきれなければ利用者に選んでもらう（やめたら null）。どれかのメディアにもう入っているフォルダーなら、そのメディア。
+    /// </summary>
+    private MediaDefinition? ChooseMediaFor(string path, MediaKind kind, IReadOnlyList<string> names)
+    {
+        var siblings = _matchers.Where(m => m.Media is { Hidden: false, BuiltinKey: not BuiltinMedia.Fan } media && media.OpenAs == kind && media.Folders.Count > 0).ToList();
+        if (siblings.FirstOrDefault(m => m.Media.Folders.Select(FullPathOfMediaFolder).OfType<string>().Any(f => IsSameOrInside(path, f))) is { } holder)
+            return holder.Media;
+        if (siblings.Count < 2 || NameSignature.Profile(names) is not { } folder)
+            return MediaForKind(kind);
+        var profiles = siblings
+            .Select(m => (m.Media, Profile: NameSignature.Profile(_allWorks.Where(w => w.Kind == kind && m.Contains(w)).Select(w => Path.GetFileName(w.SourcePath.TrimEnd('\\', '/'))))))
+            .Where(p => p.Profile is not null)
+            .Select(p => (p.Media, p.Profile!))
+            .ToList();
+        if (profiles.Count < 2)
+            return MediaForKind(kind);
+        if (NameSignature.Closest(folder, profiles) is { } closest)
+            return closest;
+        var options = profiles.Select(p => p.Media.Name).ToList();
+        var picked = _dialogs.Choose($"「{NameOfFolder(path)}」をどこに入れますか",
+            "名前の形からは、どちらのメディアに近いか決めきれませんでした。選んだメディアに入れます（ファイルは動かしません）。",
+            options, MediaForKind(kind)?.Name is { } usual && options.Contains(usual) ? usual : options[0], "入れる");
+        return profiles.FirstOrDefault(p => p.Media.Name == picked).Media;
     }
 
     /// <summary>その開き方のメディア: 出していてフォルダーのあるものが先、次に基本のメディア。出しているものがなければ、隠している基本のメディア。</summary>
@@ -75,14 +118,26 @@ public sealed partial class ShellViewModel
 
     internal async Task AddFoldersAsync(IReadOnlyList<string> folders)
     {
-        IReadOnlyList<(string Path, IReadOnlyList<MediaKind> Kinds)> found;
+        IReadOnlyList<(string Path, IReadOnlyList<MediaKind> Kinds, IReadOnlyDictionary<MediaKind, List<string>> Names)> found;
         using (BeginLoading("フォルダーの中身を調べています…"))
-            found = await Task.Run(() => folders.Select(f => (f, KindsIn(f))).ToList());
+            found = await Task.Run(() => folders.Select(f => ReadContents(f) is var c ? (f, c.Kinds, c.Names) : default).ToList());
 
         var unknown = found.Where(f => f.Kinds.Count == 0).Select(f => NameOfFolder(f.Path)).ToList();
         var done = new List<string>();
         var already = new List<string>();
-        foreach (var group in found.SelectMany(f => f.Kinds.Select(k => (f.Path, Media: MediaForKind(k)?.Id))).Where(f => f.Media is not null).GroupBy(f => f.Media!))
+        var skipped = new List<string>();
+        var picks = new List<(string Path, string? Media)>();
+        foreach (var (path, kinds, names) in found)
+        {
+            foreach (var kind in kinds)
+            {
+                var media = ChooseMediaFor(path, kind, names.TryGetValue(kind, out var list) ? list : []);
+                if (media is null && MediaForKind(kind) is not null)
+                    skipped.Add(NameOfFolder(path)); // 選ぶのをやめた
+                picks.Add((path, media?.Id));
+            }
+        }
+        foreach (var group in picks.Where(f => f.Media is not null).GroupBy(f => f.Media!))
         {
             // 前の回の保存で登録がまとめ直されていることがあるので、毎回今のメディアと場所で比べる
             if (_media.FirstOrDefault(m => m.Id == group.Key) is not { } media)
@@ -107,6 +162,8 @@ public sealed partial class ShellViewModel
             said.Add($"追加したフォルダーは、{string.Join("・", done.Select(d => $"「{d}」"))}に並びます（ファイルは動かしていません）");
         if (already.Count > 0)
             said.Add($"{string.Join("・", already.Distinct().Select(a => $"「{a}」"))}はもう入っています");
+        if (skipped.Count > 0)
+            said.Add($"{string.Join("・", skipped.Distinct().Select(a => $"「{a}」"))}は入れませんでした");
         if (unknown.Count > 0)
             said.Add($"{string.Join("・", unknown.Select(u => $"「{u}」"))}には、動画・画像・音声・本・ゲームが見つかりませんでした");
         if (said.Count > 0)
@@ -137,6 +194,72 @@ public sealed partial class ShellViewModel
     /// <summary>背景の右クリックの「メディアの設定」（作品がまだなく、カードの出ないメディアも選べる）。</summary>
     [RelayCommand]
     private Task EditMediaRowAsync(MediaRow? row) => EditMediaInDialogAsync(row?.Media.Id);
+
+    /// <summary>「ほかのメディアにまとめる…」: 自分で足したメディアで、同じ開き方のメディアがほかにあるとき（ADR 0021）。</summary>
+    public bool CardCanMergeMedia => ShowMediaTree && MenuMedia is { Media: { IsBuiltin: false } media } && MergeTargetsOf(media).Count > 0;
+
+    private List<MediaDefinition> MergeTargetsOf(MediaDefinition media) =>
+        [.. _media.Where(m => m.Id != media.Id && m.OpenAs == media.OpenAs && m.BuiltinKey != BuiltinMedia.Fan)];
+
+    private static readonly System.Text.RegularExpressions.Regex AdultName =
+        new("エロ|成人|R-?18|18禁|アダルト|hentai|adult", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    internal const string MergeAsAdult = "R18 にする（成人向けで分けていた）";
+    internal const string MergeKeepAge = "変えない";
+
+    /// <summary>
+    /// 2026-12-18 ユーザー回答「成人向けは年齢区分にまとめていい」（ADR 0021）: メディアを、同じ開き方のほかのメディアにまとめる。
+    /// 対象フォルダーと除外するフォルダーをまとめる先に移し、元のメディアを消す。R18 にするなら、移すフォルダーの既定の年齢区分を R18 にする
+    /// （フォルダーに自分で年齢区分を付けていれば変えない）。まとめ方はフォルダーに付いているので、作品の単位は変わらない。ファイルには触れない。
+    /// </summary>
+    [RelayCommand]
+    private async Task MergeCardMediaAsync(object? card)
+    {
+        if (_media.FirstOrDefault(m => m.Id == MediaIdOf(card)) is not { IsBuiltin: false } source || MergeTargetsOf(source) is not { Count: > 0 } targets)
+            return;
+        var names = targets.Select(t => t.Name).ToList();
+        if (_dialogs.Choose($"「{source.Name}」をどのメディアにまとめますか",
+                $"「{source.Name}」の対象フォルダーを選んだメディアに移し、「{source.Name}」を消します。作品・ファイル・タグはそのままです。",
+                names, names[0], "次へ") is not { } targetName || targets.FirstOrDefault(t => t.Name == targetName) is not { } target)
+            return;
+        var age = _dialogs.Choose($"「{source.Name}」の作品の年齢区分",
+            $"成人向けで分けていたなら、R18 にすると「{target.Name}」の中で年齢区分で絞り込めます（フォルダーの既定の年齢区分にします。自分で付けた年齢区分は変えません）。",
+            [MergeAsAdult, MergeKeepAge], AdultName.IsMatch(source.Name) ? MergeAsAdult : MergeKeepAge, "決める");
+        if (age is null)
+            return;
+        var details = new List<string> { $"対象フォルダー {source.Folders.Count} 個を「{target.Name}」に移します" };
+        if (age == MergeAsAdult)
+            details.Add("移すフォルダーの既定の年齢区分を R18 にします");
+        if (target.MergeVolumes && !source.MergeVolumes)
+            details.Add($"「{target.Name}」は巻を 1 つの zip にまとめるので、移したフォルダーでも次の走査から巻をまとめます（元の書庫はごみ箱へ）");
+        details.Add($"「{source.Name}」は左の一覧から消えます（覚えた表示も消えます）");
+        if (!_dialogs.Confirm($"「{source.Name}」を「{target.Name}」にまとめる", "ファイルは動かしません。", details, "まとめる"))
+            return;
+
+        var folders = target.Folders.Concat(source.Folders).Distinct().ToList();
+        var excluded = target.ExcludedFolders.Concat(source.ExcludedFolders).Distinct().ToList();
+        if (!await SaveMediaAsync(target.Id, ToRequest(target) with { Folders = folders, ExcludedFolders = excluded }))
+            return;
+        if (age == MergeAsAdult)
+        {
+            await Task.Run(() =>
+            {
+                var policies = _library.GetFolderPolicies();
+                foreach (var folder in source.Folders)
+                {
+                    var own = policies.Own(folder.RootId, folder.RelativePath) ?? new FolderSetting(folder.RootId, folder.RelativePath, null, null);
+                    if (own.AgeRating is null)
+                        _library.SetFolderSetting(own with { AgeRating = AgeRating.R18 });
+                }
+            });
+        }
+        await Task.Run(() => _library.DeleteMediaDefinition(source.Id));
+        if (_mediaViews.Remove(source.Id))
+            SaveSettings();
+        ReloadMedia();
+        await ReloadAsync();
+        StatusText = $"「{source.Name}」を「{target.Name}」にまとめました" + (age == MergeAsAdult ? "（R18 にしました。絞り込みの年齢区分で分けられます）" : "") + "。ファイルには触れていません";
+    }
 
     [RelayCommand]
     private void HideCardMedia(object? card)

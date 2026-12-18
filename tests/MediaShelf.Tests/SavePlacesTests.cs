@@ -61,6 +61,17 @@ public sealed class SavePlacesTests : IDisposable
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
 
+        /// <summary>選ぶ画面で返すもの（順に。尽きたら null）。聞かれた見出しは Asked に残す。</summary>
+        public Queue<string?> Choices { get; } = new();
+
+        public List<string> Asked { get; } = [];
+
+        public string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText)
+        {
+            Asked.Add(heading);
+            return Choices.TryDequeue(out var choice) ? choice : null;
+        }
+
         public MediaEditRequest? EditMedia(string heading, MediaEditRequest initial, MediaEditRequest? defaults,
             Func<MediaEditRequest, string?> validate, MediaEditOptions? options = null) => OnEdit(initial, options);
 
@@ -84,9 +95,9 @@ public sealed class SavePlacesTests : IDisposable
 
     private Store NewStore(ShellViewModel shell) => new(_temp.Combine("data", "collect.db")) { MediaFolder = shell.SaveFolderOf };
 
-    private async Task<string> AddAsync(ShellViewModel shell, Dialogs dialogs, string name, MediaKind openAs = MediaKind.Image)
+    private async Task<string> AddAsync(ShellViewModel shell, Dialogs dialogs, string name, MediaKind openAs = MediaKind.Image, IReadOnlyList<string>? extensions = null)
     {
-        dialogs.OnEdit = (initial, _) => initial with { Name = name, OpenAs = openAs };
+        dialogs.OnEdit = (initial, _) => initial with { Name = name, OpenAs = openAs, Extensions = extensions ?? initial.Extensions };
         await shell.AddMediaCommand.ExecuteAsync(null);
         return shell.MediaRows.Single(r => r.Name == name).Media.Id;
     }
@@ -316,6 +327,91 @@ public sealed class SavePlacesTests : IDisposable
 
         await shell.AddFolderFromWindowsAsync(Path.Combine(_top, "ない場所"), null); // 消えたフォルダーは黙って飛ばす
         Assert.Equal(["架空の動画"], FoldersOf(BuiltinMedia.Video));
+    });
+
+    private void PutBooks(string folder, params string[] names)
+    {
+        Directory.CreateDirectory(folder);
+        foreach (var name in names)
+        {
+            using var zip = System.IO.Compression.ZipFile.Open(Path.Combine(folder, name + ".zip"), System.IO.Compression.ZipArchiveMode.Create);
+            using var page = zip.CreateEntry("001.jpg").Open();
+            page.Write(new byte[64]);
+        }
+    }
+
+    private async Task<(ShellViewModel Shell, Dialogs Dialogs, string Doujin, string Comic)> TwoBookMediaAsync()
+    {
+        var dialogs = new Dialogs();
+        var shell = Shell(dialogs);
+        var doujin = await AddAsync(shell, dialogs, "架空の同人誌", MediaKind.Manga, ["zip"]);
+        var comic = await AddAsync(shell, dialogs, "架空の漫画", MediaKind.Manga, ["zip"]);
+        PutBooks(Path.Combine(_top, "架空の同人誌"), "(C105) [架空サークル (架空作者)] 海", "(C104) [空の会 (空)] 山", "[雲の会 (雲)] 川");
+        PutBooks(Path.Combine(_top, "架空の漫画"), "海の物語", "山の物語", "川の物語");
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        return (shell, dialogs, doujin, comic);
+    }
+
+    /// <summary>
+    /// 2026-12-18 ユーザー希望「このフォルダ！って登録してあとは自動で分類」（ADR 0021）: 同じ種類のメディアが 2 つあれば、
+    /// 名前の形が似ているほうに入れる。決めきれなければ聞く。
+    /// </summary>
+    [Fact]
+    public void AddingFolders_GoToTheMediaWithTheSameKindOfNames() => UiThread.Run(async () =>
+    {
+        var (shell, dialogs, doujin, comic) = await TwoBookMediaAsync();
+        var newDoujin = _temp.Combine("E", "届いた同人誌");
+        var newComic = _temp.Combine("E", "届いた漫画");
+        var mixed = _temp.Combine("E", "まざったもの");
+        PutBooks(newDoujin, "(C106) [架空の輪 (輪)] 星", "[架空の環 (環)] 月");
+        PutBooks(newComic, "星の物語", "月の物語");
+        PutBooks(mixed, "(C106) [架空の輪 (輪)] 風", "風の物語");
+
+        await shell.AddFoldersAsync([newDoujin, newComic]);
+        string[] FoldersOf(string id) => [.. shell.MediaRows.Single(r => r.Media.Id == id).Media.Folders.Select(f => Path.GetFileName(shell.FullPathOfMediaFolder(f)!)).Order(StringComparer.Ordinal)];
+        Assert.Equal(new[] { "架空の同人誌", "届いた同人誌" }.Order(StringComparer.Ordinal), FoldersOf(doujin));
+        Assert.Equal(new[] { "架空の漫画", "届いた漫画" }.Order(StringComparer.Ordinal), FoldersOf(comic));
+        Assert.Empty(dialogs.Asked);
+
+        await shell.AddFoldersAsync([mixed]); // 決めきれない: 聞いて、やめたら入れない
+        Assert.Equal(["「まざったもの」をどこに入れますか"], dialogs.Asked);
+        Assert.DoesNotContain("まざったもの", FoldersOf(comic));
+        Assert.Contains("入れませんでした", shell.StatusText);
+
+        dialogs.Choices.Enqueue("架空の漫画");
+        await shell.AddFoldersAsync([mixed]);
+        Assert.Contains("まざったもの", FoldersOf(comic));
+        Assert.DoesNotContain("まざったもの", FoldersOf(doujin));
+    });
+
+    /// <summary>2026-12-18 ユーザー回答「成人向けは年齢区分にまとめていい」: メディアをほかのメディアにまとめ、R18 はフォルダーの既定の年齢区分にする。</summary>
+    [Fact]
+    public void MergingAMedia_MovesItsFolders_AndCanMarkThemR18() => UiThread.Run(async () =>
+    {
+        var (shell, dialogs, doujin, comic) = await TwoBookMediaAsync();
+        var adult = await AddAsync(shell, dialogs, "架空のエロ同人誌", MediaKind.Manga, ["zip"]);
+        PutBooks(Path.Combine(_top, "架空のエロ同人誌"), "雨の本");
+        await shell.ScanAllCommand.ExecuteAsync(null);
+        var source = shell.MediaRows.Single(r => r.Media.Id == adult).Media.Folders.Single();
+        GroupCard Card(string media) => new(media, 0, 0, null, null) { MediaId = media };
+        shell.MediaHubShowsCards = true;
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == ShellViewModel.MediaHubLabel);
+        shell.PrepareCardMenu(Card(adult));
+        Assert.True(shell.CardCanMergeMedia);
+        var builtin = shell.MediaRows.Single(r => r.Media.BuiltinKey == BuiltinMedia.Document).Media.Id;
+        shell.PrepareCardMenu(Card(builtin));
+        Assert.False(shell.CardCanMergeMedia); // 基本のメディアはまとめない（消せない）
+
+        await shell.MergeCardMediaCommand.ExecuteAsync(Card(adult)); // 選ぶのをやめたら何もしない
+        Assert.Contains(shell.MediaRows, r => r.Media.Id == adult);
+
+        dialogs.Choices.Enqueue("架空の同人誌");
+        dialogs.Choices.Enqueue(ShellViewModel.MergeAsAdult);
+        await shell.MergeCardMediaCommand.ExecuteAsync(Card(adult));
+        Assert.DoesNotContain(shell.MediaRows, r => r.Media.Id == adult);
+        Assert.Contains(source, shell.MediaRows.Single(r => r.Media.Id == doujin).Media.Folders);
+        Assert.Equal(AgeRating.R18, _library.GetFolderPolicies().Own(source.RootId, source.RelativePath)?.AgeRating);
+        Assert.Contains("R18", shell.StatusText);
     });
 
     /// <summary>設定の「メディア」に行かずに、メディア別の右クリックから並べ替え・隠す・出す・消すができる。</summary>

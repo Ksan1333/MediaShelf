@@ -689,6 +689,13 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xED1A;" />
             </MenuItem.Icon>
         </MenuItem>
+        <!-- 2026-12-18 ユーザー回答「成人向けは年齢区分にまとめていい」（ADR 0021） -->
+        <MenuItem Header="ほかのメディアにまとめる…" ToolTip="対象フォルダーをほかのメディアに移して、このメディアを消します。成人向けで分けていたなら R18 にできます。ファイルはそのままです" CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.MergeCardMediaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                  Visibility="{Binding PlacementTarget.Tag.CardCanMergeMedia, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8C8;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <MenuItem Header="このメディアを消す…" ToolTip="作品・ファイルはそのままです" CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.DeleteCardMediaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                   Visibility="{Binding PlacementTarget.Tag.CardCanDeleteMedia, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
