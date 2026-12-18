@@ -138,6 +138,15 @@ public sealed class PhoneDeskTests : IDisposable
         var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new NoDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher));
         shell.Reload();
         TestShell.ShowAllMedia(shell); // ゲームのメディアは、初めは隠してある
+        // 窓を見張る：3 回目に窓が出て、それは主の画面の外にあった（本物の窓は探さない）
+        var looked = new List<string>();
+        var moved = new List<nint>();
+        var shown = false;
+        shell.FindGameWindow = f => { lock (looked) looked.Add(f); return shown ? 42 : 0; };
+        shell.MoveGameWindow = h => { moved.Add(h); return true; };
+        shell.GameWindowPoll = TimeSpan.FromMilliseconds(5);
+        shell.GameWindowFollow = TimeSpan.FromMilliseconds(30);
+        Assert.Equal("none", (await AskAsync(shell, "play-state", For(folder.Id))).Json["state"]!.GetValue<string>());
 
         var asked = await AskAsync(shell, "play", For(folder.Id));
         Assert.True(asked.Json.ContainsKey("choices"), Message(asked));
@@ -150,14 +159,28 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.Equal(200, started.Status);
         Assert.EndsWith("Game.exe", Assert.Single(launcher.Launched).ExePath);
         Assert.True(shell.IsGameRunning);
+        Assert.Equal("loading", (await AskAsync(shell, "play-state", For(folder.Id))).Json["state"]!.GetValue<string>());
+        shown = true;
+        await shell.GameWatch;
+        var state = (await AskAsync(shell, "play-state", For(folder.Id))).Json;
+        Assert.Equal(("ready", true), (state["state"]!.GetValue<string>(), state["moved"]!.GetValue<bool>()));
+        Assert.All(looked, f => Assert.Equal(path, f));   // ゲームのフォルダーの下の窓を探す
+        Assert.Contains((nint)42, moved);
         Assert.Contains("もう PC で動いています", Message(await AskAsync(shell, "play", For(folder.Id))));
         Assert.Single(launcher.Launched);
 
         launcher.Exit!(TimeSpan.FromMinutes(3));
         await shell.WhenPlayTimeSaved();
         Assert.False(shell.IsGameRunning);
+        // 窓が出ないまま終わったゲームは「exited」
+        shown = false;
+        shell.GameWindowWait = TimeSpan.FromMilliseconds(30);
         await AskAsync(shell, "play", For(folder.Id)); // 選んだものは覚えている
         Assert.Equal(2, launcher.Launched.Count);
+        launcher.Exit!(TimeSpan.FromSeconds(5));
+        await shell.WhenPlayTimeSaved();
+        await shell.GameWatch;
+        Assert.Equal("exited", (await AskAsync(shell, "play-state", For(folder.Id))).Json["state"]!.GetValue<string>());
 
         var other = IdOf(await InboxAsync(shell), "架空の新着動画");
         Assert.Equal(409, (await AskAsync(shell, "play", For(other))).Status);

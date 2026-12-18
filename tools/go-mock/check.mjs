@@ -178,7 +178,7 @@ try {
     && await js(`[...document.querySelectorAll('.ask .item')].some((b) => b.textContent.includes('中のファイルを見る'))`));
   await item('PC で起動する');
   await check('押したシートから起動する', await until(`(document.querySelector('.ask, .note-toast')?.textContent ?? '').includes('PC で起動しました')`));
-  await js(`document.querySelector('.ask [data-r]')?.click()`); await sleep(300);
+  await js(`[...document.querySelectorAll('.ask [data-r]')].pop()?.click()`); await sleep(300);
 
   // ---------- 操作・ゲーム ----------
   await go('#/desk'); await until(`document.querySelector('.dwork')`);
@@ -195,10 +195,16 @@ try {
       await check('起動するファイルを選ぶ', await until(`document.querySelector('.ask')?.textContent.includes('設定.exe')`)); await item('架空のゲーム.exe');
       await check('Sunshine がなければ入れ方へ', await until(`document.querySelector('.ask')?.textContent.includes('Sunshine が入っていません')`));
       await js(`document.querySelector('.ask [data-r="ok"]').click()`); await until(`document.querySelector('[data-act="install"]')`);
-      await check('ゲームを遊ぶ準備', (await js(`document.querySelectorAll('.psteps li').length`)) === 4 && (await js(`!!document.querySelector('.psteps a[href*="apps.apple.com"], .psteps a[href*="play.google.com"]')`)));
+      await check('ゲームを遊ぶ準備', (await js(`document.querySelectorAll('.psteps li').length`)) === 5 && (await js(`!!document.querySelector('.psteps a[href*="apps.apple.com"], .psteps a[href*="play.google.com"]')`)));
       await js(`document.querySelector('[data-act="install"]').click()`); await js(`document.querySelector('.ask [data-r="ok"]').click()`);
       await check('PC に入れ終わったら印が出る', await until(`!!document.querySelector('.psteps .ok')`, 12000));
-    } else await check('起動したら Moonlight を案内する', await until(`document.querySelector('.ask')?.textContent.includes('Touchscreen')`));
+    } else {
+      await check('起動したら、読み込みの様子と Moonlight を開くボタン', await until(`document.querySelector('.play-state')?.textContent.includes('読み込んでいます') && !!document.querySelector('.ask [data-r="moon"]')`));
+      await check('窓が出たら知らせる', await until(`document.querySelector('.ask-title')?.textContent === 'ゲームの窓が出ました' && document.querySelector('.play-state').textContent.includes('主の画面へ移しました')`, 8000));
+      await js(`document.querySelector('.ask [data-r="moon"]').click()`);
+      await check('iPhone では、はじめにショートカットの作り方', await until(`document.querySelector('.ask')?.textContent.includes('App を開く')`));
+      await js(`document.querySelector('.ask [data-r="cancel"]').click()`); await sleep(200);
+    }
     await js(`document.querySelector('.ask [data-r="cancel"]')?.click()`);
   }
 

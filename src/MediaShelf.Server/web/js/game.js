@@ -4,9 +4,27 @@
 import { desk, isTurn, newTurn, problem, ready, STARTING } from './desk.js';
 import { icon } from './icons.js';
 import { ask, esc, setScreen } from './main.js';
+import { store } from './api.js';
 
 const STORES = { ios: ['App Store で開く', 'https://apps.apple.com/app/id1000551566'], android: ['Google Play で開く', 'https://play.google.com/store/apps/details?id=com.limelight'] };
 const stores = () => (/Android/.test(navigator.userAgent) ? ['android'] : /iPhone|iPad|Macintosh/.test(navigator.userAgent) ? ['ios'] : ['ios', 'android']);
+
+// ---------- Moonlight を開く ----------
+// iPhone の Moonlight は、ほかのアプリから開く入口（URL スキーム）を持たない（moonlight-ios の Limelight-Info.plist に CFBundleURLTypes がない。2026-12-18 確認）。
+// そこで、iPhone の「ショートカット」に「Moonlight を開く」を 1 回だけ作ってもらい、shortcuts:// でそれを呼ぶ。Android は intent で直接開く。
+export const SHORTCUT = 'Moonlight を開く';
+const SHORTCUT_HOW = `iPhone の「ショートカット」App で、＋ →「アクションを追加」→「App を開く」を選び、App に Moonlight を選びます。名前を「${SHORTCUT}」にして保存します（1 回だけ）。`;
+const isAndroid = () => /Android/.test(navigator.userAgent);
+
+/** Moonlight を開く（押したときに呼ぶ。iPhone で、まだショートカットを作っていなければ作り方を出す） */
+export async function openMoonlight() {
+  if (isAndroid()) { location.href = 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.limelight;end'; return; }
+  if (!store.get('moonlight.shortcut', false)) {
+    if (await ask({ title: 'Moonlight をここから開く準備', body: SHORTCUT_HOW, ok: '作った。開く', cancel: 'あとで' }) !== 'ok') return;
+    store.set('moonlight.shortcut', true);
+  }
+  location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}`;
+}
 
 /** PC に Sunshine があるか。聞けなければ null（案内は出さない） */
 export async function hasSunshine() { try { return (await desk('game-ready')).sunshine; } catch { return null; } }
@@ -24,10 +42,13 @@ export async function showGame() {
         ${s.sunshine ? '<p>PC の画面と音を送る用意ができています。</p>' : `<p>${s.installing ? '<b>PC に入れています。PC の画面に Windows の許可が出たら「はい」を押してください。</b>' : 'PC の画面と音を送るソフトです。途中で PC の画面に Windows の許可が出るので、PC の前で押してください。'}</p>
           ${s.problem ? `<p class="err" style="margin-top:8px">${esc(s.problem)}</p>` : ''}<button class="btn primary" data-act="install" ${s.installing ? 'disabled' : ''}>${s.installing ? '入れています…' : 'PC に Sunshine を入れる'}</button>`}</li>
       <li><h2>2. スマホに Moonlight を入れる</h2><p>PC の画面を受け取って、タップを PC に伝えるアプリです。</p>${stores().map((k) => `<a class="btn" href="${STORES[k][1]}" target="_blank" rel="noopener">${STORES[k][0]}</a>`).join(' ')}</li>
-      <li><h2>3. 2 つをつなぐ（はじめの 1 回）</h2><p>PC の MediaShelf の「ツール › スマホから見る」の「スマホでゲームを遊ぶ」から Sunshine の設定を開き、名前とパスワードを決めます。Moonlight でこの PC を選ぶと 4 桁の数字が出るので、Sunshine の設定の「PIN」に入れます。</p></li>
-      <li><h2>4. 遊ぶ</h2><p>ギャラリーでゲームを長押しして「PC で起動する」を押し、Moonlight で「Desktop」を開きます。Moonlight の設定の「Touch Mode」を「Touchscreen」にすると、タップした所がそのままクリックになります。</p></li></ol>`;
+      <li><h2>3. 2 つをつなぐ（はじめの 1 回）</h2><p>PC の MediaShelf の「ツール › スマホから見る」の「スマホでゲームを遊ぶ」から Sunshine の設定を開き、名前とパスワードを決めます。Moonlight でこの PC を選ぶと 4 桁の数字が出るので、Sunshine の設定の「PIN」に入れます。PC の画面が 2 枚あるときは、Moonlight に映るのは主の画面です（Go から起動したゲームの窓は、主の画面へ移します）。</p></li>
+      <li><h2>4. Go から Moonlight を開けるようにする${isAndroid() ? '' : '（iPhone）'}</h2><p>${isAndroid() ? 'Android では、そのまま開けます。' : esc(SHORTCUT_HOW)}</p>
+        ${isAndroid() ? '' : `<button class="btn" data-act="shortcut">${store.get('moonlight.shortcut', false) ? 'ショートカットで Moonlight を開いてみる' : '作った。開いてみる'}</button>`}</li>
+      <li><h2>5. 遊ぶ</h2><p>ギャラリーでゲームを押して「PC で起動する」を押します。PC で窓が出たら知らせるので、「Moonlight を開く」から「Desktop」を開きます。Moonlight の設定の「Touch Mode」を「Touchscreen」にすると、タップした所がそのままクリックになります。</p></li></ol>`;
     if (next === html) return;
     body.innerHTML = html = next;
+    body.querySelector('[data-act="shortcut"]')?.addEventListener('click', () => { store.set('moonlight.shortcut', true); openMoonlight(); });
     body.querySelector('[data-act="install"]')?.addEventListener('click', async () => {
       if (await ask({ title: 'PC に Sunshine を入れますか？', body: 'LizardByte のオープンソースのソフト（GPL-3.0）を、Windows の winget で入れます。PC の画面で Windows の許可を押すまで、入りません。入れたあとは Windows と一緒に動き、PIN でつないだ機器だけが PC の画面を見られます。', ok: 'PC に入れる' }) !== 'ok') return;
       try { const r = await desk('game-install'); if (isTurn(t)) draw(r); } catch (e) { await ask({ title: '頼めませんでした', body: e.message, cancel: '閉じる' }); }

@@ -253,7 +253,12 @@ public sealed partial class ShellViewModel
                 await Task.Run(() => _library.SaveGameSettings(work, settings));
             shown = chosen;
         }
-        return await LaunchAsync(new WorkRow(work, "", RootState.Online), launch, shown) ? Done($"{name}を PC で起動しました") : Failed(StatusText);
+        if (!await LaunchAsync(new WorkRow(work, "", RootState.Online), launch, shown))
+            return Failed(StatusText);
+        // 窓が出るまで見張る（Flash のゲームは再生部品の窓）
+        var folder = GameCandidates.IsFlash(launch.ExePath) && _flashPlayer is not null ? Path.GetDirectoryName(_flashPlayer)! : work.Unit == WorkUnit.Folder ? path : Path.GetDirectoryName(path)!;
+        WatchGameWindow(work.Id, folder);
+        return Done($"{name}を PC で起動しました");
     }
 
     /// <summary>ゲームが終わった（別のスレッドから呼ばれる）。時間を足し、UI のスレッドで一覧に反映する。</summary>
