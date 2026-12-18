@@ -203,7 +203,9 @@ try {
       await check('PC に入れ終わったら印が出る', await until(`!!document.querySelector('.psteps .ok')`, 12000));
     } else {
       await check('起動したら、読み込みの様子と Moonlight を開くボタン', await until(`document.querySelector('.play-state')?.textContent.includes('読み込んでいます') && !!document.querySelector('.ask [data-r="moon"]')`));
-      await check('窓が出たら知らせる', await until(`document.querySelector('.ask-title')?.textContent === 'ゲームの窓が出ました' && document.querySelector('.play-state').textContent.includes('主の画面へ移しました')`, 8000));
+      await check('窓が出たら知らせる', await until(`document.querySelector('.ask-title')?.textContent === 'ゲームの窓が出ました' && document.querySelector('.play-state').textContent.includes('ゲームだけを大きく映して')`, 8000));
+      await js(`document.querySelector('.ask [data-r="view"]').click()`);
+      await check('元の窓に戻せる', await until(`document.querySelector('.ask [data-r="view"]')?.textContent === 'ゲームだけを映す' && (document.querySelector('.note-toast')?.textContent ?? '').includes('元に戻しました')`));
       await js(`document.querySelector('.ask [data-r="moon"]').click()`);
       await check('iPhone では、はじめにショートカットの作り方', await until(`document.querySelector('.ask')?.textContent.includes('App を開く') && document.querySelector('.ask').textContent.includes('「Moonlightを開く」')`));
       await js(`document.querySelector('.ask [data-r="cancel"]').click()`); await sleep(200);

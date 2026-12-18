@@ -504,6 +504,7 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 .sitegrid .btn { padding: 0 8px; }
 .sitebtns { display: flex; flex-direction: column; gap: 10px; max-width: 480px; margin: 24px auto 0; }
 .top [hidden] { display: none; }
+.ask .btns [hidden] { display: none; }
 .desk-wait { text-align: center; padding: 32px 0; }
 .job { cursor: pointer; }
 /* 見る場所が 5 つになるので、狭い画面では文字と余白を詰めて 1 段に収める */

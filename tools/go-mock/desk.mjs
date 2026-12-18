@@ -14,7 +14,8 @@ const fileOf = (m, i) => {
   return { root: addWorkRoot(name, kind), name, kind, open, mime: null };
 };
 let seq = 0;
-const played = new Map();   // 起動した作品 → 時刻（play-state は 2.5 秒は読み込み中、そのあと窓が出たと答える）
+const played = new Map();
+const unfilled = new Set();   // 「元の窓に戻す」を押した作品   // 起動した作品 → 時刻（play-state は 2.5 秒は読み込み中、そのあと窓が出たと答える）
 const work = (m, inbox, folder) => {
   const i = seq++;
   return { file: fileOf(m, i), id: `w${i}`, m, title: `${names[i % names.length]} ${i + 1}`, author: i % 3 ? '灯台工房' : null, kind: kinds[m], single: m !== 'm5', name: `架空の作品 ${i + 1}`, ext: '.png', folder,
@@ -113,7 +114,8 @@ function answer(op, a) {
     case 'tags': for (const w of picked) w.tags = [...new Set([...w.tags, ...a.add])].filter((t) => !a.remove.includes(t)); return say(`${named}のタグを変えました`);
     case 'rename': if (/[\\/:*?"<>|]/.test(a.name)) return refuse('名前に使えない文字があります'); picked[0].name = picked[0].title = a.name; return say(`名前を「${a.name}」に変えました`);
     case 'play': if (picked[0].id.endsWith('3') && !a.exe) return [200, { message: '起動する EXE を選んでください', choices: ['架空のゲーム.exe', '設定.exe'] }]; played.set(picked[0].id, Date.now()); return say(`${named}を PC で起動しました`);
-    case 'play-state': { const at = played.get(a.ids?.[0]); if (at == null) return [200, { state: 'none' }]; const seconds = Math.round((Date.now() - at) / 1000); return [200, Date.now() - at < 2500 ? { state: 'loading', seconds } : { state: 'ready', seconds, moved: true }]; }
+    case 'play-state': { const at = played.get(a.ids?.[0]); if (at == null) return [200, { state: 'none' }]; const seconds = Math.round((Date.now() - at) / 1000); return [200, Date.now() - at < 2500 ? { state: 'loading', seconds } : { state: 'ready', seconds, moved: true, fill: !unfilled.has(a.ids[0]) }]; }
+    case 'play-view': if (a.fill) unfilled.delete(a.ids[0]); else unfilled.add(a.ids[0]); return say(a.fill ? 'ゲームだけを PC の主の画面いっぱいに映しました' : 'ゲームの窓を元に戻しました');
     case 'sites': return [200, { hidden: false, sites: sites.map(([source, name]) => ({ source, name, home: '' })) }];
     case 'site-open': page = 0; // 続けて 1 ページ目を返す
     // falls through

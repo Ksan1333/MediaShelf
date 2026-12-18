@@ -138,14 +138,18 @@ public sealed class PhoneDeskTests : IDisposable
         var shell = TestShell.Flat(new ShellViewModel(_library, new NullOpener(), new NoDialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), games: launcher));
         shell.Reload();
         TestShell.ShowAllMedia(shell); // ゲームのメディアは、初めは隠してある
-        // 窓を見張る：3 回目に窓が出て、それは主の画面の外にあった（本物の窓は探さない）
+        // 窓を見張る（本物の窓は探さない・動かさない）
         var looked = new List<string>();
-        var moved = new List<nint>();
+        var fitted = new List<nint>();
+        var unfitted = new List<nint>();
+        var covers = new List<Cover>();
         var shown = false;
         shell.FindGameWindow = f => { lock (looked) looked.Add(f); return shown ? 42 : 0; };
-        shell.MoveGameWindow = h => { moved.Add(h); return true; };
+        shell.MoveGameWindow = _ => true;
+        shell.FitGameWindow = h => { fitted.Add(h); return new MediaShelf.Platform.GameFit(0, 0, 0, 0, 640, 480, false); };
+        shell.UnfitGameWindow = (h, _) => unfitted.Add(h);
+        shell.ShowGameCover = h => { var c = new Cover(); covers.Add(c); return c; };
         shell.GameWindowPoll = TimeSpan.FromMilliseconds(5);
-        shell.GameWindowFollow = TimeSpan.FromMilliseconds(30);
         Assert.Equal("none", (await AskAsync(shell, "play-state", For(folder.Id))).Json["state"]!.GetValue<string>());
 
         var asked = await AskAsync(shell, "play", For(folder.Id));
@@ -161,11 +165,26 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.True(shell.IsGameRunning);
         Assert.Equal("loading", (await AskAsync(shell, "play-state", For(folder.Id))).Json["state"]!.GetValue<string>());
         shown = true;
+        JsonObject state;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        do
+        {
+            await Task.Delay(10);
+            state = (await AskAsync(shell, "play-state", For(folder.Id))).Json;
+        } while (state["state"]!.GetValue<string>() != "ready" && DateTime.UtcNow < deadline);
+        // 窓が出たら、広げて黒い幕を敷く（ゲームだけを映す）
+        Assert.True(state["fill"]!.GetValue<bool>());
+        Assert.Equal([(nint)42], fitted);
+        Assert.False(Assert.Single(covers).Closed);
+        lock (looked) Assert.All(looked, f => Assert.Equal(path, f));   // ゲームのフォルダーの下の窓を探す
+        // Go の「元の窓に戻す」
+        Assert.Equal(200, (await AskAsync(shell, "play-view", For(folder.Id, ("fill", false)))).Status);
+        Assert.Equal([(nint)42], unfitted);
+        Assert.True(covers[0].Closed);
+        Assert.False((await AskAsync(shell, "play-state", For(folder.Id))).Json["fill"]!.GetValue<bool>());
+        // 窓がなくなったら見張りを終える
+        shown = false;
         await shell.GameWatch;
-        var state = (await AskAsync(shell, "play-state", For(folder.Id))).Json;
-        Assert.Equal(("ready", true), (state["state"]!.GetValue<string>(), state["moved"]!.GetValue<bool>()));
-        Assert.All(looked, f => Assert.Equal(path, f));   // ゲームのフォルダーの下の窓を探す
-        Assert.Contains((nint)42, moved);
         Assert.Contains("もう PC で動いています", Message(await AskAsync(shell, "play", For(folder.Id))));
         Assert.Single(launcher.Launched);
 
@@ -185,6 +204,15 @@ public sealed class PhoneDeskTests : IDisposable
         var other = IdOf(await InboxAsync(shell), "架空の新着動画");
         Assert.Equal(409, (await AskAsync(shell, "play", For(other))).Status);
     });
+
+    private sealed class Cover : MediaShelf.App.Views.IGameCover
+    {
+        public bool Closed { get; private set; }
+
+        public void Behind(nint game) { }
+
+        public void Dispose() => Closed = true;
+    }
 
     private sealed class Launcher : MediaShelf.Games.IGameLauncher
     {
