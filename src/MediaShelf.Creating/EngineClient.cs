@@ -1,8 +1,8 @@
-using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MediaShelf.Core.Platform;
 
 namespace MediaShelf.Creating;
 
@@ -32,7 +32,6 @@ public sealed record EngineHello(int Protocol, string Version, int Schema, strin
 /// <summary>名前付きパイプ 1 本でのやり取り（長さ 4 バイト＋JSON）。</summary>
 public sealed class EngineClient : IAsyncDisposable
 {
-    const int MaxFrame = 64 << 20;
     readonly Stream stream;
     readonly SemaphoreSlim writing = new(1, 1);
     readonly ConcurrentDictionary<long, TaskCompletionSource<JsonElement>> waiting = new();
@@ -126,27 +125,9 @@ public sealed class EngineClient : IAsyncDisposable
         }
     }
 
-    internal static async Task WriteAsync(Stream s, JsonNode message, CancellationToken ct)
-    {
-        var body = JsonSerializer.SerializeToUtf8Bytes(message);
-        var frame = new byte[body.Length + 4];
-        BinaryPrimitives.WriteInt32LittleEndian(frame, body.Length);
-        body.CopyTo(frame, 4);
-        await s.WriteAsync(frame, ct).ConfigureAwait(false);
-        await s.FlushAsync(ct).ConfigureAwait(false);
-    }
+    internal static Task WriteAsync(Stream s, JsonNode message, CancellationToken ct) => PipeFrames.WriteAsync(s, message, ct);
 
-    internal static async Task<JsonElement> ReadAsync(Stream s, CancellationToken ct)
-    {
-        var head = new byte[4];
-        await s.ReadExactlyAsync(head, ct).ConfigureAwait(false);
-        var n = BinaryPrimitives.ReadInt32LittleEndian(head);
-        if (n is < 0 or > MaxFrame) throw new IOException("電文の長さが正しくありません");
-        var body = new byte[n];
-        await s.ReadExactlyAsync(body, ct).ConfigureAwait(false);
-        using var doc = JsonDocument.Parse(body);
-        return doc.RootElement.Clone();
-    }
+    internal static Task<JsonElement> ReadAsync(Stream s, CancellationToken ct) => PipeFrames.ReadAsync(s, ct);
 
     public async ValueTask DisposeAsync()
     {

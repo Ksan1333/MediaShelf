@@ -52,12 +52,12 @@
 | プロジェクト | 対象 | 内容 |
 | --- | --- | --- |
 | `MediaShelf.Recovery`（新） | net10.0（どこでもビルド・テストできる） | 読み出し元の抽象（`IBlockSource`：長さ・セクターの大きさ・`ReadAt`）、パーティション表（MBR・GPT）、NTFS の読み取り（ブートセクター・MFT のレコード・修正配列［fixup］・属性・データの番地［data run］・`$Bitmap`）、ごみ箱の情報（`$I` は `RecycleBinFolder.Read` の形式を移して共有）、カービングの型、結果の一覧と書き出しの計画 |
-| `MediaShelf.Recovery.Helper`（新） | net10.0-windows、`requireAdministrator` | `\\.\PhysicalDriveN`・`\\.\X:` を読み取り専用で開く（`GENERIC_READ`・`FILE_SHARE_READ \| FILE_SHARE_WRITE`、セクターの境目に合わせて読む）、ディスクの複製、`SeBackupPrivilege` を使った読み出し、シャドウコピーの一覧。本体とは名前付きパイプで話す（`EngineClient` と同じ形） |
+| `MediaShelf.Recovery.Helper`（新） | net10.0-windows、`requireAdministrator` | `\\.\PhysicalDriveN`・`\\.\X:` を読み取り専用で開く（`GENERIC_READ`・`FILE_SHARE_READ \| FILE_SHARE_WRITE`、セクターの境目に合わせて読む）、ディスクの複製、`SeBackupPrivilege` を使った読み出し、シャドウコピーの一覧。本体とは名前付きパイプで話す（電文は `EngineClient` と同じ「長さ＋JSON」） |
 | `MediaShelf.App` | WPF | 「データの救出」の画面と ViewModel。Helper の起動（`runas`）・進み具合・中止 |
 | `MediaShelf.Platform` | Windows | 物理ディスクの番号・SSD かどうか（`IOCTL_STORAGE_QUERY_PROPERTY` の `StorageDeviceSeekPenaltyProperty`）・BitLocker の状態 |
 
-- 管理者で起動したプロセスは標準出力を本体へ渡せないので、やりとりは名前付きパイプにする（JSON の行。進み具合・見つけたもの・エラー・中止）。
-- パイプは本体が作り、名前に毎回の乱数を入れ、今のユーザーだけが接続できる ACL にする。
+- 管理者で起動したプロセスは標準出力を本体へ渡せないので、やりとりは名前付きパイプにする（長さ 4 バイト＋JSON。進み具合・見つけたもの・エラー・中止）。
+- パイプは本体が作り、名前に毎回の乱数を入れ、今のユーザーだけが接続できる ACL にする。つないできたプロセスが、起動した Helper かも確かめる（2026-12-19 持ち主が決定。理由は ADR 0023）。
 - 解析はすべて `IBlockSource` に対して書く。テストは小さなディスクの複製（下の「テスト」）で Linux でも Windows でも回す。
 
 ## 機能

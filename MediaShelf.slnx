@@ -10,12 +10,15 @@
     <Project Path="src/MediaShelf.Platform/MediaShelf.Platform.csproj" />
     <Project Path="src/MediaShelf.Playback/MediaShelf.Playback.csproj" />
     <Project Path="src/MediaShelf.Reading/MediaShelf.Reading.csproj" />
+    <Project Path="src/MediaShelf.Recovery/MediaShelf.Recovery.csproj" />
+    <Project Path="src/MediaShelf.Recovery.Helper/MediaShelf.Recovery.Helper.csproj" />
     <Project Path="src/MediaShelf.Remote/MediaShelf.Remote.csproj" />
     <Project Path="src/MediaShelf.Scanning/MediaShelf.Scanning.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/MediaShelf.Collecting.Tests/MediaShelf.Collecting.Tests.csproj" />
     <Project Path="tests/MediaShelf.Creating.Tests/MediaShelf.Creating.Tests.csproj" />
+    <Project Path="tests/MediaShelf.Recovery.Tests/MediaShelf.Recovery.Tests.csproj" />
     <Project Path="tests/MediaShelf.Tests/MediaShelf.Tests.csproj" />
   </Folder>
 </Solution>

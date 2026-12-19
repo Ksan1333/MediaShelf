@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    データの救出の読み取り（docs/design/data-recovery.md・ADR 0023）。パーティション表・NTFS・ごみ箱の情報を、読むだけの IBlockSource から読む。
+    Windows の API は使わない（生のディスクを開くのは MediaShelf.Recovery.Helper）。
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
+    <InternalsVisibleTo Include="MediaShelf.Recovery.Tests" />
+  </ItemGroup>
+
+</Project>

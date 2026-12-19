@@ -7,6 +7,8 @@
   <ItemGroup>
     <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
     <ProjectReference Include="..\MediaShelf.Games\MediaShelf.Games.csproj" />
+    <ProjectReference Include="..\MediaShelf.Recovery\MediaShelf.Recovery.csproj" />
+    <InternalsVisibleTo Include="MediaShelf.Tests" />
   </ItemGroup>
 
 </Project>

@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- データの救出の読み取り（パーティション・NTFS・ごみ箱の情報）のテスト。Windows の API を使わないので、どこでも回せる。Helper とパイプは MediaShelf.Tests -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MediaShelf.Recovery\MediaShelf.Recovery.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- tools/make-recovery-fixture.ps1 で作る -->
+    <None Include="Fixtures\*.zip" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -26,3 +26,4 @@
 | [0020](0020-go-navigation-and-delivery.md) | MediaShelf Go の場所を決め直し、集める・作るは PC で行って、頼んだ端末が受け取る | 採用（v4.1.0） |
 | [0021](0021-route-folders-by-name-shape.md) | 足したフォルダーは、名前の形がいちばん似ているメディアに入れる。成人向けはメディアではなく年齢区分で分ける | 採用（次の版） |
 | [0022](0022-play-games-inside-go.md) | スマホでゲームを遊ぶのは Sunshine と Moonlight をやめ、MediaShelf が窓の絵を送って Go の中で遊ぶ | 採用（次の版） |
+| [0023](0023-read-raw-disks-in-an-elevated-helper.md) | データの救出では、生のディスクを管理者の小さな Helper だけが読み取り専用で読み、NTFS は自前で読む | 採用（次の版） |

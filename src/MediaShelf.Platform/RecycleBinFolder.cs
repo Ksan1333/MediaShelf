@@ -1,5 +1,6 @@
 using System.Text;
 using MediaShelf.Core.Platform;
+using MediaShelf.Recovery;
 
 namespace MediaShelf.Platform;
 
@@ -26,47 +27,10 @@ public static class RecycleBinFolder
         {
             return null;
         }
-        if (bytes.Length < 24)
+        if (RecycleInfo.Parse(bytes) is not { } info)
             return null;
-        var version = BitConverter.ToInt64(bytes, 0);
-        var size = BitConverter.ToInt64(bytes, 8);
-        var time = BitConverter.ToInt64(bytes, 16);
-        string path;
-        if (version == 1)
-        {
-            // Vista・7: 260 文字ぶん（520 バイト）の場所に NUL で終わるパス
-            path = Encoding.Unicode.GetString(bytes, 24, Math.Min(520, bytes.Length - 24) & ~1);
-        }
-        else if (version == 2)
-        {
-            // 8・10・11: 文字数（NUL を含む）のあとにパス
-            if (bytes.Length < 28)
-                return null;
-            var chars = BitConverter.ToInt32(bytes, 24);
-            if (chars <= 0 || 28L + (chars * 2L) > bytes.Length)
-                return null;
-            path = Encoding.Unicode.GetString(bytes, 28, chars * 2);
-        }
-        else
-        {
-            return null;
-        }
-        var end = path.IndexOf('\0');
-        if (end >= 0)
-            path = path[..end];
-        if (path.Length == 0)
-            return null;
-        DateTime deleted;
-        try
-        {
-            deleted = DateTime.FromFileTimeUtc(time);
-        }
-        catch (ArgumentOutOfRangeException)
-        {
-            deleted = DateTime.MinValue;
-        }
         var data = Path.Combine(Path.GetDirectoryName(infoPath) ?? "", "$R" + name[2..]);
-        return new RecycledItem(infoPath, data, path, deleted, size);
+        return new RecycledItem(infoPath, data, info.OriginalPath, info.DeletedUtc, info.Size);
     }
 
     /// <summary>情報（$I）を書く（2 の形式。テストでごみ箱のフォルダーを作るのに使う）。</summary>

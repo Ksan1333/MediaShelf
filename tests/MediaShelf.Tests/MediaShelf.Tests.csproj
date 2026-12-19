@@ -19,6 +19,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\MediaShelf.App\MediaShelf.App.csproj" />
+    <ProjectReference Include="..\..\src\MediaShelf.Recovery.Helper\MediaShelf.Recovery.Helper.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- データの救出の Helper で開く、小さな NTFS の複製 -->
+    <None Include="..\MediaShelf.Recovery.Tests\Fixtures\ntfs-live.zip" Link="Fixtures\ntfs-live.zip" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\MediaShelf.Recovery.Tests\Fixtures\ntfs-live.zip')" />
   </ItemGroup>
 
 </Project>

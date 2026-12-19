@@ -22,6 +22,8 @@ dotnet build MediaShelf.slnx -c Release
 dotnet test  MediaShelf.slnx -c Release
 ```
 
+データの救出のテストで読むディスクの複製（`tests/MediaShelf.Recovery.Tests/Fixtures/ntfs-live.zip`）は、管理者の PowerShell で `tools\make-recovery-fixture.ps1` を動かして作り直す。
+
 ### スマホから見る（MediaShelf.Remote）のテスト
 
 `MediaShelf.Remote`（スマホ・ブラウザー向けの HTTP サーバーの中身）のテストは、NuGet なしで回せる小さな仕組みで書いてあり、`dotnet test` には入らない。push の前に別に回す（失敗があれば終了コード 1。ffmpeg があればサムネイル・低画質版も確かめる）。
