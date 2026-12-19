@@ -52,7 +52,7 @@ public partial class ShellViewModel
     private void MarkPage(ViewClock clock)
     {
         if (Viewer is { } viewer && _viewerWork is not null)
-            clock.Page(viewer.BookPage, viewer.CurrentPage + viewer.DisplayedPages.Count >= viewer.PageCount);
+            clock.Page(viewer.BookPage, viewer.PagePosition >= viewer.PageCount - 1); // 絵を読み終える前に閉じても、最後のページまで送っていれば数える
     }
 
     /// <summary>同じ作品の別の巻を開いたときも、巻ごとに 1 つの記録にする。</summary>

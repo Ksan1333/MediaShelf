@@ -1027,7 +1027,8 @@ public sealed class PlaybackTests : IDisposable
         // サイドバーでマンガ: 再生をやめてビューアだけで開く
         var manga = Row(shell, "架空のまんが 第1巻");
         shell.ViewerCurrent = manga;
-        await WaitUntil(() => shell.Viewer is not null, "ビューア");
+        // Viewer が入ったあとも左の一覧を揃えているので、開き終えた知らせまで待つ（ここでは続きが別のスレッドで動く）
+        await WaitUntil(() => shell.StatusText.StartsWith($"「{manga.Title}」", StringComparison.Ordinal) && shell.StatusText.Contains("開きました", StringComparison.Ordinal), "ビューア");
         Assert.Null(shell.Player);
         Assert.True(shell.IsViewerFull);
         Assert.Contains(shell.ViewerItems, r => r.Title.Contains("架空アニメ", StringComparison.Ordinal)); // 動画も一覧に出す
