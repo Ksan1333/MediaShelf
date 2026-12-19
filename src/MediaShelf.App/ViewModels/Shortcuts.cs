@@ -96,6 +96,7 @@ public sealed class KeyMap
         new("file.undo", "ファイル", "元に戻す", "Ctrl+Z"),
         Fixed("一覧", "選ぶ項目を動かす", "← → ↑ ↓・Home・End・PageUp・PageDown"),
         Fixed("一覧", "続けて選ぶ", "Shift と矢印"),
+        Fixed("一覧", "その名前で始まる項目へ飛ぶ", "文字を打つ"),
         Fixed("一覧", "開く", "Enter"),
         Fixed("一覧", "開かずに大きく見る（矢印で前後。もう一度押すか Esc で閉じる）", "Space"),
         Fixed("新着の整理", "タグを付ける", "T"),

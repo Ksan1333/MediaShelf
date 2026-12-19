@@ -41,6 +41,8 @@ public partial class ShellView : UserControl
             // ダブルクリックでフォルダーに入るなどしてフォーカスのあった行が消え、フォーカスが窓に落ちると、カードを押してもキーが届かなかった
             window.PreviewKeyDown -= OnPreviewKeyDown;
             window.PreviewKeyDown += OnPreviewKeyDown;
+            window.PreviewTextInput -= OnPreviewTextInput;
+            window.PreviewTextInput += OnPreviewTextInput;
             window.StateChanged -= OnWindowStateChanged;
             window.StateChanged += OnWindowStateChanged;
             // 2026-11-25: 集めるの画面を入れたまま窓を閉じると、サイトのブラウザ（子の窓）も一緒に壊れるので、閉じる前に外す（ほかの窓で出し直せる）
@@ -412,6 +414,14 @@ public partial class ShellView : UserControl
             e.Handled = true;
     }
 
+    /// <summary>一覧で打った文字: その名前の項目へ飛ぶ（WorkListPane.Find.cs）。</summary>
+    internal void OnPreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (DataContext is ShellViewModel shell && (!shell.IsMediaListVisible || shell.IsGalleryActive) && !shell.IsViewedHolding && !shell.IsContentsOpen
+            && List.FindTyped(shell, e.Text, Keyboard.FocusedElement))
+            e.Handled = true;
+    }
+
     /// <summary>
     /// キーの操作を行う（行ったら true）。pressed は押したキー（ビューア・プレイヤーの中のキー）、(modifiers, key) は割り当て（KeyMap）を通して決まったキーに読み替えたもの。
     /// </summary>
@@ -498,14 +508,14 @@ public partial class ShellView : UserControl
         }
         // 2026-12-16: Space で、選んだ項目を開かずに大きく見る（もう一度 Space か Esc で閉じる）。ボタンなど、Space を自分で使う部品の上では効かせない
         if (!typing && modifiers == ModifierKeys.None && (key == Key.Escape && shell.IsQuickLook
-            || key == Key.Space && (shell.IsQuickLook || List.IsForGallery(Keyboard.FocusedElement, enter: true) || WorkListView.IsKeyboardFocusWithin)))
+            || key == Key.Space && !List.IsFinding && (shell.IsQuickLook || List.IsForGallery(Keyboard.FocusedElement, enter: true) || WorkListView.IsKeyboardFocusWithin)))
         {
             if (isRepeat || shell.ToggleQuickLook())
                 return true;
         }
         if (key == Key.Enter && shell.IsQuickLook)
             shell.HideHoverPreview(); // このあと、いつものとおり開く
-        var inbox = shell.IsInboxPage && !typing && shell.SelectedWork is not null;
+        var inbox = shell.IsInboxPage && !typing && !List.IsFinding && shell.SelectedWork is not null;
         ICommand? command = (modifiers, key) switch
         {
             // 受信箱（§5.10）: T タグ（Del ごみ箱へは下の共通の操作。完全削除は 2026-11-23 になくした）。

@@ -102,7 +102,50 @@ public sealed class GalleryKeysTests : IDisposable
         Assert.Null(GalleryMove.InRows([new GroupHeaderRow("空", 0, false, null)], items[0], Key.End, 1, ref column));
     }
 
+    [Fact]
+    public void Typing_FindsTheName()
+    {
+        GalleryItem[] items = [Item("Apple.zip"), Item("avocado.zip"), Item("Banana.zip"), Item("さくら.zip"), Item("サクランボ.zip"), Item("２巻 Apple.zip")];
+        var find = new GalleryFind();
+        GalleryItem? now = null;
+        int Type(string text, long at) => Array.IndexOf(items, now = find.Type(text, at, items, now) ?? now);
+
+        Assert.Equal(0, Type("a", 0));
+        Assert.Equal(1, Type("a", 500)); // 同じ 1 文字は次の項目へ
+        Assert.Equal(0, Type("a", 900)); // 終わりまで来たら先頭へ
+        Assert.Equal(1, Type("a", 5000)); // 間があいたら打ち始め。今の項目の次から
+        Assert.Equal(1, Type("v", 5500)); // 続き（av）
+        Assert.Equal(2, Type("b", 9000));
+        Assert.Equal(3, Type("サク", 12000)); // ひらがな・カタカナを区別しない
+        Assert.Equal(4, Type("ラン", 12500));
+        Assert.Equal(5, Type("2", 20000)); // 全角も
+        Assert.Equal(2, Type("nan", 30000)); // 始まるものがなければ、途中に含むもの
+        Assert.Null(find.Type("ない名前", 40000, items, now));
+        Assert.Null(find.Type("a", 50000, [], null));
+    }
+
     // ---- 画面 ----
+
+    [Fact]
+    public void Typing_SelectsTheItem_AndScrollsToIt() => OnUi(() =>
+    {
+        foreach (var masonry in new[] { false, true })
+        {
+            var (shell, view, layout) = Show(masonry);
+            Assert.False(view.List.FindTyped(shell, " ", null)); // 打ち始めの Space は「大きく見る」のまま
+            Assert.False(view.List.FindTyped(shell, "架", new TextBox())); // 入力欄の文字は取らない
+            Assert.Null(shell.SelectedItem);
+            Assert.True(view.List.FindTyped(shell, "架空の動画0250", null));
+            layout();
+            Assert.Equal("架空の動画0250.mp4", shell.SelectedItem!.DisplayName);
+            if (!masonry)
+                AssertOnScreen((ItemsControl)view.FindPart("CardList")!, shell.SelectedItem);
+            Assert.True(view.List.IsFinding);
+            Assert.True(view.List.FindTyped(shell, "ありません", null));
+            Assert.Equal("架空の動画0250.mp4", shell.SelectedItem!.DisplayName); // 見つからなければ動かさない
+            Assert.Contains("この一覧にありません", shell.StatusText);
+        }
+    });
 
     private static void OnUi(Action body) => UiThread.Run(async () =>
     {
