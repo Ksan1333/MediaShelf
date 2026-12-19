@@ -280,6 +280,26 @@ public sealed class SimilarImageTests : IDisposable
         Assert.Contains(shell.DuplicateDecisionOptions, o => o.Label == ShellViewModel.DuplicateIgnoredFilter && o.Count == 1);
     }
 
+    /// <summary>裏の作業の列に乗せても（束ごとに順番をもらう）、同じ組を見つけ、読めない画像は飛ばす。</summary>
+    [Fact]
+    public async Task Page_FindsSimilarImagesThroughTheQueue()
+    {
+        for (var i = 0; i < 100; i++)
+            Image($"ほか/{i}.jpg", (byte)(3 + i % 12), (byte)(i / 12 * 25), length: 2000 + i);
+        Image("カメラ/a.jpg", 1, 0);
+        Image("編集/a_小さく.jpg", 1, 1);
+        Image("壊れた.jpg", 0xFF, 0);
+        var expected = _library.FindDuplicates([_folder], [], findSimilar: true);
+        _embedder.ModelName = "fake-2"; // 覚えたベクトルを使わず、もう一度作る
+        _embedder.Calls.Clear();
+        var shell = Page();
+        await shell.FindDuplicatesCommand.ExecuteAsync(null);
+        Assert.Equal(103, _embedder.Calls.Distinct().Count());
+        Assert.Equal(103, _embedder.Calls.Count);
+        Assert.Contains($"{ShellViewModel.SimilarKind} {expected.SimilarSets.Count:N0} 組", shell.DuplicateTitle);
+        Assert.Contains("読めなかった画像 1 枚", shell.DuplicateDetail);
+    }
+
     // ---- 画面 ----
 
     private ShellViewModel Page(Dialogs? dialogs = null, Opener? opener = null)

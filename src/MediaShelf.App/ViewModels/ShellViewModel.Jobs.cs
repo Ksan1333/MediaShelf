@@ -58,6 +58,11 @@ public partial class ShellViewModel
     internal async Task ResumeJobsAsync()
     {
         await Task.Run(Jobs.Queue.Restore);
+        await Task.WhenAll(ResumeAiTagsAsync(), ResumeDuplicatesAsync());
+    }
+
+    private async Task ResumeAiTagsAsync()
+    {
         var left = Jobs.Queue.TakeUnfinished(AiTagJobs);
         if (left.Count == 0 || !IsFeatureOn(Feature.AiTags))
             return;
@@ -73,7 +78,7 @@ public partial class ShellViewModel
         // 今までのパネルの欄にも、休んでいる・待っている理由を出す
         foreach (var activity in Running.Items)
             if (activity.Job is { } job)
-                activity.Detail = job.Reason ?? "";
+                activity.Waiting = job.Reason;
         OnPropertyChanged(nameof(HasActivityPanel));
     }
 }

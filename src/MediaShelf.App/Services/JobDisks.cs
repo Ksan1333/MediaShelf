@@ -33,3 +33,13 @@ public static class JobDisks
 
     public static void Forget() => Known.Clear();
 }
+
+/// <summary>ライブラリの長い処理が、ファイルを読む前に列から順番をもらう窓口（列に乗せずに呼ぶときは null を渡す）。</summary>
+public sealed class JobReads(JobTurns turns)
+{
+    /// <summary>path のあるディスクの順番をもらって読む。止めると OperationCanceledException。</summary>
+    public void Read(string path, Action read) => turns.Run(JobDisks.For(path), read);
+
+    /// <summary>読んだあとの計算も重いもの（画像を並べて縮めるなど）。</summary>
+    public void ReadHeavy(string path, Action read) => turns.Run([.. JobDisks.For(path), JobResource.HeavyCpu], read);
+}

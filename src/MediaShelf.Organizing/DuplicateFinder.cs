@@ -36,9 +36,12 @@ public static class DuplicateFinder
 
     private const int BufferSize = 1024 * 1024;
 
+    /// <param name="turn">1 ファイルを読む前に順番を待つもの（パスと、読む処理を受け取る。裏の作業の列）。なければすぐ読む。</param>
     public static DuplicateSearchResult Find(IReadOnlyList<DuplicateCandidate> candidates, IReadOnlyDictionary<string, ContentHash> known,
-        Action<ContentHash>? onHashed = null, IProgress<DuplicateProgress>? progress = null, CancellationToken cancellationToken = default)
+        Action<ContentHash>? onHashed = null, IProgress<DuplicateProgress>? progress = null, CancellationToken cancellationToken = default,
+        Action<string, Action>? turn = null)
     {
+        turn ??= static (_, read) => read();
         var unreadable = new List<string>();
         var hashes = new Dictionary<string, ContentHash>();
         foreach (var candidate in candidates)
@@ -67,11 +70,12 @@ public static class DuplicateFinder
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(new DuplicateProgress("先頭と末尾を読む", done, needQuick.Count, doneBytes, quickTotal, candidate.FullPath, 2));
-                if (TryQuickHash(candidate) is { } quick)
+                string? quick = null;
+                turn(candidate.FullPath, () => quick = TryQuickHash(candidate));
+                if (quick is not null)
                 {
                     // 小さいファイルは全体を読んだので、全体のハッシュも決まる
-                    var full = candidate.Size <= 2L * EdgeBytes ? quick : null;
-                    Remember(new ContentHash(candidate.Key, candidate.Size, candidate.Stamp, quick, full));
+                    Remember(new ContentHash(candidate.Key, candidate.Size, candidate.Stamp, quick, candidate.Size <= 2L * EdgeBytes ? quick : null));
                 }
                 else
                     unreadable.Add(candidate.FullPath);
@@ -95,8 +99,10 @@ public static class DuplicateFinder
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, doneBytes, fullTotal, candidate.FullPath, 3));
                 var before = doneBytes;
-                if (TryFullHash(candidate, read => progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, before + read, fullTotal, candidate.FullPath, 3)),
-                        cancellationToken) is { } full)
+                string? full = null;
+                turn(candidate.FullPath, () => full = TryFullHash(candidate,
+                    read => progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, before + read, fullTotal, candidate.FullPath, 3)), cancellationToken));
+                if (full is not null)
                     Remember(hashes[candidate.Key] with { Full = full });
                 else
                     unreadable.Add(candidate.FullPath);

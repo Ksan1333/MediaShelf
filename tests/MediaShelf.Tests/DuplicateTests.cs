@@ -5,6 +5,7 @@ using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Jobs;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
@@ -239,6 +240,65 @@ public sealed class DuplicateTests : IDisposable
         Assert.Equal([c], _recycleBin.Recycled);
         Assert.Empty(result.Failed);
         Assert.Empty(result.RemovedWorkIds);
+    }
+
+    // ---- 裏の作業の列（2026-12-19。docs/design/features/background-jobs.md） ----
+
+    private ShellViewModel PageWithCopies(out string folder)
+    {
+        folder = _temp.Combine("外");
+        Write(Path.Combine(folder, "a.jpg"), Bytes(300_000, 1));
+        Write(Path.Combine(folder, "中", "b.jpg"), Bytes(300_000, 1));
+        Write(Path.Combine(folder, "c.jpg"), Bytes(300_000, 2));
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs()) { FindSimilarImages = false };
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(folder);
+        return shell;
+    }
+
+    [Fact]
+    public async Task Page_FindsThroughTheQueue()
+    {
+        var shell = PageWithCopies(out _);
+        await shell.FindDuplicatesCommand.ExecuteAsync(null);
+        Assert.Equal("重複 1 組（2 件）", shell.DuplicateTitle);
+        var job = Assert.Single(shell.Jobs.Queue.Jobs);
+        Assert.Equal(("重複を探す", JobState.Done, JobPriority.Started), (job.Name, job.State, job.Priority));
+        Assert.Contains(job.Resources, r => r.Key.StartsWith("disk:", StringComparison.Ordinal));
+        Assert.False(shell.Running.HasItems);
+    }
+
+    /// <summary>休ませている間は読まず、パネルに理由を出す。中止すると待つのをやめる。</summary>
+    [Fact]
+    public async Task Page_RestsWithTheQueue_AndCancelsWhileResting()
+    {
+        var shell = PageWithCopies(out _);
+        shell.Jobs.Queue.RestAll(TimeSpan.MaxValue);
+        var finding = shell.FindDuplicatesCommand.ExecuteAsync(null);
+        Assert.True(shell.IsFindingDuplicates);
+        shell.Jobs.Update();
+        Assert.Equal("すべて休んでいます", Assert.Single(shell.Running.Items).Detail);
+        shell.CancelDuplicatesCommand.Execute(null);
+        await finding.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.False(shell.IsFindingDuplicates);
+        Assert.StartsWith("重複を探すのを中止しました", shell.StatusText);
+        Assert.Empty(shell.DuplicateGroups);
+    }
+
+    [Fact]
+    public async Task ClosedHalfway_SearchesAgain_NextTime()
+    {
+        var folder = _temp.Combine("外");
+        Write(Path.Combine(folder, "a.jpg"), Bytes(2000, 1));
+        Write(Path.Combine(folder, "b.jpg"), Bytes(2000, 1));
+        var now = DateTime.UtcNow;
+        _library.Jobs.Save(new("途中", "duplicates", "重複を探す", JobPriority.Started, JobState.Running,
+            System.Text.Json.JsonSerializer.Serialize(new { Folders = new[] { folder }, Excluded = Array.Empty<string>(), FindSimilar = false }), null, now, now));
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        await shell.ResumeJobsAsync();
+        Assert.Equal("重複 1 組（2 件）", shell.DuplicateTitle);
+        shell.StopPlaybackForExit(); // 裏で書き終わるのを待つ
+        Assert.Equal(JobState.Done, Assert.Single(_library.Jobs.Load()).State);
     }
 
     /// <summary>画面: フォルダーを足すと探せる。同じフォルダーは 2 回足さない。フォルダーを変えると前の結果は消す。</summary>

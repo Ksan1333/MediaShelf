@@ -500,6 +500,13 @@ public sealed class JobTurns
         }
     }
 
+    /// <summary><see cref="RunAsync"/> の、待たずに書けない処理（並べて読まない、ふつうの処理）から呼ぶ形。画面のスレッドでは呼ばない。</summary>
+    public void Run(IReadOnlyList<JobResource> resources, Action work) => RunAsync(resources, _ =>
+    {
+        work();
+        return Task.CompletedTask;
+    }).GetAwaiter().GetResult();
+
     public void Report(double? percent, string detail) => _queue.Update(Job, j => (j.Percent, j.Detail) = (percent, detail), save: false);
 
     /// <summary>続きの印を残す（閉じても、ここから続ける）。</summary>

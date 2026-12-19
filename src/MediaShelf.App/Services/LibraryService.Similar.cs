@@ -35,8 +35,11 @@ public sealed partial class LibraryService
     /// <summary>一致度のしきい値（0〜1。既定は 90%）。</summary>
     public float SimilarThreshold { get; set; } = SimilarImageFinder.DefaultThreshold;
 
+    /// <summary>列から 1 回の順番で読む画像の数（並べて作る 1 コアあたり）。</summary>
+    private const int EmbedBatchPerCore = 4;
+
     private DuplicateScan FindSimilarImages(DuplicateScan scan, IReadOnlyList<DuplicateCandidate> candidates, IReadOnlyList<DuplicateGroup> exactGroups,
-        Func<string, string, DuplicateFile> fileOf, IProgress<DuplicateProgress>? progress, CancellationToken cancellationToken)
+        Func<string, string, DuplicateFile> fileOf, IProgress<DuplicateProgress>? progress, CancellationToken cancellationToken, JobReads? reads)
     {
         var images = candidates.Where(c => SimilarImageExtensions.Contains(Path.GetExtension(c.FullPath))).ToList();
         if (images.Count < 2)
@@ -86,7 +89,17 @@ public sealed partial class LibraryService
             {
                 // 読むのと縮めるのが重いので、半分のコアで並べて作る（ONNX Runtime の 1 回の計算は 1 コア）
                 var options = new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) };
-                Parallel.ForEach(need, options, image =>
+                if (reads is null)
+                    Parallel.ForEach(need, options, Embed);
+                else
+                {
+                    // 列に乗せるときは、同じドライブの少しずつの束で順番をもらう（1 枚ずつだと並べて作れない）
+                    foreach (var drive in need.GroupBy(c => Path.GetPathRoot(c.FullPath), StringComparer.OrdinalIgnoreCase))
+                        foreach (var batch in drive.Chunk(options.MaxDegreeOfParallelism * EmbedBatchPerCore))
+                            reads.ReadHeavy(batch[0].FullPath, () => Parallel.ForEach(batch, options, Embed));
+                }
+
+                void Embed(DuplicateCandidate image)
                 {
                     try
                     {
@@ -104,7 +117,7 @@ public sealed partial class LibraryService
                     var bytes = Interlocked.Add(ref doneBytes, image.Size);
                     progress?.Report(new DuplicateProgress("似ている画像を調べる", now, need.Count, bytes, totalBytes, image.FullPath, SimilarStep));
                     Flush(false);
-                });
+                }
             }
             catch (OperationCanceledException)
             {

@@ -70,6 +70,32 @@ public sealed class JobQueueTests
         await Until(() => second.State == JobState.Done);
     }
 
+    /// <summary>待たずに書けない処理（重複を探すなど）も、1 ファイルごとに同じ順番を待つ。</summary>
+    [Fact]
+    public async Task PlainCode_WaitsForItsTurn_AndStopsWhileWaiting()
+    {
+        await using var queue = new JobQueue();
+        var first = new Steps(1, DiskD);
+        queue.Register("a", first.Run);
+        queue.Add("a", "先", JobPriority.Started);
+        await Until(() => first.Entered == 1);
+        var read = 0;
+        Task Read(JobTurns turns)
+        {
+            turns.Run([DiskD], () => read++);
+            return Task.CompletedTask;
+        }
+        var second = queue.AddOnce("後", JobPriority.Started, Read);
+        var third = queue.AddOnce("止める", JobPriority.Started, Read);
+        await Until(() => second.State == JobState.Waiting && third.State == JobState.Waiting);
+        queue.Stop(third);
+        await third.Completion.WaitAsync(Limit);
+        Assert.Equal((JobState.Stopped, 0), (third.State, read));
+        first.Release();
+        await second.Completion.WaitAsync(Limit);
+        Assert.Equal((JobState.Done, 1), (second.State, read));
+    }
+
     [Fact]
     public async Task OwnersJob_GoesFirst_AfterTheCurrentFile()
     {

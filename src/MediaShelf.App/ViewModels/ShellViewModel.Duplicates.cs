@@ -1,11 +1,14 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Runtime.ExceptionServices;
+using System.Text.Json;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Jobs;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Organizing;
@@ -407,7 +410,7 @@ public partial class ShellViewModel
     private readonly List<DuplicateGroupRow> _duplicateRows = [];
     private List<DuplicateGroupRow> _duplicateShown = [];
     private int _duplicatePage;
-    private CancellationTokenSource? _duplicateCancel;
+    private BackgroundJob? _duplicateJob;
 
     /// <summary>
     /// 重複を探すフォルダー（2026-11-10 ユーザー希望「任意のフォルダだけを選んで探すようにしてほしい」）。
@@ -733,11 +736,26 @@ public partial class ShellViewModel
             StatusText = "探すフォルダーにチェックを入れてください";
             return;
         }
-        var excluded = DuplicateFoldersToSkip(folders);
-        var findSimilar = FindSimilarImages;
+        await RunDuplicateSearchAsync(new(folders, DuplicateFoldersToSkip(folders), FindSimilarImages));
+    }
+
+    private const string DuplicateJobs = "duplicates";
+
+    /// <summary>探す範囲（閉じても続けられるように、裏の作業の列に残す。読んだ結果は DB が覚えているので、続きは読んでいないものから）。</summary>
+    private sealed record DuplicateSearch(IReadOnlyList<string> Folders, IReadOnlyList<string> Excluded, bool FindSimilar);
+
+    /// <summary>前に閉じたときに途中だった「重複を探す」を、続きから探す（最後に始めたものだけ）。</summary>
+    private async Task ResumeDuplicatesAsync()
+    {
+        if (Jobs.Queue.TakeUnfinished(DuplicateJobs) is [.., { Mark: { } mark }] && CanChangeDuplicateFolders
+            && JsonSerializer.Deserialize<DuplicateSearch>(mark) is { Folders.Count: > 0 } search)
+            await RunDuplicateSearchAsync(search);
+    }
+
+    private async Task RunDuplicateSearchAsync(DuplicateSearch search)
+    {
+        var (folders, excluded, findSimilar) = search;
         _duplicateSteps = findSimilar ? LibraryService.SimilarStep : DuplicateProgress.Steps;
-        var cancel = new CancellationTokenSource();
-        _duplicateCancel = cancel;
         IsFindingDuplicates = true;
         IsDuplicateProgressIndeterminate = true;
         DuplicateProgressText = $"手順 1 / {_duplicateSteps}　ファイルを数える";
@@ -747,6 +765,7 @@ public partial class ShellViewModel
         DuplicateProgressPercent = 0;
         RaiseDuplicateState();
         var activity = BeginActivity("重複を探しています…", CancelDuplicatesCommand);
+        JobTurns? running = null;
         try
         {
             var progress = new ThrottledProgress<DuplicateProgress>(p =>
@@ -756,8 +775,31 @@ public partial class ShellViewModel
                 activity.Text = $"重複を探しています（手順 {p.Step} / {_duplicateSteps} {p.Phase}）";
                 activity.Percent = p.TotalFiles == 0 ? null : Percent(p);
                 activity.Detail = DuplicateProgressDetail;
+                running?.Report(activity.Percent, $"手順 {p.Step} / {_duplicateSteps} {p.Phase}");
             });
-            var scan = await Task.Run(() => _library.FindDuplicates(folders, excluded, findSimilar, progress, cancel.Token));
+            // 裏の作業の列に乗せる（1 ファイルごとに順番をもらう。同じディスクを読むほかの作業とは、かわりばんこにならない）
+            DuplicateScan? scan = null;
+            ExceptionDispatchInfo? thrown = null;
+            var job = _duplicateJob = Jobs.Queue.AddOnce("重複を探す", JobPriority.Started, turns =>
+            {
+                running = turns;
+                try
+                {
+                    JobDisks.Forget(); // 外付けのディスクは、つなぎ直すと番号が変わる
+                    scan = _library.FindDuplicates(folders, excluded, findSimilar, progress, turns.Cancel, new JobReads(turns));
+                }
+                catch (Exception ex)
+                {
+                    thrown = ExceptionDispatchInfo.Capture(ex);
+                    throw new JobFailedException(ex.Message);
+                }
+                return Task.CompletedTask;
+            }, DuplicateJobs, JsonSerializer.Serialize(search));
+            activity.Job = job;
+            await job.Completion;
+            thrown?.Throw();
+            // 始まる前に止めたときは、結果がない
+            scan ??= new DuplicateScan([], 0, [], true, [], []);
             _duplicateScannedFolders = folders;
             ApplyDuplicateScan(scan);
             RememberDuplicates();
@@ -767,8 +809,7 @@ public partial class ShellViewModel
         {
             EndActivity(activity);
             IsFindingDuplicates = false;
-            _duplicateCancel = null;
-            cancel.Dispose();
+            _duplicateJob = null;
             RaiseDuplicateState();
         }
     }
@@ -782,7 +823,11 @@ public partial class ShellViewModel
     }
 
     [RelayCommand]
-    private void CancelDuplicates() => _duplicateCancel?.Cancel();
+    private void CancelDuplicates()
+    {
+        if (_duplicateJob is { } job)
+            Jobs.Queue.Stop(job);
+    }
 
     private static double Percent(DuplicateProgress p) =>
         p.TotalBytes > 0 ? 100.0 * p.DoneBytes / p.TotalBytes : p.TotalFiles > 0 ? 100.0 * p.DoneFiles / p.TotalFiles : 0;

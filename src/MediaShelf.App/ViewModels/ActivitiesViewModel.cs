@@ -56,7 +56,7 @@ public sealed partial class StatusActivity(string text) : ObservableObject
     /// <summary>2 行目（件数・大きさ・残り時間など。なければ空）。</summary>
     public string Detail
     {
-        get => _detail;
+        get => _waiting ?? _detail;
         set
         {
             if (!IsDone && SetProperty(ref _detail, value ?? ""))
@@ -64,7 +64,22 @@ public sealed partial class StatusActivity(string text) : ObservableObject
         }
     }
 
-    public bool HasDetail => _detail.Length > 0;
+    public bool HasDetail => Detail.Length > 0;
+
+    private string? _waiting;
+
+    /// <summary>裏の作業の列で待っている・休んでいる理由（ある間は、件数などの代わりに出す）。</summary>
+    public string? Waiting
+    {
+        get => _waiting;
+        set
+        {
+            if (IsDone || !SetProperty(ref _waiting, value))
+                return;
+            OnPropertyChanged(nameof(Detail));
+            OnPropertyChanged(nameof(HasDetail));
+        }
+    }
 
     private double? _percent;
 

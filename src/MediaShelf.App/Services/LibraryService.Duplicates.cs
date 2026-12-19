@@ -176,8 +176,9 @@ public sealed partial class LibraryService
         FindDuplicates(folders, excluded, false, progress, cancellationToken);
 
     /// <summary>findSimilar なら、中身が同じファイルのあとで似ている画像も探す（2026-11-24。手順 4。<see cref="FindSimilarImages"/>）。</summary>
+    /// <param name="reads">裏の作業の列に乗せるとき: フォルダー・ファイルを 1 つ読むごとに順番をもらう。</param>
     public DuplicateScan FindDuplicates(IReadOnlyList<string> folders, IReadOnlyList<string> excluded, bool findSimilar, IProgress<DuplicateProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, JobReads? reads = null)
     {
         var excludedSet = excluded.Select(f => Path.TrimEndingDirectorySeparator(Path.GetFullPath(f))).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var missing = new List<string>();
@@ -208,10 +209,14 @@ public sealed partial class LibraryService
                 while (stack.TryPop(out var directory))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    IEnumerable<FileSystemInfo> entries;
+                    List<FileSystemInfo> entries = [];
                     try
                     {
-                        entries = directory.EnumerateFileSystemInfos().ToList();
+                        void List() => entries = [.. directory.EnumerateFileSystemInfos()];
+                        if (reads is null)
+                            List();
+                        else
+                            reads.Read(root, List);
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
@@ -271,7 +276,7 @@ public sealed partial class LibraryService
                 pending.Add(new StoredContentHash(hash.Key, hash.Size, hash.Stamp, hash.Quick, hash.Full));
                 if (clock.Elapsed >= HashSaveInterval)
                     Flush();
-            }, progress, cancellationToken);
+            }, progress, cancellationToken, reads is null ? null : reads.Read);
         }
         finally
         {
@@ -295,7 +300,7 @@ public sealed partial class LibraryService
         var scan = new DuplicateScan(sets, found.Count, unreadable, result.Cancelled, missing, skipped);
         if (!findSimilar || result.Cancelled)
             return scan;
-        return FindSimilarImages(scan, candidates, result.Groups, FileOf, progress, cancellationToken);
+        return FindSimilarImages(scan, candidates, result.Groups, FileOf, progress, cancellationToken, reads);
     }
 
     /// <summary>
