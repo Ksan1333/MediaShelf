@@ -20,6 +20,8 @@ public sealed class MirrorProblemRow(MirrorVerifyProblem problem, string pairTit
     {
         MirrorVerifyProblem.SourceUnreadable => "バックアップ元を読めない",
         MirrorVerifyProblem.TargetUnreadable => "バックアップ先を読めない",
+        MirrorVerifyProblem.SourceBroken => "バックアップ元が壊れている",
+        MirrorVerifyProblem.TargetBroken => "バックアップ先が壊れている",
         _ => "中身が違う",
     };
 
@@ -30,7 +32,7 @@ public sealed class MirrorProblemRow(MirrorVerifyProblem problem, string pairTit
 
 // 中身の照合（2026-11-10 ユーザー希望「壊れたファイルに気づかないは直してください」）。完全バックアップの「実行…」は大きさと更新日時で比べるので、
 // 中身だけ壊れたファイルに気づけない。両方を読み比べて知らせる。何 TB もあると何時間もかかるので実行とは別にし、止めても続きから行う。
-// どちらが壊れたかは分からないので、アプリは直さない。
+// どちらが壊れたかは、ファイルの見張りで取った指紋があるときだけ分かる。アプリは直さない。
 public sealed partial class ShellViewModel
 {
     /// <summary>一覧に出す行の上限（ドライブ全体がおかしいと数が多くなる）。</summary>
@@ -48,7 +50,7 @@ public sealed partial class ShellViewModel
     public string MirrorProblemsNote =>
         // 2026-11-13「画面の上の説明文もすっきりさせてください」: 2 文にした
         "中身が違うか、読めないファイルです。「元を開く」「先を開く」で両方の場所を確かめてください。"
-        + "先が壊れているなら、先のファイルを消して「実行…」でコピーし直せます。"
+        + "先が壊れているなら、先のファイルを消して「実行…」でコピーし直せます。元が壊れているなら、「ファイルの見張り」で調べると、先から戻せます。"
         + (MirrorProblemCount > ProblemListLimit ? $"（最初の {ProblemListLimit:N0} 件を出しています）" : "");
 
     /// <summary>行の右クリック「中身を照合…」。前回が途中なら続きから。</summary>

@@ -62,6 +62,22 @@ public static class MediaLength
 
     // ───────────── MP4・MOV（moov › mvhd） ─────────────
 
+    /// <summary>MP4 の形なのに、再生に要る目次（moov）がないか（ダウンロードや書き込みが途中で切れたもの）。MP4 の形でなければ false。</summary>
+    public static bool IsMp4WithoutIndex(Stream file)
+    {
+        Span<byte> head = stackalloc byte[12];
+        if (!TryRead(file, 0, head) || Name(head[4..8]) is not "ftyp")
+            return false;
+        for (var (at, n) = (0L, 0); n < MaxBoxes && ReadBox(file, at, file.Length) is { } box; at = box.End, n++)
+        {
+            if (box.Type == "moov")
+                return false;
+            if (n == MaxBoxes - 1)
+                return false; // 箱が多すぎて最後まで見ていない
+        }
+        return true;
+    }
+
     private readonly record struct Box(string Type, long Body, long End);
 
     private static double? Mp4(Stream file)

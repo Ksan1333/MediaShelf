@@ -83,7 +83,7 @@ public partial class ShellView : UserControl
                 if (shell.CollectPageName is { } collectPage)
                     ShowCollect(shell, collectPage);
                 ShowArtists(shell);
-                if (shell.IsCarePage || shell.IsCleanupPage)
+                if (shell.IsCarePage || shell.IsCleanupPage || shell.IsWatchPage)
                     ShowCare();
                 if (shell.IsRemotePage)
                     ShowRemote();
@@ -366,7 +366,7 @@ public partial class ShellView : UserControl
             ShowCollect(shell, collectPage);
         if (e.PropertyName is nameof(ShellViewModel.IsArtistsPage) or nameof(ShellViewModel.ShowAuthorParts))
             ShowArtists(shell);
-        if (e.PropertyName == nameof(ShellViewModel.IsCarePage) && (shell.IsCarePage || shell.IsCleanupPage))
+        if (e.PropertyName == nameof(ShellViewModel.IsWatchPage) && (shell.IsCarePage || shell.IsCleanupPage || shell.IsWatchPage))
             ShowCare();
         if (e.PropertyName == nameof(ShellViewModel.IsRemotePage) && shell.IsRemotePage)
             ShowRemote();

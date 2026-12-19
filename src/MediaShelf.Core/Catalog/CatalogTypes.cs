@@ -203,6 +203,26 @@ public sealed record MirrorFileHistory(uint VolumeSerial, IReadOnlyList<MirrorFi
 /// <summary>重複を探すときに読んだ結果（v1.12.0。content_hashes の 1 行。Key はパスを大文字にしたもの）。</summary>
 public sealed record StoredContentHash(string Key, long Size, string ModifiedAt, string? Quick, string? Full);
 
+/// <summary>壊れたファイルの見張りで分かった、1 ファイルの様子。</summary>
+public enum WatchState
+{
+    Ok,
+    /// <summary>大きさと更新日時が同じなのに、中身が前と違う。</summary>
+    Broken,
+    /// <summary>読み出せない・開けない。</summary>
+    Unreadable,
+}
+
+/// <summary>
+/// 見張りの記録（content_hashes の 1 行。Schema v43）。Full は最後に正しかったときの全体の SHA-256（読めたことがなければ null）、
+/// OkAtUtc は最後に正しかった日時、CopyPath は同じ指紋のコピー（バックアップ先）の場所。
+/// </summary>
+public sealed record WatchedFile(string Path, long Size, string ModifiedAt, string? Full, WatchState State, DateTime CheckedAtUtc,
+    DateTime? OkAtUtc = null, string? Detail = null, string? CopyPath = null)
+{
+    public string Key => Path.ToUpperInvariant();
+}
+
 /// <summary>
 /// 重複を探すときに作った画像のベクトル（2026-11-24。Schema v39）。Key はパスを大文字にしたもの、Size・ModifiedAt は作ったときのファイル
 /// （content_hashes と同じ文字列）、Model は作ったモデル、Width・Height は画像のピクセル、Vector は長さ 1 にそろえたベクトル。
@@ -227,6 +247,10 @@ public sealed record MirrorVerifyProblem(string PairId, string Path, string Kind
     public const string Different = "different";
     public const string SourceUnreadable = "source";
     public const string TargetUnreadable = "target";
+
+    /// <summary>中身が違い、見張りの記録と合わないのが元・先のどちらか分かったもの。</summary>
+    public const string SourceBroken = "source-broken";
+    public const string TargetBroken = "target-broken";
 }
 
 /// <summary>タグの管理画面の 1 行。Aliases は統合して別名になった名前。</summary>

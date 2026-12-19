@@ -205,45 +205,19 @@ public sealed partial class LibraryService
         {
             foreach (var root in bases)
             {
-                var stack = new Stack<DirectoryInfo>([new DirectoryInfo(root)]);
-                while (stack.TryPop(out var directory))
+                WalkFiles(root, sub =>
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    List<FileSystemInfo> entries = [];
-                    try
-                    {
-                        void List() => entries = [.. directory.EnumerateFileSystemInfos()];
-                        if (reads is null)
-                            List();
-                        else
-                            reads.Read(root, List);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        unreadable.Add(directory.FullName);
-                        continue;
-                    }
-                    foreach (var entry in entries)
-                    {
-                        if (entry.Attributes.HasFlag(FileAttributes.System) || entry.Attributes.HasFlag(FileAttributes.ReparsePoint)
-                            || entry.Name.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        if (entry is DirectoryInfo sub)
-                        {
-                            if (targetSet.Contains(sub.FullName))
-                                skipped.Add(sub.FullName); // 完全バックアップの先（その下はたどらない）
-                            else if (!excludedSet.Contains(sub.FullName)) // 除外するフォルダー（その下はたどらない）
-                                stack.Push(sub);
-                        }
-                        else if (entry is FileInfo file && file.Length > 0)
-                            found.Add((root, file));
-                    }
-                    if (clock.ElapsedMilliseconds > 200)
-                    {
-                        progress?.Report(new DuplicateProgress("ファイルを数える", found.Count, 0, 0, 0, directory.FullName, 1));
-                        clock.Restart();
-                    }
-                }
+                    if (!targetSet.Contains(sub))
+                        return !excludedSet.Contains(sub); // 除外するフォルダー（その下はたどらない）
+                    skipped.Add(sub); // 完全バックアップの先（その下はたどらない）
+                    return false;
+                }, file => found.Add((root, file)), directory =>
+                {
+                    if (clock.ElapsedMilliseconds <= 200)
+                        return;
+                    progress?.Report(new DuplicateProgress("ファイルを数える", found.Count, 0, 0, 0, directory, 1));
+                    clock.Restart();
+                }, unreadable, reads, cancellationToken);
             }
         }
         catch (OperationCanceledException)
@@ -301,6 +275,48 @@ public sealed partial class LibraryService
         if (!findSimilar || result.Cancelled)
             return scan;
         return FindSimilarImages(scan, candidates, result.Groups, FileOf, progress, cancellationToken, reads);
+    }
+
+    /// <summary>
+    /// フォルダーの中の、中身のあるファイルをたどる（システムのもの・リンク・コピーの途中のものは除く）。enter はその中へ入るか、
+    /// visited はフォルダーを 1 つ読むごとに呼ぶ。読めなかったフォルダーは unreadable に入れる。
+    /// </summary>
+    private static void WalkFiles(string root, Func<string, bool> enter, Action<FileInfo> found, Action<string> visited, List<string> unreadable,
+        JobReads? reads, CancellationToken cancellationToken)
+    {
+        var stack = new Stack<DirectoryInfo>([new DirectoryInfo(root)]);
+        while (stack.TryPop(out var directory))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            List<FileSystemInfo> entries = [];
+            try
+            {
+                void List() => entries = [.. directory.EnumerateFileSystemInfos()];
+                if (reads is null)
+                    List();
+                else
+                    reads.Read(root, List);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                unreadable.Add(directory.FullName);
+                continue;
+            }
+            foreach (var entry in entries)
+            {
+                if (entry.Attributes.HasFlag(FileAttributes.System) || entry.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                    || entry.Name.EndsWith(MoveExecutor.PartialSuffix, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (entry is DirectoryInfo sub)
+                {
+                    if (enter(sub.FullName))
+                        stack.Push(sub);
+                }
+                else if (entry is FileInfo file && file.Length > 0)
+                    found(file);
+            }
+            visited(directory.FullName);
+        }
     }
 
     /// <summary>

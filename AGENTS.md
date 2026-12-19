@@ -24,6 +24,6 @@
 | 設定・ガイド | `settings.md` |
 | スマホから見る（MediaShelf Go）・作る・コミケモード | `phone-create-comike.md`（Go の画面は `docs/design/mediashelf-go.md` も） |
 | 名前の変更・削除・元に戻す・ライブラリから解除 | `file-operations.md` |
-| 完全バックアップ・中身の照合 | `backup.md` |
+| 完全バックアップ・中身の照合・ファイルの見張り（壊れたファイル） | `backup.md` |
 | データの救出（古いディスク・.img からの取り出し） | `recovery.md`（これから足すものは `docs/design/data-recovery.md`） |
 | 起動の速さ・画面が止まる（crash.log） | `performance.md`（集計は `node tools/stall-report.mjs`） |

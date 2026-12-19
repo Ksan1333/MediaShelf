@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
              xmlns:views="clr-namespace:MediaShelf.App.Views">
-    <!-- お手入れ（2026-12-16）: カード 3 枚と、「掃除」の中身。バックアップと重複の中身は ShellView.xaml -->
+    <!-- お手入れ（2026-12-16）: カードと、「掃除」の中身。バックアップと重複の中身は ShellView.xaml -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -139,6 +139,8 @@
                 </ItemsControl>
             </StackPanel>
         </ScrollViewer>
+
+        <views:WatchPage Visibility="{Binding IsWatchPage, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 掃除（2026-12-15 の「データの掃除」。2026-12-16 に設定の「データ」から移した） -->
         <ScrollViewer x:Name="CleanupScroll" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsCleanupPage, Converter={StaticResource BoolToVisibility}}">

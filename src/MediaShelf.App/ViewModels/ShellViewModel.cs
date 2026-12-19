@@ -62,6 +62,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
 
     public bool IsCleanup => Label == ShellViewModel.CleanupLabel && Host == ShellViewModel.CareLabel;
 
+    /// <summary>ファイルの見張り（2026-12-20。お手入れの中）。</summary>
+    public bool IsWatch => Label == ShellViewModel.WatchLabel;
+
     /// <summary>スマホから見る（2026-11-30。サーバーの設定のページ。Remote/RemotePage）。</summary>
     public bool IsRemote => Label == ShellViewModel.RemoteLabel;
 
@@ -175,6 +178,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new("", BackupLabel, "\uE895", null, Host: CareLabel),
             new("", DuplicatesHubLabel, "\uE8C8", null, Host: CareLabel),
             new("", CleanupLabel, "\uEA99", null, Host: CareLabel),
+            new("", WatchLabel, "\uE9D9", null, Host: CareLabel),
             new("", "設定", "", null),
         ];
         var nav = new ListCollectionView(_nav);
@@ -219,6 +223,8 @@ public sealed partial class ShellViewModel : ObservableObject
         KeyMap = new KeyMap(view.Keys);
         _recentFolders.AddRange(view.RecentFolders ?? []);
         _lastDuplicates = view.LastDuplicates;
+        _lastWatch = view.LastWatch;
+        WatchWhenIdle = view.WatchWhenIdle;
         HoverToPreview = view.HoverToPreview;
         _checkNewReleases = view.CheckNewReleases;
         _lookUpSeriesNames = view.LookUpSeriesNames;
@@ -296,7 +302,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -358,6 +364,8 @@ public sealed partial class ShellViewModel : ObservableObject
             Theme: Look.Theme, Skin: Look.Skin, BackgroundPicture: Look.Picture, BackgroundStrength: Look.Strength,
             Keys: KeyMap.Save(),
             LastDuplicates: _lastDuplicates,
+            LastWatch: _lastWatch,
+            WatchWhenIdle: WatchWhenIdle,
             DuplicateOffFolders: _duplicateOffFolders.Count > 0 ? [.. _duplicateOffFolders] : null,
             BackupOffPairs: _mirrorOffPairs.Count > 0 ? [.. _mirrorOffPairs] : null,
             RecentFolders: _recentFolders.Count > 0 ? [.. _recentFolders] : null,

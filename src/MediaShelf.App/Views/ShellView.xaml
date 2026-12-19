@@ -152,6 +152,7 @@
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsCarePage}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
                             <DataTrigger Binding="{Binding IsCleanupPage}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
+                            <DataTrigger Binding="{Binding IsWatchPage}" Value="True"><Setter Property="Visibility" Value="Visible" /></DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </ContentControl.Style>

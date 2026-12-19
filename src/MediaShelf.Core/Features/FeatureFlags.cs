@@ -10,6 +10,7 @@ public enum Feature
     AiTags,
     Recovery,
     Records,
+    Watch,
 }
 
 /// <param name="OnForNew">新しく入れた人の初めの値。</param>
@@ -31,6 +32,7 @@ public sealed class FeatureFlags
         new(Feature.AiTags, "ai-tags", "AI のタグ", false, true),
         new(Feature.Recovery, "recovery", "データの救出", false, true),
         new(Feature.Records, "records", "記録", true, false),
+        new(Feature.Watch, "watch", "ファイルの見張り", true, false),
     ];
 
     private readonly Dictionary<Feature, bool> _on;

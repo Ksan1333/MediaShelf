@@ -53,7 +53,7 @@ public sealed partial class CareCard(string page, string glyph, string about) : 
 }
 
 // ---- お手入れ（2026-12-16 ユーザー「バックアップと重複がなんかいまいちに思ってる。データ整理とかに名前変えてまとめちゃうのどうかな？」→ 案を承認）----
-// 左の一覧の「バックアップ」と「重複」を 1 つにまとめ、設定の「データの掃除」もここに移した。開くとカードが 3 枚だけ並び、押すと細かい画面に入る（↑ で戻る）。
+// 左の一覧の「バックアップ」と「重複」を 1 つにまとめ、設定の「データの掃除」もここに移した。開くとカードが並び、押すと細かい画面に入る（↑ で戻る）。
 // 途中で止まった操作・中身が合わないファイルは、あるときだけいちばん上に出す。ごみ箱へ移すボタンは、この画面には置かない。
 public sealed partial class ShellViewModel
 {
@@ -73,7 +73,9 @@ public sealed partial class ShellViewModel
     private readonly CareCard _duplicateCare = new(DuplicatesHubLabel, "", "中身がまったく同じファイルを探して、片方をごみ箱へ移す");
     private readonly CareCard _cleanupCare = new(CleanupLabel, "", "使っていないサムネイルなど、要らなくなったデータを消す（作品のファイルには触らない）");
 
-    public IReadOnlyList<CareCard> CareCards => [_backupCare, _duplicateCare, _cleanupCare];
+    private readonly CareCard _watchCare = new(WatchLabel, "\uE9D9", "変えていないのに中身が変わったファイルと、開けないファイルを探す");
+
+    public IReadOnlyList<CareCard> CareCards => IsFeatureOn(Core.Features.Feature.Watch) ? [_backupCare, _duplicateCare, _cleanupCare, _watchCare] : [_backupCare, _duplicateCare, _cleanupCare];
 
     /// <summary>カードの文を今の状態に合わせる（お手入れの画面を出しているときだけ）。</summary>
     internal void RefreshCare() => RefreshCare(DateTime.UtcNow);
@@ -111,12 +113,13 @@ public sealed partial class ShellViewModel
         _cleanupCare.Detail = measuring ? "数十秒かかることがあります" : CleanupNote.Length > 0 ? CleanupNote : "使っていないサムネイルなど";
         _cleanupCare.Percent = measuring ? -1 : null;
         _cleanupCare.Action = HasCleanup && ChosenCleanup is not null ? "見る" : "調べる";
+        RefreshWatchCare(nowUtc);
     }
 
     /// <summary>お手入れのカードに関わる値（OnPropertyChanged から呼ぶ）。</summary>
     private static bool AffectsCare(string? name) => name is nameof(BackupStateTitle) or nameof(BackupProgress) or nameof(IsFindingDuplicates) or nameof(DuplicateProgressText)
         or nameof(DuplicateTitle) or nameof(Cleanup) or nameof(CleanupNote) or nameof(CleanupTotalText) or nameof(IsCarePage)
-        or nameof(DuplicateFolders) or nameof(CanChangeDuplicateFolders);
+        or nameof(DuplicateFolders) or nameof(CanChangeDuplicateFolders) or nameof(WatchProgressText) or nameof(WatchHeading);
 
     /// <summary>カードを押した: その細かい画面へ。</summary>
     [RelayCommand]
@@ -165,6 +168,13 @@ public sealed partial class ShellViewModel
                 await measuring;
             }
         }
+        else if (card == _watchCare)
+        {
+            if (!IsWatching && WatchProblemCount > 0)
+                ShowCarePage(WatchLabel);
+            else
+                await ToggleWatchCommand.ExecuteAsync(null);
+        }
         RefreshCare();
     }
 
@@ -193,6 +203,7 @@ public sealed partial class ShellViewModel
         _lastDuplicates = new DuplicateMemo(DateTime.UtcNow.AddDays(-25), 128, 3_400_000_000);
         _duplicateFolders.AddRange([@"E:\架空の棚\画像", @"E:\架空の棚\動画", @"F:\架空の控え"]);
         _duplicateOffFolders.Add(@"F:\架空の控え");
+        SeedWatch();
         RefreshCare();
     }
 }

@@ -712,6 +712,29 @@ internal static class Schema
         CREATE INDEX ix_view_events_started ON view_events (started_at);
         CREATE INDEX ix_view_events_work ON view_events (work_id);
         """,
+
+        // v43（2026-12-20。docs/design/features/integrity.md・recommend.md）: 壊れたファイルの見張り（content_hashes の full_hash を、最後に正しかった指紋として使う。
+        // state は ok・broken・unreadable で、null は見張りではまだ読んでいない。path は大文字にする前の場所、copy_path は戻せるコピー）と、
+        // おすすめで出さないもの・その日に選んだ並び
+        """
+        ALTER TABLE content_hashes ADD COLUMN path TEXT;
+        ALTER TABLE content_hashes ADD COLUMN state TEXT;
+        ALTER TABLE content_hashes ADD COLUMN checked_at TEXT;
+        ALTER TABLE content_hashes ADD COLUMN ok_at TEXT;
+        ALTER TABLE content_hashes ADD COLUMN detail TEXT;
+        ALTER TABLE content_hashes ADD COLUMN copy_path TEXT;
+        CREATE TABLE recommend_hidden (
+            work_id   TEXT PRIMARY KEY REFERENCES works(id) ON DELETE CASCADE,
+            hidden_at TEXT NOT NULL
+        );
+        CREATE TABLE recommend_day (
+            day      TEXT NOT NULL,
+            shelf    TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            work_id  TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            PRIMARY KEY (day, shelf, position)
+        );
+        """,
     ];
 
 }

@@ -26,6 +26,9 @@ public sealed partial class CatalogStore
         return result;
     }
 
+    /// <summary>
+    /// 読んだ結果を覚える。大きさと更新日時が同じ間は、全体の指紋は最初のものを残す（あとで壊れた中身の指紋で上書きすると、見張りが気づけなくなる）。
+    /// </summary>
     public void SaveContentHashes(IReadOnlyCollection<StoredContentHash> hashes)
     {
         if (hashes.Count == 0)
@@ -35,7 +38,9 @@ public sealed partial class CatalogStore
         using var command = Command(connection, transaction, """
             INSERT INTO content_hashes (path_key, size_bytes, modified_at, quick_hash, full_hash) VALUES ($id, $size, $modified, $quick, $full)
             ON CONFLICT (path_key) DO UPDATE SET size_bytes = excluded.size_bytes, modified_at = excluded.modified_at,
-                quick_hash = excluded.quick_hash, full_hash = excluded.full_hash;
+                quick_hash = excluded.quick_hash,
+                full_hash = CASE WHEN size_bytes = excluded.size_bytes AND modified_at = excluded.modified_at THEN COALESCE(full_hash, excluded.full_hash) ELSE excluded.full_hash END,
+                state = CASE WHEN size_bytes = excluded.size_bytes AND modified_at = excluded.modified_at THEN state END;
             """);
         var pId = command.Parameters.Add("$id", SqliteType.Text);
         var pSize = command.Parameters.Add("$size", SqliteType.Integer);

@@ -327,6 +327,7 @@ public sealed partial class LibraryService
             return kept;
         if (WorkFileOperations.ExecuteRename(plan, journal) is { } error)
             return error;
+        CarryHashes([.. plan.Moves.Select(m => new PlannedMove(Path.Combine(plan.RootPath, m.From), Path.Combine(plan.RootPath, m.To)))]);
         var parsed = ReadName(CreateNameParser(), plan.ToSourcePath, work.Unit, work.Kind);
         var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(plan.ToSourcePath)) : parsed.Title;
         try

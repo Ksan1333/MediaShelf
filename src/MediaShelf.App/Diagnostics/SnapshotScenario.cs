@@ -427,6 +427,7 @@ public static class SnapshotScenario
                 shell.ActiveTab = firstTab;
             }
             shell.IsChoosingFeatures = welcome;
+            shell.SetFeature(Core.Features.Feature.Watch, true);
             if (options.Page is { } page)
             {
                 shell.LoadTagOriginsNow(); // タグ別は AI のタグと自分で付けたタグだけ（裏で読むのを待たずに描く）
@@ -577,6 +578,11 @@ public static class SnapshotScenario
                     shell.LoadDuplicateThumbnails();
                     if (options.Preview)
                         shell.ShowFindingForSnapshot(); // v1.12.0: -Preview は探している途中（手順・割合・残り時間）
+                }
+                if (shell.IsWatchPage)
+                {
+                    Wait(shell.WatchLoading);
+                    shell.SeedWatch();
                 }
                 if (shell.IsCarePage)
                 {

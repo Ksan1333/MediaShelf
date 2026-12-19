@@ -74,8 +74,8 @@ public static class DuplicateFinder
                 turn(candidate.FullPath, () => quick = TryQuickHash(candidate));
                 if (quick is not null)
                 {
-                    // 小さいファイルは全体を読んだので、全体のハッシュも決まる
-                    Remember(new ContentHash(candidate.Key, candidate.Size, candidate.Stamp, quick, candidate.Size <= 2L * EdgeBytes ? quick : null));
+                    // 小さいファイルは全体を読んだので、全体のハッシュも決まる（見張りが先に取ったものがあれば、それを使う）
+                    Remember(new ContentHash(candidate.Key, candidate.Size, candidate.Stamp, quick, hashes.GetValueOrDefault(candidate.Key)?.Full ?? (candidate.Size <= 2L * EdgeBytes ? quick : null)));
                 }
                 else
                     unreadable.Add(candidate.FullPath);

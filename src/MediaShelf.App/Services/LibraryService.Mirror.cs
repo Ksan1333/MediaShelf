@@ -160,6 +160,19 @@ public sealed partial class LibraryService
             else if (KindOf(result.Outcome) is { } kind)
             {
                 problems++;
+                if (kind == MirrorVerifyProblem.Different)
+                {
+                    try
+                    {
+                        kind = WhichIsBroken(Path.Combine(source, path), Path.Combine(target, path), reads, cancellationToken);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        // 中止しても、違っていたことは残す（次に照合するときは、このファイルから続ける）
+                        store.AddMirrorVerifyProblem(id, path, kind, result.Detail, UtcNow());
+                        return Finish(BackupRun.Cancelled, null, cancelled: true);
+                    }
+                }
                 store.AddMirrorVerifyProblem(id, path, kind, result.Detail, UtcNow());
             }
             done++;

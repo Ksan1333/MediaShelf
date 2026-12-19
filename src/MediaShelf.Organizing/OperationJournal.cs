@@ -27,7 +27,17 @@ public sealed class OperationJournal(string path)
 
     public string FilePath { get; } = Path.GetFullPath(path);
 
+    /// <summary>移す操作が終わったとき（移したファイル・フォルダーの、前と後のフルパス）。作品の名前の変更は相対パスで書くので、入れない。</summary>
+    public event Action<IReadOnlyList<PlannedMove>>? Moved;
+
     public void Append(JournalEntry entry)
+    {
+        Write(entry);
+        if (entry is { State: "done", Operation: "move" or "copy-move" or "folder-rename" or "folder-merge" or "folder-gather" })
+            Moved?.Invoke(entry.Moves);
+    }
+
+    private void Write(JournalEntry entry)
     {
         var line = JsonSerializer.Serialize(entry, Options) + "\n";
         lock (_gate)

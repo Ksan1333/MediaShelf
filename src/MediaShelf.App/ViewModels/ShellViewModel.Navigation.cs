@@ -87,6 +87,9 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsBackupPage));
         OnPropertyChanged(nameof(IsDuplicatesPage));
         OnPropertyChanged(nameof(IsCleanupPage));
+        OnPropertyChanged(nameof(IsWatchPage));
+        if (IsCarePage || IsWatchPage)
+            WatchLoading = LoadWatchAsync();
         OnPropertyChanged(nameof(IsCarePage));
         OnPropertyChanged(nameof(IsRemotePage));
         OnPropertyChanged(nameof(IsComikePage));

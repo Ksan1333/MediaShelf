@@ -21,6 +21,7 @@ public partial class ShellViewModel
     /// <summary>今の PC の使われ方を列に伝える（App が 2 秒ごとに呼ぶ。作業がない間は調べない）。</summary>
     internal void UpdateJobConditions(bool hidden)
     {
+        UpdateIdleWatch(UserIdle.Time() >= JobQueue.AwayAfter, DateTime.UtcNow);
         if (!Jobs.HasWork)
             return;
         var shells = Group?.Shells ?? [this];
@@ -60,7 +61,7 @@ public partial class ShellViewModel
     internal async Task ResumeJobsAsync()
     {
         await Task.Run(Jobs.Queue.Restore);
-        await Task.WhenAll(ResumeAiTagsAsync(), ResumeDuplicatesAsync());
+        await Task.WhenAll(ResumeAiTagsAsync(), ResumeDuplicatesAsync(), ResumeWatchAsync());
     }
 
     private async Task ResumeAiTagsAsync()

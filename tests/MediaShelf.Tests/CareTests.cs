@@ -38,12 +38,12 @@ public sealed class CareTests : IDisposable
         return shell;
     }
 
-    /// <summary>カードは 3 枚。押すと細かい画面に入り、上へで戻る。左の一覧では「お手入れ」が選ばれたまま。</summary>
+    /// <summary>カードは 4 枚。押すと細かい画面に入り、上へで戻る。左の一覧では「お手入れ」が選ばれたまま。</summary>
     [Fact]
     public void Cards_OpenTheDetailPages_AndUpComesBack()
     {
         var shell = Shell();
-        Assert.Equal(["バックアップ", "重複", "掃除"], shell.CareCards.Select(c => c.Page));
+        Assert.Equal(["バックアップ", "重複", "掃除", "ファイルの見張り"], shell.CareCards.Select(c => c.Page));
         Assert.False(shell.CanPageUp);
         foreach (var card in shell.CareCards)
         {
@@ -171,7 +171,7 @@ public sealed class CareTests : IDisposable
         var dialogs = new Dialogs();
         var shell = Shell(dialogs);
         shell.LoadBackups();
-        Assert.Equal(["まだ決めていません", "まだ探していません", "まだ調べていません"], shell.CareCards.Select(c => c.State));
+        Assert.Equal(["まだ決めていません", "まだ探していません", "まだ調べていません", "まだ調べていません"], shell.CareCards.Select(c => c.State));
         Assert.All(shell.CareCards, c => Assert.False(c.NeedsAttention));
         await shell.RunCareCommand.ExecuteAsync(shell.CareCards[0]);
         await shell.RunCareCommand.ExecuteAsync(shell.CareCards[1]); // 探すフォルダーがない
@@ -200,9 +200,9 @@ public sealed class CareTests : IDisposable
         Assert.Equal("9 日前に探した・1 組", again.CareCards[1].Detail);
     }
 
-    /// <summary>画面: カード 3 枚が横に並び、知らせは出すものがなければ出ない。掃除の中身もここで出る。</summary>
+    /// <summary>画面: カードが横に 3 枚ずつ並び、知らせは出すものがなければ出ない。掃除の中身もここで出る。</summary>
     [Fact]
-    public void View_ShowsThreeCards() => UiThread.Run(() =>
+    public void View_ShowsCardsInRowsOfThree() => UiThread.Run(() =>
     {
         var shell = Shell();
         var view = new ShellView { DataContext = shell };
@@ -211,7 +211,8 @@ public sealed class CareTests : IDisposable
         var cards = (ItemsControl)page.FindName("Cards");
         var places = cards.Items.Cast<object>().Select(i => (FrameworkElement)cards.ItemContainerGenerator.ContainerFromItem(i)).Select(c => c.TranslatePoint(default, page)).ToList();
         Assert.Equal(3, places.Select(p => p.X).Distinct().Count());
-        Assert.Single(places.Select(p => p.Y).Distinct());
+        Assert.Single(places.Take(3).Select(p => p.Y).Distinct());
+        Assert.True(places[3].Y > places[0].Y);
         Assert.Equal(Visibility.Collapsed, ((Button)page.FindName("InterruptedAlert")).Visibility);
         Assert.Equal(Visibility.Collapsed, ((Button)page.FindName("ProblemAlert")).Visibility);
 

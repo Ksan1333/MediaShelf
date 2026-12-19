@@ -40,6 +40,7 @@ public partial class ShellViewModel
         RemoteLabel => Feature.Phone,
         ComikeLabel => Feature.Comike,
         RecoveryLabel => Feature.Recovery,
+        WatchLabel => Feature.Watch,
         _ => null,
     };
 
@@ -60,6 +61,7 @@ public partial class ShellViewModel
     {
         Feature.Create when Create is { } hub && (hub.Run.IsActive || hub.ActiveDownloads > 0) => "生成かモデルのダウンロードが動いています。止めて切ります。",
         Feature.AiTags when IsAiTagging || IsInstallingAiModel => "AI のタグ付けが動いています。止めて切ります。付け終えた分は残ります。",
+        Feature.Watch when IsWatching => "ファイルを調べています。止めて切ります。調べ終えた分は残ります。",
         Feature.Recovery when _recovery is { CanCloseDisk: true } => "ディスクを開いています。閉じて切ります。書き出し終えたファイルは残ります。",
         Feature.Phone when PhoneServer?.IsRunning() == true => "スマホから、この PC の MediaShelf につながらなくなります。入れ直すと、また同じ端末でつながります。",
         _ => null,
@@ -118,6 +120,9 @@ public partial class ShellViewModel
                 CancelAiTagging();
                 _aiModelCancel?.Cancel();
                 break;
+            case Feature.Watch:
+                StopWatch();
+                break;
             case Feature.Recovery when _recovery is { CanCloseDisk: true } recovery:
                 await recovery.CloseDiskCommand.ExecuteAsync(null);
                 break;
@@ -141,6 +146,8 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(SettingsTree));
         Home.RaiseFeatures();
         OnPropertyChanged(nameof(CanTagWithAiMenu));
+        OnPropertyChanged(nameof(CareCards));
+        RefreshCare();
         RaiseFeatures();
     }
 
