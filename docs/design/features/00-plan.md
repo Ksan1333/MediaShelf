@@ -38,6 +38,7 @@
 | — | 裏の作業の列（土台） | `background-jobs.md` | `images/background-jobs.png` |
 | — | 機能の入れ外し（土台） | `feature-toggles.md` | `images/feature-toggles.png` |
 | — | Live Photo（動く写真） | `live-photos.md` | `images/live-photos.png` |
+| — | 作るの新しいモデル（Z-Image Turbo・Qwen-Image-2.1）・ほかのアプリからの依頼 | `image-models.md` | なし（今の画面に項目を足す） |
 
 画面のイメージは会話で起こした案。作るエージェントは、作る前に今のアプリの部品で描き直して（`--render-snapshot`・RenderTargetBitmap）持ち主に見せ、選んでもらってから作る。図の件数・名前・日付は見本。
 
@@ -76,6 +77,7 @@
 | 15 | 4 地図 | 外部通信の決めごとが要る | 未 |
 | 16 | 6 容量を減らす変換 | 元に戻せない劣化があるので、1（見張り）ができてから | 未 |
 | 17 | データの救出 P4〜P8 | このときに救出の作業も列に乗せる | 未（P4〜P8 とも未） |
+| — | 作るの新しいモデル・ほかのアプリからの依頼（`image-models.md`） | 「作る」の中だけで済み、ほかの機能に頼らない。Deneb のキャラ会話のフェーズ3（場面の画像）より前に要る。どこに入れるかは持ち主が決める | 未 |
 
 ## 共通の決まり
 
