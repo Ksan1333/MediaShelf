@@ -2,8 +2,8 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.Reading;
 
-/// <summary>まとめた書庫の 1 巻（ADR 0012）: 中の書庫の名前・書庫の全体での最初のページ・ページ数。</summary>
-public sealed record BookVolume(string Name, int FirstPage, int PageCount);
+/// <summary>まとめた書庫の 1 巻（ADR 0012）: 中の書庫の名前・書庫の全体での最初のページ・ページ数・中の書庫の大きさ（バイト）。</summary>
+public sealed record BookVolume(string Name, int FirstPage, int PageCount, long Size = 0);
 
 /// <summary>
 /// 巻ごとの書庫をまとめた書庫のページ（ADR 0010。2026-11-28 ユーザー「これを開けない」: 第01〜04巻の RAR を 1 つにまとめた RAR）。
@@ -26,7 +26,7 @@ public sealed class NestedArchivePageSource : IPageSource
     private int _users = 1;
 
     private NestedArchivePageSource(IReadOnlyList<IPageSource> volumes, IReadOnlyList<(int, int)> map, IReadOnlyList<string> pages,
-        IReadOnlyList<string> names, string? folder)
+        IReadOnlyList<(string Name, long Size)> names, string? folder)
     {
         _volumes = volumes;
         _map = map;
@@ -41,7 +41,7 @@ public sealed class NestedArchivePageSource : IPageSource
             var end = start;
             while (end < map.Count && map[end].Item1 == volume)
                 end++;
-            list.Add(new BookVolume(names[volume], start, end - start));
+            list.Add(new BookVolume(names[volume].Name, start, end - start, names[volume].Size));
             volumeSources.Add(volumes[volume]);
             var inner = volumes[volume].Pages;
             volumePages.Add(end - start == inner.Count ? inner : inner.Take(end - start).ToList()); // ページの上限で切れた巻は、切れたところまで
@@ -168,7 +168,7 @@ public sealed class NestedArchivePageSource : IPageSource
 
             var map = new List<(int, int)>();
             var pages = new List<string>();
-            var names = new List<string>();
+            var names = new List<(string Name, long Size)>();
             for (var k = 0; k < inner.Count && map.Count < limits.MaxPages; k++)
             {
                 if (!files.TryGetValue(k, out var file))
@@ -184,7 +184,7 @@ public sealed class NestedArchivePageSource : IPageSource
                     continue;
                 }
                 volumes.Add(volume);
-                names.Add(inner[k].Name);
+                names.Add((inner[k].Name, inner[k].Length));
                 for (var p = 0; p < volume.Pages.Count && map.Count < limits.MaxPages; p++)
                 {
                     map.Add((volumes.Count - 1, p));
@@ -247,7 +247,7 @@ public sealed class NestedArchivePageSource : IPageSource
         var volumes = new List<IPageSource>();
         var map = new List<(int, int)>();
         var pages = new List<string>();
-        var names = new List<string>();
+        var names = new List<(string Name, long Size)>();
         string? error = null;
         var done = false;
         try
@@ -273,7 +273,7 @@ public sealed class NestedArchivePageSource : IPageSource
                     continue;
                 }
                 volumes.Add(volume);
-                names.Add(inner[k].Name);
+                names.Add((inner[k].Name, inner[k].Length));
                 for (var p = 0; p < volume.Pages.Count && map.Count < limits.MaxPages; p++)
                 {
                     map.Add((volumes.Count - 1, p));

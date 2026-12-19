@@ -209,9 +209,11 @@ public sealed partial class ShellViewModel
         }
         var name = targets.Count == 1 ? $"巻「{targets[0].Label}」" : $"{targets.Count:N0} 巻";
         const int listed = 20;
-        List<string> details = [.. targets.Take(listed).Select(t => $"巻: {t.Name}（{t.PageCount:N0} ページ）")];
+        List<string> details = [.. targets.Take(listed).Select(t => $"巻: {t.Name}（{t.Detail}）")];
         if (targets.Count > listed)
             details.Add($"ほか {targets.Count - listed:N0} 巻");
+        if (targets.Count > 1)
+            details.Add($"合わせて {WorkRow.FormatSize(targets.Sum(t => t.Size))}");
         if (!_dialogs.Confirm($"{name}を削除しますか？", "zip から巻を取り出して、ごみ箱へ移します（ごみ箱から戻せます）。",
                 [.. details, $"作品: {row.Title}", "zip を書き直すので、大きい zip は時間がかかります"], "削除"))
             return;
@@ -223,6 +225,10 @@ public sealed partial class ShellViewModel
         var error = await RewriteBundleAsync(row, $"{name}を削除しています（zip を書き直しています）…",
             () => _library.DeleteBookVolumes(work, roots, names), shown.Name, shown.IsCurrent);
         StatusText = error is null ? $"{name}をごみ箱へ移しました" : $"巻を削除できませんでした: {error}";
+        if (error is not null)
+            _dialogs.ShowInfo($"{name}を削除できませんでした", error, [$"作品: {row.Title}"]); // 長くかかるので、状態欄だけだと消えたと思ってしまう
+        else
+            await RescanBundleFolderAsync(work);
     }
 
     /// <summary>
@@ -240,6 +246,9 @@ public sealed partial class ShellViewModel
         try
         {
             CloseViewed();
+            HideHoverPreview();
+            foreach (var tab in ScreenTabs.Where(t => t.Viewer?.Work?.Work.Id == row.Work.Id)) // ほかのタブの同じ漫画も、古い zip を掴んでいる
+                DisposeParkedViewer(tab);
             var open = _viewerOpen;
             string? error;
             using (BeginLoading(message))
@@ -258,6 +267,22 @@ public sealed partial class ShellViewModel
             IsViewedHolding = false;
             ViewedHoldingText = RenamingText;
             _rewritingBundle = false;
+        }
+    }
+
+    /// <summary>巻を消した zip の大きさ（一覧の容量・スマホのページの数の見直し）を、フォルダーの走査で合わせる。できなければ次の走査に任せる。</summary>
+    private async Task RescanBundleFolderAsync(MediaShelf.Core.Catalog.WorkSummary work)
+    {
+        if (_roots.FirstOrDefault(r => r.Root.Id == work.RootId) is not { } root || System.IO.Path.GetDirectoryName(work.SourcePath) is not { Length: > 0 } folder)
+            return;
+        IReadOnlyCollection<string> scope = [folder];
+        try
+        {
+            if (await Task.Run(() => _library.ScanFolders(root, scope)) is not null)
+                await MergeScannedAsync([(root, scope)]);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
         }
     }
 

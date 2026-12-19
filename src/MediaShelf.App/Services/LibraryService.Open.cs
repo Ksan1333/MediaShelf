@@ -30,6 +30,7 @@ public sealed partial class LibraryService
             if (work.Unit == WorkUnit.File)
             {
                 var path = Path.Combine(rootPath, work.SourcePath);
+                WaitForRewriting(path);
                 return FileClassifier.Classify(work.SourcePath) switch
                 {
                     // ZIP・RAR・7z（2026-11-28。ADR 0009）

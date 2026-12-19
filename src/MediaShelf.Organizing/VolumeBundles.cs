@@ -831,7 +831,15 @@ public static partial class VolumeBundles
                 TryDelete(temp);
                 return $"書き直した zip を読み直すと元と違ったため、やめました（{bad}）";
             }
-            MoveIntoPlace(temp, bundlePath);
+            try
+            {
+                MoveIntoPlace(temp, bundlePath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                TryDelete(temp);
+                return $"ほかの画面・スマホ・アプリがこの zip を開いているようです。閉じてからもう一度試してください（{ex.Message}）";
+            }
             return null;
         }
         catch (OperationCanceledException)

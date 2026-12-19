@@ -124,7 +124,7 @@ public sealed class NestedArchiveTests : IDisposable
             new BookVolume("架空の本 第2巻.rar", 2, 2),
             new BookVolume("架空の本 第3巻.7z", 4, 4),
             new BookVolume("架空の本 第10巻.rar", 8, 1),
-        ], source.Volumes);
+        ], source.Volumes.Select(v => v with { Size = 0 }));
         Assert.Equal(
         [
             "架空の本 第1巻.cbz › 1.png",
@@ -179,7 +179,7 @@ public sealed class NestedArchiveTests : IDisposable
         var bundle = Rar(_temp.Combine("まとめ.rar"), [new("第2巻.zip", Zip(("1.png", Bytes("v2p1")))), new("第1巻.rar", RarVolume(1, 2, rar5: true))]);
         var cache = _temp.Combine("cache");
         var source = Assert.IsType<NestedArchivePageSource>(BookArchive.Open(bundle, cacheRoot: cache));
-        Assert.Equal([new BookVolume("第1巻.rar", 0, 2), new BookVolume("第2巻.zip", 2, 1)], source.Volumes);
+        Assert.Equal([new BookVolume("第1巻.rar", 0, 2), new BookVolume("第2巻.zip", 2, 1)], source.Volumes.Select(v => v with { Size = 0 }));
         Assert.Equal([0, 0, 0, 1, 1], new[] { -1, 0, 1, 2, 99 }.Select(source.VolumeOf));
 
         var second = source.OpenVolume(1);
@@ -225,7 +225,7 @@ public sealed class NestedArchiveTests : IDisposable
 
         using (var source = Assert.IsType<NestedArchivePageSource>(BookArchive.Open(bundle, cacheRoot: cache)))
         {
-            Assert.Equal([new BookVolume("5 読める.rar", 0, 2)], source.Volumes);
+            Assert.Equal([new BookVolume("5 読める.rar", 0, 2)], source.Volumes.Select(v => v with { Size = 0 }));
             Assert.Equal(["5 読める.rar › 第5巻/1.png", "5 読める.rar › 第5巻/2.png"], source.Pages.Select(Slashed));
         }
 
@@ -622,6 +622,88 @@ public sealed class NestedArchiveTests : IDisposable
         Assert.False(shell.HasAnyPicks);
     });
 
+    /// <summary>
+    /// 2026-12-19 ユーザー指摘「zipの再編後に同じ漫画を開いたら、削除したはずの巻がのこっていた」: 書き直している間に同じ漫画を開いても、
+    /// 古い zip を読まない（書き直しが済むのを待って開く）。開いた分が zip を掴んで、削除が失敗することもない。
+    /// </summary>
+    private void DeletedVolume_IsGoneWhenTheBookIsOpenedWhileRewriting() => UiThread.Run(async () =>
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var root = _temp.Combine("E", "Library");
+        var bundle = Path.Combine(root, "30_manga", "架空の本.zip");
+        Directory.CreateDirectory(Path.GetDirectoryName(bundle)!);
+        using (var zip = ZipFile.Open(bundle, ZipArchiveMode.Create)) // まとめた zip は無圧縮（ビューアが開いたまま読む）
+        {
+            foreach (var v in Enumerable.Range(1, 4))
+            {
+                using var entry = zip.CreateEntry($"架空の本 第{v}巻.zip", CompressionLevel.NoCompression).Open();
+                entry.Write(Zip(("1.png", Png(8, 12)), ("2.png", Png(8, 12))));
+            }
+        }
+        var bin = new FakeRecycleBin { Holding = _temp.Combine("bin") };
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector(_temp.Combine("inspect"))), bin,
+            new MediaShelf.Organizing.OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        library.AddRoot(root);
+        library.ScanRoot(library.GetRoots().Single());
+        var dialogs = new Dialogs { Answer = true };
+        var shell = TestShell.Flat(new ShellViewModel(library, new Opener(), dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        shell = TestShell.ShowAllMedia(shell);
+        await shell.AddArchiveFormatsOnceAsync();
+        shell.Reload();
+        for (var i = 0; i < 500 && shell.IsScanning; i++)
+            await Task.Delay(20);
+        var book = shell.Works.Single();
+        await shell.OpenCommand.ExecuteAsync(book);
+        Assert.Equal(4, shell.ViewerVolumes.Count);
+
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var go = new ManualResetEventSlim();
+        bin.BeforeCheck = () =>
+        {
+            reached.TrySetResult();
+            go.Wait(TimeSpan.FromSeconds(30));
+        };
+        var delete = shell.DeleteViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[1]);
+        await reached.Task;
+        var open = shell.OpenCommand.ExecuteAsync(book);
+        await Task.WhenAny(open, Task.Delay(1000)); // 直す前は、ここで古い zip を開く
+        go.Set();
+        await Task.WhenAll(delete, open);
+
+        Assert.Equal(3, MediaShelf.Organizing.VolumeBundles.EntryNames(bundle).Count);
+        Assert.Single(bin.Recycled);
+        Assert.Equal(["第1巻", "第3巻", "第4巻"], shell.ViewerVolumes.Select(v => v.Label));
+        Assert.False(shell.IsViewedHolding);
+        Assert.Empty(dialogs.Infos);
+        Assert.Equal(new FileInfo(bundle).Length, shell.Works.Single().Work.SizeBytes); // 一覧の容量も今の zip
+
+        // 枝に巻の大きさを出す
+        var size = shell.ViewerVolumes[0].Size;
+        using (var zip = ZipFile.OpenRead(bundle))
+            Assert.Equal(zip.GetEntry("架空の本 第1巻.zip")!.Length, size);
+        Assert.Equal((WorkRow.FormatSize(size), $"2 ページ・{WorkRow.FormatSize(size)}"), (shell.ViewerVolumes[0].SizeText, shell.ViewerVolumes[0].Detail));
+
+        // ほかのタブにしまった同じ漫画が、zip を掴んだまま・古い巻のままにならない
+        bin.BeforeCheck = null;
+        var parked = shell.Viewer;
+        shell.OpenItemInNewTabCommand.Execute(shell.Works.Single());
+        for (var i = 0; i < 500 && (shell.Viewer is null || shell.Viewer == parked); i++)
+            await Task.Delay(20);
+        Assert.Contains(shell.ScreenTabs, t => t.Viewer is not null);
+        await shell.DeleteViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[2]);
+        Assert.Equal(["架空の本 第1巻.zip", "架空の本 第3巻.zip"], MediaShelf.Organizing.VolumeBundles.EntryNames(bundle));
+        Assert.DoesNotContain(shell.ScreenTabs, t => t.Viewer is not null);
+
+        // 掴まれていて消せなかったら、状態欄だけでなく画面で知らせる
+        using (new FileStream(bundle, FileMode.Open, FileAccess.Read, FileShare.Read))
+            await shell.DeleteViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[1]);
+        Assert.Contains("この zip を開いているようです", Assert.Single(dialogs.Infos));
+    });
+
     private static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject root)
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
@@ -685,6 +767,10 @@ public sealed class NestedArchiveTests : IDisposable
 
         public List<string> Asked { get; } = [];
 
+        public List<string> Infos { get; } = [];
+
+        public void ShowInfo(string heading, string message, IReadOnlyList<string> details) => Infos.Add(message);
+
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
         {
             Asked.Add(heading);
@@ -702,6 +788,9 @@ public sealed class NestedArchiveTests : IDisposable
 
         [Fact]
         public void Sidebar_DrawsTheVolumes_UnderTheViewedWorkOnly() => _tests.Sidebar_DrawsTheVolumes_UnderTheViewedWorkOnly();
+
+        [Fact]
+        public void DeletedVolume_IsGoneWhenTheBookIsOpenedWhileRewriting() => _tests.DeletedVolume_IsGoneWhenTheBookIsOpenedWhileRewriting();
 
         /// <summary>環境変数 MEDIASHELF_VOLUME_PICK_PNG にパスを入れると、選んでいる画面を書き出す。</summary>
         [Fact]

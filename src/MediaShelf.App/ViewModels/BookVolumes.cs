@@ -22,7 +22,7 @@ public sealed class BookVolumeSet
         Bookmarks = [.. bookmarks];
         var volumes = bundle.Volumes;
         var labels = BookVolumeItem.Labels(volumes.Select(v => v.Name).ToList());
-        Items = [.. volumes.Select((v, i) => new BookVolumeItem(i, v.Name, labels[i], v.PageCount, i == volumes.Count - 1))];
+        Items = [.. volumes.Select((v, i) => new BookVolumeItem(i, v.Name, labels[i], v.PageCount, i == volumes.Count - 1, v.Size))];
     }
 
     public NestedArchivePageSource Bundle { get; }
@@ -121,7 +121,7 @@ public sealed class BookVolumeSet
 }
 
 /// <summary>サイドバーの枝の 1 巻。</summary>
-public sealed partial class BookVolumeItem(int index, string name, string label, int pageCount, bool isLast) : ObservableObject
+public sealed partial class BookVolumeItem(int index, string name, string label, int pageCount, bool isLast, long size = 0) : ObservableObject
 {
     /// <summary>書庫の中の巻の番号（0 から）。</summary>
     public int Index { get; } = index;
@@ -134,10 +134,19 @@ public sealed partial class BookVolumeItem(int index, string name, string label,
 
     public int PageCount { get; } = pageCount;
 
+    /// <summary>書庫の中の巻の大きさ（バイト。分からなければ 0）。</summary>
+    public long Size { get; } = size;
+
+    /// <summary>枝の右に出す大きさ（「56 MB」。分からなければ空）。</summary>
+    public string SizeText => Size > 0 ? WorkRow.FormatSize(Size) : "";
+
     /// <summary>枝のいちばん下（線をこの巻の中ほどで止める）。</summary>
     public bool IsLast { get; } = isLast;
 
-    public string ToolTip => $"{Name}（{PageCount:N0} ページ）" + (VolumeMarks.Describe(Name) is { } mark ? "\n" + mark : "");
+    public string ToolTip => $"{Name}（{Detail}）" + (VolumeMarks.Describe(Name) is { } mark ? "\n" + mark : "");
+
+    /// <summary>「180 ページ・56 MB」。</summary>
+    public string Detail => $"{PageCount:N0} ページ" + (Size > 0 ? $"・{SizeText}" : "");
 
     /// <summary>ビューアで開いている巻。</summary>
     [ObservableProperty]

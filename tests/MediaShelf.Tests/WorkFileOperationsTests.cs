@@ -319,7 +319,14 @@ internal sealed class FakeRecycleBin : IRecycleBin
     /// <summary>1 件ずつ移す直前に呼ぶ（移している途中で「中止」を押すテスト。2026-11-20 重複画面の段階①）。</summary>
     public Action<string>? BeforeMove { get; set; }
 
-    public string? CheckAvailable(string fullPath) => Unavailable;
+    /// <summary>入るかを確かめるときに呼ぶ（まとめた zip を書き直し始める直前で止めるテスト）。</summary>
+    public Action? BeforeCheck { get; set; }
+
+    public string? CheckAvailable(string fullPath)
+    {
+        BeforeCheck?.Invoke();
+        return Unavailable;
+    }
 
     public string? MoveToRecycleBin(IReadOnlyList<string> fullPaths)
     {

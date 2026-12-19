@@ -33,6 +33,12 @@ public sealed partial class LibraryService
     {
         if (root.State != RootState.Online || root.CurrentPath is not { } rootPath || recycleBin is null)
             return [];
+        lock (_bundleGate) // 巻を消している間は、ごみ箱へ移すために取り出した巻がフォルダーにある（まとめる相手に数えない）
+            return PlanVolumeMerges(root, rootPath, folders, receiving);
+    }
+
+    private List<VolumeBundlePlan> PlanVolumeMerges(RootStatus root, string rootPath, IReadOnlyCollection<string>? folders, ICollection<string>? receiving)
+    {
         var rootId = root.Root.Id;
         var allSettings = store.GetFolderSettings();
         var candidates = new List<string>(allSettings.Where(s => s.RootId == rootId && s.MergeVolumes == true)
@@ -129,6 +135,7 @@ public sealed partial class LibraryService
             var before = finishedWork;
             VolumeBundleResult result;
             using (OwnChanges.Begin())
+            lock (_bundleGate)
             {
                 try
                 {
@@ -178,13 +185,51 @@ public sealed partial class LibraryService
     /// <summary>まとめた書庫（作品）の中の巻の名前を変える。失敗したら理由。</summary>
     public string? RenameBookVolume(WorkSummary work, IReadOnlyList<RootStatus> roots, string entryName, string newName) =>
         BundlePathOf(work, roots, out var path) is { } error ? error
-            : ChangingFiles(() => VolumeBundles.RenameEntry(path, entryName, newName));
+            : RewritingBundle(path, () => VolumeBundles.RenameEntry(path, entryName, newName));
 
     /// <summary>まとめた書庫（作品）の中の巻を消す（取り出してごみ箱へ）。失敗したら理由。</summary>
     public string? DeleteBookVolumes(WorkSummary work, IReadOnlyList<RootStatus> roots, IReadOnlyCollection<string> entryNames) =>
         recycleBin is null ? "ごみ箱が使えません"
             : BundlePathOf(work, roots, out var path) is { } error ? error
-            : ChangingFiles(() => VolumeBundles.DeleteEntries(path, entryNames, recycleBin));
+            : RewritingBundle(path, () => VolumeBundles.DeleteEntries(path, entryNames, recycleBin));
+
+    /// <summary>巻を変えるために書き直している zip（開く側が待つ。この集まりを lock して見る）。</summary>
+    private readonly HashSet<string> _rewritingBundles = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>まとめた zip を書き直す処理（巻をまとめる・巻の名前の変更・巻の削除）を重ねない。待つ順は、これ → _fileChangeGate。</summary>
+    private readonly Lock _bundleGate = new();
+
+    private string? RewritingBundle(string path, Func<string?> change)
+    {
+        lock (_rewritingBundles)
+            _rewritingBundles.Add(path);
+        try
+        {
+            lock (_bundleGate)
+                return ChangingFiles(change);
+        }
+        finally
+        {
+            lock (_rewritingBundles)
+            {
+                _rewritingBundles.Remove(path);
+                Monitor.PulseAll(_rewritingBundles);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 巻を変えるために zip を書き直している間は、済むまで待つ。途中で開くと、消した巻のある古い zip を読み、そのうえ開いた分が入れ替えを妨げる
+    /// （2026-12-19 ユーザー指摘「zipの再編後に同じ漫画を開いたら、削除したはずの巻がのこっていた」）。画面のスレッドでは呼ばない。
+    /// </summary>
+    private void WaitForRewriting(string path)
+    {
+        lock (_rewritingBundles)
+        {
+            while (_rewritingBundles.Contains(path))
+                Monitor.Wait(_rewritingBundles);
+        }
+    }
 
     /// <summary>巻を変えられる zip の場所（変えられなければ理由）。</summary>
     private string? BundlePathOf(WorkSummary work, IReadOnlyList<RootStatus> roots, out string path)
