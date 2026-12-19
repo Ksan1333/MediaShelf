@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
              xmlns:views="clr-namespace:MediaShelf.App.Views">
-    <!-- データの救出（docs/design/data-recovery.md）: 作業のカードを並べ、「取り出す」を押すと、残っているファイルの一覧に替わる。いちばん下に書き出し先 -->
+    <!-- データの救出（docs/design/data-recovery.md）: 作業のカードを並べ、カードを押すと、残っているファイルか、見つけたものの一覧に替わる。いちばん下に書き出し先 -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -32,6 +32,9 @@
                     </Setter.Value>
                 </Setter>
             </Style>
+            <Style x:Key="FoundItem" TargetType="ListViewItem" BasedOn="{StaticResource DarkListItem}">
+                <Setter Property="ToolTip" Value="{Binding ToolTip}" />
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
     <DockPanel Margin="16,12,16,12" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontSize="14">
@@ -53,14 +56,14 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </WrapPanel>
-                <TextBlock Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}"
+                <TextBlock x:Name="SafetyNote" Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}"
                            Text="元のディスクには書き込みません。Windows に「フォーマットしますか」「修復しますか」と聞かれても、押さないでください。" />
             </StackPanel>
         </DockPanel>
 
         <!-- 書き出し先（いつも同じ場所） -->
         <Border x:Name="OutputBar" DockPanel.Dock="Bottom" Margin="0,10,0,0" CornerRadius="12" Padding="14,10" Background="{DynamicResource SurfaceBrush}"
-                Visibility="{Binding ShowFiles, Converter={StaticResource BoolToVisibility}}">
+                Visibility="{Binding ShowOutput, Converter={StaticResource BoolToVisibility}}">
             <StackPanel>
                 <DockPanel>
                     <Button x:Name="ExportButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Padding="18,8" Content="書き出す" VerticalAlignment="Center"
@@ -173,6 +176,90 @@
                             <GridViewColumn x:Name="DateColumn" Header="更新日時" Width="140" DisplayMemberBinding="{Binding ModifiedText}" />
                             <GridViewColumn x:Name="SizeColumn" Header="大きさ" Width="90" DisplayMemberBinding="{Binding SizeText}" />
                             <GridViewColumn x:Name="KindColumn" Header="種類" Width="90" DisplayMemberBinding="{Binding KindText}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </DockPanel>
+
+            <!-- ごみ箱・消したファイル・形で探す: 調べる・絞り込み・見つけたもの・右に選んだ画像 -->
+            <DockPanel x:Name="FoundPanel" DataContext="{Binding Found}" Visibility="{Binding DataContext.ShowFound, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+                <DockPanel DockPanel.Dock="Top">
+                    <Button DockPanel.Dock="Left" Style="{StaticResource GhostButton}" FontSize="13" Padding="10,6" MinWidth="120" Margin="0,0,12,0" VerticalAlignment="Top" Content="{Binding StartLabel}" Command="{Binding StartOrStopCommand}" />
+                    <Grid VerticalAlignment="Center">
+                        <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Explanation}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSearching}" Value="True">
+                                            <Setter Property="Visibility" Value="Hidden" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <StackPanel VerticalAlignment="Center" Visibility="{Binding IsSearching, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock FontSize="13" Text="{Binding ProgressText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ProgressText}" />
+                            <ProgressBar Margin="0,4,0,0" Style="{StaticResource ThinProgressBar}" Maximum="100" Value="{Binding Percent, Mode=OneWay}" />
+                        </StackPanel>
+                    </Grid>
+                </DockPanel>
+                <CheckBox DockPanel.Dock="Top" Margin="0,8,0,0" FontSize="13" HorizontalAlignment="Left" IsChecked="{Binding SearchesEverything}" IsEnabled="{Binding CanChooseArea}" Content="空いている場所だけでなく、全部を探す"
+                          ToolTip="今あるファイルも見つかります。ディスクの全部を読むので、時間がかかります" ToolTipService.ShowOnDisabled="True" Visibility="{Binding IsCarving, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock DockPanel.Dock="Top" FontSize="13" TextWrapping="Wrap" Text="{Binding Message}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Margin" Value="0,8,0,0" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Message}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <WrapPanel DockPanel.Dock="Top" Margin="0,4,0,0">
+                    <ComboBox Width="110" Margin="0,4,6,0" VerticalAlignment="Center" FontSize="13" ItemsSource="{Binding KindChoices}" SelectedItem="{Binding Kind}" AutomationProperties.Name="種類で絞り込む" />
+                    <TextBox Style="{StaticResource SearchBox}" Width="160" Margin="0,4,6,0" VerticalAlignment="Center" Tag="名前・場所" FontSize="13" AutomationProperties.Name="名前か場所で絞り込む"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="10,5" Margin="0,4,6,0" Content="出ているものを全部選ぶ" Command="{Binding CheckShownCommand}" />
+                    <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="10,5" Margin="0,4,12,0" Content="選ぶのをやめる" Command="{Binding ClearChecksCommand}" />
+                    <CheckBox FontSize="13" VerticalAlignment="Center" Margin="0,4,12,0" IsChecked="{Binding ShowsLost}" Content="中身のないものも出す" Visibility="{Binding CanShowLost, Converter={StaticResource BoolToVisibility}}" />
+                    <TextBlock FontSize="13" VerticalAlignment="Center" Margin="0,4,0,0" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding SummaryText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SummaryText}" />
+                </WrapPanel>
+                <Border x:Name="PreviewPane" DockPanel.Dock="Right" Width="184" Margin="12,8,0,0" CornerRadius="12" Padding="10" Background="{DynamicResource SurfaceBrush}">
+                    <Grid>
+                        <Image Source="{Binding Preview}" Stretch="Uniform" StretchDirection="DownOnly" VerticalAlignment="Top" AutomationProperties.Name="選んだ画像" />
+                        <TextBlock FontSize="13" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding PreviewText}" />
+                    </Grid>
+                </Border>
+                <ListView x:Name="FoundFiles" Margin="0,4,0,0" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" Background="Transparent" BorderThickness="0" FontSize="13" ItemContainerStyle="{StaticResource FoundItem}"
+                          SizeChanged="OnFoundSizeChanged" PreviewKeyDown="OnFoundKeyDown" GridViewColumnHeader.Click="OnFoundHeaderClick" AutomationProperties.Name="見つけたもの" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView.View>
+                        <GridView ColumnHeaderContainerStyle="{StaticResource DarkHeader}">
+                            <GridViewColumn x:Name="FoundNameColumn" Header="名前と元の場所" Width="320">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate DataType="{x:Type vm:RecoveryFoundRow}">
+                                        <DockPanel>
+                                            <CheckBox DockPanel.Dock="Left" IsChecked="{Binding IsChecked, Mode=OneWay}" IsEnabled="{Binding CanCheck}" Focusable="False" Click="OnFoundCheckClick" AutomationProperties.Name="{Binding Name}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                            <TextBlock DockPanel.Dock="Left" FontFamily="{StaticResource IconFont}" FontSize="15" Width="24" Text="{Binding Glyph}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock x:Name="Folder" Text="{Binding Folder}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubtleTextBrush}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding Folder}" Value="">
+                                                <Setter TargetName="Folder" Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn x:Name="FoundDateColumn" Width="140" DisplayMemberBinding="{Binding DateText}">
+                                <GridViewColumnHeader x:Name="FoundDateHeader" Style="{StaticResource DarkHeader}" />
+                            </GridViewColumn>
+                            <GridViewColumn x:Name="FoundSizeColumn" Header="大きさ" Width="82" DisplayMemberBinding="{Binding SizeText}" />
+                            <GridViewColumn x:Name="FoundStateColumn" Header="状態" Width="88" DisplayMemberBinding="{Binding StateText}" />
                         </GridView>
                     </ListView.View>
                 </ListView>

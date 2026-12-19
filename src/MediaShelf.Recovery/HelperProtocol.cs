@@ -11,7 +11,7 @@ namespace MediaShelf.Recovery;
 public static class HelperProtocol
 {
     /// <summary>形を変えたら上げる（本体と Helper はいっしょに入るので、ふつうは合う）。</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -37,8 +37,27 @@ public sealed record OpenedPartition(int Number, long Offset, long Length, strin
 /// <summary>Reference（MFT の番号）があれば、パスをたどらずにそれを開く（Path は使わない）。</summary>
 public sealed record PathArgs(int Id, int Partition, string Path, ulong? Reference = null);
 
+/// <summary>どこから読むか。</summary>
+public enum SalvageKind
+{
+    /// <summary>残っているファイル（Reference は MFT の番号）。</summary>
+    Live,
+    /// <summary>消したファイル（Reference は MFT の番号）。</summary>
+    Deleted,
+    /// <summary>空いている場所で見つけたもの（Reference は、空いている場所を続けて並べた中の始まり。Length が大きさ）。</summary>
+    CarvedFree,
+    /// <summary>全部の場所で見つけたもの（Reference は、パーティションかディスクの始まりからの場所。Length が大きさ）。</summary>
+    CarvedAll,
+}
+
+/// <summary>MFT を From から少し調べる。</summary>
+public sealed record ScanArgs(int Id, int Partition, long From);
+
+/// <summary>From から少し、形で探す。All なら、空いている場所だけでなく全部。Partition が 0 なら、ディスク全体（All だけ）。</summary>
+public sealed record CarveArgs(int Id, int Partition, bool All, long From);
+
 /// <summary>ファイルの中身を、場所を指定して読む。Count は <see cref="MaxCount"/> まで。</summary>
-public sealed record ReadArgs(int Id, int Partition, ulong Reference, long Offset, int Count)
+public sealed record ReadArgs(int Id, int Partition, ulong Reference, long Offset, int Count, SalvageKind Kind = SalvageKind.Live, long Length = 0)
 {
     public const int MaxCount = 1 << 20;
 }

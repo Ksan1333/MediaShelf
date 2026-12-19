@@ -10,7 +10,16 @@ namespace MediaShelf.App.Views;
 /// <summary>データの救出の画面。初めて開いたときに ShellView が作る。</summary>
 public partial class RecoveryPage : UserControl
 {
-    public RecoveryPage() => InitializeComponent();
+    public RecoveryPage()
+    {
+        InitializeComponent();
+        FoundPanel.DataContextChanged += (_, _) =>
+        {
+            LayOutFound(); // ごみ箱 → 形で探す、と替えたときは、幅が変わらない
+            ShowSafetyNote();
+        };
+        SizeChanged += (_, _) => ShowSafetyNote();
+    }
 
     private RecoveryViewModel? Recovery => DataContext as RecoveryViewModel;
 
@@ -36,6 +45,54 @@ public partial class RecoveryPage : UserControl
     {
         if (ItemsControl.ContainerFromElement(Files, (DependencyObject)e.OriginalSource) is ListViewItem { DataContext: RecoveryFileRow { IsFolder: true } row })
             _ = Recovery?.OpenRowAsync(row);
+    }
+
+    /// <summary>低い窓では、一覧の場所を空けるため、カードの画面でもう見せた注意の文を畳む。</summary>
+    private void ShowSafetyNote() => SafetyNote.Visibility = FoundPanel.DataContext is RecoveryFoundViewModel && ActualHeight < 560 ? Visibility.Collapsed : Visibility.Visible;
+
+    // ---- 見つけたもの ----
+
+    /// <summary>狭いときは、選んだ画像の欄と日時の列を出さない。</summary>
+    private void OnFoundSizeChanged(object sender, SizeChangedEventArgs e) => LayOutFound();
+
+    private void LayOutFound()
+    {
+        PreviewPane.Visibility = FoundPanel.ActualWidth < 560 ? Visibility.Collapsed : Visibility.Visible;
+        var width = FoundFiles.ActualWidth - 24; // スクロールバーの分
+        if (width <= 0 || Recovery?.Found is not { } found)
+            return;
+        FoundDateHeader.Content = found.DateHeader;
+        FoundDateColumn.Width = found.HasDates && width >= 480 ? 130 : 0;
+        FoundNameColumn.Width = Math.Max(120, width - FoundDateColumn.Width - FoundSizeColumn.Width - FoundStateColumn.Width);
+    }
+
+    private void OnFoundHeaderClick(object sender, RoutedEventArgs e)
+    {
+        if (e.OriginalSource is not GridViewColumnHeader { Column: { } column } || Recovery?.Found is not { } found)
+            return;
+        _ = found.SortByAsync(column == FoundNameColumn ? RecoveryFoundSort.Name : column == FoundDateColumn ? RecoveryFoundSort.Date : column == FoundSizeColumn ? RecoveryFoundSort.Size : RecoveryFoundSort.State);
+    }
+
+    private void OnFoundCheckClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { DataContext: RecoveryFoundRow row } box)
+            return;
+        Recovery?.Found?.Toggle(row);
+        BindingOperations.GetBindingExpression(box, ToggleButton.IsCheckedProperty)?.UpdateTarget();
+    }
+
+    /// <summary>Space・Enter でチェックを切り替え、Backspace でカードへ戻る。</summary>
+    private void OnFoundKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Recovery is not { } recovery || Keyboard.Modifiers != ModifierKeys.None)
+            return;
+        if (e.Key is Key.Space or Key.Enter && FoundFiles.SelectedItem is RecoveryFoundRow row)
+            recovery.Found?.Toggle(row);
+        else if (e.Key == Key.Back)
+            recovery.BackToCards();
+        else
+            return;
+        e.Handled = true;
     }
 
     /// <summary>Enter でフォルダーを開き、Space でチェックを切り替え、Backspace で 1 つ上へ。</summary>

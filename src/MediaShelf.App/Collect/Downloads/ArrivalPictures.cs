@@ -283,7 +283,18 @@ internal sealed class ArrivalPictures(Func<string, string, string> thumbPath, Di
             return null;
         try
         {
-            var bytes = File.ReadAllBytes(path);
+            return Decode(File.ReadAllBytes(path), height);
+        }
+        catch (Exception ex) when (IsUnreadable(ex))
+        {
+            return null;
+        }
+    }
+
+    internal static BitmapSource? Decode(byte[] bytes, int height)
+    {
+        try
+        {
             var natural = BitmapDecoder.Create(new MemoryStream(bytes), BitmapCreateOptions.DelayCreation | BitmapCreateOptions.IgnoreColorProfile, BitmapCacheOption.None).Frames[0].PixelHeight;
             var image = new BitmapImage();
             image.BeginInit();

@@ -580,7 +580,7 @@ public static class SnapshotScenario
                     shell.SeedCare();
                 }
                 if (shell.IsRecoveryPage)
-                    Wait(RecoverySample.ShowAsync(shell.NewRecovery(new RecoverySample()), options.SettingsTab));
+                    Wait(RecoverySample.ShowAsync(shell.NewRecovery(new RecoverySample { StopsCarving = options.SettingsTab == "carving" }), options.SettingsTab));
                 if (shell.IsBackupPage)
                 {
                     shell.LoadInterrupted();

@@ -11,8 +11,20 @@ using MediaShelf.Recovery.Salvage;
 
 namespace MediaShelf.App.ViewModels;
 
+/// <summary>データの救出の画面の、今いる所。</summary>
+public enum RecoveryStep
+{
+    /// <summary>作業のカード。</summary>
+    Cards,
+    /// <summary>取り出す（残っているファイル）。</summary>
+    Files,
+    Recycle,
+    Deleted,
+    Carved,
+}
+
 /// <summary>データの救出の作業のカード 1 枚。使えないときは同じ場所に淡色で残し、Note に理由を出す。</summary>
-public sealed record RecoveryCard(string Title, string Glyph, string Note, bool IsUsable);
+public sealed record RecoveryCard(string Title, string Glyph, string Note, bool IsUsable, RecoveryStep Step = RecoveryStep.Cards);
 
 /// <summary>選び方の型のボタン。</summary>
 public sealed record RecoveryPreset(SalvagePreset Value, string Label, bool IsSelected);
@@ -59,18 +71,19 @@ public sealed record RecoveryHost(
 
 /// <summary>
 /// データの救出の画面（docs/design/data-recovery.md・ADR 0023）。左でディスクか複製（.img）を選ぶと作業のカードが出て、
-/// 「取り出す」を押すと、残っているファイルの一覧に替わる。元のディスクには書かない：読むのは Helper、書くのはこの本体で、別の物理ディスクへだけ。
+/// カードを押すと、残っているファイルか、見つけたもの（<see cref="RecoveryFoundViewModel"/>）の一覧に替わる。元のディスクには書かない：読むのは Helper、書くのはこの本体で、別の物理ディスクへだけ。
 /// </summary>
 public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, RecoveryHost host) : ObservableObject
 {
     private const string OpenImageKey = "open-image", DiskKey = "disk:", ImageKey = "image:", PartKey = "part:";
 
     /// <summary>読めるパーティション 1 つと、その中で選んだもの。</summary>
-    internal sealed class Part(int number, string title, SalvageTree tree)
+    internal sealed class Part(int number, string title, ISalvageDisk disk, int partition)
     {
         public int Number => number;
         public string Title => title;
-        public SalvageTree Tree => tree;
+        public SalvageTree Tree => Target.Tree!;
+        public RecoveryTarget Target { get; } = new(number, title, disk, partition, new SalvageTree(disk, partition));
         public SalvageSelection Selection { get; set; } = SalvageSelection.None;
         public List<(string Name, NtfsReference Folder)> At { get; } = [(title, NtfsVolume.Root)];
         public string Path => string.Join('\\', At.Skip(1).Select(a => a.Name));
@@ -89,6 +102,11 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     private SalvageCount? _count;
     private long? _free;
     private SalvageReport? _report;
+    private readonly Dictionary<RecoveryStep, RecoveryFoundViewModel> _found = [];
+    private IReadOnlyList<RecoveryTarget> _carveTargets = [];
+
+    /// <summary>いちばん下の欄（選んだ数・結果）が、どの作業のものか。</summary>
+    private RecoveryStep _counted;
 
     [ObservableProperty]
     public partial IReadOnlyList<SideTreeNode> Tree { get; private set; } = [];
@@ -119,24 +137,51 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
 
     public bool IsPending => _pending is not null;
 
-    /// <summary>「取り出す」の中（ファイルの一覧）を出しているか。出していなければ作業のカード。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowCards))]
-    public partial bool ShowFiles { get; private set; }
+    [NotifyPropertyChangedFor(nameof(ShowCards), nameof(ShowFiles), nameof(ShowFound), nameof(ShowOutput), nameof(Found), nameof(StepTitle))]
+    public partial RecoveryStep Step { get; private set; }
 
-    public bool ShowCards => !ShowFiles;
+    public bool ShowCards => Step == RecoveryStep.Cards;
+
+    /// <summary>「取り出す」の中（残っているファイルの一覧）。</summary>
+    public bool ShowFiles => Step == RecoveryStep.Files;
+
+    /// <summary>「ごみ箱」「消したファイル」「形で探す」の中。</summary>
+    public bool ShowFound => Found is not null;
+
+    public bool ShowOutput => !ShowCards;
+
+    public RecoveryFoundViewModel? Found => _found.GetValueOrDefault(Step);
+
+    public string StepTitle => TitleOf(Step);
+
+    internal static string TitleOf(RecoveryStep step) => step switch
+    {
+        RecoveryStep.Files => "取り出す",
+        RecoveryStep.Recycle => "ごみ箱",
+        RecoveryStep.Deleted => "消したファイル",
+        RecoveryStep.Carved => "形で探す",
+        _ => "",
+    };
 
     public bool IsOpened => _opened is not null && _pending is null;
 
     private bool CanSalvage => IsOpened && _parts.Count > 0;
 
+    private bool CanCarve => IsOpened && _carveTargets.Count > 0;
+
+    private string NoteOf(bool usable, string note) =>
+        usable ? note : IsOpened ? "読めるパーティションがありません" : "先にディスクを開いてください";
+
+    private string SolidStateNote => _disk?.IsSolidState == true ? "（SSD のため、ほぼ戻りません）" : "";
+
     public IReadOnlyList<RecoveryCard> Cards =>
     [
         new("複製する", "\uE8C8", "まだ使えません", false),
-        new("取り出す", "\uE896", CanSalvage ? "残っているファイルを別のディスクへ写す" : IsOpened ? "読めるパーティションがありません" : "先にディスクを開いてください", CanSalvage),
-        new("ごみ箱", "\uE74D", "まだ使えません", false),
-        new("消したファイル", "\uE7A7", "まだ使えません", false),
-        new("形で探す", "\uE721", "まだ使えません", false),
+        new("取り出す", "\uE896", NoteOf(CanSalvage, "残っているファイルを別のディスクへ写す"), CanSalvage, RecoveryStep.Files),
+        new("ごみ箱", "\uE74D", NoteOf(CanSalvage, "ごみ箱に残っているものを写す"), CanSalvage, RecoveryStep.Recycle),
+        new("消したファイル", "\uE7A7", NoteOf(CanSalvage, "ごみ箱を空にしたものも探す" + SolidStateNote), CanSalvage, RecoveryStep.Deleted),
+        new("形で探す", "\uE721", NoteOf(CanCarve, "名前が消えた画像・動画などを探す" + SolidStateNote), CanCarve, RecoveryStep.Carved),
         new("以前の版", "\uE823", "まだ使えません", false),
         new("外部ツール", "\uE8A7", "まだ使えません", false),
     ];
@@ -168,7 +213,8 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     /// <summary>「書き出す」を押せない理由（押せるなら空）。</summary>
     public string ExportHint =>
         IsExporting ? "取り出しています"
-        : _parts.All(p => p.Selection.IsEmpty) ? "取り出すものを選んでください"
+        : IsSearching ? "調べている間は書き出せません（中止すると、見つかった分を書き出せます）"
+        : !HasSelection ? "取り出すものを選んでください"
         : Destination is null ? "書き出し先を選んでください"
         : _count is not { } count ? "選んだものを数えています…"
         : count.Files == 0 ? "選んだ中に、取り出すファイルがありません"
@@ -176,6 +222,10 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
         : "";
 
     public bool CanExport => ExportHint.Length == 0;
+
+    private bool HasSelection => Found is { } found ? found.HasChecks : _parts.Any(p => !p.Selection.IsEmpty);
+
+    private bool IsSearching => _found.Values.Any(f => f.IsSearching);
 
     /// <summary>読めない所があるファイルも、読めた分だけ「名前.partial.拡張子」で置くか。</summary>
     [ObservableProperty]
@@ -199,7 +249,14 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     /// <summary>パンくずが変わった（画面の 1 段目と 2 段目の行き来）。</summary>
     public event Action? PageChanged;
 
-    partial void OnShowFilesChanged(bool value) => PageChanged?.Invoke();
+    partial void OnStepChanged(RecoveryStep value)
+    {
+        PageChanged?.Invoke();
+        if (value == RecoveryStep.Cards || value == _counted)
+            return; // カードへ行って戻っただけなら、数え直さない
+        _counted = value;
+        OnSelected();
+    }
 
     /// <summary>今の数え直しが終わるまで（テスト・描画用）。</summary>
     internal Task Counting { get; private set; } = Task.CompletedTask;
@@ -291,7 +348,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
             host.Say(RecoverySafety.RefuseSource([disk.Number], [disk.Number])!);
             return;
         }
-        ShowFiles = false;
+        Step = RecoveryStep.Cards;
         _pending = disk;
         (Title, Badges) = (DiskName(disk), BadgesOf(disk));
         Message = "開くと、Windows の確認（管理者の許可）が出ます。読むだけで、ディスクには書き込みません。";
@@ -301,7 +358,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     private void ShowOpened()
     {
         _pending = null;
-        ShowFiles = false;
+        Step = RecoveryStep.Cards;
         (Title, Badges, Message) = _shown;
         RaiseOpened();
     }
@@ -341,7 +398,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
             _openedIds.Add(opened.Id);
             var parts = await ReadPartsAsync(session, opened, disk, opening.Token);
             opening.Token.ThrowIfCancellationRequested();
-            (_opened, _parts) = (opened, parts);
+            (_opened, _parts, _carveTargets) = (opened, parts, CarveTargets(session, opened, parts));
             // Windows の管理用の領域は、読めなくて当たり前なので知らせない（読めなかったように見えてしまう）
             var unread = opened.Partitions.Where(p => p.Problem is not null && !p.IsManagement && parts.All(x => x.Number != p.Number)).ToList();
             Message = string.Join("\n", unread.Select(p => $"{PartTitle(p)}: {p.Problem}"));
@@ -391,7 +448,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
 
     private async Task<IReadOnlyList<Part>> ReadPartsAsync(IRecoverySession session, OpenedSource opened, PhysicalDisk? disk, CancellationToken ct)
     {
-        var parts = opened.Partitions.Where(p => p.Problem is null).Select(p => new Part(p.Number, PartTitle(p), new SalvageTree(session.DiskOf(opened.Id), p.Number))).ToList();
+        var parts = opened.Partitions.Where(p => p.Problem is null).Select(p => new Part(p.Number, PartTitle(p), session.DiskOf(opened.Id), p.Number)).ToList();
         // BitLocker は、Windows でロックを解除してあれば、ドライブの側から読める。どの文字がどのパーティションかは、大きさで決める
         var locked = opened.Partitions.Where(p => p.Problem is not null && p.FileSystem == FileSystemKind.BitLocker).ToList();
         foreach (var mount in locked.Count == 0 ? [] : disk?.Mounts ?? [])
@@ -408,7 +465,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
             if (volume.Partitions is [{ Problem: null } inside] && locked.FirstOrDefault(p => Math.Abs(p.Length - volume.Length) < 1 << 20) is { } match && parts.All(p => p.Number != match.Number))
             {
                 _openedIds.Add(volume.Id);
-                parts.Add(new(match.Number, PartTitle(match with { Label = inside.Label }), new SalvageTree(session.DiskOf(volume.Id), inside.Number)));
+                parts.Add(new(match.Number, PartTitle(match with { Label = inside.Label }), session.DiskOf(volume.Id), inside.Number));
             }
             else
             {
@@ -416,6 +473,18 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
             }
         }
         return [.. parts.OrderBy(p => p.Number)];
+    }
+
+    /// <summary>形で探すところ。一覧の読めないパーティションも探せる。パーティションが 1 つもなければ、ディスク全体。暗号化（BitLocker）のままの所は、形が分からない。</summary>
+    private static IReadOnlyList<RecoveryTarget> CarveTargets(IRecoverySession session, OpenedSource opened, IReadOnlyList<Part> parts)
+    {
+        var disk = session.DiskOf(opened.Id);
+        List<RecoveryTarget> targets = [.. parts.Select(p => p.Target), .. opened.Partitions
+            .Where(p => p.Problem is not null && !p.IsManagement && p.FileSystem != FileSystemKind.BitLocker && parts.All(x => x.Number != p.Number))
+            .Select(p => new RecoveryTarget(p.Number, PartTitle(p), disk, p.Number, null))];
+        if (targets.Count == 0 && opened.Partitions.All(p => p.FileSystem != FileSystemKind.BitLocker))
+            targets.Add(new(0, $"ディスク全体（{WorkRow.FormatSize(opened.Length)}）", disk, 0, null));
+        return targets;
     }
 
     private static string PartTitle(OpenedPartition p) =>
@@ -442,11 +511,14 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     {
         _listing?.Cancel();
         _counting?.Cancel();
+        StopSearching();
         var session = _disk is null ? _plain : _administrator;
         var ids = _openedIds.ToList();
         _openedIds.Clear();
-        (_opened, _source, _disk, _part, _parts, _count, _free, _report) = (null, null, null, null, [], null, null, null);
-        ShowFiles = false;
+        (_opened, _source, _disk, _part, _parts, _carveTargets, _count, _free, _report) = (null, null, null, null, [], [], null, null, null);
+        Step = RecoveryStep.Cards;
+        _counted = RecoveryStep.Cards;
+        _found.Clear();
         (Badges, Rows, Message, RowsMessage, SelectionText, ResultText, Destination) = ([], [], "", "", "", "", null);
         RaiseOpened();
         if (session is not null)
@@ -458,12 +530,19 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     public async Task EndSessionsAsync()
     {
         _export?.Cancel();
+        StopSearching();
         var (administrator, plain) = (_administrator, _plain);
         (_administrator, _plain) = (null, null);
         if (administrator is not null)
             await administrator.DisposeAsync();
         if (plain is not null)
             await plain.DisposeAsync();
+    }
+
+    private void StopSearching()
+    {
+        foreach (var found in _found.Values)
+            found.Stop();
     }
 
     private void RaiseOpened()
@@ -487,12 +566,17 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
 
     // ---- 取り出すものを選ぶ ----
 
-    /// <summary>作業のカードを押した（今は「取り出す」だけ）。はじめは「ユーザーのフォルダー」を選んでおく（なければ「メディアだけ」）。</summary>
+    /// <summary>作業のカードを押した。「取り出す」は、はじめに「ユーザーのフォルダー」を選んでおく（なければ「メディアだけ」）。</summary>
     [RelayCommand]
     internal async Task OpenCardAsync(RecoveryCard? card)
     {
-        if (card is not { IsUsable: true } || !CanSalvage)
+        if (card is not { IsUsable: true } || !(card.Step == RecoveryStep.Carved ? CanCarve : CanSalvage))
             return;
+        if (card.Step != RecoveryStep.Files)
+        {
+            await OpenFoundAsync(card.Step);
+            return;
+        }
         var parts = _parts;
         await ShowPartAsync(_part ?? parts.MaxBy(SizeOf)!);
         if (!ReferenceEquals(parts, _parts) || parts.Any(p => p.Selection.Preset is not null || !p.Selection.IsEmpty))
@@ -502,13 +586,31 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
             await ChoosePresetAsync(SalvagePreset.MediaOnly);
     }
 
+    private Task OpenFoundAsync(RecoveryStep step)
+    {
+        if (!_found.TryGetValue(step, out var found))
+        {
+            _found[step] = found = new(step, _shown.Title, _disk?.IsSolidState == true, step == RecoveryStep.Carved ? _carveTargets : [.. _parts.Select(p => p.Target)], host,
+                () => IsExporting ? "取り出している間は調べられません" : IsSearching ? "ほかの調べものが終わってから始めてください" : "");
+            found.SelectionChanged += () =>
+            {
+                if (_counted == step)
+                    OnSelected();
+            };
+            found.SearchingChanged += RaiseSelection;
+        }
+        Step = step;
+        BuildTree();
+        return found.OpenAsync();
+    }
+
     private long SizeOf(Part part) => _opened?.Partitions.FirstOrDefault(p => p.Number == part.Number)?.Length ?? 0;
 
-    /// <summary>「取り出す」からカードへ戻る（選んだものは残る）。</summary>
+    /// <summary>カードへ戻る（選んだもの・見つけたものは残り、調べている途中のものは続く）。</summary>
     [RelayCommand]
     public void BackToCards()
     {
-        ShowFiles = false;
+        Step = RecoveryStep.Cards;
         BuildTree();
     }
 
@@ -517,7 +619,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
         if (_pending is not null)
             ShowOpened();
         _part = part;
-        ShowFiles = true;
+        Step = RecoveryStep.Files;
         BuildTree();
         return ListAsync();
     }
@@ -580,7 +682,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
         _counting?.Cancel();
         var counting = _counting = new CancellationTokenSource();
         _count = null;
-        var chosen = _parts.Where(p => !p.Selection.IsEmpty).Select(p => (p.Tree, p.Selection)).ToList();
+        var chosen = ChosenParts();
         if (chosen.Count == 0)
         {
             SelectionText = "まだ選んでいません";
@@ -591,7 +693,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
         var unread = 0;
         try
         {
-            foreach (var (tree, selection) in chosen)
+            foreach (var part in chosen)
             {
                 var (filesBefore, bytesBefore) = (files, bytes);
                 var progress = new ThrottledProgress<SalvageCount>(c =>
@@ -599,7 +701,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
                     if (!counting.IsCancellationRequested && _count is null)
                         SelectionText = $"数えています… {filesBefore + c.Files:N0} 件・{WorkRow.FormatSize(bytesBefore + c.Bytes)}";
                 });
-                var count = await Task.Run(() => tree.CountAsync(selection, progress, counting.Token), counting.Token);
+                var count = await Task.Run(() => part.Files.CountAsync(progress, counting.Token), counting.Token);
                 files += count.Files;
                 bytes += count.Bytes;
                 unread += count.Unread;
@@ -651,7 +753,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     /// <summary>1 つ上へ（いちばん上なら、カードへ戻る）。</summary>
     public void GoUp()
     {
-        if (_part is { At.Count: > 1 } part)
+        if (ShowFiles && _part is { At.Count: > 1 } part)
         {
             part.At.RemoveAt(part.At.Count - 1);
             _ = ListAsync();
@@ -736,18 +838,27 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
         return Path.Combine(parent, head + now.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
     }
 
+    /// <summary>選んだものと、書き出し先の中の段。調べるところが 2 つ以上あるディスクは、パーティションごとのフォルダーに分ける（同じ名前が混ざらないように）。</summary>
+    private IReadOnlyList<SalvagePart> ChosenParts()
+    {
+        var (chosen, split) = Found is { } found
+            ? (found.Chosen(), found.TargetCount > 1)
+            : ([.. _parts.Where(p => !p.Selection.IsEmpty).Select(p => (p.Number, p.Title, p.Tree.Choose(p.Selection)))], _parts.Count > 1);
+        var names = chosen.Select(c => split ? c.Title[..c.Title.LastIndexOf('（')].Replace('\\', '_') : "").ToList();
+        if (names.Distinct(StringComparer.OrdinalIgnoreCase).Count() < names.Count)
+            names = [.. chosen.Select((c, i) => $"{c.Number}_{names[i]}")];
+        var head = Found is null ? "" : StepTitle + "\\"; // 残っているファイルと混ざらないように
+        return [.. chosen.Select((c, i) => new SalvagePart(c.Files, (head + names[i]).TrimEnd('\\')))];
+    }
+
     [RelayCommand]
     internal async Task ExportAsync()
     {
         if (!CanExport || Destination is not { } destination || _count is not { } count || _source is not { } source)
             return;
         var session = _disk is null ? _plain : _administrator;
-        var chosen = _parts.Where(p => !p.Selection.IsEmpty).ToList();
-        // 読めるパーティションが 2 つ以上あるディスクは、パーティションごとのフォルダーに分ける（同じ名前が混ざらないように）
-        var parts = chosen.Select(p => new SalvagePart(p.Tree, p.Selection, _parts.Count > 1 ? p.Title[..p.Title.LastIndexOf('（')] : "")).ToList();
-        if (parts.Select(p => p.Folder).Distinct(StringComparer.OrdinalIgnoreCase).Count() < parts.Count)
-            parts = [.. chosen.Select((p, i) => parts[i] with { Folder = $"{p.Number}_{parts[i].Folder}" })];
-        var title = Title;
+        var parts = ChosenParts();
+        var title = _shown.Title;
         using var stop = _export = new CancellationTokenSource();
         IsExporting = true;
         ResultText = "";

@@ -92,10 +92,9 @@ public sealed class NtfsFile
 }
 
 /// <summary>
-/// NTFS のボリュームを、Windows のアクセス権を通さずに読む。読み出し元には書かない。
-/// P1 で読むのは生きているファイルだけ（消したファイルは P5）。
+/// NTFS のボリュームを、Windows のアクセス権を通さずに読む。読み出し元には書かない。消したファイルは NtfsVolume.Deleted.cs。
 /// </summary>
-public sealed class NtfsVolume
+public sealed partial class NtfsVolume
 {
     private const int RootRecord = 5, VolumeRecord = 3, FirstUserRecord = 24;
     private const int MaxListBytes = 16 << 20;
@@ -196,6 +195,11 @@ public sealed class NtfsVolume
         var record = Load(reference);
         if (record.IsDirectory)
             throw new DiskFormatException("フォルダーは開けません");
+        return Open(record);
+    }
+
+    private NtfsFile Open(MftRecord record)
+    {
         DateTime created = default, modified = default;
         uint attributes = 0;
         if (record.Attributes.FirstOrDefault(a => a is { Type: NtfsAttribute.StandardInformation, Value.Length: >= 0x24 })?.Value is { } info)

@@ -110,6 +110,12 @@ internal sealed class HelperSession(Stream stream)
                 return Json(Source(folder.Id).List(folder.Partition, folder.Path, folder.Reference));
             case "read":
                 return Json(Source(Args<ReadArgs>(args).Id).Read(Args<ReadArgs>(args), ct));
+            case "scan-mft":
+                var scan = Args<ScanArgs>(args);
+                return Json(Source(scan.Id).Volume(scan.Partition).ScanMft(scan.From, ct));
+            case "carve":
+                var carve = Args<CarveArgs>(args);
+                return Json(Source(carve.Id).Carve(carve.Partition, carve.All, carve.From, ct));
             case "hash":
                 var file = Args<PathArgs>(args);
                 return Json(Source(file.Id).Hash(file.Partition, file.Path,

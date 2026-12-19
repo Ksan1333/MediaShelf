@@ -2,8 +2,8 @@ using System.Security.Cryptography;
 
 namespace MediaShelf.Recovery.Salvage;
 
-/// <summary>取り出すパーティション 1 つ。Folder は、書き出し先の中の段（1 つだけなら空）。</summary>
-public sealed record SalvagePart(SalvageTree Tree, SalvageSelection Selection, string Folder);
+/// <summary>取り出すパーティション 1 つ。Folder は、書き出し先の中の段（1 つだけなら空。<c>\</c> で区切れる）。</summary>
+public sealed record SalvagePart(ISalvageFiles Files, string Folder);
 
 /// <summary>進み具合。Bytes は読み終えた大きさ（飛ばした分・失敗した分も含む）。</summary>
 public readonly record struct SalvageProgress(string Current, long Files, long Bytes, int Problems, bool IsChecking);
@@ -63,9 +63,9 @@ public sealed class SalvageCopier
             Directory.CreateDirectory(destination);
             foreach (var part in parts)
             {
-                var root = part.Folder.Length == 0 ? destination : Path.Combine(destination, SalvageNames.Safe(part.Folder));
+                var root = part.Folder.Split('\\', StringSplitOptions.RemoveEmptyEntries).Aggregate(destination, (at, name) => Path.Combine(at, SalvageNames.Safe(name)));
                 void Unread(string path, string reason) => run.Failed.Add(new(Shown(part, path.Length == 0 ? "（一番上のフォルダー）" : path), reason));
-                await foreach (var file in part.Tree.FilesAsync(part.Selection, Unread, ct).ConfigureAwait(false))
+                await foreach (var file in part.Files.FilesAsync(Unread, ct).ConfigureAwait(false))
                 {
                     await CopyOneAsync(run, part, file, root, keepPartial, progress, ct).ConfigureAwait(false);
                     if (run.Waiting >= BatchBytes || run.Batch.Count >= BatchFiles)
@@ -73,7 +73,7 @@ public sealed class SalvageCopier
                     if (run.FailuresInRow >= FailuresBeforeCheck)
                     {
                         run.FailuresInRow = 0;
-                        await EnsureAliveAsync(part.Tree, ct).ConfigureAwait(false);
+                        await EnsureAliveAsync(part.Files, ct).ConfigureAwait(false);
                     }
                 }
             }
@@ -122,7 +122,7 @@ public sealed class SalvageCopier
             var slash = file.Path.LastIndexOf('\\');
             var wanted = Path.Combine(FolderFor(run, root, slash < 0 ? "" : file.Path[..slash]), SalvageNames.Safe(file.Path[(slash + 1)..]));
             // 索引の大きさ・日時は古いことがあるので、中身を開いて分かる正しい値で比べる
-            var chunk = await part.Tree.ReadAsync(file.Entry.Reference, 0, ChunkSize, ct).ConfigureAwait(false);
+            var chunk = await part.Files.ReadAsync(file, 0, ChunkSize, ct).ConfigureAwait(false);
             expected = chunk.Size;
             if (IsDone(run, wanted, chunk) || IsDone(run, SalvageNames.Insert(wanted, ".partial"), chunk))
             {
@@ -143,7 +143,7 @@ public sealed class SalvageCopier
                 {
                     at += chunk.Data.Length;
                     // 書いている間に、次の塊を読んでおく
-                    var ahead = at < chunk.Size ? part.Tree.ReadAsync(file.Entry.Reference, at, (int)Math.Min(ChunkSize, chunk.Size - at), ct) : null;
+                    var ahead = at < chunk.Size ? part.Files.ReadAsync(file, at, (int)Math.Min(ChunkSize, chunk.Size - at), ct) : null;
                     try
                     {
                         sha.AppendData(chunk.Data);
@@ -265,7 +265,8 @@ public sealed class SalvageCopier
             var there = new FileInfo(path);
             if (!there.Exists)
                 return false;
-            if (there.Length == source.Size && (there.LastWriteTimeUtc - source.ModifiedUtc).Duration() <= TimeSpan.FromSeconds(2))
+            // 形で探したものには日時がない。名前にディスクの場所が入っているので、大きさだけで比べる
+            if (there.Length == source.Size && (source.ModifiedUtc.Year < 1601 || (there.LastWriteTimeUtc - source.ModifiedUtc).Duration() <= TimeSpan.FromSeconds(2)))
             {
                 run.Used.Add(path);
                 return true;
@@ -299,11 +300,11 @@ public sealed class SalvageCopier
     }
 
     /// <summary>読めないファイルが続いたら、ディスクがまだ答えるかを確かめる（外れていたら、残りを 1 件ずつ失敗にしない）。</summary>
-    private static async Task EnsureAliveAsync(SalvageTree tree, CancellationToken ct)
+    private static async Task EnsureAliveAsync(ISalvageFiles files, CancellationToken ct)
     {
         try
         {
-            await tree.PingAsync(ct).ConfigureAwait(false);
+            await files.PingAsync(ct).ConfigureAwait(false);
         }
         catch (SalvageReadException ex)
         {

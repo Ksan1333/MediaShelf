@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using MediaShelf.Recovery.Carving;
 using MediaShelf.Recovery.Ntfs;
 using MediaShelf.Recovery.Salvage;
 
@@ -68,7 +69,7 @@ public sealed class SalvageTests(DiskFixture fixture) : IClassFixture<DiskFixtur
     // ---- 本物の NTFS から ----
 
     private SalvagePart Part(ISalvageDisk disk, SalvageSelection? selection = null, string name = "") =>
-        new(new SalvageTree(disk, 1), selection ?? SalvageSelection.From(SalvagePreset.Everything, []), name);
+        new(new SalvageTree(disk, 1).Choose(selection ?? SalvageSelection.From(SalvagePreset.Everything, [])), name);
 
     private VolumeDisk Fixture(params long[] bad)
     {
@@ -271,6 +272,12 @@ public sealed class SalvageTests(DiskFixture fixture) : IClassFixture<DiskFixtur
             opened.ReadTolerant(offset, buffer, out var bad, ct);
             return Task.FromResult(new ReadResult(opened.Size, opened.CreatedUtc, opened.ModifiedUtc, buffer, bad));
         }
+
+        public Task<MftChunk> ScanMftAsync(int partition, long from, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<CarveChunk> CarveAsync(int partition, bool all, long from, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<ReadResult> ReadFoundAsync(int partition, SalvageKind kind, ulong value, long length, long offset, int count, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FakeDisk : Dictionary<ulong, NtfsEntry[]>, ISalvageDisk
@@ -286,5 +293,11 @@ public sealed class SalvageTests(DiskFixture fixture) : IClassFixture<DiskFixtur
 
         public Task<ReadResult> ReadAsync(int partition, NtfsReference file, long offset, int count, CancellationToken ct) =>
             Task.FromResult(new ReadResult(3, When, When, [1, 2, 3], 0));
+
+        public Task<MftChunk> ScanMftAsync(int partition, long from, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<CarveChunk> CarveAsync(int partition, bool all, long from, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<ReadResult> ReadFoundAsync(int partition, SalvageKind kind, ulong value, long length, long offset, int count, CancellationToken ct) => throw new NotSupportedException();
     }
 }

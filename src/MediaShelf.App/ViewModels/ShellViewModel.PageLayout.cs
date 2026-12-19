@@ -60,7 +60,7 @@ public sealed partial class ShellViewModel
             if (SelectedNav is not { } nav)
                 return [];
             if (IsInSalvage)
-                return [new PageCrumb(nav.Label, nav, false), new PageCrumb(SalvageLabel, null, true)];
+                return [new PageCrumb(nav.Label, nav, false), new PageCrumb(Recovery.StepTitle, null, true)];
             NavItem? parent = nav.IsMedia ? _nav.FirstOrDefault(n => n is { Label: MediaHubLabel, IsMedia: false, IsFolderBrowser: false })
                 : nav.Host is { } host ? _nav.FirstOrDefault(n => n.Label == host && n.Host is null) : null;
             return parent is null || ReferenceEquals(parent, nav)

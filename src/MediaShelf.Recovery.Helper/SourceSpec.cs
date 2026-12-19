@@ -47,7 +47,8 @@ internal sealed class OpenSource : IDisposable
 {
     private readonly IBlockSource source;
     private readonly Dictionary<int, Ntfs.NtfsVolume> volumes = [];
-    private readonly List<(int Partition, ulong Reference, Ntfs.NtfsFile File)> files = [];
+    private readonly List<(int Partition, SalvageKind Kind, ulong Reference, Ntfs.NtfsFile File)> files = [];
+    private readonly Dictionary<int, FreeSpaceSource> free = [];
 
     public OpenSource(string spec)
     {
@@ -106,26 +107,80 @@ internal sealed class OpenSource : IDisposable
     {
         if (args.Offset < 0 || args.Count is < 0 or > ReadArgs.MaxCount)
             throw new IOException("頼みの形が正しくありません");
-        var file = OpenFile(args.Partition, args.Reference);
+        if (args.Kind is SalvageKind.CarvedFree or SalvageKind.CarvedAll)
+            return ReadCarved(args, ct);
+        var file = OpenFile(args.Partition, args.Kind, args.Reference);
         var buffer = new byte[(int)Math.Clamp(file.Size - args.Offset, 0, args.Count)];
         file.ReadTolerant(args.Offset, buffer, out var bad, ct);
         return new(file.Size, file.CreatedUtc, file.ModifiedUtc, buffer, bad);
     }
 
+    /// <summary>少し、形で探す。空いている場所の並びは、はじめの 1 回だけ作る。</summary>
+    public Carving.CarveChunk Carve(int partition, bool all, long from, CancellationToken ct)
+    {
+        var area = Area(partition, all);
+        // NTFS のファイルはクラスターの頭から始まる。形の分からない場所は、セクターごとに見る
+        var step = volumes.TryGetValue(partition, out var volume) ? volume.ClusterSize : 512;
+        return Carving.Carver.Scan(area, step, from, area is FreeSpaceSource free ? free.PositionOf : at => at, ct);
+    }
+
+    private IBlockSource Area(int partition, bool all)
+    {
+        if (partition == 0)
+            return all ? source : throw new IOException("頼みの形が正しくありません");
+        if (all)
+            return Partitions.FirstOrDefault(p => p.Number == partition) is { } part ? new SliceBlockSource(source, part.Offset, part.Length) : throw new DiskFormatException($"パーティション {partition} はありません");
+        lock (free)
+            return free.TryGetValue(partition, out var known) ? known : free[partition] = Volume(partition).FreeSpace();
+    }
+
+    private ReadResult ReadCarved(ReadArgs args, CancellationToken ct)
+    {
+        const int Piece = 4096;
+        var area = Area(args.Partition, args.Kind == SalvageKind.CarvedAll);
+        var start = (long)args.Reference;
+        if (start < 0 || args.Length < 0 || start > area.Length - args.Length)
+            throw new DiskFormatException("ディスクの終わりを越えた場所を指しています");
+        var buffer = new byte[(int)Math.Clamp(args.Length - args.Offset, 0, args.Count)];
+        var bad = 0;
+        try
+        {
+            area.ReadExactly(start + args.Offset, buffer);
+        }
+        catch (BadSectorException)
+        {
+            for (var done = 0; done < buffer.Length; done += Piece)
+            {
+                ct.ThrowIfCancellationRequested();
+                var part = buffer.AsSpan(done, Math.Min(Piece, buffer.Length - done));
+                try
+                {
+                    area.ReadExactly(start + args.Offset + done, part);
+                }
+                catch (BadSectorException)
+                {
+                    part.Clear();
+                    bad += part.Length;
+                }
+            }
+        }
+        return new(args.Length, default, default, buffer, bad);
+    }
+
     /// <summary>続けて読むファイルは、塊ごとに MFT を引き直さないように、少しだけ覚えておく。</summary>
-    private Ntfs.NtfsFile OpenFile(int partition, ulong reference)
+    private Ntfs.NtfsFile OpenFile(int partition, SalvageKind kind, ulong reference)
     {
         lock (files)
         {
-            if (files.FirstOrDefault(f => f.Partition == partition && f.Reference == reference) is { File: { } known })
+            if (files.FirstOrDefault(f => f.Partition == partition && f.Kind == kind && f.Reference == reference) is { File: { } known })
                 return known;
         }
-        var file = Volume(partition).Open(new Ntfs.NtfsReference(reference));
+        var file = kind == SalvageKind.Deleted ? Volume(partition).OpenDeleted(new(reference)) : Volume(partition).Open(new Ntfs.NtfsReference(reference));
         lock (files)
         {
             if (files.Count >= 8)
                 files.RemoveAt(0);
-            files.Add((partition, reference, file));
+            files.Add((partition, kind, reference, file));
         }
         return file;
     }

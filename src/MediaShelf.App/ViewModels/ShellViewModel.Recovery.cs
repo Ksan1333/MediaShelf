@@ -9,9 +9,6 @@ public sealed partial class ShellViewModel
 {
     public const string RecoveryLabel = "データの救出";
 
-    /// <summary>「取り出す」の中のパンくずの名前。</summary>
-    private const string SalvageLabel = "取り出す";
-
     public bool IsRecoveryPage => SelectedNav?.IsRecovery == true;
 
     private RecoveryViewModel? _recovery;
@@ -30,8 +27,8 @@ public sealed partial class ShellViewModel
         return recovery;
     }
 
-    /// <summary>「データの救出 › 取り出す」の中にいるか。</summary>
-    private bool IsInSalvage => IsRecoveryPage && _recovery is { ShowFiles: true };
+    /// <summary>「データの救出 › 取り出す」など、カードの 1 つ先にいるか。</summary>
+    private bool IsInSalvage => IsRecoveryPage && _recovery is { ShowCards: false };
 
     /// <summary>アプリを終えるとき: 写している途中なら止め（写し終えた分は残る）、管理者の Helper を終わらせる。</summary>
     internal Task StopRecoveryForExitAsync() => _recovery?.EndSessionsAsync() ?? Task.CompletedTask;

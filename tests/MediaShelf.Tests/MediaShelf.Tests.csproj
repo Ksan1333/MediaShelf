@@ -24,6 +24,7 @@
 
   <ItemGroup>
     <!-- データの救出の Helper で開く、小さな NTFS の複製 -->
+    <Compile Include="..\MediaShelf.Recovery.Tests\DeletedFixture.cs" Link="DeletedFixture.cs" />
     <None Include="..\MediaShelf.Recovery.Tests\Fixtures\ntfs-live.zip" Link="Fixtures\ntfs-live.zip" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\MediaShelf.Recovery.Tests\Fixtures\ntfs-live.zip')" />
   </ItemGroup>
 

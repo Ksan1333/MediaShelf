@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using MediaShelf.Platform;
 using MediaShelf.Recovery;
+using MediaShelf.Recovery.Carving;
 using MediaShelf.Recovery.Ntfs;
 using MediaShelf.Recovery.Salvage;
 
@@ -99,6 +100,15 @@ public sealed class RecoveryGateway(string? helper = null) : IRecoveryGateway
 
         public Task<ReadResult> ReadAsync(int partition, NtfsReference file, long offset, int count, CancellationToken ct) =>
             AskAsync<ReadResult>("read", new ReadArgs(source, partition, file.Value, offset, count), ct);
+
+        public Task<MftChunk> ScanMftAsync(int partition, long from, CancellationToken ct) =>
+            AskAsync<MftChunk>("scan-mft", new ScanArgs(source, partition, from), ct);
+
+        public Task<CarveChunk> CarveAsync(int partition, bool all, long from, CancellationToken ct) =>
+            AskAsync<CarveChunk>("carve", new CarveArgs(source, partition, all, from), ct);
+
+        public Task<ReadResult> ReadFoundAsync(int partition, SalvageKind kind, ulong value, long length, long offset, int count, CancellationToken ct) =>
+            AskAsync<ReadResult>("read", new ReadArgs(source, partition, value, offset, count, kind, length), ct);
 
         private async Task<T> AskAsync<T>(string command, object args, CancellationToken ct)
         {

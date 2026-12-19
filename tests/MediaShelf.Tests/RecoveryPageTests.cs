@@ -48,7 +48,7 @@ public sealed class RecoveryPageTests : IDisposable
 
         await page.OpenPendingAsync();
         Assert.Equal([true], disks.Started);
-        Assert.Equal(["取り出す"], page.Cards.Where(c => c.IsUsable).Select(c => c.Title));
+        Assert.Equal(["取り出す", "ごみ箱", "消したファイル", "形で探す"], page.Cards.Where(c => c.IsUsable).Select(c => c.Title));
         Assert.Contains("パーティション 3", page.Message);
 
         page.SelectDisk(disks.ListDisks()[1]); // ほかを見て、戻る
@@ -96,7 +96,132 @@ public sealed class RecoveryPageTests : IDisposable
         var empty = Page(new RecoverySample { OnlyManagement = true });
         await RecoverySample.ShowAsync(empty, "opened");
         Assert.Contains("管理用の領域だけ", empty.Message);
-        Assert.All(empty.Cards, c => Assert.False(c.IsUsable));
+        Assert.Equal(["形で探す"], empty.Cards.Where(c => c.IsUsable).Select(c => c.Title)); // 一覧が読めなくても、ディスク全体から探せる
+    });
+
+    [Fact]
+    public Task RecycleBin_IsListedWithTheOriginalNames_AndCounted() => OnUi(async () =>
+    {
+        var page = Page(new RecoverySample());
+        await RecoverySample.ShowAsync(page, "recycle");
+        var found = page.Found!;
+        Assert.True(page.ShowFound);
+        Assert.Equal("ごみ箱", page.StepTitle);
+        Assert.Equal(["架空の海.jpg", "架空の花火.mp4", "2009", "$RDDDDD4.zip"], found.Rows.Select(r => r.Name)); // 消した日時の新しい順
+        Assert.Equal("元の場所が不明", found.Rows[^1].Folder);
+        Assert.NotNull(found.Preview);
+        Assert.Equal("4 件・650.0 MB", page.SelectionText); // フォルダーは中の 2 件で数える。最後の 1 つは外してある
+        Assert.True(page.CanExport);
+
+        page.GoUp();
+        Assert.True(page.ShowCards);
+        await page.OpenCardAsync(page.Cards.First(c => c.Step == RecoveryStep.Files)); // 下の欄は、作業ごとの数に替わる
+        await page.Counting;
+        Assert.StartsWith("7 件・", page.SelectionText);
+        await page.OpenCardAsync(page.Cards.First(c => c.Step == RecoveryStep.Recycle));
+        await page.Counting;
+        Assert.Equal("4 件・650.0 MB", page.SelectionText);
+        Assert.Same(found, page.Found); // 見つけたものは、ディスクを閉じるまで残る
+    });
+
+    [Fact]
+    public Task DeletedFiles_AreFilteredSortedAndChosen() => OnUi(async () =>
+    {
+        var page = Page(new RecoverySample());
+        await RecoverySample.ShowAsync(page, "deleted");
+        var found = page.Found!;
+        Assert.Equal(5, found.Rows.Count);
+        Assert.Contains("中身のない 1 件", found.SummaryText);
+        Assert.Equal(@"架空の写真\2010", found.Rows[0].Folder);
+        Assert.Equal(("良い", "一部上書き"), (found.Rows[0].StateText, found.Rows[1].StateText));
+        Assert.Equal("元のフォルダーが不明", found.Rows.Single(r => r.Name == "架空の報告.pdf").Folder);
+
+        found.ShowsLost = true;
+        await found.RefreshAsync();
+        var lost = found.Rows.Single(r => r.Name == "架空の発表会.mp4");
+        found.Toggle(lost);
+        Assert.False(lost.IsChecked); // 中身のないものは選べない
+
+        found.ClearChecks();
+        Assert.Equal("取り出すものを選んでください", page.ExportHint);
+        found.Kind = "画像";
+        await found.RefreshAsync();
+        Assert.Equal(["架空の夏.jpg", "架空の秋.jpg"], found.Rows.Select(r => r.Name));
+        await found.SortByAsync(RecoveryFoundSort.Size);
+        await found.SortByAsync(RecoveryFoundSort.Size);
+        Assert.Equal(["架空の秋.jpg", "架空の夏.jpg"], found.Rows.Select(r => r.Name));
+        found.CheckShown(); // 絞り込んだ分だけ
+        await page.Counting;
+        Assert.Equal("2 件・7.0 MB", page.SelectionText);
+        found.SearchText = "2010";
+        await found.RefreshAsync();
+        Assert.Equal(2, found.Rows.Count); // 場所の文字でも絞れる
+    });
+
+    [Fact]
+    public Task Carving_WaitsForTheButton_AndCanBeStoppedAndContinued() => OnUi(async () =>
+    {
+        var page = Page(new RecoverySample());
+        await RecoverySample.ShowAsync(page, "opened");
+        await page.OpenCardAsync(page.Cards.First(c => c.Step == RecoveryStep.Carved));
+        var found = page.Found!;
+        Assert.Equal(("調べる", false), (found.StartLabel, found.IsSearching));
+        var searching = found.SearchAsync();
+        while (!found.ProgressText.Contains("4 件"))
+            await Task.Delay(10);
+        Assert.Equal("中止", found.StartLabel);
+        Assert.Contains("調べている間", page.ExportHint);
+        found.StartOrStopCommand.Execute(null);
+        await searching;
+        Assert.Equal("続きから調べる", found.StartLabel);
+        Assert.Contains("途中でやめました", found.Message);
+        Assert.Equal(4, found.Rows.Count); // 見つかった分は残る
+        Assert.Equal(("carved_1A2B3000.jpg", "途中まで"), (found.Rows[0].Name, found.Rows[3].StateText));
+
+        await found.SearchAsync();
+        Assert.Equal("もう一度調べる", found.StartLabel);
+        Assert.Equal(4, found.Rows.Count); // 続きからなので、同じものは増えない
+        Assert.Equal(2, _ended.Count);
+    });
+
+    /// <summary>通し: 本物の Helper で、複製の中の消したファイルを見つけて書き出す。</summary>
+    [Fact]
+    public Task DeletedFile_InAnImage_IsFoundAndWritten() => OnUi(async () =>
+    {
+        var image = Path.Combine(_root, "架空のディスク.img");
+        using (var zip = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "ntfs-live.zip")))
+            zip.GetEntry("disk.img")!.ExtractToFile(image);
+        File.WriteAllBytes(image, MediaShelf.Recovery.Tests.DeletedFixture.Fill(File.ReadAllBytes(image)));
+        var output = Directory.CreateDirectory(Path.Combine(_root, "出力")).FullName;
+        var page = Page(new RecoveryGateway(Path.Combine(AppContext.BaseDirectory, "MediaShelf.Recovery.Helper.exe")));
+        try
+        {
+            await page.OpenImageAsync(image);
+            await page.OpenCardAsync(page.Cards.First(c => c.Step == RecoveryStep.Deleted));
+            var found = page.Found!;
+            var row = found.Rows.Single(r => r.Name == "消した.bin");
+            Assert.Equal("良い", row.StateText);
+            found.Toggle(row);
+            await page.Counting;
+            await page.SetDestinationAsync(output);
+            await page.ExportAsync();
+            Assert.False(page.HasProblems, page.ResultText);
+            Assert.Equal(MediaShelf.Recovery.Tests.DeletedFixture.Content, File.ReadAllBytes(Path.Combine(page.Destination!, "消したファイル", "消した.bin")));
+
+            page.BackToCards();
+            await page.OpenCardAsync(page.Cards.First(c => c.Step == RecoveryStep.Carved));
+            await page.Found!.SearchAsync();
+            Assert.Equal("もう一度調べる", page.Found.StartLabel); // 空いている場所を最後まで読めた
+            page.BackToCards();
+            await page.OpenCardAsync(page.Cards.First(c => c.Step == RecoveryStep.Recycle));
+            Assert.Equal("ごみ箱は空です", page.Found.Message);
+        }
+        finally
+        {
+            await page.EndSessionsAsync();
+        }
+        for (var i = 0; i < 100 && !CanWrite(image); i++)
+            await Task.Delay(50);
     });
 
     [Fact]
