@@ -1,5 +1,4 @@
 using System.IO;
-using System.Net;
 using System.Net.Http;
 using MediaShelf.Collecting;
 using MediaShelf.Organizing;
@@ -23,19 +22,18 @@ internal sealed class NewReleaseWatcher
     public const string FileName = "new-releases.json";
 
     private readonly NewReleaseStore _store;
-    private readonly HttpClient _http;
-    private readonly Func<DateTimeOffset> _now;
-    private readonly TimeSpan _gap;
-    private DateTimeOffset _lastNdl = DateTimeOffset.MinValue;
-    private DateTimeOffset _restUntil = DateTimeOffset.MinValue;
+    private readonly LookupWeb _web;
 
-    public NewReleaseWatcher(string dataDirectory, HttpMessageHandler? handler = null, Func<DateTimeOffset>? now = null, TimeSpan? gap = null)
+    public NewReleaseWatcher(string dataDirectory, LookupWeb web)
     {
         _store = new NewReleaseStore(Path.Combine(dataDirectory, FileName));
-        _http = new HttpClient(handler ?? new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(30) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"MediaShelf/{typeof(NewReleaseWatcher).Assembly.GetName().Version?.ToString(3) ?? "0"} (personal library; new volume check)");
-        _now = now ?? (() => DateTimeOffset.Now);
-        _gap = gap ?? TimeSpan.FromSeconds(20);
+        _web = web;
+    }
+
+    /// <summary>テスト用: 決めた返事をする相手で作る。</summary>
+    internal NewReleaseWatcher(string dataDirectory, HttpMessageHandler? handler, Func<DateTimeOffset>? now = null, TimeSpan? gap = null)
+        : this(dataDirectory, new LookupWeb(handler, now, gap, gap))
+    {
     }
 
     /// <summary>今わかっている新刊。</summary>
@@ -64,8 +62,8 @@ internal sealed class NewReleaseWatcher
         var done = 0;
         foreach (var s in owned)
         {
-            if (_now() < _restUntil) break;
-            if (!NewReleases.IsDue(_store.Get(s.Key), _now())) continue;
+            if (_web.IsResting) break;
+            if (!NewReleases.IsDue(_store.Get(s.Key), _web.Now)) continue;
             if (await LookUpAsync(s, cancellationToken) is not { } check) break;
             _store.Put(check);
             done++;
@@ -77,9 +75,9 @@ internal sealed class NewReleaseWatcher
     /// <summary>1 シリーズを調べる。途中で止まったら null（覚えない）。</summary>
     private async Task<SeriesCheck?> LookUpAsync(OwnedSeries s, CancellationToken ct)
     {
-        var from = DateOnly.FromDateTime(_now().LocalDateTime).AddYears(-NewReleases.YearsBack);
-        SeriesCheck Found(string query, (string Title, IReadOnlyList<ReleaseVolume> Volumes) hit) => new(s.Key, query, _now(), hit.Title, hit.Volumes);
-        SeriesCheck NotFound(string? query) => new(s.Key, query, _now(), null, []);
+        var from = DateOnly.FromDateTime(_web.Now.LocalDateTime).AddYears(-NewReleases.YearsBack);
+        SeriesCheck Found(string query, (string Title, IReadOnlyList<ReleaseVolume> Volumes) hit) => new(s.Key, query, _web.Now, hit.Title, hit.Volumes);
+        SeriesCheck NotFound(string? query) => new(s.Key, query, _web.Now, null, []);
 
         if (!s.Name.All(char.IsAscii))
         {
@@ -93,7 +91,7 @@ internal sealed class NewReleaseWatcher
             if (NewReleases.Match(reading, isReading: true, books) is { } hit) return Found(reading, hit);
         }
         // 読みで当たらない（英語の混じった名前など）：英語版 Wikipedia で日本語の題名を探して引き直す
-        if (await GetAsync(NewReleases.WikipediaUrl(s.Name), ct) is not { } json) return null;
+        if (await _web.WikipediaAsync(NewReleases.WikipediaUrl(s.Name), ct) is not { } json) return null;
         foreach (var title in NewReleases.ParseWikipedia(json).Take(2))
         {
             if (await NdlAsync(title, from, ct) is not { } books) return null;
@@ -102,39 +100,13 @@ internal sealed class NewReleaseWatcher
         return NotFound(null);
     }
 
-    private async Task<IReadOnlyList<BookRecord>?> NdlAsync(string title, DateOnly from, CancellationToken ct)
-    {
-        var wait = _lastNdl + _gap - _now();
-        if (wait > TimeSpan.Zero) await Task.Delay(wait, ct);
-        _lastNdl = _now();
-        if (await GetAsync(NewReleases.NdlUrl(title, from), ct) is not { } xml) return null;
-        try { return NewReleases.ParseNdl(xml); }
-        catch (System.Xml.XmlException) { return null; }
-    }
-
-    private async Task<string?> GetAsync(Uri url, CancellationToken ct)
-    {
-        try
-        {
-            using var response = await _http.GetAsync(url, ct);
-            if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
-            {
-                _restUntil = _now() + TimeSpan.FromHours(1);
-                return null;
-            }
-            return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(ct) : null;
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
-        {
-            return null;
-        }
-    }
+    private Task<IReadOnlyList<BookRecord>?> NdlAsync(string title, DateOnly from, CancellationToken ct) => _web.BooksAsync(NewReleases.NdlUrl(title, from), ct);
 
     /// <summary>
     /// 持っている漫画から、シリーズと持っている最後の巻を作る。名前に巻の番号がある作品と、巻をまとめた zip（中の巻の名前の番号）を使う。
-    /// 番号のない 1 冊・「最終巻」のあるシリーズは入れない。works は（名前, 本体のフルパス）。
+    /// 番号のない 1 冊は入れない。「最終巻」のあるシリーズは、finished のときだけ入れる（番号の分かる巻の、いちばん後ろの番号を使う）。works は（名前, 本体のフルパス）。
     /// </summary>
-    internal static IReadOnlyList<OwnedSeries> OwnedSeriesOf(IEnumerable<(string Title, string? Path)> works, Func<string, IReadOnlyList<string>>? entries = null)
+    internal static IReadOnlyList<OwnedSeries> OwnedSeriesOf(IEnumerable<(string Title, string? Path)> works, Func<string, IReadOnlyList<string>>? entries = null, bool finished = false)
     {
         entries ??= path => VolumeBundles.IsVolumeFolder(path) || VolumeBundles.IsBundle(path) ? VolumeBundles.EntryNames(path) : [];
         var marks = new List<(string Key, string Name, double Number)>();
@@ -160,8 +132,8 @@ internal sealed class NewReleaseWatcher
             marks.AddRange(numbers.Select(x => (key, name, x)));
         }
         return [.. marks.GroupBy(m => m.Key)
-            .Where(g => g.All(m => m.Number < SeriesGrouper.LastNumber))
-            .Select(g => new OwnedSeries(g.Key, g.First().Name, g.Max(m => m.Number)))
+            .Where(g => finished || g.All(m => m.Number < SeriesGrouper.LastNumber))
+            .Select(g => new OwnedSeries(g.Key, g.First().Name, g.Where(m => m.Number < SeriesGrouper.LastNumber).Select(m => m.Number).DefaultIfEmpty().Max()))
             .OrderBy(s => s.Key, StringComparer.Ordinal)];
     }
 

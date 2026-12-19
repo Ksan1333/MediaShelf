@@ -237,7 +237,7 @@ public sealed partial class LibraryService
             {
                 if (store.FindWorkIds(root.Root.Id, [target]).Count > 0 || store.FindWorkIds(root.Root.Id, [Relative(bundle)]) is not [var id, ..])
                     continue;
-                var parsed = CreateNameParser().Parse(target, WorkUnit.Folder);
+                var parsed = ReadName(CreateNameParser(), target, WorkUnit.Folder, MediaKind.Manga);
                 RetryWhileBusy(() => store.RelocateWork(id, [(Relative(bundle), target)], parsed.Title, parsed.Facts, form: (WorkUnit.Folder, WorkDetector.VolumeFolderReason)));
             }
             foreach (var id in store.FindWorkIds(root.Root.Id, plan.Members.Where(m => !File.Exists(m)).Select(Relative)))

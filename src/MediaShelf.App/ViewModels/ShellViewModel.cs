@@ -214,6 +214,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _lastDuplicates = view.LastDuplicates;
         HoverToPreview = view.HoverToPreview;
         _checkNewReleases = view.CheckNewReleases;
+        _lookUpSeriesNames = view.LookUpSeriesNames;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         SplitRatio = ClampSplitRatio(view.SplitRatio);
         ShowWorkInfoOnOpen = view.ShowWorkInfo;
@@ -342,6 +343,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SideTabs: TabsInSidebar,
             DateRail: DateRail,
             CheckNewReleases: CheckNewReleases,
+            LookUpSeriesNames: LookUpSeriesNames,
             LibraryHome: _libraryHome.Path,
             Theme: Look.Theme, Skin: Look.Skin, BackgroundPicture: Look.Picture, BackgroundStrength: Look.Strength,
             Keys: KeyMap.Save(),

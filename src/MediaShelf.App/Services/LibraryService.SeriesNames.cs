@@ -1,0 +1,57 @@
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Scanning.Naming;
+
+namespace MediaShelf.App.Services;
+
+/// <summary>調べて分かった、作品の題名と作者。</summary>
+public sealed record SeriesNaming(string Title, IReadOnlyList<string> Authors);
+
+// ---- 漫画の題名と作者（2026-12-19。調べるのは Collect/SeriesInfoWatcher） ----
+public sealed partial class LibraryService
+{
+    /// <summary>作者の値が、調べた結果から来た印（名前の読み取りの番号 P1〜P22 と同じ所に入れる）。</summary>
+    public const string SeriesPattern = "series";
+
+    /// <summary>名前から作った題名に、調べた題名と作者があれば返す（アプリが入れる。なければ重ねない）。</summary>
+    public Func<string, SeriesNaming?>? SeriesNames { get; set; }
+
+    private IReadOnlyList<WorkCandidate> WithSeriesNames(IReadOnlyList<WorkCandidate> works) =>
+        SeriesNames is null ? works : [.. works.Select(w =>
+        {
+            var (title, facts) = WithSeriesName(w.Title, w.Facts, w.Kind);
+            return w with { Title = title, Facts = facts };
+        })];
+
+    private (string Title, IReadOnlyList<NameFact> Facts) WithSeriesName(string title, IReadOnlyList<NameFact> facts, MediaKind kind)
+    {
+        if (kind != MediaKind.Manga || SeriesNames?.Invoke(title) is not { } naming)
+            return (title, facts);
+        return (naming.Title, facts.Any(f => f.Field == NameFields.Author) ? facts : [.. facts, .. naming.Authors.Select(a => new NameFact(NameFields.Author, a, SeriesPattern))]);
+    }
+
+    /// <summary>作品の名前を読み、調べた題名と作者があれば重ねる。</summary>
+    private ParsedName ReadName(NameParser parser, string path, WorkUnit unit, MediaKind kind)
+    {
+        var parsed = parser.Parse(path, unit);
+        var (title, facts) = WithSeriesName(parsed.Title, parsed.Facts, kind);
+        return new(title, facts);
+    }
+
+    /// <summary>名前から作った題名（調べた題名を重ねる前。走査で付くものと同じ）。</summary>
+    public string NameTitleOf(WorkSummary work) => CreateNameParser().Parse(work.SourcePath, work.Unit).Title;
+
+    /// <summary>
+    /// もう取り込んである漫画の題名と作者を、名前から読み直して、調べた結果を重ねる（手で直した題名と作者・名前から読めた作者は変えない。
+    /// 「元の名前のまま」にしたシリーズは、名前から作った題名に戻る）。変わった作品の ID を返す。
+    /// </summary>
+    public IReadOnlyList<string> ApplySeriesNames(IReadOnlyList<WorkSummary> works)
+    {
+        var parser = CreateNameParser();
+        return store.SetSeriesNames([.. works.Where(w => w.Kind == MediaKind.Manga && w.Unit != WorkUnit.Group).Select(w =>
+        {
+            var read = ReadName(parser, w.SourcePath, w.Unit, w.Kind);
+            return (w.Id, read.Title, (IReadOnlyList<string>)[.. read.Facts.Where(f => f.Pattern == SeriesPattern).Select(f => f.Value)]);
+        })], SeriesPattern);
+    }
+}

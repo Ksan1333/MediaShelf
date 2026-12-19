@@ -56,7 +56,7 @@ public sealed partial class HomeViewModel : ObservableObject
     /// <summary>カードの文だけを書き直す（バックアップの進み具合が変わったとき）。</summary>
     internal void Show()
     {
-        var cards = Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes);
+        var cards = Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes, _shell.UndecidedSeries);
         if (!cards.SequenceEqual(Cards))
             Cards = cards;
     }
@@ -70,7 +70,8 @@ public sealed partial class HomeViewModel : ObservableObject
 
     /// <param name="backupRunning">バックアップの途中なら、その割合（分からなければ空）。</param>
     /// <param name="newVolumes">持っている漫画の新刊（あれば 5 枚目のカードを出す）。</param>
-    internal static IReadOnlyList<HomeCard> Describe(HomeNumbers n, string? backupRunning, DateTime nowUtc, IReadOnlyList<Collect.NewVolume>? newVolumes = null) =>
+    /// <param name="undecidedSeries">題名を選んでもらうのを待っているシリーズの数（あれば最後にカードを出す）。</param>
+    internal static IReadOnlyList<HomeCard> Describe(HomeNumbers n, string? backupRunning, DateTime nowUtc, IReadOnlyList<Collect.NewVolume>? newVolumes = null, int undecidedSeries = 0) =>
     [
         new("新着の整理", "", n.Inbox is { } inbox ? $"{inbox:N0} 件" : "…", n.Inbox == 0 ? "新着はありません" : "新着を整理する"),
         new(ShellViewModel.DownloadsLabel, "",
@@ -79,6 +80,7 @@ public sealed partial class HomeViewModel : ObservableObject
         new(ShellViewModel.ResultsLabel, "", n.Unrated is { } images ? $"{images:N0} 枚" : "…", "選んでいない生成結果"),
         Backup(n.Backups, backupRunning, nowUtc),
         .. NewVolumesCard(newVolumes, DateOnly.FromDateTime(nowUtc.ToLocalTime())),
+        .. undecidedSeries > 0 ? [new HomeCard(ShellViewModel.SeriesCandidatesLabel, "\uE8D2", $"{undecidedSeries:N0} シリーズ", "題名と作者を選ぶ")] : Array.Empty<HomeCard>(),
     ];
 
     /// <summary>新刊のカード（新刊がなければ出さない）。1 か月以内に出た・出る巻があれば目立たせる。</summary>

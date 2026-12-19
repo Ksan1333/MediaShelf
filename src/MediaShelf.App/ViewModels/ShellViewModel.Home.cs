@@ -51,6 +51,11 @@ public sealed partial class ShellViewModel
             ShowNewVolumes();
             return;
         }
+        if (label == SeriesCandidatesLabel)
+        {
+            _ = ChooseSeriesNamesAsync();
+            return;
+        }
         if (_nav.FirstOrDefault(n => n.Label == label) is { } nav && IsNavReachable(nav))
             SelectedNav = nav;
     }

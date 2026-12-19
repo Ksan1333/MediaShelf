@@ -60,6 +60,66 @@ public sealed partial class CatalogStore
         transaction.Commit();
     }
 
+    /// <summary>
+    /// 調べた題名と作者を入れる（pattern は、その作者の値の印）。手で直した題名・作者と、名前から読めた作者は変えない。前に入れた作者は入れ替える。
+    /// 変わった作品の ID を返す。
+    /// </summary>
+    public IReadOnlyList<string> SetSeriesNames(IReadOnlyList<(string WorkId, string Title, IReadOnlyList<string> Authors)> works, string pattern)
+    {
+        if (works.Count == 0)
+            return [];
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var retitle = Command(connection, transaction, $"""
+            UPDATE works SET title = $title, updated_at = $now
+            WHERE id = $id AND title <> $title AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = '{TitleField}');
+            """);
+        using var authors = Command(connection, transaction, "SELECT value FROM work_facts WHERE work_id = $id AND field = 'author' AND pattern = $pattern ORDER BY rowid;");
+        using var clear = Command(connection, transaction, "DELETE FROM work_facts WHERE work_id = $id AND field = 'author' AND pattern = $pattern;");
+        using var hasOther = Command(connection, transaction, """
+            SELECT EXISTS (SELECT 1 FROM work_facts WHERE work_id = $id AND field = 'author' AND pattern <> $pattern)
+                OR EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'fact:author')
+                OR NOT EXISTS (SELECT 1 FROM works WHERE id = $id);
+            """);
+        using var add = Command(connection, transaction, "INSERT OR IGNORE INTO work_facts (work_id, field, value, pattern) VALUES ($id, 'author', $value, $pattern);");
+        using var touch = Command(connection, transaction, "UPDATE works SET updated_at = $now WHERE id = $id;");
+        var now = Utc(DateTime.UtcNow);
+        var changed = new List<string>();
+        foreach (var (id, title, values) in works)
+        {
+            foreach (var command in new[] { retitle, authors, clear, hasOther, add, touch })
+            {
+                command.Parameters.Clear();
+                command.Parameters.AddWithValue("$id", id);
+                command.Parameters.AddWithValue("$pattern", pattern);
+                command.Parameters.AddWithValue("$now", now);
+            }
+            retitle.Parameters.AddWithValue("$title", title);
+            var isChanged = retitle.ExecuteNonQuery() > 0;
+            IReadOnlyList<string> wanted = Convert.ToInt32(hasOther.ExecuteScalar(), CultureInfo.InvariantCulture) != 0 ? [] : values;
+            var had = new List<string>();
+            using (var reader = authors.ExecuteReader())
+                while (reader.Read())
+                    had.Add(reader.GetString(0));
+            if (!had.SequenceEqual(wanted))
+            {
+                clear.ExecuteNonQuery();
+                var value = add.Parameters.Add("$value", SqliteType.Text);
+                foreach (var author in wanted)
+                {
+                    value.Value = author;
+                    add.ExecuteNonQuery();
+                }
+                touch.ExecuteNonQuery();
+                isChanged = true;
+            }
+            if (isChanged)
+                changed.Add(id);
+        }
+        transaction.Commit();
+        return changed;
+    }
+
     /// <summary>作品の年齢区分を直接付ける。null ならフォルダーの既定に戻す（§5.9）。</summary>
     public void SetAgeRatingManually(string workId, AgeRating? rating) => SetAgeRatingManually([workId], rating);
 

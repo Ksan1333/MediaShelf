@@ -8,7 +8,11 @@ using System.Xml.Linq;
 namespace MediaShelf.Collecting;
 
 /// <summary>国立国会図書館サーチの本 1 冊（OpenSearch の item）。Issued は「2026」「2026-07」「2026-12-11」の形（分からなければ null）。</summary>
-public sealed record BookRecord(string Title, string? Reading, double? Volume, string? Issued, string? Publisher, bool IsBook, bool Domestic, string Link, string? Isbn);
+public sealed record BookRecord(string Title, string? Reading, double? Volume, string? Issued, string? Publisher, bool IsBook, bool Domestic, string Link, string? Isbn)
+{
+    /// <summary>作者（「姓, 名」の形）。</summary>
+    public IReadOnlyList<string> Creators { get; init; } = [];
+}
 
 /// <summary>シリーズの 1 巻（見つけた巻）。</summary>
 public sealed record ReleaseVolume(double Volume, string Title, string? Issued, string Link, string? Isbn);
@@ -180,7 +184,10 @@ public static partial class NewReleases
                 publisher,
                 IsBook: categories.Contains("図書"),
                 Domestic: place is null ? publisher is null || !publisher.All(char.IsAscii) : place == "JP",
-                link.Trim(), isbn?.Trim()));
+                link.Trim(), isbn?.Trim())
+            {
+                Creators = [.. item.Elements(Dc + "creator").Select(c => c.Value.Trim()).Where(c => c.Length > 0).Distinct()],
+            });
         }
         return list;
     }

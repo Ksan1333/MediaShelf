@@ -79,6 +79,7 @@ public static class NavTiles
         "GPUの温度" => Color.FromRgb(0xC2, 0x4B, 0x2F),
         "生成のコツ" => Color.FromRgb(0x6B, 0x7F, 0x3A),
         "新刊" => Color.FromRgb(0xE5, 0x6B, 0x3C), // 2026-12-18: ホームの新刊のカード
+        "題名の候補" => Color.FromRgb(0x2F, 0x8F, 0xB3), // 2026-12-19: ホームの、漫画の題名を選ぶカード
         "スマホから見る" => Color.FromRgb(0xBF, 0x5A, 0xF2),
         "コミケモード" => Color.FromRgb(0xE5, 0x6B, 0xC4),
         "データの救出" => Color.FromRgb(0xE0, 0x7A, 0x3F),

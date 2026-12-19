@@ -441,6 +441,8 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public IReadOnlySet<string> TagKeys => _tagKeys ??= Work.Tags.Select(TagNames.Key).ToHashSet(StringComparer.Ordinal);
     private HashSet<string>? _tagKeys;
 
+    public bool IsManga => Work.Kind == MediaKind.Manga;
+
     public bool IsFavorite => Work.IsFavorite;
 
     // ---- ★評価・色ラベル（2026-11-22 ユーザー希望「★評価・色ラベル」）----

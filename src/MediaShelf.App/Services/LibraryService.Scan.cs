@@ -343,7 +343,7 @@ public sealed partial class LibraryService
     /// <summary>走査の後半: 読んだ結果を DB に書く。</summary>
     private ScanSummary ApplyScanRead(RootStatus root, ScanRead read)
     {
-        var summary = store.ApplyScan(root.Root.Id, read.Candidates, read.Issues, read.Started, read.Unreadable, read.Present, read.Scope);
+        var summary = store.ApplyScan(root.Root.Id, WithSeriesNames(read.Candidates), read.Issues, read.Started, read.Unreadable, read.Present, read.Scope);
         return summary;
     }
 

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using MediaShelf.App.Collect;
-using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -43,7 +42,7 @@ public sealed partial class ShellViewModel
     {
         if (!CheckNewReleases || IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory) || _releaseLoop is { IsCompleted: false })
             return;
-        _releaseWatcher = watcher ?? _releaseWatcher ?? new NewReleaseWatcher(_dataDirectory);
+        _releaseWatcher = watcher ?? _releaseWatcher ?? new NewReleaseWatcher(_dataDirectory, LookupWeb);
         _releaseStop = new CancellationTokenSource();
         _releaseLoop = WatchReleasesAsync(firstDelay ?? TimeSpan.FromMinutes(1), _releaseStop.Token);
     }
@@ -70,14 +69,10 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>
-    /// 持っている漫画から、シリーズを作る処理（今の一覧を受け取っておき、裏で呼ぶ）。見るのは、基本のメディア（漫画・書類）と「巻をまとめる」メディアに
-    /// 入っている作品だけ（同人誌などの自分で足したメディアの名前は外へ送らない）。R18 とつながっていないドライブの作品も除く。
-    /// </summary>
+    /// <summary>持っている漫画から、シリーズを作る処理（今の一覧を受け取っておき、裏で呼ぶ）。</summary>
     private Func<IReadOnlyList<OwnedSeries>> OwnedSeriesReader()
     {
-        var shelves = _matchers.Where(m => !m.Media.Hidden && (m.Media.BuiltinKey == BuiltinMedia.Document || m.Media.MergeVolumes)).ToList();
-        var works = _allWorks.Where(w => w.Kind == MediaKind.Manga && w.Availability == Availability.Online && w.AgeRating != AgeRating.R18 && shelves.Any(m => m.Contains(w))).ToList();
+        var works = LookupWorks();
         var roots = _roots;
         return () => NewReleaseWatcher.OwnedSeriesOf(works.Select(w => (w.Title, _library.FullPathOf(w, roots))));
     }

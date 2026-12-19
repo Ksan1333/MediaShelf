@@ -473,6 +473,7 @@ public static class SnapshotScenario
                 {
                     // 2026-12-18: 新刊のカードの見本（架空のシリーズ）
                     shell.ShowNewVolumes([new("A", "架空のまんが", 3, "2027-01-09", "https://ndlsearch.ndl.go.jp/", 2, 1), new("B", "星空の測量士", 7, "2026-11", "https://ndlsearch.ndl.go.jp/", 5, 2)]);
+                    shell.ShowUndecidedSeries(12); // 2026-12-19: 題名の候補のカードの見本
                     Wait(shell.Home.Loading);
                 }
                 if (shell.IsPostView)

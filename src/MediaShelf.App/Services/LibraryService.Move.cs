@@ -79,7 +79,7 @@ public sealed partial class LibraryService
         var newSource = work.Unit == WorkUnit.Group
             ? Path.Combine(Path.GetDirectoryName(moves[0].Item2) ?? "", Path.GetFileName(work.SourcePath))
             : moves[0].Item2;
-        var parsed = CreateNameParser().Parse(newSource, work.Unit);
+        var parsed = ReadName(CreateNameParser(), newSource, work.Unit, work.Kind);
         var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
         try
         {

@@ -136,7 +136,7 @@ public sealed partial class LibraryService
         {
             var newSource = string.Equals(work.SourcePath, fromRelative, StringComparison.OrdinalIgnoreCase)
                 ? toRelative : toRelative + work.SourcePath[fromRelative.Length..];
-            var parsed = parser.Parse(newSource, work.Unit);
+            var parsed = ReadName(parser, newSource, work.Unit, work.Kind);
             var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
             RetryWhileBusy(() => store.RelocateWork(work.Id, [(fromRelative, toRelative)], title, parsed.Facts));
         }
@@ -263,7 +263,7 @@ public sealed partial class LibraryService
                         || work.SourcePath.StartsWith(m.From + "\\", StringComparison.OrdinalIgnoreCase)) is not { From: not null } move)
                     continue;
                 var newSource = move.To + work.SourcePath[move.From.Length..];
-                var parsed = parser.Parse(newSource, work.Unit);
+                var parsed = ReadName(parser, newSource, work.Unit, work.Kind);
                 var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(newSource)) : parsed.Title;
                 RetryWhileBusy(() => store.RelocateWork(work.Id, [(move.From, move.To)], title, parsed.Facts));
             }
@@ -327,7 +327,7 @@ public sealed partial class LibraryService
             return kept;
         if (WorkFileOperations.ExecuteRename(plan, journal) is { } error)
             return error;
-        var parsed = CreateNameParser().Parse(plan.ToSourcePath, work.Unit);
+        var parsed = ReadName(CreateNameParser(), plan.ToSourcePath, work.Unit, work.Kind);
         var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(plan.ToSourcePath)) : parsed.Title;
         try
         {

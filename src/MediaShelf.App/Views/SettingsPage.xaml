@@ -494,6 +494,13 @@
                                               Help="漫画のシリーズの名前を国立国会図書館サーチ（読みで当たらなければ Wikipedia）に送り、持っている最後の巻より新しい巻を探します。1 シリーズ 7 日に 1 回、20 秒に 1 件ずつ調べます。R18 の作品は調べません。" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
+                <views:SettingsGroup Header="漫画の題名と作者" Margin="0,0,0,20" Words="題名 タイトル 作者 自動 調べる 国立国会図書館 Wikipedia 漫画 シリーズ">
+                    <views:SettingsRows>
+                        <views:SettingsSwitch x:Name="LookUpSeriesNamesCheck" Content="漫画の題名と作者を調べて入れる" IsChecked="{Binding LookUpSeriesNames}"
+                                              Note="題名か読みが完全に同じものだけを入れます。迷うものは、ホームの「題名の候補」で選べます"
+                                              Help="漫画のシリーズの名前を Wikipedia と国立国会図書館サーチに送り、日本語の題名と作者を探します。ファイルの名前は変えません。R18 の作品と、自分で足したメディアの作品は調べません。オフにしても、入れた題名と作者は残ります。" />
+                    </views:SettingsRows>
+                </views:SettingsGroup>
                 <TextBlock x:Name="CollectSettingsEmpty" Style="{StaticResource SettingsNote}" Visibility="Collapsed"
                            Text="左の一覧の「集める」の「サイト」で MediaPick から引き継ぐと、ここで設定できます。" />
                 <ContentControl x:Name="CollectSettingsHost" Focusable="False" />
