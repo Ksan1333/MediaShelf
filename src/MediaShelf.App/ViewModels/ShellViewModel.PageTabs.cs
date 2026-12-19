@@ -145,7 +145,7 @@ public partial class ShellViewModel
     }
 
     /// <summary>左の一覧の項目でも、タブでも、選んで開ける項目か（隠したメディアは開けない）。</summary>
-    private bool IsNavReachable(NavItem item) => item.Media is not { Hidden: true };
+    private bool IsNavReachable(NavItem item) => item.Media is not { Hidden: true } && (FeatureOf(item.Label) is not { } feature || _features.IsOn(feature));
 
     private void RaisePageTabs()
     {

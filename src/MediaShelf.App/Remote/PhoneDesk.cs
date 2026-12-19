@@ -2,6 +2,7 @@ using System.Windows.Threading;
 using MediaShelf.App.Collect;
 using MediaShelf.App.Create;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Features;
 using MediaShelf.Remote.Desk;
 
 namespace MediaShelf.App.Remote;
@@ -53,6 +54,10 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
             }
             var answer = await dispatcher.InvokeAsync(async () =>
             {
+                if (request.Op.StartsWith("create", StringComparison.Ordinal) && !shell.IsFeatureOn(Feature.Create))
+                    return DeskChannel.Refuse("「作る」は、PC の設定で切っています");
+                if (CollectOps.Contains(request.Op) && !shell.IsFeatureOn(Feature.Collect))
+                    return DeskChannel.Refuse("「集める」は、PC の設定で切っています");
                 if (request.Op.StartsWith("create", StringComparison.Ordinal))
                     return create is null ? DeskChannel.Refuse("PC の「作る」を使えません") : await create.AnswerAsync(request);
                 if (!CollectOps.Contains(request.Op))

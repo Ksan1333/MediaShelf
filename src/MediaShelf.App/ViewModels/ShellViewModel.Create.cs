@@ -94,7 +94,7 @@ public sealed partial class ShellViewModel
     public void OpenCreatePage(string? label)
     {
         if (_nav.FirstOrDefault(n => n.IsCreate && n.Label == label) is { } nav)
-            SelectedNav = nav;
+            GoToNav(nav);
     }
 
     /// <summary>プロンプトの画面を、キャラクターの一覧で開く（1 人もいない間は、ふだんタブを出していないため）。</summary>

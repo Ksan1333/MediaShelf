@@ -6,6 +6,7 @@ using MediaShelf.App.AiTagging;
 using MediaShelf.App.Collect;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Features;
 using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
@@ -111,7 +112,7 @@ public sealed partial class ShellViewModel
     private FolderItem? MenuDiskFolder => IsFolderMode && _menuCard is FolderItem { Location.IsDisk: true } folder ? folder : null;
 
     /// <summary>右クリックの「AI でタグを付ける」を出すか（対象に画像・写真・マンガがあるとき。フォルダー画面のフォルダーはいつも）。</summary>
-    public bool CanTagWithAiMenu => MenuDiskFolder is not null || AiTargetsOf(null).Any(t => IsAiTarget(t.Work));
+    public bool CanTagWithAiMenu => IsFeatureOn(Feature.AiTags) && (MenuDiskFolder is not null || AiTargetsOf(null).Any(t => IsAiTarget(t.Work)));
 
     /// <summary>「AI でタグを付ける（3 件）」。フォルダー画面のフォルダーは、中を探すのは押してからなので「（中の画像・ドキュメントすべて）」。</summary>
     public string TagWithAiMenuText
@@ -364,7 +365,7 @@ public sealed partial class ShellViewModel
             }
             await RefreshFileAiAsync();
         }
-        if (!AiTagWhenRegistered || IsAiTagging || added.Count == 0)
+        if (!IsFeatureOn(Feature.AiTags) || !AiTagWhenRegistered || IsAiTagging || added.Count == 0)
             return;
         RefreshAiModelState();
         if (!IsAiModelInstalled)

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Features;
 using MediaShelf.Remote;
 
 namespace MediaShelf.App.Remote;
@@ -155,6 +156,8 @@ internal sealed class ServerHost(Application app)
                 Shelf = shelf,
                 Comike = _comike,
                 Marks = () => new ViewSettingsStore(Path.Combine(work, "settings.json")).Load() is { } view ? (view.ShowRatings, view.ShowBookmarks) : default,
+                FeaturesOff = () => new FeatureFlags(new ViewSettingsStore(Path.Combine(work, "settings.json")).Load().Features, existing: true) is var f
+                    ? [.. FeatureFlags.All.Where(x => !f.IsOn(x.Id)).Select(x => x.Key)] : [],
                 Desk = desk,
                 Play = new GamePlayer(desk), // 2026-12-18: Go の中でゲームを遊ぶ（ADR 0022）
                 Books = shelf,

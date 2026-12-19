@@ -135,6 +135,17 @@ public partial class App : Application
         var library = AppComposition.CreateLibrary(dataDirectory, database);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
         var create = shell.Create = AppComposition.CreateCreateHub(dataDirectory); // 2026-12-16: 作る（Kiln の統合）
+        shell.PhoneServer = new(Remote.ServerControl.IsRunning, () =>
+        {
+            var autostart = Remote.ServerControl.AutostartEnabled();
+            Remote.ServerControl.SetAutostart(false);
+            Remote.ServerControl.Quit(TimeSpan.FromSeconds(15));
+            return autostart;
+        }, autostart =>
+        {
+            if (autostart && Remote.ServerControl.SetAutostart(true))
+                Remote.ServerControl.StartIfEnabled();
+        });
         // 2026-11-20 フリーズ対策の見張り: 画面のスレッドが 0.5 秒以上止まったら、直前の操作などを crash.log に 1 行残す（仕様書の 11.6）
         _stallMonitor = new UiStallMonitor(Dispatcher, () => new UiStallContext(Collect.Downloads.DownloadService.Running, shell.IsBackupInProgress),
             sampleStack: UiStackSampler.Read);
@@ -261,7 +272,8 @@ public partial class App : Application
         RenderWarmup.Stop(); // 2026-12-15: 先に始めておいた描画の準備（Program）は、ここで役目が終わる
         Remote.DeskChannel.Listen(desk.HandleAsync, _listening.Token);
         // 2026-11-30: スマホから見るサーバーを「Windows の起動時に起動」にしていて、動いていなければ（更新のあと・トレイから終了したあと）裏で起こす
-        _ = Task.Run(Remote.ServerControl.StartIfEnabled);
+        if (shell.IsFeatureOn(Core.Features.Feature.Phone))
+            _ = Task.Run(Remote.ServerControl.StartIfEnabled);
         // ほかのアプリ（Hiroi など）から「このファイルを開いて」と頼まれたら、窓を前に出して開く（v1.13.0）。
         // 窓ができるまでに届いたものは、ここで開く（2026-11-22。窓を前に出すのは InstanceMessages）
         // 2026-11-30: スマホから見るサーバーのトレイの「設定を開く」（--remote-page）で起動した

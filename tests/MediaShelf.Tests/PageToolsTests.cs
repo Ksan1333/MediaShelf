@@ -123,6 +123,7 @@ public sealed class PageToolsTests : IDisposable
         var shell = Shell();
         var view = new ShellView { DataContext = shell };
         shell.SelectedNav = Nav(shell, "設定");
+        shell.SettingsSection = "メディア"; // はじめの節は「機能」（2026-12-19）
         UiThread.Layout(view, 1280, 800);
         var open = (Button)view.FindPart("OpenTagListButton")!;
         Assert.True(IsShown(open));

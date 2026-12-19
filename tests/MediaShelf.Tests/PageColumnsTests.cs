@@ -287,7 +287,7 @@ public sealed class PageColumnsTests : IDisposable
     });
 
     private static readonly string[] SettingsParts =
-        ["SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
+        ["SettingsSectionFeatures", "SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
 
     private static string[] ShownSettings(ShellView view) =>
         [.. SettingsParts.Where(name => ((UIElement)view.FindPart(name)!).Visibility == Visibility.Visible)];
@@ -355,8 +355,8 @@ public sealed class PageColumnsTests : IDisposable
 
         shell.PageUpCommand.Execute(null);
         UiThread.Layout(view, Ordinary, 800);
-        Assert.Equal(("", "メディア"), (shell.SettingsSearch, shell.SettingsSection));
-        Assert.Equal(["SettingsSectionMedia"], ShownSettings(view));
+        Assert.Equal(("", "機能"), (shell.SettingsSearch, shell.SettingsSection));
+        Assert.Equal(["SettingsSectionFeatures"], ShownSettings(view));
         Assert.Equal("", shell.ShortcutSearch);
         shell.SelectSettingsSectionCommand.Execute("表示");
         UiThread.Layout(view, Ordinary, 800);

@@ -9,12 +9,14 @@ namespace MediaShelf.App.ViewModels;
 // 上の検索欄に言葉を入れると、全部の節から当たった項目だけを並べる（画面側。ShellView.Settings.cs）。
 public sealed partial class ShellViewModel
 {
+    public const string FeatureSettings = "機能";
+    public const string CollectSettings = "集める";
     private const string MediaSettings = "メディア";
     private const string WindowsSettings = "Windows との連携";
     private const string DataSettings = "データと削除";
 
     /// <summary>設定の節の名前（左のツリーの並び）。</summary>
-    public static IReadOnlyList<string> SettingsSections { get; } = [MediaSettings, "表示", KeyboardSection, "集める", CreateSection, WindowsSettings, DataSettings];
+    public static IReadOnlyList<string> SettingsSections { get; } = [FeatureSettings, MediaSettings, "表示", KeyboardSection, CollectSettings, CreateSection, WindowsSettings, DataSettings];
 
     /// <summary>節の中のまとまりの名前と、その節（Ctrl+K の候補・タグの一覧からの戻り先）。</summary>
     public static IReadOnlyDictionary<string, string> SettingsPlaces { get; } = new Dictionary<string, string>
@@ -27,7 +29,7 @@ public sealed partial class ShellViewModel
     /// <summary>いま出している節。</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(SettingsCrumbText))]
-    public partial string SettingsSection { get; set; } = MediaSettings;
+    public partial string SettingsSection { get; set; } = FeatureSettings;
 
     partial void OnSettingsSectionChanged(string value)
     {
@@ -68,6 +70,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>設定の左のツリー（節ごとに 1 行。選んだ印は SettingsSection に合わせる）。</summary>
     public IReadOnlyList<SideTreeNode> SettingsTree => _settingsTree ??= SettingsSections
+        .Where(section => section != CreateSection || IsFeatureOn(Core.Features.Feature.Create))
         .Select(section => new SideTreeNode(SideNodeKind.Group, section, section, toolTip: $"「{section}」の設定へ")
         {
             Glyph = SettingsGlyph(section),
@@ -83,10 +86,11 @@ public sealed partial class ShellViewModel
 
     private static string SettingsGlyph(string section) => section switch
     {
+        FeatureSettings => "\uE71D",
         MediaSettings => "\uE8B7",
         "表示" => "\uE890",
         KeyboardSection => "\uE765",
-        "集める" => "\uE896",
+        CollectSettings => "\uE896",
         CreateSection => "\uE790",
         WindowsSettings => "\uE770",
         DataSettings => "\uEDA2",
@@ -98,6 +102,8 @@ public sealed partial class ShellViewModel
     {
         if (place is null || (SettingsSections.Contains(place) ? place : SettingsPlaces.GetValueOrDefault(place)) is not { } section)
             return;
+        if (section == CreateSection && !IsFeatureOn(Core.Features.Feature.Create))
+            (place, section) = (FeatureSettings, FeatureSettings); // 切った機能の節は出さない
         SettingsSearch = "";
         SettingsSection = section;
         SettingsSectionRequested?.Invoke(place);

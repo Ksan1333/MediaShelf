@@ -116,6 +116,13 @@ public static class SettingsSearch
 
     public static void SetOnlyWhenSearched(DependencyObject d, bool value) => d.SetValue(OnlyWhenSearchedProperty, value);
 
+    /// <summary>設定の「機能」で切った機能の行（検索でも出さない。2026-12-19）。</summary>
+    public static readonly DependencyProperty SwitchedOffProperty = DependencyProperty.RegisterAttached("SwitchedOff", typeof(bool), typeof(SettingsSearch), new PropertyMetadata(false));
+
+    public static bool GetSwitchedOff(DependencyObject d) => (bool)d.GetValue(SwitchedOffProperty);
+
+    public static void SetSwitchedOff(DependencyObject d, bool value) => d.SetValue(SwitchedOffProperty, value);
+
     internal static void OnHelpChanged(DependencyObject d, DependencyPropertyChangedEventArgs e) =>
         AutomationProperties.SetHelpText(d, e.NewValue as string ?? "");
 
@@ -130,7 +137,7 @@ public static class SettingsSearch
             var shown = all && (matches is not null || !GetOnlyWhenSearched(group));
             foreach (var row in Find<SettingsRows>(group).SelectMany(r => r.Children.OfType<FrameworkElement>()))
             {
-                var hit = matches is null ? !GetOnlyWhenSearched(row) : all || matches($"{title} {TextOf(row)}");
+                var hit = !GetSwitchedOff(row) && (matches is null ? !GetOnlyWhenSearched(row) : all || matches($"{title} {TextOf(row)}"));
                 row.Visibility = hit ? Visibility.Visible : Visibility.Collapsed;
                 shown |= hit && matches is not null;
             }

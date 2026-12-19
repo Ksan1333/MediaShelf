@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using MediaShelf.App.Create;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Features;
 
 namespace MediaShelf.App.Views;
 
@@ -125,10 +126,12 @@ public partial class SettingsPage : ShellPage
 
     /// <summary>節の要素の名前（SettingsSections の並び）。</summary>
     private static readonly string[] SettingsSectionNames =
-        ["SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
+        ["SettingsSectionFeatures", "SettingsSectionMedia", "SettingsSectionView", "SettingsSectionKeyboard", "SettingsSectionCollect", "SettingsSectionCreate", "SettingsSectionWindows", "SettingsSectionData"];
 
     /// <summary>いま画面に出している節と検索の言葉。</summary>
     private (string Section, string Search)? _shownSettings;
+
+    private (bool Collect, bool Create, bool AiTags) _shownFeatures;
 
     /// <summary>見せるまとまり。中身はあとから伸びるので、ユーザーが自分で動かすまで、その頭に合わせ続ける。</summary>
     private string? _settingsPlace;
@@ -139,15 +142,20 @@ public partial class SettingsPage : ShellPage
     /// <returns>出すものを変えたか。</returns>
     internal bool Update(ShellViewModel shell)
     {
-        if (_shownSettings == (shell.SettingsSection, shell.SettingsSearch))
+        var features = (shell.IsFeatureOn(Feature.Collect), shell.IsFeatureOn(Feature.Create), shell.IsFeatureOn(Feature.AiTags));
+        if (_shownSettings == (shell.SettingsSection, shell.SettingsSearch) && _shownFeatures == features)
             return false;
         if (_shownSettings is null && ShellHost?.TakeSettingsPlace() is { } wanted)
             (_settingsPlace, _flashSettingsPlace) = (wanted, true); // この画面を作る前に選ばれていたまとまり
         _shownSettings = (shell.SettingsSection, shell.SettingsSearch);
+        _shownFeatures = features;
         var matches = shell.SettingsMatcher();
-        if (matches is not null || shell.SettingsSection == ShellViewModel.SettingsSections[3])
+        var collects = shell.IsFeatureOn(Feature.Collect);
+        var creates = shell.IsFeatureOn(Feature.Create);
+        CollectSettingsHost.Visibility = collects ? Visibility.Visible : Visibility.Collapsed; // 新刊・題名は、集めるを切っていても出す
+        if (collects && (matches is not null || shell.SettingsSection == ShellViewModel.CollectSettings))
             ShowCollectSettings(shell); // 集めるの設定は、見るときに作る
-        if (matches is not null || shell.SettingsSection == ShellViewModel.CreateSection)
+        if (creates && (matches is not null || shell.SettingsSection == ShellViewModel.CreateSection))
             ShowCreateSettings(shell);
         var any = false;
         for (var i = 0; i < SettingsSectionNames.Length; i++)
@@ -164,6 +172,7 @@ public partial class SettingsPage : ShellPage
             {
                 shown = SettingsSearch.Filter(element, filter) || filter is null;
             }
+            shown &= creates || name != ShellViewModel.CreateSection;
             element.Visibility = shown && (matches is not null || name == shell.SettingsSection) ? Visibility.Visible : Visibility.Collapsed;
             any |= element.Visibility == Visibility.Visible;
         }

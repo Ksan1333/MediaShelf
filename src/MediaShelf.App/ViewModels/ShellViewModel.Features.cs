@@ -1,0 +1,193 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.Core.Features;
+
+namespace MediaShelf.App.ViewModels;
+
+/// <summary>「スマホから見る」のサーバー（別のプロセス）を、機能の入・切に合わせて止める・起こす口。</summary>
+/// <param name="TurnOff">終わってもらい、Windows の起動時にも起動しないようにする。起動することにしていたら true。</param>
+/// <param name="TurnOn">前に「Windows の起動時に起動」を入れていたら true で、元に戻して起こす。</param>
+public sealed record PhoneServerSwitch(Func<bool> IsRunning, Func<bool> TurnOff, Action<bool> TurnOn);
+
+// 機能の入れ外し（docs/design/features/feature-toggles.md）。切った機能は、サイドバー・ホーム・探す窓・タブの復元に出さない（IsNavReachable）。
+// データは消さないので、入れ直せばそのまま使える。
+public partial class ShellViewModel
+{
+    private FeatureFlags _features;
+
+    /// <summary>切る前に「Windows の起動時に起動」を入れていたか（入れ直したときに戻す）。</summary>
+    private bool _phoneAutostart;
+
+    /// <summary>「スマホから見る」のサーバーを止める・起こす（アプリだけが入れる。テスト・見本では触らない）。</summary>
+    internal PhoneServerSwitch? PhoneServer { get; set; }
+
+    /// <summary>ダウンロードが動いているか（テストで差し替える）。</summary>
+    internal Func<bool> IsDownloading { get; set; } = () => Collect.Downloads.DownloadService.Running > 0;
+
+    /// <summary>切ったときに止める作業（テストで待つ）。</summary>
+    internal Task FeatureStopping { get; private set; } = Task.CompletedTask;
+
+    /// <summary>設定の「機能」の欄の入・切（キーごと）。</summary>
+    public IReadOnlyDictionary<string, FeatureRow> Features => field ??= FeatureFlags.All.ToDictionary(f => f.Key, f => new FeatureRow(this, f));
+
+    public bool IsFeatureOn(Feature feature) => _features.IsOn(feature);
+
+    /// <summary>その画面を持つ機能（いつもある画面は null）。</summary>
+    internal static Feature? FeatureOf(string label) => label switch
+    {
+        SitesLabel or DownloadsLabel => Feature.Collect,
+        GenerateLabel or ResultsLabel or PromptsLabel or ModelsLabel or HeatLabel or GuideLabel => Feature.Create,
+        RemoteLabel => Feature.Phone,
+        ComikeLabel => Feature.Comike,
+        RecoveryLabel => Feature.Recovery,
+        _ => null,
+    };
+
+    /// <summary>その名前の画面を出せるか（切った機能の画面・隠したメディアは出せない）。</summary>
+    internal bool CanShowPage(string label) => _nav.FirstOrDefault(n => n.Label == label) is { } nav && IsNavReachable(nav);
+
+    /// <summary>画面へ移る。切った機能の画面なら、移らずに設定の場所を知らせる。</summary>
+    private void GoToNav(NavItem nav)
+    {
+        if (FeatureOf(nav.Label) is { } feature && !IsFeatureOn(feature))
+            StatusText = $"「{FeatureFlags.InfoOf(feature).Name}」は切ってあります。設定の「{FeatureSettings}」で入れられます";
+        else
+            SelectedNav = nav;
+    }
+
+    /// <summary>切ると止まる作業（なければ null）。</summary>
+    private string? WorkRunningIn(Feature feature) => feature switch
+    {
+        Feature.Create when Create is { } hub && (hub.Run.IsActive || hub.ActiveDownloads > 0) => "生成かモデルのダウンロードが動いています。止めて切ります。",
+        Feature.AiTags when IsAiTagging || IsInstallingAiModel => "AI のタグ付けが動いています。止めて切ります。付け終えた分は残ります。",
+        Feature.Recovery when _recovery is { CanCloseDisk: true } => "ディスクを開いています。閉じて切ります。書き出し終えたファイルは残ります。",
+        Feature.Phone when PhoneServer?.IsRunning() == true => "スマホから、この PC の MediaShelf につながらなくなります。入れ直すと、また同じ端末でつながります。",
+        _ => null,
+    };
+
+    /// <summary>機能を入れる・切る。動いている作業・つながっている機能があれば、先に聞く。変えなかったら false。</summary>
+    public bool SetFeature(Feature feature, bool on)
+    {
+        if (_features.IsOn(feature) == on)
+            return true;
+        var name = FeatureFlags.InfoOf(feature).Name;
+        IReadOnlyList<Feature> together = on ? _features.MissingFor(feature) : _features.DependentsOf(feature);
+        IReadOnlyList<Feature> changed = [feature, .. together];
+        if (!on && changed.Contains(Feature.Collect) && IsDownloading())
+        {
+            StatusText = "ダウンロードが動いています。終わるか、中止してから切ってください";
+            RaiseFeatures();
+            return false;
+        }
+        var details = on ? [] : changed.Select(WorkRunningIn).OfType<string>().ToList();
+        if (together.Count > 0)
+        {
+            var others = string.Join("・", together.Select(f => $"「{FeatureFlags.InfoOf(f).Name}」"));
+            details.Insert(0, on ? $"{others}が要るので、一緒に入れます。" : $"{others}は「{name}」を使うので、一緒に切ります。");
+        }
+        if (details.Count > 0 && !_dialogs.Confirm(on ? $"「{name}」を入れますか？" : $"「{name}」を切りますか？",
+                string.Join("\n", details), [], on ? "入れる" : "切る"))
+        {
+            RaiseFeatures();
+            return false;
+        }
+        if (!on)
+            FeatureStopping = Task.WhenAll(changed.Select(StopWorkOf));
+        foreach (var shell in Group?.Shells ?? [this])
+            shell.UseFeatures(_features.With(feature, on));
+        if (on && changed.Contains(Feature.Phone) && PhoneServer is { } phone)
+        {
+            var autostart = _phoneAutostart;
+            FeatureStopping = Task.Run(() => phone.TurnOn(autostart));
+        }
+        SaveSettings();
+        return true;
+    }
+
+    private async Task StopWorkOf(Feature feature)
+    {
+        switch (feature)
+        {
+            case Feature.Create when Create is { } hub:
+                if (hub.Run.IsActive)
+                    await hub.CancelRunAsync();
+                foreach (var download in hub.Downloads.Where(d => d.IsActive).ToList())
+                    await hub.CancelDownloadAsync(download);
+                break;
+            case Feature.AiTags:
+                _aiTagCancel?.Cancel();
+                _aiModelCancel?.Cancel();
+                break;
+            case Feature.Recovery when _recovery is { CanCloseDisk: true } recovery:
+                await recovery.CloseDiskCommand.ExecuteAsync(null);
+                break;
+            case Feature.Phone when PhoneServer is { } phone:
+                _phoneAutostart = await Task.Run(phone.TurnOff);
+                SaveSettings();
+                break;
+        }
+    }
+
+    private void UseFeatures(FeatureFlags features)
+    {
+        _features = features;
+        NavView.Refresh();
+        if (SelectedNav is { } shown && !IsNavReachable(shown))
+            SelectedNav = _nav.First(n => n.IsHome);
+        RaisePageTabs();
+        _settingsTree = null;
+        OnPropertyChanged(nameof(SettingsTree));
+        Home.RaiseFeatures();
+        OnPropertyChanged(nameof(CanTagWithAiMenu));
+        RaiseFeatures();
+    }
+
+    private void RaiseFeatures()
+    {
+        foreach (var row in Features.Values)
+            row.Refresh();
+    }
+
+    // ---- はじめての人: ホームの「ようこそ」で、使う機能の型を選ぶ（あとから設定で変えられる） ----
+
+    /// <summary>使う機能をまだ選んでいない（新しく入れた人だけ）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsHomeIntro))]
+    public partial bool IsChoosingFeatures { get; internal set; }
+
+    /// <summary>「見て整理する」（look）・「集める・作るも」（make）・「全部」（all）。</summary>
+    [RelayCommand]
+    private void ChooseFeatures(string? set)
+    {
+        IReadOnlyList<Feature> add = set switch
+        {
+            "all" => [.. FeatureFlags.All.Select(f => f.Id)],
+            "make" => [Feature.Collect, Feature.Create, Feature.AiTags],
+            _ => [],
+        };
+        var features = add.Aggregate(new FeatureFlags(null, existing: false), (f, id) => f.With(id, true));
+        IsChoosingFeatures = false;
+        foreach (var shell in Group?.Shells ?? [this])
+            shell.UseFeatures(features);
+        SaveSettings();
+        StatusText = $"使う機能を決めました。設定の「{FeatureSettings}」で、いつでも変えられます";
+    }
+}
+
+/// <summary>設定の「機能」の 1 行。</summary>
+public sealed class FeatureRow(ShellViewModel shell, FeatureInfo info) : ObservableObject
+{
+    public bool IsOn
+    {
+        get => shell.IsFeatureOn(info.Id);
+        set => shell.SetFeature(info.Id, value);
+    }
+
+    public bool IsOff => !IsOn;
+
+    internal void Refresh()
+    {
+        OnPropertyChanged(nameof(IsOn));
+        OnPropertyChanged(nameof(IsOff));
+    }
+}

@@ -23,11 +23,11 @@ public sealed partial class HomeViewModel : ObservableObject
     public HomeViewModel(ShellViewModel shell)
     {
         _shell = shell;
-        Cards = Describe(_numbers, null, DateTime.UtcNow);
+        Cards = Shown(Describe(_numbers, null, DateTime.UtcNow));
     }
 
     /// <summary>よく使う画面（左の一覧の項目と同じ名前・アイコン・色）。</summary>
-    public IReadOnlyList<NavItem> Shortcuts => [.. ShortcutLabels.Select(label => _shell.NavItems.First(n => n.Label == label))];
+    public IReadOnlyList<NavItem> Shortcuts => [.. ShortcutLabels.Where(_shell.CanShowPage).Select(label => _shell.NavItems.First(n => n.Label == label))];
 
     [ObservableProperty]
     public partial IReadOnlyList<HomeCard> Cards { get; private set; }
@@ -56,9 +56,20 @@ public sealed partial class HomeViewModel : ObservableObject
     /// <summary>カードの文だけを書き直す（バックアップの進み具合が変わったとき）。</summary>
     internal void Show()
     {
-        var cards = Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes, _shell.UndecidedSeries);
+        var cards = Shown(Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes, _shell.UndecidedSeries));
         if (!cards.SequenceEqual(Cards))
             Cards = cards;
+    }
+
+    /// <summary>切った機能のカードは出さない（新刊・題名の候補は、画面を持たないのでいつも出す）。</summary>
+    private IReadOnlyList<HomeCard> Shown(IReadOnlyList<HomeCard> cards) =>
+        [.. cards.Where(c => ShellViewModel.FeatureOf(c.Page) is not { } feature || _shell.IsFeatureOn(feature))];
+
+    /// <summary>機能を入れた・切ったとき。</summary>
+    internal void RaiseFeatures()
+    {
+        OnPropertyChanged(nameof(Shortcuts));
+        Show();
     }
 
     /// <summary>アイコンの色を変えたとき（描き直す）。</summary>

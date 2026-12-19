@@ -322,6 +322,18 @@ try {
   await check('公開フォルダーの一覧に作品を出さない', (await js(`document.querySelectorAll('.list.files .item').length`)) === 2);
   await go('#/transfer'); await until(`document.querySelector('[data-files-roots] a')`); await check('PC へ送る', true);
 
+  // ---------- PC で切った機能 ----------
+  const features = async (keys) => { await js(`fetch('/api/mock/off?keys=${keys}')`); await send('Page.reload'); await sleep(500); await until(`document.querySelector('.nav') && (document.querySelector('.nav [aria-disabled]') !== null) === ${keys !== ''}`); };
+  await features('collect,create');
+  await go('#/gallery');
+  await check('切った機能は、下のメニューに淡色で残る', (await js(`[...document.querySelectorAll('.nav a')].map((a) => a.dataset.tab + (a.getAttribute('aria-disabled') ? '-' : '')).join()`)) === 'gallery,saved,resume,collect-,create-');
+  await js(`document.querySelector('.nav [data-tab="create"]').click()`); await sleep(200);
+  await check('押すと、移らずに理由を出す', (await js(`location.hash`)) === '#/gallery' && (await js(`document.body.textContent.includes('PC の設定で切っています')`)));
+  await js(`document.querySelector('.menu-btn').click()`); await sleep(350);
+  await check('サイドバーには出さない（新着の整理は残る）', (await js(`[...document.querySelectorAll('.drawer a')].map((a) => a.dataset.place).filter((k) => ['collect', 'create', 'results', 'inbox'].includes(k)).join()`)) === 'inbox');
+  await features('');
+  await check('入れ直すと元に戻る', (await js(`document.querySelectorAll('.nav [aria-disabled]').length`)) === 0);
+
   // ---------- 外出先 ----------
   await fetch(`http://127.0.0.1:${PORT}/api/mock/place`, { method: 'POST', body: '{"place":"away"}' });
   await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/?away` }); await until(`document.querySelector('.nav') && document.querySelector('.banner')`);

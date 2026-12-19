@@ -1,6 +1,7 @@
 // サイドバー（2026-12-17 ユーザー希望「右にスワイプすることで引き出せるサイドバー」）。中身は PC 版のサイドバーと同じ分け方。
 // いちばん上の画面では、どこからでも右へ払うと指について出てくる。左上のボタンでも出せる。ビューアや配置図は .screen の外にあるので効かない。
 // その下の画面（← のある画面）では、右へ払うと親の画面へ戻る（2026-12-18 ユーザー希望。iPhone の端からのスワイプと同じ行き先。trail.js）。
+import { isOff } from './api.js';
 import { icon } from './icons.js';
 import { currentPlace, goBack, h, swallowNextClick } from './main.js';
 
@@ -14,8 +15,13 @@ const GROUPS = [
 
 let el = null, open = 0, from = null;
 
+// 切った機能の行は出さない（「新着の整理」はいつもある）
+const FEATURE = { collect: 'collect', create: 'create', results: 'create', comike: 'comike' };
+const groups = () => GROUPS.map(([name, list]) => [name, list.filter(([key]) => !isOff(FEATURE[key]))]).filter(([, list]) => list.length);
+window.addEventListener('msgo:features', () => { if (el && !open) { el.remove(); el = null; } });
+
 function build() {
-  el = h(`<div class="drawer" role="dialog" aria-modal="true" aria-label="サイドバー"><div class="shade"></div><nav class="panel"><div class="dhead">MediaShelf</div>${GROUPS.map(([name, list]) =>
+  el = h(`<div class="drawer" role="dialog" aria-modal="true" aria-label="サイドバー"><div class="shade"></div><nav class="panel"><div class="dhead">MediaShelf</div>${groups().map(([name, list]) =>
     `${name ? `<h2>${name}</h2>` : '<hr>'}${list.map(([key, label, href, i]) => `<a href="${href}" data-place="${key}">${icon[i](20)}<span class="grow">${label}</span></a>`).join('')}`).join('')}</nav></div>`);
   el.querySelector('.shade').addEventListener('click', closeDrawer);
   el.addEventListener('click', (e) => { if (e.target.closest('a')) closeDrawer(); });

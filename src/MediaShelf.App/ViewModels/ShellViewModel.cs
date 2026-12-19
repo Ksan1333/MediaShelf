@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Features;
 using MediaShelf.Core.Model;
 using MediaShelf.Core.Platform;
 using MediaShelf.Games;
@@ -121,6 +122,12 @@ public sealed partial class ShellViewModel : ObservableObject
         _opener = opener;
         _dialogs = dialogs;
         _thumbnails = thumbnails;
+        var view = settings?.Load() ?? new ViewSettings();
+        // サイドバーの絞り込みが見るので、一覧を作る前に読む
+        var isNew = settings is { Exists: false };
+        _features = new FeatureFlags(view.Features, existing: !isNew);
+        IsChoosingFeatures = isNew || view.AskFeatures;
+        _phoneAutostart = view.PhoneAutostart;
         // 画面構成は §4。セクション分けはユーザー指定（2026-10-28）
         _nav =
         [
@@ -181,7 +188,6 @@ public sealed partial class ShellViewModel : ObservableObject
         Items = [];
         Rows = [];
         Breadcrumbs = [];
-        var view = settings?.Load() ?? new ViewSettings();
         CardSize = view.CardSize;
         GroupBy = view.GroupBy;
         GroupDisplay = view.GroupDisplay;
@@ -344,6 +350,9 @@ public sealed partial class ShellViewModel : ObservableObject
             DateRail: DateRail,
             CheckNewReleases: CheckNewReleases,
             LookUpSeriesNames: LookUpSeriesNames,
+            Features: _features.ToSaved(),
+            AskFeatures: IsChoosingFeatures,
+            PhoneAutostart: _phoneAutostart,
             LibraryHome: _libraryHome.Path,
             Theme: Look.Theme, Skin: Look.Skin, BackgroundPicture: Look.Picture, BackgroundStrength: Look.Strength,
             Keys: KeyMap.Save(),

@@ -266,7 +266,7 @@ public sealed partial class ShellViewModel
     public void ShowNavPage(string label)
     {
         if (_nav.FirstOrDefault(n => n.Label == label && n.Host is null) is { } nav)
-            SelectedNav = nav;
+            GoToNav(nav);
     }
 
     /// <summary>作者のフォルダーだけを走査し直す。</summary>

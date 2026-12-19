@@ -1,7 +1,7 @@
 // MediaShelf Go：画面の切り替えと、ギャラリー（メディア別のいちばん上と漫画の棚）・シリーズ・作品・送る・設定・ペアリングの画面。
 // 下のメニューは「ギャラリー／保存済み／最後に見たメディア（真ん中・大きく）／集める／作る」、ギャラリーの上は「メディア別／作者別／コミケモード」、
 // 残り（公開フォルダー・新着の整理・送る・設定など）はサイドバー（drawer.js）。2026-12-17 ユーザー決定（ADR 0020）。
-import { api, coverUrl, marks, net, progress, reconnect, settings, store } from './api.js';
+import { api, coverUrl, isOff, marks, net, progress, reconnect, settings, store } from './api.js';
 import { closeComikeMap, showComike } from './comike.js';
 import { comikeToday, sendChanges } from './comike-data.js';
 import { showAuthors } from './authors.js';
@@ -112,8 +112,16 @@ function navBar() {
     // 漫画のほかは、今の画面の上にビューアを重ねる（閉じたら、ここへ戻る）
     if (recent?.media) { e.preventDefault(); openAgain(recent); } else if (!recent) { e.preventDefault(); say('まだ何も開いていません。開いたものを、ここから続けられます。'); }
   });
+  // PC で切った機能は、場所を変えずに淡色にし、押すと理由を出す
+  nav.addEventListener('click', (e) => {
+    const tab = e.target.closest('a[aria-disabled="true"]');
+    if (tab) { e.preventDefault(); say(`「${tab.textContent.trim()}」は、PC の設定で切っています。`); }
+  });
+  markOff(nav);
   return nav;
 }
+const markOff = (nav) => nav?.querySelectorAll('[data-tab]').forEach((a) => { if (isOff(a.dataset.tab)) a.setAttribute('aria-disabled', 'true'); else a.removeAttribute('aria-disabled'); });
+window.addEventListener('msgo:features', () => markOff(document.querySelector('.nav')));
 
 // PC のフォルダーを開くことにしていれば（外出先で確かめたあと）、そこの本も読める
 const canOpen = (id) => net.canReadPc || saved.has(id) || net.canReadFiles;

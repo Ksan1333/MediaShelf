@@ -17,6 +17,9 @@ export const marks = {
   get bookmarks() { return store.get('bookmarks', false); },
 };
 
+/** PC の設定で切ってある機能（'collect'・'create' など） */
+export const isOff = (key) => store.get('off', []).includes(key);
+
 export const settings = {
   // 外出先の扱い：'saved'（外出先では保存済みだけ）・'free'（制限しない）
   get away() { return store.get('away', 'saved'); },
@@ -148,6 +151,8 @@ export async function reconnect() {
   store.set('desk', !!me.desk);
   store.set('ratings', !!me.ratings);
   store.set('bookmarks', !!me.bookmarks);
+  store.set('off', me.off ?? []);
+  window.dispatchEvent(new Event('msgo:features'));
   return true;
 }
 

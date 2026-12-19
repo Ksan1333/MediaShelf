@@ -383,6 +383,10 @@ public static class SnapshotScenario
                 if (options.Page is "サイト" or "ダウンロード")
                     DemoArrivals.Write(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName), MediaShelf.App.Collect.CollectView.CollectFolder(data)); // 架空の届いたもの（2026-12-16）
             }
+            var welcome = options.Page == "ホーム" && options.SettingsTab == "ようこそ"; // 2026-12-19: 新しく入れた人のホーム（作品なし・使い方を選ぶ前）
+            if (welcome)
+                foreach (var r in library.GetRoots().ToList())
+                    library.RemoveRoot(r.Root.Id);
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
                 new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect ? data : null)
             {
@@ -422,6 +426,7 @@ public static class SnapshotScenario
                     shell.OpenNavInNewTabCommand.Execute(shell.NavItems.FirstOrDefault(n => n.Label == label));
                 shell.ActiveTab = firstTab;
             }
+            shell.IsChoosingFeatures = welcome;
             if (options.Page is { } page)
             {
                 shell.LoadTagOriginsNow(); // タグ別は AI のタグと自分で付けたタグだけ（裏で読むのを待たずに描く）

@@ -11,5 +11,5 @@ public sealed partial class ShellViewModel
     public bool IsRemotePage => SelectedNav?.IsRemote == true;
 
     /// <summary>このページを開く。</summary>
-    public void OpenRemotePage() => SelectedNav = _nav.First(n => n.IsRemote);
+    public void OpenRemotePage() => GoToNav(_nav.First(n => n.IsRemote));
 }

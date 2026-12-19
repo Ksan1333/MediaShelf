@@ -14,6 +14,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）] [--split（--open で開いたビューア・動画の左にギャラリーを並べた状態。2026-11-22）]
 /// [--open タイトルの一部（その作品をアプリ内のビューアで開いた画面）] [--open-next N（開いてから N 回ページを送る）] [--contents ファイル名の一部（--open の作品の中身の画面で、そのファイルを選ぶ）] [--play（--open の音声の作品をメニューの「続きから再生」で再生する）] [--preview（新着の整理の右の欄）] [--one-by-one（一括命名の「1 件ずつ確認」）]
 /// [--settings-tab メディア|受信箱|表示|タグ|削除|その他（--page 設定 の節までスクロール。v0.65.0 はタブ、v1.0.2 から 1 ページ）]
+/// [--settings-tab ようこそ（--page ホーム で、新しく入れた人のホーム。2026-12-19）]
 /// [--settings-tab media|author|folder（--page 新着の整理 のまとめ方。2026-11-24）]
 /// [--destination-search 言葉（--page 受信箱 の「入れる先を探す」に入れた状態。v0.81.0）]
 /// [--history（--demo の「夜明けの記録」の名前を一度変えて選んだ状態。名前の履歴は DB にだけ残る）]
@@ -193,7 +194,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--contents" => (contents = value) is not null,
                 "--hover" => (hover = value).Length > 0,
                 "--ext" => (ext = value).Length > 0,
-                "--settings-tab" => ViewModels.ShellViewModel.SettingsSections.Contains(settingsTab = value) || ViewModels.ShellViewModel.SettingsPlaces.ContainsKey(value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value) || ComikeTabs.Contains(value) || page is not null && CreatePages.Contains(page) || page == ViewModels.ShellViewModel.RecoveryLabel || value is "media" or "author" or "folder",
+                "--settings-tab" => (settingsTab = value) == "ようこそ" || ViewModels.ShellViewModel.SettingsSections.Contains(value) || ViewModels.ShellViewModel.SettingsPlaces.ContainsKey(value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value) || ComikeTabs.Contains(value) || page is not null && CreatePages.Contains(page) || page == ViewModels.ShellViewModel.RecoveryLabel || value is "media" or "author" or "folder",
                 "--destination-search" => (destinationSearch = value).Length > 0,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),

@@ -56,13 +56,27 @@
             <!-- まだ作品がないとき -->
             <Border Grid.Row="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" MaxWidth="560" CornerRadius="16" Padding="20,16" Margin="16,16,16,28"
                     Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                    Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
+                    Visibility="{Binding IsHomeIntro, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel>
                     <TextBlock Text="ようこそ" FontSize="18" FontWeight="SemiBold" />
-                    <TextBlock Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" FontSize="14"
+                    <TextBlock Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}" Margin="0,6,0,12" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" FontSize="14"
                                Text="作品のあるフォルダーを選ぶだけです。中身を見て、動画・画像などに自動で分けます。" />
-                    <StackPanel Orientation="Horizontal">
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsHomeWelcome, Converter={StaticResource BoolToVisibility}}">
                         <Button Style="{StaticResource PrimaryButton}" Content="フォルダーを追加…" Command="{Binding AddFoldersCommand}" />
+                    </StackPanel>
+                    <!-- 新しく入れた人だけ（選ぶまで） -->
+                    <StackPanel Margin="0,18,0,0" Visibility="{Binding IsChoosingFeatures, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="使い方を選ぶ" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Margin="0,4,0,10" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" FontSize="13"
+                                   Text="使わない機能は、サイドバーに出しません。あとから設定の「機能」で、1 つずつ変えられます。" />
+                        <WrapPanel>
+                            <Button Style="{StaticResource GhostButton}" Margin="0,0,8,8" Content="見て整理する" Command="{Binding ChooseFeaturesCommand}" CommandParameter="look"
+                                    ToolTip="フォルダー・メディア別・作者別・新着の整理・お手入れ" />
+                            <Button Style="{StaticResource GhostButton}" Margin="0,0,8,8" Content="集める・作るも使う" Command="{Binding ChooseFeaturesCommand}" CommandParameter="make"
+                                    ToolTip="サイトからの保存・画像の生成・AI のタグも使う" />
+                            <Button Style="{StaticResource GhostButton}" Margin="0,0,0,8" Content="全部使う" Command="{Binding ChooseFeaturesCommand}" CommandParameter="all"
+                                    ToolTip="スマホから見る・コミケモード・データの救出も使う" />
+                        </WrapPanel>
                     </StackPanel>
                 </StackPanel>
             </Border>

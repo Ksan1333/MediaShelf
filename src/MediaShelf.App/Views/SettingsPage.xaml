@@ -85,6 +85,27 @@
             </StackPanel.Resources>
             <TextBlock x:Name="SettingsNotFound" Margin="2,24" Visibility="Collapsed" Foreground="{DynamicResource SubtleTextBrush}" Text="この言葉の設定は見つかりません" />
 
+            <StackPanel x:Name="SettingsSectionFeatures" Margin="0,0,0,20">
+                <Label Content="機能" Tag="&#xE71D;" Style="{StaticResource SettingsSectionLabel}" Foreground="{DynamicResource Section1Brush}" />
+                <TextBlock Style="{StaticResource SettingsNote}" Margin="2,0,0,12" Text="切った機能は、サイドバーと右クリックに出さず、裏の作業も動かしません。データは消えないので、入れ直せばすぐ使えます。" />
+                <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
+                    <views:SettingsGroup Header="集める・作る・つなぐ" Words="機能 入れる 切る 隠す サイドバー">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch Content="集める" Note="サイト・ダウンロード" IsChecked="{Binding Features[collect].IsOn}" />
+                            <views:SettingsSwitch Content="作る" Note="生成・生成結果（生成エンジン・ComfyUI）" IsChecked="{Binding Features[create].IsOn}" />
+                            <views:SettingsSwitch Content="スマホから見る" Note="MediaShelf Go・Pocket のサーバー" IsChecked="{Binding Features[phone].IsOn}" />
+                            <views:SettingsSwitch Content="コミケモード" Note="サークルの一覧と地図" IsChecked="{Binding Features[comike].IsOn}" />
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
+                    <views:SettingsGroup Header="探す・調べる" Words="機能 入れる 切る 隠す サイドバー">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch Content="AI のタグ" Note="AI のタグと年齢区分" IsChecked="{Binding Features[ai-tags].IsOn}" />
+                            <views:SettingsSwitch Content="データの救出" Note="古いディスクからファイルを取り出す" IsChecked="{Binding Features[recovery].IsOn}" />
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
+                </views:PageColumns>
+            </StackPanel>
+
             <StackPanel x:Name="SettingsSectionMedia" Margin="0,0,0,20">
                 <Label Content="メディア" Tag="&#xE8B7;" Style="{StaticResource SettingsSectionLabel}" Foreground="{DynamicResource Section1Brush}" />
                 <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
@@ -282,9 +303,9 @@
                                                Help="この件数以上の作品に付いている一般的すぎるタグは、タグの一覧の「すべて」「AI タグ」「自分で付けたタグ」とランダムのタグに出さず、「多すぎるタグ」にまとめます。作品のタグ・絞り込みには今までどおり使えます。">
                                 <ComboBox Width="150" ItemsSource="{x:Static vm:ShellViewModel.TagLimitOptions}" SelectedItem="{Binding TagCommonLimit}" DisplayMemberPath="Label" AutomationProperties.Name="一覧で隠すタグの件数" />
                             </views:SettingsRow>
-                            <views:SettingsSwitch Content="登録したときに、AI でタグを付ける" Note="画像・ドキュメントの年齢区分も決めます" IsChecked="{Binding AiTagWhenRegistered}"
+                            <views:SettingsSwitch views:SettingsSearch.SwitchedOff="{Binding Features[ai-tags].IsOff}" Content="登録したときに、AI でタグを付ける" Note="画像・ドキュメントの年齢区分も決めます" IsChecked="{Binding AiTagWhenRegistered}"
                                                   Help="走査で新しく見つけた画像・ドキュメントに、裏で 1 件ずつ付けます（モデルを入れたときだけ）。手で付けるときは、右クリック →「AI でタグを付ける」。年齢区分は、手で決めた区分がいちばん先で、フォルダーの既定より AI が先です。読み取りはこの PC の中だけで、画像は外へ送りません。" />
-                            <views:SettingsRow Header="AI のモデル" Note="{Binding AiModelStatus}"
+                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[ai-tags].IsOff}" Header="AI のモデル" Note="{Binding AiModelStatus}"
                                                Help="Hugging Face の SmilingWolf/wd-vit-tagger-v3（Apache-2.0）を、押したときだけ取ってきます。">
                                 <StackPanel Orientation="Horizontal">
                                     <Button Style="{StaticResource GhostButton}" Command="{Binding InstallAiModelCommand}" Visibility="{Binding IsAiModelMissing, Converter={StaticResource BoolToVisibility}}">

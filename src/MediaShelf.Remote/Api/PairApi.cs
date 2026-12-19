@@ -75,6 +75,7 @@ internal static class PairApi
         var wake = new JsonArray();
         foreach (var w in st.Options.Host.WakeTargets()) wake.Add(new JsonObject { ["mac"] = w.Mac, ["wired"] = w.Wired });
         var marks = st.Options.Marks?.Invoke() ?? default;
+        var off = st.Options.FeaturesOff?.Invoke() ?? [];
         return Endpoints.Json(new JsonObject
         {
             ["owner"] = caller.IsOwner,
@@ -86,12 +87,14 @@ internal static class PairApi
             ["wake"] = wake,
             ["place"] = await PlaceOfAsync(st, ctx),
             // PC のコミケモードにデータがあるか（MediaShelf Go のギャラリーに「コミケ」を出すか。2026-12-16）
-            ["comike"] = st.Options.Comike?.Events().Count > 0,
+            ["comike"] = !off.Contains("comike") && st.Options.Comike?.Events().Count > 0,
             // ギャラリーに「整理」を出すか（2026-12-17）
             ["desk"] = st.Options.Desk is not null,
             // 作品の★・色ラベルと、しおりを出すか（PC の設定。2026-12-19）
             ["ratings"] = marks.Ratings,
             ["bookmarks"] = marks.Bookmarks,
+            // PC の設定で切ってある機能（下のメニューは場所を変えず、淡色にする。2026-12-19）
+            ["off"] = new JsonArray([.. off.Select(k => JsonValue.Create(k))]),
         });
     }
 

@@ -117,6 +117,9 @@ public sealed record ViewSettings(
     string? LibraryHome = null, // 2026-12-17: メディアのフォルダーを作る場所（null は MediaShelf が選ぶ）
     bool LookUpSeriesNames = true, // 2026-12-19: 漫画の題名と作者を Wikipedia と国立国会図書館サーチで調べて入れる
     bool CheckNewReleases = true, // 2026-12-18: 持っている漫画の新刊を国立国会図書館サーチで調べる（ホームのカード）
+    Dictionary<string, bool>? Features = null, // 2026-12-19: 機能の入・切（FeatureFlags のキー → 入。ないものは初めの値）
+    bool AskFeatures = false, // 2026-12-19: 新しく入れた人が、使う機能の型をまだ選んでいない（ホームの「ようこそ」）
+    bool PhoneAutostart = false, // 2026-12-19: 「スマホから見る」を切る前に「Windows の起動時に起動」を入れていた
     bool DateRail = true, // 2026-12-16: 日付の順の一覧で、スクロールバーの代わりに日付の列を出す
     bool Masonry = false) // 2026-12-15: 段組み。MediaFormatsVersion は 2026-11-28: 1 = zip のメディアに rar・7z を足した（ShellViewModel.AddArchiveFormatsOnceAsync）
 {
@@ -186,6 +189,9 @@ public sealed class ViewSettingsStore(string path)
         WriteIndented = true,
         Converters = { new JsonStringEnumConverter() },
     };
+
+    /// <summary>設定のファイルがある（前から使っている）。</summary>
+    public bool Exists => File.Exists(path);
 
     public ViewSettings Load()
     {

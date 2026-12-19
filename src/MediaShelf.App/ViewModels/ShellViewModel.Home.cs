@@ -18,6 +18,9 @@ public sealed partial class ShellViewModel
     /// <summary>ライブラリにまだ何もない（ホームに「フォルダーを追加」を大きく出す）。</summary>
     public bool IsHomeWelcome => IsHomePage && _worksRead && _allWorks.Count == 0;
 
+    /// <summary>「ようこそ」の枠を出す（作品がないか、使い方をまだ選んでいない）。</summary>
+    public bool IsHomeIntro => IsHomeWelcome || (IsHomePage && IsChoosingFeatures);
+
     /// <summary>アプリの起動のときにホームを開く（テストの既定は「すべて」のまま）。</summary>
     public void ShowHome() => SelectedNav = _nav.First(n => n.IsHome);
 
@@ -26,6 +29,7 @@ public sealed partial class ShellViewModel
         if (!IsHomePage)
             return;
         OnPropertyChanged(nameof(IsHomeWelcome));
+        OnPropertyChanged(nameof(IsHomeIntro));
         Home.Refresh();
     }
 

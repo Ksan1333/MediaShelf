@@ -83,6 +83,7 @@ public sealed class SidebarPartsTests : IDisposable
     {
         _pins.Folders = [new(_temp.Combine("a"), "架空の棚 A")];
         var shell = CreateShell();
+        shell.ChooseFeaturesCommand.Execute("all"); // 設定ファイルのない始まりなので、使う機能を選ぶ（2026-12-19）
         await shell.RefreshPinnedAsync(force: true);
         var view = new ShellView { DataContext = shell };
         var side = (FrameworkElement)view.FindPart("SideScroll")!;
