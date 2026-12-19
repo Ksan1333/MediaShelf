@@ -31,6 +31,9 @@ public interface IDialogService
     /// <summary>画像のファイルを 1 つ選ぶ。キャンセルは null。</summary>
     string? SelectPicture(string title) => null;
 
+    /// <summary>ディスクの複製（.img）を 1 つ選ぶ。キャンセルは null。</summary>
+    string? PickDiskImage(string title) => null;
+
     /// <summary>
     /// フォルダーを複数選ぶ（2026-11-21 ユーザー希望「フォルダを足す画面で複数フォルダを選びたい」。Ctrl・Shift で何個でも選べる）。
     /// キャンセルは空。この画面を持たないもの（テストなど）は PickFolder の 1 つだけを返す。
@@ -144,6 +147,12 @@ public sealed record MediaEditOptions(bool CanChooseOpenAs, Func<IReadOnlyList<M
 
 public sealed class WpfDialogService : IDialogService
 {
+    public string? PickDiskImage(string title)
+    {
+        var dialog = new OpenFileDialog { Title = title, Filter = "ディスクの複製|*.img;*.dd;*.raw;*.bin|すべてのファイル|*.*" };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
     public string? SelectPicture(string title)
     {
         var dialog = new OpenFileDialog { Title = title, Filter = "画像|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff" };

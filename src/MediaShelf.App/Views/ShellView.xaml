@@ -161,6 +161,9 @@
             <!-- コミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」）: 中身は Collect/ComikePage。初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="ComikeHost" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
 
+            <!-- データの救出（2026-12-19）: 中身は RecoveryPage。初めて開いたときに ShellView.xaml.cs で作る -->
+            <ContentControl x:Name="RecoveryHost" Focusable="False" Visibility="{Binding IsRecoveryPage, Converter={StaticResource BoolToVisibility}}" />
+
             <!-- 作る（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデル・GPU の温度。中身は Create/ の画面。初めて開いたときに ShellView.Create.cs で作る -->
             <ContentControl x:Name="CreateHost" Focusable="False" Visibility="{Binding IsCreatePage, Converter={StaticResource BoolToVisibility}}" />
 

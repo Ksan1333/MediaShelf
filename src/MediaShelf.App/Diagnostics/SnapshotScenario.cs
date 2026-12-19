@@ -578,6 +578,8 @@ public static class SnapshotScenario
                     shell.LoadBackups();
                     shell.SeedCare();
                 }
+                if (shell.IsRecoveryPage)
+                    Wait(RecoverySample.ShowAsync(shell.NewRecovery(new RecoverySample()), options.SettingsTab));
                 if (shell.IsBackupPage)
                 {
                     shell.LoadInterrupted();

@@ -56,6 +56,7 @@ foreach ($dir in $publish, $output) { if (Test-Path $dir) { Remove-Item -Recurse
 dotnet publish src\MediaShelf.App\MediaShelf.App.csproj -c Release -r win-x64 --self-contained false -o $publish -nologo
 Check ($LASTEXITCODE -eq 0) 'publish に失敗しました'
 Check (Test-Path (Join-Path $publish 'engine\kiln-engine.exe')) '生成エンジンが入っていません'
+Check (Test-Path (Join-Path $publish 'recovery\MediaShelf.Recovery.Helper.exe')) 'データの救出の Helper が入っていません'
 dotnet tool restore
 # 2026-11-30: スマホから見るサーバー（MediaShelf.exe --server）が ASP.NET Core を使うので、デスクトップに加えて ASP.NET Core のランタイムも入れてもらう
 # 発行元（「インストールされているアプリ」の発行元）は Ksan1333（2026-12-01 ユーザー決定。exe の「会社」は MediaShelf.App.csproj）

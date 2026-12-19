@@ -91,7 +91,7 @@ public sealed class HomeTests : IDisposable
         // 2026-12-16 ユーザー「タグ別の画面がいらないかもしれん。使ったことないから」: タグの一覧は、設定の「タグ」から開く
         Assert.Equal(["フォルダー", "メディア別", "作者別"], shown.Where(n => n.Section == "ライブラリ").Select(n => n.Label));
         // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで」: 重複の上に「スマホから見る」。2026-12-15 ユーザー「できればコミケモードが欲しいんだ。ツールあたりに」
-        Assert.Equal(["お手入れ", "スマホから見る", "コミケモード"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.Equal(["お手入れ", "スマホから見る", "コミケモード", "データの救出"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
         Assert.DoesNotContain(shown, n => n.IsMedia);
         // MediaPick の統合の段階3: 「集める」の欄（サイト、ダウンロード）
         Assert.Equal(["サイト", "ダウンロード", "新着の整理"], shown.Where(n => n.Section == "集める").Select(n => n.Label)); // 2026-12-17 ユーザー指定「新着の整理は集めるの３つ目に」

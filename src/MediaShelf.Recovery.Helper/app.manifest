@@ -4,8 +4,8 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <!-- 物理ディスクを読むには管理者の権限が要る -->
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
+        <!-- 物理ディスクを読むときは、本体が runas で管理者として起動する。複製（.img）を読むときは、ふつうの権限のまま起動する -->
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
       </requestedPrivileges>
     </security>
   </trustInfo>

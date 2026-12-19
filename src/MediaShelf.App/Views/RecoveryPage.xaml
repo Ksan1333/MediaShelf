@@ -1,0 +1,182 @@
+<UserControl x:Class="MediaShelf.App.Views.RecoveryPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
+             xmlns:views="clr-namespace:MediaShelf.App.Views">
+    <!-- データの救出（docs/design/data-recovery.md）: 作業のカードを並べ、「取り出す」を押すと、残っているファイルの一覧に替わる。いちばん下に書き出し先 -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <Style x:Key="TaskCard" TargetType="Button">
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" CornerRadius="12" Padding="12,9" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <DockPanel Margin="16,12,16,12" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontSize="14">
+        <!-- 選んだディスク -->
+        <DockPanel DockPanel.Dock="Top">
+            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" VerticalAlignment="Top" Margin="12,0,0,0" FontSize="13" Padding="12,6" Content="ディスクを閉じる"
+                    Command="{Binding CloseDiskCommand}" IsEnabled="{Binding CanCloseDisk}" ToolTip="読むのをやめて、取り外せるようにする" ToolTipService.ShowOnDisabled="True" />
+            <StackPanel>
+                <WrapPanel>
+                    <TextBlock Text="{Binding Title}" FontSize="18" FontWeight="SemiBold" Margin="0,0,10,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    <ItemsControl ItemsSource="{Binding Badges}" Focusable="False" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border CornerRadius="8" Padding="8,2" Margin="0,2,6,2" Background="{DynamicResource Surface2Brush}">
+                                    <TextBlock Text="{Binding}" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" />
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </WrapPanel>
+                <TextBlock Margin="0,4,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}"
+                           Text="元のディスクには書き込みません。Windows に「フォーマットしますか」「修復しますか」と聞かれても、押さないでください。" />
+            </StackPanel>
+        </DockPanel>
+
+        <!-- 書き出し先（いつも同じ場所） -->
+        <Border x:Name="OutputBar" DockPanel.Dock="Bottom" Margin="0,10,0,0" CornerRadius="12" Padding="14,10" Background="{DynamicResource SurfaceBrush}"
+                Visibility="{Binding ShowFiles, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel>
+                <DockPanel>
+                    <Button x:Name="ExportButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Padding="18,8" Content="書き出す" VerticalAlignment="Center"
+                            Command="{Binding ExportCommand}" IsEnabled="{Binding CanExport}" ToolTip="{Binding ExportHint}" ToolTipService.ShowOnDisabled="True" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="12,0,8,0" Content="書き出し先…" VerticalAlignment="Center" Command="{Binding ChooseDestinationCommand}" />
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock FontWeight="SemiBold" Text="{Binding SelectionText}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DestinationText}" TextTrimming="CharacterEllipsis" ToolTip="{Binding DestinationText}" />
+                    </StackPanel>
+                </DockPanel>
+                <DockPanel Margin="0,8,0,0">
+                    <TextBlock DockPanel.Dock="Right" Margin="12,0,0,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding ExportHint}" />
+                    <CheckBox FontSize="13" IsChecked="{Binding KeepPartial}" Content="読めない所があるファイルも、読めた分だけ置く" ToolTip="名前に .partial が付きます" />
+                </DockPanel>
+                <!-- 終わったあと -->
+                <StackPanel Margin="0,10,0,0" Visibility="{Binding HasResult, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock FontSize="13" TextWrapping="Wrap" Text="{Binding ResultText}" />
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="12,6" Margin="0,0,8,0" Content="新着の整理で開く" Command="{Binding OpenInInboxCommand}" />
+                        <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="12,6" Margin="0,0,8,0" Content="フォルダーを開く" Command="{Binding OpenDestinationCommand}" />
+                        <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="12,6" Content="取り出せなかったもの…" Command="{Binding ShowProblemsCommand}" IsEnabled="{Binding HasProblems}" />
+                    </WrapPanel>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <Grid Margin="0,12,0,0">
+            <!-- 作業のカード（お手入れと同じ形。位置は固定） -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding ShowCards, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <StackPanel Margin="0,0,0,12" Visibility="{Binding HasMessage, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock TextWrapping="Wrap" Text="{Binding Message}" />
+                        <ProgressBar Margin="0,10,0,0" Style="{StaticResource ThinProgressBar}" IsIndeterminate="{Binding IsOpening, Mode=OneWay}" MaxWidth="360" HorizontalAlignment="Left" Width="360"
+                                     Visibility="{Binding IsOpening, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Margin="0,10,0,0" HorizontalAlignment="Left" Style="{StaticResource PrimaryButton}" Padding="18,8" Content="このディスクを開く" Command="{Binding OpenPendingCommand}"
+                                Visibility="{Binding IsPending, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                    <ItemsControl x:Name="Cards" ItemsSource="{Binding Cards}" Focusable="False">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><views:PageColumns MinColumnWidth="200" MaxColumns="4" Fill="Rows" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:RecoveryCard}">
+                                <Button Style="{StaticResource TaskCard}" IsEnabled="{Binding IsUsable}" MinHeight="116" AutomationProperties.Name="{Binding Title}"
+                                        Command="{Binding DataContext.OpenCardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
+                                    <StackPanel Margin="6,4">
+                                        <TextBlock FontFamily="{StaticResource IconFont}" FontSize="24" Text="{Binding Glyph}" Foreground="{DynamicResource Accent2Brush}" />
+                                        <TextBlock Margin="0,10,0,0" Text="{Binding Title}" FontWeight="SemiBold" FontSize="16" />
+                                        <TextBlock Margin="0,2,0,0" Text="{Binding Note}" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" TextWrapping="Wrap" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- 取り出す: 選び方の型・今のフォルダー・一覧 -->
+            <DockPanel Visibility="{Binding ShowFiles, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl DockPanel.Dock="Top" ItemsSource="{Binding Presets}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:RecoveryPreset}">
+                            <Button Style="{StaticResource ChoiceButton}" FontSize="13" Padding="12,6" Margin="0,0,6,0" Content="{Binding Label}" Tag="{Binding IsSelected}"
+                                    Command="{Binding DataContext.ChoosePresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <ItemsControl DockPanel.Dock="Top" Margin="0,8,0,0" ItemsSource="{Binding Crumbs}" Focusable="False">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:RecoveryCrumb}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Style="{StaticResource CrumbButton}" FontSize="13" Content="{Binding Name}"
+                                        Command="{Binding DataContext.GoToCrumbCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                <TextBlock FontFamily="{StaticResource IconFont}" FontSize="9" Text="&#xE76C;" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" Margin="2,0" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock DockPanel.Dock="Top" Margin="8,8,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding RowsMessage}" TextWrapping="Wrap">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding RowsMessage}" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <ListView x:Name="Files" Margin="0,4,0,0" ItemsSource="{Binding Rows}" Background="Transparent" BorderThickness="0" FontSize="13" ItemContainerStyle="{StaticResource DarkListItem}"
+                          SizeChanged="OnFilesSizeChanged" MouseDoubleClick="OnFilesDoubleClick" PreviewKeyDown="OnFilesKeyDown" AutomationProperties.Name="残っているファイル" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListView.View>
+                        <GridView ColumnHeaderContainerStyle="{StaticResource DarkHeader}">
+                            <GridViewColumn x:Name="NameColumn" Header="名前" Width="320">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate DataType="{x:Type vm:RecoveryFileRow}">
+                                        <DockPanel>
+                                            <CheckBox DockPanel.Dock="Left" IsThreeState="False" IsChecked="{Binding IsChecked, Mode=OneWay}" IsEnabled="{Binding CanCheck}" Focusable="False" Click="OnCheckClick" AutomationProperties.Name="{Binding Name}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                            <TextBlock x:Name="Icon" DockPanel.Dock="Left" FontFamily="{StaticResource IconFont}" FontSize="15" Width="24" Text="{Binding Glyph}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        </DockPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsFolder}" Value="True">
+                                                <Setter TargetName="Icon" Property="Foreground" Value="{DynamicResource Accent2Brush}" />
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
+                            <GridViewColumn x:Name="DateColumn" Header="更新日時" Width="140" DisplayMemberBinding="{Binding ModifiedText}" />
+                            <GridViewColumn x:Name="SizeColumn" Header="大きさ" Width="90" DisplayMemberBinding="{Binding SizeText}" />
+                            <GridViewColumn x:Name="KindColumn" Header="種類" Width="90" DisplayMemberBinding="{Binding KindText}" />
+                        </GridView>
+                    </ListView.View>
+                </ListView>
+            </DockPanel>
+        </Grid>
+    </DockPanel>
+</UserControl>

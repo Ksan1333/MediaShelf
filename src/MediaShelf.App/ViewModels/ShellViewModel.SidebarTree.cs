@@ -44,6 +44,8 @@ public sealed partial class ShellViewModel
 
     public bool PaneShowsSettingsTree => IsSettingsPage;
 
+    public bool PaneShowsRecoveryTree => IsRecoveryPage;
+
     /// <summary>作者のページの、ほかの作者へ移る一覧。</summary>
     public bool PaneShowsArtistList => ShowAuthorParts;
 
@@ -52,7 +54,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>画面の左の目次を出すか（ギャラリーとビューアを並べている間は、幅がないので出さない）。</summary>
     public bool ShowInnerTree => !IsSplitShown
-        && (PaneShowsTagTree || PaneShowsAuthorTree || PaneShowsDuplicateTree || PaneShowsBackupTree || PaneShowsSettingsTree || PaneShowsArtistList || PaneShowsDiskTree);
+        && (PaneShowsTagTree || PaneShowsAuthorTree || PaneShowsDuplicateTree || PaneShowsBackupTree || PaneShowsSettingsTree || PaneShowsRecoveryTree || PaneShowsArtistList || PaneShowsDiskTree);
 
     private void RaiseSidebarTree()
     {
@@ -62,6 +64,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(PaneShowsDuplicateTree));
         OnPropertyChanged(nameof(PaneShowsBackupTree));
         OnPropertyChanged(nameof(PaneShowsSettingsTree));
+        OnPropertyChanged(nameof(PaneShowsRecoveryTree));
         OnPropertyChanged(nameof(PaneShowsArtistList));
         RaisePageLayout(); // 2026-11-27: 検索バー・パンくず
         OnPropertyChanged(nameof(PaneShowsDiskTree));

@@ -535,6 +535,9 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsDuplicates); // v1.12.0
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsDuplicatesPage, shell.IsPlaceholderPage));
 
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsRecovery); // 2026-12-19: データの救出
+        Assert.Equal(("ツール", false, true, false, true), (shell.SelectedNav.Section, shell.IsGalleryPage, shell.IsRecoveryPage, shell.IsPlaceholderPage, shell.ShowInnerTree));
+
         shell.SelectedNav = shell.NavItems.Single(n => n.IsCare); // 2026-12-16
         Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsCarePage, shell.IsPlaceholderPage));
         shell.SelectedNav = shell.NavItems.Single(n => n.IsCleanup);
@@ -551,7 +554,7 @@ public sealed class GalleryViewTests : IDisposable
             Assert.Equal((false, true, nav.Label, false), (shell.IsGalleryPage, shell.IsCreatePage, shell.CreatePageName, shell.IsPlaceholderPage));
         }
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsCare && !n.IsCleanup && !n.IsHome && !n.IsCollect && !n.IsCreate && !n.IsRemote && !n.IsComike))
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsCare && !n.IsCleanup && !n.IsHome && !n.IsCollect && !n.IsCreate && !n.IsRemote && !n.IsComike && !n.IsRecovery))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);

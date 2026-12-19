@@ -193,7 +193,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--contents" => (contents = value) is not null,
                 "--hover" => (hover = value).Length > 0,
                 "--ext" => (ext = value).Length > 0,
-                "--settings-tab" => ViewModels.ShellViewModel.SettingsSections.Contains(settingsTab = value) || ViewModels.ShellViewModel.SettingsPlaces.ContainsKey(value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value) || ComikeTabs.Contains(value) || page is not null && CreatePages.Contains(page) || value is "media" or "author" or "folder",
+                "--settings-tab" => ViewModels.ShellViewModel.SettingsSections.Contains(settingsTab = value) || ViewModels.ShellViewModel.SettingsPlaces.ContainsKey(value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value) || ComikeTabs.Contains(value) || page is not null && CreatePages.Contains(page) || page == ViewModels.ShellViewModel.RecoveryLabel || value is "media" or "author" or "folder",
                 "--destination-search" => (destinationSearch = value).Length > 0,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),

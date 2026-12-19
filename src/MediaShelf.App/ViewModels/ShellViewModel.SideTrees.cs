@@ -335,6 +335,11 @@ public sealed partial class ShellViewModel
         // 2026-11-14: バックアップ・重複の左のツリー
         if (node is not null && (IsBackupPage || IsDuplicatesPage) && OpenToolNode(node))
             return;
+        if (node is not null && IsRecoveryPage)
+        {
+            Recovery.OpenNode(node);
+            return;
+        }
         // 2026-11-15: 設定の左のツリー（節へ送る）
         if (node is { Key: { } section } && IsSettingsPage)
         {

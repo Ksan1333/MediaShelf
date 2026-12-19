@@ -180,7 +180,8 @@ public partial class App : Application
             }, clues: () => ExitClues.Write(Dispatcher, () => Windows.Cast<Window>(), MediaShelf.App.Collect.CrashLog.Write));
             MediaShelf.App.Collect.CrashLog.Write("終了処理 窓を閉じる");
             create.StopTimers();
-            stopping = Task.Run(create.StopForExitAsync); // 生成エンジンと、それが起動した ComfyUI を止める（裏で。終わる前に待つ）
+            var recovery = shell.StopRecoveryForExitAsync(); // データの救出の Helper も終わらせる
+            stopping = Task.Run(() => Task.WhenAll(create.StopForExitAsync(), recovery)); // 生成エンジンと、それが起動した ComfyUI を止める（裏で。終わる前に待つ）
             shell.CancelBackupForExit();
             Views.TabWindows.CloseDetached(MainWindow); // 分けた窓も閉じる（それぞれ再生を止めて位置を保存する）
             shell.StopPlaybackForExit();

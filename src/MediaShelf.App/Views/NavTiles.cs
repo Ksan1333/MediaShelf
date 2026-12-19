@@ -81,6 +81,7 @@ public static class NavTiles
         "新刊" => Color.FromRgb(0xE5, 0x6B, 0x3C), // 2026-12-18: ホームの新刊のカード
         "スマホから見る" => Color.FromRgb(0xBF, 0x5A, 0xF2),
         "コミケモード" => Color.FromRgb(0xE5, 0x6B, 0xC4),
+        "データの救出" => Color.FromRgb(0xE0, 0x7A, 0x3F),
         "メディア別" => Color.FromRgb(0x00, 0xA8, 0x9F),
         "タグの一覧" => Color.FromRgb(0xE5, 0xA0, 0x00),
         "作者別" => Color.FromRgb(0x34, 0xC7, 0x59),

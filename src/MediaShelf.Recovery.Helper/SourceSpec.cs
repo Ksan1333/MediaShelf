@@ -47,6 +47,7 @@ internal sealed class OpenSource : IDisposable
 {
     private readonly IBlockSource source;
     private readonly Dictionary<int, Ntfs.NtfsVolume> volumes = [];
+    private readonly List<(int Partition, ulong Reference, Ntfs.NtfsFile File)> files = [];
 
     public OpenSource(string spec)
     {
@@ -95,10 +96,38 @@ internal sealed class OpenSource : IDisposable
     public Ntfs.NtfsVolume Volume(int partition) => volumes.TryGetValue(partition, out var volume) ? volume
         : throw new DiskFormatException(Partitions.FirstOrDefault(p => p.Number == partition)?.Problem ?? $"パーティション {partition} はありません");
 
-    public Ntfs.NtfsListing List(int partition, string path)
+    public Ntfs.NtfsListing List(int partition, string path, ulong? reference = null)
     {
         var volume = Volume(partition);
-        return volume.List(Find(volume, path).Reference);
+        return volume.List(reference is { } known ? new(known) : Find(volume, path).Reference);
+    }
+
+    public ReadResult Read(ReadArgs args, CancellationToken ct)
+    {
+        if (args.Offset < 0 || args.Count is < 0 or > ReadArgs.MaxCount)
+            throw new IOException("頼みの形が正しくありません");
+        var file = OpenFile(args.Partition, args.Reference);
+        var buffer = new byte[(int)Math.Clamp(file.Size - args.Offset, 0, args.Count)];
+        file.ReadTolerant(args.Offset, buffer, out var bad, ct);
+        return new(file.Size, file.CreatedUtc, file.ModifiedUtc, buffer, bad);
+    }
+
+    /// <summary>続けて読むファイルは、塊ごとに MFT を引き直さないように、少しだけ覚えておく。</summary>
+    private Ntfs.NtfsFile OpenFile(int partition, ulong reference)
+    {
+        lock (files)
+        {
+            if (files.FirstOrDefault(f => f.Partition == partition && f.Reference == reference) is { File: { } known })
+                return known;
+        }
+        var file = Volume(partition).Open(new Ntfs.NtfsReference(reference));
+        lock (files)
+        {
+            if (files.Count >= 8)
+                files.RemoveAt(0);
+            files.Add((partition, reference, file));
+        }
+        return file;
     }
 
     public HashResult Hash(int partition, string path, Action<long, long>? progress, CancellationToken ct)

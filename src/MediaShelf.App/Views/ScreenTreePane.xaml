@@ -52,5 +52,11 @@
                 <themes:RowColors />
             </TreeView.Resources>
         </TreeView>
+        <TreeView x:Name="RecoverySideTree" Style="{DynamicResource SideTree}" ItemsSource="{Binding Recovery.Tree}" AutomationProperties.Name="ディスク"
+                  Visibility="{Binding PaneShowsRecoveryTree, Converter={StaticResource BoolToVisibility}}">
+            <TreeView.Resources>
+                <themes:RowColors />
+            </TreeView.Resources>
+        </TreeView>
     </Grid>
 </views:ShellPage>

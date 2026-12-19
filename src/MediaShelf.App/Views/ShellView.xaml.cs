@@ -84,6 +84,8 @@ public partial class ShellView : UserControl
                     ShowRemote();
                 if (shell.IsComikePage)
                     ShowComike(shell);
+                if (shell.IsRecoveryPage)
+                    ShowRecovery(shell);
                 ShowCreate(shell);
                 if (shell.IsSettingsPage)
                     Page<SettingsPage>(SettingsHost).ShowCollectSettings(shell);
@@ -288,6 +290,13 @@ public partial class ShellView : UserControl
     /// <summary>「ツール › スマホから見る」のページ（2026-11-30）。初めて開いたときに作る（見えている間だけサーバーに問い合わせる）。</summary>
     private void ShowCare() => CareHost.Content ??= new CarePage(); // お手入れ（2026-12-16）
 
+    private void ShowRecovery(ShellViewModel shell)
+    {
+        if (RecoveryHost.Content is null)
+            RecoveryHost.Content = new RecoveryPage { DataContext = shell.Recovery };
+        _ = shell.Recovery.RefreshAsync(); // 開くたびに、つながっているディスクを読み直す（裏で）
+    }
+
     private void ShowRemote()
     {
         if (RemoteHost.Content is not null)
@@ -358,6 +367,8 @@ public partial class ShellView : UserControl
             ShowRemote();
         if (e.PropertyName == nameof(ShellViewModel.IsComikePage) && shell.IsComikePage)
             ShowComike(shell);
+        if (e.PropertyName == nameof(ShellViewModel.IsRecoveryPage) && shell.IsRecoveryPage)
+            ShowRecovery(shell);
         if (e.PropertyName is nameof(ShellViewModel.CreatePageName) or nameof(ShellViewModel.Create))
             ShowCreate(shell);
         if (e.PropertyName is nameof(ShellViewModel.SettingsSection) or nameof(ShellViewModel.SettingsSearch))

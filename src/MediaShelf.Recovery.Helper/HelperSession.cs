@@ -107,7 +107,9 @@ internal sealed class HelperSession(Stream stream)
                 return null;
             case "list":
                 var folder = Args<PathArgs>(args);
-                return Json(Source(folder.Id).List(folder.Partition, folder.Path));
+                return Json(Source(folder.Id).List(folder.Partition, folder.Path, folder.Reference));
+            case "read":
+                return Json(Source(Args<ReadArgs>(args).Id).Read(Args<ReadArgs>(args), ct));
             case "hash":
                 var file = Args<PathArgs>(args);
                 return Json(Source(file.Id).Hash(file.Partition, file.Path,

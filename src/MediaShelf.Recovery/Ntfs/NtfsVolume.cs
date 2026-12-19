@@ -45,9 +45,46 @@ public sealed class NtfsFile
     public DateTime ModifiedUtc { get; }
     public uint Attributes { get; }
 
-    public Stream OpenRead() => State switch
+    public Stream OpenRead() => new NtfsReadStream(Content());
+
+    /// <summary>
+    /// 場所を指定して読む。ディスクが読めない所は 0 で埋めて、そのバイト数を bad に返す（まとめて読めなければ、小さく分けて読めるだけ読む）。
+    /// 終わりに届いたときだけ、頼んだより少なく返す。
+    /// </summary>
+    public int ReadTolerant(long offset, Span<byte> buffer, out int bad, CancellationToken ct = default)
     {
-        NtfsContentState.Available => new NtfsReadStream(data!),
+        const int Piece = 4096;
+        var content = Content();
+        bad = 0;
+        try
+        {
+            return content.ReadAt(offset, buffer);
+        }
+        catch (BadSectorException)
+        {
+        }
+        var total = (int)Math.Clamp(content.Length - offset, 0, buffer.Length);
+        for (var done = 0; done < total;)
+        {
+            ct.ThrowIfCancellationRequested(); // 不良の場所は、1 回の読み出しに何秒もかかる
+            var part = buffer.Slice(done, (int)Math.Min(total - done, Piece - ((offset + done) % Piece)));
+            try
+            {
+                content.ReadAt(offset + done, part);
+            }
+            catch (BadSectorException)
+            {
+                part.Clear();
+                bad += part.Length;
+            }
+            done += part.Length;
+        }
+        return total;
+    }
+
+    private NtfsData Content() => State switch
+    {
+        NtfsContentState.Available => data!,
         NtfsContentState.Encrypted => throw new DiskFormatException("Windows で暗号化されたファイルのため、中身を読めません"),
         NtfsContentState.CloudOnly => throw new DiskFormatException("中身がクラウドにだけあり、このディスクにはありません"),
         _ => throw new DiskFormatException("Windows が縮めたファイルのため、中身を読めません"),

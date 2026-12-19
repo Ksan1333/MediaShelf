@@ -92,6 +92,27 @@
     <ProjectReference Include="..\MediaShelf.Platform\MediaShelf.Platform.csproj" />
     <!-- スマホから見るサーバー（2026-11-30。MediaShelf.exe の server の起動で動かす。ASP.NET Core のランタイムを使う） -->
     <ProjectReference Include="..\MediaShelf.Remote\MediaShelf.Remote.csproj" />
+    <!-- データの救出で管理者として動く Helper（ADR 0023）。本体の部品ではないので、参照せずに作る順だけを決め、recovery\ に置く -->
+    <ProjectReference Include="..\MediaShelf.Recovery.Helper\MediaShelf.Recovery.Helper.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true"
+                      UndefineProperties="RuntimeIdentifier;SelfContained;PublishDir;OutputPath;OutDir" />
   </ItemGroup>
+
+  <Target Name="FindRecoveryHelper">
+    <PropertyGroup>
+      <RecoveryHelperDir>$(MSBuildThisFileDirectory)..\MediaShelf.Recovery.Helper\bin\$(Configuration)\net10.0-windows\</RecoveryHelperDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <RecoveryHelperFile Include="$(RecoveryHelperDir)*.exe;$(RecoveryHelperDir)*.dll;$(RecoveryHelperDir)*.json" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(RecoveryHelperDir)MediaShelf.Recovery.Helper.exe')" Text="MediaShelf.Recovery.Helper.exe が作られていません" />
+  </Target>
+
+  <Target Name="CopyRecoveryHelper" AfterTargets="Build" DependsOnTargets="FindRecoveryHelper">
+    <Copy SourceFiles="@(RecoveryHelperFile)" DestinationFolder="$(OutDir)recovery\" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="PublishRecoveryHelper" AfterTargets="Publish" DependsOnTargets="FindRecoveryHelper">
+    <Copy SourceFiles="@(RecoveryHelperFile)" DestinationFolder="$(PublishDir)recovery\" SkipUnchangedFiles="true" />
+  </Target>
 
 </Project>

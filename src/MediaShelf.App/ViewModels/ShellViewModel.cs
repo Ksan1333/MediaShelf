@@ -67,6 +67,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>コミケモード（2026-12-15。Collect/ComikePage）。</summary>
     public bool IsComike => Label == ShellViewModel.ComikeLabel;
 
+    /// <summary>データの救出（2026-12-19。RecoveryPage）。</summary>
+    public bool IsRecovery => Label == ShellViewModel.RecoveryLabel;
+
     /// <summary>作るの画面（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデルと、生成の中の GPU の温度・ガイド。</summary>
     public bool IsCreate => Section == ShellViewModel.CreateSection || Host == ShellViewModel.GenerateLabel;
 
@@ -159,6 +162,8 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ツール", RemoteLabel, "", null),
             // 2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」（重複は最後のまま。分割線はそのすぐ下）
             new("ツール", ComikeLabel, "", null),
+            // 2026-12-19 ユーザー決定: データの救出。今ある行の位置を変えないように、最後に足す
+            new("ツール", RecoveryLabel, "\uE95E", null),
             new("", BackupLabel, "\uE895", null, Host: CareLabel),
             new("", DuplicatesHubLabel, "\uE8C8", null, Host: CareLabel),
             new("", CleanupLabel, "\uEA99", null, Host: CareLabel),
@@ -283,7 +288,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 

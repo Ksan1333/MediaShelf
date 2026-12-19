@@ -19,7 +19,7 @@
 | 読書 | `MediaShelf.Reading` | ZIP / 画像ファイルのページの読み出し（上限つき）、PDF の描画（PDFiumCore 157.0.8100・V8 なしの PDFium。ADR 0002）、見開きの組み方。WPF に依存しない |
 | 再生 | `MediaShelf.Playback` | libmpv（LGPL ビルド、v0.41.0-1346-gdc4b285c9。ADR 0001）の呼び出し（自前の P/Invoke）、プレイヤーのインターフェース、テスト用の短い動画・音声の書き出し。WPF に依存しない |
 | 救出 | `MediaShelf.Recovery` | 読むだけの読み出し元（`IBlockSource`：複製〔.img〕・ディスク）、パーティションの表（MBR・GPT）、NTFS の生きているファイルの読み取り、ごみ箱の情報（`$I`）の読み取り、書き出し先の決まり。Windows の API を使わない。まだ画面からは使わない（ADR 0023） |
-| 救出の Helper | `MediaShelf.Recovery.Helper` | 管理者で動く小さな exe。物理ディスクを読み取り専用で開き、本体（`RecoveryHelper`）と名前付きパイプで話す。配布物にはまだ入れない |
+| 救出の Helper | `MediaShelf.Recovery.Helper` | 管理者で動く小さな exe。物理ディスクを読み取り専用で開き、本体（`RecoveryHelper`）と名前付きパイプで話す。本体の隣の `recovery\` に入れて配る。ファイルを書くのは本体 |
 | ゲーム | `MediaShelf.Games` | 主 EXE（なければ SWF）の候補の選び方、起動の設定から起動する内容を作る（作品の外の EXE は拒む。SWF は Ruffle に渡す）、起動部品のインターフェース。プロセスは起動しない |
 
 ## 2. データの場所

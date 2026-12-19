@@ -89,7 +89,7 @@ public sealed class PageToolsTests : IDisposable
         var all = Look("動画");
         Assert.Equal(fixedParts, all.Keys);
         Assert.Equal(fixedParts.Except(["AddressBar", "GallerySearchBox", "SidebarToggleButton"]), buttons.OrderBy(n => all[n]));
-        foreach (var page in new[] { "ホーム", "フォルダー", "メディア別", "作者別", "サイト", "ダウンロード", "新着の整理", "バックアップ", "重複", "スマホから見る", "コミケモード", "設定", ShellViewModel.TagsLabel })
+        foreach (var page in new[] { "ホーム", "フォルダー", "メディア別", "作者別", "サイト", "ダウンロード", "新着の整理", "バックアップ", "重複", "スマホから見る", "コミケモード", "データの救出", "設定", ShellViewModel.TagsLabel })
         {
             var parts = Look(page);
             Assert.Equal((page, 0), (page, buttons.Except(parts.Keys).Count()));
@@ -166,7 +166,7 @@ public sealed class PageToolsTests : IDisposable
     public void CollectPages_HaveNoFilterRow()
     {
         var shell = Shell();
-        foreach (var page in new[] { "サイト", "ダウンロード", "スマホから見る", "コミケモード" })
+        foreach (var page in new[] { "サイト", "ダウンロード", "スマホから見る", "コミケモード", "データの救出" })
         {
             shell.SelectedNav = Nav(shell, page);
             Assert.Equal((page, false), (page, shell.CanShowFilters));

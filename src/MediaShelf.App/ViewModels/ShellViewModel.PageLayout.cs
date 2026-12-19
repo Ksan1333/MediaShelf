@@ -59,6 +59,8 @@ public sealed partial class ShellViewModel
         {
             if (SelectedNav is not { } nav)
                 return [];
+            if (IsInSalvage)
+                return [new PageCrumb(nav.Label, nav, false), new PageCrumb(SalvageLabel, null, true)];
             NavItem? parent = nav.IsMedia ? _nav.FirstOrDefault(n => n is { Label: MediaHubLabel, IsMedia: false, IsFolderBrowser: false })
                 : nav.Host is { } host ? _nav.FirstOrDefault(n => n.Label == host && n.Host is null) : null;
             return parent is null || ReferenceEquals(parent, nav)
@@ -71,8 +73,10 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void GoToPageCrumb(PageCrumb? crumb)
     {
-        if (crumb?.Target is { } target)
-            SelectedNav = target;
+        if (crumb?.Target is { } target && ReferenceEquals(target, SelectedNav) && IsInSalvage)
+            Recovery.BackToCards();
+        else if (crumb?.Target is { } other)
+            SelectedNav = other;
     }
 
     /// <summary>
@@ -146,6 +150,8 @@ public sealed partial class ShellViewModel
             SetDuplicateKind(AllDuplicatesKind);
         else if (IsSettingsPage)
             SelectSettingsSection(IsSearchingSettings ? SettingsSection : SettingsSections[0]);
+        else if (IsInSalvage)
+            Recovery.GoUp(); // フォルダーを 1 つ上へ。いちばん上なら、カードへ
         else if (PlainCrumbs is { Count: > 1 } crumbs)
             GoToPageCrumb(crumbs[^2]);
         RaisePageArrows();
