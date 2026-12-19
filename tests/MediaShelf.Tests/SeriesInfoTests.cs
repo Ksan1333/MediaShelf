@@ -207,6 +207,27 @@ public sealed class SeriesInfoTests : IDisposable
         Check(("Kakuu_no_Umi_v01", null), ("Kakuu_no_Umi_v02", null), manual);
     }
 
+    /// <summary>自分で足したメディアの作品の名前は、「巻をまとめる」を入れていても、書類のメディアにも入っていても、外へ送らない。</summary>
+    [Fact]
+    public void LookupWorks_LeaveOutMediaTheOwnerAdded()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var shelf = Directory.CreateDirectory(_temp.Combine("E", "漫画")).FullName;
+        Directory.CreateDirectory(Path.Combine(shelf, "足した棚"));
+        WriteBook(Path.Combine(shelf, "Kakuu_no_Umi_v01.zip"));
+        WriteBook(Path.Combine(shelf, "足した棚", "Kakuu_no_Yama_v01.zip"));
+        var library = new LibraryService(Store(), volumes, new DirectoryWalker(new ZipInspector()));
+        library.AddRoot(shelf);
+        var root = library.GetRoots().Single();
+        library.ScanRoot(root);
+        var added = library.AddMediaDefinition("架空の棚", "book", MediaKind.Manga, ["zip"], [new(root.Root.Id, "足した棚")], null);
+        library.SetMediaMergeVolumes(added.Id, true);
+        var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), new WpfDialogService());
+        shell.Reload();
+        Assert.Equal(["Kakuu_no_Umi_v01.zip"], shell.LookupWorks().Select(w => w.SourcePath));
+    }
+
     [Fact]
     public void HomeCard_OnlyWhileSomethingIsUndecided()
     {
