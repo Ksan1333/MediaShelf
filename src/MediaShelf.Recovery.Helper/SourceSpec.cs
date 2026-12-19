@@ -90,7 +90,7 @@ internal sealed class OpenSource : IDisposable
         {
             problem = ex.Message;
         }
-        return new(p.Number, p.Offset, p.Length, p.Name, p.FileSystem, label, problem);
+        return new(p.Number, p.Offset, p.Length, p.Name, p.FileSystem, label, problem, p.IsManagement);
     }
 
     public Ntfs.NtfsVolume Volume(int partition) => volumes.TryGetValue(partition, out var volume) ? volume

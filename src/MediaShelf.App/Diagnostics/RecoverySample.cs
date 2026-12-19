@@ -19,6 +19,9 @@ internal sealed class RecoverySample : IRecoveryGateway
     public List<bool> Started { get; } = [];
     public int Closed { get; private set; }
 
+    /// <summary>Windows の管理用の領域しかないディスクにする。</summary>
+    public bool OnlyManagement { get; set; }
+
     /// <summary>Windows の確認を断ったことにする。</summary>
     public bool Denied { get; set; }
 
@@ -71,10 +74,12 @@ internal sealed class RecoverySample : IRecoveryGateway
     {
         public bool IsOpen { get; private set; } = true;
 
-        public Task<OpenedSource> OpenAsync(string source, CancellationToken ct) => Task.FromResult(new OpenedSource(1, 466 * Gb, PartitionTable.Mbr,
+        public Task<OpenedSource> OpenAsync(string source, CancellationToken ct) => Task.FromResult(new OpenedSource(1, 466 * Gb, PartitionTable.Mbr, owner.OnlyManagement
+            ? [new(1, 1 * Mb, 16 * Mb, "Microsoft reserved partition", FileSystemKind.Unknown, "", "NTFS ではないため、中を読めません", IsManagement: true)] :
         [
             new(1, 1 * Mb, 100 * Mb, "", FileSystemKind.Ntfs, "システムで予約済み", null),
             new(2, 101 * Mb, 465 * Gb, "", FileSystemKind.Ntfs, "OS", null),
+            new(4, 1 * Mb, 16 * Mb, "Microsoft reserved partition", FileSystemKind.Unknown, "", "NTFS ではないため、中を読めません", IsManagement: true),
             new(3, 466 * Gb, 500 * Mb, "", FileSystemKind.Fat, "", "NTFS ではないため、中を読めません"),
         ]));
 

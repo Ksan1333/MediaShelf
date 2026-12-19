@@ -130,6 +130,9 @@ public sealed class StructureTests
         BinaryPrimitives.WriteInt64LittleEndian(entries.AsSpan(128 + 32), 20);
         BinaryPrimitives.WriteInt64LittleEndian(entries.AsSpan(128 + 40), 29);
         Encoding.Unicode.GetBytes("データ").CopyTo(entries, 128 + 56);
+        new Guid("e3c9e316-0b5c-4db8-817d-f92df00215ae").ToByteArray().CopyTo(entries, 256); // Windows の予約の領域
+        BinaryPrimitives.WriteInt64LittleEndian(entries.AsSpan(256 + 32), 30);
+        BinaryPrimitives.WriteInt64LittleEndian(entries.AsSpan(256 + 40), 34);
         Boot("NTFS    ").CopyTo(disk, 20 * sector);
         Header(1, 2);
         Header(63, 50);
@@ -160,8 +163,25 @@ public sealed class StructureTests
     {
         var layout = DiskLayout.Read(new MemorySource(Gpt(sector, breakPrimary)));
         Assert.Equal((PartitionTable.Gpt, sector), (layout.Table, layout.SectorSize));
-        var p = Assert.Single(layout.Partitions);
+        Assert.Equal([false, true], layout.Partitions.Select(x => x.IsManagement));
+        var p = layout.Partitions[0];
         Assert.Equal((20L * sector, 10L * sector, "データ", FileSystemKind.Ntfs), (p.Offset, p.Length, p.Name, p.FileSystem));
+    }
+
+    /// <summary>2026-12-19 実機: MBR に作り直したディスクに前の GPT が残っていて、そちらを読んでしまい、1 つも開けなかった。</summary>
+    [Fact]
+    public void Mbr_WinsOverAGptLeftFromBefore()
+    {
+        var disk = Gpt(512, breakPrimary: false);
+        Entry(disk, 0, 0, 0x07, 8, 40); // GPT だと知らせる印（EE）が、ふつうのパーティションに変わった
+        Boot("NTFS    ").CopyTo(disk, 8 * 512);
+        var layout = DiskLayout.Read(new MemorySource(disk));
+        Assert.Equal(PartitionTable.Mbr, layout.Table);
+        Assert.Equal((8L * 512, 40L * 512, FileSystemKind.Ntfs), layout.Partitions.Select(p => (p.Offset, p.Length, p.FileSystem)).Single());
+
+        // MBR のほうに中身が見つからなければ、GPT を使う
+        disk.AsSpan(8 * 512, 512).Clear();
+        Assert.Equal(PartitionTable.Gpt, DiskLayout.Read(new MemorySource(disk)).Table);
     }
 
     [Fact]

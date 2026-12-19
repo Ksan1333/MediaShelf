@@ -84,6 +84,21 @@ public sealed class RecoveryPageTests : IDisposable
         Assert.False(page.IsPending);
     });
 
+    /// <summary>2026-12-19 実機: Windows の予約の領域が「読めません」と出て、失敗したように見えた。</summary>
+    [Fact]
+    public Task ManagementPartitions_AreNotReportedAsUnreadable() => OnUi(async () =>
+    {
+        var page = Page(new RecoverySample());
+        await RecoverySample.ShowAsync(page, "opened");
+        Assert.DoesNotContain("reserved", page.Message);
+        Assert.Contains("パーティション 3", page.Message); // ほかの読めない領域は知らせる
+
+        var empty = Page(new RecoverySample { OnlyManagement = true });
+        await RecoverySample.ShowAsync(empty, "opened");
+        Assert.Contains("管理用の領域だけ", empty.Message);
+        Assert.All(empty.Cards, c => Assert.False(c.IsUsable));
+    });
+
     [Fact]
     public Task Files_AreChosenByPresetAndChecks() => OnUi(async () =>
     {

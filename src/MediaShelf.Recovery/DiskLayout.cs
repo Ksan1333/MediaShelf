@@ -9,12 +9,19 @@ public enum PartitionTable { None, Mbr, Gpt }
 public enum FileSystemKind { Unknown, Ntfs, BitLocker, Fat, ExFat, ReFs }
 
 /// <summary>1 つのパーティション。Offset・Length はバイト。</summary>
-public sealed record Partition(int Number, long Offset, long Length, string Name, FileSystemKind FileSystem);
+public sealed record Partition(int Number, long Offset, long Length, string Name, FileSystemKind FileSystem)
+{
+    /// <summary>Windows が自分のために作る、利用者のファイルが入らない領域（予約と、起動用の EFI）。</summary>
+    public bool IsManagement { get; init; }
+}
 
 /// <summary>ディスクのパーティションの並び（MBR・GPT）。</summary>
 public sealed record DiskLayout(PartitionTable Table, int SectorSize, IReadOnlyList<Partition> Partitions)
 {
     private const int MaxPartitions = 256;
+
+    /// <summary>GPT の種類：Microsoft reserved partition と EFI system partition。</summary>
+    private static readonly Guid[] ManagementTypes = [new("e3c9e316-0b5c-4db8-817d-f92df00215ae"), new("c12a7328-f81f-11d2-ba4b-00a0c93ec93b")];
 
     public static DiskLayout Read(IBlockSource source)
     {
@@ -27,13 +34,31 @@ public sealed record DiskLayout(PartitionTable Table, int SectorSize, IReadOnlyL
         DiskLayout? first = null;
         foreach (var sector in new[] { source.SectorSize, 512, 4096 }.Distinct())
         {
-            if ((ReadGpt(source, sector) ?? ReadMbr(source, sector)) is not { Partitions.Count: > 0 } layout)
-                continue;
-            if (layout.Partitions.Any(p => p.FileSystem != FileSystemKind.Unknown))
-                return layout;
-            first ??= layout;
+            foreach (var layout in Tables(source, sector))
+            {
+                if (layout is not { Partitions.Count: > 0 })
+                    continue;
+                if (layout.Partitions.Any(p => p.FileSystem != FileSystemKind.Unknown))
+                    return layout;
+                first ??= layout;
+            }
         }
         return first ?? new(PartitionTable.None, source.SectorSize, []);
+    }
+
+    /// <summary>
+    /// 読む順の表。GPT のディスクの MBR には、GPT だと知らせる種類（EE）が入っている。それがなくてほかのパーティションがあれば、今の表は MBR で、
+    /// GPT は MBR に作り直す前の残り（Windows は消さないことがある）なので、あとに回す。
+    /// </summary>
+    private static IEnumerable<DiskLayout?> Tables(IBlockSource source, int sector)
+    {
+        var mbr = ReadMbr(source, sector);
+        var isMbr = mbr is { Partitions.Count: > 0 } && !Entries(source.ReadExactly(0, 512)).Any(e => e.Type == 0xEE);
+        if (isMbr)
+            yield return mbr;
+        yield return ReadGpt(source, sector);
+        if (!isMbr)
+            yield return mbr;
     }
 
     /// <summary>その場所から始まるファイルシステムを、ブートセクターの印で見分ける。</summary>
@@ -139,15 +164,15 @@ public sealed record DiskLayout(PartitionTable Table, int SectorSize, IReadOnlyL
             var end = BinaryPrimitives.ReadInt64LittleEndian(e[40..]);
             if (start <= 0 || end < start || end > long.MaxValue / sector - 1)
                 continue;
-            Add(found, source, start * sector, (end - start + 1) * sector, Encoding.Unicode.GetString(e.Slice(56, 72)).TrimEnd('\0'));
+            Add(found, source, start * sector, (end - start + 1) * sector, Encoding.Unicode.GetString(e.Slice(56, 72)).TrimEnd('\0'), ManagementTypes.Contains(new Guid(e[..16])));
         }
         return new(PartitionTable.Gpt, sector, found);
     }
 
-    private static void Add(List<Partition> found, IBlockSource source, long offset, long length, string name)
+    private static void Add(List<Partition> found, IBlockSource source, long offset, long length, string name, bool isManagement = false)
     {
         if (offset < source.Length)
-            found.Add(new(found.Count + 1, offset, Math.Min(length, source.Length - offset), name, Probe(source, offset)));
+            found.Add(new(found.Count + 1, offset, Math.Min(length, source.Length - offset), name, Probe(source, offset)) { IsManagement = isManagement });
     }
 
     private static byte[]? TryRead(IBlockSource source, long offset, int count)

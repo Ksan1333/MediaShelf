@@ -31,8 +31,8 @@ public sealed record OpenArgs(string Source);
 /// <summary>開いた読み出し元。Id は、あとの頼みで使う番号。</summary>
 public sealed record OpenedSource(int Id, long Length, PartitionTable Table, IReadOnlyList<OpenedPartition> Partitions);
 
-/// <summary>パーティション 1 つ。Problem は、中を開けない理由（開ければ null）。</summary>
-public sealed record OpenedPartition(int Number, long Offset, long Length, string Name, FileSystemKind FileSystem, string Label, string? Problem);
+/// <summary>パーティション 1 つ。Problem は、中を開けない理由（開ければ null）。IsManagement は、Windows の管理用で利用者のファイルが入らない領域。</summary>
+public sealed record OpenedPartition(int Number, long Offset, long Length, string Name, FileSystemKind FileSystem, string Label, string? Problem, bool IsManagement = false);
 
 /// <summary>Reference（MFT の番号）があれば、パスをたどらずにそれを開く（Path は使わない）。</summary>
 public sealed record PathArgs(int Id, int Partition, string Path, ulong? Reference = null);

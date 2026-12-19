@@ -342,10 +342,13 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
             var parts = await ReadPartsAsync(session, opened, disk, opening.Token);
             opening.Token.ThrowIfCancellationRequested();
             (_opened, _parts) = (opened, parts);
-            var unread = opened.Partitions.Where(p => p.Problem is not null && parts.All(x => x.Number != p.Number)).ToList();
+            // Windows の管理用の領域は、読めなくて当たり前なので知らせない（読めなかったように見えてしまう）
+            var unread = opened.Partitions.Where(p => p.Problem is not null && !p.IsManagement && parts.All(x => x.Number != p.Number)).ToList();
             Message = string.Join("\n", unread.Select(p => $"{PartTitle(p)}: {p.Problem}"));
             if (opened.Partitions.Count == 0)
                 Message = "パーティションが見つかりません。ディスクの先頭が壊れているか、初期化されています";
+            else if (parts.Count == 0 && unread.Count == 0)
+                Message = "Windows の管理用の領域だけがあり、ファイルの入った領域が見つかりません。ディスクが初期化されているか、その領域が削除されています";
             _shown = (Title, Badges, Message);
         }
         catch (OperationCanceledException)
