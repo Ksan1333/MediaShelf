@@ -1,0 +1,35 @@
+using System.Collections.Concurrent;
+using System.IO;
+using MediaShelf.Core.Jobs;
+using MediaShelf.Platform;
+
+namespace MediaShelf.App.Services;
+
+/// <summary>フォルダーの乗っている物理ディスクを、裏の作業の「使うもの」にする。ドライブの文字が違っても、同じディスクなら同じ札になる。</summary>
+public static class JobDisks
+{
+    private static readonly ConcurrentDictionary<string, IReadOnlyList<JobResource>> Known = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>ディスクに聞くので、画面のスレッドでは呼ばない。</summary>
+    public static IReadOnlyList<JobResource> For(string path)
+    {
+        var root = Path.GetPathRoot(Path.GetFullPath(path)) ?? path;
+        // 外付けはつなぎ直すと番号が変わるので、覚えるのは作業 1 回の間だけにする（Forget）
+        return Known.GetOrAdd(root, static r =>
+        {
+            var name = r.TrimEnd('\\');
+            var numbers = PhysicalDisks.NumbersOf(r);
+            if (numbers.Count == 0)
+                return [new JobResource($"disk:{name.ToUpperInvariant()}", 1, name)]; // ネットワークなど
+            return [.. numbers.Select(n => Describe(n, name))];
+        });
+    }
+
+    private static JobResource Describe(int number, string name)
+    {
+        var solid = PhysicalDisks.IsSolidState(number);
+        return JobResource.Disk(number, solid, $"ディスク {name}{solid switch { true => "（SSD）", false => "（HDD）", null => "" }}");
+    }
+
+    public static void Forget() => Known.Clear();
+}

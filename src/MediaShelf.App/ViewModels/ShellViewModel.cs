@@ -126,6 +126,7 @@ public sealed partial class ShellViewModel : ObservableObject
         // サイドバーの絞り込みが見るので、一覧を作る前に読む
         var isNew = settings is { Exists: false };
         _features = new FeatureFlags(view.Features, existing: !isNew);
+        WatchJobs();
         IsChoosingFeatures = isNew || view.AskFeatures;
         _phoneAutostart = view.PhoneAutostart;
         // 画面構成は §4。セクション分けはユーザー指定（2026-10-28）

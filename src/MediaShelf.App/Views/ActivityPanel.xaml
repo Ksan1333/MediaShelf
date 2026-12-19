@@ -13,12 +13,16 @@
         </ResourceDictionary>
     </views:ShellPage.Resources>
     <Border x:Name="Body" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,20,48"
-            Width="360" Padding="16,12,16,6" CornerRadius="14" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+            Padding="16,12,16,6" CornerRadius="14" Background="{DynamicResource Surface2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
         <!-- 2026-11-21 ユーザー指摘「進捗バーがビュワーでも出るのがうざい」: ビューア・動画を出している間は出さない（作業は裏で続く。閉じるとまた出る） -->
         <Border.Style>
             <Style TargetType="Border">
-                <Setter Property="Visibility" Value="{Binding Running.HasItems, Converter={StaticResource BoolToVisibility}}" />
+                <Setter Property="Width" Value="360" />
+                <Setter Property="Visibility" Value="{Binding HasActivityPanel, Converter={StaticResource BoolToVisibility}}" />
                 <Style.Triggers>
+                    <DataTrigger Binding="{Binding Jobs.IsOpen}" Value="True">
+                        <Setter Property="Width" Value="470" />
+                    </DataTrigger>
                     <DataTrigger Binding="{Binding IsMediaListVisible}" Value="True">
                         <Setter Property="Visibility" Value="Collapsed" />
                     </DataTrigger>
@@ -28,10 +32,80 @@
         <Border.Effect>
             <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.45" Color="Black" />
         </Border.Effect>
+        <StackPanel>
+            <!-- 裏の作業の列（列に作業がある間だけ）。押すと、待っている・休んでいる・終わったものも出す -->
+            <DockPanel Margin="0,0,0,10" Visibility="{Binding Jobs.HasWork, Converter={StaticResource BoolToVisibility}}">
+                <Button x:Name="RestAllButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Click="OnRestAll"
+                        Visibility="{Binding Jobs.IsOpen, Converter={StaticResource BoolToVisibility}}" Content="すべて休む ▾" AutomationProperties.Name="すべて休む">
+                    <Button.ContextMenu>
+                        <ContextMenu>
+                            <MenuItem Header="1 時間" Command="{Binding Jobs.RestAllCommand}" CommandParameter="hour" />
+                            <MenuItem Header="今日はずっと" Command="{Binding Jobs.RestAllCommand}" CommandParameter="today" />
+                            <MenuItem Header="再開するまで" Command="{Binding Jobs.RestAllCommand}" CommandParameter="always" />
+                            <Separator />
+                            <MenuItem Header="再開する" Command="{Binding Jobs.ResumeAllCommand}" IsEnabled="{Binding Jobs.IsRestingAll}" />
+                        </ContextMenu>
+                    </Button.ContextMenu>
+                </Button>
+                <Button x:Name="JobsHeader" Style="{StaticResource FilterButton}" Padding="8,3" Margin="-8,0,0,0" HorizontalAlignment="Left" Command="{Binding Jobs.ToggleOpenCommand}"
+                        ToolTip="裏の作業の一覧を開く・閉じる" AutomationProperties.Name="裏の作業の一覧">
+                    <TextBlock FontSize="13" TextTrimming="CharacterEllipsis"><Run Text="裏の作業" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Jobs.Summary, Mode=OneWay}" Foreground="{DynamicResource SubtleTextBrush}" /><Run Text="  " /><Run Text="{Binding Jobs.OpenMark, Mode=OneWay}" /></TextBlock>
+                </Button>
+            </DockPanel>
+            <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding Jobs.IsOpen, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl ItemsSource="{Binding Jobs.Sections}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:JobSection}">
+                            <StackPanel Visibility="{Binding HasRows, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Margin="0,2,0,8" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Title}" />
+                                <ItemsControl ItemsSource="{Binding Rows}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:JobRow}">
+                                            <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="0,0,8,10" Margin="0,0,0,10">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                                            <Button Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="先にする" Command="{Binding MoveFirstCommand}" ToolTip="待っている作業のいちばん先にする" Visibility="{Binding CanMoveFirst, Converter={StaticResource BoolToVisibility}}" />
+                                                            <Button Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="休む" Command="{Binding RestCommand}" ToolTip="今のファイルを読み終えたら休む" Visibility="{Binding CanRest, Converter={StaticResource BoolToVisibility}}" />
+                                                            <Button Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="再開" Command="{Binding ResumeCommand}" ToolTip="続きから始める" Visibility="{Binding CanResume, Converter={StaticResource BoolToVisibility}}" />
+                                                            <Button Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="止める" Command="{Binding StopCommand}" ToolTip="やめて列から外す（終えた分は残る）" Visibility="{Binding CanStop, Converter={StaticResource BoolToVisibility}}" />
+                                                        </StackPanel>
+                                                        <StackPanel>
+                                                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Name}" TextWrapping="Wrap" />
+                                                            <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Uses}" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                    <ProgressBar Margin="0,8,0,0" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay}" Visibility="{Binding HasPercent, Converter={StaticResource BoolToVisibility}}" />
+                                                    <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Detail}" TextWrapping="Wrap" Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
         <ItemsControl ItemsSource="{Binding Running.Items}" Focusable="False">
             <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:StatusActivity}">
-                    <StackPanel Margin="0,0,0,10">
+                    <StackPanel>
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Margin" Value="0,0,0,10" />
+                                <Style.Triggers>
+                                    <!-- 列に乗っている作業は、列の欄を開いている間はそちらに出す -->
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsQueued}" Value="True" />
+                                            <Condition Binding="{Binding DataContext.Jobs.IsOpen, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="True" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="中止"
                                     Command="{Binding Cancel}" ToolTip="この作業を止める"
@@ -50,5 +124,6 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
+        </StackPanel>
     </Border>
 </views:ShellPage>

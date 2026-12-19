@@ -593,6 +593,8 @@ public static class SnapshotScenario
                     MaskMirrorPaths(shell);
                 }
             }
+            if (options.Dialog is "jobs" or "jobs-closed")
+                DemoJobs.Pose(shell, open: options.Dialog == "jobs");
             if (options.Dialog == "ai-age"
                 && shell.Works.FirstOrDefault(w => w.Work.AiAgeRating == AgeRating.General && !w.Work.AgeRatingIsManual) is { } aiRated)
                 shell.SelectedItem = aiRated; // 右の欄の年齢区分に「一般（AI）」

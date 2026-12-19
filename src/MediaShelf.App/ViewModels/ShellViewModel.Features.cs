@@ -115,7 +115,7 @@ public partial class ShellViewModel
                     await hub.CancelDownloadAsync(download);
                 break;
             case Feature.AiTags:
-                _aiTagCancel?.Cancel();
+                CancelAiTagging();
                 _aiModelCancel?.Cancel();
                 break;
             case Feature.Recovery when _recovery is { CanCloseDisk: true } recovery:

@@ -66,6 +66,13 @@ public static class PhysicalDisks
         });
     }
 
+    /// <summary>番号のディスクが SSD か（答えないディスク・開けないときは null）。</summary>
+    public static bool? IsSolidState(int number)
+    {
+        using var handle = Open($@"\\.\PhysicalDrive{number}");
+        return handle.IsInvalid ? null : IsSolidState(handle);
+    }
+
     /// <summary>頭を動かす時間がかからない＝SSD（StorageDeviceSeekPenaltyProperty）。答えないディスクは null。</summary>
     private static bool? IsSolidState(SafeFileHandle handle) => QueryProperty(handle, 7, 12) is { Length: >= 9 } d ? d[8] == 0 : null;
 

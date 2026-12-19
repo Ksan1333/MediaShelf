@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.Core.Jobs;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -89,6 +90,19 @@ public sealed partial class StatusActivity(string text) : ObservableObject
 
     /// <summary>「45%」（切り捨て。100% は終わったときだけ見えるように）。</summary>
     public string PercentText => _percent is { } p ? $"{Math.Floor(p):0}%" : "";
+
+    /// <summary>裏の作業の列に乗っている作業（乗っていなければ null）。</summary>
+    public BackgroundJob? Job
+    {
+        get;
+        set
+        {
+            field = value;
+            OnPropertyChanged(nameof(IsQueued));
+        }
+    }
+
+    public bool IsQueued => Job is not null;
 
     /// <summary>「中止」のボタン（止められない作業は null）。</summary>
     public ICommand? Cancel { get; init; }

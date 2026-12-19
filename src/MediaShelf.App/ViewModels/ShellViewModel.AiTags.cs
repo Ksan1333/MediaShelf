@@ -7,6 +7,7 @@ using MediaShelf.App.Collect;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Features;
+using MediaShelf.Core.Jobs;
 using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
@@ -26,7 +27,7 @@ public sealed partial class ShellViewModel
     private static readonly HttpClient ModelHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     private CancellationTokenSource? _aiModelCancel;
-    private CancellationTokenSource? _aiTagCancel;
+    private BackgroundJob? _aiTagJob;
     private AiTagNames? _aiTagNames;
 
     /// <summary>タガーの作り方（モデルのフォルダーを受け取る。テストで偽物に替える）。</summary>
@@ -409,8 +410,6 @@ public sealed partial class ShellViewModel
         var names = _aiTagNames ??= AiTagNames.Create(null);
         // マンガの表紙を作るのに使う（UI スレッドで読む）。ライブラリの外のファイルはフルパスなので要らない
         var rootPaths = targets.Where(w => !IsLoose(w)).DistinctBy(w => w.Id).ToDictionary(w => w.Id, w => RootPathOf(w));
-        _aiTagCancel = new CancellationTokenSource();
-        var cancel = _aiTagCancel.Token;
         IsAiTagging = true;
         // v0.54.0: 進み具合は AI のタグの欄に出す（走査などの進み具合と入れ替わらない）。遅れて届いた進み具合は、欄を消したあとは書かない
         var activity = BeginActivity(search is null ? $"AI でタグを付けています… 0 / {works.Count:N0}" : $"「{search.Title}」の中の画像・ドキュメントを探しています…",
@@ -430,83 +429,28 @@ public sealed partial class ShellViewModel
         string? error = null;
         string? saveError = null;
         string? firstFailure = null;
+        var total = 0; // 付ける枚数（フォルダーの中を探す間は 0）
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo? thrown = null;
+        // 裏の作業の列に乗せる（1 枚ごとに順番をもらう。押して始めたものは休まず、登録したときの自動は、ビューアなどを使っている間は休む）
+        var job = _aiTagJob = Jobs.Queue.AddOnce(automatic ? "登録した作品に AI のタグを付ける" : "AI のタグを付ける", automatic ? JobPriority.New : JobPriority.Started, async turns =>
+        {
+            try
+            {
+                JobDisks.Forget(); // 外付けのディスクは、つなぎ直すと番号が変わる
+                (done, added, failed) = await RunAsync(turns, turns.Cancel);
+            }
+            catch (Exception ex)
+            {
+                thrown = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
+                throw new JobFailedException(ex.Message);
+            }
+        });
+        activity.Job = job;
+        var cancel = job.Cancel;
         try
         {
-            (done, added, failed) = await Task.Run(() =>
-            {
-                if (search is not null)
-                {
-                    // フォルダーの中を探してから（探している間も「中止」で止められる。止めたら、見つけた分にも付けない）
-                    var found = search.Find(cancel);
-                    (works, skipped) = NotYetAnalyzed([.. targets, .. found]);
-                    if (works.Count == 0 || cancel.IsCancellationRequested)
-                        return (0, 0, 0);
-                    report.Report((0, works.Count, false));
-                }
-                started = true;
-                // 2026-11-22: 始めと終わりを crash.log に残す（11-21 22:46 に落ちたとき、AI のタグ付けと重複のごみ箱を同時に使っていた。次に何かあったときに重なりを見分ける）
-                CrashLog.Write($"AI のタグ付けを始めた（{works.Count:N0} 作品{(automatic ? "・登録した作品" : "")}"
-                    + (works.Count(IsLoose) is > 0 and var outside ? $"・うちライブラリの外のファイル {outside:N0}" : "") + "）");
-                using var tagger = AiTaggerFactory(directory);
-                var pending = new Dictionary<string, IReadOnlyList<(string Name, double Score)>>();
-                var ratings = new Dictionary<string, AgeRating>();
-                var loose = new List<(string FullPath, long SizeBytes, DateTime ModifiedUtc, AgeRating Rating, IReadOnlyList<(string Name, double Score)> Tags)>();
-                var (done, added, failed) = (0, 0, 0);
-                int Save(Action waiting)
-                {
-                    var count = pending.Count == 0 ? 0 : SaveAiTags(pending, ratings, cancel, waiting);
-                    foreach (var (id, rating) in ratings)
-                        savedRatings[id] = rating;
-                    if (loose.Count > 0)
-                    {
-                        // ライブラリの外のファイルは、ファイルの場所で残す（数えるタグは、残したタグ）
-                        WaitWhileBusy(() => { _library.SaveFileAiResults(loose); return 0; },
-                            $"ライブラリの外のファイルの AI の結果の保存（{loose.Count:N0} 件", cancel, waiting);
-                        foreach (var file in loose)
-                            savedRatings[LooseRootId + file.FullPath] = file.Rating;
-                        count += loose.Sum(f => f.Tags.Count);
-                    }
-                    pending.Clear();
-                    ratings.Clear();
-                    loose.Clear();
-                    return count;
-                }
-                foreach (var work in works)
-                {
-                    if (cancel.IsCancellationRequested)
-                        break;
-                    try
-                    {
-                        var analysis = AnalyzeOne(tagger, work, IsLoose(work) ? "" : rootPaths.GetValueOrDefault(work.Id));
-                        // v0.68.0: 信頼率が 60% 以下のタグは付けない。信頼率も残す
-                        IReadOnlyList<(string Name, double Score)> tags = [.. analysis.Tags.Where(t => t.Score > AiTagNames.MinScore)
-                            .Select(t => (names.TagFor(t.Name), (double)t.Score))];
-                        // 2026-11-21: 年齢区分も決める（タグの表とモデルの年齢区分のタグから。MediaShelf Pocket と同じ決め方）
-                        var rating = AgeRatingClassifier.Classify(analysis.Tags, analysis.Ratings);
-                        if (IsLoose(work))
-                            loose.Add((work.SourcePath, work.SizeBytes, work.UpdatedAt, rating, tags));
-                        else
-                        {
-                            pending[work.Id] = tags;
-                            ratings[work.Id] = rating;
-                        }
-                    }
-                    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
-                        or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or ArgumentException or OutOfMemoryException)
-                    {
-                        failed++;
-                        firstFailure ??= $"{Path.GetFileName(work.SourcePath)}: {ex.Message}";
-                    }
-                    done++;
-                    var waitingAt = done; // v0.53.3: 保存を待っている間は、待っていると出す（「1 / 1」のまま止まって見えていた）
-                    if (pending.Count + loose.Count >= AiTagBatch)
-                        added += Save(() => report.Report((waitingAt, works.Count, true)));
-                    report.Report((done, works.Count, false));
-                }
-                if (pending.Count + loose.Count > 0)
-                    added += Save(() => report.Report((done, works.Count, true)));
-                return (done, added, failed);
-            });
+            await job.Completion;
+            thrown?.Throw();
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException
             or DllNotFoundException or TypeInitializationException or BadImageFormatException)
@@ -522,8 +466,7 @@ public sealed partial class ShellViewModel
         {
             EndActivity(activity);
             IsAiTagging = false;
-            _aiTagCancel.Dispose();
-            _aiTagCancel = null;
+            _aiTagJob = null;
         }
         if (!started && error is null && saveError is null && search is not null)
         {
@@ -546,6 +489,96 @@ public sealed partial class ShellViewModel
             await RefreshWorksAsync(libraryIds);
         if (works.Any(IsLoose))
             await RefreshFileAiAsync(); // フォルダー画面のファイルの行に、年齢区分の札・ぼかし・タグを出す
+
+        async Task<(int Done, int Added, int Failed)> RunAsync(JobTurns turns, CancellationToken cancel)
+        {
+            if (search is not null)
+            {
+                // フォルダーの中を探してから（探している間も「中止」で止められる。止めたら、見つけた分にも付けない）
+                var found = search.Find(cancel);
+                (works, skipped) = NotYetAnalyzed([.. targets, .. found]);
+                if (works.Count == 0 || cancel.IsCancellationRequested)
+                    return (0, 0, 0);
+                report.Report((0, works.Count, false));
+            }
+            started = true;
+            total = works.Count;
+            // 2026-11-22: 始めと終わりを crash.log に残す（11-21 22:46 に落ちたとき、AI のタグ付けと重複のごみ箱を同時に使っていた。次に何かあったときに重なりを見分ける）
+            CrashLog.Write($"AI のタグ付けを始めた（{works.Count:N0} 作品{(automatic ? "・登録した作品" : "")}"
+                + (works.Count(IsLoose) is > 0 and var outside ? $"・うちライブラリの外のファイル {outside:N0}" : "") + "）");
+            using var tagger = AiTaggerFactory(directory);
+            var pending = new Dictionary<string, IReadOnlyList<(string Name, double Score)>>();
+            var ratings = new Dictionary<string, AgeRating>();
+            var loose = new List<(string FullPath, long SizeBytes, DateTime ModifiedUtc, AgeRating Rating, IReadOnlyList<(string Name, double Score)> Tags)>();
+            var (done, added, failed) = (0, 0, 0);
+            int Save(Action waiting)
+            {
+                var count = pending.Count == 0 ? 0 : SaveAiTags(pending, ratings, cancel, waiting);
+                foreach (var (id, rating) in ratings)
+                    savedRatings[id] = rating;
+                if (loose.Count > 0)
+                {
+                    // ライブラリの外のファイルは、ファイルの場所で残す（数えるタグは、残したタグ）
+                    WaitWhileBusy(() => { _library.SaveFileAiResults(loose); return 0; },
+                        $"ライブラリの外のファイルの AI の結果の保存（{loose.Count:N0} 件", cancel, waiting);
+                    foreach (var file in loose)
+                        savedRatings[LooseRootId + file.FullPath] = file.Rating;
+                    count += loose.Sum(f => f.Tags.Count);
+                }
+                pending.Clear();
+                ratings.Clear();
+                loose.Clear();
+                return count;
+            }
+            foreach (var work in works)
+            {
+                if (cancel.IsCancellationRequested)
+                    break;
+                try
+                {
+                    var rootPath = IsLoose(work) ? "" : rootPaths.GetValueOrDefault(work.Id);
+                    IReadOnlyList<JobResource> uses = rootPath is null ? [JobResource.HeavyCpu] : [.. JobDisks.For(Path.Combine(rootPath, work.SourcePath)), JobResource.HeavyCpu];
+                    AiImageAnalysis? read = null;
+                    await turns.RunAsync(uses, _ =>
+                    {
+                        read = AnalyzeOne(tagger, work, rootPath);
+                        return Task.CompletedTask;
+                    });
+                    var analysis = read!;
+                    // v0.68.0: 信頼率が 60% 以下のタグは付けない。信頼率も残す
+                    IReadOnlyList<(string Name, double Score)> tags = [.. analysis.Tags.Where(t => t.Score > AiTagNames.MinScore)
+                        .Select(t => (names.TagFor(t.Name), (double)t.Score))];
+                    // 2026-11-21: 年齢区分も決める（タグの表とモデルの年齢区分のタグから。MediaShelf Pocket と同じ決め方）
+                    var rating = AgeRatingClassifier.Classify(analysis.Tags, analysis.Ratings);
+                    if (IsLoose(work))
+                        loose.Add((work.SourcePath, work.SizeBytes, work.UpdatedAt, rating, tags));
+                    else
+                    {
+                        pending[work.Id] = tags;
+                        ratings[work.Id] = rating;
+                    }
+                }
+                catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+                {
+                    break; // 順番を待っている間に止めた（ここまでの分は、下で保存する）
+                }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+                    or Microsoft.ML.OnnxRuntime.OnnxRuntimeException or ArgumentException or OutOfMemoryException)
+                {
+                    failed++;
+                    firstFailure ??= $"{Path.GetFileName(work.SourcePath)}: {ex.Message}";
+                }
+                done++;
+                var waitingAt = done; // v0.53.3: 保存を待っている間は、待っていると出す（「1 / 1」のまま止まって見えていた）
+                if (pending.Count + loose.Count >= AiTagBatch)
+                    added += Save(() => report.Report((waitingAt, works.Count, true)));
+                report.Report((done, works.Count, false));
+                turns.Report(100.0 * done / total, $"{done:N0} / {total:N0} 件");
+            }
+            if (pending.Count + loose.Count > 0)
+                added += Save(() => report.Report((done, works.Count, true)));
+            return (done, added, failed);
+        }
     }
 
     /// <summary>「、年齢区分を 5 件決めました（R18 1・一般 4）」。決めた作品がなければ「ました」だけ。手で決めた区分の作品は数を添える（そちらを使う）。</summary>
@@ -649,7 +682,11 @@ public sealed partial class ShellViewModel
     }
 
     [RelayCommand(CanExecute = nameof(IsAiTagging))]
-    private void CancelAiTagging() => _aiTagCancel?.Cancel();
+    private void CancelAiTagging()
+    {
+        if (_aiTagJob is { } job)
+            Jobs.Queue.Stop(job);
+    }
 
     /// <summary>
     /// 右クリックの「AI のタグと年齢区分を外す」（選んだ作品の、AI が足したタグと AI が決めた年齢区分をまとめて外す。2026-11-21 から年齢区分も）。

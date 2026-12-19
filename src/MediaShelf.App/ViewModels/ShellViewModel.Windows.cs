@@ -106,6 +106,7 @@ public sealed partial class ShellViewModel
             _libraryHome = _libraryHome,
             Create = Create,
         };
+        shell.WatchJobs(Jobs);
         shell._pinned = _pinned;
         shell._closedGroups.UnionWith(_closedGroups);
         shell.RefreshNavSections();
@@ -212,6 +213,7 @@ public sealed partial class ShellViewModel
         HideHoverPreview();
         StopPlayer();
         DisposeViewer();
+        Jobs.Updated -= OnJobsUpdated; // 列は最初の窓のもので、この窓より長く残る
         ForgetUndo(); // この窓の取り消しの履歴（2026-11-20）
         foreach (var tab in ScreenTabs)
             DisposeParkedViewer(tab);

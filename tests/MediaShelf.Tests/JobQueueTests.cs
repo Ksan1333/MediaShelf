@@ -1,0 +1,205 @@
+using System.IO;
+using MediaShelf.Core.Jobs;
+
+namespace MediaShelf.Tests;
+
+/// <summary>裏の作業の列（docs/design/features/background-jobs.md）。</summary>
+public sealed class JobQueueTests
+{
+    private static readonly JobResource DiskD = JobResource.Disk(1, false, "ディスク D:");
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(20);
+
+    private sealed class MemoryStore : IJobStore
+    {
+        private readonly Dictionary<string, JobRecord> _rows = [];
+        public IReadOnlyList<JobRecord> Load() { lock (_rows) return [.. _rows.Values]; }
+        public void Save(JobRecord job) { lock (_rows) _rows[job.Id] = job; }
+        public void Delete(string id) { lock (_rows) _rows.Remove(id); }
+    }
+
+    /// <summary>1 つずつ手で進める作業。Entered は読み始めた数、Release で 1 つ読み終える。</summary>
+    private sealed class Steps(int count, params JobResource[] resources)
+    {
+        private readonly SemaphoreSlim _release = new(0);
+        private int _entered;
+        public int Entered => Volatile.Read(ref _entered);
+        public void Release(int n = 1) => _release.Release(n);
+
+        public async Task Run(JobTurns turns)
+        {
+            for (var i = turns.Mark is { } mark ? int.Parse(mark) : 0; i < count; i++)
+            {
+                await turns.RunAsync(resources, async cancel =>
+                {
+                    Interlocked.Increment(ref _entered);
+                    await _release.WaitAsync(cancel);
+                });
+                turns.Keep($"{i + 1}");
+            }
+        }
+    }
+
+    private static async Task Until(Func<bool> done)
+    {
+        var until = DateTime.UtcNow + Limit;
+        while (!done())
+        {
+            Assert.True(DateTime.UtcNow < until, "待っても変わらなかった");
+            await Task.Delay(5);
+        }
+    }
+
+    [Fact]
+    public async Task SameDisk_RunsOneAtATime_InOrder()
+    {
+        await using var queue = new JobQueue();
+        Steps a = new(2, DiskD), b = new(1, JobResource.Disk(1, false, "ディスク E:")); // 文字が違っても同じディスク
+        queue.Register("a", a.Run);
+        queue.Register("b", b.Run);
+        var first = queue.Add("a", "先", JobPriority.New);
+        await Until(() => a.Entered == 1);
+        var second = queue.Add("b", "後", JobPriority.New);
+        await Until(() => second.State == JobState.Waiting);
+        a.Release();
+        await Until(() => a.Entered == 2); // 1 つ読み終えても、先の作業が続く
+        Assert.Equal(0, b.Entered);
+        a.Release();
+        await Until(() => b.Entered == 1);
+        Assert.Equal(JobState.Done, first.State);
+        b.Release();
+        await Until(() => second.State == JobState.Done);
+    }
+
+    [Fact]
+    public async Task OwnersJob_GoesFirst_AfterTheCurrentFile()
+    {
+        await using var queue = new JobQueue();
+        Steps back = new(2, DiskD), owner = new(1, DiskD);
+        queue.Register("back", back.Run);
+        queue.Register("owner", owner.Run);
+        queue.Add("back", "見張り", JobPriority.Scheduled);
+        await Until(() => back.Entered == 1);
+        queue.Add("owner", "押した", JobPriority.Started);
+        await Task.Delay(50);
+        Assert.Equal(0, owner.Entered); // 今のファイルは最後まで読む
+        back.Release();
+        await Until(() => owner.Entered == 1);
+        Assert.Equal(1, back.Entered);
+        owner.Release();
+        await Until(() => back.Entered == 2);
+        back.Release();
+    }
+
+    [Fact]
+    public async Task Viewing_RestsBackgroundJobs_AndContinuesAfterwards()
+    {
+        await using var queue = new JobQueue();
+        Steps back = new(3, DiskD), owner = new(1, JobResource.Gpu);
+        queue.Register("back", back.Run);
+        queue.Register("owner", owner.Run);
+        var job = queue.Add("back", "新しい作品", JobPriority.New);
+        await Until(() => back.Entered == 1);
+        queue.SetConditions(new() { Viewing = true });
+        back.Release();
+        await Until(() => job.State == JobState.Resting);
+        Assert.Contains("ビューア", job.Reason);
+        queue.Add("owner", "押した", JobPriority.Started);
+        await Until(() => owner.Entered == 1); // 押して始めたものは続ける
+        Assert.Equal(1, back.Entered);
+        queue.SetConditions(new());
+        await Until(() => back.Entered == 2);
+        back.Release(2);
+        owner.Release();
+        await Until(() => job.State == JobState.Done);
+    }
+
+    [Fact]
+    public async Task AwayOnly_WaitsForTenMinutesWithoutInput()
+    {
+        await using var queue = new JobQueue();
+        var steps = new Steps(1, DiskD);
+        queue.Register("watch", steps.Run);
+        var job = queue.Add("watch", "見張り", JobPriority.Scheduled, onlyWhenAway: true);
+        queue.SetConditions(new() { Idle = TimeSpan.FromMinutes(9) });
+        Assert.Equal(JobState.Resting, job.State);
+        queue.SetConditions(new() { Idle = TimeSpan.FromMinutes(10) });
+        await Until(() => steps.Entered == 1);
+        steps.Release();
+    }
+
+    [Fact]
+    public async Task Closing_KeepsTheMark_AndTheNextStartContinues()
+    {
+        var store = new MemoryStore();
+        var before = new Steps(3, DiskD);
+        var queue = new JobQueue(store);
+        queue.Register("k", before.Run);
+        queue.Add("k", "続き", JobPriority.New);
+        await Until(() => before.Entered == 1);
+        before.Release();
+        await Until(() => before.Entered == 2);
+        await queue.DisposeAsync();
+        Assert.Equal("1", Assert.Single(store.Load()).Mark);
+
+        await using var next = new JobQueue(store);
+        var after = new Steps(3, DiskD);
+        next.Restore();
+        next.Register("k", after.Run);
+        after.Release(2);
+        await Until(() => next.Jobs[0].State == JobState.Done);
+        Assert.Equal(2, after.Entered); // 済んだ 1 つ目はやり直さない
+    }
+
+    [Fact]
+    public async Task ThreeFailuresInARow_Stop_WithTheReason()
+    {
+        await using var queue = new JobQueue();
+        var tries = 0;
+        queue.Register("bad", _ => { tries++; throw new IOException("読めません"); });
+        var job = queue.Add("bad", "失敗", JobPriority.New);
+        await Until(() => job.State == JobState.Failed);
+        Assert.Equal((3, "読めません"), (tries, job.Reason));
+    }
+
+    [Fact]
+    public async Task StopRestAndMoveFirst()
+    {
+        await using var queue = new JobQueue();
+        Steps a = new(1, DiskD), b = new(1, DiskD), c = new(1, DiskD);
+        queue.Register("a", a.Run);
+        queue.Register("b", b.Run);
+        queue.Register("c", c.Run);
+        queue.RestAll(TimeSpan.MaxValue);
+        var ja = queue.Add("a", "a", JobPriority.Started);
+        var jb = queue.Add("b", "b", JobPriority.New);
+        var jc = queue.Add("c", "c", JobPriority.Scheduled);
+        Assert.All(queue.Jobs, j => Assert.Equal(JobState.Resting, j.State));
+        queue.MoveFirst(jc);
+        queue.Rest(ja);
+        queue.ResumeAll();
+        await Until(() => c.Entered == 1);
+        Assert.Equal((0, 0), (a.Entered, b.Entered));
+        queue.Stop(jc); // 読んでいる途中でも止まり、札を返す
+        await Until(() => b.Entered == 1);
+        Assert.Equal(JobState.Stopped, jc.State);
+        b.Release();
+        await Until(() => jb.State == JobState.Done);
+        Assert.Equal(JobState.Resting, ja.State);
+        queue.Resume(ja);
+        await Until(() => a.Entered == 1);
+        a.Release();
+    }
+
+    [Fact]
+    public async Task EndedJobs_AreForgottenAfterADay()
+    {
+        var store = new MemoryStore();
+        var old = DateTime.UtcNow - TimeSpan.FromHours(25);
+        store.Save(new("1", "k", "古い", JobPriority.New, JobState.Done, null, null, old, old));
+        store.Save(new("2", "k", "今日", JobPriority.New, JobState.Done, null, null, old, DateTime.UtcNow));
+        await using var queue = new JobQueue(store);
+        queue.Restore();
+        Assert.Equal("2", Assert.Single(queue.Jobs).Id);
+        Assert.Single(store.Load());
+    }
+}

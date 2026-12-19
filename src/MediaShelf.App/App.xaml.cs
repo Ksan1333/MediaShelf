@@ -269,6 +269,9 @@ public partial class App : Application
             RunHidden(shell, desk, () => create.Run.IsActive || desk.IsCreating);
         else
             MainWindow.Show();
+        // 2026-12-19: ビューア・ゲーム・全画面・電池などの間は、裏の作業の列を休ませる
+        _jobConditions = new System.Windows.Threading.DispatcherTimer(TimeSpan.FromSeconds(2), System.Windows.Threading.DispatcherPriority.Background,
+            (_, _) => shell.UpdateJobConditions(hidden: _showHidden is not null), Dispatcher);
         RenderWarmup.Stop(); // 2026-12-15: 先に始めておいた描画の準備（Program）は、ここで役目が終わる
         Remote.DeskChannel.Listen(desk.HandleAsync, _listening.Token);
         // 2026-11-30: スマホから見るサーバーを「Windows の起動時に起動」にしていて、動いていなければ（更新のあと・トレイから終了したあと）裏で起こす
@@ -341,6 +344,7 @@ public partial class App : Application
     }
 
     private bool _showRequested;
+    private System.Windows.Threading.DispatcherTimer? _jobConditions;
     private Action? _showHidden;
     private Action? _quitHidden;
 
