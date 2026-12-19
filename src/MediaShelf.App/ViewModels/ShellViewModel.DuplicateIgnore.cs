@@ -162,7 +162,9 @@ public partial class ShellViewModel
         }
         group.SetIgnored(false);
         _duplicateIgnoredRows.Remove(group);
-        if (group.IsSimilar)
+        if (group.IsSimilarVideo)
+            _similarVideoRows.Add(group);
+        else if (group.IsSimilar)
             _similarRows.Insert(SimilarRowPosition(group), group);
         else
             _duplicateRows.Insert(DuplicateRowPosition(group), group); // 探したときの並び（大きい順）の場所へ戻す
@@ -178,7 +180,7 @@ public partial class ShellViewModel
     /// </summary>
     private const string SimilarIgnoreKey = "similar";
 
-    private static string IgnoreKeyOf(DuplicateSet set) => set.Hash.StartsWith("similar:", StringComparison.Ordinal) ? SimilarIgnoreKey : set.Hash;
+    private static string IgnoreKeyOf(DuplicateSet set) => set.Hash.StartsWith("similar-video:", StringComparison.Ordinal) ? "similar-video" : set.Hash.StartsWith("similar:", StringComparison.Ordinal) ? SimilarIgnoreKey : set.Hash;
 
     /// <summary>組の選びを外して無視したことを覚え、一覧から「無視した」へ移す（状態の行・設定の保存は呼ぶ側）。</summary>
     private void IgnoreGroupCore(DuplicateGroupRow group)
@@ -188,8 +190,8 @@ public partial class ShellViewModel
         group.SetDecision(DuplicateDecision.Open);
         group.SetIgnored(true);
         AddIgnoredEntry(IgnoreKeyOf(group.Set), group.Set.Files.Select(f => f.FullPath));
-        if (!_duplicateRows.Remove(group))
-            _similarRows.Remove(group);
+        if (!_duplicateRows.Remove(group) && !_similarRows.Remove(group))
+            _similarVideoRows.Remove(group);
         _duplicateIgnoredRows.Add(group);
     }
 

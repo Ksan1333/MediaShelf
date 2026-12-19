@@ -163,6 +163,60 @@ public sealed partial class DuplicateFileRow : ObservableObject
         RaiseBadges();
     }
 
+    // 似ている動画のカード
+
+    /// <summary>残す提案（自動では選ばない）。</summary>
+    public bool IsSuggested => Group.SimilarVideo?.SuggestedPath == File.FullPath;
+
+    /// <summary>「1920×1080・32 Mbps・H.264・12:04・3.2 GB」。分からないものは出さない。</summary>
+    public string VideoText
+    {
+        get
+        {
+            List<string> parts = [];
+            if (File.PixelWidth > 0)
+                parts.Add($"{File.PixelWidth}×{File.PixelHeight}");
+            if (File.Video is { } video)
+            {
+                if (video.BitRate > 0)
+                    parts.Add(video.BitRate >= 10_000_000 ? $"{video.BitRate / 1e6:0} Mbps" : $"{video.BitRate / 1e6:0.0} Mbps");
+                if (video.Codec.Length > 0)
+                    parts.Add(video.Codec switch { "h264" => "H.264", "hevc" => "H.265", "av1" => "AV1", "vp9" => "VP9", "vp8" => "VP8", _ => video.Codec.ToUpperInvariant() });
+                parts.Add(VideoCompareViewModel.Clock(video.Seconds));
+            }
+            parts.Add(MoveExecutor.FormatBytes(File.Size));
+            return string.Join("・", parts);
+        }
+    }
+
+    /// <summary>ほかの動画の一部なら、どこから始まるか。</summary>
+    public string? PartText => File.PartAt is { } at ? $"一部だけ（長いほうの {VideoCompareViewModel.Clock(at)} から）" : null;
+
+    internal Action<DuplicateFileRow>? RequestStrip { get; init; }
+
+    private IReadOnlyList<System.Windows.Media.ImageSource?> _strip = [null, null, null, null, null];
+    private bool _stripRequested;
+
+    /// <summary>5 コマの帯（初めて読まれたときに作り始める）。</summary>
+    public IReadOnlyList<System.Windows.Media.ImageSource?> Strip
+    {
+        get
+        {
+            if (!_stripRequested)
+            {
+                _stripRequested = true;
+                RequestStrip?.Invoke(this);
+            }
+            return _strip;
+        }
+    }
+
+    internal void SetStrip(IReadOnlyList<System.Windows.Media.ImageSource?> frames)
+    {
+        _strip = frames;
+        OnPropertyChanged(nameof(Strip));
+    }
+
     private BitmapSource? _thumbnail;
 
     /// <summary>初めて読まれたときに作り始める（今のページのカードだけ）。</summary>
@@ -230,15 +284,30 @@ public sealed class DuplicateGroupRow : ObservableObject
     public DuplicateGroupRow(SimilarImageSet similar)
         : this(new DuplicateSet("similar:" + similar.Key, similar.Files.Max(f => f.Size), similar.Files)) => Similar = similar;
 
+    /// <summary>似ている動画の組。</summary>
+    public DuplicateGroupRow(SimilarVideoSet video)
+        : this(new DuplicateSet("similar-video:" + video.Key, video.Files.Max(f => f.Size), video.Files)) => SimilarVideo = video;
+
     public DuplicateSet Set { get; }
+
+    /// <summary>似ている動画の組なら、その組。</summary>
+    public SimilarVideoSet? SimilarVideo { get; }
+
+    public bool IsSimilarVideo => SimilarVideo is not null;
+
+    /// <summary>似ている動画の組の題（残す提案の動画の名前）。</summary>
+    public string TitleText => SimilarVideo is { } video ? Path.GetFileNameWithoutExtension(video.SuggestedPath) : "";
+
+    /// <summary>左のツリーの 2 行目（「2 本・4.1 GB・一部が同じ」）。</summary>
+    public string VideoSummaryText => $"{Files.Count:N0} 本・{MoveExecutor.FormatBytes(Files.Sum(f => f.File.Size))}{(SimilarVideo?.HasPart == true ? "・一部が同じ" : "")}";
 
     /// <summary>似ている画像の組なら、その組（中身は違う。自動で選ぶ・フォルダーでまとめて選ぶ・無視の対象にしない）。</summary>
     public SimilarImageSet? Similar { get; }
 
-    public bool IsSimilar => Similar is not null;
+    public bool IsSimilar => Similar is not null || SimilarVideo is not null;
 
     /// <summary>中身が同じ組（似ている画像の組ではない）。</summary>
-    public bool IsExact => Similar is null;
+    public bool IsExact => !IsSimilar;
 
     /// <summary>
     /// ファイルごとに絵のカードを並べる（2026-11-24 ユーザー指摘「重複画面では両方のサムネイルを表示してほしい。また、サイズも出してほしい」）。
@@ -289,13 +358,23 @@ public sealed class DuplicateGroupRow : ObservableObject
         Refresh();
     }
 
-    private string SizeText => Similar is { } similar
-        ? $"似ている画像 {Files.Count:N0} 件 ・ 一致度 {SimilarRangeText(similar)} ・ 中身は違います（自動では選びません）"
+    private string SizeText => SimilarVideo is { } video
+        ? $"一致 {RangeText(video.MinScore, video.MaxScore)}・{VideoLengthText()}"
+        : Similar is { } similar
+        ? $"似ている画像 {Files.Count:N0} 件 ・ 一致度 {RangeText(similar.MinScore, similar.MaxScore)} ・ 中身は違います（自動では選びません）"
         : $"{Files.Count:N0} 件 ・ 1 件 {MoveExecutor.FormatBytes(Set.Size)} ・ 1 件だけ残すと {MoveExecutor.FormatBytes(Set.Size * (Files.Count - 1))} 空く";
 
-    private static string SimilarRangeText(SimilarImageSet similar)
+    private string VideoLengthText()
     {
-        var (low, high) = (LibraryService.SimilarityText(similar.MinScore), LibraryService.SimilarityText(similar.MaxScore));
+        if (Files.Any(f => f.File.PartAt is not null))
+            return "一部が同じ";
+        var seconds = Files.Select(f => f.File.Video?.Seconds ?? 0).DefaultIfEmpty().ToList();
+        return $"長さの差 {seconds.Max() - seconds.Min():0.0} 秒";
+    }
+
+    private static string RangeText(float min, float max)
+    {
+        var (low, high) = (LibraryService.SimilarityText(min), LibraryService.SimilarityText(max));
         return low == high ? high : $"{low}〜{high}";
     }
 
@@ -372,7 +451,7 @@ public sealed class DuplicateGroupRow : ObservableObject
     }
 
     /// <summary>絞り込みの種類（組のファイルは中身が同じなので、最初のファイルで決める）。</summary>
-    public string KindLabel => IsSimilar ? ShellViewModel.SimilarKind : Files.Count == 0 ? "そのほか" : ShellViewModel.DuplicateKindOf(Files[0].Category);
+    public string KindLabel => IsSimilarVideo ? ShellViewModel.SimilarVideoKind : IsSimilar ? ShellViewModel.SimilarKind : Files.Count == 0 ? "そのほか" : ShellViewModel.DuplicateKindOf(Files[0].Category);
 }
 
 /// <summary>
@@ -387,7 +466,7 @@ public partial class ShellViewModel
     /// <summary>似ている画像の組の種類（2026-11-24。「すべて」には入れず、左のツリーで別に選ぶ）。</summary>
     public const string SimilarKind = "似ている画像";
 
-    public static readonly IReadOnlyList<string> DuplicateKinds = ["すべて", "画像", "動画", "音声", "そのほか", SimilarKind];
+    public static readonly IReadOnlyList<string> DuplicateKinds = ["すべて", "画像", "動画", "音声", "そのほか", SimilarKind, SimilarVideoKind];
 
     /// <summary>
     /// 似ている画像の組（2026-11-24 ユーザー希望「Pocket 版のベクトル分析で一致度 90% 以上のも候補に出してほしい」）。中身が同じ組（_duplicateRows）とは
@@ -517,6 +596,7 @@ public partial class ShellViewModel
     {
         DropDuplicateExcludedOutsideFolders(); // 外した探すフォルダーの中の除外は、もう要らない（2026-11-21）
         _duplicateScan = null;
+        ClearSimilarVideos();
         _duplicateRows.Clear();
         _duplicateIgnoredRows.Clear();
         _duplicatePage = 0;
@@ -562,6 +642,7 @@ public partial class ShellViewModel
     {
         if (!_settingDuplicateDir)
             _duplicateDirKey = null; // 2026-11-24: 種類を選んだらフォルダーの絞り込みは外す
+        _similarVideoKey = null;
         if (value != "すべて")
             _duplicatePairKey = null; // ツリーで選べるのは 1 つだけ: 種類を選んだらフォルダーの組の絞り込みは外す（2026-11-20 段階③）
         _duplicatePage = 0;
@@ -574,6 +655,7 @@ public partial class ShellViewModel
         {
             "すべて" => _duplicateRows.Count,
             SimilarKind => _similarRows.Count,
+            SimilarVideoKind => _similarVideoRows.Count,
             _ => _duplicateRows.Count(g => g.KindLabel == k),
         }))
         .Where(o => o.Label == "すべて" || o.Count > 0 || o.IsSelected)
@@ -584,8 +666,9 @@ public partial class ShellViewModel
     {
         if (kind is null || !DuplicateKinds.Contains(kind))
             return;
-        if (kind == DuplicateKind && (_duplicatePairKey is not null || _duplicateDirKey is not null))
+        if (kind == DuplicateKind && (_duplicatePairKey is not null || _duplicateDirKey is not null || _similarVideoKey is not null))
         {
+            _similarVideoKey = null;
             _duplicateDirKey = null;
             // フォルダーの組で絞っている間に「すべての種類」を選んだ: 組み合わせの絞り込みを外す
             _duplicatePairKey = null;
@@ -616,11 +699,13 @@ public partial class ShellViewModel
                 return "重複ファイルを探す";
             if (scan.Cancelled)
                 return "探すのを中止しました";
-            if (_duplicateRows.Count == 0 && _similarRows.Count == 0)
+            if (_duplicateRows.Count == 0 && _similarRows.Count == 0 && _similarVideoRows.Count == 0)
                 return "重複はありません";
             var files = _duplicateRows.Sum(g => g.Files.Count);
             var title = $"重複 {_duplicateRows.Count:N0} 組（{files:N0} 件）";
-            return _similarRows.Count > 0 ? $"{title} ・ {SimilarKind} {_similarRows.Count:N0} 組" : title;
+            if (_similarRows.Count > 0)
+                title += $" ・ {SimilarKind} {_similarRows.Count:N0} 組";
+            return _similarVideoRows.Count > 0 ? $"{title} ・ {SimilarVideoKind} {_similarVideoRows.Count:N0} 組" : title;
         }
     }
 
@@ -654,6 +739,7 @@ public partial class ShellViewModel
                     : $"画像 {scan.SimilarImages:N0} 枚を AI で比べ、一致度 90% 以上の{SimilarKind}はありませんでした");
             if (scan.SimilarUnreadable > 0)
                 parts.Add($"読めなかった画像 {scan.SimilarUnreadable:N0} 枚は似ているかを比べていません");
+            parts.AddRange(SimilarVideoDetails(scan));
             if (scan.MissingFolders.Count > 0)
                 parts.Add($"見つからないフォルダー {scan.MissingFolders.Count:N0} 件は探していません（{scan.MissingFolders[0]}）");
             if (scan.BackupTargets.Count > 0)
@@ -688,7 +774,7 @@ public partial class ShellViewModel
     private IEnumerable<DuplicateFileRow> CheckedDuplicates => AllDuplicateRows.Where(g => !g.IsBusy).SelectMany(g => g.Files).Where(f => f.IsChecked);
 
     /// <summary>中身が同じ組と、似ている画像の組（2026-11-24）。</summary>
-    private IEnumerable<DuplicateGroupRow> AllDuplicateRows => _duplicateRows.Concat(_similarRows);
+    private IEnumerable<DuplicateGroupRow> AllDuplicateRows => _duplicateRows.Concat(_similarRows).Concat(_similarVideoRows);
 
     public bool HasDuplicateSelection => CheckedDuplicates.Any();
 
@@ -755,6 +841,8 @@ public partial class ShellViewModel
     private async Task RunDuplicateSearchAsync(DuplicateSearch search)
     {
         var (folders, excluded, findSimilar) = search;
+        ClearSimilarVideos();
+        DuplicateScan? found = null;
         _duplicateSteps = findSimilar ? LibraryService.SimilarStep : DuplicateProgress.Steps;
         IsFindingDuplicates = true;
         IsDuplicateProgressIndeterminate = true;
@@ -801,7 +889,7 @@ public partial class ShellViewModel
             // 始まる前に止めたときは、結果がない
             scan ??= new DuplicateScan([], 0, [], true, [], []);
             _duplicateScannedFolders = folders;
-            ApplyDuplicateScan(scan);
+            ApplyDuplicateScan(found = scan);
             RememberDuplicates();
             StatusText = scan.Cancelled ? "重複を探すのを中止しました（次は続きから探します）" : DuplicateTitle;
         }
@@ -812,6 +900,8 @@ public partial class ShellViewModel
             _duplicateJob = null;
             RaiseDuplicateState();
         }
+        if (SearchesVideos && found is { Cancelled: false })
+            SimilarVideosFound = RunSimilarVideosAsync(search, found); // 待たない（この間も、探し直す・選ぶはできる）
     }
 
     /// <summary>テスト・画面書き出し用: その場で探す。</summary>
@@ -819,6 +909,8 @@ public partial class ShellViewModel
     {
         var folders = _duplicateScannedFolders = ChosenDuplicateFolders;
         ApplyDuplicateScan(_library.FindDuplicates(folders, DuplicateFoldersToSkip(folders), FindSimilarImages));
+        if (SearchesVideos)
+            ApplySimilarVideos(_library.FindSimilarVideos(_duplicateScan!));
         RaiseDuplicateState();
     }
 
@@ -941,7 +1033,8 @@ public partial class ShellViewModel
             else
                 _similarRows.Add(group);
         }
-        if (DuplicateKind == SimilarKind && _similarRows.Count == 0)
+        _similarVideoRows.Clear();
+        if ((DuplicateKind == SimilarKind && _similarRows.Count == 0) || DuplicateKind == SimilarVideoKind)
             DuplicateKind = "すべて";
         _duplicatePage = 0;
         ResetDuplicatePairs();
@@ -978,6 +1071,7 @@ public partial class ShellViewModel
     {
         "すべて" => _duplicateRows,
         SimilarKind => _similarRows, // 2026-11-24
+        SimilarVideoKind => SimilarVideoKindRows(),
         _ => _duplicateRows.Where(g => g.KindLabel == DuplicateKind),
     };
 
@@ -985,8 +1079,8 @@ public partial class ShellViewModel
     private IEnumerable<DuplicateGroupRow> DuplicateIgnoredKindRows() =>
         DuplicateKind == "すべて" ? _duplicateIgnoredRows : _duplicateIgnoredRows.Where(g => g.KindLabel == DuplicateKind);
 
-    /// <summary>今「似ている画像」を出しているか（自動で選ぶ・フォルダーの組の帯を隠す。2026-11-24）。</summary>
-    public bool IsSimilarKindShown => DuplicateKind == SimilarKind;
+    /// <summary>今「似ている画像」か「似ている動画」を出しているか（自動で選ぶ・フォルダーの組の帯を隠す。2026-11-24）。</summary>
+    public bool IsSimilarKindShown => DuplicateKind is SimilarKind or SimilarVideoKind;
 
     /// <summary>左のツリーの絞り込み（種類か、フォルダーの組。2026-11-20 段階③）に合う組。</summary>
     private IEnumerable<DuplicateGroupRow> DuplicateFilteredRows() => DuplicateKindRows().Where(g => MatchesDuplicatePair(g) && MatchesDuplicateDir(g));
@@ -1013,6 +1107,8 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(CanNextDuplicatePage));
         OnPropertyChanged(nameof(DuplicateKindOptions));
         OnPropertyChanged(nameof(IsSimilarKindShown));
+        OnPropertyChanged(nameof(IsSimilarVideoKindShown));
+        OnPropertyChanged(nameof(IsFindingSimilarVideos));
         OnPropertyChanged(nameof(CanFindDuplicates));
         OnPropertyChanged(nameof(CanChangeDuplicateFolders));
         OnPropertyChanged(nameof(CanSelectDuplicates));
@@ -1287,7 +1383,7 @@ public partial class ShellViewModel
                     + (similarCount == removals.Count ? ""
                         : "移す直前に残すファイルと中身を読み比べ、同じと確かめられたものだけを移します。")
                     // 2026-11-24: 似ている画像は中身が違うので読み比べない（残す画像があることと、探したあと変わっていないことだけを確かめる）
-                    + (similarCount > 0 ? $"{SimilarKind} {similarCount:N0} 件は中身が違うファイルです。残す画像があることと、探したあとで変わっていないことだけを確かめて移します。" : "")
+                    + (similarCount > 0 ? $"{(batch.Any(g => g.IsSimilarVideo) ? "似ている画像・動画" : SimilarKind)} {similarCount:N0} 件は中身が違うファイルです。残すほうがあることと、探したあとで変わっていないことだけを確かめて移します。" : "")
                     + "ごみ箱から戻せます。",
                     DuplicateConfirmDetails(removals, effect, DuplicateFolderDisplay),
                     // 手で付けた情報のある作品が作品ごと消えるときは、ボタンでも分かるようにする（ごみ箱から戻しても作品の情報は戻らない）
@@ -1402,7 +1498,7 @@ public partial class ShellViewModel
     private void ApplyRecycleResult(DuplicateRecycleResult result)
     {
         var gone = result.Recycled.Select(f => f.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var rows in new[] { _duplicateRows, _similarRows }) // 2026-11-24: 似ている画像の組も（移したファイルはどちらの組からも外す）
+        foreach (var rows in new[] { _duplicateRows, _similarRows, _similarVideoRows }) // 2026-11-24: 似ている画像の組も（移したファイルはどちらの組からも外す）
         {
             foreach (var group in rows.ToList())
             {

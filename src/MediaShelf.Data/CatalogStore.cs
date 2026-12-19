@@ -9,6 +9,9 @@ namespace MediaShelf.Data;
 /// <summary>カタログの読み書き。呼び出しごとに接続を開くので、どのスレッドからでも使える（UI スレッドからは呼ばない）。</summary>
 public sealed partial class CatalogStore(CatalogDatabase database)
 {
+    /// <summary>DB のあるフォルダー（データの場所）。</summary>
+    public string DataDirectory => Path.GetDirectoryName(database.DatabasePath)!;
+
     public const string TitleField = "title";
     public const string KindField = "kind";
     public const string AgeRatingField = "age_rating";

@@ -180,5 +180,5 @@ public sealed partial class LibraryService
     }
 
     /// <summary>一致度の表記（「96%」。切り捨て。0.9 未満にならないよう、90% は 0.9 以上だけに付く）。</summary>
-    public static string SimilarityText(float score) => $"{Math.Floor(score * 100).ToString(CultureInfo.InvariantCulture)}%";
+    public static string SimilarityText(float score) => $"{Math.Floor(score * 100 + 0.001).ToString(CultureInfo.InvariantCulture)}%";
 }

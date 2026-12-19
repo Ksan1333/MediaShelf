@@ -34,6 +34,9 @@ public interface IDialogService
     /// <summary>ディスクの複製（.img）を 1 つ選ぶ。キャンセルは null。</summary>
     string? PickDiskImage(string title) => null;
 
+    /// <summary>似ている動画の 2 本を並べて見る（閉じたら compare を片付ける）。</summary>
+    void CompareVideos(ViewModels.VideoCompareViewModel compare) => compare.Dispose();
+
     /// <summary>
     /// フォルダーを複数選ぶ（2026-11-21 ユーザー希望「フォルダを足す画面で複数フォルダを選びたい」。Ctrl・Shift で何個でも選べる）。
     /// キャンセルは空。この画面を持たないもの（テストなど）は PickFolder の 1 つだけを返す。
@@ -198,6 +201,8 @@ public sealed class WpfDialogService : IDialogService
         var dialog = new ConfirmDialog(heading, message, details, confirmText) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true;
     }
+
+    public void CompareVideos(ViewModels.VideoCompareViewModel compare) => new VideoCompareWindow(compare) { Owner = Application.Current?.MainWindow }.ShowDialog();
 
     public bool ConfirmMirror(MirrorConfirmation confirmation)
     {

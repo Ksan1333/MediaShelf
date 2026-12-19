@@ -12,6 +12,7 @@ public enum Feature
     Records,
     Watch,
     Recommend,
+    SimilarVideos,
 }
 
 /// <param name="OnForNew">新しく入れた人の初めの値。</param>
@@ -35,6 +36,7 @@ public sealed class FeatureFlags
         new(Feature.Records, "records", "記録", true, false),
         new(Feature.Watch, "watch", "ファイルの見張り", true, false),
         new(Feature.Recommend, "recommend", "おすすめ", true, false),
+        new(Feature.SimilarVideos, "similar-videos", "似ている動画", true, false),
     ];
 
     private readonly Dictionary<Feature, bool> _on;

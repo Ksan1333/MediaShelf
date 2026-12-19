@@ -108,7 +108,7 @@ public sealed partial class ShellViewModel
     /// <summary>組・種類の数（とフォルダーの組み合わせ）が変わったら作り直し、絞り込みを変えただけなら選んだ印だけ付け替える。</summary>
     private void RaiseDuplicateTree()
     {
-        var key = HasDuplicateResult ? string.Join("|", DuplicateKindOptions.Select(o => $"{o.Label}:{o.Count}")) + $"|pairs:{_duplicatePairsVersion}|similar:{_similarRows.Count}" : "";
+        var key = HasDuplicateResult ? string.Join("|", DuplicateKindOptions.Select(o => $"{o.Label}:{o.Count}")) + $"|pairs:{_duplicatePairsVersion}|similar:{_similarRows.Count}|videos:{_similarVideoRows.Count}:{IsFindingSimilarVideos}" : "";
         if (_duplicateTree is null || key != _duplicateTreeKey)
         {
             _duplicateTreeKey = key;
@@ -130,7 +130,8 @@ public sealed partial class ShellViewModel
                 DuplicateDirsKey => false, // 2026-11-24: 「すべてのフォルダー」は「すべての種類」と同じなので、印は「すべての種類」に付ける
                 { } key when IsDuplicateDirKey(key) => key == _duplicateDirKey,
                 { } key when key.StartsWith(DuplicateFolderPairs.Prefix, StringComparison.Ordinal) => key == _duplicatePairKey,
-                var key => _duplicatePairKey is null && _duplicateDirKey is null && key == DuplicateKind,
+                { } key when key.StartsWith(SimilarVideoPrefix, StringComparison.Ordinal) => key == SimilarVideoPrefix + _similarVideoKey && IsSimilarVideoKindShown,
+                var key => _duplicatePairKey is null && _duplicateDirKey is null && _similarVideoKey is null && key == DuplicateKind,
             };
             MarkDuplicateTree(node.Children);
         }
@@ -144,7 +145,7 @@ public sealed partial class ShellViewModel
                 toolTip: "すべての種類の重複") { IsExpanded = true, Glyph = "" };
             if (HasDuplicateResult)
             {
-                foreach (var option in DuplicateKindOptions.Where(o => o.Label is not ("すべて" or SimilarKind)))
+                foreach (var option in DuplicateKindOptions.Where(o => o.Label is not ("すべて" or SimilarKind or SimilarVideoKind)))
                     hub.Children.Add(new SideTreeNode(SideNodeKind.Group, option.Label, option.Label, option.Count, toolTip: $"{option.Label}の重複だけを出す")
                     {
                         Glyph = option.Label switch { "画像" => "", "動画" => "", "音声" => "", _ => "" },
@@ -162,6 +163,8 @@ public sealed partial class ShellViewModel
                     similar.Children.Add(child);
                 roots.Add(similar);
             }
+            if (BuildSimilarVideoNode() is { } videos)
+                roots.Add(videos);
             if (HasDuplicateResult && _duplicateRows.Count > 0)
             {
                 roots.Add(BuildDuplicateDirsNode()); // 2026-11-24: 全部のフォルダー
@@ -241,7 +244,9 @@ public sealed partial class ShellViewModel
         }
         if (IsDuplicatesPage && node.Key is { } kind)
         {
-            if (IsDuplicateDirKey(kind))
+            if (kind.StartsWith(SimilarVideoPrefix, StringComparison.Ordinal))
+                SetSimilarVideo(kind);
+            else if (IsDuplicateDirKey(kind))
                 SetDuplicateDir(kind); // 2026-11-24: フォルダーごと
             else if (kind.StartsWith(DuplicateFolderPairs.Prefix, StringComparison.Ordinal))
                 SetDuplicatePair(kind); // 2026-11-20 段階③: フォルダーの組

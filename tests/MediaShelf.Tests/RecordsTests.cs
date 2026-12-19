@@ -160,7 +160,7 @@ public sealed class RecordsTests : IDisposable
         Assert.False(shell.IsFeatureOn(Feature.Records)); // 足した機能は切で始まる
         shell.AnnounceNewFeatures();
         var notice = Assert.Single(shell.Running.Items);
-        Assert.Equal(("記録", true), (notice.Detail, notice.IsNotice));
+        Assert.Equal((string.Join("・", FeatureFlags.All.Where(f => !f.OnForExisting).Select(f => f.Name)), true), (notice.Detail, notice.IsNotice));
         notice.Open!.Execute(null);
         Assert.Equal((true, "機能"), (shell.IsSettingsPage, shell.SettingsSection));
         Assert.Empty(shell.Running.Items);

@@ -15,6 +15,9 @@ public interface IImageEmbedder : IDisposable
     string ModelName { get; }
 
     ImageEmbedding Embed(string imagePath);
+
+    /// <summary>もう縮めてある RGB の画素（<see cref="OnnxImageEmbedder.Size"/> 四方。動画のコマ）のベクトル。</summary>
+    float[] EmbedFrame(byte[] rgb);
 }
 
 /// <summary>
@@ -54,10 +57,16 @@ public sealed class OnnxImageEmbedder : IImageEmbedder
     public ImageEmbedding Embed(string imagePath)
     {
         var (pixels, width, height) = Load(imagePath);
+        return new(Run(pixels), width, height);
+    }
+
+    public float[] EmbedFrame(byte[] rgb) => Run(Array.ConvertAll(rgb, b => b / 255f));
+
+    private float[] Run(float[] pixels)
+    {
         var tensor = new DenseTensor<float>(pixels, [1, Size, Size, 3]);
         using var results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, tensor)]);
-        var vector = results.First().AsEnumerable<float>().ToArray();
-        return new(Normalize(vector), width, height);
+        return Normalize(results.First().AsEnumerable<float>().ToArray());
     }
 
     /// <summary>長さ 1 にそろえる（長さ 0 ならそのまま）。</summary>

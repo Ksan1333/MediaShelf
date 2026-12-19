@@ -82,9 +82,11 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>動画のコマのフォルダー（まだなければ取り出す。取り出せなければ null）。</summary>
-    private Task<string?> FramesOfAsync(string video, CancellationToken cancel)
+    /// <param name="only">要るコマの番号（null なら全部）。</param>
+    private Task<string?> FramesOfAsync(string video, CancellationToken cancel, int[]? only = null)
     {
-        if (_scrubJobs.TryGetValue(video, out var job) && !(job.IsCompleted && job.Result is null))
+        var jobKey = only is null ? video : video + "|strip";
+        if (_scrubJobs.TryGetValue(jobKey, out var job) && !(job.IsCompleted && job.Result is null))
             return job;
         job = Task.Run(async () =>
         {
@@ -102,7 +104,8 @@ public sealed partial class ShellViewModel
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 $"{video.ToUpperInvariant()}|{info.Length}|{info.LastWriteTimeUtc.Ticks}")))[..24];
             var folder = Path.Combine(ScrubCacheDirectory, key);
-            var outputs = Enumerable.Range(0, ScrubFrameCount).Select(i => Path.Combine(folder, i + ".jpg")).ToArray();
+            var wanted = only ?? [.. Enumerable.Range(0, ScrubFrameCount)];
+            var outputs = wanted.Select(i => Path.Combine(folder, i + ".jpg")).ToArray();
             if (outputs.All(File.Exists))
                 return folder;
             await _scrubGate.WaitAsync(CancellationToken.None);
@@ -112,7 +115,7 @@ public sealed partial class ShellViewModel
                     return null;
                 Directory.CreateDirectory(folder);
                 // 始めと終わりの真っ黒なコマを避けて、2%〜92% を等しく分ける
-                var positions = Enumerable.Range(0, ScrubFrameCount).Select(i => 0.02 + 0.9 * i / (ScrubFrameCount - 1)).ToArray();
+                var positions = wanted.Select(i => 0.02 + 0.9 * i / (ScrubFrameCount - 1)).ToArray();
                 FrameExtractor(video, positions, outputs, cancel);
                 return outputs.All(File.Exists) ? folder : null;
             }
@@ -125,7 +128,7 @@ public sealed partial class ShellViewModel
                 _scrubGate.Release();
             }
         }, CancellationToken.None);
-        _scrubJobs[video] = job;
+        _scrubJobs[jobKey] = job;
         return job;
     }
 

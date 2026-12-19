@@ -92,6 +92,7 @@ public static class AppComposition
         return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector(cacheFile: Path.Combine(dataDirectory, "archives.cache"))),
             new WindowsRecycleBin(), new OperationJournal(Path.Combine(dataDirectory, "journal", "operations.jsonl")))
         {
+            VideoReaderFactory = () => LibraryService.FfmpegOf(dataDirectory) is { } ffmpeg ? new FfmpegVideoReader(ffmpeg) : null,
             FileIds = new WindowsFileIdReader(), // 2026-11-20 完全バックアップの改善の段階④（規則 2）
         };
     }

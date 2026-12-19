@@ -66,6 +66,8 @@ public sealed class SimilarImageTests : IDisposable
             return new(OnnxImageEmbedder.Normalize(vector), 100 + bytes[0], 50 + bytes[1]);
         }
 
+        public float[] EmbedFrame(byte[] rgb) => throw new NotSupportedException();
+
         public void Dispose()
         {
         }
@@ -76,6 +78,8 @@ public sealed class SimilarImageTests : IDisposable
             public string ModelName => owner.ModelName;
 
             public ImageEmbedding Embed(string imagePath) => owner.Embed(imagePath);
+
+            public float[] EmbedFrame(byte[] rgb) => owner.EmbedFrame(rgb);
 
             public void Dispose()
             {

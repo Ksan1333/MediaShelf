@@ -97,6 +97,7 @@ public sealed record ViewSettings(
     double SplitRatio = 0.5,
     bool ShowDetailsPane = false,
     bool DuplicateSimilarImages = true,
+    bool DuplicateSimilarVideos = true,
     InboxGrouping InboxGrouping = InboxGrouping.Media,
     InboxGrouping? FolderGrouping = null, // 2026-11-27: フォルダー画面のカードのまとめ方（null はエクスプローラーのまま）
     bool AutoTagsRemoved = false,

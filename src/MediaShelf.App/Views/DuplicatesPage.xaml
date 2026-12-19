@@ -11,6 +11,19 @@
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
             <views:ShellProxy x:Key="Shell" Data="{Binding}" />
+            <ContextMenu x:Key="VideoFileMenu" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}" Command="{Binding Data.OpenDuplicateFileCommand, Source={StaticResource Shell}}" />
+                <MenuItem Header="ファイルの場所を開く" CommandParameter="{Binding}" Command="{Binding Data.RevealDuplicateFileCommand, Source={StaticResource Shell}}" />
+                <Separator />
+                <MenuItem Header="これだけ残す（組のほかを選ぶ）" CommandParameter="{Binding}" Command="{Binding Data.KeepOnlyDuplicateCommand, Source={StaticResource Shell}}" />
+                <MenuItem Header="この組は全部残す" CommandParameter="{Binding}" Command="{Binding Data.KeepAllDuplicatesCommand, Source={StaticResource Shell}}" />
+                <MenuItem Header="この組を無視する（次から出さない）" CommandParameter="{Binding}" Command="{Binding Data.IgnoreDuplicateGroupCommand, Source={StaticResource Shell}}"
+                          Visibility="{Binding Group.CanIgnore, Converter={StaticResource BoolToVisibility}}" />
+                <MenuItem Header="この組の無視をやめる" CommandParameter="{Binding}" Command="{Binding Data.UnignoreDuplicateGroupCommand, Source={StaticResource Shell}}"
+                          Visibility="{Binding Group.IsIgnored, Converter={StaticResource BoolToVisibility}}" />
+                <Separator />
+                <MenuItem Header="選択をすべて外す" Command="{Binding Data.ClearDuplicateSelectionCommand, Source={StaticResource Shell}}" />
+            </ContextMenu>
         </ResourceDictionary>
     </views:ShellPage.Resources>
     <DockPanel>
@@ -124,6 +137,9 @@
                             <CheckBox x:Name="FindSimilarCheck" Margin="12,0,0,6" VerticalAlignment="Center" Content="似ている画像も探す"
                                       IsChecked="{Binding FindSimilarImages}"
                                       ToolTip="MediaShelf Pocket と同じ AI（画像のベクトル）で、一致度 90% 以上の画像も探す。初めての画像は調べるのに時間がかかります（調べた結果は覚えます）" />
+                            <CheckBox x:Name="FindSimilarVideosCheck" Margin="12,0,0,6" VerticalAlignment="Center" Content="似ている動画も探す"
+                                      IsChecked="{Binding FindSimilarVideos}" Visibility="{Binding HasSimilarVideos, Converter={StaticResource BoolToVisibility}}"
+                                      ToolTip="画質・形式・長さが違うだけの、同じ内容の動画も探す。ほかの結果を出したあと、裏で調べます。初めての動画は時間がかかります（調べた結果は覚えます）" />
                         </WrapPanel>
                         <!-- 除外するフォルダー（チップ。× で外す） -->
                         <ItemsControl x:Name="DuplicateExcludedList" ItemsSource="{Binding DuplicateExcludedFolders}" Focusable="False" IsEnabled="{Binding CanChangeDuplicateFolders}"
@@ -318,6 +334,9 @@
             <StackPanel Margin="16,0,16,16">
                 <TextBlock Margin="4,12" Foreground="{DynamicResource SubtleTextBrush}" Text="この種類の重複はありません。" TextWrapping="Wrap"
                            Visibility="{Binding IsDuplicateEmpty, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Margin="4,4,4,12" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" TextWrapping="Wrap"
+                           Text="残す提案は、解像度 → ビットレート → 新しい形式の順で決めています。自動では選びません。"
+                           Visibility="{Binding IsSimilarVideoKindShown, Converter={StaticResource BoolToVisibility}}" />
                 <ItemsControl x:Name="DuplicateGroupList" ItemsSource="{Binding DuplicateGroups}" Focusable="False">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -346,7 +365,10 @@
                                         </Grid>
                                     </Border>
                                     <StackPanel x:Name="GroupFiles" Grid.Column="1" Margin="12,0,0,0">
-                                        <TextBlock Margin="8,0,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding HeaderText}" TextTrimming="CharacterEllipsis" />
+                                        <Button x:Name="CompareButton" Visibility="Collapsed" Margin="8,0,0,0" HorizontalAlignment="Right" Style="{StaticResource GhostButton}" Content="並べて見る"
+                                                ToolTip="2 本を同じ場面から並べて再生する" CommandParameter="{Binding}" Command="{Binding Data.CompareVideosCommand, Source={StaticResource Shell}}" />
+                                        <TextBlock x:Name="GroupTitle" Visibility="Collapsed" Margin="8,0,110,2" FontSize="16" FontWeight="SemiBold" Text="{Binding TitleText}" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock x:Name="GroupHeader" Margin="8,0,0,4" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding HeaderText}" TextTrimming="CharacterEllipsis" />
                                         <ItemsControl x:Name="ExactFileList" ItemsSource="{Binding Files}" Focusable="False">
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate DataType="{x:Type vm:DuplicateFileRow}">
@@ -551,6 +573,77 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+                                        <!-- 似ている動画: 1 本ずつ、5 コマの帯で比べる -->
+                                        <ItemsControl x:Name="VideoFileList" ItemsSource="{Binding Files}" Focusable="False" Visibility="Collapsed">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate DataType="{x:Type vm:DuplicateFileRow}">
+                                                    <Border x:Name="VideoCard" Margin="0,6,0,0" Padding="12" CornerRadius="10" BorderThickness="1" Background="{DynamicResource Surface2Brush}"
+                                                            BorderBrush="Transparent" ToolTip="{Binding ToolTipText}" Cursor="Hand" MouseLeftButtonDown="OnDuplicateRowMouseDown"
+                                                            ContextMenu="{StaticResource VideoFileMenu}">
+                                                        <StackPanel>
+                                                            <DockPanel>
+                                                                <Grid DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Top">
+                                                                    <CheckBox x:Name="VideoPick" Content="ごみ箱へ" IsChecked="{Binding IsChecked, Mode=TwoWay}" ToolTip="ごみ箱へ移すものに選ぶ" />
+                                                                    <Border x:Name="VideoKept" Visibility="Collapsed" Padding="8,1" CornerRadius="8" Background="{DynamicResource WarningFillBrush}"
+                                                                            ToolTip="保管フォルダーのファイルはごみ箱へ移しません">
+                                                                        <TextBlock FontSize="12" Foreground="Black" Text="保管" />
+                                                                    </Border>
+                                                                </Grid>
+                                                                <StackPanel>
+                                                                    <DockPanel HorizontalAlignment="Left">
+                                                                        <TextBlock x:Name="VideoSuggested" DockPanel.Dock="Right" Visibility="Collapsed" Margin="10,1,0,0" FontSize="13"
+                                                                                   Foreground="{DynamicResource SuccessBrush}" Text="残す提案" />
+                                                                        <TextBlock x:Name="VideoName" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                                    </DockPanel>
+                                                                    <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding VideoText}" TextWrapping="Wrap" />
+                                                                    <TextBlock x:Name="VideoPart" Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource WarningBrush}" Text="{Binding PartText}" TextWrapping="Wrap" />
+                                                                    <views:HeadTrimmedText Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding FolderText}"
+                                                                                           ToolTip="{Binding FolderText}" />
+                                                                </StackPanel>
+                                                            </DockPanel>
+                                                            <!-- 帯を押すと開く（OnDuplicateRowMouseDown が名前 SimilarThumb で見分ける） -->
+                                                            <ItemsControl x:Name="SimilarThumb" Margin="-2,10,-2,0" Height="84" ItemsSource="{Binding Strip}" Focusable="False" ToolTip="クリックで開いて確かめる">
+                                                                <ItemsControl.ItemsPanel>
+                                                                    <ItemsPanelTemplate>
+                                                                        <UniformGrid Rows="1" />
+                                                                    </ItemsPanelTemplate>
+                                                                </ItemsControl.ItemsPanel>
+                                                                <ItemsControl.ItemTemplate>
+                                                                    <DataTemplate>
+                                                                        <Border Margin="2,0" CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
+                                                                            <Border RenderOptions.BitmapScalingMode="HighQuality" CornerRadius="6">
+                                                                                <Border.Background>
+                                                                                    <ImageBrush ImageSource="{Binding}" Stretch="UniformToFill" />
+                                                                                </Border.Background>
+                                                                            </Border>
+                                                                        </Border>
+                                                                    </DataTemplate>
+                                                                </ItemsControl.ItemTemplate>
+                                                            </ItemsControl>
+                                                        </StackPanel>
+                                                    </Border>
+                                                    <DataTemplate.Triggers>
+                                                        <Trigger SourceName="VideoCard" Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="VideoCard" Property="BorderBrush" Value="{DynamicResource SubtleTextBrush}" />
+                                                        </Trigger>
+                                                        <DataTrigger Binding="{Binding IsSuggested}" Value="True">
+                                                            <Setter TargetName="VideoSuggested" Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding PartText}" Value="{x:Null}">
+                                                            <Setter TargetName="VideoPart" Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsChecked}" Value="True">
+                                                            <Setter TargetName="VideoCard" Property="BorderBrush" Value="{DynamicResource DangerBrush}" />
+                                                            <Setter TargetName="VideoName" Property="Opacity" Value="0.6" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsKept}" Value="True">
+                                                            <Setter TargetName="VideoPick" Property="Visibility" Value="Collapsed" />
+                                                            <Setter TargetName="VideoKept" Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -565,6 +658,14 @@
                                     <Setter TargetName="ExactFileList" Property="Visibility" Value="Collapsed" />
                                     <Setter TargetName="SimilarFileList" Property="Visibility" Value="Visible" />
                                     <Setter TargetName="GroupFiles" Property="Margin" Value="0" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsSimilarVideo}" Value="True">
+                                    <Setter TargetName="SimilarFileList" Property="Visibility" Value="Collapsed" />
+                                    <Setter TargetName="VideoFileList" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="GroupTitle" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="CompareButton" Property="Visibility" Value="Visible" />
+                                    <Setter TargetName="CompareButton" Property="Margin" Value="8,0,0,-42" />
+                                    <Setter TargetName="GroupHeader" Property="FontWeight" Value="Normal" />
                                 </DataTrigger>
                                 <!-- 2026-11-20 重複画面の段階②: 今の絞り込みに合わなくなった組は、ページを送るか絞り込みを選び直すまで薄く出す -->
                                 <DataTrigger Binding="{Binding IsDimmed}" Value="True">

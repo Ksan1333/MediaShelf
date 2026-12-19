@@ -31,6 +31,12 @@ public sealed record DuplicateFile(string FullPath, string BaseName, string Rela
 
     public int PixelHeight { get; init; }
 
+    /// <summary>似ている動画の組で、長さ・ビットレート・形式など。</summary>
+    public VideoProbe? Video { get; init; }
+
+    /// <summary>似ている動画の組で、ほかの動画の一部なら、その何秒めから始まるか。</summary>
+    public double? PartAt { get; init; }
+
     /// <summary>
     /// 似ている画像の組で、このファイルと中身がまったく同じほかのファイル（2026-11-24。組には 1 枚だけ入れるので、ここに残りを持つ。
     /// 中身が同じ組の側でこのファイルを移しても、どれかが残っていれば「残す画像」がある）。
@@ -68,6 +74,20 @@ public sealed record DuplicateScan(IReadOnlyList<DuplicateSet> Sets, int Files, 
 
     /// <summary>似ている画像を探せなかった訳（モデルがないなど。なければ null）。</summary>
     public string? SimilarProblem { get; init; }
+
+    /// <summary>似ている動画の組と、探したか・比べた本数・読めなかった本数・探せなかった訳。</summary>
+    public IReadOnlyList<SimilarVideoSet> SimilarVideoSets { get; init; } = [];
+
+    public bool SearchedSimilarVideos { get; init; }
+
+    public int SimilarVideos { get; init; }
+
+    public int SimilarVideoUnreadable { get; init; }
+
+    public string? SimilarVideoProblem { get; init; }
+
+    /// <summary>この結果のファイルから、続けて似ている動画を探す（長くかかるので、呼ぶ側が別の作業にする）。</summary>
+    internal Func<IProgress<DuplicateProgress>?, CancellationToken, JobReads?, DuplicateScan>? FindVideos { get; init; }
 }
 
 /// <summary>
@@ -272,9 +292,10 @@ public sealed partial class LibraryService
         var sets = result.Groups.Select(g => new DuplicateSet(g.Hash, g.Size, g.Files.Select(f => FileOf(f.Key, f.Stamp)).ToList())).ToList();
         unreadable.AddRange(result.Unreadable);
         var scan = new DuplicateScan(sets, found.Count, unreadable, result.Cancelled, missing, skipped);
-        if (!findSimilar || result.Cancelled)
+        if (result.Cancelled)
             return scan;
-        return FindSimilarImages(scan, candidates, result.Groups, FileOf, progress, cancellationToken, reads);
+        scan = scan with { FindVideos = (p, cancel, r) => FindSimilarVideos(scan, candidates, result.Groups, bases, FileOf, p, cancel, r) };
+        return findSimilar ? FindSimilarImages(scan, candidates, result.Groups, FileOf, progress, cancellationToken, reads) : scan;
     }
 
     /// <summary>

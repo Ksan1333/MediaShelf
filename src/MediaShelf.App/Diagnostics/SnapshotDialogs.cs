@@ -43,6 +43,8 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return false;
     }
 
+    public void CompareVideos(ViewModels.VideoCompareViewModel compare) => Captured = new VideoCompareWindow(compare);
+
     public bool ConfirmMirror(MirrorConfirmation confirmation)
     {
         // 完全バックアップの確認（2026-11-20）。一時フォルダー（ユーザー名を含む）は架空のドライブにする

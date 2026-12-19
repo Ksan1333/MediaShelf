@@ -346,6 +346,7 @@ public static class SnapshotScenario
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
                 "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
+                "duplicates-compare" => new SnapshotDialogs(null),
                 "duplicates-recycle" => new SnapshotDialogs(null), // 2026-11-20 重複画面の段階①: ごみ箱へ移す確認（フォルダーごとの件数と作品への影響）
                 "mirror-excludes-error" => new SnapshotDialogs(@"D:\写し\*.tmp"), // ドライブ名から書いた型（相対パスで書くよう案内する）
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
@@ -558,7 +559,23 @@ public static class SnapshotScenario
                     if (options.Dialog is "duplicates-ignore" or "duplicates-ignored" && library.GetRoots().FirstOrDefault(r => r.CurrentPath is not null) is { } excludedRoot
                         && Directory.EnumerateDirectories(excludedRoot.CurrentPath!).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } excludedFolder)
                         shell.AddDuplicateExcludedFolderPaths([excludedFolder]); // 2026-11-21: 除外するフォルダーのチップ
+                    if (options.Dialog is "duplicates-videos" or "duplicates-compare" && demoTop is not null)
+                    {
+                        var recordings = Path.Combine(demoTop, "架空の録画");
+                        var demo = DemoVideos.Create(recordings);
+                        (library.VideoReaderFactory, library.ImageEmbedderFactory) = (() => demo, () => demo);
+                        shell.SetFeature(Core.Features.Feature.SimilarVideos, true);
+                        shell.AddDuplicateFolderPath(recordings);
+                    }
                     shell.FindDuplicates();
+                    if (options.Dialog is "duplicates-videos" or "duplicates-compare" && shell.DuplicateTree.FirstOrDefault(n => n.Key == ShellViewModel.SimilarVideoKind) is { } videos)
+                    {
+                        videos.IsExpanded = true;
+                        shell.OpenSideNode(videos);
+                        Wait(Task.WhenAll(shell.DuplicateGroups.SelectMany(g => g.Files).Select(shell.LoadStripAsync)));
+                        if (options.Dialog == "duplicates-compare")
+                            shell.CompareVideosCommand.Execute(shell.DuplicateGroups[0]);
+                    }
                     // 2026-11-20 重複画面の段階②: 「自動で選ぶ」を押した状態（「残す」の札・決め方の理由・決まっていない組の数）。前はスマホの写しのフォルダーを選んだ状態
                     Wait(shell.AutoSelectDuplicatesAsync());
                     if (options.Dialog is "duplicates-ignore" or "duplicates-ignored" && shell.DuplicateGroups.FirstOrDefault() is { } ignored)
@@ -1382,6 +1399,7 @@ public static class SnapshotScenario
             // 2026-11-20 段階⑤: 1 つ目の組の除外の設定（--page バックアップ で組を作る）
             "mirror-excludes" or "mirror-excludes-error" => shell.EditMirrorExcludesCommand.ExecuteAsync(shell.Mirrors.FirstOrDefault()),
             "duplicates-recycle" => shell.RecycleDuplicatesCommand.ExecuteAsync(null), // --page 重複 で自動で選んだファイル（2026-11-20 段階②から）
+            "duplicates-compare" => Task.CompletedTask, // 組のボタンで、もう開いている
             "bulk-rename" => SelectAllAndBulkRename(shell),
             "data-cleanup-confirm" => shell.RunCleanupCommand.ExecuteAsync(null),
             _ => shell.RenameCommand.ExecuteAsync(row),
