@@ -740,43 +740,63 @@ public static partial class VolumeBundles
         return Rewrite(bundlePath, name => string.Equals(name, entryName, StringComparison.Ordinal) ? newName : name, null, cancellationToken);
     }
 
+    /// <summary>まとめた zip から巻を 1 つ消す（<see cref="DeleteEntries"/>）。</summary>
+    public static string? DeleteEntry(string bundlePath, string entryName, IRecycleBin recycleBin, CancellationToken cancellationToken = default) =>
+        DeleteEntries(bundlePath, [entryName], recycleBin, cancellationToken);
+
     /// <summary>
-    /// まとめた zip から巻を消す（巻を取り出してファイルにし、ごみ箱へ移す。ごみ箱から戻せる）。最後の 1 巻は消さない。失敗したら理由。
+    /// まとめた zip から巻を消す（巻を取り出してファイルにし、ごみ箱へ移す。ごみ箱から戻せる）。何巻でも、zip を書き直すのは 1 回。
+    /// 1 巻も残らなくなる消し方はしない。1 つでも見つからない・入らないものがあれば、何も消さない。失敗したら理由。
     /// </summary>
-    public static string? DeleteEntry(string bundlePath, string entryName, IRecycleBin recycleBin, CancellationToken cancellationToken = default)
+    public static string? DeleteEntries(string bundlePath, IReadOnlyCollection<string> entryNames, IRecycleBin recycleBin, CancellationToken cancellationToken = default)
     {
         var folder = Path.GetDirectoryName(bundlePath)!;
-        string extracted;
+        var names = entryNames.ToHashSet(StringComparer.Ordinal);
+        var extracted = new List<string>();
+        string? error = null;
         try
         {
-            using var zip = ZipFile.OpenRead(bundlePath);
-            var files = zip.Entries.Where(e => !IsDirectory(e)).ToList();
-            var entry = files.FirstOrDefault(e => string.Equals(e.FullName, entryName, StringComparison.Ordinal));
-            if (entry is null)
-                return "巻が見つかりません（ほかで変わった可能性があります）";
-            if (files.Count == 1)
-                return "最後の巻は消せません（作品ごと削除してください）";
-            if (recycleBin.CheckFits(bundlePath, entry.Length) is { } notFit)
-                return $"ごみ箱に入れられないため、消しません（{notFit}）";
-            if (LacksSpace(folder, new FileInfo(bundlePath).Length))
-                return "ドライブの空きが足りないため、消せません";
-            var name = Path.GetFileName(entry.Name);
-            extracted = UniquePath(folder, Path.GetFileNameWithoutExtension(name), Path.GetExtension(name));
-            using var source = entry.Open();
-            using var target = new FileStream(extracted, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20);
-            source.CopyTo(target);
+            using (var zip = ZipFile.OpenRead(bundlePath))
+            {
+                var files = zip.Entries.Where(e => !IsDirectory(e)).ToList();
+                var entries = files.Where(e => names.Contains(e.FullName)).ToList();
+                if (entries.Count == 0 || entries.Count != names.Count)
+                    return "巻が見つかりません（ほかで変わった可能性があります）";
+                if (files.Count == entries.Count)
+                    return files.Count == 1 ? "最後の巻は消せません（作品ごと削除してください）" : "すべての巻は消せません（作品ごと削除してください）";
+                if (recycleBin.CheckFits(bundlePath, entries.Sum(e => e.Length)) is { } notFit)
+                    return $"ごみ箱に入れられないため、消しません（{notFit}）";
+                if (LacksSpace(folder, new FileInfo(bundlePath).Length))
+                    return "ドライブの空きが足りないため、消せません";
+                foreach (var entry in entries)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var name = Path.GetFileName(entry.Name);
+                    var path = UniquePath(folder, Path.GetFileNameWithoutExtension(name), Path.GetExtension(name));
+                    using var source = entry.Open();
+                    using var target = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 20);
+                    extracted.Add(path);
+                    source.CopyTo(target);
+                }
+            }
+            error = Rewrite(bundlePath, name => name, names.Contains, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
         {
-            return ex.Message;
+            error = ex.Message;
         }
-        if (Rewrite(bundlePath, name => name, name => string.Equals(name, entryName, StringComparison.Ordinal), cancellationToken) is { } error)
+        catch (OperationCanceledException)
         {
-            TryDelete(extracted);
+            extracted.ForEach(TryDelete);
+            throw;
+        }
+        if (error is not null)
+        {
+            extracted.ForEach(TryDelete); // zip は変えていないので、取り出したものだけを片づける
             return error;
         }
-        return recycleBin.MoveToRecycleBin([extracted]) is { } recycleError
-            ? $"zip からは消しましたが、取り出した巻をごみ箱へ移せませんでした（{extracted} に残っています）: {recycleError}"
+        return recycleBin.MoveToRecycleBin(extracted) is { } recycleError
+            ? $"zip からは消しましたが、取り出した巻をごみ箱へ移せませんでした（{(extracted.Count == 1 ? extracted[0] : folder)} に残っています）: {recycleError}"
             : null;
     }
 
@@ -872,7 +892,7 @@ public static partial class VolumeBundles
                 File.Move(temp, target, overwrite: true);
                 return;
             }
-            catch (IOException) when (attempt < 10)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && attempt < 10) // 入れ替える先が開かれていると、Windows は「アクセス拒否」を返す
             {
                 Thread.Sleep(300);
             }

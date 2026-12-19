@@ -492,6 +492,136 @@ public sealed class NestedArchiveTests : IDisposable
         Assert.DoesNotContain(Descendants(view), d => d is System.Windows.FrameworkElement { DataContext: BookVolumeItem });
     });
 
+    /// <summary>
+    /// 2026-12-19 ユーザー希望「漫画の巻数を複数選択できるようにしてほしい」: 巻を丸・Ctrl・Shift で選び、まとめてごみ箱へ移す。
+    /// 選んでいる間の Delete の相手は巻だけ（作品ごと消さない）。
+    /// </summary>
+    private void Volumes_ArePickedAndDeletedTogether(string? snapshot) => UiThread.Run(async () =>
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var root = _temp.Combine("E", "Library");
+        var bundle = Path.Combine(root, "30_manga", "架空の本.zip");
+        Directory.CreateDirectory(Path.GetDirectoryName(bundle)!);
+        Write(bundle, Zip([.. Enumerable.Range(1, 6).Select(v => ($"架空の本 第{v}巻.zip", Zip(("1.png", Png(8, 12)), ("2.png", Png(8, 12)))))]));
+        Write(Path.Combine(root, "30_manga", "べつの本.zip"), Zip(("1.png", Png(8, 12)), ("2.png", Png(8, 12)), ("3.png", Png(8, 12))));
+        var bin = new FakeRecycleBin { Holding = _temp.Combine("bin") };
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector(_temp.Combine("inspect"))), bin,
+            new MediaShelf.Organizing.OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        library.AddRoot(root);
+        library.ScanRoot(library.GetRoots().Single());
+        var dialogs = new Dialogs();
+        var shell = TestShell.Flat(new ShellViewModel(library, new Opener(), dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        shell = TestShell.ShowAllMedia(shell);
+        await shell.AddArchiveFormatsOnceAsync();
+        shell.Reload();
+        for (var i = 0; i < 500 && shell.IsScanning; i++)
+            await Task.Delay(20);
+        await shell.OpenCommand.ExecuteAsync(shell.Works.Single(w => w.Work.SourcePath.EndsWith("架空の本.zip", StringComparison.Ordinal)));
+        var opened = shell.Viewer;
+        string[] Picked() => [.. shell.ViewerVolumes.Where(v => v.IsPicked).Select(v => v.Label)];
+
+        // Shift: 開いている巻から。Ctrl・丸: 足す・外す。開いている巻は変わらない
+        shell.PickVolumeRange(shell.ViewerVolumes[2]);
+        Assert.Equal(["第1巻", "第2巻", "第3巻"], Picked());
+        shell.ToggleVolumePick(shell.ViewerVolumes[0]);
+        shell.ToggleVolumePick(shell.ViewerVolumes[4]);
+        Assert.Equal(["第2巻", "第3巻", "第5巻"], Picked());
+        Assert.Same(opened, shell.Viewer);
+        Assert.Equal(("3 巻を選択中", "3 巻を削除（ごみ箱へ）", false), (shell.SidebarPickText, shell.VolumeDeleteText, shell.CanRenameVolume));
+        shell.PickVolumeForMenu(shell.ViewerVolumes[1]); // 選択の中の右クリックは、選択のまま
+        Assert.Equal(3, Picked().Length);
+
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        MediaShelf.App.Diagnostics.SnapshotRenderer.Render(view, 1280, 800);
+        if (snapshot is not null)
+        {
+            MediaShelf.App.Diagnostics.SnapshotRenderer.RenderToPng(view, 1000, 640, 1.5, snapshot + "-dark.png");
+            MediaShelf.App.Themes.Palette.Apply(new(MediaShelf.App.Themes.AppTheme.Light), null, [view]);
+            MediaShelf.App.Diagnostics.SnapshotRenderer.RenderToPng(view, 1000, 640, 1.5, snapshot + "-light.png");
+            MediaShelf.App.Themes.Palette.Apply(new(), null, [view]);
+            MediaShelf.App.Diagnostics.SnapshotRenderer.Render(view, 1280, 800);
+        }
+        var branches = Descendants(view).OfType<System.Windows.Controls.Button>().Where(b => b.DataContext is BookVolumeItem).ToList();
+        Assert.Equal(["current", "picked", "picked", null, "picked", null], branches.Select(b => b.Tag as string));
+        var mark = Descendants(branches[3]).OfType<System.Windows.Controls.Border>().Single(b => b.Name == "VolumePickMark");
+        Assert.Equal(1, mark.Opacity);
+        Assert.Same(branches[3].DataContext, MediaShelf.App.Views.SidebarPane.VolumeAt(Descendants(mark).Last(), out var onMark));
+        Assert.True(onMark);
+        Assert.NotNull(MediaShelf.App.Views.SidebarPane.VolumeAt(branches[3], out onMark));
+        Assert.False(onMark);
+
+        // 作品を選んだら巻の選択は外れ、巻を選んだら作品の選択は外れる（Delete の相手は 1 つ）
+        shell.TogglePickCommand.Execute(shell.ViewerItems.Single(r => r.Work.SourcePath.EndsWith("べつの本.zip", StringComparison.Ordinal)));
+        Assert.Equal((true, false), (shell.HasPicks, shell.HasVolumePicks));
+        shell.PickVolumeRange(shell.ViewerVolumes[1]);
+        Assert.Equal((false, true), (shell.HasPicks, shell.HasVolumePicks));
+        Assert.True(MediaShelf.App.Views.ShellView.OnViewedOrganizeKey(shell, System.Windows.Input.Key.Escape, System.Windows.Input.ModifierKeys.None, false));
+        Assert.Empty(Picked());
+
+        // すべての巻は消さない。確認でやめたら消さない。どちらも作品には触らない
+        shell.ToggleVolumePick(shell.ViewerVolumes[5]);
+        shell.PickAllCommand.Execute(null); // 巻を選んでいる間の Ctrl+A は巻
+        Assert.Equal((6, false), (Picked().Length, shell.HasPicks));
+        MediaShelf.App.Views.ShellView.OnViewedOrganizeKey(shell, System.Windows.Input.Key.Delete, System.Windows.Input.ModifierKeys.None, false);
+        Assert.Contains("すべての巻は消せません", shell.StatusText);
+        Assert.Empty(dialogs.Asked);
+        shell.ClearPicksCommand.Execute(null);
+        shell.PickVolumeRange(shell.ViewerVolumes[1]);
+        shell.ToggleVolumePick(shell.ViewerVolumes[3]);
+        MediaShelf.App.Views.ShellView.OnViewedOrganizeKey(shell, System.Windows.Input.Key.Delete, System.Windows.Input.ModifierKeys.None, false);
+        await shell.WorkActionCommand.ExecuteAsync("delete"); // 下の帯のごみ箱のボタン
+        Assert.Equal(["3 巻を削除しますか？", "3 巻を削除しますか？"], dialogs.Asked);
+        Assert.Empty(bin.Recycled);
+        Assert.Equal(6, MediaShelf.Organizing.VolumeBundles.EntryNames(bundle).Count);
+
+        // 消す: 開いている第 1 巻も消えるので、次に残る第 3 巻を出す
+        dialogs.Answer = true;
+        await shell.DeleteViewerVolumeCommand.ExecuteAsync(null);
+        Assert.Equal("3 巻をごみ箱へ移しました", shell.StatusText);
+        Assert.Equal(["架空の本 第3巻.zip", "架空の本 第5巻.zip", "架空の本 第6巻.zip"], MediaShelf.Organizing.VolumeBundles.EntryNames(bundle));
+        Assert.Equal(["第3巻", "第5巻", "第6巻"], shell.ViewerVolumes.Select(v => v.Label));
+        Assert.Equal([true, false, false], shell.ViewerVolumes.Select(v => v.IsCurrent));
+        Assert.False(shell.HasAnyPicks);
+        Assert.Equal(3, bin.Recycled.Count);
+        Assert.True(File.Exists(bundle));
+
+        // 選んでいない巻の右クリックの削除は、その巻だけ
+        shell.ToggleVolumePick(shell.ViewerVolumes[0]);
+        shell.PickVolumeForMenu(shell.ViewerVolumes[2]);
+        Assert.Empty(Picked());
+        await shell.DeleteViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[2]);
+        Assert.Equal("巻「第6巻」をごみ箱へ移しました", shell.StatusText); // 書き直した zip は無圧縮で、ビューアが直接読んでいる
+        Assert.Equal(["第3巻", "第5巻"], shell.ViewerVolumes.Select(v => v.Label));
+        Assert.Equal((0, false), (shell.Viewer!.Volumes!.Current, shell.IsViewedHolding));
+
+        // 見ていない巻を変えても、見ていた巻の見ていたページのまま。変えられなかったときも開き直す
+        shell.OpenViewerVolumeCommand.Execute(shell.ViewerVolumes[1]);
+        shell.Viewer!.PagePosition = 1;
+        var shownPage = shell.Viewer.CurrentPage;
+        dialogs.NewName = "架空の本 第1巻";
+        await shell.RenameViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[0]);
+        Assert.Equal("巻の名前を「架空の本 第1巻」に変えました", shell.StatusText);
+        Assert.Equal(["第1巻", "第5巻"], shell.ViewerVolumes.Select(v => v.Label));
+        Assert.Equal((1, shownPage), (shell.Viewer!.Volumes!.Current, shell.Viewer.CurrentPage));
+        using (new FileStream(bundle, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            await shell.DeleteViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[0]);
+            Assert.StartsWith("巻を削除できませんでした", shell.StatusText);
+        }
+        Assert.Equal((1, shownPage, 2), (shell.Viewer!.Volumes!.Current, shell.Viewer.CurrentPage, shell.ViewerVolumes.Count));
+        Assert.Equal([bundle, Path.Combine(root, "30_manga", "べつの本.zip")], Directory.GetFiles(Path.GetDirectoryName(bundle)!).Order(StringComparer.Ordinal).OrderBy(f => f != bundle));
+        shell.ToggleVolumePick(shell.ViewerVolumes[0]);
+        shell.PickForMenu(shell.ViewerCurrent!); // 作品の行の右クリックは、作品が相手
+        Assert.False(shell.HasVolumePicks);
+        shell.ToggleVolumePick(shell.ViewerVolumes[0]);
+        shell.CloseViewerCommand.Execute(null);
+        Assert.False(shell.HasAnyPicks);
+    });
+
     private static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject root)
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
@@ -547,9 +677,19 @@ public sealed class NestedArchiveTests : IDisposable
     {
         public string? PickFolder(string title) => null;
 
-        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+        public string? NewName { get; set; }
 
-        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => NewName;
+
+        public bool Answer { get; set; }
+
+        public List<string> Asked { get; } = [];
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
+        {
+            Asked.Add(heading);
+            return Answer;
+        }
     }
 
     /// <summary>画面の部品（XAML）を作るテスト。ほかの画面のテストと並べて動かさない（<see cref="ViewCollection"/>）。中身は上のメソッド。</summary>
@@ -562,5 +702,9 @@ public sealed class NestedArchiveTests : IDisposable
 
         [Fact]
         public void Sidebar_DrawsTheVolumes_UnderTheViewedWorkOnly() => _tests.Sidebar_DrawsTheVolumes_UnderTheViewedWorkOnly();
+
+        /// <summary>環境変数 MEDIASHELF_VOLUME_PICK_PNG にパスを入れると、選んでいる画面を書き出す。</summary>
+        [Fact]
+        public void Volumes_ArePickedAndDeletedTogether() => _tests.Volumes_ArePickedAndDeletedTogether(Environment.GetEnvironmentVariable("MEDIASHELF_VOLUME_PICK_PNG"));
     }
 }

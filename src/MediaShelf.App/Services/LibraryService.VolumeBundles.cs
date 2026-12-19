@@ -181,10 +181,10 @@ public sealed partial class LibraryService
             : ChangingFiles(() => VolumeBundles.RenameEntry(path, entryName, newName));
 
     /// <summary>まとめた書庫（作品）の中の巻を消す（取り出してごみ箱へ）。失敗したら理由。</summary>
-    public string? DeleteBookVolume(WorkSummary work, IReadOnlyList<RootStatus> roots, string entryName) =>
+    public string? DeleteBookVolumes(WorkSummary work, IReadOnlyList<RootStatus> roots, IReadOnlyCollection<string> entryNames) =>
         recycleBin is null ? "ごみ箱が使えません"
             : BundlePathOf(work, roots, out var path) is { } error ? error
-            : ChangingFiles(() => VolumeBundles.DeleteEntry(path, entryName, recycleBin));
+            : ChangingFiles(() => VolumeBundles.DeleteEntries(path, entryNames, recycleBin));
 
     /// <summary>巻を変えられる zip の場所（変えられなければ理由）。</summary>
     private string? BundlePathOf(WorkSummary work, IReadOnlyList<RootStatus> roots, out string path)

@@ -32,6 +32,12 @@ public sealed partial class ShellViewModel
     [NotifyPropertyChangedFor(nameof(IsMediaListVisible), nameof(IsNavVisible))]
     public partial bool IsViewedHolding { get; private set; }
 
+    private const string RenamingText = "名前を変更しています…";
+
+    /// <summary>幕に出す文。</summary>
+    [ObservableProperty]
+    public partial string ViewedHoldingText { get; private set; } = RenamingText;
+
     partial void OnIsViewedHoldingChanged(bool value)
     {
         if (!value)
@@ -118,10 +124,15 @@ public sealed partial class ShellViewModel
         SyncPickMarks();
     }
 
-    /// <summary>Ctrl+A・「すべて選択」。</summary>
+    /// <summary>Ctrl+A・「すべて選択」。巻を選んでいる間は、その書庫の巻をすべて選ぶ。</summary>
     [RelayCommand]
     private void PickAll()
     {
+        if (HasVolumePicks)
+        {
+            ChangeVolumePicks(set => set.PickAll());
+            return;
+        }
         _picked.UnionWith(ViewerItems.Select(r => r.Work.Id));
         SyncPickMarks();
     }
@@ -131,12 +142,15 @@ public sealed partial class ShellViewModel
     {
         _picked.Clear();
         _pickAnchor = null;
+        Viewer?.Volumes?.ClearPicks();
         SyncPickMarks();
     }
 
     /// <summary>左の一覧の右クリック: 選択に入っていない作品なら、その作品だけを相手にする（エクスプローラーと同じ）。見ている作品なら選択はいらない。</summary>
     public void PickForMenu(WorkRow row)
     {
+        Viewer?.Volumes?.ClearPicks(); // 作品の行の右クリックは、作品が相手
+        NotifyVolumePicks();
         if (_picked.Contains(row.Work.Id))
             return;
         _picked.Clear();
@@ -159,7 +173,10 @@ public sealed partial class ShellViewModel
         _picked.IntersectWith(ViewerItems.Select(r => r.Work.Id));
         foreach (var row in ViewerItems)
             row.IsPicked = _picked.Contains(row.Work.Id);
+        if (HasPicks)
+            Viewer?.Volumes?.ClearPicks(); // 作品を選んだら、巻の選択は外す（Delete の相手を 1 つに決める）
         NotifyActionTargets();
+        NotifyVolumePicks();
     }
 
     /// <summary>操作の相手を決めて、右クリックと同じ手順を呼ぶ（手順の中の TargetsOf が相手を読むのは最初の await より前）。</summary>

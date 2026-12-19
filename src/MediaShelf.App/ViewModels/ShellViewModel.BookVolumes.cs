@@ -112,12 +112,12 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// サイドバーの枝の巻の右クリック「名前の変更…」（2026-12-01。ADR 0015。2026-12-01 ユーザー希望「MediaShelf内のサイドバーから巻の削除や名前変更もできるようにしたい」）。
-    /// まとめた zip の中の名前を変え、書庫を開き直して同じ巻を出す。
+    /// まとめた zip の中の名前を変え、書庫を開き直して見ていた巻を出す。
     /// </summary>
     [RelayCommand]
     private async Task RenameViewerVolumeAsync(BookVolumeItem? item)
     {
-        if (item is null || !CanEditVolumes(out var row))
+        if (_rewritingBundle || item is null || !CanEditVolumes(out var row))
             return;
         var current = System.IO.Path.GetFileNameWithoutExtension(item.Name);
         var extension = System.IO.Path.GetExtension(item.Name);
@@ -128,43 +128,137 @@ public sealed partial class ShellViewModel
             return;
         var roots = _roots;
         var work = row.Work;
-        string? error;
-        using (BeginLoading($"巻の名前を変えています（zip を書き直しています）…"))
-            error = await Task.Run(() => _library.RenameBookVolume(work, roots, item.Name, name.Trim() + extension));
-        if (error is not null)
-        {
-            StatusText = $"巻の名前を変えられませんでした: {error}";
-            return;
-        }
-        await ReopenVolumesAsync(row, name.Trim() + extension);
-        StatusText = $"巻の名前を「{name.Trim()}」に変えました";
+        var error = await RewriteBundleAsync(row, "巻の名前を変えています（zip を書き直しています）…",
+            () => _library.RenameBookVolume(work, roots, item.Name, name.Trim() + extension),
+            item.IsCurrent ? name.Trim() + extension : ViewerVolumes[Viewer!.Volumes!.Current].Name, samePage: true);
+        StatusText = error is null ? $"巻の名前を「{name.Trim()}」に変えました" : $"巻の名前を変えられませんでした: {error}";
     }
 
+    // ---- 巻の複数選択（2026-12-19 ユーザー希望「漫画の巻数を複数選択できるようにしてほしい」） ----
+    // 選び方は作品の一覧と同じ（丸・Ctrl・Shift）。作品の選択と同時には持たない（Delete の相手を 1 つに決めるため）。
+
+    public bool HasVolumePicks => Viewer?.Volumes?.Picked.Count > 0;
+
+    /// <summary>左の一覧で、作品か巻を選んでいる（見出しの「解除」・Esc）。</summary>
+    public bool HasAnyPicks => HasPicks || HasVolumePicks;
+
+    /// <summary>左の一覧の見出しの「3 件を選択中」「3 巻を選択中」。</summary>
+    public string SidebarPickText => HasVolumePicks ? $"{Viewer!.Volumes!.Picked.Count:N0} 巻を選択中" : PickText;
+
+    /// <summary>巻の右クリックの「削除」（選んだ巻が 2 つ以上なら数を出す）。</summary>
+    public string VolumeDeleteText => Viewer?.Volumes?.Picked.Count is > 1 and var count ? $"{count:N0} 巻を削除（ごみ箱へ）" : "削除（ごみ箱へ）";
+
+    /// <summary>名前の変更は 1 巻ずつ。</summary>
+    public bool CanRenameVolume => !(Viewer?.Volumes?.Picked.Count > 1);
+
+    /// <summary>丸・Ctrl+クリック: 開いている巻を変えずに、選択に足す・外す。</summary>
+    public void ToggleVolumePick(BookVolumeItem item) => ChangeVolumePicks(set => set.TogglePick(item));
+
+    /// <summary>Shift+クリック: 起点（最後に選んだ巻、なければ開いている巻）からその巻までを選ぶ。</summary>
+    public void PickVolumeRange(BookVolumeItem item) => ChangeVolumePicks(set => set.PickRange(item));
+
+    /// <summary>巻の右クリック: 選択に入っていない巻なら選択を外し、その巻だけを相手にする（エクスプローラーと同じ）。</summary>
+    public void PickVolumeForMenu(BookVolumeItem item)
+    {
+        if (!item.IsPicked)
+            ChangeVolumePicks(set => set.ClearPicks());
+    }
+
+    private void ChangeVolumePicks(Action<BookVolumeSet> change)
+    {
+        if (Viewer?.Volumes is not { } set)
+            return;
+        change(set);
+        if (set.Picked.Count > 0 && HasPicks)
+        {
+            _picked.Clear();
+            _pickAnchor = null;
+            SyncPickMarks();
+        }
+        NotifyVolumePicks();
+    }
+
+    private void NotifyVolumePicks()
+    {
+        OnPropertyChanged(nameof(HasVolumePicks));
+        OnPropertyChanged(nameof(HasAnyPicks));
+        OnPropertyChanged(nameof(SidebarPickText));
+        OnPropertyChanged(nameof(VolumeDeleteText));
+        OnPropertyChanged(nameof(CanRenameVolume));
+    }
+
+    private bool _rewritingBundle;
+
     /// <summary>
-    /// サイドバーの枝の巻の右クリック「削除」（2026-12-01。ADR 0015）。まとめた zip から巻を取り出してごみ箱へ移し（ごみ箱から戻せる）、書庫を開き直す。
+    /// サイドバーの枝の巻の右クリック「削除」と、巻を選んでいるときの Delete（2026-12-01。ADR 0015）。item が選択に入っているか null なら、選んだ巻すべて。
+    /// まとめた zip から巻を取り出してごみ箱へ移し（ごみ箱から戻せる）、書庫を開き直す。
     /// </summary>
     [RelayCommand]
     private async Task DeleteViewerVolumeAsync(BookVolumeItem? item)
     {
-        if (item is null || !CanEditVolumes(out var row) || Viewer?.Volumes is not { } set)
+        if (_rewritingBundle || Viewer?.Volumes is not { } set)
             return;
-        if (!_dialogs.Confirm($"巻「{item.Label}」を削除しますか？", "zip から巻を取り出して、ごみ箱へ移します（ごみ箱から戻せます）。",
-                [$"巻: {item.Name}（{item.PageCount:N0} ページ）", $"作品: {row.Title}", "zip を書き直すので、大きい zip は時間がかかります"], "削除"))
+        var targets = item is { IsPicked: false } ? [item] : set.Picked;
+        if (targets.Count == 0 || !CanEditVolumes(out var row))
             return;
-        // 消したあとは、次の巻（最後の巻なら前の巻）を出す
-        var next = set.Items.Where(i => i.Index != item.Index).OrderBy(i => i.Index <= item.Index ? 1 : 0).ThenBy(i => Math.Abs(i.Index - item.Index)).FirstOrDefault();
-        var roots = _roots;
-        var work = row.Work;
-        string? error;
-        using (BeginLoading($"巻を削除しています（zip を書き直しています）…"))
-            error = await Task.Run(() => _library.DeleteBookVolume(work, roots, item.Name));
-        if (error is not null)
+        var rest = set.Items.Except(targets).ToList();
+        if (rest.Count == 0)
         {
-            StatusText = $"巻を削除できませんでした: {error}";
+            StatusText = "すべての巻は消せません（作品ごと削除してください）";
             return;
         }
-        await ReopenVolumesAsync(row, item.Index == set.Current ? next?.Name : set.Items[set.Current].Name);
-        StatusText = $"巻「{item.Label}」をごみ箱へ移しました";
+        var name = targets.Count == 1 ? $"巻「{targets[0].Label}」" : $"{targets.Count:N0} 巻";
+        const int listed = 20;
+        List<string> details = [.. targets.Take(listed).Select(t => $"巻: {t.Name}（{t.PageCount:N0} ページ）")];
+        if (targets.Count > listed)
+            details.Add($"ほか {targets.Count - listed:N0} 巻");
+        if (!_dialogs.Confirm($"{name}を削除しますか？", "zip から巻を取り出して、ごみ箱へ移します（ごみ箱から戻せます）。",
+                [.. details, $"作品: {row.Title}", "zip を書き直すので、大きい zip は時間がかかります"], "削除"))
+            return;
+        // 開いている巻を消したら、次に残る巻（なければ前の巻）を出す
+        var shown = rest.FirstOrDefault(i => i.Index >= set.Current) ?? rest[^1];
+        var roots = _roots;
+        var work = row.Work;
+        List<string> names = [.. targets.Select(t => t.Name)];
+        var error = await RewriteBundleAsync(row, $"{name}を削除しています（zip を書き直しています）…",
+            () => _library.DeleteBookVolumes(work, roots, names), shown.Name, shown.IsCurrent);
+        StatusText = error is null ? $"{name}をごみ箱へ移しました" : $"巻を削除できませんでした: {error}";
+    }
+
+    /// <summary>
+    /// 見ている zip を書き直す。巻が無圧縮の zip はビューアが開いたまま読んでいて、Windows が入れ替えを拒むので、その間だけビューアを閉じて幕を出す。
+    /// 済んだら shown の巻で（失敗したら前に見ていた巻で）開き直す。shown が見ていた巻（samePage）なら、ページも同じ。change の返す理由を返す。
+    /// </summary>
+    private async Task<string?> RewriteBundleAsync(WorkRow row, string message, Func<string?> change, string shown, bool samePage)
+    {
+        var viewer = Viewer!;
+        var (before, page) = (viewer.Volumes!.Items[viewer.Volumes.Current].Name, viewer.CurrentPage);
+        var (list, label) = (_viewerList, _viewerListLabel);
+        _rewritingBundle = true;
+        ViewedHoldingText = message;
+        IsViewedHolding = true;
+        try
+        {
+            CloseViewed();
+            var open = _viewerOpen;
+            string? error;
+            using (BeginLoading(message))
+            {
+                await _progressSave;
+                error = await Task.Run(change);
+            }
+            if (open != _viewerOpen || IsVideoOpen)
+                return error; // 待つ間に、ほかの作品を開いた
+            (_viewerList, _viewerListLabel) = (list, label);
+            await ReopenVolumesAsync(row, error is null ? shown : before, samePage || error is not null ? page : 0);
+            return error;
+        }
+        finally
+        {
+            IsViewedHolding = false;
+            ViewedHoldingText = RenamingText;
+            _rewritingBundle = false;
+        }
     }
 
     /// <summary>まとめた zip の巻を変えられるか（ライブラリの作品で、保管のフォルダーでなく、zip のとき）。</summary>
@@ -191,11 +285,16 @@ public sealed partial class ShellViewModel
         return true;
     }
 
-    /// <summary>巻を変えたあと、書庫を開き直して volumeName の巻を出す（なければ続きの巻）。</summary>
-    private async Task ReopenVolumesAsync(WorkRow row, string? volumeName)
+    /// <summary>巻を変えたあと、書庫を開き直して volumeName の巻の page（巻の中の番号）を出す（その巻がなければ続きの巻）。</summary>
+    private async Task ReopenVolumesAsync(WorkRow row, string volumeName, int page)
     {
         await OpenBookAsync(row);
-        if (volumeName is not null && Viewer?.Volumes is { } set && set.Items.FirstOrDefault(i => i.Name == volumeName) is { } target)
+        if (_viewerWork?.Work.Id != row.Work.Id || Viewer?.Volumes is not { } set || set.Items.FirstOrDefault(i => i.Name == volumeName) is not { } target)
+            return;
+        set.LastPages[target.Index] = page;
+        if (target.Index == set.Current)
+            Viewer.PagePosition = page;
+        else
             ShowViewerVolume(target.Index);
     }
 

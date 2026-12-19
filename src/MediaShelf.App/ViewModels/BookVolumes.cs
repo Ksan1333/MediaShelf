@@ -49,6 +49,39 @@ public sealed class BookVolumeSet
             item.IsCurrent = item.Index == index;
     }
 
+    /// <summary>サイドバーの枝で選んだ巻（開いている巻とは別。巻を変えて書庫を開き直すと、選択はなくなる）。</summary>
+    public IReadOnlyList<BookVolumeItem> Picked => [.. Items.Where(i => i.IsPicked)];
+
+    /// <summary>範囲で選ぶときの起点（最後に選んだ巻。なければ開いている巻）。</summary>
+    private int? pickAnchor;
+
+    public void TogglePick(BookVolumeItem item)
+    {
+        item.IsPicked = !item.IsPicked;
+        pickAnchor = item.Index;
+    }
+
+    /// <summary>起点から item までを選ぶ（それまでの選択は置き換える）。</summary>
+    public void PickRange(BookVolumeItem item)
+    {
+        var from = pickAnchor ?? Current;
+        foreach (var i in Items)
+            i.IsPicked = i.Index >= Math.Min(from, item.Index) && i.Index <= Math.Max(from, item.Index);
+    }
+
+    public void PickAll()
+    {
+        foreach (var item in Items)
+            item.IsPicked = true;
+    }
+
+    public void ClearPicks()
+    {
+        pickAnchor = null;
+        foreach (var item in Items)
+            item.IsPicked = false;
+    }
+
     /// <summary>
     /// 枝に出す表紙（巻の 1 ページ目を縮めて読む。裏のスレッドで呼ぶ）。読めない・デコードできないページは null。
     /// 巻のビューアをすべて閉じたあと（書庫を閉じたあと）は ObjectDisposedException。
@@ -109,6 +142,10 @@ public sealed partial class BookVolumeItem(int index, string name, string label,
     /// <summary>ビューアで開いている巻。</summary>
     [ObservableProperty]
     public partial bool IsCurrent { get; set; }
+
+    /// <summary>枝で選んでいる（Ctrl・Shift・丸。まとめて削除する相手）。</summary>
+    [ObservableProperty]
+    public partial bool IsPicked { get; set; }
 
     [ObservableProperty]
     public partial ImageSource? Thumbnail { get; set; }

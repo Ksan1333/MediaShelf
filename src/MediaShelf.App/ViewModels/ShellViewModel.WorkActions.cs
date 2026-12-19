@@ -47,6 +47,11 @@ public sealed partial class ShellViewModel
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task WorkActionAsync(string? action)
     {
+        if (action == "delete" && HasVolumePicks)
+        {
+            await DeleteViewerVolumeAsync(null); // 2026-12-19: 巻を選んでいる間は、下の帯のごみ箱も巻が相手（作品ごと消さない）
+            return;
+        }
         var targets = ActionTargets;
         if (action == "delete" && (targets.Count > 0 || LooseTargets.Count > 0))
         {

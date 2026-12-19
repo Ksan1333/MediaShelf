@@ -562,11 +562,14 @@ public partial class ShellView : UserControl
     /// ビューア・動画の画面のまま整理するキー（2026-11-08）: Delete ごみ箱へ・F2 名前の変更・T タグ・Ctrl+A 左の一覧をすべて選ぶ・Esc 選択を解除・
     /// Ctrl+Z 元に戻す（2026-11-20）。相手は下の帯と同じ（左の一覧で選んだ作品、なければ見ている作品）。押しっぱなしで続けて消さない・戻さない。
     /// </summary>
-    private static bool OnViewedOrganizeKey(ShellViewModel shell, Key key, ModifierKeys modifiers, bool isRepeat)
+    internal static bool OnViewedOrganizeKey(ShellViewModel shell, Key key, ModifierKeys modifiers, bool isRepeat)
     {
         (ICommand Command, object? Parameter)? action = (modifiers, key) switch
         {
-            (ModifierKeys.None, Key.Escape) when shell.HasPicks => (shell.ClearPicksCommand, null),
+            (ModifierKeys.None, Key.Escape) when shell.HasAnyPicks => (shell.ClearPicksCommand, null),
+            // 2026-12-19: 巻を選んでいる間は、作品ではなく巻が相手（作品ごと消さない）
+            (ModifierKeys.None, Key.Delete) when shell.HasVolumePicks => isRepeat ? null : (shell.DeleteViewerVolumeCommand, null),
+            (ModifierKeys.None, Key.F2) when shell.HasVolumePicks => isRepeat || !shell.CanRenameVolume ? null : (shell.RenameViewerVolumeCommand, shell.Viewer!.Volumes!.Picked[0]),
             (ModifierKeys.Control, Key.A) => (shell.PickAllCommand, null),
             (ModifierKeys.Control, Key.Z) when !isRepeat => (shell.UndoCommand, null),
             (ModifierKeys.None, Key.Delete) when !isRepeat => (shell.WorkActionCommand, "delete"),

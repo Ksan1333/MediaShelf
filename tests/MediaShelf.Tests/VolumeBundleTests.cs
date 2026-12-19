@@ -306,6 +306,34 @@ public sealed class VolumeBundleTests : IDisposable
         Assert.Contains("最後の巻", VolumeBundles.DeleteEntry(bundle, "Kakuu_Hon_v02.zip", bin));
     }
 
+    /// <summary>2026-12-19: 何巻でもまとめて消す。1 つでもだめなら何も消さず、取り出したものも残さない。</summary>
+    [Fact]
+    public void DeleteEntries_DeletesTogether_OrNotAtAll()
+    {
+        foreach (var n in Enumerable.Range(1, 4))
+            Volume($"Kakuu_Hon_v0{n}.rar", n);
+        VolumeBundles.Execute(Assert.Single(VolumeBundles.Plan(Folder, TimeSpan.Zero)), new FakeRecycleBin());
+        var bundle = Path.Combine(Folder, "Kakuu_Hon.zip");
+        var all = VolumeBundles.EntryNames(bundle);
+        var before = File.ReadAllBytes(bundle);
+        var bin = new FakeRecycleBin { Holding = _temp.Combine("bin") };
+
+        Assert.Contains("見つかりません", VolumeBundles.DeleteEntries(bundle, [all[0], "ない巻.zip"], bin));
+        Assert.Contains("すべての巻", VolumeBundles.DeleteEntries(bundle, [.. all], bin));
+        Assert.Contains("ごみ箱", VolumeBundles.DeleteEntries(bundle, [all[0]], new FakeRecycleBin { Unavailable = "ありません" }));
+        Assert.Throws<OperationCanceledException>(() => { VolumeBundles.DeleteEntries(bundle, [all[0], all[1]], bin, new CancellationToken(true)); });
+        Assert.Equal(before, File.ReadAllBytes(bundle));
+        Assert.Equal([bundle], Directory.GetFiles(Folder));
+        Assert.Empty(bin.Recycled);
+
+        byte[][] bytes = [Read(bundle, all[1]), Read(bundle, all[3])];
+        Assert.Null(VolumeBundles.DeleteEntries(bundle, [all[3], all[1]], bin));
+        Assert.Equal([all[0], all[2]], VolumeBundles.EntryNames(bundle));
+        Assert.Equal([Path.Combine(Folder, all[1]), Path.Combine(Folder, all[3])], bin.Recycled.Order());
+        Assert.Equal(bytes, Directory.GetFiles(_temp.Combine("bin"), "*", SearchOption.AllDirectories).OrderBy(Path.GetFileName).Select(File.ReadAllBytes));
+        Assert.Equal([bundle], Directory.GetFiles(Folder));
+    }
+
     [Fact]
     public void Library_MergesOnlyMarkedFolders_BeforeScan_AndDropsOriginalWorks()
     {
@@ -383,11 +411,11 @@ public sealed class VolumeBundleTests : IDisposable
 
         Assert.Null(library.RenameBookVolume(book, roots, "Kakuu_Hon_v02.zip", "第2巻"));
         Assert.Equal(["Kakuu_Hon_v01.zip", "第2巻.zip"], VolumeBundles.EntryNames(bundle));
-        Assert.Null(library.DeleteBookVolume(book, roots, "Kakuu_Hon_v01.zip"));
+        Assert.Null(library.DeleteBookVolumes(book, roots, ["Kakuu_Hon_v01.zip"]));
         Assert.Equal(["第2巻.zip"], VolumeBundles.EntryNames(bundle));
 
         Assert.Contains("zip の巻だけ", library.RenameBookVolume(rar, roots, "001", "x"));
-        Assert.Contains("接続されていません", library.DeleteBookVolume(book, [], "第2巻.zip"));
+        Assert.Contains("接続されていません", library.DeleteBookVolumes(book, [], ["第2巻.zip"]));
         File.Delete(bundle);
         Assert.Equal("ファイルが見つかりません", library.RenameBookVolume(book, roots, "第2巻.zip", "x"));
     }

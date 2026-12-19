@@ -29,7 +29,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>開いているビューア（なければ null）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsViewerOpen), nameof(IsViewerFull), nameof(FullViewer), nameof(IsMediaListVisible), nameof(ViewerVolumes), nameof(ViewerVolumesOwner))]
+    [NotifyPropertyChangedFor(nameof(IsViewerOpen), nameof(IsViewerFull), nameof(FullViewer), nameof(IsMediaListVisible), nameof(ViewerVolumes), nameof(ViewerVolumesOwner), nameof(HasVolumePicks), nameof(HasAnyPicks), nameof(SidebarPickText), nameof(VolumeDeleteText), nameof(CanRenameVolume))]
     public partial ViewerViewModel? Viewer { get; private set; }
 
     public bool IsViewerOpen => Viewer is not null;

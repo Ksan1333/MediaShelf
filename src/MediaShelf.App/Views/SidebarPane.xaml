@@ -336,22 +336,22 @@
                      v1.7.0: 見出しと「すべて選択」を 1 行にして、一覧を広くした -->
                 <DockPanel DockPanel.Dock="Top" Margin="6,0,0,6">
                     <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,3" FontSize="13" Command="{Binding ClearPicksCommand}" Content="解除" ToolTip="選択を解除（Esc）"
-                            Visibility="{Binding HasPicks, Converter={StaticResource BoolToVisibility}}" />
-                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,4,0" Padding="8,3" FontSize="13" Command="{Binding PickAllCommand}" Content="すべて選択" views:KeyTip.Text="一覧の作品をすべて選ぶ（[file.all]）" />
+                            Visibility="{Binding HasAnyPicks, Converter={StaticResource BoolToVisibility}}" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="0,0,4,0" Padding="8,3" FontSize="13" Command="{Binding PickAllCommand}" Content="すべて選択" views:KeyTip.Text="一覧の作品（巻を選んでいる間は巻）をすべて選ぶ（[file.all]）" />
                     <Grid VerticalAlignment="Center">
                         <TextBlock Text="{Binding ViewerItemsText}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding ViewerItemsText}">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Style.Triggers>
-                                        <DataTrigger Binding="{Binding HasPicks}" Value="True">
+                                        <DataTrigger Binding="{Binding HasAnyPicks}" Value="True">
                                             <Setter Property="Visibility" Value="Collapsed" />
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </TextBlock.Style>
                         </TextBlock>
-                        <TextBlock FontSize="13" Foreground="{DynamicResource Accent2Brush}" Text="{Binding PickText}" TextTrimming="CharacterEllipsis"
-                                   Visibility="{Binding HasPicks, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock FontSize="13" Foreground="{DynamicResource Accent2Brush}" Text="{Binding SidebarPickText}" TextTrimming="CharacterEllipsis"
+                                   Visibility="{Binding HasAnyPicks, Converter={StaticResource BoolToVisibility}}" />
                     </Grid>
                 </DockPanel>
                 <!-- v0.60.0: 種類の見出しで分ける（ViewerItemsView）。
@@ -513,6 +513,14 @@
                                                                 </Style>
                                                             </Image.Style>
                                                         </Image>
+                                                        <!-- 2026-12-19 ユーザー希望「漫画の巻数を複数選択できるようにしてほしい」: 選択の丸（OnViewerItemPress）。選んだか、マウスが巻の上にあるときに出す -->
+                                                        <Border x:Name="VolumePickMark" Background="Transparent" Opacity="0" ToolTip="選ぶ（Ctrl+クリック。Shift+クリックで続けて）">
+                                                            <Border x:Name="VolumePickCircle" Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="8" BorderThickness="1.5"
+                                                                    Background="{DynamicResource BadgeBrush}" BorderBrush="White">
+                                                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE73E;" FontSize="9" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                           Visibility="{Binding IsPicked, Converter={StaticResource BoolToVisibility}}" />
+                                                            </Border>
+                                                        </Border>
                                                     </Grid>
                                                     <TextBlock x:Name="VolumeLabel" Margin="8,0,0,0" VerticalAlignment="Center" FontSize="13" Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
                                                 </DockPanel>
@@ -522,6 +530,19 @@
                                             <DataTrigger Binding="{Binding IsLast}" Value="True">
                                                 <Setter TargetName="Trunk" Property="VerticalAlignment" Value="Top" />
                                                 <Setter TargetName="Trunk" Property="Height" Value="17" />
+                                            </DataTrigger>
+                                            <Trigger SourceName="VolumeButton" Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="VolumePickMark" Property="Opacity" Value="1" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding DataContext.HasVolumePicks, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                                                <Setter TargetName="VolumePickMark" Property="Opacity" Value="1" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                                                <Setter TargetName="VolumePickCircle" Property="Background" Value="{DynamicResource AccentBrush}" />
+                                                <Setter TargetName="VolumeButton" Property="Tag" Value="picked" />
+                                                <Setter TargetName="VolumeButton" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                                <Setter TargetName="VolumeButton" Property="Foreground" Value="{DynamicResource Accent2Brush}" />
+                                                <Setter TargetName="VolumeLabel" Property="FontWeight" Value="SemiBold" />
                                             </DataTrigger>
                                             <DataTrigger Binding="{Binding IsCurrent}" Value="True">
                                                 <Setter TargetName="VolumeButton" Property="Tag" Value="current" />

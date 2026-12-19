@@ -305,12 +305,13 @@
     <!-- 2026-12-01。ADR 0015: サイドバーの枝の巻（まとめた zip）の右クリック。PlacementTarget.Tag は ShellViewModel -->
     <ContextMenu x:Key="VolumeMenu" x:Shared="False" Style="{StaticResource DarkContextMenu}">
         <MenuItem Header="名前の変更…" CommandParameter="{Binding}"
+                  IsEnabled="{Binding PlacementTarget.Tag.CanRenameVolume, RelativeSource={RelativeSource AncestorType=ContextMenu}, FallbackValue=True}"
                   Command="{Binding PlacementTarget.Tag.RenameViewerVolumeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8AC;" />
             </MenuItem.Icon>
         </MenuItem>
-        <MenuItem Header="削除（ごみ箱へ）" CommandParameter="{Binding}"
+        <MenuItem Header="{Binding PlacementTarget.Tag.VolumeDeleteText, RelativeSource={RelativeSource AncestorType=ContextMenu}, FallbackValue=削除（ごみ箱へ）}" CommandParameter="{Binding}"
                   Command="{Binding PlacementTarget.Tag.DeleteViewerVolumeCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74D;" />

@@ -240,10 +240,10 @@
         <views:PlayerView x:Name="VideoPlayer" Grid.Column="1" DataContext="{Binding Player}"
                           Visibility="{Binding DataContext.ShowVideoPlayer, RelativeSource={RelativeSource AncestorType=UserControl, AncestorLevel=1}, Converter={StaticResource BoolToVisibility}}" />
 
-        <!-- 名前の変更の間（ファイルを放して開き直すまで）: 一覧の画面を見せない -->
+        <!-- 名前の変更・巻の変更の間（ファイルを放して開き直すまで）: 一覧の画面を見せない -->
         <Border x:Name="ViewedCurtain" Grid.Column="1" Background="{DynamicResource BgBrush}"
                 Visibility="{Binding IsViewedHolding, Converter={StaticResource BoolToVisibility}}">
-            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Text="名前を変更しています…" />
+            <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}" Text="{Binding ViewedHoldingText}" />
         </Border>
 
         <!-- 音声のミニプレイヤー -->

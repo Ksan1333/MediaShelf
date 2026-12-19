@@ -55,7 +55,25 @@ public partial class SidebarPane : ShellPage
     /// </summary>
     private void OnViewerItemPress(object sender, MouseButtonEventArgs e)
     {
-        if (DataContext is not ShellViewModel shell || ViewerRowAt(e.OriginalSource as DependencyObject, out var onMark) is not { } row)
+        if (DataContext is not ShellViewModel shell)
+            return;
+        if (VolumeAt(e.OriginalSource as DependencyObject, out var onVolumeMark) is { } volume)
+        {
+            // 2026-12-19: 巻も、作品と同じ選び方（丸・Ctrl・Shift）。ふつうに押したら選択を外して、ボタンがその巻を開く
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                shell.PickVolumeRange(volume);
+            else if (onVolumeMark || Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
+                shell.ToggleVolumePick(volume);
+            else
+            {
+                if (shell.HasAnyPicks)
+                    shell.ClearPicksCommand.Execute(null);
+                return;
+            }
+            e.Handled = true;
+            return;
+        }
+        if (ViewerRowAt(e.OriginalSource as DependencyObject, out var onMark) is not { } row)
             return;
         var modifiers = Keyboard.Modifiers;
         if (modifiers.HasFlag(ModifierKeys.Shift))
@@ -64,7 +82,7 @@ public partial class SidebarPane : ShellPage
             shell.TogglePickCommand.Execute(row);
         else
         {
-            if (shell.HasPicks)
+            if (shell.HasAnyPicks)
                 shell.ClearPicksCommand.Execute(null);
             return;
         }
@@ -74,8 +92,14 @@ public partial class SidebarPane : ShellPage
     /// <summary>サイドバーの一覧の右クリック: その作品（選択に入っていれば選んだ作品すべて）の操作のメニューを出す。見ている作品は変えない。</summary>
     private void OnViewerItemRightClick(object sender, MouseButtonEventArgs e)
     {
-        if (DataContext is not ShellViewModel shell || IsOnVolumeBranch(e.OriginalSource as DependencyObject)
-            || ViewerRowAt(e.OriginalSource as DependencyObject, out _) is not { } row)
+        if (DataContext is not ShellViewModel shell)
+            return;
+        if (VolumeAt(e.OriginalSource as DependencyObject, out _) is { } volume)
+        {
+            shell.PickVolumeForMenu(volume); // メニュー（VolumeMenu）はこのあと、そのまま開く
+            return;
+        }
+        if (ViewerRowAt(e.OriginalSource as DependencyObject, out _) is not { } row)
             return;
         e.Handled = true;
         shell.PickForMenu(row);
@@ -86,12 +110,21 @@ public partial class SidebarPane : ShellPage
     /// source が作品の行の下の巻の枝の上か（2026-12-02 ユーザー指摘「サイドバーのアイテムを右クリックすると、巻ではなく親が選択される。
     /// その巻を消したり名前変更したりしたいだけなのに」: 巻の右クリックは巻のメニュー（VolumeMenu）に任せ、親の作品を選ばない）。
     /// </summary>
-    internal static bool IsOnVolumeBranch(DependencyObject? source)
+    internal static bool IsOnVolumeBranch(DependencyObject? source) => VolumeAt(source, out _) is not null;
+
+    /// <summary>source が乗っている巻の枝（選択の丸の上なら onMark）。枝の上でなければ null。</summary>
+    internal static BookVolumeItem? VolumeAt(DependencyObject? source, out bool onMark)
     {
+        onMark = false;
+        BookVolumeItem? found = null;
         for (var node = source; node is not null && node is not ListBoxItem; node = ShellView.ParentOf(node))
-            if (node is FrameworkElement { DataContext: BookVolumeItem })
-                return true;
-        return false;
+        {
+            if (node is FrameworkElement { Name: "VolumePickMark" })
+                onMark = true;
+            if (node is FrameworkElement { DataContext: BookVolumeItem volume })
+                found = volume;
+        }
+        return found;
     }
 
     /// <summary>サイドバーの一覧で source の行（丸の上なら onMark）。</summary>
