@@ -24,3 +24,6 @@ public enum ViewKind { Read, Watch, Listen, Play }
 /// <param name="Finished">最後のページまで行った。</param>
 /// <param name="Phone">スマホで見た。</param>
 public sealed record ViewEvent(string WorkId, DateTime StartedUtc, int Seconds, ViewKind Kind, int Pages = 0, bool Finished = false, bool Phone = false);
+
+/// <summary>開いたことのある作品（続きからの位置と、最後に開いた日時）。Finished は、最後に読んだときに最後のページまで行った。</summary>
+public sealed record OpenedWork(string WorkId, int? Page, long? PositionMs, DateTime OpenedUtc, bool Finished = false);

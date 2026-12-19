@@ -21,6 +21,7 @@
 | 新着の整理・入れる先・移動・途中で止まった操作 | `inbox.md` |
 | 作者別・サイト・ダウンロード | `authors-collect.md` |
 | 重複・似た画像 | `duplicates.md` |
+| おすすめ | `recommend.md` |
 | 設定・ガイド | `settings.md` |
 | スマホから見る（MediaShelf Go）・作る・コミケモード | `phone-create-comike.md`（Go の画面は `docs/design/mediashelf-go.md` も） |
 | 名前の変更・削除・元に戻す・ライブラリから解除 | `file-operations.md` |

@@ -193,6 +193,7 @@ public sealed partial class ShellViewModel
         RefreshMediaFilters();
         BuildDestinations(); // v0.79.0: 新着の整理の入れる先（ルートの名前・フォルダーの扱いを使う）
         ApplyFilter();
+        RefreshRecommend();
         PublishLibrary(); // 2026-11-18: タブを分けた窓にも知らせる（全体）
     }
 

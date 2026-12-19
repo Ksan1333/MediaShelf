@@ -159,6 +159,9 @@
             </ContentControl>
             <ContentControl x:Name="RemoteHost" Focusable="False" Visibility="{Binding IsRemotePage, Converter={StaticResource BoolToVisibility}}" />
 
+            <!-- おすすめ（2026-12-20）: 中身は RecommendPage。初めて開いたときに ShellView.xaml.cs で作る -->
+            <ContentControl x:Name="RecommendHost" Focusable="False" Visibility="{Binding IsRecommendPage, Converter={StaticResource BoolToVisibility}}" />
+
             <!-- コミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」）: 中身は Collect/ComikePage。初めて開いたときに ShellView.xaml.cs で作る -->
             <ContentControl x:Name="ComikeHost" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
 

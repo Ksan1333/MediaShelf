@@ -11,6 +11,7 @@ public enum Feature
     Recovery,
     Records,
     Watch,
+    Recommend,
 }
 
 /// <param name="OnForNew">新しく入れた人の初めの値。</param>
@@ -33,6 +34,7 @@ public sealed class FeatureFlags
         new(Feature.Recovery, "recovery", "データの救出", false, true),
         new(Feature.Records, "records", "記録", true, false),
         new(Feature.Watch, "watch", "ファイルの見張り", true, false),
+        new(Feature.Recommend, "recommend", "おすすめ", true, false),
     ];
 
     private readonly Dictionary<Feature, bool> _on;

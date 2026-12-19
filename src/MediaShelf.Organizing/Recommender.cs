@@ -1,0 +1,98 @@
+using System.Security.Cryptography;
+using System.Text;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.Organizing;
+
+/// <summary>おすすめの選び方（docs/design/features/recommend.md）。渡された作品の中から選ぶだけで、ファイルも DB も触らない。</summary>
+public static class Recommender
+{
+    /// <summary>「久しぶりに」に出す、開いていない日数。</summary>
+    public const int RarelyDays = 90;
+
+    /// <summary>1 日分として覚える数（出すときに、絞り込みや「これを出さない」で減るぶん多めに選ぶ）。</summary>
+    public const int PickLimit = 200;
+
+    private const int SeedCount = 5;
+
+    /// <summary>続きを読む・見る: 続きからの位置があり、最後まで行っていないもの。最後に開いた順。</summary>
+    public static List<(WorkSummary Work, OpenedWork Opened)> Continue(IReadOnlyDictionary<string, WorkSummary> works, IEnumerable<OpenedWork> opened) =>
+        [.. opened.Where(o => !o.Finished && (o.Page > 0 || o.PositionMs >= 5000) && works.ContainsKey(o.WorkId))
+            .OrderByDescending(o => o.OpenedUtc).Select(o => (works[o.WorkId], o))];
+
+    /// <summary>久しぶりに: お気に入りか★4 以上で、90 日以上開いていないもの。日ごとに違う順（同じ日は同じ順）。シリーズは 1 つだけ。</summary>
+    public static List<string> Rarely(IEnumerable<WorkSummary> works, IReadOnlyDictionary<string, OpenedWork> opened, Func<WorkSummary, string> seriesOf, DateOnly day, DateTime nowUtc)
+    {
+        var before = nowUtc.AddDays(-RarelyDays);
+        return [.. works.Where(w => (w.IsFavorite || w.Rating >= 4) && (opened.TryGetValue(w.Id, out var o) ? o.OpenedUtc : w.CreatedAt) <= before)
+            .OrderBy(w => DayOrder(day, w.Id)).DistinctBy(seriesOf).Take(PickLimit).Select(w => w.Id)];
+    }
+
+    /// <summary>
+    /// 似ている作品: 最近開いた 5 つの作品に、作者かタグが近いもの。5 つから順に 1 つずつ取る。シリーズは 1 つだけ、開いたばかりのものは出さない。
+    /// 画像は数が多く、ほかの種類を押しのけるので、開いたのが画像のときだけ選ぶ。
+    /// </summary>
+    public static List<string> Similar(IReadOnlyDictionary<string, WorkSummary> works, IReadOnlyDictionary<string, OpenedWork> opened, Func<WorkSummary, string> seriesOf, DateTime nowUtc)
+    {
+        var seeds = new List<WorkSummary>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var o in opened.Values.OrderByDescending(o => o.OpenedUtc))
+        {
+            if (seeds.Count == SeedCount)
+                break;
+            if (works.TryGetValue(o.WorkId, out var work) && taken.Add(seriesOf(work)))
+                seeds.Add(work);
+        }
+        if (seeds.Count == 0)
+            return [];
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var key in works.Values.SelectMany(w => w.Tags.Select(TagNames.Key)))
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        double Weight(string key) => Math.Log((works.Count + 1.0) / counts.GetValueOrDefault(key, 1));
+        var recently = nowUtc.AddDays(-RarelyDays);
+        var near = seeds.Select(s => (Work: s, Author: AuthorOf(s), Tags: s.Tags.Select(TagNames.Key).ToHashSet(StringComparer.Ordinal), Found: new List<(double Score, WorkSummary Work)>())).ToList();
+        foreach (var work in works.Values)
+        {
+            if (opened.TryGetValue(work.Id, out var o) && o.OpenedUtc > recently)
+                continue;
+            List<string>? tags = null;
+            foreach (var seed in near)
+            {
+                if ((work.Kind == MediaKind.Image) != (seed.Work.Kind == MediaKind.Image))
+                    continue;
+                var score = seed.Author is { } author && AuthorOf(work) == author ? 0.5 : 0;
+                if (seed.Tags.Count > 0 && work.Tags.Count > 0)
+                {
+                    tags ??= [.. work.Tags.Select(TagNames.Key).Distinct()];
+                    var shared = tags.Where(seed.Tags.Contains).Sum(Weight);
+                    if (shared > 0)
+                        score += shared / Math.Sqrt(tags.Sum(Weight) * seed.Tags.Sum(Weight));
+                }
+                if (score >= 0.2)
+                    seed.Found.Add((score, work));
+            }
+        }
+        var lists = near.Select(n => n.Found.OrderByDescending(f => f.Score).ThenBy(f => f.Work.Id, StringComparer.Ordinal).Select(f => f.Work).Take(PickLimit).ToList()).ToList();
+        var picked = new List<string>();
+        for (var i = 0; i < PickLimit && picked.Count < PickLimit; i++)
+            picked.AddRange(lists.Where(l => i < l.Count).Select(l => l[i]).Where(w => taken.Add(seriesOf(w))).Select(w => w.Id));
+        return picked;
+    }
+
+    /// <summary>作品が、条件で作ったコレクションの条件に合うか（鍵付きのコレクションの作品を出さないため）。</summary>
+    public static bool Matches(CollectionRule rule, WorkSummary work, Func<string, WorkSummary, bool> isInMedia)
+    {
+        var date = DateOnly.TryParse((work.FirstFact(NameFields.Date) ?? work.FirstFact(NameFields.ShotAt))?.Split('T')[0], out var d) ? d : DateOnly.FromDateTime((work.ModifiedAt ?? work.CreatedAt).ToLocalTime());
+        return rule.Tags.All(t => work.Tags.Any(x => TagNames.Key(x) == TagNames.Key(t)))
+            && (rule.MediaIds.Count == 0 || rule.MediaIds.Any(id => isInMedia(id, work)))
+            && (rule.Authors.Count == 0 || rule.Authors.Any(a => TagNames.Key(a) == AuthorOf(work)))
+            && (rule.From is not { } from || date >= from) && (rule.To is not { } to || date <= to)
+            && work.Rating >= rule.MinRating
+            && (rule.AgeRatings is not { Count: > 0 } ages || ages.Any(a => string.Equals(a, work.EffectiveAgeRating.ToString(), StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static string? AuthorOf(WorkSummary work) => (work.FirstFact(NameFields.Author) ?? work.FirstFact(NameFields.Circle)) is { Length: > 0 } name ? TagNames.Key(name) : null;
+
+    private static long DayOrder(DateOnly day, string id) => BitConverter.ToInt64(SHA256.HashData(Encoding.UTF8.GetBytes($"{day:yyyyMMdd}/{id}")));
+}

@@ -1,0 +1,116 @@
+using System.Globalization;
+using System.Text.Json;
+using MediaShelf.Core.Catalog;
+using Microsoft.Data.Sqlite;
+
+namespace MediaShelf.Data;
+
+/// <summary>おすすめ（docs/design/features/recommend.md）: 開いた記録を読む・「これを出さない」・その日の並び。</summary>
+public sealed partial class CatalogStore
+{
+    /// <summary>開いたことのある作品。続きからの位置と、見た記録（画像はこちらだけ）の新しいほうの日時。</summary>
+    public IReadOnlyDictionary<string, OpenedWork> GetOpened()
+    {
+        using var connection = database.Open();
+        var opened = new Dictionary<string, OpenedWork>(StringComparer.Ordinal);
+        using (var command = Command(connection, null, "SELECT work_id, page, position_ms, updated_at FROM work_progress;"))
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+                opened[reader.GetString(0)] = new(reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetInt32(1), reader.IsDBNull(2) ? null : reader.GetInt64(2), ParseUtc(reader.GetString(3)));
+        }
+        // MAX(id) の行の値が取れる（SQLite の決まり）
+        using (var command = Command(connection, null, "SELECT work_id, started_at, finished, MAX(id) FROM view_events GROUP BY work_id;"))
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                var (id, at, finished) = (reader.GetString(0), ParseUtc(reader.GetString(1)), reader.GetBoolean(2));
+                opened[id] = opened.TryGetValue(id, out var known) ? known with { OpenedUtc = known.OpenedUtc > at ? known.OpenedUtc : at, Finished = finished } : new(id, null, null, at, finished);
+            }
+        }
+        return opened;
+    }
+
+    /// <summary>鍵付きのコレクションに手で入れた作品と、条件で作った鍵付きのコレクションの条件。</summary>
+    public (IReadOnlySet<string> Works, IReadOnlyList<CollectionRule> Rules) GetLocked()
+    {
+        using var connection = database.Open();
+        var works = ReadIds(connection, "SELECT i.work_id FROM collection_items i JOIN collections c ON c.id = i.collection_id WHERE c.lock_hash IS NOT NULL AND i.work_id IS NOT NULL;");
+        var rules = ReadIds(connection, "SELECT rule_json FROM collections WHERE lock_hash IS NOT NULL AND rule_json IS NOT NULL;");
+        return (works, [.. rules.Select(r => JsonSerializer.Deserialize<CollectionRule>(r)).OfType<CollectionRule>()]);
+    }
+
+    public IReadOnlySet<string> GetHiddenRecommendations()
+    {
+        using var connection = database.Open();
+        return ReadIds(connection, "SELECT work_id FROM recommend_hidden;");
+    }
+
+    /// <summary>「これを出さない」・それを戻す。</summary>
+    public void HideRecommendations(IReadOnlyCollection<string> workIds, bool hide)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = Command(connection, transaction, hide
+            ? "INSERT OR IGNORE INTO recommend_hidden (work_id, hidden_at) SELECT $id, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $id);"
+            : "DELETE FROM recommend_hidden WHERE work_id = $id;");
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        foreach (var id in workIds)
+        {
+            pId.Value = id;
+            command.ExecuteNonQuery();
+        }
+        transaction.Commit();
+    }
+
+    /// <summary>その日に決めた並び（段の名前 → 作品）。まだ決めていなければ null。</summary>
+    public IReadOnlyDictionary<string, List<string>>? GetRecommendDay(DateOnly day)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT shelf, work_id FROM recommend_day WHERE day = $day ORDER BY shelf, position;");
+        command.Parameters.AddWithValue("$day", day.ToString(DayFormat, CultureInfo.InvariantCulture));
+        using var reader = command.ExecuteReader();
+        Dictionary<string, List<string>>? shelves = null;
+        while (reader.Read())
+        {
+            shelves ??= new(StringComparer.Ordinal);
+            if (!shelves.TryGetValue(reader.GetString(0), out var ids))
+                shelves[reader.GetString(0)] = ids = [];
+            ids.Add(reader.GetString(1));
+        }
+        return shelves;
+    }
+
+    /// <summary>その日の並びを覚える（前の日の分は消す）。</summary>
+    public void SaveRecommendDay(DateOnly day, IReadOnlyDictionary<string, List<string>> shelves)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        using (var clear = Command(connection, transaction, "DELETE FROM recommend_day;"))
+            clear.ExecuteNonQuery();
+        using var insert = Command(connection, transaction, "INSERT INTO recommend_day (day, shelf, position, work_id) SELECT $day, $shelf, $position, $id WHERE EXISTS (SELECT 1 FROM works WHERE id = $id);");
+        insert.Parameters.AddWithValue("$day", day.ToString(DayFormat, CultureInfo.InvariantCulture));
+        var (pShelf, pPosition, pId) = (insert.Parameters.Add("$shelf", SqliteType.Text), insert.Parameters.Add("$position", SqliteType.Integer), insert.Parameters.Add("$id", SqliteType.Text));
+        foreach (var (shelf, ids) in shelves)
+        {
+            for (var i = 0; i < ids.Count; i++)
+            {
+                (pShelf.Value, pPosition.Value, pId.Value) = (shelf, i, ids[i]);
+                insert.ExecuteNonQuery();
+            }
+        }
+        transaction.Commit();
+    }
+
+    private static HashSet<string> ReadIds(SqliteConnection connection, string sql)
+    {
+        using var command = Command(connection, null, sql);
+        using var reader = command.ExecuteReader();
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read())
+            ids.Add(reader.GetString(0));
+        return ids;
+    }
+}

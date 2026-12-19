@@ -61,6 +61,8 @@ public sealed partial class ShellViewModel
     partial void OnPlayerChanged(PlayerViewModel? value)
     {
         if (value is null)
+            RefreshRecommend(); // 見終わったものを外す・続きの位置を出し直す
+        if (value is null)
             ResumeWatchedChanges(); // 2026-11-22: 見ている間に待たせたファイルの変更を反映する
         OnPropertyChanged(nameof(IsVideoOpen));
         OnPropertyChanged(nameof(IsVideoFull));

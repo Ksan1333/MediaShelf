@@ -62,6 +62,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
 
     public bool IsCleanup => Label == ShellViewModel.CleanupLabel && Host == ShellViewModel.CareLabel;
 
+    /// <summary>おすすめ（2026-12-20）。</summary>
+    public bool IsRecommend => Label == ShellViewModel.RecommendLabel;
+
     /// <summary>ファイルの見張り（2026-12-20。お手入れの中）。</summary>
     public bool IsWatch => Label == ShellViewModel.WatchLabel;
 
@@ -152,6 +155,7 @@ public sealed partial class ShellViewModel : ObservableObject
             // v1.8.0（2026-11-09 ユーザー指定「サイドバーのタグをホーム、フォルダ、受信箱、バックアップのセクションに」）: 見出し「コレクション」はなくした
             // v1.15.0（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」・決定「左の一覧に作者」）
             new("ライブラリ", AuthorsLabel, "", null),
+            new("ライブラリ", RecommendLabel, "\uE82F", null), // 2026-12-20
             // 2026-12-16: サイドバーから外した（設定の「タグ」から開く。IsNavShown）
             new("", TagsLabel, "", null),
             // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト、ダウンロード。移行計画の画面イメージ①）
@@ -225,6 +229,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _lastDuplicates = view.LastDuplicates;
         _lastWatch = view.LastWatch;
         WatchWhenIdle = view.WatchWhenIdle;
+        _recommendOff.UnionWith(view.RecommendOff ?? []);
         HoverToPreview = view.HoverToPreview;
         _checkNewReleases = view.CheckNewReleases;
         _lookUpSeriesNames = view.LookUpSeriesNames;
@@ -302,7 +307,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsRecommend: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -366,6 +371,7 @@ public sealed partial class ShellViewModel : ObservableObject
             LastDuplicates: _lastDuplicates,
             LastWatch: _lastWatch,
             WatchWhenIdle: WatchWhenIdle,
+            RecommendOff: _recommendOff.Count > 0 ? [.. _recommendOff] : null,
             DuplicateOffFolders: _duplicateOffFolders.Count > 0 ? [.. _duplicateOffFolders] : null,
             BackupOffPairs: _mirrorOffPairs.Count > 0 ? [.. _mirrorOffPairs] : null,
             RecentFolders: _recentFolders.Count > 0 ? [.. _recentFolders] : null,

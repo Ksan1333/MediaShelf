@@ -297,6 +297,22 @@ public static class SnapshotScenario
                             library.SaveProgress(work, resumePage, position);
                     }
                 }
+                // おすすめの見本（2026-12-20）: 途中の作品・お気に入り・同じタグ
+                if (options.Page == ShellViewModel.RecommendLabel)
+                {
+                    var all = library.ListWorks();
+                    foreach (var (title, resumePage, position) in new[] { ("夜明けの記録", (int?)0, (long?)754_000), ("架空のまんが 第1巻", 1, null), ("架空の音声作品", 1, 95_000), ("架空の画集", 2, null) })
+                    {
+                        if (all.FirstOrDefault(w => w.Title.Contains(title, StringComparison.Ordinal)) is { } work)
+                            library.SaveProgress(work, resumePage, position);
+                    }
+                    library.SetFavorite([.. all.Where(w => w.Kind is MediaKind.Image or MediaKind.Manga or MediaKind.Video)], true);
+                    library.SetTagsForWorks([.. all.Where(w => w.Kind != MediaKind.Image)], ["星空"], []);
+                    using var connection = AppComposition.CreateDatabase(data).Open();
+                    using var older = connection.CreateCommand();
+                    older.CommandText = "UPDATE works SET created_at = '2026-01-01T00:00:00.0000000Z';"; // 「久しぶりに」は 90 日以上前のもの
+                    older.ExecuteNonQuery();
+                }
                 // 遊んだ時間の見本（v0.37.0）
                 if (library.ListWorks().FirstOrDefault(w => w.Title.Contains("架空のゲーム", StringComparison.Ordinal)) is { } game)
                     library.AddPlayTime(game, TimeSpan.FromMinutes(192));
@@ -428,6 +444,7 @@ public static class SnapshotScenario
             }
             shell.IsChoosingFeatures = welcome;
             shell.SetFeature(Core.Features.Feature.Watch, true);
+            shell.SetFeature(Core.Features.Feature.Recommend, true);
             if (options.Page is { } page)
             {
                 shell.LoadTagOriginsNow(); // タグ別は AI のタグと自分で付けたタグだけ（裏で読むのを待たずに描く）
@@ -578,6 +595,11 @@ public static class SnapshotScenario
                     shell.LoadDuplicateThumbnails();
                     if (options.Preview)
                         shell.ShowFindingForSnapshot(); // v1.12.0: -Preview は探している途中（手順・割合・残り時間）
+                }
+                if (shell.IsRecommendPage)
+                {
+                    Wait(shell.RecommendLoading);
+                    shell.LoadRecommendThumbnails();
                 }
                 if (shell.IsWatchPage)
                 {

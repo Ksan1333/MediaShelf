@@ -83,6 +83,7 @@ public sealed partial class ShellViewModel
         NewVolumes = volumes;
         OnPropertyChanged(nameof(NewVolumes));
         if (IsHomePage) Home.Show();
+        RefreshRecommend();
     }
 
     /// <summary>ホームの新刊のカード：巻の一覧を出し、選んだ巻の国立国会図書館サーチのページを開く。</summary>

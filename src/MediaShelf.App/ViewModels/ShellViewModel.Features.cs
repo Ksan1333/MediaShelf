@@ -41,6 +41,7 @@ public partial class ShellViewModel
         ComikeLabel => Feature.Comike,
         RecoveryLabel => Feature.Recovery,
         WatchLabel => Feature.Watch,
+        RecommendLabel => Feature.Recommend,
         _ => null,
     };
 
