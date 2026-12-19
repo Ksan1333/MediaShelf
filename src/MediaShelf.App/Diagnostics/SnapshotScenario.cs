@@ -832,6 +832,8 @@ public static class SnapshotScenario
                 shell = detached;
             }
             var shellView = new ShellView { DataContext = shell };
+            if (options.Dialog == "address")
+                ((NavBar)shellView.FindName("Nav")).StartAddress(); // 2026-12-19: アドレスバーに場所を打っているところ
             if (artists)
             {
                 Wait(DemoCreators.PoseAsync(shell, options.SettingsTab, options.Open)); // 2026-12-16: 架空の作者の棚と、作者のページ

@@ -200,6 +200,77 @@ public sealed class PaletteAndKeysTests : IDisposable
         Assert.Equal(_temp.Combine("棚", "架空の巻") + "\\", shell.PaletteText);
     }
 
+    // ---- アドレスバーに打った場所 ----
+
+    /// <summary>打ったフォルダーを今のタブで開く。「"」で囲んだもの・「/」・「..」も読む。なければ知らせて、今の場所のまま。</summary>
+    [Fact]
+    public void AddressBar_OpensTheTypedFolder() => UiThread.Run(async () =>
+    {
+        Directory.CreateDirectory(_temp.Combine("棚", "架空の巻"));
+        var shell = CreateShell();
+        Assert.Equal("", shell.AddressText); // フォルダー画面のほか
+
+        Assert.True(await shell.OpenTypedPlaceAsync($"  \"{_temp.Combine("棚").Replace('\\', '/')}/\" "));
+        Assert.Equal(_temp.Combine("棚"), shell.AddressText);
+        Assert.Single(shell.ScreenTabs);
+
+        Assert.True(await shell.OpenTypedPlaceAsync(_temp.Combine("棚", "架空の巻", "..", "架空の巻")));
+        Assert.Equal(_temp.Combine("棚", "架空の巻"), shell.AddressText);
+
+        Assert.False(await shell.OpenTypedPlaceAsync(_temp.Combine("ない架空")));
+        Assert.Contains("見つかりません", shell.StatusText);
+        Assert.False(await shell.OpenTypedPlaceAsync("架空"));
+        Assert.Contains("ドライブから", shell.StatusText);
+        Assert.False(await shell.OpenTypedPlaceAsync("C:架空")); // アプリの今の場所からの相対にしない
+        Assert.False(await shell.OpenTypedPlaceAsync(_temp.Combine("棚"), () => true)); // 調べている間にやめた
+        Assert.Equal(_temp.Combine("棚", "架空の巻"), shell.AddressText);
+    });
+
+    /// <summary>空いている所を押すと今の場所の文字になり、開くか Esc でパンくずに戻る。見つからなければ打ったものを残す。</summary>
+    [Fact]
+    public void AddressBar_TurnsIntoTextAndBack() => UiThread.Run(async () =>
+    {
+        Directory.CreateDirectory(_temp.Combine("棚", "架空の巻"));
+        var shell = CreateShell();
+        shell.OpenFolderPath(_temp.Combine("棚"), newTab: false);
+        var view = new ShellView { DataContext = shell };
+        UiThread.Layout(view, 1280, 800);
+        var bar = (NavBar)view.FindName("Nav");
+        var input = (System.Windows.Controls.TextBox)bar.FindName("AddressInput");
+        var crumbs = (System.Windows.UIElement)bar.FindName("Crumbs");
+
+        void Press() => ((System.Windows.UIElement)bar.FindName("AddressBar")).RaiseEvent(
+            new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = System.Windows.UIElement.MouseLeftButtonDownEvent });
+        void AssertEditing(bool editing)
+        {
+            Assert.Equal(editing, bar.IsAddressEditing);
+            Assert.Equal((editing, !editing), (input.Visibility == System.Windows.Visibility.Visible, crumbs.Visibility == System.Windows.Visibility.Visible));
+        }
+
+        AssertEditing(false);
+        Press();
+        AssertEditing(true);
+        Assert.Equal((_temp.Combine("棚"), _temp.Combine("棚")), (input.Text, input.SelectedText));
+
+        input.Text = _temp.Combine("ない架空");
+        await bar.OpenAddressAsync();
+        AssertEditing(true);
+        Assert.Equal(_temp.Combine("ない架空"), input.Text);
+
+        input.Text = _temp.Combine("棚", "架空の巻");
+        await bar.OpenAddressAsync();
+        AssertEditing(false);
+        Assert.Equal(_temp.Combine("棚", "架空の巻"), shell.AddressText);
+
+        Press();
+        bar.EndAddress(); // Esc・ほかの所へ移った
+        AssertEditing(false);
+
+        Press();
+        shell.OpenFolderPath(_temp.Combine("棚"), newTab: false); // ほかの操作で場所が変わった
+        AssertEditing(false);
+    });
+
     [Theory]
     [InlineData("C:", @"C:\")]
     [InlineData("c:/架空", @"c:\架空")]
