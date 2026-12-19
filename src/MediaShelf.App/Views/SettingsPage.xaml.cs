@@ -157,6 +157,8 @@ public partial class SettingsPage : ShellPage
             ShowCollectSettings(shell); // 集めるの設定は、見るときに作る
         if (creates && (matches is not null || shell.SettingsSection == ShellViewModel.CreateSection))
             ShowCreateSettings(shell);
+        if (matches is not null || shell.SettingsSection == ShellViewModel.FeatureSettings)
+            _ = shell.LoadRecordsTextAsync();
         var any = false;
         for (var i = 0; i < SettingsSectionNames.Length; i++)
         {

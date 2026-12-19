@@ -259,6 +259,36 @@ public sealed class AiTagTests : IDisposable
         Assert.StartsWith("未導入（", shell.AiModelStatus);
     }
 
+    // ---- 閉じたあとの続き（2026-12-19。docs/design/features/background-jobs.md） ----
+
+    [Fact]
+    public async Task ClosedHalfway_ContinuesWithTheRest_NextTime()
+    {
+        var tagger = new FakeTagger();
+        var shell = Shell(tagger);
+        var images = shell.Works.Where(w => ShellViewModel.IsAiTagTarget(w.Work)).Select(w => w.Work).ToList();
+        Assert.True(images.Count >= 2);
+        // 1 枚だけ付け終えて閉じた
+        await shell.TagWithAiCommand.ExecuteAsync(shell.Works.First(w => w.Work.Id == images[0].Id));
+        Assert.Single(tagger.Seen);
+        var ended = Assert.Single(_library.Jobs.Load());
+        Assert.Equal((MediaShelf.Core.Jobs.JobState.Done, null), (ended.State, ended.Mark));
+        var now = DateTime.UtcNow;
+        _library.Jobs.Save(new("途中の作業", "ai-tags", "AI のタグを付ける", MediaShelf.Core.Jobs.JobPriority.Started, MediaShelf.Core.Jobs.JobState.Running,
+            System.Text.Json.JsonSerializer.Serialize(images.Select(w => w.Id)), null, now, now));
+
+        var next = new FakeTagger();
+        var again = Shell(next);
+        await again.ResumeJobsAsync();
+        Assert.Equal(images.Count - 1, next.Seen.Count); // 付け終えた分は読まない
+        again.StopPlaybackForExit(); // 裏で書き終わるのを待つ
+        Assert.DoesNotContain(_library.Jobs.Load(), j => j.Id == "途中の作業" || j.State == MediaShelf.Core.Jobs.JobState.Running);
+
+        var third = new FakeTagger();
+        await Shell(third).ResumeJobsAsync(); // もう続きはない
+        Assert.Empty(third.Seen);
+    }
+
     // ---- 右クリックで付ける ----
 
     private ShellViewModel Shell(IImageTagger? tagger = null)

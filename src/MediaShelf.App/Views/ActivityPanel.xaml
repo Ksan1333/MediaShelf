@@ -107,8 +107,8 @@
                             </Style>
                         </StackPanel.Style>
                         <DockPanel>
-                            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="中止"
-                                    Command="{Binding Cancel}" ToolTip="この作業を止める"
+                            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="{Binding CancelText}"
+                                    Command="{Binding Cancel}" ToolTip="{Binding CancelTip}"
                                     Visibility="{Binding CanCancel, Converter={StaticResource BoolToVisibility}}" />
                             <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="開く"
                                     Command="{Binding Open}" ToolTip="{Binding OpenTip}"
@@ -116,7 +116,7 @@
                             <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding PercentText}" />
                             <TextBlock FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Text}" TextWrapping="Wrap" />
                         </DockPanel>
-                        <ProgressBar Margin="0,8,0,0" Style="{StaticResource ThinProgressBar}"
+                        <ProgressBar Margin="0,8,0,0" Style="{StaticResource ThinProgressBar}" Visibility="{Binding ShowsBar, Converter={StaticResource BoolToVisibility}}"
                                      Value="{Binding Percent, Mode=OneWay, TargetNullValue=0}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" />
                         <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"
                                    Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />

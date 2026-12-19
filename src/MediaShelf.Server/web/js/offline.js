@@ -280,7 +280,7 @@ async function savePieces(q, cache, base, url, tell) {
 async function fetchAgain(url, range) {
   for (let i = 0; ; i++) {
     let res = null;
-    try { res = await fetch(url, { headers: { Range: range }, credentials: 'same-origin' }); } catch (e) { if (i >= 2) throw new Error('PC につながりません'); }
+    try { res = await fetch(url, { headers: { Range: range, 'X-MediaShelf-Save': '1' }, credentials: 'same-origin' }); } catch (e) { if (i >= 2) throw new Error('PC につながりません'); }
     if (res?.ok || res?.status === 416) return res;
     if (res && (res.status < 500 || i >= 2)) throw new Error(`PC から ${res.status} が返りました`);
     await new Promise((r) => setTimeout(r, 1500 * (i + 1)));

@@ -158,6 +158,7 @@ internal sealed class ServerHost(Application app)
                 Marks = () => new ViewSettingsStore(Path.Combine(work, "settings.json")).Load() is { } view ? (view.ShowRatings, view.ShowBookmarks) : default,
                 FeaturesOff = () => new FeatureFlags(new ViewSettingsStore(Path.Combine(work, "settings.json")).Load().Features, existing: true) is var f
                     ? [.. FeatureFlags.All.Where(x => !f.IsOn(x.Id)).Select(x => x.Key)] : [],
+                MediaSent = shelf is null ? null : shelf.Watched,
                 Desk = desk,
                 Play = new GamePlayer(desk), // 2026-12-18: Go の中でゲームを遊ぶ（ADR 0022）
                 Books = shelf,
@@ -181,7 +182,10 @@ internal sealed class ServerHost(Application app)
         {
             RemoteState state = server.State;
             if (shelf is not null)
+            {
                 shelf.HideR18 = () => state.Settings.ShelfHideR18;
+                shelf.KeepsRecords = () => new FeatureFlags(new ViewSettingsStore(Path.Combine(work, "settings.json")).Load().Features, existing: true).IsOn(Feature.Records);
+            }
             _comike.HideR18 = () => state.Settings.ShelfHideR18;
             // 初めて起動したときは「Windows の起動時に起動」を入れる（既定で入れる。そのあとは持ち主の選んだまま）
             if (!state.Settings.AutostartInitialized)

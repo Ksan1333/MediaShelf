@@ -192,6 +192,7 @@ public sealed partial class ShellViewModel
 
     partial void OnViewerCurrentChanged(WorkRow? value)
     {
+        FollowViewing(); // 見た記録（画像は、送るたびに作品が替わる）
         NotifyActionWork();
         UpdateTabTitle();
         if (_syncingSelection || value is null)

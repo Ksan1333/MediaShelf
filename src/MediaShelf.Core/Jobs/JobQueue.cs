@@ -57,7 +57,7 @@ public sealed class BackgroundJob
     internal TaskCompletionSource? Waiter { get; set; }
     internal CancellationTokenSource Stop { get; } = new();
 
-    internal JobRecord ToRecord() => new(Id, Kind, Name, Priority, State, Mark, Reason, CreatedUtc, UpdatedUtc);
+    internal JobRecord ToRecord() => new(Id, Kind, Name, Priority, State, IsEnded ? null : Mark, Reason, CreatedUtc, UpdatedUtc);
 }
 
 /// <summary>
@@ -139,23 +139,43 @@ public sealed class JobQueue : IAsyncDisposable
         return job;
     }
 
-    /// <summary>閉じると消える作業（続きからは始めない）。</summary>
-    public BackgroundJob AddOnce(string name, JobPriority priority, Func<JobTurns, Task> run)
+    /// <summary>
+    /// 動かし方をその場で渡す作業。kind と続きの印（mark）を付けると残しておき、途中で閉じたら、次に開いたときに
+    /// <see cref="TakeUnfinished"/> で受け取って頼み直せる。付けなければ、閉じると消える。
+    /// </summary>
+    public BackgroundJob AddOnce(string name, JobPriority priority, Func<JobTurns, Task> run, string kind = "", string? mark = null)
     {
         BackgroundJob job;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_closing, this);
-            job = new(Guid.NewGuid().ToString("N"), "", name, priority, false, ++_order, _time.GetUtcNow().UtcDateTime) { Run = run };
+            job = new(Guid.NewGuid().ToString("N"), kind, name, priority, false, ++_order, _time.GetUtcNow().UtcDateTime) { Run = run, Mark = mark };
             _jobs.Add(job);
         }
+        Save(job.ToRecord(), job);
         Arrange();
         return job;
     }
 
+    /// <summary>前に閉じたときに途中だった作業を列から外して渡す（受け取った側が頼み直す）。<see cref="Restore"/> のあとに呼ぶ。</summary>
+    public IReadOnlyList<JobRecord> TakeUnfinished(string kind)
+    {
+        List<BackgroundJob> taken;
+        lock (_gate)
+        {
+            taken = [.. _jobs.Where(j => j.Kind == kind && j.Run is null && !j.IsEnded)];
+            _jobs.RemoveAll(taken.Contains);
+        }
+        foreach (var job in taken)
+            _store?.Delete(job.Id);
+        if (taken.Count > 0)
+            Changed?.Invoke();
+        return [.. taken.Select(j => j.ToRecord())];
+    }
+
     private void Save(JobRecord record, BackgroundJob job)
     {
-        if (job.Run is null)
+        if (job.Run is null || job.Kind.Length > 0)
             _store?.Save(record);
     }
 

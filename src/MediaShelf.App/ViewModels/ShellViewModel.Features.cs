@@ -131,6 +131,8 @@ public partial class ShellViewModel
     private void UseFeatures(FeatureFlags features)
     {
         _features = features;
+        if (!IsFeatureOn(Feature.Records))
+            (_viewing, _playing) = (null, null); // 切ったら、途中の分も書かない
         NavView.Refresh();
         if (SelectedNav is { } shown && !IsNavReachable(shown))
             SelectedNav = _nav.First(n => n.IsHome);
@@ -146,6 +148,30 @@ public partial class ShellViewModel
     {
         foreach (var row in Features.Values)
             row.Refresh();
+    }
+
+    // ---- 前から使っている人: 足した機能は切で始まるので、1 回だけ知らせる ----
+
+    /// <summary>起動して一覧を読んだあとに呼ぶ。前に開いたときになかった機能があれば、右下に 1 回だけ出す。</summary>
+    internal void AnnounceNewFeatures()
+    {
+        if (_settings is not { Exists: true } || IsChoosingFeatures || IsViewerOnly)
+            return;
+        var known = _settings.Load().Features;
+        var added = FeatureFlags.All.Where(f => !f.OnForExisting && known?.ContainsKey(f.Key) != true).ToList();
+        if (added.Count == 0)
+            return;
+        SaveSettings(); // どの機能も書かれるので、次からは出ない
+        StatusActivity? notice = null;
+        void Close() => EndActivity(notice!);
+        notice = BeginActivity("新しく使える機能があります", new RelayCommand(Close), new RelayCommand(() =>
+        {
+            Close();
+            SelectedNav = _nav.First(n => n.IsSettings);
+            SelectSettingsSection(FeatureSettings);
+        }), "設定の「機能」を開く");
+        notice.Detail = string.Join("・", added.Select(f => f.Name));
+        notice.IsNotice = true;
     }
 
     // ---- はじめての人: ホームの「ようこそ」で、使う機能の型を選ぶ（あとから設定で変えられる） ----

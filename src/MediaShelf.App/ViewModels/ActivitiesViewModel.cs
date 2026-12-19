@@ -104,6 +104,23 @@ public sealed partial class StatusActivity(string text) : ObservableObject
 
     public bool IsQueued => Job is not null;
 
+    /// <summary>作業ではなく知らせ（バーを出さず、「中止」は「閉じる」にする）。</summary>
+    public bool IsNotice
+    {
+        get;
+        set
+        {
+            field = value;
+            OnPropertyChanged(string.Empty);
+        }
+    }
+
+    public bool ShowsBar => !IsNotice;
+
+    public string CancelText => IsNotice ? "閉じる" : "中止";
+
+    public string CancelTip => IsNotice ? "この知らせを閉じる" : "この作業を止める";
+
     /// <summary>「中止」のボタン（止められない作業は null）。</summary>
     public ICommand? Cancel { get; init; }
 

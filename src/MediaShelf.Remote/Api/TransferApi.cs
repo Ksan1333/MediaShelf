@@ -139,7 +139,21 @@ internal static class TransferApi
         var outPath = st.Lite.ReadyPath(p) ?? throw new ApiError(404, "not_ready", "低画質版はまだできていません");
         ctx.Response.Headers.CacheControl = ImageCache(ctx, 86_400);
         ctx.Response.Headers.ContentDisposition = ContentDisposition("inline", $"{System.IO.Path.GetFileNameWithoutExtension(name)}（低画質）.mp4");
+        TellSent(st, ctx, p);
         return Task.FromResult(Results.File(outPath, "video/mp4", enableRangeProcessing: true));
+    }
+
+    /// <summary>再生の部品は範囲を付けて少しずつ取りに来る。端末への保存（X-MediaShelf-Save）は、見たことにしない。</summary>
+    private static void TellSent(RemoteState st, HttpContext ctx, string path)
+    {
+        if (st.Options.MediaSent is not { } sent || ctx.Request.Headers.Range.Count == 0 || ctx.Request.Headers.ContainsKey("X-MediaShelf-Save"))
+            return;
+        sent(path);
+        ctx.Response.OnCompleted(() =>
+        {
+            sent(path);
+            return Task.CompletedTask;
+        });
     }
 
     public static Task<IResult> File(RemoteState st, HttpContext ctx)
@@ -152,6 +166,8 @@ internal static class TransferApi
         var first = range.Length == 0 || range.StartsWith("bytes=0-", StringComparison.Ordinal);
         if (download && first && !caller.IsOwner)
             st.Db.AddHistory(new NewHistory(caller.DeviceId, caller.Name, "down", name, Req.QueryStr(ctx, "path"), Req.QueryLong(ctx, "root"), "sent", null));
+        if (!download && !caller.IsOwner && MediaInfo.KindOf(name) != MediaKind.Image)
+            TellSent(st, ctx, p);
         return Task.FromResult(Serve(ctx, p, name, download));
     }
 

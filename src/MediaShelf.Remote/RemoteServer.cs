@@ -41,6 +41,9 @@ public sealed class RemoteOptions
     /// <summary>PC の設定で、作品の★・色ラベル（Ratings）と、しおり（Bookmarks）を使うか。null なら出さない（2026-12-19）。</summary>
     public Func<(bool Ratings, bool Bookmarks)>? Marks { get; init; }
 
+    /// <summary>端末で見ている動画・音声のファイル（送り始めと送り終わりに呼ぶ。見た記録に使う）。</summary>
+    public Action<string>? MediaSent { get; init; }
+
     /// <summary>PC の設定で切ってある機能のキー（collect・create・comike など）。</summary>
     public Func<IReadOnlyList<string>>? FeaturesOff { get; init; }
 

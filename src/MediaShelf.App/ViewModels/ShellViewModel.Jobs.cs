@@ -1,3 +1,7 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Features;
 using MediaShelf.Core.Jobs;
 using MediaShelf.Platform;
 
@@ -7,7 +11,9 @@ namespace MediaShelf.App.ViewModels;
 public partial class ShellViewModel
 {
     /// <summary>裏の作業の列と、右下のパネルの「裏の作業」。</summary>
-    public JobsViewModel Jobs { get; private set; } = new(new JobQueue());
+    public JobsViewModel Jobs { get; private set; }
+
+    private JobStoreWriter? _jobStore;
 
     /// <summary>右下のパネルを出すか（今までの作業か、列の作業がある）。</summary>
     public bool HasActivityPanel => Running.HasItems || Jobs.HasWork;
@@ -33,14 +39,33 @@ public partial class ShellViewModel
     }
 
     /// <summary>列を見る。分けた窓は、最初の窓の列（shared）を使う。</summary>
+    [MemberNotNull(nameof(Jobs))]
     private void WatchJobs(JobsViewModel? shared = null)
     {
+        if (Jobs is null)
+            Jobs = new(new JobQueue(_jobStore = new(() => _library.Jobs)));
         if (shared is null)
             Running.PropertyChanged += (_, _) => OnPropertyChanged(nameof(HasActivityPanel));
         else
             Jobs.Updated -= OnJobsUpdated;
         Jobs = shared ?? Jobs;
         Jobs.Updated += OnJobsUpdated;
+    }
+
+    private const string AiTagJobs = "ai-tags";
+
+    /// <summary>前に閉じたときに途中だった作業を、続きから始める（ライブラリを読み終えてから 1 回だけ）。</summary>
+    internal async Task ResumeJobsAsync()
+    {
+        await Task.Run(Jobs.Queue.Restore);
+        var left = Jobs.Queue.TakeUnfinished(AiTagJobs);
+        if (left.Count == 0 || !IsFeatureOn(Feature.AiTags))
+            return;
+        var ids = left.SelectMany(j => j.Mark is { } mark ? JsonSerializer.Deserialize<string[]>(mark) ?? [] : []).ToHashSet(StringComparer.Ordinal);
+        // 付け終えた作品は、付ける前に飛ばす（NotYetAnalyzed）
+        var works = _allWorks.Where(w => ids.Contains(w.Id)).ToList();
+        if (works.Count > 0)
+            await RunAiTaggingAsync(works, automatic: left.All(j => j.Priority != JobPriority.Started));
     }
 
     private void OnJobsUpdated()

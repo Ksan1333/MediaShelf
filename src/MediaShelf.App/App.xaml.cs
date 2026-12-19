@@ -243,6 +243,8 @@ public partial class App : Application
             shell.StartNewReleaseWatch(); // 2026-12-18: 持っている漫画の新刊を裏で調べる
             _ = shell.WatchUnbundleAsync(CancellationToken.None); // 2026-12-19: 前の形の zip を、PC を使っていないときに 1 巻ずつの zip に分ける
             desk.Ready();
+            shell.AnnounceNewFeatures();
+            _ = shell.ResumeJobsAsync(); // 2026-12-19: 前に閉じたときに途中だった AI のタグ付けの続き
             if (await import is { } imported)
                 shell.StatusText = imported;
             // 形式・音楽フォルダーを変えたあと走査し終えていないルートを走査する（v0.52.0）

@@ -653,6 +653,65 @@ internal static class Schema
         """
         ALTER TABLE media_definitions ADD COLUMN merge_volumes INTEGER NOT NULL DEFAULT 0;
         """,
+
+        // v42（2026-12-19。機能を足すフェーズの表をまとめて作る。docs/design/features）:
+        // 裏の作業の列（閉じても続きから）・コレクションとその中身・見た記録。
+        // collection_items は作品（work_id）か、ライブラリの外のファイル（volume_guid ＋ マウント先からのパス。file_ai_results と同じ）のどちらか
+        """
+        CREATE TABLE background_jobs (
+            id         TEXT PRIMARY KEY,
+            kind       TEXT NOT NULL,
+            name       TEXT NOT NULL,
+            priority   INTEGER NOT NULL,
+            state      TEXT NOT NULL,
+            mark       TEXT,
+            reason     TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE collections (
+            id          TEXT PRIMARY KEY,
+            name        TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            cover       TEXT,
+            date_from   TEXT,
+            date_to     TEXT,
+            rule_json   TEXT,
+            position    INTEGER NOT NULL DEFAULT 0,
+            lock_salt   BLOB,
+            lock_hash   BLOB,
+            lock_rounds INTEGER,
+            created_at  TEXT NOT NULL,
+            used_at     TEXT NOT NULL
+        );
+        CREATE TABLE collection_items (
+            id            TEXT PRIMARY KEY,
+            collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+            work_id       TEXT REFERENCES works(id) ON DELETE CASCADE,
+            volume_guid   TEXT,
+            path_key      TEXT,
+            path          TEXT,
+            position      INTEGER NOT NULL,
+            note          TEXT NOT NULL DEFAULT '',
+            added_at      TEXT NOT NULL,
+            CHECK ((work_id IS NULL) <> (path_key IS NULL)),
+            UNIQUE (collection_id, work_id),
+            UNIQUE (collection_id, volume_guid, path_key)
+        );
+        CREATE INDEX ix_collection_items_work ON collection_items (work_id);
+        CREATE TABLE view_events (
+            id         INTEGER PRIMARY KEY,
+            work_id    TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+            started_at TEXT NOT NULL,
+            seconds    INTEGER NOT NULL,
+            kind       TEXT NOT NULL,
+            pages      INTEGER NOT NULL DEFAULT 0,
+            finished   INTEGER NOT NULL DEFAULT 0,
+            phone      INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX ix_view_events_started ON view_events (started_at);
+        CREATE INDEX ix_view_events_work ON view_events (work_id);
+        """,
     ];
 
 }

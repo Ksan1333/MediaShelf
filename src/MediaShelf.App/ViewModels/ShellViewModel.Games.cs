@@ -275,6 +275,7 @@ public sealed partial class ShellViewModel
         var saved = new TaskCompletionSource();
         lock (_runningGames)
             _playTimeSave = _playTimeSave.ContinueWith(_ => saved.Task).Unwrap();
+        WritePlayed(work, played);
         Task.Run(() => _library.AddPlayTime(work, played)).ContinueWith(addTask =>
         {
             async void Refresh()
@@ -316,6 +317,7 @@ public sealed partial class ShellViewModel
             try
             {
                 _library.AddPlayTime(work, DateTime.UtcNow - started);
+                WritePlayed(work, DateTime.UtcNow - started);
             }
             catch (Exception)
             {

@@ -264,6 +264,15 @@ public sealed partial class LibraryService
 
     public void SaveGameSettings(WorkSummary work, GameSettings settings) => store.SaveGameSettings(work.Id, settings);
 
+    /// <summary>裏の作業の列の置き場。</summary>
+    public MediaShelf.Core.Jobs.IJobStore Jobs => store;
+
+    public void AddViewEvent(ViewEvent view) => store.AddViewEvent(view);
+
+    public int CountViewEvents() => store.CountViewEvents();
+
+    public void ClearViewEvents() => store.ClearViewEvents();
+
     public void AddPlayTime(WorkSummary work, TimeSpan played) => store.AddPlayTime(work.Id, played);
 
     public WorkProgress? GetProgress(WorkSummary work) => store.GetProgress(work.Id);

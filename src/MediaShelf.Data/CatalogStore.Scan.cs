@@ -405,6 +405,7 @@ public sealed partial class CatalogStore
               AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM collection_items WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
             """);
         var pId = delete.Parameters.Add("$id", SqliteType.Text);
@@ -425,6 +426,7 @@ public sealed partial class CatalogStore
               AND NOT EXISTS (SELECT 1 FROM work_tags WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM collection_items WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
             """);
         var pId = delete.Parameters.Add("$id", SqliteType.Text);
@@ -465,6 +467,11 @@ public sealed partial class CatalogStore
                 SELECT p.new_id, a.tag_key, a.created_at FROM carry_pairs p JOIN auto_tags a ON a.work_id = p.old_id;
             INSERT OR IGNORE INTO ai_tags (work_id, tag_key, score, added, created_at)
                 SELECT p.new_id, a.tag_key, a.score, a.added, a.created_at FROM carry_pairs p JOIN ai_tags a ON a.work_id = p.old_id;
+            INSERT OR IGNORE INTO collection_items (id, collection_id, work_id, position, note, added_at)
+                SELECT lower(hex(randomblob(16))), c.collection_id, p.new_id, c.position, c.note, c.added_at
+                FROM carry_pairs p JOIN collection_items c ON c.work_id = p.old_id;
+            UPDATE view_events SET work_id = (SELECT MIN(p.new_id) FROM carry_pairs p WHERE p.old_id = view_events.work_id)
+                WHERE work_id IN (SELECT old_id FROM carry_pairs);
             UPDATE works SET favorite = 1
                 WHERE id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.favorite = 1);
             UPDATE works SET rating = (SELECT MAX(o.rating) FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE p.new_id = works.id)
@@ -472,6 +479,7 @@ public sealed partial class CatalogStore
             UPDATE works SET color_label = (SELECT o.color_label FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE p.new_id = works.id AND o.color_label IS NOT NULL LIMIT 1)
                 WHERE color_label IS NULL AND id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.color_label IS NOT NULL);
             DELETE FROM work_tags WHERE work_id IN (SELECT old_id FROM carry_pairs);
+            DELETE FROM collection_items WHERE work_id IN (SELECT old_id FROM carry_pairs);
             UPDATE works SET favorite = 0, rating = 0, color_label = NULL WHERE id IN (SELECT old_id FROM carry_pairs);
             DELETE FROM carry_pairs;
             """);

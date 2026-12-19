@@ -186,11 +186,14 @@ public sealed partial class ShellViewModel
             oldValue.PropertyChanged -= OnViewerPropertyChanged;
         if (newValue is not null)
             newValue.PropertyChanged += OnViewerPropertyChanged;
+        EndViewing();
+        FollowViewing(); // 見た記録
         RefreshPartInfo();
     }
 
     private void OnViewerPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        FollowViewing(); // 見た記録（ページを送る・拡大するなど、操作があった）
         if (e.PropertyName is nameof(ViewerViewModel.DisplayedPages) or nameof(ViewerViewModel.PageText))
             RefreshPartInfo();
     }

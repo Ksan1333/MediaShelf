@@ -125,7 +125,7 @@
 <table>
 <tr><th>層</th><th>プロジェクト</th><th>内容</th></tr>
 <tr><td>ドメイン</td><td><code>MediaShelf.Core</code></td><td>種類・判定根拠・作品の値（NameFact）、ファイル分類、自然順（ページ）・エクスプローラーと同じ名前の順（ExplorerOrder・WorkOrdering）、各アダプターのインターフェース</td></tr>
-<tr><td>保存</td><td><code>MediaShelf.Data</code></td><td>SQLite（WAL）。スキーマ v41（v40・v41 は v2.24.0 の巻をまとめる設定。ADR 0015。v34・v35 は 2026-11-20 段階④・⑤。v36 は AI が決めた年齢区分 <code>works.ai_age_rating</code>。v37 はライブラリの外のファイルを AI で読んだ結果 <code>file_ai_results</code>。次の版。v37 の DB は v2.12.0 では開けない）。移行前に DB を複製</td></tr>
+<tr><td>保存</td><td><code>MediaShelf.Data</code></td><td>SQLite（WAL）。スキーマ v42（v42 は裏の作業の列・コレクション・見た記録。v40・v41 は v2.24.0 の巻をまとめる設定。ADR 0015。v34・v35 は 2026-11-20 段階④・⑤。v36 は AI が決めた年齢区分 <code>works.ai_age_rating</code>。v37 はライブラリの外のファイルを AI で読んだ結果 <code>file_ai_results</code>。次の版。v37 の DB は v2.12.0 では開けない）。移行前に DB を複製</td></tr>
 <tr><td>集める</td><td><code>MediaShelf.Collecting</code></td><td>MediaPick から移した、サイトの読み取り・作者・ダウンロード・保存の DB（collect.db）。v2.0.0</td></tr>
 <tr><td>作る</td><td><code>MediaShelf.Creating</code></td><td>生成エンジンの起動と名前付きパイプでのやりとり（<code>EngineHost</code>・<code>EngineClient</code>）、kiln.db の読み書き（<code>KilnStore</code>）。v4.0.0</td></tr>
 <tr><td>生成エンジン</td><td><code>engine/</code>（Rust。<code>kiln-engine.exe</code>）</td><td>Kiln の中身を移したもの。ComfyUI の導入と起動、生成のキュー、モデルと参考画像のダウンロード、GPU の温度の見張り。<code>tools/build-engine.ps1</code> で <code>lib/engine</code> に作る。v4.0.0</td></tr>

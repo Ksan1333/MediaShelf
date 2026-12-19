@@ -266,6 +266,7 @@ public sealed partial class ShellViewModel
         _playerWork = row;
         _resumeIndex = resumeIndex;
         Player = player;
+        FollowPlaying(player, work);
     }
 
     private Func<int, int?> _resumeIndex = i => i;
@@ -333,9 +334,11 @@ public sealed partial class ShellViewModel
     {
         HideHoverPreview();
         StopPlayer();
+        EndViewing();
         MediaShelf.App.Collect.CrashLog.Write("終了処理 再生を止めた");
         ForgetUndo(); // もう取り消せないので、ごみ箱へ移した作品の記録を DB から消す（2026-11-20）
         RecordRunningGamesForExit();
+        _jobStore?.Wait(TimeSpan.FromSeconds(5));
         if (!_progressSave.Wait(TimeSpan.FromSeconds(5)))
             MediaShelf.App.Collect.CrashLog.Write("終了処理 続きからの位置の保存が 5 秒で終わらなかった");
     }
@@ -349,6 +352,7 @@ public sealed partial class ShellViewModel
             var (index, seconds) = player.ResumePoint;
             SaveResume(row.Work, _resumeIndex(index), seconds);
         }
+        EndPlaying();
         player.Dispose();
         if (YieldSaves)
             SaveGate.Release();

@@ -444,7 +444,7 @@ public sealed partial class ShellViewModel
                 thrown = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex);
                 throw new JobFailedException(ex.Message);
             }
-        });
+        }, AiTagJobs, search is null ? AiTagMark(works) : null);
         activity.Job = job;
         var cancel = job.Cancel;
         try
@@ -503,6 +503,8 @@ public sealed partial class ShellViewModel
             }
             started = true;
             total = works.Count;
+            if (search is not null)
+                turns.Keep(AiTagMark(works)); // 探し終えて、付ける作品が決まった
             // 2026-11-22: 始めと終わりを crash.log に残す（11-21 22:46 に落ちたとき、AI のタグ付けと重複のごみ箱を同時に使っていた。次に何かあったときに重なりを見分ける）
             CrashLog.Write($"AI のタグ付けを始めた（{works.Count:N0} 作品{(automatic ? "・登録した作品" : "")}"
                 + (works.Count(IsLoose) is > 0 and var outside ? $"・うちライブラリの外のファイル {outside:N0}" : "") + "）");
@@ -592,6 +594,10 @@ public sealed partial class ShellViewModel
         var manual = works.Count(w => w.AgeRatingIsManual && ratings.ContainsKey(w.Id));
         return $"、年齢区分を {ratings.Count:N0} 件決めました（{counts}" + (manual > 0 ? $"。手で決めた区分のある {manual:N0} 件は、そちらを使います）" : "）");
     }
+
+    /// <summary>閉じても続けられるように残す、付ける作品（ライブラリの外のファイルは残さない）。</summary>
+    private static string AiTagMark(IEnumerable<WorkSummary> works) =>
+        System.Text.Json.JsonSerializer.Serialize(works.Where(w => !IsLoose(w)).Select(w => w.Id));
 
     private bool CanTagWithAi(WorkRow? row) => !IsAiTagging;
 

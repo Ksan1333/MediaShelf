@@ -354,6 +354,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
 
     private void Housekeeping()
     {
+        EndViewing(DateTime.UtcNow - ViewClock.Away);
         List<OpenBook> idle = [];
         lock (_lock)
         {
@@ -720,6 +721,67 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
             command.ExecuteNonQuery();
         }
         transaction.Commit();
+        ReadOnPhone(workId, progress);
+    }
+
+    // ---- 見た記録（2026-12-19。docs/design/features/stats.md）。PC から送った分だけが分かる ----
+
+    /// <summary>記録を残すか（設定の「機能」の「記録」）。</summary>
+    internal Func<bool> KeepsRecords { get; set; } = () => false;
+
+    private readonly Dictionary<string, ViewClock> _viewing = new(StringComparer.Ordinal);
+
+    /// <summary>端末で動画・音声のファイルを見ている（送るたびに来る）。</summary>
+    public void Watched(string path)
+    {
+        if (WorkOf(path) is { } id && Summary(id) is { Kind: MediaKind.Video or MediaKind.Audio } work)
+            Touch(id, work.Kind == MediaKind.Audio ? ViewKind.Listen : ViewKind.Watch, null, false);
+    }
+
+    /// <summary>端末で本のページを送った。あとからまとめて届いた分（端末に保存して読んだもの）は残さない。</summary>
+    private void ReadOnPhone(string workId, ShelfProgress progress)
+    {
+        if (DateTimeOffset.UtcNow - progress.UpdatedAt < TimeSpan.FromMinutes(1))
+            Touch(workId, ViewKind.Read, progress.Page, progress.Finished);
+    }
+
+    private void Touch(string workId, ViewKind kind, int? page, bool finished)
+    {
+        if (!KeepsRecords())
+            return;
+        var now = DateTime.UtcNow;
+        EndViewing(now - ViewClock.Away);
+        lock (_viewing)
+        {
+            if (!_viewing.TryGetValue(workId, out var clock))
+                _viewing[workId] = clock = new(workId, kind, now, phone: true);
+            clock.Touch(now);
+            if (page is { } at)
+                clock.Page(at, finished);
+        }
+    }
+
+    /// <summary>before より前から動きのないものを、見終わったとして書く。</summary>
+    private void EndViewing(DateTime before)
+    {
+        List<ViewClock> ended;
+        lock (_viewing)
+        {
+            ended = [.. _viewing.Values.Where(c => c.LastUtc < before)];
+            foreach (var clock in ended)
+                _viewing.Remove(clock.WorkId);
+        }
+        foreach (var view in ended.Select(c => c.ToEvent()).OfType<ViewEvent>())
+        {
+            try
+            {
+                _store.AddViewEvent(view);
+            }
+            catch (Microsoft.Data.Sqlite.SqliteException)
+            {
+                // 記録を残せなくても、見るのは続ける
+            }
+        }
     }
 
     public IReadOnlyList<int> Bookmarks(string workId) => _store.GetBookmarks(workId);
@@ -772,6 +834,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
     {
         _stop.Cancel();
         _timer.Dispose();
+        EndViewing(DateTime.MaxValue);
         SaveCountsIfDirty();
         List<OpenBook> all;
         lock (_lock)

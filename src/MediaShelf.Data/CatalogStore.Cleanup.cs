@@ -44,6 +44,7 @@ public sealed partial class CatalogStore
             {string.Concat(remoteTables.Select(t => $"OR EXISTS (SELECT 1 FROM {t} WHERE work_id = w.id) "))}
             OR EXISTS (SELECT 1 FROM field_locks WHERE work_id = w.id)
             OR EXISTS (SELECT 1 FROM work_facts WHERE work_id = w.id AND pattern = 'manual')
+            OR EXISTS (SELECT 1 FROM collection_items WHERE work_id = w.id)
             OR EXISTS (SELECT 1 FROM work_progress WHERE work_id = w.id)
             OR EXISTS (SELECT 1 FROM bookmarks WHERE work_id = w.id)
             OR EXISTS (SELECT 1 FROM play_time WHERE work_id = w.id)
