@@ -74,7 +74,12 @@ public sealed partial class ShellViewModel
             MirrorVerifyPreview preview;
             try
             {
-                preview = await Task.Run(() => _library.PlanMirrorVerify(pair, restart, cancel));
+                preview = await RunBackupJobAsync("中身の照合の前に比べる", reads =>
+                {
+                    MirrorVerifyPreview? found = null;
+                    reads.Read(_library.MirrorFolders([pair]), () => found = _library.PlanMirrorVerify(pair, restart, cancel));
+                    return found!;
+                });
             }
             catch (OperationCanceledException)
             {
@@ -104,8 +109,17 @@ public sealed partial class ShellViewModel
                 return;
             }
             var progress = BackupProgressReporter("中身の照合");
-            var result = await Task.Run(() => BackgroundIo.Run(() => _library.RunMirrorVerify(preview, progress, cancel))); // 2026-11-23: ビューア・動画の読み込みを先に通す
-            StatusText = VerifyResultText(result, preview);
+            try
+            {
+                var result = await RunBackupJobAsync("中身の照合", reads =>
+                    BackgroundIo.Run(() => _library.RunMirrorVerify(preview, progress, cancel, reads))); // 2026-11-23: ビューア・動画の読み込みを先に通す
+                StatusText = VerifyResultText(result, preview);
+            }
+            catch (OperationCanceledException)
+            {
+                StatusText = "中身の照合をやめました"; // 始まる前に止めた
+                return;
+            }
         }
         finally
         {

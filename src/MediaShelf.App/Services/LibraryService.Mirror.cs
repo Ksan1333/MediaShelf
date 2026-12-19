@@ -113,7 +113,9 @@ public sealed partial class LibraryService
     /// 両方のファイルを読み比べる（ファイルは変えない。UI スレッドの外で呼ぶ）。見つけた問題はすぐ記録し、済んだ場所も数秒ごとに記録するので、
     /// 中止してもアプリが落ちても続きから行える。ドライブが外れたら、残りを問題にせずに止める。
     /// </summary>
-    public MirrorVerifyResult RunMirrorVerify(MirrorVerifyPreview preview, IProgress<BackupCopyProgress>? progress = null, CancellationToken cancellationToken = default)
+    /// <param name="reads">裏の作業の列に乗せるとき: 1 ファイルごとに、両方のディスクの順番をもらう。</param>
+    public MirrorVerifyResult RunMirrorVerify(MirrorVerifyPreview preview, IProgress<BackupCopyProgress>? progress = null, CancellationToken cancellationToken = default,
+        JobReads? reads = null)
     {
         var id = preview.Pair.Id;
         if (preview.SourceFolder is not { } source || preview.TargetFolder is not { } target)
@@ -135,10 +137,14 @@ public sealed partial class LibraryService
         {
             if (cancellationToken.IsCancellationRequested)
                 return Finish(BackupRun.Cancelled, null, cancelled: true);
-            (VerifyOutcome Outcome, string? Detail) result;
+            (VerifyOutcome Outcome, string? Detail) result = default;
+            void Compare() => result = ContentVerifier.Compare(Path.Combine(source, path), Path.Combine(target, path), meter.Bytes(path), cancellationToken);
             try
             {
-                result = ContentVerifier.Compare(Path.Combine(source, path), Path.Combine(target, path), meter.Bytes(path), cancellationToken);
+                if (reads is null)
+                    Compare();
+                else
+                    reads.Read([source, target], Compare);
             }
             catch (OperationCanceledException)
             {
@@ -236,6 +242,11 @@ public sealed partial class LibraryService
         var path = relativePath.Length == 0 ? volume.MountPath : Path.Combine(volume.MountPath, relativePath);
         return Directory.Exists(path) ? (Path.TrimEndingDirectorySeparator(path), null) : (null, $"{what}のフォルダーが見つかりません");
     }
+
+    /// <summary>組のバックアップ元・バックアップ先の今の場所（つながっているものだけ。ドライブに問い合わせるので UI スレッドの外で呼ぶ）。</summary>
+    public IReadOnlyList<string> MirrorFolders(IEnumerable<MirrorPair> pairs) =>
+        [.. pairs.SelectMany(p => new[] { MirrorFolderOf(p.SourceVolumeId, p.SourcePath, "バックアップ元").Path, MirrorFolderOf(p.TargetVolumeId, p.TargetPath, "バックアップ先").Path })
+            .OfType<string>()];
 
     /// <summary>
     /// 完全バックアップの計画（UI スレッドの外で呼ぶ）。バックアップの中身は変えない。比べる前に、バックアップ先の中で前に止まった（中止・強制終了）
@@ -375,7 +386,8 @@ public sealed partial class LibraryService
     /// 組をまたいで移すもの（ある組のバックアップ先から別の組のバックアップ先へ。同じドライブの中の名前の付け替え）も ③ までに移す。
     /// ごみ箱フォルダーは組ごと（それぞれのバックアップ先の中）。実行の記録・前回の記録（段階④）も組ごとに残す。結果は全部の組の合計。
     /// </summary>
-    public MirrorResult RunMirrorGroup(MirrorGroup group, IProgress<BackupCopyProgress>? progress = null, CancellationToken cancellationToken = default)
+    /// <param name="reads">裏の作業の列に乗せるとき: 写すもの（1 件か、まとめた分）ごとに、両方のディスクの順番をもらう。名前の付け替えは短いのでもらわない。</param>
+    public MirrorResult RunMirrorGroup(MirrorGroup group, IProgress<BackupCopyProgress>? progress = null, CancellationToken cancellationToken = default, JobReads? reads = null)
     {
         var members = group.Members;
         if (journal is null || members.Count == 0 || members.Count != group.Prefixes.Count
@@ -406,7 +418,9 @@ public sealed partial class LibraryService
         // Source・Target・TrashIn は Safe な相対パスにだけ使う
         string Source(string relative) => Locate(relative) is var (m, local) && m >= 0 ? Path.Combine(members[m].SourceFolder!, local) : relative;
         string Target(string relative) => Locate(relative) is var (m, local) && m >= 0 ? Path.Combine(members[m].TargetFolder!, local) : relative;
-        var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
+        List<string> folders = [.. members.SelectMany(m => new[] { m.SourceFolder!, m.TargetFolder! })];
+        Action<Action>? turn = reads is null ? null : copy => reads.Read(folders, copy);
+        var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied, Turn = turn };
         var startedAt = UtcNow().ToLocalTime();
         var trashes = members.Select(m => new BackupTrash(m.TargetFolder!, startedAt, journal)).ToList();
         (string? Error, string? TrashPath) TrashIn(string relative) => Locate(relative) is var (m, local) && m >= 0 ? trashes[m].MoveIn(local) : ("パスが正しくありません", null);
@@ -613,7 +627,8 @@ public sealed partial class LibraryService
             }
             var to = Target(path);
             string? trashed = null;
-            var result = executor.Replace(new PlannedMove(Source(path), to), () =>
+            MoveResult? replacing = null;
+            void Replace() => replacing = executor.Replace(new PlannedMove(Source(path), to), () =>
             {
                 if (!planned && (File.Exists(to) || Directory.Exists(to)) && !occupants.Contains(path))
                     return "移す先にもう同じ名前のものがあります（上書きしません）";
@@ -621,6 +636,20 @@ public sealed partial class LibraryService
                 trashed = trashPath;
                 return error;
             }, meter.Steps(Shown(path), bytes), cancellationToken);
+            try
+            {
+                if (turn is null)
+                    Replace();
+                else
+                    turn(Replace);
+            }
+            catch (OperationCanceledException)
+            {
+                // 順番を待っている間に止めたら、何もしていない。置き換えたあとの間（半分の速さ）に止めたら、その分は下で数える
+                if (replacing is null)
+                    return Result(cancelled: true);
+            }
+            var result = replacing!;
             if (result.Succeeded)
             {
                 if (planned)

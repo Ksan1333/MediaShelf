@@ -96,6 +96,65 @@ public sealed class JobQueueTests
         Assert.Equal((JobState.Done, 1), (second.State, read));
     }
 
+    /// <summary>列の外の走査は待たずに使い、列の作業は今のファイルのあとで待つ。すべて休んでいる間も借りられる。</summary>
+    [Fact]
+    public async Task Borrowed_MakesJobsWait_AfterTheCurrentFile()
+    {
+        await using var queue = new JobQueue();
+        Steps same = new(2, DiskD), other = new(1, JobResource.Disk(2, false, "ディスク E:"));
+        queue.Register("same", same.Run);
+        queue.Register("other", other.Run);
+        var job = queue.Add("same", "同じディスク", JobPriority.Started);
+        await Until(() => same.Entered == 1);
+        using (queue.Borrow([DiskD]))
+        using (queue.Borrow([DiskD])) // 2 つ重なっても、両方返すまで待つ
+        {
+            same.Release();
+            await Until(() => job.State == JobState.Waiting);
+            queue.Add("other", "別のディスク", JobPriority.New);
+            await Until(() => other.Entered == 1);
+            Assert.Equal(1, same.Entered);
+        }
+        await Until(() => same.Entered == 2);
+        same.Release();
+        other.Release();
+        await Until(() => job.State == JobState.Done);
+    }
+
+    /// <summary>手で進める時計。待つ（Delay）と、長さを覚えてすぐ終わる。</summary>
+    private sealed class HandClock : TimeProvider
+    {
+        private long _now;
+        public List<TimeSpan> Waits { get; } = [];
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Volatile.Read(ref _now);
+        public void Pass(double milliseconds) => Interlocked.Add(ref _now, TimeSpan.FromMilliseconds(milliseconds).Ticks);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            lock (Waits)
+                Waits.Add(dueTime);
+            return System.CreateTimer(callback, state, TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>使っている間は半分の速さ。小さいファイルの分は、まとめて間を空ける。長くても 2 秒。</summary>
+    [Fact]
+    public async Task HalfSpeed_AddsUpSmallFiles()
+    {
+        var clock = new HandClock();
+        await using var queue = new JobQueue(time: clock);
+        queue.SetConditions(new() { Viewing = true });
+        var job = queue.AddOnce("押した", JobPriority.Started, turns =>
+        {
+            foreach (var took in new[] { 20, 20, 20, 10, 5000 })
+                turns.Run([DiskD], () => clock.Pass(took));
+            return Task.CompletedTask;
+        });
+        await job.Completion.WaitAsync(Limit);
+        Assert.Equal([TimeSpan.FromMilliseconds(60), TimeSpan.FromSeconds(2)], clock.Waits);
+    }
+
     [Fact]
     public async Task OwnersJob_GoesFirst_AfterTheCurrentFile()
     {

@@ -75,6 +75,7 @@ public sealed class JobQueue : IAsyncDisposable
     private readonly Lock _gate = new();
     private readonly Dictionary<string, Func<JobTurns, Task>> _runners = [];
     private readonly List<BackgroundJob> _jobs = [];
+    private readonly List<IReadOnlyList<JobResource>> _borrowed = [];
     private readonly Dictionary<string, Task> _running = [];
     private readonly IJobStore? _store;
     private readonly TimeProvider _time;
@@ -259,6 +260,17 @@ public sealed class JobQueue : IAsyncDisposable
         Arrange();
     }
 
+    /// <summary>
+    /// 列の外の短い仕事（走査）が、待たずにすぐ使う。返すまで、列の作業は今のファイルを読み終えたところで待つ（すべて休んでいる間も使える）。
+    /// </summary>
+    public IDisposable Borrow(IReadOnlyList<JobResource> resources)
+    {
+        lock (_gate)
+            _borrowed.Add(resources);
+        Arrange();
+        return new Loan(this, resources);
+    }
+
     /// <summary>時間で変わるもの（「1 時間休む」の終わり）を見直す。ときどき呼ぶ。</summary>
     public void Refresh() => Arrange();
 
@@ -292,9 +304,11 @@ public sealed class JobQueue : IAsyncDisposable
             _jobs.RemoveAll(j => j.IsEnded && j.UpdatedUtc < old && !_running.ContainsKey(j.Id));
             // 今のファイルを読んでいる作業の札は、読み終えるまで空かない
             var held = new Dictionary<string, int>();
+            var planned = new Dictionary<string, int>();
+            foreach (var resource in _borrowed.SelectMany(r => r))
+                held[resource.Key] = planned[resource.Key] = planned.GetValueOrDefault(resource.Key) + 1;
             foreach (var resource in _jobs.Where(j => j.HoldsTurn).SelectMany(j => j.Resources))
                 held[resource.Key] = held.GetValueOrDefault(resource.Key) + 1;
-            var planned = new Dictionary<string, int>();
             foreach (var job in _jobs.Where(j => !j.IsEnded).OrderBy(Rank))
             {
                 job.Selected = false;
@@ -452,6 +466,20 @@ public sealed class JobQueue : IAsyncDisposable
         await Task.WhenAll(running).ConfigureAwait(false);
     }
 
+    private sealed class Loan(JobQueue queue, IReadOnlyList<JobResource> resources) : IDisposable
+    {
+        private int _returned;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _returned, 1) != 0)
+                return;
+            lock (queue._gate)
+                queue._borrowed.Remove(resources);
+            queue.Arrange();
+        }
+    }
+
     private sealed class Turn(JobQueue queue, BackgroundJob job) : IDisposable
     {
         private int _returned;
@@ -474,7 +502,12 @@ public sealed class JobFailedException(string message) : Exception(message);
 public sealed class JobTurns
 {
     private static readonly TimeSpan LongestGap = TimeSpan.FromSeconds(2);
+
+    /// <summary>これより短い間は空けずに、次の分と合わせる（タイマーは 15 ミリ秒より細かく待てず、小さいファイルが続くと半分よりずっと遅くなる）。</summary>
+    private static readonly TimeSpan ShortestGap = TimeSpan.FromMilliseconds(50);
+
     private readonly JobQueue _queue;
+    private TimeSpan _owed;
 
     internal JobTurns(JobQueue queue, BackgroundJob job) => (_queue, Job) = (queue, job);
 
@@ -493,11 +526,12 @@ public sealed class JobTurns
             started = _queue.Time.GetTimestamp();
             await work(Cancel).ConfigureAwait(false);
         }
-        if (_queue.IsHalfSpeed(Job))
-        {
-            var took = _queue.Time.GetElapsedTime(started);
-            await Task.Delay(took < LongestGap ? took : LongestGap, _queue.Time, Cancel).ConfigureAwait(false);
-        }
+        _owed = _queue.IsHalfSpeed(Job) ? _owed + _queue.Time.GetElapsedTime(started) : TimeSpan.Zero;
+        if (_owed < ShortestGap)
+            return;
+        var gap = _owed < LongestGap ? _owed : LongestGap;
+        _owed = TimeSpan.Zero;
+        await Task.Delay(gap, _queue.Time, Cancel).ConfigureAwait(false);
     }
 
     /// <summary><see cref="RunAsync"/> の、待たずに書けない処理（並べて読まない、ふつうの処理）から呼ぶ形。画面のスレッドでは呼ばない。</summary>

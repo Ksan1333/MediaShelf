@@ -99,6 +99,9 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
     /// <summary>テスト用: 1 ファイルをコピーし終えるたびに呼ぶ（一時のコピーのパス）。中断・照合の失敗を再現する。</summary>
     public Action<string>? AfterFileCopied { get; init; }
 
+    /// <summary><see cref="CopyFiles"/> で、まとめた分を写す前に順番を待つもの（写す処理を受け取る。裏の作業の列）。待つ間に止めたら OperationCanceledException。</summary>
+    public Action<Action>? Turn { get; init; }
+
     /// <summary>1 ファイルずつのコピーで、書き込みの確定と照合をまとめて行う大きさ（この大きさか <see cref="BatchFiles"/> 件まで写してから、まとめて確定・照合する）。</summary>
     public long BatchBytes { get; init; } = 64L << 20;
 
@@ -466,7 +469,20 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                 }
                 continue;
             }
-            if (CopyBatch(files, batch, batchBytes, outcomes, meter, cancellationToken))
+            var stopped = false;
+            void Copy() => stopped = CopyBatch(files, batch, batchBytes, outcomes, meter, cancellationToken);
+            try
+            {
+                if (Turn is null)
+                    Copy();
+                else
+                    Turn(Copy);
+            }
+            catch (OperationCanceledException)
+            {
+                stopped = true; // 順番を待っている間に止めた（まとめた分は、まだ何も写していない）
+            }
+            if (stopped)
                 return new FilesCopyResult(outcomes, Cancelled: true);
         }
         return new FilesCopyResult(outcomes, Cancelled: false);

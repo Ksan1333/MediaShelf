@@ -3,6 +3,7 @@ using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Jobs;
 using MediaShelf.Core.Platform;
 using MediaShelf.Data;
 using MediaShelf.Organizing;
@@ -1564,6 +1565,92 @@ public sealed class MirrorTests : IDisposable
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
     {
         public void Report(T value) => report(value);
+    }
+
+    /// <summary>裏の作業の列（2026-12-19）: 休ませている間は始めず、再開すると写す。比べるのと写すのは別の作業。</summary>
+    [Fact]
+    public async Task Shell_BacksUpThroughTheQueue_AndWaitsWhileResting()
+    {
+        Write(Path.Combine(_source, "a.sav"), [1]);
+        Write(Path.Combine(_source, "b.sav"), [2]);
+        Write(Path.Combine(_target, "b.sav"), [3, 4]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs { ConfirmResults = new Queue<bool>([true]) }));
+        shell.Reload();
+        shell.Jobs.Queue.RestAll(TimeSpan.MaxValue);
+        var running = shell.BackupEverythingCommand.ExecuteAsync(null);
+        shell.Jobs.Update();
+        Assert.False(running.IsCompleted);
+        Assert.Equal("すべて休んでいます", Assert.Single(shell.Activities).Detail);
+        shell.Jobs.Queue.ResumeAll();
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal([1], File.ReadAllBytes(Path.Combine(_target, "a.sav")));
+        Assert.Equal([2], File.ReadAllBytes(Path.Combine(_target, "b.sav")));
+        Assert.Equal(["完全バックアップ", "完全バックアップの前に比べる"], shell.Jobs.Queue.Jobs.Select(j => j.Name).Order(StringComparer.Ordinal));
+        Assert.All(shell.Jobs.Queue.Jobs, j => Assert.Equal(MediaShelf.Core.Jobs.JobState.Done, j.State));
+        Assert.Empty(_library.Jobs.Load()); // 閉じたあとに自分で続けない
+    }
+
+    /// <summary>手で進める時計。間を空ける（Delay）ところで OnWait を呼び、自分では終わらない。</summary>
+    private sealed class StoppingClock : TimeProvider
+    {
+        private long _now;
+        public Action? OnWait { get; set; }
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Volatile.Read(ref _now);
+        public void Pass(TimeSpan time) => Interlocked.Add(ref _now, time.Ticks);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ThreadPool.QueueUserWorkItem(_ => OnWait?.Invoke());
+            return System.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>1 件を置き換えたあとの間（半分の速さ）に止めても、置き換えた分を数え、中止した実行として残す。</summary>
+    [Fact]
+    public async Task Queue_StoppedRightAfterReplacing_StillRecordsTheRun()
+    {
+        Write(Path.Combine(_source, "a.sav"), [1]);
+        Write(Path.Combine(_target, "a.sav"), [2, 3]);
+        Write(Path.Combine(_source, "b.sav"), [4]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var clock = new StoppingClock();
+        var library = NewLibrary(afterFileCopied: _ => clock.Pass(TimeSpan.FromSeconds(1)));
+        var group = Assert.Single(library.PlanMirrors(library.GetMirrorPairs()).Groups);
+        await using var queue = new JobQueue(time: clock);
+        queue.SetConditions(new() { Viewing = true });
+        MirrorResult? result = null;
+        var ready = new TaskCompletionSource<BackgroundJob>();
+        clock.OnWait = () => queue.Stop(ready.Task.Result);
+        ready.SetResult(queue.AddOnce("完全バックアップ", JobPriority.Started, turns =>
+        {
+            result = library.RunMirrorGroup(group, null, turns.Cancel, new JobReads(turns));
+            return Task.CompletedTask;
+        }));
+        await (await ready.Task).Completion.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.NotNull(result);
+        Assert.Equal((true, 1, 0), (result.Cancelled, result.Replaced, result.Copied));
+        Assert.Equal([1], File.ReadAllBytes(Path.Combine(_target, "a.sav")));
+        Assert.Empty(Partials());
+        Assert.Equal(BackupRun.Cancelled, Assert.Single(library.GetMirrorRuns().Values).State);
+    }
+
+    /// <summary>列の「止める」も「中止」と同じ。待っている間でも止まり、何も変えない。</summary>
+    [Fact]
+    public async Task Shell_StoppedFromTheQueue_WhileWaiting_ChangesNothing()
+    {
+        Write(Path.Combine(_source, "a.sav"), [1]);
+        Assert.Null(_library.AddMirrorPair(_source, _target));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), new Dialogs { ConfirmResults = new Queue<bool>([true]) }));
+        shell.Reload();
+        shell.Jobs.Queue.RestAll(TimeSpan.MaxValue);
+        var running = shell.BackupEverythingCommand.ExecuteAsync(null);
+        shell.Jobs.Queue.Stop(Assert.Single(shell.Jobs.Queue.Jobs));
+        await running.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.StartsWith("完全バックアップを中止しました（比べている途中", shell.StatusText);
+        Assert.False(shell.IsBackupInProgress);
+        Assert.False(File.Exists(Path.Combine(_target, "a.sav")));
     }
 
     /// <summary>v1.3.0: 画面: 行っている間は進み具合の欄を出し、終わったら消す。確認のあとで中止すると「中止しました」。</summary>

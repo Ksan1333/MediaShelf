@@ -50,6 +50,8 @@ public partial class ShellViewModel
             Jobs.Updated -= OnJobsUpdated;
         Jobs = shared ?? Jobs;
         Jobs.Updated += OnJobsUpdated;
+        var queue = Jobs.Queue;
+        _library?.ScanTurn = path => queue.Borrow(JobDisks.For(path));
     }
 
     private const string AiTagJobs = "ai-tags";

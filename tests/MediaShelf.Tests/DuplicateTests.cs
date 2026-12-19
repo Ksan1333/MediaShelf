@@ -285,6 +285,26 @@ public sealed class DuplicateTests : IDisposable
         Assert.Empty(shell.DuplicateGroups);
     }
 
+    /// <summary>走査は、すべて休んでいる間も待たない。読む間はディスクを借りて、終わったら返す。</summary>
+    [Fact]
+    public async Task Scan_DoesNotWaitForTheQueue()
+    {
+        Write(Path.Combine(_root, "a.jpg"), Bytes(2000, 1));
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.Jobs.Queue.RestAll(TimeSpan.MaxValue);
+        _library.AddRoot(_root);
+        var borrowed = new List<string>();
+        var borrow = _library.ScanTurn!;
+        _library.ScanTurn = path => { borrowed.Add(path); return borrow(path); };
+        var summary = await Task.Run(() => _library.ScanRoot(_library.GetRoots().Single())).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(1, summary!.Works);
+        Assert.Equal([_root], borrowed);
+        shell.Jobs.Queue.ResumeAll();
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        await shell.FindDuplicatesCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(30)); // 返してあるので待たない
+    }
+
     [Fact]
     public async Task ClosedHalfway_SearchesAgain_NextTime()
     {

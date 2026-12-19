@@ -298,9 +298,16 @@ public sealed partial class LibraryService
         List<string> Present, IReadOnlyList<string>? Scope);
 
     /// <summary>走査の前半: フォルダーを読んで作品を見つける（DB は変えない）。scope があればルートの中のそのフォルダーだけ。</summary>
+    /// <summary>
+    /// 走査でディスクを読む間に借りるもの（読む場所を受け取る。裏の作業の列）。走査は待たず、同じディスクを読む裏の作業のほうが待つ
+    /// （フォルダーを開いた・移したあとの読み直しを、何時間もかかる作業のあとまで待たせない）。
+    /// </summary>
+    public Func<string, IDisposable>? ScanTurn { get; set; }
+
     private ScanRead ReadForScan(RootStatus root, IReadOnlyList<string>? scope, Func<string, bool>? skip, IProgress<int>? progress, CancellationToken cancellationToken,
         bool isWork)
     {
+        using var turn = ScanTurn?.Invoke(root.CurrentPath!);
         var started = DateTime.UtcNow;
         // 音楽フォルダー（受け継ぐ）の中の音声は、1 曲ずつの作品にする
         var policies = GetFolderPolicies();

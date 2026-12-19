@@ -12,6 +12,11 @@ public sealed partial class JobsViewModel : ObservableObject
     private readonly Lock _updating = new();
     private int _asked;
 
+    /// <summary>画面を直す間隔（ミリ秒）。小さいファイルを続けて読む作業は、1 秒に何千回も順番をもらう。</summary>
+    private const int UpdateInterval = 100;
+
+    private long _updatedAt = long.MinValue / 2;
+
     public JobsViewModel(JobQueue queue)
     {
         Queue = queue;
@@ -68,14 +73,22 @@ public sealed partial class JobsViewModel : ObservableObject
         if (Interlocked.Exchange(ref _asked, 1) != 0)
             return;
         if (_screen is null)
+        {
             Update();
+            return;
+        }
+        var wait = Volatile.Read(ref _updatedAt) + UpdateInterval - Environment.TickCount64;
+        if (wait <= 0)
+            Post();
         else
-            _screen.Post(_ => Update(), null);
+            _ = Task.Delay(TimeSpan.FromMilliseconds(wait)).ContinueWith(_ => Post(), TaskScheduler.Default);
+        void Post() => _screen.Post(_ => Update(), null);
     }
 
     internal void Update()
     {
         using var one = _updating.EnterScope(); // 画面のない所（テスト）では、別々のスレッドから来る
+        Volatile.Write(ref _updatedAt, Environment.TickCount64);
         Interlocked.Exchange(ref _asked, 0);
         var jobs = Queue.Jobs;
         Running.Show(this, jobs.Where(j => j.State == JobState.Running));

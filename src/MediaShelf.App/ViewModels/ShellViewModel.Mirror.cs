@@ -199,7 +199,12 @@ public sealed partial class ShellViewModel
             MirrorBatch batch;
             try
             {
-                batch = await Task.Run(() => _library.PlanMirrors(pairs, cancel, scan));
+                batch = await RunBackupJobAsync("完全バックアップの前に比べる", reads =>
+                {
+                    MirrorBatch? found = null;
+                    reads.Read(_library.MirrorFolders(pairs), () => found = _library.PlanMirrors(pairs, cancel, scan));
+                    return found!;
+                });
             }
             catch (OperationCanceledException)
             {
@@ -279,7 +284,17 @@ public sealed partial class ShellViewModel
                     break;
                 }
                 var progress = Offset(reporter, doneFiles, doneBytes, totalFiles, totalBytes);
-                var result = await Task.Run(() => BackgroundIo.Run(() => _library.RunMirrorGroup(group, progress, cancel))); // 2026-11-23: ビューア・動画の読み込みを先に通す
+                MirrorResult result;
+                try
+                {
+                    result = await RunBackupJobAsync("完全バックアップ", reads =>
+                        BackgroundIo.Run(() => _library.RunMirrorGroup(group, progress, cancel, reads))); // 2026-11-23: ビューア・動画の読み込みを先に通す
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true; // 始まる前に止めた
+                    break;
+                }
                 doneFiles += group.Files;
                 doneBytes += group.Bytes;
                 copied += result.Copied;

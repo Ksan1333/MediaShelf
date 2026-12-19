@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
+using MediaShelf.Core.Jobs;
 using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
@@ -54,6 +56,53 @@ public sealed partial class ShellViewModel
     private StatusActivity? _backupActivity;
 
     private readonly Stopwatch _backupWatch = new();
+
+    private BackgroundJob? _backupJob;
+
+    private JobTurns? _backupTurns;
+
+    /// <summary>
+    /// 完全バックアップ・中身の照合の 1 段（比べる・写す・読み比べる）を、裏の作業の列に乗せる。間に確認の画面が入るので、段ごとに別の作業にする。
+    /// 閉じたあとに自分で続けることはしない（次に行うとき、残りだけを確かめてから行う）。
+    /// 結果が出る前に止めたら OperationCanceledException。BeginBackupProgress のあとで呼ぶ。
+    /// </summary>
+    private async Task<T> RunBackupJobAsync<T>(string name, Func<JobReads, T> work) where T : class
+    {
+        var cancel = _backupCancel!;
+        T? result = null;
+        ExceptionDispatchInfo? thrown = null;
+        var job = _backupJob = Jobs.Queue.AddOnce(name, JobPriority.Started, turns =>
+        {
+            _backupTurns = turns;
+            using var stop = turns.Cancel.Register(cancel.Cancel); // 列の「止める」も、画面の「中止」と同じに止める
+            try
+            {
+                JobDisks.Forget(); // 外付けのディスクは、つなぎ直すと番号が変わる
+                result = work(new JobReads(turns));
+            }
+            catch (Exception ex)
+            {
+                if (ex is not OperationCanceledException)
+                    thrown = ExceptionDispatchInfo.Capture(ex);
+                throw new JobFailedException(ex.Message);
+            }
+            return Task.CompletedTask;
+        });
+        var activity = _backupActivity;
+        activity?.Job = job;
+        try
+        {
+            await job.Completion;
+        }
+        finally
+        {
+            (_backupJob, _backupTurns) = (null, null);
+            activity?.Waiting = null;
+            activity?.Job = null;
+        }
+        thrown?.Throw();
+        return result ?? throw new OperationCanceledException();
+    }
 
     /// <summary>進み具合の欄を出す（比べている間は「…」だけ）。返す中止の合図は EndBackupProgress まで使える。</summary>
     private CancellationToken BeginBackupProgress(string title, string phase)
@@ -129,6 +178,7 @@ public sealed partial class ShellViewModel
             activity.Text = title;
             activity.Percent = ratio * 100;
             activity.Detail = view.Speed.Length > 0 ? $"{view.Detail} ・ {view.Speed}" : view.Detail;
+            _backupTurns?.Report(activity.Percent, view.Detail);
         }
     }
 
@@ -186,5 +236,7 @@ public sealed partial class ShellViewModel
         view.IsCancelling = true;
         view.Current = "中止しています…（いま扱っているものを片付けています）";
         _backupCancel.Cancel();
+        if (_backupJob is { } job)
+            Jobs.Queue.Stop(job); // 順番を待っている・休んでいる間でも止める
     }
 }

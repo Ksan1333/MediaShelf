@@ -40,6 +40,9 @@ public sealed class JobReads(JobTurns turns)
     /// <summary>path のあるディスクの順番をもらって読む。止めると OperationCanceledException。</summary>
     public void Read(string path, Action read) => turns.Run(JobDisks.For(path), read);
 
+    /// <summary>2 台を使うもの（写す・読み比べる）は、両方のディスクの順番を同時にもらう。</summary>
+    public void Read(IEnumerable<string> paths, Action read) => turns.Run([.. paths.SelectMany(JobDisks.For).DistinctBy(r => r.Key)], read);
+
     /// <summary>読んだあとの計算も重いもの（画像を並べて縮めるなど）。</summary>
     public void ReadHeavy(string path, Action read) => turns.Run([.. JobDisks.For(path), JobResource.HeavyCpu], read);
 }
