@@ -17,6 +17,10 @@ public sealed partial class ScreenTab : ObservableObject
     public FolderLocation Location { get; set; } = FolderLocation.Top;
     public List<FolderLocation> Back { get; set; } = [];
     public List<FolderLocation> Forward { get; set; } = [];
+
+    /// <summary>このタブで前に見た画面（戻る・進むの先。新しいものが後ろ。2026-12-19）。</summary>
+    public List<ScreenTab> PagesBack { get; init; } = [];
+    public List<ScreenTab> PagesForward { get; init; } = [];
     public string? OpenMedia { get; set; }
     public string? OpenGroup { get; set; }
 
@@ -104,9 +108,10 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>今の場所を今のタブに写す。</summary>
-    private void CaptureActiveTab()
+    private void CaptureActiveTab() => CapturePlace(_activeTab);
+
+    private void CapturePlace(ScreenTab tab)
     {
-        var tab = _activeTab;
         tab.NavLabel = SelectedNav?.Label ?? "";
         tab.Location = _location;
         tab.Back = [.. _back.Reverse()];
@@ -120,7 +125,7 @@ public sealed partial class ShellViewModel
     /// <summary>タブの場所にする（項目・フォルダーの場所と履歴・グループ・検索）。</summary>
     private void ApplyTabState(ScreenTab tab)
     {
-        var nav = FindNav(tab.NavLabel) ?? AuthorNavFromLabel(tab.NavLabel) ?? TagNavFromLabel(tab.NavLabel) ?? _nav.First(n => n.IsHome);
+        var nav = NavOf(tab.NavLabel) ?? _nav.First(n => n.IsHome);
         _switchingTab = true;
         try
         {
@@ -157,6 +162,9 @@ public sealed partial class ShellViewModel
         }
         UpdateTabTitle();
     }
+
+    /// <summary>覚えた名前の項目（作者・タグのページも）。なくなっていれば null。</summary>
+    private NavItem? NavOf(string label) => FindNav(label) ?? AuthorNavFromLabel(label) ?? TagNavFromLabel(label);
 
     private NavItem? FindNav(string label) => _nav.FirstOrDefault(n => n.Label == label && IsNavReachable(n));
 
@@ -267,6 +275,7 @@ public sealed partial class ShellViewModel
         {
             NavLabel = tab.NavLabel, Location = tab.Location, Back = [.. tab.Back], Forward = [.. tab.Forward],
             OpenMedia = tab.OpenMedia, OpenGroup = tab.OpenGroup, ScopeFolder = tab.ScopeFolder, Search = tab.Search,
+            PagesBack = [.. tab.PagesBack], PagesForward = [.. tab.PagesForward],
         });
     }
 
@@ -382,6 +391,7 @@ public sealed partial class ShellViewModel
         {
             NavLabel = from.NavLabel, Location = from.Location, Back = [.. from.Back], Forward = [.. from.Forward],
             OpenMedia = from.OpenMedia, OpenGroup = from.OpenGroup, ScopeFolder = from.ScopeFolder, Search = from.Search,
+            PagesBack = [.. from.PagesBack], PagesForward = [.. from.PagesForward],
         });
         await OpenViewerAsync(row);
     }

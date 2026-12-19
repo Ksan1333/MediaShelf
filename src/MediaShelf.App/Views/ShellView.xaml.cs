@@ -28,6 +28,11 @@ public partial class ShellView : UserControl
                 shell.VideoWindow = handle;
         };
         VideoPlayer.FullScreenRequested += ToggleFullScreen;
+        VideoPlayer.BackRequested += () =>
+        {
+            if (DataContext is ShellViewModel shell)
+                OnMouseBack(shell);
+        };
         VideoPlayer.WorkMenuRequested += () => OpenViewedWorkMenu(VideoPlayer, overVideo: true); // v0.72.0
         InitHoverPreview();
         InitCovers();
@@ -533,18 +538,16 @@ public partial class ShellView : UserControl
             // v0.79.0: K 残す・→ 次へ・1〜9 の移動先はなくした（入れる先はボタンか右クリックで選ぶ。番号は付けない）。R 年齢区分は v0.80.0 で戻した
             (ModifierKeys.None, Key.T) when inbox => shell.EditTagsCommand,
             (ModifierKeys.None, Key.R) when inbox => shell.ChooseAgeRatingCommand,
-            // サイトの画面（2026-12-16）: 開いているページの戻る・進む・読み直す
-            (ModifierKeys.Alt, Key.Left) when shell.ShowSiteAddress => shell.PageBackCommand,
-            (ModifierKeys.Alt, Key.Right) when shell.ShowSiteAddress => shell.PageForwardCommand,
+            // 戻る・進む（上の帯の矢印・マウスの戻る・進むボタンと同じ）
+            (ModifierKeys.Alt, Key.Left) => shell.PageBackCommand,
+            (ModifierKeys.Alt, Key.Right) => shell.PageForwardCommand,
             (ModifierKeys.None, Key.F5) when shell.ShowSiteAddress => shell.PageReloadCommand,
-            (ModifierKeys.Alt, Key.Left) when folder => shell.GoBackCommand,
-            (ModifierKeys.Alt, Key.Right) when folder => shell.GoForwardCommand,
             (ModifierKeys.Alt, Key.Up) when folder => shell.GoUpCommand,
             (ModifierKeys.None, Key.Back) when folder && !typing => shell.GoUpCommand,
             // v0.58.0: 「フォルダーにまとめる」でグループに入っているときは、グループの一覧へ戻る
-            (ModifierKeys.Alt, Key.Left or Key.Up) when shell.IsInGroup || shell.IsAuthorView || shell.IsTagView => shell.CloseGroupCommand,
+            (ModifierKeys.Alt, Key.Up) when shell.IsInGroup || shell.IsAuthorView || shell.IsTagView => shell.CloseGroupCommand,
             (ModifierKeys.None, Key.Back) when (shell.IsInGroup || shell.IsAuthorView || shell.IsTagView) && !typing => shell.CloseGroupCommand,
-            (ModifierKeys.Alt, Key.Left or Key.Up) when shell.IsTagsPage => shell.PageUpCommand, // 2026-12-16: タグの一覧から、設定の「タグ」へ
+            (ModifierKeys.Alt, Key.Up) when shell.IsTagsPage => shell.PageUpCommand, // 2026-12-16: タグの一覧から、設定の「タグ」へ
             (ModifierKeys.None, Key.Back) when shell.IsTagsPage && !typing => shell.PageUpCommand,
             // 2026-11-13: フォルダー画面のファイルは、エクスプローラーから開いたファイルと同じ操作
             (ModifierKeys.None, Key.F5) when folder => shell.ReloadFolderCommand,
@@ -814,7 +817,7 @@ public partial class ShellView : UserControl
         window.WindowState = WindowState.Maximized;
     }
 
-    /// <summary>マウスの戻る・進むボタン（フォルダー画面とサイトの画面）。</summary>
+    /// <summary>マウスの戻る・進むボタンと中クリック。</summary>
     private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         if (DataContext is ShellViewModel { IsSplitShown: true } split && e.OriginalSource is DependencyObject pressed)
@@ -824,20 +827,34 @@ public partial class ShellView : UserControl
             e.Handled = true;
             return;
         }
-        if (DataContext is not ShellViewModel shell || !(shell.IsFolderMode || shell.ShowSiteAddress))
-            return;
-        ICommand? command = (e.ChangedButton, shell.ShowSiteAddress) switch
-        {
-            (MouseButton.XButton1, true) => shell.PageBackCommand,
-            (MouseButton.XButton2, true) => shell.PageForwardCommand,
-            (MouseButton.XButton1, _) => shell.GoBackCommand,
-            (MouseButton.XButton2, _) => shell.GoForwardCommand,
-            _ => null,
-        };
-        if (command is null)
+        if (DataContext is not ShellViewModel shell || e.ChangedButton is not (MouseButton.XButton1 or MouseButton.XButton2))
             return;
         e.Handled = true;
-        command.Execute(null);
+        if (e.ChangedButton == MouseButton.XButton1)
+            OnMouseBack(shell);
+        else if (shell is { Viewer: null, IsVideoFull: false, IsContentsOpen: false, IsViewedHolding: false })
+            shell.PageForwardCommand.Execute(null);
+    }
+
+    /// <summary>
+    /// マウスの戻るボタン: 手前に出しているものがあれば、Esc と同じくそれを閉じる（全画面なら、まず全画面を戻す）。なければ前の画面へ。
+    /// ほかのアプリから開いたビューアだけの窓では、閉じると一覧に替わってしまうので何もしない。
+    /// </summary>
+    private void OnMouseBack(ShellViewModel shell)
+    {
+        if (shell.IsViewerOnly || shell.IsViewedHolding)
+            return;
+        if (shell.IsQuickLook)
+            shell.HideHoverPreview();
+        else if (shell.IsVideoFull || shell.Viewer is not null)
+        {
+            if (IsFullScreen)
+                ToggleFullScreen();
+            else
+                (shell.IsVideoFull ? shell.ClosePlayerCommand : shell.CloseViewerCommand).Execute(null);
+        }
+        else
+            (shell.IsContentsOpen ? shell.CloseContentsCommand : shell.PageBackCommand).Execute(null);
     }
 
     /// <summary>

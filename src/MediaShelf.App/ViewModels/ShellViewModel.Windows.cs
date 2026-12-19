@@ -323,7 +323,7 @@ public sealed partial class ShellViewModel
             var page = newValue.Label;
             void ToHolder()
             {
-                SelectedNav = from;
+                ReturnTo(from);
                 holder.ShowNavPage(page);
                 group.RequestActivate(holder);
             }
@@ -336,7 +336,7 @@ public sealed partial class ShellViewModel
         var label = newValue.Label;
         void Redirect()
         {
-            SelectedNav = back;
+            ReturnTo(back);
             if (group.Main.NavItems.FirstOrDefault(n => n.Label == label) is { } nav)
                 group.Main.OpenNavInNewTabCommand.Execute(nav);
             group.RequestActivate(group.Main);

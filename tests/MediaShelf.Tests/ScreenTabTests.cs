@@ -8,6 +8,7 @@ using MediaShelf.Scanning;
 namespace MediaShelf.Tests;
 
 /// <summary>v0.71.0: 画面のタブ（場所をタブごとに覚える・閉じる・再起動で開き直す）。ファイル名はすべて架空。</summary>
+[Collection(ViewCollection.Name)]
 public sealed class ScreenTabTests : IDisposable
 {
     private readonly TempDirectory _temp = new();
@@ -318,6 +319,96 @@ public sealed class ScreenTabTests : IDisposable
         UiThread.Run(() => Task.CompletedTask);
         Assert.Equal("サイト", main.SelectedNav.Label);
     }
+
+    // ---- 2026-12-19 ユーザー希望「マウスの戻るボタンで画面が戻らないので、戻るようにしたい」 ----
+
+    /// <summary>戻るは、フォルダーの中 → 前に見た画面の順。進むで同じ所へ帰り、検索の文字とフォルダーの場所も戻る。</summary>
+    [Fact]
+    public async Task Back_ReturnsToTheScreensSeenBefore_AndForwardComesBack()
+    {
+        var shell = Shell();
+        shell.ShowHome();
+        shell.ForgetPages();
+        Assert.Equal((false, false), (shell.CanPageBack, shell.CanPageForward)); // 起動したときの用意は、戻る先にしない
+        shell.SelectedNav = Nav(shell, "メディア別");
+        shell.SearchText = "架空の動画5";
+        shell.SelectedNav = Nav(shell, "フォルダー");
+        shell.SearchText = "";
+        await OpenShelf(shell);
+        shell.SelectedNav = Nav(shell, "新着の整理");
+
+        shell.PageBackCommand.Execute(null);
+        await shell.FolderLoading;
+        Assert.True(shell.IsFolderMode);
+        Assert.Equal("架空の棚1", shell.Breadcrumbs[^1].Label);
+        while (shell.CanGoBack)
+            shell.PageBackCommand.Execute(null); // フォルダーの履歴を先にたどる
+        Assert.True(shell.IsFolderMode);
+        shell.PageBackCommand.Execute(null);
+        Assert.Equal(("メディア別", "架空の動画5"), (shell.SelectedNav.Label, shell.SearchText));
+        shell.PageBackCommand.Execute(null);
+        Assert.True(shell.SelectedNav.IsHome);
+        Assert.Equal((false, true), (shell.CanPageBack, shell.CanPageForward));
+
+        shell.PageForwardCommand.Execute(null);
+        Assert.Equal(("メディア別", "架空の動画5"), (shell.SelectedNav.Label, shell.SearchText));
+        shell.SelectedNav = Nav(shell, "設定"); // 別の画面へ移ったら、進む先は消える
+        Assert.False(shell.CanPageForward);
+    }
+
+    /// <summary>画面の中で入ったカードは先に 1 段戻る。ほかのタブで見た画面へは戻らない。</summary>
+    [Fact]
+    public void Back_LeavesTheCardFirst_AndIsKeptPerTab()
+    {
+        var shell = Shell();
+        shell.ShowHome();
+        shell.SelectedNav = Nav(shell, "メディア別");
+        shell.OpenItemCommand.Execute(shell.Items.OfType<GroupCard>().First());
+        Assert.True(shell.IsInGroup);
+        var first = shell.ActiveTab;
+        shell.NewTabCommand.Execute(null);
+        Assert.False(shell.CanPageBack);
+        shell.ActiveTab = first;
+
+        shell.PageBackCommand.Execute(null);
+        Assert.Equal((false, "メディア別"), (shell.IsInGroup, shell.SelectedNav.Label));
+        shell.PageBackCommand.Execute(null);
+        Assert.True(shell.SelectedNav.IsHome);
+    }
+
+    /// <summary>サイドバーのフォルダーから入ったら、戻るは前に見ていたフォルダーではなく、来る前の画面へ。</summary>
+    [Fact]
+    public async Task Back_FromAFolder_GoesToTheScreenItWasOpenedFrom()
+    {
+        var shell = Shell();
+        await OpenShelf(shell);
+        shell.ShowHome();
+        shell.SelectedNav = Nav(shell, "フォルダー");
+        shell.PageBackCommand.Execute(null);
+        Assert.True(shell.SelectedNav.IsHome);
+        shell.PageBackCommand.Execute(null);
+        await shell.FolderLoading;
+        Assert.Equal((true, "架空の棚1", true), (shell.IsFolderMode, shell.Breadcrumbs[^1].Label, shell.CanGoBack));
+    }
+
+    /// <summary>マウスの戻る・進むボタンが、フォルダー画面でなくても効く。</summary>
+    [Fact]
+    public void MouseButtons_GoBackAndForward_OnAnyScreen() => StaRunner.Run(() =>
+    {
+        var shell = Shell();
+        shell.ShowHome();
+        shell.SelectedNav = Nav(shell, "設定");
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        UiThread.Layout(view, 1280, 800);
+        Press(System.Windows.Input.MouseButton.XButton1);
+        Assert.True(shell.SelectedNav.IsHome);
+        Press(System.Windows.Input.MouseButton.XButton2);
+        Assert.True(shell.SelectedNav.IsSettings);
+        return 0;
+
+        void Press(System.Windows.Input.MouseButton button) =>
+            view.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, button) { RoutedEvent = System.Windows.UIElement.PreviewMouseDownEvent });
+    });
 
     [Theory]
     [InlineData(1000, 3, 220)] // 入るうちは 220px

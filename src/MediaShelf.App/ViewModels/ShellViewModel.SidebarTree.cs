@@ -73,9 +73,16 @@ public sealed partial class ShellViewModel
     /// <summary>フォルダーのツリーの行を押した: フォルダーの画面でなければ、フォルダーの画面に移ってから開く。</summary>
     private void OpenDiskNodeFromSidebar(FolderLocation location)
     {
-        if (!IsFolderMode && _nav.FirstOrDefault(n => n.IsFolderBrowser) is { } folders)
+        var entering = !IsFolderMode;
+        if (entering && _nav.FirstOrDefault(n => n.IsFolderBrowser) is { } folders)
             SelectedNav = folders;
-        if (IsFolderMode)
-            NavigateTo(location);
+        if (!IsFolderMode)
+            return;
+        NavigateTo(location);
+        if (entering)
+        {
+            _back.Clear(); // 戻るは、前に見ていたフォルダーではなく、来る前の画面へ
+            OnPropertyChanged(nameof(CanGoBack));
+        }
     }
 }

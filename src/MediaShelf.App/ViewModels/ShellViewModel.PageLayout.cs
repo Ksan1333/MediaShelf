@@ -108,7 +108,7 @@ public sealed partial class ShellViewModel
 
     // ---- パンくずの帯の矢印（2026-11-27 ユーザー希望「パンくずリストのレイアウトが微妙に異なる矢印がないとか」）----
     // どの帯も、左に 戻る・進む・上へ、右に 最新の状態にする を同じ形で出す（使えないときは淡色）。
-    // 上へ（と、フォルダー画面のほかの 戻る）は、1 つ前の区切りを押したのと同じ。進む・最新の状態にするはフォルダー画面と、サイトの画面（開いているページ。2026-12-16）だけ。
+    // 上へは、1 つ前の区切りを押したのと同じ。戻る・進むは、前に見た画面へ（ShellViewModel.PageHistory）。最新の状態にするはフォルダー画面と、サイトの画面（開いているページ。2026-12-16）だけ。
 
     /// <summary>上へ（1 つ前の区切りへ）行けるか。</summary>
     public bool CanPageUp =>
@@ -120,10 +120,10 @@ public sealed partial class ShellViewModel
         : IsSettingsPage ? IsSearchingSettings || SettingsSection != SettingsSections[0]
         : PlainCrumbs.Count > 1;
 
-    /// <summary>戻れるか（フォルダー画面は履歴、ほかは上へと同じ）。</summary>
-    public bool CanPageBack => ShowSiteAddress ? SiteBrowser!.CanGoBack : IsFolderMode && !ShowGroupBar ? CanGoBack : CanPageUp;
+    /// <summary>戻れるか（画面の中の 1 段・フォルダーの履歴・前に見た画面の順。前に見た画面がなければ、上へと同じ）。</summary>
+    public bool CanPageBack => ShowSiteAddress ? SiteBrowser!.CanGoBack : HasPageBack || (IsFolderMode && !ShowGroupBar ? CanGoBack : CanPageUp);
 
-    public bool CanPageForward => ShowSiteAddress ? SiteBrowser!.CanGoForward : IsFolderMode && CanGoForward;
+    public bool CanPageForward => ShowSiteAddress ? SiteBrowser!.CanGoForward : IsFolderMode && CanGoForward || HasPageForward;
 
     public bool CanPageReload => ShowSiteAddress ? SiteBrowser!.CanReload : IsFolderMode;
 
@@ -162,9 +162,11 @@ public sealed partial class ShellViewModel
     {
         if (ShowSiteAddress)
             SiteBrowser!.GoBack();
-        else if (IsFolderMode && !ShowGroupBar)
+        else if (IsFolderMode && !ShowGroupBar && CanGoBack)
             GoBack();
-        else
+        else if (IsInsidePage)
+            PageUp();
+        else if (!MoveToPage(_activeTab.PagesBack, _activeTab.PagesForward) && (!IsFolderMode || ShowGroupBar))
             PageUp();
         RaisePageArrows();
     }
@@ -174,8 +176,10 @@ public sealed partial class ShellViewModel
     {
         if (ShowSiteAddress)
             SiteBrowser!.GoForward();
-        else if (IsFolderMode)
+        else if (IsFolderMode && CanGoForward)
             GoForward();
+        else
+            MoveToPage(_activeTab.PagesForward, _activeTab.PagesBack);
         RaisePageArrows();
     }
 

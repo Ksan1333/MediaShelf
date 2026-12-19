@@ -259,6 +259,7 @@ public sealed class MpvPlayer : IMediaPlayer
         ("MBTN_LEFT_DBL", "double-click"),
         ("MOUSE_MOVE", "mouse-move"),
         ("MBTN_RIGHT", "right-click"), // v0.72.0
+        ("MBTN_BACK", "back"),
         ("WHEEL_UP", "wheel-up"),
         ("WHEEL_DOWN", "wheel-down"),
     ];
@@ -276,6 +277,9 @@ public sealed class MpvPlayer : IMediaPlayer
                 break;
             case "right-click":
                 Raise(Input, PlayerInput.RightClick);
+                break;
+            case "back":
+                Raise(Input, PlayerInput.Back);
                 break;
             case "wheel-up":
                 Raise(Input, PlayerInput.WheelUp);

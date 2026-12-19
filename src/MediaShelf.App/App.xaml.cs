@@ -192,6 +192,7 @@ public partial class App : Application
         // 前回のタブは開き直さない（2026-11-10 ユーザー指定「アプリを開くと勝手に複数タブ開く。これやめてほしい」）。
         // 窓を出す前に切り替えて、最初の画面を 2 度描かない（v1.14.0）
         shell.ShowHome();
+        shell.ForgetPages();
         var loadedSource = new TaskCompletionSource(); // ライブラリを読み込み終えた（右クリックの「MediaShelf に追加」はそれから入れる）
         Task WhenLoaded() => loadedSource.Task;
         // 2026-12-16: フォルダーを開くよう頼まれて起動した（ホームの代わりに、そのフォルダーを出す）

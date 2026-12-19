@@ -107,6 +107,8 @@ public partial class PlayerView : UserControl
             FullScreenRequested?.Invoke();
         else if (input == PlayerInput.RightClick)
             WorkMenuRequested?.Invoke(); // v0.72.0: 作品の操作のメニュー（ShellView が開く）
+        else if (input == PlayerInput.Back)
+            BackRequested?.Invoke();
         else
         {
             // 下へ回すと進む（ビューアのページ送りと同じ向き）
@@ -153,6 +155,9 @@ public partial class PlayerView : UserControl
 
     /// <summary>映像の上で右クリック（v0.72.0。メニューを開くのは ShellView）。</summary>
     public event Action? WorkMenuRequested;
+
+    /// <summary>映像の上でマウスの戻るボタンを押した（映像は別のウィンドウなので、ShellView には直に届かない）。</summary>
+    public event Action? BackRequested;
 
     /// <summary>全画面ボタン（全画面にするのは ShellView）。</summary>
     public event Action? FullScreenRequested;

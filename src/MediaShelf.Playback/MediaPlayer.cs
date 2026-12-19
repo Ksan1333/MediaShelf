@@ -48,6 +48,9 @@ public enum PlayerInput
     /// <summary>右クリック（v0.72.0。作品の操作のメニューを出す）。</summary>
     RightClick,
 
+    /// <summary>マウスの戻るボタン（プレイヤーを閉じる）。</summary>
+    Back,
+
     /// <summary>ホイールを上へ（2026-11-08。戻す）。</summary>
     WheelUp,
 
