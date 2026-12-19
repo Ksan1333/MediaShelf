@@ -3,7 +3,7 @@
 
 ## このプロジェクトの決まり
 
-- 改良とリファクタリングは `docs/design/refactoring-plan.md` の順番で進める（2026-12-17 から）。機能を足す・画面の配置を変える前に、この計画の 0 章を読む。
+- 2026-12-19 から**機能を足すフェーズ**。順番と共通の決まりは `docs/design/features/00-plan.md`（データの救出は `docs/design/data-recovery.md`）。`refactoring-plan.md` の 0 章「機能を足さない」は、このフェーズの間は当てない。画面を変える前に `docs/design/ui-principles.md` を読む。
 - 仕様書は `docs/spec/` に章ごとに分けてある（目次は `docs/APP_SPECIFICATION.md`）。**全部は読まず、下の表の 1〜2 個だけを読む。** 振る舞いを変えたら、そのファイルの文を今の形に書き換える（「v○ から」「前は…」を足さない。経緯は CHANGELOG）。
 - `docs/history/` は過去の記録。作業では読まない（経緯を調べるときに grep で引く）。
 
