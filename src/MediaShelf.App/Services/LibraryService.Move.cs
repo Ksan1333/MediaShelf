@@ -94,10 +94,10 @@ public sealed partial class LibraryService
 
     /// <summary>
     /// 新着の整理で移すとき、フォルダーの作品は中身だけを移すか（2026-11-22 ユーザー指摘「整理で移動したとき、フォルダごと移動してる節がある。
-    /// 中身のファイルだけを移動してほしい」・同日の回答「新着の整理の移動だけ・本はそのまま」）。画像だけのフォルダー（1 冊の本）はフォルダーのまま。
+    /// 中身のファイルだけを移動してほしい」・同日の回答「新着の整理の移動だけ・本はそのまま」）。画像だけのフォルダー（1 冊の本）と、巻を入れた作品のフォルダーはフォルダーのまま。
     /// </summary>
     public static bool MovesContents(WorkSummary work, IReadOnlyList<RootStatus> roots) =>
-        work.Unit == WorkUnit.Folder && work.Policy.Handling == FolderHandling.Inbox
+        work.Unit == WorkUnit.Folder && work.Policy.Handling == FolderHandling.Inbox && !IsVolumeFolder(work)
         && RootPathOf(work, roots) is { } root && !MovePlanner.IsImageBook(Path.Combine(root, work.SourcePath));
 
     /// <summary>

@@ -231,7 +231,7 @@ public sealed partial class ShellViewModel
         if (age == MergeAsAdult)
             details.Add("移すフォルダーの既定の年齢区分を R18 にします");
         if (target.MergeVolumes && !source.MergeVolumes)
-            details.Add($"「{target.Name}」は巻を 1 つの zip にまとめるので、移したフォルダーでも次の走査から巻をまとめます（元の書庫はごみ箱へ）");
+            details.Add($"「{target.Name}」は巻をフォルダーにまとめるので、移したフォルダーでも次の走査から巻をまとめます（元の書庫はごみ箱へ）");
         details.Add($"「{source.Name}」は左の一覧から消えます（覚えた表示も消えます）");
         if (!_dialogs.Confirm($"「{source.Name}」を「{target.Name}」にまとめる", "ファイルは動かしません。", details, "まとめる"))
             return;

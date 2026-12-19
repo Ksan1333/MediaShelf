@@ -227,6 +227,7 @@ public partial class App : Application
             loadedSource.TrySetResult();
             shell.EnsureAddFolderMenu(); // 2026-12-18: 右クリックの「MediaShelf に追加」（外したことがなければ入れる）
             shell.StartNewReleaseWatch(); // 2026-12-18: 持っている漫画の新刊を裏で調べる
+            _ = shell.WatchUnbundleAsync(CancellationToken.None); // 2026-12-19: 前の形の zip を、PC を使っていないときに 1 巻ずつの zip に分ける
             desk.Ready();
             if (await import is { } imported)
                 shell.StatusText = imported;

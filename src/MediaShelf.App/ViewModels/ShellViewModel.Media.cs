@@ -411,16 +411,17 @@ public partial class ShellViewModel
             : request.Grouping is { IsAuto: true } ? null : request.Grouping;
         var readAiPrompt = request.Folders is null && request.Extensions is null ? old?.ReadAiPrompt == true : request.ReadAiPrompt;
         var formatsBefore = ScanFormats.From(_media);
-        // 2026-12-01（ADR 0015）: 巻を 1 つの zip にまとめる（開き方が本のメディアだけ。名前とアイコンだけの入力では変えない）
+        // 2026-12-01（ADR 0015）: 巻をまとめる（開き方が本のメディアだけ。名前とアイコンだけの入力では変えない）
         var mergeVolumes = openAs == MediaKind.Manga && (request.Folders is null && request.Extensions is null ? old?.MergeVolumes == true : request.MergeVolumes);
         var mergeTurnedOn = mergeVolumes && old?.MergeVolumes != true;
-        if (mergeTurnedOn && !_dialogs.Confirm($"「{name}」の巻を 1 つの zip にまとめますか？",
-                "走査のたびに、このメディアの対象フォルダーとその中のすべてのフォルダーで、同じシリーズの書庫（例: 作品名_v01.rar・作品名_v02-03.rar）を「作品名.zip」にまとめます。",
+        if (mergeTurnedOn && !_dialogs.Confirm($"「{name}」の巻をフォルダーにまとめますか？",
+                "走査のたびに、このメディアの対象フォルダーとその中のすべてのフォルダーで、同じシリーズの書庫（例: 作品名_v01.rar・作品名_v02-03.rar）を、フォルダー「作品名」にまとめます（一覧では 1 つの作品になります）。",
                 [
                     "名前の最後の巻の番号（_v01・_02-03・第3巻 など）を除いた名前が同じ書庫を、同じシリーズとみなします",
-                    "zip の中には元の書庫をそのまま入れます（中の名前が重なったら「(1)」を付けます）",
-                    "書いた zip を読み直して元と同じかを確かめてから、元の書庫をごみ箱へ移します（ごみ箱に入らないシリーズはまとめません）",
-                    "元の書庫の作品のタグ・続きから・しおりは、まとめた zip には引き継ぎません",
+                    "1 巻を 1 つの zip にします（rar などは zip に詰め替えます。画像は作り直しません。名前が重なったら「(1)」を付けます）",
+                    "詰め替えた巻は、読み直して確かめてから、元の書庫をごみ箱へ移します（ごみ箱に入らないシリーズはまとめません）",
+                    "元の書庫の作品のタグ・続きから・しおりは、まとめた作品には引き継ぎません",
+                    "前に 1 つの zip にまとめた漫画は、PC を使っていないときに 1 つずつフォルダーの形に変えます（タグ・続きからは残ります）",
                     "除外するフォルダー・@tmp・保管のフォルダーではまとめません。フォルダーごとに決めるときは、フォルダーの右クリックの「フォルダーの設定」でも選べます",
                     "保存したらすぐ走査してまとめます（大きいフォルダーは時間がかかります）",
                 ], "まとめる"))

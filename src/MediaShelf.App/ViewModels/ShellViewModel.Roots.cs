@@ -168,7 +168,7 @@ public sealed partial class ShellViewModel
             int bundled = 0, bundledVolumes = 0;
             var bundleErrors = new List<string>();
             var scanned = new List<(RootStatus Root, IReadOnlyCollection<string> Folders)>();
-            // 2026-12-01。ADR 0015: 「巻を 1 つの zip にまとめる」を選んだメディア・フォルダーは、走査より先に、すべてのルートの巻をまとめる
+            // 2026-12-01。ADR 0015: 「巻をまとめる」を選んだメディア・フォルダーは、走査より先に、すべてのルートの巻をまとめる
             // （2026-12-01 ユーザー指摘「走査中としかでてなくていまどのまんがをどこまで進めたのかがわかりにくい」: 前はルートごとに走査の直前にまとめていたので、
             // 前のルートの走査が終わるまでまとめ始めず、「走査中」しか出なかった。今は何シリーズ目か・どのまんがのどの巻か・段階・大きさを出す）
             var receiving = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // 書庫を入れている途中なので、まとめなかったフォルダー
@@ -236,7 +236,7 @@ public sealed partial class ShellViewModel
                     + (skipped > 0 ? $"・未接続のルート {skipped} 件は保留" : "");
             if (bundled > 0 || bundleErrors.Count > 0)
             {
-                var bundleText = (bundled > 0 ? $"巻を {bundled:N0} 個の zip にまとめました（{bundledVolumes:N0} 巻。元の書庫はごみ箱へ）" : "")
+                var bundleText = (bundled > 0 ? $"巻を {bundled:N0} 個のフォルダーにまとめました（{bundledVolumes:N0} 巻）" : "")
                     + (bundleErrors.Count > 0 ? $"{(bundled > 0 ? "・" : "")}まとめられなかったシリーズ {bundleErrors.Count:N0} 件" : "");
                 StatusText = auto is not null ? bundleText : $"{StatusText}・{bundleText}";
                 if (bundleErrors.Count > 0 && auto is null)

@@ -646,7 +646,7 @@ public static class SnapshotScenario
                 var merge = shell.BeginActivity($"巻をまとめています（{progress.Index + 1} / {progress.Count} シリーズ）「{progress.Series}」", shell.ScanAllCancelCommand);
                 merge.Detail = ShellViewModel.VolumeMergeDetail(progress);
                 merge.Percent = progress.OverallDone * 100.0 / progress.OverallTotal;
-                shell.StatusText = "「架空の短編」を 架空の短編.zip にまとめました（2 / 27 シリーズ）";
+                shell.StatusText = "「架空の短編」をフォルダー「架空の短編」にまとめました（2 / 27 シリーズ）";
             }
             if (options.Dialog == "activities")
             {

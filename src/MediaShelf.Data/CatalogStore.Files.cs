@@ -80,9 +80,10 @@ public sealed partial class CatalogStore
     /// 名前の変更・移動を反映する（作品 ID・手動の値・タグは保つ）。moves の From は今のルート、To は targetRootId（null なら今のルート）からの相対パス
     /// （フォルダーなら配下も移る）。タイトルと自動検出値は新しい名前から作り直す。手動で直したタイトル・項目は変えない。
     /// 移動先のパスに「見つからない」の古い記録が残っていれば消す（先が空いていることは実行の前に確かめてある）。
+    /// form を渡すと作品の単位と判定理由も変え、今までのファイルとのつながりを外す（まとめた zip をフォルダーにほどいたとき。新しいファイルは続く走査で付く）。
     /// </summary>
     public void RelocateWork(string workId, IReadOnlyList<(string From, string To)> moves, string title, IReadOnlyList<NameFact> facts,
-        string? targetRootId = null)
+        string? targetRootId = null, (WorkUnit Unit, string Reason)? form = null)
     {
         string Map(string path)
         {
@@ -134,6 +135,24 @@ public sealed partial class CatalogStore
             update.Parameters.AddWithValue("$title", title);
             update.Parameters.AddWithValue("$id", workId);
             update.ExecuteNonQuery();
+        }
+
+        if (form is { } changed)
+        {
+            using var convert = Command(connection, transaction, """
+                UPDATE works SET unit = $unit, detect_reason = $reason, thumb_path = NULL WHERE id = $id;
+                CREATE TEMP TABLE IF NOT EXISTS removed_assets (id TEXT PRIMARY KEY);
+                DELETE FROM removed_assets;
+                INSERT INTO removed_assets SELECT asset_id FROM work_assets WHERE work_id = $id;
+                DELETE FROM work_assets WHERE work_id = $id;
+                DELETE FROM assets WHERE id IN (SELECT id FROM removed_assets)
+                  AND NOT EXISTS (SELECT 1 FROM work_assets WHERE asset_id = assets.id);
+                DELETE FROM removed_assets;
+                """);
+            convert.Parameters.AddWithValue("$unit", EnumText.ToText(changed.Unit));
+            convert.Parameters.AddWithValue("$reason", changed.Reason);
+            convert.Parameters.AddWithValue("$id", workId);
+            convert.ExecuteNonQuery();
         }
 
         var assets = new List<(string Id, string Path)>();

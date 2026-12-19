@@ -136,14 +136,14 @@ internal sealed class NewReleaseWatcher
     /// </summary>
     internal static IReadOnlyList<OwnedSeries> OwnedSeriesOf(IEnumerable<(string Title, string? Path)> works, Func<string, IReadOnlyList<string>>? entries = null)
     {
-        entries ??= path => VolumeBundles.IsBundle(path) ? VolumeBundles.EntryNames(path) : [];
+        entries ??= path => VolumeBundles.IsVolumeFolder(path) || VolumeBundles.IsBundle(path) ? VolumeBundles.EntryNames(path) : [];
         var marks = new List<(string Key, string Name, double Number)>();
         foreach (var (title, path) in works)
         {
             var mark = SeriesGrouper.Parse(title);
             var numbers = new List<double>();
             if (mark.Number is { } n) numbers.Add(n);
-            else if (path is not null && string.Equals(System.IO.Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase))
+            else if (path is not null && (string.Equals(System.IO.Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase) || VolumeBundles.IsVolumeFolder(path)))
             {
                 try
                 {

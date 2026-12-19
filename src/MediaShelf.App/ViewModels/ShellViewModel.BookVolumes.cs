@@ -128,7 +128,7 @@ public sealed partial class ShellViewModel
             return;
         var roots = _roots;
         var work = row.Work;
-        var error = await RewriteBundleAsync(row, "巻の名前を変えています（zip を書き直しています）…",
+        var error = await RewriteBundleAsync(row, IsVolumeFolderWork(work) ? "巻の名前を変えています…" : "巻の名前を変えています（zip を書き直しています）…",
             () => _library.RenameBookVolume(work, roots, item.Name, name.Trim() + extension),
             item.IsCurrent ? name.Trim() + extension : ViewerVolumes[Viewer!.Volumes!.Current].Name, samePage: true);
         StatusText = error is null ? $"巻の名前を「{name.Trim()}」に変えました" : $"巻の名前を変えられませんでした: {error}";
@@ -214,21 +214,22 @@ public sealed partial class ShellViewModel
             details.Add($"ほか {targets.Count - listed:N0} 巻");
         if (targets.Count > 1)
             details.Add($"合わせて {WorkRow.FormatSize(targets.Sum(t => t.Size))}");
-        if (!_dialogs.Confirm($"{name}を削除しますか？", "zip から巻を取り出して、ごみ箱へ移します（ごみ箱から戻せます）。",
-                [.. details, $"作品: {row.Title}", "zip を書き直すので、大きい zip は時間がかかります"], "削除"))
+        var quick = IsVolumeFolderWork(row.Work);
+        details.Add($"作品: {row.Title}");
+        if (!quick)
+            details.Add("先に巻を 1 つずつの zip に分けるので、大きい漫画は数分かかります（次からはすぐ消せます）");
+        if (!_dialogs.Confirm($"{name}を削除しますか？", "巻の zip をごみ箱へ移します（ごみ箱から戻せます）。", details, "削除"))
             return;
         // 開いている巻を消したら、次に残る巻（なければ前の巻）を出す
         var shown = rest.FirstOrDefault(i => i.Index >= set.Current) ?? rest[^1];
         var roots = _roots;
         var work = row.Work;
         List<string> names = [.. targets.Select(t => t.Name)];
-        var error = await RewriteBundleAsync(row, $"{name}を削除しています（zip を書き直しています）…",
+        var error = await RewriteBundleAsync(row, quick ? $"{name}を削除しています…" : $"{name}を削除しています（巻を 1 つずつの zip に分けています）…",
             () => _library.DeleteBookVolumes(work, roots, names), shown.Name, shown.IsCurrent);
         StatusText = error is null ? $"{name}をごみ箱へ移しました" : $"巻を削除できませんでした: {error}";
         if (error is not null)
             _dialogs.ShowInfo($"{name}を削除できませんでした", error, [$"作品: {row.Title}"]); // 長くかかるので、状態欄だけだと消えたと思ってしまう
-        else
-            await RescanBundleFolderAsync(work);
     }
 
     /// <summary>
@@ -255,6 +256,7 @@ public sealed partial class ShellViewModel
             {
                 await _progressSave;
                 error = await Task.Run(change);
+                row = await RefreshVolumeWorkAsync(row);
             }
             if (open != _viewerOpen || IsVideoOpen)
                 return error; // 待つ間に、ほかの作品を開いた
@@ -270,19 +272,31 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>巻を消した zip の大きさ（一覧の容量・スマホのページの数の見直し）を、フォルダーの走査で合わせる。できなければ次の走査に任せる。</summary>
-    private async Task RescanBundleFolderAsync(MediaShelf.Core.Catalog.WorkSummary work)
+    private static bool IsVolumeFolderWork(MediaShelf.Core.Catalog.WorkSummary work) => Services.LibraryService.IsVolumeFolder(work);
+
+    /// <summary>
+    /// 巻を変えた作品を走査し直して、新しい行を返す（大きさ・スマホのページの数を合わせる。zip をフォルダーにほどいたときは、作品の場所と単位も変わっている）。
+    /// 走査できなければ今の行のまま（次の走査で合う）。
+    /// </summary>
+    private async Task<WorkRow> RefreshVolumeWorkAsync(WorkRow row)
     {
-        if (_roots.FirstOrDefault(r => r.Root.Id == work.RootId) is not { } root || System.IO.Path.GetDirectoryName(work.SourcePath) is not { Length: > 0 } folder)
-            return;
-        IReadOnlyCollection<string> scope = [folder];
+        var id = row.Work.Id;
         try
         {
+            if (await Task.Run(() => _library.ListWorks([id]).FirstOrDefault()) is not { } now || _roots.FirstOrDefault(r => r.Root.Id == now.RootId) is not { } root)
+                return row;
+            // 作品のフォルダーならそのフォルダーだけ、zip なら入っているフォルダー
+            var folder = now.Unit == MediaShelf.Core.Model.WorkUnit.Folder ? now.SourcePath : System.IO.Path.GetDirectoryName(now.SourcePath) ?? "";
+            if (folder.Length == 0)
+                return row;
+            IReadOnlyCollection<string> scope = [folder];
             if (await Task.Run(() => _library.ScanFolders(root, scope)) is not null)
                 await MergeScannedAsync([(root, scope)]);
+            return _allWorks.FirstOrDefault(w => w.Id == id) is { } fresh ? RowFor(fresh) : row;
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
+            return row;
         }
     }
 
@@ -302,9 +316,9 @@ public sealed partial class ShellViewModel
             StatusText = $"「{row.Title}」は保管フォルダーの作品なので、巻を変えません";
             return false;
         }
-        if (!string.Equals(System.IO.Path.GetExtension(row.Work.SourcePath), ".zip", StringComparison.OrdinalIgnoreCase))
+        if (!IsVolumeFolderWork(row.Work) && !string.Equals(System.IO.Path.GetExtension(row.Work.SourcePath), ".zip", StringComparison.OrdinalIgnoreCase))
         {
-            StatusText = "巻の名前の変更・削除は、zip にまとめた書庫だけできます（rar・7z は書き換えられません）";
+            StatusText = "巻の名前の変更・削除は、まとめた漫画だけできます（rar・7z は書き換えられません）";
             return false;
         }
         return true;

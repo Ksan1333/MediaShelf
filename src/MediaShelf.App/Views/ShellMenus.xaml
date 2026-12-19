@@ -766,8 +766,8 @@
                     <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" />
                 </MenuItem.Icon>
             </MenuItem>
-            <!-- 巻をまとめる（2026-12-01。ADR 0015）: 走査のたびに、すぐ下の同じシリーズの巻の書庫を 1 つの zip にまとめる（受け継がない） -->
-            <MenuItem Header="巻を 1 つの zip にまとめる（走査のたびに）" IsChecked="{Binding IsMergeVolumesOwn, Mode=OneWay}"
+            <!-- 巻をまとめる（2026-12-01。ADR 0015）: 走査のたびに、すぐ下の同じシリーズの巻の書庫を作品のフォルダーにまとめる（受け継がない） -->
+            <MenuItem Header="巻をフォルダーにまとめる（走査のたびに）" IsChecked="{Binding IsMergeVolumesOwn, Mode=OneWay}"
                       Visibility="{Binding HasSettings, Converter={StaticResource BoolToVisibility}}"
                       Command="{Binding PlacementTarget.Tag.ToggleFolderMergeVolumesCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
                 <MenuItem.Icon>

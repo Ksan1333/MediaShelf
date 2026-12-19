@@ -31,6 +31,9 @@ public sealed partial class LibraryService
             {
                 var path = Path.Combine(rootPath, work.SourcePath);
                 WaitForRewriting(path);
+                // 待つ間に、まとめた zip を作品のフォルダーにほどいた
+                if (!File.Exists(path) && Latest(work) is { Unit: WorkUnit.Folder } now)
+                    return OpenBook(now, roots);
                 return FileClassifier.Classify(work.SourcePath) switch
                 {
                     // ZIP・RAR・7z（2026-11-28。ADR 0009）
@@ -38,6 +41,14 @@ public sealed partial class LibraryService
                     FileCategory.Pdf => (PdfPageSource.Open(path), null),
                     _ => (null, "この形式はまだアプリ内で開けません"),
                 };
+            }
+            // 巻を 1 つずつ入れたフォルダー（ADR 0024）は、まとめた zip と同じ 1 冊として開く
+            if (IsVolumeFolder(work))
+            {
+                var folder = Path.Combine(rootPath, work.SourcePath);
+                WaitForRewriting(folder);
+                return Directory.Exists(folder) ? (NestedArchivePageSource.OpenFiles(VolumeBundles.VolumeFiles(folder)), null)
+                    : (null, "フォルダーが見つかりません。再走査してください");
             }
             // ファンサイトの投稿は、画像・ZIP の中・動画を並びのまま 1 つのページの並びにする（2026-11-13。PostPageSource）
             if (IsPost(work) && PostPageFiles(work) is { Count: > 0 } postFiles
@@ -55,7 +66,14 @@ public sealed partial class LibraryService
         {
             return (null, ex.Message);
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (null, $"読めません: {ex.Message}");
+        }
     }
+
+    /// <summary>巻を 1 つずつの zip で入れた作品のフォルダーか（ADR 0024）。</summary>
+    public static bool IsVolumeFolder(WorkSummary work) => work.Unit == WorkUnit.Folder && work.Reason == WorkDetector.VolumeFolderReason;
 
     /// <summary>
     /// 動画・音声を再生する順の一覧。ファイルの作品はそのファイル 1 つ。フォルダーの作品は:

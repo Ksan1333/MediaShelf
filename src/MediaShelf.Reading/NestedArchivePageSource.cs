@@ -211,6 +211,26 @@ public sealed class NestedArchivePageSource : IPageSource
     }
 
     /// <summary>
+    /// 巻を 1 つずつの書庫で入れたフォルダー（ADR 0024）を、まとめた書庫と同じ 1 冊として開く。files は巻のフルパス（並びの順）。
+    /// 開いている間も、巻の名前の変更・削除を妨げない。読めない巻は飛ばす。読める巻が 1 つもなければ ReadingException。
+    /// </summary>
+    public static NestedArchivePageSource OpenFiles(IReadOnlyList<string> files, ReadingLimits? limits = null, string? cacheRoot = null)
+    {
+        if (files.Count == 0)
+            throw new ReadingException("フォルダーの中に巻がありません");
+        try
+        {
+            var volumes = files.Select(f => (Name: Path.GetFileName(f), new FileInfo(f).Length, Path: f)).ToList();
+            return OpenInPlace([.. volumes.Select(v => (v.Name, v.Length, (Func<Stream>)(() => new FileRangeStream(v.Path, 0, v.Length))))],
+                limits ?? ReadingLimits.Default, cacheRoot ?? ArchivePageSource.DefaultCacheRoot, "フォルダー", mustBeBook: false)!;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ReadingException($"巻を読めません: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
     /// 中の巻がすべて、無圧縮で入った ZIP（中身の先頭が「PK」）なら、それぞれの ZIP の中の場所。そうでなければ null（取り出して読む）。
     /// 中の巻が RAR のときは取り出す: RAR の目録は書庫のあちこちに散らばっていて、場所から直接読むと、HDD ではまとめて取り出すより遅い
     /// （2026-12-01 の実測: 781 ページの RAR の目録を読むのに 50 秒）。ZIP の目録は末尾の 1 か所にあるので速い。
@@ -242,7 +262,13 @@ public sealed class NestedArchivePageSource : IPageSource
 
     /// <summary>中の巻を、ZIP の中の場所から直接開く（一時フォルダーには何も置かない）。最初に開けた巻に画像がなければ null（巻ごとの本ではない）。</summary>
     private static NestedArchivePageSource? OpenDirect(string path, IReadOnlyList<ArchiveItem> inner, IReadOnlyList<(long Offset, long Length)> ranges,
-        ReadingLimits limits, string cacheRoot, string label)
+        ReadingLimits limits, string cacheRoot, string label) =>
+        OpenInPlace([.. inner.Select((item, k) => (item.Name, ranges[k].Length, (Func<Stream>)(() => new FileRangeStream(path, ranges[k].Offset, ranges[k].Length))))],
+            limits, cacheRoot, label, mustBeBook: true);
+
+    /// <summary>巻を、置いてある場所から直接開いて 1 冊につなぐ。mustBeBook なら、最初に開けた巻に画像がないとき null。</summary>
+    private static NestedArchivePageSource? OpenInPlace(IReadOnlyList<(string Name, long Length, Func<Stream> Open)> inner, ReadingLimits limits, string cacheRoot,
+        string label, bool mustBeBook)
     {
         var volumes = new List<IPageSource>();
         var map = new List<(int, int)>();
@@ -254,15 +280,14 @@ public sealed class NestedArchivePageSource : IPageSource
         {
             for (var k = 0; k < inner.Count && map.Count < limits.MaxPages; k++)
             {
-                var (offset, length) = ranges[k];
                 IPageSource volume;
                 try
                 {
-                    volume = BookArchive.OpenFlat(() => new FileRangeStream(path, offset, length), inner[k].Name, length, limits, cacheRoot);
+                    volume = BookArchive.OpenFlat(inner[k].Open, inner[k].Name, inner[k].Length, limits, cacheRoot);
                 }
                 catch (ReadingException ex)
                 {
-                    if (volumes.Count == 0 && error is null && ex.Message.Contains("画像がありません", StringComparison.Ordinal))
+                    if (mustBeBook && volumes.Count == 0 && error is null && ex.Message.Contains("画像がありません", StringComparison.Ordinal))
                         return null; // 最初の巻に画像がない: 音声・ゲームの書庫をまとめたものなど（今までと同じ）
                     error ??= $"「{inner[k].Name}」: {ex.Message}";
                     continue;

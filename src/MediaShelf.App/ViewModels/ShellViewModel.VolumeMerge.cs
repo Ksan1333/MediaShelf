@@ -9,7 +9,7 @@ namespace MediaShelf.App.ViewModels;
 // 1 シリーズ終えるたびに、そのフォルダーを読み直して一覧に出し、状態欄に「「作品名」をまとめました（3 / 27）」を出す（まとめられなかったら理由）。
 public sealed partial class ShellViewModel
 {
-    /// <summary>まとめる（進み具合を作業の欄に出す）。中止したら OperationCanceledException（書きかけの zip は消してある）。</summary>
+    /// <summary>まとめる（進み具合を作業の欄に出す）。中止したら OperationCanceledException（書きかけは消してある）。</summary>
     private async Task<VolumeMergeSummary> MergeVolumesWithProgressAsync(IReadOnlyList<(RootStatus Root, VolumeBundlePlan Plan)> plans,
         ISet<string> receiving, CancellationToken cancellationToken)
     {
@@ -65,7 +65,7 @@ public sealed partial class ShellViewModel
                     if (await Task.Run(() => _library.ScanFolders(root, scope, null, cancellationToken), cancellationToken) is not null)
                         await MergeScannedAsync([(root, scope)]);
                 }
-                StatusText = $"「{plan.Key}」を {Path.GetFileName(plan.Target)} にまとめました（{count}）";
+                StatusText = $"「{plan.Key}」をフォルダー「{Path.GetFileName(plan.Target)}」にまとめました（{count}）";
             }
             return new VolumeMergeSummary(bundles, volumes, errors);
         }

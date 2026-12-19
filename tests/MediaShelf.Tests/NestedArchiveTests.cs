@@ -582,19 +582,20 @@ public sealed class NestedArchiveTests : IDisposable
         dialogs.Answer = true;
         await shell.DeleteViewerVolumeCommand.ExecuteAsync(null);
         Assert.Equal("3 巻をごみ箱へ移しました", shell.StatusText);
-        Assert.Equal(["架空の本 第3巻.zip", "架空の本 第5巻.zip", "架空の本 第6巻.zip"], MediaShelf.Organizing.VolumeBundles.EntryNames(bundle));
+        Assert.Equal(["架空の本 第3巻.zip", "架空の本 第5巻.zip", "架空の本 第6巻.zip"], MediaShelf.Organizing.VolumeBundles.EntryNames(Path.ChangeExtension(bundle, null)));
         Assert.Equal(["第3巻", "第5巻", "第6巻"], shell.ViewerVolumes.Select(v => v.Label));
         Assert.Equal([true, false, false], shell.ViewerVolumes.Select(v => v.IsCurrent));
         Assert.False(shell.HasAnyPicks);
         Assert.Equal(3, bin.Recycled.Count);
-        Assert.True(File.Exists(bundle));
+        Assert.False(File.Exists(bundle)); // 前の形の zip は、フォルダーにほどいてから消す
+        bundle = Path.ChangeExtension(bundle, null);
 
         // 選んでいない巻の右クリックの削除は、その巻だけ
         shell.ToggleVolumePick(shell.ViewerVolumes[0]);
         shell.PickVolumeForMenu(shell.ViewerVolumes[2]);
         Assert.Empty(Picked());
         await shell.DeleteViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[2]);
-        Assert.Equal("巻「第6巻」をごみ箱へ移しました", shell.StatusText); // 書き直した zip は無圧縮で、ビューアが直接読んでいる
+        Assert.Equal("巻「第6巻」をごみ箱へ移しました", shell.StatusText); // 巻の zip を移すだけ
         Assert.Equal(["第3巻", "第5巻"], shell.ViewerVolumes.Select(v => v.Label));
         Assert.Equal((0, false), (shell.Viewer!.Volumes!.Current, shell.IsViewedHolding));
 
@@ -607,13 +608,13 @@ public sealed class NestedArchiveTests : IDisposable
         Assert.Equal("巻の名前を「架空の本 第1巻」に変えました", shell.StatusText);
         Assert.Equal(["第1巻", "第5巻"], shell.ViewerVolumes.Select(v => v.Label));
         Assert.Equal((1, shownPage), (shell.Viewer!.Volumes!.Current, shell.Viewer.CurrentPage));
-        using (new FileStream(bundle, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (new FileStream(Path.Combine(bundle, "架空の本 第1巻.zip"), FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             await shell.DeleteViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[0]);
             Assert.StartsWith("巻を削除できませんでした", shell.StatusText);
         }
         Assert.Equal((1, shownPage, 2), (shell.Viewer!.Volumes!.Current, shell.Viewer.CurrentPage, shell.ViewerVolumes.Count));
-        Assert.Equal([bundle, Path.Combine(root, "30_manga", "べつの本.zip")], Directory.GetFiles(Path.GetDirectoryName(bundle)!).Order(StringComparer.Ordinal).OrderBy(f => f != bundle));
+        Assert.Equal([bundle, Path.Combine(root, "30_manga", "べつの本.zip")], Directory.GetFileSystemEntries(Path.GetDirectoryName(bundle)!).Order(StringComparer.Ordinal).OrderBy(f => f != bundle));
         shell.ToggleVolumePick(shell.ViewerVolumes[0]);
         shell.PickForMenu(shell.ViewerCurrent!); // 作品の行の右クリックは、作品が相手
         Assert.False(shell.HasVolumePicks);
@@ -674,17 +675,17 @@ public sealed class NestedArchiveTests : IDisposable
         go.Set();
         await Task.WhenAll(delete, open);
 
-        Assert.Equal(3, MediaShelf.Organizing.VolumeBundles.EntryNames(bundle).Count);
+        Assert.Equal(3, MediaShelf.Organizing.VolumeBundles.EntryNames(System.IO.Path.ChangeExtension(bundle, null)).Count);
         Assert.Single(bin.Recycled);
         Assert.Equal(["第1巻", "第3巻", "第4巻"], shell.ViewerVolumes.Select(v => v.Label));
         Assert.False(shell.IsViewedHolding);
         Assert.Empty(dialogs.Infos);
-        Assert.Equal(new FileInfo(bundle).Length, shell.Works.Single().Work.SizeBytes); // 一覧の容量も今の zip
+        var folder = Path.ChangeExtension(bundle, null); // 前の形の zip は、フォルダーにほどいてから消す
+        Assert.Equal(MediaShelf.Organizing.VolumeBundles.VolumeFiles(folder).Sum(v => new FileInfo(v).Length), shell.Works.Single().Work.SizeBytes); // 一覧の容量も今の大きさ
 
         // 枝に巻の大きさを出す
         var size = shell.ViewerVolumes[0].Size;
-        using (var zip = ZipFile.OpenRead(bundle))
-            Assert.Equal(zip.GetEntry("架空の本 第1巻.zip")!.Length, size);
+        Assert.Equal(new FileInfo(Path.Combine(folder, "架空の本 第1巻.zip")).Length, size);
         Assert.Equal((WorkRow.FormatSize(size), $"2 ページ・{WorkRow.FormatSize(size)}"), (shell.ViewerVolumes[0].SizeText, shell.ViewerVolumes[0].Detail));
 
         // ほかのタブにしまった同じ漫画が、zip を掴んだまま・古い巻のままにならない
@@ -695,13 +696,13 @@ public sealed class NestedArchiveTests : IDisposable
             await Task.Delay(20);
         Assert.Contains(shell.ScreenTabs, t => t.Viewer is not null);
         await shell.DeleteViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[2]);
-        Assert.Equal(["架空の本 第1巻.zip", "架空の本 第3巻.zip"], MediaShelf.Organizing.VolumeBundles.EntryNames(bundle));
+        Assert.Equal(["架空の本 第1巻.zip", "架空の本 第3巻.zip"], MediaShelf.Organizing.VolumeBundles.EntryNames(System.IO.Path.ChangeExtension(bundle, null)));
         Assert.DoesNotContain(shell.ScreenTabs, t => t.Viewer is not null);
 
         // 掴まれていて消せなかったら、状態欄だけでなく画面で知らせる
-        using (new FileStream(bundle, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (new FileStream(Path.Combine(folder, "架空の本 第3巻.zip"), FileMode.Open, FileAccess.Read, FileShare.Read))
             await shell.DeleteViewerVolumeCommand.ExecuteAsync(shell.ViewerVolumes[1]);
-        Assert.Contains("この zip を開いているようです", Assert.Single(dialogs.Infos));
+        Assert.Contains("ほかのアプリが「架空の本 第3巻.zip」を開いているようです", Assert.Single(dialogs.Infos));
     });
 
     private static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject root)

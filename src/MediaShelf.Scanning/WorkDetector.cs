@@ -134,6 +134,12 @@ public static partial class WorkDetector
 
     private static void Visit(ScannedDirectory dir, bool isRoot, List<WorkCandidate> output, VisitContext context)
     {
+        // 目印のある作品のフォルダーは、まとめ方・形式より先に見る（そのフォルダーだけを走査するときも作品にする）
+        if (dir.RelativePath.Length > 0 && TryVolumeFolder(dir) is { } volumes)
+        {
+            output.Add(volumes);
+            return;
+        }
         // ルートと分類用フォルダー（10_video / @inbox 等）は作品にしない。音楽フォルダーの中はフォルダーを作品にまとめない
         var music = context.IsMusicFolder(dir.RelativePath);
         var templates = music ? null : context.FormatOf(dir.RelativePath);
@@ -207,6 +213,23 @@ public static partial class WorkDetector
         AddFileWorks(dir, output, music: false, templates: null, context.Formats, consumed, sidecars: grouping.Has(GroupingRules.ExtensionSiblings));
         foreach (var sub in dir.Directories)
             Visit(sub, isRoot: false, output, context);
+    }
+
+    /// <summary>巻を 1 つずつの zip で入れた作品のフォルダーの判定理由（ADR 0024）。</summary>
+    public const string VolumeFolderReason = "巻を 1 つずつ入れたフォルダー";
+
+    /// <summary>目印（<see cref="VolumeFolder.MarkerName"/>）のあるフォルダーで、すぐ下に巻の書庫があれば、フォルダーで 1 作品（漫画）。</summary>
+    private static WorkCandidate? TryVolumeFolder(ScannedDirectory dir)
+    {
+        if (!dir.Files.Any(f => f.Name.Equals(VolumeFolder.MarkerName, StringComparison.OrdinalIgnoreCase))
+            || !dir.Files.Any(f => f.Category == FileCategory.Archive))
+            return null;
+        var files = new List<ScannedFile>();
+        CollectFiles(dir, files);
+        files.RemoveAll(f => f.Name.Equals(VolumeFolder.MarkerName, StringComparison.OrdinalIgnoreCase));
+        files.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.RelativePath, b.RelativePath));
+        var assets = files.Select((f, i) => ToAsset(f, f.Category == FileCategory.Archive ? AssetRole.BookArchive : FolderRole(f), i)).ToList();
+        return new WorkCandidate(dir.RelativePath, WorkUnit.Folder, MediaKind.Manga, dir.Name, VolumeFolderReason, false, assets);
     }
 
     private static int Level(string relativePath)
