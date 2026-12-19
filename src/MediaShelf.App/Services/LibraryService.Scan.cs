@@ -184,7 +184,22 @@ public sealed partial class LibraryService
         return summary;
     }
 
-    private ScanSummary Scan(RootStatus root, IReadOnlyList<string>? starts, ScanRange? range, IProgress<int>? progress, CancellationToken cancellationToken)
+    /// <summary>
+    /// 1 つの作品のフォルダーだけを読み直す（同じ所のほかの作品は読まない）。巻をまとめたあとに使う: 入っているフォルダーごと読むと、
+    /// 1 シリーズまとめるたびに何百もの書庫を開き直して何分も待つ（2026-12-19 ユーザー指摘「zipまとめが完了:zipから動かなくなる」）。
+    /// </summary>
+    public ScanSummary? ScanWorkFolder(RootStatus root, string folder, CancellationToken cancellationToken = default)
+    {
+        if (root.State != RootState.Online || root.CurrentPath is null)
+            return null;
+        return NormalizeFolders([folder]) is [{ Length: > 0 } work]
+            ? Scan(root, [work], ScanScope(root), null, cancellationToken, isWork: true)
+            : ScanRoot(root, null, cancellationToken);
+    }
+
+    /// <param name="isWork">starts は分類のフォルダーではなく、作品のフォルダーそのもの。</param>
+    private ScanSummary Scan(RootStatus root, IReadOnlyList<string>? starts, ScanRange? range, IProgress<int>? progress, CancellationToken cancellationToken,
+        bool isWork = false)
     {
         // ルート全体を読むときは、これまでどおり「ルートを走査した」として書く（最後に走査した日時を変える）
         var scope = starts is [""] ? null : starts;
@@ -192,7 +207,7 @@ public sealed partial class LibraryService
         for (var attempt = 0; attempt < ScanRereads; attempt++)
         {
             var seen = Volatile.Read(ref _fileChanges);
-            var read = ReadForScan(root, scope, skip, progress, cancellationToken);
+            var read = ReadForScan(root, scope, skip, progress, cancellationToken, isWork);
             lock (_fileChangeGate)
             {
                 if (seen == Volatile.Read(ref _fileChanges))
@@ -200,7 +215,7 @@ public sealed partial class LibraryService
             }
         }
         lock (_fileChangeGate)
-            return ApplyScanRead(root, ReadForScan(root, scope, skip, progress, cancellationToken));
+            return ApplyScanRead(root, ReadForScan(root, scope, skip, progress, cancellationToken, isWork));
     }
 
     /// <summary>走査で読み直してよい回数（超えたら読む間も名前の変更・移動・削除を待ってもらう）。</summary>
@@ -283,7 +298,8 @@ public sealed partial class LibraryService
         List<string> Present, IReadOnlyList<string>? Scope);
 
     /// <summary>走査の前半: フォルダーを読んで作品を見つける（DB は変えない）。scope があればルートの中のそのフォルダーだけ。</summary>
-    private ScanRead ReadForScan(RootStatus root, IReadOnlyList<string>? scope, Func<string, bool>? skip, IProgress<int>? progress, CancellationToken cancellationToken)
+    private ScanRead ReadForScan(RootStatus root, IReadOnlyList<string>? scope, Func<string, bool>? skip, IProgress<int>? progress, CancellationToken cancellationToken,
+        bool isWork)
     {
         var started = DateTime.UtcNow;
         // 音楽フォルダー（受け継ぐ）の中の音声は、1 曲ずつの作品にする
@@ -304,8 +320,15 @@ public sealed partial class LibraryService
             cancellationToken.ThrowIfCancellationRequested();
             counted = offset + tree.FileCount;
             issues.AddRange(tree.Issues);
-            // 読み始めたフォルダー自身は作品にしない（ルートと同じ。メディアの対象フォルダーは分類のフォルダー）
-            candidates.AddRange(WorkDetector.Detect(tree.Root, parser, path => policies.Resolve(root.Root.Id, path).IsMusic, templates,
+            // 読み始めたフォルダー自身は作品にしない（ルートと同じ。メディアの対象フォルダーは分類のフォルダー）。作品のフォルダーを読むときは、親から見た形にする
+            var top = tree.Root;
+            if (isWork)
+            {
+                var parent = Path.GetDirectoryName(folder) ?? "";
+                top = new ScannedDirectory(parent, Path.GetFileName(parent));
+                top.Directories.Add(tree.Root);
+            }
+            candidates.AddRange(WorkDetector.Detect(top, parser, path => policies.Resolve(root.Root.Id, path).IsMusic, templates,
                 path => policies.Resolve(root.Root.Id, path) is { Grouping: { } grouping, GroupingFrom: { } from } ? new GroupingAt(grouping, from) : null,
                 formats));
             present.AddRange(PresentPaths(tree.Root));

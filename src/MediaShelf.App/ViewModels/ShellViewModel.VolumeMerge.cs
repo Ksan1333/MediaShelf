@@ -5,8 +5,9 @@ using MediaShelf.Organizing;
 namespace MediaShelf.App.ViewModels;
 
 // 巻をまとめている間の表示（ADR 0015。2026-12-01 ユーザー指摘「走査中としかでてなくていまどのまんがをどこまで進めたのかがわかりにくいので分かるようにしたい」）。
-// 右下の作業の欄に、何シリーズ目か・まんがの名前（1 行目）、段階・巻・このシリーズと全体の大きさ（2 行目）、全体の進み具合のバーを出し、「中止」で止められる。
-// 1 シリーズ終えるたびに、そのフォルダーを読み直して一覧に出し、状態欄に「「作品名」をまとめました（3 / 27）」を出す（まとめられなかったら理由）。
+// 右下の作業の欄に、まんがの名前・何シリーズ目か・全部が終わるまでの残り（1 行目）、段階・巻・大きさ（2 行目）、今のシリーズの進み具合のバーを出し、
+// 「中止」で止められる（バーを全体の割合にすると、240 シリーズでは 1 つ終えても 1% も動かない。2026-12-19 ユーザー指摘）。
+// 1 シリーズ終えるたびに、できた作品のフォルダーだけを読み直して一覧に出し、状態欄に「「作品名」をまとめました（3 / 27）」を出す（まとめられなかったら理由）。
 public sealed partial class ShellViewModel
 {
     /// <summary>まとめる（進み具合を作業の欄に出す）。中止したら OperationCanceledException（書きかけは消してある）。</summary>
@@ -14,12 +15,12 @@ public sealed partial class ShellViewModel
         ISet<string> receiving, CancellationToken cancellationToken)
     {
         var activity = BeginActivity($"巻をまとめています（0 / {plans.Count:N0} シリーズ）", ScanAllCancelCommand);
-        activity.Percent = 0;
+        var started = System.Diagnostics.Stopwatch.StartNew();
         var throttled = new ThrottledProgress<VolumeMergeProgress>(p =>
         {
-            activity.Text = $"巻をまとめています（{p.Index + 1:N0} / {p.Count:N0} シリーズ）「{p.Series}」";
+            activity.Text = VolumeMergeText(p, started.Elapsed);
             activity.Detail = VolumeMergeDetail(p);
-            activity.Percent = p.OverallTotal == 0 ? 100 : p.OverallDone * 100.0 / p.OverallTotal;
+            activity.Percent = VolumeMergePercent(p);
         });
         int bundles = 0, volumes = 0;
         var errors = new List<string>();
@@ -28,7 +29,7 @@ public sealed partial class ShellViewModel
             var sizes = await Task.Run(() => plans.Select(p => VolumeMergeWork(p.Plan)).ToList(), cancellationToken);
             var overallTotal = sizes.Sum();
             long before = 0;
-            // 1 シリーズずつまとめ、まとめたらすぐそのフォルダーを読み直して一覧に出す（2026-12-01 ユーザー指摘「巻まとめても再捜査しないとすぐ反映されない」:
+            // 1 シリーズずつまとめ、まとめたらすぐその作品のフォルダーを読み直して一覧に出す（2026-12-01 ユーザー指摘「巻まとめても再捜査しないとすぐ反映されない」:
             // 前はまとめた zip が、そのルートの走査（ルートの順でいちばん最後のこともある）まで一覧に出なかった）
             for (var k = 0; k < plans.Count; k++)
             {
@@ -62,7 +63,9 @@ public sealed partial class ShellViewModel
                 {
                     var folder = Path.GetRelativePath(rootPath, plan.Folder);
                     IReadOnlyCollection<string> scope = [folder == "." ? "" : folder];
-                    if (await Task.Run(() => _library.ScanFolders(root, scope, null, cancellationToken), cancellationToken) is not null)
+                    throttled.Report(new VolumeMergeProgress(k, plans.Count, plan.Key, "一覧", "", 0, 0, before, overallTotal));
+                    var made = Path.GetRelativePath(rootPath, plan.Target);
+                    if (await Task.Run(() => _library.ScanWorkFolder(root, made == "." ? "" : made, cancellationToken), cancellationToken) is not null)
                         await MergeScannedAsync([(root, scope)]);
                 }
                 StatusText = $"「{plan.Key}」をフォルダー「{Path.GetFileName(plan.Target)}」にまとめました（{count}）";
@@ -75,8 +78,21 @@ public sealed partial class ShellViewModel
         }
     }
 
+    /// <summary>作業の欄の 1 行目（「「作品名」の巻をまとめています（3 / 240 シリーズ・残り 約 2 時間）」。残りは、始めて 30 秒たって 1 シリーズ終えてから出す）。</summary>
+    public static string VolumeMergeText(VolumeMergeProgress p, TimeSpan elapsed)
+    {
+        var count = $"{p.Index + 1:N0} / {p.Count:N0} シリーズ";
+        if (p.Index > 0 && elapsed.TotalSeconds >= 30 && p.OverallDone > 0 && p.OverallDone < p.OverallTotal)
+            count += $"・残り {FormatRemaining(elapsed * ((double)(p.OverallTotal - p.OverallDone) / p.OverallDone))}";
+        return $"「{p.Series}」の巻をまとめています（{count}）";
+    }
+
+    /// <summary>今のシリーズの進み具合（0〜100）。量の分からない段階は null（バーは動き続ける）。</summary>
+    public static double? VolumeMergePercent(VolumeMergeProgress p) =>
+        p.Step is "書き込み" or "確認" or "同じ巻を飛ばす" && p.Total > 0 ? p.Done * 100.0 / p.Total : null;
+
     /// <summary>
-    /// 作業の欄の 2 行目（「書き込み中: v02-03.rar（1.2 GB / 5.2 GB）」。欄が狭いので、巻の名前の頭のシリーズ名は除き、全体の割合は 1 行目の右に任せる）。
+    /// 作業の欄の 2 行目（「書き込み中: v02-03.rar（1.2 GB / 5.2 GB）」。欄が狭いので、巻の名前の頭のシリーズ名は除く）。
     /// </summary>
     public static string VolumeMergeDetail(VolumeMergeProgress p)
     {
@@ -87,6 +103,7 @@ public sealed partial class ShellViewModel
             "ごみ箱へ" => "元の書庫をごみ箱へ",
             "同じ巻を飛ばす" => "同じ巻なので飛ばした",
             "準備" => "準備中",
+            "一覧" => "一覧に出しています",
             var other => other,
         };
         var entry = p.Entry;

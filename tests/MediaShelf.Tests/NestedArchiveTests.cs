@@ -281,6 +281,37 @@ public sealed class NestedArchiveTests : IDisposable
     // ---- 走査 ----
 
     [Fact]
+    public void Inspector_RemembersAcrossStarts_AndRereadsChangedOrBrokenMemory()
+    {
+        var cache = _temp.Combine("archives.cache");
+        var bundle = Rar(_temp.Combine("まとめ.rar"), [new("第1巻.rar", RarVolume(1, 2))]);
+        var first = new ZipInspector(_temp.Combine("inspect"), cache);
+        var summary = first.Inspect(bundle);
+        first.Completed();
+        Assert.Contains("まとめ.rar", File.ReadAllText(cache));
+
+        var next = new ZipInspector(_temp.Combine("inspect"), cache);
+        Assert.Equal(summary, next.Inspect(bundle));
+        Assert.Equal((0, 0), (next.Reads, next.InnerReads));
+        File.SetLastWriteTimeUtc(bundle, DateTime.UtcNow.AddMinutes(-5));
+        next.Inspect(bundle);
+        Assert.Equal(1, next.Reads);
+
+        // 読めない書庫は覚えない
+        var broken = _temp.Combine("壊れた.zip");
+        File.WriteAllBytes(broken, Bytes("not an archive"));
+        Assert.ThrowsAny<Exception>(() => next.Inspect(broken));
+        Assert.ThrowsAny<Exception>(() => next.Inspect(broken));
+        Assert.Equal(3, next.Reads);
+
+        // 覚えたファイルが壊れていても、読み直すだけ
+        File.WriteAllText(cache, "{");
+        var again = new ZipInspector(_temp.Combine("inspect"), cache);
+        Assert.Equal(summary, again.Inspect(bundle));
+        Assert.Equal(1, again.Reads);
+    }
+
+    [Fact]
     public void Inspector_LooksIntoTheFirstVolume_OnlyWhenThereAreNoImages_AndRemembersIt()
     {
         var temp = _temp.Combine("inspect");

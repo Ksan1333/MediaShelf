@@ -89,7 +89,7 @@ public static class AppComposition
     /// <summary>移し終えた DB でライブラリを作る（アプリは、版を上げるときの窓を出して裏で移してから呼ぶ。2026-11-22）。</summary>
     public static LibraryService CreateLibrary(string dataDirectory, CatalogDatabase database)
     {
-        return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector()),
+        return new LibraryService(new CatalogStore(database), new WindowsVolumeCatalog(), new DirectoryWalker(new ZipInspector(cacheFile: Path.Combine(dataDirectory, "archives.cache"))),
             new WindowsRecycleBin(), new OperationJournal(Path.Combine(dataDirectory, "journal", "operations.jsonl")))
         {
             FileIds = new WindowsFileIdReader(), // 2026-11-20 完全バックアップの改善の段階④（規則 2）

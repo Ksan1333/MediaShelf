@@ -790,6 +790,51 @@ public sealed class VolumeBundleTests : IDisposable
         var checking = writing with { Step = "確認", Done = 3072 * mb };
         Assert.Equal("読み直して確認中: v02-03.rar（1.0 GB / 2.0 GB）",
             MediaShelf.App.ViewModels.ShellViewModel.VolumeMergeDetail(checking));
+        // バーは今のシリーズ。書く量の分からない段階では動き続ける
+        Assert.Equal(75, MediaShelf.App.ViewModels.ShellViewModel.VolumeMergePercent(checking));
+        Assert.Null(MediaShelf.App.ViewModels.ShellViewModel.VolumeMergePercent(writing with { Step = "一覧", Total = 0 }));
+        // 10 分で 500 MB、全体は 8 GB（残り 7,692 MB）
+        Assert.Equal("「架空の本」の巻をまとめています（3 / 27 シリーズ・残り 約 2 時間 33 分）",
+            MediaShelf.App.ViewModels.ShellViewModel.VolumeMergeText(writing, TimeSpan.FromMinutes(10)));
+        Assert.Equal("「架空の本」の巻をまとめています（1 / 27 シリーズ）",
+            MediaShelf.App.ViewModels.ShellViewModel.VolumeMergeText(writing with { Index = 0 }, TimeSpan.FromMinutes(10)));
+    }
+
+    [Fact]
+    public void ScanWorkFolder_ReadsOnlyThatWork()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var inspector = new ZipInspector();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(inspector), new FakeRecycleBin(),
+            new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        var shelf = _temp.Combine("E", "lib", "商業");
+        Directory.CreateDirectory(shelf);
+        foreach (var name in new[] { "Aaa_v01.rar", "Aaa_v02.rar", "Ccc.rar" })
+            Rar(Path.Combine(shelf, name), [Text("001.png", name)]);
+        foreach (var file in Directory.GetFiles(shelf))
+            Age(file, 10);
+        var rootId = library.AddRoot(_temp.Combine("E", "lib")).Root!.Id;
+        var root = library.GetRoots().Single();
+        library.ScanRoot(root);
+        Assert.Equal(3, inspector.Reads);
+        library.ScanRoot(root);
+        Assert.Equal(3, inspector.Reads); // 変わっていない書庫は開き直さない
+
+        library.SetFolderSetting(new FolderSetting(rootId, "商業", null, null, MergeVolumes: true));
+        var plans = library.PlanVolumeMerges(root, null);
+        library.MergeVolumes([.. plans.Where(p => p.Key == "Aaa").Select(plan => (root, plan))], null, CancellationToken.None);
+        File.WriteAllBytes(Path.Combine(shelf, "Ddd.zip"), [1]); // ほかに足されたものは、この読み直しでは見ない
+        var before = inspector.Reads;
+
+        Assert.NotNull(library.ScanWorkFolder(root, @"商業\Aaa"));
+
+        Assert.Equal(before + 2, inspector.Reads); // まとめた 2 巻だけ
+        var works = library.ListWorks().Where(w => w.Availability != MediaShelf.Core.Model.Availability.Missing).ToList();
+        Assert.Equal([@"商業\Aaa", @"商業\Ccc.rar"], works.Select(w => w.SourcePath).Order(StringComparer.Ordinal));
+        Assert.Equal(MediaShelf.Core.Model.WorkUnit.Folder, works.Single(w => w.SourcePath == @"商業\Aaa").Unit);
     }
 
     [Fact]

@@ -640,13 +640,13 @@ public static class SnapshotScenario
             }
             if (options.Dialog == "merge-activity")
             {
-                // 2026-12-01（ADR 0015）: 巻をまとめている間の作業の欄（何シリーズ目・まんがの名前・段階・巻・大きさ・全体のバー）
+                // 2026-12-01（ADR 0015）: 巻をまとめている間の作業の欄（何シリーズ目・まんがの名前・段階・巻・大きさ・今のシリーズのバー）
                 var mb = 1024L * 1024;
-                var progress = new MediaShelf.App.Services.VolumeMergeProgress(2, 27, "架空の本", "書き込み", "架空の本_v02-03.rar", 1229 * mb, 5324 * mb, 5427 * mb, 63488 * mb);
-                var merge = shell.BeginActivity($"巻をまとめています（{progress.Index + 1} / {progress.Count} シリーズ）「{progress.Series}」", shell.ScanAllCancelCommand);
+                var progress = new MediaShelf.App.Services.VolumeMergeProgress(2, 240, "架空の本", "書き込み", "架空の本_v02-03.rar", 1229 * mb, 5324 * mb, 5427 * mb, 63488 * mb);
+                var merge = shell.BeginActivity(ShellViewModel.VolumeMergeText(progress, TimeSpan.FromMinutes(20)), shell.ScanAllCancelCommand);
                 merge.Detail = ShellViewModel.VolumeMergeDetail(progress);
-                merge.Percent = progress.OverallDone * 100.0 / progress.OverallTotal;
-                shell.StatusText = "「架空の短編」をフォルダー「架空の短編」にまとめました（2 / 27 シリーズ）";
+                merge.Percent = ShellViewModel.VolumeMergePercent(progress);
+                shell.StatusText = "「架空の短編」をフォルダー「架空の短編」にまとめました（2 / 240 シリーズ）";
             }
             if (options.Dialog == "activities")
             {

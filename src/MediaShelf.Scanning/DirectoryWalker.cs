@@ -23,6 +23,18 @@ public sealed class DirectoryWalker(IZipInspector zipInspector)
     public ScanTree Walk(string rootFullPath, IProgress<int>? progress = null, CancellationToken cancellationToken = default, string relativeBase = "",
         Func<string, bool>? skipDirectory = null)
     {
+        try
+        {
+            return Read(rootFullPath, progress, relativeBase, skipDirectory, cancellationToken);
+        }
+        finally
+        {
+            zipInspector.Completed(); // 中止しても、そこまでに読んだ書庫は読み直さない
+        }
+    }
+
+    private ScanTree Read(string rootFullPath, IProgress<int>? progress, string relativeBase, Func<string, bool>? skipDirectory, CancellationToken cancellationToken)
+    {
         var root = new ScannedDirectory(relativeBase, Path.GetFileName(Path.TrimEndingDirectorySeparator(rootFullPath)));
         var issues = new List<ScanIssue>();
         var fileCount = 0;
@@ -89,7 +101,7 @@ public sealed class DirectoryWalker(IZipInspector zipInspector)
                 var file = (FileInfo)entry;
                 node.Files.Add(new ScannedFile(relativePath, entry.Name, file.Length, file.LastWriteTimeUtc, category, zip));
                 fileCount++;
-                if (fileCount % 500 == 0)
+                if (fileCount % 500 == 0 || zip is not null) // 書庫は 1 つ開くのに時間がかかることがあるので、そのたびに知らせる
                     progress?.Report(fileCount);
             }
         }
