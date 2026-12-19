@@ -1,11 +1,11 @@
 {
   "note": "生成エンジンと一緒に入れる ComfyUI の版。上げるときは、生成・img2vid・アップスケールが動くことを確かめてから、版・大きさ・SHA-256 をまとめて替える",
-  "version": "0.34.0",
+  "version": "0.49.0",
   "archive": {
     "name": "ComfyUI_windows_portable_nvidia.7z",
-    "url": "https://github.com/Comfy-Org/ComfyUI/releases/download/v0.34.0/ComfyUI_windows_portable_nvidia.7z",
-    "bytes": 2146721943,
-    "sha256": "ed57cc6b19ae3d83add1ecebfdd56b25e04e0008cf0fe9af43a4ad8797e2a24c"
+    "url": "https://github.com/Comfy-Org/ComfyUI/releases/download/v0.49.0/ComfyUI_windows_portable_nvidia.7z",
+    "bytes": 2061674932,
+    "sha256": "e9b0c0ca2cb171082f814489e106e377aaa20034aa3a9acb3ffd32667e95405d"
   },
   "extractor": {
     "name": "7zr.exe",

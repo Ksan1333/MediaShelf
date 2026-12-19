@@ -72,6 +72,8 @@ public static class DemoKiln
                 }
                 if (tab == "予約")
                     p.ShowQueue();
+                if (tab is "実写のモデル" or "古いComfyUI")
+                    p.Image.PoseNewModel(tab == "古いComfyUI");
                 await p.LoadRecentAsync();
                 await p.Pictures;
                 break;
@@ -89,7 +91,17 @@ public static class DemoKiln
                     await p.OpenAsync(p.Items[1]); // ビューア（情報の欄つき）
                 break;
             case ModelsPage p:
+                if (tab == "古いComfyUI")
+                {
+                    var comfy = hub.Setting("comfy_dir", "");
+                    File.WriteAllText(Path.Combine(comfy, "comfyui_version.py"), "__version__ = \"0.34.0\"");
+                    AddModel(Path.Combine(comfy, "models", "checkpoints", "Qwen", "架空のQwenモデル.safetensors"), "Qwen-Image-2.1");
+                    hub.RaiseModels();
+                }
                 await p.Loading;
+                break;
+            case GuidePage p:
+                p.Open(tab);
                 break;
             case PromptsPage p:
                 if (Enum.TryParse<PromptsPage.Tab>(tab, out var prompts))
@@ -222,7 +234,7 @@ public static class DemoKiln
         Run(db, "INSERT INTO queue(position,label,target,request,created_at,status,message) VALUES(0,'雨の街',6,'{}',@1,'interrupted','途中で止まりました')", now - 4000);
     }
 
-    private static void AddModel(string path)
+    private static void AddModel(string path, string? baseModel = null)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllBytes(path, new byte[64 * 1024]);
@@ -232,7 +244,7 @@ public static class DemoKiln
         Save(Path.ChangeExtension(path, ".preview.png"), name.Length * 37 + name[3], 512, 704);
         File.WriteAllText(path + ".civitai.json", JsonSerializer.Serialize(new ModelSidecar
         {
-            ModelName = name, VersionName = "v1.0", BaseModel = path.Contains("Anima", StringComparison.Ordinal) ? "Anima" : "Illustrious", TrainedWords = path.Contains("loras", StringComparison.Ordinal) ? ["demo style"] : [],
+            ModelName = name, VersionName = "v1.0", BaseModel = baseModel ?? (path.Contains("Anima", StringComparison.Ordinal) ? "Anima" : "Illustrious"), TrainedWords = path.Contains("loras", StringComparison.Ordinal) ? ["demo style"] : [],
             Url = "https://example.invalid/models", Tags = path.Contains("衣装", StringComparison.Ordinal) ? ["clothing"] : ["style"],
         }, EngineProtocol.Json));
     }

@@ -185,6 +185,26 @@ Anima など、モデルのファイルに拡散モデルだけが入ってい�
 - 見分け方（`parts::inspect`）: safetensors の見出し（先頭 8 バイトの長さ＋JSON。64MB まで）のキーの前置き。テキストエンコーダーは `cond_stage_model.`・`conditioner.embedders.`・`text_encoders.`・`text_encoder.`、VAE は `first_stage_model.`・`vae.`・`pretransform.model.`。`llm_adapter.` があれば Anima。ファイルがこの PC にない・safetensors でなければ見ない
 - 種類（`parts::family_of`）: 見出しの Anima の印、付随情報のベースモデル「Anima」、`checkpoints\Anima\…` のフォルダのどれか。ファイル名に anima と入っているだけでは決めない
   - Anima: テキストエンコーダー `qwen_3_06b_base.safetensors`（CLIPLoader の type は stable_diffusion）、VAE `qwen_image_vae.safetensors`。どちらも Hugging Face の `circlestone-labs/Anima` の `split_files\…`（大きさと SHA-256 を持つ。非商用のライセンス）。手持ちから選ぶときは、同じファイル名（フォルダ・大文字小文字は問わない）を先に、なければ「qwen と 0.6b」「qwen と vae」を含む名前
+  - Z-Image・Qwen-Image-2.1（MediaShelf で 2026-12-19 に足した。値は同じ日の公式のワークフロー〔Comfy-Org/workflow_templates〕と Hugging Face から）。見出しの `cap_pad_token` があれば Z-Image、`img_mlp.gate_up` があれば Qwen-Image-2.1。Qwen の Turbo は `comfy_attention.config` かファイル名の turbo で見分ける。どれも文で書くモデル（品質タグを付けない）
+
+    | | Z-Image Turbo | Qwen-Image-2.1 | Qwen-Image-2.1 Turbo |
+    | --- | --- | --- | --- |
+    | 入手元（Hugging Face） | `Comfy-Org/z_image_turbo` | `Comfy-Org/Qwen-Image-2.1` | 同じ |
+    | 本体 | `z_image_turbo_int8_convrot.safetensors`（6.2 GB） | `qwen_image_2.1_int8_convrot.safetensors`（7.3 GB） | `qwen_image_2.1_turbo_int8_convrot.safetensors`（7.3 GB） |
+    | テキストエンコーダー（type） | `qwen_3_4b_fp8_mixed`（`lumina2`） | `qwen3vl_8b_w4a8`（`qwen_image`） | 同じ |
+    | VAE | `ae` | `qwen_image_2.1_vae_bf16` | 同じ |
+    | ステップ・CFG | 8・1 | 25・1 | 8・1 |
+    | サンプラー・スケジューラー | res_multistep・simple | euler・simple | euler・決まった並び（下） |
+    | 要る ComfyUI | 決まりなし | 0.37.0 | 0.37.0 |
+    | ライセンス | Apache-2.0 | qwen-research（非商用） | 同じ |
+
+  - Turbo のシグマ（`ManualSigmas`）: 1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0
+  - CFG が 1 の間、ComfyUI はネガティブを使わない（Z-Image は CFG を上げても使わない前提のモデル）
+  - 1 枚の時間（RTX 3060 12 GB・RAM 32 GB・ComfyUI 0.49.0・832×1216・続けて焼くとき。かっこは最初の 1 枚）: Z-Image 10.3 秒（23.8）、Qwen 32.1 秒（50.3）、Qwen Turbo 10.0 秒（40.5）、SDXL 20.9 秒、Anima 45.8 秒。VRAM は最大 11.9 GB
+- 固定メモリー: ComfyUI 0.49.0 は RAM の 4 割までを固定し、RAM 32 GB の PC では確保できるメモリーを使い切って Z-Image が `HostBuffer.read_file_slice failed` で止まった。`launch::guess` は、`comfy/cli_args.py` がこの引数を知っているときだけ `--disable-pinned-memory` を付ける（付けても遅くならなかった: SDXL 22.0 → 20.8 秒）
+- 0.49.0 での動画（同じ PC）: 5B の「試し」33 コマは 108 秒で、続き・つなぎも成功。後ろのコマほど色が焼けるのは 0.34.0 でも同じ（同じ種で比べた）。**高画質（I2V-A14B の GGUF）は最後まで作れることを確かめていない**: 1 歩目の計算で確保できるメモリーの残りが 3 GB を切り、試しを止めた。0.34.0 でも同じ所で同じだけ使う（増えた分 15.3 GB と 15.5 GB）
+- 要る版（`parts::min_comfy`）: ComfyUI のフォルダーの `comfyui_version.py` より新しい版が要るモデルは焼かない（別の PC の ComfyUI など、フォルダーが分からないときは確かめない）。`model_parts` の `comfyFix` は update（MediaShelf が入れた ComfyUI で、`comfyui.lock` の版なら足りる）・own（自分で用意した ComfyUI）・wait（lock の版でも足りない）
+- ComfyUI の入れ替え（`comfy_setup::comfy_update`・`comfy_revert`）: 前の版を `ComfyUI.前の版` に 1 つだけ残す。生成・動画・予約が動いている間はしない。途中で止まったら、次の起動で前の形に戻す（`comfy_setup::recover`）
 - 焼成の画面（`model_parts` コマンド）: モデルを選ぶたびに調べ、足りなければモデルの下に「別に読み込むもの」を出す。ComfyUI の `/object_info/CLIPLoader`（clip_name・type）と `VAELoader` の一覧から選ぶ。Anima なら勧めるものを先に選び、手持ちになければ「Hugging Face から入れる」（`hf_download`。種類 TextEncoder → `models\text_encoders`、VAE → `models\vae`。ベースモデルのフォルダは作らない）。入れ終わったら一覧を読み直して当てはめる。種類が分からなければ type も選ぶ。選んだものはモデルごとにこの PC の WebView に覚える（`kiln.fire.parts`）。選ぶまで「火を入れる」を押せない
 - ワークフロー（`workflow::insert_parts`）: `CLIPLoader`（`kiln_text_encoder`）・`VAELoader`（`kiln_vae`）を足し、チェックポイントの CLIP（出力 1）・VAE（出力 2）を使っていた入力をつなぎ替える。LoRA の CLIP もテキストエンコーダーから取る。テキストエンコーダーを別に読むときは Clip skip を掛けない（SD の CLIP の層の話のため）。img2img・高解像度化の潜在への変換も別の VAE で行う
 - 焼き始める前（`runner::check_model_parts`）: モデルのファイルを見て、足りないものを選んでいなければ焼かずに知らせる（Anima なら入れるファイルの名前も）。試し焼きは、モデルを変えるマスでは、そのモデルに要るときだけ別に読み込むものを使う

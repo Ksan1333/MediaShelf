@@ -11,7 +11,7 @@ public static class EngineProtocol
 {
     public const int Version = 1;
     /// <summary>この MediaShelf が読み書きできる kiln.db の形。</summary>
-    public const int Schema = 15;
+    public const int Schema = 16;
 
     /// <summary>やり取りの JSON（Rust 側に合わせて camelCase。列挙は snake_case の文字）。</summary>
     public static readonly JsonSerializerOptions Json = new()

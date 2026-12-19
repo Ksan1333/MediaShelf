@@ -103,8 +103,16 @@ impl PromptProgress {
     /// ワークフロー（API 形式）から、ステップのあるノードを数える。
     pub fn for_graph(graph: &Value) -> Self {
         let mut weights = Vec::new();
+        // Turbo の sigma で焼くときは、もとのサンプラーは記録のためだけに残っていて、動かない（そのステップは SamplerCustom が知らせる）
+        let turbo = graph.get(crate::workflow::TURBO_SAMPLER_ID).is_some();
+        if turbo {
+            weights.push((crate::workflow::TURBO_SAMPLER_ID.to_string(), crate::workflow::QWEN_TURBO_STEPS as f64));
+        }
         for (id, n) in graph.as_object().into_iter().flatten() {
             let class = n.get("class_type").and_then(Value::as_str).unwrap_or("");
+            if turbo && class == "KSampler" && id != "kiln_hires_sampler" {
+                continue;
+            }
             // スケジューラー（BasicScheduler など）はステップ数を持つが、自分では進まない（進むのはサンプラー）
             if class.ends_with("Scheduler") {
                 continue;
@@ -432,6 +440,17 @@ impl WsClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_unused_sampler_of_a_turbo_graph_is_not_counted() {
+        use crate::workflow::{GenParams, ModelKind, TURBO_SAMPLER_ID, Workflow};
+        let g = Workflow::default_txt2img().apply(&GenParams { kind: ModelKind::QwenImage21Turbo, steps: 8, ..Default::default() });
+        let mut p = PromptProgress::for_graph(&g);
+        p.apply(&WsMessage::Progress { prompt_id: None, node: Some(TURBO_SAMPLER_ID.into()), value: 4.0, max: 8.0 });
+        assert!((p.fraction() - 0.5).abs() < 1e-9);
+        p.apply(&WsMessage::Progress { prompt_id: None, node: Some(TURBO_SAMPLER_ID.into()), value: 8.0, max: 8.0 });
+        assert!((p.fraction() - 1.0).abs() < 1e-9);
+    }
     use serde_json::json;
     use std::net::TcpListener;
 

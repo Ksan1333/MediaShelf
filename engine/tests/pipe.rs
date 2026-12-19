@@ -102,7 +102,7 @@ fn talks_over_a_real_pipe_and_ends_with_its_parent() {
     send(&mut pipe, &json!({ "token": "test-token", "protocol": 1 }));
     let hello = recv(&mut pipe).unwrap();
     assert_eq!(hello["hello"]["protocol"], 1);
-    assert_eq!(hello["hello"]["schema"], 15);
+    assert_eq!(hello["hello"]["schema"], 16);
 
     let mut e = Engine { child, pipe };
     assert_eq!(e.call(1, "engine_status", json!({})).unwrap()["busy"], false);

@@ -34,6 +34,13 @@ pub struct ModelPartsInfo {
     pub suggest_vae: Option<String>,
     /// 勧めるもののうち、手持ちになくて Hugging Face から入れられるもの
     pub downloads: Vec<PartFile>,
+    /// モデルの種類の設定（"z_image" など。決まっていなければ null）
+    pub base_model: Option<kiln_core::prompt::BaseModel>,
+    /// 要る版より ComfyUI が古いとき: 要る版と、今の版
+    pub needs_comfy: Option<String>,
+    pub comfy_version: Option<String>,
+    /// そのときにできること: "update"（MediaShelf が入れ替える）・"own"（自分で用意したもの）・"wait"（いっしょに配る版も古い）
+    pub comfy_fix: Option<&'static str>,
     /// ComfyUI に一覧を聞けなかったときの理由
     pub comfy_error: Option<String>,
 }
@@ -72,8 +79,20 @@ pub async fn info(app: &AppHandle, base_url: &str, checkpoint: &str) -> Result<M
         needs_vae: !contents.vae,
         family: family.map(|f| f.name.to_string()),
         clip_type: family.map_or("stable_diffusion", |f| f.clip_type).to_string(),
+        base_model: family.and_then(|f| f.base),
         ..Default::default()
     };
+    let have = root.parent().and_then(crate::comfy_setup::version_at);
+    if let Some(need) = family.and_then(|f| f.min_comfy).filter(|need| parts::too_old(have.as_deref(), Some(need))) {
+        out.comfy_fix = Some(if !crate::comfy_setup::is_owned(&settings.comfy_dir) {
+            "own"
+        } else if parts::too_old(Some(&crate::comfy_setup::bundled_version()), Some(need)) {
+            "wait"
+        } else {
+            "update"
+        });
+        (out.needs_comfy, out.comfy_version) = (Some(need.to_string()), have);
+    }
     if !contents.needs_parts() {
         return Ok(out);
     }

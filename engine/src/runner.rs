@@ -21,7 +21,7 @@ use kiln_core::{
     store::{Counts, NewImage},
     template,
     thermal::{ThermalAction, ThermalConfig, ThermalGuard, ThermalState},
-    workflow::{GenParams, TaggerOptions, Workflow},
+    workflow::{GenParams, ModelKind, TaggerOptions, Workflow},
 };
 use kiln_core::{models, parts};
 use serde::{Deserialize, Serialize};
@@ -112,6 +112,41 @@ pub struct RunRequest {
     /// 夜なべ: 1 枚ごとに LoRA・強さ・言葉の組み合わせを変えて焼き、組み合わせを画像に残す
     #[serde(default)]
     pub explore: Option<kiln_core::explore::Explore>,
+    /// ほかのアプリ（Deneb など）の依頼。できた画像は窯出しに入れず、別の場所に置く
+    #[serde(default)]
+    pub app: Option<AppJob>,
+}
+
+/// 頼んだアプリの名前と、受け付けの番号（英数字）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppJob {
+    pub name: String,
+    pub job: String,
+}
+
+impl AppJob {
+    /// フォルダの名前に使うので、決まった形だけを通す
+    pub fn check(&self) -> Result<(), String> {
+        let name = self.name.trim();
+        if self.job.is_empty() || self.job.len() > 64 || !self.job.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err("受け付けの番号が正しくありません".into());
+        }
+        if name.is_empty() || name.len() > 40 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b' ' || b == b'-' || b == b'_') {
+            return Err("アプリの名前は、英数字・空白・-・_ で 40 文字までにしてください".into());
+        }
+        Ok(())
+    }
+}
+
+/// 7 日たったほかのアプリの依頼を、画像ごと消す（記録にあるファイルだけ。空になったフォルダも）。
+pub fn forget_app_jobs(store: &kiln_core::store::Store) {
+    for path in store.forget_app_jobs(now_secs() - kiln_core::store::APP_KEEP_SECS).unwrap_or_default() {
+        let path = Path::new(&path);
+        let _ = std::fs::remove_file(path);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::remove_dir(dir); // 空のときだけ消える
+        }
+    }
 }
 
 /// 焼成の後に自動でろくろに掛ける設定。
@@ -284,11 +319,15 @@ fn update(
 }
 
 /// 焼成を始め、実行ループを裏で動かす。戻り値は run_id。
-pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
+pub fn start(app: AppHandle, mut req: RunRequest) -> Result<i64, String> {
     let state = app.state::<AppState>();
     let wf = load_workflow(&app, req.workflow_id)?;
     check_init_image(&wf, &req.params)?;
-    check_model_parts(&app, &wf, &req.params)?;
+    req.params.kind = check_model_parts(&app, &wf, &req.params)?;
+    if let Some(a) = &req.app {
+        a.check()?;
+        (req.upscale, req.rokuro, req.explore) = (false, None, None);
+    }
     if state.running.swap(true, Ordering::SeqCst) {
         return Err("すでに生成中です".into());
     }
@@ -311,6 +350,9 @@ pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
             return Err(e.to_string());
         }
     };
+    if let Some(a) = &req.app {
+        let _ = state.store.lock().unwrap().note_app_job(&a.job, Some(run_id), None);
+    }
 
     let handle = app.clone();
     crate::host::async_runtime::spawn(async move {
@@ -328,24 +370,30 @@ pub fn start(app: AppHandle, req: RunRequest) -> Result<i64, String> {
 /// 選んだモデルのファイルに、テキストエンコーダー（CLIP）・VAE が入っているかを確かめる。入っていなくて、別に読み込むもの
 /// （焼成の画面の「別に読み込むもの」）も選んでいなければ焼かない（ComfyUI に送ると、1 枚ごとに同じ失敗を繰り返すため）。
 /// ファイルがこの PC にない（別の PC の ComfyUI・OFF にした）・safetensors でない・モデルを読むノードのないワークフローでは確かめない。
-pub(crate) fn check_model_parts(app: &AppHandle, wf: &Workflow, params: &GenParams) -> Result<(), String> {
+/// モデルに要る版より ComfyUI が古いときも焼かない。戻り値は、組み立て方を変えるモデルの種類。
+pub(crate) fn check_model_parts(app: &AppHandle, wf: &Workflow, params: &GenParams) -> Result<ModelKind, String> {
     let (Some(_), Some(ckpt)) = (wf.checkpoint_node(), params.checkpoint.as_deref().filter(|c| !c.trim().is_empty())) else {
-        return Ok(());
+        return Ok(ModelKind::Standard);
     };
     let settings = app.state::<AppState>().store.lock().unwrap().settings().unwrap_or_default();
     let Some(root) = settings.models_root() else {
-        return Ok(());
+        return Ok(ModelKind::Standard);
     };
     let file = root.join("checkpoints").join(ckpt);
     let Some(contents) = parts::inspect(&file) else {
-        return Ok(());
+        return Ok(ModelKind::Standard);
     };
+    let base = models::read_sidecar(&file).map(|s| s.base_model);
+    let family = parts::family_of(&contents, base.as_deref(), ckpt);
+    let have = root.parent().and_then(crate::comfy_setup::version_at);
+    if let Some(need) = family.and_then(|f| f.min_comfy).filter(|need| parts::too_old(have.as_deref(), Some(need))) {
+        return Err(format!("このモデルには ComfyUI の更新が要ります（今は {}、要るのは {need} 以上）。生成の画面の「モデル」の下から更新できます", have.unwrap_or_default()));
+    }
     let missing = parts::missing(&contents, params.parts.as_ref());
     if missing.is_empty() {
-        return Ok(());
+        return Ok(ModelKind::of(&contents, family, ckpt));
     }
-    let base = models::read_sidecar(&file).map(|s| s.base_model);
-    Err(parts::missing_message(ckpt, parts::family_of(&contents, base.as_deref(), ckpt), &missing))
+    Err(parts::missing_message(ckpt, family, &missing))
 }
 
 /// ComfyUI の失敗を、焼成の画面に出す文にする（原因が分かれば日本語の説明を先に。ComfyUI の文は 1 行目だけ）。
@@ -727,7 +775,14 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
         Ok(()) => upload_init_image(&client, &mut req.params, &mut HashMap::new()).await,
         Err(e) => Err(e),
     };
+    let app_job = req.app.clone();
+    let note = |message: &Option<String>| {
+        if let (Some(a), Some(m)) = (&app_job, message) {
+            let _ = app.state::<AppState>().store.lock().unwrap().note_app_job(&a.job, None, Some(m));
+        }
+    };
     if let Err(message) = prepared {
+        note(&Some(message.clone()));
         let _ = app.state::<AppState>().store.lock().unwrap().finish_run(
             run_id,
             "error",
@@ -763,10 +818,10 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
     let gate_cfg = req.gate.config(&settings.gate);
     // 変数は焼成の最初に1回だけ埋める
     let positive_template = template::fill_variables(&req.params.positive, &req.variables);
-    let dir: PathBuf = app
-        .state::<AppState>()
-        .images_dir()
-        .join(format!("run-{run_id}"));
+    let dir: PathBuf = match &req.app {
+        Some(a) => app.state::<AppState>().work_dir().join("apps").join(a.name.trim()).join(&a.job),
+        None => app.state::<AppState>().images_dir().join(format!("run-{run_id}")),
+    };
     let emit = |u: RunUpdate| {
         let _ = app.emit("run-update", RunUpdate { img2img, ..u });
     };
@@ -943,6 +998,17 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
                     break "error";
                 }
                 let path_str = path.display().to_string();
+                if let Some(a) = &req.app {
+                    let added = app.state::<AppState>().store.lock().unwrap().add_app_image(
+                        &a.job, &path_str, kind, params.seed, params.width, params.height, now_secs());
+                    if let Err(e) = added {
+                        error_message = Some(e.to_string());
+                        break "error";
+                    }
+                    // 番号が窯出しの画像と別なので、画面には枚数だけを知らせる
+                    emit(update(run_id, &run, "firing", None, None));
+                    continue;
+                }
                 let lora_names: Vec<String> = params.loras.iter().map(|l| l.name.clone()).collect();
                 let id = app
                     .state::<AppState>()
@@ -1053,6 +1119,7 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
 
     stop.store(true, Ordering::SeqCst);
     drop(watch);
+    note(&error_message);
     let counts = Counts {
         fired: run.fired,
         cracked: run.cracked,

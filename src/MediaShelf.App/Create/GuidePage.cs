@@ -14,7 +14,7 @@ public sealed class GuidePage : UserControl, ICreatePage
 
     internal sealed record Card(string Title, Block[] Blocks);
 
-    internal sealed record Part(string Id, string Label, string Lead, Card[] Cards);
+    internal sealed record Part(string Id, string Label, string Lead, Card[] Cards, string? Note = null);
 
     private readonly ShellViewModel _shell;
     private readonly StackPanel _body = new() { Margin = new Thickness(18, 6, 18, 24), MaxWidth = 980, HorizontalAlignment = HorizontalAlignment.Left };
@@ -36,6 +36,7 @@ public sealed class GuidePage : UserControl, ICreatePage
             var tab = new RadioButton { Style = (Style)FindResource("PageTab"), GroupName = "GuideTabs", Content = part.Label };
             tab.Checked += (_, _) => Show(part);
             tabs.Children.Add(tab);
+            _tabs[part.Id] = tab;
         }
         _scroll = new ScrollViewer { Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         var page = new DockPanel();
@@ -46,7 +47,21 @@ public sealed class GuidePage : UserControl, ICreatePage
         ((RadioButton)tabs.Children[0]).IsChecked = true;
     }
 
-    public void OnShown() => _shell.CreateCountText = "";
+    private readonly Dictionary<string, RadioButton> _tabs = [];
+
+    public void OnShown()
+    {
+        _shell.CreateCountText = "";
+        Open(_shell.WantsGuidePart);
+        _shell.WantsGuidePart = null;
+    }
+
+    /// <summary>決まった節を開く（なければ今のまま）。</summary>
+    internal void Open(string? id)
+    {
+        if (id is not null && _tabs.TryGetValue(id, out var tab))
+            tab.IsChecked = true;
+    }
 
     private void Show(Part part)
     {
@@ -60,6 +75,8 @@ public sealed class GuidePage : UserControl, ICreatePage
                 inside.Children.Add(Draw(block));
             _body.Children.Add(new Border { Style = (Style)FindResource("Card"), Margin = new Thickness(0, 0, 0, 12), Child = inside });
         }
+        if (part.Note is { } note)
+            _body.Children.Add(Text(note, "Sub", new Thickness(0, 4, 0, 0)));
         _scroll.ScrollToTop();
     }
 
@@ -105,7 +122,7 @@ public sealed class GuidePage : UserControl, ICreatePage
         var block = new TextBlock { FontSize = 14, LineHeight = 22, TextWrapping = TextWrapping.Wrap };
         if (style is not null)
             block.Style = (Style)FindResource(style);
-        block.Margin = margin;
+        (block.Margin, block.Visibility) = (margin, Visibility.Visible); // 「Sub」は Text が空だと隠れる（ここは Inlines に入れるので、いつも空）
         var parts = text.Split('`');
         for (var i = 0; i < parts.Length; i++)
             block.Inlines.Add(i % 2 == 0 ? new Run(parts[i]) : new Run(parts[i]) { FontFamily = Mono, Foreground = (Brush)FindResource("Accent2Brush") });

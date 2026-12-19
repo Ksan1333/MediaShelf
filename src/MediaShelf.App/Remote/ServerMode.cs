@@ -55,6 +55,7 @@ internal sealed class ServerHost(Application app)
     private string _dataDir = "";
     private string _cacheDir = "";
     private RemoteServer? _server;
+    private MediaShelf.Remote.Desk.AppDoor? _door;
     private LibraryShelf? _shelf;
     private PhoneComike? _comike;
     private TrayIcon? _tray;
@@ -178,6 +179,9 @@ internal sealed class ServerHost(Application app)
             server = null;
         }
         _server = server;
+        // 2026-12-19: ほかのアプリからの生成の依頼（設定「作る」で ON の間だけ開く）。スマホ用のサーバーが始まらなくても受ける
+        _door = new MediaShelf.Remote.Desk.AppDoor(Create.CreateHub.AppRequestsFile, desk);
+        _door.Start();
         if (server is not null)
         {
             RemoteState state = server.State;
@@ -228,6 +232,11 @@ internal sealed class ServerHost(Application app)
 
     private async Task StopServerAsync()
     {
+        if (_door is { } door)
+        {
+            _door = null;
+            await door.DisposeAsync();
+        }
         if (_server is { } s)
         {
             _server = null;

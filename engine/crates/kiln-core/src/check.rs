@@ -50,6 +50,8 @@ enum Family {
     Flux,
     /// Anima（SDXL 系とは中の作りが別。LoRA は Anima 用のものしか効かない）
     Anima,
+    ZImage,
+    QwenImage21,
 }
 
 /// Civitai のベースモデル名や Kiln のベースモデルを (系統, 細かい種類) にする。
@@ -59,8 +61,13 @@ fn classify(name: &str) -> Option<(Family, &'static str)> {
     let anima = n
         .split(|c: char| !c.is_ascii_alphanumeric())
         .any(|w| w == "anima");
+    let known = crate::parts::family_named(name).and_then(|f| f.base);
     if anima {
         Some((Family::Anima, "anima"))
+    } else if known == Some(BaseModel::ZImage) || n == "z_image" {
+        Some((Family::ZImage, "Z-Image"))
+    } else if known == Some(BaseModel::QwenImage) || n == "qwen_image" {
+        Some((Family::QwenImage21, "Qwen-Image-2.1"))
     } else if n.contains("illustrious") || n.contains("noobai") {
         Some((Family::Sdxl, "illustrious"))
     } else if n.contains("pony") {
@@ -83,6 +90,8 @@ fn base_name(b: BaseModel) -> &'static str {
         BaseModel::Pony => "pony",
         BaseModel::Illustrious => "illustrious",
         BaseModel::Flux => "flux",
+        BaseModel::ZImage => "z_image",
+        BaseModel::QwenImage => "qwen_image",
     }
 }
 
@@ -123,10 +132,12 @@ pub fn preflight(i: &PreflightInput) -> Vec<Warning> {
     }
 
     // ステップ数と CFG
-    if i.steps < 12 {
+    // Z-Image と Qwen-Image-2.1 は、少ないステップ・CFG 1 が公式の値
+    let few_steps = matches!(i.base_model, BaseModel::ZImage | BaseModel::QwenImage);
+    if i.steps < if few_steps { 4 } else { 12 } {
         warn(
             Level::Warn,
-            format!("ステップ数 {} は少なすぎます（20〜35 が目安）", i.steps),
+            format!("ステップ数 {} は少なすぎます（{} が目安）", i.steps, if few_steps { "8 以上" } else { "20〜35" }),
         );
     } else if i.steps > 80 {
         warn(
@@ -137,7 +148,11 @@ pub fn preflight(i: &PreflightInput) -> Vec<Warning> {
             ),
         );
     }
-    if i.base_model == BaseModel::Flux {
+    if few_steps {
+        if i.cfg > 2.0 && i.base_model == BaseModel::ZImage {
+            warn(Level::Warn, format!("Z-Image では CFG は 1 にします（今は {}）", i.cfg));
+        }
+    } else if i.base_model == BaseModel::Flux {
         if i.cfg > 2.0 {
             warn(
                 Level::Warn,
@@ -294,6 +309,16 @@ mod tests {
             ..input()
         });
         assert!(flux[0].message.contains("Flux"));
+    }
+
+    #[test]
+    fn the_official_values_of_the_new_models_have_no_warnings() {
+        for (base_model, steps) in [(BaseModel::ZImage, 8), (BaseModel::QwenImage, 25), (BaseModel::QwenImage, 8)] {
+            let w = preflight(&PreflightInput { base_model, steps, cfg: 1.0, positive: "A photo of a rainy street at night.".into(), ..input() });
+            assert!(w.is_empty(), "{base_model:?}: {:?}", w.iter().map(|x| &x.message).collect::<Vec<_>>());
+        }
+        let w = preflight(&PreflightInput { base_model: BaseModel::ZImage, steps: 8, cfg: 5.0, positive: "A photo.".into(), ..input() });
+        assert!(w[0].message.contains("CFG は 1"));
     }
 
     #[test]

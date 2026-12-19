@@ -79,6 +79,15 @@ pub fn split_args(s: &str) -> Vec<String> {
 /// 先に1行ずつにしておけば、包み直したあとも1行ずつ書き出される。
 pub const LINE_BUFFERED_MAIN: &str = "import os,runpy,sys;sys.stdout.reconfigure(line_buffering=True);sys.stderr.reconfigure(line_buffering=True);sys.argv=sys.argv[1:];sys.path.insert(0,os.path.dirname(os.path.abspath(sys.argv[0])));runpy.run_path(sys.argv[0],run_name='__main__')";
 
+/// 読み込んだモデルを固定メモリー（pinned memory）に置かせない引数。
+/// ComfyUI 0.49.0 は RAM の 4 割まで固定し、RAM 32 GB・RTX 3060 では確保できる枠を使い切って Z-Image の生成が止まった（2026-12-19 に実機で確認）。
+/// 切っても遅くはならない（SDXL 22.0 → 20.8 秒、Anima 48.7 → 45.8 秒）。この引数を知らない古い版には付けない
+const NO_PINNED: &str = "--disable-pinned-memory";
+
+fn knows(comfy: &Path, arg: &str) -> bool {
+    std::fs::read_to_string(comfy.join("comfy").join("cli_args.py")).is_ok_and(|s| s.contains(arg))
+}
+
 /// ComfyUI のフォルダから、起動に使うものを推測する。見つからなければ None。
 /// - ポータブル版: 同梱の `python_embeded/python.exe` で `ComfyUI/main.py` を直接起動する。
 ///   バッチファイル（run_nvidia_gpu.bat）は追加の引数を渡せず、ブラウザも開いてしまうため、見つからないときだけ使う
@@ -88,17 +97,21 @@ pub fn guess(comfy_dir: &Path) -> Option<LaunchPlan> {
         let python = root.join("python_embeded").join("python.exe");
         let main = root.join("ComfyUI").join("main.py");
         if python.is_file() && main.is_file() {
+            let mut args = vec![
+                "-s".into(),
+                "-c".into(),
+                LINE_BUFFERED_MAIN.into(),
+                main.display().to_string(),
+                "--windows-standalone-build".into(),
+                // Kiln から起動するときは、ブラウザで ComfyUI の画面を開かない
+                "--disable-auto-launch".into(),
+            ];
+            if knows(&root.join("ComfyUI"), NO_PINNED) {
+                args.push(NO_PINNED.into());
+            }
             return Some(LaunchPlan {
                 program: python.display().to_string(),
-                args: vec![
-                    "-s".into(),
-                    "-c".into(),
-                    LINE_BUFFERED_MAIN.into(),
-                    main.display().to_string(),
-                    "--windows-standalone-build".into(),
-                    // Kiln から起動するときは、ブラウザで ComfyUI の画面を開かない
-                    "--disable-auto-launch".into(),
-                ],
+                args,
                 workdir: root.to_path_buf(),
             });
         }
@@ -304,6 +317,10 @@ mod tests {
         let p = guess(&comfy).unwrap();
         assert!(p.program.ends_with("python.exe"));
         assert!(p.args.contains(&"--disable-auto-launch".to_string()));
+        assert!(!p.args.contains(&NO_PINNED.to_string()), "知らない版には付けない");
+        std::fs::create_dir_all(comfy.join("comfy")).unwrap();
+        std::fs::write(comfy.join("comfy").join("cli_args.py"), "parser.add_argument(\"--disable-pinned-memory\")").unwrap();
+        assert!(guess(&comfy).unwrap().args.contains(&NO_PINNED.to_string()));
         assert_eq!(p.args[1], "-c");
         assert!(p.args[3].ends_with("main.py"));
         assert_eq!(p.workdir, portable);

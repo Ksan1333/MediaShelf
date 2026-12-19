@@ -46,6 +46,7 @@ internal sealed class CreateSettings
         Data();
         Heat();
         Sites();
+        Apps();
     }
 
     public List<SettingsGroup> Groups { get; } = [];
@@ -221,6 +222,41 @@ internal sealed class CreateSettings
         Field(rows, "起動するもの", "launch.command", "空なら、場所から自動で決めます", "run_nvidia_gpu.bat や python.exe など。");
         Field(rows, "起動するときの引数", "launch.args", "--lowvram", "空白で区切ります。");
         Field(rows, "つなぐ先", "comfy_url", "http://127.0.0.1:8188", "ほかのポートで動かしているときに変えます。", fallback: "http://127.0.0.1:8188");
+        SettingsRow version = null!;
+        Button back = null!;
+        string Now() => ComfyUpdate.VersionOf(_hub) is { } v ? "今の版は " + v : "今の版は分かりません";
+        Button Swap(string text, Func<ShellViewModel, CreateHub, Task<bool>> work) => _parts.Button(text, async () =>
+        {
+            if (await work(_shell, _hub))
+                (version.Note, back.IsEnabled) = (Now(), ComfyUpdate.HasPrevious(_hub));
+        });
+        back = Swap("前の版に戻す", ComfyUpdate.RevertAsync);
+        (back.IsEnabled, back.ToolTip) = (ComfyUpdate.HasPrevious(_hub), "更新したあと、1回だけ戻せます");
+        ToolTipService.SetShowOnDisabled(back, true);
+        version = Row(rows, "ComfyUIの版", Now(), Buttons(Swap("更新する", ComfyUpdate.UpdateAsync), back),
+            "動くことを確かめた版に更新します。自動では更新しません。前の版は、次に更新するまで1つだけ残します。自分で用意したComfyUIは更新しません。");
+    }
+
+    private void Apps()
+    {
+        var rows = Group("ほかのアプリ", "Denebなど、このPCのほかのアプリから生成を頼めるようにします", "依頼 API 連携 Deneb");
+        var file = CreateHub.AppRequestsFile;
+        var box = new SettingsSwitch
+        {
+            Content = "ほかのアプリからの生成の依頼を受ける", IsChecked = MediaShelf.Remote.Desk.AppDoor.IsOn(file),
+            Note = "「スマホから見る」が動いている間、このPCの中からだけ受けます",
+            Help = "できた画像は生成結果に入れず、7日で消えます。頼んだアプリが自分の側に保存します。切ると鍵を消すので、入れ直したあとは新しい鍵になります。",
+        };
+        box.Click += (_, _) =>
+        {
+            try { MediaShelf.Remote.Desk.AppDoor.Set(file, box.IsChecked == true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                box.IsChecked = MediaShelf.Remote.Desk.AppDoor.IsOn(file);
+                _shell.StatusText = "設定を変えられませんでした: " + e.Message;
+            }
+        };
+        rows.Children.Add(box);
     }
 
     private void Llm()

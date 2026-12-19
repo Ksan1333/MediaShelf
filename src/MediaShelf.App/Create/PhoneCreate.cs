@@ -55,7 +55,7 @@ internal sealed class PhoneCreate(CreateHub hub)
     private static long Number(JsonObject args, string key) => args[key] is JsonValue v && v.TryGetValue<long>(out var n) ? n : 0;
 
     /// <summary>生成できない理由（PC の「作る」で準備が要る）。できるなら空。</summary>
-    private string NotReady => SetupPanel.IsNeeded(hub) ? "PC の MediaShelf の「作る › 生成」で、はじめの準備をすると使えます" : "";
+    internal string NotReady => SetupPanel.IsNeeded(hub) ? "PC の MediaShelf の「作る › 生成」で、はじめの準備をすると使えます" : "";
 
     // ---- 様子 ----
 
@@ -91,7 +91,7 @@ internal sealed class PhoneCreate(CreateHub hub)
 
     private PhoneForm FormOf() => hub.Ui<PhoneForm>("phone") ?? new PhoneForm { Gate = hub.Ui<string>("gate") ?? "standard", Count = hub.Ui<int?>("count") ?? 0 };
 
-    private async Task<List<LocalModel>> ModelsAsync() => await Task.Run(() =>
+    internal async Task<List<LocalModel>> ModelsAsync() => await Task.Run(() =>
     {
         try { return hub.IsReady ? hub.Models.List() : []; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException or KilnSettingsBrokenException) { return []; }
@@ -155,32 +155,38 @@ internal sealed class PhoneCreate(CreateHub hub)
         }
     }
 
-    /// <summary>PC の前回の設定に、スマホで決めたものを重ねて、頼む内容を作る。</summary>
-    internal async Task<(RunRequest Request, string Checkpoint)> RequestAsync(PhoneForm form)
+    /// <summary>
+    /// PC の前回の設定に、スマホ（ask があれば、ほかのアプリ）で決めたものを重ねて、頼む内容を作る。ほかのアプリの依頼では、
+    /// モデルを書かなければ PC で選んでいるモデルを使い、LoRA は書かれたものだけを使う。
+    /// </summary>
+    internal async Task<(RunRequest Request, string Checkpoint)> RequestAsync(PhoneForm form, Action<string>? step = null, AppAsk? ask = null)
     {
+        step ??= s => _step = s;
         var models = await ModelsAsync();
         LocalModel? Find(string kind, string name) => models.FirstOrDefault(m => m.Kind == kind && !m.Archived && FormParts.SameName(m.Name, name));
         var state = ImageForm.Copy(hub.Ui<GenerateState>("generate") ?? new GenerateState());
-        var model = Find("Checkpoint", form.Checkpoint) ?? throw new EngineException("選んだモデルが PC に見つかりません。モデルを選び直してください");
+        var model = Find("Checkpoint", ask is not null && form.Checkpoint.Length == 0 ? state.Checkpoint : form.Checkpoint) ?? throw new EngineException("選んだモデルが PC に見つかりません。モデルを選び直してください");
+        if (ask?.Loras.FirstOrDefault(l => Find("LORA", l.Name) is null) is { } missing)
+            throw new EngineException($"LoRA「{missing.Name}」が PC に見つかりません");
         (state.Orientation, state.Size, state.Seed) = (form.Orientation, null, null);
         if (!FormParts.SameName(state.Checkpoint, model.Name))
         {
-            _step = "モデルに合う設定を調べています";
+            step("モデルに合う設定を調べています");
             state.Checkpoint = model.Name;
             var r = await ImageForm.RecommendAsync(hub, state, model.Name, model);
             (state.BaseModel, state.Steps, state.Cfg, state.Sampler, state.Scheduler) = (r.BaseModel, r.Steps, r.Cfg, r.Sampler, r.Scheduler);
         }
         // モデルに合わない・PC にない LoRA は使わない
-        var loras = form.Loras ? state.Loras.Where(l => Find("LORA", l.Name) is { } found && ModelFamilies.Fits(model.Family, found.Family)).ToList() : [];
+        var loras = ask is not null ? [.. ask.Loras.Select(l => l with { Name = Find("LORA", l.Name)!.Name })] : form.Loras ? state.Loras.Where(l => Find("LORA", l.Name) is { } found && ModelFamilies.Fits(model.Family, found.Family)).ToList() : [];
         var body = form.Text;
         if (!form.Tags)
         {
-            _step = "プロンプトを考えています（ローカルLLM）";
+            step("プロンプトを考えています（ローカルLLM）");
             body = (await hub.CallAsync<Draft>("llm_draft", new { request = form.Text, baseModel = state.BaseModel })).Body;
         }
         foreach (var l in loras)
             body = PromptText.Add(body, ImageForm.HeadsOf(hub, Find("LORA", l.Name), l.Name));
-        _step = "生成の準備をしています";
+        step("生成の準備をしています");
         var composed = await hub.CallAsync<Composed>("compose_prompt", new { body, baseModel = state.BaseModel, extraNegative = ImageForm.ExtraNegativeOf(hub, state) });
         var (width, height) = state.SizeFor(img2img: false);
         return (new RunRequest
@@ -192,7 +198,7 @@ internal sealed class PhoneCreate(CreateHub hub)
                 Loras = [.. loras.Select(l => l with { Name = ImageForm.ComfyName(l.Name) })], ClipSkip = state.ClipSkip > 1 ? state.ClipSkip : null, Hires = state.Hires,
             },
             Target = form.Count, MaxAttempts = form.Count * Math.Max(1, hub.Setting("attempts_factor", 5)), Gate = form.Gate,
-            Variables = PromptTags.Variables(body).ToDictionary(v => v, v => state.Variables.GetValueOrDefault(v, "")), WorkflowId = state.WorkflowId, Upscale = state.Upscale,
+            Variables = PromptTags.Variables(body).ToDictionary(v => v, v => state.Variables.GetValueOrDefault(v, "")), WorkflowId = state.WorkflowId, Upscale = ask is null && state.Upscale, FixedSeed = ask?.Seed,
         }, model.Name);
     }
 

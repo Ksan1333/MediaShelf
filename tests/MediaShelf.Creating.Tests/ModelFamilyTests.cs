@@ -20,6 +20,13 @@ public sealed class ModelFamilyTests : IDisposable
     [InlineData("SDXL Animagine", ModelFamily.Sdxl)]
     [InlineData("Flux.1 D", ModelFamily.Flux)]
     [InlineData("SD 1.5", ModelFamily.Sd15)]
+    [InlineData("ZImageTurbo", ModelFamily.ZImage)]
+    [InlineData("Z-Image", ModelFamily.ZImage)]
+    [InlineData("z_image", ModelFamily.ZImage)]
+    [InlineData("Qwen-Image-2.1", ModelFamily.QwenImage21)]
+    [InlineData("qwen_image_2.1", ModelFamily.QwenImage21)]
+    [InlineData("Qwen", null)]
+    [InlineData("Qwen-Image-2511", null)]
     [InlineData("Wan Video", null)]
     [InlineData("", null)]
     public void NameTellsTheFamily(string name, ModelFamily? family) => Assert.Equal(family, ModelFamilies.OfName(name));
@@ -39,6 +46,8 @@ public sealed class ModelFamilyTests : IDisposable
         Assert.Equal(ModelFamily.Anima, ModelFamilies.Of("Checkpoint", "b.safetensors", Header("b", "net.blocks.0.adaln_modulation_mlp.1.weight"), null));
         Assert.Equal(ModelFamily.Sdxl, ModelFamilies.Of("LORA", "c.safetensors", Header("c", "lora_unet_input_blocks_4_1_proj_in.alpha", "lora_te2_text_model_encoder.alpha"), null));
         Assert.Equal(ModelFamily.Flux, ModelFamilies.Of("LORA", "d.safetensors", Header("d", "lora_unet_double_blocks_0_img_attn_proj.alpha"), null));
+        Assert.Equal(ModelFamily.ZImage, ModelFamilies.Of("Checkpoint", "z.safetensors", Header("z", "model.diffusion_model.cap_pad_token"), null));
+        Assert.Equal(ModelFamily.QwenImage21, ModelFamilies.Of("Checkpoint", "q.safetensors", Header("q", "transformer_blocks.0.img_mlp.gate_up.weight"), null));
         Assert.Null(ModelFamilies.Of("LORA", "e.safetensors", Header("e", "diffusion_model.blocks.0.self_attn.q.lora_A.weight"), null)); // Wan（動画）
         File.WriteAllText(none, "壊れたファイル");
         Assert.Null(ModelFamilies.Of("LORA", "none.safetensors", none, null));

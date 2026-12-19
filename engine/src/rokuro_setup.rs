@@ -221,6 +221,24 @@ pub fn install_models(app: &AppHandle, set: Set) -> Result<Vec<String>, String> 
 
 static GGUF_BUSY: AtomicBool = AtomicBool::new(false);
 
+/// 拡張ノードの要るもの（requirements.txt）を、ComfyUI の Python に入れる（pip が PyPI から取る）。
+pub fn install_requirements(python: &Path, node: &Path) -> Result<(), String> {
+    let req = node.join("requirements.txt");
+    let status = tool_install::run_hidden(
+        python,
+        &["-s", "-m", "pip", "install", "--disable-pip-version-check", "-r", &req.display().to_string()],
+        Some(node),
+    )
+    .map_err(|e| format!("pip を動かせませんでした: {e}"))?;
+    if !status.success() {
+        return Err(format!(
+            "拡張ノードの要るもの（gguf など）を pip で入れられませんでした（終了コード {}）。ネットにつながっているかを確かめて、もう一度試してください",
+            status.code().unwrap_or(-1)
+        ));
+    }
+    Ok(())
+}
+
 /// 拡張ノード ComfyUI-GGUF を入れる（時間がかかるので、呼ぶ側で裏で動かす）。入れたら ComfyUI の再起動が要る。
 pub fn install_gguf_node(app: &AppHandle) -> Result<String, String> {
     let settings = app.state::<AppState>().store.lock().unwrap().settings().unwrap_or_default();
@@ -275,20 +293,7 @@ pub fn install_gguf_node(app: &AppHandle) -> Result<String, String> {
         return Err(format!("展開できませんでした: {e}"));
     }
     let _ = std::fs::write(dest.join(".kiln-commit"), &node.commit);
-    // requirements を入れる（pip が PyPI から取る）
-    let req = dest.join("requirements.txt");
-    let status = tool_install::run_hidden(
-        &python,
-        &["-s", "-m", "pip", "install", "--disable-pip-version-check", "-r", &req.display().to_string()],
-        Some(&dest),
-    )
-    .map_err(|e| format!("pip を動かせませんでした: {e}"))?;
-    if !status.success() {
-        return Err(format!(
-            "拡張ノードは置きましたが、要るもの（gguf など）を pip で入れられませんでした（終了コード {}）。ネットにつながっているかを確かめて、もう一度試してください",
-            status.code().unwrap_or(-1)
-        ));
-    }
+    install_requirements(&python, &dest)?;
     if had_old {
         let _ = std::fs::remove_dir_all(&old);
     }

@@ -869,7 +869,7 @@ mod tests {
         p.filename_prefix = "kiln-r0/clip".into();
         println!("GRAPH{}", build_clip_graph(&p));
     }
-    /// 実機の試し: 本物の ComfyUI（127.0.0.1:8188）で、試しの段を 1 本挽き、最後のコマから続きを挽いてつなぐ。
+    /// 実機の試し: 本物の ComfyUI（`KILN_COMFY_URL`。なければ 127.0.0.1:8188）で、試しの段を 1 本挽き、最後のコマから続きを挽いてつなぐ。
     /// `KILN_ROKURO_IMAGE` に元の画像（なければ ComfyUI の input の example.png）、`KILN_ROKURO_OUT` に書き出す場所。
     /// 段は `KILN_ROKURO_TIER`、コマ数は `KILN_ROKURO_FRAMES`、速く挽くは `KILN_ROKURO_FAST`（あれば）。
     /// `cargo test -p kiln-core --lib rokuro::tests::real_comfyui_clip_and_join -- --ignored --nocapture`
@@ -885,7 +885,7 @@ mod tests {
         let out = std::path::PathBuf::from(std::env::var("KILN_ROKURO_OUT").expect("KILN_ROKURO_OUT"));
         std::fs::create_dir_all(&out).unwrap();
         let tier = std::env::var("KILN_ROKURO_TIER").ok().and_then(|t| Tier::from_key(&t)).unwrap_or(Tier::Trial);
-        let client = ComfyClient::new("http://127.0.0.1:8188", "kiln-test-rokuro");
+        let client = ComfyClient::new(std::env::var("KILN_COMFY_URL").unwrap_or_else(|_| "http://127.0.0.1:8188".into()), "kiln-test-rokuro");
         let bytes = std::fs::read(&image).unwrap();
         let src = image::load_from_memory(&bytes).unwrap();
         let size = pick_size(tier, src.width(), src.height());

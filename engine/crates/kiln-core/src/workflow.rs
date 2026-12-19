@@ -9,6 +9,13 @@ use thiserror::Error;
 /// 同梱の標準 txt2img ワークフロー。
 const DEFAULT_TXT2IMG: &str = include_str!("../assets/txt2img_api.json");
 
+/// Qwen-Image-2.1 Turbo の公式の sigma の並び（8 ステップ。公式のワークフロー image_qwen_image_2_1_turbo_t2i）。
+pub const QWEN_TURBO_SIGMAS: &str = "1.0, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0";
+/// [`QWEN_TURBO_SIGMAS`] のステップ数。ほかのステップ数にしたときは、ふつうのサンプラーで焼く。
+pub const QWEN_TURBO_STEPS: u32 = 8;
+/// Turbo の sigma で焼くサンプラー（SamplerCustom）のノード ID。
+pub const TURBO_SAMPLER_ID: &str = "kiln_turbo_sampler";
+
 #[derive(Debug, Error, PartialEq)]
 pub enum WorkflowError {
     #[error("JSON として読めません: {0}")]
@@ -71,6 +78,39 @@ pub struct GenParams {
     /// None ならモデルのファイルに入っているものを使う
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parts: Option<ModelParts>,
+    /// モデルの種類（生成の最初に、ファイルの見出しから MediaShelf が入れる。画面からは渡さない）
+    #[serde(skip)]
+    pub kind: ModelKind,
+}
+
+/// 組み立て方を変えるモデルの種類。Z-Image と Qwen-Image-2.1（画像から作らないとき）は、標準のワークフローのままで
+/// 公式のものと同じになる（ComfyUI の既定の shift と、CLIPTextEncode の扱いが同じ。2026-12-19 に 0.49.0 のソースで確かめた）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ModelKind {
+    /// SD 1.5・SDXL・Flux・Anima など
+    #[default]
+    Standard,
+    ZImage,
+    QwenImage21,
+    /// 8 ステップに蒸留したもの。公式の決まった sigma の並びで焼く
+    QwenImage21Turbo,
+}
+
+impl ModelKind {
+    /// モデルのファイルの見出しと種類から。
+    pub fn of(contents: &crate::parts::Contents, family: Option<&crate::parts::Family>, name: &str) -> Self {
+        use crate::prompt::BaseModel;
+        match family.and_then(|f| f.base) {
+            Some(BaseModel::ZImage) => Self::ZImage,
+            Some(BaseModel::QwenImage) if crate::parts::is_qwen_turbo(contents, family, name) => Self::QwenImage21Turbo,
+            Some(BaseModel::QwenImage) => Self::QwenImage21,
+            _ => Self::Standard,
+        }
+    }
+
+    fn is_qwen(self) -> bool {
+        matches!(self, Self::QwenImage21 | Self::QwenImage21Turbo)
+    }
 }
 
 /// モデルのファイルに入っていないものを、別のファイルから読み込む（拡散モデルだけの UNET 型のモデル: Anima など）。
@@ -228,8 +268,38 @@ impl Default for GenParams {
             hires: None,
             init_image: None,
             parts: None,
+            kind: ModelKind::Standard,
         }
     }
+}
+
+/// Qwen-Image-2.1 Turbo: 1 回目のサンプラーの結果を、決まった sigma の並びで焼くサンプラーの結果に替える。
+/// もとのサンプラーは、つながっていないまま残す（ComfyUI は動かさない。画像の記録は、そこから設定を読む）。
+fn insert_turbo_sampler(g: &mut Map<String, Value>, sampler: &str, p: &GenParams) -> bool {
+    let Some(node) = g.get(sampler).filter(|n| class_of(n) == Some("KSampler")) else {
+        return false;
+    };
+    let inputs = node.get("inputs").cloned().unwrap_or(Value::Null);
+    let of = |key: &str| inputs.get(key).cloned().unwrap_or(Value::Null);
+    let (model, positive, negative, latent) = (of("model"), of("positive"), of("negative"), of("latent_image"));
+    let targets = consumers(g, sampler, 0, &[]);
+    g.insert("kiln_turbo_sigmas".into(), serde_json::json!({ "class_type": "ManualSigmas", "inputs": { "sigmas": QWEN_TURBO_SIGMAS } }));
+    g.insert(
+        "kiln_turbo_select".into(),
+        serde_json::json!({ "class_type": "KSamplerSelect", "inputs": { "sampler_name": p.sampler_name } }),
+    );
+    g.insert(
+        TURBO_SAMPLER_ID.into(),
+        serde_json::json!({
+            "class_type": "SamplerCustom",
+            "inputs": {
+                "model": model, "add_noise": true, "noise_seed": p.seed, "cfg": p.cfg, "positive": positive, "negative": negative,
+                "sampler": ["kiln_turbo_select", 0], "sigmas": ["kiln_turbo_sigmas", 0], "latent_image": latent
+            }
+        }),
+    );
+    relink(g, targets, TURBO_SAMPLER_ID, 0);
+    true
 }
 
 /// `from` の出力（スロット `slot`）を使っている入力（ノードID, 入力名）。`except` のノードは除く。
@@ -289,11 +359,12 @@ fn insert_clip_skip(g: &mut Map<String, Value>, clip_from: &str, clip_skip: Opti
 /// 1 回目のサンプラー（`sampler`）のあとに、拡大と 2 回目のサンプラーを挟む（A1111 の Hires. fix）。
 /// 1 回目の結果を使っていた入力（VAE デコードなど）は、2 回目の結果につなぎ替える。
 /// 画像で拡大する（Lanczos・アップスケールモデル）には VAE が要るので、VAE デコードが見つからなければ潜在空間で拡大する。
-fn insert_hires(g: &mut Map<String, Value>, sampler: &str, p: &GenParams, h: &HiresSpec) {
+/// `result` は 1 回目の結果が出るノード（ふつうは `sampler` と同じ）。
+fn insert_hires(g: &mut Map<String, Value>, sampler: &str, result: &str, p: &GenParams, h: &HiresSpec) {
     let Some(first) = g.get(sampler).and_then(|n| n.get("inputs")).cloned() else {
         return;
     };
-    let targets = consumers(g, sampler, 0, &[]);
+    let targets = consumers(g, result, 0, &[]);
     if targets.is_empty() {
         return;
     }
@@ -305,13 +376,15 @@ fn insert_hires(g: &mut Map<String, Value>, sampler: &str, p: &GenParams, h: &Hi
             .then(|| node.get("inputs")?.get("vae").cloned())
             .flatten()
     });
-    let latent = match (h.upscaler.trim(), vae) {
-        (HIRES_LATENT, _) | (_, None) => {
+    // Qwen-Image-2.1 の潜在は 1/16 で、LatentUpscale（1/8 として数える）では倍の大きさになる。VAE があれば画像で拡大する
+    let in_latent = h.upscaler.trim() == HIRES_LATENT && !p.kind.is_qwen();
+    let latent = match (in_latent, vae) {
+        (true, _) | (_, None) => {
             g.insert(
                 "kiln_hires_upscale".into(),
                 serde_json::json!({
                     "class_type": "LatentUpscale",
-                    "inputs": { "samples": [sampler, 0], "upscale_method": "bilinear", "width": width, "height": height, "crop": "disabled" }
+                    "inputs": { "samples": [result, 0], "upscale_method": "bilinear", "width": width, "height": height, "crop": "disabled" }
                 }),
             );
             "kiln_hires_upscale"
@@ -319,7 +392,7 @@ fn insert_hires(g: &mut Map<String, Value>, sampler: &str, p: &GenParams, h: &Hi
         (_, Some(vae)) => {
             g.insert(
                 "kiln_hires_decode".into(),
-                serde_json::json!({ "class_type": "VAEDecode", "inputs": { "samples": [sampler, 0], "vae": vae.clone() } }),
+                serde_json::json!({ "class_type": "VAEDecode", "inputs": { "samples": [result, 0], "vae": vae.clone() } }),
             );
             let mut image = "kiln_hires_decode";
             if let Some(model) = h.upscale_model() {
@@ -659,7 +732,7 @@ impl Workflow {
             };
             insert_loras(&mut g, ckpt, (&clip_from.0, clip_from.1), &p.loras);
             // Clip skip は LoRA を通したあとの CLIP に掛ける。テキストエンコーダーを別に読むモデル（SD 系の CLIP でない）には掛けない
-            if !separate_te {
+            if !separate_te && p.kind == ModelKind::Standard {
                 let clip_from = match p.loras.len() {
                     0 => ckpt.clone(),
                     n => format!("kiln_lora_{}", n - 1),
@@ -675,8 +748,14 @@ impl Workflow {
         if let (Some(sampler), Some(init), Some(vae)) = (&s.sampler, &p.init_image, init_vae) {
             insert_img2img(&mut g, sampler, vae, p, init);
         }
-        if let (Some(sampler), Some(h)) = (&s.sampler, &p.hires) {
-            insert_hires(&mut g, sampler, p, h);
+        // 途中から焼く（img2img）ときは、sigma の並びを途中から使うことになるので、ふつうのサンプラーのまま
+        let turbo = p.kind == ModelKind::QwenImage21Turbo && p.steps == QWEN_TURBO_STEPS && p.init_image.is_none();
+        let result = match &s.sampler {
+            Some(sampler) if turbo && insert_turbo_sampler(&mut g, sampler, p) => Some(TURBO_SAMPLER_ID),
+            other => other.as_deref(),
+        };
+        if let (Some(sampler), Some(result), Some(h)) = (&s.sampler, result, &p.hires) {
+            insert_hires(&mut g, sampler, result, p, h);
         }
         Value::Object(g)
     }
@@ -773,6 +852,39 @@ fn detect_slots(graph: &Map<String, Value>) -> Result<SlotMap, WorkflowError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn qwen_turbo_fires_with_the_official_sigmas() {
+        use super::*;
+        let wf = Workflow::default_txt2img();
+        let p = GenParams { kind: ModelKind::QwenImage21Turbo, steps: 8, cfg: 1.0, sampler_name: "euler".into(), scheduler: "simple".into(), seed: 7, ..Default::default() };
+        let g = wf.apply(&p);
+        let s = &g[TURBO_SAMPLER_ID]["inputs"];
+        assert_eq!((g[TURBO_SAMPLER_ID]["class_type"].as_str(), s["noise_seed"].as_u64(), s["cfg"].as_f64()), (Some("SamplerCustom"), Some(7), Some(1.0)));
+        assert_eq!(g["kiln_turbo_sigmas"]["inputs"]["sigmas"], QWEN_TURBO_SIGMAS);
+        assert_eq!(QWEN_TURBO_SIGMAS.split(',').count() as u32, QWEN_TURBO_STEPS + 1);
+        assert_eq!((&s["model"], &s["positive"], &s["negative"], &s["latent_image"]), (&g["3"]["inputs"]["model"], &g["3"]["inputs"]["positive"], &g["3"]["inputs"]["negative"], &g["3"]["inputs"]["latent_image"]));
+        assert_eq!(g["8"]["inputs"]["samples"], serde_json::json!([TURBO_SAMPLER_ID, 0]), "画像は Turbo のサンプラーの結果から");
+        // 記録は、残したもとのサンプラーから読める
+        let sum = crate::metadata::summarize_comfy(&g).unwrap();
+        assert_eq!((sum.steps, sum.seed, sum.sampler.as_deref()), (Some(8), Some(7), Some("euler")));
+        // 高解像度化は Turbo の結果を、潜在のままではなく画像で広げる
+        let hires = HiresSpec { scale: 1.5, steps: 8, denoise: 0.4, cfg: None, upscaler: HIRES_LATENT.into() };
+        let g = wf.apply(&GenParams { hires: Some(hires.clone()), ..p.clone() });
+        assert_eq!(g["kiln_hires_decode"]["inputs"]["samples"], serde_json::json!([TURBO_SAMPLER_ID, 0]));
+        assert!(g.get("kiln_hires_upscale").is_none());
+        assert_eq!(g["8"]["inputs"]["samples"], serde_json::json!(["kiln_hires_sampler", 0]));
+        // 8 ステップでない・img2img・ふつうの Qwen-Image-2.1 は、ふつうのサンプラー
+        let init = InitImage { path: "a.png".into(), denoise: 0.5, uploaded: None };
+        for other in [GenParams { steps: 12, ..p.clone() }, GenParams { init_image: Some(init), ..p.clone() }, GenParams { kind: ModelKind::QwenImage21, ..p.clone() }] {
+            let g = wf.apply(&other);
+            assert!(g.get(TURBO_SAMPLER_ID).is_none() && g["8"]["inputs"]["samples"] == serde_json::json!(["3", 0]));
+        }
+        // ほかのモデルは、今までどおり潜在で広げる
+        assert!(wf.apply(&GenParams { hires: Some(hires), ..Default::default() }).get("kiln_hires_upscale").is_some());
+        // Clip skip は SD 系だけ
+        assert!(wf.apply(&GenParams { clip_skip: Some(2), kind: ModelKind::ZImage, ..Default::default() }).get(CLIP_SKIP_NODE_ID).is_none());
+    }
+
     #[test]
     fn checks_imported_workflows() {
         use super::*;

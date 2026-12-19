@@ -8,12 +8,14 @@
 //!   テキストエンコーダー・VAE を取り出すときのもの（comfy/supported_models の text_encoder_key_prefix・vae_key_prefix）
 //! - Anima は、拡散モデルに Qwen3 の出力を受ける層（`llm_adapter`）があることか、Civitai の付随情報のベースモデル・置き場所の
 //!   フォルダ名で見分け、公式（Hugging Face の circlestone-labs/Anima の README とワークフロー）と同じテキストエンコーダー・VAE を勧める
+//! - Z-Image と Qwen-Image-2.1 も同じ（層の名前は 2026-12-19 に公式のファイルの見出しで確かめた。値の出どころは `docs/spec.md`）。
+//!   一体型（テキストエンコーダー・VAE 入り）のファイルでも、設定をそろえるために種類は見分ける
 
 use std::{fs::File, io::Read, path::Path};
 
 use serde::Serialize;
 
-use crate::workflow::ModelParts;
+use crate::{prompt::BaseModel, workflow::ModelParts};
 
 /// ComfyUI がチェックポイントの中のテキストエンコーダーとみなす名前の先頭。
 const TEXT_ENCODER_PREFIXES: [&str; 4] = ["cond_stage_model.", "conditioner.embedders.", "text_encoders.", "text_encoder."];
@@ -31,6 +33,12 @@ pub struct Contents {
     pub vae: bool,
     /// Anima の拡散モデル（Qwen3 の出力を受ける層 `llm_adapter` がある）
     pub anima: bool,
+    /// Z-Image の拡散モデル（`cap_pad_token` がある。ComfyUI の見分け方と同じ。もとの Lumina 2 にはない）
+    pub z_image: bool,
+    /// Qwen-Image-2.1 の拡散モデル（1 つにまとめた MLP `img_mlp.gate_up` がある。前の Qwen-Image にはない）
+    pub qwen_image_21: bool,
+    /// Qwen-Image-2.1 の Turbo（注意の設定 `comfy_attention` が入っている）
+    pub qwen_image_21_turbo: bool,
 }
 
 impl Contents {
@@ -53,7 +61,17 @@ pub fn contents_of_keys<'a>(keys: impl IntoIterator<Item = &'a str>) -> Contents
         if k.contains("llm_adapter.") {
             c.anima = true;
         }
+        if k == "cap_pad_token" || k.ends_with(".cap_pad_token") {
+            c.z_image = true;
+        }
+        if k.contains("transformer_blocks.") && k.contains(".img_mlp.gate_up.") {
+            c.qwen_image_21 = true;
+        }
+        if k.contains("transformer_blocks.") && k.contains(".comfy_attention.") {
+            c.qwen_image_21_turbo = true;
+        }
     }
+    c.qwen_image_21_turbo &= c.qwen_image_21;
     c
 }
 
@@ -99,6 +117,11 @@ pub struct Family {
     pub name: &'static str,
     /// CLIPLoader の type
     pub clip_type: &'static str,
+    /// 要る ComfyUI の最低の版（今までの版で動くなら None）
+    pub min_comfy: Option<&'static str>,
+    /// このモデルの設定（`prompt::BaseModel`）。決まった種類がなければ None
+    #[serde(skip)]
+    pub base: Option<BaseModel>,
     pub text_encoder: PartFile,
     pub vae: PartFile,
     /// 名前が違っても使えるテキストエンコーダー・VAE か（ファイル名を小文字にしたもの。量子化した版など）
@@ -113,6 +136,8 @@ pub struct Family {
 pub static ANIMA: Family = Family {
     name: "Anima",
     clip_type: "stable_diffusion",
+    min_comfy: None,
+    base: None,
     text_encoder: PartFile {
         kind: "TextEncoder",
         file: "qwen_3_06b_base.safetensors",
@@ -132,15 +157,130 @@ pub static ANIMA: Family = Family {
         license: "circlestone-labs-non-commercial-license",
     },
     text_encoder_like: |n| n.contains("qwen") && ["0.6b", "06b", "0_6b", "0-6b"].iter().any(|s| n.contains(s)),
-    vae_like: |n| n.contains("qwen") && n.contains("vae"),
+    // Qwen-Image-2.1 の VAE は別のもの
+    vae_like: |n| n.contains("qwen") && n.contains("vae") && !is_qwen_21(n),
 };
+
+const Z_IMAGE_REPO: &str = "Comfy-Org/z_image_turbo";
+const QWEN_21_REPO: &str = "Comfy-Org/Qwen-Image-2.1";
+const QWEN_21_LICENSE: &str = "qwen-research（非商用）";
+
+/// Z-Image（Alibaba Tongyi-MAI。ファイルは Comfy-Org の詰め直し）。公式のワークフロー image_z_image_turbo_int8 のとおり。
+/// テキストエンコーダーは Qwen3-4B（CLIPLoader の type は lumina2）、VAE は Flux.1 と同じもの。
+pub static Z_IMAGE: Family = Family {
+    name: "Z-Image",
+    clip_type: "lumina2",
+    min_comfy: None,
+    base: Some(BaseModel::ZImage),
+    text_encoder: PartFile {
+        kind: "TextEncoder",
+        file: "qwen_3_4b_fp8_mixed.safetensors",
+        repo: Z_IMAGE_REPO,
+        path: "split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors",
+        size: 5_631_994_051,
+        sha256: "72450b19758172c5a7273cf7de729d1c17e7f434a104a00167624cba94f68f15",
+        license: "apache-2.0",
+    },
+    vae: PartFile {
+        kind: "VAE",
+        file: "ae.safetensors",
+        repo: Z_IMAGE_REPO,
+        path: "split_files/vae/ae.safetensors",
+        size: 335_304_388,
+        sha256: "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38",
+        license: "apache-2.0",
+    },
+    text_encoder_like: |n| n.contains("qwen") && !n.contains("vl") && ["3-4b", "3_4b", "34b"].iter().any(|s| n.contains(s)),
+    vae_like: |n| n.contains("flux") && n.contains("vae") && !n.contains("flux2") && !n.contains("flux.2") && !n.contains("flux_2"),
+};
+
+/// Qwen-Image-2.1（Alibaba Qwen。ファイルは Comfy-Org の詰め直し）。公式のワークフロー image_qwen_image_2_1_t2i のとおり、
+/// テキストエンコーダーは Qwen3-VL-8B（CLIPLoader の type は qwen_image）。12 GB の GPU 向けに、公式の軽い版（W4A8）を勧める。
+pub static QWEN_IMAGE_21: Family = Family {
+    name: "Qwen-Image-2.1",
+    clip_type: "qwen_image",
+    min_comfy: Some("0.37.0"),
+    base: Some(BaseModel::QwenImage),
+    text_encoder: PartFile {
+        kind: "TextEncoder",
+        file: "qwen3vl_8b_w4a8.safetensors",
+        repo: QWEN_21_REPO,
+        path: "text_encoders/qwen3vl_8b_w4a8.safetensors",
+        size: 6_312_105_364,
+        sha256: "7754425e55e7bea2bfde4dde59a4cc236cb44e5ee9c215ea66ef8d47012824eb",
+        license: QWEN_21_LICENSE,
+    },
+    vae: PartFile {
+        kind: "VAE",
+        file: "qwen_image_2.1_vae_bf16.safetensors",
+        repo: QWEN_21_REPO,
+        path: "vae/qwen_image_2.1_vae_bf16.safetensors",
+        size: 675_509_688,
+        sha256: "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9",
+        license: QWEN_21_LICENSE,
+    },
+    text_encoder_like: |n| ["qwen3vl", "qwen3-vl", "qwen3_vl", "qwen_3_vl"].iter().any(|s| n.contains(s)) && n.contains("8b"),
+    vae_like: |n| n.contains("vae") && is_qwen_21(n),
+};
+
+/// 名前が Qwen-Image-2.1 のものか（前の Qwen-Image・2509・2511・2512 は別のモデル）。
+fn is_qwen_21(s: &str) -> bool {
+    let n: String = s.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect();
+    n.contains("qwenimage21") || n.contains("qwen21")
+}
+
+/// サイトのベースモデルの名前・置き場所のフォルダ名から（ファイル名では決めない）。
+pub fn family_named(s: &str) -> Option<&'static Family> {
+    let n: String = s.to_lowercase().chars().filter(char::is_ascii_alphanumeric).collect();
+    if n == "anima" {
+        Some(&ANIMA)
+    } else if n.starts_with("zimage") {
+        Some(&Z_IMAGE)
+    } else if is_qwen_21(s) {
+        Some(&QWEN_IMAGE_21)
+    } else {
+        None
+    }
+}
 
 /// 拡散モデルだけのモデルの種類を見分ける（見出し・Civitai の付随情報のベースモデル・置き場所のフォルダ名）。分からなければ None。
 pub fn family_of(contents: &Contents, base_model: Option<&str>, name: &str) -> Option<&'static Family> {
-    let is_anima = |s: &str| s.trim().eq_ignore_ascii_case("anima");
+    if contents.anima {
+        return Some(&ANIMA);
+    }
+    if contents.z_image {
+        return Some(&Z_IMAGE);
+    }
+    if contents.qwen_image_21 {
+        return Some(&QWEN_IMAGE_21);
+    }
     let path = name.replace('\\', "/");
     let folder = path.rsplit_once('/').map(|(d, _)| d).unwrap_or("");
-    (contents.anima || base_model.is_some_and(is_anima) || folder.split('/').any(is_anima)).then_some(&ANIMA)
+    base_model.and_then(family_named).or_else(|| folder.split('/').find_map(family_named))
+}
+
+/// 蒸留した Qwen-Image-2.1（Turbo）か。見出しで分からなければ、ファイル名で見る。
+pub fn is_qwen_turbo(contents: &Contents, family: Option<&Family>, name: &str) -> bool {
+    family.is_some_and(|f| f.base == Some(BaseModel::QwenImage)) && (contents.qwen_image_21_turbo || file_key(name).contains("turbo"))
+}
+
+/// 版の文字列（"0.37.0"・"v0.49.0"）を比べられる形に。読めなければ None。
+fn version(s: &str) -> Option<[u32; 3]> {
+    let mut out = [0; 3];
+    let mut parts = s.trim().trim_start_matches('v').split(['.', '-', '+']);
+    for (i, slot) in out.iter_mut().enumerate() {
+        match parts.next().map(str::parse) {
+            Some(Ok(n)) => *slot = n,
+            _ if i == 0 => return None,
+            _ => break,
+        }
+    }
+    Some(out)
+}
+
+/// 動いている ComfyUI（`have`）が、要る版より古いか。版が分からなければ、止めない。
+pub fn too_old(have: Option<&str>, need: Option<&str>) -> bool {
+    matches!((have.and_then(version), need.and_then(version)), (Some(h), Some(n)) if h < n)
 }
 
 /// フォルダを除いたファイル名（小文字）。
@@ -203,7 +343,7 @@ mod tests {
     fn tells_full_checkpoints_from_diffusion_only_files() {
         // SDXL 系のチェックポイント（拡散モデル・CLIP・VAE）
         let sdxl = contents_of_keys(["model.diffusion_model.input_blocks.0.0.weight", "conditioner.embedders.0.transformer.text_model.embeddings.position_ids", "first_stage_model.decoder.conv_in.weight"]);
-        assert_eq!(sdxl, Contents { text_encoder: true, vae: true, anima: false });
+        assert_eq!(sdxl, Contents { text_encoder: true, vae: true, ..Default::default() });
         assert!(!sdxl.needs_parts());
         // ComfyUI で 1 つにまとめたもの（text_encoders.・vae.）
         let aio = contents_of_keys(["model.diffusion_model.layers.0.attention.qkv.weight", "text_encoders.qwen3_4b.transformer.model.norm.weight", "vae.decoder.conv_in.weight"]);
@@ -212,7 +352,7 @@ mod tests {
         assert!(contents_of_keys(["cond_stage_model.transformer.text_model.final_layer_norm.weight"]).text_encoder);
         // Anima の拡散モデルだけのファイル
         let anima = contents_of_keys(["net.blocks.0.self_attn.q_proj.weight", "net.llm_adapter.blocks.0.cross_attn.q_proj.weight", "net.final_layer.linear.weight"]);
-        assert_eq!(anima, Contents { text_encoder: false, vae: false, anima: true });
+        assert_eq!(anima, Contents { anima: true, ..Default::default() });
         assert!(anima.needs_parts());
     }
 
@@ -226,7 +366,7 @@ mod tests {
         bytes.extend_from_slice(header);
         bytes.extend_from_slice(&[0, 0, 0, 0]);
         std::fs::write(&file, &bytes).unwrap();
-        assert_eq!(inspect(&file), Some(Contents { text_encoder: false, vae: false, anima: true }));
+        assert_eq!(inspect(&file), Some(Contents { anima: true, ..Default::default() }));
         // 壊れた見出し・safetensors でないもの・ないファイルは見ない
         std::fs::write(dir.join("broken.safetensors"), [255u8; 16]).unwrap();
         assert_eq!(inspect(&dir.join("broken.safetensors")), None);
@@ -259,6 +399,75 @@ mod tests {
         assert_eq!(ANIMA.pick_vae(&["rain-vae.safetensors".to_string()]), None);
     }
 
+    /// 公式のファイルの見出しにある名前（2026-12-19 に Hugging Face から見出しだけを取って確かめた）。
+    #[test]
+    fn knows_z_image_and_qwen_image_21_by_their_layers() {
+        let z = contents_of_keys(["cap_embedder.0.weight", "cap_pad_token", "layers.0.attention.qkv.weight", "noise_refiner.0.attention.qkv.weight", "x_pad_token"]);
+        assert_eq!(z, Contents { z_image: true, ..Default::default() });
+        assert_eq!(family_of(&z, None, "rain.safetensors").map(|f| (f.name, f.clip_type, f.min_comfy)), Some(("Z-Image", "lumina2", None)));
+        // 一体型（テキストエンコーダー・VAE 入り）でも種類は分かる
+        let aio = contents_of_keys(["model.diffusion_model.cap_pad_token", "text_encoders.qwen3_4b.transformer.model.norm.weight", "vae.decoder.conv_in.weight"]);
+        assert!(aio.z_image && !aio.needs_parts());
+        // Lumina 2 には cap_pad_token がない
+        assert_eq!(contents_of_keys(["cap_embedder.0.weight", "noise_refiner.0.attention.qkv.weight"]), Contents::default());
+
+        let q = contents_of_keys(["transformer_blocks.0.img_mlp.gate_up.weight", "txt_in.text_norm.weight", "img_in.weight"]);
+        assert_eq!(q, Contents { qwen_image_21: true, ..Default::default() });
+        let f = family_of(&q, None, "rain.safetensors").unwrap();
+        assert_eq!((f.name, f.clip_type, f.min_comfy), ("Qwen-Image-2.1", "qwen_image", Some("0.37.0")));
+        assert!(!is_qwen_turbo(&q, Some(f), "qwen_image_2.1_int8_convrot.safetensors"));
+        assert!(is_qwen_turbo(&q, Some(f), r"Qwen\qwen_image_2.1_turbo_bf16.safetensors"));
+        let turbo = contents_of_keys(["transformer_blocks.0.attn.comfy_attention.config", "transformer_blocks.0.img_mlp.gate_up.weight"]);
+        assert!(is_qwen_turbo(&turbo, Some(f), "rain.safetensors"));
+        // 前の Qwen-Image（gate_up がない）は、別のモデル
+        assert_eq!(contents_of_keys(["transformer_blocks.0.img_mlp.net.0.proj.weight", "txt_in.weight"]), Contents::default());
+        assert!(!is_qwen_turbo(&z, Some(&Z_IMAGE), "z_image_turbo.safetensors"));
+    }
+
+    #[test]
+    fn knows_the_new_families_by_base_model_and_folder() {
+        let name = |base: Option<&str>, file: &str| family_of(&Contents::default(), base, file).map(|f| f.name);
+        for base in ["ZImageTurbo", "Z-Image Turbo", "ZImageBase"] {
+            assert_eq!(name(Some(base), "rain.safetensors"), Some("Z-Image"), "{base}");
+        }
+        assert_eq!(name(None, r"Z-Image\rain.safetensors"), Some("Z-Image"));
+        assert_eq!(name(Some("Qwen Image 2.1"), "rain.safetensors"), Some("Qwen-Image-2.1"));
+        assert_eq!(name(None, "Qwen-Image-2.1/rain.safetensors"), Some("Qwen-Image-2.1"));
+        // 前の Qwen-Image・ファイル名だけでは決めない
+        for base in ["Qwen", "Qwen-Image", "Qwen-Image-2512", "Illustrious"] {
+            assert_eq!(name(Some(base), "rain.safetensors"), None, "{base}");
+        }
+        assert_eq!(name(None, "z_image_rain.safetensors"), None);
+    }
+
+    /// 組ごとに違うテキストエンコーダー・VAE を勧める（名前が似ていても混ざらない）。
+    #[test]
+    fn each_family_gets_its_own_parts() {
+        let te: Vec<String> = ["qwen_3_06b_base.safetensors", "qwen_3_4b.safetensors", "qwen3vl_8b_int8_convrot.safetensors", "umt5_xxl_fp8.safetensors"].map(String::from).to_vec();
+        let vae: Vec<String> = ["qwen_image_vae.safetensors", "ae.safetensors", "qwen_image_2.1_vae_bf16.safetensors", "wan2.2_vae.safetensors"].map(String::from).to_vec();
+        let pick = |f: &Family| (f.pick_text_encoder(&te).unwrap().as_str().to_string(), f.pick_vae(&vae).unwrap().as_str().to_string());
+        assert_eq!(pick(&ANIMA), ("qwen_3_06b_base.safetensors".into(), "qwen_image_vae.safetensors".into()));
+        assert_eq!(pick(&Z_IMAGE), ("qwen_3_4b.safetensors".into(), "ae.safetensors".into()));
+        assert_eq!(pick(&QWEN_IMAGE_21), ("qwen3vl_8b_int8_convrot.safetensors".into(), "qwen_image_2.1_vae_bf16.safetensors".into()));
+        assert_eq!(ANIMA.pick_vae(&["qwen_image_2.1_vae_bf16.safetensors".to_string()]), None);
+        assert_eq!(QWEN_IMAGE_21.pick_vae(&["qwen_image_vae.safetensors".to_string()]), None);
+        assert_eq!(Z_IMAGE.pick_text_encoder(&["qwen3vl_4b.safetensors".to_string()]), None);
+        for f in [&ANIMA, &Z_IMAGE, &QWEN_IMAGE_21] {
+            for p in [&f.text_encoder, &f.vae] {
+                assert!(p.sha256.len() == 64 && p.path.ends_with(p.file) && p.size > 0, "{}", p.file);
+            }
+        }
+    }
+
+    #[test]
+    fn compares_comfyui_versions() {
+        assert!(too_old(Some("0.34.0"), Some("0.37.0")));
+        assert!(too_old(Some("v0.9.9"), Some("0.37.0")), "文字ではなく数で比べる");
+        assert!(!too_old(Some("0.37.0"), Some("0.37.0")) && !too_old(Some("0.49.0"), Some("0.37.0")) && !too_old(Some("1.0"), Some("0.37.0")));
+        // 分からない・要らないなら、止めない
+        assert!(!too_old(None, Some("0.37.0")) && !too_old(Some("nightly"), Some("0.37.0")) && !too_old(Some("0.1.0"), None));
+    }
+
     #[test]
     fn says_what_is_missing_before_firing() {
         let anima = Contents { anima: true, ..Default::default() };
@@ -268,7 +477,7 @@ mod tests {
         let both = ModelParts { vae: Some("qwen_image_vae.safetensors".into()), ..parts };
         assert!(missing(&anima, Some(&both)).is_empty());
         // ふつうのチェックポイントは何も要らない
-        assert!(missing(&Contents { text_encoder: true, vae: true, anima: false }, None).is_empty());
+        assert!(missing(&Contents { text_encoder: true, vae: true, ..Default::default() }, None).is_empty());
 
         let msg = missing_message(r"Anima\rain-unet-v1.safetensors", Some(&ANIMA), &missing(&anima, None));
         assert!(msg.contains("テキストエンコーダー（CLIP）とVAE"), "{msg}");

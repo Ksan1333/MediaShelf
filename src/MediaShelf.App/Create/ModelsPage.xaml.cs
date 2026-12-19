@@ -99,6 +99,16 @@ public partial class ModelsPage : UserControl, ICreatePage
 
     private void OnReload(object sender, RoutedEventArgs e) => OnChanged();
 
+    private void OnRecommended(object sender, RoutedEventArgs e) => _shell.OpenGuide("models");
+
+    private async void OnComfyUpdate(object sender, RoutedEventArgs e)
+    {
+        ComfyUpdateButton.IsEnabled = false;
+        await ComfyUpdate.UpdateAsync(_shell, _hub);
+        ComfyUpdateButton.IsEnabled = true;
+        ShowRows();
+    }
+
     private async Task LoadAsync()
     {
         _stale = false;
@@ -120,6 +130,9 @@ public partial class ModelsPage : UserControl, ICreatePage
         OffText.Text = off.Count == 0 ? "なし" : $"{off.Count:N0} 件・{Sizes.Text(off.Sum(m => m.Size))}";
         ArchiveText.Text = _hub.IsReady && _hub.Store.ArchiveRoot is { } archive ? archive : "まだ決めていません";
         ArchiveText.ToolTip = ArchiveText.Text;
+        var old = ModelFamilies.NeedsNewer([.. on.Where(m => m.Kind == "Checkpoint").Select(m => m.Family)], ComfyUpdate.VersionOf(_hub));
+        ComfyOld.Visibility = old is null ? Visibility.Collapsed : Visibility.Visible;
+        ComfyOldText.Text = old is { } need ? $"{ModelFamilies.Label(need.Family)} には ComfyUI の更新が要ります（今は {need.Have}、要るのは {need.Need} 以上）" : "";
         (TabAll.Tag, TabOn.Tag, TabOff.Tag) = ($"{_models.Count:N0}", $"{on.Count:N0}", $"{off.Count:N0}");
 
         var words = SearchPart.Text.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);

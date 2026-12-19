@@ -476,6 +476,17 @@ public sealed class KilnStore
         SELECT * FROM (SELECT id, label, target, status, scheduled_at, run_id, message, created_at, kind FROM queue WHERE status NOT IN ('running','pending') ORDER BY id DESC LIMIT @1)
         """, r => new KilnQueueItem(r.Long(), r.Str(), r.Int(), r.Str(), r.LongN(), r.LongN(), r.StrN(), r.Long(), r.Str()), finished);
 
+    /// <summary>ほかのアプリの依頼（受け付けの番号で引く）。なければ null。画像は、品質の確かめを通ったものだけ。</summary>
+    public KilnAppJob? AppJob(string job)
+    {
+        List<KilnAppImage> images = Many("SELECT path, width, height, seed FROM app_images WHERE job=@1 AND verdict='fired' ORDER BY id", r => new KilnAppImage(r.Str(), r.Int(), r.Int(), r.Long()), job);
+        return Many("""
+            SELECT a.app, a.queue_id, a.run_id, a.message, COALESCE(q.target, r.target, 0), q.status, q.message, r.status,
+                   (SELECT COUNT(*) FROM queue p WHERE p.status='running' OR p.status='pending' AND p.position < q.position)
+            FROM app_jobs a LEFT JOIN queue q ON q.id=a.queue_id LEFT JOIN runs r ON r.id=a.run_id WHERE a.job=@1
+            """, r => new KilnAppJob(r.Str(), r.Long(), r.LongN(), r.StrN(), r.Int(), r.StrN(), r.StrN(), r.StrN(), r.Int(), images), job).FirstOrDefault();
+    }
+
     public bool QueuePaused => One<string>("SELECT value FROM settings WHERE key='queue_paused'") == "1";
 
     /// <summary>

@@ -114,6 +114,7 @@ pub fn request_from_image(app: &AppHandle, id: i64, mode: RerunMode) -> Result<s
             .filter(|p| Path::new(p).is_file())
             .map(|p| InitImage { path: p.clone(), denoise: img.init_denoise.unwrap_or(INIT_DENOISE), uploaded: None }),
         parts: extras.parts.clone(),
+        kind: Default::default(), // 生成を始めるときに、モデルのファイルから決める
     };
     let upscaled = img.upscaled.as_ref().filter(|p| Path::new(p).is_file()).cloned();
     let attempts = settings.attempts_factor.max(1);

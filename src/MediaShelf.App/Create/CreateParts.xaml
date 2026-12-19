@@ -45,6 +45,11 @@
         <Setter Property="Padding" Value="12,5" />
         <Setter Property="FontSize" Value="13" />
         <Setter Property="Margin" Value="0,0,8,8" />
+        <Style.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <!-- 画面の中のタブ・選ぶ札 -->

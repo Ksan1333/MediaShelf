@@ -71,7 +71,12 @@ public sealed record RunRequest
     public bool Upscale { get; init; }
     public AfterFire? Rokuro { get; init; }
     public ExploreRequest? Explore { get; init; }
+    /// <summary>ほかのアプリの依頼（できた画像を生成結果に入れない）。</summary>
+    public AppJob? App { get; init; }
 }
+
+/// <summary>頼んだアプリの名前と、受け付けの番号。</summary>
+public sealed record AppJob(string Name, string Job);
 
 public sealed record ClipSource(string SourceKind, long? SourceId, string SourcePath, string? SourcePrompt, long? ParentClipId, string Motion);
 

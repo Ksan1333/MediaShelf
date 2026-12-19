@@ -1,4 +1,4 @@
--- kiln.db の表の形（版 15）。見本の画面とテストで使う。本物は生成エンジンが作る（engine/crates/kiln-core/src/store.rs）
+-- kiln.db の表の形（版 16）。見本の画面とテストで使う。本物は生成エンジンが作る（engine/crates/kiln-core/src/store.rs）
 CREATE TABLE runs (
     id INTEGER PRIMARY KEY,
     prompt TEXT NOT NULL,
@@ -174,4 +174,23 @@ CREATE INDEX ref_accounts_name ON ref_accounts(source, username);
 CREATE INDEX refs_author ON refs(source, author);
 CREATE INDEX clips_source ON clips(source_kind, source_id);
 CREATE INDEX clips_job ON clips(job_id);
-PRAGMA user_version=15;
+CREATE TABLE app_jobs (
+    job TEXT PRIMARY KEY,
+    app TEXT NOT NULL,
+    queue_id INTEGER NOT NULL,
+    run_id INTEGER,
+    message TEXT,
+    created_at INTEGER NOT NULL
+    );
+CREATE TABLE app_images (
+    id INTEGER PRIMARY KEY,
+    job TEXT NOT NULL REFERENCES app_jobs(job) ON DELETE CASCADE,
+    path TEXT NOT NULL UNIQUE,
+    verdict TEXT NOT NULL,
+    seed INTEGER,
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+    );
+CREATE INDEX app_images_job ON app_images(job);
+PRAGMA user_version=16;

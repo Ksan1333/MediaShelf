@@ -49,7 +49,9 @@ pub const MIN_LIKED: usize = 3;
 /// Civitai の baseModel の文字列を、Kiln のベースモデルに読み替える。
 pub fn base_from_civitai(s: &str) -> Option<BaseModel> {
     let t = s.to_ascii_lowercase();
-    if t.contains("pony") {
+    if let Some(b) = crate::parts::family_named(s).and_then(|f| f.base) {
+        Some(b)
+    } else if t.contains("pony") {
         Some(BaseModel::Pony)
     } else if t.contains("illustrious") || t.contains("noobai") {
         Some(BaseModel::Illustrious)
@@ -72,12 +74,22 @@ fn defaults(base: BaseModel) -> (u32, f32, &'static str, &'static str) {
         BaseModel::Pony => (25, 7.0, "euler_ancestral", "normal"),
         BaseModel::Illustrious => (28, 5.5, "euler_ancestral", "normal"),
         BaseModel::Flux => (20, 1.0, "euler", "simple"),
+        // 公式の ComfyUI のワークフローの値（image_z_image_turbo・image_qwen_image_2_1_t2i。2026-12-19）
+        BaseModel::ZImage => (8, 1.0, "res_multistep", "simple"),
+        BaseModel::QwenImage => (25, 1.0, "euler", "simple"),
     }
 }
 
 /// モデル名から、少ステップ向けのモデルかを読み取る: (ステップ数, CFG, サンプラー, スケジューラー, 理由)
-fn name_hint(checkpoint: &str) -> Option<(u32, f32, &'static str, &'static str, &'static str)> {
+fn name_hint(base: BaseModel, checkpoint: &str) -> Option<(u32, f32, &'static str, &'static str, &'static str)> {
     let n = checkpoint.to_ascii_lowercase();
+    // Z-Image は、もともと少ステップ（Turbo）の値。SDXL の Turbo の値を当てない
+    if base == BaseModel::ZImage {
+        return None;
+    }
+    if base == BaseModel::QwenImage {
+        return n.contains("turbo").then_some((8, 1.0, "euler", "simple", "Qwen-Image-2.1 の Turbo なので、公式の 8 ステップにしました"));
+    }
     if n.contains("lcm") {
         Some((
             8,
@@ -172,7 +184,7 @@ pub fn recommend(input: &AutoInput, history: &[TrendRow]) -> Recommendation {
     let (mut sampler, mut scheduler) = (sampler.to_string(), scheduler.to_string());
     reasons.push("ベースモデルの定番の設定から始めました".to_string());
 
-    if let Some((s, c, sa, sc, why)) = name_hint(&input.checkpoint) {
+    if let Some((s, c, sa, sc, why)) = name_hint(base, &input.checkpoint) {
         (steps, cfg, sampler, scheduler) = (s, c, sa.into(), sc.into());
         reasons.push(why.to_string());
     }
@@ -271,6 +283,20 @@ mod tests {
         );
         let r = recommend(&input(BaseModel::Sd15, ""), &[]);
         assert_eq!((r.width, r.height), (512, 768));
+    }
+
+    /// 公式の ComfyUI のワークフローの値（2026-12-19 に写した。変えるときは公式を見てから）。
+    #[test]
+    fn z_image_and_qwen_image_use_the_official_values() {
+        let of = |base: &str, file: &str| {
+            let mut i = input(BaseModel::Illustrious, file);
+            i.checkpoint_base = Some(base.into());
+            let r = recommend(&i, &[]);
+            (r.base_model, r.steps, r.cfg, r.sampler, r.scheduler)
+        };
+        assert_eq!(of("ZImageTurbo", "z-image-turbo-fp8-aio.safetensors"), (BaseModel::ZImage, 8, 1.0, "res_multistep".into(), "simple".into()));
+        assert_eq!(of("Qwen-Image-2.1", "qwen_image_2.1_int8_convrot.safetensors"), (BaseModel::QwenImage, 25, 1.0, "euler".into(), "simple".into()));
+        assert_eq!(of("Qwen-Image-2.1", "qwen_image_2.1_turbo_int8_convrot.safetensors"), (BaseModel::QwenImage, 8, 1.0, "euler".into(), "simple".into()));
     }
 
     #[test]

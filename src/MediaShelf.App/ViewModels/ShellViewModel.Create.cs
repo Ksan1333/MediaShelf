@@ -107,6 +107,16 @@ public sealed partial class ShellViewModel
     /// <summary>次に出すプロンプトの画面で、キャラクターの一覧を開く。</summary>
     internal bool WantsCharacters { get; set; }
 
+    /// <summary>「生成のコツ」を、決まった節で開く。</summary>
+    internal void OpenGuide(string part)
+    {
+        WantsGuidePart = part;
+        OpenCreatePage(GuideLabel);
+    }
+
+    /// <summary>次に出す「生成のコツ」で開く節。</summary>
+    internal string? WantsGuidePart { get; set; }
+
     private StatusActivity? _runActivity;
     private readonly Dictionary<CreateDownload, StatusActivity> _downloadActivities = [];
     private readonly HashSet<CreateDownload> _watchedDownloads = [];

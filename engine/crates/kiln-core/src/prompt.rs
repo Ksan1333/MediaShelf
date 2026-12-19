@@ -13,6 +13,10 @@ pub enum BaseModel {
     Pony,
     Illustrious,
     Flux,
+    /// Z-Image（Turbo）。ネガティブは効かない
+    ZImage,
+    /// Qwen-Image-2.1
+    QwenImage,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -24,9 +28,9 @@ pub enum Orientation {
 }
 
 impl BaseModel {
-    /// タグ列で書くモデルか（Flux は自然文）。
+    /// タグ列で書くモデルか（Flux・Z-Image・Qwen-Image-2.1 は自然文）。
     pub fn uses_tags(self) -> bool {
-        !matches!(self, BaseModel::Flux)
+        !matches!(self, BaseModel::Flux | BaseModel::ZImage | BaseModel::QwenImage)
     }
 
     pub fn quality_tags(self) -> &'static [&'static str] {
@@ -34,7 +38,7 @@ impl BaseModel {
             BaseModel::Pony => &["score_9", "score_8_up", "score_7_up"],
             BaseModel::Illustrious => &["masterpiece", "best quality", "very aesthetic"],
             BaseModel::Sdxl | BaseModel::Sd15 => &["masterpiece", "best quality"],
-            BaseModel::Flux => &[],
+            BaseModel::Flux | BaseModel::ZImage | BaseModel::QwenImage => &[],
         }
     }
 
@@ -63,7 +67,7 @@ impl BaseModel {
             "text",
         ];
         match self {
-            BaseModel::Flux => &[],
+            BaseModel::Flux | BaseModel::ZImage | BaseModel::QwenImage => &[],
             BaseModel::Pony => PONY,
             _ => COMMON,
         }

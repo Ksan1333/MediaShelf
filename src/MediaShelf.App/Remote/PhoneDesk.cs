@@ -12,7 +12,7 @@ namespace MediaShelf.App.Remote;
 /// 作るは <see cref="PhoneCreate"/> がする。
 /// どちらも画面のスレッドで動かす（PC の画面の操作とぶつからないように）。絵だけは裏で作る。
 /// </summary>
-internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Func<CollectView?> collect, PhoneCreate? create = null)
+internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Func<CollectView?> collect, PhoneCreate? create = null, AppRequests? apps = null)
 {
     private static readonly HashSet<string> CollectOps = new(StringComparer.Ordinal)
     {
@@ -33,7 +33,7 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
     public bool IsCollecting => _collect?.HasActiveDownloads == true;
 
     /// <summary>スマホから頼まれた生成の準備をしているか。</summary>
-    public bool IsCreating => create?.IsWorking == true;
+    public bool IsCreating => create?.IsWorking == true || apps?.IsWorking == true;
 
     public async Task<DeskReply> HandleAsync(DeskRequest request, CancellationToken cancel)
     {
@@ -58,6 +58,8 @@ internal sealed class PhoneDesk(Dispatcher dispatcher, ShellViewModel shell, Fun
                     return DeskChannel.Refuse("「作る」は、PC の設定で切っています");
                 if (CollectOps.Contains(request.Op) && !shell.IsFeatureOn(Feature.Collect))
                     return DeskChannel.Refuse("「集める」は、PC の設定で切っています");
+                if (request.Op.StartsWith("create-app-", StringComparison.Ordinal))
+                    return apps is null ? DeskChannel.Refuse("PC の「作る」を使えません") : await apps.AnswerAsync(request);
                 if (request.Op.StartsWith("create", StringComparison.Ordinal))
                     return create is null ? DeskChannel.Refuse("PC の「作る」を使えません") : await create.AnswerAsync(request);
                 if (!CollectOps.Contains(request.Op))

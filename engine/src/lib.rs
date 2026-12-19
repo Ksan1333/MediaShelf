@@ -780,18 +780,16 @@ fn enqueue_run(
         return Err("採用の枚数は1以上にしてください".into());
     }
     let label: String = label.trim().chars().take(80).collect();
-    let id = state
-        .store
-        .lock()
-        .unwrap()
-        .enqueue(
-            &label,
-            parsed.target,
-            &req.to_string(),
-            scheduled_at,
-            runner::now_secs(),
-        )
-        .map_err(|e| e.to_string())?;
+    let store = state.store.lock().unwrap();
+    let id = match &parsed.app {
+        Some(a) => {
+            a.check()?;
+            store.enqueue_app(a.name.trim(), &a.job, &label, parsed.target, &req.to_string(), runner::now_secs())
+        }
+        None => store.enqueue(&label, parsed.target, &req.to_string(), scheduled_at, runner::now_secs()),
+    }
+    .map_err(|e| e.to_string())?;
+    drop(store);
     state.queue_wake.notify_one();
     Ok(id)
 }
@@ -986,6 +984,8 @@ engine_macros::handlers![
     comfy_setup::comfy_setup_status,
     comfy_setup::comfy_setup_install,
     comfy_setup::comfy_setup_cancel,
+    comfy_setup::comfy_update,
+    comfy_setup::comfy_revert,
     compose_prompt,
     recommended_size,
     start_run,
@@ -1060,8 +1060,13 @@ pub fn setup(app: &AppHandle, idle_secs: u64) -> Result<(), String> {
     let store = Store::open(&data_dir.join("kiln.db")).map_err(|x| e(&x))?;
     let _ = store.close_stale_queue();
     let _ = store.close_stale_rokuro_jobs(runner::now_secs());
+    runner::forget_app_jobs(&store);
     let mut settings = store.settings().map_err(|x| e(&x))?;
     let mut notices = Vec::new();
+    // ComfyUI の入れ替えが途中で止まっていたら、入れ替える前に戻す（ComfyUI を起動する前に）
+    if let Err(e) = comfy_setup::recover(&data_dir) {
+        notices.push(e);
+    }
     // データの場所を移したあとも、ComfyUI の場所が前の場所（控え）を指したままなら、今の場所に付け替える
     if let Some(dir) = rebase_comfy_dir(&settings.comfy_dir, &data_dir) {
         if store.save_settings(&Settings { comfy_dir: dir.clone(), ..settings.clone() }).is_ok() {

@@ -21,7 +21,7 @@ pub type Result<T> = std::result::Result<T, StoreError>;
 use crate::{prompt::BaseModel, settings::Settings};
 
 /// 最新のスキーマの版（MIGRATIONS の最後の番号）
-pub const SCHEMA_VERSION: i64 = 15;
+pub const SCHEMA_VERSION: i64 = 16;
 
 /// まだ見ていない夜なべの回（★を付けた画像も、判定を直した（棄却した・戻した）画像も 1 枚もない回）の id を返す SQL。
 /// その回の★のない焼き上がりは、良いとも悪いとも分からないので、夜なべの見込みと分析に数えない。
@@ -855,7 +855,33 @@ const MIGRATIONS: &[(i64, &str)] = &[
     ),
     // v15: 自分で付ける印（★の理由。2026-11-20 までは「飽きた」も。JSON の文字列の並び。なければ NULL）
     (15, "ALTER TABLE images ADD COLUMN marks TEXT;"),
+    // v16: ほかのアプリの依頼（Deneb など。2026-12-19）。できた画像は images に入れず、生成結果・傾向・学習・おすすめに混ぜない
+    (
+        16,
+        "CREATE TABLE app_jobs (
+    job TEXT PRIMARY KEY,
+    app TEXT NOT NULL,
+    queue_id INTEGER NOT NULL,
+    run_id INTEGER,
+    message TEXT,
+    created_at INTEGER NOT NULL
+    );
+    CREATE TABLE app_images (
+    id INTEGER PRIMARY KEY,
+    job TEXT NOT NULL REFERENCES app_jobs(job) ON DELETE CASCADE,
+    path TEXT NOT NULL UNIQUE,
+    verdict TEXT NOT NULL,
+    seed INTEGER,
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+    );
+    CREATE INDEX app_images_job ON app_images(job);",
+    ),
 ];
+
+/// ほかのアプリの依頼の結果を残しておく秒数（7 日。除外した画像と同じ）。
+pub const APP_KEEP_SECS: i64 = 7 * 24 * 3600;
 
 /// 夜なべの 1 回（一覧に出す）。
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -2100,7 +2126,49 @@ impl Store {
         self.enqueue_kind("fire", label, target, request, scheduled_at, now)
     }
 
-    /// 種類（fire・rokuro）を決めて、キューの最後に足す。
+    /// ほかのアプリの依頼をキューの最後に足す（種類は app。中身は焼成の依頼と同じ）。
+    pub fn enqueue_app(&self, app: &str, job: &str, label: &str, target: u32, request: &str, now: i64) -> Result<i64> {
+        let tx = self.conn.unchecked_transaction()?;
+        let id = self.enqueue_kind("app", label, target, request, None, now)?;
+        self.conn.execute("INSERT INTO app_jobs (job, app, queue_id, created_at) VALUES (?1, ?2, ?3, ?4)", params![job, app, id, now])?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// 依頼が始まった・つまずいた理由を残す（頼んだアプリが聞きに来る）。
+    pub fn note_app_job(&self, job: &str, run_id: Option<i64>, message: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE app_jobs SET run_id = COALESCE(?2, run_id), message = COALESCE(?3, message) WHERE job = ?1",
+            params![job, run_id, message],
+        )?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_app_image(&self, job: &str, path: &str, verdict: &str, seed: u64, width: u32, height: u32, now: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO app_images (job, path, verdict, seed, width, height, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![job, path, verdict, seed as i64, width, height, now],
+        )?;
+        Ok(())
+    }
+
+    /// `before` より前の依頼（予約に残っているものは除く）の記録を消し、消してよいファイルを返す。
+    pub fn forget_app_jobs(&self, before: i64) -> Result<Vec<String>> {
+        const OLD: &str = "SELECT job FROM app_jobs WHERE created_at < ?1 AND queue_id NOT IN (SELECT id FROM queue WHERE status IN ('pending', 'running'))";
+        let tx = self.conn.unchecked_transaction()?;
+        let paths = self
+            .conn
+            .prepare(&format!("SELECT path FROM app_images WHERE job IN ({OLD})"))?
+            .query_map([before], |r| r.get(0))?
+            .collect::<std::result::Result<Vec<String>, _>>()?;
+        self.conn.execute(&format!("DELETE FROM app_images WHERE job IN ({OLD})"), [before])?;
+        self.conn.execute(&format!("DELETE FROM app_jobs WHERE job IN ({OLD})"), [before])?;
+        tx.commit()?;
+        Ok(paths)
+    }
+
+    /// 種類（fire・rokuro・app）を決めて、キューの最後に足す。
     pub fn enqueue_kind(
         &self,
         kind: &str,
@@ -2288,7 +2356,7 @@ impl Store {
             .optional()?;
         let Some((request, target, kind, fired)) = row else { return Ok(false) };
         let (mut request, mut target) = (request, target);
-        if kind == "fire" {
+        if kind != "rokuro" {
             let left = target - fired.unwrap_or(0);
             if left <= 0 {
                 self.conn.execute("DELETE FROM queue WHERE id = ?1", [id])?;
@@ -2977,6 +3045,29 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap()
+    }
+
+    /// ほかのアプリの依頼: 窯出し・傾向には数えず、7 日たったものだけを消す（待っている・焼いている依頼は残す）
+    #[test]
+    fn keeps_app_jobs_apart_and_forgets_old_ones() {
+        let s = Store::open_in_memory().unwrap();
+        let old = s.enqueue_app("Sample App", "old", "A", 2, "{}", 100).unwrap();
+        s.enqueue_app("Sample App", "waiting", "B", 1, "{}", 100).unwrap();
+        s.enqueue_app("Sample App", "new", "C", 1, "{}", 900).unwrap();
+        assert_eq!(s.next_due(100).unwrap().unwrap(), (old, "{}".to_string(), "app".to_string()));
+        let run = s.create_run("a lighthouse", 2, 10, 100).unwrap();
+        s.note_app_job("old", Some(run), None).unwrap();
+        s.add_app_image("old", "a.png", "fired", 7, 832, 1216, 100).unwrap();
+        s.add_app_image("new", "b.png", "fired", 8, 832, 1216, 900).unwrap();
+        let images: i64 = s.conn.query_row("SELECT COUNT(*) FROM images", [], |r| r.get(0)).unwrap();
+        assert_eq!(images, 0, "窯出しには入れない");
+
+        s.mark_queue_running(old, run).unwrap();
+        assert!(s.forget_app_jobs(500).unwrap().is_empty(), "予約に残っている間は消さない");
+        s.delete_queue_item(old).unwrap();
+        assert_eq!(s.forget_app_jobs(500).unwrap(), vec!["a.png".to_string()]);
+        let left: i64 = s.conn.query_row("SELECT COUNT(*) FROM app_jobs", [], |r| r.get(0)).unwrap();
+        assert_eq!(left, 2);
     }
 
     #[test]

@@ -27,6 +27,7 @@
     <!-- AI のタグの日本語訳の表（v0.51.0） -->
     <EmbeddedResource Include="AiTagging\ai-tags.ja.txt" LogicalName="MediaShelf.AiTags.ja.txt" WithCulture="false" />
     <EmbeddedResource Include="Create\guide.json" LogicalName="MediaShelf.guide.json" WithCulture="false" />
+    <EmbeddedResource Include="Create\minor_terms.json" LogicalName="MediaShelf.minor_terms.json" WithCulture="false" />
     <EmbeddedResource Include="Create\create-overlay.js" LogicalName="MediaShelf.create-overlay.js" WithCulture="false" />
     <EmbeddedResource Include="Diagnostics\kiln-schema.sql" LogicalName="MediaShelf.kiln-schema.sql" WithCulture="false" />
     <EmbeddedResource Include="Collect\Web\overlay.js" LogicalName="MediaShelf.App.Collect.Web.overlay.js" WithCulture="false" />

@@ -34,6 +34,7 @@
         </StackPanel>
         <DockPanel Margin="18,4,12,0">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,6,10">
+                <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="14,0,0,0" VerticalAlignment="Center" Content="おすすめを見る" ToolTip="はじめての1本に迷ったときの、モデルの選び方" Click="OnRecommended" />
                 <CheckBox x:Name="ByGenre" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="13" Content="LoRAをジャンルで分ける" Click="OnByGenre" />
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="TabAll" Style="{StaticResource PageTab}" GroupName="ModelTabs" Content="すべて" IsChecked="True" Checked="OnTab" />
@@ -52,6 +53,10 @@
                     <TextBlock x:Name="ArchiveText" Margin="8,0,0,0" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </DockPanel>
             </Border>
+            <DockPanel x:Name="ComfyOld" DockPanel.Dock="Top" Margin="2,2,6,8" Visibility="Collapsed">
+                <Button x:Name="ComfyUpdateButton" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="12,0,0,0" VerticalAlignment="Center" Content="ComfyUI を更新する" Click="OnComfyUpdate" />
+                <TextBlock x:Name="ComfyOldText" Style="{StaticResource Warn}" VerticalAlignment="Center" />
+            </DockPanel>
             <Grid x:Name="Heads" DockPanel.Dock="Top" Height="28" Margin="0,0,23,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="58" />

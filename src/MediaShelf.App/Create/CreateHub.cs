@@ -66,6 +66,13 @@ public sealed partial class CreateHub : ObservableObject
         EngineState = Engine.State;
     }
 
+    /// <summary>
+    /// ほかのアプリの受け口の鍵（あれば受ける）。スマホから見るサーバーと、頼むアプリも同じ場所を見る。
+    /// 生成のデータの中に置く（MediaShelf のデータの写し・書き戻しに混ざらない）。
+    /// </summary>
+    public static string AppRequestsFile => Path.Combine(
+        CreateFolder.NewPath(MediaShelf.Collecting.KsanHome.Of(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))), MediaShelf.Remote.Desk.AppDoor.FileName);
+
     public KilnStore Store { get; }
 
     /// <summary>前の場所（.ksanhub\Kiln）のころに取ったバックアップを戻したあと、記録の絶対パスを今の場所に直す。</summary>

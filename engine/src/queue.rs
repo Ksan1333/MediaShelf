@@ -91,7 +91,8 @@ async fn tick(app: &AppHandle) -> bool {
             }
             Some(s) => {
                 let _ = state.store.lock().unwrap().finish_queue(id, s, None);
-                if s == "error" {
+                // ほかのアプリの依頼のつまずきでは、自分の予約を止めない
+                if s == "error" && kind != "app" {
                     // エラーのあとは、同じ理由で次も止まりやすいので、勝手に次を始めない。
                     // 「火を止める」での中止はその 1 件だけをやめたもので、残りの予約は続けて焼く（2026-11-18 まではここでも止めていた）
                     state.queue_paused.store(true, Ordering::SeqCst);

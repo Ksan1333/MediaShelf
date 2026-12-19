@@ -119,6 +119,12 @@ public sealed record KilnClip
 
 public sealed record KilnQueueItem(long Id, string Label, int Target, string Status, long? ScheduledAt, long? RunId, string? Message, long CreatedAt, string Kind);
 
+/// <summary>ほかのアプリの依頼でできた画像。</summary>
+public sealed record KilnAppImage(string Path, int Width, int Height, long Seed);
+
+/// <summary>ほかのアプリの依頼 1 つ（予約・生成の記録と合わせたもの。Ahead は、予約で前に待っている数）。</summary>
+public sealed record KilnAppJob(string App, long QueueId, long? RunId, string? Message, int Target, string? QueueStatus, string? QueueMessage, string? RunStatus, int Ahead, IReadOnlyList<KilnAppImage> Images);
+
 /// <summary>組み合わせ探索の 1 回。</summary>
 public sealed record KilnExploreRun(long RunId, string Prompt, string Status, long CreatedAt, long? FinishedAt, int Images, int Fired, int Cracked, int Rated, int Left);
 

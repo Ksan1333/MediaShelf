@@ -22,7 +22,7 @@ internal static class CreatePages
     };
 
     public static readonly (string Id, string Label)[] BaseModels =
-        [("illustrious", "Illustrious 系"), ("pony", "Pony 系"), ("sdxl", "SDXL"), ("flux", "Flux 系"), ("sd15", "SD 1.5")];
+        [("illustrious", "Illustrious 系"), ("pony", "Pony 系"), ("sdxl", "SDXL"), ("flux", "Flux 系"), ("z_image", "Z-Image"), ("qwen_image", "Qwen-Image-2.1"), ("sd15", "SD 1.5")];
 
     public static string BaseLabel(string id) => BaseModels.FirstOrDefault(b => b.Id == id).Label ?? id;
 
@@ -30,6 +30,8 @@ internal static class CreatePages
     public static string GuessBase(string name)
     {
         var n = name.ToLowerInvariant();
+        if (ModelFamilies.OfName(name) is (ModelFamily.ZImage or ModelFamily.QwenImage21) and var family)
+            return family is ModelFamily.ZImage ? "z_image" : "qwen_image";
         return n.Contains("illustrious") || n.Contains("noob") ? "illustrious" : n.Contains("pony") ? "pony" : n.Contains("flux") ? "flux"
             : n.Contains("1.5") || n.Contains("sd 1") ? "sd15" : "sdxl";
     }

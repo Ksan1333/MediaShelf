@@ -9,7 +9,8 @@ namespace MediaShelf.App.Create;
 public sealed record PartFile(string Repo, string Path, string File, string Kind, long? Size, string? Sha256, string? License);
 
 /// <summary>モデルと別に読み込むもの（テキストエンコーダー・VAE）の調べ（engine の model_parts）。</summary>
-public sealed record PartsInfo(bool Inspected, bool NeedsTextEncoder, bool NeedsVae, string? Family, string ClipType, string[] TextEncoders, string[] Vaes, string? SuggestTextEncoder, string? SuggestVae, PartFile[] Downloads);
+public sealed record PartsInfo(bool Inspected, bool NeedsTextEncoder, bool NeedsVae, string? Family, string ClipType, string[] TextEncoders, string[] Vaes, string? SuggestTextEncoder, string? SuggestVae, PartFile[] Downloads,
+    string? BaseModel = null, string? NeedsComfy = null, string? ComfyVersion = null, string? ComfyFix = null);
 
 // 生成エンジンに渡す形を作る・プロンプトを考える・確かめる
 internal sealed partial class ImageForm
@@ -184,6 +185,11 @@ internal sealed partial class ImageForm
     internal static async Task<RunRequest> FillPartsAsync(CreateHub hub, RunRequest request, string checkpoint, Action<PartsInfo>? show, CancellationToken cancel)
     {
         var info = await hub.CallAsync<PartsInfo>("model_parts", new { baseUrl = hub.ComfyUrl, checkpoint = request.Params.Checkpoint }, cancel);
+        if (info.NeedsComfy is not null)
+        {
+            show?.Invoke(info);
+            throw new EngineException(ComfyUpdate.Note(info) + (info.ComfyFix == "update" ? "PC の「モデル」の下の「ComfyUI を更新する」を押してください" : ""));
+        }
         if (!info.Inspected || !info.NeedsTextEncoder && !info.NeedsVae)
             return request;
         show?.Invoke(info);
@@ -207,6 +213,21 @@ internal sealed partial class ImageForm
         _partsPanel.Children.Clear();
         if (info is null)
             return;
+        if (info.NeedsComfy is not null)
+        {
+            _parts.Text(_partsPanel, "Warn", ComfyUpdate.Note(info), 12);
+            if (info.ComfyFix == "update")
+            {
+                var update = _parts.Button("ComfyUI を更新する", async () =>
+                {
+                    if (await ComfyUpdate.UpdateAsync(_shell, _hub))
+                        ShowParts(null);
+                });
+                (update.HorizontalAlignment, update.Margin) = (HorizontalAlignment.Left, new Thickness(0, 8, 0, 0));
+                _partsPanel.Children.Add(update);
+            }
+            return;
+        }
         var pick = PickOf(info);
         void Save(PartsPick next)
         {
@@ -231,6 +252,8 @@ internal sealed partial class ImageForm
         var get = parts.Button($"Hugging Face から入れる（{string.Join("・", info.Downloads.Select(d => d.File))}）", () => _ = DownloadPartsAsync(info.Downloads));
         (get.HorizontalAlignment, get.Margin) = (HorizontalAlignment.Left, new Thickness(0, 8, 0, 0));
         _partsPanel.Children.Add(get);
+        if (info.Downloads.Select(d => d.License).FirstOrDefault(l => l?.Contains("非商用") == true) is { } license)
+            parts.Text(_partsPanel, "Sub", $"ライセンス：{license}。仕事や販売するものには使えません", 6);
     }
 
     private async Task DownloadPartsAsync(PartFile[] files)

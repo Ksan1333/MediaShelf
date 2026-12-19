@@ -29,10 +29,10 @@ internal sealed partial class ImageForm
 
     private readonly Border _initCard, _exploreCard;
     private readonly Border _initPicture = new() { Height = 170, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 8, 0, 8) };
-    private readonly TextBlock _initText, _draftNote, _bodyNote, _warnings, _alignText, _loraNote, _negative;
+    private readonly TextBlock _initText, _draftNote, _bodyNote, _warnings, _alignText, _loraNote, _negative, _negativeNote;
     private readonly Button _undo, _draft;
     private readonly TextBox _prompt;
-    private readonly StackPanel _variables = new(), _loras = new(), _hires = new(), _partsPanel = new();
+    private readonly StackPanel _variables = new(), _loras = new(), _hires = new(), _partsPanel = new(), _negativeFields = new();
 
     public ImageForm(FrameworkElement owner, ShellViewModel shell, CreateHub hub)
     {
@@ -99,8 +99,10 @@ internal sealed partial class ImageForm
         _parts.Fold(Left, "そのほかの設定", out var more, "必ず入れるもの・ネガティブ");
         _parts.Label(more, "必ず写っていてほしいもの（品質チェックで確かめます。英語のタグをカンマで区切る）", 0);
         _parts.Box(more, "必ず写っていてほしいもの", "umbrella, cat", () => State.KeyTags, t => State.KeyTags = t);
-        _parts.Label(more, "ネガティブ（入れたくないもの）に足す");
-        var chips = _parts.Row(more);
+        _parts.Label(more, "ネガティブに足す（入れたくないもの）");
+        _negativeNote = _parts.Text(more, "Sub", bottom: 6);
+        more.Children.Add(_negativeFields);
+        var chips = _parts.Row(_negativeFields);
         foreach (var (name, tags) in NegativePresets)
             _parts.Chip(chips, name, () => State.NegativePresets.Contains(name), on =>
             {
@@ -108,9 +110,9 @@ internal sealed partial class ImageForm
                 if (on)
                     State.NegativePresets.Add(name);
             }).ToolTip = tags;
-        _parts.Box(more, "ネガティブに足す語", "カンマで区切って書きます", () => State.ExtraNegative, t => State.ExtraNegative = t);
-        _parts.Label(more, "ネガティブを自分で全部書く（書くと、上のものは使いません）");
-        _parts.Box(more, "自分で書くネガティブ", "空なら、ベースモデルに合わせて自動で入れます", () => State.OwnNegative, t => State.OwnNegative = t, 60);
+        _parts.Box(_negativeFields, "ネガティブに足す語", "カンマで区切って書きます", () => State.ExtraNegative, t => State.ExtraNegative = t);
+        _parts.Label(_negativeFields, "ネガティブを自分で全部書く（書くと、上のものは使いません）");
+        _parts.Box(_negativeFields, "自分で書くネガティブ", "空なら、ベースモデルに合わせて自動で入れます", () => State.OwnNegative, t => State.OwnNegative = t, 60);
         var composed = _parts.Button("できあがったプロンプトを見る", () => _ = ShowComposedAsync());
         (composed.HorizontalAlignment, composed.Margin) = (HorizontalAlignment.Left, new Thickness(0, 12, 0, 6));
         more.Children.Add(composed);
@@ -288,6 +290,9 @@ internal sealed partial class ImageForm
         _hires.Visibility = State.Hires is null ? Visibility.Collapsed : Visibility.Visible;
         _alignText.Text = _aligned?.Text ?? "";
         _undo.Visibility = _aligned is null ? Visibility.Collapsed : Visibility.Visible;
+        _negativeNote.Text = NegativeNote(State);
+        _negativeNote.Visibility = _negativeNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _negativeFields.IsEnabled = _negativeNote.Text.Length == 0;
         _draft.IsEnabled = Busy.Length == 0 && State.Request.Trim().Length > 0 && _hub.HasLlm;
         _draft.ToolTip = _hub.HasLlm ? "日本語の文から、英語のプロンプトを考えます" : "設定の「作る」で、ローカルLLMを選ぶと使えます";
         ToolTipService.SetShowOnDisabled(_draft, true);
@@ -296,6 +301,20 @@ internal sealed partial class ImageForm
         ShowLoras();
         ShowBody();
         Changed?.Invoke();
+    }
+
+    /// <summary>ネガティブが効かない理由（効くなら空）。CFG が 1 のとき、ComfyUI はネガティブを使わない。</summary>
+    internal static string NegativeNote(GenerateState state) => state.BaseModel == "z_image" ? "このモデルでは効きません。入れたくないものは書かず、入れたいものだけを文で書きます"
+        : state.Cfg <= 1 ? "CFGが1の間は効きません（「詳しい設定」のCFGを上げると効きますが、時間は約2倍になります）" : "";
+
+    /// <summary>画面の見本: ネガティブの効かないモデルを選んだところ・ComfyUI の更新が要るモデルを選んだところ。</summary>
+    internal void PoseNewModel(bool old)
+    {
+        (State.BaseModel, State.Steps, State.Cfg) = old ? ("qwen_image", 25, 1) : ("z_image", 8, 1);
+        foreach (var fold in Left.Children.OfType<Expander>().TakeLast(1))
+            fold.IsExpanded = true;
+        ShowParts(old ? new PartsInfo(true, false, false, "qwen_image", "qwen_image", [], [], null, null, [], "qwen_image", "0.37.0", "0.34.0", "update") : null);
+        ShowAll();
     }
 
     private void SetBusy(string text)
@@ -420,6 +439,7 @@ internal sealed partial class ImageForm
             catch (EngineException e) { _shell.StatusText = "おすすめの設定を調べられませんでした: " + e.Message; }
         if (turn != _align)
             return; // 続けて別のモデルを選んだ
+        _ = ShowComfyNeedAsync(turn, checkpoint);
         if (r is null)
         {
             if (model?.BaseModel is { Length: > 0 } known)
@@ -440,6 +460,20 @@ internal sealed partial class ImageForm
             changes.Add($"サンプラーを{State.Sampler}（{State.Scheduler}）");
         _aligned = changes.Count == 0 ? null : ($"モデルに合わせて、{string.Join("、", changes)}にしました。", before);
         OnChanged();
+    }
+
+    /// <summary>選んだモデルに ComfyUI の更新が要るなら、生成を始める前に知らせる。</summary>
+    private async Task ShowComfyNeedAsync(int turn, string checkpoint)
+    {
+        if (!_hub.HasEngine)
+            return;
+        try
+        {
+            var info = await _hub.CallAsync<PartsInfo>("model_parts", new { baseUrl = _hub.ComfyUrl, checkpoint = ComfyName(checkpoint) });
+            if (turn == _align && info.NeedsComfy is not null)
+                ShowParts(info);
+        }
+        catch (EngineException) { } // 調べられなくても、始めるときにもう一度確かめる
     }
 
     internal static Task<Recommendation> RecommendAsync(CreateHub hub, GenerateState state, string checkpoint, LocalModel? model) =>
