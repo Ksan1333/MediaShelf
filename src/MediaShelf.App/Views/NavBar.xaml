@@ -250,7 +250,7 @@
                 <!-- 検索。画面ごとの検索欄を、いつも同じ場所に出す。使えない画面では淡色 -->
                 <Grid Grid.Column="2" VerticalAlignment="Center">
                     <TextBox x:Name="GallerySearchBox" Style="{DynamicResource BarSearch}" Visibility="{Binding ShowSearchBox, Converter={StaticResource BoolToVisibility}}"
-                             Tag="{Binding SearchHint}" ToolTip="タイトル・作者・タグ・ID で探します。2 文字以上入れるとタグの候補が出て、選ぶとそのタグで絞り込みます（↑↓ で選んで Enter）"
+                             Tag="{Binding SearchHint}" ToolTip="タイトル・作者・タグ・ID で探します（設定の「機能」で入れると、書類の中身と画像の意味でも）。2 文字以上入れるとタグの候補が出て、選ぶとそのタグで絞り込みます（↑↓ で選んで Enter）"
                              PreviewKeyDown="OnGallerySearchKeyDown" LostKeyboardFocus="OnGallerySearchLostFocus"
                              Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged, Delay=200}" />
                     <!-- タグの候補。押すと「含む」、右の「除く」で「除く」の札にする -->

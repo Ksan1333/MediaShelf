@@ -115,6 +115,35 @@
                             <views:SettingsSwitch Content="データの救出" Note="古いディスクからファイルを取り出す" IsChecked="{Binding Features[recovery].IsOn}" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
+                    <views:SettingsGroup Header="検索" Words="機能 入れる 切る 中身 全文 意味 画像 モデル OCR">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch Content="中身の文字で探す" Note="PDF・Word・Excel・PowerPoint・テキストの中も、いつもの検索欄で探す" IsChecked="{Binding Features[content-search].IsOn}"
+                                                  Help="「ドキュメント」のメディアのフォルダーにある書類を、裏で少しずつ読んでおきます。紙を読み取った PDF の字も読みます。ファイルは変えません。" />
+                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[content-search].IsOff}" Header="ほかに読むフォルダー" Note="ここに足したフォルダーは、画像の中の字も読みます">
+                                <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Command="{Binding AddContentFolderCommand}" AutomationProperties.Name="中身を読むフォルダーを足す" />
+                            </views:SettingsRow>
+                            <ItemsControl ItemsSource="{Binding ContentFolders}" Focusable="False">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,3">
+                                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Content="外す" CommandParameter="{Binding}"
+                                                    Command="{Binding DataContext.RemoveContentFolderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                            <TextBlock VerticalAlignment="Center" FontSize="13" Text="{Binding}" TextTrimming="CharacterEllipsis" ToolTip="{Binding}" />
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <views:SettingsSwitch Content="意味で探す" Note="「海と夕日」のような言葉で、近い画像を探す" IsChecked="{Binding Features[semantic-search].IsOn}" />
+                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[semantic-search].IsOff}" Header="意味で探すモデル" Note="{Binding SemanticModelStatus}"
+                                               Help="Hugging Face の line-corporation/clip-japanese-base-v2（Apache-2.0）を、押したときだけ取ってきます。画像も言葉も、外へは送りません。はじめは裏で画像を順に調べるので、20 万枚で半日ほどかかります（調べた分から探せます）。">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Style="{StaticResource GhostButton}" Content="{Binding SemanticModelInstallText}" Command="{Binding InstallSemanticModelCommand}" Visibility="{Binding CanInstallSemanticModel, Converter={StaticResource BoolToVisibility}}" />
+                                    <Button Style="{StaticResource GhostButton}" Content="止める" Command="{Binding CancelSemanticModelInstallCommand}" Visibility="{Binding IsInstallingSemanticModel, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
+                            </views:SettingsRow>
+                            <views:SettingsRow Header="今、探せるもの" Note="{Binding ContentIndexText}" />
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
                 </views:PageColumns>
             </StackPanel>
 

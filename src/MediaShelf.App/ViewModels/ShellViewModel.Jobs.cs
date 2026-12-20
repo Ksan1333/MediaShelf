@@ -22,6 +22,7 @@ public partial class ShellViewModel
     internal void UpdateJobConditions(bool hidden)
     {
         UpdateIdleWatch(UserIdle.Time() >= JobQueue.AwayAfter, DateTime.UtcNow);
+        UpdateContentIndex(DateTime.UtcNow);
         if (!Jobs.HasWork)
             return;
         var shells = Group?.Shells ?? [this];
@@ -62,6 +63,7 @@ public partial class ShellViewModel
     {
         await Task.Run(Jobs.Queue.Restore);
         await Task.WhenAll(ResumeAiTagsAsync(), ResumeDuplicatesAsync(), ResumeWatchAsync());
+        StartContentIndex(DateTime.UtcNow);
     }
 
     private async Task ResumeAiTagsAsync()

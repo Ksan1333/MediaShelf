@@ -235,6 +235,7 @@ public sealed partial class ShellViewModel : ObservableObject
         WatchWhenIdle = view.WatchWhenIdle;
         _recommendOff.UnionWith(view.RecommendOff ?? []);
         _photoRec = view.PhotoRec;
+        _contentFolders.AddRange(view.ContentFolders ?? []);
         HoverToPreview = view.HoverToPreview;
         _checkNewReleases = view.CheckNewReleases;
         _lookUpSeriesNames = view.LookUpSeriesNames;
@@ -379,6 +380,7 @@ public sealed partial class ShellViewModel : ObservableObject
             WatchWhenIdle: WatchWhenIdle,
             RecommendOff: _recommendOff.Count > 0 ? [.. _recommendOff] : null,
             PhotoRec: _photoRec,
+            ContentFolders: _contentFolders.Count > 0 ? [.. _contentFolders] : null,
             DuplicateOffFolders: _duplicateOffFolders.Count > 0 ? [.. _duplicateOffFolders] : null,
             BackupOffPairs: _mirrorOffPairs.Count > 0 ? [.. _mirrorOffPairs] : null,
             RecentFolders: _recentFolders.Count > 0 ? [.. _recentFolders] : null,

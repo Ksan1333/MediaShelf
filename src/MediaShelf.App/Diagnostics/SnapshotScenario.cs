@@ -628,6 +628,18 @@ public static class SnapshotScenario
                     if (options.Preview)
                         shell.ShowFindingForSnapshot(); // v1.12.0: -Preview は探している途中（手順・割合・残り時間）
                 }
+                if (options.Dialog is "search" or "search-texts")
+                {
+                    DemoSearch.Prepare(library);
+                    shell.ReloadMedia();
+                    shell.SetFeature(Core.Features.Feature.ContentSearch, true);
+                    shell.SetFeature(Core.Features.Feature.SemanticSearch, true);
+                    shell.SearchText = DemoSearch.Words;
+                    Wait(shell.ContentSearching);
+                    if (options.Dialog == "search-texts")
+                        shell.ShowSearchTier("Texts");
+                    shell.LoadSearchThumbnails();
+                }
                 if (shell.IsStatsPage)
                 {
                     Wait(shell.StatsLoading);

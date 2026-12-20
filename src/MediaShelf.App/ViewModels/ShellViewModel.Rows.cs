@@ -391,6 +391,7 @@ public sealed partial class ShellViewModel
         _filtered = Sort(matched);
         ApplyGrouping();
         RefreshAuthorsBehindPage();
+        RefreshContentSearch();
     }
 
     /// <summary>

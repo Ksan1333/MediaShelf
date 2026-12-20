@@ -89,6 +89,8 @@ public partial class ShellView : UserControl
                     RecommendHost.Content ??= new RecommendPage();
                 if (shell.IsStatsPage)
                     StatsHost.Content ??= new StatsPage();
+                if (shell.IsSearchResults)
+                    SearchHost.Content ??= new SearchResultsPage();
                 if (shell.IsRemotePage)
                     ShowRemote();
                 if (shell.IsComikePage)
@@ -374,6 +376,8 @@ public partial class ShellView : UserControl
             ShowCare();
         if (e.PropertyName == nameof(ShellViewModel.IsRecommendPage) && shell.IsRecommendPage)
             RecommendHost.Content ??= new RecommendPage();
+        if (e.PropertyName == nameof(ShellViewModel.IsSearchResults) && shell.IsSearchResults)
+            SearchHost.Content ??= new SearchResultsPage();
         if (e.PropertyName == nameof(ShellViewModel.IsStatsPage) && shell.IsStatsPage)
             StatsHost.Content ??= new StatsPage();
         if (e.PropertyName == nameof(ShellViewModel.IsRemotePage) && shell.IsRemotePage)
@@ -522,6 +526,10 @@ public partial class ShellView : UserControl
         // v0.60.0: Ctrl+F で、その画面の検索欄へ
         if (key == Key.F && modifiers == ModifierKeys.Control && FocusSearch(shell))
             return true;
+        // 検索の結果の段を出している間は、隠れている一覧の作品を、キーで選ばない・消さない
+        if (shell.IsSearchResults && !typing && (key is Key.Delete or Key.F2 or Key.Space || (modifiers.HasFlag(ModifierKeys.Control) && key is Key.A or Key.X or Key.C or Key.V)
+                || (modifiers == ModifierKeys.Alt && key == Key.Enter)))
+            return false;
         var folder = shell.IsFolderMode;
         // 2026-11-24 ユーザー指摘「フォルダー上で Ctrl+X や C、V がきかない」: 左のツリーで選んだフォルダーの切り取り・コピー（貼り付けは、開いているそのフォルダーへ）
         if (folder && !typing && !isRepeat && modifiers == ModifierKeys.Control && key is Key.X or Key.C
@@ -583,7 +591,7 @@ public partial class ShellView : UserControl
             return true;
         }
         if (command is null)
-            return List.OnGalleryKey(shell, key, modifiers, isRepeat); // 2026-12-15: 矢印・Enter でカードを選ぶ・開く
+            return !shell.IsSearchResults && List.OnGalleryKey(shell, key, modifiers, isRepeat); // 2026-12-15: 矢印・Enter でカードを選ぶ・開く
         if (!command.CanExecute(null))
             return false;
         command.Execute(null);

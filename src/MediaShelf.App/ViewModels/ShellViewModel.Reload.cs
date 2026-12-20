@@ -195,6 +195,7 @@ public sealed partial class ShellViewModel
         ApplyFilter();
         RefreshRecommend();
         RefreshStats();
+        IndexContentSoon(TimeSpan.FromMinutes(5));
         PublishLibrary(); // 2026-11-18: タブを分けた窓にも知らせる（全体）
     }
 

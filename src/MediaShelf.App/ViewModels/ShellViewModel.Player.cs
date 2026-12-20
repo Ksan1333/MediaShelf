@@ -119,8 +119,12 @@ public sealed partial class ShellViewModel
     private async Task OpenPlayerAsync(WorkRow row, bool fromStart = false)
     {
         var work = row.Work;
+        var at = _openAtMs;
+        _openAtMs = null;
         if (!fromStart && Player is { IsVideo: true } open && _playerWork?.Work.Id == work.Id)
         {
+            if (at is { } place)
+                open.Seek(place / 1000.0);
             open.Resume();
             return;
         }
@@ -145,11 +149,11 @@ public sealed partial class ShellViewModel
         }
 
         var index = fromStart ? 0 : Math.Clamp(progress?.Page ?? 0, 0, items.Count - 1);
-        var start = fromStart ? 0 : (progress?.PositionMs ?? 0) / 1000.0;
+        var start = fromStart ? 0 : (at ?? progress?.PositionMs ?? 0) / 1000.0;
         if (!StartPlayer(row, items, index, start, i => i))
             return;
         StatusText = start > 0 || index > 0
-            ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します（続きから）"
+            ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します{(at is null ? "（続きから）" : "")}"
             : $"「{row.Title}」を再生します";
     }
 

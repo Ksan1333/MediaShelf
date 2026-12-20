@@ -13,6 +13,8 @@ public enum Feature
     Watch,
     Recommend,
     SimilarVideos,
+    ContentSearch,
+    SemanticSearch,
 }
 
 /// <param name="OnForNew">新しく入れた人の初めの値。</param>
@@ -37,6 +39,8 @@ public sealed class FeatureFlags
         new(Feature.Watch, "watch", "ファイルの見張り", true, false),
         new(Feature.Recommend, "recommend", "おすすめ", true, false),
         new(Feature.SimilarVideos, "similar-videos", "似ている動画", true, false),
+        new(Feature.ContentSearch, "content-search", "中身の文字で探す", true, false),
+        new(Feature.SemanticSearch, "semantic-search", "意味で探す", true, false),
     ];
 
     private readonly Dictionary<Feature, bool> _on;

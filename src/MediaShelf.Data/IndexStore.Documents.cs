@@ -114,6 +114,13 @@ public sealed partial class IndexStore
         return hits;
     }
 
+    public int CountTexts()
+    {
+        using var connection = Open();
+        using var command = Command(connection, null, "SELECT COUNT(*) FROM text_index_state WHERE state = $done;", ("$done", nameof(TextState.Done)));
+        return Convert.ToInt32(command.ExecuteScalar());
+    }
+
     /// <summary>そのページの文字（抜き出しに使う。見せる分だけ読む）。</summary>
     public string? GetText(long id)
     {

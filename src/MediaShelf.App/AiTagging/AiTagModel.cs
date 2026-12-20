@@ -40,7 +40,7 @@ public static class AiTagModel
     /// 途中のファイルは「.part」に書き、確かめてから名前を替える。止めた・失敗したときは「.part」を消す。
     /// </summary>
     public static async Task InstallAsync(HttpClient http, string directory, IProgress<long>? progress, CancellationToken cancellation,
-        IReadOnlyList<AiModelFile>? files = null)
+        IReadOnlyList<AiModelFile>? files = null, Func<AiModelFile, Uri>? urlOf = null)
     {
         Directory.CreateDirectory(directory);
         long done = 0;
@@ -56,7 +56,7 @@ public static class AiTagModel
             var part = path + ".part";
             try
             {
-                using (var response = await http.GetAsync(UrlOf(file), HttpCompletionOption.ResponseHeadersRead, cancellation))
+                using (var response = await http.GetAsync((urlOf ?? UrlOf)(file), HttpCompletionOption.ResponseHeadersRead, cancellation))
                 {
                     response.EnsureSuccessStatusCode();
                     await using var source = await response.Content.ReadAsStreamAsync(cancellation);

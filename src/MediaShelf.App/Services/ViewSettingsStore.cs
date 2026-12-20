@@ -115,6 +115,7 @@ public sealed record ViewSettings(
     bool WatchWhenIdle = false, // 2026-12-20: PC を使っていないときに、少しずつ調べる
     List<string>? RecommendOff = null, // 2026-12-20: おすすめで、出さないことにした段
     string? PhotoRec = null, // 2026-12-20: データの救出で開く PhotoRec の場所
+    List<string>? ContentFolders = null, // 2026-12-20: 中身の文字で探すために足したフォルダー
     List<string>? DuplicateOffFolders = null, // 2026-12-16: 重複を探すフォルダーのうち、チェックを外したもの
     List<string>? BackupOffPairs = null, // 2026-12-16: お手入れでチェックを外した、完全バックアップの組
     List<string>? RecentFolders = null, // 2026-12-16: フォルダーの画面で最近開いたフォルダー（新しいタブの窓に出す）

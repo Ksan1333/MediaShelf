@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 using Microsoft.Data.Sqlite;
 
 namespace MediaShelf.Data;
@@ -39,6 +40,30 @@ public sealed partial class CatalogStore
         var works = ReadIds(connection, "SELECT i.work_id FROM collection_items i JOIN collections c ON c.id = i.collection_id WHERE c.lock_hash IS NOT NULL AND i.work_id IS NOT NULL;");
         var rules = ReadIds(connection, "SELECT rule_json FROM collections WHERE lock_hash IS NOT NULL AND rule_json IS NOT NULL;");
         return (works, [.. rules.Select(r => JsonSerializer.Deserialize<CollectionRule>(r)).OfType<CollectionRule>()]);
+    }
+
+    /// <summary>コレクションに入れた、ライブラリの外のファイルのフルパス。</summary>
+    public IReadOnlyList<string> GetCollectedPaths(bool lockedOnly)
+    {
+        using var connection = database.Open();
+        return [.. ReadIds(connection, $"SELECT i.path FROM collection_items i JOIN collections c ON c.id = i.collection_id WHERE i.path IS NOT NULL{(lockedOnly ? " AND c.lock_hash IS NOT NULL" : "")};")];
+    }
+
+    /// <summary>画像と、いろいろなものの入った投稿の作品に入っている画像のファイル。</summary>
+    public IEnumerable<(string RootId, string RelativePath, long Size, string ModifiedAt)> GetPictureFiles()
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT DISTINCT a.root_id, a.relative_path, a.size_bytes, a.modified_at
+            FROM assets a JOIN work_assets wa ON wa.asset_id = a.id JOIN works w ON w.id = wa.work_id
+            WHERE wa.role = $role AND w.kind IN ($image, $mixed) AND a.availability = 'online' ORDER BY a.root_id, a.path_key;
+            """);
+        command.Parameters.AddWithValue("$role", EnumText.ToText(AssetRole.Image));
+        command.Parameters.AddWithValue("$image", EnumText.ToText(MediaKind.Image));
+        command.Parameters.AddWithValue("$mixed", EnumText.ToText(MediaKind.Mixed));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            yield return (reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.GetString(3));
     }
 
     public IReadOnlySet<string> GetHiddenRecommendations()

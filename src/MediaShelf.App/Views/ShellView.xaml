@@ -113,8 +113,13 @@
             <!-- 選んだ項目の画面（一覧・設定・準備中）。どの項目を選んでもすぐ切り替える -->
             <Grid>
             <DockPanel>
-            <views:WorkListPane x:Name="List" />
+            <!-- 中身・意味でも見つかっているとき、名前の結果だけを見ている間の戻り道 -->
+            <Button DockPanel.Dock="Top" HorizontalAlignment="Left" Margin="16,0,16,8" Style="{StaticResource GhostButton}" Content="{Binding BackToSearchText}" Command="{Binding ShowSearchTierCommand}" CommandParameter="Overview"
+                    Visibility="{Binding CanGoBackToSearch, Converter={StaticResource BoolToVisibility}}" />
+            <views:WorkListPane x:Name="List" Visibility="{Binding ShowWorkList, Converter={StaticResource BoolToVisibility}}" />
             </DockPanel>
+            <!-- 検索の結果（名前・中身の文字・意味。2026-12-20）: 中身は SearchResultsPage。初めて要るときに ShellView.xaml.cs で作る -->
+            <ContentControl x:Name="SearchHost" Focusable="False" Visibility="{Binding IsSearchResults, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- 設定（仮UI。細部は後日ユーザー指定）
                  v0.65.0: タブに分けた。v1.0.2: タブをやめて 1 ページにし、左に目次（2026-11-06 ユーザー選択「1 ページにする」「説明は 1 行に短く」）。

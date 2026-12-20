@@ -65,6 +65,8 @@ public partial class ShellViewModel
         Feature.AiTags when IsAiTagging || IsInstallingAiModel => "AI のタグ付けが動いています。止めて切ります。付け終えた分は残ります。",
         Feature.Watch when IsWatching => "ファイルを調べています。止めて切ります。調べ終えた分は残ります。",
         Feature.SimilarVideos when IsFindingSimilarVideos => "動画を調べています。止めて切ります。調べ終えた分は残ります。",
+        Feature.ContentSearch when IsReadingDocuments => "書類を読んでいます。止めて切ります。読み終えた分は残ります。",
+        Feature.SemanticSearch when IsReadingPictures || IsInstallingSemanticModel => "画像を調べているか、モデルを取っています。止めて切ります。調べ終えた分は残ります。",
         Feature.Recovery when _recovery is { CanCloseDisk: true } => "ディスクを開いています。閉じて切ります。書き出し終えたファイルは残ります。",
         Feature.Phone when PhoneServer?.IsRunning() == true => "スマホから、この PC の MediaShelf につながらなくなります。入れ直すと、また同じ端末でつながります。",
         _ => null,
@@ -129,6 +131,13 @@ public partial class ShellViewModel
             case Feature.SimilarVideos:
                 CancelSimilarVideos();
                 break;
+            case Feature.ContentSearch:
+                StopIndexing(_documentJob);
+                break;
+            case Feature.SemanticSearch:
+                StopIndexing(_pictureJob);
+                _semanticModelCancel?.Cancel();
+                break;
             case Feature.Recovery when _recovery is { CanCloseDisk: true } recovery:
                 await recovery.CloseDiskCommand.ExecuteAsync(null);
                 break;
@@ -155,6 +164,8 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(CareCards));
         OnPropertyChanged(nameof(HasSimilarVideos));
         RefreshCare();
+        IndexContentSoon(TimeSpan.Zero);
+        RefreshContentSearch();
         RaiseFeatures();
     }
 

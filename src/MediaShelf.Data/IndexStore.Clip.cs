@@ -23,6 +23,13 @@ public sealed partial class IndexStore
         return found;
     }
 
+    public int CountClipVectors()
+    {
+        using var connection = Open();
+        using var command = Command(connection, null, "SELECT COUNT(*) FROM clip_vectors WHERE vector IS NOT NULL;");
+        return Convert.ToInt32(command.ExecuteScalar());
+    }
+
     public void SaveClipVectors(string model, IReadOnlyCollection<ClipVector> vectors)
     {
         using var connection = Open();
