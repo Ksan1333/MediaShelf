@@ -33,7 +33,7 @@ public sealed class ClonerTests : IDisposable
         var data = Data((3 << 20) + 1536);
         long[] bad = [512 * 10, (1 << 20) + (512 * 300), (1 << 20) + (512 * 301), (3 << 20) + 1024];
         var result = new DiskCloner(new MemorySource(data, 512, bad), Image).Run(new());
-        Assert.Equal(new CloneResult(CloneOutcome.Finished, data.Length - (4 * 512), 4 * 512), result);
+        Assert.Equal(new CloneResult(data.Length - (4 * 512), 4 * 512), result);
         Assert.Equal(WithHoles(data, bad), File.ReadAllBytes(Image));
         var map = CloneMap.Load(DiskCloner.MapPathOf(Image), data.Length)!;
         Assert.Equal([(512 * 10, 512), ((1 << 20) + (512 * 300), 1024), ((3 << 20) + 1024, 512)], map.Of(CloneState.Bad).Select(r => ((int)r.Start, (int)r.Length)));
@@ -52,7 +52,7 @@ public sealed class ClonerTests : IDisposable
         Assert.Equal(2 << 20, CloneMap.Load(DiskCloner.MapPathOf(Image), data.Length)!.BytesOf(CloneState.Done));
 
         var rest = new CountingSource(data);
-        Assert.Equal(CloneOutcome.Finished, new DiskCloner(rest, Image).Run(new()).Outcome);
+        Assert.Equal(0, new DiskCloner(rest, Image).Run(new()).Unreadable);
         Assert.Equal((3 << 20) + (2 * (64 << 10)), rest.Read); // 残りと、同じディスクかを確かめる分
         Assert.Equal(data, File.ReadAllBytes(Image));
     }
@@ -68,15 +68,17 @@ public sealed class ClonerTests : IDisposable
     }
 
     [Fact]
-    public void ManyErrorsInARow_Stops_AndGoesOnWhenTold()
+    public void ManyErrorsInARow_JumpsAhead_AndComesBackWithoutAsking()
     {
-        var data = Data(12 << 20);
-        var bad = Enumerable.Range(0, 10).Select(i => (long)i << 20).ToArray();
-        var cloner = new DiskCloner(new MemorySource(data, 512, bad), Image);
-        Assert.Equal(CloneOutcome.ManyErrors, cloner.Run(new()).Outcome);
-        Assert.Equal(4 << 20, cloner.Map!.BytesOf(CloneState.Untried));
-        Assert.Equal(new CloneResult(CloneOutcome.Finished, data.Length - (10 * 512), 10 * 512), new DiskCloner(new MemorySource(data, 512, bad), Image).Run(new(KeepGoing: true)));
+        var data = Data(40 << 20);
+        var bad = Enumerable.Range(2, 10).Select(i => (long)i << 20).ToArray();
+        var order = new List<long>();
+        var result = new DiskCloner(new Watched(new MemorySource(data, 512, bad), order), Image).Run(new());
+        Assert.Equal(new CloneResult(data.Length - (10 * 512), 10 * 512), result);
         Assert.Equal(WithHoles(data, bad), File.ReadAllBytes(Image));
+        // 傷んだ所は 4 回で抜け（2・3・5・8 の次は 13）、後ろの元気な所を写し終えてから戻る
+        Assert.Equal([0, 1, 2, 3, 5, 8, 13, 14], order.Take(8).Select(o => o >> 20));
+        Assert.True(order.IndexOf(39L << 20) < order.IndexOf(4L << 20));
     }
 
     [Fact]
@@ -122,6 +124,22 @@ public sealed class ClonerTests : IDisposable
     private sealed class Now(Action<CloneProgress> report) : IProgress<CloneProgress>
     {
         public void Report(CloneProgress value) => report(value);
+    }
+
+    private sealed class Watched(IBlockSource source, List<long> order) : IBlockSource
+    {
+        public long Length => source.Length;
+        public int SectorSize => source.SectorSize;
+
+        public int ReadAt(long offset, Span<byte> buffer)
+        {
+            order.Add(offset);
+            return source.ReadAt(offset, buffer);
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class CountingSource(byte[] data) : IBlockSource

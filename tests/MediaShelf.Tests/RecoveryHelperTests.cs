@@ -84,7 +84,7 @@ public sealed class RecoveryHelperTests : IDisposable
             var opened = await session.OpenAsync("image:" + image, default);
             Assert.Equal(512, opened.SectorSize);
             var result = await Task.Run(() => new DiskCloner(session.RawOf(opened), copy).Run(new()));
-            Assert.Equal(new CloneResult(CloneOutcome.Finished, opened.Length, 0), result);
+            Assert.Equal(new CloneResult(opened.Length, 0), result);
             await session.CloseAsync(opened.Id);
             Assert.Contains("開いていません", Assert.Throws<IOException>(() => session.RawOf(opened).ReadExactly(0, 512)).Message);
         }

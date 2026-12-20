@@ -1,25 +1,17 @@
 namespace MediaShelf.Recovery.Cloning;
 
 /// <param name="Retries">読めなかったセクターを読み直す回数。</param>
-/// <param name="KeepGoing">読めない場所が急に増えても止めない（持ち主が「続ける」を選んだ）。</param>
-public sealed record CloneOptions(int Retries = 1, bool KeepGoing = false);
+public sealed record CloneOptions(int Retries = 1);
 
 /// <param name="Pass">1 = 大きく読む、2 = 飛ばした所を小さく読む、3 = 読めないセクターを読み直す。</param>
 public readonly record struct CloneProgress(int Pass, long Done, long Total, long Unreadable);
 
-public enum CloneOutcome
-{
-    /// <summary>終わりまで読んだ（読めない所があれば 0 のまま）。</summary>
-    Finished,
-
-    /// <summary>読めない場所が急に増えたので止めた。続けるかは持ち主が決める。</summary>
-    ManyErrors,
-}
-
-public sealed record CloneResult(CloneOutcome Outcome, long Done, long Unreadable);
+/// <summary>終わりまで読んだ結果（読めない所は 0 のまま）。</summary>
+public sealed record CloneResult(long Done, long Unreadable);
 
 /// <summary>
 /// ディスクを .img に写す（docs/design/data-recovery.md の R1）。大きく読んで読めない所は飛ばし、あとで小さく読み直す。
+/// 読めない所が続くときは、持ち主に聞かずに先へ大きく飛び、傷んでいない所を先に写す（傷んだ所を読み続けると、ディスクが先に壊れるので）。
 /// 読めた・読めないの地図を隣（.img.map）に残すので、止めても続きから写せる。元は読むだけ。
 /// </summary>
 public sealed class DiskCloner(IBlockSource source, string imagePath)
@@ -27,9 +19,8 @@ public sealed class DiskCloner(IBlockSource source, string imagePath)
     internal const int Large = 1 << 20;
     private const int Middle = 64 << 10;
 
-    /// <summary>この広さを読む間に、読めない塊がこの数になったら止める（ディスクの寿命が近い印）。</summary>
-    public const long WatchedSpan = 1L << 30;
-    public const int ManyErrors = 8;
+    /// <summary>読めない塊が続いたときに、1 回で飛ばす広さの上限。</summary>
+    private const long LongestJump = 1L << 30;
 
     private static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(5);
 
@@ -95,7 +86,6 @@ public sealed class DiskCloner(IBlockSource source, string imagePath)
             CheckSameDisk(image, old);
         var saved = System.Diagnostics.Stopwatch.StartNew();
         var buffer = new byte[Large];
-        var recent = new Queue<long>();
 
         // 地図に「写した」と書くのは、中身がディスクに届いてから
         void Save()
@@ -134,41 +124,43 @@ public sealed class DiskCloner(IBlockSource source, string imagePath)
         long Unreadable() => Map.Length - Map.BytesOf(CloneState.Done) - Map.BytesOf(CloneState.Untried);
 
         // from の様子の所を unit ずつ読む。読めなければ failed にする
-        bool Pass(int pass, CloneState from, int unit, CloneState failed, bool watch)
+        void Pass(int pass, CloneState from, int unit, CloneState failed, bool jump = false)
         {
             foreach (var region in Map.Of(from))
+            {
+                long skip = 0;
                 for (var at = region.Start; at < region.End;)
                 {
                     // 塊の境目をそろえる（途中から始めても、セクターの境目を外さない）
                     var count = (int)Math.Min(unit - (at % unit), region.End - at);
-                    if (!Copy(at, count))
+                    if (Copy(at, count))
+                        skip = 0;
+                    else
                     {
                         Map.Set(at, count, failed);
-                        if (watch)
+                        // 続けて読めないほど、先へ大きく飛ぶ（飛んだ所は「まだ」のまま残り、あとで戻る）
+                        if (jump)
                         {
-                            recent.Enqueue(at);
-                            while (recent.Peek() < at - WatchedSpan)
-                                recent.Dequeue();
-                            if (recent.Count >= ManyErrors)
-                                return false;
+                            at += skip;
+                            skip = skip == 0 ? unit : Math.Min(skip * 2, LongestJump);
                         }
                     }
                     at += count;
                     Report(pass);
                 }
-            return true;
+            }
         }
 
         try
         {
-            if (!Pass(1, CloneState.Untried, Large, CloneState.Skipped, watch: !options.KeepGoing))
-                return new(CloneOutcome.ManyErrors, Map.BytesOf(CloneState.Done), Unreadable());
+            Pass(1, CloneState.Untried, Large, CloneState.Skipped, jump: true);
+            Pass(1, CloneState.Untried, Large, CloneState.Skipped); // 飛んだ所
             var sector = Math.Max(512, source.SectorSize);
-            Pass(2, CloneState.Skipped, Middle, CloneState.Narrowed, watch: false);
-            Pass(2, CloneState.Narrowed, sector, CloneState.Bad, watch: false);
+            Pass(2, CloneState.Skipped, Middle, CloneState.Narrowed);
+            Pass(2, CloneState.Narrowed, sector, CloneState.Bad);
             for (var i = 0; i < options.Retries && Map.Of(CloneState.Bad).Count > 0; i++)
-                Pass(3, CloneState.Bad, sector, CloneState.Bad, watch: false);
-            return new(CloneOutcome.Finished, Map.BytesOf(CloneState.Done), Unreadable());
+                Pass(3, CloneState.Bad, sector, CloneState.Bad);
+            return new(Map.BytesOf(CloneState.Done), Unreadable());
         }
         finally
         {
