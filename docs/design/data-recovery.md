@@ -137,7 +137,7 @@
 
 ### R7. 外部のツール
 
-- **PhotoRec / TestDisk**（GPL）：同梱しない。設定で `photorec_win.exe` の場所を選ぶ（なければ配布の場所を案内）。読み出し元（ディスクか `.img`）と書き出し先（別ディスクを強制）を渡して起動する。
+- **PhotoRec / TestDisk**（GPL）：同梱しない。初めて開くときに `photorec_win.exe` の場所を選ぶ（作った。`photorec_win.exe /d <書き出し先>\recup_dir <複製>`）。管理者でディスクに直に触れるので、渡すのは `.img` だけにし、元のディスクでは先に複製する。
 - **Windows File Recovery（`winfr`）**：Microsoft Store から入れたものを探して起動する。引数は作るときに `winfr /?` で確かめて決める（版で変わったことがあるため）。
 - どちらも MediaShelf の画面の中では動かさず、別の窓で開く。終わったら書き出し先を「新着の整理」で開くボタンを出す。
 

@@ -9,6 +9,9 @@ public readonly record struct CloneProgress(int Pass, long Done, long Total, lon
 /// <summary>終わりまで読んだ結果（読めない所は 0 のまま）。</summary>
 public sealed record CloneResult(long Done, long Unreadable);
 
+/// <summary>続きから写そうとした複製が、別のディスクのものだった。</summary>
+public sealed class OtherDiskException() : IOException("この複製は、別のディスクのものです。前と同じディスクをつなぐか、別の名前で写してください");
+
 /// <summary>
 /// ディスクを .img に写す（docs/design/data-recovery.md の R1）。大きく読んで読めない所は飛ばし、あとで小さく読み直す。
 /// 読めない所が続くときは、持ち主に聞かずに先へ大きく飛び、傷んでいない所を先に写す（傷んだ所を読み続けると、ディスクが先に壊れるので）。
@@ -63,7 +66,7 @@ public sealed class DiskCloner(IBlockSource source, string imagePath)
             image.Position = start;
             image.ReadExactly(before);
             if (!now.AsSpan().SequenceEqual(before))
-                throw new IOException("この複製は、別のディスクのものです。前と同じディスクをつなぐか、別の名前で写してください");
+                throw new OtherDiskException();
         }
     }
 

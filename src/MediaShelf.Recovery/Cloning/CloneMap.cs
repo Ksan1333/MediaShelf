@@ -53,6 +53,33 @@ public sealed class CloneMap
 
     public long BytesOf(CloneState state) => _regions.Where(r => r.State == state).Sum(r => r.Length);
 
+    /// <summary>
+    /// 画面に出すために、同じ幅の枠に分ける。読めない所が少しでもある枠は「読めない」（まだ読み直す所は <see cref="CloneState.Skipped"/>、読み直してもだめなら <see cref="CloneState.Bad"/>）、
+    /// 残りは、半分より多く写していれば「写した」。
+    /// </summary>
+    public IReadOnlyList<CloneState> Cells(int count)
+    {
+        var cells = new CloneState[Length == 0 ? 0 : count];
+        var at = 0;
+        for (var i = 0; i < cells.Length; i++)
+        {
+            var (start, end) = ((long)((Int128)Length * i / count), (long)((Int128)Length * (i + 1) / count));
+            while (_regions[at].End <= start && at < _regions.Count - 1)
+                at++;
+            long done = 0;
+            var (waiting, bad) = (false, false);
+            for (var r = at; r < _regions.Count && _regions[r].Start < end; r++)
+                switch (_regions[r].State)
+                {
+                    case CloneState.Done: done += Math.Min(end, _regions[r].End) - Math.Max(start, _regions[r].Start); break;
+                    case CloneState.Skipped or CloneState.Narrowed: waiting = true; break;
+                    case CloneState.Bad: bad = true; break;
+                }
+            cells[i] = waiting ? CloneState.Skipped : bad ? CloneState.Bad : done * 2 > end - start ? CloneState.Done : CloneState.Untried;
+        }
+        return cells;
+    }
+
     /// <summary>start から length の様子を変える（隣と同じなら 1 つにまとめる）。</summary>
     public void Set(long start, long length, CloneState state)
     {

@@ -13,6 +13,8 @@ public sealed partial class ShellViewModel
 
     private RecoveryViewModel? _recovery;
 
+    private string? _photoRec;
+
     /// <summary>初めて開いたときに作る。</summary>
     public RecoveryViewModel Recovery => _recovery ??= NewRecovery(new RecoveryGateway());
 
@@ -20,7 +22,15 @@ public sealed partial class ShellViewModel
     {
         var recovery = new RecoveryViewModel(gateway, new RecoveryHost(_dialogs, (text, cancel) => BeginActivity(text, cancel), EndActivity, text => StatusText = text,
             path => OpenInBackground(() => _opener.Open(path), result => result == OpenResult.Opened ? "書き出し先を開きました" : "書き出し先を開けませんでした"),
-            path => AddFolderSettingAtAsync(path, s => s with { Handling = FolderHandling.Inbox }, "新着の整理にしました（中の作品が左の「新着の整理」に出ます）", asScanTarget: true)));
+            path => AddFolderSettingAtAsync(path, s => s with { Handling = FolderHandling.Inbox }, "新着の整理にしました（中の作品が左の「新着の整理」に出ます）", asScanTarget: true))
+        {
+            PhotoRec = () => _photoRec,
+            SavePhotoRec = path =>
+            {
+                _photoRec = path;
+                SaveSettings();
+            },
+        });
         recovery.PageChanged += RaisePageLayout;
         _recovery = recovery;
         OnPropertyChanged(nameof(Recovery));

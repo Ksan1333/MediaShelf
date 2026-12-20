@@ -34,6 +34,9 @@ public interface IDialogService
     /// <summary>ディスクの複製（.img）を 1 つ選ぶ。キャンセルは null。</summary>
     string? PickDiskImage(string title) => null;
 
+    /// <summary>PhotoRec の場所を選ぶ。キャンセルは null。</summary>
+    string? PickPhotoRec(string title) => null;
+
     /// <summary>似ている動画の 2 本を並べて見る（閉じたら compare を片付ける）。</summary>
     void CompareVideos(ViewModels.VideoCompareViewModel compare) => compare.Dispose();
 
@@ -153,6 +156,12 @@ public sealed class WpfDialogService : IDialogService
     public string? PickDiskImage(string title)
     {
         var dialog = new OpenFileDialog { Title = title, Filter = "ディスクの複製|*.img;*.dd;*.raw;*.bin|すべてのファイル|*.*" };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    public string? PickPhotoRec(string title)
+    {
+        var dialog = new OpenFileDialog { Title = title, Filter = "PhotoRec|photorec*.exe|プログラム|*.exe" };
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
 

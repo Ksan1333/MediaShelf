@@ -92,7 +92,44 @@
 
         <Grid Margin="0,12,0,0">
             <!-- 作業のカード（お手入れと同じ形。位置は固定） -->
-            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="{Binding ShowCards, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel Visibility="{Binding ShowCards, Converter={StaticResource BoolToVisibility}}">
+                <!-- 外部ツールを開いたあと -->
+                <Border DockPanel.Dock="Bottom" Margin="0,12,0,0" CornerRadius="12" Padding="16,12" Background="{DynamicResource SurfaceBrush}" Visibility="{Binding HasTool, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock FontSize="13" TextWrapping="Wrap" Text="{Binding ToolText}" />
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="12,6" Margin="0,0,8,0" Content="新着の整理で開く" Command="{Binding OpenToolInInboxCommand}" />
+                            <Button Style="{StaticResource GhostButton}" FontSize="13" Padding="12,6" Content="フォルダーを開く" Command="{Binding OpenToolFolderCommand}" />
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+                <!-- 複製の進み具合と地図（低い窓でも、いつも見える所に） -->
+                <Border x:Name="ClonePanel" DockPanel.Dock="Bottom" Margin="0,12,0,0" CornerRadius="12" Padding="16,12" Background="{DynamicResource SurfaceBrush}" Visibility="{Binding HasClone, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top" Margin="12,0,0,0">
+                                <Button Style="{StaticResource GhostButton}" Margin="0,0,8,0" Content="この複製を開く" Command="{Binding OpenCloneCommand}" Visibility="{Binding CanOpenClone, Converter={StaticResource BoolToVisibility}}"
+                                        ToolTip="元のディスクを閉じて、複製のほうから取り出す" />
+                                <Button Style="{StaticResource GhostButton}" Margin="0,0,8,0" Content="{Binding CloneRestLabel}" Command="{Binding RestCloneCommand}" Visibility="{Binding CanRestClone, Converter={StaticResource BoolToVisibility}}" />
+                                <Button Style="{StaticResource GhostButton}" Content="止める" Command="{Binding StopCloneCommand}" Visibility="{Binding CanRestClone, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                            <StackPanel>
+                                <TextBlock Text="{Binding CloneTitle}" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding CloneDetail}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                        <views:CloneMapBar Height="16" Margin="0,10,0,0" Cells="{Binding CloneCells}" />
+                        <WrapPanel Margin="0,8,0,0" TextElement.FontSize="13">
+                            <TextBlock Margin="0,0,14,0" Foreground="{DynamicResource SuccessBrush}" Text="■ 写した" />
+                            <TextBlock Margin="0,0,14,0" Foreground="{DynamicResource WarningBrush}" Text="■ 読めない（あとで小さく読み直す）" />
+                            <TextBlock Margin="0,0,14,0" Foreground="{DynamicResource DangerTextBrush}" Text="■ 読み直しても読めない" />
+                            <TextBlock Foreground="{DynamicResource SubtleTextBrush}" Text="■ まだ" />
+                        </WrapPanel>
+                        <TextBlock Margin="0,6,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}"
+                                   Text="傷んだ所が続いたら、先にほかの所を写してから戻ります。止めても、次に同じフォルダーを選ぶと続きから写します。" />
+                    </StackPanel>
+                </Border>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
                 <StackPanel>
                     <StackPanel Margin="0,0,0,12" Visibility="{Binding HasMessage, Converter={StaticResource BoolToVisibility}}">
                         <TextBlock TextWrapping="Wrap" Text="{Binding Message}" />
@@ -118,6 +155,7 @@
                     </ItemsControl>
                 </StackPanel>
             </ScrollViewer>
+            </DockPanel>
 
             <!-- 取り出す: 選び方の型・今のフォルダー・一覧 -->
             <DockPanel Visibility="{Binding ShowFiles, Converter={StaticResource BoolToVisibility}}">

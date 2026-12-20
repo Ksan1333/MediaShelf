@@ -87,7 +87,7 @@ public sealed class ClonerTests : IDisposable
         var first = Data(4 << 20);
         Assert.Throws<IOException>(() => new DiskCloner(new CountingSource(first) { FailAfter = 2 << 20 }, Image).Run(new()));
         var before = File.ReadAllBytes(Image);
-        Assert.Throws<IOException>(() => new DiskCloner(new MemorySource([.. first.Reverse()]), Image).Run(new()));
+        Assert.Throws<OtherDiskException>(() => new DiskCloner(new MemorySource([.. first.Reverse()]), Image).Run(new()));
         Assert.Equal(before, File.ReadAllBytes(Image));
     }
 
@@ -124,6 +124,17 @@ public sealed class ClonerTests : IDisposable
     private sealed class Now(Action<CloneProgress> report) : IProgress<CloneProgress>
     {
         public void Report(CloneProgress value) => report(value);
+    }
+
+    [Fact]
+    public void Cells_ShowEvenASmallUnreadablePlace()
+    {
+        var map = new CloneMap(1000);
+        map.Set(0, 560, CloneState.Done);
+        map.Set(120, 1, CloneState.Bad);
+        map.Set(350, 1, CloneState.Narrowed);
+        Assert.Equal([CloneState.Done, CloneState.Bad, CloneState.Done, CloneState.Skipped, CloneState.Done, CloneState.Done, CloneState.Untried, CloneState.Untried, CloneState.Untried, CloneState.Untried], map.Cells(10));
+        Assert.Equal(1000, new CloneMap(466L << 30).Cells(1000).Count);
     }
 
     private sealed class Watched(IBlockSource source, List<long> order) : IBlockSource

@@ -3,6 +3,8 @@ using System.IO.Compression;
 using MediaShelf.App.Diagnostics;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Recovery;
+using MediaShelf.Recovery.Cloning;
 using MediaShelf.Recovery.Salvage;
 
 namespace MediaShelf.Tests;
@@ -48,7 +50,7 @@ public sealed class RecoveryPageTests : IDisposable
 
         await page.OpenPendingAsync();
         Assert.Equal([true], disks.Started);
-        Assert.Equal(["取り出す", "ごみ箱", "消したファイル", "形で探す"], page.Cards.Where(c => c.IsUsable).Select(c => c.Title));
+        Assert.Equal(["複製する", "取り出す", "ごみ箱", "消したファイル", "形で探す"], page.Cards.Where(c => c.IsUsable).Select(c => c.Title));
         Assert.Contains("パーティション 3", page.Message);
 
         page.SelectDisk(disks.ListDisks()[1]); // ほかを見て、戻る
@@ -96,7 +98,7 @@ public sealed class RecoveryPageTests : IDisposable
         var empty = Page(new RecoverySample { OnlyManagement = true });
         await RecoverySample.ShowAsync(empty, "opened");
         Assert.Contains("管理用の領域だけ", empty.Message);
-        Assert.Equal(["形で探す"], empty.Cards.Where(c => c.IsUsable).Select(c => c.Title)); // 一覧が読めなくても、ディスク全体から探せる
+        Assert.Equal(["複製する", "形で探す"], empty.Cards.Where(c => c.IsUsable).Select(c => c.Title)); // 一覧が読めなくても、ディスク全体から探せる
     });
 
     [Fact]
@@ -345,9 +347,154 @@ public sealed class RecoveryPageTests : IDisposable
         }
     }
 
+    [Fact]
+    public Task Cloning_CanRest_GoesOn_AndOpensTheImage() => OnUi(async () =>
+    {
+        var bytes = new byte[12 << 20];
+        new Random(5).NextBytes(bytes);
+        var raw = new Memory(bytes, 5 << 20) { HoldAt = 7 << 20 };
+        var disks = new RecoverySample { Raw = raw };
+        var page = Page(disks);
+        await page.RefreshAsync();
+        page.SelectDisk(disks.ListDisks()[2]);
+        await page.OpenPendingAsync();
+        Assert.True(page.Cards[0].IsUsable);
+
+        disks.DestinationDisks = [2];
+        await page.CloneToAsync(_root);
+        Assert.Contains("同じディスクには", _said[^1]);
+        disks.DestinationDisks = [1];
+        disks.Free = 1 << 20;
+        await page.CloneToAsync(_root);
+        Assert.Contains("足りません", _said[^1]);
+        Assert.False(page.HasClone);
+        disks.Free = null;
+
+        await page.CloneToAsync(_root);
+        await raw.Held.Task;
+        Assert.True(page.IsCloning);
+        Assert.False(page.CanCloseDisk);
+        Assert.All(page.Cards, c => Assert.False(c.IsUsable)); // 同じディスクを同時に読ませない
+        var resting = page.RestCloneAsync();
+        raw.HoldAt = null;
+        raw.Release.Set();
+        await resting;
+        Assert.Equal(CloneStage.Resting, page.CloneStage);
+        Assert.True(page.CanCloseDisk);
+        Assert.Contains(CloneState.Untried, page.CloneCells);
+
+        raw.Reads.Clear();
+        await page.RestCloneAsync();
+        await page.Cloning;
+        Assert.Equal(CloneStage.Finished, page.CloneStage);
+        Assert.DoesNotContain(2L << 20, raw.Reads); // 写した所は読み直さない
+        Assert.Contains("読めなかった", page.CloneDetail);
+        Assert.Contains(CloneState.Bad, page.CloneCells);
+        var image = Path.Combine(_root, "救出", "架空の古い PC のディスク.img");
+        bytes.AsSpan(5 << 20, 512).Clear();
+        Assert.Equal(bytes, File.ReadAllBytes(image));
+
+        // 同じ型番・同じ大きさの、別のディスク: 前の複製に混ぜず、番号を付ける
+        var other = new byte[bytes.Length];
+        new Random(6).NextBytes(other);
+        disks.Raw = new Memory(other, -1);
+        await page.CloneToAsync(_root);
+        await page.Cloning;
+        Assert.Equal(other, File.ReadAllBytes(Path.Combine(_root, "救出", "架空の古い PC のディスク_2.img")));
+        Assert.Equal(bytes, File.ReadAllBytes(image));
+
+        await page.OpenCloneAsync();
+        Assert.False(page.HasClone);
+        Assert.Equal("これはもう複製です", page.Cards[0].Note);
+    });
+
+    [Fact]
+    public Task Cloning_StopsWhenTheDiskIsLost_AndCanGoOn() => OnUi(async () =>
+    {
+        var raw = new Memory(new byte[4 << 20], -1) { LostAt = 2 << 20 };
+        var disks = new RecoverySample { Raw = raw };
+        var page = Page(disks);
+        await page.RefreshAsync();
+        page.SelectDisk(disks.ListDisks()[2]);
+        await page.OpenPendingAsync();
+        await page.CloneToAsync(_root);
+        await page.Cloning;
+        Assert.Equal(CloneStage.Failed, page.CloneStage);
+        Assert.Contains("外れました", page.CloneDetail);
+        Assert.Single(_ended);
+        raw.LostAt = null;
+        await page.RestCloneAsync();
+        await page.Cloning;
+        Assert.Equal(CloneStage.Finished, page.CloneStage);
+        page.StopClone();
+        Assert.False(page.HasClone);
+    });
+
+    [Fact]
+    public Task PhotoRec_OpensOnlyAnImage_AndRemembersThePlace() => OnUi(async () =>
+    {
+        var (exe, image) = (Path.Combine(_root, "photorec_win.exe"), Path.Combine(_root, "架空の 複製.img"));
+        File.WriteAllText(exe, "");
+        string? saved = null;
+        System.Diagnostics.ProcessStartInfo? started = null;
+        var page = new RecoveryViewModel(new RecoverySample(), new RecoveryHost(new Dialogs { Folder = _root, Tool = exe }, (text, _) => new StatusActivity(text), _ => { }, _said.Add, _ => { }, _ => Task.CompletedTask)
+        {
+            PhotoRec = () => saved,
+            SavePhotoRec = path => saved = path,
+            Start = start => { started = start; return null; },
+        });
+        await page.RefreshAsync();
+        page.SelectDisk(new RecoverySample().ListDisks()[2]);
+        await page.OpenPendingAsync();
+        Assert.Equal("先に複製すると使えます", page.Cards[^1].Note);
+
+        await page.OpenImageAsync(image);
+        await page.OpenCardAsync(page.Cards[^1]);
+        var output = Path.Combine(_root, "救出", "架空の 複製_photorec");
+        Assert.Equal(["/d", Path.Combine(output, "recup_dir"), image], started!.ArgumentList);
+        Assert.Equal((exe, output), (saved, page.ToolFolder));
+        Assert.True(Directory.Exists(output));
+    });
+
+    /// <summary>決めた所で、読めない・待つ・外れるディスク。</summary>
+    private sealed class Memory(byte[] bytes, long bad) : IBlockSource
+    {
+        public long? HoldAt { get; set; }
+        public long? LostAt { get; set; }
+        public TaskCompletionSource Held { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ManualResetEventSlim Release { get; } = new();
+        public List<long> Reads { get; } = [];
+        public long Length => bytes.Length;
+        public int SectorSize => 512;
+
+        public int ReadAt(long offset, Span<byte> buffer)
+        {
+            Reads.Add(offset);
+            if (offset >= LostAt)
+                throw new IOException("ディスクが外れました");
+            if (offset == HoldAt)
+            {
+                Held.TrySetResult();
+                Release.Wait(TimeSpan.FromSeconds(20));
+            }
+            if (bad >= offset && bad < offset + buffer.Length)
+                throw new BadSectorException(bad, "読めない");
+            var count = (int)Math.Min(buffer.Length, Length - offset);
+            bytes.AsSpan((int)offset, count).CopyTo(buffer);
+            return count;
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
     private sealed class Dialogs : IDialogService
     {
-        public string? PickFolder(string title) => null;
+        public string? Folder { get; init; }
+        public string? Tool { get; init; }
+        public string? PickFolder(string title) => Folder;
+        public string? PickPhotoRec(string title) => Tool;
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
     }

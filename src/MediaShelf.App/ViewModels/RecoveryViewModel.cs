@@ -21,6 +21,10 @@ public enum RecoveryStep
     Recycle,
     Deleted,
     Carved,
+    /// <summary>複製する（画面は替わらず、カードの下に進み具合が出る）。</summary>
+    Clone,
+    /// <summary>外部ツールを別の窓で開く。</summary>
+    Tool,
 }
 
 /// <summary>データの救出の作業のカード 1 枚。使えないときは同じ場所に淡色で残し、Note に理由を出す。</summary>
@@ -67,7 +71,15 @@ public sealed record RecoveryHost(
     Action<StatusActivity> End,
     Action<string> Say,
     Action<string> OpenFolder,
-    Func<string, Task> OpenInInbox);
+    Func<string, Task> OpenInInbox)
+{
+    /// <summary>前に選んだ PhotoRec の場所と、その保存。</summary>
+    public Func<string?> PhotoRec { get; init; } = () => null;
+    public Action<string> SavePhotoRec { get; init; } = _ => { };
+
+    /// <summary>ほかのプログラムを開く（テストでは差し替える）。</summary>
+    public Func<System.Diagnostics.ProcessStartInfo, IDisposable?> Start { get; init; } = System.Diagnostics.Process.Start;
+}
 
 /// <summary>
 /// データの救出の画面（docs/design/data-recovery.md・ADR 0023）。左でディスクか複製（.img）を選ぶと作業のカードが出て、
@@ -166,24 +178,24 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
 
     public bool IsOpened => _opened is not null && _pending is null;
 
-    private bool CanSalvage => IsOpened && _parts.Count > 0;
+    private bool CanSalvage => IsOpened && _parts.Count > 0 && !IsCloning;
 
-    private bool CanCarve => IsOpened && _carveTargets.Count > 0;
+    private bool CanCarve => IsOpened && _carveTargets.Count > 0 && !IsCloning;
 
     private string NoteOf(bool usable, string note) =>
-        usable ? note : IsOpened ? "読めるパーティションがありません" : "先にディスクを開いてください";
+        usable ? note : IsCloning ? "複製中は使えません" : IsOpened ? "読めるパーティションがありません" : "先にディスクを開いてください";
 
     private string SolidStateNote => _disk?.IsSolidState == true ? "（SSD のため、ほぼ戻りません）" : "";
 
     public IReadOnlyList<RecoveryCard> Cards =>
     [
-        new("複製する", "\uE8C8", "まだ使えません", false),
+        new("複製する", "\uE8C8", CloneNote, CanClone, RecoveryStep.Clone),
         new("取り出す", "\uE896", NoteOf(CanSalvage, "残っているファイルを別のディスクへ写す"), CanSalvage, RecoveryStep.Files),
         new("ごみ箱", "\uE74D", NoteOf(CanSalvage, "ごみ箱に残っているものを写す"), CanSalvage, RecoveryStep.Recycle),
         new("消したファイル", "\uE7A7", NoteOf(CanSalvage, "ごみ箱を空にしたものも探す" + SolidStateNote), CanSalvage, RecoveryStep.Deleted),
         new("形で探す", "\uE721", NoteOf(CanCarve, "名前が消えた画像・動画などを探す" + SolidStateNote), CanCarve, RecoveryStep.Carved),
         new("以前の版", "\uE823", "まだ使えません", false),
-        new("外部ツール", "\uE8A7", "まだ使えません", false),
+        new("外部ツール", "\uE8A7", ToolNote, CanUseTool, RecoveryStep.Tool),
     ];
 
     public IReadOnlyList<RecoveryPreset> Presets =>
@@ -213,6 +225,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     /// <summary>「書き出す」を押せない理由（押せるなら空）。</summary>
     public string ExportHint =>
         IsExporting ? "取り出しています"
+        : IsCloning ? "複製している間は書き出せません"
         : IsSearching ? "調べている間は書き出せません（中止すると、見つかった分を書き出せます）"
         : !HasSelection ? "取り出すものを選んでください"
         : Destination is null ? "書き出し先を選んでください"
@@ -236,7 +249,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     public partial bool IsExporting { get; private set; }
 
     /// <summary>「ディスクを閉じる」を押せるか（読んでいる間は閉じない）。</summary>
-    public bool CanCloseDisk => _opened is not null && !IsExporting && !IsOpening;
+    public bool CanCloseDisk => _opened is not null && !IsExporting && !IsOpening && !IsCloning;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasResult))]
@@ -372,9 +385,9 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
 
     private async Task OpenAsync(string source, string title, PhysicalDisk? disk)
     {
-        if (IsExporting)
+        if (IsExporting || IsCloning)
         {
-            host.Say("取り出している間は、ほかのディスクを開けません");
+            host.Say($"{(IsCloning ? "複製している" : "取り出している")}間は、ほかのディスクを開けません");
             return;
         }
         if (_opened is not null && source.Equals(_source, StringComparison.OrdinalIgnoreCase))
@@ -512,6 +525,8 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
         _listing?.Cancel();
         _counting?.Cancel();
         StopSearching();
+        ForgetClone();
+        ToolFolder = null;
         var session = _disk is null ? _plain : _administrator;
         var ids = _openedIds.ToList();
         _openedIds.Clear();
@@ -531,6 +546,8 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     {
         _export?.Cancel();
         StopSearching();
+        _cloning?.Cancel();
+        await Cloning; // 地図を書き終えてから Helper を閉じる
         var (administrator, plain) = (_administrator, _plain);
         (_administrator, _plain) = (null, null);
         if (administrator is not null)
@@ -570,6 +587,16 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
     [RelayCommand]
     internal async Task OpenCardAsync(RecoveryCard? card)
     {
+        if (card is { IsUsable: true, Step: RecoveryStep.Clone })
+        {
+            await StartCloneAsync();
+            return;
+        }
+        if (card is { IsUsable: true, Step: RecoveryStep.Tool })
+        {
+            await OpenToolAsync();
+            return;
+        }
         if (card is not { IsUsable: true } || !(card.Step == RecoveryStep.Carved ? CanCarve : CanSalvage))
             return;
         if (card.Step != RecoveryStep.Files)
@@ -591,7 +618,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
         if (!_found.TryGetValue(step, out var found))
         {
             _found[step] = found = new(step, _shown.Title, _disk?.IsSolidState == true, step == RecoveryStep.Carved ? _carveTargets : [.. _parts.Select(p => p.Target)], host,
-                () => IsExporting ? "取り出している間は調べられません" : IsSearching ? "ほかの調べものが終わってから始めてください" : "");
+                () => IsExporting ? "取り出している間は調べられません" : IsCloning ? "複製している間は調べられません" : IsSearching ? "ほかの調べものが終わってから始めてください" : "");
             found.SelectionChanged += () =>
             {
                 if (_counted == step)
@@ -881,7 +908,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
             var copier = new SalvageCopier();
             var report = await Task.Run(() => copier.CopyAsync(parts, destination, KeepPartial, progress, stop.Token));
             _report = report;
-            ResultText = Describe(report);
+            ResultText = Describe(report) + (_disk is not null && report.Partial.Count > 0 ? "。傷んだディスクは、読むほど悪くなることがあります。先に「複製する」で写してから取り出すのが安全です" : "");
             host.Say($"「{title}」: {ResultText}");
         }
         catch (Exception ex) when (ex is RecoveryHelperException or OperationCanceledException)

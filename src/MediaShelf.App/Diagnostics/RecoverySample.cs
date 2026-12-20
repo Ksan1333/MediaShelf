@@ -3,6 +3,7 @@ using MediaShelf.App.ViewModels;
 using MediaShelf.Platform;
 using MediaShelf.Recovery;
 using MediaShelf.Recovery.Carving;
+using MediaShelf.Recovery.Cloning;
 using MediaShelf.Recovery.Ntfs;
 using MediaShelf.Recovery.Salvage;
 
@@ -32,6 +33,9 @@ internal sealed class RecoverySample : IRecoveryGateway
     /// <summary>Helper の側で書き出し先を断る理由。</summary>
     public string? Refused { get; set; }
 
+    /// <summary>複製で読む、ディスクの生の中身（置かなければ、複製は始められない）。</summary>
+    public IBlockSource? Raw { get; set; }
+
     public IReadOnlyList<PhysicalDisk> ListDisks() =>
     [
         new(0, "架空の SSD 1TB", "NVMe", 1000 * Gb, 512, true, true, [@"C:\"]),
@@ -53,15 +57,24 @@ internal sealed class RecoverySample : IRecoveryGateway
         return Task.FromResult<IRecoverySession>(new Session(this));
     }
 
-    /// <summary>画面の形を作る。layout が files・recycle・deleted・carved・carving（途中）なら各カードの中、opened なら開いたところ、それ以外は選んだところ。</summary>
+    /// <summary>画面の形を作る。layout が files・recycle・deleted・carved・carving（途中）なら各カードの中、opened なら開いたところ、cloning なら複製の途中、それ以外は選んだところ。</summary>
     public static async Task ShowAsync(RecoveryViewModel recovery, string? layout)
     {
         await recovery.RefreshAsync();
         recovery.SelectDisk(new RecoverySample().ListDisks()[2]);
-        if (layout is not ("files" or "opened" or "recycle" or "deleted" or "carved" or "carving"))
+        if (layout is not ("files" or "opened" or "cloning" or "recycle" or "deleted" or "carved" or "carving"))
             return;
         await recovery.OpenPendingAsync();
-        if (layout == "opened")
+        if (layout == "cloning")
+        {
+            var map = new CloneMap(466 * Gb);
+            map.Set(0, 298 * Gb, CloneState.Done);
+            map.Set(160 * Gb, 2 * Mb, CloneState.Skipped);
+            map.Set(241 * Gb, 3 * Mb, CloneState.Skipped);
+            map.Set(40 * Gb, 4096, CloneState.Bad);
+            recovery.PoseClone(map, @"E:\救出\架空の古い PC のディスク.img");
+        }
+        if (layout is "opened" or "cloning")
             return;
         var step = layout switch { "recycle" => RecoveryStep.Recycle, "deleted" => RecoveryStep.Deleted, "files" => RecoveryStep.Files, _ => RecoveryStep.Carved };
         await recovery.OpenCardAsync(recovery.Cards.First(c => c.Step == step));
@@ -97,7 +110,7 @@ internal sealed class RecoverySample : IRecoveryGateway
     {
         public bool IsOpen { get; private set; } = true;
 
-        public Task<OpenedSource> OpenAsync(string source, CancellationToken ct) => Task.FromResult(new OpenedSource(1, 466 * Gb, PartitionTable.Mbr, owner.OnlyManagement
+        public Task<OpenedSource> OpenAsync(string source, CancellationToken ct) => Task.FromResult(new OpenedSource(1, owner.Raw?.Length ?? 466 * Gb, PartitionTable.Mbr, owner.OnlyManagement
             ? [new(1, 1 * Mb, 16 * Mb, "Microsoft reserved partition", FileSystemKind.Unknown, "", "NTFS ではないため、中を読めません", IsManagement: true)] :
         [
             new(1, 1 * Mb, 100 * Mb, "", FileSystemKind.Ntfs, "システムで予約済み", null),
@@ -114,7 +127,7 @@ internal sealed class RecoverySample : IRecoveryGateway
 
         public ISalvageDisk DiskOf(int source) => new Disk(owner);
 
-        public IBlockSource RawOf(OpenedSource source) => throw new NotSupportedException();
+        public IBlockSource RawOf(OpenedSource source) => owner.Raw ?? throw new NotSupportedException();
 
         public Task<string?> RefuseDestinationAsync(string source, string folder, CancellationToken ct) => Task.FromResult(owner.Refused);
 
