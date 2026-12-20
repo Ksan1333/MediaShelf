@@ -62,6 +62,7 @@ v0.4.0 までは `%LOCALAPPDATA%\MediaShelf\` に置いていたため、イン�
 - 生成エンジンは、exe の隣の `engine\` に `kiln-engine.exe` と `THIRD-PARTY-NOTICES.txt`（使っているライブラリのライセンス）を置く（約 12 MB）。`tools/build-engine.ps1` が `engine/` から作り、`tools/engine-source.mjs check` が今のソースから作ったものかを確かめる（合わなければ Release も入れ替えもしない）。ComfyUI・モデルは配布物に含めず、使う人が「準備」の画面で入れる。
 - 第三者のソフトウェアの表示（PDFium・PDFiumCore・libmpv・Ruffle・SkiaSharp・ONNX Runtime・CommunityToolkit.Mvvm・Microsoft.Data.Sqlite・SQLitePCLRaw・SQLite・Velopack のライセンス本文。v1.0.0 で揃えた。libmpv は LGPL 2.1・LGPLv3・GPLv3 の本文と、対応するソース（mpv・FFmpeg のコミット）の場所）を `THIRD-PARTY-NOTICES.txt` として exe の隣に置く（インストーラー・ポータブル版・`publish-local.ps1` の出力）。
 - 仕様書: 正は `docs/APP_SPECIFICATION.md`（1つだけ。版を出すたびに書き換える）。`tools/spec-html.ps1` で `docs/spec/index.html`（目次つき）にする。開発ログの一覧からもたどれる。前の版は、各版のタグの `docs/APP_SPECIFICATION_v<版>.md` にある（2026-11-16 までは版ごとに分けていた）。
+- Windows の文字の読み取りを呼ぶため、App の対象は `net10.0-windows10.0.19041.0`（Windows 10 2004 以降）。`Microsoft.Windows.SDK.NET.dll`・`WinRT.Runtime.dll`（約 25 MB）を含める。Windows SDK のライセンスの REDIST の一覧にあり、アプリの一部として変えずに配れる。
 - AI のタグ（ADR 0007）: ONNX Runtime 1.31.0（MIT。`onnxruntime.dll` ほか）と System.Numerics.Tensors 9.0.0（MIT）を含める。THIRD-PARTY-NOTICES.txt に両方の MIT とパッケージの第三者表示の全文を入れる。モデル（約 379 MB）は配布物に含めない。
 - Velopack 1.2.161 で `MediaShelf-win-Setup.exe` と更新パッケージを作る（利用者ごとのインストール、管理者権限は不要）。
 - 自動更新はしない（2026-10-30 ユーザー決定: リポジトリが非公開で、鍵を配るアプリに入れられないため。新しい版は Setup.exe を手で入れる）。

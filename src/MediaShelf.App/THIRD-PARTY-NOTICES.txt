@@ -12235,6 +12235,14 @@ clip-japanese-base-v2（LINE ヤフー）（意味で探す）
 ================================================================================
 
 ================================================================================
+Microsoft.Windows.SDK.NET.Ref 10.0.19041.57（Windows の文字の読み取りを呼ぶ。Microsoft.Windows.SDK.NET.dll・WinRT.Runtime.dll）
+  入手元: https://www.nuget.org/packages/Microsoft.Windows.SDK.NET.Ref
+  ライセンス: Microsoft Windows SDK のライセンス（https://aka.ms/WinSDKLicenseURL）。配ってよいファイルの一覧
+  （https://learn.microsoft.com/legal/windows-sdk/redist。2026-12-20 に確認）にあり、アプリの一部として変えずに配る。
+  © Microsoft Corporation. All rights reserved.
+================================================================================
+
+================================================================================
 CommunityToolkit.Mvvm 8.4.2（画面と処理のつなぎ）
   入手元: NuGet CommunityToolkit.Mvvm 8.4.2（https://github.com/CommunityToolkit/dotnet）
   ライセンス: MIT。本文はパッケージ内の License.md と ThirdPartyNotices.txt。
