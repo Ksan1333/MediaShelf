@@ -131,22 +131,12 @@ public sealed partial class ShellViewModel
             StatusText = "フォルダーのドライブが接続されていません";
             return;
         }
-        var name = _dialogs.PromptText("新しいフォルダー", $"「{TreeLabel(treeKey)}」の中に作るフォルダーの名前", UniqueFolderName(parent, "新しいフォルダー"), "作る", [],
-            text => NewFolderProblem(parent, text))?.Trim();
+        var taken = await NamesInAsync(parent);
+        var name = _dialogs.PromptText("新しいフォルダー", $"「{TreeLabel(treeKey)}」の中に作るフォルダーの名前", UniqueFolderName(taken, "新しいフォルダー"), "作る", [],
+            text => NewFolderProblem(taken, text))?.Trim();
         if (name is null)
             return;
-        var error = await Task.Run(() => _library.OwnChanges.Run(() =>
-        {
-            try
-            {
-                Directory.CreateDirectory(Path.Combine(parent, name));
-                return null;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                return e.Message;
-            }
-        }));
+        var error = await Task.Run(() => _library.OwnChanges.Run(() => MakeNewFolder(Path.Combine(parent, name))));
         if (error is not null)
         {
             StatusText = $"フォルダーを作れませんでした: {error}";

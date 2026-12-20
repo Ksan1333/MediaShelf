@@ -149,12 +149,15 @@ async function saveOne(q) {
   await Promise.all([worker(), worker()]);
   // 作品の情報と表紙は最後に入れ直す（PC の版が変わっていれば新しいものに）
   for (const [k, u] of [['work', `/api/shelf/works/${encodeURIComponent(q.id)}`], ['pages', `/api/shelf/works/${encodeURIComponent(q.id)}/pages`], ['thumb', pkg.cover]]) {
+    stopped(q);
     const res = await fetch(u, { credentials: 'same-origin', cache: 'no-store' });
     if (!res.ok) throw new Error(`PC から ${res.status} が返りました`);
+    stopped(q);
     await cache.put(`${base}/${k}`, res.clone());
     if (k === 'work') q.work = await res.json();
     q.done = ++done; changed();
   }
+  stopped(q);   // 終わり際に「やめる」を押したら、保存済みにしない
   const w = q.work;
   saved.put({ id: q.id, title: w.title, author: w.author, tags: w.tags ?? [], pages: w.pages, size: pkg.size, version: pkg.version, savedAt: new Date().toISOString(),
     cover: `/api/shelf/works/${encodeURIComponent(q.id)}/thumb`, rtl: w.rtl,

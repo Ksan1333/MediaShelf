@@ -361,10 +361,10 @@ public sealed partial class ShellViewModel
         var error = await RunShrinkJobAsync("容量を減らす変換", (turns, report) =>
             run = _library.Shrink([.. files.Select(f => f.Path)], kind, () => Create is { Run.IsActive: true }, p => report(100 * (p.Done + (p.Part ?? 0)) / p.Total,
                 $"{p.Done + 1:N0} / {p.Total:N0} 件・{Path.GetFileName(p.Path)}{(p.Part is null ? "・生成が終わるのを待っています" : "")}"), turns, turns.Cancel));
-        await AfterShrunkAsync(run, error);
+        await AfterShrunkAsync(files, run, error);
     }
 
-    private async Task AfterShrunkAsync(ShrinkRun? run, string? error)
+    private async Task AfterShrunkAsync(IReadOnlyList<ShrinkCandidate> files, ShrinkRun? run, string? error)
     {
         if (run is null)
         {
@@ -378,10 +378,10 @@ public sealed partial class ShellViewModel
             var label = run.Done.Count == 1 ? $"「{UndoName(Path.GetFileName(run.Done[0].SourcePath))}」を小さくした" : $"{run.Done.Count:N0} 件を小さくした";
             PushUndo(new UndoStep(label, run.Done.Count == 1 ? "元のファイルに戻しました" : $"{run.Done.Count:N0} 件を元のファイルに戻しました", () => RestoreOriginalsAsync(ids)));
         }
-        // 変換したもの・できなかったものは、一覧から外す
-        var gone = run.Failed.Select(f => f.Path).Concat(run.Done.Select(j => j.SourcePath)).ToList();
+        // 変換したもの・できなかったものは、一覧から外す（並べた順に進むので、途中で止めたら先頭から終えた数だけ）
+        var gone = files.Take(run.Done.Count + run.Failed.Count).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (_shrinkSurvey is { } survey)
-            _shrinkSurvey = survey with { Candidates = [.. survey.Candidates.Where(c => !gone.Any(g => c.Path.EndsWith(g, StringComparison.OrdinalIgnoreCase)))] };
+            _shrinkSurvey = survey with { Candidates = [.. survey.Candidates.Where(c => !gone.Contains(c.Path))] };
         ShowShrinkRows();
         await LoadKeptOriginalsAsync();
         var saved = run.Done.Sum(j => j.SizeBefore - j.SizeAfter);

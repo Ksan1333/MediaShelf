@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using MediaShelf.App.AiTagging;
+using MediaShelf.Core.Jobs;
 using MediaShelf.Reading;
 using SkiaSharp;
 using Windows.Globalization;
@@ -62,6 +63,7 @@ public sealed class DocumentReader(IPictureTextReader? pictures)
         foreach (var place in blank)
         {
             cancel.ThrowIfCancellationRequested();
+            JobPause.Checkpoint(); // 読み取りは 1 ページに何秒もかかる
             try
             {
                 if (pictures.Read(pdf.RenderPage(place - 1, Math.Min(PageSize, WindowsTextReader.Longest))) is { Length: > 0 } found)

@@ -8,8 +8,10 @@ using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Create;
 using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Collecting;
+using MediaShelf.Core.Jobs;
 using Microsoft.Web.WebView2.Core;
 
 namespace MediaShelf.App.Collect;
@@ -310,16 +312,24 @@ public sealed partial class CollectView : UserControl
         var keepYouTube = youtube is not null && downloads.Jobs.Any(j => j.Source == Sources.YouTube && j.IsActive);
         // PDF にまとめる途中だった投稿は、届いている画像を使って続ける
         var staged = downloads.Jobs.Where(j => j.Source == Sources.Pawchive && j.IsActive).Select(j => PostPdf.Staged("", j.Id)).ToList();
-        _ = Task.Run(() =>
+        // 保存先を全部たどるので、裏の作業の列に並べる（動画を見ている間・休ませている間は読まない）
+        shell.Jobs.Queue.AddOnce("保存の途中で残ったファイルを片付ける", JobPriority.Scheduled, turns =>
         {
-            try
+            var reads = new JobReads(turns);
+            var count = 0;
+            foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
             {
-                var count = PartialFiles.Cleanup(folders, started,
-                    file => staged.Any(end => file.EndsWith(end, StringComparison.OrdinalIgnoreCase)) || keepYouTube && file.StartsWith(Path.GetFullPath(youtube!).TrimEnd('\\') + "\\",StringComparison.OrdinalIgnoreCase));
-                if (count > 0)
-                    Dispatcher.BeginInvoke(() => SetStatus($"前に閉じたときに残った、保存の途中のファイルを {count} 件片付けました。"));
+                try
+                {
+                    reads.Read(folder, () => count += BackgroundIo.Run(() => PartialFiles.Cleanup([folder], started,
+                        file => staged.Any(end => file.EndsWith(end, StringComparison.OrdinalIgnoreCase)) || keepYouTube && file.StartsWith(Path.GetFullPath(youtube!).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase),
+                        () => { turns.Cancel.ThrowIfCancellationRequested(); JobPause.Checkpoint(); })));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            if (count > 0)
+                Dispatcher.BeginInvoke(() => SetStatus($"前に閉じたときに残った、保存の途中のファイルを {count} 件片付けました。"));
+            return Task.CompletedTask;
         });
     }
 

@@ -207,7 +207,8 @@ public sealed class LiteVideos(string dir)
                 else if (Stopwatch.GetElapsedTime(started) > RunLimit) stop = "時間がかかりすぎるので、低画質版を作るのをやめました";
                 if (stop is not null)
                 {
-                    try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                    await Ffmpeg.KillAsync(p); // 終わるのを待つ（つかんだままだと、作りかけを消せない）
+                    await Task.WhenAny(errTask, Task.Delay(2000));
                     return (false, false, stop);
                 }
             }

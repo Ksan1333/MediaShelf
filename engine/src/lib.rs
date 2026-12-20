@@ -702,24 +702,28 @@ async fn backup_create(
     crate::host::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
         let root = backup_root(&state)?;
-        let store = state.store.lock().unwrap();
-        kiln_core::backup::create(
-            &store,
-            &state.images_dir(),
-            &root,
-            include_images,
-            runner::now_secs(),
-            &stamp,
-        )
-        .and_then(|mut entry| {
-            entry.manifest = kiln_core::backup::add_videos(
-                std::path::Path::new(&entry.dir),
-                &rokuro::videos_dir(&app),
-                include_videos.unwrap_or(false),
-            )?;
-            Ok(entry)
-        })
-        .map_err(|e| e.to_string())
+        let images = state.images_dir();
+        // 記録だけを、DB を持って書き出す。画像と動画は大きいので、ほかの操作を待たせずに写す
+        let made = kiln_core::backup::create(&state.store.lock().unwrap(), &images, &root, false, runner::now_secs(), &stamp);
+        let mut entry = made.map_err(|e| e.to_string())?;
+        let dir = std::path::PathBuf::from(&entry.dir);
+        let filled = (|| {
+            if include_images {
+                kiln_core::backup::add_images(&dir, &images)?;
+            }
+            kiln_core::backup::add_videos(&dir, &rokuro::videos_dir(&app), include_videos.unwrap_or(false))
+        })();
+        match filled {
+            Ok(m) => {
+                entry.manifest = m;
+                Ok(entry)
+            }
+            Err(e) => {
+                // 途中で失敗したら、作りかけのフォルダは残さない
+                let _ = std::fs::remove_dir_all(&dir);
+                Err(e.to_string())
+            }
+        }
     })
     .await
     .map_err(|e| e.to_string())?

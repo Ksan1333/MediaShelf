@@ -18,9 +18,12 @@ namespace MediaShelf.App.Services;
 public sealed partial class LibraryService
 {
     /// <summary>ライブラリの外のファイル・フォルダーの名前を変える（v1.14.0）。newName はフォルダーなら名前、ファイルなら拡張子を除いた名前。</summary>
-    public static (string? Error, string? NewPath) PlanLooseRename(string full, string newName)
+    public static (string? Error, string? NewPath) PlanLooseRename(string full, string newName) =>
+        PlanLooseRename(full, newName, Directory.Exists(full), path => File.Exists(path) || Directory.Exists(path));
+
+    /// <summary>ディスクに聞かずに確かめる（打っている間。isTaken はそのパスにもう何かあるか）。</summary>
+    public static (string? Error, string? NewPath) PlanLooseRename(string full, string newName, bool isFolder, Func<string, bool> isTaken)
     {
-        var isFolder = Directory.Exists(full);
         var name = newName.Trim();
         if (name.Length == 0)
             return ("名前を入力してください", null);
@@ -31,8 +34,8 @@ public sealed partial class LibraryService
         var target = Path.Combine(Path.GetDirectoryName(full) ?? "", isFolder ? name : name + Path.GetExtension(full));
         if (string.Equals(target, full, StringComparison.Ordinal))
             return ("", null);
-        if (!string.Equals(target, full, StringComparison.OrdinalIgnoreCase) && (File.Exists(target) || Directory.Exists(target)))
-            return ($"同じ名前の{(Directory.Exists(target) ? "フォルダー" : "ファイル")}があります", null);
+        if (!string.Equals(target, full, StringComparison.OrdinalIgnoreCase) && isTaken(target))
+            return ("同じ名前のファイル・フォルダーがあります", null);
         return (null, target);
     }
 

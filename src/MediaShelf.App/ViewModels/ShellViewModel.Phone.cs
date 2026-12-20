@@ -630,6 +630,8 @@ public sealed partial class ShellViewModel
             return Failed("PC で、あとからほかの操作をしています。PC の MediaShelf で確かめてください");
         return await RunForPhoneAsync(async () =>
         {
+            if (!CanUndo || _undoSteps[^1].Label != Text(args, "label"))
+                return Failed("PC で、あとからほかの操作をしています。PC の MediaShelf で確かめてください"); // 順番を待つ間に変わった
             await UndoAsync();
             return Done(ForPhone(StatusText));
         });

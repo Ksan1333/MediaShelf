@@ -13,7 +13,7 @@ namespace MediaShelf.App.ViewModels;
 // ・MediaShelf 自身が消した・移した・名前を変えた変更は拾わない（その操作の間と、終わってから OwnChangeGrace の間の変更。2026-11-22 ユーザー指摘
 //   「fan サイトの整理が難しい。毎回走査がはじまってないか？」: 前は自分の変更でも変わったフォルダーを走査し、消すたびに走査が始まって、
 //   その書き込みを次の削除が待っていた）。自分の操作のあとは一覧をその場で直している。その間にほかのアプリで変えたものは、次に開いたとき・走査したときに反映する。
-// 見張りがあふれた（一度に大量に変わった）ときは、その回は諦める（次に開いたとき・走査したときに反映される）。
+// 見張りがあふれた（一度に大量に変わった）ときは、開いているフォルダーは読み直し、登録したフォルダーは次の「再走査」で全体を読む。
 public sealed partial class ShellViewModel
 {
     /// <summary>ファイルの変更を見張るか（アプリでだけ true。テスト・見本の画面では見張らない）。</summary>
@@ -56,13 +56,43 @@ public sealed partial class ShellViewModel
         var path = IsFolderMode && _location is { IsDisk: true, Path.Length: > 0 } location ? location.Path : null;
         if (string.Equals(path, _watchedFolder, StringComparison.OrdinalIgnoreCase))
             return;
-        _folderWatcher?.Dispose();
-        _folderWatcher = null;
+        StopFolderWatcher();
         _watchedFolder = path;
+        var turn = _folderWatchTurn;
         if (path is null)
             return;
         _watchContext ??= SynchronizationContext.Current;
-        _folderWatcher = CreateWatcher(path, includeSubdirectories: false, (_, e) => OnFolderChanged(path, e));
+        // 見張り始めるときにフォルダーを開く（眠っている HDD だと数秒かかる）ので、裏で作る
+        _watchStarting = Task.Run(() =>
+        {
+            var watcher = CreateWatcher(path, includeSubdirectories: false, (_, e) => OnFolderChanged(path, e.FullPath), overflow =>
+            {
+                if (overflow)
+                    OnFolderChanged(path, path);
+                else
+                    OnUi(() => { if (_folderWatchTurn == turn) _watchedFolder = null; }); // 外れたドライブなど。次に開いたときに作り直す
+            });
+            lock (_watchLock)
+            {
+                if (_folderWatchTurn == turn && !_windowClosed)
+                {
+                    _folderWatcher = watcher;
+                    return;
+                }
+            }
+            watcher?.Dispose(); // 作っている間に、ほかの場所へ移った
+        });
+    }
+
+    /// <summary>窓を閉じた: 見張りをやめる。</summary>
+    private void StopFolderWatcher()
+    {
+        lock (_watchLock)
+        {
+            _folderWatchTurn++;
+            _folderWatcher?.Dispose();
+            _folderWatcher = null;
+        }
     }
 
     /// <summary>登録したフォルダーを見張り直す（ルートが変わった・つながった・外れたとき）。</summary>
@@ -75,16 +105,62 @@ public sealed partial class ShellViewModel
         if (key == _watchedRoots)
             return;
         _watchedRoots = key;
-        foreach (var watcher in _rootWatchers)
-            watcher.Dispose();
-        _rootWatchers.Clear();
+        int turn;
+        lock (_watchLock)
+        {
+            turn = ++_rootWatchTurn;
+            foreach (var watcher in _rootWatchers)
+                watcher.Dispose();
+            _rootWatchers.Clear();
+        }
         _watchContext ??= SynchronizationContext.Current;
-        foreach (var (rootId, rootPath) in online)
-            if (CreateWatcher(rootPath, includeSubdirectories: true, (_, e) => OnRootChanged(rootId, rootPath, e)) is { } watcher)
-                _rootWatchers.Add(watcher);
+        _watchStarting = Task.Run(() =>
+        {
+            foreach (var (rootId, rootPath) in online)
+            {
+                var watcher = CreateWatcher(rootPath, includeSubdirectories: true, (_, e) => OnRootChanged(rootId, rootPath, e), overflow => OnRootWatchFailed(rootId, overflow));
+                if (watcher is null)
+                    continue;
+                lock (_watchLock)
+                {
+                    if (_rootWatchTurn == turn)
+                    {
+                        _rootWatchers.Add(watcher);
+                        continue;
+                    }
+                }
+                watcher.Dispose(); // 作っている間に、登録したフォルダーが変わった
+                return;
+            }
+        });
     }
 
-    private static FileSystemWatcher? CreateWatcher(string path, bool includeSubdirectories, FileSystemEventHandler changed)
+    /// <summary>見張りの作り直しの番号（作っている間に場所が変わったら、できたものを捨てる）。</summary>
+    private int _folderWatchTurn, _rootWatchTurn;
+
+    private Task _watchStarting = Task.CompletedTask;
+
+    /// <summary>見張りが始まるまで待つ（テスト用）。</summary>
+    internal Task WhenWatching() => _watchStarting;
+
+    /// <summary>登録したフォルダーの見張りが続けられなかった: あふれたら次の再走査で全体を読む。ドライブが外れたなどなら、つながったときに作り直す。</summary>
+    private void OnRootWatchFailed(string rootId, bool overflow)
+    {
+        if (overflow && IsOwnChange)
+            return; // 自分の操作で一度に変わった分は、一覧もその場で直している
+        OnUi(() =>
+        {
+            if (!overflow)
+            {
+                _watchedRoots = "";
+                return;
+            }
+            MarkRescan([rootId]);
+            StatusText = "一度にたくさんのファイルが変わったので、一部をまだ一覧に出していません。「再走査」で反映します";
+        });
+    }
+
+    private static FileSystemWatcher? CreateWatcher(string path, bool includeSubdirectories, FileSystemEventHandler changed, Action<bool> failed)
     {
         try
         {
@@ -98,6 +174,7 @@ public sealed partial class ShellViewModel
             watcher.Deleted += changed;
             watcher.Changed += changed;
             watcher.Renamed += (sender, e) => changed(sender, e);
+            watcher.Error += (_, e) => failed(e.GetException() is InternalBufferOverflowException);
             watcher.EnableRaisingEvents = true;
             return watcher;
         }
@@ -118,9 +195,9 @@ public sealed partial class ShellViewModel
             || name.StartsWith("~$", StringComparison.Ordinal);
     }
 
-    private void OnFolderChanged(string folder, FileSystemEventArgs e)
+    private void OnFolderChanged(string folder, string changed)
     {
-        if (IsTemporary(e.FullPath) || IsOwnChange)
+        if (IsTemporary(changed) || IsOwnChange)
             return;
         var delay = Restart(ref _folderWatchDelay);
         _ = Task.Delay(WatchDelay, delay.Token).ContinueWith(t =>
@@ -136,7 +213,13 @@ public sealed partial class ShellViewModel
             return;
         // 変わったもののフォルダーを走査する（足されたフォルダー・名前を変えたフォルダーはそのフォルダー）。
         // 登録したフォルダーそのもの（全体）は走査しない（20 万件では重い。全体は「再走査」で）
-        var target = Directory.Exists(e.FullPath) ? e.FullPath : Path.GetDirectoryName(e.FullPath);
+        var isFolder = Directory.Exists(e.FullPath);
+        if (isFolder && e.ChangeType == WatcherChangeTypes.Changed)
+            return; // フォルダーの更新日時だけ（中身が変わった知らせは別に来る。ここで走査すると、上のフォルダーの全体を読んでしまう）
+        var target = isFolder ? e.FullPath : Path.GetDirectoryName(e.FullPath);
+        // 名前を変えたフォルダーは、前の名前の作品を外せるよう、入っているフォルダーから見る（登録したフォルダーのすぐ下なら、そのフォルダーだけ）
+        if (isFolder && e is RenamedEventArgs && Path.GetDirectoryName(e.FullPath) is { } parent && !string.Equals(parent, Path.TrimEndingDirectorySeparator(rootPath), StringComparison.OrdinalIgnoreCase))
+            target = parent;
         if (target is null || !target.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase))
             return;
         var relative = Path.GetRelativePath(rootPath, target);

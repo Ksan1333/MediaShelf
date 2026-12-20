@@ -67,7 +67,12 @@ public sealed partial class ShellViewModel
             : Path.Combine(drive, "MediaShelf");
     }
 
-    private static string? RoomiestDrive()
+    private static string? RoomiestDrive() => Roomiest.Value;
+
+    /// <summary>ドライブに聞くのは、起動してから 1 回だけ（置き場所は画面に出すたびに読まれ、眠っている HDD は回り出すまで返らない）。</summary>
+    private static readonly Lazy<string?> Roomiest = new(ReadRoomiestDrive);
+
+    private static string? ReadRoomiestDrive()
     {
         try
         {
@@ -90,13 +95,13 @@ public sealed partial class ShellViewModel
         LibraryHomePath is not { } home ? null : Path.Combine(home, FileNames.Sanitize(name) is { Length: > 0 } safe ? safe : "メディア");
 
     /// <summary>新しいメディアのフォルダーを作る（できなければ状態欄に理由を出して null）。</summary>
-    private MediaFolder? CreateMediaFolder(string name)
+    private async Task<MediaFolder?> CreateMediaFolderAsync(string name)
     {
         if (NewMediaFolderPath(name.Trim()) is not { } path)
             return null;
         try
         {
-            Directory.CreateDirectory(path);
+            await _drives.QueryAsync(() => Directory.CreateDirectory(path));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
@@ -197,7 +202,7 @@ public sealed partial class ShellViewModel
             return false;
         if (media.Folders.Any(f => FullPathOfMediaFolder(f) is not null || _roots.Any(r => r.Root.Id == f.RootId && r.State == RootState.Offline)))
             return true;
-        if (CreateMediaFolder(media.Name) is not { } made)
+        if (await CreateMediaFolderAsync(media.Name) is not { } made)
             return false;
         return await SaveMediaAsync(media.Id, ToRequest(media) with { Folders = [.. media.Folders, made], ExcludedFolders = null });
     }

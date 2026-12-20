@@ -439,9 +439,10 @@ public sealed class CreatorAutoFill(string dataFolder, Store store, DownloadServ
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             if (Uri.TryCreate(referer, UriKind.Absolute, out var r)) request.Headers.Referrer = r;
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(1)); // 中身が届かなくなったものもやめる
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxBytes) return null;
-            var bytes = await response.Content.ReadAsByteArrayAsync();
+            var bytes = await response.Content.ReadAsByteArrayAsync(limit.Token);
             if (bytes.Length == 0 || bytes.Length > MaxBytes) return null;
             Directory.CreateDirectory(folder);
             var path = PathFor(id);

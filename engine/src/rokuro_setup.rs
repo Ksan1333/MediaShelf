@@ -275,7 +275,16 @@ pub fn install_gguf_node(app: &AppHandle) -> Result<String, String> {
     // 前の版があれば、横に退けてから入れる（失敗したら戻す）
     let old = custom_nodes_dir(&root).join(format!("{}.old", node.folder));
     let _ = std::fs::remove_dir_all(&old);
-    let had_old = dest.is_dir() && std::fs::rename(&dest, &old).is_ok();
+    let had_old = dest.is_dir();
+    if had_old {
+        std::fs::rename(&dest, &old).map_err(|e| format!("前の版の {} を入れ替えられません。ComfyUI を止めてから、もう一度試してください（{e}）", node.folder))?;
+    }
+    let put_back = || {
+        let _ = std::fs::remove_dir_all(&dest);
+        if had_old {
+            let _ = std::fs::rename(&old, &dest);
+        }
+    };
     let prefix = format!("ComfyUI-GGUF-{}", node.commit);
     let extracted = tool_install::extract_zip(
         &zip,
@@ -286,14 +295,14 @@ pub fn install_gguf_node(app: &AppHandle) -> Result<String, String> {
     );
     let _ = std::fs::remove_file(&zip);
     if let Err(e) = extracted {
-        let _ = std::fs::remove_dir_all(&dest);
-        if had_old {
-            let _ = std::fs::rename(&old, &dest);
-        }
+        put_back();
         return Err(format!("展開できませんでした: {e}"));
     }
     let _ = std::fs::write(dest.join(".kiln-commit"), &node.commit);
-    install_requirements(&python, &dest)?;
+    if let Err(e) = install_requirements(&python, &dest) {
+        put_back();
+        return Err(e);
+    }
     if had_old {
         let _ = std::fs::remove_dir_all(&old);
     }

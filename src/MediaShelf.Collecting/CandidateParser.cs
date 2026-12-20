@@ -141,7 +141,7 @@ public static class CandidateParser
     public static int ParseDuration(string s)
     {
         var parts = s.Split(':');
-        if (parts.Length <= 3 && parts.All(p => p.Length > 0 && p.All(char.IsAsciiDigit)))
+        if (parts.Length <= 3 && parts.All(p => p.Length is > 0 and <= 9 && p.All(char.IsAsciiDigit)))
         {
             long total = 0;
             foreach (var p in parts) total = total * 60 + long.Parse(p, CultureInfo.InvariantCulture);

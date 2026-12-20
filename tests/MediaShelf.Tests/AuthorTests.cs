@@ -346,6 +346,7 @@ public sealed class AuthorTests : IDisposable
     private void RightClick_OnAuthorAndTagCards_OpensTheCardMenu() => StaRunner.Run(() =>
     {
         var shell = Shell(_ => _library.SetWorkTags(_library.ListWorks().First(w => AuthorFolders.Find(w.SourcePath) is not null), ["屋外"]));
+        shell.LoadTagOriginsNow(); // 付け方の数があとから届いて、開いたツリーを作り直さないように
         var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
         var window = new System.Windows.Window { Content = view, Left = -10000, Top = -10000, Width = 1280, Height = 800, ShowActivated = false, ShowInTaskbar = false };
         window.Show();

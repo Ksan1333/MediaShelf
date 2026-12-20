@@ -117,6 +117,41 @@ public sealed class CatalogStoreTests : IDisposable
         Assert.Equal(Availability.Online, works["作品"].Availability);
     }
 
+    /// <summary>1 つの作品が 1 つに置き換わったら（まとめ方が変わった）、続き・しおり・遊んだ時間も付いていく。</summary>
+    [Fact]
+    public void OneWorkReplacedByOne_KeepsWhereYouWere()
+    {
+        _store.ApplyScan(_rootId, [Video(@"作品\a.mp4")], [], DateTime.UtcNow);
+        var old = Assert.Single(_store.ListWorks()).Id;
+        _store.SaveProgress(old, 7, 12_000);
+        _store.SetBookmark(old, 3, true);
+        _store.AddPlayTime(old, TimeSpan.FromMinutes(5));
+
+        _store.ApplyScan(_rootId, [new WorkCandidate("作品", WorkUnit.Folder, MediaKind.Video, "作品", "フォルダー", false,
+            [new CandidateAsset(@"作品\a.mp4", 100, DateTime.UtcNow, AssetRole.Video, 0)])], [], DateTime.UtcNow);
+
+        var work = Assert.Single(_store.ListWorks());
+        Assert.NotEqual(old, work.Id);
+        Assert.Equal((7, 12_000L), (_store.GetProgress(work.Id)?.Page, _store.GetProgress(work.Id)?.PositionMs));
+        Assert.Equal([3], _store.GetBookmarks(work.Id));
+        Assert.Equal(TimeSpan.FromMinutes(5), work.PlayTime);
+    }
+
+    /// <summary>名前を変えた先に、前に消えたフォルダーの設定が残っていても止まらない。</summary>
+    [Fact]
+    public void FolderSettings_MoveOntoALeftover_AndMergeVolumesStays()
+    {
+        _store.SetFolderSetting(new(_rootId, "新しい", null, AgeRating.General));
+        _store.SetFolderSetting(new(_rootId, "前の", null, AgeRating.R18, MergeVolumes: true));
+        _store.RelocateFolderSettings(_rootId, "前の", "新しい");
+        var setting = Assert.Single(_store.GetFolderSettings());
+        Assert.Equal(("新しい", AgeRating.R18, true), (setting.RelativePath, setting.AgeRating, setting.MergeVolumes));
+
+        _store.SetFolderSetting(new(_rootId, "巻だけ", null, null, MergeVolumes: true));
+        _store.DeleteFolderFormat("ない形式"); // ほかの設定まで消さない
+        Assert.Equal(2, _store.GetFolderSettings().Count);
+    }
+
     /// <summary>★評価・色ラベル（2026-11-22）: 読み書きでき、作品がまとまっても引き継ぎ、付けた作品は見つからなくても消さない。</summary>
     [Fact]
     public void RatingAndColorLabel_AreStored_CarriedOver_AndKept()

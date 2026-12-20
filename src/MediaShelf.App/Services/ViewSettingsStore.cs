@@ -208,16 +208,42 @@ public sealed class ViewSettingsStore(string path)
     };
 
     /// <summary>設定のファイルがある（前から使っている）。</summary>
-    public bool Exists => File.Exists(path);
+    public bool Exists => File.Exists(path) || File.Exists(PreviousOf(path));
+
+    /// <summary>1 つ前に書いた設定。書いている途中で PC の電源が切れて壊れたときに、ここから読む。</summary>
+    internal static string PreviousOf(string file) => file + ".previous";
 
     public ViewSettings Load()
     {
         Flush();
+        // 一瞬使用中なだけ・壊れているだけで既定に戻すと、次の保存で、決めたことが全部消える
+        return Read(path) ?? Read(PreviousOf(path)) ?? new();
+    }
+
+    /// <summary>ファイルの文字。一瞬使用中なら待ってやり直し、なければ（読めなければ）null。</summary>
+    internal static string? ReadText(string file)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return File.Exists(file) ? File.ReadAllText(file) : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= 10)
+                    return null;
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    private static ViewSettings? Read(string file)
+    {
+        if (ReadText(file) is not { } text)
+            return null;
         try
         {
-            if (!File.Exists(path))
-                return new();
-            var text = File.ReadAllText(path);
             var settings = JsonSerializer.Deserialize<ViewSettings>(text, Options) ?? new();
             // 古い設定ファイル（GroupingVersion がない）の「なし」は当時の既定なので「おまかせ」にする
             if (!text.Contains($"\"{nameof(ViewSettings.GroupingVersion)}\"", StringComparison.Ordinal))
@@ -237,9 +263,9 @@ public sealed class ViewSettingsStore(string path)
                 settings = settings with { ShowWorkInfo = false };
             return WithoutRemovedViews(settings);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (JsonException)
         {
-            return new();
+            return null;
         }
     }
 
@@ -264,10 +290,15 @@ public sealed class ViewSettingsStore(string path)
     /// </summary>
     public void Save(ViewSettings settings)
     {
-        var text = JsonSerializer.Serialize(settings, Options);
+        SaveText(_file, JsonSerializer.Serialize(settings, Options));
+    }
+
+    /// <summary>設定の文字を裏で書く（<see cref="PreviousOf"/> に 1 つ前を残す）。読む前に <see cref="Flush"/> を呼ぶ。</summary>
+    internal static void SaveText(string file, string text)
+    {
         lock (Gate)
         {
-            Waiting[_file] = text;
+            Waiting[Path.GetFullPath(file)] = text;
             if (_writing is null)
                 _writing = Task.Run(WriteWaiting);
         }
@@ -310,15 +341,28 @@ public sealed class ViewSettingsStore(string path)
     /// <summary>一時ファイルに書いてから置き換える（書き込み途中で壊さない）。失敗しても例外にしない。</summary>
     private static void Write(string file, string text)
     {
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            var temp = file + ".tmp";
-            File.WriteAllText(temp, text);
-            File.Move(temp, file, overwrite: true);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+                var temp = file + ".tmp";
+                using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+                    stream.Flush(flushToDisk: true);
+                }
+                if (File.Exists(file))
+                    File.Copy(file, PreviousOf(file), overwrite: true);
+                File.Move(temp, file, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= 5)
+                    return;
+                Thread.Sleep(100); // ウイルス対策などが一瞬つかんでいる
+            }
         }
     }
 }

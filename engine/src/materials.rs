@@ -21,7 +21,7 @@ use kiln_core::{
 };
 use serde::{Deserialize, Serialize};
 use crate::host::AppHandle;
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::AppState;
 
@@ -129,6 +129,20 @@ pub struct DownloadUpdate {
     pub version_id: Option<u64>,
 }
 
+/// 順番を待つ。待っている間に取り消されたら None。
+pub(crate) async fn wait_turn(limit: Arc<Semaphore>, cancel: &AtomicBool) -> Option<OwnedSemaphorePermit> {
+    let turn = limit.acquire_owned();
+    tokio::pin!(turn);
+    loop {
+        if cancel.load(Ordering::SeqCst) {
+            return None;
+        }
+        if let Ok(got) = tokio::time::timeout(Duration::from_millis(300), &mut turn).await {
+            return got.ok();
+        }
+    }
+}
+
 /// ダウンロードを始める。戻り値は中止に使うキー。配置先は ComfyUI の models 以下（退避先を選んだときは退避先）。
 pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, String> {
     let s = settings(&app);
@@ -198,7 +212,9 @@ pub fn start_download(app: AppHandle, req: DownloadRequest) -> Result<String, St
     let cancel = register(&app, &base)?;
 
     crate::host::async_runtime::spawn(async move {
-        let permit = limit.acquire_owned().await;
+        let Some(permit) = wait_turn(limit, &cancel).await else {
+            return finish(&app, &base, "cancelled", Some("中止しました".into()));
+        };
         let client = CivitaiClient::new(s.civitai_base.clone(), Some(tok));
         let result = client
             .download(
@@ -388,7 +404,9 @@ pub fn hf_download_to(app: AppHandle, req: HfDownloadRequest, dest: PathBuf) -> 
     let limit = app.state::<AppState>().downloads.limit.clone();
     let key = base.key.clone();
     crate::host::async_runtime::spawn(async move {
-        let _permit = limit.acquire_owned().await;
+        let Some(_permit) = wait_turn(limit, &cancel).await else {
+            return finish(&app, &base, "cancelled", Some("中止しました".into()));
+        };
         let result = client
             .download(
                 &req.repo,

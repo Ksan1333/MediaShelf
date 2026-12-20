@@ -234,18 +234,60 @@ public sealed partial class LibraryService
     private T ChangingFiles<T>(Func<T> change)
     {
         using var own = OwnChanges.Begin();
-        lock (_fileChangeGate)
+        Interlocked.Increment(ref _waitingChanges);
+        try
         {
-            try
-            {
-                return Core.Jobs.JobPause.Without(change); // 鍵を持ったまま休むと、削除や移動まで待たせる
-            }
-            finally
-            {
-                Interlocked.Increment(ref _fileChanges);
-            }
+            _fileChangeGate.Enter();
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _waitingChanges);
+        }
+        try
+        {
+            _changeDepth++;
+            return Core.Jobs.JobPause.Without(change); // 鍵を持ったまま休むと、削除や移動まで待たせる
+        }
+        finally
+        {
+            Interlocked.Increment(ref _fileChanges);
+            _changeDepth--;
+            _fileChangeGate.Exit();
         }
     }
+
+    /// <summary>鍵を待っている操作の数と、今の操作の重なり（鍵の中でだけ変える）。</summary>
+    private int _waitingChanges, _changeDepth;
+
+    /// <summary>
+    /// 長い操作（別のドライブへ写す・何百件もごみ箱へ移す）の区切りで呼ぶ: 待っているほかの操作（削除・名前の変更など）があれば、先に通す。
+    /// 前は、大きな動画を移し終えるまで、ほかの作品を 1 つ消すのも待たせていた。
+    /// </summary>
+    private void LetOthersGo()
+    {
+        if (Volatile.Read(ref _waitingChanges) == 0 || !_fileChangeGate.IsHeldByCurrentThread || _changeDepth != 1)
+            return;
+        Interlocked.Increment(ref _fileChanges); // この間に走査が書き込むなら、読み直してから
+        _changeDepth--;
+        _fileChangeGate.Exit();
+        try
+        {
+            SpinWait.SpinUntil(() => Volatile.Read(ref _waitingChanges) == 0, 200);
+        }
+        finally
+        {
+            _fileChangeGate.Enter();
+            _changeDepth++;
+        }
+    }
+
+    /// <summary>写した大きさを知らせながら、区切りごとにほかの操作を通す。</summary>
+    private IProgress<CopyProgress> LettingOthersGo(IProgress<long>? progress) => new ProgressRelay<CopyProgress>(p =>
+    {
+        if (p.Phase == CopyPhase.Copy)
+            progress?.Report(p.Done);
+        LetOthersGo();
+    });
 
     /// <summary>
     /// ファイルを変えたあとの DB の更新。ここで失敗するとファイルと DB が食い違うので、DB が使用中（AI のタグの保存など）なら空くまで待ってやりなおす。

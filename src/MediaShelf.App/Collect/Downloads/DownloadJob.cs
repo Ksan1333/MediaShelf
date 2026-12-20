@@ -84,10 +84,14 @@ public sealed class DownloadJob(string source, string id, string url, string? ti
         get
         {
             // 履歴が多くても起動が重くならないよう、画面に出たときに初めて読み込む
-            if (thumbnail is null && ThumbnailLoader is { } load) { ThumbnailLoader = null; thumbnail = load(); }
+            if (thumbnail is null && ThumbnailLoader is { } load) { ThumbnailLoader = null; _ = ReadThumbnailAsync(load); }
             return thumbnail;
         }
         set => Set(ref thumbnail, value);
+    }
+    async Task ReadThumbnailAsync(Func<System.Windows.Media.ImageSource?> load)
+    {
+        if (await Task.Run(load) is { } image && thumbnail is null) Thumbnail = image;
     }
     /// <summary>サムネイルを後から読み込む処理（キャッシュ済みのもの）。</summary>
     internal Func<System.Windows.Media.ImageSource?>? ThumbnailLoader { get; set; }

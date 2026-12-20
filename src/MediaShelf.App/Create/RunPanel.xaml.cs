@@ -111,8 +111,10 @@ public partial class RunPanel : UserControl
         _fixing = true;
         Show();
         FixNote.Text = "プロンプトを直しています…";
-        var error = await _fix(text);
-        _fixing = false;
+        string? error;
+        try { error = await _fix(text); }
+        catch (Exception ex) when (ex is System.IO.IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { error = ex.Message; }
+        finally { _fixing = false; }
         FixNote.Text = error ?? "";
         if (error is null)
             FixBox.Text = "";

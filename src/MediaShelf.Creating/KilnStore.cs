@@ -148,6 +148,8 @@ public sealed class KilnStore
 
     /// <summary>画像・動画の置き場（設定の作業フォルダー。空か、なければデータの場所）。</summary>
     public string WorkDir => Setting("work_dir") is { Length: > 0 } d && Directory.Exists(d) ? d : dataDir;
+    /// <summary>設定の作業フォルダーが、今は見つからない（外付けのドライブがつながっていないなど）なら、その場所。</summary>
+    public string? MissingWorkDir => Setting("work_dir") is { Length: > 0 } d && !Directory.Exists(d) ? d : null;
     public string ImagesDir => Path.Combine(WorkDir, "images");
     public string VideosDir => Path.Combine(WorkDir, "videos");
 

@@ -660,8 +660,10 @@ public sealed class ReaderTests : IDisposable
         viewer.ToggleSlideshow(); // 最後のページからなら最初から
         Assert.True(viewer.IsSlideshow);
         Assert.Equal(0, viewer.CurrentPage);
+        await viewer.LoadTask; // まだ映っていない間は進まない
         viewer.AdvanceSlideshow();
         Assert.Equal(1, viewer.CurrentPage);
+        await viewer.LoadTask;
         viewer.AdvanceSlideshow();
         Assert.Equal(2, viewer.CurrentPage);
         Assert.False(viewer.IsSlideshow); // 最後のページで止まる

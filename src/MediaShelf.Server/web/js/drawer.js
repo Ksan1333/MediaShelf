@@ -13,12 +13,12 @@ const GROUPS = [
   ['', [['settings', '設定', '#/settings', 'settings']]],
 ];
 
-let el = null, open = 0, from = null;
+let el = null, open = 0, from = null, old = false;
 
 // 切った機能の行は出さない（「新着の整理」はいつもある）
 const FEATURE = { collect: 'collect', create: 'create', results: 'create', comike: 'comike', collections: 'collections' };
 const groups = () => GROUPS.map(([name, list]) => [name, list.filter(([key]) => !isOff(FEATURE[key]))]).filter(([, list]) => list.length);
-window.addEventListener('msgo:features', () => { if (el && !open) { el.remove(); el = null; } });
+window.addEventListener('msgo:features', () => { old = true; });
 
 function build() {
   el = h(`<div class="drawer" role="dialog" aria-modal="true" aria-label="サイドバー"><div class="shade"></div><nav class="panel"><div class="dhead">MediaShelf</div>${groups().map(([name, list]) =>
@@ -42,6 +42,8 @@ function settle(value) {
   else setTimeout(() => { if (open === 0) el.classList.remove('on'); }, 220);
 }
 function show() {
+  if (el && old && !open) { el.remove(); el = null; }   // 使う機能が変わった
+  old &&= !!el;
   if (!el) build();
   const cur = currentPlace();
   el.querySelectorAll('a').forEach((a) => { if (a.dataset.place === cur) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });

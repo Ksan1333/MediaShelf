@@ -245,15 +245,19 @@ public sealed partial class ShellViewModel
         var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _viewedChanges = released.Task;
         var settled = false;
-        Task Settle()
+        async Task Settle()
         {
-            if (!settled)
+            if (settled)
+                return;
+            settled = true;
+            try
             {
-                settled = true;
-                SettleViewed(ids, wasInGroup);
-                released.TrySetResult();
+                await SettleViewedAsync(ids, wasInGroup);
             }
-            return Task.CompletedTask;
+            finally
+            {
+                released.TrySetResult(); // 返さないと、次からの移動・削除がずっと待つ
+            }
         }
         try
         {
@@ -339,7 +343,7 @@ public sealed partial class ShellViewModel
     /// 一覧を直したあと: 外した印を消し、見ている作品の行を新しいものに差し替える。
     /// 画像は前後の画像のパスを持っているので、外した画像が並びに残っていれば、見ている画像のまま並びを作り直す。
     /// </summary>
-    private void SettleViewed(IReadOnlySet<string> ids, bool wasInGroup)
+    private async Task SettleViewedAsync(IReadOnlySet<string> ids, bool wasInGroup)
     {
         _leaving.ExceptWith(ids);
         if (!IsMediaListVisible)
@@ -349,7 +353,7 @@ public sealed partial class ShellViewModel
             EnterGroupOf(fresh, wasInGroup);
             FocusViewedWork(fresh);
         }
-        PruneViewerList(ids);
+        await PruneViewerListAsync(ids);
         RefreshImageList(ids);
         RebindViewedRows();
     }
@@ -358,29 +362,34 @@ public sealed partial class ShellViewModel
     /// 左の一覧を絞っている（同じ投稿・同じフォルダー）とき、消した・移したファイルの行を外す（元の場所にファイルがないもの。消せなかったものは残す）。
     /// 2026-11-20: 前は絞った一覧に消したファイルが残っていた。
     /// </summary>
-    private void PruneViewerList(IReadOnlySet<string> ids)
+    private async Task PruneViewerListAsync(IReadOnlySet<string> ids)
     {
-        if (_viewerList is not { } list || !list.Any(r => ids.Contains(r.Work.Id)))
+        if (_viewerList is not { } list || list.Where(r => ids.Contains(r.Work.Id)).ToList() is not { Count: > 0 } changed)
             return;
-        _viewerList = list.Where(r => !ids.Contains(r.Work.Id) || IsOnDisk(r)).ToList();
+        var kept = await OnDiskAsync(changed);
+        if (ReferenceEquals(list, _viewerList))
+            _viewerList = list.Where(r => !ids.Contains(r.Work.Id) || kept.Contains(r.Work.Id)).ToList();
     }
 
-    /// <summary>行のファイル・フォルダーが元の場所にある。</summary>
-    private bool IsOnDisk(WorkRow row) => ImagePathOf(row) is { } path && (File.Exists(path) || Directory.Exists(path));
+    /// <summary>ファイル・フォルダーが元の場所にある行（作品の Id）。ディスクに聞くのは画面の外で。</summary>
+    private Task<HashSet<string>> OnDiskAsync(IEnumerable<WorkRow> rows)
+    {
+        var paths = rows.Select(r => (r.Work.Id, Path: ImagePathOf(r))).ToList();
+        return _drives.QueryAsync(() => paths.Where(p => p.Path is { } path && (File.Exists(path) || Directory.Exists(path))).Select(p => p.Id).ToHashSet(StringComparer.Ordinal));
+    }
 
     /// <summary>
     /// Ctrl+Z で戻したあと、左の一覧を絞っていれば（同じ投稿・同じフォルダー）、消す・移す前の並びに戻す（戻したファイルも元の位置に出す）。
     /// before・label は消す・移す前の左の一覧。別のものを開いていれば何もしない。
     /// </summary>
-    private void RestoreViewerList(IReadOnlyList<WorkRow>? before, string label)
+    private async Task RestoreViewerListAsync(IReadOnlyList<WorkRow>? before, string label)
     {
         if (before is null || _viewerList is not { } now || _viewerListLabel != label)
             return;
         var shown = now.ToDictionary(r => r.Work.Id, StringComparer.Ordinal);
-        var returned = before.Where(r => !shown.ContainsKey(r.Work.Id) && IsOnDisk(r)).ToList();
-        if (returned.Count == 0)
+        var back = await OnDiskAsync(before.Where(r => !shown.ContainsKey(r.Work.Id)));
+        if (back.Count == 0 || !ReferenceEquals(now, _viewerList))
             return;
-        var back = returned.Select(r => r.Work.Id).ToHashSet(StringComparer.Ordinal);
         var known = before.Select(r => r.Work.Id).ToHashSet(StringComparer.Ordinal);
         _viewerList = [.. before.Where(r => shown.ContainsKey(r.Work.Id) || back.Contains(r.Work.Id)).Select(r => shown.GetValueOrDefault(r.Work.Id, r)),
             .. now.Where(r => !known.Contains(r.Work.Id))];
@@ -412,7 +421,7 @@ public sealed partial class ShellViewModel
         var status = StatusText;
         if (_viewerList is { } narrowed)
         {
-            // 左の一覧を絞っている（同じ投稿・同じフォルダーの画像）: 外した画像を除いた並び（PruneViewerList）のまま
+            // 左の一覧を絞っている（同じ投稿・同じフォルダーの画像）: 外した画像を除いた並び（PruneViewerListAsync）のまま
             if (narrowed.FirstOrDefault(r => r.Work.Id == current) is not { } kept)
                 return;
             OpenImages(kept, narrowed, _viewerListLabel);
@@ -445,11 +454,7 @@ public sealed partial class ShellViewModel
         var wasInGroup = _openGroup is not null;
         if (ActionWork?.Work.Id != row.Work.Id)
         {
-            await ApplyRenameAsync(row, name, () =>
-            {
-                SettleViewed(ids, wasInGroup);
-                return Task.CompletedTask;
-            });
+            await ApplyRenameAsync(row, name, () => SettleViewedAsync(ids, wasInGroup));
             return;
         }
         IsViewedHolding = true;

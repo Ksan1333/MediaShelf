@@ -119,14 +119,17 @@ public sealed class InlineVideo : UserControl
         Unloaded += (_, _) => Stop();
     }
 
-    private void Load()
+    private async void Load()
     {
         Stop();
         _errorPanel.Visibility = Visibility.Collapsed;
         _media.Visibility = Visibility.Visible;
         if (!IsLoaded || VideoPath is not { } path)
             return;
-        if (!File.Exists(path))
+        var exists = await Task.Run(() => File.Exists(path)); // 眠っている HDD は回り出すまで返らない
+        if (!IsLoaded || VideoPath != path || _media.Source is not null)
+            return; // 待つ間に別のページへ移った
+        if (!exists)
         {
             ShowError("動画のファイルが見つかりません。再走査してください");
             return;
@@ -196,7 +199,7 @@ public sealed class InlineVideo : UserControl
 
     private void OpenExternally()
     {
-        if (VideoPath is not { } path || !File.Exists(path))
+        if (VideoPath is not { } path)
             return;
         try
         {

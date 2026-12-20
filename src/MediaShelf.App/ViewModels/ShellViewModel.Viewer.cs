@@ -320,18 +320,27 @@ public sealed partial class ShellViewModel
         var open = ++_viewerOpen;
         _viewerLoadingId = work.Id;
         var saved = _progressSave;
-        var (source, progress, bookmarks, error) = await Task.Run(() =>
+        var (source, progress, bookmarks, error) = await Task.Run<(IPageSource?, WorkProgress?, IReadOnlyList<int>, string?)>(() =>
         {
-            var (book, reason) = _library.OpenBook(work, roots);
-            if (book is not null)
+            IPageSource? book = null;
+            try
+            {
+                (book, var reason) = _library.OpenBook(work, roots);
+                if (book is null)
+                    return (book, null, [], reason);
                 WaitForSaves(saved); // 閉じてすぐ開き直したときに、前の位置を読まない（まとめた書庫では開く巻が変わる）
-            return book is null
-                ? (book, null, [], reason)
-                : (book, _library.GetProgress(work), _library.GetBookmarks(work), reason);
+                return (book, _library.GetProgress(work), _library.GetBookmarks(work), reason);
+            }
+            catch (Exception ex)
+            {
+                book?.Dispose();
+                return (null, null, [], ex.Message);
+            }
         });
         if (open != _viewerOpen)
         {
-            source?.Dispose(); // あとから別の作品を開いた
+            if (source is not null)
+                _ = Task.Run(source.Dispose); // あとから別の作品を開いた
             return;
         }
         _viewerLoadingId = null;

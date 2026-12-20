@@ -39,6 +39,7 @@ public sealed class WatchTests : IDisposable
             WatchDelay = TimeSpan.FromMilliseconds(150),
         });
         shell.Reload();
+        shell.WhenWatching().GetAwaiter().GetResult(); // 見張りは裏で始まる
         return shell;
     }
 
@@ -64,6 +65,7 @@ public sealed class WatchTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsFolderBrowser);
         shell.NavigateTo(FolderLocation.OnDisk(folder));
         await shell.FolderLoading;
+        await shell.WhenWatching();
         Assert.Single(shell.Items.OfType<WorkRow>());
 
         File.WriteAllBytes(Path.Combine(folder, "架空の足した.jpg"), [1, 2]);

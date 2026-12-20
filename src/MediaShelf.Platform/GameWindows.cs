@@ -260,7 +260,7 @@ public static partial class GameWindows
                         killed++;
                     }
                 }
-                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException)
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException or AggregateException)
                 {
                     // もう終わった・終わらせられない（管理者で動いているなど）
                 }

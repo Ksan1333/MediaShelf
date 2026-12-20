@@ -336,9 +336,9 @@ public partial class ShellViewModel
 
     /// <summary>ライブラリの外のファイルを、フォルダー画面で見る。</summary>
     [RelayCommand]
-    private void ShowOutsideFile(OutsideFile? file)
+    private async Task ShowOutsideFileAsync(OutsideFile? file)
     {
-        if (file?.Path is { } path && Path.GetDirectoryName(path) is { } folder && Directory.Exists(folder))
+        if (file?.Path is { } path && Path.GetDirectoryName(path) is { } folder && await _drives.QueryAsync(() => Directory.Exists(folder)))
             OpenDiskNodeFromSidebar(FolderLocation.OnDisk(folder));
     }
 }

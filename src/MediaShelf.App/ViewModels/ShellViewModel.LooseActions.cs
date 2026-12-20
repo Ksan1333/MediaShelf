@@ -101,21 +101,22 @@ public sealed partial class ShellViewModel
     private async Task RenameLooseAsync(WorkRow row)
     {
         var path = row.Work.SourcePath;
-        var isFolder = Directory.Exists(path);
-        if (!isFolder && !File.Exists(path))
+        var (isFolder, exists) = await _drives.QueryAsync(() => Directory.Exists(path) ? (true, true) : (false, File.Exists(path)));
+        if (!exists)
         {
             StatusText = $"「{Path.GetFileName(path)}」が見つかりません";
             return;
         }
+        var taken = await NamesInAsync(Path.GetDirectoryName(path) ?? "");
         var current = isFolder ? Path.GetFileName(path) : Path.GetFileNameWithoutExtension(path);
         var name = _dialogs.PromptRename($"「{Path.GetFileName(path)}」の名前を変更", current, isFolder ? null : Path.GetExtension(path), input =>
         {
-            var (error, target) = LibraryService.PlanLooseRename(path, input);
+            var (error, target) = LibraryService.PlanLooseRename(path, input, isFolder, p => taken.Contains(Path.GetFileName(p)));
             return new RenamePreview(error, target is null ? [] : [$"{Path.GetFileName(path)}  →  {Path.GetFileName(target)}"]);
         });
         if (name is null)
             return;
-        var (planError, newPath) = LibraryService.PlanLooseRename(path, name);
+        var (planError, newPath) = await _drives.QueryAsync(() => LibraryService.PlanLooseRename(path, name));
         if (newPath is null)
         {
             if (!string.IsNullOrEmpty(planError))
@@ -123,7 +124,6 @@ public sealed partial class ShellViewModel
             return;
         }
 
-        var renamed = LooseRow(newPath, isFolder, row.Work.Kind);
         var label = _viewerListLabel;
         var images = IsLooseImageList ? _viewerImages.ToList() : null;
         var viewedId = (images is not null ? CurrentLooseImage : ActionWork)?.Work.Id;
@@ -134,8 +134,9 @@ public sealed partial class ShellViewModel
         {
             if (isViewed && images is null)
                 CloseViewed(); // ZIP・PDF・動画は開いているファイルを放してから変える
-            var error = await Task.Run(() => _library.OwnChanges.Run(() => LibraryService.RenameLoose(path, newPath)));
-            var finalRow = error is null ? renamed : row;
+            var (error, finalRow) = await Task.Run(() => _library.OwnChanges.Run(() => LibraryService.RenameLoose(path, newPath)) is { } failed
+                ? (failed, row)
+                : ((string?)null, LooseRow(newPath, isFolder, row.Work.Kind)));
             if (images is not null)
             {
                 var rows = images.Select(r => r.Work.Id == row.Work.Id ? finalRow : r).ToList();

@@ -386,7 +386,7 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
                     owner._sessions.TryRemove(new KeyValuePair<string, Session>(workId, this));
                 TaskCompletionSource done;
                 lock (_gate)
-                    done = _changed;
+                    (done, _changed) = (_changed, new(TaskCreationOptions.RunContinuationsAsynchronously)); // 終わった知らせを残すと、次に待つ側が待てずに回り続ける
                 done.TrySetResult();
             }
         }

@@ -71,8 +71,8 @@ public sealed partial class ViewerViewModel
     /// <summary>スライドショーを 1 つ進める。最後まで来たら止める。</summary>
     public void AdvanceSlideshow()
     {
-        if (!IsSlideshow || _disposed)
-            return;
+        if (!IsSlideshow || _disposed || IsPageLoading)
+            return; // まだ映っていないページは飛ばさない（次の番で進む）
         if (SpreadIndex >= _spreads.Count - 1)
         {
             StopSlideshow();

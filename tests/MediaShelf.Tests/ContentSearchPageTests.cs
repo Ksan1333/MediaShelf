@@ -82,6 +82,23 @@ public sealed class ContentSearchPageTests : IDisposable
         await shell.ContentSearching;
     }
 
+    /// <summary>「すべて休む」の間は、何が新しいかを調べることも始めない。</summary>
+    [Fact]
+    public async Task Resting_DoesNotEvenLookForNewFiles()
+    {
+        var shell = Shell();
+        await shell.ResumeJobsAsync();
+        shell.Jobs.Queue.RestAll(TimeSpan.MaxValue);
+        var later = DateTime.UtcNow.AddMinutes(5);
+        shell.UpdateContentIndex(later);
+        Assert.True(shell.ContentIndexing.IsCompleted);
+        Assert.Equal(0, _library.CountIndexed().Item1);
+        shell.Jobs.Queue.ResumeAll();
+        shell.UpdateContentIndex(later);
+        await shell.ContentIndexing;
+        Assert.NotEqual(0, _library.CountIndexed().Item1);
+    }
+
     [Fact]
     public async Task Words_InsideDocuments_AreShownWithTheTextAround()
     {

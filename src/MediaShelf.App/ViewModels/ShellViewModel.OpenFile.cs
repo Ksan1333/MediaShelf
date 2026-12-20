@@ -56,13 +56,14 @@ public partial class ShellViewModel
             return;
         }
         var name = Path.GetFileName(full);
-        if (!File.Exists(full) && !Directory.Exists(full))
+        var (isFile, isFolder) = await _drives.QueryAsync(() => File.Exists(full) ? (true, false) : (false, Directory.Exists(full)));
+        if (!isFile && !isFolder)
         {
             StatusText = $"「{name}」が見つかりません";
             return;
         }
         // テキストは、作品の中のファイルでも、その文字を読む
-        if (WorkContentsViewModel.IsTextFile(full) && File.Exists(full))
+        if (isFile && WorkContentsViewModel.IsTextFile(full))
         {
             await ShowTextAsync(full);
             return;
@@ -71,7 +72,7 @@ public partial class ShellViewModel
         // メディアのファイル（画像・動画・音声・ZIP・PDF）は、同じフォルダーのメディアをすべて、エクスプローラーの窓と同じ順に左の一覧へ並べて開く
         // （2026-11-21 ユーザー希望「エクスプローラーなどから直接メディアクリックして開いた場合は純粋に同じフォルダにあるメディアをすべて表示する形式にして。
         // 並び順はエクスプローラーに準拠する」。前は種類ごと・同じ投稿の画像だけを並べていた）
-        if (File.Exists(full) && MediaCategories.Contains(FileClassifier.Classify(full)))
+        if (isFile && MediaCategories.Contains(FileClassifier.Classify(full)))
         {
             if (libraryLoading is { IsCompleted: false } && LibraryService.IsInRoots(full, await Task.Run(_library.GetRoots)))
             {
@@ -300,7 +301,12 @@ public partial class ShellViewModel
     /// <summary>withSiblings: ほかのアプリから開いたとき、同じフォルダーの同じ種類のファイルを左の一覧に並べる。</summary>
     private async Task OpenLooseAsync(string path, bool withSiblings = false)
     {
-        var isFolder = Directory.Exists(path);
+        // 続けて別のものを開いたら、先に頼んだ読み込みが後から出て置き換えないようにする
+        var open = ++_viewerOpen;
+        _viewerLoadingId = null;
+        var isFolder = await _drives.QueryAsync(() => Directory.Exists(path));
+        if (open != _viewerOpen)
+            return;
         var category = isFolder ? FileCategory.Other : FileClassifier.Classify(path);
         if (!isFolder && WorkContentsViewModel.IsTextFile(path))
         {
@@ -323,6 +329,8 @@ public partial class ShellViewModel
                 var (paths, label) = ImagesBeside(path);
                 return (paths.Select(p => LooseRow(p, isFolder: false, MediaKind.Image)).ToList(), label);
             });
+            if (open != _viewerOpen)
+                return;
             var opened = post.Find(r => string.Equals(r.Work.SourcePath, path, StringComparison.OrdinalIgnoreCase)) ?? post[0];
             OpenImages(opened, post, label);
             StatusText += "・ライブラリの外のファイル";
@@ -339,7 +347,9 @@ public partial class ShellViewModel
             : media.Any(p => FileClassifier.Classify(p) == FileCategory.Video) ? MediaKind.Video
             : media.Count > 0 ? MediaKind.Audio
             : MediaKind.Mixed;
-        var row = LooseRow(path, isFolder, kind);
+        var row = await _drives.QueryAsync(() => LooseRow(path, isFolder, kind));
+        if (open != _viewerOpen)
+            return;
         var title = row.Title;
 
         if (kind is MediaKind.Video or MediaKind.Audio && _players is not null)
@@ -358,6 +368,12 @@ public partial class ShellViewModel
         if (kind is MediaKind.Image or MediaKind.Manga)
         {
             var (source, error) = await Task.Run(() => OpenLooseBook(path, category, images));
+            if (open != _viewerOpen)
+            {
+                if (source is not null)
+                    _ = Task.Run(source.Dispose);
+                return;
+            }
             if (source is not null)
             {
                 ShowLooseViewer(row, source);
@@ -485,7 +501,7 @@ public partial class ShellViewModel
         List<string> files;
         try
         {
-            files = Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)
+            files = Directory.EnumerateFiles(folder, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.System }) // 読めないフォルダーがあっても、ほかは出す
                 .OrderBy(p => p.Count(c => c == Path.DirectorySeparatorChar))
                 .ThenBy(p => p, NaturalStringComparer.Instance)
                 .ToList();

@@ -702,12 +702,10 @@ internal sealed partial class DownloadsPage : UserControl
 
     private void OpenFolder(string? folder)
     {
-        if (folder is null || !Directory.Exists(folder))
-        {
-            status(folder is null ? "保存先がまだ決まっていません。サイトの画面の「…」から選べます。" : $"保存先のフォルダーが見つかりません：{folder}");
-            return;
-        }
-        ShowFolder?.Invoke(folder);
+        if (folder is null)
+            status("保存先がまだ決まっていません。サイトの画面の「…」から選べます。");
+        else
+            ShowFolder?.Invoke(folder); // あるかどうかは、開く側が裏で確かめる
     }
 
     // ───────────── 1 件ずつの操作 ─────────────
@@ -753,10 +751,10 @@ internal sealed partial class DownloadsPage : UserControl
 
     private void Reveal(ArrivalItem item)
     {
-        if (item.Path is { } path && (File.Exists(path) || Directory.Exists(path)))
-            ShowPlaceOf?.Invoke(path);
+        if (item.Path is { Length: > 0 } path)
+            ShowPlaceOf?.Invoke(path); // あるかどうかは、開く側が裏で確かめる
         else
-            status("保存した場所に、このファイルはありません（保存したあとに、移したか消したもの）。");
+            status("保存した場所が記録にありません。");
     }
 
     /// <summary>絵の右クリック。</summary>

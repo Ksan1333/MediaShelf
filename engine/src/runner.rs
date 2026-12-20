@@ -826,13 +826,11 @@ async fn drive(app: AppHandle, mut req: RunRequest, wf: Workflow, mut run: Targe
         let _ = app.emit("run-update", RunUpdate { img2img, ..u });
     };
     if let Err(e) = std::fs::create_dir_all(&dir) {
-        emit(update(
-            run_id,
-            &run,
-            "error",
-            None,
-            Some(format!("保存先を作れません: {e}")),
-        ));
+        let message = Some(format!("保存先を作れません: {e}"));
+        note(&message);
+        let none = Counts { fired: 0, cracked: 0, bisque: 0 };
+        let _ = app.state::<AppState>().store.lock().unwrap().finish_run(run_id, "error", none, now_secs());
+        emit(update(run_id, &run, "error", None, message));
         return;
     }
 

@@ -92,13 +92,16 @@ export async function showCollect() {
   };
   bindPress(arrivedBox, '.dwork', open, open);
   arrivedBox.addEventListener('click', async (e) => {
-    if (!e.target.closest('[data-act="older"]')) return;
+    const b = e.target.closest('[data-act="older"]');
+    if (!b || b.disabled) return;
+    b.disabled = true;
     try {
       const r = await desk('jobs', { offset: C.arrived.length });
       if (!isTurn(t)) return;
-      C.arrived = [...C.arrived, ...r.arrived];
+      const key = (a) => `${a.at}|${a.source}|${a.id}`, known = new Set(C.arrived.map(key));
+      C.arrived = [...C.arrived, ...r.arrived.filter((a) => !known.has(key(a)))];
       draw();
-    } catch (err) { say(err.message); }
+    } catch (err) { say(err.message); } finally { b.disabled = false; }
   });
   // 開いている間だけ、様子を聞き続ける（画面が裏にあるときは聞かない）
   while (isTurn(t)) {
@@ -154,19 +157,29 @@ export async function showSite(params) {
   }
   const redraw = (i) => { const x = isTurn(t) && [...body.querySelectorAll('.dwork')].find((v) => v.dataset.id === i.id); if (x) x.outerHTML = tile(i); };
   const itemOf = (x) => site.items.find((i) => i.id === x.dataset.id);
-  async function save(i) {
-    site.touched.add(i.id);
+  // 頼んでいる間と、返ってきた直後は、同じ作品をもう一度押しても何もしない（2 度押しで、頼んですぐ取りやめてしまう）
+  const busy = new Set();
+  const once = (work) => async (i) => {
+    if (busy.has(i.id)) return;
+    busy.add(i.id);
+    try { await work(i); } finally { setTimeout(() => busy.delete(i.id), 600); }
+  };
+  const save = once(async (i) => {
+    site?.touched.add(i.id);
     i.job = 'waiting'; redraw(i);
     try { say((await desk('save', { source, ids: [i.id] })).message); i.seen = true; want({ type: 'collect', source, id: i.id }); } catch (e) { i.job = null; say(e.message); }
     redraw(i);
-  }
-  async function cancel(i) {
-    unwant(source, i.id);
-    // もう終わっていたら「もう終わっています」と返るので、保存済みにする
-    try { say((await desk('cancel', { source, id: i.id })).message); } catch (e) { i.saved = true; say(e.message); }
+  });
+  const cancel = once(async (i) => {
+    try { say((await desk('cancel', { source, id: i.id })).message); } catch (e) {
+      say(e.message);
+      if (!e.status || e.status === 401 || e.status >= 500) return;   // 頼めなかった：保存は続いている
+      i.saved = true;   // 「もう終わっています」
+    }
+    if (!i.saved) unwant(source, i.id);
     i.job = null;
     redraw(i);
-  }
+  });
   function press(x) {
     const i = itemOf(x);
     if (waits(i)) cancel(i); else if (i.saved) say('もう保存してあります。'); else save(i);
@@ -181,13 +194,14 @@ export async function showSite(params) {
   async function more() {
     const b = body.querySelector('.sitebtns');
     if (b) b.innerHTML = '<p class="sub desk-wait" role="status">PC が続きを読んでいます…</p>';
+    const here = site;
     try {
-      const r = await desk('site-more', { source, session: site.session });
-      if (!isTurn(t)) return;
-      site.items.push(...r.items);
-      site.more = r.more;
-    } catch (e) { if (!isTurn(t)) return; site.more = false; say(e.message); }
-    draw();
+      const r = await desk('site-more', { source, session: here.session });
+      // PC はもう先へ進んでいるので、画面を替えていても足しておく（戻ったときに、この分が抜けないように）
+      here.items.push(...r.items);
+      here.more = r.more;
+    } catch (e) { if (!isTurn(t)) return; say(e.message); }   // 「続きを読む」は残す（もう一度押せる）
+    if (isTurn(t)) draw();
   }
 
   if (site && site.source === source && site.url === url) { draw(); applyPendingScroll(); return; }

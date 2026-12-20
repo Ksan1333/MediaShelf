@@ -128,5 +128,5 @@ public sealed partial class ShellViewModel
         return words.All(folded.Contains);
     }
 
-    private static string Folded(string text) => text.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+    private static string Folded(string text) => Core.Catalog.UnicodeForm.Nfkc(text).ToLowerInvariant();
 }

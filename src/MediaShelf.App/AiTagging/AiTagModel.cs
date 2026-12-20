@@ -1,6 +1,7 @@
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
+using MediaShelf.App.Services;
 
 namespace MediaShelf.App.AiTagging;
 
@@ -65,7 +66,7 @@ public static class AiTagModel
                     var buffer = new byte[1 << 16];
                     long written = 0;
                     int read;
-                    while ((read = await source.ReadAsync(buffer, cancellation)) > 0)
+                    while ((read = await source.ReadLiveAsync(buffer, cancellation)) > 0)
                     {
                         written += read;
                         if (written > file.Size)

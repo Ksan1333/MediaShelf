@@ -7,7 +7,7 @@ import { closeSite, showCollect, showSite } from './desk-collect.js';
 import { openPlayer, primeAudio } from './play.js';
 import { icon } from './icons.js';
 import { canOpenWork, openWork } from './files.js';
-import { actionSheet, applyPendingScroll, ask, bindPress, esc, h, markSlot, setScreen, swapTo, viewButton, viewSheet } from './main.js';
+import { actionSheet, applyPendingScroll, ask, bindPress, calmSheet, dropSheet, esc, h, markSlot, setScreen, swapTo, viewButton, viewSheet } from './main.js';
 import { offlineAction } from './saved.js';
 
 const S = { inboxMedia: '', authorMedia: '', sort: store.get('desk.sort', 'new'), hand: true, q: '', searching: false, select: false, sel: new Set(), items: [], total: 0, undo: null, key: '' };
@@ -49,11 +49,20 @@ async function change(op, args, after) {
     r = await desk(op, args);
     if (r.running) {
       say(r.message);
-      for (let i = 0; i < 1800 && net.online; i++) {
+      // PC は進めているので、電波が一瞬切れただけなら聞き直す（1 分つながらなければ、そのことを伝える）
+      let missed = 0;
+      for (let i = 0; i < 1800 && r.running; i++) {
         await sleep(2000);
-        const s = await desk('status');
-        if (s.resultNumber !== before) { r = { message: s.result, undo: s.undo }; break; }
+        let s;
+        try { s = await desk('status'); missed = 0; } catch (e) {
+          if (e.status === 401) throw e;
+          if (++missed < 30) continue;
+          say('PC につながらなくなりました。頼んだ操作は、PC で続いています。');
+          return false;
+        }
+        if (s.resultNumber !== before) r = { message: s.result, undo: s.undo };
       }
+      if (r.running) { say('まだ終わっていません。PC で続いています。'); return false; }
     }
   } catch (e) { await ask({ title: 'できませんでした', body: e.message, cancel: '閉じる' }); return false; }
   say(r.message, r.undo ? { label: '元に戻す', run: () => undo(r.undo, after) } : null);
@@ -151,8 +160,8 @@ export async function showWorks(part, params, keepScroll = false) {
   };
   el.querySelectorAll('[data-act="select"]').forEach((b) => b.addEventListener('click', () => { S.select = !S.select; S.sel = new Set(); again(true); }));
   $('[data-act="search"]')?.addEventListener('click', () => { S.searching = !S.searching; S.q = ''; again(); if (S.searching) document.querySelector('.screen .search input')?.focus(); });
-  let typing = 0;
-  $('.search input')?.addEventListener('input', (e) => { clearTimeout(typing); typing = setTimeout(() => { S.q = args.q = e.target.value; if (all && !S.q.trim()) body.innerHTML = ALL_HINT; else load(); }, 350); });
+  let typing = 0, asked = 0;
+  $('.search input')?.addEventListener('input', (e) => { clearTimeout(typing); typing = setTimeout(() => { if (!isTurn(t)) return; S.q = args.q = e.target.value; if (all && !S.q.trim()) { asked++; body.innerHTML = ALL_HINT; } else load(); }, 350); });
   $('[data-act="undo"]').addEventListener('click', async () => {
     if (await ask({ title: '元に戻しますか？', body: S.undo, ok: '元に戻す' }) === 'ok') undo(S.undo, () => again(true));
   });
@@ -207,21 +216,22 @@ export async function showWorks(part, params, keepScroll = false) {
     }, (x) => { if (S.select) toggle(x); else menu(workOf(x)); });
   };
   async function load(more = false) {
+    const n = ++asked, stale = () => n !== asked || !isTurn(t);   // 打ち直した・続きを頼み直した・ほかの画面へ移った
     let r;
     try {
       // 操作のあとに描き直すときは、出していた数だけ読み直す（60 件ずつ）
       const want = more ? S.items.length + 60 : keepScroll ? Math.max(60, S.items.length) : 60;
       let items = more ? S.items : [], offset = items.length;
       do {
-        r = await desk('works', { ...args, offset }, { waiting: () => { if (isTurn(t)) body.innerHTML = STARTING; }, alive: () => isTurn(t) });
+        r = await desk('works', { ...args, offset }, { waiting: () => { if (!stale()) body.innerHTML = STARTING; }, alive: () => !stale() });
+        if (stale()) return;
         offset += r.items.length;
         items = [...items, ...r.items.filter((w) => !items.some((x) => x.id === w.id))];
       } while (offset < want && offset < r.total && r.items.length);
-      if (!isTurn(t)) return;
       S.items = items; S.total = r.total;
       S.sel = new Set([...S.sel].filter((id) => items.some((w) => w.id === id)));
     } catch (e) {
-      if (!isTurn(t)) return;
+      if (stale()) return;
       body.innerHTML = problem(e.message);
       body.querySelector('[data-act="again"]').addEventListener('click', () => again());
       return;
@@ -309,10 +319,11 @@ function choose(title, works, list, cur, pick, lead = () => '') {
 
 /** 下から出るシートの枠 */
 function sheet(title, html) {
-  document.querySelector('.ask')?.remove();
+  dropSheet();
   const el = h(`<div class="ask" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="sheet"><div class="grab"></div><h2 class="ask-title">${esc(title)}</h2>${html}</div></div>`);
   const onKey = (e) => { if (e.key === 'Escape') close(); };
-  const close = () => { el.remove(); document.removeEventListener('keydown', onKey); };
+  const close = () => { el.remove(); calm(); document.removeEventListener('keydown', onKey); };
+  const calm = calmSheet(el, close);
   el.addEventListener('click', (e) => { if (e.target === el) close(); });
   el.querySelector('[data-close]').addEventListener('click', close);
   document.addEventListener('keydown', onKey);
@@ -401,9 +412,12 @@ function movePicker(works, after) {
       ${recent.length ? `<p class="note" style="margin:0 4px 6px">最近使った先（押すとすぐ移します）</p><div class="list" style="margin-bottom:14px">${rows(recent, 'recent')}</div><p class="note" style="margin:0 4px 6px">メディアのフォルダー</p>` : ''}
       ${r.places.length ? `<div class="list">${rows(r.places, 'places')}</div>` : `<p class="note" style="margin:0 4px">${here ? 'この中にフォルダーはありません' : args.q ? '見つかりません' : 'メディアのフォルダーがまだありません。PC の MediaShelf でメディアを足してください'}</p>`}`;
     box.scrollTop = 0;
-    box.querySelector('[data-here]')?.addEventListener('click', () => go(here));
-    box.querySelector('[data-up]')?.addEventListener('click', () => { stack.pop(); open(stack.at(-1)); });
-    box.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
+    // 中へ入った直後：続けて押した 2 回目が、同じ所に出た別のフォルダーに当たって、そこへ移してしまわないように
+    const from = Date.now(), calm = (e) => e.detail === 0 || Date.now() - from > 400;
+    box.querySelector('[data-here]')?.addEventListener('click', (e) => { if (calm(e)) go(here); });
+    box.querySelector('[data-up]')?.addEventListener('click', (e) => { if (calm(e)) { stack.pop(); open(stack.at(-1)); } });
+    box.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', (e) => {
+      if (!calm(e)) return;
       const p = (b.dataset.k === 'recent' ? recent : r.places)[Number(b.dataset.i)];
       if (p.more) { stack.push(p); open(p); } else go(p);
     }));

@@ -16,7 +16,7 @@ public sealed partial class ShellViewModel
     /// <summary>1 つのフォルダーで見る項目の上限（中に何万件あっても、ここで打ち切る）。</summary>
     private const int FolderCoverScan = 300;
 
-    private readonly SemaphoreSlim _folderCoverGate = new(2);
+    private readonly LatestFirstGate _folderCoverGate = new(2, 200);
     private readonly Dictionary<string, (DateTime ModifiedUtc, IReadOnlyList<WorkRow> Covers)> _folderCovers = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>集め終わるまで（テスト・見本の絵）。</summary>
@@ -33,11 +33,18 @@ public sealed partial class ShellViewModel
     private async Task LoadFolderCoversAsync(FolderItem folder)
     {
         var (place, works, path) = (_location, _allWorks, folder.Location.Path);
-        await _folderCoverGate.WaitAsync();
+        if (!await _folderCoverGate.EnterAsync())
+        {
+            folder.AskCoversAgain();
+            return;
+        }
         try
         {
             if (_location != place)
-                return; // もう別のフォルダーへ移った
+            {
+                folder.AskCoversAgain(); // もう別のフォルダーへ移った（戻ったときに読む）
+                return;
+            }
             var inLibrary = folder.LibraryLocation is { RootId: { } rootId, Path: var inRoot } ? await Task.Run(() => CoverWorksIn(works, rootId, inRoot)) : [];
             IReadOnlyList<WorkRow> covers = inLibrary.Count > 0
                 ? [.. inLibrary.Select(RowFor)]

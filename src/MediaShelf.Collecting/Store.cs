@@ -188,6 +188,8 @@ public sealed partial class Store
         var done = Exec(c, Update("asset", "path"), ("$o", from), ("$n", to));
         Exec(c, Update("job", "target_path"), ("$o", from), ("$n", to));
         Exec(c, Update("download_log", "path"), ("$o", from), ("$n", to));
+        Exec(c, Update("download_queue", "folder"), ("$o", from), ("$n", to)); // 待っているダウンロードが、前の場所へ保存しないように
+        Exec(c, Update("download_unavailable", "folder"), ("$o", from), ("$n", to));
         Exec(c, Update("meta", "value") + " AND key LIKE 'save_folder%'", ("$o", from), ("$n", to));
         tx.Commit();
         return done;

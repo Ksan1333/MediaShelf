@@ -94,7 +94,7 @@ public sealed class YtDlpPlaylistClient(string exePath)
         using var process = Process.Start(psi) ?? throw new YtDlpException("yt-dlp を起動できませんでした。");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(Timeout);
-        using var kill = timeout.Token.Register(() => { try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } });
+        using var kill = timeout.Token.Register(() => { try { process.Kill(entireProcessTree: true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException or NotSupportedException) { } });
 
         var lastError = "";
         var stderr = Task.Run(async () =>

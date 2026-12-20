@@ -93,7 +93,8 @@ public sealed partial class LibraryService
                 VideoInfo? info = null;
                 Read(video.FullPath, () => info = reader.Probe(video.FullPath, cancel));
                 var probe = new VideoProbe(video.Key, video.Size, video.Stamp, info?.Seconds ?? 0, info?.Width ?? 0, info?.Height ?? 0, info?.BitRate ?? 0, info?.Codec ?? "");
-                index.SaveVideoProbe(probe);
+                if (info is not null || CanOpen(video.FullPath))
+                    index.SaveVideoProbe(probe);
                 probes[video.Key] = probe;
             }
 
@@ -128,7 +129,8 @@ public sealed partial class LibraryService
                 var vectors = new FrameVector[times.Length];
                 Parallel.For(0, times.Length, new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount / 2) },
                     n => vectors[n] = new(times[n], frames[n] is { } rgb && IsUsableFrame(rgb) ? embedder.EmbedFrame(rgb) : null));
-                index.SaveFrames(key, embedder.ModelName, vectors);
+                if (frames.Any(f => f is not null) || CanOpen(pathOf[key]))
+                    index.SaveFrames(key, embedder.ModelName, vectors);
             });
 
             // ③ 比べる
@@ -179,6 +181,20 @@ public sealed partial class LibraryService
         catch (OperationCanceledException)
         {
             return scan with { Cancelled = true };
+        }
+    }
+
+    /// <summary>今開けるか。読めなかったのが、ドライブが外れた・使用中のためなら、「読めない動画」とは覚えない（次に調べ直す）。</summary>
+    private static bool CanOpen(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return file.ReadByte() >= 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

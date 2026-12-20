@@ -47,7 +47,7 @@ public sealed partial class ShellViewModel
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task WorkActionAsync(string? action)
     {
-        if (action == "delete" && !IsNewDeletePress())
+        if (action == "delete" && !IsNewPress("delete", DeletePressGap))
             return;
         if (action == "delete" && HasVolumePicks)
         {
@@ -102,29 +102,42 @@ public sealed partial class ShellViewModel
     /// <summary>これより短い間に続けて押したごみ箱は、連打とみなす（ミリ秒）。</summary>
     private const long DeletePressGap = 700;
 
-    private long? _lastDeletePress;
+    /// <summary>入れる先・確認済みの連打とみなす間（ミリ秒）。見ながら続けて仕分けるので、ダブルクリックだけを除く長さにする。</summary>
+    private const long SortPressGap = 400;
+
+    /// <summary>作品を一覧から外す操作を、最後に押した時刻（操作ごと）。</summary>
+    private readonly Dictionary<string, long> _lastPresses = [];
 
     /// <summary>時計（テストで差し替える）。</summary>
-    internal Func<long> DeletePressClock { get; set; } = () => Environment.TickCount64;
+    internal Func<long> PressClock { get; set; } = () => Environment.TickCount64;
 
     /// <summary>
-    /// ごみ箱を連打しても、押し始めたときに見ていた作品だけを消す（消すと次の作品に替わるので、2 回目からは次の作品が相手になってしまう）。
-    /// 次の作品がまだ映っていない間（HDD が遅いときなど）に押したものも数えない。
+    /// ごみ箱・入れる先・確認済みを連打しても、押し始めたときに見ていた作品だけを相手にする（作品を外すと次の作品に替わるので、
+    /// 2 回目からは次の作品が相手になってしまう）。ビューアでは、次の作品がまだ映っていない間（HDD が遅いときなど）に押したものも数えない。
     /// </summary>
-    private bool IsNewDeletePress()
+    private bool IsNewPress(string action, long gap)
     {
-        var now = DeletePressClock();
-        var last = _lastDeletePress;
-        _lastDeletePress = now; // 連打が続く間は、数え直す
+        var now = PressClock();
+        long? last = _lastPresses.TryGetValue(action, out var at) ? at : null;
+        _lastPresses[action] = now; // 連打が続く間は、数え直す
+        var (target, previous) = (KeyOf(SelectedItem), _lastPressed);
+        _lastPressed = target;
         if (last is null || HasAnyPicks)
             return true; // 左の一覧で選んだものは、持ち主が選び直している
-        if (now - last < DeletePressGap)
-            return false;
+        if (now - last < gap) // 一覧で、持ち主が自分でほかの作品を選び直していれば、連打ではない
+            return (!IsMediaListVisible || IsGalleryActive) && target is not null && !target.Equals(previous) && !target.Equals(_autoSelected);
+        if (!IsMediaListVisible || IsGalleryActive)
+            return true;
         if (Viewer is not { IsPageLoading: true } && _viewerLoadingId is null && !(IsVideoOpen && Player is { IsLoading: true }))
             return true;
         StatusText = "次の作品を開いています。映ってからもう一度押してください";
         return false;
     }
+
+    /// <summary>作品を外したあとに自動で選んだものと、最後に操作を押したときに選んでいたもの。</summary>
+    private object? _autoSelected, _lastPressed;
+
+    private static object? KeyOf(GalleryItem? item) => item is WorkRow row ? row.Work.Id : item;
 
     /// <summary>1 件だけの操作。</summary>
     private async Task SingleWorkActionAsync(string action, WorkRow row)

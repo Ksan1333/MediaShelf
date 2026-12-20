@@ -1,4 +1,5 @@
 using System.IO;
+using MediaShelf.App.Collect;
 using MediaShelf.App.Services;
 
 namespace MediaShelf.App.ViewModels;
@@ -20,8 +21,15 @@ public sealed partial class ShellViewModel
             while (true)
             {
                 await Task.Delay(TimeSpan.FromMinutes(1), ct);
-                while (await UnbundleNextAsync(MediaShelf.Platform.UserIdle.Time, ct))
+                try
                 {
+                    while (await UnbundleNextAsync(MediaShelf.Platform.UserIdle.Time, ct))
+                    {
+                    }
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    CrashLog.Write($"まとめた漫画を分けられなかった: {ex.Message}"); // 次の番でまた試す
                 }
             }
         }
@@ -33,7 +41,7 @@ public sealed partial class ShellViewModel
     /// <summary>手が空いていれば 1 シリーズだけ変える。変えたら true（idle は最後に触ってからの時間。テストで差し替える）。</summary>
     internal async Task<bool> UnbundleNextAsync(Func<TimeSpan> idle, CancellationToken ct)
     {
-        if (idle() < UnbundleIdle || IsScanning || IsExecuting || HasActivities || (Group?.Shells ?? [this]).Any(s => s.IsPlayingVideo) || _rewritingBundle)
+        if (idle() < UnbundleIdle || IsScanning || IsExecuting || HasActivities || (Group?.Shells ?? [this]).Any(s => s.IsWatchingVideo || s.IsPlayingVideo) || _rewritingBundle || Jobs.Queue.IsRestingAll)
             return false;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var watching = StopWhenTouchedAsync(idle, stop);
@@ -60,7 +68,7 @@ public sealed partial class ShellViewModel
                 shown.Percent = p.OverallTotal == 0 ? 100 : p.OverallDone * 100.0 / p.OverallTotal;
             });
             var result = await Task.Run(() => _library.MergeVolumes([next], progress, stop.Token), stop.Token);
-            if (result.Bundles == 0 || File.Exists(bundle))
+            if (result.Bundles == 0 || await Task.Run(() => File.Exists(bundle), ct))
                 _unbundleFailed.Add(bundle);
             if (result.Bundles == 0 || next.Root.CurrentPath is not { } rootPath)
                 return false;

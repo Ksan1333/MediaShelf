@@ -13,34 +13,39 @@ public static class PartialFiles
 
     /// <summary>
     /// folders の中（下のフォルダーも）の「*.part」のうち、before より前に書かれ、keep が false のものを消す。消した数を返す。
-    /// 読めないフォルダー・使用中のファイルは飛ばす。
+    /// 読めないフォルダー・使用中のファイルは飛ばす。step はフォルダーを 1 つ見るたびに呼ぶ（休む・止めるため）。
     /// </summary>
-    public static int Cleanup(IEnumerable<string> folders, DateTime before, Func<string, bool>? keep = null, CancellationToken ct = default)
+    public static int Cleanup(IEnumerable<string> folders, DateTime before, Func<string, bool>? keep = null, Action? step = null)
     {
         var limit = before - MinimumAge;
         var deleted = 0;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.ReparsePoint, MatchType = MatchType.Simple };
+        var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.System | FileAttributes.ReparsePoint, MatchType = MatchType.Simple };
         foreach (var folder in folders.Where(f => !string.IsNullOrWhiteSpace(f)).Select(f => Path.GetFullPath(f).TrimEnd('\\')).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (!Directory.Exists(folder))
-                continue;
-            IEnumerable<string> files;
-            try { files = Directory.EnumerateFiles(folder, "*.part", options); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
-            foreach (var file in files)
+            var places = new Stack<string>([folder]);
+            while (places.TryPop(out var place))
             {
-                ct.ThrowIfCancellationRequested();
-                if (!file.EndsWith(".part", StringComparison.OrdinalIgnoreCase) || !seen.Add(file) || keep?.Invoke(file) == true)
-                    continue;
-                try
+                step?.Invoke();
+                if (!seen.Add(place))
+                    continue; // 保存先が入れ子のとき、同じフォルダーを二度見ない
+                List<FileSystemInfo> entries;
+                try { entries = [.. new DirectoryInfo(place).EnumerateFileSystemInfos("*", options)]; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
+                foreach (var entry in entries)
                 {
-                    if (File.GetLastWriteTime(file) >= limit)
-                        continue;
-                    File.Delete(file);
-                    deleted++;
+                    if (entry is DirectoryInfo)
+                        places.Push(entry.FullName);
+                    else if (entry.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) && entry.LastWriteTime < limit && keep?.Invoke(entry.FullName) != true)
+                    {
+                        try
+                        {
+                            entry.Delete();
+                            deleted++;
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                    }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
         }
         return deleted;

@@ -391,7 +391,17 @@ public sealed partial class ShellViewModel
         if (HasWorkFilter && IsTagsPage)
             RefreshFilteredTags(); // 2026-11-13: 絞り込んでいれば数え直す（数え終えるまでは前の数）
         RebuildTagTree();
-        _ = RefreshTagOriginsAsync();
+        _tagOriginsStale = true;
+        RefreshTagOriginsIfShown();
+    }
+
+    private bool _tagOriginsStale;
+
+    /// <summary>付け方ごとの数は、タグを見ているときだけ読み直す（お気に入りを 1 つ変えるたびに数百万行を数えない）。最初の 1 回は先に読んでおく。</summary>
+    private void RefreshTagOriginsIfShown()
+    {
+        if (_tagOriginsStale && (_tagOrigins is null || IsTagsPage || IsTagView))
+            _ = RefreshTagOriginsAsync();
     }
 
     /// <summary>タグの付け方ごとの数を裏で読み直し、タグ別の一覧を出し直す（タグを読み直すたび）。</summary>
@@ -400,6 +410,7 @@ public sealed partial class ShellViewModel
         if (_library is null)
             return;
         var version = ++_tagOriginsVersion;
+        _tagOriginsStale = false;
         TagOriginCounts origins;
         try
         {
@@ -425,6 +436,7 @@ public sealed partial class ShellViewModel
     public void LoadTagOriginsNow()
     {
         ++_tagOriginsVersion;
+        _tagOriginsStale = false;
         _tagOrigins = _library.GetTagOriginCounts();
         RebuildTagTree();
         OnPropertyChanged(nameof(VisibleTagItems));

@@ -29,8 +29,9 @@ export async function openReader(workId, { page = null, onClose, onNext, onOpen 
   try {
     [w, meta] = await Promise.all([api.work(workId), api.pages(workId)]);
   } catch {
+    if (!root.isConnected) return;
     root.querySelector('.loading').textContent = '作品を読めませんでした。';
-    setTimeout(() => { root.remove(); onClose?.(null); }, 1500);
+    setTimeout(() => { if (!root.isConnected) return; root.remove(); onClose?.(null); }, 1500);   // もう自分で戻っていたら、何もしない
     return;
   }
   root.querySelector('.loading').remove();
@@ -62,7 +63,9 @@ class Reader {
     // PC の方が新しく、先まで読んでいれば聞く（Kindle の同期と同じ）
     if (page == null && local && server && Date.parse(server.updatedAt) > Date.parse(local.updatedAt) && server.page > local.page && !server.finished) {
       this.syncOffer = server.page;
+      this.hold = true;   // 答えるか、ページを送るまで、今のページを記録しない（PC の進んだ記録を、古いページで上書きしないように）
     }
+    this.ahead = new Map();   // 先読みしているページ → その絵
     this.zoom = { s: 1, x: 0, y: 0 };
     this.ended = false;
   }
@@ -103,7 +106,7 @@ class Reader {
     window.addEventListener('resize', this.onResize);
     this.buildViews();
     this.render(0);
-    if (this.syncOffer != null) this.toast(`別の端末で ${this.syncOffer + 1} ページまで読みました。移動しますか？`, '移動', () => this.goPage(this.syncOffer));
+    if (this.syncOffer != null) this.toast(`別の端末で ${this.syncOffer + 1} ページまで読みました。移動しますか？`, '移動', () => this.goPage(this.syncOffer), () => { this.hold = false; this.remember(); });
   }
 
   get spreadMode() { return settings.spread && window.innerWidth > window.innerHeight && window.innerWidth >= 560; }
@@ -154,15 +157,23 @@ class Reader {
         old.style.transform = `translateX(${sign * 100}%)`;
         next.style.transform = 'translateX(0)';
       });
-      setTimeout(() => old.remove(), 200);
+      setTimeout(() => this.letGo(old), 200);
     } else {
-      this.stage.querySelectorAll('.spread').forEach((e) => e.remove());
+      this.stage.querySelectorAll('.spread').forEach((e) => this.letGo(e));
       this.stage.append(next);
     }
     this.updateChrome();
     this.preload(vi);
-    const last = this.views[vi].includes(this.count - 1);
-    progress.set(this.w.id, this.page, last, this.count);
+    this.remember();
+  }
+  /** 今のページを「続きから」に覚える */
+  remember() {
+    if (!this.hold) progress.set(this.w.id, this.page, this.views[this.viewOf(this.page)].includes(this.count - 1), this.count);
+  }
+  /** 通り過ぎたページを外す。まだ届いていない絵は、読むのもやめる（速く送ったとき、見たいページが後回しにならないように） */
+  letGo(el) {
+    for (const img of el.querySelectorAll('img')) if (!img.complete) img.src = '';
+    el.remove();
   }
 
   preload(vi) {
@@ -170,7 +181,9 @@ class Reader {
     const want = [];
     for (let i = 1; i <= ahead; i++) want.push(...(this.views[vi + i] ?? []));
     want.push(...(this.views[vi - 1] ?? []));
-    for (const n of want) { const img = new Image(); img.src = pageUrl(this.w.id, n); }
+    const keep = new Set([...want, ...this.views[vi]]);
+    for (const [n, img] of this.ahead) if (!keep.has(n)) { if (!img.complete) img.src = ''; this.ahead.delete(n); }
+    for (const n of want) if (!this.ahead.has(n)) { const img = new Image(); img.src = pageUrl(this.w.id, n); this.ahead.set(n, img); }
   }
 
   updateChrome() {
@@ -196,6 +209,7 @@ class Reader {
   // 巻の端の先（2026-12-02 ユーザー「一番後ろや前で右や左にスワイプしたら前の巻数にいけるように。全く関係ない本への移動はできなくして」）：
   // まとめた書庫の隣の巻、なければ同じシリーズの隣の巻（PC が返す next・prev）へ。どちらもなければ、先は「読み終わりました」、前は止まる
   turn(delta) {
+    this.hold = false;
     if (this.ended) { if (delta < 0) this.render(-1); return; }
     const vi = this.viewOf(this.page);
     const to = vi + delta;
@@ -237,6 +251,7 @@ class Reader {
     this.cb.onNext?.(id, page);
   }
   goPage(n) {
+    this.hold = false;
     // まとめた書庫で別の巻のページ（しおり・続きからの「移動」）なら、その巻へ
     if (this.vols && (n < this.lo || n > this.hi)) {
       const i = this.vols.findIndex((v) => n >= v.first && n < v.first + v.count);
@@ -272,11 +287,16 @@ class Reader {
   }
 
   async toggleMark() {
-    const n = this.page;
-    const on = !this.views[this.viewOf(n)].some((p) => this.bookmarks.has(p));
-    if (on) this.bookmarks.add(n); else this.views[this.viewOf(n)].forEach((p) => this.bookmarks.delete(p));
+    // 見開きは、どちらのページのしおりも外す
+    const n = this.page, were = this.views[this.viewOf(n)].filter((p) => this.bookmarks.has(p)), on = !were.length;
+    if (on) this.bookmarks.add(n); else were.forEach((p) => this.bookmarks.delete(p));
     this.updateChrome();
-    try { await api.bookmark(this.w.id, n, on); } catch { this.toast('しおりを PC に送れませんでした。'); }
+    try {
+      for (const p of on ? [n] : were) await api.bookmark(this.w.id, p, on);
+    } catch {
+      if (on) this.bookmarks.delete(n); else were.forEach((p) => this.bookmarks.add(p));
+      if (this.root.isConnected) { this.updateChrome(); this.toast('しおりを PC に送れませんでした。'); }
+    }
   }
 
   // ---------- 拡大 ----------
@@ -344,7 +364,7 @@ class Reader {
       if (!pts.has(e.pointerId)) return;
       pts.delete(e.pointerId);
       if (pts.size > 0) return;
-      if (pinch) { pinch = null; start = null; return; }
+      if (pinch || e.type === 'pointercancel') { pinch = null; start = null; return; }   // 端末に取られた指の動きは、押したことにしない
       if (!start) return;
       const dx = e.clientX - start.x, dy = e.clientY - start.y, dt = performance.now() - start.t;
       start = null;
@@ -380,6 +400,11 @@ class Reader {
   key(e) {
     if (document.querySelector('.reader .sheet')) { if (e.key === 'Escape') this.closeSheet(); return; }
     if (e.key === 'Escape') { this.close(); return; }
+    // 押しっぱなしで、次の巻・前の巻まで行ってしまわない
+    if (e.repeat && ['ArrowLeft', 'ArrowRight', ' '].includes(e.key)) {
+      const to = this.viewOf(this.page) + (e.key === ' ' || (e.key === 'ArrowLeft') === this.rtl ? 1 : -1);
+      if (this.ended || to < 0 || to >= this.views.length) { e.preventDefault(); return; }
+    }
     if (e.key === 'ArrowLeft') this.turn(this.rtl ? 1 : -1);
     else if (e.key === 'ArrowRight') this.turn(this.rtl ? -1 : 1);
     else if (e.key === ' ') this.turn(1);
@@ -448,12 +473,12 @@ class Reader {
     el.querySelector('[data-spread]').addEventListener('click', () => { settings.spread = !settings.spread; this.closeSheet(); this.onResize(); });
   }
 
-  toast(text, action, fn) {
+  toast(text, action, fn, no) {
     this.root.querySelector('.toast')?.remove();
     const el = h(`<div class="toast" role="status"><span class="grow">${esc(text)}</span>${action ? `<button data-act="do">${esc(action)}</button><button class="plain" data-act="no">今のまま</button>` : ''}</div>`);
     this.root.append(el);
     el.querySelector('[data-act="do"]')?.addEventListener('click', () => { el.remove(); fn(); });
-    el.querySelector('[data-act="no"]')?.addEventListener('click', () => el.remove());
+    el.querySelector('[data-act="no"]')?.addEventListener('click', () => { el.remove(); no?.(); });
     if (!action) setTimeout(() => el.remove(), 3000);
   }
 
@@ -463,7 +488,8 @@ class Reader {
     window.removeEventListener('keydown', this.onKey);
     window.removeEventListener('resize', this.onResize);
     progress.flush();
-    this.root.remove();
+    for (const img of this.ahead.values()) if (!img.complete) img.src = '';
+    this.letGo(this.root);
   }
   close() {
     this.teardown();

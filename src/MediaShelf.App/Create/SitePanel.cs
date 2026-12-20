@@ -64,7 +64,13 @@ internal sealed partial class SitePanel : DockPanel
         }
         // 進み具合・手持ちは続けて何度も変わるので、まとめて描き直す
         _later = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(300) };
-        _later.Tick += (_, _) => { _later.Stop(); Draw(); };
+        _later.Tick += (_, _) =>
+        {
+            if (IsMouseOver && Mouse.LeftButton == MouseButtonState.Pressed)
+                return; // 押している間に作り直すと、押したことが消える（離してから描く）
+            _later.Stop();
+            Draw();
+        };
         hub.DownloadsChanged += Later;
         hub.ModelsChanged += () => { _answers.Clear(); Later(); }; // 手持ちかどうかが変わった
         hub.EngineEvent += OnEngineEvent;
@@ -164,7 +170,14 @@ internal sealed partial class SitePanel : DockPanel
     /// <summary>ボタン。大事なもの（<see cref="Main"/>）も、隣の小さなボタンと同じ高さにそろえる。</summary>
     private Button Press(string label, Action run, string style = "SmallButton")
     {
-        var button = _parts.Button(label, run, style);
+        var last = long.MinValue / 2;
+        var button = _parts.Button(label, () =>
+        {
+            if (Environment.TickCount64 - last < 700)
+                return; // 続けて押しても、同じものを二度頼まない
+            last = Environment.TickCount64;
+            run();
+        }, style);
         if (style == Main)
             (button.Margin, button.Padding, button.FontSize) = (new Thickness(0, 0, 8, 8), new Thickness(14, 5, 14, 6), 13);
         return button;

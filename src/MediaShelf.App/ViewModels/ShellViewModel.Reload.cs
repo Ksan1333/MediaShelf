@@ -20,7 +20,7 @@ public sealed partial class ShellViewModel
 {
     /// <summary>同時に作るサムネイルの数。</summary>
     private const int ThumbnailConcurrency = 3;
-    private readonly SemaphoreSlim _thumbnailGate = new(ThumbnailConcurrency);
+    private readonly LatestFirstGate _thumbnailGate = new(ThumbnailConcurrency, ThumbnailBudget.DefaultCapacity);
 
     /// <summary>読み込んだサムネイルを持っておく数の上限（2026-11-19。画面の外に出た古いものは手放し、また出たらディスクのキャッシュから読む）。</summary>
     private readonly ThumbnailBudget _thumbnailBudget = new(ThumbnailBudget.DefaultCapacity);
@@ -115,11 +115,26 @@ public sealed partial class ShellViewModel
     /// <summary>ごみ箱へ移した作品を一覧から除く（全体を読み直さない）。</summary>
     private async Task RemoveWorksAsync(IReadOnlySet<string> ids)
     {
-        var tags = await Task.Run(_library.GetTagInfosWithoutCounts);
+        // 全作品をたどるのは裏で（RefreshWorksAsync と同じ）
+        (List<WorkChange> Changes, IReadOnlyList<WorkSummary> Left) Without(IReadOnlyList<WorkSummary> works)
+        {
+            List<WorkChange> gone = [.. works.Where(w => ids.Contains(w.Id)).Select(w => new WorkChange(w, null))];
+            return (gone, ReplaceInOrder(works, gone));
+        }
+        var before = _allWorks;
+        var (tags, (changes, left), index) = await Task.Run(() =>
+        {
+            var removed = Without(before);
+            return (_library.GetTagInfosWithoutCounts(), removed, WorkTagIndex.Build(removed.Left));
+        });
         var next = FirstIndexOf(ids);
         Interlocked.Increment(ref _worksVersion);
-        List<WorkChange> changes = [.. _allWorks.Where(w => ids.Contains(w.Id)).Select(w => new WorkChange(w, null))];
-        SetAllWorks(ReplaceInOrder(_allWorks, changes), changes); // 2026-11-20 フリーズ対策 #2: タブの件数は除いた作品の分だけ引く
+        var same = ReferenceEquals(before, _allWorks);
+        if (!same)
+            (changes, left) = Without(_allWorks); // 裏で読んでいるあいだに一覧が変わった
+        SetAllWorks(left, changes); // 2026-11-20 フリーズ対策 #2: タブの件数は除いた作品の分だけ引く
+        if (same)
+            Volatile.Write(ref _tagIndex, index);
         TagItems = MakeTagItems(CountTags(tags));
         RefreshTagFilters();
         RefreshMediaFilters();
@@ -207,8 +222,20 @@ public sealed partial class ShellViewModel
     /// <summary>全部を読み直す前に読み込んであったサムネイル（作品の Id ごと。RowFor で新しい行に渡したら消す）。</summary>
     private Dictionary<string, (WorkSummary Work, System.Windows.Media.ImageSource Image)> _thumbnailCarry = [];
 
-    /// <summary>表示された項目のサムネイルをバックグラウンドで作る（UI スレッドでデコードしない）。</summary>
+    /// <summary>表示された項目のサムネイルをバックグラウンドで作る（UI スレッドでデコードしない）。通り過ぎて順番が来なかったものは、また出たときに読む。</summary>
     private async Task LoadThumbnailAsync(WorkRow row)
+    {
+        try
+        {
+            await MakeThumbnailAsync(row);
+        }
+        catch (OperationCanceledException)
+        {
+            row.AskThumbnailAgain();
+        }
+    }
+
+    private async Task MakeThumbnailAsync(WorkRow row)
     {
         if (_thumbnails is not { } thumbnails)
             return;
@@ -225,38 +252,48 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>作ってあるものはすぐ出す。元のファイルを読んで作るものは、動画を見ている間は動画に譲る。</summary>
+    /// <summary>
+    /// 作ってあるものはすぐ出す。元のファイルを読んで作るものは、動画を見ている間は動画に譲る。
+    /// あとから頼まれたものを先に読み、待ちきれないほどたまったら古いものから OperationCanceledException でやめる。
+    /// </summary>
     internal async Task<System.Windows.Media.Imaging.BitmapSource?> ReadThumbnailAsync(Func<System.Windows.Media.Imaging.BitmapSource?> cached,
         Func<System.Windows.Media.Imaging.BitmapSource?> make)
     {
-        await _thumbnailGate.WaitAsync();
-        try
+        while (true)
         {
-            if (await Task.Run(cached) is { } ready)
-                return ready;
-            if (!IsAnyVideoWatched)
-                return await Task.Run(make);
-        }
-        finally
-        {
-            _thumbnailGate.Release();
-        }
-        await _sparingGate.WaitAsync(); // 1 つずつ、動画の先読みに余裕があるときだけ、低い優先度で読む
-        try
-        {
-            while (Watched is { } player && !await Task.Run(() => player.HasReadAhead(SpareSeconds)))
-                await Task.Delay(300);
-            return await Task.Run(() => IsAnyVideoWatched ? BackgroundIo.Run(make) : make());
-        }
-        finally
-        {
-            _sparingGate.Release();
+            if (!await _thumbnailGate.EnterAsync())
+                throw new OperationCanceledException();
+            try
+            {
+                if (await Task.Run(cached) is { } ready)
+                    return ready;
+                if (!IsAnyVideoWatched)
+                    return await Task.Run(make);
+            }
+            finally
+            {
+                _thumbnailGate.Release();
+            }
+            if (!await _sparingGate.EnterAsync()) // 1 つずつ、動画の先読みに余裕があるときだけ、低い優先度で読む
+                throw new OperationCanceledException();
+            try
+            {
+                while (Watched is { } player && !await Task.Run(() => player.HasReadAhead(SpareSeconds)))
+                    await Task.Delay(300);
+                if (IsAnyVideoWatched)
+                    return await Task.Run(() => BackgroundIo.Run(make));
+            }
+            finally
+            {
+                _sparingGate.Release();
+            }
+            // 待っている間に動画を閉じた: ふつうの速さに戻す
         }
     }
 
     /// <summary>これだけ先まで読んであれば、その間にほかのファイルを 1 つ読んでも動画は止まらない。</summary>
     private const double SpareSeconds = 20;
-    private readonly SemaphoreSlim _sparingGate = new(1);
+    private readonly LatestFirstGate _sparingGate = new(1, ThumbnailBudget.DefaultCapacity);
 
     private PlayerViewModel? Watched => (Group?.Shells ?? [this]).FirstOrDefault(s => s.IsWatchingVideo)?.Player;
 

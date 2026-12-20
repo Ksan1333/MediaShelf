@@ -17,6 +17,9 @@ public partial class WorkListPane
     /// <summary>移ったばかりで、近くの行を作っている途中の日。</summary>
     private string? _railSettling;
 
+    /// <summary>前にいちばん上だった項目の番号。</summary>
+    private int _railIndex;
+
     private void PrepareDateRail()
     {
         GalleryRail.Picked += PickRail;
@@ -96,11 +99,16 @@ public partial class WorkListPane
             : TopCard();
         if (top is null)
             return;
-        var index = 0;
-        while (index < _rail.Items.Count && !ReferenceEquals(_rail.Items[index], top))
-            index++;
-        if (index < _rail.Items.Count)
-            GalleryRail.Current = RailMark.At(_rail.Marks, index)?.Key;
+        // 送るたびに呼ばれるので、前に見つけた所から前後へ探す（先頭からたどると、何万件もある）
+        var (count, near) = (_rail.Items.Count, _railIndex);
+        for (var step = 0; near - step >= 0 || near + step < count; step++)
+            foreach (var index in (ReadOnlySpan<int>)[near + step, near - step])
+                if (index >= 0 && index < count && ReferenceEquals(_rail.Items[index], top))
+                {
+                    _railIndex = index;
+                    GalleryRail.Current = RailMark.At(_rail.Marks, index)?.Key;
+                    return;
+                }
     }
 
     private GalleryItem? TopCard()

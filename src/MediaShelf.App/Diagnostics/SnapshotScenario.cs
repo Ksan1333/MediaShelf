@@ -1052,6 +1052,8 @@ public static class SnapshotScenario
             {
                 if (options.SettingsTab is null)
                     siteView.SelectTab("hitomi.la"); // 巡回の 2 つ目（1 つ目は見終わったところ）
+                if (options.SettingsTab == "YouTube")
+                    Wait(Task.Delay(500)); // 動画の一覧は裏で読む
                 siteView.ShowDemoPageBar(options.Dialog); // 上の帯と、並べた作品（サイトのページそのものは、ブラウザが別の窓に描くので写らない）
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 for (var i = 0; i < 100 && siteView.SiteItems is { HasPictures: false } siteItems; i++)

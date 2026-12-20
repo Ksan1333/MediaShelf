@@ -86,7 +86,13 @@ public sealed class MdnsAdvertiser : IDisposable
             UdpReceiveResult got;
             try { got = await _udp.ReceiveAsync(_stop.Token); }
             catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { return; }
-            catch (SocketException) { continue; }
+            catch (SocketException)
+            {
+                // つながりが切れている間は続けて失敗する。空回りしない
+                try { await Task.Delay(1000, _stop.Token); }
+                catch (OperationCanceledException) { return; }
+                continue;
+            }
             var wanted = MdnsRecords.ParseQuestions(got.Buffer);
             if (wanted is null) continue;
             var types = _records.Matching(wanted);

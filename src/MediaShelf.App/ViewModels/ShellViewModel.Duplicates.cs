@@ -235,6 +235,9 @@ public sealed partial class DuplicateFileRow : ObservableObject
 
     public bool HasThumbnail => _thumbnail is not null;
 
+    /// <summary>頼んだ絵を読まなかった（通り過ぎた）: 次に画面に出たとき、もう一度頼む。</summary>
+    internal void AskThumbnailAgain() => _thumbnailRequested = false;
+
     internal void SetThumbnail(BitmapSource? image)
     {
         _thumbnail = image;
@@ -1557,8 +1560,15 @@ public partial class ShellViewModel
 
     private async Task LoadDuplicateThumbnailAsync(DuplicateFileRow row)
     {
-        row.SetThumbnail(await ReadThumbnailAsync(() => _thumbnails!.LoadCachedFile(row.File.FullPath, row.File.Stamp),
-            () => _thumbnails!.MakeFile(row.File.FullPath, row.File.Stamp)));
+        try
+        {
+            row.SetThumbnail(await ReadThumbnailAsync(() => _thumbnails!.LoadCachedFile(row.File.FullPath, row.File.Stamp),
+                () => _thumbnails!.MakeFile(row.File.FullPath, row.File.Stamp)));
+        }
+        catch (OperationCanceledException)
+        {
+            row.AskThumbnailAgain();
+        }
     }
 
     /// <summary>画面書き出し用: 今のページのサムネイルをその場で作る。</summary>

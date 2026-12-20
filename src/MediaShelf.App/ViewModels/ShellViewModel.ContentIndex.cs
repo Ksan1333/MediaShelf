@@ -45,6 +45,8 @@ public partial class ShellViewModel
     {
         if (nowUtc < _indexFrom || !ContentIndexing.IsCompleted || IsViewerOnly || !(IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.SemanticSearch) || IsFeatureOn(Feature.Transcripts) || IsFeatureOn(Feature.Photos)))
             return;
+        if (Jobs.Queue.IsRestTime(JobPriority.Scheduled))
+            return; // 何が新しいかを調べるだけでも、ディスクを読む
         _indexFrom = nowUtc + IndexEvery;
         ContentIndexing = IndexContentsAsync();
     }
@@ -63,6 +65,10 @@ public partial class ShellViewModel
             if (IsFeatureOn(Feature.Transcripts))
                 await TranscribeFoldersAsync();
         }
+        catch (OperationCanceledException)
+        {
+            _indexFrom = DateTime.UtcNow + TimeSpan.FromMinutes(10); // 調べている途中で休む番になった
+        }
         catch (Exception ex) when (ex is DbException or IOException or UnauthorizedAccessException)
         {
             CrashLog.Write($"中身の索引を作れなかった: {ex.Message}"); // 次の機会にやり直す
@@ -74,11 +80,23 @@ public partial class ShellViewModel
     {
         IReadOnlyList<string> folders = [.. _contentFolders];
         // 数えるだけなら列に並ばない（読むものがなければ、右下にも何も出さない）
-        var due = await Task.Run(() => BackgroundIo.Run(() => _library.FindUnreadDocuments(folders)));
+        var due = await LookAsync(cancel => _library.FindUnreadDocuments(folders, cancel));
         if (due.Count == 0)
             return;
         await RunIndexJobAsync("書類の中身を読む", due.Count, job => _documentJob = job,
             (progress, turns) => _library.ReadDocuments(due, progress, turns.Cancel, new JobReads(turns)));
+    }
+
+    /// <summary>列に乗せる前に、読むものを探す。休む番になったらやめる。</summary>
+    /// <exception cref="OperationCanceledException">休む番になった。</exception>
+    private async Task<T> LookAsync<T>(Func<CancellationToken, T> find)
+    {
+        using var rest = new CancellationTokenSource();
+        var work = Task.Run(() => BackgroundIo.Run(() => find(rest.Token)));
+        while (await Task.WhenAny(work, Task.Delay(500)) != work)
+            if (!rest.IsCancellationRequested && Jobs.Queue.IsRestTime(JobPriority.Scheduled))
+                rest.Cancel();
+        return await work;
     }
 
     private async Task ReadPicturesAsync()

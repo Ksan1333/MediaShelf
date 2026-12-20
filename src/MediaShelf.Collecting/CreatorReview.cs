@@ -82,7 +82,7 @@ public static class CreatorReview
     /// <summary>全角半角・大文字小文字をそろえ、文字と数字だけにする。</summary>
     public static string Normalize(string text)
     {
-        var s = text.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+        var s = text.Nfkc().ToLowerInvariant();
         var sb = new StringBuilder(s.Length);
         foreach (var ch in s) if (char.IsLetterOrDigit(ch)) sb.Append(ch);
         return sb.ToString();

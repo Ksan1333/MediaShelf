@@ -24,10 +24,9 @@ public static class ExplorerViewOrder
             {
                 result = ReadCore(Normalize(folder), file);
             }
-            catch (Exception ex) when (ex is COMException or InvalidCastException or InvalidComObjectException
-                or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or ArgumentException or UnauthorizedAccessException)
+            catch (Exception)
             {
-                // エクスプローラーが応えない・窓が途中で閉じたなど。名前の順にする
+                // エクスプローラーが応えない・窓が途中で閉じたなど。名前の順にする（裏のスレッドから漏らすと、アプリごと終わる）
             }
         })
         {

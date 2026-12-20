@@ -12,7 +12,7 @@ import { kindIcon, newTurn, openWorkById, problem, ready, say, showDesk, showWor
 import { bindDrawer, openDrawer } from './drawer.js';
 import { icon } from './icons.js';
 import { dropLocked, enqueue, fmtSize, offlineSupported, packageOf, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
-import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, transferSectionHtml } from './files.js';
+import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, stopFind, transferSectionHtml } from './files.js';
 import { showMemories } from './memories.js';
 import { closeReader, openReader } from './reader.js';
 import { refreshSaved, showSaved } from './saved.js';
@@ -130,7 +130,9 @@ window.addEventListener('msgo:features', () => markOff(document.querySelector('.
 const canOpen = (id) => net.canReadPc || saved.has(id) || net.canReadFiles;
 const pctOf = (p, pages) => (p ? (p.finished ? 100 : Math.round((p.page + 1) / pages * 100)) : 0);
 
+let recentAsked = 0;
 async function refreshRecent() {
+  const n = ++recentAsked;
   // 真ん中は「この端末で最後に見たもの（種類を問わない）」と、PC で最後に読んだ漫画のうち新しいほう。読めない作品（外出先で保存していない）は出さない
   const local = store.get('last', null);
   let item = null;
@@ -142,6 +144,7 @@ async function refreshRecent() {
   } else if (local && !local.kind && (!item || Date.parse(local.at) > Date.parse(item.lastOpenedAt ?? 0)) && canOpen(local.id)) {
     try { item = await api.work(local.id); } catch { item = saved.get(local.id); }
   }
+  if (n !== recentAsked) return;   // 聞いている間に、新しく聞き直した
   if (item && !item.media && !canOpen(item.id)) item = null;
   recent = item;
   const pod = document.querySelector('.nav .pod');
@@ -185,6 +188,7 @@ function draw() {
   lastHash = hash;
   if (name !== 'read' && name !== 'resume') closeReader();
   if (name !== 'files') closeFileViewer();
+  if (name !== 'files' && name !== 'read') stopFind();   // 見ていないのに、PC がフォルダーをたどり続けないように
   if (name !== 'comike' || idClean !== 'map') closeComikeMap();
   switch (name) {
     case 'series': return showSeries(idClean);
@@ -228,8 +232,9 @@ export function placeTabs(cur) {
 // 保存の進み具合が変わったら、それを出している画面だけ描き直す
 let redrawTimer = null;
 function onOfflineChange() {
-  clearTimeout(redrawTimer);
-  redrawTimer = setTimeout(() => {
+  // 知らせは細かく続けて届く。届くたびに待ち直すと、終わるまで描き直さなくなる
+  redrawTimer ??= setTimeout(() => {
+    redrawTimer = null;
     const r = currentRoute();
     if (r === 'saved' && !/^#\/saved\/./.test(location.hash)) refreshSaved();
     else if (r === 'work') document.querySelectorAll('[data-save-slot]').forEach((el) => el.dispatchEvent(new Event('refresh')));
@@ -262,14 +267,44 @@ export function bindBanner(root) {
 }
 
 // ---------- 確かめるシート ----------
+/** 待つ前に呼ぶ。返した関数は、待つ間にほかの画面へ移ったか、ほかのものを開いていたら false（後から届いた返事で、画面を奪わない） */
+let opening = 0;
+export function stillHere() {
+  const n = ++opening, at = location.hash;
+  return () => n === opening && location.hash === at;
+}
+let dropAsk = null;
+/** 出ているシートを外す（確かめている途中のものは「やめる」にする） */
+export function dropSheet() {
+  document.querySelector('.ask')?.remove();
+  const drop = dropAsk;
+  dropAsk = null;
+  drop?.();
+}
+/**
+ * 出したばかりのシートの決まり：続けて押した 2 回目を受け取らない（前のシートと同じ所に出た、別のボタンに当たる）。
+ * 「戻る」などでほかの画面へ移ったら閉じる。返した関数は、閉じるときに呼ぶ
+ */
+export function calmSheet(el, close) {
+  const from = Date.now();
+  el.addEventListener('click', (e) => { if (e.detail > 0 && Date.now() - from < 350) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  const away = () => { if (Date.now() - from > 450) close(); };
+  window.addEventListener('hashchange', away);
+  return () => window.removeEventListener('hashchange', away);
+}
+/** 確かめる。返すのは 'ok'・'alt'・'cancel' のどれか */
 export function ask({ title, body, ok, alt = null, cancel = 'やめる' }) {
   return new Promise((done) => {
-    document.querySelector('.ask')?.remove();
+    dropSheet();
     const el = h(`<div class="ask" role="dialog" aria-modal="true"><div class="sheet">
       <div class="grab"></div><h2 class="ask-title">${esc(title)}</h2><p class="sub" style="font-size:14px">${esc(body)}</p>
       <div class="btns">${ok ? `<button class="btn primary block" data-r="ok">${esc(ok)}</button>` : ''}${alt ? `<button class="btn block" data-r="alt">${esc(alt)}</button>` : ''}
       <button class="btn block plain-btn" data-r="cancel">${esc(cancel)}</button></div></div></div>`);
-    const close = (r) => { el.remove(); done(r); };
+    const close = (r) => { el.remove(); calm(); document.removeEventListener('keydown', onKey); if (dropAsk === drop) dropAsk = null; done(r); };
+    const onKey = (e) => { if (e.key === 'Escape') close('cancel'); };
+    const drop = dropAsk = () => close('cancel');
+    const calm = calmSheet(el, drop);
+    document.addEventListener('keydown', onKey);
     el.addEventListener('click', (e) => { if (e.target === el) close('cancel'); });
     el.querySelectorAll('[data-r]').forEach((b) => b.addEventListener('click', () => close(b.dataset.r)));
     document.body.append(el);
@@ -285,8 +320,8 @@ export async function startSaving(works) {
   }
   const todo = works.filter((w) => !saved.has(w.id) && !queue.get(w.id));
   if (!todo.length) return;
-  let pkgs;
-  try { pkgs = await Promise.all(todo.map((w) => packageOf(w.id))); } catch (e) { await ask({ title: '保存できません', body: e.message, cancel: '閉じる' }); return; }
+  const pkgs = [];   // 1 冊ずつ聞く（PC は 1 冊ごとに書庫を開くので、何十冊も一度に頼むと HDD が詰まる）
+  try { for (const w of todo) pkgs.push(await packageOf(w.id)); } catch (e) { await ask({ title: '保存できません', body: e.message, cancel: '閉じる' }); return; }
   const total = pkgs.reduce((n, p) => n + p.size, 0);
   const room = await roomFor(total);
   if (!room.ok) { await ask({ title: '保存できません', body: room.reason, cancel: '閉じる' }); return; }
@@ -453,31 +488,36 @@ async function openItem(key, el = null) {
   if (!it) return;
   if (it.type === 'series') { location.hash = `#/series/${encodeURIComponent(it.id)}`; return; }
   let vols = null;
+  const here = stillHere();
   if (!bundleOf.has(it.id)) el?.classList.add('busy');
   try { vols = await volumesOf(it.id); } catch { /* 読めなければビューアに任せる */ }
   el?.classList.remove('busy');
+  if (!here()) return;
   location.hash = vols ? `#/vols/${encodeURIComponent(it.id)}` : `#/read/${encodeURIComponent(it.id)}`;
 }
 
 /** シリーズの続きの巻（読みかけか、次の未読の巻）をすぐ読む */
 async function continueSeries(id) {
   let s;
-  try { s = await api.series(id); } catch { location.hash = `#/series/${encodeURIComponent(id)}`; return; }
+  const here = stillHere();
+  try { s = await api.series(id); } catch { if (here()) location.hash = `#/series/${encodeURIComponent(id)}`; return; }
+  if (!here()) return;
   const next = s.next && s.volumes.find((v) => v.id === s.next.id);
   location.hash = next && canOpen(next.id) ? `#/read/${encodeURIComponent(next.id)}` : `#/series/${encodeURIComponent(id)}`;
 }
 
 /** 長押しのメニュー（下から出るシート）。item は { title, sub, cover }（絵がなければ cover なし） */
 export function actionSheet(item, actions) {
-  document.querySelector('.ask')?.remove();
+  dropSheet();
   const el = h(`<div class="ask" role="dialog" aria-modal="true" aria-label="${esc(item.title)}"><div class="sheet menu-sheet">
     <div class="grab"></div>
     <div class="menu-head">${item.cover ? `<span class="cover"><img src="${esc(coverUrl(item.cover))}" alt=""></span>` : ''}
       <div class="grow"><div class="menu-title">${esc(item.title)}</div><div class="sub">${esc(item.sub ?? '')}</div></div></div>
     <div class="list">${actions.map((a, i) => `<button class="item" style="width:100%" data-i="${i}">${a.icon ?? ''}<span class="grow ${a.danger ? 'danger' : ''}">${esc(a.label)}</span>${a.val ? `<span class="val">${esc(a.val)}</span>` : ''}</button>`).join('')}</div>
     <button class="btn block plain-btn" data-close style="margin-top:10px">閉じる</button></div></div>`);
-  const close = () => { el.remove(); document.removeEventListener('keydown', onKey); };
+  const close = () => { el.remove(); calm(); document.removeEventListener('keydown', onKey); };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
+  const calm = calmSheet(el, close);
   el.addEventListener('click', (e) => { if (e.target === el) close(); });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.querySelector('[data-close]').addEventListener('click', close);
@@ -508,7 +548,8 @@ function openMenu(key) {
   } else if (net.canReadPc) {
     actions.push({ icon: icon.download(20), label: '端末にダウンロード（外でも読む）', run: () => startSaving([it]) });
   }
-  if (net.canReadPc && store.get('desk', false)) actions.push({ icon: icon.moveTo(20), label: '整理する（移す・タグ・ごみ箱）', run: () => openWorkById(it.id, () => { if (currentRoute() === 'gallery') showGallery(true); }) });
+  const at = location.hash;
+  if (net.canReadPc && store.get('desk', false)) actions.push({ icon: icon.moveTo(20), label: '整理する（移す・タグ・ごみ箱）', run: () => openWorkById(it.id, () => { if (location.hash === at && currentRoute() === 'gallery') showGallery(true); }) });
   if (net.canReadPc) actions.push({ icon: icon.file(20), label: marks.bookmarks ? '作品の情報（しおり・タグ）' : '作品の情報（タグ）', run: () => { location.hash = `#/work/${encodeURIComponent(it.id)}`; } });
   actionSheet({ ...it, sub: [it.author, it.pages ? `${it.pages} ページ` : null, p?.finished ? '読了' : reading ? `${p.page + 1} ページまで` : null].filter(Boolean).join('・') }, actions);
 }
@@ -618,7 +659,8 @@ async function showGallery(keepScroll = false) {
   root.querySelector('[data-act="reload"]')?.addEventListener('click', async () => {
     // PC が閉じていた（つながらない）なら、もう一度聞いて、開いていれば PC の棚に戻す
     if (!net.online) await reconnect().catch(() => { /* ペアリングの画面に移る */ });
-    refreshRecent(); showGallery(true);
+    refreshRecent();
+    if (root.isConnected) showGallery(true);
   });
   root.querySelector('[data-act="search"]')?.addEventListener('click', () => {
     view.searching = !view.searching;
@@ -641,7 +683,7 @@ export const viewButton = (label) => `<button class="view-btn" data-act="view" a
 
 /** 並べ方・絞り込みのシート。groups は { title, list: [[値, 名前, 数]], cur, pick }。選ぶとすぐ効き、続けて選べる */
 export function viewSheet(groups) {
-  document.querySelector('.ask')?.remove();
+  dropSheet();
   const el = h(`<div class="ask" role="dialog" aria-modal="true" aria-label="並べ方・絞り込み"><div class="sheet"><div class="grab"></div>${groups.map((g, i) => `<h2 class="section-title">${esc(g.title)}</h2>
     <div class="chips wrap">${g.list.map(([k, l, n]) => `<button class="chip" data-g="${i}" data-v="${esc(k)}" aria-pressed="${k === g.cur}">${esc(l)}${n != null ? `<span>${n.toLocaleString()}</span>` : ''}</button>`).join('')}</div>`).join('')}
     <button class="btn primary block" data-close style="margin-top:20px">閉じる</button></div></div>`);
@@ -663,7 +705,9 @@ export function viewSheet(groups) {
   el.querySelector('[aria-pressed="true"]')?.focus();
 }
 
+let shelfAsked = 0;
 async function loadShelf(root, body, quiet) {
+  const n = ++shelfAsked, stale = () => n !== shelfAsked || !body.isConnected;   // 打ち直した・ほかの画面へ移った
   if (!quiet) body.innerHTML = '<p class="note">読み込んでいます…</p>';
   const folder = view.folder, media = view.media, bases = media.folders;
   const under = (id) => bases.some((b) => id === b || id.startsWith(b.endsWith('/') ? b : `${b}\\`));
@@ -674,7 +718,7 @@ async function loadShelf(root, body, quiet) {
       q ? null : api.folders(folder),
       q || folder ? api.works({ sort: view.sort, filter: view.filter, ...(q ? { q } : {}), ...(folder ? { folder } : bases.length ? { folder: bases } : {}), ...(folder && !q ? { exact: '1' } : {}) }) : null,
     ]);
-    if (!body.isConnected) return;
+    if (stale()) return;
     if (folder && tree) {
       // 道は、メディアの対象フォルダーから下だけを出す
       const path = (tree.path ?? []).filter((p) => !bases.length || under(p.id));
@@ -692,6 +736,7 @@ async function loadShelf(root, body, quiet) {
     // 登録したフォルダーが 1 つもない（古い PC）ときは、今までどおり全部を出す
     if (!folder && !q && !folders.length) items = (await api.works({ sort: view.sort, filter: view.filter })).items;
     if (!recent && !q && view.filter === 'all') await refreshRecent();
+    if (stale()) return;
     const cont = !q && (!folder || bases.includes(folder)) && view.filter === 'all' && recent && !recent.media ? continueHtml(recent) : '';
     const empty = !folders.length && !items.length;
     const count = root.querySelector('[data-count]');
@@ -701,7 +746,7 @@ async function loadShelf(root, body, quiet) {
       : `${cont}<div class="shelf">${folders.map(folderHtml).join('')}${items.map(bookHtml).join('')}</div>`;
     applyPendingScroll();
   } catch {
-    if (!body.isConnected) return;
+    if (stale()) return;
     body.innerHTML = '<div class="empty"><h2>PC の棚を読めませんでした</h2><p>PC の MediaShelf が動いているか確かめてください。</p></div>';
     applyPendingScroll();
   }
@@ -715,6 +760,7 @@ async function showBundle(id) {
   const root = setScreen(`<div class="top"><a class="back" href="${galleryHash}" aria-label="戻る">${icon.back()}</a><h1></h1></div><p class="note">読み込んでいます…</p>`);
   let w, vols;
   try { [w, vols] = await Promise.all([api.work(id), volumesOf(id)]); } catch { root.querySelector('.note').textContent = '作品を読めませんでした。'; return; }
+  if (!root.isConnected) return;
   if (!vols) { swapTo(`#/read/${encodeURIComponent(id)}`); return; }
   const p = progress.local(w.id) ?? w.progress;
   const cur = p && !p.finished ? vols.findIndex((v) => p.page >= v.first && p.page < v.first + v.count) : -1;
@@ -749,6 +795,7 @@ async function showSeries(id) {
   const root = setScreen(`<div class="top"><a class="back" href="${galleryHash}" aria-label="戻る">${icon.back()}</a><h1></h1></div><p class="note">読み込んでいます…</p>`);
   let s;
   try { s = await api.series(id); } catch { root.querySelector('.note').textContent = net.canReadPc ? 'シリーズを読めませんでした。' : '外出先では、保存した巻を「保存済み」から開いてください。'; return; }
+  if (!root.isConnected) return;
   const next = s.next && s.volumes.find((v) => v.id === s.next.id);
   const nextP = next ? (progress.local(next.id) ?? next.progress) : null;
   const nextText = !next ? '全巻読了' : nextP && !nextP.finished ? `続きを読む：${next.series.label}（${nextP.page + 1} ページ）` : `読む：${next.series.label}`;
@@ -786,6 +833,7 @@ async function showWork(id) {
   const root = setScreen(`<div class="top"><a class="back" href="${galleryHash}" aria-label="戻る">${icon.back()}</a></div><p class="note">読み込んでいます…</p>`);
   let w;
   try { w = await api.work(id); } catch { root.querySelector('.note').textContent = '作品を読めませんでした。'; return; }
+  if (!root.isConnected) return;
   const back = w.series && net.canReadPc ? `#/series/${encodeURIComponent(w.series.id)}` : '#/gallery';
   const p = progress.local(w.id) ?? w.progress;
   const reading = p && !p.finished && p.page > 0;
@@ -827,9 +875,13 @@ async function resume() {
     onNext: (nextId, page) => swapTo(readLink(nextId, page)), onOpen: (w) => afterOpen(w) });
 }
 /** 保存した巻を家で開いたら、次の巻も保存する（設定の「次の巻を先に保存」。既定オン） */
-function afterOpen(w) {
+async function afterOpen(w) {
   if (!prefs.autoNext || !offlineSupported || net.place !== 'home' || !net.online) return;
-  if (saved.has(w.id) && w.next && !saved.has(w.next.id) && !queue.get(w.next.id)) enqueue({ id: w.next.id, title: `${w.series?.title ?? w.title} ${w.next.label}` }).catch(() => { /* 次に開いたとき */ });
+  if (!saved.has(w.id) || !w.next || saved.has(w.next.id) || queue.get(w.next.id)) return;
+  try {
+    const pkg = await packageOf(w.next.id);
+    if ((await roomFor(pkg.size)).ok) await enqueue({ id: w.next.id, title: `${w.series?.title ?? w.title} ${w.next.label}` }, pkg);   // 上限を超えるときは、黙って保存しない
+  } catch { /* 次に開いたとき */ }
 }
 
 // ---------- 写真・動画を PC へ送る ----------
@@ -908,7 +960,10 @@ function guessDeviceName() {
 }
 function showPair(message = '') {
   paired = false;
+  newTurn();
+  dropSheet();
   closeReader();
+  closeFileViewer();
   screen = null;
   const ios = /iPhone|iPad/.test(navigator.userAgent);
   const standalone = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;

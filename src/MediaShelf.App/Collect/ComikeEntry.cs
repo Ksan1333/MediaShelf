@@ -146,7 +146,7 @@ public sealed partial class ComikeEntry : ObservableObject
     }
 
     /// <summary>比べる形（全角・半角と大文字・小文字の違いを見ない）。</summary>
-    public static string KeyOf(string text) => text.Normalize(NormalizationForm.FormKC).ToLowerInvariant();
+    public static string KeyOf(string text) => Core.Catalog.UnicodeForm.Nfkc(text).ToLowerInvariant();
 
     public static IReadOnlyList<string> WordsOf(string query) => KeyOf(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
 

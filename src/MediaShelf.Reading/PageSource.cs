@@ -59,8 +59,9 @@ public sealed class ZipPageSource : IPageSource
         try
         {
             archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false, ZipNames.NameEncoding);
+            _ = archive.Entries; // 目録はここで読まれる（壊れていれば投げる）
         }
-        catch (InvalidDataException ex)
+        catch (Exception ex) when (ex is InvalidDataException or IOException or NotSupportedException)
         {
             stream.Dispose();
             throw new ReadingException("ZIP が壊れているため読めません", ex);

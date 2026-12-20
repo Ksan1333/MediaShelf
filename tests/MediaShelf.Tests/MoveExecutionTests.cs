@@ -81,7 +81,7 @@ public sealed class MoveExecutionTests : IDisposable
         _library.SetFolderSetting(new FolderSetting(_rootId, "10_video", FolderHandling.Inbox, null));
         if (!_library.GetMediaDefinitions().Any(m => m.Name == "アニメ"))
             _library.AddMediaDefinition("アニメ", "tv", MediaKind.Video, ["mp4", "mkv"], [new MediaFolder(_rootId, "20_anime")], null);
-        var shell = TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs, settings: settings));
+        var shell = TestShell.Unhurried(TestShell.Flat(new ShellViewModel(_library, new Opener(), dialogs, settings: settings)));
         shell.Reload();
         shell.SelectedNav = shell.NavItems.Single(n => n.IsInbox);
         return shell;
@@ -863,6 +863,7 @@ public sealed class MoveExecutionTests : IDisposable
         Assert.Equal(2, shell.Viewer!.PageCount);
 
         MoveDestination Here() => shell.ActionDestinationGroups.Single(g => g.Header == "保存先").Children.Single().Children.Single(c => c.IsHere);
+        TestShell.Unhurried(shell);
         var here = Here();
         Assert.Same(shell.ActionMoveToCommand, here.Command);
         await shell.ActionMoveToCommand.ExecuteAsync(here);
@@ -875,6 +876,7 @@ public sealed class MoveExecutionTests : IDisposable
 
         // v1.4.1（2026-11-07 ユーザー指摘「入れる先に入れたらビュワーから出てしまう」）:
         // グループの最後の 1 件を移したら、一覧の次の作品（CG 集）を、そのグループに入り直して開く
+        await WaitFor(() => shell.Viewer is { IsPageLoading: false }); // 映るまでに押した分は受けない
         await shell.ActionMoveToCommand.ExecuteAsync(Here());
         Assert.True(shell.IsViewerOpen);
         Assert.Contains("CG集", shell.ViewerCurrent!.Work.SourcePath, StringComparison.Ordinal);
@@ -883,7 +885,10 @@ public sealed class MoveExecutionTests : IDisposable
 
         // 開ける作品が受信箱に 1 つもなくなったら一覧に戻る
         while (shell.IsViewerOpen)
+        {
+            await WaitFor(() => shell.Viewer is { IsPageLoading: false });
             await shell.ActionMoveToCommand.ExecuteAsync(Here());
+        }
         Assert.DoesNotContain(shell.Works, w => w.Work.SourcePath.StartsWith("60_picture", StringComparison.Ordinal));
     }
 
@@ -1112,9 +1117,10 @@ public sealed class MoveExecutionTests : IDisposable
     public async Task Viewer_MovingOneAfterAnother_MovesEachInOrder()
     {
         var (shell, here, rows) = await ViewerInInbox();
+        TestShell.Unhurried(shell);
 
         var first = shell.ActionMoveToCommand.ExecuteAsync(here);
-        await WaitFor(() => shell.ViewerCurrent?.Work.Id == rows[1].Work.Id); // 次の作品が出たらすぐ押す（前の移動は終わっていなくてよい）
+        await WaitFor(() => shell.ViewerCurrent?.Work.Id == rows[1].Work.Id && shell.Viewer is { IsPageLoading: false }); // 次の作品が出たらすぐ押す（前の移動は終わっていなくてよい）
         var second = shell.ActionMoveToCommand.ExecuteAsync(here);
         await Task.WhenAll(first, second);
 

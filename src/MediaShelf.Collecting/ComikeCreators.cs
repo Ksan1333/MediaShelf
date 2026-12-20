@@ -50,7 +50,7 @@ public static class ComikeCreators
 
     /// <summary>名前を比べるときの形（全角・半角、大文字・小文字、空白・記号の違いを見ない）。</summary>
     internal static string Key(string name) =>
-        string.Concat(name.Normalize(NormalizationForm.FormKC).Where(char.IsLetterOrDigit)).ToLowerInvariant();
+        string.Concat(name.Nfkc().Where(char.IsLetterOrDigit)).ToLowerInvariant();
 
     /// <summary>新しく登録するときの名前。作者名（「A, B」のように並んでいれば最初の名前）、なければサークル名。同じ名前の別の作者がいれば「作者名 (サークル名)」。</summary>
     public static string NewName(IReadOnlyList<CreatorSummary> creators, ComikeCircle circle)

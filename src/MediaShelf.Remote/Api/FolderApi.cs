@@ -80,11 +80,7 @@ internal static class FolderApi
     }
 
     /// <summary>比べる形（全角・半角と、大文字・小文字を区別しない）。</summary>
-    private static string Key(string s)
-    {
-        try { return s.Normalize(NormalizationForm.FormKC).ToLowerInvariant(); }
-        catch (ArgumentException) { return s.ToLowerInvariant(); } // 文字の形が壊れた名前
-    }
+    private static string Key(string s) => Shelf.SeriesGrouper.Nfkc(s).ToLowerInvariant();
 
     /// <summary>文字のファイルの中身（長いものは初めの 1 MB だけ）。</summary>
     public static Task<IResult> Text(RemoteState st, HttpContext ctx)

@@ -21,6 +21,8 @@ internal sealed class CreateSettings
 
     private sealed record BackupEntry(string Dir, JsonElement Manifest);
 
+    private sealed record WorkDirChanged(int Left);
+
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
     private readonly FrameworkElement _owner;
@@ -169,12 +171,17 @@ internal sealed class CreateSettings
         button = _parts.Button(text, async () =>
         {
             if (_busy)
+            {
+                _shell.StatusText = "前に押したことをしています。終わってから、もう一度押してください";
                 return;
+            }
             (_busy, button.IsEnabled, button.Content) = (true, false, doing);
-            var error = await _hub.TryAsync(work);
-            (_busy, button.IsEnabled, button.Content) = (false, true, text);
-            if (error is not null)
-                _shell.StatusText = error;
+            try
+            {
+                if (await _hub.TryAsync(work) is { } error)
+                    _shell.StatusText = error;
+            }
+            finally { (_busy, button.IsEnabled, button.Content) = (false, true, text); }
         });
         return button;
     }
@@ -348,13 +355,15 @@ internal sealed class CreateSettings
     private void Data()
     {
         var rows = Group("保存先とデータ", "", "フォルダー バックアップ 復元 片付け 退避先");
-        Row(rows, "生成した画像の置き場", _hub.Store.WorkDir, Buttons(_parts.Button("開く", () => CreatePages.OpenFolder(_shell, _hub.Store.WorkDir)), Ask("変える", "移しています…", async () =>
+        Row(rows, "生成した画像の置き場", _hub.Store.WorkDir, Buttons(_parts.Button("開く", async () => await CreatePages.OpenFolderAsync(_shell, _hub.Store.WorkDir)), Ask("変える", "移しています…", async () =>
         {
             if (_shell.PickCreateFolder("生成した画像の新しい置き場を選ぶ") is not { } dir
                 || !_shell.ConfirmCreate("生成した画像の置き場を変えますか？", "今ある画像と動画も、新しい場所へ移します。量が多いと時間がかかります。", [$"今：{_hub.Store.WorkDir}", $"新しい場所：{dir}"], "移す"))
                 return;
-            await _hub.CallAsync("set_work_dir", new { path = dir, moveImages = true });
-            _shell.StatusText = "生成した画像の置き場を変えました";
+            var changed = await _hub.CallAsync<WorkDirChanged>("set_work_dir", new { path = dir, moveImages = true });
+            _shell.StatusText = changed.Left > 0
+                ? $"生成した画像の置き場を変えました。移せなかった {changed.Left:N0} 件は、前の場所のまま使えます"
+                : "生成した画像の置き場を変えました";
             _hub.RaiseResults();
         })));
         Folder(rows, "モデルの退避先", "model_archive_dir", "未設定", "「モデル」でOFFにしたモデルを移しておく場所です（HDDなど）。", _hub.Models.CheckArchive);
@@ -398,7 +407,8 @@ internal sealed class CreateSettings
             await _hub.CallAsync("backup_restore", new { dir, stamp });
             await _hub.RepairPathsAsync();
         }) is { } error ? "戻せませんでした: " + error : "バックアップから戻しました。設定の画面を開き直すと、戻した値が出ます";
-        await _hub.PrepareDatabaseAsync();
+        if (await _hub.TryAsync(_hub.PrepareDatabaseAsync) is { } broken)
+            _shell.StatusText = "生成の記録を開けませんでした: " + broken;
     }
 
     private void Heat()

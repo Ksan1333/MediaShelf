@@ -1,8 +1,10 @@
 //! ファイルのダウンロード（Civitai と Hugging Face で共通）: 中断からの再開、SHA256 の照合、中止。
 
 use std::{
+    future::Future,
     io::{Read, Write},
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use sha2::{Digest, Sha256};
@@ -23,6 +25,33 @@ pub enum FetchError {
     HashMismatch,
     #[error("ダウンロードを中止しました")]
     Cancelled,
+}
+
+/// 何も届かないまま待つ時間の上限
+const STALL: Duration = Duration::from_secs(60);
+
+/// 通信を待つ。待っている間も取り消しを見る。[`STALL`] のあいだ何も届かなければ、切れたとみなす。
+async fn wait<T>(
+    work: impl Future<Output = reqwest::Result<T>>,
+    cancelled: &impl Fn() -> bool,
+) -> Result<T, FetchError> {
+    tokio::pin!(work);
+    let until = Instant::now() + STALL;
+    loop {
+        if cancelled() {
+            return Err(FetchError::Cancelled);
+        }
+        match tokio::time::timeout(Duration::from_millis(300), &mut work).await {
+            Ok(r) => return r.map_err(|e| FetchError::Unreachable(e.to_string())),
+            Err(_) if Instant::now() >= until => {
+                return Err(FetchError::Unreachable(format!(
+                    "{} 秒のあいだ何も届きませんでした（もう一度押すと続きから取ります）",
+                    STALL.as_secs()
+                )));
+            }
+            Err(_) => {}
+        }
+    }
 }
 
 /// `url` のファイルを `dest` にダウンロードする。戻り値はファイルの SHA256（小文字の16進）。
@@ -56,20 +85,43 @@ pub async fn fetch_to_file(
             }
             hasher.update(&buf[..n]);
             have += n as u64;
+            if cancelled() {
+                return Err(FetchError::Cancelled);
+            }
         }
     }
 
-    let mut req = http.get(url);
-    if let Some(t) = bearer {
-        req = req.bearer_auth(t);
+    let ask = |from: u64| {
+        let mut req = http.get(url);
+        if let Some(t) = bearer {
+            req = req.bearer_auth(t);
+        }
+        if from > 0 {
+            req = req.header(reqwest::header::RANGE, format!("bytes={from}-"));
+        }
+        req.send()
+    };
+    let mut res = wait(ask(have), &cancelled).await?;
+    if res.status().as_u16() == 416 && have > 0 {
+        // 続きがない: もう全部ある（前に、名前を付ける直前で止まった）か、途中のデータが違う
+        let total = res
+            .headers()
+            .get(reqwest::header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok()?.rsplit('/').next()?.parse::<u64>().ok());
+        let digest = to_hex(&hasher.clone().finalize());
+        let whole = match expected_sha256 {
+            Some(expected) => digest.eq_ignore_ascii_case(expected),
+            None => total == Some(have),
+        };
+        if whole {
+            progress(have, Some(have));
+            std::fs::rename(&part, dest)?;
+            return Ok(digest);
+        }
+        have = 0;
+        hasher = Sha256::new();
+        res = wait(ask(0), &cancelled).await?;
     }
-    if have > 0 {
-        req = req.header(reqwest::header::RANGE, format!("bytes={have}-"));
-    }
-    let mut res = req
-        .send()
-        .await
-        .map_err(|e| FetchError::Unreachable(e.to_string()))?;
     let status = res.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(FetchError::Status(status));
@@ -87,14 +139,7 @@ pub async fn fetch_to_file(
         .truncate(have == 0)
         .open(&part)?;
     progress(have, total);
-    while let Some(chunk) = res
-        .chunk()
-        .await
-        .map_err(|e| FetchError::Unreachable(e.to_string()))?
-    {
-        if cancelled() {
-            return Err(FetchError::Cancelled);
-        }
+    while let Some(chunk) = wait(res.chunk(), &cancelled).await? {
         file.write_all(&chunk)?;
         hasher.update(&chunk);
         have += chunk.len() as u64;

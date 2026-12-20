@@ -172,8 +172,9 @@ public partial class PromptsPage : UserControl, ICreatePage
             var chip = new RadioButton { Style = (Style)FindResource("Choice"), Height = 28, Padding = new Thickness(11, 0, 11, 0), Margin = new Thickness(0, 0, 6, 6), GroupName = "PromptTags", Content = tag ?? "すべて", IsChecked = tag == _tag };
             chip.Checked += (_, _) =>
             {
+                var now = SaveBeforeLeaving(Selected?.Data);
                 _tag = tag;
-                ShowRows(Selected?.Data);
+                ShowRows(now);
             };
             TagRow.Children.Add(chip);
         }
@@ -204,15 +205,18 @@ public partial class PromptsPage : UserControl, ICreatePage
     private void OnSearch(object sender, TextChangedEventArgs e)
     {
         if (_tab != Tab.Trends)
-            ShowRows(Selected?.Data);
+            ShowRows(SaveBeforeLeaving(Selected?.Data));
     }
 
     private void OnPicked(object sender, SelectionChangedEventArgs e)
     {
         if (_filling)
             return;
-        SaveIfDirty();
-        ShowForm(Selected?.Data);
+        var pick = Selected?.Data;
+        if (_dirty)
+            ShowRows(SaveBeforeLeaving(pick)); // 一覧も、保存した内容に替える
+        else
+            ShowForm(pick);
     }
 
     private void OnAdd(object sender, RoutedEventArgs e)
@@ -231,12 +235,28 @@ public partial class PromptsPage : UserControl, ICreatePage
 
     // ---- 右の詳細 ----
 
-    /// <summary>直したまま別のものを選んだら、そこまでの内容を保存する（名前がないなど、保存できないものは捨てる）。</summary>
-    private void SaveIfDirty()
+    /// <summary>直したまま別のものを選んだら、そこまでの内容を保存する（名前がなければ仮の名前を付ける。書いたものを捨てない）。</summary>
+    private bool SaveIfDirty()
     {
-        if (_dirty && _save is { } save && save())
+        _leaving = true;
+        var saved = _dirty && _save is { } save && save();
+        _leaving = false;
+        if (saved)
             _shell.StatusText = "直した内容を保存しました";
         _dirty = false;
+        return saved;
+    }
+
+    private bool _leaving;
+
+    /// <summary>直した内容を保存して、一覧の中身も新しくする。</summary>
+    private object? SaveBeforeLeaving(object? pick)
+    {
+        if (!SaveIfDirty())
+            return pick;
+        try { _rows = Read(); }
+        catch (Exception e) when (e is SqliteException or KilnSettingsBrokenException) { _shell.StatusText = "読めませんでした: " + e.Message; }
+        return pick;
     }
 
     private void ShowForm(object? data)
@@ -333,10 +353,18 @@ public partial class PromptsPage : UserControl, ICreatePage
         }
     }
 
-    private bool Named(TextBox name)
+    /// <param name="content">名前のほかに書いたもの。</param>
+    private bool Named(TextBox name, string content)
     {
         if (name.Text.Trim().Length > 0)
             return true;
+        if (_leaving)
+        {
+            if (content.Trim().Length == 0)
+                return false;
+            name.Text = $"名前なし {DateTime.Now:M月d日 HH時mm分ss秒}";
+            return true;
+        }
         _shell.StatusText = "名前を入れてください";
         name.Focus();
         return false;
@@ -370,7 +398,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         var tags = Field("タグ（カンマで区切る）", string.Join(", ", recipe.Tags), "人物, 夜");
         var note = Field("メモ", recipe.Note, height: 60);
         KilnRecipe Now() => now with { Name = name.Text.Trim(), BaseModel = Picked(model, "illustrious"), Body = body.Text.Trim(), Tags = Split(tags.Text), Note = note.Text.Trim() };
-        _save = () => Named(name) && Write(() => now = Now() with { Id = _hub.Store.SaveRecipe(Now()) });
+        _save = () => Named(name, body.Text) && Write(() => now = Now() with { Id = _hub.Store.SaveRecipe(Now()) });
         if (recipe.Id != 0)
             SideLoading = ShotsAsync(recipe.Body);
 
@@ -397,7 +425,9 @@ public partial class PromptsPage : UserControl, ICreatePage
     /// <summary>プロンプトの中の __名前__ と {名前} の説明を、その下に出す。</summary>
     private void WildNote(TextBox body)
     {
-        var known = _hub.Store.Wildcards();
+        List<KilnWildcard> known = [];
+        try { known = [.. _hub.Store.Wildcards()]; }
+        catch (SqliteException) { } // 読めない間は、説明を出さない
         var note = new TextBlock { Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 6, 0, 0) };
         void Show()
         {
@@ -461,7 +491,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         items.TextWrapping = TextWrapping.NoWrap;
         _save = () =>
         {
-            if (!Named(name))
+            if (!Named(name, items.Text))
                 return false;
             var next = new KilnWildcard(name.Text.Trim().Trim('_'), [.. items.Text.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)]);
             if (next.Items.Length == 0)
@@ -469,7 +499,10 @@ public partial class PromptsPage : UserControl, ICreatePage
                 _shell.StatusText = "語を1つ以上入れてください";
                 return false;
             }
-            if (next.Name != now.Name && _hub.Store.Wildcards().Any(w => w.Name == next.Name))
+            bool Taken(string wanted) => wanted != now.Name && _hub.Store.Wildcards().Any(w => w.Name == wanted);
+            for (var n = 2; _leaving && Taken(next.Name); n++)
+                next = next with { Name = $"{name.Text.Trim().Trim('_')}_{n}" };
+            if (Taken(next.Name))
             {
                 _shell.StatusText = $"「{next.Name}」はもうあります";
                 return false;
@@ -507,7 +540,7 @@ public partial class PromptsPage : UserControl, ICreatePage
             Name = name.Text.Trim(), BaseModel = Picked(model, "illustrious"), Tags = tags.Text.Trim(), Loras = [.. ParseLoras(loras.Text)],
             Checkpoint = Picked(checkpoint, "") is { Length: > 0 } c ? c : null, Note = note.Text.Trim(),
         };
-        _save = () => Named(name) && Write(() => now = Now() with { Id = _hub.Store.SaveCharacter(Now()) });
+        _save = () => Named(name, tags.Text + loras.Text) && Write(() => now = Now() with { Id = _hub.Store.SaveCharacter(Now()) });
 
         BarButton("このキャラクターで生成", () =>
         {
@@ -554,11 +587,15 @@ public partial class PromptsPage : UserControl, ICreatePage
             GuessTriggers(lora, triggers);
         var words = Field("セットで入れる語（LoRAを選ぶと、プロンプトにいっしょに入ります）", _hub.Setting<Dictionary<string, string>>("lora_words", []).GetValueOrDefault(key, ""), "カンマで区切って書きます", 60);
         var genre = Pick("ジャンル", [("", "自動で決める"), .. LoraInfo.Genres.Select(g => (g, g))], _hub.Setting<Dictionary<string, string>>("lora_genres", []).GetValueOrDefault(key, ""));
-        _save = () => Write(() =>
+        _save = () =>
         {
-            if ((_hub.SetMapSetting("lora_words", key, string.Join(", ", Split(words.Text))) ?? _hub.SetMapSetting("lora_genres", key, Picked(genre, ""))) is { } error)
-                _shell.StatusText = error;
-        });
+            string? error = null;
+            if (!Write(() => error = _hub.SetMapSetting("lora_words", key, string.Join(", ", Split(words.Text))) ?? _hub.SetMapSetting("lora_genres", key, Picked(genre, ""))))
+                return false;
+            if (error is not null)
+                _shell.StatusText = "保存できませんでした: " + error;
+            return error is null;
+        };
         var name = KilnStore.UsageKey(lora.Name);
         if (_hub.Store.Usage().GetValueOrDefault(name) is { } use)
             Form.Children.Add(new TextBlock { Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 14, 0, 0), Text = $"これまでに {use.Images:N0} 枚（採用 {use.Fired:N0} 枚）・最後に使った日 {CreatePages.When(use.LastUsed)}" });
@@ -589,8 +626,11 @@ public partial class PromptsPage : UserControl, ICreatePage
 
     private sealed record TrendsResult(int Total, int Kept, int Rated, int High, TrendGroup[] Checkpoints, TrendGroup[] Loras, TrendGroup[] Samplers, TrendGroup[] Sizes, TrendGroup[] StepGroups, TrendGroup[] CfgGroups, LikedTag[] LikedTags);
 
+    private int _trendTurn;
+
     private async Task LoadTrendsAsync()
     {
+        var turn = ++_trendTurn;
         Trend.Children.Clear();
         void Note(string text) => Trend.Children.Add(new TextBlock { Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 20, 0, 0), Text = text });
         _shell.CreateCountText = "";
@@ -604,11 +644,13 @@ public partial class PromptsPage : UserControl, ICreatePage
         try { trends = await _hub.CallAsync<TrendsResult>("trends", TrendArgs); }
         catch (EngineException e)
         {
+            if (turn != _trendTurn)
+                return;
             Trend.Children.Clear();
             Note(e.Message);
             return;
         }
-        if (_tab != Tab.Trends)
+        if (_tab != Tab.Trends || turn != _trendTurn)
             return;
         ShowTrends(trends);
     }

@@ -48,7 +48,7 @@ public sealed partial class ShellViewModel
                 ? CreatorFolders.CircleWorkName(intoName, name[(name.IndexOf(']') + 1)..].TrimStart())
                 : intoFolderName);
             var rootPath = _roots.FirstOrDefault(r => r.Root.Id == rootId) is { State: RootState.Online, CurrentPath: { } p } ? p : null;
-            plan.Add(new AuthorFolderMerge(rootId, path, into, existing.Path is not null || (rootPath is not null && Directory.Exists(Path.Combine(rootPath, into))), rootPath));
+            plan.Add(new AuthorFolderMerge(rootId, path, into, existing.Path is not null, rootPath));
         }
         return plan;
     }
@@ -72,7 +72,7 @@ public sealed partial class ShellViewModel
                     list.Add($"{step.From}：ドライブが接続されていません");
                     continue;
                 }
-                if (step.IntoExists)
+                if (step.IntoExists || Directory.Exists(step.IntoFull)) // 作品のない、同じ名前のフォルダーがあることもある
                 {
                     var (error, _, skipped) = _library.MergeFolderInto(step.RootId, step.From, step.Into, roots);
                     if (error is not null)

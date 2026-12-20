@@ -118,6 +118,14 @@ internal static class UiThread
 /// </summary>
 internal static class TestShell
 {
+    /// <summary>続けて操作しても連打とみなさない（1 回ごとに 1 秒たったことにする）。</summary>
+    public static MediaShelf.App.ViewModels.ShellViewModel Unhurried(MediaShelf.App.ViewModels.ShellViewModel shell)
+    {
+        var now = 0L;
+        shell.PressClock = () => now += 1000;
+        return shell;
+    }
+
     public static MediaShelf.App.ViewModels.ShellViewModel Flat(MediaShelf.App.ViewModels.ShellViewModel shell)
     {
         if (shell.IsChoosingFeatures)

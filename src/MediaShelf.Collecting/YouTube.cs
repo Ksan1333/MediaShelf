@@ -61,7 +61,7 @@ public sealed class YouTubeClient(HttpClient http, string apiKey)
                 progress?.Report($"動画の長さを読み込み中 {Math.Min(ids.Count, durations.Count)} / {ids.Count}本");
             }
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException) { }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException || (ex is TaskCanceledException && !ct.IsCancellationRequested)) { } // 時間切れも、長さなしで返す
         return list.Select(e => durations.TryGetValue(e.VideoId, out var d) ? e with { DurationSec = d } : e).ToList();
     }
 

@@ -287,6 +287,24 @@ public sealed class JobQueueTests
         await Until(() => job.State == JobState.Done);
     }
 
+    /// <summary>列に乗せる前の下調べも、作業と同じときに休む。</summary>
+    [Fact]
+    public async Task RestTime_IsTheSameAsForJobs()
+    {
+        await using var queue = new JobQueue();
+        Assert.False(queue.IsRestTime(JobPriority.Scheduled));
+        queue.SetConditions(new() { Viewing = true });
+        Assert.True(queue.IsRestTime(JobPriority.Scheduled));
+        Assert.False(queue.IsRestTime(JobPriority.Started));
+        queue.SetConditions(new() { Playing = true });
+        Assert.True(queue.IsRestTime(JobPriority.Started));
+        queue.SetConditions(new());
+        queue.RestAll(TimeSpan.MaxValue);
+        Assert.True(queue.IsRestTime(JobPriority.Started));
+        queue.ResumeAll();
+        Assert.False(queue.IsRestTime(JobPriority.Scheduled));
+    }
+
     [Fact]
     public async Task AwayOnly_WaitsForTenMinutesWithoutInput()
     {

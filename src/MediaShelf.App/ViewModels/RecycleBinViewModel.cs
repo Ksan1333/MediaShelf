@@ -91,8 +91,18 @@ public sealed partial class RecycleBinViewModel(RecycleBinActions actions) : Obs
     public async Task LoadAsync()
     {
         IsBusy = true;
-        _all = await Task.Run(() => actions.List().Select(i => new RecycledRow(i, Directory.Exists(i.DataPath))).ToList());
-        IsBusy = false;
+        try
+        {
+            _all = await Task.Run(() => actions.List().Select(i => new RecycledRow(i, Directory.Exists(i.DataPath))).ToList());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _all = []; // 読めなければ空で出す（閉じて開き直すと読み直す）
+        }
+        finally
+        {
+            IsBusy = false;
+        }
         Show();
     }
 

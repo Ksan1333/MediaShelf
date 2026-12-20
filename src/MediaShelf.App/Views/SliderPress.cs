@@ -75,8 +75,7 @@ public static class SliderPress
         if (_dragging is not null)
             EndDrag();
         _dragging = slider;
-        var captured = slider.CaptureMouse(); // つかめなくても、下のタイマーで追いかける
-        Log(slider, $"押した つかみ={captured}");
+        slider.CaptureMouse(); // つかめなくても、下のタイマーで追いかける
         GetScrubTarget(slider)?.BeginScrub();
         MoveTo(slider, e.GetPosition(TrackOf(slider) ?? (IInputElement)slider));
         Watch.Start();
@@ -97,19 +96,15 @@ public static class SliderPress
             return;
         if (TrackOf(slider) is { } track)
             MoveTo(slider, e.GetPosition(track));
-        EndDrag("離した");
+        EndDrag();
         e.Handled = true;
     }
 
     /// <summary>つかみが外れた: ボタンを離していればドラッグを終える。押したままなら、タイマーで追いかけ続ける。</summary>
     private static void OnLost(object sender, MouseEventArgs e)
     {
-        if (!ReferenceEquals(sender, _dragging))
-            return;
-        var down = IsLeftButtonDown();
-        Log((Slider)sender, $"つかみが外れた ボタン={(down ? "押したまま" : "離した")} 今のつかみ={Mouse.Captured?.GetType().Name ?? "なし"}");
-        if (!down)
-            EndDrag("つかみが外れてボタンも離していた");
+        if (ReferenceEquals(sender, _dragging) && !IsLeftButtonDown())
+            EndDrag();
     }
 
     /// <summary>押している間、カーソルの位置へつまみを動かす。離したら終える。</summary>
@@ -117,31 +112,26 @@ public static class SliderPress
     {
         if (_dragging is not { } slider || !slider.IsVisible || PresentationSource.FromVisual(slider) is null)
         {
-            EndDrag("見えなくなった");
+            EndDrag();
             return;
         }
         // 2026-11-15 ユーザー指摘「どっちもなおってない」: つかんだままでも WPF のマウスの移動が届かないことがあるらしい。つかみに関係なく、いつもカーソルを追う
         if (TrackOf(slider) is { } track && GetCursorPos(out var cursor))
             MoveTo(slider, track.PointFromScreen(new Point(cursor.X, cursor.Y)));
         if (!IsLeftButtonDown())
-            EndDrag("ボタンを離した（タイマー）");
+            EndDrag();
     }
 
-    private static void EndDrag(string reason = "別のスライダーを押した")
+    private static void EndDrag()
     {
         Watch.Stop();
         if (_dragging is not { } slider)
             return;
-        Log(slider, "ドラッグ終わり: " + reason);
         _dragging = null;
         if (slider.IsMouseCaptured)
             slider.ReleaseMouseCapture();
         GetScrubTarget(slider)?.EndScrub();
     }
-
-    /// <summary>調べるための記録（crash.log）。シークバーのドラッグが途中で止まる原因を、実機の記録から探す。</summary>
-    private static void Log(Slider slider, string text) =>
-        Collect.CrashLog.Write($"スライダー（{System.Windows.Automation.AutomationProperties.GetName(slider)}）: {text}");
 
     private static Track? TrackOf(Slider slider) => slider.Template?.FindName("PART_Track", slider) as Track;
 

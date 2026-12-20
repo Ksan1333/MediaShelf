@@ -35,15 +35,31 @@ public sealed record RemoteSettings
 
     public static RemoteSettings Load(string dataDir)
     {
-        try
+        var path = Path.Combine(dataDir, "settings.json");
+        return Read(path) ?? Read(path + PreviousSuffix) ?? new RemoteSettings();
+    }
+
+    /// <summary>1 つ前の設定（壊れて読めないときに使う）。</summary>
+    private const string PreviousSuffix = ".previous";
+
+    /// <summary>読む（ない・壊れているなら null）。ほかのプログラムが一時つかんでいるだけなら、少し待って読み直す。</summary>
+    private static RemoteSettings? Read(string path)
+    {
+        for (var attempt = 0; ; attempt++)
         {
-            var p = Path.Combine(dataDir, "settings.json");
-            if (!File.Exists(p)) return new RemoteSettings();
-            return JsonSerializer.Deserialize<RemoteSettings>(File.ReadAllBytes(p), Json) ?? new RemoteSettings();
-        }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
-        {
-            return new RemoteSettings();
+            try
+            {
+                return File.Exists(path) ? JsonSerializer.Deserialize<RemoteSettings>(File.ReadAllBytes(path), Json) : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (attempt >= 5) return null;
+                Thread.Sleep(100);
+            }
         }
     }
 
@@ -53,6 +69,12 @@ public sealed record RemoteSettings
         Directory.CreateDirectory(dataDir);
         var tmp = Path.Combine(dataDir, "settings.json.tmp");
         File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(this, Json));
-        File.Move(tmp, Path.Combine(dataDir, "settings.json"), overwrite: true);
+        var path = Path.Combine(dataDir, "settings.json");
+        if (Read(path) is not null) // 壊れたものを控えにしない
+        {
+            try { File.Copy(path, path + PreviousSuffix, overwrite: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* 控えがなくても、保存はする */ }
+        }
+        File.Move(tmp, path, overwrite: true);
     }
 }

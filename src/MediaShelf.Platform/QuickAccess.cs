@@ -62,9 +62,9 @@ public static class QuickAccess
                     return;
                 result = body((dynamic)shell);
             }
-            catch (Exception ex) when (ex is COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException or UnauthorizedAccessException)
+            catch (Exception)
             {
-                result = null; // シェルが応えない・知らない形の項目
+                result = null; // シェルが応えない・知らない形の項目（裏のスレッドから漏らすと、アプリごと終わる）
             }
             finally
             {

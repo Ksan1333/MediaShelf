@@ -328,7 +328,8 @@ public sealed partial class LibraryService
         if (ZipExtractor.Execute(plan, journal, progress, cancellationToken) is { } error)
             return new ExtractResult(error, null);
         var root = roots.FirstOrDefault(r => r.Root.Id == work.RootId);
-        if (root?.CurrentPath is null || ScanRoot(root) is null)
+        // 展開したフォルダーだけを読む（前は、1 本ごとに登録したフォルダー全部を走査していた）
+        if (root?.CurrentPath is null || ScanWorkFolder(root, Path.GetRelativePath(root.CurrentPath, plan.Destination)) is null)
             return new ExtractResult(null, null);
         var key = CatalogStore.PathKey(Path.GetRelativePath(root.CurrentPath, plan.Destination));
         // 2026-11-17: 展開したフォルダーの作品だけを読む（前はライブラリ全体を読んでいた）

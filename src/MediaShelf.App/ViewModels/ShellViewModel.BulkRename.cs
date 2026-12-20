@@ -64,7 +64,7 @@ public sealed partial class ShellViewModel
                 skipped.Add($"✕ {row.Title}: ドライブがつながっていません");
                 continue;
             }
-            var isFile = loose ? File.Exists(full) : row.Work.Unit == WorkUnit.File;
+            var isFile = row.Work.Unit == WorkUnit.File;
             var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(full));
             items.Add(new BulkRenameItem(row.Title, loose ? null : row, loose ? full : null, isFile ? Path.GetFileNameWithoutExtension(name) : name,
                 isFile ? Path.GetExtension(name) : "", Path.GetDirectoryName(full) ?? ""));

@@ -83,15 +83,28 @@ pub fn copy_tree(src: &Path, dst: &Path, overwrite: bool) -> std::io::Result<(u3
             files += f;
             bytes += b;
         } else if kind.is_file() && (overwrite || !to.exists()) {
-            bytes += std::fs::copy(entry.path(), &to)?;
+            bytes += copy_whole(&entry.path(), &to)?;
             files += 1;
         }
     }
     Ok((files, bytes))
 }
 
+/// ファイルを写す。書き終えてから本来の名前にするので、途中で止まっても書きかけが本物の名前で残らない。
+fn copy_whole(from: &Path, to: &Path) -> std::io::Result<u64> {
+    let mut name = to.as_os_str().to_os_string();
+    name.push(".kiln-part");
+    let part = PathBuf::from(name);
+    std::fs::copy(from, &part)
+        .and_then(|n| std::fs::rename(&part, to).map(|_| n))
+        .inspect_err(|_| {
+            let _ = std::fs::remove_file(&part);
+        })
+}
+
 /// `src` の中身を `dst` へ移す（サブフォルダも）。同じドライブなら名前の付け替え、違えば写してから消す。
-/// `dst` に同じ名前があるものは移さずに残し、その一覧を返す。空になったフォルダは消す。
+/// `dst` に同じ名前があるもの・移せなかったもの（空きが足りないなど）は元に残し、その一覧を返す（移せた分の
+/// 記録を呼ぶ側が直せるように、途中では止めない）。空になったフォルダは消す。
 pub fn move_tree(src: &Path, dst: &Path) -> std::io::Result<(u32, Vec<PathBuf>)> {
     let mut moved = 0;
     let mut skipped = Vec::new();
@@ -99,22 +112,32 @@ pub fn move_tree(src: &Path, dst: &Path) -> std::io::Result<(u32, Vec<PathBuf>)>
         return Ok((0, skipped));
     }
     std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
+    for entry in std::fs::read_dir(src)?.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            skipped.push(entry.path());
+            continue;
+        };
         let to = dst.join(entry.file_name());
         if kind.is_dir() {
-            let (m, s) = move_tree(&entry.path(), &to)?;
-            moved += m;
-            skipped.extend(s);
+            match move_tree(&entry.path(), &to) {
+                Ok((m, s)) => {
+                    moved += m;
+                    skipped.extend(s);
+                }
+                Err(_) => skipped.push(entry.path()),
+            }
         } else if kind.is_file() {
             if to.exists() {
                 skipped.push(entry.path());
                 continue;
             }
             if std::fs::rename(entry.path(), &to).is_err() {
-                std::fs::copy(entry.path(), &to)?;
-                std::fs::remove_file(entry.path())?;
+                if copy_whole(&entry.path(), &to).is_err() {
+                    skipped.push(entry.path());
+                    continue;
+                }
+                // 元を消せなくても、写したほうを使う（元は余りとして残る）
+                let _ = std::fs::remove_file(entry.path());
             }
             moved += 1;
         }
@@ -175,6 +198,17 @@ pub fn create(
         let _ = std::fs::remove_dir_all(&dir);
     }
     result
+}
+
+/// 作ったバックアップに、画像を写し足す。目録を書き直して返す。大きいので、呼ぶ側は DB を持たずに動かす。
+pub fn add_images(backup_dir: &Path, images_dir: &Path) -> Result<Manifest, BackupError> {
+    let mut m = inspect(backup_dir)?;
+    let (f, b) = copy_tree(images_dir, &backup_dir.join(IMAGES_DIR), true)?;
+    m.includes_images = true;
+    m.image_files = f;
+    m.bytes += b;
+    std::fs::write(backup_dir.join(MANIFEST), serde_json::to_string_pretty(&m).unwrap_or_default())?;
+    Ok(m)
 }
 
 /// 作ったバックアップに、ろくろの動画のフォルダの場所を書き、`include` なら動画も写す。目録を書き直して返す。
@@ -588,6 +622,19 @@ mod tests {
             src.join("run-1").join("b.png").is_file(),
             "移せなかったものは元に残る"
         );
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_copy_that_fails_leaves_no_half_written_file() {
+        let d = temp("half");
+        std::fs::create_dir_all(d.join("dst")).unwrap();
+        let to = d.join("dst").join("a.png");
+        assert!(copy_whole(&d.join("ない.png"), &to).is_err());
+        assert_eq!(std::fs::read_dir(d.join("dst")).unwrap().count(), 0);
+        std::fs::write(d.join("a.png"), b"abc").unwrap();
+        assert_eq!(copy_whole(&d.join("a.png"), &to).unwrap(), 3);
+        assert_eq!(std::fs::read_dir(d.join("dst")).unwrap().count(), 1, "仮の名前は残らない");
         std::fs::remove_dir_all(d).unwrap();
     }
 

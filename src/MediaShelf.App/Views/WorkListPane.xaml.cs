@@ -88,9 +88,20 @@ public partial class WorkListPane : ShellPage
     private void OnListClick(object sender, MouseButtonEventArgs e)
     {
         if (Keyboard.Modifiers == ModifierKeys.None && DataContext is ShellViewModel { SelectedItem: WorkRow row } shell
-            && e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement((ItemsControl)sender, source) is not null)
+            && RowUnder(sender, e) is not null)
             shell.ClickCommand.Execute(row);
     }
+
+    /// <summary>行のどこをダブルクリックしても開く。グループの見出しを続けて押しても、空いた所・スクロールバーを続けて押しても開かない。</summary>
+    private void OnListDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && DataContext is ShellViewModel shell && RowUnder(sender, e) is { } item && shell.OpenItemCommand.CanExecute(item))
+            shell.OpenItemCommand.Execute(item);
+    }
+
+    /// <summary>押した行の中身（グループの見出しも「入れ物」なので、行だけを見る）。</summary>
+    private static object? RowUnder(object list, MouseButtonEventArgs e) =>
+        e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement((ItemsControl)list, source) is ListViewItem row ? row.DataContext : null;
 
     /// <summary>
     /// カードを押したら検索欄からフォーカスを外し、キー操作を一覧で受けられるようにする。2026-11-24: 左のツリーにフォーカスが残っている・

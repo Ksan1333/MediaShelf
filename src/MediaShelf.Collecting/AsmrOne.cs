@@ -153,7 +153,7 @@ public static partial class AsmrOne
     {
         var chars = s.Trim().Select(ch => ch < 32 || "<>:\"/\\|?*".Contains(ch) ? '_' : ch).ToArray();
         var n = new string(chars).TrimEnd('.', ' ');
-        if (n.Length > 150) n = n[..150].TrimEnd('.', ' ');
+        if (n.Length > 150) n = n.Cut(150).TrimEnd('.', ' ');
         return n.Length > 0 ? n : "_";
     }
 

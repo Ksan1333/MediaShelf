@@ -250,13 +250,13 @@ public static partial class CreatorFolders
                     File.Move(from, to);
                     undo.Add((from, to));
                 }
-                foreach (var (from, _) in undo) movedNow.Add(from);
                 store.MoveAssetPath(m.Asset.Source, m.Asset.ExternalId, m.Asset.Path, m.NewPath);
+                foreach (var (from, _) in undo) movedNow.Add(from);
                 moved++;
                 foreach (var dir in m.Files.Select(f => System.IO.Path.GetDirectoryName(f.From)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
                     DeleteIfEmpty(store, m.Asset.Source, dir);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
             {
                 // 途中まで動かしたファイルは元に戻す（作品のファイルが2か所に分かれないように）
                 foreach (var (from, to) in Enumerable.Reverse(undo))

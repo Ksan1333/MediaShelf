@@ -41,7 +41,7 @@ internal sealed class PhoneCreate(CreateHub hub)
 
     public async Task<DeskReply?> AnswerAsync(DeskRequest request) => request.Op switch
     {
-        "create" => Answer(await StatusAsync(request.Args["form"]?.GetValue<bool>() == true, request.HideR18)),
+        "create" => Answer(await StatusAsync(Flag(request.Args, "form") == true, request.HideR18)),
         "create-start" => Start(request.Args),
         "create-stop" => await StopAsync(),
         "create-results" => Answer(await ResultsAsync(request.Args, request.HideR18)),
@@ -51,6 +51,8 @@ internal sealed class PhoneCreate(CreateHub hub)
     private static DeskReply Answer(JsonObject json) => new(200, json);
 
     private static string Text(JsonObject args, string key) => args[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
+
+    private static bool? Flag(JsonObject args, string key) => args[key] is JsonValue v && v.TryGetValue<bool>(out var on) ? on : null;
 
     private static long Number(JsonObject args, string key) => args[key] is JsonValue v && v.TryGetValue<long>(out var n) ? n : 0;
 
@@ -107,10 +109,10 @@ internal sealed class PhoneCreate(CreateHub hub)
             return DeskChannel.Refuse("前に頼んだ生成の準備をしています。少し待ってから、もう一度押してください");
         var form = new PhoneForm
         {
-            Text = Text(args, "text").Trim(), Tags = args["tags"]?.GetValue<bool>() == true, Checkpoint = Text(args, "checkpoint"),
+            Text = Text(args, "text").Trim(), Tags = Flag(args, "tags") == true, Checkpoint = Text(args, "checkpoint"),
             Orientation = Text(args, "orientation") is "landscape" or "square" ? Text(args, "orientation") : "portrait",
             Count = (int)Math.Clamp(Number(args, "count"), 1, 50), Gate = Text(args, "gate") is "strict" or "lenient" ? Text(args, "gate") : "standard",
-            Loras = args["useLoras"]?.GetValue<bool>() != false,
+            Loras = Flag(args, "useLoras") != false,
         };
         if (form.Text.Length == 0)
             return DeskChannel.Refuse("作りたい絵を書いてください");
@@ -145,7 +147,7 @@ internal sealed class PhoneCreate(CreateHub hub)
             _step = ""; // ここからの様子は hub.Run にある
             await starting; // 始められなければ、理由は hub.Run に残る
         }
-        catch (Exception e) when (e is EngineException or IOException or SqliteException or KilnSettingsBrokenException)
+        catch (Exception e) // どんな理由でも、端末に知らせる
         {
             _problem = e.Message;
         }
@@ -222,17 +224,18 @@ internal sealed class PhoneCreate(CreateHub hub)
         var ids = args["ids"] is JsonArray list ? list.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? s : "").Where(IsMade).Take(200).ToList() : [];
         return await Task.Run(() =>
         {
-            List<JsonObject> found = [];
+            List<Func<JsonObject?>> found = []; // ファイルを調べるのは、返す分だけ
             if (ids.Count > 0)
-                found = [.. ids.Select(Find).OfType<JsonObject>()];
+                found.AddRange(ids.Select<string, Func<JsonObject?>>(id => () => Find(id)));
             else
             {
                 if (!clips)
-                    found = [.. hub.Store.Out(new OutFilter(OutTab.Adopted), 2000).Select(o => o.Image).OfType<KilnImage>().Where(i => i.CreatedAt >= since).Select(Item)];
+                    found.AddRange(hub.Store.Out(new OutFilter(OutTab.Adopted), 2000).Select(o => o.Image).OfType<KilnImage>().Where(i => i.CreatedAt >= since).Select<KilnImage, Func<JsonObject?>>(i => () => Item(i)));
                 if (clips || since > 0)
-                    found.AddRange(hub.Store.Clips().Where(c => c.CreatedAt >= since).Select(Item));
+                    found.AddRange(hub.Store.Clips().Where(c => c.CreatedAt >= since).Select<KilnClip, Func<JsonObject?>>(c => () => Item(c)));
             }
-            return new JsonObject { ["total"] = found.Count, ["offset"] = offset, ["items"] = new JsonArray([.. found.Skip(offset).Take(ids.Count > 0 ? 200 : PageSize)]) };
+            List<JsonObject> page = [.. found.Skip(offset).Take(ids.Count > 0 ? 200 : PageSize).Select(make => make()).OfType<JsonObject>()];
+            return new JsonObject { ["total"] = ids.Count > 0 ? page.Count : found.Count, ["offset"] = offset, ["items"] = new JsonArray([.. page]) };
         });
     }
 

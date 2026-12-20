@@ -194,8 +194,12 @@ export const progress = {
       try {
         // sentAt：PC が端末の時計のずれを直すため（読んだ時刻と送った時刻の差を PC の今から引く。設計書 4.2）
         await api.saveProgress(id, { page: v.page, finished: v.finished, clientTime: v.updatedAt, sentAt: new Date().toISOString() });
-        pending.delete(id);
-      } catch { break; }
+      } catch (e) {
+        if (!e.status || e.status === 401 || downStatus(e.status)) break;   // つながらない：残りも、次に送る
+        if (e.status >= 500) continue;
+        // PC が受け取らない（作品がもうないなど）。ためておくと、後ろの作品まで送れなくなるので捨てる
+      }
+      if (pending.get(id) === v) pending.delete(id);   // 送っている間に読み進めた分は、次に送る
     }
     store.set('pending', [...pending]);
   },

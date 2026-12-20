@@ -86,6 +86,13 @@ async fn spawn(ignore_range: bool) -> (String, Arc<tokio::sync::Mutex<String>>) 
                 } else if line.starts_with("GET /files/") {
                     if !authed {
                         ("401 Unauthorized", "text/plain", b"no".to_vec())
+                    } else if line.starts_with("GET /files/hang") {
+                        // 頭だけ送って、そのあと何も送らない
+                        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nabc").await;
+                        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                        return;
+                    } else if range.is_some_and(|from| from >= data.len()) && !ignore_range {
+                        ("416 Range Not Satisfiable", "text/plain", Vec::new())
                     } else if let (Some(from), false) = (range, ignore_range) {
                         (
                             "206 Partial Content",
@@ -226,6 +233,39 @@ async fn resumes_from_partial_file() {
         );
         std::fs::remove_dir_all(&root).ok();
     }
+}
+
+#[tokio::test]
+async fn finishes_when_the_partial_file_is_already_whole() {
+    let (base, _) = spawn(false).await;
+    let c = CivitaiClient::new(&base, Some("test-token".into()));
+    let root = temp_dir("whole");
+    let dest = root.join("m.safetensors");
+    let expected = sha_of(&payload());
+    // 全部そろっていれば、そのまま名前を付ける
+    std::fs::write(part_path(&dest), payload()).unwrap();
+    c.download(&format!("{base}/files/m"), &dest, Some(&expected), |_, _| {}, || false).await.unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), payload());
+    // 中身が違えば、最初から取り直す
+    std::fs::remove_file(&dest).unwrap();
+    std::fs::write(part_path(&dest), vec![7u8; 200_000]).unwrap();
+    c.download(&format!("{base}/files/m"), &dest, Some(&expected), |_, _| {}, || false).await.unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), payload());
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[tokio::test]
+async fn cancels_while_nothing_arrives() {
+    let (base, _) = spawn(false).await;
+    let c = CivitaiClient::new(&base, Some("test-token".into()));
+    let root = temp_dir("hang");
+    let started = std::time::Instant::now();
+    let r = c
+        .download(&format!("{base}/files/hang"), &root.join("m.safetensors"), None, |_, _| {}, || started.elapsed().as_millis() > 500)
+        .await;
+    assert!(matches!(r, Err(CivitaiError::Cancelled)));
+    assert!(started.elapsed().as_secs() < 10);
+    std::fs::remove_dir_all(&root).ok();
 }
 
 #[tokio::test]

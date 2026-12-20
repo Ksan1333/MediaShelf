@@ -49,6 +49,8 @@ struct Inner {
     child: Option<Child>,
     state: ProcState,
     command: Option<String>,
+    /// 何回目の起動か（前の回の出力読み・見張りが、新しいプロセスのようすを書き換えないように）
+    turn: u64,
 }
 
 #[derive(Clone)]
@@ -74,6 +76,7 @@ impl ComfyProcess {
                 child: None,
                 state: ProcState::Stopped,
                 command: None,
+                turn: 0,
             })),
             log: Arc::new(Mutex::new(LogBuffer::new(400))),
             auto_blocked: Arc::new(AtomicBool::new(false)),
@@ -105,6 +108,11 @@ impl ComfyProcess {
             self.inner.lock().unwrap().state,
             ProcState::Starting | ProcState::Running
         )
+    }
+
+    /// 起動したプロセスが、まだ終わっていないか（止めている途中も含む）。
+    pub fn has_child(&self) -> bool {
+        self.inner.lock().unwrap().child.is_some()
     }
 
     /// 起動する。出力は `log_path` のファイルに書かせ、それを読んで保持する。
@@ -148,7 +156,9 @@ impl ComfyProcess {
             .spawn()
             .map_err(|e| format!("ComfyUI を起動できません（{}）: {e}", plan.program))?;
         self.log.lock().unwrap().clear();
-        self.spawn_tail(app.clone(), log_path.to_path_buf());
+        inner.turn += 1;
+        let turn = inner.turn;
+        self.spawn_tail(app.clone(), log_path.to_path_buf(), turn);
         inner.command = Some(
             std::iter::once(plan.program.clone())
                 .chain(plan.args.iter().cloned())
@@ -159,13 +169,13 @@ impl ComfyProcess {
         inner.state = ProcState::Starting;
         drop(inner);
         let _ = app.emit("comfy-process", self.status_brief());
-        self.spawn_watcher(app.clone());
+        self.spawn_watcher(app.clone(), turn);
         Ok(())
     }
 
     /// 出力のファイルを追いかけて1行ずつ読み、受け付け開始の行が出たら「起動中」から「動作中」にする。
     /// プロセスが終わり、残りを読み切ったら終える。
-    fn spawn_tail(&self, app: AppHandle, path: PathBuf) {
+    fn spawn_tail(&self, app: AppHandle, path: PathBuf, turn: u64) {
         let this = self.clone();
         thread::spawn(move || {
             let Ok(mut file) = std::fs::File::open(&path) else {
@@ -177,8 +187,12 @@ impl ComfyProcess {
                 let n = file.read(&mut chunk).unwrap_or(0);
                 if n == 0 {
                     // 新しい出力がない。プロセスが終わっていれば、最後の行を出して終える
-                    if this.inner.lock().unwrap().child.is_none() {
-                        if !pending.is_empty() {
+                    let (ended, current) = {
+                        let inner = this.inner.lock().unwrap();
+                        (inner.child.is_none(), inner.turn == turn)
+                    };
+                    if ended || !current {
+                        if current && !pending.is_empty() {
                             this.on_line(&app, &String::from_utf8_lossy(&pending));
                         }
                         break;
@@ -215,12 +229,15 @@ impl ComfyProcess {
     }
 
     /// プロセスの終了を見張る。止める操作をしていないのに終わったら「落ちた」として知らせる。
-    fn spawn_watcher(&self, app: AppHandle) {
+    fn spawn_watcher(&self, app: AppHandle, turn: u64) {
         let this = self.clone();
         thread::spawn(move || {
             loop {
                 thread::sleep(Duration::from_millis(500));
                 let mut inner = this.inner.lock().unwrap();
+                if inner.turn != turn {
+                    break;
+                }
                 let Some(child) = inner.child.as_mut() else {
                     break;
                 };
@@ -229,9 +246,9 @@ impl ComfyProcess {
                     Ok(Some(status)) => {
                         inner.child = None;
                         let stopping = inner.state == ProcState::Stopping;
-                        drop(inner);
                         // 落ちた・止めたあとは、必要になっても勝手に起動し直さない（同じ理由で何度も落ちないよう）
                         this.auto_blocked.store(true, Ordering::SeqCst);
+                        drop(inner);
                         let next = if stopping {
                             ProcState::Stopped
                         } else {
@@ -244,6 +261,10 @@ impl ComfyProcess {
                             }
                         };
                         inner = this.inner.lock().unwrap();
+                        // 待つ間に起動し直されていたら、新しいほうのようすを変えない
+                        if inner.turn != turn {
+                            break;
+                        }
                         inner.state = next;
                     }
                     Err(e) => {

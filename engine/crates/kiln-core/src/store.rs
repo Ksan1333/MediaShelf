@@ -2345,11 +2345,16 @@ impl Store {
     }
 
     /// 中断した予約を待ちに戻す。できた枚数は、残りの枚数から引く（全部できていれば、戻さずに一覧から消す）。
+    /// エンジンごと落ちたときは runs.fired が 0 のままなので、残っている画像の数と多いほうを使う。
     pub fn resume_queued(&self, id: i64) -> Result<bool> {
         let row: Option<(String, i64, String, Option<i64>)> = self
             .conn
             .query_row(
-                "SELECT request, target, kind, (SELECT fired FROM runs WHERE runs.id = queue.run_id) FROM queue WHERE id = ?1 AND status = 'interrupted'",
+                "SELECT request, target, kind, (SELECT MAX(r.fired,
+                        (SELECT COUNT(*) FROM images i WHERE i.run_id = r.id AND i.verdict = 'fired'),
+                        (SELECT COUNT(*) FROM app_images a JOIN app_jobs j ON j.job = a.job WHERE j.queue_id = queue.id AND a.verdict = 'fired' AND a.created_at >= r.created_at))
+                    FROM runs r WHERE r.id = queue.run_id)
+                 FROM queue WHERE id = ?1 AND status = 'interrupted'",
                 [id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
@@ -2564,7 +2569,7 @@ impl Store {
 
     /// 名前・本文・タグ・メモに `query` を含むレシピ（空なら全件）。新しく更新した順。
     pub fn list_recipes(&self, query: &str) -> Result<Vec<Recipe>> {
-        let like = format!("%{}%", query.trim().replace('%', "\\%").replace('_', "\\_"));
+        let like = format!("%{}%", query.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
         let mut stmt = self.conn.prepare(
             "SELECT id, name, body, base_model, tags, note, rating, uses, updated_at FROM recipes
              WHERE name LIKE ?1 ESCAPE '\\' OR body LIKE ?1 ESCAPE '\\' OR tags LIKE ?1 ESCAPE '\\' OR note LIKE ?1 ESCAPE '\\'

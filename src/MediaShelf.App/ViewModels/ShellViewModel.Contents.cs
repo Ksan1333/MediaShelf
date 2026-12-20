@@ -24,8 +24,10 @@ public sealed partial class ShellViewModel
     /// <summary>シート（中身の画面かミニプレイヤー）を画面の下に出している。</summary>
     public bool IsSheetVisible => IsSheetExpanded || IsMiniPlayerVisible;
 
-    partial void OnContentsChanged(WorkContentsViewModel? value)
+    partial void OnContentsChanged(WorkContentsViewModel? oldValue, WorkContentsViewModel? newValue)
     {
+        oldValue?.IsShown = false;
+        newValue?.IsShown = true;
         OnPropertyChanged(nameof(IsContentsOpen));
         OnPropertyChanged(nameof(ShowVideoPlayer));
         OnPropertyChanged(nameof(ShowMiniPlayerBar));

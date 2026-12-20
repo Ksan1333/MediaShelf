@@ -81,8 +81,9 @@ public sealed partial class ShellViewModel
                 await Task.Delay(400); // 同時に選んだほかのフォルダーが届くのを待つ
                 while (IsScanning)
                     await Task.Delay(1000);
-                var batch = _windowsAdds.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists).ToList();
+                var asked = _windowsAdds.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 _windowsAdds.Clear();
+                var batch = await _drives.QueryAsync(() => asked.Where(Directory.Exists).ToList());
                 if (batch.Count > 0)
                     await AddFoldersAsync(batch);
             }

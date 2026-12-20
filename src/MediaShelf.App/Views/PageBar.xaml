@@ -102,12 +102,7 @@
                         <TextBox x:Name="DestinationSearchBox" Width="220" Margin="0,0,8,0" VerticalAlignment="Center" Style="{StaticResource SearchBox}" Tag="入れる先を探す"
                                  Visibility="{Binding HasDestinations, Converter={StaticResource BoolToVisibility}}"
                                  Text="{Binding DestinationQuery, UpdateSourceTrigger=PropertyChanged, Delay=150}"
-                                 ToolTip="入れる先の中のフォルダーを名前で探します（Enter でいちばん上へ移す・Esc で消す）">
-                            <TextBox.InputBindings>
-                                <KeyBinding Key="Enter" Command="{Binding MoveToFirstResultCommand}" />
-                                <KeyBinding Key="Escape" Command="{Binding ClearDestinationQueryCommand}" />
-                            </TextBox.InputBindings>
-                        </TextBox>
+                                 PreviewKeyDown="OnDestinationSearchKey" ToolTip="入れる先の中のフォルダーを名前で探します（Enter でいちばん上へ移す・Esc で消す）" />
                         <Button Style="{StaticResource FilterButton}" Margin="0" Command="{Binding ToggleInboxPreviewCommand}" Content="{Binding InboxPreviewText}"
                                 ToolTip="選んだ作品を右に大きく出して、入れる先を選ぶ" />
                     </StackPanel>

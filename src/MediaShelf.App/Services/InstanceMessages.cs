@@ -31,7 +31,14 @@ public sealed class InstanceMessages(Action bringToFront)
         {
             var path = _waiting[0];
             _waiting.RemoveAt(0);
-            await open(path);
+            try
+            {
+                await open(path);
+            }
+            catch (Exception ex)
+            {
+                Collect.CrashLog.Write($"渡されたものを開けなかった\n{ex}"); // 1 つのために、このあと届くものまで開けなくしない
+            }
         }
         _open = open;
     }

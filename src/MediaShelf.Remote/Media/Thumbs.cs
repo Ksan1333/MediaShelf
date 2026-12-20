@@ -126,7 +126,7 @@ public sealed class Thumbs(string dir, IImageResizer? resizer = null)
                 {
                     if (DateTime.UtcNow - f.LastWriteTimeUtc > TimeSpan.FromHours(1))
                     {
-                        try { f.Delete(); removed++; } catch (IOException) { }
+                        try { f.Delete(); removed++; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                     }
                     continue;
                 }
@@ -145,7 +145,7 @@ public sealed class Thumbs(string dir, IImageResizer? resizer = null)
                 total -= len;
                 removed++;
             }
-            catch (IOException) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // 使っている・読み取り専用。次のものへ
         }
         return removed;
     }

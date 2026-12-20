@@ -56,8 +56,8 @@ pub async fn demand(app: &AppHandle, start: bool) -> Demand {
     }
 }
 
-/// ComfyUI に接続できるまで待つ（動いていなければ起動する）。`timeout` を過ぎるか、起動しない・落ちたら Err。
-pub async fn ensure_ready(app: &AppHandle, timeout: Duration) -> Result<(), String> {
+/// ComfyUI に接続できるまで待つ（動いていなければ起動する）。`timeout` を過ぎるか、起動しない・落ちた・取り消したら Err。
+pub async fn ensure_ready(app: &AppHandle, timeout: Duration, cancelled: impl Fn() -> bool) -> Result<(), String> {
     let deadline = Instant::now() + timeout;
     loop {
         match demand(app, true).await {
@@ -69,6 +69,9 @@ pub async fn ensure_ready(app: &AppHandle, timeout: Duration) -> Result<(), Stri
                 )
             }
             Demand::Starting | Demand::OnDemand => {}
+        }
+        if cancelled() {
+            return Err("取り消しました".into());
         }
         if Instant::now() >= deadline {
             return Err("ComfyUI の起動を待ちましたが、つながりませんでした（設定の「接続」で出力を見られます）".into());

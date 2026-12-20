@@ -104,7 +104,7 @@ public static class OpenFileChannel
                 {
                     return;
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
                     // 相手が途中で終わった・同じ名前のパイプがほかにある。少し待って待ち受け直す
                     try

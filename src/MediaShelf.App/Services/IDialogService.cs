@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using MediaShelf.App.Views;
 using MediaShelf.Core.Catalog;
 using Microsoft.Win32;
@@ -215,84 +215,84 @@ public sealed class WpfDialogService : IDialogService
 
     public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview)
     {
-        var dialog = new RenameDialog(heading, currentName, extension, preview) { Owner = Application.Current?.MainWindow };
+        var dialog = new RenameDialog(heading, currentName, extension, preview) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.NewName : null;
     }
 
     public BulkRenameRule? PromptBulkRename(string heading, string sampleName, Func<BulkRenameRule, RenamePreview> preview)
     {
-        var dialog = new BulkRenameDialog(heading, sampleName, preview) { Owner = Application.Current?.MainWindow };
+        var dialog = new BulkRenameDialog(heading, sampleName, preview) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Rule : null;
     }
 
     public Task RunBlockingAsync(string heading, string message, Action<IProgress<BlockingProgress>, CancellationToken> work) =>
-        BlockingWorkWindow.RunAsync(Application.Current?.MainWindow, heading, message, work);
+        BlockingWorkWindow.RunAsync(FrontWindow, heading, message, work);
 
     public void ShowInfo(string heading, string message, IReadOnlyList<string> details)
     {
         var dialog = ConfirmDialog.Info(heading, message, details);
-        dialog.Owner = Application.Current?.MainWindow;
+        dialog.Owner = FrontWindow;
         dialog.ShowDialog();
     }
 
     public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText)
     {
-        var dialog = new ConfirmDialog(heading, message, details, confirmText) { Owner = Application.Current?.MainWindow };
+        var dialog = new ConfirmDialog(heading, message, details, confirmText) { Owner = FrontWindow };
         return dialog.ShowDialog() == true;
     }
 
-    public void CompareVideos(ViewModels.VideoCompareViewModel compare) => new VideoCompareWindow(compare) { Owner = Application.Current?.MainWindow }.ShowDialog();
+    public void CompareVideos(ViewModels.VideoCompareViewModel compare) => new VideoCompareWindow(compare) { Owner = FrontWindow }.ShowDialog();
 
     public bool ConfirmMirror(MirrorConfirmation confirmation)
     {
-        var dialog = new MirrorConfirmDialog(confirmation) { Owner = Application.Current?.MainWindow };
+        var dialog = new MirrorConfirmDialog(confirmation) { Owner = FrontWindow };
         return dialog.ShowDialog() == true;
     }
 
     public TagEditResult? EditTags(TagEditRequest request)
     {
-        var dialog = new TagDialog(request) { Owner = Application.Current?.MainWindow };
+        var dialog = new TagDialog(request) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Result : null;
     }
 
     public (string? Id, string Name)? PickCollection(string heading, IReadOnlyList<(string Id, string Name, string Detail)> choices, Func<string, string?> validate)
     {
-        var dialog = new CollectionPickDialog(heading, choices, validate) { Owner = Application.Current?.MainWindow };
+        var dialog = new CollectionPickDialog(heading, choices, validate) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Picked : null;
     }
 
     public (string Name, CollectionRule Rule)? EditCollectionRule(CollectionRuleRequest request)
     {
-        var dialog = new CollectionRuleDialog(request) { Owner = Application.Current?.MainWindow };
+        var dialog = new CollectionRuleDialog(request) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? (dialog.CollectionName, dialog.Rule) : null;
     }
 
     public PinAnswer AskPin(PinRequest request)
     {
-        var dialog = new PinDialog(request) { Owner = Application.Current?.MainWindow };
+        var dialog = new PinDialog(request) { Owner = FrontWindow };
         dialog.ShowDialog();
         return dialog.Answer;
     }
 
-    public Task<string?> VerifyWindowsUserAsync(string reason) => WindowsUser.VerifyAsync(Application.Current?.MainWindow, reason);
+    public Task<string?> VerifyWindowsUserAsync(string reason) => WindowsUser.VerifyAsync(FrontWindow, reason);
 
     public string? PromptText(string heading, string message, string initial, string confirmText,
         IReadOnlyList<string> suggestions, Func<string, string?> validate)
     {
-        var dialog = new PromptDialog(heading, message, initial, confirmText, suggestions, validate) { Owner = Application.Current?.MainWindow };
+        var dialog = new PromptDialog(heading, message, initial, confirmText, suggestions, validate) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 
     public string? PromptLines(string heading, string message, string initial, string confirmText,
         IReadOnlyList<string> examples, Func<string, string?> validate)
     {
-        var dialog = new PromptDialog(heading, message, initial, confirmText, examples, validate, multiline: true) { Owner = Application.Current?.MainWindow };
+        var dialog = new PromptDialog(heading, message, initial, confirmText, examples, validate, multiline: true) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 
     public string? Choose(string heading, string message, IReadOnlyList<string> options, string? selected, string confirmText)
     {
-        var dialog = new ChoiceDialog(heading, message, options, selected, confirmText) { Owner = Application.Current?.MainWindow };
+        var dialog = new ChoiceDialog(heading, message, options, selected, confirmText) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Selected : null;
     }
 
@@ -300,7 +300,7 @@ public sealed class WpfDialogService : IDialogService
     public GameSettings? EditGameSettings(string heading, IReadOnlyList<string> candidates, GameSettings current,
         Func<GameSettings, string?> validate)
     {
-        var dialog = new GameSettingsDialog(heading, candidates, current, validate) { Owner = Application.Current?.MainWindow };
+        var dialog = new GameSettingsDialog(heading, candidates, current, validate) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 
@@ -316,7 +316,7 @@ public sealed class WpfDialogService : IDialogService
 
     public IReadOnlyList<GatherChoice>? ConfirmGather(string home, IReadOnlyList<GatherItem> items)
     {
-        var dialog = new GatherDialog(home, items, () => PickFolder("今あるフォルダーを選ぶ")) { Owner = Application.Current?.MainWindow };
+        var dialog = new GatherDialog(home, items, () => PickFolder("今あるフォルダーを選ぶ")) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Choices : null;
     }
 
@@ -336,22 +336,33 @@ public sealed class WpfDialogService : IDialogService
 
     public void ShowRecycleBin(MediaShelf.App.ViewModels.RecycleBinViewModel bin) => new RecycleBinDialog(bin) { Owner = FrontWindow }.ShowDialog();
 
-    /// <summary>重ねて出す相手の窓（分けた窓から開いたときは、その窓）。</summary>
-    private static Window? FrontWindow => Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? Application.Current?.MainWindow;
+    /// <summary>重ねて出す相手の窓（分けた窓から開いたときは、その窓）。処理が終わると勝手に閉じる窓には重ねない（一緒に閉じてしまう）。</summary>
+    internal static Window? FrontWindow
+    {
+        get
+        {
+            if (Application.Current is not { } app)
+                return null;
+            var active = app.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
+            while (active is BlockingWorkWindow)
+                active = active.Owner;
+            return active ?? (app.MainWindow is { IsLoaded: true } main ? main : null);
+        }
+    }
 
     public IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders)
     {
-        var dialog = new MissingFoldersDialog(folders, () => PickFolder("今ある場所を選ぶ")) { Owner = Application.Current?.MainWindow };
+        var dialog = new MissingFoldersDialog(folders, () => PickFolder("今ある場所を選ぶ")) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Choices : null;
     }
 
     private static MediaEditRequest? ShowMediaDialog(string heading, MediaEditRequest initial, MediaEditRequest? defaults, Func<MediaEditRequest, string?> validate,
         MediaEditOptions? options, string okText)
     {
-        var dialog = new MediaDialog(heading, initial, defaults, validate, options, okText) { Owner = Application.Current?.MainWindow };
+        var dialog = new MediaDialog(heading, initial, defaults, validate, options, okText) { Owner = FrontWindow };
         return dialog.ShowDialog() == true ? dialog.Value : null;
     }
 
     public void ShowAiPrompt(string heading, MediaShelf.Reading.AiPromptInfo info, Func<string, bool> copy) =>
-        new AiPromptDialog(heading, info, copy) { Owner = Application.Current?.MainWindow }.ShowDialog();
+        new AiPromptDialog(heading, info, copy) { Owner = FrontWindow }.ShowDialog();
 }

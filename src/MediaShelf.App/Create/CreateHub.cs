@@ -236,8 +236,15 @@ public sealed partial class CreateHub : ObservableObject
 
     private JsonObject ReadUi()
     {
-        try { return File.Exists(_uiFile) ? JsonNode.Parse(File.ReadAllText(_uiFile)) as JsonObject ?? [] : []; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return []; }
+        Services.ViewSettingsStore.Flush();
+        // 一瞬読めない・壊れているだけで空にすると、次の保存で、決めたことが全部消える
+        return Read(_uiFile) ?? Read(Services.ViewSettingsStore.PreviousOf(_uiFile)) ?? [];
+
+        static JsonObject? Read(string file)
+        {
+            try { return Services.ViewSettingsStore.ReadText(file) is { } text ? JsonNode.Parse(text) as JsonObject : null; }
+            catch (JsonException) { return null; }
+        }
     }
 
     public T? Ui<T>(string name)
@@ -251,14 +258,7 @@ public sealed partial class CreateHub : ObservableObject
     public void SaveUi<T>(string name, T value)
     {
         _uiState[name] = JsonSerializer.SerializeToNode(value, JsonSerializerOptions.Web);
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(_uiFile)!);
-            var next = _uiFile + ".new";
-            File.WriteAllText(next, _uiState.ToJsonString());
-            File.Move(next, _uiFile, overwrite: true);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // 覚えられなくても使える
+        Services.ViewSettingsStore.SaveText(_uiFile, _uiState.ToJsonString());
     }
 
     /// <summary>生成が終わってから生成エンジンを止めるまでの分（0 なら MediaShelf を閉じるまで動かしておく）。</summary>
@@ -381,7 +381,7 @@ public sealed partial class CreateHub : ObservableObject
             Run.Phase = RunPhase.Cancelled;
             return null;
         }
-        catch (EngineException e)
+        catch (Exception e) // どんな理由でも「準備中」のまま残さない（残すと、閉じるまで次の生成を始められない）
         {
             (Run.Message, Run.Phase) = (e.Message, RunPhase.Failed);
             return e.Message;
@@ -421,7 +421,7 @@ public sealed partial class CreateHub : ObservableObject
     {
         try { await work(); return null; }
         catch (EngineException e) { return e.Message; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException) { return e.Message; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException or KilnSettingsBrokenException) { return e.Message; }
     }
 
     private static async Task IgnoreAsync(Task work)
@@ -642,11 +642,12 @@ public sealed partial class CreateHub : ObservableObject
             try { return Store.QueuePaused ? null : Store.NextScheduled(); }
             catch (SqliteException) { return null; }
         });
-        if (next <= DateTimeOffset.Now && await TryAsync(() => Engine.EnsureAsync()) is { } error)
-        {
-            _schedule.Interval = TimeSpan.FromMinutes(5); // 起動できない間、30 秒ごとに知らせない
+        if (!(next <= DateTimeOffset.Now))
+            return;
+        var error = await TryAsync(() => Engine.EnsureAsync());
+        _schedule.Interval = error is null ? TimeSpan.FromSeconds(30) : TimeSpan.FromMinutes(5); // 起動できない間、30 秒ごとに知らせない
+        if (error is not null)
             Say("予約の生成を始められませんでした: " + error);
-        }
     }
 
     /// <summary>閉じる前に、生成エンジンを止める（途中の生成は「中断」として残り、次に続けられる）。</summary>

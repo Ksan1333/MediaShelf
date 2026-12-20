@@ -63,6 +63,7 @@ public sealed partial class LibraryService
         }
         foreach (var path in CollectedPaths)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (new FileInfo(path) is { Exists: true } file)
                 Add(file, pictures: true);
             else if (!Directory.Exists(Path.GetPathRoot(path)))

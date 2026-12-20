@@ -36,6 +36,7 @@ export async function keepOffline(works) {
     return;
   }
   const todo = works.filter((w) => !saved.has(w.id) && !queue.get(w.id));
+  if (!todo.length) { say('もう保存してあるか、保存の途中です。'); return; }
   const books = [], media = [];
   for (const w of todo) if (w.kind === 'manga' && await onShelf(w)) books.push(w); else if (canKeep(w)) media.push(w);
   if (books.length) await startSaving(books);
@@ -77,7 +78,12 @@ const tile = (m) => `<div class="dwork" role="button" tabindex="0" data-id="${es
 
 /** 保存の進み具合が変わった：並びが同じなら、数字と棒だけを直す（絵を読み直さない） */
 export function refreshSaved() {
-  if (signature() !== drawn) { showSaved('', true); return; }
+  if (signature() !== drawn) {
+    // 言葉を打っている間は作り直さない（入力が途切れる）。打ち終わったら直す
+    const box = document.activeElement?.matches?.('.screen .search input') ? document.activeElement : null;
+    if (!box) { showSaved('', true); return; }
+    box.onblur = () => setTimeout(() => { if (currentRoute() === 'saved' && box.isConnected) refreshSaved(); }, 500);
+  }
   for (const q of active()) {
     const row = document.querySelector(`.qbox [data-q="${CSS.escape(q.id)}"]`);
     if (!row) continue;
@@ -104,6 +110,8 @@ export async function showSaved(id, keepScroll = false) {
     <div data-body style="margin-top:12px"></div><div data-use></div>
     ${offlineSupported ? '' : '<p class="note" style="margin:10px 4px 0">このアドレスでは保存が使えません。iPhone では https://…ts.net のアドレスで開き、ホーム画面に追加してから使ってください。</p>'}`, keepScroll);
   bindBanner(root);
+  // 1 つ終わると行が詰まる・「止める」と「今すぐ始める」が入れ替わる：描き直した直後に届いた指は、前の行のつもりで押したもの
+  const from = Date.now(), calm = (work) => (e) => { if (e.detail === 0 || Date.now() - from > 500) work(); };
   const body = root.querySelector('[data-body]');
   const draw = () => {
     const q = V.searching ? V.q.trim().toLowerCase() : '';
@@ -124,9 +132,9 @@ export async function showSaved(id, keepScroll = false) {
   root.querySelector('[data-kinds]')?.addEventListener('click', (e) => { const b = e.target.closest('[data-v]'); if (b) { V.kind = b.dataset.v; showSaved('', true); } });
   root.querySelector('[data-act="search"]').addEventListener('click', () => { V.searching = !V.searching; V.q = ''; showSaved(''); if (V.searching) document.querySelector('.screen .search input')?.focus(); });
   root.querySelector('.search input')?.addEventListener('input', (e) => { V.q = e.target.value; draw(); });
-  root.querySelector('[data-act="resume"]')?.addEventListener('click', () => resumeWifi());
-  root.querySelector('[data-act="pause"]')?.addEventListener('click', () => pauseAll());
-  root.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', () => removeSaved(b.dataset.cancel)));
+  root.querySelector('[data-act="resume"]')?.addEventListener('click', calm(() => resumeWifi()));
+  root.querySelector('[data-act="pause"]')?.addEventListener('click', calm(() => pauseAll()));
+  root.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', calm(() => removeSaved(b.dataset.cancel))));
   applyPendingScroll();
   if (!all.length) return;
 

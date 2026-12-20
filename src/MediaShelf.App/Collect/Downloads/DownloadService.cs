@@ -318,7 +318,7 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
     public void Adopt(CoreWebView2DownloadStartingEventArgs args, string source, string? id, string? url, string? title)
     {
         var job = new DownloadJob(source, id ?? "", url ?? args.DownloadOperation.Uri, title ?? Path.GetFileNameWithoutExtension(args.ResultFilePath));
-        job.Thumbnail = thumbs.TryLoad(source, job.Id);
+        job.ThumbnailLoader = () => thumbs.TryLoad(source, job.Id);
         var deferral = args.GetDeferral();
         dispatcher.BeginInvoke(async () =>
         {
@@ -378,7 +378,17 @@ public sealed partial class DownloadService(Store store, Dispatcher dispatcher, 
         Interlocked.Increment(ref running);
         try
         {
-            await RunAsync(job);
+            try
+            {
+                await RunAsync(job);
+            }
+            catch (Exception ex)
+            {
+                // 思いがけない失敗でも「準備中」のまま残さない（残ると、やり直しもできない）
+                if (job.Cancellation.IsCancellationRequested) job.State = DownloadState.Canceled;
+                else Fail(job, ex.Message, ex);
+                Raise(job.Source, job.Id);
+            }
             if (job.PauseRequested && job.State != DownloadState.Canceled) job.PauseRequested = false; // 止まる前に終わった
             if (job.PauseRequested)
             {

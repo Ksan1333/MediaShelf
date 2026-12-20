@@ -151,6 +151,8 @@ public sealed partial class ShellViewModel
     private async Task ScanAllAsync(CancellationToken cancellationToken)
     {
         IsScanning = true;
+        _scanFinished = false;
+        var scanned = new List<(RootStatus Root, IReadOnlyCollection<string> Folders)>();
         try
         {
             var only = _scanOnly;
@@ -167,7 +169,6 @@ public sealed partial class ShellViewModel
             int works = 0, added = 0, missing = 0, issues = 0, skipped = 0;
             int bundled = 0, bundledVolumes = 0;
             var bundleErrors = new List<string>();
-            var scanned = new List<(RootStatus Root, IReadOnlyCollection<string> Folders)>();
             // 2026-12-01。ADR 0015: 「巻をまとめる」を選んだメディア・フォルダーは、走査より先に、すべてのルートの巻をまとめる
             // （2026-12-01 ユーザー指摘「走査中としかでてなくていまどのまんがをどこまで進めたのかがわかりにくい」: 前はルートごとに走査の直前にまとめていたので、
             // 前のルートの走査が終わるまでまとめ始めず、「走査中」しか出なかった。今は何シリーズ目か・どのまんがのどの巻か・段階・大きさを出す）
@@ -246,9 +247,12 @@ public sealed partial class ShellViewModel
                 StatusText += "・漫画を入れている途中なので、巻はまとめていません（5 分入らなくなってからの走査でまとめます）";
             if (before is not null && added > 0)
                 _registeredAiTagging = TagRegisteredWithAiAsync(before); // 裏で付ける（走査は待たない。進み具合は AI のタグの欄）
+            _scanFinished = true;
         }
         catch (OperationCanceledException)
         {
+            if (scanned.Count > 0)
+                await MergeScannedAsync(scanned, roots: true); // 止める前に走査し終えた所は、DB に入っている
             StatusText = "走査を中止しました（中止したルートの DB は変更していません）";
         }
         finally

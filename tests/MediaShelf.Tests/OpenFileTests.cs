@@ -543,7 +543,7 @@ public sealed class OpenFileTests : IDisposable
         var recycle = new FakeRecycleBin();
         var (shell, folder, ext, _) = await OpenLooseImages(new ScriptedDialogs(), recycle);
         var now = 10_000L;
-        shell.DeletePressClock = () => now;
+        shell.PressClock = () => now;
 
         for (var i = 0; i < 6; i++, now += 400) // 押し続けて 2 秒を超えても
             await shell.WorkActionCommand.ExecuteAsync("delete");
@@ -615,7 +615,7 @@ public sealed class OpenFileTests : IDisposable
         Assert.True(shell.IsViewerOnly);
 
         // ダイアログの検証: 同じ名前のファイル・使えない文字は止める（変える前の名前で調べる）
-        Assert.Equal("同じ名前のファイルがあります", dialogs.Preview!("あ").Error);
+        Assert.Equal("同じ名前のファイル・フォルダーがあります", dialogs.Preview!("あ").Error);
         Assert.NotNull(dialogs.Preview!("a/b").Error);
         Assert.Null(dialogs.Preview!("別の名前").Error);
     }

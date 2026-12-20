@@ -41,7 +41,9 @@ pub fn get_or_make(dir: &Path, src: &Path) -> Result<Vec<u8>, String> {
     let bytes = make(src)?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // 途中で読まれても壊れたものを渡さないよう、別の名前に書いてから置き換える
-    let tmp = dst.with_extension(format!("{}.tmp", std::process::id()));
+    static SERIAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dst.with_extension(format!("{}-{serial}.tmp", std::process::id()));
     if std::fs::write(&tmp, &bytes).is_ok() && std::fs::rename(&tmp, &dst).is_err() {
         let _ = std::fs::remove_file(&tmp);
     }

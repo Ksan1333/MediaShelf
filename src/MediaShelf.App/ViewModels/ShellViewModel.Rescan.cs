@@ -20,6 +20,39 @@ public sealed partial class ShellViewModel
     /// <summary>次の走査で、ルートの中のこのフォルダーだけを読む（ルートの Id → ルートからの相対パス。v1.15.0 メディアの再走査）。</summary>
     private Dictionary<string, IReadOnlyList<string>>? _scanFolders;
 
+    /// <summary>いちばん最後の走査が、中止も失敗もせずに終わった。</summary>
+    private bool _scanFinished;
+
+    /// <summary>
+    /// 走査を頼む入口。ほかの走査をしていれば、終わるのを待ってから始める（<see cref="ScanAllCommand"/> をじかに呼ぶと、
+    /// 前の走査が中止されて範囲だけが入れ替わる）。folders はルートの Id → 読むフォルダー、only は走査するルート（どちらも null ならすべて）。
+    /// 終わりまで走査したら true。
+    /// </summary>
+    private async Task<bool> ScanAsync(Dictionary<string, IReadOnlyList<string>>? folders = null, IEnumerable<string>? only = null, string? auto = null)
+    {
+        while (IsScanning)
+        {
+            if (ScanAllCommand.ExecutionTask is { IsCompleted: false } running)
+            {
+                try
+                {
+                    await running;
+                }
+                catch (Exception)
+                {
+                    // 前の走査がどう終わっても（失敗は前の走査を始めた側が知らせる）、こちらの走査はする
+                }
+            }
+            else
+                await Task.Delay(200);
+        }
+        _scanFolders = folders;
+        _scanOnly = only is not null ? [.. only] : folders is not null ? [.. folders.Keys] : null;
+        _autoRefreshName = auto;
+        await ScanAllCommand.ExecuteAsync(null);
+        return _scanFinished;
+    }
+
     /// <summary>走査し直すまで残す印を付ける（設定を変えた直後。走査が途中で終わったら次の起動で続ける）。</summary>
     private void MarkRescan(IEnumerable<string> rootIds)
     {
@@ -173,9 +206,7 @@ public sealed partial class ShellViewModel
             return;
         MarkRescan(roots);
         var names = (await Task.Run(_library.GetRoots)).Where(r => roots.Contains(r.Root.Id)).Select(r => $"「{r.Root.DisplayName}」").ToList();
-        _scanOnly = [.. roots];
-        await ScanAllCommand.ExecuteAsync(null);
-        if (!StatusText.StartsWith("走査を中止", StringComparison.Ordinal))
+        if (await ScanAsync(only: roots))
             StatusText = $"{_rescanReason ?? "フォルダーの形式の変更を反映するため"}、{string.Join("・", names)}を走査しました。" + StatusText;
         _rescanReason = null;
     }
@@ -186,13 +217,14 @@ public sealed partial class ShellViewModel
     // 作者別は作者のフォルダー（作者の画面ならその作者だけ）、フォルダーの画面は開いているフォルダー、タグから出した一覧は並んでいる作品のフォルダー。
 
     /// <summary>今の画面で走査し直す範囲（名前と、ルートの Id → 読むフォルダー。フォルダーが null ならルート全体）。走査できない画面なら null。</summary>
-    private (string Name, Dictionary<string, IReadOnlyList<string>?> Roots)? RescanScope()
+    /// <param name="few">説明に出す分だけでよい（一覧の全作品をたどらない）。</param>
+    private (string Name, Dictionary<string, IReadOnlyList<string>?> Roots)? RescanScope(bool few = false)
     {
         var known = _roots.Where(r => r.State == RootState.Online).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
         Dictionary<string, IReadOnlyList<string>?> All() => known.ToDictionary(id => id, _ => (IReadOnlyList<string>?)null, StringComparer.Ordinal);
         (string, Dictionary<string, IReadOnlyList<string>?>)? Folders(string name, IEnumerable<(string RootId, string Path)> folders)
         {
-            var map = folders.Where(f => known.Contains(f.RootId))
+            var map = folders.Where(f => known.Contains(f.RootId)).Distinct().Take(few ? 6 : int.MaxValue)
                 .GroupBy(f => f.RootId, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => (IReadOnlyList<string>?)[.. g.Select(f => f.Path).Distinct(StringComparer.OrdinalIgnoreCase)], StringComparer.Ordinal);
             return map.Count == 0 ? null : (name, map);
@@ -249,9 +281,9 @@ public sealed partial class ShellViewModel
         .Select(w => (w.Work.RootId, w.FolderPath)).Distinct();
 
     /// <summary>再走査のボタンを出すか（走査できる画面で、走査中でない）。</summary>
-    public bool ShowRescanMedia => !IsScanning && RescanScope() is not null;
+    public bool ShowRescanMedia => !IsScanning && RescanScope(few: true) is not null;
 
-    public string RescanMediaToolTip => RescanScope() is { } scope
+    public string RescanMediaToolTip => RescanScope(few: true) is { } scope
         ? scope.Name == InboxScopeName ? "新着の整理のフォルダー（@tmp と、新着の整理にしたフォルダー）だけを走査し直す"
         : scope.Roots.Values.All(v => v is null) ? (scope.Name == "すべて" ? "すべての登録フォルダーを走査し直す" : $"{scope.Name}の登録フォルダーを走査し直す")
         : $"{scope.Name}のフォルダーだけを走査し直す（{string.Join("・", scope.Roots.SelectMany(r => r.Value!.Take(5).Select(p => Describe(r.Key, p))).Take(5))}{(scope.Roots.Values.Sum(v => v?.Count ?? 0) > 5 ? " ほか" : "")}）"
@@ -271,9 +303,7 @@ public sealed partial class ShellViewModel
             await RescanInboxAsync();
             return;
         }
-        _scanOnly = [.. scope.Roots.Keys];
-        _scanFolders = scope.Roots.Where(r => r.Value is not null).ToDictionary(r => r.Key, r => r.Value!, StringComparer.Ordinal);
-        await ScanAllCommand.ExecuteAsync(null);
+        await ScanAsync(scope.Roots.Where(r => r.Value is not null).ToDictionary(r => r.Key, r => r.Value!, StringComparer.Ordinal), scope.Roots.Keys);
     }
 
     private const string InboxScopeName = "新着の整理";
@@ -297,9 +327,7 @@ public sealed partial class ShellViewModel
             StatusText = "新着の整理のフォルダーが見つかりません。登録したフォルダーやメディアの対象フォルダーのすぐ下に「@tmp」フォルダーを作ると、そこが新着の整理になります";
             return;
         }
-        _scanOnly = [.. folders.Keys];
-        _scanFolders = folders;
-        await ScanAllCommand.ExecuteAsync(null);
+        await ScanAsync(folders);
     }
 
     /// <summary>
@@ -341,10 +369,7 @@ public sealed partial class ShellViewModel
         var ready = folders.Where(f => online.Contains(f.Key)).ToDictionary(StringComparer.Ordinal);
         if (ready.Count > 0)
         {
-            _scanOnly = [.. ready.Keys];
-            _scanFolders = ready;
-            await ScanAllCommand.ExecuteAsync(null);
-            if (StatusText.StartsWith("走査を中止", StringComparison.Ordinal))
+            if (!await ScanAsync(ready))
                 return; // 次の起動で続ける
             StatusText = "pixiv の何枚かの作品を、1 つの作品にまとめました。" + StatusText;
         }

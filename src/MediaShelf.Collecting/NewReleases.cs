@@ -132,7 +132,7 @@ public static partial class NewReleases
     public static string FoldReading(string reading)
     {
         var sb = new StringBuilder();
-        foreach (var raw in reading.Normalize(NormalizationForm.FormKC))
+        foreach (var raw in reading.Nfkc())
         {
             var c = raw is >= 'ぁ' and <= 'ゖ' ? (char)(raw + 0x60) : raw;
             c = c switch { 'ヲ' => 'オ', 'ヂ' => 'ジ', 'ヅ' => 'ズ', _ => c };
@@ -150,7 +150,7 @@ public static partial class NewReleases
 
     /// <summary>題名を比べる形：互換文字をそろえ、空白と記号を除き、英字は大文字にする。</summary>
     public static string FoldTitle(string title) =>
-        string.Concat(title.Normalize(NormalizationForm.FormKC).Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant));
+        string.Concat(title.Nfkc().Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant));
 
     /// <summary>「本題 : 副題」の本題（読みも同じ）。</summary>
     private static string MainPart(string s) => s.Split(" : ", 2)[0].Trim();
@@ -196,7 +196,7 @@ public static partial class NewReleases
     public static double? VolumeNumber(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
-        var m = VolumeText().Match(text.Normalize(NormalizationForm.FormKC).Trim());
+        var m = VolumeText().Match(text.Nfkc().Trim());
         return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
 
@@ -207,7 +207,7 @@ public static partial class NewReleases
     public static string? IssuedOf(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
-        var m = IssuedText().Match(text.Normalize(NormalizationForm.FormKC));
+        var m = IssuedText().Match(text.Nfkc());
         if (!m.Success) return null;
         var s = m.Groups[1].Value;
         if (m.Groups[2].Success && int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) is >= 1 and <= 12 and var month)
@@ -285,7 +285,7 @@ public static partial class NewReleases
     /// </summary>
     public static string? SearchName(string baseTitle)
     {
-        var s = Brackets().Replace(baseTitle.Normalize(NormalizationForm.FormKC), " ");
+        var s = Brackets().Replace(baseTitle.Nfkc(), " ");
         s = Separators().Replace(s, " ").Trim();
         return s.Length == 0 ? null : s;
     }
@@ -308,26 +308,39 @@ public sealed class NewReleaseStore
 
     private readonly string _path;
     private readonly Lock _gate = new();
-    private Dictionary<string, SeriesCheck> _checks;
+    private readonly Dictionary<string, SeriesCheck> _checks = [];
+    private bool _loaded;
 
     public NewReleaseStore(string path)
     {
         _path = path;
-        _checks = Read(path);
+        Load();
+    }
+
+    /// <summary>ファイルから読む。ほかのプログラムがつかんでいて読めなければ、次に覚えるときにもう一度読む（読めないまま書くと、前の記録が消える）。</summary>
+    private void Load()
+    {
+        if (_loaded || Read(_path) is not { } read)
+            return;
+        _loaded = true;
+        foreach (var (key, check) in read)
+            _checks.TryAdd(key, check);
     }
 
     private sealed record FileShape(List<SeriesCheck> Series);
 
-    private static Dictionary<string, SeriesCheck> Read(string path)
+    private static Dictionary<string, SeriesCheck>? Read(string path)
     {
+        if (!KeptText.TryRead(path, out var text))
+            return null;
         try
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<FileShape>(File.ReadAllText(path), Json) is { Series: { } list })
+            if (text is not null && JsonSerializer.Deserialize<FileShape>(text, Json) is { Series: { } list })
                 return list.Where(c => c.Key is not null).GroupBy(c => c.Key).ToDictionary(g => g.Key, g => g.Last() with { Volumes = g.Last().Volumes ?? [] });
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        catch (JsonException)
         {
-            // 読めなければ、はじめから調べ直す
+            KeptText.KeepBroken(path); // 壊れている。控えを残して、はじめから調べ直す
         }
         return [];
     }
@@ -345,15 +358,16 @@ public sealed class NewReleaseStore
     /// <summary>結果を覚えて、ファイルに書く（書きかけで止まっても壊れないよう、別の名前に書いてから置き換える）。</summary>
     public void Put(SeriesCheck check)
     {
-        string text;
         lock (_gate)
         {
+            Load();
             _checks[check.Key] = check;
-            text = JsonSerializer.Serialize(new FileShape([.. _checks.Values.OrderBy(c => c.Key, StringComparer.Ordinal)]), Json);
+            if (!_loaded)
+                return; // まだ読めない。手元にだけ覚えておき、読めたときに合わせて書く
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            var temp = _path + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(new FileShape([.. _checks.Values.OrderBy(c => c.Key, StringComparer.Ordinal)]), Json));
+            File.Move(temp, _path, overwrite: true);
         }
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var temp = _path + ".tmp";
-        File.WriteAllText(temp, text);
-        File.Move(temp, _path, overwrite: true);
     }
 }

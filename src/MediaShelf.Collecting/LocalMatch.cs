@@ -78,7 +78,7 @@ public static partial class LocalLibrary
     public static string Normalize(string s)
     {
         var sb = new StringBuilder(s.Length);
-        foreach (var ch in s.Normalize(NormalizationForm.FormKC))
+        foreach (var ch in s.Nfkc())
         {
             var cat = char.GetUnicodeCategory(ch);
             if (char.IsLetterOrDigit(ch) || cat is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark)

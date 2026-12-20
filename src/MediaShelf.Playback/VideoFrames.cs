@@ -23,13 +23,13 @@ public static class VideoFrames
         {
             if (cancel.IsCancellationRequested)
                 break;
-            if (File.Exists(outputs[i]) || ExtractOne(video, positions[i], outputs[i], width))
+            if (File.Exists(outputs[i]) || ExtractOne(video, positions[i], outputs[i], width, cancel))
                 written++;
         }
         return written;
     }
 
-    private static bool ExtractOne(string video, double position, string output, int width)
+    private static bool ExtractOne(string video, double position, string output, int width, CancellationToken cancel)
     {
         var folder = output + ".parts";
         nint handle;
@@ -65,7 +65,7 @@ public static class VideoFrames
                 return false;
             LibMpv.Command(handle, wait: true, ["loadfile", video]);
             var deadline = DateTime.UtcNow.AddSeconds(15);
-            while (DateTime.UtcNow < deadline)
+            while (DateTime.UtcNow < deadline && !cancel.IsCancellationRequested)
             {
                 var e = Marshal.PtrToStructure<LibMpv.Event>(LibMpv.mpv_wait_event(handle, 1));
                 if (e.EventId is LibMpv.EventId.EndFile or LibMpv.EventId.Shutdown)

@@ -17,9 +17,22 @@ internal static class BrowseApi
         if (owner)
         {
             o["path"] = r.Path;
-            o["exists"] = Directory.Exists(r.Path);
+            o["exists"] = Exists(r.Path);
         }
         return o;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (bool Exists, long At)> Seen = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>公開フォルダーがあるか。設定の画面が数秒ごとに聞くので、20 秒は前の答えを使う（眠っているディスクを起こし続けない）。</summary>
+    private static bool Exists(string path)
+    {
+        var now = Environment.TickCount64;
+        if (Seen.TryGetValue(path, out var last) && now - last.At < 20_000)
+            return last.Exists;
+        var exists = Directory.Exists(path);
+        Seen[path] = (exists, now);
+        return exists;
     }
 
     public static Task<IResult> Roots(RemoteState st, HttpContext ctx)
@@ -82,6 +95,7 @@ internal static class BrowseApi
         if (picks.Count == 0) throw ApiError.BadRequest("フォルダーを選んでください");
         if (picks.Count > 50) throw ApiError.BadRequest("選べるフォルダーは 50 個までです");
         var zone = st.Options.LocalZone;
+        var gone = ctx.RequestAborted; // 端末が離れたら、たどるのも日時の読みもやめる
         var (items, truncated) = await Task.Run(() =>
         {
             // 同じ公開フォルダーの中で、ほかに選んだフォルダーの下にもあるものは 1 回だけ数える
@@ -95,6 +109,7 @@ internal static class BrowseApi
                 stack.Push((rel, dir, 0));
                 while (stack.Count > 0 && !more)
                 {
+                    gone.ThrowIfCancellationRequested();
                     var (r, d, depth) = stack.Pop();
                     var subs = new List<(string Rel, string Full)>();
                     List<FileSystemInfo> infos;
@@ -128,15 +143,28 @@ internal static class BrowseApi
                     f.Taken = c.Taken;
                     f.TakenSrc = c.TakenSrc;
                 }
-                else need.Add((root.Id, f));
+                else
+                {
+                    f.TakenUnread = true;
+                    need.Add((root.Id, f));
+                }
             }
-            Parallel.ForEach(need, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4) }, n =>
+            try
             {
-                var t = MediaInfo.ReadTaken(n.File.Path, zone);
-                n.File.Taken = t?.AtMs;
-                n.File.TakenSrc = t?.SourceName;
-            });
+                Parallel.ForEach(need, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 1, 4), CancellationToken = gone }, n =>
+                {
+                    var t = MediaInfo.ReadTaken(n.File.Path, zone);
+                    n.File.Taken = t?.AtMs;
+                    n.File.TakenSrc = t?.SourceName;
+                    n.File.TakenUnread = false;
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                need.RemoveAll(n => n.File.TakenUnread); // 読めた分だけ覚える
+            }
             foreach (var g in need.GroupBy(n => n.Root)) st.Db.PutCache(g.Key, [.. g.Select(n => (n.File.Rel, new CacheRow(n.File.Size, n.File.Modified ?? 0, n.File.Taken, n.File.TakenSrc, null)))]);
+            gone.ThrowIfCancellationRequested();
             var arr = new JsonArray();
             foreach (var (root, d, f) in all.OrderBy(x => x.Root.Id).ThenBy(x => x.Dir.ToLowerInvariant(), StringComparer.Ordinal).ThenBy(x => x.File.Name.ToLowerInvariant(), StringComparer.Ordinal))
             {

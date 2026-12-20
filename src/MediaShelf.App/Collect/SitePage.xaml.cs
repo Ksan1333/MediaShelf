@@ -731,7 +731,14 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     public void Reload() { if (IsList) review?.Reload(); else view.CoreWebView2?.Reload(); }
 
     /// <summary>サイトの最初のページ。</summary>
-    public void GoHome() { finishedAt = null; returnPoint.Clear(); ShowSite(); Navigate(home); }
+    public void GoHome()
+    {
+        finishedAt = null;
+        returnPoint.Clear();
+        ShowSite();
+        HoldFinish(TimeSpan.FromSeconds(6)); // 届くまでの間に押して、前のページの作品を確認済みにしないように
+        Navigate(home);
+    }
 
     public void FocusPage()
     {
@@ -804,13 +811,15 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     /// <summary>フォルダーを開く（CollectView が、今この画面を出している窓のフォルダー画面につなぐ）。</summary>
     public Action<string>? ShowFolder { get; init; }
 
-    public void OpenFolder()
+    public void OpenFolder() => _ = OpenFolderAsync();
+
+    private async Task OpenFolderAsync()
     {
         // サイト名のフォルダ（まだ1件も保存していなければ、その上の保存先）を開く
-        var folder = source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store)
-            : FileNames.ResolveSaveFolder(store, source) is { } site && Directory.Exists(site) ? site : FileNames.ResolveFolder(store, source);
-        if (folder is null || !Directory.Exists(folder)) { status("保存先が未設定か、フォルダが見つかりません。"); return; }
-        ShowFolder?.Invoke(folder);
+        var folder = await Task.Run(() => source == Sources.AsmrOne ? CreatorFolders.AsmrOneRoot(store)
+            : FileNames.ResolveSaveFolder(store, source) is { } site && Directory.Exists(site) ? site : FileNames.ResolveFolder(store, source));
+        if (folder is null) status("保存先が未設定です。");
+        else ShowFolder?.Invoke(folder); // あるかどうかは、開く側が裏で確かめる
     }
 
     int blockedAds;

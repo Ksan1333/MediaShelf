@@ -95,7 +95,7 @@ public sealed partial class IndexStore
         command.ExecuteNonQuery();
     }
 
-    /// <summary>移した・名前を変えたファイルとフォルダーの文字を、新しい場所へ引き継ぐ（起こし直すと長くかかるため）。</summary>
+    /// <summary>移した・名前を変えたファイルとフォルダーの文字と、調べた結果（画像の意味・写真の日時と場所・動画の長さ）を、新しい場所へ引き継ぐ（やり直すと長くかかるため）。</summary>
     public void RelocateTexts(IReadOnlyCollection<(string From, string To)> moves)
     {
         using var connection = Open();
@@ -116,6 +116,7 @@ public sealed partial class IndexStore
                 CREATE TEMP TABLE IF NOT EXISTS taken (path_key TEXT PRIMARY KEY);
                 DELETE FROM taken;
                 INSERT OR IGNORE INTO taken SELECT $toKey || substr(path_key, $length + 1) FROM text_index_state WHERE {Inside};
+                INSERT OR IGNORE INTO taken SELECT $toKey || substr(path_key, $length + 1) FROM transcript_state WHERE {Inside};
                 DELETE FROM doc_text WHERE rowid IN (SELECT id FROM doc_page WHERE path_key IN (SELECT path_key FROM taken));
                 DELETE FROM doc_page WHERE path_key IN (SELECT path_key FROM taken);
                 DELETE FROM text_index_state WHERE path_key IN (SELECT path_key FROM taken);
@@ -125,6 +126,11 @@ public sealed partial class IndexStore
                 UPDATE text_index_state SET {NewKey}, {NewPath} WHERE {Inside};
                 UPDATE transcripts SET {NewKey} WHERE {Inside};
                 UPDATE transcript_state SET {NewKey}, {NewPath} WHERE {Inside};
+                UPDATE OR REPLACE clip_vectors SET {NewKey} WHERE {Inside};
+                UPDATE OR REPLACE photo_facts SET {NewKey} WHERE {Inside};
+                UPDATE OR REPLACE video_probe SET {NewKey} WHERE {Inside};
+                DELETE FROM frame_vectors WHERE path_key IN (SELECT $toKey || substr(path_key, $length + 1) FROM frame_vectors WHERE {Inside});
+                UPDATE OR REPLACE frame_vectors SET {NewKey} WHERE {Inside};
                 """, ("$fromKey", fromKey), ("$toKey", toKey), ("$to", to), ("$length", fromKey.Length));
             command.ExecuteNonQuery();
         }

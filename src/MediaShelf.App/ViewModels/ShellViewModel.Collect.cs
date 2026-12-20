@@ -1,4 +1,5 @@
 using System.IO;
+using MediaShelf.App.Collect;
 using MediaShelf.App.Services;
 
 namespace MediaShelf.App.ViewModels;
@@ -112,19 +113,31 @@ public sealed partial class ShellViewModel
                     return;
                 }
             }
-            var roots = await Task.Run(_library.GetRoots);
-            var scopes = SavedFolderScopes(roots, paths);
-            if (scopes.Count == 0)
-                continue;
-            await Task.Run(() =>
+            try
             {
-                // 保存した DLsite・ASMR Online の音声作品は、読み込んだときから新着の整理に出す（保存の記録は保存し終えたときに書いてある）
-                RefreshReviewSaves(roots);
-                foreach (var (root, folders) in scopes)
-                    _library.ScanFolders(root, folders);
-            });
-            await MergeScannedAsync(scopes);
+                await TakeInAsync(paths);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or InvalidOperationException or System.Data.Common.DbException)
+            {
+                CrashLog.Write($"保存したものをライブラリに入れられなかった（次の走査で入る）: {ex.Message}");
+            }
         }
+    }
+
+    private async Task TakeInAsync(List<string> paths)
+    {
+        var roots = await Task.Run(_library.GetRoots);
+        var scopes = SavedFolderScopes(roots, paths);
+        if (scopes.Count == 0)
+            return;
+        await Task.Run(() =>
+        {
+            // 保存した DLsite・ASMR Online の音声作品は、読み込んだときから新着の整理に出す（保存の記録は保存し終えたときに書いてある）
+            RefreshReviewSaves(roots);
+            foreach (var (root, folders) in scopes)
+                _library.ScanFolders(root, folders);
+        });
+        await MergeScannedAsync(scopes);
     }
 
     /// <summary>

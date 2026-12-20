@@ -206,12 +206,12 @@ public sealed partial class DownloadService
     {
         lock (processes)
             foreach (var p in processes)
-                try { p.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                try { p.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
     }
 
     async Task<YtDlpRun> ReadYtDlpAsync(DownloadJob job, Process process)
     {
-        job.CancelDownload = () => { try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } };
+        job.CancelDownload = () => { try { process.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { } };
         if (job.Cancellation.IsCancellationRequested) job.CancelDownload();
 
         var error = "";

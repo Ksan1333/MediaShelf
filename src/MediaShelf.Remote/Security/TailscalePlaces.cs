@@ -102,9 +102,17 @@ public sealed class TailscalePlaces(Func<Task<string?>>? statusJson = null)
             using var p = Process.Start(Media.Ffmpeg.Command(cli, args));
             if (p is null) return null;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var text = await p.StandardOutput.ReadToEndAsync(cts.Token);
-            await p.WaitForExitAsync(cts.Token);
-            return p.ExitCode == 0 ? text : null;
+            try
+            {
+                var text = await p.StandardOutput.ReadToEndAsync(cts.Token);
+                await p.WaitForExitAsync(cts.Token);
+                return p.ExitCode == 0 ? text : null;
+            }
+            catch (OperationCanceledException)
+            {
+                await Media.Ffmpeg.KillAsync(p); // 応えない CLI を残さない
+                return null;
+            }
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or OperationCanceledException or InvalidOperationException)
         {

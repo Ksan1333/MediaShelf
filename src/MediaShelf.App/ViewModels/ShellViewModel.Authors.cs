@@ -251,9 +251,7 @@ public sealed partial class ShellViewModel
             .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.Path)], StringComparer.Ordinal);
         if (folders.Count == 0)
             return;
-        _scanOnly = [.. folders.Keys];
-        _scanFolders = folders;
-        await ScanAllCommand.ExecuteAsync(null);
+        await ScanAsync(folders);
     }
 
     /// <summary>作者のページを開く。前の画面で探していた言葉は持ち込まない（開いたら、その人の作品が全部並ぶように）。</summary>

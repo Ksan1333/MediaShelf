@@ -55,7 +55,7 @@ public sealed partial class ShellViewModel
     {
         if (CreatedLibraryFolder is { } folder)
         {
-            if (Directory.Exists(Path.GetPathRoot(folder)))
+            if (await _drives.QueryAsync(() => Directory.Exists(Path.GetPathRoot(folder))))
                 return folder;
             StatusText = "メディア「生成作品」の置き場のドライブがつながっていません";
             return null;
@@ -68,7 +68,7 @@ public sealed partial class ShellViewModel
         if (_dialogs.PickFolder("生成した画像の置き場を選ぶ（この中に「生成作品」フォルダーを作ります）") is not { } parent)
             return null;
         var made = Path.GetFileName(Path.TrimEndingDirectorySeparator(parent)) == CreatedMediaName ? parent : Path.Combine(parent, CreatedMediaName);
-        try { Directory.CreateDirectory(made); }
+        try { await _drives.QueryAsync(() => Directory.CreateDirectory(made)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             StatusText = "置き場のフォルダーを作れませんでした: " + e.Message;

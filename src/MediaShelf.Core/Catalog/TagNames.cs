@@ -14,7 +14,7 @@ public static partial class TagNames
     /// <summary>表示用に整えた名前。NFKC（全角英数・全角コロンを半角に）、空白の連続を 1 つに、「:」の前後の空白を除く。</summary>
     public static string Clean(string name)
     {
-        var text = Spaces().Replace(name.Normalize(NormalizationForm.FormKC), " ").Trim();
+        var text = Spaces().Replace(name.Nfkc(), " ").Trim();
         return ColonSpaces().Replace(text, ":");
     }
 

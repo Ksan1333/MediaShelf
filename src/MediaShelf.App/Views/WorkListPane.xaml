@@ -426,7 +426,7 @@
             </ContentControl.ContentTemplate>
         </ContentControl>
         <Border CornerRadius="8" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
-            <ListView x:Name="WorkListView" SizeChanged="OnWorkListSizeChanged" GridViewColumnHeader.Click="OnGridHeaderClick" PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease" AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" BorderThickness="0" Background="Transparent"
+            <ListView x:Name="WorkListView" SizeChanged="OnWorkListSizeChanged" GridViewColumnHeader.Click="OnGridHeaderClick" PreviewMouseLeftButtonDown="OnWorkDragPress" PreviewMouseMove="OnWorkDragMove" PreviewMouseLeftButtonUp="OnWorkDragRelease" AllowDrop="True" DragOver="OnGalleryDragOver" DragLeave="OnGalleryDragLeave" Drop="OnGalleryDrop" ItemsSource="{Binding ListItems}" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick" MouseDoubleClick="OnListDoubleClick" BorderThickness="0" Background="Transparent"
                       Foreground="{DynamicResource TextBrush}" ItemContainerStyle="{DynamicResource WorkListItem}"
                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                       VirtualizingPanel.IsVirtualizingWhenGrouping="True">
@@ -475,7 +475,6 @@
                     </GroupStyle>
                 </ListView.GroupStyle>
                 <ListView.InputBindings>
-                    <MouseBinding Gesture="LeftDoubleClick" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedItem}" />
                     <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedItem}" />
                 </ListView.InputBindings>
                 <ListView.View>
@@ -501,7 +500,7 @@
         <!-- 2026-11-13: 中身は投稿の一覧のときだけつなぐ。いつもつないでいると、リスト表示で「フォルダーにまとめる」のグループが
              この一覧のボタン（作品にしか使えない命令）に渡されて、アプリが落ちていた -->
         <ListView x:Name="PostList" Margin="16,0,0,8" SelectedItem="{Binding SelectedItem}" SelectionMode="Extended"
-                  SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick"
+                  MouseDoubleClick="OnListDoubleClick" SelectionChanged="OnListSelectionChanged" ScrollViewer.ScrollChanged="OnGalleryScrollChanged" MouseLeftButtonUp="OnListClick"
                   BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextBrush}" ItemContainerStyle="{DynamicResource PostListItem}"
                   ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                   VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
@@ -529,17 +528,11 @@
                 </GroupStyle>
             </ListView.GroupStyle>
             <ListView.InputBindings>
-                <MouseBinding Gesture="LeftDoubleClick" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedItem}" />
                 <KeyBinding Key="Enter" Command="{Binding OpenItemCommand}" CommandParameter="{Binding SelectedItem}" />
             </ListView.InputBindings>
             <ListView.ItemTemplate>
                 <DataTemplate DataType="{x:Type vm:WorkRow}">
                     <Grid Margin="4,3,4,3" Background="Transparent">
-                        <!-- 2026-11-11 ユーザー希望「ファンはダブルクリックで開けるように」: 行のどこをダブルクリックしても開く（一覧の選択は 1 回目の押下で付く） -->
-                        <Grid.InputBindings>
-                            <MouseBinding Gesture="LeftDoubleClick" CommandParameter="{Binding}"
-                                          Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
-                        </Grid.InputBindings>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="96" />
                             <ColumnDefinition Width="*" />

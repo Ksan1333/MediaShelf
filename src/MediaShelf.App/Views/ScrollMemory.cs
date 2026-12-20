@@ -75,6 +75,8 @@ public static class ScrollMemory
             Offsets[key] = scroller.VerticalOffset;
     }
 
+    internal static ScrollViewer? ScrollerIn(DependencyObject list) => FindScroller(list);
+
     private static ScrollViewer? FindScroller(DependencyObject parent)
     {
         if (parent is ScrollViewer self)

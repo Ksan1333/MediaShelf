@@ -99,6 +99,9 @@ public partial class TagDialog : Window
     {
         if (e.Key != Key.Enter)
             return;
+        e.Handled = true;
+        if (e.IsRepeat)
+            return; // 足して空になった欄で、押し続けた Enter が窓を閉じないようにする
         // 入力があれば追加（ダイアログは閉じない）。空なら保存
         if (InputBox.Text.Trim().Length > 0)
         {
@@ -109,7 +112,6 @@ public partial class TagDialog : Window
         {
             DialogResult = true;
         }
-        e.Handled = true;
     }
 
     private void OnAdd(object sender, RoutedEventArgs e)

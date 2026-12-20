@@ -20,7 +20,7 @@ public sealed partial class DownloadService
     static HttpClient CreateWebClient()
     {
         // 大きい動画もあるので全体の時間制限は付けず、キャンセルで止める
-        var c = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        var c = new HttpClient(new Services.LiveHttp.AnswerLimit(new SocketsHttpHandler())) { Timeout = Timeout.InfiniteTimeSpan };
         c.DefaultRequestHeaders.UserAgent.ParseAdd("MediaShelf/1.0");
         return c;
     }

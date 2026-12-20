@@ -50,7 +50,7 @@ public sealed class ClipTokenizer
 
     public int[] Encode(string text)
     {
-        var words = text.ToLowerInvariant().Normalize(NormalizationForm.FormKC).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var words = Core.Catalog.UnicodeForm.Nfkc(text.ToLowerInvariant()).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         if (words.Length == 0)
             return [Start];
         var source = Space + string.Join(Space, words);

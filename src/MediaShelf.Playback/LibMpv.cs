@@ -8,7 +8,7 @@ namespace MediaShelf.Playback;
 /// </summary>
 internal static partial class LibMpv
 {
-    private const string Library = "libmpv-2";
+    internal const string Library = "libmpv-2";
 
     public enum Format
     {

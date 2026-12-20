@@ -35,7 +35,18 @@ public static class AiPromptReader
 
     public static AiPromptInfo? Read(Stream stream)
     {
-        var texts = ReadTexts(stream);
+        try
+        {
+            return Parse(ReadTexts(stream));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            return null; // 同じ名前の項目が 2 つある・文字が壊れている JSON
+        }
+    }
+
+    private static AiPromptInfo? Parse(IReadOnlyDictionary<string, string> texts)
+    {
         if (texts.TryGetValue("parameters", out var parameters) && parameters.Trim().Length > 0)
             return ParseWebUi(parameters);
         if (texts.TryGetValue("prompt", out var prompt) && ParseComfy(prompt) is { } comfy)

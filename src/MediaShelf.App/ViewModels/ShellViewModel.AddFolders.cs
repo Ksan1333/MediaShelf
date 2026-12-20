@@ -79,18 +79,19 @@ public sealed partial class ShellViewModel
     /// いちばん似ているほうに入れる（例: 「[サークル (作者)] 題」の並ぶフォルダーは同人誌、品番の並ぶフォルダーは AV）。
     /// 決めきれなければ利用者に選んでもらう（やめたら null）。どれかのメディアにもう入っているフォルダーなら、そのメディア。
     /// </summary>
-    private MediaDefinition? ChooseMediaFor(string path, MediaKind kind, IReadOnlyList<string> names)
+    private async Task<MediaDefinition?> ChooseMediaForAsync(string path, MediaKind kind, IReadOnlyList<string> names)
     {
         var siblings = _matchers.Where(m => m.Media is { Hidden: false, BuiltinKey: not BuiltinMedia.Fan } media && media.OpenAs == kind && media.Folders.Count > 0).ToList();
         if (siblings.FirstOrDefault(m => m.Media.Folders.Select(FullPathOfMediaFolder).OfType<string>().Any(f => IsSameOrInside(path, f))) is { } holder)
             return holder.Media;
         if (siblings.Count < 2 || NameSignature.Profile(names) is not { } folder)
             return MediaForKind(kind);
-        var profiles = siblings
-            .Select(m => (m.Media, Profile: NameSignature.Profile(_allWorks.Where(w => w.Kind == kind && m.Contains(w)).Select(w => Path.GetFileName(w.SourcePath.TrimEnd('\\', '/'))))))
+        var works = _allWorks;
+        var profiles = await Task.Run(() => siblings
+            .Select(m => (m.Media, Profile: NameSignature.Profile(works.Where(w => w.Kind == kind && m.Contains(w)).Select(w => Path.GetFileName(w.SourcePath.TrimEnd('\\', '/'))))))
             .Where(p => p.Profile is not null)
             .Select(p => (p.Media, p.Profile!))
-            .ToList();
+            .ToList());
         if (profiles.Count < 2)
             return MediaForKind(kind);
         if (NameSignature.Closest(folder, profiles) is { } closest)
@@ -131,7 +132,7 @@ public sealed partial class ShellViewModel
         {
             foreach (var kind in kinds)
             {
-                var media = ChooseMediaFor(path, kind, names.TryGetValue(kind, out var list) ? list : []);
+                var media = await ChooseMediaForAsync(path, kind, names.TryGetValue(kind, out var list) ? list : []);
                 if (media is null && MediaForKind(kind) is not null)
                     skipped.Add(NameOfFolder(path)); // 選ぶのをやめた
                 picks.Add((path, media?.Id));

@@ -68,7 +68,7 @@ public sealed partial class LibraryService
         if (!preview.IsValid)
             return new MoveResult(preview.Error);
         var executor = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied };
-        var result = executor.Execute(preview.Moves, progress, cancellationToken);
+        var result = executor.ExecuteInPhases(preview.Moves, LettingOthersGo(progress), cancellationToken);
         if (!result.Succeeded)
             return result;
 
@@ -119,7 +119,7 @@ public sealed partial class LibraryService
             var preview = MovePlanner.PlanContents(RootPathOf(work, roots), work.SourcePath, folder, newFolder, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
             if (!preview.IsValid)
                 return new MoveResult(preview.Error);
-            var result = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied }.Execute(preview.Moves, progress, cancellationToken);
+            var result = new MoveExecutor(journal, MoveEnvironment) { AfterFileCopied = AfterFileCopied }.ExecuteInPhases(preview.Moves, LettingOthersGo(progress), cancellationToken);
             if (!result.Succeeded)
                 return result;
             var source = Path.Combine(RootPathOf(work, roots)!, work.SourcePath);

@@ -32,7 +32,7 @@ public sealed partial class ShellViewModel
     private async Task MarkReviewedAsync(WorkRow? row)
     {
         var targets = TargetsOf(row).Where(t => t.CanMarkReviewed).ToList();
-        if (targets.Count == 0)
+        if (targets.Count == 0 || !IsNewPress("reviewed", SortPressGap))
             return;
         var works = targets.Select(t => t.Work).ToList();
         var ids = works.Select(w => w.Id).ToHashSet();
@@ -70,6 +70,7 @@ public sealed partial class ShellViewModel
         if (index < 0 || works.Count == 0 || (IsMediaListVisible && !IsGalleryActive) || !IsGalleryPage || works.Any(w => w.IsSelected))
             return;
         SelectedItem = works[Math.Min(index, works.Count - 1)];
+        _autoSelected = KeyOf(SelectedItem);
         OnSelectionChanged();
         // 2026-11-22 ユーザー指摘「削除したときに画面がその高さのままで、削除したファイルに追従しない」: 選んだ項目まで一覧をスクロールする
         RevealItemRequested?.Invoke(SelectedItem);

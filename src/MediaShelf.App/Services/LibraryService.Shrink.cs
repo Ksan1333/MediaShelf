@@ -109,6 +109,8 @@ public sealed partial class LibraryService
                     Probe();
                 else
                     reads.Read(file.FullName, Probe);
+                if (info is null && !CanOpen(file.FullName))
+                    continue;
                 probe = new VideoProbe(key, file.Length, stamp, info?.Seconds ?? 0, info?.Width ?? 0, info?.Height ?? 0, info?.BitRate ?? 0, info?.Codec ?? "");
                 _index.Value.SaveVideoProbe(probe);
             }
@@ -284,7 +286,7 @@ public sealed partial class LibraryService
         }
         finally
         {
-            File.Delete(made);
+            TryDelete(made); // 入れ替えが済んでいるのに、片付けの失敗で「変換できませんでした」にしない
         }
     }
 

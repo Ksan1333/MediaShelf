@@ -65,7 +65,7 @@
                 <ui:InfoBar x:Name="ResultBar" Margin="0,10,0,0" IsClosable="True" IsOpen="False"/>
 
                 <TextBlock x:Name="ListHeader" Text="再生リスト" FontSize="14" FontWeight="SemiBold" Margin="2,12,0,6"/>
-                <TextBlock x:Name="NoLists" Text="上の欄に再生リストのURLを貼り付けてください。" Style="{StaticResource Secondary}" TextWrapping="Wrap" Margin="2,0,0,8"/>
+                <TextBlock x:Name="NoLists" Visibility="Collapsed" Text="上の欄に再生リストのURLを貼り付けてください。" Style="{StaticResource Secondary}" TextWrapping="Wrap" Margin="2,0,0,8"/>
             </StackPanel>
 
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -160,14 +160,15 @@
                     <ui:Button x:Name="ListModeButton" Icon="{ui:SymbolIcon TextBulletListLtr24}" ToolTip="一覧" Appearance="Transparent"
                                Margin="4,0,0,0" Click="OnListMode"/>
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:Button x:Name="FolderButton" Icon="{ui:SymbolIcon Folder24}" Click="OnPickFolder" Margin="0,0,4,0"/>
-                    <ui:Button Appearance="Transparent" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="保存先を開く" Click="OnOpenFolder"/>
-                </StackPanel>
+                <!-- 狭いときは、保存先の名前を縮める（「保存先を開く」は隠さない） -->
+                <DockPanel HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <ui:Button DockPanel.Dock="Right" Appearance="Transparent" Icon="{ui:SymbolIcon FolderOpen24}" ToolTip="保存先を開く" Click="OnOpenFolder"/>
+                    <ui:Button x:Name="FolderButton" Icon="{ui:SymbolIcon Folder24}" Click="OnPickFolder" Margin="0,0,4,0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"/>
+                </DockPanel>
             </DockPanel>
 
             <Grid>
-                <TextBlock x:Name="NoVideos" Text="左で「差分を確認」を押すと、archive.txt にまだない動画がここに並びます。"
+                <TextBlock x:Name="NoVideos" Visibility="Collapsed" Text="左で「差分を確認」を押すと、archive.txt にまだない動画がここに並びます。"
                            Style="{StaticResource Secondary}" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"/>
 
                 <!-- サムネイル表示（多いときは「さらに表示」で少しずつ） -->
@@ -294,7 +295,7 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <ui:Button x:Name="MoreButton" Content="さらに表示" HorizontalAlignment="Center" Margin="0,4,0,8" Click="OnMore"/>
+                        <ui:Button x:Name="MoreButton" Visibility="Collapsed" Content="さらに表示" HorizontalAlignment="Center" Margin="0,4,0,8" Click="OnMore"/>
                     </StackPanel>
                 </ScrollViewer>
 

@@ -119,7 +119,7 @@ public static class DataMirror
     {
         try
         {
-            return File.ReadAllText(Path.Combine(fastDirectory, StampFile)).Trim() == Stamp(dataDirectory);
+            return File.ReadAllLines(Path.Combine(fastDirectory, StampFile)).Contains(Stamp(dataDirectory));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -127,16 +127,19 @@ public static class DataMirror
         }
     }
 
-    private static string Stamp(string dataDirectory)
+    private static string Stamp(string dataDirectory) => StampOf(Path.Combine(dataDirectory, DatabaseName));
+
+    private static string StampOf(string database)
     {
-        var db = new FileInfo(Path.Combine(dataDirectory, DatabaseName));
+        var db = new FileInfo(database);
         return db.Exists ? $"{db.Length}|{db.LastWriteTimeUtc.Ticks}" : "none";
     }
 
-    private static void WriteStamp(string dataDirectory, string fastDirectory)
+    /// <summary>印を書く。library.db を置き換える間は、前の印と次の印（<paramref name="next"/>）のどちらでも合うことにする。</summary>
+    private static void WriteStamp(string dataDirectory, string fastDirectory, string? next = null)
     {
         var path = Path.Combine(fastDirectory, StampFile);
-        File.WriteAllText(path + ".tmp", Stamp(dataDirectory));
+        File.WriteAllLines(path + ".tmp", next is null ? [Stamp(dataDirectory)] : [Stamp(dataDirectory), next]);
         File.Move(path + ".tmp", path, overwrite: true);
     }
 
@@ -304,9 +307,12 @@ public static class DataMirror
                     BackupDatabase(file.FullName, temp);
                 else
                     file.CopyTo(temp, overwrite: true);
-                File.Move(temp, target.FullName, overwrite: true);
                 if (isDatabase && !walPending)
-                    File.SetLastWriteTimeUtc(target.FullName, modified); // 次回、変わっていなければ写さない
+                    File.SetLastWriteTimeUtc(temp, modified); // 次回、変わっていなければ写さない
+                // 置き換えたあと、終わる前に PC の電源が切れても、次の起動で書き戻していない変更（設定など）を古いもので上書きしない
+                if (target.FullName.Equals(Path.Combine(Path.GetFullPath(to), DatabaseName), StringComparison.OrdinalIgnoreCase))
+                    WriteStamp(to, from, StampOf(temp));
+                File.Move(temp, target.FullName, overwrite: true);
                 if (isDatabase)
                 {
                     File.Delete(target.FullName + "-wal");

@@ -46,8 +46,9 @@ public static class DeskChannel
                 {
                     return;
                 }
-                catch (IOException)
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
+                    // 一度つくれなかっただけで、待ち受けをやめない
                     try { await Task.Delay(500, cancel); }
                     catch (OperationCanceledException) { return; }
                 }
@@ -71,8 +72,8 @@ public static class DeskChannel
                     var bytes = new byte[length];
                     await pipe.ReadExactlyAsync(bytes, cancel);
                     var json = JsonNode.Parse(bytes) as JsonObject ?? throw new JsonException();
-                    reply = await handle(new DeskRequest(json["op"]?.GetValue<string>() ?? "", json["args"] as JsonObject ?? [],
-                        json["hideR18"]?.GetValue<bool>() ?? false), cancel);
+                    reply = await handle(new DeskRequest(json["op"] is JsonValue op && op.TryGetValue<string>(out var name) ? name : "", json["args"] as JsonObject ?? [],
+                        json["hideR18"] is JsonValue hide && hide.TryGetValue<bool>(out var on) && on), cancel);
                 }
                 catch (Exception e) when (e is JsonException or InvalidDataException or FormatException)
                 {

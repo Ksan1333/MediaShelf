@@ -50,7 +50,7 @@ public sealed partial class ShellViewModel
             StatusText = error;
             return;
         }
-        _library.SaveGameSettings(work, edited);
+        await Task.Run(() => _library.SaveGameSettings(work, edited));
         StatusText = $"「{row.Title}」の起動の設定を保存しました（{edited.ExePath}"
             + (edited.Arguments.Count > 0 ? $"、引数 {edited.Arguments.Count} 個" : "") + "）";
     }
@@ -91,6 +91,11 @@ public sealed partial class ShellViewModel
                 details, "展開"))
         {
             StatusText = $"展開しませんでした（「{row.Title}」は ZIP のままです）";
+            return;
+        }
+        if (IsScanning)
+        {
+            StatusText = "走査中は展開できません。終わってからもう一度選んでください"; // 確かめている間に走査が始まった
             return;
         }
 
@@ -169,7 +174,7 @@ public sealed partial class ShellViewModel
             if (exe is null)
                 return;
             settings = new GameSettings(exe, saved?.Arguments ?? [], saved?.WorkingDirectory);
-            _library.SaveGameSettings(work, settings);
+            await Task.Run(() => _library.SaveGameSettings(work, settings));
         }
 
         if (GameCandidates.Resolve(folder, settings, candidates) is not { } launch)
@@ -198,9 +203,22 @@ public sealed partial class ShellViewModel
         }
         var work = row.Work;
         var ui = SynchronizationContext.Current;
-        _runningGames[work.Id] = DateTime.UtcNow;
+        if (!_runningGames.TryAdd(work.Id, DateTime.UtcNow))
+        {
+            StatusText = $"「{row.Title}」は起動中です（終わると遊んだ時間を記録します）";
+            return false;
+        }
         var games = _games!;
-        var result = await Task.Run(() => games.Launch(launch, played => OnGameExited(work, played, ui)));
+        LaunchResult result;
+        try
+        {
+            result = await Task.Run(() => games.Launch(launch, played => OnGameExited(work, played, ui)));
+        }
+        catch
+        {
+            _runningGames.TryRemove(work.Id, out _); // 残すと、次から「起動中です」のままになる
+            throw;
+        }
         if (result == LaunchResult.Started)
             SavePlayback(work, 0, 0); // 最後に起動した日時（最終利用日）
         else

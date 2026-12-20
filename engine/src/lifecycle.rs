@@ -56,10 +56,10 @@ pub fn is_passive(cmd: &str) -> bool {
     )
 }
 
-/// 仕事があるか（生成・予約・アップスケール・ダウンロード・モデルの移動）。時刻を決めた予約だけなら、ないとみなす。
+/// 仕事があるか（生成・予約・アップスケール・ダウンロード・作例の保存・モデルの移動）。時刻を決めた予約だけなら、ないとみなす。
 fn busy(app: &AppHandle) -> bool {
     let s = app.state::<AppState>();
-    if s.running.load(Ordering::SeqCst) || s.downloads.any() || app.state::<UpscaleQueue>().busy() || crate::tool_install::any_running() {
+    if s.running.load(Ordering::SeqCst) || s.downloads.any() || app.state::<UpscaleQueue>().busy() || app.state::<crate::refs::RefJobs>().any() || app.state::<crate::archive::Moves>().any() || crate::tool_install::any_running() {
         return true;
     }
     let paused = s.queue_paused.load(Ordering::SeqCst);

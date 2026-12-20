@@ -43,7 +43,14 @@ public static partial class SeriesGrouper
     private static partial Regex Spaces();
 
     /// <summary>名前をそろえる：NFKC（全角・半角をそろえる）、続けた空白を 1 つに。</summary>
-    public static string Normalize(string s) => Spaces().Replace(s.Normalize(NormalizationForm.FormKC), " ").Trim();
+    public static string Normalize(string s) => Spaces().Replace(Nfkc(s), " ").Trim();
+
+    /// <summary>NFKC。文字の形が壊れた名前（片割れのサロゲート）は、そのまま使う。</summary>
+    internal static string Nfkc(string s)
+    {
+        try { return s.Normalize(NormalizationForm.FormKC); }
+        catch (ArgumentException) { return s; }
+    }
 
     private static string KeyOf(string baseTitle) => baseTitle.Trim(' ', '-', '_', ':', '・', '~', '〜').ToLowerInvariant();
 

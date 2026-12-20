@@ -433,6 +433,7 @@ public sealed partial class LibraryService
                 cancelled = true;
                 break;
             }
+            LetOthersGo();
             var (file, keep, similar) = (removals[i].File, removals[i].Keep, removals[i].Similar);
             progress?.Report((i, removals.Count, file.FullPath));
             string? reason;
@@ -665,7 +666,7 @@ public sealed partial class LibraryService
                 lastProblem = $"残すファイルが見つかりません: {other.FullPath}";
                 continue;
             }
-            var (outcome, detail) = ContentVerifier.CompareBytes(file.FullPath, other.FullPath, cancellationToken: cancellationToken);
+            var (outcome, detail) = ContentVerifier.CompareBytes(file.FullPath, other.FullPath, new ProgressRelay<long>(_ => LetOthersGo()), cancellationToken);
             if (outcome == VerifyOutcome.Same)
             {
                 same = other;

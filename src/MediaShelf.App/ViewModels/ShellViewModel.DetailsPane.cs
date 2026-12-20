@@ -81,7 +81,8 @@ public sealed partial class ShellViewModel
     private async Task LoadDetailsAsync(WorkRow row, string? fullPath, int load)
     {
         var image = row.Work.Unit == WorkUnit.File && row.Kind is MediaKind.Image;
-        var (stamp, details) = await Task.Run(() => (WorkInfo.ReadStamp(fullPath), image ? ImageDetails.Read(fullPath) : []));
+        var (stamp, details) = await Task.Run<(FileStamp?, IReadOnlyList<InfoRow>)>(() =>
+            load != Volatile.Read(ref _detailsLoad) ? default : (WorkInfo.ReadStamp(fullPath), image ? ImageDetails.Read(fullPath) : [])); // 矢印キーで通り過ぎた作品は読まない
         if (load != _detailsLoad)
             return;
         DetailsRows = [.. WorkInfo.Build(row, fullPath, stamp), .. details];

@@ -10,7 +10,7 @@ public static class ContentSearch
     /// </summary>
     public static string Clean(string text)
     {
-        var source = Repair(text).Normalize(NormalizationForm.FormKC);
+        var source = Repair(text).Nfkc();
         var clean = new StringBuilder(source.Length);
         var gap = false;
         foreach (var c in source)

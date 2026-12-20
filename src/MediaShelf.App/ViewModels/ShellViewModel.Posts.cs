@@ -67,6 +67,11 @@ public sealed partial class ShellViewModel
                     foreach (var (row, files) in task.Result)
                         row.PostFiles = files;
                 }
+                else
+                {
+                    foreach (var row in rows)
+                        row.PostFiles = null; // 読めなかった: 次に並べたときに読み直す
+                }
             }, ui);
         _postFilesLoad = Task.WhenAll(previous, load);
     }

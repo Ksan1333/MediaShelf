@@ -277,7 +277,7 @@ public sealed partial class DownloadService
         foreach (var a in arguments) psi.ArgumentList.Add(a);
         using var process = Process.Start(psi) ?? throw new InvalidOperationException("ffmpeg を起動できませんでした。");
         lock (processes) processes.Add(process);
-        job.CancelDownload = () => { try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { } };
+        job.CancelDownload = () => { try { process.Kill(entireProcessTree: true); } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { } };
         try
         {
             if (ct.IsCancellationRequested) job.CancelDownload();

@@ -965,6 +965,7 @@ public static partial class VolumeBundles
         while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            Core.Jobs.JobPause.Checkpoint();
             hash.AppendData(buffer, 0, read);
             target.Write(buffer, 0, read);
             copied?.Invoke(read);

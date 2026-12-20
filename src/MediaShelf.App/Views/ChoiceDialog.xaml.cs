@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace MediaShelf.App.Views;
@@ -23,5 +24,10 @@ public partial class ChoiceDialog : Window
             DialogResult = true;
     }
 
-    private void OnDoubleClick(object sender, MouseButtonEventArgs e) => OnOk(sender, e);
+    private void OnDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        // スクロールバーを続けて押しても決めない
+        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(Options, source) is not null)
+            OnOk(sender, e);
+    }
 }

@@ -62,6 +62,7 @@ public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAs
             if (!File.Exists(exe)) throw new EngineException("生成エンジンのファイル（engine\\kiln-engine.exe）が見つかりません。MediaShelf を入れ直してください");
             if (OldKilnRunning()) throw new EngineException("前の Kiln が開いています。同じデータを使うので、Kiln を閉じてからもう一度試してください");
             Set(EngineState.Starting);
+            await LeaveOldAsync(ct).ConfigureAwait(false);
             try { return await StartAsync(ct).ConfigureAwait(false); }
             catch
             {
@@ -183,6 +184,17 @@ public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAs
         Set(EngineState.Stopped);
     }
 
+    /// <summary>つながりだけ切れた前のエンジンが終わるのを待つ（終わらなければ終わらせる）。同じ kiln.db を 2 つのエンジンで使わない。</summary>
+    async Task LeaveOldAsync(CancellationToken ct)
+    {
+        if (process is not { } old) return;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        try { await old.WaitForExitAsync(limit.Token).ConfigureAwait(false); }
+        catch (Exception e) when (e is InvalidOperationException || (e is OperationCanceledException && !ct.IsCancellationRequested)) { }
+        await CleanupAsync().ConfigureAwait(false);
+    }
+
     async Task CleanupAsync()
     {
         var (c, p) = (client, process);
@@ -190,7 +202,7 @@ public sealed class EngineHost(string exe, string ksanHome, TimeSpan idle) : IAs
         process = null;
         if (c is not null) await c.DisposeAsync().ConfigureAwait(false);
         if (p is null) return;
-        try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        try { if (!p.HasExited) p.Kill(entireProcessTree: true); } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
         p.Dispose();
     }
 

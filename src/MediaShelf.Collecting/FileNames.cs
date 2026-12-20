@@ -49,7 +49,7 @@ public static partial class FileNames
         foreach (var ch in s)
             sb.Append(ch < 32 || "<>:\"/\\|?*".Contains(ch) ? '_' : ch);
         s = Spaces().Replace(sb.ToString(), " ").Trim().TrimEnd('.', ' ');
-        if (s.Length > MaxTitleLength) s = s[..MaxTitleLength].TrimEnd('.', ' ');
+        if (s.Length > MaxTitleLength) s = s.Cut(MaxTitleLength).TrimEnd('.', ' ');
         return s;
     }
 

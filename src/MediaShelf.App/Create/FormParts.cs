@@ -168,15 +168,20 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
     {
         var box = new ComboBox { Style = Style("Pick"), Tag = hint };
         AutomationProperties.SetName(box, name);
+        List<(string Value, string Label)> shown = [];
         void Fill()
         {
-            box.Items.Clear();
             var now = get();
             var list = options();
             if (now.Length > 0 && list.All(o => !SameName(o.Value, now)))
                 list = [(now, CreatePages.Short(now) + "（見つかりません）"), .. list];
-            foreach (var (value, label) in list)
-                box.Items.Add(new ComboBoxItem { Content = label, Tag = value, IsSelected = SameName(value, now) });
+            if (!list.SequenceEqual(shown) || box.Items.Count == 0)
+            {
+                box.Items.Clear();
+                foreach (var (value, label) in shown = [.. list])
+                    box.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+            }
+            box.SelectedItem = box.Items.OfType<ComboBoxItem>().FirstOrDefault(i => SameName((string)i.Tag, now));
         }
         Filling = true;
         Fill();
@@ -188,7 +193,11 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
             set(value);
             Changed();
         };
-        Refresh += Fill;
+        Refresh += () =>
+        {
+            if (!box.IsDropDownOpen)
+                Fill();
+        };
         // 開くたびに読み直す（ほかの画面で、選べるものが増えていることがある）
         box.DropDownOpened += (_, _) =>
         {

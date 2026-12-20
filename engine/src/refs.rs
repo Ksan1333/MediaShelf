@@ -14,7 +14,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -36,13 +36,37 @@ pub struct RefJobs {
     limit: Arc<Semaphore>,
     /// 進めている仕事の中止の印
     cancels: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// 動いている仕事の数（保存のあとに Civitai へ反映している間も含む）
+    active: AtomicUsize,
+}
+
+/// 仕事が動いている間だけ数える。
+struct Working(AppHandle);
+
+impl Working {
+    fn begin(app: &AppHandle) -> Self {
+        app.state::<RefJobs>().active.fetch_add(1, Ordering::SeqCst);
+        Self(app.clone())
+    }
+}
+
+impl Drop for Working {
+    fn drop(&mut self) {
+        self.0.state::<RefJobs>().active.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl RefJobs {
+    /// 動いている仕事があるか。
+    pub fn any(&self) -> bool {
+        self.active.load(Ordering::SeqCst) > 0
+    }
+
     pub fn new() -> Self {
         Self {
             limit: Arc::new(Semaphore::new(2)),
             cancels: Mutex::new(HashMap::new()),
+            active: AtomicUsize::new(0),
         }
     }
 }
@@ -553,8 +577,15 @@ pub fn start_save(app: AppHandle, req: SaveRequest) -> Result<String, String> {
         .insert(key.clone(), cancel.clone());
     let _ = app.emit("refs-save", update.clone());
     let limit = app.state::<RefJobs>().limit.clone();
+    let working = Working::begin(&app);
     crate::host::async_runtime::spawn(async move {
-        let permit = limit.acquire_owned().await;
+        let _working = working;
+        let Some(permit) = materials::wait_turn(limit, &cancel).await else {
+            app.state::<RefJobs>().cancels.lock().unwrap().remove(&update.key);
+            update.state = "cancelled";
+            let _ = app.emit("refs-save", update);
+            return;
+        };
         let s = materials::settings(&app);
         let client = CivitaiClient::new(s.civitai_base.clone(), materials::token());
         let mut errors: Vec<String> = Vec::new();

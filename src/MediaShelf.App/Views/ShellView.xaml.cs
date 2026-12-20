@@ -66,6 +66,7 @@ public partial class ShellView : UserControl
             if (e.NewValue is ShellViewModel shell)
             {
                 shell.PropertyChanged += OnShellChanged;
+                shell.Jobs.ShowOn(new System.Windows.Threading.DispatcherSynchronizationContext(Dispatcher));
                 KeyTip.Map = shell.KeyMap; // メニューとツールチップのキー（どの窓も同じ割り当て）
                 shell.RevealItemRequested += List.OnRevealItem;
                 shell.RailChanged += List.QueueDateRail;
@@ -484,7 +485,8 @@ public partial class ShellView : UserControl
         }
         if (shell.IsVideoFull && shell.Player is { } video && !galleryKeys)
         {
-            OnPlayerKey(shell, video, pressed.Key);
+            if (!isRepeat || CanHold(pressed, video: true))
+                OnPlayerKey(shell, video, pressed.Key);
             return true; // 動画だけのときは一覧を操作しない
         }
         // v0.71.0: 画面のタブ。Ctrl+T 新しいタブ・Ctrl+W 閉じる・Ctrl+Tab 次・Ctrl+Shift+Tab 前（文字を入力中でも、2026-11-12 からビューアを出しているときも効かせる）
@@ -500,7 +502,8 @@ public partial class ShellView : UserControl
         };
         if (tabCommand is not null)
         {
-            tabCommand.Execute(null);
+            if (!isRepeat || key == Key.Tab) // 押し続けて、タブを次々に閉じない
+                tabCommand.Execute(null);
             return true;
         }
         // 2026-12-16: 操作を探す（Ctrl+Shift+P）・場所を入力して開く（Ctrl+L。Alt+D でも。サイトの画面では URL の欄）
@@ -519,7 +522,8 @@ public partial class ShellView : UserControl
         }
         if (shell.Viewer is { } viewer && !galleryKeys)
         {
-            OnViewerKey(shell, viewer, pressed.Key);
+            if (!isRepeat || CanHold(pressed, video: false))
+                OnViewerKey(shell, viewer, pressed.Key);
             return true; // ビューアを出しているときは一覧を操作しない
         }
         if (galleryKeys && key == Key.Escape && modifiers == ModifierKeys.None && !typing)
@@ -581,7 +585,7 @@ public partial class ShellView : UserControl
             // 2026-11-13: フォルダー画面のファイルは、エクスプローラーから開いたファイルと同じ操作
             (ModifierKeys.None, Key.F5) when folder => shell.ReloadFolderCommand,
             (ModifierKeys.None, Key.F2) when !typing => shell.RenameSelectionAction,
-            (ModifierKeys.None, Key.Delete) when !typing && !(isRepeat && shell.SelectedItem is GroupCard) => shell.DeleteSelectionAction,
+            (ModifierKeys.None, Key.Delete) when !typing => isRepeat || !shell.IsNewListDelete() ? null : shell.DeleteSelectionAction,
             (ModifierKeys.Control, Key.A) when !typing && shell.IsGalleryPage => shell.SelectAllCommand,
             // 2026-11-22: 切り取り・コピー・貼り付け・新しいフォルダー（エクスプローラーと同じキー）
             (ModifierKeys.Control, Key.X) when !typing && shell.IsGalleryPage && !isRepeat => new ParameterCommand(shell.CopyToClipboardCommand, "cut"),
@@ -661,6 +665,19 @@ public partial class ShellView : UserControl
         else
             command?.Execute(null);
     }
+
+    /// <summary>
+    /// 押し続けて効かせてよいキー（送り・早送り・音量・拡大）。ほかは 1 回だけ効かせる
+    /// （Esc を長く押すと、全画面をやめたあとビューアまで閉じる。F11・再生は、入れたり切ったりを繰り返す）。
+    /// </summary>
+    internal static bool CanHold(KeyChord pressed, bool video) => pressed.Key switch
+    {
+        Key.Left or Key.Right => !pressed.Modifiers.HasFlag(ModifierKeys.Control), // Ctrl+←→ は次の巻・次の作品
+        Key.Up or Key.Down or Key.PageUp or Key.PageDown => true,
+        Key.OemOpenBrackets or Key.OemCloseBrackets => video,
+        Key.Space or Key.Back or Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract => !video,
+        _ => false,
+    };
 
     /// <summary>見ている作品に★を付けるキー（1〜6。0 で外す。2026-12-16）。Ctrl+0 は「画面に合わせる」なので、ほかのキーと一緒のときは効かせない。</summary>
     private static bool OnRatingKey(ShellViewModel shell, Key key)

@@ -156,7 +156,10 @@ public sealed partial class LibraryService
     public HashSet<string> LockedPaths(bool evenOpened = false) =>
         FullPathsOf(store.GetCollectedPaths(lockedOnly: true, evenOpened ? null : OpenedLocks)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    private (string Stamp, bool EvenOpened, DateTime At, LockedFiles Files)? _lockedFiles;
+    private sealed record KnownLocks(string Stamp, DateTime At, LockedFiles Files);
+
+    /// <summary>画面の分と、開けていても隠す分（スマホ）。別々のスレッドから来るので、1 つの参照で入れ替える。</summary>
+    private readonly KnownLocks?[] _lockedFiles = new KnownLocks?[2];
 
     /// <summary>
     /// 鍵のかかったコレクションの作品のファイル・フォルダー（フォルダー画面・スマホの公開フォルダー・見張り・重複で、名前を出さないため）。裏で呼ぶ。
@@ -170,7 +173,7 @@ public sealed partial class LibraryService
             return loose.Count == 0 ? Services.LockedFiles.None : new(loose);
         var locks = LockStamp() + string.Join(',', OpenedLocks.Order(StringComparer.Ordinal));
         var stamp = $"{store.GetWorksToken() ?? store.BeginWorksSnapshot()}{locks}/{loose.Count}";
-        if (_lockedFiles is { } known && known.EvenOpened == evenOpened && (known.Stamp == stamp
+        if (Volatile.Read(ref _lockedFiles[evenOpened ? 1 : 0]) is { } known && (known.Stamp == stamp
             || (rules.Count > 0 && known.Stamp.EndsWith($"{locks}/{loose.Count}", StringComparison.Ordinal) && DateTime.UtcNow - known.At < TimeSpan.FromMinutes(1))))
             return known.Files;
         var locked = LockedWorks(evenOpened: evenOpened);
@@ -187,7 +190,7 @@ public sealed partial class LibraryService
                 loose.Add(Path.Combine(root, work.SourcePath));
         }
         var files = new LockedFiles(loose);
-        _lockedFiles = (stamp, evenOpened, DateTime.UtcNow, files);
+        Volatile.Write(ref _lockedFiles[evenOpened ? 1 : 0], new(stamp, DateTime.UtcNow, files));
         return files;
     }
 

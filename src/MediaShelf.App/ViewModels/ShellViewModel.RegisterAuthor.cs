@@ -108,9 +108,18 @@ public sealed partial class ShellViewModel
         name = name.Trim();
         if (Path.GetDirectoryName(row.Work.SourcePath) is { Length: > 0 } parent)
             _registeredAuthors[row.Work.RootId + "|" + parent] = name;
-        var folder = await Task.Run(() => CreateAuthorFolder(row, name));
+        MoveDestination? made = null;
+        if (AuthorFolderTarget(row) is { } target)
+        {
+            var path = Path.Combine(target.FullPath, AuthorFolderName(name));
+            if (await Task.Run(() => MakeFolder(path)))
+            {
+                _authorFolders.Add(path);
+                made = AuthorDestination(target, AuthorFolderName(name), MoveToCommand);
+            }
+        }
         RefreshAuthorDestinations();
-        return (name, folder);
+        return (name, made);
     }
 
     /// <summary>作品の作者の名前の候補（新着の整理の「作者別」と同じ。分からなければ null）。</summary>
@@ -154,47 +163,45 @@ public sealed partial class ShellViewModel
         return list;
     }
 
-    /// <summary>裏で: 作品のメディアの対象フォルダーに「作者^名前」を作る（あれば何もしない）。そのフォルダーを入れる先として返す。</summary>
-    private MoveDestination? CreateAuthorFolder(WorkRow row, string name)
+    /// <summary>作者のフォルダーを作る対象フォルダー（なければ null）。</summary>
+    private (string RootId, string RelativePath, string FullPath, string MediaName)? AuthorFolderTarget(WorkRow row)
     {
-        var folderName = AuthorFolderName(name);
         // 作品の入っているフォルダーと同じ対象フォルダーがあればそこだけ（マンガの @tmp の作品はマンガのフォルダー）。なければ最初の 1 つ
         var folders = AuthorMediaFolders(row);
         var target = folders.Where(f => row.Work.RootId == f.RootId
                 && (f.RelativePath.Length == 0 || row.Work.SourcePath.StartsWith(f.RelativePath + "\\", StringComparison.OrdinalIgnoreCase)))
             .OrderByDescending(f => f.RelativePath.Length).FirstOrDefault(); // いちばん近い（深い）対象フォルダー
-        if (target.FullPath is null && folders.Count > 0)
-            target = folders[0];
-        if (target.FullPath is null)
-            return null;
-        var path = Path.Combine(target.FullPath, folderName);
+        return target.FullPath is not null ? target : folders.Count > 0 ? folders[0] : null;
+    }
+
+    /// <summary>裏で: フォルダーを作る（あれば何もしない）。作れなければ false（集めるの登録は済んでいる）。</summary>
+    private bool MakeFolder(string path)
+    {
         try
         {
             using var own = _library.OwnChanges.Begin();
             if (!Directory.Exists(path))
                 Directory.CreateDirectory(path);
-            return AuthorDestination(target, folderName, MoveToCommand);
+            return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            return null; // 作れなくても、集めるの登録は済んでいる
+            return false;
         }
     }
 
-    /// <summary>作品の作者のフォルダー（作品のメディアの対象フォルダーのすぐ下の「作者^名前」で、あるもの）。</summary>
-    private List<MoveDestination> AuthorDestinationsFor(WorkRow? row, System.Windows.Input.ICommand command)
+    /// <summary>あると分かっている作者のフォルダー（フルパス）。選ぶたびに裏で確かめ直す。</summary>
+    private readonly HashSet<string> _authorFolders = new(StringComparer.OrdinalIgnoreCase);
+
+    private int _authorFolderCheck;
+
+    /// <summary>作品の作者のフォルダーの候補（作品のメディアの対象フォルダーのすぐ下の「作者^名前」。あるとは限らない）。</summary>
+    private List<(string FullPath, MoveDestination Destination)> AuthorDestinationsFor(WorkRow? row, System.Windows.Input.ICommand command)
     {
         if (row is null || !IsInboxPage || IsLoose(row.Work) || AuthorNameOf(row) is not { } name)
             return [];
         var folderName = AuthorFolderName(name);
-        var list = new List<MoveDestination>();
-        foreach (var folder in AuthorMediaFolders(row))
-        {
-            if (!Directory.Exists(Path.Combine(folder.FullPath, folderName)))
-                continue;
-            list.Add(AuthorDestination(folder, folderName, command));
-        }
-        return list;
+        return [.. AuthorMediaFolders(row).Select(f => (Path.Combine(f.FullPath, folderName), AuthorDestination(f, folderName, command)))];
     }
 
     private MoveDestination AuthorDestination((string RootId, string RelativePath, string FullPath, string MediaName) folder, string folderName,
@@ -216,8 +223,30 @@ public sealed partial class ShellViewModel
     private void RefreshAuthorDestinations()
     {
         OnPropertyChanged(nameof(RegisterAndMoveText));
-        AuthorDestinations = AuthorDestinationsFor(IsInboxPage ? SelectedWork : null, MoveToCommand);
-        ActionAuthorDestinations = AuthorDestinationsFor(IsInboxPage ? ActionSingle : null, ActionMoveToCommand);
+        var check = ++_authorFolderCheck;
+        var listed = AuthorDestinationsFor(IsInboxPage ? SelectedWork : null, MoveToCommand);
+        var viewed = AuthorDestinationsFor(IsInboxPage ? ActionSingle : null, ActionMoveToCommand);
+        ShowAuthorDestinations(listed, viewed); // まず、前に確かめたもので出す
+        List<string> paths = [.. listed.Concat(viewed).Select(d => d.FullPath).Distinct(StringComparer.OrdinalIgnoreCase)];
+        if (paths.Count > 0)
+            _ = CheckAsync();
+
+        async Task CheckAsync()
+        {
+            // 眠っている HDD は回り出すまで返らないので、画面の外で確かめる
+            var found = await _drives.QueryAsync(() => check == Volatile.Read(ref _authorFolderCheck) ? paths.Where(Directory.Exists).ToList() : null);
+            if (found is null || check != _authorFolderCheck || found.Count == paths.Count(_authorFolders.Contains) && found.All(_authorFolders.Contains))
+                return;
+            _authorFolders.ExceptWith(paths);
+            _authorFolders.UnionWith(found);
+            ShowAuthorDestinations(listed, viewed);
+        }
+    }
+
+    private void ShowAuthorDestinations(List<(string FullPath, MoveDestination Destination)> listed, List<(string FullPath, MoveDestination Destination)> viewed)
+    {
+        AuthorDestinations = [.. listed.Where(d => _authorFolders.Contains(d.FullPath)).Select(d => d.Destination)];
+        ActionAuthorDestinations = [.. viewed.Where(d => _authorFolders.Contains(d.FullPath)).Select(d => d.Destination)];
         DestinationMenu = [.. AuthorDestinations, .. RecentDestinations, .. DestinationGroups];
         PaneDestinations = [.. AuthorDestinations.Concat(RecentDestinations).Concat(Destinations)
             .DistinctBy(d => (d.RootId, d.RelativePath.ToUpperInvariant())).Take(PaneDestinationCount)];

@@ -106,18 +106,34 @@ public partial class ModelsPage : UserControl, ICreatePage
         ComfyUpdateButton.IsEnabled = false;
         await ComfyUpdate.UpdateAsync(_shell, _hub);
         ComfyUpdateButton.IsEnabled = true;
-        ShowRows();
+        Loading = LoadAsync();
     }
+
+    private int _loadTurn;
+    private string? _comfyVersion;
 
     private async Task LoadAsync()
     {
         _stale = false;
+        var turn = ++_loadTurn;
         try
         {
-            (_models, _usage) = await Task.Run(() => _hub.IsReady ? (_hub.Models.List(), _hub.Store.Usage()) : ([], []));
+            List<LocalModel> models = [];
+            Dictionary<string, KilnUse> usage = [];
+            string? version = null;
+            await Task.Run(() =>
+            {
+                if (_hub.IsReady)
+                    (models, usage) = (_hub.Models.List(), _hub.Store.Usage());
+                version = ComfyUpdate.VersionOf(_hub);
+            });
+            if (turn != _loadTurn)
+                return; // もっと新しい読み込みが始まっている
+            (_models, _usage, _comfyVersion) = (models, usage, version);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException)
         {
+            _stale = true;
             _shell.StatusText = "モデルの一覧を読めませんでした: " + e.Message;
         }
         ShowRows();
@@ -130,7 +146,7 @@ public partial class ModelsPage : UserControl, ICreatePage
         OffText.Text = off.Count == 0 ? "なし" : $"{off.Count:N0} 件・{Sizes.Text(off.Sum(m => m.Size))}";
         ArchiveText.Text = _hub.IsReady && _hub.Store.ArchiveRoot is { } archive ? archive : "まだ決めていません";
         ArchiveText.ToolTip = ArchiveText.Text;
-        var old = ModelFamilies.NeedsNewer([.. on.Where(m => m.Kind == "Checkpoint").Select(m => m.Family)], ComfyUpdate.VersionOf(_hub));
+        var old = ModelFamilies.NeedsNewer([.. on.Where(m => m.Kind == "Checkpoint").Select(m => m.Family)], _comfyVersion);
         ComfyOld.Visibility = old is null ? Visibility.Collapsed : Visibility.Visible;
         ComfyOldText.Text = old is { } need ? $"{ModelFamilies.Label(need.Family)} には ComfyUI の更新が要ります（今は {need.Have}、要るのは {need.Need} 以上）" : "";
         (TabAll.Tag, TabOn.Tag, TabOff.Tag) = ($"{_models.Count:N0}", $"{on.Count:N0}", $"{off.Count:N0}");
@@ -146,7 +162,13 @@ public partial class ModelsPage : UserControl, ICreatePage
                 rows.Add(new ModelRow($"{(group.Key.Length > 0 ? $"{label}（{group.Key}）" : label)}　{items.Count:N0}", null, null));
                 rows.AddRange(items);
             }
+        var (picked, at) = ((List.SelectedItem as ModelRow)?.File, Views.ScrollMemory.ScrollerIn(List)?.VerticalOffset ?? 0);
         List.ItemsSource = rows;
+        if (picked is { Length: > 0 })
+            List.SelectedItem = rows.Find(r => r.File == picked);
+        if (words.SequenceEqual(_shownWords)) // ON・OFF や読み直しでは、見ている所から動かさない
+            Views.ScrollMemory.ScrollerIn(List)?.ScrollToVerticalOffset(at);
+        _shownWords = words;
 
         Heads.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -157,6 +179,8 @@ public partial class ModelsPage : UserControl, ICreatePage
         if (_shown)
             _shell.CreateCountText = $"{shown.Count:N0} 件・{Sizes.Text(shown.Sum(m => m.Size))}";
     }
+
+    private string[] _shownWords = [];
 
     private static bool Has(LocalModel m, string word) => m.Title.Contains(word, StringComparison.OrdinalIgnoreCase) || m.Name.Contains(word, StringComparison.OrdinalIgnoreCase)
         || m.BaseModel.Contains(word, StringComparison.OrdinalIgnoreCase) || m.Sidecar?.TrainedWords.Any(t => t.Contains(word, StringComparison.OrdinalIgnoreCase)) == true;
@@ -206,6 +230,9 @@ public partial class ModelsPage : UserControl, ICreatePage
     /// <summary>Civitai のタグ（カテゴリー）を付随情報に書き足す。続けて頼みすぎないように、エンジンが 1 つずつ間をあけて聞く。</summary>
     private async Task FillGenresAsync(List<LocalModel> loras)
     {
+        if (_fillingGenres)
+            return;
+        _fillingGenres = true;
         var activity = _shell.BeginActivity("LoRAのジャンルを調べています");
         var filled = 0;
         try
@@ -218,9 +245,15 @@ public partial class ModelsPage : UserControl, ICreatePage
             _shell.StatusText = $"{filled:N0} 個のLoRAのタグを書き足しました" + (filled < loras.Count ? $"（{loras.Count - filled:N0} 個は調べられませんでした）" : "");
         }
         catch (EngineException e) { _shell.StatusText = e.Message; }
-        finally { _shell.EndActivity(activity); }
+        finally
+        {
+            _fillingGenres = false;
+            _shell.EndActivity(activity);
+        }
         _hub.RaiseModels();
     }
+
+    private bool _fillingGenres;
 
     // ---- ON・OFF ----
 
@@ -246,7 +279,7 @@ public partial class ModelsPage : UserControl, ICreatePage
             await _hub.Models.SetActiveAsync(model, active, new Progress<double>(p => row.Percent = p * 100));
             _shell.StatusText = active ? $"「{row.Name}」をComfyUIに戻しました" : $"「{row.Name}」を退避先へ移しました";
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException)
         {
             _shell.StatusText = $"「{row.Name}」を移せませんでした: {e.Message}";
         }
@@ -337,8 +370,9 @@ public partial class ModelsPage : UserControl, ICreatePage
     {
         if (!_shell.ConfirmCreate($"「{row.Name}」を削除しますか？", "モデルのファイルと付随情報をごみ箱に入れます。", [row.File, row.SizeText], "ごみ箱に入れる"))
             return;
-        var error = await Task.Run(() => _hub.Models.Delete(row.Model!));
-        _shell.StatusText = error ?? $"「{row.Name}」をごみ箱に入れました";
+        string? error = null;
+        var failed = await _hub.TryAsync(() => Task.Run(() => error = _hub.Models.Delete(row.Model!)));
+        _shell.StatusText = failed ?? error ?? $"「{row.Name}」をごみ箱に入れました";
         _hub.RaiseModels();
     }
 }

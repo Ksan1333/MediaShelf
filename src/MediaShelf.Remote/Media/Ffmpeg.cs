@@ -56,13 +56,37 @@ public static class Ffmpeg
             using var p = Process.Start(Command(exe, ["-version"]));
             if (p is null) return null;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            var first = await p.StandardOutput.ReadLineAsync(cts.Token);
-            await p.WaitForExitAsync(cts.Token);
+            string? first;
+            try
+            {
+                first = await p.StandardOutput.ReadLineAsync(cts.Token);
+                await p.WaitForExitAsync(cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                await KillAsync(p);
+                return null;
+            }
             return first is null ? null : ParseVersion(first.Trim());
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or OperationCanceledException or InvalidOperationException)
         {
             return null;
+        }
+    }
+
+    /// <summary>止めて、終わるのを少し待つ（止められなくても投げない）。</summary>
+    internal static async Task KillAsync(Process p)
+    {
+        try
+        {
+            p.Kill(entireProcessTree: true);
+            using var wait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await p.WaitForExitAsync(wait.Token);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException or NotSupportedException or OperationCanceledException)
+        {
+            // もう終わった・終わらせられない
         }
     }
 
@@ -96,7 +120,7 @@ public static class Ffmpeg
             }
             catch (OperationCanceledException)
             {
-                try { p.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                await KillAsync(p);
                 return ct.IsCancellationRequested ? "やめました" : "ffmpeg が時間内に終わりませんでした";
             }
             return p.ExitCode == 0 ? null : $"ffmpeg が失敗しました: {(await err).Trim()}";

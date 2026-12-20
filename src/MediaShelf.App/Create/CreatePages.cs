@@ -107,9 +107,9 @@ internal static class CreatePages
     }
 
     /// <summary>フォルダー画面で開く。なければ false。</summary>
-    public static bool OpenFolder(ShellViewModel shell, string folder)
+    public static async Task<bool> OpenFolderAsync(ShellViewModel shell, string folder)
     {
-        if (!System.IO.Directory.Exists(folder))
+        if (!await Task.Run(() => System.IO.Directory.Exists(folder)))
             return false;
         shell.ShowFolder(folder);
         return true;

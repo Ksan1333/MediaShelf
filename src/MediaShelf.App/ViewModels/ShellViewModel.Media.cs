@@ -161,13 +161,12 @@ public partial class ShellViewModel
     private async Task ScanShownMediaAsync(MediaShelf.Core.Model.MediaDefinition media)
     {
         var matcher = new MediaMatcher(media);
-        if (IsScanning || media.Folders.Count == 0 || _allWorks.Any(matcher.Contains))
-            return;
-        _scanFolders = media.Folders.GroupBy(f => f.RootId, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.RelativePath)], StringComparer.Ordinal);
-        _scanOnly = [.. _scanFolders.Keys];
-        await ScanAllCommand.ExecuteAsync(null);
+        if (media.Folders.Count > 0 && !_allWorks.Any(matcher.Contains))
+            await ScanAsync(FoldersByRoot(media.Folders));
     }
+
+    private static Dictionary<string, IReadOnlyList<string>> FoldersByRoot(IEnumerable<MediaFolder> folders) => folders.GroupBy(f => f.RootId, StringComparer.Ordinal)
+        .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.RelativePath)], StringComparer.Ordinal);
 
     /// <summary>名前を確かめる（空・ほかのメディアや左の一覧の項目と同じは不可）。問題なければ null。</summary>
     public string? ValidateMediaName(string name, string? editingId)
@@ -230,7 +229,7 @@ public partial class ShellViewModel
         // 2026-12-17: フォルダーを選ばなければ MediaShelf が作る
         if (request.Folders is not { Count: > 0 } && LibraryHomePath is not null)
         {
-            if (CreateMediaFolder(request.Name) is not { } made)
+            if (await CreateMediaFolderAsync(request.Name) is not { } made)
                 return;
             request = request with { Folders = [made] };
         }
@@ -530,27 +529,25 @@ public partial class ShellViewModel
         if (writes.Count > 0 || formatWrites.Count > 0)
         {
             StatusText = message;
-            await ScanAllCommand.ExecuteAsync(null);
-            StatusText = writes.Count > 0 ? $"{message}。まとめ方を変えたので走査して反映しました" : $"{message}。投稿ごとに束ねるので走査して反映しました";
+            if (!await ScanAsync())
+                StatusText = $"{message}。{StatusText}";
+            else
+                StatusText = writes.Count > 0 ? $"{message}。まとめ方を変えたので走査して反映しました" : $"{message}。投稿ごとに束ねるので走査して反映しました";
         }
         else if (await RescanIfFormatsChangedAsync(formatsBefore))
         {
-            StatusText = $"{message}。作品にする形式（rar・epub など）が変わったので走査して反映しました";
+            StatusText = _scanFinished ? $"{message}。作品にする形式（rar・epub など）が変わったので走査して反映しました" : $"{message}。{StatusText}";
         }
-        else if (noLongerExcluded.Count > 0 && !IsScanning)
+        else if (noLongerExcluded.Count > 0)
         {
             // 除外をやめたフォルダーだけを走査して戻す
             StatusText = message;
-            _scanFolders = noLongerExcluded.GroupBy(f => f.RootId, StringComparer.Ordinal)
-                .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(f => f.RelativePath)], StringComparer.Ordinal);
-            _scanOnly = [.. _scanFolders.Keys];
-            await ScanAllCommand.ExecuteAsync(null);
-            StatusText = $"{message}。除外をやめたフォルダーを走査しました";
+            StatusText = await ScanAsync(FoldersByRoot(noLongerExcluded)) ? $"{message}。除外をやめたフォルダーを走査しました" : $"{message}。{StatusText}";
         }
-        else if (mergeTurnedOn && folders.Count > 0 && !IsScanning)
+        else if (mergeTurnedOn && folders.Count > 0)
         {
             StatusText = message;
-            await ScanAllCommand.ExecuteAsync(null);
+            await ScanAsync();
             StatusText = $"{message}。{StatusText}";
         }
         else
@@ -568,7 +565,7 @@ public partial class ShellViewModel
     {
         if (ScanFormats.From(_media).SameAs(before))
             return false;
-        await ScanAllCommand.ExecuteAsync(null);
+        await ScanAsync();
         return true;
     }
 

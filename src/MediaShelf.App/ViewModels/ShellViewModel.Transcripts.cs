@@ -171,7 +171,7 @@ public partial class ShellViewModel
         IReadOnlyList<string> folders = [.. _speechFolders];
         if (folders.Count == 0 || !IsWhisperInstalled)
             return;
-        var due = await Task.Run(() => BackgroundIo.Run(() => _library.FindUntranscribed(folders)));
+        var due = await LookAsync(cancel => _library.FindUntranscribed(folders, cancel));
         if (due.Count > 0)
             await TranscribeAsync(due, JobPriority.Scheduled);
     }

@@ -94,7 +94,7 @@ internal static class PlayApi
         private int _side = 960, _level;
         private double _wait = -1;   // 返事までの時間（ミリ秒）のならし
         private int _fast;
-        private bool _hasWindow;
+        private volatile bool _hasWindow;
         private CancellationTokenSource? _audio;
         private volatile bool _closing;
 
@@ -195,8 +195,8 @@ internal static class PlayApi
                     (_level, _wait, _fast) = (_level - 1, -1, 0);
                 else if (_wait >= 140)
                     _fast = 0;
+                _slots.Release(); // 待ちきれずに空けた分と重ならないよう、同じ鍵の中で返す
             }
-            _slots.Release();
         }
 
         private async Task FramesAsync(CancellationToken ct)
@@ -211,8 +211,9 @@ internal static class PlayApi
                     {
                         _sent.Clear();
                         _level = Math.Min(_level + 1, Levels.Length - 1);
+                        if (InFlight - _slots.CurrentCount is > 0 and var free) // 待ちきれなかったすぐあとに返事が来ていれば、その分は空いている
+                            _slots.Release(free);
                     }
-                    _slots.Release(InFlight - _slots.CurrentCount);
                     continue;
                 }
                 int side, quality;
@@ -286,17 +287,23 @@ internal static class PlayApi
         {
             while (!ct.IsCancellationRequested)
             {
-                await SendStateAsync(_hasWindow, ct);
+                await TellStateAsync(ct);
                 await Task.Delay(2000, ct);
             }
         }
 
+        /// <summary>窓のあるなしを変えて知らせる（変えるのは絵を送る側だけ）。</summary>
         private Task SendStateAsync(bool window, CancellationToken ct)
         {
             _hasWindow = window;
+            return TellStateAsync(ct);
+        }
+
+        private Task TellStateAsync(CancellationToken ct)
+        {
             int level;
             lock (_gate) level = _level;
-            return SendTextAsync(new JsonObject { ["t"] = "state", ["window"] = window, ["locked"] = play.IsLocked, ["level"] = level }, ct);
+            return SendTextAsync(new JsonObject { ["t"] = "state", ["window"] = _hasWindow, ["locked"] = play.IsLocked, ["level"] = level }, ct);
         }
 
         private Task SendTextAsync(JsonObject message, CancellationToken ct) => SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, ct);

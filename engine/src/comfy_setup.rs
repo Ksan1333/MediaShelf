@@ -324,7 +324,7 @@ async fn hold_still(app: &AppHandle) -> Result<Kiln, String> {
     let url = state.store.lock().unwrap().settings().map(|s| s.comfy_url).unwrap_or_default();
     let client = kiln_core::comfy::ComfyClient::new(url, "kiln");
     for _ in 0..20 {
-        if client.system_stats().await.is_err() && !state.comfy.is_ours_alive() {
+        if client.system_stats().await.is_err() && !state.comfy.has_child() {
             return Ok(kiln);
         }
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;

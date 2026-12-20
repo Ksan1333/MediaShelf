@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Security.Cryptography;
+using MediaShelf.App.Services;
 
 namespace MediaShelf.App.Collect.Downloads;
 
@@ -44,7 +45,10 @@ public static class ToolInstaller
     }
 
     /// <summary>yt-dlp.exe を取得して、置いた場所を返す。</summary>
-    public static async Task<string> InstallYtDlpAsync(string dataFolder, IProgress<string> progress, CancellationToken ct)
+    public static Task<string> InstallYtDlpAsync(string dataFolder, IProgress<string> progress, CancellationToken ct) =>
+        InTurnAsync(() => GetYtDlpAsync(dataFolder, progress, ct), ct);
+
+    static async Task<string> GetYtDlpAsync(string dataFolder, IProgress<string> progress, CancellationToken ct)
     {
         var folder = ToolsFolder(dataFolder);
         Directory.CreateDirectory(folder);
@@ -66,7 +70,10 @@ public static class ToolInstaller
     }
 
     /// <summary>ffmpeg.exe（と ffprobe.exe）を取得して、ffmpeg.exe の場所を返す。</summary>
-    public static async Task<string> InstallFfmpegAsync(string dataFolder, IProgress<string> progress, CancellationToken ct)
+    public static Task<string> InstallFfmpegAsync(string dataFolder, IProgress<string> progress, CancellationToken ct) =>
+        InTurnAsync(() => GetFfmpegAsync(dataFolder, progress, ct), ct);
+
+    static async Task<string> GetFfmpegAsync(string dataFolder, IProgress<string> progress, CancellationToken ct)
     {
         var folder = ToolsFolder(dataFolder);
         Directory.CreateDirectory(folder);
@@ -97,6 +104,16 @@ public static class ToolInstaller
         }
     }
 
+    /// <summary>設定・YouTube の画面・文字起こしのどこから頼んでも、同じ名前の途中のファイルに書くので、1 つずつ入れる。</summary>
+    static readonly SemaphoreSlim OneAtATime = new(1, 1);
+
+    static async Task<string> InTurnAsync(Func<Task<string>> install, CancellationToken ct)
+    {
+        await OneAtATime.WaitAsync(ct);
+        try { return await install(); }
+        finally { OneAtATime.Release(); }
+    }
+
     static async Task DownloadAsync(string url, string path, string name, IProgress<string> progress, CancellationToken ct)
     {
         try
@@ -109,7 +126,7 @@ public static class ToolInstaller
             var buffer = new byte[81920];
             long done = 0, lastReport = -1;
             int read;
-            while ((read = await source.ReadAsync(buffer, ct)) > 0)
+            while ((read = await source.ReadLiveAsync(buffer, ct)) > 0)
             {
                 await file.WriteAsync(buffer.AsMemory(0, read), ct);
                 done += read;

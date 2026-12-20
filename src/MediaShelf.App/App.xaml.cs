@@ -59,6 +59,7 @@ public partial class App : Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Views.ComboBoxWheel.Register(); // 閉じている選ぶ欄の上でホイールを回しても、値を変えずに画面を送る
         Views.MenuSeparators.Register(); // 2026-11-27: 右クリックメニューの余った区切りを、開くたびに隠す
 
         if (!SnapshotOptions.TryParse(e.Args, out var options, out var error))
@@ -155,14 +156,15 @@ public partial class App : Application
         UiActivity.Mark("起動");
         // 2026-11-13: 画面の処理で思わぬ例外が出ても、作業の途中でアプリごと終わらないようにする（前は受け止めるところがなく、そのまま終了していた。
         // リスト表示で「フォルダーにまとめる」のグループを出すと落ちていた）。crash.log に残し、下の状態欄で知らせて続ける
-        var lastError = "";
+        var lastError = (Text: "", At: long.MinValue);
         DispatcherUnhandledException += (_, args) =>
         {
             args.Handled = true;
             var text = args.Exception.GetBaseException().Message;
-            if (text == lastError)
+            var repeats = text == lastError.Text && Environment.TickCount64 - lastError.At < 3000;
+            lastError = (text, Environment.TickCount64);
+            if (repeats)
                 return; // 描くたびに同じ例外が出るときに、記録と知らせを繰り返さない
-            lastError = text;
             MediaShelf.App.Collect.CrashLog.Write($"画面の処理の例外（続けた）\n{args.Exception}");
             shell.StatusText = $"問題が起きたため、この操作を最後まで行えませんでした（{text}）";
         };
@@ -247,6 +249,7 @@ public partial class App : Application
             _ = shell.WatchUnbundleAsync(CancellationToken.None); // 2026-12-19: 前の形の zip を、PC を使っていないときに 1 巻ずつの zip に分ける
             desk.Ready();
             shell.AnnounceNewFeatures();
+            _ = Task.Run(MediaShelf.Playback.MpvPlayer.Preload); // 初めて動画を開いたときに、画面のスレッドで読み込まない
             _ = shell.ResumeJobsAsync(); // 2026-12-19: 前に閉じたときに途中だった AI のタグ付けの続き
             if (await import is { } imported)
                 shell.StatusText = imported;
@@ -276,6 +279,7 @@ public partial class App : Application
         else
             MainWindow.Show();
         // 2026-12-19: ビューア・ゲーム・全画面・電池などの間は、裏の作業の列を休ませる
+        shell.DiskRests = Services.DiskRest.Show;
         _jobConditions = new System.Windows.Threading.DispatcherTimer(TimeSpan.FromSeconds(2), System.Windows.Threading.DispatcherPriority.Background,
             (_, _) => shell.UpdateJobConditions(hidden: _showHidden is not null), Dispatcher);
         RenderWarmup.Stop(); // 2026-12-15: 先に始めておいた描画の準備（Program）は、ここで役目が終わる

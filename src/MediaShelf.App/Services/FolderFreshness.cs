@@ -36,6 +36,7 @@ public sealed class FolderFreshness(string? stateFile)
     /// <summary>覚えておくフォルダーの数（古いものから忘れる）。</summary>
     public const int Limit = 5000;
 
+    private readonly Lock _gate = new(); // フォルダーを続けて開くと、別々のスレッドから同時に来る
     private Dictionary<string, Seen>? _seen;
 
     private sealed record Seen(string Signature, DateTime CheckedUtc);
@@ -65,8 +66,9 @@ public sealed class FolderFreshness(string? stateFile)
     /// </summary>
     public bool IsStale(string key, FolderListing listing, DateTime? lastScanUtc, IReadOnlyCollection<string> libraryChildren)
     {
-        if (Load().TryGetValue(key, out var seen))
-            return seen.Signature != listing.Signature;
+        lock (_gate)
+            if (Load().TryGetValue(key, out var seen))
+                return seen.Signature != listing.Signature;
         if (lastScanUtc is not { } scanned)
             return true;
         return listing.FolderWriteUtc > scanned
@@ -77,12 +79,15 @@ public sealed class FolderFreshness(string? stateFile)
     /// <summary>今の一覧を覚える（走査し直したあと・変わっていなかったとき）。</summary>
     public void Remember(string key, FolderListing listing)
     {
-        var seen = Load();
-        seen[key] = new Seen(listing.Signature, DateTime.UtcNow);
-        if (seen.Count > Limit)
-            foreach (var old in seen.OrderBy(p => p.Value.CheckedUtc).Take(seen.Count - Limit).Select(p => p.Key).ToList())
-                seen.Remove(old);
-        Save(seen);
+        lock (_gate)
+        {
+            var seen = Load();
+            seen[key] = new Seen(listing.Signature, DateTime.UtcNow);
+            if (seen.Count > Limit)
+                foreach (var old in seen.OrderBy(p => p.Value.CheckedUtc).Take(seen.Count - Limit).Select(p => p.Key).ToList())
+                    seen.Remove(old);
+            Save(seen);
+        }
     }
 
     private Dictionary<string, Seen> Load()

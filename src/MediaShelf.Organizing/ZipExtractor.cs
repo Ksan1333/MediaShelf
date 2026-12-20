@@ -140,6 +140,7 @@ public static class ZipExtractor
             {
                 var entries = archive.Entries.ToLookup(e => e.FullName, StringComparer.Ordinal);
                 long done = 0;
+                var buffer = new byte[1 << 20];
                 foreach (var file in plan.Files)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -150,7 +151,15 @@ public static class ZipExtractor
                     using (var input = entry.Open())
                     using (var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     {
-                        input.CopyTo(output);
+                        // 大きなファイルの途中でも、取り消し・裏の作業の休みに応える
+                        int read;
+                        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            Core.Jobs.JobPause.Checkpoint();
+                            output.Write(buffer, 0, read);
+                            progress?.Report(done + output.Length);
+                        }
                         written = output.Length;
                     }
                     if (written != entry.Length)

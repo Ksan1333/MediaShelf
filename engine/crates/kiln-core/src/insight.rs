@@ -150,6 +150,8 @@ const LAMBDA: f64 = 1.0;
 const Z90: f64 = 1.645;
 /// LoRA と、この割合以上いっしょに出るタグは、その LoRA のトリガー語とみなして LoRA にまとめる
 const SAME_AS_LORA: f64 = 0.9;
+/// 一度に調べる要素の数の上限（計算は要素の数の 3 乗で増える。多く出てくるものを残す）
+const MAX_FEATURES: usize = 400;
 
 fn model_key(name: &str) -> String {
     name.trim().replace('\\', "/").to_lowercase()
@@ -264,6 +266,14 @@ fn design(rows: &[(&TrendRow, f64)], multi_model: bool) -> Design {
     // LoRA といつも一緒に出るタグ（トリガー語・セットで入れる語）は LoRA にまとめる
     let loras: Vec<Vec<usize>> = members.iter().filter(|((k, _), _)| *k == FeatureKind::Lora).map(|(_, (_, m))| m.clone()).collect();
     members.retain(|(k, _), (_, m)| *k != FeatureKind::Tag || !loras.iter().any(|l| jaccard(m, l) >= SAME_AS_LORA));
+    if members.len() > MAX_FEATURES {
+        // 言葉（タグ）は数が多いので、モデル・LoRA・設定を先に残す
+        let mut order: Vec<_> = members.iter().map(|((k, key), (_, m))| (*k == FeatureKind::Tag, std::cmp::Reverse(m.len()), *k, key.clone())).collect();
+        order.sort();
+        for (_, _, k, key) in order.into_iter().skip(MAX_FEATURES) {
+            members.remove(&(k, key));
+        }
+    }
     let names: Vec<(FeatureKind, String, String)> = members.iter().map(|((k, key), (label, _))| (*k, key.clone(), label.clone())).collect();
     let index: HashMap<(FeatureKind, String), usize> = names.iter().enumerate().map(|(i, (k, key, _))| ((*k, key.clone()), i)).collect();
     let x = feats

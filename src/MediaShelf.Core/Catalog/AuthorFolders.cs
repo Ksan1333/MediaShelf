@@ -101,7 +101,7 @@ public static class AuthorFolders
     /// <summary>作者の名前を比べるキー（全角半角・大文字小文字をそろえ、空白を詰める）。</summary>
     public static string Key(string name)
     {
-        var normalized = name.Normalize(NormalizationForm.FormKC).ToUpperInvariant();
+        var normalized = name.Nfkc().ToUpperInvariant();
         var builder = new StringBuilder(normalized.Length);
         foreach (var c in normalized)
         {

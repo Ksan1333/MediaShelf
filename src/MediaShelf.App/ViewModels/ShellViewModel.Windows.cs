@@ -210,6 +210,7 @@ public sealed partial class ShellViewModel
         if (_windowClosed)
             return;
         _windowClosed = true;
+        StopFolderWatcher();
         HideHoverPreview();
         StopPlayer();
         DisposeViewer();

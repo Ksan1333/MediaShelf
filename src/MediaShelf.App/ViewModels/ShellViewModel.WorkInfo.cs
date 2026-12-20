@@ -139,7 +139,9 @@ public sealed partial class ShellViewModel
         var loose = IsLoose(row.Work) && file;
         // 2026-11-22 ユーザー希望「画像の情報（EXIF：カメラ・撮影日・大きさ）の表示」: 画像のファイルは EXIF も（大きさはページの行に出すので除く）
         var image = file && row.Kind == MediaShelf.Core.Model.MediaKind.Image;
-        var exif = image ? await Task.Run(() => ImageDetails.Read(fullPath).Where(r => r.Label != "画像の大きさ").ToList()) : [];
+        var exif = image ? await Task.Run(() => (load == Volatile.Read(ref _workInfoLoad) ? ImageDetails.Read(fullPath) : []).Where(r => r.Label != "画像の大きさ").ToList()) : [];
+        if (load != _workInfoLoad)
+            return; // もう次の画像へ送った
         var hub = Create;
         var (made, stamp, scores, fileAi) = await Task.Run(() => (file ? MediaShelf.App.Create.ResultFacts.Of(hub, fullPath) : [], WorkInfo.ReadStamp(fullPath),
             loose ? null : _library.GetAiTagScores(row.Work.Id),

@@ -59,7 +59,7 @@ public sealed class ThumbnailCache(string folder)
 
     /// <summary>未取得なら取得して保存し、画像を返す。取得できなければ null。</summary>
     public async Task<ImageSource?> GetAsync(string source, string id, string? imageUrl, string? referer) =>
-        await FetchAsync(source, id, imageUrl, referer) is { } path ? Load(path) : null;
+        await FetchAsync(source, id, imageUrl, referer) is { } path ? await Task.Run(() => Load(path)) : null;
 
     /// <summary>未取得なら取得して保存し、その場所を返す（画像は開かない。スマホから見る画面には、ファイルのまま渡す）。取得できなければ null。</summary>
     public async Task<string?> FetchAsync(string source, string id, string? imageUrl, string? referer)
@@ -82,13 +82,14 @@ public sealed class ThumbnailCache(string folder)
     /// <summary>小さい文字のファイルを読む（控えは残さない）。読めなければ null。</summary>
     public static async Task<string?> ReadTextAsync(string url, string referer, CancellationToken ct)
     {
+        using var limit = LimitOf(ct);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             request.Headers.Referrer = new Uri(referer);
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxBytes) return null;
-            return await response.Content.ReadAsStringAsync(ct);
+            return await response.Content.ReadAsStringAsync(limit.Token);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
         {
@@ -96,19 +97,28 @@ public sealed class ThumbnailCache(string folder)
         }
     }
 
+    /// <summary>HttpClient の時間制限は返事の始まりまでしか効かないので、中身が届かなくなったものもやめる。</summary>
+    private static CancellationTokenSource LimitOf(CancellationToken ct)
+    {
+        var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromMinutes(2));
+        return limit;
+    }
+
     private static async Task<string?> FetchFileAsync(string path, string? url, string? referer, string type, long most, CancellationToken ct)
     {
         if (File.Exists(path)) return path;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http")) return null;
+        using var limit = LimitOf(ct);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);
             if (Uri.TryCreate(referer, UriKind.Absolute, out var r)) request.Headers.Referrer = r;
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
             if (!response.IsSuccessStatusCode) return null;
             if (response.Content.Headers.ContentType?.MediaType?.StartsWith(type, StringComparison.OrdinalIgnoreCase) != true) return null;
             if (response.Content.Headers.ContentLength > most) return null;
-            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+            var bytes = await response.Content.ReadAsByteArrayAsync(limit.Token);
             if (bytes.Length == 0 || bytes.Length > most) return null;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             // 書きかけのファイルを、取り終えた控えと見間違えないように、書き終えてから名前を変える

@@ -97,24 +97,27 @@ public sealed partial class TranscriptViewModel(LibraryService library, IDialogS
 
     private async Task LoadAsync(string? path, int load)
     {
-        if (path is null || !File.Exists(path))
-        {
-            SetRows([]);
-            Note = "ZIP の中のものは、文字に起こせません。取り出してから開いてください";
-            return;
-        }
         (TranscriptInfo Info, IReadOnlyList<SpokenLine> Lines)? found;
+        bool exists;
         try
         {
-            found = await Task.Run(() => library.GetTranscript(path));
+            (exists, found) = path is null ? (false, null) : await Task.Run(() => File.Exists(path) ? (true, library.GetTranscript(path)) : (false, null));
         }
         catch (Exception ex) when (ex is DbException or IOException)
         {
+            if (load != _load)
+                return;
             Note = $"読めませんでした: {ex.Message}";
             return;
         }
         if (load != _load)
             return;
+        if (!exists)
+        {
+            SetRows([]);
+            Note = "ZIP の中のものは、文字に起こせません。取り出してから開いてください";
+            return;
+        }
         SetRows([.. found?.Lines.Select(l => new SpokenRow(l)) ?? []]);
         Note = IsWorking ? "文字に起こしています。終わるとここに出ます"
             : found is not { } made ? "まだ起こしていません。話している言葉を文字にして、検索からも探せるようにします"

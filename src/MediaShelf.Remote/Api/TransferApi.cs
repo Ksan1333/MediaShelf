@@ -194,7 +194,9 @@ internal static class TransferApi
             var t = FileTimes.Read(path);
             if (t.Modified is long m) h["X-MediaRelay-Modified"] = m.ToString(CultureInfo.InvariantCulture);
             if (t.Created is long c) h["X-MediaRelay-Created"] = c.ToString(CultureInfo.InvariantCulture);
-            if (MediaInfo.ReadTaken(path, TimeZoneInfo.Local) is { } taken) h["X-MediaRelay-Taken"] = taken.AtMs.ToString(CultureInfo.InvariantCulture);
+            // 再生の部品は範囲を変えて何度も取りに来るので、撮影日時を読むのは頭からのときだけ
+            var range = ctx.Request.Headers.Range.ToString();
+            if ((range.Length == 0 || range.StartsWith("bytes=0-", StringComparison.Ordinal)) && MediaInfo.ReadTaken(path, TimeZoneInfo.Local) is { } taken) h["X-MediaRelay-Taken"] = taken.AtMs.ToString(CultureInfo.InvariantCulture);
         }
         catch (IOException) { }
         return Results.File(path, MediaInfo.MimeOf(name), enableRangeProcessing: true);
@@ -262,9 +264,10 @@ internal static class TransferApi
             await ZipStreamWriter.WriteAsync(items, ctx.Response.Body, ctx.RequestAborted);
             status = "sent";
         }
-        catch (Exception e) when (e is IOException or OperationCanceledException)
+        catch (Exception e) when (e is IOException or OperationCanceledException or UnauthorizedAccessException)
         {
             status = "failed";
+            ctx.Abort(); // 途中までの ZIP を、端末に「できあがり」と思わせない
         }
         if (!caller.IsOwner)
             st.Db.AddHistory(new NewHistory(caller.DeviceId, caller.Name, "down", "ZIP", null, root.Id, status, $"{items.Count} 個"));

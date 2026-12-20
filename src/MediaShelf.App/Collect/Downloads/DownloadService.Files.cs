@@ -198,7 +198,7 @@ public sealed partial class DownloadService
         while (true)
         {
             int read;
-            try { read = await src.ReadAsync(buffer, ct); }
+            try { read = await Services.LiveHttp.ReadLiveAsync(src, buffer, ct); }
             catch (Exception ex) when (!ct.IsCancellationRequested && ex is IOException or HttpRequestException) { throw new BrokenTransferException(ex); }
             if (read == 0) break;
             await SaveGate.WaitAsync(ct);
@@ -366,7 +366,7 @@ public sealed partial class DownloadService
                 await CreateFolderAsync(folder);
                 dialog.InitialDirectory = folder;
             }
-            return dialog.ShowDialog(Application.Current.MainWindow) == true ? dialog.FileName : null;
+            return dialog.ShowDialog(Services.WpfDialogService.FrontWindow) == true ? dialog.FileName : null;
         }
         if (folder is null) throw new InvalidOperationException("保存先が未設定です。");
         return await DiskAsync(() =>

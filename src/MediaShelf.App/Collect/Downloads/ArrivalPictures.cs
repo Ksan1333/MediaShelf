@@ -196,17 +196,21 @@ internal sealed class ArrivalPictures(Func<string, string, string> thumbPath, Di
             var needsPicture = item.Picture is null;
             int? seconds = null, pages = null;
             var exists = File.Exists(path) || Directory.Exists(path);
-            if (exists)
+            try
             {
-                if (needsPicture)
+                if (exists && needsPicture)
                     picture = OfFile?.Invoke(path);
-                if (NeedsLength(item))
+                if (exists && NeedsLength(item))
                 {
                     if (FileClassifier.Classify(path) is FileCategory.Archive or FileCategory.Pdf)
                         pages = MediaLength.PagesOf(path);
                     else if (MediaLength.OfVideo(path) is { } length)
                         seconds = Math.Max(1, (int)Math.Round(length.TotalSeconds));
                 }
+            }
+            catch (Exception ex)
+            {
+                CrashLog.Write($"届いたものの絵・長さを読めなかった: {ex.GetType().Name}: {ex.Message}"); // 1 つ読めなくても、次のものは読む
             }
             Post(() =>
             {

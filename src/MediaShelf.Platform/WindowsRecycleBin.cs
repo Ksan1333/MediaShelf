@@ -78,7 +78,17 @@ public sealed partial class WindowsRecycleBin : IRecycleBin
     public string? MoveToRecycleBin(IReadOnlyList<string> fullPaths)
     {
         string? result = null;
-        var thread = new Thread(() => result = MoveCore(fullPaths)) { IsBackground = true, Name = "MediaShelf recycle" };
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                result = MoveCore(fullPaths);
+            }
+            catch (Exception ex)
+            {
+                result = $"ごみ箱へ移せませんでした（{ex.Message}）"; // 裏のスレッドから漏らすと、アプリごと終わる
+            }
+        }) { IsBackground = true, Name = "MediaShelf recycle" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         thread.Join();

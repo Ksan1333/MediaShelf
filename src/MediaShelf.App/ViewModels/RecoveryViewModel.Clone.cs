@@ -76,12 +76,13 @@ public sealed partial class RecoveryViewModel
         if (!CanClone || _opened is not { } opened || _disk is not { } disk)
             return;
         var parent = Path.GetFileName(folder.TrimEnd('\\')) == "救出" ? folder : Path.Combine(folder, "救出");
-        var (refused, image, free) = await Task.Run(() => (
-            RecoverySafety.RefuseDestination([disk.Number], gateway.DisksOf(folder)),
-            CloneImageIn(parent, SalvageName(disk), opened.Length),
-            gateway.FreeSpace(folder)));
+        var (refused, image, started, free) = await Task.Run(() =>
+        {
+            var image = CloneImageIn(parent, SalvageName(disk), opened.Length);
+            return (RecoverySafety.RefuseDestination([disk.Number], gateway.DisksOf(folder)), image, File.Exists(image), gateway.FreeSpace(folder));
+        });
         // 続きから写すときは、場所をもう取ってある
-        if (refused is null && free is { } left && left < opened.Length && !File.Exists(image))
+        if (refused is null && free is { } left && left < opened.Length && !started)
             refused = $"書き出し先の空きが {WorkRow.FormatSize(opened.Length - left)} 足りません（複製には、ディスクと同じ {WorkRow.FormatSize(opened.Length)} が要ります）";
         if (refused is not null)
         {

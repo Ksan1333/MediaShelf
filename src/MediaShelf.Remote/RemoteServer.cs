@@ -228,15 +228,51 @@ public sealed class RemoteServer : IAsyncDisposable
         Maintenance.CleanupStaleUploads(State);
         _trim = new Timer(_ => Maintenance.TrimCaches(State), null, Maintenance.FirstTrim, Maintenance.TrimInterval);
         if (State.Options.Mdns && !State.Options.LoopbackOnly)
-            _mdns = MdnsAdvertiser.Start(State.Settings.ServerName, Port, NetworkHost.LanAddresses(NetworkHost.ReadAdapters()));
+        {
+            Advertise();
+            _advertise = new Timer(_ => Advertise(), null, AdvertiseEvery, AdvertiseEvery);
+        }
+    }
+
+    private static readonly TimeSpan AdvertiseEvery = TimeSpan.FromSeconds(45);
+    private readonly Lock _mdnsGate = new();
+    private Timer? _advertise;
+    private string _advertised = "";
+    private bool _closed;
+
+    /// <summary>LAN で名乗る。アドレスか名前が変わったとき（Wi-Fi をつなぎ直した・起動したときにまだつながっていなかったなど）は、名乗り直す。</summary>
+    private void Advertise()
+    {
+        try
+        {
+            var addresses = NetworkHost.LanAddresses(NetworkHost.ReadAdapters());
+            var key = $"{State.Settings.ServerName}|{string.Join(',', addresses.Select(a => a.ToString()).Order(StringComparer.Ordinal))}";
+            lock (_mdnsGate)
+            {
+                if (_closed || (_mdns is not null && key == _advertised))
+                    return;
+                _mdns?.Dispose();
+                _mdns = MdnsAdvertiser.Start(State.Settings.ServerName, Port, addresses);
+                _advertised = key;
+            }
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or System.Net.NetworkInformation.NetworkInformationException or InvalidOperationException or ObjectDisposedException)
+        {
+            // 次の回にもう一度
+        }
     }
 
     public Task StopAsync(CancellationToken ct = default) => _app.StopAsync(ct);
 
     public async ValueTask DisposeAsync()
     {
-        _mdns?.Dispose();
-        _mdns = null;
+        if (_advertise is not null) await _advertise.DisposeAsync();
+        lock (_mdnsGate)
+        {
+            _closed = true;
+            _mdns?.Dispose();
+            _mdns = null;
+        }
         if (_trim is not null) await _trim.DisposeAsync();
         await _app.DisposeAsync();
         State.Dispose();
@@ -277,6 +313,7 @@ public sealed class RemoteServer : IAsyncDisposable
         catch (RemotePathException e) { await WriteError(ctx, ApiError.From(e)); }
         catch (BadHttpRequestException e) { await WriteError(ctx, ApiError.BadRequest(e.Message)); }
         catch (JsonException) { await WriteError(ctx, ApiError.BadRequest("JSON を読めません")); }
+        catch (OperationCanceledException) when (ctx.RequestAborted.IsCancellationRequested) { } // 端末が離れた
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteError)
         {
             if (ctx.RequestAborted.IsCancellationRequested) return;
@@ -325,7 +362,9 @@ internal static class Maintenance
         {
             if (st.Db.Root(u.RootId) is { } root)
             {
-                try { File.Delete(UploadApi.PartPath(root.Path, u.Id)); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                if (!Directory.Exists(root.Path))
+                    continue; // 外付けがつながっていない。作りかけを消せるときまで記録を残す
+                try { File.Delete(UploadApi.PartPath(root.Path, u.Id)); } catch (DirectoryNotFoundException) { } catch (IOException) { continue; } catch (UnauthorizedAccessException) { continue; }
             }
             st.Db.RemoveUpload(u.Id);
         }

@@ -54,7 +54,7 @@ public static partial class SeriesLookup
     public static string FoldSpoken(string reading)
     {
         var sb = new StringBuilder(reading.Length);
-        foreach (var raw in reading.Normalize(NormalizationForm.FormKC))
+        foreach (var raw in reading.Nfkc())
         {
             var c = raw is >= 'ぁ' and <= 'ゖ' ? (char)(raw + 0x60) : raw;
             sb.Append(c switch { 'ハ' => 'ワ', 'ヘ' => 'エ', 'ヲ' => 'オ', _ => c });
@@ -94,7 +94,7 @@ public static partial class SeriesLookup
     /// <summary>ローマ字を比べる形。長音の書き方（ū・uu・ou など）と、空白・記号の違いをなくす。</summary>
     private static string FoldRomaji(string text)
     {
-        var plain = string.Concat(text.Normalize(NormalizationForm.FormD).Where(c => char.IsAsciiLetterOrDigit(c)).Select(char.ToLowerInvariant));
+        var plain = string.Concat(text.Nfd().Where(c => char.IsAsciiLetterOrDigit(c)).Select(char.ToLowerInvariant));
         return DoubledVowel().Replace(plain.Replace("ou", "o"), "$1");
     }
 
@@ -291,7 +291,7 @@ public static partial class SeriesLookup
     /// <summary>「姓, 名, 1980-」を「姓名」にする。日本語でない名前・編集部は使わない。</summary>
     internal static string? CreatorName(string creator)
     {
-        var parts = Role().Replace(creator.Normalize(NormalizationForm.FormKC).Trim(), "").Split(',').Select(p => p.Trim()).Where(p => p.Length > 0 && !char.IsAsciiDigit(p[0])).ToList();
+        var parts = Role().Replace(creator.Nfkc().Trim(), "").Split(',').Select(p => p.Trim()).Where(p => p.Length > 0 && !char.IsAsciiDigit(p[0])).ToList();
         if (parts.Count is 0 or > 2 || parts.Any(p => p.All(char.IsAscii)))
             return parts is [var one] && one.All(char.IsAscii) && IsName(one) ? one : null;
         var name = string.Concat(parts);
@@ -362,26 +362,39 @@ public sealed class SeriesInfoStore
 
     private readonly string _path;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, SeriesInfo> _all;
+    private readonly Dictionary<string, SeriesInfo> _all = [];
+    private bool _loaded;
 
     public SeriesInfoStore(string path)
     {
         _path = path;
-        _all = Read(path);
+        Load();
+    }
+
+    /// <summary>ファイルから読む。ほかのプログラムがつかんでいて読めなければ、次に覚えるときにもう一度読む（読めないまま書くと、前の記録が消える）。</summary>
+    private void Load()
+    {
+        if (_loaded || Read(_path) is not { } read)
+            return;
+        _loaded = true;
+        foreach (var (key, info) in read)
+            _all.TryAdd(key, info);
     }
 
     private sealed record FileShape(List<SeriesInfo> Series);
 
-    private static Dictionary<string, SeriesInfo> Read(string path)
+    private static Dictionary<string, SeriesInfo>? Read(string path)
     {
+        if (!KeptText.TryRead(path, out var text))
+            return null;
         try
         {
-            if (File.Exists(path) && JsonSerializer.Deserialize<FileShape>(File.ReadAllText(path), Json) is { Series: { } list })
+            if (text is not null && JsonSerializer.Deserialize<FileShape>(text, Json) is { Series: { } list })
                 return list.Where(i => i.Key is not null).GroupBy(i => i.Key).ToDictionary(g => g.Key, g => g.Last() with { Authors = g.Last().Authors ?? [], Candidates = g.Last().Candidates ?? [] });
         }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException)
+        catch (JsonException)
         {
-            // 読めなければ、はじめから調べ直す
+            KeptText.KeepBroken(path); // 壊れている。控えを残して、はじめから調べ直す
         }
         return [];
     }
@@ -401,7 +414,10 @@ public sealed class SeriesInfoStore
     {
         lock (_gate)
         {
+            Load();
             _all[info.Key] = info;
+            if (!_loaded)
+                return; // まだ読めない。手元にだけ覚えておき、読めたときに合わせて書く
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             var temp = _path + ".tmp";
             File.WriteAllText(temp, JsonSerializer.Serialize(new FileShape([.. _all.Values.OrderBy(i => i.Key, StringComparer.Ordinal)]), Json));

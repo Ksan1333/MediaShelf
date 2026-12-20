@@ -377,7 +377,7 @@ public sealed partial class CatalogStore
 
     /// <summary>
     /// 今回は作品にならなかったが、ファイル・フォルダーはまだある作品を外す（v0.56.0。メディアの拡張子から rar などを外したとき）。
-    /// タグ・お気に入り・手で直した値・ゲームの設定がある作品は残す（このあと「見つからない」になる。これまでと同じ）。
+    /// タグ・お気に入り・手で直した値・しおり・ゲームの設定と遊んだ時間がある作品は残す（このあと「見つからない」になる。これまでと同じ）。
     /// </summary>
     private static void RemoveUnseenPresentWorks(SqliteConnection connection, SqliteTransaction transaction, string rootId, string scanId,
         IReadOnlyCollection<string> presentPaths)
@@ -406,6 +406,8 @@ public sealed partial class CatalogStore
               AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM game_settings WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM collection_items WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM bookmarks WHERE work_id = works.id)
+              AND NOT EXISTS (SELECT 1 FROM play_time WHERE work_id = works.id)
               AND NOT EXISTS (SELECT 1 FROM work_facts WHERE work_id = works.id AND pattern = 'manual');
             """);
         var pId = delete.Parameters.Add("$id", SqliteType.Text);
@@ -473,6 +475,26 @@ public sealed partial class CatalogStore
                 FROM carry_pairs p JOIN collection_items c ON c.work_id = p.old_id;
             UPDATE view_events SET work_id = (SELECT MIN(p.new_id) FROM carry_pairs p WHERE p.old_id = view_events.work_id)
                 WHERE work_id IN (SELECT old_id FROM carry_pairs);
+            -- 続きの位置・しおり・再生の設定は、1 つが 1 つに置き換わったときだけ（まとめた・分けたときは、ページの数え方が変わる）
+            CREATE TEMP TABLE IF NOT EXISTS carry_single (old_id TEXT PRIMARY KEY, new_id TEXT NOT NULL);
+            DELETE FROM carry_single;
+            INSERT INTO carry_single (old_id, new_id)
+                SELECT old_id, MIN(new_id) FROM carry_pairs GROUP BY old_id HAVING COUNT(*) = 1;
+            -- 遊んだ時間は、引き継ぐ先が 1 つなら足し合わせる
+            INSERT INTO play_time (work_id, total_ms, sessions, updated_at)
+                SELECT s.new_id, SUM(t.total_ms), SUM(t.sessions), MAX(t.updated_at)
+                FROM carry_single s JOIN play_time t ON t.work_id = s.old_id WHERE true GROUP BY s.new_id
+                ON CONFLICT (work_id) DO UPDATE SET total_ms = total_ms + excluded.total_ms, sessions = sessions + excluded.sessions,
+                    updated_at = MAX(updated_at, excluded.updated_at);
+            DELETE FROM play_time WHERE work_id IN (SELECT old_id FROM carry_single);
+            DELETE FROM carry_single WHERE new_id IN (SELECT new_id FROM carry_pairs GROUP BY new_id HAVING COUNT(*) > 1);
+            INSERT OR IGNORE INTO work_progress (work_id, page, position_ms, updated_at)
+                SELECT s.new_id, t.page, t.position_ms, t.updated_at FROM carry_single s JOIN work_progress t ON t.work_id = s.old_id;
+            INSERT OR IGNORE INTO bookmarks (work_id, page, created_at)
+                SELECT s.new_id, t.page, t.created_at FROM carry_single s JOIN bookmarks t ON t.work_id = s.old_id;
+            INSERT OR IGNORE INTO play_settings (work_id, variant, updated_at)
+                SELECT s.new_id, t.variant, t.updated_at FROM carry_single s JOIN play_settings t ON t.work_id = s.old_id;
+            DELETE FROM carry_single;
             UPDATE works SET favorite = 1
                 WHERE id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.favorite = 1);
             UPDATE works SET rating = (SELECT MAX(o.rating) FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE p.new_id = works.id)

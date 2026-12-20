@@ -196,21 +196,21 @@ public sealed partial class ShellViewModel
         {
             case TagItem tag:
                 var key = TagNames.Key(tag.Name);
-                return _allWorks.Where(w => w.Tags.Any(t => TagNames.Key(t) == key));
+                return FilterWorks(_allWorks, w => w.Tags.Any(t => TagNames.Key(t) == key));
             case AuthorItem author:
                 return WorksOfAuthor(FolderAuthorKey(author.Key)).Select(w => w.Work);
             case AuthorMediaCard media:
                 return WorksOfAuthor(AuthorKeysOf(media.Name)).Where(w => w.Label == media.Label).Select(w => w.Work);
             case TagGroupCard group:
                 var keys = BaseTagItems.Where(t => InTagGroup(t, group.Group)).Select(t => TagNames.Key(t.Name)).ToHashSet(StringComparer.Ordinal);
-                return _allWorks.Where(w => w.Tags.Any(t => keys.Contains(TagNames.Key(t))));
+                return FilterWorks(_allWorks, w => w.Tags.Any(t => keys.Contains(TagNames.Key(t))));
             case FolderItem { Location.IsDisk: true } disk when IsFolderMode:
                 // 2026-11-22: フォルダー画面のフォルダーは、その中（下も）にあるライブラリの作品すべて（中にある登録したフォルダーの作品も。
                 // フォルダーそのものが作品ならそれも）。前は登録したフォルダーの中のフォルダーだけで、ドライブ・その上のフォルダーでは 0 件だった
                 return WorksUnderDiskFolder(disk.Location.Path);
             case FolderItem { SettingLocation: { RootId: { } rootId, Path: var path } }:
                 var prefix = path.Length == 0 ? "" : path.TrimEnd('\\') + "\\";
-                return _allWorks.Where(w => w.RootId == rootId
+                return FilterWorks(_allWorks, w => w.RootId == rootId
                     && (prefix.Length == 0 || w.SourcePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));
             default:
                 return [];
@@ -239,9 +239,10 @@ public sealed partial class ShellViewModel
         var check = library is { RootId: { } checkRoot, Path: var checkPath }
             ? await Task.Run(() => _library.CheckFolderRename(checkRoot, checkPath, roots))
             : default;
-        (string? Error, string? Target) Plan(string input) => library is { RootId: not null }
-            ? check.FullPath is { } full ? LibraryService.PlanLooseRename(full, input) : (check.Error, null)
-            : LibraryService.PlanLooseRename(folder.Location.Path, input);
+        var before = library is { RootId: not null } ? check.FullPath : folder.Location.Path;
+        var taken = before is null ? new HashSet<string>() : await NamesInAsync(System.IO.Path.GetDirectoryName(before) ?? "");
+        (string? Error, string? Target) Plan(string input) => before is null ? (check.Error, null)
+            : LibraryService.PlanLooseRename(before, input, isFolder: true, p => taken.Contains(System.IO.Path.GetFileName(p)));
         var name = _dialogs.PromptRename($"フォルダー「{current}」の名前を変更", current, null, input =>
         {
             if (input == current)
@@ -254,9 +255,13 @@ public sealed partial class ShellViewModel
         // 2026-11-22: ギャラリーと並べているとき、見ているファイルがこのフォルダーの中にあれば、ビューアを閉じてから変える（開いているファイルを放す）
         if (IsBesideViewer && (library is { RootId: not null } ? check.FullPath : folder.Location.Path) is { Length: > 0 } fullPath)
             CloseViewedInside(fullPath);
-        var error = await Task.Run(() => library is { RootId: { } rootId, Path: var path }
-            ? _library.RenameFolder(rootId, path, name, roots)
-            : Plan(name) is { Target: { } target } ? _library.OwnChanges.Run(() => LibraryService.RenameLoose(folder.Location.Path, target)) : Plan(name).Error);
+        var error = await Task.Run(() =>
+        {
+            if (library is { RootId: { } rootId, Path: var path })
+                return _library.RenameFolder(rootId, path, name, roots);
+            var (refused, target) = LibraryService.PlanLooseRename(folder.Location.Path, name);
+            return target is null ? refused : _library.OwnChanges.Run(() => LibraryService.RenameLoose(folder.Location.Path, target));
+        });
         StatusText = error ?? $"フォルダーの名前を「{name}」に変更しました";
         // 2026-11-17: 中の作品（ID はそのまま。パスが変わる）とフォルダーの設定だけを読み直す（前はライブラリ全体を読み直していた）
         if (library is { RootId: { } renamedRoot, Path: var renamedPath })

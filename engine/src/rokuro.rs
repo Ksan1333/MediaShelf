@@ -264,8 +264,9 @@ async fn drive(app: &AppHandle, req: &RokuroRequest, job_id: i64) -> (&'static s
     // 要るノードがあるか（拡張ノードを入れていない・ComfyUI が古い）
     ev.send("preparing", 0, 0, 0, None, None, None);
     // ComfyUI が動いていなければ、ここで起動して受け付けを始めるのを待つ（必要なときに起動する設定のとき）
-    if let Err(e) = crate::comfy_demand::ensure_ready(app, std::time::Duration::from_secs(300)).await {
-        return ("error", Some(e));
+    let cancelled = || app.state::<AppState>().cancel.load(Ordering::SeqCst);
+    if let Err(e) = crate::comfy_demand::ensure_ready(app, std::time::Duration::from_secs(300), cancelled).await {
+        return if cancelled() { ("cancelled", None) } else { ("error", Some(e)) };
     }
     let mut need: Vec<&str> = rokuro::required_nodes(req.tier).to_vec();
     if req.items.iter().any(|i| i.parent_clip_id.is_some()) {
@@ -311,6 +312,9 @@ async fn drive(app: &AppHandle, req: &RokuroRequest, job_id: i64) -> (&'static s
     if items.iter().any(|i| i.motion.trim().is_empty()) {
         ev.send("suggesting", 0, 0, 0, None, None, Some("動きの指示を Vision LLM に頼んでいます".into()));
         for item in items.iter_mut().filter(|i| i.motion.trim().is_empty() && i.source_kind != rokuro::TEXT_SOURCE) {
+            if cancelled() {
+                return ("cancelled", None);
+            }
             item.motion = match std::fs::read(&item.source_path) {
                 Ok(bytes) if !settings.vision_model.trim().is_empty() => {
                     let png = kiln_core::export::decode(&bytes)
@@ -524,7 +528,7 @@ impl Ctx<'_> {
             self.watch.begin(self.total_attempts, &graph);
             self.total_attempts += 1;
             attempts += 1;
-            let _turn = crate::vram::comfy(&self.settings, crate::vram::Owner::Video).await;
+            let turn = crate::vram::comfy(self.settings, crate::vram::Owner::Video).await;
             let started = Instant::now();
             let result = self
                 .client
@@ -533,11 +537,18 @@ impl Ctx<'_> {
                 })
                 .await;
             let elapsed_ms = started.elapsed().as_millis() as i64;
+            // 生成が終わったら、すぐ番を手放す（持ったままだと、下の join が同じ番を待って止まる）
+            drop(turn);
             let outputs = match result {
                 Ok((_, outputs)) => outputs,
                 Err(e) => {
                     if self.cancelled() {
                         return ItemEnd::Cancelled;
+                    }
+                    // 温度の緊急停止で中断した 1 本は、失敗に数えない（冷めたら作り直す）
+                    if self.guard.lock().unwrap().is_blocked() {
+                        attempts -= 1;
+                        continue;
                     }
                     if is_down(&e) {
                         return ItemEnd::Stop(format!("ComfyUI に届きません: {e}"));

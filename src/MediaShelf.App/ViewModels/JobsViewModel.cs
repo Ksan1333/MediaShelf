@@ -8,7 +8,7 @@ namespace MediaShelf.App.ViewModels;
 /// <summary>右下のパネルの「裏の作業」（docs/design/features/background-jobs.md）。列そのものは <see cref="JobQueue"/>。窓を分けても 1 つ。</summary>
 public sealed partial class JobsViewModel : ObservableObject
 {
-    private readonly SynchronizationContext? _screen = SynchronizationContext.Current;
+    private SynchronizationContext? _screen = SynchronizationContext.Current;
     private readonly Lock _updating = new();
     private int _asked;
 
@@ -67,12 +67,15 @@ public sealed partial class JobsViewModel : ObservableObject
     [RelayCommand]
     private void ResumeAll() => Queue.ResumeAll();
 
+    /// <summary>画面のスレッドの外で作ったときに、出す画面が決まってから教える。</summary>
+    internal void ShowOn(SynchronizationContext screen) => _screen = screen;
+
     /// <summary>たくさん変わっても、画面を直すのは 1 回にまとめる。</summary>
     private void Ask()
     {
         if (Interlocked.Exchange(ref _asked, 1) != 0)
             return;
-        if (_screen is null)
+        if (_screen is not { } screen)
         {
             Update();
             return;
@@ -82,7 +85,7 @@ public sealed partial class JobsViewModel : ObservableObject
             Post();
         else
             _ = Task.Delay(TimeSpan.FromMilliseconds(wait)).ContinueWith(_ => Post(), TaskScheduler.Default);
-        void Post() => _screen.Post(_ => Update(), null);
+        void Post() => screen.Post(_ => Update(), null);
     }
 
     internal void Update()

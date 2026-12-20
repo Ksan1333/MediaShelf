@@ -27,7 +27,7 @@ internal sealed partial class ImageForm
         var request = State.Request.Trim();
         if (request.Length == 0 || Busy.Length > 0)
             return false;
-        SetBusy("プロンプトを考えています（ローカルLLM）");
+        SetBusy("プロンプトを考えています（ローカルLLM）", rewrites: true);
         try
         {
             var d = await _hub.CallAsync<Draft>("llm_draft", new { request, baseModel = State.BaseModel });
@@ -58,7 +58,9 @@ internal sealed partial class ImageForm
     /// <summary>言葉で直す：LLM にプロンプトを直してもらう（直近で除外した理由も渡す）。</summary>
     public async Task<string?> FixAsync(string instruction)
     {
-        SetBusy("言葉に合わせて、プロンプトを直しています");
+        if (Busy.Length > 0)
+            return Busy + "。終わってから、もう一度押してください";
+        SetBusy("言葉に合わせて、プロンプトを直しています", rewrites: true);
         try
         {
             var found = await _hub.CallAsync<Draft[]>("llm_revise", new { req = new { mode = "improve", body = State.Body, instruction, issues = _hub.Run.Issues, count = 1 }, baseModel = State.BaseModel });
@@ -119,7 +121,7 @@ internal sealed partial class ImageForm
                 Explore = explore is null ? null : explore with { LoraGroups = [.. explore.LoraGroups.Select(g => g with { Loras = [.. g.Loras.Select(l => l with { Name = ComfyName(l.Name) })] })] },
             }, "");
         }
-        catch (EngineException e) { return (null, e.Message); }
+        catch (Exception e) when (e is EngineException or System.IO.IOException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException) { return (null, e.Message); }
         finally { SetBusy(""); }
     }
 

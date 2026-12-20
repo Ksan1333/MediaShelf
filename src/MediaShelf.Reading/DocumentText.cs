@@ -37,6 +37,7 @@ public static class DocumentText
             foreach (var page in pages)
             {
                 cancel.ThrowIfCancellationRequested();
+                Core.Jobs.JobPause.Checkpoint();
                 if (string.IsNullOrWhiteSpace(page.Text))
                     continue;
                 found.Add(page.Text.Length <= left ? page : page with { Text = page.Text[..left] });

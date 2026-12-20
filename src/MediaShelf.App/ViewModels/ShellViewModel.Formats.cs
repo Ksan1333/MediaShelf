@@ -59,8 +59,7 @@ public partial class ShellViewModel
         await UpdateFolderSettingAsync(s => s with { FormatId = value == "inherit" ? null : value },
             name is null ? "形式を親フォルダーに従うようにしました" : $"形式を「{name}」にしました");
         var message = StatusText;
-        await ScanAllCommand.ExecuteAsync(null);
-        StatusText = $"{message}。走査して反映しました";
+        StatusText = await ScanAsync() ? $"{message}。走査して反映しました" : $"{message}。{StatusText}";
     }
 
     /// <summary>
@@ -117,8 +116,7 @@ public partial class ShellViewModel
         MarkRescan((await Task.Run(_library.GetRoots)).Select(r => r.Root.Id));
         await Task.Run(() => _library.DeleteFolderFormat(row.Format));
         await ReloadAsync();
-        await ScanAllCommand.ExecuteAsync(null);
-        StatusText = $"形式「{row.Name}」を消しました。走査して反映しました";
+        StatusText = await ScanAsync() ? $"形式「{row.Name}」を消しました。走査して反映しました" : $"形式「{row.Name}」を消しました。{StatusText}";
     }
 }
 

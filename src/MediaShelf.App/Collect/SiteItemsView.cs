@@ -339,6 +339,10 @@ internal sealed class SiteItemsView : UserControl
         {
             gallery = await FetchGallery!(item, CancellationToken.None);
         }
+        catch (Exception ex)
+        {
+            CrashLog.Write($"作品の記録を読めなかった: {ex.GetType().Name}: {ex.Message}"); // 読めなかった回数に数えて、何度も聞かない
+        }
         finally
         {
             _asking.Remove(item);
@@ -363,6 +367,10 @@ internal sealed class SiteItemsView : UserControl
         {
             if (item.Thumb is not null && await FetchPicture!(item, item.PictureFailures > 0) is { } path)
                 picture = await Task.Run(() => SitePicture.Load(path, _shelf.PictureWidth));
+        }
+        catch (Exception ex)
+        {
+            CrashLog.Write($"作品の絵を読めなかった: {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {

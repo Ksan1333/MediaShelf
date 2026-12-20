@@ -715,7 +715,7 @@ public sealed class PlaybackTests : IDisposable
         await contents.ActivateCommand.ExecuteAsync(withoutSe);
         await WaitUntil(() => shell.Player is not null, "再生");
         Assert.Equal(["SEなし / mp3 / 01 おはよう.mp3"], shell.Player!.Items.Select(i => i.Title));
-        Assert.True(withoutSe.IsCurrent);
+        await WaitUntil(() => withoutSe.IsCurrent, "流している曲の印"); // テストでは、再生が始まってから印が付くまでの間が見える
         Assert.True(shell.IsContentsOpen); // 再生しても中身の画面は開いたまま
 
         // フォルダーを再生: SEあり の mp3 だけ（wav の同じ曲は流さない）。曲が変わると印も移る

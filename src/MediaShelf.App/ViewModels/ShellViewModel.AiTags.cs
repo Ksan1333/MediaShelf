@@ -24,7 +24,7 @@ public sealed partial class ShellViewModel
     /// <summary>まとめて保存する作品の数（途中で止めても、そこまでのタグは残す）。</summary>
     private const int AiTagBatch = 20;
 
-    private static readonly HttpClient ModelHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
+    private static readonly HttpClient ModelHttp = new(new LiveHttp.AnswerLimit(new SocketsHttpHandler())) { Timeout = Timeout.InfiniteTimeSpan };
 
     private CancellationTokenSource? _aiModelCancel;
     private BackgroundJob? _aiTagJob;
@@ -219,7 +219,7 @@ public sealed partial class ShellViewModel
         var parts = LibraryPartsUnder(path);
         if (parts.Count == 0)
             return [];
-        return [.. _allWorks.Where(w => parts.Any(p => p.RootId == w.RootId && (p.Folder.Length == 0
+        return [.. FilterWorks(_allWorks, w => parts.Any(p => p.RootId == w.RootId && (p.Folder.Length == 0
             || string.Equals(w.SourcePath, p.Folder, StringComparison.OrdinalIgnoreCase)
             || w.SourcePath.StartsWith(p.Folder + "\\", StringComparison.OrdinalIgnoreCase))))];
     }
@@ -244,6 +244,7 @@ public sealed partial class ShellViewModel
             {
                 if (cancel.IsCancellationRequested)
                     break;
+                Core.Jobs.JobPause.Checkpoint(); // 探している間も休む
                 if (IsLooseAiFile(file.Name) && !covered.Contains(file.FullName))
                     found.Add(LooseFileWork(file.FullName, file.Name, file.Length, file.LastWriteTimeUtc));
             }
@@ -251,6 +252,10 @@ public sealed partial class ShellViewModel
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
             // 読めなくなった（抜いた・消した）: そこまでに見つけたものに付ける
+        }
+        catch (OperationCanceledException)
+        {
+            // 休んでいる間に止めた
         }
         return found;
     }

@@ -70,32 +70,42 @@ public sealed partial class ShellViewModel
             await Task.Delay(firstDelay, ct);
             while (true)
             {
-                var works = LookupWorks();
-                var roots = _roots;
-                var owned = await Task.Run(() => SeriesInfoWatcher.SeriesOf(works.Select(w => (w.Title, _library.FullPathOf(w, roots), w.FirstFact(Core.Catalog.NameFields.Author) is not null))), ct);
-                var waiting = new HashSet<string>(StringComparer.Ordinal);
-                var last = DateTime.UtcNow;
-                // 見つけた分をためて、まとめて入れる。途中で止まっても、次の回か次の走査で入る
-                foreach (var chunk in info.Due(owned).Chunk(5))
+                TimeSpan pause;
+                try
                 {
-                    var found = new List<SeriesInfo>();
-                    var done = await info.CheckAsync(chunk, (i, _, _) => found.Add(i), ct);
-                    waiting.UnionWith(found.Where(i => i.IsUsed).Select(i => i.Key));
-                    ShowUndecidedSeries();
-                    if (waiting.Count > 0 && DateTime.UtcNow - last >= SeriesBatch)
+                    var works = LookupWorks();
+                    var roots = _roots;
+                    var owned = await Task.Run(() => SeriesInfoWatcher.SeriesOf(works.Select(w => (w.Title, _library.FullPathOf(w, roots), w.FirstFact(Core.Catalog.NameFields.Author) is not null))), ct);
+                    var waiting = new HashSet<string>(StringComparer.Ordinal);
+                    var last = DateTime.UtcNow;
+                    // 見つけた分をためて、まとめて入れる。途中で止まっても、次の回か次の走査で入る
+                    foreach (var chunk in info.Due(owned).Chunk(5))
                     {
-                        await ApplySeriesNamesAsync(waiting);
-                        waiting.Clear();
-                        last = DateTime.UtcNow;
+                        var found = new List<SeriesInfo>();
+                        var done = await info.CheckAsync(chunk, (i, _, _) => found.Add(i), ct);
+                        waiting.UnionWith(found.Where(i => i.IsUsed).Select(i => i.Key));
+                        ShowUndecidedSeries();
+                        if (waiting.Count > 0 && DateTime.UtcNow - last >= SeriesBatch)
+                        {
+                            await ApplySeriesNamesAsync(waiting);
+                            waiting.Clear();
+                            last = DateTime.UtcNow;
+                        }
+                        if (done < chunk.Length)
+                            break; // つながらない・回数の制限。休んでから続ける
                     }
-                    if (done < chunk.Length)
-                        break; // つながらない・回数の制限。休んでから続ける
+                    if (waiting.Count > 0)
+                        await ApplySeriesNamesAsync(waiting);
+                    var left = info.Due(owned).Count > 0;
+                    var rest = LookupWeb.RestUntil - DateTimeOffset.Now;
+                    pause = !left ? TimeSpan.FromHours(6) : rest > TimeSpan.Zero ? rest + TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(30);
                 }
-                if (waiting.Count > 0)
-                    await ApplySeriesNamesAsync(waiting);
-                var left = info.Due(owned).Count > 0;
-                var rest = LookupWeb.RestUntil - DateTimeOffset.Now;
-                await Task.Delay(!left ? TimeSpan.FromHours(6) : rest > TimeSpan.Zero ? rest + TimeSpan.FromMinutes(1) : TimeSpan.FromMinutes(30), ct);
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    CrashLog.Write($"漫画の題名を調べられなかった: {ex.Message}"); // 1 回の失敗で、次に起動するまで止めない
+                    pause = TimeSpan.FromMinutes(30);
+                }
+                await Task.Delay(pause, ct);
             }
         }
         catch (OperationCanceledException)

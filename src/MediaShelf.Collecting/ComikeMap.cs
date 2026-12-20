@@ -71,7 +71,7 @@ public sealed record ComikeMap(MapRect View, double DeskSize, IReadOnlyList<Comi
                 Items(root, "ln").Select(l => new ComikeMapLine(l[0].GetDouble(), Points(l[1]))).ToList(),
                 Items(root, "wc").Select(w => new ComikeMapLabel(new(w[0].GetDouble(), w[1].GetDouble()), 0, w[2].GetString() ?? "")).ToList());
         }
-        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException or FormatException)
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException or ArgumentOutOfRangeException or FormatException)
         {
             throw new FormatException("配置図の形が違います。", ex);
         }

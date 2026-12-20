@@ -38,6 +38,7 @@ public sealed class EngineClient : IAsyncDisposable
     readonly CancellationTokenSource closing = new();
     long nextId;
     Task reader = Task.CompletedTask;
+    volatile bool ended;
 
     EngineClient(Stream stream, EngineHello hello) { this.stream = stream; Hello = hello; }
 
@@ -86,7 +87,7 @@ public sealed class EngineClient : IAsyncDisposable
             try { await WriteAsync(stream, m, CancellationToken.None).ConfigureAwait(false); }
             catch (Exception e) when (e is IOException or ObjectDisposedException) { throw new EngineGoneException(); }
             finally { writing.Release(); }
-            if (reader.IsCompleted) throw new EngineGoneException();
+            if (ended || reader.IsCompleted) throw new EngineGoneException();
             return await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
         }
         finally { waiting.TryRemove(id, out _); }
@@ -120,6 +121,7 @@ public sealed class EngineClient : IAsyncDisposable
         catch (Exception e) when (e is IOException or OperationCanceledException or ObjectDisposedException or JsonException or KeyNotFoundException or InvalidOperationException) { }
         finally
         {
+            ended = true; // このあとに足された頼みは、待たずに失敗にする
             foreach (var id in waiting.Keys) if (waiting.TryRemove(id, out var t)) t.TrySetException(new EngineGoneException());
             _ = Task.Run(() => Closed?.Invoke());
         }

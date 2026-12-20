@@ -227,6 +227,7 @@ internal static class AdminApi
     private static async Task<IResult> Settings(RemoteState st, HttpContext ctx)
     {
         var req = await Req.JsonAsync(ctx);
+        var before = st.Settings.Port;
         var s = st.UpdateSettings(s =>
         {
             if (req.ContainsKey("serverName"))
@@ -248,7 +249,7 @@ internal static class AdminApi
             }
             return s;
         });
-        return Endpoints.Json(new JsonObject { ["serverName"] = s.ServerName, ["ffmpegPath"] = s.FfmpegPath, ["port"] = s.Port, ["shelfHideR18"] = s.ShelfHideR18, ["restartNeeded"] = Req.Long(req, "port") is not null });
+        return Endpoints.Json(new JsonObject { ["serverName"] = s.ServerName, ["ffmpegPath"] = s.FfmpegPath, ["port"] = s.Port, ["shelfHideR18"] = s.ShelfHideR18, ["restartNeeded"] = s.Port != before });
     }
 
     private static async Task<IResult> Autostart(RemoteState st, HttpContext ctx)

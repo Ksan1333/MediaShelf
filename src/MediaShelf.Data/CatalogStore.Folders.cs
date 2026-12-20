@@ -111,7 +111,7 @@ public sealed partial class CatalogStore
         using var transaction = connection.BeginTransaction();
         using var command = Command(connection, transaction, """
             UPDATE folder_settings SET format_id = NULL WHERE format_id = $id;
-            DELETE FROM folder_settings WHERE handling IS NULL AND age_rating IS NULL AND is_music IS NULL AND format_id IS NULL AND grouping IS NULL;
+            DELETE FROM folder_settings WHERE handling IS NULL AND age_rating IS NULL AND is_music IS NULL AND format_id IS NULL AND grouping IS NULL AND merge_volumes IS NULL;
             DELETE FROM folder_formats WHERE id = $id;
             """);
         command.Parameters.AddWithValue("$id", formatId);

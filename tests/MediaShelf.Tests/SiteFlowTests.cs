@@ -184,6 +184,7 @@ public sealed class SiteFlowTests : IDisposable
         try
         {
             var panel = new PlaylistPanel(collect.Store, collect.Downloads, _temp.Combine("youtube"), _ => { });
+            await panel.WhenRead;
             panel.VideoTiles.ItemsSource = new[]
             {
                 new PlaylistPanel.VideoRow("a", "架空の動画（未保存）", "未保存", "#636366", "", [], CanSave: true, DurationText: "3:21"),

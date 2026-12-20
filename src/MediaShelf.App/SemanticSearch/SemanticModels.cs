@@ -27,18 +27,22 @@ public static class SemanticModels
     public static Task InstallAsync(HttpClient http, string directory, IProgress<long>? progress, CancellationToken cancellation, IReadOnlyList<AiModelFile>? files = null) =>
         AiTagModel.InstallAsync(http, directory, progress, cancellation, files ?? Files, file => new($"https://huggingface.co/{Repository}/resolve/{Revision}/{file.Name}"));
 
+    /// <summary>索引を作る側と探す側が、同時に開くことがある。</summary>
+    private static readonly Lock Copying = new();
+
     /// <summary>モデルを開く。入っていなければ null。設計図は、アプリを更新したら新しいものに替える。</summary>
     public static ISemanticModel? Open(string dataDirectory, int threads)
     {
         var directory = DirectoryIn(dataDirectory);
         if (!IsInstalled(directory))
             return null;
-        foreach (var name in Blueprints)
-        {
-            var (from, to) = (new FileInfo(Path.Combine(AppContext.BaseDirectory, "models", name)), new FileInfo(Path.Combine(directory, name)));
-            if (from.Exists && (!to.Exists || to.Length != from.Length || to.LastWriteTimeUtc != from.LastWriteTimeUtc))
-                from.CopyTo(to.FullName, overwrite: true);
-        }
+        lock (Copying)
+            foreach (var name in Blueprints)
+            {
+                var (from, to) = (new FileInfo(Path.Combine(AppContext.BaseDirectory, "models", name)), new FileInfo(Path.Combine(directory, name)));
+                if (from.Exists && (!to.Exists || to.Length != from.Length || to.LastWriteTimeUtc != from.LastWriteTimeUtc))
+                    from.CopyTo(to.FullName, overwrite: true);
+            }
         return new ClipModel(directory, threads);
     }
 }

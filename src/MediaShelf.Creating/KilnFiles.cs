@@ -32,6 +32,8 @@ public sealed class KilnFiles(KilnStore store, IRecycleBin trash)
         var done = new List<long>();
         foreach (var (id, paths) in rows)
         {
+            // ドライブがつながっていないだけのものを「消した」と記録しない
+            if (paths.OfType<string>().FirstOrDefault(p => !Directory.Exists(Path.GetPathRoot(p))) is { } away) { result.Failed.Add($"置き場所のドライブが見つからないため残しました: {away}"); continue; }
             var files = paths.OfType<string>().Where(File.Exists).ToArray();
             if (files.Any(f => !Inside(root, f))) { result.Failed.Add($"生成のフォルダーの外にあるため残しました: {files[0]}"); continue; }
             var bytes = files.Sum(f => new FileInfo(f).Length);
@@ -46,6 +48,7 @@ public sealed class KilnFiles(KilnStore store, IRecycleBin trash)
     /// <summary>参考画像を消す（画像はごみ箱へ、記録は消す）。失敗したら理由。</summary>
     public string? DeleteRefs(IReadOnlyList<long> ids)
     {
+        if (store.MissingWorkDir is { } away) return $"作業フォルダーが見つからないため、消していません（{away}）。ドライブをつないでからもう一度試してください";
         var root = Path.Combine(store.ImagesDir, "refs");
         var rows = store.Refs(ids);
         var files = rows.SelectMany(r => new[] { r.File, r.Thumb }).OfType<string>().Where(f => Inside(root, f) && File.Exists(f)).ToArray();

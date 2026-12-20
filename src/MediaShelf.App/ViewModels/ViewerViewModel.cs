@@ -66,6 +66,9 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     private readonly Dictionary<int, PageView> _cache = [];
     private readonly LinkedList<int> _cacheOrder = new();
     private readonly Lock _cacheGate = new();
+
+    /// <summary>ページは 1 つずつ読む（先読みと表示で同じページを 2 度読まない・押しっぱなしで通り過ぎたページを並べて読まない）。</summary>
+    private readonly Lock _readGate = new();
     private IReadOnlyList<int[]> _spreads = [];
     private int _version;
     private bool _disposed;
@@ -279,9 +282,10 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
     private async Task ShowAsync(int[] pages, int version)
     {
         IsPageLoading = true;
-        var views = await Task.Run(() => pages.Select(Decode).ToList());
+        var read = await Task.Run(() => pages.Select(p => Decode(p, version)).ToList());
         if (version != _version || _disposed)
             return; // 新しいページの読み込みが印を消す
+        var views = read.OfType<PageView>().ToList();
         IsPageLoading = false;
         if (IsRightToLeft)
             views.Reverse();
@@ -295,12 +299,18 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
             _ = Task.Run(() =>
             {
                 foreach (var page in next)
-                    Decode(page);
+                    Decode(page, version);
             });
         }
     }
 
-    /// <summary>ページを読んで画像にする（裏のスレッド）。読めなければ理由付きのページを返す。</summary>
+    /// <summary>ページを読んで画像にする（裏のスレッド）。読めなければ理由付きのページを返す。順番を待つ間に別のページへ移ったら、読まずに null。</summary>
+    private PageView? Decode(int page, int version)
+    {
+        lock (_readGate)
+            return version != Volatile.Read(ref _version) || _disposed ? null : Decode(page);
+    }
+
     private PageView Decode(int page)
     {
         lock (_cacheGate)
@@ -312,19 +322,14 @@ public sealed partial class ViewerViewModel : ObservableObject, IDisposable
         PageView view;
         try
         {
-            view = _disposed ? new PageView(page, name, null, null)
-                : _source is IVideoPageSource videos && videos.IsVideo(page) ? new PageView(page, name, null, null) { VideoPath = videos.VideoFile(page, VideoCacheFolder) }
+            view = _source is IVideoPageSource videos && videos.IsVideo(page) ? new PageView(page, name, null, null) { VideoPath = videos.VideoFile(page, VideoCacheFolder) }
                 : _source is IRenderedPageSource rendered ? new PageView(page, name, ToImage(rendered.RenderPage(page, RenderLongSide)), null)
                 : DecodePage(page, name, _source.ReadPage(page));
         }
-        catch (ReadingException ex)
+        catch (Exception ex)
         {
-            view = new PageView(page, name, null, ex.Message);
-        }
-        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException
-            or OverflowException or IOException or ObjectDisposedException)
-        {
-            view = new PageView(page, name, null, $"「{Path.GetFileName(name)}」は画像として読めません");
+            // 壊れた画像は、どの例外になるか決まっていない。たまたま読めなかっただけのこともあるので、覚えずに、開き直したら読み直す
+            return new PageView(page, name, null, ex is ReadingException ? ex.Message : $"「{Path.GetFileName(name)}」は画像として読めません");
         }
         lock (_cacheGate)
         {

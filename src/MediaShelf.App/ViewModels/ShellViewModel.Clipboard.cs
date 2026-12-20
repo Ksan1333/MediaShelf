@@ -97,7 +97,7 @@ public sealed partial class ShellViewModel
                 return;
             }
             await ImportDroppedAsync(content.Paths, into, $"「{DiskName(into)}」", content.Cut, creates: false);
-            if (content.Cut && content.Paths.All(p => !File.Exists(p) && !Directory.Exists(p)))
+            if (content.Cut && await AreGoneAsync(content.Paths))
                 FileClipboard.Clear();
             return;
         }
@@ -121,9 +121,11 @@ public sealed partial class ShellViewModel
             return;
         }
         await ImportDroppedAsync(content.Paths, folder, name, content.Cut, creates);
-        if (content.Cut && content.Paths.All(p => !File.Exists(p) && !Directory.Exists(p)))
+        if (content.Cut && await AreGoneAsync(content.Paths))
             FileClipboard.Clear(); // 切り取ったものを移し終えたら空にする（エクスプローラーと同じ。もう一度貼っても何も起きない）
     }
+
+    private Task<bool> AreGoneAsync(IReadOnlyList<string> paths) => _drives.QueryAsync(() => paths.All(p => !File.Exists(p) && !Directory.Exists(p)));
 
     /// <summary>Ctrl+Shift+N: フォルダー画面の開いているフォルダーに新しいフォルダーを作る（名前を聞く）。2026-11-23: メディア別などのフォルダーの階層でも作れる。</summary>
     [RelayCommand]
@@ -148,19 +150,16 @@ public sealed partial class ShellViewModel
     /// </summary>
     private async Task CreateDiskFolderAsync(string parent)
     {
-        var initial = UniqueFolderName(parent, "新しいフォルダー");
+        var taken = await NamesInAsync(parent);
+        var initial = UniqueFolderName(taken, "新しいフォルダー");
         var name = _dialogs.PromptText("新しいフォルダー", $"「{DiskName(parent)}」の中に作るフォルダーの名前", initial, "作る", [],
-            text => NewFolderProblem(parent, text));
+            text => NewFolderProblem(taken, text));
         if (name is null)
             return;
         var path = Path.Combine(parent, name.Trim());
-        try
+        if (await _drives.QueryAsync(() => MakeNewFolder(path)) is { } error)
         {
-            Directory.CreateDirectory(path);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            StatusText = $"フォルダーを作れませんでした: {e.Message}";
+            StatusText = $"フォルダーを作れませんでした: {error}";
             return;
         }
         if (_location is { IsDisk: true } here && SamePath(here.Path, parent))
@@ -177,8 +176,37 @@ public sealed partial class ShellViewModel
         StatusText = $"フォルダー「{name.Trim()}」を作りました";
     }
 
-    /// <summary>作れない名前の理由（よければ null）。</summary>
-    internal static string? NewFolderProblem(string parent, string? text)
+    /// <summary>フォルダーの中にあるものの名前（読めなければ空。作るときに理由が分かる）。</summary>
+    private Task<IReadOnlySet<string>> NamesInAsync(string folder) => _drives.QueryAsync<IReadOnlySet<string>>(() =>
+    {
+        try
+        {
+            return Directory.EnumerateFileSystemEntries(folder).Select(p => Path.GetFileName(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            return new HashSet<string>();
+        }
+    });
+
+    /// <summary>新しいフォルダーを作る（作れなければ理由）。</summary>
+    private static string? MakeNewFolder(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path) || File.Exists(path))
+                return "同じ名前のフォルダー・ファイルがあります";
+            Directory.CreateDirectory(path);
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return e.Message;
+        }
+    }
+
+    /// <summary>作れない名前の理由（よければ null）。taken はそのフォルダーにある名前。</summary>
+    internal static string? NewFolderProblem(IReadOnlySet<string> taken, string? text)
     {
         var name = text?.Trim() ?? "";
         if (name.Length == 0)
@@ -187,15 +215,14 @@ public sealed partial class ShellViewModel
             return "\\ / : * ? \" < > | は名前に使えません";
         if (name is "." or ".." || name.EndsWith('.'))
             return "最後を「.」にはできません";
-        var path = Path.Combine(parent, name);
-        return Directory.Exists(path) || File.Exists(path) ? "同じ名前のフォルダー・ファイルがあります" : null;
+        return taken.Contains(name) ? "同じ名前のフォルダー・ファイルがあります" : null;
     }
 
     /// <summary>「新しいフォルダー」「新しいフォルダー (2)」…のうち、まだないもの。</summary>
-    internal static string UniqueFolderName(string parent, string baseName)
+    internal static string UniqueFolderName(IReadOnlySet<string> taken, string baseName)
     {
         var name = baseName;
-        for (var n = 2; Directory.Exists(Path.Combine(parent, name)) || File.Exists(Path.Combine(parent, name)); n++)
+        for (var n = 2; taken.Contains(name); n++)
             name = $"{baseName} ({n})";
         return name;
     }

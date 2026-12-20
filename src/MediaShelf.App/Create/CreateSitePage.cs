@@ -492,8 +492,14 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
 
     public void FocusPage() => _view.Focus();
 
+    private long _pressedAt = long.MinValue / 2;
+
     public void PressItem()
     {
+        // 同じボタンが「始める」「やめる」に替わるので、続けて押したものは数えない
+        if (Environment.TickCount64 - _pressedAt < 700 || Item is SiteItem.Model asked && _pending.Contains(asked.Id))
+            return;
+        _pressedAt = Environment.TickCount64;
         if (Live is { } live)
             _ = _hub.CancelDownloadAsync(live);
         else if (Item is SiteItem.Model model)
@@ -508,9 +514,9 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     /// <summary>置き先は ComfyUI の models なので、設定の「作る」で変える。</summary>
     public void PickFolder() => _shell.OpenCreateSettings();
 
-    public void OpenFolder()
+    public async void OpenFolder()
     {
-        if (!CreatePages.OpenFolder(_shell, FolderText))
+        if (!await CreatePages.OpenFolderAsync(_shell, FolderText))
             _status("ComfyUI の models フォルダーが見つかりません。設定の「作る」で ComfyUI の場所を確かめてください");
     }
 }

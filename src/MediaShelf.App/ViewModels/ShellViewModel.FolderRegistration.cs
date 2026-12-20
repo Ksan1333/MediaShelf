@@ -41,15 +41,9 @@ public partial class ShellViewModel
     /// <summary>新しく登録したフォルダーだけを走査する。</summary>
     private async Task ScanRootsAsync(IEnumerable<string> rootIds)
     {
-        if (IsScanning)
-            return;
-        _scanOnly = [.. rootIds];
-        if (_scanOnly.Count == 0)
-        {
-            _scanOnly = null;
-            return;
-        }
-        await ScanAllCommand.ExecuteAsync(null);
+        List<string> ids = [.. rootIds];
+        if (ids.Count > 0)
+            await ScanAsync(only: ids);
     }
 
     /// <summary>

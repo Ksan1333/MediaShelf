@@ -109,7 +109,10 @@ public partial class ShellViewModel
         {
             var picks = await Task.Run(pick);
             // 最後まで行ったものを外し、ページ数を札に出す。ディスクが眠っていると遅いので、待ちすぎない
-            var unfinished = Task.Run(() => Unfinished(picks.Reading, roots));
+            // 動画を見ている間は、ディスクの作品を開いて確かめない（見ている動画が止まる）
+            var unfinished = IsAnyVideoWatched
+                ? Task.FromResult<List<(WorkSummary Work, string Badge)>>([.. picks.Reading.Take(RecommendLimit).Select(r => (r.Work, PlaceText(r.Work, r.Opened, null)))])
+                : Task.Run(() => Unfinished(picks.Reading, roots));
             await Task.WhenAny(unfinished, Task.Delay(TimeSpan.FromSeconds(1.5)));
             if (version != _recommendVersion)
                 return;
@@ -120,7 +123,7 @@ public partial class ShellViewModel
             if (version == _recommendVersion)
                 ShowRecommendations(picks, reading);
         }
-        catch (DbException ex)
+        catch (Exception ex) when (ex is DbException or System.IO.IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             if (version == _recommendVersion)
                 RecommendMessage = $"おすすめを読めませんでした: {ex.Message}";

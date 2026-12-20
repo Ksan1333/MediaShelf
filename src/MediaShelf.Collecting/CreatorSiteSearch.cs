@@ -93,7 +93,7 @@ public static class CreatorSiteSearch
     public static string Key(string text)
     {
         var builder = new StringBuilder(text.Length);
-        foreach (var ch in text.Normalize(NormalizationForm.FormKC).ToLowerInvariant())
+        foreach (var ch in text.Nfkc().ToLowerInvariant())
             if (char.IsLetterOrDigit(ch)) builder.Append(ch);
         return builder.ToString();
     }

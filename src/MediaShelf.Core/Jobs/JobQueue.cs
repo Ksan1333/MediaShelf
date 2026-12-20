@@ -234,6 +234,13 @@ public sealed class JobQueue : IAsyncDisposable
         }
     }
 
+    /// <summary>この優先の作業が、今は休む番か（列に乗せる前の下調べも、同じときに休ませる）。</summary>
+    public bool IsRestTime(JobPriority priority)
+    {
+        lock (_gate)
+            return RestReason(new("", "", "", priority, false, 1, default)) is not null;
+    }
+
     public void Rest(BackgroundJob job) => SetPaused(job, true);
 
     public void Resume(BackgroundJob job) => SetPaused(job, false);

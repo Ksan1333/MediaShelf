@@ -30,6 +30,21 @@ public sealed class SettingsSaveTests : IDisposable
         Assert.False(File.Exists(temp));
     }
 
+    /// <summary>設定ファイルが壊れていたら、1 つ前の控えから始める（既定に戻って、次の保存で全部消えないように）。</summary>
+    [Fact]
+    public void BrokenFile_FallsBackToThePreviousOne()
+    {
+        var path = _temp.Combine("data", "settings.json");
+        var store = new ViewSettingsStore(path);
+        foreach (var size in new[] { CardSize.Large, CardSize.Small })
+        {
+            store.Save(new ViewSettings(CardSize: size));
+            Assert.True(ViewSettingsStore.Flush());
+        }
+        File.WriteAllText(path, "{ \"CardSize\": ");
+        Assert.Equal(CardSize.Large, new ViewSettingsStore(path).Load().CardSize);
+    }
+
     [Fact]
     public void Stores_WithDifferentFiles_AreAllWritten()
     {

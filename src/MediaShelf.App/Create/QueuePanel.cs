@@ -86,8 +86,19 @@ internal sealed class QueuePanel : StackPanel
 
     private async void Ask(string command, object args)
     {
-        if (await _hub.TryAsync(() => _hub.CallAsync(command, args)) is { } error)
-            _shell.StatusText = error;
-        _hub.RefreshQueue();
+        // 押すと並びが変わるので、続けて押したものが次の予約に当たらないようにする
+        if (_asking || Environment.TickCount64 - _answeredAt < 400)
+            return;
+        _asking = true;
+        try
+        {
+            if (await _hub.TryAsync(() => _hub.CallAsync(command, args)) is { } error)
+                _shell.StatusText = error;
+            _hub.RefreshQueue();
+        }
+        finally { (_asking, _answeredAt) = (false, Environment.TickCount64); }
     }
+
+    private bool _asking;
+    private long _answeredAt = long.MinValue / 2;
 }

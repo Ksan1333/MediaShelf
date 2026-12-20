@@ -116,7 +116,9 @@ public sealed class PostPageSource : IPageSource, IVideoPageSource
         try
         {
             stream = PageFiles.OpenRead(path);
-            return new ZipArchive(stream, ZipArchiveMode.Read);
+            var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+            _ = archive.Entries; // 目録はここで読まれる（壊れていれば投げる）
+            return archive;
         }
         catch (Exception ex) when (ex is ReadingException or InvalidDataException or IOException or NotSupportedException)
         {
@@ -164,7 +166,16 @@ public sealed class PostPageSource : IPageSource, IVideoPageSource
             {
                 using (var input = entry.Open())
                 using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
-                    input.CopyTo(output);
+                {
+                    var buffer = new byte[1 << 20];
+                    int read;
+                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        if (_disposed)
+                            throw new IOException("閉じました"); // 閉じる側（画面）を、書き出しが終わるまで待たせない
+                        output.Write(buffer, 0, read);
+                    }
+                }
                 File.Move(partial, target, overwrite: true);
             }
             catch (Exception ex) when (ex is InvalidDataException or NotSupportedException or IOException or UnauthorizedAccessException)
@@ -219,8 +230,11 @@ public sealed class PostPageSource : IPageSource, IVideoPageSource
         return target;
     }
 
+    private volatile bool _disposed;
+
     public void Dispose()
     {
+        _disposed = true;
         for (var i = 0; i < _archives.Count; i++)
         {
             // RAR・7z は自分の鍵を持ち、書き出しの途中でも止められる（鍵を待たずに閉じる）

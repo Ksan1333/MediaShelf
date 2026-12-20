@@ -197,6 +197,7 @@ internal sealed class RemotePage : UserControl
         try
         {
             _state = await _client!.StateAsync();
+            _lan = await Task.Run(ReadLan);
         }
         catch (RemoteAdminException e)
         {
@@ -237,11 +238,17 @@ internal sealed class RemotePage : UserControl
         _serverButton.IsEnabled = true;
         _serverButton.Visibility = _restartNeeded ? Visibility.Visible : Visibility.Collapsed;
 
-        RenderPair(s);
-        RenderDevices(s);
-        RenderRoots(s);
-        RenderShelf(s);
-        RenderPc(s, port);
+        // 変わった所だけを作り直す（3 秒ごとに全部作り直すと、選んだアドレスの文字や、押しかけたボタンが消える）
+        if (IsNew("pair", s["pair"]?.ToJsonString()))
+            RenderPair(s);
+        if (IsNew("devices", s["devices"]?.ToJsonString()))
+            RenderDevices(s);
+        if (IsNew("roots", s["roots"]?.ToJsonString()))
+            RenderRoots(s);
+        if (IsNew("shelf", $"{Bool(s, "shelf")}{_status?.ShelfProblem}"))
+            RenderShelf(s);
+        if (IsNew("pc", $"{s["tailscale"]?.ToJsonString()}{s["ffmpeg"]?.ToJsonString()}{port}{string.Join(',', _lan ??= ReadLan())}"))
+            RenderPc(s, port);
         if (!_settingsFilled)
         {
             _serverName.Text = Str(s, "serverName");
@@ -253,6 +260,20 @@ internal sealed class RemotePage : UserControl
         _autostart.IsChecked = Bool(s, "autostart");
         _hideR18.IsChecked = Bool(s, "shelfHideR18");
         _updatingChecks = false;
+    }
+
+    private readonly Dictionary<string, string?> _drawn = [];
+    private IReadOnlyList<string>? _lan;
+
+    private static IReadOnlyList<string> ReadLan() => [.. NetworkHost.LanAddresses(NetworkHost.ReadAdapters()).Select(ip => ip.ToString())];
+
+    /// <summary>前に描いたときから変わったか（変わっていれば、今のものを覚える）。</summary>
+    private bool IsNew(string part, string? now)
+    {
+        if (_drawn.TryGetValue(part, out var last) && last == now)
+            return false;
+        _drawn[part] = now;
+        return true;
     }
 
     private void RenderPair(JsonObject s)
@@ -368,7 +389,7 @@ internal sealed class RemotePage : UserControl
     private void RenderPc(JsonObject s, int port)
     {
         _pcPanel.Children.Clear();
-        var lan = NetworkHost.LanAddresses(NetworkHost.ReadAdapters());
+        var lan = _lan ??= ReadLan();
         _pcPanel.Children.Add(Text("家の Wi-Fi から", 13, _sub));
         _pcPanel.Children.Add(Selectable(lan.Count == 0 ? "（家の LAN のアドレスが見つかりません）" : string.Join("\n", lan.Select(ip => $"http://{ip}:{port}/"))));
         _pcPanel.Children.Add(Text("外出先から（Tailscale）", 13, _sub, margin: new Thickness(0, 10, 0, 0)));
@@ -403,6 +424,8 @@ internal sealed class RemotePage : UserControl
     /// <summary>転送の記録を描く（テストでは見本で直接呼ぶ）。</summary>
     internal void RenderHistory(JsonObject h)
     {
+        if (!IsNew("history", h.ToJsonString()))
+            return;
         _historyPanel.Children.Clear();
         var items = (h["items"] as JsonArray ?? []).OfType<JsonObject>().ToList();
         if (items.Count == 0)
@@ -479,6 +502,7 @@ internal sealed class RemotePage : UserControl
         {
             Show(e.Message);
         }
+        _drawn.Clear(); // 断られたスイッチを、元の形に戻して描く
         await RefreshAsync();
     }
 

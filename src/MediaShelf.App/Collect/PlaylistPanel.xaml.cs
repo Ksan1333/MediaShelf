@@ -94,7 +94,7 @@ public partial class PlaylistPanel : UserControl
         if (store.GetSetting(ViewKey) == "list") SetVideoMode(tiles: false);
 
         // ダウンロードの状態が変わったら、サムネイルのバッジと「未保存 n本」を更新する
-        refreshTimer.Tick += (_, _) => { refreshTimer.Stop(); ReloadCandidates(); };
+        refreshTimer.Tick += (_, _) => { refreshTimer.Stop(); _ = ReloadCandidatesAsync(); };
         downloads.Changed += (source, _) =>
         {
             // 見えていないときは何もしない（表示されたときに読み直す）
@@ -107,12 +107,12 @@ public partial class PlaylistPanel : UserControl
         {
             if (!IsVisible) return;
             RefreshFolder();
-            ReloadCandidates();
+            await ReloadCandidatesAsync();
             await FetchMissingMetaAsync();
         };
         RefreshFolder();
-        ReloadCandidates();
         ShowMethod();
+        WhenRead = ReloadCandidatesAsync(); // 読み終わるまで、空の案内は出さない
     }
 
     // ───────────── 再生リストの登録（入力内容は1行1件で保存） ─────────────
@@ -381,7 +381,7 @@ public partial class PlaylistPanel : UserControl
                 onlyId is null ? null : targets);
 
             EndSync();
-            ReloadCandidates(); // 削除済みを archive に記録し、非公開を外す
+            await ReloadCandidatesAsync(); // 削除済みを archive に記録し、非公開を外す
             int failed = report.Lists.Count(l => !l.Success);
             if (onlyId != null)
             {
@@ -490,13 +490,25 @@ public partial class PlaylistPanel : UserControl
 
     // ───────────── archive.txt にない動画 ─────────────
 
-    void ReloadCandidates()
+    int reloading;
+
+    /// <summary>開いたときの読み込み（テスト用）。</summary>
+    internal Task WhenRead { get; }
+
+    /// <summary>archive.txt と記録を裏で読み直す（保存の様子が変わるたびに呼ばれる）。続けて頼まれたら、最後の分だけを出す。</summary>
+    async Task ReloadCandidatesAsync()
     {
+        var turn = ++reloading;
         try
         {
-            archiveIds = ReadArchive();
-            skipIds = store.GetYouTubeSkips();
-            candidates = SkipUnreachable(store.GetYouTubeCandidates(archiveIds));
+            var read = await Task.Run(() =>
+            {
+                var archive = ReadArchive();
+                return (archive, skips: store.GetYouTubeSkips(), found: store.GetYouTubeCandidates(archive));
+            });
+            if (turn != reloading) return;
+            (archiveIds, skipIds) = (read.archive, read.skips);
+            candidates = SkipUnreachable(read.found);
         }
         catch (FileNotFoundException)
         {
@@ -751,6 +763,17 @@ public partial class PlaylistPanel : UserControl
     /// </summary>
     async Task<List<VideoRow>?> CheckLocalAsync(List<VideoRow> rows, bool download)
     {
+        if (checkingLocal) { status("保存先フォルダと照合しています。終わるまでお待ちください。"); return null; }
+        checkingLocal = true;
+        try { return await CheckLocalOnceAsync(rows, download); }
+        finally { checkingLocal = false; }
+    }
+
+    /// <summary>照合の途中か（続けて押して、照合と確認の画面を二重に出さない）。</summary>
+    bool checkingLocal;
+
+    async Task<List<VideoRow>?> CheckLocalOnceAsync(List<VideoRow> rows, bool download)
+    {
         if (rows.Count == 0 || FileNames.ResolveFolder(store, Sources.YouTube) is not { } baseFolder) return rows;
         var template = store.GetSetting(SettingKeys.YouTubeTemplate) is { } t && YtDlpDownload.IsValidTemplate(t, out _)
             ? t : YtDlpDownload.DefaultTemplate;
@@ -781,9 +804,12 @@ public partial class PlaylistPanel : UserControl
         var skip = dialogRows.Where(r => r.Checked).ToList();
         try
         {
-            ArchiveFile.AppendYouTubeIds(YtDlpDownload.OwnArchive(dataFolder), skip.Select(r => r.VideoId));
-            foreach (var r in skip)
-                store.RecordSaved(Sources.YouTube, r.VideoId, Sources.CanonicalUrl(Sources.YouTube, r.VideoId), r.Title, r.Path);
+            await Task.Run(() =>
+            {
+                ArchiveFile.AppendYouTubeIds(YtDlpDownload.OwnArchive(dataFolder), skip.Select(r => r.VideoId));
+                foreach (var r in skip)
+                    store.RecordSaved(Sources.YouTube, r.VideoId, Sources.CanonicalUrl(Sources.YouTube, r.VideoId), r.Title, r.Path);
+            });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -791,7 +817,7 @@ public partial class PlaylistPanel : UserControl
             return null;
         }
         status($"フォルダに既にある {skip.Count}本を保存履歴に記録しました。");
-        ReloadCandidates();
+        await ReloadCandidatesAsync();
         var skipped = skip.Select(r => r.VideoId).ToHashSet(StringComparer.Ordinal);
         return rows.Where(v => !skipped.Contains(v.VideoId)).ToList();
     }
@@ -828,7 +854,7 @@ public partial class PlaylistPanel : UserControl
     void OnOpenFolder(object sender, RoutedEventArgs e)
     {
         var folder = FileNames.ResolveFolder(store, Sources.YouTube);
-        if (folder is null || !Directory.Exists(folder)) status("YouTube の保存先が未設定か、フォルダが見つかりません。");
+        if (folder is null) status("YouTube の保存先が未設定です。");
         else ShowFolder?.Invoke(folder);
     }
 

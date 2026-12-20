@@ -77,6 +77,8 @@ public sealed partial class ShellViewModel
     /// <summary>画面の書き出し用: 戻せる操作がある状態にする（ファイルは変えない）。</summary>
     public void SeedUndo(string label) => PushUndo(new UndoStep(label, "", () => Task.FromResult<string?>(null)));
 
+    private UndoStep? _failedUndo;
+
     /// <summary>Ctrl+Z・状態欄の「元に戻す」: いちばん新しい操作を戻す。</summary>
     [RelayCommand(CanExecute = nameof(CanUndo))]
     private async Task UndoAsync()
@@ -92,6 +94,13 @@ public sealed partial class ShellViewModel
             using var loading = BeginLoading("元に戻しています…");
             var error = await step.Undo();
             StatusText = error is null ? step.Undone : $"{step.Undone}。戻せなかったものがあります: {error}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Data.Common.DbException)
+        {
+            StatusText = $"元に戻せませんでした: {ex.Message}";
+            if (!ReferenceEquals(step, _failedUndo))
+                _undoSteps.Add(step); // もう一度だけ試せる（何度も失敗する操作で、前の操作を戻せなくしない）
+            _failedUndo = step;
         }
         finally
         {
@@ -199,7 +208,7 @@ public sealed partial class ShellViewModel
     {
         if (IsFolderMode)
             await RereadFolderAsync();
-        RestoreViewerList(viewerBefore.List, viewerBefore.Label ?? "");
+        await RestoreViewerListAsync(viewerBefore.List, viewerBefore.Label ?? "");
         if (IsMediaListVisible)
             RebindViewedRows();
         ReopenImageList();

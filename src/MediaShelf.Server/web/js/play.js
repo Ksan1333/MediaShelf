@@ -44,8 +44,9 @@ export function primeAudio() {
 }
 
 /** ゲームを遊ぶ画面を開く（PC で起動を頼んだあとに呼ぶ） */
+let closeLast = null;
 export function openPlayer(w) {
-  document.querySelector('.player')?.remove();
+  closeLast?.();   // 前のゲームの接続も閉じる（外すだけだと、裏でつなぎ直し続ける）
   const el = h(`<div class="player" role="dialog" aria-label="${esc(w.title)}">
     <div class="pl-top"><button class="pl-btn" data-act="close" aria-label="閉じる">${icon.close(20)}</button>
       <div class="pl-title">${esc(w.title)}</div>
@@ -196,6 +197,7 @@ export function openPlayer(w) {
   });
   typeBar.addEventListener('submit', (e) => {
     e.preventDefault();
+    if (ws?.readyState !== 1) return;   // つながり直すまで、打った文字を残す
     if (typeBox.value) send({ t: 'in', text: typeBox.value });
     typeBox.value = '';
   });
@@ -311,7 +313,8 @@ export function openPlayer(w) {
     s.onclose = () => {
       if (ws !== s) return;
       ws = null;
-      for (const key of [...held.keys()]) { clearInterval(held.get(key)); held.delete(key); }
+      releaseAll();   // 「固定」の印も外す（PC の側は、切れたときに全部離している）
+      dpadKeys = new Set();
       if (!open) return;
       fails++;
       // 一瞬切れただけなら、前の絵のまま黙ってつなぎ直す（3 回続けば知らせる）
@@ -341,7 +344,9 @@ export function openPlayer(w) {
     window.removeEventListener('resize', onResize);
     document.removeEventListener('visibilitychange', onHide);
     el.remove();
+    if (closeLast === close) closeLast = null;
   };
+  closeLast = close;
   const onHide = () => {
     if (document.hidden) releaseAll();
     else { primeAudio(); connect(); }
@@ -361,8 +366,8 @@ export function openPlayer(w) {
   };
   restartBtn.addEventListener('click', restart);
   const stop = async () => {
-    const ok = await ask({ title: 'ゲームを終わりますか？', body: 'PC のゲームの窓に「閉じて」と頼みます。セーブしていないところは消えるかもしれません。', ok: '終わる' });
-    if (!ok) return;
+    const yes = await ask({ title: 'ゲームを終わりますか？', body: 'PC のゲームの窓に「閉じて」と頼みます。セーブしていないところは消えるかもしれません。', ok: '終わる' });
+    if (yes !== 'ok') return;
     try { await desk('play-stop', { ids: [w.id] }); } catch (e) { say(e.message); return; }
     for (let i = 0; i < 10 && open; i++) {
       await sleep(500);
@@ -371,12 +376,14 @@ export function openPlayer(w) {
     }
     if (!open) return;
     const force = await ask({ title: 'まだ終わっていません', body: 'ゲームが終わる前に何か聞いているのかもしれません。PC で答えるか、強制的に終わらせてください（セーブしていないところは消えます）。', ok: '強制的に終わらせる', cancel: '待つ' });
-    if (!force) return;
+    if (force !== 'ok' || !open) return;
     try { await desk('play-stop', { ids: [w.id], force: true }); close(); } catch (e) { say(e.message); }
   };
   el.querySelector('[data-act="menu"]').addEventListener('click', () => actionSheet({ title: w.title, sub: PRESETS[engine].name }, [
     { icon: icon.game(20), label: 'ボタンを変える', run: () => editPad() },
-    { icon: icon.reload(20), label: '起動し直す', run: restart },
+    { icon: icon.reload(20), label: '起動し直す', run: async () => {
+      if (await ask({ title: '起動し直しますか？', body: '今のゲームを終わらせてから、もう一度起動します。セーブしていないところは消えます。', ok: '起動し直す' }) === 'ok' && open) restart();
+    } },
     { icon: icon.close(20), label: 'ゲームを終わる', danger: true, run: stop },
   ]));
 

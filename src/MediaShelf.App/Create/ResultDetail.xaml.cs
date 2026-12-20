@@ -206,14 +206,20 @@ public partial class ResultDetail : UserControl
     {
         if (item.Ref is { } r)
         {
-            var mine = await Task.Run(_hub.Models.List);
-            _shell.OpenGenerate(Presets.Of(r, mine));
+            _shell.OpenGenerate(Presets.Of(r, await MineAsync()));
             return;
         }
         if (item.Image is not { } i)
             return;
         _shell.OpenGenerate(Presets.Of(i, await SummaryAsync(i)));
     }
+
+    /// <summary>手持ちのモデル。読めなければ空（手持ちにないものとして入れる）。</summary>
+    private Task<List<LocalModel>> MineAsync() => Task.Run<List<LocalModel>>(() =>
+    {
+        try { return _hub.Models.List(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException) { return []; }
+    });
 
     private async Task<ImageSummary?> SummaryAsync(KilnImage image)
     {
@@ -230,7 +236,7 @@ public partial class ResultDetail : UserControl
             _shell.OpenGenerate(new GeneratePreset { Label = "生成結果の画像", Mode = mode, InitImage = item.Shown, SourceImageId = item.Image?.Id, Motion = "" });
             return;
         }
-        var preset = item.Image is { } i ? Presets.Of(i, await SummaryAsync(i)) : Presets.Of(item.Ref!, await Task.Run(_hub.Models.List));
+        var preset = item.Image is { } i ? Presets.Of(i, await SummaryAsync(i)) : Presets.Of(item.Ref!, await MineAsync());
         _shell.OpenGenerate(preset with { Label = "選んだ画像（img2img）", Mode = mode, InitImage = item.Shown, InitDenoise = item.Image?.Upscaled is null ? 0.6 : 0.35, Seed = null, Size = null });
     }
 
@@ -241,7 +247,7 @@ public partial class ResultDetail : UserControl
         IsEnabled = false;
         _shell.StatusText = doing;
         try { _shell.StatusText = await work(); }
-        catch (EngineException e) { _shell.StatusText = e.Message; }
+        catch (Exception e) when (e is EngineException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException) { _shell.StatusText = e.Message; }
         finally { IsEnabled = true; }
     }
 
@@ -304,7 +310,8 @@ public partial class ResultDetail : UserControl
     /// <summary>同じモデル・LoRA・プロンプトに近い参考画像を、近い順にビューアで開く。</summary>
     internal Task OpenSameRefsAsync(long id) => AskAsync("同じ設定の参考画像を探しています…", async () =>
     {
-        var found = (await _hub.CallAsync<SameRef[]>("refs_like_image", new { imageId = id })).Select(r => r.FilePath).Where(File.Exists).ToList();
+        var near = await _hub.CallAsync<SameRef[]>("refs_like_image", new { imageId = id });
+        var found = await Task.Run(() => near.Select(r => r.FilePath).Where(File.Exists).ToList());
         if (found.Count == 0)
             return "同じ設定の参考画像はありません";
         await _shell.OpenArrivalsAsync(found[0], found, "同じ設定の参考画像", showInfo: true);
@@ -330,11 +337,14 @@ public partial class ResultDetail : UserControl
 
     internal async Task AddToLibraryAsync(IReadOnlyList<ResultItem> items)
     {
-        var files = items.Where(i => i.Ref is null && !i.InLibrary).Select(i => new CreatedFile(i.Shown, i.Rating)).ToList();
+        IsEnabled = false; // 二度押しで二重に入れない
+        var (files, clips) = await Task.Run(() => (items.Where(i => i.Ref is null && !i.InLibrary).Select(i => new CreatedFile(i.Shown, i.Rating)).ToList(),
+            items.Where(i => i.Clip is not null).Select(i => i.Shown).ToHashSet(StringComparer.OrdinalIgnoreCase)));
         if (files.Count == 0)
+        {
+            IsEnabled = true;
             return;
-        var clips = items.Where(i => i.Clip is not null).Select(i => i.Shown).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        IsEnabled = false;
+        }
         try
         {
             var (added, failed) = await _shell.AddCreatedToLibraryAsync(files, (from, to) =>

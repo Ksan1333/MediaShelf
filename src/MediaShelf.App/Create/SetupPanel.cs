@@ -181,9 +181,12 @@ internal sealed class SetupPanel : ScrollViewer
         string? error = null;
         try { await work(_job.Token); }
         catch (OperationCanceledException) { error = "やめました"; }
-        catch (Exception e) when (e is EngineException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException) { error = e.Message; }
-        _job.Dispose();
-        _job = null;
+        catch (Exception e) when (e is EngineException or IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException) { error = e.Message; }
+        finally
+        {
+            _job.Dispose();
+            _job = null;
+        }
         (_working.Text, _bar.Visibility) = (error ?? "", Visibility.Collapsed);
         ShowSteps();
     }

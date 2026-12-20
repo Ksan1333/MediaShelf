@@ -23,6 +23,7 @@ public partial class ShellViewModel
     {
         UpdateIdleWatch(UserIdle.Time() >= JobQueue.AwayAfter, DateTime.UtcNow);
         UpdateContentIndex(DateTime.UtcNow);
+        DiskRests?.Invoke(Jobs.Queue.IsRestingAll || (Group?.Shells ?? [this]).Any(s => s.IsWatchingVideo));
         CloseLocksWhenAway(UserIdle.Time());
         _jobsHidden = hidden;
         TellJobConditions();
@@ -30,16 +31,17 @@ public partial class ShellViewModel
 
     private bool _jobsHidden;
 
+    /// <summary>「裏で HDD を読まないで」を、ほかのプロセス（スマホから見るサーバー）に伝える（<see cref="Services.DiskRest"/>。App が入れる）。</summary>
+    internal Action<bool>? DiskRests { get; set; }
+
     /// <summary>今すぐ列に伝える（動画を流し始めた・止めたときは、2 秒ごとの番を待たない）。</summary>
     private void TellJobConditions()
     {
-        if (!Jobs.HasWork)
-            return;
         var shells = Group?.Shells ?? [this];
         Jobs.Queue.SetConditions(new JobConditions
         {
             Viewing = shells.Any(s => s.IsViewerFull || s.IsPlayingVideo),
-            Playing = shells.Any(s => s.IsWatchingVideo),
+            Playing = shells.Any(s => s.IsWatchingVideo || s.Viewer?.DisplayedPages.Any(p => p.IsVideo) == true),
             Gaming = shells.Any(s => s.IsGameRunning),
             FullScreen = PcUse.IsFullScreen(),
             OnBattery = PcUse.IsOnBattery(),
@@ -48,7 +50,8 @@ public partial class ShellViewModel
             // 1 分ごとの粗さで十分（細かい値を渡すと、毎回並べ直すことになる）
             Idle = UserIdle.Time() >= JobQueue.AwayAfter ? JobQueue.AwayAfter : TimeSpan.Zero,
         });
-        Jobs.Queue.Refresh();
+        if (Jobs.HasWork)
+            Jobs.Queue.Refresh();
     }
 
     /// <summary>列を見る。分けた窓は、最初の窓の列（shared）を使う。</summary>
@@ -83,11 +86,23 @@ public partial class ShellViewModel
         var left = Jobs.Queue.TakeUnfinished(AiTagJobs);
         if (left.Count == 0 || !IsFeatureOn(Feature.AiTags))
             return;
-        var ids = left.SelectMany(j => j.Mark is { } mark ? JsonSerializer.Deserialize<string[]>(mark) ?? [] : []).ToHashSet(StringComparer.Ordinal);
+        var ids = left.SelectMany(j => ReadAiTagMark(j.Mark)).ToHashSet(StringComparer.Ordinal);
         // 付け終えた作品は、付ける前に飛ばす（NotYetAnalyzed）
         var works = _allWorks.Where(w => ids.Contains(w.Id)).ToList();
         if (works.Count > 0)
             await RunAiTaggingAsync(works, automatic: left.All(j => j.Priority != JobPriority.Started));
+    }
+
+    private static string[] ReadAiTagMark(string? mark)
+    {
+        try
+        {
+            return mark is null ? [] : JsonSerializer.Deserialize<string[]>(mark) ?? [];
+        }
+        catch (JsonException)
+        {
+            return []; // 壊れた印で、ほかの作業の続きまで止めない
+        }
     }
 
     private void OnJobsUpdated()

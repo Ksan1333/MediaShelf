@@ -27,7 +27,7 @@ public partial class ResultsPage : UserControl, ICreatePage
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
     private readonly ResultDetail _detail;
-    private readonly SemaphoreSlim _pictures = new(4);
+    private readonly Services.LatestFirstGate _pictures = new(4, 300);
     private readonly DispatcherTimer _later;
     private List<ResultItem> _items = [];
     private List<ResultLine> _lines = [];
@@ -142,11 +142,15 @@ public partial class ResultsPage : UserControl, ICreatePage
                 ShowAll(toTop);
                 return;
             }
-            var (items, counts) = await Task.Run(() => (Read(filter), _hub.Store.Counts()));
+            var (items, shown, counts) = await Task.Run(() =>
+            {
+                var read = Read(filter);
+                return (read, read.ConvertAll(i => i.Shown), _hub.Store.Counts()); // Shown はファイルを確かめるので、裏で
+            });
             if (ask != _asked)
                 return;
-            foreach (var item in items)
-                item.InLibrary = _shell.IsInCreatedLibrary(item.Shown);
+            foreach (var (item, file) in items.Zip(shown))
+                item.InLibrary = _shell.IsInCreatedLibrary(file);
             var old = _items.ToDictionary(i => i.Key);
             _items = [.. items.Select(next =>
             {
@@ -165,6 +169,7 @@ public partial class ResultsPage : UserControl, ICreatePage
         }
         catch (SqliteException e)
         {
+            _stale = true; // 次に開いたとき、読み直す
             _shell.StatusText = "生成の記録を読めませんでした: " + e.Message;
         }
     }
@@ -326,7 +331,11 @@ public partial class ResultsPage : UserControl, ICreatePage
         if (item is null || item.PictureAsked)
             return;
         item.PictureAsked = true;
-        await _pictures.WaitAsync();
+        if (!await _pictures.EnterAsync())
+        {
+            item.PictureAsked = false; // 通り過ぎた。また見えたときに読む
+            return;
+        }
         try { item.Picture = await PictureAsync(item); }
         finally { _pictures.Release(); }
     }
@@ -479,12 +488,15 @@ public partial class ResultsPage : UserControl, ICreatePage
 
     internal async Task OpenAsync(ResultItem item)
     {
-        if (!File.Exists(item.Shown))
+        // Shown は拡大後のファイルがあるかを 1 枚ずつ見る
+        IReadOnlyList<ResultItem> items = [.. _items];
+        var (shown, all) = await Task.Run<(string?, List<string>)>(() => File.Exists(item.Shown) ? (item.Shown, items.Select(i => i.Shown).ToList()) : (null, []));
+        if (shown is null)
         {
             _shell.StatusText = "ファイルがありません（移したか、消したもの）";
             return;
         }
-        await _shell.OpenArrivalsAsync(item.Shown, [.. _items.Select(i => i.Shown)], "生成結果", showInfo: true);
+        await _shell.OpenArrivalsAsync(shown, all, "生成結果", showInfo: true);
     }
 
     internal void SetRating(IReadOnlyList<ResultItem> items, int rating) => Do(() =>
@@ -529,7 +541,7 @@ public partial class ResultsPage : UserControl, ICreatePage
                 if (RefIds(items) is { Count: > 0 } refs && _hub.Files.DeleteRefs(refs) is { } error)
                     errors.Add(error);
             }
-            catch (SqliteException e) { errors.Add(e.Message); }
+            catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException) { errors.Add(e.Message); }
             return errors;
         });
         _shell.StatusText = failed.Count == 0 ? $"{items.Count:N0} 件をごみ箱に入れました" : $"ごみ箱に入れられないものがありました: {failed[0]}";
@@ -676,9 +688,9 @@ public partial class ResultsPage : UserControl, ICreatePage
         menu.IsOpen = true;
     }
 
-    private void OpenFolder(string folder)
+    private async void OpenFolder(string folder)
     {
-        if (!CreatePages.OpenFolder(_shell, folder))
+        if (!await CreatePages.OpenFolderAsync(_shell, folder))
             _shell.StatusText = "フォルダーがまだありません";
     }
 
@@ -688,7 +700,12 @@ public partial class ResultsPage : UserControl, ICreatePage
         if (!_hub.IsReady)
             return;
         var days = _hub.Ui<int?>("rejectedDays") ?? 7;
-        var found = await Task.Run(() => _hub.Files.CleanRejected(days, apply: false));
+        var (found, done) = (new Cleanup(0, 0, 0, []), new Cleanup(0, 0, 0, []));
+        if (await _hub.TryAsync(() => Task.Run(() => found = _hub.Files.CleanRejected(days, apply: false))) is { } unread)
+        {
+            _shell.StatusText = "除外した画像を調べられませんでした: " + unread;
+            return;
+        }
         if (found.Items == 0)
         {
             _shell.StatusText = $"{days}日より前に除外した画像はありません（★を付けたものは残します）";
@@ -697,7 +714,12 @@ public partial class ResultsPage : UserControl, ICreatePage
         if (!_shell.ConfirmCreate($"除外した画像 {found.Items:N0} 枚をごみ箱に入れますか？", $"{days}日より前に除外した、★のない画像です。生成した記録は残ります。",
                 [$"{found.Files:N0} ファイル・{Sizes.Text(found.Bytes)}"], "ごみ箱に入れる"))
             return;
-        var done = await Task.Run(() => _hub.Files.CleanRejected(days, apply: true));
+        if (await _hub.TryAsync(() => Task.Run(() => done = _hub.Files.CleanRejected(days, apply: true))) is { } failed)
+        {
+            _shell.StatusText = "除外した画像をごみ箱に入れられませんでした: " + failed;
+            _hub.RaiseResults();
+            return;
+        }
         _shell.StatusText = $"除外した画像 {done.Items:N0} 枚（{Sizes.Text(done.Bytes)}）をごみ箱に入れました" + (done.Failed.Count > 0 ? $"。{done.Failed.Count:N0} ファイルは入れられませんでした" : "");
         _hub.RaiseResults();
     }

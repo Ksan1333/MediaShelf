@@ -26,7 +26,7 @@ public sealed partial class ShellViewModel
 
     private WorkRow? _scrubRow;
     private CancellationTokenSource? _scrubCancel;
-    private readonly Dictionary<string, Task<string?>> _scrubJobs = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (Task<string?> Job, CancellationToken Cancel)> _scrubJobs = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _scrubGate = new(1, 1);
     private Task _scrubTask = Task.CompletedTask;
 
@@ -86,9 +86,9 @@ public sealed partial class ShellViewModel
     private Task<string?> FramesOfAsync(string video, CancellationToken cancel, int[]? only = null)
     {
         var jobKey = only is null ? video : video + "|strip";
-        if (_scrubJobs.TryGetValue(jobKey, out var job) && !(job.IsCompleted && job.Result is null))
-            return job;
-        job = Task.Run(async () =>
+        if (_scrubJobs.TryGetValue(jobKey, out var known) && (known.Job.IsCompleted ? known.Job is { IsCompletedSuccessfully: true, Result: not null } : !known.Cancel.IsCancellationRequested))
+            return known.Job;
+        var job = Task.Run(async () =>
         {
             FileInfo info;
             try
@@ -108,6 +108,8 @@ public sealed partial class ShellViewModel
             var outputs = wanted.Select(i => Path.Combine(folder, i + ".jpg")).ToArray();
             if (outputs.All(File.Exists))
                 return folder;
+            if (only is null && IsAnyVideoWatched)
+                return null; // カードの上を通っただけで、見ている動画と HDD を取り合わない
             await _scrubGate.WaitAsync(CancellationToken.None);
             try
             {
@@ -119,7 +121,7 @@ public sealed partial class ShellViewModel
                 FrameExtractor(video, positions, outputs, cancel);
                 return outputs.All(File.Exists) ? folder : null;
             }
-            catch (PlaybackException)
+            catch (Exception e) when (e is PlaybackException or IOException or UnauthorizedAccessException or OperationCanceledException or InvalidOperationException)
             {
                 return null;
             }
@@ -128,7 +130,7 @@ public sealed partial class ShellViewModel
                 _scrubGate.Release();
             }
         }, CancellationToken.None);
-        _scrubJobs[jobKey] = job;
+        _scrubJobs[jobKey] = (job, cancel);
         return job;
     }
 

@@ -54,7 +54,7 @@ public sealed partial class CatalogStore
                 settings.Add(reader.GetString(0));
         }
         using (var update = Command(connection, transaction,
-            "UPDATE folder_settings SET relative_path = $path, path_key = $key WHERE root_id = $root AND path_key = $old;"))
+            "UPDATE OR REPLACE folder_settings SET relative_path = $path, path_key = $key WHERE root_id = $root AND path_key = $old;"))
         {
             update.Parameters.AddWithValue("$root", rootId);
             var pPath = update.Parameters.Add("$path", SqliteType.Text);
@@ -208,7 +208,7 @@ public sealed partial class CatalogStore
                 settings.Add(reader.GetString(0));
         }
         using (var update = Command(connection, transaction,
-            "UPDATE folder_settings SET root_id = $newRoot, relative_path = $path, path_key = $key WHERE root_id = $root AND path_key = $old;"))
+            "UPDATE OR REPLACE folder_settings SET root_id = $newRoot, relative_path = $path, path_key = $key WHERE root_id = $root AND path_key = $old;"))
         {
             update.Parameters.AddWithValue("$root", rootId);
             update.Parameters.AddWithValue("$newRoot", newRoot);

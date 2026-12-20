@@ -118,6 +118,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsHomePage));
         OnPropertyChanged(nameof(IsHomeWelcome));
         OnPropertyChanged(nameof(IsHomeIntro));
+        RefreshTagOriginsIfShown();
         if (IsTagsPage)
             RaiseRescanScope(); // 走査するものがないので、再走査を淡色にする（一覧の画面は、一覧を作るときに知らせる）
         OnPropertyChanged(nameof(ShowEmpty));

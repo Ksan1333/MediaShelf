@@ -11,6 +11,9 @@ namespace MediaShelf.Playback;
 /// </summary>
 public sealed class MpvPlayer : IMediaPlayer
 {
+    /// <summary>再生部品を先に読み込んでおく（なければ何もしない。開くときに知らせる）。</summary>
+    public static void Preload() => NativeLibrary.TryLoad(LibMpv.Library, typeof(LibMpv).Assembly, null, out _);
+
     private static readonly (string Name, LibMpv.Format Format)[] Observed =
     [
         ("time-pos", LibMpv.Format.Double),

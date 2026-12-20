@@ -66,8 +66,7 @@ public sealed partial class ShellViewModel
         await UpdateFolderSettingAsync(s => s with { IsMusic = music ? true : null },
             music ? "音楽フォルダーにしました（中の音声を 1 曲ずつの作品にします）" : "音楽フォルダーをやめました");
         var message = StatusText;
-        await ScanAllCommand.ExecuteAsync(null);
-        StatusText = $"{message}。走査して反映しました";
+        StatusText = await ScanAsync() ? $"{message}。走査して反映しました" : $"{message}。{StatusText}";
     }
 
     /// <summary>
@@ -96,7 +95,7 @@ public sealed partial class ShellViewModel
         if (!on)
             return;
         var message = StatusText;
-        await ScanAllCommand.ExecuteAsync(null);
+        await ScanAsync();
         StatusText = $"{message}。{StatusText}";
     }
 

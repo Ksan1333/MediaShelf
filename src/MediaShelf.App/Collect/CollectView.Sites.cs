@@ -157,7 +157,7 @@ public sealed partial class CollectView : ISiteBrowser
             // モデルのダウンロードと参考画像の保存も数える（進み具合はダウンロードの画面の「モデルと参考画像」）
             Arrived = arrived.Count + (shell.Create?.DownloadsDoneToday ?? 0),
             Waiting = downloads.Jobs.Count(j => j.IsActive) + (shell.Create?.ActiveDownloads ?? 0),
-            Thumbs = [.. arrived.OrderByDescending(j => j.CompletedAt).Select(j => j.Thumbnail).OfType<ImageSource>().Take(3)],
+            Thumbs = [.. arrived.OrderByDescending(j => j.CompletedAt).Take(12).Select(j => j.Thumbnail).OfType<ImageSource>().Take(3)],
         });
     }
 

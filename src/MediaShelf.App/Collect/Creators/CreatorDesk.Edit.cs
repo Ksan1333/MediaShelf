@@ -152,23 +152,24 @@ internal sealed partial class CreatorDesk
         Say($"「{from.Name}」を「{into.Name}」に統合しています…");
         var plan = shell.PlanAuthorFolderMerge(from.Local?.Key, into.Local?.Key, into.Name);
         var problems = new List<string>(await shell.MergeAuthorFoldersAsync(plan));
-        foreach (var step in plan)
-        {
-            if (step.FromFull is { } fromFull && step.IntoFull is { } intoFull)
-                Store.MoveAssetFolder(fromFull, intoFull); // 保存した作品の場所の記録も書き換える
-        }
         long? keptId = null;
         try
         {
+            await Task.Run(() =>
+            {
+                foreach (var step in plan)
+                    if (step.FromFull is { } fromFull && step.IntoFull is { } intoFull)
+                        Store.MoveAssetFolder(fromFull, intoFull); // 保存した作品の場所の記録も書き換える
+            });
             if (from.Data is { } a && into.Data is { } b)
             {
-                Store.MergeCreators(a.Id, b.Id);
+                await Task.Run(() => Store.MergeCreators(a.Id, b.Id));
                 tools.Avatars.Forget(a.Id);
                 keptId = b.Id;
             }
             else if (from.Data is { } only)
             {
-                Store.RenameCreator(only.Id, into.Name); // 先がフォルダーだけの作者: 登録を先の名前にしてつなぐ
+                await Task.Run(() => Store.RenameCreator(only.Id, into.Name)); // 先がフォルダーだけの作者: 登録を先の名前にしてつなぐ
                 keptId = only.Id;
             }
             else

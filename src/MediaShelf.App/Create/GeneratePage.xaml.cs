@@ -117,7 +117,11 @@ public partial class GeneratePage : UserControl, ICreatePage
         Loading = ShowAsync();
     }
 
-    public void OnHidden() => _shown = false;
+    public void OnHidden()
+    {
+        _shown = false;
+        _image.SaveNow();
+    }
 
     private async Task ShowAsync()
     {
@@ -156,6 +160,7 @@ public partial class GeneratePage : UserControl, ICreatePage
         _hub.SettingsChanged -= OnSettings;
         _hub.ResultsChanged -= OnResultsChanged;
         _shell.PresetArrived -= TakePreset;
+        _image.SaveNow();
         _run.Close();
         _queue.Close();
         _heat.Close();
@@ -278,6 +283,8 @@ public partial class GeneratePage : UserControl, ICreatePage
         RunHost.Visibility = run.IsShown ? Visibility.Visible : Visibility.Collapsed;
         (QueueButton.Content, QueueButton.Visibility) = ($"予約 {_queue.Count}件", _queue.Count > 0 ? Visibility.Visible : Visibility.Collapsed);
         QueueHost.Visibility = _showQueue && _queue.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (run.IsActive != (StopButton.Visibility == Visibility.Visible))
+            _swappedAt = Environment.TickCount64;
         StopButton.Visibility = run.IsActive ? Visibility.Visible : Visibility.Collapsed;
         StartButton.Visibility = run.IsActive ? Visibility.Collapsed : Visibility.Visible;
         var explore = !IsVideo && _way == "explore";
@@ -409,7 +416,16 @@ public partial class GeneratePage : UserControl, ICreatePage
 
     // ---- 始める・予約・止める ----
 
-    private async void OnStart(object sender, RoutedEventArgs e) => await StartAsync();
+    private long _swappedAt = long.MinValue / 2;
+
+    /// <summary>「生成する」と「止める」は同じ場所で入れ替わるので、入れ替わってすぐの押しは、続けて押したものとして受けない。</summary>
+    private bool JustSwapped => Environment.TickCount64 - _swappedAt < 700;
+
+    private async void OnStart(object sender, RoutedEventArgs e)
+    {
+        if (!JustSwapped)
+            await StartAsync();
+    }
 
     internal async Task StartAsync()
     {
@@ -429,7 +445,11 @@ public partial class GeneratePage : UserControl, ICreatePage
 
     private async Task<string?> FixAsync(string instruction) => await _image.FixAsync(instruction) ?? await RunAsync();
 
-    private async void OnStop(object sender, RoutedEventArgs e) => await _hub.CancelRunAsync();
+    private async void OnStop(object sender, RoutedEventArgs e)
+    {
+        if (!JustSwapped)
+            await _hub.CancelRunAsync();
+    }
 
     private void OnEnqueue(object sender, RoutedEventArgs e)
     {
@@ -466,6 +486,8 @@ public partial class GeneratePage : UserControl, ICreatePage
         if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.Control || Work.Visibility != Visibility.Visible)
             return;
         e.Handled = true;
+        if (e.IsRepeat)
+            return; // 押しっぱなしで、終わったあとに続けて始めない
         (Keyboard.FocusedElement as UIElement)?.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)); // 数の欄を確かめてから始める
         await StartAsync();
     }

@@ -89,6 +89,7 @@ public sealed partial class FfmpegVideoReader(string ffmpeg) : IVideoReader
     private string Run(IEnumerable<string> arguments, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();
+        Core.Jobs.JobPause.Checkpoint(); // 1 回は数秒なので、始める前に見る
         var start = new ProcessStartInfo(ffmpeg) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, StandardErrorEncoding = Encoding.UTF8 };
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);
@@ -101,7 +102,7 @@ public sealed partial class FfmpegVideoReader(string ffmpeg) : IVideoReader
             {
                 process.Kill(entireProcessTree: true);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
             {
             }
         });

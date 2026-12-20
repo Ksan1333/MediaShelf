@@ -38,6 +38,11 @@ impl Moves {
             limit: Arc::new(Semaphore::new(1)),
         }
     }
+
+    /// 動かしている途中のモデルがあるか。
+    pub fn any(&self) -> bool {
+        !self.busy.lock().unwrap().is_empty()
+    }
 }
 
 /// 移動の進み具合（`model-move`）。
@@ -222,7 +227,8 @@ fn move_model(src: &Path, dest: &Path, progress: &mut dyn FnMut(u64, u64)) -> Re
     let size = fs::metadata(src).map_err(|e| e.to_string())?.len();
     if dest.exists() {
         // 前に動かしたときの残りなど、同じものが両方にある: 移動先のほうを残し、元を消す
-        let same = fs::metadata(dest).map(|m| m.len() == size).unwrap_or(false);
+        // （大きさが同じだけの別のもの〔同じ作りの LoRA など〕を消さないよう、中身も比べる）
+        let same = fs::metadata(dest).map(|m| m.len() == size).unwrap_or(false) && same_bytes(src, dest).map_err(|e| format!("移動先のファイルと比べられません: {e}"))?;
         if !same {
             return Err(format!(
                 "移動先に、同じ名前で中身の違うファイルがあります: {}",
@@ -241,6 +247,23 @@ fn move_model(src: &Path, dest: &Path, progress: &mut dyn FnMut(u64, u64)) -> Re
         }
     }
     Ok(())
+}
+
+fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+    let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
+    let (mut x, mut y) = (vec![0u8; 4 << 20], vec![0u8; 4 << 20]);
+    loop {
+        let n = a.read(&mut x)?;
+        if n == 0 {
+            return Ok(b.read(&mut y)? == 0);
+        }
+        match b.read_exact(&mut y[..n]) {
+            Ok(()) if x[..n] == y[..n] => {}
+            Ok(()) => return Ok(false),
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+            Err(e) => return Err(e),
+        }
+    }
 }
 
 fn move_file(

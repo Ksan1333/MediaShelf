@@ -114,16 +114,10 @@ async fn tick(app: &AppHandle) -> bool {
     if state.queue_paused.load(Ordering::SeqCst) || state.running.load(Ordering::SeqCst) {
         return changed;
     }
-    let Some((id, raw, kind)) = state
-        .store
-        .lock()
-        .unwrap()
-        .next_due(now_secs())
-        .ok()
-        .flatten()
-    else {
+    let due = || state.store.lock().unwrap().next_due(now_secs()).ok().flatten();
+    if due().is_none() {
         return changed;
-    };
+    }
     let comfy_url = state
         .store
         .lock()
@@ -135,6 +129,13 @@ async fn tick(app: &AppHandle) -> bool {
     if comfy_demand::demand(app, true).await != Demand::Ready {
         return changed;
     }
+    // 返事を待つ間に、取り消した・並べ替えた・一時停止した・別の生成が始まったかもしれないので、読み直す
+    if state.queue_paused.load(Ordering::SeqCst) || state.running.load(Ordering::SeqCst) {
+        return changed;
+    }
+    let Some((id, raw, kind)) = due() else {
+        return changed;
+    };
     if kind == "rokuro" {
         let label = state.store.lock().unwrap().queue(0).ok().and_then(|q| q.into_iter().find(|i| i.id == id)).map(|i| i.label);
         match serde_json::from_str::<RokuroRequest>(&raw) {

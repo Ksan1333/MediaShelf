@@ -113,6 +113,9 @@ public sealed class FolderItem(FolderLocation location, string name, int count, 
         set => SetProperty(ref _covers, value);
     }
 
+    /// <summary>集めなかった（通り過ぎた）: 次に画面に出たとき、もう一度頼む。</summary>
+    internal void AskCoversAgain() => _coversAsked = false;
+
     /// <summary>ドライブの使っている割合（0〜1。ドライブでなければ null）。</summary>
     public double? UsedRatio { get; init; }
 
@@ -616,6 +619,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     }
 
     public bool HasThumbnail => _thumbnail is not null;
+
+    /// <summary>頼んだ絵を読まなかった（通り過ぎた）: 次に画面に出たとき、もう一度頼む。</summary>
+    internal void AskThumbnailAgain() => _thumbnailRequested = false;
 
     /// <summary>読み込み済みのサムネイル（まだ読んでいない・なければ null。読み込みは頼まない）。</summary>
     internal ImageSource? LoadedThumbnail => _thumbnail;

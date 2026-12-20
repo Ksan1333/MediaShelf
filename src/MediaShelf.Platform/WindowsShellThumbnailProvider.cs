@@ -45,11 +45,10 @@ public sealed class WindowsShellThumbnailProvider : IShellThumbnailProvider, IDi
             {
                 request.Result.SetResult(Extract(request.Path, request.Size, request.IconOnly));
             }
-            // 2026-11-20: フォルダーごと消えた・移したファイル（DirectoryNotFoundException）でこのスレッドが落ち、アプリごと終わっていた。
-            // ファイルの読み取りの失敗（IOException の仲間）はすべて「サムネイルなし」にする
-            catch (Exception ex) when (ex is COMException or ArgumentException or IOException or UnauthorizedAccessException or InvalidCastException)
+            // 絵を作る部品は外のものなので、どんな例外でも「サムネイルなし」にする（ここで抜けると、待っている側が戻らない）
+            catch (Exception)
             {
-                request.Result.SetResult(null);
+                request.Result.TrySetResult(null);
             }
         }
     }

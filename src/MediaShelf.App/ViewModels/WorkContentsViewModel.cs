@@ -124,6 +124,9 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     private readonly Func<ContentEntry, long, byte[]?> _read;
     private int _previewVersion;
 
+    /// <summary>画面に出ている（ほかの作品に替えた・閉じたら false）。</summary>
+    internal bool IsShown { get; set; } = true;
+
     public WorkContentsViewModel(WorkRow work, IReadOnlyList<ContentEntry> entries, Func<ContentEntry, long, byte[]?>? read = null)
     {
         Work = work;
@@ -333,6 +336,11 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         gallery.ThumbnailsRequested = true;
         foreach (var image in gallery.Images)
         {
+            if (!IsShown)
+            {
+                gallery.ThumbnailsRequested = false; // 画面を閉じた（また出したら続きから）
+                return;
+            }
             var entry = image.Entry!;
             image.Thumbnail ??= await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes, ThumbnailWidth) : null);
         }

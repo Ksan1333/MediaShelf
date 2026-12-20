@@ -199,11 +199,11 @@ public partial class SettingsPanel : UserControl
         status(on ? "これから保存する hitomi.la と Pawchive の作品を、PDF にまとめるようにしました。" : "hitomi.la と Pawchive の作品を、届いたままの形で保存するようにしました。");
     }
 
-    void OnOpenData(object sender, RoutedEventArgs e) => Open(dataFolder);
+    async void OnOpenData(object sender, RoutedEventArgs e) => await OpenAsync(dataFolder);
 
-    void Open(string folder)
+    async Task OpenAsync(string folder)
     {
-        if (!Directory.Exists(folder)) { status("フォルダが見つかりません：" + folder); return; }
+        if (!await Task.Run(() => Directory.Exists(folder))) { status("フォルダが見つかりません：" + folder); return; }
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{folder}\"") { UseShellExecute = true });
     }
 

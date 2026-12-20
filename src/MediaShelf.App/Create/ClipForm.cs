@@ -179,8 +179,11 @@ internal sealed class ClipForm
 
     // ---- 画像 ----
 
+    private int _tilesTurn;
+
     private async Task ShowTilesAsync()
     {
+        var turn = ++_tilesTurn;
         _tiles.Children.Clear();
         foreach (var item in Items.ToList())
         {
@@ -208,6 +211,8 @@ internal sealed class ClipForm
             };
             _tiles.Children.Add(tile);
             var picture = await Task.Run(() => CreatePages.Picture(_shell, item.Path));
+            if (turn != _tilesTurn)
+                return; // 待っている間に並べ直した（続けると、同じ画像が二重に並ぶ）
             if (picture is not null)
                 (tile.Background, tile.Effect) = (new ImageBrush(picture) { Stretch = Stretch.UniformToFill }, CreatePages.Blur(_shell));
             else
@@ -262,7 +267,7 @@ internal sealed class ClipForm
             chips.Children.Add(parts.Button(label, () => box.Text = box.Text.Trim().Length > 0 ? box.Text.Trim() + " " + text : text));
         parts.Label(_motion, "日本語で書いて英語にする（ローカルLLM）", 6);
         var line = new DockPanel();
-        var go = parts.Button("英語にする", () => _ = TranslateAsync(box));
+        var go = parts.Button("英語にする", () => _ = TranslateAsync());
         go.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(go, Dock.Right);
         line.Children.Add(go);
@@ -278,13 +283,20 @@ internal sealed class ClipForm
         ShowMotion();
     });
 
-    private async Task TranslateAsync(TextBox box)
+    private async Task TranslateAsync()
     {
-        if (_japanese.Trim().Length > 0)
+        var (asked, item) = (_japanese, IsText ? null : _current); // 待つ間にほかの画像を選んでも、頼んだ画像に入れる
+        if (asked.Trim().Length > 0)
             await BusyAsync("英語にしています", async () =>
             {
-                box.Text = (await _hub.CallAsync<MotionIdea>("rokuro_translate", new { text = _japanese.Trim() })).Motion;
-                _japanese = "";
+                var motion = (await _hub.CallAsync<MotionIdea>("rokuro_translate", new { text = asked.Trim() })).Motion;
+                if (item is null)
+                    _prompt = motion;
+                else
+                    item.Motion = motion;
+                if (_japanese == asked)
+                    _japanese = "";
+                ShowMotion();
             });
     }
 
@@ -367,6 +379,7 @@ internal sealed class ClipForm
         if (IsText || _current is not { } item || _hub.Engine.Running is null)
         {
             _estimate = null;
+            Show(); // 前の画像の目安を残さない
             return;
         }
         ClipPlan? plan = null;

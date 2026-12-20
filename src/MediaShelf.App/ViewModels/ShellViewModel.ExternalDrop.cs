@@ -569,29 +569,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>入れた先などを走査する（ほかの走査をしていれば、終わるのを待ってから。走査の範囲を差し替えない）。</summary>
-    private async Task ScanDroppedAsync(Dictionary<string, IReadOnlyList<string>> folders, string name)
-    {
-        while (IsScanning)
-        {
-            if (ScanAllCommand.ExecutionTask is { IsCompleted: false } running)
-            {
-                try
-                {
-                    await running;
-                }
-                catch (Exception)
-                {
-                    // 前の走査がどう終わっても（失敗は前の走査を始めた側が知らせる）、こちらの走査はする
-                }
-            }
-            else
-                await Task.Delay(200);
-        }
-        _autoRefreshName = name.Trim('「', '」');
-        _scanOnly = [.. folders.Keys];
-        _scanFolders = folders;
-        await ScanAllCommand.ExecuteAsync(null);
-    }
+    private Task ScanDroppedAsync(Dictionary<string, IReadOnlyList<string>> folders, string name) => ScanAsync(folders, auto: name.Trim('「', '」'));
 
     /// <summary>移したものを覚える（Ctrl+Z で元の場所へ戻す。作品は作品として戻す）。scan は入れたあとに走査したフォルダー（戻したあとも走査する）。</summary>
     private void RememberDroppedMoves(IReadOnlyList<DroppedItem> moved, string name, Dictionary<string, IReadOnlyList<string>> scan)

@@ -466,7 +466,10 @@ public sealed partial class ShellViewModel
         DestinationGroups = MakeGroups(Destinations, MoveToCommand);
         _destinationIndex = null;
         BuildRecentDestinations();
-        UpdateDestinationResults();
+        if (DestinationQuery.Trim().Length > 0)
+            _ = SearchDestinationsAsync(); // 探している途中なら、新しい入れる先で探し直す
+        else
+            UpdateDestinationResults();
     }
 
     /// <summary>最近使った先と右クリックのメニューを作り直す（入れる先が消えた先は出さない）。</summary>
@@ -565,8 +568,10 @@ public sealed partial class ShellViewModel
                 Full: _roots.FirstOrDefault(r => r.Root.Id == t.RootId) is { State: RootState.Online, CurrentPath: { } path } ? Path.Combine(path, t.RelativePath) : null)).ToList();
             _destinationIndex = Task.Run(() => IndexDestinations(tops));
         }
-        await _destinationIndex;
-        UpdateDestinationResults();
+        var index = _destinationIndex;
+        await index;
+        if (ReferenceEquals(index, _destinationIndex))
+            UpdateDestinationResults();
     }
 
     private static IReadOnlyList<(string, string, string, string)> IndexDestinations(
@@ -623,8 +628,12 @@ public sealed partial class ShellViewModel
 
     /// <summary>探す欄で Enter: いちばん上の先へ移す。</summary>
     [RelayCommand]
-    private Task MoveToFirstResultAsync() =>
-        DestinationResults.FirstOrDefault() is { } first ? MoveToAsync(first) : Task.CompletedTask;
+    private Task MoveToFirstResultAsync()
+    {
+        // 出ている行が、今の言葉より前の言葉のもののことがある（裏で読んでいる間など）。違う先へ移さないよう、ここで絞り直す
+        UpdateDestinationResults();
+        return DestinationResults.FirstOrDefault() is { } first ? MoveToAsync(first) : Task.CompletedTask;
+    }
 
     /// <summary>探す欄で Esc: 言葉を消す。</summary>
     [RelayCommand]
@@ -654,15 +663,16 @@ public sealed partial class ShellViewModel
             return Task.CompletedTask;
         // ビューア・動画の帯の「探した先」もこのコマンド（見ている作品・左の一覧で選んだ作品を移す）。
         // 2026-11-22: ギャラリーと並べていて最後に左のギャラリーを押したなら、ギャラリーで選んだ作品を移す（見ている作品なら先に次の作品を開く）
-        return !IsMediaListVisible ? MoveTargetsAsync(TargetsOf(null), destination)
-            : IsGalleryActive ? MoveViewedTargetsAsync(TargetsOf(null), destination)
-            : ActionMoveToAsync(destination);
+        return IsMediaListVisible && !IsGalleryActive ? ActionMoveToAsync(destination)
+            : !IsNewPress("move", SortPressGap) ? Task.CompletedTask
+            : IsMediaListVisible ? MoveViewedTargetsAsync(TargetsOf(null), destination)
+            : MoveTargetsAsync(TargetsOf(null), destination);
     }
 
     /// <summary>ビューア・プレイヤーの「入れる先」（帯・右クリック）。相手は ActionTargets。</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task ActionMoveToAsync(MoveDestination? destination) =>
-        destination is null ? Task.CompletedTask : MoveViewedTargetsAsync(ActionTargets, destination);
+        destination is not { CanMoveHere: true } || !IsNewPress("move", SortPressGap) ? Task.CompletedTask : MoveViewedTargetsAsync(ActionTargets, destination);
 
     /// <summary>
     /// ビューア・プレイヤーを出したまま targets を移す（帯・右クリック。2026-11-22 から、ギャラリーと並べた左のギャラリーからも）。
@@ -697,7 +707,7 @@ public sealed partial class ShellViewModel
 
     private async Task MoveTargetsAsync(IReadOnlyList<WorkRow> targets, MoveDestination destination, Func<Task>? afterReload = null)
     {
-        if (targets.Count == 0 || IsExecuting)
+        if (targets.Count == 0)
             return;
         var blocked = await Task.Run(() => targets.Select(t => _library.MoveBlockReason(t.Work)).ToList());
         var allowed = targets.Where((_, i) => blocked[i] is null).Select(t => t.Work).ToList();
@@ -706,6 +716,10 @@ public sealed partial class ShellViewModel
             StatusText = blocked.First(b => b is not null)!;
             return;
         }
+        if (IsExecuting)
+            StatusText = "前の移動が終わりしだい、続けて移します";
+        while (IsExecuting)
+            await Task.Delay(100);
         var next = FirstIndexOf(allowed.Select(w => w.Id).ToHashSet());
         await RunMovesAsync(allowed, destination, next, targets.Count - allowed.Count, afterReload);
         if (destination.Kind == DestinationKind.Found)

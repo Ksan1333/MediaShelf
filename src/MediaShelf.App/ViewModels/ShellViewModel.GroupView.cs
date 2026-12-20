@@ -359,11 +359,10 @@ public sealed partial class ShellViewModel
     private Func<WorkSummary, string, bool> InboxMediaClassifier()
     {
         var matchers = InboxMediaNavs.Select(n => new MediaMatcher(n.Media!)).ToList();
-        var owners = new Dictionary<WorkSummary, HashSet<string>>(ReferenceEqualityComparer.Instance);
+        var owners = new System.Collections.Concurrent.ConcurrentDictionary<WorkSummary, HashSet<string>>(ReferenceEqualityComparer.Instance); // 絞り込みは何本かで並べて呼ぶ
         return (w, id) =>
         {
-            if (!owners.TryGetValue(w, out var ids))
-                owners[w] = ids = InboxMediaOwners(matchers, w);
+            var ids = owners.GetOrAdd(w, work => InboxMediaOwners(matchers, work));
             return id == OtherMediaId ? ids.Count == 0 : ids.Contains(id);
         };
     }

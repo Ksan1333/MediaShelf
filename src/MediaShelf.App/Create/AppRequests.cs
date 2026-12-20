@@ -131,7 +131,7 @@ internal sealed partial class AppRequests(CreateHub hub, PhoneCreate create)
                 await CancelQueuedAsync(id);
             _preparing.Remove(id);
         }
-        catch (Exception e) when (e is EngineException or IOException or SqliteException or KilnSettingsBrokenException)
+        catch (Exception e) // どんな理由でも、次の依頼へ進む（ここで外へ出すと、あとの依頼が全部止まる）
         {
             preparing.Problem = e.Message;
         }

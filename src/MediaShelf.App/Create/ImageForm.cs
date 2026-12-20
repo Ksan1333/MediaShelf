@@ -42,8 +42,7 @@ internal sealed partial class ImageForm
         _later = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
         _later.Tick += (_, _) =>
         {
-            _later.Stop();
-            _hub.SaveUi("generate", State);
+            SaveNow();
             _ = CheckAsync();
         };
 
@@ -317,9 +316,20 @@ internal sealed partial class ImageForm
         ShowAll();
     }
 
-    private void SetBusy(string text)
+    /// <summary>まだ覚えていない欄の値を、今書く（画面を離れる・閉じるとき）。</summary>
+    internal void SaveNow()
+    {
+        if (!_later.IsEnabled)
+            return;
+        _later.Stop();
+        _hub.SaveUi("generate", State);
+    }
+
+    /// <param name="rewrites">終わると、プロンプトの欄を書き直す。書き足したものが消えないように、その間は書けなくする。</param>
+    private void SetBusy(string text, bool rewrites = false)
     {
         Busy = text;
+        _prompt.IsReadOnly = rewrites;
         ShowAll();
     }
 
@@ -440,26 +450,29 @@ internal sealed partial class ImageForm
         if (turn != _align)
             return; // 続けて別のモデルを選んだ
         _ = ShowComfyNeedAsync(turn, checkpoint);
+        var own = Copy(State); // 待っている間に自分で直した値は、おすすめで上書きしない
         if (r is null)
         {
             if (model?.BaseModel is { Length: > 0 } known)
                 State.BaseModel = CreatePages.GuessBase(known);
         }
         else
-            (State.BaseModel, State.Steps, State.Cfg, State.Sampler, State.Scheduler) = (r.BaseModel, r.Steps, r.Cfg, r.Sampler, r.Scheduler);
-        if (State.BaseModel != before.BaseModel)
+            (State.BaseModel, State.Steps, State.Cfg, State.Sampler, State.Scheduler) = (Mine(s => s.BaseModel, r.BaseModel), Mine(s => s.Steps, r.Steps), Mine(s => s.Cfg, r.Cfg), Mine(s => s.Sampler, r.Sampler), Mine(s => s.Scheduler, r.Scheduler));
+        if (State.BaseModel != own.BaseModel)
             State.Size = null;
         List<string> changes = [];
-        if (State.BaseModel != before.BaseModel)
+        if (State.BaseModel != own.BaseModel)
             changes.Add($"ベースモデルを{CreatePages.BaseLabel(State.BaseModel)}");
-        if (State.Steps != before.Steps)
+        if (State.Steps != own.Steps)
             changes.Add($"ステップ数を{State.Steps}");
-        if (State.Cfg != before.Cfg)
+        if (State.Cfg != own.Cfg)
             changes.Add($"CFGを{State.Cfg:0.##}");
-        if (State.Sampler != before.Sampler || State.Scheduler != before.Scheduler)
+        if (State.Sampler != own.Sampler || State.Scheduler != own.Scheduler)
             changes.Add($"サンプラーを{State.Sampler}（{State.Scheduler}）");
-        _aligned = changes.Count == 0 ? null : ($"モデルに合わせて、{string.Join("、", changes)}にしました。", before);
+        _aligned = changes.Count == 0 ? null : ($"モデルに合わせて、{string.Join("、", changes)}にしました。", own);
         OnChanged();
+
+        T Mine<T>(Func<GenerateState, T> get, T recommended) => EqualityComparer<T>.Default.Equals(get(own), get(before)) ? recommended : get(own);
     }
 
     /// <summary>選んだモデルに ComfyUI の更新が要るなら、生成を始める前に知らせる。</summary>
@@ -624,6 +637,7 @@ internal sealed partial class ImageForm
     public void Load(GeneratePreset p)
     {
         _aligned = null;
+        _align++; // 前に選んだモデルのおすすめが遅れて届いても、読み込んだ設定を上書きしない
         if (p.Body is { } body)
             (State.Body, State.DraftedBody, State.DraftedFrom) = (body, "", State.Request.Trim());
         if (p.Prepend is { Length: > 0 } prepend)

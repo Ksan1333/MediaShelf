@@ -31,7 +31,7 @@ public sealed partial class LibraryService
     public IReadOnlyList<string> FindUntranscribed(IReadOnlyCollection<string> folders, CancellationToken cancel = default)
     {
         var known = _index.Value.GetTranscribed();
-        _index.Value.ForgetTranscripts([.. known.Values.Where(t => !File.Exists(t.Path) && Directory.Exists(Path.GetPathRoot(t.Path))).Select(t => t.Key)]);
+        _index.Value.ForgetTranscripts([.. known.Values.TakeWhile(_ => !cancel.IsCancellationRequested).Where(t => !File.Exists(t.Path) && Directory.Exists(Path.GetPathRoot(t.Path))).Select(t => t.Key)]);
         var mirrors = MirrorTargetFolders().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var due = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var folder in folders.Where(Directory.Exists))

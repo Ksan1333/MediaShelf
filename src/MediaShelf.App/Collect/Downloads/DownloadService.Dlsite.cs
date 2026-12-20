@@ -149,7 +149,7 @@ public sealed partial class DownloadService
                     jar.Add(new System.Net.Cookie(c.Name, c.Value, c.Path.Length > 0 ? c.Path : "/", c.Domain) { Secure = c.Secure, HttpOnly = c.HttpOnly });
                 }
                 catch (System.Net.CookieException) { } // 形式の合わない cookie は使わない
-        var client = new HttpClient(new SocketsHttpHandler { CookieContainer = jar, UseCookies = true, AllowAutoRedirect = true, MaxAutomaticRedirections = 10 })
+        var client = new HttpClient(new Services.LiveHttp.AnswerLimit(new SocketsHttpHandler { CookieContainer = jar, UseCookies = true, AllowAutoRedirect = true, MaxAutomaticRedirections = 10 }))
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };

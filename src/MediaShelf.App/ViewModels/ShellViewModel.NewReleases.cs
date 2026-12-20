@@ -40,7 +40,7 @@ public sealed partial class ShellViewModel
     /// <summary>新刊を調べ始める（ライブラリを読み終えたあと。調べている途中なら何もしない）。</summary>
     internal void StartNewReleaseWatch(TimeSpan? firstDelay = null, NewReleaseWatcher? watcher = null)
     {
-        if (!CheckNewReleases || IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory) || _releaseLoop is { IsCompleted: false })
+        if (!CheckNewReleases || IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory) || _releaseLoop is { IsCompleted: false } && _releaseStop is { IsCancellationRequested: false })
             return;
         _releaseWatcher = watcher ?? _releaseWatcher ?? new NewReleaseWatcher(_dataDirectory, LookupWeb);
         _releaseStop = new CancellationTokenSource();
@@ -57,10 +57,23 @@ public sealed partial class ShellViewModel
             await Task.Delay(firstDelay, ct);
             while (!ct.IsCancellationRequested)
             {
-                _ownedSeries = await Task.Run(OwnedSeriesReader(), ct);
-                ShowNewVolumes(_releaseWatcher!.Newer(_ownedSeries));
-                await _releaseWatcher.CheckAsync(_ownedSeries, _ => ShowNewVolumes(_releaseWatcher.Newer(_ownedSeries)), ct);
-                await Task.Delay(TimeSpan.FromHours(6), ct);
+                var rest = TimeSpan.FromHours(6);
+                try
+                {
+                    _ownedSeries = await Task.Run(OwnedSeriesReader(), ct);
+                    ShowNewVolumes(_releaseWatcher!.Newer(_ownedSeries));
+                    await _releaseWatcher.CheckAsync(_ownedSeries, _ =>
+                    {
+                        if (!ct.IsCancellationRequested)
+                            ShowNewVolumes(_releaseWatcher.Newer(_ownedSeries));
+                    }, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    CrashLog.Write($"新刊を調べられなかった: {ex.Message}"); // 1 回の失敗で、次に起動するまで止めない
+                    rest = TimeSpan.FromMinutes(30);
+                }
+                await Task.Delay(rest, ct);
             }
         }
         catch (OperationCanceledException)

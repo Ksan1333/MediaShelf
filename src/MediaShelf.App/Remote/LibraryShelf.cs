@@ -120,7 +120,8 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
 
     private Loaded Current()
     {
-        var baseKey = $"{_library.BeginWorksSnapshot() ?? "none"}:{(HideR18() ? 1 : 0)}";
+        var hideR18 = HideR18() ? ":1" : ":0";
+        var baseKey = (_library.BeginWorksSnapshot() ?? "none") + hideR18;
         var generation = Volatile.Read(ref _countGeneration);
         Loaded? last;
         lock (_lock)
@@ -136,14 +137,27 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
             return updated;
         }
         // MediaShelf 本体が書き込んでいる間（走査など）は印がすぐ変わるので、読み直すのは 10 秒に 1 回まで
-        if (last is not null && DateTime.UtcNow - last.LoadedAt < TimeSpan.FromSeconds(10))
+        // （「R18 を出さない」を切り替えたときは待たない）
+        if (IsFresh(last))
             return last;
-        var loaded = Load(baseKey, generation);
-        lock (_lock)
-            _loaded = loaded;
-        StartCounting();
-        return loaded;
+        lock (_loadGate) // 同時に頼まれても、読むのは 1 回
+        {
+            lock (_lock)
+                last = _loaded;
+            if (last is not null && (last.BaseKey == baseKey || IsFresh(last)))
+                return last;
+            var loaded = Load(baseKey, generation);
+            lock (_lock)
+                _loaded = loaded;
+            StartCounting();
+            return loaded;
+        }
+
+        bool IsFresh([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Loaded? kept) =>
+            kept is not null && kept.BaseKey.EndsWith(hideR18, StringComparison.Ordinal) && DateTime.UtcNow - kept.LoadedAt < TimeSpan.FromSeconds(10);
     }
+
+    private readonly Lock _loadGate = new();
 
     private ShelfWork WithCount(ShelfWork w)
     {
@@ -627,20 +641,31 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
                 continue;
             lock (_lock)
             {
-                if (_counts.TryGetValue(w.Id, out var c) && c.Version == w.Version)
+                if (_counts.TryGetValue(w.Id, out var c) && c.Version == w.Version || _unreadable.Contains((w.Id, w.Version)))
                     continue;
             }
+            // 本体で裏の作業を休ませている間・動画を見ている間は、HDD を読まない
+            while (Services.DiskRest.IsOn())
+                if (_stop.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)))
+                    return;
             int pages;
             try
             {
-                var (source, _) = _library.OpenBook(summary, roots);
-                if (source is null)
-                    continue;
-                using (source)
-                    pages = source.Pages.Count;
+                pages = Services.BackgroundIo.Run(() =>
+                {
+                    var (source, _) = _library.OpenBook(summary, roots);
+                    using (source)
+                        return source?.Pages.Count ?? 0;
+                });
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ReadingException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ReadingException or NotSupportedException)
             {
+                pages = 0;
+            }
+            if (pages == 0)
+            {
+                lock (_lock)
+                    _unreadable.Add((w.Id, w.Version)); // 棚が変わるたびに、読めない本を開き直さない（起こし直すまで）
                 continue;
             }
             lock (_lock)
@@ -655,6 +680,8 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
             Interlocked.Increment(ref _countGeneration);
         SaveCountsIfDirty();
     }
+
+    private readonly HashSet<(string Id, string Version)> _unreadable = [];
 
     private static Dictionary<string, (string Version, int Pages)> LoadCounts(string file)
     {
