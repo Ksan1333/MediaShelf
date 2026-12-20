@@ -42,6 +42,7 @@ public partial class ShellViewModel
         RecoveryLabel => Feature.Recovery,
         WatchLabel => Feature.Watch,
         RecommendLabel => Feature.Recommend,
+        StatsLabel => Feature.Records,
         _ => null,
     };
 

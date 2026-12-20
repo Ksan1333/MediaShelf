@@ -271,6 +271,14 @@ public sealed partial class LibraryService
 
     public int CountViewEvents() => store.CountViewEvents();
 
+    public ViewStats GetViewStats(DateOnly from, DateOnly to, IReadOnlySet<string> skip) => store.GetViewStats(from, to, skip);
+
+    public ViewTotals GetViewTotals(DateOnly from, DateOnly to, IReadOnlySet<string> skip) => store.GetViewTotals(from, to, skip);
+
+    public IReadOnlyList<string> GetWorksViewedOn(DateOnly day, IReadOnlySet<string> skip) => store.GetWorksViewedOn(day, skip);
+
+    public DateOnly? GetFirstViewDay() => store.GetFirstViewDay();
+
     public void ClearViewEvents() => store.ClearViewEvents();
 
     public void AddPlayTime(WorkSummary work, TimeSpan played) => store.AddPlayTime(work.Id, played);

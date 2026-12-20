@@ -65,6 +65,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>おすすめ（2026-12-20）。</summary>
     public bool IsRecommend => Label == ShellViewModel.RecommendLabel;
 
+    /// <summary>見た・読んだ記録の集計（2026-12-20）。</summary>
+    public bool IsStats => Label == ShellViewModel.StatsLabel;
+
     /// <summary>ファイルの見張り（2026-12-20。お手入れの中）。</summary>
     public bool IsWatch => Label == ShellViewModel.WatchLabel;
 
@@ -179,6 +182,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ツール", ComikeLabel, "", null),
             // 2026-12-19 ユーザー決定: データの救出。今ある行の位置を変えないように、最後に足す
             new("ツール", RecoveryLabel, "\uE95E", null),
+            new("ツール", StatsLabel, "\uE9D2", null), // 2026-12-20
             new("", BackupLabel, "\uE895", null, Host: CareLabel),
             new("", DuplicatesHubLabel, "\uE8C8", null, Host: CareLabel),
             new("", CleanupLabel, "\uEA99", null, Host: CareLabel),
@@ -309,7 +313,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsRecommend: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsRecommend: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 

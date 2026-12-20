@@ -7,7 +7,7 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
-// 見た記録を書く（docs/design/features/stats.md）。集計の画面はあとで作る。設定の「機能」の「記録」を入れている間だけ書く。
+// 見た記録を書く（docs/design/features/stats.md）。集計は ShellViewModel.Stats.cs。設定の「機能」の「記録」を入れている間だけ書く。
 public partial class ShellViewModel
 {
     /// <summary>再生の知らせの間がこれより長ければ、止まっていた（スリープなど）とみなして数えない。</summary>
@@ -143,6 +143,7 @@ public partial class ShellViewModel
             return;
         await Task.Run(_library.ClearViewEvents);
         await LoadRecordsTextAsync();
+        Stats = null;
         StatusText = "見た記録を消しました";
     }
 }

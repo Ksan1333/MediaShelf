@@ -90,6 +90,8 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsWatchPage));
         OnPropertyChanged(nameof(IsRecommendPage));
         RefreshRecommend();
+        OnPropertyChanged(nameof(IsStatsPage));
+        RefreshStats();
         if (IsCarePage || IsWatchPage)
             WatchLoading = LoadWatchAsync();
         OnPropertyChanged(nameof(IsCarePage));

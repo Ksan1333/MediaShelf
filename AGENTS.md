@@ -22,6 +22,7 @@
 | 作者別・サイト・ダウンロード | `authors-collect.md` |
 | 重複・似た画像 | `duplicates.md` |
 | おすすめ | `recommend.md` |
+| 見た・読んだ記録 | `stats.md` |
 | 設定・ガイド | `settings.md` |
 | スマホから見る（MediaShelf Go）・作る・コミケモード | `phone-create-comike.md`（Go の画面は `docs/design/mediashelf-go.md` も） |
 | 名前の変更・削除・元に戻す・ライブラリから解除 | `file-operations.md` |

@@ -313,6 +313,20 @@ public static class SnapshotScenario
                     older.CommandText = "UPDATE works SET created_at = '2026-01-01T00:00:00.0000000Z';"; // 「久しぶりに」は 90 日以上前のもの
                     older.ExecuteNonQuery();
                 }
+                // 記録の見本（2026-12-20）: この 1 年の、見た・読んだ・遊んだ記録
+                if (options.Page == ShellViewModel.StatsLabel)
+                {
+                    var random = new Random(7);
+                    var all = library.ListWorks();
+                    for (var day = 0; day < 365; day++)
+                        for (var i = random.Next(0, day % 7 is 0 or 6 ? 6 : 3); i > 0; i--)
+                        {
+                            var work = all[(int)(all.Count * Math.Pow(random.NextDouble(), 2.2))];
+                            var at = DateTime.Now.Date.AddDays(-day).AddHours(day == 0 ? 0 : (18 + (int)(random.NextDouble() * random.NextDouble() * 16)) % 24).ToUniversalTime();
+                            var kind = work.Kind switch { MediaKind.Manga => ViewKind.Read, MediaKind.Audio => ViewKind.Listen, MediaKind.Game => ViewKind.Play, _ => ViewKind.Watch };
+                            library.AddViewEvent(new(work.Id, at, random.Next(300, 5400), kind, Finished: kind == ViewKind.Read && i % 2 == 0));
+                        }
+                }
                 // 遊んだ時間の見本（v0.37.0）
                 if (library.ListWorks().FirstOrDefault(w => w.Title.Contains("架空のゲーム", StringComparison.Ordinal)) is { } game)
                     library.AddPlayTime(game, TimeSpan.FromMinutes(192));
@@ -446,6 +460,7 @@ public static class SnapshotScenario
             shell.IsChoosingFeatures = welcome;
             shell.SetFeature(Core.Features.Feature.Watch, true);
             shell.SetFeature(Core.Features.Feature.Recommend, true);
+            shell.SetFeature(Core.Features.Feature.Records, true);
             if (options.Page is { } page)
             {
                 shell.LoadTagOriginsNow(); // タグ別は AI のタグと自分で付けたタグだけ（裏で読むのを待たずに描く）
@@ -612,6 +627,13 @@ public static class SnapshotScenario
                     shell.LoadDuplicateThumbnails();
                     if (options.Preview)
                         shell.ShowFindingForSnapshot(); // v1.12.0: -Preview は探している途中（手順・割合・残り時間）
+                }
+                if (shell.IsStatsPage)
+                {
+                    Wait(shell.StatsLoading);
+                    Wait(shell.ChooseStatsSpan(shell.StatsSpans[2]));
+                    if (options.Preview)
+                        Wait(shell.OpenStatsDayAsync(shell.Stats!.Days.Keys.Max()));
                 }
                 if (shell.IsRecommendPage)
                 {

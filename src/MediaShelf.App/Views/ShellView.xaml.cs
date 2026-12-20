@@ -87,6 +87,8 @@ public partial class ShellView : UserControl
                     ShowCare();
                 if (shell.IsRecommendPage)
                     RecommendHost.Content ??= new RecommendPage();
+                if (shell.IsStatsPage)
+                    StatsHost.Content ??= new StatsPage();
                 if (shell.IsRemotePage)
                     ShowRemote();
                 if (shell.IsComikePage)
@@ -372,6 +374,8 @@ public partial class ShellView : UserControl
             ShowCare();
         if (e.PropertyName == nameof(ShellViewModel.IsRecommendPage) && shell.IsRecommendPage)
             RecommendHost.Content ??= new RecommendPage();
+        if (e.PropertyName == nameof(ShellViewModel.IsStatsPage) && shell.IsStatsPage)
+            StatsHost.Content ??= new StatsPage();
         if (e.PropertyName == nameof(ShellViewModel.IsRemotePage) && shell.IsRemotePage)
             ShowRemote();
         if (e.PropertyName == nameof(ShellViewModel.IsComikePage) && shell.IsComikePage)

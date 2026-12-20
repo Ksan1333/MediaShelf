@@ -185,6 +185,7 @@ public sealed partial class ShellViewModel
     {
         if (value is null)
             RefreshRecommend();
+            RefreshStats();
         if (value is null)
             ResumeWatchedChanges(); // 2026-11-22: 読んでいる間に待たせたファイルの変更を反映する
         OnPropertyChanged(nameof(IsNavVisible));
