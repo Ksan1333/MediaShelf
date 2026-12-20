@@ -124,6 +124,23 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..32];
     }
 
+    /// <summary>鍵をかけた作品の絵のキャッシュを消す（使用中で消せないものは残る）。</summary>
+    public void Forget(IEnumerable<WorkSummary> works)
+    {
+        foreach (var work in works.Where(w => w.ThumbnailPath is not null && w.ThumbnailMode != ThumbnailMode.None))
+        {
+            var key = CacheKey(work);
+            try
+            {
+                File.Delete(Path.Combine(cacheDirectory, key[..2], key + (work.ThumbnailMode == ThumbnailMode.Icon ? ".png" : ".jpg")));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 次に閉じたときに、また消す
+            }
+        }
+    }
+
     // ---- データの掃除（2026-12-15） ----
 
     /// <summary>

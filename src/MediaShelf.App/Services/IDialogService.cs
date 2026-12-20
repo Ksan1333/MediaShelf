@@ -24,6 +24,15 @@ public sealed record RenamePreview(string? Error, IReadOnlyList<string> Lines);
 /// <summary>終わるまでほかの操作をさせない作業の進み具合。Percent（0〜100）が null なら、どこまで進んだか分からない。</summary>
 public sealed record BlockingProgress(string Text, double? Percent = null);
 
+/// <summary>条件で作るコレクションの窓に渡すもの。Count は、その条件に合う作品の数（裏で呼ぶ）。</summary>
+public sealed record CollectionRuleRequest(string Heading, string Name, CollectionRule? Rule, IReadOnlyList<(string Id, string Name)> Media,
+    IReadOnlyList<string> Tags, IReadOnlyList<string> Authors, Func<CollectionRule, int> Count, Func<string, string?> CheckName);
+
+/// <summary>PIN の窓に渡すもの。IsNew なら 2 回入れて決める。Submit は、だめな理由（よければ null）を返す。</summary>
+public sealed record PinRequest(string Heading, string Message, string ConfirmText, bool IsNew, Func<string, Task<string?>> Submit, IReadOnlyList<string> Notes);
+
+public enum PinAnswer { Cancel, Ok, Forgot }
+
 public interface IDialogService
 {
     string? PickFolder(string title);
@@ -77,6 +86,18 @@ public interface IDialogService
 
     /// <summary>タグを編集する。キャンセルは null。</summary>
     TagEditResult? EditTags(TagEditRequest request) => null;
+
+    /// <summary>コレクションを選ぶ（最近使った順）。新しく作るなら Id は null で Name がその名前。キャンセルは null。</summary>
+    (string? Id, string Name)? PickCollection(string heading, IReadOnlyList<(string Id, string Name, string Detail)> choices, Func<string, string?> validate) => null;
+
+    /// <summary>条件で作るコレクションの条件を決める。キャンセルは null。</summary>
+    (string Name, CollectionRule Rule)? EditCollectionRule(CollectionRuleRequest request) => null;
+
+    /// <summary>PIN を聞く・決める。</summary>
+    PinAnswer AskPin(PinRequest request) => PinAnswer.Cancel;
+
+    /// <summary>Windows にサインインしている本人かを確かめる（Windows Hello）。確かめられたら null、だめなら理由。</summary>
+    Task<string?> VerifyWindowsUserAsync(string reason) => Task.FromResult<string?>("この PC では確かめられません");
 
     /// <summary>1 行の入力（タグの名前の変更・統合先）。validate が理由を返す間は確定できない。キャンセルは null。</summary>
     string? PromptText(string heading, string message, string initial, string confirmText,
@@ -233,6 +254,27 @@ public sealed class WpfDialogService : IDialogService
         var dialog = new TagDialog(request) { Owner = Application.Current?.MainWindow };
         return dialog.ShowDialog() == true ? dialog.Result : null;
     }
+
+    public (string? Id, string Name)? PickCollection(string heading, IReadOnlyList<(string Id, string Name, string Detail)> choices, Func<string, string?> validate)
+    {
+        var dialog = new CollectionPickDialog(heading, choices, validate) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? dialog.Picked : null;
+    }
+
+    public (string Name, CollectionRule Rule)? EditCollectionRule(CollectionRuleRequest request)
+    {
+        var dialog = new CollectionRuleDialog(request) { Owner = Application.Current?.MainWindow };
+        return dialog.ShowDialog() == true ? (dialog.CollectionName, dialog.Rule) : null;
+    }
+
+    public PinAnswer AskPin(PinRequest request)
+    {
+        var dialog = new PinDialog(request) { Owner = Application.Current?.MainWindow };
+        dialog.ShowDialog();
+        return dialog.Answer;
+    }
+
+    public Task<string?> VerifyWindowsUserAsync(string reason) => WindowsUser.VerifyAsync(Application.Current?.MainWindow, reason);
 
     public string? PromptText(string heading, string message, string initial, string confirmText,
         IReadOnlyList<string> suggestions, Func<string, string?> validate)

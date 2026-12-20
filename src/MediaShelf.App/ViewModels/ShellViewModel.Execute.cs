@@ -216,7 +216,7 @@ public sealed partial class ShellViewModel
         if (moved.Count == 0)
             return;
         var ids = moved.Select(w => w.Id).ToHashSet();
-        var updated = await Task.Run(() => _library.ListWorks(ids));
+        var (updated, locked) = await Task.Run(() => (_library.ListWorks(ids), _library.LockedWorks()));
         if (updated.Count != ids.Count || updated.Any(u => moved.First(m => m.Id == u.Id).RootId != u.RootId))
         {
             // 2026-11-17: 移した作品だけを入れ替え、ルートの件数は数え直す（前はライブラリ全体を読み直していた）
@@ -229,7 +229,7 @@ public sealed partial class ShellViewModel
         Interlocked.Increment(ref _worksVersion);
         // 2026-11-20 フリーズ対策 #2（見張りの記録で、新着の整理のビューアで移すたびに 0.5〜1 秒止まっていた）: 作品の一覧（15 万件）を 1 件ずつ見て
         // 差し替える・タブの件数（要確認は作品ごとにメディアの定義と照らす）を数え直す・今の画面の一覧を作り直す、をやめ、移した作品の分だけ直す
-        var changes = Changes(_allWorks, updated, moved);
+        var changes = Changes(_allWorks, updated, moved, locked);
         SetAllWorks(ReplaceInOrder(_allWorks, changes), changes);
         // 入れた先にフォルダー（フォルダーの作品・作ったフォルダー）が増えたかもしれないので、中のフォルダーと探す一覧は次に開くときに読み直す
         foreach (var top in Destinations)

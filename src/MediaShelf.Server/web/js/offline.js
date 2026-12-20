@@ -52,6 +52,13 @@ export async function removeSaved(id) {
   changed();
 }
 
+/** PC で鍵付きのコレクションに入れた作品を、端末からも消す */
+export async function dropLocked() {
+  const ids = [...new Set([...saved.list().map((m) => m.id), ...queue.items.map((q) => q.id)])];
+  if (!net.online || !ids.length) return;
+  for (const id of (await api.lockedOf(ids)).locked) await removeSaved(id);
+}
+
 // ---------- 保存の並び ----------
 // 1 件：{ id, title, size, total, done, state: 'waiting'|'running'|'wifi'|'error'|'done', error }
 export const queue = {

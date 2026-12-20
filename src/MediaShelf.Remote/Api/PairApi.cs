@@ -98,6 +98,16 @@ internal static class PairApi
         });
     }
 
+    /// <summary>端末に保存した作品のうち、PC で鍵付きのコレクションに入ったもの。端末はこれを消す（2026-12-20）。</summary>
+    public static async Task<IResult> CheckSaved(RemoteState st, HttpContext ctx)
+    {
+        Endpoints.Caller(st, ctx);
+        var ids = (await Req.JsonAsync(ctx))["ids"] is JsonArray list
+            ? list.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var id) ? id : null).OfType<string>().Take(5_000).ToList() : [];
+        var locked = ids.Count > 0 ? st.Options.LockedWorks?.Invoke(ids) ?? [] : [];
+        return Endpoints.Json(new JsonObject { ["locked"] = new JsonArray([.. locked.Select(id => JsonValue.Create(id))]) });
+    }
+
     /// <summary>
     /// 家（LAN）か外出先か（設計書 9.1）。家の LAN のアドレスから直接来たら家。Tailscale から来たら（tailscale serve を通ると
     /// PC の中からのループバックに見え、X-Forwarded-For に端末の Tailscale のアドレスが付く）、その端末への経路で決める。

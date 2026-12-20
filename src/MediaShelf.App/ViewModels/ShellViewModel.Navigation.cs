@@ -91,6 +91,12 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsWatchPage));
         OnPropertyChanged(nameof(IsRecommendPage));
         RefreshRecommend();
+        if (!IsCollectionView || CollectionPage?.Id != OpenCollectionId)
+            LeaveCollectionView();
+        OnPropertyChanged(nameof(IsCollectionsPage));
+        OnPropertyChanged(nameof(IsCollectionView));
+        OnPropertyChanged(nameof(IsHandCollection));
+        RefreshCollections();
         OnPropertyChanged(nameof(IsStatsPage));
         RefreshStats();
         RaiseContentSearch();

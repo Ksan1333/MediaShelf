@@ -138,6 +138,8 @@ export const api = {
   saveProgress: (id, p) => call('PUT', `shelf/works/${encodeURIComponent(id)}/progress`, p),
   bookmark: (id, page, on) => call(on ? 'POST' : 'DELETE', `shelf/works/${encodeURIComponent(id)}/bookmarks/${page}`),
   // PC のフォルダーの書庫・PDF を本として開くときの ID（棚にあればその作品の ID）
+  // 保存したもののうち、PC で鍵付きのコレクションに入った作品（端末から消す）
+  lockedOf: (ids) => call('POST', 'saved/check', { ids }),
   book: async (root, path) => (await call('GET', `book?${new URLSearchParams({ root, path })}`)).id,
 };
 

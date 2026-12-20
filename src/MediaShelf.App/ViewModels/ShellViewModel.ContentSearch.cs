@@ -80,7 +80,7 @@ public partial class ShellViewModel
     private bool HasContentHits => SearchTexts.Count + SearchPictures.Count > 0;
 
     /// <summary>中身か意味で探せる一覧か（フォルダー画面・新着の整理・作者やタグの画面・グループの中では、名前だけで探す）。</summary>
-    private bool CanSearchContents => ShowGalleryFilterBar && !IsFolderMode && !IsAuthorView && !IsTagView && _openGroup is null && !IsFolderScopedList
+    private bool CanSearchContents => ShowGalleryFilterBar && !IsFolderMode && !IsAuthorView && !IsTagView && !IsCollectionView && _openGroup is null && !IsFolderScopedList
         && (SearchesTexts || IsFeatureOn(Feature.SemanticSearch));
 
     private bool SearchesTexts => IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.Transcripts);

@@ -32,6 +32,7 @@ let jobs = [{ source: 'pixiv', site: 'pixiv', id: 'j1', title: '灯台の朝', s
 let problems = [{ source: 'hitomi', site: '漫画のサイト', id: 'j3', title: '夜行列車', state: 'failed', percent: 0, text: '12月17日 9:12　ページを開けませんでした', paused: false }];
 let paused = [{ source: 'dlsite', name: 'DLsite', reason: null }];
 const arrived = Array.from({ length: 80 }, (_, i) => ({ source: 'pixiv', id: `a${i}`, at: new Date(Date.parse('2026-12-17T08:00:00+09:00') - i * 5.4e6).toISOString(), site: 'pixiv', title: names[i % names.length], seconds: null, pages: null, work: i % 4 === 3 ? null : `w${i % 70}` }));
+let collections = [{ id: 'c1', name: '架空の海辺の旅', rule: false, works: ['w3', 'w1', 'w2'] }, { id: 'c2', name: '星空の作品', rule: true, works: ['w5', 'w6'] }];
 let undo = null, page = 0, wakes = 0;
 // 作る（本物は PhoneCreate）。頼むと、聞くたびに進み、4 回目でできあがる
 const made = Array.from({ length: 14 }, (_, i) => madeWork(i, Date.parse('2026-12-16T20:00:00+09:00') - i * 6e5));
@@ -66,21 +67,24 @@ function answer(op, a) {
   if (op === 'works' && a.ids?.length && a.ids.every((id) => !id.startsWith('w'))) return [200, { total: 0, offset: 0, items: [], media: [], current: null, folders: [] }];
   const ids = new Set(a.ids ?? []), picked = works.filter((w) => ids.has(w.id));
   const named = picked.length === 1 ? `「${picked[0].title}」` : `${picked.length} 件`;
-  const keep = (label) => { const before = works.map((w) => ({ ...w })); undo = { label, run: () => { works = before; } }; return { undo: label }; };
+  const keep = (label) => { const before = works.map((w) => ({ ...w })); const sets = collections.map((c) => ({ ...c, works: [...c.works] })); undo = { label, run: () => { works = before; collections = sets; } }; return { undo: label }; };
   switch (op) {
     case 'status': return [200, { inbox: works.filter((w) => w.inbox).length, undo: undo?.label ?? null, busy: false, result: null, resultNumber: 0 }];
     case 'works': {
       if (ids.size) return [200, { total: picked.length, offset: 0, items: picked, media: [], current: null, folders: [] }];
       const inbox = a.place === 'inbox', inMedia = a.place === 'media', cur = a.media || (inMedia ? 'm1' : '');
-      const base = works.filter((w) => (a.place === 'all' ? true : a.place === 'author' ? (w.author ?? '未登録の架空') === a.author : w.inbox === inbox));
+      const base = works.filter((w) => (a.place === 'all' ? true : a.place === 'collection' ? collections.find((c) => c.id === a.collection)?.works.includes(w.id) : a.place === 'author' ? (w.author ?? '未登録の架空') === a.author : w.inbox === inbox));
       let list = base.filter((w) => !cur || w.m === cur);
       const folders = !inMedia || a.q ? [] : a.root ? [] : [{ root: 'r1', path: 'イラスト\\架空サークル', name: '架空サークル', count: 18 }, { root: 'r1', path: 'イラスト\\灯台工房', name: '灯台工房', count: 7 }];
       if (a.q) list = list.filter((w) => `${w.title} ${w.author} ${w.tags}`.includes(a.q));
-      if (a.sort === 'name') list = [...list].sort((x, y) => x.title.localeCompare(y.title, 'ja')); else if (a.sort === 'rating') list = [...list].sort((x, y) => y.rating - x.rating);
+      if (a.sort === 'hand') { const at = collections.find((c) => c.id === a.collection)?.works ?? []; list = [...list].sort((x, y) => at.indexOf(x.id) - at.indexOf(y.id)); } else if (a.sort === 'name') list = [...list].sort((x, y) => x.title.localeCompare(y.title, 'ja')); else if (a.sort === 'rating') list = [...list].sort((x, y) => y.rating - x.rating);
       const off = a.offset ?? 0;
       return [200, { total: list.length, offset: off, items: list.slice(off, off + 60), folders, current: inMedia ? cur : null,
         media: media.map(([id, name]) => ({ id, name, ...(inMedia ? {} : { count: base.filter((w) => w.m === id).length }) })).filter((x) => a.place !== 'all' && (inMedia || x.count)) }];
     }
+    case 'collections': return [200, { items: collections.map((c) => { const of = works.find((w) => w.id === c.works[0]); return { id: c.id, name: c.name, rule: c.rule, count: c.works.length, period: '2026/7/12 〜 7/15', kinds: '画像 3', cover: of ? { id: of.id, kind: of.kind, v: '1' } : null }; }) }];
+    case 'collect': { const u = keep('コレクションに入れる'); let to = collections.find((c) => c.id === a.collection); if (!to) collections.push(to = { id: `c${collections.length + 1}`, name: a.name, rule: false, works: [] }); to.works.push(...[...ids].filter((id) => !to.works.includes(id))); return say(`${ids.size} 件を「${to.name}」に入れました`, u); }
+    case 'uncollect': { const u = keep('コレクションから外す'), to = collections.find((c) => c.id === a.collection); to.works = to.works.filter((id) => !ids.has(id)); return say(`${ids.size} 件を「${to.name}」から外しました`, u); }
     case 'authors': {
       let list = [['灯台工房', false], ['未登録の架空', true]].map(([key, tmp]) => { const of = works.filter((w) => (w.author ?? '未登録の架空') === key); return { key, name: key, count: of.length, tmp, media: 'イラスト・漫画', cover: of[0] ? { id: of[0].id, kind: of[0].kind, v: '1' } : null }; });
       for (let i = 1; i <= 70; i++) list.push({ key: `a${i}`, name: `架空サークル ${i}`, count: i, tmp: false, media: i % 2 ? '動画' : '音声', cover: i % 6 ? { id: `w${i}`, kind: i % 2 ? 'video' : 'audio', v: '1' } : null });

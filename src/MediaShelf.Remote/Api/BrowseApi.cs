@@ -86,6 +86,7 @@ internal static class BrowseApi
         {
             // 同じ公開フォルダーの中で、ほかに選んだフォルダーの下にもあるものは 1 回だけ数える
             var seen = new HashSet<(long, string)>();
+            var hidden = st.Hidden();
             var all = new List<(RemoteRoot Root, string Dir, FileItem File)>();
             var more = false;
             foreach (var (root, rel, dir) in picks)
@@ -102,7 +103,7 @@ internal static class BrowseApi
                     foreach (var info in infos)
                     {
                         var name = info.Name;
-                        if (!IsShown(info)) continue;
+                        if (!IsShown(info) || hidden(info.FullName)) continue;
                         if (info is DirectoryInfo di)
                         {
                             if (depth < 32) subs.Add((RemotePaths.RelJoin(r, name), di.FullName));
@@ -177,9 +178,10 @@ internal static class BrowseApi
     {
         var dirs = new List<(string Name, long? Modified)>();
         var files = new List<FileItem>();
+        var hidden = st.Hidden();
         foreach (var info in new DirectoryInfo(dir).EnumerateFileSystemInfos())
         {
-            if (!IsShown(info)) continue;
+            if (!IsShown(info) || hidden(info.FullName)) continue;
             var name = info.Name;
             if (only?.Contains(name) == false) continue;
             var t = FileTimes.Of(info);

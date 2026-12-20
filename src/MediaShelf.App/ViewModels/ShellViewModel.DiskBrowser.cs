@@ -365,8 +365,12 @@ public sealed partial class ShellViewModel
         try
         {
             var options = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System };
+            var locked = _library.LockedFiles();
             foreach (var info in new DirectoryInfo(path).EnumerateFileSystemInfos("*", options))
-                entries.Add(new DiskEntry(info.FullName, info.Name, info is DirectoryInfo, info is FileInfo file ? file.Length : 0, info.LastWriteTimeUtc));
+            {
+                if (!locked.Contains(info.FullName)) // 鍵のかかったコレクションの作品
+                    entries.Add(new DiskEntry(info.FullName, info.Name, info is DirectoryInfo, info is FileInfo file ? file.Length : 0, info.LastWriteTimeUtc));
+            }
             // 2026-11-22: ライブラリの外のファイルを AI で読んだ結果（読んだあとに変わっていないファイルだけ。年齢区分の札・ぼかし・タグに出す）
             if (ReadFileAiIn(path) is { Count: > 0 } ai)
                 entries = [.. entries.Select(e => e.IsFolder ? e : e with { Ai = MatchingAi(ai, e.Path, e.Size, e.ModifiedUtc) })];

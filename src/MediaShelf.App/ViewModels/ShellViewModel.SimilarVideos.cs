@@ -119,6 +119,8 @@ public partial class ShellViewModel
         _duplicateIgnoredRows.RemoveAll(g => g.IsSimilarVideo);
         foreach (var set in found.SimilarVideoSets)
         {
+            if (IsLockedDuplicate(set.Files))
+                continue;
             var group = new DuplicateGroupRow(set);
             foreach (var file in set.Files)
             {

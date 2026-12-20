@@ -38,6 +38,7 @@ PC の MediaShelf の棚を、iPhone のブラウザー（ホーム画面に追�
 | `js/drawer.js` | 右へ払うと出るサイドバーと、下の画面で右へ払うと親へ戻る操作 |
 | `js/trail.js` | 画面の道（履歴を親子の並びに保つ） |
 | `js/authors.js` | 作者別の一覧 |
+| `js/collections.js` | コレクションの一覧 |
 | `js/saved.js` | 保存済みの一覧と、作品の「オフライン保存」 |
 | `js/create.js` | 作る（頼む欄・進み具合・できたもの） |
 | `js/deliver.js` | 集める・作るで頼んだものの受け取り |

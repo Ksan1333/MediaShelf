@@ -63,9 +63,9 @@ public sealed partial class LibraryService
             && refused.Contains((volume.VolumeId, CatalogStore.PathKey(relative), file.Length, kind.ToString()));
         var policies = GetFolderPolicies();
         var cache = new Dictionary<(string, string), FolderPolicy>();
-        var locked = store.GetLockedWorkIds();
+        var locked = LockedWorks();
         var worksOf = ReadDuplicateWorkLinks(found.Keys).WorksOf;
-        var kinds = store.ListWorks(null).ToDictionary(w => w.Id, w => w.Kind, StringComparer.Ordinal);
+        var all = ListWorks().ToDictionary(w => w.Id, StringComparer.Ordinal);
         var probes = _index.Value.GetVideoProbes();
         var reader = VideoReaderFactory();
         var (notChecked, guarded, refusals, seen) = (0, 0, 0, 0);
@@ -77,7 +77,7 @@ public sealed partial class LibraryService
             var stamp = FileWatcher.StampOf(file.LastWriteTimeUtc);
             if (LibraryPlace(roots, file.FullName) is not { } place || policies.Resolve(place.RootId, place.RelativePath, cache).Handling == FolderHandling.Keep
                 || !worksOf.TryGetValue(file.FullName, out var works)
-                || works.Any(w => locked.Contains(w.Id) || kinds.GetValueOrDefault(w.Id) == MediaKind.Game)) // ゲームの中の画像・動画は、形式を変えると動かなくなる
+                || works.Any(w => all.GetValueOrDefault(w.Id) is { } work && (work.Kind == MediaKind.Game || locked(work)))) // ゲームの中の画像・動画は、形式を変えると動かなくなる
             {
                 guarded++;
                 continue;

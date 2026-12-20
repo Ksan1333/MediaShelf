@@ -26,7 +26,7 @@ public enum GroupDisplay { Sections, Collapsed, Folders }
 public enum InboxGrouping { Media, Author, Folder, Tag } // Tag は 2026-11-27（新着の整理・フォルダー画面のカードのまとめ方）
 
 /// <summary>並べ替えの基準（§5.3。最終利用日はアプリ内で開けるようになってから）。</summary>
-public enum SortBy { Name, Date, Added, Modified, Size, Kind, Rating } // Rating（★評価）は 2026-11-22
+public enum SortBy { Name, Date, Added, Modified, Size, Kind, Rating, Manual } // Manual（コレクションの手で並べた順）は 2026-12-20。 Rating（★評価）は 2026-11-22
 
 /// <summary>ぼかしの強さ。</summary>
 public enum BlurStrength { Weak, Medium, Strong }
@@ -118,6 +118,8 @@ public sealed record ViewSettings(
     List<string>? ShrinkFolders = null, // 2026-12-20: 容量を減らすものを調べるフォルダー（なければ登録したフォルダーすべて）
     int ShrinkKeepDays = 30, // 2026-12-20: 変換する前のファイルを残す日数
     List<string>? RecommendOff = null, // 2026-12-20: おすすめで、出さないことにした段
+    int LockMinutes = 10, // 2026-12-20: 鍵付きのコレクションを、操作がないときに閉じるまでの分（0 はアプリを閉じるまで）
+    bool HideLockedNames = true, // 2026-12-20: 鍵付きのコレクションの名前を一覧で伏せる
     string? PhotoRec = null, // 2026-12-20: データの救出で開く PhotoRec の場所
     int AwayLimitDays = 30, // 2026-12-20: 別の場所のコピーを、古いと知らせるまでの日数
     List<string>? SpeechFolders = null, // 2026-12-20: 新しい動画と音声を文字に起こすフォルダー

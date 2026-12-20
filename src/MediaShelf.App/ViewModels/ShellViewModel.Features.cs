@@ -44,6 +44,7 @@ public partial class ShellViewModel
         ShrinkLabel => Feature.Shrink,
         RecommendLabel => Feature.Recommend,
         StatsLabel => Feature.Records,
+        CollectionsLabel => Feature.Collections,
         _ => null,
     };
 
@@ -64,6 +65,7 @@ public partial class ShellViewModel
     {
         Feature.Create when Create is { } hub && (hub.Run.IsActive || hub.ActiveDownloads > 0) => "生成かモデルのダウンロードが動いています。止めて切ります。",
         Feature.AiTags when IsAiTagging || IsInstallingAiModel => "AI のタグ付けが動いています。止めて切ります。付け終えた分は残ります。",
+        Feature.Collections when _library.HasLockedCollections() => "鍵付きのコレクションの作品は、切っても隠したままです。出すには、切る前に鍵を外してください。",
         Feature.Watch when IsWatching => "ファイルを調べています。止めて切ります。調べ終えた分は残ります。",
         Feature.Shrink when IsShrinkBusy => "容量を減らす変換が動いています。止めて切ります。変換し終えた分は残ります。",
         Feature.SimilarVideos when IsFindingSimilarVideos => "動画を調べています。止めて切ります。調べ終えた分は残ります。",
@@ -171,6 +173,7 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(SettingsTree));
         Home.RaiseFeatures();
         OnPropertyChanged(nameof(CanTagWithAiMenu));
+        OnPropertyChanged(nameof(CanCollect));
         OnPropertyChanged(nameof(CareCards));
         OnPropertyChanged(nameof(HasSimilarVideos));
         RefreshCare();

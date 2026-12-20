@@ -66,6 +66,24 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
         return null;
     }
 
+    public (string? Id, string Name)? PickCollection(string heading, IReadOnlyList<(string Id, string Name, string Detail)> choices, Func<string, string?> validate)
+    {
+        Captured = new CollectionPickDialog(heading, choices, validate);
+        return null;
+    }
+
+    public (string Name, Core.Catalog.CollectionRule Rule)? EditCollectionRule(CollectionRuleRequest request)
+    {
+        Captured = new CollectionRuleDialog(request);
+        return null;
+    }
+
+    public PinAnswer AskPin(PinRequest request)
+    {
+        Captured = new PinDialog(request);
+        return PinAnswer.Cancel;
+    }
+
     public string? PromptText(string heading, string message, string initial, string confirmText,
         IReadOnlyList<string> suggestions, Func<string, string?> validate)
     {

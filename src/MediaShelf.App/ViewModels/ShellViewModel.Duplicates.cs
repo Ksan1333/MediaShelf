@@ -700,14 +700,16 @@ public partial class ShellViewModel
             if (scan.Cancelled)
                 return "探すのを中止しました";
             if (_duplicateRows.Count == 0 && _similarRows.Count == 0 && _similarVideoRows.Count == 0)
-                return "重複はありません";
+                return "重複はありません" + LockedDuplicateText;
             var files = _duplicateRows.Sum(g => g.Files.Count);
             var title = $"重複 {_duplicateRows.Count:N0} 組（{files:N0} 件）";
             if (_similarRows.Count > 0)
                 title += $" ・ {SimilarKind} {_similarRows.Count:N0} 組";
-            return _similarVideoRows.Count > 0 ? $"{title} ・ {SimilarVideoKind} {_similarVideoRows.Count:N0} 組" : title;
+            return (_similarVideoRows.Count > 0 ? $"{title} ・ {SimilarVideoKind} {_similarVideoRows.Count:N0} 組" : title) + LockedDuplicateText;
         }
     }
+
+    private string LockedDuplicateText => _lockedDuplicates > 0 ? $"（ほかに、鍵付きのコレクションの作品を含む {_lockedDuplicates:N0} 組）" : "";
 
     /// <summary>上のカードの説明。</summary>
     public string DuplicateDetail
@@ -889,6 +891,7 @@ public partial class ShellViewModel
             // 始まる前に止めたときは、結果がない
             scan ??= new DuplicateScan([], 0, [], true, [], []);
             _duplicateScannedFolders = folders;
+            _duplicateLocked = await Task.Run(() => _library.LockedFiles());
             ApplyDuplicateScan(found = scan);
             RememberDuplicates();
             StatusText = scan.Cancelled ? "重複を探すのを中止しました（次は続きから探します）" : DuplicateTitle;
@@ -908,6 +911,7 @@ public partial class ShellViewModel
     public void FindDuplicates()
     {
         var folders = _duplicateScannedFolders = ChosenDuplicateFolders;
+        _duplicateLocked = _library.LockedFiles();
         ApplyDuplicateScan(_library.FindDuplicates(folders, DuplicateFoldersToSkip(folders), FindSimilarImages));
         if (SearchesVideos)
             ApplySimilarVideos(_library.FindSimilarVideos(_duplicateScan!));
@@ -991,13 +995,28 @@ public partial class ShellViewModel
         _ => $"約 {(int)left.TotalHours} 時間 {left.Minutes} 分",
     };
 
+    /// <summary>鍵付きのコレクションの作品のファイル（探し終えたときに裏で読む）と、それを含むので出さなかった組の数。</summary>
+    private LockedFiles _duplicateLocked = LockedFiles.None;
+    private int _lockedDuplicates;
+
+    private bool IsLockedDuplicate(IEnumerable<DuplicateFile> files)
+    {
+        if (!files.Any(f => _duplicateLocked.Contains(f.FullPath)))
+            return false;
+        _lockedDuplicates++;
+        return true;
+    }
+
     private void ApplyDuplicateScan(DuplicateScan scan)
     {
         _duplicateScan = scan;
         _duplicateRows.Clear();
         _duplicateIgnoredRows.Clear();
+        _lockedDuplicates = 0;
         foreach (var set in scan.Sets)
         {
+            if (IsLockedDuplicate(set.Files))
+                continue;
             var group = new DuplicateGroupRow(set);
             foreach (var file in set.Files)
             {
@@ -1017,6 +1036,8 @@ public partial class ShellViewModel
         _similarRows.Clear();
         foreach (var similar in scan.SimilarSets)
         {
+            if (IsLockedDuplicate(similar.Files))
+                continue;
             var group = new DuplicateGroupRow(similar);
             foreach (var file in similar.Files)
             {

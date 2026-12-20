@@ -164,7 +164,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>覚えた名前の項目（作者・タグのページも）。なくなっていれば null。</summary>
-    private NavItem? NavOf(string label) => FindNav(label) ?? AuthorNavFromLabel(label) ?? TagNavFromLabel(label);
+    private NavItem? NavOf(string label) => FindNav(label) ?? AuthorNavFromLabel(label) ?? TagNavFromLabel(label) ?? CollectionNavFromLabel(label);
 
     private NavItem? FindNav(string label) => _nav.FirstOrDefault(n => n.Label == label && IsNavReachable(n));
 
@@ -194,6 +194,11 @@ public sealed partial class ShellViewModel
         {
             title = TagViewName;
             path = $"{host.Label} › {TagViewName}";
+        }
+        else if (IsCollectionView)
+        {
+            title = CollectionViewName;
+            path = $"{host.Label} › {title}";
         }
         else if (IsAuthorView)
         {

@@ -5,12 +5,13 @@ import { api, coverUrl, isOff, marks, net, progress, reconnect, settings, store 
 import { closeComikeMap, showComike } from './comike.js';
 import { comikeToday, sendChanges } from './comike-data.js';
 import { showAuthors } from './authors.js';
+import { showCollections } from './collections.js';
 import { showCreate } from './create.js';
 import { bindDeliver, deliverRow, startDelivery } from './deliver.js';
 import { kindIcon, newTurn, openWorkById, problem, ready, say, showDesk, showWorks } from './desk.js';
 import { bindDrawer, openDrawer } from './drawer.js';
 import { icon } from './icons.js';
-import { enqueue, fmtSize, offlineSupported, packageOf, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
+import { dropLocked, enqueue, fmtSize, offlineSupported, packageOf, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
 import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, transferSectionHtml } from './files.js';
 import { closeReader, openReader } from './reader.js';
 import { refreshSaved, showSaved } from './saved.js';
@@ -28,7 +29,7 @@ let paired = true;
 let listHash = '#/gallery';   // ビューアを閉じたら戻る画面（開く前にいた一覧）
 let galleryHash = '#/gallery';   // 巻の一覧の「戻る」の先（最後に見たギャラリーのフォルダーか検索）
 let placeHash = '#/gallery';     // ギャラリーの中で最後に見ていた場所（メディア別・作者別・コミケモード）。下のメニューの「ギャラリー」の行き先
-const PLACES = { media: 'ギャラリー', authors: '作者別', saved: '保存済み', collect: '集める', inbox: '新着の整理', create: '作る', results: '生成結果' };
+const PLACES = { media: 'ギャラリー', authors: '作者別', collections: 'コレクション', saved: '保存済み', collect: '集める', inbox: '新着の整理', create: '作る', results: '生成結果' };
 let from = { hash: '#/gallery', place: 'media' };   // フォルダーの作品を開く前にいた一覧
 /** フォルダーの作品の中から戻る先 */
 export const workPlace = () => ({ hash: from.hash, name: PLACES[from.place] ?? '戻る' });
@@ -88,13 +89,14 @@ function start() {
   // 使っている途中で PC の MediaShelf が閉じられた：一覧は保存済みだけにする（ビューアはそのまま。保存した作品なら読み続けられる）
   window.addEventListener('msgo:pcdown', () => {
     const r = currentRoute();
-    if (['gallery', 'authors', 'files', 'desk', 'create'].includes(r)) route();
+    if (['gallery', 'authors', 'collections', 'files', 'desk', 'create'].includes(r)) route();
     refreshRecent();
   });
   if (net.place === 'home' && net.online) resumeWifi(); else run();
   route();
   refreshRecent();
   startDelivery();
+  dropLocked().catch(() => { /* つながったときに、また確かめる */ });
   sendChanges().catch(() => { /* ペアリングが切れていたら、次に PC に聞いたときに分かる */ });
 }
 
@@ -170,7 +172,7 @@ function draw() {
   if (inWork) place = from.place;
   else if (!['series', 'vols', 'work', 'read', 'resume', 'search'].includes(name)) { place = at; if (PLACES[at]) from = { hash, place }; }
   if (['media', 'authors', 'comike'].includes(place)) placeHash = `#/${place === 'media' ? 'gallery' : place}`;
-  const tab = { media: 'gallery', authors: 'gallery', comike: 'gallery', saved: 'saved', collect: 'collect', inbox: 'collect', create: 'create', results: 'create' }[place];
+  const tab = { media: 'gallery', authors: 'gallery', comike: 'gallery', collections: 'gallery', saved: 'saved', collect: 'collect', inbox: 'collect', create: 'create', results: 'create' }[place];
   document.querySelectorAll('.nav a').forEach((a) => {
     if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     if (a.dataset.tab === 'gallery') a.setAttribute('href', placeHash);
@@ -192,6 +194,7 @@ function draw() {
     case 'search': swapTo('#/gallery?q='); return;   // 前の版の「検索」のタブ
     case 'saved': return showSaved(idClean);
     case 'authors': return showAuthors(params);
+    case 'collections': return showCollections(params);
     case 'create': return showCreate(idClean);
     case 'game': swapTo('#/desk'); return;   // 前の版の「ゲームを遊ぶ準備」（ADR 0022 でなくした）
     case 'transfer': return showTransfer();

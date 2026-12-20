@@ -79,6 +79,42 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
             </MenuItem.Icon>
         </MenuItem>
+        <MenuItem Header="コレクションに入れる…" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.CanCollect, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.AddToCollectionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE81E;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="このコレクションから外す" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.IsHandCollection, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.RemoveFromCollectionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE738;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="メモ…" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.IsHandCollection, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.EditCollectionNoteCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70B;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="このコレクションの表紙にする" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.IsCollectionView, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.SetCollectionCoverCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B9;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="先頭へ動かす" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.CanArrangeCollection, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.MoveInCollectionToStartCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74A;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="最後へ動かす" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.CanArrangeCollection, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.MoveInCollectionToEndCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE74B;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <!-- AI のタグ（v0.51.0）。画像・写真・マンガ（v0.53.0。表紙を読む）を選んだときだけ。PC の中で読み取り、画像は送らない -->
         <MenuItem Header="{Binding PlacementTarget.Tag.TranscribeMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
                   Visibility="{Binding PlacementTarget.Tag.CanTranscribeMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
@@ -263,6 +299,12 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
             </MenuItem.Icon>
         </MenuItem>
+        <MenuItem Header="コレクションに入れる…" CommandParameter="collect" Visibility="{Binding CanCollect, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding WorkActionCommand}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE81E;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <MenuItem Header="AI 生成の情報（プロンプト）" Command="{Binding WorkActionCommand}" CommandParameter="prompt"
                   Visibility="{Binding CanShowActionAiPrompt, Converter={StaticResource BoolToVisibility}}" />
         <Separator />
@@ -350,6 +392,12 @@
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="情報" InputGestureText="I" IsChecked="{Binding ShowWorkInfo, Mode=OneWay}" Command="{Binding ToggleWorkInfoCommand}" />
+        <MenuItem Header="コレクションに入れる…" CommandParameter="collect" Visibility="{Binding CanCollect, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding WorkActionCommand}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE81E;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <MenuItem Header="ファイルの場所を開く" Command="{Binding WorkActionCommand}" CommandParameter="reveal"
                   Visibility="{Binding IsLooseSingle, Converter={StaticResource BoolToVisibility}}">
             <MenuItem.Icon>
@@ -459,6 +507,12 @@
             </MenuItem.Icon>
         </MenuItem>
         <Separator />
+        <MenuItem Header="コレクションに入れる…" CommandParameter="{Binding}" Visibility="{Binding PlacementTarget.Tag.CanCollect, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.AddToCollectionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE81E;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <!-- 2026-11-22 ユーザー希望「フォルダ別でもAI分析できるようにしてほしい」: ライブラリに入っているファイルなら、その作品に AI でタグを付ける。
              ライブラリに入っていないファイルだけなら、押せない項目で付けられないことを知らせる -->
         <MenuItem Header="{Binding PlacementTarget.Tag.TranscribeMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
@@ -867,6 +921,8 @@
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8CB;" />
             </MenuItem.Icon>
+            <MenuItem Header="手で並べた順" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Manual}" Visibility="{Binding IsHandCollection, Converter={StaticResource BoolToVisibility}}"
+                      IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Manual}}" />
             <MenuItem Header="名前" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Name}"
                       IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Name}}" />
             <MenuItem Header="日付（投稿日・発行日）" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Date}"
@@ -1077,6 +1133,8 @@
         <MenuItem Header="{Binding ViewScopeNote}" IsEnabled="False" />
         <MenuItem Header="既定の並べ方に戻す" Command="{Binding ResetOwnViewCommand}" IsEnabled="{Binding HasOwnView}" />
         <Separator />
+        <MenuItem Header="手で並べた順" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Manual}" Visibility="{Binding IsHandCollection, Converter={StaticResource BoolToVisibility}}"
+                  IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Manual}}" />
         <MenuItem Header="名前" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Name}"
                   IsChecked="{Binding SortBy, Mode=OneWay, Converter={x:Static views:EqualsConverter.Instance}, ConverterParameter={x:Static svc:SortBy.Name}}" />
         <MenuItem Header="日付（投稿日・発行日）" Command="{Binding SetSortByCommand}" CommandParameter="{x:Static svc:SortBy.Date}"

@@ -1,0 +1,58 @@
+<Window x:Class="MediaShelf.App.Views.PinDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MediaShelf" Width="460" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource SurfaceBrush}" FontSize="14"
+        FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
+    <!-- 鍵付きのコレクションの PIN を聞く・決める -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="PinBox" TargetType="PasswordBox">
+                <Setter Property="Margin" Value="10,7" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                <Setter Property="CaretBrush" Value="{DynamicResource TextBrush}" />
+                <Setter Property="SelectionBrush" Value="{DynamicResource AccentBrush}" />
+                <Setter Property="FontSize" Value="16" />
+            </Style>
+            <Style x:Key="PinFrame" TargetType="Border">
+                <Setter Property="Margin" Value="0,12,0,0" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <StackPanel Margin="24,20">
+        <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="Message" Margin="0,8,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" />
+        <Border Style="{StaticResource PinFrame}">
+            <PasswordBox x:Name="Pin" Style="{StaticResource PinBox}" AutomationProperties.Name="PIN" PasswordChanged="OnChanged" />
+        </Border>
+        <StackPanel x:Name="Again" Visibility="Collapsed">
+            <TextBlock Margin="0,12,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="もう一度" />
+            <Border Style="{StaticResource PinFrame}" Margin="0,6,0,0">
+                <PasswordBox x:Name="PinAgain" Style="{StaticResource PinBox}" AutomationProperties.Name="PIN（もう一度）" PasswordChanged="OnChanged" />
+            </Border>
+        </StackPanel>
+        <TextBlock x:Name="ErrorText" Margin="0,8,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource DangerTextBrush}" Style="{StaticResource CollapseWhenEmpty}" />
+        <ItemsControl x:Name="Notes" Margin="0,12,0,0" Focusable="False">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <TextBlock Margin="0,0,0,4" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding}" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <Button x:Name="ForgotButton" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="12,5" Style="{StaticResource GhostButton}" Content="PIN を忘れた（Windows で確認）" Click="OnForgot" />
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
+            <Button Style="{StaticResource GhostButton}" Content="キャンセル" IsCancel="True" MinWidth="96" />
+            <Button x:Name="OkButton" Style="{StaticResource PrimaryButton}" MinWidth="110" Margin="10,0,0,0" IsDefault="True" Click="OnOk" />
+        </StackPanel>
+    </StackPanel>
+</Window>

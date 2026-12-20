@@ -135,6 +135,7 @@ public partial class App : Application
         var library = AppComposition.CreateLibrary(dataDirectory, database);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
         var create = shell.Create = AppComposition.CreateCreateHub(dataDirectory); // 2026-12-16: 作る（Kiln の統合）
+        shell.ForgetPhonePictures = files => MediaShelf.Remote.Media.Thumbs.ForgetAll(Remote.ServerLink.DirectoryPath, files);
         shell.PhoneServer = new(Remote.ServerControl.IsRunning, () =>
         {
             var autostart = Remote.ServerControl.AutostartEnabled();

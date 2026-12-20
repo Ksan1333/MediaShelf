@@ -65,6 +65,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>おすすめ（2026-12-20）。</summary>
     public bool IsRecommend => Label == ShellViewModel.RecommendLabel;
 
+    /// <summary>コレクションの一覧（2026-12-20）。1 つの中身の画面は Host が「コレクション」の項目。</summary>
+    public bool IsCollections => Label == ShellViewModel.CollectionsLabel && Host is null;
+
     /// <summary>見た・読んだ記録の集計（2026-12-20）。</summary>
     public bool IsStats => Label == ShellViewModel.StatsLabel;
 
@@ -162,6 +165,7 @@ public sealed partial class ShellViewModel : ObservableObject
             // v1.15.0（2026-11-11 ユーザー希望「作者ごとにメディアを横断して確認できる機能」・決定「左の一覧に作者」）
             new("ライブラリ", AuthorsLabel, "", null),
             new("ライブラリ", RecommendLabel, "\uE82F", null), // 2026-12-20
+            new("ライブラリ", CollectionsLabel, "\uE81E", null), // 2026-12-20
             // 2026-12-16: サイドバーから外した（設定の「タグ」から開く。IsNavShown）
             new("", TagsLabel, "", null),
             // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト、ダウンロード。移行計画の画面イメージ①）
@@ -241,6 +245,8 @@ public sealed partial class ShellViewModel : ObservableObject
         _shrinkKeepDays = view.ShrinkKeepDays;
         WatchWhenIdle = view.WatchWhenIdle;
         _recommendOff.UnionWith(view.RecommendOff ?? []);
+        LockMinutes = view.LockMinutes;
+        HideLockedNames = view.HideLockedNames;
         _photoRec = view.PhotoRec;
         _contentFolders.AddRange(view.ContentFolders ?? []);
         _awayLimitDays = view.AwayLimitDays;
@@ -324,7 +330,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -392,6 +398,8 @@ public sealed partial class ShellViewModel : ObservableObject
             ShrinkKeepDays: _shrinkKeepDays,
             WatchWhenIdle: WatchWhenIdle,
             RecommendOff: _recommendOff.Count > 0 ? [.. _recommendOff] : null,
+            LockMinutes: LockMinutes,
+            HideLockedNames: HideLockedNames,
             PhotoRec: _photoRec,
             AwayLimitDays: _awayLimitDays,
             SpeechFolders: _speechFolders.Count > 0 ? [.. _speechFolders] : null,

@@ -32,7 +32,7 @@ public sealed partial class LibraryService
     private SharedSemanticModel SearchModel => field ??= new(() => SemanticModelFactory(Math.Max(1, Environment.ProcessorCount / 2)));
 
     /// <summary>コレクションに入れた、ライブラリの外のファイル。</summary>
-    private IReadOnlyList<string> CollectedPaths => store.GetCollectedPaths(lockedOnly: false);
+    private IReadOnlyList<string> CollectedPaths => FullPathsOf(store.GetCollectedPaths(lockedOnly: false));
 
     /// <summary>
     /// 書類のうち、まだ読んでいないもの・変わったもの。なくなった書類の分は、ここで索引から外す。読むのは「ドキュメント」のメディアの対象フォルダーの書類と、
@@ -239,7 +239,7 @@ public sealed partial class LibraryService
         if (items.Count == 0)
             return [];
         var locked = LockedWorks(isInMedia);
-        var lockedPaths = store.GetCollectedPaths(lockedOnly: true).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var lockedPaths = LockedPaths();
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in items)
             for (var path = pathOf(item); path is { Length: > 0 } && paths.Add(path); path = Path.GetDirectoryName(path)) { }

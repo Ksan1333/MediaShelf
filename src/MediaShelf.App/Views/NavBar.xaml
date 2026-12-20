@@ -454,5 +454,13 @@
                 </StackPanel>
             </DockPanel>
         </Border>
+        <!-- 鍵付きのコレクションを開けている間だけ出す（2026-12-20） -->
+        <Button HorizontalAlignment="Left" Margin="12,6" Padding="12,5" Style="{StaticResource GhostButton}" Command="{Binding CloseLocksCommand}"
+                ToolTip="鍵付きのコレクションの作品が、一覧や検索にも出ています。押すと鍵を閉じて隠します" Visibility="{Binding HasOpenedLock, Converter={StaticResource BoolToVisibility}}">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE785;" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
+                <TextBlock Margin="8,0,0,0" FontSize="13" Text="鍵を開けています（押すと閉じる）" />
+            </StackPanel>
+        </Button>
     </StackPanel>
 </views:ShellPage>

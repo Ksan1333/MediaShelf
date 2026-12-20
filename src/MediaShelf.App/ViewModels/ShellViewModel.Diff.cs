@@ -73,7 +73,8 @@ public sealed partial class ShellViewModel
     /// 読み直した作品（updated）と、一覧（works）の中の同じ作品の組（一覧にない作品・中身が同じ作品は入れない）。
     /// 前の内容が分かっていれば（known。移した作品など）二分探索で一覧にあるかを確かめ、なければ一覧を順に見て探す。
     /// </summary>
-    private static List<WorkChange> Changes(IReadOnlyList<WorkSummary> works, IReadOnlyList<WorkSummary> updated, IReadOnlyList<WorkSummary>? known = null)
+    private static List<WorkChange> Changes(IReadOnlyList<WorkSummary> works, IReadOnlyList<WorkSummary> updated, IReadOnlyList<WorkSummary>? known = null,
+        Func<WorkSummary, bool>? locked = null)
     {
         var byId = new Dictionary<string, WorkSummary>(StringComparer.Ordinal);
         foreach (var work in updated)
@@ -93,7 +94,9 @@ public sealed partial class ShellViewModel
         {
             if (byId.Count == 0)
                 break;
-            if (byId.Remove(work.Id, out var now) && !SameContent(work, now))
+            if (byId.Remove(work.Id, out var now) && locked?.Invoke(now) == true)
+                changes.Add(new WorkChange(work, null)); // 鍵付きのコレクションの条件に合うようになった
+            else if (now is not null && !SameContent(work, now))
                 changes.Add(new WorkChange(work, now));
         }
         return changes;
@@ -133,7 +136,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>今の画面を差分で直せるか（作品の一覧を絞り込んで並べる画面。ホーム・作者別・タグ別・フォルダー画面は全体から作るので作り直す）。</summary>
-    private bool CanApplyByDiff => SelectedNav is { IsHome: false, Filter: not null } && !IsAuthorsPage && !IsTagsPage && !IsFolderMode && !IsAuthorView;
+    private bool CanApplyByDiff => SelectedNav is { IsHome: false, Filter: not null } && !IsAuthorsPage && !IsTagsPage && !IsFolderMode && !IsAuthorView && !IsCollectionView;
 
     /// <summary>
     /// 変わった作品を、行と今の画面の一覧に反映する（_allWorks は替えてから呼ぶ）。

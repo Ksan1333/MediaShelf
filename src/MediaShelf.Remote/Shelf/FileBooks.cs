@@ -80,7 +80,8 @@ internal static class FileBooks
         var folder = work.Folder ?? "";
         var mine = Path.GetFileName(path);
         List<string> files;
-        try { files = [.. Directory.EnumerateFiles(Path.GetDirectoryName(path)!).Where(f => RemotePaths.IsValidSegment(Path.GetFileName(f)) && books.CanOpen(f))]; }
+        var hidden = st.Hidden();
+        try { files = [.. Directory.EnumerateFiles(Path.GetDirectoryName(path)!).Where(f => RemotePaths.IsValidSegment(Path.GetFileName(f)) && !hidden(f) && books.CanOpen(f))]; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (null, null); }
         string RelOf(string file) => RemotePaths.RelJoin(folder, Path.GetFileName(file));
         // 名前だけで見分ける（中は開かない）。番号は、あとで ID にするファイルの名前

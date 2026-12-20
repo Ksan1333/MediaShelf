@@ -23,13 +23,6 @@ public sealed partial class LibraryService
 
     public void HideRecommendations(IReadOnlyCollection<string> workIds, bool hide) => store.HideRecommendations(workIds, hide);
 
-    /// <summary>鍵付きのコレクションに入っている作品か（どの段にも出さない）。</summary>
-    public Func<WorkSummary, bool> LockedWorks(Func<string, WorkSummary, bool> isInMedia)
-    {
-        var (works, rules) = store.GetLocked();
-        return work => works.Contains(work.Id) || rules.Any(r => Recommender.Matches(r, work, isInMedia));
-    }
-
     /// <summary>その日の並び。まだ決めていなければ、今の作品から決めて覚える。</summary>
     public IReadOnlyDictionary<string, List<string>> RecommendDay(DateOnly day, IReadOnlyDictionary<string, WorkSummary> works,
         IReadOnlyDictionary<string, OpenedWork> opened, Func<WorkSummary, string> seriesOf)

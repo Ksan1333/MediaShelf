@@ -19,6 +19,7 @@ internal static class Endpoints
         Post("/api/pair", ctx => PairApi.Pair(st, ctx));
         Post("/api/logout", ctx => PairApi.Logout(st, ctx));
         Get("/api/me", ctx => PairApi.Me(st, ctx));
+        Post("/api/saved/check", ctx => PairApi.CheckSaved(st, ctx));
         // 閲覧
         Get("/api/roots", ctx => BrowseApi.Roots(st, ctx));
         Get("/api/list", ctx => BrowseApi.List(st, ctx));

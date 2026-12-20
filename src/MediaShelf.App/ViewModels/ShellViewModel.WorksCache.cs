@@ -57,7 +57,7 @@ public sealed partial class ShellViewModel
         var roots = _library.GetRoots();
         RefreshReviewSaves(roots);
         // 見つからない作品は出さない（前の版で書いたキャッシュには入っている。LoadSnapshot と同じ）
-        var works = LibraryService.WithoutMissingFolders(_library.WithPolicies([.. raw.Where(w => w.Availability != MediaShelf.Core.Model.Availability.Missing)]), roots);
+        var works = _library.WithoutLocked(LibraryService.WithoutMissingFolders(_library.WithPolicies([.. raw.Where(w => w.Availability != MediaShelf.Core.Model.Availability.Missing)]), roots));
         var rows = Task.Run(() => PrepareRows(roots, works)); // 2026-12-15: タグを数えるあいだに、一覧の行も並べて作っておく
         var index = WorkTagIndex.Build(works);
         Volatile.Write(ref _tagIndex, index);
@@ -104,7 +104,7 @@ public sealed partial class ShellViewModel
             {
                 if (request != Volatile.Read(ref _worksCacheRequest))
                     return; // もっと新しい一覧を書く
-                WriteWorksCache(directory, WorksCache.Serialize(works), token);
+                WriteWorksCache(directory, CacheBytes(works), token);
             }
             finally
             {
@@ -128,7 +128,11 @@ public sealed partial class ShellViewModel
 
     /// <summary>DB から読んだ一覧をキャッシュの形にする（データの場所がなければ null）。</summary>
     private byte[]? CacheBytesOf(IReadOnlyList<WorkSummary> works) =>
-        _dataDirectory is { Length: > 0 } ? WorksCache.Serialize(works) : null;
+        _dataDirectory is { Length: > 0 } ? CacheBytes(works) : null;
+
+    /// <summary>鍵を開けている間も、鍵付きのコレクションの作品はキャッシュに書かない。</summary>
+    private byte[] CacheBytes(IReadOnlyList<WorkSummary> works) =>
+        WorksCache.Serialize(_library.OpenedLocks.Count > 0 && _library.LockedWorks(evenOpened: true) is var locked ? [.. works.Where(w => !locked(w))] : works);
 
     /// <summary>DB から読んだ一覧（キャッシュの形）が、キャッシュのファイルの中身と同じか（裏で確かめる。16 MB の指紋を取るので）。</summary>
     private bool MatchesCache(byte[] bytes) =>

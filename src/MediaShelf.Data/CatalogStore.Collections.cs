@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using MediaShelf.Core.Catalog;
 using Microsoft.Data.Sqlite;
@@ -72,14 +74,56 @@ public sealed partial class CatalogStore
         command.ExecuteNonQuery();
     }
 
-    public IReadOnlyList<CollectionItem> ListCollectionItems(string collectionId)
+    /// <summary>PIN を伸ばす回数（PBKDF2・SHA-256）。</summary>
+    private const int LockRounds = 600_000;
+
+    /// <summary>鍵をかける。PIN そのものは置かず、伸ばしたものだけを置く。</summary>
+    public void LockCollection(string id, string pin)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        SetLock(id, salt, Stretch(pin, salt, LockRounds), LockRounds);
+    }
+
+    public void RemoveCollectionLock(string id) => SetLock(id, null, null, null);
+
+    private void SetLock(string id, byte[]? salt, byte[]? hash, int? rounds)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "UPDATE collections SET lock_salt = $salt, lock_hash = $hash, lock_rounds = $rounds WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$salt", (object?)salt ?? DBNull.Value);
+        command.Parameters.AddWithValue("$hash", (object?)hash ?? DBNull.Value);
+        command.Parameters.AddWithValue("$rounds", (object?)rounds ?? DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>PIN が合うか（鍵をかけていなければ true）。</summary>
+    public bool CheckCollectionPin(string id, string pin)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT lock_salt, lock_hash, lock_rounds FROM collections WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", id);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+            return false;
+        if (reader.IsDBNull(1))
+            return true;
+        return !reader.IsDBNull(0) && !reader.IsDBNull(2)
+            && CryptographicOperations.FixedTimeEquals((byte[])reader[1], Stretch(pin, (byte[])reader[0], reader.GetInt32(2)));
+    }
+
+    private static byte[] Stretch(string pin, byte[] salt, int rounds) =>
+        Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(pin.Normalize(NormalizationForm.FormKC)), salt, rounds, HashAlgorithmName.SHA256, 32);
+
+    /// <summary>コレクションの中身（並び順）。null なら全部のコレクションのもの。</summary>
+    public IReadOnlyList<CollectionItem> ListCollectionItems(string? collectionId)
     {
         using var connection = database.Open();
         using var command = Command(connection, null, """
             SELECT id, collection_id, work_id, volume_guid, path, position, note, added_at FROM collection_items
-            WHERE collection_id = $id ORDER BY position, added_at;
+            WHERE $id IS NULL OR collection_id = $id ORDER BY collection_id, position, added_at;
             """);
-        command.Parameters.AddWithValue("$id", collectionId);
+        command.Parameters.AddWithValue("$id", (object?)collectionId ?? DBNull.Value);
         using var reader = command.ExecuteReader();
         var items = new List<CollectionItem>();
         while (reader.Read())
@@ -131,6 +175,44 @@ public sealed partial class CatalogStore
         return added;
     }
 
+    /// <summary>消したコレクションを、中身・鍵ごと戻せるように読んでおく。</summary>
+    public CollectionBackup? ReadCollection(string id)
+    {
+        using var connection = database.Open();
+        var rows = new List<IReadOnlyList<object>>();
+        foreach (var table in new[] { "collections WHERE id", "collection_items WHERE collection_id" })
+        {
+            using var command = Command(connection, null, $"SELECT * FROM {table} = $id;");
+            command.Parameters.AddWithValue("$id", id);
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var row = new object[reader.FieldCount];
+                reader.GetValues(row);
+                rows.Add(row);
+            }
+        }
+        return rows.Count == 0 ? null : new(rows[0], rows[1..]);
+    }
+
+    /// <summary>消した・外したものを元に戻す。今あるものは触らず、なくなった作品は飛ばす。</summary>
+    public void RestoreCollection(CollectionBackup backup)
+    {
+        using var connection = database.Open();
+        using var transaction = connection.BeginTransaction();
+        void Insert(string table, IReadOnlyList<object> row, string where = "")
+        {
+            using var command = Command(connection, transaction, $"INSERT OR IGNORE INTO {table} SELECT {string.Join(", ", row.Select((_, i) => $"$p{i}"))}{where};");
+            for (var i = 0; i < row.Count; i++)
+                command.Parameters.AddWithValue($"$p{i}", row[i]);
+            command.ExecuteNonQuery();
+        }
+        Insert("collections", backup.Collection);
+        foreach (var item in backup.Items)
+            Insert("collection_items", item, " WHERE $p2 IS NULL OR EXISTS (SELECT 1 FROM works WHERE id = $p2)");
+        transaction.Commit();
+    }
+
     public void RemoveFromCollection(IReadOnlyCollection<string> itemIds) => ForEachItem(itemIds, "DELETE FROM collection_items WHERE id = $id;");
 
     /// <summary>手で並べた順（先頭から）。</summary>
@@ -153,6 +235,9 @@ public sealed partial class CatalogStore
         }
         transaction.Commit();
     }
+
+    /// <summary>コレクションの並び順（先頭から）。</summary>
+    public void ReorderCollections(IReadOnlyCollection<string> ids) => ForEachItem(ids, "UPDATE collections SET position = $index WHERE id = $id;");
 
     /// <summary>見た記録を 1 つ書く。作品が消えていれば何もしない。</summary>
     public void AddViewEvent(ViewEvent view)

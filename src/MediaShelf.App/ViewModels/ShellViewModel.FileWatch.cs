@@ -52,6 +52,7 @@ public sealed partial class ShellViewModel
     private (int Checked, int Broken, int Unreadable)? _watchCounts;
     private BackgroundJob? _watchJob;
     private bool _watchIsIdle;
+    private int _watchLocked;
     private DateTime _idleWatchFrom = DateTime.MinValue;
     private (DateTime At, long Bytes)? _watchStart;
     private int? _watchLeftNow;
@@ -110,6 +111,7 @@ public sealed partial class ShellViewModel
     public string WatchUnreadableText => _watchCounts is { } c ? $"{c.Unreadable:N0}" : "…";
 
     public string WatchProblemsHeading => $"確かめてほしいファイル（{WatchProblemCount:N0} 件）"
+        + (_watchLocked > 0 ? $"　うち {_watchLocked:N0} 件は鍵付きのコレクションの作品（鍵を開けると名前が出ます）" : "")
         + (WatchProblemCount > WatchRowLimit ? $"　最初の {WatchRowLimit:N0} 件を出しています" : "");
 
     /// <summary>数と、確かめてほしいファイルを読み直す。</summary>
@@ -117,7 +119,13 @@ public sealed partial class ShellViewModel
     {
         if (!IsFeatureOn(Feature.Watch) || _library is null)
             return;
-        var (counts, problems) = await Task.Run(() => (_library.CountWatched(), _library.GetWatchProblems()));
+        var (counts, problems, locked) = await Task.Run(() =>
+        {
+            var all = _library.GetWatchProblems();
+            var shown = all.Count == 0 || _library.LockedFiles() is not { } files ? all : [.. all.Where(p => !files.Contains(p.Full ?? p.Path))];
+            return (_library.CountWatched(), shown, all.Count - shown.Count);
+        });
+        _watchLocked = locked;
         ShowWatch(counts, problems);
     }
 

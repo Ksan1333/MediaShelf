@@ -28,7 +28,7 @@ public sealed partial class ShellViewModel
 
     // タグの画面は平らに並べる。2026-11-23 ユーザー指摘「フォルダー画面でグループ化してもグループ化されない」: フォルダー画面も日時・年齢区分の見出しで分ける
     // （フォルダーの階層は、フォルダー画面がもともとエクスプローラーのように入る形なので平らのまま）
-    private bool IsGrouped => ListGroupBy != GroupBy.None && (!IsFolderMode || IsSectionOnlyGroup(ListGroupBy)) && !IsTagJump && !IsAuthorView && !IsTagView;
+    private bool IsGrouped => ListGroupBy != GroupBy.None && (!IsFolderMode || IsSectionOnlyGroup(ListGroupBy)) && !IsTagJump && !IsAuthorView && !IsTagView && !IsCollectionView;
 
     /// <summary>フォルダー画面を日時・年齢区分の見出しで分けるときの、フォルダーをまとめる見出し（いちばん上に出す）。</summary>
     public const string FolderGroupLabel = "フォルダー";
@@ -148,6 +148,8 @@ public sealed partial class ShellViewModel
             rows.Add(new MoreRow(total - shown));
         if (IsAuthorView && AuthorPage is { } page)
             rows.Insert(0, new AuthorHeaderRow(page));
+        if (CollectionPage is { } collection)
+            rows.Insert(0, new CollectionHeaderRow(collection));
         ReplaceRows(rows);
         BuildMasonryItems(rows);
         OnPropertyChanged(nameof(HasMoreToShow));
@@ -194,6 +196,7 @@ public sealed partial class ShellViewModel
         (CardRow x, CardRow y) => x.Items.Count == y.Items.Count && x.Items.Zip(y.Items).All(p => ReferenceEquals(p.First, p.Second)),
         (GroupHeaderRow x, GroupHeaderRow y) => x == y,
         (AuthorHeaderRow x, AuthorHeaderRow y) => x == y,
+        (CollectionHeaderRow x, CollectionHeaderRow y) => x == y,
         _ => false,
     };
 
@@ -389,6 +392,7 @@ public sealed partial class ShellViewModel
         var matched = (IsAuthorView ? AuthorPageWorks().Select(w => w.Work) : FilterWorks(_allWorks, workShown)).Select(RowFor).Where(rowShown);
         _folders = [];
         _filtered = Sort(matched);
+        UpdateCollectionPage();
         ApplyGrouping();
         RefreshAuthorsBehindPage();
         RefreshContentSearch();

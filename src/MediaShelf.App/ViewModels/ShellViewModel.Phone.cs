@@ -44,6 +44,12 @@ public sealed partial class ShellViewModel
                 return Answer(await PhoneWorksAsync(args, request.HideR18));
             case "authors":
                 return Answer(await PhoneAuthorsAsync(args, request.HideR18));
+            case "collections":
+                return Answer(await PhoneCollectionsAsync(request.HideR18));
+            case "collect":
+                return await ChangeAsync(request, CollectForPhoneAsync);
+            case "uncollect":
+                return await ChangeAsync(request, UncollectForPhoneAsync);
             case "places":
                 return await PhonePlacesAsync(args);
             case "move":
@@ -149,11 +155,19 @@ public sealed partial class ShellViewModel
         node is JsonArray list ? [.. list.OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? s : null).OfType<string>()] : [];
 
     /// <summary>スマホに見せる作品: 見つかっていて、隠したメディアのものでなく、「R18 を出さない」なら R18 でないもの（棚と同じ決まり）。</summary>
-    private static bool IsForPhone(WorkSummary work, IReadOnlyList<MediaMatcher> matchers, bool hideR18) =>
+    private static bool IsForPhone(WorkSummary work, PhoneMedia matchers, bool hideR18) =>
         work.Availability == Availability.Online && !(hideR18 && work.EffectiveAgeRating == AgeRating.R18)
-        && (work.IsInInbox || matchers.Any(m => m.Contains(work)));
+        && (work.IsInInbox || matchers.Any(m => m.Contains(work))) && !matchers.IsLocked(work);
 
-    private List<MediaMatcher> PhoneMatchers() => [.. _matchers.Where(m => !m.Media.Hidden)];
+    private PhoneMedia PhoneMatchers() => new(_matchers.Where(m => !m.Media.Hidden), _library);
+
+    /// <summary>スマホに見せるメディア。鍵付きのコレクションの作品は、PC で鍵を開けている間も見せない（読むのは使うとき）。</summary>
+    private sealed class PhoneMedia(IEnumerable<MediaMatcher> shown, LibraryService library) : List<MediaMatcher>(shown)
+    {
+        private readonly Lazy<Func<WorkSummary, bool>> _locked = new(() => library.LockedWorks(evenOpened: true));
+
+        public bool IsLocked(WorkSummary work) => _locked.Value(work);
+    }
 
     /// <summary>
     /// ライブラリを変える頼みごと。頼まれた作品を DB から読み直し、見せてよいものだけを渡す。PhoneWait までに終わらなければ、先に「続けています」と返す。
@@ -244,6 +258,7 @@ public sealed partial class ShellViewModel
         var words = Text(args, "q").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var authors = place == "author" ? await AuthorsForPhoneAsync(hideR18) : null;
         var authorKey = Text(args, "author");
+        var opened = place == "collection" ? await Task.Run(() => PhoneCollection(Text(args, "collection"), MediaCheck())) : null;
         var (sort, offset, wanted) = (Text(args, "sort"), Math.Max(0, Number(args, "offset")), Strings(args["ids"]).ToHashSet(StringComparer.Ordinal));
         return await Task.Run(() =>
         {
@@ -262,6 +277,10 @@ public sealed partial class ShellViewModel
                 foreach (var m in AuthorItemSpec.CountMedia(works))
                     media.Add(new JsonObject { ["id"] = m.Label, ["name"] = m.Label, ["count"] = m.Count });
                 list = works.Where(w => mediaId.Length == 0 || w.Label == mediaId).Select(w => w.Work);
+            }
+            else if (place == "collection")
+            {
+                list = opened is null ? [] : all.Where(w => opened.Contains(w) && IsForPhone(w, matchers, hideR18));
             }
             else if (place == "all")
             {
@@ -323,6 +342,7 @@ public sealed partial class ShellViewModel
                     || w.Tags.Any(t => t.Contains(word, StringComparison.OrdinalIgnoreCase))));
             var sorted = (sort switch
             {
+                "hand" when opened?.Positions is { } at => list.OrderBy(w => at[w.Id]),
                 "name" => list.OrderBy(w => w.Title, ExplorerOrder.Instance),
                 "rating" => list.OrderByDescending(w => w.Rating).ThenByDescending(w => w.CreatedAt),
                 _ => list.OrderByDescending(w => w.CreatedAt),

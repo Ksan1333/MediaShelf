@@ -37,6 +37,23 @@ public partial class SidebarPane : ShellPage
             shell.ToggleNavSection(section);
     }
 
+    private static IReadOnlyList<WorkRow>? RowsForCollection(object sender, DragEventArgs e) =>
+        sender is FrameworkElement { DataContext: NavItem { IsCollections: true } } ? ShellView.DraggedRows(e) : null;
+
+    private void OnNavDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = RowsForCollection(sender, e) is null ? DragDropEffects.None : DragDropEffects.Move;
+        e.Handled = true;
+    }
+
+    private void OnNavDrop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        // 窓を出すのは、ドラッグが終わってから（落とす処理の中で出すと、ドラッグ元が止まる）
+        if (RowsForCollection(sender, e) is { Count: > 0 } rows && DataContext is ShellViewModel shell)
+            Dispatcher.BeginInvoke(() => shell.CollectRowsCommand.Execute(rows));
+    }
+
     /// <summary>左の一覧の項目の右クリック（v0.71.0）: 項目を選ばない（今のタブを動かさない）。メニューはそのまま開く。</summary>
     private void OnNavRightButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
 

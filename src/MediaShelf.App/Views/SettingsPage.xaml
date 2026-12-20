@@ -118,6 +118,11 @@
                         <views:SettingsRows>
                             <views:SettingsSwitch Content="AI のタグ" Note="AI のタグと年齢区分" IsChecked="{Binding Features[ai-tags].IsOn}" />
                             <views:SettingsSwitch Content="おすすめ" Note="続きを読む・新刊・久しぶりの作品・似ている作品を並べる" IsChecked="{Binding Features[recommend].IsOn}" />
+                            <views:SettingsSwitch Content="コレクション" Note="目的ごとに作品をまとめる。PIN で隠すこともできる" IsChecked="{Binding Features[collections].IsOn}" />
+                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[collections].IsOff}" Header="鍵付きのコレクションを閉じるとき" Note="{Binding LockMinutesText}">
+                                <Button Style="{StaticResource GhostButton}" Content="切り替える" Command="{Binding NextLockMinutesCommand}" />
+                            </views:SettingsRow>
+                            <views:SettingsSwitch views:SettingsSearch.SwitchedOff="{Binding Features[collections].IsOff}" Content="鍵付きのコレクションの名前を伏せる" Note="鍵がかかっている間、一覧に「鍵付きのコレクション」とだけ出す" IsChecked="{Binding HideLockedNames}" />
                             <views:SettingsSwitch Content="似ている動画" Note="画質や長さが違うだけの、同じ内容の動画を探す（「重複」の中）" IsChecked="{Binding Features[similar-videos].IsOn}" />
                             <views:SettingsSwitch Content="ファイルの見張り" Note="壊れたファイルを探して、バックアップから戻す（「お手入れ」の中）" IsChecked="{Binding Features[watch].IsOn}" />
                             <views:SettingsSwitch Content="容量を減らす" Note="大きすぎる動画と画像を、見た目をほぼ変えずに小さくする（「お手入れ」の中。「ファイルの見張り」も使う）" IsChecked="{Binding Features[shrink].IsOn}" />

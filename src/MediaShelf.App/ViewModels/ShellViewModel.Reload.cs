@@ -81,7 +81,9 @@ public sealed partial class ShellViewModel
         var before = _allWorks;
         var (changes, tags, next, index) = await Task.Run(() =>
         {
-            var changes = Changes(before, _library.ListWorks(ids));
+            var read = _library.ListWorks(ids);
+            _library.WithoutLocked(read); // 隠れるものを覚える（鍵を開けたときに戻す）
+            var changes = Changes(before, read, locked: _library.LockedWorks());
             var next = ReplaceInOrder(before, changes);
             return (changes, _library.GetTagInfosWithoutCounts(), next, WorkTagIndex.Build(next));
         });
@@ -94,7 +96,8 @@ public sealed partial class ShellViewModel
         else
         {
             // 裏で読んでいるあいだに一覧が変わった: 今の一覧で組み直して差し替える（数え上げは CurrentTagIndex がし直す）
-            changes = Changes(_allWorks, [.. changes.Select(c => c.After).OfType<WorkSummary>()]);
+            var gone = changes.Where(c => c.After is null).Select(c => c.Before!.Id).ToHashSet(StringComparer.Ordinal);
+            changes = [.. Changes(_allWorks, [.. changes.Select(c => c.After).OfType<WorkSummary>()]), .. _allWorks.Where(w => gone.Contains(w.Id)).Select(w => new WorkChange(w, null))];
             SetAllWorks(ReplaceInOrder(_allWorks, changes), changes);
         }
         TagItems = MakeTagItems(CountTags(tags));
@@ -141,7 +144,7 @@ public sealed partial class ShellViewModel
         // DB には残す（ファイルが戻れば同じ作品としてタグ・お気に入りごと戻る）。
         // 2026-11-12 ユーザー希望「全体的に動作を軽量化」: 見つからない作品は DB から読まない（そのタグが 230 万件のうち 200 万件あった）
         // 2026-12-17: なくなったフォルダーの作品も出さない。この一覧でキャッシュを書くときは DB の印を付けない（フォルダーが戻っても DB は変わらないので、次の起動で比べ直す）
-        var works = LibraryService.WithoutMissingFolders(_library.ListWorks(includeMissing: false), roots);
+        var works = _library.WithoutLocked(LibraryService.WithoutMissingFolders(_library.ListWorks(includeMissing: false), roots));
         if (roots.Any(r => r.State == RootState.Missing))
             token = null;
         var index = WorkTagIndex.Build(works); // 画面のスレッドで数えずに済むように
@@ -157,7 +160,7 @@ public sealed partial class ShellViewModel
     {
         var (data, token) = LoadSnapshot();
         var bytes = compare ? CacheBytesOf(data.Item2) : null;
-        var same = bytes is not null && MatchesCache(bytes);
+        var same = bytes is not null && _library.OpenedLocks.Count == 0 && MatchesCache(bytes); // 鍵を開けている間の一覧は、キャッシュ（鍵の作品を入れない）と違う
         return (data, token, bytes, same, same ? null : PrepareRows(data.Item1, data.Item2));
     }
 
@@ -194,6 +197,7 @@ public sealed partial class ShellViewModel
         BuildDestinations(); // v0.79.0: 新着の整理の入れる先（ルートの名前・フォルダーの扱いを使う）
         ApplyFilter();
         RefreshRecommend();
+        RefreshCollections();
         RefreshStats();
         IndexContentSoon(TimeSpan.FromMinutes(5));
         PublishLibrary(); // 2026-11-18: タブを分けた窓にも知らせる（全体）

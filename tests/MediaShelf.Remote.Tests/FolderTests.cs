@@ -27,6 +27,18 @@ internal static class FolderTests
 
     private static List<JsonNode> Lines(Env.Res r) => [.. r.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!)];
 
+    /// <summary>鍵付きのコレクションに入れた作品を、端末に保存したものからも消せるように知らせる（2026-12-20）。</summary>
+    [Test]
+    public static async Task SavedWorksThatWereLockedAreReported()
+    {
+        await using var e = await Env.StartAsync((_, o) => Env.With(o, locked: ids => [.. ids.Where(id => id == "b")]));
+        var (_, token) = await e.Setup(writable: false);
+        var ids = new JsonObject { ["ids"] = new JsonArray("a", "b", "c") };
+        var r = await e.Send(Env.Dev(token), "POST", "/api/saved/check", ids);
+        Check.Seq(r.Json()["locked"]!.AsArray().Select(x => (string)x!), ["b"]);
+        Check.Eq((await e.Send("anon", "POST", "/api/saved/check", (JsonNode)ids.DeepClone())).Status, System.Net.HttpStatusCode.Unauthorized);
+    }
+
     [Test]
     public static async Task ListSaysWhatTheScreenCanOpen()
     {

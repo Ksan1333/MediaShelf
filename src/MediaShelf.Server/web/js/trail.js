@@ -21,6 +21,7 @@ function parentsOf(hash, t, { soleRoot, workFrom }) {
       return ['#/gallery', top, ...names.slice(1).map((_, i) => `#/gallery?${new URLSearchParams({ m, r: q.get('r'), p: names.slice(0, i + 1).join('\\') })}`)];
     }
     case 'authors': return q.has('a') ? ['#/authors'] : [];
+    case 'collections': return q.has('c') ? ['#/collections'] : [];
     case 'saved': return parts[1] ? ['#/saved'] : [];
     case 'comike': return !parts[1] ? [] : last.startsWith('#/comike') ? t : ['#/comike'];
     case 'desk': return parts[1] === 'site' ? ['#/desk/collect'] : [];

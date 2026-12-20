@@ -52,6 +52,9 @@ public sealed partial class ShellViewModel
                 await PrepareAndRunViewedChangeAsync(targets, PrepareDeleteAsync);
                 await LeaveViewerOnlyIfNothingOpenAsync();
                 break;
+            case "collect":
+                await AddToCollectionAsync(targets);
+                break;
             case "copy-name" when single is not null:
                 Copy(Path.GetFileName(single.Work.SourcePath), "名前");
                 break;

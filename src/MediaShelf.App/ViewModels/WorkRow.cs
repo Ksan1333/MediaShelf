@@ -226,6 +226,8 @@ public enum GroupCrumbTarget
     Authors,
     /// <summary>タグ別のカードへ（Key のまとまり）。</summary>
     Tags,
+    /// <summary>コレクションの一覧へ（2026-12-20）。</summary>
+    Collections,
     /// <summary>フォルダーの階層のフォルダーへ（Key のフォルダー。null ならいちばん上。2026-11-22）。</summary>
     TreeFolder,
 }
@@ -247,6 +249,10 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>ビューアの左の一覧で選んでいる（見ている作品とは別。一括操作の相手）。</summary>
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     public partial bool IsPicked { get; set; }
+
+    /// <summary>今開いているコレクションでのメモ（絵の下に出す。2026-12-20）。</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    public partial string CollectionNote { get; set; } = "";
 
     public WorkSummary Work { get; private set; } = work;
 

@@ -43,19 +43,6 @@ public sealed partial class CatalogStore
         command.ExecuteNonQuery();
     }
 
-    /// <summary>鍵を付けたコレクションに入っている作品。</summary>
-    public IReadOnlySet<string> GetLockedWorkIds()
-    {
-        using var connection = database.Open();
-        using var command = Command(connection, null,
-            "SELECT DISTINCT i.work_id FROM collection_items i JOIN collections c ON c.id = i.collection_id WHERE c.lock_hash IS NOT NULL AND i.work_id IS NOT NULL;");
-        using var reader = command.ExecuteReader();
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        while (reader.Read())
-            ids.Add(reader.GetString(0));
-        return ids;
-    }
-
     /// <summary>作品の中のファイルの中身を入れ替えた: 大きさと更新日時を合わせる（次の走査を待たない）。</summary>
     public void UpdateAssetContent(string rootId, string relativePath, long size, DateTime modifiedUtc)
     {

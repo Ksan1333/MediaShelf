@@ -48,7 +48,7 @@ internal static class FolderApi
             lines.Clear();
         }
         var queue = new Queue<(string Rel, string Full, string Key)>([(rel, dir, "")]);
-        var (seen, found, since) = (0, 0, Stopwatch.StartNew());
+        var (seen, found, since, hidden) = (0, 0, Stopwatch.StartNew(), st.Hidden());
         while (queue.Count > 0 && found < MaxFound)
         {
             ct.ThrowIfCancellationRequested();
@@ -59,7 +59,7 @@ internal static class FolderApi
             seen++;
             foreach (var info in infos.OrderBy(i => i is not DirectoryInfo).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase))
             {
-                if (!BrowseApi.IsShown(info)) continue;
+                if (!BrowseApi.IsShown(info) || hidden(info.FullName)) continue;
                 var key = Key(info.Name);
                 if (info is DirectoryInfo) queue.Enqueue((RemotePaths.RelJoin(at.Rel, info.Name), info.FullName, $"{at.Key} {key}"));
                 if (found >= MaxFound || !words.Any(w => key.Contains(w, StringComparison.Ordinal))

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using MediaShelf.Core.Catalog;
@@ -81,15 +82,22 @@ public static class Recommender
     }
 
     /// <summary>作品が、条件で作ったコレクションの条件に合うか（鍵付きのコレクションの作品を出さないため）。</summary>
-    public static bool Matches(CollectionRule rule, WorkSummary work, Func<string, WorkSummary, bool> isInMedia)
+    /// <remarks>何十万件にも当てるので、安い条件から先に見て、タグの表記のそろえ方は一度だけ求める。</remarks>
+    public static Func<WorkSummary, bool> Matcher(CollectionRule rule, Func<string, WorkSummary, bool> isInMedia)
     {
-        var date = DateOnly.TryParse((work.FirstFact(NameFields.Date) ?? work.FirstFact(NameFields.ShotAt))?.Split('T')[0], out var d) ? d : DateOnly.FromDateTime((work.ModifiedAt ?? work.CreatedAt).ToLocalTime());
-        return rule.Tags.All(t => work.Tags.Any(x => TagNames.Key(x) == TagNames.Key(t)))
-            && (rule.MediaIds.Count == 0 || rule.MediaIds.Any(id => isInMedia(id, work)))
-            && (rule.Authors.Count == 0 || rule.Authors.Any(a => TagNames.Key(a) == AuthorOf(work)))
-            && (rule.From is not { } from || date >= from) && (rule.To is not { } to || date <= to)
-            && work.Rating >= rule.MinRating
-            && (rule.AgeRatings is not { Count: > 0 } ages || ages.Any(a => string.Equals(a, work.EffectiveAgeRating.ToString(), StringComparison.OrdinalIgnoreCase)));
+        var tags = rule.Tags.Select(TagNames.Key).Distinct(StringComparer.Ordinal).ToList();
+        var authors = rule.Authors.Select(AuthorFolders.Key).ToHashSet(StringComparer.Ordinal);
+        var ages = rule.AgeRatings is { Count: > 0 } names ? Enum.GetValues<AgeRating>().Where(a => names.Contains(a.ToString(), StringComparer.OrdinalIgnoreCase)).ToHashSet() : null;
+        var keys = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
+        bool HasTag(WorkSummary work, string key) => work.Tags.Any(t => keys.GetOrAdd(t, TagNames.Key) == key);
+        bool IsBy(string? name) => name is { Length: > 0 } && authors.Contains(AuthorFolders.Key(name));
+        bool InPeriod(WorkSummary work) => WorkDates.Of(work) is var day && day >= (rule.From ?? DateOnly.MinValue) && day <= (rule.To ?? DateOnly.MaxValue);
+        return work => work.Rating >= rule.MinRating
+            && (ages is null || ages.Contains(work.EffectiveAgeRating))
+            && tags.TrueForAll(key => HasTag(work, key))
+            && (authors.Count == 0 || IsBy(AuthorFolders.Find(work.SourcePath)?.Name) || IsBy(work.FirstFact(NameFields.Author)) || IsBy(work.FirstFact(NameFields.Circle)))
+            && (rule is { From: null, To: null } || InPeriod(work))
+            && (rule.MediaIds.Count == 0 || rule.MediaIds.Any(id => isInMedia(id, work)));
     }
 
     private static string? AuthorOf(WorkSummary work) => (work.FirstFact(NameFields.Author) ?? work.FirstFact(NameFields.Circle)) is { Length: > 0 } name ? TagNames.Key(name) : null;

@@ -182,6 +182,8 @@
                                TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}" />
                     <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
+                    <TextBlock Text="{Binding CollectionNote}" ToolTip="{Binding CollectionNote}" Margin="0,2,0,0" Foreground="{DynamicResource Accent2Brush}" TextTrimming="CharacterEllipsis"
+                               TextWrapping="Wrap" MaxHeight="38" FontSize="13" Style="{StaticResource CollapseWhenEmpty}" />
                     <!-- v0.60.0: 要確認の作品は、なぜ確認が要るか（判定根拠）を出す。v0.78.0: 2 行まで折り返す（1 行では理由が切れて読めなかった）。
                          v1.7.0: カードに出すのは新着の整理の「要確認」だけ（ほかの一覧では 1 枚だけ背が伸びて、同じ行のカードの下が空いていた）。ほかは札にマウスを乗せると出す -->
                     <TextBlock x:Name="ReviewReasonText" Text="{Binding ReviewReason}" Margin="0,2,0,0" Foreground="{DynamicResource WarningBrush}" TextTrimming="CharacterEllipsis"
@@ -426,6 +428,11 @@
     <!-- 作者のページの見出し（2026-12-16。作品と一緒にスクロールする） -->
     <DataTemplate DataType="{x:Type vm:AuthorHeaderRow}">
         <creators:AuthorHeader Page="{Binding Page}" Shell="{Binding Data, Source={StaticResource Shell}}" />
+    </DataTemplate>
+
+    <!-- コレクションの中身の見出し（2026-12-20） -->
+    <DataTemplate DataType="{x:Type vm:CollectionHeaderRow}">
+        <views:CollectionHeader DataContext="{Binding Page}" Tag="{Binding Data, Source={StaticResource Shell}}" />
     </DataTemplate>
 
     <!-- グループの見出し（クリックで折りたたみ） -->

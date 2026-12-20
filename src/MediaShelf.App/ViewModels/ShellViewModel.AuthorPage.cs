@@ -214,7 +214,7 @@ public sealed partial class ShellViewModel
     internal IReadOnlyList<(string Path, DateTime OpenedAt)> OpenedWorks() => _library.GetOpenedWorks();
 
     /// <summary>グループに分けられる一覧か（作者のページは、分けずに全部を並べる）。</summary>
-    public bool CanGroup => IsGalleryPage && !IsAuthorView;
+    public bool CanGroup => IsGalleryPage && !IsAuthorView && !IsCollectionView;
 
     /// <summary>作者のページで、集めるの登録と一緒に出しているか（見出しの操作・前と次の人・サイドバーの作者の一覧）。</summary>
     public bool ShowAuthorParts => IsAuthorView && ArtistsAvailable;

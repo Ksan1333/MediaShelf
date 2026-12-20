@@ -17,6 +17,9 @@ public sealed record CollectionSummary(
 /// <summary>中身の 1 つ。作品（WorkId）か、ライブラリの外のファイル（VolumeGuid と Path）。</summary>
 public sealed record CollectionItem(string Id, string CollectionId, string? WorkId, string? VolumeGuid, string? Path, int Position, string Note, DateTime AddedUtc);
 
+/// <summary>消したコレクションを戻すための、DB の行そのまま。</summary>
+public sealed record CollectionBackup(IReadOnlyList<object> Collection, IReadOnlyList<IReadOnlyList<object>> Items);
+
 /// <summary>見た記録の種類。</summary>
 public enum ViewKind { Read, Watch, Listen, Play }
 

@@ -78,6 +78,9 @@ public sealed partial class ShellViewModel
             case "tags":
                 await WithTargets(targets, () => EditTagsAsync(null));
                 break;
+            case "collect":
+                await AddToCollectionAsync(targets);
+                break;
             case "return":
                 await WithTargets(targets, () => ReturnToInboxAsync(null));
                 break;

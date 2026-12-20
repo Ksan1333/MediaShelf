@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 import { currentPlace, goBack, h, swallowNextClick } from './main.js';
 
 const GROUPS = [
-  ['ライブラリ', [['media', 'メディア別', '#/gallery', 'gallery'], ['authors', '作者別', '#/authors', 'person'], ['saved', '保存済み', '#/saved', 'download'], ['files', 'PC の公開フォルダー', '#/files', 'folder']]],
+  ['ライブラリ', [['media', 'メディア別', '#/gallery', 'gallery'], ['authors', '作者別', '#/authors', 'person'], ['collections', 'コレクション', '#/collections', 'layers'], ['saved', '保存済み', '#/saved', 'download'], ['files', 'PC の公開フォルダー', '#/files', 'folder']]],
   ['集める', [['collect', 'サイト・ダウンロード', '#/desk/collect', 'globe'], ['inbox', '新着の整理', '#/desk', 'inbox']]],
   ['作る', [['create', '生成', '#/create', 'pencil'], ['results', '生成結果', '#/create/results', 'image']]],
   ['ツール', [['comike', 'コミケモード', '#/comike', 'map'], ['transfer', '写真・動画を PC へ送る', '#/transfer', 'upload']]],
@@ -16,7 +16,7 @@ const GROUPS = [
 let el = null, open = 0, from = null;
 
 // 切った機能の行は出さない（「新着の整理」はいつもある）
-const FEATURE = { collect: 'collect', create: 'create', results: 'create', comike: 'comike' };
+const FEATURE = { collect: 'collect', create: 'create', results: 'create', comike: 'comike', collections: 'collections' };
 const groups = () => GROUPS.map(([name, list]) => [name, list.filter(([key]) => !isOff(FEATURE[key]))]).filter(([, list]) => list.length);
 window.addEventListener('msgo:features', () => { if (el && !open) { el.remove(); el = null; } });
 

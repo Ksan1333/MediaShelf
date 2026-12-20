@@ -41,6 +41,12 @@ public sealed class RemoteOptions
     /// <summary>PC の設定で、作品の★・色ラベル（Ratings）と、しおり（Bookmarks）を使うか。null なら出さない（2026-12-19）。</summary>
     public Func<(bool Ratings, bool Bookmarks)>? Marks { get; init; }
 
+    /// <summary>公開フォルダーの中でも見せないファイル・フォルダー（フルパス）を見分けるもの。呼ぶたびに今のものを返す。</summary>
+    public Func<Func<string, bool>>? Hidden { get; init; }
+
+    /// <summary>作品の ID のうち、鍵付きのコレクションに入っているもの（端末に保存したものを消すため）。</summary>
+    public Func<IReadOnlyList<string>, IReadOnlyList<string>>? LockedWorks { get; init; }
+
     /// <summary>端末で見ている動画・音声のファイル（送り始めと送り終わりに呼ぶ。見た記録に使う）。</summary>
     public Action<string>? MediaSent { get; init; }
 
@@ -123,7 +129,10 @@ public sealed class RemoteState : IDisposable
     }
 
     /// <summary>公開フォルダーか、整理の作品の仮の公開フォルダー（読むだけ）。</summary>
-    public RemoteRoot? Root(long id) => Desk.WorkPlaces.IsWork(id) ? Works.Find(id) : Db.Root(id);
+    public RemoteRoot? Root(long id) => (Desk.WorkPlaces.IsWork(id) ? Works.Find(id) : Db.Root(id)) is { } root ? root with { Hidden = Options.Hidden } : null;
+
+    /// <summary>見せないものか（鍵付きのコレクションの作品）。フォルダーを 1 つ読むたびに受け取る。</summary>
+    public Func<string, bool> Hidden() => Options.Hidden?.Invoke() ?? (static _ => false);
 
     public bool Paused => Settings.Paused;
 

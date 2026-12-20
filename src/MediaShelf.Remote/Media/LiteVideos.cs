@@ -54,6 +54,9 @@ public sealed class LiteVideos(string dir)
         return Convert.ToHexStringLower(h)[..32];
     }
 
+    /// <summary>この動画から作ったものの場所（元がなければ null）。</summary>
+    internal string? MadeFrom(string src) => File.Exists(src) && KeyOf(src) is { } key ? OutPath(key) : null;
+
     private string OutPath(string key) => Path.Combine(dir, key[..2], key + ".mp4");
 
     /// <summary>できていれば、その場所。</summary>

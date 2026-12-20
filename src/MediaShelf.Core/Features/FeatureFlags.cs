@@ -17,6 +17,7 @@ public enum Feature
     SemanticSearch,
     Transcripts,
     Shrink,
+    Collections,
 }
 
 /// <param name="OnForNew">新しく入れた人の初めの値。</param>
@@ -45,6 +46,7 @@ public sealed class FeatureFlags
         new(Feature.SemanticSearch, "semantic-search", "意味で探す", true, false),
         new(Feature.Transcripts, "transcripts", "動画と音声を文字に起こす", true, false),
         new(Feature.Shrink, "shrink", "容量を減らす", false, false, Feature.Watch),
+        new(Feature.Collections, "collections", "コレクション", true, false),
     ];
 
     private readonly Dictionary<Feature, bool> _on;

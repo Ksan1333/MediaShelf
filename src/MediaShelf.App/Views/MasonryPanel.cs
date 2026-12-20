@@ -287,7 +287,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
         for (var i = 0; i < _items.Count; i++)
             if (ReferenceEquals(_items[i], item) || item is WorkRow a && _items[i] is WorkRow b && a.Work.Id == b.Work.Id
                 || item is GroupHeaderRow a1 && _items[i] is GroupHeaderRow b1 && a1.Label == b1.Label
-                || item is AuthorHeaderRow && _items[i] is AuthorHeaderRow)
+                || item is AuthorHeaderRow && _items[i] is AuthorHeaderRow || item is CollectionHeaderRow && _items[i] is CollectionHeaderRow)
                 return i;
         return -1;
     }
@@ -522,7 +522,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
         {
             var at = new GeneratorPosition(i, 0);
             var index = generator.IndexFromGeneratorPosition(at);
-            if (index >= first && index < end || index >= 0 && _items[index] is AuthorHeaderRow)
+            if (index >= first && index < end || index >= 0 && _items[index] is AuthorHeaderRow or CollectionHeaderRow)
                 continue; // 作者のページの見出しは、見えなくなっても残す（戻るたびに作り直さない）
             ((IRecyclingItemContainerGenerator)generator).Recycle(at, 1);
             RemoveInternalChildRange(i, 1);

@@ -91,10 +91,10 @@ internal sealed class Env : IAsyncDisposable
         => Call(who, method, uri, new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json"));
 
     /// <summary>テストの既定に、棚・コミケモード・本の読み方を足したもの。</summary>
-    public static RemoteOptions With(RemoteOptions o, IShelf? shelf = null, IComike? comike = null, IBookFiles? books = null, Func<(bool, bool)>? marks = null) => new()
+    public static RemoteOptions With(RemoteOptions o, IShelf? shelf = null, IComike? comike = null, IBookFiles? books = null, Func<(bool, bool)>? marks = null, Func<IReadOnlyList<string>, IReadOnlyList<string>>? locked = null) => new()
     {
         DataDir = o.DataDir, CacheDir = o.CacheDir, OwnerKey = o.OwnerKey, Port = o.Port, LoopbackOnly = o.LoopbackOnly, Version = o.Version,
-        PeerOverride = o.PeerOverride, TailscaleStatus = o.TailscaleStatus, Shelf = shelf, Comike = comike, Books = books, Marks = marks,
+        PeerOverride = o.PeerOverride, TailscaleStatus = o.TailscaleStatus, Shelf = shelf, Comike = comike, Books = books, Marks = marks, LockedWorks = locked,
     };
 
     public static string Dev(string token) => "token:" + token;

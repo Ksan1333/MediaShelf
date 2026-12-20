@@ -102,6 +102,40 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.All(items, i => Assert.True(File.Exists(i["place"]!.GetValue<string>())));
     });
 
+    /// <summary>コレクション（2026-12-20）: 見る・入れる・外す。鍵付きのものは、PC で開けている間も返さない。</summary>
+    [Fact]
+    public void Collections_CanBeSeenAndFilled_ButLockedOnesNeverReachThePhone() => UiThread.Run(async () =>
+    {
+        var shell = Shell();
+        shell.SetFeature(Core.Features.Feature.Collections, true);
+        var inbox = await InboxAsync(shell);
+        var (first, second) = (IdOf(inbox, "架空の新着動画"), IdOf(inbox, "架空の新着音声"));
+
+        var made = await AskAsync(shell, "collect", For(first, ("name", "架空の旅")));
+        Assert.Equal((200, "1 件を「架空の旅」に入れました"), (made.Status, Message(made)));
+        var id = _library.ListCollections().Single().Id;
+        Assert.Equal(200, (await AskAsync(shell, "collect", For(second, ("collection", id)))).Status);
+        Assert.Equal("もう「架空の旅」に入っています", Message(await AskAsync(shell, "collect", For(second, ("collection", id)))));
+
+        var inside = new JsonObject { ["place"] = "collection", ["collection"] = id, ["sort"] = "hand" };
+        async Task<string[]> Inside() => [.. ((JsonArray)(await AskAsync(shell, "works", (JsonObject)inside.DeepClone())).Json["items"]!).Select(i => i!["id"]!.GetValue<string>())];
+        async Task<JsonArray> List() => (JsonArray)(await AskAsync(shell, "collections")).Json["items"]!;
+        Assert.Equal([first, second], await Inside());
+        Assert.Equal(("架空の旅", 2), ((await List()).Single()!["name"]!.GetValue<string>(), (await List()).Single()!["count"]!.GetValue<int>()));
+
+        var removed = await AskAsync(shell, "uncollect", For(first, ("collection", id)));
+        Assert.Equal([second], await Inside());
+        Assert.Equal(200, (await AskAsync(shell, "undo", new JsonObject { ["label"] = removed.Json["undo"]!.GetValue<string>() })).Status);
+        Assert.Equal([first, second], await Inside());
+
+        _library.LockCollection(id, "1234");
+        Assert.True(_library.OpenLock(id, "1234"));
+        Assert.Empty(await List());
+        Assert.Empty(await Inside());
+        Assert.Empty(await InboxAsync(shell));
+        Assert.Equal(409, (await AskAsync(shell, "collect", For(first, ("name", "別のもの")))).Status);
+    });
+
     [Fact]
     public void Inbox_IsListedByMedia_AndMovesWithUndo() => UiThread.Run(async () =>
     {

@@ -95,6 +95,20 @@ public sealed class Thumbs(string dir, IImageResizer? resizer = null)
         try { File.Delete(p); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
+    /// <summary>
+    /// 鍵をかけた作品の絵を、端末用の置き場所から消す。絵の名前には大きさと品質も入っていて元のファイルからは引けないので、縮めた絵とページは全部消す
+    /// （次に見たときに作り直す）。作り直した動画は、時間がかかるので files のものだけ。
+    /// </summary>
+    public static void ForgetAll(string cacheDir, IEnumerable<string> files)
+    {
+        foreach (var dir in new[] { "thumbs", "pagesrc" }.Select(d => Path.Combine(cacheDir, d)).Where(Directory.Exists))
+            foreach (var file in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).ToList())
+                TryDelete(file);
+        var lite = new LiteVideos(Path.Combine(cacheDir, "lite"));
+        foreach (var made in files.Select(lite.MadeFrom).OfType<string>())
+            TryDelete(made);
+    }
+
     /// <summary>置き場所が maxBytes を超えていたら、長く使っていない（更新日時の古い）ものから keepBytes まで消す。</summary>
     public int Prune(long maxBytes, long keepBytes) => PruneDir(dir, maxBytes, keepBytes, ".part.jpg");
 

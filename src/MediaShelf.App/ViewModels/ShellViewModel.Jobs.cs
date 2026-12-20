@@ -23,6 +23,7 @@ public partial class ShellViewModel
     {
         UpdateIdleWatch(UserIdle.Time() >= JobQueue.AwayAfter, DateTime.UtcNow);
         UpdateContentIndex(DateTime.UtcNow);
+        CloseLocksWhenAway(UserIdle.Time());
         if (!Jobs.HasWork)
             return;
         var shells = Group?.Shells ?? [this];

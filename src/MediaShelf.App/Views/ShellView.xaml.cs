@@ -88,6 +88,8 @@ public partial class ShellView : UserControl
                     ShowCare();
                 if (shell.IsRecommendPage)
                     RecommendHost.Content ??= new RecommendPage();
+                if (shell.IsCollectionsPage)
+                    CollectionsHost.Content ??= new CollectionsPage();
                 if (shell.IsStatsPage)
                     StatsHost.Content ??= new StatsPage();
                 if (shell.IsSearchResults)
@@ -377,6 +379,8 @@ public partial class ShellView : UserControl
             ShowCare();
         if (e.PropertyName == nameof(ShellViewModel.IsRecommendPage) && shell.IsRecommendPage)
             RecommendHost.Content ??= new RecommendPage();
+        if (e.PropertyName == nameof(ShellViewModel.IsCollectionsPage) && shell.IsCollectionsPage)
+            CollectionsHost.Content ??= new CollectionsPage();
         if (e.PropertyName == nameof(ShellViewModel.IsSearchResults) && shell.IsSearchResults)
             SearchHost.Content ??= new SearchResultsPage();
         if (e.PropertyName == nameof(ShellViewModel.IsStatsPage) && shell.IsStatsPage)
@@ -562,8 +566,8 @@ public partial class ShellView : UserControl
             (ModifierKeys.Alt, Key.Up) when folder => shell.GoUpCommand,
             (ModifierKeys.None, Key.Back) when folder && !typing => shell.GoUpCommand,
             // v0.58.0: 「フォルダーにまとめる」でグループに入っているときは、グループの一覧へ戻る
-            (ModifierKeys.Alt, Key.Up) when shell.IsInGroup || shell.IsAuthorView || shell.IsTagView => shell.CloseGroupCommand,
-            (ModifierKeys.None, Key.Back) when (shell.IsInGroup || shell.IsAuthorView || shell.IsTagView) && !typing => shell.CloseGroupCommand,
+            (ModifierKeys.Alt, Key.Up) when shell.IsInGroup || shell.IsAuthorView || shell.IsTagView || shell.IsCollectionView => shell.CloseGroupCommand,
+            (ModifierKeys.None, Key.Back) when (shell.IsInGroup || shell.IsAuthorView || shell.IsTagView || shell.IsCollectionView) && !typing => shell.CloseGroupCommand,
             (ModifierKeys.Alt, Key.Up) when shell.IsTagsPage => shell.PageUpCommand, // 2026-12-16: タグの一覧から、設定の「タグ」へ
             (ModifierKeys.None, Key.Back) when shell.IsTagsPage && !typing => shell.PageUpCommand,
             // 2026-11-13: フォルダー画面のファイルは、エクスプローラーから開いたファイルと同じ操作

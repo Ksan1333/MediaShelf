@@ -27,7 +27,7 @@ public partial class ShellView
         _workDragDeferredClick = false;
         // 新着の整理（左の入れる先のツリーへ）と、フォルダー画面（一覧のフォルダー・左のツリーへ。2026-11-20）でドラッグできる
         // 2026-11-23: メディア別などのフォルダーの階層でも、作品をフォルダーのカードへドラッグして移せる
-        if (DataContext is not ShellViewModel shell || !(shell.CanDragDiskFiles || shell.CanDragLibraryWorks) || sender is not IInputElement area
+        if (DataContext is not ShellViewModel shell || !(shell.CanDragDiskFiles || shell.CanDragLibraryWorks || shell.CanArrangeCollection) || sender is not IInputElement area
             || WorkRowAt(e.OriginalSource as DependencyObject, sender as DependencyObject) is not { } row)
             return;
         _workDragRow = row;
@@ -124,7 +124,7 @@ public partial class ShellView
     private DateTime _diskTreeDropSince;
 
     /// <summary>ドラッグしているフォルダー画面のファイル（ほかのものなら null）。</summary>
-    private static IReadOnlyList<WorkRow>? DraggedRows(DragEventArgs e) =>
+    internal static IReadOnlyList<WorkRow>? DraggedRows(DragEventArgs e) =>
         e.Data.GetDataPresent(WorkRowsFormat) ? e.Data.GetData(WorkRowsFormat) as IReadOnlyList<WorkRow> : null;
 
     /// <summary>source から上へたどって、一覧のフォルダー（カード・リストの行）を探す。stop まで来たらやめる。</summary>
@@ -170,6 +170,10 @@ public partial class ShellView
         var card = DropCardAt(source, sender as DependencyObject);
         var ok = DataContext is ShellViewModel shell && DraggedRows(e) is { } rows
             && (shell.CanDropDiskFiles(rows, DiskFolderPath(card as FolderItem)) || shell.CanDropOnTreeFolder(rows, (card as GroupCard)?.FolderKey));
+        // コレクションの中: 作品の上に落とすと、その前へ並べ直す（2026-12-20）
+        if (!ok && DataContext is ShellViewModel { CanArrangeCollection: true } && DraggedRows(e) is { } arranged
+            && WorkRowAt(source, sender as DependencyObject) is { } over && !arranged.Contains(over))
+            (ok, card) = (true, over);
         e.Effects = ok ? DragDropEffects.Move : DragDropEffects.None;
         SetGalleryDropTarget(ok ? card : null);
         if (sender is FrameworkElement area)
@@ -188,12 +192,15 @@ public partial class ShellView
         e.Handled = true;
         var path = DiskFolderPath(FolderItemAt(e.OriginalSource as DependencyObject, sender as DependencyObject));
         var treeKey = TreeFolderKeyAt(e.OriginalSource as DependencyObject, sender as DependencyObject);
+        var over = WorkRowAt(e.OriginalSource as DependencyObject, sender as DependencyObject);
         SetGalleryDropTarget(null);
-        if (DataContext is not ShellViewModel shell || DraggedRows(e) is not { } rows || (path is null && treeKey is null))
+        if (DataContext is not ShellViewModel shell || DraggedRows(e) is not { } rows || (path is null && treeKey is null && !(shell.CanArrangeCollection && over is not null)))
             return;
         try
         {
-            if (path is not null)
+            if (path is null && treeKey is null)
+                await shell.ArrangeAsync(rows, over);
+            else if (path is not null)
                 await shell.DropDiskFilesAsync(rows, path);
             else
                 await shell.DropOnTreeFolderAsync(rows, treeKey!);

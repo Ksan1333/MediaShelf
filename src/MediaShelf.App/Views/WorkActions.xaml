@@ -73,6 +73,12 @@
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
                         </MenuItem.Icon>
                     </MenuItem>
+                    <MenuItem Header="コレクションに入れる…" CommandParameter="collect" Visibility="{Binding CanCollect, Converter={StaticResource BoolToVisibility}}"
+                              Command="{Binding WorkActionCommand}">
+                        <MenuItem.Icon>
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE81E;" />
+                        </MenuItem.Icon>
+                    </MenuItem>
                     <MenuItem Header="年齢区分">
                         <MenuItem.Icon>
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE72E;" />

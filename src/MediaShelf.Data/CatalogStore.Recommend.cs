@@ -33,20 +33,43 @@ public sealed partial class CatalogStore
         return opened;
     }
 
-    /// <summary>鍵付きのコレクションに手で入れた作品と、条件で作った鍵付きのコレクションの条件。</summary>
-    public (IReadOnlySet<string> Works, IReadOnlyList<CollectionRule> Rules) GetLocked()
+    /// <summary>鍵付きのコレクションに手で入れた作品と、条件で作った鍵付きのコレクションの条件。opened（鍵を開けているもの）は除く。</summary>
+    public (IReadOnlySet<string> Works, IReadOnlyList<CollectionRule> Rules) GetLocked(IReadOnlySet<string>? opened = null)
     {
         using var connection = database.Open();
-        var works = ReadIds(connection, "SELECT i.work_id FROM collection_items i JOIN collections c ON c.id = i.collection_id WHERE c.lock_hash IS NOT NULL AND i.work_id IS NOT NULL;");
-        var rules = ReadIds(connection, "SELECT rule_json FROM collections WHERE lock_hash IS NOT NULL AND rule_json IS NOT NULL;");
-        return (works, [.. rules.Select(r => JsonSerializer.Deserialize<CollectionRule>(r)).OfType<CollectionRule>()]);
+        var works = new HashSet<string>(StringComparer.Ordinal);
+        var rules = new List<CollectionRule>();
+        using var command = Command(connection, null, """
+            SELECT c.id, i.work_id, NULL FROM collection_items i JOIN collections c ON c.id = i.collection_id WHERE c.lock_hash IS NOT NULL AND i.work_id IS NOT NULL
+            UNION ALL SELECT id, NULL, rule_json FROM collections WHERE lock_hash IS NOT NULL AND rule_json IS NOT NULL;
+            """);
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            if (opened?.Contains(reader.GetString(0)) == true)
+                continue;
+            if (TextOrNull(reader, 1) is { } work)
+                works.Add(work);
+            else if (JsonSerializer.Deserialize<CollectionRule>(reader.GetString(2)) is { } rule)
+                rules.Add(rule);
+        }
+        return (works, rules);
     }
 
-    /// <summary>コレクションに入れた、ライブラリの外のファイルのフルパス。</summary>
-    public IReadOnlyList<string> GetCollectedPaths(bool lockedOnly)
+    /// <summary>コレクションに入れた、ライブラリの外のファイル（ボリューム GUID とマウント先からのパス）。lockedOnly なら鍵付きのもので、opened は除く。</summary>
+    public IReadOnlyList<(string VolumeGuid, string Path)> GetCollectedPaths(bool lockedOnly, IReadOnlySet<string>? opened = null)
     {
         using var connection = database.Open();
-        return [.. ReadIds(connection, $"SELECT i.path FROM collection_items i JOIN collections c ON c.id = i.collection_id WHERE i.path IS NOT NULL{(lockedOnly ? " AND c.lock_hash IS NOT NULL" : "")};")];
+        using var command = Command(connection, null, $"""
+            SELECT i.collection_id, i.volume_guid, i.path FROM collection_items i JOIN collections c ON c.id = i.collection_id
+            WHERE i.path IS NOT NULL{(lockedOnly ? " AND c.lock_hash IS NOT NULL" : "")};
+            """);
+        using var reader = command.ExecuteReader();
+        var paths = new List<(string, string)>();
+        while (reader.Read())
+            if (!lockedOnly || opened?.Contains(reader.GetString(0)) != true)
+                paths.Add((TextOrNull(reader, 1) ?? "", reader.GetString(2)));
+        return paths;
     }
 
     /// <summary>画像と、いろいろなものの入った投稿の作品に入っている画像のファイル。</summary>

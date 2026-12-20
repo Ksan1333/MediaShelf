@@ -156,26 +156,23 @@ public sealed partial class ShellViewModel
             || folders.Any(s => s.RootId == work.RootId && s.Folders.Any(f => CatalogStore.IsUnder(work.SourcePath, f)));
 
         var fresh = new Dictionary<string, WorkSummary>(StringComparer.Ordinal);
+        void Take(IReadOnlyList<WorkSummary> read)
+        {
+            foreach (var work in _library.WithoutLocked(read))
+                fresh[work.Id] = work;
+        }
         if (folders.Any(s => s.Folders.Any(f => f.Length == 0)))
         {
             // ルート全体を走査したとき: 全体を読み直すときと同じ読み方で読み、範囲の作品だけを使う（20 万件を ID の一覧で引くより速い）
-            foreach (var work in _library.ListWorks(includeMissing: false))
-            {
-                if (InScope(work))
-                    fresh[work.Id] = work;
-            }
+            Take([.. _library.ListWorks(includeMissing: false).Where(InScope)]);
         }
         else
         {
             foreach (var (rootId, list) in folders)
-            {
-                foreach (var work in _library.ListWorksIn(rootId, list))
-                    fresh[work.Id] = work;
-            }
+                Take(_library.ListWorksIn(rootId, list));
             if (ids.Where(id => !fresh.ContainsKey(id)).ToList() is { Count: > 0 } rest)
             {
-                foreach (var work in _library.ListWorks(rest, includeMissing: false))
-                    fresh[work.Id] = work;
+                Take(_library.ListWorks(rest, includeMissing: false));
             }
         }
 

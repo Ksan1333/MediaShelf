@@ -313,6 +313,8 @@ public static class SnapshotScenario
                             library.SaveProgress(work, resumePage, position);
                     }
                 }
+                if (options.Page == ShellViewModel.CollectionsLabel)
+                    DemoCollections.Prepare(library, data);
                 // おすすめの見本（2026-12-20）: 途中の作品・お気に入り・同じタグ
                 if (options.Page == ShellViewModel.RecommendLabel)
                 {
@@ -377,6 +379,7 @@ public static class SnapshotScenario
                 "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
                 "duplicates-compare" => new SnapshotDialogs(null),
+                "collection-pick" or "collection-rule" or "collection-lock" or "collection-pin" => new SnapshotDialogs(null),
                 "duplicates-recycle" => new SnapshotDialogs(null), // 2026-11-20 重複画面の段階①: ごみ箱へ移す確認（フォルダーごとの件数と作品への影響）
                 "mirror-excludes-error" => new SnapshotDialogs(@"D:\写し\*.tmp"), // ドライブ名から書いた型（相対パスで書くよう案内する）
                 "tag-merge" => new SnapshotDialogs("ジャンル:"),
@@ -477,6 +480,7 @@ public static class SnapshotScenario
             shell.SetFeature(Core.Features.Feature.Watch, true);
             shell.SetFeature(Core.Features.Feature.Shrink, true);
             shell.SetFeature(Core.Features.Feature.Recommend, true);
+            shell.SetFeature(Core.Features.Feature.Collections, true);
             shell.SetFeature(Core.Features.Feature.Records, true);
             if (options.Page is { } page)
             {
@@ -670,6 +674,19 @@ public static class SnapshotScenario
                     Wait(shell.ChooseStatsSpan(shell.StatsSpans[2]));
                     if (options.Preview)
                         Wait(shell.OpenStatsDayAsync(shell.Stats!.Days.Keys.Max()));
+                }
+                if (shell.IsCollectionsPage)
+                {
+                    Wait(shell.CollectionsLoading);
+                    if (options.Dialog == "collection-opened")
+                        library.OpenLock(library.ListCollections().Single(c => c.IsLocked).Id, DemoCollections.Pin);
+                    if (options.Dialog is "collection" or "collection-opened")
+                    {
+                        shell.OpenCollectionCardCommand.Execute(shell.Collections.First(c => !c.IsLocked && !c.IsRule));
+                        Wait(shell.CollectionsLoading);
+                        shell.SortBy = SortBy.Manual;
+                    }
+                    shell.LoadCollectionThumbnails();
                 }
                 if (shell.IsRecommendPage)
                 {
@@ -1437,7 +1454,7 @@ public static class SnapshotScenario
             SnapshotRenderer.RenderToPng(view, (int)Math.Ceiling(view.DesiredSize.Width), (int)Math.Ceiling(view.DesiredSize.Height), options.Scale, options.OutputPath);
             return;
         }
-        var row = shell.Works.FirstOrDefault(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal))
+        var row = shell.Works.FirstOrDefault(w => w.Work.SourcePath.EndsWith("夜明けの記録.mp4", StringComparison.Ordinal)) ?? shell.Collections.Select(c => c.Row).OfType<WorkRow>().FirstOrDefault()
             ?? throw new InvalidOperationException("--dialog には --demo が必要です");
 
         static Task SelectAllAndBulkRename(ShellViewModel shell)
@@ -1471,6 +1488,10 @@ public static class SnapshotScenario
             "mirror-excludes" or "mirror-excludes-error" => shell.EditMirrorExcludesCommand.ExecuteAsync(shell.Mirrors.FirstOrDefault()),
             "duplicates-recycle" => shell.RecycleDuplicatesCommand.ExecuteAsync(null), // --page 重複 で自動で選んだファイル（2026-11-20 段階②から）
             "duplicates-compare" => Task.CompletedTask, // 組のボタンで、もう開いている
+            "collection-pick" => shell.AddToCollectionCommand.ExecuteAsync(row),
+            "collection-rule" => shell.EditCollectionRuleCommand.ExecuteAsync(shell.Collections.First(c => c.IsRule).Id),
+            "collection-lock" => shell.LockCollectionCommand.ExecuteAsync(shell.Collections.First(c => !c.HasLock).Id),
+            "collection-pin" => shell.OpenCollectionCardCommand.ExecuteAsync(shell.Collections.First(c => c.IsLocked)),
             "bulk-rename" => SelectAllAndBulkRename(shell),
             "data-cleanup-confirm" => shell.RunCleanupCommand.ExecuteAsync(null),
             _ => shell.RenameCommand.ExecuteAsync(row),

@@ -269,6 +269,24 @@ try {
     await js(`document.querySelector('.player [data-act="close"]')?.click()`);
   }
 
+  // ---------- コレクション（2026-12-20） ----------
+  const ids = `[...document.querySelectorAll('.dwork[data-id]')].map((x) => x.dataset.id).join()`;
+  await go('#/collections');
+  await check('コレクションの一覧', await until(`document.querySelectorAll('.dwork').length === 2 && document.querySelector('.dwork').textContent.includes('3 件')`));
+  await js(`document.querySelector('.dwork').click()`);
+  await check('中は並べた順', await until(`${ids} === 'w3,w1,w2'`));
+  await menu('.dwork[data-id="w1"]'); await until(`document.querySelector('.ask')`); await item('このコレクションから外す');
+  await check('外す', await until(`${ids} === 'w3,w2'`));
+  await until(`document.querySelector('.note-toast button')`); await js(`document.querySelector('.note-toast button').click()`);
+  await check('外したのを元に戻す', await until(`${ids} === 'w3,w1,w2'`));
+  await go('#/collections?c=c2&n=x&r=1'); await until(`${ids} === 'w5,w6' || ${ids} === 'w6,w5'`); await menu('.dwork'); await until(`document.querySelector('.ask')`);
+  await check('条件で作ったものからは外せない', await js(`!document.querySelector('.ask').textContent.includes('このコレクションから外す')`));
+  await js(`document.querySelector('.ask [data-close]').click()`);
+  await go('#/desk'); await until(`document.querySelector('.dwork')`); await menu('.dwork'); await until(`document.querySelector('.ask')`); await item('コレクションに入れる');
+  await check('入れる先を選ぶ（条件で作ったものは出さない）', await until(`document.querySelectorAll('.ask [data-i]').length === 1`));
+  await js(`(() => { document.querySelector('.ask form input').value = '架空の新しいもの'; document.querySelector('.ask form button').click(); })()`);
+  await check('新しく作って入れる', await until(`document.querySelector('.note-toast')?.textContent.includes('「架空の新しいもの」に入れました')`));
+
   // ---------- 作る・できたものを端末へ ----------
   await js(`navigator.serviceWorker.ready.then(() => true)`);
   await go('#/create'); await until(`document.querySelector('.cform')`); await until(`document.querySelector('[data-made] .dwork')`);

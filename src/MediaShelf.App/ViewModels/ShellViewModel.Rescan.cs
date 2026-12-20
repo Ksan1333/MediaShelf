@@ -214,7 +214,7 @@ public sealed partial class ShellViewModel
             return Folders($"作者「{AuthorViewName}」", AuthorPageWorks().Select(w => (w.Work.RootId, w.FolderPath)).Distinct());
         if (!IsGalleryPage)
             return null;
-        if (IsTagJump || IsTagView)
+        if (IsTagJump || IsTagView || IsCollectionView)
             return Folders("並んでいる作品", _filtered.Select(r => (r.Work.RootId, ParentFolder(r.Work.SourcePath))));
         if (CurrentMedia is { } media)
             return Media(media);

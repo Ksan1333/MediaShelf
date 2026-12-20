@@ -128,10 +128,10 @@ public sealed partial class LibraryService(CatalogStore store, IVolumeCatalog vo
     IRecycleBin? recycleBin = null, OperationJournal? journal = null)
 {
     /// <summary>作品の一覧の印（前に印を付けたあと DB に書き込みがあれば null。2026-11-19 起動のキャッシュ）。</summary>
-    public string? GetWorksToken() => store.GetWorksToken();
+    public string? GetWorksToken() => store.GetWorksToken() is { } token ? token + LockStamp() : null;
 
     /// <summary>作品の一覧を DB から読む前に呼ぶ: 印を受け取る（このあと書き込みがあれば消える）。</summary>
-    public string? BeginWorksSnapshot() => store.BeginWorksSnapshot();
+    public string? BeginWorksSnapshot() => store.BeginWorksSnapshot() is { } token ? token + LockStamp() : null;
 
     /// <summary>ルートの登録を外す（v0.59.0。ファイルには触れない。CatalogStore.RemoveRoot）。</summary>
     public void RemoveRoot(string rootId) => store.RemoveRoot(rootId);

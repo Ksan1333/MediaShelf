@@ -63,6 +63,7 @@ public sealed partial class ShellViewModel
     private string ViewerListName => _viewerList is not null ? _viewerListLabel
         : IsAuthorView ? _openGroup is null ? AuthorViewName : $"{AuthorViewName} · {_openGroup}"
         : IsTagView ? TagViewName
+        : IsCollectionView ? CollectionViewName
         : SelectedNav?.Label ?? "一覧";
 
     /// <summary>

@@ -60,6 +60,10 @@
                 <Setter Property="ContextMenu" Value="{DynamicResource NavMenu}" />
                 <EventSetter Event="PreviewMouseRightButtonDown" Handler="OnNavRightButtonDown" />
                 <EventSetter Event="MouseLeftButtonUp" Handler="OnNavItemClick" />
+                <!-- 作品を「コレクション」へドラッグすると、入れる先を選ぶ窓を出す（2026-12-20） -->
+                <Setter Property="AllowDrop" Value="True" />
+                <EventSetter Event="DragOver" Handler="OnNavDragOver" />
+                <EventSetter Event="Drop" Handler="OnNavDrop" />
             </Style>
 
             <DataTemplate x:Key="SideNavRow" DataType="{x:Type vm:NavItem}">

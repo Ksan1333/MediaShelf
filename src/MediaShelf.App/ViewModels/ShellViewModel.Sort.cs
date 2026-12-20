@@ -38,6 +38,7 @@ public sealed partial class ShellViewModel
             SortBy = SortBy.Name;
             return;
         }
+        OnPropertyChanged(nameof(CanArrangeCollection));
         OnSortChanged();
     }
     partial void OnSortDescendingChanged(bool value) => OnSortChanged();
@@ -61,6 +62,7 @@ public sealed partial class ShellViewModel
         (SortBy.Size, true) => "大きい順",
         (SortBy.Size, false) => "小さい順",
         (SortBy.Name, false) => "名前順",
+        (SortBy.Manual, false) => "手で並べた順",
         _ => SortLabel,
     };
 
@@ -72,6 +74,7 @@ public sealed partial class ShellViewModel
         SortBy.Size => "容量",
         SortBy.Kind => "種類",
         SortBy.Rating => "評価",
+        SortBy.Manual => "手で並べた順",
         _ => "名前",
     };
 
@@ -128,7 +131,9 @@ public sealed partial class ShellViewModel
             return sorted;
         }
         // 作者のページは、いろいろなフォルダーの作品を一緒に並べるところ。フォルダーの作品も、ほかの作品と同じ並びに入れる（新しい順で、うしろに回さない）
-        Func<WorkRow, int> folders = IsAuthorView ? _ => 0 : FolderRank;
+        if (IsCollectionView)
+            rows = ByHand(rows); // メモを行に付ける。ほかの並べ方で同じ値のときも、手で並べた順
+        Func<WorkRow, int> folders = IsAuthorView || IsCollectionView ? _ => 0 : FolderRank;
         sorted = SortBy switch
         {
             SortBy.Added => [.. rows.OrderBy(folders).ThenBy(r => r.Work.CreatedAt)],
@@ -136,6 +141,7 @@ public sealed partial class ShellViewModel
             SortBy.Size => [.. rows.OrderBy(folders).ThenBy(r => r.Work.SizeBytes)],
             SortBy.Kind => [.. rows.OrderBy(folders).ThenBy(r => Array.IndexOf(KindOrder, r.Kind))],
             SortBy.Rating => [.. rows.OrderBy(folders).ThenBy(r => r.Work.Rating)],
+            SortBy.Manual => ByHand(rows),
             _ => [.. rows],
         };
         if (SortDescending)

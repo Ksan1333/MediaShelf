@@ -214,11 +214,8 @@ public partial class ShellViewModel
     }
 
     /// <summary>鍵付きのコレクションの作品（集計にも名前にも出さない）。</summary>
-    private HashSet<string> LockedIds(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaMatcher> matchers)
-    {
-        var locked = _library.LockedWorks((id, w) => matchers.Any(m => m.Media.Id == id && m.Contains(w)));
-        return works.Where(locked).Select(w => w.Id).ToHashSet(StringComparer.Ordinal);
-    }
+    private HashSet<string> LockedIds(IReadOnlyList<WorkSummary> works, IReadOnlyList<MediaMatcher> matchers) =>
+        _library.LockedIds(works, (id, w) => matchers.Any(m => m.Media.Id == id && m.Contains(w)));
 
     private static Dictionary<StatsTop, IReadOnlyList<StatsTopRow>> TopOf(IReadOnlyList<(string WorkId, long Seconds)> opened, Dictionary<string, WorkSummary> works,
         IReadOnlyList<MediaMatcher> matchers, IReadOnlyList<NavItem> navs, Func<WorkSummary, bool> shown)

@@ -5,11 +5,15 @@ public sealed record RemoteRoot(long Id, string Name, string Path, bool Writable
     /// <summary>いちばん上で開けるファイルの名前（整理のファイルの束の作品。隣の作品は開けない）。null なら全部。</summary>
     public IReadOnlySet<string>? Only { get; init; }
 
-    /// <summary>実在するファイル・フォルダーを開くときのパス。このフォルダーの外と、Only にないものは断る。</summary>
+    /// <summary>見せないファイル・フォルダー（鍵付きのコレクションの作品。<see cref="RemoteOptions.Hidden"/>）。</summary>
+    public Func<Func<string, bool>>? Hidden { get; init; }
+
+    /// <summary>実在するファイル・フォルダーを開くときのパス。このフォルダーの外・見せないもの・Only にないものは断る。</summary>
     public string Resolve(string rel)
     {
         if (Only is not null && !Only.Contains(rel)) throw new Files.RemotePathException(Files.PathErrorKind.NotFound);
-        return Files.RemotePaths.ResolveExisting(Path, rel);
+        var path = Files.RemotePaths.ResolveExisting(Path, rel);
+        return Hidden?.Invoke()(path) == true ? throw new Files.RemotePathException(Files.PathErrorKind.NotFound) : path;
     }
 }
 

@@ -76,9 +76,10 @@ public sealed partial class ShellViewModel
         : _openGroup is { } group ? Works.Where(r => r.GroupLabel == group).ToList() : Works;
 
     /// <summary>グループの帯（← すべてのグループ › 名前）を出すか。作品の一覧の画面だけ（v1.0.2: 設定・タグなどの画面に出ていた）。</summary>
-    public bool ShowGroupBar => (IsInGroup || IsAuthorView || IsTagView) && IsGalleryPage;
+    public bool ShowGroupBar => (IsInGroup || IsAuthorView || IsTagView || IsCollectionView) && IsGalleryPage;
 
     public string OpenGroupLabel => IsTagView ? TagViewName
+        : IsCollectionView ? CollectionViewName
         : IsAuthorView ? _openGroup is null ? AuthorViewName : $"{AuthorViewName} › {GroupName(_openGroup)}"
         : IsFolderScopedList ? _openMedia is null ? TreeLabel(_scopeFolder!) : $"{OpenMediaLabel} › {TreeLabel(_scopeFolder!)}" // 2026-11-27: フォルダーの中を日時などで分けている
         : _openMedia is null ? OpenGroupName(_openGroup)
@@ -91,6 +92,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>グループの帯の「戻る先」の名前（v0.69.0: 「すべて」のメディアのカードの中なら「すべて」）。</summary>
     public string GroupCrumbText => IsTagView ? TagsLabel
+        : IsCollectionView ? CollectionsLabel
         : IsAuthorView ? _openGroup is null ? AuthorsLabel : AuthorViewName
         : _openMedia is not null && _openGroup is null ? IsInboxPage ? "新着の整理" : MediaHubLabel
         : IsInboxCustomGrouping ? "新着の整理" : "すべてのグループ";
@@ -112,6 +114,11 @@ public sealed partial class ShellViewModel
                 crumbs.Add(new(TagsLabel, GroupCrumbTarget.Tags, AllTagsGroup));
                 crumbs.Add(new(TagGroup, GroupCrumbTarget.Tags, TagGroup));
                 crumbs.Add(new(TagViewName, GroupCrumbTarget.Current));
+            }
+            else if (IsCollectionView)
+            {
+                crumbs.Add(new(CollectionsLabel, GroupCrumbTarget.Collections));
+                crumbs.Add(new(CollectionViewName, GroupCrumbTarget.Current));
             }
             else if (IsAuthorView)
             {
@@ -164,6 +171,9 @@ public sealed partial class ShellViewModel
             case GroupCrumbTarget.Authors when IsAuthorView:
                 CloseAuthorView();
                 SelectAuthorGroup(crumb.Key);
+                break;
+            case GroupCrumbTarget.Collections when IsCollectionView:
+                CloseCollectionView();
                 break;
             case GroupCrumbTarget.Tags when IsTagView:
                 CloseTagView();
@@ -280,6 +290,11 @@ public sealed partial class ShellViewModel
         if (_openGroup is null && IsAuthorView)
         {
             CloseAuthorView(); // v1.15.0: 作者の画面から作者のカードへ
+            return;
+        }
+        if (_openGroup is null && IsCollectionView)
+        {
+            CloseCollectionView();
             return;
         }
         if (_openGroup is null && IsTagView)

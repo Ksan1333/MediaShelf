@@ -169,6 +169,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
         var works = LibraryService.WithoutMissingFolders(_library.ListWorks(ids, includeMissing: false), Roots()); // ListWorks がフォルダーの設定を付ける
         var matchers = _library.GetMediaDefinitions().Where(m => !m.Hidden).Select(m => new MediaMatcher(m)).ToList();
         var hideR18 = HideR18();
+        var locked = _library.LockedWorks(evenOpened: true);
         var list = new List<ShelfWork>();
         var summaries = new Dictionary<string, WorkSummary>(StringComparer.Ordinal);
         foreach (var w in works)
@@ -177,7 +178,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
                 continue;
             if (hideR18 && w.EffectiveAgeRating == AgeRating.R18)
                 continue;
-            if (!matchers.Any(m => m.Contains(w)))
+            if (!matchers.Any(m => m.Contains(w)) || locked(w))
                 continue;
             var folder = Path.GetDirectoryName(w.SourcePath) ?? "";
             var added = DateTime.SpecifyKind(w.CreatedAt == default ? w.UpdatedAt : w.CreatedAt, DateTimeKind.Utc);
@@ -233,8 +234,21 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
             return null;
         var matcher = new MediaMatcher(media);
         var order = ids.Select((id, i) => (id, i)).ToDictionary(x => x.id, x => x.i, StringComparer.Ordinal);
-        return _library.ListWorks(ids).Where(w => matcher.Contains(w) && !(hideR18 && w.EffectiveAgeRating == AgeRating.R18))
+        var locked = _library.LockedWorks(evenOpened: true);
+        return _library.ListWorks(ids).Where(w => matcher.Contains(w) && !locked(w) && !(hideR18 && w.EffectiveAgeRating == AgeRating.R18))
             .OrderBy(w => order[w.Id]).Take(6).Select(ThumbnailJpeg).FirstOrDefault(p => p is not null);
+    }
+
+    /// <summary>公開フォルダーの中でも端末に見せないもの（鍵付きのコレクションの作品）。</summary>
+    public Func<string, bool> HiddenFiles() => _library.LockedFiles(evenOpened: true).Contains;
+
+    /// <summary>ids のうち、鍵付きのコレクションに入っている作品。</summary>
+    public IReadOnlyList<string> LockedIds(IReadOnlyList<string> ids)
+    {
+        if (!_library.HasLockedCollections())
+            return [];
+        var locked = _library.LockedWorks(evenOpened: true);
+        return [.. _library.ListWorks(ids).Where(locked).Select(w => w.Id)];
     }
 
     private static string VersionOf(WorkSummary w) => $"{w.SizeBytes:x}-{w.UpdatedAt.Ticks:x}";

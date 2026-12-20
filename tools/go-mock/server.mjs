@@ -234,6 +234,7 @@ createServer(async (req, res) => {
     if (await handleDesk(req, res, p, url, send, readBody, Number(opt('wake', '0')))) return;
     if (await handlePlay(req, res, p, url, send)) return;
     if (p === '/api/mock/off') { off = url.searchParams.get('keys')?.split(',').filter(Boolean) ?? []; return send(res, 200, {}); }
+    if (p === '/api/saved/check') return send(res, 200, { locked: ((await readBody(req)).ids ?? []).filter((id) => id === 'locked') });
     if (p === '/api/me') return send(res, 200, { off, desk: true, owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
     // メディア別（PC のサイドバーの並び）。漫画は棚のフォルダー、ほかは本体（desk.mjs）に聞く
     if (p === '/api/shelf/media') return send(res, 200, [['m2', '漫画', 'manga', ['r1/', 'r2/']], ['m3', '動画', 'video', ['r1/動画']], ['m4', '音声', 'audio', ['r1/音声']], ['m1', 'イラスト', 'image', ['r1/イラスト']], ['m5', 'ゲーム', 'game', ['r1/ゲーム']],

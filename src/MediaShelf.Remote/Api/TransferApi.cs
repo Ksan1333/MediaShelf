@@ -200,14 +200,14 @@ internal static class TransferApi
         return Results.File(path, MediaInfo.MimeOf(name), enableRangeProcessing: true);
     }
 
-    private static void Collect(string dir, string prefix, List<ZipItem> items)
+    private static void Collect(string dir, string prefix, List<ZipItem> items, Func<string, bool> hidden)
     {
         foreach (var info in new DirectoryInfo(dir).EnumerateFileSystemInfos().OrderBy(i => i.Name, StringComparer.Ordinal))
         {
             var name = info.Name;
-            if (!BrowseApi.IsShown(info)) continue;
+            if (!BrowseApi.IsShown(info) || hidden(info.FullName)) continue;
             var zname = prefix + name;
-            if (info is DirectoryInfo) Collect(info.FullName, zname + "/", items);
+            if (info is DirectoryInfo) Collect(info.FullName, zname + "/", items, hidden);
             else if (info is FileInfo)
             {
                 if (items.Count >= ZipMaxFiles) throw ApiError.BadRequest($"ファイルが多すぎます（{ZipMaxFiles} 個まで）。フォルダーを分けてください");
@@ -235,11 +235,12 @@ internal static class TransferApi
         var items = await Task.Run(() =>
         {
             var list = new List<ZipItem>();
+            var hidden = st.Hidden();
             foreach (var rel in rels)
             {
                 var p = root.Resolve(rel);
                 var name = System.IO.Path.GetFileName(p);
-                if (Directory.Exists(p)) Collect(p, name + "/", list);
+                if (Directory.Exists(p)) Collect(p, name + "/", list, hidden);
                 else
                 {
                     var t = FileTimes.Read(p);

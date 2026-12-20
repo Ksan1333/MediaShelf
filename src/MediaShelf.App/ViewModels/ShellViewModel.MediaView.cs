@@ -24,6 +24,7 @@ public sealed partial class ShellViewModel
         { Media: { } media } => "media:" + media.Id,
         { Host: AuthorsLabel } => AuthorPageView, // 2026-12-16 まで「作者の画面」（メディアのカードの大きさ）
         { Host: TagsLabel } => "タグの画面",
+        { Host: CollectionsLabel } => CollectionPageView,
         { IsTags: true } => "タグ別", // 2026-12-16 までの名前（前に選んだ大きさのまま）
         _ => item.Label,
     };
@@ -143,15 +144,19 @@ public sealed partial class ShellViewModel
     private MediaViewSettings DefaultViewOfAuthorPage =>
         _commonView with { IsGridView = true, Masonry = true, SortBy = SortBy.Date, SortDescending = true, GroupBy = GroupBy.None };
 
+    /// <summary>コレクションの中身の表示（まだ変えていなければ、手で並べた順）。</summary>
+    private MediaViewSettings DefaultViewOfCollection => _commonView with { IsGridView = true, Masonry = false, SortBy = SortBy.Manual, SortDescending = false, GroupBy = GroupBy.None };
+
     private MediaViewSettings DefaultViewOf(string viewId) =>
-        viewId == AuthorPageView ? DefaultViewOfAuthorPage : DefaultViewOf(_media.FirstOrDefault(m => m.Id == viewId));
+        viewId == AuthorPageView ? DefaultViewOfAuthorPage : viewId == CollectionPageView ? DefaultViewOfCollection : DefaultViewOf(_media.FirstOrDefault(m => m.Id == viewId));
 
     /// <summary>項目に合う表示にする（メディア・作者のページなら覚えた表示、まだなければ共通の表示）。一覧は呼び出し側が作り直す。</summary>
     private void ApplyViewFor(NavItem? item)
     {
         var isAuthorPage = item is { Host: AuthorsLabel };
-        var id = isAuthorPage ? AuthorPageView : item?.Media?.Id;
-        var target = isAuthorPage ? ViewOfAuthorPage : ViewOfMedia(item?.Media);
+        var isCollection = item is { Host: CollectionsLabel };
+        var id = isAuthorPage ? AuthorPageView : isCollection ? CollectionPageView : item?.Media?.Id;
+        var target = isAuthorPage ? ViewOfAuthorPage : isCollection ? _mediaViews.GetValueOrDefault(CollectionPageView) ?? DefaultViewOfCollection : ViewOfMedia(item?.Media);
         _viewMediaId = id;
         _scopeFolder = null; // 2026-11-27: 項目を移ったら、フォルダーだけの表示から出る
         _applyingView = true;
