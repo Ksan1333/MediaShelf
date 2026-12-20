@@ -65,7 +65,7 @@ $root = Split-Path -Parent $PSScriptRoot
 dotnet build (Join-Path $root 'src\MediaShelf.App\MediaShelf.App.csproj') -c $Configuration -nologo -v q
 if ($LASTEXITCODE -ne 0) { throw 'build failed' }
 
-$exe = Join-Path $root "src\MediaShelf.App\bin\$Configuration\net10.0-windows\MediaShelf.exe"
+$exe = Join-Path $root "src\MediaShelf.App\bin\$Configuration\net10.0-windows10.0.19041.0\MediaShelf.exe"
 $out = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $OutputPath))
 $arguments = @('--render-snapshot', "`"$out`"", '--size', $Size, '--scale', $Scale)
 $arguments += @('--card-size', $CardSize, '--group-by', $GroupBy, '--group-display', $GroupDisplay)
