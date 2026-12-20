@@ -124,30 +124,14 @@ public partial class ShellViewModel
         var today = DateOnly.FromDateTime(_library.UtcNow().ToLocalTime());
         if (_memoriesHidden == today || !string.IsNullOrWhiteSpace(SearchText))
             return;
-        if (PickMemories(_filtered, r => photos[r.Work.Id].At, today, MemoryLimit) is { } picked)
+        if (LibraryService.PickMemories(_filtered, r => photos[r.Work.Id].At, today, MemoryLimit) is { } picked)
             PhotoMemories = new(picked.Title, picked.Items);
     }
 
-    /// <summary>「○年前の今日」に出すもの（なければ null）。いくつかの年にあるときは、どの年も出るように、1 枚ずつ順に取る。</summary>
-    private static (string Title, List<T> Items)? PickMemories<T>(IEnumerable<T> photos, Func<T, DateTime> takenAt, DateOnly today, int most)
-    {
-        var past = photos.Select(p => (Item: p, Years: PhotoDays.YearsAgo(DateOnly.FromDateTime(takenAt(p)), today))).Where(p => p.Years > 0).ToList();
-        if (past.Count == 0)
-            return null;
-        var years = past.Select(p => p.Years).Distinct().Order().ToList();
-        return ($"{string.Join("・", years.Select(y => $"{y}年前"))}の今日",
-            [.. past.GroupBy(p => p.Years).SelectMany(g => Spread(g.Select(p => p.Item).ToList(), most).Select((item, n) => (item, n, g.Key)))
-                .OrderBy(p => p.n).ThenBy(p => p.Key).Take(most).OrderBy(p => p.Key).Select(p => p.item)]);
-    }
-
-    private const int MemoryLimit = 14;
+    private const int MemoryLimit = LibraryService.MemoryLimit;
 
     private string NoPhotosText => _photos is null || IsReadingPhotoFacts ? "写真を探しています…"
         : "カメラで撮った写真と動画が、まだ見つかっていません。設定の「機能」で、写真として出すフォルダーを足せます。";
-
-    /// <summary>続けて撮った似た写真ばかりにならないよう、全体から間をあけて選ぶ。</summary>
-    internal static IEnumerable<T> Spread<T>(IReadOnlyList<T> items, int most = MemoryLimit) =>
-        items.Count <= most ? items : Enumerable.Range(0, most).Select(i => items[(int)((long)i * items.Count / most)]);
 
     /// <summary>帯の「×」。今日は出さない。</summary>
     [RelayCommand]

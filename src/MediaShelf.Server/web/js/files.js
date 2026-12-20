@@ -325,7 +325,7 @@ export const canOpenWork = (w) => !!w.file && (w.file.kind !== 'file' || !!w.fil
 /** 整理の作品を開く：写真・動画・音声は一覧の同じ種類を前後に並べる。フォルダーの作品は、漫画なら棚の本として、ほかは中の一覧を出す */
 export async function openWork(w, list) {
   if (saved.has(w.id) && w.kind !== 'manga') { openSaved(saved.get(w.id)); return; }   // 保存してあれば、通信を使わない
-  const entry = (x) => ({ ...x.file, path: '', size: x.size, modified: Date.parse(x.added), album: x.author || x.title, art: x.file.kind === 'file' && x.file.open === 'audio' ? deskThumb(x) : null, work: x });
+  const entry = (x) => ({ ...x.file, path: '', size: x.size, modified: Date.parse(x.added), ...(x.taken ? { taken: Date.parse(x.taken) } : {}), album: x.author || x.title, art: x.file.kind === 'file' && x.file.open === 'audio' ? deskThumb(x) : null, work: x });
   if (w.file.kind === 'dir') {
     if (w.kind === 'manga') {
       try { await api.work(w.id); location.hash = `#/read/${encodeURIComponent(w.id)}`; return; } catch { /* 棚にない（新着など）：中の一覧を出す */ }

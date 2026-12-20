@@ -47,6 +47,9 @@ const say = (message, more = {}) => [200, { message, ...more }];
 const refuse = (message) => [409, { error: 'desk_refused', message }];
 const places = [['r1', 'イラスト', 'イラスト'], ['r1', '漫画', '漫画'], ['r1', '動画', '動画'], ['r1', '音声', '音声'], ['r1', 'ゲーム', 'ゲーム']];
 
+/** ○年前の今日（本物は LibraryShelf.Memories）。4 つ目は動画 */
+export const memories = () => ({ title: '1年前・3年前の今日', items: [0, 5, 25, 2, 45, 50, 65].map((i, n) => ({ ...works.find((w) => w.id === `w${i}`), year: n < 4 ? 2025 : 2023, taken: `${n < 4 ? 2025 : 2023}-12-19T10:00:00` })) });
+
 /** wake 回までは「起こしています」と返す */
 export async function handleDesk(req, res, p, url, send, readBody, wake) {
   const m = p.match(/^\/api\/desk\/([a-z-]+)$/);

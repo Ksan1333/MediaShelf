@@ -130,6 +130,41 @@ public sealed partial class LibraryService
         return found;
     }
 
+    /// <summary>「○年前の今日」の帯に出す数。</summary>
+    public const int MemoryLimit = 14;
+
+    /// <summary>
+    /// 「○年前の今日」（なければ null）。全部の作品を読むと何秒もかかるので、撮った日の合うファイルの作品だけを読む（スマホ用のサーバーが使う）。
+    /// </summary>
+    /// <param name="shown">出してよい作品か（鍵・年齢区分・隠したメディア）。</param>
+    public (string Title, List<Photo> Items)? FindMemories(PhotoFolders folders, DateOnly today, Func<WorkSummary, bool> shown)
+    {
+        var facts = _index.Value.GetPhotos();
+        var roots = GetRoots().Where(r => r.State == RootState.Online && r.CurrentPath is not null).ToDictionary(r => r.Root.Id, r => r.CurrentPath!, StringComparer.Ordinal);
+        bool MayFit(string path) => facts.GetValueOrDefault(CatalogStore.PathKey(path)) is { } fact
+            ? fact.Taken is not { } taken || PhotoDays.YearsAgo(DateOnly.FromDateTime(taken), today) > 0
+            : folders.Added.Any(f => IsUnderFolder(path, f));
+        var ids = store.GetFileWorks(MediaKind.Image, MediaKind.Video).Where(w => roots.TryGetValue(w.RootId, out var root) && MayFit(Path.Combine(root, w.SourcePath)))
+            .Select(w => w.Id).ToList();
+        return ids.Count == 0 ? null : PickMemories(FindPhotos([.. ListWorks(ids, includeMissing: false).Where(shown)], folders), p => p.At, today, MemoryLimit);
+    }
+
+    /// <summary>「○年前の今日」に出すもの（なければ null）。いくつかの年にあるときは、どの年も出るように、1 枚ずつ順に取る。</summary>
+    public static (string Title, List<T> Items)? PickMemories<T>(IEnumerable<T> photos, Func<T, DateTime> takenAt, DateOnly today, int most)
+    {
+        var past = photos.Select(p => (Item: p, Years: PhotoDays.YearsAgo(DateOnly.FromDateTime(takenAt(p)), today))).Where(p => p.Years > 0).ToList();
+        if (past.Count == 0)
+            return null;
+        var years = past.Select(p => p.Years).Distinct().Order().ToList();
+        return ($"{string.Join("・", years.Select(y => $"{y}年前"))}の今日",
+            [.. past.GroupBy(p => p.Years).SelectMany(g => Spread(g.Select(p => p.Item).ToList(), most).Select((item, n) => (item, n, g.Key)))
+                .OrderBy(p => p.n).ThenBy(p => p.Key).Take(most).OrderBy(p => p.Key).Select(p => p.item)]);
+    }
+
+    /// <summary>続けて撮った似た写真ばかりにならないよう、全体から間をあけて選ぶ。</summary>
+    private static IEnumerable<T> Spread<T>(IReadOnlyList<T> items, int most) =>
+        items.Count <= most ? items : Enumerable.Range(0, most).Select(i => items[(int)((long)i * items.Count / most)]);
+
     private static bool IsCollected(WorkSummary work) => work.FirstFact(NameFields.Author) is not null || work.FirstFact(NameFields.Circle) is not null
         || AuthorFolders.Find(work.SourcePath) is not null;
 

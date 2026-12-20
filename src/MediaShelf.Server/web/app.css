@@ -547,6 +547,15 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
 .drawer a[aria-current="page"] svg { color: var(--violet-text); }
 
 /* ---------- メディア別（いちばん上）・作者別 ---------- */
+/* ○年前の今日（js/memories.js）。横に払って見る 1 段 */
+.memories { margin-bottom: 20px; }
+.mem-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mem-head h2 { font-size: 17px; font-weight: 700; margin: 0; }
+.mem-head .icon-btn { margin-right: -10px; color: var(--ink3); }
+.mem-row { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.mem-row::-webkit-scrollbar { display: none; }
+.mem { flex: none; width: 124px; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.mem.pressing { transform: scale(0.97); }
 .mcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 12px; }
 .mcard { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .mcard .mpic { position: relative; aspect-ratio: 4 / 3; border-radius: var(--r-book); overflow: hidden; background: var(--wash); color: var(--ink3); display: flex; align-items: center; justify-content: center; }

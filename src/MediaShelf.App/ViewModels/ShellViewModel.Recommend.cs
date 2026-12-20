@@ -158,7 +158,7 @@ public partial class ShellViewModel
             List<WorkSummary> Of(string shelf) => [.. (today.GetValueOrDefault(shelf) ?? []).Select(id => pool.GetValueOrDefault(id)).OfType<WorkSummary>().Where(Shown).Take(RecommendLimit)];
             return new(hidden, [.. Recommender.Continue(pool, opened.Values).Where(c => Shown(c.Work))],
                 CoversOf(volumes, pool.Values.Where(Shown)), Of(LibraryService.RarelyShelf), Of(LibraryService.SimilarShelf),
-                PickMemories(photos, p => p.At, day, RecommendLimit), collects ? TripsOf(photos) : []);
+                LibraryService.PickMemories(photos, p => p.At, day, RecommendLimit), collects ? TripsOf(photos) : []);
         };
     }
 

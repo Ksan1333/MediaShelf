@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { handleDesk, handlePlay, handlePlayUpgrade } from './desk.mjs';
+import { handleDesk, memories, handlePlay, handlePlayUpgrade } from './desk.mjs';
 import { handleFiles } from './files.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -239,6 +239,9 @@ createServer(async (req, res) => {
     // メディア別（PC のサイドバーの並び）。漫画は棚のフォルダー、ほかは本体（desk.mjs）に聞く
     if (p === '/api/shelf/media') return send(res, 200, [['m2', '漫画', 'manga', ['r1/', 'r2/']], ['m3', '動画', 'video', ['r1/動画']], ['m4', '音声', 'audio', ['r1/音声']], ['m1', 'イラスト', 'image', ['r1/イラスト']], ['m5', 'ゲーム', 'game', ['r1/ゲーム']],
       ['m6', '同人誌', 'manga', ['r2/']]].map(([id, name, kind, folders]) => ({ id, name, kind, folders })));
+    if (p === '/api/shelf/memories') return send(res, 200, off.includes('photos') ? null : memories());
+    const old = p.match(/^\/api\/shelf\/memories\/w(\d+)\/thumb$/);
+    if (old) return send(res, 200, coverSvg(works.get(`w${1 + Number(old[1]) % 9}`), 640), types['.svg']);
     const cover = p.match(/^\/api\/shelf\/media\/m(\d)\/thumb$/);
     if (cover) return cover[1] === '5' ? send(res, 404, { error: 'not_found' }) : send(res, 200, coverSvg(works.get(`w${Number(cover[1]) * 3}`), 640), types['.svg']);
     if (p === '/api/shelf/folders') return send(res, 200, foldersJson(url.searchParams.get('parent')));

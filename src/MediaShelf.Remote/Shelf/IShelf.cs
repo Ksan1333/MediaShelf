@@ -37,6 +37,14 @@ public sealed record ShelfBookVolume(string Label, int First, int Count);
 /// </summary>
 public sealed record ShelfMedia(string Id, string Name, string Kind, IReadOnlyList<string> Folders);
 
+/// <summary>「○年前の今日」の 1 枚（動画のこともある）。</summary>
+/// <param name="TakenAt">撮った日時（撮った所の時計のまま）。</param>
+/// <param name="Path">実際の場所。端末には送らない（仮の公開フォルダーの番号に替える）。</param>
+public sealed record ShelfMemory(string Id, string Title, bool IsVideo, DateTime TakenAt, DateTimeOffset AddedAt, string Path, long Size, string Version);
+
+/// <summary>ギャラリーのいちばん上の帯。Title は「1年前・3年前の今日」。</summary>
+public sealed record ShelfMemories(string Title, IReadOnlyList<ShelfMemory> Items);
+
 /// <summary>
 /// MediaShelf の棚（library.db とファイル）を読むもの。MediaShelf.Server が MediaShelf.Data・Reading で実装して差し込む。
 /// 外の端末に見せない作品（隠したメディア・年齢区分。設計書 9.3）は、ここで出さない。
@@ -52,6 +60,12 @@ public interface IShelf
 
     /// <summary>メディアのカードの絵（いちばん新しい作品のサムネイル）。なければ null。</summary>
     Task<byte[]?> MediaCoverAsync(string mediaId, CancellationToken ct) => Task.FromResult<byte[]?>(null);
+
+    /// <summary>「○年前の今日」の写真。なければ（PC で「写真の流れ」を切っていても）null。</summary>
+    ShelfMemories? Memories() => null;
+
+    /// <summary><see cref="Memories"/> に出しているものの小さな絵。出していなければ null。</summary>
+    byte[]? MemoryCover(string workId) => null;
 
     /// <summary>外の端末に見せる作品（漫画）。</summary>
     IReadOnlyList<ShelfWork> Works();

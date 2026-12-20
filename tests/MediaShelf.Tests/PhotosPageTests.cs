@@ -97,6 +97,48 @@ public sealed class PhotosPageTests : IDisposable
     }
 
     [Fact]
+    public void Phone_GetsThisDayInPastYears_ButNotWhatItMustNotSee()
+    {
+        Add(@"旅\撮 2023-12-21 f.jpg", @"旅\撮 2023-12-25 g.jpg");
+        _library.ScanRoot(_library.GetRoots().Single());
+        Read();
+        var image = _library.GetMediaDefinitions().First(m => m.OpenAs == MediaShelf.Core.Model.MediaKind.Image && m.IsBuiltin && m.BuiltinKey != BuiltinMedia.Fan);
+        _library.SaveMediaDefinition(image.Id, image.Name, image.Icon, image.OpenAs, image.Extensions, [new(_library.GetRoots().Single().Root.Id, "60_picture")], null);
+        _library.UpdateMediaDefinition(image.Id, image.Name, image.Icon, hidden: false);
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        PhotoFolders? folders = PhotoFolders.None;
+        MediaShelf.App.Remote.LibraryShelf Shelf() => new(_library, database, AppComposition.CreateThumbnails(_temp.Combine("data")), _temp.Combine("cache")) { Photos = () => folders };
+
+        using var shelf = Shelf();
+        var memories = shelf.Memories()!;
+        Assert.Equal("1年前・3年前の今日", memories.Title);
+        Assert.Equal([2025, 2023], memories.Items.Select(m => m.TakenAt.Year));
+        Assert.All(memories.Items, m => Assert.True(File.Exists(m.Path)));
+        Assert.NotNull(shelf.MemoryCover(memories.Items[0].Id));
+        Assert.Null(shelf.MemoryCover(_library.ListWorks().First(w => w.SourcePath.EndsWith("a.jpg")).Id)); // 出していないものの絵は渡さない
+
+        // 鍵付きのコレクションに入れると、覚えている間でもすぐ外れる
+        var secret = _library.CreateCollection("架空の鍵付き");
+        _library.AddToCollection(secret, [memories.Items[0].Id]);
+        _library.LockCollection(secret, "1234");
+        Assert.Equal("3年前の今日", shelf.Memories()!.Title);
+        Assert.Equal([2023], shelf.Memories()!.Items.Select(m => m.TakenAt.Year));
+        Assert.Null(shelf.MemoryCover(memories.Items[0].Id));
+
+        folders = null; // 「写真の流れ」を切った
+        Assert.Null(shelf.Memories());
+        folders = new([], [Path.Combine(_root, "60_picture", "旅")]);
+        Assert.Null(shelf.Memories());
+
+        // 隠したメディアのものは出さない
+        folders = PhotoFolders.None;
+        foreach (var media in _library.GetMediaDefinitions())
+            _library.UpdateMediaDefinition(media.Id, media.Name, media.Icon, hidden: true);
+        using var hidden = Shelf();
+        Assert.Null(hidden.Memories());
+    }
+
+    [Fact]
     public void ChosenFolders_AddPicturesWithoutARecord_OrLeaveThemOut()
     {
         var picture = Path.Combine(_root, "60_picture");
