@@ -1,0 +1,16 @@
+<UserControl x:Class="MediaShelf.App.Views.PhotosBar"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Focusable="False">
+    <!-- 写真の流れの上の段（数と、調べている間の知らせ） -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <DockPanel Margin="16,0,16,10" TextElement.FontSize="13" TextElement.Foreground="{DynamicResource SubtleTextBrush}">
+        <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Text="{Binding PhotosText}" />
+        <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding PhotosNote}" ToolTip="{Binding PhotosNote}" />
+    </DockPanel>
+</UserControl>

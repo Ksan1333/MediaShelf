@@ -43,7 +43,7 @@ public partial class ShellViewModel
     /// <summary>ときどき呼ぶ（App が 2 秒ごと）。</summary>
     internal void UpdateContentIndex(DateTime nowUtc)
     {
-        if (nowUtc < _indexFrom || !ContentIndexing.IsCompleted || IsViewerOnly || !(IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.SemanticSearch) || IsFeatureOn(Feature.Transcripts)))
+        if (nowUtc < _indexFrom || !ContentIndexing.IsCompleted || IsViewerOnly || !(IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.SemanticSearch) || IsFeatureOn(Feature.Transcripts) || IsFeatureOn(Feature.Photos)))
             return;
         _indexFrom = nowUtc + IndexEvery;
         ContentIndexing = IndexContentsAsync();
@@ -53,6 +53,8 @@ public partial class ShellViewModel
     {
         try
         {
+            if (IsFeatureOn(Feature.Photos))
+                await ReadPhotoFactsAsync();
             if (IsFeatureOn(Feature.ContentSearch))
                 await ReadDocumentsAsync();
             if (IsFeatureOn(Feature.SemanticSearch))

@@ -89,6 +89,23 @@ public sealed partial class CatalogStore
             yield return (reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.GetString(3));
     }
 
+    /// <summary>1 つのファイルの作品のファイル（種類ごと。つながっているものだけ）。</summary>
+    public IEnumerable<(string RootId, string RelativePath, long Size, string ModifiedAt)> GetSingleFiles(MediaKind first, MediaKind second)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            SELECT DISTINCT a.root_id, a.relative_path, a.size_bytes, a.modified_at
+            FROM works w JOIN work_assets wa ON wa.work_id = w.id JOIN assets a ON a.id = wa.asset_id
+            WHERE w.unit = $unit AND w.kind IN ($first, $second) AND a.availability = 'online' ORDER BY a.root_id, a.path_key;
+            """);
+        command.Parameters.AddWithValue("$unit", EnumText.ToText(WorkUnit.File));
+        command.Parameters.AddWithValue("$first", EnumText.ToText(first));
+        command.Parameters.AddWithValue("$second", EnumText.ToText(second));
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            yield return (reader.GetString(0), reader.GetString(1), reader.GetInt64(2), reader.GetString(3));
+    }
+
     public IReadOnlySet<string> GetHiddenRecommendations()
     {
         using var connection = database.Open();

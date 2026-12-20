@@ -411,7 +411,7 @@
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                     <views:MasonryPanel Columns="{Binding Data.ColumnCount, Source={StaticResource Shell}}" ColumnWidth="{Binding Data.CardWidth, Source={StaticResource Shell}}"
-                                        RowHeight="{Binding Data.WallRowHeight, Source={StaticResource Shell}}" Shapes="{Binding Data.ImageShapes, Source={StaticResource Shell}}" />
+                                        RowHeight="{Binding Data.WallRowHeight, Source={StaticResource Shell}}" IsSquare="{Binding Data.IsSquareWall, Source={StaticResource Shell}}" Shapes="{Binding Data.ImageShapes, Source={StaticResource Shell}}" />
                 </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
         </ItemsControl>

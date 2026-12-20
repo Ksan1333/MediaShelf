@@ -123,6 +123,16 @@
                                 <Button Style="{StaticResource GhostButton}" Content="切り替える" Command="{Binding NextLockMinutesCommand}" />
                             </views:SettingsRow>
                             <views:SettingsSwitch views:SettingsSearch.SwitchedOff="{Binding Features[collections].IsOff}" Content="鍵付きのコレクションの名前を伏せる" Note="鍵がかかっている間、一覧に「鍵付きのコレクション」とだけ出す" IsChecked="{Binding HideLockedNames}" />
+                            <views:SettingsSwitch Content="写真の流れ" Note="カメラやスマホで撮った写真と動画を、撮った月ごとに並べる" IsChecked="{Binding Features[photos].IsOn}"
+                                                  Help="ファイルの中のカメラの記録（機種・撮影日時）を裏で読んで選びます。作者の付いたもの・新着の整理・スクリーンショットは出しません。" />
+                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[photos].IsOff}" Header="写真として出すフォルダー" Note="カメラの記録がない画像と動画も出す">
+                                <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Command="{Binding AddPhotoFolderCommand}" AutomationProperties.Name="写真として出すフォルダーを足す" />
+                            </views:SettingsRow>
+                            <ItemsControl ItemsSource="{Binding PhotoFolders}" Tag="{Binding RemovePhotoFolderCommand}" ItemTemplate="{StaticResource ChosenFolder}" Focusable="False" />
+                            <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[photos].IsOff}" Header="写真の流れに出さないフォルダー" Note="この中の写真は出さない（ファイルはそのまま）">
+                                <Button Style="{StaticResource GhostButton}" Content="＋ フォルダー…" Command="{Binding AddPhotoLeftFolderCommand}" AutomationProperties.Name="写真の流れに出さないフォルダーを足す" />
+                            </views:SettingsRow>
+                            <ItemsControl ItemsSource="{Binding PhotoLeftFolders}" Tag="{Binding RemovePhotoLeftFolderCommand}" ItemTemplate="{StaticResource ChosenFolder}" Focusable="False" />
                             <views:SettingsSwitch Content="似ている動画" Note="画質や長さが違うだけの、同じ内容の動画を探す（「重複」の中）" IsChecked="{Binding Features[similar-videos].IsOn}" />
                             <views:SettingsSwitch Content="ファイルの見張り" Note="壊れたファイルを探して、バックアップから戻す（「お手入れ」の中）" IsChecked="{Binding Features[watch].IsOn}" />
                             <views:SettingsSwitch Content="容量を減らす" Note="大きすぎる動画と画像を、見た目をほぼ変えずに小さくする（「お手入れ」の中。「ファイルの見張り」も使う）" IsChecked="{Binding Features[shrink].IsOn}" />

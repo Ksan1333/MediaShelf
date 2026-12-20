@@ -322,6 +322,9 @@ public static class DemoLibrary
         stream.Write(Encoding.UTF8.GetBytes(text));
     }
 
+    /// <summary>絵を 1 つ足す（ほかの見本から）。</summary>
+    internal static void AddImage(string root, string relativePath, int width, int height, int seed) => Image(root, relativePath, width, height, seed);
+
     private static void Image(string root, string relativePath, int width, int height, int seed)
     {
         using var stream = Create(root, relativePath);

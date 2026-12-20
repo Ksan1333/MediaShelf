@@ -23,6 +23,7 @@
 | 重複・似た画像 | `duplicates.md` |
 | おすすめ | `recommend.md` |
 | コレクション・鍵付きのコレクション | `collections.md` |
+| 写真の流れ・写真の地図 | `photos.md` |
 | 見た・読んだ記録 | `stats.md` |
 | 書類の中身・画像の意味で探す・文字起こし | `search.md` |
 | 設定・ガイド | `settings.md` |

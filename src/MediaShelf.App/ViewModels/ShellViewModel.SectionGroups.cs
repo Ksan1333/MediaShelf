@@ -137,7 +137,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>日時・年齢区分の見出し（差分で反映するときに前と比べる。ApplyGrouping と同じ決め方）。</summary>
     private string SectionGroupLabel(WorkRow row, GroupBy groupBy) =>
-        groupBy == GroupBy.Age ? AgeLabels.For(row.EffectiveAgeRating) : DateGroupLabel(DateGroupKey(row, groupBy, SortBy));
+        groupBy == GroupBy.Age ? AgeLabels.For(row.EffectiveAgeRating) : DateGroupLabel(DateGroupKey(row.Work, ShownDateOf(row), groupBy, SortBy));
 
     /// <summary>見出しの並びを日時の向きにするか（並べ替えが日時ならその向き、ほかは新しい順）。</summary>
     private bool DateGroupsDescending => SortBy is SortBy.Date or SortBy.Added or SortBy.Modified ? SortDescending : true;
@@ -162,7 +162,7 @@ public sealed partial class ShellViewModel
         var sortBy = SortBy;
         foreach (var row in rows)
         {
-            var key = DateGroupKey(row, groupBy, sortBy);
+            var key = DateGroupKey(row.Work, ShownDateOf(row), groupBy, sortBy);
             if (!groups.TryGetValue(key, out var list))
                 groups[key] = list = [];
             list.Add(row);

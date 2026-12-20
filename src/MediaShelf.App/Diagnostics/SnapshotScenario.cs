@@ -313,6 +313,12 @@ public static class SnapshotScenario
                             library.SaveProgress(work, resumePage, position);
                     }
                 }
+                if (options.Page == ShellViewModel.PhotosLabel)
+                {
+                    DemoPhotos.AddFiles(root);
+                    library.ScanRoot(library.GetRoots().Single());
+                    DemoPhotos.Read(library);
+                }
                 if (options.Page == ShellViewModel.CollectionsLabel)
                     DemoCollections.Prepare(library, data);
                 // おすすめの見本（2026-12-20）: 途中の作品・お気に入り・同じタグ
@@ -481,6 +487,7 @@ public static class SnapshotScenario
             shell.SetFeature(Core.Features.Feature.Shrink, true);
             shell.SetFeature(Core.Features.Feature.Recommend, true);
             shell.SetFeature(Core.Features.Feature.Collections, true);
+            shell.SetFeature(Core.Features.Feature.Photos, true);
             shell.SetFeature(Core.Features.Feature.Records, true);
             if (options.Page is { } page)
             {
@@ -674,6 +681,11 @@ public static class SnapshotScenario
                     Wait(shell.ChooseStatsSpan(shell.StatsSpans[2]));
                     if (options.Preview)
                         Wait(shell.OpenStatsDayAsync(shell.Stats!.Days.Keys.Max()));
+                }
+                if (shell.IsPhotosPage)
+                {
+                    Wait(shell.PhotosLoading);
+                    shell.LoadPhotoThumbnails();
                 }
                 if (shell.IsCollectionsPage)
                 {

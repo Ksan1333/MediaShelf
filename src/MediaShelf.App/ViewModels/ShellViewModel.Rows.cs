@@ -150,6 +150,8 @@ public sealed partial class ShellViewModel
             rows.Insert(0, new AuthorHeaderRow(page));
         if (CollectionPage is { } collection)
             rows.Insert(0, new CollectionHeaderRow(collection));
+        if (IsPhotosPage && PhotoMemories is { } memories)
+            rows.Insert(0, memories);
         ReplaceRows(rows);
         BuildMasonryItems(rows);
         OnPropertyChanged(nameof(HasMoreToShow));
@@ -197,6 +199,7 @@ public sealed partial class ShellViewModel
         (GroupHeaderRow x, GroupHeaderRow y) => x == y,
         (AuthorHeaderRow x, AuthorHeaderRow y) => x == y,
         (CollectionHeaderRow x, CollectionHeaderRow y) => x == y,
+        (PhotoMemoriesRow x, PhotoMemoriesRow y) => x == y,
         _ => false,
     };
 
@@ -393,6 +396,7 @@ public sealed partial class ShellViewModel
         _folders = [];
         _filtered = Sort(matched);
         UpdateCollectionPage();
+        UpdatePhotosBar();
         ApplyGrouping();
         RefreshAuthorsBehindPage();
         RefreshContentSearch();

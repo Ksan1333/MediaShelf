@@ -36,8 +36,12 @@ public sealed partial class ShellViewModel
         _ => 220,
     };
 
+    /// <summary>絵の形にかかわらず、正方形に並べるか（写真の流れ）。</summary>
+    public bool IsSquareWall => IsPhotosPage;
+
     private void RaiseWall()
     {
+        OnPropertyChanged(nameof(IsSquareWall));
         OnPropertyChanged(nameof(IsWall));
         OnPropertyChanged(nameof(WallRowHeight));
     }

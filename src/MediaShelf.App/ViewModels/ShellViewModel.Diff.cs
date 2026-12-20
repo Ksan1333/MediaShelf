@@ -136,7 +136,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>今の画面を差分で直せるか（作品の一覧を絞り込んで並べる画面。ホーム・作者別・タグ別・フォルダー画面は全体から作るので作り直す）。</summary>
-    private bool CanApplyByDiff => SelectedNav is { IsHome: false, Filter: not null } && !IsAuthorsPage && !IsTagsPage && !IsFolderMode && !IsAuthorView && !IsCollectionView;
+    private bool CanApplyByDiff => SelectedNav is { IsHome: false, Filter: not null } && !IsAuthorsPage && !IsTagsPage && !IsFolderMode && !IsAuthorView && !IsCollectionView && !IsPhotosPage;
 
     /// <summary>
     /// 変わった作品を、行と今の画面の一覧に反映する（_allWorks は替えてから呼ぶ）。

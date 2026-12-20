@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace MediaShelf.Remote.Files;
 
@@ -25,7 +26,7 @@ public readonly record struct Taken(long AtMs, TakenSource Source)
 ///   JPEG・HEIC/HEIF・AVIF・PNG・WebP・TIFF（DNG）に対応。
 /// - 動画：MP4/MOV の moov/mvhd の作成日時（UTC の決まり）。
 /// </summary>
-public static class MediaInfo
+public static partial class MediaInfo
 {
     private static string Ext(string name)
     {
@@ -111,15 +112,46 @@ public static class MediaInfo
         }
     }
 
-    private static Taken? ReadExifTaken(string path, TimeZoneInfo local)
+    private static Taken? ReadExifTaken(string path, TimeZoneInfo local) => ReadExif(path) is { } tags ? TakenOf(tags.Dates, local) : null;
+
+    private static ExifReader.Tags? ReadExif(string path)
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 16 * 1024);
-        var tiff = ExifReader.FindTiff(fs);
-        if (tiff is null) return null;
-        var tags = ExifReader.ReadDateTags(tiff);
+        return ExifReader.FindTiff(fs) is { } tiff ? ExifReader.ReadTags(tiff) : null;
+    }
+
+    /// <summary>
+    /// カメラで撮ったものかと、撮影日時・場所（2026-12-20。写真の流れ）。画像は EXIF にメーカー・機種か撮影日時があるもの、動画（MP4・MOV）は
+    /// 作成日時と、撮った端末か場所の記録があるもの（記録を書かないカメラもあるので、カメラが付ける名前でもよい）。
+    /// 壊れたファイルは「撮ったものではない」。開けなければ IOException。
+    /// </summary>
+    public static PhotoInfo ReadPhoto(string path, TimeZoneInfo local)
+    {
+        try
+        {
+            switch (KindOf(path))
+            {
+                case MediaKind.Image when ReadExif(path) is { } tags:
+                    var taken = DateOf(tags.Dates.Original) ?? DateOf(tags.Dates.Digitized);
+                    return new(taken is not null || tags.Make is not null || tags.Model is not null, taken, tags.Place);
+                case MediaKind.Video when Mp4.ReadDevice(path) is { } device:
+                    DateTime? made = Mp4.ReadCreated(path) is { } ms ? TimeZoneInfo.ConvertTimeFromUtc(DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime, local) : null;
+                    return new(made is not null && (device.HasDevice || device.Place is not null || CameraName().IsMatch(Path.GetFileName(path))), made, device.Place);
+                default:
+                    return default;
+            }
+        }
+        catch (Exception e) when (e is EndOfStreamException or InvalidDataException or ArgumentException or OverflowException or IndexOutOfRangeException)
+        {
+            return default;
+        }
+    }
+
+    private static Taken? TakenOf(ExifReader.DateTags tags, TimeZoneInfo local)
+    {
         var (dt, off) = tags.Original is not null ? (tags.Original, tags.OffsetOriginal) : (tags.Digitized, tags.OffsetDigitized);
         if (dt is null) return null;
-        if (!DateTime.TryParseExact(dt.Trim(), "yyyy:MM:dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var naive)) return null;
+        if (DateOf(dt) is not { } naive) return null;
         if (off is not null && TryParseOffset(off.Trim(), out var offset))
         {
             return new Taken(new DateTimeOffset(naive, offset).ToUnixTimeMilliseconds(), TakenSource.ExifWithOffset);
@@ -128,6 +160,13 @@ public static class MediaInfo
         var o = local.IsAmbiguousTime(naive) ? local.GetAmbiguousTimeOffsets(naive).Max() : local.GetUtcOffset(naive);
         return new Taken(new DateTimeOffset(naive, o).ToUnixTimeMilliseconds(), TakenSource.ExifAssumedLocal);
     }
+
+    private static DateTime? DateOf(string? text) =>
+        DateTime.TryParseExact(text?.Trim(), "yyyy:MM:dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) && at.Year >= 1900 ? at : null;
+
+    /// <summary>カメラ・スマホが動画に付ける名前。</summary>
+    [GeneratedRegex(@"^(DSC|IMG_|MVI_|PXL_|VID_|GOPR|G[HX]\d{6}|DJI_|C\d{4}\.)", RegexOptions.IgnoreCase)]
+    private static partial Regex CameraName();
 
     private static bool TryParseOffset(string s, out TimeSpan offset)
     {
@@ -141,10 +180,34 @@ public static class MediaInfo
     }
 }
 
+/// <summary>撮影地（度。北と東が正）。</summary>
+public readonly record struct GeoPoint(double Lat, double Lon)
+{
+    /// <summary>範囲の外と、位置を取れなかったカメラが書く 0,0 は null。</summary>
+    public static GeoPoint? Of(double lat, double lon) =>
+        double.IsFinite(lat) && double.IsFinite(lon) && Math.Abs(lat) <= 90 && Math.Abs(lon) <= 180 && (Math.Abs(lat) > 1e-4 || Math.Abs(lon) > 1e-4) ? new(lat, lon) : null;
+
+    /// <summary>ISO 6709 の「+35.6586+139.7454+010.000/」。度だけの書き方を読む。</summary>
+    public static GeoPoint? Parse(string text)
+    {
+        var second = text.IndexOfAny(['+', '-'], 1);
+        if (second < 0) return null;
+        var end = text.IndexOfAny(['+', '-', '/', '\0', 'C'], second + 1);
+        return double.TryParse(text.AsSpan(0, second), NumberStyles.Float, CultureInfo.InvariantCulture, out var lat)
+            && double.TryParse(text.AsSpan(second, (end < 0 ? text.Length : end) - second), NumberStyles.Float, CultureInfo.InvariantCulture, out var lon) ? Of(lat, lon) : null;
+    }
+}
+
+/// <param name="IsCamera">カメラ・スマホで撮ったもの。</param>
+/// <param name="Taken">撮影日時（撮った所の時計のまま）。</param>
+public readonly record struct PhotoInfo(bool IsCamera, DateTime? Taken, GeoPoint? Place);
+
 /// <summary>EXIF（TIFF の形）を、JPEG・TIFF・PNG・WebP・HEIF の中から探して、日時の欄だけ読む。</summary>
 internal static class ExifReader
 {
     public sealed record DateTags(string? Original, string? OffsetOriginal, string? Digitized, string? OffsetDigitized);
+
+    public sealed record Tags(DateTags Dates, string? Make, string? Model, GeoPoint? Place);
 
     private const int MaxExif = 4 * 1024 * 1024;
 
@@ -328,9 +391,9 @@ internal static class ExifReader
 
     // ---- TIFF ----
 
-    public static DateTags ReadDateTags(byte[] t)
+    public static Tags ReadTags(byte[] t)
     {
-        if (t.Length < 8) return new(null, null, null, null);
+        if (t.Length < 8) return new(new(null, null, null, null), null, null, null);
         var le = t[0] == 'I';
         uint U32(int at) => at + 4 <= t.Length ? (le ? BinaryPrimitives.ReadUInt32LittleEndian(t.AsSpan(at)) : BinaryPrimitives.ReadUInt32BigEndian(t.AsSpan(at))) : 0;
         ushort U16(int at) => at + 2 <= t.Length ? (le ? BinaryPrimitives.ReadUInt16LittleEndian(t.AsSpan(at)) : BinaryPrimitives.ReadUInt16BigEndian(t.AsSpan(at))) : (ushort)0;
@@ -363,7 +426,31 @@ internal static class ExifReader
         var ifd0 = Ifd(U32(4));
         var exif = ifd0.TryGetValue(0x8769, out var p) ? Ifd(U32(p.ValueAt)) : new();
         string? Find(ushort tag) => Ascii(exif, tag) ?? Ascii(ifd0, tag);
-        return new DateTags(Find(0x9003), Find(0x9011), Find(0x9004), Find(0x9012));
+        string? Name(ushort tag) => Ascii(ifd0, tag)?.Trim() is { Length: > 0 } name ? name : null;
+
+        // 場所：度・分・秒が 1 つずつ分数で入っている
+        double? Degrees(Dictionary<ushort, (ushort Type, uint Count, int ValueAt)> gps, ushort tag, ushort side, string minus)
+        {
+            if (!gps.TryGetValue(tag, out var f) || f.Type != 5 || f.Count < 1) return null;
+            double sum = 0, unit = 1;
+            for (var k = 0; k < Math.Min(f.Count, 3); k++, unit *= 60)
+            {
+                var at = (long)U32(f.ValueAt) + k * 8;
+                if (at + 8 > t.Length) return null;
+                var (top, under) = (U32((int)at), U32((int)at + 4));
+                if (under == 0)
+                {
+                    if (top != 0 || k == 0) return null;
+                    continue;
+                }
+                sum += (double)top / under / unit;
+            }
+            return Ascii(gps, side) is { Length: > 0 } s && s[0] == minus[0] ? -sum : sum;
+        }
+
+        var gpsIfd = ifd0.TryGetValue(0x8825, out var g) ? Ifd(U32(g.ValueAt)) : new();
+        var place = Degrees(gpsIfd, 2, 1, "S") is { } lat && Degrees(gpsIfd, 4, 3, "W") is { } lon ? GeoPoint.Of(lat, lon) : null;
+        return new(new(Find(0x9003), Find(0x9011), Find(0x9004), Find(0x9012)), Name(0x010F), Name(0x0110), place);
     }
 }
 
@@ -400,6 +487,52 @@ public static class Mp4
         return checked((long)(secs - From1904) * 1000);
     }
 
+    /// <summary>撮った端末の記録があるかと、場所。iPhone は moov/meta、Android は moov/udta の「©xyz」に書く。MP4・MOV でなければ null。</summary>
+    internal static (bool HasDevice, GeoPoint? Place)? ReadDevice(string path)
+    {
+        using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096);
+        if (FindBox(f, 0, f.Length, "moov") is not { } moov) return null;
+        var (device, place) = (false, (GeoPoint?)null);
+        byte[] Read((long Start, long End) box, int most)
+        {
+            var b = new byte[(int)Math.Clamp(box.End - box.Start, 0, most)];
+            f.Seek(box.Start, SeekOrigin.Begin);
+            f.ReadExactly(b);
+            return b;
+        }
+        if (FindBox(f, moov.Start, moov.End, "udta") is { } udta)
+        {
+            if (FindBox(f, udta.Start, udta.End, "©xyz") is { } xyz && Read(xyz, 256) is { Length: > 4 } text)
+                place = GeoPoint.Parse(Encoding.ASCII.GetString(text, 4, text.Length - 4)); // 先頭の 4 バイトは、長さと言語
+            device = FindBox(f, udta.Start, udta.End, "©mak") is not null || FindBox(f, udta.Start, udta.End, "©mod") is not null;
+        }
+        if (FindBox(f, moov.Start, moov.End, "meta") is { } meta)
+        {
+            // QuickTime の meta はふつうの箱、MP4 の meta は先頭に版と印の 4 バイトがある
+            var head = Read(meta, 8);
+            if (head.Length == 8 && Encoding.ASCII.GetString(head, 4, 4) != "hdlr") meta.Start += 4;
+            if (FindBox(f, meta.Start, meta.End, "keys") is { } keysBox && FindBox(f, meta.Start, meta.End, "ilst") is { } ilst)
+            {
+                var keys = Read(keysBox, 64 * 1024);
+                var at = 8;
+                for (uint n = 1; at + 8 <= keys.Length; n++)
+                {
+                    var size = (int)BinaryPrimitives.ReadUInt32BigEndian(keys.AsSpan(at));
+                    if (size < 8 || at + size > keys.Length) break;
+                    var key = Encoding.ASCII.GetString(keys, at + 8, size - 8);
+                    at += size;
+                    if (key is "com.apple.quicktime.make" or "com.apple.quicktime.model" or "com.android.manufacturer" or "com.android.model" or "com.android.version") device = true;
+                    var number = new byte[4];
+                    BinaryPrimitives.WriteUInt32BigEndian(number, n);
+                    if (key == "com.apple.quicktime.location.ISO6709" && FindBox(f, ilst.Start, ilst.End, Encoding.Latin1.GetString(number)) is { } item
+                        && FindBox(f, item.Start, item.End, "data") is { } data && Read(data, 256) is { Length: > 8 } value)
+                        place = GeoPoint.Parse(Encoding.ASCII.GetString(value, 8, value.Length - 8)); // 先頭の 8 バイトは、種類と地域
+                }
+            }
+        }
+        return (device, place);
+    }
+
     private static (long Start, long End)? FindBox(FileStream f, long start, long end, string kind)
     {
         var pos = start;
@@ -420,7 +553,7 @@ public static class Mp4
             }
             else if (size == 0) size = end - pos;
             if (size < header) return null;
-            if (Encoding.ASCII.GetString(h, 4, 4) == kind) return (pos + header, Math.Min(pos + size, end));
+            if (Encoding.Latin1.GetString(h, 4, 4) == kind) return (pos + header, Math.Min(pos + size, end));
             pos = checked(pos + size);
         }
         return null;

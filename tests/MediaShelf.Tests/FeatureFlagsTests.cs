@@ -9,7 +9,7 @@ public sealed class FeatureFlagsTests
     {
         var flags = new FeatureFlags(null, existing: true);
         Assert.All([Feature.Collect, Feature.Create, Feature.Phone, Feature.Comike, Feature.AiTags, Feature.Recovery], f => Assert.True(flags.IsOn(f)));
-        Assert.All(FeatureFlags.All, f => Assert.Equal(f.Id is Feature.Collections or Feature.Records or Feature.Watch or Feature.Recommend or Feature.SimilarVideos or Feature.ContentSearch or Feature.SemanticSearch or Feature.Transcripts, new FeatureFlags(null, existing: false).IsOn(f.Id))); // 新しく入れた人は、選んでから
+        Assert.All(FeatureFlags.All, f => Assert.Equal(f.Id is Feature.Collections or Feature.Photos or Feature.Records or Feature.Watch or Feature.Recommend or Feature.SimilarVideos or Feature.ContentSearch or Feature.SemanticSearch or Feature.Transcripts, new FeatureFlags(null, existing: false).IsOn(f.Id))); // 新しく入れた人は、選んでから
     }
 
     [Fact]

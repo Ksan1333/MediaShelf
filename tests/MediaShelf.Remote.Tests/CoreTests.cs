@@ -318,6 +318,46 @@ internal static class CoreTests
         Check.Eq(TakenOf("z.mp4", bytes), null);
     }
 
+    // ---- カメラで撮ったものか・場所 ----
+
+    private static PhotoInfo PhotoOf(string name, byte[] bytes)
+    {
+        using var t = new TempDir();
+        var p = t.Combine(name);
+        File.WriteAllBytes(p, bytes);
+        return MediaInfo.ReadPhoto(p, Jst);
+    }
+
+    [Test]
+    public static void PhotosAreKnownByTheCameraRecord()
+    {
+        var dated = PhotoOf("a.jpg", Samples.JpegWithExif("2024:07:12 21:52:03", "+02:00"));
+        Check.Eq(dated, new PhotoInfo(true, new DateTime(2024, 7, 12, 21, 52, 3), null)); // 撮った所の時計のまま
+        var placed = PhotoOf("b.tif", Samples.TiffWithPlace("Kakuu 1", (35, 30, 36), 'N', (139, 45, 0), 'E'));
+        Check.True(placed is { IsCamera: true, Taken: null });
+        Check.True(Math.Abs(placed.Place!.Value.Lat - 35.51) < 1e-6 && Math.Abs(placed.Place.Value.Lon - 139.75) < 1e-6);
+        Check.True(PhotoOf("c.tif", Samples.TiffWithPlace("x", (10, 0, 0), 'S', (20, 0, 0), 'W')).Place is { Lat: -10, Lon: -20 });
+        Check.Eq(PhotoOf("d.tif", Samples.TiffWithPlace("x", (0, 0, 0), 'N', (0, 0, 0), 'E')).Place, null); // 位置を取れなかった
+        Check.Eq(PhotoOf("e.tif", Samples.TiffWithPlace("x", (99, 0, 0), 'N', (0, 0, 0), 'E')).Place, null); // 壊れている
+        Check.Eq(PhotoOf("f.jpg", Samples.TinyJpeg), default);
+        Check.Eq(PhotoOf("g.heic", "not really heic at all"u8.ToArray()), default);
+    }
+
+    [Test]
+    public static void VideosNeedADeviceOrACameraName()
+    {
+        foreach (var apple in new[] { true, false })
+        {
+            var video = PhotoOf("a.mov", Samples.Mp4WithPlace(1_795_006_323, "+35.6586+139.7454+010.000/", apple));
+            Check.True(video is { IsCamera: true, Taken: not null, Place: { Lat: 35.6586, Lon: 139.7454 } }, $"apple={apple}: {video}");
+        }
+        Check.False(PhotoOf("架空の動画.mp4", Samples.Mp4WithCreated(1_795_006_323)).IsCamera); // 書き出しただけの動画
+        Check.True(PhotoOf("DSC_0001.mp4", Samples.Mp4WithCreated(1_795_006_323)).IsCamera);
+        Check.Eq(GeoPoint.Parse("-33.8-151.2/"), new GeoPoint(-33.8, -151.2));
+        Check.Eq(GeoPoint.Parse("+35.6"), null);
+        Check.Eq(GeoPoint.Parse("+00.0000+000.0000/"), null);
+    }
+
     // ---- 日時の読み書き ----
 
     [Test]
