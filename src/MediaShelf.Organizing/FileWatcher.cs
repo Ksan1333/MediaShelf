@@ -74,6 +74,7 @@ public static class FileWatcher
         while ((count = stream.Read(buffer, 0, buffer.Length)) > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            Core.Jobs.JobPause.Checkpoint();
             hash.AppendData(buffer, 0, count);
             progress?.Report(read += count);
         }

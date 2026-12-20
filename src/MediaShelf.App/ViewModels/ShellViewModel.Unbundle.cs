@@ -33,7 +33,7 @@ public sealed partial class ShellViewModel
     /// <summary>手が空いていれば 1 シリーズだけ変える。変えたら true（idle は最後に触ってからの時間。テストで差し替える）。</summary>
     internal async Task<bool> UnbundleNextAsync(Func<TimeSpan> idle, CancellationToken ct)
     {
-        if (idle() < UnbundleIdle || IsScanning || IsExecuting || HasActivities || IsVideoOpen || _rewritingBundle)
+        if (idle() < UnbundleIdle || IsScanning || IsExecuting || HasActivities || (Group?.Shells ?? [this]).Any(s => s.IsPlayingVideo) || _rewritingBundle)
             return false;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var watching = StopWhenTouchedAsync(idle, stop);

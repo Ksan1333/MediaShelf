@@ -207,11 +207,11 @@ public sealed partial class ShellViewModel
         {
             if (IsLoose(value.Work))
             {
-                if (_playerWork?.Work.Id != value.Work.Id)
+                if (!IsVideoOpen || _playerWork?.Work.Id != value.Work.Id)
                     _ = OpenLooseRowAsync(value); // ライブラリの外の動画（v1.14.1）
                 return;
             }
-            if (_playerWork?.Work.Id != value.Work.Id)
+            if (!IsVideoOpen || _playerWork?.Work.Id != value.Work.Id)
             {
                 ++_viewerOpen;
                 _viewerLoadingId = null;
@@ -482,12 +482,7 @@ public sealed partial class ShellViewModel
         {
             _syncingSelection = false;
         }
-        SyncPickMarks();
-        if (_thumbnails is not null)
-        {
-            foreach (var row in ViewerItems.Where(r => r.Thumbnail is null).Take(200))
-                _ = LoadThumbnailAsync(row);
-        }
+        SyncPickMarks(); // サムネイルは、左の一覧で見えた行だけが頼む（先に 200 件を読ませると、開いた動画・本と HDD を取り合う）
     }
 
     /// <summary>Ctrl+← / → : 一覧で前後にある同じ種類の作品（マンガ・画像の投稿）を開く。まとめた書庫の巻を開いているときは、まず書庫の中の前後の巻（ADR 0012）。</summary>

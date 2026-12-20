@@ -536,6 +536,36 @@ public sealed class OpenFileTests : IDisposable
         Assert.Equal(1, started());
     }
 
+    /// <summary>ごみ箱を連打しても、見ていた 1 枚だけを消す。手を止めてから押せば、次の 1 枚を消す。</summary>
+    [Fact]
+    public async Task LooseFile_PressingDeleteRepeatedly_RecyclesOnlyTheOneShown()
+    {
+        var recycle = new FakeRecycleBin();
+        var (shell, folder, ext, _) = await OpenLooseImages(new ScriptedDialogs(), recycle);
+        var now = 10_000L;
+        shell.DeletePressClock = () => now;
+
+        for (var i = 0; i < 6; i++, now += 400) // 押し続けて 2 秒を超えても
+            await shell.WorkActionCommand.ExecuteAsync("delete");
+        Assert.Equal([Path.Combine(folder, "い" + ext)], recycle.Recycled);
+        Assert.Equal("う" + ext, shell.ViewerCurrent?.Title);
+
+        now += 1000;
+        await WaitUntilShown(shell);
+        await shell.WorkActionCommand.ExecuteAsync("delete");
+        Assert.Equal(2, recycle.Recycled.Count);
+    }
+
+    private static async Task WaitUntilShown(ShellViewModel shell)
+    {
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (shell.Viewer is { IsPageLoading: true })
+        {
+            Assert.True(DateTime.UtcNow < until, "次の画像が映らない");
+            await Task.Delay(20);
+        }
+    }
+
     /// <summary>
     /// 2026-11-20 ユーザー指摘「削除の取り消しができない」: ビューアで消したファイルも Ctrl+Z でごみ箱から戻す。
     /// 左の一覧（同じフォルダーの画像）にも元の位置に戻り、前後へ送れる。見ている画像はそのまま。

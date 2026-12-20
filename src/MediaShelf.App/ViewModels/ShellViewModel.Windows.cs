@@ -139,13 +139,13 @@ public sealed partial class ShellViewModel
         if (!ScreenTabs.Contains(tab) || (ScreenTabs.Count <= 1 && !allowLast))
             return null;
         WorkRow? video = null;
+        if (Player is { IsVideo: true } && ReferenceEquals(tab, _playerTab))
+        {
+            video = _playerWork;
+            StopPlayer();
+        }
         if (ReferenceEquals(tab, _activeTab))
         {
-            if (IsVideoOpen && _playerWork is { } playing)
-            {
-                video = playing;
-                StopPlayer();
-            }
             if (ScreenTabs.Count > 1)
             {
                 var index = ScreenTabs.IndexOf(tab);

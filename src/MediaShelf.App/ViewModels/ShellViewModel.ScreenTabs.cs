@@ -33,6 +33,12 @@ public sealed partial class ScreenTab : ObservableObject
     /// </summary>
     public ParkedViewer? Viewer { get; set; }
 
+    /// <summary>このタブの動画で絞っていた左の一覧（ほかのタブに移った間だけ。動画は止めずに流したまま）。</summary>
+    public (IReadOnlyList<WorkRow>? List, string Label) VideoList { get; set; }
+
+    /// <summary>一覧の場所の名前（見ている作品の名前にしている間に、ほかのタブから動画を止めたら戻す）。</summary>
+    public (string Title, string Glyph, object? TileKey, string Path)? Place { get; set; }
+
     [ObservableProperty]
     public partial string Title { get; set; } = "";
 
@@ -103,8 +109,13 @@ public sealed partial class ShellViewModel
         tab.IsActive = true;
         ApplyTabState(tab);
         RestoreViewer(tab);
+        if (IsVideoOpen)
+            (_viewerList, _viewerListLabel) = tab.VideoList;
+        if (Player is { IsVideo: true })
+            NotifyVideoShown(); // 動画は、開いたタブにいる間だけ出す
         OnPropertyChanged(nameof(ActiveTab));
         SaveSettings();
+        _ = LeaveViewerOnlyIfNothingOpenAsync(); // ビュワーだけで起動したあと、一覧のタブへ移った
     }
 
     /// <summary>今の場所を今のタブに写す。</summary>
@@ -222,6 +233,7 @@ public sealed partial class ShellViewModel
         _activeTab.Glyph = host.Glyph;
         _activeTab.TileKey = host;
         _activeTab.Path = path;
+        _activeTab.Place = (title, host.Glyph, host, path);
     }
 
     private void RefreshTabClose()
@@ -338,6 +350,15 @@ public sealed partial class ShellViewModel
     {
         ++_viewerOpen; // 読み込み中の作品は、ほかのタブに移ったら開かない
         _viewerLoadingId = null;
+        if (IsVideoOpen)
+        {
+            tab.VideoList = (_viewerList, _viewerListLabel);
+            _viewerList = null;
+            _switchingTab = _syncingSelection = true; // しまうタブの名前は、見ている動画のまま残す
+            ViewerCurrent = null;
+            _switchingTab = _syncingSelection = false;
+            return;
+        }
         if (Viewer is not { } viewer)
             return;
         if (_viewerWork is { } book)
@@ -376,9 +397,11 @@ public sealed partial class ShellViewModel
         UpdateTabTitle();
     }
 
-    /// <summary>閉じるタブにしまってあったビューアを閉じる。</summary>
+    /// <summary>閉じるタブにしまってあったビューアと、流したままの動画を閉じる。</summary>
     private void DisposeParkedViewer(ScreenTab tab)
     {
+        if (IsVideoAway && ReferenceEquals(tab, _playerTab))
+            StopPlayer();
         if (tab.Viewer is not { } parked)
             return;
         tab.Viewer = null;

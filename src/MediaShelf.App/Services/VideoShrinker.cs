@@ -197,6 +197,7 @@ public sealed partial class VideoShrinker(string ffmpeg)
             {
             }
         });
+        using var rest = ProcessRest.Follow(process);
         var text = process.StandardError.ReadToEndAsync(CancellationToken.None);
         while (process.StandardOutput.ReadLine() is { } line)
             if (line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var us))

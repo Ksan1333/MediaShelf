@@ -20,6 +20,7 @@ public sealed class MiniPlayerLayoutTests
         public string TimeText => "1:02:03 / 4:56:07";
         public string SpeedText => "1x";
         public bool HasManyItems => true;
+        public bool IsVideo => false;
         public double SeekMaximum => 296;
         public double SeekPosition { get; set; } = 83;
         public double Volume { get; set; } = 70;

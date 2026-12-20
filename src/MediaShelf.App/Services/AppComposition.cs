@@ -148,7 +148,7 @@ public static class AppComposition
         _ = drives.RefreshAsync();
         return new(library, new ShellFileOpener(), new WpfDialogService(), thumbnails,
             new ViewSettingsStore(Path.Combine(dataDirectory, "settings.json")), dataDirectory: dataDirectory,
-            players: new MpvPlayerFactory(Path.Combine(dataDirectory, "shaders")), games: new ProcessGameLauncher(),
+            players: new MpvPlayerFactory(Path.Combine(dataDirectory, "shaders"), seconds => Collect.CrashLog.Write($"動画が読み込みを待って止まった {seconds:0.0} 秒")), games: new ProcessGameLauncher(),
             flashPlayer: Path.Combine(AppContext.BaseDirectory, "ruffle", "ruffle.exe"), // ADR 0005
             drives: drives)
         {

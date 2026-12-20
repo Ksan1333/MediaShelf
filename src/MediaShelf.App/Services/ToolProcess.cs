@@ -38,6 +38,7 @@ internal static class ToolProcess
             {
             }
         });
+        using var rest = ProcessRest.Follow(process);
         var output = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, CancellationToken.None); // 読まないと、道具が書けずに止まる
         var last = new Queue<string>();
         while (process.StandardError.ReadLine() is { } text)

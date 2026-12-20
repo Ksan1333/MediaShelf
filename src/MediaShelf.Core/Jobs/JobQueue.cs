@@ -52,6 +52,15 @@ public sealed class BackgroundJob
     internal long Order { get; set; }
     internal bool PausedByOwner { get; set; }
     internal bool HoldsTurn { get; set; }
+
+    /// <summary>休む番か（長く読むループが、鍵を取らずに見る）。</summary>
+    internal bool ShouldRest
+    {
+        get => Volatile.Read(ref _shouldRest);
+        set => Volatile.Write(ref _shouldRest, value);
+    }
+
+    private bool _shouldRest;
     internal bool Selected { get; set; }
     internal bool NeedsRun { get; set; } = true;
     internal TaskCompletionSource? Waiter { get; set; }
@@ -63,6 +72,7 @@ public sealed class BackgroundJob
 /// <summary>
 /// 裏の作業の列。優先 → 入った順に、使うもの（物理ディスク・GPU）が空いている作業だけを動かす。
 /// 札は 1 つのファイルを読む間だけ持つので、先の作業が来ると、今のファイルを読み終えたところで替わる。
+/// 休むとき（持ち主が休ませた・動画を見ているなど）は、ファイルの途中でも止まって札を返す（<see cref="JobPause"/>）。
 /// </summary>
 public sealed class JobQueue : IAsyncDisposable
 {
@@ -283,6 +293,8 @@ public sealed class JobQueue : IAsyncDisposable
             return "休ませています";
         if (_restUntil > _time.GetUtcNow())
             return "すべて休んでいます";
+        if (_conditions.Playing)
+            return "動画を見ている間は休みます"; // 同じ HDD を読むと動画が止まるので、持ち主が始めた作業も
         if (job.Priority == JobPriority.Started)
             return null;
         if (_conditions.Hidden)
@@ -317,9 +329,11 @@ public sealed class JobQueue : IAsyncDisposable
                     (job.State, job.Reason) = (JobState.Waiting, "準備ができると続けます");
                     continue;
                 }
-                if (RestReason(job) is { } rest)
+                var reason = RestReason(job);
+                job.ShouldRest = reason is not null;
+                if (reason is { } rest)
                 {
-                    // 今のファイルを読み終えるまでは動いている
+                    // 今のファイルの区切りで止まる（JobPause）まで、または読み終えるまでは動いている
                     (job.State, job.Reason) = (job.HoldsTurn ? JobState.Running : JobState.Resting, rest);
                     continue;
                 }
@@ -425,6 +439,18 @@ public sealed class JobQueue : IAsyncDisposable
         return new Turn(this, job);
     }
 
+    /// <summary>ファイルの途中で休む: 札を返し、続けてよくなったら、もう一度もらう（返すのは前にもらった Turn）。</summary>
+    internal void RestHere(BackgroundJob job)
+    {
+        lock (_gate)
+        {
+            if (!job.HoldsTurn)
+                return; // 札を返したあとの後片付け
+            job.HoldsTurn = false;
+        }
+        NextAsync(job, job.Resources).GetAwaiter().GetResult();
+    }
+
     /// <summary>持ち主が押して始めた作業は休まない代わりに、使われている間は同じ長さだけ間を空けて、読む速さを半分にする。</summary>
     internal bool IsHalfSpeed(BackgroundJob job)
     {
@@ -507,6 +533,7 @@ public sealed class JobTurns
     private static readonly TimeSpan ShortestGap = TimeSpan.FromMilliseconds(50);
 
     private readonly JobQueue _queue;
+    private readonly Lock _resting = new();
     private TimeSpan _owed;
 
     internal JobTurns(JobQueue queue, BackgroundJob job) => (_queue, Job) = (queue, job);
@@ -524,6 +551,7 @@ public sealed class JobTurns
         using (await _queue.NextAsync(Job, resources).ConfigureAwait(false))
         {
             started = _queue.Time.GetTimestamp();
+            JobPause.Enter(this);
             await work(Cancel).ConfigureAwait(false);
         }
         _owed = _queue.IsHalfSpeed(Job) ? _owed + _queue.Time.GetElapsedTime(started) : TimeSpan.Zero;
@@ -532,6 +560,16 @@ public sealed class JobTurns
         var gap = _owed < LongestGap ? _owed : LongestGap;
         _owed = TimeSpan.Zero;
         await Task.Delay(gap, _queue.Time, Cancel).ConfigureAwait(false);
+    }
+
+    /// <summary>休む番なら、続けてよくなるまで待つ（並べて読んでいるときは、1 つが待ち、ほかはそれを待つ）。</summary>
+    internal void RestHere()
+    {
+        if (!Job.ShouldRest)
+            return;
+        lock (_resting)
+            if (Job.ShouldRest)
+                _queue.RestHere(Job);
     }
 
     /// <summary><see cref="RunAsync"/> の、待たずに書けない処理（並べて読まない、ふつうの処理）から呼ぶ形。画面のスレッドでは呼ばない。</summary>

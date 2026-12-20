@@ -23,6 +23,7 @@ public sealed class MpvPlayer : IMediaPlayer
         ("track-list", LibMpv.Format.String),
         ("chapter-list", LibMpv.Format.String),
         ("chapter", LibMpv.Format.Int64),
+        ("paused-for-cache", LibMpv.Format.Flag),
     ];
 
     private readonly nint _handle;
@@ -32,6 +33,7 @@ public sealed class MpvPlayer : IMediaPlayer
     private bool _destroyed;
     private bool _loaded;
     private long _lastMouseMove;
+    private long _waitStarted;
 
     private MpvPlayer(nint handle)
     {
@@ -58,6 +60,9 @@ public sealed class MpvPlayer : IMediaPlayer
     public event Action? FileLoaded;
     public event Action<PlaybackEnd>? Ended;
     public event Action<PlayerInput>? Input;
+
+    /// <summary>再生の途中で、読み込みを待って止まった（止まっていた秒数）。</summary>
+    public event Action<double>? Stalled;
 
     /// <param name="shaderCache">映像を描く部品（シェーダー）の控えを置くフォルダー。なければ、動画を開くたびに作り直す（0.3〜0.4 秒遅くなる）。</param>
     public static MpvPlayer Create(PlayerOptions options, string? shaderCache = null)
@@ -144,6 +149,28 @@ public sealed class MpvPlayer : IMediaPlayer
                 yield return ("gpu-shader-cache-dir", shaderCache); // config=no だと、置き場所を渡さない限り控えを残さない
         }
         yield return ("force-window", "no");
+        if (options.ReadAheadMb > 0)
+        {
+            // mpv は PC の中のファイルを約 1 秒分しか先読みしないので、HDD がほかの読み書きで詰まると止まる。いつもメモリにためておく
+            yield return ("cache", "yes");
+            yield return ("demuxer-max-bytes", options.ReadAheadMb.ToString(CultureInfo.InvariantCulture) + "MiB");
+            yield return ("demuxer-max-back-bytes", (options.ReadAheadMb / 4).ToString(CultureInfo.InvariantCulture) + "MiB"); // 少し戻るときは読み直さない
+            yield return ("stream-buffer-size", "2MiB"); // 1 回に大きく読み、HDD の頭の動きを減らす
+        }
+    }
+
+    public bool HasReadAhead(double seconds)
+    {
+        lock (_gate)
+            return _disposed || LibMpv.Property(_handle, "demuxer-cache-idle") == "yes"
+                || double.TryParse(LibMpv.Property(_handle, "demuxer-cache-duration"), CultureInfo.InvariantCulture, out var ahead) && ahead >= seconds;
+    }
+
+    /// <summary>今の値（テスト・記録用）。</summary>
+    internal string? Get(string name)
+    {
+        lock (_gate)
+            return _disposed ? null : LibMpv.Property(_handle, name);
     }
 
     public void Load(string path, double start = 0, bool paused = false)
@@ -156,6 +183,8 @@ public sealed class MpvPlayer : IMediaPlayer
     public void SetPaused(bool paused) => Send("set", "pause", paused ? "yes" : "no");
 
     public void Seek(double seconds) => Send("seek", Number(Math.Max(0, seconds)), "absolute+exact");
+
+    public void SeekNear(double seconds) => Send("seek", Number(Math.Max(0, seconds)), "absolute+keyframes");
 
     public void SetVolume(double volume) => Send("set", "volume", Number(Math.Clamp(volume, 0, 100)));
 
@@ -329,6 +358,18 @@ public sealed class MpvPlayer : IMediaPlayer
             case "chapter":
                 Chapter = has && Marshal.ReadInt64(property.Data) is var chapter and >= 0 ? (int)chapter : null;
                 break;
+            case "paused-for-cache":
+                var waiting = has && Marshal.ReadInt32(property.Data) != 0;
+                if (waiting && _loaded)
+                    _waitStarted = Environment.TickCount64;
+                else if (!waiting && _waitStarted is > 0 and var began)
+                {
+                    _waitStarted = 0;
+                    var seconds = (Environment.TickCount64 - began) / 1000.0;
+                    if (Stalled is { } stalled)
+                        stalled(seconds);
+                }
+                return;
             case "track-list":
                 Tracks = has ? ParseTracks(ReadString(property.Data)) : [];
                 break;
@@ -440,7 +481,13 @@ public sealed class MpvPlayer : IMediaPlayer
     }
 }
 
-public sealed class MpvPlayerFactory(string? shaderCache = null) : IMediaPlayerFactory
+public sealed class MpvPlayerFactory(string? shaderCache = null, Action<double>? stalled = null) : IMediaPlayerFactory
 {
-    public IMediaPlayer Create(PlayerOptions options) => MpvPlayer.Create(options, shaderCache);
+    public IMediaPlayer Create(PlayerOptions options)
+    {
+        var player = MpvPlayer.Create(options, shaderCache);
+        if (stalled is not null)
+            player.Stalled += stalled;
+        return player;
+    }
 }

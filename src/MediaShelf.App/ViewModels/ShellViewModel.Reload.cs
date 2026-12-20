@@ -210,33 +210,57 @@ public sealed partial class ShellViewModel
     /// <summary>表示された項目のサムネイルをバックグラウンドで作る（UI スレッドでデコードしない）。</summary>
     private async Task LoadThumbnailAsync(WorkRow row)
     {
-        if (_thumbnails is not null && IsLoose(row.Work) && row.Work.Unit == WorkUnit.File)
+        if (_thumbnails is not { } thumbnails)
+            return;
+        var work = row.Work;
+        if (IsLoose(work) && work.Unit == WorkUnit.File)
         {
-            // ライブラリの外のファイル（v1.13.0）はパスと更新日時でサムネイルを作る（2026-11-13: フォルダー画面のファイルも。並べて作る数を絞る）
-            var loose = row.Work;
-            await _thumbnailGate.WaitAsync();
-            try
-            {
-                ShowThumbnail(row, await Task.Run(() => _thumbnails.LoadFile(loose.SourcePath, loose.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture))));
-            }
-            finally
-            {
-                _thumbnailGate.Release();
-            }
-            return;
+            // ライブラリの外のファイル（v1.13.0）はパスと更新日時でサムネイルを作る
+            var stamp = work.UpdatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            ShowThumbnail(row, await ReadThumbnailAsync(() => thumbnails.LoadCachedFile(work.SourcePath, stamp), () => thumbnails.MakeFile(work.SourcePath, stamp)));
         }
-        if (_thumbnails is null || RootPathOf(row) is not { } rootPath)
-            return;
+        else if (RootPathOf(row) is { } rootPath)
+        {
+            ShowThumbnail(row, await ReadThumbnailAsync(() => thumbnails.LoadCached(work), () => thumbnails.Make(work, rootPath)));
+        }
+    }
+
+    /// <summary>作ってあるものはすぐ出す。元のファイルを読んで作るものは、動画を見ている間は動画に譲る。</summary>
+    internal async Task<System.Windows.Media.Imaging.BitmapSource?> ReadThumbnailAsync(Func<System.Windows.Media.Imaging.BitmapSource?> cached,
+        Func<System.Windows.Media.Imaging.BitmapSource?> make)
+    {
         await _thumbnailGate.WaitAsync();
         try
         {
-            ShowThumbnail(row, await Task.Run(() => _thumbnails.Load(row.Work, rootPath)));
+            if (await Task.Run(cached) is { } ready)
+                return ready;
+            if (!IsAnyVideoWatched)
+                return await Task.Run(make);
         }
         finally
         {
             _thumbnailGate.Release();
         }
+        await _sparingGate.WaitAsync(); // 1 つずつ、動画の先読みに余裕があるときだけ、低い優先度で読む
+        try
+        {
+            while (Watched is { } player && !await Task.Run(() => player.HasReadAhead(SpareSeconds)))
+                await Task.Delay(300);
+            return await Task.Run(() => IsAnyVideoWatched ? BackgroundIo.Run(make) : make());
+        }
+        finally
+        {
+            _sparingGate.Release();
+        }
     }
+
+    /// <summary>これだけ先まで読んであれば、その間にほかのファイルを 1 つ読んでも動画は止まらない。</summary>
+    private const double SpareSeconds = 20;
+    private readonly SemaphoreSlim _sparingGate = new(1);
+
+    private PlayerViewModel? Watched => (Group?.Shells ?? [this]).FirstOrDefault(s => s.IsWatchingVideo)?.Player;
+
+    private bool IsAnyVideoWatched => Watched is not null;
 
     /// <summary>表示中の全項目のサムネイルを同期で読み込む（画面書き出し用）。</summary>
     public void LoadAllThumbnails() => LoadThumbnailsNow(Works);

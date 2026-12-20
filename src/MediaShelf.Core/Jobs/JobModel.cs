@@ -41,6 +41,10 @@ public sealed record JobResource(string Key, int Limit, string Label)
 public sealed record JobConditions
 {
     public bool Viewing { get; init; }
+
+    /// <summary>動画を流している（一時停止でない）。持ち主が始めた作業も、ファイルの途中で休む。</summary>
+    public bool Playing { get; init; }
+
     public bool Gaming { get; init; }
     public bool FullScreen { get; init; }
     public bool OnBattery { get; init; }

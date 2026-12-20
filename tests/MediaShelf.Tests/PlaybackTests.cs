@@ -134,6 +134,52 @@ public sealed class PlaybackTests : IDisposable
         Assert.False(player.IsPaused);
     }
 
+    /// <summary>再生の途中でディスクが 4 秒固まっても、先読みした分で流れ続ける（mpv の既定の先読みでは止まる）。</summary>
+    [Fact]
+    public async Task Mpv_KeepsPlaying_WhileTheDiskIsStuck()
+    {
+        var video = _temp.Combine("架空の動画.mkv");
+        TestMedia.WriteVideo(video, seconds: 14, width: 1280, height: 720);
+        async Task<(double Moved, int Waits)> PlayAsync(int readAhead)
+        {
+            var zip = _temp.Combine($"先読み {readAhead}.zip");
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+                archive.CreateEntryFromFile(video, "a.mkv", CompressionLevel.NoCompression);
+            using var free = new ManualResetEventSlim(true);
+            ZipMedia.SlowDisks[zip] = () => free.Wait(Timeout);
+            var waits = 0;
+            using var player = MpvPlayer.Create(Headless() with { ReadAheadMb = readAhead });
+            player.Stalled += _ => Interlocked.Increment(ref waits);
+            player.Load(ZipMedia.Url(zip, "a.mkv"));
+            await WaitUntil(() => player.Position > 2, "再生が進む");
+            free.Reset();
+            var from = player.Position;
+            await Task.Delay(4000);
+            var moved = player.Position - from;
+            free.Set();
+            player.Dispose();
+            await player.Closed.WaitAsync(Timeout);
+            return (moved, waits);
+        }
+
+        var results = await Task.WhenAll(PlayAsync(0), PlayAsync(PlayerOptions.ShortReadAhead));
+
+        Assert.True(results[0].Moved < 3, $"まねた詰まりで、前の設定は止まる: {results[0]}");
+        Assert.True(results[1].Moved > 3.5 && results[1].Waits == 0, $"先読みした分で流れ続ける: {results[1]}");
+    }
+
+    /// <summary>PC の中のファイルも、終わりまで（または決めた量まで）先に読んでおく。</summary>
+    [Fact]
+    public async Task Mpv_ReadsFarAhead_OfAFileOnThisPc()
+    {
+        var video = _temp.Combine("架空の動画.mkv");
+        TestMedia.WriteVideo(video, seconds: 30);
+        using var player = MpvPlayer.Create(Headless());
+        player.Load(video);
+        await WaitUntil(() => double.TryParse(player.Get("demuxer-cache-duration"), System.Globalization.CultureInfo.InvariantCulture, out var ahead) && ahead > 20, "先読み");
+        Assert.True(player.Position < 10);
+    }
+
     /// <summary>2026-11-22 動画カードのスクラブ: 途中のコマを位置ごとに JPEG に書く（日本語のパス・ウィンドウなし）。</summary>
     [Fact]
     public void VideoFrames_WritesAFramePerPosition()
@@ -469,6 +515,85 @@ public sealed class PlaybackTests : IDisposable
         shell.Reload();
         TestShell.ShowAllMedia(shell);
         return (library, shell, factory);
+    }
+
+    /// <summary>動画は開いたタブのもの: 新しいタブにはかぶせず、流したまま下の再生バーに出し、戻るとそのまま見られる。</summary>
+    [Fact]
+    public async Task Video_StaysInItsTab_AndKeepsPlayingWhileAnotherTabIsShown()
+    {
+        var (_, shell, factory) = DemoShell(new FakeFactory());
+        var row = Row(shell, "架空の動画作品");
+        var place = shell.ActiveTab.Title;
+        await shell.OpenCommand.ExecuteAsync(row);
+        var player = Assert.IsType<PlayerViewModel>(shell.Player);
+        var tab = shell.ActiveTab;
+        Assert.Equal((true, row.Title), (shell.IsVideoOpen, tab.Title));
+
+        shell.NewTabCommand.Execute(null);
+        Assert.Equal((false, true, true, false), (shell.IsVideoOpen, shell.IsMediaListVisible == false, shell.ShowMiniPlayerBar, shell.IsSheetVisible));
+        Assert.Equal(("ホーム", row.Title), (shell.ActiveTab.Title, tab.Title));
+        Assert.Same(player, shell.Player); // 止めない
+        Assert.Null(shell.ViewerCurrent);
+
+        shell.ReturnToVideoCommand.Execute(null);
+        Assert.Same(tab, shell.ActiveTab);
+        Assert.Equal((true, false, row.Title), (shell.IsVideoOpen, shell.ShowMiniPlayerBar, tab.Title));
+        Assert.Equal(row.Work.Id, shell.ViewerCurrent?.Work.Id);
+        Assert.Single(factory.Created); // 読み直していない
+
+        // ほかのタブから止めると、動画のタブは一覧の名前に戻る
+        shell.NextTabCommand.Execute(null);
+        player.CloseCommand.Execute(null);
+        Assert.Equal((null, false, place), (shell.Player, shell.ShowMiniPlayerBar, tab.Title));
+    }
+
+    [Fact]
+    public async Task Video_StopsWithItsTab_AndOpeningItAgainReturnsToThatTab()
+    {
+        var (_, shell, factory) = DemoShell(new FakeFactory());
+        var row = Row(shell, "架空の動画作品");
+        await shell.OpenCommand.ExecuteAsync(row);
+        var tab = shell.ActiveTab;
+        shell.DuplicateTabCommand.Execute(null);
+        Assert.True(shell.IsVideoAway);
+        await shell.OpenCommand.ExecuteAsync(row); // ほかのタブで流している動画
+        Assert.Same(tab, shell.ActiveTab);
+        Assert.Single(factory.Created);
+
+        shell.NextTabCommand.Execute(null);
+        shell.CloseTabCommand.Execute(tab);
+        Assert.Null(shell.Player);
+        Assert.Single(shell.ScreenTabs);
+
+        // 今のタブを閉じても、動画は次のタブに残らない
+        await shell.OpenCommand.ExecuteAsync(row);
+        shell.NewTabCommand.Execute(null);
+        shell.PreviousTabCommand.Execute(null);
+        Assert.True(shell.IsVideoOpen);
+        shell.CloseTabCommand.Execute(null);
+        Assert.Equal((null, false), (shell.Player, shell.IsVideoOpen));
+    }
+
+    /// <summary>動画を見ている間、元のファイルを読むサムネイルは、先読みに余裕ができるまで待つ（作ってあるものはすぐ出す）。</summary>
+    [Fact]
+    public async Task Thumbnails_LetThePlayingVideoReadFirst()
+    {
+        var (_, shell, factory) = DemoShell(new FakeFactory());
+        await shell.OpenCommand.ExecuteAsync(Row(shell, "架空の動画作品"));
+        var fake = factory.Created.Single().Fake;
+        fake.ReadAhead = 3;
+        var image = System.Windows.Media.Imaging.BitmapSource.Create(1, 1, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, new byte[4], 4);
+        image.Freeze();
+        Assert.True(shell.IsWatchingVideo);
+        Assert.Same(image, await shell.ReadThumbnailAsync(() => image, () => throw new InvalidOperationException("読まない")).WaitAsync(Timeout));
+
+        var made = 0;
+        var waiting = shell.ReadThumbnailAsync(() => null, () => { Interlocked.Increment(ref made); return image; });
+        await Task.Delay(700);
+        Assert.Equal(0, made);
+        fake.ReadAhead = 60;
+        Assert.Same(image, await waiting.WaitAsync(Timeout));
+        shell.ClosePlayerCommand.Execute(null);
     }
 
     private static WorkRow Row(ShellViewModel shell, string title) => shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal));
@@ -1304,6 +1429,8 @@ public sealed class PlaybackTests : IDisposable
     /// <summary>破棄されたかを数えるための包み。</summary>
     private sealed class TrackedPlayer(IMediaPlayer inner) : IMediaPlayer
     {
+        public FakePlayer Fake => (FakePlayer)inner;
+        public bool HasReadAhead(double seconds) => inner.HasReadAhead(seconds);
         public bool IsDisposed { get; private set; }
         public IMediaPlayer Inner => inner;
         public double Position => inner.Position;
@@ -1352,6 +1479,8 @@ public sealed class PlaybackTests : IDisposable
         public double LoadedStart { get; private set; }
         public int Loads { get; private set; }
         public double? SeekedTo { get; private set; }
+        public double ReadAhead { get; set; } = double.MaxValue;
+        public bool HasReadAhead(double seconds) => ReadAhead >= seconds;
         public (TrackKind, long?)? Selected { get; private set; }
         public int? ChapterSet { get; private set; }
 

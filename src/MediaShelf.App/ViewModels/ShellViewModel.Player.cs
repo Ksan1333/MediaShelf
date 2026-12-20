@@ -27,7 +27,19 @@ public sealed partial class ShellViewModel
     public partial PlayerViewModel? Player { get; private set; }
 
     /// <summary>動画のプレイヤーを出している（一覧の上に重ねる。サイドバーにはメディアの一覧）。</summary>
-    public bool IsVideoOpen => Player is { IsVideo: true };
+    public bool IsVideoOpen => Player is { IsVideo: true } && ReferenceEquals(_playerTab, _activeTab);
+
+    /// <summary>動画を開いたまま、ほかのタブに移っている（流したままにし、画面の下の再生バーで操作する）。</summary>
+    public bool IsVideoAway => Player is { IsVideo: true } && !ReferenceEquals(_playerTab, _activeTab);
+
+    /// <summary>動画を流している（ほかのタブに移っていても）。この間は、裏の作業にディスクを使わせない。</summary>
+    public bool IsPlayingVideo => Player is { IsVideo: true };
+
+    /// <summary>動画が進んでいる（一時停止・終わりでない）。この間は、裏の作業をファイルの途中でも止める。</summary>
+    public bool IsWatchingVideo => Player is { IsVideo: true, IsPaused: false, IsFinished: false, Error: null };
+
+    /// <summary>再生を始めたタブ。</summary>
+    private ScreenTab? _playerTab;
 
     /// <summary>動画だけを出している（v0.35.0 で並べて表示を外したので IsVideoOpen と同じ）。</summary>
     public bool IsVideoFull => IsVideoOpen;
@@ -39,7 +51,7 @@ public sealed partial class ShellViewModel
     public bool IsMiniPlayerVisible => Player is { IsVideo: false };
 
     /// <summary>画面の下の再生バーを出す。再生中の作品の再生の画面を広げているあいだは、画面の中に同じ操作があるので隠す（2026-11-12）。</summary>
-    public bool ShowMiniPlayerBar => IsMiniPlayerVisible && !(IsSheetExpanded && Contents?.IsNowPlaying == true);
+    public bool ShowMiniPlayerBar => IsVideoAway || IsMiniPlayerVisible && !(IsSheetExpanded && Contents?.IsNowPlaying == true);
 
     /// <summary>映像を描くウィンドウ（画面の VideoHost が作る）。0 なら映像は出さない（テスト・画面書き出し）。</summary>
     public nint VideoWindow { get; set; }
@@ -65,6 +77,13 @@ public sealed partial class ShellViewModel
             RefreshRecommend(); // 見終わったものを外す・続きの位置を出し直す
         if (value is null)
             ResumeWatchedChanges(); // 2026-11-22: 見ている間に待たせたファイルの変更を反映する
+        NotifyVideoShown();
+        TellJobConditions();
+    }
+
+    /// <summary>動画を出す・しまう（開いた・閉じた・タブを移った）。</summary>
+    private void NotifyVideoShown()
+    {
         OnPropertyChanged(nameof(IsVideoOpen));
         OnPropertyChanged(nameof(IsVideoFull));
         OnPropertyChanged(nameof(ShowVideoPlayer));
@@ -124,6 +143,8 @@ public sealed partial class ShellViewModel
         _openAtMs = null;
         if (!fromStart && Player is { IsVideo: true } open && _playerWork?.Work.Id == work.Id)
         {
+            if (_playerTab is { } playing)
+                ActivateTab(playing); // ほかのタブで流している動画は、そのタブへ移る
             if (at is { } place)
                 open.Seek(place / 1000.0);
             open.Resume();
@@ -135,6 +156,7 @@ public sealed partial class ShellViewModel
         await _variantSave;
         var roots = _roots;
         var request = ++_playerOpen;
+        var tab = _activeTab;
         var (items, progress, error) = await Task.Run(() =>
         {
             var (list, reason) = _library.OpenPlaylist(work, roots);
@@ -142,6 +164,11 @@ public sealed partial class ShellViewModel
         });
         if (request != _playerOpen)
             return; // あとから別の作品を開いた
+        if (work.Kind == MediaKind.Video && !ReferenceEquals(tab, _activeTab))
+        {
+            _playerOpening = null; // 読み込む間に、ほかのタブへ移った（ビューアと同じく開かない）
+            return;
+        }
         if (items is null)
         {
             _playerOpening = null;
@@ -214,7 +241,8 @@ public sealed partial class ShellViewModel
             try
             {
                 UiActivity.Mark("Player.Create"); // 2026-11-20 フリーズ対策の見張り（再生部品を画面のスレッドで作る。#7）
-                media = _players!.Create(new PlayerOptions(isVideo ? VideoWindow : 0, VideoEnabled: isVideo, Volume: _playerVolume));
+                media = _players!.Create(new PlayerOptions(isVideo ? VideoWindow : 0, VideoEnabled: isVideo, Volume: _playerVolume,
+                    ReadAheadMb: PlayerOptions.LongReadAhead));
             }
             catch (PlaybackException ex)
             {
@@ -264,6 +292,8 @@ public sealed partial class ShellViewModel
             if (e.PropertyName is nameof(PlayerViewModel.Duration) or nameof(PlayerViewModel.ItemTitle))
                 RefreshPartInfo(); // v0.67.0: 情報の欄の長さ・再生中のファイル
             FollowTranscript(player, e.PropertyName);
+            if (e.PropertyName is nameof(PlayerViewModel.IsPaused) or nameof(PlayerViewModel.IsFinished) or nameof(PlayerViewModel.Error))
+                TellJobConditions();
             if (e.PropertyName == nameof(PlayerViewModel.Index))
                 MarkPlayingInContents();
             else if (e.PropertyName == nameof(PlayerViewModel.AutoNextWork) && player.AutoNextWork != AutoNextWork)
@@ -273,6 +303,7 @@ public sealed partial class ShellViewModel
             }
         };
         _playerWork = row;
+        _playerTab = _activeTab;
         _resumeIndex = resumeIndex;
         Player = player;
         FollowPlaying(player, work);
@@ -307,7 +338,7 @@ public sealed partial class ShellViewModel
     /// <summary>次の話・前の話: 一覧で前後にある同じ種類の作品を再生する。auto なら作品の最後まで再生して自動で進んだ。</summary>
     private async Task OpenNeighborAsync(int delta, bool auto = false)
     {
-        if (_playerWork is not { } current)
+        if (_playerWork is not { } current || IsVideoAway) // ほかのタブの一覧では、次が分からない
             return;
         var kind = current.Work.Kind;
         // 左の一覧を絞っている（エクスプローラーから開いた動画の、同じフォルダーの動画）ときはその中で前後へ（v1.14.1）
@@ -326,11 +357,19 @@ public sealed partial class ShellViewModel
             await OpenPlayerAsync(works[index]);
     }
 
+    /// <summary>流したままの動画のタブへ戻る（画面の下の再生バー）。</summary>
+    [RelayCommand]
+    private void ReturnToVideo()
+    {
+        if (IsVideoAway && _playerTab is { } tab)
+            ActivateTab(tab);
+    }
+
     /// <summary>再生を止めて閉じる。位置を保存し、再生していた作品を一覧で選ぶ。</summary>
     [RelayCommand]
     private void ClosePlayer()
     {
-        var last = _playerWork;
+        var last = IsVideoAway ? null : _playerWork;
         StopPlayer();
         if (last is not null && GalleryRowOf(last) is var shown && Works.Contains(shown))
             SelectedItem = shown; // フォルダー画面ではそのファイルの行
@@ -366,7 +405,10 @@ public sealed partial class ShellViewModel
         if (YieldSaves)
             SaveGate.Release();
         ++_playerOpen;
+        if (IsVideoAway && _playerTab is { Place: { } place } tab)
+            (tab.Title, tab.Glyph, tab.TileKey, tab.Path) = place;
         _playerWork = null;
+        _playerTab = null;
         Player = null;
         if (Viewer is null && ViewerCurrent is not null)
         {

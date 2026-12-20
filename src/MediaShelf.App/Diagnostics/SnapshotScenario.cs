@@ -854,6 +854,8 @@ public static class SnapshotScenario
                 shell.ShowWorkInfo = true; // v0.67.0: 情報の欄
                 Wait(shell.WhenWorkInfoLoaded());
             }
+            if (options.Dialog == "video-away" && shell.Player is not null)
+                shell.NewTabCommand.Execute(null); // 動画を流したまま、新しいタブを作った
             if (options.Dialog == "transcript" && shell.Player is { } spoken)
             {
                 DemoTranscript.Prepare(library, spoken.Items[spoken.Index].Path);

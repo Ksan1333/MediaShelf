@@ -70,6 +70,95 @@ public sealed class JobQueueTests
         await Until(() => second.State == JobState.Done);
     }
 
+    /// <summary>動画を見ている間・休ませたときは、持ち主が始めた作業も、読んでいるファイルの途中で止まってディスクを空ける。</summary>
+    [Fact]
+    public async Task Resting_StopsInTheMiddleOfAFile_AndGivesTheDiskBack()
+    {
+        await using var queue = new JobQueue();
+        var reads = 0;
+        var done = false;
+        queue.Register("big", turns =>
+        {
+            turns.Run([DiskD], () =>
+            {
+                while (!Volatile.Read(ref done))
+                {
+                    JobPause.Checkpoint();
+                    Interlocked.Increment(ref reads);
+                    Thread.Sleep(1);
+                }
+            });
+            return Task.CompletedTask;
+        });
+        var big = queue.Add("big", "大きなファイル", JobPriority.Started);
+        await Until(() => Volatile.Read(ref reads) > 3);
+
+        async Task AssertStopped()
+        {
+            await Until(() => big.State == JobState.Resting);
+            var at = Volatile.Read(ref reads);
+            await Task.Delay(100);
+            Assert.Equal(at, Volatile.Read(ref reads));
+        }
+        async Task AssertGoesOn()
+        {
+            var at = Volatile.Read(ref reads);
+            await Until(() => big.State == JobState.Running && Volatile.Read(ref reads) > at);
+        }
+
+        queue.SetConditions(new() { Playing = true });
+        await AssertStopped();
+        Assert.Equal("動画を見ている間は休みます", big.Reason);
+        queue.SetConditions(new() { Viewing = true }); // 一時停止: 持ち主が始めた作業は続ける
+        await AssertGoesOn();
+
+        queue.Rest(big);
+        await AssertStopped();
+        var other = new Steps(1, DiskD);
+        queue.Register("b", other.Run);
+        queue.Add("b", "同じディスク", JobPriority.New);
+        queue.SetConditions(new());
+        await Until(() => other.Entered == 1); // 休んでいる間、ほかの作業が使える
+        queue.Resume(big);
+        other.Release();
+        await AssertGoesOn();
+
+        queue.Rest(big);
+        await AssertStopped();
+        queue.Stop(big); // 休んでいる途中でも止められる
+        await big.Completion.WaitAsync(Limit);
+        Volatile.Write(ref done, true);
+    }
+
+    /// <summary>作業が動かしている道具（ffmpeg など）も途中で止まり、続けると最後まで動く。</summary>
+    [Fact]
+    public async Task Resting_HoldsTheToolItRuns()
+    {
+        await using var queue = new JobQueue();
+        var lines = 0;
+        var code = -1;
+        queue.Register("tool", turns =>
+        {
+            turns.Run([JobResource.Gpu], () => code = App.Services.ToolProcess.Run(Environment.GetEnvironmentVariable("ComSpec")!,
+                ["/d", "/c", "for /L %i in (1,1,60000) do @echo x 1>&2"], null, _ => Interlocked.Increment(ref lines), turns.Cancel).Code);
+            return Task.CompletedTask;
+        });
+        var job = queue.Add("tool", "変換", JobPriority.Started);
+        await Until(() => Volatile.Read(ref lines) > 10);
+
+        queue.SetConditions(new() { Playing = true });
+        await Until(() => job.State == JobState.Resting);
+        await Task.Delay(200); // 書き出し済みの行を読み終える
+        var at = Volatile.Read(ref lines);
+        await Task.Delay(300);
+        Assert.Equal(at, Volatile.Read(ref lines));
+        Assert.True(at < 60000);
+
+        queue.SetConditions(new());
+        await job.Completion.WaitAsync(TimeSpan.FromSeconds(60));
+        Assert.Equal((JobState.Done, 0, 60000), (job.State, code, lines));
+    }
+
     /// <summary>待たずに書けない処理（重複を探すなど）も、1 ファイルごとに同じ順番を待つ。</summary>
     [Fact]
     public async Task PlainCode_WaitsForItsTurn_AndStopsWhileWaiting()

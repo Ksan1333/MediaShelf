@@ -94,6 +94,28 @@ internal static partial class LibMpv
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     public static partial int mpv_observe_property(nint handle, ulong replyUserdata, string name, Format format);
 
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial nint mpv_get_property_string(nint handle, string name);
+
+    [LibraryImport(Library)]
+    private static partial void mpv_free(nint data);
+
+    /// <summary>今の値を文字で読む（まだ分からなければ null）。</summary>
+    public static string? Property(nint handle, string name)
+    {
+        var data = mpv_get_property_string(handle, name);
+        if (data == 0)
+            return null;
+        try
+        {
+            return Marshal.PtrToStringUTF8(data);
+        }
+        finally
+        {
+            mpv_free(data);
+        }
+    }
+
     [LibraryImport(Library)]
     public static partial int mpv_command(nint handle, nint[] args);
 

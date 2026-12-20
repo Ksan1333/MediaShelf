@@ -63,9 +63,18 @@ public sealed class PlaybackException(string message, Exception? innerException 
 
 /// <summary>
 /// 再生の設定。VideoWindow は映像を描くウィンドウ（HWND）。0 なら映像は出さない（ウィンドウを勝手に開かない）。
-/// AudioOutput が false なら音を出さない（テスト用）。
+/// AudioOutput が false なら音を出さない（テスト用）。ReadAheadMb はメモリに先読みしておく量
+/// （ディスクが詰まっても、ためた分を流して止まらない）。0 なら mpv の既定の約 1 秒分だけ。
 /// </summary>
-public sealed record PlayerOptions(nint VideoWindow = 0, bool VideoEnabled = true, bool AudioOutput = true, double Volume = 100, double Speed = 1);
+public sealed record PlayerOptions(nint VideoWindow = 0, bool VideoEnabled = true, bool AudioOutput = true, double Volume = 100, double Speed = 1,
+    int ReadAheadMb = PlayerOptions.ShortReadAhead)
+{
+    /// <summary>ちらっと見るとき（小さいビューア・見比べ）の先読み。</summary>
+    public const int ShortReadAhead = 64;
+
+    /// <summary>じっくり見る・聴くときの先読み: メモリの 1/32（256 MB〜1 GB）。</summary>
+    public static int LongReadAhead { get; } = (int)Math.Clamp(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / 32 / (1024 * 1024), 256, 1024);
+}
 
 /// <summary>
 /// 1 つのファイルを再生するプレイヤー（§5.4 / §5.6）。イベントは再生のスレッドから届くので、UI へは呼び出し側で移す。
@@ -102,6 +111,12 @@ public interface IMediaPlayer : IDisposable
 
     /// <summary>先頭からの秒の位置へ正確に移る（キーフレームに丸めない）。</summary>
     void Seek(double seconds);
+
+    /// <summary>近くのキーフレームへすぐ移る（シークバーをドラッグしている間。読む量が少ない）。</summary>
+    void SeekNear(double seconds) => Seek(seconds);
+
+    /// <summary>今の位置から seconds 秒先まで、または決めた量・終わりまで読んであるか。</summary>
+    bool HasReadAhead(double seconds) => true;
 
     void SetVolume(double volume);
 

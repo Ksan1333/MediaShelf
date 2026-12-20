@@ -23,17 +23,27 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
     /// <summary>書庫（ZIP・RAR・7z）の中の 1 画像の上限。展開爆弾対策（§5.5）。</summary>
     private const long MaxZipEntryBytes = 64L * 1024 * 1024;
 
-    public BitmapSource? Load(WorkSummary work, string rootPath)
+    public BitmapSource? Load(WorkSummary work, string rootPath) => LoadCached(work) ?? Make(work, rootPath);
+
+    /// <summary>前に作ったサムネイル（まだなければ null。元のファイルは読まない）。</summary>
+    public BitmapSource? LoadCached(WorkSummary work) =>
+        work.ThumbnailMode == ThumbnailMode.None || work.ThumbnailPath is null ? null : ReadCached(CachedPath(work));
+
+    private string CachedPath(WorkSummary work)
+    {
+        var key = CacheKey(work);
+        return Path.Combine(cacheDirectory, key[..2], key + (work.ThumbnailMode == ThumbnailMode.Icon ? ".png" : ".jpg"));
+    }
+
+    private static BitmapSource? ReadCached(string cached) => File.Exists(cached) ? TryDecodeFile(cached, decodeWidth: null) : null;
+
+    /// <summary>元のファイルを読んで作る。</summary>
+    public BitmapSource? Make(WorkSummary work, string rootPath)
     {
         if (work.ThumbnailMode == ThumbnailMode.None || work.ThumbnailPath is null)
             return null;
 
-        var key = CacheKey(work);
-        var extension = work.ThumbnailMode == ThumbnailMode.Icon ? ".png" : ".jpg";
-        var cached = Path.Combine(cacheDirectory, key[..2], key + extension);
-        if (File.Exists(cached) && TryDecodeFile(cached, decodeWidth: null) is { } hit)
-            return hit;
-
+        var cached = CachedPath(work);
         var source = Path.Combine(rootPath, work.ThumbnailPath);
         var image = work.ThumbnailMode switch
         {
@@ -52,13 +62,20 @@ public sealed class ThumbnailService(string cacheDirectory, IShellThumbnailProvi
     /// 1 つのファイルのサムネイル（v1.12.0: 重複ファイルの一覧）。画像はそのファイル、ZIP は最初の画像、PDF は 1 ページ目、動画などは Windows のサムネイル、
     /// それもなければ種類のアイコン。stamp（更新日時など）が変わったら作り直す。
     /// </summary>
-    public BitmapSource? LoadFile(string fullPath, string stamp)
+    public BitmapSource? LoadFile(string fullPath, string stamp) => LoadCachedFile(fullPath, stamp) ?? MakeFile(fullPath, stamp);
+
+    public BitmapSource? LoadCachedFile(string fullPath, string stamp) => ReadCached(CachedPath(fullPath, stamp));
+
+    private string CachedPath(string fullPath, string stamp)
+    {
+        var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"file|{fullPath.ToUpperInvariant()}|{stamp}|{Width}")))[..32];
+        return Path.Combine(cacheDirectory, key[..2], key + ".jpg");
+    }
+
+    public BitmapSource? MakeFile(string fullPath, string stamp)
     {
         var category = FileClassifier.Classify(Path.GetFileName(fullPath));
-        var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"file|{fullPath.ToUpperInvariant()}|{stamp}|{Width}")))[..32];
-        var cached = Path.Combine(cacheDirectory, key[..2], key + ".jpg");
-        if (File.Exists(cached) && TryDecodeFile(cached, decodeWidth: null) is { } hit)
-            return hit;
+        var cached = CachedPath(fullPath, stamp);
         var image = category switch
         {
             FileCategory.Image => TryDecodeFile(fullPath, Width),

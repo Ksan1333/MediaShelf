@@ -82,6 +82,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
 
     public bool HasManyItems => Items.Count > 1;
 
+    /// <summary>seconds 秒先まで読んであるか（終わりまで読んだ・閉じたときも true）。画面のスレッドでは呼ばない。</summary>
+    public bool HasReadAhead(double seconds) => _disposed || _player.HasReadAhead(seconds);
+
     /// <summary>続きからに保存する位置（最後まで再生したら先頭）。</summary>
     public (int Index, double Seconds) ResumePoint => IsFinished ? (0, 0) : (Index, Position);
 
@@ -157,7 +160,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
                 if (now - _lastScrubSeek >= ScrubSeekInterval)
                 {
                     _lastScrubSeek = now;
-                    Seek(value);
+                    IsFinished = false;
+                    _player.SeekNear(Math.Clamp(value, 0, Duration > 0 ? Duration : double.MaxValue)); // 正確な位置へは、離したときに移る
                 }
                 return;
             }

@@ -2,7 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:views="clr-namespace:MediaShelf.App.Views">
-    <!-- 音声のミニプレイヤー（仮 UI）。画面の一番下に常に出し、一覧やマンガを見ている間も操作できる。上の取っ手（AudioSheetView）を引き上げると作品の中身が出る -->
+    <!-- 音声のミニプレイヤー（仮 UI）。動画を流したままほかのタブに移っている間も出す（曲の送り・繰り返し・自動で次へは、動画では出さない）。画面の一番下に常に出し、一覧やマンガを見ている間も操作できる。上の取っ手（AudioSheetView）を引き上げると作品の中身が出る -->
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -15,6 +15,13 @@
                 <Setter Property="FontSize" Value="14" />
                 <Setter Property="Padding" Value="9,6" />
                 <Setter Property="Margin" Value="4,0,0,0" />
+            </Style>
+            <Style x:Key="TrackButton" TargetType="Button" BasedOn="{StaticResource IconButton}">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsVideo}" Value="True">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                    </DataTrigger>
+                </Style.Triggers>
             </Style>
             <Style x:Key="TextButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
                 <Setter Property="FontSize" Value="13" />
@@ -87,7 +94,7 @@
             <!-- 再生の操作と位置 -->
             <DockPanel Grid.Column="1" Margin="12,0" VerticalAlignment="Center">
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <Button Style="{StaticResource IconButton}" Margin="0" Command="{Binding PreviousItemCommand}" Content="&#xE892;" ToolTip="前の曲・曲の先頭へ" />
+                    <Button Style="{StaticResource TrackButton}" Margin="0" Command="{Binding PreviousItemCommand}" Content="&#xE892;" ToolTip="前の曲・曲の先頭へ" />
                     <Button Command="{Binding TogglePauseCommand}" ToolTip="再生 / 一時停止" Width="40">
                         <Button.Style>
                             <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
@@ -103,7 +110,7 @@
                             </Style>
                         </Button.Style>
                     </Button>
-                    <Button Style="{StaticResource IconButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="次の曲" />
+                    <Button Style="{StaticResource TrackButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="次の曲" />
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedBrush}" />
@@ -126,12 +133,14 @@
 
             <!-- 曲の一覧・繰り返し・速度・音量・閉じる -->
             <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-
+                <Button Style="{StaticResource TextButton}" Content="動画に戻る" ToolTip="この動画を開いているタブへ戻る"
+                        Command="{Binding DataContext.ReturnToVideoCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}"
+                        Visibility="{Binding IsVideo, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                 <Button Style="{StaticResource TextButton}" Click="OnTracksClick" Content="曲の一覧" ToolTip="曲を選んで再生する"
                         Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
                 <Button Command="{Binding CycleRepeatCommand}" ToolTip="{Binding RepeatText}">
                     <Button.Style>
-                        <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+                        <Style TargetType="Button" BasedOn="{StaticResource TrackButton}">
                             <Setter Property="Content" Value="&#xE8EE;" />
                             <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Style.Triggers>
@@ -152,6 +161,9 @@
                         <Style TargetType="Button" BasedOn="{StaticResource TextButton}">
                             <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
                             <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsVideo}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                                 <DataTrigger Binding="{Binding AutoNextWork}" Value="True">
                                     <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
                                 </DataTrigger>

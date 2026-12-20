@@ -24,17 +24,27 @@ public partial class ShellViewModel
         UpdateIdleWatch(UserIdle.Time() >= JobQueue.AwayAfter, DateTime.UtcNow);
         UpdateContentIndex(DateTime.UtcNow);
         CloseLocksWhenAway(UserIdle.Time());
+        _jobsHidden = hidden;
+        TellJobConditions();
+    }
+
+    private bool _jobsHidden;
+
+    /// <summary>今すぐ列に伝える（動画を流し始めた・止めたときは、2 秒ごとの番を待たない）。</summary>
+    private void TellJobConditions()
+    {
         if (!Jobs.HasWork)
             return;
         var shells = Group?.Shells ?? [this];
         Jobs.Queue.SetConditions(new JobConditions
         {
-            Viewing = shells.Any(s => s.IsViewerFull || s.IsVideoFull),
+            Viewing = shells.Any(s => s.IsViewerFull || s.IsPlayingVideo),
+            Playing = shells.Any(s => s.IsWatchingVideo),
             Gaming = shells.Any(s => s.IsGameRunning),
             FullScreen = PcUse.IsFullScreen(),
             OnBattery = PcUse.IsOnBattery(),
             PhoneBusy = IsPhoneBusy,
-            Hidden = hidden,
+            Hidden = shells[0]._jobsHidden,
             // 1 分ごとの粗さで十分（細かい値を渡すと、毎回並べ直すことになる）
             Idle = UserIdle.Time() >= JobQueue.AwayAfter ? JobQueue.AwayAfter : TimeSpan.Zero,
         });

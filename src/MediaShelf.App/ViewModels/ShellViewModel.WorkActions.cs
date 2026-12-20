@@ -47,6 +47,8 @@ public sealed partial class ShellViewModel
     [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task WorkActionAsync(string? action)
     {
+        if (action == "delete" && !IsNewDeletePress())
+            return;
         if (action == "delete" && HasVolumePicks)
         {
             await DeleteViewerVolumeAsync(null); // 2026-12-19: 巻を選んでいる間は、下の帯のごみ箱も巻が相手（作品ごと消さない）
@@ -95,6 +97,33 @@ public sealed partial class ShellViewModel
                 break;
         }
         RebindViewedRows();
+    }
+
+    /// <summary>これより短い間に続けて押したごみ箱は、連打とみなす（ミリ秒）。</summary>
+    private const long DeletePressGap = 700;
+
+    private long? _lastDeletePress;
+
+    /// <summary>時計（テストで差し替える）。</summary>
+    internal Func<long> DeletePressClock { get; set; } = () => Environment.TickCount64;
+
+    /// <summary>
+    /// ごみ箱を連打しても、押し始めたときに見ていた作品だけを消す（消すと次の作品に替わるので、2 回目からは次の作品が相手になってしまう）。
+    /// 次の作品がまだ映っていない間（HDD が遅いときなど）に押したものも数えない。
+    /// </summary>
+    private bool IsNewDeletePress()
+    {
+        var now = DeletePressClock();
+        var last = _lastDeletePress;
+        _lastDeletePress = now; // 連打が続く間は、数え直す
+        if (last is null || HasAnyPicks)
+            return true; // 左の一覧で選んだものは、持ち主が選び直している
+        if (now - last < DeletePressGap)
+            return false;
+        if (Viewer is not { IsPageLoading: true } && _viewerLoadingId is null && !(IsVideoOpen && Player is { IsLoading: true }))
+            return true;
+        StatusText = "次の作品を開いています。映ってからもう一度押してください";
+        return false;
     }
 
     /// <summary>1 件だけの操作。</summary>

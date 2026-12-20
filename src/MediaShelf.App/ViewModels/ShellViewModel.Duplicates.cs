@@ -1557,16 +1557,8 @@ public partial class ShellViewModel
 
     private async Task LoadDuplicateThumbnailAsync(DuplicateFileRow row)
     {
-        await _thumbnailGate.WaitAsync();
-        try
-        {
-            var image = await Task.Run(() => _thumbnails!.LoadFile(row.File.FullPath, row.File.Stamp));
-            row.SetThumbnail(image);
-        }
-        finally
-        {
-            _thumbnailGate.Release();
-        }
+        row.SetThumbnail(await ReadThumbnailAsync(() => _thumbnails!.LoadCachedFile(row.File.FullPath, row.File.Stamp),
+            () => _thumbnails!.MakeFile(row.File.FullPath, row.File.Stamp)));
     }
 
     /// <summary>画面書き出し用: 今のページのサムネイルをその場で作る。</summary>

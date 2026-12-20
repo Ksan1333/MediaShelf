@@ -238,7 +238,7 @@ public sealed partial class LibraryService
         {
             try
             {
-                return change();
+                return Core.Jobs.JobPause.Without(change); // 鍵を持ったまま休むと、削除や移動まで待たせる
             }
             finally
             {

@@ -76,6 +76,7 @@ public static class ContentVerifier
                 while (true)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    Core.Jobs.JobPause.Checkpoint();
                     // 別のドライブなら同時に読む方が速い（順に読むと、それぞれの速さの半分しか出ない）
                     var targetRead = Task.Run(() => Read(targetStream, targetBuffer));
                     var (sourceCount, sourceError) = Read(sourceStream, sourceBuffer);

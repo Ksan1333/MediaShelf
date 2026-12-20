@@ -397,6 +397,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                 while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    Core.Jobs.JobPause.Checkpoint();
                     hash.AppendData(buffer, 0, read);
                     output.Write(buffer, 0, read);
                     chunk(read);
@@ -713,6 +714,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
         while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            Core.Jobs.JobPause.Checkpoint();
             hash.AppendData(buffer, 0, read);
             chunk(read);
         }

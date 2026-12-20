@@ -30,6 +30,9 @@ public static unsafe class ZipMedia
     }
 
     /// <summary>mpv に「mediashelf-zip://」を登録する（mpv_initialize の後）。</summary>
+    /// <summary>この ZIP を読む前に待つ（詰まるディスクのまね。テスト用）。</summary>
+    internal static System.Collections.Concurrent.ConcurrentDictionary<string, Action> SlowDisks { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     internal static int Register(nint handle) =>
         LibMpv.mpv_stream_cb_add_ro(handle, Protocol, 0, &Open);
 
@@ -104,6 +107,7 @@ public static unsafe class ZipMedia
         private readonly Lock _gate = new();
         private Stream _stream;
         private long _position;
+        private Action? _beforeRead;
 
         private EntryReader(ZipArchive archive, ZipArchiveEntry entry)
         {
@@ -124,7 +128,7 @@ public static unsafe class ZipMedia
                     archive.Dispose();
                     return null;
                 }
-                return new EntryReader(archive, entry);
+                return new EntryReader(archive, entry) { _beforeRead = SlowDisks.GetValueOrDefault(zipPath) };
             }
             catch
             {
@@ -135,6 +139,7 @@ public static unsafe class ZipMedia
 
         public int Read(Span<byte> buffer)
         {
+            _beforeRead?.Invoke();
             lock (_gate)
             {
                 var read = _stream.Read(buffer);

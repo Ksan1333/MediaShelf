@@ -87,7 +87,10 @@ public static class FileOpenCheck
             foreach (var (_, content) in archive.InOrder())
             {
                 while (content.Read(buffer) > 0)
+                {
                     cancellationToken.ThrowIfCancellationRequested();
+                    Core.Jobs.JobPause.Checkpoint();
+                }
             }
             return null;
         }
@@ -123,6 +126,7 @@ public static class FileOpenCheck
                 while ((read = content.Read(buffer)) > 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    Core.Jobs.JobPause.Checkpoint();
                     for (var i = 0; i < read; i++)
                         crc = CrcTable[(crc ^ buffer[i]) & 0xFF] ^ (crc >> 8);
                 }
