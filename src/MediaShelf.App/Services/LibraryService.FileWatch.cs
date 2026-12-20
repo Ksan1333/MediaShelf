@@ -18,6 +18,9 @@ public sealed partial class LibraryService
 {
     private int _watchRunning;
 
+    /// <summary>ファイルが開けるかを試すもの（テストでは偽物に替える）。</summary>
+    public Func<string, CancellationToken, string?> OpenChecker { get; set; } = FileOpenCheck.Problem;
+
     /// <summary>移したファイルの指紋を、新しい場所へ引き継ぐか（移す操作の記録から受け取る）。</summary>
     internal bool CarriesHashes { get; } = CarryHashesOf(journal, store);
 
@@ -120,7 +123,7 @@ public sealed partial class LibraryService
                 var stored = known.GetValueOrDefault(key);
                 var full = stored is not null && stored.Size == file.Length && stored.ModifiedAt == FileWatcher.StampOf(file.LastWriteTimeUtc) ? stored.Full : null;
                 WatchedFile? result = null;
-                void Check() => result = FileWatcher.Check(path, watched.GetValueOrDefault(key), full, p => FileOpenCheck.Problem(p, cancellationToken), UtcNow(), reading, cancellationToken);
+                void Check() => result = FileWatcher.Check(path, watched.GetValueOrDefault(key), full, p => OpenChecker(p, cancellationToken), UtcNow(), reading, cancellationToken);
                 if (reads is null)
                     Check();
                 else

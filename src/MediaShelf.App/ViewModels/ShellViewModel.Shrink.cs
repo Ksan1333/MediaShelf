@@ -154,8 +154,8 @@ public sealed partial class ShellViewModel
             List<string> parts = [];
             if (survey.Problem is { } problem)
                 parts.Add(problem + "。");
-            if (survey.Unchecked > 0)
-                parts.Add($"「ファイルの見張り」で正常と分かっていない {survey.Unchecked:N0} 件は、先に見張りで調べると出ます。");
+            if (survey.Broken > 0)
+                parts.Add($"壊れた疑いのある・読めない {survey.Broken:N0} 件は変換しません（「ファイルの見張り」で確かめられます）。");
             if (survey.Protected > 0)
                 parts.Add($"保管フォルダー・ゲームの中などの {survey.Protected:N0} 件は変換しません。");
             if (survey.Refused > 0)

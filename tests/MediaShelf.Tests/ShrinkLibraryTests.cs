@@ -179,8 +179,7 @@ public sealed class ShrinkLibraryTests : IDisposable
         _shrinker.Before = path => File.AppendAllText(path, "途中で変わった");
         Assert.Equal("変換している間に、元のファイルが変わりました", Assert.Single(Shrink(source).Failed).Problem);
         _shrinker.Before = null;
-        Assert.Contains("もう一度", Assert.Single(Shrink(source).Failed).Problem); // 見張りで調べ直すまでは変換しない
-        Watched([source]);
+        _library.OpenChecker = (_, _) => null; // 変わったので、変換の前に調べ直す
         Write("架空の旅.mp4");
         Assert.Equal("「架空の旅.mp4」がもうあります", Assert.Single(Shrink(source).Failed).Problem);
         Assert.True(File.Exists(source));
@@ -189,7 +188,7 @@ public sealed class ShrinkLibraryTests : IDisposable
     }
 
     [Fact]
-    public void Candidates_AreOnlyKnownGoodFilesThatMayChange()
+    public void Candidates_AreFilesThatMayChange_CheckedOrNot_ButNotBrokenOnes()
     {
         Write(@"動画\大きい.mov", 9000);
         Write(@"動画\小さい.mov", 5000);
@@ -198,14 +197,26 @@ public sealed class ShrinkLibraryTests : IDisposable
         Write(@"ゲーム\架空のゲーム\背景.png");
         Write(@"絵\架空の絵.png");
         Register(("保管", FolderHandling.Keep));
-        var late = Write(@"動画\まだ調べていない.mov");
+        var late = Write(@"動画\まだ調べていない.mov", 3000);
+        var broken = new FileInfo(Write(@"動画\壊れた疑い.mov"));
+        _store.SaveWatchedFiles([new(broken.FullName, broken.Length, FileWatcher.StampOf(broken.LastWriteTimeUtc), "前の指紋", WatchState.Broken, DateTime.UtcNow, null)]);
         _library.ScanRoot(_library.GetRoots().Single());
         var survey = _library.FindShrinkable([]);
-        Assert.Equal(["大きい.mov", "小さい.mov", "架空の絵.png"], survey.Candidates.Select(c => Path.GetFileName(c.Path)));
-        Assert.Equal((1, 2), (survey.Unchecked, survey.Protected));
+        Assert.Equal(["大きい.mov", "小さい.mov", "まだ調べていない.mov", "架空の絵.png"], survey.Candidates.Select(c => Path.GetFileName(c.Path)));
+        Assert.Equal((1, 2), (survey.Broken, survey.Protected));
         Assert.Equal(["架空の絵.png"], _library.FindShrinkable([Path.Combine(_drive, "絵")]).Candidates.Select(c => Path.GetFileName(c.Path)));
         Assert.Contains("保管", Assert.Single(Shrink(Path.Combine(_drive, @"保管\残す.mov")).Failed).Problem);
+
+        // まだ調べていないものは、変換の前に確かめる。開けなければ元のまま残し、次からは出さない
+        Assert.Contains("壊れた疑い", Assert.Single(Shrink(broken.FullName).Failed).Problem);
+        _library.OpenChecker = (_, _) => "途中で切れています";
+        Assert.Contains("途中で切れています", Assert.Single(Shrink(late).Failed).Problem);
         Assert.True(File.Exists(late));
+        Assert.Equal(2, _library.FindShrinkable([]).Broken);
+        _library.OpenChecker = (_, _) => null;
+        var fresh = Write(@"動画\調べずに変換.mov");
+        _library.ScanRoot(_library.GetRoots().Single());
+        Assert.Single(Shrink(fresh).Done);
 
         // 1 枚の絵も同じ（フォルダーの作品の中でも、作品はそのまま）
         var picture = Path.Combine(_drive, @"絵\架空の絵.png");
@@ -258,10 +269,9 @@ public sealed class ShrinkLibraryTests : IDisposable
         var shell = new ShellViewModel(_library, new ShellFileOpener(_ => null), dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
         TestShell.Flat(shell);
         shell.Reload();
-        shell.SetFeature(Feature.Watch, false);
+        shell.SetFeature(Feature.Shrink, false);
         Assert.DoesNotContain(shell.CareCards, c => c.Page == ShellViewModel.ShrinkLabel);
         shell.SetFeature(Feature.Shrink, true);
-        Assert.True(shell.IsFeatureOn(Feature.Watch)); // 見張りも一緒に入る
         shell.SelectedNav = shell.NavItems.Single(n => n.IsCare);
         var card = shell.CareCards.Single(c => c.Page == ShellViewModel.ShrinkLabel);
         Assert.Equal(("まだ調べていません", "調べる"), (card.State, card.Action));

@@ -137,7 +137,7 @@
                                                   Help="地図の絵は、地図を開いている間だけ OpenStreetMap から取ります。送るのは見ている範囲の番号だけで、写真の場所は送りません。" />
                             <views:SettingsSwitch Content="似ている動画" Note="画質や長さが違うだけの、同じ内容の動画を探す（「重複」の中）" IsChecked="{Binding Features[similar-videos].IsOn}" />
                             <views:SettingsSwitch Content="ファイルの見張り" Note="壊れたファイルを探して、バックアップから戻す（「お手入れ」の中）" IsChecked="{Binding Features[watch].IsOn}" />
-                            <views:SettingsSwitch Content="容量を減らす" Note="大きすぎる動画と画像を、見た目をほぼ変えずに小さくする（「お手入れ」の中。「ファイルの見張り」も使う）" IsChecked="{Binding Features[shrink].IsOn}" />
+                            <views:SettingsSwitch Content="容量を減らす" Note="大きすぎる動画と画像を、見た目をほぼ変えずに小さくする（「お手入れ」の中）" IsChecked="{Binding Features[shrink].IsOn}" />
                             <views:SettingsSwitch Content="データの救出" Note="古いディスクからファイルを取り出す" IsChecked="{Binding Features[recovery].IsOn}" />
                         </views:SettingsRows>
                     </views:SettingsGroup>

@@ -16,10 +16,10 @@ public sealed record ShrinkCandidate(string Path, long Size, VideoInfo? Video, l
     public long SavingOf(ShrinkKind kind) => kind switch { ShrinkKind.Picture => IsPicture ? Saving : 0, ShrinkKind.SmallerVideo => SmallerSaving, _ => IsPicture ? 0 : Saving };
 }
 
-/// <param name="Unchecked">見張りで正常と分かっていないファイル。</param>
+/// <param name="Broken">見張りで、壊れた疑いか読めないと分かっているファイル。</param>
 /// <param name="Protected">保管フォルダー・ゲームの中・鍵付き・作品に入っていないファイル。</param>
 /// <param name="Refused">前に試して、変換できなかったファイル。</param>
-public sealed record ShrinkSurvey(IReadOnlyList<ShrinkCandidate> Candidates, int Unchecked, int Protected, int Refused, string? Problem = null);
+public sealed record ShrinkSurvey(IReadOnlyList<ShrinkCandidate> Candidates, int Broken, int Protected, int Refused, string? Problem = null);
 
 /// <param name="Part">今のファイルの進み（0〜1。「作る」の生成を待っている間は null）。</param>
 public sealed record ShrinkProgress(int Done, int Total, double? Part, string Path);
@@ -68,7 +68,7 @@ public sealed partial class LibraryService
         var all = ListWorks().ToDictionary(w => w.Id, StringComparer.Ordinal);
         var probes = _index.Value.GetVideoProbes();
         var reader = VideoReaderFactory();
-        var (notChecked, guarded, refusals, seen) = (0, 0, 0, 0);
+        var (broken, guarded, refusals, seen) = (0, 0, 0, 0);
         var candidates = new List<ShrinkCandidate>();
         foreach (var file in found.Values)
         {
@@ -82,9 +82,10 @@ public sealed partial class LibraryService
                 guarded++;
                 continue;
             }
-            if (watched.GetValueOrDefault(file.FullName.ToUpperInvariant()) is not { State: WatchState.Ok } known || known.Size != file.Length || known.ModifiedAt != stamp)
+            // まだ見張りで調べていないものも出す（変換する前に、その 1 件を確かめる）
+            if (watched.GetValueOrDefault(file.FullName.ToUpperInvariant()) is { State: not WatchState.Ok } known && known.Size == file.Length && known.ModifiedAt == stamp)
             {
-                notChecked++;
+                broken++;
                 continue;
             }
             if (IsShrinkPicture(file.Name))
@@ -119,7 +120,7 @@ public sealed partial class LibraryService
             if (normal > 0 || smaller > 0)
                 candidates.Add(new(file.FullName, file.Length, video, Math.Max(0, normal), Math.Max(0, smaller)));
         }
-        return new([.. candidates.OrderByDescending(c => Math.Max(c.Saving, c.SmallerSaving))], notChecked, guarded, refusals,
+        return new([.. candidates.OrderByDescending(c => Math.Max(c.Saving, c.SmallerSaving))], broken, guarded, refusals,
             reader is null && found.Keys.Any(p => !IsShrinkPicture(p)) ? "ffmpeg が見つからないので、動画は調べていません（「集める」の道具を使います）" : null);
     }
 
@@ -189,6 +190,29 @@ public sealed partial class LibraryService
         }
     }
 
+    /// <summary>
+    /// 壊れた元から変換すると、壊れたことが分からなくなるので、変換できない理由を返す（null は変換してよい）。
+    /// 見張りでまだ調べていない・そのあと変わったファイルは、ここで読んで確かめ、見張りの記録に残す。
+    /// </summary>
+    private string? SourceProblem(string path, long size, string stamp, CancellationToken cancel)
+    {
+        var known = store.GetWatchedFile(path);
+        if (known is null || known.Size != size || known.ModifiedAt != stamp)
+        {
+            var full = store.GetFullHash(path) is { } hash && hash.Size == size && hash.ModifiedAt == stamp ? hash.Full : null;
+            known = FileWatcher.Check(path, known, full, p => OpenChecker(p, cancel), UtcNow(), null, cancel);
+            if (known is null)
+                return "今は読めません（ほかのアプリが使っているか、変わっている途中です）";
+            RetryWhileBusy(() => store.SaveWatchedFiles([known]));
+        }
+        return known.State switch
+        {
+            WatchState.Ok => null,
+            WatchState.Broken => "壊れた疑いがあるので変換しません（「ファイルの見張り」で確かめられます）",
+            _ => "元のファイルが読めないので変換しません" + (known.Detail is { } detail ? $"（{detail}）" : ""),
+        };
+    }
+
     private (ShrinkJob? Job, string? Problem) ShrinkOne(IShrinker shrinker, string path, ShrinkKind kind, IProgress<double> progress, CancellationToken cancel)
     {
         if (journal is null)
@@ -197,14 +221,14 @@ public sealed partial class LibraryService
         if (!file.Exists)
             return (null, "ファイルが見つかりません");
         var (size, stamp) = (file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc));
-        if (store.GetWatchedFile(path) is not { State: WatchState.Ok } known || known.Size != size || known.ModifiedAt != stamp)
-            return (null, "見張りで調べたあとに変わっています。もう一度「ファイルの見張り」で調べてください");
         if (LibraryPlace(LibraryRootsOnline(), path) is not { } place || GetFolderPolicies().Resolve(place.RootId, place.RelativePath).Handling == FolderHandling.Keep)
             return (null, "保管フォルダーのファイルは変換しません");
         if (!volumes.TryLocate(path, out var volume, out var relative))
             return (null, "ドライブが見つかりません");
         if (MoveEnvironment.FreeSpace(path) is { } free && free < size + ShrinkMargin)
             return (null, $"ドライブの空きが足りません（{MoveExecutor.FormatBytes(size)} 要ります）");
+        if (SourceProblem(path, size, stamp, cancel) is { } broken)
+            return (null, broken);
         var id = Guid.NewGuid().ToString("N");
         var kept = KeptOriginals.Prepare(volume.MountPath);
         var result = shrinker.Convert(path, Path.Combine(WorkingFolder(kept), id), kind, null, progress, cancel);

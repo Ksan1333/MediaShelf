@@ -47,7 +47,7 @@ public sealed class FeatureFlags
         new(Feature.ContentSearch, "content-search", "中身の文字で探す", true, false),
         new(Feature.SemanticSearch, "semantic-search", "意味で探す", true, false),
         new(Feature.Transcripts, "transcripts", "動画と音声を文字に起こす", true, false),
-        new(Feature.Shrink, "shrink", "容量を減らす", false, false, Feature.Watch),
+        new(Feature.Shrink, "shrink", "容量を減らす", false, false),
         new(Feature.Collections, "collections", "コレクション", true, false),
         new(Feature.Photos, "photos", "写真の流れ", true, false),
         new(Feature.PhotoMap, "photo-map", "撮影地の地図", false, false, Feature.Photos), // 外から地図の絵を取るので、切で始まる
