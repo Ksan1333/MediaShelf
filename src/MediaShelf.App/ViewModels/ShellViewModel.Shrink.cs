@@ -244,10 +244,15 @@ public sealed partial class ShellViewModel
         var kind = ChosenShrink;
         ShrinkRows = _shrinkSurvey is { } survey
             ? [.. survey.Candidates.Where(c => c.SavingOf(kind) > 0).OrderByDescending(c => c.SavingOf(kind)).Select(c => new ShrinkRow(c, kind, RaiseShrinkChoice))] : [];
-        foreach (var card in ShrinkKinds)
-            card.SavingText = _shrinkSurvey is null ? "見込み —" : $"見込み {MoveExecutor.FormatBytes(_shrinkSurvey.Candidates.Sum(c => c.SavingOf(card.Kind)))}";
+        ShowShrinkSavings();
         FocusedShrink = ShrinkRows.FirstOrDefault();
         RaiseShrink();
+    }
+
+    private void ShowShrinkSavings()
+    {
+        foreach (var card in ShrinkKinds)
+            card.SavingText = _shrinkSurvey is null ? "見込み —" : $"見込み {MoveExecutor.FormatBytes(_shrinkSurvey.Candidates.Sum(c => c.SavingOf(card.Kind)))}";
     }
 
     /// <summary>「調べる」・「中止」。</summary>
@@ -549,7 +554,10 @@ public sealed partial class ShellViewModel
                 return; // 待つ間に、ほかのものを選んだ
             if (pictures is not { } shown || trial is null)
             {
-                TrialText = error ?? trial?.Problem ?? "試すのを中止しました";
+                if (trial is { Refused: true, Problem: { } why })
+                    DropShrinkRow(row, why);
+                else
+                    TrialText = error ?? trial?.Problem ?? "試すのを中止しました";
                 return;
             }
             _trialScene = (_trialScene + 1) % TrialScenes.Length;
@@ -562,6 +570,18 @@ public sealed partial class ShellViewModel
         {
             IsTryingShrink = false;
         }
+    }
+
+    /// <summary>変換できないと分かったものを、ほかの行の選択はそのままに一覧から外す。</summary>
+    private void DropShrinkRow(ShrinkRow row, string why)
+    {
+        if (_shrinkSurvey is { } survey)
+            _shrinkSurvey = survey with { Candidates = [.. survey.Candidates.Where(c => c != row.File)], Refused = survey.Refused + 1 };
+        ShrinkRows = [.. ShrinkRows.Where(r => r != row)];
+        ShowShrinkSavings();
+        FocusedShrink = null;
+        TrialText = $"「{row.Name}」は一覧から外しました。{why}。";
+        RaiseShrink();
     }
 
     private static BitmapImage PictureOf(byte[] png)

@@ -30,7 +30,8 @@ public sealed record ShrinkRun(IReadOnlyList<ShrinkJob> Done, IReadOnlyList<(str
 public sealed record KeptOriginal(ShrinkJob Job, string? FullPath);
 
 /// <summary>「試しに変換」の結果。前と後の絵（PNG）と、全部を変換したときの大きさの見込み。</summary>
-public sealed record ShrinkTrial(byte[] Before, byte[] After, long ExpectedSize, string? Problem = null);
+/// <param name="Refused">何度やっても変換できないもの（もう候補に出さない）。</param>
+public sealed record ShrinkTrial(byte[] Before, byte[] After, long ExpectedSize, string? Problem = null, bool Refused = false);
 
 /// <summary>容量を減らす変換（docs/design/features/shrink.md）。元のファイルは「変換前」に残し、持ち主が確かめてから消す。</summary>
 public sealed partial class LibraryService
@@ -58,7 +59,7 @@ public sealed partial class LibraryService
             }, _ => { }, [], reads, cancel);
 
         var watched = store.GetWatchedFiles();
-        var refused = store.GetShrinkJobs().Where(j => j.State == ShrinkState.Refused).Select(j => (j.VolumeId, Key: CatalogStore.PathKey(j.SourcePath), j.SizeBefore, j.Kind)).ToHashSet();
+        var refused = store.GetShrinkJobs().Where(j => j.State == ShrinkState.Refused && !IsOldRefusal(j)).Select(j => (j.VolumeId, Key: CatalogStore.PathKey(j.SourcePath), j.SizeBefore, j.Kind)).ToHashSet();
         bool IsRefused(FileInfo file, ShrinkKind kind) => refused.Count > 0 && volumes.TryLocate(file.FullName, out var volume, out var relative)
             && refused.Contains((volume.VolumeId, CatalogStore.PathKey(relative), file.Length, kind.ToString()));
         var policies = GetFolderPolicies();
@@ -75,7 +76,8 @@ public sealed partial class LibraryService
             cancel.ThrowIfCancellationRequested();
             progress?.Invoke(seen++, found.Count);
             var stamp = FileWatcher.StampOf(file.LastWriteTimeUtc);
-            if (LibraryPlace(roots, file.FullName) is not { } place || policies.Resolve(place.RootId, place.RelativePath, cache).Handling == FolderHandling.Keep
+            if (IsUnderFolder(file.FullName, store.DataDirectory) // 「作る」の絵などは、記録が場所と名前を覚えている
+                || LibraryPlace(roots, file.FullName) is not { } place || policies.Resolve(place.RootId, place.RelativePath, cache).Handling == FolderHandling.Keep
                 || !worksOf.TryGetValue(file.FullName, out var works)
                 || works.Any(w => all.GetValueOrDefault(w.Id) is { } work && (work.Kind == MediaKind.Game || locked(work)))) // ゲームの中の画像・動画は、形式を変えると動かなくなる
             {
@@ -213,6 +215,18 @@ public sealed partial class LibraryService
         };
     }
 
+    /// <summary>4.4.0 が断った、記録の入った画像（今は記録ごと移せる）。</summary>
+    private static bool IsOldRefusal(ShrinkJob job) => job.Detail is "画像に文字の記録（AI の作り方など）が入っているので変換しません" or "画像に撮影の情報が入っているので変換しません";
+
+    /// <summary>何度やっても変換できないものは、覚えて候補に出さない。覚えたら true。</summary>
+    private bool Refuse(string path, ShrinkKind kind, long size, string problem)
+    {
+        if (problem.StartsWith("変換できませんでした", StringComparison.Ordinal) || !volumes.TryLocate(path, out var volume, out var relative))
+            return false;
+        RetryWhileBusy(() => store.SaveShrinkJob(new(Guid.NewGuid().ToString("N"), null, volume.VolumeId, relative, "", "", kind.ToString(), size, 0, UtcNow(), ShrinkState.Refused, problem)));
+        return true;
+    }
+
     private (ShrinkJob? Job, string? Problem) ShrinkOne(IShrinker shrinker, string path, ShrinkKind kind, IProgress<double> progress, CancellationToken cancel)
     {
         if (journal is null)
@@ -223,6 +237,8 @@ public sealed partial class LibraryService
         var (size, stamp) = (file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc));
         if (LibraryPlace(LibraryRootsOnline(), path) is not { } place || GetFolderPolicies().Resolve(place.RootId, place.RelativePath).Handling == FolderHandling.Keep)
             return (null, "保管フォルダーのファイルは変換しません");
+        if (IsUnderFolder(path, store.DataDirectory))
+            return (null, "MediaShelf のデータのフォルダーの中は変換しません");
         if (!volumes.TryLocate(path, out var volume, out var relative))
             return (null, "ドライブが見つかりません");
         if (MoveEnvironment.FreeSpace(path) is { } free && free < size + ShrinkMargin)
@@ -235,8 +251,7 @@ public sealed partial class LibraryService
         if (result.Path is not { } made)
         {
             var problem = result.Problem ?? "変換できませんでした";
-            if (!problem.StartsWith("変換できませんでした", StringComparison.Ordinal)) // 何度やっても同じもの
-                RetryWhileBusy(() => store.SaveShrinkJob(new(id, null, volume.VolumeId, relative, "", "", kind.ToString(), size, 0, UtcNow(), ShrinkState.Refused, problem)));
+            Refuse(path, kind, size, problem);
             return (null, problem);
         }
         try
@@ -524,7 +539,10 @@ public sealed partial class LibraryService
             var seconds = file.Video is { } v ? Math.Min(Length, v.Seconds) : 0;
             var result = shrinker.Convert(file.Path, Path.Combine(folder, "after"), kind, file.IsPicture ? null : (start, seconds), null, cancel);
             if (result.Path is not { } made)
-                return new([], [], 0, result.Problem ?? "変換できませんでした");
+            {
+                var problem = result.Problem ?? "変換できませんでした";
+                return new([], [], 0, problem, file.IsPicture && Refuse(file.Path, kind, file.Size, problem)); // 動画は一部だけなので、決めない
+            }
             var (before, after) = (shrinker.Frame(file.Path, file.IsPicture ? 0 : start + (seconds / 2), cancel), shrinker.Frame(made, seconds / 2, cancel));
             return before is null || after is null ? new([], [], 0, "見比べる絵を取り出せませんでした")
                 : new(before, after, file.Video is { } video ? (long)(result.Size * video.Seconds / seconds) : result.Size);

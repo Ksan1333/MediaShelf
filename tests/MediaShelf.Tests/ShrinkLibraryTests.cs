@@ -317,6 +317,38 @@ public sealed class ShrinkLibraryTests : IDisposable
         Assert.StartsWith("これまでに空けた大きさ", shell.ShrinkFreedText);
     }
 
+    /// <summary>試して変換できないと分かった絵は、一覧から外し、次も出さない。ほかの行の選択は残す。</summary>
+    [Fact]
+    public async Task Page_DropsAPictureThatCannotBeConverted()
+    {
+        Write(@"絵\架空の大きい絵.png", 8000);
+        Write(@"絵\架空の絵.png");
+        Register();
+        _shrinker.Png = Png();
+        var shell = new ShellViewModel(_library, new ShellFileOpener(_ => null), new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        TestShell.Flat(shell);
+        shell.Reload();
+        shell.SetFeature(Feature.Shrink, true);
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsCare);
+        await shell.RunCareCommand.ExecuteAsync(shell.CareCards.Single(c => c.Page == ShellViewModel.ShrinkLabel));
+        shell.ChooseShrinkKindCommand.Execute(shell.ShrinkKinds.Single(k => k.Kind == ShrinkKind.Picture));
+        shell.ShrinkRows[1].IsChosen = true;
+        _shrinker.Problem = "変換できませんでした";
+        await shell.TryShrinkCommand.ExecuteAsync(null);
+        Assert.Equal(2, shell.ShrinkRows.Count); // 次はできるかもしれない
+        _shrinker.Problem = "動く PNG は変換しません";
+        await shell.TryShrinkCommand.ExecuteAsync(null);
+        Assert.Equal(("架空の絵.png", true), (Assert.Single(shell.ShrinkRows).Name, shell.ShrinkRows[0].IsChosen));
+        Assert.Equal("「架空の大きい絵.png」は一覧から外しました。動く PNG は変換しません。", shell.TrialText);
+        var survey = _library.FindShrinkable([]);
+        Assert.Equal((1, 1), (survey.Candidates.Count, survey.Refused));
+
+        // 4.4.0 が断った、記録の入った絵は、また出す
+        var old = Assert.Single(_store.GetShrinkJobs());
+        _store.SaveShrinkJob(old with { Detail = "画像に文字の記録（AI の作り方など）が入っているので変換しません" });
+        Assert.Equal(2, _library.FindShrinkable([]).Candidates.Count);
+    }
+
     private static byte[] Png()
     {
         using var bitmap = new SkiaSharp.SKBitmap(8, 8);

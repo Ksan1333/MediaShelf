@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using MediaShelf.App.Services;
+using MediaShelf.Reading;
 using SkiaSharp;
 
 namespace MediaShelf.Tests;
@@ -166,8 +167,7 @@ public sealed class ShrinkTests : IDisposable
     }
 
     [Theory]
-    [InlineData("tEXt", "文字の記録")]
-    [InlineData("eXIf", "撮影の情報")]
+    [InlineData("eXIf", "撮影の情報が読めない")]
     [InlineData("acTL", "動く PNG")]
     public void Picture_WithMoreThanPixels_IsLeftAlone(string chunk, string reason)
     {
@@ -176,6 +176,55 @@ public sealed class ShrinkTests : IDisposable
         Assert.Contains(reason, result.Problem);
         Assert.False(File.Exists(_temp.Combine("残す.webp")));
     }
+
+    private static byte[] Text(string key, string value) => [.. System.Text.Encoding.Latin1.GetBytes(key), 0, .. System.Text.Encoding.UTF8.GetBytes(value)];
+
+    /// <summary>向き（1 つ目の表）と撮影日時（EXIF の表）だけの、撮影の情報。</summary>
+    private static byte[] Exif(byte orientation) =>
+    [
+        .. "MM\0*\0\0\0\b"u8, 0, 2, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0x87, 0x69, 0, 4, 0, 0, 0, 1, 0, 0, 0, 38, 0, 0, 0, 0,
+        0, 1, 0x90, 0x03, 0, 2, 0, 0, 0, 20, 0, 0, 0, 56, 0, 0, 0, 0, .. "2024:05:06 07:08:09\0"u8,
+    ];
+
+    [Fact]
+    public void Picture_CarriesItsRecords()
+    {
+        const string Made = "架空の猫, 雨\nNegative prompt: 犬\nSteps: 20, Sampler: Euler";
+        const string Xmp = "<x:xmpmeta xmlns:x='adobe:ns:meta/'>架空</x:xmpmeta>";
+        var source = Png(change: png => WithChunk(WithChunk(WithChunk(WithChunk(png, "tEXt", Text("Software", "架空のソフト")), "tEXt", Text("parameters", Made)),
+            "iTXt", [.. "XML:com.adobe.xmp"u8, 0, 0, 0, 0, 0, .. System.Text.Encoding.UTF8.GetBytes(Xmp)]), "eXIf", Exif(1)));
+        var result = PictureShrinker.Convert(source, _temp.Combine("記録"));
+        Assert.Null(result.Problem);
+        using (var before = Read(source))
+        using (var after = Read(result.Path!))
+            Assert.Equal(before.GetPixel(120, 60), after.GetPixel(120, 60));
+        Assert.Equal(AiPromptReader.Read(source), AiPromptReader.Read(result.Path!));
+        Assert.Equal("架空の猫, 雨", AiPromptReader.Read(result.Path!)!.Prompt);
+        using (var stream = File.OpenRead(result.Path!))
+            Assert.Equal("架空のソフト", AiPromptReader.ReadTexts(stream)["Software"]);
+        Assert.Equal(new DateTime(2024, 5, 6, 7, 8, 9), MediaShelf.Remote.Files.MediaInfo.ReadPhoto(result.Path!, TimeZoneInfo.Utc).Taken);
+        Assert.True(File.ReadAllBytes(result.Path!).AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(Xmp)) > 0);
+    }
+
+    /// <summary>AI の作り方は、ほかの道具が読む形でも入れる。カメラで撮った写真には見えないようにする。</summary>
+    [Fact]
+    public void Picture_MadeByAi_IsReadableByOtherTools_AndIsNotAPhoto()
+    {
+        const string Graph = "{\"1\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"架空の海\"}}}";
+        var source = Png(change: png => WithChunk(WithChunk(WithChunk(png, "tEXt", Text("prompt", Graph)), "tEXt", Text("workflow", "{\"nodes\":[]}")), "tEXt", Text("parameters", "架空の猫")));
+        var made = PictureShrinker.Convert(source, _temp.Combine("作った絵")).Path!;
+        var bytes = File.ReadAllBytes(made).AsSpan();
+        Assert.True(bytes.IndexOf(System.Text.Encoding.UTF8.GetBytes("prompt:" + Graph + "\0")) > 0);
+        Assert.True(bytes.IndexOf("workflow:{\"nodes\":[]}\0"u8) > 0);
+        Assert.True(bytes.IndexOf((byte[])[.. "UNICODE\0"u8, .. System.Text.Encoding.BigEndianUnicode.GetBytes("架空の猫")]) > 0);
+        Assert.False(MediaShelf.Remote.Files.MediaInfo.ReadPhoto(made, TimeZoneInfo.Utc).IsCamera);
+        if (Environment.GetEnvironmentVariable("SHRINK_SAMPLE") is { Length: > 0 } keep)
+            File.Copy(made, keep, overwrite: true);
+    }
+
+    [Fact]
+    public void Picture_ThatMayLookTurned_IsLeftAlone() =>
+        Assert.Contains("向き", PictureShrinker.Convert(Png(change: png => WithChunk(png, "eXIf", Exif(6))), _temp.Combine("向き")).Problem);
 
     private sealed class Now(Action<double> report) : IProgress<double>
     {

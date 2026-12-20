@@ -25,10 +25,13 @@ public static class PictureShrinker
         using var data = pixmap.Encode(new SKWebpEncoderOptions(SKWebpEncoderCompression.Lossless, 75));
         if (data is null)
             return new(null, 0, "変換できませんでした");
-        var webp = WithProfile(data.ToArray(), Profile(bytes), bitmap.Width, bitmap.Height, bitmap.AlphaType != SKAlphaType.Opaque);
+        var records = PictureRecords.ForWebp(Chunks(bytes).Select(c => (c.Type, bytes.AsSpan(c.Start, c.Length).ToArray())));
+        var webp = Pack(data.ToArray(), Profile(bytes), records, bitmap.Width, bitmap.Height, bitmap.AlphaType != SKAlphaType.Opaque);
         using (var after = Decode(webp))
             if (after is null || !SamePixels(bitmap, after))
                 return new(null, 0, "変換したものが元と同じ絵になりませんでした");
+        if (!PictureRecords.SameTexts(bytes, webp))
+            return new(null, 0, "画像の中の文字の記録を、そのまま移せませんでした");
         if (webp.Length >= bytes.Length)
             return new(null, 0, "変換しても小さくなりませんでした");
         var path = output + ".webp";
@@ -66,7 +69,7 @@ public static class PictureShrinker
         return true;
     }
 
-    /// <summary>絵のほかに失うものがある PNG は変換しない。</summary>
+    /// <summary>WebP にすると失うものがある PNG は変換しない（文字の記録と撮影の情報は、WebP に移す）。</summary>
     private static string? Refuse(byte[] bytes)
     {
         foreach (var (type, start, length) in Chunks(bytes))
@@ -76,10 +79,8 @@ public static class PictureShrinker
                     return "16 ビットの画像は、色の細かさが減るので変換しません";
                 case "acTL":
                     return "動く PNG は変換しません";
-                case "tEXt" or "zTXt" or "iTXt":
-                    return "画像に文字の記録（AI の作り方など）が入っているので変換しません";
-                case "eXIf":
-                    return "画像に撮影の情報が入っているので変換しません";
+                case "eXIf" when PictureRecords.ExifProblem(bytes.AsSpan(start, length)) is { } problem:
+                    return problem;
             }
         return null;
     }
@@ -114,8 +115,8 @@ public static class PictureShrinker
         return chunks;
     }
 
-    /// <summary>WebP に色のプロファイルを入れる（Skia の書き出しが入れたものは使わず、元のものをそのまま入れる）。</summary>
-    private static byte[] WithProfile(byte[] webp, byte[]? profile, int width, int height, bool alpha)
+    /// <summary>WebP に色のプロファイルと記録を入れる（Skia の書き出しが入れたものは使わず、元のものをそのまま入れる）。</summary>
+    private static byte[] Pack(byte[] webp, byte[]? profile, IReadOnlyList<(string Name, byte[] Content)> records, int width, int height, bool alpha)
     {
         // RIFF の中から、絵の塊（VP8L）だけを取り出す
         var picture = ReadOnlyMemory<byte>.Empty;
@@ -137,16 +138,19 @@ public static class PictureShrinker
             if ((content.Length & 1) != 0)
                 body.WriteByte(0);
         }
-        if (profile is not null)
+        if (profile is not null || records.Count > 0)
         {
             var head = new byte[10];
-            head[0] = (byte)(0x20 | (alpha ? 0x10 : 0));
+            head[0] = (byte)((profile is null ? 0 : 0x20) | (alpha ? 0x10 : 0) | (records.Any(r => r.Name == "EXIF") ? 0x08 : 0) | (records.Any(r => r.Name == "XMP ") ? 0x04 : 0));
             (head[4], head[5], head[6]) = ((byte)(width - 1), (byte)((width - 1) >> 8), (byte)((width - 1) >> 16));
             (head[7], head[8], head[9]) = ((byte)(height - 1), (byte)((height - 1) >> 8), (byte)((height - 1) >> 16));
             Chunk("VP8X"u8, head);
-            Chunk("ICCP"u8, profile);
+            if (profile is not null)
+                Chunk("ICCP"u8, profile);
         }
         Chunk("VP8L"u8, picture.Span);
+        foreach (var (name, content) in records)
+            Chunk(System.Text.Encoding.ASCII.GetBytes(name), content);
         var all = new byte[12 + body.Length];
         "RIFF"u8.CopyTo(all);
         BinaryPrimitives.WriteInt32LittleEndian(all.AsSpan(4), (int)(4 + body.Length));

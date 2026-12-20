@@ -12,7 +12,7 @@ public sealed record AiPromptInfo(string Source, string? Prompt, string? Negativ
 /// - Stable Diffusion WebUI（A1111・Forge）: 「parameters」（プロンプト、「Negative prompt:」、「Steps: …」の設定の行）。
 /// - ComfyUI: 「prompt」（ノードの JSON）。サンプラーの positive・negative がつながるノードの text を読む。
 /// - NovelAI: 「Description」（プロンプト）と「Comment」（JSON。uc がネガティブ）。
-/// 画像のデータ（IDAT）は読み飛ばす。大きすぎるチャンクは読まない。
+/// 画像のデータ（IDAT）は読み飛ばす。大きすぎるチャンクは読まない。「容量を減らす」で PNG から作った WebP も、移しておいた記録（<see cref="WebpTexts"/>）から同じに読む。
 /// </summary>
 public static class AiPromptReader
 {
@@ -20,8 +20,11 @@ public static class AiPromptReader
 
     private const int MaxTextChunk = 8 * 1024 * 1024;
 
-    /// <summary>生成情報を読めるファイル（PNG）か。</summary>
-    public static bool CanRead(string path) => Path.GetExtension(path).Equals(".png", StringComparison.OrdinalIgnoreCase);
+    /// <summary>PNG のテキストのチャンク（長さ・種類・中身）をそのまま並べて入れた、WebP の塊の名前。</summary>
+    public const string WebpTexts = "PNGt";
+
+    /// <summary>生成情報を読めるファイル（PNG と、PNG から変換した WebP）か。</summary>
+    public static bool CanRead(string path) => Path.GetExtension(path).ToLowerInvariant() is ".png" or ".webp";
 
     /// <summary>生成情報を読む。PNG でない・情報がなければ null。</summary>
     public static AiPromptInfo? Read(string path)
@@ -42,13 +45,46 @@ public static class AiPromptReader
         return null;
     }
 
-    /// <summary>PNG のテキストのチャンク（キーワード → 文字）。PNG でなければ空。</summary>
+    /// <summary>PNG のテキストのチャンク（キーワード → 文字）。PNG から変換した WebP も読む。ほかの形式は空。</summary>
     public static IReadOnlyDictionary<string, string> ReadTexts(Stream stream)
     {
         var texts = new Dictionary<string, string>(StringComparer.Ordinal);
         Span<byte> head = stackalloc byte[8];
-        if (!TryFill(stream, head) || !head.SequenceEqual(Signature))
+        if (!TryFill(stream, head))
             return texts;
+        if (head.StartsWith("RIFF"u8))
+        {
+            ReadWebp(stream, texts);
+            return texts;
+        }
+        if (head.SequenceEqual(Signature))
+            ReadChunks(stream, 4, texts);
+        return texts;
+    }
+
+    private static void ReadWebp(Stream stream, Dictionary<string, string> texts)
+    {
+        Span<byte> head = stackalloc byte[8];
+        if (!TryFill(stream, head[..4]) || !head[..4].SequenceEqual("WEBP"u8))
+            return;
+        while (TryFill(stream, head))
+        {
+            var length = (uint)(head[7] << 24 | head[6] << 16 | head[5] << 8 | head[4]);
+            if (Encoding.ASCII.GetString(head[..4]) == WebpTexts && length <= 4 * MaxTextChunk)
+            {
+                var data = new byte[length];
+                if (TryFill(stream, data))
+                    ReadChunks(new MemoryStream(data), 0, texts);
+                return;
+            }
+            Skip(stream, length + (long)(length & 1));
+        }
+    }
+
+    /// <param name="tail">中身の後ろの、確かめ用の数（CRC）の長さ。</param>
+    private static void ReadChunks(Stream stream, int tail, Dictionary<string, string> texts)
+    {
+        Span<byte> head = stackalloc byte[8];
         while (TryFill(stream, head))
         {
             var length = (uint)(head[0] << 24 | head[1] << 16 | head[2] << 8 | head[3]);
@@ -62,17 +98,17 @@ public static class AiPromptReader
                     break;
                 if (Decode(type, data) is { } text && !texts.ContainsKey(text.Key))
                     texts[text.Key] = text.Value;
-                Skip(stream, 4); // CRC
+                Skip(stream, tail);
             }
             else
             {
-                Skip(stream, (long)length + 4);
+                Skip(stream, (long)length + tail);
             }
         }
-        return texts;
     }
 
-    private static (string Key, string Value)? Decode(string type, byte[] data)
+    /// <summary>テキストのチャンク 1 つ（キーワードと文字）。読めなければ null。</summary>
+    public static (string Key, string Value)? Decode(string type, byte[] data)
     {
         var zero = Array.IndexOf(data, (byte)0);
         if (zero <= 0)
