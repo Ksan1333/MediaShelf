@@ -8,7 +8,12 @@ using MediaShelf.App.AiTagging;
 namespace MediaShelf.App.Services;
 
 /// <summary>動画の長さ（秒）・縦横・ビットレート・形式（「h264」など）。</summary>
-public sealed record VideoInfo(double Seconds, int Width, int Height, long BitRate, string Codec);
+public sealed record VideoInfo(double Seconds, int Width, int Height, long BitRate, string Codec)
+{
+    public string BitRateText => BitRate >= 10_000_000 ? $"{BitRate / 1e6:0} Mbps" : $"{BitRate / 1e6:0.0} Mbps";
+
+    public string CodecText => Codec switch { "h264" => "H.264", "hevc" => "H.265", "av1" => "AV1", "vp9" => "VP9", "vp8" => "VP8", "prores" => "ProRes", _ => Codec.ToUpperInvariant() };
+}
 
 /// <summary>動画を読む（テスト・見本の画面では偽物に替える）。元のファイルは読むだけ。</summary>
 public interface IVideoReader

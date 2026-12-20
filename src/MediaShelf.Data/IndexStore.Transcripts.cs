@@ -87,6 +87,14 @@ public sealed partial class IndexStore
         ForgetTexts(keys);
     }
 
+    /// <summary>話している中身は同じままファイルを変換した: 大きさと更新日時だけ合わせる（起こし直さない）。</summary>
+    public void RestampTranscript(string key, long size, string modifiedAt)
+    {
+        using var connection = Open();
+        using var command = Command(connection, null, "UPDATE transcript_state SET size = $size, modified_at = $at WHERE path_key = $key;", ("$key", key), ("$size", size), ("$at", modifiedAt));
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>移した・名前を変えたファイルとフォルダーの文字を、新しい場所へ引き継ぐ（起こし直すと長くかかるため）。</summary>
     public void RelocateTexts(IReadOnlyCollection<(string From, string To)> moves)
     {

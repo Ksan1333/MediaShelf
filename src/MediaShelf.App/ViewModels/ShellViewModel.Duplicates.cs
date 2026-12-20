@@ -176,12 +176,12 @@ public sealed partial class DuplicateFileRow : ObservableObject
             List<string> parts = [];
             if (File.PixelWidth > 0)
                 parts.Add($"{File.PixelWidth}×{File.PixelHeight}");
-            if (File.Video is { } video)
+            if (File.Video is { } read && new VideoInfo(read.Seconds, read.Width, read.Height, read.BitRate, read.Codec) is var video)
             {
                 if (video.BitRate > 0)
-                    parts.Add(video.BitRate >= 10_000_000 ? $"{video.BitRate / 1e6:0} Mbps" : $"{video.BitRate / 1e6:0.0} Mbps");
+                    parts.Add(video.BitRateText);
                 if (video.Codec.Length > 0)
-                    parts.Add(video.Codec switch { "h264" => "H.264", "hevc" => "H.265", "av1" => "AV1", "vp9" => "VP9", "vp8" => "VP8", _ => video.Codec.ToUpperInvariant() });
+                    parts.Add(video.CodecText);
                 parts.Add(VideoCompareViewModel.Clock(video.Seconds));
             }
             parts.Add(MoveExecutor.FormatBytes(File.Size));

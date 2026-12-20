@@ -87,6 +87,21 @@ public sealed partial class VideoShrinker(string ffmpeg)
         }
     }
 
+    /// <summary>その秒の絵（PNG）。取り出せなければ null。</summary>
+    public byte[]? Frame(string path, double seconds, CancellationToken cancel = default)
+    {
+        var picture = Path.Combine(Path.GetTempPath(), $"MediaShelf-{Guid.NewGuid():N}.png");
+        try
+        {
+            return Run(["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-ss", seconds.ToString("0.###", CultureInfo.InvariantCulture), "-i", path, "-map", "0:V:0", "-frames:v", "1", picture],
+                _ => { }, cancel) is null && File.Exists(picture) ? File.ReadAllBytes(picture) : null;
+        }
+        finally
+        {
+            File.Delete(picture);
+        }
+    }
+
     private static IEnumerable<string[]> Encoders(ShrinkKind kind, bool tenBit)
     {
         if (kind == ShrinkKind.SmallerVideo)

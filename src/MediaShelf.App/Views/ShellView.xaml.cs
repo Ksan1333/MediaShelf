@@ -83,7 +83,7 @@ public partial class ShellView : UserControl
                 if (shell.CollectPageName is { } collectPage)
                     ShowCollect(shell, collectPage);
                 ShowArtists(shell);
-                if (shell.IsCarePage || shell.IsCleanupPage || shell.IsWatchPage)
+                if (shell.IsCarePage || shell.IsCleanupPage || shell.IsWatchPage || shell.IsShrinkPage)
                     ShowCare();
                 if (shell.IsRecommendPage)
                     RecommendHost.Content ??= new RecommendPage();
@@ -372,7 +372,7 @@ public partial class ShellView : UserControl
             ShowCollect(shell, collectPage);
         if (e.PropertyName is nameof(ShellViewModel.IsArtistsPage) or nameof(ShellViewModel.ShowAuthorParts))
             ShowArtists(shell);
-        if (e.PropertyName == nameof(ShellViewModel.IsWatchPage) && (shell.IsCarePage || shell.IsCleanupPage || shell.IsWatchPage))
+        if (e.PropertyName == nameof(ShellViewModel.IsWatchPage) && (shell.IsCarePage || shell.IsCleanupPage || shell.IsWatchPage || shell.IsShrinkPage))
             ShowCare();
         if (e.PropertyName == nameof(ShellViewModel.IsRecommendPage) && shell.IsRecommendPage)
             RecommendHost.Content ??= new RecommendPage();

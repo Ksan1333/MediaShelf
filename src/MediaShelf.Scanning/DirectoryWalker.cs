@@ -73,7 +73,7 @@ public sealed class DirectoryWalker(IZipInspector zipInspector)
 
                 if (entry is DirectoryInfo)
                 {
-                    if (skipDirectory?.Invoke(relativePath) == true)
+                    if (skipDirectory?.Invoke(relativePath) == true || KeptOriginals.IsHere(entry.FullName))
                         continue;
                     var child = new ScannedDirectory(relativePath, entry.Name);
                     node.Directories.Add(child);

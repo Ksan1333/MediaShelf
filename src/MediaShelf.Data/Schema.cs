@@ -737,7 +737,7 @@ internal static class Schema
         """,
 
         // v44（2026-12-20。docs/design/features/backup-321.md・shrink.md）: 完全バックアップの先の置き場所（家なら空）と、容量を減らす変換の記録
-        // （場所は、どれもボリュームの中の相対パス。state は kept〔元を残している〕・restored〔元に戻した〕・deleted〔元を完全に消した〕）
+        // （場所は、どれもボリュームの中の相対パス。state は kept〔元を残している〕・restored〔元に戻した〕・deleted〔元を完全に消した〕・refused〔変換できない。detail に理由〕）
         """
         ALTER TABLE mirror_pairs ADD COLUMN place TEXT NOT NULL DEFAULT '';
         CREATE TABLE shrink_jobs (
@@ -751,7 +751,8 @@ internal static class Schema
             size_before  INTEGER NOT NULL,
             size_after   INTEGER NOT NULL,
             made_at      TEXT NOT NULL,
-            state        TEXT NOT NULL
+            state        TEXT NOT NULL,
+            detail       TEXT
         );
         CREATE INDEX ix_shrink_jobs_state ON shrink_jobs (state, made_at);
         """,

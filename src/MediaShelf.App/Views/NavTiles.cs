@@ -72,6 +72,7 @@ public static class NavTiles
         "重複" => Color.FromRgb(0xFF, 0x6B, 0x5F),
         "お手入れ" => Color.FromRgb(0x2F, 0xA8, 0xC4),
         "掃除" => Color.FromRgb(0x4C, 0xB0, 0x6A),
+        "容量を減らす" => Color.FromRgb(0xE0, 0x8A, 0x2E), // 2026-12-20
         "ファイルの見張り" => Color.FromRgb(0xAF, 0x52, 0xDE), // 2026-12-20
         "記録" => Color.FromRgb(0x34, 0xA8, 0x85), // 2026-12-20
         "おすすめ" => Color.FromRgb(0xE5, 0x6B, 0xC4), // 2026-12-20

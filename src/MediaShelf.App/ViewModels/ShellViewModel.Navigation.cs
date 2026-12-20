@@ -87,12 +87,15 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsBackupPage));
         OnPropertyChanged(nameof(IsDuplicatesPage));
         OnPropertyChanged(nameof(IsCleanupPage));
+        OnPropertyChanged(nameof(IsShrinkPage));
         OnPropertyChanged(nameof(IsWatchPage));
         OnPropertyChanged(nameof(IsRecommendPage));
         RefreshRecommend();
         OnPropertyChanged(nameof(IsStatsPage));
         RefreshStats();
         RaiseContentSearch();
+        if (IsCarePage || IsShrinkPage)
+            ShrinkLoading = LoadKeptOriginalsAsync();
         if (IsCarePage || IsWatchPage)
             WatchLoading = LoadWatchAsync();
         OnPropertyChanged(nameof(IsCarePage));

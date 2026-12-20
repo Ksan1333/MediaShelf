@@ -61,6 +61,8 @@ public sealed class ShrinkTests : IDisposable
         var result = new VideoShrinker(Ffmpeg).Convert(source, _temp.Combine("試し"), ShrinkKind.Video, (5, 3));
         Assert.Null(result.Problem);
         Assert.Equal(3, FfmpegVideoReader.Parse(Describe(result.Path!))!.Seconds, 0.2);
+        using var frame = SKBitmap.Decode(new ToolShrinker(Ffmpeg).Frame(result.Path!, 1, default));
+        Assert.Equal((320, 180), (frame.Width, frame.Height));
     }
 
     [Fact]

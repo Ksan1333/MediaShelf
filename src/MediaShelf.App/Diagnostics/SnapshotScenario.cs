@@ -467,6 +467,7 @@ public static class SnapshotScenario
             }
             shell.IsChoosingFeatures = welcome;
             shell.SetFeature(Core.Features.Feature.Watch, true);
+            shell.SetFeature(Core.Features.Feature.Shrink, true);
             shell.SetFeature(Core.Features.Feature.Recommend, true);
             shell.SetFeature(Core.Features.Feature.Records, true);
             if (options.Page is { } page)
@@ -664,6 +665,11 @@ public static class SnapshotScenario
                 {
                     Wait(shell.WatchLoading);
                     shell.SeedWatch();
+                }
+                if (shell.IsShrinkPage)
+                {
+                    Wait(shell.ShrinkLoading);
+                    shell.SeedShrink();
                 }
                 if (shell.IsCarePage)
                 {

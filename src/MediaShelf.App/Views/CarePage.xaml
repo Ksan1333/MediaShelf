@@ -141,6 +141,7 @@
         </ScrollViewer>
 
         <views:WatchPage Visibility="{Binding IsWatchPage, Converter={StaticResource BoolToVisibility}}" />
+        <views:ShrinkPage Visibility="{Binding IsShrinkPage, Converter={StaticResource BoolToVisibility}}" />
 
         <!-- 掃除（2026-12-15 の「データの掃除」。2026-12-16 に設定の「データ」から移した） -->
         <ScrollViewer x:Name="CleanupScroll" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsCleanupPage, Converter={StaticResource BoolToVisibility}}">

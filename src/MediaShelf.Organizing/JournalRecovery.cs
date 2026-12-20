@@ -94,6 +94,9 @@ public static class JournalRecovery
             "duplicate-recycle" => "重複ファイルのごみ箱への移動",
             "backup-delete" => "バックアップ先の完全削除",
             "extract" => "ZIP の展開",
+            "shrink" => "容量を減らす変換",
+            "shrink-restore" => "変換したファイルを元に戻す操作",
+            "shrink-delete" => "変換する前のファイルの完全削除",
             _ => last.Operation,
         };
         var first = last.Moves.Count > 0 ? Path.GetFileName(last.Moves[0].From) : "";

@@ -75,7 +75,8 @@ public sealed partial class ShellViewModel
 
     private readonly CareCard _watchCare = new(WatchLabel, "\uE9D9", "変えていないのに中身が変わったファイルと、開けないファイルを探す");
 
-    public IReadOnlyList<CareCard> CareCards => IsFeatureOn(Core.Features.Feature.Watch) ? [_backupCare, _duplicateCare, _cleanupCare, _watchCare] : [_backupCare, _duplicateCare, _cleanupCare];
+    public IReadOnlyList<CareCard> CareCards =>
+        [.. new[] { _backupCare, _duplicateCare, _cleanupCare, _watchCare, _shrinkCare }.Where(c => FeatureOf(c.Page) is not { } feature || IsFeatureOn(feature))];
 
     /// <summary>カードの文を今の状態に合わせる（お手入れの画面を出しているときだけ）。</summary>
     internal void RefreshCare() => RefreshCare(DateTime.UtcNow);
@@ -114,12 +115,13 @@ public sealed partial class ShellViewModel
         _cleanupCare.Percent = measuring ? -1 : null;
         _cleanupCare.Action = HasCleanup && ChosenCleanup is not null ? "見る" : "調べる";
         RefreshWatchCare(nowUtc);
+        RefreshShrinkCare(nowUtc);
     }
 
     /// <summary>お手入れのカードに関わる値（OnPropertyChanged から呼ぶ）。</summary>
     private static bool AffectsCare(string? name) => name is nameof(BackupStateTitle) or nameof(BackupProgress) or nameof(IsFindingDuplicates) or nameof(DuplicateProgressText)
         or nameof(DuplicateTitle) or nameof(Cleanup) or nameof(CleanupNote) or nameof(CleanupTotalText) or nameof(IsCarePage)
-        or nameof(DuplicateFolders) or nameof(CanChangeDuplicateFolders) or nameof(WatchProgressText) or nameof(WatchHeading);
+        or nameof(DuplicateFolders) or nameof(CanChangeDuplicateFolders) or nameof(WatchProgressText) or nameof(WatchHeading) or nameof(ShrinkProgressText) or nameof(ShrinkHeading);
 
     /// <summary>カードを押した: その細かい画面へ。</summary>
     [RelayCommand]
@@ -175,6 +177,13 @@ public sealed partial class ShellViewModel
             else
                 await ToggleWatchCommand.ExecuteAsync(null);
         }
+        else if (card == _shrinkCare)
+        {
+            if (!IsShrinkBusy)
+                ShowCarePage(ShrinkLabel);
+            if (IsShrinkBusy || card.Action != "見る")
+                await ToggleShrinkCommand.ExecuteAsync(null);
+        }
         RefreshCare();
     }
 
@@ -204,6 +213,7 @@ public sealed partial class ShellViewModel
         _duplicateFolders.AddRange([@"E:\架空の棚\画像", @"E:\架空の棚\動画", @"F:\架空の控え"]);
         _duplicateOffFolders.Add(@"F:\架空の控え");
         SeedWatch();
+        SeedShrink();
         RefreshCare();
     }
 }

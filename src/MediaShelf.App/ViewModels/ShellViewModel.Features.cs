@@ -41,6 +41,7 @@ public partial class ShellViewModel
         ComikeLabel => Feature.Comike,
         RecoveryLabel => Feature.Recovery,
         WatchLabel => Feature.Watch,
+        ShrinkLabel => Feature.Shrink,
         RecommendLabel => Feature.Recommend,
         StatsLabel => Feature.Records,
         _ => null,
@@ -64,6 +65,7 @@ public partial class ShellViewModel
         Feature.Create when Create is { } hub && (hub.Run.IsActive || hub.ActiveDownloads > 0) => "生成かモデルのダウンロードが動いています。止めて切ります。",
         Feature.AiTags when IsAiTagging || IsInstallingAiModel => "AI のタグ付けが動いています。止めて切ります。付け終えた分は残ります。",
         Feature.Watch when IsWatching => "ファイルを調べています。止めて切ります。調べ終えた分は残ります。",
+        Feature.Shrink when IsShrinkBusy => "容量を減らす変換が動いています。止めて切ります。変換し終えた分は残ります。",
         Feature.SimilarVideos when IsFindingSimilarVideos => "動画を調べています。止めて切ります。調べ終えた分は残ります。",
         Feature.ContentSearch when IsReadingDocuments => "書類を読んでいます。止めて切ります。読み終えた分は残ります。",
         Feature.SemanticSearch when IsReadingPictures || IsInstallingSemanticModel => "画像を調べているか、モデルを取っています。止めて切ります。調べ終えた分は残ります。",
@@ -128,6 +130,9 @@ public partial class ShellViewModel
                 break;
             case Feature.Watch:
                 StopWatch();
+                break;
+            case Feature.Shrink:
+                StopShrinking();
                 break;
             case Feature.SimilarVideos:
                 CancelSimilarVideos();

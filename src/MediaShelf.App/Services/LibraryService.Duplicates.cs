@@ -330,7 +330,7 @@ public sealed partial class LibraryService
                     continue;
                 if (entry is DirectoryInfo sub)
                 {
-                    if (enter(sub.FullName))
+                    if (enter(sub.FullName) && !KeptOriginals.IsHere(sub.FullName))
                         stack.Push(sub);
                 }
                 else if (entry is FileInfo file && file.Length > 0)

@@ -113,6 +113,9 @@ public sealed record ViewSettings(
     ViewModels.DuplicateMemo? LastDuplicates = null, // 2026-12-16: 前に重複を探した日と、空けられる大きさ（お手入れに出す）
     ViewModels.WatchMemo? LastWatch = null, // 2026-12-20: 前にファイルの見張りで調べた日と、残りの数
     bool WatchWhenIdle = false, // 2026-12-20: PC を使っていないときに、少しずつ調べる
+    ViewModels.ShrinkMemo? LastShrink = null, // 2026-12-20: 前に容量を減らせるものを調べた日と、見込み
+    List<string>? ShrinkFolders = null, // 2026-12-20: 容量を減らすものを調べるフォルダー（なければ登録したフォルダーすべて）
+    int ShrinkKeepDays = 30, // 2026-12-20: 変換する前のファイルを残す日数
     List<string>? RecommendOff = null, // 2026-12-20: おすすめで、出さないことにした段
     string? PhotoRec = null, // 2026-12-20: データの救出で開く PhotoRec の場所
     int AwayLimitDays = 30, // 2026-12-20: 別の場所のコピーを、古いと知らせるまでの日数
