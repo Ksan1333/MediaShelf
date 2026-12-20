@@ -84,9 +84,9 @@ public partial class ShellViewModel
     public string TranscribeMenuText => TargetsOf(null).Count(t => IsSpeechTarget(t.Work)) is > 1 and var count ? $"文字に起こす（{count:N0} 件）" : "文字に起こす";
 
     [RelayCommand]
-    private async Task TranscribeWorksAsync(WorkRow? row)
+    private async Task TranscribeWorksAsync(object? target) // 作者・タグのカードの右クリックからも来る
     {
-        var works = TargetsOf(row).Select(t => t.Work).Where(IsSpeechTarget).ToList();
+        var works = TargetsOf(target as WorkRow).Select(t => t.Work).Where(IsSpeechTarget).ToList();
         var roots = _roots;
         var paths = await Task.Run(() => works.SelectMany(w => IsLoose(w) ? [w.SourcePath] : _library.OpenPlaylist(w, roots).Items?.Select(i => i.Path) ?? [])
             .Where(p => LibraryService.CanTranscribe(p) && File.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList());

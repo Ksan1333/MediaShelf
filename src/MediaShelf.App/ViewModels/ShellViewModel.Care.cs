@@ -144,7 +144,7 @@ public sealed partial class ShellViewModel
             else if (Mirrors.Count == 0)
                 await AddMirrorCommand.ExecuteAsync(null);
             else if (Mirrors.Select(m => m.Pair).Where(p => !_mirrorOffPairs.Contains(p.Id)).ToList() is { Count: > 0 } pairs)
-                await RunMirrorsAsync(await Task.Run(() => Reachable(pairs)));
+                await RunMirrorsAsync(pairs, skipAway: true);
             else
                 StatusText = "バックアップするフォルダーにチェックを入れてください";
         }

@@ -169,7 +169,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>ホームとバックアップの画面の「すべてバックアップ」: 完全バックアップをすべて行う（一覧を確かめてから）。</summary>
     [RelayCommand]
-    private async Task BackupEverythingAsync() => await RunMirrorsAsync(await Task.Run(() => Reachable(_library.GetMirrorPairs())));
+    private Task BackupEverythingAsync() => RunMirrorsAsync(_library.GetMirrorPairs(), skipAway: true);
 
     /// <summary>別の場所に置いてあって、今つながっていない組は飛ばす（全部がそうなら、つながっていないことを知らせるために残す）。</summary>
     private IReadOnlyList<MirrorPair> Reachable(IReadOnlyList<MirrorPair> pairs) =>
@@ -182,7 +182,7 @@ public sealed partial class ShellViewModel
     /// 完全バックアップを行う: 比べる（裏で。読んだフォルダー・ファイルの数を出す。中止できる）→ 確認の画面（名前を変える・写す・置き換える・ごみ箱フォルダーへ）→
     /// 空きが足りなければ、ごみ箱フォルダーの古いものを消すかを聞く → 行う。
     /// </summary>
-    public async Task RunMirrorsAsync(IReadOnlyList<MirrorPair> pairs)
+    public async Task RunMirrorsAsync(IReadOnlyList<MirrorPair> pairs, bool skipAway = false)
     {
         if (pairs.Count == 0)
         {
@@ -217,6 +217,8 @@ public sealed partial class ShellViewModel
                 batch = await RunBackupJobAsync("完全バックアップの前に比べる", reads =>
                 {
                     MirrorBatch? found = null;
+                    if (skipAway)
+                        pairs = Reachable(pairs);
                     reads.Read(_library.MirrorFolders(pairs), () => found = _library.PlanMirrors(pairs, cancel, scan));
                     return found!;
                 });

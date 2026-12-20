@@ -131,11 +131,12 @@ public sealed class BackupPageTests : IDisposable
     // 2026-11-27: 左のツリーをサイドバーへ移したので、左へ 236 ずれた（状態の札・文字の x）
     // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、下へ 57 ずれた
     // 2026-12-15 ユーザー指摘「画面を最大にすると…バックアップで画面が横にびよーんと伸びる」: 完全バックアップを 1 組 1 枚のカードにしたので、行は上へ、下の一覧は下へずれた
-    private const int MirrorRunLine = 507;
+    // 2026-12-20: 上に「3-2-1」の数え方のカードを足したので、下へずれた
+    private const int MirrorRunLine = 675;
 
-    private const int MirrorVerifyLine = 526;
+    private const int MirrorVerifyLine = 694;
 
     // 2026-11-20 段階⑤: 完全バックアップの見本に 2 つ目の組（組をまたいで移す見本）と、1 つ目の組の除外の行を足したので、合わないファイルの一覧が下へずれた
     // 2026-11-27: 左のツリーをサイドバーへ移して幅が広がり、説明が 1 行に収まったので上へずれた
-    private const int ProblemTop = 802;
+    private const int ProblemTop = 1092;
 }
