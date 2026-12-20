@@ -39,6 +39,9 @@
     <!-- 似ている画像のモデル（2026-11-24。MediaShelf Pocket と同じ MediaPipe の mobilenet_v3_small を ONNX に変換したもの。ADR 0008） -->
     <None Include="AiTagging\Models\image_embedder.onnx" Link="models\image_embedder.onnx"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- 「意味で探す」の計算の設計図（重みは入れない。tools/clip-export.py で作る） -->
+    <None Include="AiTagging\Models\clip-image.onnx;AiTagging\Models\clip-text.onnx" Link="models\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <PropertyGroup>

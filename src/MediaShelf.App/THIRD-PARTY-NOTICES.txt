@@ -12227,6 +12227,14 @@ MediaPipe Image Embedder: MobileNet-V3 small（float32）（似ている画像�
 ================================================================================
 
 ================================================================================
+clip-japanese-base-v2（LINE ヤフー）（意味で探す）
+  exe の隣の models\clip-image.onnx・clip-text.onnx は、このモデルの計算の手順だけを ONNX に変換したもの（重みは入っていない。
+  変換の手順は tools/clip-export.py）。重み（model.safetensors）と言葉の一覧（spiece.model）は配らず、利用者が押したときに公式から取る。
+  入手元: https://huggingface.co/line-corporation/clip-japanese-base-v2
+  ライセンス: Apache License 2.0（本文は上の PDFium の項にある Apache License 2.0 と同じ）。Copyright 2025 LY Corporation.
+================================================================================
+
+================================================================================
 CommunityToolkit.Mvvm 8.4.2（画面と処理のつなぎ）
   入手元: NuGet CommunityToolkit.Mvvm 8.4.2（https://github.com/CommunityToolkit/dotnet）
   ライセンス: MIT。本文はパッケージ内の License.md と ThirdPartyNotices.txt。
