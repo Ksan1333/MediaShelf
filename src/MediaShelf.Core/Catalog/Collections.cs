@@ -27,3 +27,12 @@ public sealed record ViewEvent(string WorkId, DateTime StartedUtc, int Seconds, 
 
 /// <summary>開いたことのある作品（続きからの位置と、最後に開いた日時）。Finished は、最後に読んだときに最後のページまで行った。</summary>
 public sealed record OpenedWork(string WorkId, int? Page, long? PositionMs, DateTime OpenedUtc, bool Finished = false);
+
+/// <summary>ある期間の記録の合計。</summary>
+/// <param name="Seconds">遊んだ時間を除く、見た・読んだ・聞いた時間。</param>
+/// <param name="BooksFinished">最後のページまで行った本（巻ごと。読み直しも数える）。</param>
+/// <param name="Videos">見た動画の本数（同じ動画は 1 本）。</param>
+public sealed record ViewTotals(long Seconds, int BooksFinished, int Videos, long PlaySeconds);
+
+/// <summary>ある期間の記録の集計。Days はその土地の日付、Hours は 0〜23 時の秒数、Works は長く開いた順。</summary>
+public sealed record ViewStats(ViewTotals Totals, IReadOnlyDictionary<DateOnly, long> Days, IReadOnlyList<long> Hours, IReadOnlyList<(string WorkId, long Seconds)> Works);

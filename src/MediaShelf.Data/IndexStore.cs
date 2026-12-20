@@ -12,7 +12,7 @@ public sealed record FrameVector(int Ms, float[]? Vector);
 /// 大きい派生データを置く index.db（library.db とは別のファイル）。作り直せるものだけを入れるので、版上げの複製もバックアップもせず、
 /// 壊れていたら消して作り直す。
 /// </summary>
-public sealed class IndexStore
+public sealed partial class IndexStore
 {
     public const string FileName = "index.db";
 
@@ -48,7 +48,7 @@ public sealed class IndexStore
     private void Prepare()
     {
         using var connection = Open();
-        using var command = Command(connection, null, "PRAGMA journal_mode = WAL; " + Tables);
+        using var command = Command(connection, null, "PRAGMA journal_mode = WAL; " + Tables + DocumentTables);
         command.ExecuteNonQuery();
     }
 
