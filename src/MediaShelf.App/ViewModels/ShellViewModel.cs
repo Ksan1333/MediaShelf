@@ -277,6 +277,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _tagCommonLimit = view.TagCommonLimit;
         _scanScopeVersion = view.ScanScopeVersion;
         _mediaFormatsVersion = view.MediaFormatsVersion;
+        _postRulesVersion = view.PostRulesVersion;
         CardWidth = MinCardWidthFor(CardSize);
         ColumnCount = 5;
         InitScreenTabs(); // v0.71.0: 画面のタブ（2026-11-10 から前回のタブは開かない）
@@ -418,6 +419,7 @@ public sealed partial class ShellViewModel : ObservableObject
             TagCommonLimit: _tagCommonLimit,
             FolderViews: _folderViews.Count > 0 ? new(_folderViews) : null,
             MediaFormatsVersion: _mediaFormatsVersion,
+            PostRulesVersion: _postRulesVersion,
             Masonry: _commonView.Masonry));
     }
 

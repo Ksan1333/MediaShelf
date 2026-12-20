@@ -99,6 +99,8 @@
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" />
                         </MenuItem.Icon>
                     </MenuItem>
+                    <MenuItem Header="作者を登録して、作者のフォルダーへ入れる…" Command="{Binding RegisterAuthorAndMoveCommand}"
+                              Visibility="{Binding IsInboxPage, Converter={StaticResource BoolToVisibility}}" />
                     <!-- AI 生成画像のプロンプト（v0.56.0。メディアの「AI 生成画像のプロンプトを読む」にチェックしたときだけ） -->
                     <MenuItem Header="AI 生成の情報（プロンプト）" Command="{Binding WorkActionCommand}" CommandParameter="prompt"
                               Visibility="{Binding CanShowActionAiPrompt, Converter={StaticResource BoolToVisibility}}">

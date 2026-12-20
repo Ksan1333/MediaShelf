@@ -501,6 +501,22 @@ public sealed partial class Store
         tx.Commit();
     }
 
+    /// <summary>保存した場所から、その作品の投稿者のアカウントを引く（記録がなければ空）。</summary>
+    public List<AccountRef> AccountsOfFiles(IEnumerable<string> paths)
+    {
+        using var c = Open();
+        var list = new List<AccountRef>();
+        foreach (var path in paths)
+        {
+            using var cmd = Cmd(c, "SELECT DISTINCT i.source, i.account_id FROM asset a JOIN item_account i ON i.source = a.source AND i.external_id = a.external_id WHERE a.path = $p COLLATE NOCASE",
+                ("$p", path));
+            using var r = cmd.ExecuteReader();
+            while (r.Read())
+                if (CreatorAccounts.FromId(r.GetString(0), r.GetString(1)) is { } account && !list.Contains(account)) list.Add(account);
+        }
+        return list;
+    }
+
     static void InsertItemAccount(SqliteConnection c, string source, string id, string account, string? title, string? url, string? thumb, string now) =>
         Exec(c, """
             INSERT INTO item_account(source, external_id, account_id, title, url, thumb, seen_at) VALUES($s, $id, $a, $t, $u, $th, $now)

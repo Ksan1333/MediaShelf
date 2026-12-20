@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -118,7 +119,15 @@ public static partial class FolderFormats
     /// 「題 (73963073)_6」と読み替えて型に当てる（束の名前に ID を残し、同じ題の別の投稿と混ぜない）。
     /// </summary>
     private static string PixivPages(string stem) =>
-        PixivPattern().Match(stem) is { Success: true } m ? $"{m.Groups["pre"].Value.TrimEnd()} ({m.Groups["id"].Value})_{m.Groups["page"].Value}" : stem;
+        PixivPattern().Match(stem) is { Success: true } m ? $"{m.Groups["pre"].Value.TrimEnd()} ({m.Groups["id"].Value})_{m.Groups["page"].Value}"
+        : PixivSaved(stem) is { } saved ? $"{saved.Key}_{saved.Page}" : stem;
+
+    /// <summary>「集める」が pixiv の何枚かの作品を保存した名前（「20260102-題_p3」）の、作品の名前（「20260102-題」）とページ。ほかの名前は null。</summary>
+    public static (string Key, int Page)? PixivSaved(string stem) =>
+        PixivSavedPattern().Match(stem) is { Success: true } m ? (m.Groups["key"].Value, int.Parse(m.Groups["page"].Value, CultureInfo.InvariantCulture)) : null;
+
+    [GeneratedRegex(@"^(?<key>(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-.*\S)_p(?<page>\d{1,4})$")]
+    private static partial Regex PixivSavedPattern();
 
     [GeneratedRegex(@"^(?<pre>.+?)_?\((?<id>\d{5,12})_p(?<page>\d{1,4})\)$")]
     private static partial Regex PixivPattern();

@@ -18,9 +18,12 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     /// <summary>
-    /// 集めるの作者の登録（名前の候補・R-18 か → 登録した名前。キャンセルなら null）。集めるの画面があるメインの窓で ShellView が入れる。
+    /// 集めるの作者の登録（名前の候補・R-18 か・作品のファイル → 登録した名前。キャンセルなら null）。集めるの画面があるメインの窓で ShellView が入れる。
     /// </summary>
-    public Func<string, bool, Task<string?>>? AuthorRegistrar { get; set; }
+    public Func<string, bool, IReadOnlyList<string>, Task<string?>>? AuthorRegistrar { get; set; }
+
+    /// <summary>作者の登録（と、選んだ作品の移動）が済んだ。集めるが、その作者の保存済みの作品を作者のフォルダーへ移し始める。</summary>
+    public Action? AuthorRegistered { get; set; }
 
     /// <summary>作品のフォルダー（親フォルダー）ごとに、このセッションで登録した作者の名前（作者のフォルダーの名前が作品のフォルダーと違うとき）。</summary>
     private readonly Dictionary<string, string> _registeredAuthors = new(StringComparer.OrdinalIgnoreCase);
@@ -41,25 +44,73 @@ public sealed partial class ShellViewModel
     private async Task RegisterAuthorAsync(WorkRow? row)
     {
         row ??= IsViewerOpen || IsVideoOpen ? ActionSingle : SelectedWork;
-        if (row is null || IsLoose(row.Work))
+        if (row is null || await RegisterAuthorOfAsync(row) is not { } author)
             return;
+        StatusText = author.Folder is { } folder
+            ? $"「{author.Name}」を作者に登録し、{folder.Header} を作りました。入れる先の候補の先頭に出ます"
+            : $"「{author.Name}」を作者に登録しました（作者のフォルダーを作るメディアのフォルダーが見つかりません）";
+        AuthorRegistered?.Invoke();
+    }
+
+    /// <summary>右の欄のボタンに出す文。押すと、選んだ作品の作者を登録して、作者のフォルダーへ入れる。</summary>
+    public string RegisterAndMoveText => IsInboxPage && SelectedWork is { } row && AuthorNameOf(row) is { } name
+        ? $"「{(name.Length > 16 ? name[..16] + "…" : name)}」を登録して入れる…" : "作者を登録して入れる…";
+
+    /// <summary>
+    /// 新着の整理: 作者を登録し、そのまま作者のフォルダーへ作品を移す。もう登録してある作者なら、窓を出さずに移す。
+    /// 複数選んでいるときは、押した作品と同じ作者の作品だけを移す。
+    /// </summary>
+    [RelayCommand]
+    private async Task RegisterAuthorAndMoveAsync(WorkRow? row)
+    {
+        var viewed = IsMediaListVisible && !IsGalleryActive;
+        row ??= viewed ? ActionSingle : SelectedWork;
+        if (row is null || !IsInboxPage)
+            return;
+        var before = AuthorNameOf(row);
+        var chosen = viewed ? ActionTargets : TargetsOf(null);
+        var targets = chosen.Contains(row) ? chosen.Where(t => t == row || (before is not null && AuthorNameOf(t) == before)).ToList() : [row];
+        if (await RegisterAuthorOfAsync(row) is not { } author)
+            return;
+        try
+        {
+            if (author.Folder is not { } folder)
+            {
+                StatusText = $"「{author.Name}」を作者に登録しました。作者のフォルダーを作れるメディアのフォルダーがないので、作品は移していません";
+                return;
+            }
+            await (IsMediaListVisible ? MoveViewedTargetsAsync(targets, folder) : MoveTargetsAsync(targets, folder));
+        }
+        finally
+        {
+            AuthorRegistered?.Invoke();
+        }
+    }
+
+    /// <summary>作者を登録し、作品のメディアに作者のフォルダーを作る。やめたときは null、フォルダーを作れなければ Folder が null。</summary>
+    private async Task<(string Name, MoveDestination? Folder)?> RegisterAuthorOfAsync(WorkRow row)
+    {
+        if (IsLoose(row.Work))
+            return null;
         var guess = AuthorNameOf(row) ?? "";
         string? name;
         if (AuthorRegistrar is { } register && ArtistsAvailable && !IsDetachedWindow)
-            name = await register(guess, row.EffectiveAgeRating >= AgeRating.R18);
+        {
+            var roots = _roots;
+            var files = await Task.Run(() => _library.SomeFilesOf(row.Work, roots));
+            name = await register(guess, row.EffectiveAgeRating >= AgeRating.R18, files);
+        }
         else
             name = _dialogs.PromptText("作者を登録", "作者の名前（メディアのフォルダーに「作者^名前」のフォルダーを作ります）", guess, "登録",
                 [], text => string.IsNullOrWhiteSpace(text) ? "名前を入れてください" : null);
         if (string.IsNullOrWhiteSpace(name))
-            return;
+            return null;
         name = name.Trim();
         if (Path.GetDirectoryName(row.Work.SourcePath) is { Length: > 0 } parent)
             _registeredAuthors[row.Work.RootId + "|" + parent] = name;
-        var made = await Task.Run(() => CreateAuthorFolders(row, name));
+        var folder = await Task.Run(() => CreateAuthorFolder(row, name));
         RefreshAuthorDestinations();
-        StatusText = made.Count > 0
-            ? $"「{name}」を作者に登録し、{string.Join("・", made)} を作りました。入れる先の候補の先頭に出ます"
-            : $"「{name}」を作者に登録しました（作者のフォルダーを作るメディアのフォルダーが見つかりません）";
+        return (name, folder);
     }
 
     /// <summary>作品の作者の名前の候補（新着の整理の「作者別」と同じ。分からなければ null）。</summary>
@@ -103,10 +154,9 @@ public sealed partial class ShellViewModel
         return list;
     }
 
-    /// <summary>裏で: 作品のメディアの対象フォルダーに「作者^名前」を作る（あれば何もしない）。作ったフォルダーの「メディア › 名前」を返す。</summary>
-    private List<string> CreateAuthorFolders(WorkRow row, string name)
+    /// <summary>裏で: 作品のメディアの対象フォルダーに「作者^名前」を作る（あれば何もしない）。そのフォルダーを入れる先として返す。</summary>
+    private MoveDestination? CreateAuthorFolder(WorkRow row, string name)
     {
-        var made = new List<string>();
         var folderName = AuthorFolderName(name);
         // 作品の入っているフォルダーと同じ対象フォルダーがあればそこだけ（マンガの @tmp の作品はマンガのフォルダー）。なければ最初の 1 つ
         var folders = AuthorMediaFolders(row);
@@ -116,20 +166,19 @@ public sealed partial class ShellViewModel
         if (target.FullPath is null && folders.Count > 0)
             target = folders[0];
         if (target.FullPath is null)
-            return made;
+            return null;
         var path = Path.Combine(target.FullPath, folderName);
         try
         {
             using var own = _library.OwnChanges.Begin();
             if (!Directory.Exists(path))
                 Directory.CreateDirectory(path);
-            made.Add($"{target.MediaName} › {folderName}");
+            return AuthorDestination(target, folderName, MoveToCommand);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // 作れなくても、集めるの登録は済んでいる
+            return null; // 作れなくても、集めるの登録は済んでいる
         }
-        return made;
     }
 
     /// <summary>作品の作者のフォルダー（作品のメディアの対象フォルダーのすぐ下の「作者^名前」で、あるもの）。</summary>
@@ -143,12 +192,17 @@ public sealed partial class ShellViewModel
         {
             if (!Directory.Exists(Path.Combine(folder.FullPath, folderName)))
                 continue;
-            var relative = folder.RelativePath.Length == 0 ? folderName : folder.RelativePath + "\\" + folderName;
-            var rootName = _roots.FirstOrDefault(r => r.Root.Id == folder.RootId)?.Root.DisplayName ?? "";
-            list.Add(MoveDestination.Leaf(DestinationKind.Author, $"{folder.MediaName}: {folderName}", folder.RootId, relative,
-                rootName + "\\" + relative, command));
+            list.Add(AuthorDestination(folder, folderName, command));
         }
         return list;
+    }
+
+    private MoveDestination AuthorDestination((string RootId, string RelativePath, string FullPath, string MediaName) folder, string folderName,
+        System.Windows.Input.ICommand command)
+    {
+        var relative = folder.RelativePath.Length == 0 ? folderName : folder.RelativePath + "\\" + folderName;
+        var rootName = _roots.FirstOrDefault(r => r.Root.Id == folder.RootId)?.Root.DisplayName ?? "";
+        return MoveDestination.Leaf(DestinationKind.Author, $"{folder.MediaName}: {folderName}", folder.RootId, relative, rootName + "\\" + relative, command);
     }
 
     /// <summary>新着の整理の右の欄に並べる入れる先の数。これより多いと、低い窓で選んだ作品の絵が見えなくなる。</summary>
@@ -161,6 +215,7 @@ public sealed partial class ShellViewModel
     /// <summary>入れる先の候補の先頭の作者のフォルダーを作り直す（選んだ作品・ビューアの作品が変わったとき）。</summary>
     private void RefreshAuthorDestinations()
     {
+        OnPropertyChanged(nameof(RegisterAndMoveText));
         AuthorDestinations = AuthorDestinationsFor(IsInboxPage ? SelectedWork : null, MoveToCommand);
         ActionAuthorDestinations = AuthorDestinationsFor(IsInboxPage ? ActionSingle : null, ActionMoveToCommand);
         DestinationMenu = [.. AuthorDestinations, .. RecentDestinations, .. DestinationGroups];

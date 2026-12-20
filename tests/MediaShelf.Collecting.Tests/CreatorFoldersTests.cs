@@ -39,6 +39,18 @@ public class CreatorFoldersTests
     }
 
     [Fact]
+    public void 保存した場所から_投稿者のアカウントを引く()
+    {
+        using var db = new TestDb();
+        db.Store.RecordItemAccounts(Sources.Pixiv, [("5", "9", null, null, null)]);
+        db.Store.RecordSaved(Sources.Pixiv, "5", null, "絵", @"E:\@tmp\架空の投稿者\20260101-絵_p0.png");
+
+        var account = Assert.Single(db.Store.AccountsOfFiles([@"E:\@tmp\架空の投稿者\20260101-絵", @"e:\@tmp\架空の投稿者\20260101-絵_P0.png"]));
+        Assert.Equal((Sources.Pixiv, "9", "https://www.pixiv.net/users/9"), (account.Source, account.AccountId, account.Url));
+        Assert.Empty(db.Store.AccountsOfFiles([@"E:\@tmp\架空の投稿者\ほかの絵.png"]));
+    }
+
+    [Fact]
     public void 保存済みの作品を_作品のファイルごと作者のフォルダに移し_場所の記録も書き換える()
     {
         using var db = new TestDb();

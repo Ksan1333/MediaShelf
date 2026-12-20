@@ -421,6 +421,8 @@ public partial class ShellViewModel
     public static string PostKey(string path)
     {
         var stem = Path.GetFileNameWithoutExtension(path);
+        if (FolderFormats.PixivSaved(stem) is { } pixiv)
+            return pixiv.Key; // pixiv は「日付-題_p0.jpg」
         var match = System.Text.RegularExpressions.Regex.Match(stem, @"^(.+)_\d+$");
         return match.Success ? match.Groups[1].Value : stem;
     }

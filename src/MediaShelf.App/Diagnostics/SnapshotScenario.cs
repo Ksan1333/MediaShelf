@@ -72,6 +72,14 @@ public static class SnapshotScenario
                             var media = library.GetMediaDefinitions().Single(m => m.Id == id);
                             library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, [new MediaFolder(added.Root.Id, folder)], null);
                         }
+                        if (options.Dialog == "inbox-pixiv") // 2026-12-20: pixiv の何枚かの作品と、「登録して入れる」
+                        {
+                            DemoLibrary.AddPixivPost(root);
+                            var image = library.GetMediaDefinitions().Single(m => m.Id == BuiltinMedia.Image);
+                            library.SaveMediaDefinition(image.Id, image.Name, image.Icon, image.OpenAs, image.Extensions, [new MediaFolder(added.Root.Id, "60_picture")], null);
+                            library.UpdateMediaDefinition(image.Id, image.Name, image.Icon, hidden: false);
+                            library.ScanRoot(library.GetRoots().Single());
+                        }
                         Directory.CreateDirectory(Path.Combine(root, @"20_anime\架空の監督\秋の架空作品"));
                         Directory.CreateDirectory(Path.Combine(root, @"30_manga\架空作者 (架空サークル)\秋の短編集"));
                     }
@@ -545,6 +553,13 @@ public static class SnapshotScenario
                 }
                 if (shell.IsInboxPage && shell.Works.Count > 0)
                     shell.SelectCommand.Execute(shell.Works[0]); // 新着の整理は 1 件ずつ仕分けるので、最初の作品を選んだ状態
+                if (options.Dialog == "inbox-pixiv" && shell.Items.OfType<GroupCard>().FirstOrDefault(c => c.Label == "画像") is { } pictureCard)
+                {
+                    shell.OpenItemCommand.Execute(pictureCard);
+                    while (shell.Works.Count == 0 && shell.Items.OfType<GroupCard>().FirstOrDefault() is { } inner)
+                        shell.OpenItemCommand.Execute(inner);
+                    shell.SelectCommand.Execute(shell.Works.First(w => w.Work.Unit == WorkUnit.Group));
+                }
                 if (savedAudio)
                 {
                     // 音声のカードに入り、集めるで保存した音声作品を選ぶ（帯に「確認済みにする」が出る）

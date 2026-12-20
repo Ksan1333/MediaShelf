@@ -262,6 +262,8 @@ public static partial class WorkDetector
 
     public const string PostGroupReason = "名前の型に合うファイルの束（フォルダーの形式）";
 
+    public const string PixivPostReason = "pixiv の 1 つの作品（ページごとの画像）";
+
     /// <summary>
     /// 形式のフォルダーの中で、下にフォルダーを持たないフォルダーは投稿 1 件（2026-10-30 ユーザー回答: 投稿はフォルダーに分けるか、名前の最後に番号）。
     /// ただし名前の型に合う投稿が 2 件以上並ぶフォルダー（作者のフォルダーに投稿のファイルが並ぶ形）はまとめず、ファイルを束ねる。
@@ -329,6 +331,34 @@ public static partial class WorkDetector
             output.Add(new WorkCandidate(Path.Combine(dir.RelativePath, key), WorkUnit.Group, PostKind(list), key,
                 minimum > 1 ? GroupedNumberedReason : PostGroupReason, false, assets));
             grouped.AddRange(list);
+        }
+        return grouped;
+    }
+
+    /// <summary>
+    /// 「集める」が保存した pixiv の何枚かの作品（「日付-題_p番号」）を、形式を付けていないフォルダーでも 1 作品にする。
+    /// 種類は画像のまま（画像のメディアに残す）。ビューアでは投稿と同じくページの並びで読む。束ねたファイルを返す。
+    /// </summary>
+    private static List<ScannedFile> AddPixivWorks(ScannedDirectory dir, List<WorkCandidate> output, HashSet<ScannedFile> consumed)
+    {
+        var grouped = new List<ScannedFile>();
+        var posts = dir.Files.Where(f => f.Category == FileCategory.Image && !consumed.Contains(f))
+            .Select(f => (File: f, Saved: FolderFormats.PixivSaved(Path.GetFileNameWithoutExtension(f.Name))))
+            .Where(x => x.Saved is not null)
+            .GroupBy(x => x.Saved!.Value.Key, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Skip(1).Any())
+            .ToList();
+        if (posts.Count == 0)
+            return grouped;
+        var taken = new HashSet<string>(dir.Directories.Select(d => d.Name).Concat(dir.Files.Select(f => f.Name)), StringComparer.OrdinalIgnoreCase);
+        foreach (var post in posts)
+        {
+            if (taken.Contains(post.Key))
+                continue;
+            var files = post.OrderBy(x => x.Saved!.Value.Page).ThenBy(x => x.File.Name, NaturalStringComparer.Instance).Select(x => x.File).ToList();
+            output.Add(new WorkCandidate(Path.Combine(dir.RelativePath, post.Key), WorkUnit.Group, MediaKind.Image, post.Key, PixivPostReason, false,
+                [.. files.Select((f, i) => ToAsset(f, AssetRole.Image, i))]));
+            grouped.AddRange(files);
         }
         return grouped;
     }
@@ -521,6 +551,8 @@ public static partial class WorkDetector
         consumed ??= [];
         if (templates is not null)
             consumed.UnionWith(AddGroupWorks(dir, output, templates));
+        else if (!music)
+            consumed.UnionWith(AddPixivWorks(dir, output, consumed));
         foreach (var primary in dir.Files.Where(f => !consumed.Contains(f)).Where(f => f.Category is FileCategory.Video or FileCategory.Audio or FileCategory.Archive or FileCategory.Pdf or FileCategory.Flash
             || (f.Category == FileCategory.Other && formats.KindOf(f.Name) is not null)))
         {

@@ -78,8 +78,9 @@ public partial class ShellView : UserControl
                 PlaceTabs(shell);
                 shell.VideoWindow = _videoWindow;
                 // 2026-11-24: 新着の整理の「作者を登録…」は、集めるの作者の登録（X を探して入れる）を使う
-                shell.AuthorRegistrar = (name, adult) => EnsureCollect(shell) is { } collect
-                    ? collect.RegisterAuthorAsync(Window.GetWindow(this), name, adult) : Task.FromResult<string?>(null);
+                shell.AuthorRegistrar = (name, adult, files) => EnsureCollect(shell) is { } collect
+                    ? collect.RegisterAuthorAsync(Window.GetWindow(this), name, adult, files) : Task.FromResult<string?>(null);
+                shell.AuthorRegistered = () => EnsureCollect(shell)?.MoveRegisteredWorks();
                 if (shell.CollectPageName is { } collectPage)
                     ShowCollect(shell, collectPage);
                 ShowArtists(shell);

@@ -89,10 +89,10 @@ public sealed partial class ShellViewModel
     /// <summary>マンガの表紙を読む横幅（WD タガーは 448×448 に縮めて読む）。</summary>
     private const int AiCoverWidth = 448;
 
-    /// <summary>AI でタグを付けられる作品（画像・GIF・写真の 1 枚の作品と、表紙のあるマンガ）。</summary>
+    /// <summary>AI でタグを付けられる作品（画像・GIF・写真の 1 枚の作品と、表紙のあるマンガ・pixiv の何枚かの作品）。</summary>
     public static bool IsAiTagTarget(WorkSummary work) =>
         (work.Kind is MediaKind.Image && work.Unit == WorkUnit.File && !MediaExtensions.IsExternalFile(work))
-        || (work.Kind == MediaKind.Manga && work.ThumbnailPath is not null
+        || ((work.Kind == MediaKind.Manga || (work.Kind == MediaKind.Image && work.Unit == WorkUnit.Group)) && work.ThumbnailPath is not null
             && work.ThumbnailMode is ThumbnailMode.Image or ThumbnailMode.ZipFirstImage or ThumbnailMode.Shell
             && !MediaExtensions.IsExternalFile(work)); // v0.56.0: rar・psd などは Windows のサムネイル（アイコンのこともある）なので読まない
 
@@ -655,7 +655,7 @@ public sealed partial class ShellViewModel
     {
         if (rootPath is null)
             throw new IOException("ルートがつながっていません");
-        if (work.Kind != MediaKind.Manga)
+        if (work.Kind != MediaKind.Manga && work.Unit == WorkUnit.File)
             return tagger.Analyze(Path.Combine(rootPath, work.SourcePath));
         if (_thumbnails is null)
             throw new IOException("マンガの表紙を読めません");

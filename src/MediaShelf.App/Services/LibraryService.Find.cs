@@ -162,9 +162,14 @@ public sealed partial class LibraryService
 
     private IEnumerable<string> AssetPaths(WorkSummary work) => store.GetWorkAssets(work.Id).Select(a => a.RelativePath);
 
-    /// <summary>ファンサイトの形式で束ねた投稿（名前の番号で束ねたファイル・投稿のフォルダー）か。</summary>
+    /// <summary>作品のファイルのうち、はじめのいくつかのフルパス（保存の記録から投稿者を引くのに使う）。ルートがつながっていなければ空。</summary>
+    public IReadOnlyList<string> SomeFilesOf(WorkSummary work, IReadOnlyList<RootStatus> roots) =>
+        RootPathOf(work, roots) is not { } root ? []
+        : [Path.Combine(root, work.SourcePath), .. AssetPaths(work).Order(NaturalStringComparer.Instance).Take(3).Select(p => Path.Combine(root, p))];
+
+    /// <summary>投稿（名前の番号で束ねたファイル・投稿のフォルダー・pixiv の何枚かの作品）か。</summary>
     public static bool IsPost(WorkSummary work) =>
-        work.Unit != WorkUnit.File && work.Reason is WorkDetector.PostGroupReason or WorkDetector.PostFolderReason;
+        work.Unit != WorkUnit.File && work.Reason is WorkDetector.PostGroupReason or WorkDetector.PostFolderReason or WorkDetector.PixivPostReason;
 
     /// <summary>投稿のビューアのページにするファイル（画像・動画・ZIP。名前の自然順）。</summary>
     private List<string> PostPageFiles(WorkSummary work) =>

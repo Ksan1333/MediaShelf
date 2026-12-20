@@ -270,6 +270,44 @@ public sealed class InboxTests : IDisposable
         Assert.True(File.Exists(Path.Combine(folder, Path.GetFileName(work.Work.SourcePath))));
     });
 
+    /// <summary>「登録して入れる」: 作者を登録して作者のフォルダーを作り、選んだうち同じ作者の作品だけを、続けてそこへ移す。集めるが作品を動かし始めるのはそのあと。</summary>
+    [Fact]
+    public void RegisterAuthorAndMove_PutsTheSelectedWorksOfTheAuthorIntoTheirFolder() => UiThread.Run(async () =>
+    {
+        var root = _library.GetRoots().Single().CurrentPath!;
+        foreach (var (author, name) in new[] { ("架空の絵師", "20260102-絵_p0.jpg"), ("架空の絵師", "20260102-絵_p1.jpg"), ("架空の絵師", "20260103-別の絵.jpg"), ("ほかの絵師", "20260104-よその絵.jpg") })
+        {
+            Directory.CreateDirectory(Path.Combine(root, "50_photo", "@tmp", author));
+            File.WriteAllBytes(Path.Combine(root, "50_photo", "@tmp", author, name), [1, 2, 3]);
+        }
+        _library.ScanRoot(_library.GetRoots().Single());
+        var shell = Shell(new Dialogs { PromptAnswer = "架空の絵師" }); // 集めるを使っていないテストでは、名前だけを聞く
+        var image = _library.GetMediaDefinitions().Single(m => m.BuiltinKey == BuiltinMedia.Image);
+        Assert.True(await shell.SaveMediaAsync(image.Id, new MediaEditRequest(image.Name, image.Icon, image.OpenAs, image.Extensions, [new MediaFolder(_rootId, "50_photo")], null)));
+        _library.UpdateMediaDefinition(image.Id, image.Name, image.Icon, hidden: false);
+        shell = Shell(new Dialogs { PromptAnswer = "架空の絵師" });
+        ShowInbox(shell);
+        shell.SetInboxGroupingCommand.Execute("folder");
+        var pictures = shell.Items.OfType<GroupCard>().ToList();
+        Assert.Contains(pictures, c => c.Label.Contains("架空の絵師", StringComparison.Ordinal));
+        var folder = Path.Combine(root, "50_photo", "作者^架空の絵師");
+        bool? movedFirst = null;
+        shell.AuthorRegistered = () => movedFirst = File.Exists(Path.Combine(folder, "20260102-絵_p1.jpg"));
+        shell.OpenItemCommand.Execute(pictures.First(c => c.Label.Contains("架空の絵師", StringComparison.Ordinal)));
+        var post = shell.Items.OfType<WorkRow>().Single(r => r.Work.Unit == WorkUnit.Group);
+        shell.SelectCommand.Execute(post);
+        Assert.Equal("「架空の絵師」を登録して入れる…", shell.RegisterAndMoveText);
+
+        await shell.RegisterAuthorAndMoveCommand.ExecuteAsync(null);
+
+        Assert.StartsWith("「絵」を", shell.StatusText);
+        Assert.Equal(["20260102-絵_p0.jpg", "20260102-絵_p1.jpg"], Directory.GetFiles(folder).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        Assert.True(File.Exists(Path.Combine(root, "50_photo", "@tmp", "架空の絵師", "20260103-別の絵.jpg"))); // 選んでいない作品は残す
+        Assert.DoesNotContain(shell.Works, w => w.Work.Id == post.Work.Id); // 新着の整理から外れる
+        Assert.Equal(WorkUnit.Group, _library.ListWorks().Single(w => w.Id == post.Work.Id).Unit);
+        Assert.True(movedFirst);
+    });
+
     [Fact]
     public async Task FolderMenu_OffersInbox_AndShowsItOnTheFolder()
     {

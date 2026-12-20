@@ -467,7 +467,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
     {
         if (!IsSiteUrl(url) || !BulkCollect.IsUserUrl(source, url)) { downloads.Log($"一括 受け付けないURL {url}"); return; }
         var owner = Window.GetWindow(this);
-        name = string.IsNullOrWhiteSpace(name) ? Uri.UnescapeDataString(new Uri(url!).AbsolutePath.TrimEnd('/').Split('/')[^1]) : name.Trim();
+        name = BulkCollect.UserName(source, url!, name);
         if (name.Length > 60) name = name[..60] + "…";
         // 同じユーザーをもう集めているときだけ、中止するか聞く
         var key = CreatorAccounts.Parse(url)?.AccountId ?? url!;

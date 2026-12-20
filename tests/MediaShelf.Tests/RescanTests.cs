@@ -91,6 +91,31 @@ public sealed class RescanTests : IDisposable
         Assert.Equal(scans, _library.GetRoots().Single().Root.LastScanAt);
     }
 
+    /// <summary>前の版で 1 枚ずつの作品になっている pixiv の作品は、起動のときに一度だけ、そのフォルダーだけを走査してまとめる。</summary>
+    [Fact]
+    public async Task PixivPages_ScannedOneByOneBefore_AreGroupedOnce()
+    {
+        var folder = Path.Combine(_rootPath, "4_picture", "作者^架空の絵師");
+        Directory.CreateDirectory(folder);
+        foreach (var page in new[] { 0, 1, 2 })
+            File.WriteAllBytes(Path.Combine(folder, $"20260102-架空の絵_p{page}.jpg"), [1, 2, 3]);
+        var store = new CatalogStore(new CatalogDatabase(_temp.Combine("data", "library.db")));
+        store.ApplyScan(RootId, [.. new[] { 0, 1, 2 }.Select(i =>
+        {
+            var path = $@"4_picture\作者^架空の絵師\20260102-架空の絵_p{i}.jpg";
+            return new WorkCandidate(path, WorkUnit.File, MediaKind.Image, "絵", "画像ファイル（1枚単位）", false, [new CandidateAsset(path, 3, DateTime.UtcNow, AssetRole.Image, 0)]);
+        })], [], DateTime.UtcNow, scope: ["4_picture"]);
+        var shell = Shell();
+        var last = _library.GetRoots().Single().Root.LastScanAt;
+
+        await shell.GroupPixivPostsOnceAsync();
+
+        Assert.Equal(WorkUnit.Group, _library.ListWorks().Single(w => w.SourcePath.StartsWith("4_picture", StringComparison.Ordinal)).Unit);
+        Assert.StartsWith("pixiv の何枚かの作品を、1 つの作品にまとめました。", shell.StatusText);
+        Assert.Equal(last, _library.GetRoots().Single().Root.LastScanAt); // ルート全体は走査しない
+        Assert.Equal(ShellViewModel.CurrentPostRulesVersion, Settings.Load().PostRulesVersion);
+    }
+
     [Fact]
     public async Task PendingMark_InTheSettings_IsKeptUntilTheRootIsScanned()
     {

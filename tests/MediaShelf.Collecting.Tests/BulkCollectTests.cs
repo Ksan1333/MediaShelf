@@ -21,6 +21,15 @@ public class BulkCollectTests
     [InlineData(Sources.Rule34Video, "javascript:alert(1)")]
     public void NotUserPages(string source, string url) => Assert.False(BulkCollect.IsUserUrl(source, url));
 
+    [Theory]
+    [InlineData(Sources.Hitomi, "https://hitomi.la/artist/some%20name-all.html", "架空の作品の題", "some name")] // 見出しは作品の題
+    [InlineData(Sources.Hitomi, "https://hitomi.la/group/circle-japanese.html?page=2", null, "circle")]
+    [InlineData(Sources.Rule34Video, "https://rule34video.com/models/some-name/", " Some Name ", "Some Name")]
+    [InlineData(Sources.Rule34Video, "https://rule34video.com/models/some-name/", "", "some name")]
+    [InlineData(Sources.Pawchive, "https://pawchive.pw/fanbox/user/12345", null, "12345")]
+    public void UserName_IsTheCreator_NotAWork(string source, string url, string? onPage, string expected) =>
+        Assert.Equal(expected, BulkCollect.UserName(source, url, onPage));
+
     [Fact]
     public void ScriptEmbedsPatternsAsJsonStrings()
     {

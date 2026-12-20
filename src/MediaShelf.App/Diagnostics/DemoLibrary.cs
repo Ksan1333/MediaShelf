@@ -217,6 +217,13 @@ public static class DemoLibrary
         Zip(root, @"30_manga\作者^架空作家H\架空の読み切り.zip", seed: 33, "001.png");
     }
 
+    /// <summary>「集める」が保存した、登録していない作者の pixiv の作品（4 枚で 1 作品）。</summary>
+    public static void AddPixivPost(string root)
+    {
+        for (var i = 0; i < 4; i++)
+            Image(root, $@"60_picture\@tmp\架空の絵師\20260102-架空の風景_p{i}.jpg", 800, 600, 120 + i);
+    }
+
     /// <summary>集めるが登録していない作者の作品を入れた @tmp のフォルダー。</summary>
     public static void AddTmpAuthors(string root)
     {

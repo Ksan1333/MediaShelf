@@ -548,20 +548,24 @@ public sealed partial class CollectView : UserControl
     /// 新着の整理（ライブラリの側）の「作者を登録…」（2026-11-24 ユーザー希望「作品の整理でビュワーからも右クリックからも作者を登録できるようにもしてほしい。
     /// その時に、自動で X は探して埋めてほしい」）。同じ名前の作者がいればその名前を返す（窓は出さない）。
     /// いなければ、X で名前をユーザー検索して（見えないブラウザ。集めるのサイトと同じログイン）いちばん上のアカウントを入れた「作者を追加」の窓を出す。
-    /// 登録した名前を返す（キャンセル・集めるを引き継いでいないときは null）。
+    /// 「集める」で保存した作品（files）なら、投稿者のアカウントも保存の記録から入れる。そのアカウントの作者がもういれば、その名前を返す。
+    /// 登録した名前を返す（キャンセル・集めるを引き継いでいないときは null）。保存済みの作品の移動は <see cref="MoveRegisteredWorks"/> まで待つ。
     /// </summary>
-    public async Task<string?> RegisterAuthorAsync(Window? owner, string name, bool adult)
+    public async Task<string?> RegisterAuthorAsync(Window? owner, string name, bool adult, IReadOnlyList<string> files)
     {
         if (store is null || downloads is null)
             return null;
         var key = name.Trim();
-        if (key.Length > 0 && store.GetCreators().FirstOrDefault(c => string.Equals(c.Name.Trim(), key, StringComparison.OrdinalIgnoreCase)) is { } existing)
+        var (creators, posters) = await Task.Run(() => (store.GetCreators(), store.AccountsOfFiles(files)));
+        var known = creators.FirstOrDefault(c => c.Accounts.Any(a => posters.Any(p => p.Source == a.Source && p.AccountId == a.AccountId)))
+            ?? (key.Length > 0 ? creators.FirstOrDefault(c => string.Equals(c.Name.Trim(), key, StringComparison.OrdinalIgnoreCase)) : null);
+        if (known is { } existing)
         {
             SetStatus($"「{existing.Name}」はもう作者に登録してあります。");
             return existing.Name;
         }
         AccountRef? x = null;
-        if (key.Length > 0)
+        if (key.Length > 0 && !posters.Any(p => p.Source == Sources.X))
         {
             await InitializeBrowsersAsync(); // 集めるの画面をまだ開いていなければ、ここでブラウザを起動する
             if (downloads.BrowserReady)
@@ -571,12 +575,22 @@ public sealed partial class CollectView : UserControl
                 SetStatus(x is null ? $"X で「{key}」のアカウントは見つかりませんでした（X にログインしていないと探せません）。" : $"X で {x.Url} が見つかりました。");
             }
         }
-        if (CreatorDialog.Add(owner, store, x, key, adult) is not { } id)
+        if (CreatorDialog.Add(owner, store, x is null ? posters : [.. posters, x], key, adult) is not { } id)
             return null;
         var saved = store.GetCreators().FirstOrDefault(c => c.Id == id)?.Name ?? key;
         creatorTools?.RaiseChanged();
-        mover?.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
+        registered.Add(id);
         return saved;
+    }
+
+    readonly List<long> registered = [];
+
+    /// <summary>新着の整理で登録した作者の、集めるで保存した作品を作者のフォルダーへ移す（新着の整理が選んだ作品を移し終えてから呼ぶ。同じファイルを 2 か所から動かさない）。</summary>
+    public void MoveRegisteredWorks()
+    {
+        foreach (var id in registered)
+            mover?.Request(id);
+        registered.Clear();
     }
 
     /// <summary>サイトの画面の「作者に登録」。登録済みなら、その作者のページを出す。</summary>

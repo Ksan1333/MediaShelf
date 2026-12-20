@@ -104,6 +104,7 @@ public sealed record ViewSettings(
     int TagCommonLimit = 5_000,
     Dictionary<string, FolderViewSettings>? FolderViews = null,
     int MediaFormatsVersion = 0,
+    int PostRulesVersion = 0, // 2026-12-20: 1 = pixiv の何枚かの作品を 1 作品にまとめ直した
     Themes.AppTheme Theme = Themes.AppTheme.Dark, // 2026-12-16: 画面の色（ダーク・ライト・Windows に合わせる）
     string Skin = "", // 2026-12-17: 色の組（空は標準）
     string? BackgroundPicture = null, // 2026-12-17: 窓の背景の画像（データのフォルダーに写したファイルの名前）

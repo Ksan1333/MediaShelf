@@ -49,6 +49,13 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <Button Style="{StaticResource GhostButton}" Height="36" Padding="12,0" HorizontalContentAlignment="Left" IsEnabled="{Binding HasSelectedWork}"
+                        Command="{Binding RegisterAuthorAndMoveCommand}" ToolTip="選んだ作品の作者を登録し、メディアに「作者^名前」のフォルダーを作って、そこへ移します">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8FA;" FontSize="15" Foreground="{DynamicResource Accent2Brush}" VerticalAlignment="Center" />
+                        <TextBlock Margin="10,0,0,0" Text="{Binding RegisterAndMoveText}" FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="290" />
+                    </StackPanel>
+                </Button>
                 <StackPanel Margin="0,8,0,0" Orientation="Horizontal" IsEnabled="{Binding HasSelectedWork}">
                     <Button Style="{StaticResource PrimaryButton}" Command="{Binding MarkReviewedCommand}" IsEnabled="{Binding SelectedWork.CanMarkReviewed, FallbackValue=False}"
                             Content="確認済みにする" ToolTip="今の場所に置いたまま、新着の整理から外します（右クリックの「新着の整理に戻す」で戻せます）" />

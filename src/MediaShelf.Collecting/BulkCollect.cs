@@ -31,6 +31,19 @@ public static class BulkCollect
         && Regex.IsMatch(u.AbsolutePath, p);
 
     /// <summary>
+    /// 確かめる窓や進み具合に出す、そのユーザーの名前。ページから読んだ名前を使い、なければ URL から読む。
+    /// hitomi.la の作者のページは、見出し（h1）が作品の題なので、いつも URL の名前を使う。
+    /// </summary>
+    public static string UserName(string source, string url, string? onPage)
+    {
+        var name = onPage?.Trim() ?? "";
+        if ((name.Length == 0 || source == Sources.Hitomi) && CreatorAccounts.Parse(url) is { } account
+            && CreatorAccounts.NameInId(account.Source, account.AccountId) is { Length: > 0 } inUrl)
+            name = inUrl;
+        return name.Length > 0 ? name : Uri.UnescapeDataString(new Uri(url).AbsolutePath.TrimEnd('/').Split('/')[^1]);
+    }
+
+    /// <summary>
     /// 表示中のページから作品のリンクと次のページを集めるスクリプト。
     /// 返す値：{ items: [{ id, url, title, thumb }], next: 次のページの URL か null, click: 次へがページ内の切り替え（押して待つ）か }。
     /// click が true のとき、次へのボタンは window.__hiroiNext に入れておく（<see cref="ClickNextScript"/> で押す）。

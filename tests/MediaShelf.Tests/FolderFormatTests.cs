@@ -43,12 +43,57 @@ public sealed class FolderFormatTests : IDisposable
     [InlineData("20200505 架空の差し入れ_2 (1021204)", "20200505 架空の差し入れ", "架空の差し入れ", 2)]
     [InlineData("2019-03-31 架空の絵_(73963073_p6)", "2019-03-31 架空の絵 (73963073)", "架空の絵 (73963073)", 6)]
     [InlineData("架空のまとめ_(57616819_p0)", "架空のまとめ (57616819)", "架空のまとめ (57616819)", 0)]
+    [InlineData("20260102-架空の絵_p12", "20260102-架空の絵", "20260102-架空の絵", 12)] // 「集める」が保存した pixiv の名前
     public void FanPosts_ReadsTheKeyBeforeTheNumber(string stem, string key, string title, int number)
     {
         var templates = FolderFormats.FanPosts.Templates.Select(FolderFormats.Compile).OfType<System.Text.RegularExpressions.Regex>().ToList();
         var match = FolderFormats.Match(templates, stem);
         Assert.NotNull(match);
         Assert.Equal((key, title, number), (match.Key, match.Title, match.Number));
+    }
+
+    /// <summary>「集める」が保存した pixiv の何枚かの作品は、形式を付けていないフォルダーでも 1 作品（種類は画像のまま、ページの順）。</summary>
+    [Fact]
+    public void PixivPages_AreOneWork_InAnyFolder_AndKeepTheRecords()
+    {
+        _volumes.Set("vol-e", _temp.Combine("E"));
+        var rootPath = _temp.Combine("E", "Library");
+        var author = Path.Combine(rootPath, "4_picture", "@tmp", "架空作者");
+        Directory.CreateDirectory(author);
+        void Save(string name) => File.WriteAllBytes(Path.Combine(author, name), [1, 2, 3]);
+        Save("20260102-架空の絵_p0.jpg");
+        Save("20260103-一枚だけ_p0.jpg");
+        Save("20260104-ふつうの絵.jpg");
+        Save("IMG_p1.jpg");
+        Save("IMG_p2.jpg");
+        _library.AddRoot(rootPath);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var before = _library.ListWorks();
+        Assert.Equal(5, before.Count); // 1 枚しかないものと、pixiv の名前でないものは 1 枚ずつ
+        var first = before.Single(w => w.SourcePath.EndsWith("架空の絵_p0.jpg", StringComparison.Ordinal));
+        _library.SetFavorite([first], true);
+
+        Save("20260102-架空の絵_p10.jpg");
+        Save("20260102-架空の絵_p2.png");
+        _library.ScanRoot(_library.GetRoots().Single());
+
+        var works = _library.ListWorks();
+        Assert.Equal(5, works.Count);
+        var post = works.Single(w => w.Unit == WorkUnit.Group);
+        Assert.Equal(@"4_picture\@tmp\架空作者\20260102-架空の絵", post.SourcePath);
+        Assert.Equal((MediaKind.Image, "架空の絵"), (post.Kind, post.Title));
+        Assert.EndsWith("_p0.jpg", post.ThumbnailPath);
+        Assert.True(LibraryService.IsPost(post));
+        Assert.True(post.IsFavorite); // 1 枚だった作品の印を引き継ぐ
+        Assert.Equal(first.CreatedAt, post.CreatedAt); // 追加した日も（「最近追加」に出し直さない）
+        Assert.Contains(Path.Combine(author, "20260102-架空の絵_p0.jpg"), _library.SomeFilesOf(post, _library.GetRoots())); // 保存の記録から投稿者を引ける
+        Assert.Equal("20260102-架空の絵", ShellViewModel.PostKey(Path.Combine(author, "20260102-架空の絵_p10.jpg")));
+        var (source, error) = _library.OpenBook(post, _library.GetRoots());
+        using (source)
+        {
+            Assert.Null(error);
+            Assert.Equal(["20260102-架空の絵_p0.jpg", "20260102-架空の絵_p2.png", "20260102-架空の絵_p10.jpg"], source!.Pages.Select(p => Path.GetFileName(p)));
+        }
     }
 
     [Theory]

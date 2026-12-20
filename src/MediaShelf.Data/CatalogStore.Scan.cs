@@ -446,6 +446,7 @@ public sealed partial class CatalogStore
     /// <summary>
     /// 作品の単位が変わったとき（まとめ方を変えた など。v0.55.0。設計 §6.3 の 5）、外れる作品のタグ・お気に入り・自動のタグの覚えを、
     /// 同じファイルを持つ今回の作品へ引き継ぐ。フォルダーにまとめたときは中のファイルのタグを合わせ、ファイルに分けたときはフォルダーのタグを各ファイルに付ける。
+    /// 追加した日（いちばん古いもの）と、すべて確認済みだったときの確認済みの印も引き継ぐ（最近追加・新着の整理に出し直さない）。
     /// 引き継げた作品のタグ・お気に入りは外す（ほかの手で直した値がなければ、このあと一覧から外れる）。
     /// </summary>
     private static void CarryOverToSuccessors(SqliteConnection connection, SqliteTransaction transaction, IReadOnlyList<string> absorbed, string scanId)
@@ -478,6 +479,11 @@ public sealed partial class CatalogStore
                 WHERE rating = 0 AND id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.rating > 0);
             UPDATE works SET color_label = (SELECT o.color_label FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE p.new_id = works.id AND o.color_label IS NOT NULL LIMIT 1)
                 WHERE color_label IS NULL AND id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.color_label IS NOT NULL);
+            UPDATE works SET created_at = MIN(created_at, (SELECT MIN(o.created_at) FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE p.new_id = works.id))
+                WHERE id IN (SELECT new_id FROM carry_pairs);
+            UPDATE works SET reviewed_at = (SELECT MAX(o.reviewed_at) FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE p.new_id = works.id)
+                WHERE reviewed_at IS NULL AND id IN (SELECT new_id FROM carry_pairs)
+                  AND NOT EXISTS (SELECT 1 FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE p.new_id = works.id AND o.reviewed_at IS NULL);
             DELETE FROM work_tags WHERE work_id IN (SELECT old_id FROM carry_pairs);
             DELETE FROM collection_items WHERE work_id IN (SELECT old_id FROM carry_pairs);
             UPDATE works SET favorite = 0, rating = 0, color_label = NULL WHERE id IN (SELECT old_id FROM carry_pairs);

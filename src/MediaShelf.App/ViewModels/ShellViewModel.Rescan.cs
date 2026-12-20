@@ -1,6 +1,7 @@
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Model;
 using MediaShelf.App.Services;
+using System.IO;
 using CommunityToolkit.Mvvm.Input;
 
 namespace MediaShelf.App.ViewModels;
@@ -311,6 +312,46 @@ public sealed partial class ShellViewModel
         if (IsScanning || !_allWorks.Any(w => IsGroupedInboxFolder(w) && online.Contains(w.RootId)))
             return;
         await RescanInboxAsync();
+    }
+
+    /// <summary>作品のまとめ方の版（settings.json）。1: pixiv の何枚かの作品を 1 作品にする（2026-12-20）。</summary>
+    private int _postRulesVersion;
+
+    public const int CurrentPostRulesVersion = 1;
+
+    /// <summary>
+    /// 起動したとき: 1 枚ずつの作品になっている pixiv の作品があれば、そのフォルダーだけを一度走査し直して 1 作品にする。
+    /// つながっていないルートの分は、次の起動に持ち越す。
+    /// </summary>
+    public async Task GroupPixivPostsOnceAsync()
+    {
+        if (_postRulesVersion >= CurrentPostRulesVersion || IsScanning || IsDetachedWindow)
+            return;
+        var works = _allWorks;
+        var online = _roots.Where(r => r.State == RootState.Online).Select(r => r.Root.Id).ToHashSet(StringComparer.Ordinal);
+        var folders = await Task.Run(() => works
+            .Where(w => w.Unit == WorkUnit.File && w.Kind == MediaKind.Image && w.Availability == Availability.Online && w.SourcePath.Contains("_p", StringComparison.Ordinal))
+            .Select(w => (w.RootId, Folder: Path.GetDirectoryName(w.SourcePath) ?? "", Saved: FolderFormats.PixivSaved(Path.GetFileNameWithoutExtension(w.SourcePath))))
+            .Where(x => x.Saved is not null)
+            .GroupBy(x => (x.RootId, x.Folder, x.Saved!.Value.Key))
+            .Where(g => g.Skip(1).Any())
+            .Select(g => (g.Key.RootId, g.Key.Folder)).Distinct()
+            .GroupBy(x => x.RootId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(x => x.Folder)], StringComparer.Ordinal));
+        var ready = folders.Where(f => online.Contains(f.Key)).ToDictionary(StringComparer.Ordinal);
+        if (ready.Count > 0)
+        {
+            _scanOnly = [.. ready.Keys];
+            _scanFolders = ready;
+            await ScanAllCommand.ExecuteAsync(null);
+            if (StatusText.StartsWith("走査を中止", StringComparison.Ordinal))
+                return; // 次の起動で続ける
+            StatusText = "pixiv の何枚かの作品を、1 つの作品にまとめました。" + StatusText;
+        }
+        if (ready.Count < folders.Count)
+            return;
+        _postRulesVersion = CurrentPostRulesVersion;
+        SaveSettings();
     }
 
     private static bool IsGroupedInboxFolder(WorkSummary work) => work.Unit == WorkUnit.Folder
