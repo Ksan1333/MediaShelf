@@ -75,6 +75,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsSheetVisible));
         OnPropertyChanged(nameof(PlayingWork));
         NotifyActionWork();
+        RefreshTranscript();
         UpdateViewerItems();
         UpdateTabTitle(); // 2026-11-13: 動画を開いたタブも、ビューアと同じく見ている作品の名前にする
     }
@@ -262,6 +263,7 @@ public sealed partial class ShellViewModel
         {
             if (e.PropertyName is nameof(PlayerViewModel.Duration) or nameof(PlayerViewModel.ItemTitle))
                 RefreshPartInfo(); // v0.67.0: 情報の欄の長さ・再生中のファイル
+            FollowTranscript(player, e.PropertyName);
             if (e.PropertyName == nameof(PlayerViewModel.Index))
                 MarkPlayingInContents();
             else if (e.PropertyName == nameof(PlayerViewModel.AutoNextWork) && player.AutoNextWork != AutoNextWork)

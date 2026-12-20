@@ -1,0 +1,199 @@
+using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using MediaShelf.App.AiTagging;
+using MediaShelf.App.Services;
+using MediaShelf.Data;
+
+namespace MediaShelf.App.Transcription;
+
+/// <summary>動画・音声の言葉を文字に起こすもの（テストでは偽物に替える）。</summary>
+public interface ITranscriber
+{
+    string ModelName { get; }
+
+    bool UsesGpu { get; }
+
+    /// <summary>音を取り出す。音が入っていなければ false、読めないファイルは InvalidDataException。</summary>
+    bool TakeSound(string path, CancellationToken cancel);
+
+    /// <summary>取り出した音を文字にする。動かせなければ IOException。</summary>
+    IReadOnlyList<SpokenLine> Listen(Action<double> progress, CancellationToken cancel);
+}
+
+/// <summary>
+/// whisper.cpp（別のプログラム）とそのモデル。押したときだけ公式の配布元から版を固定して取り、SHA-256 で確かめる。
+/// NVIDIA の GPU がある PC には GPU 版と精度重視のモデル、ない PC には CPU 版と速さ重視のモデルを選ぶ。
+/// </summary>
+public static class WhisperTools
+{
+    private const string Version = "b5907";
+    private const string ModelRevision = "5359861c739e955e79d9a303bcbc70fb988958b1", VoiceRevision = "9ffd54a1e1ee413ddf265af9913beaf518d1639b";
+
+    internal const string Accurate = "ggml-large-v3-q5_0.bin", Fast = "ggml-large-v3-turbo-q5_0.bin", Voice = "ggml-silero-v6.2.0.bin";
+
+    private static readonly AiModelFile GpuArchive = new("whisper-bin-win-cuda-12.4.0-x64.zip", 735_571_214, "34f872ce724ca1ff0a4afca481853e5ee74250f8cb22153e499f953562846039");
+    private static readonly AiModelFile CpuArchive = new("whisper-bin-x64.zip", 9_168_428, "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b");
+    private static readonly AiModelFile AccurateModel = new(Accurate, 1_081_140_203, "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1");
+    private static readonly AiModelFile FastModel = new(Fast, 574_041_195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2");
+    private static readonly AiModelFile VoiceModel = new(Voice, 885_098, "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf");
+
+    /// <summary>NVIDIA のドライバーが入っている（CUDA で動かせる）。</summary>
+    public static bool HasGpu { get; } = File.Exists(Path.Combine(Environment.SystemDirectory, "nvcuda.dll"));
+
+    public static string ProgramIn(string dataDirectory) => Path.Combine(dataDirectory, "tools", "whisper", "whisper-cli.exe");
+
+    public static string ModelsIn(string dataDirectory) => Path.Combine(dataDirectory, "models", "whisper");
+
+    /// <summary>取ってくるもの（プログラム・モデル・声のある所を見分けるモデル）。</summary>
+    public static IReadOnlyList<AiModelFile> Files(bool gpu) => gpu ? [GpuArchive, AccurateModel, VoiceModel] : [CpuArchive, FastModel, VoiceModel];
+
+    private static string MarkOf(string dataDirectory) => Path.Combine(dataDirectory, "tools", "whisper", "installed.txt");
+
+    /// <summary>入っているのが GPU 版か（入っていなければ null）。</summary>
+    public static bool? Installed(string dataDirectory)
+    {
+        try
+        {
+            if (!File.Exists(ProgramIn(dataDirectory)) || !File.Exists(MarkOf(dataDirectory)))
+                return null;
+            var gpu = File.ReadAllText(MarkOf(dataDirectory)).Contains("gpu", StringComparison.Ordinal);
+            return AiTagModel.IsInstalled(ModelsIn(dataDirectory), [.. Files(gpu).Skip(1)]) ? gpu : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public static async Task InstallAsync(HttpClient http, string dataDirectory, bool gpu, IProgress<long>? progress, CancellationToken cancel, IReadOnlyList<AiModelFile>? files = null)
+    {
+        files ??= Files(gpu);
+        var (archive, models) = (files[0], files.Skip(1).ToList());
+        var target = Path.GetDirectoryName(ProgramIn(dataDirectory))!;
+        var download = Path.Combine(dataDirectory, "tools", "whisper-download");
+        await AiTagModel.InstallAsync(http, ModelsIn(dataDirectory), progress, cancel, models, UrlOf).ConfigureAwait(false);
+        var before = models.Sum(m => m.Size);
+        try
+        {
+            await AiTagModel.InstallAsync(http, download, progress is null ? null : new ProgressRelay<long>(b => progress.Report(before + b)), cancel, [archive], UrlOf).ConfigureAwait(false);
+            File.Delete(MarkOf(dataDirectory)); // 展開の途中で止まったら、入っていないことにする
+            Extract(Path.Combine(download, archive.Name), target, cancel);
+            await File.WriteAllTextAsync(MarkOf(dataDirectory), $"{Version} {(gpu ? "gpu" : "cpu")}", cancel).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (Directory.Exists(download))
+                Directory.Delete(download, recursive: true);
+        }
+    }
+
+    /// <summary>要るファイルだけを、フォルダーを分けずに取り出す。</summary>
+    private static void Extract(string archive, string target, CancellationToken cancel)
+    {
+        Directory.CreateDirectory(target);
+        using var zip = ZipFile.OpenRead(archive);
+        foreach (var entry in zip.Entries.Where(e => IsNeeded(e.Name)))
+        {
+            cancel.ThrowIfCancellationRequested();
+            entry.ExtractToFile(Path.Combine(target, entry.Name), overwrite: true);
+        }
+        if (!File.Exists(Path.Combine(target, "whisper-cli.exe")))
+            throw new InvalidDataException("配布ファイルの中に whisper-cli.exe が見つかりません");
+    }
+
+    private static bool IsNeeded(string name) => name is "whisper-cli.exe" or "whisper.dll"
+        || name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+            && (name.StartsWith("ggml", StringComparison.Ordinal) || name.StartsWith("cublas", StringComparison.Ordinal) || name.StartsWith("cudart", StringComparison.Ordinal));
+
+    private static Uri UrlOf(AiModelFile file) => new(
+        file.Name.EndsWith(".zip", StringComparison.Ordinal) ? $"https://github.com/ggml-org/whisper.cpp/releases/download/{Version}/{file.Name}"
+        : file.Name == Voice ? $"https://huggingface.co/ggml-org/whisper-vad/resolve/{VoiceRevision}/{file.Name}"
+        : $"https://huggingface.co/ggerganov/whisper.cpp/resolve/{ModelRevision}/{file.Name}");
+
+    /// <summary>動かせる形にする。入っていなければ null。</summary>
+    public static ITranscriber? Open(string dataDirectory) =>
+        Installed(dataDirectory) is { } gpu && LibraryService.FfmpegOf(dataDirectory) is { } ffmpeg
+            ? new WhisperTranscriber(ffmpeg, ProgramIn(dataDirectory), ModelsIn(dataDirectory), gpu) : null;
+}
+
+/// <summary>
+/// ffmpeg で音を取り出し、whisper-cli で文字にする。whisper-cli は日本語の入ったパスを開けないことがあるので、モデルのフォルダーを作業場所にして、
+/// 英数字だけの相対のパスを渡す。
+/// </summary>
+public sealed partial class WhisperTranscriber(string ffmpeg, string program, string models, bool gpu) : ITranscriber
+{
+    private const string Sound = "work.wav", Output = "work";
+
+    public string ModelName => gpu ? "large-v3" : "large-v3-turbo";
+
+    public bool UsesGpu => gpu;
+
+    public bool TakeSound(string path, CancellationToken cancel)
+    {
+        var sound = Path.Combine(models, Sound);
+        var (code, errors) = ToolProcess.Run(ffmpeg, ["-hide_banner", "-nostdin", "-loglevel", "error", "-y", "-i", path, "-map", "0:a:0", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", sound], null, null, cancel);
+        if (code == 0)
+            return new FileInfo(sound).Length > 16_000; // 0.5 秒より短いものは、話していない
+        if (errors.Contains("matches no streams", StringComparison.Ordinal))
+            return false;
+        throw new InvalidDataException(errors.Split('\n').LastOrDefault() ?? "音を取り出せませんでした");
+    }
+
+    public IReadOnlyList<SpokenLine> Listen(Action<double> progress, CancellationToken cancel)
+    {
+        var result = Path.Combine(models, Output + ".json");
+        try
+        {
+            File.Delete(result);
+            var (code, errors) = ToolProcess.Run(program, Arguments(gpu), models, line =>
+            {
+                if (ProgressPattern().Match(line) is { Success: true } match)
+                    progress(int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) / 100.0);
+            }, cancel);
+            if (code != 0 || !File.Exists(result))
+                throw new IOException($"文字起こしのプログラムが {code} で終わりました: {errors.Split('\n').LastOrDefault()}");
+            return Parse(File.ReadAllBytes(result));
+        }
+        finally
+        {
+            File.Delete(Path.Combine(models, Sound));
+            File.Delete(result);
+        }
+    }
+
+    internal static IReadOnlyList<string> Arguments(bool gpu) =>
+    [
+        "--model", gpu ? WhisperTools.Accurate : WhisperTools.Fast, "--vad", "--vad-model", WhisperTools.Voice, "--file", Sound,
+        "--language", "auto", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
+        "--threads", (gpu ? 4 : Math.Max(1, Environment.ProcessorCount / 2)).ToString(System.Globalization.CultureInfo.InvariantCulture),
+    ];
+
+    /// <summary>whisper-cli の JSON を読む（文字の途中で切れたバイトが入ることがあるので、置き換えて読む）。</summary>
+    internal static IReadOnlyList<SpokenLine> Parse(byte[] json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(Encoding.UTF8.GetString(json));
+            var lines = new List<SpokenLine>();
+            foreach (var part in document.RootElement.GetProperty("transcription").EnumerateArray())
+            {
+                var text = part.GetProperty("text").GetString()!.Replace("\uFFFD", "", StringComparison.Ordinal).Trim();
+                var offsets = part.GetProperty("offsets");
+                if (text.Length > 0)
+                    lines.Add(new(offsets.GetProperty("from").GetInt32(), offsets.GetProperty("to").GetInt32(), text));
+            }
+            return lines;
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+        {
+            throw new IOException("文字起こしの結果を読めませんでした", ex);
+        }
+    }
+
+    [GeneratedRegex(@"progress\s*=\s*(\d+)%")]
+    private static partial Regex ProgressPattern();
+}

@@ -41,6 +41,7 @@ public sealed partial class LibraryService
         {
             // 引き継げなくても、次に読み直すだけ（移す操作は失敗にしない）
         }
+        CarryTexts(store, moves);
     }
 
     public (int Checked, int Broken, int Unreadable) CountWatched() => store.CountWatched();

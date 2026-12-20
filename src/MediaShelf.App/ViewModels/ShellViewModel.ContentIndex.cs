@@ -43,7 +43,7 @@ public partial class ShellViewModel
     /// <summary>ときどき呼ぶ（App が 2 秒ごと）。</summary>
     internal void UpdateContentIndex(DateTime nowUtc)
     {
-        if (nowUtc < _indexFrom || !ContentIndexing.IsCompleted || IsViewerOnly || !(IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.SemanticSearch)))
+        if (nowUtc < _indexFrom || !ContentIndexing.IsCompleted || IsViewerOnly || !(IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.SemanticSearch) || IsFeatureOn(Feature.Transcripts)))
             return;
         _indexFrom = nowUtc + IndexEvery;
         ContentIndexing = IndexContentsAsync();
@@ -57,6 +57,9 @@ public partial class ShellViewModel
                 await ReadDocumentsAsync();
             if (IsFeatureOn(Feature.SemanticSearch))
                 await ReadPicturesAsync();
+            await RefreshWhisperStateAsync();
+            if (IsFeatureOn(Feature.Transcripts))
+                await TranscribeFoldersAsync();
         }
         catch (Exception ex) when (ex is DbException or IOException or UnauthorizedAccessException)
         {
@@ -137,6 +140,7 @@ public partial class ShellViewModel
     internal async Task RefreshContentIndexStateAsync()
     {
         IsSemanticModelInstalled = SemanticModelDirectory is { } directory && SemanticModels.IsInstalled(directory, SemanticModelFiles);
+        await RefreshWhisperStateAsync();
         try
         {
             var (texts, pictures) = await Task.Run(_library.CountIndexed);

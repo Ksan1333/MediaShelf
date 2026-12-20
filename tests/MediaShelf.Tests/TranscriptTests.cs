@@ -1,0 +1,226 @@
+using System.IO;
+using System.Text;
+using MediaShelf.App;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.Transcription;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Features;
+using MediaShelf.Core.Jobs;
+using MediaShelf.Core.Model;
+using MediaShelf.Data;
+using MediaShelf.Platform;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>動画と音声の文字起こし（docs/design/features/search.md B）。文字に起こすものは偽物。</summary>
+[Collection(ViewCollection.Name)]
+public sealed class TranscriptTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly LibraryService _library;
+    private readonly FakeTranscriber _fake = new();
+    private readonly string _root;
+
+    public TranscriptTests()
+    {
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        _root = DemoLibrary.Create(_temp.Combine("E"));
+        _library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector())) { TranscriberFactory = () => _fake };
+        _library.AddRoot(_root);
+        _library.ScanRoot(_library.GetRoots().Single());
+    }
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _temp.Dispose();
+    }
+
+    private sealed class FakeTranscriber : ITranscriber
+    {
+        public List<string> Heard { get; } = [];
+        public Action<CancellationToken>? While { get; set; }
+        public string ModelName => "fake";
+        public bool UsesGpu => true;
+
+        public bool TakeSound(string path, CancellationToken cancel)
+        {
+            if (path.Contains("壊れた", StringComparison.Ordinal))
+                throw new InvalidDataException("読めません");
+            Heard.Add(Path.GetFileName(path));
+            return true;
+        }
+
+        public IReadOnlyList<SpokenLine> Listen(Action<double> progress, CancellationToken cancel)
+        {
+            While?.Invoke(cancel);
+            progress(0.5);
+            return [new(1000, 2500, "今日は架空の島に来ています"), new(872_000, 875_000, "海に沈む夕日がきれい")];
+        }
+    }
+
+    private IReadOnlyList<ContentHit> Find(string words) => _library.SearchTexts(words, 100, [], (_, _) => true);
+
+    private string Video(string name)
+    {
+        var folder = Directory.CreateDirectory(_temp.Combine("E", "架空の旅")).FullName;
+        File.WriteAllText(Path.Combine(folder, name), name);
+        return Path.Combine(folder, name);
+    }
+
+    [Fact]
+    public void Lines_AreKept_AndFoundWithTheirTime()
+    {
+        var path = Video("旅.mp4");
+        Assert.Equal(new IndexResult(1, 0, false), _library.Transcribe([path], () => false));
+        var made = _library.GetTranscript(path)!.Value;
+        Assert.Equal([1000, 872_000], made.Lines.Select(l => l.StartMs));
+        Assert.Equal("fake", made.Info.Model);
+        Assert.Equal(872_000, Assert.Single(Find("夕日"), h => h.Path == path).Place);
+        _library.ReadDocuments(_library.FindUnreadDocuments([])); // 書類の索引を作り直しても、起こした文は残る
+        Assert.Single(Find("夕日"), h => h.Path == path);
+    }
+
+    [Fact]
+    public void OnlyNewAndChangedFiles_AreTakenFromTheFolder_AndBrokenOnesAreNotRetried()
+    {
+        var (good, broken) = (Video("旅.mp4"), Video("壊れた.mp4"));
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(good)!, "メモ.txt"), "");
+        var folder = Path.GetDirectoryName(good)!;
+        Assert.Equal(2, _library.FindUntranscribed([folder]).Count);
+        Assert.Equal(1, _library.Transcribe([good, broken], () => false).Failed);
+        Assert.Empty(_library.FindUntranscribed([folder]));
+        File.WriteAllText(good, "中身を替えた");
+        Assert.Equal([good], _library.FindUntranscribed([folder]));
+        File.Delete(good);
+        _library.FindUntranscribed([folder]);
+        Assert.Null(_library.GetTranscript(good));
+        Assert.Empty(Find("夕日"));
+    }
+
+    [Fact]
+    public void WhenGenerationStarts_TheFileIsGivenUp_AndDoneAgainAfterwards()
+    {
+        var busy = false;
+        var waited = 0;
+        _fake.While = cancel =>
+        {
+            if (_fake.Heard.Count > 1)
+                return;
+            busy = true;
+            Assert.True(cancel.WaitHandle.WaitOne(TimeSpan.FromSeconds(20)));
+            cancel.ThrowIfCancellationRequested();
+        };
+        var path = Video("旅.mp4");
+        var result = _library.Transcribe([path], () => busy, p =>
+        {
+            if (p.Part is null && ++waited == 1)
+                busy = false;
+        });
+        Assert.Equal((1, 2, true), (result.Done, _fake.Heard.Count, waited >= 1));
+        Assert.Equal(2, _library.GetTranscript(path)!.Value.Lines.Count);
+    }
+
+    [Fact]
+    public void MovedFolder_TakesItsTextsAlong()
+    {
+        var path = Video("旅.mp4");
+        _library.Transcribe([path], () => false);
+        var index = new IndexStore(_temp.Combine("data", IndexStore.FileName));
+        var (from, to) = (Path.GetDirectoryName(path)!, _temp.Combine("E", "移した先"));
+        var taken = Path.Combine(to, "旅.mp4");
+        index.SaveTranscript(new(CatalogStore.PathKey(taken), taken, 1, "", TextState.Done, "", DateTime.UtcNow, 0), [new(0, 1, "前にあった文")]);
+        index.RelocateTexts([(from, to)]);
+        Assert.Null(_library.GetTranscript(path));
+        Assert.Equal(2, _library.GetTranscript(taken)!.Value.Lines.Count);
+        Assert.Equal(taken, Assert.Single(Find("夕日")).Path);
+        Assert.Empty(Find("前にあった"));
+    }
+
+    [Fact]
+    public void WhisperOutput_AndSubtitles()
+    {
+        var json = """{"result":{"language":"ja"},"transcription":[{"timestamps":{"from":"00:00:00,000","to":"00:00:01,720"},"offsets":{"from":0,"to":1720},"text":" 今日は架空の島に"},{"offsets":{"from":1720,"to":1800},"text":"  "},{"offsets":{"from":3723004,"to":3724000},"text":"夕日X"}]}""";
+        var bytes = Encoding.UTF8.GetBytes(json);
+        bytes[Array.IndexOf(bytes, (byte)'X')] = 0xE3; // 文字の途中で切れた
+        var lines = WhisperTranscriber.Parse(bytes);
+        Assert.Equal([new(0, 1720, "今日は架空の島に"), new(3_723_004, 3_724_000, "夕日")], lines);
+        Assert.Equal("1\r\n00:00:00,000 --> 00:00:01,720\r\n今日は架空の島に\r\n\r\n2\r\n01:02:03,004 --> 01:02:04,000\r\n夕日\r\n\r\n", LibraryService.ToSubtitles(lines));
+        Assert.Throws<IOException>(() => WhisperTranscriber.Parse("{"u8.ToArray()));
+        Assert.All(WhisperTranscriber.Arguments(true), a => Assert.True(Ascii.IsValid(a)));
+    }
+
+    [Fact]
+    public async Task Tab_FollowsThePlayback_FindsWords_AndWritesSubtitles()
+    {
+        var path = Video("旅.mp4");
+        _library.Transcribe([path], () => false);
+        var target = _temp.Combine("旅.srt");
+        var dialogs = new FakeSaveDialogs(target);
+        var (started, told) = (new List<string>(), "");
+        var tab = new TranscriptViewModel(_library, dialogs, started.Add, t => told = t);
+        tab.Show(path, working: false);
+        await tab.Loading;
+        tab.Follow(900);
+        Assert.Equal("14:32", tab.Rows.Single(r => r.IsCurrent).Time);
+        tab.Follow(0.5);
+        Assert.DoesNotContain(tab.Rows, r => r.IsCurrent);
+        tab.Search = "夕日";
+        Assert.Single(tab.Rows);
+        double? at = null;
+        tab.SeekRequested += s => at = s;
+        tab.SeekCommand.Execute(tab.Rows[0]);
+        Assert.Equal(872, at);
+        await tab.ExportCommand.ExecuteAsync(null);
+        Assert.Equal(Path.ChangeExtension(path, ".srt"), dialogs.Offered);
+        Assert.Contains("今日は架空の島", File.ReadAllText(target)); // 探していても、全部を書く
+        Assert.Contains("旅.srt", told);
+        Assert.Equal("起こし直す", tab.StartText);
+        tab.StartCommand.Execute(null);
+        Assert.Equal([path], started);
+    }
+
+    private sealed class FakeSaveDialogs(string target) : IDialogService
+    {
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+
+        public string? PromptText(string heading, string message, string initial, string confirmText,
+            IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
+
+        public string? Offered { get; private set; }
+
+        public string? PickSaveFile(string title, string path, string filter)
+        {
+            Offered = path;
+            return target;
+        }
+    }
+
+    [Fact]
+    public async Task RightClick_PutsEveryTrackOfTheWorkInOneJob()
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new ShellFileOpener(_ => null), new WpfDialogService(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        shell.SetFeature(Feature.Transcripts, true);
+        shell.IsWhisperInstalled = true;
+        var voice = shell.Works.First(w => w.Work.Kind == MediaKind.Audio && w.Work.Unit == WorkUnit.Folder);
+        await shell.TranscribeWorksCommand.ExecuteAsync(voice);
+        var tracks = _library.OpenPlaylist(voice.Work, _library.GetRoots()).Items!;
+        Assert.NotEmpty(_fake.Heard);
+        Assert.Equal(tracks.Count, _fake.Heard.Count);
+        Assert.False(shell.IsTranscribing);
+        Assert.All(tracks, t => Assert.NotNull(_library.GetTranscript(t.Path)));
+        Assert.Contains("文字に起こしました", shell.StatusText);
+    }
+}

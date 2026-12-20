@@ -1,0 +1,65 @@
+<UserControl x:Class="MediaShelf.App.Views.TranscriptPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="clr-namespace:MediaShelf.App.ViewModels" Focusable="False">
+    <!-- 動画の右の欄の「文字」。DataContext は TranscriptViewModel -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <DockPanel Margin="12,0,12,12">
+        <TextBox DockPanel.Dock="Top" Margin="0,0,0,8" Style="{StaticResource SearchBox}" Tag="この動画の中を探す" AutomationProperties.Name="この動画の中を探す"
+                 Text="{Binding Search, UpdateSourceTrigger=PropertyChanged}" />
+        <StackPanel DockPanel.Dock="Bottom">
+            <Border Height="1" Margin="0,8" Background="{DynamicResource BorderBrush}" />
+            <TextBlock Text="{Binding Note}" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource MutedBrush}" />
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                <Button Style="{StaticResource GhostButton}" Content="字幕として書き出す…" Command="{Binding ExportCommand}" Focusable="False" />
+                <Button Style="{StaticResource GhostButton}" Margin="8,0,0,0" Content="{Binding StartText}" Command="{Binding StartCommand}" Focusable="False" />
+            </StackPanel>
+        </StackPanel>
+        <!-- 長い動画は数千行になるので、見える分だけ作る -->
+        <ListBox x:Name="Lines" ItemsSource="{Binding Rows}" Background="Transparent" BorderThickness="0" Focusable="False" HorizontalContentAlignment="Stretch"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="話している言葉">
+            <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="Focusable" Value="False" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListBoxItem"><ContentPresenter /></ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </ListBox.ItemContainerStyle>
+            <ListBox.ItemTemplate>
+                <DataTemplate DataType="{x:Type vm:SpokenRow}">
+                    <Button Focusable="False" Cursor="Hand" Command="{Binding DataContext.SeekCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" CommandParameter="{Binding}"
+                            ToolTip="ここから再生" AutomationProperties.Name="{Binding Text}">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bd" CornerRadius="6" Padding="8,6" Background="Transparent">
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Left" MinWidth="50" Margin="0,0,8,0" FontSize="13" Text="{Binding Time}" Foreground="{DynamicResource AccentBrush}" />
+                                        <TextBlock Text="{Binding Text}" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}" />
+                                    </DockPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Surface2Brush}" />
+                                    </Trigger>
+                                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                    </DataTrigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</UserControl>

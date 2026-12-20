@@ -37,6 +37,9 @@ public interface IDialogService
     /// <summary>PhotoRec の場所を選ぶ。キャンセルは null。</summary>
     string? PickPhotoRec(string title) => null;
 
+    /// <summary>書き出す先を選ぶ（path は初めの場所と名前）。キャンセルは null。</summary>
+    string? PickSaveFile(string title, string path, string filter) => null;
+
     /// <summary>似ている動画の 2 本を並べて見る（閉じたら compare を片付ける）。</summary>
     void CompareVideos(ViewModels.VideoCompareViewModel compare) => compare.Dispose();
 
@@ -168,6 +171,12 @@ public sealed class WpfDialogService : IDialogService
     public string? SelectPicture(string title)
     {
         var dialog = new OpenFileDialog { Title = title, Filter = "画像|*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff" };
+        return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    public string? PickSaveFile(string title, string path, string filter)
+    {
+        var dialog = new SaveFileDialog { Title = title, InitialDirectory = System.IO.Path.GetDirectoryName(path), FileName = System.IO.Path.GetFileName(path), Filter = filter };
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     }
 

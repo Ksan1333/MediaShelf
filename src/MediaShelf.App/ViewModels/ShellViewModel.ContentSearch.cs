@@ -81,7 +81,9 @@ public partial class ShellViewModel
 
     /// <summary>中身か意味で探せる一覧か（フォルダー画面・新着の整理・作者やタグの画面・グループの中では、名前だけで探す）。</summary>
     private bool CanSearchContents => ShowGalleryFilterBar && !IsFolderMode && !IsAuthorView && !IsTagView && _openGroup is null && !IsFolderScopedList
-        && (IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.SemanticSearch));
+        && (SearchesTexts || IsFeatureOn(Feature.SemanticSearch));
+
+    private bool SearchesTexts => IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.Transcripts);
 
     /// <summary>一覧の代わりに、検索の結果の段を出しているか。</summary>
     public bool IsSearchResults => SearchTier != SearchTier.Names && HasContentHits && CanSearchContents;
@@ -117,7 +119,7 @@ public partial class ShellViewModel
     {
         var version = ++_contentVersion;
         var (works, matchers) = (_allWorks, _matchers);
-        var (texts, pictures) = (IsFeatureOn(Feature.ContentSearch), IsFeatureOn(Feature.SemanticSearch));
+        var (texts, pictures) = (SearchesTexts, IsFeatureOn(Feature.SemanticSearch));
         bool InMedia(string id, WorkSummary work) => matchers.Any(m => m.Media.Id == id && m.Contains(work));
         ContentFound found;
         string? problem = null;
@@ -151,7 +153,7 @@ public partial class ShellViewModel
         var works = ShownFilters(filter).Work;
         var rows = MakeRowFilter();
         bool Shown(ContentHit hit) => hit.Work is { } work ? works(work) && rows(RowFor(work)) : IsShownOutside(hit.Path);
-        SearchTexts = [.. _contentFound.Texts.Where(Shown).Select(TextRow)];
+        SearchTexts = [.. _contentFound.Texts.Where(h => IsFeatureOn(IsTimed(h.Path) ? Feature.Transcripts : Feature.ContentSearch) && Shown(h)).Select(TextRow)];
         SearchPictures = [.. _contentFound.Pictures.Where(Shown).Select(PictureTile)];
         SearchNames = [.. _filtered.Take(OverviewNames).Select(r => new SearchTile(r, r.DisplayName, ""))];
         RaiseContentSearch();

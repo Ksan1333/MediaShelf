@@ -790,6 +790,14 @@ public static class SnapshotScenario
                 shell.ShowWorkInfo = true; // v0.67.0: 情報の欄
                 Wait(shell.WhenWorkInfoLoaded());
             }
+            if (options.Dialog == "transcript" && shell.Player is { } spoken)
+            {
+                DemoTranscript.Prepare(library, spoken.Items[spoken.Index].Path);
+                shell.SetFeature(Core.Features.Feature.Transcripts, true);
+                shell.ShowWorkInfo = shell.IsTranscriptChosen = true;
+                Wait(shell.Transcript.Loading);
+                shell.Transcript.Follow(873);
+            }
             if (options.Contents is { } file)
                 ShowContents(shell, file);
             else if (options.Play)

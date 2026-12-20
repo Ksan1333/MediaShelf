@@ -634,12 +634,6 @@ public sealed partial class ShellViewModel
             return $"元の場所に「{Path.GetFileName(back)}」があります（上書きしません）";
         return _library.ImportItem(to, back, move: true, inLibrary).Error;
     }
-
-    /// <summary>進み具合を、そのまま別の形に直して渡す。</summary>
-    private sealed class ProgressRelay<T>(Action<T> report) : IProgress<T>
-    {
-        public void Report(T value) => report(value);
-    }
 }
 
 /// <summary>落としたときの操作（ドラッグ中のカーソルの形）。</summary>

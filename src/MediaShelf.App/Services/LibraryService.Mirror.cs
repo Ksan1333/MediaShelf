@@ -338,12 +338,6 @@ public sealed partial class LibraryService
         return new MirrorBatch(previews, groups);
     }
 
-    /// <summary>受け取った値をそのまま渡す（同じスレッドで。Progress&lt;T&gt; のように UI スレッドへ送らない）。</summary>
-    private sealed class ProgressRelay<T>(Action<T> report) : IProgress<T>
-    {
-        public void Report(T value) => report(value);
-    }
-
     /// <summary>完全バックアップの組の除外の型を入れ替える（2026-11-20 段階⑤。前後の空白・空の行・同じ型を除いて残す）。</summary>
     public void SetMirrorExcludes(string pairId, IReadOnlyList<string> patterns) =>
         store.SetMirrorExcludes(pairId, new BackupExclusions(patterns).Patterns);

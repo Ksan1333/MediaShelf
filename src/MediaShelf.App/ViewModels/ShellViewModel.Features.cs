@@ -67,6 +67,7 @@ public partial class ShellViewModel
         Feature.SimilarVideos when IsFindingSimilarVideos => "動画を調べています。止めて切ります。調べ終えた分は残ります。",
         Feature.ContentSearch when IsReadingDocuments => "書類を読んでいます。止めて切ります。読み終えた分は残ります。",
         Feature.SemanticSearch when IsReadingPictures || IsInstallingSemanticModel => "画像を調べているか、モデルを取っています。止めて切ります。調べ終えた分は残ります。",
+        Feature.Transcripts when IsTranscribing || IsInstallingWhisper => "動画を文字に起こしているか、プログラムを取っています。止めて切ります。終わった分は残ります。",
         Feature.Recovery when _recovery is { CanCloseDisk: true } => "ディスクを開いています。閉じて切ります。書き出し終えたファイルは残ります。",
         Feature.Phone when PhoneServer?.IsRunning() == true => "スマホから、この PC の MediaShelf につながらなくなります。入れ直すと、また同じ端末でつながります。",
         _ => null,
@@ -138,6 +139,10 @@ public partial class ShellViewModel
                 StopIndexing(_pictureJob);
                 _semanticModelCancel?.Cancel();
                 break;
+            case Feature.Transcripts:
+                StopTranscribing();
+                _whisperCancel?.Cancel();
+                break;
             case Feature.Recovery when _recovery is { CanCloseDisk: true } recovery:
                 await recovery.CloseDiskCommand.ExecuteAsync(null);
                 break;
@@ -166,6 +171,7 @@ public partial class ShellViewModel
         RefreshCare();
         IndexContentSoon(TimeSpan.Zero);
         RefreshContentSearch();
+        RefreshTranscript();
         RaiseFeatures();
     }
 

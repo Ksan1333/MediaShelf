@@ -80,6 +80,13 @@
             </MenuItem.Icon>
         </MenuItem>
         <!-- AI のタグ（v0.51.0）。画像・写真・マンガ（v0.53.0。表紙を読む）を選んだときだけ。PC の中で読み取り、画像は送らない -->
+        <MenuItem Header="{Binding PlacementTarget.Tag.TranscribeMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
+                  Visibility="{Binding PlacementTarget.Tag.CanTranscribeMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.TranscribeWorksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BD;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <MenuItem Header="{Binding PlacementTarget.Tag.TagWithAiMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
                   Visibility="{Binding PlacementTarget.Tag.CanTagWithAiMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.TagWithAiCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -449,6 +456,13 @@
         <Separator />
         <!-- 2026-11-22 ユーザー希望「フォルダ別でもAI分析できるようにしてほしい」: ライブラリに入っているファイルなら、その作品に AI でタグを付ける。
              ライブラリに入っていないファイルだけなら、押せない項目で付けられないことを知らせる -->
+        <MenuItem Header="{Binding PlacementTarget.Tag.TranscribeMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
+                  Visibility="{Binding PlacementTarget.Tag.CanTranscribeMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.TranscribeWorksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BD;" />
+            </MenuItem.Icon>
+        </MenuItem>
         <MenuItem Header="{Binding PlacementTarget.Tag.TagWithAiMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
                   Visibility="{Binding PlacementTarget.Tag.CanTagWithAiMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.TagWithAiCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
@@ -547,6 +561,13 @@
                   Command="{Binding PlacementTarget.Tag.EditTagsCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
             <MenuItem.Icon>
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8EC;" />
+            </MenuItem.Icon>
+        </MenuItem>
+        <MenuItem Header="{Binding PlacementTarget.Tag.TranscribeMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}"
+                  Visibility="{Binding PlacementTarget.Tag.CanTranscribeMenu, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
+                  Command="{Binding PlacementTarget.Tag.TranscribeWorksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">
+            <MenuItem.Icon>
+                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8BD;" />
             </MenuItem.Icon>
         </MenuItem>
         <MenuItem Header="{Binding PlacementTarget.Tag.TagWithAiMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"

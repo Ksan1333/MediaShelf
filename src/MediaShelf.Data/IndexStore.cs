@@ -48,7 +48,7 @@ public sealed partial class IndexStore
     private void Prepare()
     {
         using var connection = Open();
-        using var command = Command(connection, null, "PRAGMA journal_mode = WAL; " + Tables + DocumentTables + ClipTables);
+        using var command = Command(connection, null, "PRAGMA journal_mode = WAL; " + Tables + DocumentTables + ClipTables + TranscriptTables);
         command.ExecuteNonQuery();
     }
 

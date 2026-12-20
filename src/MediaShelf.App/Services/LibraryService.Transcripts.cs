@@ -1,0 +1,158 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using MediaShelf.App.Transcription;
+using MediaShelf.Core.Jobs;
+using MediaShelf.Core.Model;
+using MediaShelf.Data;
+using MediaShelf.Organizing;
+using Microsoft.Data.Sqlite;
+
+namespace MediaShelf.App.Services;
+
+/// <param name="Done">終わった数。</param>
+/// <param name="Part">今のファイルの進み（0〜1）。生成が終わるのを待っている間は null。</param>
+public sealed record TranscribeProgress(int Done, double? Part);
+
+/// <summary>動画と音声の文字起こし（docs/design/features/search.md B）。元のファイルは読むだけで、結果は index.db に置く。</summary>
+public sealed partial class LibraryService
+{
+    private static readonly TimeSpan GpuCheck = TimeSpan.FromSeconds(2);
+
+    /// <summary>文字に起こすもの（入れていなければ null。テストでは偽物に替える）。</summary>
+    public Func<ITranscriber?> TranscriberFactory { get; set; } = () => WhisperTools.Open(store.DataDirectory);
+
+    public static bool CanTranscribe(string path) => FileClassifier.Classify(path) is FileCategory.Video or FileCategory.Audio;
+
+    public (TranscriptInfo Info, IReadOnlyList<SpokenLine> Lines)? GetTranscript(string path) => _index.Value.GetTranscript(CatalogStore.PathKey(path));
+
+    /// <summary>フォルダーの中の、まだ起こしていない・変わった動画と音声。消したファイルの分は、ここで外す（つながっていないドライブの分は残す）。</summary>
+    public IReadOnlyList<string> FindUntranscribed(IReadOnlyCollection<string> folders, CancellationToken cancel = default)
+    {
+        var known = _index.Value.GetTranscribed();
+        _index.Value.ForgetTranscripts([.. known.Values.Where(t => !File.Exists(t.Path) && Directory.Exists(Path.GetPathRoot(t.Path))).Select(t => t.Key)]);
+        var mirrors = MirrorTargetFolders().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var due = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var folder in folders.Where(Directory.Exists))
+            WalkFiles(folder, f => !mirrors.Contains(f), file =>
+            {
+                var key = CatalogStore.PathKey(file.FullName);
+                if (CanTranscribe(file.FullName) && !(known.TryGetValue(key, out var old) && old.Size == file.Length && old.ModifiedAt == FileWatcher.StampOf(file.LastWriteTimeUtc)))
+                    due[key] = file.FullName;
+            }, _ => { }, [], null, cancel);
+        return [.. due.Values];
+    }
+
+    /// <summary>文字に起こす（UI スレッドの外で呼ぶ）。1 つごとに残す。</summary>
+    /// <param name="gpuBusy">「作る」が GPU を使っている。使い始めたら譲り、終わったらそのファイルの初めからやり直す。</param>
+    /// <param name="finished">1 つ終わるたびに（起こせなかったものは理由つき）。</param>
+    /// <exception cref="IOException">文字起こしのプログラムが動かない（ほかのファイルも同じなので、そこで止める）。</exception>
+    public IndexResult Transcribe(IReadOnlyList<string> paths, Func<bool> gpuBusy, Action<TranscribeProgress>? progress = null, Action<string, string?>? finished = null,
+        JobTurns? turns = null, CancellationToken cancel = default)
+    {
+        var transcriber = TranscriberFactory() ?? throw new IOException("文字起こしのプログラムが入っていません");
+        void Use(Func<IReadOnlyList<JobResource>> resources, Action work)
+        {
+            if (turns is null)
+                work();
+            else
+                turns.Run(resources(), work);
+        }
+        var (done, failed) = (0, 0);
+        try
+        {
+            foreach (var path in paths)
+            {
+                var (lines, state, error) = ((IReadOnlyList<SpokenLine>)[], TextState.Done, (string?)null);
+                var watch = new Stopwatch();
+                var file = new FileInfo(path);
+                try
+                {
+                    if (!file.Exists)
+                        throw new FileNotFoundException("ファイルが見つかりません");
+                    for (var heard = false; !heard;)
+                    {
+                        while (transcriber.UsesGpu && gpuBusy())
+                        {
+                            progress?.Invoke(new(done, null));
+                            cancel.WaitHandle.WaitOne(GpuCheck);
+                            cancel.ThrowIfCancellationRequested();
+                        }
+                        progress?.Invoke(new(done, 0));
+                        watch.Restart();
+                        var hasSound = false;
+                        Use(() => JobDisks.For(path), () => hasSound = transcriber.TakeSound(path, cancel));
+                        if (!hasSound)
+                            break;
+                        using var give = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                        using var timer = new Timer(_ =>
+                        {
+                            try
+                            {
+                                if (transcriber.UsesGpu && gpuBusy())
+                                    give.Cancel();
+                            }
+                            catch (ObjectDisposedException)
+                            {
+                                // ちょうど終わった
+                            }
+                        }, null, GpuCheck, GpuCheck);
+                        try
+                        {
+                            var count = done;
+                            Use(() => [transcriber.UsesGpu ? JobResource.Gpu : JobResource.HeavyCpu],
+                                () => lines = transcriber.Listen(part => progress?.Invoke(new(count, part)), give.Token));
+                            heard = true;
+                        }
+                        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+                        {
+                            // 生成が始まった: 終わるのを待って、やり直す
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is InvalidDataException or FileNotFoundException)
+                {
+                    (state, error) = (TextState.Unreadable, ex.Message);
+                }
+                if (file.Exists)
+                    _index.Value.SaveTranscript(new(CatalogStore.PathKey(path), path, file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc), state, transcriber.ModelName,
+                        DateTime.UtcNow, watch.Elapsed.TotalSeconds), lines);
+                if (error is not null)
+                    failed++;
+                done++;
+                finished?.Invoke(path, error);
+            }
+            return new(done, failed, false);
+        }
+        catch (OperationCanceledException)
+        {
+            return new(done, failed, true);
+        }
+    }
+
+    /// <summary>字幕のファイル（.srt）の文。</summary>
+    public static string ToSubtitles(IEnumerable<SpokenLine> lines)
+    {
+        static string Time(int ms) => TimeSpan.FromMilliseconds(ms) is var t ? string.Create(CultureInfo.InvariantCulture, $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00},{t.Milliseconds:000}") : "";
+        var text = new StringBuilder();
+        foreach (var (line, index) in lines.Select((l, i) => (l, i)))
+            text.Append(CultureInfo.InvariantCulture, $"{index + 1}\r\n{Time(line.StartMs)} --> {Time(line.EndMs)}\r\n{line.Text}\r\n\r\n");
+        return text.ToString();
+    }
+
+    private static void CarryTexts(CatalogStore store, IReadOnlyList<PlannedMove> moves)
+    {
+        var index = Path.Combine(store.DataDirectory, IndexStore.FileName);
+        if (!File.Exists(index))
+            return;
+        try
+        {
+            new IndexStore(index).RelocateTexts([.. moves.Where(m => m.To.Length > 0).Select(m => (m.From, m.To))]);
+        }
+        catch (SqliteException)
+        {
+            // 引き継げなくても、読み直せば戻る（移す操作は失敗にしない）
+        }
+    }
+}

@@ -23,7 +23,7 @@
 | 重複・似た画像 | `duplicates.md` |
 | おすすめ | `recommend.md` |
 | 見た・読んだ記録 | `stats.md` |
-| 書類の中身・画像の意味で探す | `search.md` |
+| 書類の中身・画像の意味で探す・文字起こし | `search.md` |
 | 設定・ガイド | `settings.md` |
 | スマホから見る（MediaShelf Go）・作る・コミケモード | `phone-create-comike.md`（Go の画面は `docs/design/mediashelf-go.md` も） |
 | 名前の変更・削除・元に戻す・ライブラリから解除 | `file-operations.md` |
