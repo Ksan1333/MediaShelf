@@ -10,12 +10,14 @@ public sealed record BackupState(string Title, string Detail, bool NeedsAttentio
 public sealed partial class ShellViewModel
 {
     /// <summary>登録の数と問題の数から、画面の先頭の文を決める。先に手当てが要るものから出す。</summary>
-    public static BackupState DescribeBackup(int mirrors, int problems, int offline, int partial)
+    public static BackupState DescribeBackup(int mirrors, int problems, int offline, int partial, int? awayDays = null)
     {
         if (mirrors == 0)
             return new("バックアップ先がまだありません", "「＋ 足す…」で、バックアップ元とバックアップ先を決めてください。", true);
         if (problems > 0)
             return new($"中身が合わないファイルが {problems:N0} 件あります", "下の一覧で確かめてください。どちらが正しいかはアプリには分からないので、自動では直しません。", true);
+        if (awayDays is { } days)
+            return new($"別の場所のコピーが {days:N0} 日前のままです", "持ち帰ってつなぐと、そろえるかを右下で聞きます。", true);
         if (offline > 0)
             return new($"{offline:N0} 組のドライブがつながっていません", "つなぐまで、その組は行えません。", true);
         if (partial > 0)
@@ -23,8 +25,8 @@ public sealed partial class ShellViewModel
         return new($"完全バックアップ {mirrors:N0} 組を登録しています", "行うのは押したときだけです。全体を確かめるときは「すべてバックアップ」を押してください。", false);
     }
 
-    private BackupState CurrentBackupState => DescribeBackup(Mirrors.Count, MirrorProblemCount, Mirrors.Count(m => !m.IsConnected),
-        Mirrors.Count(m => m.LastRun?.State == BackupRun.Partial));
+    private BackupState CurrentBackupState => DescribeBackup(Mirrors.Count, MirrorProblemCount, Mirrors.Count(m => !m.IsConnected && !m.IsAway),
+        Mirrors.Count(m => m.LastRun?.State == BackupRun.Partial), BackupPlaceCards.Where(c => c.IsOld).Max(c => c.AwayDays));
 
     public string BackupStateTitle => CurrentBackupState.Title;
 

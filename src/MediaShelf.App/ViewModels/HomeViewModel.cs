@@ -56,7 +56,7 @@ public sealed partial class HomeViewModel : ObservableObject
     /// <summary>カードの文だけを書き直す（バックアップの進み具合が変わったとき）。</summary>
     internal void Show()
     {
-        var cards = Shown(Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes, _shell.UndecidedSeries));
+        var cards = Shown(Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes, _shell.UndecidedSeries, _shell.AwayLimitDays));
         if (!cards.SequenceEqual(Cards))
             Cards = cards;
     }
@@ -82,14 +82,14 @@ public sealed partial class HomeViewModel : ObservableObject
     /// <param name="backupRunning">バックアップの途中なら、その割合（分からなければ空）。</param>
     /// <param name="newVolumes">持っている漫画の新刊（あれば 5 枚目のカードを出す）。</param>
     /// <param name="undecidedSeries">題名を選んでもらうのを待っているシリーズの数（あれば最後にカードを出す）。</param>
-    internal static IReadOnlyList<HomeCard> Describe(HomeNumbers n, string? backupRunning, DateTime nowUtc, IReadOnlyList<Collect.NewVolume>? newVolumes = null, int undecidedSeries = 0) =>
+    internal static IReadOnlyList<HomeCard> Describe(HomeNumbers n, string? backupRunning, DateTime nowUtc, IReadOnlyList<Collect.NewVolume>? newVolumes = null, int undecidedSeries = 0, int awayLimitDays = BackupPlaces.DefaultLimit) =>
     [
         new("新着の整理", "", n.Inbox is { } inbox ? $"{inbox:N0} 件" : "…", n.Inbox == 0 ? "新着はありません" : "新着を整理する"),
         new(ShellViewModel.DownloadsLabel, "",
             n.Downloads is not { } d ? "…" : d.Active > 0 ? $"保存中 {d.Active:N0} 件" : "保存待ちなし",
             n.Downloads is { Failed: > 0 and var failed } ? $"取れなかったもの {failed:N0} 件" : "ダウンロードを見る", n.Downloads is { Failed: > 0 }),
         new(ShellViewModel.ResultsLabel, "", n.Unrated is { } images ? $"{images:N0} 枚" : "…", "選んでいない生成結果"),
-        Backup(n.Backups, backupRunning, nowUtc),
+        Backup(n.Backups, backupRunning, nowUtc, n.AwayCopyUtc is { } away && (int)(nowUtc - away).TotalDays is var old && old > awayLimitDays ? old : null),
         .. NewVolumesCard(newVolumes, DateOnly.FromDateTime(nowUtc.ToLocalTime())),
         .. undecidedSeries > 0 ? [new HomeCard(ShellViewModel.SeriesCandidatesLabel, "\uE8D2", $"{undecidedSeries:N0} シリーズ", "題名と作者を選ぶ")] : Array.Empty<HomeCard>(),
     ];
@@ -103,7 +103,7 @@ public sealed partial class HomeViewModel : ObservableObject
             $"「{latest.Title}」{Collect.NewReleaseWatcher.Number(latest.Volume)} 巻", volumes.Any(v => string.CompareOrdinal(v.Issued ?? "", soon) >= 0));
     }
 
-    private static HomeCard Backup(IReadOnlyList<BackupRun?>? runs, string? running, DateTime nowUtc)
+    private static HomeCard Backup(IReadOnlyList<BackupRun?>? runs, string? running, DateTime nowUtc, int? awayDays)
     {
         HomeCard Card(string title, string detail, bool attention = false) => new(ShellViewModel.BackupLabel, attention ? "" : "", title, detail, attention);
         if (running is not null)
@@ -117,6 +117,8 @@ public sealed partial class HomeViewModel : ObservableObject
         var at = DescribeTime(last.AtUtc.ToLocalTime(), nowUtc.ToLocalTime());
         if (runs.Count(r => r is null) is > 0 and var never)
             return Card(at, $"{never:N0} 組がまだです", true);
+        if (awayDays is { } old)
+            return Card(at, $"別の場所のコピーが {old:N0} 日前のままです", true);
         if (runs.Any(r => r!.State != BackupRun.Done))
             return Card(at, "前回は途中までです", true);
         var days = (int)(nowUtc - last.AtUtc).TotalDays;

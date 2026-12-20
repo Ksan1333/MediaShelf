@@ -149,6 +149,14 @@ public static class SnapshotScenario
                     File.SetLastWriteTimeUtc(movedTarget, File.GetLastWriteTimeUtc(movedSource));
                     if (library.AddMirrorPair(otherSource, otherTarget) is { } otherError)
                         throw new InvalidOperationException(otherError);
+                    // 置き場所の見本: 1 つ目の元に、持ち出すコピーを足す（42 日前のまま）
+                    var away = Directory.CreateDirectory(Path.Combine(temp, "mirror-away", "持ち出す写し")).FullName;
+                    if (library.AddMirrorPair(mirrorSource, away) is { } awayError)
+                        throw new InvalidOperationException(awayError);
+                    var placed = library.GetMirrorPairs();
+                    library.SetMirrorPlace(placed[^1].Id, MirrorPair.Away);
+                    library.RecordMirrorRun(placed[0].Id, BackupRun.Done, DateTime.UtcNow.AddDays(-3));
+                    library.RecordMirrorRun(placed[^1].Id, BackupRun.Done, DateTime.UtcNow.AddDays(-42));
                 }
                 // 重複ファイルの見本（v1.12.0）: 写真を別のフォルダーへ写し、CG を 3 か所に置く（1 つは保管のゲームのフォルダー）
                 if (options.Page == "重複")

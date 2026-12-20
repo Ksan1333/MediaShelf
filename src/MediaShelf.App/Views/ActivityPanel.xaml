@@ -110,7 +110,7 @@
                             <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="{Binding CancelText}"
                                     Command="{Binding Cancel}" ToolTip="{Binding CancelTip}"
                                     Visibility="{Binding CanCancel, Converter={StaticResource BoolToVisibility}}" />
-                            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="開く"
+                            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="{Binding OpenText}"
                                     Command="{Binding Open}" ToolTip="{Binding OpenTip}"
                                     Visibility="{Binding CanOpen, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding PercentText}" />

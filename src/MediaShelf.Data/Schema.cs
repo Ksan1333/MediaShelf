@@ -735,6 +735,26 @@ internal static class Schema
             PRIMARY KEY (day, shelf, position)
         );
         """,
+
+        // v44（2026-12-20。docs/design/features/backup-321.md・shrink.md）: 完全バックアップの先の置き場所（家なら空）と、容量を減らす変換の記録
+        // （場所は、どれもボリュームの中の相対パス。state は kept〔元を残している〕・restored〔元に戻した〕・deleted〔元を完全に消した〕）
+        """
+        ALTER TABLE mirror_pairs ADD COLUMN place TEXT NOT NULL DEFAULT '';
+        CREATE TABLE shrink_jobs (
+            id           TEXT PRIMARY KEY,
+            work_id      TEXT REFERENCES works(id) ON DELETE SET NULL,
+            volume_guid  TEXT NOT NULL,
+            source_path  TEXT NOT NULL,
+            kept_path    TEXT NOT NULL,
+            made_path    TEXT NOT NULL,
+            kind         TEXT NOT NULL,
+            size_before  INTEGER NOT NULL,
+            size_after   INTEGER NOT NULL,
+            made_at      TEXT NOT NULL,
+            state        TEXT NOT NULL
+        );
+        CREATE INDEX ix_shrink_jobs_state ON shrink_jobs (state, made_at);
+        """,
     ];
 
 }

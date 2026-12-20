@@ -92,7 +92,7 @@ public sealed partial class ShellViewModel
         _backupCare.NeedsAttention = runs.Count > 0 && BackupNeedsAttention;
         _backupCare.Detail = BackupProgress is { } running ? running.Title
             : _backupCare.NeedsAttention ? BackupStateTitle
-            : runs.Count == 0 ? "写すフォルダーと、写す先を決めます" : $"{runs.Count:N0} 組";
+            : runs.Count == 0 ? "写すフォルダーと、写す先を決めます" : $"{runs.Count:N0} 組" + (BackupPlaceCards.Any(c => c.HasAway) ? "・別の場所にもあります" : "");
         _backupCare.Percent = BackupProgress is { } p ? p.IsIndeterminate ? -1 : p.Percent : null;
         _backupCare.Action = BackupProgress is not null ? "中止" : runs.Count == 0 ? PickFolderAction
             : chosen == runs.Count ? "すべてバックアップ…" : chosen == 0 ? "バックアップ…" : $"選んだ {chosen:N0} 組をバックアップ…";
@@ -142,7 +142,7 @@ public sealed partial class ShellViewModel
             else if (Mirrors.Count == 0)
                 await AddMirrorCommand.ExecuteAsync(null);
             else if (Mirrors.Select(m => m.Pair).Where(p => !_mirrorOffPairs.Contains(p.Id)).ToList() is { Count: > 0 } pairs)
-                await RunMirrorsAsync(pairs);
+                await RunMirrorsAsync(await Task.Run(() => Reachable(pairs)));
             else
                 StatusText = "バックアップするフォルダーにチェックを入れてください";
         }

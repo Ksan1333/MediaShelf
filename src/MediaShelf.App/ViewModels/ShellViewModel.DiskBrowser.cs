@@ -345,6 +345,7 @@ public sealed partial class ShellViewModel
     public void OnDrivesChanged()
     {
         _drives.Invalidate();
+        CheckAwayDisks(starting: false);
         _fileAiFoldersRead = false; // AI の結果があるフォルダーは、ドライブ文字が変わるかもしれないので、次にフォルダーを開いたときに読み直す
         if (IsFolderMode || _diskTree is not null)
             _ = RefreshDrivesAsync();

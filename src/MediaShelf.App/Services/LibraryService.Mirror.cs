@@ -21,6 +21,11 @@ public sealed partial class LibraryService
 
     public IReadOnlyList<MirrorPair> GetMirrorPairs() => store.GetMirrorPairs();
 
+    public void SetMirrorPlace(string pairId, string place) => store.SetMirrorPlace(pairId, place);
+
+    /// <summary>実行した記録を残す（見本用）。</summary>
+    internal void RecordMirrorRun(string pairId, string state, DateTime atUtc) => store.RecordMirrorRun(pairId, state, atUtc);
+
     public IReadOnlyDictionary<string, BackupRun> GetMirrorRuns() => store.GetMirrorRuns();
 
     /// <summary>比べた結果、変えるものがなかった（比べたので、実行した記録を残す。2026-11-20 段階④から、同じだったファイルのファイル ID も残す）。</summary>

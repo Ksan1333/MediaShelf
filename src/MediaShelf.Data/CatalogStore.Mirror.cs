@@ -232,7 +232,7 @@ public sealed partial class CatalogStore
     {
         using var connection = database.Open();
         using var command = Command(connection, null, """
-            SELECT m.id, s.volume_guid, m.source_path, s.last_mount, t.volume_guid, m.target_path, t.last_mount, m.excludes
+            SELECT m.id, s.volume_guid, m.source_path, s.last_mount, t.volume_guid, m.target_path, t.last_mount, m.excludes, m.place
             FROM mirror_pairs m JOIN volumes s ON s.id = m.source_volume_id JOIN volumes t ON t.id = m.target_volume_id
             ORDER BY m.created_at, m.rowid;
             """);
@@ -243,8 +243,19 @@ public sealed partial class CatalogStore
                 reader.GetString(4), reader.GetString(5), reader.IsDBNull(6) ? null : reader.GetString(6))
             {
                 Excludes = reader.GetString(7).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                Place = reader.GetString(8),
             });
         return pairs;
+    }
+
+    /// <summary>バックアップ先の置き場所（家なら空）。</summary>
+    public void SetMirrorPlace(string pairId, string place)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "UPDATE mirror_pairs SET place = $place WHERE id = $id;");
+        command.Parameters.AddWithValue("$id", pairId);
+        command.Parameters.AddWithValue("$place", place);
+        command.ExecuteNonQuery();
     }
 
     /// <summary>完全バックアップの組の除外の型を入れ替える（2026-11-20 段階⑤。1 つに 1 行）。</summary>

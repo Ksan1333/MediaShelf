@@ -650,6 +650,13 @@
                     </ItemsControl>
                         </StackPanel>
                     </views:SettingsGroup>
+                    <views:SettingsGroup Header="バックアップ" Words="完全バックアップ 別の場所 3-2-1">
+                        <views:SettingsRows>
+                            <views:SettingsRow Header="別の場所のコピーを、古いと知らせるまで" Note="「お手入れ」の「バックアップ」で、置き場所を決めた組">
+                                <ComboBox Width="110" ItemsSource="{x:Static vm:ShellViewModel.AwayLimitOptions}" SelectedItem="{Binding AwayLimit}" DisplayMemberPath="Label" AutomationProperties.Name="別の場所のコピーを古いと知らせるまでの日数" />
+                            </views:SettingsRow>
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
                     <views:SettingsGroup Header="MediaShelf のデータ">
                         <views:SettingsRows>
                             <views:SettingsRow Header="データの場所" Note="{Binding DataDirectory}"

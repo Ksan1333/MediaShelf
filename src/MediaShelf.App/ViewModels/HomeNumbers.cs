@@ -11,8 +11,9 @@ namespace MediaShelf.App.ViewModels;
 /// <param name="Inbox">新着の整理の作品。</param>
 /// <param name="Downloads">保存を待っている・保存している数と、取れなかった数。</param>
 /// <param name="Unrated">★を付けていない生成結果（失敗の判定・ライブラリに入れたものを除く）。</param>
+/// <param name="AwayCopyUtc">別の場所のコピーをそろえた時（いちばん古いもの。別の場所の組がなければ null）。</param>
 /// <param name="Backups">完全バックアップの組ごとの、最後の実行（なければ null）。</param>
-public sealed record HomeNumbers(int? Inbox, (int Active, int Failed)? Downloads, int? Unrated, IReadOnlyList<BackupRun?>? Backups)
+public sealed record HomeNumbers(int? Inbox, (int Active, int Failed)? Downloads, int? Unrated, IReadOnlyList<BackupRun?>? Backups, DateTime? AwayCopyUtc = null)
 {
     public static readonly HomeNumbers Unknown = new(null, null, null, null);
 
@@ -20,7 +21,8 @@ public sealed record HomeNumbers(int? Inbox, (int Active, int Failed)? Downloads
         inbox(),
         Try(() => ReadDownloads(dataDirectory)),
         Try<int>(() => created?.CountUnrated(createdLibrary) ?? 0),
-        TryRead(() => ReadBackups(library)));
+        TryRead(() => ReadBackups(library)),
+        Try<DateTime>(() => BackupPlaces.OldestAway(library.GetMirrorPairs(), library.GetMirrorRuns()) ?? throw new InvalidOperationException()));
 
     private static (int, int) ReadDownloads(string? dataDirectory) =>
         dataDirectory is null || !CollectTakeover.IsOwned(dataDirectory) ? (0, 0) : new Store(Path.Combine(dataDirectory, CollectImport.FileName)).CountDownloads();

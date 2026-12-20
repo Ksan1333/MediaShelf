@@ -24,6 +24,13 @@
                     <Setter Property="Background" Value="{DynamicResource SurfaceBrush}" />
                     <Setter Property="Padding" Value="16,14" />
                 </Style>
+                <Style x:Key="PlaceChip" TargetType="Border">
+                    <Setter Property="CornerRadius" Value="6" />
+                    <Setter Property="Padding" Value="8,2" />
+                    <Setter Property="Margin" Value="0,0,8,0" />
+                    <Setter Property="VerticalAlignment" Value="Center" />
+                    <Setter Property="Background" Value="{DynamicResource Surface2Brush}" />
+                </Style>
                 <Style x:Key="BackupHeading" TargetType="TextBlock">
                     <Setter Property="FontSize" Value="16" />
                     <Setter Property="FontWeight" Value="SemiBold" />
@@ -147,6 +154,65 @@
 
             <!-- v1.2.0: 完全バックアップ（どのフォルダーでも。押したときだけ。毎回確認の画面） -->
             <StackPanel x:Name="MirrorSection" views:PageColumns.Column="1" views:PageColumns.Span="-1">
+            <!-- バックアップ元ごとの、コピーの数・ディスクの台数・別の場所 -->
+            <ItemsControl ItemsSource="{Binding BackupPlaceCards}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type vm:BackupPlaceCard}">
+                        <Border Margin="0,0,0,8" BorderThickness="1">
+                            <Border.Style>
+                                <Style TargetType="Border" BasedOn="{StaticResource BackupCard}">
+                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsOld}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" /></DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <WrapPanel>
+                                    <TextBlock Margin="0,0,14,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                <Border Style="{StaticResource PlaceChip}">
+                                                    <TextBlock FontSize="13" Text="{Binding CopiesText}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasCopies}" Value="True"><Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                                <Border Style="{StaticResource PlaceChip}">
+                                                    <TextBlock FontSize="13" Text="{Binding DisksText}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasDisks}" Value="True"><Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                                <Border Style="{StaticResource PlaceChip}">
+                                                    <TextBlock FontSize="13" Text="{Binding AwayText}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasAway}" Value="True"><Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+                                </WrapPanel>
+                                <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Note}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <StackPanel Margin="0,8,0,0" Orientation="Horizontal">
                 <TextBlock Style="{StaticResource BackupHeading}" Text="完全バックアップ" />
                 <Button Style="{StaticResource FilterButton}" Content="＋ 足す…"
@@ -171,6 +237,11 @@
                                             <MenuItem Header="{Binding VerifyMenuText}" CommandParameter="{Binding}" Command="{Binding Data.VerifyMirrorCommand, Source={StaticResource Shell}}" />
                                             <MenuItem Header="中身を最初から照合…" CommandParameter="{Binding}" Command="{Binding Data.RestartVerifyMirrorCommand, Source={StaticResource Shell}}"
                                                       Visibility="{Binding CanRestartVerify, Converter={StaticResource BoolToVisibility}}" />
+                                            <MenuItem Header="置き場所">
+                                                <MenuItem Header="家" CommandParameter="{Binding}" Command="{Binding Data.SetMirrorHomeCommand, Source={StaticResource Shell}}" />
+                                                <MenuItem Header="別の場所" CommandParameter="{Binding}" Command="{Binding Data.SetMirrorAwayCommand, Source={StaticResource Shell}}" />
+                                                <MenuItem Header="別の場所に名前を付ける…" CommandParameter="{Binding}" Command="{Binding Data.NameMirrorPlaceCommand, Source={StaticResource Shell}}" />
+                                            </MenuItem>
                                             <MenuItem Header="除外の設定…" CommandParameter="{Binding}" Command="{Binding Data.EditMirrorExcludesCommand, Source={StaticResource Shell}}" />
                                             <Separator />
                                             <MenuItem Header="外す…" CommandParameter="{Binding}" Command="{Binding Data.RemoveMirrorCommand, Source={StaticResource Shell}}" />
@@ -185,7 +256,12 @@
                                             ToolTip="この完全バックアップを行う（一覧を確かめてから）。外すときは行を右クリック"
                                             Command="{Binding DataContext.RunMirrorCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" />
                                     <StackPanel>
-                                        <TextBlock FontWeight="SemiBold" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                        <DockPanel LastChildFill="False">
+                                            <TextBlock FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                                            <Border Style="{StaticResource PlaceChip}" Margin="10,0,0,0" ToolTip="置き場所（「…」で変える）">
+                                                <TextBlock FontSize="13" Text="{Binding PlaceText}" Foreground="{DynamicResource SubtleTextBrush}" />
+                                            </Border>
+                                        </DockPanel>
                                         <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis">
                                             <TextBlock.ToolTip>
                                                 <TextBlock>

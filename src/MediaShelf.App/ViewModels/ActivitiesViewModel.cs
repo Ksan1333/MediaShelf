@@ -17,9 +17,9 @@ public sealed class ActivitiesViewModel : ObservableObject
     public bool HasItems => Items.Count > 0;
 
     /// <summary>進んでいる作業の欄を出す。終わったら End で消す。cancel は「中止」のボタン（止められない作業は null）、open は「開く」のボタン（その作業の画面へ移る。なければ null）。</summary>
-    public StatusActivity Begin(string text, ICommand? cancel = null, ICommand? open = null, string? openTip = null)
+    public StatusActivity Begin(string text, ICommand? cancel = null, ICommand? open = null, string? openTip = null, string openText = "開く")
     {
-        var activity = new StatusActivity(text) { Cancel = cancel, Open = open, OpenTip = openTip };
+        var activity = new StatusActivity(text) { Cancel = cancel, Open = open, OpenTip = openTip, OpenText = openText };
         Items.Add(activity);
         OnPropertyChanged(nameof(HasItems));
         return activity;
@@ -145,6 +145,8 @@ public sealed partial class StatusActivity(string text) : ObservableObject
     public ICommand? Open { get; init; }
 
     public string? OpenTip { get; init; }
+
+    public string OpenText { get; init; } = "開く";
 
     public bool CanOpen => Open is not null;
 }

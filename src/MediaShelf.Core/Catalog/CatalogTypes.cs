@@ -178,6 +178,14 @@ public sealed record MirrorPair(string Id, string SourceVolumeId, string SourceP
     /// バックアップ先から消さない（型の書き方は MediaShelf.Organizing.BackupExclusions）。
     /// </summary>
     public IReadOnlyList<string> Excludes { get; init; } = [];
+
+    /// <summary>名前を付けない「別の場所」。</summary>
+    public const string Away = "別の場所";
+
+    /// <summary>バックアップ先を置いている所（家なら空。ほかは家の外で、ふだんはつながっていない）。</summary>
+    public string Place { get; init; } = "";
+
+    public bool IsAway => Place.Length > 0;
 }
 
 /// <summary>

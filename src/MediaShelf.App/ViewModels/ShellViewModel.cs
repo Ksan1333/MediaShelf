@@ -236,6 +236,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _recommendOff.UnionWith(view.RecommendOff ?? []);
         _photoRec = view.PhotoRec;
         _contentFolders.AddRange(view.ContentFolders ?? []);
+        _awayLimitDays = view.AwayLimitDays;
         _speechFolders.AddRange(view.SpeechFolders ?? []);
         HoverToPreview = view.HoverToPreview;
         _checkNewReleases = view.CheckNewReleases;
@@ -381,6 +382,7 @@ public sealed partial class ShellViewModel : ObservableObject
             WatchWhenIdle: WatchWhenIdle,
             RecommendOff: _recommendOff.Count > 0 ? [.. _recommendOff] : null,
             PhotoRec: _photoRec,
+            AwayLimitDays: _awayLimitDays,
             SpeechFolders: _speechFolders.Count > 0 ? [.. _speechFolders] : null,
             ContentFolders: _contentFolders.Count > 0 ? [.. _contentFolders] : null,
             DuplicateOffFolders: _duplicateOffFolders.Count > 0 ? [.. _duplicateOffFolders] : null,

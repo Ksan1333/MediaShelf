@@ -8,9 +8,16 @@ namespace MediaShelf.App.ViewModels;
 
 /// <summary>バックアップの画面の「完全バックアップ」の 1 行。</summary>
 public sealed class MirrorRow(MirrorPair pair, string sourceText, string targetText, string stateText, BackupRun? lastRun = null,
-    MirrorVerification? verification = null, int problems = 0)
+    MirrorVerification? verification = null, int problems = 0, string sourceDisk = "", string targetDisk = "")
 {
     public MirrorPair Pair { get; } = pair;
+
+    /// <summary>「3-2-1」の数え方で見たこの組。</summary>
+    public BackupCopy Copy => new($"{Pair.SourceVolumeId}|{Pair.SourcePath}", NameOf(SourceText), sourceDisk, targetDisk, Pair.IsAway, BackupPlaces.CopiedAt(LastRun));
+
+    public bool IsAway => Pair.IsAway;
+
+    public string PlaceText => Pair.IsAway ? Pair.Place : "家";
 
     public BackupRun? LastRun { get; } = lastRun;
 
@@ -66,8 +73,11 @@ public sealed partial class ShellViewModel
             var (source, sourceReason) = _library.MirrorFolderOf(p.SourceVolumeId, p.SourcePath, "バックアップ元");
             var (target, targetReason) = _library.MirrorFolderOf(p.TargetVolumeId, p.TargetPath, "バックアップ先");
             string Last(string? mount, string path) => mount is null ? path : path.Length == 0 ? mount : System.IO.Path.Combine(mount, path);
+            // つながっていないディスクは、ボリュームで 1 台と数える
+            string Disk(string volume, string? folder) => folder is null ? volume : string.Join("+", JobDisks.For(folder).Select(d => d.Key));
             return new MirrorRow(p, source ?? Last(p.SourceLastMount, p.SourcePath), target ?? Last(p.TargetLastMount, p.TargetPath),
-                sourceReason ?? targetReason ?? "接続中", runs.GetValueOrDefault(p.Id), verifications.GetValueOrDefault(p.Id), counts.GetValueOrDefault(p.Id));
+                sourceReason ?? targetReason ?? "接続中", runs.GetValueOrDefault(p.Id), verifications.GetValueOrDefault(p.Id), counts.GetValueOrDefault(p.Id),
+                Disk(p.SourceVolumeId, source), Disk(p.TargetVolumeId, target));
         }).ToList();
         return (rows, problems);
     }
@@ -87,6 +97,7 @@ public sealed partial class ShellViewModel
         MirrorProblemCount = data.Problems.Count;
         OnPropertyChanged(nameof(MirrorProblemCount));
         OnPropertyChanged(nameof(HasNoMirrors));
+        RefreshBackupPlaces();
         RaiseBackupState();
     }
 
@@ -158,7 +169,11 @@ public sealed partial class ShellViewModel
 
     /// <summary>ホームとバックアップの画面の「すべてバックアップ」: 完全バックアップをすべて行う（一覧を確かめてから）。</summary>
     [RelayCommand]
-    private Task BackupEverythingAsync() => RunMirrorsAsync(_library.GetMirrorPairs());
+    private async Task BackupEverythingAsync() => await RunMirrorsAsync(await Task.Run(() => Reachable(_library.GetMirrorPairs())));
+
+    /// <summary>別の場所に置いてあって、今つながっていない組は飛ばす（全部がそうなら、つながっていないことを知らせるために残す）。</summary>
+    private IReadOnlyList<MirrorPair> Reachable(IReadOnlyList<MirrorPair> pairs) =>
+        pairs.Where(p => !p.IsAway || _library.MirrorFolderOf(p.TargetVolumeId, p.TargetPath, "").Path is not null).ToList() is { Count: > 0 } found ? found : pairs;
 
     /// <summary>空きを数えるときの余裕（MoveExecutor が 1 回のコピーの前に確かめるのと同じ）。</summary>
     private const long MirrorSpaceMargin = 16L << 20;
