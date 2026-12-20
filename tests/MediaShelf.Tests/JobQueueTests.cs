@@ -261,7 +261,12 @@ public sealed class JobQueueTests
         Assert.All(queue.Jobs, j => Assert.Equal(JobState.Resting, j.State));
         queue.MoveFirst(jc);
         queue.Rest(ja);
-        queue.ResumeAll();
+        // 始まった順に左右されないように、2 つとも同じディスクを待ってから空ける
+        using (queue.Borrow([DiskD]))
+        {
+            queue.ResumeAll();
+            await Until(() => jb.State == JobState.Waiting && jc.State == JobState.Waiting);
+        }
         await Until(() => c.Entered == 1);
         Assert.Equal((0, 0), (a.Entered, b.Entered));
         queue.Stop(jc); // 読んでいる途中でも止まり、札を返す
