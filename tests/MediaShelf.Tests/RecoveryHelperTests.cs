@@ -7,8 +7,10 @@ using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
+using MediaShelf.App.Services;
 using MediaShelf.Platform;
 using MediaShelf.Recovery;
+using MediaShelf.Recovery.Cloning;
 using MediaShelf.Recovery.Helper;
 using MediaShelf.Recovery.Ntfs;
 
@@ -67,6 +69,26 @@ public sealed class RecoveryHelperTests : IDisposable
         // 管理者のプロセスは本体から終わらせられないので、つながりが切れたら自分で終わる
         using (helper)
             Assert.True(helper!.WaitForExit(Wait));
+    }
+
+    /// <summary>Helper は読むだけで、複製のファイルは本体が書く。</summary>
+    [Fact]
+    public async Task Clone_ReadsThroughTheHelper()
+    {
+        var image = Path.Combine(root, "disk.img");
+        using (var zip = ZipFile.OpenRead(Path.Combine(AppContext.BaseDirectory, "Fixtures", "ntfs-live.zip")))
+            zip.GetEntry("disk.img")!.ExtractToFile(image);
+        var copy = Path.Combine(root, "copy.img");
+        await using (var session = new RecoveryGateway.Session(await RecoveryHelper.StartAsync(pipe => Launch("serve", pipe), Wait)))
+        {
+            var opened = await session.OpenAsync("image:" + image, default);
+            Assert.Equal(512, opened.SectorSize);
+            var result = await Task.Run(() => new DiskCloner(session.RawOf(opened), copy).Run(new()));
+            Assert.Equal(new CloneResult(CloneOutcome.Finished, opened.Length, 0), result);
+            await session.CloseAsync(opened.Id);
+            Assert.Contains("開いていません", Assert.Throws<IOException>(() => session.RawOf(opened).ReadExactly(0, 512)).Message);
+        }
+        Assert.Equal(File.ReadAllBytes(image), File.ReadAllBytes(copy));
     }
 
     [Fact]

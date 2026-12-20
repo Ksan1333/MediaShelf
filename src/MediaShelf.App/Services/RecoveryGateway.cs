@@ -35,6 +35,9 @@ public interface IRecoverySession : IAsyncDisposable
 
     ISalvageDisk DiskOf(int source);
 
+    /// <summary>ディスクの生の中身（複製に使う）。読むたびに Helper の答えを待つので、裏で使う。</summary>
+    IBlockSource RawOf(OpenedSource source);
+
     /// <summary>書き出し先にできない理由（Helper の側でも確かめる）。</summary>
     Task<string?> RefuseDestinationAsync(string source, string folder, CancellationToken ct);
 }
@@ -87,10 +90,48 @@ public sealed class RecoveryGateway(string? helper = null) : IRecoveryGateway
 
         public ISalvageDisk DiskOf(int source) => new Disk(helper, source);
 
+        public IBlockSource RawOf(OpenedSource source) => new Raw(helper, source);
+
         public async Task<string?> RefuseDestinationAsync(string source, string folder, CancellationToken ct) =>
             (await helper.CallAsync<DestinationResult>("check-destination", new DestinationArgs(source, folder), ct: ct).ConfigureAwait(false)).Refused;
 
         public ValueTask DisposeAsync() => helper.DisposeAsync();
+    }
+
+    /// <summary>Helper ごしに読むディスク。閉じるのは Helper の側（<see cref="Session.CloseAsync"/>）。</summary>
+    private sealed class Raw(RecoveryHelper helper, OpenedSource source) : IBlockSource
+    {
+        public long Length => source.Length;
+
+        public int SectorSize => source.SectorSize;
+
+        public int ReadAt(long offset, Span<byte> buffer)
+        {
+            var done = 0;
+            while (done < buffer.Length)
+            {
+                byte[]? data;
+                try
+                {
+                    data = helper.CallAsync<RawResult>("read-raw", new RawArgs(source.Id, offset + done, Math.Min(ReadArgs.MaxCount, buffer.Length - done))).GetAwaiter().GetResult().Data;
+                }
+                catch (RecoveryHelperException ex)
+                {
+                    throw new IOException(ex.Message, ex);
+                }
+                if (data is null)
+                    throw new BadSectorException(offset + done, "ディスクに読めない場所があります");
+                if (data.Length == 0)
+                    break;
+                data.CopyTo(buffer[done..]);
+                done += data.Length;
+            }
+            return done;
+        }
+
+        public void Dispose()
+        {
+        }
     }
 
     private sealed class Disk(RecoveryHelper helper, int source) : ISalvageDisk

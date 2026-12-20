@@ -67,6 +67,7 @@ internal sealed class OpenSource : IDisposable
     }
 
     public long Length => source.Length;
+    public int SectorSize => source.SectorSize;
     public PartitionTable Table { get; }
     public IReadOnlyList<OpenedPartition> Partitions { get; }
 
@@ -113,6 +114,22 @@ internal sealed class OpenSource : IDisposable
         var buffer = new byte[(int)Math.Clamp(file.Size - args.Offset, 0, args.Count)];
         file.ReadTolerant(args.Offset, buffer, out var bad, ct);
         return new(file.Size, file.CreatedUtc, file.ModifiedUtc, buffer, bad);
+    }
+
+    public RawResult ReadRaw(RawArgs args)
+    {
+        if (args.Offset < 0 || args.Count is < 0 or > ReadArgs.MaxCount)
+            throw new IOException("頼みの形が正しくありません");
+        var buffer = new byte[(int)Math.Clamp(source.Length - args.Offset, 0, args.Count)];
+        try
+        {
+            var read = source.ReadAt(args.Offset, buffer);
+            return new(read == buffer.Length ? buffer : buffer[..read]);
+        }
+        catch (BadSectorException)
+        {
+            return new(null);
+        }
     }
 
     /// <summary>少し、形で探す。空いている場所の並びは、はじめの 1 回だけ作る。</summary>

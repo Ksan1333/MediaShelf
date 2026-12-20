@@ -100,7 +100,7 @@ internal sealed class HelperSession(Stream stream)
                 var opened = new OpenSource(Args<OpenArgs>(args).Source);
                 var number = Interlocked.Increment(ref nextSource);
                 sources[number] = opened;
-                return Json(new OpenedSource(number, opened.Length, opened.Table, opened.Partitions));
+                return Json(new OpenedSource(number, opened.Length, opened.Table, opened.Partitions, opened.SectorSize));
             case "close":
                 if (sources.TryRemove((int)Args<IdArgs>(args).Id, out var closed))
                     closed.Dispose();
@@ -110,6 +110,8 @@ internal sealed class HelperSession(Stream stream)
                 return Json(Source(folder.Id).List(folder.Partition, folder.Path, folder.Reference));
             case "read":
                 return Json(Source(Args<ReadArgs>(args).Id).Read(Args<ReadArgs>(args), ct));
+            case "read-raw":
+                return Json(Source(Args<RawArgs>(args).Id).ReadRaw(Args<RawArgs>(args)));
             case "scan-mft":
                 var scan = Args<ScanArgs>(args);
                 return Json(Source(scan.Id).Volume(scan.Partition).ScanMft(scan.From, ct));

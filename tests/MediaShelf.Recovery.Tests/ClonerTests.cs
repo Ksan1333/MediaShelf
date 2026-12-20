@@ -53,7 +53,7 @@ public sealed class ClonerTests : IDisposable
 
         var rest = new CountingSource(data);
         Assert.Equal(CloneOutcome.Finished, new DiskCloner(rest, Image).Run(new()).Outcome);
-        Assert.Equal(3 << 20, rest.Read);
+        Assert.Equal((3 << 20) + (2 * (64 << 10)), rest.Read); // 残りと、同じディスクかを確かめる分
         Assert.Equal(data, File.ReadAllBytes(Image));
     }
 
@@ -77,6 +77,16 @@ public sealed class ClonerTests : IDisposable
         Assert.Equal(4 << 20, cloner.Map!.BytesOf(CloneState.Untried));
         Assert.Equal(new CloneResult(CloneOutcome.Finished, data.Length - (10 * 512), 10 * 512), new DiskCloner(new MemorySource(data, 512, bad), Image).Run(new(KeepGoing: true)));
         Assert.Equal(WithHoles(data, bad), File.ReadAllBytes(Image));
+    }
+
+    [Fact]
+    public void AnotherDiskOfTheSameSize_IsNotMixedIn()
+    {
+        var first = Data(4 << 20);
+        Assert.Throws<IOException>(() => new DiskCloner(new CountingSource(first) { FailAfter = 2 << 20 }, Image).Run(new()));
+        var before = File.ReadAllBytes(Image);
+        Assert.Throws<IOException>(() => new DiskCloner(new MemorySource([.. first.Reverse()]), Image).Run(new()));
+        Assert.Equal(before, File.ReadAllBytes(Image));
     }
 
     [Fact]

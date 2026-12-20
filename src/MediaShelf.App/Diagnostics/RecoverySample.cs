@@ -114,6 +114,8 @@ internal sealed class RecoverySample : IRecoveryGateway
 
         public ISalvageDisk DiskOf(int source) => new Disk(owner);
 
+        public IBlockSource RawOf(OpenedSource source) => throw new NotSupportedException();
+
         public Task<string?> RefuseDestinationAsync(string source, string folder, CancellationToken ct) => Task.FromResult(owner.Refused);
 
         public ValueTask DisposeAsync()

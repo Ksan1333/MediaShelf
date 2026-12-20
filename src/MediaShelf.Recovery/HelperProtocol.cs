@@ -11,7 +11,7 @@ namespace MediaShelf.Recovery;
 public static class HelperProtocol
 {
     /// <summary>形を変えたら上げる（本体と Helper はいっしょに入るので、ふつうは合う）。</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     public static readonly JsonSerializerOptions Json = new()
     {
@@ -29,7 +29,7 @@ public sealed record PhysicalDisk(int Number, string Model, string Bus, long Siz
 public sealed record OpenArgs(string Source);
 
 /// <summary>開いた読み出し元。Id は、あとの頼みで使う番号。</summary>
-public sealed record OpenedSource(int Id, long Length, PartitionTable Table, IReadOnlyList<OpenedPartition> Partitions);
+public sealed record OpenedSource(int Id, long Length, PartitionTable Table, IReadOnlyList<OpenedPartition> Partitions, int SectorSize = 512);
 
 /// <summary>パーティション 1 つ。Problem は、中を開けない理由（開ければ null）。IsManagement は、Windows の管理用で利用者のファイルが入らない領域。</summary>
 public sealed record OpenedPartition(int Number, long Offset, long Length, string Name, FileSystemKind FileSystem, string Label, string? Problem, bool IsManagement = false);
@@ -64,6 +64,12 @@ public sealed record ReadArgs(int Id, int Partition, ulong Reference, long Offse
 
 /// <summary>読めた中身。Size はファイル全体の大きさ、Bad はディスクが読めず 0 で埋めたバイト数。</summary>
 public sealed record ReadResult(long Size, DateTime CreatedUtc, DateTime ModifiedUtc, byte[] Data, int Bad);
+
+/// <summary>ディスクの生の中身を、場所を指定して読む（複製に使う）。Count は <see cref="ReadArgs.MaxCount"/> まで。</summary>
+public sealed record RawArgs(int Id, long Offset, int Count);
+
+/// <summary>Data が null なら、その中に読めないセクターがある。</summary>
+public sealed record RawResult(byte[]? Data);
 
 public sealed record HashResult(long Size, string Sha256);
 

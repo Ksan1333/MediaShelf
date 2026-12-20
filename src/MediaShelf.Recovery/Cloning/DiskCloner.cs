@@ -35,6 +35,47 @@ public sealed class DiskCloner(IBlockSource source, string imagePath)
 
     public static string MapPathOf(string imagePath) => imagePath + ".map";
 
+    /// <summary>ディスクと同じ大きさを先に取る（空きが足りないことが、写し始める前に分かる）。</summary>
+    private void Reserve(FileStream image)
+    {
+        try
+        {
+            image.SetLength(source.Length);
+        }
+        catch (IOException)
+        {
+            image.Dispose();
+            File.Delete(imagePath); // 作ったばかりの空のファイル
+            throw;
+        }
+    }
+
+    /// <summary>続きから写すとき、別のディスクをつないでいないかを、写した所の初めと終わりで確かめる（混ざった複製を作らない）。</summary>
+    private void CheckSameDisk(FileStream image, CloneMap map)
+    {
+        var done = map.Of(CloneState.Done);
+        if (done.Count == 0)
+            return;
+        const int Check = 64 << 10;
+        var last = done[^1];
+        foreach (var (start, length) in new[] { (done[0].Start, Math.Min(Check, done[0].Length)), (Math.Max(last.Start, last.End - Check), Math.Min(Check, last.Length)) })
+        {
+            var (now, before) = (new byte[length], new byte[length]);
+            try
+            {
+                source.ReadExactly(start, now);
+            }
+            catch (BadSectorException)
+            {
+                continue; // 前は読めた所が、傷んで読めなくなった
+            }
+            image.Position = start;
+            image.ReadExactly(before);
+            if (!now.AsSpan().SequenceEqual(before))
+                throw new IOException("この複製は、別のディスクのものです。前と同じディスクをつなぐか、別の名前で写してください");
+        }
+    }
+
     /// <summary>地図（始める前は null）。</summary>
     public CloneMap? Map { get; private set; }
 
@@ -48,7 +89,10 @@ public sealed class DiskCloner(IBlockSource source, string imagePath)
             throw new IOException("同じ名前のファイルがあります。別の名前にしてください");
         Map = old ?? new CloneMap(source.Length);
         using var image = new FileStream(imagePath, old is null ? FileMode.CreateNew : FileMode.Open, FileAccess.ReadWrite, FileShare.Read, 1);
-        image.SetLength(source.Length);
+        if (old is null)
+            Reserve(image);
+        else
+            CheckSameDisk(image, old);
         var saved = System.Diagnostics.Stopwatch.StartNew();
         var buffer = new byte[Large];
         var recent = new Queue<long>();
