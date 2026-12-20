@@ -45,7 +45,7 @@ public partial class ShellViewModel
         RecommendLabel => Feature.Recommend,
         StatsLabel => Feature.Records,
         CollectionsLabel => Feature.Collections,
-        PhotosLabel => Feature.Photos,
+        PhotosLabel or PhotoMapLabel => Feature.Photos,
         _ => null,
     };
 
@@ -180,6 +180,9 @@ public partial class ShellViewModel
         OnPropertyChanged(nameof(CanTagWithAiMenu));
         OnPropertyChanged(nameof(CanCollect));
         OnPropertyChanged(nameof(CanCollectMonth));
+        OnPropertyChanged(nameof(CanCollectRange));
+        OnPropertyChanged(nameof(HasPhotoMap));
+        RaisePageTabs(); // 「地図」か「場所」か
         OnPropertyChanged(nameof(CareCards));
         OnPropertyChanged(nameof(HasSimilarVideos));
         RefreshCare();

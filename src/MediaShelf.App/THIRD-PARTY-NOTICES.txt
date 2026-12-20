@@ -12227,6 +12227,18 @@ MediaPipe Image Embedder: MobileNet-V3 small（float32）（似ている画像�
 ================================================================================
 
 ================================================================================
+GeoNames（写真の場所の名前。MediaShelf.Organizing に同梱した places.tsv.gz）
+  入手元: https://www.geonames.org/ （JP.zip・cities15000.zip・alternatenames/JP.zip。2026-12-20）
+  変えたこと: 市区町村と、人口 5 万人以上の都市・首都・州都だけを選び、緯度・経度・日本語の名前だけにした（tools/places/build.py）。
+  ライセンス: Creative Commons Attribution 4.0（https://creativecommons.org/licenses/by/4.0/ ）。無保証で提供されている。
+================================================================================
+
+================================================================================
+OpenStreetMap（写真の地図の絵。同梱しない。「撮影地の地図」を入れて地図を開いたときに取る）
+  © OpenStreetMap contributors。データは Open Database License（https://www.openstreetmap.org/copyright ）。
+================================================================================
+
+================================================================================
 clip-japanese-base-v2（LINE ヤフー）（意味で探す）
   exe の隣の models\clip-image.onnx・clip-text.onnx は、このモデルの計算の手順だけを ONNX に変換したもの（重みは入っていない。
   変換の手順は tools/clip-export.py）。重み（model.safetensors）と言葉の一覧（spiece.model）は配らず、利用者が押したときに公式から取る。

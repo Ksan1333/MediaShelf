@@ -121,6 +121,8 @@ public partial class ShellViewModel
 
     private string TabText(NavItem item)
     {
+        if (item.IsPhotos || item.IsPhotoMap)
+            return item.IsPhotos ? "流れ" : HasPhotoMap ? "地図" : "場所"; // 枚数は、画面の右上に出す
         var text = item.TabLabel ?? item.Label;
         if (item.Filter is { } filter && _allWorks.Count > 0)
             text += $"  {TabCount(item, filter):N0}";

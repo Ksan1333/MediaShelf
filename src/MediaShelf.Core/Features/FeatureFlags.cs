@@ -19,6 +19,7 @@ public enum Feature
     Shrink,
     Collections,
     Photos,
+    PhotoMap,
 }
 
 /// <param name="OnForNew">新しく入れた人の初めの値。</param>
@@ -49,6 +50,7 @@ public sealed class FeatureFlags
         new(Feature.Shrink, "shrink", "容量を減らす", false, false, Feature.Watch),
         new(Feature.Collections, "collections", "コレクション", true, false),
         new(Feature.Photos, "photos", "写真の流れ", true, false),
+        new(Feature.PhotoMap, "photo-map", "撮影地の地図", false, false, Feature.Photos), // 外から地図の絵を取るので、切で始まる
     ];
 
     private readonly Dictionary<Feature, bool> _on;

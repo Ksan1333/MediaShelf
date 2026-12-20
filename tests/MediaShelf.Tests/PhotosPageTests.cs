@@ -161,8 +161,8 @@ public sealed class PhotosPageTests : IDisposable
     public void Trips_AreRunsOfDaysWithManyPhotos()
     {
         IEnumerable<DateOnly> Day(int day, int count) => Enumerable.Repeat(new DateOnly(2026, 7, 1).AddDays(day), count);
-        Assert.Equal([new PhotoTrip(new(2026, 7, 11), new(2026, 7, 12), 40), new(new(2026, 7, 2), new(2026, 7, 2), 30)],
-            PhotoDays.Trips([.. Day(1, 30), .. Day(5, 29), .. Day(10, 10), .. Day(11, 30)]));
+        Assert.Equal([new PhotoTrip(new(2026, 7, 11), new(2026, 7, 12), 40), new(new(2026, 7, 2), new(2026, 7, 2), 20)],
+            PhotoDays.Trips([.. Day(1, 20), .. Day(5, 19), .. Day(10, 10), .. Day(11, 30)]));
         Assert.Empty(PhotoDays.Trips(Enumerable.Range(0, 20).SelectMany(d => Day(d, 10)))); // 毎日撮っている
     }
 

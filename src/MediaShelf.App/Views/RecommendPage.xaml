@@ -21,7 +21,7 @@
                         Command="{Binding DataContext.OpenRecommendedCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}">
                     <Button.ContextMenu>
                         <ContextMenu>
-                            <MenuItem Header="開く" Command="{Binding PlacementTarget.Tag.OpenRecommendedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                            <MenuItem Header="{Binding OpenLabel}" Command="{Binding PlacementTarget.Tag.OpenRecommendedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                             <MenuItem Header="これを出さない" IsEnabled="{Binding IsWork}" Command="{Binding PlacementTarget.Tag.HideRecommendedCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
                         </ContextMenu>
                     </Button.ContextMenu>

@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="places.tsv.gz" LogicalName="MediaShelf.places.tsv.gz" WithCulture="false" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\MediaShelf.Core\MediaShelf.Core.csproj" />
   </ItemGroup>
 

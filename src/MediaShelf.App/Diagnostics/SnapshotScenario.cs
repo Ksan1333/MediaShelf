@@ -313,7 +313,7 @@ public static class SnapshotScenario
                             library.SaveProgress(work, resumePage, position);
                     }
                 }
-                if (options.Page == ShellViewModel.PhotosLabel)
+                if (options.Page is ShellViewModel.PhotosLabel or ShellViewModel.PhotoMapLabel or ShellViewModel.RecommendLabel)
                 {
                     DemoPhotos.AddFiles(root);
                     library.ScanRoot(library.GetRoots().Single());
@@ -488,6 +488,7 @@ public static class SnapshotScenario
             shell.SetFeature(Core.Features.Feature.Recommend, true);
             shell.SetFeature(Core.Features.Feature.Collections, true);
             shell.SetFeature(Core.Features.Feature.Photos, true);
+            shell.SetFeature(Core.Features.Feature.PhotoMap, options.GroupBy == GroupBy.None); // --group-by を付けると、場所の一覧を描く
             shell.SetFeature(Core.Features.Feature.Records, true);
             if (options.Page is { } page)
             {
@@ -686,6 +687,11 @@ public static class SnapshotScenario
                 {
                     Wait(shell.PhotosLoading);
                     shell.LoadPhotoThumbnails();
+                }
+                if (shell.IsPhotoMapPage)
+                {
+                    Wait(shell.PhotoMapLoading);
+                    shell.LoadPhotoMapThumbnails();
                 }
                 if (shell.IsCollectionsPage)
                 {

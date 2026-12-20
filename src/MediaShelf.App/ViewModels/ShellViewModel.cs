@@ -71,6 +71,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>写真の流れ（2026-12-20。作品の一覧の画面）。</summary>
     public bool IsPhotos => Label == ShellViewModel.PhotosLabel;
 
+    /// <summary>写真の地図（2026-12-20。写真の流れの中のタブ）。</summary>
+    public bool IsPhotoMap => Label == ShellViewModel.PhotoMapLabel;
+
     /// <summary>見た・読んだ記録の集計（2026-12-20）。</summary>
     public bool IsStats => Label == ShellViewModel.StatsLabel;
 
@@ -170,6 +173,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ライブラリ", RecommendLabel, "\uE82F", null), // 2026-12-20
             new("ライブラリ", CollectionsLabel, "\uE81E", null), // 2026-12-20
             new("ライブラリ", PhotosLabel, "\uE722", IsInPhotos), // 2026-12-20
+            new("", PhotoMapLabel, "\uE707", null, Host: PhotosLabel), // 2026-12-20
             // 2026-12-16: サイドバーから外した（設定の「タグ」から開く。IsNavShown）
             new("", TagsLabel, "", null),
             // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト、ダウンロード。移行計画の画面イメージ①）
@@ -337,7 +341,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsPhotoMap: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 

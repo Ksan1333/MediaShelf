@@ -77,7 +77,7 @@ public static class NavTiles
         "記録" => Color.FromRgb(0x34, 0xA8, 0x85), // 2026-12-20
         "おすすめ" => Color.FromRgb(0xE5, 0x6B, 0xC4), // 2026-12-20
         "コレクション" => Color.FromRgb(0x8E, 0xC6, 0x3F), // 2026-12-20
-        "写真の流れ" => Color.FromRgb(0x4A, 0x9B, 0xE8), // 2026-12-20
+        "写真の流れ" or "写真の地図" => Color.FromRgb(0x4A, 0x9B, 0xE8), // 2026-12-20
         "生成" => Color.FromRgb(0xD9, 0x62, 0x2B),
         "生成結果" => Color.FromRgb(0x3E, 0x8F, 0x82),
         "プロンプト" => Color.FromRgb(0xB0, 0x5A, 0x28),

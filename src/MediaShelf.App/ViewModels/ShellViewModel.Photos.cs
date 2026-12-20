@@ -80,6 +80,7 @@ public partial class ShellViewModel
     {
         if (IsPhotosPage)
             PhotosLoading = LoadPhotosAsync();
+        RefreshPhotoMap();
     }
 
     private async Task LoadPhotosAsync()
@@ -123,14 +124,20 @@ public partial class ShellViewModel
         var today = DateOnly.FromDateTime(_library.UtcNow().ToLocalTime());
         if (_memoriesHidden == today || !string.IsNullOrWhiteSpace(SearchText))
             return;
-        var past = _filtered.Select(r => (Row: r, Years: PhotoDays.YearsAgo(DateOnly.FromDateTime(photos[r.Work.Id].At), today))).Where(p => p.Years > 0).ToList();
+        if (PickMemories(_filtered, r => photos[r.Work.Id].At, today, MemoryLimit) is { } picked)
+            PhotoMemories = new(picked.Title, picked.Items);
+    }
+
+    /// <summary>「○年前の今日」に出すもの（なければ null）。いくつかの年にあるときは、どの年も出るように、1 枚ずつ順に取る。</summary>
+    private static (string Title, List<T> Items)? PickMemories<T>(IEnumerable<T> photos, Func<T, DateTime> takenAt, DateOnly today, int most)
+    {
+        var past = photos.Select(p => (Item: p, Years: PhotoDays.YearsAgo(DateOnly.FromDateTime(takenAt(p)), today))).Where(p => p.Years > 0).ToList();
         if (past.Count == 0)
-            return;
+            return null;
         var years = past.Select(p => p.Years).Distinct().Order().ToList();
-        // いくつかの年にあるときは、どの年も出るように、1 枚ずつ順に取る
-        var rows = past.GroupBy(p => p.Years).OrderBy(g => g.Key).SelectMany(g => Spread(g.Select(p => p.Row).ToList()).Select((row, n) => (row, n, g.Key)))
-            .OrderBy(p => p.n).ThenBy(p => p.Key).Take(MemoryLimit).OrderBy(p => p.Key).Select(p => p.row).ToList();
-        PhotoMemories = new(years.Count == 1 ? $"{years[0]}年前の今日" : $"{years[0]}年前・{string.Join("・", years.Skip(1).Select(y => $"{y}年前"))}の今日", rows);
+        return ($"{string.Join("・", years.Select(y => $"{y}年前"))}の今日",
+            [.. past.GroupBy(p => p.Years).SelectMany(g => Spread(g.Select(p => p.Item).ToList(), most).Select((item, n) => (item, n, g.Key)))
+                .OrderBy(p => p.n).ThenBy(p => p.Key).Take(most).OrderBy(p => p.Key).Select(p => p.item)]);
     }
 
     private const int MemoryLimit = 14;
@@ -164,12 +171,13 @@ public partial class ShellViewModel
     }
 
     /// <summary>名前を確かめて、写真をコレクションにする（まだ開かない。Ctrl+Z で消せる）。</summary>
-    private async Task MakePhotoCollectionAsync(string name, IReadOnlyList<WorkRow> rows)
+    private async Task<bool> MakePhotoCollectionAsync(string name, IReadOnlyList<WorkRow> rows)
     {
         if (rows.Count == 0 || _dialogs.PromptText("コレクションにする", $"写真と動画 {rows.Count:N0} 枚を入れます。ファイルは動きません。", name, "作る", [], CheckCollectionName) is not { } typed)
-            return;
+            return false;
         var id = await Task.Run(() => _library.CreateCollection(typed.Trim()));
         await AddWorksAsync(id, typed.Trim(), rows, made: true);
+        return true;
     }
 
     /// <summary>画面書き出し用: サムネイルを先に読む。</summary>

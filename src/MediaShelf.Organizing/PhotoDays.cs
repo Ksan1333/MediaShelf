@@ -10,7 +10,7 @@ public static class PhotoDays
     public const int Around = 3;
 
     /// <summary>まとまりと見なす枚数と、いちばん長い日数。</summary>
-    internal const int TripPhotos = 30, TripDays = 14;
+    internal const int TripPhotos = 20, TripDays = 14;
 
     /// <summary>何年前の今日ごろに撮ったか（前後 <see cref="Around"/> 日。1 年以上前。違えば 0）。</summary>
     public static int YearsAgo(DateOnly taken, DateOnly today)

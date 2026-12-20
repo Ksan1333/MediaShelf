@@ -135,6 +135,7 @@ public partial class App : Application
         var library = AppComposition.CreateLibrary(dataDirectory, database);
         var shell = AppComposition.CreateShell(dataDirectory, library, AppComposition.CreateThumbnails(dataDirectory));
         var create = shell.Create = AppComposition.CreateCreateHub(dataDirectory); // 2026-12-16: 作る（Kiln の統合）
+        ViewModels.ShellViewModel.MapTiles = new(Services.MapTiles.DefaultFolder); // 使うのは、機能「撮影地の地図」を入れて地図を開いたときだけ
         shell.ForgetPhonePictures = files => MediaShelf.Remote.Media.Thumbs.ForgetAll(Remote.ServerLink.DirectoryPath, files);
         shell.PhoneServer = new(Remote.ServerControl.IsRunning, () =>
         {

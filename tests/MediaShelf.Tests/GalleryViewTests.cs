@@ -548,13 +548,16 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ダウンロード");
         Assert.Equal((true, "ダウンロード"), (shell.IsCollectPage, shell.CollectPageName));
 
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsPhotoMap); // 2026-12-20: 写真の流れの中のタブ
+        Assert.Equal((false, true, false), (shell.IsGalleryPage, shell.IsPhotoMapPage, shell.IsPlaceholderPage));
+
         foreach (var nav in shell.NavItems.Where(n => n.IsCreate).ToList()) // 2026-12-16: 作る（Kiln の統合）
         {
             shell.SelectedNav = nav;
             Assert.Equal((false, true, nav.Label, false), (shell.IsGalleryPage, shell.IsCreatePage, shell.CreatePageName, shell.IsPlaceholderPage));
         }
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsCare && !n.IsCleanup && !n.IsWatch && !n.IsShrink && !n.IsRecommend && !n.IsCollections && !n.IsStats && !n.IsHome && !n.IsCollect && !n.IsCreate && !n.IsRemote && !n.IsComike && !n.IsRecovery))
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsCare && !n.IsCleanup && !n.IsWatch && !n.IsShrink && !n.IsRecommend && !n.IsCollections && !n.IsPhotoMap && !n.IsStats && !n.IsHome && !n.IsCollect && !n.IsCreate && !n.IsRemote && !n.IsComike && !n.IsRecovery))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);
