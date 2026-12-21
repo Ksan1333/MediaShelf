@@ -39,7 +39,7 @@ public static class WhisperTools
     private static readonly AiModelFile CpuArchive = new("whisper-bin-x64.zip", 9_168_428, "ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b");
     private static readonly AiModelFile AccurateModel = new(Accurate, 1_081_140_203, "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1");
     private static readonly AiModelFile FastModel = new(Fast, 574_041_195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2");
-    private static readonly AiModelFile VoiceModel = new(Voice, 885_098, "29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf");
+    private static readonly AiModelFile VoiceModel = new(Voice, 885_098, "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987"); // 2026-12-21: 前の値は誤りで、「入れる」が必ず断っていた
 
     /// <summary>NVIDIA のドライバーが入っている（CUDA で動かせる）。</summary>
     public static bool HasGpu { get; } = File.Exists(Path.Combine(Environment.SystemDirectory, "nvcuda.dll"));
