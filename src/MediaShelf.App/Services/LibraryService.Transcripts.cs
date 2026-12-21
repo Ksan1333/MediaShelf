@@ -159,6 +159,29 @@ public sealed partial class LibraryService
     }
 
     /// <summary>字幕のファイル（.srt）の文。</summary>
+    /// <summary>
+    /// 起こした文を、再生の字幕の一覧に足すファイルに書く（一時フォルダーの「文字起こし.srt」。動画ごとに分ける）。
+    /// 起こしていなければ null。動画の隣には何も書かない（2026-12-21）。
+    /// </summary>
+    public string? TranscriptSubtitleFile(string path)
+    {
+        try
+        {
+            if (GetTranscript(path) is not { Lines.Count: > 0 } found)
+                return null;
+            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(CatalogStore.PathKey(path))))[..16];
+            var directory = Path.Combine(Path.GetTempPath(), "MediaShelf", "subtitles", key);
+            Directory.CreateDirectory(directory);
+            var file = Path.Combine(directory, "文字起こし.srt");
+            File.WriteAllText(file, ToSubtitles(found.Lines), new UTF8Encoding(false));
+            return file;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return null; // 字幕がなくても再生はする
+        }
+    }
+
     public static string ToSubtitles(IEnumerable<SpokenLine> lines)
     {
         static string Time(int ms) => TimeSpan.FromMilliseconds(ms) is var t ? string.Create(CultureInfo.InvariantCulture, $"{(int)t.TotalHours:00}:{t.Minutes:00}:{t.Seconds:00},{t.Milliseconds:000}") : "";

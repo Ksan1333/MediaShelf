@@ -107,6 +107,9 @@ public interface IMediaPlayer : IDisposable
     /// <summary>ファイルを開く（今のファイルは止める）。start 秒から、paused なら止めた状態で。</summary>
     void Load(string path, double start = 0, bool paused = false);
 
+    /// <summary>次の Load で開くファイルに足す字幕のファイル（文字に起こした文。ほかの字幕と同じく、再生のしくみの決め方で選ばれる）。null なら足さない。</summary>
+    void AddSubtitleOnLoad(string? path) { }
+
     void SetPaused(bool paused);
 
     /// <summary>先頭からの秒の位置へ正確に移る（キーフレームに丸めない）。</summary>

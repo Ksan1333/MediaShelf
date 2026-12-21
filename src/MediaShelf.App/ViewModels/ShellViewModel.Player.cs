@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Features;
 using MediaShelf.Core.Model;
 using MediaShelf.Playback;
 
@@ -273,7 +274,8 @@ public sealed partial class ShellViewModel
     private void StartPlayerCore(WorkRow row, IMediaPlayer media, IReadOnlyList<PlaylistItem> items, int index, double start, bool isVideo, Func<int, int?> resumeIndex)
     {
         var work = row.Work;
-        var player = new PlayerViewModel(media, row.DisplayName, items, isVideo, index, start) { Work = row, AutoNextWork = AutoNextWork };
+        var player = new PlayerViewModel(media, row.DisplayName, items, isVideo, index, start,
+            transcriptSubtitle: IsFeatureOn(Feature.Transcripts) ? _library.TranscriptSubtitleFile : null) { Work = row, AutoNextWork = AutoNextWork };
         player.PlaylistFinished += () =>
         {
             if (AutoNextWork)

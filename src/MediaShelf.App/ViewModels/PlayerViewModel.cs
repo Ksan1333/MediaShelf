@@ -44,9 +44,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     private long _lastScrubSeek;
 
     public PlayerViewModel(IMediaPlayer player, string title, IReadOnlyList<PlaylistItem> items, bool isVideo, int startIndex = 0, double startSeconds = 0,
-        bool startPaused = false)
+        bool startPaused = false, Func<string, string?>? transcriptSubtitle = null)
     {
         _player = player;
+        TranscriptSubtitle = transcriptSubtitle;
         // UI スレッド（WPF のディスパッチャー）で作ったときだけ、知らせをそこへ移す。それ以外（テスト）はその場で処理する
         _ui = SynchronizationContext.Current as DispatcherSynchronizationContext;
         Title = title;
@@ -234,6 +235,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
 
     /// <summary>再生している作品（ミニプレイヤーのサムネイル用。年齢区分のぼかしも作品に従う）。</summary>
     public WorkRow? Work { get; init; }
+
+    /// <summary>文字に起こした文の字幕のファイル（なければ null）。字幕の一覧に「文字起こし」として足す（2026-12-21）。</summary>
+    public Func<string, string?>? TranscriptSubtitle { get; }
 
     public bool HasManyAudioTracks => AudioTracks.Count > 1;
 
@@ -472,6 +476,8 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         Position = start;
         Duration = 0;
         UpdateTime();
+        if (IsVideo && TranscriptSubtitle?.Invoke(Items[index].Path) is { } subtitle)
+            _player.AddSubtitleOnLoad(subtitle);
         _player.Load(Items[index].Path, start, paused);
         Report(start);
     }

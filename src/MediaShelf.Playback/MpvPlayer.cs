@@ -176,11 +176,19 @@ public sealed class MpvPlayer : IMediaPlayer
             return _disposed ? null : LibMpv.Property(_handle, name);
     }
 
+    private string? _subtitle;
+
+    public void AddSubtitleOnLoad(string? path) => _subtitle = path;
+
     public void Load(string path, double start = 0, bool paused = false)
     {
         _loaded = false;
         Send("set", "pause", paused ? "yes" : "no");
-        Send("loadfile", path, "replace", "-1", "start=" + Number(Math.Max(0, start)));
+        var options = "start=" + Number(Math.Max(0, start));
+        if (_subtitle is { } subtitle) // %バイト数% で囲むと、場所に「,」「=」があっても 1 つの値になる
+            options += $",sub-files-append=%{System.Text.Encoding.UTF8.GetByteCount(subtitle)}%{subtitle}";
+        _subtitle = null;
+        Send("loadfile", path, "replace", "-1", options);
     }
 
     public void SetPaused(bool paused) => Send("set", "pause", paused ? "yes" : "no");

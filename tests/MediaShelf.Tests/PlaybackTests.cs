@@ -307,6 +307,22 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal("2 / 3", player.ItemText);
     }
 
+    /// <summary>文字に起こした動画は、起こした文の字幕を足して開く（2026-12-21）。起こしていない動画・音声には足さない。</summary>
+    [Fact]
+    public void Player_AddsTheTranscriptAsASubtitle_ToTranscribedVideos()
+    {
+        var fake = new FakePlayer();
+        string? Subtitle(string path) => path.EndsWith("01.mp3", StringComparison.Ordinal) ? @"C:	emp\文字起こし.srt" : null;
+        using (new PlayerViewModel(fake, "作品", Tracks(3), isVideo: true, transcriptSubtitle: Subtitle))
+            Assert.Equal([@"C:	emp\文字起こし.srt"], fake.SubtitlesOnLoad);
+        var other = new FakePlayer();
+        using (var player = new PlayerViewModel(other, "作品", Tracks(3), isVideo: true, startIndex: 1, transcriptSubtitle: Subtitle))
+            Assert.Equal([null], other.SubtitlesOnLoad);
+        var audio = new FakePlayer();
+        using (new PlayerViewModel(audio, "作品", Tracks(3), isVideo: false, transcriptSubtitle: Subtitle))
+            Assert.Equal([null], audio.SubtitlesOnLoad); // 音声には字幕を出さない
+    }
+
     [Fact]
     public void Player_AtTheEndOfATrack_GoesToTheNext_AndAfterTheLastReportsTheStart()
     {
@@ -1491,8 +1507,15 @@ public sealed class PlaybackTests : IDisposable
 
         public void Raise(PlayerInput input) => Input?.Invoke(input);
 
+        public List<string?> SubtitlesOnLoad { get; } = [];
+        private string? _subtitle;
+
+        public void AddSubtitleOnLoad(string? path) => _subtitle = path;
+
         public void Load(string path, double start = 0, bool paused = false)
         {
+            SubtitlesOnLoad.Add(_subtitle);
+            _subtitle = null;
             (LoadedPath, LoadedStart, IsPaused, Position, Duration) = (path, start, paused, start, null);
             Loads++;
         }
