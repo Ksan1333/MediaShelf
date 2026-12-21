@@ -186,16 +186,42 @@ public sealed partial class LibraryService
         {
             if (GetTranscript(path) is not { Lines.Count: > 0 } found)
                 return null;
+            var all = Path.Combine(Path.GetTempPath(), "MediaShelf", "subtitles");
+            if (Interlocked.Exchange(ref _subtitlesSwept, 1) == 0)
+                SweepSubtitles(all);
             var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(CatalogStore.PathKey(path))))[..16];
-            var directory = Path.Combine(Path.GetTempPath(), "MediaShelf", "subtitles", key);
-            Directory.CreateDirectory(directory);
+            var directory = Path.Combine(all, key);
             var file = Path.Combine(directory, "文字起こし.srt");
+            if (File.Exists(file) && File.GetLastWriteTimeUtc(file) > found.Info.MadeAt.ToUniversalTime())
+                return file; // 起こし直していなければ、前に書いたもの
+            Directory.CreateDirectory(directory);
             File.WriteAllText(file, ToSubtitles(found.Lines), new UTF8Encoding(false));
             return file;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
         {
             return null; // 字幕がなくても再生はする
+        }
+    }
+
+    private int _subtitlesSwept;
+
+    /// <summary>30 日使っていない字幕の一時ファイルを消す（起動して初めて字幕を書くとき 1 回）。</summary>
+    private static void SweepSubtitles(string all)
+    {
+        if (!Directory.Exists(all))
+            return;
+        foreach (var directory in Directory.EnumerateDirectories(all))
+        {
+            try
+            {
+                if (Directory.GetLastWriteTimeUtc(directory) < DateTime.UtcNow.AddDays(-30) && Directory.EnumerateFiles(directory).All(f => File.GetLastAccessTimeUtc(f) < DateTime.UtcNow.AddDays(-30)))
+                    Directory.Delete(directory, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 使っている・消せないものは残す
+            }
         }
     }
 

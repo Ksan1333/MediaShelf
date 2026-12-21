@@ -153,6 +153,30 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal("", ShellViewModel.RemainingText(TimeSpan.FromMinutes(5), 10, 10));
     }
 
+    /// <summary>再生の字幕の一時ファイルは、起こし直すまで書き直さない。起こしていなければ作らない。</summary>
+    [Fact]
+    public void SubtitleFile_IsWrittenOnce_UntilTranscribedAgain()
+    {
+        var path = Video("字幕.mp4");
+        Assert.Null(_library.TranscriptSubtitleFile(path));
+        _library.Transcribe([path], () => false);
+        var file = _library.TranscriptSubtitleFile(path)!;
+        try
+        {
+            Assert.Contains("今日は架空の島に来ています", File.ReadAllText(file), StringComparison.Ordinal);
+            File.WriteAllText(file, "前に書いたもの");
+            Assert.Equal(file, _library.TranscriptSubtitleFile(path));
+            Assert.Equal("前に書いたもの", File.ReadAllText(file));
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-1)); // 起こしたあとに書いたものでなければ、書き直す
+            _library.TranscriptSubtitleFile(path);
+            Assert.Contains("今日は架空の島に来ています", File.ReadAllText(file), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(file)!, recursive: true);
+        }
+    }
+
     /// <summary>前の起こし方で DB に残った長い繰り返しは、読むときに縮める（2026-12-21）。</summary>
     [Fact]
     public void StoredRepeats_AreShortenedWhenRead()
