@@ -185,6 +185,10 @@ try {
   await check('音声のフォルダーの作品は、押すとすぐ mp3 の 1 曲目を鳴らす', await until(`decodeURIComponent(document.querySelector('.fview audio')?.src ?? '').includes('mp3/01_架空の一曲目.mp3')`)
     && await js(`document.querySelectorAll('.fview [data-t]').length === 3 && !!document.querySelector('.fview .fa-art img')`));
   await check('文字に起こした曲は、今の所の文を出す', await until(`document.querySelector('.fview .fa-line')?.textContent === '今日は架空の島に来ています'`));
+  await js(`document.querySelector('.fview .fv-lines').open = true`); await sleep(200);
+  await check('曲の下にも起こした文の一覧を出す', await js(`document.querySelectorAll('.fview .fv-lines [data-line]').length === 1`));
+  await js(`document.querySelector('.fview [data-act="next"]').click()`);
+  await check('起こしていない曲へ移ると、一覧を外す', await until(`!document.querySelector('.fview .fv-lines') && document.querySelector('.fview .fa-line')?.textContent === ''`));
   await js(`history.back()`); await sleep(400);
   await check('鳴らした音声から、そのまま新着へ戻る', await until(`location.hash === '#/desk' && !document.querySelector('.fview')`));
   await go('#/settings'); await go('#/gallery?m=m5'); await until(`document.querySelector('.dwork[data-id="w78"]')`);

@@ -714,22 +714,30 @@ async function addSubtitles(e, path) {
   const track = video.textTracks[0];
   if (track) track.mode = 'showing';
   if (!lines.length) return;
-  // 起こした文の一覧（PC の「文字」の欄と同じ。押した文の所から見る）
-  v.el.querySelector('.fv-actions')?.insertAdjacentHTML('beforebegin', `<details class="fv-lines"><summary>起こした文（${lines.length.toLocaleString()} 行）</summary>
-    <ol>${lines.map((l, i) => `<li><button type="button" data-line="${i}"><span class="t">${clock(l.from)}</span>${esc(l.text)}</button></li>`).join('')}</ol></details>`);
-  const list = v.el.querySelector('.fv-lines'), bar = v.el.querySelector('.bottombar');
+  addLineList(v, lines, video, v.el.querySelector('.fv-actions'));
+  const bar = v.el.querySelector('.bottombar');
   // 下の帯が高くなった分、動画を上へ詰める（再生のつまみに帯を重ねない）
   v.fit = new ResizeObserver(() => v.el.style.setProperty('--bars', `calc(var(--safe-t) + 56px) 0 ${bar.offsetHeight}px`));
   v.fit.observe(bar);
+}
+/** 起こした文の一覧（PC の「文字」の欄と同じ。今の所の文に色を付け、押した文の所から再生する）。before の前に置く。前の一覧は外す */
+function addLineList(v, lines, media, before) {
+  v.linesOff?.abort();
+  v.el.querySelector('.fv-lines')?.remove();
+  if (!before || !lines.length) return;
+  const off = v.linesOff = new AbortController();
+  before.insertAdjacentHTML('beforebegin', `<details class="fv-lines"><summary>起こした文（${lines.length.toLocaleString()} 行）</summary>
+    <ol>${lines.map((l, i) => `<li><button type="button" data-line="${i}"><span class="t">${clock(l.from)}</span>${esc(l.text)}</button></li>`).join('')}</ol></details>`);
+  const list = v.el.querySelector('.fv-lines');
   list.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-line]');
     if (!b) return;
-    video.currentTime = lines[Number(b.dataset.line)].from + 0.05;   // ちょうど境目だと、前の文の字幕も重なって出る
-    video.play().catch(() => {});
+    media.currentTime = lines[Number(b.dataset.line)].from + 0.05;   // ちょうど境目だと、前の文の字幕も重なって出る
+    media.play().catch(() => {});
   });
   let shown = -1;
-  video.addEventListener('timeupdate', () => {
-    const t = video.currentTime, at = lines.findIndex((l) => l.from <= t && t < l.to);
+  media.addEventListener('timeupdate', () => {
+    const t = media.currentTime, at = lines.findIndex((l) => l.from <= t && t < l.to);
     if (at === shown) return;
     list.querySelector('.now')?.classList.remove('now');
     shown = at;
@@ -737,7 +745,7 @@ async function addSubtitles(e, path) {
     if (!b) return;
     b.classList.add('now');
     if (list.open) b.scrollIntoView({ block: 'nearest' });
-  });
+  }, { signal: off.signal });
 }
 export function closeFileViewer() {
   if (!viewer) return;
@@ -1009,12 +1017,14 @@ function playTrack(i) {
 async function loadLines(v, e) {
   v.lines = [];
   showLine(v);
+  addLineList(v, [], v.audio, null);
   if (e.src && !e.subs) return;
   try {
     const r = await fetch(e.subs ?? `/api/subtitles?${qs({ root: rootOf(e), path: pathOf(e), v: ver(e) })}`, { credentials: 'same-origin' });
     if (!r.ok || viewer !== v || v.files[v.i] !== e) return;
     v.lines = parseVtt(await r.text());
     showLine(v);
+    addLineList(v, v.lines, v.audio, v.el.querySelector('.fa-btns'));
   } catch { /* 字幕がなくても聞ける */ }
 }
 const vttTime = (t) => t.split(':').reduce((s, x) => s * 60 + Number(x), 0);
