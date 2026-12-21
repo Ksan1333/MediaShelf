@@ -271,6 +271,8 @@ internal static class ApiTests
         Check.True(r.Header("Content-Type")!.StartsWith("text/vtt", StringComparison.Ordinal));
         Check.Eq(Encoding.UTF8.GetString(r.Body), "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\n今日は架空の島に来ています\n\n01:02:03.000 --> 01:02:04.000\n矢印 → は入れない\n\n");
         Check.Eq((await e.Get(dev, $"/api/subtitles?root={root}&path=other.mp4")).Status, HttpStatusCode.NotFound);
+        // 短い文を伸ばすのは、次の文が始まるまで
+        Check.Eq(Api.TransferApi.WebVtt([new(0, 300, "あ"), new(600, 900, "い")]), "WEBVTT\n\n00:00:00.000 --> 00:00:00.600\nあ\n\n00:00:00.600 --> 00:00:01.600\nい\n\n");
         Check.Eq((await e.Get(dev, $"/api/subtitles?root={root}&path={Env.Enc("../x.mp4")}")).Status, HttpStatusCode.BadRequest);
         Check.Eq((await e.Get("token:nothing", $"/api/subtitles?root={root}&path=clip.mp4")).Status, HttpStatusCode.Unauthorized);
 

@@ -151,9 +151,13 @@ internal static class TransferApi
     public static string WebVtt(IReadOnlyList<Shelf.ShelfSpokenLine> lines)
     {
         var text = new System.Text.StringBuilder("WEBVTT\n\n");
-        foreach (var line in lines)
+        for (var i = 0; i < lines.Count; i++)
         {
+            var line = lines[i];
+            // 短すぎる文は 1 秒は出す。ただし伸ばすのは次の文が始まるまで（2 行が重なって出ないように）
             var end = Math.Max(line.EndMs, line.StartMs + 1000);
+            if (i + 1 < lines.Count && lines[i + 1].StartMs > line.StartMs)
+                end = Math.Min(end, Math.Max(line.EndMs, lines[i + 1].StartMs));
             text.Append(Time(line.StartMs)).Append(" --> ").Append(Time(end)).Append('\n')
                 .Append(line.Text.Replace("-->", "→", StringComparison.Ordinal).ReplaceLineEndings(" ").Trim()).Append("\n\n");
         }
