@@ -344,6 +344,7 @@ public sealed class TranscriptTests : IDisposable
         shell.SelectedNav = shell.NavItems.First(n => n.Label == ShellViewModel.MediaHubLabel);
         var video = shell.Items.OfType<GroupCard>().First(c => c.MediaId == BuiltinMedia.Video);
         shell.PrepareCardMenu(video);
+        Assert.False(shell.CardCanDelete); // メディアの作品を全部ごみ箱へ、は出さない（広すぎる）
         Assert.True(shell.CanTranscribeMenu);
         Assert.Matches(@"^文字に起こす（\d+ 件）$", shell.TranscribeMenuText);
         await shell.TranscribeWorksCommand.ExecuteAsync(video);

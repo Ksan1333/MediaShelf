@@ -51,9 +51,10 @@ public sealed partial class ShellViewModel
 
     /// <summary>
     /// 「ごみ箱へ」で中の作品をまとめて移す（2026-11-23 のグループのカード・見出しの「ごみ箱へ」を、作者・タグのカードにも広げた）。
-    /// タグのまとまり（すべて・AI タグなど）は広すぎるので出さない。フォルダーのカードはフォルダー画面でフォルダーそのものを消す（CardCanDeleteFolder）。
+    /// タグのまとまり（すべて・AI タグなど）とメディア別のメディアのカード（動画なら全部の動画。確認なしで消える）は広すぎるので出さない。
+    /// フォルダーのカードはフォルダー画面でフォルダーそのものを消す（CardCanDeleteFolder）。
     /// </summary>
-    public bool CardCanDeleteWorks => _menuCard is GroupCard or GroupHeaderRow or AuthorItem or AuthorMediaCard or TagItem && _cardTargets is { Count: > 0 };
+    public bool CardCanDeleteWorks => _menuCard is GroupCard { IsMediaCard: false } or GroupHeaderRow or AuthorItem or AuthorMediaCard or TagItem && _cardTargets is { Count: > 0 };
 
     /// <summary>「ごみ箱へ」を出す。</summary>
     public bool CardCanDelete => CardCanDeleteFolder || CardCanDeleteWorks;
