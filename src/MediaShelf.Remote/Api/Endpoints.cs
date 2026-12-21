@@ -32,6 +32,7 @@ internal static class Endpoints
         Get("/api/file", ctx => TransferApi.File(st, ctx));
         Post("/api/zip", ctx => TransferApi.Zip(st, ctx));
         Get("/api/lite", ctx => TransferApi.LiteFile(st, ctx));
+        Get("/api/subtitles", ctx => TransferApi.Subtitles(st, ctx));
         Post("/api/lite", ctx => TransferApi.LiteStart(st, ctx));
         // スマホからの受信
         Post("/api/folder", ctx => UploadApi.CreateFolder(st, ctx));

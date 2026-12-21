@@ -269,6 +269,9 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
 
     private WorkSummary? Summary(string workId) => Current().Summaries.GetValueOrDefault(workId);
 
+    public IReadOnlyList<ShelfSpokenLine> Transcript(string path) =>
+        _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs, l.Text))] : [];
+
     /// <summary>ルートの番号に付ける名前（登録したフォルダーの表示名。2026-11-30 Pocket の本のフォルダーの一覧）。</summary>
     public string RootName(string rootId)
         => Roots().FirstOrDefault(r => r.Root.Id == rootId)?.Root.DisplayName is { Length: > 0 } name ? name : rootId;

@@ -692,6 +692,17 @@ function makeFolder() {
 // 開くときに履歴を 1 つ足し、ブラウザーの「戻る」（Android の戻るボタン・iOS の端からのスワイプ）でも閉じるようにする。
 /** 見終えた動画・音声の読み込みを止める（外すだけだと、ブラウザーがしばらく読み続けて、PC の HDD が動く） */
 const letGo = (el) => el.querySelectorAll('video, audio').forEach((m) => { m.pause(); m.removeAttribute('src'); m.load(); });
+/** PC で文字に起こした動画には、起こした文を字幕で出す（2026-12-21。起こしていなければ何も足さない）。 */
+async function addSubtitles(e, path) {
+  const url = `/api/subtitles?${qs({ root: rootOf(e), path, v: ver(e) })}`;
+  let ok = false;
+  try { ok = (await fetch(url, { method: 'GET', credentials: 'same-origin' })).ok; } catch { return; }
+  const video = viewer?.el.querySelector('video.fv-video');
+  if (!ok || !video || viewer.files[viewer.i] !== e || video.querySelector('track')) return;
+  video.insertAdjacentHTML('beforeend', `<track kind="subtitles" srclang="ja" label="文字起こし" default src="${esc(url)}">`);
+  const track = video.textTracks[0];
+  if (track) track.mode = 'showing';
+}
 export function closeFileViewer() {
   if (!viewer) return;
   const v = viewer;
@@ -816,6 +827,7 @@ function drawViewer() {
   else if (e.kind === 'video') stage = `<video class="fv-video" controls autoplay playsinline preload="metadata" src="${esc(v.play === 'lite' ? `/api/lite?${qs({ root: rootOf(e), path, v: ver(e) })}` : srcOf(e))}"></video>`;
   else stage = `<div class="fv-msg">${icon.file(48)}<p>この種類のファイルはここでは表示できません。</p></div>`;
   letGo(v.el);
+  if (e.kind === 'video' && !e.src) addSubtitles(e, path);
   const media = isMedia(e);
   const canShare = media && typeof navigator.canShare === 'function';
   v.el.innerHTML = `

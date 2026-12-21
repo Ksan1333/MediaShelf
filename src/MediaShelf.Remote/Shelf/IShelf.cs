@@ -88,4 +88,10 @@ public interface IShelf
 
     /// <summary>巻ごとの書庫をまとめた書庫なら、中の巻（2 巻以上のときだけ。ふつうの本は空）。</summary>
     IReadOnlyList<ShelfBookVolume> BookVolumes(string workId) => [];
+
+    /// <summary>PC で文字に起こした動画・音声の文（2026-12-21 ユーザー「この字幕ごとスマホで見れたら良いな」）。起こしていなければ空。</summary>
+    IReadOnlyList<ShelfSpokenLine> Transcript(string path) => [];
 }
+
+/// <summary>起こした文の 1 行（ミリ秒）。</summary>
+public sealed record ShelfSpokenLine(int StartMs, int EndMs, string Text);

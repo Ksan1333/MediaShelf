@@ -20,6 +20,11 @@ public sealed class DevShelf : IShelf
 
     private DevShelf(byte[][] pages) => _pages = pages;
 
+    /// <summary>文字に起こした文（ファイルの名前ごと）。</summary>
+    public Dictionary<string, IReadOnlyList<ShelfSpokenLine>> Spoken { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public IReadOnlyList<ShelfSpokenLine> Transcript(string path) => Spoken.TryGetValue(Path.GetFileName(path), out var lines) ? lines : [];
+
     public static DevShelf Create(string dir, bool draw = true)
     {
         Directory.CreateDirectory(dir);

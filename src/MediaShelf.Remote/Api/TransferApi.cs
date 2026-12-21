@@ -132,6 +132,36 @@ internal static class TransferApi
     }
 
     /// <summary>できた低画質版の MP4（Range に対応）。まだなければ 404（not_ready）。</summary>
+    /// <summary>
+    /// PC で文字に起こした文を WebVTT で返す（動画の字幕。2026-12-21）。ファイルを見られる人だけ（/api/file と同じ確かめ方）。
+    /// 起こしていなければ 404。起こし直すと変わるので、長くは覚えさせない。
+    /// </summary>
+    public static Task<IResult> Subtitles(RemoteState st, HttpContext ctx)
+    {
+        Endpoints.Caller(st, ctx);
+        var (p, _) = ExistingFile(st, ctx);
+        var lines = st.ShelfService?.Shelf.Transcript(p) ?? [];
+        if (lines.Count == 0)
+            throw new ApiError(404, "no_subtitles", "文字に起こしていません");
+        ctx.Response.Headers.CacheControl = "private, max-age=60";
+        return Task.FromResult(Results.Text(WebVtt(lines), "text/vtt; charset=utf-8"));
+    }
+
+    /// <summary>WebVTT にする（区切りの行「-->」は文に入れない。長さ 0 の行は 1 秒見せる）。</summary>
+    public static string WebVtt(IReadOnlyList<Shelf.ShelfSpokenLine> lines)
+    {
+        var text = new System.Text.StringBuilder("WEBVTT\n\n");
+        foreach (var line in lines)
+        {
+            var end = Math.Max(line.EndMs, line.StartMs + 1000);
+            text.Append(Time(line.StartMs)).Append(" --> ").Append(Time(end)).Append('\n')
+                .Append(line.Text.Replace("-->", "→", StringComparison.Ordinal).ReplaceLineEndings(" ").Trim()).Append("\n\n");
+        }
+        return text.ToString();
+
+        static string Time(int ms) => TimeSpan.FromMilliseconds(ms).ToString(@"hh\:mm\:ss\.fff", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     public static Task<IResult> LiteFile(RemoteState st, HttpContext ctx)
     {
         Endpoints.Caller(st, ctx);

@@ -254,6 +254,27 @@ internal static class ApiTests
         Check.False(Directory.Exists(e.Root.Combine("x")));
     }
 
+    /// <summary>PC で文字に起こした動画は、字幕（WebVTT）を取れる（2026-12-21）。起こしていなければ 404、ペアリングしていなければ断る。</summary>
+    [Test]
+    public static async Task TranscriptsComeAsSubtitles()
+    {
+        var shelf = DevShelf.Create(Path.Combine(Path.GetTempPath(), "ms-sub-" + Guid.NewGuid().ToString("N")), draw: false);
+        shelf.Spoken["clip.mp4"] = [new(1_000, 2_500, "今日は架空の島に来ています"), new(3_723_000, 3_723_000, "矢印 --> は入れない")];
+        await using var e = await Env.StartAsync((env, o) => Env.With(o, shelf));
+        var (root, token) = await e.Setup(false);
+        var dev = Env.Dev(token);
+        File.WriteAllBytes(e.Root.Combine("clip.mp4"), Samples.Mp4WithCreated(1_714_521_600));
+        File.WriteAllBytes(e.Root.Combine("other.mp4"), Samples.Mp4WithCreated(1_714_521_600));
+
+        var r = await e.Get(dev, $"/api/subtitles?root={root}&path=clip.mp4");
+        Check.Eq(r.Status, HttpStatusCode.OK);
+        Check.True(r.Header("Content-Type")!.StartsWith("text/vtt", StringComparison.Ordinal));
+        Check.Eq(Encoding.UTF8.GetString(r.Body), "WEBVTT\n\n00:00:01.000 --> 00:00:02.500\n今日は架空の島に来ています\n\n01:02:03.000 --> 01:02:04.000\n矢印 → は入れない\n\n");
+        Check.Eq((await e.Get(dev, $"/api/subtitles?root={root}&path=other.mp4")).Status, HttpStatusCode.NotFound);
+        Check.Eq((await e.Get(dev, $"/api/subtitles?root={root}&path={Env.Enc("../x.mp4")}")).Status, HttpStatusCode.BadRequest);
+        Check.Eq((await e.Get("token:nothing", $"/api/subtitles?root={root}&path=clip.mp4")).Status, HttpStatusCode.Unauthorized);
+    }
+
     [Test]
     public static async Task BrowseDownloadAndZipKeepDates()
     {
