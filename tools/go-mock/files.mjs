@@ -108,6 +108,10 @@ export async function handleFiles(req, res, p, url, send) {
     const entries = [...folder.values()].map(({ color, data, ...e }) => e);
     return send(res, 200, { root: rootJson(r), path, entries }), true;
   }
+  if (p === '/api/subtitles') {   // 文字に起こした曲の見本（1 曲目だけ。ほかは起こしていない）
+    if (!(q.get('path') ?? '').endsWith('01_架空の一曲目.mp3')) return send(res, 404, { error: 'no_subtitles', message: '文字に起こしていません' }), true;
+    return send(res, 200, 'WEBVTT\n\n00:00:00.000 --> 00:10:00.000\n今日は架空の島に来ています\n\n', 'text/vtt; charset=utf-8'), true;
+  }
   if (p === '/api/thumb' || p === '/api/preview' || p === '/api/file') {
     const r = findRoot(q.get('root'));
     const e = r && entryOf(r, q.get('path') ?? '');

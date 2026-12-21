@@ -170,6 +170,7 @@ try {
   await press('.dwork[data-id="w3"]');
   await check('音声のフォルダーの作品は、押すとすぐ mp3 の 1 曲目を鳴らす', await until(`decodeURIComponent(document.querySelector('.fview audio')?.src ?? '').includes('mp3/01_架空の一曲目.mp3')`)
     && await js(`document.querySelectorAll('.fview [data-t]').length === 3 && !!document.querySelector('.fview .fa-art img')`));
+  await check('文字に起こした曲は、今の所の文を出す', await until(`document.querySelector('.fview .fa-line')?.textContent === '今日は架空の島に来ています'`));
   await js(`history.back()`); await sleep(400);
   await check('鳴らした音声から、そのまま新着へ戻る', await until(`location.hash === '#/desk' && !document.querySelector('.fview')`));
   await go('#/settings'); await go('#/gallery?m=m5'); await until(`document.querySelector('.dwork[data-id="w78"]')`);
