@@ -105,6 +105,11 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal(2, _library.FindUntranscribed([folder]).Count);
         Assert.Equal(1, _library.Transcribe([good, broken], () => false).Failed);
         Assert.Empty(_library.FindUntranscribed([folder]));
+        // 前の起こし方で起こしたものは、まだのものに続けて起こし直す（読めなかったものはしない）
+        var fresh = Video("新しい.mp4");
+        Assert.Equal([fresh, good], _library.FindUntranscribed([folder], oldMethodBeforeUtc: DateTime.UtcNow.AddMinutes(1)));
+        Assert.Equal([fresh], _library.FindUntranscribed([folder]));
+        File.Delete(fresh);
         File.WriteAllText(good, "中身を替えた");
         Assert.Equal([good], _library.FindUntranscribed([folder]));
         File.Delete(good);

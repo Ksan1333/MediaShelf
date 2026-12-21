@@ -50,9 +50,20 @@ public sealed partial class LibraryService
     /// <summary>文字に起こしたファイルのキー（音を読み取れなかったものは除く）。</summary>
     public IReadOnlyList<string> TranscribedKeys() => [.. _index.Value.GetTranscribed().Values.Where(t => t.State == TextState.Done).Select(t => t.Key)];
 
-    /// <summary>フォルダーの中の、まだ起こしていない・変わった動画と音声。消したファイルの分は、ここで外す（つながっていないドライブの分は残す）。</summary>
-    public IReadOnlyList<string> FindUntranscribed(IReadOnlyCollection<string> folders, CancellationToken cancel = default)
+    /// <summary>
+    /// これより前に起こしたものは、前の起こし方（声の判定が喘ぎ声・BGM の多い動画の 98% を捨て、初めの 1〜2 分しか文字にならなかった。
+    /// 前の文を手がかりにして同じ行を何百回も繰り返した）なので、自動で起こすフォルダーでは、まだのものに続けて起こし直す（2026-12-21）。
+    /// </summary>
+    public static readonly DateTime OldMethodBeforeUtc = new(2026, 12, 21, 11, 20, 0, DateTimeKind.Utc);
+
+    /// <summary>
+    /// フォルダーの中の、まだ起こしていない・変わった動画と音声。そのあとに、前の起こし方で起こしたもの（<see cref="OldMethodBeforeUtc"/>）を並べる。
+    /// 消したファイルの分は、ここで外す（つながっていないドライブの分は残す）。
+    /// </summary>
+    public IReadOnlyList<string> FindUntranscribed(IReadOnlyCollection<string> folders, CancellationToken cancel = default, DateTime? oldMethodBeforeUtc = null)
     {
+        var oldBefore = oldMethodBeforeUtc ?? OldMethodBeforeUtc;
+        var redo = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var known = _index.Value.GetTranscribed();
         _index.Value.ForgetTranscripts([.. known.Values.TakeWhile(_ => !cancel.IsCancellationRequested).Where(t => !File.Exists(t.Path) && Directory.Exists(Path.GetPathRoot(t.Path))).Select(t => t.Key)]);
         var mirrors = MirrorTargetFolders().ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -61,10 +72,14 @@ public sealed partial class LibraryService
             WalkFiles(folder, f => !mirrors.Contains(f), file =>
             {
                 var key = CatalogStore.PathKey(file.FullName);
-                if (CanTranscribe(file.FullName) && !(known.TryGetValue(key, out var old) && old.Size == file.Length && old.ModifiedAt == FileWatcher.StampOf(file.LastWriteTimeUtc)))
+                if (!CanTranscribe(file.FullName))
+                    return;
+                if (!(known.TryGetValue(key, out var old) && old.Size == file.Length && old.ModifiedAt == FileWatcher.StampOf(file.LastWriteTimeUtc)))
                     due[key] = file.FullName;
+                else if (old.State == TextState.Done && old.MadeAt.ToUniversalTime() < oldBefore)
+                    redo[key] = file.FullName;
             }, _ => { }, [], null, cancel);
-        return [.. due.Values];
+        return [.. due.Values, .. redo.Values];
     }
 
     /// <summary>文字に起こす（UI スレッドの外で呼ぶ）。1 つごとに残す。</summary>
