@@ -177,6 +177,7 @@ public sealed class MpvPlayer : IMediaPlayer
     }
 
     private string? _subtitle;
+    private (string Video, string Subtitle)? _pendingSubtitle;
 
     public void AddSubtitleOnLoad(string? path) => _subtitle = path;
 
@@ -184,11 +185,25 @@ public sealed class MpvPlayer : IMediaPlayer
     {
         _loaded = false;
         Send("set", "pause", paused ? "yes" : "no");
-        var options = "start=" + Number(Math.Max(0, start));
-        if (_subtitle is { } subtitle) // %バイト数% で囲むと、場所に「,」「=」があっても 1 つの値になる
-            options += $",sub-files-append=%{System.Text.Encoding.UTF8.GetByteCount(subtitle)}%{subtitle}";
+        // 足す字幕は、読み終えてから足す（動画のほかの字幕があるか分かってから、選ぶかを決める）
+        _pendingSubtitle = _subtitle is { } subtitle ? (path, subtitle) : null;
         _subtitle = null;
-        Send("loadfile", path, "replace", "-1", options);
+        Send("loadfile", path, "replace", "-1", "start=" + Number(Math.Max(0, start)));
+    }
+
+    /// <summary>
+    /// 起こした文の字幕を「文字起こし」の名前で足す。動画にほかの字幕（中の字幕・隣の .ass など）があれば選ばずに一覧に足すだけ、
+    /// なければ選ぶ（mpv は外から足した字幕を先に選ぶので、そのままだと元の字幕が隠れる）。
+    /// </summary>
+    private void AddPendingSubtitle()
+    {
+        if (_pendingSubtitle is not { } pending)
+            return;
+        _pendingSubtitle = null;
+        if (!string.Equals(Get("path"), pending.Video, StringComparison.OrdinalIgnoreCase))
+            return; // 読み終える前に次の動画へ移った
+        var others = ParseTracks(Get("track-list") ?? "[]").Any(t => t.Kind == TrackKind.Subtitle);
+        Send("sub-add", pending.Subtitle, others ? "auto" : "select", "文字起こし", "ja");
     }
 
     public void SetPaused(bool paused) => Send("set", "pause", paused ? "yes" : "no");
@@ -267,6 +282,7 @@ public sealed class MpvPlayer : IMediaPlayer
                         break;
                     case LibMpv.EventId.FileLoaded:
                         _loaded = true;
+                        AddPendingSubtitle();
                         Raise(FileLoaded);
                         break;
                     case LibMpv.EventId.ClientMessage:

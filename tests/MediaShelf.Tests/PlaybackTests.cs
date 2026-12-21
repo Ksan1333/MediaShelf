@@ -79,6 +79,35 @@ public sealed class PlaybackTests : IDisposable
         File.Delete(video); // 閉じたあとはファイルを手放している
     }
 
+    /// <summary>
+    /// 起こした文の字幕は、動画にほかの字幕がなければ選び、あれば一覧に足すだけにする（元の字幕を隠さない）。
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Mpv_TranscriptSubtitle_DoesNotHideTheVideosOwn(bool hasOwn)
+    {
+        var folder = _temp.Combine(hasOwn ? "字幕あり" : "字幕なし");
+        Directory.CreateDirectory(folder);
+        var video = Path.Combine(folder, "架空アニメ - 01.mkv");
+        TestMedia.WriteVideo(video);
+        if (hasOwn)
+            File.WriteAllText(Path.Combine(folder, "架空アニメ - 01.ja.ass"), Ass("元の字幕"));
+        var transcript = Path.Combine(_temp.Combine("一時"), "文字起こし.srt");
+        Directory.CreateDirectory(Path.GetDirectoryName(transcript)!);
+        File.WriteAllText(transcript, "1\r\n00:00:00,000 --> 00:00:02,000\r\n起こした文\r\n");
+
+        using var player = MpvPlayer.Create(Headless());
+        player.AddSubtitleOnLoad(transcript);
+        player.Load(video, paused: true);
+        await WaitUntil(() => player.Tracks.Count(t => t.Kind == TrackKind.Subtitle) == (hasOwn ? 2 : 1), "字幕のトラック");
+        await WaitUntil(() => player.Tracks.Any(t => t.Kind == TrackKind.Subtitle && t.IsSelected), "選んだ字幕");
+
+        var selected = Assert.Single(player.Tracks, t => t.Kind == TrackKind.Subtitle && t.IsSelected);
+        Assert.Equal(hasOwn ? "ass" : "subrip", selected.Codec);
+        Assert.Contains(player.Tracks, t => t.Kind == TrackKind.Subtitle && t.Title == "文字起こし");
+    }
+
     [Fact]
     public async Task Mpv_PlayingToTheEnd_ReportsFinished()
     {
