@@ -1,4 +1,4 @@
-﻿# 作品の一覧
+# 作品の一覧
 
 仕様書の一部（目次は [APP_SPECIFICATION.md](../APP_SPECIFICATION.md)）。章の番号は分ける前のまま。
 
