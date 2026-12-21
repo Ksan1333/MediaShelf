@@ -85,6 +85,12 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal(872_000, Assert.Single(Find("夕日"), h => h.Path == path).Place);
         _library.ReadDocuments(_library.FindUnreadDocuments([])); // 書類の索引を作り直しても、起こした文は残る
         Assert.Single(Find("夕日"), h => h.Path == path);
+
+        // 1 本ごとの記録（行の数と最後の時刻。名前は入れない）
+        var log = File.ReadAllText(_temp.Combine("data", "transcribe.log"));
+        Assert.Contains("fake", log, StringComparison.Ordinal);
+        Assert.Contains("行 2 最後 14:35", log, StringComparison.Ordinal);
+        Assert.DoesNotContain("旅", log, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -154,6 +160,7 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal("1\r\n00:00:00,000 --> 00:00:01,720\r\n今日は架空の島に\r\n\r\n2\r\n01:02:03,004 --> 01:02:04,000\r\n夕日\r\n\r\n", LibraryService.ToSubtitles(lines));
         Assert.Throws<IOException>(() => WhisperTranscriber.Parse("{"u8.ToArray()));
         Assert.All(WhisperTranscriber.Arguments(true), a => Assert.True(Ascii.IsValid(a)));
+        Assert.Contains("--max-context 0", string.Join(" ", WhisperTranscriber.Arguments(true)), StringComparison.Ordinal); // 前の文を手がかりにしない（繰り返し・途中で止まるのを防ぐ）
     }
 
     [Fact]

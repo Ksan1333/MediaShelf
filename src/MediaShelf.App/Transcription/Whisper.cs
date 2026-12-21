@@ -22,6 +22,9 @@ public interface ITranscriber
 
     /// <summary>取り出した音を文字にする。動かせなければ IOException。</summary>
     IReadOnlyList<SpokenLine> Listen(Action<double> progress, CancellationToken cancel);
+
+    /// <summary>直前の Listen の記録（音の長さ・声と判定した所など。ファイルの名前は入れない）。transcribe.log に残す。</summary>
+    string Note => "";
 }
 
 /// <summary>
@@ -133,6 +136,8 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
 
     public bool UsesGpu => gpu;
 
+    public string Note { get; private set; } = "";
+
     public bool TakeSound(string path, CancellationToken cancel)
     {
         var sound = Path.Combine(models, Sound);
@@ -147,14 +152,19 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
     public IReadOnlyList<SpokenLine> Listen(Action<double> progress, CancellationToken cancel)
     {
         var result = Path.Combine(models, Output + ".json");
+        var voice = new List<string>();
         try
         {
             File.Delete(result);
+            var minutes = Math.Max(0, new FileInfo(Path.Combine(models, Sound)).Length - 44) / 32_000.0 / 60; // 16 kHz・16 bit・1 ch
             var (code, errors) = ToolProcess.Run(program, Arguments(gpu), models, line =>
             {
                 if (ProgressPattern().Match(line) is { Success: true } match)
                     progress(int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) / 100.0);
+                else if (VoicePattern().IsMatch(line) && voice.Count < 6)
+                    voice.Add(line.Trim()); // 声と判定した所の数・長さ（全部捨てていないかを、あとで確かめる）
             }, cancel);
+            Note = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"音 {minutes:0.0} 分 | {string.Join(" | ", voice)}");
             if (code != 0 || !File.Exists(result))
                 throw new IOException($"文字起こしのプログラムが {code} で終わりました: {errors.Split('\n').LastOrDefault()}");
             return Parse(File.ReadAllBytes(result));
@@ -170,6 +180,8 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
     [
         "--model", gpu ? WhisperTools.Accurate : WhisperTools.Fast, "--vad", "--vad-model", WhisperTools.Voice, "--file", Sound,
         "--language", "auto", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
+        // 前の文を次の手がかりにしない（2026-12-21: 同じ文を 283 回繰り返したり、初めの 1〜2 分のあとは何も出なくなったりしていた）
+        "--max-context", "0",
         "--threads", (gpu ? 4 : Math.Max(1, Environment.ProcessorCount / 2)).ToString(System.Globalization.CultureInfo.InvariantCulture),
     ];
 
@@ -197,4 +209,7 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
 
     [GeneratedRegex(@"progress\s*=\s*(\d+)%")]
     private static partial Regex ProgressPattern();
+
+    [GeneratedRegex(@"vad|speech segment|reduced audio", RegexOptions.IgnoreCase)]
+    private static partial Regex VoicePattern();
 }

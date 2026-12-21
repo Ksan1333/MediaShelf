@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using MediaShelf.App.Transcription;
 using MediaShelf.Core.Jobs;
@@ -26,6 +27,25 @@ public sealed partial class LibraryService
     public static bool CanTranscribe(string path) => FileClassifier.Classify(path) is FileCategory.Video or FileCategory.Audio;
 
     public (TranscriptInfo Info, IReadOnlyList<SpokenLine> Lines)? GetTranscript(string path) => _index.Value.GetTranscript(CatalogStore.PathKey(path));
+
+    /// <summary>
+    /// 1 本ごとの記録（データの場所の transcribe.log。名前は入れず、パスの要約の 8 文字だけ）。
+    /// 起こせたのに行が少ないとき、音・声の判定・プログラムのどこで減ったかを見る（2026-12-21）。
+    /// </summary>
+    private void WriteTranscribeLog(string path, long size, IReadOnlyList<SpokenLine> lines, TimeSpan elapsed, ITranscriber transcriber)
+    {
+        try
+        {
+            var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(CatalogStore.PathKey(path))))[..8];
+            var last = lines.Count == 0 ? 0 : lines[^1].EndMs / 1000;
+            File.AppendAllText(Path.Combine(store.DataDirectory, "transcribe.log"), string.Create(CultureInfo.InvariantCulture,
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {id} {transcriber.ModelName} {size / 1e6:0} MB 行 {lines.Count} 最後 {last / 60}:{last % 60:00} かかった {elapsed.TotalSeconds:0} 秒 | {transcriber.Note}{Environment.NewLine}"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 記録だけなので、書けなくても続ける
+        }
+    }
 
     /// <summary>文字に起こしたファイルのキー（音を読み取れなかったものは除く）。</summary>
     public IReadOnlyList<string> TranscribedKeys() => [.. _index.Value.GetTranscribed().Values.Where(t => t.State == TextState.Done).Select(t => t.Key)];
@@ -121,6 +141,8 @@ public sealed partial class LibraryService
                 if (file.Exists)
                     _index.Value.SaveTranscript(new(CatalogStore.PathKey(path), path, file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc), state, transcriber.ModelName,
                         DateTime.UtcNow, watch.Elapsed.TotalSeconds), lines);
+                if (file.Exists && state == TextState.Done)
+                    WriteTranscribeLog(path, file.Length, lines, watch.Elapsed, transcriber);
                 if (error is not null)
                     failed++;
                 done++;
