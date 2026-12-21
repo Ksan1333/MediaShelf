@@ -256,6 +256,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
             Play(0, 0);
             return;
         }
+        if (Error is not null)
+        {
+            Play(Index, Position); // 読めなかったファイルは、もう一度読み込む（つなぎ直したディスクなど）
+            return;
+        }
         _player.SetPaused(!IsPaused);
     }
 
@@ -514,7 +519,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
             if (!IsLoading)
                 Position = _player.Position;
             Duration = _player.Duration ?? 0;
-            IsPaused = _player.IsPaused;
+            IsPaused = _player.IsPaused || Error is not null;
             Volume = _player.Volume;
             IsMuted = _player.IsMuted;
             Speed = _player.Speed;
@@ -559,6 +564,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         if (end.Reason == PlaybackEndReason.Failed)
         {
             Error = end.Error;
+            IsPaused = true; // 再生のボタンを「‖」のままにしない（鳴っていない）
             return;
         }
         if (Repeat == RepeatMode.One)

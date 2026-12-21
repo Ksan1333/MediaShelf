@@ -1,10 +1,11 @@
-# Changelog
+﻿# Changelog
 
 形式は [Keep a Changelog](https://keepachangelog.com/ja/1.1.0/)、版数は [SemVer](https://semver.org/lang/ja/) に従う。
 
 ## [Unreleased]
 
 ### Fixed
+- 動画・音声を読めなかったとき、再生のボタンが「‖」のままだったのを ▶ に戻すようにした。▶ を押すと読み込み直す。
 
 - 文字起こしの「入れる」が、声を聞き分けるモデル（ggml-silero-v6.2.0.bin）を「確かめた版と違う」と必ず断っていたのを直した。書いてあった SHA-256 が誤りだった。
 - 文字起こしのプログラムを初めて入れるとき、「Could not find a part of the path …installed.txt」で止まるのを直した。

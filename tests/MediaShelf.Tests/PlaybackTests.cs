@@ -475,6 +475,11 @@ public sealed class PlaybackTests : IDisposable
 
         Assert.Equal("対応していない形式か、ファイルが壊れています", player.Error);
         Assert.False(player.IsLoading);
+        Assert.True(player.IsPaused); // ボタンは「▶」に戻す
+        var loads = fake.Loads;
+        player.TogglePause();
+        Assert.Equal(loads + 1, fake.Loads); // ▶ で読み込み直す
+        Assert.Null(player.Error);
     }
 
     [Fact]
