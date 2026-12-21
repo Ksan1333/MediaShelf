@@ -68,12 +68,6 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>コレクションの一覧（2026-12-20）。1 つの中身の画面は Host が「コレクション」の項目。</summary>
     public bool IsCollections => Label == ShellViewModel.CollectionsLabel && Host is null;
 
-    /// <summary>写真の流れ（2026-12-20。作品の一覧の画面）。</summary>
-    public bool IsPhotos => Label == ShellViewModel.PhotosLabel;
-
-    /// <summary>写真の地図（2026-12-20。写真の流れの中のタブ）。</summary>
-    public bool IsPhotoMap => Label == ShellViewModel.PhotoMapLabel;
-
     /// <summary>見た・読んだ記録の集計（2026-12-20）。</summary>
     public bool IsStats => Label == ShellViewModel.StatsLabel;
 
@@ -172,8 +166,6 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ライブラリ", AuthorsLabel, "", null),
             new("ライブラリ", RecommendLabel, "\uE82F", null), // 2026-12-20
             new("ライブラリ", CollectionsLabel, "\uE81E", null), // 2026-12-20
-            new("ライブラリ", PhotosLabel, "\uE722", IsInPhotos), // 2026-12-20
-            new("", PhotoMapLabel, "\uE707", null, Host: PhotosLabel), // 2026-12-20
             // 2026-12-16: サイドバーから外した（設定の「タグ」から開く。IsNavShown）
             new("", TagsLabel, "", null),
             // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト、ダウンロード。移行計画の画面イメージ①）
@@ -257,9 +249,6 @@ public sealed partial class ShellViewModel : ObservableObject
         HideLockedNames = view.HideLockedNames;
         _photoRec = view.PhotoRec;
         _contentFolders.AddRange(view.ContentFolders ?? []);
-        _photoFolders.AddRange(view.PhotoFolders ?? []);
-        _photoLeftFolders.AddRange(view.PhotoLeftFolders ?? []);
-        _memoriesHidden = view.MemoriesHidden;
         _awayLimitDays = view.AwayLimitDays;
         _speechFolders.AddRange(view.SpeechFolders ?? []);
         HoverToPreview = view.HoverToPreview;
@@ -341,7 +330,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsPhotoMap: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -415,9 +404,6 @@ public sealed partial class ShellViewModel : ObservableObject
             AwayLimitDays: _awayLimitDays,
             SpeechFolders: _speechFolders.Count > 0 ? [.. _speechFolders] : null,
             ContentFolders: _contentFolders.Count > 0 ? [.. _contentFolders] : null,
-            PhotoFolders: _photoFolders.Count > 0 ? [.. _photoFolders] : null,
-            PhotoLeftFolders: _photoLeftFolders.Count > 0 ? [.. _photoLeftFolders] : null,
-            MemoriesHidden: _memoriesHidden,
             DuplicateOffFolders: _duplicateOffFolders.Count > 0 ? [.. _duplicateOffFolders] : null,
             BackupOffPairs: _mirrorOffPairs.Count > 0 ? [.. _mirrorOffPairs] : null,
             RecentFolders: _recentFolders.Count > 0 ? [.. _recentFolders] : null,
@@ -520,7 +506,6 @@ public sealed partial class ShellViewModel : ObservableObject
                 ? "新着の整理は空です。新しく増えた作品はすべて確認しました。"
                 : "新着の整理のフォルダーがありません。登録したフォルダーのすぐ下に「@tmp」フォルダーを作ると、そこが新着の整理になります（フォルダー画面で右クリックし「扱い › 新着の整理」を選んでも指定できます）。"
             : IsAuthorView && !HasActiveFilter && string.IsNullOrWhiteSpace(SearchText) ? NoAuthorWorksText
-            : IsPhotosPage && _photos is not { Count: > 0 } ? NoPhotosText
             : IsFanMedia && CurrentMedia!.Folders.Count == 0
                 ? "ファンサイトのフォルダーがまだ選ばれていません。背景を右クリックして「このメディアの設定…」を開き、投稿を作者ごとに入れたフォルダーを対象フォルダーに足してください。名前の最後の番号で投稿ごとに束ね、1 投稿 1 行で並べます。"
             : "条件に合う作品はありません。";

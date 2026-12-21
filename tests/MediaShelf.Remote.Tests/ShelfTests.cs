@@ -103,31 +103,6 @@ internal static class ShelfTests
     }
 
     [Test]
-    public static async Task Memories_AreOpenedOneByOne_AndTheirPathsAreNotSent()
-    {
-        using var shelfDir = new TempDir();
-        var shelf = DevShelf.Create(shelfDir.Path, draw: false);
-        await using var e = await Env.StartAsync((_, o) => Env.With(o, shelf: shelf));
-        var dev = Env.Dev(await e.PairDevice());
-        Check.Eq((await e.Get("anon", "/api/shelf/memories")).Status, HttpStatusCode.Unauthorized);
-        Check.Eq((await e.Get(dev, "/api/shelf/memories")).Text, "null", "今日の分がない");
-
-        var place = Path.Combine(shelfDir.Path, "架空の写真.jpg");
-        File.WriteAllText(place, "中身");
-        File.WriteAllText(Path.Combine(shelfDir.Path, "となり.jpg"), "となり");
-        shelf.Past = new("1年前の今日", [new("p1", "架空の写真", false, new DateTime(2025, 12, 19, 10, 0, 0), DevShelf.Now, place, 6, "v1")]);
-        var r = await e.Get(dev, "/api/shelf/memories");
-        Check.False(r.Text.Contains("place") || r.Text.Contains(System.Text.Json.JsonEncodedText.Encode(shelfDir.Path).ToString()), "実際の場所は送らない");
-        var item = r.Json()["items"]![0]!;
-        Check.Eq(((string)item["kind"]!, (int)item["year"]!, (string)item["taken"]!, (string)item["file"]!["kind"]!), ("image", 2025, "2025-12-19T10:00:00", "image"));
-        var root = (long)item["file"]!["root"]!;
-        Check.Eq((await e.Get(dev, $"/api/file?root={root}&path=")).Text, "中身");
-        Check.True((await e.Get(dev, $"/api/file?root={root}&path={Env.Enc("../となり.jpg")}")).Status != HttpStatusCode.OK, "隣のファイルへは行けない");
-        Check.Eq((await e.Get(dev, "/api/shelf/memories/p1/thumb")).Status, HttpStatusCode.OK);
-        Check.Eq((await e.Get(dev, "/api/shelf/memories/w1/thumb")).Status, HttpStatusCode.NotFound, "出していないものの絵は渡さない");
-    }
-
-    [Test]
     public static async Task ShelfApiMatchesTheScreens()
     {
         using var shelfDir = new TempDir();

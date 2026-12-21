@@ -127,7 +127,6 @@ public sealed partial class IndexStore
                 UPDATE transcripts SET {NewKey} WHERE {Inside};
                 UPDATE transcript_state SET {NewKey}, {NewPath} WHERE {Inside};
                 UPDATE OR REPLACE clip_vectors SET {NewKey} WHERE {Inside};
-                UPDATE OR REPLACE photo_facts SET {NewKey} WHERE {Inside};
                 UPDATE OR REPLACE video_probe SET {NewKey} WHERE {Inside};
                 DELETE FROM frame_vectors WHERE path_key IN (SELECT $toKey || substr(path_key, $length + 1) FROM frame_vectors WHERE {Inside});
                 UPDATE OR REPLACE frame_vectors SET {NewKey} WHERE {Inside};

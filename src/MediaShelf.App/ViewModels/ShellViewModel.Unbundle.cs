@@ -41,7 +41,7 @@ public sealed partial class ShellViewModel
     /// <summary>手が空いていれば 1 シリーズだけ変える。変えたら true（idle は最後に触ってからの時間。テストで差し替える）。</summary>
     internal async Task<bool> UnbundleNextAsync(Func<TimeSpan> idle, CancellationToken ct)
     {
-        if (idle() < UnbundleIdle || IsScanning || IsExecuting || HasActivities || (Group?.Shells ?? [this]).Any(s => s.IsWatchingVideo || s.IsPlayingVideo) || _rewritingBundle || Jobs.Queue.IsRestingAll)
+        if (idle() < UnbundleIdle || IsScanning || IsExecuting || WorkActivities.Any() || (Group?.Shells ?? [this]).Any(s => s.IsWatchingVideo || s.IsPlayingVideo) || _rewritingBundle || Jobs.Queue.IsRestingAll)
             return false;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var watching = StopWhenTouchedAsync(idle, stop);
@@ -56,7 +56,7 @@ public sealed partial class ShellViewModel
                     skip.Add(path);
             }
             var roots = _roots;
-            if (await Task.Run(() => _library.NextUnbundle(roots, skip, stop.Token), stop.Token) is not { } next || IsScanning || HasActivities)
+            if (await Task.Run(() => _library.NextUnbundle(roots, skip, stop.Token), stop.Token) is not { } next || IsScanning || WorkActivities.Any())
                 return false;
             var bundle = next.Plan.Bundles[0];
             activity = BeginActivity($"「{next.Plan.Key}」を 1 巻ずつの zip に分けています（PC を触るとやめます）");

@@ -113,8 +113,6 @@ public sealed partial class ShellViewModel
     private List<WorkRow> Sort(IEnumerable<WorkRow> rows)
     {
         List<WorkRow> sorted;
-        if (SortBy == SortBy.Date && IsPhotosPage)
-            return ByTaken(rows);
         if (SortBy == SortBy.Date && IsAuthorView)
             return [.. ByPostDate(rows, r => (r.Work, r.SortDateText), SortDescending)];
         if (SortBy == SortBy.Date)

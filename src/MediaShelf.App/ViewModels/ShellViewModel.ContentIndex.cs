@@ -43,7 +43,7 @@ public partial class ShellViewModel
     /// <summary>ときどき呼ぶ（App が 2 秒ごと）。</summary>
     internal void UpdateContentIndex(DateTime nowUtc)
     {
-        if (nowUtc < _indexFrom || !ContentIndexing.IsCompleted || IsViewerOnly || !(IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.SemanticSearch) || IsFeatureOn(Feature.Transcripts) || IsFeatureOn(Feature.Photos)))
+        if (nowUtc < _indexFrom || !ContentIndexing.IsCompleted || IsViewerOnly || !(IsFeatureOn(Feature.ContentSearch) || IsFeatureOn(Feature.SemanticSearch) || IsFeatureOn(Feature.Transcripts)))
             return;
         if (Jobs.Queue.IsRestTime(JobPriority.Scheduled))
             return; // 何が新しいかを調べるだけでも、ディスクを読む
@@ -55,8 +55,6 @@ public partial class ShellViewModel
     {
         try
         {
-            if (IsFeatureOn(Feature.Photos))
-                await ReadPhotoFactsAsync();
             if (IsFeatureOn(Feature.ContentSearch))
                 await ReadDocumentsAsync();
             if (IsFeatureOn(Feature.SemanticSearch))

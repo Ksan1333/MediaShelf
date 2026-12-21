@@ -436,11 +436,12 @@ public sealed class DataCleanupTests : IDisposable
         var dialogs = new Dialogs { Answer = true };
         var shell = new ShellViewModel(lib.Library, new NullOpener(), dialogs, lib.Thumbnails);
         await shell.MeasureCleanupCommand.ExecuteAsync(null);
-        var activity = shell.BeginActivity("走査中…");
+        var activity = shell.BeginActivity("ファイルを調べています… 12 / 40");
         await shell.RunCleanupCommand.ExecuteAsync(null);
         Assert.Equal((0, 2), (dialogs.Asked, lib.Cached.Length));
-        Assert.Contains("終わってから", shell.CleanupNote);
+        Assert.Equal("「ファイルを調べています」が終わるか、右下で中止してから、もう一度押してください。", shell.CleanupNote); // 何を待っているかを言う
         shell.EndActivity(activity);
+        shell.BeginActivity("新しく使える機能があります").IsNotice = true; // 閉じるまで残る知らせは、作業ではない
         await shell.RunCleanupCommand.ExecuteAsync(null);
         Assert.Equal((1, 1), (dialogs.Asked, lib.Cached.Length));
     });

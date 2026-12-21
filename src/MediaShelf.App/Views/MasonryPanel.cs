@@ -29,9 +29,6 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     public static readonly DependencyProperty RowHeightProperty = DependencyProperty.Register(nameof(RowHeight), typeof(double), typeof(MasonryPanel),
         new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsMeasure, OnLayoutInput));
 
-    public static readonly DependencyProperty IsSquareProperty = DependencyProperty.Register(nameof(IsSquare), typeof(bool), typeof(MasonryPanel),
-        new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.AffectsMeasure, OnLayoutInput));
-
     public static readonly DependencyProperty ShapesProperty = DependencyProperty.Register(nameof(Shapes), typeof(ImageShapes), typeof(MasonryPanel),
         new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsMeasure, OnShapes));
 
@@ -100,9 +97,6 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     public double RowHeight { get => (double)GetValue(RowHeightProperty); set => SetValue(RowHeightProperty, value); }
 
     private bool IsInRows => RowHeight > 0;
-
-    /// <summary>絵の形にかかわらず、作品を正方形に並べる（写真の流れ）。</summary>
-    public bool IsSquare { get => (bool)GetValue(IsSquareProperty); set => SetValue(IsSquareProperty, value); }
 
     public ImageShapes? Shapes { get => (ImageShapes?)GetValue(ShapesProperty); set => SetValue(ShapesProperty, value); }
 
@@ -268,7 +262,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
     }
 
     private double HeightOf(object item) =>
-        item is WorkRow row ? IsSquare ? ColumnWidth : Math.Round(ColumnWidth * (Shapes?.HeightRatio(row) ?? ImageShapes.Typical(row)))
+        item is WorkRow row ? Math.Round(ColumnWidth * (Shapes?.HeightRatio(row) ?? ImageShapes.Typical(row)))
         : _measured.TryGetValue(item, out var height) ? height
         : _typical.TryGetValue(item.GetType(), out var typical) ? typical
         : item is GalleryRow ? 48 : Math.Round(ColumnWidth * 0.75) + 60;
@@ -293,8 +287,7 @@ public sealed class MasonryPanel : VirtualizingPanel, IScrollInfo
         for (var i = 0; i < _items.Count; i++)
             if (ReferenceEquals(_items[i], item) || item is WorkRow a && _items[i] is WorkRow b && a.Work.Id == b.Work.Id
                 || item is GroupHeaderRow a1 && _items[i] is GroupHeaderRow b1 && a1.Label == b1.Label
-                || item is AuthorHeaderRow && _items[i] is AuthorHeaderRow || item is CollectionHeaderRow && _items[i] is CollectionHeaderRow
-                || item is PhotoMemoriesRow && _items[i] is PhotoMemoriesRow)
+                || item is AuthorHeaderRow && _items[i] is AuthorHeaderRow || item is CollectionHeaderRow && _items[i] is CollectionHeaderRow)
                 return i;
         return -1;
     }

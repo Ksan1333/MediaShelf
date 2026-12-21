@@ -67,12 +67,10 @@ public sealed class SemanticSearchTests
         using var temp = new TempDirectory();
         var index = new IndexStore(temp.Combine("index.db"));
         index.SaveClipVectors("m", [new(@"E:\前\A.JPG", 1, "t", [1f, 0f]), new(@"E:\前の\B.JPG", 1, "t", [1f, 0f]), new(@"E:\後\A.JPG", 9, "古い", [0f, 1f])]);
-        index.SavePhotos([new(@"E:\前\A.JPG", 1, "t", true, new DateTime(2026, 1, 2), null, null)]);
         index.RelocateTexts([(@"E:\前", @"E:\後")]);
         var stamps = index.GetClipStamps("m");
         Assert.Equal([@"E:\前の\B.JPG", @"E:\後\A.JPG"], stamps.Keys.Order(StringComparer.Ordinal));
         Assert.Equal((1L, "t"), stamps[@"E:\後\A.JPG"]);
-        Assert.Equal([@"E:\後\A.JPG"], index.GetPhotoStamps().Keys);
     }
 
     private sealed class Near : IEqualityComparer<float>

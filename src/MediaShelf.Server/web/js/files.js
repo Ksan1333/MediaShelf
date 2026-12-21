@@ -335,7 +335,7 @@ export const canOpenWork = (w) => !!w.file && (w.file.kind !== 'file' || !!w.fil
 export async function openWork(w, list) {
   const here = stillHere();   // 待つ間にほかの画面へ移ったら、後から開かない
   if (saved.has(w.id) && w.kind !== 'manga') { openSaved(saved.get(w.id)); return; }   // 保存してあれば、通信を使わない
-  const entry = (x) => ({ ...x.file, path: '', size: x.size, modified: Date.parse(x.added), ...(x.taken ? { taken: Date.parse(x.taken) } : {}), album: x.author || x.title, art: x.file.kind === 'file' && x.file.open === 'audio' ? deskThumb(x) : null, work: x });
+  const entry = (x) => ({ ...x.file, path: '', size: x.size, modified: Date.parse(x.added), album: x.author || x.title, art: x.file.kind === 'file' && x.file.open === 'audio' ? deskThumb(x) : null, work: x });
   if (w.file.kind === 'dir') {
     if (w.kind === 'manga') {
       try { await api.work(w.id); if (here()) location.hash = `#/read/${encodeURIComponent(w.id)}`; return; } catch { /* 棚にない（新着など）：中の一覧を出す */ }

@@ -148,17 +148,16 @@ public sealed partial class ShellViewModel
     private MediaViewSettings DefaultViewOfCollection => _commonView with { IsGridView = true, Masonry = false, SortBy = SortBy.Manual, SortDescending = false, GroupBy = GroupBy.None };
 
     private MediaViewSettings DefaultViewOf(string viewId) =>
-        viewId == AuthorPageView ? DefaultViewOfAuthorPage : viewId == CollectionPageView ? DefaultViewOfCollection : viewId == PhotosPageView ? DefaultViewOfPhotos : DefaultViewOf(_media.FirstOrDefault(m => m.Id == viewId));
+        viewId == AuthorPageView ? DefaultViewOfAuthorPage : viewId == CollectionPageView ? DefaultViewOfCollection : DefaultViewOf(_media.FirstOrDefault(m => m.Id == viewId));
 
     /// <summary>項目に合う表示にする（メディア・作者のページなら覚えた表示、まだなければ共通の表示）。一覧は呼び出し側が作り直す。</summary>
     private void ApplyViewFor(NavItem? item)
     {
         var isAuthorPage = item is { Host: AuthorsLabel };
         var isCollection = item is { Host: CollectionsLabel };
-        var isPhotos = item is { IsPhotos: true };
-        var id = isAuthorPage ? AuthorPageView : isCollection ? CollectionPageView : isPhotos ? PhotosPageView : item?.Media?.Id;
+        var id = isAuthorPage ? AuthorPageView : isCollection ? CollectionPageView : item?.Media?.Id;
         var target = isAuthorPage ? ViewOfAuthorPage : isCollection ? _mediaViews.GetValueOrDefault(CollectionPageView) ?? DefaultViewOfCollection
-            : isPhotos ? _mediaViews.GetValueOrDefault(PhotosPageView) ?? DefaultViewOfPhotos : ViewOfMedia(item?.Media);
+            : ViewOfMedia(item?.Media);
         _viewMediaId = id;
         _scopeFolder = null; // 2026-11-27: 項目を移ったら、フォルダーだけの表示から出る
         _applyingView = true;

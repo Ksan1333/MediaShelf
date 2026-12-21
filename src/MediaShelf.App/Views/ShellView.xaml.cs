@@ -91,10 +91,6 @@ public partial class ShellView : UserControl
                     RecommendHost.Content ??= new RecommendPage();
                 if (shell.IsCollectionsPage)
                     CollectionsHost.Content ??= new CollectionsPage();
-                if (shell.IsPhotosPage)
-                    PhotosBarHost.Content ??= new PhotosBar();
-                if (shell.IsPhotoMapPage)
-                    PhotoMapHost.Content ??= new PhotoMapPage();
                 if (shell.IsStatsPage)
                     StatsHost.Content ??= new StatsPage();
                 if (shell.IsSearchResults)
@@ -386,10 +382,6 @@ public partial class ShellView : UserControl
             RecommendHost.Content ??= new RecommendPage();
         if (e.PropertyName == nameof(ShellViewModel.IsCollectionsPage) && shell.IsCollectionsPage)
             CollectionsHost.Content ??= new CollectionsPage();
-        if (e.PropertyName == nameof(ShellViewModel.IsPhotosPage) && shell.IsPhotosPage)
-            PhotosBarHost.Content ??= new PhotosBar();
-        if (e.PropertyName == nameof(ShellViewModel.IsPhotoMapPage) && shell.IsPhotoMapPage)
-            PhotoMapHost.Content ??= new PhotoMapPage();
         if (e.PropertyName == nameof(ShellViewModel.IsSearchResults) && shell.IsSearchResults)
             SearchHost.Content ??= new SearchResultsPage();
         if (e.PropertyName == nameof(ShellViewModel.IsStatsPage) && shell.IsStatsPage)

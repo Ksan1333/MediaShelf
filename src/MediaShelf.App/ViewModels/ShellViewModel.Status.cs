@@ -12,6 +12,9 @@ public partial class ShellViewModel
 
     public bool HasActivities => Running.HasItems;
 
+    /// <summary>右下に出ている作業（閉じるまで残る知らせは入れない）。</summary>
+    internal IEnumerable<StatusActivity> WorkActivities => Running.Items.Where(a => !a.IsNotice);
+
     public StatusActivity BeginActivity(string text, ICommand? cancel = null, ICommand? open = null, string? openTip = null) => Running.Begin(text, cancel, open, openTip);
 
     public void EndActivity(StatusActivity activity) => Running.End(activity);

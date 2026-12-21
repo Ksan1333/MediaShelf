@@ -18,13 +18,11 @@ namespace MediaShelf.App.ViewModels;
 /// <param name="Row">絵に使う作品。新刊では、持っているいちばん新しい巻。</param>
 /// <param name="Badge">左下の札（「12 / 42」「38:10」「13 巻」）。なければ空。</param>
 /// <param name="Link">新刊のページ。作品なら null。</param>
-/// <param name="Trip">まとまりの提案の写真。ほかの段では null。</param>
-public sealed record RecommendTile(WorkRow? Row, string Name, string Badge, string? Link = null, IReadOnlyList<WorkSummary>? Trip = null)
+public sealed record RecommendTile(WorkRow? Row, string Name, string Badge, string? Link = null)
 {
     public bool HasBadge => Badge.Length > 0;
     public bool IsWork => Link is null;
-    public string OpenLabel => Trip is null ? "開く" : "コレクションにする…";
-    public string ToolTip => Trip is not null ? $"{Name}\n押すと、名前を確かめてコレクションにします（ファイルは動きません）" : IsWork ? Name : $"{Name}\n押すと、国立国会図書館サーチのページを開きます";
+    public string ToolTip => IsWork ? Name : $"{Name}\n押すと、国立国会図書館サーチのページを開きます";
 }
 
 /// <summary>おすすめの 1 段。</summary>
@@ -37,20 +35,16 @@ public partial class ShellViewModel
     public const string RecommendLabel = "おすすめ";
     internal const string ContinueShelf = "continue";
     internal const string NewVolumesShelf = "new-volumes";
-    internal const string MemoriesShelf = "memories";
-    internal const string TripsShelf = "trips";
 
     /// <summary>1 段に並べる数。</summary>
     internal const int RecommendLimit = 24;
 
     private static readonly (string Key, string Title, string Note)[] RecommendShelves =
     [
-        (MemoriesShelf, "○年前の今日", "前後 3 日に撮った写真"),
         (ContinueShelf, "続きを読む・見る", "最後に開いた順"),
         (NewVolumesShelf, "新刊", "持っている漫画の、新しい巻"),
         (LibraryService.RarelyShelf, "久しぶりに", "お気に入りか★4以上で、90 日以上開いていないもの"),
         (LibraryService.SimilarShelf, "似ている作品", "最近開いた作品と、作者やタグが近いもの"),
-        (TripsShelf, "写真のまとまり", "続けて撮った日の写真。押すとコレクションにできます"),
     ];
 
     private readonly HashSet<string> _recommendOff = new(StringComparer.Ordinal);
@@ -90,8 +84,7 @@ public partial class ShellViewModel
     }
 
     private sealed record RecommendPicks(IReadOnlySet<string> Hidden, List<(WorkSummary Work, OpenedWork Opened)> Reading,
-        List<(NewVolume Volume, WorkSummary? Cover)> New, List<WorkSummary> Rarely, List<WorkSummary> Similar,
-        (string Title, List<Photo> Items)? Memories, List<(string Name, string Badge, IReadOnlyList<WorkSummary> Works)> Trips);
+        List<(NewVolume Volume, WorkSummary? Cover)> New, List<WorkSummary> Rarely, List<WorkSummary> Similar);
 
     private async Task LoadRecommendAsync()
     {
@@ -137,7 +130,6 @@ public partial class ShellViewModel
         var (general, r15, r18, unrated) = (ShowGeneral, ShowR15, ShowR18, ShowUnrated);
         var saving = _progressSave; // 閉じたばかりの作品の位置を、書き終えてから読む
         var day = DateOnly.FromDateTime(_library.UtcNow().ToLocalTime());
-        var (hasPhotos, places, collects) = (IsFeatureOn(Feature.Photos), PhotoPlaces, CanCollect);
         return async () =>
         {
             await saving;
@@ -155,39 +147,11 @@ public partial class ShellViewModel
                 AgeRating.R18 => r18,
                 _ => unrated,
             };
-            // 写真の段は、写真の流れと同じものから選ぶ（メディアを隠していても出す）
-            var photos = hasPhotos ? _library.FindPhotos([.. works.Where(w => w.Availability != Availability.Missing && !locked(w) && Shown(w))], places) : [];
             var today = _library.RecommendDay(day, pool, opened, SeriesOf);
             List<WorkSummary> Of(string shelf) => [.. (today.GetValueOrDefault(shelf) ?? []).Select(id => pool.GetValueOrDefault(id)).OfType<WorkSummary>().Where(Shown).Take(RecommendLimit)];
             return new(hidden, [.. Recommender.Continue(pool, opened.Values).Where(c => Shown(c.Work))],
-                CoversOf(volumes, pool.Values.Where(Shown)), Of(LibraryService.RarelyShelf), Of(LibraryService.SimilarShelf),
-                LibraryService.PickMemories(photos, p => p.At, day, RecommendLimit), collects ? TripsOf(photos) : []);
+                CoversOf(volumes, pool.Values.Where(Shown)), Of(LibraryService.RarelyShelf), Of(LibraryService.SimilarShelf));
         };
-    }
-
-    /// <summary>続けて撮った日のまとまり（多い順）。半分以上がもうコレクションに入っているものは出さない。</summary>
-    private List<(string Name, string Badge, IReadOnlyList<WorkSummary> Works)> TripsOf(IReadOnlyList<Photo> photos)
-    {
-        var trips = PhotoDays.Trips(photos.Select(p => DateOnly.FromDateTime(p.At)));
-        if (trips.Count == 0)
-            return [];
-        var kept = _library.ListCollectionItems().Select(i => i.WorkId).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        var found = new List<(string, string, IReadOnlyList<WorkSummary>)>();
-        foreach (var trip in trips)
-        {
-            var taken = photos.Where(p => DateOnly.FromDateTime(p.At) is var day && day >= trip.From && day <= trip.To).OrderBy(p => p.At).ToList();
-            if (taken.Count(p => kept.Contains(p.Work.Id)) * 2 >= taken.Count)
-                continue;
-            var places = taken.Where(p => p.HasPlace).Select(p => PlaceNames.Shared.Find(p.Latitude!.Value, p.Longitude!.Value)).OfType<PlaceName>().ToList();
-            var place = Most(places.Select(p => p.Name), taken.Count) ?? Most(places.Select(p => p.Area), taken.Count) ?? ""; // 市町村が分かれていたら、都道府県
-            var month = $"{trip.From.Year}年{trip.From.Month}月";
-            found.Add(($"{month}{(place.Length > 0 ? " " + place : "")}", $"{month}\n{(place.Length > 0 ? place + " " : "")}{taken.Count:N0} 枚", [.. taken.Select(p => p.Work)]));
-            if (found.Count == RecommendLimit)
-                break;
-        }
-        return found;
-
-        static string? Most(IEnumerable<string> names, int all) => names.GroupBy(n => n).MaxBy(g => g.Count()) is { } most && most.Count() * 2 > all ? most.Key : null;
     }
 
     private static string SeriesOf(WorkSummary work) => AutoGrouping.SeriesKey(work.Title) is { Length: > 0 } key ? $"{work.Kind}/{key}" : work.Id;
@@ -253,11 +217,9 @@ public partial class ShellViewModel
             [NewVolumesShelf] = [.. picks.New.Select(n => VolumeTile(n.Volume, n.Cover))],
             [LibraryService.RarelyShelf] = [.. picks.Rarely.Select(w => TileOf(w, ""))],
             [LibraryService.SimilarShelf] = [.. picks.Similar.Select(w => TileOf(w, ""))],
-            [MemoriesShelf] = [.. (picks.Memories?.Items ?? []).Select(p => TileOf(p.Work, $"{p.At.Year}年"))],
-            [TripsShelf] = [.. picks.Trips.Select(t => new RecommendTile(RowFor(t.Works[t.Works.Count / 2]), t.Name, t.Badge, Trip: t.Works))],
         };
         List<RecommendRow> rows = [.. RecommendShelves.Where(s => tiles[s.Key].Count > 0 && !_recommendOff.Contains(s.Key))
-            .Select(s => new RecommendRow(s.Key, s.Key == MemoriesShelf ? picks.Memories!.Value.Title : s.Title, s.Note, tiles[s.Key]))];
+            .Select(s => new RecommendRow(s.Key, s.Title, s.Note, tiles[s.Key]))];
         for (var i = 0; i < rows.Count; i++)
         {
             if (i == Recommendations.Count)
@@ -289,11 +251,6 @@ public partial class ShellViewModel
                 StatusText = $"ページを開けませんでした: {e.Message}";
             }
         }
-        else if (tile is { Trip: { } trip })
-        {
-            if (await MakePhotoCollectionAsync(tile.Name, [.. trip.Select(RowFor)]))
-                RefreshRecommend(); // もう提案しない
-        }
         else if (tile?.Row is { } row)
             await OpenItemAsync(row);
     }
@@ -305,8 +262,7 @@ public partial class ShellViewModel
         if (tile is not { IsWork: true, Row.Work: { } work })
             return;
         var name = UndoName(tile.Name);
-        // 写真のまとまりは、その写真を全部（1 枚だけだと、残りでまた提案してしまう）
-        IReadOnlyList<string> ids = tile.Trip is { } trip ? [.. trip.Select(w => w.Id)] : [work.Id];
+        IReadOnlyList<string> ids = [work.Id];
         await Task.Run(() => _library.HideRecommendations(ids, hide: true));
         PushUndo(new UndoStep($"「{name}」をおすすめに出さない", $"「{name}」を、またおすすめに出します", async () =>
         {

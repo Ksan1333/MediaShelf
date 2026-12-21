@@ -48,7 +48,7 @@ public sealed partial class IndexStore
     private void Prepare()
     {
         using var connection = Open();
-        using var command = Command(connection, null, "PRAGMA journal_mode = WAL; " + Tables + DocumentTables + ClipTables + TranscriptTables + PhotoTables);
+        using var command = Command(connection, null, "PRAGMA journal_mode = WAL; " + Tables + DocumentTables + ClipTables + TranscriptTables + "DROP TABLE IF EXISTS photo_facts;"); // photo_facts: 4.4.0 の写真の流れ（削除した）
         command.ExecuteNonQuery();
     }
 

@@ -116,7 +116,6 @@
             <!-- 中身・意味でも見つかっているとき、名前の結果だけを見ている間の戻り道 -->
             <Button DockPanel.Dock="Top" HorizontalAlignment="Left" Margin="16,0,16,8" Style="{StaticResource GhostButton}" Content="{Binding BackToSearchText}" Command="{Binding ShowSearchTierCommand}" CommandParameter="Overview"
                     Visibility="{Binding CanGoBackToSearch, Converter={StaticResource BoolToVisibility}}" />
-            <ContentControl x:Name="PhotosBarHost" DockPanel.Dock="Top" Focusable="False" Visibility="{Binding IsPhotosPage, Converter={StaticResource BoolToVisibility}}" />
             <views:WorkListPane x:Name="List" Visibility="{Binding ShowWorkList, Converter={StaticResource BoolToVisibility}}" />
             </DockPanel>
             <!-- 検索の結果（名前・中身の文字・意味。2026-12-20）: 中身は SearchResultsPage。初めて要るときに ShellView.xaml.cs で作る -->
@@ -170,8 +169,6 @@
             <ContentControl x:Name="RecommendHost" Focusable="False" Visibility="{Binding IsRecommendPage, Converter={StaticResource BoolToVisibility}}" />
             <!-- コレクションの一覧（2026-12-20）: 中身は CollectionsPage -->
             <ContentControl x:Name="CollectionsHost" Focusable="False" Visibility="{Binding IsCollectionsPage, Converter={StaticResource BoolToVisibility}}" />
-            <!-- 写真の地図（2026-12-20）: 中身は PhotoMapPage -->
-            <ContentControl x:Name="PhotoMapHost" Focusable="False" Visibility="{Binding IsPhotoMapPage, Converter={StaticResource BoolToVisibility}}" />
             <!-- 記録（2026-12-20）: 中身は StatsPage -->
             <ContentControl x:Name="StatsHost" Focusable="False" Visibility="{Binding IsStatsPage, Converter={StaticResource BoolToVisibility}}" />
 

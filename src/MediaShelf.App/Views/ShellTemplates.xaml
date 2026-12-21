@@ -435,11 +435,6 @@
         <views:CollectionHeader DataContext="{Binding Page}" Tag="{Binding Data, Source={StaticResource Shell}}" />
     </DataTemplate>
 
-    <!-- 写真の流れの「○年前の今日」（2026-12-20） -->
-    <DataTemplate DataType="{x:Type vm:PhotoMemoriesRow}">
-        <views:PhotoMemories Tag="{Binding Data, Source={StaticResource Shell}}" />
-    </DataTemplate>
-
     <!-- グループの見出し（クリックで折りたたみ） -->
     <DataTemplate DataType="{x:Type vm:GroupHeaderRow}">
         <!-- 2026-11-24 ユーザー希望「全ての画面でできる操作を統一してほしい」: 見出しの右クリックも、グループのカードと同じメニュー（見出しの下の作品にまとめて行う。前はごみ箱へだけ） -->
@@ -450,10 +445,6 @@
                               Command="{Binding Data.ToggleGroupCommand, Source={StaticResource Shell}}" />
             </Border.InputBindings>
             <DockPanel>
-                <!-- 写真の流れ（2026-12-20） -->
-                <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="10,3" Margin="12,0,0,0" FontSize="13" Content="コレクションにする" ToolTip="この見出しの写真を、新しいコレクションに入れる"
-                        Command="{Binding Data.CollectMonthCommand, Source={StaticResource Shell}}" CommandParameter="{Binding Label}"
-                        Visibility="{Binding Data.CanCollectMonth, Source={StaticResource Shell}, Converter={StaticResource BoolToVisibility}}" />
                 <TextBlock x:Name="Chevron" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="11" Width="20"
                            Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
                 <Ellipse x:Name="Dot" Width="9" Height="9" Margin="0,0,9,0" VerticalAlignment="Center"

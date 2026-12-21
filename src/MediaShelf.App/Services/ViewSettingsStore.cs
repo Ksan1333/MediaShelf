@@ -124,9 +124,6 @@ public sealed record ViewSettings(
     int AwayLimitDays = 30, // 2026-12-20: 別の場所のコピーを、古いと知らせるまでの日数
     List<string>? SpeechFolders = null, // 2026-12-20: 新しい動画と音声を文字に起こすフォルダー
     List<string>? ContentFolders = null, // 2026-12-20: 中身の文字で探すために足したフォルダー
-    List<string>? PhotoFolders = null, // 2026-12-20: 写真の流れで、カメラの記録がなくても出すフォルダー
-    List<string>? PhotoLeftFolders = null, // 2026-12-20: 写真の流れに出さないフォルダー
-    DateOnly MemoriesHidden = default, // 2026-12-20: 「○年前の今日」を隠した日
     List<string>? DuplicateOffFolders = null, // 2026-12-16: 重複を探すフォルダーのうち、チェックを外したもの
     List<string>? BackupOffPairs = null, // 2026-12-16: お手入れでチェックを外した、完全バックアップの組
     List<string>? RecentFolders = null, // 2026-12-16: フォルダーの画面で最近開いたフォルダー（新しいタブの窓に出す）

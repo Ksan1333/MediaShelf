@@ -45,7 +45,6 @@ public partial class ShellViewModel
         RecommendLabel => Feature.Recommend,
         StatsLabel => Feature.Records,
         CollectionsLabel => Feature.Collections,
-        PhotosLabel or PhotoMapLabel => Feature.Photos,
         _ => null,
     };
 
@@ -70,7 +69,6 @@ public partial class ShellViewModel
         Feature.Watch when IsWatching => "ファイルを調べています。止めて切ります。調べ終えた分は残ります。",
         Feature.Shrink when IsShrinkBusy => "容量を減らす変換が動いています。止めて切ります。変換し終えた分は残ります。",
         Feature.SimilarVideos when IsFindingSimilarVideos => "動画を調べています。止めて切ります。調べ終えた分は残ります。",
-        Feature.Photos when IsReadingPhotoFacts => "写真の撮影日を調べています。止めて切ります。調べ終えた分は残ります。",
         Feature.ContentSearch when IsReadingDocuments => "書類を読んでいます。止めて切ります。読み終えた分は残ります。",
         Feature.SemanticSearch when IsReadingPictures || IsInstallingSemanticModel => "画像を調べているか、モデルを取っています。止めて切ります。調べ終えた分は残ります。",
         Feature.Transcripts when IsTranscribing || IsInstallingWhisper => "動画を文字に起こしているか、プログラムを取っています。止めて切ります。終わった分は残ります。",
@@ -144,9 +142,6 @@ public partial class ShellViewModel
             case Feature.ContentSearch:
                 StopIndexing(_documentJob);
                 break;
-            case Feature.Photos:
-                StopIndexing(_photoJob);
-                break;
             case Feature.SemanticSearch:
                 StopIndexing(_pictureJob);
                 _semanticModelCancel?.Cancel();
@@ -179,10 +174,6 @@ public partial class ShellViewModel
         Home.RaiseFeatures();
         OnPropertyChanged(nameof(CanTagWithAiMenu));
         OnPropertyChanged(nameof(CanCollect));
-        OnPropertyChanged(nameof(CanCollectMonth));
-        OnPropertyChanged(nameof(CanCollectRange));
-        OnPropertyChanged(nameof(HasPhotoMap));
-        RaisePageTabs(); // 「地図」か「場所」か
         OnPropertyChanged(nameof(CareCards));
         OnPropertyChanged(nameof(HasSimilarVideos));
         RefreshCare();

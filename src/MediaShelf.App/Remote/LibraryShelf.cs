@@ -253,46 +253,6 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
             .OrderBy(w => order[w.Id]).Take(6).Select(ThumbnailJpeg).FirstOrDefault(p => p is not null);
     }
 
-    // ---- ○年前の今日（2026-12-20） ----
-
-    /// <summary>「写真の流れ」に足す・外すフォルダー。PC で「写真の流れ」を切っていれば null（サーバーを作ったあとで差し込む）。</summary>
-    public Func<PhotoFolders?> Photos { get; set; } = () => null;
-
-    private readonly Lock _memoryLock = new();
-    private (string Key, DateTime At, string Title, IReadOnlyList<Photo> Items)? _memories;
-
-    public ShelfMemories? Memories()
-    {
-        if (TodaysPhotos() is not var (title, photos) || photos.Count == 0)
-            return null;
-        var roots = Roots().Where(r => r.State == RootState.Online && r.CurrentPath is not null).ToDictionary(r => r.Root.Id, r => r.CurrentPath!, StringComparer.Ordinal);
-        return new(title, [.. photos.Where(p => roots.ContainsKey(p.Work.RootId)).Select(p =>
-            new ShelfMemory(p.Work.Id, p.Work.Title, p.Work.Kind == MediaKind.Video, p.At, DateTime.SpecifyKind(p.Work.CreatedAt, DateTimeKind.Utc),
-                Path.Combine(roots[p.Work.RootId], p.Work.SourcePath), p.Work.SizeBytes, VersionOf(p.Work)))]);
-    }
-
-    public byte[]? MemoryCover(string workId) => TodaysPhotos()?.Items.FirstOrDefault(p => p.Work.Id == workId) is { } photo ? ThumbnailJpeg(photo.Work) : null;
-
-    /// <summary>今日の分。選び直すのは 10 分に 1 回まで。ただし、出しているものが鍵付きのコレクションに入ったら、すぐ選び直す。</summary>
-    private (string Title, IReadOnlyList<Photo> Items)? TodaysPhotos()
-    {
-        if (Photos() is not { } folders)
-            return null;
-        var (hideR18, today) = (HideR18(), DateOnly.FromDateTime(_library.UtcNow().ToLocalTime()));
-        var key = string.Join('|', [$"{today:O}", $"{hideR18}", .. folders.Added, "-", .. folders.Left]);
-        var locked = _library.LockedWorks(evenOpened: true);
-        lock (_memoryLock)
-        {
-            if (_memories is not { } known || known.Key != key || DateTime.UtcNow - known.At > TimeSpan.FromMinutes(10) || known.Items.Any(p => locked(p.Work)))
-            {
-                var shown = _library.GetMediaDefinitions().Where(m => !m.Hidden).Select(m => new MediaMatcher(m)).ToList();
-                var found = _library.FindMemories(folders, today, w => !(hideR18 && w.EffectiveAgeRating == AgeRating.R18) && !locked(w) && shown.Any(m => m.Contains(w)));
-                _memories = known = (key, DateTime.UtcNow, found?.Title ?? "", found?.Items ?? []);
-            }
-            return (known.Title, known.Items);
-        }
-    }
-
     /// <summary>公開フォルダーの中でも端末に見せないもの（鍵付きのコレクションの作品）。</summary>
     public Func<string, bool> HiddenFiles() => _library.LockedFiles(evenOpened: true).Contains;
 
@@ -623,8 +583,21 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
         }
     }
 
-    /// <summary>数えていない本を 1 冊ずつ開いて数える。100 冊ごとに一覧へ入れる（Revision を変える）。</summary>
+    /// <summary>数える専用のスレッドの入り口。ここで外へ投げると、サーバーごと落ちる（library.db が開けない間など）ので、やめて記録だけ残す。</summary>
     private void CountAll()
+    {
+        try
+        {
+            CountBooks();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            MediaShelf.App.Collect.CrashLog.Write($"本のページ数を数えるのをやめました: {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    /// <summary>数えていない本を 1 冊ずつ開いて数える。100 冊ごとに一覧へ入れる（Revision を変える）。</summary>
+    private void CountBooks()
     {
         Loaded? loaded;
         lock (_lock)

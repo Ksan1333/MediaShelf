@@ -151,9 +151,19 @@ public sealed partial class ShellViewModel
     private IReadOnlyCollection<string> UndoableWorks() =>
         [.. (Group?.Shells ?? [this]).SelectMany(s => s._undoSteps).SelectMany(s => s.Works ?? []).Distinct()];
 
-    /// <summary>走査などの途中で、今は始められない。</summary>
-    private bool IsTooBusyToClean =>
-        (Group?.Shells ?? [this]).Any(s => s.IsScanning || s.HasActivities || s.IsExecuting || s._undoing);
+    /// <summary>
+    /// 走査などの途中で、今は始められない理由（始められるなら null）。右下の知らせ（「新しく使える機能があります」など）は作業ではないので数えない。
+    /// </summary>
+    internal string? CleanupBlocker()
+    {
+        var shells = Group?.Shells ?? [this];
+        if (shells.Any(s => s.IsScanning))
+            return "走査が終わってから、もう一度押してください。";
+        if (shells.Any(s => s.IsExecuting || s._undoing))
+            return "ファイルの操作が終わってから、もう一度押してください。";
+        var running = shells.SelectMany(s => s.WorkActivities).Select(a => a.Text.Split('…', '（', ':')[0].Trim()).Where(t => t.Length > 0).Distinct().ToList();
+        return running.Count == 0 ? null : $"{string.Join("・", running.Select(t => $"「{t}」"))}が終わるか、右下で中止してから、もう一度押してください。";
+    }
 
     [RelayCommand]
     private async Task MeasureCleanupAsync()
@@ -177,10 +187,9 @@ public sealed partial class ShellViewModel
     [RelayCommand(CanExecute = nameof(CanRunCleanup))]
     private async Task RunCleanupAsync()
     {
-        const string busy = "走査・バックアップ・AI のタグ付けなどが終わってから、もう一度押してください。";
         if (ChosenCleanup is not { } choice)
             return;
-        if (IsTooBusyToClean)
+        if (CleanupBlocker() is { } busy)
         {
             CleanupNote = busy;
             return;
@@ -189,9 +198,9 @@ public sealed partial class ShellViewModel
                 "作品のファイルは消しません。終わるまで、MediaShelf のほかの操作はできません。", CleanupDetails(choice),
                 choice is { Thumbnails: false, MissingRecords: false } ? "詰める" : "消す"))
             return;
-        if (IsTooBusyToClean) // 確かめている間に始まった
+        if (CleanupBlocker() is { } started) // 確かめている間に始まった
         {
-            CleanupNote = busy;
+            CleanupNote = started;
             return;
         }
         var keep = UndoableWorks();

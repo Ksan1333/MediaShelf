@@ -13,7 +13,6 @@ import { bindDrawer, openDrawer } from './drawer.js';
 import { icon } from './icons.js';
 import { dropLocked, enqueue, fmtSize, offlineSupported, packageOf, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
 import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, stopFind, transferSectionHtml } from './files.js';
-import { showMemories } from './memories.js';
 import { closeReader, openReader } from './reader.js';
 import { refreshSaved, showSaved } from './saved.js';
 import { attachScrollbar } from './scrollbar.js';
@@ -624,9 +623,7 @@ const isHere = (t) => newTurn.now() === t;
 function drawMedia(top) {
   const root = setScreen(`${top}${awayBanner()}<div class="mcards">${mediaList.map((m) => `<a class="mcard" href="#/gallery?${new URLSearchParams({ m: m.id })}"><span class="mpic">${kindIcon(m.kind)}<img src="/api/shelf/media/${encodeURIComponent(m.id)}/thumb" alt="" loading="lazy" decoding="async"></span><span class="t">${esc(m.name)}</span></a>`).join('')}</div>`);
   bindBanner(root);
-  const cards = root.querySelector('.mcards');
-  cards.addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
-  showMemories(cards, () => cards.isConnected);
+  root.querySelector('.mcards').addEventListener('error', (e) => { if (e.target.matches?.('img')) e.target.remove(); }, true);
   applyPendingScroll();
 }
 

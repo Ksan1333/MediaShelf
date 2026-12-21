@@ -73,7 +73,7 @@ public sealed partial class ShellViewModel
                 continue;
             }
             if (row.GroupLabel != label)
-                (label, day) = (row.GroupLabel, DayNumber(DateGroupKey(row.Work, ShownDateOf(row), _effectiveGroupBy, SortBy)));
+                (label, day) = (row.GroupLabel, DayNumber(DateGroupKey(row.Work, row.SortDateText, _effectiveGroupBy, SortBy)));
             yield return ("", day, row);
         }
     }
@@ -89,7 +89,7 @@ public sealed partial class ShellViewModel
             switch (item)
             {
                 case WorkRow row when sortBy == SortBy.Date:
-                    var date = ShownDateOf(row);
+                    var date = row.SortDateText;
                     if (date.Length == 0)
                     {
                         // 作者のページは更新日で混ぜる（ByPostDate）。ほかは、うしろにまとまっている
@@ -116,7 +116,7 @@ public sealed partial class ShellViewModel
             }
         }
 
-        string PartOf(WorkRow row) => IsAuthorView || IsPhotosPage ? "" : FolderRank(row) == 0 ? "まとまり" : "ファイル";
+        string PartOf(WorkRow row) => IsAuthorView ? "" : FolderRank(row) == 0 ? "まとまり" : "ファイル";
 
         DateTime? StampOf(WorkRow row) => sortBy == SortBy.Added ? row.Work.CreatedAt : row.Work.ModifiedAt ?? row.Work.CreatedAt;
 

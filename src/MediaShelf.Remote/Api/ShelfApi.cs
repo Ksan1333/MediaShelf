@@ -31,14 +31,6 @@ internal static class ShelfApi
             ctx.Response.Headers.CacheControl = "private, max-age=600"; // 新しい作品が入ると変わる
             return Results.Bytes(bytes, DeskApi.TypeOf(bytes));
         });
-        Route("GET", "/api/shelf/memories", async (ctx, s) => await Task.Run(s.Shelf.Memories, ctx.RequestAborted) is { } m ? Endpoints.Json(Memories(st, m)) : Results.Content("null", "application/json"));
-        Route("GET", "/api/shelf/memories/{id}/thumb", async (ctx, s) =>
-        {
-            var id = Id(ctx);
-            var bytes = await Task.Run(() => s.Shelf.MemoryCover(id), ctx.RequestAborted) ?? throw ApiError.NotFound("絵がありません");
-            ctx.Response.Headers.CacheControl = "private, max-age=86400"; // 道に版（v）が付いている
-            return Results.Bytes(bytes, DeskApi.TypeOf(bytes));
-        });
         Route("GET", "/api/shelf/works", (ctx, s) => List(ctx, s));
         Route("GET", "/api/shelf/folders", (ctx, s) => Task.FromResult(Endpoints.Json(s.Folders(ctx.Request.Query["parent"].ToString()))));
         Route("GET", "/api/shelf/recent", (_, s) => Task.FromResult(s.Recent() is { } r ? Endpoints.Json(r) : Results.Content("null", "application/json")));
@@ -54,23 +46,6 @@ internal static class ShelfApi
         Route("PUT", "/api/shelf/works/{id}/progress", (ctx, s) => Progress(ctx, s));
         Route("POST", "/api/shelf/works/{id}/bookmarks/{n:int}", (ctx, s) => Bookmark(ctx, s, true));
         Route("DELETE", "/api/shelf/works/{id}/bookmarks/{n:int}", (ctx, s) => Bookmark(ctx, s, false));
-    }
-
-    /// <summary>整理の作品と同じ形（端末は同じ開き方をする）。実際の場所は、仮の公開フォルダーの番号に替える。</summary>
-    private static JsonObject Memories(RemoteState st, ShelfMemories memories)
-    {
-        var json = new JsonObject
-        {
-            ["title"] = memories.Title,
-            ["items"] = new JsonArray([.. memories.Items.Select(m => (JsonNode)new JsonObject
-            {
-                ["id"] = m.Id, ["title"] = m.Title, ["kind"] = m.IsVideo ? "video" : "image", ["single"] = true, ["place"] = m.Path, ["size"] = m.Size,
-                ["added"] = m.AddedAt.UtcDateTime.ToString("O"),
-                ["taken"] = m.TakenAt.ToString("s", System.Globalization.CultureInfo.InvariantCulture), ["year"] = m.TakenAt.Year, ["v"] = m.Version,
-            })]),
-        };
-        st.Works.Attach(json, st.Options.Books);
-        return json;
     }
 
     private static ApiError NotFound() => ApiError.NotFound("作品が見つかりません");

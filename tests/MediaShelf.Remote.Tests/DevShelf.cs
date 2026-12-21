@@ -118,13 +118,6 @@ public sealed class DevShelf : IShelf
         }
     }
 
-    /// <summary>「○年前の今日」に出すもの。</summary>
-    public ShelfMemories? Past { get; set; }
-
-    public ShelfMemories? Memories() => Past;
-
-    public byte[]? MemoryCover(string workId) => Past?.Items.Any(m => m.Id == workId) == true ? _pages[0] : null;
-
     /// <summary>棚に作品を足す（走査したことにする）。</summary>
     public void AddWork(string title, string author, string folder)
     {

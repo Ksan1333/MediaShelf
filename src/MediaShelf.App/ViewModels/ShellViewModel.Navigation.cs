@@ -97,10 +97,6 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsCollectionView));
         OnPropertyChanged(nameof(IsHandCollection));
         RefreshCollections();
-        OnPropertyChanged(nameof(IsPhotosPage));
-        OnPropertyChanged(nameof(IsPhotoMapPage));
-        OnPropertyChanged(nameof(CanCollectMonth));
-        RefreshPhotos();
         OnPropertyChanged(nameof(IsStatsPage));
         RefreshStats();
         RaiseContentSearch();

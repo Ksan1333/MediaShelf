@@ -276,19 +276,6 @@ try {
     await js(`document.querySelector('.player [data-act="close"]')?.click()`);
   }
 
-  // ---------- ○年前の今日（2026-12-20） ----------
-  await go('#/gallery');
-  await check('ギャラリーのいちばん上に「○年前の今日」', await until(`document.querySelectorAll('.memories .mem').length === 7 && document.querySelector('.memories').nextElementSibling.matches('.mcards') && document.querySelector('.memories h2').textContent === '1年前・3年前の今日'`));
-  await js(`document.querySelector('.mem').click()`);
-  await check('押すと写真が開き、撮った日が出る', await until(`!!document.querySelector('.fview .fv-img') && document.querySelector('.fv-info').textContent.includes('撮影2025/12/19')`));
-  await js(`history.back()`); await until(`!document.querySelector('.fview .fv-img')`);
-  await until(`!!document.querySelector('.mem')`); await menu('.mem');
-  await check('長押しで、作品の操作', await until(`document.querySelector('.ask')?.textContent.includes('ごみ箱')`));
-  await js(`document.querySelector('.ask [data-close]').click()`);
-  await js(`document.querySelector('.memories [data-act="hide"]').click()`); await go('#/authors'); await go('#/gallery'); await until(`document.querySelector('.mcard')`); await sleep(300);
-  await check('「×」で今日は出さない', await js(`!document.querySelector('.memories')`));
-  await js(`localStorage.removeItem('msgo.memories.hidden')`);
-
   // ---------- コレクション（2026-12-20） ----------
   const ids = `[...document.querySelectorAll('.dwork[data-id]')].map((x) => x.dataset.id).join()`;
   await go('#/collections');

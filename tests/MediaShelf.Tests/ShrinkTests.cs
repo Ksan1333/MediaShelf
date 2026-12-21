@@ -202,13 +202,13 @@ public sealed class ShrinkTests : IDisposable
         Assert.Equal("架空の猫, 雨", AiPromptReader.Read(result.Path!)!.Prompt);
         using (var stream = File.OpenRead(result.Path!))
             Assert.Equal("架空のソフト", AiPromptReader.ReadTexts(stream)["Software"]);
-        Assert.Equal(new DateTime(2024, 5, 6, 7, 8, 9), MediaShelf.Remote.Files.MediaInfo.ReadPhoto(result.Path!, TimeZoneInfo.Utc).Taken);
+        Assert.Equal(new DateTimeOffset(2024, 5, 6, 7, 8, 9, TimeSpan.Zero).ToUnixTimeMilliseconds(), MediaShelf.Remote.Files.MediaInfo.ReadTaken(result.Path!, TimeZoneInfo.Utc)?.AtMs);
         Assert.True(File.ReadAllBytes(result.Path!).AsSpan().IndexOf(System.Text.Encoding.UTF8.GetBytes(Xmp)) > 0);
     }
 
-    /// <summary>AI の作り方は、ほかの道具が読む形でも入れる。カメラで撮った写真には見えないようにする。</summary>
+    /// <summary>AI の作り方は、ほかの道具が読む形でも入れる。</summary>
     [Fact]
-    public void Picture_MadeByAi_IsReadableByOtherTools_AndIsNotAPhoto()
+    public void Picture_MadeByAi_IsReadableByOtherTools()
     {
         const string Graph = "{\"1\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"text\":\"架空の海\"}}}";
         var source = Png(change: png => WithChunk(WithChunk(WithChunk(png, "tEXt", Text("prompt", Graph)), "tEXt", Text("workflow", "{\"nodes\":[]}")), "tEXt", Text("parameters", "架空の猫")));
@@ -217,7 +217,6 @@ public sealed class ShrinkTests : IDisposable
         Assert.True(bytes.IndexOf(System.Text.Encoding.UTF8.GetBytes("prompt:" + Graph + "\0")) > 0);
         Assert.True(bytes.IndexOf("workflow:{\"nodes\":[]}\0"u8) > 0);
         Assert.True(bytes.IndexOf((byte[])[.. "UNICODE\0"u8, .. System.Text.Encoding.BigEndianUnicode.GetBytes("架空の猫")]) > 0);
-        Assert.False(MediaShelf.Remote.Files.MediaInfo.ReadPhoto(made, TimeZoneInfo.Utc).IsCamera);
         if (Environment.GetEnvironmentVariable("SHRINK_SAMPLE") is { Length: > 0 } keep)
             File.Copy(made, keep, overwrite: true);
     }

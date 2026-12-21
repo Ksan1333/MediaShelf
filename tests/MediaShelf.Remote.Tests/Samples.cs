@@ -45,52 +45,6 @@ public static class Samples
         return [.. TinyJpeg[..2], .. app1, .. TinyJpeg[2..]];
     }
 
-    /// <summary>カメラの機種と場所（度・分・秒）を持つ TIFF。撮影日時はない。</summary>
-    public static byte[] TiffWithPlace(string model, (uint D, uint M, uint S) lat, char ns, (uint D, uint M, uint S) lon, char ew)
-    {
-        var t = new List<byte>();
-        void U16(ushort v) { var b = new byte[2]; BinaryPrimitives.WriteUInt16LittleEndian(b, v); t.AddRange(b); }
-        void U32(uint v) { var b = new byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(b, v); t.AddRange(b); }
-        var name = Encoding.ASCII.GetBytes(model + "\0");
-        const uint GpsAt = 8 + 2 + 12 * 2 + 4, DataAt = GpsAt + 2 + 12 * 4 + 4;
-        t.AddRange("II*\0"u8.ToArray());
-        U32(8);
-        U16(2);
-        U16(0x0110); U16(2); U32((uint)name.Length); U32(DataAt + 48);
-        U16(0x8825); U16(4); U32(1); U32(GpsAt);
-        U32(0);
-        U16(4);
-        U16(1); U16(2); U32(2); U32(ns);
-        U16(2); U16(5); U32(3); U32(DataAt);
-        U16(3); U16(2); U32(2); U32(ew);
-        U16(4); U16(5); U32(3); U32(DataAt + 24);
-        U32(0);
-        foreach (var v in new[] { lat.D, lat.M, lat.S, lon.D, lon.M, lon.S }) { U32(v); U32(1); }
-        t.AddRange(name);
-        return [.. t];
-    }
-
-    /// <summary>作成日時と、端末の印か場所を持つ MP4。apple なら moov/meta の keys・ilst、違えば moov/udta の「©xyz」。</summary>
-    public static byte[] Mp4WithPlace(ulong unixSecs, string place, bool apple)
-    {
-        var mvhd = (byte[])[0, 0, 0, 0, .. Be32((uint)(unixSecs + 2_082_844_800)), .. new byte[92]];
-        byte[] more;
-        if (apple)
-        {
-            byte[] Key(string name) => [.. Be32((uint)(8 + name.Length)), .. "mdta"u8.ToArray(), .. Encoding.ASCII.GetBytes(name)];
-            var keys = Box("keys", new byte[4], Be32(2), Key("com.apple.quicktime.make"), Key("com.apple.quicktime.location.ISO6709"));
-            var item = Box("data", Be32(1), Be32(0), Encoding.ASCII.GetBytes(place));
-            more = Box("meta", Box("hdlr", new byte[24]), keys, Box("ilst", [.. Be32((uint)(8 + item.Length)), .. Be32(2), .. item]));
-        }
-        else
-        {
-            var text = Encoding.ASCII.GetBytes(place);
-            var xyz = (byte[])[.. Be32((uint)(12 + text.Length)), 0xA9, (byte)'x', (byte)'y', (byte)'z', .. Be16(text.Length), 0x15, 0xC7, .. text];
-            more = Box("udta", xyz);
-        }
-        return [.. Box("ftyp", "isomisom"u8.ToArray()), .. Box("moov", Box("mvhd", mvhd), more)];
-    }
-
     private static byte[] Box(string type, params byte[][] parts)
     {
         var body = parts.SelectMany(p => p).ToArray();

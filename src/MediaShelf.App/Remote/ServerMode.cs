@@ -190,8 +190,6 @@ internal sealed class ServerHost(Application app)
             if (shelf is not null)
             {
                 shelf.HideR18 = () => state.Settings.ShelfHideR18;
-                shelf.Photos = () => new ViewSettingsStore(Path.Combine(work, "settings.json")).Load() is var view && new FeatureFlags(view.Features, existing: true).IsOn(Feature.Photos)
-                    ? new(view.PhotoFolders ?? [], view.PhotoLeftFolders ?? []) : null;
                 shelf.KeepsRecords = () => new FeatureFlags(new ViewSettingsStore(Path.Combine(work, "settings.json")).Load().Features, existing: true).IsOn(Feature.Records);
             }
             _comike.HideR18 = () => state.Settings.ShelfHideR18;
