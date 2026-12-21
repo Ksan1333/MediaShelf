@@ -11,6 +11,17 @@
                 <ResourceDictionary Source="../Themes/SettingsParts.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <views:ShellProxy x:Key="Shell" Data="{Binding}" />
+            <!-- 2026-12-21 ユーザー「元に戻せるものをダブルタップとかで開けるようにしてほしい」: ダブルクリックと右クリックで開く -->
+            <ContextMenu x:Key="CandidateMenu" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="開く" FontWeight="Bold" CommandParameter="{Binding}" Command="{Binding Data.OpenShrinkFileCommand, Source={StaticResource Shell}}" />
+                <MenuItem Header="ファイルの場所を開く" CommandParameter="{Binding}" Command="{Binding Data.RevealShrinkFileCommand, Source={StaticResource Shell}}" />
+            </ContextMenu>
+            <ContextMenu x:Key="KeptMenu" Style="{StaticResource DarkContextMenu}">
+                <MenuItem Header="変換したものを開く" FontWeight="Bold" CommandParameter="{Binding}" Command="{Binding Data.OpenShrinkFileCommand, Source={StaticResource Shell}}" />
+                <MenuItem Header="変換前を開く" CommandParameter="{Binding}" Command="{Binding Data.OpenShrinkOriginalCommand, Source={StaticResource Shell}}" />
+                <MenuItem Header="ファイルの場所を開く" CommandParameter="{Binding}" Command="{Binding Data.RevealShrinkFileCommand, Source={StaticResource Shell}}" />
+            </ContextMenu>
             <Style x:Key="Card" TargetType="Border">
                 <Setter Property="CornerRadius" Value="16" />
                 <Setter Property="Padding" Value="18,14" />
@@ -73,6 +84,7 @@
                 <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
                 <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
                 <Setter Property="AutomationProperties.Name" Value="{Binding Name}" />
+                <EventSetter Event="MouseDoubleClick" Handler="OnRowDoubleClick" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ListBoxItem">
@@ -174,8 +186,13 @@
                                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="小さくできるファイル">
                             <ListBox.ItemTemplate>
                                 <DataTemplate DataType="{x:Type vm:ShrinkRow}">
-                                    <DockPanel>
+                                    <DockPanel Background="Transparent" ContextMenu="{StaticResource CandidateMenu}">
                                         <CheckBox DockPanel.Dock="Left" Margin="0,0,14,0" VerticalAlignment="Center" IsChecked="{Binding IsChosen}" AutomationProperties.Name="{Binding Name}" />
+                                        <Border DockPanel.Dock="Left" Width="64" Height="40" Margin="0,0,12,0" VerticalAlignment="Center" CornerRadius="6" Background="{DynamicResource Surface2Brush}">
+                                            <Border CornerRadius="6" RenderOptions.BitmapScalingMode="HighQuality">
+                                                <Border.Background><ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" /></Border.Background>
+                                            </Border>
+                                        </Border>
                                         <StackPanel DockPanel.Dock="Right" Margin="12,0,0,0">
                                             <TextBlock HorizontalAlignment="Right" Text="{Binding SizeText}" />
                                             <TextBlock HorizontalAlignment="Right" FontSize="13" Foreground="{DynamicResource SuccessBrush}" Text="{Binding SavingText}" />
@@ -221,7 +238,12 @@
                              HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="元に戻せるもの">
                         <ListBox.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:ShrinkKeptRow}">
-                                <DockPanel>
+                                <DockPanel Background="Transparent" ContextMenu="{StaticResource KeptMenu}" ToolTip="ダブルクリックで、変換したものを開く">
+                                        <Border DockPanel.Dock="Left" Width="64" Height="40" Margin="0,0,12,0" VerticalAlignment="Center" CornerRadius="6" Background="{DynamicResource Surface2Brush}">
+                                            <Border CornerRadius="6" RenderOptions.BitmapScalingMode="HighQuality">
+                                                <Border.Background><ImageBrush ImageSource="{Binding Thumbnail}" Stretch="UniformToFill" /></Border.Background>
+                                            </Border>
+                                        </Border>
                                     <Button DockPanel.Dock="Right" Margin="14,0,0,0" Padding="12,5" Style="{StaticResource GhostButton}" Content="元に戻す" IsEnabled="{Binding IsConnected}" CommandParameter="{Binding}"
                                             Command="{Binding DataContext.RestoreShrunkCommand, RelativeSource={RelativeSource AncestorType=ListBox}}" />
                                     <TextBlock DockPanel.Dock="Right" Margin="14,0,0,0" VerticalAlignment="Center" Style="{StaticResource Note}" Text="{Binding StateText}" />

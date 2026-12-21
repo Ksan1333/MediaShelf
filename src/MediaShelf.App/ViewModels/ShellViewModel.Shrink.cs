@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -8,6 +9,7 @@ using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Features;
 using MediaShelf.Core.Jobs;
+using MediaShelf.Core.Platform;
 using MediaShelf.Organizing;
 
 namespace MediaShelf.App.ViewModels;
@@ -37,9 +39,45 @@ public sealed partial class ShrinkKindCard(ShrinkKind kind, string title, string
     public partial bool IsChosen { get; set; }
 }
 
+/// <summary>
+/// 容量を減らすの 1 行。絵は、初めて画面に出たときに読む。ダブルクリックで開く。
+/// 2026-12-21 ユーザー「元に戻せるものをダブルタップとかで開けるようにしてほしい。後はサムネも表示してほしい」
+/// </summary>
+/// <param name="filePath">絵を出し、開くファイル（null ならどちらもしない）。</param>
+public abstract class ShrinkFileRow(string? filePath, Action<ShrinkFileRow>? requestThumbnail) : ObservableObject
+{
+    private BitmapSource? _thumbnail;
+    private bool _thumbnailRequested;
+
+    public string? FilePath { get; } = filePath;
+
+    public BitmapSource? Thumbnail
+    {
+        get
+        {
+            if (!_thumbnailRequested && FilePath is not null && requestThumbnail is not null)
+            {
+                _thumbnailRequested = true;
+                requestThumbnail(this);
+            }
+            return _thumbnail;
+        }
+    }
+
+    /// <summary>頼んだ絵を読まなかった（通り過ぎた）: 次に画面に出たとき、もう一度頼む。</summary>
+    internal void AskThumbnailAgain() => _thumbnailRequested = false;
+
+    internal void SetThumbnail(BitmapSource? image)
+    {
+        _thumbnail = image;
+        OnPropertyChanged(nameof(Thumbnail));
+    }
+}
+
 /// <summary>変換すると小さくなりそうなファイルの 1 行。</summary>
 /// <param name="fit">動画を縮める先（縮めないなら null）。</param>
-public sealed partial class ShrinkRow(ShrinkCandidate file, ShrinkKind kind, ShrinkFit? fit, Action changed) : ObservableObject
+public sealed partial class ShrinkRow(ShrinkCandidate file, ShrinkKind kind, ShrinkFit? fit, Action changed, Action<ShrinkFileRow>? requestThumbnail = null)
+    : ShrinkFileRow(file.Path, requestThumbnail)
 {
     public ShrinkCandidate File { get; } = file;
 
@@ -59,10 +97,14 @@ public sealed partial class ShrinkRow(ShrinkCandidate file, ShrinkKind kind, Shr
     partial void OnIsChosenChanged(bool value) => changed();
 }
 
-/// <summary>「変換前」に残している元のファイルの 1 行。</summary>
-public sealed class ShrinkKeptRow(KeptOriginal kept, DateTime nowUtc, int days)
+/// <summary>「変換前」に残している元のファイルの 1 行。絵と、ダブルクリックで開くのは変換したほう（できを確かめる）。</summary>
+public sealed class ShrinkKeptRow(KeptOriginal kept, DateTime nowUtc, int days, Action<ShrinkFileRow>? requestThumbnail = null)
+    : ShrinkFileRow(kept.MadeFullPath, requestThumbnail)
 {
     public ShrinkJob Job { get; } = kept.Job;
+
+    /// <summary>「変換前」に残している元のファイル（ドライブがつながっていなければ null）。</summary>
+    public string? OriginalPath { get; } = kept.FullPath;
 
     public string Name { get; } = Path.GetFileName(kept.Job.SourcePath);
 
@@ -246,6 +288,67 @@ public sealed partial class ShellViewModel
         RaiseShrinkChoice();
     }
 
+    // ---- 行の絵と、開く ----
+
+    private Action<ShrinkFileRow>? _requestShrinkThumbnail;
+
+    private Action<ShrinkFileRow>? RequestShrinkThumbnail => _thumbnails is null ? null : _requestShrinkThumbnail ??= row => _ = LoadShrinkThumbnailAsync(row);
+
+    private async Task LoadShrinkThumbnailAsync(ShrinkFileRow row)
+    {
+        if (row.FilePath is not { } path || _thumbnails is not { } thumbnails)
+            return;
+        string? stamp = null;
+        string? Stamp() => stamp ??= File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks.ToString(CultureInfo.InvariantCulture) : null;
+        try
+        {
+            row.SetThumbnail(await ReadThumbnailAsync(() => Stamp() is { } s ? thumbnails.LoadCachedFile(path, s) : null,
+                () => Stamp() is { } s ? thumbnails.MakeFile(path, s) : null));
+        }
+        catch (OperationCanceledException)
+        {
+            row.AskThumbnailAgain();
+        }
+    }
+
+    /// <summary>行のファイルを、いつものアプリで開く（元に戻せるものは、変換したほう）。</summary>
+    [RelayCommand]
+    private void OpenShrinkFile(ShrinkFileRow? row)
+    {
+        if (row?.FilePath is { } path)
+            OpenShrinkPath(path);
+        else if (row is ShrinkKeptRow)
+            StatusText = "ドライブがつながっていません";
+    }
+
+    /// <summary>「変換前」に残している元のファイルを開く（見比べる）。</summary>
+    [RelayCommand]
+    private void OpenShrinkOriginal(ShrinkKeptRow? row)
+    {
+        if (row?.OriginalPath is { } path)
+            OpenShrinkPath(path);
+        else if (row is not null)
+            StatusText = "ドライブがつながっていません";
+    }
+
+    [RelayCommand]
+    private void RevealShrinkFile(ShrinkFileRow? row)
+    {
+        if (row?.FilePath is { } path)
+            ShowPlaceOf(path);
+    }
+
+    private void OpenShrinkPath(string path)
+    {
+        var name = Path.GetFileName(path);
+        OpenInBackground(() => _opener.Open(path), result => result switch
+        {
+            OpenResult.Opened => $"「{name}」を開きました",
+            OpenResult.NotFound => $"見つかりません: {path}",
+            _ => $"開けませんでした: {path}",
+        });
+    }
+
     // ---- 調べるフォルダー ----
 
     public IReadOnlyList<string> ShrinkFolders => [.. _shrinkFolders];
@@ -287,7 +390,7 @@ public sealed partial class ShellViewModel
     {
         var (kind, fit) = (ChosenShrink, ActiveFit(ChosenShrink));
         ShrinkRows = _shrinkSurvey is { } survey
-            ? [.. survey.Candidates.Where(c => c.SavingOf(kind, fit is not null) > 0).OrderByDescending(c => c.SavingOf(kind, fit is not null)).Select(c => new ShrinkRow(c, kind, fit, RaiseShrinkChoice))] : [];
+            ? [.. survey.Candidates.Where(c => c.SavingOf(kind, fit is not null) > 0).OrderByDescending(c => c.SavingOf(kind, fit is not null)).Select(c => new ShrinkRow(c, kind, fit, RaiseShrinkChoice, RequestShrinkThumbnail))] : [];
         OnPropertyChanged(nameof(CanFitShrink));
         ShowShrinkSavings();
         FocusedShrink = ShrinkRows.FirstOrDefault();
@@ -487,7 +590,7 @@ public sealed partial class ShellViewModel
     private void ShowKeptOriginals(IReadOnlyList<KeptOriginal> kept, long freed)
     {
         _shrinkFreed = freed;
-        KeptOriginals = [.. kept.Select(k => new ShrinkKeptRow(k, DateTime.UtcNow, _shrinkKeepDays))];
+        KeptOriginals = [.. kept.Select(k => new ShrinkKeptRow(k, DateTime.UtcNow, _shrinkKeepDays, RequestShrinkThumbnail))];
         OnPropertyChanged(nameof(ShrinkFreedText));
         RefreshCare();
     }
@@ -697,6 +800,8 @@ public sealed partial class ShellViewModel
             return picture;
         }
         (TrialAfter, TrialBefore) = (Sample(8), Sample(0));
+        foreach (var (row, i) in ShrinkRows.Cast<ShrinkFileRow>().Concat(KeptOriginals).Select((r, i) => (r, i)))
+            row.SetThumbnail(Sample((byte)(i * 20)));
         (TrialBeforeText, TrialAfterText) = ("元 24 Mbps", "変換後 8.3 Mbps");
         TrialText = "真ん中の線を動かして見比べます。18.2 GB → 約 6.3 GB";
         RefreshCare();

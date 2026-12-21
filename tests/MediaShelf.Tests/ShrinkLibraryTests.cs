@@ -297,6 +297,10 @@ public sealed class ShrinkLibraryTests : IDisposable
         Assert.Equal(["1 件を変換しますか？"], dialogs.Asked);
         Assert.Empty(shell.ShrinkRows);
         Assert.Equal(("あと 30 日", false), (Assert.Single(shell.KeptOriginals).StateText, shell.CanDeleteOriginals));
+        // ダブルクリックで開くのは変換したもの、右クリックの「変換前を開く」は残した元のファイル（2026-12-21 ユーザー希望）
+        var keptRow = shell.KeptOriginals.Single();
+        Assert.Equal((Path.Combine(_drive, "架空の旅.mp4"), Path.Combine(_drive, @"変換前\架空の旅.mov")), (keptRow.FilePath, keptRow.OriginalPath));
+        Assert.Null(keptRow.Thumbnail); // 絵を作る道具がないときは、頼まずに空のまま
         shell.SelectedNav = shell.NavItems.First(n => n.IsGallery && n.Label == "動画");
         Assert.Equal("架空の旅.mp4", Assert.Single(shell.Works).Work.SourcePath);
 
