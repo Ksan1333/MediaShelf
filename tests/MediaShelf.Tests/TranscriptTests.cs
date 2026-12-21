@@ -48,6 +48,8 @@ public sealed class TranscriptTests : IDisposable
         public Action<CancellationToken>? While { get; set; }
         public string ModelName => "fake";
         public bool UsesGpu => true;
+        public bool Adult { get; set; }
+        public List<bool> AdultHeard { get; } = [];
 
         public bool TakeSound(string path, CancellationToken cancel)
         {
@@ -59,6 +61,7 @@ public sealed class TranscriptTests : IDisposable
 
         public IReadOnlyList<SpokenLine> Listen(Action<double> progress, CancellationToken cancel)
         {
+            AdultHeard.Add(Adult);
             While?.Invoke(cancel);
             progress(0.5);
             return [new(1000, 2500, "今日は架空の島に来ています"), new(872_000, 875_000, "海に沈む夕日がきれい")];
@@ -236,6 +239,55 @@ public sealed class TranscriptTests : IDisposable
         Assert.False(shell.IsTranscribing);
         Assert.All(tracks, t => Assert.NotNull(_library.GetTranscript(t.Path)));
         Assert.Contains("文字に起こしました", shell.StatusText);
+    }
+
+    /// <summary>R18 の作品だけ、言葉と書き方の手がかりを渡して、聞き違いを直し ♡ を付ける（2026-12-21）。</summary>
+    [Fact]
+    public async Task AdultWorks_GetTheAdultWording_OthersDoNot()
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new ShellFileOpener(_ => null), new WpfDialogService(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        shell.SetFeature(Feature.Transcripts, true);
+        shell.IsWhisperInstalled = true;
+        var voice = shell.Works.First(w => w.Work.Kind == MediaKind.Audio && w.Work.Unit == WorkUnit.Folder);
+        var video = shell.Works.First(w => w.Work.Kind == MediaKind.Video && w.Work.Unit == WorkUnit.File && w.Work.EffectiveAgeRating != AgeRating.R18);
+        _library.SetWorkAgeRating(voice.Work, AgeRating.R18);
+        shell.Reload();
+        voice = shell.Works.First(w => w.Work.Id == voice.Work.Id);
+        Assert.Equal(AgeRating.R18, voice.Work.EffectiveAgeRating);
+
+        await shell.TranscribeWorksCommand.ExecuteAsync(voice); // フォルダーの作品の中の曲は、どれも R18
+        Assert.NotEmpty(_fake.AdultHeard);
+        Assert.All(_fake.AdultHeard, Assert.True);
+        _fake.AdultHeard.Clear();
+        await shell.TranscribeWorksCommand.ExecuteAsync(shell.Works.First(w => w.Work.Id == video.Work.Id));
+        Assert.Equal([false], _fake.AdultHeard);
+    }
+
+    [Fact]
+    public void AdultWording_FixesMishearings_AndAddsHearts()
+    {
+        Assert.Equal("アクメきちゃう♡", AdultSpeech.Touch("悪夢きちゃう"));
+        Assert.Equal("イクイク♡", AdultSpeech.Touch("行く行く"));
+        Assert.Equal("あっ♡あっ♡あっ♡", AdultSpeech.Touch("あっ、あっ、あっ"));
+        Assert.Equal("んっ…♡はぁ…♡", AdultSpeech.Touch("んっ… はぁ…"));
+        Assert.Equal("あ゛っ♡", AdultSpeech.Touch("あ゛っ"));
+        Assert.Equal("気持ちいい♡", AdultSpeech.Touch("気持ちいい。"));
+        Assert.Equal("お゛ぉっ♡", AdultSpeech.Touch("お゛ぉっ♡")); // Whisper が付けた ♡ はそのまま
+        Assert.Equal("今日はいい天気ですね。", AdultSpeech.Touch("今日はいい天気ですね。")); // ふつうの文は変えない
+        Assert.Equal([new SpokenLine(1, 2, "イっちゃう♡")], AdultSpeech.Touch([new SpokenLine(1, 2, "行っちゃう")]));
+
+        // 引数: 手がかりは --max-context より長く（その枠が手がかりで埋まり、前の文は混ぜない）。日本語なので引数のファイルで渡す
+        var arguments = WhisperTranscriber.Arguments(true, adult: true);
+        Assert.Equal(AdultSpeech.Prompt, arguments[arguments.ToList().IndexOf("--prompt") + 1]);
+        Assert.Equal(AdultSpeech.PromptTokens.ToString(System.Globalization.CultureInfo.InvariantCulture), arguments[arguments.ToList().IndexOf("--max-context") + 1]);
+        Assert.Contains("--carry-initial-prompt", arguments);
+        Assert.True(AdultSpeech.Prompt.Length > AdultSpeech.PromptTokens * 2); // 日本語は 1 字 1 トークン以上
+        Assert.DoesNotContain("--prompt", WhisperTranscriber.Arguments(true));
+        var file = AdultSpeech.ResponseFile(["--model", "a b", "--prompt", "んっ…♡"]);
+        Assert.Equal("--model\na b\n--prompt\nんっ…♡\n", file);
+        Assert.DoesNotContain('\r', file);
     }
 
     /// <summary>起こした作品のカードに「文字」の札が出て、絞り込みで起こしたもの・まだのものに分けられる（2026-12-21）。</summary>

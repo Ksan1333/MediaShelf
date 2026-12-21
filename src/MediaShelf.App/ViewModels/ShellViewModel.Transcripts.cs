@@ -11,6 +11,7 @@ using MediaShelf.Core.Catalog;
 using MediaShelf.Core.Features;
 using MediaShelf.Core.Jobs;
 using MediaShelf.Core.Model;
+using MediaShelf.Data;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -114,6 +115,8 @@ public partial class ShellViewModel
         IProgress<(string Path, string? Problem)> finished = new Progress<(string Path, string? Problem)>(f => Transcribed(f.Path, f.Problem)); // 画面のスレッドに届く
         IndexResult? result = null;
         string? error = null;
+        var (works, roots) = (_allWorks, _roots);
+        var adult = await Task.Run(() => AdultPaths(due, works, roots)); // R18 の作品のファイル（言葉と書き方を変える）
         var job = Jobs.Queue.AddOnce("動画と音声を文字に起こす", priority, turns =>
         {
             JobDisks.Forget();
@@ -122,7 +125,7 @@ public partial class ShellViewModel
                 result = BackgroundIo.Run(() => _library.Transcribe(due, () => Create is { Run.IsActive: true },
                     p => turns.Report(100 * (p.Done + (p.Part ?? 0)) / due.Count,
                         $"{p.Done + 1:N0} / {due.Count:N0} 本{(p.Part is { } part ? $"・{part * 100:0}%" : "・生成が終わるのを待っています")}"),
-                    (path, problem) => finished.Report((path, problem)), turns, turns.Cancel));
+                    (path, problem) => finished.Report((path, problem)), turns, turns.Cancel, adult.Contains));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -151,6 +154,32 @@ public partial class ShellViewModel
         RefreshTranscript();
         await LoadSpeechMarksAsync(); // 止めた・待っていた分の「起こし中」を外す
         await RefreshContentIndexStateAsync();
+    }
+
+    /// <summary>R18 の作品（ファイルの作品・束の作品・中にあるフォルダーの作品）のファイル。年齢区分はカードの札と同じ（手で決めた値 → AI → フォルダーの既定）。</summary>
+    internal static HashSet<string> AdultPaths(IReadOnlyCollection<string> paths, IReadOnlyList<WorkSummary> works, IReadOnlyList<RootStatus> roots)
+    {
+        var adult = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var found = LibraryService.FindWorksByPath(paths, works, roots);
+        var rootPaths = roots.Where(r => r.CurrentPath is { Length: > 0 }).GroupBy(r => r.Root.Id).ToDictionary(g => g.Key, g => g.First().CurrentPath!, StringComparer.Ordinal);
+        var folders = works.Where(w => w.Unit == WorkUnit.Folder && w.EffectiveAgeRating == AgeRating.R18)
+            .Select(w => MarkKeyOf(w, rootPaths)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        foreach (var path in paths)
+        {
+            if (found.TryGetValue(path, out var work) ? work.EffectiveAgeRating == AgeRating.R18 : InFolder(CatalogStore.PathKey(path)))
+                adult.Add(path);
+        }
+        return adult;
+
+        bool InFolder(string key)
+        {
+            for (var end = key.LastIndexOf('\\'); end > 0; end = key.LastIndexOf('\\', end - 1))
+            {
+                if (folders.Contains(key[..end]))
+                    return true;
+            }
+            return false;
+        }
     }
 
     private void Transcribed(string path, string? problem)

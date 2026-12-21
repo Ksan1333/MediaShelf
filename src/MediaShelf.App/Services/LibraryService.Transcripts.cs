@@ -70,9 +70,10 @@ public sealed partial class LibraryService
     /// <summary>文字に起こす（UI スレッドの外で呼ぶ）。1 つごとに残す。</summary>
     /// <param name="gpuBusy">「作る」が GPU を使っている。使い始めたら譲り、終わったらそのファイルの初めからやり直す。</param>
     /// <param name="finished">1 つ終わるたびに（起こせなかったものは理由つき）。</param>
+    /// <param name="adult">R18 の作品のファイルか（言葉と書き方を変える。AdultSpeech）。</param>
     /// <exception cref="IOException">文字起こしのプログラムが動かない（ほかのファイルも同じなので、そこで止める）。</exception>
     public IndexResult Transcribe(IReadOnlyList<string> paths, Func<bool> gpuBusy, Action<TranscribeProgress>? progress = null, Action<string, string?>? finished = null,
-        JobTurns? turns = null, CancellationToken cancel = default)
+        JobTurns? turns = null, CancellationToken cancel = default, Func<string, bool>? adult = null)
     {
         var transcriber = TranscriberFactory() ?? throw new IOException("文字起こしのプログラムが入っていません");
         void Use(Func<IReadOnlyList<JobResource>> resources, Action work)
@@ -104,6 +105,7 @@ public sealed partial class LibraryService
                         }
                         progress?.Invoke(new(done, 0));
                         watch.Restart();
+                        transcriber.Adult = adult?.Invoke(path) == true;
                         var hasSound = false;
                         Use(() => JobDisks.For(path), () => hasSound = transcriber.TakeSound(path, cancel));
                         if (!hasSound)

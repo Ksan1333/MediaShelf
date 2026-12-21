@@ -25,6 +25,13 @@ public interface ITranscriber
 
     /// <summary>直前の Listen の記録（音の長さ・声と判定した所など。ファイルの名前は入れない）。transcribe.log に残す。</summary>
     string Note => "";
+
+    /// <summary>次に聞くファイルが R18 の作品か（言葉の手がかりと書き方を変える。<see cref="AdultSpeech"/>）。</summary>
+    bool Adult
+    {
+        get => false;
+        set { }
+    }
 }
 
 /// <summary>
@@ -130,13 +137,15 @@ public static class WhisperTools
 /// </summary>
 public sealed partial class WhisperTranscriber(string ffmpeg, string program, string models, bool gpu) : ITranscriber
 {
-    private const string Sound = "work.wav", Output = "work";
+    private const string Sound = "work.wav", Output = "work", ArgsFile = "work.args";
 
     public string ModelName => gpu ? "large-v3" : "large-v3-turbo";
 
     public bool UsesGpu => gpu;
 
     public string Note { get; private set; } = "";
+
+    public bool Adult { get; set; }
 
     public bool TakeSound(string path, CancellationToken cancel)
     {
@@ -158,7 +167,7 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
             File.Delete(result);
             var minutes = Math.Max(0, new FileInfo(Path.Combine(models, Sound)).Length - 44) / 32_000.0 / 60; // 16 kHz・16 bit・1 ch
             double? kept = null;
-            var (code, errors) = ToolProcess.Run(program, Arguments(gpu), models, line =>
+            var (code, errors) = Run(Arguments(gpu, adult: Adult), line =>
             {
                 if (ProgressPattern().Match(line) is { Success: true } match)
                     progress(Percent(match) / 100.0);
@@ -167,28 +176,41 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
                     voice.Add(said.Value.Trim()); // 声と判定した区間の数・長さ（話し声を捨てていないかを、あとで確かめる）
                     kept ??= KeptShare(said.Value);
                 }
-            }, cancel);
+            });
             Note = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"音 {minutes:0.0} 分 | {string.Join(" | ", voice)}");
             if (code == 0 && kept < TooLittleVoice)
             {
                 // 2026-12-21: 喘ぎ声・BGM の多い動画では、声の判定が音の 98% を「声ではない」と捨て、25 分のうち初めの 1 分しか文字にならなかった。
                 // 残った声が少なすぎるときは、声の判定を使わずに全部を聞き直す（ふつうの会話の動画は、今までどおり判定して無音・音楽で文を作らせない）
                 File.Delete(result);
-                (code, errors) = ToolProcess.Run(program, Arguments(gpu, voiceOnly: false), models, line =>
+                (code, errors) = Run(Arguments(gpu, voiceOnly: false, adult: Adult), line =>
                 {
                     if (ProgressPattern().Match(line) is { Success: true } match)
                         progress(Percent(match) / 100.0);
-                }, cancel);
+                });
                 Note += " | 声が少ないので、判定なしで聞き直した";
             }
+            if (Adult)
+                Note += " | R18 の書き方";
             if (code != 0 || !File.Exists(result))
                 throw new IOException($"文字起こしのプログラムが {code} で終わりました: {errors.Split('\n').LastOrDefault()}");
-            return Parse(File.ReadAllBytes(result));
+            var lines = Parse(File.ReadAllBytes(result));
+            return Adult ? AdultSpeech.Touch(lines) : lines;
         }
         finally
         {
             File.Delete(Path.Combine(models, Sound));
+            File.Delete(Path.Combine(models, ArgsFile));
             File.Delete(result);
+        }
+
+        (int Code, string Errors) Run(IReadOnlyList<string> arguments, Action<string> line)
+        {
+            if (arguments.All(a => System.Text.Ascii.IsValid(a)))
+                return ToolProcess.Run(program, arguments, models, line, cancel);
+            // 日本語の手がかりは、コマンド行では今のコードページに化けるので、引数のファイル（UTF-8）で渡す
+            File.WriteAllText(Path.Combine(models, ArgsFile), AdultSpeech.ResponseFile(arguments), AdultSpeech.Utf8);
+            return ToolProcess.Run(program, ["@" + ArgsFile], models, line, cancel);
         }
     }
 
@@ -205,13 +227,16 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
             ? (double)to / from : null;
 
     /// <param name="voiceOnly">声の判定（VAD）で、声の所だけを聞く。</param>
-    internal static IReadOnlyList<string> Arguments(bool gpu, bool voiceOnly = true) =>
+    /// <param name="adult">R18 の作品: 言葉と書き方の手がかりを渡す（前の文は混ぜず、手がかりだけを毎回使う）。</param>
+    internal static IReadOnlyList<string> Arguments(bool gpu, bool voiceOnly = true, bool adult = false) =>
     [
         "--model", gpu ? WhisperTools.Accurate : WhisperTools.Fast, "--file", Sound,
         .. voiceOnly ? (string[])["--vad", "--vad-model", WhisperTools.Voice, "--vad-min-silence-duration-ms", "2000", "--vad-speech-pad-ms", "400"] : [],
         "--language", "auto", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
-        // 前の文を次の手がかりにしない（2026-12-21: 同じ文を 283 回繰り返したり、初めの 1〜2 分のあとは何も出なくなったりしていた）
-        "--max-context", "0",
+        // 前の文を次の手がかりにしない（2026-12-21: 同じ文を 283 回繰り返したり、初めの 1〜2 分のあとは何も出なくなったりしていた）。
+        // R18 は手がかりだけを毎回使う: 手がかりを --max-context より長くしておくと、その枠が手がかりで埋まり、前の文は入らない（whisper.cpp b5907 の whisper_full_with_state）
+        .. adult ? (string[])["--max-context", AdultSpeech.PromptTokens.ToString(System.Globalization.CultureInfo.InvariantCulture), "--carry-initial-prompt", "--prompt", AdultSpeech.Prompt]
+            : ["--max-context", "0"],
         // 声の区切り（上の voiceOnly。2026-12-21）: whisper.cpp の初期値（0.1 秒の無音で切り、前後に 0.03 秒）では話し声が細かくちぎれる。
         // faster-whisper の初期値と同じく、2 秒の無音で区切り、前後に 0.4 秒足す
         "--threads", (gpu ? 4 : Math.Max(1, Environment.ProcessorCount / 2)).ToString(System.Globalization.CultureInfo.InvariantCulture),
