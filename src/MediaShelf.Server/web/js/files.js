@@ -702,13 +702,42 @@ const letGo = (el) => el.querySelectorAll('video, audio').forEach((m) => { m.pau
 /** PC で文字に起こした動画には、起こした文を字幕で出す（2026-12-21。起こしていなければ何も足さない）。 */
 async function addSubtitles(e, path) {
   const url = e.subs ?? `/api/subtitles?${qs({ root: rootOf(e), path, v: ver(e) })}`;   // 保存したものは、いっしょに入れた字幕
-  let ok = false;
-  try { ok = (await fetch(url, { method: 'GET', credentials: 'same-origin' })).ok; } catch { return; }
-  const video = viewer?.el.querySelector('video.fv-video');
-  if (!ok || !video || viewer.files[viewer.i] !== e || video.querySelector('track')) return;
+  let lines;
+  try {
+    const r = await fetch(url, { method: 'GET', credentials: 'same-origin' });
+    if (!r.ok) return;
+    lines = parseVtt(await r.text());
+  } catch { return; }
+  const v = viewer, video = v?.el.querySelector('video.fv-video');
+  if (!video || v.files[v.i] !== e || video.querySelector('track')) return;
   video.insertAdjacentHTML('beforeend', `<track kind="subtitles" srclang="ja" label="文字起こし" default src="${esc(url)}">`);
   const track = video.textTracks[0];
   if (track) track.mode = 'showing';
+  if (!lines.length) return;
+  // 起こした文の一覧（PC の「文字」の欄と同じ。押した文の所から見る）
+  v.el.querySelector('.fv-actions')?.insertAdjacentHTML('beforebegin', `<details class="fv-lines"><summary>起こした文（${lines.length.toLocaleString()} 行）</summary>
+    <ol>${lines.map((l, i) => `<li><button type="button" data-line="${i}"><span class="t">${clock(l.from)}</span>${esc(l.text)}</button></li>`).join('')}</ol></details>`);
+  const list = v.el.querySelector('.fv-lines'), bar = v.el.querySelector('.bottombar');
+  // 下の帯が高くなった分、動画を上へ詰める（再生のつまみに帯を重ねない）
+  v.fit = new ResizeObserver(() => v.el.style.setProperty('--bars', `calc(var(--safe-t) + 56px) 0 ${bar.offsetHeight}px`));
+  v.fit.observe(bar);
+  list.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-line]');
+    if (!b) return;
+    video.currentTime = lines[Number(b.dataset.line)].from + 0.05;   // ちょうど境目だと、前の文の字幕も重なって出る
+    video.play().catch(() => {});
+  });
+  let shown = -1;
+  video.addEventListener('timeupdate', () => {
+    const t = video.currentTime, at = lines.findIndex((l) => l.from <= t && t < l.to);
+    if (at === shown) return;
+    list.querySelector('.now')?.classList.remove('now');
+    shown = at;
+    const b = at >= 0 ? list.querySelector(`[data-line="${at}"]`) : null;
+    if (!b) return;
+    b.classList.add('now');
+    if (list.open) b.scrollIntoView({ block: 'nearest' });
+  });
 }
 export function closeFileViewer() {
   if (!viewer) return;
@@ -834,6 +863,9 @@ function drawViewer() {
   else if (e.kind === 'video') stage = `<video class="fv-video" controls autoplay playsinline preload="metadata" src="${esc(v.play === 'lite' ? `/api/lite?${qs({ root: rootOf(e), path, v: ver(e) })}` : srcOf(e))}"></video>`;
   else stage = `<div class="fv-msg">${icon.file(48)}<p>この種類のファイルはここでは表示できません。</p></div>`;
   letGo(v.el);
+  v.fit?.disconnect();
+  v.fit = null;
+  v.el.style.removeProperty('--bars');
   if (e.kind === 'video' && (!e.src || e.subs)) addSubtitles(e, path);
   const media = isMedia(e);
   const canShare = media && typeof navigator.canShare === 'function';

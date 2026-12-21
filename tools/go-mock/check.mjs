@@ -1,7 +1,7 @@
 // MediaShelf Go の画面を headless の Edge で動かして確かめる（2026-12-17）。窓は出さない。依存なし。
 // 使い方: node tools/go-mock/check.mjs [--shots <フォルダー>]   （--shots で画面の絵も残す）
 // 見ること: 下のメニュー・サイドバー・ダーク、メディア別・作者別・漫画の棚・新着の作品が開けること、作る、オフライン保存（動画は途中からの再生の範囲も）、ゲームの準備、外出先、画面のエラーが 0 件。
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,7 +13,11 @@ const edge = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C
 if (!edge) { console.error('Edge が見つかりません'); process.exit(2); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PORT = 8790;
-const server = spawn(process.execPath, [path.join(here, 'server.mjs'), '--port', String(PORT), '--paired'], { stdio: 'ignore' });
+// 字幕の一覧を確かめる 2 秒の本物の動画（ffmpeg があるときだけ）
+const sample = path.join(os.tmpdir(), 'msgo-check-sample.mp4');
+const ffmpeg = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=0x3B5BA9:s=320x240:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', sample], { stdio: 'ignore' });
+const hasSample = ffmpeg.status === 0 && fs.existsSync(sample);
+const server = spawn(process.execPath, [path.join(here, 'server.mjs'), '--port', String(PORT), '--paired'], { stdio: 'ignore', env: { ...process.env, MSGO_SAMPLE_MP4: hasSample ? sample : '' } });
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'msgo-check-'));
 const browser = spawn(edge, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 let port;
@@ -120,6 +124,16 @@ try {
   await go('#/files'); await until(`document.querySelector('.list.files .item')`);
   await js(`document.querySelector('.list.files .item').click()`); await until(`document.querySelector('.crumbs')`);
   const top = await js(`location.hash`);
+  if (hasSample) {
+    await go(`${top}/2026-08 海辺の旅`); await until(`document.querySelector('.ftile[aria-label="IMG_2117.MOV"]')`);
+    await press('.ftile[aria-label="IMG_2117.MOV"]');
+    await check('文字に起こした動画は、起こした文の一覧を出す', await until(`document.querySelectorAll('.fview .fv-lines [data-line]').length === 2 && !!document.querySelector('.fview video track')`));
+    await js(`document.querySelector('.fview .fv-lines').open = true`); await sleep(300);
+    await check('起こした文を開いても、動画に下の帯を重ねない', await js(`document.querySelector('.fview video').getBoundingClientRect().bottom <= document.querySelector('.fview .bottombar').getBoundingClientRect().top + 1`));
+    await js(`document.querySelector('.fview .fv-lines [data-line="1"]').click()`);
+    await check('起こした文を押すと、その所から再生する', await until(`document.querySelector('.fview video').currentTime >= 1`));
+    await js(`history.back()`); await sleep(300);
+  } else console.log('  （ffmpeg がないので、動画の起こした文の一覧は確かめない）');
   await go(`${top}/a/b/c`); await until(`history.state?.trail?.length === 5`);
   await check('深いフォルダーへ飛んでも、途中の親が並ぶ', (await trail()) === ['#/files', top, `${top}/a`, `${top}/a/b`, `${top}/a/b/c`].join(' > '));
   await js(`history.back()`); await at(`${top}/a/b`);

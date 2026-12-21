@@ -1,6 +1,7 @@
 // MediaShelf Go の仮サーバー：転送（PC のフォルダー）の API。MediaRelay の API と同じ道・同じ中身（設計書 4 章）を、架空のフォルダーで返す。
 // 本物の写真や名前は使わない（フォルダー・ファイルの名前は架空、画像は SVG で描いた絵）。
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 
 const T0 = Date.parse('2026-11-30T12:00:00+09:00');
 const day = 864e5;
@@ -108,6 +109,9 @@ export async function handleFiles(req, res, p, url, send) {
     const entries = [...folder.values()].map(({ color, data, ...e }) => e);
     return send(res, 200, { root: rootJson(r), path, entries }), true;
   }
+  if (p === '/api/subtitles' && (q.get('path') ?? '').endsWith('IMG_2117.MOV')) {   // 文字に起こした動画の見本
+    return send(res, 200, 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n波の音が聞こえます\n\n00:00:01.000 --> 00:00:02.000\nもうすぐ日が沈みます\n\n', 'text/vtt; charset=utf-8'), true;
+  }
   if (p === '/api/subtitles') {   // 文字に起こした曲の見本（1 曲目だけ。ほかは起こしていない）
     if (!(q.get('path') ?? '').endsWith('01_架空の一曲目.mp3')) return send(res, 404, { error: 'no_subtitles', message: '文字に起こしていません' }), true;
     return send(res, 200, 'WEBVTT\n\n00:00:00.000 --> 00:10:00.000\n今日は架空の島に来ています\n\n', 'text/vtt; charset=utf-8'), true;
@@ -119,11 +123,14 @@ export async function handleFiles(req, res, p, url, send) {
     const extra = q.get('dl') ? { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(e.name)}` } : {};
     if (p === '/api/file' && e.kind === 'file') return send(res, 200, `架空のファイル：${e.name}\n`, 'text/plain; charset=utf-8', extra), true;
     // 作品の動画は 20 MB（中身は番号の並び）。8 MB ずつの保存と、途中からの再生の範囲を確かめる
-    if (p === '/api/file' && e.kind === 'video' && workRoots.has(Number(q.get('root')))) {
+    // 確かめる側が ffmpeg で作った 2 秒の本物の動画（字幕の一覧を確かめる。ffmpeg がなければ、ほかと同じ再生できない中身）
+    const sample = p === '/api/file' && e.name === 'IMG_2117.MOV' && process.env.MSGO_SAMPLE_MP4 && fs.existsSync(process.env.MSGO_SAMPLE_MP4) ? fs.readFileSync(process.env.MSGO_SAMPLE_MP4) : null;
+    if (sample || p === '/api/file' && e.kind === 'video' && workRoots.has(Number(q.get('root')))) {
+      const body = sample ?? BIG;
       const m = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? '');
-      if (!m) return send(res, 200, BIG, 'video/mp4', extra), true;
-      const from = Number(m[1]), to = Math.min(BIG.length - 1, m[2] ? Number(m[2]) : BIG.length - 1);
-      return send(res, 206, BIG.subarray(from, to + 1), 'video/mp4', { ...extra, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${from}-${to}/${BIG.length}` }), true;
+      if (!m) return send(res, 200, body, 'video/mp4', { ...extra, 'Accept-Ranges': 'bytes' }), true;
+      const from = Number(m[1]), to = Math.min(body.length - 1, m[2] ? Number(m[2]) : body.length - 1);
+      return send(res, 206, body.subarray(from, to + 1), 'video/mp4', { ...extra, 'Accept-Ranges': 'bytes', 'Content-Range': `bytes ${from}-${to}/${body.length}` }), true;
     }
     if (p === '/api/file' && e.kind === 'video') return send(res, 200, Buffer.alloc(16), 'video/mp4', extra), true;   // 再生できない中身（画面の「再生できない」を確かめる）
     if (p === '/api/file' && e.data) return send(res, 200, e.data, e.mime || 'application/octet-stream', extra), true;
