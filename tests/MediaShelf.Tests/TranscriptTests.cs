@@ -161,6 +161,7 @@ public sealed class TranscriptTests : IDisposable
         Assert.Throws<IOException>(() => WhisperTranscriber.Parse("{"u8.ToArray()));
         Assert.All(WhisperTranscriber.Arguments(true), a => Assert.True(Ascii.IsValid(a)));
         Assert.Contains("--max-context 0", string.Join(" ", WhisperTranscriber.Arguments(true)), StringComparison.Ordinal); // 前の文を手がかりにしない（繰り返し・途中で止まるのを防ぐ）
+        Assert.Contains("--vad-min-silence-duration-ms 2000 --vad-speech-pad-ms 400", string.Join(" ", WhisperTranscriber.Arguments(false)), StringComparison.Ordinal); // 話し声を細かくちぎらない
     }
 
     [Fact]

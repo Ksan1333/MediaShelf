@@ -161,8 +161,8 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
             {
                 if (ProgressPattern().Match(line) is { Success: true } match)
                     progress(int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) / 100.0);
-                else if (VoicePattern().IsMatch(line) && voice.Count < 6)
-                    voice.Add(line.Trim()); // 声と判定した所の数・長さ（全部捨てていないかを、あとで確かめる）
+                else if (VoicePattern().Match(line) is { Success: true } said && voice.Count < 8)
+                    voice.Add(said.Value.Trim()); // 声と判定した区間の数・長さ（話し声を捨てていないかを、あとで確かめる）
             }, cancel);
             Note = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"音 {minutes:0.0} 分 | {string.Join(" | ", voice)}");
             if (code != 0 || !File.Exists(result))
@@ -182,6 +182,9 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
         "--language", "auto", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
         // 前の文を次の手がかりにしない（2026-12-21: 同じ文を 283 回繰り返したり、初めの 1〜2 分のあとは何も出なくなったりしていた）
         "--max-context", "0",
+        // 声の区切り（2026-12-21）: whisper.cpp の初期値（0.1 秒の無音で切り、前後に 0.03 秒）では話し声が細かくちぎれ、25 分の動画で初めの 1 分しか
+        // 文字にならなかった。faster-whisper の初期値と同じく、2 秒の無音で区切り、前後に 0.4 秒足す
+        "--vad-min-silence-duration-ms", "2000", "--vad-speech-pad-ms", "400",
         "--threads", (gpu ? 4 : Math.Max(1, Environment.ProcessorCount / 2)).ToString(System.Globalization.CultureInfo.InvariantCulture),
     ];
 
@@ -210,6 +213,6 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
     [GeneratedRegex(@"progress\s*=\s*(\d+)%")]
     private static partial Regex ProgressPattern();
 
-    [GeneratedRegex(@"vad|speech segment|reduced audio", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(Final speech segments after filtering|detected \d+ speech segments|total duration of speech segments|Reduced audio from).*")]
     private static partial Regex VoicePattern();
 }
