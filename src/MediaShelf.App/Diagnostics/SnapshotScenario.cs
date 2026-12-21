@@ -1284,6 +1284,8 @@ public static class SnapshotScenario
         if (shell.Player is { } player)
         {
             WaitUntil(() => !player.IsLoading);
+            if (player.Error is not null)
+                return; // --demo の動画は中身のない架空のファイルで再生できない（エラーの画面のまま描く）
             if (player.IsPaused)
                 player.TogglePause(); // 並べて表示の動画は止めた状態で開く（v0.27.0）
             if (next > 0)
