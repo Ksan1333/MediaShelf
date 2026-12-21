@@ -915,6 +915,7 @@ function openAudio() {
       <span class="fa-art">${icon.music(56)}${artUrl ? `<img src="${esc(artUrl)}" alt="">` : ''}</span>
       <h2 class="fa-title"></h2>
       <audio controls preload="metadata"></audio>
+      <p class="fa-line" aria-live="off"></p>
       <p class="note fa-note" role="status"></p>
       <div class="fa-btns"><button class="btn" data-act="prev">${icon.back(20)}前の曲</button><button class="btn" data-act="next">次の曲${icon.chevron(20)}</button></div>
       <div class="list rows">${v.files.map((f, i) => `<button class="item" style="width:100%" data-t="${i}"><span class="grow fr-name">${esc(f.name)}</span><span class="val">${fmtBytes(f.size)}</span></button>`).join('')}</div>
@@ -933,6 +934,7 @@ function openAudio() {
   keepPosition(v.audio, () => v.files[v.i]);
   v.el.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => playTrack(Number(b.dataset.t))));
   v.audio.addEventListener('ended', () => step(1));   // 同じ audio のまま次の曲へ（iOS は、画面を消していても続けられる）
+  v.audio.addEventListener('timeupdate', () => showLine(v));
   v.audio.addEventListener('error', () => { if (v.audio.src) v.el.querySelector('.fa-note').textContent = 'この曲はここでは再生できない形式か、読み込めませんでした。「ファイルとして保存」で開いてください。'; });
   if ('mediaSession' in navigator && v.files.length > 1) {
     navigator.mediaSession.setActionHandler('previoustrack', () => step(-1));
@@ -961,6 +963,35 @@ function playTrack(i) {
   remember(v.files[i]);
   v.audio.src = srcOf(v.files[i]);
   v.audio.play().catch(() => { /* 自動で始められない端末では、再生ボタンを押してもらう */ });
+  loadLines(v, v.files[i]);
+}
+
+/** PC で文字に起こした曲は、今の所の文を出す（2026-12-21。起こしていなければ何も出さない） */
+async function loadLines(v, e) {
+  v.lines = [];
+  showLine(v);
+  if (e.src) return;
+  try {
+    const r = await fetch(`/api/subtitles?${qs({ root: rootOf(e), path: pathOf(e), v: ver(e) })}`, { credentials: 'same-origin' });
+    if (!r.ok || viewer !== v || v.files[v.i] !== e) return;
+    v.lines = parseVtt(await r.text());
+    showLine(v);
+  } catch { /* 字幕がなくても聞ける */ }
+}
+const vttTime = (t) => t.split(':').reduce((s, x) => s * 60 + Number(x), 0);
+function parseVtt(text) {
+  return text.replace(/\r/g, '').split(/\n\n+/).flatMap((block) => {
+    const m = block.match(/^([\d:.]+) --> ([\d:.]+)\n([\s\S]*)$/m);
+    return m ? [{ from: vttTime(m[1]), to: vttTime(m[2]), text: m[3].trim() }] : [];
+  });
+}
+function showLine(v) {
+  const el = v.el.querySelector('.fa-line');
+  if (!el) return;
+  const t = v.audio?.currentTime ?? 0;
+  const line = (v.lines ?? []).find((l) => l.from <= t && t < l.to);
+  const text = line?.text ?? '';
+  if (el.textContent !== text) el.textContent = text;
 }
 
 // ---------- 文字 ----------

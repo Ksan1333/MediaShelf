@@ -310,6 +310,7 @@ a { color: inherit; text-decoration: none; }
 .fa-art { position: relative; display: flex; align-items: center; justify-content: center; width: min(64vw, 38vh); aspect-ratio: 1; margin: 0 auto 16px; border-radius: var(--r-book); overflow: hidden; background: var(--white); color: var(--ink3); box-shadow: var(--shadow-book); }
 .fa-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .fa-title { font-size: 17px; line-height: 1.4; margin: 0 0 12px; text-align: center; }
+.fa-line { min-height: 2.8em; margin: 10px 0 0; font-size: 16px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
 .fa-in audio { display: block; width: 100%; }
 .fa-note:empty { display: none; }
 .fa-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 20px; }
