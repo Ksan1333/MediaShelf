@@ -120,7 +120,10 @@ public partial class ShellView : UserControl
     private void OnWindowActivated(object? sender, EventArgs e)
     {
         if (DataContext is ShellViewModel shell)
+        {
             _ = shell.RefreshPinnedAsync();
+            shell.CheckCutStillOnClipboard(); // ほかのアプリでコピーしたら、半透明を戻す（エクスプローラーと同じ）
+        }
     }
 
     private void OnWindowClosingReleaseCollect(object? sender, System.ComponentModel.CancelEventArgs e)

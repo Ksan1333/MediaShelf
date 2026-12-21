@@ -223,4 +223,41 @@ public sealed class TranscriptTests : IDisposable
         Assert.All(tracks, t => Assert.NotNull(_library.GetTranscript(t.Path)));
         Assert.Contains("文字に起こしました", shell.StatusText);
     }
+
+    /// <summary>起こした作品のカードに「文字」の札が出て、絞り込みで起こしたもの・まだのものに分けられる（2026-12-21）。</summary>
+    [Fact]
+    public async Task Card_ShowsWhatIsTranscribed_AndTheFilterSplitsThem()
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new ShellFileOpener(_ => null), new WpfDialogService(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        shell.SetFeature(Feature.Transcripts, true);
+        shell.IsWhisperInstalled = true;
+        var voice = shell.Works.First(w => w.Work.Kind == MediaKind.Audio && w.Work.Unit == WorkUnit.Folder);
+        Assert.Equal(SpeechMark.None, voice.Speech);
+
+        await shell.TranscribeWorksCommand.ExecuteAsync(voice);
+        Assert.Equal(SpeechMark.Done, voice.Speech);
+        Assert.True(voice.HasSpeechMark);
+        Assert.Equal("文字", voice.SpeechLabel);
+        var others = shell.Works.Where(w => w.Work.Kind is MediaKind.Video or MediaKind.Audio && w != voice).ToList();
+        Assert.NotEmpty(others);
+        Assert.All(others, w => Assert.Equal(SpeechMark.None, w.Speech));
+        Assert.All(shell.Works.Where(w => w.Work.Kind is not (MediaKind.Video or MediaKind.Audio)), w => Assert.False(w.HasSpeechMark));
+
+        shell.IsSpeechFilterDone = true;
+        Assert.Equal([voice.Work.Id], shell.Works.Select(w => w.Work.Id));
+        Assert.Equal("文字起こし: 起こしたもの", shell.SpeechFilterLabel);
+        Assert.True(shell.HasActiveFilter);
+
+        shell.IsSpeechFilterNotDone = true;
+        Assert.Equal(others.Select(w => w.Work.Id).Order(), shell.Works.Select(w => w.Work.Id).Order());
+
+        shell.ClearFiltersCommand.Execute(null);
+        Assert.Equal(SpeechFilter.All, shell.SpeechFilter);
+
+        shell.SetFeature(Feature.Transcripts, false); // 機能を切ったら札も出さない
+        Assert.False(shell.CanFilterSpeech);
+        Assert.All(shell.Works, w => Assert.False(w.HasSpeechMark));
+    }
 }

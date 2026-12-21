@@ -450,6 +450,41 @@ public sealed class ExternalDropTests : IDisposable
         Assert.True(shell.CanUndo);
     }
 
+    /// <summary>切り取ったものは半透明（IsCut）。コピーし直す・ほかのアプリでコピーすると戻る（2026-12-21）。</summary>
+    [Fact]
+    public async Task Cut_DimsTheCard_UntilTheClipboardChanges()
+    {
+        var file = Outside("架空の半透明の動画.mp4");
+        var clipboard = new FakeClipboard();
+        var shell = await FolderScreen(Path.GetDirectoryName(file)!);
+        shell.FileClipboard = clipboard;
+        var row = shell.Items.OfType<WorkRow>().Single(r => r.Work.SourcePath == file);
+        shell.SelectedItem = row;
+
+        shell.CopyToClipboardCommand.Execute("cut");
+        Assert.True(row.IsCut);
+        Assert.All(shell.Items.Where(i => i != row), i => Assert.False(i.IsCut));
+
+        shell.CheckCutStillOnClipboard(); // まだクリップボードにある
+        Assert.True(row.IsCut);
+
+        shell.CopyToClipboardCommand.Execute("copy");
+        Assert.False(row.IsCut);
+
+        shell.CopyToClipboardCommand.Execute("cut");
+        Assert.True(row.IsCut);
+        clipboard.Content = new FileClipboardContent([Outside("架空のほかの動画.mp4")], false); // ほかのアプリでコピーした
+        shell.CheckCutStillOnClipboard();
+        Assert.False(row.IsCut);
+
+        shell.CopyToClipboardCommand.Execute("cut");
+        shell.NavigateTo(FolderLocation.OnDisk(Full("10_video")));
+        await shell.FolderLoading;
+        shell.NavigateTo(FolderLocation.OnDisk(Path.GetDirectoryName(file)!));
+        await shell.FolderLoading;
+        Assert.True(shell.Items.OfType<WorkRow>().Single(r => r.Work.SourcePath == file).IsCut); // 作り直した行にも付く
+    }
+
     /// <summary>コピーして貼ると、同じドライブでも写す（元は残る）。同じフォルダーには貼れない。</summary>
     [Fact]
     public async Task CopyAndPaste_CopiesEvenOnTheSameDrive_ButNotIntoTheSameFolder()

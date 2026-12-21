@@ -51,6 +51,13 @@ public abstract partial class GalleryItem : ObservableObject
     /// <summary>ファイルをドラッグして、この項目（フォルダー）の上にあるとき（落とす先を目立たせる。2026-11-20）。</summary>
     [ObservableProperty]
     public partial bool IsDropTarget { get; set; }
+
+    /// <summary>切り取ってクリップボードにある（カードの絵を半透明にする。2026-12-21）。</summary>
+    [ObservableProperty]
+    public partial bool IsCut { get; set; }
+
+    /// <summary>印を決めるフルパスのキー（CatalogStore.PathKey。求めたら覚える）。</summary>
+    internal string? MarkKey { get; set; }
 }
 
 /// <summary>
@@ -252,6 +259,19 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// <summary>ビューアの左の一覧で選んでいる（見ている作品とは別。一括操作の相手）。</summary>
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
     public partial bool IsPicked { get; set; }
+
+    /// <summary>文字起こしの印（動画と音声だけ。2026-12-21）。</summary>
+    [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+    [CommunityToolkit.Mvvm.ComponentModel.NotifyPropertyChangedFor(nameof(HasSpeechMark), nameof(SpeechLabel), nameof(SpeechToolTip))]
+    public partial SpeechMark Speech { get; set; }
+
+    public bool HasSpeechMark => Speech != SpeechMark.None;
+
+    public string SpeechLabel => Speech == SpeechMark.Working ? "起こし中" : "文字";
+
+    public string SpeechToolTip => Speech == SpeechMark.Working ? "文字に起こしています（順番待ちを含む）"
+        : Work.Unit == WorkUnit.File ? "文字に起こしてあります。開いて右の「文字」で読めます"
+        : "中の動画・音声を文字に起こしてあります（一部だけのこともあります）";
 
     /// <summary>今開いているコレクションでのメモ（絵の下に出す。2026-12-20）。</summary>
     [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]

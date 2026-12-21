@@ -76,7 +76,7 @@ public partial class ShellViewModel
     internal async Task ResumeJobsAsync()
     {
         await Task.Run(Jobs.Queue.Restore);
-        await Task.WhenAll(ResumeAiTagsAsync(), ResumeDuplicatesAsync(), ResumeWatchAsync());
+        await Task.WhenAll(ResumeAiTagsAsync(), ResumeDuplicatesAsync(), ResumeWatchAsync(), LoadSpeechMarksAsync());
         StartContentIndex(DateTime.UtcNow);
         CheckAwayDisks(starting: true);
     }

@@ -27,6 +27,9 @@ public sealed partial class LibraryService
 
     public (TranscriptInfo Info, IReadOnlyList<SpokenLine> Lines)? GetTranscript(string path) => _index.Value.GetTranscript(CatalogStore.PathKey(path));
 
+    /// <summary>文字に起こしたファイルのキー（音を読み取れなかったものは除く）。</summary>
+    public IReadOnlyList<string> TranscribedKeys() => [.. _index.Value.GetTranscribed().Values.Where(t => t.State == TextState.Done).Select(t => t.Key)];
+
     /// <summary>フォルダーの中の、まだ起こしていない・変わった動画と音声。消したファイルの分は、ここで外す（つながっていないドライブの分は残す）。</summary>
     public IReadOnlyList<string> FindUntranscribed(IReadOnlyCollection<string> folders, CancellationToken cancel = default)
     {

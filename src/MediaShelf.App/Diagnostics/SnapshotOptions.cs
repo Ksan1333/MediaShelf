@@ -11,7 +11,7 @@ namespace MediaShelf.App.Diagnostics;
 /// [--sort name|date|added|modified|size|kind] [--desc]
 /// [--dialog rename|rename-error|delete|tags|tag-merge|tag-rename-error|game-exe|zip-extract（--demo の作品・タグで、右クリックやタグ画面から開く画面を描く）]
 /// [--multi（--demo の作品を 3 件選んだ状態。--dialog tags / delete と組み合わせると、まとめた編集・削除の画面）]
-/// [--favorites（お気に入りだけ表示）] [--tag タグ名（そのタグを含む作品に絞り込む）] [--split（--open で開いたビューア・動画の左にギャラリーを並べた状態。2026-11-22）]
+/// [--favorites（お気に入りだけ表示）] [--item-marks（文字起こしの札・切り取った半透明の見本）] [--tag タグ名（そのタグを含む作品に絞り込む）] [--split（--open で開いたビューア・動画の左にギャラリーを並べた状態。2026-11-22）]
 /// [--open タイトルの一部（その作品をアプリ内のビューアで開いた画面）] [--open-next N（開いてから N 回ページを送る）] [--contents ファイル名の一部（--open の作品の中身の画面で、そのファイルを選ぶ）] [--play（--open の音声の作品をメニューの「続きから再生」で再生する）] [--preview（新着の整理の右の欄）] [--one-by-one（一括命名の「1 件ずつ確認」）]
 /// [--settings-tab メディア|受信箱|表示|タグ|削除|その他（--page 設定 の節までスクロール。v0.65.0 はタブ、v1.0.2 から 1 ページ）]
 /// [--settings-tab ようこそ（--page ホーム で、新しく入れた人のホーム。2026-12-19）]
@@ -64,6 +64,9 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public SortBy SortBy { get; init; } = SortBy.Name;
     public bool SortDescending { get; init; }
     public bool FavoritesOnly { get; init; }
+
+    /// <summary>カードの印の見本（文字起こしの札・切り取った半透明）。</summary>
+    public bool ItemMarks { get; init; }
     public string? Tag { get; init; }
     public bool Multi { get; init; }
     public string? Open { get; init; }
@@ -137,7 +140,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         string? output = null;
         int width = DefaultWidth, height = DefaultHeight;
         double scale = 1.0;
-        bool demo = false, list = false, desc = false, favorites = false, multi = false, play = false, preview = false, oneByOne = false, history = false, info = false, tabs = false, inGroup = false, detached = false, split = false, light = false, switchLook = false;
+        bool demo = false, list = false, desc = false, favorites = false, itemMarks = false, multi = false, play = false, preview = false, oneByOne = false, history = false, info = false, tabs = false, inGroup = false, detached = false, split = false, light = false, switchLook = false;
         string? skin = null, background = null;
         var sortBy = SortBy.Name;
         var cardSize = CardSize.Medium;
@@ -151,7 +154,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         for (var i = 0; i < args.Count; i++)
         {
             var name = args[i];
-            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--info" or "--tabs" or "--in-group" or "--no-sidebar" or "--detached" or "--split" or "--masonry" or "--light" or "--switch-look")
+            if (name is "--demo" or "--list" or "--desc" or "--favorites" or "--item-marks" or "--multi" or "--play" or "--preview" or "--one-by-one" or "--history" or "--info" or "--tabs" or "--in-group" or "--no-sidebar" or "--detached" or "--split" or "--masonry" or "--light" or "--switch-look")
             {
                 masonry |= name == "--masonry";
                 split |= name == "--split";
@@ -168,6 +171,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 multi |= name == "--multi";
                 play |= name == "--play";
                 favorites |= name == "--favorites";
+                itemMarks |= name == "--item-marks";
                 demo |= name == "--demo";
                 list |= name == "--list";
                 desc |= name == "--desc";
@@ -209,7 +213,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
         }
 
         if (output is not null)
-            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Masonry = masonry, Light = light, Skin = skin ?? "", Background = background, SwitchLook = switchLook, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch, NoSidebar = noSidebar, Detached = detached, Split = split };
+            options = new SnapshotOptions(Path.GetFullPath(output), width, height, scale, demo) { CardSize = cardSize, GroupBy = groupBy, GroupDisplay = groupDisplay, List = list, Masonry = masonry, Light = light, Skin = skin ?? "", Background = background, SwitchLook = switchLook, Page = page, Folder = folder, Dialog = dialog, SortBy = sortBy, SortDescending = desc, FavoritesOnly = favorites, ItemMarks = itemMarks, Tag = tag, Multi = multi, Open = open, OpenFile = openFile, OpenNext = openNext, Contents = contents, Play = play, Preview = preview, OneByOne = oneByOne, History = history, Info = info, Tabs = tabs, InGroup = inGroup, Hover = hover, Extension = ext, SettingsTab = settingsTab, DestinationSearch = destinationSearch, NoSidebar = noSidebar, Detached = detached, Split = split };
         return true;
     }
 

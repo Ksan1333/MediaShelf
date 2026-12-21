@@ -91,7 +91,7 @@ public sealed partial class ShellViewModel
     public bool IsAgeFiltered => !(ShowUnrated && ShowGeneral && ShowR15 && ShowR18);
 
     /// <summary>何か絞り込んでいるか（「絞り込みを解除」を出す）。</summary>
-    public bool HasActiveFilter => FavoritesOnly || IsAgeFiltered || TagFilters.Any(t => t.State != TagFilterState.None) || HasMediaFilter || IsRatingFiltered;
+    public bool HasActiveFilter => FavoritesOnly || IsAgeFiltered || TagFilters.Any(t => t.State != TagFilterState.None) || HasMediaFilter || IsRatingFiltered || IsSpeechFiltered;
 
     private void InitFilters()
     {
@@ -227,6 +227,7 @@ public sealed partial class ShellViewModel
         foreach (var tag in TagFilters)
             tag.State = TagFilterState.None;
         FavoritesOnly = false;
+        SpeechFilter = SpeechFilter.All;
         ClearRatingFilters();
         ClearMediaFilters();
         ShowUnrated = ShowGeneral = ShowR15 = ShowR18 = true;

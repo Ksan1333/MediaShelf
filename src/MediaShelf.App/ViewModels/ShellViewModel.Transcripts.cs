@@ -109,6 +109,7 @@ public partial class ShellViewModel
         IReadOnlyList<string> due = [.. paths.Where(_transcribing.Add)];
         if (due.Count == 0)
             return;
+        MarkSpeech();
         RefreshTranscript();
         IProgress<(string Path, string? Problem)> finished = new Progress<(string Path, string? Problem)>(f => Transcribed(f.Path, f.Problem)); // 画面のスレッドに届く
         IndexResult? result = null;
@@ -148,12 +149,14 @@ public partial class ShellViewModel
             CrashLog.Write($"文字起こし: {error}");
         _contentQuery = ""; // 次に一覧を作るとき、探し直す
         RefreshTranscript();
+        await LoadSpeechMarksAsync(); // 止めた・待っていた分の「起こし中」を外す
         await RefreshContentIndexStateAsync();
     }
 
     private void Transcribed(string path, string? problem)
     {
         _transcribing.Remove(path);
+        MarkSpeech(problem is null ? path : null);
         if (problem is not null)
             CrashLog.Write($"文字に起こせないファイルがありました: {problem}");
         RefreshTranscript();

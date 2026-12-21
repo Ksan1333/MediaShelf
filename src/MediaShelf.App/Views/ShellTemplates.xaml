@@ -41,6 +41,10 @@
         <!-- 複数選択（Ctrl / Shift はリストが処理する）。選択の印を項目と合わせる -->
         <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
         <Style.Triggers>
+            <!-- 2026-12-21: 切り取ったものは半透明 -->
+            <DataTrigger Binding="{Binding IsCut}" Value="True">
+                <Setter Property="Opacity" Value="0.5" />
+            </DataTrigger>
             <DataTrigger Binding="{Binding IsFolder}" Value="True">
                 <Setter Property="ContextMenu" Value="{StaticResource CardMenu}" />
             </DataTrigger>
@@ -99,7 +103,7 @@
                               Command="{Binding Data.OpenItemCommand, Source={StaticResource Shell}}" />
             </Border.InputBindings>
             <StackPanel>
-                <Grid Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}" MouseMove="OnCardScrubMove" Background="Transparent">
+                <Grid x:Name="Thumb" Height="{Binding Data.ThumbHeight, Source={StaticResource Shell}}" MouseMove="OnCardScrubMove" Background="Transparent">
                     <Border CornerRadius="12" Background="{Binding Kind, Converter={x:Static views:KindVisuals.Placeholder}}">
                         <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" FontSize="40" Opacity="0.85"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -156,6 +160,11 @@
                             <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource BadgeStarBrush}" />
                         </Border>
+                        <!-- 2026-12-21: 文字に起こした動画と音声（起こしている間は「起こし中」） -->
+                        <Border Style="{StaticResource ThumbBadge}" VerticalAlignment="Center" ToolTip="{Binding SpeechToolTip}"
+                                Visibility="{Binding HasSpeechMark, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding SpeechLabel}" FontSize="12" FontWeight="Medium" Foreground="White" />
+                        </Border>
                     </StackPanel>
                     <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。
                          2026-11-22 ユーザー希望「年齢区分をラベルで出してほしい」: 札は区分の分かる作品すべてに、区分ごとの色で出す
@@ -194,6 +203,10 @@
             </StackPanel>
         </Border>
         <DataTemplate.Triggers>
+            <!-- 2026-12-21: 切り取ったものは、エクスプローラーと同じく絵を半透明にする -->
+            <DataTrigger Binding="{Binding IsCut}" Value="True">
+                <Setter TargetName="Thumb" Property="Opacity" Value="0.45" />
+            </DataTrigger>
             <DataTrigger Binding="{Binding Data.ShowReviewReasons, Source={StaticResource Shell}}" Value="False">
                 <Setter TargetName="ReviewReasonText" Property="Visibility" Value="Collapsed" />
             </DataTrigger>
@@ -295,6 +308,9 @@
                 <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                 <Setter TargetName="Frame" Property="BorderThickness" Value="2.5" />
                 <Setter TargetName="Card" Property="Background" Value="{DynamicResource SurfaceBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsCut}" Value="True">
+                <Setter TargetName="Frame" Property="Opacity" Value="0.45" />
             </DataTrigger>
             <DataTrigger Binding="{Binding IsDrive}" Value="True">
                 <Setter TargetName="Art" Property="Visibility" Value="Collapsed" />

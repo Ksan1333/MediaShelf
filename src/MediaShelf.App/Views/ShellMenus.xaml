@@ -1198,6 +1198,13 @@
     <ContextMenu x:Key="FilterMenu" Style="{StaticResource DarkContextMenu}">
         <MenuItem Header="お気に入りのみ" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding FavoritesOnly}" />
         <Separator />
+        <!-- 2026-12-21: 文字起こし（機能を入れているときだけ） -->
+        <MenuItem Header="文字起こし" IsEnabled="False" Visibility="{Binding CanFilterSpeech, Converter={StaticResource BoolToVisibility}}" />
+        <MenuItem Header="起こしたもの" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding IsSpeechFilterDone}"
+                  Visibility="{Binding CanFilterSpeech, Converter={StaticResource BoolToVisibility}}" />
+        <MenuItem Header="まだのもの（動画・音声）" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding IsSpeechFilterNotDone}"
+                  Visibility="{Binding CanFilterSpeech, Converter={StaticResource BoolToVisibility}}" />
+        <Separator Visibility="{Binding CanFilterSpeech, Converter={StaticResource BoolToVisibility}}" />
         <MenuItem Header="表示する年齢区分" IsEnabled="False" />
         <MenuItem Header="未分類" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowUnrated}" />
         <MenuItem Header="一般" IsCheckable="True" StaysOpenOnClick="True" IsChecked="{Binding ShowGeneral}" />

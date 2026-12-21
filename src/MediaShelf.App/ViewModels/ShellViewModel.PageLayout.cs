@@ -88,6 +88,7 @@ public sealed partial class ShellViewModel
         if (!IsHomePage || string.IsNullOrWhiteSpace(SearchText))
             return false;
         FavoritesOnly = false;
+        SpeechFilter = SpeechFilter.All;
         ClearRatingFilters();
         SelectedNav = _nav.First(n => n is { Label: MediaHubLabel, IsMedia: false, IsFolderBrowser: false });
         return true;

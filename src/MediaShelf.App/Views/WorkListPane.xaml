@@ -266,7 +266,7 @@
                             <!-- 作者のページでは、段の高さをそろえて並べ、絵の下に名前を出す（ShellViewModel.IsWall。高さは MasonryPanel の NameHeight と同じ） -->
                             <TextBlock DockPanel.Dock="Bottom" Height="24" Padding="1,5,4,0" FontSize="13" Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
                                        Visibility="{Binding Data.IsWall, Source={StaticResource Shell}, Converter={StaticResource BoolToVisibility}}" />
-                            <Grid MouseMove="OnCardScrubMove" Background="Transparent">
+                            <Grid x:Name="Thumb" MouseMove="OnCardScrubMove" Background="Transparent">
                                 <Border CornerRadius="6" Background="{DynamicResource SurfaceBrush}">
                                     <!-- 絵のないもの: 種類のアイコンと名前 -->
                                     <StackPanel x:Name="Glyph" VerticalAlignment="Center" Margin="10,0">
@@ -327,6 +327,11 @@
                                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE735;" FontSize="12"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource BadgeStarBrush}" />
                                     </Border>
+                                    <!-- 2026-12-21: 文字に起こした動画と音声（起こしている間は「起こし中」） -->
+                                    <Border Style="{StaticResource ThumbBadge}" VerticalAlignment="Center" ToolTip="{Binding SpeechToolTip}"
+                                            Visibility="{Binding HasSpeechMark, Converter={StaticResource BoolToVisibility}}">
+                                        <TextBlock Text="{Binding SpeechLabel}" FontSize="12" FontWeight="Medium" Foreground="White" />
+                                    </Border>
                                 </StackPanel>
                                 <!-- 右上: 年齢区分の札と、選んだ印（Pocket の SelectionMark。前は 1px の枠だけで、選んだか分かりにくかった）。
                                      2026-11-22 ユーザー希望「年齢区分をラベルで出してほしい」: 札は区分の分かる作品すべてに、区分ごとの色で出す
@@ -346,6 +351,9 @@
                         </DockPanel>
                     </Border>
                     <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsCut}" Value="True">
+                            <Setter TargetName="Thumb" Property="Opacity" Value="0.45" />
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding ReviewReason}" Value="">
                             <Setter TargetName="StateBadge" Property="ToolTip" Value="{x:Null}" />
                         </DataTrigger>

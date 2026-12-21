@@ -180,6 +180,11 @@ public partial class ShellViewModel
         IndexContentSoon(TimeSpan.Zero);
         RefreshContentSearch();
         RefreshTranscript();
+        OnPropertyChanged(nameof(CanFilterSpeech));
+        if (!CanFilterSpeech)
+            SpeechFilter = SpeechFilter.All;
+        ApplyMarks();
+        _ = LoadSpeechMarksAsync();
         RaiseFeatures();
     }
 

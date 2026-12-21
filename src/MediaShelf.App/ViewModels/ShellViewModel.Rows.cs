@@ -72,6 +72,7 @@ public sealed partial class ShellViewModel
 
     partial void OnItemsChanged(IReadOnlyList<GalleryItem> value)
     {
+        ApplyMarks(value);
         OnPropertyChanged(nameof(IsEmpty));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(ShowAddFolders));

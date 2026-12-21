@@ -466,6 +466,8 @@ public static class SnapshotScenario
             Wait(shell.RefreshPinnedAsync());
             shell.Reload();
             shell.FavoritesOnly = options.FavoritesOnly;
+            if (options.ItemMarks)
+                shell.ShowDemoMarks();
             if (options.Tag is { } tag)
                 shell.IncludeTag(tag);
             if (options.Tabs)

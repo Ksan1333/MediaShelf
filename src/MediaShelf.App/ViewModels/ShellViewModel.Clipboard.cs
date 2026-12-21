@@ -73,6 +73,7 @@ public sealed partial class ShellViewModel
             StatusText = "クリップボードを使えませんでした（ほかのアプリが使っています）。もう一度試してください";
             return;
         }
+        MarkCut(cut ? paths : []);
         var label = paths.Count > 1 ? $"{paths.Count:N0} 個" : $"「{Path.GetFileName(Path.TrimEndingDirectorySeparator(paths[0]))}」";
         StatusText = cut ? $"{label}を切り取りました（Ctrl+V で貼ると移します）" : $"{label}をコピーしました（Ctrl+V で貼れます）";
     }
@@ -98,7 +99,10 @@ public sealed partial class ShellViewModel
             }
             await ImportDroppedAsync(content.Paths, into, $"「{DiskName(into)}」", content.Cut, creates: false);
             if (content.Cut && await AreGoneAsync(content.Paths))
+            {
                 FileClipboard.Clear();
+                MarkCut([]);
+            }
             return;
         }
         var destination = ResolveDrop(null, IsFolderMode ? null : await InboxDropsRead());
@@ -122,7 +126,10 @@ public sealed partial class ShellViewModel
         }
         await ImportDroppedAsync(content.Paths, folder, name, content.Cut, creates);
         if (content.Cut && await AreGoneAsync(content.Paths))
+        {
             FileClipboard.Clear(); // 切り取ったものを移し終えたら空にする（エクスプローラーと同じ。もう一度貼っても何も起きない）
+            MarkCut([]);
+        }
     }
 
     private Task<bool> AreGoneAsync(IReadOnlyList<string> paths) => _drives.QueryAsync(() => paths.All(p => !File.Exists(p) && !Directory.Exists(p)));

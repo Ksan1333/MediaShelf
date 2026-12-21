@@ -34,6 +34,8 @@
                     Visibility="{Binding IsAgeFiltered, Converter={StaticResource BoolToVisibility}}" />
             <Button Style="{StaticResource ConditionChip}" Command="{Binding ClearMediaFilterCommand}" Content="{Binding MediaFilterLabel}"
                     Visibility="{Binding HasMediaFilter, Converter={StaticResource BoolToVisibility}}" />
+            <Button Style="{StaticResource ConditionChip}" Command="{Binding ClearSpeechFilterCommand}" Content="{Binding SpeechFilterLabel}"
+                    Visibility="{Binding IsSpeechFiltered, Converter={StaticResource BoolToVisibility}}" />
             <Button Style="{StaticResource FilterButton}" Command="{Binding ToggleTagMatchCommand}" Content="{Binding TagMatchLabel}"
                     ToolTip="「含む」タグが複数あるとき: すべて含む作品か、どれかを含む作品か"
                     Visibility="{Binding ShowTagMatch, Converter={StaticResource BoolToVisibility}}" />

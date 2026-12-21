@@ -223,6 +223,7 @@ public sealed partial class ShellViewModel
             // タグの画面（タグ別 › タグの名前）で出す（2026-11-12）
             SearchText = "";
             FavoritesOnly = false;
+            SpeechFilter = SpeechFilter.All;
             ClearMediaFilters();
             OpenTagView(tag.Name);
             StatusText = $"タグ「{tag.Name}」の作品を出しています";
@@ -232,6 +233,7 @@ public sealed partial class ShellViewModel
         foreach (var filter in TagFilters)
             filter.State = TagFilterState.None;
         FavoritesOnly = false;
+        SpeechFilter = SpeechFilter.All;
         ClearMediaFilters();
         // 同じメディアのまま「フォルダーにまとめる」のグループの中にいると、そのグループだけに絞られてしまう。メディア全体を出す
         LeaveGroups(); // v0.69.0: 「すべて」のメディアのカードからも出る
