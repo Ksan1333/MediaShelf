@@ -80,7 +80,8 @@ public static class WhisperTools
         try
         {
             await AiTagModel.InstallAsync(http, download, progress is null ? null : new ProgressRelay<long>(b => progress.Report(before + b)), cancel, [archive], UrlOf).ConfigureAwait(false);
-            File.Delete(MarkOf(dataDirectory)); // 展開の途中で止まったら、入っていないことにする
+            if (File.Exists(MarkOf(dataDirectory)))
+                File.Delete(MarkOf(dataDirectory)); // 展開の途中で止まったら、入っていないことにする（初めて入れるときはフォルダーもないので、あるときだけ消す。2026-12-21）
             Extract(Path.Combine(download, archive.Name), target, cancel);
             await File.WriteAllTextAsync(MarkOf(dataDirectory), $"{Version} {(gpu ? "gpu" : "cpu")}", cancel).ConfigureAwait(false);
         }

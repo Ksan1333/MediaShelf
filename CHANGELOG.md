@@ -7,6 +7,7 @@
 ### Fixed
 
 - 文字起こしの「入れる」が、声を聞き分けるモデル（ggml-silero-v6.2.0.bin）を「確かめた版と違う」と必ず断っていたのを直した。書いてあった SHA-256 が誤りだった。
+- 文字起こしのプログラムを初めて入れるとき、「Could not find a part of the path …installed.txt」で止まるのを直した。
 
 ### Added
 
