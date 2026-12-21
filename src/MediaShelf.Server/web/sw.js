@@ -4,7 +4,7 @@
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
 // - コミケモードのカットと作品の絵も、js/comike-data.js が「msgo-comike」に API の道のまま入れたものを先に返す（会場で電波がなくても見られるように）
-const SHELL = 'msgo-shell-v31';
+const SHELL = 'msgo-shell-v32';
 const SAVED = 'msgo-saved';
 const COMIKE = 'msgo-comike';
 const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
@@ -74,7 +74,7 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   if (/^\/saved\/[^/]+\/f\/\d+$/.test(path)) { e.respondWith(savedFile(req, url)); return; }
-  if (/^\/saved\/[^/]+\/thumb$/.test(path)) {
+  if (/^\/saved\/[^/]+\/(thumb|s\/\d+)$/.test(path)) {   // 絵と、起こした文の字幕（2026-12-21）
     e.respondWith((async () => (await (await caches.open(SAVED)).match(path)) ?? new Response(null, { status: 404 }))());
     return;
   }

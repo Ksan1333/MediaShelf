@@ -233,6 +233,10 @@ async function saveMedia(q) {
     else if (f.open === 'text') { url = `/api/text?${qs(at)}`; f.type = 'application/json'; }
     const got = await savePieces(q, cache, `${base}/f/${i}`, url, tell);
     f.stored = got.size;
+    if (f.kind === 'video' || f.open === 'audio') {   // PC で文字に起こしていれば、字幕も入れる（2026-12-21）
+      const sub = await fetch(`/api/subtitles?${qs(at)}`, { credentials: 'same-origin' }).catch(() => null);
+      if (sub?.ok) { await cache.put(`${base}/s/${i}`, sub); f.sub = true; }
+    }
     if (f.kind !== 'video' && got.type) f.type = got.type;   // PC が返した種類のまま出す
     before += f.stored;
   }

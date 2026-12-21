@@ -392,7 +392,7 @@ function keepable(e) {
 // ---------- 端末に保存したもの ----------
 /** 保存した作品の中のファイル（ビューアで開ける形） */
 export async function savedEntries(m) {
-  return (await savedFiles(m.id)).map((f) => ({ ...f, dir: parentOf(f.path), size: f.stored, src: savedUrl(m.id, f), art: m.single || f.open === 'audio' ? thumbOf(m.id) : null, album: m.title, saved: m }));
+  return (await savedFiles(m.id)).map((f) => ({ ...f, dir: parentOf(f.path), size: f.stored, src: savedUrl(m.id, f), subs: f.sub ? `/saved/${encodeURIComponent(m.id)}/s/${f.i}` : null, art: m.single || f.open === 'audio' ? thumbOf(m.id) : null, album: m.title, saved: m }));
 }
 /** 保存した作品を開く。path があれば、その中のファイルから */
 export async function openSaved(m, path = null) {
@@ -701,7 +701,7 @@ function makeFolder() {
 const letGo = (el) => el.querySelectorAll('video, audio').forEach((m) => { m.pause(); m.removeAttribute('src'); m.load(); });
 /** PC で文字に起こした動画には、起こした文を字幕で出す（2026-12-21。起こしていなければ何も足さない）。 */
 async function addSubtitles(e, path) {
-  const url = `/api/subtitles?${qs({ root: rootOf(e), path, v: ver(e) })}`;
+  const url = e.subs ?? `/api/subtitles?${qs({ root: rootOf(e), path, v: ver(e) })}`;   // 保存したものは、いっしょに入れた字幕
   let ok = false;
   try { ok = (await fetch(url, { method: 'GET', credentials: 'same-origin' })).ok; } catch { return; }
   const video = viewer?.el.querySelector('video.fv-video');
@@ -834,7 +834,7 @@ function drawViewer() {
   else if (e.kind === 'video') stage = `<video class="fv-video" controls autoplay playsinline preload="metadata" src="${esc(v.play === 'lite' ? `/api/lite?${qs({ root: rootOf(e), path, v: ver(e) })}` : srcOf(e))}"></video>`;
   else stage = `<div class="fv-msg">${icon.file(48)}<p>この種類のファイルはここでは表示できません。</p></div>`;
   letGo(v.el);
-  if (e.kind === 'video' && !e.src) addSubtitles(e, path);
+  if (e.kind === 'video' && (!e.src || e.subs)) addSubtitles(e, path);
   const media = isMedia(e);
   const canShare = media && typeof navigator.canShare === 'function';
   v.el.innerHTML = `
@@ -977,9 +977,9 @@ function playTrack(i) {
 async function loadLines(v, e) {
   v.lines = [];
   showLine(v);
-  if (e.src) return;
+  if (e.src && !e.subs) return;
   try {
-    const r = await fetch(`/api/subtitles?${qs({ root: rootOf(e), path: pathOf(e), v: ver(e) })}`, { credentials: 'same-origin' });
+    const r = await fetch(e.subs ?? `/api/subtitles?${qs({ root: rootOf(e), path: pathOf(e), v: ver(e) })}`, { credentials: 'same-origin' });
     if (!r.ok || viewer !== v || v.files[v.i] !== e) return;
     v.lines = parseVtt(await r.text());
     showLine(v);
