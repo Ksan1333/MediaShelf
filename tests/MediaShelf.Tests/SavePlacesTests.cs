@@ -414,6 +414,32 @@ public sealed class SavePlacesTests : IDisposable
         Assert.Contains("R18", shell.StatusText);
     });
 
+    /// <summary>2026-12-21 ユーザー「メディア自体をエロ扱い」: メディアの右クリックで、対象フォルダーの既定の年齢区分を R18 にする・外す。</summary>
+    [Fact]
+    public void AMedia_CanBeMarkedR18_AndBack() => UiThread.Run(async () =>
+    {
+        var (shell, dialogs, doujin, _) = await TwoBookMediaAsync();
+        var folder = shell.MediaRows.Single(r => r.Media.Id == doujin).Media.Folders.First();
+        GroupCard Card(string media) => new(media, 0, 0, null, null) { MediaId = media };
+        shell.MediaHubShowsCards = true;
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == ShellViewModel.MediaHubLabel);
+        shell.PrepareCardMenu(Card(doujin));
+        Assert.True(shell.CardCanMarkMediaAdult);
+        Assert.Equal("このメディアを R18 にする", shell.CardMediaAdultText);
+
+        await shell.ToggleCardMediaAdultCommand.ExecuteAsync(Card(doujin));
+        Assert.Equal(AgeRating.R18, _library.GetFolderPolicies().Own(folder.RootId, folder.RelativePath)?.AgeRating);
+        Assert.Contains(shell.MediaRows.Single(r => r.Media.Id == doujin).Media.Folders, f => f == folder);
+        shell.PrepareCardMenu(Card(doujin));
+        Assert.Equal("このメディアの R18 をやめる", shell.CardMediaAdultText);
+        Assert.Contains("R18 にしました", shell.StatusText);
+
+        await shell.ToggleCardMediaAdultCommand.ExecuteAsync(Card(doujin));
+        Assert.Null(_library.GetFolderPolicies().Own(folder.RootId, folder.RelativePath)?.AgeRating);
+        shell.PrepareCardMenu(Card(doujin));
+        Assert.Equal("このメディアを R18 にする", shell.CardMediaAdultText);
+    });
+
     /// <summary>設定の「メディア」に行かずに、メディア別の右クリックから並べ替え・隠す・出す・消すができる。</summary>
     [Fact]
     public void TheMediaCards_CanBeArrangedHiddenAndDeleted() => UiThread.Run(async () =>

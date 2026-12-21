@@ -776,6 +776,11 @@
                 <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xED1A;" />
             </MenuItem.Icon>
         </MenuItem>
+        <!-- 2026-12-21 ユーザー「メディア自体をエロ扱いするっていうのもありかも」: 対象フォルダーの既定の年齢区分を R18 に（もう一度で外す） -->
+        <MenuItem Header="{Binding PlacementTarget.Tag.CardMediaAdultText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                  ToolTip="対象フォルダーの既定の年齢区分を R18 にします。カードに札が出て、文字起こしでエロい言葉と喘ぎ声を拾います。ファイルはそのままです"
+                  CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.ToggleCardMediaAdultCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                  Visibility="{Binding PlacementTarget.Tag.CardCanMarkMediaAdult, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}" />
         <!-- 2026-12-18 ユーザー回答「成人向けは年齢区分にまとめていい」（ADR 0021） -->
         <MenuItem Header="ほかのメディアにまとめる…" ToolTip="対象フォルダーをほかのメディアに移して、このメディアを消します。成人向けで分けていたなら R18 にできます。ファイルはそのままです" CommandParameter="{Binding}" Command="{Binding PlacementTarget.Tag.MergeCardMediaCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                   Visibility="{Binding PlacementTarget.Tag.CardCanMergeMedia, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}">

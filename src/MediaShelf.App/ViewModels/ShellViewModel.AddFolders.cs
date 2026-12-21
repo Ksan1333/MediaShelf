@@ -262,6 +262,48 @@ public sealed partial class ShellViewModel
         StatusText = $"「{source.Name}」を「{target.Name}」にまとめました" + (age == MergeAsAdult ? "（R18 にしました。絞り込みの年齢区分で分けられます）" : "") + "。ファイルには触れていません";
     }
 
+    /// <summary>メディアの対象フォルダーが、どれも R18（フォルダーの既定）。</summary>
+    private bool IsAdultMedia(MediaDefinition media) =>
+        media.Folders.Count > 0 && media.Folders.All(f => _policies.Resolve(f.RootId, f.RelativePath).AgeRating == AgeRating.R18);
+
+    /// <summary>「このメディアを R18 にする」「R18 をやめる」: 対象フォルダーのあるメディア。</summary>
+    public bool CardCanMarkMediaAdult => ShowMediaTree && MenuMedia is { Media.Folders.Count: > 0 };
+
+    public string CardMediaAdultText => MenuMedia is { } row && IsAdultMedia(row.Media) ? "このメディアの R18 をやめる" : "このメディアを R18 にする";
+
+    /// <summary>
+    /// 2026-12-21 ユーザー「メディア自体をエロ扱いするっていうのもありかも」: メディアの対象フォルダーの既定の年齢区分を R18 にする（もう一度押すと外す）。
+    /// 作品の札・絞り込みと、文字起こしの R18 の書き方（AdultSpeech）がそのメディアの作品に効く。作品に自分で付けた年齢区分とファイルは変えない。
+    /// </summary>
+    [RelayCommand]
+    private async Task ToggleCardMediaAdultAsync(object? card)
+    {
+        if (_media.FirstOrDefault(m => m.Id == MediaIdOf(card)) is not { Folders.Count: > 0 } media)
+            return;
+        var adult = !IsAdultMedia(media);
+        if (!_dialogs.Confirm(adult ? $"「{media.Name}」を R18 にする" : $"「{media.Name}」の R18 をやめる",
+                "対象フォルダーの既定の年齢区分を変えます。作品に自分で付けた年齢区分と、ファイルはそのままです。",
+                adult
+                    ? [$"対象フォルダー {media.Folders.Count:N0} 個の既定の年齢区分を R18 にします", "カードに R18 の札が出て、年齢区分で絞り込めます", "文字起こしで、エロい言葉と喘ぎ声を拾い、♡ を付けます"]
+                    : [$"対象フォルダー {media.Folders.Count:N0} 個の既定の年齢区分（R18）を外します"],
+                adult ? "R18 にする" : "やめる"))
+            return;
+        await Task.Run(() =>
+        {
+            var policies = _library.GetFolderPolicies();
+            foreach (var folder in media.Folders)
+            {
+                var own = policies.Own(folder.RootId, folder.RelativePath) ?? new FolderSetting(folder.RootId, folder.RelativePath, null, null);
+                if (adult && own.AgeRating != AgeRating.R18)
+                    _library.SetFolderSetting(own with { AgeRating = AgeRating.R18 });
+                else if (!adult && own.AgeRating == AgeRating.R18)
+                    _library.SetFolderSetting(own with { AgeRating = null });
+            }
+        });
+        await ReloadAsync();
+        StatusText = adult ? $"「{media.Name}」を R18 にしました。文字起こしは、これから起こすもの・起こし直すものに効きます" : $"「{media.Name}」の R18 をやめました";
+    }
+
     [RelayCommand]
     private void HideCardMedia(object? card)
     {
