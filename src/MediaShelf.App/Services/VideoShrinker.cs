@@ -56,7 +56,7 @@ public sealed record ShrinkResult(string? Path, long Size, string? Problem);
 /// </summary>
 public sealed partial class VideoShrinker(string ffmpeg)
 {
-    // 画質の値は仮（持ち主が「試しに変換」で見て決める）
+    // 画質の値（2026-12-21 に持ち主が実際に変換して見て決めた）
     private const string HevcGpuQuality = "24", HevcCpuQuality = "22", Av1Quality = "28";
 
     /// <summary>1 秒の長さのずれまでは同じとみなす（コマの境目で、入れ物の書く長さが少し変わる）。</summary>
