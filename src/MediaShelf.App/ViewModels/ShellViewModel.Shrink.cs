@@ -530,9 +530,18 @@ public sealed partial class ShellViewModel
             PushUndo(new UndoStep(label, run.Done.Count == 1 ? "元のファイルに戻しました" : $"{run.Done.Count:N0} 件を元のファイルに戻しました", () => RestoreOriginalsAsync(ids)));
         }
         // 変換したもの・できなかったものは、一覧から外す（並べた順に進むので、途中で止めたら先頭から終えた数だけ）
-        var gone = files.Take(run.Done.Count + run.Failed.Count).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // 2026-12-21: 何万件の候補を画面のスレッドで比べて 1 秒ほど止まった（crash.log）ので、裏で比べる
         if (_shrinkSurvey is { } survey)
-            _shrinkSurvey = survey with { Candidates = [.. survey.Candidates.Where(c => !gone.Contains(c.Path))] };
+        {
+            var done = run.Done.Count + run.Failed.Count;
+            var left = await Task.Run(() =>
+            {
+                var gone = files.Take(done).Select(f => f.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return survey with { Candidates = [.. survey.Candidates.Where(c => !gone.Contains(c.Path))] };
+            });
+            if (ReferenceEquals(_shrinkSurvey, survey)) // 比べている間に調べ直していなければ
+                _shrinkSurvey = left;
+        }
         ShowShrinkRows();
         await LoadKeptOriginalsAsync();
         var saved = run.Done.Sum(j => j.SizeBefore - j.SizeAfter);
