@@ -162,6 +162,12 @@ public sealed class TranscriptTests : IDisposable
         Assert.All(WhisperTranscriber.Arguments(true), a => Assert.True(Ascii.IsValid(a)));
         Assert.Contains("--max-context 0", string.Join(" ", WhisperTranscriber.Arguments(true)), StringComparison.Ordinal); // 前の文を手がかりにしない（繰り返し・途中で止まるのを防ぐ）
         Assert.Contains("--vad-min-silence-duration-ms 2000 --vad-speech-pad-ms 400", string.Join(" ", WhisperTranscriber.Arguments(false)), StringComparison.Ordinal); // 話し声を細かくちぎらない
+        Assert.DoesNotContain(WhisperTranscriber.Arguments(true, voiceOnly: false), a => a.Contains("vad", StringComparison.Ordinal)); // 声が少なすぎたときの聞き直し
+        Assert.Contains("--max-context", WhisperTranscriber.Arguments(true, voiceOnly: false));
+        // whisper.cpp の行から残した割合を読む（25 分のうち 28.7 秒 → 2%）
+        Assert.Equal(464160 / 24286891.0, WhisperTranscriber.KeptShare("whisper_full_with_state: Reduced audio from 24286891 to 464160 samples (98.1% reduction)")!.Value, 6);
+        Assert.Null(WhisperTranscriber.KeptShare("whisper_vad: detected 4 speech segments"));
+        Assert.True(WhisperTranscriber.KeptShare("Reduced audio from 24286891 to 464160 samples") < WhisperTranscriber.TooLittleVoice);
     }
 
     [Fact]

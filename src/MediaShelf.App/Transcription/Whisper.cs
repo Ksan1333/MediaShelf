@@ -157,14 +157,30 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
         {
             File.Delete(result);
             var minutes = Math.Max(0, new FileInfo(Path.Combine(models, Sound)).Length - 44) / 32_000.0 / 60; // 16 kHz・16 bit・1 ch
+            double? kept = null;
             var (code, errors) = ToolProcess.Run(program, Arguments(gpu), models, line =>
             {
                 if (ProgressPattern().Match(line) is { Success: true } match)
-                    progress(int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) / 100.0);
+                    progress(Percent(match) / 100.0);
                 else if (VoicePattern().Match(line) is { Success: true } said && voice.Count < 8)
+                {
                     voice.Add(said.Value.Trim()); // 声と判定した区間の数・長さ（話し声を捨てていないかを、あとで確かめる）
+                    kept ??= KeptShare(said.Value);
+                }
             }, cancel);
             Note = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"音 {minutes:0.0} 分 | {string.Join(" | ", voice)}");
+            if (code == 0 && kept < TooLittleVoice)
+            {
+                // 2026-12-21: 喘ぎ声・BGM の多い動画では、声の判定が音の 98% を「声ではない」と捨て、25 分のうち初めの 1 分しか文字にならなかった。
+                // 残った声が少なすぎるときは、声の判定を使わずに全部を聞き直す（ふつうの会話の動画は、今までどおり判定して無音・音楽で文を作らせない）
+                File.Delete(result);
+                (code, errors) = ToolProcess.Run(program, Arguments(gpu, voiceOnly: false), models, line =>
+                {
+                    if (ProgressPattern().Match(line) is { Success: true } match)
+                        progress(Percent(match) / 100.0);
+                }, cancel);
+                Note += " | 声が少ないので、判定なしで聞き直した";
+            }
             if (code != 0 || !File.Exists(result))
                 throw new IOException($"文字起こしのプログラムが {code} で終わりました: {errors.Split('\n').LastOrDefault()}");
             return Parse(File.ReadAllBytes(result));
@@ -176,15 +192,28 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
         }
     }
 
-    internal static IReadOnlyList<string> Arguments(bool gpu) =>
+    /// <summary>声の判定が残した声がこれより少ない（音の長さに対する割合）なら、判定なしで聞き直す。</summary>
+    internal const double TooLittleVoice = 0.25;
+
+    private static int Percent(Match match) => int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>「Reduced audio from 24286891 to 464160 samples」から、残した割合（0〜1）。ほかの行は null。</summary>
+    internal static double? KeptShare(string line) =>
+        ReducedPattern().Match(line) is { Success: true } match
+        && long.TryParse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out var from) && from > 0
+        && long.TryParse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture, out var to)
+            ? (double)to / from : null;
+
+    /// <param name="voiceOnly">声の判定（VAD）で、声の所だけを聞く。</param>
+    internal static IReadOnlyList<string> Arguments(bool gpu, bool voiceOnly = true) =>
     [
-        "--model", gpu ? WhisperTools.Accurate : WhisperTools.Fast, "--vad", "--vad-model", WhisperTools.Voice, "--file", Sound,
+        "--model", gpu ? WhisperTools.Accurate : WhisperTools.Fast, "--file", Sound,
+        .. voiceOnly ? (string[])["--vad", "--vad-model", WhisperTools.Voice, "--vad-min-silence-duration-ms", "2000", "--vad-speech-pad-ms", "400"] : [],
         "--language", "auto", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
         // 前の文を次の手がかりにしない（2026-12-21: 同じ文を 283 回繰り返したり、初めの 1〜2 分のあとは何も出なくなったりしていた）
         "--max-context", "0",
-        // 声の区切り（2026-12-21）: whisper.cpp の初期値（0.1 秒の無音で切り、前後に 0.03 秒）では話し声が細かくちぎれ、25 分の動画で初めの 1 分しか
-        // 文字にならなかった。faster-whisper の初期値と同じく、2 秒の無音で区切り、前後に 0.4 秒足す
-        "--vad-min-silence-duration-ms", "2000", "--vad-speech-pad-ms", "400",
+        // 声の区切り（上の voiceOnly。2026-12-21）: whisper.cpp の初期値（0.1 秒の無音で切り、前後に 0.03 秒）では話し声が細かくちぎれる。
+        // faster-whisper の初期値と同じく、2 秒の無音で区切り、前後に 0.4 秒足す
         "--threads", (gpu ? 4 : Math.Max(1, Environment.ProcessorCount / 2)).ToString(System.Globalization.CultureInfo.InvariantCulture),
     ];
 
@@ -212,6 +241,9 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
 
     [GeneratedRegex(@"progress\s*=\s*(\d+)%")]
     private static partial Regex ProgressPattern();
+
+    [GeneratedRegex(@"Reduced audio from (\d+) to (\d+) samples")]
+    private static partial Regex ReducedPattern();
 
     [GeneratedRegex(@"(Final speech segments after filtering|detected \d+ speech segments|total duration of speech segments|Reduced audio from).*")]
     private static partial Regex VoicePattern();
