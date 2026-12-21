@@ -277,6 +277,22 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal("お゛ぉっ♡", AdultSpeech.Touch("お゛ぉっ♡")); // Whisper が付けた ♡ はそのまま
         Assert.Equal("今日はいい天気ですね。", AdultSpeech.Touch("今日はいい天気ですね。")); // ふつうの文は変えない
         Assert.Equal([new SpokenLine(1, 2, "イっちゃう♡")], AdultSpeech.Touch([new SpokenLine(1, 2, "行っちゃう")]));
+        // 2026-12-21 に実際の 1 本で見つけた聞き違い・長い叫び
+        Assert.Equal("イク!イク!イクぅぅぅぅ…♡", AdultSpeech.Touch("行く!行く!行く" + new string('ぅ', 30)));
+        Assert.Equal("いくら何でも早くない?", AdultSpeech.Touch("いくら何でも早くない?")); // いくら は直さない
+        Assert.Equal("このチンポ好き♡", AdultSpeech.Touch("このちっぽ好き"));
+        Assert.Equal("アクメ登ってきた♡", AdultSpeech.Touch("あくま登ってきた"));
+        Assert.Equal("孕まされちゃう♡", AdultSpeech.Touch("腹ばされちゃう"));
+        Assert.Equal("許して、イク、イク、イク、イク…♡", AdultSpeech.Touch("許して、" + string.Concat(Enumerable.Repeat("イエス、", 50)) + "イエ"));
+        Assert.Equal("イクイクイクイク♡", AdultSpeech.Touch("聞く聞く聞く聞く"));
+        Assert.Equal("あ゛あ゛あ゛ぁぁぁっ♡", AdultSpeech.Touch(new string('あ', 600)));
+        Assert.Equal("お゛っ♡お゛っ♡お゛っ♡お゛っ♡…♡".Replace("…♡", "…"), AdultSpeech.Touch(string.Concat(Enumerable.Repeat("おー", 100))));
+        Assert.Equal("気持ちいい、変になっちゃう♡", AdultSpeech.Touch("気持ちいい、変になっちゃう、"));
+
+        // 長い繰り返しは、どの作品でも縮める
+        Assert.Equal("むりむりむりむり…", SpokenRepeats.Shorten(string.Concat(Enumerable.Repeat("むり", 120))));
+        Assert.Equal("んんんん…", SpokenRepeats.Shorten(new string('ん', 300)));
+        Assert.Equal("あははは、ちょっと待って", SpokenRepeats.Shorten("あははは、ちょっと待って"));
 
         // 引数: 手がかりは --max-context より長く（その枠が手がかりで埋まり、前の文は混ぜない）。日本語なので引数のファイルで渡す
         var arguments = WhisperTranscriber.Arguments(true, adult: true);

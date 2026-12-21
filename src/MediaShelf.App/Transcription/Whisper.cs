@@ -195,7 +195,7 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
             if (code != 0 || !File.Exists(result))
                 throw new IOException($"文字起こしのプログラムが {code} で終わりました: {errors.Split('\n').LastOrDefault()}");
             var lines = Parse(File.ReadAllBytes(result));
-            return Adult ? AdultSpeech.Touch(lines) : lines;
+            return SpokenRepeats.Shorten(Adult ? AdultSpeech.Touch(lines) : lines);
         }
         finally
         {
