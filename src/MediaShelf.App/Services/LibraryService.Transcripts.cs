@@ -26,7 +26,9 @@ public sealed partial class LibraryService
 
     public static bool CanTranscribe(string path) => FileClassifier.Classify(path) is FileCategory.Video or FileCategory.Audio;
 
-    public (TranscriptInfo Info, IReadOnlyList<SpokenLine> Lines)? GetTranscript(string path) => _index.Value.GetTranscript(CatalogStore.PathKey(path));
+    /// <summary>起こした文。前の起こし方で残った長い繰り返し（「あああ…」600 字など）は、読むときに縮める（2026-12-21）。</summary>
+    public (TranscriptInfo Info, IReadOnlyList<SpokenLine> Lines)? GetTranscript(string path) =>
+        _index.Value.GetTranscript(CatalogStore.PathKey(path)) is { } found ? (found.Info, SpokenRepeats.Shorten(found.Lines)) : null;
 
     /// <summary>
     /// 1 本ごとの記録（データの場所の transcribe.log。名前は入れず、パスの要約の 8 文字だけ）。

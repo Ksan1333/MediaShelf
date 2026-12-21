@@ -50,6 +50,7 @@ public sealed class TranscriptTests : IDisposable
         public bool UsesGpu => true;
         public bool Adult { get; set; }
         public List<bool> AdultHeard { get; } = [];
+        public IReadOnlyList<SpokenLine>? Said { get; set; }
 
         public bool TakeSound(string path, CancellationToken cancel)
         {
@@ -64,7 +65,7 @@ public sealed class TranscriptTests : IDisposable
             AdultHeard.Add(Adult);
             While?.Invoke(cancel);
             progress(0.5);
-            return [new(1000, 2500, "今日は架空の島に来ています"), new(872_000, 875_000, "海に沈む夕日がきれい")];
+            return Said ?? [new(1000, 2500, "今日は架空の島に来ています"), new(872_000, 875_000, "海に沈む夕日がきれい")];
         }
     }
 
@@ -139,6 +140,16 @@ public sealed class TranscriptTests : IDisposable
         });
         Assert.Equal((1, 2, true), (result.Done, _fake.Heard.Count, waited >= 1));
         Assert.Equal(2, _library.GetTranscript(path)!.Value.Lines.Count);
+    }
+
+    /// <summary>前の起こし方で DB に残った長い繰り返しは、読むときに縮める（2026-12-21）。</summary>
+    [Fact]
+    public void StoredRepeats_AreShortenedWhenRead()
+    {
+        var path = Video("叫び.mp4");
+        _fake.Said = [new(0, 30_000, new string('あ', 600)), new(30_000, 31_000, "ふつうの文")];
+        _library.Transcribe([path], () => false);
+        Assert.Equal(["ああああ…", "ふつうの文"], _library.GetTranscript(path)!.Value.Lines.Select(l => l.Text));
     }
 
     [Fact]
@@ -294,7 +305,7 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal("お゛っ♡お゛っ♡お゛っ♡お゛っ♡…♡".Replace("…♡", "…"), AdultSpeech.Touch(string.Concat(Enumerable.Repeat("おー", 100))));
         Assert.Equal("気持ちいい、変になっちゃう♡", AdultSpeech.Touch("気持ちいい、変になっちゃう、"));
 
-        // 長い繰り返しは、どの作品でも縮める
+        // 長い繰り返しは、どの作品でも縮める（前の起こし方で DB に残ったものも、読むときに）
         Assert.Equal("むりむりむりむり…", SpokenRepeats.Shorten(string.Concat(Enumerable.Repeat("むり", 120))));
         Assert.Equal("んんんん…", SpokenRepeats.Shorten(new string('ん', 300)));
         Assert.Equal("あははは、ちょっと待って", SpokenRepeats.Shorten("あははは、ちょっと待って"));
