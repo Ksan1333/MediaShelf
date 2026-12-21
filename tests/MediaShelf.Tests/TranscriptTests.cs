@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text;
 using MediaShelf.App;
 using MediaShelf.App.Diagnostics;
@@ -328,6 +328,26 @@ public sealed class TranscriptTests : IDisposable
         _fake.AdultHeard.Clear();
         await shell.TranscribeWorksCommand.ExecuteAsync(shell.Works.First(w => w.Work.Id == video.Work.Id));
         Assert.Equal([false], _fake.AdultHeard);
+    }
+
+    /// <summary>メディア別のカードの右クリックで、そのメディアの動画・音声をまとめて起こせる（2026-12-21 ユーザー「一括で全部が対象に出来るといい」）。</summary>
+    [Fact]
+    public async Task AMediaCard_TranscribesEverythingInIt()
+    {
+        var media = _library.GetMediaDefinitions().Single(m => m.Id == BuiltinMedia.Video);
+        _library.SaveMediaDefinition(media.Id, media.Name, media.Icon, media.OpenAs, media.Extensions, [new MediaFolder(_library.GetRoots().Single().Root.Id, "")], null);
+        var shell = new ShellViewModel(_library, new ShellFileOpener(_ => null), new WpfDialogService(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        shell.Reload();
+        shell.SetFeature(Feature.Transcripts, true);
+        shell.IsWhisperInstalled = true;
+        shell.MediaHubShowsCards = true;
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == ShellViewModel.MediaHubLabel);
+        var video = shell.Items.OfType<GroupCard>().First(c => c.MediaId == BuiltinMedia.Video);
+        shell.PrepareCardMenu(video);
+        Assert.True(shell.CanTranscribeMenu);
+        Assert.Matches(@"^文字に起こす（\d+ 件）$", shell.TranscribeMenuText);
+        await shell.TranscribeWorksCommand.ExecuteAsync(video);
+        Assert.NotEmpty(_fake.Heard);
     }
 
     [Fact]
