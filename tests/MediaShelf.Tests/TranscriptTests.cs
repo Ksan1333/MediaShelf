@@ -142,6 +142,17 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal(2, _library.GetTranscript(path)!.Value.Lines.Count);
     }
 
+    [Fact]
+    public void Remaining_IsEstimatedFromTheTimeSoFar()
+    {
+        Assert.Equal("", ShellViewModel.RemainingText(TimeSpan.FromMinutes(3), 0.3, 10)); // まだ分からない
+        Assert.Equal("・残り約 1 時間 3 分", ShellViewModel.RemainingText(TimeSpan.FromMinutes(7), 1, 10));
+        Assert.Equal("・残り約 18 分", ShellViewModel.RemainingText(TimeSpan.FromMinutes(2), 1, 10));
+        Assert.Equal("・残り約 2 時間 6 分", ShellViewModel.RemainingText(TimeSpan.FromMinutes(14), 1, 10));
+        Assert.Equal("・残り 1 分ほど", ShellViewModel.RemainingText(TimeSpan.FromMinutes(5), 9.9, 10));
+        Assert.Equal("", ShellViewModel.RemainingText(TimeSpan.FromMinutes(5), 10, 10));
+    }
+
     /// <summary>前の起こし方で DB に残った長い繰り返しは、読むときに縮める（2026-12-21）。</summary>
     [Fact]
     public void StoredRepeats_AreShortenedWhenRead()

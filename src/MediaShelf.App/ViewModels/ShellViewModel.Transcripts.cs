@@ -120,11 +120,13 @@ public partial class ShellViewModel
         var job = Jobs.Queue.AddOnce("動画と音声を文字に起こす", priority, turns =>
         {
             JobDisks.Forget();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             try
             {
                 result = BackgroundIo.Run(() => _library.Transcribe(due, () => Create is { Run.IsActive: true },
                     p => turns.Report(100 * (p.Done + (p.Part ?? 0)) / due.Count,
-                        $"{p.Done + 1:N0} / {due.Count:N0} 本{(p.Part is { } part ? $"・{part * 100:0}%" : "・生成が終わるのを待っています")}"),
+                        $"{p.Done + 1:N0} / {due.Count:N0} 本{(p.Part is { } part ? $"・{part * 100:0}%" : "・生成が終わるのを待っています")}"
+                        + RemainingText(watch.Elapsed, p.Done + (p.Part ?? 0), due.Count)),
                     (path, problem) => finished.Report((path, problem)), turns, turns.Cancel, adult.Contains));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -154,6 +156,20 @@ public partial class ShellViewModel
         RefreshTranscript();
         await LoadSpeechMarksAsync(); // 止めた・待っていた分の「起こし中」を外す
         await RefreshContentIndexStateAsync();
+    }
+
+    /// <summary>
+    /// 残りの見込み（2026-12-21。何本も起こすと何時間もかかる）。ここまでの 1 本あたりの時間から出す。半分の 1 本も終わらないうちは出さない。
+    /// 待っていた時間（生成・休み）も入るので、目安。
+    /// </summary>
+    internal static string RemainingText(TimeSpan elapsed, double done, int total)
+    {
+        if (done < 0.5 || done >= total)
+            return "";
+        var left = TimeSpan.FromSeconds(elapsed.TotalSeconds / done * (total - done));
+        return left.TotalMinutes < 1 ? "・残り 1 分ほど"
+            : left.TotalHours < 1 ? $"・残り約 {Math.Ceiling(left.TotalMinutes):0} 分"
+            : $"・残り約 {(int)left.TotalHours} 時間{(left.Minutes > 0 ? $" {left.Minutes} 分" : "")}";
     }
 
     /// <summary>R18 の作品（ファイルの作品・束の作品・中にあるフォルダーの作品）のファイル。年齢区分はカードの札と同じ（手で決めた値 → AI → フォルダーの既定）。</summary>
