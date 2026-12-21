@@ -91,10 +91,22 @@ public partial class ShellViewModel
         var roots = _roots;
         var paths = await Task.Run(() => works.SelectMany(w => IsLoose(w) ? [w.SourcePath] : _library.OpenPlaylist(w, roots).Items?.Select(i => i.Path) ?? [])
             .Where(p => LibraryService.CanTranscribe(p) && File.Exists(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
-        if (paths.Count == 0)
+        var found = paths.Count;
+        if (found > 1) // まとめて頼んだときは、起こし終わったものを飛ばす（1 件だけなら、起こし直す）
+        {
+            var (all, allRoots) = (_allWorks, roots);
+            paths = await Task.Run(() => _library.NotYetTranscribed(paths, AdultPaths(paths, all, allRoots).Contains).ToList());
+        }
+        if (found == 0)
             StatusText = "文字に起こせる動画・音声が見つかりません";
+        else if (paths.Count == 0)
+            StatusText = $"{found:N0} 件とも、もう文字に起こしてあります";
         else
+        {
             await TranscribeAsync(paths, JobPriority.Started);
+            if (found > paths.Count)
+                StatusText = $"起こしてある {found - paths.Count:N0} 件を飛ばし、{paths.Count:N0} 件を起こします";
+        }
     }
 
     /// <summary>列に並べて文字に起こす。</summary>

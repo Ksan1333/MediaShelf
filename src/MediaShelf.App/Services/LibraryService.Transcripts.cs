@@ -49,6 +49,26 @@ public sealed partial class LibraryService
         }
     }
 
+    /// <summary>R18 の言葉と書き方（AdultSpeech）で起こしたものは、モデルの名前の後ろにこれを付けて残す。</summary>
+    public const string AdultModelMark = " r18";
+
+    /// <summary>
+    /// まとめて起こすとき、起こし終わったファイルを外す（中身が変わらず、今の起こし方で、R18 の書き方かどうかも同じもの）。
+    /// R18 にしたメディアの作品は、R18 の書き方で起こし直す。
+    /// </summary>
+    public IReadOnlyList<string> NotYetTranscribed(IReadOnlyList<string> paths, Func<string, bool> adult)
+    {
+        var known = _index.Value.GetTranscribed();
+        return [.. paths.Where(path =>
+        {
+            if (!known.TryGetValue(CatalogStore.PathKey(path), out var made) || made.State != TextState.Done || made.MadeAt.ToUniversalTime() < OldMethodBeforeUtc)
+                return true;
+            var file = new FileInfo(path);
+            return !file.Exists || made.Size != file.Length || made.ModifiedAt != FileWatcher.StampOf(file.LastWriteTimeUtc)
+                || made.Model.EndsWith(AdultModelMark, StringComparison.Ordinal) != adult(path);
+        })];
+    }
+
     /// <summary>文字に起こしたファイルのキー（音を読み取れなかったものは除く）。</summary>
     public IReadOnlyList<string> TranscribedKeys() => [.. _index.Value.GetTranscribed().Values.Where(t => t.State == TextState.Done).Select(t => t.Key)];
 
@@ -158,7 +178,7 @@ public sealed partial class LibraryService
                     (state, error) = (TextState.Unreadable, ex.Message);
                 }
                 if (file.Exists)
-                    _index.Value.SaveTranscript(new(CatalogStore.PathKey(path), path, file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc), state, transcriber.ModelName,
+                    _index.Value.SaveTranscript(new(CatalogStore.PathKey(path), path, file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc), state, transcriber.ModelName + (transcriber.Adult ? AdultModelMark : ""),
                         DateTime.UtcNow, watch.Elapsed.TotalSeconds), lines);
                 if (file.Exists && state == TextState.Done)
                     WriteTranscribeLog(path, file.Length, lines, watch.Elapsed, transcriber);

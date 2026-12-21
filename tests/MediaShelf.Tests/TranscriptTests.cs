@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text;
 using MediaShelf.App;
 using MediaShelf.App.Diagnostics;
@@ -76,6 +76,19 @@ public sealed class TranscriptTests : IDisposable
         var folder = Directory.CreateDirectory(_temp.Combine("E", "架空の旅")).FullName;
         File.WriteAllText(Path.Combine(folder, name), name);
         return Path.Combine(folder, name);
+    }
+
+    /// <summary>まとめて起こすときは、起こし終わったものを飛ばす。変わったもの・R18 の書き方が違うものは起こし直す。</summary>
+    [Fact]
+    public void Bulk_SkipsWhatIsAlreadyTranscribed()
+    {
+        var (plain, adult, changed) = (Video("旅.mp4"), Video("夜.mp4"), Video("朝.mp4"));
+        _library.Transcribe([plain, adult, changed], () => false, adult: p => p == adult);
+        Assert.Equal("fake r18", _library.GetTranscript(adult)!.Value.Info.Model);
+        File.SetLastWriteTimeUtc(changed, DateTime.UtcNow.AddMinutes(5));
+
+        Assert.Equal([changed], _library.NotYetTranscribed([plain, adult, changed], p => p == adult));
+        Assert.Equal([plain, adult, changed], _library.NotYetTranscribed([plain, adult, changed], p => p != adult)); // R18 にした・外したものは、起こし直す
     }
 
     [Fact]

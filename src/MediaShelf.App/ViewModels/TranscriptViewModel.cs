@@ -126,7 +126,7 @@ public sealed partial class TranscriptViewModel(LibraryService library, IDialogS
             : found is not { } made ? "まだ起こしていません。話している言葉を文字にして、検索からも探せるようにします"
             : made.Info.State == TextState.Unreadable ? "音を読み取れませんでした"
             : (made.Lines.Count == 0 ? "話している所が見つかりませんでした"
-                : $"{(made.Info.Model == "large-v3" ? "精度重視" : "速さ重視")}のモデルで起こしました（{made.Info.MadeAt.ToLocalTime():yyyy-MM-dd}{(made.Info.Seconds >= 1 ? $"。{PlayerViewModel.Clock(made.Info.Seconds)} かかりました" : "")}）")
+                : $"{(made.Info.Model.Split(' ')[0] == "large-v3" ? "精度重視" : "速さ重視")}のモデル{(made.Info.Model.EndsWith(LibraryService.AdultModelMark, StringComparison.Ordinal) ? "・R18 の書き方" : "")}で起こしました（{made.Info.MadeAt.ToLocalTime():yyyy-MM-dd}{(made.Info.Seconds >= 1 ? $"。{PlayerViewModel.Clock(made.Info.Seconds)} かかりました" : "")}）")
                 + (made.Info.MadeAt.ToUniversalTime() < LibraryService.OldMethodBeforeUtc ? OldMethodNote : "");
     }
 
