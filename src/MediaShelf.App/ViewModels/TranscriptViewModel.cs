@@ -67,6 +67,9 @@ public sealed partial class TranscriptViewModel(LibraryService library, IDialogS
 
     public string StartText => HasText ? "起こし直す" : "文字に起こす";
 
+    /// <summary>前の起こし方（2026-12-21 より前）で起こしたものに付ける一言。</summary>
+    internal const string OldMethodNote = "。前の起こし方です（喘ぎ声や BGM の多い所を落とし、初めの数分しか文字にならないことがありました）。「起こし直す」で良くなります";
+
     partial void OnSearchChanged(string value) => Filter();
 
     private void Filter()
@@ -122,8 +125,9 @@ public sealed partial class TranscriptViewModel(LibraryService library, IDialogS
         Note = IsWorking ? "文字に起こしています。終わるとここに出ます"
             : found is not { } made ? "まだ起こしていません。話している言葉を文字にして、検索からも探せるようにします"
             : made.Info.State == TextState.Unreadable ? "音を読み取れませんでした"
-            : made.Lines.Count == 0 ? "話している所が見つかりませんでした"
-            : $"{(made.Info.Model == "large-v3" ? "精度重視" : "速さ重視")}のモデルで起こしました（{made.Info.MadeAt.ToLocalTime():yyyy-MM-dd}。{PlayerViewModel.Clock(made.Info.Seconds)} かかりました）";
+            : (made.Lines.Count == 0 ? "話している所が見つかりませんでした"
+                : $"{(made.Info.Model == "large-v3" ? "精度重視" : "速さ重視")}のモデルで起こしました（{made.Info.MadeAt.ToLocalTime():yyyy-MM-dd}。{PlayerViewModel.Clock(made.Info.Seconds)} かかりました）")
+                + (made.Info.MadeAt.ToUniversalTime() < LibraryService.OldMethodBeforeUtc ? OldMethodNote : "");
     }
 
     /// <summary>再生の位置に合わせて、今の文に印を付ける。</summary>

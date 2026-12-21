@@ -211,6 +211,7 @@ public sealed class TranscriptTests : IDisposable
         var tab = new TranscriptViewModel(_library, dialogs, started.Add, t => told = t);
         tab.Show(path, working: false);
         await tab.Loading;
+        Assert.DoesNotContain("前の起こし方", tab.Note, StringComparison.Ordinal); // 今の起こし方で起こしたもの
         tab.Follow(900);
         Assert.Equal("14:32", tab.Rows.Single(r => r.IsCurrent).Time);
         tab.Follow(0.5);
