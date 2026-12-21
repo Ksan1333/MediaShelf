@@ -243,6 +243,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _lastShrink = view.LastShrink;
         _shrinkFolders.AddRange(view.ShrinkFolders ?? []);
         _shrinkKeepDays = view.ShrinkKeepDays;
+        _shrinkFitScreen = view.ShrinkFitScreen;
         WatchWhenIdle = view.WatchWhenIdle;
         _recommendOff.UnionWith(view.RecommendOff ?? []);
         LockMinutes = view.LockMinutes;
@@ -396,6 +397,7 @@ public sealed partial class ShellViewModel : ObservableObject
             LastShrink: _lastShrink,
             ShrinkFolders: _shrinkFolders.Count > 0 ? [.. _shrinkFolders] : null,
             ShrinkKeepDays: _shrinkKeepDays,
+            ShrinkFitScreen: _shrinkFitScreen,
             WatchWhenIdle: WatchWhenIdle,
             RecommendOff: _recommendOff.Count > 0 ? [.. _recommendOff] : null,
             LockMinutes: LockMinutes,

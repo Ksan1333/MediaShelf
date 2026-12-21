@@ -9,11 +9,18 @@ using Microsoft.Data.Sqlite;
 namespace MediaShelf.App.Services;
 
 /// <summary>変換すると小さくなりそうなファイル。見込みは、型ごとに減る大きさ（0 なら、その型では出さない）。</summary>
-public sealed record ShrinkCandidate(string Path, long Size, VideoInfo? Video, long Saving, long SmallerSaving)
+/// <param name="FitSaving">画面の大きさまで縮めたときの見込み（縮めないものは Saving と同じ）。</param>
+public sealed record ShrinkCandidate(string Path, long Size, VideoInfo? Video, long Saving, long SmallerSaving, long FitSaving = 0, long FitSmallerSaving = 0)
 {
     public bool IsPicture => Video is null;
 
-    public long SavingOf(ShrinkKind kind) => kind switch { ShrinkKind.Picture => IsPicture ? Saving : 0, ShrinkKind.SmallerVideo => SmallerSaving, _ => IsPicture ? 0 : Saving };
+    /// <param name="fit">画面の大きさまで縮める（画像には効かない）。</param>
+    public long SavingOf(ShrinkKind kind, bool fit = false) => kind switch
+    {
+        ShrinkKind.Picture => IsPicture ? Saving : 0,
+        ShrinkKind.SmallerVideo => fit ? FitSmallerSaving : SmallerSaving,
+        _ => IsPicture ? 0 : fit ? FitSaving : Saving,
+    };
 }
 
 /// <param name="Broken">見張りで、壊れた疑いか読めないと分かっているファイル。</param>
@@ -45,7 +52,8 @@ public sealed partial class LibraryService
 
     /// <summary>小さくできそうなファイルを探す（UI スレッドの外で呼ぶ。読むだけ）。</summary>
     /// <param name="folders">調べるフォルダー（空なら、登録したフォルダーすべて）。</param>
-    public ShrinkSurvey FindShrinkable(IReadOnlyCollection<string> folders, Action<int, int>? progress = null, JobReads? reads = null, CancellationToken cancel = default)
+    /// <param name="fit">画面の大きさ。縮めたときの見込みも出す（切り替えても調べ直さずに済むように）。</param>
+    public ShrinkSurvey FindShrinkable(IReadOnlyCollection<string> folders, Action<int, int>? progress = null, JobReads? reads = null, CancellationToken cancel = default, ShrinkFit? fit = null)
     {
         var roots = LibraryRootsOnline();
         var mirrors = MirrorTargetFolders().ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -117,33 +125,35 @@ public sealed partial class LibraryService
             if (probe.Seconds <= 0)
                 continue;
             var video = new VideoInfo(probe.Seconds, probe.Width, probe.Height, probe.BitRate, probe.Codec);
-            long Saving(ShrinkKind kind) => VideoShrinker.ExpectedSaving(video, file.Length, kind) is > 0 and var saving ? IsRefused(file, kind) ? -1 : saving : 0;
-            var (normal, smaller) = (Saving(ShrinkKind.Video), Saving(ShrinkKind.SmallerVideo));
-            if (normal < 0 || smaller < 0)
+            long Saving(ShrinkKind kind, ShrinkFit? box) => VideoShrinker.ExpectedSaving(video, file.Length, kind, box) is > 0 and var saving ? IsRefused(file, kind) ? -1 : saving : 0;
+            var (normal, smaller) = (Saving(ShrinkKind.Video, null), Saving(ShrinkKind.SmallerVideo, null));
+            var (fitNormal, fitSmaller) = fit is { } screen ? (Saving(ShrinkKind.Video, screen), Saving(ShrinkKind.SmallerVideo, screen)) : (normal, smaller);
+            if (normal < 0 || smaller < 0 || fitNormal < 0 || fitSmaller < 0)
                 refusals++;
-            if (normal > 0 || smaller > 0)
-                candidates.Add(new(file.FullName, file.Length, video, Math.Max(0, normal), Math.Max(0, smaller)));
+            if (normal > 0 || smaller > 0 || fitNormal > 0 || fitSmaller > 0)
+                candidates.Add(new(file.FullName, file.Length, video, Math.Max(0, normal), Math.Max(0, smaller), Math.Max(0, fitNormal), Math.Max(0, fitSmaller)));
         }
         return new([.. candidates.OrderByDescending(c => Math.Max(c.Saving, c.SmallerSaving))], broken, guarded, refusals,
             reader is null && found.Keys.Any(p => !IsShrinkPicture(p)) ? "ffmpeg が見つからないので、動画は調べていません（「集める」の道具を使います）" : null);
     }
 
     /// <summary>完全バックアップの先で、空きが足りなくなりそうな所（新しいファイルが写る間、古い方も残るため）。</summary>
-    public IReadOnlyList<string> FindShortBackups(IReadOnlyCollection<ShrinkCandidate> files, ShrinkKind kind)
+    public IReadOnlyList<string> FindShortBackups(IReadOnlyCollection<ShrinkCandidate> files, ShrinkKind kind, bool fit = false)
     {
         var need = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         foreach (var pair in GetMirrorPairs())
             if (MirrorFolderOf(pair.SourceVolumeId, pair.SourcePath, "").Path is { } source && MirrorFolderOf(pair.TargetVolumeId, pair.TargetPath, "").Path is { } target)
             {
                 var drive = Path.GetPathRoot(target) ?? target;
-                need[drive] = need.GetValueOrDefault(drive) + files.Where(f => IsUnderFolder(f.Path, source)).Sum(f => f.Size - f.SavingOf(kind));
+                need[drive] = need.GetValueOrDefault(drive) + files.Where(f => IsUnderFolder(f.Path, source)).Sum(f => f.Size - f.SavingOf(kind, fit));
             }
         return [.. need.Where(n => n.Value > 0 && MoveEnvironment.FreeSpace(n.Key) is { } free && free < n.Value).Select(n => n.Key)];
     }
 
     /// <summary>選んだファイルを順に変換する（UI スレッドの外で呼ぶ）。できなかったものは、元のまま残る。</summary>
     /// <param name="gpuBusy">「作る」が生成している（動画「おすすめ」は、終わるまで次を始めない）。</param>
-    public ShrinkRun Shrink(IReadOnlyList<string> paths, ShrinkKind kind, Func<bool> gpuBusy, Action<ShrinkProgress>? progress = null, JobTurns? turns = null, CancellationToken cancel = default)
+    /// <param name="fit">動画を縮める先（null なら縦横を変えない）。</param>
+    public ShrinkRun Shrink(IReadOnlyList<string> paths, ShrinkKind kind, Func<bool> gpuBusy, Action<ShrinkProgress>? progress = null, JobTurns? turns = null, CancellationToken cancel = default, ShrinkFit? fit = null)
     {
         var shrinker = ShrinkerFactory();
         var (done, failed) = (new List<ShrinkJob>(), new List<(string, string)>());
@@ -165,7 +175,7 @@ public sealed partial class LibraryService
                 {
                     try
                     {
-                        result = ShrinkOne(shrinker, path, kind, new ProgressRelay<double>(part => progress?.Invoke(new(count, paths.Count, part, path))), cancel);
+                        result = ShrinkOne(shrinker, path, kind, fit, new ProgressRelay<double>(part => progress?.Invoke(new(count, paths.Count, part, path))), cancel);
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception or SqliteException)
                     {
@@ -229,7 +239,7 @@ public sealed partial class LibraryService
         return true;
     }
 
-    private (ShrinkJob? Job, string? Problem) ShrinkOne(IShrinker shrinker, string path, ShrinkKind kind, IProgress<double> progress, CancellationToken cancel)
+    private (ShrinkJob? Job, string? Problem) ShrinkOne(IShrinker shrinker, string path, ShrinkKind kind, ShrinkFit? fit, IProgress<double> progress, CancellationToken cancel)
     {
         if (journal is null)
             return (null, "ファイル操作の記録先が設定されていません");
@@ -249,7 +259,7 @@ public sealed partial class LibraryService
             return (null, broken);
         var id = Guid.NewGuid().ToString("N");
         var kept = KeptOriginals.Prepare(volume.MountPath);
-        var result = shrinker.Convert(path, Path.Combine(WorkingFolder(kept), id), kind, null, progress, cancel);
+        var result = shrinker.Convert(path, Path.Combine(WorkingFolder(kept), id), kind, null, progress, cancel, fit);
         if (result.Path is not { } made)
         {
             var problem = result.Problem ?? "変換できませんでした";
@@ -531,7 +541,8 @@ public sealed partial class LibraryService
 
     /// <summary>10 秒だけ変換して、前と後の絵を比べられるようにする（画像は全部を変換する）。ファイルは残さない。</summary>
     /// <param name="start">始まりの秒。</param>
-    public ShrinkTrial TryShrink(ShrinkCandidate file, ShrinkKind kind, double start, CancellationToken cancel = default)
+    /// <param name="fit">動画を縮める先（null なら縦横を変えない）。</param>
+    public ShrinkTrial TryShrink(ShrinkCandidate file, ShrinkKind kind, double start, CancellationToken cancel = default, ShrinkFit? fit = null)
     {
         const double Length = 10;
         var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "MediaShelf", "shrink", Guid.NewGuid().ToString("N"))).FullName;
@@ -539,7 +550,7 @@ public sealed partial class LibraryService
         {
             var shrinker = ShrinkerFactory();
             var seconds = file.Video is { } v ? Math.Min(Length, v.Seconds) : 0;
-            var result = shrinker.Convert(file.Path, Path.Combine(folder, "after"), kind, file.IsPicture ? null : (start, seconds), null, cancel);
+            var result = shrinker.Convert(file.Path, Path.Combine(folder, "after"), kind, file.IsPicture ? null : (start, seconds), null, cancel, fit);
             if (result.Path is not { } made)
             {
                 var problem = result.Problem ?? "変換できませんでした";

@@ -117,6 +117,7 @@ public sealed record ViewSettings(
     ViewModels.ShrinkMemo? LastShrink = null, // 2026-12-20: 前に容量を減らせるものを調べた日と、見込み
     List<string>? ShrinkFolders = null, // 2026-12-20: 容量を減らすものを調べるフォルダー（なければ登録したフォルダーすべて）
     int ShrinkKeepDays = 30, // 2026-12-20: 変換する前のファイルを残す日数
+    bool ShrinkFitScreen = false, // 2026-12-21: 容量を減らす変換で、動画を画面の大きさまで縮める
     List<string>? RecommendOff = null, // 2026-12-20: おすすめで、出さないことにした段
     int LockMinutes = 10, // 2026-12-20: 鍵付きのコレクションを、操作がないときに閉じるまでの分（0 はアプリを閉じるまで）
     bool HideLockedNames = true, // 2026-12-20: 鍵付きのコレクションの名前を一覧で伏せる

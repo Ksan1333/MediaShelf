@@ -701,6 +701,7 @@ public static class SnapshotScenario
                 if (shell.IsShrinkPage)
                 {
                     Wait(shell.ShrinkLoading);
+                    ShellViewModel.ScreenSize = () => new(2560, 1440); // 見本は、描く PC の画面に左右されない
                     shell.SeedShrink();
                 }
                 if (shell.IsCarePage)

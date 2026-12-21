@@ -21,6 +21,7 @@ public sealed class ShrinkLibraryTests : IDisposable
     private readonly CatalogStore _store;
     private readonly LibraryService _library;
     private readonly FakeShrinker _shrinker = new();
+    private VideoInfo _video = new(100, 1920, 1080, 24_000_000, "h264");
     private readonly string _drive;
 
     public ShrinkLibraryTests()
@@ -33,7 +34,7 @@ public sealed class ShrinkLibraryTests : IDisposable
         _library = new LibraryService(_store, _volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin(), new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")))
         {
             ShrinkerFactory = () => _shrinker,
-            VideoReaderFactory = () => new FakeVideoReader(),
+            VideoReaderFactory = () => new FakeVideoReader(_video),
         };
     }
 
@@ -52,8 +53,11 @@ public sealed class ShrinkLibraryTests : IDisposable
 
         public Action<string>? Before { get; set; }
 
-        public ShrinkResult Convert(string source, string output, ShrinkKind kind, (double Start, double Seconds)? from, IProgress<double>? progress, CancellationToken cancel)
+        public ShrinkFit? Fit { get; private set; }
+
+        public ShrinkResult Convert(string source, string output, ShrinkKind kind, (double Start, double Seconds)? from, IProgress<double>? progress, CancellationToken cancel, ShrinkFit? fit)
         {
+            Fit = fit;
             Before?.Invoke(source);
             cancel.ThrowIfCancellationRequested();
             if (Problem is not null)
@@ -68,9 +72,9 @@ public sealed class ShrinkLibraryTests : IDisposable
         public byte[]? Frame(string path, double seconds, CancellationToken cancel) => Png;
     }
 
-    private sealed class FakeVideoReader : IVideoReader
+    private sealed class FakeVideoReader(VideoInfo video) : IVideoReader
     {
-        public VideoInfo? Probe(string path, CancellationToken cancel) => new(100, 1920, 1080, 24_000_000, "h264");
+        public VideoInfo? Probe(string path, CancellationToken cancel) => video;
 
         public IReadOnlyList<byte[]?> Frames(string path, IReadOnlyList<double> seconds, CancellationToken cancel) => [];
     }
@@ -315,6 +319,48 @@ public sealed class ShrinkLibraryTests : IDisposable
         Assert.False(shell.HasKeptOriginals);
         Assert.False(File.Exists(Path.Combine(_drive, @"変換前\架空の旅.mov")));
         Assert.StartsWith("これまでに空けた大きさ", shell.ShrinkFreedText);
+    }
+
+    /// <summary>
+    /// 2026-12-21 ユーザー「4K 動画もあると思うんだけど、ディスプレイ性能的にそこまで描けてない気がする」:
+    /// 「画面の大きさまで縮める」を入れると、4K のままでは減らない動画も候補に出て、縮める先を変換に渡す。設定に覚える。
+    /// </summary>
+    [Fact]
+    public async Task Page_FitsBigVideosToTheScreen_WhenAsked()
+    {
+        _video = new(100, 3840, 2160, 25_000_000, "h264"); // 4K のままなら、2 割も減らない
+        Write("架空の 4K.mp4");
+        Register();
+        var settings = new ViewSettingsStore(_temp.Combine("data", "settings.json"));
+        var before = ShellViewModel.ScreenSize;
+        ShellViewModel.ScreenSize = () => new(2560, 1440);
+        try
+        {
+            var shell = new ShellViewModel(_library, new ShellFileOpener(_ => null), new Dialogs(), settings: settings);
+            TestShell.Flat(shell);
+            shell.Reload();
+            shell.SetFeature(Feature.Shrink, true);
+            shell.SelectedNav = shell.NavItems.Single(n => n.IsShrink);
+            await shell.ToggleShrinkCommand.ExecuteAsync(null);
+            Assert.Empty(shell.ShrinkRows);
+            Assert.Equal(("画面の大きさまで縮める（2560×1440 まで）", true, false), (shell.ShrinkFitText, shell.CanFitShrink, shell.ShrinkFitScreen));
+
+            shell.ShrinkFitScreen = true; // 調べ直さずに、見込みが変わる
+            var row = Assert.Single(shell.ShrinkRows);
+            Assert.Equal("H.264・25 Mbps・3840×2160 → 2560×1440", row.InfoText);
+            Assert.True(settings.Load().ShrinkFitScreen);
+
+            shell.AllShrinkChosen = true;
+            await shell.ShrinkChosenCommand.ExecuteAsync(null);
+            Assert.Equal(new ShrinkFit(2560, 1440), _shrinker.Fit);
+
+            shell.ChooseShrinkKindCommand.Execute(shell.ShrinkKinds.Single(k => k.Kind == ShrinkKind.Picture));
+            Assert.False(shell.CanFitShrink); // 画像は縮めない
+        }
+        finally
+        {
+            ShellViewModel.ScreenSize = before;
+        }
     }
 
     /// <summary>試して変換できないと分かった絵は、一覧から外し、次も出さない。ほかの行の選択は残す。</summary>

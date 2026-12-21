@@ -90,6 +90,57 @@ public sealed class ShrinkTests : IDisposable
         Assert.Empty(Directory.GetFiles(_temp.Path, "後*"));
     }
 
+    /// <summary>縦の動画も同じ枠に収める。枠より小さいものは、そのまま。縦横は偶数。</summary>
+    [Theory]
+    [InlineData(3840, 2160, 2560, 1440)]
+    [InlineData(2160, 3840, 1440, 2560)]
+    [InlineData(4096, 2160, 2560, 1350)]
+    [InlineData(1920, 1080, 1920, 1080)]
+    [InlineData(2560, 1440, 2560, 1440)]
+    [InlineData(5120, 1440, 2560, 720)]
+    public void Fit_KeepsTheShape_AndOnlyShrinks(int width, int height, int fitWidth, int fitHeight)
+    {
+        var fit = new ShrinkFit(2560, 1440);
+        Assert.Equal((fitWidth, fitHeight), fit.Apply(width, height));
+        Assert.Equal((width, height) != (fitWidth, fitHeight), fit.Shrinks(width, height));
+    }
+
+    [Fact]
+    public void Saving_IsBigger_WhenFittedToTheScreen()
+    {
+        var uhd = new VideoInfo(100, 3840, 2160, 25_000_000, "h264");
+        Assert.Equal(0, VideoShrinker.ExpectedSaving(uhd, 300, ShrinkKind.Video)); // 4K のままでは 2 割も減らない
+        Assert.True(VideoShrinker.ExpectedSaving(uhd, 300, ShrinkKind.Video, new(2560, 1440)) > 100);
+        var hd = new VideoInfo(100, 1920, 1080, 24_000_000, "h264");
+        Assert.Equal(VideoShrinker.ExpectedSaving(hd, 300, ShrinkKind.Video), VideoShrinker.ExpectedSaving(hd, 300, ShrinkKind.Video, new(2560, 1440)));
+    }
+
+    /// <summary>本物の ffmpeg で縮める。向きの印のある縦の動画も、回したあとの絵を枠に収める。</summary>
+    [Theory]
+    [InlineData(ShrinkKind.Video)]
+    [InlineData(ShrinkKind.SmallerVideo)]
+    public void Video_FitsTheScreen(ShrinkKind kind)
+    {
+        if (!File.Exists(Ffmpeg))
+            return;
+        var wide = _temp.Combine("横.mp4");
+        Make($"-f lavfi -i testsrc2=s=640x360:r=30:d=3 -c:v libx264 -qp 4 \"{wide}\"");
+        var result = new VideoShrinker(Ffmpeg).Convert(wide, _temp.Combine("横の後"), kind, fit: new(320, 180));
+        Assert.Null(result.Problem);
+        Assert.Contains("320x180", Describe(result.Path!));
+
+        var tall = _temp.Combine("縦.mp4");
+        Make($"-f lavfi -i testsrc2=s=640x360:r=30:d=3 -c:v libx264 -qp 4 -metadata:s:v rotate=90 \"{tall}\"");
+        var turned = new VideoShrinker(Ffmpeg).Convert(tall, _temp.Combine("縦の後"), kind, fit: new(320, 180));
+        Assert.Null(turned.Problem);
+        var text = Describe(turned.Path!);
+        Assert.True(text.Contains("180x320") || text.Contains("320x180"), text);
+
+        var small = new VideoShrinker(Ffmpeg).Convert(wide, _temp.Combine("小さい枠の外"), kind, fit: new(2560, 1440));
+        Assert.Null(small.Problem);
+        Assert.Contains("640x360", Describe(small.Path!)); // 枠より小さいものは、そのまま
+    }
+
     [Fact]
     public void Saving_IsExpectedOnlyForHighBitRates()
     {

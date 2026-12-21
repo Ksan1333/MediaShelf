@@ -19,6 +19,34 @@ public enum ShrinkKind
     Picture,
 }
 
+/// <summary>
+/// 動画を縮める先の大きさ（2026-12-21 ユーザー「4K 動画もあると思うんだけど、ディスプレイ性能的にそこまで描けてない」）。
+/// 長い辺と短い辺で比べるので、縦の動画も同じ枠に収まる。枠より小さい動画は、そのまま。
+/// </summary>
+public readonly record struct ShrinkFit(int Long, int Short)
+{
+    /// <summary>縮める割合（1 なら縮めない）。</summary>
+    private double Scale(int width, int height) =>
+        Math.Min(1, Math.Min(Long / (double)Math.Max(width, height), Short / (double)Math.Max(1, Math.Min(width, height))));
+
+    /// <summary>この枠に収めたときの縦横（偶数にそろえる。ffmpeg の式と同じ計算）。</summary>
+    public (int Width, int Height) Apply(int width, int height) =>
+        Scale(width, height) is var s && s >= 1 ? (width, height) : (Even(width * s), Even(height * s));
+
+    public bool Shrinks(int width, int height) => width > 0 && height > 0 && Scale(width, height) < 1;
+
+    /// <summary>ffmpeg の scale に渡す式（向きの印で回したあとの絵に効くので、縦横を決め打ちしない）。</summary>
+    internal string Filter()
+    {
+        var s = string.Create(CultureInfo.InvariantCulture, $"min(1\\,min({Long}/max(iw\\,ih)\\,{Short}/min(iw\\,ih)))");
+        return $"scale=w=trunc(iw*{s}/2)*2:h=trunc(ih*{s}/2)*2:flags=lanczos";
+    }
+
+    private static int Even(double value) => Math.Max(2, (int)Math.Floor(value / 2) * 2);
+
+    public override string ToString() => $"{Long}×{Short}";
+}
+
 /// <param name="Problem">できなかった理由（できたら null）。元のファイルはどちらでも変えていない。</param>
 public sealed record ShrinkResult(string? Path, long Size, string? Problem);
 
@@ -41,17 +69,20 @@ public sealed partial class VideoShrinker(string ffmpeg)
         (long)(8_000_000 * Math.Pow(width * (double)height / (1920 * 1080), 0.75) * (kind == ShrinkKind.SmallerVideo ? 0.7 : 1));
 
     /// <summary>減る見込みの大きさ（バイト）。2 割より減らないなら 0（候補に出さない）。</summary>
-    public static long ExpectedSaving(VideoInfo info, long size, ShrinkKind kind)
+    /// <param name="fit">縮める先（null なら縦横を変えない）。</param>
+    public static long ExpectedSaving(VideoInfo info, long size, ShrinkKind kind, ShrinkFit? fit = null)
     {
         var rate = info.BitRate > 0 ? info.BitRate : (long)(size * 8 / info.Seconds);
-        var after = ExpectedBitRate(info.Width, info.Height, kind);
+        var (width, height) = fit?.Apply(info.Width, info.Height) ?? (info.Width, info.Height);
+        var after = ExpectedBitRate(width, height, kind);
         return after > rate * 0.8 ? 0 : (long)(size * (1 - (after / (double)rate)));
     }
 
     /// <summary>変換して確かめる。できたファイルは、拡張子を付けて output の隣に置く（できなければ残さない）。</summary>
     /// <param name="output">書き出し先（拡張子なし）。</param>
     /// <param name="from">「試しに変換」の始まりの秒と長さ（null なら全部）。</param>
-    public ShrinkResult Convert(string source, string output, ShrinkKind kind, (double Start, double Seconds)? from = null, IProgress<double>? progress = null, CancellationToken cancel = default)
+    /// <param name="fit">縮める先（null なら縦横を変えない）。</param>
+    public ShrinkResult Convert(string source, string output, ShrinkKind kind, (double Start, double Seconds)? from = null, IProgress<double>? progress = null, CancellationToken cancel = default, ShrinkFit? fit = null)
     {
         var before = Streams.Of(Probe(source, cancel));
         if (before is null)
@@ -60,19 +91,21 @@ public sealed partial class VideoShrinker(string ffmpeg)
             return new(null, 0, "HDR の動画は、色が変わるおそれがあるので変換しません");
         var seconds = from?.Seconds ?? before.Info.Seconds;
         var path = output + (before.Subtitles > 0 ? ".mkv" : ".mp4"); // mp4 には入らない字幕がある
+        if (fit is { } box && !box.Shrinks(before.Info.Width, before.Info.Height))
+            fit = null; // 枠より小さい
         var made = false;
         try
         {
             string? error = null;
             foreach (var encoder in Encoders(kind, before.IsTenBit))
             {
-                error = Run(Arguments(source, path, before, encoder, from), t => progress?.Report(Math.Clamp(t / seconds, 0, 1)), cancel);
+                error = Run(Arguments(source, path, before, encoder, from, fit), t => progress?.Report(Math.Clamp(t / seconds, 0, 1)), cancel);
                 if (error is null)
                     break; // GPU で変換できない PC・大きさの動画は、次の CPU で変換する
             }
             if (error is not null)
                 return new(null, 0, "変換できませんでした: " + error);
-            if (Check(path, before, seconds, cancel) is { } problem)
+            if (Check(path, before, seconds, fit, cancel) is { } problem)
                 return new(null, 0, problem);
             var size = new FileInfo(path).Length;
             if (from is null && size >= new FileInfo(source).Length)
@@ -113,15 +146,20 @@ public sealed partial class VideoShrinker(string ffmpeg)
         yield return ["-c:v", "libx265", "-preset", "medium", "-crf", HevcCpuQuality, "-x265-params", "log-level=error", "-pix_fmt", tenBit ? "yuv420p10le" : "yuv420p"];
     }
 
-    private static List<string> Arguments(string source, string path, Streams streams, string[] encoder, (double Start, double Seconds)? from)
+    private static List<string> Arguments(string source, string path, Streams streams, string[] encoder, (double Start, double Seconds)? from, ShrinkFit? fit)
     {
         static string Number(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
         List<string> arguments = ["-hide_banner", "-nostdin", "-loglevel", "error", "-progress", "pipe:1", "-y"];
         if (from is { } part)
             arguments.AddRange(["-ss", Number(part.Start), "-t", Number(part.Seconds)]);
         arguments.AddRange(["-i", source, "-map", "0:V:0", "-map", "0:a?", "-map", "0:s?", "-map_metadata", "0", "-map_chapters", "0", "-fps_mode", "passthrough"]);
+        List<string> filters = [];
         if (streams.IsInterlaced)
-            arguments.AddRange(["-vf", "bwdif=mode=send_frame"]); // H.265・AV1 は、飛び越し走査のままでは横じまが残る
+            filters.Add("bwdif=mode=send_frame"); // H.265・AV1 は、飛び越し走査のままでは横じまが残る
+        if (fit is { } box)
+            filters.Add(box.Filter());
+        if (filters.Count > 0)
+            arguments.AddRange(["-vf", string.Join(',', filters)]);
         arguments.AddRange(encoder);
         if (path.EndsWith(".mp4", StringComparison.Ordinal))
             arguments.AddRange(["-tag:v", encoder[1] == "libsvtav1" ? "av01" : "hvc1", "-movflags", "+faststart+use_metadata_tags"]); // 撮影日・位置を残す
@@ -136,14 +174,15 @@ public sealed partial class VideoShrinker(string ffmpeg)
     }
 
     /// <summary>元と同じものができたか。終わりまで読んで確かめる。だめなら理由。</summary>
-    private string? Check(string path, Streams before, double seconds, CancellationToken cancel)
+    private string? Check(string path, Streams before, double seconds, ShrinkFit? fit, CancellationToken cancel)
     {
         if (Streams.Of(Probe(path, cancel)) is not { } after)
             return "変換したものを再生できませんでした";
         if (Math.Abs(after.Info.Seconds - seconds) > SameLength)
             return $"変換したものの長さが違います（{seconds:0.0} 秒 → {after.Info.Seconds:0.0} 秒）";
         var (w, h) = (after.Info.Width, after.Info.Height);
-        if ((w, h) != (before.Info.Width, before.Info.Height) && (h, w) != (before.Info.Width, before.Info.Height)) // 向きの印は、変換すると絵のほうを回す
+        var wanted = fit?.Apply(before.Info.Width, before.Info.Height) ?? (before.Info.Width, before.Info.Height);
+        if ((w, h) != wanted && (h, w) != wanted) // 向きの印は、変換すると絵のほうを回す
             return "変換したものの縦横が違います";
         if (after.Audio.Count != before.Audio.Count || after.Subtitles != before.Subtitles)
             return "変換したものの音声か字幕の数が違います";

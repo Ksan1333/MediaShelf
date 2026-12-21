@@ -7,7 +7,8 @@ namespace MediaShelf.App.Services;
 public interface IShrinker
 {
     /// <summary>変換して確かめ、できたファイルを output に拡張子を付けて置く。</summary>
-    ShrinkResult Convert(string source, string output, ShrinkKind kind, (double Start, double Seconds)? from, IProgress<double>? progress, CancellationToken cancel);
+    /// <param name="fit">動画を縮める先（null なら縦横を変えない）。</param>
+    ShrinkResult Convert(string source, string output, ShrinkKind kind, (double Start, double Seconds)? from, IProgress<double>? progress, CancellationToken cancel, ShrinkFit? fit);
 
     /// <summary>その秒の絵（画像ならそのもの）を PNG で。取り出せなければ null。</summary>
     byte[]? Frame(string path, double seconds, CancellationToken cancel);
@@ -16,10 +17,10 @@ public interface IShrinker
 /// <summary>動画は ffmpeg、画像は Skia で変換する。</summary>
 public sealed class ToolShrinker(string? ffmpeg) : IShrinker
 {
-    public ShrinkResult Convert(string source, string output, ShrinkKind kind, (double Start, double Seconds)? from, IProgress<double>? progress, CancellationToken cancel) =>
+    public ShrinkResult Convert(string source, string output, ShrinkKind kind, (double Start, double Seconds)? from, IProgress<double>? progress, CancellationToken cancel, ShrinkFit? fit) =>
         kind == ShrinkKind.Picture ? PictureShrinker.Convert(source, output)
         : ffmpeg is null ? new(null, 0, "変換できませんでした: ffmpeg が見つかりません")
-        : new VideoShrinker(ffmpeg).Convert(source, output, kind, from, progress, cancel);
+        : new VideoShrinker(ffmpeg).Convert(source, output, kind, from, progress, cancel, fit);
 
     public byte[]? Frame(string path, double seconds, CancellationToken cancel)
     {

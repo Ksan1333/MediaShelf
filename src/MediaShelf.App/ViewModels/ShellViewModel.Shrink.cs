@@ -38,17 +38,20 @@ public sealed partial class ShrinkKindCard(ShrinkKind kind, string title, string
 }
 
 /// <summary>変換すると小さくなりそうなファイルの 1 行。</summary>
-public sealed partial class ShrinkRow(ShrinkCandidate file, ShrinkKind kind, Action changed) : ObservableObject
+/// <param name="fit">動画を縮める先（縮めないなら null）。</param>
+public sealed partial class ShrinkRow(ShrinkCandidate file, ShrinkKind kind, ShrinkFit? fit, Action changed) : ObservableObject
 {
     public ShrinkCandidate File { get; } = file;
 
     public string Name { get; } = Path.GetFileName(file.Path);
 
-    public string InfoText { get; } = file.Video is { } v ? $"{v.CodecText}・{v.BitRateText}・{v.Width}×{v.Height}" : Path.GetExtension(file.Path).TrimStart('.').ToUpperInvariant();
+    public string InfoText { get; } = file.Video is { } v
+        ? $"{v.CodecText}・{v.BitRateText}・{v.Width}×{v.Height}" + (fit is { } box && box.Shrinks(v.Width, v.Height) && box.Apply(v.Width, v.Height) is var (w, h) ? $" → {w}×{h}" : "")
+        : Path.GetExtension(file.Path).TrimStart('.').ToUpperInvariant();
 
     public string SizeText { get; } = MoveExecutor.FormatBytes(file.Size);
 
-    public string SavingText { get; } = "−" + MoveExecutor.FormatBytes(file.SavingOf(kind));
+    public string SavingText { get; } = "−" + MoveExecutor.FormatBytes(file.SavingOf(kind, fit is not null));
 
     [ObservableProperty]
     public partial bool IsChosen { get; set; }
@@ -106,6 +109,47 @@ public sealed partial class ShellViewModel
 
     private ShrinkKind ChosenShrink => ShrinkKinds.First(k => k.IsChosen).Kind;
 
+    // ---- 画面の大きさまで縮める（2026-12-21 ユーザー「4K 動画もあると思うんだけど、ディスプレイ性能的にそこまで描けてない気がする」） ----
+
+    /// <summary>いちばん大きいディスプレイの大きさ（テスト・見本では差し替える）。</summary>
+    internal static Func<ShrinkFit> ScreenSize { get; set; } = Screens.Largest;
+
+    private ShrinkFit? _screenFit;
+    private bool _shrinkFitScreen;
+
+    private ShrinkFit ScreenFit => _screenFit ??= ScreenSize();
+
+    /// <summary>動画を画面の大きさまで縮める（初めは切。設定に覚える）。</summary>
+    public bool ShrinkFitScreen
+    {
+        get => _shrinkFitScreen;
+        set
+        {
+            if (value == _shrinkFitScreen || IsShrinkBusy)
+            {
+                OnPropertyChanged();
+                return;
+            }
+            _shrinkFitScreen = value;
+            OnPropertyChanged();
+            SaveSettings();
+            ShowShrinkRows();
+        }
+    }
+
+    public string ShrinkFitText => $"画面の大きさまで縮める（{ScreenFit} まで）";
+
+    public string ShrinkFitNote => "それより大きい動画（4K など）だけを縮めます。今の画面で見る分には変わりませんが、縮めた細かさは戻せません";
+
+    /// <summary>動画の型を選んでいる（画像は縮めない）。</summary>
+    public bool CanFitShrink => ChosenShrink != ShrinkKind.Picture;
+
+    /// <summary>調べている・変換している間は変えない。</summary>
+    public bool CanFitShrinkNow => !IsShrinkBusy;
+
+    /// <summary>今の選び方で縮める先（縮めないなら null）。</summary>
+    private ShrinkFit? ActiveFit(ShrinkKind kind) => _shrinkFitScreen && kind != ShrinkKind.Picture ? ScreenFit : null;
+
     [ObservableProperty]
     public partial IReadOnlyList<ShrinkRow> ShrinkRows { get; private set; } = [];
 
@@ -122,7 +166,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>調べている・変換している。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShrinkHeading), nameof(ShrinkAction), nameof(CanShrinkChosen), nameof(CanTouchOriginals))]
+    [NotifyPropertyChangedFor(nameof(ShrinkHeading), nameof(ShrinkAction), nameof(CanShrinkChosen), nameof(CanTouchOriginals), nameof(CanFitShrinkNow))]
     public partial bool IsShrinkBusy { get; private set; }
 
     [ObservableProperty]
@@ -143,7 +187,7 @@ public sealed partial class ShellViewModel
     public string ShrinkAction => IsShrinkBusy ? "中止" : _shrinkSurvey is null ? "調べる" : "調べ直す";
 
     /// <summary>空けられる見込み（1 つのファイルは、減るほうの型で数える）。</summary>
-    private long ShrinkTotal => _shrinkSurvey?.Candidates.Sum(c => Math.Max(c.Saving, c.SmallerSaving)) ?? 0;
+    private long ShrinkTotal => _shrinkSurvey?.Candidates.Sum(c => c.IsPicture ? c.Saving : Math.Max(c.SavingOf(ShrinkKind.Video, _shrinkFitScreen), c.SavingOf(ShrinkKind.SmallerVideo, _shrinkFitScreen))) ?? 0;
 
     public string ShrinkSkippedText
     {
@@ -241,9 +285,10 @@ public sealed partial class ShellViewModel
 
     private void ShowShrinkRows()
     {
-        var kind = ChosenShrink;
+        var (kind, fit) = (ChosenShrink, ActiveFit(ChosenShrink));
         ShrinkRows = _shrinkSurvey is { } survey
-            ? [.. survey.Candidates.Where(c => c.SavingOf(kind) > 0).OrderByDescending(c => c.SavingOf(kind)).Select(c => new ShrinkRow(c, kind, RaiseShrinkChoice))] : [];
+            ? [.. survey.Candidates.Where(c => c.SavingOf(kind, fit is not null) > 0).OrderByDescending(c => c.SavingOf(kind, fit is not null)).Select(c => new ShrinkRow(c, kind, fit, RaiseShrinkChoice))] : [];
+        OnPropertyChanged(nameof(CanFitShrink));
         ShowShrinkSavings();
         FocusedShrink = ShrinkRows.FirstOrDefault();
         RaiseShrink();
@@ -252,7 +297,7 @@ public sealed partial class ShellViewModel
     private void ShowShrinkSavings()
     {
         foreach (var card in ShrinkKinds)
-            card.SavingText = _shrinkSurvey is null ? "見込み —" : $"見込み {MoveExecutor.FormatBytes(_shrinkSurvey.Candidates.Sum(c => c.SavingOf(card.Kind)))}";
+            card.SavingText = _shrinkSurvey is null ? "見込み —" : $"見込み {MoveExecutor.FormatBytes(_shrinkSurvey.Candidates.Sum(c => c.SavingOf(card.Kind, ActiveFit(card.Kind) is not null)))}";
     }
 
     /// <summary>「調べる」・「中止」。</summary>
@@ -278,9 +323,10 @@ public sealed partial class ShellViewModel
         _shrinkSurvey = null;
         ShowShrinkRows();
         IReadOnlyList<string> folders = [.. _shrinkFolders];
+        var screen = ScreenFit;
         ShrinkSurvey? found = null;
         var error = await RunShrinkJobAsync("小さくできるファイルを調べる", (turns, report) =>
-            found = _library.FindShrinkable(folders, (done, total) => report(100.0 * done / total, $"{done:N0} / {total:N0} 件"), new JobReads(turns), turns.Cancel));
+            found = _library.FindShrinkable(folders, (done, total) => report(100.0 * done / total, $"{done:N0} / {total:N0} 件"), new JobReads(turns), turns.Cancel, screen));
         if (found is not null)
         {
             _shrinkSurvey = found;
@@ -347,12 +393,14 @@ public sealed partial class ShellViewModel
         var (rows, kind) = (ChosenShrinkRows, ChosenShrink);
         if (rows.Count == 0 || IsShrinkBusy)
             return;
+        var fit = ActiveFit(kind);
         List<ShrinkCandidate> files = [.. rows.Select(r => r.File)];
-        var shortBackups = await Task.Run(() => _library.FindShortBackups(files, kind));
+        var shortBackups = await Task.Run(() => _library.FindShortBackups(files, kind, fit is not null));
         List<string> details =
         [
             $"型: {ShrinkKinds.First(k => k.Kind == kind).Title}",
-            $"{MoveExecutor.FormatBytes(files.Sum(f => f.Size))} → 約 {MoveExecutor.FormatBytes(files.Sum(f => f.Size - f.SavingOf(kind)))}（見込み）",
+            .. fit is { } box ? [$"{box} より大きい動画は、{box} まで縮めます（縮めた細かさは戻せません）"] : Array.Empty<string>(),
+            $"{MoveExecutor.FormatBytes(files.Sum(f => f.Size))} → 約 {MoveExecutor.FormatBytes(files.Sum(f => f.Size - f.SavingOf(kind, fit is not null)))}（見込み）",
             .. shortBackups.Select(d => $"バックアップ先 {d} の空きが足りなくなるかもしれません（次にバックアップするとき、新しい方と古い方の両方が入ります）"),
         ];
         if (!_dialogs.Confirm($"{rows.Count:N0} 件を変換しますか？", $"元のファイルは「変換前」に {_shrinkKeepDays} 日残り、いつでも戻せます。タグ・お気に入り・続きからは、そのまま引き継ぎます。", details, "変換する"))
@@ -360,7 +408,7 @@ public sealed partial class ShellViewModel
         ShrinkRun? run = null;
         var error = await RunShrinkJobAsync("容量を減らす変換", (turns, report) =>
             run = _library.Shrink([.. files.Select(f => f.Path)], kind, () => Create is { Run.IsActive: true }, p => report(100 * (p.Done + (p.Part ?? 0)) / p.Total,
-                $"{p.Done + 1:N0} / {p.Total:N0} 件・{Path.GetFileName(p.Path)}{(p.Part is null ? "・生成が終わるのを待っています" : "")}"), turns, turns.Cancel));
+                $"{p.Done + 1:N0} / {p.Total:N0} 件・{Path.GetFileName(p.Path)}{(p.Part is null ? "・生成が終わるのを待っています" : "")}"), turns, turns.Cancel, fit));
         await AfterShrunkAsync(files, run, error);
     }
 
@@ -528,6 +576,7 @@ public sealed partial class ShellViewModel
         if (FocusedShrink is not { } row || IsTryingShrink)
             return;
         var (kind, file) = (ChosenShrink, row.File);
+        var fit = ActiveFit(kind);
         var start = Math.Max(0, (file.Video?.Seconds ?? 0) * TrialScenes[_trialScene] - 5);
         IsTryingShrink = true;
         try
@@ -539,7 +588,7 @@ public sealed partial class ShellViewModel
             {
                 try
                 {
-                    turns.Run([kind == ShrinkKind.Video ? JobResource.Gpu : JobResource.HeavyCpu], () => trial = _library.TryShrink(file, kind, start, turns.Cancel));
+                    turns.Run([kind == ShrinkKind.Video ? JobResource.Gpu : JobResource.HeavyCpu], () => trial = _library.TryShrink(file, kind, start, turns.Cancel, fit));
                     if (trial is { Problem: null })
                         pictures = (PictureOf(trial.Before), PictureOf(trial.After));
                 }
@@ -550,7 +599,7 @@ public sealed partial class ShellViewModel
                 return Task.CompletedTask;
             });
             await job.Completion;
-            if (FocusedShrink != row || ChosenShrink != kind)
+            if (FocusedShrink != row || ChosenShrink != kind || ActiveFit(kind) != fit)
                 return; // 待つ間に、ほかのものを選んだ
             if (pictures is not { } shown || trial is null)
             {
@@ -619,12 +668,14 @@ public sealed partial class ShellViewModel
         {
             var info = new VideoInfo(seconds, width, height, rate, codec);
             var size = (long)(gb * (1L << 30));
-            return new(@"D:\見本\動画\" + name, size, info, VideoShrinker.ExpectedSaving(info, size, ShrinkKind.Video), VideoShrinker.ExpectedSaving(info, size, ShrinkKind.SmallerVideo));
+            return new(@"D:\見本\動画\" + name, size, info, VideoShrinker.ExpectedSaving(info, size, ShrinkKind.Video), VideoShrinker.ExpectedSaving(info, size, ShrinkKind.SmallerVideo),
+                VideoShrinker.ExpectedSaving(info, size, ShrinkKind.Video, ScreenSize()), VideoShrinker.ExpectedSaving(info, size, ShrinkKind.SmallerVideo, ScreenSize()));
         }
         _shrinkSurvey = new(
         [
             Video("見本のライブ.mov", 62, 3620, "prores", 147_000_000), Video("見本の発表会.m2ts", 18.2, 6500, "h264", 24_000_000),
             Video("見本の運動会.mov", 3.2, 860, "h264", 32_000_000), Video("見本の録画.mp4", 1.1, 790, "h264", 12_000_000),
+            Video("見本の旅行 4K.mp4", 4.6, 1400, "h264", 27_000_000, 3840, 2160),
             new(@"D:\見本\絵\見本の絵.bmp", 48_000_000, null, 29_000_000, 0),
         ], 12, 3, 0);
         _lastShrink = new(DateTime.UtcNow.AddDays(-2), ShrinkTotal);
