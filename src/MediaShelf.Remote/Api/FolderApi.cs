@@ -75,9 +75,25 @@ internal static class FolderApi
             since.Restart();
         }
         lines.Append(new JsonObject { ["seen"] = seen }.ToJsonString()).Append('\n');
+        // 文字に起こした動画・音声は、起こした文（セリフ）でも探す（2026-12-21）。押すとその所から再生する
+        foreach (var hit in st.ShelfService?.Shelf.FindSpoken(dir, words, MaxSpoken) ?? [])
+        {
+            ct.ThrowIfCancellationRequested();
+            var file = new FileInfo(hit.Path);
+            if (!file.Exists || hidden(file.FullName) || Path.GetRelativePath(dir, file.DirectoryName!) is var sub && (sub.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(sub)))
+                continue;
+            var entry = BrowseApi.EntryJson(file, st.Options.Books);
+            entry["dir"] = sub == "." ? rel : RemotePaths.RelJoin(rel, sub.Replace('\\', '/'));
+            entry["at"] = hit.StartMs / 1000.0;
+            entry["said"] = hit.Text;
+            lines.Append(entry.ToJsonString()).Append('\n');
+        }
         lines.Append(new JsonObject { ["end"] = true, ["more"] = found >= MaxFound }.ToJsonString()).Append('\n');
         await Send();
     }
+
+    /// <summary>起こした文で見つける行の数。</summary>
+    private const int MaxSpoken = 50;
 
     /// <summary>比べる形（全角・半角と、大文字・小文字を区別しない）。</summary>
     private static string Key(string s) => Shelf.SeriesGrouper.Nfkc(s).ToLowerInvariant();

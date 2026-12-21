@@ -273,6 +273,14 @@ internal static class ApiTests
         Check.Eq((await e.Get(dev, $"/api/subtitles?root={root}&path=other.mp4")).Status, HttpStatusCode.NotFound);
         Check.Eq((await e.Get(dev, $"/api/subtitles?root={root}&path={Env.Enc("../x.mp4")}")).Status, HttpStatusCode.BadRequest);
         Check.Eq((await e.Get("token:nothing", $"/api/subtitles?root={root}&path=clip.mp4")).Status, HttpStatusCode.Unauthorized);
+
+        // フォルダーの検索は、起こした文（セリフ）にも当たる。どこで言ったかを付ける
+        Directory.CreateDirectory(e.Root.Combine("旅"));
+        File.Move(e.Root.Combine("clip.mp4"), e.Root.Combine("旅", "clip.mp4"));
+        var found = Encoding.UTF8.GetString((await e.Get(dev, $"/api/find?root={root}&path=&q={Env.Enc("架空の島")}")).Body)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonNode.Parse(l)!).Where(n => n["said"] is not null).ToList();
+        Check.Eq(found.Count, 1);
+        Check.Eq(((string?)found[0]["name"], (string?)found[0]["dir"], (double?)found[0]["at"]), ("clip.mp4", "旅", 1.0));
     }
 
     [Test]

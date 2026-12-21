@@ -91,7 +91,13 @@ public interface IShelf
 
     /// <summary>PC で文字に起こした動画・音声の文（2026-12-21 ユーザー「この字幕ごとスマホで見れたら良いな」）。起こしていなければ空。</summary>
     IReadOnlyList<ShelfSpokenLine> Transcript(string path) => [];
+
+    /// <summary>フォルダーの下で、起こした文に言葉が全部入った行（most 行まで）。</summary>
+    IReadOnlyList<ShelfSpokenHit> FindSpoken(string folder, IReadOnlyList<string> words, int most) => [];
 }
+
+/// <summary>起こした文で見つかった所。</summary>
+public sealed record ShelfSpokenHit(string Path, int StartMs, string Text);
 
 /// <summary>起こした文の 1 行（ミリ秒）。</summary>
 public sealed record ShelfSpokenLine(int StartMs, int EndMs, string Text);

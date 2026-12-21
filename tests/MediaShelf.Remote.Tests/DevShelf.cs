@@ -23,6 +23,12 @@ public sealed class DevShelf : IShelf
     /// <summary>文字に起こした文（ファイルの名前ごと）。</summary>
     public Dictionary<string, IReadOnlyList<ShelfSpokenLine>> Spoken { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public IReadOnlyList<ShelfSpokenHit> FindSpoken(string folder, IReadOnlyList<string> words, int most) =>
+        [.. Spoken.SelectMany(s => s.Value.Select(l => (Name: s.Key, Line: l)))
+            .Where(x => words.All(w => x.Line.Text.Contains(w, StringComparison.OrdinalIgnoreCase)))
+            .Select(x => Directory.EnumerateFiles(folder, x.Name, SearchOption.AllDirectories).Select(p => new ShelfSpokenHit(p, x.Line.StartMs, x.Line.Text)).FirstOrDefault())
+            .OfType<ShelfSpokenHit>().Take(most)];
+
     public IReadOnlyList<ShelfSpokenLine> Transcript(string path) => Spoken.TryGetValue(Path.GetFileName(path), out var lines) ? lines : [];
 
     public static DevShelf Create(string dir, bool draw = true)

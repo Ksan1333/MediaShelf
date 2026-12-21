@@ -19,6 +19,28 @@ public sealed partial class IndexStore
         CREATE INDEX IF NOT EXISTS ix_transcripts_path ON transcripts (path_key, start_ms);
         """;
 
+    /// <summary>
+    /// フォルダーの下で、起こした文に言葉が全部入った行（ファイルの順・時刻の順。most 行まで）。words は小文字にしておく（ASCII の大文字・小文字は区別しない）。
+    /// </summary>
+    public IReadOnlyList<(string Path, int StartMs, string Text)> FindSpoken(string folderKey, IReadOnlyList<string> words, int most)
+    {
+        if (words.Count == 0)
+            return [];
+        var prefix = folderKey.TrimEnd('\\') + "\\";
+        var where = string.Join(" AND ", words.Select((_, i) => $"instr(lower(t.text), $w{i}) > 0"));
+        var values = new List<(string, object?)> { ("$prefix", prefix), ("$n", prefix.Length), ("$most", most) };
+        values.AddRange(words.Select((w, i) => ($"$w{i}", (object?)w)));
+        using var connection = Open();
+        using var command = Command(connection, null,
+            $"SELECT s.path, t.start_ms, t.text FROM transcripts t JOIN transcript_state s ON s.path_key = t.path_key " +
+            $"WHERE substr(t.path_key, 1, $n) = $prefix AND {where} ORDER BY s.path_key, t.start_ms LIMIT $most;", [.. values]);
+        using var reader = command.ExecuteReader();
+        var hits = new List<(string, int, string)>();
+        while (reader.Read())
+            hits.Add((reader.GetString(0), reader.GetInt32(1), reader.GetString(2)));
+        return hits;
+    }
+
     private const string ForgetTranscript = "DELETE FROM transcripts WHERE path_key = $key; DELETE FROM transcript_state WHERE path_key = $key;";
 
     public IReadOnlyDictionary<string, TranscriptInfo> GetTranscribed() => ReadTranscribed(null).ToDictionary(t => t.Key, StringComparer.Ordinal);

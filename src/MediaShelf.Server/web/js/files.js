@@ -32,6 +32,8 @@ let pumping = false;
 let viewer = null;
 
 const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== '')).toString();
+/** 秒を「1:02:03」「2:03」に */
+const clock = (s) => { const t = Math.floor(s ?? 0), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 const relJoin = (dir, name) => (dir ? `${dir}/${name}` : name);
 const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
@@ -441,7 +443,9 @@ function keepPosition(media, entryOf) {
   let wrote = 0;
   const put = (e, value) => { const k = posKey(e); store.set('pos', [...store.get('pos', []).filter(([x]) => x !== k), ...(value ? [[k, value]] : [])].slice(-300)); };
   media.addEventListener('loadedmetadata', () => {
-    const p = new Map(store.get('pos', [])).get(posKey(entryOf()));
+    const e = entryOf();
+    if (e.at != null) { media.currentTime = e.at; return; }   // セリフで見つけたものは、その所から
+    const p = new Map(store.get('pos', [])).get(posKey(e));
     if (p && p[0] > 10 && p[0] < media.duration - 15) media.currentTime = p[0];
   });
   media.addEventListener('timeupdate', () => {
@@ -531,10 +535,13 @@ function drawFound() {
   const f = find, n = f?.items.length ?? 0;
   if (list.childElementCount > n) list.textContent = '';
   let html = '';
-  for (let i = list.childElementCount; i < n; i++) html += rowHtml(f.items[i], `data-r="${i}"`, f.items[i].dir || rootById(S.loc.root)?.name);
+  for (let i = list.childElementCount; i < n; i++) {
+    const e = f.items[i];
+    html += rowHtml(e, `data-r="${i}"`, e.said ? `${clock(e.at)}「${e.said}」` : e.dir || rootById(S.loc.root)?.name);
+  }
   if (html) list.insertAdjacentHTML('beforeend', html);
   const seen = f ? `${f.seen.toLocaleString()} フォルダーを調べました` : '';
-  state.innerHTML = !f ? 'フォルダーとファイルの名前から、下のフォルダーも全部探します。空白で区切ると、全部の言葉が入ったものだけを出します。'
+  state.innerHTML = !f ? 'フォルダーとファイルの名前と、文字に起こした動画・音声のセリフから、下のフォルダーも全部探します。空白で区切ると、全部の言葉が入ったものだけを出します。'
     : f.state === 'run' ? `探しています…${n ? `${n} 件・` : ''}${seen}<button class="link" data-act="stop">やめる</button>`
       : f.state === 'fail' ? `探せませんでした：${esc(f.why)}`
         : f.more ? `${n} 件まで出しました。言葉を足すと絞れます。` : n ? `${n} 件（${seen}${f.state === 'stop' ? '。途中でやめました' : ''}）` : `見つかりませんでした（${seen}${f.state === 'stop' ? '。途中でやめました' : ''}）。`;

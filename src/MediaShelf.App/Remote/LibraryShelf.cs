@@ -269,6 +269,9 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
 
     private WorkSummary? Summary(string workId) => Current().Summaries.GetValueOrDefault(workId);
 
+    public IReadOnlyList<ShelfSpokenHit> FindSpoken(string folder, IReadOnlyList<string> words, int most) =>
+        [.. _library.FindSpoken(folder, words, most).Select(h => new ShelfSpokenHit(h.Path, h.StartMs, h.Text))];
+
     public IReadOnlyList<ShelfSpokenLine> Transcript(string path) =>
         _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs, l.Text))] : [];
 

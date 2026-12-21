@@ -153,6 +153,19 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal("", ShellViewModel.RemainingText(TimeSpan.FromMinutes(5), 10, 10));
     }
 
+    /// <summary>Go のフォルダーの検索: フォルダーの下で、起こした文に言葉が全部入った行（2026-12-21）。</summary>
+    [Fact]
+    public void SpokenLines_AreFoundUnderAFolder()
+    {
+        var path = Video("島.mp4");
+        _library.Transcribe([path], () => false);
+        var folder = Path.GetDirectoryName(path)!;
+        Assert.Equal([(path, 1000, "今日は架空の島に来ています")], _library.FindSpoken(folder, ["架空の", "島"], 10));
+        Assert.Equal([(path, 872_000, "海に沈む夕日がきれい")], _library.FindSpoken(Path.GetDirectoryName(folder)!, ["夕日"], 10));
+        Assert.Empty(_library.FindSpoken(folder, ["架空の", "夕日"], 10)); // 同じ行に全部
+        Assert.Empty(_library.FindSpoken(folder + "の外", ["島"], 10)); // 名前が同じで始まるだけのフォルダーは入れない
+    }
+
     /// <summary>再生の字幕の一時ファイルは、起こし直すまで書き直さない。起こしていなければ作らない。</summary>
     [Fact]
     public void SubtitleFile_IsWrittenOnce_UntilTranscribedAgain()

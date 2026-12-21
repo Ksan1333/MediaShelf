@@ -176,6 +176,10 @@ public sealed partial class LibraryService
     }
 
     /// <summary>字幕のファイル（.srt）の文。</summary>
+    /// <summary>フォルダーの下の、起こした文に言葉が全部入った行（Go のフォルダーの検索。2026-12-21）。</summary>
+    public IReadOnlyList<(string Path, int StartMs, string Text)> FindSpoken(string folder, IReadOnlyList<string> words, int most) =>
+        [.. _index.Value.FindSpoken(CatalogStore.PathKey(folder), [.. words.Select(w => w.ToLowerInvariant())], most).Select(h => h with { Text = SpokenRepeats.Shorten(h.Text) })];
+
     /// <summary>
     /// 起こした文を、再生の字幕の一覧に足すファイルに書く（一時フォルダーの「文字起こし.srt」。動画ごとに分ける）。
     /// 起こしていなければ null。動画の隣には何も書かない（2026-12-21）。
