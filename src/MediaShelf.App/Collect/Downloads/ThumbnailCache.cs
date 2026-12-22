@@ -68,6 +68,10 @@ public sealed class ThumbnailCache(string folder)
         return await FetchFileAsync(PathFor(source, id), imageUrl, referer, "image/", MaxBytes, CancellationToken.None);
     }
 
+    /// <summary>名前（拡張子つき）を決めて、絵を 1 枚保存する。未取得なら取得し、その場所を返す。取得できなければ null。</summary>
+    public async Task<string?> FetchNamedAsync(string name, string url, string referer, CancellationToken ct) =>
+        await FetchFileAsync(Path.Combine(folder, name), url, referer, "image/", MaxBytes, ct);
+
     /// <summary>作品に乗せたときに流す短い動画。未取得なら取得して保存し、その場所を返す。取得できなければ null。</summary>
     public async Task<string?> FetchTeaserAsync(string source, string id, string? url, string? referer, CancellationToken ct) =>
         id.Length == 0 ? null : await FetchFileAsync(Path.Combine(folder, $"{source}-{id}.mp4"), url, referer, "video/", MaxTeaserBytes, ct);

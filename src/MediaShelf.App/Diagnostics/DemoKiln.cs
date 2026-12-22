@@ -127,8 +127,17 @@ public static class DemoKiln
     /// <summary>参考プロンプトの見本（架空のサイトのもの）。</summary>
     internal static void WriteLibrary(string dataDir)
     {
-        var items = Enumerable.Range(1, 40).Select(i => new LibraryPrompt($"架空の灯台 {i:00}", i % 2 == 0 ? "架空の海辺のプロンプト集" : "架空の服のプロンプト集", $"https://example.com/{i}", [i % 2 == 0 ? "背景" : "服装"],
-            i % 2 == 0 ? $"A lighthouse on a cliff at dusk, number {i}, calm sea, soft light." : $"[Outfit] A thick grey sweater and a long wool coat, variation {i}. [Pose] Standing by a window."));
+        var items = Enumerable.Range(1, 40).Select(i => new LibraryPrompt($"架空の灯台 {i:00}", i % 2 == 0 ? "架空の海辺のプロンプト集" : "架空の服のプロンプト集", $"https://example.com/{i}", [i % 4 < 2 ? "長い文" : "単語"],
+            i % 2 == 0 ? $"A lighthouse on a cliff at dusk, number {i}, calm sea, soft light." : $"[Outfit] A thick grey sweater and a long wool coat, variation {i}. [Pose] Standing by a window.")
+        {
+            Genre = i > 36 ? "" : i % 2 == 0 ? "背景・場所" : i % 3 == 0 ? "服：和服・民族衣装" : "服：全身コーデ",
+            Images = i % 5 == 0 ? [] : [.. Enumerable.Range(1, i % 4 + 1).Select(n => $"https://example.com/{i}-{n}.png")], Shared = i % 3 == 0,
+        }).ToList();
+        foreach (var item in items)
+        {
+            foreach (var url in item.Images)
+                Save(Path.Combine(PromptLibrary.PicturesOf(dataDir), PromptLibrary.PictureName(item, url)!), url.Length + url[^5] * 3, 832, 1216);
+        }
         File.WriteAllText(Path.Combine(Directory.CreateDirectory(PromptLibrary.FolderOf(dataDir)).FullName, "demo.json"),
             System.Text.Json.JsonSerializer.Serialize(new { name = "架空のサイト", items }));
     }

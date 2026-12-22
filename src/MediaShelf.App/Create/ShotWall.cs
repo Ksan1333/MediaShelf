@@ -25,8 +25,13 @@ internal sealed class ShotWall : Panel
 
     /// <param name="owner">CreateParts.xaml を読んでいる画面。</param>
     /// <param name="rowHeight">1 段の高さの目安。</param>
-    public ShotWall(FrameworkElement owner, ShellViewModel shell, double rowHeight) =>
-        (_shell, _rowHeight, _style) = (shell, rowHeight, (Style)owner.FindResource("Tile"));
+    /// <param name="label">ビューアで開いたときの、並びの呼び名。</param>
+    public ShotWall(FrameworkElement owner, ShellViewModel shell, double rowHeight, string label = ResultsName) =>
+        (_shell, _rowHeight, _label, _style) = (shell, rowHeight, label, (Style)owner.FindResource("Tile"));
+
+    private const string ResultsName = "生成結果";
+
+    private readonly string _label;
 
     private readonly Style _style;
 
@@ -70,7 +75,7 @@ internal sealed class ShotWall : Panel
     {
         var tile = new Button { Style = _style, ToolTip = shot.Tip };
         AutomationProperties.SetName(tile, shot.Tip + "を大きく見る");
-        tile.Click += (_, _) => _ = _shell.OpenArrivalsAsync(shot.Shown, [.. Shots.Select(s => s.Shown)], "生成結果", showInfo: true);
+        tile.Click += (_, _) => _ = _shell.OpenArrivalsAsync(shot.Shown, [.. Shots.Select(s => s.Shown)], _label, showInfo: _label == ResultsName);
         return tile;
     }
 

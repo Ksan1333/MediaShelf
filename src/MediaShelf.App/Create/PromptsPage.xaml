@@ -13,11 +13,26 @@
             <Grid>
                 <Grid x:Name="Both">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="3*" MinWidth="240" MaxWidth="400" />
                         <ColumnDefinition Width="16" />
                         <ColumnDefinition Width="7*" MinWidth="320" />
                     </Grid.ColumnDefinitions>
-                    <DockPanel>
+                    <!-- 参考プロンプトのジャンル（狭いときは GenrePick に替える。PromptsPage.PlaceGenres） -->
+                    <ListBox x:Name="Genres" Width="196" Margin="0,0,14,0" Visibility="Collapsed" Background="Transparent" BorderThickness="0" SelectionChanged="OnGenre" ItemContainerStyle="{StaticResource SideRow}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="ジャンル">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate DataType="{x:Type create:GenreRow}">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Count, StringFormat=N0}" />
+                                    <TextBlock FontSize="13" Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <DockPanel Grid.Column="1">
+                        <ComboBox x:Name="GenrePick" DockPanel.Dock="Top" Style="{StaticResource Pick}" Margin="0,0,0,8" Visibility="Collapsed" DisplayMemberPath="Line" SelectionChanged="OnGenre" AutomationProperties.Name="ジャンル" />
+                        <ComboBox x:Name="Articles" DockPanel.Dock="Top" Style="{StaticResource Pick}" Margin="0,0,0,8" Visibility="Collapsed" DisplayMemberPath="Line" SelectionChanged="OnArticle" AutomationProperties.Name="記事" />
                         <WrapPanel x:Name="TagRow" DockPanel.Dock="Top" Margin="0,0,0,4" />
                         <ListBox x:Name="List" Background="Transparent" BorderThickness="0" SelectionChanged="OnPicked" ItemContainerStyle="{StaticResource SideRow}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
@@ -34,7 +49,7 @@
                             </ListBox.ItemTemplate>
                         </ListBox>
                     </DockPanel>
-                    <Border Grid.Column="2" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
+                    <Border Grid.Column="3" Style="{StaticResource Card}" Padding="0" Margin="0,0,0,10">
                         <DockPanel>
                             <DockPanel x:Name="Bar" DockPanel.Dock="Bottom" Margin="20,12,20,16" />
                             <ScrollViewer x:Name="FormScroll" VerticalScrollBarVisibility="Auto" Focusable="False">

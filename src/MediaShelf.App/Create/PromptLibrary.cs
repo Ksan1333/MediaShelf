@@ -1,4 +1,6 @@
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -18,6 +20,18 @@ public sealed record LibraryPrompt(
     /// <summary>集めた元のサイトの名前。</summary>
     [JsonIgnore]
     public string Site { get; init; } = "";
+
+    /// <summary>ジャンル（「服：和服」のように「：」で大きな分け方を付けられる）。</summary>
+    [JsonPropertyName("genre")]
+    public string Genre { get; init; } = "";
+
+    /// <summary>作例の画像の場所（元のサイト）。</summary>
+    [JsonPropertyName("images")]
+    public string[] Images { get; init; } = [];
+
+    /// <summary>作例が、このプロンプトだけのものではなく、同じ見出しのもの。</summary>
+    [JsonPropertyName("shared")]
+    public bool Shared { get; init; }
 }
 
 /// <summary>
@@ -27,6 +41,12 @@ public sealed record LibraryPrompt(
 public static class PromptLibrary
 {
     public const string FolderName = "prompt-library";
+    public const string OtherGenre = "そのほか";
+
+    /// <summary>ジャンルと件数。大きな分け方（「：」の前）が同じものを隣に並べ、多い順。「そのほか」は最後。</summary>
+    public static IReadOnlyList<(string Genre, int Count)> Genres(IEnumerable<LibraryPrompt> prompts) =>
+        [.. prompts.GroupBy(p => p.Genre).Select(g => (Genre: g.Key, Count: g.Count())).GroupBy(g => g.Genre.Split('：')[0])
+            .OrderBy(g => g.Key == OtherGenre).ThenByDescending(g => g.Sum(x => x.Count)).SelectMany(g => g.OrderByDescending(x => x.Count))];
 
     private sealed record Source([property: JsonPropertyName("name")] string? Name, [property: JsonPropertyName("items")] LibraryPrompt?[]? Items);
 
@@ -34,6 +54,21 @@ public static class PromptLibrary
     private static (string Key, IReadOnlyList<LibraryPrompt> Items) _last = ("", []);
 
     public static string FolderOf(string dataDir) => Path.Combine(dataDir, FolderName);
+
+    /// <summary>
+    /// 作例の控えの場所。元のサイトの画像を画面に直に出さず（直リンクを断っているサイトがある）、見たものだけを 1 回取って、次からはこの控えを出す。
+    /// 記事と同じサイトの https の画像でなければ null（取り込んだファイルに書かれた、よその場所へつながない）。
+    /// </summary>
+    public static string? PictureName(LibraryPrompt prompt, string image)
+    {
+        if (!Uri.TryCreate(image, UriKind.Absolute, out var at) || !Uri.TryCreate(prompt.Url, UriKind.Absolute, out var page)
+            || at.Scheme != Uri.UriSchemeHttps || !at.IsDefaultPort || !at.Host.Equals(page.Host, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var kind = Path.GetExtension(at.AbsolutePath).ToLowerInvariant();
+        return kind is ".webp" or ".png" or ".jpg" or ".jpeg" ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(at.AbsoluteUri)).AsSpan(0, 12)) + kind : null;
+    }
+
+    public static string PicturesOf(string dataDir) => Path.Combine(FolderOf(dataDir), "images");
 
     public static bool Any(string dataDir) => Files(dataDir).Length > 0;
 
@@ -60,7 +95,7 @@ public static class PromptLibrary
                     using var stream = file.OpenRead();
                     if (JsonSerializer.Deserialize<Source>(stream) is { Items: { } items } source)
                         all.AddRange(items.OfType<LibraryPrompt>().Where(p => p is { Title: not null, Prompt.Length: > 0 })
-                            .Select(p => p with { Article = p.Article ?? "", Url = p.Url ?? "", Tags = p.Tags ?? [], Site = source.Name ?? "" }));
+                            .Select(p => p with { Article = p.Article ?? "", Url = p.Url ?? "", Tags = p.Tags ?? [], Images = p.Images ?? [], Genre = string.IsNullOrWhiteSpace(p.Genre) ? OtherGenre : p.Genre, Site = source.Name ?? "" }));
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
             }

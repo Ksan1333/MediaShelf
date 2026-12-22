@@ -18,6 +18,12 @@ public sealed record PromptRow(object Data, string Title, string Side, string Te
     public string Also { get; init; } = "";
 }
 
+/// <summary>参考プロンプトのジャンル・記事の 1 行（Key が null なら、すべて）。</summary>
+public sealed record GenreRow(string? Key, string Name, int Count)
+{
+    public string Line => $"{Name}（{Count:N0}）";
+}
+
 /// <summary>
 /// プロンプト（2026-12-16）。左に一覧、右に 1 つの詳細。保存したプロンプト・ワイルドカード・キャラクターは生成の記録（kiln.db）を直接読み書きし、
 /// 傾向だけは生成エンジンに計算を頼む。
@@ -49,13 +55,14 @@ public partial class PromptsPage : UserControl, ICreatePage
             button.Checked += (_, _) =>
             {
                 SaveIfDirty();
-                (_tab, _tag) = (tab, null);
+                (_tab, _tag, _genre, _article) = (tab, null, null, null);
                 Loading = LoadAsync(null);
             };
             Tabs.Children.Add(button);
         }
         hub.ModelsChanged += OnModels;
         FormScroll.SizeChanged += (_, _) => PlaceSide();
+        Both.SizeChanged += (_, _) => PlaceGenres();
     }
 
     public TextBox Search => SearchPart;
@@ -146,9 +153,75 @@ public partial class PromptsPage : UserControl, ICreatePage
             _rows = [];
             _shell.StatusText = "読めませんでした: " + e.Message;
         }
+        ShowGenres();
         ShowTags();
         ShowRows(pick);
     }
+
+    // ---- 参考プロンプトのジャンル（2026-12-22 ユーザー希望「ジャンルごとに分けてほしい」） ----
+
+    private string? _genre, _article;
+
+    private void ShowGenres()
+    {
+        PlaceGenres();
+        if (_tab != Tab.Library)
+            return;
+        List<LibraryPrompt> all = [.. _rows.Select(r => r.Data).OfType<LibraryPrompt>()];
+        List<GenreRow> rows = [new(null, "すべて", all.Count), .. PromptLibrary.Genres(all).Select(g => new GenreRow(g.Genre, g.Genre, g.Count))];
+        if (!rows.Exists(r => r.Key == _genre))
+            _genre = null;
+        _filling = true;
+        Genres.ItemsSource = GenrePick.ItemsSource = rows;
+        Genres.SelectedItem = GenrePick.SelectedItem = rows.Find(r => r.Key == _genre);
+        _filling = false;
+        ShowArticles();
+    }
+
+    /// <summary>選んだジャンルの記事（名前の順）。</summary>
+    private void ShowArticles()
+    {
+        List<LibraryPrompt> all = [.. _rows.Select(r => r.Data).OfType<LibraryPrompt>().Where(p => _genre is null || p.Genre == _genre)];
+        List<GenreRow> rows = [.. all.GroupBy(p => p.Article).OrderBy(g => g.Key, StringComparer.CurrentCulture).Select(g => new GenreRow(g.Key, g.Key, g.Count()))];
+        rows.Insert(0, new(null, $"すべての記事 {rows.Count:N0} 本", all.Count));
+        if (!rows.Exists(r => r.Key == _article))
+            _article = null;
+        _filling = true;
+        Articles.ItemsSource = rows;
+        Articles.SelectedItem = rows.Find(r => r.Key == _article);
+        _filling = false;
+    }
+
+    /// <summary>ジャンルは左に並べ、幅が足りないときは一覧の上の欄にする。</summary>
+    private void PlaceGenres()
+    {
+        var (library, wide) = (_tab == Tab.Library, Both.ActualWidth is 0 or >= 800);
+        Genres.Visibility = library && wide ? Visibility.Visible : Visibility.Collapsed;
+        GenrePick.Visibility = library && !wide ? Visibility.Visible : Visibility.Collapsed;
+        Articles.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void OnGenre(object sender, SelectionChangedEventArgs e)
+    {
+        if (_filling || ((System.Windows.Controls.Primitives.Selector)sender).SelectedItem is not GenreRow row)
+            return;
+        (_genre, _article) = (row.Key, null);
+        _filling = true;
+        Genres.SelectedItem = GenrePick.SelectedItem = row;
+        _filling = false;
+        ShowArticles();
+        ShowRows(null);
+    }
+
+    private void OnArticle(object sender, SelectionChangedEventArgs e)
+    {
+        if (_filling || Articles.SelectedItem is not GenreRow row)
+            return;
+        _article = row.Key;
+        ShowRows(null);
+    }
+
+    private bool InGenre(PromptRow row) => row.Data is not LibraryPrompt p || (_genre is null || p.Genre == _genre) && (_article is null || p.Article == _article);
 
     private List<PromptRow> Read() => _tab switch
     {
@@ -199,7 +272,7 @@ public partial class PromptsPage : UserControl, ICreatePage
     private void ShowRows(object? pick)
     {
         var words = SearchPart.Text.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);
-        var shown = _rows.Where(r => _tag is null || TagsOf(r).Contains(_tag))
+        var shown = _rows.Where(r => InGenre(r) && (_tag is null || TagsOf(r).Contains(_tag)))
             .Where(r => words.All(w => r.Title.Contains(w, StringComparison.OrdinalIgnoreCase) || r.Text.Contains(w, StringComparison.OrdinalIgnoreCase) || r.Also.Contains(w, StringComparison.OrdinalIgnoreCase) || TagsOf(r).Any(t => t.Contains(w, StringComparison.OrdinalIgnoreCase)))).ToList();
         _filling = true;
         List.ItemsSource = shown;
@@ -400,6 +473,12 @@ public partial class PromptsPage : UserControl, ICreatePage
     {
         Form.Children.Add(new TextBlock { Text = p.Title, FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("TextBrush") });
         Form.Children.Add(new TextBlock { Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 6, 0, 0), Text = p.Site.Length > 0 ? $"{p.Article}（{p.Site}）" : p.Article });
+        if (p.Url.Length > 0)
+        {
+            var open = new Button { Style = (Style)FindResource("SmallButton"), Content = "元の記事を開く", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
+            open.Click += (_, _) => CreatePages.OpenUrl(p.Url);
+            Form.Children.Add(open);
+        }
         var body = Field("プロンプト", p.Prompt, height: 150);
         body.IsReadOnly = true;
         BarButton("このプロンプトで生成", () => _shell.OpenGenerate(new GeneratePreset { Label = p.Title, Body = p.Prompt }), "PrimaryButton");
@@ -410,8 +489,47 @@ public partial class PromptsPage : UserControl, ICreatePage
                 _shell.StatusText = $"「{p.Title}」を「保存したプロンプト」に入れました";
         }).IsEnabled = _hub.IsReady;
         BarButton("コピー", () => _shell.StatusText = CreatePages.Copy(p.Prompt) ? "プロンプトをコピーしました" : "コピーできませんでした（ほかのアプリがクリップボードを使っています）");
-        if (p.Url.Length > 0)
-            BarButton("元の記事を開く", () => CreatePages.OpenUrl(p.Url), dock: Dock.Right);
+        SideLoading = SamplesAsync(p);
+    }
+
+    /// <summary>参考プロンプトの作例。控えがなければ 1 枚ずつ取り、取れたものから出す。続けて選んでいる間は取りに行かない。</summary>
+    private async Task SamplesAsync(LibraryPrompt p)
+    {
+        var turn = _shotsTurn;
+        List<(string Name, string Url)> all = [.. p.Images.Select(url => (Name: PromptLibrary.PictureName(p, url), Url: url)).Where(i => i.Name is not null).Select(i => (i.Name!, i.Url)).DistinctBy(i => i.Item1)];
+        if (all.Count == 0)
+            return;
+        var label = new TextBlock { Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 0, 0, 6), Text = p.Shared ? "同じ見出しの作例" : "作例" };
+        var note = new TextBlock { Style = (Style)FindResource("Sub"), Text = "作例を読み込んでいます…" };
+        var wall = new ShotWall(this, _shell, 300, "作例");
+        Side.Children.Add(label);
+        Side.Children.Add(note);
+        Side.Children.Add(wall);
+        PlaceSide();
+        var folder = PromptLibrary.PicturesOf(_hub.Store.DataDir);
+        var cache = new Collect.Downloads.ThumbnailCache(folder);
+        List<Shot> shots = [];
+        var waited = false;
+        foreach (var (name, url) in all)
+        {
+            if (!waited && !File.Exists(Path.Combine(folder, name)))
+            {
+                waited = true;
+                await Task.Delay(300);
+            }
+            if (turn != _shotsTurn)
+                return;
+            var file = await cache.FetchNamedAsync(name, url, p.Url, CancellationToken.None);
+            if (turn != _shotsTurn)
+                return;
+            if (file is null)
+                continue;
+            shots.Add(new Shot(file, file, 0, p.Title));
+            wall.Show(shots);
+        }
+        note.Text = shots.Count == all.Count ? "" : shots.Count > 0 ? "読めなかった作例があります。" : "作例を読めませんでした。「元の記事を開く」で見られます。";
+        note.Visibility = note.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        await wall.Loading;
     }
 
     private void RecipeForm(KilnRecipe recipe)

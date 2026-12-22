@@ -611,6 +611,24 @@ public sealed class CreatePageTests : IDisposable
         page.Open(PromptsPage.Tab.Library);
         Wait(page.Loading);
         Assert.Equal(40, page.Rows.Count);
+        Wait(page.SideLoading);
+        var side = (Panel)page.FindName("Side"); // 作例は、控えがあれば取りに行かずに出す
+        Assert.Equal(2, side.Children.OfType<ShotWall>().Single().Shots.Count);
+        Assert.Equal("作例", side.Children.OfType<TextBlock>().First().Text);
+        page.PickRow(2);
+        Wait(page.SideLoading);
+        Assert.Equal("同じ見出しの作例", side.Children.OfType<TextBlock>().First().Text);
+        page.PickRow(4);
+        Assert.Empty(side.Children);
+        var genres = (ListBox)page.FindName("Genres"); // ジャンル → 記事 で絞る。大きな分け方が同じものは隣、「そのほか」は最後
+        Assert.Equal(["すべて", "服：全身コーデ", "服：和服・民族衣装", "背景・場所", "そのほか"], genres.Items.Cast<GenreRow>().Select(g => g.Name));
+        genres.SelectedIndex = 4;
+        Assert.Equal(4, ((ListBox)page.FindName("List")).Items.Count);
+        var articles = (ComboBox)page.FindName("Articles");
+        Assert.Equal(3, articles.Items.Count);
+        articles.SelectedIndex = 1;
+        Assert.Equal(2, ((ListBox)page.FindName("List")).Items.Count);
+        genres.SelectedIndex = 0;
         page.Search.Text = "wool 07";
         var list = (ListBox)page.FindName("List");
         Assert.Equal(["架空の灯台 07"], list.Items.Cast<PromptRow>().Select(r => r.Title));
@@ -622,6 +640,23 @@ public sealed class CreatePageTests : IDisposable
         Assert.Contains("https://example.com/7", kept.Note);
         page.Close();
     });
+
+    /// <summary>作例は、記事と同じサイトの https の画像だけ（取り込んだファイルに書かれた、よその場所へつながない）。</summary>
+    [Theory]
+    [InlineData("https://example.com/a/b.webp", ".webp")]
+    [InlineData("https://example.com/a/b.PNG?x=1", ".png")]
+    [InlineData("http://example.com/a/b.webp", null)]
+    [InlineData("https://example.com:8443/a/b.webp", null)]
+    [InlineData("https://other.example.com/a/b.webp", null)]
+    [InlineData("https://example.com/a/b.exe", null)]
+    [InlineData("file:///C:/a/b.png", null)]
+    [InlineData("b.png", null)]
+    public void LibraryPictures_ComeOnlyFromTheArticlesSite(string image, string? kind)
+    {
+        var name = PromptLibrary.PictureName(new LibraryPrompt("架空", "架空の記事", "https://example.com/article", [], "a lighthouse"), image);
+        Assert.Equal(kind, name is null ? null : Path.GetExtension(name));
+        Assert.Matches("^([0-9a-f]{24}\\.[a-z]+)?$", name ?? "");
+    }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject =>
         LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(c => (c is T t ? [t] : Array.Empty<T>()).Concat(Descendants<T>(c)));
