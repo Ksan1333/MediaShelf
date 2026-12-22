@@ -124,6 +124,12 @@ public sealed partial class CollectView : UserControl
             Select(DownloadsPageName);
             return;
         }
+        if (page == ShellViewModel.CreateSitesLabel) // 作る › AIのサイト: 最後に見ていた AI のサイト
+        {
+            if ((lastCreateSite ?? CreateSites.All.Select(s => s.Name).FirstOrDefault(n => pages.Any(p => p.Name == n))) is { } ai)
+                Select(ai);
+            return;
+        }
         // 「サイト」は最後に見ていたサイト（2026-12-15: 前は「ダウンロード」を開いて戻ると、いつも最初のサイトになっていた）。
         // 起動して初めてのときと、前の晩に見終わったまま残っているときは、巡回のまだ見ていない最初のサイトから（2026-12-16）
         var name = chosenSite ?? lastSite;
@@ -135,8 +141,8 @@ public sealed partial class CollectView : UserControl
         Site?.Enter(next: false);
     }
 
-    /// <summary>最後に見ていたサイト。</summary>
-    string? lastSite;
+    /// <summary>最後に見ていたサイト（集めるの）と、AI のサイト（作るの）。</summary>
+    string? lastSite, lastCreateSite;
 
     /// <summary>届いたもののタブの帯で選んだサイト（「サイト」に切り替えたときに開く）。</summary>
     string? chosenSite;
@@ -422,7 +428,9 @@ public sealed partial class CollectView : UserControl
         if (PageOf(name) is not { } selected)
             return;
         current = name;
-        if (name is not (DownloadsPageName or LoginPageName))
+        if (IsCreateSite(name))
+            lastCreateSite = name;
+        else if (name is not (DownloadsPageName or LoginPageName))
             lastSite = name;
         foreach (var page in created.Values.ToList())
             page.Visibility = page == selected ? Visibility.Visible : HiddenState(page);
@@ -533,6 +541,8 @@ public sealed partial class CollectView : UserControl
     {
         if (CreateSites.Of(url) is not { } site || PageOf(site.Name) is not CreateSitePage page)
             return false;
+        if (Holder.CollectPageName != ShellViewModel.CreateSitesLabel)
+            Holder.ShowNavPage(ShellViewModel.CreateSitesLabel); // AI のサイトは「作る」に出す
         Select(site.Name);
         if (label is not null && back is not null)
             page.OpenFrom(url, label, back);
@@ -628,7 +638,7 @@ public sealed partial class CollectView : UserControl
             SetStatus("いつものブラウザーで開きました：" + url);
             return;
         }
-        window.ShowNavPage(ShellViewModel.SitesLabel);
+        window.ShowNavPage(CreateSites.Of(url) is null ? ShellViewModel.SitesLabel : ShellViewModel.CreateSitesLabel);
         if (SiteList.FirstOrDefault(s => SitePage.IsUrlOf(s.Source, url)).Name is { } name && PageOf(name) is SitePage site)
         {
             Select(name);

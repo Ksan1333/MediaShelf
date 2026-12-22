@@ -192,7 +192,7 @@ internal sealed partial class RouteBar : UserControl
             AddOthers(v.Create);
         }
         AddOthers(v.Rare.Where(s => s.Name == v.Current));
-        Set(Divider, v.Others.Count + v.Create.Count + v.Rare.Count > 0);
+        Set(Divider, v.Route.Count > 0 && v.Others.Count + v.Create.Count + v.Rare.Count > 0); // 巡回のないとき（作る › AIのサイト）は、区切る相手がない
         Set(OthersTextButton, v.Rare.Any(s => s.Name != v.Current));
         Set(OthersButton, v.Others.Concat(v.Create).Concat(v.Rare).Any(s => s.Name != v.Current));
         if (focused && sites.TryGetValue(v.Current, out var now))

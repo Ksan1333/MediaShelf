@@ -223,11 +223,15 @@ public sealed class CreatePageTests : IDisposable
         task.GetAwaiter().GetResult();
     }
 
-    /// <summary>サイドバーの「作る」に 4 つ並び、GPU の温度・ガイドは生成の中のページになる。</summary>
+    /// <summary>サイドバーの「作る」に 5 つ並び、GPU の温度・ガイドは生成の中のページになる。「AIのサイト」は集めるのサイトの画面で出す（2026-12-22）。</summary>
     [Fact]
     public void Sidebar_HasTheCreateSection() => Run((shell, _) =>
     {
-        Assert.Equal(["生成", "生成結果", "プロンプト", "モデル"], shell.NavItems.Where(n => n.IsCreate && n.Section == ShellViewModel.CreateSection && n.Host is null).Select(n => n.Label).Take(4));
+        Assert.Equal(["生成", "生成結果", "プロンプト", "モデル", "AIのサイト"], shell.NavItems.Where(n => n.Section == ShellViewModel.CreateSection && n.Host is null).Select(n => n.Label));
+        var ai = shell.NavItems.Single(n => n.Label == ShellViewModel.CreateSitesLabel);
+        Assert.Equal((true, false), (ai.IsCollect, ai.IsCreate));
+        shell.SelectedNav = ai;
+        Assert.Equal(ShellViewModel.CreateSitesLabel, shell.CollectPageName);
         shell.OpenCreatePage(ShellViewModel.HeatLabel);
         Assert.Equal(ShellViewModel.HeatLabel, shell.CreatePageName);
         shell.OpenCreateSettings();

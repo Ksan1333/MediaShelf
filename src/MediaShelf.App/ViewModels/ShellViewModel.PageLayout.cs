@@ -47,7 +47,7 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// サイトの画面をこの窓に出している（2026-12-16）: アドレスバーをサイトの URL の欄にし、← → ⟳ は開いているページの戻る・進む・読み直すにする。
     /// </summary>
-    public bool ShowSiteAddress => CollectPageName == SitesLabel && SiteBrowser is { IsReady: true };
+    public bool ShowSiteAddress => CollectPageName is SitesLabel or CreateSitesLabel && SiteBrowser is { IsReady: true };
 
     /// <summary>ダウンロードの画面をこの窓に出している（2026-12-16）: 検索欄と、表示・フィルター・保存先を開くを、この画面のものにする。</summary>
     public bool ShowArrivalParts => CollectPageName == DownloadsLabel && SiteBrowser is { IsReady: true };

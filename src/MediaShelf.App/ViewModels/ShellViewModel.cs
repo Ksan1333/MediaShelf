@@ -87,10 +87,10 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     public bool IsRecovery => Label == ShellViewModel.RecoveryLabel;
 
     /// <summary>作るの画面（2026-12-16。Kiln の統合）: 生成・生成結果・プロンプト・モデルと、生成の中の GPU の温度・ガイド。</summary>
-    public bool IsCreate => Section == ShellViewModel.CreateSection || Host == ShellViewModel.GenerateLabel;
+    public bool IsCreate => (Section == ShellViewModel.CreateSection || Host == ShellViewModel.GenerateLabel) && Label != ShellViewModel.CreateSitesLabel;
 
     /// <summary>集めるの画面（MediaPick の統合の段階3。2026-11-11）: サイトとダウンロード。同じ見出しの「新着の整理」は、ライブラリの一覧の画面。</summary>
-    public bool IsCollect => Section == ShellViewModel.CollectSection && !IsInbox;
+    public bool IsCollect => Section == ShellViewModel.CollectSection && !IsInbox || Label == ShellViewModel.CreateSitesLabel; // AIのサイトは、集めるのサイトの画面で出す
 
     /// <summary>ホーム（v0.57.0）。</summary>
     public bool IsHome => Label == "ホーム";
@@ -178,6 +178,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new(CreateSection, ResultsLabel, "\uE91B", null),
             new(CreateSection, PromptsLabel, "\uE8D2", null),
             new(CreateSection, ModelsLabel, "\uE7B8", null),
+            new(CreateSection, CreateSitesLabel, "\uE774", null),
             new("", HeatLabel, "\uE9CA", null, Host: GenerateLabel),
             new("", GuideLabel, "\uE82D", null, Host: GenerateLabel),
             // 2026-12-17 ユーザー指定「ツールの並びをお手入れ、スマホから見る、コミケモードにしよう。新着の整理は集めるの３つ目に」

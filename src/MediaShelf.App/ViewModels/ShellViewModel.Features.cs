@@ -36,7 +36,7 @@ public partial class ShellViewModel
     internal static Feature? FeatureOf(string label) => label switch
     {
         SitesLabel or DownloadsLabel => Feature.Collect,
-        GenerateLabel or ResultsLabel or PromptsLabel or ModelsLabel or HeatLabel or GuideLabel => Feature.Create,
+        GenerateLabel or ResultsLabel or PromptsLabel or ModelsLabel or CreateSitesLabel or HeatLabel or GuideLabel => Feature.Create,
         RemoteLabel => Feature.Phone,
         ComikeLabel => Feature.Comike,
         RecoveryLabel => Feature.Recovery,

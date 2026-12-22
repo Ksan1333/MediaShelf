@@ -53,7 +53,7 @@ public partial class ShellView
     {
         if (DataContext is not ShellViewModel shell || EnsureCollect(shell) is not { } collect)
             return;
-        shell.ShowNavPage(ShellViewModel.SitesLabel);
+        shell.ShowNavPage(MediaShelf.App.Create.CreateSites.Of(url) is null ? ShellViewModel.SitesLabel : ShellViewModel.CreateSitesLabel);
         if (MediaShelf.Collecting.Sources.TryParseUrl(url, out var source, out _) && source == MediaShelf.Collecting.Sources.X)
             collect.OpenXPage(url);
         else

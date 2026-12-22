@@ -140,13 +140,14 @@ public sealed partial class CollectView : ISiteBrowser
         var today = DownloadDay.Today;
         var arrived = downloads.Jobs.Where(j => j is { State: DownloadState.Completed, Path: not null, CompletedAt: { } at } && DownloadDay.Of(at) == today).ToList();
         var rest = pages.Select(p => p.Name).Where(name => name is not (DownloadsPageName or LoginPageName) && !IsCreateSite(name) && !route.Order.Contains(SourceOf(name))).ToLookup(name => RareSites.Contains(SourceOf(name)));
+        // 作る › AIのサイトでは AI のサイトだけ、集める › サイトでは AI のサイトを出さない（2026-12-22）
+        var ai = IsCreateSite(current);
         bar.Show(new RouteBarView
         {
-            Route = [.. route.Order.Select(source => Stop(NameOf(source)))],
-            Others = [.. rest[false].Select(Stop)],
-            Rare = [.. rest[true].Select(Stop)],
+            Route = ai ? [] : [.. route.Order.Select(source => Stop(NameOf(source)))],
+            Others = ai ? [.. pages.Select(p => p.Name).Where(IsCreateSite).Select(Stop)] : [.. rest[false].Select(Stop)],
+            Rare = ai ? [] : [.. rest[true].Select(Stop)],
             Panel = (screen as CreateSitePage)?.IsPanelOpen,
-            Create = [.. pages.Select(p => p.Name).Where(IsCreateSite).Select(Stop)],
             Current = current,
             Return = screen?.ReturnLabel,
             IsBrowser = screen is not null,
@@ -159,7 +160,7 @@ public sealed partial class CollectView : ISiteBrowser
             NeedsFolder = screen?.NeedsFolder == true,
             ItemLabel = screen?.ItemLabel ?? "",
             ItemDone = screen?.ItemDone ?? "",
-            Next = site is not null && route.Next(site.Source) is { } next ? Stop(NameOf(next)) : null,
+            Next = !ai && site is not null && route.Next(site.Source) is { } next ? Stop(NameOf(next)) : null,
             // モデルのダウンロードと参考画像の保存も数える（進み具合はダウンロードの画面の「モデルと参考画像」）
             Arrived = arrived.Count + (shell.Create?.DownloadsDoneToday ?? 0),
             Waiting = downloads.Jobs.Count(j => j.IsActive) + (shell.Create?.ActiveDownloads ?? 0),

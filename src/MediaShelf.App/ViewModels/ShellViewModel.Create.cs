@@ -16,6 +16,8 @@ public sealed partial class ShellViewModel
     public const string ResultsLabel = "生成結果";
     public const string PromptsLabel = "プロンプト";
     public const string ModelsLabel = "モデル";
+    /// <summary>作る › AIのサイト（Civitai・Hugging Face）。中身は集めるのサイトの画面と同じもの（2026-12-22 ユーザー「サイトを作るに作って、AI用のサイトを見れるようにしてほしい」）。</summary>
+    public const string CreateSitesLabel = "AIのサイト";
     public const string HeatLabel = "GPUの温度";
     public const string GuideLabel = "生成のコツ";
 

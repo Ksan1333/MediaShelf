@@ -393,7 +393,7 @@ public static class SnapshotScenario
             // 2026-11-29（ADR 0013）: 集めるで保存した音声作品を新着の整理に出す見本。架空の音声作品を DLsite で保存した記録を作る
             var savedAudio = options.Page == "新着の整理" && options.Dialog is "inbox-saved-audio" or "inbox-saved-audio-menu";
             var comike = options.Page == ShellViewModel.ComikeLabel; // コミケモード（2026-12-15。架空のサークルと配置図）
-            var collect = options.Page is "集める" or "サイト" or "ダウンロード" || collectSettings || artists || savedAudio || comike;
+            var collect = options.Page is "集める" or "サイト" or "ダウンロード" or ShellViewModel.CreateSitesLabel || collectSettings || artists || savedAudio || comike;
             if (savedAudio && library.GetRoots().FirstOrDefault()?.CurrentPath is { } savedRoot)
             {
                 var savedStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
@@ -401,7 +401,7 @@ public static class SnapshotScenario
                 savedStore.RecordSaved(MediaShelf.Collecting.Sources.Dlsite, "RJ00000001", null, "架空の音声作品",
                     Path.Combine(savedRoot, @"40_voice\[RJ00000001] 架空の音声作品"));
             }
-            if (options.Page is "サイト" or "ダウンロード" || collectSettings || artists || comike)
+            if (options.Page is "サイト" or "ダウンロード" or ShellViewModel.CreateSitesLabel || collectSettings || artists || comike)
             {
                 var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
                 MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
@@ -1031,6 +1031,11 @@ public static class SnapshotScenario
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 for (var i = 0; i < 100 && arrivalsView.Downloads is { HasPictures: false }; i++)
                     Wait(Task.Delay(50));
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+            }
+            if (options.Page == ShellViewModel.CreateSitesLabel && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView aiView)
+            {
+                aiView.ShowDemoPageBar(options.Dialog); // 作る › AIのサイト（2026-12-22）。ページそのものはブラウザが別の窓に描くので写らない
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
             }
             if (options.Page == "サイト" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView siteView)
