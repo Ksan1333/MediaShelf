@@ -36,6 +36,36 @@ internal static class CreatePages
             : n.Contains("1.5") || n.Contains("sd 1") ? "sd15" : "sdxl";
     }
 
+    /// <summary>
+    /// 手持ちのモデルに合うベースモデル。付随情報に書いてあればそれ、なければ中身から見分けた系統。SDXL 系の中の Illustrious・Pony は中身では分からないので、
+    /// フォルダーとファイルの名前で見る。1 つに決められなければ null。
+    /// </summary>
+    public static string? BaseOf(LocalModel model)
+    {
+        var (written, name) = (model.BaseModel.ToLowerInvariant(), model.Name.ToLowerInvariant());
+        switch (model.Family)
+        {
+            case ModelFamily.ZImage: return "z_image";
+            case ModelFamily.QwenImage21: return "qwen_image";
+            case ModelFamily.Flux: return "flux";
+            case ModelFamily.Sd15: return "sd15";
+            case ModelFamily.Anima: return null; // 決まったベースモデルがない
+        }
+        if (written.Length > 0) // 書いてあるのに知らない系統（動画の Wan など）は、推測しない
+            return model.Family is ModelFamily.Sdxl || written.Contains("sd 1") ? GuessBase(written) : null;
+        return name.Contains("illustrious") || name.Contains("noob") ? "illustrious" : name.Contains("pony") ? "pony"
+            : name.Split('/').SkipLast(1).Any(f => f.Contains("sdxl")) ? "sdxl" : null;
+    }
+
+    /// <summary>モデルを選んだときのベースモデル。1 つに決められないときは、系統が違うときだけ <paramref name="current"/> から変える。</summary>
+    public static string BaseFor(LocalModel? model, string current) => model is null ? current
+        : BaseOf(model) ?? (current is "illustrious" or "pony" or "sdxl" ? current : model.Family switch
+        {
+            ModelFamily.Sdxl => "sdxl",
+            ModelFamily.Anima => "illustrious", // Anima もタグで書くモデル
+            _ => current,
+        });
+
     /// <summary>モデルの名前（フォルダーと拡張子を除く）。</summary>
     public static string Short(string? name) => name is null ? "" : System.IO.Path.GetFileNameWithoutExtension(name.Replace('\\', '/'));
 

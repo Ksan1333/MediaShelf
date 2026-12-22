@@ -293,8 +293,7 @@ internal sealed partial class ImageForm
         if (State.Checkpoint.Length == 0 && _models.FirstOrDefault(m => m is { Kind: "Checkpoint", Archived: false }) is { } first)
         {
             State.Checkpoint = first.Name;
-            if (first.BaseModel.Length > 0)
-                State.BaseModel = CreatePages.GuessBase(first.BaseModel);
+            State.BaseModel = CreatePages.BaseFor(first, State.BaseModel);
         }
         _shownLoras = "\0"; // 名前が分かったので描き直す
         _shownFamily = null;
@@ -469,10 +468,7 @@ internal sealed partial class ImageForm
         _ = ShowComfyNeedAsync(turn, checkpoint);
         var own = Copy(State); // 待っている間に自分で直した値は、おすすめで上書きしない
         if (r is null)
-        {
-            if (model?.BaseModel is { Length: > 0 } known)
-                State.BaseModel = CreatePages.GuessBase(known);
-        }
+            State.BaseModel = Mine(s => s.BaseModel, CreatePages.BaseFor(model, own.BaseModel));
         else
             (State.BaseModel, State.Steps, State.Cfg, State.Sampler, State.Scheduler) = (Mine(s => s.BaseModel, r.BaseModel), Mine(s => s.Steps, r.Steps), Mine(s => s.Cfg, r.Cfg), Mine(s => s.Sampler, r.Sampler), Mine(s => s.Scheduler, r.Scheduler));
         if (State.BaseModel != own.BaseModel)
@@ -507,7 +503,7 @@ internal sealed partial class ImageForm
     }
 
     internal static Task<Recommendation> RecommendAsync(CreateHub hub, GenerateState state, string checkpoint, LocalModel? model) =>
-        hub.CallAsync<Recommendation>("auto_settings", new { input = new { baseModel = state.BaseModel, orientation = state.Orientation, checkpoint, checkpointBase = model?.BaseModel is { Length: > 0 } b ? b : null } });
+        hub.CallAsync<Recommendation>("auto_settings", new { input = new { baseModel = CreatePages.BaseFor(model, state.BaseModel), orientation = state.Orientation, checkpoint, checkpointBase = model?.BaseModel is { Length: > 0 } b ? b : null } });
 
     internal static GenerateState Copy(GenerateState s) => System.Text.Json.JsonSerializer.Deserialize<GenerateState>(System.Text.Json.JsonSerializer.Serialize(s))!;
 
@@ -668,8 +664,8 @@ internal sealed partial class ImageForm
         {
             State.Checkpoint = Find("Checkpoint", checkpoint)?.Name ?? checkpoint.Replace('\\', '/');
             ShowParts(null);
-            if (p.BaseModel is null && Find("Checkpoint", checkpoint)?.BaseModel is { Length: > 0 } known)
-                State.BaseModel = CreatePages.GuessBase(known);
+            if (p.BaseModel is null)
+                State.BaseModel = CreatePages.BaseFor(Find("Checkpoint", checkpoint), State.BaseModel);
         }
         State.BaseModel = p.BaseModel ?? State.BaseModel;
         State.Steps = p.Steps ?? State.Steps;

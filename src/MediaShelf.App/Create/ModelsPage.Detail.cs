@@ -54,7 +54,7 @@ public partial class ModelsPage
         {
             var go = Button(lora ? "このLoRAを足して生成" : "このモデルで生成", "PrimaryButton", () => _shell.OpenGenerate(lora
                 ? new GeneratePreset { Label = row.Name, AddLora = (model.Name, triggers) }
-                : new GeneratePreset { Label = row.Name, Checkpoint = model.Name, BaseModel = model.BaseModel.Length > 0 ? CreatePages.GuessBase(model.BaseModel) : null }));
+                : new GeneratePreset { Label = row.Name, Checkpoint = model.Name, BaseModel = CreatePages.BaseOf(model) }));
             go.IsEnabled = !model.Archived;
             if (model.Archived)
                 go.ToolTip = "OFFのモデルは、ONにすると使えます";

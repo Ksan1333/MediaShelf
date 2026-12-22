@@ -342,7 +342,7 @@ public partial class ModelsPage : UserControl, ICreatePage
         {
             CreatePages.Add(menu, model.Kind == "LORA" ? "このLoRAを足して生成" : "このモデルで生成", () => _shell.OpenGenerate(model.Kind == "LORA"
                 ? new GeneratePreset { Label = row.Name, AddLora = (model.Name, model.Sidecar?.TrainedWords ?? []) }
-                : new GeneratePreset { Label = row.Name, Checkpoint = model.Name, BaseModel = model.BaseModel.Length > 0 ? CreatePages.GuessBase(model.BaseModel) : null }));
+                : new GeneratePreset { Label = row.Name, Checkpoint = model.Name, BaseModel = CreatePages.BaseOf(model) }));
             menu.Items.Add(new Separator());
         }
         CreatePages.Add(menu, model.Archived ? "ONにする（ComfyUIに戻す）" : "OFFにする（退避先へ移す）", () => _ = SetActiveAsync(row, model.Archived)).IsEnabled = row.CanMove;
