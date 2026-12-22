@@ -232,7 +232,9 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
     [
         "--model", gpu ? WhisperTools.Accurate : WhisperTools.Fast, "--file", Sound,
         .. voiceOnly ? (string[])["--vad", "--vad-model", WhisperTools.Voice, "--vad-min-silence-duration-ms", "2000", "--vad-speech-pad-ms", "400"] : [],
-        "--language", "auto", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
+        // 言葉は日本語に決める（2026-12-22: 自動では初めの 30 秒だけで決めるので、叫び声・喘ぎ声で始まる日本語の動画を英語・韓国語と取り違え、
+        // 194 本のうち 63 本が英訳やハングルになっていた）
+        "--language", "ja", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
         // 前の文を次の手がかりにしない（2026-12-21: 同じ文を 283 回繰り返したり、初めの 1〜2 分のあとは何も出なくなったりしていた）。
         // R18 は手がかりだけを毎回使う: 手がかりを --max-context より長くしておくと、その枠が手がかりで埋まり、前の文は入らない（whisper.cpp b5907 の whisper_full_with_state）
         .. adult ? (string[])["--max-context", AdultSpeech.PromptTokens.ToString(System.Globalization.CultureInfo.InvariantCulture), "--carry-initial-prompt", "--prompt", AdultSpeech.Prompt]

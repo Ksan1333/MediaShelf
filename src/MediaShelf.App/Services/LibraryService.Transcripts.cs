@@ -59,9 +59,10 @@ public sealed partial class LibraryService
     public IReadOnlyList<string> NotYetTranscribed(IReadOnlyList<string> paths, Func<string, bool> adult)
     {
         var known = _index.Value.GetTranscribed();
+        var notJapanese = _index.Value.TranscriptsNotInJapanese();
         return [.. paths.Where(path =>
         {
-            if (!known.TryGetValue(CatalogStore.PathKey(path), out var made) || made.State != TextState.Done || made.MadeAt.ToUniversalTime() < OldMethodBeforeUtc)
+            if (!known.TryGetValue(CatalogStore.PathKey(path), out var made) || made.State != TextState.Done || IsOldMethod(made, notJapanese.Contains(made.Key)))
                 return true;
             var file = new FileInfo(path);
             return !file.Exists || made.Size != file.Length || made.ModifiedAt != FileWatcher.StampOf(file.LastWriteTimeUtc)
@@ -78,6 +79,17 @@ public sealed partial class LibraryService
     /// </summary>
     public static readonly DateTime OldMethodBeforeUtc = new(2026, 12, 21, 11, 20, 0, DateTimeKind.Utc);
 
+    /// <summary>言葉を日本語に決めて起こしたものは、モデルの名前の後ろにこれを付けて残す（R18 の印より前）。</summary>
+    public const string JapaneseModelMark = " ja";
+
+    /// <summary>
+    /// 前の起こし方で起こしたものか。notJapanese は、起こした文が日本語に見えない（<see cref="IndexStore.TranscriptsNotInJapanese"/>。文のないものは false）。
+    /// 言葉を自動で決めていたころに起こしたもので、日本語に見えないもの（日本語の動画を英語・韓国語と取り違えたもの。2026-12-22）も起こし直す。
+    /// </summary>
+    public static bool IsOldMethod(TranscriptInfo made, bool notJapanese, DateTime? oldMethodBeforeUtc = null) =>
+        made.MadeAt.ToUniversalTime() < (oldMethodBeforeUtc ?? OldMethodBeforeUtc)
+        || notJapanese && !made.Model.Split(' ').Contains(JapaneseModelMark.Trim(), StringComparer.Ordinal);
+
     /// <summary>
     /// フォルダーの中の、まだ起こしていない・変わった動画と音声。そのあとに、前の起こし方で起こしたもの（<see cref="OldMethodBeforeUtc"/>）を並べる。
     /// 消したファイルの分は、ここで外す（つながっていないドライブの分は残す）。
@@ -87,6 +99,7 @@ public sealed partial class LibraryService
         var oldBefore = oldMethodBeforeUtc ?? OldMethodBeforeUtc;
         var redo = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var known = _index.Value.GetTranscribed();
+        var notJapanese = _index.Value.TranscriptsNotInJapanese();
         _index.Value.ForgetTranscripts([.. known.Values.TakeWhile(_ => !cancel.IsCancellationRequested).Where(t => !File.Exists(t.Path) && Directory.Exists(Path.GetPathRoot(t.Path))).Select(t => t.Key)]);
         var mirrors = MirrorTargetFolders().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var due = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -98,7 +111,7 @@ public sealed partial class LibraryService
                     return;
                 if (!(known.TryGetValue(key, out var old) && old.Size == file.Length && old.ModifiedAt == FileWatcher.StampOf(file.LastWriteTimeUtc)))
                     due[key] = file.FullName;
-                else if (old.State == TextState.Done && old.MadeAt.ToUniversalTime() < oldBefore)
+                else if (old.State == TextState.Done && IsOldMethod(old, notJapanese.Contains(key), oldBefore))
                     redo[key] = file.FullName;
             }, _ => { }, [], null, cancel);
         return [.. due.Values, .. redo.Values];
@@ -178,7 +191,7 @@ public sealed partial class LibraryService
                     (state, error) = (TextState.Unreadable, ex.Message);
                 }
                 if (file.Exists)
-                    _index.Value.SaveTranscript(new(CatalogStore.PathKey(path), path, file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc), state, transcriber.ModelName + (transcriber.Adult ? AdultModelMark : ""),
+                    _index.Value.SaveTranscript(new(CatalogStore.PathKey(path), path, file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc), state, transcriber.ModelName + JapaneseModelMark + (transcriber.Adult ? AdultModelMark : ""),
                         DateTime.UtcNow, watch.Elapsed.TotalSeconds), lines);
                 if (file.Exists && state == TextState.Done)
                     WriteTranscribeLog(path, file.Length, lines, watch.Elapsed, transcriber);

@@ -57,6 +57,20 @@ public sealed partial class IndexStore
         return found;
     }
 
+    /// <summary>
+    /// 日本語に見えない起こした文のキー: ひらがな・カタカナが 1 つもないか、ハングルが入っている（日本語を英語・韓国語と取り違えて起こしたもの）。文のないものは入れない。
+    /// </summary>
+    public HashSet<string> TranscriptsNotInJapanese()
+    {
+        using var connection = Open();
+        using var command = Command(connection, null, "SELECT path_key FROM transcripts GROUP BY path_key HAVING max(text GLOB '*[ぁ-ヿ]*') = 0 OR max(text GLOB '*[가-힣]*') = 1;");
+        using var reader = command.ExecuteReader();
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read())
+            keys.Add(reader.GetString(0));
+        return keys;
+    }
+
     /// <summary>起こした文（まだ起こしていなければ null）。</summary>
     public (TranscriptInfo Info, IReadOnlyList<SpokenLine> Lines)? GetTranscript(string key)
     {

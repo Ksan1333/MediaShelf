@@ -84,11 +84,41 @@ public sealed class TranscriptTests : IDisposable
     {
         var (plain, adult, changed) = (Video("旅.mp4"), Video("夜.mp4"), Video("朝.mp4"));
         _library.Transcribe([plain, adult, changed], () => false, adult: p => p == adult);
-        Assert.Equal("fake r18", _library.GetTranscript(adult)!.Value.Info.Model);
+        Assert.Equal("fake ja r18", _library.GetTranscript(adult)!.Value.Info.Model);
         File.SetLastWriteTimeUtc(changed, DateTime.UtcNow.AddMinutes(5));
 
         Assert.Equal([changed], _library.NotYetTranscribed([plain, adult, changed], p => p == adult));
         Assert.Equal([plain, adult, changed], _library.NotYetTranscribed([plain, adult, changed], p => p != adult)); // R18 にした・外したものは、起こし直す
+    }
+
+    /// <summary>言葉を自動で決めていたころに、日本語を英語・韓国語と取り違えて起こしたもの（かながない・ハングルが混ざる）は、起こし直す。</summary>
+    [Fact]
+    public void TranscriptsInTheWrongLanguage_AreRedone()
+    {
+        var (english, korean, japanese, silent, fresh) = (Video("英.mp4"), Video("韓.mp4"), Video("日.mp4"), Video("無.mp4"), Video("新.mp4"));
+        var index = new IndexStore(_temp.Combine("data", IndexStore.FileName));
+        void Made(string path, string model, params string[] said)
+        {
+            var file = new FileInfo(path);
+            index.SaveTranscript(new(CatalogStore.PathKey(path), path, file.Length, MediaShelf.Organizing.FileWatcher.StampOf(file.LastWriteTimeUtc), TextState.Done, model, DateTime.UtcNow, 60),
+                [.. said.Select((t, i) => new SpokenLine(i * 1000, i * 1000 + 900, t))]);
+        }
+        Made(english, "large-v3", "It feels so good.", "Huff...");
+        Made(korean, "large-v3", "아아악!", "気持ちいい");
+        Made(japanese, "large-v3", "あっ", "気持ちいいやばい", "OK");
+        Made(silent, "large-v3");
+        Made(fresh, "large-v3 ja", "It feels so good."); // 日本語に決めて起こしても、かなが出なかったもの
+        static string[] Names(IEnumerable<string> paths) => [.. paths.Select(p => Path.GetFileNameWithoutExtension(p).ToUpperInvariant()).Order(StringComparer.Ordinal)];
+        Assert.Equal(["新", "英", "韓"], Names(index.TranscriptsNotInJapanese()));
+
+        var folder = Path.GetDirectoryName(english)!;
+        Assert.Equal(["英", "韓"], Names(_library.FindUntranscribed([folder])));
+        Assert.Equal(["英", "韓"], Names(_library.NotYetTranscribed([english, korean, japanese, silent, fresh], _ => false)));
+        Assert.True(LibraryService.IsOldMethod(_library.GetTranscript(english)!.Value.Info, notJapanese: true));
+        Assert.False(LibraryService.IsOldMethod(_library.GetTranscript(fresh)!.Value.Info, notJapanese: true));
+        Assert.Contains("--language ja", string.Join(" ", WhisperTranscriber.Arguments(true)), StringComparison.Ordinal);
+        Assert.False(TranscriptViewModel.LooksJapanese(_library.GetTranscript(korean)!.Value.Lines));
+        Assert.True(TranscriptViewModel.LooksJapanese(_library.GetTranscript(japanese)!.Value.Lines));
     }
 
     [Fact]
@@ -98,7 +128,7 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal(new IndexResult(1, 0, false), _library.Transcribe([path], () => false));
         var made = _library.GetTranscript(path)!.Value;
         Assert.Equal([1000, 872_000], made.Lines.Select(l => l.StartMs));
-        Assert.Equal("fake", made.Info.Model);
+        Assert.Equal("fake ja", made.Info.Model);
         Assert.Equal(872_000, Assert.Single(Find("夕日"), h => h.Path == path).Place);
         _library.ReadDocuments(_library.FindUnreadDocuments([])); // 書類の索引を作り直しても、起こした文は残る
         Assert.Single(Find("夕日"), h => h.Path == path);
