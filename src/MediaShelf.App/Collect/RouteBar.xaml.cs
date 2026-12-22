@@ -65,7 +65,7 @@ internal sealed record RouteBarView
     /// <summary>保存してある作品のページに出す文。</summary>
     public string ItemDone { get; init; } = "保存済み";
 
-    /// <summary>見終わったら次に行くサイト（null なら、巡り終わりで「届いたもの」へ）。</summary>
+    /// <summary>次に行くサイト（null なら、巡り終わりで「届いたものを確認する」＝新着の整理へ）。</summary>
     public RouteStop? Next { get; init; }
 
     /// <summary>今日届いた数。</summary>
@@ -76,6 +76,9 @@ internal sealed record RouteBarView
 
     /// <summary>届いたものの新しい絵（3 枚まで）。</summary>
     public IReadOnlyList<ImageSource> Thumbs { get; init; } = [];
+
+    /// <summary>届いたもの（ダウンロードの画面）を出している（右端のタブを青くする）。</summary>
+    public bool IsArrivals { get; init; }
 
     public bool InRoute => Route.Any(s => s.Name == Current);
 }
@@ -337,7 +340,8 @@ internal sealed partial class RouteBar : UserControl
     void ShowArrived(RouteBarView v)
     {
         ArrivedText.Text = v.Waiting > 0 ? $"届いたもの {v.Arrived}/{v.Arrived + v.Waiting}" : v.Arrived > 0 ? $"届いたもの {v.Arrived}" : "届いたもの";
-        ArrivedButton.ToolTip = ArrivedText.ToolTip = v.Waiting > 0 ? $"今日は {v.Arrived}件届き、あと {v.Waiting}件を保存しています。押すとダウンロードを開きます"
+        ArrivedButton.Tag = v.IsArrivals;
+        ArrivedButton.ToolTip = v.Waiting > 0 ? $"今日は {v.Arrived}件届き、あと {v.Waiting}件を保存しています。押すとダウンロードを開きます"
             : v.Arrived > 0 ? $"今日届いた {v.Arrived}件を見ます（ダウンロード）" : "ダウンロードを開きます";
         AutomationProperties.SetName(ArrivedButton, ArrivedText.Text);
         Set(ArrivedIcon, v.Thumbs.Count == 0);
@@ -387,25 +391,30 @@ internal sealed partial class RouteBar : UserControl
         BulkText.Text = item && page.Bulk != PageBarState.ThisUser ? $"「{page.Bulk}」を全部保存" : "この人の作品を全部保存";
         BulkButton.IsEnabled = v.Page is not null;
 
-        // 見終わったら: 次のページ・次のサイト（巡回に入っていないサイトでは、確認済みにするだけ）
-        var shown = page.Shown > 0 ? $"いま並んでいる {page.Shown}件を確認済みにして、" : "";
+        // 確認済みにする（自分で押す）→ 次のページ・次のサイト（2026-12-22: 前は「〇〇へ」が確認済みにして進むのを 1 度にしていた）
+        var confirmed = page.Fresh == 0;
+        Set(ConfirmButton, listing && page.Shown > 0);
+        ConfirmButton.Content = confirmed ? "✓ 確認済み" : "確認済みにする";
+        ConfirmButton.Style = (Style)FindResource(confirmed ? "BarButton" : "BarPrimary");
+        ConfirmButton.ToolTip = confirmed ? "並んでいる作品は、もう確認済みです" : $"いま並んでいる {page.Shown}件を確認済みにします";
         Set(NextPageButton, listing && page.Next > 0);
         NextPageButton.Content = $"{page.Next}ページ目へ";
-        NextPageButton.ToolTip = $"{shown}次のページを開きます";
-        Set(ConfirmButton, listing && !v.InRoute && page.Shown > 0);
-        ConfirmButton.ToolTip = $"いま並んでいる {page.Shown}件を確認済みにします";
-        Set(NextSiteButton, site && v.InRoute && !item);
-        var nextName = v.Next?.Name ?? "";
+        NextPageButton.ToolTip = confirmed ? "次のページを開きます" : "次のページを開きます（並んでいる作品は、確認済みにしません）";
+        var toInbox = v.IsArrivals || v.Next is null;
+        Set(NextSiteButton, site && v.InRoute && !item || v.IsArrivals);
+        NextSiteButton.Style = (Style)FindResource(v.IsArrivals || !listing || page.Shown == 0 || confirmed ? "BarPrimary" : "BarButton");
+        var nextName = v.IsArrivals ? "" : v.Next?.Name ?? "";
         if (NextSiteTile.Tag as string != nextName)
         {
             NextSiteTile.Tag = nextName;
             NextSiteTile.Content = v.Next is { } stop ? Tile(stop, 26) : null;
             Set(NextSiteTile, v.Next is not null);
         }
-        NextSiteText.Text = v.Next is null ? "届いたものへ" : $"{nextName}へ";
-        NextSiteButton.ToolTip = shown + (v.Next is null ? "ダウンロードを開きます" : $"{nextName} を開きます");
-        NextPageButton.IsEnabled = ConfirmButton.IsEnabled = NextSiteButton.IsEnabled = v.Page is not null && v.CanFinish;
-        Set(DoneText, IsSet(NextPageButton) || IsSet(ConfirmButton) || IsSet(NextSiteButton));
+        NextSiteText.Text = toInbox ? "届いたものを確認する" : $"{nextName}へ";
+        NextSiteButton.ToolTip = toInbox ? "新着の整理を開きます（保存した作品を確かめて、入れる先へ）"
+            : $"{nextName} を開きます" + (listing && !confirmed ? "（並んでいる作品は、確認済みにしません）" : "");
+        NextPageButton.IsEnabled = NextSiteButton.IsEnabled = v.IsArrivals || v.Page is not null && v.CanFinish;
+        ConfirmButton.IsEnabled = !confirmed && v.Page is not null && v.CanFinish;
 
         // 作品のページ: この作品を保存（待機中・保存中は、もう一度押すと取りやめ）
         var busy = page.Item is SiteItemState.Queued or SiteItemState.Busy;
@@ -433,7 +442,6 @@ internal sealed partial class RouteBar : UserControl
 
     void OnReturn(object sender, RoutedEventArgs e) => ReturnChosen?.Invoke();
     void OnArrived(object sender, RoutedEventArgs e) => ArrivedChosen?.Invoke();
-    void OnArrivedText(object sender, MouseButtonEventArgs e) => ArrivedChosen?.Invoke();
     void OnHideToggle(object sender, RoutedEventArgs e) => HideChanged?.Invoke(HideToggle.IsChecked == true);
     void OnHideText(object sender, MouseButtonEventArgs e) => HideChanged?.Invoke(HideToggle.IsChecked != true);
     void OnFolder(object sender, RoutedEventArgs e) => FolderChosen?.Invoke();

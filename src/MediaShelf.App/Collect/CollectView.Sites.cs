@@ -71,8 +71,14 @@ public sealed partial class CollectView : ISiteBrowser
         made.SiteMenuRequested += ShowSiteMenu;
         made.ReturnChosen += () => Screen?.ReturnNow();
         made.ArrivedChosen += ShowArrived;
-        made.NextPageChosen += () => _ = FinishPageAsync();
-        made.NextSiteChosen += () => _ = FinishSiteAsync();
+        made.NextPageChosen += GoNextPage;
+        made.NextSiteChosen += () =>
+        {
+            if (current == DownloadsPageName)
+                ShowInbox();
+            else
+                GoNextSite();
+        };
         made.ConfirmChosen += () => _ = Site?.FinishAsync();
         made.ItemChosen += () => Screen?.PressItem();
         made.BulkChosen += () => Site?.PressBulk();
@@ -127,7 +133,7 @@ public sealed partial class CollectView : ISiteBrowser
 
     void UpdateBar()
     {
-        if (bar is null || route is null || downloads is null || current is "" or DownloadsPageName)
+        if (bar is null || route is null || downloads is null || current is "")
             return;
         RouteStop Stop(string name) => new(name, SourceOf(name), SourceOf(name) is { Length: > 0 } source && route.IsDone(source));
         var (screen, site) = (Screen, Site);
@@ -158,6 +164,7 @@ public sealed partial class CollectView : ISiteBrowser
             Arrived = arrived.Count + (shell.Create?.DownloadsDoneToday ?? 0),
             Waiting = downloads.Jobs.Count(j => j.IsActive) + (shell.Create?.ActiveDownloads ?? 0),
             Thumbs = [.. arrived.OrderByDescending(j => j.CompletedAt).Take(12).Select(j => j.Thumbnail).OfType<ImageSource>().Take(3)],
+            IsArrivals = current == DownloadsPageName,
         });
     }
 
@@ -203,6 +210,12 @@ public sealed partial class CollectView : ISiteBrowser
     /// <summary>アイコンを押した: 別のサイトならその画面、今のサイトをもう一度なら最初のページ。</summary>
     void ChooseSite(string name)
     {
+        if (current == DownloadsPageName) // 届いたもののタブから: 左の「サイト」に切り替えて、そのサイトを開く
+        {
+            chosenSite = name;
+            Holder.ShowNavPage(ShellViewModel.SitesLabel);
+            return;
+        }
         if (name == current)
         {
             Site?.GoHome();
@@ -215,6 +228,11 @@ public sealed partial class CollectView : ISiteBrowser
 
     void ShowArrived() => Holder.ShowNavPage(ShellViewModel.DownloadsLabel);
 
+    /// <summary>「届いたものを確認する」: 新着の整理（保存した作品を確かめて、入れる先へ）。</summary>
+    void ShowInbox() => Holder.ShowNavPage(InboxLabel);
+
+    const string InboxLabel = "新着の整理";
+
     void SetHides(bool hide)
     {
         if (Site is not { } site)
@@ -225,33 +243,28 @@ public sealed partial class CollectView : ISiteBrowser
         UpdateBar();
     }
 
-    /// <summary>「Nページ目へ」: 並んでいる作品を確認済みにして、次のページへ。</summary>
-    async Task FinishPageAsync()
+    /// <summary>「Nページ目へ」: 次のページへ（確認済みにするのは「確認済みにする」を押したときだけ。2026-12-22）。</summary>
+    void GoNextPage()
     {
-        if (Site is not { CanFinish: true } site)
-            return;
-        await site.FinishAsync();
-        site.GoNextPage();
+        if (Site is { CanFinish: true } site)
+            site.GoNextPage();
     }
 
-    /// <summary>「〇〇へ」: 並んでいる作品を確認済みにし、このサイトに見終わった印を付けて、次のサイトへ。巡り終わったら、届いたもの（ダウンロード）へ。</summary>
-    async Task FinishSiteAsync()
+    /// <summary>
+    /// 「〇〇へ」: このサイトに見終わった印を付けて、次のサイトへ。巡り終わったら「届いたものを確認する」で新着の整理へ。
+    /// 並んでいる作品は確認済みにしない（2026-12-22 ユーザー希望「自分で確認済みを押してから次のサイトへ行きたい」）。
+    /// </summary>
+    void GoNextSite()
     {
         if (route is null || Site is not { CanFinish: true } site)
             return;
-        var from = current;
         var next = route.Next(site.Source); // 印を付ける前に決める（押したボタンに書いてあるサイトへ行く）
-        await site.FinishAsync();
         site.MarkFinished();
         route.SetDone(site.Source, true);
-        if (current != from)
-        {
-            UpdateBar();
-            return; // 待っている間に、ほかの画面へ移った
-        }
         if (next is null)
         {
-            ShowArrived();
+            UpdateBar();
+            ShowInbox();
             return;
         }
         Select(NameOf(next));

@@ -55,10 +55,21 @@ public partial class ShellView
         BrowserFrame.SetIsCovered(ComikeHost, covered);
     }
 
+    /// <summary>ブラウザの下に空けている高さと、そのときの裏の作業の列の開き方。</summary>
+    private (double Room, bool JobsOpen) _bottomRoom;
+
+    /// <summary>
+    /// 下の端に重ねる部品の分だけブラウザを短くする。部品が出ている間は、空ける高さを縮めない（2026-12-22 ユーザー指摘「Civitai が裏の作業の
+    /// モーダルの高さに応じて要素の高さが変わってしまう」: 作業が進んで行が増減するたびにブラウザの高さが変わり、画面の高さで作るサイトが伸び縮みしていた）。
+    /// 縮めるのは、部品が消えたときと、裏の作業の列を開く・閉じるとき（自分で替えたとき）だけ。
+    /// </summary>
     private void UpdateBottomRoom()
     {
         var top = Math.Max(Top(Activity.Card), Top(ExternalDropPill));
         var room = top > 0 ? Math.Max(0, top + 8 - MainContent.Margin.Bottom - Status.ActualHeight) : 0;
+        var jobsOpen = DataContext is ShellViewModel { Jobs.IsOpen: true };
+        room = BrowserFrame.HeldRoom(room, jobsOpen, _bottomRoom);
+        _bottomRoom = (room, jobsOpen);
         BrowserFrame.SetBottomRoom(CollectHost, room);
         BrowserFrame.SetBottomRoom(ComikeHost, room);
 

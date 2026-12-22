@@ -30,7 +30,7 @@ internal sealed partial class ImageForm
     private readonly Border _initCard, _exploreCard;
     private readonly Border _initPicture = new() { Height = 170, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 8, 0, 8) };
     private readonly TextBlock _initText, _draftNote, _bodyNote, _warnings, _alignText, _loraNote, _negative, _negativeNote;
-    private readonly Button _undo, _draft;
+    private readonly Button _undo;
     private readonly TextBox _prompt;
     private readonly StackPanel _variables = new(), _loras = new(), _hires = new(), _partsPanel = new(), _negativeFields = new();
 
@@ -38,6 +38,8 @@ internal sealed partial class ImageForm
     {
         (_owner, _shell, _hub) = (owner, shell, hub);
         State = hub.Ui<GenerateState>("generate") ?? new GenerateState();
+        // 2026-12-22 ユーザー希望「生成画面の作りたい絵を消そう（日本語部分）」: 欄をなくしたので、前に書いた文から見えないまま考え直さないように空にする
+        (State.Request, State.DraftedFrom, State.DraftedBody) = ("", "", "");
         _parts = new FormParts(owner, OnChanged);
         _later = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(500) };
         _later.Tick += (_, _) =>
@@ -71,15 +73,12 @@ internal sealed partial class ImageForm
         _exploreCard = new Border { Margin = new Thickness(0, 0, 0, 14), Child = Explore, Visibility = Visibility.Collapsed };
         Left.Children.Add(_exploreCard);
 
-        _parts.Label(Left, "作りたい絵（日本語で書けます）", 0);
-        _parts.Box(Left, "作りたい絵", "夕暮れの海辺を歩く人、逆光", () => State.Request, t => State.Request = t, 84);
-        var tools = _parts.Row(Left, 8);
-        tools.Children.Add(_draft = _parts.Button("プロンプトを考える", () => _ = DraftAsync()));
+        var tools = _parts.Row(Left, 0);
         tools.Children.Add(_parts.MenuButton("保存したプロンプトから", FillRecipes));
         tools.Children.Add(_parts.Button("参考画像から", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
         _draftNote = _parts.Text(Left, "Sub");
         _parts.Label(Left, "プロンプト（このとおりに生成します）", 8);
-        _prompt = _parts.Box(Left, "プロンプト", "英語のタグをカンマで区切って書きます。上の文から考えてもらうこともできます", () => State.Body, t => State.Body = t, 130);
+        _prompt = _parts.Box(Left, "プロンプト", "英語のタグをカンマで区切って書きます", () => State.Body, t => State.Body = t, 130);
         _bodyNote = _parts.Text(Left, "Sub", top: 6);
         Left.Children.Add(_variables);
         _warnings = _parts.Text(Left, "Warn", top: 8);
@@ -235,8 +234,7 @@ internal sealed partial class ImageForm
     /// <summary>今は生成できない理由（できるなら null）。</summary>
     public string? Blocked => Busy.Length > 0 ? Busy
         : State.Checkpoint.Length == 0 ? "モデルを選ぶと生成できます"
-        : State.Body.Trim().Length == 0 && State.Request.Trim().Length == 0 ? "「作りたい絵」かプロンプトを書くと生成できます"
-        : State.Body.Trim().Length == 0 && !_hub.HasLlm ? "文からプロンプトを考えるには、ローカルLLMが必要です。プロンプトを英語で書けば、なくても生成できます"
+        : State.Body.Trim().Length == 0 ? "プロンプトを書くと生成できます"
         : IsImg2Img && State.InitImage.Length == 0 ? "もとの画像を選ぶと生成できます"
         : MissingLoras().Count > 0 ? "ComfyUIにないLoRAがあります。ONにするか、外すと生成できます"
         : IsExplore && Explore.State.LoraGroups.Any(g => g.Loras.Length > 0) && Explore.State.Combos(Fits) <= 1 ? "選んでいるモデルに合うLoRAが組にありません。モデルを替えるか、合うLoRAを足すと生成できます"
@@ -292,9 +290,6 @@ internal sealed partial class ImageForm
         _negativeNote.Text = NegativeNote(State);
         _negativeNote.Visibility = _negativeNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _negativeFields.IsEnabled = _negativeNote.Text.Length == 0;
-        _draft.IsEnabled = Busy.Length == 0 && State.Request.Trim().Length > 0 && _hub.HasLlm;
-        _draft.ToolTip = _hub.HasLlm ? "日本語の文から、英語のプロンプトを考えます" : "設定の「作る」で、ローカルLLMを選ぶと使えます";
-        ToolTipService.SetShowOnDisabled(_draft, true);
         ShowInit();
         ShowFamily();
         ShowLoras();

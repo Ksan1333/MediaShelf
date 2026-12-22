@@ -96,9 +96,13 @@ public static class BulkCollect
             || document.querySelector('.next > a, li.next a, .pagination-next a, a.pagination-next')
             || links.find((e) => /^(?:next|next page|次へ|次|次のページ|›|»|>|→|load more|show more|もっと見る)$/i.test(text(e)));
           if (!next) {
+            // 今のページの印がなければ、URL のページ番号（?page=2 など。なければ 1）。2026-12-22: hitomi.la のページ番号の並びには印がなく、
+            // 今の番号はリンクになっていないだけなので、1 ページ目（25 件）で止まっていた（サイトの画面の「Nページ目へ」と同じ見つけ方にした）
+            const numberOf = (t) => /^\d{1,6}$/.test(t) ? parseInt(t, 10) : 0;
+            const fromUrl = () => { const u = new URL(location.href); for (const k of ['page', 'p', 'from']) { const n = numberOf(u.searchParams.get(k) || ''); if (n) return n; } return 1; };
             const cur = document.querySelector('.pagination .active, .pagination .current, .page-container .active, .pager .active, [aria-current="page"], .pagination-holder .page-current, li.page-current');
-            const n = parseInt(text(cur || document.createElement('i')), 10);
-            if (n > 0) next = links.find((e) => text(e) === String(n + 1) && e.closest('.pagination, .page-container, .pager, nav, .pagination-holder, [class*="paginat"]'));
+            const n = (cur && numberOf(text(cur))) || fromUrl();
+            next = links.find((e) => numberOf(text(e)) === n + 1 && e.closest('.pagination, .page-container, .pager, .paginator, nav, .pagination-holder, [class*="paginat" i], [id*="paginat" i]'));
           }
           if (!next || next.closest('.disabled, [aria-disabled="true"]') || next.disabled) return { items, next: null, click: false };
           const href = next.getAttribute('href') || '';

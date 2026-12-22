@@ -153,10 +153,11 @@ public sealed class SnapshotRendererTests : IDisposable
         static bool IsColorful(uint p) => new[] { p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF } is var c && c.Max() - c.Min() > 70;
         double Colorful(uint[] pixels, int top, int height) =>
             Enumerable.Range(top, height).SelectMany(y => Enumerable.Range(250, 1210).Select(x => pixels[y * 1600 + x])).Average(p => IsColorful(p) ? 1.0 : 0);
-        Assert.True(Colorful(wallPixels, 268, 155) > 0.5, "届いた絵に色がない"); // 1 段目: 全部届いた
-        Assert.True(Colorful(wallPixels, 708, 185) < 0.05, "待っている絵に色がある"); // 3 段目: 全部待っている
-        Assert.True(Colorful(problemPixels, 303, 600) < 0.05);
-        Assert.Equal(0x2A2A2Du, problemPixels[346 * 1600 + 1000] & 0xFFFFFF); // 取れなかったものの 1 行目
+        // 2026-12-22: ダウンロードの画面にもサイトの帯を出したので、中身は 62 下がった（帯の高さ 60 と下の 10。前は上に 8 空けていた）
+        Assert.True(Colorful(wallPixels, 330, 155) > 0.5, "届いた絵に色がない"); // 1 段目: 全部届いた
+        Assert.True(Colorful(wallPixels, 770, 185) < 0.05, "待っている絵に色がある"); // 3 段目: 全部待っている
+        Assert.True(Colorful(problemPixels, 365, 600) < 0.05);
+        Assert.Equal(0x2A2A2Du, problemPixels[408 * 1600 + 1000] & 0xFFFFFF); // 取れなかったものの 1 行目
     }
 
     /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>

@@ -28,6 +28,13 @@ internal sealed class BrowserFrame : Decorator
 
     public static double GetBottomRoom(DependencyObject element) => (double)element.GetValue(BottomRoomProperty);
 
+    /// <summary>
+    /// 下に空ける高さ。部品が出ている間は縮めない（ブラウザの高さが変わるたびに、画面の高さで作るサイトが伸び縮みするため）。
+    /// 縮めるのは、部品が消えた（room が 0）ときと、裏の作業の列を開く・閉じるとき。last は前に空けた高さと、そのときの列の開き方。
+    /// </summary>
+    public static double HeldRoom(double room, bool jobsOpen, (double Room, bool JobsOpen) last) =>
+        room > 0 && jobsOpen == last.JobsOpen ? Math.Max(room, last.Room) : room;
+
     /// <summary>画面の外で動かしているときの、いちばん小さい大きさ（狭いと、一覧の作りが変わるサイトがある）。</summary>
     private static readonly Size AsideSize = new(1280, 900);
 

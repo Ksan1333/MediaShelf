@@ -126,15 +126,20 @@ public sealed partial class CollectView : UserControl
         }
         // 「サイト」は最後に見ていたサイト（2026-12-15: 前は「ダウンロード」を開いて戻ると、いつも最初のサイトになっていた）。
         // 起動して初めてのときと、前の晩に見終わったまま残っているときは、巡回のまだ見ていない最初のサイトから（2026-12-16）
-        var name = lastSite;
-        if (name is null || created.GetValueOrDefault(name) is SitePage { IsLeftover: true })
-            name = route.First is { } first ? NameOf(first) : name ?? pages[0].Name;
+        var name = chosenSite ?? lastSite;
+        if (chosenSite is null && (name is null || created.GetValueOrDefault(name) is SitePage { IsLeftover: true }))
+            name = route.First is { } first ? NameOf(first) : name;
+        name ??= pages[0].Name;
+        chosenSite = null;
         Select(name);
         Site?.Enter(next: false);
     }
 
     /// <summary>最後に見ていたサイト。</summary>
     string? lastSite;
+
+    /// <summary>届いたもののタブの帯で選んだサイト（「サイト」に切り替えたときに開く）。</summary>
+    string? chosenSite;
 
     // ───────────── 引き継ぎ ─────────────
 
@@ -421,9 +426,8 @@ public sealed partial class CollectView : UserControl
             lastSite = name;
         foreach (var page in created.Values.ToList())
             page.Visibility = page == selected ? Visibility.Visible : HiddenState(page);
-        // ダウンロードの画面では、帯の代わりにパンくずが出る（その下に 8 空けるのは、ほかの画面と同じ）
-        bar!.Visibility = name == DownloadsPageName ? Visibility.Collapsed : Visibility.Visible;
-        pageHost.Margin = new Thickness(0, name == DownloadsPageName ? 8 : 0, 0, 0);
+        // ダウンロードの画面でも帯を出す（右端の「届いたもの」のタブが青くなり、帯のサイトから戻れる。2026-12-22）
+        bar!.Visibility = Visibility.Visible;
         UpdateSites();
     }
 
