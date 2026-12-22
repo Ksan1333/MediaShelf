@@ -593,6 +593,36 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    /// <summary>参考プロンプトは、取り込んだものがある間だけタブを出し、中身でも探せて、保存したプロンプトに写せる（2026-12-22 ユーザー希望）。壊れたファイルは飛ばす。</summary>
+    [Fact]
+    public void ThePromptLibrary_CanBeSearchedAndKept() => Run((shell, hub) =>
+    {
+        var page = new PromptsPage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        var tab = (RadioButton)((Panel)page.FindName("Tabs")).Children[(int)PromptsPage.Tab.Library];
+        Assert.Equal(Visibility.Collapsed, tab.Visibility);
+
+        DemoKiln.WriteLibrary(hub.Store.DataDir);
+        File.WriteAllText(Path.Combine(PromptLibrary.FolderOf(hub.Store.DataDir), "broken.json"), "{");
+        page.OnShown();
+        Wait(page.Loading);
+        Assert.Equal(Visibility.Visible, tab.Visibility);
+        page.Open(PromptsPage.Tab.Library);
+        Wait(page.Loading);
+        Assert.Equal(40, page.Rows.Count);
+        page.Search.Text = "wool 07";
+        var list = (ListBox)page.FindName("List");
+        Assert.Equal(["架空の灯台 07"], list.Items.Cast<PromptRow>().Select(r => r.Title));
+
+        var before = hub.Store.Recipes().Count;
+        Descendants<Button>((Panel)page.FindName("Bar")).Single(b => (string)b.Content == "保存したプロンプトに入れる").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        var kept = hub.Store.Recipes().Single(r => r.Name == "架空の灯台 07");
+        Assert.Equal(before + 1, hub.Store.Recipes().Count);
+        Assert.Contains("https://example.com/7", kept.Note);
+        page.Close();
+    });
+
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject =>
         LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(c => (c is T t ? [t] : Array.Empty<T>()).Concat(Descendants<T>(c)));
 

@@ -12,7 +12,11 @@ using Microsoft.Data.Sqlite;
 namespace MediaShelf.App.Create;
 
 /// <summary>プロンプトの画面の左の一覧の行。Data は保存したプロンプト・ワイルドカード・キャラクターのどれか。</summary>
-public sealed record PromptRow(object Data, string Title, string Side, string Text);
+public sealed record PromptRow(object Data, string Title, string Side, string Text)
+{
+    /// <summary>一覧には出さないが、検索では見るもの。</summary>
+    public string Also { get; init; } = "";
+}
 
 /// <summary>
 /// プロンプト（2026-12-16）。左に一覧、右に 1 つの詳細。保存したプロンプト・ワイルドカード・キャラクターは生成の記録（kiln.db）を直接読み書きし、
@@ -20,9 +24,9 @@ public sealed record PromptRow(object Data, string Title, string Side, string Te
 /// </summary>
 public partial class PromptsPage : UserControl, ICreatePage
 {
-    internal enum Tab { Recipes, Wildcards, Characters, Trends } // LoRA はモデルの画面へ移した（2026-12-22 ユーザー「LoRAをモデルに移して」）
+    internal enum Tab { Recipes, Library, Wildcards, Characters, Trends } // LoRA はモデルの画面へ移した（2026-12-22 ユーザー「LoRAをモデルに移して」）
 
-    private static readonly string[] Labels = ["保存したプロンプト", "ワイルドカード", "キャラクター", "傾向"];
+    private static readonly string[] Labels = ["保存したプロンプト", "参考プロンプト", "ワイルドカード", "キャラクター", "傾向"];
 
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
@@ -89,6 +93,8 @@ public partial class PromptsPage : UserControl, ICreatePage
         try { any = any || _hub.IsReady && _hub.Store.Characters().Count > 0; }
         catch (SqliteException) { } // 読めない間は、出さない
         Tabs.Children[(int)Tab.Characters].Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        // 参考プロンプトも、取り込んだものがある間だけ
+        Tabs.Children[(int)Tab.Library].Visibility = _tab == Tab.Library || PromptLibrary.Any(_hub.Store.DataDir) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void OnHidden() => SaveIfDirty();
@@ -111,7 +117,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         var trends = _tab == Tab.Trends;
         Both.Visibility = trends ? Visibility.Collapsed : Visibility.Visible;
         TrendScroll.Visibility = trends ? Visibility.Visible : Visibility.Collapsed;
-        AddButton.Visibility = _tab is Tab.Trends ? Visibility.Collapsed : Visibility.Visible;
+        AddButton.Visibility = _tab is Tab.Trends or Tab.Library ? Visibility.Collapsed : Visibility.Visible;
         if (trends)
         {
             await LoadTrendsAsync();
@@ -125,7 +131,15 @@ public partial class PromptsPage : UserControl, ICreatePage
                 _models = await Task.Run(() => _hub.IsReady ? _hub.Models.List() : []);
                 _modelsStale = false;
             }
-            _rows = _hub.IsReady ? Read() : [];
+            if (_tab == Tab.Library)
+            {
+                var library = await Task.Run(() => PromptLibrary.Read(_hub.Store.DataDir));
+                if (_tab != Tab.Library)
+                    return; // 読んでいる間に、ほかのタブへ移った
+                _rows = [.. library.Select(p => new PromptRow(p, p.Title, "", OneLine(p.Prompt)) { Also = p.Article + "\n" + p.Prompt })];
+            }
+            else
+                _rows = _hub.IsReady ? Read() : [];
         }
         catch (Exception e) when (e is SqliteException or KilnSettingsBrokenException or IOException or UnauthorizedAccessException)
         {
@@ -144,9 +158,13 @@ public partial class PromptsPage : UserControl, ICreatePage
         _ => [],
     };
 
+    /// <summary>一覧の 1 行に出す分だけ（改行があると、行が高くなる）。</summary>
+    private static string OneLine(string text) => (text.Length > 160 ? text[..160] : text).ReplaceLineEndings(" ");
+
     private static IEnumerable<string> TagsOf(PromptRow row) => row.Data switch
     {
         KilnRecipe r => r.Tags,
+        LibraryPrompt p => p.Tags,
         _ => [],
     };
 
@@ -174,6 +192,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         (KilnRecipe x, KilnRecipe y) => x.Id == y.Id,
         (KilnCharacter x, KilnCharacter y) => x.Id == y.Id,
         (KilnWildcard x, KilnWildcard y) => x.Name == y.Name,
+        (LibraryPrompt x, LibraryPrompt y) => x == y,
         _ => false,
     };
 
@@ -181,7 +200,7 @@ public partial class PromptsPage : UserControl, ICreatePage
     {
         var words = SearchPart.Text.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);
         var shown = _rows.Where(r => _tag is null || TagsOf(r).Contains(_tag))
-            .Where(r => words.All(w => r.Title.Contains(w, StringComparison.OrdinalIgnoreCase) || r.Text.Contains(w, StringComparison.OrdinalIgnoreCase) || TagsOf(r).Any(t => t.Contains(w, StringComparison.OrdinalIgnoreCase)))).ToList();
+            .Where(r => words.All(w => r.Title.Contains(w, StringComparison.OrdinalIgnoreCase) || r.Text.Contains(w, StringComparison.OrdinalIgnoreCase) || r.Also.Contains(w, StringComparison.OrdinalIgnoreCase) || TagsOf(r).Any(t => t.Contains(w, StringComparison.OrdinalIgnoreCase)))).ToList();
         _filling = true;
         List.ItemsSource = shown;
         List.SelectedItem = shown.Find(r => Same(r.Data, pick)) ?? shown.FirstOrDefault();
@@ -258,6 +277,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         switch (data)
         {
             case KilnRecipe r: RecipeForm(r); break;
+            case LibraryPrompt p: LibraryForm(p); break;
             case KilnWildcard w: WildcardForm(w); break;
             case KilnCharacter c: CharacterForm(c); break;
             default:
@@ -373,6 +393,25 @@ public partial class PromptsPage : UserControl, ICreatePage
         _dirty = false;
         _shell.StatusText = $"「{name}」を削除しました";
         Loading = LoadAsync(null);
+    }
+
+    /// <summary>参考プロンプト。読むだけで、直したいときは「保存したプロンプト」に写す。</summary>
+    private void LibraryForm(LibraryPrompt p)
+    {
+        Form.Children.Add(new TextBlock { Text = p.Title, FontSize = 18, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("TextBrush") });
+        Form.Children.Add(new TextBlock { Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 6, 0, 0), Text = p.Site.Length > 0 ? $"{p.Article}（{p.Site}）" : p.Article });
+        var body = Field("プロンプト", p.Prompt, height: 150);
+        body.IsReadOnly = true;
+        BarButton("このプロンプトで生成", () => _shell.OpenGenerate(new GeneratePreset { Label = p.Title, Body = p.Prompt }), "PrimaryButton");
+        BarButton("保存したプロンプトに入れる", () =>
+        {
+            var baseModel = (_hub.Ui<GenerateState>("generate") ?? new GenerateState()).BaseModel;
+            if (Write(() => _hub.Store.SaveRecipe(new KilnRecipe(0, p.Title, p.Prompt, baseModel, [], $"{p.Article}\n{p.Url}".Trim(), 0, 0, 0))))
+                _shell.StatusText = $"「{p.Title}」を「保存したプロンプト」に入れました";
+        }).IsEnabled = _hub.IsReady;
+        BarButton("コピー", () => _shell.StatusText = CreatePages.Copy(p.Prompt) ? "プロンプトをコピーしました" : "コピーできませんでした（ほかのアプリがクリップボードを使っています）");
+        if (p.Url.Length > 0)
+            BarButton("元の記事を開く", () => CreatePages.OpenUrl(p.Url), dock: Dock.Right);
     }
 
     private void RecipeForm(KilnRecipe recipe)

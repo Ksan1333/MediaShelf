@@ -110,6 +110,8 @@ public static class DemoKiln
                 p.Open(tab);
                 break;
             case PromptsPage p:
+                if (tab == nameof(PromptsPage.Tab.Library))
+                    WriteLibrary(hub.Store.DataDir);
                 if (Enum.TryParse<PromptsPage.Tab>(tab, out var prompts))
                     p.Open(prompts);
                 await p.Loading;
@@ -120,6 +122,15 @@ public static class DemoKiln
                     p.PoseTrends();
                 break;
         }
+    }
+
+    /// <summary>参考プロンプトの見本（架空のサイトのもの）。</summary>
+    internal static void WriteLibrary(string dataDir)
+    {
+        var items = Enumerable.Range(1, 40).Select(i => new LibraryPrompt($"架空の灯台 {i:00}", i % 2 == 0 ? "架空の海辺のプロンプト集" : "架空の服のプロンプト集", $"https://example.com/{i}", [i % 2 == 0 ? "背景" : "服装"],
+            i % 2 == 0 ? $"A lighthouse on a cliff at dusk, number {i}, calm sea, soft light." : $"[Outfit] A thick grey sweater and a long wool coat, variation {i}. [Pose] Standing by a window."));
+        File.WriteAllText(Path.Combine(Directory.CreateDirectory(PromptLibrary.FolderOf(dataDir)).FullName, "demo.json"),
+            System.Text.Json.JsonSerializer.Serialize(new { name = "架空のサイト", items }));
     }
 
     /// <summary>4 枚のうち 3 枚までできたところ（ほかの画面では、右下の進み具合のバーになる）。</summary>
