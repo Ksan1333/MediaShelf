@@ -560,6 +560,12 @@ public sealed class CreatePageTests : IDisposable
             Assert.Single(bodies, b => b.Visibility == Visibility.Visible);
         }
         Assert.Contains(Descendants<TextBox>(bodies[3]), t => System.Windows.Automation.AutomationProperties.GetName(t) == "CFG");
+        // それぞれの値の意味を、欄のそばに小さく出す（2026-12-22 ユーザー指定）。サンプラーは、選んだもののひとことに替わる
+        var texts = Descendants<TextBlock>(bodies[3]).ToList();
+        Assert.All(["base", "steps", "cfg", "clipSkip", "seed"], k => Assert.Contains(texts, t => t.Text == CreateHelp.Of(k)));
+        page.Image.State.Sampler = "er_sde";
+        tabs[0].IsChecked = tabs[3].IsChecked = true;
+        Assert.Contains(texts, t => t.Text.StartsWith(CreateHelp.Of("sampler") + "er_sde：", StringComparison.Ordinal));
         page.Close();
     });
 

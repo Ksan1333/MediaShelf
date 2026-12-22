@@ -40,6 +40,16 @@ function madeWork(i, at) {
   return { id: `gen:${i + 1}`, kind: 'image', single: true, title: new Date(at).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }), author: '架空のモデル', name: `架空の絵 ${i + 1}`, ext: '.png', size: 3e5, added: new Date(at).toISOString(), at: at / 1000,
     prompt: 'lighthouse, night sky, beach', v: '1', file: { root: addWorkRoot(`架空の絵 ${i + 1}.png`, 'image'), name: `架空の絵 ${i + 1}.png`, kind: 'image', open: null, mime: 'image/png' } };
 }
+// 「仕上げ」のタブの値・選べるもの・保存したプロンプト。説明の文は本体（CreateHelp.cs）から読む
+const helpSource = fs.readFileSync(new URL('../../src/MediaShelf.App/Create/CreateHelp.cs', import.meta.url), 'utf8');
+const pairsOf = (name) => [...helpSource.split(`> ${name} =`)[1].split('];')[0].matchAll(/\("([^"]+)", "([^"]+)"\)/g)].map(([, v, t]) => ({ v, t }));
+const pcSet = { for: 'a.safetensors', base: 'illustrious', steps: 28, cfg: 5.5, sampler: 'euler_ancestral', scheduler: 'normal', clipSkip: 1, seed: '', width: 0, height: 0, hires: false, hiresScale: 1.5, hiresDenoise: 0.4, hiresSteps: 0, upscaler: '',
+  upscale: false, clip: false, motion: '', keyTags: '', presets: [], negative: '', ownNegative: '' };
+const choices = {
+  bases: [{ v: 'illustrious', t: 'Illustrious 系' }, { v: 'z_image', t: 'Z-Image' }], samplers: pairsOf('Samplers'), schedulers: pairsOf('Schedulers'), upscalers: [{ v: '架空の拡大.pth', t: '架空の拡大' }, { v: 'lanczos', t: 'ふつうに拡大（lanczos）' }],
+  presets: ['文字・透かしを避ける', '手と体の破綻を強めに避ける'], upscaleFactor: 2, help: Object.fromEntries([...helpSource.matchAll(/\["(\w+)"\] = "([^"]+)"/g)].map(([, k, v]) => [k, v])),
+};
+const recipes = [{ id: 1, name: '架空の灯台', body: 'lighthouse, night sky, beach', base: 'illustrious' }];
 let making = null;
 const run = () => (making ? { active: true, title: '生成しています', step: '', message: `${making.n} / 4`, fraction: making.n * 25, adopted: making.n, target: 4, clip: false, shown: true }
   : { active: false, title: '', step: '', message: '', fraction: 0, adopted: 0, target: 0, clip: false, shown: false });
@@ -95,9 +105,12 @@ function answer(op, a) {
     case 'create': {
       if (making && ++making.n > 4) { made.unshift(madeWork(made.length, Date.now())); making = null; }
       return [200, { why: null, llm: true, hidden: false, problem: null, queue: 0, run: run(),
-        ...(a.form ? { models: [{ name: 'a.safetensors', title: '架空のモデル' }, { name: 'b.safetensors', title: 'もう 1 つの架空のモデル' }], form: { text: '', tags: false, checkpoint: 'a.safetensors', orientation: 'portrait', count: 4, gate: 'standard', useLoras: true, loras: ['架空の画風', '架空の背景'] } } : {}) }];
+        ...(a.form ? { models: [{ name: 'a.safetensors', title: '架空のモデル' }, { name: 'b.safetensors', title: 'もう 1 つの架空のモデル' }], form: { text: '', tags: false, checkpoint: 'a.safetensors', orientation: 'portrait', count: 4, gate: 'standard', useLoras: true, loras: ['架空の画風', '架空の背景'], set: pcSet, pcSet }, choices } : {}) }];
     }
     case 'create-start': making = { n: 0 }; return say('PC で生成を始めました', { at: Math.floor(Date.now() / 1000) });
+    case 'create-fit': return [200, a.checkpoint === 'b.safetensors' ? { for: 'b.safetensors', base: 'z_image', steps: 8, cfg: 1, sampler: 'res_multistep', scheduler: 'simple' } : { for: 'a.safetensors', base: 'illustrious', steps: 28, cfg: 5.5, sampler: 'euler_ancestral', scheduler: 'normal' }];
+    case 'create-recipes': return [200, a.use ? {} : { hidden: false, items: recipes }];
+    case 'create-keep': recipes.unshift({ id: recipes.length + 1, name: a.name, body: a.text ?? 'lighthouse, night sky', base: a.base ?? 'illustrious' }); return say(`「${a.name}」を PC に保存しました`);
     case 'create-stop': making = null; return say('生成を止めました');
     case 'create-results': {
       let list = a.kind === 'clip' ? [] : a.ids ? made.filter((x) => a.ids.includes(x.id)) : made.filter((x) => !a.since || x.at >= a.since);

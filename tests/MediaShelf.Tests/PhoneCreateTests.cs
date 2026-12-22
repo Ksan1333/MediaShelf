@@ -82,6 +82,61 @@ public sealed class PhoneCreateTests : IDisposable
         Assert.False(create.IsWorking);
     }, empty: true);
 
+    /// <summary>「仕上げ」のタブの初めの値は PC の前回の設定。前の絵のもの（必ず写っていてほしいもの・動き）は入れない。説明の文も届く。</summary>
+    [Fact]
+    public void TheForm_CarriesTheFinishingValues_AndTheirMeaning() => Run(async (create, hub) =>
+    {
+        hub.SaveUi("generate", new GenerateState { Steps = 33, Cfg = 4.5, Sampler = "er_sde", KeyTags = "umbrella", ClipMotion = "pan", Hires = new HiresSpec(2, 0, 0.3, null, "lanczos") });
+        var status = (await AskAsync(create, "create", new JsonObject { ["form"] = true })).Json;
+        var set = status["form"]!["set"]!;
+        Assert.Equal((33, 4.5, "er_sde", true, 2d), (set["steps"]!.GetValue<int>(), set["cfg"]!.GetValue<double>(), set["sampler"]!.GetValue<string>(), set["hires"]!.GetValue<bool>(), set["hiresScale"]!.GetValue<double>()));
+        Assert.Equal(("", ""), (set["keyTags"]!.GetValue<string>(), set["motion"]!.GetValue<string>()));
+        Assert.Equal(CreateHelp.Of("cfg"), status["choices"]!["help"]!["cfg"]!.GetValue<string>());
+        Assert.Contains("er_sde", ((JsonArray)status["choices"]!["samplers"]!).Select(s => s!["v"]!.GetValue<string>()));
+    });
+
+    /// <summary>届いた値は、範囲に収めて使う。知らないものは使える値に直し、PC のプロンプト・LoRA は変えない。</summary>
+    [Fact]
+    public void TheFinishingValues_AreKeptInRange() => Run((create, _) =>
+    {
+        var sent = new JsonObject
+        {
+            ["for"] = "a.safetensors", ["base"] = "ない系統", ["steps"] = 9999, ["cfg"] = 0.1, ["sampler"] = "er_sde; rm", ["scheduler"] = "karras", ["seed"] = "18446744073709551615", ["width"] = 1001, ["height"] = 700,
+            ["hires"] = true, ["hiresScale"] = 9, ["hiresDenoise"] = 0.35, ["presets"] = new JsonArray("ない組", 3), ["clip"] = true, ["negative"] = " blurry ",
+        };
+        var set = create.ReadSet((JsonObject)JsonNode.Parse(sent.ToJsonString())!); // 端末からは文字の JSON で届く
+        Assert.Equal(("illustrious", 150, 1d, "euler", "karras", ulong.MaxValue), (set.BaseModel, set.Steps, set.Cfg, set.Sampler, set.Scheduler, set.Seed!.Value));
+        Assert.Equal([1000, 704], set.Size!);
+        Assert.Equal(new HiresSpec(4, 0, 0.35, null, "lanczos"), set.Hires);
+        Assert.Empty(set.NegativePresets);
+
+        var pc = new GenerateState { Body = "PC の文", Loras = [new LoraSpec("架空.safetensors", 0.8)] };
+        PhoneCreate.Take(pc, set);
+        Assert.Equal(("PC の文", 1, "a.safetensors", 150, true, "blurry"), (pc.Body, pc.Loras.Count, pc.Checkpoint, pc.Steps, pc.ThenClip, pc.ExtraNegative));
+        return Task.CompletedTask;
+    });
+
+    /// <summary>プロンプトは、書いているものも、できた絵のものも、名前を付けて PC に残せる。「R18 を出さない」の間は一覧に出さない。</summary>
+    [Fact]
+    public void Prompts_AreKeptAndListed() => Run(async (create, hub) =>
+    {
+        Assert.Equal(409, (await AskAsync(create, "create-keep", new JsonObject { ["name"] = " ", ["text"] = "lighthouse" })).Status);
+        Assert.Equal(409, (await AskAsync(create, "create-keep", new JsonObject { ["name"] = "空", ["text"] = " " })).Status);
+        Assert.Equal(200, (await AskAsync(create, "create-keep", new JsonObject { ["name"] = "灯台", ["text"] = " lighthouse, night ", ["base"] = "z_image" })).Status);
+        var made = ((JsonArray)(await AskAsync(create, "create-results")).Json["items"]!)[0]!;
+        Assert.Equal(200, (await AskAsync(create, "create-keep", new JsonObject { ["name"] = "できた絵", ["id"] = made["id"]!.GetValue<string>() })).Status);
+        Assert.Equal(409, (await AskAsync(create, "create-keep", new JsonObject { ["name"] = "隠れた絵", ["id"] = made["id"]!.GetValue<string>() }, hideR18: true)).Status);
+
+        var kept = hub.Store.Recipes();
+        Assert.Equal(("lighthouse, night", "z_image"), kept.Where(r => r.Name == "灯台").Select(r => (r.Body, r.BaseModel)).Single());
+        Assert.Equal(made["prompt"]!.GetValue<string>().Trim(), kept.Single(r => r.Name == "できた絵").Body);
+        var listed = (JsonArray)(await AskAsync(create, "create-recipes")).Json["items"]!;
+        Assert.Contains("灯台", listed.Select(r => r!["name"]!.GetValue<string>()));
+        Assert.Empty((JsonArray)(await AskAsync(create, "create-recipes", hideR18: true)).Json["items"]!);
+        await AskAsync(create, "create-recipes", new JsonObject { ["use"] = kept.Single(r => r.Name == "灯台").Id });
+        Assert.Equal(1, hub.Store.Recipes().Single(r => r.Name == "灯台").Uses);
+    });
+
     /// <summary>頼む内容は、PC の前回の設定にスマホで決めたものを重ねたもの。モデルが PC になければ始めない。</summary>
     [Fact]
     public void AnUnknownModel_IsRefused() => Run(async (create, _) =>

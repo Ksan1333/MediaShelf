@@ -20,14 +20,17 @@ internal sealed class PhoneForm
     public string Gate { get; set; } = "standard";
     /// <summary>PC の生成の画面で選んでいる LoRA も使う。</summary>
     public bool Loras { get; set; } = true;
+    /// <summary>「仕上げ」のタブで決めたもの（null なら PC の生成の画面の前回の設定。Checkpoint は、ステップ数などの値がどのモデルのものか）。</summary>
+    public GenerateState? Set { get; set; }
 }
 
 /// <summary>
 /// スマホ（MediaShelf Go）からの「作る」（2026-12-17 ユーザー希望「集めるや作るは PC の中で実行する形式で、その結果をスマホに送る」）。
-/// スマホで決めるのは、作りたい絵・モデル・向き・枚数・品質だけ。ほかは PC の生成の画面の前回の設定を使う。PC に確認の窓は出さない。
+/// スマホで決めるのは、作りたい絵・モデル・向き・枚数・品質と、「仕上げ」のタブの値（2026-12-22 ユーザー「GOからも同じ操作ができるようにしてほしい」）。
+/// 値の初めは PC の生成の画面の前回の設定で、PC の欄は変えない。PC に確認の窓は出さない。
 /// 準備（プロンプトを考える・ComfyUI の起動）は長いので、返事は先に返し、進み具合はスマホが聞きに来る。画面のスレッドで使う。
 /// </summary>
-internal sealed class PhoneCreate(CreateHub hub)
+internal sealed partial class PhoneCreate(CreateHub hub)
 {
     internal const string ImagePrefix = "gen:", ClipPrefix = "clip:";
     private const int PageSize = 60;
@@ -45,6 +48,9 @@ internal sealed class PhoneCreate(CreateHub hub)
         "create-start" => Start(request.Args),
         "create-stop" => await StopAsync(),
         "create-results" => Answer(await ResultsAsync(request.Args, request.HideR18)),
+        "create-fit" => await FitAsync(request.Args),
+        "create-recipes" => Recipes(request.Args, request.HideR18),
+        "create-keep" => await KeepAsync(request.Args, request.HideR18),
         _ => null,
     };
 
@@ -87,7 +93,9 @@ internal sealed class PhoneCreate(CreateHub hub)
             ["text"] = form.Text, ["tags"] = form.Tags || !hub.HasLlm, ["checkpoint"] = now?.Name ?? "", ["orientation"] = form.Orientation,
             ["count"] = form.Count > 0 ? form.Count : hub.Setting("default_target", 4), ["gate"] = form.Gate, ["useLoras"] = form.Loras,
             ["loras"] = new JsonArray([.. pc.Loras.Select(l => (JsonNode)CreatePages.Short(l.Name))]),
+            ["set"] = SetJson(form.Set ?? FromPc(pc), checkpoints), ["pcSet"] = SetJson(FromPc(pc), checkpoints),
         };
+        json["choices"] = ChoicesJson(models);
         return json;
     }
 
@@ -112,7 +120,7 @@ internal sealed class PhoneCreate(CreateHub hub)
             Text = Text(args, "text").Trim(), Tags = Flag(args, "tags") == true, Checkpoint = Text(args, "checkpoint"),
             Orientation = Text(args, "orientation") is "landscape" or "square" ? Text(args, "orientation") : "portrait",
             Count = (int)Math.Clamp(Number(args, "count"), 1, 50), Gate = Text(args, "gate") is "strict" or "lenient" ? Text(args, "gate") : "standard",
-            Loras = Flag(args, "useLoras") != false,
+            Loras = Flag(args, "useLoras") != false, Set = args["set"] is JsonObject set ? ReadSet(set) : null,
         };
         if (form.Text.Length == 0)
             return DeskChannel.Refuse("作りたい絵を書いてください");
@@ -170,13 +178,15 @@ internal sealed class PhoneCreate(CreateHub hub)
         var model = Find("Checkpoint", ask is not null && form.Checkpoint.Length == 0 ? state.Checkpoint : form.Checkpoint) ?? throw new EngineException("選んだモデルが PC に見つかりません。モデルを選び直してください");
         if (ask?.Loras.FirstOrDefault(l => Find("LORA", l.Name) is null) is { } missing)
             throw new EngineException($"LoRA「{missing.Name}」が PC に見つかりません");
-        (state.Orientation, state.Size, state.Seed) = (form.Orientation, null, null);
+        if (form.Set is { } picked)
+            Take(state, picked);
+        (state.Orientation, state.Size, state.Seed) = (form.Orientation, form.Set?.Size, form.Set?.Seed);
         if (!FormParts.SameName(state.Checkpoint, model.Name))
         {
             step("モデルに合う設定を調べています");
             state.Checkpoint = model.Name;
             var r = await ImageForm.RecommendAsync(hub, state, model.Name, model);
-            (state.BaseModel, state.Steps, state.Cfg, state.Sampler, state.Scheduler) = (r.BaseModel, r.Steps, r.Cfg, r.Sampler, r.Scheduler);
+            (state.BaseModel, state.Steps, state.Cfg, state.Sampler, state.Scheduler, state.Size) = (r.BaseModel, r.Steps, r.Cfg, r.Sampler, r.Scheduler, null);
         }
         // モデルに合わない・PC にない LoRA は使わない
         var loras = ask is not null ? [.. ask.Loras.Select(l => l with { Name = Find("LORA", l.Name)!.Name })] : form.Loras ? state.Loras.Where(l => Find("LORA", l.Name) is { } found && ModelFamilies.Fits(model.Family, found.Family)).ToList() : [];
@@ -200,7 +210,9 @@ internal sealed class PhoneCreate(CreateHub hub)
                 Loras = [.. loras.Select(l => l with { Name = ImageForm.ComfyName(l.Name) })], ClipSkip = state.ClipSkip > 1 ? state.ClipSkip : null, Hires = state.Hires,
             },
             Target = form.Count, MaxAttempts = form.Count * Math.Max(1, hub.Setting("attempts_factor", 5)), Gate = form.Gate,
-            Variables = PromptTags.Variables(body).ToDictionary(v => v, v => state.Variables.GetValueOrDefault(v, "")), WorkflowId = state.WorkflowId, Upscale = ask is null && state.Upscale, FixedSeed = ask?.Seed,
+            Variables = PromptTags.Variables(body).ToDictionary(v => v, v => state.Variables.GetValueOrDefault(v, "")), WorkflowId = state.WorkflowId, Upscale = ask is null && state.Upscale, FixedSeed = ask?.Seed ?? state.Seed,
+            // 必ず写っていてほしいもの・動画は、絵ごとに決めるもの。スマホで決めたときだけ使う（PC の前回の絵のものは使わない）
+            KeyTags = form.Set is null ? [] : PromptText.Tags(state.KeyTags), Rokuro = form.Set is not null && state.ThenClip ? new AfterFire(state.ClipTier, 1, state.ClipMotion.Trim(), false) : null,
         }, model.Name);
     }
 

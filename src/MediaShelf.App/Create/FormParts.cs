@@ -31,6 +31,36 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
         return block;
     }
 
+    /// <summary>欄の下に小さく出す説明（文は <see cref="CreateHelp"/>）。</summary>
+    public TextBlock Help(Panel to, string key, double top = 4, double left = 0)
+    {
+        var text = Text(to, "Sub", CreateHelp.Of(key));
+        text.Margin = new Thickness(left, top, 0, 0);
+        return text;
+    }
+
+    /// <summary>選んだものによって変わる説明（空なら出さない）。</summary>
+    public TextBlock Help(Panel to, Func<string> get, double top = 4)
+    {
+        var text = Text(to, "Sub", get(), top);
+        Refresh += () => text.Text = get();
+        return text;
+    }
+
+    /// <summary>数の欄と、その右の説明。</summary>
+    public TextBox NumberLine(Panel to, string label, string key, double min, double max, Func<double?> get, Action<double?> set, string? name = null)
+    {
+        Label(to, label, 12);
+        var line = new DockPanel();
+        to.Children.Add(line);
+        var box = Number(line, name ?? label, min, max, get, set);
+        DockPanel.SetDock(box, Dock.Left);
+        box.VerticalAlignment = VerticalAlignment.Center; // 説明が長くても、欄は伸ばさない
+        var help = Help(line, key, 0, 12);
+        help.VerticalAlignment = VerticalAlignment.Center;
+        return box;
+    }
+
     /// <summary>順番の番号を付けた、カードの見出し（生成の画面の 1 何を作るか・2 仕上げ・3 生成結果）。</summary>
     public void Step(Panel to, int number, string text, double bottom = 12)
     {

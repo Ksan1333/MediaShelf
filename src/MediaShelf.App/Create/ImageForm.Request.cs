@@ -217,11 +217,13 @@ internal sealed partial class ImageForm
         {
             parts.Label(_partsPanel, "テキストエンコーダー", 8);
             parts.Pick(_partsPanel, "テキストエンコーダー", () => [.. info.TextEncoders.Select(t => (t, CreatePages.Short(t)))], () => pick.Te, v => Save(pick with { Te = v }), "まだありません");
+            parts.Help(_partsPanel, "textEncoder");
         }
         if (info.NeedsVae)
         {
             parts.Label(_partsPanel, "VAE", 8);
             parts.Pick(_partsPanel, "VAE", () => [.. info.Vaes.Select(t => (t, CreatePages.Short(t)))], () => pick.Vae, v => Save(pick with { Vae = v }), "まだありません");
+            parts.Help(_partsPanel, "vae");
         }
         if (info.Downloads.Length == 0)
             return;

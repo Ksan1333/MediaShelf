@@ -72,7 +72,7 @@ internal static class DeskTests
         var path = Path.Combine(e.Root.Path, "架空の生成.txt");
         File.WriteAllText(path, "できた絵");
         desk.Answer = q => new DeskReply(200, q.Op == "create-results" ? new JsonObject { ["items"] = new JsonArray(new JsonObject { ["id"] = "gen:1", ["single"] = true, ["place"] = path }) } : new JsonObject { ["op"] = q.Op });
-        foreach (var op in new[] { "authors", "create", "create-start", "create-stop", "play-state", "play-setup", "play-keys", "play-stop", "play-restart" })
+        foreach (var op in new[] { "authors", "create", "create-start", "create-stop", "create-fit", "create-recipes", "create-keep", "play-state", "play-setup", "play-keys", "play-stop", "play-restart" })
             Check.Eq((string)(await e.Send(dev, "POST", $"/api/desk/{op}", new JsonObject())).Json()["op"]!, op);
         var item = (await e.Send(dev, "POST", "/api/desk/create-results", new JsonObject())).Json()["items"]![0]!;
         Check.True(item["place"] is null, "実際の場所は送らない");

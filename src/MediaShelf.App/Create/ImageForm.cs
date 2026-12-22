@@ -15,8 +15,6 @@ namespace MediaShelf.App.Create;
 /// </summary>
 internal sealed partial class ImageForm
 {
-    private static readonly string[] Samplers = ["euler", "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_sde", "dpmpp_3m_sde", "uni_pc", "ddim"];
-    private static readonly string[] Schedulers = ["normal", "karras", "exponential", "sgm_uniform", "simple", "beta"];
 
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
@@ -69,6 +67,7 @@ internal sealed partial class ImageForm
         // モデルとLoRA（ユーザー「モデルとLoRAって一緒に出来るのではないか」。LoRA は合うモデルでだけ効くので、並べて選ぶ）
         _parts.Label(Left, "モデル", 0);
         _parts.Pick(Left, "モデル", () => [.. _models.Where(m => m is { Kind: "Checkpoint", Archived: false }).Select(m => (m.Name, m.Title))], () => State.Checkpoint, PickCheckpoint, "モデルを選んでください");
+        _parts.Help(Left, "model");
         _alignText = _parts.Text(Left, "Sub", top: 6);
         _undo = _parts.Button("元に戻す", Undo);
         (_undo.HorizontalAlignment, _undo.Margin) = (HorizontalAlignment.Left, new Thickness(0, 6, 0, 0));
@@ -76,6 +75,7 @@ internal sealed partial class ImageForm
         Left.Children.Add(_partsPanel);
         _parts.Label(Left, "LoRA（絵柄・キャラクターなどを足すもの）", 10);
         Left.Children.Add(_loras);
+        _parts.Help(Left, () => State.Loras.Count > 0 ? CreateHelp.Of("lora") : "", 0).Margin = new Thickness(0, 0, 0, 8);
         var loraRow = _parts.Row(Left);
         loraRow.Children.Add(_parts.MenuButton("LoRAを足す", FillLoraMenu));
         loraRow.Children.Add(_parts.MenuButton("組から足す", FillGroups));
@@ -114,21 +114,25 @@ internal sealed partial class ImageForm
         sizeRow.Children.Add(size);
         _parts.Number(_parts.Cell(size, "幅"), "幅", 64, 4096, () => State.SizeFor(IsImg2Img).Width, v => State.Size = [Round8(v!.Value), State.SizeFor(IsImg2Img).Height], width: 62);
         _parts.Number(_parts.Cell(size, "高さ"), "高さ", 64, 4096, () => State.SizeFor(IsImg2Img).Height, v => State.Size = [State.SizeFor(IsImg2Img).Width, Round8(v!.Value)], width: 62);
+        _parts.Help(Left, "size");
 
         // ---- 右：仕上げ。前は下にたたんでいた「詳しい設定」も、同じ段のタブで選ぶ（2026-12-22 ユーザー「２の中でタブで選べるようにしたい」） ----
         _parts.Step(Right, 2, "仕上げ", 6);
         var (finish, tools, negative, running) = (new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel());
         _parts.Tabs(Right, "仕上げの種類", [("finish", "仕上げ", finish), ("tools", "プロンプトの道具", tools), ("negative", "ネガティブ", negative), ("run", "生成", running)], () => _detailTab, v => _detailTab = v);
         _parts.Switch(finish, "高解像度化（拡大して、もう一度描き込む）", () => State.Hires is not null, on => State.Hires = on ? new HiresSpec(1.5, 0, 0.4, null, Upscalers()[0].Value is "lanczos" ? "lanczos" : Upscalers()[0].Value) : null, top: 6);
+        _parts.Help(finish, "hires", 0, SwitchText);
         finish.Children.Add(_hires);
-        var hiresRow = _parts.Row(_hires);
-        _parts.Number(_parts.Cell(hiresRow, "倍率"), "高解像度化の倍率", 1, 4, () => State.Hires?.Scale, v => SetHires(h => h with { Scale = v!.Value }));
-        _parts.Number(_parts.Cell(hiresRow, "2回目の強さ"), "2回目の強さ", 0, 1, () => State.Hires?.Denoise, v => SetHires(h => h with { Denoise = v!.Value }));
-        _parts.Number(_parts.Cell(hiresRow, "2回目のステップ"), "2回目のステップ（0なら同じ）", 0, 150, () => State.Hires?.Steps, v => SetHires(h => h with { Steps = (int)v!.Value }));
-        _parts.Label(_hires, "拡大のしかた", 4);
+        _parts.NumberLine(_hires, "倍率", "hiresScale", 1, 4, () => State.Hires?.Scale, v => SetHires(h => h with { Scale = v!.Value }), "高解像度化の倍率");
+        _parts.NumberLine(_hires, "2回目の強さ", "hiresDenoise", 0, 1, () => State.Hires?.Denoise, v => SetHires(h => h with { Denoise = v!.Value }));
+        _parts.NumberLine(_hires, "2回目のステップ", "hiresSteps", 0, 150, () => State.Hires?.Steps, v => SetHires(h => h with { Steps = (int)v!.Value }), "2回目のステップ（0なら同じ）");
+        _parts.Label(_hires, "拡大のしかた", 12);
         _parts.Pick(_hires, "拡大のしかた", Upscalers, () => State.Hires?.Upscaler ?? "", v => SetHires(h => h with { Upscaler = v }));
+        _parts.Help(_hires, "upscaler");
         _parts.Switch(finish, $"採用したらアップスケールもする（×{hub.Setting("upscale_factor", 2.0):0.#}）", () => State.Upscale, v => State.Upscale = v);
+        _parts.Help(finish, "upscale", 0, SwitchText);
         _parts.Switch(finish, "採用した画像を動画にもする（img2vid）", () => State.ThenClip, v => State.ThenClip = v);
+        _parts.Help(finish, "clip", 0, SwitchText);
         var motion = new StackPanel();
         finish.Children.Add(motion);
         _parts.Label(motion, "動画にするときの動き（空なら、画像を見てLLMが考えます）", 8);
@@ -167,19 +171,22 @@ internal sealed partial class ImageForm
 
         _parts.Label(running, "ベースモデル（モデルを選ぶと合わせます）", 10);
         _parts.Pick(running, "ベースモデル", () => CreatePages.BaseModels, () => State.BaseModel, v => (State.BaseModel, State.Size) = (v, null));
+        _parts.Help(running, "base");
         var auto = _parts.Button("おすすめの設定にする", () => _ = AlignAsync(State.Checkpoint));
         (auto.HorizontalAlignment, auto.Margin) = (HorizontalAlignment.Left, new Thickness(0, 10, 0, 0));
         running.Children.Add(auto);
-        var numbers = _parts.Row(running);
-        _parts.Number(_parts.Cell(numbers, "ステップ数"), "ステップ数", 1, 150, () => State.Steps, v => State.Steps = (int)v!.Value);
-        _parts.Number(_parts.Cell(numbers, "CFG"), "CFG", 1, 30, () => State.Cfg, v => State.Cfg = v!.Value);
-        _parts.Number(_parts.Cell(numbers, "Clip skip"), "Clip skip", 1, 12, () => State.ClipSkip, v => State.ClipSkip = (int)v!.Value);
-        _parts.Label(running, "サンプラー", 8);
-        _parts.Pick(running, "サンプラー", () => [.. Samplers.Append(State.Sampler).Distinct().Select(s => (s, s))], () => State.Sampler, v => State.Sampler = v);
+        _parts.NumberLine(running, "ステップ数", "steps", 1, 150, () => State.Steps, v => State.Steps = (int)v!.Value);
+        _parts.NumberLine(running, "CFG", "cfg", 1, 30, () => State.Cfg, v => State.Cfg = v!.Value);
+        _parts.NumberLine(running, "Clip skip", "clipSkip", 1, 12, () => State.ClipSkip, v => State.ClipSkip = (int)v!.Value);
+        _parts.Label(running, "サンプラー");
+        _parts.Pick(running, "サンプラー", () => [.. CreateHelp.Samplers.Select(s => s.Value).Append(State.Sampler).Distinct().Select(s => (s, s))], () => State.Sampler, v => State.Sampler = v);
+        _parts.Help(running, () => CreateHelp.Picked("sampler", CreateHelp.Samplers, State.Sampler));
         _parts.Label(running, "スケジューラー");
-        _parts.Pick(running, "スケジューラー", () => [.. Schedulers.Append(State.Scheduler).Distinct().Select(s => (s, s))], () => State.Scheduler, v => State.Scheduler = v);
+        _parts.Pick(running, "スケジューラー", () => [.. CreateHelp.Schedulers.Select(s => s.Value).Append(State.Scheduler).Distinct().Select(s => (s, s))], () => State.Scheduler, v => State.Scheduler = v);
+        _parts.Help(running, () => CreateHelp.Picked("scheduler", CreateHelp.Schedulers, State.Scheduler));
         _parts.Label(running, "シード（空なら毎回新しく。同じ番号なら同じ絵になります）");
         _parts.Box(running, "シード", "毎回新しく", () => State.Seed?.ToString(CultureInfo.InvariantCulture) ?? "", t => State.Seed = ulong.TryParse(t.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var s) ? s : null);
+        _parts.Help(running, "seed");
         var flowLabel = _parts.Label(running, "ワークフロー（設定の「作る」で取り込んだもの）");
         var flow = _parts.Pick(running, "ワークフロー", () => [("", "標準（MediaShelfが組む）"), .. Workflows()], () => State.WorkflowId?.ToString(CultureInfo.InvariantCulture) ?? "",
             v => State.WorkflowId = v.Length > 0 ? long.Parse(v, CultureInfo.InvariantCulture) : null);
@@ -187,6 +194,9 @@ internal sealed partial class ImageForm
         _parts.Refresh += () => flow.Visibility = flowLabel.Visibility = flow.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         ShowAll();
     }
+
+    /// <summary>スイッチの下の説明を、スイッチの文にそろえる幅。</summary>
+    private const double SwitchText = 46;
 
     /// <summary>「2 仕上げ」で開いているタブ（画面を閉じるまで覚える）。</summary>
     private string _detailTab = "finish";
@@ -197,7 +207,7 @@ internal sealed partial class ImageForm
         catch (Microsoft.Data.Sqlite.SqliteException) { return []; } // 読めない間は、標準だけ
     }
 
-    private static int Round8(double v) => Math.Max(64, (int)Math.Round(v / 8) * 8);
+    internal static int Round8(double v) => Math.Max(64, (int)Math.Round(v / 8) * 8);
 
     private void SetHires(Func<HiresSpec, HiresSpec> change)
     {
@@ -260,13 +270,15 @@ internal sealed partial class ImageForm
 
     private IEnumerable<(string Name, string Tags)> NegativePresets => NegativePresetsOf(_hub);
 
-    private static IEnumerable<(string Name, string Tags)> NegativePresetsOf(CreateHub hub) =>
+    internal static IEnumerable<(string Name, string Tags)> NegativePresetsOf(CreateHub hub) =>
         hub.Setting<NegativePreset[]?>("negative_presets", null) is { } own ? own.Select(p => (p.Name, p.Tags)) : EngineDefaults.NegativePresets;
 
     private sealed record NegativePreset(string Name, string Tags);
 
-    private IReadOnlyList<(string Value, string Label)> Upscalers() =>
-        [.. _models.Where(m => m is { Kind: "Upscaler", Archived: false }).Select(m => (m.Name.Replace('/', '\\'), m.Title)), ("lanczos", "ふつうに拡大（lanczos）"), ("latent", "潜在空間で拡大（latent。強さは0.5以上）")];
+    private IReadOnlyList<(string Value, string Label)> Upscalers() => UpscalersOf(_models);
+
+    internal static IReadOnlyList<(string Value, string Label)> UpscalersOf(IEnumerable<LocalModel> models) =>
+        [.. models.Where(m => m is { Kind: "Upscaler", Archived: false }).Select(m => (m.Name.Replace('/', '\\'), m.Title)), ("lanczos", "ふつうに拡大（lanczos）"), ("latent", "潜在空間で拡大（latent。強さは0.5以上）")];
 
     private void OnChanged()
     {
@@ -314,8 +326,7 @@ internal sealed partial class ImageForm
     }
 
     /// <summary>ネガティブが効かない理由（効くなら空）。CFG が 1 のとき、ComfyUI はネガティブを使わない。</summary>
-    internal static string NegativeNote(GenerateState state) => state.BaseModel == "z_image" ? "このモデルでは効きません。入れたくないものは書かず、入れたいものだけを文で書きます"
-        : state.Cfg <= 1 ? "CFGが1の間は効きません（「生成」のタブのCFGを上げると効きますが、時間は約2倍になります）" : "";
+    internal static string NegativeNote(GenerateState state) => state.BaseModel == "z_image" ? CreateHelp.Of("negativeUnused") : state.Cfg <= 1 ? CreateHelp.Of("negativeCfg1") : "";
 
     /// <summary>画面の見本: ネガティブの効かないモデルを選んだところ・ComfyUI の更新が要るモデルを選んだところ。</summary>
     internal void PoseNewModel(bool old)
@@ -323,6 +334,14 @@ internal sealed partial class ImageForm
         (State.BaseModel, State.Steps, State.Cfg) = old ? ("qwen_image", 25, 1) : ("z_image", 8, 1);
         _detailTab = "negative";
         ShowParts(old ? new PartsInfo(true, false, false, "qwen_image", "qwen_image", [], [], null, null, [], "qwen_image", "0.37.0", "0.34.0", "update") : null);
+        ShowAll();
+    }
+
+    /// <summary>画面の見本: 「2 仕上げ」の「仕上げ」（高解像度化と動画を入れたところ）・「生成」のタブ。</summary>
+    internal void PoseTab(bool run)
+    {
+        (_detailTab, State.ThenClip) = (run ? "run" : "finish", !run);
+        State.Hires = run ? null : new HiresSpec(1.5, 0, 0.35, null, "lanczos");
         ShowAll();
     }
 
@@ -412,7 +431,8 @@ internal sealed partial class ImageForm
             CreatePages.Add(menu, r.Name, () =>
             {
                 _hub.Store.UseRecipe(r.Id);
-                Load(new GeneratePreset { Label = r.Name, Body = r.Body, BaseModel = r.BaseModel });
+                // ベースモデルは、今選んでいるモデルに合うほうを使う（保存したときと系統が違うと、合わない品質の言葉や大きさになる）
+                Load(new GeneratePreset { Label = r.Name, Body = r.Body, BaseModel = CreatePages.BaseFor(Find("Checkpoint", State.Checkpoint), r.BaseModel) });
             });
     }
 
