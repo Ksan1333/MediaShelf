@@ -31,6 +31,19 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
         return block;
     }
 
+    /// <summary>順番の番号を付けた、カードの見出し（生成の画面の 1 何を作るか・2 仕上げ・3 生成結果）。</summary>
+    public void Step(Panel to, int number, string text, double bottom = 12)
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, bottom) };
+        line.Children.Add(new Border
+        {
+            Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 10, 0), Background = Brush("AccentBrush"),
+            Child = new TextBlock { Text = number.ToString(CultureInfo.InvariantCulture), FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+        });
+        Text(line, "Section", text);
+        to.Children.Add(line);
+    }
+
     public TextBlock Label(Panel to, string text, double top = 14)
     {
         var label = Text(to, "FieldLabel", "", top, 6);

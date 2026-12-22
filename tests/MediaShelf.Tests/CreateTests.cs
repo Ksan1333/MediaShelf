@@ -368,33 +368,42 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
-    /// <summary>2026-12-16「作る関係の画面が何だか見にくい」: 生成の画面の右に、できた絵が並ぶ。生成中の絵は進み具合の欄にだけ出す。狭い窓では右の欄を出さず、進み具合を左の上に出す。</summary>
+    /// <summary>2026-12-22 ユーザー希望: 1 何を作るか・2 仕上げ・3 生成結果 を番号の順に並べる。広い窓では 3 枚が同じ大きさ。狭い窓では 1 列に重ね、3 をいちばん下に置く。</summary>
     [Fact]
-    public void Generate_ShowsWhatWasMade_BesideTheForm() => Run((shell, hub) =>
+    public void Generate_LinesUpThreeCardsOfTheSameSize() => Run((shell, hub) =>
     {
         var page = new GeneratePage(shell, hub);
         UiThread.Layout(page, 1600, 900);
         page.OnShown();
         Wait(page.Loading);
-        var all = hub.Store.Out(new OutFilter(OutTab.Adopted), 30).Select(o => o.Image!.Path).ToList();
-        Assert.Equal(all, page.RecentShots.Select(s => s.File));
-        var (left, right, stage, heat) = ((Border)page.FindName("LeftCard"), (Border)page.FindName("RightCard"), (FrameworkElement)page.FindName("Stage"), (FrameworkElement)page.FindName("HeatHost"));
-        double Left(FrameworkElement part) => part.TranslatePoint(default, page).X;
-        Assert.True(Left(left) < Left(right) && Left(right) < Left(stage)); // 3 列
+        FrameworkElement Part(string name) => (FrameworkElement)page.FindName(name);
+        FrameworkElement[] cards = [Part("LeftCard"), Part("RightCard"), Part("StageCard")];
+        Point At(FrameworkElement part) => part.TranslatePoint(default, page);
+        foreach (var width in new[] { 1300, 1600, 2400 })
+        {
+            UiThread.Layout(page, width, 900);
+            Assert.True(At(cards[0]).X < At(cards[1]).X && At(cards[1]).X < At(cards[2]).X);
+            foreach (var card in cards)
+            {
+                Assert.Equal(At(cards[0]).Y, At(card).Y, 0.5);
+                Assert.Equal(cards[0].ActualHeight, card.ActualHeight, 0.5);
+                Assert.Equal(cards[0].ActualWidth, card.ActualWidth, 3.0);
+            }
+        }
+        Assert.Equal(Visibility.Visible, Part("StageEmpty").Visibility); // 生成するまでは、前の絵を並べない
 
         DemoKiln.PoseRun(hub);
-        Wait(page.LoadRecentAsync());
-        Assert.Equal(all.Skip(3), page.RecentShots.Select(s => s.File));
-
         UiThread.Layout(page, 1000, 800);
-        Assert.Equal(Left(left), Left(right)); // 入力は 1 列に重ねる
-        Assert.True(Left(left) < Left(stage));
+        Assert.Equal(Visibility.Collapsed, Part("StageEmpty").Visibility);
+        Assert.Equal(At(cards[0]).X, At(cards[1]).X); // 入力は 1 列に重ねる
+        Assert.True(At(cards[0]).X < At(cards[2]).X);
         UiThread.Layout(page, 700, 800);
-        Assert.Equal(Visibility.Collapsed, stage.Visibility);
-        Assert.Same(page.FindName("BarHeat"), heat.Parent);
-        Assert.True(((FrameworkElement)page.FindName("RunHost")).ActualHeight > 0);
+        Assert.Same(Part("BarHeat"), Part("HeatHost").Parent);
+        Assert.True(At(cards[0]).Y < At(cards[1]).Y && At(cards[1]).Y < At(cards[2]).Y);
+        Assert.True(Part("RunHost").ActualHeight > 0);
         UiThread.Layout(page, 1600, 900);
-        Assert.Same(page.FindName("StageHeat"), heat.Parent);
+        Assert.Same(Part("StageHeat"), Part("HeatHost").Parent);
+        page.Mode = "txt2vid"; // 「画像から動画」を開く前でも、落ちずに開く
         page.Close();
     });
 

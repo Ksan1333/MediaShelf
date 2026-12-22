@@ -55,32 +55,6 @@ internal sealed partial class ImageForm
         }
     }
 
-    /// <summary>言葉で直す：LLM にプロンプトを直してもらう（直近で除外した理由も渡す）。</summary>
-    public async Task<string?> FixAsync(string instruction)
-    {
-        if (Busy.Length > 0)
-            return Busy + "。終わってから、もう一度押してください";
-        SetBusy("言葉に合わせて、プロンプトを直しています", rewrites: true);
-        try
-        {
-            var found = await _hub.CallAsync<Draft[]>("llm_revise", new { req = new { mode = "improve", body = State.Body, instruction, issues = _hub.Run.Issues, count = 1 }, baseModel = State.BaseModel });
-            if (found is not [var next, ..])
-                return "直した案が返ってきませんでした。言い方を変えて試してください";
-            var (before, after) = (PromptText.Tags(State.Body), PromptText.Tags(next.Body));
-            State.Body = State.DraftedBody = next.Body;
-            string Join(IEnumerable<string> tags) => string.Join(", ", tags);
-            string[] added = [.. after.Except(before, StringComparer.OrdinalIgnoreCase)], removed = [.. before.Except(after, StringComparer.OrdinalIgnoreCase)];
-            _draftNote.Text = $"「{instruction}」に合わせて直しました。" + (added.Length > 0 ? $"足した語：{Join(added)}。" : "") + (removed.Length > 0 ? $"消した語：{Join(removed)}。" : "");
-            return null;
-        }
-        catch (EngineException e) { return "直せませんでした: " + e.Message; }
-        finally
-        {
-            SetBusy("");
-            OnChanged();
-        }
-    }
-
     /// <summary>頼む内容を作る。やめた・作れなかったら null（理由は error に入れる。自分でやめたときは空）。</summary>
     public async Task<(RunRequest? Request, string Error)> MakeRequestAsync(int target, int maxAttempts, string gate)
     {

@@ -5,12 +5,12 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Creating;
-using Microsoft.Data.Sqlite;
 
 namespace MediaShelf.App.Create;
 
 /// <summary>
-/// 生成（2026-12-16）。左で作るものと設定を決めて、その下の「生成する」で始める。右には進み具合と、できた絵が並ぶ（広い窓では、左を「何を作りますか」と「設定」の 2 列にする。狭い窓では、右を出さずに、進み具合を左の上に出す）。
+/// 生成（2026-12-16）。1 何を作るか・2 仕上げ・3 生成結果 のカードを順に並べ、下の帯の「生成する」で始める（2026-12-22）。
+/// 広い窓では 3 枚を同じ大きさで横に並べ、中ほどでは 1・2 を左に重ね、狭い窓では 1 列にする。
 /// 中身は画像（<see cref="ImageForm"/>）と動画（<see cref="ClipForm"/>）。生成エンジンがまだなければ、準備の画面（<see cref="SetupPanel"/>）を出す。
 /// </summary>
 public partial class GeneratePage : UserControl, ICreatePage
@@ -31,10 +31,7 @@ public partial class GeneratePage : UserControl, ICreatePage
     private string _gate;
     private int _clips;
     private int _count;
-    private readonly ShotWall _recent;
-    private List<ResultItem> _made = [];
-    private bool _showQueue, _modelsStale = true, _shown, _recentStale = true;
-    private int _recentAsk;
+    private bool _showQueue, _modelsStale = true;
 
     public GeneratePage(ShellViewModel shell, CreateHub hub)
     {
@@ -46,11 +43,11 @@ public partial class GeneratePage : UserControl, ICreatePage
         _clips = hub.Setting("rokuro.count", 1);
         _image = new ImageForm(this, shell, hub);
         _clip = new ClipForm(this, shell, hub);
-        _run = new RunPanel(shell, hub, FixAsync);
+        _run = new RunPanel(shell, hub);
         _queue = new QueuePanel(this, shell, hub);
         _heat = new HeatCard(shell, hub);
-        _recent = new ShotWall(this, shell, 230);
-        (RunHost.Content, QueueHost.Child, HeatHost.Content, RecentHost.Content) = (_run, _queue, _heat, _recent);
+        (RunHost.Content, QueueHost.Child, HeatHost.Content) = (_run, _queue, _heat);
+        _parts.Step(StageHead, 3, "生成結果", 0);
         foreach (var (id, label) in ModeList)
         {
             var tab = new RadioButton { Style = (Style)FindResource("PageTab"), GroupName = "GenerateModes", Content = label, Tag = null, Name = id, ToolTip = id };
@@ -65,7 +62,6 @@ public partial class GeneratePage : UserControl, ICreatePage
         hub.ModelsChanged += OnModels;
         hub.PropertyChanged += OnHub;
         hub.SettingsChanged += OnSettings;
-        hub.ResultsChanged += OnResultsChanged;
         shell.PresetArrived += TakePreset;
         FormScroll.SizeChanged += (_, _) => FitPrompt();
         Mode = hub.Ui<string>("mode") is { } last && ModeList.Any(m => m.Id == last) ? last : "txt2img";
@@ -104,22 +100,22 @@ public partial class GeneratePage : UserControl, ICreatePage
                 (LeftHost.Content, RightHost.Content) = (_image.Left, _image.Right);
             }
             FormScroll.ScrollToTop();
+            LeftScroll.ScrollToTop();
+            RightScroll.ScrollToTop();
             ShowOptions();
             ShowBar();
-            OnResultsChanged();
+            ShowStage();
         }
     }
 
     public void OnShown()
     {
-        _shown = true;
         _shell.CreateCountText = "";
         Loading = ShowAsync();
     }
 
     public void OnHidden()
     {
-        _shown = false;
         _image.SaveNow();
     }
 
@@ -146,10 +142,7 @@ public partial class GeneratePage : UserControl, ICreatePage
             await _image.LoadModelsAsync();
         }
         TakePreset();
-        if (_recentStale)
-            await LoadRecentAsync();
-        else
-            ShowRecent();
+        ShowStage();
     }
 
     public void Close()
@@ -158,7 +151,6 @@ public partial class GeneratePage : UserControl, ICreatePage
         _hub.ModelsChanged -= OnModels;
         _hub.PropertyChanged -= OnHub;
         _hub.SettingsChanged -= OnSettings;
-        _hub.ResultsChanged -= OnResultsChanged;
         _shell.PresetArrived -= TakePreset;
         _image.SaveNow();
         _run.Close();
@@ -199,9 +191,9 @@ public partial class GeneratePage : UserControl, ICreatePage
         ShowBar();
         if (e.PropertyName != nameof(RunProgress.Phase))
             return;
-        ShowRecent();
+        ShowStage();
         if (_hub.Run.IsActive)
-            (_stageWide ? StageScroll : FormScroll).ScrollToTop(); // 進み具合が見えるように
+            BringStage();
     }
 
     private void OnHub(object? sender, PropertyChangedEventArgs e)
@@ -305,21 +297,26 @@ public partial class GeneratePage : UserControl, ICreatePage
 
     private bool _stageWide = true;
 
-    /// <summary>幅に合わせて並べる。1300px からは入力を 2 列に、820px 未満では右の欄を出さない。</summary>
+    /// <summary>幅に合わせて並べる。1300px からは 3 枚を同じ大きさで横に、820px 未満では 1 列に重ねる。</summary>
     private void ArrangeFor(double width)
     {
         var (two, stage) = (width >= 1300, width >= 820);
-        var form = two ? Math.Min(width * 0.57, 1000) : Math.Clamp(width * 0.44, 430, 500);
-        FormColumn.Width = stage ? new GridLength(form) : new GridLength(1, GridUnitType.Star);
-        StageColumn.Width = stage ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        Stage.Visibility = stage ? Visibility.Visible : Visibility.Collapsed;
+        var inner = Math.Max(0, width - 36); // 左右の余白を除いた幅
+        var form = two ? Math.Floor((inner - 24) / 3) * 2 + 12 : Math.Clamp(width * 0.44, 430, 500);
+        FormColumn.Width = BarColumn.Width = stage ? new GridLength(form) : new GridLength(1, GridUnitType.Star);
+        StageColumn.Width = BarRest.Width = stage ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
 
-        (LeftColumn.Width, RightColumn.Width) = two ? (new GridLength(11, GridUnitType.Star), new GridLength(9, GridUnitType.Star)) : (new GridLength(1, GridUnitType.Star), new GridLength(0));
+        (LeftColumn.Width, RightColumn.Width) = (new GridLength(1, GridUnitType.Star), two ? new GridLength((form - 12) / 2 + 12) : new GridLength(0));
+        FirstRow.Height = two ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         Grid.SetColumn(RightCard, two ? 1 : 0);
         Grid.SetRow(RightCard, two ? 0 : 1);
         RightCard.Margin = two ? new Thickness(12, 0, 0, 0) : new Thickness(0, 12, 0, 0);
+        // 3 枚のときは高さをそろえ、入りきらない分はカードの中で送る。重ねるときは、欄の全体で送る
+        FormScroll.VerticalScrollBarVisibility = two ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
+        LeftScroll.VerticalScrollBarVisibility = RightScroll.VerticalScrollBarVisibility = two ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        StageScroll.VerticalScrollBarVisibility = stage ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
 
-        var inline = form >= 900 && two; // 枚数などの右にボタンも入る幅か
+        var inline = form >= 800 && two; // 枚数などの右にボタンも入る幅か
         Grid.SetRow(Buttons, inline ? 0 : 1);
         Grid.SetColumn(Buttons, inline ? 1 : 0);
         Grid.SetColumnSpan(Buttons, inline ? 1 : 2);
@@ -327,14 +324,15 @@ public partial class GeneratePage : UserControl, ICreatePage
 
         _twoColumns = two;
         FitPrompt();
-        _heat.IsCompact = (stage ? width - form : width) < 600;
+        _heat.IsCompact = (stage ? inner - form : width) < 600;
         if (stage == _stageWide)
             return;
         _stageWide = stage;
-        Move(StagePanel, stage ? StageSlot : NarrowSlot);
+        Move(StageCard, stage ? StageSlot : NarrowSlot);
         Move(HeatHost, stage ? StageHeat : BarHeat);
         BarHeat.Margin = new Thickness(0, stage ? 0 : 10, 0, 0);
-        ShowRecent();
+        NarrowSlot.Margin = new Thickness(0, stage ? 0 : 12, 0, 0);
+        ShowStage();
 
         static void Move(FrameworkElement part, Grid to)
         {
@@ -348,50 +346,24 @@ public partial class GeneratePage : UserControl, ICreatePage
     /// <summary>2 列のときは、余った高さをプロンプトの欄に使う。</summary>
     private void FitPrompt() => _image.PromptHeight = _twoColumns ? Math.Clamp(FormScroll.ActualHeight - 490, 130, 360) : 130;
 
-    // ---- できた絵 ----
+    // ---- 生成結果 ----
 
-    private void OnResultsChanged()
+    /// <summary>絵の読み込み（見本の画面）。</summary>
+    internal Task Pictures => _run.Loading;
+
+    private void ShowStage()
     {
-        _recentStale = true;
-        if (_shown && Work.Visibility == Visibility.Visible)
-            _ = LoadRecentAsync();
+        StageHint.Text = (_stageWide ? "左で" : "上で") + (IsVideo ? "動画の中身を決めて「動画を作る」を押してください。" : "作りたいものを書いて「生成する」を押してください。");
+        StageEmpty.Visibility = _hub.Run.IsShown || _showQueue && _queue.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>最近できた絵（動画の画面では動画）を読む。</summary>
-    internal async Task LoadRecentAsync()
+    /// <summary>進み具合・予約が見えるところまで送る。</summary>
+    private void BringStage()
     {
-        _recentStale = false;
-        var (ask, video) = (++_recentAsk, IsVideo);
-        var made = await Task.Run<List<ResultItem>>(() =>
-        {
-            try
-            {
-                return !_hub.IsReady ? [] : video ? [.. _hub.Store.Clips().Take(RecentCount).Select(c => new ResultItem(c))]
-                    : [.. _hub.Store.Out(new OutFilter(OutTab.Adopted), RecentCount).Where(o => o.Image is not null).Select(o => new ResultItem(o.Image!))];
-            }
-            catch (SqliteException) { return []; } // 読めない間は出さない（生成結果の画面で理由を出す）
-        });
-        if (ask != _recentAsk)
-            return;
-        _made = made;
-        ShowRecent();
-    }
-
-    private const int RecentCount = 30;
-
-    /// <summary>右に並べる絵の読み込み（見本の画面）。</summary>
-    internal Task Pictures => Task.WhenAll(_recent.Loading, _run.Loading);
-
-    internal IReadOnlyList<Shot> RecentShots => _recent.Shots;
-
-    private void ShowRecent()
-    {
-        var now = _hub.Run.IsShown ? _hub.Run.Shots.Select(s => s.Path).ToHashSet(StringComparer.OrdinalIgnoreCase) : []; // 進み具合の欄に出ているもの
-        _recent.Show(_made.Where(i => !now.Contains(i.Path)).Select(Shot.Of));
-        StageHint.Text = IsVideo ? "左で動画の中身を決めて「動画を作る」を押してください。" : "左で作りたいものを書いて「生成する」を押してください。";
-        RecentTitle.Text = IsVideo ? "最近できた動画" : "最近できた絵";
-        Recent.Visibility = _stageWide && _recent.Shots.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        StageEmpty.Visibility = _recent.Shots.Count == 0 && !_hub.Run.IsShown && !(_showQueue && _queue.Count > 0) ? Visibility.Visible : Visibility.Collapsed;
+        if (_stageWide)
+            StageScroll.ScrollToTop();
+        else
+            Dispatcher.BeginInvoke(() => FormScroll.ScrollToVerticalOffset(NarrowSlot.TranslatePoint(default, (UIElement)FormScroll.Content).Y), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnResults(object sender, RoutedEventArgs e) => _shell.OpenCreatePage(ShellViewModel.ResultsLabel);
@@ -400,16 +372,16 @@ public partial class GeneratePage : UserControl, ICreatePage
     {
         _showQueue = true;
         ShowBar();
-        ShowRecent();
+        ShowStage();
     }
 
     private void OnQueueList(object sender, RoutedEventArgs e)
     {
         _showQueue = !_showQueue;
         ShowBar();
-        ShowRecent();
+        ShowStage();
         if (_showQueue)
-            (_stageWide ? StageScroll : FormScroll).ScrollToTop();
+            BringStage();
     }
 
     private void OnGuide(object sender, RoutedEventArgs e) => _shell.OpenCreatePage(ShellViewModel.GuideLabel);
@@ -442,8 +414,6 @@ public partial class GeneratePage : UserControl, ICreatePage
         var (request, error) = await _image.MakeRequestAsync(_count, MaxAttempts, _gate);
         return request is null ? error : await _hub.StartRunAsync(request, _image.FillPartsAsync);
     }
-
-    private async Task<string?> FixAsync(string instruction) => await _image.FixAsync(instruction) ?? await RunAsync();
 
     private async void OnStop(object sender, RoutedEventArgs e)
     {
@@ -516,5 +486,15 @@ public partial class GeneratePage : UserControl, ICreatePage
         }
         Mode = "img2vid";
         _clip.Add(files.Select(f => new ClipItem { Path = f }));
+    }
+}
+
+/// <summary>カードの中を送る欄。送らないとき（Disabled）は、ホイールを外の欄に渡す（ふつうの ScrollViewer は、送らなくても受け取ってしまう）。</summary>
+public sealed class CardScroll : ScrollViewer
+{
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        if (VerticalScrollBarVisibility != ScrollBarVisibility.Disabled)
+            base.OnMouseWheel(e);
     }
 }

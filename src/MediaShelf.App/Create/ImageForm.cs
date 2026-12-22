@@ -10,7 +10,7 @@ using MediaShelf.Creating;
 namespace MediaShelf.App.Create;
 
 /// <summary>
-/// 生成の画面の入力（txt2img・img2img）。「何を作りますか？」（Left）と「生成の設定」（Right）。
+/// 生成の画面の入力（txt2img・img2img）。「何を作るか」（Left）と「生成の設定」（Right）。
 /// 設定は <see cref="GenerateState"/> に持ち、生成エンジンに渡す形（<see cref="RunRequest"/>）を作る（ImageForm.Request.cs）。
 /// </summary>
 internal sealed partial class ImageForm
@@ -49,8 +49,8 @@ internal sealed partial class ImageForm
         };
 
         // 2026-12-22 ユーザーと決めた案 A：上から「モデルとLoRA → プロンプト → 構図」の 1 本の流れ。仕上げと詳しい設定は右（狭ければ下）の欄
-        // ---- 左：何を作りますか？ ----
-        _parts.Text(Left, "Section", "何を作りますか？", bottom: 10);
+        // ---- 左：何を作るか ----
+        _parts.Step(Left, 1, "何を作るか");
         var init = new StackPanel();
         _initCard = new Border { Margin = new Thickness(0, 0, 0, 14), Child = init };
         Left.Children.Add(_initCard);
@@ -113,7 +113,7 @@ internal sealed partial class ImageForm
         _parts.Number(_parts.Cell(size, "高さ"), "高さ", 64, 4096, () => State.SizeFor(IsImg2Img).Height, v => State.Size = [State.SizeFor(IsImg2Img).Width, Round8(v!.Value)], width: 62);
 
         // ---- 右：仕上げと詳しい設定 ----
-        _parts.Text(Right, "Section", "仕上げ", bottom: 4);
+        _parts.Step(Right, 2, "仕上げ", 6);
         _parts.Switch(Right, "高解像度化（拡大して、もう一度描き込む）", () => State.Hires is not null, on => State.Hires = on ? new HiresSpec(1.5, 0, 0.4, null, Upscalers()[0].Value is "lanczos" ? "lanczos" : Upscalers()[0].Value) : null, top: 6);
         Right.Children.Add(_hires);
         var hiresRow = _parts.Row(_hires);

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using MediaShelf.App.Collect;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.ViewModels;
@@ -318,22 +319,6 @@ public sealed class SiteFlowTests : IDisposable
         }
     });
 
-    /// <summary>右下の進み具合の行が増えたり減ったりしても、ブラウザの高さは縮めない（Civitai などが伸び縮みしていた）。消えたときと、裏の作業の列を開閉したときは合わせる。</summary>
-    [Fact]
-    public void TheBrowser_DoesNotShrinkBack_WhileTheProgressPanelChanges()
-    {
-        var last = (Room: 0.0, JobsOpen: false);
-        double Next(double room, bool open) { var held = BrowserFrame.HeldRoom(room, open, last); last = (held, open); return held; }
-        Assert.Equal(90, Next(90, false));   // 出た
-        Assert.Equal(130, Next(130, false)); // 行が増えた
-        Assert.Equal(130, Next(70, false));  // 行が減っても、縮めない
-        Assert.Equal(420, Next(420, true));  // 裏の作業の列を開いた
-        Assert.Equal(420, Next(380, true));
-        Assert.Equal(70, Next(70, false));   // 閉じたら合わせる
-        Assert.Equal(0, Next(0, false));     // 消えた
-        Assert.Equal(60, Next(60, false));   // また出たら、その高さから
-    }
-
     /// <summary>
     /// 作者の作品を全部集めるスクリプト: hitomi.la のページ番号の並びには今のページの印がないので、URL の ?page= から次のページを見つける
     /// （2026-12-22 まで 1 ページ目の 25 件で止まっていた）。最後のページでは止まる。
@@ -518,7 +503,7 @@ public sealed class SiteFlowTests : IDisposable
         }
     });
 
-    /// <summary>動画などを重ねたら、ブラウザは隠れる（別の窓なので、そのままだと重ねたものの上に描かれる）。下の端に重ねるときは、その分だけ短くなる。</summary>
+    /// <summary>動画などを重ねたら、ブラウザは隠れる（別の窓なので、そのままだと重ねたものの上に描かれる）。一部に重ねるときは、大きさを変えずに、その場所だけ穴を開ける。</summary>
     [Fact]
     public void TheBrowser_MakesRoom_ForWhatIsShownOverIt() => UiThread.Run(async () =>
     {
@@ -536,14 +521,44 @@ public sealed class SiteFlowTests : IDisposable
             Assert.True(browser.IsVisible);
 
             collect.Host.UpdateLayout();
-            var height = browser.ActualHeight;
-            BrowserFrame.SetBottomRoom(collect.Host, 90);
-            collect.Host.UpdateLayout();
-            Assert.Equal(height - 90, browser.ActualHeight, 0.5);
+            var (width, height) = (browser.ActualWidth, browser.ActualHeight);
+            var frame = (BrowserFrame)VisualTreeHelper.GetParent(browser);
+            var panel = new Border { Width = 200, Height = 90, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 20, 40) };
+            ((Grid)collect.Host.Parent).Children.Add(panel);
+            BrowserFrame.SetCovers(collect.Host, [panel]);
+            foreach (var tall in new[] { 90, 300, 60 }) // 行が増えても減っても、ページの大きさは変えない
+            {
+                panel.Height = tall;
+                ((Grid)collect.Host.Parent).UpdateLayout();
+                Assert.Equal((width, height), (browser.ActualWidth, browser.ActualHeight));
+                var scale = VisualTreeHelper.GetDpi(frame).DpiScaleY;
+                Assert.Equal(tall * scale, Assert.Single(frame.Holes).Height, 1.0);
+                var at = panel.TranslatePoint(new Point(100, tall / 2.0), frame);
+                Assert.False(IsPage(at));
+                Assert.True(IsPage(new Point(at.X - 150, at.Y)));
+            }
+            panel.Visibility = Visibility.Collapsed;
+            ((Grid)collect.Host.Parent).UpdateLayout();
+            Assert.Empty(frame.Holes);
+            Assert.Equal(0, GetWindowRgn(browser.Handle, CreateRectRgn(0, 0, 0, 0))); // 切り抜きなし
+
+            // その場所に、ブラウザの窓が残っているか
+            bool IsPage(Point point)
+            {
+                var (scale, region) = (VisualTreeHelper.GetDpi(frame).DpiScaleX, CreateRectRgn(0, 0, 0, 0));
+                Assert.NotEqual(0, GetWindowRgn(browser.Handle, region));
+                return PtInRegion(region, (int)(point.X * scale), (int)(point.Y * scale));
+            }
         }
         finally
         {
             await collect.CloseAsync();
         }
     });
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetWindowRgn(nint window, nint region);
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool PtInRegion(nint region, int x, int y);
 }

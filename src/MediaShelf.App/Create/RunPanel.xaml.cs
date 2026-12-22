@@ -3,34 +3,22 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Input;
 using System.Windows.Media;
 using MediaShelf.App.ViewModels;
 
 namespace MediaShelf.App.Create;
 
-/// <summary>生成の進み具合の欄（目標の枚数で区切った棒・採用した画像・言葉で直す）。生成の画面の右（できた絵の上）に開く。</summary>
+/// <summary>生成の進み具合の欄（目標の枚数で区切った棒・採用した画像）。生成の画面の「生成結果」のカードに開く。</summary>
 public partial class RunPanel : UserControl
 {
-    private static readonly string[] Fixes = ["背景を夜に", "もっと笑顔に", "引きの構図に", "全身が入るように", "明るい色に"];
-
-    private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
-    private readonly Func<string, Task<string?>> _fix;
     private readonly ShotWall _shots;
 
-    /// <param name="fix">言葉で直して、もう一度生成する（できなければ理由を返す）。</param>
-    public RunPanel(ShellViewModel shell, CreateHub hub, Func<string, Task<string?>> fix)
+    public RunPanel(ShellViewModel shell, CreateHub hub)
     {
         InitializeComponent();
-        (_shell, _hub, _fix) = (shell, hub, fix);
+        _hub = hub;
         ShotsHost.Content = _shots = new ShotWall(this, shell, 230);
-        foreach (var text in Fixes)
-        {
-            var chip = new Button { Style = (Style)FindResource("SmallButton"), Content = text };
-            chip.Click += (_, _) => FixBox.Text = FixBox.Text.Trim().Length > 0 ? $"{FixBox.Text.Trim()}、{text}" : text;
-            FixChips.Children.Add(chip);
-        }
         hub.Run.PropertyChanged += OnRun;
         hub.Run.Shots.CollectionChanged += OnShots;
         Show();
@@ -56,12 +44,6 @@ public partial class RunPanel : UserControl
         CloseButton.Visibility = run.IsActive ? Visibility.Collapsed : Visibility.Visible;
         StepText.Visibility = run.StepText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         ShowSegments(run);
-        // 言葉で直せるのは、この画面の画像の生成が終わってから（組み合わせ探索・動画は、プロンプトを 1 つ直しても意味がない）
-        Fix.Visibility = run.IsClip || run.IsExplore ? Visibility.Collapsed : Visibility.Visible;
-        var ready = !run.IsActive && _hub.HasLlm && !_fixing;
-        (FixButton.IsEnabled, FixBox.IsEnabled) = (ready, ready);
-        if (!_fixing)
-            FixNote.Text = !_hub.HasLlm ? "ローカルLLMを設定すると使えます。" : run.IsActive ? "生成が終わると使えます。" : FixNote.Text.StartsWith("生成が", StringComparison.Ordinal) ? "" : FixNote.Text;
     }
 
     /// <summary>目標の枚数で区切った棒（採用は緑、今の 1 枚は青、まだのものは灰）。多いときは 1 本の棒。</summary>
@@ -94,39 +76,10 @@ public partial class RunPanel : UserControl
 
     private void ShowShots() => _shots.Show(_hub.Run.Shots.Take(24).Select(s => new Shot(s.Path, s.Path, 0, "採用した画像")));
 
-    /// <summary>終わった生成の欄を閉じる（できた絵は「最近できた絵」に並ぶ）。</summary>
+    /// <summary>終わった生成の欄を閉じる（できた絵は「生成結果」の画面にある）。</summary>
     private void OnClose(object sender, RoutedEventArgs e)
     {
         if (!_hub.Run.IsActive)
             _hub.Run.Phase = RunPhase.None;
-    }
-
-    private bool _fixing;
-
-    private async void OnFix(object sender, RoutedEventArgs e)
-    {
-        var text = FixBox.Text.Trim();
-        if (text.Length == 0 || _fixing)
-            return;
-        _fixing = true;
-        Show();
-        FixNote.Text = "プロンプトを直しています…";
-        string? error;
-        try { error = await _fix(text); }
-        catch (Exception ex) when (ex is System.IO.IOException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException) { error = ex.Message; }
-        finally { _fixing = false; }
-        FixNote.Text = error ?? "";
-        if (error is null)
-            FixBox.Text = "";
-        Show();
-    }
-
-    private void OnFixKey(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            OnFix(sender, e);
-        }
     }
 }

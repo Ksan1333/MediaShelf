@@ -12,16 +12,5 @@
         <TextBlock x:Name="CountText" Style="{StaticResource Sub}" Margin="0,3,0,0" />
         <TextBlock x:Name="MessageText" Style="{StaticResource Warn}" Margin="0,3,0,0" />
         <ContentControl x:Name="ShotsHost" Focusable="False" Margin="0,12,0,0" />
-        <Border x:Name="Fix" Style="{StaticResource Card}" Margin="0,14,0,0" Padding="16,12,16,8">
-            <StackPanel>
-                <TextBlock FontSize="14" FontWeight="SemiBold" Text="思っていたのと違ったら、言葉で直す" />
-                <DockPanel Margin="0,8,0,8">
-                    <Button x:Name="FixButton" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="8,0,0,0" Content="直してもう一度生成" Click="OnFix" />
-                    <TextBox x:Name="FixBox" Style="{StaticResource Field}" Tag="もっと笑顔に、背景を夜に" AutomationProperties.Name="どう直すか" KeyDown="OnFixKey" />
-                </DockPanel>
-                <WrapPanel x:Name="FixChips" />
-                <TextBlock x:Name="FixNote" Style="{StaticResource Sub}" Margin="0,0,0,6" />
-            </StackPanel>
-        </Border>
     </StackPanel>
 </UserControl>

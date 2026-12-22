@@ -74,7 +74,6 @@ public static class DemoKiln
                     p.ShowQueue();
                 if (tab is "実写のモデル" or "古いComfyUI")
                     p.Image.PoseNewModel(tab == "古いComfyUI");
-                await p.LoadRecentAsync();
                 await p.Pictures;
                 break;
             case ResultsPage p:

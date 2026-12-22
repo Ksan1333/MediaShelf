@@ -77,7 +77,7 @@ public sealed partial class RunProgress : ObservableObject
     /// <summary>採用した画像（新しい順）。</summary>
     public ObservableCollection<RunLast> Shots { get; } = [];
 
-    /// <summary>除外した理由（言葉で直すときに LLM に渡す。新しい順に 8 つまで）。</summary>
+    /// <summary>除外した理由（新しい順に 8 つまで）。</summary>
     public List<string> Issues { get; } = [];
 
     public int Attempts => Adopted + Cracked + Weak;
