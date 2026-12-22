@@ -32,6 +32,13 @@ public interface ITranscriber
         get => false;
         set { }
     }
+
+    /// <summary>次に聞くファイルを英語として起こす（ほかは日本語に決めて起こす）。</summary>
+    bool English
+    {
+        get => false;
+        set { }
+    }
 }
 
 /// <summary>
@@ -147,6 +154,8 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
 
     public bool Adult { get; set; }
 
+    public bool English { get; set; }
+
     public bool TakeSound(string path, CancellationToken cancel)
     {
         var sound = Path.Combine(models, Sound);
@@ -167,7 +176,7 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
             File.Delete(result);
             var minutes = Math.Max(0, new FileInfo(Path.Combine(models, Sound)).Length - 44) / 32_000.0 / 60; // 16 kHz・16 bit・1 ch
             double? kept = null;
-            var (code, errors) = Run(Arguments(gpu, adult: Adult), line =>
+            var (code, errors) = Run(Arguments(gpu, adult: Adult, english: English), line =>
             {
                 if (ProgressPattern().Match(line) is { Success: true } match)
                     progress(Percent(match) / 100.0);
@@ -183,7 +192,7 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
                 // 2026-12-21: 喘ぎ声・BGM の多い動画では、声の判定が音の 98% を「声ではない」と捨て、25 分のうち初めの 1 分しか文字にならなかった。
                 // 残った声が少なすぎるときは、声の判定を使わずに全部を聞き直す（ふつうの会話の動画は、今までどおり判定して無音・音楽で文を作らせない）
                 File.Delete(result);
-                (code, errors) = Run(Arguments(gpu, voiceOnly: false, adult: Adult), line =>
+                (code, errors) = Run(Arguments(gpu, voiceOnly: false, adult: Adult, english: English), line =>
                 {
                     if (ProgressPattern().Match(line) is { Success: true } match)
                         progress(Percent(match) / 100.0);
@@ -228,13 +237,14 @@ public sealed partial class WhisperTranscriber(string ffmpeg, string program, st
 
     /// <param name="voiceOnly">声の判定（VAD）で、声の所だけを聞く。</param>
     /// <param name="adult">R18 の作品: 言葉と書き方の手がかりを渡す（前の文は混ぜず、手がかりだけを毎回使う）。</param>
-    internal static IReadOnlyList<string> Arguments(bool gpu, bool voiceOnly = true, bool adult = false) =>
+    /// <param name="english">英語として起こす（右クリックの「英語で文字に起こす」）。ほかは日本語に決める。</param>
+    internal static IReadOnlyList<string> Arguments(bool gpu, bool voiceOnly = true, bool adult = false, bool english = false) =>
     [
         "--model", gpu ? WhisperTools.Accurate : WhisperTools.Fast, "--file", Sound,
         .. voiceOnly ? (string[])["--vad", "--vad-model", WhisperTools.Voice, "--vad-min-silence-duration-ms", "2000", "--vad-speech-pad-ms", "400"] : [],
-        // 言葉は日本語に決める（2026-12-22: 自動では初めの 30 秒だけで決めるので、叫び声・喘ぎ声で始まる日本語の動画を英語・韓国語と取り違え、
-        // 194 本のうち 63 本が英訳やハングルになっていた）
-        "--language", "ja", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
+        // 言葉は日本語に決め、英語の動画は 1 本ずつ選んでもらう（2026-12-22: 自動では初めの 30 秒だけで決めるので、叫び声・喘ぎ声で始まる日本語の動画を
+        // 英語・韓国語と取り違え、194 本のうち 63 本が英訳やハングルになっていた）
+        "--language", english ? "en" : "ja", "--output-json", "--output-file", Output, "--print-progress", "--suppress-nst",
         // 前の文を次の手がかりにしない（2026-12-21: 同じ文を 283 回繰り返したり、初めの 1〜2 分のあとは何も出なくなったりしていた）。
         // R18 は手がかりだけを毎回使う: 手がかりを --max-context より長くしておくと、その枠が手がかりで埋まり、前の文は入らない（whisper.cpp b5907 の whisper_full_with_state）
         .. adult ? (string[])["--max-context", AdultSpeech.PromptTokens.ToString(System.Globalization.CultureInfo.InvariantCulture), "--carry-initial-prompt", "--prompt", AdultSpeech.Prompt]

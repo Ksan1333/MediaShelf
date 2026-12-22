@@ -67,8 +67,11 @@ public sealed partial class TranscriptViewModel(LibraryService library, IDialogS
 
     public string StartText => HasText ? "起こし直す" : "文字に起こす";
 
+    /// <summary>言葉を自動で決めていたころ（2026-12-22 まで）に、韓国語などと取り違えて起こしたもの・英語として起こしたものに付ける一言。</summary>
+    internal const string WrongLanguageNote = "。日本語を韓国語などと取り違えて起こしていました。「起こし直す」で日本語になります",
+        GuessedEnglishNote = "。言葉を自動で決めていたころに、英語として起こしました。日本語の動画なら「起こし直す」で日本語になります";
+
     /// <summary>前の起こし方（2026-12-21 より前）で起こしたものに付ける一言。</summary>
-    internal const string WrongLanguageNote = "。日本語を英語や韓国語と取り違えて起こしていました。「起こし直す」で日本語になります";
 
     internal const string OldMethodNote = "。前の起こし方です（喘ぎ声や BGM の多い所を落とし、初めの数分しか文字にならないことがありました）。「起こし直す」で良くなります";
 
@@ -128,14 +131,19 @@ public sealed partial class TranscriptViewModel(LibraryService library, IDialogS
             : found is not { } made ? "まだ起こしていません。話している言葉を文字にして、検索からも探せるようにします"
             : made.Info.State == TextState.Unreadable ? "音を読み取れませんでした"
             : (made.Lines.Count == 0 ? "話している所が見つかりませんでした"
-                : $"{(made.Info.Model.Split(' ')[0] == "large-v3" ? "精度重視" : "速さ重視")}のモデル{(made.Info.Model.EndsWith(LibraryService.AdultModelMark, StringComparison.Ordinal) ? "・R18 の書き方" : "")}で起こしました（{made.Info.MadeAt.ToLocalTime():yyyy-MM-dd}{(made.Info.Seconds >= 1 ? $"。{PlayerViewModel.Clock(made.Info.Seconds)} かかりました" : "")}）")
+                : $"{(made.Info.Model.Split(' ')[0] == "large-v3" ? "精度重視" : "速さ重視")}のモデル{(LibraryService.IsEnglish(made.Info) ? "・英語" : "")}{(made.Info.Model.EndsWith(LibraryService.AdultModelMark, StringComparison.Ordinal) ? "・R18 の書き方" : "")}で起こしました（{made.Info.MadeAt.ToLocalTime():yyyy-MM-dd}{(made.Info.Seconds >= 1 ? $"。{PlayerViewModel.Clock(made.Info.Seconds)} かかりました" : "")}）")
                 + (made.Info.MadeAt.ToUniversalTime() < LibraryService.OldMethodBeforeUtc ? OldMethodNote
-                    : LibraryService.IsOldMethod(made.Info, made.Lines.Count > 0 && !LooksJapanese(made.Lines)) ? WrongLanguageNote : "");
+                    : LibraryService.LanguageWasSet(made.Info) ? ""
+                    : LooksWrongLanguage(made.Lines) ? WrongLanguageNote
+                    : made.Lines.Any(l => HasKana(l.Text)) ? "" : GuessedEnglishNote);
     }
 
-    /// <summary>日本語に見えるか: ひらがな・カタカナがあり、ハングルがない（IndexStore.TranscriptsNotInJapanese と同じ見方）。</summary>
-    internal static bool LooksJapanese(IReadOnlyList<SpokenLine> lines) =>
-        lines.Any(l => l.Text.Any(c => c is >= '\u3041' and <= '\u30FF')) && !lines.Any(l => l.Text.Any(c => c is >= '\uAC00' and <= '\uD7A3'));
+    /// <summary>日本語にも英語にも見えないか: ハングルが入っているか、かなも英字もない（IndexStore.TranscriptsInWrongLanguage と同じ見方）。</summary>
+    internal static bool LooksWrongLanguage(IReadOnlyList<SpokenLine> lines) =>
+        lines.Any(l => l.Text.Any(c => c is >= '\uAC00' and <= '\uD7A3'))
+        || lines.Count > 0 && !lines.Any(l => HasKana(l.Text) || l.Text.Any(char.IsAsciiLetter));
+
+    private static bool HasKana(string text) => text.Any(c => c is >= '\u3041' and <= '\u3096' or >= '\u30A1' and <= '\u30FA');
 
     /// <summary>再生の位置に合わせて、今の文に印を付ける。</summary>
     internal void Follow(double seconds)

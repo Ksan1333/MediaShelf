@@ -49,6 +49,7 @@ public sealed class TranscriptTests : IDisposable
         public string ModelName => "fake";
         public bool UsesGpu => true;
         public bool Adult { get; set; }
+        public bool English { get; set; }
         public List<bool> AdultHeard { get; } = [];
         public IReadOnlyList<SpokenLine>? Said { get; set; }
 
@@ -91,11 +92,14 @@ public sealed class TranscriptTests : IDisposable
         Assert.Equal([plain, adult, changed], _library.NotYetTranscribed([plain, adult, changed], p => p != adult)); // R18 にした・外したものは、起こし直す
     }
 
-    /// <summary>言葉を自動で決めていたころに、日本語を英語・韓国語と取り違えて起こしたもの（かながない・ハングルが混ざる）は、起こし直す。</summary>
+    /// <summary>
+    /// 言葉を自動で決めていたころに、日本語を韓国語などと取り違えて起こしたもの（ハングルが混ざる・かなも英字もない）は、起こし直す。
+    /// 英語だけのものは、英語の動画かもしれないので起こし直さない。
+    /// </summary>
     [Fact]
     public void TranscriptsInTheWrongLanguage_AreRedone()
     {
-        var (english, korean, japanese, silent, fresh) = (Video("英.mp4"), Video("韓.mp4"), Video("日.mp4"), Video("無.mp4"), Video("新.mp4"));
+        var (english, korean, japanese, silent, fresh, other) = (Video("英.mp4"), Video("韓.mp4"), Video("日.mp4"), Video("無.mp4"), Video("新.mp4"), Video("他.mp4"));
         var index = new IndexStore(_temp.Combine("data", IndexStore.FileName));
         void Made(string path, string model, params string[] said)
         {
@@ -107,18 +111,34 @@ public sealed class TranscriptTests : IDisposable
         Made(korean, "large-v3", "아아악!", "気持ちいい");
         Made(japanese, "large-v3", "あっ", "気持ちいいやばい", "OK");
         Made(silent, "large-v3");
-        Made(fresh, "large-v3 ja", "It feels so good."); // 日本語に決めて起こしても、かなが出なかったもの
+        Made(fresh, "large-v3 ja", "♪"); // 日本語に決めて起こしても、かなが出なかったもの
+        Made(other, "large-v3", "♪", "・・・");
         static string[] Names(IEnumerable<string> paths) => [.. paths.Select(p => Path.GetFileNameWithoutExtension(p).ToUpperInvariant()).Order(StringComparer.Ordinal)];
-        Assert.Equal(["新", "英", "韓"], Names(index.TranscriptsNotInJapanese()));
+        Assert.Equal(["他", "新", "韓"], Names(index.TranscriptsInWrongLanguage()));
 
         var folder = Path.GetDirectoryName(english)!;
-        Assert.Equal(["英", "韓"], Names(_library.FindUntranscribed([folder])));
-        Assert.Equal(["英", "韓"], Names(_library.NotYetTranscribed([english, korean, japanese, silent, fresh], _ => false)));
-        Assert.True(LibraryService.IsOldMethod(_library.GetTranscript(english)!.Value.Info, notJapanese: true));
-        Assert.False(LibraryService.IsOldMethod(_library.GetTranscript(fresh)!.Value.Info, notJapanese: true));
+        Assert.Equal(["他", "韓"], Names(_library.FindUntranscribed([folder])));
+        Assert.Equal(["他", "韓"], Names(_library.NotYetTranscribed([english, korean, japanese, silent, fresh, other], _ => false)));
+        Assert.False(LibraryService.IsOldMethod(_library.GetTranscript(fresh)!.Value.Info, wrongLanguage: true));
         Assert.Contains("--language ja", string.Join(" ", WhisperTranscriber.Arguments(true)), StringComparison.Ordinal);
-        Assert.False(TranscriptViewModel.LooksJapanese(_library.GetTranscript(korean)!.Value.Lines));
-        Assert.True(TranscriptViewModel.LooksJapanese(_library.GetTranscript(japanese)!.Value.Lines));
+        Assert.True(TranscriptViewModel.LooksWrongLanguage(_library.GetTranscript(korean)!.Value.Lines));
+        Assert.False(TranscriptViewModel.LooksWrongLanguage(_library.GetTranscript(japanese)!.Value.Lines));
+        Assert.False(TranscriptViewModel.LooksWrongLanguage(_library.GetTranscript(english)!.Value.Lines));
+    }
+
+    /// <summary>英語の動画は、右クリックの「英語で文字に起こす」で英語として起こす。そのあとは、まとめて起こしても英語のまま（飛ばす）。</summary>
+    [Fact]
+    public void English_IsChosenPerFile_AndKept()
+    {
+        var (us, jp) = (Video("英語.mp4"), Video("日本語.mp4"));
+        _library.Transcribe([us, jp], () => false, adult: _ => true, english: p => p == us);
+        Assert.Equal("fake en", _library.GetTranscript(us)!.Value.Info.Model); // 英語では R18 の書き方（日本語の手がかり）を使わない
+        Assert.Equal("fake ja r18", _library.GetTranscript(jp)!.Value.Info.Model);
+        Assert.Equal([us], _library.TranscribedInEnglish([us, jp]));
+
+        Assert.Empty(_library.NotYetTranscribed([us, jp], _ => true)); // まとめて（日本語）: 英語のものは英語のまま飛ばす
+        Assert.Equal([jp], _library.NotYetTranscribed([us, jp], _ => true, _ => true)); // まとめて英語で: 日本語で起こしたものだけ
+        Assert.Contains("--language en", string.Join(" ", WhisperTranscriber.Arguments(true, english: true)), StringComparison.Ordinal);
     }
 
     [Fact]

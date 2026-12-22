@@ -156,7 +156,7 @@ public sealed partial class ShellViewModel
             nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardCanPin), nameof(CardPinText), nameof(CardCanDeleteFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
             nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardRevealText), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
             nameof(CardIsMedia), nameof(CardCanArrangeMedia), nameof(CardCanHideMedia), nameof(CardCanDeleteMedia), nameof(CardCanMergeMedia), nameof(CardCanMarkMediaAdult), nameof(CardMediaAdultText), nameof(CardCanOpen), nameof(CardCanDelete), nameof(CardCanDeleteWorks), nameof(CardDeleteText), nameof(CardIsDiskFolder), nameof(CardCanCopyFolder),
-            nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(TranscribeMenuText), nameof(CanTranscribeMenu), nameof(HasAiTagsInTargets),
+            nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(TranscribeMenuText), nameof(TranscribeEnglishMenuText), nameof(CanTranscribeMenu), nameof(HasAiTagsInTargets),
         })
             OnPropertyChanged(name);
     }

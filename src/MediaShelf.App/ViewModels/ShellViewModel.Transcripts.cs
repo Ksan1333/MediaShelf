@@ -84,8 +84,17 @@ public partial class ShellViewModel
 
     public string TranscribeMenuText => TargetsOf(null).Count(t => IsSpeechTarget(t.Work)) is > 1 and var count ? $"文字に起こす（{count:N0} 件）" : "文字に起こす";
 
+    public string TranscribeEnglishMenuText => TargetsOf(null).Count(t => IsSpeechTarget(t.Work)) is > 1 and var count ? $"英語で文字に起こす（{count:N0} 件）" : "英語で文字に起こす";
+
     [RelayCommand]
-    private async Task TranscribeWorksAsync(object? target) // 作者・タグのカードの右クリックからも来る
+    private Task TranscribeWorksAsync(object? target) => TranscribeWorksAsync(target, english: false); // 作者・タグのカードの右クリックからも来る
+
+    /// <summary>英語の動画（2026-12-22。言葉は日本語に決めて起こすので、英語のものは 1 本ずつ選んでもらう）。</summary>
+    [RelayCommand]
+    private Task TranscribeWorksInEnglishAsync(object? target) => TranscribeWorksAsync(target, english: true);
+
+    /// <param name="english">英語で起こすか。日本語のとき、まとめて頼んだ分では、英語で起こしてあるものは英語のまま飛ばす。</param>
+    private async Task TranscribeWorksAsync(object? target, bool english)
     {
         var works = TargetsOf(target as WorkRow).Select(t => t.Work).Where(IsSpeechTarget).ToList();
         var roots = _roots;
@@ -95,7 +104,7 @@ public partial class ShellViewModel
         if (found > 1) // まとめて頼んだときは、起こし終わったものを飛ばす（1 件だけなら、起こし直す）
         {
             var (all, allRoots) = (_allWorks, roots);
-            paths = await Task.Run(() => _library.NotYetTranscribed(paths, AdultPaths(paths, all, allRoots).Contains).ToList());
+            paths = await Task.Run(() => _library.NotYetTranscribed(paths, AdultPaths(paths, all, allRoots).Contains, _ => english).ToList());
         }
         if (found == 0)
             StatusText = "文字に起こせる動画・音声が見つかりません";
@@ -103,14 +112,15 @@ public partial class ShellViewModel
             StatusText = $"{found:N0} 件とも、もう文字に起こしてあります";
         else
         {
-            await TranscribeAsync(paths, JobPriority.Started);
+            await TranscribeAsync(paths, JobPriority.Started, english || found == 1 ? english : null); // 1 件だけなら、選んだ言葉で起こし直す
             if (found > paths.Count)
                 StatusText = $"起こしてある {found - paths.Count:N0} 件を飛ばし、{paths.Count:N0} 件を起こします";
         }
     }
 
     /// <summary>列に並べて文字に起こす。</summary>
-    internal async Task TranscribeAsync(IReadOnlyList<string> paths, JobPriority priority)
+    /// <param name="english">英語で起こすか。null は、英語で起こしてあるものは英語、ほかは日本語（起こし直す・自動で起こすフォルダー）。</param>
+    internal async Task TranscribeAsync(IReadOnlyList<string> paths, JobPriority priority, bool? english = null)
     {
         if (!IsWhisperInstalled)
             await RefreshWhisperStateAsync();
@@ -129,6 +139,8 @@ public partial class ShellViewModel
         string? error = null;
         var (works, roots) = (_allWorks, _roots);
         var adult = await Task.Run(() => AdultPaths(due, works, roots)); // R18 の作品のファイル（言葉と書き方を変える）
+        var inEnglish = english is { } all ? (all ? due.ToHashSet(StringComparer.OrdinalIgnoreCase) : [])
+            : await Task.Run(() => _library.TranscribedInEnglish(due));
         var job = Jobs.Queue.AddOnce("動画と音声を文字に起こす", priority, turns =>
         {
             JobDisks.Forget();
@@ -139,7 +151,7 @@ public partial class ShellViewModel
                     p => turns.Report(100 * (p.Done + (p.Part ?? 0)) / due.Count,
                         $"{p.Done + 1:N0} / {due.Count:N0} 本{(p.Part is { } part ? $"・{part * 100:0}%" : "・生成が終わるのを待っています")}"
                         + RemainingText(watch.Elapsed, p.Done + (p.Part ?? 0), due.Count)),
-                    (path, problem) => finished.Report((path, problem)), turns, turns.Cancel, adult.Contains));
+                    (path, problem) => finished.Report((path, problem)), turns, turns.Cancel, adult.Contains, inEnglish.Contains));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -1057,6 +1057,7 @@ public static class SnapshotScenario
                 or "inbox-saved-audio-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
+                shell.SetFeature(Core.Features.Feature.Transcripts, true); // 動画のカードでは「文字に起こす」「英語で文字に起こす」も出す
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 RenderCardMenu(shellView, options);
                 return;

@@ -58,12 +58,14 @@ public sealed partial class IndexStore
     }
 
     /// <summary>
-    /// 日本語に見えない起こした文のキー: ひらがな・カタカナが 1 つもないか、ハングルが入っている（日本語を英語・韓国語と取り違えて起こしたもの）。文のないものは入れない。
+    /// 日本語にも英語にも見えない起こした文のキー: ハングルが入っているか、かなも英字も 1 つもない（日本語を韓国語などと取り違えて起こしたもの）。
+    /// 英字だけのもの（英語の動画か、日本語を英語と取り違えたもの）と、文のないものは入れない。
     /// </summary>
-    public HashSet<string> TranscriptsNotInJapanese()
+    public HashSet<string> TranscriptsInWrongLanguage()
     {
         using var connection = Open();
-        using var command = Command(connection, null, "SELECT path_key FROM transcripts GROUP BY path_key HAVING max(text GLOB '*[ぁ-ヿ]*') = 0 OR max(text GLOB '*[가-힣]*') = 1;");
+        using var command = Command(connection, null,
+            "SELECT path_key FROM transcripts GROUP BY path_key HAVING max(text GLOB '*[가-힣]*') = 1 OR (max(text GLOB '*[ぁ-ゖァ-ヺ]*') = 0 AND max(text GLOB '*[A-Za-z]*') = 0);");
         using var reader = command.ExecuteReader();
         var keys = new HashSet<string>(StringComparer.Ordinal);
         while (reader.Read())

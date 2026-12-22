@@ -56,18 +56,31 @@ public sealed partial class LibraryService
     /// まとめて起こすとき、起こし終わったファイルを外す（中身が変わらず、今の起こし方で、R18 の書き方かどうかも同じもの）。
     /// R18 にしたメディアの作品は、R18 の書き方で起こし直す。
     /// </summary>
-    public IReadOnlyList<string> NotYetTranscribed(IReadOnlyList<string> paths, Func<string, bool> adult)
+    /// <param name="english">英語で起こすと頼んだか。英語で起こしてあるものは、頼まなくても英語のまま（起こし終わったものとして飛ばす）。</param>
+    public IReadOnlyList<string> NotYetTranscribed(IReadOnlyList<string> paths, Func<string, bool> adult, Func<string, bool>? english = null)
     {
         var known = _index.Value.GetTranscribed();
-        var notJapanese = _index.Value.TranscriptsNotInJapanese();
+        var wrong = _index.Value.TranscriptsInWrongLanguage();
         return [.. paths.Where(path =>
         {
-            if (!known.TryGetValue(CatalogStore.PathKey(path), out var made) || made.State != TextState.Done || IsOldMethod(made, notJapanese.Contains(made.Key)))
+            if (!known.TryGetValue(CatalogStore.PathKey(path), out var made) || made.State != TextState.Done || IsOldMethod(made, wrong.Contains(made.Key)))
                 return true;
             var file = new FileInfo(path);
+            var inEnglish = IsEnglish(made);
             return !file.Exists || made.Size != file.Length || made.ModifiedAt != FileWatcher.StampOf(file.LastWriteTimeUtc)
-                || made.Model.EndsWith(AdultModelMark, StringComparison.Ordinal) != adult(path);
+                || english?.Invoke(path) == true && !inEnglish
+                || made.Model.EndsWith(AdultModelMark, StringComparison.Ordinal) != (adult(path) && !inEnglish && english?.Invoke(path) != true);
         })];
+    }
+
+    /// <summary>英語で起こしたもの（モデルの名前に <see cref="EnglishModelMark"/>）。</summary>
+    public static bool IsEnglish(TranscriptInfo made) => made.Model.Split(' ').Contains(EnglishModelMark.Trim(), StringComparer.Ordinal);
+
+    /// <summary>このうち、英語で起こしてあるもの（起こし直しても英語のままにする）。</summary>
+    public HashSet<string> TranscribedInEnglish(IEnumerable<string> paths)
+    {
+        var known = _index.Value.GetTranscribed();
+        return paths.Where(p => known.TryGetValue(CatalogStore.PathKey(p), out var made) && IsEnglish(made)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>文字に起こしたファイルのキー（音を読み取れなかったものは除く）。</summary>
@@ -79,16 +92,21 @@ public sealed partial class LibraryService
     /// </summary>
     public static readonly DateTime OldMethodBeforeUtc = new(2026, 12, 21, 11, 20, 0, DateTimeKind.Utc);
 
-    /// <summary>言葉を日本語に決めて起こしたものは、モデルの名前の後ろにこれを付けて残す（R18 の印より前）。</summary>
-    public const string JapaneseModelMark = " ja";
+    /// <summary>日本語・英語に決めて起こしたものは、モデルの名前の後ろにこれを付けて残す（R18 の印より前）。</summary>
+    public const string JapaneseModelMark = " ja", EnglishModelMark = " en";
 
     /// <summary>
-    /// 前の起こし方で起こしたものか。notJapanese は、起こした文が日本語に見えない（<see cref="IndexStore.TranscriptsNotInJapanese"/>。文のないものは false）。
-    /// 言葉を自動で決めていたころに起こしたもので、日本語に見えないもの（日本語の動画を英語・韓国語と取り違えたもの。2026-12-22）も起こし直す。
+    /// 前の起こし方で起こしたものか。wrongLanguage は、起こした文が日本語にも英語にも見えない（<see cref="IndexStore.TranscriptsInWrongLanguage"/>。文のないものは false）。
+    /// 言葉を自動で決めていたころに起こしたもので、そう見えるもの（日本語の動画を韓国語などと取り違えたもの。2026-12-22）も起こし直す。
+    /// 英語だけの文は、英語の動画かもしれないので起こし直さない（文字の欄で知らせる）。
     /// </summary>
-    public static bool IsOldMethod(TranscriptInfo made, bool notJapanese, DateTime? oldMethodBeforeUtc = null) =>
+    public static bool IsOldMethod(TranscriptInfo made, bool wrongLanguage, DateTime? oldMethodBeforeUtc = null) =>
         made.MadeAt.ToUniversalTime() < (oldMethodBeforeUtc ?? OldMethodBeforeUtc)
-        || notJapanese && !made.Model.Split(' ').Contains(JapaneseModelMark.Trim(), StringComparer.Ordinal);
+        || wrongLanguage && !LanguageWasSet(made);
+
+    /// <summary>言葉を日本語・英語に決めて起こしたもの（2026-12-22 から）。</summary>
+    public static bool LanguageWasSet(TranscriptInfo made) => made.Model.Split(' ') is var parts
+        && (parts.Contains(JapaneseModelMark.Trim(), StringComparer.Ordinal) || parts.Contains(EnglishModelMark.Trim(), StringComparer.Ordinal));
 
     /// <summary>
     /// フォルダーの中の、まだ起こしていない・変わった動画と音声。そのあとに、前の起こし方で起こしたもの（<see cref="OldMethodBeforeUtc"/>）を並べる。
@@ -99,7 +117,7 @@ public sealed partial class LibraryService
         var oldBefore = oldMethodBeforeUtc ?? OldMethodBeforeUtc;
         var redo = new SortedDictionary<string, string>(StringComparer.Ordinal);
         var known = _index.Value.GetTranscribed();
-        var notJapanese = _index.Value.TranscriptsNotInJapanese();
+        var wrong = _index.Value.TranscriptsInWrongLanguage();
         _index.Value.ForgetTranscripts([.. known.Values.TakeWhile(_ => !cancel.IsCancellationRequested).Where(t => !File.Exists(t.Path) && Directory.Exists(Path.GetPathRoot(t.Path))).Select(t => t.Key)]);
         var mirrors = MirrorTargetFolders().ToHashSet(StringComparer.OrdinalIgnoreCase);
         var due = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -111,7 +129,7 @@ public sealed partial class LibraryService
                     return;
                 if (!(known.TryGetValue(key, out var old) && old.Size == file.Length && old.ModifiedAt == FileWatcher.StampOf(file.LastWriteTimeUtc)))
                     due[key] = file.FullName;
-                else if (old.State == TextState.Done && IsOldMethod(old, notJapanese.Contains(key), oldBefore))
+                else if (old.State == TextState.Done && IsOldMethod(old, wrong.Contains(key), oldBefore))
                     redo[key] = file.FullName;
             }, _ => { }, [], null, cancel);
         return [.. due.Values, .. redo.Values];
@@ -120,10 +138,11 @@ public sealed partial class LibraryService
     /// <summary>文字に起こす（UI スレッドの外で呼ぶ）。1 つごとに残す。</summary>
     /// <param name="gpuBusy">「作る」が GPU を使っている。使い始めたら譲り、終わったらそのファイルの初めからやり直す。</param>
     /// <param name="finished">1 つ終わるたびに（起こせなかったものは理由つき）。</param>
-    /// <param name="adult">R18 の作品のファイルか（言葉と書き方を変える。AdultSpeech）。</param>
+    /// <param name="adult">R18 の作品のファイルか（言葉と書き方を変える。AdultSpeech。英語のときは変えない）。</param>
+    /// <param name="english">英語として起こすファイルか（ほかは日本語に決める）。</param>
     /// <exception cref="IOException">文字起こしのプログラムが動かない（ほかのファイルも同じなので、そこで止める）。</exception>
     public IndexResult Transcribe(IReadOnlyList<string> paths, Func<bool> gpuBusy, Action<TranscribeProgress>? progress = null, Action<string, string?>? finished = null,
-        JobTurns? turns = null, CancellationToken cancel = default, Func<string, bool>? adult = null)
+        JobTurns? turns = null, CancellationToken cancel = default, Func<string, bool>? adult = null, Func<string, bool>? english = null)
     {
         var transcriber = TranscriberFactory() ?? throw new IOException("文字起こしのプログラムが入っていません");
         void Use(Func<IReadOnlyList<JobResource>> resources, Action work)
@@ -155,7 +174,8 @@ public sealed partial class LibraryService
                         }
                         progress?.Invoke(new(done, 0));
                         watch.Restart();
-                        transcriber.Adult = adult?.Invoke(path) == true;
+                        transcriber.English = english?.Invoke(path) == true;
+                        transcriber.Adult = adult?.Invoke(path) == true && !transcriber.English;
                         var hasSound = false;
                         Use(() => JobDisks.For(path), () => hasSound = transcriber.TakeSound(path, cancel));
                         if (!hasSound)
@@ -191,7 +211,7 @@ public sealed partial class LibraryService
                     (state, error) = (TextState.Unreadable, ex.Message);
                 }
                 if (file.Exists)
-                    _index.Value.SaveTranscript(new(CatalogStore.PathKey(path), path, file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc), state, transcriber.ModelName + JapaneseModelMark + (transcriber.Adult ? AdultModelMark : ""),
+                    _index.Value.SaveTranscript(new(CatalogStore.PathKey(path), path, file.Length, FileWatcher.StampOf(file.LastWriteTimeUtc), state, transcriber.ModelName + (transcriber.English ? EnglishModelMark : JapaneseModelMark) + (transcriber.Adult ? AdultModelMark : ""),
                         DateTime.UtcNow, watch.Elapsed.TotalSeconds), lines);
                 if (file.Exists && state == TextState.Done)
                     WriteTranscribeLog(path, file.Length, lines, watch.Elapsed, transcriber);
