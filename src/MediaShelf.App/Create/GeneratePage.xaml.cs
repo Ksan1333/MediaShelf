@@ -142,6 +142,7 @@ public partial class GeneratePage : UserControl, ICreatePage
         {
             _modelsStale = false;
             await _image.LoadModelsAsync();
+            _modelsStale |= _image.ModelsFailed; // 読めなかったら、次に開いたときに読み直す
         }
         TakePreset();
         ShowStage();
@@ -193,6 +194,7 @@ public partial class GeneratePage : UserControl, ICreatePage
         ShowBar();
         if (e.PropertyName != nameof(RunProgress.Phase))
             return;
+        _image.ShowTranslate();
         ShowStage();
         if (_hub.Run.IsActive)
             BringStage();

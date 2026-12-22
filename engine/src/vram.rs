@@ -38,19 +38,23 @@ pub fn now() -> &'static str {
     ["none", "llm", "image", "video"][NOW.load(Ordering::SeqCst).min(3) as usize]
 }
 
-fn is_local(url: &str) -> bool {
+pub(crate) fn is_local(url: &str) -> bool {
     let Some(host) = reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)) else {
         return false;
     };
     host.eq_ignore_ascii_case("localhost") || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
 }
 
-/// LLM を使う順番を取る。ComfyUI がモデルを載せたままなら降ろしてもらう。
+/// LLM を使う順番を取る。ComfyUI がモデルを載せたままなら降ろしてもらい、Ollama が動いていなければ起動する。
 pub async fn llm(settings: &Settings) -> Turn {
     let mut last = LAST.lock().await;
     if matches!(*last, Owner::Image | Owner::Video) && is_local(&settings.llm.base_url) && is_local(&settings.comfy_url) {
         let _ = ComfyClient::new(&settings.comfy_url, "kiln").free_models().await;
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    #[cfg(not(test))]
+    if !settings.llm.model.trim().is_empty() || !settings.vision_model.trim().is_empty() {
+        crate::ollama_proc::ensure(&settings.llm).await;
     }
     *last = Owner::Llm;
     NOW.store(Owner::Llm as u8, Ordering::SeqCst);

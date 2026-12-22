@@ -136,8 +136,12 @@ public partial class ResultsPage : UserControl, ICreatePage
         var filter = _filter;
         try
         {
+            await _hub.UpgradeDatabaseAsync();
+            if (ask != _asked)
+                return;
             if (!_hub.IsReady)
             {
+                _stale = true; // 次に開いたとき、読み直す
                 _items = [];
                 ShowAll(toTop);
                 return;

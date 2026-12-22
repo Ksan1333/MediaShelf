@@ -55,6 +55,68 @@ internal sealed partial class ImageForm
         }
     }
 
+    // ---- 日本語を英語にする（2026-12-22 ユーザー希望「日本語を英語にするボタンも作って」） ----
+
+    private (string Before, string After)? _translated;
+    private string _translateProblem = "";
+    private bool _translating;
+
+    /// <summary>プロンプトの日本語の所を、ローカル LLM に英語にしてもらう（内容は足さない。__名前__・{名前} はそのまま）。</summary>
+    public async Task TranslateAsync()
+    {
+        var before = State.Body;
+        if (Busy.Length > 0 || !PromptTags.HasJapanese(before))
+            return;
+        (_translated, _translateProblem) = (null, "");
+        _translating = true;
+        SetBusy("英語にしています…", rewrites: true);
+        try
+        {
+            var after = await _hub.CallAsync<string>("llm_translate", new { text = before, baseModel = State.BaseModel });
+            (State.Body, _translated) = (after, (before, after));
+        }
+        catch (EngineException e) { _translateProblem = e.Message; }
+        finally
+        {
+            _translating = false;
+            SetBusy("");
+            OnChanged();
+        }
+    }
+
+    private void Untranslate()
+    {
+        if (_translated is not { } t || State.Body != t.After)
+            return;
+        (State.Body, _translated) = (t.Before, null);
+        OnChanged();
+    }
+
+    /// <summary>見本の画面: 英語にしたあと（done）か、断られたところ。</summary>
+    internal void PoseTranslate(bool done)
+    {
+        const string before = "赤い傘をさした人、雨の夜の商店街、__天気__、(逆光:1.2)";
+        State.Body = done ? "person with red umbrella, shopping street on rainy night, __天気__, (backlight:1.2)" : before;
+        _translated = done ? (before, State.Body) : null;
+        _translateProblem = done ? "" : "このモデルは、訳すのを断りました。設定の「作る」の「ローカルLLM」で、別のモデルを選んでください";
+        OnChanged();
+    }
+
+    /// <summary>ボタンを押せるかと、押せない理由（日本語があるときだけ、横に出す）。</summary>
+    internal void ShowTranslate()
+    {
+        var japanese = PromptTags.HasJapanese(State.Body);
+        var why = !japanese ? "" : !_hub.HasLlm ? "設定の「作る」でローカルLLMを選ぶと使えます" : _hub.Run.IsActive ? "生成が終わると使えます（GPUのメモリを画像に使うため）" : "";
+        _translate.IsEnabled = Busy.Length == 0 && japanese && why.Length == 0;
+        _translate.ToolTip = why.Length > 0 ? why : japanese ? "日本語の所だけを英語にします。内容は足しません" : "プロンプトに日本語があると使えます";
+        ToolTipService.SetShowOnDisabled(_translate, true);
+        _untranslate.Visibility = _translated is { } t && t.After == State.Body ? Visibility.Visible : Visibility.Collapsed;
+        if (!japanese)
+            _translateProblem = "";
+        _translateNote.Text = _translating ? "英語にしています…（初めは、モデルの読み込みに数分かかることがあります）" : _translateProblem.Length > 0 ? _translateProblem : why;
+        _translateNote.Visibility = _translateNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     /// <summary>頼む内容を作る。やめた・作れなかったら null（理由は error に入れる。自分でやめたときは空）。</summary>
     public async Task<(RunRequest? Request, string Error)> MakeRequestAsync(int target, int maxAttempts, string gate)
     {

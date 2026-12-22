@@ -130,13 +130,17 @@ public partial class PromptsPage : UserControl, ICreatePage
             await LoadTrendsAsync();
             return;
         }
+        await _hub.UpgradeDatabaseAsync();
         AddButton.IsEnabled = _hub.IsReady;
         try
         {
-            if (_modelsStale)
+            // モデルの一覧が要るのは「キャラクター」だけ（退避先が遅い外付けのとき、ほかのタブまで待たせない）
+            if (_modelsStale && _tab == Tab.Characters)
             {
                 _models = await Task.Run(() => _hub.IsReady ? _hub.Models.List() : []);
                 _modelsStale = false;
+                if (_tab != Tab.Characters)
+                    return; // 読んでいる間に、ほかのタブへ移った
             }
             if (_tab == Tab.Library)
             {

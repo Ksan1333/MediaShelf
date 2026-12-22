@@ -30,6 +30,8 @@ internal sealed partial class ImageForm
     private readonly TextBlock _initText, _draftNote, _bodyNote, _warnings, _alignText, _loraNote, _negative, _negativeNote;
     private readonly Button _undo;
     private readonly TextBox _prompt;
+    private readonly Button _translate, _untranslate;
+    private readonly TextBlock _translateNote;
     private readonly StackPanel _variables = new(), _loras = new(), _hires = new(), _partsPanel = new(), _partsReady = new(), _negativeFields = new();
 
     public ImageForm(FrameworkElement owner, ShellViewModel shell, CreateHub hub)
@@ -108,7 +110,12 @@ internal sealed partial class ImageForm
         (promptLabel.Margin, promptLabel.VerticalAlignment) = (new Thickness(0), VerticalAlignment.Center);
         Left.Children.Add(head);
         _draftNote = _parts.Text(Left, "Sub");
-        _prompt = _parts.Box(Left, "プロンプト", "英語のタグをカンマで区切って書きます。このとおりに生成します", () => State.Body, t => State.Body = t, 130);
+        _prompt = _parts.Box(Left, "プロンプト", "英語で書きます。日本語で書いて、下の「日本語を英語にする」で直すこともできます", () => State.Body, t => State.Body = t, 130);
+        var words = _parts.Row(Left, 8);
+        words.Children.Add(_translate = _parts.Button("日本語を英語にする", () => _ = TranslateAsync()));
+        words.Children.Add(_untranslate = _parts.Button("元に戻す", Untranslate));
+        _untranslate.ToolTip = "英語にする前の文に戻します";
+        words.Children.Add(_translateNote = new TextBlock { Style = _parts.Style("Sub"), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
         _bodyNote = _parts.Text(Left, "Sub", top: 6);
         Left.Children.Add(_variables);
         _warnings = _parts.Text(Left, "Warn", top: 8);
@@ -306,12 +313,35 @@ internal sealed partial class ImageForm
     /// <summary>手持ちのモデルを読み直す。</summary>
     public async Task LoadModelsAsync()
     {
-        var genres = _hub.Setting<Dictionary<string, string>>("lora_genres", []);
-        var models = await Task.Run(() =>
+        var turn = ++_modelsTurn;
+        ModelsFailed = false;
+        var on = await ReadModelsAsync(false);
+        if (turn != _modelsTurn)
+            return;
+        ShowModels(CreateHub.WithArchived(on, _models));
+        var off = await ReadModelsAsync(true); // 退避先は遅い外付けのことがあるので、あとから足す
+        if (turn == _modelsTurn)
+            ShowModels([.. on, .. off]);
+    }
+
+    private int _modelsTurn;
+
+    /// <summary>モデルの一覧を読めなかった（空なのは、モデルがないからではない）。</summary>
+    internal bool ModelsFailed { get; private set; }
+
+    private Task<List<LocalModel>> ReadModelsAsync(bool archived) => Task.Run(() =>
+    {
+        try { return _hub.IsReady ? _hub.Models.List(archived) : []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException)
         {
-            try { return _hub.IsReady ? _hub.Models.List() : []; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException) { return []; }
-        });
+            ModelsFailed = true;
+            return [];
+        }
+    });
+
+    private void ShowModels(List<LocalModel> models)
+    {
+        var genres = _hub.Setting<Dictionary<string, string>>("lora_genres", []);
         _models = [.. models.Select(m => genres.TryGetValue(CreateHub.LoraKey(m.Name), out var g) ? m with { Genre = g } : m)];
         if (State.Checkpoint.Length == 0 && _models.FirstOrDefault(m => m is { Kind: "Checkpoint", Archived: false }) is { } first)
         {
@@ -430,6 +460,7 @@ internal sealed partial class ImageForm
 
     private void ShowBody()
     {
+        ShowTranslate();
         var wild = PromptTags.Wildcards(State.Body);
         _bodyNote.Text = wild.Count > 0 ? string.Join("・", wild.Select(w => $"__{w}__")) + " は、生成するたびに1つの語に変わります。"
             : State.NeedsDraft && State.Body.Length > 0 ? "上の文が変わったので、生成するときにプロンプトを考え直します。" : "";

@@ -102,6 +102,7 @@ pub async fn stop(app: &AppHandle, reason: &str) {
     if state.comfy.is_ours_alive() {
         let _ = state.comfy.stop();
     }
+    crate::ollama_proc::stop();
     // 最後の知らせが届くのを少し待つ
     tokio::time::sleep(Duration::from_millis(200)).await;
     std::process::exit(0);

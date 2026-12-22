@@ -16,6 +16,7 @@ pub mod host;
 mod lifecycle;
 mod materials;
 mod model_parts;
+mod ollama_proc;
 pub mod pipe;
 mod postproc;
 mod progress;
@@ -417,6 +418,17 @@ async fn llm_draft(
         .map_err(|e| e.to_string())
 }
 
+/// プロンプトの日本語の所を英語にする（内容は足さない）。焼成中は断る。
+#[command]
+async fn llm_translate(state: State<'_, AppState>, text: String, base_model: BaseModel) -> Result<String, String> {
+    if state.running.load(Ordering::SeqCst) {
+        return Err("生成中は GPU のメモリを画像に使うため、英語にできません。生成が終わってから試してください".into());
+    }
+    let settings = cfg_settings(&state);
+    let _turn = vram::llm(&settings).await;
+    llm::translate(&settings.llm, base_model, &text).await.map_err(|e| e.to_string())
+}
+
 /// 今の本文の改善案またはバリエーションを LLM に出してもらう。焼成中は断る。
 #[command]
 async fn llm_revise(
@@ -482,6 +494,7 @@ async fn vision_review(state: State<'_, AppState>, id: i64) -> Result<ImageRecor
 /// 指定した接続先で使える LLM モデルの一覧（設定画面用）。
 #[command]
 async fn llm_models(config: LlmConfig) -> Result<Vec<String>, String> {
+    ollama_proc::ensure(&config).await;
     llm::list_models(&config).await.map_err(|e| e.to_string())
 }
 
@@ -999,6 +1012,7 @@ engine_macros::handlers![
     get_settings,
     list_recipes,
     llm_draft,
+    llm_translate,
     llm_revise,
     vision_review,
     llm_models,

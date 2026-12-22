@@ -40,6 +40,13 @@ public static partial class PromptTags
     /// <summary>本文の中の {変数}（出てきた順）。</summary>
     public static List<string> Variables(string text) => [.. Braces().Matches(text).Select(m => m.Groups[1].Value.Trim()).Where(n => n.Length is > 0 and <= 32).Distinct()];
 
+    /// <summary>英語にする日本語があるか（訳さない __名前__・{名前}・&lt;lora:名前:0.8&gt; の中は見ない。llm.rs の protect と同じ）。</summary>
+    public static bool HasJapanese(string text) => Angles().Replace(Braces().Replace(Underscores().Replace(text, " "), " "), " ")
+        .Any(c => c is >= '\u3041' and <= '\u30ff' or >= '\u3400' and <= '\u9fff' or >= '\uff66' and <= '\uff9d');
+
+    [GeneratedRegex("<[A-Za-z]+:[^<>]*>")]
+    private static partial Regex Angles();
+
     /// <summary>本文の中の __ワイルドカード__（出てきた順）。</summary>
     public static List<string> Wildcards(string text) => [.. Underscores().Matches(text).Select(m => m.Groups[1].Value).Distinct()];
 

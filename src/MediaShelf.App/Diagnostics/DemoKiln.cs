@@ -74,6 +74,8 @@ public static class DemoKiln
                     p.ShowQueue();
                 if (tab is "仕上げの値" or "生成の値")
                     p.Image.PoseTab(tab == "生成の値");
+                if (tab is "英語にした" or "英語にできない")
+                    p.Image.PoseTranslate(tab == "英語にした");
                 if (tab is "実写のモデル" or "古いComfyUI")
                     p.Image.PoseNewModel(tab == "古いComfyUI");
                 await p.Pictures;

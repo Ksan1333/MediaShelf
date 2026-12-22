@@ -641,6 +641,35 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    /// <summary>退避先を読み終わるまで、前に読んだ OFF を残す。ON に戻したものは 2 行にしない。</summary>
+    [Fact]
+    public void ArchivedModels_StayUntilReadAgain_WithoutTwins()
+    {
+        static LocalModel M(string name, bool archived) => new("LORA", name, name, 1, null, archived, null);
+        var shown = CreateHub.WithArchived([M("a/one.safetensors", false)], [M("A/One.safetensors", true), M("two.safetensors", true), M("three.safetensors", false)]);
+        Assert.Equal([("a/one.safetensors", false), ("two.safetensors", true)], shown.Select(m => (m.Name, m.Archived)));
+    }
+
+    /// <summary>「日本語を英語にする」は、訳す日本語があるときだけ押せる。頼めなければ、書いた文を残して理由を出す（2026-12-22 ユーザー希望）。</summary>
+    [Fact]
+    public void Translating_NeedsJapanese_AndKeepsTheTextWhenItFails() => Run((shell, hub) =>
+    {
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        var form = page.Image;
+        var button = Descendants<Button>(form.Left).Single(b => b.Content as string == "日本語を英語にする");
+        form.SetBody("red umbrella, __天気__, {場所}, <lora:架空:0.8>");
+        Assert.False(button.IsEnabled);
+        form.SetBody("赤い傘, __天気__");
+        Assert.True(button.IsEnabled);
+        Wait(form.TranslateAsync()); // 見本の生成エンジンは中身がないので、起動できない
+        Assert.Equal("赤い傘, __天気__", form.State.Body);
+        Assert.True(button.IsEnabled);
+        Assert.Contains(((Panel)button.Parent).Children.OfType<TextBlock>(), t => t.Visibility == Visibility.Visible && t.Text.Length > 0);
+        page.Close();
+    });
+
     /// <summary>作例は、記事と同じサイトの https の画像だけ（取り込んだファイルに書かれた、よその場所へつながない）。</summary>
     [Theory]
     [InlineData("https://example.com/a/b.webp", ".webp")]

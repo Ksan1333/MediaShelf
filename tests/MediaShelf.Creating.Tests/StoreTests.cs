@@ -197,6 +197,11 @@ public sealed class StoreTests : IAsyncLifetime
         var models = new ModelFiles(store, trash);
         var on = models.List().Single();
         Assert.Equal(("LORA", "Illustrious/ink.safetensors", "Ink Wash", "絵柄", false), (on.Kind, on.Name, on.Title, on.Genre, on.Archived));
+        // 前に読んだものを覚えていても、付随情報が変わったら読み直す。ON と OFF は別々に読める
+        Assert.Same(on, models.List(false).Single());
+        Assert.Empty(models.List(true));
+        File.WriteAllText(lora + ".civitai.json", """{"modelName":"Ink Wash 2","baseModel":"Illustrious","tags":["style"]}""");
+        Assert.Equal("Ink Wash 2", (on = models.List().Single()).Title);
         await Assert.ThrowsAsync<IOException>(() => models.SetActiveAsync(on, false));
         Assert.NotNull(models.CheckArchive(Path.Combine(comfy, "models", "loras")));
         Assert.Null(models.CheckArchive(archive));

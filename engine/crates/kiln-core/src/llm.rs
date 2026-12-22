@@ -49,6 +49,8 @@ pub enum LlmError {
     NoModel,
     #[error("LLM の応答を読めませんでした: {0}")]
     BadResponse(String),
+    #[error("このモデルは、訳すのを断りました。設定の「作る」の「ローカルLLM」で、別のモデルを選んでください")]
+    Declined,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -134,6 +136,7 @@ pub fn build_chat(cfg: &LlmConfig, system: &str, user: &str, temperature: f32) -
             "messages": messages,
             "stream": false,
             "format": "json",
+            "think": false, // Qwen3.5 などは、考えるだけで何十秒もかかる
             "keep_alive": if cfg.unload_after { "0" } else { "5m" },
             "options": {"temperature": temperature},
         }),
@@ -248,6 +251,9 @@ pub fn extract_content(provider: LlmProvider, body: &Value) -> Option<String> {
     }
 }
 
+/// 答えを待つ長さ（モデルの読み込みも入る）
+const ANSWER: Duration = Duration::from_secs(600);
+
 fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .no_proxy()
@@ -277,6 +283,7 @@ async fn chat(cfg: &LlmConfig, payload: Value) -> Result<String, LlmError> {
     };
     let res = client()
         .post(url(cfg, path))
+        .timeout(ANSWER) // 外付けの HDD にあるモデルは、読み込みだけで 5 分近くかかる
         .json(&payload)
         .send()
         .await
@@ -295,6 +302,114 @@ async fn chat(cfg: &LlmConfig, payload: Value) -> Result<String, LlmError> {
     }
     extract_content(cfg.provider, &body)
         .ok_or_else(|| LlmError::BadResponse("応答に文章がありません".into()))
+}
+
+// ---- 日本語を英語にする（2026-12-22 ユーザー希望） ----
+
+/// 訳してはいけない所（`__ワイルドカード__`・`{変数}`・`<lora:名前:0.8>`）を `[[1]]` の形の印に替える。
+fn protect(text: &str) -> (String, Vec<String>) {
+    let (mut out, mut kept, mut rest) = (String::new(), Vec::new(), text);
+    while let Some(c) = rest.chars().next() {
+        let end = match c {
+            '_' if rest.starts_with("__") => rest[2..].find("__").map(|i| i + 4).filter(|&e| {
+                let inner = &rest[2..e - 2];
+                !inner.is_empty() && !inner.contains('\n') && inner.trim() == inner
+            }),
+            '{' => rest.find('}').map(|i| i + 1).filter(|&e| !rest[1..e].contains('{')),
+            '<' => rest.find('>').map(|i| i + 1).filter(|&e| {
+                rest[1..e].split_once(':').is_some_and(|(kind, _)| !kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphabetic()))
+            }),
+            _ => None,
+        };
+        let n = end.unwrap_or(c.len_utf8());
+        if end.is_some() {
+            kept.push(rest[..n].to_string());
+            out.push_str(&format!("[[{}]]", kept.len()));
+        } else {
+            out.push_str(&rest[..n]);
+        }
+        rest = &rest[n..];
+    }
+    (out, kept)
+}
+
+pub fn translate_system_prompt(base: BaseModel, kept: &[String]) -> String {
+    let format = if base.uses_tags() {
+        "Write it as comma-separated lowercase English tags, one idea per tag, in the order of the original."
+    } else {
+        "Write it as natural English sentences, in the order of the original."
+    };
+    let markers = if kept.is_empty() {
+        String::new()
+    } else {
+        let list: Vec<String> = kept
+            .iter()
+            .enumerate()
+            .map(|(i, k)| format!("[[{}]] = {}", i + 1, k.trim_matches(['_', '{', '}', '<', '>'])))
+            .collect();
+        format!(
+            "\n- Markers such as [[1]] stand for words that must not change. Copy every marker exactly once, in the matching place.\
+             \n- What the markers stand for: {}. Use this only to place them correctly.",
+            list.join("; ")
+        )
+    };
+    format!(
+        "You are a translator for image-generation prompts. Translate the user's text into English.\n\
+         {format}\n\
+         Rules:\n\
+         - Translate everything the user wrote, faithfully. Do not add, soften, omit or explain anything.\n\
+         - Keep parts that are already English exactly as they are, in the same place. Keep weights such as (word:1.2).\n\
+         - Output only the translated prompt. No quotes, no notes, no Japanese.{markers}"
+    )
+}
+
+/// 訳すだけなので、決まった形（JSON）にさせず、続けて押したときに速いようにモデルを 5 分載せておく（生成を始めるときは `vram::comfy` が降ろす）。
+fn build_translate_request(cfg: &LlmConfig, base: BaseModel, text: &str, kept: &[String]) -> Value {
+    let mut payload = build_chat(cfg, &translate_system_prompt(base, kept), text, 0.2);
+    if cfg.provider == LlmProvider::Ollama {
+        if let Some(map) = payload.as_object_mut() {
+            map.remove("format");
+        }
+        payload["keep_alive"] = json!("5m");
+        payload["options"]["num_ctx"] = json!(4096);
+        payload["options"]["num_predict"] = json!(2048);
+    }
+    payload
+}
+
+fn is_japanese(c: char) -> bool {
+    matches!(c, '\u{3041}'..='\u{30ff}' | '\u{3400}'..='\u{9fff}' | '\u{ff66}'..='\u{ff9d}')
+}
+
+/// 答えを確かめて、印を元の言葉に戻す。断られた・訳し残した・印が消えたものは、プロンプトに入れない。
+fn read_translation(content: &str, kept: &[String]) -> Result<String, LlmError> {
+    let text = content.rsplit("</think>").next().unwrap_or("").trim().trim_matches(['"', '`']).trim();
+    let lower = text.to_lowercase().replace('’', "'");
+    if ["i'm sorry", "i am sorry", "sorry,", "i can't", "i cannot", "i'm unable", "i am unable", "i won't", "as an ai"].iter().any(|r| lower.starts_with(r)) {
+        return Err(LlmError::Declined);
+    }
+    if text.is_empty() || text.chars().any(is_japanese) {
+        return Err(LlmError::BadResponse("英語になりませんでした。もう一度試すか、設定の「作る」で別のモデルを選んでください".into()));
+    }
+    let mut out = text.to_string();
+    for (i, k) in kept.iter().enumerate() {
+        let mark = format!("[[{}]]", i + 1);
+        if out.matches(&mark).count() != 1 {
+            return Err(LlmError::BadResponse(format!("訳すときに {k} が抜けました。もう一度試してください")));
+        }
+        out = out.replace(&mark, k);
+    }
+    Ok(out)
+}
+
+/// プロンプトの日本語の所を英語にする。日本語がなければ、そのまま返す。
+pub async fn translate(cfg: &LlmConfig, base: BaseModel, text: &str) -> Result<String, LlmError> {
+    let (marked, kept) = protect(text.trim());
+    if !marked.chars().any(is_japanese) {
+        return Ok(text.trim().to_string());
+    }
+    let content = chat(cfg, build_translate_request(cfg, base, &marked, &kept)).await?;
+    read_translation(&content, &kept)
 }
 
 // ---- 改善案とバリエーション ----
@@ -865,7 +980,6 @@ pub async fn summarize_insight(cfg: &LlmConfig, facts: &str) -> Result<InsightSu
 pub fn build_insight_request(cfg: &LlmConfig, facts: &str) -> Value {
     let mut payload = build_chat(cfg, &insight_system_prompt(), facts, 0.3);
     if cfg.provider == LlmProvider::Ollama {
-        payload["think"] = json!(false);
         payload["options"]["num_ctx"] = json!(8192);
     }
     payload
@@ -1039,6 +1153,30 @@ mod tests {
     fn system_prompt_depends_on_base_model() {
         assert!(system_prompt(BaseModel::Illustrious).contains("Danbooru"));
         assert!(system_prompt(BaseModel::Flux).contains("natural English sentences"));
+    }
+
+    #[test]
+    fn translation_keeps_what_must_not_change() {
+        let (marked, kept) = protect("赤い傘、__天気__、{場所}、<lora:架空:0.8>、(逆光:1.2)、a_b __ {x");
+        assert_eq!(marked, "赤い傘、[[1]]、[[2]]、[[3]]、(逆光:1.2)、a_b __ {x");
+        assert_eq!(kept, ["__天気__", "{場所}", "<lora:架空:0.8>"]);
+        assert_eq!(
+            read_translation("<think>…</think>\"red umbrella, [[1]], [[2]], (backlight:1.2), [[3]]\"", &kept).unwrap(),
+            "red umbrella, __天気__, {場所}, (backlight:1.2), <lora:架空:0.8>"
+        );
+        assert!(read_translation("red umbrella, [[1]], [[3]]", &kept).is_err(), "印が消えた");
+        assert!(read_translation("red 傘", &[]).is_err(), "訳し残し");
+        assert!(matches!(read_translation("I’m sorry, but I can’t help.", &[]), Err(LlmError::Declined)));
+        assert!(translate_system_prompt(BaseModel::Sdxl, &kept).contains("[[2]] = 場所"));
+        assert!(translate_system_prompt(BaseModel::QwenImage, &[]).contains("natural English sentences"));
+    }
+
+    #[test]
+    fn translation_answers_in_plain_text_and_stays_loaded() {
+        let cfg = LlmConfig { model: "m".into(), ..Default::default() };
+        let r = build_translate_request(&cfg, BaseModel::Sdxl, "赤い傘", &[]);
+        assert!(r.get("format").is_none());
+        assert_eq!((&r["think"], &r["keep_alive"]), (&json!(false), &json!("5m")));
     }
 
     #[test]

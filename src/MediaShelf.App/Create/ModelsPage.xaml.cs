@@ -116,38 +116,49 @@ public partial class ModelsPage : UserControl, ICreatePage
     {
         _stale = false;
         var turn = ++_loadTurn;
+        (_readingOn, _readingOff) = (true, true);
+        if (_models.Count == 0)
+            ShowRows(); // 「読み込んでいます」を出す
         try
         {
-            List<LocalModel> models = [];
-            Dictionary<string, KilnUse> usage = [];
-            string? version = null;
-            await Task.Run(() =>
-            {
-                if (_hub.IsReady)
-                {
-                    (models, usage) = (_hub.Models.List(), _hub.Store.Usage());
-                    var genres = _hub.Setting<Dictionary<string, string>>("lora_genres", []); // 自分で決めたジャンル（詳細で選ぶ）
-                    models = [.. models.Select(m => m.Kind == "LORA" && genres.TryGetValue(CreateHub.LoraKey(m.Name), out var g) ? m with { Genre = g } : m)];
-                }
-                version = ComfyUpdate.VersionOf(_hub);
-            });
+            await _hub.UpgradeDatabaseAsync();
+            var (on, usage, version) = await Task.Run(() => (Read(false), _hub.IsReady ? _hub.Store.Usage() : [], ComfyUpdate.VersionOf(_hub)));
             if (turn != _loadTurn)
                 return; // もっと新しい読み込みが始まっている
-            (_models, _usage, _comfyVersion) = (models, usage, version);
+            (_models, _usage, _comfyVersion, _readingOn) = (CreateHub.WithArchived(on, _models), usage, version, false);
+            ShowRows(); // 退避先は遅い外付けのことがあるので、あとから足す
+            var off = await Task.Run(() => Read(true));
+            if (turn != _loadTurn)
+                return;
+            _models = [.. on, .. off];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException or KilnSettingsBrokenException)
         {
             _stale = true;
             _shell.StatusText = "モデルの一覧を読めませんでした: " + e.Message;
         }
+        if (turn != _loadTurn)
+            return;
+        (_readingOn, _readingOff) = (false, false);
+        _stale |= !_hub.IsReady; // 記録をまだ開けなければ、次に開いたときに読み直す
         ShowRows();
+    }
+
+    private bool _readingOn, _readingOff;
+
+    private List<LocalModel> Read(bool archived)
+    {
+        if (!_hub.IsReady)
+            return [];
+        var genres = _hub.Setting<Dictionary<string, string>>("lora_genres", []); // 自分で決めたジャンル（詳細で選ぶ）
+        return [.. _hub.Models.List(archived).Select(m => m.Kind == "LORA" && genres.TryGetValue(CreateHub.LoraKey(m.Name), out var g) ? m with { Genre = g } : m)];
     }
 
     private void ShowRows()
     {
         var (on, off) = (_models.Where(m => !m.Archived).ToList(), _models.Where(m => m.Archived).ToList());
         OnText.Text = $"{on.Count:N0} 件・{Sizes.Text(on.Sum(m => m.Size))}";
-        OffText.Text = off.Count == 0 ? "なし" : $"{off.Count:N0} 件・{Sizes.Text(off.Sum(m => m.Size))}";
+        OffText.Text = off.Count == 0 ? _readingOff ? "読み込んでいます…" : "なし" : $"{off.Count:N0} 件・{Sizes.Text(off.Sum(m => m.Size))}";
         ArchiveText.Text = _hub.IsReady && _hub.Store.ArchiveRoot is { } archive ? archive : "まだ決めていません";
         ArchiveText.ToolTip = ArchiveText.Text;
         var old = ModelFamilies.NeedsNewer([.. on.Where(m => m.Kind == "Checkpoint").Select(m => m.Family)], _comfyVersion);
@@ -176,7 +187,8 @@ public partial class ModelsPage : UserControl, ICreatePage
 
         Heads.Visibility = rows.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         Empty.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        (EmptyTitle.Text, EmptyText.Text) = words.Length > 0 ? ("合うモデルがありません", "検索の語を変えてください。")
+        (EmptyTitle.Text, EmptyText.Text) = _readingOn || _readingOff && TabOff.IsChecked == true ? ("読み込んでいます…", "モデルのファイルを調べています。外付けのドライブにあると、少しかかります。")
+            : words.Length > 0 ? ("合うモデルがありません", "検索の語を変えてください。")
             : !_hub.IsReady || _hub.Store.ModelsRoot is null ? ("モデルのフォルダーがまだありません", "「生成」の準備でComfyUIの場所を決めると、置いてあるモデルがここに並びます。")
             : TabOff.IsChecked == true ? ("OFFのモデルはありません", "使わないモデルのスイッチを切ると、退避先へ移して場所を空けられます。")
             : ("モデルがありません", "「集める」の「サイト」のCivitaiやHugging Faceから、ComfyUIに置けます。");

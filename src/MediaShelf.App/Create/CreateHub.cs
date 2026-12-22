@@ -278,8 +278,32 @@ public sealed partial class CreateHub : ObservableObject
     // ---- 生成の記録の状態 ----
 
     private KilnDbState? _dbState;
+    private long _dbReadAt;
 
-    public KilnDbState DbState => _dbState ??= ReadState();
+    /// <summary>使えると分かったら、もう調べない。使えない間は 2 秒おきに調べ直す（起動の直後に一度開けなかっただけで、ずっと「準備がまだ」と出さない）。</summary>
+    public KilnDbState DbState
+    {
+        get
+        {
+            if (_dbState is not { } known || known != KilnDbState.Ready && Environment.TickCount64 - _dbReadAt > 2000)
+                (_dbState, _dbReadAt) = (known = ReadState(), Environment.TickCount64);
+            return known;
+        }
+    }
+
+    /// <summary>退避先を読み終わるまでの一覧: 今の ON と、前に読んだ OFF（ON に戻したものは除く。同じモデルを 2 行にしない）。</summary>
+    internal static List<LocalModel> WithArchived(List<LocalModel> on, List<LocalModel> before)
+    {
+        var names = on.Select(m => (m.Kind, LoraKey(m.Name))).ToHashSet();
+        return [.. on, .. before.Where(m => m.Archived && !names.Contains((m.Kind, LoraKey(m.Name))))];
+    }
+
+    /// <summary>生成の記録が前の形なら、新しくする（ComfyUI は起動しない）。「生成」を開かなくても、プロンプト・モデル・生成結果を見られるように。</summary>
+    public async Task UpgradeDatabaseAsync()
+    {
+        if (DbState == KilnDbState.Old && HasEngine && await TryAsync(PrepareDatabaseAsync) is { } error)
+            Say(error);
+    }
 
     private KilnDbState ReadState()
     {
