@@ -187,6 +187,7 @@ internal sealed partial class ImageForm
     private void ShowParts(PartsInfo? info)
     {
         _partsPanel.Children.Clear();
+        _partsReady.Children.Clear();
         if (info is null)
             return;
         if (info.NeedsComfy is not null)
@@ -212,26 +213,30 @@ internal sealed partial class ImageForm
             _hub.SaveUi("parts", all);
         }
         var parts = new FormParts(_owner, () => { });
-        parts.Text(_partsPanel, "Sub", "このモデルには、別に読み込むものが必要です。", 12);
+        // そろっていれば、ふだんは触らないので「2 仕上げ」の「生成」のタブに出す。足りないときだけ、モデルのすぐ下に出す
+        var ready = (!info.NeedsTextEncoder || pick.Te.Length > 0) && (!info.NeedsVae || pick.Vae.Length > 0);
+        var to = ready ? _partsReady : _partsPanel;
+        if (!ready)
+            parts.Text(to, "Sub", "このモデルには、別に読み込むものが必要です。", 12);
         if (info.NeedsTextEncoder)
         {
-            parts.Label(_partsPanel, "テキストエンコーダー", 8);
-            parts.Pick(_partsPanel, "テキストエンコーダー", () => [.. info.TextEncoders.Select(t => (t, CreatePages.Short(t)))], () => pick.Te, v => Save(pick with { Te = v }), "まだありません");
-            parts.Help(_partsPanel, "textEncoder");
+            parts.Label(to, "テキストエンコーダー", ready ? 14 : 8);
+            parts.Pick(to, "テキストエンコーダー", () => [.. info.TextEncoders.Select(t => (t, CreatePages.Short(t)))], () => pick.Te, v => Save(pick with { Te = v }), "まだありません");
+            parts.Help(to, "textEncoder");
         }
         if (info.NeedsVae)
         {
-            parts.Label(_partsPanel, "VAE", 8);
-            parts.Pick(_partsPanel, "VAE", () => [.. info.Vaes.Select(t => (t, CreatePages.Short(t)))], () => pick.Vae, v => Save(pick with { Vae = v }), "まだありません");
-            parts.Help(_partsPanel, "vae");
+            parts.Label(to, "VAE", ready ? 14 : 8);
+            parts.Pick(to, "VAE", () => [.. info.Vaes.Select(t => (t, CreatePages.Short(t)))], () => pick.Vae, v => Save(pick with { Vae = v }), "まだありません");
+            parts.Help(to, "vae");
         }
         if (info.Downloads.Length == 0)
             return;
         var get = parts.Button($"Hugging Face から入れる（{string.Join("・", info.Downloads.Select(d => d.File))}）", () => _ = DownloadPartsAsync(info.Downloads));
         (get.HorizontalAlignment, get.Margin) = (HorizontalAlignment.Left, new Thickness(0, 8, 0, 0));
-        _partsPanel.Children.Add(get);
+        to.Children.Add(get);
         if (info.Downloads.Select(d => d.License).FirstOrDefault(l => l?.Contains("非商用") == true) is { } license)
-            parts.Text(_partsPanel, "Sub", $"ライセンス：{license}。仕事や販売するものには使えません", 6);
+            parts.Text(to, "Sub", $"ライセンス：{license}。仕事や販売するものには使えません", 6);
     }
 
     private async Task DownloadPartsAsync(PartFile[] files)

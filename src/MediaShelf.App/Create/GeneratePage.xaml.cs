@@ -63,7 +63,9 @@ public partial class GeneratePage : UserControl, ICreatePage
         hub.PropertyChanged += OnHub;
         hub.SettingsChanged += OnSettings;
         shell.PresetArrived += TakePreset;
-        FormScroll.SizeChanged += (_, _) => FitPrompt();
+        // 欄が増えた・減った（LoRA・足りない部品など）ときと、窓の大きさが変わったときに合わせ直す
+        FormScroll.ScrollChanged += OnRoom;
+        LeftScroll.ScrollChanged += OnRoom;
         Mode = hub.Ui<string>("mode") is { } last && ModeList.Any(m => m.Id == last) ? last : "txt2img";
     }
 
@@ -343,8 +345,14 @@ public partial class GeneratePage : UserControl, ICreatePage
 
     private bool _twoColumns;
 
-    /// <summary>2 列のときは、余った高さをプロンプトの欄に使う。</summary>
-    private void FitPrompt() => _image.PromptHeight = _twoColumns ? Math.Clamp(FormScroll.ActualHeight - 490, 130, 360) : 130;
+    private void OnRoom(object sender, ScrollChangedEventArgs e)
+    {
+        if (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0)
+            FitPrompt();
+    }
+
+    /// <summary>「1 何を作るか」を送らずに見られるように、プロンプトの欄の高さを合わせる。3 枚が並ぶときは、余った高さも使う。</summary>
+    private void FitPrompt() => _image.FitPrompt(_twoColumns ? LeftScroll.ViewportHeight : FormScroll.ViewportHeight - LeftScroll.Padding.Top - LeftScroll.Padding.Bottom - 2, _twoColumns);
 
     // ---- 生成結果 ----
 

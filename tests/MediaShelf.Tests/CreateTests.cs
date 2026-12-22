@@ -569,6 +569,30 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    /// <summary>広い窓では、LoRA があっても長い文を書いても、「1 何を作るか」を送らずに見られる（2026-12-22 ユーザー指定）。</summary>
+    [Theory]
+    [InlineData(1450, 700)]
+    [InlineData(2300, 1250)]
+    public void TheFirstCard_FitsWithoutScrolling(double width, double height) => Run((shell, hub) =>
+    {
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        page.Image.PoseTab(run: true);
+        Assert.Equal(2, page.Image.State.Loras.Count);
+        page.Image.Load(new GeneratePreset { Body = string.Join(", ", Enumerable.Repeat("lighthouse on a cliff", 80)) });
+        var scroll = (ScrollViewer)page.FindName("LeftScroll");
+        for (var i = 0; i < 4; i++) // 欄の高さは、並べたあとに合わせ直す
+        {
+            page.Measure(new Size(width, height));
+            page.Arrange(new Rect(0, 0, width, height));
+            page.UpdateLayout();
+        }
+        Assert.True(scroll.ViewportHeight > 300);
+        Assert.Equal(0, scroll.ScrollableHeight, 1.0);
+        page.Close();
+    });
+
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject =>
         LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(c => (c is T t ? [t] : Array.Empty<T>()).Concat(Descendants<T>(c)));
 

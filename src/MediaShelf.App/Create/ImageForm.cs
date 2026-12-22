@@ -30,7 +30,7 @@ internal sealed partial class ImageForm
     private readonly TextBlock _initText, _draftNote, _bodyNote, _warnings, _alignText, _loraNote, _negative, _negativeNote;
     private readonly Button _undo;
     private readonly TextBox _prompt;
-    private readonly StackPanel _variables = new(), _loras = new(), _hires = new(), _partsPanel = new(), _negativeFields = new();
+    private readonly StackPanel _variables = new(), _loras = new(), _hires = new(), _partsPanel = new(), _partsReady = new(), _negativeFields = new();
 
     public ImageForm(FrameworkElement owner, ShellViewModel shell, CreateHub hub)
     {
@@ -65,20 +65,25 @@ internal sealed partial class ImageForm
         _parts.Number(_parts.Cell(_parts.Row(init), "描き直す強さ（0.05〜1。小さいほどもとの画像に近い）"), "描き直す強さ", 0.05, 1, () => State.InitDenoise, v => State.InitDenoise = v!.Value);
 
         // モデルとLoRA（ユーザー「モデルとLoRAって一緒に出来るのではないか」。LoRA は合うモデルでだけ効くので、並べて選ぶ）
-        _parts.Label(Left, "モデル", 0);
+        _parts.Label(Left, $"モデル（{CreateHelp.Of("model")}）", 0);
         _parts.Pick(Left, "モデル", () => [.. _models.Where(m => m is { Kind: "Checkpoint", Archived: false }).Select(m => (m.Name, m.Title))], () => State.Checkpoint, PickCheckpoint, "モデルを選んでください");
-        _parts.Help(Left, "model");
         _alignText = _parts.Text(Left, "Sub", top: 6);
         _undo = _parts.Button("元に戻す", Undo);
         (_undo.HorizontalAlignment, _undo.Margin) = (HorizontalAlignment.Left, new Thickness(0, 6, 0, 0));
         Left.Children.Add(_undo);
         Left.Children.Add(_partsPanel);
-        _parts.Label(Left, "LoRA（絵柄・キャラクターなどを足すもの）", 10);
-        Left.Children.Add(_loras);
-        _parts.Help(Left, () => State.Loras.Count > 0 ? CreateHelp.Of("lora") : "", 0).Margin = new Thickness(0, 0, 0, 8);
-        var loraRow = _parts.Row(Left);
+        // 足すボタンは見出しの右に置いて、1 行にまとめる（2026-12-22 ユーザー「何を作るかのセクションがスクロール必要になっちゃってる」）
+        var loraHead = new DockPanel { Margin = new Thickness(0, 12, 0, 8) };
+        var loraRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(loraRow, Dock.Right);
+        loraHead.Children.Add(loraRow);
         loraRow.Children.Add(_parts.MenuButton("LoRAを足す", FillLoraMenu));
         loraRow.Children.Add(_parts.MenuButton("組から足す", FillGroups));
+        var loraLabel = _parts.Label(loraHead, "LoRA（絵柄などを足すもの）", 0);
+        (loraLabel.Margin, loraLabel.VerticalAlignment) = (new Thickness(0), VerticalAlignment.Center);
+        Left.Children.Add(loraHead);
+        Left.Children.Add(_loras);
+        _parts.Help(Left, () => State.Loras.Count > 0 ? CreateHelp.Of("lora") : "", 0).Margin = new Thickness(0, 0, 0, 8);
         _loraNote = _parts.Text(Left, "Sub");
 
         Explore = new ExploreForm(owner, hub, hub.Ui<ExploreState>("explore") ?? new ExploreState(), UsableLoras, Fits, () =>
@@ -192,6 +197,7 @@ internal sealed partial class ImageForm
             v => State.WorkflowId = v.Length > 0 ? long.Parse(v, CultureInfo.InvariantCulture) : null);
         // 取り込んだワークフローがなければ、選ぶものがないので出さない（2026-12-19）
         _parts.Refresh += () => flow.Visibility = flowLabel.Visibility = flow.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        running.Children.Add(_partsReady);
         ShowAll();
     }
 
@@ -215,10 +221,20 @@ internal sealed partial class ImageForm
             State.Hires = change(h);
     }
 
-    /// <summary>プロンプトの欄の高さ（長く書くと、ここから広がる）。</summary>
-    public double PromptHeight
+    private const double PromptLeast = 72, PromptUsual = 130;
+
+    /// <summary>
+    /// 「1 何を作るか」が <paramref name="room"/> の高さに収まるように、プロンプトの欄を伸び縮みさせる（LoRA などが増えたら縮め、余ったら広げる）。
+    /// <paramref name="fill"/> なら余りを全部使い、長い文は欄の中で送る。そうでなければふつうの高さまでで、長く書くと欄が広がる。
+    /// </summary>
+    public void FitPrompt(double room, bool fill)
     {
-        set => (_prompt.MinHeight, _prompt.MaxHeight) = (value, Math.Max(286, value));
+        var margin = _prompt.Margin.Top + _prompt.Margin.Bottom;
+        var others = Left.DesiredSize.Height - _prompt.DesiredSize.Height;
+        var height = Math.Clamp(Math.Floor(room - others - margin), PromptLeast, fill ? 360 : PromptUsual);
+        var most = fill ? height : 286;
+        if (_prompt.MinHeight != height || _prompt.MaxHeight != most)
+            (_prompt.MinHeight, _prompt.MaxHeight) = (height, most);
     }
 
     public StackPanel Left { get; } = new();
@@ -337,9 +353,14 @@ internal sealed partial class ImageForm
         ShowAll();
     }
 
-    /// <summary>画面の見本: 「2 仕上げ」の「仕上げ」（高解像度化と動画を入れたところ）・「生成」のタブ。</summary>
+    /// <summary>画面の見本: 「2 仕上げ」の「仕上げ」（高解像度化と動画を入れたところ）・「生成」のタブ（別に読み込むものと LoRA のあるモデル）。</summary>
     internal void PoseTab(bool run)
     {
+        if (run)
+        {
+            State.Loras = [.. _models.Where(m => m.Kind == "LORA" && Fits(m.Name)).Take(2).Select(m => new LoraSpec(m.Name, 0.8))];
+            ShowParts(new PartsInfo(true, true, true, "qwen_image", "qwen_image", ["架空の読み取り.safetensors"], ["架空のVAE.safetensors"], "架空の読み取り.safetensors", "架空のVAE.safetensors", []));
+        }
         (_detailTab, State.ThenClip) = (run ? "run" : "finish", !run);
         State.Hires = run ? null : new HiresSpec(1.5, 0, 0.35, null, "lanczos");
         ShowAll();
