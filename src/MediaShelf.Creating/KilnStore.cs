@@ -331,6 +331,16 @@ public sealed class KilnStore
         return (dot > 0 ? file[..dot] : file).ToLowerInvariant();
     }
 
+    /// <summary>この LoRA を使って生成した画像（採用したものを先に、新しい順）。2026-12-22 ユーザー希望「プロンプトのLoRAではそれを使って生成した画像も出したい」。</summary>
+    public List<KilnImage> ImagesWithLora(string lora, int limit)
+    {
+        if (UsageKey(lora) is not { Length: > 0 } key) return [];
+        var like = "%" + key.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
+        return [.. Many($"SELECT {ImageColumns} FROM images WHERE file_deleted=0 AND instr(reasons,'生成に失敗')=0 AND loras LIKE @1 ESCAPE '\\' ORDER BY verdict='fired' DESC, created_at DESC, id DESC LIMIT @2",
+                ReadImage, like, limit * 4)
+            .Where(i => i.Loras.Any(l => UsageKey(l) == key)).Take(limit)];
+    }
+
     public Dictionary<string, KilnUse> Usage()
     {
         var map = new Dictionary<string, KilnUse>();

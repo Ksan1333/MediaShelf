@@ -21,6 +21,23 @@ namespace MediaShelf.Tests;
 public sealed class CreateRulesTests
 {
     /// <summary>LoRA の語は、配布元のトリガー語の 1 つ目と、セットで入れる語だけ。足りないものだけを足し、外すと消える。</summary>
+    /// <summary>LoRAを足す: 選んだモデルで使えないものも、系統ごとに押せない形で下に出す（2026-12-22 ユーザー「１つしかでない」）。使えるものがなければ、そう書く。</summary>
+    [Fact]
+    public void LoraMenu_ShowsWhyOthersAreMissing() => StaRunner.Run(() =>
+    {
+        LocalModel Lora(string name, ModelFamily? family, string genre) => new("LORA", name, name, 1, null, false, genre) { Family = family };
+        List<LocalModel> loras = [Lora("a.safetensors", ModelFamily.Anima, "絵柄"), Lora("b.safetensors", ModelFamily.Anima, "キャラ"), Lora("s.safetensors", ModelFamily.Sdxl, "絵柄"), Lora("u.safetensors", null, "ポーズ")];
+        string[] Headers(ModelFamily model)
+        {
+            var menu = new ContextMenu();
+            CreatePages.FillLoras(menu, loras, _ => { }, m => ModelFamilies.Fits(model, m.Family), model);
+            return [.. menu.Items.Cast<object>().Select(i => i is MenuItem m ? $"{m.Header}{(m.IsEnabled ? "" : "×")}" : "-")];
+        }
+        Assert.Equal(["絵柄（1）", "ポーズ（1）", "-", "Anima のLoRA（2）・このモデルでは使えません"], Headers(ModelFamily.Sdxl));
+        Assert.Equal(["Z-Image のモデルに合うLoRAはありません（系統が分からないものだけ出しています）×", "ポーズ（1）", "-", "Anima のLoRA（2）・このモデルでは使えません", "SDXL 系のLoRA（1）・このモデルでは使えません"], Headers(ModelFamily.ZImage));
+        return 0;
+    });
+
     [Fact]
     public void PromptText_AddsAndRemovesOnlyTheNeededTags()
     {

@@ -53,13 +53,39 @@ internal static class CreatePages
     }
 
     /// <summary>LoRA を選ぶメニュー（ジャンルごと。ON のものだけ）。</summary>
-    public static void FillLoras(ItemsControl menu, IEnumerable<LocalModel> loras, Action<LocalModel> pick)
+    /// <summary>
+    /// LoRA を選ぶメニュー（ジャンルごと）。<paramref name="usable"/> を渡すと、選んだモデルで使えないものも、系統ごとに押せない形で下に出す
+    /// （2026-12-22 ユーザー「LoRAを足すで１つしかでない」：隠すと、なぜ出ないのかが分からなかった）。
+    /// </summary>
+    public static void FillLoras(ItemsControl menu, IEnumerable<LocalModel> loras, Action<LocalModel> pick, Func<LocalModel, bool>? usable = null, ModelFamily? model = null)
     {
-        foreach (var group in loras.Where(m => m is { Kind: "LORA", Archived: false }).GroupBy(m => m.Genre ?? "そのほか"))
+        var all = loras.Where(m => m is { Kind: "LORA", Archived: false }).ToList();
+        var fits = usable is null ? all : all.Where(usable).ToList();
+        static string Of(ModelFamily f) => ModelFamilies.Label(f) is var name && name.EndsWith('系') ? name + "の" : name + " の";
+        if (usable is not null && fits.All(m => m.Family is null)) // 系統の分からないものは、どのモデルにも出すので、それしかないときも「合うものはない」と書く
+            menu.Items.Add(new MenuItem { Header = (model is { } f ? $"{Of(f)}モデルに合うLoRAはありません" : "このモデルに合うLoRAはありません") + (fits.Count > 0 ? "（系統が分からないものだけ出しています）" : ""), IsEnabled = false });
+        foreach (var group in fits.GroupBy(m => m.Genre ?? "そのほか").OrderBy(g => g.Key == "そのほか" ? 1 : 0).ThenBy(g => Array.IndexOf(LoraInfo.Genres, g.Key)))
         {
-            var sub = new MenuItem { Header = group.Key };
+            var sub = new MenuItem { Header = $"{group.Key}（{group.Count():N0}）" };
             foreach (var m in group.OrderBy(m => m.Title, StringComparer.CurrentCultureIgnoreCase))
-                Add(sub, m.Title, () => pick(m));
+            {
+                var item = Add(sub, m.Family is null && usable is not null ? $"{m.Title}（系統が分からない）" : m.Title, () => pick(m));
+                if (m.Family is null && usable is not null)
+                    item.ToolTip = "配布元の情報などからモデルの系統が分からないので、どのモデルでも出しています。合わないモデルでは効きません";
+            }
+            menu.Items.Add(sub);
+        }
+        var others = usable is null ? [] : all.Where(m => !usable(m) && m.Family is not null).GroupBy(m => m.Family!.Value).OrderByDescending(g => g.Count()).ToList();
+        if (others.Count == 0)
+            return;
+        menu.Items.Add(new Separator());
+        foreach (var group in others)
+        {
+            var sub = new MenuItem { Header = $"{Of(group.Key)}LoRA（{group.Count():N0}）・このモデルでは使えません" };
+            if (menu.TryFindResource("SubtleTextBrush") is System.Windows.Media.Brush subtle)
+                sub.Foreground = subtle;
+            foreach (var m in group.OrderBy(m => m.Title, StringComparer.CurrentCultureIgnoreCase))
+                sub.Items.Add(new MenuItem { Header = m.Title, IsEnabled = false });
             menu.Items.Add(sub);
         }
     }

@@ -454,23 +454,28 @@ public partial class PromptsPage : UserControl, ICreatePage
     }
 
     /// <summary>このプロンプトに近い画像（新しい順に 16 枚）。</summary>
-    private async Task ShotsAsync(string body)
+    private Task ShotsAsync(string body)
     {
         var words = PromptTags.OfImage(body).Take(6).ToArray(); // 品質タグは画像の側で数えないので、入れると 1 枚も合わない
-        if (words.Length == 0)
-            return;
+        return words.Length == 0 ? Task.CompletedTask
+            : SideShotsAsync(() => [.. _hub.Store.Out(new OutFilter(OutTab.Adopted) { Tags = words }, 16).Select(i => i.Image).OfType<KilnImage>()], "このプロンプトに近い画像");
+    }
+
+    /// <summary>右（狭ければ下）に絵を並べる。読めない・1 枚もなければ出さない。</summary>
+    private async Task SideShotsAsync(Func<List<KilnImage>> load, string title)
+    {
         var turn = ++_shotsTurn;
         var items = await Task.Run(() =>
         {
-            try { return _hub.Store.Out(new OutFilter(OutTab.Adopted) { Tags = words }, 16); }
+            try { return load(); }
             catch (SqliteException) { return []; }
         });
         if (items.Count == 0 || turn != _shotsTurn)
             return;
         var label = new TextBlock { Style = (Style)FindResource("FieldLabel"), Margin = new Thickness(0, 0, 0, 6) };
-        FormParts.Fill(label, $"このプロンプトに近い画像（{items.Count:N0} 枚）", (Brush)FindResource("SubtleTextBrush"));
+        FormParts.Fill(label, $"{title}（{items.Count:N0} 枚）", (Brush)FindResource("SubtleTextBrush"));
         var wall = new ShotWall(this, _shell, 200);
-        wall.Show(items.Where(i => i.Image is not null).Select(i => Shot.Of(new ResultItem(i.Image!))));
+        wall.Show(items.Select(i => Shot.Of(new ResultItem(i))));
         Side.Children.Clear();
         Side.Children.Add(label);
         Side.Children.Add(wall);
@@ -609,6 +614,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         BarButton("保存", () => SaveNow(() => lora));
         if (lora.Sidecar is { Url.Length: > 0 } sidecar)
             BarButton("配布元のページを開く", () => CreatePages.OpenUrl(sidecar.Url));
+        SideLoading = SideShotsAsync(() => _hub.Store.ImagesWithLora(lora.Name, 24), "このLoRAで作った画像");
     }
 
     private static async void GuessTriggers(LocalModel lora, TextBox box)

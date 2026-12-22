@@ -150,6 +150,18 @@ public sealed class StoreTests : IAsyncLifetime
         Assert.Equal([2, 5, 3], store.Out(new(OutTab.Rejected), 10).Select(i => i.Image!.Id).OrderBy(i => i == 3 ? 9 : i));
     }
 
+    /// <summary>LoRA の詳細に出す絵: 名前が同じものだけ（ink と inkwell を取り違えない）。採用したものが先。</summary>
+    [RealEngineFact]
+    public void ImagesWithLora_MatchesTheWholeName()
+    {
+        AddImage(1, "cracked", at: 30);
+        AddImage(2, at: 10);
+        Sql("INSERT INTO images(id,path,verdict,positive,checkpoint,loras,rating,created_at,seed) VALUES(3,'p3','fired','x','a/base.safetensors','[\"x/inkwell.safetensors\"]',0,40,-1)");
+        Assert.Equal([2L, 1L], store.ImagesWithLora("ink.safetensors", 10).Select(i => i.Id));
+        Assert.Equal([3L], store.ImagesWithLora("y/inkwell.safetensors", 10).Select(i => i.Id));
+        Assert.Empty(store.ImagesWithLora("none.safetensors", 10));
+    }
+
     [RealEngineFact]
     public void Usage_CountsEachNameOncePerImage()
     {

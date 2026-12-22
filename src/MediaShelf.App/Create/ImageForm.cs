@@ -48,6 +48,7 @@ internal sealed partial class ImageForm
             _ = CheckAsync();
         };
 
+        // 2026-12-22 ユーザーと決めた案 A：上から「モデルとLoRA → プロンプト → 構図」の 1 本の流れ。仕上げと詳しい設定は右（狭ければ下）の欄
         // ---- 左：何を作りますか？ ----
         _parts.Text(Left, "Section", "何を作りますか？", bottom: 10);
         var init = new StackPanel();
@@ -65,26 +66,80 @@ internal sealed partial class ImageForm
         initRow.Children.Add(_parts.Button("生成結果から選ぶ", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
         _parts.Number(_parts.Cell(_parts.Row(init), "描き直す強さ（0.05〜1。小さいほどもとの画像に近い）"), "描き直す強さ", 0.05, 1, () => State.InitDenoise, v => State.InitDenoise = v!.Value);
 
+        // モデルとLoRA（ユーザー「モデルとLoRAって一緒に出来るのではないか」。LoRA は合うモデルでだけ効くので、並べて選ぶ）
+        _parts.Label(Left, "モデル", 0);
+        _parts.Pick(Left, "モデル", () => [.. _models.Where(m => m is { Kind: "Checkpoint", Archived: false }).Select(m => (m.Name, m.Title))], () => State.Checkpoint, PickCheckpoint, "モデルを選んでください");
+        _alignText = _parts.Text(Left, "Sub", top: 6);
+        _undo = _parts.Button("元に戻す", Undo);
+        (_undo.HorizontalAlignment, _undo.Margin) = (HorizontalAlignment.Left, new Thickness(0, 6, 0, 0));
+        Left.Children.Add(_undo);
+        Left.Children.Add(_partsPanel);
+        _parts.Label(Left, "LoRA（絵柄・キャラクターなどを足すもの）", 10);
+        Left.Children.Add(_loras);
+        var loraRow = _parts.Row(Left);
+        loraRow.Children.Add(_parts.MenuButton("LoRAを足す", FillLoraMenu));
+        loraRow.Children.Add(_parts.MenuButton("組から足す", FillGroups));
+        _loraNote = _parts.Text(Left, "Sub");
+
         Explore = new ExploreForm(owner, hub, hub.Ui<ExploreState>("explore") ?? new ExploreState(), UsableLoras, Fits, () =>
         {
             _hub.SaveUi("explore", Explore!.State);
             Changed?.Invoke();
         });
-        _exploreCard = new Border { Margin = new Thickness(0, 0, 0, 14), Child = Explore, Visibility = Visibility.Collapsed };
+        _exploreCard = new Border { Margin = new Thickness(0, 14, 0, 0), Child = Explore, Visibility = Visibility.Collapsed };
         Left.Children.Add(_exploreCard);
 
-        var tools = _parts.Row(Left, 0);
-        tools.Children.Add(_parts.MenuButton("保存したプロンプトから", FillRecipes));
-        tools.Children.Add(_parts.Button("参考画像から", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
+        // プロンプト。見出しの右に、入れるもとを置く
+        var head = new DockPanel { Margin = new Thickness(0, 14, 0, 6) };
+        var from = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        DockPanel.SetDock(from, Dock.Right);
+        head.Children.Add(from);
+        from.Children.Add(_parts.MenuButton("保存したプロンプトから", FillRecipes));
+        from.Children.Add(_parts.Button("参考画像から", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
+        var promptLabel = _parts.Label(head, "プロンプト", 0);
+        (promptLabel.Margin, promptLabel.VerticalAlignment) = (new Thickness(0), VerticalAlignment.Center);
+        Left.Children.Add(head);
         _draftNote = _parts.Text(Left, "Sub");
-        _parts.Label(Left, "プロンプト（このとおりに生成します）", 8);
-        _prompt = _parts.Box(Left, "プロンプト", "英語のタグをカンマで区切って書きます", () => State.Body, t => State.Body = t, 130);
+        _prompt = _parts.Box(Left, "プロンプト", "英語のタグをカンマで区切って書きます。このとおりに生成します", () => State.Body, t => State.Body = t, 130);
         _bodyNote = _parts.Text(Left, "Sub", top: 6);
         Left.Children.Add(_variables);
         _warnings = _parts.Text(Left, "Warn", top: 8);
 
-        _parts.Fold(Left, "プロンプトの道具", out var toolbox, "キャラクター・言葉の組・保存");
-        var toolRow = _parts.Row(toolbox);
+        var sizeRow = _parts.Row(Left, 6);
+        _parts.Choices(_parts.Cell(sizeRow, "構図"), "構図", [("portrait", "縦長"), ("square", "正方形"), ("landscape", "横長")], () => State.Orientation, v => (State.Orientation, State.OrientationPicked, State.Size) = (v, true, null));
+        var size = new StackPanel { Orientation = Orientation.Horizontal }; // 幅と高さは、折り返しても並べておく
+        sizeRow.Children.Add(size);
+        _parts.Number(_parts.Cell(size, "幅"), "幅", 64, 4096, () => State.SizeFor(IsImg2Img).Width, v => State.Size = [Round8(v!.Value), State.SizeFor(IsImg2Img).Height], width: 62);
+        _parts.Number(_parts.Cell(size, "高さ"), "高さ", 64, 4096, () => State.SizeFor(IsImg2Img).Height, v => State.Size = [State.SizeFor(IsImg2Img).Width, Round8(v!.Value)], width: 62);
+
+        // ---- 右：仕上げと詳しい設定 ----
+        _parts.Text(Right, "Section", "仕上げ", bottom: 4);
+        _parts.Switch(Right, "高解像度化（拡大して、もう一度描き込む）", () => State.Hires is not null, on => State.Hires = on ? new HiresSpec(1.5, 0, 0.4, null, Upscalers()[0].Value is "lanczos" ? "lanczos" : Upscalers()[0].Value) : null, top: 6);
+        Right.Children.Add(_hires);
+        var hiresRow = _parts.Row(_hires);
+        _parts.Number(_parts.Cell(hiresRow, "倍率"), "高解像度化の倍率", 1, 4, () => State.Hires?.Scale, v => SetHires(h => h with { Scale = v!.Value }));
+        _parts.Number(_parts.Cell(hiresRow, "2回目の強さ"), "2回目の強さ", 0, 1, () => State.Hires?.Denoise, v => SetHires(h => h with { Denoise = v!.Value }));
+        _parts.Number(_parts.Cell(hiresRow, "2回目のステップ"), "2回目のステップ（0なら同じ）", 0, 150, () => State.Hires?.Steps, v => SetHires(h => h with { Steps = (int)v!.Value }));
+        _parts.Label(_hires, "拡大のしかた", 4);
+        _parts.Pick(_hires, "拡大のしかた", Upscalers, () => State.Hires?.Upscaler ?? "", v => SetHires(h => h with { Upscaler = v }));
+        _parts.Switch(Right, $"採用したらアップスケールもする（×{hub.Setting("upscale_factor", 2.0):0.#}）", () => State.Upscale, v => State.Upscale = v);
+        _parts.Switch(Right, "採用した画像を動画にもする（img2vid）", () => State.ThenClip, v => State.ThenClip = v);
+        var motion = new StackPanel();
+        Right.Children.Add(motion);
+        _parts.Label(motion, "動画にするときの動き（空なら、画像を見てLLMが考えます）", 8);
+        _parts.Box(motion, "動画にするときの動き", "The camera slowly pushes in.", () => State.ClipMotion, t => State.ClipMotion = t);
+        _parts.Refresh += () => motion.Visibility = State.ThenClip ? Visibility.Visible : Visibility.Collapsed;
+
+        // 詳しい設定は 1 つにたたみ、中を札で分ける（前は「プロンプトの道具」「そのほかの設定」「詳しい設定」の 3 か所）
+        _parts.Fold(Right, "詳しい設定", out var detail, "道具・ネガティブ・ステップなど").Margin = new Thickness(0, 16, 0, 0);
+        var (tools, negative, running) = (new StackPanel(), new StackPanel(), new StackPanel());
+        _parts.Choices(detail, "詳しい設定の種類", [("tools", "プロンプトの道具"), ("negative", "ネガティブ"), ("run", "生成")], () => _detailTab, v => _detailTab = v);
+        foreach (var panel in new[] { tools, negative, running })
+            detail.Children.Add(panel);
+        _parts.Refresh += () => (tools.Visibility, negative.Visibility, running.Visibility) =
+            (_detailTab == "tools" ? Visibility.Visible : Visibility.Collapsed, _detailTab == "negative" ? Visibility.Visible : Visibility.Collapsed, _detailTab == "run" ? Visibility.Visible : Visibility.Collapsed);
+
+        var toolRow = _parts.Row(tools, 10);
         toolRow.Children.Add(_parts.MenuButton("キャラクターを足す", FillCharacters));
         toolRow.Children.Add(_parts.MenuButton("ワイルドカードを足す", menu =>
         {
@@ -93,13 +148,12 @@ internal sealed partial class ImageForm
         }));
         toolRow.Children.Add(_parts.Button("このプロンプトを保存", SaveRecipe));
         toolRow.Children.Add(_parts.Button("プロンプトを空にする", () => SetBody("")));
+        _parts.Label(tools, "必ず写っていてほしいもの（品質チェックで確かめます。英語のタグをカンマで区切る）", 10);
+        _parts.Box(tools, "必ず写っていてほしいもの", "umbrella, cat", () => State.KeyTags, t => State.KeyTags = t);
 
-        _parts.Fold(Left, "そのほかの設定", out var more, "必ず入れるもの・ネガティブ");
-        _parts.Label(more, "必ず写っていてほしいもの（品質チェックで確かめます。英語のタグをカンマで区切る）", 0);
-        _parts.Box(more, "必ず写っていてほしいもの", "umbrella, cat", () => State.KeyTags, t => State.KeyTags = t);
-        _parts.Label(more, "ネガティブに足す（入れたくないもの）");
-        _negativeNote = _parts.Text(more, "Sub", bottom: 6);
-        more.Children.Add(_negativeFields);
+        _parts.Label(negative, "ネガティブに足す（入れたくないもの）", 10);
+        _negativeNote = _parts.Text(negative, "Sub", bottom: 6);
+        negative.Children.Add(_negativeFields);
         var chips = _parts.Row(_negativeFields);
         foreach (var (name, tags) in NegativePresets)
             _parts.Chip(chips, name, () => State.NegativePresets.Contains(name), on =>
@@ -113,66 +167,34 @@ internal sealed partial class ImageForm
         _parts.Box(_negativeFields, "自分で書くネガティブ", "空なら、ベースモデルに合わせて自動で入れます", () => State.OwnNegative, t => State.OwnNegative = t, 60);
         var composed = _parts.Button("できあがったプロンプトを見る", () => _ = ShowComposedAsync());
         (composed.HorizontalAlignment, composed.Margin) = (HorizontalAlignment.Left, new Thickness(0, 12, 0, 6));
-        more.Children.Add(composed);
-        _negative = _parts.Text(more, "Sub");
+        negative.Children.Add(composed);
+        _negative = _parts.Text(negative, "Sub");
 
-        // ---- 右：生成の設定 ----
-        _parts.Text(Right, "Section", "生成の設定", bottom: 10);
-        _parts.Label(Right, "モデル", 0);
-        _parts.Pick(Right, "モデル", () => [.. _models.Where(m => m is { Kind: "Checkpoint", Archived: false }).Select(m => (m.Name, m.Title))], () => State.Checkpoint, PickCheckpoint, "モデルを選んでください");
-        _alignText = _parts.Text(Right, "Sub", top: 6);
-        _undo = _parts.Button("元に戻す", Undo);
-        (_undo.HorizontalAlignment, _undo.Margin) = (HorizontalAlignment.Left, new Thickness(0, 6, 0, 0));
-        Right.Children.Add(_undo);
-        Right.Children.Add(_partsPanel);
-        _parts.Label(Right, "ベースモデル");
-        _parts.Pick(Right, "ベースモデル", () => CreatePages.BaseModels, () => State.BaseModel, v => (State.BaseModel, State.Size) = (v, null));
-        var sizeRow = _parts.Row(Right, 6);
-        _parts.Choices(_parts.Cell(sizeRow, "構図"), "構図", [("portrait", "縦長"), ("square", "正方形"), ("landscape", "横長")], () => State.Orientation, v => (State.Orientation, State.OrientationPicked, State.Size) = (v, true, null));
-        var size = new StackPanel { Orientation = Orientation.Horizontal }; // 幅と高さは、折り返しても並べておく
-        sizeRow.Children.Add(size);
-        _parts.Number(_parts.Cell(size, "幅"), "幅", 64, 4096, () => State.SizeFor(IsImg2Img).Width, v => State.Size = [Round8(v!.Value), State.SizeFor(IsImg2Img).Height], width: 62);
-        _parts.Number(_parts.Cell(size, "高さ"), "高さ", 64, 4096, () => State.SizeFor(IsImg2Img).Height, v => State.Size = [State.SizeFor(IsImg2Img).Width, Round8(v!.Value)], width: 62);
-        _parts.Label(Right, "LoRA（絵柄・キャラクターなどを足すもの）", 10);
-        Right.Children.Add(_loras);
-        var loraRow = _parts.Row(Right);
-        loraRow.Children.Add(_parts.MenuButton("LoRAを足す", menu => CreatePages.FillLoras(menu, UsableLoras(), m => AddLora(m.Name, null))));
-        loraRow.Children.Add(_parts.MenuButton("組から足す", FillGroups));
-        _loraNote = _parts.Text(Right, "Sub");
-        _parts.Switch(Right, "高解像度化（拡大して、もう一度描き込む）", () => State.Hires is not null, on => State.Hires = on ? new HiresSpec(1.5, 0, 0.4, null, Upscalers()[0].Value is "lanczos" ? "lanczos" : Upscalers()[0].Value) : null);
-        Right.Children.Add(_hires);
-        var hiresRow = _parts.Row(_hires);
-        _parts.Number(_parts.Cell(hiresRow, "倍率"), "高解像度化の倍率", 1, 4, () => State.Hires?.Scale, v => SetHires(h => h with { Scale = v!.Value }));
-        _parts.Number(_parts.Cell(hiresRow, "2回目の強さ"), "2回目の強さ", 0, 1, () => State.Hires?.Denoise, v => SetHires(h => h with { Denoise = v!.Value }));
-        _parts.Number(_parts.Cell(hiresRow, "2回目のステップ"), "2回目のステップ（0なら同じ）", 0, 150, () => State.Hires?.Steps, v => SetHires(h => h with { Steps = (int)v!.Value }));
-        _parts.Label(_hires, "拡大のしかた", 4);
-        _parts.Pick(_hires, "拡大のしかた", Upscalers, () => State.Hires?.Upscaler ?? "", v => SetHires(h => h with { Upscaler = v }));
-        _parts.Switch(Right, $"採用したらアップスケールもする（×{hub.Setting("upscale_factor", 2.0):0.#}）", () => State.Upscale, v => State.Upscale = v);
-        _parts.Switch(Right, "採用した画像を動画にもする（img2vid）", () => State.ThenClip, v => State.ThenClip = v);
-
-        _parts.Fold(Right, "詳しい設定", out var detail, "ステップ・CFG・シードなど");
+        _parts.Label(running, "ベースモデル（モデルを選ぶと合わせます）", 10);
+        _parts.Pick(running, "ベースモデル", () => CreatePages.BaseModels, () => State.BaseModel, v => (State.BaseModel, State.Size) = (v, null));
         var auto = _parts.Button("おすすめの設定にする", () => _ = AlignAsync(State.Checkpoint));
-        auto.HorizontalAlignment = HorizontalAlignment.Left;
-        detail.Children.Add(auto);
-        var numbers = _parts.Row(detail);
+        (auto.HorizontalAlignment, auto.Margin) = (HorizontalAlignment.Left, new Thickness(0, 10, 0, 0));
+        running.Children.Add(auto);
+        var numbers = _parts.Row(running);
         _parts.Number(_parts.Cell(numbers, "ステップ数"), "ステップ数", 1, 150, () => State.Steps, v => State.Steps = (int)v!.Value);
         _parts.Number(_parts.Cell(numbers, "CFG"), "CFG", 1, 30, () => State.Cfg, v => State.Cfg = v!.Value);
         _parts.Number(_parts.Cell(numbers, "Clip skip"), "Clip skip", 1, 12, () => State.ClipSkip, v => State.ClipSkip = (int)v!.Value);
-        _parts.Label(detail, "サンプラー", 8);
-        _parts.Pick(detail, "サンプラー", () => [.. Samplers.Append(State.Sampler).Distinct().Select(s => (s, s))], () => State.Sampler, v => State.Sampler = v);
-        _parts.Label(detail, "スケジューラー");
-        _parts.Pick(detail, "スケジューラー", () => [.. Schedulers.Append(State.Scheduler).Distinct().Select(s => (s, s))], () => State.Scheduler, v => State.Scheduler = v);
-        _parts.Label(detail, "シード（空なら毎回新しく。同じ番号なら同じ絵になります）");
-        _parts.Box(detail, "シード", "毎回新しく", () => State.Seed?.ToString(CultureInfo.InvariantCulture) ?? "", t => State.Seed = ulong.TryParse(t.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var s) ? s : null);
-        var flowLabel = _parts.Label(detail, "ワークフロー（設定の「作る」で取り込んだもの）");
-        var flow = _parts.Pick(detail, "ワークフロー", () => [("", "標準（MediaShelfが組む）"), .. Workflows()], () => State.WorkflowId?.ToString(CultureInfo.InvariantCulture) ?? "",
+        _parts.Label(running, "サンプラー", 8);
+        _parts.Pick(running, "サンプラー", () => [.. Samplers.Append(State.Sampler).Distinct().Select(s => (s, s))], () => State.Sampler, v => State.Sampler = v);
+        _parts.Label(running, "スケジューラー");
+        _parts.Pick(running, "スケジューラー", () => [.. Schedulers.Append(State.Scheduler).Distinct().Select(s => (s, s))], () => State.Scheduler, v => State.Scheduler = v);
+        _parts.Label(running, "シード（空なら毎回新しく。同じ番号なら同じ絵になります）");
+        _parts.Box(running, "シード", "毎回新しく", () => State.Seed?.ToString(CultureInfo.InvariantCulture) ?? "", t => State.Seed = ulong.TryParse(t.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var s) ? s : null);
+        var flowLabel = _parts.Label(running, "ワークフロー（設定の「作る」で取り込んだもの）");
+        var flow = _parts.Pick(running, "ワークフロー", () => [("", "標準（MediaShelfが組む）"), .. Workflows()], () => State.WorkflowId?.ToString(CultureInfo.InvariantCulture) ?? "",
             v => State.WorkflowId = v.Length > 0 ? long.Parse(v, CultureInfo.InvariantCulture) : null);
         // 取り込んだワークフローがなければ、選ぶものがないので出さない（2026-12-19）
         _parts.Refresh += () => flow.Visibility = flowLabel.Visibility = flow.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        _parts.Label(detail, "動画にするときの動き（空なら、画像を見てLLMが考えます）");
-        _parts.Box(detail, "動画にするときの動き", "The camera slowly pushes in.", () => State.ClipMotion, t => State.ClipMotion = t);
         ShowAll();
     }
+
+    /// <summary>詳しい設定で開いている札（画面を閉じるまで覚える）。</summary>
+    private string _detailTab = "tools";
 
     private IEnumerable<(string, string)> Workflows()
     {
@@ -506,6 +528,9 @@ internal sealed partial class ImageForm
 
     /// <summary>選んでいるモデルで使える LoRA か。Anima と SDXL 系のように系統が違うと、エラーにはならずに効かないだけなので、初めから使わない。</summary>
     private bool Fits(string lora) => ModelFamilies.Fits(Find("Checkpoint", State.Checkpoint)?.Family, Find("LORA", lora)?.Family);
+
+    private void FillLoraMenu(ContextMenu menu) =>
+        CreatePages.FillLoras(menu, _models, m => AddLora(m.Name, null), m => ModelFamilies.Fits(Find("Checkpoint", State.Checkpoint)?.Family, m.Family), Find("Checkpoint", State.Checkpoint)?.Family);
 
     internal IReadOnlyList<LocalModel> UsableLoras() => [.. _models.Where(m => m.Kind == "LORA" && ModelFamilies.Fits(Find("Checkpoint", State.Checkpoint)?.Family, m.Family))];
 
