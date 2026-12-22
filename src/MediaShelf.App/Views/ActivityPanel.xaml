@@ -33,8 +33,8 @@
             <DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.45" Color="Black" />
         </Border.Effect>
         <StackPanel>
-            <!-- 裏の作業の列（列に作業がある間だけ）。押すと、待っている・休んでいる・終わったものも出す -->
-            <DockPanel Margin="0,0,0,10" Visibility="{Binding Jobs.HasWork, Converter={StaticResource BoolToVisibility}}">
+            <!-- 裏の作業の列（列に作業がある間と、一覧を開いている間）。押すと、待っている・休んでいる・終わったものも出す -->
+            <DockPanel Margin="0,0,0,10" Visibility="{Binding Jobs.ShowsHeader, Converter={StaticResource BoolToVisibility}}">
                 <Button x:Name="RestAllButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Click="OnRestAll"
                         Visibility="{Binding Jobs.IsOpen, Converter={StaticResource BoolToVisibility}}" Content="すべて休む ▾" AutomationProperties.Name="すべて休む">
                     <Button.ContextMenu>

@@ -409,22 +409,38 @@ public sealed partial class LibraryService
     /// ライブラリのファイルなら、ライブラリからも除く。
     /// </summary>
     public DuplicateRecycleResult RecycleDuplicates(IReadOnlyList<DuplicateRemoval> removals, IProgress<(int Done, int Total, string Current)>? progress = null,
-        CancellationToken cancellationToken = default) => ChangingFiles(() => RecycleDuplicatesCore(removals, progress, cancellationToken));
+        CancellationToken cancellationToken = default, JobReads? reads = null) => reads is null
+        ? ChangingFiles(() => RecycleDuplicatesCore(removals, progress, cancellationToken, null))
+        : RecycleDuplicatesCore(removals, progress, cancellationToken, reads);
 
+    /// <param name="reads">
+    /// 裏の作業の列に乗せるとき: 1 件ごとに、先にディスクの順番、次に鍵（ChangingFiles）をもらう。鍵を持ったまま順番を待つと、ほかの削除や移動まで待たせる。
+    /// 始まる前に止めると OperationCanceledException。
+    /// </param>
     private DuplicateRecycleResult RecycleDuplicatesCore(IReadOnlyList<DuplicateRemoval> removals, IProgress<(int Done, int Total, string Current)>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, JobReads? reads)
     {
+        T Turn<T>(IEnumerable<string> paths, Func<T> work)
+        {
+            if (reads is null)
+                return work();
+            T result = default!;
+            reads.Recycle(paths, () => result = ChangingFiles(work));
+            return result;
+        }
         var recycled = new List<DuplicateFile>();
         var failed = new List<DuplicateRecycleFailure>();
         // 同じ回に移すものは、残す側として数えない（組の全部を移さないため）
         var removing = removals.Select(r => r.File.FullPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var libraryRoots = LibraryRootsOnline();
-        var policies = GetFolderPolicies();
         var cancelled = false;
         // 2026-11-22: 移す前に、DB から外す予定として覚える（DB が使用中で外せなかった・途中で落ちたときに、あとで ReconcileRecycledDuplicates が直す。
         // 移さなかったファイルはまだあるので、直すときに覚えから外れる）
         var planned = removals.Select(r => r.File.FullPath).ToList();
-        RememberPendingRecycles(planned);
+        var (libraryRoots, policies) = Turn(planned.Take(1), () =>
+        {
+            RememberPendingRecycles(planned);
+            return (LibraryRootsOnline(), GetFolderPolicies());
+        });
         CrashLog.Write($"重複のごみ箱: {removals.Count:N0} 件を移し始めた"); // 2026-11-22: 落ちたときに、移している最中か・DB の更新中かを見分ける
         for (var i = 0; i < removals.Count; i++)
         {
@@ -439,9 +455,12 @@ public sealed partial class LibraryService
             string? reason;
             try
             {
-                var kept = LibraryPlace(libraryRoots, file.FullPath) is { } place && policies.Resolve(place.RootId, place.RelativePath).Handling == FolderHandling.Keep;
-                reason = kept ? "保管フォルダーのファイルは移しません"
-                    : RecycleOneDuplicate(file, KeepCandidates(keep, similar).Where(k => !removing.Contains(k.FullPath)).ToList(), cancellationToken, similar);
+                reason = Turn(keep.Select(k => k.FullPath).Prepend(file.FullPath), () =>
+                {
+                    var kept = LibraryPlace(libraryRoots, file.FullPath) is { } place && policies.Resolve(place.RootId, place.RelativePath).Handling == FolderHandling.Keep;
+                    return kept ? "保管フォルダーのファイルは移しません"
+                        : RecycleOneDuplicate(file, KeepCandidates(keep, similar).Where(k => !removing.Contains(k.FullPath)).ToList(), cancellationToken, similar);
+                });
             }
             catch (OperationCanceledException)
             {
@@ -463,7 +482,9 @@ public sealed partial class LibraryService
             // 2026-11-22: 1 回だけ試す（使用中なら 30 秒ほどであきらめ、覚えた分をあとで直す）。前は 3 回・90 秒ほど待ち、そのあいだ次に押した分も待たせていた
             // （2026-11-21 22:17〜22:30 に AI のタグ付けと同時に移したとき、毎回 90 秒待って失敗し、移したファイルが DB に残った）
             var watch = Stopwatch.StartNew();
-            (_, removedWorks) = ForgetRecycled(recycled.Select(f => f.FullPath).ToList(), libraryRoots);
+            // 止めたあとでも外すので、順番はもらわない（鍵だけ）
+            (_, removedWorks) = reads is null ? Forget() : ChangingFiles(Forget);
+            (int, IReadOnlyList<string>) Forget() => ForgetRecycled(recycled.Select(f => f.FullPath).ToList(), libraryRoots);
             ForgetPendingRecycles(planned);
             if (recycled.Count > 0)
                 CrashLog.Write($"重複のごみ箱: ライブラリから外した（作品ごと外した {removedWorks.Count:N0} 作品・{watch.Elapsed.TotalSeconds:0.0} 秒）");

@@ -29,6 +29,7 @@ public sealed class PageColumns : Panel
     public static readonly DependencyProperty GapProperty = Register(nameof(Gap), 12.0);
     public static readonly DependencyProperty RowGapProperty = Register(nameof(RowGap), 12.0);
     public static readonly DependencyProperty FillProperty = Register(nameof(Fill), ColumnFill.Even);
+    public static readonly DependencyProperty KeepPlacesProperty = Register(nameof(KeepPlaces), false);
     public static readonly DependencyProperty FitToCountProperty = Register(nameof(FitToCount), false);
     public static readonly DependencyProperty StretchLastProperty = Register(nameof(StretchLast), false);
     public static readonly DependencyProperty NarrowBelowProperty = Register(nameof(NarrowBelow), 0.0);
@@ -68,6 +69,16 @@ public sealed class PageColumns : Panel
     public double RowGap { get => (double)GetValue(RowGapProperty); set => SetValue(RowGapProperty, value); }
 
     public ColumnFill Fill { get => (ColumnFill)GetValue(FillProperty); set => SetValue(FillProperty, value); }
+
+    /// <summary>
+    /// <see cref="ColumnFill.Shortest"/> で一度決めた列を、カードが増減するか列の数が変わるまで変えない
+    /// （高さが 1px 変わっただけで、うしろのカードが全部ほかの列へ移るため）。
+    /// </summary>
+    public bool KeepPlaces { get => (bool)GetValue(KeepPlacesProperty); set => SetValue(KeepPlacesProperty, value); }
+
+    private List<UIElement> _keptCards = [];
+    private int[] _keptColumns = [];
+    private int _keptCount;
 
     /// <summary>列の数を、中のカードの数までにする（少ないときは 1 枚を広くする）。</summary>
     public bool FitToCount { get => (bool)GetValue(FitToCountProperty); set => SetValue(FitToCountProperty, value); }
@@ -126,7 +137,11 @@ public sealed class PageColumns : Panel
     private double Place(int count, double column, bool measure, Action<UIElement, Rect> put)
     {
         var children = InternalChildren.Cast<UIElement>().Where(c => c.Visibility != Visibility.Collapsed).ToList();
-        var free = children.Count(c => GetColumn(c) is null);
+        var freeCards = children.Where(c => GetColumn(c) is null).ToList();
+        var free = freeCards.Count;
+        var keeps = KeepPlaces && Fill == ColumnFill.Shortest;
+        var kept = keeps && _keptCount == count && _keptCards.SequenceEqual(freeCards) ? _keptColumns : null;
+        var chosen = new int[free];
         var bottoms = new double[count]; // それぞれの列の、次に置く高さ
         var last = new int[count];
         Array.Fill(last, -1);
@@ -175,11 +190,14 @@ public sealed class PageColumns : Panel
             }
             else
             {
-                var at = Fill == ColumnFill.Even ? index * count / free : Array.IndexOf(bottoms, bottoms.Min());
+                var at = chosen[index] = kept?[index] ?? (Fill == ColumnFill.Even ? index * count / free : Array.IndexOf(bottoms, bottoms.Min()));
                 Add(child, at, 1, bottoms[at], Height(child, 1, bottoms[at]));
                 index++;
             }
         }
+
+        if (keeps && measure && kept is null)
+            (_keptCards, _keptColumns, _keptCount) = (freeCards, chosen, count);
 
         var total = placed.Count == 0 ? 0 : bottoms.Max() - RowGap;
         for (var i = 0; i < placed.Count; i++)

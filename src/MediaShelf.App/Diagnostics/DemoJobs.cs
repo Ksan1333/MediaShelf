@@ -3,7 +3,7 @@ using MediaShelf.Core.Jobs;
 
 namespace MediaShelf.App.Diagnostics;
 
-/// <summary>裏の作業の列の見本（架空の作業。--dialog jobs で開いた列、jobs-closed で閉じた列）。</summary>
+/// <summary>裏の作業の列の見本（架空の作業。--dialog jobs で開いた列、jobs-closed で閉じた列、jobs-ended で全部終わった列）。</summary>
 internal static class DemoJobs
 {
     public static void Pose(ShellViewModel shell, bool open)
@@ -27,6 +27,16 @@ internal static class DemoJobs
         queue.SetConditions(new() { Gaming = true });
         queue.AddOnce("登録した作品に AI のタグを付ける", JobPriority.New, Work(other, 18, "24 / 130 件"));
         shell.Jobs.IsOpen = open;
+        shell.Jobs.Update();
+    }
+
+    /// <summary>開いている間に、列の作業が全部なくなったところ（列に乗らない作業が、まだ動いている）。</summary>
+    public static void PoseEnded(ShellViewModel shell)
+    {
+        var job = shell.Jobs.Queue.AddOnce("重複ファイル 12 件をごみ箱へ移す", JobPriority.Started, _ => Task.CompletedTask);
+        SpinWait.SpinUntil(() => job.IsEnded, TimeSpan.FromSeconds(5));
+        shell.BeginActivity("「架空のゲーム」を展開中…").Percent = 40;
+        shell.Jobs.IsOpen = true;
         shell.Jobs.Update();
     }
 }

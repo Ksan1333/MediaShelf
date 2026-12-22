@@ -35,7 +35,7 @@ public sealed partial class JobsViewModel : ObservableObject
 
     /// <summary>列の欄を開いている（閉じている間は、今までどおり動いている作業だけのパネル）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(OpenMark))]
+    [NotifyPropertyChangedFor(nameof(OpenMark), nameof(ShowsHeader))]
     public partial bool IsOpen { get; set; }
 
     /// <summary>見出しの右の印。</summary>
@@ -44,10 +44,13 @@ public sealed partial class JobsViewModel : ObservableObject
     /// <summary>終わっていない作業がある（パネルを出す）。</summary>
     public bool HasWork => Running.Rows.Count + Waiting.Rows.Count + Resting.Rows.Count > 0;
 
+    /// <summary>見出し（一覧を開く・閉じる）を出すか。開いている間は、作業が全部なくなっても出す（閉じられるように）。</summary>
+    public bool ShowsHeader => HasWork || IsOpen;
+
     public bool IsRestingAll => Queue.IsRestingAll;
 
-    /// <summary>「動いている 2・待っている 4・休んでいる 1」（ない段は書かない）。</summary>
-    public string Summary => string.Join("・", new[] { Running, Waiting, Resting }.Where(s => s.Rows.Count > 0).Select(s => $"{s.Title} {s.Rows.Count:N0}"));
+    /// <summary>「動いている 2・待っている 4・休んでいる 1」（ない段は書かない）。全部なくなったら「終わった 3」。</summary>
+    public string Summary => string.Join("・", (HasWork ? [Running, Waiting, Resting] : new[] { Ended }).Where(s => s.Rows.Count > 0).Select(s => $"{s.Title} {s.Rows.Count:N0}"));
 
     /// <summary>並び・状態が変わったあと（画面のスレッドで呼ぶ）。</summary>
     internal event Action? Updated;
@@ -99,6 +102,7 @@ public sealed partial class JobsViewModel : ObservableObject
         Resting.Show(this, jobs.Where(j => j.State == JobState.Resting));
         Ended.Show(this, jobs.Where(j => j.IsEnded).OrderByDescending(j => j.UpdatedUtc));
         OnPropertyChanged(nameof(HasWork));
+        OnPropertyChanged(nameof(ShowsHeader));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(IsRestingAll));
         Updated?.Invoke();

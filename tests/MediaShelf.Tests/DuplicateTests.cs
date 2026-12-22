@@ -962,6 +962,37 @@ public sealed class DuplicateTests : IDisposable
         Assert.False(shell.IsRecyclingDuplicates);
     }
 
+    /// <summary>列で待っている間に止めると、1 件も移さず、選んだまま残る。すべて休ませている間も、ほかの操作は待たせない。</summary>
+    [Fact]
+    public async Task Page_RecyclingWaitsInTheQueue_WithoutHoldingTheLibrary()
+    {
+        var photo = Bytes(3000, 9);
+        foreach (var i in Enumerable.Range(0, 2))
+            Write(Path.Combine(_root, $"写し{i}", "a.jpg"), photo);
+        var shell = new ShellViewModel(_library, new Opener(), new Dialogs());
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "重複");
+        shell.AddDuplicateFolderPath(_root);
+        shell.FindDuplicates();
+        Assert.Single(shell.DuplicateGroups).Files[1].IsChecked = true;
+        shell.Jobs.Queue.RestAll(TimeSpan.FromHours(1));
+
+        var recycling = shell.RecycleDuplicatesCommand.ExecuteAsync(null);
+        for (var i = 0; i < 500 && shell.Jobs.Queue.Jobs is not [{ State: JobState.Resting }]; i++)
+            await Task.Delay(20);
+        var job = Assert.Single(shell.Jobs.Queue.Jobs);
+        Assert.Equal((JobState.Resting, "すべて休んでいます"), (job.State, job.Reason));
+        await Task.Run(() => _library.ReconcileRecycledDuplicates()).WaitAsync(TimeSpan.FromSeconds(20)); // 鍵を使うほかの操作
+        Assert.False(recycling.IsCompleted);
+
+        shell.Jobs.Queue.Stop(job);
+        await recycling.WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Empty(_recycleBin.Recycled);
+        Assert.Contains("ごみ箱へ移すのをやめました", shell.StatusText);
+        Assert.True(Assert.Single(shell.DuplicateGroups).Files[1].IsChecked);
+        Assert.Empty(shell.Activities);
+        Assert.False(shell.IsRecyclingDuplicates);
+    }
+
     /// <summary>重複のファイルは作成日時も持つ（段階②の「日時（作成）」で、コピーより先にあったほうを残すのに使う）。</summary>
     [Fact]
     public void Library_ReadsTheCreationTime()
@@ -1841,6 +1872,14 @@ public sealed class DuplicateTests : IDisposable
         for (var i = 0; i < 500 && !shell.Activities.Any(a => a.Text.Contains("順番を待っています", StringComparison.Ordinal)); i++)
             await Task.Delay(20);
         Assert.Contains(shell.Activities, a => a.Text.Contains("順番を待っています", StringComparison.Ordinal));
+        // 2026-12-22: どちらも「裏の作業」の列に入る（右下のパネルの、列の外に出さない）
+        Assert.All(shell.Activities, a => Assert.True(a.IsQueued));
+        var jobs = shell.Jobs.Queue.Jobs;
+        Assert.Equal(["重複ファイル 1 件をごみ箱へ移す", "重複ファイル 1 件をごみ箱へ移す"], jobs.Select(j => j.Name));
+        for (var i = 0; i < 500 && jobs[1].State != JobState.Waiting; i++)
+            await Task.Delay(20);
+        Assert.Equal((JobState.Running, JobState.Waiting, "ごみ箱を使っている作業のあと"), (jobs[0].State, jobs[1].State, jobs[1].Reason));
+
         Assert.Equal([$"　－ {Path.Combine(_root, "二")}　1 件（3.9 KB）"], dialogs.Details!.Skip(1).Take(1)); // あとから押した分の確認
 
         release.Set();

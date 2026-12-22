@@ -721,6 +721,8 @@ public static class SnapshotScenario
                     MaskMirrorPaths(shell);
                 }
             }
+            if (options.Dialog == "jobs-ended")
+                DemoJobs.PoseEnded(shell);
             if (options.Dialog is "jobs" or "jobs-closed")
                 DemoJobs.Pose(shell, open: options.Dialog == "jobs");
             if (options.Dialog == "ai-age"

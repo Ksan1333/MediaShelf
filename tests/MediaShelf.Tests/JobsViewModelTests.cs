@@ -55,6 +55,26 @@ public sealed class JobsViewModelTests
         Assert.Equal(JobState.Done, first.State);
     }
 
+    /// <summary>開いている間に作業が全部なくなっても、閉じるボタンが残る（2026-12-22 ユーザー指摘「全ての作業がなくなったら閉じれない」）。</summary>
+    [Fact]
+    public async Task Header_StaysUntilTheListIsClosed()
+    {
+        await using var queue = new JobQueue();
+        var jobs = new JobsViewModel(queue);
+        Assert.False(jobs.ShowsHeader);
+        var job = queue.AddOnce("架空の作業", JobPriority.Started, turns => Task.Delay(Timeout.Infinite, turns.Cancel));
+        jobs.Update();
+        jobs.ToggleOpenCommand.Execute(null);
+        Assert.Equal((true, "動いている 1"), (jobs.ShowsHeader, jobs.Summary));
+
+        queue.Stop(job);
+        await job.Completion;
+        jobs.Update();
+        Assert.Equal((false, true, "終わった 1"), (jobs.HasWork, jobs.ShowsHeader, jobs.Summary));
+        jobs.ToggleOpenCommand.Execute(null);
+        Assert.False(jobs.ShowsHeader);
+    }
+
     [Fact]
     public async Task Viewing_RestsNewWork_ButNotWhatTheOwnerStarted()
     {

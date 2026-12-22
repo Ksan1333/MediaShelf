@@ -110,6 +110,24 @@ public sealed class PageColumnsTests : IDisposable
         Assert.Equal([0, 0, 32, 64], places.Select(p => p.Y));
     });
 
+    /// <summary>覚えた列は、高さが変わっても変えない。カードが減るか、列の数が変わったら決め直す。</summary>
+    [Fact]
+    public void Shortest_CanKeepTheColumns() => OnUi(() =>
+    {
+        var cards = new[] { Card(50), Card(50), Card(50), Card(50) };
+        var panel = With(new PageColumns { Fill = ColumnFill.Shortest, KeepPlaces = true }, cards);
+        Assert.Equal([0, 632, 0, 632], Arrange(panel, 1252).Select(p => p.X));
+        cards[0].MinHeight = 51;
+        panel.InvalidateMeasure();
+        var places = Arrange(panel, 1252);
+        Assert.Equal([0, 632, 0, 632], places.Select(p => p.X));
+        Assert.Equal([0, 0, 63, 62], places.Select(p => p.Y));
+        panel.Children.RemoveAt(3);
+        Assert.Equal([0, 632, 632], Arrange(panel, 1252).Select(p => p.X));
+        Assert.All(Arrange(panel, 994), p => Assert.Equal(0, p.X));
+        Assert.Equal([0, 632, 632], Arrange(panel, 1252).Select(p => p.X));
+    });
+
     [Fact]
     public void Rows_AlignTheHeightOfEachRow() => OnUi(() =>
     {
@@ -257,6 +275,49 @@ public sealed class PageColumnsTests : IDisposable
         UiThread.Layout(view, Ordinary, 800);
         AssertOneColumn(head);
         AssertOneColumn(groups);
+    });
+
+    /// <summary>選んで札が付いても、組のカードは動かない（2026-12-22 ユーザー指摘「重複をタップしたとき、並びが変わってしまうのやめてほしい」）。</summary>
+    [Theory]
+    [InlineData("mp3")] // 1 行ずつの組
+    [InlineData("jpg")] // 絵のカードの組
+    public void Duplicates_StayInPlaceWhenPicked(string type) => OnUi(() =>
+    {
+        var root = _temp.Combine("E", "架空の重複");
+        for (var i = 1; i <= 9; i++)
+            foreach (var folder in new[] { "元", "写し", "控え" }.Take(i % 3 == 0 ? 3 : 2))
+            {
+                Directory.CreateDirectory(Path.Combine(root, folder));
+                File.WriteAllBytes(Path.Combine(root, folder, $"架空{i}.{type}"), [.. Enumerable.Repeat((byte)i, 1000 + i)]);
+            }
+        var (view, shell) = Open("重複");
+        shell.AddDuplicateFolderPath(root);
+        shell.FindDuplicates();
+        Assert.Equal(9, shell.DuplicateGroups.Count);
+        foreach (var width in new double[] { Maximized, 1600, Ordinary })
+        {
+            UiThread.Layout(view, width, 1392);
+            var groups = All<PageColumns>((DependencyObject)view.FindPart("DuplicateGroupList")!).First();
+            var before = Places(groups);
+            // 覚えた列は、その場で決め直したときと同じ（かたよったまま覚えていない）
+            groups.KeepPlaces = false;
+            UiThread.Layout(view, width, 1392);
+            Assert.Equal(before, Places(groups));
+            groups.KeepPlaces = true;
+            UiThread.Layout(view, width, 1392);
+            foreach (var group in shell.DuplicateGroups)
+            {
+                var file = group.Files[^1];
+                var files = group.Files.ToList();
+                file.IsChecked = true;
+                UiThread.Layout(view, width, 1392);
+                Assert.Equal(before, Places(groups));
+                Assert.Equal(files, group.Files);
+                file.IsChecked = false;
+                UiThread.Layout(view, width, 1392);
+                Assert.Equal(before, Places(groups));
+            }
+        }
     });
 
     [Fact]

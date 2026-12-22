@@ -43,6 +43,11 @@ public sealed class JobReads(JobTurns turns)
     /// <summary>2 台を使うもの（写す・読み比べる）は、両方のディスクの順番を同時にもらう。</summary>
     public void Read(IEnumerable<string> paths, Action read) => turns.Run([.. paths.SelectMany(JobDisks.For).DistinctBy(r => r.Key)], read);
 
+    /// <summary>重複をごみ箱へ移すもの。先に押した分が終わってから、次の分を移す（作品への影響は、その順で数えて確かめている）。</summary>
+    public void Recycle(IEnumerable<string> paths, Action move) => turns.Run([RecycleBin, .. paths.SelectMany(JobDisks.For).DistinctBy(r => r.Key)], move);
+
+    private static readonly JobResource RecycleBin = new("recycle-bin", 1, "ごみ箱");
+
     /// <summary>読んだあとの計算も重いもの（画像を並べて縮めるなど）。</summary>
     public void ReadHeavy(string path, Action read) => turns.Run([.. JobDisks.For(path), JobResource.HeavyCpu], read);
 }

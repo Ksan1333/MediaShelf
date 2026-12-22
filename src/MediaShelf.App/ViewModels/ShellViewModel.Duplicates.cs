@@ -1348,9 +1348,6 @@ public partial class ShellViewModel
     /// <summary>ごみ箱へ移している（順番を待っている）ファイル（2026-11-21。あとから移す分の確認で、作品ごと消えるかの数に入れる）。</summary>
     private readonly HashSet<string> _duplicateRecyclingPaths = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>ごみ箱へ移す操作は 1 つずつ（あとから押した分は、前の分が終わってから移す。2026-11-21）。</summary>
-    private readonly SemaphoreSlim _duplicateRecycleGate = new(1, 1);
-
     /// <summary>確認・順番待ち・移している最中のごみ箱へ移す操作の数。</summary>
     private int _duplicateRecycleBatches;
 
@@ -1416,46 +1413,47 @@ public partial class ShellViewModel
 
             // 2026-11-20 重複画面の段階①: 右下のパネルの「中止」で途中でやめられる（移し終えたものはそのまま。ごみ箱から戻せる）。
             // 2026-11-21: 中止は操作ごと（順番を待っている分は、待っている間に中止すると 1 件も移さない）
-            var cancel = new CancellationTokenSource();
-            var waiting = _duplicateRecycleGate.CurrentCount == 0;
+            // 2026-12-22 ユーザー指摘「ゴミ箱へ移す動作が裏の作業に入っておらず、外側に出てる」: 裏の作業の列に乗せる（前の分が終わるまでは、列で待つ）
+            var cancel = new CancellationTokenSource(); // 列に入れてすぐ（job を受け取る前）の「中止」も効くように
+            var waiting = _duplicateRecycleBatches > 1;
             var activity = BeginActivity(waiting ? $"重複ファイル {removals.Count:N0} 件をごみ箱へ移す順番を待っています（前の分のあとで移します）" : "重複ファイルをごみ箱へ移しています…",
-                new RelayCommand(() =>
-                {
-                    try
-                    {
-                        cancel.Cancel();
-                    }
-                    catch (ObjectDisposedException)
-                    {
-                    }
-                }));
+                new RelayCommand(cancel.Cancel));
             try
             {
-                await _duplicateRecycleGate.WaitAsync(cancel.Token);
-                try
+                JobTurns? running = null;
+                ExceptionDispatchInfo? thrown = null;
+                var progress = new ThrottledProgress<(int Done, int Total, string Current)>(p =>
                 {
-                    activity.Text = "重複ファイルをごみ箱へ移しています…";
-                    var progress = new ThrottledProgress<(int Done, int Total, string Current)>(p =>
+                    activity.Text = $"重複ファイルをごみ箱へ移しています（{p.Done:N0} / {p.Total:N0} 件）";
+                    activity.Detail = p.Current;
+                    activity.Percent = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
+                    running?.Report(activity.Percent, $"{p.Done:N0} / {p.Total:N0} 件");
+                });
+                var job = Jobs.Queue.AddOnce($"重複ファイル {removals.Count:N0} 件をごみ箱へ移す", JobPriority.Started, turns =>
+                {
+                    running = turns;
+                    try
                     {
-                        activity.Text = $"重複ファイルをごみ箱へ移しています（{p.Done:N0} / {p.Total:N0} 件）";
-                        activity.Detail = p.Current;
-                        activity.Percent = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
-                    });
-                    result = await Task.Run(() => _library.RecycleDuplicates(removals, progress, cancel.Token));
-                }
-                finally
-                {
-                    _duplicateRecycleGate.Release();
-                }
-            }
-            catch (OperationCanceledException) when (result is null)
-            {
-                StatusText = $"ごみ箱へ移すのをやめました（順番を待っていた {removals.Count:N0} 件は移していません）";
+                        using var either = CancellationTokenSource.CreateLinkedTokenSource(turns.Cancel, cancel.Token);
+                        result = _library.RecycleDuplicates(removals, progress, either.Token, new JobReads(turns));
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        thrown = ExceptionDispatchInfo.Capture(ex); // 列のやり直しに任せない（移したものを、もう一度移そうとする）
+                        throw new JobFailedException(ex.Message);
+                    }
+                    return Task.CompletedTask;
+                });
+                activity.Job = job;
+                using (cancel.Token.Register(() => Jobs.Queue.Stop(job)))
+                    await job.Completion;
+                thrown?.Throw();
+                if (result is null)
+                    StatusText = $"ごみ箱へ移すのをやめました（順番を待っていた {removals.Count:N0} 件は移していません）";
             }
             finally
             {
                 EndActivity(activity);
-                cancel.Dispose();
             }
         }
         finally
