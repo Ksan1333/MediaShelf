@@ -214,19 +214,16 @@ public sealed partial class ShellViewModel
         var node = new SideTreeNode(SideNodeKind.Group, header, header, toolTip: toolTip) { Glyph = glyph, IsExpanded = !_closedGroups.Contains(header) };
         node.PropertyChanged += (_, e) =>
         {
-            // 閉じたまとまりは覚える（2026-12-16: サイドバーにお気に入りとタブも並ぶので、使わないまとまりを閉じたままにできるように）
+            // 閉じたまとまりは覚える
             if (e.PropertyName == nameof(SideTreeNode.IsExpanded) && (node.IsExpanded ? _closedGroups.Remove(header) : _closedGroups.Add(header)))
-            {
-                RefreshNavSections();
                 SaveSettings();
-            }
         };
         foreach (var child in children)
             node.Children.Add(child);
         return node;
     }
 
-    /// <summary>左のツリーで閉じてあるまとまり（お気に入り・登録したフォルダー・PC）。</summary>
+    /// <summary>画面の中のツリーで閉じてあるまとまり（お気に入り・登録したフォルダー・PC）。サイドバーの見出しは閉じない。</summary>
     private readonly HashSet<string> _closedGroups = [];
 
     private static SideTreeNode FolderNode(string path, string name, string? toolTip = null, string? glyph = null) =>

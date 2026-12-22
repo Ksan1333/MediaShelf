@@ -24,19 +24,6 @@ public partial class SidebarPane : ShellPage
         e.Handled = true;
     }
 
-    /// <summary>見出し（お気に入り・ライブラリ・集める・作る・ツール・PC）を押した: そのまとまりを閉じる・開く。</summary>
-    private void OnNavSectionClick(object sender, MouseButtonEventArgs e)
-    {
-        var section = (sender as FrameworkElement)?.DataContext switch
-        {
-            CollectionViewGroup { Name: string name } => name,
-            SideSection side => side.Name,
-            _ => null,
-        };
-        if (section is not null && DataContext is ShellViewModel shell)
-            shell.ToggleNavSection(section);
-    }
-
     private static IReadOnlyList<WorkRow>? RowsForCollection(object sender, DragEventArgs e) =>
         sender is FrameworkElement { DataContext: NavItem { IsCollections: true } } ? ShellView.DraggedRows(e) : null;
 

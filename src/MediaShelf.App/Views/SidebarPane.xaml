@@ -90,32 +90,11 @@
                 </DataTemplate.Triggers>
             </DataTemplate>
 
-            <!-- 見出し（お気に入り・ライブラリ・集める・作る・ツール・PC）。押すと、そのまとまりを閉じる・開く -->
+            <!-- 見出し（お気に入り・ライブラリ・集める・作る・ツール・PC） -->
             <DataTemplate x:Key="SideSectionHeader">
-                <StackPanel x:Name="Header" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnNavSectionClick" ToolTip="押すと閉じる・開く">
+                <StackPanel x:Name="Header">
                     <Border Height="1" Margin="8,7,8,0" Background="{DynamicResource BorderBrush}" />
-                    <DockPanel Margin="10,8,12,4">
-                        <TextBlock DockPanel.Dock="Right" FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}">
-                            <TextBlock.Visibility>
-                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.WhenClosed}">
-                                    <Binding Path="Name" />
-                                    <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                    <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                </MultiBinding>
-                            </TextBlock.Visibility>
-                        </TextBlock>
-                        <!-- 2026-12-16: 閉じている間は、中の項目の数も出す -->
-                        <TextBlock DockPanel.Dock="Right" Margin="0,0,6,0" Text="{Binding ItemCount}" FontSize="12" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}">
-                            <TextBlock.Visibility>
-                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.WhenClosed}">
-                                    <Binding Path="Name" />
-                                    <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                    <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                </MultiBinding>
-                            </TextBlock.Visibility>
-                        </TextBlock>
-                        <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SubtleTextBrush}" />
-                    </DockPanel>
+                    <TextBlock Margin="10,8,12,4" Text="{Binding Name}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SubtleTextBrush}" />
                 </StackPanel>
                 <DataTemplate.Triggers>
                     <!-- 閉じている間は見出しの文字を出さない（アイコンだけ）。同日ユーザー希望「サイドバーの閉じた時のアイコンの位置は閉じてないときと同じ高さにおいて」で、見出しの高さは残す -->
@@ -255,13 +234,6 @@
                             <TreeView x:Name="PinnedTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding PinnedFolders}" AutomationProperties.Name="お気に入りのフォルダー"
                                       MaxHeight="{Binding ViewportHeight, ElementName=SideScroll}"
                                       AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop">
-                                <TreeView.Visibility>
-                                    <MultiBinding Converter="{x:Static views:NavSectionVisibility.Instance}">
-                                        <Binding Path="PinnedSection.Name" />
-                                        <Binding Path="ClosedNavSections" />
-                                        <Binding Path="IsSidebarCollapsed" />
-                                    </MultiBinding>
-                                </TreeView.Visibility>
                                 <TreeView.Resources>
                                     <themes:RowColors />
                                 </TreeView.Resources>
@@ -275,7 +247,7 @@
                              ItemContainerStyle="{StaticResource SideNavItem}" ItemTemplate="{StaticResource SideNavRow}">
                         <ListBox.GroupStyle>
                             <GroupStyle HeaderTemplate="{StaticResource SideSectionHeader}">
-                                <!-- 2026-12-16: 見出しを押すと、そのまとまりを閉じる・開く（お気に入り・PC・タブも並ぶので、低い窓ではすぐいっぱいになるため） -->
+                                <!-- 既定の形は項目を右に 5 ずらすので、使わない -->
                                 <GroupStyle.ContainerStyle>
                                     <Style TargetType="GroupItem">
                                         <Setter Property="Template">
@@ -283,15 +255,7 @@
                                                 <ControlTemplate TargetType="GroupItem">
                                                     <StackPanel>
                                                         <ContentPresenter />
-                                                        <ItemsPresenter>
-                                                            <ItemsPresenter.Visibility>
-                                                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.Instance}">
-                                                                    <Binding Path="Name" />
-                                                                    <Binding Path="DataContext.ClosedNavSections" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                                                    <Binding Path="DataContext.IsSidebarCollapsed" RelativeSource="{RelativeSource AncestorType=UserControl}" />
-                                                                </MultiBinding>
-                                                            </ItemsPresenter.Visibility>
-                                                        </ItemsPresenter>
+                                                        <ItemsPresenter />
                                                     </StackPanel>
                                                 </ControlTemplate>
                                             </Setter.Value>
@@ -306,13 +270,6 @@
                         <TreeView x:Name="DiskTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding PcDrives}" AutomationProperties.Name="PC のドライブ"
                                   MaxHeight="{Binding ViewportHeight, ElementName=SideScroll}"
                                   AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop">
-                            <TreeView.Visibility>
-                                <MultiBinding Converter="{x:Static views:NavSectionVisibility.Instance}">
-                                    <Binding Path="PcSection.Name" />
-                                    <Binding Path="ClosedNavSections" />
-                                    <Binding Path="IsSidebarCollapsed" />
-                                </MultiBinding>
-                            </TreeView.Visibility>
                             <TreeView.Resources>
                                 <themes:RowColors />
                             </TreeView.Resources>

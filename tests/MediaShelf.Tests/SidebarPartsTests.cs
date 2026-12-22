@@ -55,7 +55,7 @@ public sealed class SidebarPartsTests : IDisposable
         Assert.Single(shell.DiskTree[0].Children);
     }
 
-    /// <summary>閉じたまとまり（ツリーのお気に入り・左の一覧のツール）は、次に起動しても閉じたまま。</summary>
+    /// <summary>閉じたまとまり（画面の中のツリーのお気に入り）は、次に起動しても閉じたまま。</summary>
     [Fact]
     public async Task ClosedGroups_StayClosedAfterARestart()
     {
@@ -64,14 +64,10 @@ public sealed class SidebarPartsTests : IDisposable
         await shell.RefreshPinnedAsync(force: true);
         Assert.True(shell.DiskTree[0].IsExpanded);
         shell.DiskTree[0].IsExpanded = false;
-        shell.ToggleNavSection("ツール");
 
         var again = CreateShell();
         await again.RefreshPinnedAsync(force: true);
         Assert.False(again.DiskTree[0].IsExpanded);
-        Assert.Contains("ツール", again.ClosedNavSections);
-        again.ToggleNavSection("ツール");
-        Assert.DoesNotContain("ツール", CreateShell().ClosedNavSections);
     }
 
     /// <summary>
@@ -99,11 +95,15 @@ public sealed class SidebarPartsTests : IDisposable
         }
         Assert.Equal("架空の棚 A", Assert.Single(shell.PinnedFolders).Header);
 
-        shell.ToggleNavSection("お気に入り");
-        shell.ToggleNavSection("PC");
+        // 見出しを押しても閉じない（2026-12-22）。前の版で閉じたものも出す
+        foreach (var group in shell.DiskTree)
+            group.IsExpanded = false;
+        foreach (var heading in Inside(side).OfType<TextBlock>().Where(t => t.DataContext is SideSection or CollectionViewGroup).ToList())
+            heading.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
         UiThread.Layout(view, 1400, 1400);
-        Assert.False(Shown((UIElement)view.FindPart("PinnedTreeView")!));
-        Assert.False(Shown((UIElement)view.FindPart("DiskTreeView")!));
+        Assert.True(Shown((UIElement)view.FindPart("PinnedTreeView")!));
+        Assert.True(Shown((UIElement)view.FindPart("DiskTreeView")!));
+        Assert.Contains(Inside(side).OfType<TextBlock>(), t => t.Text == "生成" && Shown(t));
 
         // 閉じている間はアイコンだけ。フォルダーが見えないので、一覧の画面の左にツリーを出す
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "メディア別");

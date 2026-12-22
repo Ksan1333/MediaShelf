@@ -1,7 +1,7 @@
 namespace MediaShelf.App.ViewModels;
 
 /// <summary>サイドバーの、フォルダーを並べるまとまりの見出し（項目の見出しと同じ形で出す）。</summary>
-public sealed record SideSection(string Name, int ItemCount);
+public sealed record SideSection(string Name);
 
 // ---- サイドバーのフォルダーと、画面の左の目次 ----
 // サイドバーはどの画面でも同じ並び: ホーム・お気に入り・ライブラリ・集める・作る・ツール・PC・設定
@@ -19,9 +19,9 @@ public sealed partial class ShellViewModel
     /// <summary>PC のドライブ。</summary>
     public System.Collections.ObjectModel.ObservableCollection<SideTreeNode> PcDrives => FoldersOf(PcGroup);
 
-    public SideSection PinnedSection => new(PinnedGroup, PinnedFolders.Count);
+    public SideSection PinnedSection => new(PinnedGroup);
 
-    public SideSection PcSection => new(PcGroup, PcDrives.Count);
+    public SideSection PcSection => new(PcGroup);
 
     private System.Collections.ObjectModel.ObservableCollection<SideTreeNode> FoldersOf(string group) => DiskTree.FirstOrDefault(n => n.Key == group)?.Children ?? [];
 

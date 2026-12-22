@@ -235,7 +235,6 @@ public sealed partial class ShellViewModel : ObservableObject
         DateRail = view.DateRail;
         _libraryHome.Path = string.IsNullOrWhiteSpace(view.LibraryHome) ? null : view.LibraryHome;
         _closedGroups.UnionWith(view.ClosedSideGroups ?? []);
-        RefreshNavSections();
         KeyMap = new KeyMap(view.Keys);
         _recentFolders.AddRange(view.RecentFolders ?? []);
         _lastDuplicates = view.LastDuplicates;
