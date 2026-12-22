@@ -58,7 +58,7 @@ pub struct ComfyProcess {
     inner: Arc<Mutex<Inner>>,
     log: Arc<Mutex<LogBuffer>>,
     /// 必要になったときの自動の起動（[`crate::comfy_demand`]）を止めている。
-    /// Kiln から起動した ComfyUI が落ちた・利用者が止めたときに立て、「ComfyUI を起動する」を押したときに下ろす
+    /// Kiln から起動した ComfyUI が落ちた・利用者が止めたときに立て、利用者が生成・予約・起動を頼んだときに下ろす
     auto_blocked: Arc<AtomicBool>,
 }
 
@@ -88,7 +88,7 @@ impl ComfyProcess {
         self.auto_blocked.load(Ordering::SeqCst)
     }
 
-    /// 自動の起動をまた許す（利用者が「ComfyUI を起動する」を押したとき）。
+    /// 自動の起動をまた許す（利用者が、起動や、ComfyUI の要ることを頼んだとき）。
     pub fn allow_auto(&self) {
         self.auto_blocked.store(false, Ordering::SeqCst);
     }

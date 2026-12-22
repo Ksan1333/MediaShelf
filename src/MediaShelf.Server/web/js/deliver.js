@@ -2,7 +2,7 @@
 // この端末から頼んだ分を覚えておき、PC でできあがったら、オフライン保存の並びに足す。iOS の Web は裏で動けないので、画面を開いている間だけ。
 // モバイル通信では送らない（家か、「今は Wi-Fi」を押したときだけ）。
 import { net, store } from './api.js';
-import { desk, findWorks } from './desk.js';
+import { desk, findWorks, readPages } from './desk.js';
 import { toast } from './files.js';
 import { enqueue, enqueueMedia, offlineSupported, queue, saved } from './offline.js';
 import { onShelf } from './saved.js';
@@ -59,13 +59,19 @@ async function check() {
     const list = wanted(), made = list.find((w) => w.type === 'create'), asked = list.filter((w) => w.type === 'collect');
     if (made) {
       const now = await desk('create');
-      await take((await desk('create-results', { since: made.at })).items);
+      await take((await readPages('create-results', { since: made.at }, { want: Infinity })).items);   // 一度に届くのは 60 件まで
       // 準備・生成・予約が残っていなければ、受け取り終わり（始まった直後の空きを終わりと間違えないよう、少し待つ）
       if (!now.run.active && !now.queue && Date.now() - made.asked > 15000) done.push(made);
     }
     if (asked.length) {
       const jobs = await desk('jobs');
-      const got = asked.map((w) => [w, jobs.arrived.find((a) => a.source === w.source && a.id === w.id)?.work]).filter(([, work]) => work);
+      const arrived = [...jobs.arrived], since = Math.min(...asked.map((w) => w.asked)) - 36e5;   // PC の時計とのずれは 1 時間まで見る
+      // 届いた一覧は新しい順に 60 件ずつ。まとめて頼むと、先に届いたものが 2 つ目から後ろへ回る
+      for (let r = jobs; r.arrived.length && arrived.length < r.total && new Date(r.arrived.at(-1).at) > since && asked.some((w) => !arrived.some((a) => a.source === w.source && a.id === w.id));) {
+        r = await desk('jobs', { offset: arrived.length });
+        arrived.push(...r.arrived);
+      }
+      const got = asked.map((w) => [w, arrived.find((a) => a.source === w.source && a.id === w.id)?.work]).filter(([, work]) => work);
       if (got.length) await take(await findWorks(got.map(([, work]) => work)));
       done.push(...got.map(([w]) => w), ...asked.filter((w) => jobs.problems.some((j) => j.source === w.source && j.id === w.id)));
     }

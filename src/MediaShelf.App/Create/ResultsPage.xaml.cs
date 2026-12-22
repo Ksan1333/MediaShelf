@@ -33,6 +33,8 @@ public partial class ResultsPage : UserControl, ICreatePage
     private List<ResultLine> _lines = [];
     private OutFilter _filter = new(OutTab.All);
     private ResultItem? _anchor;
+    /// <summary>選んでいた絵がなくなったときの、その場所（次に選ぶまで）。</summary>
+    private int? _gap;
     private bool _shown, _stale = true;
     private int _asked;
 
@@ -164,6 +166,13 @@ public partial class ResultsPage : UserControl, ICreatePage
                 return kept;
             })];
             var stay = _items.ToHashSet();
+            if (_anchor is { } last && !stay.Contains(last))
+            {
+                // 選んでいた絵がなくなった（ごみ箱・除外）。矢印は、その場所から続ける
+                var before = old.Values.ToList();
+                _gap = before.Take(before.IndexOf(last)).Count(stay.Contains);
+                _anchor = null;
+            }
             foreach (var gone in old.Values.Where(i => !stay.Contains(i)))
                 gone.IsSelected = false;
             int[] numbers = [counts.Adopted + counts.Refs, counts.Adopted, counts.Refs, counts.Explore, counts.Clips, counts.Rejected];
@@ -372,6 +381,7 @@ public partial class ResultsPage : UserControl, ICreatePage
 
     internal void Select(ResultItem item, ModifierKeys keys = ModifierKeys.None)
     {
+        _gap = null;
         if (keys.HasFlag(ModifierKeys.Shift) && _anchor is { } from && _items.IndexOf(from) is >= 0 and var a)
         {
             var b = _items.IndexOf(item);
@@ -437,8 +447,12 @@ public partial class ResultsPage : UserControl, ICreatePage
                 return true;
             case Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End:
                 var at = _anchor is { } anchor ? _items.IndexOf(anchor) : -1;
-                var next = at < 0 ? 0 : key switch
+                var next = key switch
                 {
+                    // 選んでいた絵がなくなったあとは、空いた場所のすぐ前・すぐ後ろへ
+                    Key.Left or Key.Up when at < 0 && _gap is { } gap => gap - 1,
+                    Key.Right or Key.Down when at < 0 && _gap is { } gap => gap,
+                    not Key.End when at < 0 => 0,
                     Key.Left => at - 1,
                     Key.Right => at + 1,
                     Key.Home => 0,
@@ -587,7 +601,7 @@ public partial class ResultsPage : UserControl, ICreatePage
                 CreatePages.Add(menu, "この画像で img2img", () => _detail.UseAsImage(item, "img2img"));
                 CreatePages.Add(menu, "この画像を動画にする", () => _detail.UseAsImage(item, "img2vid"));
             }
-            CreatePages.Add(menu, "プロンプトをコピー", () => CreatePages.Copy(item.Prompt));
+            CreatePages.Add(menu, "プロンプトをコピー", () => _shell.StatusText = CreatePages.CopyText(item.Prompt, "プロンプト")).IsEnabled = item.Prompt.Length > 0;
             CreatePages.Add(menu, "プロンプトを保存…", () => _ = _detail.KeepPromptAsync(item)).IsEnabled = item.Prompt.Length > 0;
             menu.Items.Add(new Separator());
         }

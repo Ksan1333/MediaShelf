@@ -2,14 +2,14 @@
 // #/create 頼む・進み具合・できたばかりの絵、#/create/results 生成結果。考えるのも生成するのも PC。
 // 「仕上げ」のタブは PC の「2 仕上げ」と同じ値（2026-12-22 ユーザー「GOからも同じ操作ができるようにしてほしい」）。説明の文も PC から届いたものを出す。
 import { bindDeliver, deliverRow, want } from './deliver.js';
-import { desk, dropBroken, isTurn, kindIcon, newTurn, problem, ready, say, sheet, STARTING, thumb } from './desk.js';
+import { desk, dropBroken, isTurn, kindIcon, newTurn, problem, readPages, ready, say, sheet, STARTING, thumb } from './desk.js';
 import { openWork } from './files.js';
 import { icon } from './icons.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, esc, markSlot, setScreen } from './main.js';
 import { offlineAction } from './saved.js';
 
 const F = { draft: null, tab: 'finish' };   // 書きかけ（ほかの画面へ行っても残す）
-let R = { kind: '', items: [], total: 0 };
+let R = { kind: '', items: [], next: 0 };
 const SHAPES = [['portrait', '縦長'], ['landscape', '横長'], ['square', '正方形']];
 const TABS = [['finish', '仕上げ'], ['tools', 'プロンプトの道具'], ['negative', 'ネガティブ'], ['run', '生成']];
 const GATES = [['strict', '厳しめ'], ['standard', '標準'], ['lenient', 'ゆるめ']];
@@ -265,15 +265,12 @@ async function showResults() {
   const el = setScreen(`${top('生成結果')}<div class="chips tight">${[['', '絵'], ['clip', '動画']].map(([k, l]) => `<button class="chip" data-kind="${k}" aria-pressed="${k === R.kind}">${l}</button>`).join('')}</div>
     <div data-body><p class="note">読み込んでいます…</p></div>`, true);
   const body = el.querySelector('[data-body]');
-  el.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => { R = { kind: b.dataset.kind, items: [], total: 0 }; showResults(); }));
+  el.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => { R = { kind: b.dataset.kind, items: [], next: 0 }; showResults(); }));
   async function load(more = false) {
     const want = more ? R.items.length + 60 : Math.max(60, R.items.length);
-    let items = more ? R.items : [], r;
+    let r, items, next;
     try {
-      do {
-        r = await desk('create-results', { kind: R.kind, offset: items.length }, { waiting: () => { if (isTurn(t)) body.innerHTML = STARTING; }, alive: () => isTurn(t) });
-        items = [...items, ...r.items];
-      } while (items.length < want && items.length < r.total && r.items.length);
+      ({ r, items, next } = await readPages('create-results', { kind: R.kind }, { ...(more ? R : {}), want, waiting: () => { if (isTurn(t)) body.innerHTML = STARTING; }, alive: () => isTurn(t) }));
     } catch (e) {
       if (!isTurn(t)) return;
       body.innerHTML = problem(e.message);
@@ -281,8 +278,8 @@ async function showResults() {
       return;
     }
     if (!isTurn(t)) return;
-    R.items = items; R.total = r.total;
-    const left = r.total - items.length;
+    R.items = items; R.next = next;
+    const left = r.total - next;
     body.innerHTML = r.hidden ? HIDDEN : r.total ? `<p class="note" style="margin:0 4px 12px">${r.total.toLocaleString()} 件</p><div class="dgrid">${items.map(tileHtml).join('')}</div>${left > 0 ? `<p style="text-align:center;margin:20px 0"><button class="btn" data-act="next">続きを出す（あと ${left.toLocaleString()} 件）</button></p>` : ''}`
       : `<div class="empty">${icon.image(40)}<h2>${R.kind ? '動画' : '絵'}はまだありません</h2><p>${R.kind ? '動画は、PC の「作る › 生成」で作れます。' : '「作る」で頼むと、ここに並びます。'}</p></div>`;
     body.querySelector('[data-act="next"]')?.addEventListener('click', () => load(true));

@@ -204,6 +204,25 @@ export const progress = {
     store.set('pending', [...pending]);
   },
 };
-window.addEventListener('online', () => { net.online = true; progress.flush(); });
+/**
+ * つながり直した・しばらくしてアプリに戻ったとき、つながるかと今いる場所（家・外出先）を PC に聞き直す。変わっていれば msgo:net で画面に知らせる
+ * （2026-12-23。それまでは開いたときの場所のままで、家で開いて外へ出るとモバイル通信で読み続け、家に戻っても「外出先です」のままだった）
+ */
+let rechecking = null;
+export function recheck() {
+  return rechecking ??= (async () => {
+    const before = `${net.online} ${net.place}`;
+    try { await reconnect(); } catch { /* ペアリングの画面に移る */ }
+    if (net.place === 'home') net.wifiHere = net.filesHere = net.deskHere = net.comikeHere = false;   // 「今は Wi-Fi」などは、その外出の間だけ
+    if (net.online) progress.flush();
+    if (before !== `${net.online} ${net.place}`) window.dispatchEvent(new Event('msgo:net'));
+  })().finally(() => { rechecking = null; });
+}
+const AWAY = 30000;   // これより短い間なら、場所は変わっていないとみて聞かない
+let hiddenAt = 0;
+window.addEventListener('online', recheck);
 window.addEventListener('offline', () => { net.online = false; });
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') progress.flush(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); progress.flush(); }
+  else if (!net.online || (hiddenAt && Date.now() - hiddenAt > AWAY)) recheck();
+});

@@ -26,6 +26,9 @@ public sealed partial class ShellViewModel
     /// <summary>窓を探す・まだあるかを見る（テストで差し替える）。</summary>
     internal Func<string, nint> FindGameWindow { get; set; } = GameWindows.Find;
     internal Func<nint, bool> IsGameWindowAlive { get; set; } = GameWindows.IsAlive;
+
+    /// <summary>スマホからゲームを始める前に、消えている PC の画面を点ける（消えたままだと、全画面のゲームが窓を作れない・前に出せないことがある）。</summary>
+    internal Action WakeGameScreen { get; set; } = () => ScreenPower.Wake(TimeSpan.FromSeconds(5));
     internal TimeSpan GameWindowWait { get; set; } = TimeSpan.FromMinutes(3);
     internal TimeSpan GameWindowPoll { get; set; } = TimeSpan.FromSeconds(1);
 
@@ -46,6 +49,7 @@ public sealed partial class ShellViewModel
     {
         var until = DateTime.UtcNow + GameWindowWait;
         var missing = 0;
+        var woken = DateTime.UtcNow;
         while (_phoneGames.TryGetValue(workId, out var current) && current == game)
         {
             var hwnd = await Task.Run(() => FindGameWindow(game.Folder));
@@ -68,6 +72,12 @@ public sealed partial class ShellViewModel
             {
                 game.State = _runningGames.ContainsKey(workId) ? "slow" : "exited";
                 return;
+            }
+            else if (game.Launched && DateTime.UtcNow - woken > TimeSpan.FromSeconds(20))
+            {
+                // 読み込みは何分もかかることがある。その間に、画面が消えたり PC がまた眠ったりしないように
+                woken = DateTime.UtcNow;
+                _ = Task.Run(WakeGameScreen);
             }
             // ランチャーが別の EXE を起こして先に終わることがあるので、終わっただけではやめない（窓を探し続ける）
             await Task.Delay(game.State == "ready" ? GameWindowPoll * 2 : GameWindowPoll);

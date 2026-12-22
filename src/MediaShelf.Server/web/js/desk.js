@@ -77,6 +77,21 @@ export async function findWorks(ids) {
   return [...(rest.length ? (await desk('works', { ids: rest })).items : []), ...(made.length ? (await desk('create-results', { ids: made })).items : [])];
 }
 
+/**
+ * 一覧を、want 件そろうか終わりまで続けて読む（items・next は、もう読んだ分と、次に読む所）。
+ * 読んでいる間に新しいものが増えると、続きが後ろへずれて同じものがまた届くので、key で除く。読む所は、届いた数で進める
+ */
+export async function readPages(op, args, { items = [], next = 0, want, key = 'id', ...wait }) {
+  const have = new Set(items.map((i) => i[key]));
+  let r;
+  do {
+    r = await desk(op, { ...args, offset: next }, wait);
+    next += r.items.length;
+    items = [...items, ...r.items.filter((i) => !have.has(i[key]) && have.add(i[key]))];
+  } while (items.length < want && next < r.total && r.items.length);
+  return { r, items, next };
+}
+
 // ---------- 画面の頭 ----------
 export const collectHead = () => `<div class="top"><h1>集める</h1><a class="btn plain-btn" href="#/desk" style="min-height:44px;padding:0 8px">${icon.inbox(20)}新着の整理</a></div>`;
 export const problem = (message) => `<div class="empty"><h2>読めませんでした</h2><p>${esc(message)}</p><p style="margin-top:16px"><button class="btn" data-act="again">もう一度読み込む</button></p></div>`;

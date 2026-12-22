@@ -83,6 +83,10 @@ public partial class ModelsPage
         Label("セットで入れる語（LoRAを選ぶと、プロンプトにいっしょに入ります）");
         var words = new TextBox { Style = (Style)FindResource("Area"), MinHeight = 60, Tag = "カンマで区切って書きます", Text = _hub.Setting<Dictionary<string, string>>("lora_words", []).GetValueOrDefault(key, "") };
         System.Windows.Automation.AutomationProperties.SetName(words, "セットで入れる語");
+        // ダウンロードが終わった・ほかのモデルを ON にしたなどで一覧を読み直すと、この欄も作り直す。まだ保存していない語は残す
+        if (_unsavedWords.TryGetValue(key, out var unsaved))
+            words.Text = unsaved;
+        words.TextChanged += (_, _) => _unsavedWords[key] = words.Text;
         Detail.Children.Add(words);
 
         Label("ジャンル");
@@ -101,6 +105,8 @@ public partial class ModelsPage
             string? error;
             try { error = _hub.SetMapSetting("lora_words", key, said) ?? _hub.SetMapSetting("lora_genres", key, picked); }
             catch (Exception e) when (e is SqliteException or KilnSettingsBrokenException or IOException) { error = e.Message; }
+            if (error is null)
+                _unsavedWords.Remove(key);
             _shell.StatusText = error is null ? $"「{model.Title}」を保存しました" : "保存できませんでした: " + error;
             if (error is null && picked != own)
                 _hub.RaiseModels(); // ジャンルを変えたら、まとまりを並べ直す
@@ -109,6 +115,9 @@ public partial class ModelsPage
         save.HorizontalAlignment = HorizontalAlignment.Left;
         Detail.Children.Add(save);
     }
+
+    /// <summary>「セットで入れる語」の、まだ保存していない書きかけ（LoRA ごと）。</summary>
+    private readonly Dictionary<string, string> _unsavedWords = [];
 
     private async Task GuessTriggersAsync(LocalModel model, TextBox box, Action<string[]> found)
     {

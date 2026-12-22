@@ -36,6 +36,7 @@ pub fn rokuro_enqueue(
     }
     let label = label.filter(|l| !l.trim().is_empty()).unwrap_or_else(|| run::default_label(&req));
     let raw = serde_json::to_string(&req).map_err(|e| e.to_string())?;
+    app.state::<AppState>().comfy.allow_auto();
     let id = app
         .state::<AppState>()
         .store

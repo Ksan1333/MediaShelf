@@ -690,6 +690,166 @@ public sealed class CreatePageTests : IDisposable
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject =>
         LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(c => (c is T t ? [t] : Array.Empty<T>()).Concat(Descendants<T>(c)));
 
+    private static readonly PartsInfo NeedsParts = new(true, true, true, "z_image", "", ["架空の文.safetensors"], ["架空の絵.safetensors"], "架空の文.safetensors", "架空の絵.safetensors", []);
+
+    /// <summary>予約にも、別に読み込むもの（テキストエンコーダー・VAE）を付ける。一覧は ComfyUI に聞くので、動いていなければ起動してから聞く。</summary>
+    [Fact]
+    public void QueuedRuns_CarryTheirParts() => Run((shell, hub) =>
+    {
+        var asked = new List<string>();
+        var up = false;
+        hub.FakeEngine = (cmd, args, _) =>
+        {
+            up |= cmd == "comfy_demand";
+            asked.Add(cmd == "comfy_demand" ? $"{cmd} {args.GetProperty("asked").GetBoolean()}" : cmd);
+            object? answer = cmd switch
+            {
+                "comfy_demand" => "ready",
+                "model_parts" => up ? NeedsParts : NeedsParts with { TextEncoders = [], Vaes = [], SuggestTextEncoder = null, SuggestVae = null, ComfyError = "つながりません" },
+                _ => null,
+            };
+            return Task.FromResult(answer);
+        };
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        var task = page.Image.FillForQueueAsync(new RunRequest { Params = new GenParams { Checkpoint = page.Image.State.Checkpoint }, Target = 1 });
+        Wait(task);
+        var (request, error) = task.Result;
+        Assert.Equal("", error);
+        Assert.Equal(("架空の文.safetensors", "架空の絵.safetensors"), (request!.Params.Parts!.TextEncoder, request.Params.Parts.Vae));
+        Assert.Contains("comfy_demand True", asked);
+        page.Close();
+    });
+
+    /// <summary>落ちた ComfyUI は、頼んだときに 1 回だけ起動し直す。また落ちたら、繰り返さずに止まったと知らせる。</summary>
+    [Fact]
+    public void ACrashedComfyUi_IsStartedAgainOnce_WhenAsked() => Run((_, hub) =>
+    {
+        var asked = new List<bool>();
+        hub.FakeEngine = (_, args, _) =>
+        {
+            asked.Add(args.GetProperty("asked").GetBoolean());
+            if (asked.Count > 1)
+                hub.ComfyState = "crashed";
+            return Task.FromResult<object?>(asked.Count == 1 ? "starting" : "off");
+        };
+        var error = Assert.Throws<EngineException>(() => Wait(hub.EnsureComfyAsync(asked: true)));
+        Assert.Equal([true, false], asked);
+        Assert.Contains("ComfyUI が止まりました", error.Message);
+    });
+
+    /// <summary>選んでいるモデルが手元にない・OFF のときは、始める前に止めて理由を出す（それまでは、始めてから失敗した）。</summary>
+    [Fact]
+    public void AMissingModel_IsToldBeforeStarting() => Run((shell, hub) =>
+    {
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        page.Image.SetBody("1girl, sunset");
+        Assert.True(page.StartButton.IsEnabled);
+        page.Image.State.Checkpoint = "消した架空のモデル.safetensors";
+        page.Image.SetBody("1girl, sunset, sea");
+        Assert.False(page.StartButton.IsEnabled);
+        Assert.Contains("選んでいるモデルがありません", page.Image.Blocked);
+        page.Close();
+    });
+
+    /// <summary>設定の食い違いの注意は、プロンプトを消したら消える。翻訳を待つ間にほかのプロンプトを読み込んだら、そちらを残す。</summary>
+    [Fact]
+    public void LateAnswers_DoNotOverwriteTheForm() => Run((shell, hub) =>
+    {
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        var form = page.Image;
+        var late = new TaskCompletionSource<object?>();
+        hub.FakeEngine = (cmd, _, _) => cmd == "llm_translate" ? late.Task : Task.FromResult<object?>(null);
+        form.SetBody("赤い傘");
+        var translating = form.TranslateAsync();
+        form.SetBody("1girl, sunset");
+        late.SetResult("red umbrella");
+        Wait(translating);
+        Assert.Equal("1girl, sunset", form.State.Body);
+        page.Close();
+    });
+
+    /// <summary>選んでいた絵をごみ箱・除外にしたあとの矢印は、その場所から続ける（先頭に戻らない）。</summary>
+    [Fact]
+    public void Results_ArrowsGoOnFromTheGap() => Run((shell, hub) =>
+    {
+        foreach (var (key, step) in new[] { (Key.Right, 0), (Key.Left, -1) })
+        {
+            var page = new ResultsPage(shell, hub);
+            Wait(page.LoadAsync());
+            var at = Enumerable.Range(3, page.Items.Count - 5).First(i => page.Items[i].Image is not null);
+            var (item, next) = (page.Items[at], page.Items[key == Key.Right ? at + 1 : at - 1]);
+            page.Select(item);
+            page.SetAdopted([item], false);
+            Wait(page.LoadAsync());
+            Assert.DoesNotContain(page.Items, i => i.Key == item.Key);
+            Assert.True(page.HandleKey(key, ModifierKeys.None));
+            Assert.Equal(next.Key, Assert.Single(page.Selected).Key);
+            Assert.Equal(at + step, page.Items.ToList().IndexOf(page.Selected[0]));
+            page.Close();
+        }
+    });
+
+    /// <summary>絞り込んでいたタグの付いたプロンプトがなくなったら、絞り込みをやめる（空の一覧から戻れなくなるため）。</summary>
+    [Fact]
+    public void Prompts_ForgetATagNobodyHas() => Run((shell, hub) =>
+    {
+        hub.Store.SaveRecipe(new KilnRecipe(0, "架空の札つき", "lighthouse", "illustrious", ["架空の札"], "", 0, 0, 0));
+        var page = new PromptsPage(shell, hub);
+        page.OnShown();
+        page.Open(PromptsPage.Tab.Recipes);
+        Wait(page.ReloadAsync());
+        var all = page.Rows.Count;
+        page.PickTag("架空の札");
+        Assert.Equal(1, page.ShownRows);
+        hub.Store.DeleteRecipe(hub.Store.Recipes().Single(r => r.Name == "架空の札つき").Id);
+        Wait(page.ReloadAsync());
+        Assert.Equal(all - 1, page.ShownRows);
+        page.Close();
+    });
+
+    /// <summary>今は手元にないモデルを決めてあるキャラクターを直して保存しても、モデルは消えない。</summary>
+    [Fact]
+    public void Characters_KeepAModelThatIsMissing() => Run((shell, hub) =>
+    {
+        foreach (var c in hub.Store.Characters())
+            hub.Store.DeleteCharacter(c.Id);
+        hub.Store.SaveCharacter(new KilnCharacter(0, "架空の子", "illustrious", "1girl", [], "消した架空のモデル.safetensors", "", 0));
+        var page = new PromptsPage(shell, hub);
+        page.OnShown();
+        page.Open(PromptsPage.Tab.Characters);
+        Wait(page.ReloadAsync());
+        page.PickRow(0);
+        var view = (DependencyObject)page;
+        Descendants<Button>(view).First(b => b.Content as string == "保存").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal("消した架空のモデル.safetensors", hub.Store.Characters().Single().Checkpoint);
+        page.Close();
+    });
+
+    /// <summary>保存していない「セットで入れる語」は、一覧を読み直しても残る。</summary>
+    [Fact]
+    public void Models_KeepUnsavedWords_WhenTheListIsReadAgain() => Run((shell, hub) =>
+    {
+        var page = new ModelsPage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        page.PickFirst("LORA");
+        Wait(page.DetailLoading);
+        TextBox Words() => ((Panel)page.FindName("Detail")).Children.OfType<TextBox>().Single(t => System.Windows.Automation.AutomationProperties.GetName(t) == "セットで入れる語");
+        Words().Text = "書きかけの語";
+        var before = Words();
+        Wait(page.ReloadAsync());
+        Wait(page.DetailLoading);
+        Assert.NotSame(before, Words());
+        Assert.Equal("書きかけの語", Words().Text);
+        page.Close();
+    });
+
     /// <summary>★を付けると記録に書かれ、除外にすると「すべて」から消える。</summary>
     [Fact]
     public void Results_StarsAndRejectingAreSaved() => Run((shell, hub) =>

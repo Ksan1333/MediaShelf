@@ -213,8 +213,8 @@ export async function setMark(c, mark) {
 }
 /** 長押しのメニュー */
 async function circleMenu(id, done) {
-  const c = await loadCircle(id);
-  if (!c) return;
+  const c = await loadCircle(id).catch(() => null);
+  if (!c) { toast('サークルを読めませんでした。PC につながるか確かめてください。'); return; }
   const actions = Object.entries(MARKS).filter(([k]) => k !== c.mark).map(([k, [sign, name]]) => ({ icon: `<span class="cmark ${k}">${sign}</span>`, label: name, run: async () => { if (await setMark(c, k)) done(); } }));
   if (c.mark) actions.push({ icon: icon.close(20), label: 'お気に入りから外す', run: async () => { if (await setMark(c, c.mark)) done(); } });
   actions.push({ icon: icon.map(20), label: '配置図で見る', run: () => { location.hash = `#/comike/map?c=${id}`; } });
@@ -231,7 +231,12 @@ async function showCircle(id) {
     if (!(await loadBoard())) { if (location.hash === `#/comike/${id}`) swapTo('#/comike'); return; }
     chooseDay();
   }
-  const c = await loadCircle(id);
+  let c;
+  try { c = await loadCircle(id); } catch (e) {
+    if (location.hash !== `#/comike/${id}`) return;
+    page(`<div class="empty"><h2>サークルを読めませんでした</h2><p>${esc(e.status ? e.message : 'PC につながりませんでした。')}</p><p style="margin-top:16px"><button class="btn" data-act="again">もう一度読み込む</button></p></div>`).querySelector('[data-act="again"]').addEventListener('click', () => showCircle(id));
+    return;
+  }
   if (location.hash !== `#/comike/${id}`) return;
   if (!c) { page('<div class="empty"><h2>サークルが見つかりません</h2><p>PC の一覧が新しくなったのかもしれません。</p></div>'); return; }
   const pic = c.cut && canShow(cutUrl(c)) ? { src: cutUrl(c), adult: c.adult } : null;

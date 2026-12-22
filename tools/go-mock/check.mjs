@@ -219,6 +219,9 @@ try {
   const taps = (await inputs()).slice(n).map((m) => m.pointer).filter(Boolean);
   await check('絵のタップは、窓の中の場所の左クリック', taps.map((t) => t.act).join() === 'down,up' && Math.abs(taps[0].x - 0.5) < 0.05 && Math.abs(taps[0].y - 0.5) < 0.05);
   n = (await inputs()).length;
+  await ptr('.player .pl-screen', 'pointerdown', 0.5, 0.5, 6); await ptr('.player .pl-screen', 'pointermove', 1.5, 0.5, 6); await ptr('.player .pl-screen', 'pointerup', 1.5, 0.5, 6); await sleep(300);
+  await check('絵の外で指を離しても、真ん中ではなく端で離す', (await inputs()).slice(n).map((m) => m.pointer).filter(Boolean).map((t) => `${t.act}${t.x === 1 ? '端' : ''}`).join() === 'down,move端,up端');
+  n = (await inputs()).length;
   await js(`document.querySelector('.player [data-act="latch"]').click()`);
   await ptr('.pl-small [data-key="shift"]', 'pointerdown'); await ptr('.pl-small [data-key="shift"]', 'pointerup'); await sleep(1200);
   await check('「固定」のあとに押したボタンは、離しても押したまま', (await keysAfter(n)).join() === 'shift+' && await js(`document.querySelector('.pl-small [data-key="shift"]').classList.contains('lock')`));
@@ -391,6 +394,37 @@ try {
   await go('#/files'); await until(`document.querySelector('.list.files')`);
   await check('公開フォルダーの一覧に作品を出さない', (await js(`document.querySelectorAll('.list.files .item').length`)) === 2);
   await go('#/transfer'); await until(`document.querySelector('[data-files-roots] a')`); await check('PC へ送る', true);
+
+  // ---------- つながりが途切れたとき（2026-12-23） ----------
+  const torn = await js(`fetch('/api/shelf/works?group=work').then((r) => r.json()).then((r) => r.items.filter((x) => x.pages > 6 && !x.bundle).at(-1)?.id)`);
+  await js(`fetch('/api/mock/page-down?n=2&times=2')`); await js(`fetch('/api/mock/page-down?n=4&times=99')`);
+  await go('#/read/' + encodeURIComponent(torn)); await until(`document.querySelector('.reader .spread img')?.naturalWidth > 0`);
+  const page = (n) => js(`(() => { const s = document.querySelector('.reader .slider'); s.value = '${n}'; s.dispatchEvent(new Event('input')); s.dispatchEvent(new Event('change')); })()`);
+  await page(3);
+  await check('ページが一度届かなくても、読み直して出す', await until(`document.querySelector('.reader .spread:not(.leaving) img')?.alt === '3 ページ' && document.querySelector('.reader .spread:not(.leaving) img').naturalWidth > 0`, 8000));
+  await page(5);
+  await check('ページが届かないままなら、白いままにせず知らせる', await until(`document.querySelector('.reader .page-fail')?.textContent.includes('5 ページを読めませんでした')`, 10000));
+  await js(`fetch('/api/mock/page-down?n=4&times=0')`); await js(`document.querySelector('.page-fail button').click()`);
+  await check('「もう一度読む」で出る', await until(`!document.querySelector('.page-fail') && document.querySelector('.reader .spread:not(.leaving) img')?.naturalWidth > 0`));
+  await go('#/files/1'); await until(`document.querySelector('[data-act="upload"]')`); await js(`fetch('/api/mock/upload-down')`);
+  await js(`document.querySelector('[data-act="upload"]').click()`);
+  await js(`(() => { const i = document.querySelector('body > input[type="file"]'); const d = new DataTransfer(); d.items.add(new File([new Uint8Array(600000)], '架空の送り物.jpg', { type: 'image/jpeg' })); i.files = d.files; i.dispatchEvent(new Event('change')); })()`);
+  await check('送る途中で PC が 503 を返しても、つなぎ直して送り終える', await until(`document.querySelector('[data-uploads]')?.textContent.includes('PC に保存しました') || document.body.textContent.includes('PC へ送り終わりました')`, 12000) && !(await js(`document.body.textContent.includes('送れませんでした')`)));
+  // 60 件より多いときの続き・届け方
+  await js(`fetch('/api/mock/made?add=70')`);
+  await go('#/create/results'); await until(`document.querySelectorAll('.dwork').length === 60`); await js(`fetch('/api/mock/made?add=5')`);
+  const all = await js(`document.querySelector('.note').textContent`);
+  await js(`document.querySelector('[data-act="next"]').click()`); await until(`document.querySelectorAll('.dwork').length > 60`);
+  const shown = await js(`[...document.querySelectorAll('.dwork')].map((x) => x.dataset.id)`);
+  await check(`続きを出す間に増えても、同じ絵を 2 回並べない（${all.trim()}）`, shown.length > 60 && new Set(shown).size === shown.length);
+  await js(`localStorage.setItem('msgo.wanted', JSON.stringify([{ type: 'create', at: Math.floor(Date.now() / 1000) - 300, asked: Date.now() - 20000 }])); document.dispatchEvent(new Event('visibilitychange'))`);
+  await check('一度に 60 枚より多くできても、全部端末に届く', await until(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved') ?? '{}')).filter((k) => k.startsWith('gen:')).length >= 75`, 40000));
+  // 家と外を行き来する
+  const moveTo = async (place) => { await fetch(`http://127.0.0.1:${PORT}/api/mock/place`, { method: 'POST', body: JSON.stringify({ place }) }); await js(`window.dispatchEvent(new Event('online'))`); };
+  await go('#/gallery'); await until(`document.querySelector('.mcard')`); await moveTo('away');
+  await check('家を出てつながり直すと、外出先の決まりになる', await until(`document.querySelector('.screen').textContent.includes('外出先です')`));
+  await moveTo('home');
+  await check('家に戻ると、元の画面に戻る', await until(`document.querySelectorAll('.mcard').length === 6 && !document.querySelector('.screen').textContent.includes('外出先です')`));
 
   // ---------- PC で切った機能 ----------
   const features = async (keys) => { await js(`fetch('/api/mock/off?keys=${keys}')`); await send('Page.reload'); await sleep(500); await until(`document.querySelector('.nav') && (document.querySelector('.nav [aria-disabled]') !== null) === ${keys !== ''}`); };

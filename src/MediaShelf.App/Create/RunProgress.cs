@@ -74,6 +74,9 @@ public sealed partial class RunProgress : ObservableObject
 
     public long RunId { get; set; }
 
+    /// <summary>これまでに始めた生成の数（予約の順番が来たものも数える）。前の失敗の知らせが、もう古いかを見分ける。</summary>
+    public int Starts { get; private set; }
+
     /// <summary>採用した画像（新しい順）。</summary>
     public ObservableCollection<RunLast> Shots { get; } = [];
 
@@ -129,6 +132,7 @@ public sealed partial class RunProgress : ObservableObject
         (Target, MaxAttempts, IsClip, IsExplore) = (target, max, clip, explore);
         Shots.Clear();
         Issues.Clear();
+        Starts++;
         Phase = RunPhase.Preparing;
     }
 

@@ -155,15 +155,17 @@ export function openPlayer(w) {
   dpad.addEventListener('contextmenu', (e) => e.preventDefault());
 
   // 絵のタップ：映っている絵の中の場所（0〜1）を左クリックとして送る。押したままなぞるとドラッグ
-  const spot = (e) => {
+  /** 指の場所（絵の中の割合）。絵の外なら null、なぞっている間（edge）は、いちばん近い端 */
+  const spot = (e, edge = false) => {
     const r = img.getBoundingClientRect();
     if (!img.width || !r.width) return null;
     const scale = Math.min(r.width / img.width, r.height / img.height);
     const [cw, ch] = [img.width * scale, img.height * scale];
     const [x, y] = [(e.clientX - r.left - (r.width - cw) / 2) / cw, (e.clientY - r.top - (r.height - ch) / 2) / ch];
+    if (edge) return { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
     return x < 0 || y < 0 || x > 1 || y > 1 ? null : { x, y };
   };
-  let dragging = false, lastMove = 0;
+  let dragging = false, lastMove = 0, lastSpot = null;
   img.addEventListener('pointerdown', (e) => {
     const p = spot(e);
     if (!p) return;
@@ -171,17 +173,19 @@ export function openPlayer(w) {
     primeAudio();
     capture(img, e);
     dragging = true;
+    lastSpot = p;
     send({ t: 'in', pointer: { act: 'down', ...p } });
   });
   img.addEventListener('pointermove', (e) => {
     if (!dragging || Date.now() - lastMove < 40) return;
-    const p = spot(e);
-    if (p) { lastMove = Date.now(); send({ t: 'in', pointer: { act: 'move', ...p } }); }
+    const p = spot(e, true);
+    if (p) { lastMove = Date.now(); lastSpot = p; send({ t: 'in', pointer: { act: 'move', ...p } }); }
   });
   const up = (e) => {
     if (!dragging) return;
     dragging = false;
-    const p = spot(e) ?? { x: 0.5, y: 0.5 };
+    // 絵の外で離したら端で離す。指が取り上げられた（pointercancel）ときの場所はあてにならないので、最後の場所で離す
+    const p = (e.type === 'pointerup' && spot(e, true)) || lastSpot;
     send({ t: 'in', pointer: { act: 'up', ...p } });
   };
   img.addEventListener('pointerup', up);

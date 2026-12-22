@@ -136,8 +136,7 @@ async function saveOne(q) {
   const put = async (key, url) => {
     if (q.state !== 'running') throw new Error('止めました');
     if (!(await cache.match(key))) {
-      const res = await fetch(url, { credentials: 'same-origin' });
-      if (!res.ok) throw new Error(`PC から ${res.status} が返りました`);
+      const res = await fetchAgain(url);
       if (q.state !== 'running') throw new Error('止めました');
       await cache.put(key, res);
     }
@@ -150,8 +149,7 @@ async function saveOne(q) {
   // 作品の情報と表紙は最後に入れ直す（PC の版が変わっていれば新しいものに）
   for (const [k, u] of [['work', `/api/shelf/works/${encodeURIComponent(q.id)}`], ['pages', `/api/shelf/works/${encodeURIComponent(q.id)}/pages`], ['thumb', pkg.cover]]) {
     stopped(q);
-    const res = await fetch(u, { credentials: 'same-origin', cache: 'no-store' });
-    if (!res.ok) throw new Error(`PC から ${res.status} が返りました`);
+    const res = await fetchAgain(u, { cache: 'no-store' });
     stopped(q);
     await cache.put(`${base}/${k}`, res.clone());
     if (k === 'work') q.work = await res.json();
@@ -271,7 +269,7 @@ async function savePieces(q, cache, base, url, tell) {
     stopped(q);
     const hit = await cache.match(`${base}/${n}`);
     if (hit) { size = Number(hit.headers.get('X-Size')); type = hit.headers.get('X-Type') ?? ''; tell(Math.min(size, (n + 1) * PART)); continue; }
-    const res = await fetchAgain(url, `bytes=${n * PART}-${(n + 1) * PART - 1}`);
+    const res = await fetchAgain(url, { headers: { Range: `bytes=${n * PART}-${(n + 1) * PART - 1}`, 'X-MediaShelf-Save': '1' } });
     if (res.status === 416) return { size: 0, type };   // 空のファイル
     type = res.headers.get('Content-Type') ?? '';
     const blob = await res.blob();
@@ -291,10 +289,10 @@ async function savePieces(q, cache, base, url, tell) {
   return { size: size ?? 0, type };
 }
 /** 電波が一瞬切れただけなら、少し待って取り直す */
-async function fetchAgain(url, range) {
+async function fetchAgain(url, options = {}) {
   for (let i = 0; ; i++) {
     let res = null;
-    try { res = await fetch(url, { headers: { Range: range, 'X-MediaShelf-Save': '1' }, credentials: 'same-origin' }); } catch (e) { if (i >= 2) throw new Error('PC につながりません'); }
+    try { res = await fetch(url, { ...options, credentials: 'same-origin' }); } catch { if (i >= 2) throw new Error('PC につながりません'); }
     if (res?.ok || res?.status === 416) return res;
     if (res && (res.status < 500 || i >= 2)) throw new Error(`PC から ${res.status} が返りました`);
     await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
@@ -306,4 +304,4 @@ export async function savedFiles(id) {
   try { return await (await (await caches.open(CACHE)).match(`/saved/${encodeURIComponent(id)}/files`))?.json() ?? []; } catch { return []; }
 }
 
-window.addEventListener('online', () => { if (net.place === 'home' || net.wifiHere) resumeWifi(); });
+window.addEventListener('msgo:net', () => { if (net.online && net.wifiHere) resumeWifi(); });   // 家に戻ったときは main.js

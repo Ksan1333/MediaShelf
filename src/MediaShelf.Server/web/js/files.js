@@ -644,10 +644,11 @@ async function uploadOne(it) {
   while (offset < f.size) {
     const end = Math.min(f.size, offset + chunk);
     setUp(it, 'send', Math.round(offset / Math.max(1, f.size) * 100), '送っています');
-    let res;
+    let res = null;
     try {
       res = await fetch(`/api/upload/${encodeURIComponent(init.id)}`, { method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Range': `bytes ${offset}-${end - 1}/${f.size}` }, body: f.slice(offset, end) });
-    } catch {
+    } catch { /* 下で、つなぎ直す */ }
+    if (!res || [502, 503, 504].includes(res.status)) {   // 回線が切れた・PC の MediaShelf が開き直している
       if (++tries > 5) throw new Error('通信が途切れました。もう一度選ぶと続きから送ります');
       setUp(it, 'send', it.pct, 'つなぎ直しています…');
       await new Promise((r) => setTimeout(r, 1500 * tries));

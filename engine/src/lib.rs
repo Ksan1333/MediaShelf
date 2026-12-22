@@ -797,6 +797,9 @@ fn enqueue_run(
         return Err("採用の枚数は1以上にしてください".into());
     }
     let label: String = label.trim().chars().take(80).collect();
+    if parsed.app.is_none() {
+        state.comfy.allow_auto();
+    }
     let store = state.store.lock().unwrap();
     let id = match &parsed.app {
         Some(a) => {
@@ -866,6 +869,9 @@ fn clear_finished_queue(state: State<'_, AppState>) -> Result<usize, String> {
 fn set_queue_paused(state: State<'_, AppState>, paused: bool) {
     state.queue_paused.store(paused, Ordering::SeqCst);
     let _ = state.store.lock().unwrap().set_queue_paused(paused);
+    if !paused {
+        state.comfy.allow_auto();
+    }
     state.queue_wake.notify_one();
 }
 
@@ -873,6 +879,7 @@ fn set_queue_paused(state: State<'_, AppState>, paused: bool) {
 #[command]
 fn resume_queued(app: AppHandle, id: i64) -> Result<bool, String> {
     let ok = app.state::<AppState>().store.lock().unwrap().resume_queued(id).map_err(|e| e.to_string())?;
+    app.state::<AppState>().comfy.allow_auto();
     let _ = app.emit("queue-update", ());
     Ok(ok)
 }

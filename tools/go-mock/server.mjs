@@ -19,6 +19,7 @@ const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : def; };
 const port = Number(opt('port', '8766'));
 let place = opt('place', 'home');
+const pageDown = new Map();   // ページの番号 → 503 を返す残りの回数
 let off = [];   // PC の設定で切ってある機能
 const slow = Number(opt('slow', '0'));
 const pairCode = opt('code', '123456');
@@ -233,6 +234,7 @@ createServer(async (req, res) => {
     if (await handleFiles(req, res, p, url, send)) return;
     if (await handleDesk(req, res, p, url, send, readBody, Number(opt('wake', '0')))) return;
     if (await handlePlay(req, res, p, url, send)) return;
+    if (p === '/api/mock/page-down') { pageDown.set(Number(url.searchParams.get('n')), Number(url.searchParams.get('times'))); return send(res, 200, {}); }
     if (p === '/api/mock/off') { off = url.searchParams.get('keys')?.split(',').filter(Boolean) ?? []; return send(res, 200, {}); }
     if (p === '/api/saved/check') return send(res, 200, { locked: ((await readBody(req)).ids ?? []).filter((id) => id === 'locked') });
     if (p === '/api/me') return send(res, 200, { off, desk: true, owner: false, deviceName: device || '[端末名]', serverName: '[PC名]', paused: false, version: '0.0.0-mock', tailscale: null, wake: [], place });
@@ -283,6 +285,7 @@ createServer(async (req, res) => {
       if ((m = rest.match(/^\/pages\/(\d+)$/))) {
         const n = Number(m[1]);
         if (n < 0 || n >= w.pages) return send(res, 404, { error: 'not_found' });
+        if (pageDown.get(n) > 0) { pageDown.set(n, pageDown.get(n) - 1); return send(res, 503, { error: 'down' }); }
         if (slow) await sleep(slow);
         const wq = url.searchParams.get('w');
         return send(res, 200, pageSvg(w, n, wq ? Number(wq) : null), types['.svg'], { 'Cache-Control': 'max-age=3600' });

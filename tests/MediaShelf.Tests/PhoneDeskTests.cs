@@ -176,6 +176,8 @@ public sealed class PhoneDeskTests : IDisposable
         var looked = new List<string>();
         var shown = false;
         shell.FindGameWindow = f => { lock (looked) looked.Add(f); return shown ? 42 : 0; };
+        var woken = new List<int>(); // 起動の前に、消えている画面を点ける（そのとき、もう起動していた数）
+        shell.WakeGameScreen = () => woken.Add(launcher.Launched.Count);
         shell.IsGameWindowAlive = h => shown && h == 42;
         shell.GameWindowPoll = TimeSpan.FromMilliseconds(5);
         Assert.Equal(0L, (await AskAsync(shell, "play-window", For(folder.Id))).Json["hwnd"]!.GetValue<long>()); // Go から起動していないゲームの窓は教えない
@@ -191,6 +193,7 @@ public sealed class PhoneDeskTests : IDisposable
         var started = await AskAsync(shell, "play", For(folder.Id, ("exe", choices.Single(c => c.EndsWith("Game.exe", StringComparison.Ordinal)))));
         Assert.Equal(200, started.Status);
         Assert.EndsWith("Game.exe", Assert.Single(launcher.Launched).ExePath);
+        Assert.Equal([0], woken);
         Assert.True(shell.IsGameRunning);
         Assert.Equal("loading", (await AskAsync(shell, "play-state", For(folder.Id))).Json["state"]!.GetValue<string>());
         shown = true;
@@ -246,6 +249,7 @@ public sealed class PhoneDeskTests : IDisposable
         var closed = new List<nint>();
         var killed = new List<string>();
         shell.FindGameWindow = _ => shown ? 42 : 0;
+        shell.WakeGameScreen = () => { };
         shell.IsGameWindowAlive = h => shown && h == 42;
         shell.GameWindowPoll = TimeSpan.FromMilliseconds(5);
         shell.CloseGameWindow = h => { closed.Add(h); return true; };

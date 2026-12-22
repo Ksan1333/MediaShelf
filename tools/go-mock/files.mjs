@@ -82,6 +82,7 @@ function photoSvg(e, w, label = true) {
 ${label ? `<text x="20" y="282" font-family="sans-serif" font-size="22" fill="#fff" opacity="0.9">${e.name.replace(/[<&]/g, '')}</text>` : ''}</svg>`;
 }
 
+let uploadDown = 0;      // 503 を返す残りの回数
 const ups = new Map();   // 受信の途中：id → { root, dir, name, size, sha256, modified, buf }
 const lite = new Map();
 const raw = (req) => new Promise((ok) => { const a = []; req.on('data', (c) => a.push(c)); req.on('end', () => ok(Buffer.concat(a))); });
@@ -180,7 +181,9 @@ export async function handleFiles(req, res, p, url, send) {
     return send(res, 200, { status: 'new', id, offset: 0, chunkSize: 256 * 1024 }), true;
   }
   let m;
+  if (p === '/api/mock/upload-down') { uploadDown = 2; return send(res, 200, {}), true; }
   if ((m = p.match(/^\/api\/upload\/([^/]+)$/)) && req.method === 'PATCH') {
+    if (uploadDown > 0) { uploadDown--; await raw(req); return send(res, 503, { error: 'down' }), true; }   // PC の MediaShelf が開き直している
     const u = ups.get(m[1]);
     if (!u) return send(res, 404, { error: 'not_found', message: '受信が見つかりません' }), true;
     const range = /bytes (\d+)-(\d+)\/(\d+)/.exec(req.headers['content-range'] ?? '');

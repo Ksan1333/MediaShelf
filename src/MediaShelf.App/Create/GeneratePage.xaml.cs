@@ -454,6 +454,8 @@ public partial class GeneratePage : UserControl, ICreatePage
             var (request, why) = await _image.MakeRequestAsync(_count, MaxAttempts, _gate);
             if (request is null && why.Length == 0)
                 return;
+            if (request is { } ready)
+                (request, why) = await _image.FillForQueueAsync(ready);
             var label = _image.State.Request.Trim() is { Length: > 0 } words ? words : _image.State.Body.Trim();
             error = request is null ? why : await _hub.EnqueueAsync(request, label.Length > 60 ? label[..60] : label, at);
         }

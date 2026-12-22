@@ -28,11 +28,14 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
         Action<string> Text,
         Func<nint, uint> ProcessOf,
         Func<bool> IsLocked,
-        Func<uint, Action<byte[]>, CancellationToken, bool> Audio);
+        Func<uint, Action<byte[]>, CancellationToken, bool> Audio,
+        Action? WakeScreen = null,
+        Action? KeepScreenOn = null);
 
     internal static readonly Windows Real = new(
         GameWindows.IsAlive, GameWindows.IsFront, GameWindows.Capture, GameWindows.Focus, GameWindows.Key, GameWindows.Pointer,
-        GameWindows.Text, GameWindows.ProcessOf, GameWindows.IsLocked, GameAudio.Capture);
+        GameWindows.Text, GameWindows.ProcessOf, GameWindows.IsLocked, GameAudio.Capture,
+        () => ScreenPower.Wake(TimeSpan.FromSeconds(5)), ScreenPower.KeepOn);
 
     /// <summary>絵を頼まれなくなってから撮るのをやめるまで。</summary>
     internal static readonly TimeSpan Idle = TimeSpan.FromSeconds(5);
@@ -51,6 +54,16 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
     /// （2026-12-18 ユーザー「ボタンがなんかイメージしてる通り効かなかったりする」）。
     /// </summary>
     internal static readonly TimeSpan MinHold = TimeSpan.FromMilliseconds(60);
+
+    /// <summary>
+    /// 遊び始めてから、ゲームの窓を前に出し直す長さと間（2026-12-23 ユーザー「GOでゲームを起動するときPCがスリープだとなんか画面が前に出ない」）。
+    /// 画面が点いたばかり・窓が出たばかりのときは断られることがあるので、前に出るまで繰り返す。前に出たあとは、ボタンを押したときだけにする
+    /// （PC で別の窓に替えた人から、取り返し続けない）。
+    /// </summary>
+    internal static readonly TimeSpan FrontTry = TimeSpan.FromSeconds(20), FrontEvery = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>遊んでいる間、PC の画面が自動で消えないように、消えるまでの時間を数え直す間。</summary>
+    private static readonly TimeSpan ScreenEvery = TimeSpan.FromSeconds(20);
 
     /// <summary>音をまとめて送る量（40 ms ぶん）。</summary>
     private const int AudioChunk = GameAudio.SampleRate * GameAudio.BytesPerFrame / 25;
@@ -322,8 +335,11 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
         private async Task LoopAsync()
         {
             var windows = owner._windows;
+            DateTime frontUntil = DateTime.UtcNow + FrontTry, frontAt = DateTime.MinValue, screenAt = DateTime.UtcNow;
+            var inFront = false;
             try
             {
+                windows.WakeScreen?.Invoke();
                 while (true)
                 {
                     int side, quality;
@@ -338,6 +354,20 @@ internal sealed class GamePlayer(IDesk desk, GamePlayer.Windows? windows = null,
                     {
                         _gone = true;
                         return;
+                    }
+                    var time = DateTime.UtcNow;
+                    if (time - screenAt >= ScreenEvery)
+                    {
+                        windows.KeepScreenOn?.Invoke();
+                        screenAt = time;
+                    }
+                    if (!inFront && time < frontUntil && time - frontAt >= FrontEvery)
+                    {
+                        frontAt = time;
+                        if (windows.IsLocked())
+                            frontUntil = time + FrontTry; // ロックを解いてから数える
+                        else
+                            inFront = windows.Focus(Hwnd);
                     }
                     // PrintWindow が真っ黒を返し続けるゲーム（DirectX）は、画面に映っている所を写す。ただし窓がいちばん前にあるときだけ
                     // （重なったほかの窓を写さない）。ときどき PrintWindow に戻して、撮れるようになっていれば戻す

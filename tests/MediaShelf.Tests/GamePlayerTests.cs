@@ -29,7 +29,8 @@ public sealed class GamePlayerTests
         public readonly List<string> Pointer = [];
         public readonly List<string> Typed = [];
         public readonly List<bool> Shots = [];
-        public int Focused;
+        public int Focused, Woken;
+        public volatile bool Locked;
 
         public GamePlayer.Windows Windows => new(
             _ => Alive,
@@ -47,7 +48,7 @@ public sealed class GamePlayerTests
             (_, act, x, y) => { lock (Pointer) Pointer.Add($"{act}:{x}:{y}"); },
             text => { lock (Typed) Typed.Add(text); },
             _ => 1234u,
-            () => false,
+            () => Locked,
             (pid, chunk, ct) =>
             {
                 // 10 ms ぶん（240 コマ × 4 バイト）ずつ鳴らす
@@ -57,7 +58,50 @@ public sealed class GamePlayerTests
                     Thread.Sleep(5);
                 }
                 return true;
-            });
+            },
+            () => Interlocked.Increment(ref Woken));
+    }
+
+    /// <summary>
+    /// 2026-12-23 ユーザー「GOでゲームを起動するときPCがスリープだとなんか画面が前に出ない」：遊び始めたら画面を点け、ボタンを押さなくても、
+    /// 窓が前に出るまで繰り返す（画面が点いたばかりのときは断られる）。前に出たら、もう取り返さない（PC で別の窓に替えた人の邪魔をしない）。
+    /// </summary>
+    [Fact]
+    public async Task TheGame_ComesToTheFront_WithoutAButton()
+    {
+        var window = new FakeWindow { CanFocus = false };
+        var player = new GamePlayer(new FakeDesk(7), window.Windows, TimeSpan.FromMilliseconds(5));
+        await player.FrameAsync("w1", 0, 960, 75, CancellationToken.None);
+        await WaitAsync(() => window.Focused >= 2);
+        Assert.Equal(1, window.Woken);
+        window.CanFocus = true;
+        var before = window.Focused;
+        await WaitAsync(() => window.Focused > before);
+        before = window.Focused;
+        for (var i = 0; i < 12; i++)   // 見ている間（撮り続けるように、頼み続ける）
+        {
+            window.Shade++;
+            await player.FrameAsync("w1", 0, 960, 75, CancellationToken.None);
+            await Task.Delay(100);
+        }
+        Assert.Equal(before, window.Focused);
+    }
+
+    /// <summary>画面の状態を Windows から読める（読むだけ。画面は変えない）。</summary>
+    [Fact]
+    public void TheDisplayState_CanBeRead() => Assert.InRange(ScreenPower.State() ?? 99, 0u, 2u);
+
+    /// <summary>ロック中は前に出せないので試さず、解いたら前に出す。</summary>
+    [Fact]
+    public async Task ALockedPc_BringsTheGameToTheFront_OnceUnlocked()
+    {
+        var window = new FakeWindow { Locked = true };
+        var player = new GamePlayer(new FakeDesk(7), window.Windows, TimeSpan.FromMilliseconds(5));
+        await player.FrameAsync("w1", 0, 960, 75, CancellationToken.None);
+        await Task.Delay(700);
+        Assert.Equal(0, window.Focused);
+        window.Locked = false;
+        await WaitAsync(() => window.Focused == 1);
     }
 
     [Fact]

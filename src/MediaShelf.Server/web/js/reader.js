@@ -133,9 +133,23 @@ class Reader {
       img.alt = `${n + 1} ページ`;
       img.decoding = 'async';
       img.src = pageUrl(this.w.id, n);
+      this.watch(img, n);
       el.append(img);
     }
     return el;
+  }
+  /** 絵が届かなかったら少し待って読み直し、それでもだめなら、読めなかったことと「もう一度読む」を出す（それまでは白いままだった） */
+  watch(img, n, tries = 0) {
+    img.addEventListener('error', () => {
+      if (!img.getAttribute('src')) return;   // 通り過ぎたので、読むのをやめた
+      if (tries < 2) {
+        setTimeout(() => { if (!img.isConnected || !img.getAttribute('src')) return; this.watch(img, n, tries + 1); img.src = pageUrl(this.w.id, n); }, 1000 * (tries + 1));
+        return;
+      }
+      const fail = h(`<div class="page-fail"><p>${n - this.lo + 1} ページを読めませんでした</p><button class="btn">もう一度読む</button></div>`);
+      fail.querySelector('button').addEventListener('click', () => { fail.replaceWith(img); this.watch(img, n); img.src = pageUrl(this.w.id, n); });
+      img.replaceWith(fail);
+    }, { once: true });
   }
 
   render(dir) {

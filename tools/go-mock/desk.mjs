@@ -159,6 +159,7 @@ let playLocked = false, playFront = false;
 
 /** 確かめる側が使う：届いた操作・つなぎを一度切る・ロック・窓を前に出せない */
 export async function handlePlay(req, res, p, url, send) {
+  if (p === '/api/mock/made') { for (let i = Number(url.searchParams.get('add')); i > 0; i--) made.unshift(madeWork(made.length, Date.now())); send(res, 200, { count: made.length }); return true; }
   if (p === '/api/mock/play-inputs') { send(res, 200, playInputs); return true; }
   if (p === '/api/mock/play-fail') { for (const s of sockets) s.destroy(); send(res, 200, { ok: true }); return true; }
   if (p === '/api/mock/play-lock') { playLocked = url.searchParams.get('on') === '1'; send(res, 200, { ok: true }); return true; }

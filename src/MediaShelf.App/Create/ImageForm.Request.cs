@@ -10,7 +10,7 @@ public sealed record PartFile(string Repo, string Path, string File, string Kind
 
 /// <summary>モデルと別に読み込むもの（テキストエンコーダー・VAE）の調べ（engine の model_parts）。</summary>
 public sealed record PartsInfo(bool Inspected, bool NeedsTextEncoder, bool NeedsVae, string? Family, string ClipType, string[] TextEncoders, string[] Vaes, string? SuggestTextEncoder, string? SuggestVae, PartFile[] Downloads,
-    string? BaseModel = null, string? NeedsComfy = null, string? ComfyVersion = null, string? ComfyFix = null);
+    string? BaseModel = null, string? NeedsComfy = null, string? ComfyVersion = null, string? ComfyFix = null, string? ComfyError = null);
 
 // 生成エンジンに渡す形を作る・プロンプトを考える・確かめる
 internal sealed partial class ImageForm
@@ -73,7 +73,10 @@ internal sealed partial class ImageForm
         try
         {
             var after = await _hub.CallAsync<string>("llm_translate", new { text = before, baseModel = State.BaseModel });
-            (State.Body, _translated) = (after, (before, after));
+            if (State.Body == before) // 待つ間に、ほかの画面からプロンプトを読み込んでいたら、そちらを残す
+                (State.Body, _translated) = (after, (before, after));
+            else
+                _translateProblem = "待っている間にプロンプトが変わったので、英語にしたものは入れませんでした";
         }
         catch (EngineException e) { _translateProblem = e.Message; }
         finally
@@ -191,8 +194,12 @@ internal sealed partial class ImageForm
     /// <summary>設定の食い違いを確かめて、プロンプトの下に出す（生成エンジンが動いているときだけ。確かめるためには起動しない）。</summary>
     private async Task CheckAsync()
     {
+        var turn = ++_checkTurn;
         if (_hub.Engine.Running is null || State.Body.Trim().Length == 0)
+        {
+            _warnings.Text = ""; // 前のプロンプトの注意を残さない
             return;
+        }
         var (width, height) = State.SizeFor(IsImg2Img);
         var loras = ActiveLoras.Select(l => (l.Name, Model: Find("LORA", l.Name)))
             .Select(l => new { name = l.Name, baseModel = l.Model?.BaseModel is { Length: > 0 } b ? b : null, triggerWords = PromptText.Heads(l.Model?.Sidecar?.TrainedWords ?? [], "") });
@@ -206,10 +213,14 @@ internal sealed partial class ImageForm
                     positive = State.Body, width, height, steps = State.Steps, cfg = State.Cfg, loras,
                 },
             });
-            _warnings.Text = string.Join("\n", found.Select(w => w.Message));
+            if (turn == _checkTurn) // あとから確かめた分が先に届いていたら、古いほうは出さない
+                _warnings.Text = string.Join("\n", found.Select(w => w.Message));
         }
+        catch (EngineException) when (turn != _checkTurn) { }
         catch (EngineException) { _warnings.Text = ""; } // 確かめられなくても生成はできる
     }
+
+    private int _checkTurn;
 
     // ---- 別に読み込むもの（拡散モデルだけのモデル） ----
 
@@ -219,6 +230,27 @@ internal sealed partial class ImageForm
 
     /// <summary>ComfyUI につながってから、モデルに要るテキストエンコーダー・VAE を当てはめる。足りなければ、入れ方を画面に出して止める。</summary>
     public Task<RunRequest> FillPartsAsync(RunRequest request, CancellationToken cancel) => FillPartsAsync(_hub, request, State.Checkpoint, ShowParts, cancel);
+
+    /// <summary>
+    /// 予約に入れる内容に、別に読み込むものを当てはめる（付けずに入れると、順番が来たときに「必要です」で失敗する）。
+    /// 一覧は ComfyUI に聞くので、要るモデルのときだけ、動いていなければ起動して待つ。
+    /// </summary>
+    public async Task<(RunRequest? Request, string Error)> FillForQueueAsync(RunRequest request)
+    {
+        SetBusy("予約の準備をしています");
+        try
+        {
+            var info = await _hub.CallAsync<PartsInfo>("model_parts", new { baseUrl = _hub.ComfyUrl, checkpoint = request.Params.Checkpoint });
+            if (info is { ComfyError: not null, NeedsComfy: null } && (info.NeedsTextEncoder || info.NeedsVae))
+            {
+                SetBusy("ComfyUI を起動しています（初めは1分ほどかかります）");
+                await _hub.EnsureComfyAsync(asked: true);
+            }
+            return (await FillPartsAsync(request, CancellationToken.None), "");
+        }
+        catch (EngineException e) { return (null, e.Message); }
+        finally { SetBusy(""); }
+    }
 
     internal static async Task<RunRequest> FillPartsAsync(CreateHub hub, RunRequest request, string checkpoint, Action<PartsInfo>? show, CancellationToken cancel)
     {

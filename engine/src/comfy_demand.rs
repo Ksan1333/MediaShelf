@@ -5,8 +5,8 @@
 //! ON なら、ComfyUI への接続が要るとき（焼成の画面を使い始めた・予約の順番が来た・アップスケール・ろくろ）に起動する。
 //!
 //! - すでに接続できる（Kiln の外で起動したものも）なら何もしない
-//! - Kiln から起動した ComfyUI が落ちた・利用者が止めたあとは、自動では起動し直さない
-//!   （画面の「ComfyUI を起動する」を押すと、また自動で起動するようになる）
+//! - Kiln から起動した ComfyUI が落ちた・利用者が止めたあとは、勝手には起動し直さない（同じ理由で何度も落ちないように）。
+//!   利用者が頼んだとき（「生成」「予約に入れる」「予約を再開」・アップスケール・動画・「ComfyUI を起動する」）は、また起動する
 
 use std::time::{Duration, Instant};
 
@@ -81,7 +81,11 @@ pub async fn ensure_ready(app: &AppHandle, timeout: Duration, cancelled: impl Fn
 }
 
 /// ComfyUI のようす。`start` なら必要に応じて起動を始める（焼成の画面を使い始めたときなど）。
+/// `asked` は、利用者がボタンを押して頼んだとき。前に落ちた・止めたあとでも起動する。
 #[command]
-pub async fn comfy_demand(app: AppHandle, start: bool) -> Demand {
+pub async fn comfy_demand(app: AppHandle, start: bool, asked: Option<bool>) -> Demand {
+    if start && asked == Some(true) {
+        app.state::<AppState>().comfy.allow_auto();
+    }
     demand(&app, start).await
 }

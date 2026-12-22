@@ -119,6 +119,8 @@ public static partial class GameWindows
                 SendInput(2, [nothing, release], Marshal.SizeOf<Input>());
                 SetForegroundWindow(hwnd);
             }
+            if (!OwnsFront(hwnd))
+                SwitchToThisWindow(hwnd, true); // Alt+Tab で選んだのと同じ扱いで替える
         }
         finally
         {
@@ -353,6 +355,7 @@ public static partial class GameWindows
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(nint hwnd);
+    [DllImport("user32.dll")] private static extern void SwitchToThisWindow(nint hwnd, bool altTab);
     [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
     [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
     [DllImport("user32.dll")] private static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);

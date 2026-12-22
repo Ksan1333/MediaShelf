@@ -88,6 +88,7 @@ fn emit(app: &AppHandle, s: &UpscaleStatus) {
 pub fn enqueue_upscale(app: AppHandle, q: State<'_, UpscaleQueue>, ids: Vec<i64>) -> UpscaleStatus {
     // 焼成中なら、始めるのは焼成のあと。押したときの知らせの言葉を合わせるため、見張りを待たずにここで入れておく
     let running = app.state::<AppState>().running.load(Ordering::SeqCst);
+    app.state::<AppState>().comfy.allow_auto();
     let s = {
         let mut s = q.status.lock().unwrap();
         if s.idle() {

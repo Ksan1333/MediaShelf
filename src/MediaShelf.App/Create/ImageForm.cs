@@ -284,6 +284,7 @@ internal sealed partial class ImageForm
     /// <summary>今は生成できない理由（できるなら null）。</summary>
     public string? Blocked => Busy.Length > 0 ? Busy
         : State.Checkpoint.Length == 0 ? "モデルを選ぶと生成できます"
+        : IsCheckpointMissing ? "選んでいるモデルがありません（OFFにしたか、消したもの）。モデルを選び直すと生成できます"
         : State.Body.Trim().Length == 0 ? "プロンプトを書くと生成できます"
         : IsImg2Img && State.InitImage.Length == 0 ? "もとの画像を選ぶと生成できます"
         : MissingLoras().Count > 0 ? "ComfyUIにないLoRAがあります。ONにするか、外すと生成できます"
@@ -652,6 +653,9 @@ internal sealed partial class ImageForm
         });
         return row;
     }
+
+    /// <summary>選んでいるモデルが手元にない（一覧を読めていない間は、分からないので止めない。取り込んだワークフローは、自分のモデルを使うことがある）。</summary>
+    private bool IsCheckpointMissing => State.WorkflowId is null && _models.Any(m => m.Kind == "Checkpoint") && Find("Checkpoint", State.Checkpoint) is null or { Archived: true };
 
     private List<string> MissingLoras() => _models.Count == 0 ? [] : [.. ActiveLoras.Select(l => l.Name).Where(n => Find("LORA", n) is null or { Archived: true })];
 

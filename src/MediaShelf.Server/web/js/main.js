@@ -11,7 +11,7 @@ import { bindDeliver, deliverRow, startDelivery } from './deliver.js';
 import { kindIcon, newTurn, openWorkById, problem, ready, say, showDesk, showWorks } from './desk.js';
 import { bindDrawer, openDrawer } from './drawer.js';
 import { icon } from './icons.js';
-import { dropLocked, enqueue, fmtSize, offlineSupported, packageOf, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
+import { dropLocked, enqueue, fmtSize, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
 import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, stopFind, transferSectionHtml } from './files.js';
 import { closeReader, openReader } from './reader.js';
 import { refreshSaved, showSaved } from './saved.js';
@@ -91,6 +91,15 @@ function start() {
     const r = currentRoute();
     if (['gallery', 'authors', 'collections', 'files', 'desk', 'create'].includes(r)) route();
     refreshRecent();
+  });
+  // つながり直した・家と外を行き来した：保存の並びを合わせ、古くなった知らせの出ている画面は描き直す（ビューアはそのまま）
+  window.addEventListener('msgo:net', () => {
+    if (net.online && net.place === 'home') resumeWifi();
+    else if (net.online && !net.canReadPc) pauseAll();   // 家で頼んだ保存を、モバイル通信で続けない（家に戻ると続ける）
+    const r = currentRoute();
+    if (screen.querySelector('.banner, [data-act="go"], [data-act="connect"]') || (!net.canReadPc && ['gallery', 'authors', 'collections', 'files', 'desk'].includes(r))) route();
+    refreshRecent();
+    startDelivery();
   });
   if (net.place === 'home' && net.online) resumeWifi(); else run();
   route();

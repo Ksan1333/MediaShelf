@@ -162,6 +162,7 @@ pub fn request_from_image(app: &AppHandle, id: i64, mode: RerunMode) -> Result<s
 /// 選んだ画像を、まとめて焼成の予約に入れる（1 枚ごとに 1 件）。
 pub fn enqueue(app: &AppHandle, items: Vec<RerunItem>, mode: RerunMode) -> Result<RerunResult, String> {
     let state = app.state::<AppState>();
+    state.comfy.allow_auto();
     let mut queued = 0;
     let mut failed = Vec::new();
     for item in items {

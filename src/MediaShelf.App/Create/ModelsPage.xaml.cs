@@ -72,6 +72,8 @@ public partial class ModelsPage : UserControl, ICreatePage
 
     internal Task Loading { get; private set; } = Task.CompletedTask;
 
+    internal Task ReloadAsync() => Loading = LoadAsync();
+
     internal IEnumerable<ModelRow> Rows => List.Items.Cast<ModelRow>();
 
     private string Sort => _hub.Ui<string>("modelsSort") ?? "used";
@@ -359,9 +361,9 @@ public partial class ModelsPage : UserControl, ICreatePage
         }
         CreatePages.Add(menu, model.Archived ? "ONにする（ComfyUIに戻す）" : "OFFにする（退避先へ移す）", () => _ = SetActiveAsync(row, model.Archived)).IsEnabled = row.CanMove;
         CreatePages.Add(menu, "ファイルの場所を開く", () => _shell.ShowPlaceOf(model.Path));
-        CreatePages.Add(menu, "ファイル名をコピー", () => CreatePages.Copy(Path.GetFileName(model.Path)));
+        CreatePages.Add(menu, "ファイル名をコピー", () => _shell.StatusText = CreatePages.CopyText(Path.GetFileName(model.Path), "ファイル名"));
         if (model.Sidecar?.TrainedWords is { Length: > 0 } words)
-            CreatePages.Add(menu, "トリガー語をコピー", () => CreatePages.Copy(string.Join(", ", words)));
+            CreatePages.Add(menu, "トリガー語をコピー", () => _shell.StatusText = CreatePages.CopyText(string.Join(", ", words), "トリガー語"));
         if (model.Sidecar is { Url.Length: > 0 } sidecar)
             CreatePages.Add(menu, "配布元のページを開く", () => CreatePages.OpenUrl(sidecar.Url));
         CreatePages.Add(menu, "配布元の情報を調べる（照合）", () => _ = IdentifyAsync(row)).IsEnabled = _hub.HasEngine;

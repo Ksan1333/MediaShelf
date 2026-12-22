@@ -36,6 +36,9 @@ internal sealed partial class PhoneCreate(CreateHub hub)
     private const int PageSize = 60;
 
     private string _step = "", _problem = "";
+    /// <summary><see cref="_problem"/> を知らせたときの、始めた生成の数。そのあとに次の生成が始まれば、前の失敗は出さない。</summary>
+    private int _problemAt;
+    private CancellationTokenSource? _making;
 
     /// <summary>頼まれた生成の準備をしている。</summary>
     public bool IsWorking => _step.Length > 0;
@@ -70,6 +73,8 @@ internal sealed partial class PhoneCreate(CreateHub hub)
     private async Task<JsonObject> StatusAsync(bool withForm, bool hideR18)
     {
         var run = hub.Run;
+        if (run.Starts != _problemAt)
+            _problem = "";
         var json = new JsonObject
         {
             ["why"] = NotReady, ["llm"] = hub.HasLlm, ["hidden"] = hideR18, ["problem"] = _problem.Length == 0 && run.Phase == RunPhase.Failed ? run.Message : _problem, ["queue"] = hub.QueueCount,
@@ -140,28 +145,31 @@ internal sealed partial class PhoneCreate(CreateHub hub)
 
     private async Task MakeAsync(PhoneForm form)
     {
+        using var making = _making = new CancellationTokenSource();
         try
         {
-            var (request, checkpoint) = await RequestAsync(form);
+            var (request, checkpoint) = await RequestAsync(form, cancel: making.Token);
+            making.Token.ThrowIfCancellationRequested();
             Task<RunRequest> Fill(RunRequest r, CancellationToken cancel) => ImageForm.FillPartsAsync(hub, r, checkpoint, null, cancel);
             if (hub.Run.IsActive)
             {
                 _step = "予約に入れています";
-                if (await hub.EnqueueAsync(await Fill(request, CancellationToken.None), form.Text.Length > 40 ? form.Text[..40] + "…" : form.Text, null) is { } refused)
-                    _problem = refused;
+                if (await hub.EnqueueAsync(await Fill(request, making.Token), form.Text.Length > 40 ? form.Text[..40] + "…" : form.Text, null) is { } refused)
+                    (_problem, _problemAt) = (refused, hub.Run.Starts);
                 return;
             }
             var starting = hub.StartRunAsync(request, Fill);
             _step = ""; // ここからの様子は hub.Run にある
             await starting; // 始められなければ、理由は hub.Run に残る
         }
+        catch (OperationCanceledException) when (making.IsCancellationRequested) { } // 端末から「止める」を押した
         catch (Exception e) // どんな理由でも、端末に知らせる
         {
-            _problem = e.Message;
+            (_problem, _problemAt) = (e.Message, hub.Run.Starts);
         }
         finally
         {
-            _step = "";
+            (_step, _making) = ("", null);
         }
     }
 
@@ -169,7 +177,7 @@ internal sealed partial class PhoneCreate(CreateHub hub)
     /// PC の前回の設定に、スマホ（ask があれば、ほかのアプリ）で決めたものを重ねて、頼む内容を作る。ほかのアプリの依頼では、
     /// モデルを書かなければ PC で選んでいるモデルを使い、LoRA は書かれたものだけを使う。
     /// </summary>
-    internal async Task<(RunRequest Request, string Checkpoint)> RequestAsync(PhoneForm form, Action<string>? step = null, AppAsk? ask = null)
+    internal async Task<(RunRequest Request, string Checkpoint)> RequestAsync(PhoneForm form, Action<string>? step = null, AppAsk? ask = null, CancellationToken cancel = default)
     {
         step ??= s => _step = s;
         var models = await ModelsAsync();
@@ -194,12 +202,12 @@ internal sealed partial class PhoneCreate(CreateHub hub)
         if (!form.Tags)
         {
             step("プロンプトを考えています（ローカルLLM）");
-            body = (await hub.CallAsync<Draft>("llm_draft", new { request = form.Text, baseModel = state.BaseModel })).Body;
+            body = (await hub.CallAsync<Draft>("llm_draft", new { request = form.Text, baseModel = state.BaseModel }, cancel)).Body;
         }
         foreach (var l in loras)
             body = PromptText.Add(body, ImageForm.HeadsOf(hub, Find("LORA", l.Name), l.Name));
         step("生成の準備をしています");
-        var composed = await hub.CallAsync<Composed>("compose_prompt", new { body, baseModel = state.BaseModel, extraNegative = ImageForm.ExtraNegativeOf(hub, state) });
+        var composed = await hub.CallAsync<Composed>("compose_prompt", new { body, baseModel = state.BaseModel, extraNegative = ImageForm.ExtraNegativeOf(hub, state) }, cancel);
         var (width, height) = state.SizeFor(img2img: false);
         return (new RunRequest
         {
@@ -218,8 +226,14 @@ internal sealed partial class PhoneCreate(CreateHub hub)
 
     private async Task<DeskReply> StopAsync()
     {
+        if (IsWorking && _making is { } making)
+        {
+            // プロンプトを考える・モデルを調べる途中でもやめられる（ローカル LLM の読み込みは何分もかかることがある）
+            await making.CancelAsync();
+            return Answer(new JsonObject { ["message"] = "生成の準備をやめました" });
+        }
         if (!hub.Run.IsActive)
-            return DeskChannel.Refuse(IsWorking ? "まだ準備の途中です。始まってから止めてください" : "今は生成していません");
+            return DeskChannel.Refuse("今は生成していません");
         await hub.CancelRunAsync();
         return Answer(new JsonObject { ["message"] = "PC の生成を止めました" });
     }

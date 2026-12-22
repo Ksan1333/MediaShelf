@@ -177,5 +177,8 @@ internal static class CreatePages
         catch (System.Runtime.InteropServices.ExternalException) { return false; }
     }
 
+    /// <summary>写して、状態の行に出す文を返す。</summary>
+    public static string CopyText(string text, string what) => Copy(text) ? $"{what}をコピーしました" : "コピーできませんでした（ほかのアプリがクリップボードを使っています）";
+
     public static string When(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds).LocalDateTime.ToString("yyyy/M/d H:mm");
 }

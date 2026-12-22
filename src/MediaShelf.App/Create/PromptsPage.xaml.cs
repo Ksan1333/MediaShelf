@@ -74,6 +74,13 @@ public partial class PromptsPage : UserControl, ICreatePage
     /// <summary>一覧の行を選ぶ（テスト・見本の画面）。</summary>
     internal void PickRow(int at) => List.SelectedIndex = at;
 
+    /// <summary>読み直す・タグで絞る・今出ている数（テスト用）。</summary>
+    internal Task ReloadAsync() => Loading = LoadAsync(Selected?.Data);
+
+    internal void PickTag(string tag) => TagRow.Children.OfType<RadioButton>().First(b => b.Content as string == tag).IsChecked = true;
+
+    internal int ShownRows => List.Items.Count;
+
     internal void Open(Tab tab) => ((RadioButton)Tabs.Children[(int)tab]).IsChecked = true;
 
     public void OnShown()
@@ -249,6 +256,14 @@ public partial class PromptsPage : UserControl, ICreatePage
     {
         TagRow.Children.Clear();
         var tags = _rows.SelectMany(TagsOf).GroupBy(t => t).OrderByDescending(g => g.Count()).Take(14).Select(g => g.Key).ToList();
+        if (_tag is { } now && !tags.Contains(now))
+        {
+            // 選んでいたタグの付いたものがもうなければ、絞り込みをやめる（札も出ないので、空の一覧から戻れなくなる）
+            if (_rows.Exists(r => TagsOf(r).Contains(now)))
+                tags.Add(now);
+            else
+                _tag = null;
+        }
         if (tags.Count == 0)
             return;
         foreach (var tag in tags.Prepend(null))
@@ -671,7 +686,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         BarButton("保存", () => SaveNow(() => now), "PrimaryButton");
         if (wildcard.Name.Length == 0)
             return;
-        BarButton("プロンプトに書く形をコピー", () => CreatePages.Copy($"__{now.Name}__"));
+        BarButton("プロンプトに書く形をコピー", () => _shell.StatusText = CreatePages.CopyText($"__{now.Name}__", $"「__{now.Name}__」"));
         BarButton("削除", () => Remove(wildcard.Name, () => _hub.Store.SaveWildcard(wildcard.Name, [])), "DangerButton", Dock.Right);
     }
 
@@ -686,7 +701,12 @@ public partial class PromptsPage : UserControl, ICreatePage
         add.Click += (_, _) => LoraMenu(add, m => loras.Text = (loras.Text.TrimEnd() + Environment.NewLine + m.Name + ":0.8").TrimStart());
         Form.Children.Add(add);
         (string, string)[] none = [("", "決めない")];
-        var checkpoint = Pick("モデル", [.. none, .. _models.Where(m => m.Kind == "Checkpoint").Select(m => (m.Name, m.Title))], character.Checkpoint ?? "", 420);
+        List<(string, string)> checkpoints = [.. none, .. _models.Where(m => m.Kind == "Checkpoint").Select(m => (m.Name, m.Title))];
+        // 今は手元にないモデル・区切りの違う名前も選んだままにする（選べないと、ほかを直して保存しただけで消える）
+        var chosen = character.Checkpoint is { Length: > 0 } saved ? checkpoints.Find(c => FormParts.SameName(c.Item1, saved)).Item1 : "";
+        if (chosen is null)
+            checkpoints.Add((chosen = character.Checkpoint!, CreatePages.Short(character.Checkpoint) + "（見つかりません）"));
+        var checkpoint = Pick("モデル", checkpoints, chosen, 420);
         var note = Field("メモ", character.Note, height: 60);
         KilnCharacter Now() => now with
         {

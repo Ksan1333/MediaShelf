@@ -335,6 +335,8 @@ public sealed partial class CreateHub : ObservableObject
     {
         if (DbState is KilnDbState.Newer)
             throw new EngineException("生成の記録が、この MediaShelf より新しい形です。MediaShelf を更新してください");
+        if (FakeEngine is { } fake)
+            return JsonSerializer.SerializeToElement(await fake(command, JsonSerializer.SerializeToElement(args, EngineProtocol.Json), cancel), EngineProtocol.Json).Deserialize<T>(EngineProtocol.Json)!;
         try { return await Engine.CallAsync<T>(command, args, cancel); }
         catch (EngineGoneException) { throw new EngineException("生成エンジンが途中で終わりました。もう一度試してください"); }
         catch (Exception e) when (e is IOException or TimeoutException or System.ComponentModel.Win32Exception) { throw new EngineException("生成エンジンとやり取りできませんでした: " + e.Message); }
@@ -342,17 +344,28 @@ public sealed partial class CreateHub : ObservableObject
 
     public Task CallAsync(string command, object? args = null, CancellationToken cancel = default) => CallAsync<JsonElement>(command, args, cancel);
 
+    /// <summary>生成エンジンの代わりに答えるもの（テスト用。頼みごとの名前と引数から、答えを返す）。</summary>
+    internal Func<string, JsonElement, CancellationToken, Task<object?>>? FakeEngine { get; set; }
+
     /// <summary>ComfyUI に接続できるまで待つ（動いていなければ起動する）。</summary>
-    public async Task EnsureComfyAsync(CancellationToken cancel = default)
+    /// <param name="asked">
+    /// 利用者がボタンを押して頼んだ。前に落ちた・止めた ComfyUI も、1 回だけ起動し直す（2026-12-23。それまでは、一度落ちると
+    /// 「必要なときに自動で起動する」が ON でも、設定から起動するまで動かなかった）。待つ間にまた落ちたら、繰り返さずに理由を出す。
+    /// </param>
+    public async Task EnsureComfyAsync(CancellationToken cancel = default, bool asked = false)
     {
         var until = DateTime.UtcNow.AddMinutes(5);
         while (true)
         {
-            switch (await CallAsync<string>("comfy_demand", new { start = true }, cancel))
+            var state = await CallAsync<string>("comfy_demand", new { start = true, asked }, cancel);
+            asked = false;
+            switch (state)
             {
                 case "ready":
                     ComfyState = "running";
                     return;
+                case "off" when ComfyState == "crashed":
+                    throw new EngineException("ComfyUI が止まりました" + (_comfyProblem.Length > 0 ? $"（{_comfyProblem}）" : "") + "。設定の「作る」の「動作の確認」で、くわしい理由を見られます");
                 case "off":
                     throw new EngineException("ComfyUI に接続できません。設定の「作る」で、ComfyUI の場所と「必要なときに自動で起動する」を確かめてください");
                 default:
@@ -364,6 +377,9 @@ public sealed partial class CreateHub : ObservableObject
             await Task.Delay(1500, cancel);
         }
     }
+
+    /// <summary>ComfyUI が落ちた理由（分からなければ空）。</summary>
+    private string _comfyProblem = "";
 
     private CancellationTokenSource? _preparing;
 
@@ -393,7 +409,7 @@ public sealed partial class CreateHub : ObservableObject
         try
         {
             Run.Message = "生成エンジンを起動しています";
-            await EnsureComfyAsync(_preparing.Token);
+            await EnsureComfyAsync(_preparing.Token, asked: true);
             Run.Message = "";
             Run.RunId = await start(_preparing.Token);
             if (Run.Phase == RunPhase.Preparing)
@@ -499,7 +515,7 @@ public sealed partial class CreateHub : ObservableObject
                 Run.Apply(step);
                 break;
             case "comfy-process" when As<ProcStatus>() is { } comfy:
-                ComfyState = comfy.State;
+                (_comfyProblem, ComfyState) = (comfy.Reason ?? "", comfy.State);
                 break;
             case "queue-update":
                 RefreshQueue();

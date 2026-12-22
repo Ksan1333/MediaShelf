@@ -137,6 +137,51 @@ public sealed class PhoneCreateTests : IDisposable
         Assert.Equal(1, hub.Store.Recipes().Single(r => r.Name == "灯台").Uses);
     });
 
+    /// <summary>準備（プロンプトを考えるなど）の途中でも止められる。止めたあとは、失敗とは出さず、すぐ次を頼める。</summary>
+    [Fact]
+    public void ThePreparation_CanBeStopped() => Run(async (create, hub) =>
+    {
+        var asked = new TaskCompletionSource();
+        hub.FakeEngine = async (cmd, _, cancel) =>
+        {
+            if (cmd == "llm_draft")
+            {
+                asked.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancel);
+            }
+            return null;
+        };
+        var model = (await create.ModelsAsync()).First(m => m is { Kind: "Checkpoint", Archived: false });
+        hub.SaveUi("generate", new GenerateState { Checkpoint = model.Name });
+        var form = new JsonObject { ["text"] = "夜の灯台", ["tags"] = false, ["checkpoint"] = model.Name, ["count"] = 1L };
+        Assert.Equal(200, (await AskAsync(create, "create-start", form)).Status);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(create.IsWorking);
+        var stopped = await AskAsync(create, "create-stop");
+        Assert.Equal((200, "生成の準備をやめました"), (stopped.Status, stopped.Json["message"]!.GetValue<string>()));
+        for (var i = 0; i < 200 && create.IsWorking; i++)
+            await Task.Delay(10);
+        var status = (await AskAsync(create, "create")).Json;
+        Assert.Equal((false, ""), (status["run"]!["active"]!.GetValue<bool>(), status["problem"]!.GetValue<string>()));
+        Assert.Equal(409, (await AskAsync(create, "create-stop")).Status);
+    });
+
+    /// <summary>前の失敗の知らせは、次の生成が始まったら消える（それまでは、PC で生成し直してうまくいっても「できませんでした」のまま）。</summary>
+    [Fact]
+    public void AnOldFailure_IsForgotten_WhenTheNextRunStarts() => Run(async (create, hub) =>
+    {
+        hub.FakeEngine = (_, _, _) => throw new MediaShelf.Creating.EngineException("架空の理由");
+        var form = new JsonObject { ["text"] = "lighthouse", ["tags"] = true, ["checkpoint"] = "ない架空のモデル.safetensors", ["count"] = 1L };
+        await AskAsync(create, "create-start", form);
+        for (var i = 0; i < 200 && create.IsWorking; i++)
+            await Task.Delay(10);
+        Assert.Contains("見つかりません", (await AskAsync(create, "create")).Json["problem"]!.GetValue<string>());
+        hub.Run.Reset(1, 5, clip: false, explore: false);
+        Assert.Equal("", (await AskAsync(create, "create")).Json["problem"]!.GetValue<string>());
+        hub.Run.Phase = RunPhase.Done;
+        Assert.Equal("", (await AskAsync(create, "create")).Json["problem"]!.GetValue<string>());
+    });
+
     /// <summary>頼む内容は、PC の前回の設定にスマホで決めたものを重ねたもの。モデルが PC になければ始めない。</summary>
     [Fact]
     public void AnUnknownModel_IsRefused() => Run(async (create, _) =>

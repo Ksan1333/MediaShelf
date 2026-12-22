@@ -276,6 +276,7 @@ public sealed partial class ShellViewModel
                 await Task.Run(() => _library.SaveGameSettings(work, settings));
             shown = chosen;
         }
+        await Task.Run(WakeGameScreen);
         if (!await LaunchAsync(new WorkRow(work, "", RootState.Online), launch, shown))
             return Failed(StatusText);
         // 窓が出るまで見張る（Flash のゲームは再生部品の窓）
