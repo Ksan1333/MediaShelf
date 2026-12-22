@@ -332,13 +332,18 @@ public sealed class KilnStore
     }
 
     /// <summary>この LoRA を使って生成した画像（採用したものを先に、新しい順）。2026-12-22 ユーザー希望「プロンプトのLoRAではそれを使って生成した画像も出したい」。</summary>
-    public List<KilnImage> ImagesWithLora(string lora, int limit)
+    public List<KilnImage> ImagesWithLora(string lora, int limit) => ImagesWith("loras", lora, limit, i => i.Loras);
+
+    /// <summary>このモデル（チェックポイント）で生成した画像（採用したものを先に、新しい順）。モデルの画面の詳細に出す。</summary>
+    public List<KilnImage> ImagesWithCheckpoint(string checkpoint, int limit) => ImagesWith("checkpoint", checkpoint, limit, i => i.Checkpoint is { } c ? [c] : []);
+
+    List<KilnImage> ImagesWith(string column, string name, int limit, Func<KilnImage, IEnumerable<string>> names)
     {
-        if (UsageKey(lora) is not { Length: > 0 } key) return [];
+        if (UsageKey(name) is not { Length: > 0 } key) return [];
         var like = "%" + key.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_") + "%";
-        return [.. Many($"SELECT {ImageColumns} FROM images WHERE file_deleted=0 AND instr(reasons,'生成に失敗')=0 AND loras LIKE @1 ESCAPE '\\' ORDER BY verdict='fired' DESC, created_at DESC, id DESC LIMIT @2",
+        return [.. Many($"SELECT {ImageColumns} FROM images WHERE file_deleted=0 AND instr(reasons,'生成に失敗')=0 AND {column} LIKE @1 ESCAPE '\\' ORDER BY verdict='fired' DESC, created_at DESC, id DESC LIMIT @2",
                 ReadImage, like, limit * 4)
-            .Where(i => i.Loras.Any(l => UsageKey(l) == key)).Take(limit)];
+            .Where(i => names(i).Any(n => UsageKey(n) == key)).Take(limit)];
     }
 
     public Dictionary<string, KilnUse> Usage()

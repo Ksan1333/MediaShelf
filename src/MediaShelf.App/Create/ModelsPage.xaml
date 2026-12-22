@@ -57,6 +57,15 @@
                 <Button x:Name="ComfyUpdateButton" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="12,0,0,0" VerticalAlignment="Center" Content="ComfyUI を更新する" Click="OnComfyUpdate" />
                 <TextBlock x:Name="ComfyOldText" Style="{StaticResource Warn}" VerticalAlignment="Center" />
             </DockPanel>
+            <!-- 選んだモデル・LoRA の詳細（2026-12-22 ユーザー「LoRAをモデルに移して」: プロンプトの画面の LoRA のタブをここへ移した） -->
+            <Border x:Name="DetailPane" DockPanel.Dock="Right" Width="380" Margin="8,0,6,12" Style="{StaticResource Card}" Padding="0" Visibility="Collapsed">
+                <DockPanel>
+                    <Button DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="0,8,8,0" Style="{StaticResource ToolButton}" FontFamily="{StaticResource IconFont}" Content="&#xE711;" ToolTip="詳細を閉じる" Click="OnCloseDetail" />
+                    <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+                        <StackPanel x:Name="Detail" Margin="18,0,18,18" />
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
             <Grid x:Name="Heads" DockPanel.Dock="Top" Height="28" Margin="0,0,23,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="58" />
@@ -75,7 +84,7 @@
             </Grid>
             <Grid>
                 <ListBox x:Name="List" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextBrush}" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Visible"
-                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="モデル">
+                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="モデル" SelectionChanged="OnPick">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem">
                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />

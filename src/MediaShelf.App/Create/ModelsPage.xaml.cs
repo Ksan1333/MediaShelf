@@ -63,7 +63,7 @@ public partial class ModelsPage : UserControl, ICreatePage
         SearchPart.SetResourceReference(StyleProperty, "BarSearch");
         ByGenre.IsChecked = hub.Ui<bool?>("modelsByGenre") ?? true;
         hub.ModelsChanged += OnChanged;
-        SizeChanged += (_, e) => Resources["FileWidth"] = new GridLength(e.NewSize.Width < 900 ? 0 : 4, GridUnitType.Star); // 狭いときは、名前に場所をゆずる（ファイルの名前は、名前に乗せると出る）
+        List.SizeChanged += (_, e) => Resources["FileWidth"] = new GridLength(e.NewSize.Width < 860 ? 0 : 4, GridUnitType.Star); // 狭いときは、名前に場所をゆずる（ファイルの名前は、名前に乗せると出る）。詳細を出すと狭くなる
     }
 
     public TextBox Search => SearchPart;
@@ -124,7 +124,11 @@ public partial class ModelsPage : UserControl, ICreatePage
             await Task.Run(() =>
             {
                 if (_hub.IsReady)
+                {
                     (models, usage) = (_hub.Models.List(), _hub.Store.Usage());
+                    var genres = _hub.Setting<Dictionary<string, string>>("lora_genres", []); // 自分で決めたジャンル（詳細で選ぶ）
+                    models = [.. models.Select(m => m.Kind == "LORA" && genres.TryGetValue(CreateHub.LoraKey(m.Name), out var g) ? m with { Genre = g } : m)];
+                }
                 version = ComfyUpdate.VersionOf(_hub);
             });
             if (turn != _loadTurn)

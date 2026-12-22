@@ -99,6 +99,11 @@ public static class DemoKiln
                     hub.RaiseModels();
                 }
                 await p.Loading;
+                if (tab is "詳細" or "モデルの詳細") // 右の詳細（2026-12-22）: LoRA か、チェックポイントを選んだところ
+                {
+                    p.PickFirst(tab == "詳細" ? "LORA" : "Checkpoint");
+                    await p.DetailLoading;
+                }
                 break;
             case GuidePage p:
                 p.Open(tab);

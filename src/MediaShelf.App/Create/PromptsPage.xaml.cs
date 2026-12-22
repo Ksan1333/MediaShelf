@@ -11,18 +11,18 @@ using Microsoft.Data.Sqlite;
 
 namespace MediaShelf.App.Create;
 
-/// <summary>プロンプトの画面の左の一覧の行。Data は保存したプロンプト・LoRA・ワイルドカード・キャラクターのどれか。</summary>
+/// <summary>プロンプトの画面の左の一覧の行。Data は保存したプロンプト・ワイルドカード・キャラクターのどれか。</summary>
 public sealed record PromptRow(object Data, string Title, string Side, string Text);
 
 /// <summary>
-/// プロンプト（2026-12-16）。左に一覧、右に 1 つの詳細。保存したプロンプト・LoRA・ワイルドカード・キャラクターは生成の記録（kiln.db）を直接読み書きし、
+/// プロンプト（2026-12-16）。左に一覧、右に 1 つの詳細。保存したプロンプト・ワイルドカード・キャラクターは生成の記録（kiln.db）を直接読み書きし、
 /// 傾向だけは生成エンジンに計算を頼む。
 /// </summary>
 public partial class PromptsPage : UserControl, ICreatePage
 {
-    internal enum Tab { Recipes, Loras, Wildcards, Characters, Trends }
+    internal enum Tab { Recipes, Wildcards, Characters, Trends } // LoRA はモデルの画面へ移した（2026-12-22 ユーザー「LoRAをモデルに移して」）
 
-    private static readonly string[] Labels = ["保存したプロンプト", "LoRA", "ワイルドカード", "キャラクター", "傾向"];
+    private static readonly string[] Labels = ["保存したプロンプト", "ワイルドカード", "キャラクター", "傾向"];
 
     private readonly ShellViewModel _shell;
     private readonly CreateHub _hub;
@@ -111,7 +111,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         var trends = _tab == Tab.Trends;
         Both.Visibility = trends ? Visibility.Collapsed : Visibility.Visible;
         TrendScroll.Visibility = trends ? Visibility.Visible : Visibility.Collapsed;
-        AddButton.Visibility = _tab is Tab.Trends or Tab.Loras ? Visibility.Collapsed : Visibility.Visible;
+        AddButton.Visibility = _tab is Tab.Trends ? Visibility.Collapsed : Visibility.Visible;
         if (trends)
         {
             await LoadTrendsAsync();
@@ -141,23 +141,12 @@ public partial class PromptsPage : UserControl, ICreatePage
         Tab.Recipes => [.. _hub.Store.Recipes().Select(r => new PromptRow(r, r.Name, $"{r.Uses:N0} 回", r.Body))],
         Tab.Wildcards => [.. _hub.Store.Wildcards().Select(w => new PromptRow(w, w.Name, $"{w.Items.Length:N0} 語", string.Join(", ", w.Items)))],
         Tab.Characters => [.. _hub.Store.Characters().Select(c => new PromptRow(c, c.Name, CreatePages.BaseLabel(c.BaseModel), c.Tags))],
-        _ => Loras(),
+        _ => [],
     };
-
-    private List<PromptRow> Loras()
-    {
-        var usage = _hub.Store.Usage();
-        var genres = _hub.Setting<Dictionary<string, string>>("lora_genres", []);
-        return [.. _models.Where(m => m.Kind == "LORA").Select(m => genres.TryGetValue(CreateHub.LoraKey(m.Name), out var g) ? m with { Genre = g } : m)
-            .Select(m => (Model: m, Use: usage.GetValueOrDefault(KilnStore.UsageKey(m.Name))))
-            .OrderByDescending(x => x.Use?.Images ?? 0).ThenBy(x => x.Model.Title, StringComparer.CurrentCultureIgnoreCase)
-            .Select(x => new PromptRow(x.Model, x.Model.Title, x.Use is { } u ? $"{u.Images:N0} 枚" : "", string.Join("・", new[] { x.Model.Archived ? "OFF" : null, x.Model.Genre ?? "そのほか", x.Model.BaseModel }.Where(t => t is { Length: > 0 }))))];
-    }
 
     private static IEnumerable<string> TagsOf(PromptRow row) => row.Data switch
     {
         KilnRecipe r => r.Tags,
-        LocalModel m => [m.Genre ?? "そのほか"],
         _ => [],
     };
 
@@ -185,7 +174,6 @@ public partial class PromptsPage : UserControl, ICreatePage
         (KilnRecipe x, KilnRecipe y) => x.Id == y.Id,
         (KilnCharacter x, KilnCharacter y) => x.Id == y.Id,
         (KilnWildcard x, KilnWildcard y) => x.Name == y.Name,
-        (LocalModel x, LocalModel y) => x.Path == y.Path,
         _ => false,
     };
 
@@ -272,7 +260,6 @@ public partial class PromptsPage : UserControl, ICreatePage
             case KilnRecipe r: RecipeForm(r); break;
             case KilnWildcard w: WildcardForm(w); break;
             case KilnCharacter c: CharacterForm(c); break;
-            case LocalModel m: LoraForm(m); break;
             default:
                 Form.Children.Add(new TextBlock
                 {
@@ -282,7 +269,7 @@ public partial class PromptsPage : UserControl, ICreatePage
                         Tab.Recipes => "気に入ったプロンプトを保存しておくと、あとから「生成」に入れられます。「＋ 新しく作る」か、「生成」の「プロンプトを保存」で足します。",
                         Tab.Wildcards => "プロンプトに __名前__ と書くと、生成するたびにここの語から1つを選びます。",
                         Tab.Characters => "見た目のタグとLoRAを組にして覚えておくと、「生成」でまとめて入れられます。",
-                        _ => "LoRAがありません。「集める」の「サイト」から入れられます。",
+                        _ => "",
                     },
                 });
                 break;
@@ -574,54 +561,6 @@ public partial class PromptsPage : UserControl, ICreatePage
         var menu = CreatePages.Menu(target);
         CreatePages.FillLoras(menu, _models, pick);
         menu.IsOpen = true;
-    }
-
-    private void LoraForm(LocalModel lora)
-    {
-        var key = CreateHub.LoraKey(lora.Name);
-        Form.Children.Add(new TextBlock { Style = (Style)FindResource("Section"), Text = lora.Title, TextWrapping = TextWrapping.Wrap });
-        Form.Children.Add(new TextBlock
-        {
-            Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 4, 0, 0),
-            Text = string.Join("・", new[] { lora.Sidecar?.VersionName, lora.BaseModel, Sizes.Text(lora.Size), lora.Archived ? "OFF（退避先）" : "ON" }.Where(t => !string.IsNullOrEmpty(t))),
-        });
-        Label("トリガー語（この語を書くと効きます）");
-        var triggers = new TextBox { Style = (Style)FindResource("Area"), IsReadOnly = true, MinHeight = 0, Text = string.Join(", ", lora.Sidecar?.TrainedWords ?? []) };
-        Form.Children.Add(triggers);
-        if (triggers.Text.Length == 0)
-            GuessTriggers(lora, triggers);
-        var words = Field("セットで入れる語（LoRAを選ぶと、プロンプトにいっしょに入ります）", _hub.Setting<Dictionary<string, string>>("lora_words", []).GetValueOrDefault(key, ""), "カンマで区切って書きます", 60);
-        var genre = Pick("ジャンル", [("", "自動で決める"), .. LoraInfo.Genres.Select(g => (g, g))], _hub.Setting<Dictionary<string, string>>("lora_genres", []).GetValueOrDefault(key, ""));
-        _save = () =>
-        {
-            string? error = null;
-            if (!Write(() => error = _hub.SetMapSetting("lora_words", key, string.Join(", ", Split(words.Text))) ?? _hub.SetMapSetting("lora_genres", key, Picked(genre, ""))))
-                return false;
-            if (error is not null)
-                _shell.StatusText = "保存できませんでした: " + error;
-            return error is null;
-        };
-        var name = KilnStore.UsageKey(lora.Name);
-        if (_hub.Store.Usage().GetValueOrDefault(name) is { } use)
-            Form.Children.Add(new TextBlock { Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 14, 0, 0), Text = $"これまでに {use.Images:N0} 枚（採用 {use.Fired:N0} 枚）・最後に使った日 {CreatePages.When(use.LastUsed)}" });
-
-        var go = BarButton("このLoRAを足して生成", () =>
-        {
-            SaveIfDirty();
-            _shell.OpenGenerate(new GeneratePreset { Label = lora.Title, AddLora = (lora.Name, Split(triggers.Text)) });
-        }, "PrimaryButton");
-        go.IsEnabled = !lora.Archived;
-        BarButton("保存", () => SaveNow(() => lora));
-        if (lora.Sidecar is { Url.Length: > 0 } sidecar)
-            BarButton("配布元のページを開く", () => CreatePages.OpenUrl(sidecar.Url));
-        SideLoading = SideShotsAsync(() => _hub.Store.ImagesWithLora(lora.Name, 24), "このLoRAで作った画像");
-    }
-
-    private static async void GuessTriggers(LocalModel lora, TextBox box)
-    {
-        var found = await Task.Run(() => LoraInfo.FileTriggers(lora.Path));
-        box.Text = found.Length > 0 ? string.Join(", ", found) : "";
-        box.Tag = "書かれていません（なくても効くLoRAもあります）";
     }
 
     // ---- 傾向 ----

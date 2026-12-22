@@ -583,6 +583,31 @@ public sealed class CreatePageTests : IDisposable
         page.Close();
     });
 
+    /// <summary>モデルの画面の右の詳細（2026-12-22 ユーザー「LoRAをモデルに移して」）: LoRA を選ぶと、セットで入れる語・ジャンルを直して保存でき、それで作った画像が並ぶ。閉じると隠れる。</summary>
+    [Fact]
+    public void Models_ShowTheLoraDetail_AndSaveItsWords() => Run((shell, hub) =>
+    {
+        var page = new ModelsPage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        var pane = (FrameworkElement)page.FindName("DetailPane");
+        Assert.Equal(Visibility.Collapsed, pane.Visibility);
+        page.PickFirst("LORA");
+        Wait(page.DetailLoading);
+        Assert.Equal(Visibility.Visible, pane.Visibility);
+        var detail = (Panel)page.FindName("Detail");
+        Assert.Contains(detail.Children.OfType<WrapPanel>().SelectMany(w => w.Children.OfType<Button>()), b => (string)b.Content == "このLoRAを足して生成");
+        var words = detail.Children.OfType<TextBox>().Single(t => System.Windows.Automation.AutomationProperties.GetName(t) == "セットで入れる語");
+        words.Text = "pale color、 soft light";
+        detail.Children.OfType<Button>().Single(b => (string)b.Content == "保存").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        var lora = page.Rows.First(r => r.Model?.Kind == "LORA").Model!;
+        Assert.Equal("pale color, soft light", hub.Setting<Dictionary<string, string>>("lora_words", [])[CreateHub.LoraKey(lora.Name)]);
+
+        ((ListBox)page.FindName("List")).SelectedItem = null;
+        Assert.Equal(Visibility.Collapsed, pane.Visibility);
+        page.Close();
+    });
+
     /// <summary>生成結果から「この設定で」を渡すと、プロンプトとモデルが入り、生成できる状態になる。</summary>
     [Fact]
     public void Generate_TakesAPresetAndCanStart() => Run((shell, hub) =>

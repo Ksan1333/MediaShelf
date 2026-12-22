@@ -160,6 +160,8 @@ public sealed class StoreTests : IAsyncLifetime
         Assert.Equal([2L, 1L], store.ImagesWithLora("ink.safetensors", 10).Select(i => i.Id));
         Assert.Equal([3L], store.ImagesWithLora("y/inkwell.safetensors", 10).Select(i => i.Id));
         Assert.Empty(store.ImagesWithLora("none.safetensors", 10));
+        Assert.Equal([3L, 2L, 1L], store.ImagesWithCheckpoint("z/base.safetensors", 10).Select(i => i.Id));
+        Assert.Empty(store.ImagesWithCheckpoint("bas.safetensors", 10));
     }
 
     [RealEngineFact]
