@@ -339,7 +339,7 @@ internal sealed class CreateSettings
             if (dialog.ShowDialog() != true)
                 return;
             await _hub.CallAsync("import_workflow", new { name = Path.GetFileNameWithoutExtension(dialog.FileName), json = await File.ReadAllTextAsync(dialog.FileName) });
-            _shell.StatusText = "ワークフローを取り込みました。「生成」の「詳しい設定」で選べます";
+            _shell.StatusText = "ワークフローを取り込みました。「生成」の「2 仕上げ」の「生成」のタブで選べます";
         }));
     }
 

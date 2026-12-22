@@ -266,7 +266,7 @@ public partial class PromptsPage : UserControl, ICreatePage
                     Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 30, 0, 0), TextAlignment = TextAlignment.Center,
                     Text = !_hub.IsReady ? "「生成」の準備をすると使えます。" : _rows.Count > 0 ? "合うものがありません。" : _tab switch
                     {
-                        Tab.Recipes => "気に入ったプロンプトを保存しておくと、あとから「生成」に入れられます。「＋ 新しく作る」か、「生成」の「プロンプトを保存」で足します。",
+                        Tab.Recipes => "気に入ったプロンプトを保存しておくと、あとから「生成」に入れられます。「＋ 新しく作る」か、「生成」のプロンプトの上と「生成結果」の「保存」で足します。",
                         Tab.Wildcards => "プロンプトに __名前__ と書くと、生成するたびにここの語から1つを選びます。",
                         Tab.Characters => "見た目のタグとLoRAを組にして覚えておくと、「生成」でまとめて入れられます。",
                         _ => "",

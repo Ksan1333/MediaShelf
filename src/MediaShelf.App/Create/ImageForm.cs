@@ -95,6 +95,9 @@ internal sealed partial class ImageForm
         DockPanel.SetDock(from, Dock.Right);
         head.Children.Add(from);
         from.Children.Add(_parts.MenuButton("保存したプロンプトから", FillRecipes));
+        var keep = _parts.Button("保存", SaveRecipe);
+        keep.ToolTip = "このプロンプトに名前を付けて保存します";
+        from.Children.Add(keep);
         from.Children.Add(_parts.Button("参考画像から", () => _shell.OpenCreatePage(ShellViewModel.ResultsLabel)));
         var promptLabel = _parts.Label(head, "プロンプト", 0);
         (promptLabel.Margin, promptLabel.VerticalAlignment) = (new Thickness(0), VerticalAlignment.Center);
@@ -112,32 +115,25 @@ internal sealed partial class ImageForm
         _parts.Number(_parts.Cell(size, "幅"), "幅", 64, 4096, () => State.SizeFor(IsImg2Img).Width, v => State.Size = [Round8(v!.Value), State.SizeFor(IsImg2Img).Height], width: 62);
         _parts.Number(_parts.Cell(size, "高さ"), "高さ", 64, 4096, () => State.SizeFor(IsImg2Img).Height, v => State.Size = [State.SizeFor(IsImg2Img).Width, Round8(v!.Value)], width: 62);
 
-        // ---- 右：仕上げと詳しい設定 ----
+        // ---- 右：仕上げ。前は下にたたんでいた「詳しい設定」も、同じ段のタブで選ぶ（2026-12-22 ユーザー「２の中でタブで選べるようにしたい」） ----
         _parts.Step(Right, 2, "仕上げ", 6);
-        _parts.Switch(Right, "高解像度化（拡大して、もう一度描き込む）", () => State.Hires is not null, on => State.Hires = on ? new HiresSpec(1.5, 0, 0.4, null, Upscalers()[0].Value is "lanczos" ? "lanczos" : Upscalers()[0].Value) : null, top: 6);
-        Right.Children.Add(_hires);
+        var (finish, tools, negative, running) = (new StackPanel(), new StackPanel(), new StackPanel(), new StackPanel());
+        _parts.Tabs(Right, "仕上げの種類", [("finish", "仕上げ", finish), ("tools", "プロンプトの道具", tools), ("negative", "ネガティブ", negative), ("run", "生成", running)], () => _detailTab, v => _detailTab = v);
+        _parts.Switch(finish, "高解像度化（拡大して、もう一度描き込む）", () => State.Hires is not null, on => State.Hires = on ? new HiresSpec(1.5, 0, 0.4, null, Upscalers()[0].Value is "lanczos" ? "lanczos" : Upscalers()[0].Value) : null, top: 6);
+        finish.Children.Add(_hires);
         var hiresRow = _parts.Row(_hires);
         _parts.Number(_parts.Cell(hiresRow, "倍率"), "高解像度化の倍率", 1, 4, () => State.Hires?.Scale, v => SetHires(h => h with { Scale = v!.Value }));
         _parts.Number(_parts.Cell(hiresRow, "2回目の強さ"), "2回目の強さ", 0, 1, () => State.Hires?.Denoise, v => SetHires(h => h with { Denoise = v!.Value }));
         _parts.Number(_parts.Cell(hiresRow, "2回目のステップ"), "2回目のステップ（0なら同じ）", 0, 150, () => State.Hires?.Steps, v => SetHires(h => h with { Steps = (int)v!.Value }));
         _parts.Label(_hires, "拡大のしかた", 4);
         _parts.Pick(_hires, "拡大のしかた", Upscalers, () => State.Hires?.Upscaler ?? "", v => SetHires(h => h with { Upscaler = v }));
-        _parts.Switch(Right, $"採用したらアップスケールもする（×{hub.Setting("upscale_factor", 2.0):0.#}）", () => State.Upscale, v => State.Upscale = v);
-        _parts.Switch(Right, "採用した画像を動画にもする（img2vid）", () => State.ThenClip, v => State.ThenClip = v);
+        _parts.Switch(finish, $"採用したらアップスケールもする（×{hub.Setting("upscale_factor", 2.0):0.#}）", () => State.Upscale, v => State.Upscale = v);
+        _parts.Switch(finish, "採用した画像を動画にもする（img2vid）", () => State.ThenClip, v => State.ThenClip = v);
         var motion = new StackPanel();
-        Right.Children.Add(motion);
+        finish.Children.Add(motion);
         _parts.Label(motion, "動画にするときの動き（空なら、画像を見てLLMが考えます）", 8);
         _parts.Box(motion, "動画にするときの動き", "The camera slowly pushes in.", () => State.ClipMotion, t => State.ClipMotion = t);
         _parts.Refresh += () => motion.Visibility = State.ThenClip ? Visibility.Visible : Visibility.Collapsed;
-
-        // 詳しい設定は 1 つにたたみ、中を札で分ける（前は「プロンプトの道具」「そのほかの設定」「詳しい設定」の 3 か所）
-        _parts.Fold(Right, "詳しい設定", out var detail, "道具・ネガティブ・ステップなど").Margin = new Thickness(0, 16, 0, 0);
-        var (tools, negative, running) = (new StackPanel(), new StackPanel(), new StackPanel());
-        _parts.Choices(detail, "詳しい設定の種類", [("tools", "プロンプトの道具"), ("negative", "ネガティブ"), ("run", "生成")], () => _detailTab, v => _detailTab = v);
-        foreach (var panel in new[] { tools, negative, running })
-            detail.Children.Add(panel);
-        _parts.Refresh += () => (tools.Visibility, negative.Visibility, running.Visibility) =
-            (_detailTab == "tools" ? Visibility.Visible : Visibility.Collapsed, _detailTab == "negative" ? Visibility.Visible : Visibility.Collapsed, _detailTab == "run" ? Visibility.Visible : Visibility.Collapsed);
 
         var toolRow = _parts.Row(tools, 10);
         toolRow.Children.Add(_parts.MenuButton("キャラクターを足す", FillCharacters));
@@ -146,7 +142,6 @@ internal sealed partial class ImageForm
             foreach (var w in _hub.Store.Wildcards())
                 CreatePages.Add(menu, $"{w.Name}（{w.Items.Length:N0} 語から毎回1つ）", () => SetBody(State.Body.TrimEnd().TrimEnd(',') is { Length: > 0 } b ? $"{b}, __{w.Name}__" : $"__{w.Name}__"));
         }));
-        toolRow.Children.Add(_parts.Button("このプロンプトを保存", SaveRecipe));
         toolRow.Children.Add(_parts.Button("プロンプトを空にする", () => SetBody("")));
         _parts.Label(tools, "必ず写っていてほしいもの（品質チェックで確かめます。英語のタグをカンマで区切る）", 10);
         _parts.Box(tools, "必ず写っていてほしいもの", "umbrella, cat", () => State.KeyTags, t => State.KeyTags = t);
@@ -193,8 +188,8 @@ internal sealed partial class ImageForm
         ShowAll();
     }
 
-    /// <summary>詳しい設定で開いている札（画面を閉じるまで覚える）。</summary>
-    private string _detailTab = "tools";
+    /// <summary>「2 仕上げ」で開いているタブ（画面を閉じるまで覚える）。</summary>
+    private string _detailTab = "finish";
 
     private IEnumerable<(string, string)> Workflows()
     {
@@ -320,14 +315,13 @@ internal sealed partial class ImageForm
 
     /// <summary>ネガティブが効かない理由（効くなら空）。CFG が 1 のとき、ComfyUI はネガティブを使わない。</summary>
     internal static string NegativeNote(GenerateState state) => state.BaseModel == "z_image" ? "このモデルでは効きません。入れたくないものは書かず、入れたいものだけを文で書きます"
-        : state.Cfg <= 1 ? "CFGが1の間は効きません（「詳しい設定」のCFGを上げると効きますが、時間は約2倍になります）" : "";
+        : state.Cfg <= 1 ? "CFGが1の間は効きません（「生成」のタブのCFGを上げると効きますが、時間は約2倍になります）" : "";
 
     /// <summary>画面の見本: ネガティブの効かないモデルを選んだところ・ComfyUI の更新が要るモデルを選んだところ。</summary>
     internal void PoseNewModel(bool old)
     {
         (State.BaseModel, State.Steps, State.Cfg) = old ? ("qwen_image", 25, 1) : ("z_image", 8, 1);
-        foreach (var fold in Left.Children.OfType<Expander>().TakeLast(1))
-            fold.IsExpanded = true;
+        _detailTab = "negative";
         ShowParts(old ? new PartsInfo(true, false, false, "qwen_image", "qwen_image", [], [], null, null, [], "qwen_image", "0.37.0", "0.34.0", "update") : null);
         ShowAll();
     }
@@ -429,18 +423,7 @@ internal sealed partial class ImageForm
         CreatePages.Add(menu, "キャラクターを作る・直す…", _shell.OpenCharacters);
     }
 
-    private void SaveRecipe()
-    {
-        if (State.Body.Trim().Length == 0)
-        {
-            _shell.StatusText = "プロンプトを書いてから保存してください";
-            return;
-        }
-        if (_shell.PromptCreate("プロンプトを保存", "あとで見つけやすい名前を付けてください。", "", "保存", t => t.Trim().Length == 0 ? "名前を入れてください" : null) is not { } name)
-            return;
-        _hub.Store.SaveRecipe(new KilnRecipe(0, name.Trim(), State.Body.Trim(), State.BaseModel, [], State.Request.Trim(), 0, 0, 0));
-        _shell.StatusText = $"「{name.Trim()}」を「プロンプト」に保存しました";
-    }
+    private void SaveRecipe() => PromptSaving.Ask(_shell, _hub, new KilnRecipe(0, "", State.Body, State.BaseModel, [], State.Request.Trim(), 0, 0, 0));
 
     // ---- モデル ----
 

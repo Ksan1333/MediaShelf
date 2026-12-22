@@ -80,7 +80,7 @@
        ],
        [
         "Pony 系",
-        "品質タグは `score_9, score_8_up, score_7_up`（MediaShelf が足します）。絵柄の系統は `source_anime`（アニメ）・`source_cartoon`（カートゥーン）などで決めます。CFG 6〜8・Euler a・25 ステップ。Clip skip は「詳しい設定」で 2 にします（1 のままだと崩れます）。"
+        "品質タグは `score_9, score_8_up, score_7_up`（MediaShelf が足します）。絵柄の系統は `source_anime`（アニメ）・`source_cartoon`（カートゥーン）などで決めます。CFG 6〜8・Euler a・25 ステップ。Clip skip は「2 仕上げ」の「生成」のタブで 2 にします（1 のままだと崩れます）。"
        ],
        [
         "解像度",
@@ -354,7 +354,7 @@
  {
   "id": "terms",
   "label": "設定の意味",
-  "lead": "「生成」の画面の「詳しい設定」などに並ぶ言葉の意味です。分からないうちは、MediaShelf の既定値のままでかまいません。",
+  "lead": "「生成」の画面の「2 仕上げ」などに並ぶ言葉の意味です。分からないうちは、MediaShelf の既定値のままでかまいません。",
   "cards": [
    {
     "title": "言葉と意味",

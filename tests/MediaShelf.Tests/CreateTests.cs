@@ -503,6 +503,69 @@ public sealed class CreatePageTests : IDisposable
             System.Windows.LogicalTreeHelper.GetChildren(root).OfType<System.Windows.DependencyObject>().SelectMany(c => Descendants(c).Prepend(c));
     });
 
+    /// <summary>気に入ったプロンプトは、できた絵からも、書いている欄からも名前を付けて保存できる（2026-12-22 ユーザー「良いプロンプトだなと思ったら保存したい」）。</summary>
+    [Fact]
+    public void AGoodPrompt_IsSavedFromThePictureAndTheForm() => Run((shell, hub) =>
+    {
+        var results = new ResultsPage(shell, hub);
+        Wait(results.LoadAsync());
+        var item = results.Items.First(i => i.Image is { Seed: not null, Checkpoint: not null } && i.Prompt.Length > 0);
+        var before = hub.Store.Recipes().Select(r => r.Id).ToHashSet();
+        var menu = new ContextMenu();
+        results.FillMenu(menu, item);
+        if (results.Items.Count(i => i.IsSelected) != 1)
+        {
+            results.Select(item);
+            menu.Items.Clear();
+            results.FillMenu(menu, item);
+        }
+        menu.Items.OfType<MenuItem>().Single(m => (string)m.Header == "プロンプトを保存…").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        var until = DateTime.UtcNow.AddSeconds(10);
+        while (hub.Store.Recipes().All(r => before.Contains(r.Id)) && DateTime.UtcNow < until)
+            Wait(Task.Delay(20));
+        var saved = Assert.Single(hub.Store.Recipes(), r => !before.Contains(r.Id));
+        Assert.Equal(("お気に入り", item.Prompt.Trim()), (saved.Name, saved.Body));
+        Assert.Contains($"シード: {item.Image!.Seed}", saved.Note);
+        Assert.Contains("モデル: ", saved.Note);
+        results.Close();
+
+        shell.PendingPreset = new GeneratePreset { Label = "見本", Mode = "txt2img", Body = "a quiet harbor at dawn", BaseModel = "z_image" };
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        before = hub.Store.Recipes().Select(r => r.Id).ToHashSet();
+        Descendants<Button>(page.Image.Left).Single(b => b.Content as string == "保存").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        saved = Assert.Single(hub.Store.Recipes(), r => !before.Contains(r.Id));
+        Assert.Equal(("a quiet harbor at dawn", "z_image"), (saved.Body, saved.BaseModel));
+        page.Close();
+    });
+
+    /// <summary>「2 仕上げ」は、たたまずにタブで選ぶ。選んだものの中身だけが出る（2026-12-22 ユーザー指定）。</summary>
+    [Fact]
+    public void TheFinishingCard_HasTabs() => Run((shell, hub) =>
+    {
+        var page = new GeneratePage(shell, hub);
+        page.OnShown();
+        Wait(page.Loading);
+        var right = page.Image.Right;
+        Assert.Empty(Descendants<Expander>(right));
+        var tabs = right.Children.OfType<StackPanel>().Single(p => System.Windows.Automation.AutomationProperties.GetName(p) == "仕上げの種類").Children.OfType<RadioButton>().ToList();
+        Assert.Equal(["仕上げ", "プロンプトの道具", "ネガティブ", "生成"], tabs.Select(t => (string)t.Content));
+        Assert.All(tabs, t => Assert.Null(t.Tag)); // Tag は、タブの横に出す件数
+        var bodies = right.Children.OfType<StackPanel>().TakeLast(4).ToList();
+        for (var i = 0; i < 4; i++)
+        {
+            tabs[i].IsChecked = true;
+            Assert.Equal(i, bodies.FindIndex(b => b.Visibility == Visibility.Visible));
+            Assert.Single(bodies, b => b.Visibility == Visibility.Visible);
+        }
+        Assert.Contains(Descendants<TextBox>(bodies[3]), t => System.Windows.Automation.AutomationProperties.GetName(t) == "CFG");
+        page.Close();
+    });
+
+    private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject =>
+        LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(c => (c is T t ? [t] : Array.Empty<T>()).Concat(Descendants<T>(c)));
+
     /// <summary>★を付けると記録に書かれ、除外にすると「すべて」から消える。</summary>
     [Fact]
     public void Results_StarsAndRejectingAreSaved() => Run((shell, hub) =>
@@ -763,5 +826,8 @@ public sealed class CreatePageTests : IDisposable
         public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => null;
 
         public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+
+        public string? PromptText(string heading, string message, string initial, string confirmText, IReadOnlyList<string> suggestions, Func<string, string?> validate) =>
+            heading == "プロンプトを保存" ? " お気に入り " : null;
     }
 }

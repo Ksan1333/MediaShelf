@@ -584,6 +584,7 @@ public partial class ResultsPage : UserControl, ICreatePage
                 CreatePages.Add(menu, "この画像を動画にする", () => _detail.UseAsImage(item, "img2vid"));
             }
             CreatePages.Add(menu, "プロンプトをコピー", () => CreatePages.Copy(item.Prompt));
+            CreatePages.Add(menu, "プロンプトを保存…", () => _ = _detail.KeepPromptAsync(item)).IsEnabled = item.Prompt.Length > 0;
             menu.Items.Add(new Separator());
         }
         if (items.Where(i => i.Image is not null).ToList() is { Count: > 0 } images)

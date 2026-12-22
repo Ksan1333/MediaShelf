@@ -29,6 +29,7 @@
                         </Grid>
                         <DockPanel Margin="0,16,0,6">
                             <Button x:Name="CopyPrompt" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="0" Content="コピー" Click="OnCopyPrompt" />
+                            <Button x:Name="KeepPrompt" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Margin="0,0,6,0" Content="保存" ToolTip="このプロンプトに名前を付けて保存します" Click="OnKeepPrompt" />
                             <TextBlock x:Name="PromptLabel" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Text="プロンプト" />
                         </DockPanel>
                         <TextBox x:Name="Prompt" Style="{StaticResource Area}" IsReadOnly="True" MinHeight="0" MaxHeight="190" FontSize="13" />

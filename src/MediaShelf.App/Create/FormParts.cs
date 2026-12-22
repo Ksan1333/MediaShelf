@@ -151,14 +151,14 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
     }
 
     /// <summary>1 つを選ぶ札の並び。</summary>
-    public StackPanel Choices(Panel to, string name, IReadOnlyList<(string Value, string Label)> options, Func<string> get, Action<string> set)
+    public StackPanel Choices(Panel to, string name, IReadOnlyList<(string Value, string Label)> options, Func<string> get, Action<string> set, string style = "Choice")
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         AutomationProperties.SetName(row, name);
         var group = Guid.NewGuid().ToString("N");
         foreach (var (value, label) in options)
         {
-            var choice = new RadioButton { Style = Style("Choice"), Content = label, GroupName = group, Tag = value, IsChecked = get() == value };
+            var choice = new RadioButton { Style = Style(style), Content = label, GroupName = group, DataContext = value, IsChecked = get() == value };
             choice.Checked += (_, _) =>
             {
                 if (Filling || get() == value)
@@ -171,10 +171,23 @@ internal sealed class FormParts(FrameworkElement owner, Action changed)
         Refresh += () =>
         {
             foreach (RadioButton choice in row.Children)
-                choice.IsChecked = (string)choice.Tag == get();
+                choice.IsChecked = (string)choice.DataContext == get();
         };
         to.Children.Add(row);
         return row;
+    }
+
+    /// <summary>カードの中のタブ（見た目は画面の上のタブと同じ）。選んだものの中身だけを出す。</summary>
+    public void Tabs(Panel to, string name, IReadOnlyList<(string Value, string Label, StackPanel Body)> tabs, Func<string> get, Action<string> set)
+    {
+        Choices(to, name, [.. tabs.Select(t => (t.Value, t.Label))], get, set, "PageTab").Margin = new Thickness(0, 0, 0, 8);
+        foreach (var (value, _, body) in tabs)
+        {
+            to.Children.Add(body);
+            void Show() => body.Visibility = get() == value ? Visibility.Visible : Visibility.Collapsed;
+            Show();
+            Refresh += Show;
+        }
     }
 
     public ComboBox Pick(Panel to, string name, Func<IReadOnlyList<(string Value, string Label)>> options, Func<string> get, Action<string> set, string hint = "選んでください")

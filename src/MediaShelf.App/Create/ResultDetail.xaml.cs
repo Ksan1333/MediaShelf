@@ -115,6 +115,7 @@ public partial class ResultDetail : UserControl
         PromptLabel.Text = ResultFacts.PromptLabel(item);
         Prompt.Text = item.Prompt.Length > 0 ? item.Prompt : "（書かれていません）";
         CopyPrompt.IsEnabled = item.Prompt.Length > 0;
+        KeepPrompt.IsEnabled = item.Prompt.Length > 0 && item.Clip is null;
         Negative.Text = ResultFacts.Negative(item);
         NegativeFold.Visibility = Shown(Negative.Text.Length > 0);
         ReviewText.Text = ReviewOf(item.Image?.Review);
@@ -212,6 +213,15 @@ public partial class ResultDetail : UserControl
         if (item.Image is not { } i)
             return;
         _shell.OpenGenerate(Presets.Of(i, await SummaryAsync(i)));
+    }
+
+    /// <summary>この絵のプロンプトを、名前を付けて保存する。ベースモデルは、使ったモデルに合わせる。</summary>
+    internal async Task KeepPromptAsync(ResultItem item)
+    {
+        var baseModel = item.Ref is { } r ? CreatePages.GuessBase(r.BaseModel)
+            : CreatePages.BaseFor((await MineAsync()).FirstOrDefault(m => m.Kind == "Checkpoint" && item.Image?.Checkpoint is { } used && FormParts.SameName(m.Name, used)),
+                (_hub.Ui<GenerateState>("generate") ?? new GenerateState()).BaseModel);
+        PromptSaving.Ask(_shell, _hub, PromptSaving.Of(item, baseModel));
     }
 
     /// <summary>手持ちのモデル。読めなければ空（手持ちにないものとして入れる）。</summary>
@@ -357,6 +367,12 @@ public partial class ResultDetail : UserControl
         }
         finally { IsEnabled = true; }
         _hub.RaiseResults();
+    }
+
+    private void OnKeepPrompt(object sender, RoutedEventArgs e)
+    {
+        if (One is { Clip: null } item)
+            _ = KeepPromptAsync(item);
     }
 
     private void OnCopyPrompt(object sender, RoutedEventArgs e)
