@@ -545,8 +545,8 @@ public sealed class GalleryViewTests : IDisposable
 
         shell.SelectedNav = shell.NavItems.Single(n => n.Label == "サイト"); // MediaPick の統合の段階3
         Assert.Equal((false, true, "サイト", false), (shell.IsGalleryPage, shell.IsCollectPage, shell.CollectPageName, shell.IsPlaceholderPage));
-        shell.SelectedNav = shell.NavItems.Single(n => n.Label == "ダウンロード");
-        Assert.Equal((true, "ダウンロード"), (shell.IsCollectPage, shell.CollectPageName));
+        shell.SelectedNav = shell.NavItems.Single(n => n.Label == ShellViewModel.CreateSitesLabel);
+        Assert.Equal((true, ShellViewModel.CreateSitesLabel), (shell.IsCollectPage, shell.CollectPageName));
 
         foreach (var nav in shell.NavItems.Where(n => n.IsCreate).ToList()) // 2026-12-16: 作る（Kiln の統合）
         {

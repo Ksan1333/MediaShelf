@@ -1,4 +1,5 @@
 using System.IO;
+using CommunityToolkit.Mvvm.ComponentModel;
 using MediaShelf.App.Collect;
 using MediaShelf.App.Services;
 
@@ -12,15 +13,29 @@ public sealed partial class ShellViewModel
     /// <summary>左の一覧の「集める」の見出し。</summary>
     public const string CollectSection = "集める";
 
-    /// <summary>「集める」の 2 つの画面の名前。</summary>
+    /// <summary>「集める」の画面の名前。</summary>
     public const string SitesLabel = "サイト";
 
+    /// <summary>サイトの右のダウンロードの欄（左の一覧には出さない。ホームのカードから <see cref="OpenDownloads"/> で開く）。</summary>
     public const string DownloadsLabel = "ダウンロード";
 
-    /// <summary>集めるの画面（サイト・ダウンロード）を開いている。</summary>
+    /// <summary>ダウンロードの欄を出してほしい（集めるの画面が出したら戻す。画面はメインの窓の ViewModel を見ている）。</summary>
+    [ObservableProperty]
+    public partial bool WantsDownloads { get; set; }
+
+    /// <summary>サイトの画面を、右のダウンロードの欄を出して開く。</summary>
+    public void OpenDownloads()
+    {
+        if (!CanShowPage(SitesLabel))
+            return;
+        (Group?.Main ?? this).WantsDownloads = true;
+        ShowNavPage(SitesLabel);
+    }
+
+    /// <summary>集めるの画面（サイト・AIのサイト）を開いている。</summary>
     public bool IsCollectPage => SelectedNav?.IsCollect == true;
 
-    /// <summary>集めるの画面のどれを開いているか（「サイト」「ダウンロード」。ほかの画面なら null）。</summary>
+    /// <summary>集めるの画面のどれを開いているか（「サイト」「AIのサイト」。ほかの画面なら null）。</summary>
     public string? CollectPageName => IsCollectPage ? SelectedNav!.Label : null;
 
     /// <summary>まだライブラリに入れていない、保存したファイル・フォルダー。</summary>

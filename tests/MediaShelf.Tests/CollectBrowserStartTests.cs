@@ -46,9 +46,9 @@ public sealed class CollectBrowserStartTests : IDisposable
             Assert.Equal([Sources.Rule34Video, Sources.Hitomi], collect.Started);
             Assert.Equal(["https://hitomi.la/popular/today-japanese.html"], collect.Opened(Sources.Hitomi));
 
-            // 「ダウンロード」を見て「サイト」に戻ると、最後に見ていたサイト（前はいつも最初のサイトに戻っていた）
+            // ダウンロードの欄を出しても、最後に見ていたサイトのまま（ほかのブラウザは起動しない）
             collect.View.Show("ダウンロード");
-            Assert.Equal(["ダウンロード"], collect.ShownPages);
+            Assert.Equal(["hitomi.la"], collect.ShownPages);
             collect.View.Show("サイト");
             Assert.Equal(["hitomi.la"], collect.ShownPages);
             Assert.Equal([Sources.Rule34Video, Sources.Hitomi], collect.Started);
@@ -148,10 +148,10 @@ public sealed class CollectBrowserStartTests : IDisposable
         {
             var box = Assert.IsType<TextBox>(collect.AddressHost.Content);
             var second = new ContentControl();
-            collect.View.PlaceParts(second, null, null);
+            collect.View.PlaceAddress(second);
             Assert.Null(collect.AddressHost.Content);
             Assert.Same(box, second.Content);
-            collect.View.PlaceParts(null, null, null);
+            collect.View.PlaceAddress(null);
             Assert.Null(second.Content);
         }
         finally
@@ -162,7 +162,7 @@ public sealed class CollectBrowserStartTests : IDisposable
 
     /// <summary>
     /// サイトの画面では、窓の最上段に URL の欄を出し、パンくずの代わりに巡回の帯を出す。← → ⟳ は開いているページのもの（2026-12-16）。
-    /// ダウンロードの画面と、集めるの画面をほかの窓に出しているときは、ほかの画面と同じ形のまま。
+    /// 新着の整理と、集めるの画面をほかの窓に出しているときは、ほかの画面と同じ形のまま。
     /// </summary>
     [Fact]
     public void Shell_ShowsTheAddressOnlyOnTheSitesPage() => UiThread.Run(async () =>
@@ -183,7 +183,7 @@ public sealed class CollectBrowserStartTests : IDisposable
             collect.View.Show(ShellViewModel.SitesLabel);
             Assert.Equal((false, false, true), (shell.CanPageBack, shell.CanPageForward, shell.CanPageReload));
 
-            shell.ShowNavPage(ShellViewModel.DownloadsLabel);
+            shell.ShowNavPage("新着の整理");
             Assert.Equal((false, true), (shell.ShowSiteAddress, shell.ShowPlainCrumb));
             shell.ShowNavPage(ShellViewModel.SitesLabel);
             shell.SiteBrowser = null;

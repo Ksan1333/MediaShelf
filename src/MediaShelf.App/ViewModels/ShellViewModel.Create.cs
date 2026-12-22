@@ -188,7 +188,7 @@ public sealed partial class ShellViewModel
         _runActivity.Detail = run.Message.Length > 0 ? run.Message : run.StepText;
     }
 
-    /// <summary>モデルのダウンロード・参考画像の保存を右下のパネルに出す。パネルは、ダウンロードの画面を見ている間は出さない（同じものが上に並んでいる）。</summary>
+    /// <summary>モデルのダウンロード・参考画像の保存を右下のパネルに出す。AIのサイトの右の欄に「ダウンロード」を出している間は出さない（同じものが並んでいる）。</summary>
     private void ShowDownloads()
     {
         if (_create is not { } hub)
@@ -199,6 +199,19 @@ public sealed partial class ShellViewModel
             ShowDownload(hub, item);
     }
 
+    /// <summary>AIのサイトの右の欄に「ダウンロード」を出している（集めるの画面が入れる）。</summary>
+    public bool ListsModelDownloads
+    {
+        get;
+        set
+        {
+            if (field == value)
+                return;
+            field = value;
+            ShowDownloads();
+        }
+    }
+
     private void OnDownloadChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (_create is { } hub && sender is CreateDownload item)
@@ -207,7 +220,7 @@ public sealed partial class ShellViewModel
 
     private void ShowDownload(CreateHub hub, CreateDownload item)
     {
-        if (item.IsActive && CollectPageName != DownloadsLabel)
+        if (item.IsActive && !(ListsModelDownloads && CollectPageName == CreateSitesLabel))
         {
             if (!_downloadActivities.TryGetValue(item, out var activity))
                 _downloadActivities[item] = activity = BeginActivity(item.Name, new RelayCommand(() => _ = hub.CancelDownloadAsync(item)));

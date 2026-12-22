@@ -6,7 +6,7 @@
              xmlns:downloads="clr-namespace:MediaShelf.App.Collect.Downloads"
              xmlns:views="clr-namespace:MediaShelf.App.Views">
     <!--
-        ダウンロードの画面（2026-12-16 作り直し。ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」）。
+        サイトの右のダウンロードの欄（2026-12-22 までは 1 つの画面だった。2026-12-16 作り直し。ユーザー希望「サイト、ダウンロードのUIを刷新できないか？」）。
         前は Chrome のタブのような ダウンロード中・完了・失敗・エラー の 4 つの一覧だった。今は届いた日ごとの絵の壁 1 つで、待っているものは色のない絵、届くにつれて下から色がつく。
         進み具合の帯は、進んでいるもの・取れなかったものがあるときだけ出す。取れなかったものの理由は、絞り込みの「取れなかったもの」で一覧にする。
     -->
@@ -16,46 +16,46 @@
                 <ResourceDictionary Source="../Themes/Theme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="Bool"/>
+            <!-- 取れなかったものの行のボタン。狭いときは題名の下（DownloadsPage.FitWidth） -->
+            <Dock x:Key="ProblemDock">Right</Dock>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid x:Name="Body" Margin="16,0,16,0" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}">
+    <Grid x:Name="Body" Margin="0,0,16,12" TextElement.Foreground="{DynamicResource TextBrush}" TextElement.FontFamily="{StaticResource UiFont}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition/>
         </Grid.RowDefinitions>
 
-        <!-- 上の段（NavBar）の検索欄とボタンの場所へ移す部品（PlaceParts） -->
-        <Grid x:Name="Parts" Visibility="Collapsed">
-            <TextBox x:Name="SearchBox" Style="{DynamicResource BarSearch}" Tag="届いたものを検索（Ctrl+F）" ToolTip="題名・サイトの名前・作品の番号で探します"
-                     AutomationProperties.Name="届いたものを検索" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"/>
-            <StackPanel x:Name="Tools" Orientation="Horizontal">
-                <Button x:Name="SizeButton" Style="{DynamicResource PageTool}" Click="OnSizeMenu" ToolTip="絵の大きさ" AutomationProperties.Name="絵の大きさ">
-                    <StackPanel Orientation="Horizontal">
+        <!-- 見出し・検索・3 つのアイコン -->
+        <StackPanel Margin="0,0,0,10">
+            <DockPanel Margin="0,0,0,8">
+                <Button x:Name="CloseButton" DockPanel.Dock="Right" Style="{StaticResource NavButton}" Width="32" Height="32" FontSize="12" Content="&#xE76C;" Click="OnClose"
+                        ToolTip="ダウンロードの欄を閉じる" AutomationProperties.Name="ダウンロードの欄を閉じる"/>
+                <StackPanel x:Name="Tools" DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,4,0">
+                    <Button x:Name="SizeButton" Style="{StaticResource ToolButton}" MinWidth="34" Click="OnSizeMenu" ToolTip="絵の大きさ" AutomationProperties.Name="絵の大きさ">
                         <Path Data="M0,0 H6 V8 H0 Z M0,10 H6 V13 H0 Z M8,0 H14 V4 H8 Z M8,6 H14 V13 H8 Z" StrokeThickness="1.1" VerticalAlignment="Center"
                               Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                        <TextBlock Style="{DynamicResource BarLabel}" Text="表示"/>
-                        <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="FilterButton" Style="{DynamicResource PageTool}" Click="OnFilterMenu" ToolTip="絞り込み（サイト・取れなかったもの）" AutomationProperties.Name="絞り込み">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;" VerticalAlignment="Center"/>
-                        <TextBlock Style="{DynamicResource BarLabel}" Text="フィルター"/>
-                        <TextBlock Margin="5,0,0,0" FontFamily="{StaticResource IconFont}" FontSize="8" Text="&#xE70D;" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <Button x:Name="FolderButton" Style="{DynamicResource PageTool}" Click="OnFolder" ToolTip="保存先を開く" AutomationProperties.Name="保存先を開く">
-                    <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;"/>
-                </Button>
-            </StackPanel>
-        </Grid>
+                    </Button>
+                    <Button x:Name="FilterButton" Style="{StaticResource ToolButton}" MinWidth="34" Click="OnFilterMenu" ToolTip="絞り込み（サイト・取れなかったもの）" AutomationProperties.Name="絞り込み">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE71C;"/>
+                    </Button>
+                    <Button x:Name="FolderButton" Style="{StaticResource ToolButton}" MinWidth="34" Click="OnFolder" ToolTip="保存先を開く" AutomationProperties.Name="保存先を開く">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE838;"/>
+                    </Button>
+                </StackPanel>
+                <TextBlock Text="ダウンロード" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <TextBox x:Name="SearchBox" Style="{StaticResource SearchBox}" Tag="届いたものを検索（Ctrl+F）" ToolTip="題名・サイトの名前・作品の番号で探します"
+                     AutomationProperties.Name="届いたものを検索" TextChanged="OnSearchChanged" PreviewKeyDown="OnSearchKeyDown"/>
+        </StackPanel>
 
         <!-- 今の条件（絞り込んでいる間だけ）。選ぶのは「フィルター」のメニュー（DownloadsPage.FilterMenu） -->
-        <WrapPanel x:Name="Chips" Margin="0,0,0,4" Visibility="Collapsed"/>
+        <WrapPanel x:Name="Chips" Grid.Row="1" Margin="0,0,0,4" Visibility="Collapsed"/>
 
         <!-- 進み具合 -->
-        <Border x:Name="Strip" Grid.Row="1" Margin="0,0,0,14" Padding="14,9,12,9" MinHeight="62" CornerRadius="14" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
+        <Border x:Name="Strip" Grid.Row="2" Margin="0,0,0,14" Padding="14,9,12,9" MinHeight="62" CornerRadius="14" Background="{DynamicResource SurfaceBrush}" Visibility="Collapsed">
             <StackPanel VerticalAlignment="Center">
                 <DockPanel x:Name="ProgressRow" LastChildFill="True">
                     <collect:ProgressRing x:Name="Ring" DockPanel.Dock="Left" Width="42" Height="42" Margin="0,0,14,0"/>
@@ -102,24 +102,11 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <!-- 「作る」のモデルのダウンロードと、参考画像の保存（生成エンジンが行う。届いたものの壁には入らない） -->
-                <DockPanel x:Name="CreateArea" Visibility="Collapsed">
-                    <DockPanel.Resources>
-                        <ResourceDictionary Source="/MediaShelf;component/Create/CreateParts.xaml"/>
-                    </DockPanel.Resources>
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <Button x:Name="ClearCreate" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="12,6" FontSize="13" Content="終わったものを消す" ToolTip="この一覧から消します（置いたファイルは消えません）"/>
-                        <TextBlock Text="モデルと参考画像" FontSize="14" VerticalAlignment="Center" Foreground="{DynamicResource SubtleTextBrush}"/>
-                    </DockPanel>
-                    <ScrollViewer MaxHeight="230" VerticalScrollBarVisibility="Auto" Focusable="False">
-                        <StackPanel x:Name="CreateList"/>
-                    </ScrollViewer>
-                </DockPanel>
             </StackPanel>
         </Border>
 
         <!-- 絵の壁と、右端の日付の列（日付の列が出ている間は、スクロールバーの代わりになる） -->
-        <Grid x:Name="WallArea" Grid.Row="2">
+        <Grid x:Name="WallArea" Grid.Row="3">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition/>
                 <ColumnDefinition Width="Auto"/>
@@ -131,7 +118,7 @@
         </Grid>
 
         <!-- 取れなかったもの（件数が多くても軽いよう、見えている行だけを作る） -->
-        <DockPanel x:Name="ProblemArea" Grid.Row="2" MaxWidth="1120" HorizontalAlignment="Stretch" Visibility="Collapsed">
+        <DockPanel x:Name="ProblemArea" Grid.Row="3" MaxWidth="1120" HorizontalAlignment="Stretch" Visibility="Collapsed">
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10" MinHeight="32">
                 <Button x:Name="ClearProblemsButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="14,7" Margin="10,0,0,0" FontSize="14" Content="全部消す…" Click="OnClearProblems"
                         ToolTip="この一覧から消します（もう一度保存したいときは、サイトから選び直します）"/>
@@ -167,7 +154,7 @@
                                         <collect:SiteDot Source="{Binding Source}" Width="20" Height="20" Margin="5" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                                     </Grid>
                                 </Border>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,0,0">
+                                <StackPanel DockPanel.Dock="{DynamicResource ProblemDock}" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="14,4,0,0">
                                     <Button Style="{StaticResource GhostButton}" Padding="14,7" FontSize="14" Content="もう一度" Click="OnRetryOne" ToolTip="もう一度保存します"/>
                                     <Button Style="{StaticResource NavButton}" Width="34" Height="34" Margin="6,0,0,0" FontSize="15" Content="&#xE774;" Click="OnOpenPage"
                                             ToolTip="作品のページを開く" AutomationProperties.Name="作品のページを開く"/>
@@ -187,12 +174,12 @@
         </DockPanel>
 
         <!-- 何もないとき -->
-        <StackPanel x:Name="EmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,60" Visibility="Collapsed">
+        <StackPanel x:Name="EmptyState" Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,60" Visibility="Collapsed">
             <TextBlock FontFamily="{StaticResource IconFont}" FontSize="40" Text="&#xE896;" HorizontalAlignment="Center" Foreground="{DynamicResource MutedBrush}"/>
             <TextBlock x:Name="EmptyTitle" FontSize="17" FontWeight="SemiBold" Margin="0,16,0,6" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
             <TextBlock x:Name="EmptyHint" FontSize="14" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource SubtleTextBrush}"/>
             <Button x:Name="EmptyButton" Style="{StaticResource GhostButton}" Margin="0,18,0,0" Padding="18,9" FontSize="14" HorizontalAlignment="Center" Click="OnEmptyButton"/>
         </StackPanel>
-        <views:LoadingIndicator x:Name="Loading" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center" Diameter="32" Text="届いたものを読み込んでいます…"/>
+        <views:LoadingIndicator x:Name="Loading" Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" Diameter="32" Text="届いたものを読み込んでいます…"/>
     </Grid>
 </UserControl>

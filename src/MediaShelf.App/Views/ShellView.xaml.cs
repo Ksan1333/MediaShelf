@@ -243,7 +243,7 @@ public partial class ShellView : UserControl
             SharedCollectHost?.ReleaseCollect();
             CollectHost.Content = collect;
             SharedCollectHost = this;
-            collect.PlaceParts(SiteAddressHost, ArrivalSearchHost, ArrivalToolsHost); // 2026-12-16: サイトの URL の欄・届いたものの検索欄は、この上の段に
+            collect.PlaceAddress(SiteAddressHost); // 2026-12-16: サイトの URL の欄は、この上の段に
             shell.SiteBrowser = collect; // 上の段の ← → ⟳ を、サイトの画面で使う
         }
         if (shell.Group is { } group)
@@ -264,16 +264,16 @@ public partial class ShellView : UserControl
                 group.CollectHolder = null;
         }
         CollectHost.Content = CollectElsewhere();
-        _collect?.PlaceParts(null, null, null);
+        _collect?.PlaceAddress(null);
     }
 
-    /// <summary>集めるの画面をほかの窓へ移したあと、この窓のサイト・ダウンロードのタブに出すもの。</summary>
+    /// <summary>集めるの画面をほかの窓へ移したあと、この窓のサイトのタブに出すもの。</summary>
     private FrameworkElement CollectElsewhere()
     {
         var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         panel.Children.Add(new TextBlock
         {
-            Text = "サイト・ダウンロードは、別のウィンドウに出しています。",
+            Text = "サイトは、別のウィンドウに出しています。",
             FontSize = 14,
             Foreground = TryFindResource("MutedBrush") as Brush ?? Brushes.Gray,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -1029,6 +1029,6 @@ public partial class ShellView : UserControl
         : shell.IsArtistsPage ? (ArtistsHost.Content as Collect.ArtistsPage)?.SearchBox
         : shell.IsComikePage ? (ComikeHost.Content as Collect.ComikePage)?.SearchBox
         : shell.IsCreatePage ? CreateSearchBox
-        : shell.ShowArrivalParts ? _collect?.ArrivalSearch
+        : shell.ShowSiteAddress ? _collect?.ArrivalSearch
         : null;
 }

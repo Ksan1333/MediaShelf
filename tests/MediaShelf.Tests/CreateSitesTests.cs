@@ -25,6 +25,31 @@ public sealed class CreateSitesTests
             Assert.Null(CreateSites.ItemOf(other));
     }
 
+    /// <summary>2026-12-22 ユーザー「置く場所を自動で設定してくれるように」: Hugging Face のファイルを、1 つずつ合うフォルダーに見分ける。</summary>
+    [Theory]
+    [InlineData("diffusion_models/qwen_image_2.1_int8_convrot.safetensors", 7_256_783_064, "Checkpoint")] // 生成の一覧に出るのは checkpoints だけ
+    [InlineData("text_encoders/qwen3vl_8b_w4a8.safetensors", 6_312_105_364, "TextEncoder")]
+    [InlineData("vae/qwen_image_2.1_vae_bf16.safetensors", 675_509_688, "VAE")]
+    [InlineData("loras/qwen_image_2.1_turbo_lora_avg_rank_178_bf16.safetensors", 913_314_512, "LORA")]
+    [InlineData("omni_v0.2/qwen-image-2.1-omni-v0.2-INT8-ConvRot-comfy.safetensors", 7_256_791_144, "Checkpoint")]
+    [InlineData("omni_v0.2/qwen-image-2.1-omni-v0.2-Q4_K_M.gguf", 4_474_346_272, "DiffusionModel")]
+    [InlineData("split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors", 9_999_658_848, "DiffusionModel")]
+    [InlineData("split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors", 6_735_906_897, "TextEncoder")]
+    [InlineData("qwen_3_4b_fp8_mixed.safetensors", 5_631_994_051, "TextEncoder")]
+    [InlineData("ae.safetensors", 335_304_388, "VAE")]
+    [InlineData("my-style.safetensors", 228_000_000, "LORA")]
+    public void GuessKind_PicksTheFolder_ForEachFile(string path, long size, string kind) =>
+        Assert.Equal(kind, CreateSites.GuessKind("owner/demo", [], path, size));
+
+    [Fact]
+    public void GuessKind_TrustsTheSize_OverLoraTags()
+    {
+        Assert.Equal("Checkpoint", CreateSites.GuessKind("owner/merged-lora", ["lora"], "model.safetensors", 7L << 30));
+        Assert.Equal("LORA", CreateSites.GuessKind("owner/demo", ["lora"], "turbo-8step.safetensors", 671_150_696));
+        Assert.True(CreateSites.IsDiffusersPart("transformer/diffusion_pytorch_model-00001-of-00003.safetensors"));
+        Assert.False(CreateSites.IsDiffusersPart("demo-model-v1.safetensors"));
+    }
+
     [Fact]
     public void Of_FindsTheSite()
     {

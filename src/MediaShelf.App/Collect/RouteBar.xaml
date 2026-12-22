@@ -9,8 +9,8 @@
         戻る・進む・更新と URL は、ほかの画面と同じ上の段へ移した。サイトのボタンは RouteBar.xaml.cs が「〇〇に戻る」の後と、縦の線の後に入れる。
         あまり使わないサイト（X・DLsite など）は「ほかのサイト」にまとめ、ほかは名前を付ける（2026-12-16 ユーザー希望「ダウンロード画面（サイト）を見直してほしい」。前は名前のない丸が 8 つ並んでいた）。
         2026-12-22（ユーザー希望「自分で確認済みを押してから次のサイトへ行きたい」「ダウンロードはサイトの右端にタブとして」「届いたものを確認するで新着の整理へ」）:
-        確認済みにするのと次へ進むのを分けた（「〇〇へ」は確認済みにしてから青くなる）。「届いたもの」は右端のタブ（ダウンロードの画面でも帯を出す）。
-        巡り終わり・ダウンロードの画面の「届いたものを確認する」は新着の整理へ。
+        確認済みにするのと次へ進むのを分けた（「〇〇へ」は確認済みにしてから青くなる）。「届いたもの」は右端で、右のダウンロードの欄を出し入れする（AI のサイトでは「ダウンロード」）。
+        巡り終わりの「届いたものを確認する」は新着の整理へ。
         幅が足りないときに省く順は views:FitRow の段階（2: サイトの名前・「作る素材」 → 3: 「ほかのサイト」の字 → 4: 隠す切り替え（「…」の中にもある） →
         5: 長い線 → 6: 巡回しないサイトを「ほかのサイト」の中へ）。
     -->
@@ -118,7 +118,7 @@
                     <TextBlock FontFamily="{StaticResource IconFont}" FontSize="12" Text="&#xE72A;" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
-            <!-- 右端: 届いたもの（ダウンロードの画面）のタブ。開いている間は、今いるサイトと同じ青い札になる -->
+            <!-- 右端: 届いたもの（右のダウンロードの欄を出し入れする）。開いている間は、今いるサイトと同じ青い札になる -->
             <Border x:Name="ArrivedLine" views:FitRow.IsEnd="True" Width="1" Height="24" Margin="14,0,10,0" VerticalAlignment="Center" Background="{DynamicResource BorderBrush}"/>
             <Button x:Name="ArrivedButton" views:FitRow.IsEnd="True" Style="{StaticResource SiteButton}" Click="OnArrived">
                 <StackPanel Orientation="Horizontal">

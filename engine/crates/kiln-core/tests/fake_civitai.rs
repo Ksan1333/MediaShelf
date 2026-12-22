@@ -91,6 +91,14 @@ async fn spawn(ignore_range: bool) -> (String, Arc<tokio::sync::Mutex<String>>) 
                         let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nabc").await;
                         tokio::time::sleep(std::time::Duration::from_secs(30)).await;
                         return;
+                    } else if line.starts_with("GET /files/cut") && range.unwrap_or(0) < 150_000 {
+                        // 5 万バイトずつ送って、途中で切る
+                        let from = range.unwrap_or(0);
+                        let head = format!("HTTP/1.1 {}\r\nContent-Length: {}\r\n\r\n", if from > 0 { "206 Partial Content" } else { "200 OK" }, data.len() - from);
+                        let _ = stream.write_all(head.as_bytes()).await;
+                        let _ = stream.write_all(&data[from..from + 50_000]).await;
+                        let _ = stream.shutdown().await;
+                        return;
                     } else if range.is_some_and(|from| from >= data.len()) && !ignore_range {
                         ("416 Range Not Satisfiable", "text/plain", Vec::new())
                     } else if let (Some(from), false) = (range, ignore_range) {
@@ -233,6 +241,20 @@ async fn resumes_from_partial_file() {
         );
         std::fs::remove_dir_all(&root).ok();
     }
+}
+
+/// 途中で何度切れても、自分でつなぎ直して続きを取る（2026-12-22: 前は 1 度途切れると失敗にしていた）。
+#[tokio::test]
+async fn continues_by_itself_when_the_connection_is_cut() {
+    let (base, _) = spawn(false).await;
+    let c = CivitaiClient::new(&base, Some("test-token".into()));
+    let root = temp_dir("cut");
+    let dest = root.join("m.safetensors");
+    let mut seen = Vec::new();
+    c.download(&format!("{base}/files/cut"), &dest, Some(&sha_of(&payload())), |a, _| seen.push(a), || false).await.unwrap();
+    assert_eq!(std::fs::read(&dest).unwrap(), payload());
+    assert!(seen.is_sorted(), "進み具合が戻らない: {seen:?}");
+    std::fs::remove_dir_all(&root).ok();
 }
 
 #[tokio::test]

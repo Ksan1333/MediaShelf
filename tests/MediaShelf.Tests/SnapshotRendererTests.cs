@@ -134,7 +134,7 @@ public sealed class SnapshotRendererTests : IDisposable
     }
 
     /// <summary>
-    /// ダウンロードの画面（2026-12-16 作り直し）を通しで描く。届いたものは色のついた絵、待っているものは色のない絵。取れなかったものは一覧にする。
+    /// サイトの右のダウンロードの欄を通しで描く。届いたものは色のついた絵、待っているものは色のない絵。取れなかったものは一覧にする。
     /// 中身は ArrivalTests で確かめる。
     /// </summary>
     [Fact]
@@ -143,7 +143,7 @@ public sealed class SnapshotRendererTests : IDisposable
         var (wall, problems) = (Path.Combine(_tempDir, "downloads.png"), Path.Combine(_tempDir, "downloads-problems.png"));
         StaRunner.Run(() =>
         {
-            var options = new SnapshotOptions(wall, 1600, 1000, 1.0, Demo: true) { Page = "ダウンロード" };
+            var options = new SnapshotOptions(wall, 1600, 1900, 1.0, Demo: true) { Page = "ダウンロード" };
             SnapshotScenario.Run(options);
             SnapshotScenario.Run(options with { OutputPath = problems, SettingsTab = "取れなかったもの" });
             return 0;
@@ -152,12 +152,12 @@ public sealed class SnapshotRendererTests : IDisposable
         var (wallPixels, problemPixels) = StaRunner.Run(() => (Pixels(wall), Pixels(problems)));
         static bool IsColorful(uint p) => new[] { p >> 16 & 0xFF, p >> 8 & 0xFF, p & 0xFF } is var c && c.Max() - c.Min() > 70;
         double Colorful(uint[] pixels, int top, int height) =>
-            Enumerable.Range(top, height).SelectMany(y => Enumerable.Range(250, 1210).Select(x => pixels[y * 1600 + x])).Average(p => IsColorful(p) ? 1.0 : 0);
-        // 2026-12-22: ダウンロードの画面にもサイトの帯を出したので、中身は 62 下がった（帯の高さ 60 と下の 10。前は上に 8 空けていた）
-        Assert.True(Colorful(wallPixels, 330, 155) > 0.5, "届いた絵に色がない"); // 1 段目: 全部届いた
-        Assert.True(Colorful(wallPixels, 770, 185) < 0.05, "待っている絵に色がある"); // 3 段目: 全部待っている
-        Assert.True(Colorful(problemPixels, 365, 600) < 0.05);
-        Assert.Equal(0x2A2A2Du, problemPixels[408 * 1600 + 1000] & 0xFFFFFF); // 取れなかったものの 1 行目
+            Enumerable.Range(top, height).SelectMany(y => Enumerable.Range(1180, 375).Select(x => pixels[y * 1600 + x])).Average(p => IsColorful(p) ? 1.0 : 0);
+        // 2026-12-22: 画面をやめ、サイトの右の欄にした（x は 1174 から 1562）
+        Assert.True(Colorful(wallPixels, 450, 125) > 0.5, "届いた絵に色がない"); // 1 段目: 全部届いた
+        Assert.True(Colorful(wallPixels, 1625, 215) < 0.05, "待っている絵に色がある"); // 7 段目: 全部待っている
+        Assert.True(Colorful(problemPixels, 490, 460) < 0.05);
+        Assert.Equal(0x2A2A2Du, problemPixels[500 * 1600 + 1500] & 0xFFFFFF); // 取れなかったものの 1 行目
     }
 
     /// <summary>v0.72.0: 見出しを詰め、検索と絞り込みを 1 行にしたので、カードが前より上（y=175 あたり）から始まる。「その他」のカードの場所で確かめる。</summary>

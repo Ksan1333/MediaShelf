@@ -42,7 +42,7 @@ internal static partial class CreateSites
         new("civitai", "Civitai", "https://civitai.red/models", ["civitai.red", "civitai.com", "civitai.green"],
             "モデル・LoRA の配布サイト。絵の右上の「DL」で ComfyUI に置き、「保存」で参考画像に保存します。", q => "https://civitai.red/search/models?query=" + Uri.EscapeDataString(q)),
         new("hf", "Hugging Face", "https://huggingface.co/models?pipeline_tag=text-to-image&sort=trending", ["huggingface.co"],
-            "モデルの配布サイト。「Files」のモデルのファイルの横の「ComfyUIに置く」を押すと、右の欄で種類を選んで置けます。", q => "https://huggingface.co/models?search=" + Uri.EscapeDataString(q)),
+            "モデルの配布サイト。「Files」のモデルのファイルの横の「ComfyUIに置く」を押すと、種類を見分けて、合うフォルダーに置きます。", q => "https://huggingface.co/models?search=" + Uri.EscapeDataString(q)),
     ];
 
     /// <summary>探し方のおすすめ（押すとその条件の一覧を開く）。</summary>
@@ -156,17 +156,42 @@ internal static partial class CreateSites
         return $"{head}/anim=false,transcode=true,width={width}/{(name.LastIndexOf('.') is > 0 and var dot ? name[..dot] : name)}.jpeg";
     }
 
-    /// <summary>ファイルの名前と大きさから、置く種類の見当をつける（Hugging Face）。</summary>
+    /// <summary>
+    /// 置く種類（ComfyUI のフォルダー）を、ファイルごとに見分ける（Hugging Face）。配布元のフォルダーの名前 → ファイルの名前 → リポジトリの名前・タグと大きさ、の順に見る。
+    /// 画像の拡散モデルは、配布元が diffusion_models に入れていても checkpoints に置く（生成の画面のモデルの一覧は checkpoints だけを見て、足りない部品を別に読み込む）。
+    /// </summary>
     public static string GuessKind(string repo, string[] tags, string path, long size)
     {
-        var name = $"{repo} {path}".ToLowerInvariant();
-        return name.Contains("lora") || tags.Any(t => t.Contains("lora", StringComparison.OrdinalIgnoreCase)) ? "LORA"
-            : Regex.IsMatch(name, @"\bvae\b|[_-]vae") ? "VAE"
-            : Regex.IsMatch(name, @"text[_-]?encoder|\bclip_[lg]\b|t5xxl|umt5") ? "TextEncoder"
-            : Regex.IsMatch(name, @"upscal|esrgan|\b\dx[_-]") ? "Upscaler"
-            : name.Contains("controlnet") ? "Controlnet"
-            : size is > 0 and < 400L << 20 ? "LORA" : "Checkpoint";
+        var parts = path.ToLowerInvariant().Split('/');
+        var (file, about) = (parts[^1], $"{repo} {path}".ToLowerInvariant());
+        foreach (var folder in parts[..^1].Reverse())
+            switch (folder)
+            {
+                case "loras" or "lora": return "LORA";
+                case "vae": return "VAE";
+                case "text_encoders" or "text_encoder" or "text_encoder_2" or "clip": return "TextEncoder";
+                case "controlnet" or "controlnets": return "Controlnet";
+                case "upscale_models": return "Upscaler";
+                case "embeddings": return "TextualInversion";
+                case "diffusion_models" or "unet" or "transformer" or "checkpoints": return Model();
+            }
+        return file.Contains("lora") ? "LORA"
+            : Regex.IsMatch(file, @"(^|[^a-z])vae([^a-z]|$)") || file is "ae.safetensors" ? "VAE"
+            : Regex.IsMatch(file, @"text[_-]?encoder|(^|[^a-z])clip_[lgh]([^a-z]|$)|t5[_-]?xxl|umt5|qwen[_-]?[23](\.5)?[_-]?vl|qwen_3_\d+b|(^|[^a-z])(gemma|llama)") ? "TextEncoder"
+            : Regex.IsMatch(file, @"upscal|esrgan|(^|[^a-z0-9])\dx[_-]") ? "Upscaler"
+            : file.Contains("controlnet") ? "Controlnet"
+            : size >= SmallestModel ? Model()
+            : about.Contains("lora") || tags.Any(t => t.Contains("lora", StringComparison.OrdinalIgnoreCase)) || size is > 0 and < 400L << 20 ? "LORA" : Model();
+
+        // 動画のモデルと GGUF は、チェックポイントとしては読めない
+        string Model() => file.EndsWith(".gguf", StringComparison.Ordinal) || Regex.IsMatch(about, @"(^|[^a-z])(wan[_-]?\d|hunyuan[_-]?video|ltx|cogvideo|mochi|i2v|t2v|ti2v)") ? "DiffusionModel" : "Checkpoint";
     }
+
+    /// <summary>これ以上なら、リポジトリの名前やタグに LoRA とあっても、本体とみなす。</summary>
+    private const long SmallestModel = 1500L << 20;
+
+    /// <summary>Diffusers（Python の部品）用に分けたファイルか。ComfyUI のチェックポイントとしては読めない。</summary>
+    public static bool IsDiffusersPart(string path) => Regex.IsMatch(path.Split('/')[^1], @"^diffusion_pytorch_model|-\d{5}-of-\d{5}\.", RegexOptions.IgnoreCase);
 
     // ---- 重ねるボタンの状態 ----
 

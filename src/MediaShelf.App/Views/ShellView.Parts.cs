@@ -19,11 +19,9 @@ public partial class ShellView
     internal TextBox TagSearchBox => Nav.TagSearchBox;
     internal TextBox AuthorSearchBox => Nav.AuthorSearchBox;
     internal ContentControl SiteAddressHost => Nav.SiteAddressHost;
-    internal ContentControl ArrivalSearchHost => Nav.ArrivalSearchHost;
     internal ContentControl ArtistsSearchHost => Nav.ArtistsSearchHost;
     internal ContentControl ComikeBoxHost => Nav.ComikeBoxHost;
     internal ContentControl CreateSearchHost => Nav.CreateSearchHost;
-    internal ContentControl ArrivalToolsHost => Nav.ArrivalToolsHost;
     internal ContentControl ArtistsToolsHost => Nav.ArtistsToolsHost;
     internal ContentControl CreateToolsHost => Nav.CreateToolsHost;
 

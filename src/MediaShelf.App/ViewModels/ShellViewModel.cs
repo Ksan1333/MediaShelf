@@ -168,9 +168,8 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ライブラリ", CollectionsLabel, "\uE81E", null), // 2026-12-20
             // 2026-12-16: サイドバーから外した（設定の「タグ」から開く。IsNavShown）
             new("", TagsLabel, "", null),
-            // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト、ダウンロード。移行計画の画面イメージ①）
+            // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト。ダウンロードは 2026-12-22 からサイトの右の欄。移行計画の画面イメージ①）
             new(CollectSection, SitesLabel, "", null),
-            new(CollectSection, DownloadsLabel, "", null),
             new(CollectSection, "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
             new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
             // 2026-12-16: 作る（Kiln の統合）。GPU の温度はサイドバーの下のカードから、ガイドは生成の画面から開く

@@ -160,6 +160,9 @@ public static class SettingKeys
     public const string PlainSites = "plain_sites";
     /// <summary>ダウンロードの画面の絵の大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>
     public const string ArrivalSize = "arrival_size";
+
+    /// <summary>サイトの右のダウンロードの欄を出しているか（"1"）と、その幅。</summary>
+    public const string ArrivalPanel = "arrival_panel", ArrivalPanelWidth = "arrival_panel_width";
     /// <summary>作者別のカードの大きさ（large・medium〈既定〉・small。2026-12-16）。</summary>
     public const string CreatorCardSize = "creator_card_size";
     /// <summary>「何度も保存しているのに、まだ登録していない」の知らせを閉じたときに出ていた人（作者のキーを改行で区切る）。新しい人が増えたら、また知らせる。</summary>

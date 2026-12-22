@@ -305,12 +305,12 @@ public sealed class ScreenTabTests : IDisposable
         Assert.Equal("サイト", detached.SelectedNav.Label);
         group.CollectHolder = detached; // 画面（ShellView）がサイトの画面をこの窓へ移した
 
-        // 画面は 1 つだけ: メインの窓でダウンロードを選ぶと、分けた窓をダウンロードにして前に出し、メインの窓は前の画面のまま
+        // 画面は 1 つだけ: メインの窓でAIのサイトを選ぶと、分けた窓をAIのサイトにして前に出し、メインの窓は前の画面のまま
         var before = main.SelectedNav.Label;
-        main.SelectedNav = Nav(main, "ダウンロード");
+        main.SelectedNav = Nav(main, "AIのサイト");
         UiThread.Run(() => Task.CompletedTask); // 後回しにした切り替えを済ませる
         Assert.Equal(before, main.SelectedNav.Label);
-        Assert.Equal("ダウンロード", detached.SelectedNav.Label);
+        Assert.Equal("AIのサイト", detached.SelectedNav.Label);
         Assert.Same(detached, activated);
 
         // 分けた窓がほかの画面なら、メインの窓でそのまま開く（画面はメインの窓へ移る）

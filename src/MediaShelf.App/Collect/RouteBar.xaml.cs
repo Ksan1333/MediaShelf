@@ -77,7 +77,10 @@ internal sealed record RouteBarView
     /// <summary>届いたものの新しい絵（3 枚まで）。</summary>
     public IReadOnlyList<ImageSource> Thumbs { get; init; } = [];
 
-    /// <summary>届いたもの（ダウンロードの画面）を出している（右端のタブを青くする）。</summary>
+    /// <summary>AI のサイト: 右端は「届いたもの」ではなく、モデルと参考画像の「ダウンロード」。</summary>
+    public bool IsModels { get; init; }
+
+    /// <summary>右の欄にダウンロードを出している（右端のボタンを青くする）。</summary>
     public bool IsArrivals { get; init; }
 
     public bool InRoute => Route.Any(s => s.Name == Current);
@@ -339,10 +342,12 @@ internal sealed partial class RouteBar : UserControl
 
     void ShowArrived(RouteBarView v)
     {
-        ArrivedText.Text = v.Waiting > 0 ? $"届いたもの {v.Arrived}/{v.Arrived + v.Waiting}" : v.Arrived > 0 ? $"届いたもの {v.Arrived}" : "届いたもの";
+        ArrivedText.Text = v.IsModels ? v.Waiting > 0 ? $"ダウンロード中 {v.Waiting}" : "ダウンロード" : v.Waiting > 0 ? $"届いたもの {v.Arrived}/{v.Arrived + v.Waiting}" : v.Arrived > 0 ? $"届いたもの {v.Arrived}" : "届いたもの";
         ArrivedButton.Tag = v.IsArrivals;
-        ArrivedButton.ToolTip = v.Waiting > 0 ? $"今日は {v.Arrived}件届き、あと {v.Waiting}件を保存しています。押すとダウンロードを開きます"
-            : v.Arrived > 0 ? $"今日届いた {v.Arrived}件を見ます（ダウンロード）" : "ダウンロードを開きます";
+        ArrivedButton.ToolTip = v.IsArrivals ? "ダウンロードの欄を閉じます"
+            : v.IsModels ? "モデルと参考画像のダウンロードの進み具合を、右の欄に出します"
+            : v.Waiting > 0 ? $"今日は {v.Arrived}件届き、あと {v.Waiting}件を保存しています。押すと右の欄に出します"
+            : v.Arrived > 0 ? $"今日届いた {v.Arrived}件を、右の欄に出します" : "ダウンロードの欄を右に出します";
         AutomationProperties.SetName(ArrivedButton, ArrivedText.Text);
         Set(ArrivedIcon, v.Thumbs.Count == 0);
         if (ArrivedThumbs.Children.OfType<Border>().Select(b => b.Tag).SequenceEqual(v.Thumbs))
@@ -400,10 +405,10 @@ internal sealed partial class RouteBar : UserControl
         Set(NextPageButton, listing && page.Next > 0);
         NextPageButton.Content = $"{page.Next}ページ目へ";
         NextPageButton.ToolTip = confirmed ? "次のページを開きます" : "次のページを開きます（並んでいる作品は、確認済みにしません）";
-        var toInbox = v.IsArrivals || v.Next is null;
-        Set(NextSiteButton, site && v.InRoute && !item || v.IsArrivals);
-        NextSiteButton.Style = (Style)FindResource(v.IsArrivals || !listing || page.Shown == 0 || confirmed ? "BarPrimary" : "BarButton");
-        var nextName = v.IsArrivals ? "" : v.Next?.Name ?? "";
+        var toInbox = v.Next is null;
+        Set(NextSiteButton, site && v.InRoute && !item);
+        NextSiteButton.Style = (Style)FindResource(!listing || page.Shown == 0 || confirmed ? "BarPrimary" : "BarButton");
+        var nextName = v.Next?.Name ?? "";
         if (NextSiteTile.Tag as string != nextName)
         {
             NextSiteTile.Tag = nextName;
@@ -413,7 +418,7 @@ internal sealed partial class RouteBar : UserControl
         NextSiteText.Text = toInbox ? "届いたものを確認する" : $"{nextName}へ";
         NextSiteButton.ToolTip = toInbox ? "新着の整理を開きます（保存した作品を確かめて、入れる先へ）"
             : $"{nextName} を開きます" + (listing && !confirmed ? "（並んでいる作品は、確認済みにしません）" : "");
-        NextPageButton.IsEnabled = NextSiteButton.IsEnabled = v.IsArrivals || v.Page is not null && v.CanFinish;
+        NextPageButton.IsEnabled = NextSiteButton.IsEnabled = v.Page is not null && v.CanFinish;
         ConfirmButton.IsEnabled = !confirmed && v.Page is not null && v.CanFinish;
 
         // 作品のページ: この作品を保存（待機中・保存中は、もう一度押すと取りやめ）

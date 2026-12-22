@@ -60,6 +60,11 @@ public sealed partial class ShellViewModel
             _ = ChooseSeriesNamesAsync();
             return;
         }
+        if (label == DownloadsLabel)
+        {
+            OpenDownloads();
+            return;
+        }
         if (_nav.FirstOrDefault(n => n.Label == label) is { } nav && IsNavReachable(nav))
             SelectedNav = nav;
     }

@@ -730,8 +730,8 @@ public sealed class ArrivalPageTests : IDisposable
     {
         var collect = CollectWindow.Open(_temp, shown: false, prepare: prepare);
         collect.View.Show(ShellViewModel.DownloadsLabel);
-        var page = Assert.IsType<DownloadsPage>(collect.Created[ShellViewModel.DownloadsLabel]);
-        ((Panel)page.Parent).Children.Remove(page);
+        var page = Assert.IsType<DownloadsPage>(collect.View.Downloads);
+        ((ContentControl)page.Parent).Content = null;
         var window = new Grid { Children = { page } };
         page.Watch();
         await page.LoadAsync();
@@ -760,6 +760,7 @@ public sealed class ArrivalPageTests : IDisposable
             Assert.True(parts.Shows("EmptyState"));
             Assert.False(parts.Shows("Strip"));
             Assert.Equal("届いたものは、まだありません", parts.Text("EmptyTitle"));
+            Assert.False(parts.Shows("EmptyButton")); // サイトは左に出ている
 
             AddJob(parts, "1", "架空の本", DownloadState.Waiting);
             await parts.Page.RefreshAsync();
@@ -867,7 +868,7 @@ public sealed class ArrivalPageTests : IDisposable
             UiThread.Layout(parts.Window, 2290, 1200);
             var area = parts.Find<FrameworkElement>("ProblemArea");
             Assert.Equal(1120, area.ActualWidth);
-            Assert.Equal((2290 - 1120) / 2, area.TranslatePoint(new Point(), parts.Window).X, 0.6);
+            Assert.Equal((2290 - 16 - 1120) / 2, area.TranslatePoint(new Point(), parts.Window).X, 0.6);
 
             // 1 件ずつ消せる
             parts.Collect.Downloads.Forget(gone);
@@ -972,41 +973,34 @@ public sealed class ArrivalPageTests : IDisposable
         }
     });
 
-    /// <summary>検索欄と 3 つのアイコンは、窓の最上段とパンくずの右へ移る（集めるの画面をほかの窓へ移したら付いていく）。画面を作る前に渡した場所にも入る。</summary>
+    /// <summary>ダウンロードの欄は、サイトの右に出し入れする。出したことと幅は覚え、AI のサイトでは出さない。頼まれたら（ホームのカード）出す。</summary>
     [Fact]
-    public void Parts_FollowTheWindow() => UiThread.Run(async () =>
+    public void Panel_OpensBesideTheSite() => UiThread.Run(async () =>
     {
-        var collect = CollectWindow.Open(_temp, shown: false);
+        var collect = CollectWindow.Open(_temp, shown: false, prepare: store => store.SetSetting(SettingKeys.ArrivalPanelWidth, "500"));
         try
         {
-            var (search, tools) = (new ContentControl(), new ContentControl());
-            collect.View.PlaceParts(collect.AddressHost, search, tools);
-            Assert.Null(collect.View.ArrivalSearch);
-            collect.View.Show(ShellViewModel.DownloadsLabel);
-            Assert.Same(search.Content, collect.View.ArrivalSearch);
-            Assert.NotNull(search.Content);
-            Assert.IsType<StackPanel>(tools.Content);
+            var (view, bar) = (collect.View, collect.Bar);
+            view.Show(ShellViewModel.SitesLabel);
+            Assert.Equal((false, null, null), (view.IsArrivalPanelOpen, view.Downloads, view.ArrivalSearch)); // はじめは閉じている
+            Assert.Equal(false, bar.ArrivedButton.Tag);
 
-            var (search2, tools2) = (new ContentControl(), new ContentControl());
-            collect.View.PlaceParts(collect.AddressHost, search2, tools2);
-            Assert.Equal((null, null), (search.Content, tools.Content));
-            Assert.Same(search2.Content, collect.View.ArrivalSearch);
-            collect.View.PlaceParts(null, null, null);
-            Assert.Equal((null, null), (search2.Content, tools2.Content));
+            var site = Assert.Single(collect.ShownPages);
+            bar.ArrivedButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.Equal((true, true), (view.IsArrivalPanelOpen, bar.ArrivedButton.Tag is true));
+            Assert.Equal([site], collect.ShownPages); // サイトは左に出たまま
+            Assert.Same(view.Downloads!.Search, view.ArrivalSearch);
+            Assert.Equal(500, ((Grid)((FrameworkElement)view.Downloads.Parent).Parent).ColumnDefinitions[2].Width.Value);
+            Assert.Equal("1", collect.Store.GetSetting(SettingKeys.ArrivalPanel));
 
-            // 窓の枠: ダウンロードの画面を出している間だけ、検索欄とアイコンの場所を出す
-            var shell = collect.Shell;
-            shell.ShowNavPage(ShellViewModel.DownloadsLabel);
-            Assert.Equal((false, true), (shell.ShowArrivalParts, shell.ShowPlaceholderSearch)); // この窓には出していない
-            var changed = new List<string?>();
-            shell.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
-            shell.SiteBrowser = collect.View;
-            Assert.Equal((true, false, false), (shell.ShowArrivalParts, shell.ShowPlaceholderSearch, shell.UsesCommonTools));
-            Assert.Contains(nameof(ShellViewModel.ShowArrivalParts), changed);
-            Assert.Contains(nameof(ShellViewModel.UsesCommonTools), changed);
-            shell.ShowNavPage(ShellViewModel.SitesLabel);
-            Assert.False(shell.ShowArrivalParts);
-            shell.SiteBrowser = null;
+            view.SelectTab("hitomi.la"); // サイトを替えても出したまま
+            Assert.True(view.IsArrivalPanelOpen);
+
+            ((Button)view.Downloads.FindName("CloseButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.Equal((false, null, "0"), (view.IsArrivalPanelOpen, view.ArrivalSearch, collect.Store.GetSetting(SettingKeys.ArrivalPanel)));
+
+            collect.Shell.OpenDownloads();
+            Assert.Equal((ShellViewModel.SitesLabel, true, false), (collect.Shell.SelectedNav.Label, view.IsArrivalPanelOpen, collect.Shell.WantsDownloads));
         }
         finally
         {

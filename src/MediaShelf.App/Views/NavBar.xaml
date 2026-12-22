@@ -297,8 +297,6 @@
                     <TextBox x:Name="TagSearchBox" Style="{DynamicResource BarSearch}" Visibility="{Binding IsTagsPage, Converter={StaticResource BoolToVisibility}}" Tag="タグ・別名で検索（Ctrl+F）" Text="{Binding TagSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                     <TextBox x:Name="AuthorSearchBox" Style="{DynamicResource BarSearch}" Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" Tag="作者の名前で検索（Ctrl+F）" ToolTip="メディアのフォルダーの中に「作者^名前」のフォルダーを作ると、同じ名前のフォルダーを 1 人の作者としてまとめます（例: マンガの「作者^〇〇」とファンサイトの「作者^〇〇」）。カードをダブルクリックすると、その作者のメディアごとのフォルダーが並びます。" Text="{Binding AuthorSearchText, UpdateSourceTrigger=PropertyChanged, Delay=150}" />
                     <TextBox Style="{DynamicResource BarSearch}" Visibility="{Binding ShowPlaceholderSearch, Converter={StaticResource BoolToVisibility}}" Tag="検索" IsEnabled="False" ToolTip="この画面では使えません" />
-                    <!-- ダウンロードの画面の検索欄（中身は DownloadsPage.PlaceParts が入れる） -->
-                    <ContentControl x:Name="ArrivalSearchHost" Focusable="False" Visibility="{Binding ShowArrivalParts, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 作者別の検索欄（中身は ArtistsPage.PlaceParts が入れる） -->
                     <ContentControl x:Name="ArtistsSearchHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
                     <!-- 作るの画面の検索欄（2026-12-16。生成結果・プロンプト・モデル。ShellView.Create.cs が入れる） -->
@@ -443,8 +441,7 @@
                             </StackPanel>
                         </Button>
                     </StackPanel>
-                    <!-- 並べ替え・絞り込みを自分で持つ画面は、同じ場所に自分のものを出す（中身は DownloadsPage・ArtistsPage の PlaceParts と ShellView.Create.cs が入れる） -->
-                    <ContentControl x:Name="ArrivalToolsHost" Focusable="False" Visibility="{Binding ShowArrivalParts, Converter={StaticResource BoolToVisibility}}" />
+                    <!-- 並べ替え・絞り込みを自分で持つ画面は、同じ場所に自分のものを出す（中身は ArtistsPage の PlaceParts と ShellView.Create.cs が入れる） -->
                     <ContentControl x:Name="ArtistsToolsHost" Focusable="False" Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
                     <ContentControl x:Name="CreateToolsHost" Focusable="False" Visibility="{Binding HasCreateTools, Converter={StaticResource BoolToVisibility}}" />
                     <Border Style="{StaticResource BarSeparator}" />

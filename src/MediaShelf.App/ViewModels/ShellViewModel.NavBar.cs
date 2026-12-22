@@ -47,8 +47,8 @@ public sealed partial class ShellViewModel
             command.Execute(null);
     }
 
-    /// <summary>並べ替え〜フィルターを、共通のボタンで出すか（ダウンロード・作者別・生成結果・モデルは、同じ場所に自分のものを出す）。</summary>
-    public bool UsesCommonTools => !ShowArrivalParts && !IsArtistsPage && !HasCreateTools;
+    /// <summary>並べ替え〜フィルターを、共通のボタンで出すか（作者別・生成結果・モデルは、同じ場所に自分のものを出す）。</summary>
+    public bool UsesCommonTools => !IsArtistsPage && !HasCreateTools;
 
     private static bool AffectsNavBar(string? name) => name is nameof(SelectionCount) or nameof(SelectedItem) or nameof(IsGalleryPage) or nameof(IsScanning);
 

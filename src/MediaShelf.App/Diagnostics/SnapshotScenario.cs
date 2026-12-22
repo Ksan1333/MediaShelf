@@ -451,7 +451,7 @@ public static class SnapshotScenario
                     return MediaShelf.Playback.VideoFrames.Extract(sample, positions, outputs, 320, cancel);
                 },
             };
-            if (SnapshotOptions.CreatePages.Contains(options.Page) || options.SettingsTab == ShellViewModel.CreateSection || options.SettingsTab == DemoArrivals.Models
+            if (SnapshotOptions.CreatePages.Contains(options.Page) || options.SettingsTab == ShellViewModel.CreateSection
                 || options.Page == ShellViewModel.SitesLabel)
                 shell.Create = DemoKiln.Create(Path.Combine(temp, "ksan"), data, empty: options.SettingsTab == "準備"); // 2026-12-16: 作る
             // 複数選択の見本は、メディアの違う 3 作品を 1 画面に並べたいので、「メディア別」もカードにせず平らに並べる
@@ -494,7 +494,7 @@ public static class SnapshotScenario
                 else if (page.StartsWith(ShellViewModel.TagViewPrefix, StringComparison.Ordinal))
                     shell.OpenTagView(page[ShellViewModel.TagViewPrefix.Length..]); // 2026-11-12: 「タグ^名前」はタグの画面
                 else
-                    shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == (page == "集める" ? "サイト" : page))
+                    shell.SelectedNav = shell.NavItems.FirstOrDefault(n => n.Label == (page is "集める" or ShellViewModel.DownloadsLabel ? "サイト" : page))
                         ?? throw new InvalidOperationException("サイドバーにない項目: " + page);
                 // 2026-11-22: メディアの画面は、表示を変えていなければフォルダーの階層で開く。--group-by（none 以外）を付けたら、メディアの画面にも当てる
                 if (options.GroupBy != GroupBy.None && shell.UsesMediaView)
@@ -1035,6 +1035,10 @@ public static class SnapshotScenario
             }
             if (options.Page == ShellViewModel.CreateSitesLabel && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView aiView)
             {
+                if (options.Dialog == "site-hf")
+                    aiView.SelectTab("Hugging Face");
+                if (options.Dialog == "site-downloads")
+                    aiView.ShowDemoModelDownloads();
                 aiView.ShowDemoPageBar(options.Dialog); // 作る › AIのサイト（2026-12-22）。ページそのものはブラウザが別の窓に描くので写らない
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
             }

@@ -253,14 +253,16 @@ public sealed class CreatePageTests : IDisposable
         Assert.Equal(0, run.Adopted);
     }
 
-    /// <summary>モデルのダウンロードは右下のパネルに出し、終わったら消して知らせる。ダウンロードの画面では、上に並ぶのでパネルに出さない。</summary>
+    /// <summary>モデルのダウンロードは右下のパネルに出し、終わったら消して知らせる。AIのサイトの右の欄に並べている間は、パネルに出さない。</summary>
     [Fact]
-    public void Downloads_ShowInTheCornerExceptOnTheirOwnPage() => Run((shell, hub) =>
+    public void Downloads_ShowInTheCornerUnlessListed() => Run((shell, hub) =>
     {
         DownloadUpdate At(string state) => new("1-1", "架空のモデル", state, 50, 100, "", null, 1, 11);
         hub.Track(At("downloading"));
         Assert.Equal(50, Assert.Single(shell.Activities).Percent);
-        shell.ShowNavPage(ShellViewModel.DownloadsLabel);
+        shell.ShowNavPage(ShellViewModel.CreateSitesLabel);
+        Assert.Single(shell.Activities);
+        shell.ListsModelDownloads = true;
         Assert.Empty(shell.Activities);
         shell.OpenCreatePage(ShellViewModel.ResultsLabel);
         Assert.Single(shell.Activities);
@@ -660,18 +662,25 @@ public sealed class CreatePageTests : IDisposable
         Go(new SiteItem.Post(2), true);
     });
 
-    /// <summary>今日終わったダウンロードの数は、同じものを 2 度数えず、一覧から消しても減らない。</summary>
+    /// <summary>AIのサイトの「ダウンロード」: 右の欄に進み具合を並べ、ページを移っても出しておく。もう一度押すと、前の出し方に戻る。</summary>
     [Fact]
-    public void Downloads_AreCountedOnce() => Run((_, hub) =>
+    public void SitePanel_ListsTheDownloads() => Run((shell, hub) =>
     {
-        var before = hub.DownloadsDoneToday;
-        var update = JsonSerializer.Deserialize<DownloadUpdate>("""{"key":"t:1","name":"架空","state":"downloading","received":1,"total":2}""", EngineProtocol.Json)!;
-        hub.Track(update);
-        Assert.Equal(before, hub.DownloadsDoneToday);
-        hub.Track(update with { State = "done" });
-        hub.Track(update with { State = "done" });
-        hub.ClearFinishedDownloads();
-        Assert.Equal(before + 1, hub.DownloadsDoneToday);
+        var page = new CreateSitePage(shell, hub, CreateSites.All[0], _ => { });
+        Assert.Equal((false, false), (page.IsPanelOpen, page.ShowsDownloads));
+        page.ToggleDownloads();
+        Assert.Equal((true, true), (page.IsPanelOpen, page.ShowsDownloads));
+        List<CreateDownload> Rows() => [.. Descendants(page.Panel).OfType<CreateDownloadRow>().Select(r => (CreateDownload)r.DataContext)];
+        Assert.Empty(Rows());
+        page.ToggleDownloads();
+        Assert.Equal((false, false), (page.IsPanelOpen, page.ShowsDownloads));
+
+        hub.Track(new DownloadUpdate("1-1", "架空のモデル", "downloading", 50, 100, "", null, 1, 11));
+        page.ToggleDownloads();
+        Assert.Equal("架空のモデル", Assert.Single(Rows()).Name);
+
+        static IEnumerable<object> Descendants(DependencyObject root) =>
+            LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>().SelectMany(c => Descendants(c).Prepend(c));
     });
 
     /// <summary>ComfyUI の場所が決まっていなければ、準備の画面を出す。生成の記録がまだないときの設定の「作る」は、準備への案内だけ。</summary>

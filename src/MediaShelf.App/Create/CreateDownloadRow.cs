@@ -5,7 +5,7 @@ using System.Windows.Data;
 
 namespace MediaShelf.App.Create;
 
-/// <summary>モデルのダウンロード・参考画像の保存の 1 行（ダウンロードの画面）。</summary>
+/// <summary>モデルのダウンロード・参考画像の保存の 1 行（AIのサイトの右の欄）。</summary>
 internal sealed class CreateDownloadRow : Border
 {
     public CreateDownloadRow(FrameworkElement owner, CreateHub hub, CreateDownload item, Action<string> status)

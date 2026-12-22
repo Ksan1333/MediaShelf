@@ -397,13 +397,13 @@ internal sealed partial class SitePanel
 
     private static readonly (string Value, string Label)[] HfKinds =
     [
-        ("Checkpoint", "モデル（checkpoints）"), ("LORA", "LoRA"), ("TextualInversion", "Embedding"), ("VAE", "VAE"), ("TextEncoder", "テキストエンコーダー"),
+        ("", "自動（ファイルごとに見分ける）"), ("Checkpoint", "モデル（checkpoints）"), ("LORA", "LoRA"), ("TextualInversion", "Embedding"), ("VAE", "VAE"), ("TextEncoder", "テキストエンコーダー"),
         ("Upscaler", "アップスケーラー"), ("Controlnet", "ControlNet"), ("DiffusionModel", "拡散モデル（動画など）"),
     ];
 
     private static readonly (string Value, string Label)[] HfBases = [("", "わからない"), ("Illustrious", "Illustrious"), ("Pony", "Pony"), ("SDXL 1.0", "SDXL 1.0"), ("Flux.1 D", "Flux.1 D"), ("SD 1.5", "SD 1.5")];
 
-    /// <summary>ファイルごとに選んだ、置く種類とベースモデル。</summary>
+    /// <summary>ページごとに選んだ、置く種類（空なら、ファイルごとに自動）とベースモデル。</summary>
     private readonly Dictionary<string, (string Kind, string Base)> _hfChoices = [];
 
     private void DrawRepo(StackPanel body, HfRepo repo, string? focus)
@@ -411,16 +411,17 @@ internal sealed partial class SitePanel
         var model = repo.Model;
         var key = $"{model.Id}/{focus}";
         if (!_hfChoices.ContainsKey(key))
-        {
-            var first = repo.Files.FirstOrDefault(f => f.Path == focus) ?? repo.Files.FirstOrDefault();
-            _hfChoices[key] = (CreateSites.GuessKind(model.Id, model.Tags, first?.Path ?? "", first?.Size ?? 0), HfBases.Any(b => b.Value == model.BaseModel) ? model.BaseModel : "");
-        }
+            _hfChoices[key] = ("", HfBases.Any(b => b.Value == model.BaseModel) ? model.BaseModel : "");
         _parts.Text(body, "Section", model.Id, bottom: 4).TextWrapping = TextWrapping.Wrap;
         _parts.Text(body, "Sub", $"DL {model.Downloads:N0}・いいね {model.Likes:N0}・" + (model.License is { Length: > 0 } license ? $"ライセンス {license}" : "ライセンスは要確認"));
         if (model.Gated)
             _parts.Text(body, "Warn", "利用条件への同意が要ります。このページで同意してから、設定の「作る」でトークンを登録してください。", 4);
         _parts.Label(body, "置く種類");
-        _parts.Pick(body, "置く種類", () => HfKinds, () => _hfChoices[key].Kind, v => _hfChoices[key] = (v, _hfChoices[key].Base));
+        _parts.Pick(body, "置く種類", () => HfKinds, () => _hfChoices[key].Kind, v =>
+        {
+            _hfChoices[key] = (v, _hfChoices[key].Base);
+            Dispatcher.BeginInvoke(Draw); // 下の「置き先」を書き直す
+        });
         _parts.Label(body, "ベースモデル");
         _parts.Pick(body, "ベースモデル", () => HfBases, () => _hfChoices[key].Base, v => _hfChoices[key] = (_hfChoices[key].Kind, v));
         _parts.Text(body, "Sub", Destination, 10, 10);
@@ -438,8 +439,12 @@ internal sealed partial class SitePanel
                 _parts.Text(card, "Warn", "この形式は置けません（safetensors・gguf だけ）", bottom: 6);
             else if (held.Length == 0)
             {
+                var kind = _hfChoices[key].Kind is { Length: > 0 } picked ? picked : CreateSites.GuessKind(model.Id, model.Tags, f.Path, f.Size);
+                _parts.Text(card, "Sub", $"置き先：{ModelFiles.Folders.First(x => x.Kind == kind).Folder}（{ModelFiles.Folders.First(x => x.Kind == kind).Label}）", bottom: 6);
+                if (kind is "Checkpoint" or "DiffusionModel" && CreateSites.IsDiffusersPart(f.Path))
+                    _parts.Text(card, "Warn", "Diffusers用に分けたファイルなので、置いても生成には使えません。", bottom: 6);
                 var live = _hub.Downloads.FirstOrDefault(d => d.IsActive && d.Key == "hf:" + file);
-                var button = Press(live?.Detail ?? "ComfyUIに置く", () => _ = DownloadHfAsync(repo, f, _hfChoices[key]));
+                var button = Press(live?.Detail ?? "ComfyUIに置く", () => _ = DownloadHfAsync(repo, f, (kind, _hfChoices[key].Base)));
                 button.IsEnabled = live is null && ModelsRoot is not null;
                 card.Children.Add(Left(button));
             }

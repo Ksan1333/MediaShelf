@@ -15,7 +15,7 @@ namespace MediaShelf.App.Create;
 
 /// <summary>
 /// Kiln から移したサイトの右の欄。このページ（モデル・画像・投稿・Hugging Face のリポジトリの中身。SitePanel.Page.cs）・
-/// 保存したもの（Civitai のコレクション。SitePanel.Saved.cs）。進み具合はダウンロードの画面に出す。中身は生成エンジンに頼んで読む（ComfyUI は起動しない）。
+/// 保存したもの（Civitai のコレクション。SitePanel.Saved.cs）・ダウンロード（モデルと参考画像の進み具合。SitePanel.Downloads.cs）。中身は生成エンジンに頼んで読む（ComfyUI は起動しない）。
 /// </summary>
 internal sealed partial class SitePanel : DockPanel
 {
@@ -55,11 +55,11 @@ internal sealed partial class SitePanel : DockPanel
         SetDock(head, Dock.Top);
         Children.Add(head);
         Children.Add(_scroll);
-        (string Tab, string Label)[] tabs = site.IsCivitai ? [("page", "このページ"), ("saved", "保存したもの")] : [("page", "このページ")];
+        (string Tab, string Label)[] tabs = site.IsCivitai ? [("page", "このページ"), ("saved", "保存したもの"), (DownloadsTab, "ダウンロード")] : [("page", "このページ"), (DownloadsTab, "ダウンロード")];
         foreach (var (tab, label) in tabs)
         {
             var button = new RadioButton { Style = _parts.Style("PageTab"), Content = label, GroupName = "site-" + site.Id, IsChecked = tab == _tab, Uid = tab, Margin = new Thickness(0, 0, 16, 0) };
-            button.Checked += (_, _) => { _tab = tab; Draw(); };
+            button.Checked += (_, _) => { _tab = tab; Draw(); TabChanged?.Invoke(); };
             _tabs.Children.Add(button);
         }
         // 進み具合・手持ちは続けて何度も変わるので、まとめて描き直す
@@ -152,6 +152,11 @@ internal sealed partial class SitePanel : DockPanel
     {
         if (_folded)
             return;
+        if (_tab == DownloadsTab)
+        {
+            DrawDownloads();
+            return;
+        }
         var top = _drawn == (_item, _tab) ? _scroll.VerticalOffset : 0;
         _drawn = (_item, _tab);
         var body = new StackPanel { Margin = new Thickness(0, 0, 10, 20) };

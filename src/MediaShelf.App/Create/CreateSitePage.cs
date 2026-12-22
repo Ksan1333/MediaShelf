@@ -53,6 +53,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         _return.Changed += () => Changed?.Invoke();
 
         Panel = new SitePanel(this, shell, hub, site, status) { Open = Navigate, SaveImages = SaveImagesAsync, TogglePanel = TogglePanel };
+        Panel.TabChanged += () => Changed?.Invoke();
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 320 });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -101,7 +102,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
     /// <summary>中身のあるページから一覧のページへ移ったら閉じ、戻ったら出す。</summary>
     private void FitPanel()
     {
-        var open = _mode == "open" || _mode == "auto" && Item is not null;
+        var open = ShowsDownloads || _mode == "open" || _mode == "auto" && Item is not null;
         if (open && !IsPanelOpen && Item is not null)
             Panel.ShowPageTab();
         ShowPanel(open);
@@ -119,6 +120,25 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
         };
         _hub.SaveUi("sitePanelMode", _mode);
         ShowPanel(!IsPanelOpen);
+        Changed?.Invoke();
+    }
+
+    /// <summary>右の欄に「ダウンロード」を出している（ページを移っても、閉じるまで出しておく）。</summary>
+    public bool ShowsDownloads => IsPanelOpen && Panel.IsDownloadsTab;
+
+    /// <summary>帯の「ダウンロード」: 右の欄にモデルと参考画像の進み具合を出す。もう一度押すと、前の欄に戻す。</summary>
+    public void ToggleDownloads()
+    {
+        if (ShowsDownloads)
+        {
+            Panel.ShowPageTab();
+            FitPanel();
+        }
+        else
+        {
+            Panel.ShowDownloadsTab();
+            ShowPanel(true);
+        }
         Changed?.Invoke();
     }
 
@@ -329,7 +349,7 @@ internal sealed class CreateSitePage : UserControl, ISiteScreen
                 break;
             case { T: "hf", Repo.Length: > 0, Path.Length: > 0 }:
                 ShowInPanel(new SiteItem.HfRepo(action.Repo, action.Path));
-                _status("右の欄で種類を選んで「ComfyUIに置く」を押してください");
+                _status("右の欄の「ComfyUIに置く」を押すと、合うフォルダーに置きます");
                 break;
         }
     }

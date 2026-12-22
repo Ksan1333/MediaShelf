@@ -6,7 +6,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
 using MediaShelf.App.Collect.Downloads;
-using MediaShelf.App.Create;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
 using MediaShelf.App.Views;
@@ -15,7 +14,7 @@ using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>ダウンロードの画面（2026-12-16 作り直し）。届いた日ごとの絵の壁と、進み具合の帯、取れなかったものの一覧。</summary>
+/// <summary>サイトの右のダウンロードの欄（2026-12-16 作り直し。2026-12-22 に画面から欄へ）。届いた日ごとの絵の壁と、進み具合の帯、取れなかったものの一覧。</summary>
 internal sealed partial class DownloadsPage : UserControl
 {
     /// <summary>絵の大きさ（名前・設定の値・段の高さの目安）。</summary>
@@ -68,11 +67,6 @@ internal sealed partial class DownloadsPage : UserControl
         };
         SetSize(store.GetSetting(SettingKeys.ArrivalSize), save: false);
         CollectingList.ItemsSource = downloads.Collecting;
-        if (shell.Create is { } create)
-        {
-            ClearCreate.Click += (_, _) => create.ClearFinishedDownloads();
-            create.DownloadsChanged += Schedule;
-        }
 
         Wall.ItemPressed += Press;
         Wall.ItemDropped += item => { if (item.Job is { } job) downloads.Withdraw(job); };
@@ -94,6 +88,7 @@ internal sealed partial class DownloadsPage : UserControl
             if (ActualWidth < RailFrom == isNarrow)
                 return;
             isNarrow = !isNarrow;
+            FitWidth();
             UpdateStrip();
         };
 
@@ -147,32 +142,24 @@ internal sealed partial class DownloadsPage : UserControl
     /// <summary>ファイルの入っているフォルダーを開いて選ぶ。</summary>
     public Action<string>? ShowPlaceOf { get; init; }
 
-    /// <summary>サイトの画面へ（何も届いていないときのボタン）。</summary>
-    public Action? OpenSites { get; init; }
+    /// <summary>この欄を閉じる。</summary>
+    public Action? ClosePanel { get; init; }
 
     /// <summary>日の見出しにサイトごとの件数を並べる順（巡回の順）。</summary>
     public Func<IReadOnlyList<string>> SiteOrder { get; init; } = () => [];
 
-    /// <summary>検索欄と 3 つのアイコンを、上の段（NavBar）へ移す（null なら外すだけ）。</summary>
-    public void PlaceParts(ContentControl? searchHost, ContentControl? toolsHost)
-    {
-        Move(SearchBox, searchHost);
-        Move(Tools, toolsHost);
-
-        void Move(FrameworkElement element, ContentControl? host)
-        {
-            if (host is not null && ReferenceEquals(host.Content, element))
-                return;
-            if (element.Parent is ContentControl old)
-                old.Content = null;
-            else if (element.Parent is Panel panel)
-                panel.Children.Remove(element);
-            if (host is not null)
-                host.Content = element;
-        }
-    }
-
     public TextBox Search => SearchBox;
+
+    private void OnClose(object sender, RoutedEventArgs e) => ClosePanel?.Invoke();
+
+    /// <summary>狭いときは、進み具合のボタンと、取れなかったものの行のボタンを下の段に送る（題名を隠さないように）。</summary>
+    private void FitWidth()
+    {
+        DockPanel.SetDock(StripButtons, isNarrow ? Dock.Bottom : Dock.Right);
+        StripButtons.Margin = isNarrow ? new Thickness(-10, 6, 0, 0) : new Thickness();
+        StripButtons.HorizontalAlignment = isNarrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        Resources["ProblemDock"] = isNarrow ? Dock.Bottom : Dock.Right;
+    }
 
     // ───────────── 読み込みと並べ直し ─────────────
 
@@ -361,23 +348,6 @@ internal sealed partial class DownloadsPage : UserControl
     /// 進んでいるもの（今日届いた・これから届く・取れなかった）の数と、残り時間。進んでいるものも取れなかったものもなければ、帯ごと出さない。
     /// 見ている間に全部届いたら、画面を離れるまで「全部届きました」を出す（急に消えて、壁がずれないように）。
     /// </summary>
-    /// <summary>「作る」のモデルのダウンロードと、参考画像の保存（届いたものの壁には入らない）。出すものがあれば true。</summary>
-    private bool UpdateCreate(bool hasAbove)
-    {
-        var items = shell.Create?.Downloads.ToList() ?? [];
-        CreateArea.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        CreateArea.Margin = new Thickness(0, hasAbove ? 10 : 0, 0, 0);
-        ClearCreate.Visibility = items.Any(d => !d.IsActive) ? Visibility.Visible : Visibility.Collapsed;
-        // 進み具合は行が自分で変える。並べ直すのは、増えた・減ったときだけ
-        if (!CreateList.Children.OfType<CreateDownloadRow>().Select(r => r.DataContext).SequenceEqual(items))
-        {
-            CreateList.Children.Clear();
-            foreach (var item in items)
-                CreateList.Children.Add(new CreateDownloadRow(CreateArea, shell.Create!, item, status));
-        }
-        return items.Count > 0;
-    }
-
     private void UpdateStrip()
     {
         var today = DownloadDay.Today;
@@ -391,8 +361,7 @@ internal sealed partial class DownloadsPage : UserControl
         sawProgress |= active.Count > 0 && isShown;
 
         var showsProgress = active.Count > 0 || problemCount > 0 || sawProgress && arrived > 0;
-        var made = UpdateCreate(showsProgress || downloads.Collecting.Count > 0);
-        Strip.Visibility = showsProgress || made || downloads.Collecting.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Strip.Visibility = showsProgress || downloads.Collecting.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         ProgressRow.Visibility = showsProgress ? Visibility.Visible : Visibility.Collapsed;
         CollectingList.Margin = new Thickness(0, showsProgress && downloads.Collecting.Count > 0 ? 6 : 0, 0, 0);
         if (!showsProgress)
@@ -621,7 +590,8 @@ internal sealed partial class DownloadsPage : UserControl
         if (isEmpty)
             (EmptyTitle.Text, EmptyHint.Text, EmptyButton.Content) = showsProblems ? ("取れなかったものはありません", "", "届いたものに戻る")
                 : all.Count > 0 ? ("合うものはありません", "言葉を短くするか、サイトを変えてみてください。", "絞り込みをやめる")
-                : ("届いたものは、まだありません", "サイトの絵の右上にある保存のボタンを押すと、ここに並びます。", "サイトを見る");
+                : ("届いたものは、まだありません", "サイトの絵の右上にある保存のボタンを押すと、ここに並びます。", "");
+        EmptyButton.Visibility = EmptyButton.Content is "" ? Visibility.Collapsed : Visibility.Visible;
         EmptyHint.Visibility = EmptyHint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateRail();
     }
@@ -630,13 +600,11 @@ internal sealed partial class DownloadsPage : UserControl
     {
         if (showsProblems)
             ShowProblems(false);
-        else if (all.Count > 0)
+        else
         {
             SearchBox.Clear();
             SetSite(null);
         }
-        else
-            OpenSites?.Invoke();
     }
 
     /// <summary>日付の列は、2 日以上あって幅に余裕があるときだけ（設定で、いつもスクロールバーにもできる）。出している間は、スクロールバーの代わりになる。</summary>

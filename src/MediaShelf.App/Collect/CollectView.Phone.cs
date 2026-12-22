@@ -32,7 +32,7 @@ public sealed partial class CollectView
     internal async Task<DeskReply?> AnswerPhoneAsync(DeskRequest request, CancellationToken cancel)
     {
         if (store is null || downloads is null)
-            return DeskChannel.Refuse("PC で「集める」をまだ始めていません。PC の MediaShelf で「ダウンロード」を開いて始めてください");
+            return DeskChannel.Refuse("PC で「集める」をまだ始めていません。PC の MediaShelf で「サイト」を開いて始めてください");
         _ = InitializeBrowsersAsync(); // 窓を出さずに動いているときも、待っている保存を始める
         var args = request.Args;
         string Text(string key) => args[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : "";

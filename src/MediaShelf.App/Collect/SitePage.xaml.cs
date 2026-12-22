@@ -567,7 +567,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
                 }
                 store.MarkReviewed(source, todo.Select(i => (i.Id, (string?)i.Url, i.Title)));
                 var queued = todo.Count(i => downloads.Enqueue(source, i.Id, i.Url, i.Title, thumbnailUrl: i.Thumb) == EnqueueResult.Added);
-                status($"「{name}」の作品 {queued}件の保存を予約しました。進み具合は左の「ダウンロード」で確認できます。");
+                status($"「{name}」の作品 {queued}件の保存を予約しました。進み具合は右の「ダウンロード」の欄で確認できます。");
                 PushStates(list.Select(i => i.Id));
                 review?.Reload();
             }
@@ -799,7 +799,7 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         if (ids.Count == 0) return false;
         foreach (var id in ids) StartDownload(new SiteFound(id, Sources.CanonicalUrl(source, id), null));
         if (ids.Count == 1) { ShowSite(); Navigate(Sources.CanonicalUrl(source, ids[0])); }
-        else status($"{ids.Count}件の保存を予約しました。進み具合は左の「ダウンロード」で確認できます。");
+        else status($"{ids.Count}件の保存を予約しました。進み具合は右の「ダウンロード」の欄で確認できます。");
         return true;
     }
 

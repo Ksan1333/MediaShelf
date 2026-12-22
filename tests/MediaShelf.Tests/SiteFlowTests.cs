@@ -70,7 +70,7 @@ public sealed class SiteFlowTests : IDisposable
 
     /// <summary>
     /// Rule34Video → hitomi.la → Pawchive と進む。確認済みにするのは「確認済みにする」を押したときだけ（次へ進むボタンではしない）。
-    /// 最後は「届いたものを確認する」で新着の整理へ。届いたもの（ダウンロード）は帯の右端のタブ。
+    /// 最後は「届いたものを確認する」で新着の整理へ。帯の右端の「届いたもの」は、ダウンロードの欄を右に出し入れする。
     /// </summary>
     [Fact]
     public void TheRound_GoesFromSiteToSite_AndEndsWithWhatArrived() => UiThread.Run(async () =>
@@ -114,17 +114,12 @@ public sealed class SiteFlowTests : IDisposable
             await CollectWindow.PressAsync(bar.NextSiteButton, "届いたものを確認する");
             await CollectWindow.WaitAsync(() => collect.Shell.SelectedNav.Label == "新着の整理", "巡り終わり → 新着の整理");
 
-            // 届いたもののタブ: ダウンロードの画面でも帯を出し、タブを青くする。帯のサイトから戻れる
+            // 右端の「届いたもの」: サイトの右に、ダウンロードの欄を出す・閉じる
             await CollectWindow.PressAsync(bar.ArrivedButton, "届いたもの");
-            await CollectWindow.WaitAsync(() => collect.Shell.SelectedNav.Label == ShellViewModel.DownloadsLabel, "左のダウンロード");
-            collect.View.Show(ShellViewModel.DownloadsLabel); // この窓では、左の選択と画面はつながっていない（上の「サイト」と同じ）
-            await CollectWindow.WaitAsync(() => bar.ArrivedButton.Tag is true, "ダウンロードの画面");
-            Assert.Equal(Visibility.Visible, bar.Visibility);
-            Assert.Equal("届いたものを確認する", bar.NextSiteText.Text);
-            Assert.Equal(Visibility.Collapsed, bar.ConfirmButton.Visibility);
-
-            await CollectWindow.PressAsync(bar.NextSiteButton, "届いたものを確認する");
-            await CollectWindow.WaitAsync(() => collect.Shell.SelectedNav.Label == "新着の整理", "タブから新着の整理");
+            await CollectWindow.WaitAsync(() => bar.ArrivedButton.Tag is true && collect.View.IsArrivalPanelOpen, "ダウンロードの欄");
+            Assert.Equal(["Pawchive"], collect.ShownPages);
+            await CollectWindow.PressAsync(bar.ArrivedButton, "届いたもの");
+            await CollectWindow.WaitAsync(() => bar.ArrivedButton.Tag is false && !collect.View.IsArrivalPanelOpen, "欄を閉じる");
             var route = new SiteRoute(collect.Store.GetSetting, collect.Store.SetSetting, Sources.Downloadable);
             Assert.All([Sources.Rule34Video, Sources.Hitomi, Sources.Pawchive], s => Assert.True(route.IsDone(s)));
             Assert.Empty(collect.Downloads.Jobs); // 見終わっただけでは、何も保存しない

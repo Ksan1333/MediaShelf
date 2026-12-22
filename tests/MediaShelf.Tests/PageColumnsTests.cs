@@ -370,7 +370,7 @@ public sealed class PageColumnsTests : IDisposable
     {
         var (_, shell) = Open("ホーム");
         Assert.False(shell.ShowPlaceholderSearch);
-        foreach (var page in new[] { "サイト", "ダウンロード", "新着の整理", "バックアップ", "スマホから見る", "重複" })
+        foreach (var page in new[] { "サイト", "新着の整理", "バックアップ", "スマホから見る", "重複" })
         {
             shell.SelectedNav = shell.NavItems.Single(n => n.Label == page);
             Assert.True(shell.ShowPlaceholderSearch, page);

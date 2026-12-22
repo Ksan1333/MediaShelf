@@ -94,7 +94,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(["お手入れ", "スマホから見る", "コミケモード", "データの救出", "記録"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
         Assert.DoesNotContain(shown, n => n.IsMedia);
         // MediaPick の統合の段階3: 「集める」の欄（サイト、ダウンロード）
-        Assert.Equal(["サイト", "ダウンロード", "新着の整理"], shown.Where(n => n.Section == "集める").Select(n => n.Label)); // 2026-12-17 ユーザー指定「新着の整理は集めるの３つ目に」
+        Assert.Equal(["サイト", "新着の整理"], shown.Where(n => n.Section == "集める").Select(n => n.Label)); // 2026-12-17 ユーザー指定「新着の整理は集めるの３つ目に」
         Assert.All(shown.Where(n => n.Section == "集める"), n => Assert.Equal(n.Label != "新着の整理", n.IsCollect)); // 新着の整理は、ライブラリの一覧の画面のまま
         Assert.Equal(["設定"], shell.FooterNavs.Select(n => n.Label)); // 2026-11-11 ガイドは削除
         // 2026-12-16: Kiln を統合した「作る」の欄。GPU の温度・生成のコツは、生成の画面から開く
@@ -216,7 +216,7 @@ public sealed class HomeTests : IDisposable
         {
             shell.ShowHome();
             shell.OpenHomeLinkCommand.Execute(label);
-            Assert.Equal(label, shell.SelectedNav.Label);
+            Assert.Equal(label == "ダウンロード" ? "サイト" : label, shell.SelectedNav.Label); // ダウンロードは、サイトの右の欄
         }
         return Task.CompletedTask;
     });

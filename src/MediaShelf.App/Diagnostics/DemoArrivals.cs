@@ -84,11 +84,8 @@ internal static class DemoArrivals
 
     private const string AllArrived = "全部届いた", Paused = "一時停止", Problems = "取れなかったもの", Nothing = "届いたものなし", Searching = "届いたものを検索", Filtering = "届いたものの絞り込み", Blurred = "届いたもののぼかし";
 
-    /// <summary>ダウンロードの画面の見本の様子（--settings-tab に渡す。渡さなければ、保存している途中）。</summary>
-    /// <summary>「作る」のモデルのダウンロードと、参考画像の保存。</summary>
-    public const string Models = "モデルと参考画像";
-
-    public static IReadOnlyList<string> Scenes { get; } = [Models, AllArrived, Paused, Problems, Nothing, Searching, Filtering, Blurred];
+    /// <summary>ダウンロードの欄の見本の様子（--settings-tab に渡す。渡さなければ、保存している途中）。</summary>
+    public static IReadOnlyList<string> Scenes { get; } = [AllArrived, Paused, Problems, Nothing, Searching, Filtering, Blurred];
 
     /// <summary>サイトの絵をぼかす見本か（ほかの見本は、ぼかさない）。</summary>
     public static bool IsBlurred(string? scene) => scene == Blurred;

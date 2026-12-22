@@ -17,8 +17,8 @@ using Microsoft.Web.WebView2.Core;
 namespace MediaShelf.App.Collect;
 
 /// <summary>
-/// 集めるの画面（MediaPick の統合の段階3。2026-11-11）。MediaPick の窓の中身（サイト・YouTube・ダウンロード）を MediaShelf の中に置く。
-/// 保存先などの設定は、MediaShelf の設定の画面の「集める」の節（<see cref="SettingsPanel"/>）で変える。左の一覧の「集める」の「サイト」「ダウンロード」から開く。
+/// 集めるの画面（MediaPick の統合の段階3。2026-11-11）。MediaPick の窓の中身（サイト・YouTube・ダウンロード）を MediaShelf の中に置く。ダウンロードはサイトの右の欄（CollectView.Arrivals.cs。2026-12-22）。
+/// 保存先などの設定は、MediaShelf の設定の画面の「集める」の節（<see cref="SettingsPanel"/>）で変える。左の一覧の「集める」の「サイト」と、「作る」の「AIのサイト」から開く。
 /// サイトの切り替えはサイトのアイコンで（2026-11-11 ユーザー希望。今いるサイトだけ名前も出す）。上の帯と URL の欄は CollectView.Sites.cs。
 /// 初めて開いたときは、MediaPick からの引き継ぎ（<see cref="CollectTakeover"/>）を案内し、押したら引き継いで始める。
 /// 2026-12-15: 画面（サイトごと・YouTube・ダウンロード・作者別）は、初めて見せるときに 1 つずつ作る
@@ -113,17 +113,14 @@ public sealed partial class CollectView : UserControl
             ShowWelcome();
     }
 
-    /// <summary>開く画面を切り替える（「サイト」はサイトの画面、「ダウンロード」はダウンロードの一覧）。</summary>
+    /// <summary>開く画面を切り替える（「サイト」か「AIのサイト」。「ダウンロード」は、サイトと右の欄）。</summary>
     public void Show(string page)
     {
         pending = page;
         if (bar is null || route is null)
             return;
-        if (page == DownloadsPageName)
-        {
-            Select(DownloadsPageName);
-            return;
-        }
+        if (page == ShellViewModel.DownloadsLabel)
+            ShowArrivalPanel(true);
         if (page == ShellViewModel.CreateSitesLabel) // 作る › AIのサイト: 最後に見ていた AI のサイト
         {
             if ((lastCreateSite ?? CreateSites.All.Select(s => s.Name).FirstOrDefault(n => pages.Any(p => p.Name == n))) is { } ai)
@@ -132,20 +129,16 @@ public sealed partial class CollectView : UserControl
         }
         // 「サイト」は最後に見ていたサイト（2026-12-15: 前は「ダウンロード」を開いて戻ると、いつも最初のサイトになっていた）。
         // 起動して初めてのときと、前の晩に見終わったまま残っているときは、巡回のまだ見ていない最初のサイトから（2026-12-16）
-        var name = chosenSite ?? lastSite;
-        if (chosenSite is null && (name is null || created.GetValueOrDefault(name) is SitePage { IsLeftover: true }))
+        var name = lastSite;
+        if (name is null || created.GetValueOrDefault(name) is SitePage { IsLeftover: true })
             name = route.First is { } first ? NameOf(first) : name;
         name ??= pages[0].Name;
-        chosenSite = null;
         Select(name);
         Site?.Enter(next: false);
     }
 
     /// <summary>最後に見ていたサイト（集めるの）と、AI のサイト（作るの）。</summary>
     string? lastSite, lastCreateSite;
-
-    /// <summary>届いたもののタブの帯で選んだサイト（「サイト」に切り替えたときに開く）。</summary>
-    string? chosenSite;
 
     // ───────────── 引き継ぎ ─────────────
 
@@ -277,28 +270,24 @@ public sealed partial class CollectView : UserControl
             foreach (var site in CreateSites.All)
                 pages.Add((site.Name, () => MakeCreateSite(create, site)));
         }
-        pages.Add((DownloadsPageName, () =>
+        createArrivals = () => new DownloadsPage(shell, store, downloads, thumbs, SetStatus)
         {
-            var page = new DownloadsPage(shell, store, downloads, thumbs, SetStatus)
-            {
-                OpenArrivals = (path, paths, label) => _ = Holder.OpenArrivalsAsync(path, paths, label),
-                OpenPage = url => { var window = Holder; OpenFrom(window, url, DownloadsPageName, () => window.ShowNavPage(DownloadsPageName)); },
-                ShowFolder = path => Holder.ShowFolder(path),
-                ShowPlaceOf = path => Holder.ShowPlaceOf(path),
-                OpenSites = () => Holder.ShowNavPage(ShellViewModel.SitesLabel),
-                SiteOrder = () => route?.Order ?? [],
-            };
-            page.PlaceParts(arrivalHosts.Search, arrivalHosts.Tools);
-            return page;
-        }));
+            OpenArrivals = (path, paths, label) => _ = Holder.OpenArrivalsAsync(path, paths, label),
+            OpenPage = OpenBeside,
+            ShowFolder = path => Holder.ShowFolder(path),
+            ShowPlaceOf = path => Holder.ShowPlaceOf(path),
+            ClosePanel = () => ShowArrivalPanel(false),
+            SiteOrder = () => route?.Order ?? [],
+        };
 
-        // 上: サイトの帯。下: 画面
+        // 上: サイトの帯。下: 画面と、右にダウンロードの欄
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
         bar = CreateBar(store, downloads, icons);
         root.Children.Add(bar);
-        Grid.SetRow(pageHost, 1);
-        root.Children.Add(pageHost);
+        var area = CreateArrivalPanel(store);
+        Grid.SetRow(area, 1);
+        root.Children.Add(area);
         if (pending is not null)
             Show(pending); // 引き継ぎの案内から始めたとき。ふだんは、作ったあとに呼ばれる Show で最初の画面を作る（作者別から来たときは、まだどれも作らない）
         UpdateSites(); // 上の段に URL の欄を出せるようになった
@@ -389,9 +378,9 @@ public sealed partial class CollectView : UserControl
             return;
         shell.BlurEnabled = DemoArrivals.IsBlurred(scene);
         DemoArrivals.Fill(store, downloads, CollectFolder(dataFolder), scene);
-        Select(DownloadsPageName);
-        if (scene == DemoArrivals.Models && shell.Create is { } create)
-            DemoKiln.AddDownloads(create);
+        Select(NameOf(Sources.Hitomi));
+        ShowDemoPageBar();
+        ShowArrivalPanel(true, save: false);
         if (Downloads is { } page)
         {
             await page.LoadAsync();
@@ -399,9 +388,16 @@ public sealed partial class CollectView : UserControl
         }
     }
 
+    /// <summary>見本の画面: AIのサイトの右の欄に、架空のモデルと参考画像のダウンロードを出す。</summary>
+    internal void ShowDemoModelDownloads()
+    {
+        if (shell.Create is { } create)
+            DemoKiln.AddDownloads(create);
+        (Screen as CreateSitePage)?.ToggleDownloads();
+    }
+
     /// <summary>YouTube のログインのページ（設定から開く。サイトの帯には並べない）。</summary>
     const string LoginPageName = "YouTube にログイン";
-    const string DownloadsPageName = ShellViewModel.DownloadsLabel;
 
     /// <summary>
     /// 画面（なければ作って、隠したまま置く。見えたときに、サイトはブラウザを起動する）。始めていない・名前が違うときは null。
@@ -430,12 +426,11 @@ public sealed partial class CollectView : UserControl
         current = name;
         if (IsCreateSite(name))
             lastCreateSite = name;
-        else if (name is not (DownloadsPageName or LoginPageName))
+        else if (name != LoginPageName)
             lastSite = name;
         foreach (var page in created.Values.ToList())
             page.Visibility = page == selected ? Visibility.Visible : HiddenState(page);
-        // ダウンロードの画面でも帯を出す（右端の「届いたもの」のタブが青くなり、帯のサイトから戻れる。2026-12-22）
-        bar!.Visibility = Visibility.Visible;
+        FitArrivalPanel();
         UpdateSites();
     }
 
@@ -629,7 +624,7 @@ public sealed partial class CollectView : UserControl
         OpenFrom(window, url, window.IsAuthorView ? window.AuthorViewName : ShellViewModel.AuthorsLabel, () => window.SelectedNav = from);
     }
 
-    /// <summary>ほかの画面（作者別・コミケモード・ダウンロード）から URL を開く。window は頼んだ窓（サイトの画面もその窓に出す）、label は「〇〇に戻る」の名前、back は戻り方。</summary>
+    /// <summary>ほかの画面（作者別・コミケモード）から URL を開く。window は頼んだ窓（サイトの画面もその窓に出す）、label は「〇〇に戻る」の名前、back は戻り方。</summary>
     void OpenFrom(ShellViewModel window, string url, string label, Action back)
     {
         if (!SiteList.Any(s => SitePage.IsUrlOf(s.Source, url)) && CreateSites.Of(url) is null)

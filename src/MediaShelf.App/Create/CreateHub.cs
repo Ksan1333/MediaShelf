@@ -532,21 +532,13 @@ public sealed partial class CreateHub : ObservableObject
     {
         if (Downloads.FirstOrDefault(d => d.Key == update.Key) is not { } item)
             Downloads.Insert(0, item = new CreateDownload(update.Key));
-        var wasDone = item.State == "done";
         item.Apply(update);
-        if (!wasDone && item.State == "done")
-            _doneAt.Add(DateTimeOffset.Now);
         OnPropertyChanged(nameof(ActiveDownloads));
         DownloadsChanged?.Invoke();
         return item;
     }
 
     public int ActiveDownloads => Downloads.Count(d => d.IsActive);
-
-    private readonly List<DateTimeOffset> _doneAt = [];
-
-    /// <summary>今日終わったダウンロード・保存の数（MediaShelf を開いてから。一覧から消しても減らない）。</summary>
-    public int DownloadsDoneToday => _doneAt.Count(at => DownloadDay.Of(at) == DownloadDay.Today);
 
     public void RaiseResults() => ResultsChanged?.Invoke();
 

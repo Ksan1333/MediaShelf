@@ -38,7 +38,7 @@ public sealed partial class CollectView : ISiteBrowser
     /// <summary>サイトのアイコン（提供元ごと）。</summary>
     readonly Dictionary<string, ImageSource> siteIcons = [];
 
-    /// <summary>今出しているブラウザの画面（YouTube・ダウンロードなら null）。</summary>
+    /// <summary>今出しているブラウザの画面（YouTube なら null）。</summary>
     ISiteScreen? Screen => created.GetValueOrDefault(current) as ISiteScreen;
 
     SitePage? Site => Screen as SitePage;
@@ -72,13 +72,7 @@ public sealed partial class CollectView : ISiteBrowser
         made.ReturnChosen += () => Screen?.ReturnNow();
         made.ArrivedChosen += ShowArrived;
         made.NextPageChosen += GoNextPage;
-        made.NextSiteChosen += () =>
-        {
-            if (current == DownloadsPageName)
-                ShowInbox();
-            else
-                GoNextSite();
-        };
+        made.NextSiteChosen += GoNextSite;
         made.ConfirmChosen += () => _ = Site?.FinishAsync();
         made.ItemChosen += () => Screen?.PressItem();
         made.BulkChosen += () => Site?.PressBulk();
@@ -126,7 +120,7 @@ public sealed partial class CollectView : ISiteBrowser
         BrowserChanged?.Invoke();
     }
 
-    /// <summary>並べた作品の絵のぼかし（ダウンロードの画面と同じ決まり）。</summary>
+    /// <summary>並べた作品の絵のぼかし（ダウンロードの欄と同じ決まり）。</summary>
     (double Radius, bool RevealOnHover) SiteBlur => (shell.BlurEnabled && shell.BlurFrom <= AgeRating.R18 ? shell.BlurRadius : 0, shell.RevealOnHover);
 
     static bool IsCreateSite(string name) => CreateSites.All.Any(s => s.Name == name);
@@ -139,9 +133,10 @@ public sealed partial class CollectView : ISiteBrowser
         var (screen, site) = (Screen, Site);
         var today = DownloadDay.Today;
         var arrived = downloads.Jobs.Where(j => j is { State: DownloadState.Completed, Path: not null, CompletedAt: { } at } && DownloadDay.Of(at) == today).ToList();
-        var rest = pages.Select(p => p.Name).Where(name => name is not (DownloadsPageName or LoginPageName) && !IsCreateSite(name) && !route.Order.Contains(SourceOf(name))).ToLookup(name => RareSites.Contains(SourceOf(name)));
+        var rest = pages.Select(p => p.Name).Where(name => name != LoginPageName && !IsCreateSite(name) && !route.Order.Contains(SourceOf(name))).ToLookup(name => RareSites.Contains(SourceOf(name)));
         // 作る › AIのサイトでは AI のサイトだけ、集める › サイトでは AI のサイトを出さない（2026-12-22）
         var ai = IsCreateSite(current);
+        Holder.ListsModelDownloads = ai && (screen as CreateSitePage)?.ShowsDownloads == true;
         bar.Show(new RouteBarView
         {
             Route = ai ? [] : [.. route.Order.Select(source => Stop(NameOf(source)))],
@@ -161,11 +156,12 @@ public sealed partial class CollectView : ISiteBrowser
             ItemLabel = screen?.ItemLabel ?? "",
             ItemDone = screen?.ItemDone ?? "",
             Next = !ai && site is not null && route.Next(site.Source) is { } next ? Stop(NameOf(next)) : null,
-            // モデルのダウンロードと参考画像の保存も数える（進み具合はダウンロードの画面の「モデルと参考画像」）
-            Arrived = arrived.Count + (shell.Create?.DownloadsDoneToday ?? 0),
-            Waiting = downloads.Jobs.Count(j => j.IsActive) + (shell.Create?.ActiveDownloads ?? 0),
-            Thumbs = [.. arrived.OrderByDescending(j => j.CompletedAt).Take(12).Select(j => j.Thumbnail).OfType<ImageSource>().Take(3)],
-            IsArrivals = current == DownloadsPageName,
+            // AI のサイトでは届いたものを出さず、同じ場所にモデルと参考画像の「ダウンロード」を出す（2026-12-22）
+            IsModels = ai,
+            Arrived = ai ? 0 : arrived.Count,
+            Waiting = ai ? shell.Create?.ActiveDownloads ?? 0 : downloads.Jobs.Count(j => j.IsActive),
+            Thumbs = ai ? [] : [.. arrived.OrderByDescending(j => j.CompletedAt).Take(12).Select(j => j.Thumbnail).OfType<ImageSource>().Take(3)],
+            IsArrivals = ai ? (screen as CreateSitePage)?.ShowsDownloads == true : IsArrivalPanelOpen,
         });
     }
 
@@ -211,12 +207,6 @@ public sealed partial class CollectView : ISiteBrowser
     /// <summary>アイコンを押した: 別のサイトならその画面、今のサイトをもう一度なら最初のページ。</summary>
     void ChooseSite(string name)
     {
-        if (current == DownloadsPageName) // 届いたもののタブから: 左の「サイト」に切り替えて、そのサイトを開く
-        {
-            chosenSite = name;
-            Holder.ShowNavPage(ShellViewModel.SitesLabel);
-            return;
-        }
         if (name == current)
         {
             Site?.GoHome();
@@ -227,7 +217,14 @@ public sealed partial class CollectView : ISiteBrowser
         Site?.Enter(next: false);
     }
 
-    void ShowArrived() => Holder.ShowNavPage(ShellViewModel.DownloadsLabel);
+    /// <summary>帯の右端のボタン: 右の欄のダウンロードを出す・閉じる。</summary>
+    void ShowArrived()
+    {
+        if (Screen is CreateSitePage made)
+            made.ToggleDownloads();
+        else
+            ShowArrivalPanel(!IsArrivalPanelOpen);
+    }
 
     /// <summary>「届いたものを確認する」: 新着の整理（保存した作品を確かめて、入れる先へ）。</summary>
     void ShowInbox() => Holder.ShowNavPage(InboxLabel);
@@ -391,32 +388,13 @@ public sealed partial class CollectView : ISiteBrowser
     /// <summary>
     /// URL の欄を、この画面を出している上の段（アドレスバー）へ入れる。ほかの窓へ移したら、移った先の場所を渡す（null なら外すだけ）。
     /// </summary>
-    void PlaceAddress(ContentControl? host)
+    public void PlaceAddress(ContentControl? host)
     {
         if (address.Parent is ContentControl old)
             old.Content = null;
         if (host is not null)
             host.Content = address;
     }
-
-    (ContentControl? Search, ContentControl? Tools) arrivalHosts;
-
-    /// <summary>
-    /// 窓の枠の中に置く部品（サイトの URL の欄、ダウンロードの検索欄と 3 つのアイコン）の場所を渡す。ほかの窓へ移したら、移った先の場所を渡す（null なら外すだけ）。
-    /// ダウンロードの画面をまだ作っていなければ、作ったときに入れる。
-    /// </summary>
-    public void PlaceParts(ContentControl? addressHost, ContentControl? searchHost, ContentControl? toolsHost)
-    {
-        PlaceAddress(addressHost);
-        arrivalHosts = (searchHost, toolsHost);
-        Downloads?.PlaceParts(searchHost, toolsHost);
-    }
-
-    /// <summary>ダウンロードの画面（まだ作っていなければ null）。</summary>
-    internal DownloadsPage? Downloads => created.GetValueOrDefault(DownloadsPageName) as DownloadsPage;
-
-    /// <summary>届いたものの検索欄（Ctrl+F）。</summary>
-    public TextBox? ArrivalSearch => Downloads?.Search;
 
     /// <summary>URL の欄へ移る（Ctrl+L）。</summary>
     public void FocusAddress() => address.Focus();
