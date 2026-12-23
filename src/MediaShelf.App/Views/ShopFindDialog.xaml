@@ -1,0 +1,90 @@
+<views:OverlayWindow x:Class="MediaShelf.App.Views.ShopFindDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
+        xmlns:views="clr-namespace:MediaShelf.App.Views"
+        Title="店を探す" Width="1000" Height="760" WindowStyle="None" AllowsTransparency="True" Background="Transparent" ResizeMode="NoResize"
+        WindowStartupLocation="Manual" ShowInTaskbar="False" FontSize="14"
+        FontFamily="{DynamicResource UiFont}" Foreground="{DynamicResource TextBrush}">
+    <!-- 作者の「店を探す」（2026-12-23）。中身は ShopFindViewModel -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/Theme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+            <Style x:Key="Note" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Border x:Name="Backdrop" Background="#99000000" MouseLeftButtonDown="OnBackdrop">
+        <Border x:Name="Card" MaxWidth="720" MaxHeight="680" Margin="24" CornerRadius="12" MouseLeftButtonDown="OnCard"
+                Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+            <DockPanel Margin="24,20">
+                <DockPanel DockPanel.Dock="Top">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="8,4" Margin="12,0,0,0" VerticalAlignment="Center" IsCancel="True"
+                            FontFamily="{StaticResource IconFont}" Content="&#xE711;" ToolTip="閉じる（Esc）" AutomationProperties.Name="閉じる" />
+                    <TextBlock Text="{Binding Heading}" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Top" Margin="0,8,0,0" Style="{StaticResource Note}"
+                           Text="この作者のサークルを選ぶと、店のページを 1 日に 1 回見て、新しい品が出たらホームと「おすすめ」に出します。同じ名前の別のサークルもあるので、品を見て選んでください。" />
+                <DockPanel DockPanel.Dock="Top" Margin="0,14,0,0">
+                    <Button x:Name="SearchButton" DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Margin="10,0,0,0" MinWidth="88" Content="探す" Command="{Binding SearchCommand}" />
+                    <TextBox x:Name="NameBox" Style="{StaticResource SearchBox}" Tag="作者かサークルの名前" AutomationProperties.Name="探す名前" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}">
+                        <TextBox.InputBindings>
+                            <KeyBinding Key="Return" Command="{Binding SearchCommand}" />
+                        </TextBox.InputBindings>
+                    </TextBox>
+                </DockPanel>
+                <CheckBox x:Name="AdultCheck" DockPanel.Dock="Top" Margin="0,12,0,0" IsChecked="{Binding Adult}" Content="R-18 の店・品も見る（18 歳以上の人だけ）" />
+
+                <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0" LastChildFill="False">
+                    <Button x:Name="RegisterButton" DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Margin="10,0,0,0" MinWidth="130" Content="{Binding RegisterText}" IsEnabled="{Binding HasPicked}" Click="OnRegister" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" MinWidth="96" Content="閉じる" Click="OnClose" />
+                </DockPanel>
+
+                <ScrollViewer Margin="0,14,0,0" VerticalScrollBarVisibility="Auto" Focusable="False">
+                    <ItemsControl x:Name="GroupList" ItemsSource="{Binding Groups}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ShopFindGroup}">
+                                <StackPanel Margin="0,0,8,14">
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="0,0,0,6" />
+                                    <TextBlock Text="{Binding Status}">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Note}">
+                                                <Style.Triggers>
+                                                    <Trigger Property="Text" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </Trigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <ItemsControl ItemsSource="{Binding Choices}" Focusable="False">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate DataType="{x:Type vm:ShopFindChoice}">
+                                                <DockPanel Margin="0,2,0,6">
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource GhostButton}" Padding="10,4" Margin="12,0,0,0" VerticalAlignment="Center" Content="ページを見る"
+                                                            Command="{Binding DataContext.OpenPageCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
+                                                    <CheckBox IsChecked="{Binding IsPicked}" IsEnabled="{Binding CanPick}" VerticalContentAlignment="Center" AutomationProperties.Name="{Binding Name}">
+                                                        <StackPanel Margin="6,0,0,0">
+                                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Text="{Binding Note}" Style="{StaticResource Note}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip="{Binding Note}" />
+                                                        </StackPanel>
+                                                    </CheckBox>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+    </Border>
+</views:OverlayWindow>

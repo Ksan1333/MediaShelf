@@ -110,6 +110,7 @@ public sealed partial class ShellViewModel
     {
         NotifyFilterState();
         ApplyFilter();
+        RefreshShopNews();
     }
 
     /// <summary>絞り込みの状態（ボタンの強調・札・「絞り込みを解除」）を出し直す。</summary>

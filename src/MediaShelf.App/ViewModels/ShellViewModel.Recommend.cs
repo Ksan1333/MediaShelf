@@ -18,11 +18,16 @@ namespace MediaShelf.App.ViewModels;
 /// <param name="Row">絵に使う作品。新刊では、持っているいちばん新しい巻。</param>
 /// <param name="Badge">左下の札（「12 / 42」「38:10」「13 巻」）。なければ空。</param>
 /// <param name="Link">新刊のページ。作品なら null。</param>
-public sealed record RecommendTile(WorkRow? Row, string Name, string Badge, string? Link = null)
+/// <param name="News">作者の新作。ほかなら null。</param>
+public sealed record RecommendTile(WorkRow? Row, string Name, string Badge, string? Link = null, ShopNewsCard? News = null)
 {
     public bool HasBadge => Badge.Length > 0;
-    public bool IsWork => Link is null;
-    public string ToolTip => IsWork ? Name : $"{Name}\n押すと、国立国会図書館サーチのページを開きます";
+    public bool IsWork => Link is null && News is null;
+    public bool HasPicture => Picture is not null;
+    public System.Windows.Media.ImageSource? Picture => News?.Picture;
+    public double PictureBlur => News?.Blur ?? 0;
+    public string OpenLabel => IsWork ? "開く" : "ページを開く";
+    public string ToolTip => IsWork ? Name : News is { } news ? $"{Name}\n{news.Note}\n押すと、店のページを開きます" : $"{Name}\n押すと、国立国会図書館サーチのページを開きます";
 }
 
 /// <summary>おすすめの 1 段。</summary>
@@ -30,13 +35,14 @@ public sealed record RecommendTile(WorkRow? Row, string Name, string Badge, stri
 public sealed record RecommendRow(string Key, string Title, string Note, IReadOnlyList<RecommendTile> Tiles, NavItem? Media = null);
 
 // おすすめ（docs/design/features/recommend.md）。出すだけで、自動では何もしない。
-// 上に「続きを読む・見る」「新刊」、その下にメディアごとの段（似ている作品と久しぶりの作品。2026-12-23 ユーザー希望「おすすめを改良したい。メディア別に分けるとか」）。
+// 上に「続きを読む・見る」「新刊」「作者の新作」、その下にメディアごとの段（似ている作品と久しぶりの作品。2026-12-23 ユーザー希望「おすすめを改良したい。メディア別に分けるとか」）。
 // 「久しぶりに」「似ている作品」は毎日 1 回だけ選び、その日のうちは変えない。「続きを読む・見る」と「新刊」は、開くたびに今のもの。
 public partial class ShellViewModel
 {
     public const string RecommendLabel = "おすすめ";
     internal const string ContinueShelf = "continue";
     internal const string NewVolumesShelf = "new-volumes";
+    internal const string ShopNewsShelf = "shop-news";
 
     internal const string RarelyBadge = "久しぶり";
 
@@ -50,6 +56,7 @@ public partial class ShellViewModel
     {
         ContinueShelf => "続きを読む・見る",
         NewVolumesShelf => "新刊",
+        ShopNewsShelf => ShopNewsLabel,
         LibraryService.RarelyShelf => "久しぶりに",
         LibraryService.SimilarShelf => "似ている作品",
         _ => _matchers.FirstOrDefault(m => MediaShelfKey(m.Media.Id) == key)?.Media.Name,
@@ -235,6 +242,7 @@ public partial class ShellViewModel
         [
             new(ContinueShelf, "続きを読む・見る", "最後に開いた順", [.. reading.Select(r => TileOf(r.Work, r.Badge))]),
             new(NewVolumesShelf, "新刊", "持っている漫画の、新しい巻", [.. picks.New.Select(n => VolumeTile(n.Volume, n.Cover))]),
+            new(ShopNewsShelf, ShopNewsLabel, "登録した作者の店に、新しく並んだ品", [.. ShopNews.Take(RecommendLimit).Select(c => new RecommendTile(null, c.Title, c.IsNew ? "新しい" : "", News: c))]),
         ];
         foreach (var (id, works) in picks.Media)
             if (ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == id) is { } media)
@@ -260,7 +268,9 @@ public partial class ShellViewModel
     [RelayCommand]
     private async Task OpenRecommendedAsync(RecommendTile? tile)
     {
-        if (tile is { Link: { } link })
+        if (tile?.News is { } news)
+            OpenShopItem(news);
+        else if (tile is { Link: { } link })
         {
             try
             {

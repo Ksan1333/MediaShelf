@@ -33,6 +33,8 @@ public sealed record TextHitRow(string Name, string Note, IReadOnlyList<TextPart
 public sealed record SearchTile(WorkRow Row, string Name, string Badge, ContentHit? File = null)
 {
     public bool HasBadge => Badge.Length > 0;
+    public bool HasPicture => false; // 絵は、いつも作品のもの（WorkTile.xaml）
+    public System.Windows.Media.ImageSource? Picture => null;
     public string ToolTip => Name;
 }
 

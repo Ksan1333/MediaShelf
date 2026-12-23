@@ -70,6 +70,7 @@ internal sealed partial class CreatorDesk
             items.Add(Item("作者の登録を編集…", "\uE70F", () => Edit(row)));
             items.Add(Item(c.Favorite ? "作者をお気に入りから外す" : "作者をお気に入りにする", c.Favorite ? "\uE735" : "\uE734", () => ToggleFavorite(row)));
             items.Add(SearchMenu(row));
+            items.Add(Item("店を探す（新作の知らせ）…", "\uE719", () => FindShops(row)));
             items.Add(Item("アイコンを取り直す", "\uE895", () => RefetchAvatar(row)));
         }
         else

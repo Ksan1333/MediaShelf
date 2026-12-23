@@ -56,7 +56,7 @@ public sealed partial class HomeViewModel : ObservableObject
     /// <summary>カードの文だけを書き直す（バックアップの進み具合が変わったとき）。</summary>
     internal void Show()
     {
-        var cards = Shown(Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes, _shell.UndecidedSeries, _shell.AwayLimitDays));
+        var cards = Shown(Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes, _shell.UndecidedSeries, _shell.AwayLimitDays, _shell.ShopNews));
         if (!cards.SequenceEqual(Cards))
             Cards = cards;
     }
@@ -81,8 +81,10 @@ public sealed partial class HomeViewModel : ObservableObject
 
     /// <param name="backupRunning">バックアップの途中なら、その割合（分からなければ空）。</param>
     /// <param name="newVolumes">持っている漫画の新刊（あれば 5 枚目のカードを出す）。</param>
+    /// <param name="shopNews">登録した作者の新作（あればカードを出す）。</param>
     /// <param name="undecidedSeries">題名を選んでもらうのを待っているシリーズの数（あれば最後にカードを出す）。</param>
-    internal static IReadOnlyList<HomeCard> Describe(HomeNumbers n, string? backupRunning, DateTime nowUtc, IReadOnlyList<Collect.NewVolume>? newVolumes = null, int undecidedSeries = 0, int awayLimitDays = BackupPlaces.DefaultLimit) =>
+    internal static IReadOnlyList<HomeCard> Describe(HomeNumbers n, string? backupRunning, DateTime nowUtc, IReadOnlyList<Collect.NewVolume>? newVolumes = null, int undecidedSeries = 0, int awayLimitDays = BackupPlaces.DefaultLimit,
+        IReadOnlyList<ShopNewsCard>? shopNews = null) =>
     [
         new("新着の整理", "", n.Inbox is { } inbox ? $"{inbox:N0} 件" : "…", n.Inbox == 0 ? "新着はありません" : "新着を整理する"),
         new(ShellViewModel.DownloadsLabel, "",
@@ -91,6 +93,7 @@ public sealed partial class HomeViewModel : ObservableObject
         new(ShellViewModel.ResultsLabel, "", n.Unrated is { } images ? $"{images:N0} 枚" : "…", "選んでいない生成結果"),
         Backup(n.Backups, backupRunning, nowUtc, n.AwayCopyUtc is { } away && (int)(nowUtc - away).TotalDays is var old && old > awayLimitDays ? old : null),
         .. NewVolumesCard(newVolumes, DateOnly.FromDateTime(nowUtc.ToLocalTime())),
+        .. ShopNewsCards(shopNews),
         .. undecidedSeries > 0 ? [new HomeCard(ShellViewModel.SeriesCandidatesLabel, "\uE8D2", $"{undecidedSeries:N0} シリーズ", "題名と作者を選ぶ")] : Array.Empty<HomeCard>(),
     ];
 
@@ -101,6 +104,17 @@ public sealed partial class HomeViewModel : ObservableObject
         var soon = today.AddMonths(-1).ToString("yyyy-MM-dd");
         yield return new HomeCard(ShellViewModel.NewReleasesLabel, "\uE8F1", $"{volumes.Count:N0} シリーズ",
             $"「{latest.Title}」{Collect.NewReleaseWatcher.Number(latest.Volume)} 巻", volumes.Any(v => string.CompareOrdinal(v.Issued ?? "", soon) >= 0));
+    }
+
+    /// <summary>作者の新作のカード（なければ出さない）。まだ見ていない品があれば目立たせ、見たあとも、見返せるように残す。</summary>
+    private static IEnumerable<HomeCard> ShopNewsCards(IReadOnlyList<ShopNewsCard>? cards)
+    {
+        if (cards is not { Count: > 0 })
+            yield break;
+        var fresh = cards.Where(c => c.IsNew).ToList();
+        yield return fresh.Count > 0
+            ? new HomeCard(ShellViewModel.ShopNewsLabel, "\uE719", $"新作 {fresh.Count:N0} 件", $"{fresh[0].Author}「{fresh[0].Title}」", true)
+            : new HomeCard(ShellViewModel.ShopNewsLabel, "\uE719", "作者の新作", $"最近の {cards.Count:N0} 件を見る");
     }
 
     private static HomeCard Backup(IReadOnlyList<BackupRun?>? runs, string? running, DateTime nowUtc, int? awayDays)

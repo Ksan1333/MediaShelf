@@ -78,6 +78,31 @@ internal sealed partial class CreatorDesk
         tools.RaiseChanged();
     }
 
+    /// <summary>名前で店のサークルを探し、選んだものを作者のアカウントに足す（次から新作を見る）。</summary>
+    public void FindShops(ArtistRow row)
+    {
+        if (row.Data is not { } c)
+            return;
+        var owners = new Dictionary<(string, string), CreatorSummary>();
+        foreach (var creator in Store.GetCreators())
+            foreach (var account in creator.Accounts)
+                if (Shops.Find(account.Url) is { } at)
+                    owners.TryAdd(at, creator);
+        var picked = shell.FindShops(row.Name,
+            circle => Shops.Find(circle.Url) is { } at && owners.TryGetValue(at, out var owner) ? owner.Id == c.Id ? "登録済み" : $"「{owner.Name}」に登録済み" : null, openUrl);
+        if (picked.Count == 0)
+            return;
+        var added = Store.AddFoundCreatorAccounts(c.Id, picked.Select(p => CreatorAccounts.Parse(p.Url)).OfType<AccountRef>(), chosen: true);
+        if (added.Count == 0)
+        {
+            Say("登録できませんでした。ほかの作者に登録してあるか、作者が削除されています。");
+            return;
+        }
+        Say($"「{c.Name}」に店を {added.Count:N0} つ登録しました。" + (shell.CheckShopNews ? "次に新しい品が出たら、ホームに出します。" : "新作の知らせは、設定の「集める」で止めてあります。"));
+        tools.RaiseChanged();
+        shell.RestartShopNews();
+    }
+
     public void Delete(ArtistRow row)
     {
         if (row.Data is not { } c)

@@ -140,6 +140,12 @@ public interface IDialogService
     /// <summary>ごみ箱を、アプリの画面の上に重ねて出す（2026-12-17）。</summary>
     void ShowRecycleBin(MediaShelf.App.ViewModels.RecycleBinViewModel bin) { }
 
+    /// <summary>作者の新作の一覧を、アプリの画面の上に重ねて出す（2026-12-23）。open は、押した品のページを開く。</summary>
+    void ShowShopNews(IReadOnlyList<ViewModels.ShopNewsCard> cards, Action<ViewModels.ShopNewsCard> open) { }
+
+    /// <summary>作者の「店を探す」（2026-12-23）。登録を押したら true（選んだものは finder.Picked）。</summary>
+    bool FindShops(ViewModels.ShopFindViewModel finder) => false;
+
     /// <summary>見つからないフォルダーの直し方を選ぶ（2026-12-17）。決めたものを返す。やめたら null。</summary>
     IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders) => null;
 
@@ -335,6 +341,10 @@ public sealed class WpfDialogService : IDialogService
     }
 
     public void ShowRecycleBin(MediaShelf.App.ViewModels.RecycleBinViewModel bin) => new RecycleBinDialog(bin) { Owner = FrontWindow }.ShowDialog();
+
+    public void ShowShopNews(IReadOnlyList<ViewModels.ShopNewsCard> cards, Action<ViewModels.ShopNewsCard> open) => new ShopNewsDialog(cards, open) { Owner = FrontWindow }.ShowDialog();
+
+    public bool FindShops(ViewModels.ShopFindViewModel finder) => new ShopFindDialog(finder) { Owner = FrontWindow }.ShowDialog() == true;
 
     /// <summary>重ねて出す相手の窓（分けた窓から開いたときは、その窓）。処理が終わると勝手に閉じる窓には重ねない（一緒に閉じてしまう）。</summary>
     internal static Window? FrontWindow

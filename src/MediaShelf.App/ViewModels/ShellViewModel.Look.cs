@@ -239,6 +239,7 @@ public sealed partial class ShellViewModel
     {
         foreach (var row in _rowCache.Values.Concat(_diskRows.Values).Concat(_folderCovers.Values.SelectMany(c => c.Covers)))
             ApplyBlur(row);
+        RefreshShopNews();
         SaveSettings();
     }
 

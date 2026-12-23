@@ -198,7 +198,8 @@ public sealed partial class Store
     /// リンクなどから見つけたアカウントを作者の最後に足し、足したものを返す。ほかの作者に登録済みのもの・
     /// 利用者がこの作者から外したもの・すでにあるものは足さない。
     /// </summary>
-    public List<AccountRef> AddFoundCreatorAccounts(long id, IEnumerable<AccountRef> accounts)
+    /// <param name="chosen">利用者が自分で選んだもの（前に外したものでも足す）。</param>
+    public List<AccountRef> AddFoundCreatorAccounts(long id, IEnumerable<AccountRef> accounts, bool chosen = false)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
@@ -208,7 +209,9 @@ public sealed partial class Store
         foreach (var a in accounts.DistinctBy(a => (a.Source, a.AccountId)))
         {
             if (Scalar(c, "SELECT 1 FROM creator_account WHERE source=$s AND account_id=$a", ("$s", a.Source), ("$a", a.AccountId)) != null) continue;
-            if (Scalar(c, "SELECT 1 FROM creator_account_removed WHERE creator_id=$c AND source=$s AND account_id=$a",
+            if (chosen)
+                Exec(c, "DELETE FROM creator_account_removed WHERE creator_id=$c AND source=$s AND account_id=$a", ("$c", id), ("$s", a.Source), ("$a", a.AccountId));
+            else if (Scalar(c, "SELECT 1 FROM creator_account_removed WHERE creator_id=$c AND source=$s AND account_id=$a",
                     ("$c", id), ("$s", a.Source), ("$a", a.AccountId)) != null) continue;
             Exec(c, "INSERT INTO creator_account(creator_id, source, account_id, url, position) VALUES($c, $s, $a, $u, $p)",
                 ("$c", id), ("$s", a.Source), ("$a", a.AccountId), ("$u", a.Url), ("$p", pos++));

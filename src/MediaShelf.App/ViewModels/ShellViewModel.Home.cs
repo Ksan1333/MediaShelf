@@ -55,6 +55,11 @@ public sealed partial class ShellViewModel
             ShowNewVolumes();
             return;
         }
+        if (label == ShopNewsLabel)
+        {
+            ShowShopNews();
+            return;
+        }
         if (label == SeriesCandidatesLabel)
         {
             _ = ChooseSeriesNamesAsync();

@@ -579,6 +579,15 @@
                                               Help="漫画のシリーズの名前を国立国会図書館サーチ（読みで当たらなければ Wikipedia）に送り、持っている最後の巻より新しい巻を探します。1 シリーズ 7 日に 1 回、20 秒に 1 件ずつ調べます。R18 の作品と、自分で足したメディアの作品は調べません。" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
+                <views:SettingsGroup Header="作者の新作" Margin="0,0,0,20" Words="作者 新作 新しい 通知 店 BOOTH DLsite メロンブックス とらのあな サークル R-18">
+                    <views:SettingsRows>
+                        <views:SettingsSwitch x:Name="CheckShopNewsCheck" Content="登録した作者の新作を調べる" IsChecked="{Binding CheckShopNews}"
+                                              Note="BOOTH・DLsite・メロンブックス・とらのあなに新しい品が並んだら、ホームと「おすすめ」に出します"
+                                              Help="作者の登録に入っている店のページを、1 日に 1 回読みます。店は、作者のメニューの「店を探す」で選ぶか、作者の登録に URL を貼って足します。はじめて読んだときに並んでいた品は、新しいとはみなしません。作者の名前を店に送るのは「店を探す」を使ったときだけです。" />
+                        <views:SettingsSwitch x:Name="ShopNewsAdultCheck" Content="R-18 の店・品も見る" IsChecked="{Binding ShopNewsAdult}" IsEnabled="{Binding CheckShopNews}"
+                                              Note="18 歳以上の人だけオンにしてください。オフの間は、成人向けのページを読みません" />
+                    </views:SettingsRows>
+                </views:SettingsGroup>
                 <views:SettingsGroup Header="漫画の題名と作者" Margin="0,0,0,20" Words="題名 タイトル 作者 自動 調べる 国立国会図書館 Wikipedia 漫画 シリーズ">
                     <views:SettingsRows>
                         <views:SettingsSwitch x:Name="LookUpSeriesNamesCheck" Content="漫画の題名と作者を調べて入れる" IsChecked="{Binding LookUpSeriesNames}"

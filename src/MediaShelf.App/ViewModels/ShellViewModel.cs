@@ -255,6 +255,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _speechFolders.AddRange(view.SpeechFolders ?? []);
         HoverToPreview = view.HoverToPreview;
         _checkNewReleases = view.CheckNewReleases;
+        (_checkShopNews, _shopNewsAdult) = (view.CheckShopNews, view.ShopNewsAdult);
         _lookUpSeriesNames = view.LookUpSeriesNames;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         (_collectionSort, _collectionSortDescending) = (view.CollectionSort, view.CollectionSortDescending);
@@ -392,6 +393,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SideTabs: TabsInSidebar,
             DateRail: DateRail,
             CheckNewReleases: CheckNewReleases,
+            CheckShopNews: CheckShopNews, ShopNewsAdult: ShopNewsAdult,
             LookUpSeriesNames: LookUpSeriesNames,
             Features: _features.ToSaved(),
             AskFeatures: IsChoosingFeatures,

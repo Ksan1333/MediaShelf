@@ -4,7 +4,7 @@
         <ResourceDictionary Source="../Themes/Theme.xaml" />
     </ResourceDictionary.MergedDictionaries>
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
-    <!-- 作品の絵 1 枚のボタン（おすすめ・検索の結果）。中身は Row（WorkRow）・Name・Badge・HasBadge を持つもの -->
+    <!-- 作品の絵 1 枚のボタン（おすすめ・検索の結果）。中身は Row（WorkRow）・Name・Badge・HasBadge と、作品でない絵の HasPicture・Picture・PictureBlur を持つもの -->
     <ControlTemplate x:Key="WorkTile" TargetType="Button">
         <Grid>
             <Border CornerRadius="8" Background="{DynamicResource Surface2Brush}">
@@ -19,12 +19,23 @@
                     <BlurEffect Radius="{Binding Row.BlurRadius, FallbackValue=0}" KernelType="Gaussian" />
                 </Border.Effect>
             </Border>
+            <Border x:Name="Other" CornerRadius="8" RenderOptions.BitmapScalingMode="HighQuality" ClipToBounds="True" Visibility="Collapsed">
+                <Border.Background>
+                    <ImageBrush ImageSource="{Binding Picture}" Stretch="UniformToFill" />
+                </Border.Background>
+                <Border.Effect>
+                    <BlurEffect Radius="{Binding PictureBlur, FallbackValue=0}" KernelType="Gaussian" />
+                </Border.Effect>
+            </Border>
             <Border HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="6" Style="{StaticResource ThumbBadge}" Visibility="{Binding HasBadge, Converter={StaticResource BoolToVisibility}}">
                 <TextBlock Text="{Binding Badge}" FontSize="12" FontWeight="Medium" Foreground="White" />
             </Border>
             <Border x:Name="Frame" CornerRadius="8" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" />
         </Grid>
         <ControlTemplate.Triggers>
+            <DataTrigger Binding="{Binding HasPicture}" Value="True">
+                <Setter TargetName="Other" Property="Visibility" Value="Visible" />
+            </DataTrigger>
             <DataTrigger Binding="{Binding Row.HasThumbnail}" Value="True">
                 <Setter TargetName="Photo" Property="Visibility" Value="Visible" />
             </DataTrigger>
@@ -37,6 +48,7 @@
                     <Condition Binding="{Binding DataContext.RevealOnHover, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True" />
                 </MultiDataTrigger.Conditions>
                 <Setter TargetName="Photo" Property="Effect" Value="{x:Null}" />
+                <Setter TargetName="Other" Property="Effect" Value="{x:Null}" />
             </MultiDataTrigger>
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />

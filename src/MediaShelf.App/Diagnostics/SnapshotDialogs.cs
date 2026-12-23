@@ -147,6 +147,14 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
 
     public void ShowRecycleBin(RecycleBinViewModel bin) => Captured = new RecycleBinDialog(bin);
 
+    public void ShowShopNews(IReadOnlyList<ShopNewsCard> cards, Action<ShopNewsCard> open) => Captured = new ShopNewsDialog(cards, open);
+
+    public bool FindShops(ShopFindViewModel finder)
+    {
+        Captured = new ShopFindDialog(finder);
+        return false;
+    }
+
     public IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders)
     {
         Captured = new MissingFoldersDialog(folders, () => null);
