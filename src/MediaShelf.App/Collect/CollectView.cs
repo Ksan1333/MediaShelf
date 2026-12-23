@@ -75,6 +75,12 @@ public sealed partial class CollectView : UserControl
     /// <summary>コミケモード（2026-12-15）。作者の登録とサイトのログインを使うので、ここで作る（初めて使うとき）。引き継ぐ前は null。</summary>
     public ComikePage? Comike => comike ??= createComike?.Invoke();
 
+    Func<ShootPage>? createShoots;
+    ShootPage? shoots;
+
+    /// <summary>撮影会（2026-12-23）。登録した作者の名前と、作者の登録の窓を使うので、ここで作る（初めて使うとき）。</summary>
+    public ShootPage? Shoots => shoots ??= createShoots?.Invoke();
+
     /// <summary>コミケモードの作品のサムネイルの取り方（見本の画面では、外へ取りに行かないものに替える）。</summary>
     internal static Func<MediaShelf.Collecting.ComikeFiles, ComikeThumbnails>? ComikeThumbnailsForSnapshot { get; set; }
     CoreWebView2Environment? environment;
@@ -239,6 +245,8 @@ public sealed partial class CollectView : UserControl
             mover.Request(creator.Id); // 増えたアカウントの作品も、作者のフォルダーへ移す
         });
         creatorTools = new CreatorTools(store, avatars, new SiteIconLoader(icons), mover);
+        createShoots = () => new ShootPage(shell, url => OpenFrom(shell, url, ShellViewModel.ShootLabel, () => shell.ShowNavPage(ShellViewModel.ShootLabel)),
+            id => store.GetCreators().Find(c => c.Id == id)?.Name, name => CreatorsOf(shell)?.Add(name));
         createComike = () =>
         {
             var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), SetStatus, BrowserEnvironmentAsync,

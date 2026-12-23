@@ -38,6 +38,7 @@ internal sealed partial class CreatorDesk
         tools.RaiseChanged();
         shell.RestartShopNews(); // この作者の店を探す
         shell.RestartEvents(); // 出る即売会も探す
+        _ = shell.LoadShootsAsync(); // 撮影会の日程とも突き合わせる
     }
 
     /// <summary>裏で作者のアカウントを足した（店を見つけた）。どの窓の一覧も読み直す。</summary>

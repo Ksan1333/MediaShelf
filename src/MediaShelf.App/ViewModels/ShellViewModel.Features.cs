@@ -38,7 +38,7 @@ public partial class ShellViewModel
         SitesLabel or DownloadsLabel => Feature.Collect,
         GenerateLabel or ResultsLabel or PromptsLabel or ModelsLabel or CreateSitesLabel or HeatLabel or GuideLabel => Feature.Create,
         RemoteLabel => Feature.Phone,
-        ComikeLabel or EventNewsLabel => Feature.Comike,
+        ComikeLabel or EventNewsLabel or ShootLabel or ShootNewsLabel => Feature.Comike,
         RecoveryLabel => Feature.Recovery,
         WatchLabel => Feature.Watch,
         ShrinkLabel => Feature.Shrink,

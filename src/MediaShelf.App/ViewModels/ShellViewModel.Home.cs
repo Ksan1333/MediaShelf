@@ -65,6 +65,11 @@ public sealed partial class ShellViewModel
             OpenNextEvent();
             return;
         }
+        if (label == ShootNewsLabel)
+        {
+            ShowNavPage(ShootLabel);
+            return;
+        }
         if (label == SeriesCandidatesLabel)
         {
             _ = ChooseSeriesNamesAsync();

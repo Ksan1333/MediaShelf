@@ -89,7 +89,7 @@ public static class NavTiles
         "生成のコツ" => Color.FromRgb(0xE8, 0xA0, 0x58),
         // イベント：緑
         "即売会" => Color.FromRgb(0x2F, 0xC6, 0x5A),
-        "撮影会" => Color.FromRgb(0x7E, 0xD9, 0x57),
+        "撮影会" or "登録した人が出る撮影会" => Color.FromRgb(0x7E, 0xD9, 0x57),
         // ツール：紫（お手入れの中の画面も）
         "お手入れ" => Color.FromRgb(0x9D, 0x6B, 0xFF),
         "スマホから見る" => Color.FromRgb(0xB2, 0x66, 0xFA),

@@ -99,6 +99,8 @@ public partial class ShellView : UserControl
                     ShowRemote();
                 if (shell.IsComikePage)
                     ShowComike(shell);
+                if (shell.IsShootPage)
+                    ShowShoots(shell);
                 if (shell.IsRecoveryPage)
                     ShowRecovery(shell);
                 ShowCreate(shell);
@@ -367,16 +369,26 @@ public partial class ShellView : UserControl
     private void ShowComike(ShellViewModel shell)
     {
         if (ComikeHost.Content is not MediaShelf.App.Collect.ComikePage)
-            ComikeHost.Content = EnsureCollect(shell)?.Comike as object ?? new TextBlock
-            {
-                Text = "即売会は、「集める › サイト」を始めると使えます。",
-                FontSize = 14,
-                Foreground = TryFindResource("SubtleTextBrush") as Brush ?? Brushes.Gray,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
+            ComikeHost.Content = EnsureCollect(shell)?.Comike as object ?? NeedsCollect("即売会");
         (ComikeHost.Content as MediaShelf.App.Collect.ComikePage)?.PlaceParts(ComikeBoxHost, ComikeSearchHost);
     }
+
+    /// <summary>「イベント › 撮影会」（2026-12-23）。登録した作者との突き合わせに、集めるのデータを使う。</summary>
+    private void ShowShoots(ShellViewModel shell)
+    {
+        if (ShootHost.Content is not MediaShelf.App.Collect.ShootPage)
+            ShootHost.Content = EnsureCollect(shell)?.Shoots as object ?? NeedsCollect("撮影会");
+        (ShootHost.Content as MediaShelf.App.Collect.ShootPage)?.PlaceParts(ShootBoxHost);
+    }
+
+    private TextBlock NeedsCollect(string page) => new()
+    {
+        Text = $"{page}は、「集める › サイト」を始めると使えます。",
+        FontSize = 14,
+        Foreground = TryFindResource("SubtleTextBrush") as Brush ?? Brushes.Gray,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
 
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
@@ -408,6 +420,8 @@ public partial class ShellView : UserControl
             ShowRemote();
         if (e.PropertyName == nameof(ShellViewModel.IsComikePage) && shell.IsComikePage)
             ShowComike(shell);
+        if (e.PropertyName == nameof(ShellViewModel.IsShootPage) && shell.IsShootPage)
+            ShowShoots(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsRecoveryPage) && shell.IsRecoveryPage)
             ShowRecovery(shell);
         if (e.PropertyName is nameof(ShellViewModel.CreatePageName) or nameof(ShellViewModel.Create))
@@ -1043,6 +1057,7 @@ public partial class ShellView : UserControl
         : shell.IsAuthorCardsPage ? AuthorSearchBox
         : shell.IsArtistsPage ? (ArtistsHost.Content as Collect.ArtistsPage)?.SearchBox
         : shell.IsComikePage ? (ComikeHost.Content as Collect.ComikePage)?.SearchBox
+        : shell.IsShootPage ? (ShootHost.Content as Collect.ShootPage)?.SearchBox
         : shell.IsCreatePage ? CreateSearchBox
         : shell.ShowSiteAddress ? _collect?.ArrivalSearch
         : null;

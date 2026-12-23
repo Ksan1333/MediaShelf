@@ -173,6 +173,8 @@
             <ContentControl x:Name="StatsHost" Focusable="False" Visibility="{Binding IsStatsPage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- コミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」）: 中身は Collect/ComikePage。初めて開いたときに ShellView.xaml.cs で作る -->
+            <!-- 撮影会・コスプレイベント（2026-12-23）: 中身は Collect/ShootPage -->
+            <ContentControl x:Name="ShootHost" Focusable="False" Visibility="{Binding IsShootPage, Converter={StaticResource BoolToVisibility}}" />
             <ContentControl x:Name="ComikeHost" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
 
             <!-- データの救出（2026-12-19）: 中身は RecoveryPage。初めて開いたときに ShellView.xaml.cs で作る -->

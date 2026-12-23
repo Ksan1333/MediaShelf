@@ -1,0 +1,163 @@
+using System.Net;
+using System.Net.Http;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using MediaShelf.App.Collect;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.ViewModels;
+using MediaShelf.Collecting;
+
+namespace MediaShelf.Tests;
+
+/// <summary>「イベント › 撮影会」（2026-12-23 ユーザー希望「あとヌード撮影会の情報も得たい」）。主催者・人・場所は架空。</summary>
+[Collection(ViewCollection.Name)]
+public sealed class ShootPageTests : IDisposable
+{
+    private readonly CreatorLibrary _library = new();
+
+    public void Dispose() => _library.Dispose();
+
+    private sealed class Web(Dictionary<string, string> pages) : HttpMessageHandler
+    {
+        public List<string> Asked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            lock (Asked) Asked.Add(request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(pages.TryGetValue(request.RequestUri!.AbsoluteUri, out var body)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) } : new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+
+    private static string Line(int days, string name) => $"<p>{Today.AddDays(days):yyyy年M月d日} {name}</p>";
+
+    private (ShootPage Page, List<string> Opened, List<string> Registered) Open(ShellViewModel shell)
+    {
+        var (opened, registered) = (new List<string>(), new List<string>());
+        return (new ShootPage(shell, opened.Add, id => _library.Store.GetCreators().Find(c => c.Id == id)?.Name, registered.Add), opened, registered);
+    }
+
+    private static T Find<T>(ShootPage page, string name) where T : class => (T)page.FindName(name);
+
+    private static List<ShootRow> Rows(ShootPage page) => [.. Find<ListBox>(page, "List").Items.OfType<ShootRow>()];
+
+    private ShellViewModel OpenShell(HttpMessageHandler? web = null)
+    {
+        var shell = _library.Open();
+        shell.StartShootWatch(TimeSpan.FromHours(1), new ShootWatcher(_library.Data, web ?? new Web([])));
+        return shell;
+    }
+
+    [Fact]
+    public void Page_ListsTheDays_NarrowsThem_AndOpensTheOrganisersPage() => UiThread.Run(async () =>
+    {
+        DemoShoots.Write(_library.Store, Today);
+        var shell = OpenShell();
+        await shell.LoadShootsAsync();
+        shell.ShowNavPage(ShellViewModel.ShootLabel);
+        var (page, _, registered) = Open(shell);
+        UiThread.Layout(page, 1200, 800);
+        Assert.Equal(8, Rows(page).Count);
+        Assert.Equal([3, 4, 10, 11, 18], Find<ListBox>(page, "List").Items.OfType<ShootDay>().Select(d => d.Date.DayNumber - Today.DayNumber));
+        Assert.Equal((true, false), (Rows(page)[4].IsCancelled, Rows(page)[0].IsCancelled));
+
+        // 登録した人が出る日程だけ
+        var people = Find<ToggleButton>(page, "OnlyPeople");
+        people.IsChecked = true;
+        people.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.Equal([DemoShoots.Person, DemoShoots.Person], Rows(page).Select(r => r.Title));
+        Assert.Contains(page.MenuOf(Rows(page)[0]).Items.OfType<MenuItem>(), i => i.Header is string text && text.Contains(DemoShoots.Person, StringComparison.Ordinal));
+        people.IsChecked = false;
+        people.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+
+        page.Pick("見本フォトセッション");
+        Assert.Equal(2, Rows(page).Count);
+        page.Pick(null);
+        page.SearchBox.Text = "渋谷";
+        Assert.Equal(2, Rows(page).Count);
+        page.SearchBox.Text = "";
+
+        // コスプレイベントに切り替える（都道府県で絞る）
+        page.ShowKind(ShootKind.Cosplay);
+        Assert.Equal(4, Rows(page).Count);
+        page.Pick("東京都");
+        Assert.Equal(2, Rows(page).Count);
+        Assert.Equal((Visibility.Collapsed, Visibility.Collapsed), (Find<ToggleButton>(page, "OnlyPeople").Visibility, Find<Button>(page, "AddButton").Visibility));
+        Assert.Empty(registered);
+    });
+
+    /// <summary>ホームのカードは、登録した人が出る新しい日程があるときだけ。画面を見たら消え、画面の「新着」の札は、離れるまで残る。</summary>
+    [Fact]
+    public void NewDatesWithRegisteredPeople_AreOnHome_UntilThePageIsSeen() => UiThread.Run(async () =>
+    {
+        DemoShoots.Write(_library.Store, Today);
+        // 2 回目に読んだときに増えた日程（1 時間後）
+        _library.Now += TimeSpan.FromHours(1);
+        var studio = _library.Store.GetShootSources().Single(s => s.Name == "架空スタジオ撮影会");
+        var before = _library.Store.GetShoots(Today).Where(s => s.SourceId == studio.Id).Select(s => s.Entry).ToList();
+        _library.Store.SaveShoots(studio.Id, [.. before, new ShootEntry(Today.AddDays(20), DemoShoots.Person, "https://example.com/shoot/20"), new ShootEntry(Today.AddDays(20), "空野 仮子", "https://example.com/shoot/20")]);
+        var shell = OpenShell();
+        await shell.LoadShootsAsync();
+        Assert.Equal(1, shell.ShootState.NewWithPeople.Count(i => i.Entry.Date == Today.AddDays(20)));
+        var cards = HomeViewModel.Describe(HomeNumbers.Unknown, null, DateTime.UtcNow, newShoots: shell.ShootState.NewWithPeople);
+        Assert.Equal((ShellViewModel.ShootNewsLabel, true), (cards[^1].Page, cards[^1].NeedsAttention));
+
+        shell.OpenHomeLinkCommand.Execute(ShellViewModel.ShootNewsLabel);
+        Assert.True(shell.IsShootPage);
+        var (page, _, _) = Open(shell);
+        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+        UiThread.Layout(page, 1200, 800);
+        Assert.Empty(shell.ShootState.NewWithPeople);
+        Assert.Contains(Rows(page), r => r.Title == "空野 仮子" && r.NewVisibility == Visibility.Visible);
+        Assert.DoesNotContain(HomeViewModel.Describe(HomeNumbers.Unknown, null, DateTime.UtcNow, newShoots: shell.ShootState.NewWithPeople), c => c.Page == ShellViewModel.ShootNewsLabel);
+        for (var i = 0; i < 100 && _library.Store.GetSetting("shoots_seen_at") is null; i++)
+            await Task.Delay(20);
+        Assert.NotNull(_library.Store.GetSetting("shoots_seen_at"));
+    });
+
+    [Fact]
+    public void Dialog_RegistersOnlyOrganisersWhoSayTheirModelsAreAdults() => UiThread.Run(async () =>
+    {
+        var web = new Web(new()
+        {
+            ["https://example.com/ok"] = "<title>架空撮影会</title>" + Line(5, "架空 花子") + "<p>出演モデルは全員18歳以上です。</p>",
+            ["https://example.com/none"] = "<title>別の撮影会</title>" + Line(5, "架空 月子"),
+        });
+        _library.Open(); // 集めるを始めたあと
+        var watcher = new ShootWatcher(_library.Data, web);
+        var dialog = new ShootDialog(null, watcher);
+        Assert.False(await dialog.SaveAsync("https://example.com/none"));
+        Assert.Contains("18 歳以上", dialog.Message, StringComparison.Ordinal);
+        Assert.False(await dialog.SaveAsync("example"));
+        Assert.Contains("https://", dialog.Message, StringComparison.Ordinal);
+        Assert.Empty(_library.Store.GetShootSources());
+        Assert.True(await dialog.SaveAsync("https://example.com/ok"));
+        Assert.Equal("架空撮影会", dialog.Saved);
+        Assert.Equal(["架空 花子"], watcher.Load().Items.Select(i => i.Entry.Title));
+        Assert.False(watcher.Load().Items[0].IsNew); // 登録したときからあったものは、新着にしない
+    });
+
+    /// <summary>コスプレイベントの一覧は、その画面を初めて開いたときから読む。1 日に 1 回だけ。</summary>
+    [Fact]
+    public void CosplayList_IsReadFromTheFirstTimeItIsOpened_OnceADay() => UiThread.Run(async () =>
+    {
+        var web = new Web(new() { [ShootFinder.CosplayUrl] = Line(5, "架空コスフェス（東京都）") });
+        var shell = OpenShell(web);
+        shell.ShowNavPage(ShellViewModel.ShootLabel);
+        var (page, _, _) = Open(shell);
+        Assert.Equal(Visibility.Visible, Find<Button>(page, "EmptyAdd").Visibility);
+        Assert.Empty(web.Asked);
+        page.ShowKind(ShootKind.Cosplay);
+        for (var i = 0; i < 200 && Rows(page).Count == 0; i++)
+            await Task.Delay(20);
+        Assert.Single(Rows(page));
+        var asked = web.Asked.Count;
+        await shell.ReadShootsAsync(force: false);
+        Assert.Equal(asked, web.Asked.Count);
+        await shell.ReadShootsAsync(force: true);
+        Assert.True(web.Asked.Count > asked);
+    });
+}

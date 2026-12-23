@@ -107,6 +107,7 @@ public sealed partial class ShellViewModel
         OnPropertyChanged(nameof(IsCarePage));
         OnPropertyChanged(nameof(IsRemotePage));
         OnPropertyChanged(nameof(IsComikePage));
+        OnPropertyChanged(nameof(IsShootPage));
         OnPropertyChanged(nameof(IsRecoveryPage));
         RaiseCreate();
         OnPropertyChanged(nameof(IsCollectPage));

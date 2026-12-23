@@ -595,11 +595,14 @@
                                               Note="18 歳以上の人だけオンにしてください。オフの間は、成人向けのページを読みません" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
-                <views:SettingsGroup Header="即売会" Margin="0,0,0,20" Words="即売会 イベント コミケ コミティア 例大祭 作者 サークル 一覧 自動 調べる">
+                <views:SettingsGroup Header="イベント" Margin="0,0,0,20" Words="即売会 撮影会 コスプレ イベント コミケ コミティア 例大祭 作者 サークル 一覧 自動 調べる">
                     <views:SettingsRows>
                         <views:SettingsSwitch x:Name="CheckEventsCheck" Content="即売会の新しい回を調べる" IsChecked="{Binding CheckEvents}"
                                               Note="コミティア・例大祭のサークルの一覧が公開されたら取り、登録した作者と結び付けます"
                                               Help="主催者のページを、1 日に 1 回読みます。ほかのイベントは、即売会の画面の左上の名前を押して「イベントを足す」で入れられます" />
+                        <views:SettingsSwitch x:Name="CheckShootsCheck" Content="撮影会・コスプレイベントの日程を読む" IsChecked="{Binding CheckShoots}"
+                                              Note="登録した主催者のページと、コスプレイベントの一覧（コスナビ）を、1 日に 1 回読みます"
+                                              Help="撮影会は「イベント › 撮影会」で主催者を登録したとき、コスプレイベントはその画面で一度開いたときから読みます。名前やメモなど、この PC のデータは送りません。" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
                 <views:SettingsGroup Header="漫画の題名と作者" Margin="0,0,0,20" Words="題名 タイトル 作者 自動 調べる 国立国会図書館 Wikipedia 漫画 シリーズ">

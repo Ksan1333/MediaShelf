@@ -31,6 +31,8 @@
                        Visibility="{Binding IsAuthorCardsPage, Converter={StaticResource BoolToVisibility}}" />
             <TextBlock Text="{Binding ArtistsCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        Visibility="{Binding IsArtistsPage, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Text="{Binding ShootCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
+                       Visibility="{Binding IsShootPage, Converter={StaticResource BoolToVisibility}}" />
             <TextBlock Text="{Binding ComikeCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"
                        Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
             <TextBlock Text="{Binding CreateCountText}" DockPanel.Dock="Left" Margin="0,0,16,0" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource MutedBrush}"

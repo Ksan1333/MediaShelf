@@ -83,6 +83,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>コミケモード（2026-12-15。Collect/ComikePage）。</summary>
     public bool IsComike => Label == ShellViewModel.ComikeLabel;
 
+    /// <summary>撮影会・コスプレイベントの日程（2026-12-23。Collect/ShootPage）。</summary>
+    public bool IsShoot => Label == ShellViewModel.ShootLabel;
+
     /// <summary>データの救出（2026-12-19。RecoveryPage）。</summary>
     public bool IsRecovery => Label == ShellViewModel.RecoveryLabel;
 
@@ -180,6 +183,7 @@ public sealed partial class ShellViewModel : ObservableObject
             new(CreateSection, CreateSitesLabel, "\uE774", null),
             // 2026-12-23 ユーザー決定: コミケモード（2026-12-15。ツールの中だった）をコミケ以外の即売会にも広げて、「イベント」の見出しに
             new(EventSection, ComikeLabel, "", null),
+            new(EventSection, ShootLabel, "\uE722", null),
             new("", HeatLabel, "\uE9CA", null, Host: GenerateLabel),
             new("", GuideLabel, "\uE82D", null, Host: GenerateLabel),
             // 2026-12-17 ユーザー指定「ツールの並びをお手入れ、スマホから見る、コミケモードにしよう。新着の整理は集めるの３つ目に」
@@ -257,6 +261,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _checkNewReleases = view.CheckNewReleases;
         (_checkShopNews, _findAuthorShops, _shopNewsAdult) = (view.CheckShopNews, view.FindAuthorShops, view.ShopNewsAdult);
         _checkEvents = view.CheckEvents;
+        _checkShoots = view.CheckShoots;
         _lookUpSeriesNames = view.LookUpSeriesNames;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         (_collectionSort, _collectionSortDescending) = (view.CollectionSort, view.CollectionSortDescending);
@@ -340,7 +345,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsRecovery: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsShoot: false, IsRecovery: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 
@@ -394,7 +399,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SideTabs: TabsInSidebar,
             DateRail: DateRail,
             CheckNewReleases: CheckNewReleases,
-            CheckEvents: CheckEvents, CheckShopNews: CheckShopNews, FindAuthorShops: FindAuthorShops, ShopNewsAdult: ShopNewsAdult,
+            CheckShoots: CheckShoots, CheckEvents: CheckEvents, CheckShopNews: CheckShopNews, FindAuthorShops: FindAuthorShops, ShopNewsAdult: ShopNewsAdult,
             LookUpSeriesNames: LookUpSeriesNames,
             Features: _features.ToSaved(),
             AskFeatures: IsChoosingFeatures,

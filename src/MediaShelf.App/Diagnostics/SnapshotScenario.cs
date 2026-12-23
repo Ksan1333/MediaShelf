@@ -376,7 +376,7 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "shop-news" or "shop-find" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" or "event" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "shop-news" or "shop-find" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" or "event" or "shoot" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
                 "duplicates-compare" => new SnapshotDialogs(null),
                 "collection-pick" or "collection-rule" or "collection-lock" or "collection-pin" => new SnapshotDialogs(null),
@@ -393,7 +393,8 @@ public static class SnapshotScenario
             // 2026-11-29（ADR 0013）: 集めるで保存した音声作品を新着の整理に出す見本。架空の音声作品を DLsite で保存した記録を作る
             var savedAudio = options.Page == "新着の整理" && options.Dialog is "inbox-saved-audio" or "inbox-saved-audio-menu";
             var comike = options.Page == ShellViewModel.ComikeLabel; // コミケモード（2026-12-15。架空のサークルと配置図）
-            var collect = options.Page is "集める" or "サイト" or "ダウンロード" or ShellViewModel.CreateSitesLabel || collectSettings || artists || savedAudio || comike;
+            var shoots = options.Page == ShellViewModel.ShootLabel; // 撮影会（2026-12-23。架空の主催者と日程）
+            var collect = options.Page is "集める" or "サイト" or "ダウンロード" or ShellViewModel.CreateSitesLabel || collectSettings || artists || savedAudio || comike || shoots;
             if (savedAudio && library.GetRoots().FirstOrDefault()?.CurrentPath is { } savedRoot)
             {
                 var savedStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
@@ -401,12 +402,14 @@ public static class SnapshotScenario
                 savedStore.RecordSaved(MediaShelf.Collecting.Sources.Dlsite, "RJ00000001", null, "架空の音声作品",
                     Path.Combine(savedRoot, @"40_voice\[RJ00000001] 架空の音声作品"));
             }
-            if (options.Page is "サイト" or "ダウンロード" or ShellViewModel.CreateSitesLabel || collectSettings || artists || comike)
+            if (options.Page is "サイト" or "ダウンロード" or ShellViewModel.CreateSitesLabel || collectSettings || artists || comike || shoots)
             {
                 var collectStore = new MediaShelf.Collecting.Store(Path.Combine(data, MediaShelf.Collecting.CollectImport.FileName));
                 MediaShelf.Collecting.CollectImport.MarkOwned(collectStore);
                 if (artists)
                     DemoCreators.Write(collectStore, library.GetRoots().Single().CurrentPath!, MediaShelf.App.Collect.CollectView.CollectFolder(data));
+                if (shoots)
+                    DemoShoots.Write(collectStore, DateOnly.FromDateTime(DateTime.Today), studios: options.SettingsTab != "主催者なし");
                 if (comike)
                 {
                     if (options.SettingsTab != "お気に入りなし")
@@ -1029,6 +1032,13 @@ public static class SnapshotScenario
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 Wait(Task.Delay(400));
             }
+            if (shoots && shellView.ShootHost.Content is MediaShelf.App.Collect.ShootPage shootPage)
+            {
+                Wait(shell.LoadShootsAsync());
+                Wait(Task.Delay(300));
+                if (options.SettingsTab == "コスプレイベント")
+                    shootPage.ShowKind(MediaShelf.Collecting.ShootKind.Cosplay);
+            }
             if (comike && shellView.ComikeHost.Content is MediaShelf.App.Collect.ComikePage comikePage)
             {
                 Wait(options.SettingsTab?.StartsWith("催し", StringComparison.Ordinal) == true ? comikePage.ShowEventAsync(DemoComike.OtherEvent) : comikePage.ReloadAsync());
@@ -1038,7 +1048,7 @@ public static class SnapshotScenario
                 Wait(Task.Delay(1500)); // カットと作品の絵（画面に出てから裏で読む）
             }
             // 集めるのタブ（--settings-tab に YouTube・保存先の設定 などを渡す）
-            if (collect && !comike && options.Page != "ダウンロード" && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
+            if (collect && !comike && !shoots && options.Page != "ダウンロード" && options.SettingsTab is { } collectTab && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView collectView)
                 collectView.SelectTab(collectTab);
             if (options.Page == "ダウンロード" && shellView.CollectHost.Content is MediaShelf.App.Collect.CollectView arrivalsView)
             {
@@ -1489,12 +1499,12 @@ public static class SnapshotScenario
     private static void RenderDialog(ShellViewModel shell, SnapshotDialogs dialogs, SnapshotOptions options)
     {
         // 2026-11-13: 集めるの「作者を追加」（一時フォルダーの空のデータで作る）
-        if (options.Dialog is "creator" or "event")
+        if (options.Dialog is "creator" or "event" or "shoot")
         {
             var folder = Path.Combine(Path.GetTempPath(), "MediaShelf-snapshot-creator-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             var store = new MediaShelf.Collecting.Store(Path.Combine(folder, "collect.db"));
-            var creator = options.Dialog == "event" ? MediaShelf.App.Collect.EventDialog.CreateSample(folder) : MediaShelf.App.Collect.CreatorDialog.CreateSample(store);
+            var creator = options.Dialog == "event" ? MediaShelf.App.Collect.EventDialog.CreateSample(folder) : options.Dialog == "shoot" ? MediaShelf.App.Collect.ShootDialog.CreateSample(folder) : MediaShelf.App.Collect.CreatorDialog.CreateSample(store);
             // 窓の中身を、窓と同じ地の色・文字の色で描く（窓の枠は描かない）
             var content = (System.Windows.UIElement)creator.Content;
             creator.Content = null;
