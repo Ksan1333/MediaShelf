@@ -84,6 +84,8 @@ public partial class ShellViewModel
         ResetMediaTree(); // 2026-11-13: メディア別の左のツリーも
         BuildDestinations(); // v0.79.0: 新着の整理の入れる先はメディアの対象フォルダー
         ResetDiskTreeIfFoldersChanged(); // 2026-11-22: フォルダー画面の左のツリーの「登録したフォルダー」も対象フォルダー
+        if (_places.Count > 0)
+            ShowPinned(); // ピン留めしたメディアの名前・アイコン・隠したかどうか
         OnPropertyChanged(nameof(HasNoRoots));
         NavView?.Refresh();
         if (selected is { IsMedia: true })

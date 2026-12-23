@@ -33,7 +33,7 @@ public sealed class SidebarPartsTests : IDisposable
 
     private static SideTreeNode? Group(ShellViewModel shell, string key) => shell.DiskTree.FirstOrDefault(n => n.Key == key);
 
-    /// <summary>お気に入りはツリーのいちばん上に、エクスプローラーの順で縦に並ぶ。エクスプローラーで変えたら、読み直しで合わせる。</summary>
+    /// <summary>ピン留めはツリーのいちばん上に、エクスプローラーの順で縦に並ぶ。エクスプローラーで変えたら、読み直しで合わせる。</summary>
     [Fact]
     public async Task PinnedFolders_ComeFirstInTheTree_AndFollowExplorer()
     {
@@ -55,7 +55,7 @@ public sealed class SidebarPartsTests : IDisposable
         Assert.Single(shell.DiskTree[0].Children);
     }
 
-    /// <summary>閉じたまとまり（画面の中のツリーのお気に入り）は、次に起動しても閉じたまま。</summary>
+    /// <summary>閉じたまとまり（画面の中のツリーのピン留め）は、次に起動しても閉じたまま。</summary>
     [Fact]
     public async Task ClosedGroups_StayClosedAfterARestart()
     {
@@ -90,7 +90,7 @@ public sealed class SidebarPartsTests : IDisposable
         {
             shell.SelectedNav = shell.NavItems.Single(n => n.Label == label);
             UiThread.Layout(view, 1400, 1400);
-            Assert.Equal(["お気に入り", "ライブラリ", "集める", "作る", "ツール", "PC"], Headings());
+            Assert.Equal(["ピン留め", "ライブラリ", "集める", "作る", "ツール", "PC"], Headings());
             Assert.Equal(label is "重複" or "バックアップ" or "設定" or "タグの一覧", shell.ShowInnerTree);
         }
         Assert.Equal("架空の棚 A", Assert.Single(shell.PinnedFolders).Header);
@@ -111,6 +111,65 @@ public sealed class SidebarPartsTests : IDisposable
         UiThread.Layout(view, 1400, 1400);
         Assert.True(Shown((UIElement)view.FindPart("InnerDiskTree")!));
     });
+
+    /// <summary>
+    /// 2026-12-23 ユーザー希望「すべてのフォルダやメディア別、作者別などを登録できるようにしてほしい」:
+    /// メディア・作者・タグ・コレクションを右クリックで留めると、フォルダーの続きに並び、押すとその画面が開く。次に起動しても残る。
+    /// </summary>
+    [Fact]
+    public async Task Pins_OpenMediaAuthorsTagsAndCollections_AndAreRemembered()
+    {
+        _pins.Folders = [new(_temp.Combine("a"), "架空の棚 A")];
+        var shell = CreateShell();
+        shell.ChooseFeaturesCommand.Execute("all");
+        await shell.RefreshPinnedAsync(force: true);
+        var media = shell.NavItems.First(n => n.Media is { Hidden: false });
+        var id = _library.CreateCollection("架空の旅");
+        void Toggle(object card)
+        {
+            shell.PrepareCardMenu(card);
+            Assert.True(shell.CardCanPin);
+            shell.CardActionCommand.Execute("pin");
+        }
+        Toggle(new GroupCard(media.Label, 0, 0, null, null) { MediaId = media.Media!.Id });
+        Toggle(new AuthorItem("架空の作者", "架空の作者", 1, []));
+        Toggle(new TagItem(new("t1", "星空", 1, [])));
+        shell.TogglePlace(shell.PlaceOf(new CollectionCard(id, "架空の旅", null, "", "", false, false, false))!);
+        await shell.PlaceNamesLoading;
+        string[] names = ["架空の棚 A", media.Label, "架空の作者", "星空", "架空の旅"];
+        Assert.Equal(names, shell.PinnedFolders.Select(n => n.Header));
+
+        shell.OpenSideNode(shell.PinnedFolders[1]);
+        Assert.Equal(("メディア別", media.Media.Id), (shell.SelectedNav.Label, shell.PlaceNow().OpenMedia));
+        shell.OpenSideNode(shell.PinnedFolders[2]);
+        Assert.Equal("架空の作者", shell.AuthorViewName);
+        shell.OpenSideNode(shell.PinnedFolders[3]);
+        Assert.True(shell.IsTagView);
+        shell.OpenSideNode(shell.PinnedFolders[4]);
+        await Until(() => shell.IsCollectionView);
+        Assert.Equal(4, shell.ActiveTab.PagesBack.Count); // 戻るで、来る前の画面へ
+
+        var again = CreateShell();
+        await again.RefreshPinnedAsync(force: true);
+        again.ReadPlaceNames();
+        await again.PlaceNamesLoading;
+        Assert.Equal(names, again.PinnedFolders.Select(n => n.Header));
+        again.SetFeature(MediaShelf.Core.Features.Feature.Collections, false); // 切った機能の画面は、出さない
+        Assert.DoesNotContain(again.PinnedFolders, n => n.Header == "架空の旅");
+
+        shell.PrepareCardMenu(new AuthorItem("架空の作者", "架空の作者", 1, []));
+        Assert.Equal("ピン留めを外す", shell.CardPinText);
+        shell.RemovePin(shell.PinnedFolders[2]);
+        Assert.DoesNotContain(shell.PinnedFolders, n => n.Header == "架空の作者");
+        Assert.Equal("サイドバーにピン留め", shell.CardPinText);
+    }
+
+    private static async Task Until(Func<bool> ready)
+    {
+        for (var i = 0; i < 200 && !ready(); i++)
+            await Task.Delay(20);
+        Assert.True(ready());
+    }
 
     private static IEnumerable<DependencyObject> Inside(DependencyObject root) =>
         Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i)).SelectMany(c => Inside(c).Prepend(c));

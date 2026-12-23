@@ -18,6 +18,44 @@ public partial class ShellViewModel
     /// <summary>右下のパネルを出すか（今までの作業か、列の作業がある）。</summary>
     public bool HasActivityPanel => Running.HasItems || Jobs.HasWork;
 
+    /// <summary>
+    /// パネルの見出し「動いている 2・待っている 4・休んでいる 1」（ない段は書かない）。列に乗らない作業も数える。
+    /// 一覧を開いていない間は「動いている 2」だけにし、1 行だけのときは割合（いくつもあれば平均）も添える。
+    /// </summary>
+    public string ActivitySummary
+    {
+        get
+        {
+            var loose = Running.Items.Where(a => !a.IsQueued).ToList();
+            (string Title, int Count)[] parts =
+            [
+                (Jobs.Running.Title, Jobs.Running.Rows.Count + loose.Count(a => !a.IsNotice)), (Jobs.Waiting.Title, Jobs.Waiting.Rows.Count),
+                (Jobs.Resting.Title, Jobs.Resting.Rows.Count), ("知らせ", loose.Count(a => a.IsNotice)),
+            ];
+            List<string> words = [.. parts.Where(p => p.Count > 0).Take(Jobs.IsOpen ? parts.Length : 1).Select(p => $"{p.Title} {p.Count:N0}")];
+            List<double> percents = [.. Jobs.Running.Rows.Where(r => r.HasPercent).Select(r => r.Percent), .. loose.Where(a => !a.IsNotice).Select(a => a.Percent).OfType<double>()];
+            if (Jobs.IsSmall && percents.Count > 0)
+                words.Add($"{Math.Floor(percents.Average()):0}%");
+            return string.Join("・", words);
+        }
+    }
+
+    /// <summary>知らせのトーストが、右下に空けておく幅（パネルをほかの所へ動かしていれば 0）。</summary>
+    public int ToastRoom => !HasActivityPanel || Jobs.X < 0.5 || Jobs.Y < 0.75 ? 0 : (int)Jobs.Size + 1;
+
+    private void RaiseActivity()
+    {
+        OnPropertyChanged(nameof(HasActivityPanel));
+        OnPropertyChanged(nameof(ActivitySummary));
+        OnPropertyChanged(nameof(ToastRoom));
+    }
+
+    private void OnJobPanelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(JobsViewModel.Size) or nameof(JobsViewModel.X) or nameof(JobsViewModel.Y))
+            RaiseActivity();
+    }
+
     /// <summary>今の PC の使われ方を列に伝える（App が 2 秒ごとに呼ぶ。作業がない間は調べない）。</summary>
     internal void UpdateJobConditions(bool hidden)
     {
@@ -61,11 +99,19 @@ public partial class ShellViewModel
         if (Jobs is null)
             Jobs = new(new JobQueue(_jobStore = new(() => _library.Jobs)));
         if (shared is null)
-            Running.PropertyChanged += (_, _) => OnPropertyChanged(nameof(HasActivityPanel));
+        {
+            Running.PropertyChanged += (_, _) => RaiseActivity();
+            Running.Progressed += RaiseActivity;
+            Jobs.LookChanged += SaveSettings;
+        }
         else
+        {
             Jobs.Updated -= OnJobsUpdated;
+            Jobs.PropertyChanged -= OnJobPanelChanged;
+        }
         Jobs = shared ?? Jobs;
         Jobs.Updated += OnJobsUpdated;
+        Jobs.PropertyChanged += OnJobPanelChanged;
         var queue = Jobs.Queue;
         _library?.ScanTurn = path => queue.Borrow(JobDisks.For(path));
     }
@@ -111,6 +157,6 @@ public partial class ShellViewModel
         foreach (var activity in Running.Items)
             if (activity.Job is { } job)
                 activity.Waiting = job.Reason;
-        OnPropertyChanged(nameof(HasActivityPanel));
+        RaiseActivity();
     }
 }

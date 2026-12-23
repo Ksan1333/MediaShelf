@@ -18,10 +18,13 @@
                 <Setter Property="Margin" Value="20,0,26,8" />
                 <!-- 右下の進み具合が出ている間は、その左に収める -->
                 <Style.Triggers>
-                    <DataTrigger Binding="{Binding HasActivityPanel}" Value="True">
+                    <DataTrigger Binding="{Binding ToastRoom}" Value="1">
                         <Setter Property="Margin" Value="20,0,400,8" />
                     </DataTrigger>
-                    <DataTrigger Binding="{Binding Jobs.IsOpen}" Value="True">
+                    <DataTrigger Binding="{Binding ToastRoom}" Value="2">
+                        <Setter Property="Margin" Value="20,0,400,8" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding ToastRoom}" Value="3">
                         <Setter Property="Margin" Value="20,0,510,8" />
                     </DataTrigger>
                 </Style.Triggers>

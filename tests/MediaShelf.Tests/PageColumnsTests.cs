@@ -366,6 +366,31 @@ public sealed class PageColumnsTests : IDisposable
         }
     });
 
+    /// <summary>
+    /// 2026-12-23 ユーザー指摘「設定画面の機能の並びがサイドバーの並びとかと一致してない」「お手入れの中にあると分かるようにしてほしい」:
+    /// 機能のスイッチは、サイドバーの見出しと項目の順。お手入れの中の画面のスイッチは、お手入れのまとまりに入れる。
+    /// </summary>
+    [Fact]
+    public void FeatureSwitches_FollowTheSidebar() => OnUi(() =>
+    {
+        var (view, shell) = Open("設定");
+        UiThread.Layout(view, Ordinary, 800);
+        var section = (DependencyObject)view.FindPart("SettingsSectionFeatures")!;
+        var places = new List<int>();
+        var navs = shell.NavItems.ToList();
+        foreach (var group in All<SettingsGroup>(section))
+            foreach (var name in All<SettingsSwitch>(group).Select(s => (string)s.Content))
+            {
+                if (shell.NavItems.FirstOrDefault(n => n.Label == name) is not { } nav)
+                    continue;
+                var inCare = nav.Host == ShellViewModel.CareLabel;
+                Assert.Equal(inCare, ((string)group.Header).Contains(ShellViewModel.CareLabel, StringComparison.Ordinal));
+                places.Add(navs.IndexOf(inCare ? navs.First(n => n.IsCare) : nav));
+            }
+        Assert.True(places.Count >= 8);
+        Assert.Equal(places.Order(), places);
+    });
+
     /// <summary>前の節の名前（新着の整理・タグ・削除）で開くと、入っている節を出して、そのまとまりまで送る。</summary>
     [Fact]
     public void Settings_GoToAGroupInsideASection() => OnUi(() =>

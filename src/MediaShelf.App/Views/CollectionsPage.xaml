@@ -19,8 +19,9 @@
                         Command="{Binding DataContext.OpenCollectionCardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"
                         PreviewMouseLeftButtonDown="OnCardPress" PreviewMouseMove="OnCardMove" DragOver="OnCardDragOver" Drop="OnCardDrop">
                     <Button.ContextMenu>
-                        <ContextMenu Style="{StaticResource DarkContextMenu}">
+                        <ContextMenu Style="{StaticResource DarkContextMenu}" Opened="OnCardMenuOpened">
                             <MenuItem Header="開く" FontWeight="Bold" Command="{Binding PlacementTarget.Tag.OpenCollectionCardCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding}" />
+                            <MenuItem Tag="pin" Click="OnPin" />
                             <Separator />
                             <MenuItem Header="名前を変える…" Command="{Binding PlacementTarget.Tag.RenameCollectionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding Id}" />
                             <MenuItem Header="条件を変える…" Visibility="{Binding IsRule, Converter={StaticResource BoolToVisibility}}" Command="{Binding PlacementTarget.Tag.EditCollectionRuleCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="{Binding Id}" />

@@ -31,7 +31,6 @@ public sealed class JobsViewModelTests
         var second = queue.AddOnce("次の作業", JobPriority.New, Work);
         await Until(() => second.State == JobState.Waiting);
         jobs.Update();
-        Assert.Equal("動いている 1・待っている 1", jobs.Summary);
         var (running, waiting) = (Assert.Single(jobs.Running.Rows), Assert.Single(jobs.Waiting.Rows));
         Assert.Equal("ディスク X:（HDD）・新しく入ったもの", running.Uses);
         Assert.Equal((true, false), (running.CanRest, running.CanMoveFirst));
@@ -55,24 +54,26 @@ public sealed class JobsViewModelTests
         Assert.Equal(JobState.Done, first.State);
     }
 
-    /// <summary>開いている間に作業が全部なくなっても、閉じるボタンが残る（2026-12-22 ユーザー指摘「全ての作業がなくなったら閉じれない」）。</summary>
+    /// <summary>「－」「□」で 1 段ずつ、1 行 ⇔ 動いている分 ⇔ 全部の一覧（2026-12-23 ユーザー希望）。端では押せない。</summary>
     [Fact]
-    public async Task Header_StaysUntilTheListIsClosed()
+    public async Task Size_ChangesOneStepAtATime()
     {
         await using var queue = new JobQueue();
         var jobs = new JobsViewModel(queue);
-        Assert.False(jobs.ShowsHeader);
-        var job = queue.AddOnce("架空の作業", JobPriority.Started, turns => Task.Delay(Timeout.Infinite, turns.Cancel));
-        jobs.Update();
-        jobs.ToggleOpenCommand.Execute(null);
-        Assert.Equal((true, "動いている 1"), (jobs.ShowsHeader, jobs.Summary));
+        var kept = 0;
+        jobs.LookChanged += () => kept++;
+        Assert.Equal((JobPanelSize.Normal, false, false), (jobs.Size, jobs.IsOpen, jobs.IsSmall));
+        jobs.GrowCommand.Execute(null);
+        Assert.True(jobs.IsOpen);
+        Assert.Equal((false, true), (jobs.GrowCommand.CanExecute(null), jobs.ShrinkCommand.CanExecute(null)));
+        jobs.ShrinkCommand.Execute(null);
+        jobs.ShrinkCommand.Execute(null);
+        Assert.True(jobs.IsSmall);
+        Assert.Equal((true, false), (jobs.GrowCommand.CanExecute(null), jobs.ShrinkCommand.CanExecute(null)));
+        Assert.Equal(3, kept);
 
-        queue.Stop(job);
-        await job.Completion;
-        jobs.Update();
-        Assert.Equal((false, true, "終わった 1"), (jobs.HasWork, jobs.ShowsHeader, jobs.Summary));
-        jobs.ToggleOpenCommand.Execute(null);
-        Assert.False(jobs.ShowsHeader);
+        jobs.Restore(new(JobPanelSize.Large, 3, double.NaN)); // 壊れた値は、画面の中に収める
+        Assert.Equal(new JobPanelLook(JobPanelSize.Large, 1, 1), jobs.Look);
     }
 
     [Fact]

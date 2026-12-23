@@ -29,6 +29,7 @@ internal sealed partial class CreatorDesk
             menu = NewMenu(at);
             menu.Items.Add(Item("開く", "\uE8E5", () => Open(row), isBold: true));
             menu.Items.Add(Item("新しいタブで開く", "\uE8A7", () => OpenInNewTab(row)));
+            menu.Items.Add(PinItem(row));
         }
         menu.PlacementTarget = at;
         menu.Items.Add(new Separator());
@@ -41,6 +42,8 @@ internal sealed partial class CreatorDesk
     {
         var menu = NewMenu(at);
         menu.PlacementTarget = at;
+        menu.Items.Add(PinItem(row));
+        menu.Items.Add(new Separator());
         if (row.Local is not null)
         {
             menu.Items.Add(Item("フォルダーを開く", "\uE838", () => shell.RevealAuthorFolders(row.Key, row.Name)));
@@ -49,6 +52,13 @@ internal sealed partial class CreatorDesk
         }
         AddCreatorItems(menu.Items, row);
         return menu;
+    }
+
+    /// <summary>サイドバーの「ピン留め」（手元に作品のない作者は CardMenu を使わないので、ここで足す）。</summary>
+    private MenuItem PinItem(ArtistRow row)
+    {
+        var place = ShellViewModel.AuthorPlace(row.Name);
+        return Item(shell.PinTextOf(place), "\uE718", () => shell.TogglePlace(place));
     }
 
     private static ContextMenu NewMenu(FrameworkElement at) => new() { Style = (Style)at.FindResource("DarkContextMenu") };

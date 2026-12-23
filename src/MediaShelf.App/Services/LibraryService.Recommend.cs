@@ -10,7 +10,7 @@ namespace MediaShelf.App.Services;
 /// <summary>おすすめ（docs/design/features/recommend.md）。選び方は <see cref="Recommender"/>。</summary>
 public sealed partial class LibraryService
 {
-    /// <summary>毎日 1 回だけ選ぶ段。</summary>
+    /// <summary>毎日 1 回だけ選ぶもの。メディアごとに選び、「rarely/メディアの Id」の名前で覚える（2026-12-23）。</summary>
     public const string RarelyShelf = "rarely";
     public const string SimilarShelf = "similar";
 
@@ -24,17 +24,20 @@ public sealed partial class LibraryService
     public void HideRecommendations(IReadOnlyCollection<string> workIds, bool hide) => store.HideRecommendations(workIds, hide);
 
     /// <summary>その日の並び。まだ決めていなければ、今の作品から決めて覚える。</summary>
-    public IReadOnlyDictionary<string, List<string>> RecommendDay(DateOnly day, IReadOnlyDictionary<string, WorkSummary> works,
+    /// <param name="media">メディアの Id と、その中の作品。</param>
+    public IReadOnlyDictionary<string, List<string>> RecommendDay(DateOnly day, IReadOnlyList<(string Id, IReadOnlyDictionary<string, WorkSummary> Works)> media,
         IReadOnlyDictionary<string, OpenedWork> opened, Func<WorkSummary, string> seriesOf)
     {
-        if (store.GetRecommendDay(day) is { } known)
+        // 「/」のない名前は、メディアに分ける前の版が選んだもの
+        if (store.GetRecommendDay(day) is { } known && known.Keys.All(k => k.Contains('/', StringComparison.Ordinal)))
             return known;
         var now = UtcNow();
-        var shelves = new Dictionary<string, List<string>>(StringComparer.Ordinal)
+        var shelves = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var (id, works) in media)
         {
-            [RarelyShelf] = Recommender.Rarely(works.Values, opened, seriesOf, day, now),
-            [SimilarShelf] = Recommender.Similar(works, opened, seriesOf, now),
-        };
+            shelves[$"{RarelyShelf}/{id}"] = Recommender.Rarely(works.Values, opened, seriesOf, day, now);
+            shelves[$"{SimilarShelf}/{id}"] = Recommender.Similar(works, opened, seriesOf, now);
+        }
         store.SaveRecommendDay(day, shelves);
         return shelves;
     }

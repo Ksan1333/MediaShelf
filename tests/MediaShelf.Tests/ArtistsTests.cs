@@ -428,7 +428,7 @@ public sealed class ArtistsTests : IDisposable
 
         var none = desk.MenuFor(desk.Book.FindByName("架空の作品のない人")!, view);
         Assert.Null(none.DataContext as AuthorItem);
-        Assert.Equal(["開く", "新しいタブで開く", "作者の登録を編集…", "作者をお気に入りにする", "名前で探す", "アイコンを取り直す", "ほかの作者と統合…", "作者の登録を削除…"],
+        Assert.Equal(["開く", "新しいタブで開く", "サイドバーにピン留め", "作者の登録を編集…", "作者をお気に入りにする", "名前で探す", "アイコンを取り直す", "ほかの作者と統合…", "作者の登録を削除…"],
             none.Items.OfType<MenuItem>().Select(i => (string)i.Header));
         return 0;
     });

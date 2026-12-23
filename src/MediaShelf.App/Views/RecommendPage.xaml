@@ -1,7 +1,8 @@
 <UserControl x:Class="MediaShelf.App.Views.RecommendPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="clr-namespace:MediaShelf.App.ViewModels">
+             xmlns:vm="clr-namespace:MediaShelf.App.ViewModels"
+             xmlns:views="clr-namespace:MediaShelf.App.Views">
     <!-- おすすめ（2026-12-20。docs/design/features/recommend.md） -->
     <UserControl.Resources>
         <ResourceDictionary>
@@ -47,6 +48,9 @@
                                         </Button.ContextMenu>
                                         <TextBlock FontFamily="{StaticResource IconFont}" FontSize="14" Text="&#xE712;" />
                                     </Button>
+                                    <!-- メディアの段は、サイドバーと同じ色とアイコン -->
+                                    <TextBlock x:Name="MediaMark" Margin="0,1,8,0" VerticalAlignment="Center" FontFamily="{StaticResource IconFont}" FontSize="17"
+                                               Text="{Binding Media.Glyph, FallbackValue=''}" Foreground="{Binding Media, Converter={x:Static views:NavTiles.Brush}}" />
                                     <TextBlock FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Title}" />
                                     <TextBlock Margin="10,1,0,0" VerticalAlignment="Center" Style="{StaticResource Note}" TextTrimming="CharacterEllipsis" Text="{Binding Note}" />
                                 </DockPanel>
@@ -60,6 +64,11 @@
                                     </ItemsControl>
                                 </ScrollViewer>
                             </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Media}" Value="{x:Null}">
+                                    <Setter TargetName="MediaMark" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

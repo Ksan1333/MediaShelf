@@ -16,6 +16,19 @@ public partial class CollectionsPage : UserControl
     private void OnCardPress(object sender, MouseButtonEventArgs e) =>
         (_pressed, _card) = (e.GetPosition(this), (sender as FrameworkElement)?.DataContext as CollectionCard);
 
+    /// <summary>カードのメニューを開いた: ピン留めの項目の文字を決める。</summary>
+    private void OnCardMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ShellViewModel shell && sender is ContextMenu menu && menu.Items.OfType<MenuItem>().FirstOrDefault(i => Equals(i.Tag, "pin")) is { } pin)
+            pin.Header = shell.PinTextOf(shell.PlaceOf(menu.DataContext));
+    }
+
+    private void OnPin(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is ShellViewModel shell && shell.PlaceOf((sender as FrameworkElement)?.DataContext) is { } place)
+            shell.TogglePlace(place);
+    }
+
     /// <summary>カードをドラッグして、並びを変える。</summary>
     private void OnCardMove(object sender, MouseEventArgs e)
     {

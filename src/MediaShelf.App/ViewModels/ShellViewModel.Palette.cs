@@ -131,6 +131,8 @@ public sealed partial class ShellViewModel
             yield return FolderRow(path, "最近使った", glyph: "\uE81C");
         foreach (var pin in _pinned.Where(p => shown.Add(p.Path.TrimEnd('\\'))))
             yield return FolderRow(pin.Path, PinnedGroup, pin.Name, PlaceGlyph(pin.Path));
+        foreach (var node in PinnedFolders.Where(n => n.Place is not null))
+            yield return new(node.Glyph!, node.Header, "", PinnedGroup, newTab => OpenPin(node, newTab));
     }
 
     private IEnumerable<PaletteRow> FoundRows(string text)

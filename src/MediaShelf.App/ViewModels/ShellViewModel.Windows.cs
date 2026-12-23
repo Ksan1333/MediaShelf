@@ -108,6 +108,8 @@ public sealed partial class ShellViewModel
         };
         shell.WatchJobs(Jobs);
         shell._pinned = _pinned;
+        shell._places = _places;
+        shell._collectionNames = _collectionNames;
         shell._closedGroups.UnionWith(_closedGroups);
         shell.KeyMap = KeyMap;
         shell._recentFolders.AddRange(_recentFolders);

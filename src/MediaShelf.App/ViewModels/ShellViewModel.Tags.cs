@@ -497,6 +497,8 @@ public sealed partial class ShellViewModel
         if (name is null)
             return;
         var result = await Task.Run(() => _library.RenameTag(info, name));
+        if (result is null)
+            MovePlace(TagViewPrefix + info.Name, TagViewPrefix + TagNames.Clean(name));
         StatusText = result is null ? $"タグ「{info.Name}」を「{TagNames.Clean(name)}」に変更しました" : $"タグの名前を変更できませんでした: {result}";
         await MergeTaggedAsync(info);
     }
@@ -524,6 +526,8 @@ public sealed partial class ShellViewModel
         if (target is null)
             return;
         var result = await Task.Run(() => _library.MergeTag(info, target));
+        if (result is null)
+            MovePlace(TagViewPrefix + info.Name, TagViewPrefix + TagNames.Clean(target));
         StatusText = result is null ? $"タグ「{info.Name}」を「{TagNames.Clean(target)}」に統合しました" : $"タグを統合できませんでした: {result}";
         await MergeTaggedAsync(info);
     }

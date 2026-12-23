@@ -97,36 +97,42 @@
                 <Label Content="機能" Tag="&#xE71D;" Style="{StaticResource SettingsSectionLabel}" Foreground="{DynamicResource Section1Brush}" />
                 <TextBlock Style="{StaticResource SettingsNote}" Margin="2,0,0,12" Text="切った機能は、サイドバーと右クリックに出さず、裏の作業も動かしません。データは消えないので、入れ直せばすぐ使えます。" />
                 <views:PageColumns Gap="20" RowGap="20" Fill="Shortest" FitToCount="True">
-                    <views:SettingsGroup Header="集める・作る・つなぐ" Words="機能 入れる 切る 隠す サイドバー">
+                    <!-- 並びは、サイドバーの見出しと項目の順にそろえる（2026-12-23 ユーザー指摘「機能の並びがサイドバーの並びとかと一致してない」）。
+                         お手入れの中の機能は、そうと分かるように分ける（同日「お手入れの中にあると分かるようにしてほしい」） -->
+                    <views:SettingsGroup Header="ライブラリ" Words="機能 入れる 切る 隠す サイドバー">
                         <views:SettingsRows>
-                            <views:SettingsSwitch Content="集める" Note="サイト・ダウンロード" IsChecked="{Binding Features[collect].IsOn}" />
-                            <views:SettingsSwitch Content="作る" Note="生成・生成結果（生成エンジン・ComfyUI）" IsChecked="{Binding Features[create].IsOn}" />
-                            <views:SettingsSwitch Content="スマホから見る" Note="MediaShelf Go・Pocket のサーバー" IsChecked="{Binding Features[phone].IsOn}" />
-                            <views:SettingsSwitch Content="コミケモード" Note="サークルの一覧と地図" IsChecked="{Binding Features[comike].IsOn}" />
-                        </views:SettingsRows>
-                    </views:SettingsGroup>
-                    <views:SettingsGroup Header="見る・まとめる" Words="機能 入れる 切る 履歴">
-                        <views:SettingsRows>
-                            <views:SettingsSwitch Content="記録" Note="見た・読んだ・聴いた・遊んだ時間を残す（この PC の中だけ）" IsChecked="{Binding Features[records].IsOn}"
-                                                  Help="ビューア・動画と音声・ゲームと、スマホから見た分を残します。5 分以上操作のない間は数えません。スマホに保存して見た分は残りません。集計は、サイドバーの「記録」に出ます。" />
-                            <views:SettingsRow Header="残した記録" Note="{Binding RecordsText}">
-                                <Button Style="{StaticResource GhostButton}" Content="消す…" Command="{Binding ClearRecordsCommand}" AutomationProperties.Name="見た記録を消す" />
-                            </views:SettingsRow>
-                        </views:SettingsRows>
-                    </views:SettingsGroup>
-                    <views:SettingsGroup Header="探す・調べる" Words="機能 入れる 切る 隠す サイドバー">
-                        <views:SettingsRows>
-                            <views:SettingsSwitch Content="AI のタグ" Note="AI のタグと年齢区分" IsChecked="{Binding Features[ai-tags].IsOn}" />
-                            <views:SettingsSwitch Content="おすすめ" Note="続きを読む・新刊・久しぶりの作品・似ている作品を並べる" IsChecked="{Binding Features[recommend].IsOn}" />
+                            <views:SettingsSwitch Content="おすすめ" Note="続きを読む・新刊と、メディアごとのおすすめを並べる" IsChecked="{Binding Features[recommend].IsOn}" />
                             <views:SettingsSwitch Content="コレクション" Note="目的ごとに作品をまとめる。PIN で隠すこともできる" IsChecked="{Binding Features[collections].IsOn}" />
                             <views:SettingsRow views:SettingsSearch.SwitchedOff="{Binding Features[collections].IsOff}" Header="鍵付きのコレクションを閉じるとき" Note="{Binding LockMinutesText}">
                                 <Button Style="{StaticResource GhostButton}" Content="切り替える" Command="{Binding NextLockMinutesCommand}" />
                             </views:SettingsRow>
                             <views:SettingsSwitch views:SettingsSearch.SwitchedOff="{Binding Features[collections].IsOff}" Content="鍵付きのコレクションの名前を伏せる" Note="鍵がかかっている間、一覧に「鍵付きのコレクション」とだけ出す" IsChecked="{Binding HideLockedNames}" />
-                            <views:SettingsSwitch Content="似ている動画" Note="画質や長さが違うだけの、同じ内容の動画を探す（「重複」の中）" IsChecked="{Binding Features[similar-videos].IsOn}" />
-                            <views:SettingsSwitch Content="ファイルの見張り" Note="壊れたファイルを探して、バックアップから戻す（「お手入れ」の中）" IsChecked="{Binding Features[watch].IsOn}" />
-                            <views:SettingsSwitch Content="容量を減らす" Note="大きすぎる動画と画像を、見た目をほぼ変えずに小さくする（「お手入れ」の中）" IsChecked="{Binding Features[shrink].IsOn}" />
+                            <views:SettingsSwitch Content="AI のタグ" Note="AI のタグと年齢区分" IsChecked="{Binding Features[ai-tags].IsOn}" />
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
+                    <views:SettingsGroup Header="集める・作る" Words="機能 入れる 切る 隠す サイドバー">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch Content="集める" Note="サイト・ダウンロード" IsChecked="{Binding Features[collect].IsOn}" />
+                            <views:SettingsSwitch Content="作る" Note="生成・生成結果（生成エンジン・ComfyUI）" IsChecked="{Binding Features[create].IsOn}" />
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
+                    <views:SettingsGroup Header="ツール › お手入れの中" Note="サイドバーの「お手入れ」を開くと出ます。バックアップ・重複・掃除は、いつも使えます" Words="機能 入れる 切る 隠す サイドバー 似ている動画">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch Content="重複 › 似ている動画" Note="「重複」で、画質や長さが違うだけの同じ内容の動画も探す" IsChecked="{Binding Features[similar-videos].IsOn}" />
+                            <views:SettingsSwitch Content="ファイルの見張り" Note="壊れたファイルを探して、バックアップから戻す" IsChecked="{Binding Features[watch].IsOn}" />
+                            <views:SettingsSwitch Content="容量を減らす" Note="大きすぎる動画と画像を、見た目をほぼ変えずに小さくする" IsChecked="{Binding Features[shrink].IsOn}" />
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
+                    <views:SettingsGroup Header="ツール" Words="機能 入れる 切る 隠す サイドバー 履歴">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch Content="スマホから見る" Note="MediaShelf Go・Pocket のサーバー" IsChecked="{Binding Features[phone].IsOn}" />
+                            <views:SettingsSwitch Content="コミケモード" Note="サークルの一覧と地図" IsChecked="{Binding Features[comike].IsOn}" />
                             <views:SettingsSwitch Content="データの救出" Note="古いディスクからファイルを取り出す" IsChecked="{Binding Features[recovery].IsOn}" />
+                            <views:SettingsSwitch Content="記録" Note="見た・読んだ・聴いた・遊んだ時間を残す（この PC の中だけ）" IsChecked="{Binding Features[records].IsOn}"
+                                                  Help="ビューア・動画と音声・ゲームと、スマホから見た分を残します。5 分以上操作のない間は数えません。スマホに保存して見た分は残りません。集計は、サイドバーの「記録」に出ます。" />
+                            <views:SettingsRow Header="残した記録" Note="{Binding RecordsText}">
+                                <Button Style="{StaticResource GhostButton}" Content="消す…" Command="{Binding ClearRecordsCommand}" AutomationProperties.Name="見た記録を消す" />
+                            </views:SettingsRow>
                         </views:SettingsRows>
                     </views:SettingsGroup>
                     <views:SettingsGroup Header="検索" Words="機能 入れる 切る 中身 全文 意味 画像 モデル OCR 文字起こし 字幕 whisper">

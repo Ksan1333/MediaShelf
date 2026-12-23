@@ -13,7 +13,7 @@ public static class Recommender
     public const int RarelyDays = 90;
 
     /// <summary>1 日分として覚える数（出すときに、絞り込みや「これを出さない」で減るぶん多めに選ぶ）。</summary>
-    public const int PickLimit = 200;
+    public const int PickLimit = 60;
 
     private const int SeedCount = 5;
 
@@ -31,7 +31,7 @@ public static class Recommender
     }
 
     /// <summary>
-    /// 似ている作品: 最近開いた 5 つの作品に、作者かタグが近いもの。5 つから順に 1 つずつ取る。シリーズは 1 つだけ、開いたばかりのものは出さない。
+    /// 似ている作品（works の中で）: 最近開いた 5 つの作品に、作者かタグが近いもの。5 つから順に 1 つずつ取る。シリーズは 1 つだけ、開いたばかりのものは出さない。
     /// 画像は数が多く、ほかの種類を押しのけるので、開いたのが画像のときだけ選ぶ。
     /// </summary>
     public static List<string> Similar(IReadOnlyDictionary<string, WorkSummary> works, IReadOnlyDictionary<string, OpenedWork> opened, Func<WorkSummary, string> seriesOf, DateTime nowUtc)

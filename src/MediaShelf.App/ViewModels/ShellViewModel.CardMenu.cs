@@ -60,7 +60,7 @@ public sealed partial class ShellViewModel
     public bool CardCanDelete => CardCanDeleteFolder || CardCanDeleteWorks;
 
     /// <summary>それぞれだけの操作・ごみ箱へのどれかがある（なければ、その前の区切りも出さない）。</summary>
-    public bool CardHasOwnActions => CardIsMedia || CardIsDiskFolder || CardCanReveal ||CardIsAuthor || CardIsTag || CardCanRenameFolder || CardCanChangeFolderSettings || CardCanDelete;
+    public bool CardHasOwnActions => CardIsMedia || CardIsDiskFolder || CardCanReveal ||CardIsAuthor || CardIsTag || CardCanRenameFolder || CardCanChangeFolderSettings || CardCanDelete || CardCanPin;
 
     /// <summary>
     /// フォルダー画面のフォルダー（一覧のカード・左のツリーの行）に「新しいフォルダー…」「貼り付け」を出す（2026-11-24 ユーザー指摘
@@ -343,8 +343,11 @@ public sealed partial class ShellViewModel
             case ("paste", FolderItem folder) when IsFolderMode && folder.Location.IsDisk:
                 await PasteIntoAsync(folder.Location.Path);
                 break;
-            case ("pin", FolderItem { Location.IsDisk: true } folder): // 2026-12-16: エクスプローラーのお気に入り（クイック アクセス）
+            case ("pin", FolderItem { Location.IsDisk: true } folder): // 2026-12-16: エクスプローラーのクイック アクセス
                 await TogglePinAsync(folder.Location.Path);
+                break;
+            case ("pin", _) when PlaceOf(card) is { } place: // 2026-12-23: メディア・作者・タグなど
+                TogglePlace(place);
                 break;
             case ("rename-folder", FolderItem folder):
                 await RenameFolderAsync(folder);

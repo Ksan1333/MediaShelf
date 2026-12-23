@@ -26,9 +26,11 @@ public sealed record RecommendTile(WorkRow? Row, string Name, string Badge, stri
 }
 
 /// <summary>おすすめの 1 段。</summary>
-public sealed record RecommendRow(string Key, string Title, string Note, IReadOnlyList<RecommendTile> Tiles);
+/// <param name="Media">メディアの段なら、そのメディア（見出しに色とアイコンを出す）。</param>
+public sealed record RecommendRow(string Key, string Title, string Note, IReadOnlyList<RecommendTile> Tiles, NavItem? Media = null);
 
 // おすすめ（docs/design/features/recommend.md）。出すだけで、自動では何もしない。
+// 上に「続きを読む・見る」「新刊」、その下にメディアごとの段（似ている作品と久しぶりの作品。2026-12-23 ユーザー希望「おすすめを改良したい。メディア別に分けるとか」）。
 // 「久しぶりに」「似ている作品」は毎日 1 回だけ選び、その日のうちは変えない。「続きを読む・見る」と「新刊」は、開くたびに今のもの。
 public partial class ShellViewModel
 {
@@ -36,16 +38,22 @@ public partial class ShellViewModel
     internal const string ContinueShelf = "continue";
     internal const string NewVolumesShelf = "new-volumes";
 
-    /// <summary>1 段に並べる数。</summary>
-    internal const int RecommendLimit = 24;
+    internal const string RarelyBadge = "久しぶり";
 
-    private static readonly (string Key, string Title, string Note)[] RecommendShelves =
-    [
-        (ContinueShelf, "続きを読む・見る", "最後に開いた順"),
-        (NewVolumesShelf, "新刊", "持っている漫画の、新しい巻"),
-        (LibraryService.RarelyShelf, "久しぶりに", "お気に入りか★4以上で、90 日以上開いていないもの"),
-        (LibraryService.SimilarShelf, "似ている作品", "最近開いた作品と、作者やタグが近いもの"),
-    ];
+    /// <summary>1 段に並べる数（2026-12-23 ユーザー指定「１０個を上限にして」）。</summary>
+    internal const int RecommendLimit = 10;
+
+    internal static string MediaShelfKey(string mediaId) => "media:" + mediaId;
+
+    /// <summary>「この段を出さない」にした段の名前（メディアに分ける前の「久しぶりに」「似ている作品」も、選んだとおり出さない）。</summary>
+    private string? RecommendShelfName(string key) => key switch
+    {
+        ContinueShelf => "続きを読む・見る",
+        NewVolumesShelf => "新刊",
+        LibraryService.RarelyShelf => "久しぶりに",
+        LibraryService.SimilarShelf => "似ている作品",
+        _ => _matchers.FirstOrDefault(m => MediaShelfKey(m.Media.Id) == key)?.Media.Name,
+    };
 
     private readonly HashSet<string> _recommendOff = new(StringComparer.Ordinal);
     private IReadOnlySet<string> _recommendHidden = new HashSet<string>();
@@ -67,7 +75,7 @@ public partial class ShellViewModel
     {
         get
         {
-            List<string> parts = [.. RecommendShelves.Where(s => _recommendOff.Contains(s.Key)).Select(s => $"「{s.Title}」の段")];
+            List<string> parts = [.. _recommendOff.Select(RecommendShelfName).OfType<string>().Select(name => $"「{name}」の段")];
             if (_recommendHidden.Count > 0)
                 parts.Add($"作品 {_recommendHidden.Count:N0}");
             return parts.Count == 0 ? "" : "出さないことにしたもの: " + string.Join("・", parts);
@@ -84,7 +92,7 @@ public partial class ShellViewModel
     }
 
     private sealed record RecommendPicks(IReadOnlySet<string> Hidden, List<(WorkSummary Work, OpenedWork Opened)> Reading,
-        List<(NewVolume Volume, WorkSummary? Cover)> New, List<WorkSummary> Rarely, List<WorkSummary> Similar);
+        List<(NewVolume Volume, WorkSummary? Cover)> New, List<(string MediaId, List<(WorkSummary Work, bool Rarely)> Works)> Media);
 
     private async Task LoadRecommendAsync()
     {
@@ -128,6 +136,7 @@ public partial class ShellViewModel
     {
         var (works, roots, matchers, volumes) = (_allWorks, _roots, _matchers, NewVolumes);
         var (general, r15, r18, unrated) = (ShowGeneral, ShowR15, ShowR18, ShowUnrated);
+        var (rarely, similar) = (!_recommendOff.Contains(LibraryService.RarelyShelf), !_recommendOff.Contains(LibraryService.SimilarShelf));
         var saving = _progressSave; // 閉じたばかりの作品の位置を、書き終えてから読む
         var day = DateOnly.FromDateTime(_library.UtcNow().ToLocalTime());
         return async () =>
@@ -147,10 +156,21 @@ public partial class ShellViewModel
                 AgeRating.R18 => r18,
                 _ => unrated,
             };
-            var today = _library.RecommendDay(day, pool, opened, SeriesOf);
-            List<WorkSummary> Of(string shelf) => [.. (today.GetValueOrDefault(shelf) ?? []).Select(id => pool.GetValueOrDefault(id)).OfType<WorkSummary>().Where(Shown).Take(RecommendLimit)];
+            List<(string Id, IReadOnlyDictionary<string, WorkSummary> Works)> media =
+                [.. matchers.Where(m => !m.Media.Hidden).Select(m => (m.Media.Id, (IReadOnlyDictionary<string, WorkSummary>)pool.Values.Where(m.Contains).ToDictionary(w => w.Id, StringComparer.Ordinal)))];
+            var today = _library.RecommendDay(day, media, opened, SeriesOf);
+            var taken = new HashSet<string>(StringComparer.Ordinal); // 2 つのメディアに入る作品は、先のメディアの段にだけ出す
+            List<(WorkSummary Work, bool Rarely)> Mix((string Id, IReadOnlyDictionary<string, WorkSummary> Works) one)
+            {
+                List<WorkSummary> Of(string shelf, bool on) =>
+                    on ? [.. (today.GetValueOrDefault($"{shelf}/{one.Id}") ?? []).Select(id => one.Works.GetValueOrDefault(id)).OfType<WorkSummary>().Where(Shown)] : [];
+                var (near, old) = (Of(LibraryService.SimilarShelf, similar), Of(LibraryService.RarelyShelf, rarely));
+                var mixed = Enumerable.Range(0, Math.Max(near.Count, old.Count))
+                    .SelectMany(i => near.Skip(i).Take(1).Select(w => (w, false)).Concat(old.Skip(i).Take(1).Select(w => (w, true))));
+                return [.. mixed.Where(m => taken.Add(m.Item1.Id)).Take(RecommendLimit)];
+            }
             return new(hidden, [.. Recommender.Continue(pool, opened.Values).Where(c => Shown(c.Work))],
-                CoversOf(volumes, pool.Values.Where(Shown)), Of(LibraryService.RarelyShelf), Of(LibraryService.SimilarShelf));
+                CoversOf(volumes, pool.Values.Where(Shown)), [.. media.Select(m => (m.Id, Mix(m)))]);
         };
     }
 
@@ -211,15 +231,15 @@ public partial class ShellViewModel
             var number = NewReleaseWatcher.Number(volume.Volume) + " 巻";
             return new(cover is null ? null : RowFor(cover), $"{volume.Title} {number}", number, volume.Link);
         }
-        Dictionary<string, IReadOnlyList<RecommendTile>> tiles = new(StringComparer.Ordinal)
-        {
-            [ContinueShelf] = [.. reading.Select(r => TileOf(r.Work, r.Badge))],
-            [NewVolumesShelf] = [.. picks.New.Select(n => VolumeTile(n.Volume, n.Cover))],
-            [LibraryService.RarelyShelf] = [.. picks.Rarely.Select(w => TileOf(w, ""))],
-            [LibraryService.SimilarShelf] = [.. picks.Similar.Select(w => TileOf(w, ""))],
-        };
-        List<RecommendRow> rows = [.. RecommendShelves.Where(s => tiles[s.Key].Count > 0 && !_recommendOff.Contains(s.Key))
-            .Select(s => new RecommendRow(s.Key, s.Title, s.Note, tiles[s.Key]))];
+        List<RecommendRow> rows =
+        [
+            new(ContinueShelf, "続きを読む・見る", "最後に開いた順", [.. reading.Select(r => TileOf(r.Work, r.Badge))]),
+            new(NewVolumesShelf, "新刊", "持っている漫画の、新しい巻", [.. picks.New.Select(n => VolumeTile(n.Volume, n.Cover))]),
+        ];
+        foreach (var (id, works) in picks.Media)
+            if (ShownMediaNavs.FirstOrDefault(n => n.Media!.Id == id) is { } media)
+                rows.Add(new(MediaShelfKey(id), media.Label, "似ている作品と、久しぶりの作品", [.. works.Select(w => TileOf(w.Work, w.Rarely ? RarelyBadge : ""))], media));
+        rows.RemoveAll(r => r.Tiles.Count == 0 || _recommendOff.Contains(r.Key));
         for (var i = 0; i < rows.Count; i++)
         {
             if (i == Recommendations.Count)

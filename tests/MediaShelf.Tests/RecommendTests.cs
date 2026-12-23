@@ -59,8 +59,11 @@ public sealed class RecommendTests : IDisposable
 
     private WorkSummary Work(string title) => _library.ListWorks().First(w => w.Title.Contains(title, StringComparison.Ordinal));
 
-    private static List<string> Ids(ShellViewModel shell, string shelf) =>
-        [.. (shell.Recommendations.FirstOrDefault(r => r.Key == shelf)?.Tiles ?? []).Select(t => t.Row!.Work.Id)];
+    /// <summary>メディアの段に出ている、久しぶりの作品（rarely）か、似ている作品。</summary>
+    private static List<string> Ids(ShellViewModel shell, bool rarely) =>
+        [.. shell.Recommendations.Where(r => r.Media is not null).SelectMany(r => r.Tiles).Where(t => t.Badge == ShellViewModel.RarelyBadge == rarely).Select(t => t.Row!.Work.Id)];
+
+    private static string ShelfOf(WorkSummary work, ShellViewModel shell) => shell.Recommendations.First(r => r.Media?.Filter!(work) == true).Key;
 
     /// <summary>その作品が出ている段。</summary>
     private static List<string> ShelvesOf(ShellViewModel shell, WorkSummary work) =>
@@ -91,22 +94,22 @@ public sealed class RecommendTests : IDisposable
         _library.SetRating([Work("架空の品番作品")], 3);
         var shell = Shell();
         await Open(shell);
-        var first = Ids(shell, LibraryService.RarelyShelf);
+        var first = Ids(shell, rarely: true);
         Assert.Equal(3, first.Count); // 同じシリーズの巻は 1 つだけ
         Assert.DoesNotContain(Work("架空の品番作品").Id, first);
 
         _library.SetFavorite([Work("架空のゲーム")], true); // その日のうちは、足しても並びは同じ
         shell.Reload();
         await Open(shell);
-        Assert.Equal(first, Ids(shell, LibraryService.RarelyShelf));
+        Assert.Equal(first, Ids(shell, rarely: true));
 
         _days++;
         await Open(shell);
-        Assert.Contains(Work("架空のゲーム").Id, Ids(shell, LibraryService.RarelyShelf));
+        Assert.Contains(Work("架空のゲーム").Id, Ids(shell, rarely: true));
 
         _days = 30; // まだ 90 日たっていない
         await Open(shell);
-        Assert.Empty(Ids(shell, LibraryService.RarelyShelf));
+        Assert.Empty(Ids(shell, rarely: true));
     }
 
     [Fact]
@@ -116,7 +119,7 @@ public sealed class RecommendTests : IDisposable
         _library.SaveProgress(Work("夜明けの記録"), 0, 95_000);
         var shell = Shell();
         await Open(shell);
-        Assert.Equal([Work("架空の旅行記").Id], Ids(shell, LibraryService.SimilarShelf));
+        Assert.Equal([Work("架空の旅行記").Id], Ids(shell, rarely: false));
     }
 
     [Fact]
@@ -161,7 +164,7 @@ public sealed class RecommendTests : IDisposable
         _library.SaveProgress(work, 1, null);
         var shell = Shell();
         await Open(shell);
-        Assert.Equal([ShellViewModel.ContinueShelf, LibraryService.RarelyShelf], ShelvesOf(shell, work));
+        Assert.Equal([ShellViewModel.ContinueShelf, ShelfOf(work, shell)], ShelvesOf(shell, work));
 
         await shell.HideRecommendedCommand.ExecuteAsync(shell.Recommendations[0].Tiles[0]);
         await shell.RecommendLoading;
@@ -172,6 +175,44 @@ public sealed class RecommendTests : IDisposable
         await shell.RecommendLoading;
         Assert.Equal(2, ShelvesOf(shell, work).Count);
         Assert.False(shell.HasRecommendHidden);
+    }
+
+    /// <summary>
+    /// 2026-12-23 ユーザー希望「おすすめを改良したい。メディア別に分けるとか」「１０個を上限にして」:
+    /// 続きと新刊の下に、メディアごとの段をメディア別と同じ順で出す。どの段も 10 件まで。段はメディアごとに隠せる。
+    /// </summary>
+    [Fact]
+    public async Task Shelves_AreSplitByMedia_WithTenAtMost()
+    {
+        var all = _library.ListWorks();
+        _library.SetFavorite([.. all], true);
+        foreach (var work in all)
+            _library.SaveProgress(work, 1, 95_000);
+        _days = 200; // 開いてから 90 日以上たった
+        var shell = Shell();
+        await Open(shell);
+        var media = shell.Recommendations.Where(r => r.Media is not null).ToList();
+        Assert.True(media.Count >= 3);
+        Assert.Equal(shell.NavItems.Where(n => n.IsMedia && media.Exists(r => r.Media == n)).Select(n => n.Label), media.Select(r => r.Title));
+        Assert.All(media, r => Assert.All(r.Tiles, t => Assert.True(r.Media!.Filter!(t.Row!.Work))));
+        Assert.All(shell.Recommendations, r => Assert.InRange(r.Tiles.Count, 1, 10));
+        Assert.Equal(media.Sum(r => r.Tiles.Count), media.SelectMany(r => r.Tiles).Select(t => t.Row!.Work.Id).Distinct().Count()); // 2 つの段に同じ作品は出さない
+
+        shell.HideRecommendShelfCommand.Execute(media[0]);
+        await shell.RecommendLoading;
+        Assert.DoesNotContain(shell.Recommendations, r => r.Key == media[0].Key);
+        Assert.Contains($"「{media[0].Title}」の段", shell.RecommendHiddenText);
+    }
+
+    /// <summary>メディアに分ける前の版が、その日の並びを決めたあとでも、分けて選び直す。</summary>
+    [Fact]
+    public async Task PicksFromTheOldVersion_AreMadeAgain()
+    {
+        _library.SetFavorite([Work("架空の画集")], true);
+        _store.SaveRecommendDay(DateOnly.FromDateTime(_library.UtcNow().ToLocalTime()), new Dictionary<string, List<string>> { [LibraryService.RarelyShelf] = [Work("架空の画集").Id] });
+        var shell = Shell();
+        await Open(shell);
+        Assert.Equal([Work("架空の画集").Id], Ids(shell, rarely: true));
     }
 
     [Fact]

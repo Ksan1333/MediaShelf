@@ -3,10 +3,10 @@ using MediaShelf.Core.Jobs;
 
 namespace MediaShelf.App.Diagnostics;
 
-/// <summary>裏の作業の列の見本（架空の作業。--dialog jobs で開いた列、jobs-closed で閉じた列、jobs-ended で全部終わった列）。</summary>
+/// <summary>裏の作業の列の見本（架空の作業。--dialog jobs で全部の一覧、jobs-closed で動いている分、jobs-small で 1 行、jobs-moved で左上へ動かしたもの、jobs-ended で全部終わった列）。</summary>
 internal static class DemoJobs
 {
-    public static void Pose(ShellViewModel shell, bool open)
+    public static void Pose(ShellViewModel shell, JobPanelSize size)
     {
         var queue = shell.Jobs.Queue;
         var (disk, other) = (JobResource.Disk(901, false, "ディスク D:（HDD）"), JobResource.Disk(902, true, "ディスク F:（SSD）"));
@@ -32,7 +32,7 @@ internal static class DemoJobs
         Wait(() => same.State == JobState.Waiting && done.IsEnded);
         queue.SetConditions(new() { Gaming = true });
         queue.AddOnce("登録した作品に AI のタグを付ける", JobPriority.New, Work(other, 18, "24 / 130 件"));
-        shell.Jobs.IsOpen = open;
+        shell.Jobs.Resize(size);
         shell.Jobs.Update();
     }
 
@@ -42,7 +42,7 @@ internal static class DemoJobs
         var job = shell.Jobs.Queue.AddOnce("重複ファイル 12 件をごみ箱へ移す", JobPriority.Started, _ => Task.CompletedTask);
         SpinWait.SpinUntil(() => job.IsEnded, TimeSpan.FromSeconds(5));
         shell.BeginActivity("「架空のゲーム」を展開中…").Percent = 40;
-        shell.Jobs.IsOpen = true;
+        shell.Jobs.Resize(JobPanelSize.Large);
         shell.Jobs.Update();
     }
 }

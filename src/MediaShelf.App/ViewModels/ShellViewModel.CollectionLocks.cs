@@ -182,6 +182,7 @@ public partial class ShellViewModel
         foreach (var shell in Group?.Shells ?? [this])
         {
             shell.OnPropertyChanged(nameof(HasOpenedLock));
+            shell.ReadPlaceNames();
             if (shell.IsFolderMode)
                 shell.ReloadDiskForLocks();
             shell.RefreshRecommend();

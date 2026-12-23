@@ -734,7 +734,7 @@
         </MenuItem>
         <Separator />
         <!-- それぞれだけの操作 -->
-        <!-- 2026-12-16: サイドバーのお気に入り（エクスプローラーのクイック アクセスのピン留め）に付ける・外す -->
+        <!-- サイドバーのピン留め（フォルダーはエクスプローラーのクイック アクセス。2026-12-23 からメディア・作者・タグも） -->
         <MenuItem Header="{Binding PlacementTarget.Tag.CardPinText, RelativeSource={RelativeSource AncestorType=ContextMenu}}" CommandParameter="pin"
                   Visibility="{Binding PlacementTarget.Tag.CardCanPin, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVisibility}}"
                   Command="{Binding PlacementTarget.Tag.CardActionCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}">

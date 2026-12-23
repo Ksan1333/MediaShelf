@@ -90,7 +90,7 @@
                 </DataTemplate.Triggers>
             </DataTemplate>
 
-            <!-- 見出し（お気に入り・ライブラリ・集める・作る・ツール・PC） -->
+            <!-- 見出し（ピン留め・ライブラリ・集める・作る・ツール・PC） -->
             <DataTemplate x:Key="SideSectionHeader">
                 <StackPanel x:Name="Header">
                     <Border Height="1" Margin="8,7,8,0" Background="{DynamicResource BorderBrush}" />
@@ -231,7 +231,7 @@
                     <StackPanel Visibility="{Binding HasPinnedFolders, Converter={StaticResource BoolToVisibility}}">
                         <StackPanel Style="{StaticResource SidebarExpandedOnly}">
                             <ContentControl Focusable="False" Content="{Binding PinnedSection}" ContentTemplate="{StaticResource SideSectionHeader}" />
-                            <TreeView x:Name="PinnedTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding PinnedFolders}" AutomationProperties.Name="お気に入りのフォルダー"
+                            <TreeView x:Name="PinnedTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding PinnedFolders}" AutomationProperties.Name="ピン留め"
                                       MaxHeight="{Binding ViewportHeight, ElementName=SideScroll}"
                                       AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop">
                                 <TreeView.Resources>

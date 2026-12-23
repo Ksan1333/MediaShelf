@@ -18,6 +18,8 @@ public enum SideNodeKind
     Media,
     /// <summary>作者別の作者（2026-11-13）。</summary>
     Author,
+    /// <summary>ピン留めした場所（フォルダーのほか。2026-12-23）。</summary>
+    Pin,
     /// <summary>開くまでの仮の行・「読み込んでいます…」。</summary>
     Placeholder,
 }
@@ -70,6 +72,9 @@ public sealed partial class SideTreeNode : ObservableObject
     public string? Glyph { get; init; }
 
     public bool HasGlyph => Glyph is not null;
+
+    /// <summary>押すと開く、ピン留めした場所（SideNodeKind.Pin の行）。</summary>
+    public PinnedPlace? Place { get; init; }
 
     /// <summary>2 行目の小さい文字（重複の「フォルダーの組」の「12 組・3.4 GB」。2026-11-20 重複画面の段階③）。</summary>
     public string? SubHeader { get; init; }
@@ -223,7 +228,7 @@ public sealed partial class ShellViewModel
         return node;
     }
 
-    /// <summary>画面の中のツリーで閉じてあるまとまり（お気に入り・登録したフォルダー・PC）。サイドバーの見出しは閉じない。</summary>
+    /// <summary>画面の中のツリーで閉じてあるまとまり（ピン留め・登録したフォルダー・PC）。サイドバーの見出しは閉じない。</summary>
     private readonly HashSet<string> _closedGroups = [];
 
     private static SideTreeNode FolderNode(string path, string name, string? toolTip = null, string? glyph = null) =>
@@ -314,11 +319,16 @@ public sealed partial class ShellViewModel
     /// <summary>左のツリーの行を選んだ: フォルダー・ドライブならそこを開く。タグならその作品、タグのまとまりならそのタグを右に並べる。</summary>
     public void OpenSideNode(SideTreeNode? node)
     {
+        if (node is { Place: not null })
+        {
+            OpenPin(node, newTab: false);
+            return;
+        }
         // 2026-11-27: サイドバーの下の段のフォルダーのツリーは、どの画面でも出ているので先に扱う（設定・バックアップの画面の節と取り違えない）
         if (node is { Kind: SideNodeKind.Folder or SideNodeKind.Drive, Key: { } diskPath })
         {
             foreach (var other in DiskNodes().Where(n => n.IsSelected && !ReferenceEquals(n, node)).ToList())
-                other.IsSelected = false; // お気に入りと PC は別のツリーなので、前に選んだほうを外す
+                other.IsSelected = false; // ピン留めと PC は別のツリーなので、前に選んだほうを外す
             OpenDiskNodeFromSidebar(FolderLocation.OnDisk(diskPath));
             return;
         }

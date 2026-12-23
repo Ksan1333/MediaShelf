@@ -53,6 +53,7 @@ public partial class ShellViewModel
     /// <summary>一覧を読み直す（見ていなければ何もしない）。</summary>
     private void RefreshCollections()
     {
+        ReadPlaceNames();
         if (IsCollectionsPage)
             CollectionsLoading = LoadCollectionsAsync();
         else if (IsCollectionView)

@@ -4,7 +4,7 @@ using MediaShelf.Platform;
 
 namespace MediaShelf.App.Diagnostics;
 
-/// <summary>見本の画面のお気に入り（架空のフォルダー。この PC のエクスプローラーのものは読まない）。</summary>
+/// <summary>見本の画面のピン留め（架空のフォルダー。この PC のエクスプローラーのものは読まない）。</summary>
 internal sealed class DemoPinnedFolders(string data) : IPinnedFolders
 {
     public IReadOnlyList<PinnedFolder> Read() =>

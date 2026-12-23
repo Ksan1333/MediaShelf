@@ -45,7 +45,11 @@ public partial class ShellTemplates : ResourceDictionary
     {
         // 押した・キーで動かしたときだけ開く（画面を移ったときに、今のタグの行を選び直したのでは開かない）
         if (e.NewValue is SideTreeNode node && Shell is { } shell && sender is TreeView tree && IsUserSelection(tree))
+        {
             shell.OpenSideNode(node);
+            if (node.Place is not null)
+                tree.Dispatcher.BeginInvoke(() => node.IsSelected = false); // 同じ場所を、もう一度押しても開けるように
+        }
     }
 
     /// <summary>
@@ -57,9 +61,26 @@ public partial class ShellTemplates : ResourceDictionary
         || (tree.IsKeyboardFocusWithin
             && new[] { Key.Up, Key.Down, Key.Left, Key.Right, Key.Home, Key.End, Key.PageUp, Key.PageDown }.Any(Keyboard.IsKeyDown));
 
+    /// <summary>「ピン留め」の行のメニュー（フォルダー画面にいる間のフォルダーは、一覧のカードと同じメニュー）。</summary>
+    internal static ContextMenu PinMenu(ShellViewModel shell, SideTreeNode pin, FrameworkElement at)
+    {
+        var menu = new ContextMenu { PlacementTarget = at, Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint, Style = PlainMenus.AppStyle(at) };
+        GalleryMenus.Add(menu, "開く", () => shell.OpenPin(pin, newTab: false));
+        GalleryMenus.Add(menu, "新しいタブで開く", () => shell.OpenPin(pin, newTab: true));
+        menu.Items.Add(new Separator());
+        GalleryMenus.Add(menu, ShellViewModel.UnpinText, () => shell.RemovePin(pin));
+        return menu;
+    }
+
     /// <summary>左のツリーの作者・タグの行の右クリック: カードと同じメニュー（2026-11-13 ユーザー希望「作者別とタグ別でも出るようにしてよ」）。</summary>
     private void OnSideTreeItemRightClick(object sender, MouseButtonEventArgs e)
     {
+        if (!e.Handled && sender is TreeViewItem { DataContext: SideTreeNode pin } row && Shell is { } owner && owner.IsPinRow(pin) && owner.CardForTreeNode(pin) is null)
+        {
+            e.Handled = true;
+            PinMenu(owner, pin, row).IsOpen = true;
+            return;
+        }
         if (e.Handled || sender is not TreeViewItem { DataContext: SideTreeNode node } item || Shell is not { } shell
             || shell.CardForTreeNode(node) is not { } card || Host!.TryFindResource("CardMenu") is not ContextMenu menu)
             return;

@@ -235,6 +235,8 @@ public sealed partial class ShellViewModel : ObservableObject
         DateRail = view.DateRail;
         _libraryHome.Path = string.IsNullOrWhiteSpace(view.LibraryHome) ? null : view.LibraryHome;
         _closedGroups.UnionWith(view.ClosedSideGroups ?? []);
+        _places = [.. view.PinnedPlaces ?? []];
+        Jobs.Restore(view.JobPanel);
         KeyMap = new KeyMap(view.Keys);
         _recentFolders.AddRange(view.RecentFolders ?? []);
         _lastDuplicates = view.LastDuplicates;
@@ -414,6 +416,8 @@ public sealed partial class ShellViewModel : ObservableObject
             DuplicateOffFolders: _duplicateOffFolders.Count > 0 ? [.. _duplicateOffFolders] : null,
             BackupOffPairs: _mirrorOffPairs.Count > 0 ? [.. _mirrorOffPairs] : null,
             RecentFolders: _recentFolders.Count > 0 ? [.. _recentFolders] : null,
+            JobPanel: Jobs.Look == new JobPanelLook() ? null : Jobs.Look,
+            PinnedPlaces: _places.Count > 0 ? [.. _places] : null,
             ClosedSideGroups: _closedGroups.Count > 0 ? [.. _closedGroups] : null,
             DuplicateRulesOff: DuplicateRulesOff(),
             DuplicateSimilarImages: FindSimilarImages,

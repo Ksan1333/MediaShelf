@@ -25,7 +25,7 @@ public sealed partial class ShellViewModel
         }
     }
 
-    private ScreenTab PlaceNow()
+    internal ScreenTab PlaceNow()
     {
         var place = new ScreenTab();
         CapturePlace(place);

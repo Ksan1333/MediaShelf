@@ -451,6 +451,10 @@ public static class SnapshotScenario
                     return MediaShelf.Playback.VideoFrames.Extract(sample, positions, outputs, 320, cancel);
                 },
             };
+            // 2026-12-23: フォルダーのほかのピン留め（メディア・作者・タグ）
+            if (!welcome)
+                shell.ChangePlaces([.. shell.NavItems.Where(n => n.Media is { Hidden: false }).Take(1).Select(n => new PinnedPlace(ShellViewModel.MediaHubLabel, n.Media!.Id)),
+                    ShellViewModel.AuthorPlace("架空の作者"), shell.PlaceOf(new TagItem(new("", "星空", 0, [])))!]);
             if (SnapshotOptions.CreatePages.Contains(options.Page) || options.SettingsTab == ShellViewModel.CreateSection
                 || options.Page == ShellViewModel.SitesLabel)
                 shell.Create = DemoKiln.Create(Path.Combine(temp, "ksan"), data, empty: options.SettingsTab == "準備"); // 2026-12-16: 作る
@@ -723,8 +727,10 @@ public static class SnapshotScenario
             }
             if (options.Dialog == "jobs-ended")
                 DemoJobs.PoseEnded(shell);
-            if (options.Dialog is "jobs" or "jobs-closed" or "rest-menu")
-                DemoJobs.Pose(shell, open: options.Dialog != "jobs-closed");
+            if (options.Dialog is "jobs" or "jobs-closed" or "jobs-small" or "jobs-moved" or "rest-menu")
+                DemoJobs.Pose(shell, options.Dialog switch { "jobs-closed" or "jobs-moved" => JobPanelSize.Normal, "jobs-small" => JobPanelSize.Small, _ => JobPanelSize.Large });
+            if (options.Dialog == "jobs-moved")
+                (shell.Jobs.X, shell.Jobs.Y) = (0, 0);
             if (options.Dialog == "ai-age"
                 && shell.Works.FirstOrDefault(w => w.Work.AiAgeRating == AgeRating.General && !w.Work.AgeRatingIsManual) is { } aiRated)
                 shell.SelectedItem = aiRated; // 右の欄の年齢区分に「一般（AI）」

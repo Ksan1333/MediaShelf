@@ -5,14 +5,14 @@ using MediaShelf.Platform;
 
 namespace MediaShelf.App.ViewModels;
 
-// ---- サイドバーの「お気に入り」（2026-12-16 ユーザー希望「エクスプローラーのお気に入りを引っ張ってきてほしいが、並び方は縦１列がいい」）----
+// ---- サイドバーの「ピン留め」（前は「お気に入り」。作品のお気に入りと紛らわしいので 2026-12-23 に名前を変えた）。2026-12-16 ユーザー希望「エクスプローラーのお気に入りを引っ張ってきてほしいが、並び方は縦１列がいい」 ----
 // エクスプローラーのクイック アクセスにピン留めしたフォルダーを、フォルダーのツリーのいちばん上に縦 1 列で出す。
 // 写しは持たない: ここで付ける・外すとエクスプローラーのものが変わり、エクスプローラーで変えたものは窓に戻ったときに読み直す。
 public sealed partial class ShellViewModel
 {
-    public const string PinnedGroup = "お気に入り";
+    public const string PinnedGroup = "ピン留め";
 
-    /// <summary>お気に入りの元（null なら出さない）。</summary>
+    /// <summary>フォルダーのピン留めの元（null なら出さない）。</summary>
     public IPinnedFolders? PinnedSource { get; init; }
 
     private IReadOnlyList<PinnedFolder> _pinned = [];
@@ -21,10 +21,10 @@ public sealed partial class ShellViewModel
 
     private DateTime _pinnedReadAt;
 
-    /// <summary>お気に入りを読み終わるまで（テスト・画面の書き出し用）。</summary>
+    /// <summary>フォルダーのピン留めを読み終わるまで（テスト・画面の書き出し用）。</summary>
     public Task PinnedLoading => _pinnedTask;
 
-    /// <summary>お気に入りを裏で読み直し、変わっていたらツリーに出す。窓に戻るたびに呼ばれるので、すぐ前に読んでいれば読まない。</summary>
+    /// <summary>フォルダーのピン留めを裏で読み直し、変わっていたらツリーに出す。窓に戻るたびに呼ばれるので、すぐ前に読んでいれば読まない。</summary>
     public Task RefreshPinnedAsync(bool force = false)
     {
         if (PinnedSource is not { } source || !_pinnedTask.IsCompleted || (!force && DateTime.UtcNow - _pinnedReadAt < TimeSpan.FromSeconds(5)))
@@ -42,7 +42,7 @@ public sealed partial class ShellViewModel
         }
     }
 
-    /// <summary>ツリーのお気に入りのまとまりだけを差し替える（ほかの開いた枝はそのまま）。</summary>
+    /// <summary>ツリーのピン留めのまとまりだけを差し替える（ほかの開いた枝はそのまま）。</summary>
     private void ShowPinned()
     {
         if (_diskTree is null)
@@ -61,9 +61,11 @@ public sealed partial class ShellViewModel
         RaiseSideFolders();
     }
 
-    private SideTreeNode? BuildPinnedNode() => _pinned.Count == 0 ? null
-        : GroupNode(PinnedGroup, [.. _pinned.Select(p => FolderNode(p.Path, p.Name, toolTip: p.Path, glyph: PlaceGlyph(p.Path)))],
-            "エクスプローラーのクイック アクセスにピン留めしたフォルダー", "\uE734");
+    private SideTreeNode? BuildPinnedNode()
+    {
+        List<SideTreeNode> rows = [.. _pinned.Select(p => FolderNode(p.Path, p.Name, toolTip: p.Path, glyph: PlaceGlyph(p.Path))), .. _places.Select(PlaceNode).OfType<SideTreeNode>()];
+        return rows.Count == 0 ? null : GroupNode(PinnedGroup, rows, "ピン留めした場所（フォルダーは、エクスプローラーのクイック アクセスと同じもの）", "\uE718");
+    }
 
     /// <summary>デスクトップ・ダウンロードなどの、決まった場所のアイコン（ほかはフォルダー）。</summary>
     internal static string? PlaceGlyph(string path)
@@ -81,13 +83,13 @@ public sealed partial class ShellViewModel
         return places.FirstOrDefault(p => p.Path.Length > 0 && SamePath(p.Path, path)).Glyph;
     }
 
-    // ---- 右クリックの「お気に入りに追加・から外す」 ----
+    // ---- 右クリックの「サイドバーにピン留め」「ピン留めを外す」 ----
 
     private string? MenuFolderPath => _menuCard is FolderItem { Location: { IsDisk: true, Path.Length: > 0 } location } ? location.Path : null;
 
-    public bool CardCanPin => PinnedSource is not null && MenuFolderPath is not null;
+    public bool CardCanPin => PlaceOf(_menuCard) is not null || (PinnedSource is not null && MenuFolderPath is not null);
 
-    public string CardPinText => IsPinned(MenuFolderPath) ? "お気に入りから外す" : "お気に入りに追加";
+    public string CardPinText => PlaceOf(_menuCard) is { } place ? PinTextOf(place) : IsPinned(MenuFolderPath) ? UnpinText : PinText;
 
     private bool IsPinned(string? path) => path is not null && _pinned.Any(p => SamePath(p.Path, path));
 
@@ -99,8 +101,8 @@ public sealed partial class ShellViewModel
         var done = await Task.Run(() => source.Set(path, pin));
         await _pinnedTask;
         await RefreshPinnedAsync(force: true);
-        StatusText = !done ? $"「{DiskName(path)}」をお気に入り{(pin ? "に追加" : "から外すことが")}できませんでした"
-            : pin ? $"「{DiskName(path)}」をお気に入りに追加しました（エクスプローラーのクイック アクセスにも出ます）"
-            : $"「{DiskName(path)}」をお気に入りから外しました（エクスプローラーのクイック アクセスからも外れます）";
+        StatusText = !done ? $"「{DiskName(path)}」{(pin ? "をピン留め" : "のピン留めを外すことが")}できませんでした"
+            : pin ? $"「{DiskName(path)}」をサイドバーにピン留めしました（エクスプローラーのクイック アクセスにも出ます）"
+            : $"「{DiskName(path)}」のピン留めを外しました（エクスプローラーのクイック アクセスからも外れます）";
     }
 }

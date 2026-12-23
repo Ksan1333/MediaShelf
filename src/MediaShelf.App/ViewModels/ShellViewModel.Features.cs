@@ -169,6 +169,8 @@ public partial class ShellViewModel
         if (SelectedNav is { } shown && !IsNavReachable(shown))
             SelectedNav = _nav.First(n => n.IsHome);
         RaisePageTabs();
+        if (_places.Count > 0)
+            ShowPinned(); // 切った機能の画面のピン留めは出さない
         _settingsTree = null;
         OnPropertyChanged(nameof(SettingsTree));
         Home.RaiseFeatures();

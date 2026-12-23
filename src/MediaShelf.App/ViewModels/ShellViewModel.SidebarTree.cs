@@ -4,14 +4,14 @@ namespace MediaShelf.App.ViewModels;
 public sealed record SideSection(string Name);
 
 // ---- サイドバーのフォルダーと、画面の左の目次 ----
-// サイドバーはどの画面でも同じ並び: ホーム・お気に入り・ライブラリ・集める・作る・ツール・PC・設定
+// サイドバーはどの画面でも同じ並び: ホーム・ピン留め・ライブラリ・集める・作る・ツール・PC・設定
 // （2026-12-17 ユーザー希望「サイドバーを完全に固定にしよう」。前は下の段が、画面ごとにその画面の一覧に替わっていた）。
 // 設定の節・タグ・作者・重複の種類・バックアップの節は、画面の中の左（ScreenTreePane）に出す。
 public sealed partial class ShellViewModel
 {
     private const string PcGroup = "PC";
 
-    /// <summary>お気に入りのフォルダー（エクスプローラーのピン留め）。</summary>
+    /// <summary>ピン留め（エクスプローラーに留めたフォルダーと、MediaShelf で留めた場所）。</summary>
     public System.Collections.ObjectModel.ObservableCollection<SideTreeNode> PinnedFolders => FoldersOf(PinnedGroup);
 
     public bool HasPinnedFolders => PinnedFolders.Count > 0;

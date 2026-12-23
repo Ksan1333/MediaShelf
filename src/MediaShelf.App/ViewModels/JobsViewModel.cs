@@ -5,6 +5,20 @@ using MediaShelf.Core.Jobs;
 
 namespace MediaShelf.App.ViewModels;
 
+/// <summary>「裏の作業」の大きさ（2026-12-23 ユーザー希望「最大表示、最低限表示、最小表示に分けたい」）。</summary>
+public enum JobPanelSize
+{
+    /// <summary>「裏の作業 動いている 2・45%」の 1 行だけ。</summary>
+    Small,
+    /// <summary>動いている作業と、その進み具合。</summary>
+    Normal,
+    /// <summary>待っている・休んでいる・終わったものも、全部の一覧。</summary>
+    Large,
+}
+
+/// <summary>「裏の作業」の大きさと場所（X・Y は、空いている場所の中の割合。1・1 が右下）。settings.json の JobPanel。</summary>
+public sealed record JobPanelLook(JobPanelSize Size = JobPanelSize.Normal, double X = 1, double Y = 1);
+
 /// <summary>右下のパネルの「裏の作業」（docs/design/features/background-jobs.md）。列そのものは <see cref="JobQueue"/>。窓を分けても 1 つ。</summary>
 public sealed partial class JobsViewModel : ObservableObject
 {
@@ -33,27 +47,66 @@ public sealed partial class JobsViewModel : ObservableObject
 
     public IReadOnlyList<JobSection> Sections { get; }
 
-    /// <summary>列の欄を開いている（閉じている間は、今までどおり動いている作業だけのパネル）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ShowsHeader))]
-    public partial bool IsOpen { get; set; }
+    [NotifyPropertyChangedFor(nameof(IsOpen), nameof(IsSmall))]
+    [NotifyCanExecuteChangedFor(nameof(ShrinkCommand), nameof(GrowCommand))]
+    public partial JobPanelSize Size { get; private set; } = JobPanelSize.Normal;
+
+    /// <summary>全部の一覧を開いている。</summary>
+    public bool IsOpen => Size == JobPanelSize.Large;
+
+    /// <summary>1 行だけにしている。</summary>
+    public bool IsSmall => Size == JobPanelSize.Small;
+
+    /// <summary>置いた場所（空いている場所の中の割合）。</summary>
+    [ObservableProperty]
+    public partial double X { get; set; } = 1;
+
+    [ObservableProperty]
+    public partial double Y { get; set; } = 1;
+
+    /// <summary>大きさか場所を変えた（設定に書く）。</summary>
+    internal event Action? LookChanged;
+
+    internal JobPanelLook Look => new(Size, X, Y);
+
+    /// <summary>前の大きさと場所に戻す。</summary>
+    internal void Restore(JobPanelLook? look)
+    {
+        if (look is null)
+            return;
+        (Size, X, Y) = (Enum.IsDefined(look.Size) ? look.Size : JobPanelSize.Normal, Part(look.X), Part(look.Y));
+        static double Part(double value) => double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 1;
+    }
+
+    /// <summary>「－」: 1 段小さくする。</summary>
+    [RelayCommand(CanExecute = nameof(CanShrink))]
+    private void Shrink() => Resize(Size - 1);
+
+    private bool CanShrink => Size > JobPanelSize.Small;
+
+    /// <summary>「□」: 1 段大きくする。</summary>
+    [RelayCommand(CanExecute = nameof(CanGrow))]
+    private void Grow() => Resize(Size + 1);
+
+    private bool CanGrow => Size < JobPanelSize.Large;
+
+    internal void Resize(JobPanelSize size)
+    {
+        Size = size;
+        LookChanged?.Invoke();
+    }
+
+    /// <summary>つかんで動かし終えた。</summary>
+    internal void KeepPlace() => LookChanged?.Invoke();
 
     /// <summary>終わっていない作業がある（パネルを出す）。</summary>
     public bool HasWork => Running.Rows.Count + Waiting.Rows.Count + Resting.Rows.Count > 0;
 
-    /// <summary>見出し（一覧を開く・閉じる）を出すか。開いている間は、作業が全部なくなっても出す（閉じられるように）。</summary>
-    public bool ShowsHeader => HasWork || IsOpen;
-
     public bool IsRestingAll => Queue.IsRestingAll;
-
-    /// <summary>「動いている 2・待っている 4・休んでいる 1」（ない段は書かない）。全部なくなったら「終わった 3」。</summary>
-    public string Summary => string.Join("・", (HasWork ? [Running, Waiting, Resting] : new[] { Ended }).Where(s => s.Rows.Count > 0).Select(s => $"{s.Title} {s.Rows.Count:N0}"));
 
     /// <summary>並び・状態が変わったあと（画面のスレッドで呼ぶ）。</summary>
     internal event Action? Updated;
-
-    [RelayCommand]
-    private void ToggleOpen() => IsOpen = !IsOpen;
 
     /// <summary>「1 時間」（hour）・「今日はずっと」（today）・「再開するまで」。</summary>
     [RelayCommand]
@@ -99,8 +152,6 @@ public sealed partial class JobsViewModel : ObservableObject
         Resting.Show(this, jobs.Where(j => j.State == JobState.Resting));
         Ended.Show(this, jobs.Where(j => j.IsEnded).OrderByDescending(j => j.UpdatedUtc));
         OnPropertyChanged(nameof(HasWork));
-        OnPropertyChanged(nameof(ShowsHeader));
-        OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(IsRestingAll));
         Updated?.Invoke();
     }

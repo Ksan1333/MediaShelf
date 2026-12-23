@@ -20,6 +20,7 @@ public sealed class ActivitiesViewModel : ObservableObject
     public StatusActivity Begin(string text, ICommand? cancel = null, ICommand? open = null, string? openTip = null, string openText = "開く")
     {
         var activity = new StatusActivity(text) { Cancel = cancel, Open = open, OpenTip = openTip, OpenText = openText };
+        activity.PropertyChanged += OnActivityChanged;
         Items.Add(activity);
         OnPropertyChanged(nameof(HasItems));
         return activity;
@@ -28,8 +29,18 @@ public sealed class ActivitiesViewModel : ObservableObject
     public void End(StatusActivity activity)
     {
         activity.IsDone = true;
+        activity.PropertyChanged -= OnActivityChanged;
         Items.Remove(activity);
         OnPropertyChanged(nameof(HasItems));
+    }
+
+    /// <summary>作業の割合か種類が変わった（1 行にまとめた文を書き直す）。</summary>
+    internal event Action? Progressed;
+
+    private void OnActivityChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(StatusActivity.Percent) or nameof(StatusActivity.IsQueued))
+            Progressed?.Invoke();
     }
 }
 
