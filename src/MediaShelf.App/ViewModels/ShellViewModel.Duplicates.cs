@@ -1326,15 +1326,8 @@ public partial class ShellViewModel
     [RelayCommand]
     private void OpenDuplicateFile(DuplicateFileRow? row)
     {
-        if (row is null)
-            return;
-        var (name, path) = (row.Name, row.File.FullPath);
-        OpenInBackground(() => _opener.Open(path), result => result switch // 2026-11-20 フリーズ対策 #3: 確かめと起動は裏で
-        {
-            OpenResult.Opened => $"「{name}」を開きました",
-            OpenResult.NotFound => $"見つかりません: {path}",
-            _ => $"開けませんでした: {path}",
-        });
+        if (row is not null)
+            OpenFileOrInApp(row.File.FullPath);
     }
 
     [RelayCommand]

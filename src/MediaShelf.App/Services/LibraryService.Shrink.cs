@@ -34,7 +34,7 @@ public sealed record ShrinkProgress(int Done, int Total, double? Part, string Pa
 public sealed record ShrinkRun(IReadOnlyList<ShrinkJob> Done, IReadOnlyList<(string Path, string Problem)> Failed, bool Cancelled);
 
 /// <summary>「変換前」に残している元のファイル。FullPath は、ドライブがつながっていなければ null。</summary>
-/// <param name="MadeFullPath">変換したファイル（ドライブがつながっていなければ null）。</param>
+/// <param name="MadeFullPath">変換したファイルの今の場所（ドライブがつながっていなければ null）。</param>
 public sealed record KeptOriginal(ShrinkJob Job, string? FullPath, string? MadeFullPath = null);
 
 /// <summary>「試しに変換」の結果。前と後の絵（PNG）と、全部を変換したときの大きさの見込み。</summary>
@@ -408,7 +408,7 @@ public sealed partial class LibraryService
                 store.DeleteShrinkJob(job.Id); // 移す前に落ちたか、持ち主が自分で消した・戻した
                 continue;
             }
-            kept.Add(new(job, full, full is null ? null : OnVolume(job, job.MadePath)));
+            kept.Add(new(job, full, full is null ? null : FindMade(job) ?? OnVolume(job, job.MadePath)));
         }
         return (kept, jobs.Where(j => j.State == ShrinkState.Deleted).Sum(j => j.SizeBefore - j.SizeAfter));
     }

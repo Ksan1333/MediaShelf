@@ -316,7 +316,7 @@ public sealed partial class ShellViewModel
     private void OpenShrinkFile(ShrinkFileRow? row)
     {
         if (row?.FilePath is { } path)
-            OpenShrinkPath(path);
+            OpenFileOrInApp(path);
         else if (row is ShrinkKeptRow)
             StatusText = "ドライブがつながっていません";
     }
@@ -326,7 +326,7 @@ public sealed partial class ShellViewModel
     private void OpenShrinkOriginal(ShrinkKeptRow? row)
     {
         if (row?.OriginalPath is { } path)
-            OpenShrinkPath(path);
+            OpenFileOrInApp(path);
         else if (row is not null)
             StatusText = "ドライブがつながっていません";
     }
@@ -336,17 +336,6 @@ public sealed partial class ShellViewModel
     {
         if (row?.FilePath is { } path)
             ShowPlaceOf(path);
-    }
-
-    private void OpenShrinkPath(string path)
-    {
-        var name = Path.GetFileName(path);
-        OpenInBackground(() => _opener.Open(path), result => result switch
-        {
-            OpenResult.Opened => $"「{name}」を開きました",
-            OpenResult.NotFound => $"見つかりません: {path}",
-            _ => $"開けませんでした: {path}",
-        });
     }
 
     // ---- 調べるフォルダー ----

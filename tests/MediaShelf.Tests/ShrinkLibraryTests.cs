@@ -160,6 +160,7 @@ public sealed class ShrinkLibraryTests : IDisposable
         Assert.Equal(1000, new FileInfo(source).Length);
         var work = Work("架空の海");
         Assert.Null(_library.ApplyName(work, _library.GetRoots(), "架空の山"));
+        Assert.Equal(Path.Combine(_drive, "架空の山.mp4"), Assert.Single(_library.GetKeptOriginals().Kept).MadeFullPath); // 一覧から開くのも、今の名前のもの
         Assert.Empty(_library.RestoreOriginals([job.Id]).Failed);
         Assert.Equal(bytes, File.ReadAllBytes(Path.Combine(_drive, "架空の山.mp4"))); // 今の名前のまま、中身だけ戻る
         Assert.Equal((work.Id, 4000L), (Work("架空の山").Id, Work("架空の山").SizeBytes));
@@ -364,6 +365,56 @@ public sealed class ShrinkLibraryTests : IDisposable
         finally
         {
             ShellViewModel.ScreenSize = before;
+        }
+    }
+
+    /// <summary>
+    /// 2026-12-23 ユーザー「容量を減らすの元に戻せるもののところをダブルクリックしても開けない」:
+    /// 既定のアプリが MediaShelf 自身のときは、アプリの中で開く。閉じると「容量を減らす」に戻る。
+    /// </summary>
+    [Fact]
+    public void Page_DoubleClickOpensInTheApp_WhenMediaShelfIsTheDefaultApp() => UiThread.Run(async () =>
+    {
+        var picture = Write(@"絵\架空の絵.png");
+        Register();
+        Assert.Single(Shrink(picture, ShrinkKind.Picture).Done);
+        var started = new List<string>();
+        var opener = new ShellFileOpener(info => { started.Add(info.FileName); return null; }, _ => @"C:\架空\MediaShelf.exe");
+        var shell = new ShellViewModel(_library, opener, new Dialogs(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        TestShell.Flat(shell);
+        shell.Reload();
+        shell.SetFeature(Feature.Shrink, true);
+        var view = new MediaShelf.App.Views.ShellView { DataContext = shell };
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsShrink);
+        await shell.ShrinkLoading;
+        UiThread.Layout(view, 1280, 1400);
+        var row = Assert.Single(shell.KeptOriginals);
+        var name = Descendants(view).OfType<System.Windows.Controls.TextBlock>().First(t => t.DataContext == row && t.Text == row.Name);
+        var press = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = System.Windows.Input.Mouse.MouseDownEvent };
+        typeof(System.Windows.Input.MouseButtonEventArgs).GetProperty("ClickCount")!.SetValue(press, 2);
+        name.RaiseEvent(press);
+        await shell.ShellOpening;
+        Assert.True(shell.IsViewerOpen, shell.StatusText);
+        Assert.EndsWith("架空の絵.webp", shell.ActionWork!.Work.SourcePath);
+        shell.CloseViewerCommand.Execute(null);
+        Assert.Equal((false, true), (shell.IsViewerOpen, shell.IsShrinkPage));
+
+        shell.OpenShrinkOriginalCommand.Execute(row); // 右クリックの「変換前を開く」
+        await shell.ShellOpening;
+        Assert.True(shell.IsViewerOpen, shell.StatusText);
+        Assert.EndsWith(@"変換前\絵\架空の絵.png", shell.ActionWork!.Work.SourcePath);
+        shell.CloseViewerCommand.Execute(null);
+        Assert.Empty(started); // MediaShelf をもう 1 つ起動しない
+    });
+
+    private static IEnumerable<System.Windows.DependencyObject> Descendants(System.Windows.DependencyObject node)
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(node); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(node, i);
+            yield return child;
+            foreach (var inner in Descendants(child))
+                yield return inner;
         }
     }
 
