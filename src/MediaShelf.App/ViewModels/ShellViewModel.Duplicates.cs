@@ -624,6 +624,10 @@ public partial class ShellViewModel
     [ObservableProperty]
     public partial double DuplicateProgressPercent { get; private set; }
 
+    /// <summary>今読んでいるファイルの進み具合（全体を読む手順だけ。ほかの手順は 1 件が一瞬なので null）。</summary>
+    [ObservableProperty]
+    public partial double? DuplicateFilePercent { get; private set; }
+
     [ObservableProperty]
     public partial bool IsDuplicateProgressIndeterminate { get; private set; }
 
@@ -855,7 +859,7 @@ public partial class ShellViewModel
         DuplicateProgressDetail = "";
         DuplicateProgressCurrent = "";
         _duplicateStepStart = null;
-        DuplicateProgressPercent = 0;
+        (DuplicateProgressPercent, DuplicateFilePercent) = (0, null);
         RaiseDuplicateState();
         var activity = BeginActivity("重複を探しています…", CancelDuplicatesCommand);
         JobTurns? running = null;
@@ -866,9 +870,9 @@ public partial class ShellViewModel
                 ShowDuplicateProgress(p);
                 // 右下のパネル: 手順・割合・件数と残り時間（重複の画面と同じ内容）
                 activity.Text = $"重複を探しています（手順 {p.Step} / {_duplicateSteps} {p.Phase}）";
-                activity.Percent = p.TotalFiles == 0 ? null : Percent(p);
+                activity.Show(p.TotalFiles == 0 ? null : Percent(p), p.File, p.TotalFiles > 1);
                 activity.Detail = DuplicateProgressDetail;
-                running?.Report(activity.Percent, $"手順 {p.Step} / {_duplicateSteps} {p.Phase}");
+                running?.Report(activity.Percent, $"手順 {p.Step} / {_duplicateSteps} {p.Phase}", p.File, p.TotalFiles > 1);
             });
             // 裏の作業の列に乗せる（1 ファイルごとに順番をもらう。同じディスクを読むほかの作業とは、かわりばんこにならない）
             DuplicateScan? scan = null;
@@ -954,7 +958,7 @@ public partial class ShellViewModel
         }
         var percent = Percent(p);
         IsDuplicateProgressIndeterminate = false;
-        DuplicateProgressPercent = percent;
+        (DuplicateProgressPercent, DuplicateFilePercent) = (percent, p.File);
         DuplicateProgressText = $"{step}{p.Phase}　{Math.Floor(percent):0}%";
         var parts = new List<string> { $"{p.DoneFiles:N0} / {p.TotalFiles:N0} 件" };
         if (p.TotalBytes > 0)
@@ -1415,12 +1419,12 @@ public partial class ShellViewModel
             {
                 JobTurns? running = null;
                 ExceptionDispatchInfo? thrown = null;
-                var progress = new ThrottledProgress<(int Done, int Total, string Current)>(p =>
+                var progress = new ThrottledProgress<DuplicateRecycleProgress>(p =>
                 {
                     activity.Text = $"重複ファイルをごみ箱へ移しています（{p.Done:N0} / {p.Total:N0} 件）";
                     activity.Detail = p.Current;
-                    activity.Percent = p.Total == 0 ? 0 : 100.0 * p.Done / p.Total;
-                    running?.Report(activity.Percent, $"{p.Done:N0} / {p.Total:N0} 件");
+                    activity.Show(p.Percent, p.File, p.Total > 1);
+                    running?.Report(p.Percent, $"{p.Done:N0} / {p.Total:N0} 件", p.File, p.Total > 1);
                 });
                 var job = Jobs.Queue.AddOnce($"重複ファイル {removals.Count:N0} 件をごみ箱へ移す", JobPriority.Started, turns =>
                 {

@@ -425,7 +425,7 @@ public sealed partial class ShellViewModel
             activity.Text = state.Waiting
                 ? $"AI のタグを保存するのを待っています（ライブラリが使用中・走査中など）… {state.Done:N0} / {state.Total:N0}"
                 : $"AI でタグを付けています… {state.Done:N0} / {state.Total:N0}";
-            activity.Percent = state.Total == 0 ? 0 : 100.0 * state.Done / state.Total;
+            activity.Show(state.Total == 0 ? 0 : 100.0 * state.Done / state.Total, null, state.Total > 1);
         });
         IProgress<(int Done, int Total, bool Waiting)> report = progress;
         var (done, added, failed) = (0, 0, 0);
@@ -580,7 +580,7 @@ public sealed partial class ShellViewModel
                 if (pending.Count + loose.Count >= AiTagBatch)
                     added += Save(() => report.Report((waitingAt, works.Count, true)));
                 report.Report((done, works.Count, false));
-                turns.Report(100.0 * done / total, $"{done:N0} / {total:N0} 件");
+                turns.Report(100.0 * done / total, $"{done:N0} / {total:N0} 件", null, total > 1);
             }
             if (pending.Count + loose.Count > 0)
                 added += Save(() => report.Report((done, works.Count, true)));

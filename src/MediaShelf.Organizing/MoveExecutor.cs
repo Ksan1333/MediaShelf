@@ -52,9 +52,9 @@ public readonly record struct CopyProgress(CopyPhase Phase, long Done, long Tota
 /// <summary>
 /// 1 ファイルずつのコピー（<see cref="MoveExecutor.CopyFiles"/>。2026-11-20 完全バックアップの改善の段階②）の進み具合。
 /// Index はいま扱っているファイル（渡した一覧の中の位置）、Done は済んだ（確定した・できなかった）ファイルの数、Copied・Verified は写した・照合した大きさの合計。
-/// Flushed・Batch は書き込みを確定している間の、まとめた分の中の確定した大きさと、まとめた分の大きさ。
+/// Flushed・Batch は書き込みを確定している間の、まとめた分の中の確定した大きさと、まとめた分の大きさ。FileDone・FileSize は、いまのファイルの写した（照合した）大きさと、その大きさ。
 /// </summary>
-public readonly record struct FilesCopyProgress(CopyPhase Phase, int Index, int Done, long Copied, long Verified, long Flushed = 0, long Batch = 0);
+public readonly record struct FilesCopyProgress(CopyPhase Phase, int Index, int Done, long Copied, long Verified, long Flushed = 0, long Batch = 0, long FileDone = 0, long FileSize = 0);
 
 /// <summary>
 /// 1 ファイルずつのコピーの 1 件の結果。Copied なら確定した（Bytes は写した大きさ、Sha256 は写しながら求めた元の SHA-256）。
@@ -504,7 +504,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
             meter.Done(index);
         }
 
-        foreach (var (index, _) in batch)
+        foreach (var (index, size) in batch)
         {
             if (cancellationToken.IsCancellationRequested)
             {
@@ -515,7 +515,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(move.To)!);
-                var hash = CopyWithHash(move.From, move.To + PartialSuffix, read => meter.Copied(index, read), cancellationToken);
+                var hash = CopyWithHash(move.From, move.To + PartialSuffix, read => meter.Copied(index, read, size), cancellationToken);
                 copiedFiles.Add((index, hash));
                 AfterFileCopied?.Invoke(move.To + PartialSuffix);
             }
@@ -565,7 +565,7 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
                 {
                     length = new FileInfo(partial).Length;
                     error = length != new FileInfo(move.From).Length ? "大きさが違います"
-                        : hash.AsSpan().SequenceEqual(HashWithProgress(partial, read => meter.Verified(index, read), finishing)) ? null
+                        : hash.AsSpan().SequenceEqual(HashWithProgress(partial, read => meter.Verified(index, read, length), finishing)) ? null
                         : "SHA-256 が違います";
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -614,20 +614,28 @@ public sealed class MoveExecutor(OperationJournal journal, IMoveEnvironment? env
         private int _done;
         private long _copied;
         private long _verified;
+        private (CopyPhase Phase, int Index, long Done) _file;
 
-        public void Copied(int index, int bytes)
+        /// <summary>いまのファイルの、写した（照合した）大きさ。</summary>
+        private long InFile(CopyPhase phase, int index, int bytes)
+        {
+            _file = (phase, index, (_file.Phase, _file.Index) == (phase, index) ? _file.Done + bytes : bytes);
+            return _file.Done;
+        }
+
+        public void Copied(int index, int bytes, long size)
         {
             _copied += bytes;
-            progress?.Report(new FilesCopyProgress(CopyPhase.Copy, index, _done, _copied, _verified));
+            progress?.Report(new FilesCopyProgress(CopyPhase.Copy, index, _done, _copied, _verified, FileDone: InFile(CopyPhase.Copy, index, bytes), FileSize: size));
         }
 
         public void Flushing(int index, long flushed, long batch) =>
             progress?.Report(new FilesCopyProgress(CopyPhase.Flush, index, _done, _copied, _verified, flushed, batch));
 
-        public void Verified(int index, int bytes)
+        public void Verified(int index, int bytes, long size)
         {
             _verified += bytes;
-            progress?.Report(new FilesCopyProgress(CopyPhase.Verify, index, _done, _copied, _verified));
+            progress?.Report(new FilesCopyProgress(CopyPhase.Verify, index, _done, _copied, _verified, FileDone: InFile(CopyPhase.Verify, index, bytes), FileSize: size));
         }
 
         public void Done(int index)

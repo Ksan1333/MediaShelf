@@ -789,7 +789,7 @@ public static class SnapshotScenario
                 var progress = new MediaShelf.App.Services.VolumeMergeProgress(2, 240, "架空の本", "書き込み", "架空の本_v02-03.rar", 1229 * mb, 5324 * mb, 5427 * mb, 63488 * mb);
                 var merge = shell.BeginActivity(ShellViewModel.VolumeMergeText(progress, TimeSpan.FromMinutes(20)), shell.ScanAllCancelCommand);
                 merge.Detail = ShellViewModel.VolumeMergeDetail(progress);
-                merge.Percent = ShellViewModel.VolumeMergePercent(progress);
+                merge.Show(100.0 * progress.OverallDone / progress.OverallTotal, ShellViewModel.VolumeMergePercent(progress), many: true);
                 shell.StatusText = "「架空の短編」をフォルダー「架空の短編」にまとめました（2 / 240 シリーズ）";
             }
             if (options.Dialog == "activities")

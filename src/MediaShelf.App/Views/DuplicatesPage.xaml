@@ -174,8 +174,8 @@
                 <StackPanel>
                     <TextBlock x:Name="DuplicateProgressHeading" FontSize="15" FontWeight="SemiBold" Text="{Binding DuplicateProgressText}" />
                     <TextBlock Margin="0,3,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DuplicateProgressDetail}" />
-                    <ProgressBar Margin="0,10,0,8" Style="{StaticResource ThinProgressBar}" Value="{Binding DuplicateProgressPercent, Mode=OneWay}"
-                                 IsIndeterminate="{Binding IsDuplicateProgressIndeterminate, Mode=OneWay}" />
+                    <views:ProgressBars Margin="0,10,0,8" Percent="{Binding DuplicateProgressPercent, Mode=OneWay}" FilePercent="{Binding DuplicateFilePercent, Mode=OneWay}"
+                                        IsMany="True" IsFlowing="{Binding IsDuplicateProgressIndeterminate, Mode=OneWay}" />
                     <TextBlock FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding DuplicateProgressCurrent}" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Border>

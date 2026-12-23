@@ -158,6 +158,10 @@ public sealed partial class JobRow(JobsViewModel owner, BackgroundJob job) : Obs
 
     public bool HasPercent => !Job.IsEnded && Job.Percent is not null;
 
+    public double? FilePercent => Job.FilePercent;
+
+    public bool IsMany => Job.IsMany;
+
     /// <summary>進み具合と、待っている・休んでいる・止まった理由。</summary>
     public string Detail => string.Join("・", new[]
     {

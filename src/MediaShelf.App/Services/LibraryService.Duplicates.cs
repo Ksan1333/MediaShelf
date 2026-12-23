@@ -158,6 +158,12 @@ public sealed record DuplicateRemoval(DuplicateFile File, IReadOnlyList<Duplicat
 
 public sealed record DuplicateRecycleFailure(DuplicateFile File, string Reason);
 
+/// <summary>ごみ箱へ移している進み具合。File は、今のファイルを残す側と読み比べた割合（0〜100）。</summary>
+public sealed record DuplicateRecycleProgress(int Done, int Total, string Current, double File)
+{
+    public double Percent => Total == 0 ? 0 : Done >= Total ? 100 : 100 * (Done + (File / 100)) / Total;
+}
+
 public sealed record DuplicateRecycleResult(IReadOnlyList<DuplicateFile> Recycled, IReadOnlyList<DuplicateRecycleFailure> Failed,
     IReadOnlyList<string> RemovedWorkIds, bool Cancelled, string? DatabaseError);
 
@@ -408,7 +414,7 @@ public sealed partial class LibraryService
     /// （残すファイルがない・違う・読めないときは移さない）。保管フォルダーのファイルは移さない。完全削除はしない。
     /// ライブラリのファイルなら、ライブラリからも除く。
     /// </summary>
-    public DuplicateRecycleResult RecycleDuplicates(IReadOnlyList<DuplicateRemoval> removals, IProgress<(int Done, int Total, string Current)>? progress = null,
+    public DuplicateRecycleResult RecycleDuplicates(IReadOnlyList<DuplicateRemoval> removals, IProgress<DuplicateRecycleProgress>? progress = null,
         CancellationToken cancellationToken = default, JobReads? reads = null) => reads is null
         ? ChangingFiles(() => RecycleDuplicatesCore(removals, progress, cancellationToken, null))
         : RecycleDuplicatesCore(removals, progress, cancellationToken, reads);
@@ -417,7 +423,7 @@ public sealed partial class LibraryService
     /// 裏の作業の列に乗せるとき: 1 件ごとに、先にディスクの順番、次に鍵（ChangingFiles）をもらう。鍵を持ったまま順番を待つと、ほかの削除や移動まで待たせる。
     /// 始まる前に止めると OperationCanceledException。
     /// </param>
-    private DuplicateRecycleResult RecycleDuplicatesCore(IReadOnlyList<DuplicateRemoval> removals, IProgress<(int Done, int Total, string Current)>? progress,
+    private DuplicateRecycleResult RecycleDuplicatesCore(IReadOnlyList<DuplicateRemoval> removals, IProgress<DuplicateRecycleProgress>? progress,
         CancellationToken cancellationToken, JobReads? reads)
     {
         T Turn<T>(IEnumerable<string> paths, Func<T> work)
@@ -451,7 +457,9 @@ public sealed partial class LibraryService
             }
             LetOthersGo();
             var (file, keep, similar) = (removals[i].File, removals[i].Keep, removals[i].Similar);
-            progress?.Report((i, removals.Count, file.FullPath));
+            var index = i;
+            void Compared(double part) => progress?.Report(new(index, removals.Count, file.FullPath, part));
+            Compared(0);
             string? reason;
             try
             {
@@ -459,7 +467,7 @@ public sealed partial class LibraryService
                 {
                     var kept = LibraryPlace(libraryRoots, file.FullPath) is { } place && policies.Resolve(place.RootId, place.RelativePath).Handling == FolderHandling.Keep;
                     return kept ? "保管フォルダーのファイルは移しません"
-                        : RecycleOneDuplicate(file, KeepCandidates(keep, similar).Where(k => !removing.Contains(k.FullPath)).ToList(), cancellationToken, similar);
+                        : RecycleOneDuplicate(file, KeepCandidates(keep, similar).Where(k => !removing.Contains(k.FullPath)).ToList(), Compared, cancellationToken, similar);
                 });
             }
             catch (OperationCanceledException)
@@ -472,7 +480,7 @@ public sealed partial class LibraryService
             else
                 failed.Add(new DuplicateRecycleFailure(file, reason));
         }
-        progress?.Report((removals.Count, removals.Count, ""));
+        progress?.Report(new(removals.Count, removals.Count, "", 100));
         CrashLog.Write($"重複のごみ箱: 移し終えた（移した {recycled.Count:N0} 件・移さなかった {failed.Count:N0} 件{(cancelled ? "・途中でやめた" : "")}）");
 
         IReadOnlyList<string> removedWorks = [];
@@ -661,7 +669,7 @@ public sealed partial class LibraryService
     /// 1 ファイルをごみ箱へ移す。移さなかったら理由を返す。similar は似ている画像の組のファイル（2026-11-24）: 中身は違うので読み比べず、
     /// 残すファイルが 1 つでもあることと、このファイルが探したときから変わっていない（大きさと更新日時が同じ）ことを確かめる。
     /// </summary>
-    private string? RecycleOneDuplicate(DuplicateFile file, IReadOnlyList<DuplicateFile> keep, CancellationToken cancellationToken, bool similar = false)
+    private string? RecycleOneDuplicate(DuplicateFile file, IReadOnlyList<DuplicateFile> keep, Action<double> compared, CancellationToken cancellationToken, bool similar = false)
     {
         if (recycleBin is null || journal is null)
             return "ごみ箱が使えません";
@@ -687,7 +695,11 @@ public sealed partial class LibraryService
                 lastProblem = $"残すファイルが見つかりません: {other.FullPath}";
                 continue;
             }
-            var (outcome, detail) = ContentVerifier.CompareBytes(file.FullPath, other.FullPath, new ProgressRelay<long>(_ => LetOthersGo()), cancellationToken);
+            var (outcome, detail) = ContentVerifier.CompareBytes(file.FullPath, other.FullPath, new ProgressRelay<long>(read =>
+            {
+                LetOthersGo();
+                compared(file.Size > 0 ? 100.0 * Math.Min(read, file.Size) / file.Size : 100);
+            }), cancellationToken);
             if (outcome == VerifyOutcome.Same)
             {
                 same = other;

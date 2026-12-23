@@ -217,6 +217,17 @@ public sealed partial class ShellViewModel
 
     public bool IsShrinkCounting => ShrinkPercent is null;
 
+    /// <summary>今のファイルの進み具合（調べている間は null）。</summary>
+    [ObservableProperty]
+    public partial double? ShrinkFilePercent { get; private set; }
+
+    /// <summary>いくつものファイルを扱っている（1 つだけの変換は、棒を 1 本にする）。</summary>
+    [ObservableProperty]
+    public partial bool IsShrinkMany { get; private set; }
+
+    /// <summary>進み具合（全体・文・今のファイル・いくつものファイルか）。</summary>
+    private delegate void ShrinkReport(double? percent, string text, double? file, bool many);
+
     [ObservableProperty]
     public partial string ShrinkProgressText { get; private set; } = "";
 
@@ -418,7 +429,7 @@ public sealed partial class ShellViewModel
         var screen = ScreenFit;
         ShrinkSurvey? found = null;
         var error = await RunShrinkJobAsync("小さくできるファイルを調べる", (turns, report) =>
-            found = _library.FindShrinkable(folders, (done, total) => report(100.0 * done / total, $"{done:N0} / {total:N0} 件"), new JobReads(turns), turns.Cancel, screen));
+            found = _library.FindShrinkable(folders, (done, total) => report(100.0 * done / total, $"{done:N0} / {total:N0} 件", null, total > 1), new JobReads(turns), turns.Cancel, screen));
         if (found is not null)
         {
             _shrinkSurvey = found;
@@ -432,18 +443,19 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>列に並べて行い、進み具合を画面と右下に出す。失敗したら理由（中止は null）。</summary>
-    private async Task<string?> RunShrinkJobAsync(string name, Action<JobTurns, Action<double?, string>> work)
+    private async Task<string?> RunShrinkJobAsync(string name, Action<JobTurns, ShrinkReport> work)
     {
-        (ShrinkPercent, ShrinkProgressText) = (null, "順番を待っています");
+        (ShrinkPercent, ShrinkProgressText, ShrinkFilePercent, IsShrinkMany) = (null, "順番を待っています", null, false);
         IsShrinkBusy = true;
         string? error = null;
         var activity = BeginActivity(name + "…", ToggleShrinkCommand);
-        var progress = new ThrottledProgress<(double? Percent, string Text)>(p =>
+        var progress = new ThrottledProgress<(double? Percent, string Text, double? File, bool Many)>(p =>
         {
             if (!IsShrinkBusy)
                 return;
-            (ShrinkPercent, ShrinkProgressText) = p;
-            (activity.Percent, activity.Detail) = p;
+            (ShrinkPercent, ShrinkProgressText, ShrinkFilePercent, IsShrinkMany) = p;
+            activity.Show(p.Percent, p.File, p.Many);
+            activity.Detail = p.Text;
         });
         try
         {
@@ -452,10 +464,10 @@ public sealed partial class ShellViewModel
                 JobDisks.Forget();
                 try
                 {
-                    work(turns, (percent, text) =>
+                    work(turns, (percent, text, file, many) =>
                     {
-                        turns.Report(percent, text);
-                        ((IProgress<(double?, string)>)progress).Report((percent, text));
+                        turns.Report(percent, text, file, many);
+                        ((IProgress<(double?, string, double?, bool)>)progress).Report((percent, text, file, many));
                     });
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -500,7 +512,7 @@ public sealed partial class ShellViewModel
         ShrinkRun? run = null;
         var error = await RunShrinkJobAsync("容量を減らす変換", (turns, report) =>
             run = _library.Shrink([.. files.Select(f => f.Path)], kind, () => Create is { Run.IsActive: true }, p => report(100 * (p.Done + (p.Part ?? 0)) / p.Total,
-                $"{p.Done + 1:N0} / {p.Total:N0} 件・{Path.GetFileName(p.Path)}{(p.Part is null ? "・生成が終わるのを待っています" : "")}"), turns, turns.Cancel, fit));
+                $"{p.Done + 1:N0} / {p.Total:N0} 件・{Path.GetFileName(p.Path)}{(p.Part is null ? "・生成が終わるのを待っています" : "")}", 100 * (p.Part ?? 0), p.Total > 1), turns, turns.Cancel, fit));
         await AfterShrunkAsync(files, run, error);
     }
 
@@ -758,7 +770,7 @@ public sealed partial class ShellViewModel
             : due > 0 ? $"元のファイル {due:N0} 件を消せます（{_shrinkKeepDays} 日たちました）"
             : waiting > 0 ? $"元のファイルを残しています（消すと {MoveExecutor.FormatBytes(waiting)} 空く）"
             : _lastShrink is { } memo ? $"{Ago(nowUtc - memo.AtUtc)}に調べた" : "大きすぎる動画と画像を探します";
-        _shrinkCare.Percent = !IsShrinkBusy ? null : ShrinkPercent ?? -1;
+        (_shrinkCare.Percent, _shrinkCare.IsMany) = (!IsShrinkBusy ? null : ShrinkPercent ?? -1, IsShrinkMany);
         _shrinkCare.Action = IsShrinkBusy ? "中止" : due > 0 || _shrinkSurvey is not null ? "見る" : "調べる";
     }
 

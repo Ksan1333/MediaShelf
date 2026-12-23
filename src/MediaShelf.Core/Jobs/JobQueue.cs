@@ -23,6 +23,13 @@ public sealed class BackgroundJob
 
     public IReadOnlyList<JobResource> Resources { get; internal set; } = [];
     public double? Percent { get; internal set; }
+
+    /// <summary>今のファイルの進み具合（0〜100。負の数は分からない。null は出さない）。</summary>
+    public double? FilePercent { get; internal set; }
+
+    /// <summary>いくつものファイルを扱う（<see cref="Percent"/> は、その全体の進み具合）。</summary>
+    public bool IsMany { get; internal set; }
+
     public string Detail { get; internal set; } = "";
 
     /// <summary>続きの印（どこまでやったか。作業ごとの JSON）。</summary>
@@ -586,7 +593,12 @@ public sealed class JobTurns
         return Task.CompletedTask;
     }).GetAwaiter().GetResult();
 
-    public void Report(double? percent, string detail) => _queue.Update(Job, j => (j.Percent, j.Detail) = (percent, detail), save: false);
+    public void Report(double? percent, string detail) => Report(percent, detail, null, false);
+
+    /// <param name="file">今のファイルの進み具合（<see cref="BackgroundJob.FilePercent"/>）。</param>
+    /// <param name="many">いくつものファイルを扱うか。</param>
+    public void Report(double? percent, string detail, double? file, bool many) =>
+        _queue.Update(Job, j => (j.Percent, j.Detail, j.FilePercent, j.IsMany) = (percent, detail, file, many), save: false);
 
     /// <summary>続きの印を残す（閉じても、ここから続ける）。</summary>
     public void Keep(string mark) => _queue.Update(Job, j => j.Mark = mark, save: true);

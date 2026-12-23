@@ -150,7 +150,7 @@ public partial class ShellViewModel
                 result = BackgroundIo.Run(() => _library.Transcribe(due, () => Create is { Run.IsActive: true },
                     p => turns.Report(100 * (p.Done + (p.Part ?? 0)) / due.Count,
                         $"{p.Done + 1:N0} / {due.Count:N0} 本{(p.Part is { } part ? $"・{part * 100:0}%" : "・生成が終わるのを待っています")}"
-                        + RemainingText(watch.Elapsed, p.Done + (p.Part ?? 0), due.Count)),
+                        + RemainingText(watch.Elapsed, p.Done + (p.Part ?? 0), due.Count), 100 * (p.Part ?? 0), due.Count > 1),
                     (path, problem) => finished.Report((path, problem)), turns, turns.Cancel, adult.Contains, inEnglish.Contains));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

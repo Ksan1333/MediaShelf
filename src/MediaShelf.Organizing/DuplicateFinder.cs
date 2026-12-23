@@ -19,7 +19,7 @@ public sealed record DuplicateGroup(string Hash, long Size, IReadOnlyList<Duplic
 public sealed record DuplicateSearchResult(IReadOnlyList<DuplicateGroup> Groups, int Candidates, IReadOnlyList<string> Unreadable, bool Cancelled);
 
 /// <summary>進み具合。Step は手順の番号（1 ファイルを数える・2 先頭と末尾を読む・3 全体を読む）。Total が 0 の間は割合が分からない。</summary>
-public sealed record DuplicateProgress(string Phase, int DoneFiles, int TotalFiles, long DoneBytes, long TotalBytes, string Current, int Step = 0)
+public sealed record DuplicateProgress(string Phase, int DoneFiles, int TotalFiles, long DoneBytes, long TotalBytes, string Current, int Step = 0, double? File = null)
 {
     public const int Steps = 3;
 }
@@ -97,11 +97,12 @@ public static class DuplicateFinder
             foreach (var candidate in needFull)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, doneBytes, fullTotal, candidate.FullPath, 3));
+                progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, doneBytes, fullTotal, candidate.FullPath, 3, 0));
                 var before = doneBytes;
                 string? full = null;
                 turn(candidate.FullPath, () => full = TryFullHash(candidate,
-                    read => progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, before + read, fullTotal, candidate.FullPath, 3)), cancellationToken));
+                    read => progress?.Report(new DuplicateProgress("全体を読む", done, needFull.Count, before + read, fullTotal, candidate.FullPath, 3,
+                        candidate.Size > 0 ? 100.0 * Math.Min(read, candidate.Size) / candidate.Size : 100)), cancellationToken));
                 if (full is not null)
                     Remember(hashes[candidate.Key] with { Full = full });
                 else

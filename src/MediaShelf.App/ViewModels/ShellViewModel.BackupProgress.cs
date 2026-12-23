@@ -20,10 +20,22 @@ public sealed partial class BackupProgressView(string title) : ObservableObject
 
     /// <summary>0〜100。比べている間など、まだ分からないときは IsIndeterminate。</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(PercentText))]
     public partial double Percent { get; set; }
+
+    /// <summary>棒の右の割合と同じに、切り捨てる。</summary>
+    public string PercentText => $"{Math.Floor(Percent):0}%";
 
     [ObservableProperty]
     public partial bool IsIndeterminate { get; set; } = true;
+
+    /// <summary>いま扱っているファイルの進み具合。</summary>
+    [ObservableProperty]
+    public partial double? FilePercent { get; set; }
+
+    /// <summary>2 つ以上のファイルを扱っている。</summary>
+    [ObservableProperty]
+    public partial bool IsMany { get; set; }
 
     /// <summary>「1.2 GB / 5.0 GB ・ 120 / 500 件」。</summary>
     [ObservableProperty]
@@ -120,9 +132,10 @@ public sealed partial class ShellViewModel
         view.Title = title;
         view.Current = phase;
         view.IsIndeterminate = true;
+        view.FilePercent = null;
         _backupActivity ??= BeginActivity($"{title}: {phase}", CancelBackupCommand);
         _backupActivity.Text = $"{title}: {phase}";
-        _backupActivity.Percent = null;
+        _backupActivity.Show(null, null, false);
         _backupActivity.Detail = "";
         return view;
     }
@@ -165,6 +178,7 @@ public sealed partial class ShellViewModel
         ratio = Math.Clamp(ratio, 0, 1);
         view.IsIndeterminate = false;
         view.Percent = ratio * 100;
+        (view.FilePercent, view.IsMany) = (p.FilePercent, p.TotalFiles > 1);
         var bytesText = !bytesKnown ? ""
             : p.ChecksCopies
             ? $"コピー {MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)} ・ 照合 {MoveExecutor.FormatBytes(p.CheckedBytes)} ・ "
@@ -176,9 +190,9 @@ public sealed partial class ShellViewModel
         if (_backupActivity is { } activity)
         {
             activity.Text = title;
-            activity.Percent = ratio * 100;
+            activity.Show(ratio * 100, view.FilePercent, view.IsMany);
             activity.Detail = view.Speed.Length > 0 ? $"{view.Detail} ・ {view.Speed}" : view.Detail;
-            _backupTurns?.Report(activity.Percent, view.Detail);
+            _backupTurns?.Report(activity.Percent, view.Detail, view.FilePercent, view.IsMany);
         }
     }
 
@@ -221,6 +235,7 @@ public sealed partial class ShellViewModel
             ChecksCopies = true,
             CheckedBytes = 1_476_395_008,
             Phase = "照合しています",
+            FilePercent = 72,
         });
         if (BackupProgress is { } view)
             view.Speed = $"{MoveExecutor.FormatBytes(48_234_496)}/秒 ・ 残り {RemainingText(67)}";

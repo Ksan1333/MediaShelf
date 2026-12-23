@@ -164,7 +164,7 @@ public sealed class LiteVideos(string dir)
             "-hide_banner", "-nostdin", "-y", "-loglevel", "info", "-nostats", "-progress", "pipe:1", "-i", src,
             "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn", "-map_metadata", "-1", "-map_chapters", "-1", "-vf", Scale, "-c:v", enc,
             .. EncoderArgs(enc),
-            "-b:v", "2000k", "-maxrate", "2500k", "-bufsize", "4000k", "-c:a", "aac", "-b:a", "96k", "-ac", "2", "-movflags", "+faststart", "-f", "mp4", tmp,
+            "-b:v", "2000k", "-maxrate", "2500k", "-bufsize", "4000k", "-c:a", "aac", "-aac_coder", "fast", "-b:a", "96k", "-ac", "2", "-movflags", "+faststart", "-f", "mp4", tmp,
         ];
         Process? p;
         try { p = Process.Start(Ffmpeg.Command(ff, args)); }

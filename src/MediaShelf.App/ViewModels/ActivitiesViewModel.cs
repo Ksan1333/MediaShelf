@@ -100,6 +100,30 @@ public sealed partial class StatusActivity(string text) : ObservableObject
 
     public bool HasPercent => _percent is not null;
 
+    /// <summary>今のファイルの進み具合（0〜100。負の数は分からない。null は出さない）。</summary>
+    public double? FilePercent { get; private set; }
+
+    /// <summary>いくつものファイルを扱っている（<see cref="Percent"/> は、その全体の進み具合）。</summary>
+    public bool IsMany { get; private set; }
+
+    /// <summary>棒が 2 本の間は、割合を棒の右に出す。</summary>
+    public bool ShowsPercentText => !IsMany || FilePercent is null || _percent is null;
+
+    /// <summary>進み具合を書く。many はいくつものファイルを扱うか、file は今のファイルの割合。</summary>
+    public void Show(double? percent, double? file, bool many)
+    {
+        if (IsDone)
+            return;
+        Percent = percent;
+        if ((FilePercent, IsMany) != (file, many))
+        {
+            (FilePercent, IsMany) = (file, many);
+            OnPropertyChanged(nameof(FilePercent));
+            OnPropertyChanged(nameof(IsMany));
+        }
+        OnPropertyChanged(nameof(ShowsPercentText));
+    }
+
     /// <summary>割合が分からない間は、バーを動かし続ける。</summary>
     public bool IsIndeterminate => _percent is null;
 

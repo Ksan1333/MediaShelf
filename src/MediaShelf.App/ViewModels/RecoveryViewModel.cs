@@ -898,7 +898,7 @@ public sealed partial class RecoveryViewModel(IRecoveryGateway gateway, Recovery
                 ? $"・残り {ShellViewModel.FormatRemaining(clock.Elapsed * ((double)(count.Bytes - p.Bytes) / p.Bytes))}" : "";
             activity.Text = $"「{title}」から取り出しています（{p.Files:N0} / {count.Files:N0} 件{left}）";
             activity.Detail = $"{(p.IsChecking ? "読み直して確認中: " : "")}{Path.GetFileName(p.Current)}{(p.Problems > 0 ? $"（読めなかったもの {p.Problems:N0}）" : "")}";
-            activity.Percent = count.Bytes == 0 ? null : p.Bytes * 100.0 / count.Bytes;
+            activity.Show(count.Bytes == 0 ? null : p.Bytes * 100.0 / count.Bytes, p.File, count.Files > 1);
         });
         try
         {

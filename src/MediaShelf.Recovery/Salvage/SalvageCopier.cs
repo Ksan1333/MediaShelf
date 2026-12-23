@@ -6,7 +6,8 @@ namespace MediaShelf.Recovery.Salvage;
 public sealed record SalvagePart(ISalvageFiles Files, string Folder);
 
 /// <summary>進み具合。Bytes は読み終えた大きさ（飛ばした分・失敗した分も含む）。</summary>
-public readonly record struct SalvageProgress(string Current, long Files, long Bytes, int Problems, bool IsChecking);
+/// <param name="File">今のファイルの進み具合（0〜100）。</param>
+public readonly record struct SalvageProgress(string Current, long Files, long Bytes, int Problems, bool IsChecking, double File = 100);
 
 /// <summary>取り出せなかったもの・一部だけのもの。</summary>
 public sealed record SalvageProblem(string Path, string Reason);
@@ -114,7 +115,8 @@ public sealed class SalvageCopier
         var shown = Shown(part, file.Path);
         var before = run.Bytes;
         var expected = file.Entry.Size;
-        void Report() => progress?.Report(new(shown, run.Files, run.Bytes, run.Problems, false));
+        void Report() => progress?.Report(new(shown, run.Files, run.Bytes, run.Problems, false,
+            expected > 0 ? Math.Clamp(100.0 * (run.Bytes - before) / expected, 0, 100) : 100));
         Report();
         string? temp = null;
         try

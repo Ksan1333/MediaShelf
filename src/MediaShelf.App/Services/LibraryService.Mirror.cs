@@ -143,7 +143,7 @@ public sealed partial class LibraryService
             if (cancellationToken.IsCancellationRequested)
                 return Finish(BackupRun.Cancelled, null, cancelled: true);
             (VerifyOutcome Outcome, string? Detail) result = default;
-            void Compare() => result = ContentVerifier.Compare(Path.Combine(source, path), Path.Combine(target, path), meter.Bytes(path), cancellationToken);
+            void Compare() => result = ContentVerifier.Compare(Path.Combine(source, path), Path.Combine(target, path), meter.Bytes(path, bytes), cancellationToken);
             try
             {
                 if (reads is null)

@@ -87,6 +87,10 @@ public sealed partial class ShellViewModel
 
     public bool IsWatchCounting => WatchPercent is null;
 
+    /// <summary>今読んでいるファイルの進み具合。</summary>
+    [ObservableProperty]
+    public partial double? WatchFilePercent { get; private set; }
+
     [ObservableProperty]
     public partial string WatchProgressText { get; set; } = "";
 
@@ -182,7 +186,7 @@ public sealed partial class ShellViewModel
         _watchIsIdle = idle;
         _watchLeftNow = null;
         _watchStart = null;
-        WatchPercent = null;
+        (WatchPercent, WatchFilePercent) = (null, null);
         WatchProgressText = "ファイルを数えています";
         IsWatching = true;
         var activity = BeginActivity("ファイルを調べています…", ToggleWatchCommand);
@@ -192,9 +196,9 @@ public sealed partial class ShellViewModel
             var progress = new ThrottledProgress<WatchProgress>(p =>
             {
                 ShowWatchProgress(p, DateTime.UtcNow);
-                activity.Percent = WatchPercent;
+                activity.Show(WatchPercent, WatchFilePercent, p.TotalFiles > 1);
                 activity.Detail = WatchProgressText;
-                running?.Report(WatchPercent, WatchProgressText);
+                running?.Report(WatchPercent, WatchProgressText, WatchFilePercent, p.TotalFiles > 1);
             });
             WatchResult? result = null;
             ExceptionDispatchInfo? thrown = null;
@@ -254,6 +258,7 @@ public sealed partial class ShellViewModel
             return;
         }
         WatchPercent = p.TotalBytes > 0 ? 100.0 * p.DoneBytes / p.TotalBytes : 100;
+        WatchFilePercent = p.File;
         _watchLeftNow = p.TotalFiles - p.DoneFiles;
         var start = _watchStart ??= (now, p.DoneBytes);
         var text = $"{p.DoneFiles:N0} / {p.TotalFiles:N0} 件・{MoveExecutor.FormatBytes(p.DoneBytes)} / {MoveExecutor.FormatBytes(p.TotalBytes)}";

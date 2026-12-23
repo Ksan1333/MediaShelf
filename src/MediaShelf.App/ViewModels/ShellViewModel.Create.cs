@@ -155,7 +155,7 @@ public sealed partial class ShellViewModel
         }
         _upscaleActivity ??= BeginActivity("", new RelayCommand(() => _ = hub.TryAsync(() => hub.CallAsync("cancel_upscale"))));
         _upscaleActivity.Text = $"アップスケールしています　{now.Done} / {now.Total} 枚";
-        _upscaleActivity.Percent = now.Total > 0 ? now.Done * 100.0 / now.Total : null;
+        _upscaleActivity.Show(now.Total > 0 ? now.Done * 100.0 / now.Total : null, null, now.Total > 1);
         _upscaleActivity.Detail = now.Waiting switch { "run" => "生成が終わるのを待っています", "heat" => "GPUが冷めるのを待っています", "comfy" => "ComfyUI につながるのを待っています", _ => "" };
     }
 
@@ -184,7 +184,7 @@ public sealed partial class ShellViewModel
         }
         _runActivity ??= BeginActivity(run.Title, new RelayCommand(() => _ = hub.CancelRunAsync()), new RelayCommand(() => OpenCreatePage(GenerateLabel)), "「生成」の画面を開く");
         _runActivity.Text = run.Title;
-        _runActivity.Percent = run.Phase == RunPhase.Preparing ? null : run.Fraction;
+        _runActivity.Show(run.Phase == RunPhase.Preparing ? null : run.Fraction, run.StepFraction * 100, run.Target > 1);
         _runActivity.Detail = run.Message.Length > 0 ? run.Message : run.StepText;
     }
 
@@ -225,7 +225,7 @@ public sealed partial class ShellViewModel
             if (!_downloadActivities.TryGetValue(item, out var activity))
                 _downloadActivities[item] = activity = BeginActivity(item.Name, new RelayCommand(() => _ = hub.CancelDownloadAsync(item)));
             activity.Text = item.IsRefs ? $"参考画像を保存しています（{item.Name}）" : $"モデルをダウンロードしています（{item.Name}）";
-            activity.Percent = item.Total is > 0 ? item.Percent : null;
+            activity.Show(item.Total is > 0 ? item.Percent : null, null, item.IsRefs);
             activity.Detail = item.Detail;
         }
         else if (_downloadActivities.Remove(item, out var shown))

@@ -75,7 +75,7 @@
                                                             <TextBlock Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Uses}" TextWrapping="Wrap" />
                                                         </StackPanel>
                                                     </DockPanel>
-                                                    <ProgressBar Margin="0,8,0,0" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay}" Visibility="{Binding HasPercent, Converter={StaticResource BoolToVisibility}}" />
+                                                    <views:ProgressBars Margin="0,8,0,0" Percent="{Binding Percent, Mode=OneWay}" FilePercent="{Binding FilePercent, Mode=OneWay}" IsMany="{Binding IsMany, Mode=OneWay}" Visibility="{Binding HasPercent, Converter={StaticResource BoolToVisibility}}" />
                                                     <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Detail}" TextWrapping="Wrap" Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />
                                                 </StackPanel>
                                             </Border>
@@ -113,11 +113,12 @@
                             <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="10,3" Style="{StaticResource FilterButton}" Content="{Binding OpenText}"
                                     Command="{Binding Open}" ToolTip="{Binding OpenTip}"
                                     Visibility="{Binding CanOpen, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding PercentText}" />
+                            <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" Text="{Binding PercentText}"
+                                       Visibility="{Binding ShowsPercentText, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Text}" TextWrapping="Wrap" />
                         </DockPanel>
-                        <ProgressBar Margin="0,8,0,0" Style="{StaticResource ThinProgressBar}" Visibility="{Binding ShowsBar, Converter={StaticResource BoolToVisibility}}"
-                                     Value="{Binding Percent, Mode=OneWay, TargetNullValue=0}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}" />
+                        <views:ProgressBars Margin="0,8,0,0" Visibility="{Binding ShowsBar, Converter={StaticResource BoolToVisibility}}"
+                                            Percent="{Binding Percent, Mode=OneWay}" FilePercent="{Binding FilePercent, Mode=OneWay}" IsMany="{Binding IsMany, Mode=OneWay}" />
                         <TextBlock Margin="0,6,0,0" FontSize="13" Foreground="{DynamicResource SubtleTextBrush}" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"
                                    Visibility="{Binding HasDetail, Converter={StaticResource BoolToVisibility}}" />
                     </StackPanel>

@@ -141,7 +141,7 @@
                 </StackPanel>
             </DockPanel>
             <StackPanel Margin="0,12,0,0" Visibility="{Binding IsShrinkBusy, Converter={StaticResource BoolToVisibility}}">
-                <ProgressBar Style="{StaticResource ThinProgressBar}" Value="{Binding ShrinkPercent, Mode=OneWay, TargetNullValue=0}" IsIndeterminate="{Binding IsShrinkCounting, Mode=OneWay}" />
+                <views:ProgressBars Percent="{Binding ShrinkPercent, Mode=OneWay}" FilePercent="{Binding ShrinkFilePercent, Mode=OneWay}" IsMany="{Binding IsShrinkMany, Mode=OneWay}" />
                 <TextBlock Margin="0,6,0,0" Style="{StaticResource Note}" Text="{Binding ShrinkProgressText}" />
             </StackPanel>
             <ItemsControl x:Name="Kinds" Margin="-5,12,-5,0" ItemsSource="{Binding ShrinkKinds}" Focusable="False">

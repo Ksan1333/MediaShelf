@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 namespace MediaShelf.App.Services;
 
 /// <summary>ファイルの見張りの進み具合。Counting の間は、まだ数えている（DoneFiles は見つけた数）。</summary>
-public sealed record WatchProgress(bool Counting, int DoneFiles, int TotalFiles, long DoneBytes, long TotalBytes, string Current);
+public sealed record WatchProgress(bool Counting, int DoneFiles, int TotalFiles, long DoneBytes, long TotalBytes, string Current, double? File = null);
 
 /// <summary>見張りの結果。Left は、読むべきなのにまだ読んでいない数（中止・使用中）。Error は始められなかった理由。</summary>
 public sealed record WatchResult(int Checked, int Left, bool Cancelled, string? Error = null);
@@ -118,8 +118,9 @@ public sealed partial class LibraryService
                 cancellationToken.ThrowIfCancellationRequested();
                 var (path, key) = (file.FullName, file.FullName.ToUpperInvariant());
                 var (position, before) = (seen, bytes);
-                var reading = progress is null ? null : new ProgressRelay<long>(read => progress.Report(new WatchProgress(false, position, due.Count, before + read, total, path)));
-                progress?.Report(new WatchProgress(false, seen, due.Count, bytes, total, path));
+                var reading = progress is null ? null : new ProgressRelay<long>(read => progress.Report(new WatchProgress(false, position, due.Count, before + read, total, path,
+                    file.Length > 0 ? 100.0 * Math.Min(read, file.Length) / file.Length : 100)));
+                progress?.Report(new WatchProgress(false, seen, due.Count, bytes, total, path, 0));
                 var stored = known.GetValueOrDefault(key);
                 var full = stored is not null && stored.Size == file.Length && stored.ModifiedAt == FileWatcher.StampOf(file.LastWriteTimeUtc) ? stored.Full : null;
                 WatchedFile? result = null;

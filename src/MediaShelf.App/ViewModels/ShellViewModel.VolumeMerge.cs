@@ -5,8 +5,8 @@ using MediaShelf.Organizing;
 namespace MediaShelf.App.ViewModels;
 
 // 巻をまとめている間の表示（ADR 0015。2026-12-01 ユーザー指摘「走査中としかでてなくていまどのまんがをどこまで進めたのかがわかりにくいので分かるようにしたい」）。
-// 右下の作業の欄に、まんがの名前・何シリーズ目か・全部が終わるまでの残り（1 行目）、段階・巻・大きさ（2 行目）、今のシリーズの進み具合のバーを出し、
-// 「中止」で止められる（バーを全体の割合にすると、240 シリーズでは 1 つ終えても 1% も動かない。2026-12-19 ユーザー指摘）。
+// 右下の作業の欄に、まんがの名前・何シリーズ目か・全部が終わるまでの残り（1 行目）、段階・巻・大きさ（2 行目）、今のシリーズと全体の 2 本のバーを出し、
+// 「中止」で止められる（全体のバーだけだと、240 シリーズでは 1 つ終えても 1% も動かない。2026-12-19 ユーザー指摘）。
 // 1 シリーズ終えるたびに、できた作品のフォルダーだけを読み直して一覧に出し、状態欄に「「作品名」をまとめました（3 / 27）」を出す（まとめられなかったら理由）。
 public sealed partial class ShellViewModel
 {
@@ -20,7 +20,10 @@ public sealed partial class ShellViewModel
         {
             activity.Text = VolumeMergeText(p, started.Elapsed);
             activity.Detail = VolumeMergeDetail(p);
-            activity.Percent = VolumeMergePercent(p);
+            if (p.Count > 1)
+                activity.Show(p.OverallTotal > 0 ? Math.Min(100, p.OverallDone * 100.0 / p.OverallTotal) : 0, VolumeMergePercent(p) ?? -1, many: true);
+            else
+                activity.Percent = VolumeMergePercent(p);
         });
         int bundles = 0, volumes = 0;
         var errors = new List<string>();

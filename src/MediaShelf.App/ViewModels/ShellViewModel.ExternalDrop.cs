@@ -502,7 +502,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>入れている途中の進み具合を、右下の欄に出す。</summary>
-    private static void ShowDropProgress(StatusActivity activity, string name, string verb, int count, int index, string item, CopyProgress progress)
+    internal static void ShowDropProgress(StatusActivity activity, string name, string verb, int count, int index, string item, CopyProgress progress)
     {
         activity.Text = count == 1 ? $"「{item}」を{name}へ{verb}しています…" : $"{name}へ{verb}しています… {index + 1:N0} / {count:N0}";
         var phase = progress.Phase switch
@@ -512,7 +512,20 @@ public sealed partial class ShellViewModel
             _ => count == 1 ? "" : $"「{item}」",
         };
         activity.Detail = progress.Total > 0 ? $"{phase} {MoveExecutor.FormatBytes(progress.Done)} / {MoveExecutor.FormatBytes(progress.Total)}".Trim() : phase;
-        activity.Percent = progress.Total > 0 ? progress.Done * 100.0 / progress.Total : null;
+        var percent = progress.Total > 0 ? progress.Done * 100.0 / progress.Total : (double?)null;
+        if (count == 1)
+        {
+            activity.Percent = percent;
+            return;
+        }
+        // 写す・確定させる・照合するを通して 1 本にする（段階ごとに 0 へ戻さない）
+        var file = progress.Phase switch
+        {
+            CopyPhase.Flush => 50,
+            CopyPhase.Verify => 50 + ((percent ?? 0) / 2),
+            _ => (percent ?? 0) / 2,
+        };
+        activity.Show((index + (file / 100)) * 100 / count, file, many: true);
     }
 
     /// <summary>知らせ・Ctrl+Z に出す入れる先の名前（「」で囲んだフォルダーの名前は、長ければ先頭だけにする。フォルダー画面で移したときと同じ）。</summary>

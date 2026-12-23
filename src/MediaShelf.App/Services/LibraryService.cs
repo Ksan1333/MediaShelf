@@ -271,6 +271,9 @@ public sealed record BackupCopyProgress(int DoneFiles, int TotalFiles, long Done
     /// <summary>いまの段階（null は写している・名前を変えている・ごみ箱フォルダーへ移しているなど。「照合しています」「書き込みを確定しています（…）」）。</summary>
     public string? Phase { get; init; }
 
+    /// <summary>いま扱っているファイルの進み具合（0〜100。写したものを照合するときは、写し終えて 50。null は分からない）。</summary>
+    public double? FilePercent { get; init; }
+
     /// <summary>済んだ仕事の量（バイト。写すのと照合の読み直しの両方）。進み具合の割合と残り時間に使う。</summary>
     public long DoneWork => ChecksCopies ? DoneBytes + CheckedBytes : DoneBytes;
 
@@ -285,14 +288,21 @@ internal sealed class CopyMeter(IProgress<BackupCopyProgress>? progress, int tot
     private long _bytes;
     private long _checked;
 
-    private BackupCopyProgress Make(int files, long bytes, long checkedBytes, string? current, string? phase = null) =>
-        new(files, totalFiles, bytes, totalBytes, current) { CheckedBytes = checkedBytes, ChecksCopies = checksCopies, Phase = phase };
+    private BackupCopyProgress Make(int files, long bytes, long checkedBytes, string? current, double? file, string? phase = null) =>
+        new(files, totalFiles, bytes, totalBytes, current) { CheckedBytes = checkedBytes, ChecksCopies = checksCopies, Phase = phase, FilePercent = file };
+
+    /// <summary>1 つのファイルの進み具合。照合で読み直すときは、写すので前の半分、照合で後ろの半分。</summary>
+    private double Part(long done, long size, bool verifying = false)
+    {
+        var part = size > 0 ? 100.0 * Math.Min(done, size) / size : 100;
+        return !checksCopies ? part : verifying ? 50 + (part / 2) : part / 2;
+    }
 
     /// <summary>1 つ始めた（大きさの報告のないもの: ごみ箱フォルダーへ移すなど）。</summary>
-    public void Start(string path) => progress?.Report(Make(_files, _bytes, _checked, path));
+    public void Start(string path) => progress?.Report(Make(_files, _bytes, _checked, path, 0));
 
     /// <summary>1 つの読み比べの中の進み具合（ContentVerifier の大きさの報告を、全体の大きさに直す）。</summary>
-    public IProgress<long>? Bytes(string path)
+    public IProgress<long>? Bytes(string path, long size)
     {
         if (progress is null)
             return null;
@@ -300,7 +310,7 @@ internal sealed class CopyMeter(IProgress<BackupCopyProgress>? progress, int tot
         var before = _bytes;
         var checkedBefore = _checked;
         var files = _files;
-        return new InlineProgress<long>(done => progress.Report(Make(files, before + done, checkedBefore, path)));
+        return new InlineProgress<long>(done => progress.Report(Make(files, before + done, checkedBefore, path, Part(done, size))));
     }
 
     /// <summary>
@@ -317,10 +327,10 @@ internal sealed class CopyMeter(IProgress<BackupCopyProgress>? progress, int tot
         var files = _files;
         return new InlineProgress<CopyProgress>(p => progress.Report(p.Phase switch
         {
-            CopyPhase.Copy => Make(files, before + Math.Min(p.Done, bytes), checkedBefore, path),
-            CopyPhase.Flush => Make(files, before + bytes, checkedBefore, path,
+            CopyPhase.Copy => Make(files, before + Math.Min(p.Done, bytes), checkedBefore, path, Part(p.Done, p.Total)),
+            CopyPhase.Flush => Make(files, before + bytes, checkedBefore, path, Part(1, 1),
                 $"書き込みを確定しています（{MoveExecutor.FormatBytes(p.Done)} / {MoveExecutor.FormatBytes(p.Total)}）"),
-            _ => Make(files, before + bytes, checkedBefore + Math.Min(p.Done, bytes), path, "照合しています"),
+            _ => Make(files, before + bytes, checkedBefore + Math.Min(p.Done, bytes), path, Part(p.Done, p.Total, verifying: true), "照合しています"),
         }));
     }
 
@@ -340,6 +350,7 @@ internal sealed class CopyMeter(IProgress<BackupCopyProgress>? progress, int tot
             before + Math.Min(p.Copied, bytes),
             checkedBefore + Math.Min(p.Verified, bytes),
             p.Index >= 0 && p.Index < paths.Count ? paths[p.Index] : null,
+            p.Phase == CopyPhase.Flush ? Part(1, 1) : p.FileSize == 0 ? 100 : Part(p.FileDone, p.FileSize, p.Phase == CopyPhase.Verify),
             p.Phase switch
             {
                 CopyPhase.Flush => $"書き込みを確定しています（{MoveExecutor.FormatBytes(p.Flushed)} / {MoveExecutor.FormatBytes(p.Batch)}）",
@@ -355,7 +366,7 @@ internal sealed class CopyMeter(IProgress<BackupCopyProgress>? progress, int tot
         _bytes += bytes;
         if (checksCopies)
             _checked += bytes;
-        progress?.Report(Make(_files, _bytes, _checked, null));
+        progress?.Report(Make(_files, _bytes, _checked, null, 100));
     }
 
     private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>

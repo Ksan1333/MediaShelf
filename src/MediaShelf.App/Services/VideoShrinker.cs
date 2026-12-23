@@ -168,7 +168,7 @@ public sealed partial class VideoShrinker(string ffmpeg)
         else if (streams.Audio.All(a => AudioForMp4.Contains(a)))
             arguments.AddRange(["-c:a", "copy"]);
         else
-            arguments.AddRange(["-c:a", "aac", "-b:a", "256k"]);
+            arguments.AddRange(["-c:a", "aac", "-aac_coder", "fast", "-b:a", "256k"]); // 標準の twoloop は、音によって計算が終わらなくなる（2026-12-23）
         arguments.Add(path);
         return arguments;
     }
@@ -226,25 +226,38 @@ public sealed partial class VideoShrinker(string ffmpeg)
         {
             // もう終わっている
         }
-        using var stop = cancel.Register(() =>
-        {
-            try
-            {
-                process.Kill(entireProcessTree: true);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
-            {
-            }
-        });
+        using var stop = cancel.Register(() => Kill(process));
         using var rest = ProcessRest.Follow(process);
+        var (at, isStalled) = (0L, false);
+        using var stall = StallWatch.Follow(process, () => Interlocked.Read(ref at), () =>
+        {
+            Volatile.Write(ref isStalled, true);
+            Kill(process);
+        });
         var text = process.StandardError.ReadToEndAsync(CancellationToken.None);
         while (process.StandardOutput.ReadLine() is { } line)
             if (line.StartsWith("out_time_us=", StringComparison.Ordinal) && long.TryParse(line.AsSpan(12), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var us))
+            {
+                Interlocked.Exchange(ref at, us);
                 progress?.Invoke(us / 1e6);
+            }
         process.WaitForExit();
-        errors(text.GetAwaiter().GetResult());
+        var said = text.GetAwaiter().GetResult();
+        errors(Volatile.Read(ref isStalled) ? "途中で進まなくなったので、止めました" : said);
         cancel.ThrowIfCancellationRequested();
         return process.ExitCode;
+    }
+
+    private static void Kill(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
+        {
+            // もう終わっている
+        }
     }
 
     /// <summary>「ffmpeg -i」の説明から読んだ、動画の中身。</summary>

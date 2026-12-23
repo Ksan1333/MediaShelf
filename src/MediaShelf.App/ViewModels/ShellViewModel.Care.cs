@@ -50,6 +50,10 @@ public sealed partial class CareCard(string page, string glyph, string about) : 
     public bool IsBusy => Percent is not null;
 
     public bool IsIndeterminate => Percent < 0;
+
+    /// <summary>いくつものファイルを扱っている（棒を黄にする）。</summary>
+    [ObservableProperty]
+    public partial bool IsMany { get; set; } = true;
 }
 
 // ---- お手入れ（2026-12-16 ユーザー「バックアップと重複がなんかいまいちに思ってる。データ整理とかに名前変えてまとめちゃうのどうかな？」→ 案を承認）----

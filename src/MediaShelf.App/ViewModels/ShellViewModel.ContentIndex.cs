@@ -121,7 +121,7 @@ public partial class ShellViewModel
             JobDisks.Forget(); // 外付けのディスクは、つなぎ直すと番号が変わる
             try
             {
-                result = BackgroundIo.Run(() => run(new ProgressRelay<int>(done => turns.Report(100.0 * done / total, $"{done:N0} / {total:N0} 件")), turns));
+                result = BackgroundIo.Run(() => run(new ProgressRelay<int>(done => turns.Report(100.0 * done / total, $"{done:N0} / {total:N0} 件", null, total > 1)), turns));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

@@ -102,7 +102,7 @@
                                                 Command="{Binding DataContext.AddCareFolderCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                 Visibility="{Binding HasFolders, Converter={StaticResource BoolToVisibility}}" />
                                     </WrapPanel>
-                                    <ProgressBar DockPanel.Dock="Bottom" Margin="0,0,0,12" Style="{StaticResource ThinProgressBar}" Value="{Binding Percent, Mode=OneWay, TargetNullValue=0}" IsIndeterminate="{Binding IsIndeterminate, Mode=OneWay}"
+                                    <views:ProgressBars DockPanel.Dock="Bottom" Margin="0,0,0,12" Percent="{Binding Percent, Mode=OneWay}" IsMany="{Binding IsMany, Mode=OneWay}"
                                                  Visibility="{Binding IsBusy, Converter={StaticResource BoolToVisibility}}" />
                                     <StackPanel Margin="0,14,0,14">
                                         <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding State}" TextWrapping="Wrap" IsHitTestVisible="False" />

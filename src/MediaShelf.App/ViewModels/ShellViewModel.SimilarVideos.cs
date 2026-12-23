@@ -58,9 +58,9 @@ public partial class ShellViewModel
             var progress = new ThrottledProgress<DuplicateProgress>(p =>
             {
                 activity.Text = $"似ている動画を探しています（{p.Phase}）";
-                activity.Percent = p.TotalFiles == 0 ? null : Percent(p);
+                activity.Show(p.TotalFiles == 0 ? null : Percent(p), null, p.TotalFiles > 1);
                 activity.Detail = $"{p.DoneFiles:N0} / {p.TotalFiles:N0} 本";
-                running?.Report(activity.Percent, p.Phase);
+                running?.Report(activity.Percent, p.Phase, null, p.TotalFiles > 1);
             });
             // 途中で閉じたら、次は重複を探す所から続ける（どちらも、調べた分は覚えている）
             job = _similarVideoJob = Jobs.Queue.AddOnce("似ている動画を探す", JobPriority.Started, turns =>
