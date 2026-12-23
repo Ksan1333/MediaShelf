@@ -51,8 +51,11 @@ public sealed partial class ShellViewModel
     private static readonly TimeSpan MergedCacheDelay = TimeSpan.FromSeconds(30);
 
     /// <summary>走査したフォルダー（"" はルート全体）の作品を入れ替える。roots なら、ルート（最後に走査した日時など）も読み直す。</summary>
-    private Task MergeScannedAsync(IReadOnlyList<(RootStatus Root, IReadOnlyCollection<string> Folders)> scopes, bool roots = false) =>
-        MergeAsync(new WorksChange { Folders = [.. scopes.Select(s => (s.Root.Root.Id, s.Folders))], Roots = roots });
+    private async Task MergeScannedAsync(IReadOnlyList<(RootStatus Root, IReadOnlyCollection<string> Folders)> scopes, bool roots = false)
+    {
+        await MergeAsync(new WorksChange { Folders = [.. scopes.Select(s => (s.Root.Root.Id, s.Folders))], Roots = roots });
+        WakeDlsiteLookup(); // 新しい音声作品があれば、DLsite で調べる
+    }
 
     /// <summary>変えた作品だけを読み直して入れ替える（名前の変更・別のルートへの移動など）。</summary>
     private Task MergeWorksAsync(IReadOnlyCollection<string> ids) => MergeAsync(new WorksChange { Ids = ids });

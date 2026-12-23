@@ -39,6 +39,9 @@ internal sealed class ShopNewsWatcher
         _reader = new(_http, _now, gap);
     }
 
+    /// <summary>店のページを読むもの（DLsite の情報を調べるときも使い、店ごとの間隔を合わせる）。</summary>
+    internal ShopReader Reader => _reader;
+
     public IReadOnlyList<ShopNewsItem> Items() => _store.Items(_now());
 
     public void MarkSeen(IReadOnlyCollection<ShopNewsItem> items) => _store.MarkSeen(items);
@@ -102,21 +105,28 @@ internal sealed class ShopNewsWatcher
     {
         if (item.Picture is not { } url || !item.Id.All(char.IsAsciiLetterOrDigit))
             return;
+        var file = $"{item.Shop}-{item.Id}.img";
+        if (await DownloadPictureAsync(url, Path.Combine(_pictures, file), ct))
+            _store.SetFile(item, file);
+    }
+
+    /// <summary>絵を 1 枚保存する。取れなければ false。</summary>
+    internal async Task<bool> DownloadPictureAsync(string url, string path, CancellationToken ct)
+    {
         try
         {
             using var response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
             if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.Ordinal) != true
                 || response.Content.Headers.ContentLength > LongestPicture)
-                return;
+                return false;
             await response.Content.LoadIntoBufferAsync(LongestPicture, ct);
-            var file = $"{item.Shop}-{item.Id}.img";
-            Directory.CreateDirectory(_pictures);
-            await File.WriteAllBytesAsync(Path.Combine(_pictures, file), await response.Content.ReadAsByteArrayAsync(ct), ct);
-            _store.SetFile(item, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            await File.WriteAllBytesAsync(path, await response.Content.ReadAsByteArrayAsync(ct), ct);
+            return true;
         }
         catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException or InvalidOperationException || e is TaskCanceledException && !ct.IsCancellationRequested)
         {
-            // 次の品へ
+            return false;
         }
     }
 

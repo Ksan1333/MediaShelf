@@ -69,6 +69,7 @@ public sealed class WorksCacheTests : IDisposable
             HasAiTags = true,
             AgeRatingIsManual = true,
             AiAgeRating = AgeRating.R15, // 2026-11-21
+            SiteAgeRating = AgeRating.R18,
             CreatedAt = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
             ModifiedAt = new DateTime(2026, 2, 3, 4, 5, 6, DateTimeKind.Utc),
             ReviewedAt = null,

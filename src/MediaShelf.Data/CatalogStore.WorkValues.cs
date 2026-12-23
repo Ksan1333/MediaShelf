@@ -61,60 +61,78 @@ public sealed partial class CatalogStore
     }
 
     /// <summary>
-    /// 調べた題名と作者を入れる（pattern は、その作者の値の印）。手で直した題名・作者と、名前から読めた作者は変えない。前に入れた作者は入れ替える。
-    /// 変わった作品の ID を返す。
+    /// 調べた題名と作者を入れる（pattern は、その作者の値の印）。手で直した題名・作者と、名前から読めた作者は変えない。変わった作品の ID を返す。
     /// </summary>
-    public IReadOnlyList<string> SetSeriesNames(IReadOnlyList<(string WorkId, string Title, IReadOnlyList<string> Authors)> works, string pattern)
+    public IReadOnlyList<string> SetSeriesNames(IReadOnlyList<(string WorkId, string Title, IReadOnlyList<string> Authors)> works, string pattern) =>
+        SetFound([.. works.Select(w => new FoundInfo(w.WorkId, w.Title, w.Authors))], pattern);
+
+    /// <summary>
+    /// 外で調べた題名・作者などを入れる（pattern は、その値の印）。手で直した値と、名前から読めた値は変えない。変わった作品の ID を返す。
+    /// </summary>
+    public IReadOnlyList<string> SetFound(IReadOnlyList<FoundInfo> works, string pattern)
     {
         if (works.Count == 0)
             return [];
         using var connection = database.Open();
         using var transaction = connection.BeginTransaction();
-        using var retitle = Command(connection, transaction, $"""
-            UPDATE works SET title = $title, updated_at = $now
-            WHERE id = $id AND title <> $title AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = '{TitleField}');
-            """);
-        using var authors = Command(connection, transaction, "SELECT value FROM work_facts WHERE work_id = $id AND field = 'author' AND pattern = $pattern ORDER BY rowid;");
-        using var clear = Command(connection, transaction, "DELETE FROM work_facts WHERE work_id = $id AND field = 'author' AND pattern = $pattern;");
-        using var hasOther = Command(connection, transaction, """
-            SELECT EXISTS (SELECT 1 FROM work_facts WHERE work_id = $id AND field = 'author' AND pattern <> $pattern)
-                OR EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'fact:author')
-                OR NOT EXISTS (SELECT 1 FROM works WHERE id = $id);
-            """);
-        using var add = Command(connection, transaction, "INSERT OR IGNORE INTO work_facts (work_id, field, value, pattern) VALUES ($id, 'author', $value, $pattern);");
-        using var touch = Command(connection, transaction, "UPDATE works SET updated_at = $now WHERE id = $id;");
         var now = Utc(DateTime.UtcNow);
-        var changed = new List<string>();
-        foreach (var (id, title, values) in works)
+        int Run(string sql, params (string, object?)[] values)
         {
-            foreach (var command in new[] { retitle, authors, clear, hasOther, add, touch })
-            {
-                command.Parameters.Clear();
-                command.Parameters.AddWithValue("$id", id);
-                command.Parameters.AddWithValue("$pattern", pattern);
-                command.Parameters.AddWithValue("$now", now);
-            }
-            retitle.Parameters.AddWithValue("$title", title);
-            var isChanged = retitle.ExecuteNonQuery() > 0;
-            IReadOnlyList<string> wanted = Convert.ToInt32(hasOther.ExecuteScalar(), CultureInfo.InvariantCulture) != 0 ? [] : values;
+            using var command = Command(connection, transaction, sql);
+            foreach (var (name, value) in values)
+                command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+            return command.ExecuteNonQuery();
+        }
+
+        bool SetFacts(string id, string field, IReadOnlyList<string> values)
+        {
+            using var taken = Command(connection, transaction, """
+                SELECT EXISTS (SELECT 1 FROM work_facts WHERE work_id = $id AND field = $field AND pattern <> $pattern)
+                    OR EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = 'fact:' || $field)
+                    OR NOT EXISTS (SELECT 1 FROM works WHERE id = $id);
+                """);
+            taken.Parameters.AddWithValue("$id", id);
+            taken.Parameters.AddWithValue("$field", field);
+            taken.Parameters.AddWithValue("$pattern", pattern);
+            IReadOnlyList<string> wanted = Convert.ToInt32(taken.ExecuteScalar(), CultureInfo.InvariantCulture) != 0 ? [] : values;
             var had = new List<string>();
-            using (var reader = authors.ExecuteReader())
+            using (var read = Command(connection, transaction, "SELECT value FROM work_facts WHERE work_id = $id AND field = $field AND pattern = $pattern ORDER BY rowid;"))
+            {
+                read.Parameters.AddWithValue("$id", id);
+                read.Parameters.AddWithValue("$field", field);
+                read.Parameters.AddWithValue("$pattern", pattern);
+                using var reader = read.ExecuteReader();
                 while (reader.Read())
                     had.Add(reader.GetString(0));
-            if (!had.SequenceEqual(wanted))
-            {
-                clear.ExecuteNonQuery();
-                var value = add.Parameters.Add("$value", SqliteType.Text);
-                foreach (var author in wanted)
-                {
-                    value.Value = author;
-                    add.ExecuteNonQuery();
-                }
-                touch.ExecuteNonQuery();
-                isChanged = true;
             }
-            if (isChanged)
-                changed.Add(id);
+            if (had.SequenceEqual(wanted))
+                return false;
+            Run("DELETE FROM work_facts WHERE work_id = $id AND field = $field AND pattern = $pattern;", ("$id", id), ("$field", field), ("$pattern", pattern));
+            foreach (var value in wanted)
+                Run("INSERT OR IGNORE INTO work_facts (work_id, field, value, pattern) VALUES ($id, $field, $value, $pattern);", ("$id", id), ("$field", field), ("$value", value), ("$pattern", pattern));
+            return true;
+        }
+
+        var changed = new List<string>();
+        foreach (var work in works)
+        {
+            var isChanged = Run($"""
+                UPDATE works SET title = $title, updated_at = $now
+                WHERE id = $id AND title <> $title AND NOT EXISTS (SELECT 1 FROM field_locks WHERE work_id = $id AND field = '{TitleField}');
+                """, ("$id", work.WorkId), ("$title", work.Title), ("$now", now)) > 0;
+            var hasNewFacts = SetFacts(work.WorkId, "author", work.Authors);
+            if (work.Site is { } site)
+            {
+                hasNewFacts |= SetFacts(work.WorkId, "date", site.Date is { } date ? [date] : []);
+                var age = site.Age is { } rating ? EnumText.ToText(rating) : null;
+                hasNewFacts |= Run("UPDATE works SET site_age_rating = $age WHERE id = $id AND site_age_rating IS NOT $age;", ("$id", work.WorkId), ("$age", age)) > 0;
+                hasNewFacts |= Run("UPDATE works SET thumb_path = $thumb, thumb_mode = $mode WHERE id = $id AND (thumb_path IS NOT $thumb OR thumb_mode <> $mode);",
+                    ("$id", work.WorkId), ("$thumb", site.ThumbnailPath), ("$mode", EnumText.ToText(site.ThumbnailMode))) > 0;
+            }
+            if (hasNewFacts)
+                Run("UPDATE works SET updated_at = $now WHERE id = $id;", ("$id", work.WorkId), ("$now", now));
+            if (isChanged || hasNewFacts)
+                changed.Add(work.WorkId);
         }
         transaction.Commit();
         return changed;

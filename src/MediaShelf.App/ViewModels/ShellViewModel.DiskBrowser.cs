@@ -467,6 +467,7 @@ public sealed partial class ShellViewModel
             Policy = policy,
             AgeRatingIsManual = library?.AgeRatingIsManual ?? false,
             AiAgeRating = library is not null ? library.AiAgeRating : ai?.Rating,
+            SiteAgeRating = library?.SiteAgeRating,
             Rating = library?.Rating ?? 0,
             ColorLabel = library?.ColorLabel ?? ColorLabel.None,
             Tags = library?.Tags ?? (ai is null ? [] : [.. ai.Tags.Select(t => t.Name).Order(StringComparer.Ordinal)]),
@@ -484,7 +485,7 @@ public sealed partial class ShellViewModel
 
     /// <summary>行に出す年齢区分・タグ・フォルダーの設定が同じか（違えば行を差し替える）。</summary>
     private static bool SameRatingAndTags(WorkSummary a, WorkSummary b) =>
-        a.Policy == b.Policy && a.AgeRating == b.AgeRating && a.AgeRatingIsManual == b.AgeRatingIsManual && a.AiAgeRating == b.AiAgeRating
+        a.Policy == b.Policy && a.AgeRating == b.AgeRating && a.AgeRatingIsManual == b.AgeRatingIsManual && a.AiAgeRating == b.AiAgeRating && a.SiteAgeRating == b.SiteAgeRating
         && a.HasAiTags == b.HasAiTags && a.Rating == b.Rating && a.ColorLabel == b.ColorLabel && a.Tags.SequenceEqual(b.Tags, StringComparer.Ordinal);
 
     /// <summary>ファイルの種類（拡張子で決める。中身は読まない）。</summary>

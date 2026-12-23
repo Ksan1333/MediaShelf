@@ -20,6 +20,19 @@ internal static class DemoShops
         new(new(s.Shop, $"{i + 1}", s.Title, "https://example.com/", null, s.Price), "https://example.com/" + s.Author, DateTimeOffset.Now.Date.AddHours(9).AddDays(-s.Days), s.Seen),
         s.Author, i == 4 ? null : DemoComike.Picture(700 + i * 37, 320, 420, null)))];
 
+    /// <summary>「まとめられる音声作品」（作品・サークルはすべて架空）。</summary>
+    public static Task Albums(SnapshotDialogs dialogs)
+    {
+        (string Title, string Maker, int Tracks, bool Picked)[] albums =
+        [
+            ("【バイノーラル】架空の海の子守歌～波の音と眠る夜～", "架空サークル", 6, true), ("架空の耳かき屋さん", "架空の音工房", 4, true),
+            ("星空の測量士 ボイスドラマ 第一巻", "架空サークル", 9, false), ("雨の日の架空喫茶店", "雨音の架空堂", 5, true),
+        ];
+        dialogs.PickAlbums([.. albums.Select((a, i) => new AlbumChoice("r", $@"音声\{a.Title.Split('～')[0].Replace("【バイノーラル】", "")}", a.Tracks,
+            new(a.Title, a.Title, DateTimeOffset.Now, DlsiteInfoState.Sure, new($"RJ0100000{i}", a.Title, "home", null, a.Maker, $"RJ0100000{i}", 0, null))) { IsPicked = a.Picked })]);
+        return Task.CompletedTask;
+    }
+
     /// <summary>「店を探す」: 名前の同じサークル・登録済みのもの・見つからない店・読めなかった店を 1 つずつ。</summary>
     public static async Task FindAsync(SnapshotDialogs dialogs)
     {

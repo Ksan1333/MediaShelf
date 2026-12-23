@@ -391,10 +391,13 @@ public sealed class AudioViewerTests : IDisposable
         await WaitUntil(() => !File.Exists(track.Entry!.FullPath) && !File.Exists(script.Entry!.FullPath), "削除");
         await WaitUntil(() => shell.Contents is null && !shell.IsSheetVisible, "画面をしまう");
         Assert.Null(shell.Player);
-        await WaitUntil(() => shell.CanUndo, "元に戻せる");
-        await shell.UndoCommand.ExecuteAsync(null);
+        // 曲（作品）と台本は別々の取り消しになる。どちらが先に積まれるかは決まっていない
+        for (var i = 0; i < 2; i++)
+        {
+            await WaitUntil(() => shell.CanUndo, "元に戻せる");
+            await shell.UndoCommand.ExecuteAsync(null);
+        }
         Assert.True(File.Exists(track.Entry!.FullPath));
-        await shell.UndoCommand.ExecuteAsync(null);
         Assert.True(File.Exists(script.Entry!.FullPath));
     }
 

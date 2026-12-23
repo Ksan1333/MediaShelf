@@ -106,6 +106,8 @@ public static class NavTiles
         "新刊" => Color.FromRgb(0xE5, 0x6B, 0x3C), // 2026-12-18
         "作者の新作" => Color.FromRgb(0xD6, 0x4C, 0x8A), // 2026-12-23
         "題名の候補" => Color.FromRgb(0x2F, 0x8F, 0xB3), // 2026-12-19
+        ViewModels.ShellViewModel.DlsiteCandidatesLabel => Color.FromRgb(0x2F, 0x9E, 0x8F), // 2026-12-23
+        ViewModels.ShellViewModel.AlbumsLabel => Color.FromRgb(0x4B, 0x9A, 0x5F), // 2026-12-23
         "タグの一覧" => Color.FromRgb(0xE5, 0xA0, 0x00),
         "設定" => Color.FromRgb(0x63, 0x63, 0x66),
         _ => Gray,

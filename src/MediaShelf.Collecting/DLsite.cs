@@ -11,8 +11,14 @@ namespace MediaShelf.Collecting;
 /// <param name="SplitCount">分割されたファイルの数（分割されていなければ 0）。</param>
 /// <param name="WorkType">作品の形式（SOU＝ボイス、MNG＝マンガ、MOV＝動画など）。</param>
 /// <param name="Voices">声優（音声アクター）の名前。</param>
+/// <param name="Genres">ジャンル（癒し・耳かき など）。</param>
+/// <param name="Series">シリーズの名前。</param>
+/// <param name="Released">販売日。</param>
+/// <param name="AgeCategory">年齢の区分（1＝全年齢、2＝R-15、3＝R-18。分からなければ 0）。</param>
+/// <param name="CoverUrl">作品のページのいちばん大きい絵。</param>
 public sealed record DlsiteWork(string Id, string Title, string SiteId, string? MakerId, string? MakerName, string JapaneseId,
-    int SplitCount, string? ThumbnailUrl, string? WorkType = null, IReadOnlyList<string>? Voices = null)
+    int SplitCount, string? ThumbnailUrl, string? WorkType = null, IReadOnlyList<string>? Voices = null,
+    IReadOnlyList<string>? Genres = null, string? Series = null, DateOnly? Released = null, int AgeCategory = 0, string? CoverUrl = null)
 {
     /// <summary>保存先を分ける種類（<see cref="Dlsite.KindOf"/>）。</summary>
     public string Kind => Dlsite.KindOf(WorkType);
@@ -101,7 +107,22 @@ public static partial class Dlsite
             foreach (var v in vb.EnumerateArray())
                 if (v.ValueKind == JsonValueKind.Object && Str(v, "name")?.Trim() is { Length: > 0 and <= 100 } n && !voices.Contains(n)) voices.Add(n);
         return new(workno, title, site, makerId, Str(w, "maker_name")?.Trim(), JapaneseEdition(w, workno), split,
-            thumb is { } u && u.StartsWith("https://") ? u : null, Str(w, "work_type"), voices);
+            thumb is { } u && u.StartsWith("https://") ? u : null, Str(w, "work_type"), voices,
+            Names(w, "genres"), Str(w, "series_name")?.Trim() is { Length: > 0 and <= 100 } series ? series : null,
+            Str(w, "regist_date") is { Length: >= 10 } day && DateOnly.TryParseExact(day[..10], "yyyy-MM-dd", out var released) ? released : null,
+            w.TryGetProperty("age_category", out var age) && age.ValueKind == JsonValueKind.Number && age.TryGetInt32(out var a) && a is >= 1 and <= 3 ? a : 0,
+            CoverOf(w));
+    }
+
+    static List<string> Names(JsonElement w, string list) => w.TryGetProperty(list, out var all) && all.ValueKind == JsonValueKind.Array
+        ? [.. all.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.Object).Select(g => Str(g, "name")?.Trim()).OfType<string>().Where(n => n.Length is > 0 and <= 50).Distinct().Take(30)]
+        : [];
+
+    /// <summary>いちばん大きい絵の URL（DLsite の絵の置き場所のものだけ）。</summary>
+    static string? CoverOf(JsonElement w)
+    {
+        var url = w.TryGetProperty("image_main", out var main) && main.ValueKind == JsonValueKind.Object ? Str(main, "url") : Str(w, "image_main");
+        return Uri.TryCreate(url is { } s && s.StartsWith("//") ? "https:" + s : url, UriKind.Absolute, out var uri) && uri is { Scheme: "https", Host: "img.dlsite.jp" } ? uri.AbsoluteUri : null;
     }
 
     /// <summary>

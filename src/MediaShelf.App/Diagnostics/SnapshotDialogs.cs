@@ -149,6 +149,12 @@ internal sealed class SnapshotDialogs(string? renameTo) : IDialogService
 
     public void ShowShopNews(IReadOnlyList<ShopNewsCard> cards, Action<ShopNewsCard> open) => Captured = new ShopNewsDialog(cards, open);
 
+    public AlbumAnswer? PickAlbums(IReadOnlyList<AlbumChoice> albums)
+    {
+        Captured = new AlbumDialog(albums);
+        return null;
+    }
+
     public bool FindShops(ShopFindViewModel finder)
     {
         Captured = new ShopFindDialog(finder);

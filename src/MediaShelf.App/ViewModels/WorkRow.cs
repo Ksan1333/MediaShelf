@@ -472,6 +472,8 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
 
     public bool IsManga => Work.Kind == MediaKind.Manga;
 
+    public bool IsAudio => Work.Kind == MediaKind.Audio;
+
     public bool IsFavorite => Work.IsFavorite;
 
     // ---- ★評価・色ラベル（2026-11-22 ユーザー希望「★評価・色ラベル」）----
@@ -560,6 +562,7 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     /// </summary>
     public override string AgeLabel =>
         Work.AgeRatingIsManual ? AgeLabels.For(Work.AgeRating)
+        : Work.SiteAgeRating is { } site ? AgeLabels.For(site) + "（DLsite）"
         : Work.AiAgeRating is { } ai ? AgeLabels.For(ai) + "（AI）"
         : Work.Policy.AgeRating == AgeRating.Unrated ? IsDiskFile ? "" : AgeLabels.For(AgeRating.Unrated)
         : AgeLabels.For(Work.Policy.AgeRating) + "（フォルダー）";
@@ -585,7 +588,9 @@ public sealed partial class WorkRow(WorkSummary work, string rootName, RootState
     public bool IsAgeR15 => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.R15;
     public bool IsAgeR18 => Work.AgeRatingIsManual && Work.AgeRating == AgeRating.R18;
     /// <summary>手で決めた区分をやめる項目。AI が区分を決めていればそれを、なければフォルダーの既定を使う（2026-11-21 から AI が先）。</summary>
-    public string InheritedAgeText => Work.AiAgeRating is { } ai
+    public string InheritedAgeText => Work.SiteAgeRating is { } site
+        ? $"DLsite の区分に従う（{AgeLabels.For(site)}）"
+        : Work.AiAgeRating is { } ai
         ? $"AI の判定に従う（{AgeLabels.For(ai)}）"
         : $"フォルダーに従う（{AgeLabels.For(Work.Policy.AgeRating)}）";
 

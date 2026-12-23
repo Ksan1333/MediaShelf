@@ -376,7 +376,7 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "shop-news" or "shop-find" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" or "event" or "shoot" => new SnapshotDialogs(null),
+                "delete" or "albums" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "shop-news" or "shop-find" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" or "event" or "shoot" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
                 "duplicates-compare" => new SnapshotDialogs(null),
                 "collection-pick" or "collection-rule" or "collection-lock" or "collection-pin" => new SnapshotDialogs(null),
@@ -548,6 +548,7 @@ public static class SnapshotScenario
                 {
                     // 2026-12-18: 新刊のカードの見本（架空のシリーズ）
                     shell.ShowNewVolumes([new("A", "架空のまんが", 3, "2027-01-09", "https://ndlsearch.ndl.go.jp/", 2, 1), new("B", "星空の測量士", 7, "2026-11", "https://ndlsearch.ndl.go.jp/", 5, 2)]);
+                    shell.ShowDlsiteCards(5, 12); // 2026-12-23: 音声作品の候補・まとめられる音声作品のカードの見本
                     shell.ShowUndecidedSeries(12); // 2026-12-19: 題名の候補のカードの見本
                     shell.PutShopNews(DemoShops.News()); // 2026-12-23: 作者の新作のカードの見本
                     Wait(shell.Home.Loading);
@@ -1567,6 +1568,7 @@ public static class SnapshotScenario
             "zip-extract" => shell.ExtractZipGameCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains("架空の体験版", StringComparison.Ordinal))),
             "recycle-bin" or "recycle-bin-purge" => ShowSampleRecycleBin(dialogs, options.Dialog == "recycle-bin-purge"), // 2026-12-17: ごみ箱（架空のもの）
             "shop-news" => ShowSampleShopNews(dialogs), // 2026-12-23: 作者の新作の一覧（架空の品）
+            "albums" => DemoShops.Albums(dialogs), // 2026-12-23: まとめられる音声作品
             "shop-find" => DemoShops.FindAsync(dialogs), // 2026-12-23: 作者の「店を探す」（架空のサークル）
             "properties" => ShowSampleProperties(dialogs), // 2026-12-17: 画面に重ねて出すプロパティ（架空のファイル）
             "missing-folders" => ShowSampleMissingFolders(dialogs), // 2026-12-17: 見つからないフォルダーの直し方（架空の場所）

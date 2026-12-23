@@ -26,6 +26,13 @@ public sealed record WorkCandidate(
     public IReadOnlyList<NameFact> Facts { get; init; } = [];
 }
 
+/// <summary>外で調べた、作品の題名と作者。Site は売り場で調べたものだけ（null なら、日付・年齢区分・表紙は変えない）。</summary>
+public sealed record FoundInfo(string WorkId, string Title, IReadOnlyList<string> Authors, FoundSiteInfo? Site = null);
+
+/// <param name="Date">発売日（yyyy-MM-dd）。</param>
+/// <param name="ThumbnailPath">サムネイルの元（保存した表紙なら、絶対パス）。</param>
+public sealed record FoundSiteInfo(string? Date, AgeRating? Age, string? ThumbnailPath, ThumbnailMode ThumbnailMode);
+
 public static class ScanIssueCodes
 {
     public const string DirectoryUnreadable = "dir_unreadable";
@@ -105,6 +112,9 @@ public sealed record WorkSummary(
     /// </summary>
     public AgeRating? AiAgeRating { get; init; }
 
+    /// <summary>売り場（DLsite）が付けた年齢区分。手で決めた区分には負け、AI とフォルダーの既定には勝つ。調べていなければ null。</summary>
+    public AgeRating? SiteAgeRating { get; init; }
+
     /// <summary>★評価（2026-11-22。0 は付けていない、1〜5）。</summary>
     public int Rating { get; init; }
 
@@ -114,8 +124,8 @@ public sealed record WorkSummary(
     /// <summary>フォルダー設定を受け継いだ結果（§5.1）。一覧を読むときに LibraryService が付ける。</summary>
     public FolderPolicy Policy { get; init; } = FolderPolicy.Default;
 
-    /// <summary>実際に使う年齢区分。作品に直接付けた値 → AI が決めた値 → フォルダーの既定の順に使う（§5.9。AI は 2026-11-21 から）。</summary>
-    public AgeRating EffectiveAgeRating => AgeRatingIsManual ? AgeRating : AiAgeRating ?? Policy.AgeRating;
+    /// <summary>実際に使う年齢区分。作品に直接付けた値 → 売り場の区分 → AI が決めた値 → フォルダーの既定の順に使う（§5.9）。</summary>
+    public AgeRating EffectiveAgeRating => AgeRatingIsManual ? AgeRating : SiteAgeRating ?? AiAgeRating ?? Policy.AgeRating;
 
     /// <summary>保管フォルダーの作品（名前の変更・削除をしない）。</summary>
     public bool IsKept => Policy.Handling == FolderHandling.Keep;

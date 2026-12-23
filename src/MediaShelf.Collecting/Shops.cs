@@ -119,6 +119,10 @@ public static partial class Shops
     /// <summary>ページに並ぶ品（同じ品は 1 つ）。</summary>
     public static IReadOnlyList<ShopItem> ItemsOn(ShopPage page, string html) => [.. RowsOn(page, html).Select(r => r.Item).DistinctBy(i => i.Id)];
 
+    /// <summary>DLsite の検索結果のページの作品（題名とサークル）。</summary>
+    public static IReadOnlyList<DlsiteCandidate> DlsiteWorksOn(string html) =>
+        [.. RowsOn(new(Dlsite, ""), html).Select(r => new DlsiteCandidate(r.Item.Id, r.Item.Title, r.Circle.Length > 0 ? r.Circle : null)).DistinctBy(c => c.Id)];
+
     /// <summary>検索結果のページに出てくるサークル（名前が同じもの、品の多いものの順）。</summary>
     public static IReadOnlyList<ShopCircle> CirclesOn(IReadOnlyCollection<string> names, IEnumerable<(ShopPage Page, string Html)> pages) =>
         [.. CandidatesOn(names, pages).Select(c => c.Circle)];

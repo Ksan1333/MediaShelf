@@ -114,6 +114,7 @@ public sealed class MediaStage2Tests : IDisposable
         var leaf = new FolderGrouping(GroupingRules.Folder | GroupingRules.ExtensionSiblings);
         Assert.Equal("folder:leaf|siblings", leaf.ToText());
         Assert.Equal(leaf, FolderGrouping.Parse("folder:leaf|siblings"));
+        Assert.Equal(("folder:self", FolderGrouping.Whole), (FolderGrouping.Whole.ToText(), FolderGrouping.Parse("folder:self")));
         Assert.Equal(FolderGrouping.Auto, FolderGrouping.Parse("auto"));
         Assert.Null(FolderGrouping.Parse(null));
         Assert.Equal("フォルダーごと（2 段目）・番号違い", depth2.Describe());

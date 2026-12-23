@@ -228,6 +228,7 @@ public sealed class PartialRefreshTests : IDisposable
             ReviewedAt = at,
             PlayTime = TimeSpan.FromMinutes(1),
             AiAgeRating = AgeRating.R15, // 2026-11-21
+            SiteAgeRating = AgeRating.R18,
         };
         Assert.True(ShellViewModel.SameContent(work, work with { Tags = [.. work.Tags], Facts = [.. work.Facts] }));
 

@@ -270,6 +270,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _checkEvents = view.CheckEvents;
         _checkShoots = view.CheckShoots;
         _lookUpSeriesNames = view.LookUpSeriesNames;
+        _lookUpDlsiteInfo = view.LookUpDlsiteInfo;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         (_collectionSort, _collectionSortDescending) = (view.CollectionSort, view.CollectionSortDescending);
         SplitRatio = ClampSplitRatio(view.SplitRatio);
@@ -408,6 +409,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CheckNewReleases: CheckNewReleases,
             CheckShoots: CheckShoots, CheckEvents: CheckEvents, CheckShopNews: CheckShopNews, FindAuthorShops: FindAuthorShops, ShopNewsAdult: ShopNewsAdult,
             LookUpSeriesNames: LookUpSeriesNames,
+            LookUpDlsiteInfo: LookUpDlsiteInfo,
             Features: _features.ToSaved(),
             AskFeatures: IsChoosingFeatures,
             PhoneAutostart: _phoneAutostart,

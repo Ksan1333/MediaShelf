@@ -192,8 +192,12 @@ public static partial class WorkDetector
     {
         var grouping = at.Grouping;
         var level = Level(dir.RelativePath) - Level(at.From);
-        if (grouping.Has(GroupingRules.Folder) && level >= 1
-            && (grouping.Depth == FolderGrouping.Leaf ? dir.Directories.Count == 0 : level == grouping.Depth))
+        if (grouping.Has(GroupingRules.Folder) && grouping.Depth switch
+            {
+                FolderGrouping.Self => level == 0 && dir.RelativePath.Length > 0,
+                FolderGrouping.Leaf => level >= 1 && dir.Directories.Count == 0,
+                _ => level == grouping.Depth,
+            })
         {
             var files = new List<ScannedFile>();
             CollectFiles(dir, files);
@@ -201,7 +205,9 @@ public static partial class WorkDetector
             {
                 files.Sort((a, b) => NaturalStringComparer.Instance.Compare(a.RelativePath, b.RelativePath));
                 var assets = files.Select((f, i) => ToAsset(f, FolderRole(f), i)).ToList();
-                output.Add(new WorkCandidate(dir.RelativePath, WorkUnit.Folder, GroupedKind(files), dir.Name,
+                // このフォルダーで 1 作品にするのは音声の作品だけなので、絵のほうが多くても音声にする
+                var kind = grouping.Depth == FolderGrouping.Self && files.Any(f => f.Category == FileCategory.Audio) ? MediaKind.Audio : GroupedKind(files);
+                output.Add(new WorkCandidate(dir.RelativePath, WorkUnit.Folder, kind, dir.Name,
                     grouping.Depth == FolderGrouping.Leaf ? GroupedLeafReason : GroupedFolderReason, false, assets));
             }
             return;

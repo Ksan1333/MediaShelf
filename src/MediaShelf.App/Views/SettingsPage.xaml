@@ -605,6 +605,13 @@
                                               Help="撮影会は「イベント › 撮影会」で主催者を登録したとき、コスプレイベントはその画面で一度開いたときから読みます。名前やメモなど、この PC のデータは送りません。" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
+                <views:SettingsGroup Header="音声作品の情報" Margin="0,0,0,20" Words="音声 ASMR DLsite 声優 ジャンル サークル 題名 タイトル 表紙 ジャケット 発売日 シリーズ 年齢 自動 調べる">
+                    <views:SettingsRows>
+                        <views:SettingsSwitch x:Name="LookUpDlsiteInfoCheck" Content="音声作品の情報を DLsite で調べて入れる" IsChecked="{Binding LookUpDlsiteInfo}"
+                                              Note="作品番号か題名が完全に同じものだけに、サークル・声優・ジャンル・題名・表紙などを入れます。迷うものは、ホームの「音声作品の候補」で選べます"
+                                              Help="音声作品のフォルダーかファイルの名前を DLsite に送って探します（10 秒に 1 回まで）。ファイルの名前は変えません。成人向けの売り場は、上の「R-18 の店・品も見る」をオンにしているときだけ、題名で探します。名前に作品番号（RJ…）があれば、オフのままでも調べます。" />
+                    </views:SettingsRows>
+                </views:SettingsGroup>
                 <views:SettingsGroup Header="漫画の題名と作者" Margin="0,0,0,20" Words="題名 タイトル 作者 自動 調べる 国立国会図書館 Wikipedia 漫画 シリーズ">
                     <views:SettingsRows>
                         <views:SettingsSwitch x:Name="LookUpSeriesNamesCheck" Content="漫画の題名と作者を調べて入れる" IsChecked="{Binding LookUpSeriesNames}"

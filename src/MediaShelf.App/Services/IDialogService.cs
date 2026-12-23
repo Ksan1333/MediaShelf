@@ -8,6 +8,9 @@ namespace MediaShelf.App.Services;
 /// <summary>タグとその作品数（タグの候補に出す）。</summary>
 public sealed record TagCount(string Name, int Count);
 
+/// <summary>「まとめられる音声作品」の答え。</summary>
+public sealed record AlbumAnswer(bool ForgetOthers);
+
 /// <summary>
 /// タグの編集画面に渡す内容。Common は対象の作品すべてに付いているタグ、Partial は一部にだけ付いているタグ（1 作品なら空）。
 /// Candidates は名前から読み取った候補、Existing は使われているタグ。
@@ -145,6 +148,9 @@ public interface IDialogService
 
     /// <summary>作者の「店を探す」（2026-12-23）。登録を押したら true（選んだものは finder.Picked）。</summary>
     bool FindShops(ViewModels.ShopFindViewModel finder) => false;
+
+    /// <summary>まとめて 1 作品にするフォルダーを選ぶ（選んだものは AlbumChoice.IsPicked）。やめたら null。ForgetOthers は、選ばなかったものをもう出さない。</summary>
+    AlbumAnswer? PickAlbums(IReadOnlyList<ViewModels.AlbumChoice> albums) => null;
 
     /// <summary>見つからないフォルダーの直し方を選ぶ（2026-12-17）。決めたものを返す。やめたら null。</summary>
     IReadOnlyList<MissingFolderChoice>? ConfirmMissingFolders(IReadOnlyList<MissingFolder> folders) => null;
@@ -343,6 +349,12 @@ public sealed class WpfDialogService : IDialogService
     public void ShowRecycleBin(MediaShelf.App.ViewModels.RecycleBinViewModel bin) => new RecycleBinDialog(bin) { Owner = FrontWindow }.ShowDialog();
 
     public void ShowShopNews(IReadOnlyList<ViewModels.ShopNewsCard> cards, Action<ViewModels.ShopNewsCard> open) => new ShopNewsDialog(cards, open) { Owner = FrontWindow }.ShowDialog();
+
+    public AlbumAnswer? PickAlbums(IReadOnlyList<ViewModels.AlbumChoice> albums)
+    {
+        var dialog = new AlbumDialog(albums) { Owner = FrontWindow };
+        return dialog.ShowDialog() == true ? new(dialog.ForgetOthers) : null;
+    }
 
     public bool FindShops(ViewModels.ShopFindViewModel finder) => new ShopFindDialog(finder) { Owner = FrontWindow }.ShowDialog() == true;
 

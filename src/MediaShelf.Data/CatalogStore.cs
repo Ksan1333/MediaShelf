@@ -92,7 +92,8 @@ public sealed partial class CatalogStore(CatalogDatabase database)
                            WHERE a.work_id = w.id AND a.added = 1),
                    w.ai_age_rating,
                    w.rating,
-                   w.color_label
+                   w.color_label,
+                   w.site_age_rating
             FROM {WorksSource(idsJson)} JOIN library_roots r ON r.id = w.root_id
             WHERE r.enabled = 1 AND w.rowid >= $from AND w.rowid < $to AND ($missing = 1 OR w.availability <> 'missing');
             """);
@@ -133,6 +134,7 @@ public sealed partial class CatalogStore(CatalogDatabase database)
                 AiAgeRating = reader.IsDBNull(23) ? null : EnumText.Parse<AgeRating>(reader.GetString(23)),
                 Rating = (int)reader.GetInt64(24),
                 ColorLabel = reader.IsDBNull(25) ? ColorLabel.None : EnumText.Parse<ColorLabel>(reader.GetString(25)),
+                SiteAgeRating = reader.IsDBNull(26) ? null : EnumText.Parse<AgeRating>(reader.GetString(26)),
             }));
         }
         return rawWorks;

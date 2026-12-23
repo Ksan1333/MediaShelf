@@ -759,6 +759,9 @@ internal static class Schema
 
         // v45（2026-12-23）: 片側だけの音を、両方から出す作品
         "ALTER TABLE play_settings ADD COLUMN both_sides INTEGER NOT NULL DEFAULT 0;",
+
+        // v46（2026-12-23）: 売り場（DLsite）の年齢の区分
+        "ALTER TABLE works ADD COLUMN site_age_rating TEXT;",
     ];
 
 }

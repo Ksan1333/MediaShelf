@@ -348,7 +348,7 @@ public sealed partial class LibraryService
                 foreach (var work in ListWorks([.. store.ReadFileWorks([old]).Links.Select(l => l.WorkId)]))
                 {
                     var source = string.Equals(work.SourcePath, old.RelativePath, StringComparison.OrdinalIgnoreCase) ? now.RelativePath : work.SourcePath;
-                    var parsed = ReadName(parser, source, work.Unit, work.Kind);
+                    var parsed = ReadName(parser, source, work.Unit, work.Kind, work.SourcePath);
                     var title = work.Unit == WorkUnit.Group ? FolderFormats.TitleOf(Path.GetFileName(source)) : parsed.Title;
                     RetryWhileBusy(() => store.RelocateWork(work.Id, [(old.RelativePath, now.RelativePath)], title, parsed.Facts));
                 }

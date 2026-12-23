@@ -17,10 +17,10 @@ public sealed partial class LibraryService
     public Func<string, SeriesNaming?>? SeriesNames { get; set; }
 
     private IReadOnlyList<WorkCandidate> WithSeriesNames(IReadOnlyList<WorkCandidate> works) =>
-        SeriesNames is null ? works : [.. works.Select(w =>
+        SeriesNames is null && SiteNames is null ? works : [.. works.Select(w =>
         {
             var (title, facts) = WithSeriesName(w.Title, w.Facts, w.Kind);
-            return w with { Title = title, Facts = facts };
+            return WithSiteInfo(w with { Title = title, Facts = facts });
         })];
 
     private (string Title, IReadOnlyList<NameFact> Facts) WithSeriesName(string title, IReadOnlyList<NameFact> facts, MediaKind kind)
@@ -31,9 +31,16 @@ public sealed partial class LibraryService
     }
 
     /// <summary>作品の名前を読み、調べた題名と作者があれば重ねる。</summary>
-    private ParsedName ReadName(NameParser parser, string path, WorkUnit unit, MediaKind kind)
+    /// <param name="from">名前を変えたときの、変える前の場所（調べた情報を引き継ぐ）。</param>
+    private ParsedName ReadName(NameParser parser, string path, WorkUnit unit, MediaKind kind, string? from = null)
     {
         var parsed = parser.Parse(path, unit);
+        if (kind == MediaKind.Audio && unit != WorkUnit.Group)
+        {
+            if (from is not null)
+                SiteRenamed?.Invoke(from, path, unit);
+            return SiteNames?.Invoke(path, unit) is { } site ? new(site.Title, WithSiteFacts(parsed.Facts, site)) : parsed;
+        }
         var (title, facts) = WithSeriesName(parsed.Title, parsed.Facts, kind);
         return new(title, facts);
     }

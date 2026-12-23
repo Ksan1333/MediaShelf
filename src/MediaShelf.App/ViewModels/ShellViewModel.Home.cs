@@ -75,6 +75,16 @@ public sealed partial class ShellViewModel
             _ = ChooseSeriesNamesAsync();
             return;
         }
+        if (label == DlsiteCandidatesLabel)
+        {
+            _ = ChooseDlsiteWorksAsync();
+            return;
+        }
+        if (label == AlbumsLabel)
+        {
+            _ = GroupAlbumsAsync();
+            return;
+        }
         if (label == DownloadsLabel)
         {
             OpenDownloads();

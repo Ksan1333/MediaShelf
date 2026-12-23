@@ -234,6 +234,11 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     {
         if (Work.Work is not { ThumbnailMode: ThumbnailMode.Image, ThumbnailPath: { Length: > 0 } thumb })
             return;
+        if (Path.IsPathRooted(thumb)) // DLsite の表紙（作品の外に保存してある）
+        {
+            LargeJacket = await Task.Run(() => BytesOf(thumb) is { } bytes ? Decode(bytes, 800) : null);
+            return;
+        }
         var suffix = "\\" + thumb.Replace('/', '\\').TrimStart('\\');
         if (AllNodes.FirstOrDefault(n => n.IsImage && n.Entry!.ZipEntry is null
                 && n.Entry.FullPath.Replace('/', '\\').EndsWith(suffix, StringComparison.OrdinalIgnoreCase))?.Entry is not { } entry)
@@ -355,6 +360,18 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     /// <summary>UTF-8（BOM あり・なし）・UTF-16（BOM）、どれでもなければ Shift_JIS として読む。</summary>
     public static string DecodeText(byte[] bytes) => TextDecoding.Decode(bytes);
+
+    private static byte[]? BytesOf(string path)
+    {
+        try
+        {
+            return new FileInfo(path).Length > MaxImageBytes ? null : File.ReadAllBytes(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null; // 一覧のサムネイルのまま
+        }
+    }
 
     private static BitmapSource? Decode(byte[] bytes, int width)
     {

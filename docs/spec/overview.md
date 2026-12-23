@@ -7,7 +7,7 @@
 | 層 | プロジェクト | 内容 |
 | --- | --- | --- |
 | ドメイン | `MediaShelf.Core` | 種類・判定根拠・作品の値（NameFact）、ファイル分類、自然順（ページ）・エクスプローラーと同じ名前の順（ExplorerOrder・WorkOrdering）、各アダプターのインターフェース |
-| 保存 | `MediaShelf.Data` | SQLite（WAL）。スキーマ v45（v45 は作品ごとの「両方から出す」、v44 はバックアップの置き場所の列と変換の記録の表、v43 はファイルの見張りの列とおすすめの表、v42 は裏の作業の列・コレクション・見た記録。v40・v41 は v2.24.0 の巻をまとめる設定。ADR 0015。v34・v35 は 2026-11-20 段階④・⑤。v36 は AI が決めた年齢区分 `works.ai_age_rating`。v37 はライブラリの外のファイルを AI で読んだ結果 `file_ai_results`。次の版。v37 の DB は v2.12.0 では開けない）。移行前に DB を複製 |
+| 保存 | `MediaShelf.Data` | SQLite（WAL）。スキーマ v46（v46 は DLsite の年齢区分の列、v45 は作品ごとの「両方から出す」、v44 はバックアップの置き場所の列と変換の記録の表、v43 はファイルの見張りの列とおすすめの表、v42 は裏の作業の列・コレクション・見た記録。v40・v41 は v2.24.0 の巻をまとめる設定。ADR 0015。v34・v35 は 2026-11-20 段階④・⑤。v36 は AI が決めた年齢区分 `works.ai_age_rating`。v37 はライブラリの外のファイルを AI で読んだ結果 `file_ai_results`。次の版。v37 の DB は v2.12.0 では開けない）。移行前に DB を複製 |
 | 集める | `MediaShelf.Collecting` | MediaPick から移した、サイトの読み取り・作者・ダウンロード・保存の DB（collect.db）。v2.0.0 |
 | 作る | `MediaShelf.Creating` | 生成エンジンの起動と名前付きパイプでのやりとり（`EngineHost`・`EngineClient`）、kiln.db の読み書き（`KilnStore`）。v4.0.0 |
 | 生成エンジン | `engine/`（Rust。`kiln-engine.exe`） | Kiln の中身を移したもの。ComfyUI の導入と起動、生成のキュー、モデルと参考画像のダウンロード、GPU の温度の見張り。`tools/build-engine.ps1` で `lib/engine` に作る。v4.0.0 |

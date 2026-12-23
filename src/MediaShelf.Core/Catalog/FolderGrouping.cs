@@ -23,23 +23,29 @@ public sealed record FolderGrouping(GroupingRules Rules, int Depth = FolderGroup
 {
     public const int Leaf = 0;
 
+    /// <summary>付けたフォルダーそのものを 1 作品にする深さ（中のフォルダーも全部入れる）。</summary>
+    public const int Self = -1;
+
     public const int MaxDepth = 9;
 
     /// <summary>今の判定（おまかせ）。親のまとめ方を受け継がない印にもなる。</summary>
     public static FolderGrouping Auto { get; } = new(GroupingRules.None);
 
+    /// <summary>このフォルダーで 1 作品。</summary>
+    public static FolderGrouping Whole { get; } = new(GroupingRules.Folder, Self);
+
     public bool IsAuto => Rules == GroupingRules.None;
 
     public bool Has(GroupingRules rule) => (Rules & rule) == rule;
 
-    /// <summary>保存用の文字列（"auto" / "folder:2|numbered|siblings" / "folder:leaf"）。</summary>
+    /// <summary>保存用の文字列（"auto" / "folder:2|numbered|siblings" / "folder:leaf" / "folder:self"）。</summary>
     public string ToText()
     {
         if (IsAuto)
             return "auto";
         var parts = new List<string>();
         if (Has(GroupingRules.Folder))
-            parts.Add("folder:" + (Depth == Leaf ? "leaf" : Depth.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            parts.Add("folder:" + (Depth == Leaf ? "leaf" : Depth == Self ? "self" : Depth.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         if (Has(GroupingRules.NumberedNames))
             parts.Add("numbered");
         if (Has(GroupingRules.ExtensionSiblings))
@@ -62,7 +68,7 @@ public sealed record FolderGrouping(GroupingRules Rules, int Depth = FolderGroup
             {
                 rules |= GroupingRules.Folder;
                 var value = part.Contains(':') ? part[(part.IndexOf(':') + 1)..] : "leaf";
-                depth = int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
+                depth = value == "self" ? Self : int.TryParse(value, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
                     ? Math.Clamp(n, 1, MaxDepth)
                     : Leaf;
             }
@@ -85,7 +91,7 @@ public sealed record FolderGrouping(GroupingRules Rules, int Depth = FolderGroup
             return "おまかせ";
         var parts = new List<string>();
         if (Has(GroupingRules.Folder))
-            parts.Add(Depth == Leaf ? "フォルダーごと（いちばん下）" : $"フォルダーごと（{Depth} 段目）");
+            parts.Add(Depth == Leaf ? "フォルダーごと（いちばん下）" : Depth == Self ? "このフォルダーで 1 作品" : $"フォルダーごと（{Depth} 段目）");
         if (Has(GroupingRules.NumberedNames))
             parts.Add("番号違い");
         if (Has(GroupingRules.ExtensionSiblings))

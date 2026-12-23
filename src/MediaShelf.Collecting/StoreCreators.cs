@@ -396,6 +396,30 @@ public sealed partial class Store
         return list;
     }
 
+    /// <summary>作品番号で見分ける音声作品（DLsite・ASMR Online）の、保存した場所と番号。</summary>
+    public IReadOnlyList<(string Path, string Id)> GetDlsiteFiles() =>
+        [.. GetAssetPaths().Where(a => a.Source is Sources.Dlsite or Sources.AsmrOne).Select(a => (a.Path, a.ExternalId))];
+
+    /// <summary>
+    /// DLsite で調べた作品のサークルを、作者別に足す。同じ名前か、同じサークルのページを登録した作者がいれば足さない。足した数を返す。
+    /// </summary>
+    public int AddDlsiteCircles(IEnumerable<DlsiteWork> works)
+    {
+        var creators = GetCreators();
+        var names = creators.SelectMany(c => c.Circles.Concat(c.Aliases).Append(c.Name)).Select(CreatorSiteSearch.Key).ToHashSet(StringComparer.Ordinal);
+        var makers = creators.SelectMany(c => c.Accounts).Where(a => a.Source == Sources.Dlsite).Select(a => a.AccountId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = 0;
+        foreach (var work in works)
+        {
+            if (work is not { MakerId: { } maker, MakerName: { Length: > 0 } name } || CreatorAccounts.Parse(Dlsite.CircleUrl(maker)) is not { } account
+                || !makers.Add(account.AccountId) || !names.Add(CreatorSiteSearch.Key(name)))
+                continue;
+            SaveCreator(null, new(name, null, false, [], [account], work.AgeCategory == 3, [name]));
+            added++;
+        }
+        return added;
+    }
+
     /// <summary>保存済みの作品すべての場所（提供元・作品の ID・場所）。</summary>
     List<(string Source, string ExternalId, string Path)> GetAssetPaths()
     {
