@@ -4,6 +4,7 @@ import { net, reconnect, store } from './api.js';
 import { canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, matches, savedInfo, saveForVenue, sendChanges, shotUrl, todayText, undelivered, unsent, wordsOf, workUrl } from './comike-data.js';
 import { closeComikeMap, openComikeMap } from './comike-map.js';
 import { toast } from './files.js';
+import { saveGuide } from './guide.js';
 import { icon } from './icons.js';
 import { lazyList } from './lazy.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, esc, goBack, holdScroll, placeTabs, setScreen, swapTo } from './main.js';
@@ -14,10 +15,11 @@ export const MARKS = { must: ['◎', '本命'], want: ['○', '行きたい'], m
 const SHOWS = [['fav', 'お気に入り'], ['must', '◎ 本命'], ['want', '○ 行きたい'], ['maybe', '△ 余裕があれば'], ['creator', '作者別の人'], ['all', 'すべてのサークル']];
 const PASS = { fav: (c) => !!c.mark, must: (c) => c.mark === 'must', want: (c) => c.mark === 'want', maybe: (c) => c.mark === 'maybe', creator: (c) => !!c.creator, all: () => true };
 
-/** 見ているもの（日・出すもの・ホールはこの端末が覚える） */
-export const V = { day: 0, show: 'fav', hall: '', ...store.get('comike.view', {}), q: '', searching: false };
+/** 見ているもの（日・出すもの・ホールはこの端末が覚える）。genre・original は、ジャンルの一覧で選んだもの（どちらか片方だけ） */
+export const V = { day: 0, show: 'fav', hall: '', ...store.get('comike.view', {}), q: '', searching: false, genre: '', original: '' };
+const inGenre = (c) => (!V.genre || c.genre === V.genre) && (!V.original || !!c.originals?.includes(V.original));
 export const remember = () => store.set('comike.view', { day: V.day, show: V.show, hall: V.hall });
-let dayChosen = false;
+let dayChosen = false, toTop = false;
 
 export async function showComike(id, params) {
   store.set('comike.seen', Date.now());
@@ -29,7 +31,7 @@ export async function showComike(id, params) {
     openComikeMap(params);
     return;
   }
-  if (id) await showCircle(Number(id)); else await showList();
+  if (id === 'genres') await showGenres(); else if (id) await showCircle(Number(id)); else await showList();
 }
 
 /** 初めに出す日：開催中ならその日、前に見ていた日、お気に入りのある最初の日 */
@@ -79,7 +81,7 @@ async function showList() {
   chooseDay();
   if (JSON.stringify(comike.board.circles) !== before) drawList(!!before);
   else showState();
-  saveForVenue();
+  saveForVenue().then(saveGuide);
   sendChanges();
 }
 const onList = () => /^#\/comike(\?|$)/.test(location.hash);
@@ -105,7 +107,7 @@ function stateText() {
     : !offlineSupported ? 'このアドレスでは端末に保存できません。会場で見るには https://…ts.net のアドレスで開いてください'
       : !info ? '' : net.canReadComike ? `端末に保存済み${info.pictures ? '' : '（絵は除く）'}。電波がなくても見られます` : `端末に保存した ${when(info.at)} の内容です`];
   if (undelivered()) parts.push(`PC にまだ送っていない変更が ${undelivered()} 件あります（つながったら送ります）`);
-  return [(comike.board.events ?? []).length > 1 ? '' : comike.board.title ?? comike.board.event, ...parts.filter(Boolean)].join('・');
+  return [(comike.board.events ?? []).length > 1 ? '' : comike.board.title ?? comike.board.event, ...parts].filter(Boolean).join('・');
 }
 
 function drawList(keepScroll = false) {
@@ -117,7 +119,9 @@ function drawList(keepScroll = false) {
     ${(comike.board.events ?? []).length > 1 ? `<button class="btn cevent" data-act="event" aria-label="ほかの即売会に切り替える">${esc(comike.board.title ?? comike.board.event)}${icon.chevron(16)}</button>` : ''}
     <div class="cdays" role="group" aria-label="日"${oneDay() ? ' hidden' : ''}></div>
     <div class="cbar"><label class="sort"><span class="sr">出すもの</span><select data-show></select>${icon.chevron(16)}</label>
+      ${comike.board.genres ? '<a class="btn" href="#/comike/genres">ジャンル</a>' : ''}
       <a class="btn" href="#/comike/map">${icon.map(20)}配置図</a></div>
+    ${V.genre || V.original ? `<div class="chips tight"><button class="chip cgenre" data-act="nogenre" aria-pressed="true" aria-label="${esc(V.genre || V.original)} の絞り込みをやめる"><b class="ellipsis">${V.genre ? 'ジャンル' : '原作'}：${esc(V.genre || V.original)}</b>${icon.close(16)}</button></div>` : ''}
     <div class="chips tight" role="group" aria-label="ホール" data-halls></div>
     <div class="body"></div>`, keepScroll);
   root.querySelector('[data-act="search"]').addEventListener('click', () => {
@@ -127,6 +131,7 @@ function drawList(keepScroll = false) {
     if (V.searching) root.ownerDocument.querySelector('.screen .search input')?.focus();
   });
   root.querySelector('[data-act="reload"]').addEventListener('click', reload);
+  root.querySelector('[data-act="nogenre"]')?.addEventListener('click', () => { V.genre = V.original = ''; drawList(); });
   root.querySelector('[data-act="event"]')?.addEventListener('click', () => actionSheet({ title: '即売会', sub: '見る回を選ぶ' }, comike.board.events.map((e) => ({
     icon: e.id === comike.board.event ? icon.check(20) : '<span style="width:20px"></span>', label: [e.title, e.days].filter(Boolean).join('　'), run: () => switchEvent(e.id),
   }))));
@@ -140,13 +145,13 @@ function drawList(keepScroll = false) {
   bindPress(body, '.crow', (el) => { location.hash = `#/comike/${el.dataset.id}`; }, (el) => circleMenu(Number(el.dataset.id), () => fill(root)));
   bindPics(body);
   body.addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) goDay(root, Number(b.dataset.day)); });
-  fill(root).then(applyPendingScroll);
+  fill(root).then(() => { applyPendingScroll(); if (toTop) { toTop = false; root.closest('.screen').scrollTop = 0; } });
 }
 /** ほかの回へ。読めなければ（外出先で保存していないなど）、読めなかった画面を出す */
 function switchEvent(id) {
   if (id === comike.board?.event) return;
   chooseEvent(id);
-  V.hall = ''; V.day = 0; dayChosen = false;
+  V.hall = V.genre = V.original = ''; V.day = 0; dayChosen = false;
   remember();
   showList();
 }
@@ -165,13 +170,13 @@ async function fill(root) {
     source = all ? all.rows.map((c) => comike.byId.get(c.id) ?? c) : [];
   }
   const words = wordsOf(V.searching ? V.q : '');
-  const found = source.filter((c) => PASS[V.show](c) && matches(c, words));
+  const found = source.filter((c) => PASS[V.show](c) && inGenre(c) && matches(c, words));
   const perDay = (day) => found.filter((c) => c.day === day).length;
   root.querySelector('.cdays').innerHTML = b.days.map(({ day }) => {
     const d = dateOf(day);
     return `<button class="chip" data-day="${day}" aria-pressed="${day === V.day}"><b>${day}日目</b><span>${d ? `${d.getDate()}日 ${WEEK[d.getDay()]}・` : ''}${perDay(day).toLocaleString()}</span></button>`;
   }).join('');
-  const today = b.circles.filter((c) => c.day === V.day && matches(c, words));
+  const today = b.circles.filter((c) => c.day === V.day && inGenre(c) && matches(c, words));
   root.querySelector('[data-show]').innerHTML = SHOWS.filter(([k]) => k !== 'all' || b.allCount).map(([k, label]) =>
     `<option value="${k}" ${k === V.show ? 'selected' : ''}>${label}${k === 'all' ? '' : `（${today.filter(PASS[k]).length}）`}</option>`).join('');
   const ofDay = found.filter((c) => c.day === V.day);
@@ -236,6 +241,74 @@ async function circleMenu(id, done) {
   actions.push({ icon: icon.map(20), label: '配置図で見る', run: () => { location.hash = `#/comike/map?c=${id}`; } });
   for (const l of c.links ?? []) actions.push({ icon: icon.link(20), label: l.name, run: () => window.open(l.url, '_blank', 'noopener,noreferrer') });
   actionSheet({ title: `${c.place}　${c.name}`, sub: [c.author, c.genre].filter(Boolean).join('　') }, actions);
+}
+
+// ---------- ジャンル・原作の一覧（2026-12-23 ユーザー希望「コミケをジャンルで一覧表示」） ----------
+const B = { by: 'genre', q: '' };
+/** 名前ごとに数える（PC の ComikeGenres と同じ数え方。原作がいくつもあるサークルは、それぞれに数える） */
+function countBy(rows, namesOf) {
+  const days = comike.board.days.length, map = new Map();
+  for (const c of rows) for (const name of new Set(namesOf(c))) {
+    if (!name) continue;
+    let g = map.get(name);
+    if (!g) map.set(name, g = { name, count: 0, fav: 0, days: new Array(days).fill(0), halls: new Set() });
+    g.count++;
+    if (c.day >= 1 && c.day <= days) g.days[c.day - 1]++;
+    g.halls.add(c.hall);
+    if (comike.byId.get(c.id)?.mark) g.fav++;
+  }
+  return [...map.values()].map((g) => ({ ...g, day: g.days.indexOf(Math.max(...g.days)) + 1 })).sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1));
+}
+async function showGenres() {
+  const here = () => /^#\/comike\/genres/.test(location.hash);
+  const top = `<div class="top"><a class="back" href="#/comike" aria-label="戻る">${icon.back()}</a><h1>ジャンル</h1></div>`;
+  if (!comike.all) setScreen(`${top}<p class="note">読み込んでいます…</p>`);
+  if (!comike.board && !(await loadBoard())) { if (here()) swapTo('#/comike'); return; }
+  chooseDay();
+  const all = await loadAll().catch(() => null);
+  if (!here()) return;
+  if (!all) {
+    const el = setScreen(`${top}<div class="empty"><h2>この端末に保存していません</h2><p>${net.canReadComike ? 'PC から、すべてのサークルを読めませんでした。' : 'すべてのサークルの一覧を PC から読みます（約 1.2 MB）。'}</p><p style="margin-top:16px"><button class="btn primary" data-act="go">読む</button></p></div>`);
+    el.querySelector('[data-act="go"]').addEventListener('click', async () => {
+      if (!net.online && !(await reconnect())) { toast('PC につながりませんでした。'); return; }
+      net.comikeHere = true;
+      showGenres();
+    });
+    return;
+  }
+  const lists = { genre: countBy(all.rows, (c) => [c.genre]), original: countBy(all.rows, (c) => c.originals ?? []) };
+  if (!lists[B.by].length) B.by = lists.genre.length ? 'genre' : 'original';
+  const root = setScreen(`${top}
+    <div class="seg places" role="group" aria-label="分け方">${[['genre', 'ジャンル'], ['original', '原作']].map(([k, name]) => `<button data-by="${k}" ${lists[k].length ? '' : 'disabled'}>${name} ${lists[k].length.toLocaleString()}</button>`).join('')}</div>
+    <label class="search">${icon.search(20)}<input type="search" placeholder="ジャンルや原作の名前" value="${esc(B.q)}" enterkeyhint="search" autocomplete="off"></label>
+    <div class="body"></div>`);
+  const body = root.querySelector('.body'), input = root.querySelector('.search input');
+  const detail = (g) => (g.days.filter(Boolean).length > 1 ? g.days.map((n, i) => (n ? `${i + 1}日目 ${n.toLocaleString()}` : '')).filter(Boolean).join('・')
+    : comike.board.halls.filter((h) => g.halls.has(h.id)).map((h) => hallShort(h.id)).join('・'));
+  const draw = () => {
+    root.querySelectorAll('[data-by]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.by === B.by)));
+    const list = lists[B.by], words = wordsOf(B.q), most = list[0]?.count || 1;
+    const found = list.filter((g) => { const n = wordsOf(g.name).join(' '); return words.every((w) => n.includes(w)); });
+    const item = (g) => `<button class="item cg" data-name="${esc(g.name)}"><span class="grow"><b>${esc(g.name)}</b><span class="note">${esc(detail(g))}</span><i style="width:${Math.max(1, Math.round(g.count / most * 100))}%"></i></span><span class="n">${g.count.toLocaleString()}${g.fav ? `<span class="f">★ ${g.fav.toLocaleString()}</span>` : ''}</span>${icon.chevron(16)}</button>`;
+    // ジャンルは 1 日にまとまって置かれるので、日で分ける。原作はどの日にもいるので、多い順に並べる
+    const groups = B.by === 'original' || oneDay() ? [['', found]] : comike.board.days.map(({ day }) => [dayText(day), found.filter((g) => g.day === day)]);
+    const written = all.rows.filter((c) => c.originals?.length).length;
+    body.innerHTML = !found.length ? `<div class="empty"><h2>見つかりませんでした</h2><p>「${esc(B.q.trim())}」の入った${B.by === 'genre' ? 'ジャンル' : '原作'}はありません。</p></div>`
+      : `${B.by === 'original' ? `<p class="note">原作が書いてあるのは、${all.rows.length.toLocaleString()} サークルのうち ${written.toLocaleString()} です。</p>` : ''}${groups.filter(([, l]) => l.length).map(([title, l]) => `${title ? `<h2 class="section-title">${esc(title)}</h2>` : ''}<div class="list">${l.map(item).join('')}</div>`).join('')}`;
+  };
+  root.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-by]'); if (b && !b.disabled) { B.by = b.dataset.by; draw(); } });
+  let timer = 0;
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { B.q = input.value; draw(); }, 200); });
+  body.addEventListener('click', (e) => {
+    const g = lists[B.by].find((x) => x.name === e.target.closest('.cg')?.dataset.name);
+    if (!g) return;
+    // 選んだら、すべてのサークルから、いちばん多い日の全部のホールを並べる（PC と同じ）
+    Object.assign(V, { show: 'all', day: g.day, hall: '', q: '', searching: false, genre: B.by === 'genre' ? g.name : '', original: B.by === 'original' ? g.name : '' });
+    toTop = true;
+    goBack('#/comike');
+  });
+  draw();
+  applyPendingScroll();
 }
 
 // ---------- サークル 1 つ ----------

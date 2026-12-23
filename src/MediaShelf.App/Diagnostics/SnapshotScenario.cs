@@ -394,6 +394,8 @@ public static class SnapshotScenario
             var savedAudio = options.Page == "新着の整理" && options.Dialog is "inbox-saved-audio" or "inbox-saved-audio-menu";
             var comike = options.Page == ShellViewModel.ComikeLabel; // コミケモード（2026-12-15。架空のサークルと配置図）
             var shoots = options.Page == ShellViewModel.ShootLabel; // 撮影会（2026-12-23。架空の主催者と日程）
+            if (options.Page == ShellViewModel.EventGuideLabel) // お役立ち情報（2026-12-23。架空のガイド）
+                DemoEventGuide.Write(ShellViewModel.EventGuideFolder(data));
             var collect = options.Page is "集める" or "サイト" or "ダウンロード" or ShellViewModel.CreateSitesLabel || collectSettings || artists || savedAudio || comike || shoots;
             if (savedAudio && library.GetRoots().FirstOrDefault()?.CurrentPath is { } savedRoot)
             {
@@ -445,7 +447,7 @@ public static class SnapshotScenario
                 foreach (var r in library.GetRoots().ToList())
                     library.RemoveRoot(r.Root.Id);
             var shell = new ShellViewModel(library, new ShellFileOpener(_ => null), dialogs ?? (IDialogService)new WpfDialogService(),
-                new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect ? data : null)
+                new ThumbnailService(Path.Combine(data, "thumbs"), shellThumbnails), players: new HeadlessPlayers(), dataDirectory: collect || options.Page == ShellViewModel.EventGuideLabel ? data : null)
             {
                 PinnedSource = new DemoPinnedFolders(data), // 2026-12-16: この PC のお気に入りは写さない
                 // 2026-11-22 動画カードのスクラブ: 見本の動画は中身のないファイルなので、架空の試験パターンの動画からコマを取り出す
@@ -1043,11 +1045,22 @@ public static class SnapshotScenario
                 if (options.SettingsTab == "日程にない人")
                     shootPage.SearchBox.Text = "見本 ゆう";
             }
+            if (shellView.EventGuideHost.Content is MediaShelf.App.Collect.EventGuidePage guidePage)
+            {
+                Wait(Task.Delay(300)); // 開いたときの読み込みが済んでから
+                Wait(guidePage.ReloadAsync());
+                if (options.SettingsTab == "探す")
+                    guidePage.SearchBox.Text = "カイロ";
+                else if (options.SettingsTab is { } guideSlug)
+                    guidePage.Show(guideSlug, options.Open);
+                SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
+                Wait(Task.Delay(700)); // 絵（画面に出てから裏で読む）と、検索の待ち
+            }
             if (comike && shellView.ComikeHost.Content is MediaShelf.App.Collect.ComikePage comikePage)
             {
                 Wait(options.SettingsTab?.StartsWith("催し", StringComparison.Ordinal) == true ? comikePage.ShowEventAsync(DemoComike.OtherEvent) : comikePage.ReloadAsync());
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale); // 幅から列の数を決める
-                comikePage.ShowSample(options.SettingsTab switch { "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", _ => "cuts" }, options.Open);
+                comikePage.ShowSample(options.SettingsTab switch { "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", "ジャンル" => "genres", "原作" => "originals", _ => "cuts" }, options.Open);
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 Wait(Task.Delay(1500)); // カットと作品の絵（画面に出てから裏で読む）
             }

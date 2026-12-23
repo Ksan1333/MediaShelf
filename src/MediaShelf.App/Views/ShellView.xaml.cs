@@ -101,6 +101,8 @@ public partial class ShellView : UserControl
                     ShowComike(shell);
                 if (shell.IsShootPage)
                     ShowShoots(shell);
+                if (shell.IsEventGuidePage)
+                    ShowEventGuide(shell);
                 if (shell.IsRecoveryPage)
                     ShowRecovery(shell);
                 ShowCreate(shell);
@@ -381,6 +383,18 @@ public partial class ShellView : UserControl
         (ShootHost.Content as MediaShelf.App.Collect.ShootPage)?.PlaceParts(ShootBoxHost);
     }
 
+    /// <summary>「イベント › お役立ち情報」（2026-12-23）。読むだけなので、集めるを始めていなくても使える。</summary>
+    private void ShowEventGuide(ShellViewModel shell)
+    {
+        if (EventGuideHost.Content is not MediaShelf.App.Collect.EventGuidePage page)
+            EventGuideHost.Content = page = new MediaShelf.App.Collect.EventGuidePage(shell, url =>
+            {
+                if (EnsureCollect(shell) is { } collect) collect.OpenFromPage(shell, url, ShellViewModel.EventGuideLabel);
+                else Create.CreatePages.OpenUrl(url);
+            }, () => EnsureCollect(shell)?.CreateGuideBrowser());
+        page.PlaceParts(EventGuideBoxHost);
+    }
+
     private TextBlock NeedsCollect(string page) => new()
     {
         Text = $"{page}は、「集める › サイト」を始めると使えます。",
@@ -422,6 +436,8 @@ public partial class ShellView : UserControl
             ShowComike(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsShootPage) && shell.IsShootPage)
             ShowShoots(shell);
+        if (e.PropertyName == nameof(ShellViewModel.IsEventGuidePage) && shell.IsEventGuidePage)
+            ShowEventGuide(shell);
         if (e.PropertyName == nameof(ShellViewModel.IsRecoveryPage) && shell.IsRecoveryPage)
             ShowRecovery(shell);
         if (e.PropertyName is nameof(ShellViewModel.CreatePageName) or nameof(ShellViewModel.Create))
@@ -1058,6 +1074,7 @@ public partial class ShellView : UserControl
         : shell.IsArtistsPage ? (ArtistsHost.Content as Collect.ArtistsPage)?.SearchBox
         : shell.IsComikePage ? (ComikeHost.Content as Collect.ComikePage)?.SearchBox
         : shell.IsShootPage ? (ShootHost.Content as Collect.ShootPage)?.SearchBox
+        : shell.IsEventGuidePage ? (EventGuideHost.Content as Collect.EventGuidePage)?.SearchBox
         : shell.IsCreatePage ? CreateSearchBox
         : shell.ShowSiteAddress ? _collect?.ArrivalSearch
         : null;

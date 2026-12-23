@@ -528,6 +528,9 @@ public sealed class GalleryViewTests : IDisposable
         shell.SelectedNav = shell.NavItems.Single(n => n.IsShoot); // 2026-12-23: 撮影会
         Assert.Equal(("イベント", false, true, false, false, false), (shell.SelectedNav.Section, shell.IsGalleryPage, shell.IsShootPage, shell.IsComikePage, shell.IsPlaceholderPage, shell.ShowPlaceholderSearch));
 
+        shell.SelectedNav = shell.NavItems.Single(n => n.IsEventGuide); // 2026-12-23: お役立ち情報
+        Assert.Equal(("イベント", false, true, false, false, false), (shell.SelectedNav.Section, shell.IsGalleryPage, shell.IsEventGuidePage, shell.IsShootPage, shell.IsPlaceholderPage, shell.ShowPlaceholderSearch));
+
         Assert.DoesNotContain(shell.NavItems, n => n.Label == "ガイド"); // 2026-11-11 ユーザー指示「ガイド機能は削除してください」
 
         shell.SelectedNav = shell.NavItems.Single(n => n.IsHome); // v0.57.0
@@ -558,7 +561,7 @@ public sealed class GalleryViewTests : IDisposable
             Assert.Equal((false, true, nav.Label, false), (shell.IsGalleryPage, shell.IsCreatePage, shell.CreatePageName, shell.IsPlaceholderPage));
         }
 
-        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsCare && !n.IsCleanup && !n.IsWatch && !n.IsShrink && !n.IsRecommend && !n.IsCollections && !n.IsStats && !n.IsHome && !n.IsCollect && !n.IsCreate && !n.IsRemote && !n.IsComike && !n.IsShoot && !n.IsRecovery))
+        foreach (var nav in shell.NavItems.Where(n => !n.IsGallery && !n.IsSettings && !n.IsTags && !n.IsAuthors && !n.IsBackup && !n.IsDuplicates && !n.IsCare && !n.IsCleanup && !n.IsWatch && !n.IsShrink && !n.IsRecommend && !n.IsCollections && !n.IsStats && !n.IsHome && !n.IsCollect && !n.IsCreate && !n.IsRemote && !n.IsComike && !n.IsShoot && !n.IsEventGuide && !n.IsRecovery))
         {
             shell.SelectedNav = nav;
             Assert.True(shell.IsPlaceholderPage, nav.Label);

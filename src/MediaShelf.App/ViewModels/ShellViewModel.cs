@@ -86,6 +86,9 @@ public sealed record NavItem(string Section, string Label, string Glyph, Func<Wo
     /// <summary>撮影会・コスプレイベントの日程（2026-12-23。Collect/ShootPage）。</summary>
     public bool IsShoot => Label == ShellViewModel.ShootLabel;
 
+    /// <summary>コミケのお役立ち情報（2026-12-23）。</summary>
+    public bool IsEventGuide => Label == ShellViewModel.EventGuideLabel;
+
     /// <summary>データの救出（2026-12-19。RecoveryPage）。</summary>
     public bool IsRecovery => Label == ShellViewModel.RecoveryLabel;
 
@@ -176,6 +179,7 @@ public sealed partial class ShellViewModel : ObservableObject
             // 2026-12-23 ユーザー決定: コミケモード（2026-12-15。ツールの中だった）をコミケ以外の即売会にも広げて、「イベント」の見出しに
             new(EventSection, ComikeLabel, "", null),
             new(EventSection, ShootLabel, "\uE722", null),
+            new(EventSection, EventGuideLabel, "\uE946", null),
             // 2026-12-16: 作る（Kiln の統合）。GPU の温度はサイドバーの下のカードから、ガイドは生成の画面から開く
             new(CreateSection, GenerateLabel, "\uE945", null),
             new(CreateSection, ResultsLabel, "\uE91B", null),
@@ -347,7 +351,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     public bool IsSettingsPage => SelectedNav?.IsSettings == true;
 
-    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsShoot: false, IsRecovery: false, IsCreate: false };
+    public bool IsPlaceholderPage => SelectedNav is { IsGallery: false, IsSettings: false, IsTags: false, IsAuthors: false, IsBackup: false, IsDuplicates: false, IsCare: false, IsCleanup: false, IsWatch: false, IsShrink: false, IsRecommend: false, IsCollections: false, IsStats: false, IsHome: false, IsCollect: false, IsRemote: false, IsComike: false, IsShoot: false, IsEventGuide: false, IsRecovery: false, IsCreate: false };
 
     public bool IsTagsPage => SelectedNav?.IsTags == true;
 

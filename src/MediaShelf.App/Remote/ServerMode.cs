@@ -157,6 +157,7 @@ internal sealed class ServerHost(Application app)
                 Resizer = new WpfImageResizer(),
                 Shelf = shelf,
                 Comike = _comike,
+                EventGuide = new PhoneGuide(work),
                 Marks = () => new ViewSettingsStore(Path.Combine(work, "settings.json")).Load() is { } view ? (view.ShowRatings, view.ShowBookmarks) : default,
                 FeaturesOff = () => new FeatureFlags(new ViewSettingsStore(Path.Combine(work, "settings.json")).Load().Features, existing: true) is var f
                     ? [.. FeatureFlags.All.Where(x => !f.IsOn(x.Id)).Select(x => x.Key)] : [],

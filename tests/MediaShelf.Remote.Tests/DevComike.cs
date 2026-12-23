@@ -136,7 +136,7 @@ public sealed class DevComike : IComike
             if (eventId == Other)
                 return new(Other, [new(1, new(2027, 2, 14))], [new("all", "会場")], [.. _others.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _others.Count, "v2", false) { Title = "架空オンリー 3" };
             return new(Event, [new(1, new(2026, 12, 29)), new(2, new(2026, 12, 30)), new(3, new(2026, 12, 31))], [.. HallList.Select(h => new ComikeBoardHall(h.Id, h.Name))],
-                [.. _circles.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _circles.Count, "v1", false);
+                [.. _circles.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _circles.Count, "v1", false) { HasGenres = true };
         }
     }
 

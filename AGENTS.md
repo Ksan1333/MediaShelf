@@ -26,7 +26,7 @@
 | 見た・読んだ記録 | `stats.md` |
 | 書類の中身・画像の意味で探す・文字起こし | `search.md` |
 | 設定・ガイド | `settings.md` |
-| スマホから見る（MediaShelf Go）・作る・コミケモード | `phone-create-comike.md`（Go の画面は `docs/design/mediashelf-go.md` も） |
+| スマホから見る（MediaShelf Go）・作る・イベント（即売会・撮影会・お役立ち情報） | `phone-create-comike.md`（Go の画面は `docs/design/mediashelf-go.md` も） |
 | 名前の変更・削除・元に戻す・ライブラリから解除 | `file-operations.md` |
 | 完全バックアップ・中身の照合・ファイルの見張り（壊れたファイル）・容量を減らす変換 | `backup.md` |
 | データの救出（古いディスク・.img からの取り出し） | `recovery.md`（これから足すものは `docs/design/data-recovery.md`） |

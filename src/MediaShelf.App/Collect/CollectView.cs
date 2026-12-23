@@ -636,6 +636,12 @@ public sealed partial class CollectView : UserControl
         OpenFrom(window, url, window.IsAuthorView ? window.AuthorViewName : ShellViewModel.AuthorsLabel, () => window.SelectedNav = from);
     }
 
+    /// <summary>サイドバーの画面（お役立ち情報など）から URL を開く。サイトの画面の「戻る」で、その画面へ戻る。</summary>
+    internal void OpenFromPage(ShellViewModel window, string url, string label) => OpenFrom(window, url, label, () => window.ShowNavPage(label));
+
+    /// <summary>お役立ち情報を読むブラウザー。</summary>
+    internal IGuideBrowser CreateGuideBrowser() => new EventGuideBrowser(BrowserEnvironmentAsync);
+
     /// <summary>ほかの画面（作者別・コミケモード）から URL を開く。window は頼んだ窓（サイトの画面もその窓に出す）、label は「〇〇に戻る」の名前、back は戻り方。</summary>
     void OpenFrom(ShellViewModel window, string url, string label, Action back)
     {

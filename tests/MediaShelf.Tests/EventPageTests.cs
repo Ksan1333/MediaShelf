@@ -118,6 +118,43 @@ public sealed class EventPageTests : IDisposable
         Assert.Contains(page.Shown, e => e.Circle.Genre != "ゲーム(その他)");
     });
 
+    /// <summary>ジャンルの表（2026-12-23 ユーザー希望「コミケをジャンルで一覧表示」）: 数えて並べ、選ぶとその日のサークルを出す。原作は日をまたぐ。</summary>
+    [Fact]
+    public void GenreTable_CountsEverything_AndOpensTheCircles() => UiThread.Run(async () =>
+    {
+        DemoComike.Write(_library.Store, Folder);
+        var (page, _) = Open(_library.Open());
+        await page.ReloadAsync();
+        UiThread.Layout(page, 1300, 900);
+        List<ComikeGenreTile> Tiles() => [.. Find<ItemsControl>(page, "GenreGroups").Items.Cast<ComikeGenreGroup>().SelectMany(g => g.Tiles)];
+
+        page.ShowSample("genres", null);
+        UiThread.Layout(page, 1300, 900);
+        var all = new ComikeFiles(Path.Combine(Folder, "comike"), ComikePage.DefaultEvent).LoadCircles();
+        Assert.Equal(all.Count, Tiles().Sum(t => t.Genre.Count));
+        Assert.Contains(Tiles(), t => t.Genre.Favorites > 0);
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed, false), (Find<FrameworkElement>(page, "GenrePane").Visibility, Find<FrameworkElement>(page, "DetailPane").Visibility, Find<ListBox>(page, "DayTabs").IsHitTestVisible));
+
+        var second = Tiles().First(t => t.Genre.MainDay == 2);
+        page.OpenGenre(second.Genre, isOriginal: false);
+        UiThread.Layout(page, 1300, 900);
+        Assert.True(Find<RadioButton>(page, "CutsMode").IsChecked);
+        Assert.Equal(second.Name, Find<TextBlock>(page, "GenreText").Text);
+        Assert.Equal((true, 1), (Find<ListBox>(page, "DayTabs").IsHitTestVisible, Find<ListBox>(page, "DayTabs").SelectedIndex));
+        Assert.Equal(second.Genre.PerDay[1], page.Shown.Count);
+        Assert.All(page.Shown, e => Assert.Equal(second.Name, e.Circle.Genre));
+
+        page.ShowSample("originals", null);
+        UiThread.Layout(page, 1300, 900);
+        var original = Tiles()[0];
+        Assert.Equal(all.Count(c => c.Originals.Contains(original.Name)), original.Genre.Count);
+        page.OpenGenre(original.Genre, isOriginal: true);
+        Assert.Equal(original.Name, Find<TextBlock>(page, "GenreText").Text); // ジャンルの絞り込みは外れる
+        Assert.All(page.Shown, e => Assert.Contains(original.Name, e.Circle.Originals));
+        page.PickGenre(null);
+        Assert.Contains(page.Shown, e => !e.Circle.Originals.Contains(original.Name));
+    });
+
     // ───────────── 足す窓 ─────────────
 
     [Fact]

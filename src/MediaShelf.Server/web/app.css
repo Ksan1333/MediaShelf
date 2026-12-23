@@ -689,3 +689,61 @@ body:has(.selbar) .note-toast { bottom: calc(var(--nav-h) + var(--safe-b) + 88px
   .pl-key, .pl-arrow { background: rgba(255,255,255,0.14); }
   .pl-dpad { background: rgba(255,255,255,0.05); }
 }
+
+/* ---------- 即売会のジャンルの一覧 ---------- */
+.cbar .btn { padding: 0 13px; }
+@media (max-width: 480px) { .cbar .btn svg { display: none; } }   /* 「お気に入り（32）」が切れないように */
+@media (max-width: 359px) { .cbar { flex-wrap: wrap; } .cbar .sort { flex: 1 0 100%; } .cbar .sort select { width: 100%; } .cbar .btn { flex: 1; } }
+.chip.cgenre { max-width: 100%; gap: 6px; }
+.chip.cgenre b { min-width: 0; }
+.list button.item { width: 100%; text-align: left; }
+.item.cg .grow b, .item.cg .grow .note { display: block; }
+.item.cg .grow i { display: block; height: 3px; margin-top: 6px; border-radius: var(--r-pill); background: var(--violet); }
+.item.cg .n { flex: none; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.item.cg .f { display: block; font-size: 13px; font-weight: 400; color: var(--dup); }
+.seg.places button { flex: 1 1 auto; padding: 0 6px; text-align: center; }
+.seg.places button:disabled { opacity: 0.45; }
+
+/* ---------- お役立ち情報（js/guide.js） ---------- */
+.gstate { margin: 0 0 12px; }
+.g-title { display: block; }
+.g-from { margin: 16px 4px 0; }
+.g-count { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--ink3); }
+.g-found .item { font-size: 14px; line-height: 1.6; }
+.g-found .item b { display: block; font-size: 15px; }
+.g-found .more { justify-content: center; color: var(--violet-text); font-weight: 700; }
+.g-found [hidden] { display: none; }
+.g-site { flex: none; min-height: 40px; padding: 0 14px; font-size: 14px; gap: 6px; }
+.guide { max-width: 720px; margin: 0 auto; font-size: 16px; line-height: 1.75; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.guide [data-n], .guide [data-ids] { scroll-margin-top: calc(var(--safe-t) + 12px); }
+.guide p { margin: 8px 0; }
+.guide .g-name { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.45; }
+.guide h2 { margin: 32px 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 19px; line-height: 1.45; }
+.guide h3 { margin: 20px 0 6px; font-size: 17px; line-height: 1.5; }
+.guide h4 { margin: 14px 0 4px; font-size: 16px; line-height: 1.5; }
+.guide a:not(.btn) { color: var(--violet-text); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.guide mark, .g-found mark { background: var(--warn-bg); color: inherit; box-shadow: 0 0 0 1px var(--warn-line); border-radius: 2px; }
+.g-li { display: flex; gap: 6px; margin: 5px 0; }
+.g-li .m { flex: none; min-width: 1.1em; color: var(--ink3); }
+.g-li > span:last-child { min-width: 0; }
+.g-note, .g-card { margin: 12px 0; padding: 10px 14px; border-radius: var(--r-list); background: var(--white); }
+.g-note { background: var(--warn-bg); box-shadow: inset 0 0 0 1px var(--warn-line); }
+.g-note > :first-child, .g-card > :first-child { margin-top: 0; }
+.g-note > :last-child, .g-card > :last-child { margin-bottom: 0; }
+.g-fold { margin: 8px 0; }
+.g-fold summary { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; line-height: 1.5; cursor: pointer; list-style: none; }
+.g-fold summary::-webkit-details-marker { display: none; }
+.g-fold summary svg { flex: none; color: var(--ink3); transition: transform 0.15s; }
+.g-fold[open] > summary svg { transform: rotate(90deg); }
+.g-toc { margin: 12px 0; padding: 0 14px; border-radius: var(--r-list); background: var(--white); font-size: 15px; }
+.g-toc button { display: block; width: 100%; min-height: 44px; padding: 8px 0 8px 24px; border-top: 1px solid var(--line); text-align: left; line-height: 1.5; }
+.g-table { margin: 12px 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.g-table table { border-collapse: collapse; min-width: 100%; font-size: 14px; line-height: 1.6; background: var(--white); }
+.g-table th, .g-table td { min-width: 84px; padding: 8px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.g-table th { background: var(--wash); }
+.guide figure { margin: 14px 0; }
+.guide figure img { width: 100%; height: auto; border-radius: var(--r-btn); }
+.guide figcaption { margin-top: 6px; font-size: 13px; color: var(--ink3); }
+.g-nopic { padding: 18px 14px; border-radius: var(--r-btn); background: var(--wash); text-align: center; }
+.g-map { display: flex; width: 100%; min-height: 48px; margin: 12px 0; padding: 8px 14px; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .g-fold summary svg { transition: none; } }

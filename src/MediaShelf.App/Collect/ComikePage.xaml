@@ -96,6 +96,41 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- ジャンルの表の 1 枚。下の棒は、いちばん多いものと比べた数 -->
+        <DataTemplate x:Key="GenreTile" DataType="{x:Type local:ComikeGenreTile}">
+            <Button Click="OnGenreTile" Cursor="Hand" Margin="0,0,10,10" ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding Name}" FocusVisualStyle="{StaticResource AccentFocusVisual}">
+                <Button.Template>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Tile" CornerRadius="10" BorderThickness="2" BorderBrush="Transparent" Background="{DynamicResource SurfaceBrush}" Padding="12,9,12,10">
+                            <StackPanel>
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding CountText}" FontSize="15" FontWeight="SemiBold" Margin="10,0,0,0" Foreground="{DynamicResource TextBrush}"/>
+                                    <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextBrush}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,3,0,7">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding FavoriteText}" FontSize="13" Margin="10,0,0,0" Foreground="{DynamicResource FavoriteBrush}" Visibility="{Binding FavoriteVisibility}"/>
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
+                                </DockPanel>
+                                <Grid Height="4">
+                                    <Rectangle RadiusX="2" RadiusY="2" Fill="{DynamicResource Surface2Brush}"/>
+                                    <Rectangle RadiusX="2" RadiusY="2" Fill="{DynamicResource AccentBrush}">
+                                        <Rectangle.RenderTransform><ScaleTransform ScaleX="{Binding Share, Mode=OneWay}"/></Rectangle.RenderTransform>
+                                    </Rectangle>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource Surface2Brush}"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsPicked}" Value="True">
+                                <Setter TargetName="Tile" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Button.Template>
+            </Button>
+        </DataTemplate>
         <!-- ホールのタブ（日のタブより弱く。選んだものは下線） -->
         <Style x:Key="HallTab" TargetType="ListBoxItem">
             <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}"/>
@@ -265,6 +300,7 @@
             <Border x:Name="ModeButtons" DockPanel.Dock="Right" Margin="12,0,0,0" Padding="2" CornerRadius="8" Background="{DynamicResource Surface2Brush}" VerticalAlignment="Top">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="CutsMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE8B9;" Content="カット" IsChecked="True" Checked="OnModeChanged" ToolTip="サークルカットを並べる"/>
+                    <RadioButton x:Name="GenreMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xF0E2;" Content="ジャンル" Checked="OnModeChanged" ToolTip="ジャンルと原作ごとのサークルの数を並べて、選ぶ"/>
                     <RadioButton x:Name="MapMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE707;" Content="配置図" Checked="OnModeChanged" ToolTip="ホールの配置図に、お気に入りの場所を出す"/>
                     <RadioButton x:Name="SiteMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE774;" Content="サイト" Checked="OnModeChanged" ToolTip="選んだサークルの公式カタログ・pixiv・X・DLsite などのページを開く"/>
                 </StackPanel>
@@ -402,6 +438,34 @@
         </Grid>
 
         <!-- ───── 右：選んだサークル ───── -->
+        <!-- ジャンルと原作の表（2026-12-23）。右の欄まで広く使う -->
+        <DockPanel x:Name="GenrePane" Grid.Row="3" Grid.Column="2" Grid.ColumnSpan="2" Visibility="Collapsed" SizeChanged="OnGenrePaneSizeChanged">
+            <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                <RadioButton x:Name="ByGenre" Style="{StaticResource Chip}" GroupName="ComikeGenreKind" Content="ジャンル" IsChecked="True" Checked="OnGenreKind" ToolTip="申し込みのジャンル"/>
+                <RadioButton x:Name="ByOriginal" Style="{StaticResource Chip}" GroupName="ComikeGenreKind" Content="原作" Checked="OnGenreKind" ToolTip="作品名。ジャンルをまたいで数えます"/>
+                <TextBlock x:Name="GenreNote" Style="{StaticResource Sub}" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            </WrapPanel>
+            <Grid>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <ItemsControl x:Name="GenreGroups" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type local:ComikeGenreGroup}">
+                                <StackPanel Margin="0,0,0,12">
+                                    <TextBlock Text="{Binding Title}" Style="{StaticResource Section}" Margin="0,2,0,8" Visibility="{Binding TitleVisibility}"/>
+                                    <ItemsControl ItemsSource="{Binding Tiles}" ItemTemplate="{StaticResource GenreTile}" Focusable="False">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><UniformGrid Columns="{Binding Columns}" VerticalAlignment="Top"/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+                <TextBlock x:Name="NoGenres" Style="{StaticResource Sub}" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Grid>
+        </DockPanel>
+
         <Border x:Name="DetailPane" Grid.Row="3" Grid.Column="3" Margin="12,0,0,4" CornerRadius="12" Background="{DynamicResource SurfaceBrush}">
             <Grid>
                 <TextBlock x:Name="NoSelection" Style="{StaticResource Sub}" Text="サークルを選ぶと、場所と作品を出します。" TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center" Margin="24"/>

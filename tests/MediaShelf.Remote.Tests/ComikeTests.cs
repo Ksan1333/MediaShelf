@@ -32,6 +32,7 @@ internal static class ComikeTests
         Check.Seq(j["days"]!.AsArray().Select(d => (string)d!["date"]!), ["2026-12-29", "2026-12-30", "2026-12-31"]);
         Check.Seq(j["halls"]!.AsArray().Select(h => (string)h!["id"]!), ["east123", "east7", "west12", "south12"]);
         Check.Eq((int)j["allCount"]!, comike.Rows("C109").Count);
+        Check.True((bool)j["genres"]!, "ジャンルの一覧を出せる印");
         var circles = j["circles"]!.AsArray();
         Check.True(circles.Any(c => c!["mark"] is not null), "お気に入り");
         Check.True(circles.Any(c => c!["mark"] is null && c["creator"] is not null), "お気に入りでない、作者別の人");

@@ -37,6 +37,8 @@ public sealed class RemoteOptions
     public IShelf? Shelf { get; init; }
     /// <summary>コミケモード（collect.db）を読むもの。null なら /api/comike は 404。</summary>
     public IComike? Comike { get; init; }
+    /// <summary>コミケのお役立ち情報。null なら /api/guide は 404。</summary>
+    public IEventGuide? EventGuide { get; init; }
 
     /// <summary>PC の設定で、作品の★・色ラベル（Ratings）と、しおり（Bookmarks）を使うか。null なら出さない（2026-12-19）。</summary>
     public Func<(bool Ratings, bool Bookmarks)>? Marks { get; init; }

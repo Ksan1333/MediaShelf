@@ -58,6 +58,8 @@ public sealed record ComikeBoard(string Event, IReadOnlyList<ComikeBoardDay> Day
 {
     /// <summary>画面に出す名前（「例大祭 24」）。</summary>
     public string Title { get; init; } = Event;
+    /// <summary>ジャンルか原作の書いてあるサークルがいる（ジャンルの一覧を出せる）。</summary>
+    public bool HasGenres { get; init; }
 }
 
 /// <summary>選べる催し 1 つ。</summary>

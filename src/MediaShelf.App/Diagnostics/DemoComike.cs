@@ -114,12 +114,20 @@ public static class DemoComike
                 {
                     var id = first + rows.Count;
                     var works = Enumerable.Range(0, (int)(id % 7)).Select(w => new object[] { "p", $"img/2026/01/02/03/04/05/{id * 10 + w}_p0", id % 5 == 0 ? 1 : 0, "" }).ToArray();
-                    rows.Add([id, $"架空サークル{id % 100_000}", id % 9 == 0 ? "" : $"架空の作者{id % 100_000}", $"{area}{block}{n:00}{side}", (int)(id % 3), id % 5 == 0 ? 2 : 0,
+                    rows.Add([id, $"架空サークル{id % 100_000}", id % 9 == 0 ? "" : $"架空の作者{id % 100_000}", $"{area}{block}{n:00}{side}", GenreOf(id, day), id % 5 == 0 ? 2 : 0,
                         id % 4 == 0 ? 0 : id.ToString(CultureInfo.InvariantCulture), works, id % 6 == 0 ? new object[] { new object[] { $"{id}001", $"fic_{id}" } } : Array.Empty<object>(),
-                        $"fic_{id}", id % 3 == 0 ? new object[] { $"RG{id % 1_000_000:000000}", 0 } : Array.Empty<object>()]);
+                        $"fic_{id}", id % 3 == 0 ? new object[] { $"RG{id % 1_000_000:000000}", 0 } : Array.Empty<object>(), 0, 0, Array.Empty<object>(), 0, 0,
+                        id % 4 == 1 ? new[] { id % 7 % Originals.Length, id % 11 % Originals.Length }.Distinct().ToArray() : Array.Empty<object>()]);
                 }
-        return JsonSerializer.Serialize(new { genres = new[] { "創作(少年)", "ゲーム(その他)", "架空の作品" }, origins = Array.Empty<string>(), rows });
+        return JsonSerializer.Serialize(new { genres = Genres, origins = Originals, rows });
     }
+
+    /// <summary>ジャンル（コミケと同じく、ふつうは 1 日にまとめて置く）と原作。原作は架空。</summary>
+    static readonly string[] Genres = ["創作(少年)", "ゲーム(その他)", "架空の作品", "アニメ(その他)", "音楽", "コスプレ", "評論・情報", "鉄道・旅行", "創作(少女)", "歴史", "学漫"];
+
+    static readonly string[] Originals = ["架空の学園", "空想の旅人", "見本の戦記", "架空の魔法使い", "星の見本市", "見本アイドル", "架空の探偵"];
+
+    static long GenreOf(long id, int day) => day == 1 ? id % 13 < 9 ? id % 3 : 3 + id % 2 : 5 + (long)Math.Sqrt(id % 36);
 
     static BitmapSource Cut(long id) => Picture((int)(id % int.MaxValue), 360, 511, "架空のカット");
 

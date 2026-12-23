@@ -124,7 +124,7 @@ public sealed partial class ShellViewModel
     /// （画面は 1 つだけで、開いた窓へ移す。ほかの窓がサイト・ダウンロードを出していれば、その窓を前に出す。OnSelectedNavChanged）。
     /// 作者別は 2026-12-16 から（棚を窓ごとに作るようにした）。
     /// </summary>
-    private static bool IsMainOnly(NavItem? nav) => nav is { IsSettings: true } or { IsComike: true } or { IsShoot: true };
+    private static bool IsMainOnly(NavItem? nav) => nav is { IsSettings: true } or { IsComike: true } or { IsShoot: true } or { IsEventGuide: true };
 
     /// <summary>タブを帯の外へ出して、別の窓に分けられるか（タブが 2 つ以上・メインの窓だけの画面でない）。</summary>
     public bool CanDetachTab(ScreenTab tab) =>

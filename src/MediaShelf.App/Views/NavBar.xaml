@@ -302,6 +302,7 @@
                     <!-- 作るの画面の検索欄（2026-12-16。生成結果・プロンプト・モデル。ShellView.Create.cs が入れる） -->
                     <ContentControl x:Name="CreateSearchHost" Focusable="False" Visibility="{Binding HasCreateSearch, Converter={StaticResource BoolToVisibility}}" />
                     <!-- コミケモードの検索欄（中身は ComikePage.PlaceParts が入れる） -->
+                    <ContentControl x:Name="EventGuideBoxHost" Focusable="False" Visibility="{Binding IsEventGuidePage, Converter={StaticResource BoolToVisibility}}" />
                     <ContentControl x:Name="ShootBoxHost" Focusable="False" Visibility="{Binding IsShootPage, Converter={StaticResource BoolToVisibility}}" />
                     <ContentControl x:Name="ComikeBoxHost" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
                 </Grid>

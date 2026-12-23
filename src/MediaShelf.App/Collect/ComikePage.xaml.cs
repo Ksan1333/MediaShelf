@@ -167,7 +167,7 @@ public partial class ComikePage : UserControl
         DayTabs.SelectedIndex = 0;
         HallTabs.ItemsSource = halls;
         HallTabs.SelectedIndex = 0;
-        genre = null;
+        genre = original = null;
         loading = false;
         EventText.Text = comike.Title;
         EventNote.Text = comike.DayCount == 1 ? string.Join("　", new[] { comike.DateText(1), comike.Venue }.Where(t => !string.IsNullOrEmpty(t))) : "";
@@ -404,6 +404,7 @@ public partial class ComikePage : UserControl
         if (!ReferenceEquals(all, circles))
         {
             circles = all;
+            HasGenres = all.Any(c => c.Genre.Length > 0);
             byId = all.ToDictionary(c => c.Id);
             byPlaceText = null;
         }
@@ -465,9 +466,9 @@ public partial class ComikePage : UserControl
 
     // ───────────── 絞り込みと一覧 ─────────────
 
-    enum View { Cuts, Map, Site }
+    enum View { Cuts, Map, Site, Genres }
 
-    View Mode => MapMode.IsChecked == true ? View.Map : SiteMode.IsChecked == true ? View.Site : View.Cuts;
+    View Mode => MapMode.IsChecked == true ? View.Map : SiteMode.IsChecked == true ? View.Site : GenreMode.IsChecked == true ? View.Genres : View.Cuts;
 
     int Day => (DayTabs.SelectedItem as ComikeTab)?.Day ?? 1;
 
@@ -478,7 +479,7 @@ public partial class ComikePage : UserControl
     bool PassesMark(ComikeEntry entry)
     {
         var (must, want, maybe) = (OnlyMust.IsChecked == true, OnlyWant.IsChecked == true, OnlyMaybe.IsChecked == true);
-        if (genre is not null && entry.Circle.Genre != genre)
+        if (genre is not null && entry.Circle.Genre != genre || original is not null && !entry.Circle.Originals.Contains(original))
             return false;
         return !(must || want || maybe) || entry.Priority switch { ComikePriority.Must => must, ComikePriority.Want => want, ComikePriority.Maybe => maybe, _ => false };
     }
@@ -492,9 +493,9 @@ public partial class ComikePage : UserControl
         ShowKnown.Content = $"作者別の人 {known.Count:N0}";
         ShowEverything.Content = circles.Count > 0 ? $"すべて {circles.Count:N0}" : "すべて";
         ShowEverything.IsEnabled = circles.Count > 0;
-        GenreButton.Visibility = comike.IsComike && circles.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        GenreText.Text = genre ?? "ジャンル";
-        GenreButton.Tag = genre is not null; // 絞り込んでいるときは、青い枠
+        GenreButton.Visibility = GenreMode.Visibility = HasGenres ? Visibility.Visible : Visibility.Collapsed;
+        GenreText.Text = genre ?? original ?? "ジャンル";
+        GenreButton.Tag = genre is not null || original is not null; // 絞り込んでいるときは、青い枠
         foreach (var tab in days)
             tab.Count = matched.Count(e => e.Circle.Day == tab.Day);
         var today = matched.Where(e => e.Circle.Day == Day).ToList();
@@ -508,6 +509,7 @@ public partial class ComikePage : UserControl
         ShowCount();
         if (Mode == View.Map)
             ShowMap();
+        ShowGenres();
     }
 
     void ShowCards() => Cards.ItemsSource = Mode == View.Cuts ? shown.Chunk(CardColumns).Select(row => new ComikeCardRow(row)).ToList() : null;
@@ -523,12 +525,23 @@ public partial class ComikePage : UserControl
         var needsMap = mode == View.Map && (!files.HasData || noPlaces);
         var nothing = loaded && favorites.Count == 0 && circles.Count == 0;
         var none = loaded && mode == View.Cuts && shown.Count == 0;
-        EmptyPane.Visibility = loaded && (nothing || needsMap || none) && mode != View.Site ? Visibility.Visible : Visibility.Collapsed;
+        EmptyPane.Visibility = loaded && (nothing || needsMap || none) && mode is not (View.Site or View.Genres) ? Visibility.Visible : Visibility.Collapsed;
         Cards.Visibility = mode == View.Cuts && shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         MapPane.Visibility = mode == View.Map && !needsMap ? Visibility.Visible : Visibility.Collapsed;
         SitePane.Visibility = mode == View.Site ? Visibility.Visible : Visibility.Collapsed;
+        GenrePane.Visibility = mode == View.Genres ? Visibility.Visible : Visibility.Collapsed;
+        // ジャンルの表は、この回の全部を数える。日・ホールと絞り込みは効かないので、淡色にして残す
+        FilterPanel.IsEnabled = mode != View.Genres;
+        GenreButton.Opacity = DayTabs.Opacity = HallTabs.Opacity = mode == View.Genres ? 0.45 : 1; // 絞り込みの札は、使えないときの形を自分で持っている
+        foreach (var tabs in new[] { DayTabs, HallTabs }) // ListBox は、使えなくすると地が白くなる
+        {
+            tabs.IsHitTestVisible = mode != View.Genres;
+            KeyboardNavigation.SetTabNavigation(tabs, mode == View.Genres ? KeyboardNavigationMode.None : KeyboardNavigationMode.Once);
+        }
+        SearchBox.Tag = mode == View.Genres ? "ジャンルや原作の名前" : "サークル・作者・場所";
         SiteButtons.Visibility = mode == View.Site ? Visibility.Collapsed : Visibility.Visible; // 同じ切り替えが、開いたページの上にある
-        DetailPane.Visibility = FilterPanel.Visibility = ModeButtons.Visibility = nothing && mode != View.Site ? Visibility.Collapsed : Visibility.Visible;
+        FilterPanel.Visibility = ModeButtons.Visibility = nothing && mode != View.Site ? Visibility.Collapsed : Visibility.Visible;
+        DetailPane.Visibility = mode == View.Genres ? Visibility.Collapsed : ModeButtons.Visibility; // 表は、右の欄まで広く使う
         DayTabs.Visibility = comike.DayCount > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
         HallTabs.Visibility = comike.Halls.Count > 1 && !nothing ? Visibility.Visible : Visibility.Collapsed;
         EmptyImport.Visibility = nothing && comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
@@ -579,8 +592,12 @@ public partial class ComikePage : UserControl
             return;
         ShowCards();
         ShowEmpty();
+        ShowRegisterBar();
         switch (Mode)
         {
+            case View.Genres:
+                ShowGenres();
+                break;
             case View.Map:
                 ShowMap();
                 break;
@@ -1390,7 +1407,10 @@ public partial class ComikePage : UserControl
     void OnGenre(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu { PlacementTarget = GenreButton, Placement = PlacementMode.Bottom, Style = (Style)FindResource("DarkContextMenu"), MaxHeight = 560 };
-        menu.Items.Add(Item("すべてのジャンル", () => PickGenre(null), isChecked: genre is null));
+        menu.Items.Add(Item("すべてのジャンル", () => PickGenre(null), isChecked: genre is null && original is null));
+        menu.Items.Add(Item("表から選ぶ（原作も）", () => GenreMode.IsChecked = true));
+        if (original is not null)
+            menu.Items.Add(Item(original, () => { }, isChecked: true));
         menu.Items.Add(new Separator());
         foreach (var (name, count) in circles.Where(c => c.Genre.Length > 0).CountBy(c => c.Genre).OrderByDescending(g => g.Value).Select(g => (g.Key, g.Value)))
             menu.Items.Add(Item($"{name}　{count:N0}", () => PickGenre(name), isChecked: name == genre));
@@ -1400,7 +1420,7 @@ public partial class ComikePage : UserControl
     /// <summary>ジャンルで絞る。今の範囲（お気に入りなど）に 1 つもなければ、すべてのサークルから見せる。</summary>
     internal void PickGenre(string? name)
     {
-        genre = name;
+        (genre, original) = (name, null);
         if (name is not null && !Source.Any(PassesMark))
         {
             loading = true;
@@ -1441,6 +1461,7 @@ public partial class ComikePage : UserControl
             if (circles.Count == 0)
             {
                 circles = await Run(files.LoadCircles);
+                HasGenres = circles.Any(c => c.Genre.Length > 0);
                 byId = circles.ToDictionary(c => c.Id);
             }
             var found = list.Circles.Where(byId.ContainsKey).Select(c => byId[c]).ToList();
@@ -1499,6 +1520,7 @@ public partial class ComikePage : UserControl
                 return false;
             maps.Clear();
             circles = await Run(current.LoadCircles);
+            HasGenres = circles.Any(c => c.Genre.Length > 0);
             byId = circles.ToDictionary(c => c.Id);
             byPlaceText = null;
             // 前から入っているお気に入りの中身（作品・お品書き・場所）も新しくする
@@ -1527,7 +1549,7 @@ public partial class ComikePage : UserControl
     void ShowRegisterBar()
     {
         var count = favorites.Count(f => !f.IsKnown);
-        RegisterBar.Visibility = count > 0 && !registerBarHidden ? Visibility.Visible : Visibility.Collapsed;
+        RegisterBar.Visibility = count > 0 && !registerBarHidden && Mode != View.Genres ? Visibility.Visible : Visibility.Collapsed;
         RegisterText.Text = $"お気に入りのうち {count:N0} サークルの作者は、まだ作者別に登録していません。";
     }
 
@@ -1582,7 +1604,9 @@ public partial class ComikePage : UserControl
             }
             Select(entry);
         }
-        (mode switch { "map" or "map-zoom" => MapMode, "site" => SiteMode, _ => CutsMode }).IsChecked = true;
+        (mode switch { "map" or "map-zoom" => MapMode, "site" => SiteMode, "genres" or "originals" => GenreMode, _ => CutsMode }).IsChecked = true;
+        if (mode == "originals")
+            ByOriginal.IsChecked = true;
         if (mode == "large" && selected is { } shown && files.MenusOf(shown.Circle.Id) is [var first, ..])
             ShowLarge(first);
     }

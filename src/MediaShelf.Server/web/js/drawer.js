@@ -9,14 +9,15 @@ const GROUPS = [
   ['ライブラリ', [['media', 'メディア別', '#/gallery', 'gallery'], ['authors', '作者別', '#/authors', 'person'], ['collections', 'コレクション', '#/collections', 'layers'], ['saved', '保存済み', '#/saved', 'download'], ['files', 'PC の公開フォルダー', '#/files', 'folder']]],
   ['集める', [['collect', 'サイト・ダウンロード', '#/desk/collect', 'globe'], ['inbox', '新着の整理', '#/desk', 'inbox']]],
   ['作る', [['create', '生成', '#/create', 'pencil'], ['results', '生成結果', '#/create/results', 'image']]],
-  ['ツール', [['comike', '即売会', '#/comike', 'map'], ['transfer', '写真・動画を PC へ送る', '#/transfer', 'upload']]],
+  ['イベント', [['comike', '即売会', '#/comike', 'map'], ['guide', 'お役立ち情報', '#/guide', 'info']]],   // PC のサイドバーと同じ分け方（2026-12-23）
+  ['ツール', [['transfer', '写真・動画を PC へ送る', '#/transfer', 'upload']]],
   ['', [['settings', '設定', '#/settings', 'settings']]],
 ];
 
 let el = null, open = 0, from = null, old = false;
 
 // 切った機能の行は出さない（「新着の整理」はいつもある）
-const FEATURE = { collect: 'collect', create: 'create', results: 'create', comike: 'comike', collections: 'collections' };
+const FEATURE = { collect: 'collect', create: 'create', results: 'create', comike: 'comike', guide: 'comike', collections: 'collections' };
 const groups = () => GROUPS.map(([name, list]) => [name, list.filter(([key]) => !isOff(FEATURE[key]))]).filter(([, list]) => list.length);
 window.addEventListener('msgo:features', () => { old = true; });
 

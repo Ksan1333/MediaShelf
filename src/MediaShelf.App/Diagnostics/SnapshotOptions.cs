@@ -126,10 +126,13 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public static IReadOnlyList<string> ArtistTabs => DemoCreators.Scenes;
 
     /// <summary>コミケモードの見本（2026-12-15）: 「--page コミケモード --settings-tab 配置図」。--open で選ぶサークルの場所（例: 西く12a）。</summary>
-    public static readonly IReadOnlyList<string> ComikeTabs = ["カット", "配置図", "配置図を拡大", "サークルのサイト", "催し", "催しの地図", "催しのお品書き", "お気に入りなし"];
+    public static readonly IReadOnlyList<string> ComikeTabs = ["カット", "配置図", "配置図を拡大", "サークルのサイト", "催し", "催しの地図", "催しのお品書き", "お気に入りなし", "ジャンル", "原作"];
 
     /// <summary>撮影会の見本（2026-12-23）: 「--page 撮影会 --settings-tab コスプレイベント」。</summary>
     public static readonly IReadOnlyList<string> ShootTabs = ["コスプレイベント", "主催者なし", "日程にない人"];
+
+    /// <summary>お役立ち情報の見本（2026-12-23）: 開くページ（DemoEventGuide）か「探す」。</summary>
+    public static readonly IReadOnlyList<string> EventGuideTabs = ["探す", "comiket", "demo-entry", "demo-booth", "demo-cold", "demo-summer"];
 
     /// <summary>作るの見本（2026-12-16）: 「--page 生成 --settings-tab 生成中」など（DemoKiln.PoseAsync）。</summary>
     public static readonly IReadOnlyList<string> CreatePages = ["生成", "生成結果", "プロンプト", "モデル", "AIのサイト", "GPUの温度", "生成のコツ"];
@@ -203,7 +206,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
                 "--contents" => (contents = value) is not null,
                 "--hover" => (hover = value).Length > 0,
                 "--ext" => (ext = value).Length > 0,
-                "--settings-tab" => (settingsTab = value) == "ようこそ" || ViewModels.ShellViewModel.SettingsSections.Contains(value) || ViewModels.ShellViewModel.SettingsPlaces.ContainsKey(value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value) || ComikeTabs.Contains(value) || ShootTabs.Contains(value) || page is not null && CreatePages.Contains(page) || page == ViewModels.ShellViewModel.RecoveryLabel || value is "media" or "author" or "folder",
+                "--settings-tab" => (settingsTab = value) == "ようこそ" || ViewModels.ShellViewModel.SettingsSections.Contains(value) || ViewModels.ShellViewModel.SettingsPlaces.ContainsKey(value) || Collect.CollectView.TabNames.Contains(value) || ArtistTabs.Contains(value) || ComikeTabs.Contains(value) || ShootTabs.Contains(value) || EventGuideTabs.Contains(value) || page is not null && CreatePages.Contains(page) || page == ViewModels.ShellViewModel.RecoveryLabel || value is "media" or "author" or "folder",
                 "--destination-search" => (destinationSearch = value).Length > 0,
                 "--open-next" => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out openNext) && openNext <= 1000,
                 "--sort" => Enum.TryParse(value, ignoreCase: true, out sortBy) && Enum.IsDefined(sortBy),

@@ -44,6 +44,7 @@ internal static class Endpoints
         ShelfApi.Map(app, st);
         // コミケモード
         ComikeApi.Map(app, st);
+        GuideApi.Map(app, st);
         // 整理と集める（MediaShelf 本体に頼む）
         DeskApi.Map(app, st);
         PlayApi.Map(app, st);

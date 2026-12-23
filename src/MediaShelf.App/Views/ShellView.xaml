@@ -174,6 +174,7 @@
 
             <!-- コミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」）: 中身は Collect/ComikePage。初めて開いたときに ShellView.xaml.cs で作る -->
             <!-- 撮影会・コスプレイベント（2026-12-23）: 中身は Collect/ShootPage -->
+            <ContentControl x:Name="EventGuideHost" Focusable="False" Visibility="{Binding IsEventGuidePage, Converter={StaticResource BoolToVisibility}}" />
             <ContentControl x:Name="ShootHost" Focusable="False" Visibility="{Binding IsShootPage, Converter={StaticResource BoolToVisibility}}" />
             <ContentControl x:Name="ComikeHost" Focusable="False" Visibility="{Binding IsComikePage, Converter={StaticResource BoolToVisibility}}" />
 

@@ -10,6 +10,7 @@ import { showCreate } from './create.js';
 import { bindDeliver, deliverRow, startDelivery } from './deliver.js';
 import { kindIcon, newTurn, openWorkById, problem, ready, say, showDesk, showWorks } from './desk.js';
 import { bindDrawer, openDrawer } from './drawer.js';
+import { showGuide } from './guide.js';
 import { icon } from './icons.js';
 import { dropLocked, enqueue, fmtSize, offlineSupported, packageOf, pauseAll, prefs, queue, removeSaved, resumeWifi, roomFor, run, saved } from './offline.js';
 import { bindTransferSection, closeFileViewer, isWorkRoot, openAgain, positionOf, showFiles, soleRoot, stopFind, transferSectionHtml } from './files.js';
@@ -213,6 +214,7 @@ function draw() {
     case 'transfer': return showTransfer();
     case 'files': return showFiles();
     case 'comike': return showComike(idClean, params);
+    case 'guide': return showGuide(idClean, params);
     case 'desk': return showDesk(idClean, params);
     case 'settings': return showSettings();
     default:

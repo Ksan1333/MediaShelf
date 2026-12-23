@@ -113,7 +113,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             [.. info.Halls.Select(h => new ComikeBoardHall(h.Key, h.Name))],
             [.. circles.OrderBy(c => c.Circle, ComikeCircleOrder.Instance).Select(c => ToBoard(eventId, c.Circle, c.Favorite,
                 c.Favorite?.CreatorId is { } id && names.GetValueOrDefault(id) is { } name ? name : known.GetValueOrDefault(c.Circle.Id), context))],
-            all.Circles.Count, all.Version.Length > 0 ? all.Version : null, view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title };
+            all.Circles.Count, all.Version.Length > 0 ? all.Version : null, view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title, HasGenres = all.Circles.Any(c => c.Genre.Length > 0 || c.Originals.Count > 0) };
     }
 
     public IReadOnlyList<ComikeBoardRow> Rows(string eventId) =>

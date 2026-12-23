@@ -30,6 +30,7 @@ internal static class DevServe
             Version = "0.0.0-dev",
             Shelf = DevShelf.Create(Path.Combine(work, "shelf")),
             Comike = DevComike.Create(Path.Combine(work, "comike")),
+            EventGuide = new DevGuide(Path.Combine(work, "guide")),
             Books = new DevBooks(),
         });
         var st = server.State;

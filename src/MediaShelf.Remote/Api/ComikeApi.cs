@@ -66,10 +66,10 @@ internal static class ComikeApi
     private static IResult Checked(HttpContext ctx, JsonNode node) => Bytes(ctx, Encoding.UTF8.GetBytes(node.ToJsonString()), "private, no-cache");
 
     /// <summary>版（v）が付いていれば、変わるまで読み直さない（すべてのサークル・配置図）。</summary>
-    private static IResult Kept(HttpContext ctx, byte[] json) =>
+    internal static IResult Kept(HttpContext ctx, byte[] json) =>
         Bytes(ctx, json, string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable");
 
-    private static IResult Bytes(HttpContext ctx, byte[] json, string cache)
+    internal static IResult Bytes(HttpContext ctx, byte[] json, string cache)
     {
         var etag = $"W/\"{Convert.ToHexStringLower(SHA256.HashData(json))[..24]}\"";
         if (TransferApi.EtagMatches(ctx, etag)) return TransferApi.NotModified(ctx, etag, cache);
@@ -91,6 +91,7 @@ internal static class ComikeApi
             ["days"] = new JsonArray([.. b.Days.Select(d => (JsonNode)new JsonObject { ["day"] = d.Day, ["date"] = d.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) })]),
             ["halls"] = new JsonArray([.. b.Halls.Select(h => (JsonNode)new JsonObject { ["id"] = h.Id, ["name"] = h.Name })]),
             ["allCount"] = b.AllCount,
+            ["genres"] = b.HasGenres,
             ["dataVersion"] = b.DataVersion,
             ["blur"] = b.Blur,
             ["circles"] = new JsonArray([.. b.Circles.Select(c => (JsonNode)CircleJson(c))]),

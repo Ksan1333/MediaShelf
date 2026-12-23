@@ -18,6 +18,7 @@ export const icon = {
   check: (s) => svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>', s),
   download: (s) => svg('<path d="M12 4v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>', s),
   trash: (s) => svg('<path d="M4.5 7h15"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/>', s),
+  info: (s) => svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.8v.1"/>', s),
   chevron: (s) => svg('<path d="M9 5l7 7-7 7"/>', s),
   layers: (s) => svg('<path d="M12 4 3.5 8.5 12 13l8.5-4.5zM3.5 12.5 12 17l8.5-4.5M3.5 16.5 12 21l8.5-4.5"/>', s),
   folder: (s) => svg('<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>', s),

@@ -4,12 +4,13 @@
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
 // - コミケモードのカットと作品の絵も、js/comike-data.js が「msgo-comike」に API の道のまま入れたものを先に返す（会場で電波がなくても見られるように）
-const SHELL = 'msgo-shell-v33';
+const SHELL = 'msgo-shell-v34';
 const SAVED = 'msgo-saved';
 const COMIKE = 'msgo-comike';
+const GUIDE = 'msgo-guide';   // お役立ち情報（js/guide.js が入れる）
 const SHELL_FILES = ['./', 'index.html', 'app.css', 'js/main.js', 'js/api.js', 'js/reader.js', 'js/icons.js', 'js/offline.js', 'js/files.js', 'js/sha256.js', 'js/scrollbar.js',
   'js/theme.js', 'js/trail.js', 'js/drawer.js', 'js/saved.js', 'js/authors.js', 'js/collections.js', 'js/create.js', 'js/deliver.js', 'js/play.js',
-  'js/lazy.js', 'js/desk.js', 'js/desk-collect.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js',
+  'js/lazy.js', 'js/desk.js', 'js/desk-collect.js', 'js/comike.js', 'js/comike-data.js', 'js/comike-map.js', 'js/guide.js',
   'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -71,6 +72,10 @@ self.addEventListener('fetch', (e) => {
   const path = url.pathname;
   if (/^\/api\/comike\/circles\/\d+\/(cut|works\/[0-9a-f]+|menus\/\d+)$/.test(path)) {
     e.respondWith((async () => (await (await caches.open(COMIKE)).match(path + url.search)) ?? fetch(req))());
+    return;
+  }
+  if (path.startsWith('/api/guide/pictures/')) {
+    e.respondWith((async () => (await (await caches.open(GUIDE)).match(path)) ?? fetch(req))());
     return;
   }
   if (/^\/saved\/[^/]+\/f\/\d+$/.test(path)) { e.respondWith(savedFile(req, url)); return; }

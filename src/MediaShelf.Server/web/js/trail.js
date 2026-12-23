@@ -24,6 +24,7 @@ function parentsOf(hash, t, { soleRoot, workFrom }) {
     case 'collections': return q.has('c') ? ['#/collections'] : [];
     case 'saved': return parts[1] ? ['#/saved'] : [];
     case 'comike': return !parts[1] ? [] : last.startsWith('#/comike') ? t : ['#/comike'];
+    case 'guide': return parts[1] ? ['#/guide'] : [];
     case 'desk': return parts[1] === 'site' ? ['#/desk/collect'] : [];
     case 'files': {
       if (last.startsWith('#/files') && last.includes('?q=') && !q.has('q')) return t;   // 探した結果から開いたものは、結果へ戻る
