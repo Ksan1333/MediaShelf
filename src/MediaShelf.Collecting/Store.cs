@@ -25,6 +25,7 @@ public sealed partial class Store
         Exec(c, "PRAGMA journal_mode=WAL;");
         Exec(c, Schema);
         Exec(c, ComikeSchema);
+        Exec(c, EventSchema);
         Exec(c, CreatorNameSchema);
         // 後から追加した列（既存のデータベースにも足す）
         EnsureColumn(c, "download_queue", "folder", "TEXT");

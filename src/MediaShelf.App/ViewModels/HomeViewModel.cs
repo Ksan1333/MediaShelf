@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
 
 namespace MediaShelf.App.ViewModels;
@@ -56,7 +57,8 @@ public sealed partial class HomeViewModel : ObservableObject
     /// <summary>カードの文だけを書き直す（バックアップの進み具合が変わったとき）。</summary>
     internal void Show()
     {
-        var cards = Shown(Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes, _shell.UndecidedSeries, _shell.AwayLimitDays, _shell.ShopNews));
+        var cards = Shown(Describe(_numbers, _shell.BackupProgress is { } p ? p.IsIndeterminate ? "" : $"{Math.Floor(p.Percent):0}%" : null, DateTime.UtcNow, _shell.NewVolumes, _shell.UndecidedSeries, _shell.AwayLimitDays, _shell.ShopNews,
+            ShellViewModel.NextEvent(_shell.EventState, DateOnly.FromDateTime(DateTime.Today))));
         if (!cards.SequenceEqual(Cards))
             Cards = cards;
     }
@@ -82,9 +84,10 @@ public sealed partial class HomeViewModel : ObservableObject
     /// <param name="backupRunning">バックアップの途中なら、その割合（分からなければ空）。</param>
     /// <param name="newVolumes">持っている漫画の新刊（あれば 5 枚目のカードを出す）。</param>
     /// <param name="shopNews">登録した作者の新作（あればカードを出す）。</param>
+    /// <param name="nextEvent">登録した作者が出る、いちばん近い即売会（なければカードを出さない）。</param>
     /// <param name="undecidedSeries">題名を選んでもらうのを待っているシリーズの数（あれば最後にカードを出す）。</param>
     internal static IReadOnlyList<HomeCard> Describe(HomeNumbers n, string? backupRunning, DateTime nowUtc, IReadOnlyList<Collect.NewVolume>? newVolumes = null, int undecidedSeries = 0, int awayLimitDays = BackupPlaces.DefaultLimit,
-        IReadOnlyList<ShopNewsCard>? shopNews = null) =>
+        IReadOnlyList<ShopNewsCard>? shopNews = null, (ComikeEvent Event, int People, bool IsNew)? nextEvent = null) =>
     [
         new("新着の整理", "", n.Inbox is { } inbox ? $"{inbox:N0} 件" : "…", n.Inbox == 0 ? "新着はありません" : "新着を整理する"),
         new(ShellViewModel.DownloadsLabel, "",
@@ -94,6 +97,7 @@ public sealed partial class HomeViewModel : ObservableObject
         Backup(n.Backups, backupRunning, nowUtc, n.AwayCopyUtc is { } away && (int)(nowUtc - away).TotalDays is var old && old > awayLimitDays ? old : null),
         .. NewVolumesCard(newVolumes, DateOnly.FromDateTime(nowUtc.ToLocalTime())),
         .. ShopNewsCards(shopNews),
+        .. nextEvent is var (next, people, isNew) ? [new HomeCard(ShellViewModel.EventNewsLabel, "\uE719", $"{next.Title}　{people:N0} 人", $"{(next.DateSpan is { Length: > 0 } days ? days + "・" : "")}登録した作者が出ます", isNew)] : Array.Empty<HomeCard>(),
         .. undecidedSeries > 0 ? [new HomeCard(ShellViewModel.SeriesCandidatesLabel, "\uE8D2", $"{undecidedSeries:N0} シリーズ", "題名と作者を選ぶ")] : Array.Empty<HomeCard>(),
     ];
 

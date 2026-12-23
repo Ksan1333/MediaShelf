@@ -90,7 +90,7 @@
                 </DataTemplate.Triggers>
             </DataTemplate>
 
-            <!-- 見出し（ピン留め・ライブラリ・集める・作る・ツール・PC） -->
+            <!-- 見出し（ピン留め・ライブラリ・集める・作る・イベント・ツール・PC） -->
             <DataTemplate x:Key="SideSectionHeader">
                 <StackPanel x:Name="Header">
                     <Border Height="1" Margin="8,7,8,0" Background="{DynamicResource BorderBrush}" />
@@ -267,7 +267,7 @@
                     </ListBox>
                     <StackPanel Style="{StaticResource SidebarExpandedOnly}">
                         <ContentControl Focusable="False" Content="{Binding PcSection}" ContentTemplate="{StaticResource SideSectionHeader}" />
-                        <TreeView x:Name="DiskTreeView" Style="{DynamicResource SideTree}" ItemsSource="{Binding PcDrives}" AutomationProperties.Name="PC のドライブ"
+                        <TreeView x:Name="DiskTreeView" Tag="PC" Style="{DynamicResource SideTree}" ItemsSource="{Binding PcDrives}" AutomationProperties.Name="PC のドライブ"
                                   MaxHeight="{Binding ViewportHeight, ElementName=SideScroll}"
                                   AllowDrop="True" DragOver="OnDiskTreeDragOver" DragLeave="OnDiskTreeDragLeave" Drop="OnDiskTreeDrop">
                             <TreeView.Resources>

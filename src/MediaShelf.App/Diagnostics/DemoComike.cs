@@ -47,6 +47,31 @@ public static class DemoComike
         store.SetComikeMemo(Event, picked[0].Id, "新刊セット（架空）を先に。売り切れが早いので 1 番目に回る");
     }
 
+    /// <summary>コミケ以外の催しの見本。場所の番号だけがある一覧で、地図はそこから描く。</summary>
+    public const string OtherEvent = "架空オンリー3";
+
+    public static ComikeEvent Other => new(OtherEvent, [DateOnly.FromDateTime(DateTime.Today).AddDays(40)]) { Name = "架空オンリー 3", Venue = "架空の展示場", Site = "https://example.com/", ListUrl = "https://example.com/circles" };
+
+    /// <summary>もう 1 つの催しを置く（作者・お気に入り・お品書きも少し）。</summary>
+    public static void WriteOther(Store store, string folder)
+    {
+        var files = new ComikeFiles(Path.Combine(folder, "comike"), OtherEvent);
+        var circles = new List<ComikeCircle>();
+        foreach (var block in "ABCDEFGH")
+            for (var n = 1; n <= 40; n++)
+                foreach (var side in new[] { "a", "b" })
+                {
+                    var i = circles.Count;
+                    circles.Add(new(70_000_000 + i, 1, ComikeEvent.Whole.Key, $"{block}{n:00}{side}", $"架空サークル{i}", i % 9 == 0 ? "" : $"架空の作者{i}", "") { X = i % 4 == 0 ? null : $"fic_other_{i}" });
+                }
+        files.SaveCircles(Other with { ListedAt = DateTimeOffset.Now, CircleCount = circles.Count }, circles);
+        store.SaveComikeFavorites(OtherEvent, circles.Where((_, i) => i % 37 == 5).Select((c, i) => (c, (ComikePriority)(i % 3 + 1))));
+        foreach (var c in circles.Where((c, i) => i % 41 == 7 && c.Author.Length > 0 && c.X is not null))
+            store.SaveCreator(null, new CreatorDraft(c.Author, null, false, [], [CreatorAccounts.Parse($"https://x.com/{c.X}")!]));
+        foreach (var c in circles.Where((_, i) => i % 74 == 5))
+            ComikeCuts.SaveMenu(files, c.Id, Picture((int)(c.Id % 997), 900, 1270, "架空のお品書き"));
+    }
+
     /// <summary>作品のサムネイルの代わりの絵（外へ取りに行かない）。</summary>
     public static ComikeThumbnails Thumbnails(ComikeFiles files) => new(work => Task.FromResult<ImageSource?>(Picture(Seed(work.Url), 200, 200, null)));
 

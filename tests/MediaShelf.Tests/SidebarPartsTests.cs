@@ -86,11 +86,11 @@ public sealed class SidebarPartsTests : IDisposable
         List<string> Headings() => [.. Inside(side).OfType<TextBlock>().Where(t => Shown(t) && t.FontWeight == FontWeights.SemiBold && t.DataContext is SideSection or CollectionViewGroup && t.Text.Length > 0)
             .OrderBy(t => t.TranslatePoint(default, side).Y).Select(t => t.Text)];
 
-        foreach (var label in new[] { "ホーム", "フォルダー", "メディア別", "新着の整理", "重複", "バックアップ", "コミケモード", "設定", "タグの一覧" })
+        foreach (var label in new[] { "ホーム", "フォルダー", "メディア別", "新着の整理", "重複", "バックアップ", "即売会", "設定", "タグの一覧" })
         {
             shell.SelectedNav = shell.NavItems.Single(n => n.Label == label);
             UiThread.Layout(view, 1400, 1400);
-            Assert.Equal(["ピン留め", "ライブラリ", "集める", "作る", "ツール", "PC"], Headings());
+            Assert.Equal(["ピン留め", "ライブラリ", "集める", "作る", "イベント", "ツール", "PC"], Headings());
             Assert.Equal(label is "重複" or "バックアップ" or "設定" or "タグの一覧", shell.ShowInnerTree);
         }
         Assert.Equal("架空の棚 A", Assert.Single(shell.PinnedFolders).Header);

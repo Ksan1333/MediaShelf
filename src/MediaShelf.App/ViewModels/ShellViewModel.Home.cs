@@ -60,6 +60,11 @@ public sealed partial class ShellViewModel
             ShowShopNews();
             return;
         }
+        if (label == EventNewsLabel)
+        {
+            OpenNextEvent();
+            return;
+        }
         if (label == SeriesCandidatesLabel)
         {
             _ = ChooseSeriesNamesAsync();

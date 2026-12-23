@@ -1,7 +1,7 @@
-// MediaShelf Go のコミケモード（2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：日・出すもの・ホールで絞る一覧と、サークル 1 つの画面。
+// MediaShelf Go の即売会（コミケのほか、PC に入れた催しも。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：日・出すもの・ホールで絞る一覧と、サークル 1 つの画面。
 // お気に入りの印（◎○△）・メモは PC のコミケモードと同じもの。配置図は comike-map.js、データと端末への保存は comike-data.js。
 import { net, reconnect, store } from './api.js';
-import { canShow, changeCircle, comike, cutUrl, loadAll, loadBoard, loadCircle, matches, savedInfo, saveForVenue, sendChanges, todayText, undelivered, unsent, wordsOf, workUrl } from './comike-data.js';
+import { canShow, changeCircle, chooseEvent, comike, cutUrl, loadAll, loadBoard, loadCircle, matches, savedInfo, saveForVenue, sendChanges, shotUrl, todayText, undelivered, unsent, wordsOf, workUrl } from './comike-data.js';
 import { closeComikeMap, openComikeMap } from './comike-map.js';
 import { toast } from './files.js';
 import { icon } from './icons.js';
@@ -37,10 +37,12 @@ function chooseDay() {
   if (dayChosen) return;
   dayChosen = true;
   V.day = comike.board.days.find((d) => d.date === todayText())?.day ?? (V.day || (comike.board.circles.find((c) => c.mark) ?? comike.board.circles[0])?.day || 1);
+  if (!comike.board.days.some((d) => d.day === V.day)) V.day = 1;
 }
+const oneDay = () => comike.board.days.length < 2;
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 const dateOf = (day) => { const d = comike.board.days.find((x) => x.day === day)?.date; return d ? new Date(`${d}T00:00:00`) : null; };
-export const dayText = (day) => { const d = dateOf(day); return `${day}日目${d ? `　${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）` : ''}`; };
+export const dayText = (day) => { const d = dateOf(day); const date = d ? `${d.getMonth() + 1}/${d.getDate()}（${WEEK[d.getDay()]}）` : ''; return oneDay() ? date : [`${day}日目`, date].filter(Boolean).join('　'); };
 export const hallName = (id) => comike.board.halls.find((h) => h.id === id)?.name ?? '';
 export const hallShort = (id) => hallName(id).replace(/ホール$/, '');
 
@@ -49,6 +51,8 @@ export const markHtml = (c) => (c.mark ? `<span class="cmark ${c.mark}" title="$
 export function pictureOf(c) {
   const w = c.works?.find((x) => x.saved && canShow(workUrl(c, x))) ?? c.works?.find((x) => canShow(workUrl(c, x)));
   if (c.cut && canShow(cutUrl(c))) return { src: cutUrl(c), adult: c.adult };
+  const shot = c.shots?.find((s) => canShow(shotUrl(c, s)));
+  if (shot) return { src: shotUrl(c, shot), adult: false };
   return w ? { src: workUrl(c, w), adult: w.adult } : null;
 }
 export const picHtml = (pic, extra = '') => `<img src="${esc(pic.src)}" alt="" decoding="async" ${extra}${comike.board.blur && pic.adult ? ' class="blur"' : ''}>`;
@@ -83,9 +87,9 @@ const head = (buttons = '') => `<div class="top"><h1>ギャラリー</h1>${butto
 
 function drawNothing() {
   const away = net.online && !net.canReadComike;
-  const el = setScreen(`${head()}<div class="empty">${icon.cloudOff(40)}<h2>${away ? '外出先です' : net.online ? 'コミケモードを読めませんでした' : 'PC につながっていません'}</h2>
-    <p>${away ? 'この端末には、コミケモードをまだ保存していません。PC から読むのに約 1.5 MB を使います（一覧・すべてのサークル・配置図）。絵は、見えた分だけ別に読みます。'
-      : net.online ? esc(comike.why) : 'この端末には、コミケモードをまだ保存していません。家の Wi-Fi か Tailscale でつないで一度開くと、会場でも見られます。'}</p>
+  const el = setScreen(`${head()}<div class="empty">${icon.cloudOff(40)}<h2>${away ? '外出先です' : net.online ? '即売会を読めませんでした' : 'PC につながっていません'}</h2>
+    <p>${away ? 'この端末には、即売会をまだ保存していません。PC から読むのに約 1.5 MB を使います（一覧・すべてのサークル・配置図）。絵は、見えた分だけ別に読みます。'
+      : net.online ? esc(comike.why) : 'この端末には、即売会をまだ保存していません。家の Wi-Fi か Tailscale でつないで一度開くと、会場でも見られます。'}</p>
     <p style="margin-top:16px"><button class="btn ${away ? 'primary' : ''}" data-act="go">${away ? 'モバイル通信で読む' : 'もう一度読む'}</button></p></div>`);
   el.querySelector('[data-act="go"]').addEventListener('click', async () => {
     if (away) net.comikeHere = true; else if (!net.online) await reconnect();
@@ -101,7 +105,7 @@ function stateText() {
     : !offlineSupported ? 'このアドレスでは端末に保存できません。会場で見るには https://…ts.net のアドレスで開いてください'
       : !info ? '' : net.canReadComike ? `端末に保存済み${info.pictures ? '' : '（絵は除く）'}。電波がなくても見られます` : `端末に保存した ${when(info.at)} の内容です`];
   if (undelivered()) parts.push(`PC にまだ送っていない変更が ${undelivered()} 件あります（つながったら送ります）`);
-  return [comike.board.event, ...parts.filter(Boolean)].join('・');
+  return [(comike.board.events ?? []).length > 1 ? '' : comike.board.title ?? comike.board.event, ...parts.filter(Boolean)].join('・');
 }
 
 function drawList(keepScroll = false) {
@@ -110,7 +114,8 @@ function drawList(keepScroll = false) {
       <button class="icon-btn" data-act="reload" aria-label="PC から読み直す">${icon.reload()}</button>`)}
     <p class="note cstate" role="status">${esc(stateText())}</p>
     ${V.searching ? `<label class="search">${icon.search(20)}<input type="search" placeholder="サークル・作者・場所（ア05）" value="${esc(V.q)}" enterkeyhint="search" autocomplete="off"></label>` : ''}
-    <div class="cdays" role="group" aria-label="日"></div>
+    ${(comike.board.events ?? []).length > 1 ? `<button class="btn cevent" data-act="event" aria-label="ほかの即売会に切り替える">${esc(comike.board.title ?? comike.board.event)}${icon.chevron(16)}</button>` : ''}
+    <div class="cdays" role="group" aria-label="日"${oneDay() ? ' hidden' : ''}></div>
     <div class="cbar"><label class="sort"><span class="sr">出すもの</span><select data-show></select>${icon.chevron(16)}</label>
       <a class="btn" href="#/comike/map">${icon.map(20)}配置図</a></div>
     <div class="chips tight" role="group" aria-label="ホール" data-halls></div>
@@ -122,6 +127,9 @@ function drawList(keepScroll = false) {
     if (V.searching) root.ownerDocument.querySelector('.screen .search input')?.focus();
   });
   root.querySelector('[data-act="reload"]').addEventListener('click', reload);
+  root.querySelector('[data-act="event"]')?.addEventListener('click', () => actionSheet({ title: '即売会', sub: '見る回を選ぶ' }, comike.board.events.map((e) => ({
+    icon: e.id === comike.board.event ? icon.check(20) : '<span style="width:20px"></span>', label: [e.title, e.days].filter(Boolean).join('　'), run: () => switchEvent(e.id),
+  }))));
   const input = root.querySelector('.search input');
   let timer = null;
   input?.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { V.q = input.value; fill(root); }, 200); });
@@ -133,6 +141,14 @@ function drawList(keepScroll = false) {
   bindPics(body);
   body.addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) goDay(root, Number(b.dataset.day)); });
   fill(root).then(applyPendingScroll);
+}
+/** ほかの回へ。読めなければ（外出先で保存していないなど）、読めなかった画面を出す */
+function switchEvent(id) {
+  if (id === comike.board?.event) return;
+  chooseEvent(id);
+  V.hall = ''; V.day = 0; dayChosen = false;
+  remember();
+  showList();
 }
 function goDay(root, day) { V.day = day; remember(); fill(root); }
 
@@ -174,7 +190,7 @@ function emptyHtml(searching, days) {
   const other = days.length ? `<p style="margin-top:16px">${days.map((d) => `<button class="btn" data-day="${d.day}" style="margin:0 4px 8px">${d.day}日目を見る</button>`).join('')}</p>` : '';
   if (V.show === 'all' && !comike.all) return `<div class="empty"><h2>この端末に保存していません</h2><p>すべてのサークルの一覧を PC から読みます（約 1.2 MB）。</p><p style="margin-top:16px"><button class="btn primary" data-act="all">${net.online ? '読む' : 'もう一度つなぐ'}</button></p></div>`;
   const what = SHOWS.find(([k]) => k === V.show)[1];
-  return `<div class="empty"><h2>${searching ? '見つかりませんでした' : `${V.day}日目の「${esc(what)}」はありません`}</h2>
+  return `<div class="empty"><h2>${searching ? '見つかりませんでした' : `${oneDay() ? '' : `${V.day}日目の`}「${esc(what)}」はありません`}</h2>
     <p>${searching ? (V.show === 'all' ? '別の言葉で探してください。' : '「すべてのサークル」に変えると、お気に入りでないサークルも探せます。') : 'サークルを開いて ◎・○・△ を押すと、お気に入りに入ります。'}</p>${other}</div>`;
 }
 function bindAllButton(body, root) {
@@ -254,8 +270,9 @@ async function showCircle(id) {
     <label><span class="section-title">メモ</span><textarea class="cmemo-box" rows="2" maxlength="10000" placeholder="買うもの・予算など">${esc(c.memo ?? '')}</textarea></label>
     <p class="note" data-sent role="status"></p>
     ${c.links?.length ? `<div class="chips wrap">${c.links.map((l) => out(l.url, l.name)).join('')}</div>` : ''}
+    ${c.shots?.length ? `<h2 class="section-title">お品書き</h2>${c.shots.filter((s) => canShow(shotUrl(c, s))).map((s) => `<a class="cshot" href="${esc(shotUrl(c, s))}" target="_blank" rel="noopener"><img src="${esc(shotUrl(c, s))}" alt="お品書き" loading="lazy" decoding="async"></a>`).join('')}` : ''}
     ${c.works?.length ? `<h2 class="section-title">作品</h2><div class="cworks">${c.works.map(work).join('')}</div>` : c.links ? '' : '<p class="note">つながるときに開くと、作品とリンクも出ます。</p>'}
-    ${c.menus?.length ? `<h2 class="section-title">お品書き・告知</h2><div class="chips wrap">${c.menus.map((u, i) => out(u, c.menus.length > 1 ? `投稿 ${i + 1}` : '投稿を開く')).join('')}</div>` : ''}`);
+    ${c.menus?.length ? `<h2 class="section-title">告知のページ</h2><div class="chips wrap">${c.menus.map((u, i) => out(u, c.menus.length > 1 ? `投稿 ${i + 1}` : '投稿を開く')).join('')}</div>` : ''}`);
   bindPics(root);
   const memo = root.querySelector('.cmemo-box'), sent = root.querySelector('[data-sent]');
   let cur = c, timer = null;

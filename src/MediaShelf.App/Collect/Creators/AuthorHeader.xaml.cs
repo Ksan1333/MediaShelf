@@ -12,6 +12,7 @@ using System.Windows.Threading;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Features;
 using MediaShelf.Collecting;
 
 namespace MediaShelf.App.Collect.Creators;
@@ -85,6 +86,8 @@ internal sealed partial class AuthorHeader : UserControl
     {
         if (e.PropertyName == nameof(ShellViewModel.SortShortLabel))
             FillSort();
+        else if (e.PropertyName == nameof(ShellViewModel.EventState))
+            FillEvents();
         else if (e.PropertyName == nameof(ShellViewModel.Creators))
             Listen(true); // 作者の一覧ができた
     }
@@ -122,6 +125,7 @@ internal sealed partial class AuthorHeader : UserControl
         BadgeText.Text = isUnregistered ? "未登録" : "R-18";
         Badge.Background = isUnregistered ? QuietBrush : AdultBrush;
 
+        FillEvents();
         Tags.Children.Clear();
         foreach (var tag in c?.Tags ?? [])
         {
@@ -144,6 +148,37 @@ internal sealed partial class AuthorHeader : UserControl
         Show(MoreButton, row is not null);
         FillBackdrop();
         InvalidateMeasure(); // 印とボタンの数で、並べ方が変わる（MeasureOverride）
+    }
+
+    /// <summary>札に出す催しの数（これから開かれるもの → 新しいもの）。</summary>
+    private const int EventChips = 4;
+
+    /// <summary>「C109 2日目 東ア65ab」の札。押すと地図のその机、右クリックで「この人ではない」。</summary>
+    private void FillEvents()
+    {
+        Events.Children.Clear();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        foreach (var (item, link) in (row?.Data is { } c && shell?.IsFeatureOn(Feature.Comike) == true ? shell.EventsOf(c.Id) : []).Take(EventChips))
+        {
+            var over = item.IsOver(today);
+            var where = string.Join(" ", new[] { item.Title, item.DayCount > 1 ? ComikeEvent.DayName(link.Circle.Day) : "", link.Circle.Place }.Where(t => t.Length > 0));
+            var text = new StackPanel { Orientation = Orientation.Horizontal };
+            text.Children.Add(new TextBlock { Text = "\uE819", FontFamily = (FontFamily)FindResource("IconFont"), FontSize = 12, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+            text.Children.Add(new TextBlock { Text = where, VerticalAlignment = VerticalAlignment.Center });
+            var pill = new Button
+            {
+                Style = (Style)Resources["TagPill"], Content = text, Opacity = over ? 0.7 : 1,
+                ToolTip = $"{item.Title}　{item.DayText(link.Circle.Day)}\n{link.Circle.Name}{(over ? "（終わった催し）" : "")}\n押すと、地図でこの場所を見ます",
+            };
+            pill.Click += (_, _) => shell?.OpenEvent(link.Event, link.Circle.Id);
+            var menu = new ContextMenu { Style = (Style)FindResource("DarkContextMenu") };
+            var wrong = new MenuItem { Header = "この人ではない（結び付けを外す）" };
+            wrong.Click += (_, _) => _ = shell?.RejectEventAsync(link);
+            menu.Items.Add(wrong);
+            pill.ContextMenu = menu;
+            Events.Children.Add(pill);
+        }
+        Show(Events, Events.Children.Count > 0);
     }
 
     private static void Show(UIElement element, bool isShown) => element.Visibility = isShown ? Visibility.Visible : Visibility.Collapsed;

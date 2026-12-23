@@ -17,7 +17,7 @@ namespace MediaShelf.App.Collect;
 public sealed record ComikePageCut(long? CircleId, string Text, BitmapSource Image);
 
 /// <summary>
-/// コミケモードの「サイト」：公式の Web カタログ・コミケラボ・pixiv・X・DLsite・FANZA などを、アプリの中で開く。
+/// 即売会の「サイト」：公式の Web カタログ・コミケラボ・pixiv・X・DLsite・FANZA などを、アプリの中で開く。
 /// ログインは「集める」のサイトと同じものを使う（同じプロフィール）。
 /// サークルカットは、公式の Web カタログの利用規約が「Web ブラウザ以外のプログラムから」のアクセスと、サーバーに負荷をかけることを禁じているので、
 /// 自動では取りに行かない。利用者が自分でログインしてこの画面で開いたページに、今出ている絵だけを、ボタンを押したときに保存する（もう一度取りにも行かない）。
@@ -56,8 +56,11 @@ public sealed partial class ComikeBrowser : UserControl
     /// <summary>ページ・読み込みの状態・戻れるかが変わった。</summary>
     public event Action? PageChanged;
 
-    /// <summary>ページの絵を右クリックして「サークルカットにする」を選んだ。</summary>
-    public event Action<BitmapSource>? ImagePicked;
+    /// <summary>ページの絵を右クリックして「お品書きにする」（true）か「サークルカットにする」（false）を選んだ。</summary>
+    public event Action<BitmapSource, bool>? ImagePicked;
+
+    /// <summary>右クリックに「サークルカットにする」も出す（コミケだけ）。</summary>
+    public bool OffersCut { get; set; } = true;
 
     /// <summary>ページを開く。見えていない・まだ起動していないときは、見えたときに開く。</summary>
     public void Open(string url)
@@ -185,13 +188,16 @@ public sealed partial class ComikeBrowser : UserControl
         if (target is not { Kind: CoreWebView2ContextMenuTargetKind.Image, HasSourceUri: true })
             return [];
         var source = target.SourceUri;
-        return [new WebMenuItem("この画像をサークルカットにする", async () =>
-        {
-            if (await ReadImageAsync(source) is { } image)
-                ImagePicked?.Invoke(image);
-            else
-                status("この画像は読めませんでした。");
-        })];
+        var asMenu = new WebMenuItem("この画像をお品書きにする", () => _ = PickAsync(source, true));
+        return OffersCut ? [asMenu, new WebMenuItem("この画像をサークルカットにする", () => _ = PickAsync(source, false))] : [asMenu];
+    }
+
+    async Task PickAsync(string source, bool asMenu)
+    {
+        if (await ReadImageAsync(source) is { } image)
+            ImagePicked?.Invoke(image, asMenu);
+        else
+            status("この画像は読めませんでした。");
     }
 
     /// <summary>
@@ -306,7 +312,7 @@ public sealed partial class ComikeBrowser : UserControl
         """;
 
     /// <summary>場所の文字（「ア05ab」）から引けるようにした、すべてのサークル。</summary>
-    public static ILookup<string, ComikeCircle> ByPlace(IEnumerable<ComikeCircle> circles) => circles.ToLookup(c => Letters(c.Place[1..]), StringComparer.Ordinal);
+    public static ILookup<string, ComikeCircle> ByPlace(IEnumerable<ComikeCircle> circles) => circles.Where(c => c.Place.Length > 1).ToLookup(c => Letters(c.Place[1..]), StringComparer.Ordinal);
 
     /// <summary>
     /// 一覧のページのカットが、どのサークルのものか。リンクの番号が分かればそれ、なければ枠の文字に場所（「ア05ab」）と名前の両方があるサークル。

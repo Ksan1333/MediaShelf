@@ -367,7 +367,7 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         }
         if (map.DeskSize * NumberRatio * zoom < SmallestNumber) // 番号が読める大きさなら、札は要らない
             foreach (var (entry, part) in labels.OrderByDescending(l => l.Entry.Priority ?? 0))
-                Label(dc, entry.Circle.Place[1..], part, 12, px, dpi, tags, taken, selected: false);
+                Label(dc, map.HasArea ? entry.Circle.Place : entry.Circle.Place[1..], part, 12, px, dpi, tags, taken, selected: false);
     }
 
     /// <summary>
@@ -384,7 +384,7 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
             return new Rect(part.Center.X - radius, part.Center.Y - radius, radius * 2, radius * 2);
         }
         var place = ComikePlace.Parse(entry.Circle.Place)!;
-        var desk = map!.Desks.First(d => d.Number == place.Number && d.Block == place.Block && d.IsOn(day));
+        var desk = map!.DeskOf(place, day)!;
         var box = new Rect(part.X, part.Y, part.Width, part.Height);
         if (place.Side is "a" or "b")
         {
@@ -470,8 +470,8 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         }
         if (map.Desks.FirstOrDefault(d => d.IsOn(day) && d.Rect.Contains(at.X, at.Y)) is not { } desk)
             return null;
-        var name = $"{AreaOf(byPlace)}{desk.Block}{desk.Number:00}";
-        return byPlace.GetValueOrDefault(name + "ab") ?? byPlace.GetValueOrDefault(name + (desk.Part("a").Contains(at.X, at.Y) ? "a" : "b"));
+        var name = $"{(map.HasArea ? "" : AreaOf(byPlace))}{desk.Block}{desk.Number:00}";
+        return byPlace.GetValueOrDefault(name + "ab") ?? byPlace.GetValueOrDefault(name) ?? byPlace.GetValueOrDefault(name + (desk.Part("a").Contains(at.X, at.Y) ? "a" : "b"));
     }
 
     /// <summary>このホールの地区の文字（「東」など。場所の最初の 1 文字）。</summary>
@@ -569,7 +569,13 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         }
     }
 
-    /// <summary>机に乗せたときの説明（場所・サークル・作者・ジャンル）。</summary>
+    /// <summary>そのサークルのお品書き（なければ null）。机に乗せたときの説明に出す。</summary>
+    internal Func<ComikeEntry, ImageSource?>? MenuOf { get; set; }
+
+    /// <summary>お品書きが変わったので、次に乗せたときに説明を作り直す。</summary>
+    internal void ForgetTip() => HideTip();
+
+    /// <summary>机に乗せたときの説明（場所・サークル・作者・ジャンル・お品書き）。</summary>
     void ShowTip(ComikeEntry? entry, Point at)
     {
         if (ReferenceEquals(entry, hovered))
@@ -586,6 +592,8 @@ public sealed class ComikeMapView : FrameworkElement, Themes.IRepaint
         var sub = string.Join("　", new[] { circle.Author, circle.Genre, entry.Priority is { } p ? $"{Comike.MarkOf(p)} {Comike.NameOf(p)}" : entry.IsKnown ? "作者別に登録" : "" }.Where(t => t.Length > 0));
         if (sub.Length > 0)
             panel.Children.Add(new TextBlock { Text = sub, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+        if (MenuOf?.Invoke(entry) is { } menu)
+            panel.Children.Add(new Image { Source = menu, MaxWidth = 300, MaxHeight = 380, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 2) });
         tip.IsOpen = false; // 出し直して、新しい机のそばへ
         tip.Content = panel;
         tip.HorizontalOffset = at.X + 16;

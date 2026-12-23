@@ -18,7 +18,8 @@ internal sealed record CreatorFilter(
     CreatorAge Age = CreatorAge.All,
     CreatorReviewFilter Review = CreatorReviewFilter.All,
     CreatorSort Sort = CreatorSort.Name,
-    string Text = "");
+    string Text = "",
+    string? Event = null);
 
 /// <summary>
 /// 作者別の人の一覧（窓ごとに 1 つ）。集めるに登録した作者と手元のフォルダーをつなぎ、絞り込んで並べる。棚・作者のページ・サイドバーの一覧が、同じ並びを見る。
@@ -42,6 +43,26 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
 
     /// <summary>まだ登録していない人: 何度も保存している人 → 手元の作品の多い人の順（<see cref="People"/> のフォルダーだけの人も含む）。</summary>
     public IReadOnlyList<ArtistRow> Unregistered { get; private set; } = [];
+
+    /// <summary>登録した作者が出る催し（これから開かれるもの → 終わったもの）と人数。</summary>
+    public IReadOnlyList<(ComikeEvent Event, int Count)> Events { get; private set; } = [];
+
+    private Dictionary<string, HashSet<long>> _attending = [];
+
+    /// <summary>催しと作者の結び付けを受け取る（<see cref="ShellViewModel.EventState"/>）。</summary>
+    public void SetEvents(EventState state)
+    {
+        _attending = state.Links.GroupBy(l => l.Event, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Select(l => l.CreatorId).ToHashSet(), StringComparer.OrdinalIgnoreCase);
+        CountEvents(state.Events);
+    }
+
+    private void CountEvents(IEnumerable<ComikeEvent> events)
+    {
+        var known = People.Where(p => p.IsRegistered).Select(p => p.Data!.Id).ToHashSet();
+        Events = [.. events.Select(e => (e, _attending.GetValueOrDefault(e.Id)?.Count(known.Contains) ?? 0)).Where(e => e.Item2 > 0)];
+        if (Filter.Event is { } id && !Events.Any(e => e.Event.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+            Filter = Filter with { Event = null };
+    }
 
     /// <summary>作者のタグ（付けた人の多い順）と人数。</summary>
     public IReadOnlyList<(string Tag, int Count)> Tags { get; private set; } = [];
@@ -116,6 +137,7 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
             .OrderByDescending(t => t.Value).ThenBy(t => t.Key, NaturalStringComparer.Instance).Select(t => (t.Key, t.Value))];
         if (Filter.Tag is { } tag && !Tags.Any(t => string.Equals(t.Tag, tag, StringComparison.OrdinalIgnoreCase)))
             Filter = Filter with { Tag = null }; // なくなったタグで絞ったままにしない
+        SetEvents(shell.EventState);
         Arrange();
 
         // 登録したばかりで、作品がまだ「@tmp\名前」にある人（作者のページと同じ作品にする）
@@ -179,6 +201,7 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
             && (f.Scope != CreatorScope.WithoutWorks || p.LocalCount == 0)
             && (f.Age == CreatorAge.All || p.Data is { } c && c.Adult == (f.Age == CreatorAge.Adult))
             && (f.Tag is null || p.Data?.Tags.Contains(f.Tag, StringComparer.OrdinalIgnoreCase) == true)
+            && (f.Event is null || p.Data is { } person && _attending.GetValueOrDefault(f.Event)?.Contains(person.Id) == true)
             && Matches(p, f.Text)
             && (f.Review == CreatorReviewFilter.All || p.Data is { } d && f.Review switch
             {
@@ -187,7 +210,7 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
                 CreatorReviewFilter.MaybeSame => same!.ContainsKey(d.Id),
                 _ => true,
             })), f.Sort);
-        if (f is { Scope: CreatorScope.Favorite, Tag: null, Age: CreatorAge.All, Review: CreatorReviewFilter.All, Text.Length: 0 } && rows.Count > FewFavorites)
+        if (f is { Scope: CreatorScope.Favorite, Tag: null, Age: CreatorAge.All, Review: CreatorReviewFilter.All, Text.Length: 0, Event: null } && rows.Count > FewFavorites)
             return ArrangeFavorites(rows, f.Sort);
         if (same is not null) // 似ている人どうしを隣に並べるので、手元の作品があるかどうかで分けない
             return [new ShelfSection("", CardShape.Picture, [.. rows.OrderBy(p => same[p.Data!.Id])])];
@@ -197,7 +220,7 @@ internal sealed class CreatorBook(Func<long, bool> hasAvatar)
             new("手元にまだ作品がない人", CardShape.Slim, [.. rows.Where(p => p.LocalCount == 0)]),
         ];
         // 探しているときは、まだ登録していない人も
-        if (f is { Scope: CreatorScope.All, Text.Length: > 0, Tag: null, Age: CreatorAge.All, Review: CreatorReviewFilter.All })
+        if (f is { Scope: CreatorScope.All, Text.Length: > 0, Tag: null, Age: CreatorAge.All, Review: CreatorReviewFilter.All, Event: null })
             sections.Add(new("まだ登録していない人", CardShape.Found, [.. Unregistered.Where(p => ShellViewModel.IsTmpAuthorKey(p.Key) && Matches(p, f.Text))]));
         return sections;
     }

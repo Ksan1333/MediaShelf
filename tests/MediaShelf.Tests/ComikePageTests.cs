@@ -279,8 +279,9 @@ public sealed class ComikePageTests : IDisposable
     public void Empty_ExplainsHowToStart() => UiThread.Run(async () =>
     {
         var o = await OpenAsync(data: false);
-        Assert.Equal((Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed),
-            (o.Find<StackPanel>("EmptyPane").Visibility, o.Find<DockPanel>("TabsRow").Visibility, o.Find<Border>("DetailPane").Visibility, o.Find<WrapPanel>("FilterPanel").Visibility));
+        // 回の名前（ほかの催しへの切り替え）だけは、いつも出す
+        Assert.Equal((Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed, Visibility.Collapsed),
+            (o.Find<StackPanel>("EmptyPane").Visibility, o.Find<ListBox>("DayTabs").Visibility, o.Find<Border>("ModeButtons").Visibility, o.Find<Border>("DetailPane").Visibility, o.Find<WrapPanel>("FilterPanel").Visibility));
         Assert.Equal(Visibility.Visible, o.Find<Button>("EmptyImport").Visibility);
     });
 

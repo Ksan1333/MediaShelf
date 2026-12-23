@@ -36,6 +36,8 @@ public sealed record ComikeBoardCircle(long Id, int Day, string Hall, string Pla
     public IReadOnlyList<ComikeBoardWork> Works { get; init; } = [];
     /// <summary>お品書き・新刊のお知らせの投稿。</summary>
     public IReadOnlyList<string> Menus { get; init; } = [];
+    /// <summary>PC に入れたお品書きの画像（「番号-版」）。</summary>
+    public IReadOnlyList<string> Shots { get; init; } = [];
     /// <summary>保存したサークルカットの版（なければ null）。変わったら端末も読み直す。</summary>
     public string? Cut { get; init; }
     public ComikeMark Mark { get; init; }
@@ -52,7 +54,14 @@ public sealed record ComikeBoardRow(long Id, int Day, string Hall, string Place,
 /// <param name="DataVersion">すべてのサークルの一覧と配置図の版（取り直すと変わる。なければ null）。</param>
 /// <param name="Blur">R-18 の絵をぼかす（PC の設定の「ぼかし」）。</param>
 public sealed record ComikeBoard(string Event, IReadOnlyList<ComikeBoardDay> Days, IReadOnlyList<ComikeBoardHall> Halls,
-    IReadOnlyList<ComikeBoardCircle> Circles, int AllCount, string? DataVersion, bool Blur);
+    IReadOnlyList<ComikeBoardCircle> Circles, int AllCount, string? DataVersion, bool Blur)
+{
+    /// <summary>画面に出す名前（「例大祭 24」）。</summary>
+    public string Title { get; init; } = Event;
+}
+
+/// <summary>選べる催し 1 つ。</summary>
+public sealed record ComikeBoardEvent(string Id, string Title, string Days);
 
 /// <summary>端末で変えたこと。変えていないものは null。</summary>
 /// <param name="Memo">新しいメモ（空文字で消す）。</param>
@@ -60,13 +69,13 @@ public sealed record ComikeBoard(string Event, IReadOnlyList<ComikeBoardDay> Day
 public sealed record ComikeChange(ComikeMark? Mark, string? Memo, string? SeenMemo);
 
 /// <summary>
-/// PC のコミケモード（2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）。MediaShelf 本体が collect.db と
+/// PC の即売会の画面（2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）。MediaShelf 本体が collect.db と
 /// collect\comike のファイルで実装して差し込む。スマホで付けた印とメモは、PC のコミケモードと同じ所に入る。
 /// </summary>
 public interface IComike
 {
-    /// <summary>見られる回（新しい順）。PC のコミケモードにまだ何もなければ空。</summary>
-    IReadOnlyList<string> Events();
+    /// <summary>見られる回（これから開かれるものを近い順に、そのあとに終わったもの）。PC にまだ何もなければ空。</summary>
+    IReadOnlyList<ComikeBoardEvent> Events();
 
     ComikeBoard Board(string eventId);
 
@@ -83,6 +92,9 @@ public interface IComike
 
     /// <summary>保存したサークルカットのファイル（なければ null）。</summary>
     string? CutFile(string eventId, long circleId);
+
+    /// <summary>お品書きの画像のファイル（なければ null）。</summary>
+    string? MenuFile(string eventId, long circleId, int number);
 
     /// <summary>作品（<see cref="ComikeBoardWork.Key"/>）の絵のファイル。PC がまだ持っていなければ、そのサイトから 1 枚取ってから返す。取れなければ null。</summary>
     Task<string?> WorkImageAsync(string eventId, long circleId, string key, CancellationToken ct);

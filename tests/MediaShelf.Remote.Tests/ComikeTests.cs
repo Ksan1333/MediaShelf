@@ -46,6 +46,31 @@ internal static class ComikeTests
         Check.Eq((await e.Get(dev, "/api/comike?event=..%2F..%2Fx")).Status, HttpStatusCode.NotFound, "知らない回はファイルの場所に使わせない");
     }
 
+    /// <summary>コミケ以外の催し（2026-12-23 ユーザー希望「どんなイベントにも対応したい」）。</summary>
+    [Test]
+    public static async Task OtherEventsAreListed_WithTheirOwnCirclesMapAndMenus()
+    {
+        var (e, dev, comike) = await StartAsync();
+        await using var _ = e;
+        var other = Uri.EscapeDataString(DevComike.Other);
+        var events = (await e.Get(dev, "/api/comike")).Json()["events"]!.AsArray();
+        Check.Seq(events.Select(x => (string)x!["id"]!), [DevComike.Event, DevComike.Other]);
+
+        var j = (await e.Get(dev, $"/api/comike?event={other}")).Json();
+        Check.Eq(((string)j["event"]!, (string)j["title"]!, j["days"]!.AsArray().Count, j["halls"]!.AsArray().Count), (DevComike.Other, "架空オンリー 3", 1, 1));
+        Check.Eq((await e.Get(dev, $"/api/comike/all?event={other}")).Json()["rows"]!.AsArray().Count, comike.Rows(DevComike.Other).Count);
+        Check.True((bool)(await e.Get(dev, $"/api/comike/map/all?event={other}")).Json()["area"]!, "場所の番号から描いた地図");
+        Check.Eq((await e.Get(dev, "/api/comike/map/all")).Status, HttpStatusCode.NotFound, "ほかの回のホール");
+
+        var with = j["circles"]!.AsArray().First(c => c!["shots"] is not null)!;
+        var id = (long)with["id"]!;
+        Check.Eq((await e.Get(dev, $"/api/comike/circles/{id}/menus/1?v=1-1&event={other}")).Header("Content-Type"), "image/jpeg");
+        Check.Eq((await e.Get(dev, $"/api/comike/circles/{id}/menus/2?event={other}")).Status, HttpStatusCode.NotFound);
+        Check.Eq((await e.Get(dev, $"/api/comike/circles/{id}/menus/1")).Status, HttpStatusCode.NotFound, "ほかの回のサークル");
+        Check.Eq((await e.Get("anon", $"/api/comike/circles/{id}/menus/1?event={other}")).Status, HttpStatusCode.Unauthorized);
+        Check.Eq((string)(await e.Send(dev, "PUT", $"{Put(id)}?event={other}", new JsonObject { ["mark"] = "must" })).Json()["mark"]!, "must");
+    }
+
     [Test]
     public static async Task AllCirclesComeAsOneSmallList()
     {

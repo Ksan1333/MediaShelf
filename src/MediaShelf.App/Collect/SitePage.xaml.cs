@@ -42,8 +42,8 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
 
     public event Action? Changed;
 
-    /// <summary>「作者に登録」を押したとき（開いているページの URL とタイトル）。</summary>
-    public event Action<string, string?>? RegisterCreatorRequested;
+    /// <summary>「作者に登録」を押したとき（開いているページの URL・タイトル・コスプレをする人だと書いてあるか）。</summary>
+    public event Action<string, string?, bool>? RegisterCreatorRequested;
 
     /// <summary>作者の画面などから開いたときの戻り先。</summary>
     readonly ReturnPoint returnPoint;
@@ -627,11 +627,20 @@ internal sealed partial class SitePage : UserControl, ISiteScreen
         """.Replace("__PATTERN__", JsonSerializer.Serialize(userPattern))
         .Replace("__EXCLUDE__", JsonSerializer.Serialize(CreatorFolders.AuthorLinkExclusions));
 
-    public void RegisterCreator()
+    /// <summary>X のプロフィールの文（ほかのサイトは、ページの説明）。</summary>
+    const string ProfileScript = """
+        (document.querySelector('[data-testid="UserDescription"]')?.innerText ?? document.querySelector('meta[name="description"]')?.content ?? '').slice(0, 2000)
+        """;
+
+    public async void RegisterCreator()
     {
         if (view.CoreWebView2 is not { } core || !IsSiteUrl(core.Source)) { status("ページを読み込んでから押してください。"); return; }
         ShowSite();
-        RegisterCreatorRequested?.Invoke(core.Source, core.DocumentTitle);
+        var (url, title) = (core.Source, core.DocumentTitle);
+        string? profile = null;
+        try { profile = JsonSerializer.Deserialize<string?>(await core.ExecuteScriptAsync(ProfileScript)); }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or System.Runtime.InteropServices.COMException) { } // 読めなければ、タイトルだけで見る
+        RegisterCreatorRequested?.Invoke(url, title, Cosplay.IsIn(title) || Cosplay.IsIn(profile));
     }
 
     /// <summary>このサイトのページを開く（取込リストを出していたらサイトの表示に戻す）。</summary>

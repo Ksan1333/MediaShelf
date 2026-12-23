@@ -608,6 +608,10 @@
                 <Setter TargetName="Glyph" Property="Text" Value="{Binding Glyph}" />
                 <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource Accent2Brush}" />
             </DataTrigger>
+            <!-- 2026-12-23 ユーザー指定「PCの色を白色で」（サイドバーの PC のツリー。ライトでは、白だと見えないので文字の色） -->
+            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=TreeView}}" Value="PC">
+                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource TextBrush}" />
+            </DataTrigger>
             <DataTrigger Binding="{Binding HasSubHeader}" Value="True">
                 <Setter TargetName="Sub" Property="Visibility" Value="Visible" />
                 <!-- 2 段目の行（重複の左のツリーは幅 220）。入りきらない名前は「…」で切り、ツールチップに全部 -->

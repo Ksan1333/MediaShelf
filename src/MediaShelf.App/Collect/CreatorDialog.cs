@@ -16,7 +16,7 @@ sealed class CreatorDialog
 {
     readonly Window window;
     readonly TextBox name, circles, aliases, tags, memo, accounts;
-    readonly System.Windows.Controls.CheckBox favorite, adult;
+    readonly System.Windows.Controls.CheckBox favorite, adult, cosplay;
     readonly TextBlock recognized, error;
     readonly Store store;
     readonly long? id;
@@ -53,6 +53,18 @@ sealed class CreatorDialog
             Content = "R-18（成人向け）の作者", IsChecked = initial.Adult, Margin = new Thickness(0, 6, 0, 0),
             ToolTip = "「名前で探す」で、FANZA・hitomi.la などの成人向けのサイトも探します",
         };
+        cosplay = new System.Windows.Controls.CheckBox
+        {
+            Content = $"コスプレイヤー（「{Cosplay.Tag}」のタグを付ける）", IsChecked = initial.Tags.Contains(Cosplay.Tag), Margin = new Thickness(0, 6, 0, 0),
+            ToolTip = $"作者別のタグ「{Cosplay.Tag}」で、コスプレイヤーだけを出せます",
+        };
+        // タグの欄と同じもの。どちらを変えても、もう片方がそろう
+        cosplay.Click += (_, _) =>
+        {
+            var now = Store.SplitTags(tags.Text).Where(t => t != Cosplay.Tag);
+            tags.Text = string.Join(" ", cosplay.IsChecked == true ? now.Append(Cosplay.Tag) : now);
+        };
+        tags.TextChanged += (_, _) => cosplay.IsChecked = Store.SplitTags(tags.Text).Contains(Cosplay.Tag);
         error = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Themes.Palette.Brush("DangerText"), Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
 
         var form = new StackPanel { Width = 460 };
@@ -68,6 +80,7 @@ sealed class CreatorDialog
         form.Children.Add(memo);
         form.Children.Add(favorite);
         form.Children.Add(adult);
+        form.Children.Add(cosplay);
         form.Children.Add(error);
 
         var ok = new Button { Content = "保存", Appearance = ControlAppearance.Primary, IsDefault = true, MinWidth = 96 };
@@ -109,11 +122,11 @@ sealed class CreatorDialog
     }
 
     /// <summary>新しく登録する（サイトの作者ページから登録するときは、そのアカウントと名前の候補を入れておく）。</summary>
-    public static long? Add(Window? owner, Store store, AccountRef? account = null, string? name = null, bool adult = false) =>
-        Add(owner, store, account is null ? [] : [account], name, adult);
+    public static long? Add(Window? owner, Store store, AccountRef? account = null, string? name = null, bool adult = false, IReadOnlyList<string>? tags = null) =>
+        Add(owner, store, account is null ? [] : [account], name, adult, tags);
 
-    public static long? Add(Window? owner, Store store, IReadOnlyList<AccountRef> accounts, string? name, bool adult) =>
-        Show(owner, store, null, new CreatorDraft(name ?? "", null, false, [], accounts,
+    public static long? Add(Window? owner, Store store, IReadOnlyList<AccountRef> accounts, string? name, bool adult, IReadOnlyList<string>? tags = null) =>
+        Show(owner, store, null, new CreatorDraft(name ?? "", null, false, tags ?? [], accounts,
             Adult: adult || accounts.Any(a => CreatorAccounts.IsAdultSite(a.Source))), "作者を追加");
 
     public static long? Edit(Window? owner, Store store, CreatorSummary c) =>

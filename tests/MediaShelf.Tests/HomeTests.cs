@@ -72,6 +72,34 @@ public sealed class HomeTests : IDisposable
         return shell;
     }
 
+    /// <summary>
+    /// 2026-12-23 ユーザー指定: サイドバーの色は見出しごとにまとめ（ライブラリ=青、集める=赤、作る=橙、イベント=緑、ツール=紫）、項目ごとに少しずつ変える。
+    /// 画面を足したときに色を決め忘れると、灰色になってここで分かる。
+    /// </summary>
+    [Fact]
+    public void SidebarColors_AreOneFamilyPerSection()
+    {
+        static double Hue(System.Windows.Media.Color c)
+        {
+            double r = c.R, g = c.G, b = c.B, max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            var h = max == r ? (g - b) / (max - min) : max == g ? 2 + (b - r) / (max - min) : 4 + (r - g) / (max - min);
+            return (h * 60 + 360) % 360;
+        }
+        var ranges = new Dictionary<string, (double From, double To)>
+        {
+            ["ライブラリ"] = (190, 235), ["集める"] = (345, 370), ["作る"] = (15, 40), ["イベント"] = (95, 145), ["ツール"] = (255, 305),
+        };
+        var navs = Shell().NavItems.Where(n => ranges.ContainsKey(n.Section) && !n.IsMedia).ToList();
+        Assert.Equal(ranges.Keys, navs.Select(n => n.Section).Distinct());
+        Assert.All(navs, n =>
+        {
+            var hue = Hue(MediaShelf.App.Views.NavTiles.DefaultColorOfScreen(n.Label));
+            var (from, to) = ranges[n.Section];
+            Assert.True(hue >= from && hue <= to || hue + 360 >= from && hue + 360 <= to, $"{n.Section} › {n.Label} の色相 {hue:0}");
+        });
+        Assert.Equal(navs.Count, navs.Select(n => MediaShelf.App.Views.NavTiles.DefaultColorOfScreen(n.Label)).Distinct().Count()); // 同じ色はない
+    }
+
     /// <summary>v0.60.0: 見出し「仕分け」（「整理」の下の「整理」をやめた）。準備中の「棚」は出さない。</summary>
     [Fact]
     public void Sidebar_HasNoDuplicateSectionName_AndNoUnfinishedShelf() => UiThread.Run(() =>
@@ -91,7 +119,7 @@ public sealed class HomeTests : IDisposable
         // 2026-12-16 ユーザー「タグ別の画面がいらないかもしれん。使ったことないから」: タグの一覧は、設定の「タグ」から開く
         Assert.Equal(["フォルダー", "メディア別", "作者別", "おすすめ", "コレクション"], shown.Where(n => n.Section == "ライブラリ").Select(n => n.Label));
         // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで」: 重複の上に「スマホから見る」。2026-12-15 ユーザー「できればコミケモードが欲しいんだ。ツールあたりに」
-        Assert.Equal(["お手入れ", "スマホから見る", "コミケモード", "データの救出", "記録"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
+        Assert.Equal(["お手入れ", "スマホから見る", "データの救出", "記録"], shown.Where(n => n.Section == "ツール").Select(n => n.Label));
         Assert.DoesNotContain(shown, n => n.IsMedia);
         // MediaPick の統合の段階3: 「集める」の欄（サイト、ダウンロード）
         Assert.Equal(["サイト", "新着の整理"], shown.Where(n => n.Section == "集める").Select(n => n.Label)); // 2026-12-17 ユーザー指定「新着の整理は集めるの３つ目に」
@@ -99,7 +127,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(["設定"], shell.FooterNavs.Select(n => n.Label)); // 2026-11-11 ガイドは削除
         // 2026-12-16: Kiln を統合した「作る」の欄。GPU の温度・生成のコツは、生成の画面から開く
         Assert.Equal(["生成", "生成結果", "プロンプト", "モデル", "AIのサイト"], shown.Where(n => n.Section == "作る").Select(n => n.Label));
-        Assert.Equal(["ライブラリ", "集める", "作る", "ツール"], shown.Select(n => n.Section).Distinct());
+        Assert.Equal(["ライブラリ", "集める", "作る", "イベント", "ツール"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 前の「整理」の画面はなくしたまま
         Assert.DoesNotContain(items, n => n.Label == "一括命名");
         return Task.CompletedTask;

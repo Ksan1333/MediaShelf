@@ -376,7 +376,7 @@ public static class SnapshotScenario
                 "rename" => new SnapshotDialogs("星見サークル; 夜明けの記録 完全版"),
                 "rename-error" => new SnapshotDialogs("ABC-123 架空の品番作品 (1)"), // 同じフォルダーにある名前（上書きしない）
                 "bulk-rename" => new SnapshotDialogs("架空の動画 ###"), // 2026-11-22: 名前をまとめて変更（連番）
-                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "shop-news" or "shop-find" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" => new SnapshotDialogs(null),
+                "delete" or "tags" or "game-exe" or "zip-extract" or "media" or "media-add" or "gather" or "missing-folders" or "properties" or "recycle-bin" or "recycle-bin-purge" or "shop-news" or "shop-find" or "media-builtin" or "media-folders" or "media-grouping" or "media-list" or "media-files" or "media-video" or "media-document" or "ai-prompt" or "creator" or "event" => new SnapshotDialogs(null),
                 "backup-sync" or "mirror" or "mirror-end" or "mirror-excludes" or "data-cleanup-confirm" => new SnapshotDialogs(null),
                 "duplicates-compare" => new SnapshotDialogs(null),
                 "collection-pick" or "collection-rule" or "collection-lock" or "collection-pin" => new SnapshotDialogs(null),
@@ -411,6 +411,8 @@ public static class SnapshotScenario
                 {
                     if (options.SettingsTab != "お気に入りなし")
                         DemoComike.Write(collectStore, MediaShelf.App.Collect.CollectView.CollectFolder(data));
+                    if (options.SettingsTab?.StartsWith("催し", StringComparison.Ordinal) == true)
+                        DemoComike.WriteOther(collectStore, MediaShelf.App.Collect.CollectView.CollectFolder(data));
                     MediaShelf.App.Collect.CollectView.ComikeThumbnailsForSnapshot = DemoComike.Thumbnails;
                 }
                 if (options.Page == "サイト" && options.SettingsTab == "YouTube")
@@ -1029,9 +1031,9 @@ public static class SnapshotScenario
             }
             if (comike && shellView.ComikeHost.Content is MediaShelf.App.Collect.ComikePage comikePage)
             {
-                Wait(comikePage.ReloadAsync());
+                Wait(options.SettingsTab?.StartsWith("催し", StringComparison.Ordinal) == true ? comikePage.ShowEventAsync(DemoComike.OtherEvent) : comikePage.ReloadAsync());
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale); // 幅から列の数を決める
-                comikePage.ShowSample(options.SettingsTab switch { "配置図" => "map", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", _ => "cuts" }, options.Open);
+                comikePage.ShowSample(options.SettingsTab switch { "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", _ => "cuts" }, options.Open);
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 Wait(Task.Delay(1500)); // カットと作品の絵（画面に出てから裏で読む）
             }
@@ -1487,12 +1489,12 @@ public static class SnapshotScenario
     private static void RenderDialog(ShellViewModel shell, SnapshotDialogs dialogs, SnapshotOptions options)
     {
         // 2026-11-13: 集めるの「作者を追加」（一時フォルダーの空のデータで作る）
-        if (options.Dialog == "creator")
+        if (options.Dialog is "creator" or "event")
         {
             var folder = Path.Combine(Path.GetTempPath(), "MediaShelf-snapshot-creator-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
             var store = new MediaShelf.Collecting.Store(Path.Combine(folder, "collect.db"));
-            var creator = MediaShelf.App.Collect.CreatorDialog.CreateSample(store);
+            var creator = options.Dialog == "event" ? MediaShelf.App.Collect.EventDialog.CreateSample(folder) : MediaShelf.App.Collect.CreatorDialog.CreateSample(store);
             // 窓の中身を、窓と同じ地の色・文字の色で描く（窓の枠は描かない）
             var content = (System.Windows.UIElement)creator.Content;
             creator.Content = null;

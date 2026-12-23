@@ -147,6 +147,7 @@ public sealed partial class Store
             """, ("$into", intoId), ("$from", fromId));
         Exec(c, "INSERT OR IGNORE INTO creator_tag(creator_id, tag) SELECT $into, tag FROM creator_tag WHERE creator_id=$from", ("$into", intoId), ("$from", fromId));
         Exec(c, "UPDATE comike_circle SET creator_id=$into WHERE creator_id=$from", ("$into", intoId), ("$from", fromId));
+        Exec(c, "UPDATE OR IGNORE event_circle SET creator_id=$into WHERE creator_id=$from", ("$into", intoId), ("$from", fromId));
         MergeNames(c, fromId, intoId);
         Exec(c, """
             UPDATE creator SET

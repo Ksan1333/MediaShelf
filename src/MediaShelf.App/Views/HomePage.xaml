@@ -75,7 +75,7 @@
                             <Button Style="{StaticResource GhostButton}" Margin="0,0,8,8" Content="集める・作るも使う" Command="{Binding ChooseFeaturesCommand}" CommandParameter="make"
                                     ToolTip="サイトからの保存・画像の生成・AI のタグも使う" />
                             <Button Style="{StaticResource GhostButton}" Margin="0,0,0,8" Content="全部使う" Command="{Binding ChooseFeaturesCommand}" CommandParameter="all"
-                                    ToolTip="スマホから見る・コミケモード・データの救出も使う" />
+                                    ToolTip="スマホから見る・即売会・データの救出も使う" />
                         </WrapPanel>
                     </StackPanel>
                 </StackPanel>

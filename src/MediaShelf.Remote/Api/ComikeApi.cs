@@ -10,14 +10,14 @@ using Microsoft.AspNetCore.Http;
 namespace MediaShelf.Remote.Api;
 
 /// <summary>
-/// コミケモード（2026-12-16）：/api/comike/...。会場では電波が弱いので、端末は一覧・配置図・カットを保存しておき、印とメモだけをあとから送る。
+/// 即売会（2026-12-16 にコミケモードとして作り、2026-12-23 にほかの催しも）：/api/comike/...。会場では電波が弱いので、端末は一覧・配置図・カットを保存しておき、印とメモだけをあとから送る。
 /// - お気に入りと作者別の人（数百）は 1 回で全部渡す。すべてのサークル（約 3 万）は、作品とリンクを除いた小さな一覧で渡す
 /// - 配置図・すべてのサークル・カットには版（v）を付け、変わるまで読み直させない
 /// </summary>
 internal static class ComikeApi
 {
     /// <summary>絵を縮める大きさ（一覧と詳しい画面で同じものを使う。端末にも残すので小さくする）。</summary>
-    private const int CutPx = 640, WorkPx = 480;
+    private const int CutPx = 640, WorkPx = 480, MenuPx = 1600;
 
     public static void Map(WebApplication app, RemoteState st)
     {
@@ -30,7 +30,7 @@ internal static class ComikeApi
                 if (events.Count == 0) throw Unavailable();
                 var asked = Req.QueryStr(ctx, "event");
                 // 知らない回の名前は、ファイルの場所に使わせない
-                var name = asked.Length == 0 ? events[0] : events.FirstOrDefault(e => e.Equals(asked, StringComparison.OrdinalIgnoreCase)) ?? throw ApiError.NotFound("その回のデータは PC にありません");
+                var name = asked.Length == 0 ? events[0].Id : events.FirstOrDefault(e => e.Id.Equals(asked, StringComparison.OrdinalIgnoreCase))?.Id ?? throw ApiError.NotFound("その回のデータは PC にありません");
                 return await h(ctx, comike, name);
             });
 
@@ -41,11 +41,12 @@ internal static class ComikeApi
         Route("GET", "/api/comike/circles/{id:long}", (ctx, c, e) => Task.FromResult(Endpoints.Json(CircleJson(c.Circle(e, Id(ctx)) ?? throw NotFound()))));
         Route("PUT", "/api/comike/circles/{id:long}", Save);
         Route("GET", "/api/comike/circles/{id:long}/cut", (ctx, c, e) => Cut(st, ctx, c, e));
+        Route("GET", "/api/comike/circles/{id:long}/menus/{number:int}", (ctx, c, e) => Menu(st, ctx, c, e));
         Route("GET", "/api/comike/circles/{id:long}/works/{key}", (ctx, c, e) => Work(st, ctx, c, e));
     }
 
     // 503 にしない：端末の画面は 503 を「PC の MediaShelf が閉じている」と読む
-    private static ApiError Unavailable() => new(404, "comike_unavailable", "PC のコミケモードにまだデータがありません（PC の「ツール › コミケモード」でお気に入りを入れてください）");
+    private static ApiError Unavailable() => new(404, "comike_unavailable", "PC の即売会にまだデータがありません（PC の「イベント › 即売会」でお気に入りを入れてください）");
 
     private static ApiError NotFound() => ApiError.NotFound("サークルが見つかりません");
 
@@ -85,7 +86,8 @@ internal static class ComikeApi
         return new JsonObject
         {
             ["event"] = b.Event,
-            ["events"] = Strings(comike.Events()),
+            ["title"] = b.Title,
+            ["events"] = new JsonArray([.. comike.Events().Select(e => (JsonNode)new JsonObject { ["id"] = e.Id, ["title"] = e.Title, ["days"] = e.Days })]),
             ["days"] = new JsonArray([.. b.Days.Select(d => (JsonNode)new JsonObject { ["day"] = d.Day, ["date"] = d.Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) })]),
             ["halls"] = new JsonArray([.. b.Halls.Select(h => (JsonNode)new JsonObject { ["id"] = h.Id, ["name"] = h.Name })]),
             ["allCount"] = b.AllCount,
@@ -116,6 +118,7 @@ internal static class ComikeApi
             })]);
         }
         if (c.Menus.Count > 0) o["menus"] = Strings(c.Menus);
+        if (c.Shots.Count > 0) o["shots"] = Strings(c.Shots);
         if (c.Cut is not null) o["cut"] = c.Cut;
         if (NameOf(c.Mark) is { } mark) o["mark"] = mark;
         if (!string.IsNullOrEmpty(c.Memo)) o["memo"] = c.Memo;
@@ -204,6 +207,14 @@ internal static class ComikeApi
         var file = comike.CutFile(eventId, Id(ctx)) ?? throw ApiError.NotFound("カットがありません");
         var cache = string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable";
         return ShelfApi.Resized(st, ctx, file, CutPx, Media.Thumbs.DefaultQuality, cache);
+    }
+
+    /// <summary>お品書き。値段などの細かい字が読めるように、カットより大きく渡す。</summary>
+    private static Task<IResult> Menu(RemoteState st, HttpContext ctx, IComike comike, string eventId)
+    {
+        var number = int.Parse((string)ctx.Request.RouteValues["number"]!, CultureInfo.InvariantCulture);
+        var file = comike.MenuFile(eventId, Id(ctx), number) ?? throw ApiError.NotFound("お品書きがありません");
+        return ShelfApi.Resized(st, ctx, file, MenuPx, Media.Thumbs.DefaultQuality, string.IsNullOrEmpty(ctx.Request.Query["v"]) ? "private, no-cache" : "private, max-age=31536000, immutable");
     }
 
     private static async Task<IResult> Work(RemoteState st, HttpContext ctx, IComike comike, string eventId)

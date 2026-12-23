@@ -51,7 +51,16 @@ public sealed record ComikeMap(MapRect View, double DeskSize, IReadOnlyList<Comi
 {
     /// <summary>サークルの場所の四角（机 1 つに a・b の 2 サークルなら半分）。その日にない・知らない場所は null。</summary>
     public MapRect? Find(ComikePlace place, int day) =>
-        Desks.FirstOrDefault(d => d.Number == place.Number && d.Block == place.Block && d.IsOn(day))?.Part(place.Side);
+        DeskOf(place, day)?.Part(place.Side);
+
+    public ComikeDesk? DeskOf(ComikePlace place, int day)
+    {
+        var block = HasArea ? place.Area + place.Block : place.Block;
+        return Desks.FirstOrDefault(d => d.Number == place.Number && d.Block == block && d.IsOn(day));
+    }
+
+    /// <summary>机のブロックの文字に、東・西なども入っている（場所の番号から描いた地図。コミケの配置図は、1 枚が 1 つのホールなので入っていない）。</summary>
+    public bool HasArea { get; init; }
 
     /// <exception cref="FormatException">形が違う。</exception>
     public static ComikeMap Parse(string json)

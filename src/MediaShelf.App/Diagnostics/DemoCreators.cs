@@ -180,10 +180,22 @@ internal static class DemoCreators
 
     /// <summary>見本の様子にする（作者別を開いて、画面を作ったあと）。</summary>
     /// <param name="name">--open の作者。</param>
+    /// <summary>出る即売会の札・絞り込みの見本（コミケと、もう 1 つの架空の催し）。</summary>
+    private static void ShowEvents(ShellViewModel shell, CreatorDesk desk)
+    {
+        ComikeEvent[] events = [Comike.Event(ComikePage.DefaultEvent), DemoComike.Other];
+        ComikeCircle Circle(int i, ComikeEvent e) => e.IsComike ? new(i, i % 2 + 1, "east7", $"東K{i + 10}a", "架空サークル", "", "") : new(i, 1, ComikeEvent.Whole.Key, $"B{i + 10}b", "架空サークル", "", "");
+        var people = desk.Book.People.Where(p => p.IsRegistered).ToList();
+        var main = people.FindIndex(p => p.Name == Main);
+        shell.PutEvents(new(events, [.. events.SelectMany((e, n) => people.Select((p, i) => (p, i)).Where(x => x.i == main || x.i % (n * 3 + 2) == 1)
+            .Select(x => new EventLink(e.Id, x.p.Data!.Id, Circle(x.i, e), EventMatchKind.Account, DateTimeOffset.Now)))], new Dictionary<string, int>()));
+    }
+
     public static async Task PoseAsync(ShellViewModel shell, string? scene, string? name)
     {
         var desk = shell.Creators ?? throw new InvalidOperationException("作者の一覧がありません");
         await desk.LoadAsync();
+        ShowEvents(shell, desk);
         switch (scene)
         {
             case Found:

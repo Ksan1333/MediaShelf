@@ -9,6 +9,7 @@ using MediaShelf.App.Collect.Creators;
 using MediaShelf.App.Collect.Downloads;
 using MediaShelf.App.Services;
 using MediaShelf.App.ViewModels;
+using MediaShelf.Core.Features;
 using MediaShelf.App.Views;
 using MediaShelf.Collecting;
 
@@ -141,7 +142,7 @@ internal sealed partial class ArtistsPage : UserControl, IGalleryPage
         var f = Book.Filter;
         var isFound = f.Scope == CreatorScope.Unregistered;
         var counts = Enum.GetValues<CreatorScope>().ToDictionary(s => s, Book.CountOf);
-        var key = $"{f with { Text = "", Sort = default }}/{string.Join(',', counts.Values)}/{string.Join(',', Book.Tags)}";
+        var key = $"{f with { Text = "", Sort = default }}/{string.Join(',', counts.Values)}/{string.Join(',', Book.Tags)}/{string.Join(',', Book.Events.Select(e => $"{e.Event.Title}{e.Count}"))}/{shell.IsFeatureOn(Feature.Comike)}";
         if (key == chipsKey)
             return;
         chipsKey = key;
@@ -162,6 +163,24 @@ internal sealed partial class ArtistsPage : UserControl, IGalleryPage
                 always.Add(Removable(Ages.First(a => a.Age == f.Age).Name, f with { Age = CreatorAge.All }));
             if (f.Review != CreatorReviewFilter.All)
                 always.Add(Removable(Reviews.First(r => r.Review == f.Review).Name, f with { Review = CreatorReviewFilter.All }));
+        }
+
+        if (shell.IsFeatureOn(Feature.Comike))
+        {
+            // 即売会（2026-12-23 ユーザー希望「作者別からコミケモードに行けるように」「イベントで絞り込み」）
+            if (Book.Events.FirstOrDefault(e => e.Event.Id.Equals(f.Event, StringComparison.OrdinalIgnoreCase)).Event is { } chosen)
+            {
+                always.Add(Removable(chosen.Title, f with { Event = null }));
+                var map = new Chip("地図で見る", glyph: "\uE707") { ToolTip = $"{chosen.Title}の画面で、この作者たちの場所を見る" };
+                map.Click += (_, _) => shell.OpenEvent(chosen.Id);
+                always.Add(map);
+            }
+            else
+            {
+                var events = new Chip("即売会", glyph: "\uE719", glyphAfter: "\uE70D") { ToolTip = "出る即売会で絞り込む・即売会の画面を開く" };
+                events.Click += (_, _) => EventMenu(events).IsOpen = true;
+                always.Add(events);
+            }
         }
 
         // 未登録の人には、タグがない
@@ -200,6 +219,18 @@ internal sealed partial class ArtistsPage : UserControl, IGalleryPage
     /// <summary>タグで絞り込む（同じタグをもう一度押すとやめる）。</summary>
     internal void PickTag(string tag) =>
         SetFilter(Book.Filter with { Tag = string.Equals(Book.Filter.Tag, tag, StringComparison.OrdinalIgnoreCase) ? null : tag });
+
+    /// <summary>即売会の画面を開くか、出る人だけに絞り込むメニュー。</summary>
+    internal ContextMenu EventMenu(FrameworkElement at)
+    {
+        var menu = MenuAt(at);
+        AddItem(menu, "即売会の画面を開く", () => shell.ShowNavPage(ShellViewModel.ComikeLabel));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = Book.Events.Count > 0 ? "この即売会に出る作者だけを見る" : "登録した作者が出る即売会は、まだありません", IsEnabled = false });
+        foreach (var (item, count) in Book.Events)
+            AddItem(menu, $"{item.Title}　{count:N0} 人", () => SetFilter(Book.Filter with { Event = item.Id, Scope = Registered }));
+        return menu;
+    }
 
     /// <summary>札に出していないタグのメニュー。</summary>
     internal ContextMenu TagMenu(FrameworkElement at)

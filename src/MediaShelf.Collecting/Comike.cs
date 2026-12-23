@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace MediaShelf.Collecting;
@@ -14,10 +15,10 @@ public enum ComikePriority { Maybe = 1, Want = 2, Must = 3 }
 /// <param name="Thumbnail">サムネイルの URL。</param>
 public sealed record ComikeWork(string Site, string Url, string Thumbnail, bool Adult);
 
-/// <summary>コミケに出るサークル 1 つ（コミケラボの一覧の 1 行）。</summary>
-/// <param name="Id">公式のカタログと同じサークルの番号。</param>
-/// <param name="Hall">ホールの名前（<see cref="Comike.Halls"/> の Key）。</param>
-/// <param name="Place">場所（「東ア65ab」）。</param>
+/// <summary>即売会に出るサークル 1 つ（コミケラボの一覧の 1 行。コミケ以外は <see cref="CircleListReader"/> が読んだもの）。</summary>
+/// <param name="Id">公式のカタログと同じサークルの番号（コミケ以外は、名前から決まる番号）。</param>
+/// <param name="Hall">ホールの名前（<see cref="ComikeEvent.Halls"/> の Key）。</param>
+/// <param name="Place">場所（「東ア65ab」「む56b」。まだ決まっていなければ空）。</param>
 public sealed record ComikeCircle(long Id, int Day, string Hall, string Place, string Name, string Author, string Genre)
 {
     /// <summary>R-18 の頒布物があるサークルか。</summary>
@@ -28,6 +29,8 @@ public sealed record ComikeCircle(long Id, int Day, string Hall, string Place, s
     public string? Dlsite { get; init; }
     /// <summary>FANZA 同人のサークルの番号。</summary>
     public string? Fanza { get; init; }
+    /// <summary>そのほかのサイト（主催者の一覧にあったもの）。</summary>
+    public string? Url { get; init; }
     /// <summary>描いている原作（「艦隊これくしょん」など。分からなければ空）。</summary>
     public IReadOnlyList<string> Originals { get; init; } = [];
     public IReadOnlyList<ComikeWork> Works { get; init; } = [];
@@ -40,30 +43,65 @@ public sealed record ComikeCircle(long Id, int Day, string Hall, string Place, s
     public string FanzaUrl => Fanza is { } id ? $"https://www.dmm.co.jp/dc/doujin/-/list/=/article=maker/id={id}/" : "";
 }
 
-/// <summary>場所（「東ア65ab」）を読んだもの。</summary>
-/// <param name="Side">a・b・ab（2 スペース）。</param>
+/// <summary>場所（「東ア65ab」「む56b」）を読んだもの。</summary>
+/// <param name="Area">東・西・南・北（コミケだけ。ほかは空）。</param>
+/// <param name="Side">a・b・ab（2 スペース）。書いていない一覧では空。</param>
 public sealed record ComikePlace(string Area, string Block, int Number, string Side)
 {
     public static ComikePlace? Parse(string? text)
     {
         var m = Comike.PlacePattern().Match(text ?? "");
-        return m.Success ? new(m.Groups[1].Value, m.Groups[2].Value, int.Parse(m.Groups[3].ValueSpan, CultureInfo.InvariantCulture), m.Groups[4].Value) : null;
+        if (!m.Success) m = Comike.AnyPlacePattern().Match(text ?? "");
+        return m.Success ? new(m.Groups[1].Value, m.Groups[2].Value, int.Parse(m.Groups[3].ValueSpan, CultureInfo.InvariantCulture), m.Groups[4].Value.ToLowerInvariant()) : null;
     }
 }
 
 /// <summary>ホール（コミケラボの配置図 1 枚ぶん）。</summary>
 public sealed record ComikeHall(string Key, string Name, string Area);
 
-/// <summary>開催 1 回分。</summary>
-/// <param name="Id">C109 など。</param>
+/// <summary>開催 1 回分。コミケのほか、どの即売会も（2026-12-23）。</summary>
+/// <param name="Id">C109・COMITIA158 など（フォルダーの名前と、作者に付けるタグにもする）。</param>
 /// <param name="Days">1 日目からの日付（分からない回は空）。</param>
 public sealed record ComikeEvent(string Id, IReadOnlyList<DateOnly> Days)
 {
-    /// <summary>「1日目」と、分かれば「12/29 火」。</summary>
+    /// <summary>ホールに分けない催しの、ただ 1 つのまとまり。</summary>
+    public static ComikeHall Whole { get; } = new("all", "会場", "");
+
+    /// <summary>画面に出す名前（空なら Id）。</summary>
+    public string Name { get; init; } = "";
+    public string? Venue { get; init; }
+    /// <summary>公式のページ。</summary>
+    public string? Site { get; init; }
+    /// <summary>サークルの一覧のページ（取り直すときに読む）。写した文字から入れた回は null。</summary>
+    public string? ListUrl { get; init; }
+    /// <summary>公式の配置図のページ。</summary>
+    public string? MapUrl { get; init; }
+    /// <summary>自動で見に行く催し（<see cref="EventSources"/>）。手で足した回は null。</summary>
+    public string? Series { get; init; }
+    /// <summary>一覧を取った日時（まだ公開されていなければ null）。</summary>
+    public DateTimeOffset? ListedAt { get; init; }
+    public int CircleCount { get; init; }
+
+    [JsonIgnore] public bool IsComike => Comike.IsComike(Id);
+    [JsonIgnore] public string Title => Name.Length > 0 ? Name : Id;
+    [JsonIgnore] public int DayCount => IsComike ? Comike.DayCount : Math.Max(1, Days.Count);
+    [JsonIgnore] public IReadOnlyList<ComikeHall> Halls => IsComike ? Comike.Halls : [Whole];
+
+    public bool IsOver(DateOnly today) => Days.Count > 0 && Days[^1] < today;
+
+    /// <summary>「1日目」。</summary>
     public static string DayName(int day) => $"{day}日目";
 
     public string? DateText(int day) => day >= 1 && day <= Days.Count
         ? Days[day - 1].ToString("M/d ddd", CultureInfo.GetCultureInfo("ja-JP")) : null;
+
+    /// <summary>「1日目　12/29 火」。1 日だけの催しは、日付だけ（分からなければ空）。</summary>
+    public string DayText(int day) => DayCount == 1 ? DateText(1) ?? "" : DateText(day) is { } date ? $"{DayName(day)}　{date}" : DayName(day);
+
+    /// <summary>「2026/12/29〜12/31」「2027/5/5」（分からなければ空）。</summary>
+    [JsonIgnore]
+    public string DateSpan => Days.Count == 0 ? "" : Days[0].ToString("yyyy/M/d", CultureInfo.InvariantCulture)
+        + (Days.Count > 1 ? "〜" + Days[^1].ToString("M/d", CultureInfo.InvariantCulture) : "");
 }
 
 /// <summary>
@@ -92,6 +130,13 @@ public static partial class Comike
 
     public static ComikeEvent Event(string id) => new(id, id.Equals("C109", StringComparison.OrdinalIgnoreCase)
         ? [new(2026, 12, 29), new(2026, 12, 30), new(2026, 12, 31)] : []);
+
+    /// <summary>X で、そのサークルのお品書き・新刊の投稿を探すページ（X が分からなければ空）。X は自動の読み取りを断っているので、開くだけで、読み取らない。</summary>
+    public static string MenuSearchUrl(string eventId, ComikeCircle circle) => circle.X is not { } name ? ""
+        : "https://x.com/search?q=" + Uri.EscapeDataString($"from:{name} (お品書き OR おしながき OR 新刊 OR 頒布 OR {eventId})") + "&f=live";
+
+    /// <summary>コミックマーケットの回（C109）か。</summary>
+    public static bool IsComike(string id) => ComikeId().IsMatch(id);
 
     public static string MarkOf(ComikePriority priority) => priority switch { ComikePriority.Must => "◎", ComikePriority.Want => "○", _ => "△" };
 
@@ -278,6 +323,7 @@ public static partial class Comike
             "ラブライブ！" => "ラブライブ",
             "ガンダム" => "ガンダム",
             "刀剣乱舞" => "刀剣乱舞",
+            "コスプレ" => "コスプレ", // 2026-12-23: コスプレイヤーも作者として登録し、このタグで見分ける
             "VTuber" => tags.Contains("ホロライブ") || tags.Contains("にじさんじ") ? null : "Vtuber",
             "男性向" when tags.Count == 0 => "オリジナル",
             "創作（少年）" or "創作（少女）" or "オリジナル雑貨" => "オリジナル",
@@ -316,6 +362,13 @@ public static partial class Comike
 
     [GeneratedRegex(@"^([東西南北])(\S)(\d{1,2})(ab|a|b)$")]
     internal static partial Regex PlacePattern();
+
+    /// <summary>コミケ以外の場所（「む56b」「A-01a」「アナログ01ab」「展示2」）。東西南北は分けず、ブロックの一部とみなす。</summary>
+    [GeneratedRegex(@"^()([^\s\d]{1,8}?)[-‐‑–—－]?(\d{1,3})(ab|[a-z]|)$", RegexOptions.IgnoreCase)]
+    internal static partial Regex AnyPlacePattern();
+
+    [GeneratedRegex(@"^C\d{2,3}$", RegexOptions.IgnoreCase)]
+    private static partial Regex ComikeId();
 
     [GeneratedRegex(@"^/circle/(\d+)/?$", RegexOptions.IgnoreCase)]
     private static partial Regex CatalogPath();

@@ -178,6 +178,8 @@ public sealed partial class ShellViewModel : ObservableObject
             new(CreateSection, PromptsLabel, "\uE8D2", null),
             new(CreateSection, ModelsLabel, "\uE7B8", null),
             new(CreateSection, CreateSitesLabel, "\uE774", null),
+            // 2026-12-23 ユーザー決定: コミケモード（2026-12-15。ツールの中だった）をコミケ以外の即売会にも広げて、「イベント」の見出しに
+            new(EventSection, ComikeLabel, "", null),
             new("", HeatLabel, "\uE9CA", null, Host: GenerateLabel),
             new("", GuideLabel, "\uE82D", null, Host: GenerateLabel),
             // 2026-12-17 ユーザー指定「ツールの並びをお手入れ、スマホから見る、コミケモードにしよう。新着の整理は集めるの３つ目に」
@@ -185,8 +187,6 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ツール", CareLabel, "\uE90F", null),
             // 2026-11-30 ユーザー「スマホから見るはツールに組み込んで、別ウインドウで開かないように」: サーバーの窓をやめ、ここに設定のページ
             new("ツール", RemoteLabel, "", null),
-            // 2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに」（重複は最後のまま。分割線はそのすぐ下）
-            new("ツール", ComikeLabel, "", null),
             // 2026-12-19 ユーザー決定: データの救出。今ある行の位置を変えないように、最後に足す
             new("ツール", RecoveryLabel, "\uE95E", null),
             new("ツール", StatsLabel, "\uE9D2", null), // 2026-12-20
@@ -256,6 +256,7 @@ public sealed partial class ShellViewModel : ObservableObject
         HoverToPreview = view.HoverToPreview;
         _checkNewReleases = view.CheckNewReleases;
         (_checkShopNews, _findAuthorShops, _shopNewsAdult) = (view.CheckShopNews, view.FindAuthorShops, view.ShopNewsAdult);
+        _checkEvents = view.CheckEvents;
         _lookUpSeriesNames = view.LookUpSeriesNames;
         SplitWithGallery = view.SplitWithGallery; // 2026-11-22: ギャラリーと並べる
         (_collectionSort, _collectionSortDescending) = (view.CollectionSort, view.CollectionSortDescending);
@@ -393,7 +394,7 @@ public sealed partial class ShellViewModel : ObservableObject
             SideTabs: TabsInSidebar,
             DateRail: DateRail,
             CheckNewReleases: CheckNewReleases,
-            CheckShopNews: CheckShopNews, FindAuthorShops: FindAuthorShops, ShopNewsAdult: ShopNewsAdult,
+            CheckEvents: CheckEvents, CheckShopNews: CheckShopNews, FindAuthorShops: FindAuthorShops, ShopNewsAdult: ShopNewsAdult,
             LookUpSeriesNames: LookUpSeriesNames,
             Features: _features.ToSaved(),
             AskFeatures: IsChoosingFeatures,

@@ -116,6 +116,11 @@
                             <views:SettingsSwitch Content="作る" Note="生成・生成結果（生成エンジン・ComfyUI）" IsChecked="{Binding Features[create].IsOn}" />
                         </views:SettingsRows>
                     </views:SettingsGroup>
+                    <views:SettingsGroup Header="イベント" Words="機能 入れる 切る 隠す サイドバー コミケ コミティア 例大祭 即売会">
+                        <views:SettingsRows>
+                            <views:SettingsSwitch Content="即売会" Note="コミケ・コミティア・例大祭などのサークルの一覧と地図" IsChecked="{Binding Features[comike].IsOn}" />
+                        </views:SettingsRows>
+                    </views:SettingsGroup>
                     <views:SettingsGroup Header="ツール › お手入れの中" Note="サイドバーの「お手入れ」を開くと出ます。バックアップ・重複・掃除は、いつも使えます" Words="機能 入れる 切る 隠す サイドバー 似ている動画">
                         <views:SettingsRows>
                             <views:SettingsSwitch Content="重複 › 似ている動画" Note="「重複」で、画質や長さが違うだけの同じ内容の動画も探す" IsChecked="{Binding Features[similar-videos].IsOn}" />
@@ -126,7 +131,6 @@
                     <views:SettingsGroup Header="ツール" Words="機能 入れる 切る 隠す サイドバー 履歴">
                         <views:SettingsRows>
                             <views:SettingsSwitch Content="スマホから見る" Note="MediaShelf Go・Pocket のサーバー" IsChecked="{Binding Features[phone].IsOn}" />
-                            <views:SettingsSwitch Content="コミケモード" Note="サークルの一覧と地図" IsChecked="{Binding Features[comike].IsOn}" />
                             <views:SettingsSwitch Content="データの救出" Note="古いディスクからファイルを取り出す" IsChecked="{Binding Features[recovery].IsOn}" />
                             <views:SettingsSwitch Content="記録" Note="見た・読んだ・聴いた・遊んだ時間を残す（この PC の中だけ）" IsChecked="{Binding Features[records].IsOn}"
                                                   Help="ビューア・動画と音声・ゲームと、スマホから見た分を残します。5 分以上操作のない間は数えません。スマホに保存して見た分は残りません。集計は、サイドバーの「記録」に出ます。" />
@@ -589,6 +593,13 @@
                                               Help="作者名・サークル名・別名義を 4 つの店の検索に送ります。店のページに本人の pixiv・X へのリンクがある、名前が完全に同じサークルが 1 つだけある、などのときだけ足し、迷うものは足しません。迷ったものは、作者のメニューの「店を探す」で選べます。違う店が入ったら、作者の編集で消してください。消した店は、もう自動では足しません。" />
                         <views:SettingsSwitch x:Name="ShopNewsAdultCheck" Content="R-18 の店・品も見る" IsChecked="{Binding ShopNewsAdult}" IsEnabled="{Binding CheckShopNews}"
                                               Note="18 歳以上の人だけオンにしてください。オフの間は、成人向けのページを読みません" />
+                    </views:SettingsRows>
+                </views:SettingsGroup>
+                <views:SettingsGroup Header="即売会" Margin="0,0,0,20" Words="即売会 イベント コミケ コミティア 例大祭 作者 サークル 一覧 自動 調べる">
+                    <views:SettingsRows>
+                        <views:SettingsSwitch x:Name="CheckEventsCheck" Content="即売会の新しい回を調べる" IsChecked="{Binding CheckEvents}"
+                                              Note="コミティア・例大祭のサークルの一覧が公開されたら取り、登録した作者と結び付けます"
+                                              Help="主催者のページを、1 日に 1 回読みます。ほかのイベントは、即売会の画面の左上の名前を押して「イベントを足す」で入れられます" />
                     </views:SettingsRows>
                 </views:SettingsGroup>
                 <views:SettingsGroup Header="漫画の題名と作者" Margin="0,0,0,20" Words="題名 タイトル 作者 自動 調べる 国立国会図書館 Wikipedia 漫画 シリーズ">

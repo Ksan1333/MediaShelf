@@ -16,15 +16,20 @@ public static class ComikeCreators
 {
     /// <summary>サークルの pixiv・X・DLsite・FANZA を、作者のアカウントにしたもの。</summary>
     public static IReadOnlyList<AccountRef> Accounts(ComikeCircle circle) =>
-        new[] { circle.PixivUrl, circle.XUrl, circle.DlsiteUrl, circle.FanzaUrl }
+        new[] { circle.PixivUrl, circle.XUrl, circle.DlsiteUrl, circle.FanzaUrl, circle.Url ?? "" }
             .Where(u => u.Length > 0).Select(CreatorAccounts.Parse).OfType<AccountRef>().ToList();
 
     /// <summary>作者に付けるタグ（回・日・ジャンル）。</summary>
     public static IReadOnlyList<string> Tags(string eventId, ComikeCircle circle) =>
-        [eventId, Comike.DayTag(eventId, circle.Day), .. Comike.GenreTags(circle)];
+        [.. EventTags(eventId, circle), .. Comike.GenreTags(circle)];
+
+    /// <summary>回のタグ（コミケは日のタグも）。</summary>
+    public static IReadOnlyList<string> EventTags(string eventId, ComikeCircle circle) =>
+        Comike.IsComike(eventId) ? [eventId, Comike.DayTag(eventId, circle.Day)] : [eventId];
 
     /// <summary>作者のメモに足す行（作者別の検索は、メモの中のサークル名でも見つかる）。</summary>
-    public static string MemoLine(string eventId, ComikeCircle circle) => $"{eventId} {ComikeEvent.DayName(circle.Day)} {circle.Place} {circle.Name}";
+    public static string MemoLine(string eventId, ComikeCircle circle) => Comike.IsComike(eventId)
+        ? $"{eventId} {ComikeEvent.DayName(circle.Day)} {circle.Place} {circle.Name}" : string.Join(' ', new[] { eventId, circle.Place, circle.Name }.Where(t => t.Length > 0));
 
     /// <summary>
     /// 登録してある作者の中から、このサークルの作者を探す。pixiv・X・DLsite のアカウントが同じ作者を先に、
@@ -41,12 +46,18 @@ public static class ComikeCreators
     }
 
     /// <summary>「作者名 (サークル名)」のサークル名。</summary>
-    static string? CircleIn(string name)
+    internal static string? CircleIn(string name)
     {
         var text = name.Trim().Replace('（', '(').Replace('）', ')');
         var open = text.IndexOf('(');
         return open > 0 && text.EndsWith(')') ? text[(open + 1)..^1].Trim() : null;
     }
+
+    /// <summary>「作者名 (サークル名)」の作者名。</summary>
+    internal static string NameOnly(string name) => CircleIn(name) is null ? name : name[..name.IndexOfAny(['(', '（'])].Trim();
+
+    /// <summary>一覧の作者の欄の、1 人ずつ（「A, B」「A・B」）。</summary>
+    internal static IEnumerable<string> Authors(ComikeCircle circle) => circle.Author.Split([',', '，', '、', '/', '／'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>名前を比べるときの形（全角・半角、大文字・小文字、空白・記号の違いを見ない）。</summary>
     internal static string Key(string name) =>
@@ -97,20 +108,11 @@ public static class ComikeCreators
         return new(added, updated, [.. ids]);
     }
 
-    /// <summary>作者別に登録してある作者のうち、この回に出る人（アカウントが同じサークル。お気に入りに入れていない人を見つけるのに使う）。</summary>
-    public static List<(CreatorSummary Creator, ComikeCircle Circle)> Attending(IReadOnlyList<CreatorSummary> creators, IEnumerable<ComikeCircle> circles)
+    /// <summary>作者別に登録してある作者のうち、この回に出る人（お気に入りに入れていない人を見つけるのに使う。見分け方は <see cref="EventMatcher"/>）。</summary>
+    /// <param name="wrong">「この人ではない」としたもの（サークルの番号と、作者の ID）。</param>
+    public static List<(CreatorSummary Creator, ComikeCircle Circle)> Attending(IReadOnlyList<CreatorSummary> creators, IEnumerable<ComikeCircle> circles, IReadOnlySet<(long, long)>? wrong = null)
     {
-        var byAccount = new Dictionary<(string, string), CreatorSummary>();
-        foreach (var creator in creators)
-            foreach (var account in creator.Accounts.Where(a => a.Source != Sources.Web))
-                byAccount.TryAdd((account.Source, account.AccountId), creator);
-        var list = new List<(CreatorSummary, ComikeCircle)>();
-        foreach (var circle in circles)
-        {
-            if (circle.Pixiv is { } pixiv && byAccount.TryGetValue((Sources.Pixiv, pixiv), out var p)) list.Add((p, circle));
-            else if (circle.X is { } x && byAccount.TryGetValue((Sources.X, x.ToLowerInvariant()), out var q)) list.Add((q, circle));
-            else if (circle.Dlsite is { } rg && byAccount.TryGetValue((Sources.Dlsite, rg), out var d)) list.Add((d, circle));
-        }
-        return list;
+        var byId = creators.ToDictionary(c => c.Id);
+        return [.. EventMatcher.Match(creators, circles as IReadOnlyList<ComikeCircle> ?? [.. circles]).Where(m => wrong?.Contains((m.Circle.Id, m.CreatorId)) != true).Select(m => (byId[m.CreatorId], m.Circle))];
     }
 }

@@ -6,7 +6,7 @@ using MediaShelf.Collecting;
 
 namespace MediaShelf.App.Collect;
 
-/// <summary>コミケモードのサークル 1 つ（サイドバーの行・カットのカード・配置図の印で同じものを使う）。</summary>
+/// <summary>即売会のサークル 1 つ（サイドバーの行・カットのカード・配置図の印で同じものを使う）。</summary>
 public sealed partial class ComikeEntry : ObservableObject
 {
     /// <summary>行きたさの色（◎ 金・○ 青・△ 灰）。作者別に登録しているだけの人は緑。</summary>
@@ -52,14 +52,15 @@ public sealed partial class ComikeEntry : ObservableObject
     public Brush Brush => Priority switch { ComikePriority.Must => MustBrush, ComikePriority.Want => WantBrush, ComikePriority.Maybe => MaybeBrush, _ => KnownBrush };
 
     public string Place => Circle.Place;
+    public string PlaceText => Circle.Place.Length > 0 ? Circle.Place : "場所は未定";
     public string Name => Circle.Name;
 
     /// <summary>場所と作者（サイドバーの 2 行目）。</summary>
-    public string SubText => Circle.Author.Length > 0 ? $"{Circle.Place}　{Circle.Author}" : Circle.Place;
+    public string SubText => Circle.Author.Length > 0 ? $"{PlaceText}　{Circle.Author}" : PlaceText;
 
     public string Hint => string.Join("\n", new[]
     {
-        $"{ComikeEvent.DayName(Circle.Day)}　{Circle.Place}　{Circle.Name}", Circle.Author, Circle.Genre,
+        $"{(Circle.Hall == ComikeEvent.Whole.Key ? "" : ComikeEvent.DayName(Circle.Day) + "　")}{PlaceText}　{Circle.Name}", Circle.Author, Circle.Genre,
         Priority is { } p ? $"{Comike.MarkOf(p)} {Comike.NameOf(p)}" : IsKnown ? "作者別に登録している作者" : "",
     }.Where(t => t.Length > 0));
 

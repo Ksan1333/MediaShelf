@@ -40,20 +40,37 @@ public static class ComikeCuts
     }
 
     /// <summary>カットを PNG で保存する（前のカットは置き換える）。</summary>
-    public static void Save(ComikeFiles files, long circleId, BitmapSource image)
+    public static void Save(ComikeFiles files, long circleId, BitmapSource image) => Write(files.CutPath(circleId), image, LongestSide, new PngBitmapEncoder());
+
+    /// <summary>お品書きを足す（値段などの細かい字が読めるように、カットより大きく残す）。</summary>
+    public static void SaveMenu(ComikeFiles files, long circleId, BitmapSource image)
+    {
+        Directory.CreateDirectory(files.MenuFolder);
+        // JPEG は透けた所が黒くなるので、白い地に重ねる
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            var all = new Rect(0, 0, image.PixelWidth, image.PixelHeight);
+            dc.DrawRectangle(Brushes.White, null, all);
+            dc.DrawImage(image, all);
+        }
+        var flat = new RenderTargetBitmap(image.PixelWidth, image.PixelHeight, 96, 96, PixelFormats.Pbgra32);
+        flat.Render(visual);
+        Write(files.NextMenuPath(circleId), flat, 3000, new JpegBitmapEncoder { QualityLevel = 92 });
+    }
+
+    static void Write(string path, BitmapSource image, int limit, BitmapEncoder encoder)
     {
         var longest = Math.Max(image.PixelWidth, image.PixelHeight);
-        if (longest > LongestSide)
+        if (longest > limit)
         {
-            var scale = (double)LongestSide / longest;
+            var scale = (double)limit / longest;
             image = new TransformedBitmap(image, new ScaleTransform(scale, scale));
         }
-        Directory.CreateDirectory(files.CutFolder);
-        var path = files.CutPath(circleId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + ".new";
         using (var stream = File.Create(temp))
         {
-            var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
             encoder.Save(stream);
         }

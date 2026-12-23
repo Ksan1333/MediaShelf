@@ -35,7 +35,7 @@ public sealed class FeatureFlags
         new(Feature.Collect, "collect", "集める", false, true),
         new(Feature.Create, "create", "作る", false, true),
         new(Feature.Phone, "phone", "スマホから見る", false, true),
-        new(Feature.Comike, "comike", "コミケモード", false, true),
+        new(Feature.Comike, "comike", "即売会", false, true),
         new(Feature.AiTags, "ai-tags", "AI のタグ", false, true),
         new(Feature.Recovery, "recovery", "データの救出", false, true),
         new(Feature.Records, "records", "記録", true, false),

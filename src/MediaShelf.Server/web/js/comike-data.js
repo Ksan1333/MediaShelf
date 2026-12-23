@@ -1,4 +1,4 @@
-// コミケモードのデータ（2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：PC から読む・端末に保存する・変えたことをあとから送る。
+// 即売会のデータ（コミケモードとして作り、2026-12-23 にコミティア・例大祭などほかの催しも。回は ?event= で分ける。2026-12-16 ユーザー希望「MediaShelfGOでもコミケモードを使いたい」）：PC から読む・端末に保存する・変えたことをあとから送る。
 // - 一覧・すべてのサークル・配置図・カット・作品の絵を Cache Storage の「msgo-comike」に API の道のまま入れる（絵は sw.js が返す）。会場で電波がなくても見られる
 // - 印（◎○△）とメモは、まず端末で変えて並びに入れ、つながったときに PC へ送る。小さいので、外出先でもモバイル通信で送る
 import { net, reconnect, request, store } from './api.js';
@@ -14,7 +14,7 @@ export const comike = {
   saving: null,       // 保存の進み具合 { done, total }
   why: '',            // 読めなかったわけ
 };
-/** PC にコミケモードのデータがあるか（つながらないときは、前に聞いた答え） */
+/** PC に即売会のデータがあるか（つながらないときは、前に聞いた答え） */
 export const hasComike = () => store.get('comike', false);
 export const savedInfo = () => store.get('comike.saved', null);
 /** 今日（この端末の日付） */
@@ -23,8 +23,12 @@ export const todayText = () => { const d = new Date(); return `${d.getFullYear()
 export const comikeToday = () => hasComike() && store.get('comike.days', []).includes(todayText());
 const changed = () => window.dispatchEvent(new CustomEvent('msgo:comike'));
 
-export const cutUrl = (c) => `/api/comike/circles/${c.id}/cut?v=${encodeURIComponent(c.cut)}`;
-export const workUrl = (c, w) => `/api/comike/circles/${c.id}/works/${w.key}`;
+/** 見ている回（道に付ける。端末に保存した分も、回ごとに分かれる） */
+const eventQuery = () => `event=${encodeURIComponent(comike.board.event)}`;
+export const cutUrl = (c) => `/api/comike/circles/${c.id}/cut?v=${encodeURIComponent(c.cut)}&${eventQuery()}`;
+export const workUrl = (c, w) => `/api/comike/circles/${c.id}/works/${w.key}?${eventQuery()}`;
+/** お品書きの画像（shot は「番号-版」） */
+export const shotUrl = (c, shot) => `/api/comike/circles/${c.id}/menus/${shot.split('-')[0]}?v=${encodeURIComponent(shot)}&${eventQuery()}`;
 /** その絵を出してよいか（外出先では、端末に保存したものだけ。PC から読むと決めたら全部） */
 export const canShow = (path) => net.canReadComike || comike.files.has(path);
 
@@ -47,9 +51,18 @@ async function readFiles() {
   } catch { /* 何も保存していないのと同じ */ }
 }
 
-const BOARD = '/api/comike';
-const allPath = (b) => `/api/comike/all?v=${encodeURIComponent(b.dataVersion)}`;
-const mapPath = (b, hall) => `/api/comike/map/${hall}?v=${encodeURIComponent(b.dataVersion)}`;
+/** 選んだ回（選んでいなければ空。PC が、これから開かれるいちばん近い回を返す） */
+const chosen = () => store.get('comike.event', '');
+const boardPath = () => (chosen() ? `/api/comike?event=${encodeURIComponent(chosen())}` : '/api/comike');
+const allPath = (b) => `/api/comike/all?v=${encodeURIComponent(b.dataVersion)}&${eventQuery()}`;
+const mapPath = (b, hall) => `/api/comike/map/${hall}?v=${encodeURIComponent(b.dataVersion)}&${eventQuery()}`;
+
+/** ほかの回に切り替える（このあと loadBoard で読む） */
+export function chooseEvent(id) {
+  store.set('comike.event', id);
+  comike.board = comike.all = null;
+  comike.byId = new Map();
+}
 
 /** 一覧を読む。PC に聞けるなら聞き、だめなら端末に保存したもの。どちらもなければ false */
 export async function loadBoard() {
@@ -57,10 +70,13 @@ export async function loadBoard() {
   let data = null;
   comike.why = '';
   if (net.canReadComike) {
-    try { data = await request('GET', 'comike'); } catch (e) { comike.why = e.message; }
-    if (data) keep(BOARD, data);
+    try { data = await request('GET', boardPath().slice('/api/'.length)); } catch (e) {
+      comike.why = e.message;
+      if (e.status === 404 && chosen()) { chooseEvent(''); return loadBoard(); }   // PC で消した回
+    }
+    if (data) keep(boardPath(), data);
   }
-  if (!data && !comike.board) data = await kept(BOARD);
+  if (!data && !comike.board) data = await kept(boardPath());
   if (!data) return !!comike.board;
   comike.board = data;
   comike.byId = new Map(data.circles.map((c) => [c.id, c]));
@@ -109,7 +125,7 @@ export async function loadMap(hall) {
 export async function loadCircle(id) {
   if (comike.byId.has(id)) return comike.byId.get(id);
   if (net.canReadComike) {
-    try { return await request('GET', `comike/circles/${id}`); } catch (e) { if (e.status === 404) return null; }
+    try { return await request('GET', `comike/circles/${id}?${eventQuery()}`); } catch (e) { if (e.status === 404) return null; }
   }
   return (await loadAll())?.rows.find((c) => c.id === id) ?? null;
 }
@@ -126,11 +142,12 @@ export async function saveForVenue() {
   let missed = 0;
   try {
     const cache = await caches.open(CACHE);
-    const want = new Set([BOARD]);
+    const want = new Set([boardPath()]);
     if (b.allCount) want.add(allPath(b));
     if (b.dataVersion) for (const h of b.halls) want.add(mapPath(b, h.id));
     if (pictures) for (const c of b.circles) {
       if (c.cut) want.add(cutUrl(c));
+      for (const s of c.shots ?? []) want.add(shotUrl(c, s));
       for (const w of c.works ?? []) if (w.saved) want.add(workUrl(c, w));
     }
     const todo = [...want].filter((p) => !comike.files.has(p));
@@ -152,8 +169,9 @@ export async function saveForVenue() {
       }
     };
     await Promise.all([worker(), worker(), worker(), worker()]);
-    // 前の版の一覧・配置図や、お気に入りから外した人の絵は要らない
-    if (pictures) for (const p of [...comike.files]) if (!want.has(p)) { await cache.delete(p); comike.files.delete(p); }
+    // 前の版の一覧・配置図や、お気に入りから外した人の絵は要らない（ほかの回の分は、そのまま残す）
+    const other = (p) => { const e = new URLSearchParams(p.split('?')[1] ?? '').get('event'); return !!e && e !== b.event && (b.events ?? []).some((x) => x.id === e); };
+    if (pictures) for (const p of [...comike.files]) if (!want.has(p) && !other(p)) { await cache.delete(p); comike.files.delete(p); }
     store.set('comike.saved', { at: Date.now(), event: b.event, missed, pictures: pictures || !!savedInfo()?.pictures });
     try { navigator.storage?.persist?.(); } catch { /* 頼めなくても保存はできる */ }
   } catch { missed++; } finally { comike.saving = null; changed(); }
@@ -168,12 +186,23 @@ export const unsent = () => pending.length;
 export const undelivered = () => (net.online && !stuck ? 0 : pending.length);
 
 const HALL = (hall) => { const i = comike.board.halls.findIndex((h) => h.id === hall); return i < 0 ? 99 : i; };
-const PLACE = /^([東西南北])(\S)(\d{1,2})(ab|a|b)$/;
+/** 場所を [ブロック, 番号, a・b] に分ける。コミケ以外（「A01a」「む56b」）も読む（PC の ComikePlace と同じ） */
+export function placeOf(place) {
+  const c = /^([東西南北])(\S)(\d{1,2})(ab|a|b)$/.exec(place);
+  if (c) return { area: c[1], block: c[2], number: Number(c[3]), side: c[4] };
+  const m = /^([^\s\d]{1,8}?)[-‐‑–—－]?(\d{1,3})(ab|[a-z]|)$/i.exec(place);
+  return m ? { area: '', block: m[1], number: Number(m[2]), side: m[3].toLowerCase() } : null;
+}
+/** 場所を比べるための形（「A-1a」も「A01a」にそろえる） */
+export function placeKey(place) {
+  const p = placeOf(place);
+  return p ? `${p.area}${p.block}${String(p.number).padStart(2, '0')}${p.side}` : place;
+}
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 /** PC の一覧と同じ並び：日 → ホール → ブロック → 番号 → a・b */
 function order(a, b) {
-  const p = PLACE.exec(a.place), q = PLACE.exec(b.place);
-  return a.day - b.day || HALL(a.hall) - HALL(b.hall) || (p && q ? cmp(p[2], q[2]) || p[3] - q[3] || cmp(p[4], q[4]) : cmp(a.place, b.place)) || a.id - b.id;
+  const p = placeOf(a.place), q = placeOf(b.place);
+  return a.day - b.day || HALL(a.hall) - HALL(b.hall) || (p && q ? cmp(p.area + p.block, q.area + q.block) || p.number - q.number || cmp(p.side, q.side) : cmp(a.place, b.place)) || a.id - b.id;
 }
 
 /** 送る前の変更を、いま見ている一覧に当てる */
@@ -222,7 +251,7 @@ export function changeCircle(c, change) {
 }
 let keepTimer = null, sendTimer = null, sending = false, stuck = false;
 /** 端末に保存した一覧も新しくする（続けて変えたら、まとめて 1 回） */
-function keepBoard() { clearTimeout(keepTimer); keepTimer = setTimeout(() => keep(BOARD, comike.board), 600); }
+function keepBoard() { clearTimeout(keepTimer); keepTimer = setTimeout(() => { if (comike.board) keep(boardPath(), comike.board); }, 600); }
 
 /** ためた変更を PC へ送る。つながらなければ残しておく */
 export async function sendChanges() {

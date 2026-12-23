@@ -69,7 +69,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   const path = url.pathname;
-  if (/^\/api\/comike\/circles\/\d+\/(cut|works\/[0-9a-f]+)$/.test(path)) {
+  if (/^\/api\/comike\/circles\/\d+\/(cut|works\/[0-9a-f]+|menus\/\d+)$/.test(path)) {
     e.respondWith((async () => (await (await caches.open(COMIKE)).match(path + url.search)) ?? fetch(req))());
     return;
   }

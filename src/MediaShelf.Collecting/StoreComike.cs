@@ -125,7 +125,7 @@ public sealed class ComikeCircleOrder : IComparer<ComikeCircle>
         if (a.Day != b.Day) return a.Day.CompareTo(b.Day);
         if (a.Hall != b.Hall) return HallIndex(a.Hall).CompareTo(HallIndex(b.Hall));
         var (p, q) = (ComikePlace.Parse(a.Place), ComikePlace.Parse(b.Place));
-        if (p is null || q is null) return string.CompareOrdinal(a.Place, b.Place);
+        if (p is null || q is null) return p is null != q is null ? p is null ? 1 : -1 : string.CompareOrdinal(a.Place, b.Place) is not 0 and var text ? text : a.Id.CompareTo(b.Id); // 場所の決まっていないサークルは、うしろへ
         var block = string.CompareOrdinal(p.Block, q.Block);
         if (block != 0) return block;
         if (p.Number != q.Number) return p.Number.CompareTo(q.Number);

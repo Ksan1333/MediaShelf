@@ -66,7 +66,7 @@ public sealed class Palette : LiveColors
         ("Section1", 0xFF7CB8FF, 0xFF1F5FB0),
         ("Section2", 0xFF7FDCC4, 0xFF0B7A62),
         ("Section3", 0xFF9DB8FF, 0xFF3F57B5),
-        ("Section4", 0xFF7FD3E8, 0xFF0E7490),
+        ("Section4", 0xFFFF9A93, 0xFFB3261E), // サイドバーの「集める」と同じ赤
         ("Section5", 0xFFF2A272, 0xFFB0501B),
         ("Section6", 0xFFC7C7CC, 0xFF515158),
         ("Section7", 0xFF9BD88A, 0xFF3B7A2A),

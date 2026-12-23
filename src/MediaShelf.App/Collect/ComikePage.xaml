@@ -6,7 +6,8 @@
              xmlns:local="clr-namespace:MediaShelf.App.Collect"
              AllowDrop="True" DragOver="OnDragOver" Drop="OnDrop">
     <!--
-        コミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに。そして、配置図とそのサークルの場所を書き込んだり、
+        即売会（イベント › 即売会。2026-12-23 に、コミケのほかの催しも見られるようにした。左上の回の名前で切り替える）。
+        もとはコミケモード（2026-12-15 ユーザー希望「できればコミケモードが欲しいんだ。ツールあたりに。そして、配置図とそのサークルの場所を書き込んだり、
         そのサークルの作品（pixivやX）を閲覧出来たり、Dlsite等の作品もみたい。サークルカットは必須で」）。
         上の段（検索・絞り込み）は画面の検索バーの場所へ、サークルの一覧はサイドバーの下の段へ移す（PlaceParts。作者別と同じ）。
         真ん中は カット／配置図／サイト の切り替え、右に選んだサークルの詳しい欄。
@@ -172,6 +173,51 @@
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+        <!-- コミケ以外の札：カットがないので、場所・名前・作者を主に、お品書きがあれば左に小さく -->
+        <DataTemplate x:Key="LineCard" DataType="{x:Type local:ComikeEntry}">
+            <Border x:Name="Card" Margin="0,0,10,10" Height="82" CornerRadius="10" BorderThickness="2" BorderBrush="Transparent" Background="{DynamicResource SurfaceBrush}" Cursor="Hand"
+                    ToolTip="{Binding Hint}" MouseLeftButtonDown="OnCardClick" MouseRightButtonUp="OnCardRightClick">
+                <DockPanel>
+                    <Border x:Name="ArtFrame" DockPanel.Dock="Left" Width="58" CornerRadius="8,0,0,8" Background="{DynamicResource Surface2Brush}" ClipToBounds="True">
+                        <Image x:Name="Art" Style="{StaticResource Picture}" Source="{Binding Image}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                    </Border>
+                    <Border DockPanel.Dock="Right" Margin="0,8,8,0" Width="24" Height="24" CornerRadius="12" VerticalAlignment="Top" Background="{Binding Brush}" Visibility="{Binding MarkVisibility}">
+                        <TextBlock Text="{Binding Mark}" FontSize="13" FontWeight="Bold" Foreground="#FF101012" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel Margin="11,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding PlaceText}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource Accent2Brush}"/>
+                        <TextBlock Text="{Binding Name}" FontSize="14" Margin="0,2,0,0" Foreground="{DynamicResource TextBrush}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock Text="{Binding Circle.Author}" FontSize="13" Margin="0,1,0,0" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding NoImageVisibility}" Value="Visible">
+                    <Setter TargetName="ArtFrame" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+                <Trigger SourceName="Card" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource Surface2Brush}"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+        <DataTemplate x:Key="CutRow" DataType="{x:Type local:ComikeCardRow}">
+            <ItemsControl ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource CircleCard}" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><UniformGrid Rows="1" Columns="{Binding CardColumns, RelativeSource={RelativeSource AncestorType=local:ComikePage}}"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </DataTemplate>
+        <DataTemplate x:Key="LineRow" DataType="{x:Type local:ComikeCardRow}">
+            <ItemsControl ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource LineCard}" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><UniformGrid Rows="1" Columns="{Binding CardColumns, RelativeSource={RelativeSource AncestorType=local:ComikePage}}"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -205,12 +251,18 @@
                     <ToggleButton x:Name="OnlyWant" Style="{StaticResource MarkChip}" Content="○" Foreground="{DynamicResource Accent2Brush}" Click="OnMarkFilter" ToolTip="行きたいだけ"/>
                     <ToggleButton x:Name="OnlyMaybe" Style="{StaticResource MarkChip}" Content="△" Click="OnMarkFilter" ToolTip="余裕があればだけ"/>
                 </StackPanel>
+                <Button x:Name="GenreButton" Style="{StaticResource PillButton}" Margin="8,0,0,0" VerticalAlignment="Center" Click="OnGenre" ToolTip="ジャンル（コスプレなど）で絞り込む">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="GenreText" VerticalAlignment="Center"/>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="7,1,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
             </WrapPanel>
         </DockPanel>
 
         <!-- ───── 日・ホールと、真ん中の切り替え ───── -->
         <DockPanel x:Name="TabsRow" Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Margin="0,0,0,10">
-            <Border DockPanel.Dock="Right" Margin="12,0,0,0" Padding="2" CornerRadius="8" Background="{DynamicResource Surface2Brush}" VerticalAlignment="Top">
+            <Border x:Name="ModeButtons" DockPanel.Dock="Right" Margin="12,0,0,0" Padding="2" CornerRadius="8" Background="{DynamicResource Surface2Brush}" VerticalAlignment="Top">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="CutsMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE8B9;" Content="カット" IsChecked="True" Checked="OnModeChanged" ToolTip="サークルカットを並べる"/>
                     <RadioButton x:Name="MapMode" Style="{StaticResource ModeButton}" GroupName="ComikeMode" Tag="&#xE707;" Content="配置図" Checked="OnModeChanged" ToolTip="ホールの配置図に、お気に入りの場所を出す"/>
@@ -218,6 +270,15 @@
                 </StackPanel>
             </Border>
             <WrapPanel>
+                <!-- 今の回。押すと、ほかの催しへ -->
+                <Button x:Name="EventButton" Style="{StaticResource FilterButton}" Margin="0,0,14,0" Padding="13,0" Height="32" VerticalAlignment="Center" Click="OnEvents"
+                        ToolTip="ほかの即売会に切り替える・イベントを足す" AutomationProperties.Name="即売会の切り替え">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="EventText" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="10" Margin="9,1,0,0" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <TextBlock x:Name="EventNote" Style="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,14,0"/>
                 <ListBox x:Name="DayTabs" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,14,0" ItemContainerStyle="{StaticResource UnderlineTab}" SelectionChanged="OnDayChanged"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" views:SelectOnPress.IsEnabled="True" AutomationProperties.Name="開催日">
                     <ListBox.ItemsPanel>
@@ -276,15 +337,6 @@
                         </Setter>
                     </Style>
                 </ListBox.ItemContainerStyle>
-                <ListBox.ItemTemplate>
-                    <DataTemplate DataType="{x:Type local:ComikeCardRow}">
-                        <ItemsControl ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource CircleCard}" Focusable="False">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate><UniformGrid Rows="1" Columns="{Binding CardColumns, RelativeSource={RelativeSource AncestorType=local:ComikePage}}"/></ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
-                    </DataTemplate>
-                </ListBox.ItemTemplate>
             </ListBox>
 
             <Border x:Name="MapPane" CornerRadius="10" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Margin="0,0,0,4" Visibility="Collapsed">
@@ -292,12 +344,14 @@
                     <!-- 凡例と大きさのボタンは、図に重ねない -->
                     <DockPanel DockPanel.Dock="Bottom" Margin="14,0,8,6">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button x:Name="OfficialMap" Style="{StaticResource ToolButton}" Click="OnOfficialMap" ToolTip="主催者の配置図か、公式のページを開く"><TextBlock Text="公式の配置図" FontSize="13"/></Button>
                             <Button Style="{StaticResource ToolButton}" Click="OnMapZoomOut" ToolTip="小さく（−・ホイール）" AutomationProperties.Name="小さく"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE738;"/></Button>
                             <Button Style="{StaticResource ToolButton}" Click="OnMapZoomIn" ToolTip="大きく（＋・ホイール）" AutomationProperties.Name="大きく"><TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE710;"/></Button>
                             <Button Style="{StaticResource ToolButton}" Click="OnMapFit" ToolTip="ホール全体を見せる（0）"><TextBlock Text="全体" FontSize="13"/></Button>
                         </StackPanel>
                         <TextBlock FontSize="13" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubtleTextBrush}"><Run Text="●" Foreground="{DynamicResource WarningFillBrush}"/><Run Text=" 本命　"/><Run Text="●" Foreground="{DynamicResource Accent2FillBrush}"/><Run Text=" 行きたい　"/><Run Text="●" Foreground="#FFB8B8C0"/><Run Text=" 余裕があれば　"/><Run Text="●" Foreground="{DynamicResource SuccessFillBrush}"/><Run Text=" 作者別の人"/></TextBlock>
                     </DockPanel>
+                    <TextBlock x:Name="MapNote" DockPanel.Dock="Top" Style="{StaticResource Sub}" Margin="14,9,14,2" TextWrapping="Wrap" Text="場所の番号から描いた図です。会場の本当の並びとは違います。"/>
                     <local:ComikeMapView x:Name="Map" Margin="6,6,6,2"/>
                 </DockPanel>
             </Border>
@@ -340,6 +394,7 @@
                 <StackPanel x:Name="EmptyButtons" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
                     <ui:Button x:Name="EmptyImport" Content="PDF を取り込む…" Appearance="Primary" Icon="{ui:SymbolIcon DocumentArrowUp20}" Padding="14,7" Margin="0,0,8,0" Click="OnImport"/>
                     <ui:Button x:Name="EmptyFetch" Content="コミケラボから取る" Appearance="Primary" Icon="{ui:SymbolIcon ArrowDownload24}" Padding="14,7" Margin="0,0,8,0" Click="OnFetch"/>
+                    <ui:Button x:Name="EmptyOfficial" Content="公式のページを開く" Icon="{ui:SymbolIcon Globe24}" Padding="14,7" Click="OnOfficialMap"/>
                     <ui:Button x:Name="EmptyLabo" Content="コミケラボを開く" Icon="{ui:SymbolIcon Globe24}" Padding="14,7" Click="OnOpenLabo"/>
                 </StackPanel>
             </StackPanel>
@@ -364,7 +419,7 @@
                                     <Image x:Name="CutImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
                                 </Grid>
                             </Border>
-                            <StackPanel Margin="14,0,0,0">
+                            <StackPanel x:Name="PlacePane" Margin="14,0,0,0">
                                 <TextBlock x:Name="DayText" Style="{StaticResource Sub}"/>
                                 <TextBlock x:Name="PlaceText" FontSize="24" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}" Margin="0,1,0,0"/>
                                 <Button x:Name="HallButton" Style="{StaticResource CrumbButton}" Margin="-6,0,0,0" HorizontalAlignment="Left" Click="OnShowOnMap" ToolTip="配置図でこの場所を見る"/>
@@ -378,7 +433,7 @@
                         </DockPanel>
                         <TextBlock x:Name="NameText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,14,0,0" Foreground="{DynamicResource TextBrush}"/>
                         <TextBlock x:Name="AuthorText" FontSize="14" TextWrapping="Wrap" Margin="0,2,0,0" Foreground="{DynamicResource SubtleTextBrush}"/>
-                        <TextBlock x:Name="GenreText" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        <TextBlock x:Name="KindText" Style="{StaticResource Sub}" TextWrapping="Wrap" Margin="0,4,0,0"/>
 
                         <ItemsControl x:Name="SiteButtons" Focusable="False" Margin="0,12,0,0">
                             <ItemsControl.ItemsPanel>
@@ -396,6 +451,24 @@
                                 <TextBlock x:Name="ArtistText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Button>
+
+                        <!-- お品書き（2026-12-23 ユーザー希望）。X の投稿から選ぶか、画像を入れる -->
+                        <DockPanel Margin="0,16,0,8">
+                            <Button x:Name="PickMenuButton" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Padding="11,4" Margin="0" Content="画像を入れる" Click="OnPickMenu" ToolTip="手元の画像をお品書きにする（ここへ落とす・Ctrl+V でもよい）"/>
+                            <Button x:Name="FindMenuButton" DockPanel.Dock="Right" Style="{StaticResource FilterButton}" Padding="11,4" Margin="0,0,6,0" Content="X で探す" Click="OnFindMenu" ToolTip="このサークルの、お品書き・新刊の投稿を X で探す"/>
+                            <TextBlock Style="{StaticResource Section}" Text="お品書き" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <ItemsControl x:Name="MenuShots" Focusable="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type local:ComikeMenuShot}">
+                                    <Border Margin="0,0,0,8" CornerRadius="8" Background="{DynamicResource Surface2Brush}" ClipToBounds="True" Cursor="Hand" ToolTip="押すと大きく見ます（右クリックで消せます）"
+                                            MouseLeftButtonUp="OnMenuShot" MouseRightButtonUp="OnMenuShot">
+                                        <Image Source="{Binding Image}" Stretch="Uniform" MaxHeight="420" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock x:Name="MenuHint" Style="{StaticResource Sub}" TextWrapping="Wrap"/>
 
                         <TextBlock x:Name="WorksHeader" Style="{StaticResource Section}" Margin="0,18,0,8" Text="作品"/>
                         <ItemsControl x:Name="Works" Focusable="False">
@@ -416,7 +489,7 @@
                         <TextBlock x:Name="NoWorks" Style="{StaticResource Sub}" TextWrapping="Wrap" Text="コミケラボの一覧に作品がありません。上のボタンから各サイトを開けます。"/>
 
                         <StackPanel x:Name="MenuPane">
-                            <TextBlock Style="{StaticResource Section}" Margin="0,14,0,8" Text="お品書き・告知"/>
+                            <TextBlock Style="{StaticResource Section}" Margin="0,14,0,8" Text="告知のページ"/>
                             <ItemsControl x:Name="Menus" Focusable="False">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate DataType="{x:Type local:ComikeSite}">
@@ -435,5 +508,10 @@
                 </ScrollViewer>
             </Grid>
         </Border>
+
+        <!-- お品書きを大きく見る -->
+        <Grid x:Name="LargePane" Grid.RowSpan="4" Grid.ColumnSpan="4" Background="#E6101012" Visibility="Collapsed" Cursor="Hand" MouseLeftButtonUp="OnLargeClick" ToolTip="押すと閉じます（Esc）">
+            <Image x:Name="LargeImage" Margin="20" Stretch="Uniform" StretchDirection="DownOnly" RenderOptions.BitmapScalingMode="HighQuality"/>
+        </Grid>
     </Grid>
 </UserControl>

@@ -43,7 +43,7 @@ public sealed class PhoneComikeTests : IDisposable
     {
         var store = OpenStore();
         using var phone = new PhoneComike(Data);
-        Assert.Equal([Event], phone.Events());
+        Assert.Equal([Event], phone.Events().Select(e => e.Id));
         var board = phone.Board(Event);
         var favorites = store.GetComikeFavorites(Event);
         var all = Files.LoadCircles();
@@ -60,7 +60,7 @@ public sealed class PhoneComikeTests : IDisposable
 
         var one = favorites.First(f => f.Circle is { Works.Count: > 0, Pixiv: not null, Dlsite: not null });
         var circle = phone.Circle(Event, one.Circle.Id)!;
-        Assert.Equal(["公式カタログ", "コミケラボ", "pixiv", "X", "DLsite"], circle.Links.Select(l => l.Name).Except(["FANZA"]));
+        Assert.Equal(["公式カタログ", "コミケラボ", "pixiv", "X", "お品書き（X）", "DLsite"], circle.Links.Select(l => l.Name).Except(["FANZA"]));
         Assert.Equal(one.Circle.Works.Select(w => w.Url), circle.Works.Select(w => w.Url));
         Assert.Null(phone.Circle(Event, 1));
         return Task.CompletedTask;
@@ -103,7 +103,7 @@ public sealed class PhoneComikeTests : IDisposable
     {
         OpenStore(favorites: false);
         using var phone = new PhoneComike(Data);
-        Assert.Equal([Event], phone.Events()); // お気に入りがなくても、一覧があれば見られる
+        Assert.Equal([Event], phone.Events().Select(e => e.Id)); // お気に入りがなくても、一覧があれば見られる
         var map = Files.LoadMap("west12")!;
         var json = phone.Map(Event, "west12")!;
         Assert.Equal(map.Desks.Count, json["desks"]!.AsArray().Count);

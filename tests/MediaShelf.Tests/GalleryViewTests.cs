@@ -521,7 +521,7 @@ public sealed class GalleryViewTests : IDisposable
 
         // 2026-12-15: コミケモード。検索の段を自分で持つ
         shell.SelectedNav = shell.NavItems.Single(n => n.IsComike);
-        Assert.Equal(("ツール", false, true, false, false), (shell.SelectedNav.Section, shell.IsGalleryPage, shell.IsComikePage, shell.IsPlaceholderPage, shell.ShowPlaceholderSearch));
+        Assert.Equal(("イベント", false, true, false, false), (shell.SelectedNav.Section, shell.IsGalleryPage, shell.IsComikePage, shell.IsPlaceholderPage, shell.ShowPlaceholderSearch));
         Assert.False(shell.ShowInnerTree); // 2026-12-17: サークルの一覧は出さない（カード・配置図から選ぶ）
 
         Assert.DoesNotContain(shell.NavItems, n => n.Label == "ガイド"); // 2026-11-11 ユーザー指示「ガイド機能は削除してください」

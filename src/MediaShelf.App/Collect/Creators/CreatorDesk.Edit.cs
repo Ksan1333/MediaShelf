@@ -37,6 +37,7 @@ internal sealed partial class CreatorDesk
             Revealed?.Invoke(c.Name);
         tools.RaiseChanged();
         shell.RestartShopNews(); // この作者の店を探す
+        shell.RestartEvents(); // 出る即売会も探す
     }
 
     /// <summary>裏で作者のアカウントを足した（店を見つけた）。どの窓の一覧も読み直す。</summary>
@@ -49,7 +50,8 @@ internal sealed partial class CreatorDesk
     /// <summary>
     /// サイトの作者ページから登録する。もう登録してあるアカウントなら、その人のページを出す。
     /// </summary>
-    public void RegisterFromPage(string url, string? title)
+    /// <param name="cosplayer">ページの名前かプロフィールに、コスプレをする人だと書いてあった（「コスプレ」のタグを入れておく）。</param>
+    public void RegisterFromPage(string url, string? title, bool cosplayer = false)
     {
         if (CreatorAccounts.Parse(url) is not { } account)
         {
@@ -66,7 +68,7 @@ internal sealed partial class CreatorDesk
             && Ask($"このページは、対応しているサイトの作者ページとして見分けられませんでした。\n\n{account.Url}\n\nこのページの URL をそのままアカウントとして登録しますか？",
                 "MediaShelf - 作者に登録", MessageBoxButton.OKCancel, MessageBoxImage.Question) != MessageBoxResult.OK)
             return;
-        if (CreatorDialog.Add(Owner(), Store, account, CreatorAccounts.GuessName(title, account)) is { } id)
+        if (CreatorDialog.Add(Owner(), Store, account, CreatorAccounts.GuessName(title, account), tags: cosplayer ? [Cosplay.Tag] : null) is { } id)
             Registered(id, reveal: false);
     }
 
@@ -81,6 +83,7 @@ internal sealed partial class CreatorDesk
             shell.OpenAuthorByName(name);
         tools.RaiseChanged();
         shell.RestartShopNews(); // 名前・サークル名・別名義が変わっていれば、店を探し直す
+        shell.RestartEvents();
     }
 
     /// <summary>名前で店のサークルを探し、選んだものを作者のアカウントに足す（次から新作を見る）。</summary>

@@ -108,6 +108,8 @@
                             <TextBlock x:Name="BadgeText" FontSize="12" FontWeight="SemiBold" Foreground="White"/>
                         </Border>
                     </Grid>
+                    <!-- 出る即売会（2026-12-23）。押すと、その回の地図で机を見る -->
+                    <WrapPanel x:Name="Events" Margin="0,9,0,-6"/>
                     <WrapPanel x:Name="Tags" Margin="0,9,0,-6"/>
                     <TextBlock x:Name="MemoText" Margin="0,11,0,0" MaxHeight="38" LineHeight="19" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" Foreground="#FFE4E4E8"/>
                 </StackPanel>

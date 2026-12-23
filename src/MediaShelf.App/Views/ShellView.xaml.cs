@@ -361,7 +361,7 @@ public partial class ShellView : UserControl
     }
 
     /// <summary>
-    /// 「ツール › コミケモード」（2026-12-15）。作者の登録とサイトのログインを集めると一緒に使うので、集めるの画面を作ってから出す。
+    /// 「イベント › 即売会」（2026-12-15）。作者の登録とサイトのログインを集めると一緒に使うので、集めるの画面を作ってから出す。
     /// 集めるをまだ始めていなければ、その案内だけを出す。
     /// </summary>
     private void ShowComike(ShellViewModel shell)
@@ -369,7 +369,7 @@ public partial class ShellView : UserControl
         if (ComikeHost.Content is not MediaShelf.App.Collect.ComikePage)
             ComikeHost.Content = EnsureCollect(shell)?.Comike as object ?? new TextBlock
             {
-                Text = "コミケモードは、「集める › サイト」を始めると使えます。",
+                Text = "即売会は、「集める › サイト」を始めると使えます。",
                 FontSize = 14,
                 Foreground = TryFindResource("SubtleTextBrush") as Brush ?? Brushes.Gray,
                 HorizontalAlignment = HorizontalAlignment.Center,

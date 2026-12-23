@@ -232,7 +232,7 @@ export { goBack, swapTo };
 
 /** ギャラリーの上の切り替え（3 つで固定） */
 export function placeTabs(cur) {
-  const tabs = [['media', 'メディア別', '#/gallery'], ['authors', '作者別', '#/authors'], ['comike', 'コミケモード', '#/comike']];
+  const tabs = [['media', 'メディア別', '#/gallery'], ['authors', '作者別', '#/authors'], ['comike', '即売会', '#/comike']];
   return `<nav class="seg places" aria-label="ギャラリーの見方">${tabs.map(([k, label, href]) =>
     `<a href="${href}" ${k === cur ? 'aria-current="page"' : ''}>${label}</a>`).join('')}</nav>`;
 }

@@ -91,6 +91,12 @@ internal sealed partial class CreatorDesk
     /// <summary>作者別と作者のページの間を行き来している間は、読み直さない。ほかの画面へ移ったら、次に戻ったときに（その間に保存したものもあるので）。</summary>
     private void OnShellChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ShellViewModel.EventState) && IsLoaded)
+        {
+            Book.SetEvents(shell.EventState);
+            Book.Arrange();
+            RaiseArranged(toTop: false);
+        }
         if (e.PropertyName != nameof(ShellViewModel.SelectedNav))
             return;
         if (!shell.IsAuthorView)

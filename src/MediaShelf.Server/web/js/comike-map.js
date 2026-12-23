@@ -1,8 +1,8 @@
-// コミケモードの配置図（2026-12-16）。スマホでは広さが要るので、画面いっぱいに出す。PC の配置図（ComikeMapView）と同じデータ・同じ決まりで描く。
+// 即売会の配置図（2026-12-16。コミケ以外は、PC が場所の番号から描いた地図）。スマホでは広さが要るので、画面いっぱいに出す。PC の配置図（ComikeMapView）と同じデータ・同じ決まりで描く。
 // - 指で動かす・2 本指かダブルタップで大きく・右下のボタンで 大きく／小さく／全体。机を押すと下にサークルの小さなカード、もう一度押すと詳しい画面
 // - お気に入りは行きたさの色、作者別の人は緑。全体を見ているときは見つけられる大きさの丸、大きくすると机ごと塗って番号と a・b を書く
 import { net } from './api.js';
-import { comike, loadAll, loadMap } from './comike-data.js';
+import { comike, loadAll, loadMap, placeKey, placeOf } from './comike-data.js';
 import { V, bindPics, dayText, hallShort, hallName, markHtml, picHtml, pictureOf, remember } from './comike.js';
 import { icon } from './icons.js';
 import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
@@ -10,7 +10,6 @@ import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
 const NUMBER = 0.56;        // 番号の文字（机の奥行きに対して）
 const READABLE = 6.5;       // これより小さい番号は読めないので出さない（px）
 const LARGEST = 64;         // いちばん大きくしたときの、机の奥行き（px）
-const PLACE = /^([東西南北])(\S)(\d{1,2})(ab|a|b)$/;
 const RANK = { must: 3, want: 2, maybe: 1 };
 const FONT = (px, weight = 700) => `${weight} ${px}px "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif`;
 
@@ -49,7 +48,7 @@ class MapScreen {
     this.color = Object.fromEntries([['must', '--must'], ['want', '--want'], ['maybe', '--maybe'], ['known', '--green'], ['ink', '--ink'], ['ink2', '--ink2'], ['ink3', '--ink3'], ['white', '--white'], ['paper', '--paper']].map(([k, v]) => [k, cssColor(v)]));
     this.el = h(`<div class="cmap" role="dialog" aria-label="配置図">
       <div class="cmap-top"><button class="icon-btn" data-act="close" aria-label="戻る">${icon.back()}</button>
-        <div class="seg" role="group" aria-label="日">${comike.board.days.map((d) => `<button data-day="${d.day}" title="${esc(dayText(d.day))}">${d.day}日目</button>`).join('')}</div></div>
+        <div class="seg" role="group" aria-label="日"${comike.board.days.length < 2 ? ' hidden' : ''}>${comike.board.days.map((d) => `<button data-day="${d.day}" title="${esc(dayText(d.day))}">${d.day}日目</button>`).join('')}</div></div>
       <div class="chips tight cmap-halls" role="group" aria-label="ホール"></div>
       <div class="cmap-stage"><canvas role="img"></canvas><p class="note cmap-note"></p>
         <div class="cmap-zoom"><button class="icon-btn" data-act="in" aria-label="大きく">${icon.plus(22)}</button><button class="icon-btn" data-act="out" aria-label="小さく">${icon.minus(22)}</button><button class="icon-btn" data-act="fit">全体</button></div></div>
@@ -97,7 +96,7 @@ class MapScreen {
     let map = null, why = '';
     try { map = await loadMap(hall); } catch (e) { why = e.message; }
     if (cur !== this || this.hall !== hall) return;
-    if (!map) { this.note.textContent = why || (net.canReadComike ? 'この回の配置図は PC にありません。PC の「ツール › コミケモード」で、コミケラボから取ってください。' : 'この端末に配置図を保存していません。家の Wi-Fi で一度コミケモードを開くと、会場でも見られます。'); return; }
+    if (!map) { this.note.textContent = why || (net.canReadComike ? 'この回の配置図は PC にありません。PC の「イベント › 即売会」で、一覧を取ってください。' : 'この端末に配置図を保存していません。家の Wi-Fi で一度コミケモードを開くと、会場でも見られます。'); return; }
     this.note.textContent = '';
     this.map = map;
     this.shapes = null;
@@ -115,7 +114,7 @@ class MapScreen {
   /** その日・そのホールの、場所ごとのサークル */
   index() {
     this.at = new Map();
-    const add = (c) => { if (c.day === V.day && c.hall === this.hall && !this.at.has(c.place)) this.at.set(c.place, c); };
+    const add = (c) => { if (c.day === V.day && c.hall === this.hall && !this.at.has(placeKey(c.place))) this.at.set(placeKey(c.place), c); };
     comike.board.circles.forEach(add);
     comike.all?.rows.forEach(add);
     this.marked = [...this.at.values()].filter((c) => c.mark || c.creator).sort((a, b) => (RANK[a.mark] ?? 0) - (RANK[b.mark] ?? 0));
@@ -124,7 +123,7 @@ class MapScreen {
   heads() {
     this.el.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.day) === V.day)));
     const count = (id) => comike.board.circles.filter((c) => c.day === V.day && c.hall === id && (c.mark || c.creator)).length;
-    this.el.querySelector('.cmap-halls').innerHTML = comike.board.halls.map((x) => `<button class="chip" data-hall="${x.id}" aria-pressed="${x.id === this.hall}">${esc(hallShort(x.id))}<span>${count(x.id)}</span></button>`).join('');
+    this.el.querySelector('.cmap-halls').innerHTML = (comike.board.halls.length < 2 ? [] : comike.board.halls).map((x) => `<button class="chip" data-hall="${x.id}" aria-pressed="${x.id === this.hall}">${esc(hallShort(x.id))}<span>${count(x.id)}</span></button>`).join('');
     this.canvas.setAttribute('aria-label', `${hallName(this.hall)}の配置図。${dayText(V.day)}のお気に入りと作者別の人 ${this.marked.length} サークル`);
     replaceHash(`#/comike/map?h=${this.hall}${this.sel ? `&c=${this.sel.id}&see=1` : ''}`);
   }
@@ -184,8 +183,10 @@ class MapScreen {
     this.place();
   }
   deskOf(place) {
-    const p = PLACE.exec(place);
-    return p && this.map ? [this.map.desks.find((d) => d[5] === Number(p[3]) && d[4] === p[2] && !String(d[9]).includes(V.day)), p[4]] : [];
+    const p = placeOf(place);
+    if (!p || !this.map) return [];
+    const block = this.map.area ? p.area + p.block : p.block;
+    return [this.map.desks.find((d) => d[5] === p.number && d[4] === block && !String(d[9]).includes(V.day)), p.side];
   }
   part(c) { const [desk, side] = this.deskOf(c.place); return desk ? partOf(desk, side) : null; }
 
@@ -259,7 +260,7 @@ class MapScreen {
       ctx.beginPath(); ctx.arc(X(part[0] + part[2] / 2), Y(part[1] + part[3] / 2), r, 0, Math.PI * 2); ctx.stroke();
       tags.push([X(part[0] + part[2] / 2) - r, Y(part[1] + part[3] / 2) - r, r * 2, r * 2]);
     }
-    for (const [c, p] of named.reverse()) this.tag(c.place.slice(1), p, X, Y, tags, taken, hit);
+    for (const [c, p] of named.reverse()) this.tag(this.map.area ? c.place : c.place.slice(1), p, X, Y, tags, taken, hit);
   }
   /** お気に入り・作者別の人の机。塗った範囲を返す */
   mark(c, part, X, Y) {
@@ -283,8 +284,8 @@ class MapScreen {
       ctx.fillStyle = col; ctx.font = FONT(size);
       ctx.fillText(`${String(desk[5]).padStart(2, '0')}${s}`, X(p[0] + p[2] / 2), Y(p[1] + p[3] / 2) + 0.5);
     };
-    if (side !== 'ab') {
-      const other = side === 'a' ? 'b' : 'a', o = this.at.get(c.place.slice(0, -1) + other);
+    if (side === 'a' || side === 'b') {
+      const other = side === 'a' ? 'b' : 'a', o = this.at.get(placeKey(c.place).slice(0, -1) + other);
       if (!o?.mark && !o?.creator) {
         const p = partOf(desk, other);
         ctx.fillStyle = desk[8] ? '#CDD3DD' : '#E1E5EB';
@@ -330,9 +331,9 @@ class MapScreen {
     if (best && (map.desk * z < 18 || far === 0)) return best;
     const desk = this.shapes.desks.find(([x, y, w, hh]) => mx >= x && my >= y && mx <= x + w && my <= y + hh);
     if (!desk) return best;
-    const area = this.at.keys().next().value?.[0] ?? '', name = `${area}${desk[4]}${String(desk[5]).padStart(2, '0')}`;
+    const area = this.map.area ? '' : this.at.keys().next().value?.[0] ?? '', name = `${area}${desk[4]}${String(desk[5]).padStart(2, '0')}`;
     const a = partOf(desk, 'a'), inA = mx >= a[0] && my >= a[1] && mx <= a[0] + a[2] && my <= a[1] + a[3];
-    return this.at.get(`${name}ab`) ?? this.at.get(name + (inA ? 'a' : 'b')) ?? null;
+    return this.at.get(`${name}ab`) ?? this.at.get(name + (inA ? 'a' : 'b')) ?? this.at.get(name) ?? null;
   }
   select(c) {
     this.sel = c;

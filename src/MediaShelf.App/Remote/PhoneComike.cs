@@ -47,17 +47,17 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
 
     static string? VersionOf(ComikeFiles files) => files.FetchedAt is { } at ? at.ToUniversalTime().Ticks.ToString("x") : null;
 
-    public IReadOnlyList<string> Events()
+    public IReadOnlyList<ComikeBoardEvent> Events()
     {
         try
         {
             if (OpenStore() is not { } store)
                 return [];
-            var events = store.GetComikeEvents();
             // お気に入りがまだなくても、PC が一覧を取っていれば見られる
-            if (!events.Contains(ComikePage.DefaultEvent, StringComparer.OrdinalIgnoreCase) && Files(ComikePage.DefaultEvent).HasData)
-                events.Add(ComikePage.DefaultEvent);
-            return events;
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var events = ComikeFiles.EventsIn(_root, today).Where(e => Files(e.Id).HasData).ToList();
+            events.AddRange(store.GetComikeEvents().Where(id => !events.Exists(e => e.Id.Equals(id, StringComparison.OrdinalIgnoreCase))).Select(id => Files(id).Info));
+            return [.. ComikeFiles.Sorted(events, today).Select(e => new ComikeBoardEvent(e.Id, e.Title, e.DateSpan))];
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
@@ -90,30 +90,30 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
     static T Guarded<T>(Func<T> read)
     {
         try { return read(); }
-        catch (SqliteException ex) { throw new IOException($"コミケモードのデータを読み書きできません（{ex.Message}）", ex); }
+        catch (SqliteException ex) { throw new IOException($"即売会のデータを読み書きできません（{ex.Message}）", ex); }
     }
 
     public ComikeBoard Board(string eventId) => Guarded(() => ReadBoard(eventId));
 
     ComikeBoard ReadBoard(string eventId)
     {
-        var info = Comike.Event(eventId);
+        var info = Files(eventId).Info;
         var all = Load(eventId);
         var context = new Pictures(this, eventId);
         var (favorites, creators) = OpenStore() is { } store ? (store.GetComikeFavorites(eventId), store.GetCreators()) : ([], []);
         var names = creators.ToDictionary(c => c.Id, c => c.Name);
         var known = new Dictionary<long, string>();
-        foreach (var (creator, circle) in ComikeCreators.Attending(creators, all.Circles.Count > 0 ? all.Circles : favorites.Select(f => f.Circle)))
+        foreach (var (creator, circle) in ComikeCreators.Attending(creators, all.Circles.Count > 0 ? all.Circles : favorites.Select(f => f.Circle), OpenStore()?.GetWrongEventLinks(eventId)))
             known.TryAdd(circle.Id, creator.Name);
         var circles = favorites.Select(f => (f.Circle, Favorite: (ComikeFavorite?)f)).ToList();
         var marked = favorites.Select(f => f.Circle.Id).ToHashSet();
         circles.AddRange(known.Keys.Where(id => !marked.Contains(id)).Select(id => all.ById.GetValueOrDefault(id)).OfType<ComikeCircle>().Select(c => (c, (ComikeFavorite?)null)));
         var view = _view.Load();
-        return new(eventId, [.. Enumerable.Range(1, Comike.DayCount).Select(d => new ComikeBoardDay(d, d <= info.Days.Count ? info.Days[d - 1] : null))],
-            [.. Comike.Halls.Select(h => new ComikeBoardHall(h.Key, h.Name))],
+        return new(eventId, [.. Enumerable.Range(1, info.DayCount).Select(d => new ComikeBoardDay(d, d <= info.Days.Count ? info.Days[d - 1] : null))],
+            [.. info.Halls.Select(h => new ComikeBoardHall(h.Key, h.Name))],
             [.. circles.OrderBy(c => c.Circle, ComikeCircleOrder.Instance).Select(c => ToBoard(eventId, c.Circle, c.Favorite,
                 c.Favorite?.CreatorId is { } id && names.GetValueOrDefault(id) is { } name ? name : known.GetValueOrDefault(c.Circle.Id), context))],
-            all.Circles.Count, all.Version.Length > 0 ? all.Version : null, view.BlurEnabled && view.BlurFrom <= AgeRating.R18);
+            all.Circles.Count, all.Version.Length > 0 ? all.Version : null, view.BlurEnabled && view.BlurFrom <= AgeRating.R18) { Title = info.Title };
     }
 
     public IReadOnlyList<ComikeBoardRow> Rows(string eventId) =>
@@ -134,7 +134,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             return null;
         var creators = OpenStore()?.GetCreators() ?? [];
         var creator = favorite?.CreatorId is { } id ? creators.FirstOrDefault(c => c.Id == id) : null;
-        return ToBoard(eventId, circle, favorite, (creator ?? ComikeCreators.Attending(creators, [circle]).Select(a => a.Creator).FirstOrDefault())?.Name, new Pictures(this, eventId));
+        return ToBoard(eventId, circle, favorite, (creator ?? ComikeCreators.Attending(creators, [circle], OpenStore()?.GetWrongEventLinks(eventId)).Select(a => a.Creator).FirstOrDefault())?.Name, new Pictures(this, eventId));
     }
 
     ComikeBoardCircle ToBoard(string eventId, ComikeCircle c, ComikeFavorite? favorite, string? creator, Pictures pictures) =>
@@ -146,6 +146,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             Links = [.. ComikePage.SitesOf(eventId, c).Select(s => new ComikeBoardLink(s.Kind, s.Label, s.Url))],
             Works = [.. WorksOf(c).Select(w => new ComikeBoardWork(w.Site, Comike.SiteName(w.Site), w.Url, w.Adult, pictures.HasWork(w)))],
             Menus = c.Menus,
+            Shots = pictures.ShotsOf(c.Id),
             Cut = pictures.CutVersion(c.Id),
             Mark = favorite is null ? ComikeMark.None : (ComikeMark)(int)favorite.Priority,
             Memo = favorite?.Memo,
@@ -159,6 +160,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
     {
         readonly Dictionary<string, string> cuts = new(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> thumbs = new(StringComparer.OrdinalIgnoreCase);
+        readonly ILookup<string, string> menus;
         readonly ThumbnailCache cache;
 
         public Pictures(PhoneComike owner, string eventId)
@@ -168,6 +170,11 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
             if (Directory.Exists(files.CutFolder))
                 foreach (var file in new DirectoryInfo(files.CutFolder).EnumerateFiles("*.png"))
                     cuts[Path.GetFileNameWithoutExtension(file.Name)] = $"{file.LastWriteTimeUtc.Ticks:x}-{file.Length:x}";
+            // 名前は「サークルの番号-何枚目.jpg」
+            menus = (Directory.Exists(files.MenuFolder) ? new DirectoryInfo(files.MenuFolder).EnumerateFiles("*-*.jpg") : [])
+                .Select(f => (Parts: Path.GetFileNameWithoutExtension(f.Name).Split('-'), Version: $"{f.LastWriteTimeUtc.Ticks:x}"))
+                .Where(f => f.Parts.Length == 2 && int.TryParse(f.Parts[1], out _)).OrderBy(f => int.Parse(f.Parts[1], System.Globalization.CultureInfo.InvariantCulture))
+                .ToLookup(f => f.Parts[0], f => $"{f.Parts[1]}-{f.Version}");
             if (Directory.Exists(files.ThumbFolder))
                 foreach (var file in new DirectoryInfo(files.ThumbFolder).EnumerateFiles("*.img"))
                     thumbs.Add(file.Name);
@@ -175,10 +182,14 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
 
         public string? CutVersion(long circleId) => cuts.GetValueOrDefault(circleId.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
+        public IReadOnlyList<string> ShotsOf(long circleId) => [.. menus[circleId.ToString(System.Globalization.CultureInfo.InvariantCulture)]];
+
         public bool HasWork(ComikeWork work) => thumbs.Contains(Path.GetFileName(cache.PathFor(work.Site, ComikeThumbnails.IdOf(work))));
     }
 
     public string? CutFile(string eventId, long circleId) => Files(eventId) is var files && files.HasCut(circleId) ? files.CutPath(circleId) : null;
+
+    public string? MenuFile(string eventId, long circleId, int number) => Files(eventId).MenusOf(circleId).FirstOrDefault(p => p.EndsWith($"-{number}.jpg", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>作品の絵。PC のコミケモードと同じ置き場所・同じ取り方（端末で見えているものだけ、そのページを Referer にして 1 枚）。</summary>
     public async Task<string?> WorkImageAsync(string eventId, long circleId, string key, CancellationToken ct)
@@ -195,9 +206,10 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
 
     public JsonObject? Map(string eventId, string hall)
     {
-        if (Comike.Halls.All(h => h.Key != hall))
+        var files = Files(eventId);
+        if (files.Info.Halls.All(h => h.Key != hall))
             return null;
-        try { return Files(eventId).LoadMap(hall) is { } map ? MapJson(map) : null; }
+        try { return (files.Info.IsComike ? files.LoadMap(hall) : EventMap.Of(Load(eventId).Circles)) is { } map ? MapJson(map) : null; }
         catch (Exception ex) when (ex is IOException or FormatException) { return null; }
     }
 
@@ -217,6 +229,7 @@ internal sealed class PhoneComike(string dataFolder) : IComike, IDisposable
         {
             ["view"] = Row(map.View.X, map.View.Y, map.View.Width, map.View.Height),
             ["desk"] = map.DeskSize,
+            ["area"] = map.HasArea,
             ["desks"] = new JsonArray([.. map.Desks.Select(d => Row(d.Rect.X, d.Rect.Y, d.Rect.Width, d.Rect.Height, d.Block, d.Number, d.Stacked, d.Reversed, d.Wall, d.OffDays))]),
             ["labels"] = new JsonArray([.. map.Labels.Select(l => Row(l.Center.X, l.Center.Y, l.Size, l.Text))]),
             ["buildings"] = Shapes(map.Buildings),

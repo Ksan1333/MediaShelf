@@ -9,7 +9,7 @@ namespace MediaShelf.Remote.Tests;
 /// </summary>
 public sealed class DevComike : IComike
 {
-    public const string Event = "C109";
+    public const string Event = "C109", Other = "架空オンリー3";
 
     private static readonly (string Id, string Name, string Area, string[] Blocks)[] HallList =
     [
@@ -24,7 +24,7 @@ public sealed class DevComike : IComike
     private static readonly string[] Genres = ["創作(少年)", "創作(少女)", "ゲーム(その他)", "アニメ(その他)", "同人ソフト", "評論・情報", "オリジナル雑貨", "鉄道・旅行・メカミリ"];
     private static readonly string[] OriginalNames = ["架空の作品い", "架空の作品ろ", "架空の作品は"];
 
-    private readonly List<ComikeBoardCircle> _circles = [];
+    private readonly List<ComikeBoardCircle> _circles = [], _others = [];
     private readonly Dictionary<long, (ComikeMark Mark, string? Memo)> _marks = [];
     private readonly Dictionary<long, string> _creators = [];
     private readonly Dictionary<long, string> _cuts = [];
@@ -69,6 +69,16 @@ public sealed class DevComike : IComike
                             _circles.Add(One(id++, day, hall, $"{area}{block}{n:00}{side}"));
             }
         }
+        // もう 1 つの催し（1 日・会場 1 つ・場所は「A01a」の形。PC が場所の番号から描いた地図）
+        foreach (var block in OtherBlocks)
+            for (var n = 1; n <= 24; n++)
+                foreach (var side in new[] { "a", "b" })
+                    _others.Add(One(70_000_000L + _others.Count, 1, "all", $"{block}{n:00}{side}") with { Links = [], Works = [], Menus = [], Shots = _others.Count % 15 == 0 ? ["1-1"] : [] });
+        for (var k = 0; k < _others.Count; k++)
+        {
+            if (k % 15 == 0) _marks[_others[k].Id] = ((ComikeMark)(k % 3 + 1), null);
+            if (k % 22 == 3) _creators[_others[k].Id] = _others[k].Author;
+        }
         // 2 日目の西を多めに（本物のお気に入りも、日とホールでかたよる）
         var i = 0;
         foreach (var c in _circles.Where((c, k) => (k * 7919L + c.Day * 31) % (c is { Hall: "west12", Day: 2 } ? 13 : 89) == 0))
@@ -111,23 +121,31 @@ public sealed class DevComike : IComike
         return c with { Mark = mark, Memo = memo, Creator = _creators.GetValueOrDefault(c.Id), Cut = _cuts.ContainsKey(c.Id) ? "1" : null };
     }
 
-    public IReadOnlyList<string> Events() => [Event];
+    private static readonly string[] OtherBlocks = ["A", "B", "C", "D", "E", "F"];
+
+    private List<ComikeBoardCircle> Of(string eventId) => eventId == Other ? _others : _circles;
+
+    public IReadOnlyList<ComikeBoardEvent> Events() => [new(Event, Event, "2026/12/29〜31"), new(Other, "架空オンリー 3", "2027/2/14")];
+
+    public string? MenuFile(string eventId, long circleId, int number) => eventId == Other && number == 1 && _others.Any(c => c.Id == circleId && c.Shots.Count > 0) ? _pictures[circleId % _pictures.Length] : null;
 
     public ComikeBoard Board(string eventId)
     {
         lock (_lock)
         {
+            if (eventId == Other)
+                return new(Other, [new(1, new(2027, 2, 14))], [new("all", "会場")], [.. _others.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _others.Count, "v2", false) { Title = "架空オンリー 3" };
             return new(Event, [new(1, new(2026, 12, 29)), new(2, new(2026, 12, 30)), new(3, new(2026, 12, 31))], [.. HallList.Select(h => new ComikeBoardHall(h.Id, h.Name))],
                 [.. _circles.Where(c => _marks.ContainsKey(c.Id) || _creators.ContainsKey(c.Id)).Select(WithMark)], _circles.Count, "v1", false);
         }
     }
 
     public IReadOnlyList<ComikeBoardRow> Rows(string eventId) =>
-        [.. _circles.OrderBy(c => c.Day).Select(c => new ComikeBoardRow(c.Id, c.Day, c.Hall, c.Place, c.Name, c.Author, c.Genre, c.Adult, c.X, c.Originals))];
+        [.. Of(eventId).OrderBy(c => c.Day).Select(c => new ComikeBoardRow(c.Id, c.Day, c.Hall, c.Place, c.Name, c.Author, c.Genre, c.Adult, c.X, c.Originals))];
 
     public ComikeBoardCircle? Circle(string eventId, long circleId)
     {
-        lock (_lock) return _circles.FirstOrDefault(c => c.Id == circleId) is { } c ? WithMark(c) : null;
+        lock (_lock) return Of(eventId).FirstOrDefault(c => c.Id == circleId) is { } c ? WithMark(c) : null;
     }
 
     public string? CutFile(string eventId, long circleId) => _cuts.GetValueOrDefault(circleId);
@@ -147,7 +165,7 @@ public sealed class DevComike : IComike
     {
         lock (_lock)
         {
-            if (_circles.All(c => c.Id != circleId)) return null;
+            if (Of(eventId).All(c => c.Id != circleId)) return null;
             var had = _marks.TryGetValue(circleId, out var now);
             if (change.Mark is ComikeMark.None)
             {
@@ -166,7 +184,9 @@ public sealed class DevComike : IComike
     /// <summary>背中合わせの 2 列を 1 ブロックにして並べる。上の段は右から左へ番号が続き、いちばん上のブロックは壁ぎわ。</summary>
     public JsonObject? Map(string eventId, string hall)
     {
-        if (HallList.FirstOrDefault(h => h.Id == hall) is not { Id: not null } info) return null;
+        var other = eventId == Other && hall == "all";
+        (string Id, string Name, string Area, string[] Blocks) info = other ? ("all", "会場", "", OtherBlocks) : HallList.FirstOrDefault(h => h.Id == hall);
+        if (info.Id is null) return null;
         const double desk = 28, wide = 26;
         var (desks, labels) = (new JsonArray(), new JsonArray());
         static JsonArray Row(params object[] v) => new([.. v.Select(x => x switch { string s => JsonValue.Create(s), double d => JsonValue.Create(d), int i => (JsonNode)JsonValue.Create(i), _ => (JsonNode)x })]);
@@ -187,6 +207,7 @@ public sealed class DevComike : IComike
         {
             ["view"] = Row(0.0, 0.0, width, height),
             ["desk"] = desk,
+            ["area"] = other,
             ["desks"] = desks,
             ["labels"] = labels,
             ["buildings"] = new JsonArray(Box(20, 20, width - 40, 16), Box(20, 20, 16, height - 40), Box(width - 36, 20, 16, height - 40), Box(20, height - 36, width * 0.4, 16), Box(width * 0.6, height - 36, width * 0.4 - 20, 16)),

@@ -249,6 +249,7 @@ public sealed partial class CollectView : UserControl
                     mover.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
                 creatorTools.RaiseChanged();
                 shell.RestartShopNews(); // 登録した作者の店を探す
+                shell.RestartEvents();
             };
             return page;
         };
@@ -615,7 +616,7 @@ public sealed partial class CollectView : UserControl
     }
 
     /// <summary>サイトの画面の「作者に登録」。登録済みなら、その作者のページを出す。</summary>
-    void RegisterCreator(string url, string? title) => CreatorsOf(Holder)?.RegisterFromPage(url, title);
+    void RegisterCreator(string url, string? title, bool cosplayer) => CreatorsOf(Holder)?.RegisterFromPage(url, title, cosplayer);
 
     /// <summary>
     /// 作者別・作者のページから URL を開く。対応サイトはそのサイトの画面、ほかはいつものブラウザー。開いた最初のページで「戻る」を押すと、元の画面（その作者のページ）に戻る。
