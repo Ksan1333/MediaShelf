@@ -181,9 +181,9 @@ public sealed partial class ShellViewModel
         var start = fromStart ? 0 : (at ?? progress?.PositionMs ?? 0) / 1000.0;
         if (!StartPlayer(row, items, index, start, i => i))
             return;
-        StatusText = start > 0 || index > 0
+        Note(start > 0 || index > 0
             ? $"「{row.Title}」を{(items.Count > 1 ? $" {index + 1} 曲目の" : "")} {PlayerViewModel.Clock(start)} から再生します{(at is null ? "（続きから）" : "")}"
-            : $"「{row.Title}」を再生します";
+            : $"「{row.Title}」を再生します");
     }
 
     /// <summary>動画を開いている間、保存の書き込みを待たせる長さの上限。</summary>
@@ -352,7 +352,7 @@ public sealed partial class ShellViewModel
             return;
         }
         if (auto)
-            StatusText = $"次の作品「{works[index].Title}」へ進みます";
+            Note($"次の作品「{works[index].Title}」へ進みます");
         if (IsLoose(works[index].Work))
             await OpenLooseRowAsync(works[index]);
         else

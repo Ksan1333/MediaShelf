@@ -293,7 +293,7 @@ public partial class ShellViewModel
             StatusText = $"「{name}」を読めませんでした";
             return;
         }
-        StatusText = $"「{name}」を開きました";
+        Note($"「{name}」を開きました");
         if (_dialogs.ShowText(text))
             await OpenOutsideAsync(path, name, null);
     }
@@ -317,7 +317,7 @@ public partial class ShellViewModel
         if (category == FileCategory.Image && _viewerList?.FirstOrDefault(r => IsLoose(r.Work) && string.Equals(r.Work.SourcePath, path, StringComparison.OrdinalIgnoreCase)) is { } listed)
         {
             OpenImages(listed);
-            StatusText += "・ライブラリの外のファイル";
+            Note(StatusText + "・ライブラリの外のファイル");
             return;
         }
         if (category == FileCategory.Image)
@@ -333,7 +333,7 @@ public partial class ShellViewModel
                 return;
             var opened = post.Find(r => string.Equals(r.Work.SourcePath, path, StringComparison.OrdinalIgnoreCase)) ?? post[0];
             OpenImages(opened, post, label);
-            StatusText += "・ライブラリの外のファイル";
+            Note(StatusText + "・ライブラリの外のファイル");
             return;
         }
         var (images, media) = isFolder
@@ -358,7 +358,7 @@ public partial class ShellViewModel
                 : title)).ToList();
             if (StartPlayer(row, items, 0, 0, _ => null))
             {
-                StatusText = $"「{title}」を再生します（ライブラリの外のファイル）";
+                Note($"「{title}」を再生します（ライブラリの外のファイル）");
                 if (withSiblings && !isFolder)
                     await ListLooseSiblingsAsync(row);
             }
@@ -553,6 +553,6 @@ public partial class ShellViewModel
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
-        StatusText = $"「{row.Title}」{VolumeText(viewer)}を開きました（ライブラリの外のファイル）";
+        Note($"「{row.Title}」{VolumeText(viewer)}を開きました（ライブラリの外のファイル）");
     }
 }

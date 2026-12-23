@@ -228,9 +228,9 @@ public sealed partial class ShellViewModel
             await MergeScannedAsync(scanned, roots: true);
             if (auto is not null)
             {
-                // 開いたフォルダーの自動の読み直し（2026-11-13）: 増えた・消えたものがあったときだけ知らせる
+                // 開いたフォルダーの自動の読み直し（2026-11-13）: 増えた・消えたものは一覧に出るので、トーストには出さない
                 if (added > 0 || missing > 0)
-                    StatusText = $"「{auto}」の変化を読み込みました（新規 {added:N0}、見つからない {missing:N0}）";
+                    Note($"「{auto}」の変化を読み込みました（新規 {added:N0}、見つからない {missing:N0}）");
             }
             else
                 StatusText = $"走査完了: 作品 {works:N0}（新規 {added:N0}、見つからない {missing:N0}）・問題 {issues:N0} 件"

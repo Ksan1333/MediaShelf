@@ -418,7 +418,7 @@ public sealed partial class ShellViewModel
         Viewer = viewer;
         SetViewerCurrent(row);
         EndViewedSwap();
-        StatusText = $"「{row.Title}」を開きました（{index + 1} / {rows.Count}）";
+        Note($"「{row.Title}」を開きました（{index + 1} / {rows.Count}）");
     }
 
     /// <summary>画像のフルパス（ライブラリの外の画像はそのパス。ドライブが接続されていなければ null）。</summary>

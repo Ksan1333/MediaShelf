@@ -117,6 +117,8 @@ public static class DemoKiln
                 if (Enum.TryParse<PromptsPage.Tab>(tab, out var prompts))
                     p.Open(prompts);
                 await p.Loading;
+                if (tab == nameof(PromptsPage.Tab.Library))
+                    p.PickRow(0); // 記事を 1 つ開いて、中の 1 つを選んだところ
                 if (tab == "近い画像")
                     p.PickRow(1);
                 await p.SideLoading;
@@ -132,7 +134,7 @@ public static class DemoKiln
         var items = Enumerable.Range(1, 40).Select(i => new LibraryPrompt($"架空の灯台 {i:00}", i % 2 == 0 ? "架空の海辺のプロンプト集" : "架空の服のプロンプト集", $"https://example.com/{i}", [i % 4 < 2 ? "長い文" : "単語"],
             i % 2 == 0 ? $"A lighthouse on a cliff at dusk, number {i}, calm sea, soft light." : $"[Outfit] A thick grey sweater and a long wool coat, variation {i}. [Pose] Standing by a window.")
         {
-            Genre = i > 36 ? "" : i % 2 == 0 ? "背景・場所" : i % 3 == 0 ? "服：和服・民族衣装" : "服：全身コーデ",
+            Genre = i > 36 ? "" : i % 2 == 0 ? "画面づくり：背景・場所" : i % 3 == 0 ? "服・小物：和服・民族衣装" : "服・小物：全身コーデ",
             Images = i % 5 == 0 ? [] : [.. Enumerable.Range(1, i % 4 + 1).Select(n => $"https://example.com/{i}-{n}.png")], Shared = i % 3 == 0,
         }).ToList();
         foreach (var item in items)

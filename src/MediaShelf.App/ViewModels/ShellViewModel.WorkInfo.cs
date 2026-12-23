@@ -226,7 +226,7 @@ public sealed partial class ShellViewModel
             SpeechFilter = SpeechFilter.All;
             ClearMediaFilters();
             OpenTagView(tag.Name);
-            StatusText = $"タグ「{tag.Name}」の作品を出しています";
+            Note($"タグ「{tag.Name}」の作品を出しています");
             return;
         }
         SearchText = "";
@@ -240,6 +240,6 @@ public sealed partial class ShellViewModel
         ResetShown();
         SelectedNav = nav;
         ShowTagJump(tag.Name); // v0.69.1: グループに分けず平らに並べる
-        StatusText = $"「{nav.Label}」でタグ「{tag.Name}」の作品を出しています";
+        Note($"「{nav.Label}」でタグ「{tag.Name}」の作品を出しています");
     }
 }

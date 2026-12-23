@@ -18,7 +18,7 @@ public partial class ShellView
     private void InitCovers()
     {
         AudioSheet.OutChanged += UpdateCovers;
-        FrameworkElement[] parts = [Activity.Card, ExternalDropPill];
+        FrameworkElement[] parts = [Activity.Card, Toast.Card, ExternalDropPill];
         BrowserFrame.SetCovers(CollectHost, parts);
         BrowserFrame.SetCovers(ComikeHost, parts);
     }

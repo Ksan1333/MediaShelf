@@ -167,7 +167,7 @@ public sealed partial class ShellViewModel
         var lookup = (defaults ?? []).Select((item, i) => (item.Path, i))
             .ToDictionary(x => x.Path, x => x.i, StringComparer.OrdinalIgnoreCase);
         if (StartPlayer(row, items, index, 0, i => lookup.TryGetValue(items[i].Path, out var at) ? at : null))
-            StatusText = $"「{row.Title}」の {items[index].Title} を再生します";
+            Note($"「{row.Title}」の {items[index].Title} を再生します");
     }
 
     /// <summary>既定の版の保存（再生を始める前に待つ）。</summary>

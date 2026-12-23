@@ -741,7 +741,11 @@ public static class SnapshotScenario
             }
             shell.LoadAllThumbnails();
             if (options.Demo)
-                shell.StatusText = "デモ: 架空のライブラリを表示しています";
+                shell.Note("デモ: 架空のライブラリを表示しています");
+            if (options.Dialog == "toast") // 2026-12-23: 操作の結果の知らせ（どの画面にも重ねられる）
+                shell.StatusText = "「架空の短編 第3巻」ほか 12 件をごみ箱へ移しました（Ctrl+Z で元に戻せます）";
+            if (options.Dialog == "toast-details")
+                shell.SetStatus("完全バックアップ: コピー 1,204 件・置き換え 18 件・できなかったもの 3 件。「E:\\架空の控え」に残しました。できなかったファイルは、次のバックアップでもう一度試します", ["架空の動画.mp4: 使用中です"]);
             if (options.Dialog?.StartsWith("data-cleanup", StringComparison.Ordinal) == true)
                 shell.SeedCleanup(done: options.Dialog == "data-cleanup-done", records: options.Dialog != "data-cleanup"); // 2026-12-15: データの掃除（--page 設定 --settings-tab データ）
             if (options.Dialog == "backup-progress")

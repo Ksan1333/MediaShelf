@@ -21,7 +21,7 @@ public sealed record LibraryPrompt(
     [JsonIgnore]
     public string Site { get; init; } = "";
 
-    /// <summary>ジャンル（「服：和服」のように「：」で大きな分け方を付けられる）。</summary>
+    /// <summary>ジャンル（「服：和服」のように「：」で見出しを付けられる）。</summary>
     [JsonPropertyName("genre")]
     public string Genre { get; init; } = "";
 
@@ -46,7 +46,11 @@ public static class PromptLibrary
     /// <summary>ジャンルと件数。大きな分け方（「：」の前）が同じものを隣に並べ、多い順。「そのほか」は最後。</summary>
     public static IReadOnlyList<(string Genre, int Count)> Genres(IEnumerable<LibraryPrompt> prompts) =>
         [.. prompts.GroupBy(p => p.Genre).Select(g => (Genre: g.Key, Count: g.Count())).GroupBy(g => g.Genre.Split('：')[0])
-            .OrderBy(g => g.Key == OtherGenre).ThenByDescending(g => g.Sum(x => x.Count)).SelectMany(g => g.OrderByDescending(x => x.Count))];
+            .OrderBy(g => g.Key == OtherGenre).ThenByDescending(g => g.Sum(x => x.Count)).SelectMany(g => g.OrderBy(x => x.Genre == OtherGenre).ThenByDescending(x => x.Count))];
+
+    /// <summary>ジャンルを、見出しと名前に分ける（「服：和服」→ 服・和服）。見出しのないジャンルは、ほかに見出しがあれば「そのほか」の中に入れる。</summary>
+    public static (string Group, string Name) Split(string genre, bool anyGroup) =>
+        genre.IndexOf('：') is > 0 and var at ? (genre[..at], genre[(at + 1)..]) : (anyGroup ? OtherGenre : "", genre);
 
     private sealed record Source([property: JsonPropertyName("name")] string? Name, [property: JsonPropertyName("items")] LibraryPrompt?[]? Items);
 

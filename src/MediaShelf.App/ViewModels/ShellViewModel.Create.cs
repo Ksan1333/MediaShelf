@@ -233,11 +233,12 @@ public sealed partial class ShellViewModel
         if (item.IsActive || !_watchedDownloads.Remove(item))
             return;
         item.PropertyChanged -= OnDownloadChanged;
+        if (item.State is not ("done" or "error"))
+            return; // 止めた・まだ終わっていない
         StatusText = item.State switch
         {
             "done" => item.IsRefs ? $"参考画像を{item.Received:N0}枚保存しました" : $"「{item.Name}」を ComfyUI に置きました",
-            "error" => $"「{item.Name}」を保存できませんでした: {item.Detail}",
-            _ => StatusText,
+            _ => $"「{item.Name}」を保存できませんでした: {item.Detail}",
         };
     }
 

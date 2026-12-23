@@ -1,10 +1,14 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Creating;
 using Microsoft.Data.Sqlite;
@@ -16,10 +20,31 @@ public sealed record PromptRow(object Data, string Title, string Side, string Te
 {
     /// <summary>一覧には出さないが、検索では見るもの。</summary>
     public string Also { get; init; } = "";
+
+    /// <summary>左の字下げ（記事の見出しの下に並べるとき）。</summary>
+    public Thickness Inset { get; init; }
 }
 
-/// <summary>参考プロンプトのジャンル・記事の 1 行（Key が null なら、すべて）。</summary>
-public sealed record GenreRow(string? Key, string Name, int Count)
+/// <summary>参考プロンプトの記事の見出し。開いている間だけ、中のプロンプトを下に並べる。</summary>
+/// <param name="genre">ジャンル（ジャンルを選んでいるときは空）。</param>
+public sealed partial class PromptHead(string article, string genre, IReadOnlyList<PromptRow> rows) : ObservableObject
+{
+    public string Article { get; } = article;
+
+    public string Genre { get; } = genre;
+
+    public IReadOnlyList<PromptRow> Rows { get; } = rows;
+
+    public int Count => Rows.Count;
+
+    [ObservableProperty]
+    public partial bool IsOpen { get; set; }
+
+    public override string ToString() => $"{Article}（{Count:N0}）"; // 読み上げの名前
+}
+
+/// <summary>参考プロンプトのジャンルの 1 行（Key が null なら、すべて）。</summary>
+public sealed record GenreRow(string? Key, string Name, int Count, string Group = "")
 {
     public string Line => $"{Name}（{Count:N0}）";
 }
@@ -55,7 +80,7 @@ public partial class PromptsPage : UserControl, ICreatePage
             button.Checked += (_, _) =>
             {
                 SaveIfDirty();
-                (_tab, _tag, _genre, _article) = (tab, null, null, null);
+                (_tab, _tag, _genre) = (tab, null, null);
                 Loading = LoadAsync(null);
             };
             Tabs.Children.Add(button);
@@ -72,14 +97,21 @@ public partial class PromptsPage : UserControl, ICreatePage
     internal IReadOnlyList<PromptRow> Rows => _rows;
 
     /// <summary>一覧の行を選ぶ（テスト・見本の画面）。</summary>
-    internal void PickRow(int at) => List.SelectedIndex = at;
+    internal void PickRow(int at)
+    {
+        if (_tab == Tab.Library && _heads.FirstOrDefault(h => !h.IsOpen && h.Rows.Contains(_rows[at])) is { } head)
+            Toggle(head);
+        List.SelectedItem = _rows[at];
+    }
 
     /// <summary>読み直す・タグで絞る・今出ている数（テスト用）。</summary>
-    internal Task ReloadAsync() => Loading = LoadAsync(Selected?.Data);
+    internal Task ReloadAsync() => Loading = LoadAsync(Now);
 
     internal void PickTag(string tag) => TagRow.Children.OfType<RadioButton>().First(b => b.Content as string == tag).IsChecked = true;
 
     internal int ShownRows => List.Items.Count;
+
+    internal IReadOnlyList<PromptHead> Heads => _heads;
 
     internal void Open(Tab tab) => ((RadioButton)Tabs.Children[(int)tab]).IsChecked = true;
 
@@ -97,7 +129,7 @@ public partial class PromptsPage : UserControl, ICreatePage
             }
         }
         if (!_dirty)
-            Loading = LoadAsync(Selected?.Data);
+            Loading = LoadAsync(Now);
     }
 
     /// <summary>「キャラクター」のタブは、作ったものがあるか、開いているときだけ出す（2026-12-19 ユーザー決定。はじめの 1 人は「生成」の「キャラクターを足す」から作る）。</summary>
@@ -122,6 +154,11 @@ public partial class PromptsPage : UserControl, ICreatePage
     private void OnModels() => _modelsStale = true;
 
     private PromptRow? Selected => List.SelectedItem as PromptRow;
+
+    /// <summary>右に出しているもの（参考プロンプトは、記事をしまうと一覧では選ばれていない）。</summary>
+    private object? Now => Selected?.Data ?? (_tab == Tab.Library ? _formData : null);
+
+    private object? _formData;
 
     // ---- 一覧 ----
 
@@ -154,7 +191,7 @@ public partial class PromptsPage : UserControl, ICreatePage
                 var library = await Task.Run(() => PromptLibrary.Read(_hub.Store.DataDir));
                 if (_tab != Tab.Library)
                     return; // 読んでいる間に、ほかのタブへ移った
-                _rows = [.. library.Select(p => new PromptRow(p, p.Title, "", OneLine(p.Prompt)) { Also = p.Article + "\n" + p.Prompt })];
+                _rows = [.. library.Select(p => new PromptRow(p, p.Title, "", OneLine(p.Prompt)) { Also = p.Article + "\n" + p.Prompt, Inset = new Thickness(16, 0, 0, 0) })];
             }
             else
                 _rows = _hub.IsReady ? Read() : [];
@@ -171,7 +208,7 @@ public partial class PromptsPage : UserControl, ICreatePage
 
     // ---- 参考プロンプトのジャンル（2026-12-22 ユーザー希望「ジャンルごとに分けてほしい」） ----
 
-    private string? _genre, _article;
+    private string? _genre;
 
     private void ShowGenres()
     {
@@ -179,28 +216,94 @@ public partial class PromptsPage : UserControl, ICreatePage
         if (_tab != Tab.Library)
             return;
         List<LibraryPrompt> all = [.. _rows.Select(r => r.Data).OfType<LibraryPrompt>()];
-        List<GenreRow> rows = [new(null, "すべて", all.Count), .. PromptLibrary.Genres(all).Select(g => new GenreRow(g.Genre, g.Genre, g.Count))];
+        var genres = PromptLibrary.Genres(all);
+        var grouped = genres.Any(g => g.Genre.Contains('：'));
+        List<GenreRow> rows = [new(null, "すべて", all.Count), .. genres.Select(g => (g, At: PromptLibrary.Split(g.Genre, grouped))).Select(x => new GenreRow(x.g.Genre, x.At.Name, x.g.Count, x.At.Group))];
         if (!rows.Exists(r => r.Key == _genre))
             _genre = null;
         _filling = true;
-        Genres.ItemsSource = GenrePick.ItemsSource = rows;
+        (Genres.ItemsSource, GenrePick.ItemsSource) = (Grouped(rows), Grouped(rows));
         Genres.SelectedItem = GenrePick.SelectedItem = rows.Find(r => r.Key == _genre);
         _filling = false;
-        ShowArticles();
     }
 
-    /// <summary>選んだジャンルの記事（名前の順）。</summary>
-    private void ShowArticles()
+    /// <summary>「服」「人物」などの見出しで分けて並べる（2026-12-23 ユーザー希望「グループ分けして見やすくしてほしい」）。</summary>
+    private static ListCollectionView Grouped(List<GenreRow> rows)
     {
-        List<LibraryPrompt> all = [.. _rows.Select(r => r.Data).OfType<LibraryPrompt>().Where(p => _genre is null || p.Genre == _genre)];
-        List<GenreRow> rows = [.. all.GroupBy(p => p.Article).OrderBy(g => g.Key, StringComparer.CurrentCulture).Select(g => new GenreRow(g.Key, g.Key, g.Count()))];
-        rows.Insert(0, new(null, $"すべての記事 {rows.Count:N0} 本", all.Count));
-        if (!rows.Exists(r => r.Key == _article))
-            _article = null;
+        var view = new ListCollectionView(rows);
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(GenreRow.Group)));
+        return view;
+    }
+
+    // ---- 記事ごとの見出し（2026-12-23） ----
+
+    /// <summary>これ以下に絞れていれば、どの記事も開いて出す。</summary>
+    private const int OpenAllUpTo = 60;
+
+    private IReadOnlyList<PromptHead> _heads = [];
+    private ObservableCollection<object> _lines = [];
+
+    /// <summary>自分で開いた記事（検索・絞り込みをやめても、開いたままにする）。</summary>
+    private readonly HashSet<string> _openArticles = [];
+
+    /// <summary>参考プロンプトを、記事の見出しの下にまとめて並べる。</summary>
+    private void ShowLibrary(List<PromptRow> shown, object? pick)
+    {
+        var order = PromptLibrary.Genres(_rows.Select(r => r.Data).OfType<LibraryPrompt>()).Select((g, i) => (g.Genre, i)).ToDictionary(x => x.Genre, x => x.i);
+        _heads = [.. shown.GroupBy(r => r.Data is LibraryPrompt p ? (p.Genre, p.Article) : default)
+            .OrderBy(g => order.GetValueOrDefault(g.Key.Genre)).ThenBy(g => g.Key.Article, StringComparer.CurrentCulture)
+            .Select(g => new PromptHead(g.Key.Article, _genre is null ? g.Key.Genre : "", [.. g]))];
+        var all = shown.Count <= OpenAllUpTo || _heads.Count == 1;
+        foreach (var head in _heads)
+            head.IsOpen = all || _openArticles.Contains(head.Article);
+        _lines = [.. _heads.SelectMany(h => h.IsOpen ? h.Rows.Prepend<object>(h) : [h])];
+        var row = shown.Find(r => Same(r.Data, pick)) ?? (all ? _heads.FirstOrDefault()?.Rows[0] : null);
         _filling = true;
-        Articles.ItemsSource = rows;
-        Articles.SelectedItem = rows.Find(r => r.Key == _article);
+        List.ItemsSource = _lines;
+        List.SelectedItem = row is not null && _lines.Contains(row) ? row : null;
         _filling = false;
+        _shell.CreateCountText = $"{shown.Count:N0} 件・{_heads.Count:N0} 記事";
+        ShowForm(row?.Data);
+    }
+
+    private void Toggle(PromptHead head)
+    {
+        var at = _lines.IndexOf(head) + 1;
+        if (at == 0)
+            return;
+        head.IsOpen = !head.IsOpen;
+        _filling = true; // しまっても、右の詳細はそのまま
+        if (head.IsOpen)
+        {
+            _openArticles.Add(head.Article);
+            for (var i = 0; i < head.Count; i++)
+                _lines.Insert(at + i, head.Rows[i]);
+        }
+        else
+        {
+            _openArticles.Remove(head.Article);
+            for (var i = head.Count - 1; i >= 0; i--)
+                _lines.RemoveAt(at + i);
+        }
+        _filling = false;
+    }
+
+    private void OnListPressed(object sender, MouseButtonEventArgs e)
+    {
+        if (ItemsControl.ContainerFromElement(List, (DependencyObject)e.OriginalSource) is not ListBoxItem { DataContext: PromptHead head })
+            return;
+        Toggle(head);
+        _filling = true; // 見出しは選ばず、右に出しているものの行を選んだままにする
+        List.SelectedItem = _lines.OfType<PromptRow>().FirstOrDefault(r => Same(r.Data, _formData));
+        _filling = false;
+    }
+
+    private void OnListKey(object sender, KeyEventArgs e)
+    {
+        if (List.SelectedItem is not PromptHead head || !(e.Key is Key.Enter or Key.Space || e.Key == Key.Right && !head.IsOpen || e.Key == Key.Left && head.IsOpen))
+            return;
+        Toggle(head);
+        e.Handled = true;
     }
 
     /// <summary>ジャンルは左に並べ、幅が足りないときは一覧の上の欄にする。</summary>
@@ -209,30 +312,20 @@ public partial class PromptsPage : UserControl, ICreatePage
         var (library, wide) = (_tab == Tab.Library, Both.ActualWidth is 0 or >= 800);
         Genres.Visibility = library && wide ? Visibility.Visible : Visibility.Collapsed;
         GenrePick.Visibility = library && !wide ? Visibility.Visible : Visibility.Collapsed;
-        Articles.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnGenre(object sender, SelectionChangedEventArgs e)
     {
         if (_filling || ((System.Windows.Controls.Primitives.Selector)sender).SelectedItem is not GenreRow row)
             return;
-        (_genre, _article) = (row.Key, null);
+        _genre = row.Key;
         _filling = true;
         Genres.SelectedItem = GenrePick.SelectedItem = row;
         _filling = false;
-        ShowArticles();
-        ShowRows(null);
+        ShowRows(Now);
     }
 
-    private void OnArticle(object sender, SelectionChangedEventArgs e)
-    {
-        if (_filling || Articles.SelectedItem is not GenreRow row)
-            return;
-        _article = row.Key;
-        ShowRows(null);
-    }
-
-    private bool InGenre(PromptRow row) => row.Data is not LibraryPrompt p || (_genre is null || p.Genre == _genre) && (_article is null || p.Article == _article);
+    private bool InGenre(PromptRow row) => row.Data is not LibraryPrompt p || _genre is null || p.Genre == _genre;
 
     private List<PromptRow> Read() => _tab switch
     {
@@ -271,7 +364,7 @@ public partial class PromptsPage : UserControl, ICreatePage
             var chip = new RadioButton { Style = (Style)FindResource("Choice"), Height = 28, Padding = new Thickness(11, 0, 11, 0), Margin = new Thickness(0, 0, 6, 6), GroupName = "PromptTags", Content = tag ?? "すべて", IsChecked = tag == _tag };
             chip.Checked += (_, _) =>
             {
-                var now = SaveBeforeLeaving(Selected?.Data);
+                var now = SaveBeforeLeaving(Now);
                 _tag = tag;
                 ShowRows(now);
             };
@@ -293,6 +386,11 @@ public partial class PromptsPage : UserControl, ICreatePage
         var words = SearchPart.Text.Split([' ', '　'], StringSplitOptions.RemoveEmptyEntries);
         var shown = _rows.Where(r => InGenre(r) && (_tag is null || TagsOf(r).Contains(_tag)))
             .Where(r => words.All(w => r.Title.Contains(w, StringComparison.OrdinalIgnoreCase) || r.Text.Contains(w, StringComparison.OrdinalIgnoreCase) || r.Also.Contains(w, StringComparison.OrdinalIgnoreCase) || TagsOf(r).Any(t => t.Contains(w, StringComparison.OrdinalIgnoreCase)))).ToList();
+        if (_tab == Tab.Library)
+        {
+            ShowLibrary(shown, pick);
+            return;
+        }
         _filling = true;
         List.ItemsSource = shown;
         List.SelectedItem = shown.Find(r => Same(r.Data, pick)) ?? shown.FirstOrDefault();
@@ -304,12 +402,12 @@ public partial class PromptsPage : UserControl, ICreatePage
     private void OnSearch(object sender, TextChangedEventArgs e)
     {
         if (_tab != Tab.Trends)
-            ShowRows(SaveBeforeLeaving(Selected?.Data));
+            ShowRows(SaveBeforeLeaving(Now));
     }
 
     private void OnPicked(object sender, SelectionChangedEventArgs e)
     {
-        if (_filling)
+        if (_filling || List.SelectedItem is PromptHead) // 見出しへ矢印で移っただけなら、右はそのまま
             return;
         var pick = Selected?.Data;
         if (_dirty)
@@ -364,7 +462,7 @@ public partial class PromptsPage : UserControl, ICreatePage
         Side.Children.Clear();
         Bar.Children.Clear();
         PlaceSide();
-        (_save, _dirty) = (null, false);
+        (_save, _dirty, _formData) = (null, false, data);
         _shotsTurn++;
         switch (data)
         {
@@ -376,7 +474,7 @@ public partial class PromptsPage : UserControl, ICreatePage
                 Form.Children.Add(new TextBlock
                 {
                     Style = (Style)FindResource("Sub"), Margin = new Thickness(0, 30, 0, 0), TextAlignment = TextAlignment.Center,
-                    Text = !_hub.IsReady ? "「生成」の準備をすると使えます。" : _rows.Count > 0 ? "合うものがありません。" : _tab switch
+                    Text = !_hub.IsReady ? "「生成」の準備をすると使えます。" : _heads.Count > 0 && _tab == Tab.Library ? "左の記事を開いて、プロンプトを選んでください。" : _rows.Count > 0 ? "合うものがありません。" : _tab switch
                     {
                         Tab.Recipes => "気に入ったプロンプトを保存しておくと、あとから「生成」に入れられます。「＋ 新しく作る」か、「生成」のプロンプトの上と「生成結果」の「保存」で足します。",
                         Tab.Wildcards => "プロンプトに __名前__ と書くと、生成するたびにここの語から1つを選びます。",

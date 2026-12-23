@@ -288,7 +288,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ColumnCount = 5;
         InitScreenTabs(); // v0.71.0: 画面のタブ（2026-11-10 から前回のタブは開かない）
         SelectedNav = NavItems.First(n => n.Label == MediaHubLabel); // v0.69.0: フォルダーがホームの下に来たので、名前で選ぶ
-        StatusText = "フォルダーを追加すると作品を読み込みます";
+        Note("フォルダーを追加すると作品を読み込みます");
         // 読み込んだ値をそのまま書き戻さないよう、最後に設定する
         _settings = settings;
         if (legacyLibraryItems || groupingDefaults)
@@ -445,12 +445,55 @@ public sealed partial class ShellViewModel : ObservableObject
     [ObservableProperty]
     public partial GalleryItem? SelectedItem { get; set; }
 
-    [ObservableProperty]
-    public partial string StatusText { get; set; }
+    /// <summary>
+    /// 操作の結果などの知らせ。画面の下にトースト（<see cref="Views.Toast"/>）で出し、しばらくすると消える（2026-12-23）。
+    /// 同じ文でも、入れるたびに出し直す。画面を見れば分かることは <see cref="Note"/> にする。
+    /// </summary>
+    public string StatusText
+    {
+        get;
+        set
+        {
+            if (field != value)
+            {
+                field = value;
+                if (!_settingStatus)
+                    StatusDetails = [];
+                OnPropertyChanged();
+            }
+            if (_noting)
+                return;
+            if (StatusSaid is { } said)
+                said(value);
+            else
+                _waitingStatus = value;
+        }
+    } = "";
+
+    /// <summary>知らせを出すとき（出す画面がまだなければ、<see cref="TakeWaitingStatus"/> で受け取る）。</summary>
+    internal event Action<string>? StatusSaid;
+
+    private string? _waitingStatus;
+    private bool _noting;
+
+    internal string? TakeWaitingStatus()
+    {
+        var waiting = _waitingStatus;
+        _waitingStatus = null;
+        return waiting;
+    }
+
+    /// <summary>画面を見れば分かること（作品を開いた・タグで絞った など）は、書くだけでトーストには出さない。</summary>
+    internal void Note(string text)
+    {
+        _noting = true;
+        try { StatusText = text; }
+        finally { _noting = false; }
+    }
 
     /// <summary>
-    /// 状態欄の「くわしく」で出す行（2026-11-23 状態欄の文が長くて切れていた）。状態欄には要点だけを出し、くわしくは押して見る。
-    /// 状態欄の文が変わったら消す（SetStatus で一緒に決める）。
+    /// 知らせの「くわしく」で出す行（2026-11-23 状態欄の文が長くて切れていた）。知らせには要点だけを出し、くわしくは押して見る。
+    /// 知らせの文が変わったら消す（SetStatus で一緒に決める）。
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasStatusDetails))]
@@ -460,13 +503,7 @@ public sealed partial class ShellViewModel : ObservableObject
 
     private bool _settingStatus;
 
-    partial void OnStatusTextChanged(string value)
-    {
-        if (!_settingStatus)
-            StatusDetails = [];
-    }
-
-    /// <summary>状態欄に要点を出し、くわしくを「くわしく」で見られるようにする。</summary>
+    /// <summary>知らせに要点を出し、くわしくを「くわしく」で見られるようにする。</summary>
     internal void SetStatus(string summary, IReadOnlyList<string> details)
     {
         _settingStatus = true;
@@ -481,7 +518,7 @@ public sealed partial class ShellViewModel : ObservableObject
         }
     }
 
-    /// <summary>状態欄の「くわしく」。</summary>
+    /// <summary>知らせの「くわしく」。</summary>
     [RelayCommand]
     private void ShowStatusDetails()
     {

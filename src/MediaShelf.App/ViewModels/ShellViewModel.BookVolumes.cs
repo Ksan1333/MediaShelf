@@ -360,7 +360,7 @@ public sealed partial class ShellViewModel
         EndViewedSwap();
         if (library)
             SaveProgress(row.Work, viewer.BookPage);
-        StatusText = $"「{row.Title}」{VolumeText(viewer)}を開きました";
+        Note($"「{row.Title}」{VolumeText(viewer)}を開きました");
         return true;
     }
 

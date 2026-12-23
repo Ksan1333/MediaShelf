@@ -611,6 +611,7 @@ public sealed class CreatePageTests : IDisposable
         page.Open(PromptsPage.Tab.Library);
         Wait(page.Loading);
         Assert.Equal(40, page.Rows.Count);
+        page.PickRow(0);
         Wait(page.SideLoading);
         var side = (Panel)page.FindName("Side"); // 作例は、控えがあれば取りに行かずに出す
         Assert.Equal(2, side.Children.OfType<ShotWall>().Single().Shots.Count);
@@ -620,24 +621,67 @@ public sealed class CreatePageTests : IDisposable
         Assert.Equal("同じ見出しの作例", side.Children.OfType<TextBlock>().First().Text);
         page.PickRow(4);
         Assert.Empty(side.Children);
-        var genres = (ListBox)page.FindName("Genres"); // ジャンル → 記事 で絞る。大きな分け方が同じものは隣、「そのほか」は最後
-        Assert.Equal(["すべて", "服：全身コーデ", "服：和服・民族衣装", "背景・場所", "そのほか"], genres.Items.Cast<GenreRow>().Select(g => g.Name));
+        var genres = (ListBox)page.FindName("Genres"); // 見出しの中のジャンル。「そのほか」は最後
+        Assert.Equal([("", "すべて"), ("服・小物", "全身コーデ"), ("服・小物", "和服・民族衣装"), ("画面づくり", "背景・場所"), ("そのほか", "そのほか")], genres.Items.Cast<GenreRow>().Select(g => (g.Group, g.Name)));
         genres.SelectedIndex = 4;
-        Assert.Equal(4, ((ListBox)page.FindName("List")).Items.Count);
-        var articles = (ComboBox)page.FindName("Articles");
-        Assert.Equal(3, articles.Items.Count);
-        articles.SelectedIndex = 1;
-        Assert.Equal(2, ((ListBox)page.FindName("List")).Items.Count);
+        var list = (ListBox)page.FindName("List");
+        Assert.Equal([("架空の海辺のプロンプト集", 2, true), ("架空の服のプロンプト集", 2, true)], page.Heads.Select(h => (h.Article, h.Count, h.IsOpen)));
+        Assert.Equal(6, list.Items.Count); // 記事の見出し 2 つと、その中のプロンプト
         genres.SelectedIndex = 0;
         page.Search.Text = "wool 07";
-        var list = (ListBox)page.FindName("List");
-        Assert.Equal(["架空の灯台 07"], list.Items.Cast<PromptRow>().Select(r => r.Title));
+        Assert.Equal(["架空の灯台 07"], list.Items.OfType<PromptRow>().Select(r => r.Title));
 
         var before = hub.Store.Recipes().Count;
         Descendants<Button>((Panel)page.FindName("Bar")).Single(b => (string)b.Content == "保存したプロンプトに入れる").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         var kept = hub.Store.Recipes().Single(r => r.Name == "架空の灯台 07");
         Assert.Equal(before + 1, hub.Store.Recipes().Count);
         Assert.Contains("https://example.com/7", kept.Note);
+        page.Close();
+    });
+
+    /// <summary>参考プロンプトが多いときは記事をしまって出し、押すと開く。しまっても、右の詳細は消さない（2026-12-23 ユーザー希望「グループ分けして見やすくしてほしい」）。</summary>
+    [Fact]
+    public void ThePromptLibrary_FoldsTheArticles() => Run((shell, hub) =>
+    {
+        var folder = Directory.CreateDirectory(PromptLibrary.FolderOf(hub.Store.DataDir)).FullName;
+        File.WriteAllText(Path.Combine(folder, "a.json"), System.Text.Json.JsonSerializer.Serialize(new { name = "架空のサイト", items = Enumerable.Range(0, 90)
+            .Select(i => new LibraryPrompt($"架空の題 {i}", $"架空の記事 {i / 30}", "https://example.com/", [], $"prompt {i}") { Genre = i < 60 ? "服：和服" : "絵柄" }) }));
+        var page = new PromptsPage(shell, hub);
+        page.Open(PromptsPage.Tab.Library);
+        Wait(page.Loading);
+        var list = (ListBox)page.FindName("List");
+        Assert.Equal([("服：和服", "架空の記事 0"), ("服：和服", "架空の記事 1"), ("絵柄", "架空の記事 2")], page.Heads.Select(h => (h.Genre, h.Article)));
+        Assert.Equal((3, "90 件・3 記事"), (page.ShownRows, shell.CreateCountText));
+
+        void Press(PromptHead head)
+        {
+            page.Measure(new Size(1200, 900));
+            page.Arrange(new Rect(0, 0, 1200, 900));
+            page.UpdateLayout();
+            list.ScrollIntoView(head);
+            page.UpdateLayout();
+            ((UIElement)list.ItemContainerGenerator.ContainerFromItem(head)).RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+                { RoutedEvent = System.Windows.Input.Mouse.PreviewMouseUpEvent });
+        }
+        var second = page.Heads[1];
+        Press(second);
+        Assert.Equal((33, true), (page.ShownRows, second.IsOpen));
+        Assert.Equal("架空の題 30", ((PromptRow)list.Items[2]).Title);
+        list.SelectedIndex = 4;
+        var form = (Panel)page.FindName("Form");
+        Assert.Equal("架空の題 32", form.Children.OfType<TextBlock>().First().Text);
+        list.SelectedIndex = 1; // 矢印で見出しへ移っても、右はそのまま
+        Assert.Equal("架空の題 32", form.Children.OfType<TextBlock>().First().Text);
+        Press(second);
+        Assert.Equal((3, false), (page.ShownRows, second.IsOpen));
+        Assert.Equal("架空の題 32", form.Children.OfType<TextBlock>().First().Text);
+        Press(second);
+        Assert.Equal("架空の題 32", ((PromptRow)list.SelectedItem).Title);
+
+        page.Search.Text = "題 8"; // 少なければ、押さなくても開いている
+        Assert.All(page.Heads, h => Assert.True(h.IsOpen));
+        page.Search.Text = ""; // 自分で開いた記事だけ、開いたまま
+        Assert.Equal([false, true, false], page.Heads.Select(h => h.IsOpen));
         page.Close();
     });
 
