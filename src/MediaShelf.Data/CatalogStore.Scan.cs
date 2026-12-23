@@ -492,8 +492,8 @@ public sealed partial class CatalogStore
                 SELECT s.new_id, t.page, t.position_ms, t.updated_at FROM carry_single s JOIN work_progress t ON t.work_id = s.old_id;
             INSERT OR IGNORE INTO bookmarks (work_id, page, created_at)
                 SELECT s.new_id, t.page, t.created_at FROM carry_single s JOIN bookmarks t ON t.work_id = s.old_id;
-            INSERT OR IGNORE INTO play_settings (work_id, variant, updated_at)
-                SELECT s.new_id, t.variant, t.updated_at FROM carry_single s JOIN play_settings t ON t.work_id = s.old_id;
+            INSERT OR IGNORE INTO play_settings (work_id, variant, both_sides, updated_at)
+                SELECT s.new_id, t.variant, t.both_sides, t.updated_at FROM carry_single s JOIN play_settings t ON t.work_id = s.old_id;
             DELETE FROM carry_single;
             UPDATE works SET favorite = 1
                 WHERE id IN (SELECT p.new_id FROM carry_pairs p JOIN works o ON o.id = p.old_id WHERE o.favorite = 1);

@@ -1,0 +1,588 @@
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Organizing;
+using MediaShelf.Playback;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.Tests;
+
+/// <summary>
+/// 音声の画面（2026-12-23 作り直し）: 一覧の選択、見る場所を 2 つ並べる、台本を再生に合わせて送る、文の中を探す、
+/// ファイルの削除・名前の変更と元に戻す。作品名・文はすべて架空。
+/// </summary>
+[Collection(ViewCollection.Name)]
+public sealed class AudioViewerTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+
+    public void Dispose() => _temp.Dispose();
+
+    private static Func<string>? Trace;
+
+    private static async Task WaitUntil(Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(8);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TimeoutException(what + " " + Trace?.Invoke());
+            await Task.Delay(20);
+        }
+    }
+
+    // ---- 画面の中身だけ（ファイルはメモリーの中） ----
+
+    private const string Script = "架空の台本\n\n（扉の開く音）\nこんばんは、今夜もお疲れさまでした\nまずは肩の力を抜いてくださいね\n\n（足音）\nそれでは、耳かきを始めていきます\nおやすみなさい、また明日";
+
+    private const string Lyrics = "[00:02.00]こんばんは。今夜もお疲れさまでした\n[00:06.00]まずは肩の力を抜いてくださいね\n[00:11.50]それでは耳かきを始めていきます\n[00:20.00]おやすみなさい、また明日\n";
+
+    private static byte[] Picture(int width = 40, int height = 30)
+    {
+        var pixels = new byte[width * height * 4];
+        for (var i = 0; i < pixels.Length; i++)
+            pixels[i] = (byte)(i % 4 == 3 ? 255 : (i / 3) % 200);
+        var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4)) } };
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    private static WorkContentsViewModel Sample(WorkRow row, bool inZip = false)
+    {
+        var files = new Dictionary<string, byte[]>
+        {
+            [@"本編\01 こんばんは.mp3"] = [1],
+            [@"本編\02 おやすみ.mp3"] = [1],
+            [@"本編\01 こんばんは.lrc"] = Encoding.UTF8.GetBytes(Lyrics),
+            [@"おまけ\03 雨の音.mp3"] = [1],
+            [@"絵\1.png"] = Picture(),
+            [@"絵\2.png"] = Picture(30, 40),
+            [@"絵\3.png"] = Picture(),
+            ["台本.txt"] = Encoding.UTF8.GetBytes(Script),
+            ["説明.pdf"] = [1],
+        };
+        return new WorkContentsViewModel(row, [.. files.Select(f => new ContentEntry(f.Key, f.Value.Length, @"X:\架空の棚\耳\" + (inZip ? "a.zip" : f.Key), inZip ? f.Key : null))],
+            (entry, _) => files[entry.RelativePath]) { AllowsTranscribe = true };
+    }
+
+    private WorkRow AnyRow() => Shell().Shell.Works.First(w => w.HasContents);
+
+    private static ContentNode Node(WorkContentsViewModel contents, string name) => contents.AllNodes.Concat(contents.AllNodes.Where(n => n.IsGallery).SelectMany(n => n.Images)).First(n => n.Name == name);
+
+    [Fact]
+    public void Selection_WorksLikeTheWorkList()
+    {
+        var contents = Sample(AnyRow());
+        var (first, second, script) = (Node(contents, "01 こんばんは.mp3"), Node(contents, "02 おやすみ.mp3"), Node(contents, "台本.txt"));
+
+        contents.Pick(first);
+        Assert.Equal(("01 こんばんは.mp3", "ここから再生", true, true), (contents.SelectionText, contents.PlaySelectedText, contents.CanSeeWords, contents.CanRenameSelected));
+        contents.Pick(second, range: true);
+        Assert.Contains(first, contents.Selected);
+        Assert.Contains(second, contents.Selected);
+        Assert.Equal(contents.Selected.Count, contents.Rows.SkipWhile(r => r != first && r != second).TakeWhile(r => contents.Selected.Contains(r)).Count()); // 間も選ぶ
+        contents.Pick(script, toggle: true);
+        Assert.Contains(script, contents.Selected);
+        contents.PickForMenu(first); // 選んだものの上の右クリックでは、選び直さない
+        Assert.Contains(script, contents.Selected);
+
+        // フォルダーを選ぶと、中の曲が相手
+        contents.Pick(Node(contents, "本編"));
+        Assert.Equal(("このフォルダーを再生", "文字に起こす（2 曲）", false), (contents.PlaySelectedText, contents.TranscribeText, contents.CanRenameSelected));
+        Assert.Equal(@"X:\架空の棚\耳\本編", WorkContentsViewModel.PathOf(Node(contents, "本編")));
+
+        // 閉じたフォルダーの中のものは、選んだままにしない
+        contents.PickAll();
+        var before = contents.Selected.Count;
+        Node(contents, "本編").IsExpanded = false;
+        Assert.Equal(before - 3, contents.Selected.Count);
+        Assert.DoesNotContain(first, contents.Rows);
+        Node(contents, "本編").IsExpanded = true;
+        Assert.Contains(first, contents.Rows);
+
+        // 囲む。Ctrl のときは、前の選択を残す
+        contents.PickArea(new HashSet<ContentNode> { first }, new HashSet<ContentNode> { script });
+        Assert.Equal([first, script], contents.Selected.OrderBy(n => n.Name));
+        contents.Pick(contents.Rows[0]);
+        contents.ClearSelection();
+        contents.Move(+1, extend: false); // 選択を外しても、最後にさわった所から
+        Assert.Equal([contents.Rows[1]], contents.Selected);
+    }
+
+    [Fact]
+    public void FilesInsideAZip_CannotBeChangedOrTranscribed()
+    {
+        var contents = Sample(AnyRow(), inZip: true);
+        contents.Pick(Node(contents, "01 こんばんは.mp3"));
+        Assert.True(contents.CanPlaySelected);
+        Assert.Equal((false, false, false), (contents.CanChangeSelected, contents.CanRenameSelected, contents.CanTranscribeSelected));
+        contents.Pick(Node(contents, "本編"));
+        Assert.False(contents.CanChangeSelected);
+    }
+
+    [Fact]
+    public async Task Panes_ShowOneOrTwo_AndTheClickedFileGoesToTheLastTouched()
+    {
+        var contents = Sample(AnyRow());
+        Assert.True(contents.First.IsJacket);
+
+        await contents.SelectAsync(Node(contents, "2.png"));
+        Assert.Equal((PaneKind.Image, "2.png", "2 / 3"), (contents.First.Kind, contents.First.Title, contents.First.ImagePlace));
+        await contents.First.NextImageCommand.ExecuteAsync(null);
+        Assert.Equal("3.png", contents.First.Title);
+        await contents.First.NextImageCommand.ExecuteAsync(null); // 最後より先へは行かない
+        Assert.Equal("3.png", contents.First.Title);
+
+        await contents.ShowBesideCommand.ExecuteAsync(Node(contents, "台本.txt"));
+        Assert.True(contents.IsSplit);
+        Assert.Equal((PaneKind.Image, PaneKind.Text, true), (contents.First.Kind, contents.Second!.Kind, contents.Second.IsActive));
+        Assert.Equal(Script, contents.Second.Text);
+        contents.Activate(contents.First);
+        await contents.SelectAsync(Node(contents, "1.png"));
+        Assert.Equal(("1.png", "台本.txt"), (contents.First.Title, contents.Second.Title));
+
+        // 曲を選んでも、出しているものは変えない
+        await contents.SelectAsync(Node(contents, "02 おやすみ.mp3"));
+        Assert.Equal("1.png", contents.First.Title);
+
+        // 左を閉じると右が残り、最後の 1 つを閉じるとジャケット
+        contents.First.CloseCommand.Execute(null);
+        Assert.False(contents.IsSplit);
+        Assert.Equal("台本.txt", contents.First.Title);
+        contents.First.CloseCommand.Execute(null);
+        Assert.True(contents.First.IsJacket);
+
+        // 2 枚を選んで並べる
+        Node(contents, "絵").IsExpanded = true;
+        contents.Pick(Node(contents, "1.png"));
+        contents.Pick(Node(contents, "3.png"), toggle: true);
+        Assert.Equal("2 つを並べて表示", contents.ShowBesideText);
+        await contents.ShowSelectedBesideCommand.ExecuteAsync(null);
+        Assert.Equal(("1.png", "3.png"), (contents.First.Title, contents.Second!.Title));
+
+        await contents.DropAsync(Node(contents, "説明.pdf"), right: true); // 読めない PDF は、わけを出す
+        Assert.Equal(PaneKind.Note, contents.Second.Kind);
+        Assert.NotEqual("", contents.Second.Note);
+    }
+
+    [Fact]
+    public async Task Script_FollowsTheTrack_AndALinePlaysFromThere()
+    {
+        var contents = Sample(AnyRow());
+        double? seeked = null;
+        (string Title, double Seconds)? played = null;
+        contents.SeekRequested += s => seeked = s;
+        contents.PlayRequested += (items, index, seconds) => played = (items[index].Title, seconds);
+        await contents.ShowAsync(Node(contents, "台本.txt"));
+        Assert.False(contents.First.CanFollow);
+        Assert.Equal("", contents.First.FollowProblem); // 再生していなければ、何も言わない
+
+        contents.MarkCurrent(@"X:\架空の棚\耳\本編\01 こんばんは.mp3");
+        await contents.Alignment;
+        Assert.True(contents.First.CanFollow);
+        contents.Follow(7);
+        Assert.StartsWith("まずは肩", contents.First.Lines[contents.First.CurrentLine]);
+        contents.Follow(12);
+        Assert.StartsWith("それでは", contents.First.Lines[contents.First.CurrentLine]);
+        contents.First.ChooseLine(4);
+        Assert.Equal(6, seeked);
+        seeked = null;
+        contents.First.ChooseLine(2); // （扉の開く音）には時刻がない
+        Assert.Null(seeked);
+
+        // 字幕も文字起こしもない曲では、わけと「文字に起こす」
+        IReadOnlyList<ContentNode>? asked = null;
+        contents.TranscribeRequested += (tracks, _) => asked = tracks;
+        contents.MarkCurrent(@"X:\架空の棚\耳\本編\02 おやすみ.mp3");
+        await contents.Alignment;
+        Assert.Equal((false, true, -1), (contents.First.CanFollow, contents.First.OffersTranscribe, contents.First.CurrentLine));
+        contents.First.TranscribeCommand.Execute(null);
+        Assert.Equal("02 おやすみ.mp3", Assert.Single(asked!).Name);
+
+        // 字幕のファイルは、その曲の時刻で。流していない曲の行を押すと、その曲の途中から
+        await contents.ShowAsync(Node(contents, "01 こんばんは.lrc"));
+        Assert.StartsWith("0:02　こんばんは", contents.First.Text);
+        Assert.False(contents.First.CanFollow);
+        contents.First.ChooseLine(2);
+        Assert.Equal(("本編 / 01 こんばんは.mp3", 11.5), played);
+    }
+
+    [Fact]
+    public async Task Words_ComeFromTheTranscript_AndRefreshWhenItIsDone()
+    {
+        var row = AnyRow();
+        IReadOnlyList<Core.Model.TimedLine>? spoken = null;
+        var sample = Sample(row);
+        var contents = new WorkContentsViewModel(row, [.. sample.AllNodes.Where(n => n.Entry is not null).Select(n => n.Entry!)], (_, _) => Encoding.UTF8.GetBytes(Script)) { AllowsTranscribe = true, Transcript = _ => spoken };
+        var track = Node(contents, "02 おやすみ.mp3");
+        await contents.ShowAsync(track);
+        Assert.Equal((PaneKind.Note, true), (contents.First.Kind, contents.First.OffersTranscribe));
+
+        spoken = [new(1_000, 3_000, "それでは耳かきを始めていきます"), new(4_000, 6_000, "おやすみなさい、また明日")];
+        await contents.RefreshWordsAsync([track.Entry!.FullPath]);
+        Assert.Equal(PaneKind.Text, contents.First.Kind);
+        Assert.Equal([1_000, 4_000], contents.First.Starts.Select(s => s!.Value));
+    }
+
+    [Fact]
+    public async Task Find_IgnoresKanaWidthAndCase()
+    {
+        var contents = Sample(AnyRow());
+        await contents.ShowAsync(Node(contents, "台本.txt"));
+        var pane = contents.First;
+        pane.ToggleFindCommand.Execute(null);
+        pane.Query = "オヤスミ";
+        Assert.Equal("1 / 1", pane.FindText);
+        Assert.Equal("おやすみ", pane.Text.Substring(pane.Matches[0].Start, pane.Matches[0].Length));
+        pane.Query = "を";
+        Assert.Equal((2, "1 / 2"), (pane.Matches.Count, pane.FindText));
+        pane.PreviousMatchCommand.Execute(null); // 最初の前は、最後
+        Assert.Equal("2 / 2", pane.FindText);
+        pane.Query = "ありません";
+        Assert.Equal("見つかりません", pane.FindText);
+        pane.ToggleFindCommand.Execute(null);
+        Assert.Equal(("", false), (pane.Query, pane.IsFinding));
+        Assert.Equal("abc123 あ", ContentPane.Fold("ＡＢＣ１２３　ア"));
+    }
+
+    // ---- 本物のファイルで ----
+
+    private const string Work = @"40_voice\[RJ00000001] 架空の音声作品";
+
+    private sealed class NullOpener : IFileOpener
+    {
+        public OpenResult Open(string path) => OpenResult.Opened;
+
+        public OpenResult Reveal(string path) => OpenResult.Opened;
+    }
+
+    private sealed class RenameTo : IDialogService
+    {
+        public string? Name { get; set; }
+
+        public string? PickFolder(string title) => null;
+
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => Name;
+
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => false;
+
+        public string? PromptText(string heading, string message, string initial, string confirmText, IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
+    }
+
+    private (LibraryService Library, ShellViewModel Shell, RenameTo Dialogs, string Folder) Shell(Action<string>? arrange = null, IMediaPlayerFactory? players = null)
+    {
+        var place = _temp.Combine(Guid.NewGuid().ToString("N"));
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", Path.Combine(place, "E"));
+        var database = new CatalogDatabase(Path.Combine(place, "data", "library.db"));
+        database.Migrate();
+        var library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin { Holding = Path.Combine(place, "ごみ箱") },
+            new OperationJournal(Path.Combine(place, "data", "journal", "operations.jsonl")));
+        var root = DemoLibrary.Create(Path.Combine(place, "E"));
+        var folder = Path.Combine(root, Work);
+        File.WriteAllText(Path.Combine(folder, "台本.txt"), Script);
+        arrange?.Invoke(root);
+        library.AddRoot(root);
+        library.ScanRoot(library.GetRoots().Single());
+        var dialogs = new RenameTo();
+        var shell = TestShell.Flat(new ShellViewModel(library, new NullOpener(), dialogs, settings: new ViewSettingsStore(Path.Combine(place, "data", "settings.json")), players: players ?? new PlaybackTests.FakeFactory()));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        Trace = () =>
+        {
+            var now = library.ListWorks().FirstOrDefault(w => w.SourcePath == Work);
+            var (entries, error) = now is null ? (null, "作品なし") : library.ListContents(now, library.GetRoots());
+            var all = string.Join("; ", library.ListWorks().Where(w => w.SourcePath.StartsWith("40_voice", StringComparison.Ordinal)).Select(w => w.Unit + " " + w.SourcePath));
+            return $"[{all}] {shell.StatusText} / {shell.Contents?.AllNodes.Count()} / DB kept={now?.IsKept} {now?.Id} {entries?.Count} {error}";
+        };
+        return (library, shell, dialogs, folder);
+    }
+
+    private static async Task<WorkContentsViewModel> OpenAsync(ShellViewModel shell, string title)
+    {
+        await shell.ShowContentsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal)));
+        return Assert.IsType<WorkContentsViewModel>(shell.Contents);
+    }
+
+    [Fact]
+    public async Task Delete_MovesTheFileToTheBin_KeepsPlaying_AndUndoBringsItBack()
+    {
+        var (_, shell, _, folder) = Shell();
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        await contents.ShowAsync(Node(contents, "台本.txt"));
+        contents.Play(Node(contents, "02 おわり.mp3"));
+        await WaitUntil(() => shell.Player is not null, "再生");
+        var player = shell.Player!;
+        Assert.Equal((2, 1), (player.Items.Count, player.Index));
+
+        // 流していない方の曲: 止めずに、曲の一覧から外す
+        contents.Pick(Node(contents, "01 はじまり.mp3"));
+        contents.FileActionCommand.Execute("delete");
+        await WaitUntil(() => shell.Player is { Items.Count: 1 }, "曲の一覧から外れる");
+        Assert.False(File.Exists(Path.Combine(folder, "mp3", "01 はじまり.mp3")));
+        Assert.EndsWith("02 おわり.mp3", shell.Player!.Items[0].Path);
+        await WaitUntil(() => shell.Contents is { } now && !ReferenceEquals(now, contents) && now.First.IsText, "中身の作り直し");
+        Assert.DoesNotContain(shell.Contents!.AllNodes, n => n.Name == "01 はじまり.mp3");
+        Assert.Equal("台本.txt", shell.Contents.First.Title); // 読んでいたものは、そのまま
+
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(Path.Combine(folder, "mp3", "01 はじまり.mp3")));
+        await WaitUntil(() => shell.Contents!.AllNodes.Any(n => n.Name == "01 はじまり.mp3"), "一覧に戻る");
+
+        // フォルダーと、その中の曲を一緒に選んでも、フォルダーだけを移す
+        contents = shell.Contents!;
+        contents.Pick(Node(contents, "wav"));
+        Node(contents, "wav").IsExpanded = true;
+        contents.Pick(Node(contents, "wav").Children[0], toggle: true);
+        contents.FileActionCommand.Execute("delete");
+        await WaitUntil(() => !Directory.Exists(Path.Combine(folder, "wav")), "フォルダーの削除");
+        await WaitUntil(() => shell.Contents!.AllNodes.All(n => n.Name != "wav"), "一覧から消える");
+        Assert.Contains("wav", shell.UndoText);
+    }
+
+    [Fact]
+    public async Task Rename_OfThePlayingTrack_GoesOnFromTheSamePlace()
+    {
+        var (_, shell, dialogs, folder) = Shell();
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        contents.Play(Node(contents, "01 はじまり.mp3"), 1.5);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        var before = shell.Player!;
+
+        dialogs.Name = "01 はじめに";
+        contents.Pick(Node(contents, "01 はじまり.mp3"));
+        contents.FileActionCommand.Execute("rename");
+        await WaitUntil(() => shell.Player is { } now && !ReferenceEquals(now, before), "流し直す");
+        Assert.True(File.Exists(Path.Combine(folder, "mp3", "01 はじめに.mp3")));
+        Assert.Equal((2, 0, "mp3 / 01 はじめに.mp3"), (shell.Player!.Items.Count, shell.Player.Index, shell.Player.Items[0].Title));
+        Assert.Equal(1.5, shell.Player.Position);
+        await WaitUntil(() => shell.Contents!.CurrentTrack?.Name == "01 はじめに.mp3", "流している印");
+    }
+
+    [Fact]
+    public async Task ASingleTrack_IsListedWithTheFilesBesideIt_AndDeletingItClosesTheScreen()
+    {
+        var (_, shell, _, _) = Shell(root =>
+        {
+            var place = Path.Combine(root, @"40_voice\単体");
+            File.WriteAllText(Path.Combine(place, "朗読の台本.txt"), Script);
+        });
+        var contents = await OpenAsync(shell, "架空の朗読");
+        Assert.Contains(contents.Roots, n => n.Name == "朗読の台本.txt");
+        var track = contents.Roots.Single(n => n.IsAudio);
+        contents.Play(track);
+        await WaitUntil(() => shell.Player is not null, "再生");
+
+        // 曲と隣の台本を一緒に選んで消す
+        var script = contents.Roots.Single(n => n.Name == "朗読の台本.txt");
+        contents.PickAll();
+        contents.FileActionCommand.Execute("delete");
+        await WaitUntil(() => !File.Exists(track.Entry!.FullPath) && !File.Exists(script.Entry!.FullPath), "削除");
+        await WaitUntil(() => shell.Contents is null && !shell.IsSheetVisible, "画面をしまう");
+        Assert.Null(shell.Player);
+        await WaitUntil(() => shell.CanUndo, "元に戻せる");
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(track.Entry!.FullPath));
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(script.Entry!.FullPath));
+    }
+
+    [Fact]
+    public async Task TheBar_OpensAndClosesTheScreen()
+    {
+        var (_, shell, _, _) = Shell();
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        Assert.True(shell.ShowMiniPlayerBar); // 広げている間も、再生の操作は下のバー
+        await shell.ToggleContentsCommand.ExecuteAsync(null);
+        Assert.False(shell.IsContentsOpen);
+        // ほかの作品の中身を見ているときに押すと、流している作品の中身に替わる
+        await OpenAsync(shell, "架空のささやき");
+        await shell.ToggleContentsCommand.ExecuteAsync(null);
+        Assert.True(shell.IsContentsOpen);
+        Assert.Contains("架空の音声作品", shell.Contents!.Work.Title);
+    }
+
+    // ---- 描いた画面で ----
+
+    private static void Draw(FrameworkElement view, string name, double width, double height)
+    {
+        if (Environment.GetEnvironmentVariable("MEDIASHELF_TEST_SHOTS") is not { Length: > 0 } folder)
+            return;
+        var encoder = new PngBitmapEncoder { Frames = { BitmapFrame.Create(SnapshotRenderer.Render(view, (int)width, (int)height, 1)) } };
+        using var file = File.Create(Path.Combine(folder, name + ".png"));
+        encoder.Save(file);
+    }
+
+    private static IEnumerable<T> All<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is T found)
+                yield return found;
+            foreach (var below in All<T>(child))
+                yield return below;
+        }
+    }
+
+    private static Border Part(DependencyObject view, string part, string name) => All<Border>(view).First(b => b.Name == part && b.DataContext is ContentNode node && node.Name == name);
+
+    [Fact]
+    public void List_SelectsByDraggingAnArea_AndByPressing() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var contents = Sample(AnyRow());
+        var view = new WorkContentsView { DataContext = contents };
+        UiThread.Layout(view, 1280, 560);
+
+        // 行の、名前から外れた所から下へ引く: 囲んで選ぶ
+        var (first, second) = (Part(view, "Row", "01 こんばんは.mp3"), Part(view, "Row", "02 おやすみ.mp3"));
+        Point In(Border row, IInputElement of, double x, double y) => row.TranslatePoint(new Point(x, y), (UIElement)of);
+        Assert.True(view.PressAt(first, of => In(first, of, 280, 10), 1, ModifierKeys.None));
+        var viewer = SmoothScroll.ViewerOf((DependencyObject)view.FindName("List"))!;
+        Assert.True(view.MoveTo(In(second, viewer, 200, 20), ModifierKeys.None));
+        Assert.Contains(Node(contents, "01 こんばんは.mp3"), contents.Selected);
+        Assert.Contains(Node(contents, "02 おやすみ.mp3"), contents.Selected);
+        Assert.Equal(Visibility.Visible, ((Border)view.FindName("MarqueeBox")).Visibility);
+        Draw(view, "audio-area", 1280, 560);
+        view.Release(ModifierKeys.None);
+        Assert.Equal(Visibility.Collapsed, ((Border)view.FindName("MarqueeBox")).Visibility);
+
+        // 押すだけなら、その 1 つを選んで出す
+        var script = Part(view, "Row", "台本.txt");
+        view.PressAt(script, of => In(script, of, 100, 10), 1, ModifierKeys.None);
+        view.Release(ModifierKeys.None);
+        Assert.Equal([Node(contents, "台本.txt")], contents.Selected);
+        await WaitUntil(() => contents.First.IsText, "台本");
+
+        // 名前から引くと、囲まずにファイルのドラッグ
+        var label = All<TextBlock>(first).First(t => t.Name == "Label");
+        view.PressAt(label, of => In(first, of, 80, 10), 1, ModifierKeys.None);
+        Assert.True(view.MoveTo(In(second, viewer, 80, 20), ModifierKeys.None));
+        Assert.Equal(Visibility.Collapsed, ((Border)view.FindName("MarqueeBox")).Visibility);
+        Assert.Equal([Node(contents, "台本.txt")], contents.Selected);
+        view.Release(ModifierKeys.None);
+
+        // ▽ で開け閉め、ダブルクリックでも
+        var folder = Part(view, "Row", "本編");
+        var open = Node(contents, "本編").IsExpanded;
+        view.PressAt(All<TextBlock>(folder).First(t => t.Name == "Chevron"), of => In(folder, of, 20, 10), 1, ModifierKeys.None);
+        Assert.Equal(!open, Node(contents, "本編").IsExpanded);
+        view.PressAt(folder, of => In(folder, of, 200, 10), 2, ModifierKeys.None);
+        Assert.Equal(open, Node(contents, "本編").IsExpanded);
+    });
+
+    [Fact]
+    public void Reading_FollowsTheLine_MarksTheWords_AndShowsTwoSideBySide() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var row = AnyRow();
+        var random = new Random(3);
+        string Kana(int length) => new([.. Enumerable.Range(0, length).Select(_ => (char)random.Next('あ', 'ん'))]);
+        var said = Enumerable.Range(1, 400).Select(i => Kana(i % 3 == 0 ? 60 : 16)).ToList(); // 3 行に 1 行は、並べて出すと折り返す長さ
+        var script = "架空の台本\n" + string.Join('\n', said.Select((text, i) => $"{text}。架空 {i + 1}"));
+        var lines = said.Select((text, i) => new Core.Model.TimedLine((i + 1) * 1000, null, text)).Where((_, i) => i % 2 == 1).ToList();
+        ContentEntry[] entries = [new("01 架空の耳.mp3", 1, @"X:\耳\01 架空の耳.mp3"), new("台本.txt", 1, @"X:\耳\台本.txt"), new("表紙.png", 1, @"X:\耳\表紙.png")];
+        var contents = new WorkContentsViewModel(row, entries, (e, _) => e.RelativePath.EndsWith("png", StringComparison.Ordinal) ? Picture(400, 300) : Encoding.UTF8.GetBytes(script)) { Transcript = _ => lines };
+        await contents.ShowAsync(Node(contents, "表紙.png"));
+        await contents.ShowBesideCommand.ExecuteAsync(Node(contents, "台本.txt"));
+        contents.MarkCurrent(@"X:\耳\01 架空の耳.mp3");
+        await contents.Alignment;
+        Assert.True(contents.Second!.CanFollow);
+
+        var view = new WorkContentsView { DataContext = contents };
+        UiThread.Layout(view, 1280, 560);
+        var reading = All<ReadingText>(view).Single(r => ReferenceEquals(r.DataContext, contents.Second));
+        Assert.Equal(0, reading.Offset);
+        contents.Follow(200.5);
+        Assert.EndsWith("架空 200", contents.Second.Lines[contents.Second.CurrentLine]);
+        await WaitUntil(() => reading.Offset > 2000, "今の行へ送る");
+        UiThread.Layout(view, 1280, 560);
+        contents.Second.ToggleFindCommand.Execute(null);
+        contents.Second.Query = "架空";
+        UiThread.Layout(view, 1280, 560);
+        await Task.Delay(400);
+        UiThread.Layout(view, 1280, 560);
+        Draw(view, "audio-split", 1280, 560);
+        Assert.True(((Canvas)reading.FindName("Marks")).Children.Count > 1, $"印 {((Canvas)reading.FindName("Marks")).Children.Count} 見つかった所 {contents.Second.Matches.Count} 位置 {reading.Offset}"); // 見つかった所の印
+        contents.Second.ToggleFindCommand.Execute(null);
+        ((Button)reading.FindName("BackToLine")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); // 「今の行へ」
+        contents.Follow(300.5);
+        await Task.Delay(400);
+        UiThread.Layout(view, 1280, 560);
+        Draw(view, "audio-follow", 1280, 560);
+
+        // 狭い窓でも、2 つとも読める
+        UiThread.Layout(view, 1000, 400);
+        Draw(view, "audio-narrow", 1000, 400);
+        Assert.All(All<ContentPaneView>(view), p => Assert.True(p.ActualWidth >= 150));
+
+        contents.Second.CloseCommand.Execute(null);
+        UiThread.Layout(view, 1280, 560);
+        Assert.Single(All<ContentPaneView>(view), p => p.IsVisible || p.Visibility == Visibility.Visible);
+    });
+
+    /// <summary>片側からしか音が出ない曲: 画面の上の知らせと、下のバーの「両方から」。押すと直り、次に開いたときも直したまま。</summary>
+    [Fact]
+    public void OneSidedTrack_IsToldOnTheScreenAndTheBar() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var (_, shell, _, _) = Shell(players: new LeftOnly());
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        await contents.ShowAsync(Node(contents, "台本.txt"));
+        contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player is { HasOnlySide: true }, "片側の知らせ");
+        shell.Player!.VolumeSlider = 150;
+        var view = new ShellView { DataContext = shell };
+        UiThread.Layout(view, 1500, 900);
+        var notice = All<Border>(view).Single(b => b.Name == "SideNotice");
+        Assert.Equal(Visibility.Visible, notice.Visibility);
+        Draw(view, "audio-side", 1500, 900);
+        UiThread.Layout(view, 1000, 640);
+        Draw(view, "audio-side-narrow", 1000, 640);
+        Assert.True(((FrameworkElement)All<MiniPlayerView>(view).Single().FindName("SeekBar")).ActualWidth > 20);
+
+        All<Button>(notice).Single().Command.Execute(null);
+        Assert.True(shell.Player.BothSides);
+        await WaitUntil(() => shell.Player.SideSearch.IsCompleted, "覚える");
+    });
+
+    private sealed class LeftOnly : IMediaPlayerFactory
+    {
+        public IMediaPlayer Create(PlayerOptions options) => new PlaybackTests.FakePlayer { Volume = options.Volume };
+
+        public SoundSide? FindOnlySide(string path, CancellationToken cancel) => SoundSide.Left;
+    }
+
+    [Fact]
+    public void WorkMenu_ActsOnThisWork() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var (_, shell, _, _) = Shell();
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        var view = new ShellView { DataContext = shell };
+        UiThread.Layout(view, 1280, 800);
+        var body = All<WorkContentsView>(view).Single();
+        Assert.Equal(contents, body.DataContext);
+        Assert.NotNull(body.TryFindResource("WorkMenu") as ContextMenu ?? view.TryFindResource("WorkMenu") as ContextMenu);
+        var file = Assert.IsType<ContextMenu>(((FrameworkElement)body.FindName("List")).ContextMenu);
+        contents.Pick(Node(contents, "台本.txt"));
+        file.DataContext = contents;
+        var headers = file.Items.OfType<MenuItem>().Where(i => i.Visibility == Visibility.Visible).Select(i => i.Header as string).ToList();
+        Assert.Contains("表示", headers);
+        Assert.DoesNotContain("ここから再生", headers);
+    });
+}

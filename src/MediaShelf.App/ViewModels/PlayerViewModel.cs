@@ -44,9 +44,10 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     private long _lastScrubSeek;
 
     public PlayerViewModel(IMediaPlayer player, string title, IReadOnlyList<PlaylistItem> items, bool isVideo, int startIndex = 0, double startSeconds = 0,
-        bool startPaused = false, Func<string, string?>? transcriptSubtitle = null)
+        bool startPaused = false, Func<string, string?>? transcriptSubtitle = null, SideFix? sides = null)
     {
         _player = player;
+        _sides = sides;
         TranscriptSubtitle = transcriptSubtitle;
         // UI スレッド（WPF のディスパッチャー）で作ったときだけ、知らせをそこへ移す。それ以外（テスト）はその場で処理する
         _ui = SynchronizationContext.Current as DispatcherSynchronizationContext;
@@ -194,8 +195,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         UpdateTime();
     }
 
-    /// <summary>音量（0〜100）。スライダーで変えると再生にも反映する。</summary>
+    /// <summary>音量（0〜200。100 より上は、元の音より大きくする）。変えると再生にも反映する。</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(VolumeSlider), nameof(IsBoosted), nameof(VolumeText), nameof(VolumeToolTip))]
     public partial double Volume { get; set; }
 
     [ObservableProperty]
@@ -307,7 +309,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     private void SeekBackward() => Seek(Position - SeekStep);
 
     [RelayCommand]
-    private void VolumeUp() => Volume = Math.Min(100, Volume + VolumeStep);
+    private void VolumeUp() => Volume = Math.Min(Volume < 100 ? 100 : Sound.MaxVolume, Volume + VolumeStep); // 100 では 1 度止まる
 
     [RelayCommand]
     private void VolumeDown() => Volume = Math.Max(0, Volume - VolumeStep);
@@ -464,6 +466,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         if (_disposed)
             return;
         _disposed = true;
+        _sideSearch?.Cancel();
         _player.Dispose();
     }
 
@@ -483,6 +486,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
         UpdateTime();
         if (IsVideo && TranscriptSubtitle?.Invoke(Items[index].Path) is { } subtitle)
             _player.AddSubtitleOnLoad(subtitle);
+        LookForSide(index);
         _player.Load(Items[index].Path, start, paused);
         Report(start);
     }

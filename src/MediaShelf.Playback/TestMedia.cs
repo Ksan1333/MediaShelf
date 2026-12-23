@@ -39,6 +39,15 @@ public static class TestMedia
         Encode(path, Invariant($"av://lavfi:sine=frequency={tone}:duration={seconds}"), null, [("vid", "no"), ("oac", codec)]);
     }
 
+    /// <summary>左右で大きさの違う音声（.wav / .mp3。0 は無音、1 は最大）。</summary>
+    public static void WriteStereo(string path, double left, double right, double seconds = 2) =>
+        Encode(path, Invariant($"av://lavfi:aevalsrc={left}*sin(2764.6*t)|{right}*sin(2764.6*t):duration={seconds}"), null,
+            [("vid", "no"), ("oac", Path.GetExtension(path).Equals(".mp3", StringComparison.OrdinalIgnoreCase) ? "libmp3lame" : "pcm_s16le")]);
+
+    /// <summary>音の加工（af）をかけて .wav に書く（加工が効いたかを波形で確かめる）。</summary>
+    internal static void WriteFiltered(string source, string path, string filters) =>
+        Encode(path, source, null, [("vid", "no"), ("oac", "pcm_s16le"), ("af", filters)]);
+
     private static void Encode(string path, string source, string? audioSource, (string Name, string Value)[] options)
     {
         var handle = LibMpv.mpv_create();

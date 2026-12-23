@@ -756,6 +756,9 @@ internal static class Schema
         );
         CREATE INDEX ix_shrink_jobs_state ON shrink_jobs (state, made_at);
         """,
+
+        // v45（2026-12-23）: 片側だけの音を、両方から出す作品
+        "ALTER TABLE play_settings ADD COLUMN both_sides INTEGER NOT NULL DEFAULT 0;",
     ];
 
 }

@@ -4,34 +4,17 @@
              xmlns:views="clr-namespace:MediaShelf.App.Views"
              Visibility="Collapsed">
     <!--
-      画面の下から引き出すシート（仮 UI。2026-10-29 ユーザー希望: 取っ手を引っ張る・押すで開閉し、下からひゅっと出る。しまうと再生バー）。
-      しまっているときは再生バー（ミニプレイヤー。画面の一番下の行）の上に取っ手だけを出す。
-      広げると取っ手と作品の中身（WorkContentsView）が下から出て、後ろは暗くなる（押すとしまう）。DataContext は ShellViewModel。
+      画面の下から出すシート（音声の画面 WorkContentsView）。再生バー（画面の一番下の行）の上に、下からすべらせて出す。後ろは暗くなる（押すとしまう）。
+      開け閉めは、再生バーの絵か作品名を押す（2026-12-23 ユーザー決定「つまみをなくす」。前は右端に取っ手があった）。DataContext は ShellViewModel。
     -->
-    <UserControl.Resources>
-        <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="../Themes/Theme.xaml" />
-            </ResourceDictionary.MergedDictionaries>
-        </ResourceDictionary>
-    </UserControl.Resources>
-
     <Grid x:Name="Host" ClipToBounds="True">
         <Border x:Name="Backdrop" Background="#80000000" Visibility="Collapsed" MouseLeftButtonDown="OnBackdropClick" />
-        <DockPanel x:Name="Sheet" VerticalAlignment="Bottom">
-            <DockPanel.RenderTransform>
+        <Grid VerticalAlignment="Bottom">
+            <Grid.RenderTransform>
                 <TranslateTransform x:Name="Slide" />
-            </DockPanel.RenderTransform>
-            <!-- 取っ手。引き上げると広げ、押し下げるとしまう。押すだけでも開け閉めする。
-                 右端に置く（2026-10-29 ユーザー希望: 状態欄などの文字と重ねない。一覧のスクロールバーにもかからない位置） -->
-            <Border x:Name="Handle" DockPanel.Dock="Top" HorizontalAlignment="Right" Margin="0,0,40,0" Width="168" Height="20" CornerRadius="10,10,0,0"
-                    Background="{DynamicResource Surface2Brush}" Cursor="Hand"
-                    ToolTip="引き上げると作品の中身、押し下げると再生バーに戻る（押しても開け閉めする）"
-                    MouseLeftButtonDown="OnHandleDown" MouseMove="OnHandleMove" MouseLeftButtonUp="OnHandleUp" LostMouseCapture="OnHandleLost">
-                <Border Width="48" Height="4" CornerRadius="2" Background="{DynamicResource MutedBrush}" VerticalAlignment="Center" />
-            </Border>
+            </Grid.RenderTransform>
             <views:WorkContentsView x:Name="Body" DataContext="{Binding Contents}" Visibility="Collapsed"
                                     Height="{Binding ActualHeight, ElementName=Host, Converter={x:Static views:SheetHeight.Instance}}" />
-        </DockPanel>
+        </Grid>
     </Grid>
 </UserControl>

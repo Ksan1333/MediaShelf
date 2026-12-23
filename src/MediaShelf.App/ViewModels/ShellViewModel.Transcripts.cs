@@ -229,6 +229,7 @@ public partial class ShellViewModel
         if (problem is not null)
             CrashLog.Write($"文字に起こせないファイルがありました: {problem}");
         RefreshTranscript();
+        _ = Contents?.RefreshWordsAsync([path]);
     }
 
     private void StopTranscribing()

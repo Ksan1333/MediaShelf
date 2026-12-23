@@ -121,7 +121,11 @@ public interface IMediaPlayer : IDisposable
     /// <summary>今の位置から seconds 秒先まで、または決めた量・終わりまで読んであるか。</summary>
     bool HasReadAhead(double seconds) => true;
 
+    /// <summary>音量（0〜<see cref="Sound.MaxVolume"/>。100 より上は、元の音より大きくする）。</summary>
     void SetVolume(double volume);
+
+    /// <summary>片側からしか出ない音を、両方から出す。</summary>
+    void SetBothSides(bool on) { }
 
     void SetMuted(bool muted);
 
@@ -140,4 +144,7 @@ public interface IMediaPlayerFactory
 {
     /// <summary>プレイヤーを作る。再生部品が使えないときは PlaybackException。</summary>
     IMediaPlayer Create(PlayerOptions options);
+
+    /// <summary>ずっと片側からしか音の出ていない曲なら、その側（<see cref="Sound.FindOnlySide"/>）。画面のスレッドでは呼ばない。</summary>
+    SoundSide? FindOnlySide(string path, CancellationToken cancel) => null;
 }

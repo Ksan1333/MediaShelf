@@ -303,7 +303,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>分けた窓で変えたビューアの読み方・音量を、メインの窓に渡して保存する（分けた窓は設定ファイルに書かない）。</summary>
-    private void AdoptSharedOptions(ReaderOptions reader, double volume)
+    private void AdoptSharedOptions(ReaderOptions reader, SavedVolume volume)
     {
         if (_readerOptions == reader && _playerVolume.Equals(volume))
             return;

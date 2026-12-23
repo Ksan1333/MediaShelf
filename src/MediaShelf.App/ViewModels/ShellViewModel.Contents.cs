@@ -2,14 +2,14 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Services;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Features;
 using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.ViewModels;
 
 // 作品の中身の画面（2026-10-29 ユーザー希望: DLsite のような構成のメニュー）。音声の作品の中のフォルダー・ファイルを木で見せ、
 // 曲を選ぶとそのフォルダーの曲だけを流す。ZIP は展開しない。
-// 画面の下から引き出すシート（2026-10-29 ユーザー希望: 取っ手を引っ張ると下から出て、しまうと再生バーになる）。
-// 広げたシート = 中身の画面、しまったシート = ミニプレイヤー。再生していなければ、しまうと消える。
+// 画面の下から出すシート。再生バーの絵か作品名を押すと、再生中の作品の中身を出す・しまう（2026-12-23 ユーザー決定「つまみをなくす」）。
 public sealed partial class ShellViewModel
 {
     [ObservableProperty]
@@ -28,6 +28,7 @@ public sealed partial class ShellViewModel
     {
         oldValue?.IsShown = false;
         newValue?.IsShown = true;
+        oldValue?.Release();
         OnPropertyChanged(nameof(IsContentsOpen));
         OnPropertyChanged(nameof(ShowVideoPlayer));
         OnPropertyChanged(nameof(ShowMiniPlayerBar));
@@ -43,17 +44,19 @@ public sealed partial class ShellViewModel
 
     public static bool HasContents(WorkSummary work) => work.Kind == MediaKind.Audio && IsPlayable(work);
 
-    /// <summary>取っ手を押した: 広げていればしまい、しまっていれば再生中の作品の中身を広げる。</summary>
+    /// <summary>再生バーの絵か作品名を押した: 再生中の作品の中身を出していればしまい、しまっていれば（ほかの作品の中身なら入れ替えて）広げる。動画なら、そのタブへ戻る。</summary>
     [RelayCommand]
     private async Task ToggleContentsAsync()
     {
-        if (IsSheetExpanded)
+        if (Player is { IsVideo: true })
+            ReturnToVideoCommand.Execute(null);
+        else if (IsSheetExpanded && Contents?.Work.Work.Id == _playerWork?.Work.Id)
             CloseContents();
         else
             await ExpandSheetAsync();
     }
 
-    /// <summary>シートを広げる（取っ手を引き上げた）。再生中の作品の中身を出す（読み込み済みならそのまま）。</summary>
+    /// <summary>シートを広げる。再生中の作品の中身を出す（読み込み済みならそのまま）。</summary>
     [RelayCommand]
     private async Task ExpandSheetAsync()
     {
@@ -62,10 +65,6 @@ public sealed partial class ShellViewModel
         if (Contents?.Work.Work.Id == row.Work.Id || await LoadContentsAsync(row))
             IsSheetExpanded = true;
     }
-
-    /// <summary>取っ手を引き始めた: 広げる前に、再生中の作品の中身を読んでおく（まだ広げない）。</summary>
-    public Task PrepareSheetAsync() =>
-        _playerWork is { } row && Contents?.Work.Work.Id != row.Work.Id ? LoadContentsAsync(row) : Task.CompletedTask;
 
     /// <summary>作品の中身（音声のメニュー）を広げる。開いた直後の音声と、右クリックの「中身を表示」。まだ再生しない。</summary>
     [RelayCommand]
@@ -102,40 +101,81 @@ public sealed partial class ShellViewModel
     {
         if (await BuildContentsAsync(row) is not { } contents)
             return false;
+        UseContents(contents);
+        return true;
+    }
+
+    private void UseContents(WorkContentsViewModel contents)
+    {
         contents.CloseRequested += CloseContents;
         Contents = contents;
         MarkPlayingInContents();
         _ = contents.LoadJacketAsync();
-        return true;
     }
 
-    private async Task<WorkContentsViewModel?> BuildContentsAsync(WorkRow row)
+    private async Task<WorkContentsViewModel?> BuildContentsAsync(WorkRow row, bool quiet = false)
     {
         var work = row.Work;
         var roots = _roots;
         var (entries, error, progress, playlist, preferred) = await Task.Run(() =>
         {
             var (list, reason) = _library.ListContents(work, roots);
+            if (work.Unit == WorkUnit.File && list is [{ ZipEntry: null, Category: FileCategory.Audio } track])
+                list = [track, .. LibraryService.FilesBeside(track.FullPath)]; // 1 曲だけの作品でも、隣の台本や画像を一緒に見られるように
             return (list, reason, list is null ? null : _library.GetProgress(work), list is null ? null : _library.OpenPlaylist(work, roots).Items,
                 list is null ? null : _library.GetPreferredVariant(work));
         });
         if (entries is null)
         {
-            StatusText = $"「{row.Title}」の中身を表示できません: {error}";
+            if (!quiet)
+                StatusText = $"「{row.Title}」の中身を表示できません: {error}";
             return null;
         }
-        var contents = new WorkContentsViewModel(row, entries) { ResumeText = ResumeText(progress, playlist), PreferredVariant = preferred };
+        var contents = new WorkContentsViewModel(row, entries) 
+        {
+            ResumeText = ResumeText(progress, playlist), PreferredVariant = preferred, TextSize = _readingTextSize, AllowsTranscribe = IsFeatureOn(Feature.Transcripts),
+            Transcript = path => ReadTranscript(path),
+        };
         contents.DefaultVariantRequested += variant =>
         {
             _variantSave = Task.Run(() => _library.SetPreferredVariant(work, variant));
             StatusText = $"「{row.Title}」は「{variant}」を既定の版にしました（続きから再生・最初から再生で流します）";
         };
-        contents.PlayRequested += (items, index) => _ = PlayFromContentsAsync(row, items, index);
+        contents.PlayRequested += (items, index, seconds) => _ = PlayFromContentsAsync(row, items, index, seconds);
+        contents.SeekRequested += seconds =>
+        {
+            Player?.Seek(seconds);
+            Player?.Resume();
+        };
+        contents.Told += text => StatusText = text;
+        contents.TextSizeChanged += size =>
+        {
+            _readingTextSize = size;
+            SaveSettings();
+        };
+        contents.TranscribeRequested += (tracks, english) => _ = TranscribeContentsAsync(tracks, english);
+        contents.FileActionRequested += (action, nodes) => _ = ContentFileActionAsync(contents, action, nodes);
         contents.PlayWorkRequested += fromStart => _ = OpenPlayerAsync(row, fromStart);
         return contents;
     }
 
-    /// <summary>シートをしまう（取っ手を押し下げた・×・Esc）。再生中なら再生バーに戻り、再生は続く。</summary>
+    /// <summary>台本を読む字の大きさ。</summary>
+    private double _readingTextSize = WorkContentsViewModel.DefaultTextSize;
+
+    /// <summary>曲の文字起こし（読めなければ null）。</summary>
+    private IReadOnlyList<TimedLine>? ReadTranscript(string path)
+    {
+        try
+        {
+            return _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new TimedLine(l.StartMs, l.EndMs, l.Text))] : null;
+        }
+        catch (Exception ex) when (ex is System.Data.Common.DbException or System.IO.IOException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>シートをしまう（⌄・Esc・後ろを押した・再生バーの絵か作品名）。再生中なら再生バーに戻り、再生は続く。</summary>
     [RelayCommand]
     private void CloseContents()
     {
@@ -158,7 +198,7 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>中身の画面で選んだ曲を流す。続きからの番号は、作品の既定の曲の一覧での番号に直す。</summary>
-    private async Task PlayFromContentsAsync(WorkRow row, IReadOnlyList<PlaylistItem> items, int index)
+    private async Task PlayFromContentsAsync(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double seconds = 0, bool paused = false, bool quiet = false)
     {
         if (_players is null || items.Count == 0)
             return;
@@ -166,7 +206,7 @@ public sealed partial class ShellViewModel
         var (defaults, _) = await Task.Run(() => _library.OpenPlaylist(row.Work, roots));
         var lookup = (defaults ?? []).Select((item, i) => (item.Path, i))
             .ToDictionary(x => x.Path, x => x.i, StringComparer.OrdinalIgnoreCase);
-        if (StartPlayer(row, items, index, 0, i => lookup.TryGetValue(items[i].Path, out var at) ? at : null))
+        if (StartPlayer(row, items, index, seconds, i => lookup.TryGetValue(items[i].Path, out var at) ? at : null, paused) && !quiet)
             Note($"「{row.Title}」の {items[index].Title} を再生します");
     }
 
@@ -180,7 +220,7 @@ public sealed partial class ShellViewModel
             var same = Player is { IsVideo: false } && _playerWork?.Work.Id == contents.Work.Work.Id;
             var playing = same && Player!.Items.Count > 0 ? Player.Items[Player.Index].Path : null;
             contents.MarkCurrent(playing);
-            contents.NowPlaying = same ? Player : null; // 再生の画面の左に再生の操作を出す（2026-11-12）
+            contents.NowPlaying = same ? Player : null;
         }
         OnPropertyChanged(nameof(ShowMiniPlayerBar));
     }

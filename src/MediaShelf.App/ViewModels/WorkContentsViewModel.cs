@@ -42,6 +42,15 @@ public sealed partial class ContentNode : ObservableObject
 
     public ContentNode? Parent { get; }
 
+    /// <summary>何段下か（いちばん上は 0）。</summary>
+    public int Depth => Parent is { } parent ? parent.Depth + 1 : 0;
+
+    /// <summary>行の左の空き。</summary>
+    public System.Windows.GridLength IndentWidth => new(Depth * 16);
+
+    /// <summary>行に「再生」を出す。</summary>
+    public bool CanPlayRow => IsPlayable || CanPlayFolder;
+
     /// <summary>ファイルなら中身。フォルダーなら null。</summary>
     public ContentEntry? Entry { get; }
 
@@ -54,6 +63,8 @@ public sealed partial class ContentNode : ObservableObject
     public bool IsPlayable => Entry?.Category is FileCategory.Audio or FileCategory.Video;
 
     public bool IsImage => Entry?.Category == FileCategory.Image;
+
+    public bool IsPdf => Entry?.Category == FileCategory.Pdf;
 
     /// <summary>曲の入ったフォルダー（「このフォルダーを再生」を出す）。</summary>
     public bool CanPlayFolder => IsFolder && Descendants().Any(n => n.IsAudio);
@@ -77,6 +88,10 @@ public sealed partial class ContentNode : ObservableObject
 
     [ObservableProperty]
     public partial bool IsExpanded { get; set; }
+
+    internal event Action<ContentNode>? ExpandedChanged;
+
+    partial void OnIsExpandedChanged(bool value) => ExpandedChanged?.Invoke(this);
 
     [ObservableProperty]
     public partial bool IsSelected { get; set; }
@@ -108,7 +123,7 @@ public sealed partial class ContentNode : ObservableObject
 /// <summary>
 /// 作品の中身の画面（DLsite のように、作品の中のフォルダーとファイルを木で見せる）。音声の作品で使う。
 /// 曲を選ぶと、その曲が入っているフォルダーの曲だけを順に再生する（SEあり / SEなし などを混ぜない）。
-/// 画像・テキストは右にプレビューする（ZIP の中も展開せずに読む）。ファイルは変えない。
+/// 画像・テキスト・PDF は右の見る場所に出す（ZIP の中も展開せずに読む）。
 /// </summary>
 public sealed partial class WorkContentsViewModel : ObservableObject
 {
@@ -122,7 +137,6 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     ];
 
     private readonly Func<ContentEntry, long, byte[]?> _read;
-    private int _previewVersion;
 
     /// <summary>画面に出ている（ほかの作品に替えた・閉じたら false）。</summary>
     internal bool IsShown { get; set; } = true;
@@ -135,7 +149,6 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         // 最初は曲の入ったフォルダーまで開いておく
         foreach (var node in Roots.SelectMany(r => r.Descendants().Prepend(r)).Where(n => n.IsAudio))
             ExpandTo(node);
-        PreviewTitle = "";
         // 同じ曲の別版のフォルダー（作品の既定の曲の一覧と同じ見分け方）
         var audio = PlaylistOrder.PreferMp3(entries.Where(e => e.Category == FileCategory.Audio).Select(e => e.RelativePath))
             .Order(NaturalStringComparer.Instance).ToList();
@@ -143,6 +156,10 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         foreach (var root in Roots.Where(r => r.IsFolder))
             root.IsVariant = Variants.Contains(root.Name, StringComparer.OrdinalIgnoreCase);
         MarkDefaultVariant();
+        FillRows();
+        foreach (var folder in AllNodes.Where(n => n.IsFolder))
+            folder.ExpandedChanged += OnExpandedChanged;
+        First = new(this) { IsActive = true };
     }
 
     /// <summary>別版の一番上のフォルダー（なければ空）。</summary>
@@ -189,7 +206,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     /// <summary>この作品を再生しているプレイヤー（別の作品・再生していなければ null）。</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsNowPlaying), nameof(IsNotPlaying))]
+    [NotifyPropertyChangedFor(nameof(IsNowPlaying), nameof(IsNotPlaying), nameof(SummaryText))]
     public partial PlayerViewModel? NowPlaying { get; set; }
 
     public bool IsNowPlaying => NowPlaying is not null;
@@ -200,6 +217,9 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     public string Creator => AuthorFolders.Find(Work.Work.SourcePath)?.Name ?? Work.Author;
 
     public bool HasCreator => Creator.Length > 0;
+
+    /// <summary>作品名の下の文（「作者  ·  12 曲」）。</summary>
+    public string SummaryText => string.Join("  ·  ", new[] { Creator, TrackCountText, IsNotPlaying && CanResume ? $"続き: {ResumeText}" : "" }.Where(t => t.Length > 0));
 
     /// <summary>曲の数（「12 曲」）。</summary>
     public string TrackCountText => $"{AllNodes.Count(n => n.IsAudio):N0} 曲";
@@ -221,22 +241,12 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         LargeJacket = await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes, 800) : null);
     }
 
-    /// <summary>左に出している画像・テキストを閉じて、ジャケットに戻す。</summary>
-    [RelayCommand]
-    private void ClosePreview()
-    {
-        _previewVersion++;
-        (PreviewImage, PreviewText, PreviewTitle, IsPreviewLoading) = (null, null, "", false);
-        foreach (var node in AllNodes.Where(n => n.IsSelected))
-            node.IsSelected = false;
-    }
-
     public IReadOnlyList<ContentNode> Roots { get; }
 
     public IEnumerable<ContentNode> AllNodes => Roots.SelectMany(r => r.Descendants().Prepend(r));
 
-    /// <summary>曲（動画）を選んだ。曲の一覧と、何番目から再生するか。</summary>
-    public event Action<IReadOnlyList<PlaylistItem>, int>? PlayRequested;
+    /// <summary>曲（動画）を選んだ。曲の一覧と、何番目の何秒から再生するか。</summary>
+    public event Action<IReadOnlyList<PlaylistItem>, int, double>? PlayRequested;
 
     public event Action? CloseRequested;
 
@@ -246,11 +256,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     /// <summary>続きの場所（「02 おやすみ（2 曲目）の 0:05 から」）。なければ null。</summary>
     public string? ResumeText { get; init; }
 
-    public string CloseGlyph => "";
-
-    public string CloseToolTip => "しまう（Esc）。再生中なら再生バーに戻り、再生は続く";
-
-    public string HintText => "曲をダブルクリックすると、そのフォルダーの曲を順に再生します。画像・テキストは押すと左に大きく表示します（もう一度ジャケットに戻すには「×」）。上の取っ手を押し下げると再生バーに戻ります。";
+    public string CloseToolTip => "しまう（Esc）。再生は続きます";
 
     public bool CanResume => ResumeText is not null;
 
@@ -261,20 +267,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     [RelayCommand]
     private void PlayFromStart() => PlayWorkRequested?.Invoke(true);
 
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasPreview))]
-    public partial BitmapSource? PreviewImage { get; private set; }
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasPreview))]
-    public partial string? PreviewText { get; private set; }
-
-    [ObservableProperty]
-    public partial string PreviewTitle { get; private set; }
-
-    public bool HasPreview => PreviewImage is not null || PreviewText is not null;
-
-    /// <summary>ダブルクリック・Enter: 曲は再生、画像・テキストはプレビュー、フォルダーは開く/閉じる。</summary>
+    /// <summary>ダブルクリック・Enter: 曲は再生、画像・テキスト・PDF は見る場所に出す、フォルダーは開く/閉じる。</summary>
     [RelayCommand]
     private async Task ActivateAsync(ContentNode? node)
     {
@@ -285,7 +278,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         else if (node.IsPlayable)
             Play(node);
         else
-            await PreviewAsync(node);
+            await ShowAsync(node);
     }
 
     /// <summary>フォルダーの曲を最初から再生する（中のフォルダーも含む。同じ曲の mp3 / wav は mp3）。</summary>
@@ -297,35 +290,23 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         var byPath = folder.Descendants().Where(n => n.IsAudio).ToDictionary(n => n.Entry!.RelativePath, StringComparer.OrdinalIgnoreCase);
         var tracks = PlaylistOrder.PreferMp3(byPath.Keys).Order(NaturalStringComparer.Instance).Select(p => byPath[p]).ToList();
         if (tracks.Count > 0)
-            PlayRequested?.Invoke(tracks.Select(Item).ToList(), 0);
+            PlayRequested?.Invoke(tracks.Select(Item).ToList(), 0, 0);
     }
 
     [RelayCommand]
     private void Close() => CloseRequested?.Invoke();
 
     /// <summary>選んだ曲と同じフォルダーの曲（または動画）を順に並べ、その曲から再生する。</summary>
-    public void Play(ContentNode node)
+    public void Play(ContentNode node, double seconds = 0)
     {
         var siblings = (node.Parent?.Children ?? (IEnumerable<ContentNode>)Roots)
             .Where(n => n.IsPlayable && n.Entry!.Category == node.Entry!.Category)
             .ToList();
-        PlayRequested?.Invoke(siblings.Select(Item).ToList(), siblings.IndexOf(node));
+        PlayRequested?.Invoke(siblings.Select(Item).ToList(), siblings.IndexOf(node), seconds);
     }
 
-    /// <summary>単一クリック: 画像・テキストならプレビューする。</summary>
-    public Task SelectAsync(ContentNode? node) =>
-        node is { Entry: not null, IsPlayable: false } ? PreviewAsync(node) : Task.CompletedTask;
-
-    /// <summary>サムネイルを押した: その画像を選んでプレビューする。</summary>
-    [RelayCommand]
-    private Task ShowImageAsync(ContentNode? image)
-    {
-        if (image is not { IsImage: true })
-            return Task.CompletedTask;
-        foreach (var node in AllNodes)
-            node.IsSelected = ReferenceEquals(node, image);
-        return PreviewAsync(image);
-    }
+    /// <summary>押した: 画像・テキスト・PDF なら見る場所に出す（曲は、ダブルクリックで再生）。</summary>
+    public Task SelectAsync(ContentNode? node) => node is { IsPlayable: false } ? ShowAsync(node) : Task.CompletedTask;
 
     /// <summary>サムネイルの並びが画面に出た: 中の画像の小さな絵を順に読む（裏で。ZIP の中も展開しない）。</summary>
     [RelayCommand]
@@ -351,60 +332,24 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     /// <summary>再生中の曲に印を付け、そのフォルダーを開く。</summary>
     public void MarkCurrent(string? mediaPath)
     {
+        ContentNode? playing = null;
         foreach (var node in AllNodes)
         {
             var current = mediaPath is not null && node.Entry is { } entry && string.Equals(entry.MediaPath, mediaPath, StringComparison.OrdinalIgnoreCase);
             node.IsCurrent = current;
-            if (current)
-                ExpandTo(node);
+            if (!current)
+                continue;
+            playing = node;
+            ExpandTo(node);
         }
-    }
-
-    /// <summary>プレビューを読んでいる途中（2026-11-12。読み込み中の印を出す）。</summary>
-    [ObservableProperty]
-    public partial bool IsPreviewLoading { get; private set; }
-
-    private async Task PreviewAsync(ContentNode node)
-    {
-        // プレビューできないファイル（PDF など）は黒い画面を出さず、ジャケットに戻す
-        // （2026-11-13 ユーザー指摘「別のファイルを押すと別の黒い画面が差し込まれる。×を押すと消える画面」）
-        if (!node.IsImage && !node.IsText)
-        {
-            ClosePreview();
+        if (ReferenceEquals(playing, CurrentTrack))
             return;
-        }
-        var entry = node.Entry!;
-        var version = ++_previewVersion;
-        PreviewTitle = node.Name;
-        IsPreviewLoading = true;
-        try
-        {
-            await PreviewCoreAsync(node, entry, version);
-        }
-        finally
-        {
-            if (version == _previewVersion)
-                IsPreviewLoading = false;
-        }
+        CurrentTrack = playing;
+        Alignment = Task.WhenAll(Panes.Select(p => p.AlignAsync()));
     }
 
-    private async Task PreviewCoreAsync(ContentNode node, ContentEntry entry, int version)
-    {
-        if (node.IsImage)
-        {
-            var image = await Task.Run(() => _read(entry, MaxImageBytes) is { } bytes ? Decode(bytes, 1600) : null);
-            if (version != _previewVersion)
-                return;
-            (PreviewImage, PreviewText) = (image, image is null ? "この画像は表示できません" : null);
-        }
-        else
-        {
-            var text = await Task.Run(() => _read(entry, MaxTextBytes) is { } bytes ? DecodeText(bytes) : null);
-            if (version != _previewVersion)
-                return;
-            (PreviewImage, PreviewText) = (null, text ?? "大きすぎるか、読めないファイルです");
-        }
-    }
+    /// <summary>曲が変わって、台本を合わせ直す仕事（テストで待つ）。</summary>
+    internal Task Alignment { get; private set; } = Task.CompletedTask;
 
     public static bool IsTextFile(string path) => TextExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 

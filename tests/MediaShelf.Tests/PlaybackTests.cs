@@ -817,19 +817,17 @@ public sealed class PlaybackTests : IDisposable
         var contents = shell.Contents!;
 
         await contents.SelectAsync(contents.Roots[3]); // 台本.txt（Shift_JIS）
-        Assert.StartsWith("デモ用の架空の台本です。", contents.PreviewText);
-        Assert.Equal("台本.txt", contents.PreviewTitle);
+        Assert.StartsWith("デモ用の架空の台本です。", contents.First.Text);
+        Assert.Equal("台本.txt", contents.First.Title);
 
         var gallery = Assert.Single(contents.Roots[2].Children); // イラスト/ の画像はサムネイルの並び 1 行
         Assert.True(gallery.IsGallery);
         Assert.Equal("1 個", contents.Roots[2].Detail);
         await contents.LoadThumbnailsCommand.ExecuteAsync(gallery);
         Assert.NotNull(gallery.Images[0].Thumbnail);
-        await contents.ShowImageCommand.ExecuteAsync(gallery.Images[0]); // 表紙.png
-        Assert.True(gallery.Images[0].IsSelected);
-        Assert.Equal("表紙.png", contents.PreviewTitle);
-        Assert.NotNull(contents.PreviewImage);
-        Assert.Null(contents.PreviewText);
+        await contents.SelectAsync(gallery.Images[0]); // 表紙.png
+        Assert.Equal((PaneKind.Image, "表紙.png", ""), (contents.First.Kind, contents.First.Title, contents.First.Text));
+        Assert.NotNull(contents.First.Image);
         Assert.Null(shell.Player); // 画像・テキストを選んでも再生しない
 
         Assert.Equal(before, File.ReadAllBytes(zip));
@@ -838,7 +836,7 @@ public sealed class PlaybackTests : IDisposable
     }
 
     [Fact]
-    public async Task Contents_FilesThatCannotBePreviewed_GoBackToTheJacket()
+    public async Task Contents_FilesThatCannotBeShown_SayWhy()
     {
         var (_, shell, _) = DemoShell(new FakeFactory());
         var row = Row(shell, "架空のささやき");
@@ -847,13 +845,12 @@ public sealed class PlaybackTests : IDisposable
         var (lrc, pdf, txt) = (contents.Roots[0], contents.Roots[1], contents.Roots[2]);
 
         await contents.SelectAsync(lrc); // 歌詞はテキストとして見せる
-        Assert.Equal("abc", contents.PreviewText);
-        await contents.SelectAsync(pdf); // 見せられないファイルは、黒い画面を出さずにジャケットに戻す
-        Assert.False(contents.HasPreview);
-        Assert.Equal("", contents.PreviewTitle);
-        await contents.SelectAsync(txt);
-        await contents.ActivateCommand.ExecuteAsync(pdf);
-        Assert.False(contents.HasPreview);
+        Assert.Equal("abc", contents.First.Text);
+        await contents.SelectAsync(pdf); // 開けないファイルは、黒い画面を出さずにわけを書く
+        Assert.Equal((PaneKind.Note, "02.pdf"), (contents.First.Kind, contents.First.Title));
+        Assert.NotEqual("", contents.First.Note);
+        await contents.ActivateCommand.ExecuteAsync(txt);
+        Assert.True(contents.First.IsText);
     }
 
     [Theory]
@@ -889,7 +886,7 @@ public sealed class PlaybackTests : IDisposable
         shell.CloseContentsCommand.Execute(null);
         Assert.False(shell.IsSheetVisible);
 
-        // 再生してからしまうと再生バー（ミニプレイヤー）になり、取っ手でまた広げると同じ中身
+        // 再生してからしまうと再生バー（ミニプレイヤー）になり、絵か作品名を押してまた広げると同じ中身
         var player = await PlayAudioAsync(shell, whisper);
         var contents = shell.Contents;
         shell.CloseContentsCommand.Execute(null);
@@ -906,11 +903,9 @@ public sealed class PlaybackTests : IDisposable
         Assert.Same(player, shell.Player); // メニューを開いただけでは止めない
         shell.CloseContentsCommand.Execute(null);
         Assert.Null(shell.Contents);
-        await shell.PrepareSheetAsync(); // 取っ手を引き始めた: 読んでおくが、まだ広げない
-        Assert.False(shell.IsSheetExpanded);
-        Assert.Same(whisper, shell.Contents!.Work);
-        await shell.ExpandSheetCommand.ExecuteAsync(null);
+        await shell.ToggleContentsCommand.ExecuteAsync(null);
         Assert.True(shell.IsContentsOpen);
+        Assert.Same(whisper, shell.Contents!.Work);
         shell.ClosePlayerCommand.Execute(null);
     }
 
@@ -961,6 +956,8 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal(["SEなし / mp3 / 01 おはよう.mp3"], shell.Player!.Items.Select(i => i.Title));
         shell.ClosePlayerCommand.Execute(null);
         Assert.Equal("SEなし", library.GetPreferredVariant(row.Work));
+        library.SetBothSides(row.Work, true); // 同じ行の別の設定は、互いに消さない
+        Assert.Equal((true, "SEなし"), (library.GetBothSides(row.Work), library.GetPreferredVariant(row.Work)));
 
         // 開き直しても覚えている
         shell.CloseContentsCommand.Execute(null);
@@ -1500,6 +1497,7 @@ public sealed class PlaybackTests : IDisposable
         public void SetPaused(bool paused) => inner.SetPaused(paused);
         public void Seek(double seconds) => inner.Seek(seconds);
         public void SetVolume(double volume) => inner.SetVolume(volume);
+        public void SetBothSides(bool on) => inner.SetBothSides(on);
         public void SetMuted(bool muted) => inner.SetMuted(muted);
         public void SetSpeed(double speed) => inner.SetSpeed(speed);
         public void SelectTrack(TrackKind kind, long? id) => inner.SelectTrack(kind, id);
@@ -1530,6 +1528,8 @@ public sealed class PlaybackTests : IDisposable
         public int Loads { get; private set; }
         public double? SeekedTo { get; private set; }
         public double ReadAhead { get; set; } = double.MaxValue;
+        public bool BothSides { get; private set; }
+        public void SetBothSides(bool on) => BothSides = on;
         public bool HasReadAhead(double seconds) => ReadAhead >= seconds;
         public (TrackKind, long?)? Selected { get; private set; }
         public int? ChapterSet { get; private set; }

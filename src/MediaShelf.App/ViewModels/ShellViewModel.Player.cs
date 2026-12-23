@@ -20,7 +20,7 @@ namespace MediaShelf.App.ViewModels;
 public sealed partial class ShellViewModel
 {
     private readonly IMediaPlayerFactory? _players;
-    private double _playerVolume = 100;
+    private SavedVolume _playerVolume = new();
     private WorkRow? _playerWork;
 
     /// <summary>再生中のプレイヤー（なければ null）。</summary>
@@ -51,8 +51,8 @@ public sealed partial class ShellViewModel
     /// <summary>音声のミニプレイヤーを画面の下に出している。</summary>
     public bool IsMiniPlayerVisible => Player is { IsVideo: false };
 
-    /// <summary>画面の下の再生バーを出す。再生中の作品の再生の画面を広げているあいだは、画面の中に同じ操作があるので隠す（2026-11-12）。</summary>
-    public bool ShowMiniPlayerBar => IsVideoAway || IsMiniPlayerVisible && !(IsSheetExpanded && Contents?.IsNowPlaying == true);
+    /// <summary>画面の下の再生バーを出す（音声の画面を広げている間も。再生の操作は、ここだけにある）。</summary>
+    public bool ShowMiniPlayerBar => IsVideoAway || IsMiniPlayerVisible;
 
     /// <summary>映像を描くウィンドウ（画面の VideoHost が作る）。0 なら映像は出さない（テスト・画面書き出し）。</summary>
     public nint VideoWindow { get; set; }
@@ -227,7 +227,7 @@ public sealed partial class ShellViewModel
     /// プレイヤーを作って再生を始める。resumeIndex は、この曲の一覧の何番目かを続きからの何曲目（作品の既定の一覧での番号）に直す
     /// （中身の画面でフォルダーの曲だけを流すとき。既定の一覧にない曲なら null で、位置は保存しない）。
     /// </summary>
-    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex)
+    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex, bool paused = false)
     {
         var work = row.Work;
         var isVideo = work.Kind == MediaKind.Video;
@@ -242,7 +242,7 @@ public sealed partial class ShellViewModel
             try
             {
                 UiActivity.Mark("Player.Create"); // 2026-11-20 フリーズ対策の見張り（再生部品を画面のスレッドで作る。#7）
-                media = _players!.Create(new PlayerOptions(isVideo ? VideoWindow : 0, VideoEnabled: isVideo, Volume: _playerVolume,
+                media = _players!.Create(new PlayerOptions(isVideo ? VideoWindow : 0, VideoEnabled: isVideo, Volume: _playerVolume.For(isVideo),
                     ReadAheadMb: PlayerOptions.LongReadAhead));
             }
             catch (PlaybackException ex)
@@ -257,7 +257,7 @@ public sealed partial class ShellViewModel
                 DisposeViewer(); // 読み込めてから切り替える（ビューアから動画へ移るときに一覧が見えない）
                 (_viewerList, _viewerListLabel) = kept;
             }
-            StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex);
+            StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex, paused);
             if (isVideo)
                 WatchOpening(Player!, _playerOpening is { } began && began < creating ? began : creating, creating, Stopwatch.GetTimestamp());
             _playerOpening = null;
@@ -271,11 +271,12 @@ public sealed partial class ShellViewModel
         return true;
     }
 
-    private void StartPlayerCore(WorkRow row, IMediaPlayer media, IReadOnlyList<PlaylistItem> items, int index, double start, bool isVideo, Func<int, int?> resumeIndex)
+    private void StartPlayerCore(WorkRow row, IMediaPlayer media, IReadOnlyList<PlaylistItem> items, int index, double start, bool isVideo, Func<int, int?> resumeIndex, bool paused)
     {
         var work = row.Work;
-        var player = new PlayerViewModel(media, row.DisplayName, items, isVideo, index, start,
-            transcriptSubtitle: IsFeatureOn(Feature.Transcripts) ? _library.TranscriptSubtitleFile : null) { Work = row, AutoNextWork = AutoNextWork };
+        var player = new PlayerViewModel(media, row.DisplayName, items, isVideo, index, start, paused,
+            transcriptSubtitle: IsFeatureOn(Feature.Transcripts) ? _library.TranscriptSubtitleFile : null,
+            sides: _players is { } players ? new(players.FindOnlySide, () => _library.GetBothSides(work), on => _library.SetBothSides(work, on)) : null) { Work = row, AutoNextWork = AutoNextWork };
         player.PlaylistFinished += () =>
         {
             if (AutoNextWork)
@@ -285,7 +286,7 @@ public sealed partial class ShellViewModel
         player.WorkRequested += delta => _ = OpenNeighborAsync(delta);
         player.VolumeChanged += volume =>
         {
-            _playerVolume = volume;
+            _playerVolume = _playerVolume.With(isVideo, volume);
             SaveSettings();
         };
         player.CloseRequested += ClosePlayer;
@@ -294,6 +295,8 @@ public sealed partial class ShellViewModel
             if (e.PropertyName is nameof(PlayerViewModel.Duration) or nameof(PlayerViewModel.ItemTitle))
                 RefreshPartInfo(); // v0.67.0: 情報の欄の長さ・再生中のファイル
             FollowTranscript(player, e.PropertyName);
+            if (e.PropertyName == nameof(PlayerViewModel.Position) && Contents is { } contents && ReferenceEquals(contents.NowPlaying, player))
+                contents.Follow(player.Position); // 台本・字幕の、今読んでいる行
             if (e.PropertyName is nameof(PlayerViewModel.IsPaused) or nameof(PlayerViewModel.IsFinished) or nameof(PlayerViewModel.Error))
                 TellJobConditions();
             if (e.PropertyName == nameof(PlayerViewModel.Index))

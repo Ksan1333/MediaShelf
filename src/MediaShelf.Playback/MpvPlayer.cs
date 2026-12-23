@@ -107,7 +107,7 @@ public sealed class MpvPlayer : IMediaPlayer
         }
         // 2026-11-23 ユーザー指摘「動画ビュワーで毎回音量をセットしても勝手に変わる」: mpv から音量・速さが届く前でも、渡した値を今の値にする
         // （前は 100 のままで、プレイヤーの画面がそれを読んで 100 に戻し、設定にも 100 を書いていた）
-        return new MpvPlayer(handle) { Volume = Math.Clamp(options.Volume, 0, 100), Speed = options.Speed };
+        return new MpvPlayer(handle) { Volume = Sound.ClampVolume(options.Volume), Speed = options.Speed };
     }
 
     private static IEnumerable<(string Name, string Value)> OptionsFor(PlayerOptions options, string? shaderCache)
@@ -131,7 +131,8 @@ public sealed class MpvPlayer : IMediaPlayer
         // 「動画名.ja.ass」などの外部字幕を読み込む
         yield return ("sub-auto", "fuzzy");
         yield return ("volume-max", "100");
-        yield return ("volume", Number(Math.Clamp(options.Volume, 0, 100)));
+        yield return ("volume", Number(Math.Min(100, Sound.ClampVolume(options.Volume))));
+        yield return ("af", Sound.Filters(options.Volume, bothSides: false));
         yield return ("speed", Number(options.Speed));
         if (!options.AudioOutput)
             yield return ("ao", "null");
@@ -212,7 +213,26 @@ public sealed class MpvPlayer : IMediaPlayer
 
     public void SeekNear(double seconds) => Send("seek", Number(Math.Max(0, seconds)), "absolute+keyframes");
 
-    public void SetVolume(double volume) => Send("set", "volume", Number(Math.Clamp(volume, 0, 100)));
+    public void SetVolume(double volume)
+    {
+        // 100 より上は、mpv の音量ではなく音の加工で大きくする（割れないように抑える。Sound.Filters）
+        var next = Sound.ClampVolume(volume);
+        var filters = Sound.Filters(next, _bothSides) != Sound.Filters(Volume, _bothSides);
+        Volume = next;
+        Send("set", "volume", Number(Math.Min(100, next)));
+        if (filters)
+            Send("set", "af", Sound.Filters(next, _bothSides));
+    }
+
+    private bool _bothSides;
+
+    public void SetBothSides(bool on)
+    {
+        if (_bothSides == on)
+            return;
+        _bothSides = on;
+        Send("set", "af", Sound.Filters(Volume, on));
+    }
 
     public void SetMuted(bool muted) => Send("set", "mute", muted ? "yes" : "no");
 
@@ -372,8 +392,8 @@ public sealed class MpvPlayer : IMediaPlayer
                 IsPaused = has && Marshal.ReadInt32(property.Data) != 0;
                 break;
             case "volume":
-                if (has)
-                    Volume = ReadDouble(property.Data);
+                if (has && ReadDouble(property.Data) is var volume && !(volume >= 100 && Volume > 100))
+                    Volume = volume; // 100 より上は音の加工で足しているので、mpv の値では戻さない
                 break;
             case "mute":
                 IsMuted = has && Marshal.ReadInt32(property.Data) != 0;
@@ -517,4 +537,6 @@ public sealed class MpvPlayerFactory(string? shaderCache = null, Action<double>?
             player.Stalled += stalled;
         return player;
     }
+
+    public SoundSide? FindOnlySide(string path, CancellationToken cancel) => Sound.RememberedOnlySide(path, cancel);
 }

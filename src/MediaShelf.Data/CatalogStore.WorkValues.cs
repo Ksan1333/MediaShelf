@@ -215,6 +215,30 @@ public sealed partial class CatalogStore
         command.ExecuteNonQuery();
     }
 
+    /// <summary>片側だけの音を、両方から出す作品か。</summary>
+    public bool GetBothSides(string workId)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, "SELECT both_sides FROM play_settings WHERE work_id = $id;");
+        command.Parameters.AddWithValue("$id", workId);
+        return command.ExecuteScalar() is long and not 0;
+    }
+
+    /// <summary>片側だけの音を、両方から出すかを決める。作品が消えていれば何もしない。</summary>
+    public void SetBothSides(string workId, bool on)
+    {
+        using var connection = database.Open();
+        using var command = Command(connection, null, """
+            INSERT INTO play_settings (work_id, both_sides, updated_at)
+            SELECT $id, $on, $now WHERE EXISTS (SELECT 1 FROM works WHERE id = $id)
+            ON CONFLICT (work_id) DO UPDATE SET both_sides = excluded.both_sides, updated_at = excluded.updated_at;
+            """);
+        command.Parameters.AddWithValue("$id", workId);
+        command.Parameters.AddWithValue("$on", on ? 1 : 0);
+        command.Parameters.AddWithValue("$now", Utc(DateTime.UtcNow));
+        command.ExecuteNonQuery();
+    }
+
     // ---- しおり（v0.31.0） ----
 
     /// <summary>作品のしおりのページ（小さい順）。</summary>

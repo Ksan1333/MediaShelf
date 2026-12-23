@@ -179,6 +179,28 @@ public sealed partial class LibraryService
         return entries.Count == 0 ? (null, "フォルダーの中にファイルがありません") : (entries, null);
     }
 
+    /// <summary>隣のファイルがこれより多ければ、曲と同じ名前のものだけにする（いろいろなものを入れたフォルダー）。</summary>
+    private const int MostBeside = 200;
+
+    /// <summary>曲と同じフォルダーにある、画像・台本・字幕・PDF。</summary>
+    public static IReadOnlyList<ContentEntry> FilesBeside(string track)
+    {
+        try
+        {
+            var name = Path.GetFileNameWithoutExtension(track);
+            var found = new DirectoryInfo(Path.GetDirectoryName(track)!).EnumerateFiles()
+                .Where(f => FileClassifier.Classify(f.Name) is FileCategory.Image or FileCategory.Pdf || ViewModels.WorkContentsViewModel.IsTextFile(f.Name))
+                .Take(5000).ToList();
+            if (found.Count > MostBeside)
+                found = [.. found.Where(f => f.Name.StartsWith(name, StringComparison.OrdinalIgnoreCase))];
+            return [.. found.Select(f => new ContentEntry(f.Name, f.Length, f.FullName))];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>書庫（ZIP・RAR・7z）の中の目録（2026-11-28 から RAR・7z も。ADR 0009）。</summary>
     private static (IReadOnlyList<ContentEntry>? Entries, string? Error) ArchiveContents(string archivePath)
     {
@@ -355,6 +377,31 @@ public sealed partial class LibraryService
     public string? GetPreferredVariant(WorkSummary work) => store.GetPreferredVariant(work.Id);
 
     public void SetPreferredVariant(WorkSummary work, string? variant) => store.SetPreferredVariant(work.Id, variant);
+
+    /// <summary>片側だけの音を、両方から出す作品か（読めなければ false）。</summary>
+    public bool GetBothSides(WorkSummary work)
+    {
+        try
+        {
+            return store.GetBothSides(work.Id);
+        }
+        catch (System.Data.Common.DbException)
+        {
+            return false;
+        }
+    }
+
+    public void SetBothSides(WorkSummary work, bool on)
+    {
+        try
+        {
+            store.SetBothSides(work.Id, on);
+        }
+        catch (System.Data.Common.DbException)
+        {
+            // 覚えられなくても、今の再生には効いている
+        }
+    }
 
     public IReadOnlyList<int> GetBookmarks(WorkSummary work) => store.GetBookmarks(work.Id);
 

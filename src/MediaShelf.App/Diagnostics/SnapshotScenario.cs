@@ -1105,7 +1105,7 @@ public static class SnapshotScenario
                     Wait(Task.Delay(300)); // 表の列の幅は、並べたあとに決まる
                 }
             }
-            if (options.Dialog is "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "artist-menu" or "artist-page-menu" or "disk-file-menu" or "rest-menu" or "text-menu" or "sort-menu" or "group-menu" or "view-menu" or "filter-menu"
+            if (options.Dialog is "contents-menu" or "contents-work-menu" or "card-menu" or "card-menu-tree" or "background-menu" or "undo-menu" or "artist-work-menu" or "artist-menu" or "artist-page-menu" or "disk-file-menu" or "rest-menu" or "text-menu" or "sort-menu" or "group-menu" or "view-menu" or "filter-menu"
                 or "inbox-saved-audio-menu")
             {
                 // 2026-11-13: 画面の最初のカード（フォルダー・メディア・作者・タグ）の右クリックのメニューを描く（開いたときと同じ枠で）
@@ -1255,6 +1255,17 @@ public static class SnapshotScenario
             menu = (System.Windows.Controls.ContextMenu)view.FindResource("WorkMenu");
             card = target.DataContext;
         }
+        else if (options.Dialog is "contents-menu" or "contents-work-menu" && shell.Contents is { } contents)
+        {
+            // 2026-12-23: 音声の画面の一覧の右クリックと、⋯（--open 作品 --contents 選ぶファイル と一緒に）
+            var screen = Descendants(view).OfType<WorkContentsView>().First();
+            var files = (System.Windows.FrameworkElement)screen.FindName("List");
+            (target, card) = options.Dialog == "contents-menu" ? (files, (object)contents) : ((System.Windows.FrameworkElement)screen.FindName("WorkMenuButton"), contents.Work);
+            menu = options.Dialog == "contents-menu" ? files.ContextMenu! : (System.Windows.Controls.ContextMenu)view.FindResource("WorkMenu");
+            files.ContextMenu = null;
+            if (options.Dialog == "contents-work-menu")
+                target.Tag = shell;
+        }
         else if (options.Dialog == "artist-work-menu")
         {
             // 2026-11-13: 作者のページの作品（一覧の作品と同じ WorkMenu）
@@ -1381,13 +1392,13 @@ public static class SnapshotScenario
         var contents = shell.Contents ?? throw new InvalidOperationException("中身を表示できませんでした: " + shell.StatusText);
         if (file.Length > 0 && contents.AllNodes.FirstOrDefault(n => !n.IsFolder && n.Name.Contains(file, StringComparison.Ordinal)) is { } node)
         {
-            // 画面書き出しでは木をスクロールできないので、選ぶファイルのフォルダーだけを開いておく
+            // 画面書き出しでは一覧をスクロールできないので、選ぶファイルのフォルダーだけを開いておく
             foreach (var folder in contents.AllNodes.Where(n => n.IsFolder))
                 folder.IsExpanded = false;
             for (var parent = node.Parent; parent is not null; parent = parent.Parent)
                 parent.IsExpanded = true;
-            node.IsSelected = true;
-            Wait(contents.SelectAsync(node));
+            contents.Pick(node);
+            Wait(contents.ShowAsync(node));
         }
     }
 

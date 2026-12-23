@@ -236,7 +236,8 @@ public sealed partial class ShellViewModel : ObservableObject
         LoadMediaViews(view); // v0.64.0: 上の代入で覚えた途中の値を、読んだ共通の表示で置き換える
         _readerOptions = new ReaderOptions(view.ReaderSpread, view.ReaderRightToLeft, view.ReaderCoverAlone,
             ViewerViewModel.SlideshowChoices.Contains(view.ReaderSlideshowSeconds) ? view.ReaderSlideshowSeconds : 5);
-        _playerVolume = Math.Clamp(view.PlayerVolume, 0, 100);
+        _playerVolume = SavedVolume.Of(view.PlayerVolume, view.AudioBoost, view.VideoBoost);
+        _readingTextSize = Math.Clamp(view.ReadingTextSize, 13, 30);
         IsInboxPreview = view.InboxPane;
         _inboxGrouping = Enum.IsDefined(view.InboxGrouping) ? view.InboxGrouping : InboxGrouping.Media;
         _folderGrouping = view.FolderGrouping is { } folderGrouping && Enum.IsDefined(folderGrouping) ? folderGrouping : null;
@@ -387,7 +388,7 @@ public sealed partial class ShellViewModel : ObservableObject
         _settings.Save(new ViewSettings(
             _commonView.CardSize, _commonView.GroupBy, _commonView.IsGridView, BlurEnabled, BlurFrom, BlurStrength, RevealOnHover,
             _commonView.SortBy, _commonView.SortDescending,
-            _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume,
+            _readerOptions.Spread, _readerOptions.RightToLeft, _readerOptions.CoverAlone, _playerVolume.Level, _playerVolume.AudioBoost, _playerVolume.VideoBoost, _readingTextSize,
             InboxPane: IsInboxPreview,
             HoverToPreview: HoverToPreview, AutoNextWork: AutoNextWork,
             ReaderSlideshowSeconds: _readerOptions.SlideshowSeconds,

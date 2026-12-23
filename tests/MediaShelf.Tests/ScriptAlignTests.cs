@@ -1,0 +1,102 @@
+using MediaShelf.Core.Model;
+
+namespace MediaShelf.Tests;
+
+/// <summary>字幕のファイルの読み取りと、台本の行に時刻を付けるもの（2026-12-23）。文はどれも架空。</summary>
+public sealed class ScriptAlignTests
+{
+    [Fact]
+    public void Lrc_ReadsTimes_Offset_RepeatedTags_AndEmptyLinesAsEnds()
+    {
+        var lines = TimedText.Parse("[ti:架空の曲]\n[offset:+500]\n[00:01.50]おはよう\n[00:04.00]\n[00:10.00][00:20.00]くり返す<00:11.00>歌\n", "01.lrc");
+        Assert.Equal([new(1000, 3500, "おはよう"), new(9500, 19500, "くり返す歌"), new(19500, null, "くり返す歌")], lines);
+    }
+
+    [Fact]
+    public void SrtAndVtt_ReadCues_WithoutTags()
+    {
+        var srt = TimedText.Parse("1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>おはよう</i>\r\n  ございます\r\n\r\n2\r\n01:00:00,000 --> 01:00:01,000\r\nまたね\r\n", "a.srt");
+        Assert.Equal([new(1000, 2500, "おはよう ございます"), new(3_600_000, 3_601_000, "またね")], srt);
+        var vtt = TimedText.Parse("WEBVTT\n\n00:05.250 --> 00:06.000 align:start\n<v 架空>やあ\n", "a.vtt");
+        Assert.Equal([new(5250, 6000, "やあ")], vtt);
+    }
+
+    [Fact]
+    public void Ass_ReadsDialogue_KeepingCommasInTheText()
+    {
+        const string text = "[Script Info]\nTitle: 架空\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            + "Dialogue: 0,0:00:02.50,0:00:04.00,Default,,0,0,0,,{\\an8}おはよう, 世界\\Nまた明日\n";
+        Assert.Equal([new(2500, 4000, "おはよう, 世界 また明日")], TimedText.Parse(text, "a.ass"));
+    }
+
+    [Theory]
+    [InlineData("01 はじまり.lrc", @"mp3\01 はじまり.mp3", true)]
+    [InlineData(@"字幕\01 はじまり.mp3.vtt", @"mp3\01 はじまり.mp3", true)]
+    [InlineData("01 はじまり.ja.srt", "01 はじまり.wav", true)]
+    [InlineData("01.lrc", "01 はじまり.mp3", false)]
+    [InlineData("02 おわり.lrc", "01 はじまり.mp3", false)]
+    public void Subtitle_BelongsToTheTrackOfTheSameName(string subtitle, string track, bool expected) =>
+        Assert.Equal(expected, TimedText.BelongsTo(subtitle, track));
+
+    private static readonly string[] Script =
+    [
+        "架空の台本　第一話「雨の図書室」", "", "トラック1　雨の図書室", "（ドアの開く音）",
+        "司書「いらっしゃいませ。こんな雨の日に、よく来てくれましたね」",
+        "司書「窓ぎわの席が空いていますから、どうぞ座ってください」",
+        "（椅子を引く音）",
+        "司書「今日は、海の本をお探しですか？　それとも星の本でしょうか」",
+        "司書「……ふふ、どちらもありますよ」",
+        "", "トラック2　夜の天文台",
+        "案内係「足もとに気をつけてください。階段は全部で百段あります」",
+        "案内係「望遠鏡をのぞくと、土星の輪がはっきり見えますよ」",
+        "案内係「あの明るい星は、冬の大三角のひとつです」",
+        "案内係「流れ星を見つけたら、願いごとを三回となえてくださいね」",
+    ];
+
+    private static readonly TimedLine[] Second = // 2 曲目の文字起こし（かな・聞き間違い・区切りの違い）
+    [
+        new(2_000, 6_000, "足元に気をつけてください。階段は全部で100段あります。"),
+        new(7_000, 13_000, "望遠鏡をのぞくと土星の和がはっきり見えますよ。あの明るい星は"),
+        new(13_000, 16_000, "冬の大三角の一つです。"),
+        new(20_000, 26_000, "ながれ星を見つけたら、願い事を三回となえてくださいね"),
+    ];
+
+    [Fact]
+    public void Script_OfTheWholeWork_IsMatchedOnlyToTheTrackBeingPlayed()
+    {
+        var match = ScriptAlign.Match(Script, Second);
+        Assert.True(match.IsGood, $"{match.Covered:0.00}");
+        Assert.Equal([11, 12, 13, 14], Enumerable.Range(0, Script.Length).Where(i => match.Starts[i] is not null)); // 1 曲目と見出しには付かない
+        Assert.InRange(match.Starts[11]!.Value, 2_000, 2_600);
+        Assert.InRange(match.Starts[12]!.Value, 7_000, 7_600);
+        Assert.InRange(match.Starts[13]!.Value, 10_500, 13_000); // 文の途中から始まる行は、文の中の場所で割り出す
+        Assert.InRange(match.Starts[14]!.Value, 20_000, 21_000);
+        Assert.Equal((-1, 11, 12, 14), (ScriptAlign.LineAt(match.Starts, 0), ScriptAlign.LineAt(match.Starts, 5_000), ScriptAlign.LineAt(match.Starts, 8_000), ScriptAlign.LineAt(match.Starts, 99_000)));
+    }
+
+    [Fact]
+    public void AnotherScript_DoesNotMatch()
+    {
+        var match = ScriptAlign.Match(["店長「本日のおすすめは、きのこのスープと焼きたてのパンです」", "店長「お席へご案内しますね」", "店長「ごゆっくりどうぞ」"], Second);
+        Assert.False(match.IsGood);
+        Assert.Equal(0, match.Count);
+        Assert.False(ScriptAlign.Match([], Second).IsGood);
+        Assert.False(ScriptAlign.Match(Script, []).IsGood);
+    }
+
+    /// <summary>同じ声のくり返しが何千行あっても、時間がかからず、順番も戻らない。</summary>
+    [Fact]
+    public void LongRepeatedScript_IsQuick_AndNeverGoesBack()
+    {
+        var random = new Random(5);
+        var script = Enumerable.Range(0, 6000).Select(i => i % 5 == 0 ? new string([.. random.GetItems<char>("あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろ", 14)]) : "あああ……はあ……はあ……").ToList();
+        var spoken = script.Select((t, i) => new TimedLine(i * 1000, (i * 1000) + 900, t)).ToList();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var match = ScriptAlign.Match(script, spoken);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), watch.Elapsed.ToString());
+        var starts = match.Starts.OfType<int>().ToList();
+        Assert.True(starts.Count > 900, $"{starts.Count}");
+        Assert.Equal(starts.Order(), starts);
+        Assert.All(Enumerable.Range(0, 6000).Where(i => match.Starts[i] is not null), i => Assert.InRange(match.Starts[i]!.Value, (i * 1000) - 1500, (i * 1000) + 1500));
+    }
+}

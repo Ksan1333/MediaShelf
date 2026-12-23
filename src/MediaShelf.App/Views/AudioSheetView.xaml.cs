@@ -11,17 +11,14 @@ using MediaShelf.App.ViewModels;
 namespace MediaShelf.App.Views;
 
 /// <summary>
-/// 画面の下から引き出すシート。広げる・しまうは ShellViewModel.IsSheetExpanded に従い、下からすべらせて出し入れする。
-/// 取っ手を引くと指に合わせて動き、離したときに 48px 以上動いていれば開け閉めする（押しただけなら切り替える）。
+/// 画面の下から出すシート。広げる・しまうは ShellViewModel.IsSheetExpanded に従い、下からすべらせて出し入れする。
 /// </summary>
 public partial class AudioSheetView : UserControl
 {
-    private const double SnapDistance = 48;
     private static readonly Duration SlideDuration = TimeSpan.FromMilliseconds(220);
 
     private ShellViewModel? _shell;
-    private bool _dragging, _moved, _startedExpanded, _animating;
-    private double _startY, _startOffset;
+    private bool _animating;
 
     public AudioSheetView()
     {
@@ -30,8 +27,11 @@ public partial class AudioSheetView : UserControl
         Body.IsVisibleChanged += (_, _) => OutChanged?.Invoke();
     }
 
-    /// <summary>シートが出ているか（引き出している途中・しまっている途中も）。</summary>
+    /// <summary>シートが出ているか（出している途中・しまっている途中も）。</summary>
     internal bool IsOut => Body.IsVisible;
+
+    /// <summary>音声の画面のキー（<see cref="WorkContentsView.OnKey"/>）。</summary>
+    internal bool OnKey(Key key, ModifierKeys modifiers, bool isRepeat) => Body.OnKey(key, modifiers, isRepeat);
 
     /// <summary><see cref="IsOut"/> が変わった。</summary>
     internal event Action? OutChanged;
@@ -50,7 +50,7 @@ public partial class AudioSheetView : UserControl
 
     private void OnShellChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ShellViewModel.IsSheetExpanded) && !_dragging)
+        if (e.PropertyName == nameof(ShellViewModel.IsSheetExpanded))
             Apply(animate: true);
         else if (e.PropertyName == nameof(ShellViewModel.IsSheetVisible))
             UpdateVisibility();
@@ -88,7 +88,7 @@ public partial class AudioSheetView : UserControl
     }
 
     private void UpdateVisibility() =>
-        Visibility = _shell?.IsSheetVisible == true || _animating || _dragging ? Visibility.Visible : Visibility.Collapsed;
+        Visibility = _shell?.IsSheetVisible == true || _animating ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>止めて、その位置に置く。</summary>
     private void SetSlide(double y)
@@ -119,85 +119,6 @@ public partial class AudioSheetView : UserControl
     {
         _shell?.CloseContentsCommand.Execute(null);
         e.Handled = true;
-    }
-
-    // ---- 取っ手 ----
-
-    private void OnHandleDown(object sender, MouseButtonEventArgs e)
-    {
-        if (_shell is null)
-            return;
-        _startedExpanded = _shell.IsSheetExpanded;
-        if (!_startedExpanded)
-        {
-            if (!_shell.IsMiniPlayerVisible)
-                return;
-            // 再生バーから引き上げ始めた: 中身を読んでおき、下に隠した位置から指に合わせて出す
-            _ = _shell.PrepareSheetAsync();
-            Body.Visibility = Visibility.Visible;
-            SetSlide(BodyHeight);
-        }
-        else
-        {
-            SetSlide(Slide.Y);
-        }
-        _dragging = true;
-        _moved = false;
-        _startY = e.GetPosition(this).Y;
-        _startOffset = Slide.Y;
-        Handle.CaptureMouse();
-        e.Handled = true;
-    }
-
-    private void OnHandleMove(object sender, MouseEventArgs e)
-    {
-        if (!_dragging)
-            return;
-        var dy = e.GetPosition(this).Y - _startY;
-        _moved |= Math.Abs(dy) > 4;
-        Slide.Y = Math.Clamp(_startOffset + dy, 0, BodyHeight);
-    }
-
-    private void OnHandleUp(object sender, MouseButtonEventArgs e)
-    {
-        if (_dragging)
-            Finish();
-        e.Handled = true;
-    }
-
-    private void OnHandleLost(object sender, MouseEventArgs e)
-    {
-        if (_dragging)
-            Finish();
-    }
-
-    /// <summary>取っ手を離した: 動かした向きと距離で開け閉めを決め、そこまですべらせる。</summary>
-    private void Finish()
-    {
-        _dragging = false;
-        if (Handle.IsMouseCaptured)
-            Handle.ReleaseMouseCapture();
-        if (_shell is null)
-            return;
-        var open = !_moved
-            ? !_startedExpanded // 押しただけ: 切り替える
-            : _startedExpanded ? Slide.Y < SnapDistance : Slide.Y < BodyHeight - SnapDistance;
-        if (open)
-        {
-            Backdrop.Visibility = Visibility.Visible;
-            SlideTo(Slide.Y, 0, null);
-            if (!_shell.IsSheetExpanded)
-                _shell.ExpandSheetCommand.Execute(null);
-        }
-        else if (_shell.IsSheetExpanded)
-        {
-            _shell.CloseContentsCommand.Execute(null); // IsSheetExpanded の変化で、今の位置からしまう
-        }
-        else
-        {
-            SlideTo(Slide.Y, BodyHeight, HideBody);
-        }
-        UpdateVisibility();
     }
 }
 

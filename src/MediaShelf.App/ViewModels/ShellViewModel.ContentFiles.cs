@@ -1,0 +1,232 @@
+using System.IO;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Jobs;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+
+namespace MediaShelf.App.ViewModels;
+
+// 音声の画面の一覧からの、ファイルの操作（2026-12-23 ユーザー希望「音声ビュワーでも右クリック走査したい。削除とか文字起こしとか」）。
+// 作品の中の 1 つのファイルを相手にする。消すのはごみ箱へで、「元に戻す」で戻せる。
+public sealed partial class ShellViewModel
+{
+    private async Task ContentFileActionAsync(WorkContentsViewModel contents, string action, IReadOnlyList<ContentNode> nodes)
+    {
+        var paths = TopPaths(nodes);
+        switch (action)
+        {
+            case "copy-path" when paths.Count > 0:
+                Copy(string.Join(Environment.NewLine, paths), "パス");
+                break;
+            case "reveal" when paths is [var only, ..]:
+                CloseContents();
+                ShowPlaceOf(only);
+                break;
+            case "explorer" when paths is [var only, ..]:
+                OpenInBackground(() => _opener.Reveal(only), result => StatusText = result == OpenResult.Opened
+                    ? $"「{Path.GetFileName(only)}」の場所を開きました" : $"「{Path.GetFileName(only)}」の場所を開けませんでした");
+                break;
+            case "delete" when CanChangeContents(contents):
+                await DeleteContentFilesAsync(contents, paths);
+                break;
+            case "rename" when CanChangeContents(contents) && paths is [var only]:
+                await RenameContentFileAsync(contents, only);
+                break;
+        }
+    }
+
+    /// <summary>選んだものの場所。フォルダーとその中のファイルを両方選んでいれば、フォルダーだけにする。</summary>
+    private static List<string> TopPaths(IReadOnlyList<ContentNode> nodes)
+    {
+        var paths = nodes.Select(WorkContentsViewModel.PathOf).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return [.. paths.Where(p => !paths.Any(other => IsInside(p, other)))];
+    }
+
+    private static bool IsInside(string path, string folder) =>
+        path.StartsWith(Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsAt(string path, IReadOnlyList<string> places) =>
+        places.Any(p => string.Equals(path, p, StringComparison.OrdinalIgnoreCase) || IsInside(path, p));
+
+    private bool CanChangeContents(WorkContentsViewModel contents)
+    {
+        if (IsScanning)
+            StatusText = "走査中は変えられません。走査が終わってからもう一度押してください";
+        else if (contents.Work.Work.IsKept)
+            StatusText = $"「{contents.Work.Title}」は保管フォルダーの作品なので、変えません";
+        else
+            return true;
+        return false;
+    }
+
+    /// <summary>ファイル 1 つの作品の、そのファイルか。</summary>
+    private bool IsTheWorkItself(WorkRow row, string path) =>
+        row.Work.Unit == WorkUnit.File && string.Equals(_library.FullPathOf(row.Work, _roots), path, StringComparison.OrdinalIgnoreCase);
+
+    private async Task DeleteContentFilesAsync(WorkContentsViewModel contents, IReadOnlyList<string> paths)
+    {
+        var row = contents.Work;
+        if (paths.Count == 0)
+            return;
+        if (paths.Any(p => IsTheWorkItself(row, p)))
+        {
+            await DeleteContentFilesAsync(contents, [.. paths.Where(p => !IsTheWorkItself(row, p))]); // 一緒に選んだ、隣の画像や台本
+            if (await PrepareDeleteAsync([row]) is { } change) // 作品そのもの（タグなども、戻すと元のとおり）
+                await change.Run();
+            return;
+        }
+        var play = HoldTracks(row, paths);
+        var since = DateTime.UtcNow;
+        var results = await Task.Run(() => paths.Select(p => (Path: p, Error: _library.RecycleLoose(p))).ToList());
+        var gone = results.Where(r => r.Error is null).Select(r => r.Path).ToList();
+        var failed = results.Where(r => r.Error is not null).ToList();
+        if (gone.Count > 0)
+        {
+            var what = gone.Count == 1 ? $"「{UndoName(Path.GetFileName(gone[0]))}」" : $"{gone.Count:N0} 個のファイル";
+            PushUndo(new UndoStep($"{what}をごみ箱へ移した", $"{what}をごみ箱から戻しました", async () =>
+            {
+                var error = await Task.Run(() => _library.RestoreLoose(gone, since));
+                await RefreshContentsAsync(row);
+                return error;
+            }, null, [], [.. gone.Select(p => ("", p))]));
+            StatusText = $"{what}をごみ箱へ移しました（Ctrl+Z で元に戻せます）" + (failed.Count > 0 ? $"。{failed.Count:N0} 個は移せませんでした: {failed[0].Error}" : "");
+        }
+        else
+        {
+            StatusText = $"ごみ箱へ移せませんでした: {failed[0].Error}";
+        }
+        var now = await RefreshContentsAsync(row);
+        if (play is not null)
+            await play(now ?? row, p => IsAt(p, gone) ? null : p);
+    }
+
+    private async Task RenameContentFileAsync(WorkContentsViewModel contents, string path)
+    {
+        var row = contents.Work;
+        if (IsTheWorkItself(row, path))
+        {
+            if (AskRename(row) is not { } title)
+                return;
+            var again = HoldTracks(row, [path]);
+            await ApplyRenameAsync(row, title);
+            var renamed = _allWorks.FirstOrDefault(w => w.Id == row.Work.Id) is { } work ? RowFor(work) : row;
+            await RefreshContentsAsync(renamed);
+            if (again is not null)
+                await again(renamed, p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase) ? _library.FullPathOf(renamed.Work, _roots) ?? p : p);
+            return;
+        }
+        var taken = await NamesInAsync(Path.GetDirectoryName(path) ?? "");
+        var name = _dialogs.PromptRename($"「{Path.GetFileName(path)}」の名前を変更", Path.GetFileNameWithoutExtension(path), Path.GetExtension(path), input =>
+        {
+            var (problem, target) = LibraryService.PlanLooseRename(path, input, false, p => taken.Contains(Path.GetFileName(p)));
+            return new RenamePreview(problem, target is null ? [] : [$"{Path.GetFileName(path)}  →  {Path.GetFileName(target)}"]);
+        });
+        if (name is null)
+            return;
+        var (planError, newPath) = await _drives.QueryAsync(() => LibraryService.PlanLooseRename(path, name));
+        if (newPath is null)
+        {
+            if (!string.IsNullOrEmpty(planError))
+                StatusText = planError;
+            return;
+        }
+        var play = HoldTracks(row, [path]);
+        var error = await Task.Run(() => _library.OwnChanges.Run(() => LibraryService.RenameLoose(path, newPath)));
+        StatusText = error is null ? $"名前を「{Path.GetFileName(newPath)}」に変更しました" : $"「{Path.GetFileName(path)}」の名前を変更できませんでした: {error}";
+        var now = await RefreshContentsAsync(row);
+        if (play is not null)
+            await play(now ?? row, p => error is null && string.Equals(p, path, StringComparison.OrdinalIgnoreCase) ? newPath : p);
+    }
+
+    /// <summary>
+    /// 流している曲の一覧に、変えるファイルが入っていれば、済んだあとに続きから流し直す操作を返す（入っていなければ null）。
+    /// 今鳴っている曲なら、ファイルを放すために先に止める。渡す関数は、曲の場所を今の場所に直す（なくなったら null）。
+    /// </summary>
+    private Func<WorkRow, Func<string, string?>, Task>? HoldTracks(WorkRow row, IReadOnlyList<string> changing)
+    {
+        if (Player is not { IsVideo: false } player || _playerWork?.Work.Id != row.Work.Id || !player.Items.Any(i => IsAt(i.Path, changing)))
+            return null;
+        var (items, index, seconds, paused) = (player.Items, player.Index, player.Position, player.IsPaused || player.IsFinished);
+        if (IsAt(items[index].Path, changing))
+            StopPlayer();
+        return async (now, move) =>
+        {
+            if (Player is { } other && !ReferenceEquals(other, player))
+                return; // その間に、ほかの曲を流し始めた
+            if (Player is not null)
+                seconds = player.Position;
+            var kept = items.Select((item, i) => (Path: move(item.Path), i)).Where(k => k.Path is not null).ToList();
+            var at = kept.FindIndex(k => k.i >= index);
+            if (at < 0)
+            {
+                StopPlayer(); // 後ろに曲が残っていない
+                return;
+            }
+            var tracks = kept.Select(k => new PlaylistItem(k.Path!, k.Path == items[k.i].Path ? items[k.i].Title
+                : items[k.i].Title[..^Path.GetFileName(items[k.i].Path).Length] + Path.GetFileName(k.Path))).ToList();
+            await PlayFromContentsAsync(now, tracks, at, kept[at].i == index ? seconds : 0, paused, quiet: true);
+        };
+    }
+
+    /// <summary>
+    /// 中のファイルを変えた作品を走査し直し、出している中身も作り直す（開いていたフォルダーと、見る場所に出していたものはそのまま）。
+    /// 今の行を返す。作品がなくなっていれば画面をしまって null。
+    /// </summary>
+    private async Task<WorkRow?> RefreshContentsAsync(WorkRow row)
+    {
+        var fresh = row.Work.Unit == WorkUnit.Folder && !IsLoose(row.Work) ? await RescanWorkAsync(row) : row;
+        if (Contents is not { } shown || shown.Work.Work.Id != row.Work.Id)
+            return fresh;
+        if (await BuildContentsAsync(fresh, quiet: true) is not { } contents || !contents.AllNodes.Any(n => n.IsPlayable))
+        {
+            CloseContents();
+            Contents = null;
+            return null;
+        }
+        if (!ReferenceEquals(Contents, shown))
+            return fresh; // その間に、ほかの作品を開いた
+        var view = shown.Remember();
+        UseContents(contents);
+        await contents.RestoreAsync(view);
+        return fresh;
+    }
+
+    /// <summary>
+    /// 作品のフォルダーだけを走査し直して、今の行を返す。フォルダーの中を分類し直すと、曲が減ったときに 1 曲ずつの作品へ分かれてタグが外れるので、
+    /// 作品のフォルダーとして読む（ScanWorkFolder）。走査できなければ、今の行のまま（次の走査で合う）。
+    /// </summary>
+    private async Task<WorkRow> RescanWorkAsync(WorkRow row)
+    {
+        try
+        {
+            if (_roots.FirstOrDefault(r => r.Root.Id == row.Work.RootId) is not { } root)
+                return row;
+            if (await Task.Run(() => _library.ScanWorkFolder(root, row.Work.SourcePath)) is not null)
+                await MergeScannedAsync([(root, [row.Work.SourcePath])]);
+            return _allWorks.FirstOrDefault(w => w.Id == row.Work.Id) is { } fresh ? RowFor(fresh) : row;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            return row;
+        }
+    }
+
+    private async Task TranscribeContentsAsync(IReadOnlyList<ContentNode> tracks, bool english)
+    {
+        List<string> paths = [.. tracks.Select(WorkContentsViewModel.PathOf).OfType<string>()];
+        await TranscribeAsync(paths, JobPriority.Started, english || paths.Count == 1 ? english : null);
+    }
+
+    /// <summary>作品をごみ箱へ移す前に、流している音声なら止め、中身の画面もしまう。</summary>
+    private void LetGoOf(IEnumerable<WorkRow> works)
+    {
+        var ids = works.Select(w => w.Work.Id).ToHashSet();
+        if (Player is { IsVideo: false } && _playerWork is { } playing && ids.Contains(playing.Work.Id))
+            StopPlayer();
+        if (Contents is { } contents && ids.Contains(contents.Work.Work.Id))
+        {
+            CloseContents();
+            Contents = null;
+        }
+    }
+}

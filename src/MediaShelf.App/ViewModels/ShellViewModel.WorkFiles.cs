@@ -228,6 +228,7 @@ public sealed partial class ShellViewModel
         return new PreparedChange([.. ready.Select(p => p.Row), .. readyFiles], async () =>
         {
             var since = DateTime.UtcNow;
+            LetGoOf(ready.Select(p => p.Row)); // 流している音声のファイルは、放してから移す
             var (results, fileResults) = await Task.Run(() => (
                 ready.Select(p => (p.Row, p.Plan, Error: _library.Recycle(p.Row.Work, p.Plan))).ToList(),
                 readyFiles.Select(f => (Row: f, Error: _library.RecycleLoose(f.Work.SourcePath))).ToList()));

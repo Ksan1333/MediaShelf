@@ -574,11 +574,7 @@ public partial class ShellView : UserControl
         }
         if (shell.IsContentsOpen)
         {
-            // 中身の画面: Esc で閉じる。ほかのキー（↑↓・Enter）は木の操作に使い、一覧の F2 / Delete などは効かせない
-            if (key != Key.Escape)
-                return false;
-            shell.CloseContentsCommand.Execute(null);
-            return true;
+            return AudioSheet.OnKey(key, modifiers, isRepeat); // 後ろの一覧の F2 / Delete などは効かせない
         }
         // v0.60.0: Ctrl+F で、その画面の検索欄へ
         if (key == Key.F && modifiers == ModifierKeys.Control && FocusSearch(shell))

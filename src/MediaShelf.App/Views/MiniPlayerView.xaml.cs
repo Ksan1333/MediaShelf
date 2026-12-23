@@ -11,6 +11,16 @@ public partial class MiniPlayerView : UserControl
     public MiniPlayerView()
     {
         InitializeComponent();
+        SizeChanged += (_, e) => StepButtons.Visibility = e.NewSize.Width >= 1300 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    /// <summary>絵か作品名を押した: 音声の画面を開く・しまう（動画なら、そのタブへ戻る）。</summary>
+    private void OnWorkClick(object sender, MouseButtonEventArgs e)
+    {
+        if (ShellPage.FindAncestor<ShellView>(this)?.DataContext is not ShellViewModel shell)
+            return;
+        shell.ToggleContentsCommand.Execute(null);
+        e.Handled = true;
     }
 
     /// <summary>曲の一覧をボタンの上に開き、選んだ曲を再生する。</summary>

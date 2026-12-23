@@ -41,8 +41,9 @@
             </Grid.ColumnDefinitions>
 
             <!-- 作品と曲 -->
-            <DockPanel VerticalAlignment="Center">
-                <!-- 作品のサムネイル（なければ音符）。年齢区分のぼかしは一覧のカードと同じ（設定によりマウスを乗せると外す） -->
+            <DockPanel x:Name="WorkPart" VerticalAlignment="Center" Background="Transparent" Cursor="Hand" MouseLeftButtonUp="OnWorkClick">
+                <!-- 絵か作品名を押すと、音声の画面を開く・しまう（2026-12-23。前の取っ手の代わり）。動画なら、そのタブへ戻る。
+                     作品のサムネイル（なければ音符）。年齢区分のぼかしは一覧のカードと同じ（設定によりマウスを乗せると外す） -->
                 <Grid x:Name="Art" DockPanel.Dock="Left" Width="48" Height="48" Background="Transparent">
                     <Border CornerRadius="8" Background="{DynamicResource AccentBrush}">
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8D6;" FontSize="18" Foreground="White"
@@ -111,6 +112,11 @@
                         </Button.Style>
                     </Button>
                     <Button Style="{StaticResource TrackButton}" Command="{Binding NextItemCommand}" Content="&#xE893;" ToolTip="次の曲" />
+                    <!-- 窓が狭いときは出さない（再生位置のバーの場所を残す。音声の画面では ← → のキーでも送れる） -->
+                    <StackPanel x:Name="StepButtons" Orientation="Horizontal" Visibility="Collapsed">
+                        <Button Style="{StaticResource TextButton}" Command="{Binding SeekBackwardCommand}" Content="−10" ToolTip="10 秒戻る" AutomationProperties.Name="10 秒戻る" />
+                        <Button Style="{StaticResource TextButton}" Command="{Binding SeekForwardCommand}" Content="＋10" ToolTip="10 秒進む" AutomationProperties.Name="10 秒進む" />
+                    </StackPanel>
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Right" Margin="10,0,0,0" Text="{Binding TimeText}" FontSize="13" VerticalAlignment="Center"
                            Foreground="{DynamicResource MutedBrush}" />
@@ -173,6 +179,20 @@
                 </Button>
                 <Button Style="{StaticResource TextButton}" Command="{Binding CycleSpeedCommand}" Content="{Binding SpeedText}" MinWidth="52"
                         ToolTip="再生速度（押すたびに速く。右クリックで等速）" MouseRightButtonUp="OnSpeedReset" />
+                <!-- 片側からしか音が出ない曲だけに出す（入のときは強調色） -->
+                <Button Command="{Binding ToggleBothSidesCommand}" Content="両方から" ToolTip="{Binding SideText}"
+                        Visibility="{Binding HasOnlySide, Mode=OneWay, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource TextButton}">
+                            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding BothSides}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
                 <Button Command="{Binding ToggleMuteCommand}" ToolTip="消音" Margin="10,0,0,0">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
@@ -185,8 +205,11 @@
                         </Style>
                     </Button.Style>
                 </Button>
-                <Slider Style="{StaticResource PlayerSlider}" Width="90" Margin="8,0,0,0" Minimum="0" Maximum="100" VerticalAlignment="Center"
-                        Value="{Binding Volume, Mode=TwoWay}" ToolTip="音量" />
+                <!-- 100% より右は、元の音より大きくする（2026-12-23。100 でいったん止まる） -->
+                <Slider Style="{StaticResource PlayerSlider}" Width="100" Margin="8,0,0,0" Minimum="0" Maximum="{Binding VolumeMaximum, Mode=OneWay}" VerticalAlignment="Center"
+                        Value="{Binding VolumeSlider, Mode=TwoWay}" ToolTip="{Binding VolumeToolTip, Mode=OneWay}" />
+                <TextBlock Margin="6,0,0,0" MinWidth="38" Text="{Binding VolumeText, Mode=OneWay}" FontSize="13" VerticalAlignment="Center" Foreground="{DynamicResource WarningBrush}"
+                           Visibility="{Binding IsBoosted, Mode=OneWay, Converter={StaticResource BoolToVisibility}, FallbackValue=Collapsed}" />
                 <Button Style="{StaticResource IconButton}" Margin="12,0,0,0" Command="{Binding CloseCommand}" Content="&#xE711;" ToolTip="再生をやめる" />
             </StackPanel>
         </Grid>
