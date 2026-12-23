@@ -25,7 +25,15 @@ internal sealed record ShootState(IReadOnlyList<ShootSource> Sources, IReadOnlyL
 /// <summary>撮影会とコスプレイベントの日程を、1 日に 1 回読む（2026-12-23 ユーザー決定）。裏のスレッドで使う。</summary>
 internal sealed class ShootWatcher(string dataDirectory, HttpMessageHandler? handler = null, Func<DateTimeOffset>? now = null)
 {
-    private const string SeenKey = "shoots_seen_at";
+    private const string SeenKey = "shoots_seen_at", ReaderKey = "shoots_reader";
+
+    /// <summary>読み取り方の版。上げると、1 日たっていなくても 1 回読み直す（2: 絵も読む）。</summary>
+    private const string Reader = "2";
+
+    /// <summary>絵を置くフォルダー（集めるのフォルダーの中）。</summary>
+    public const string PictureFolder = "shoot-pictures";
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _noPicture = new();
 
     private readonly Func<DateTimeOffset> _now = now ?? (() => DateTimeOffset.Now);
     private readonly ShootFinder _finder = new(handler, now);
@@ -43,6 +51,7 @@ internal sealed class ShootWatcher(string dataDirectory, HttpMessageHandler? han
         try
         {
             var read = false;
+            force |= store.GetSetting(ReaderKey) != Reader;
             foreach (var source in store.GetShootSources().Where(s => force || _finder.IsDue(s)))
             {
                 try { store.SaveShoots(source.Id, await _finder.ReadAsync(source, ct)); }
@@ -52,9 +61,51 @@ internal sealed class ShootWatcher(string dataDirectory, HttpMessageHandler? han
                 }
                 read = true;
             }
+            store.SetSetting(ReaderKey, Reader);
+            if (read)
+            {
+                _noPicture.Clear(); // 前に取れなかった絵も、もう一度だけ試す
+                DropOldPictures(store);
+            }
             return read;
         }
         finally { _reading.Release(); }
+    }
+
+    private string PicturePath(string url) => Path.Combine(CollectView.CollectFolder(dataDirectory), PictureFolder,
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url)))[..40] + ".img");
+
+    /// <summary>絵のファイル（まだなければ 1 回だけ取る）。取れなければ null。</summary>
+    /// <param name="fetch">取りに行ってよいか（設定で日程を読まないときは、取ってある絵だけを使う）。</param>
+    public async Task<string?> PictureAsync(string url, CancellationToken ct, bool fetch = true)
+    {
+        var path = PicturePath(url);
+        if (File.Exists(path)) return path;
+        if (!fetch || _noPicture.ContainsKey(url)) return null;
+        try
+        {
+            if (await _finder.PictureAsync(url, ct) is { } bytes)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllBytesAsync(path + ".tmp", bytes, ct);
+                File.Move(path + ".tmp", path, overwrite: true);
+                return path;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        _noPicture[url] = 0; // 次に日程を読むまで、取りに行かない
+        return null;
+    }
+
+    /// <summary>もう出さない日程の絵を消す（このフォルダーには、自分で保存した絵しかない）。</summary>
+    private void DropOldPictures(Store store)
+    {
+        var folder = Path.Combine(CollectView.CollectFolder(dataDirectory), PictureFolder);
+        if (!Directory.Exists(folder)) return;
+        var used = store.GetShoots(DateOnly.FromDateTime(_now().LocalDateTime)).Select(s => s.Entry.Image).Where(i => i.Length > 0).Select(PicturePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in Directory.EnumerateFiles(folder, "*.img").Where(p => !used.Contains(p)).ToList())
+            try { File.Delete(path); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // 次に読んだときに消す
     }
 
     public ShootState Load()

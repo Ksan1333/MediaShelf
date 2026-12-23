@@ -27,7 +27,7 @@ public sealed partial class Store
             added_at TEXT NOT NULL, tried_at TEXT, error TEXT);
         CREATE TABLE IF NOT EXISTS shoot(
             source_id INTEGER NOT NULL REFERENCES shoot_source(id) ON DELETE CASCADE,
-            date TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, place TEXT NOT NULL, area TEXT NOT NULL, first_at TEXT NOT NULL,
+            date TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, place TEXT NOT NULL, area TEXT NOT NULL, first_at TEXT NOT NULL, image TEXT,
             PRIMARY KEY(source_id, date, title, url));
         """;
 
@@ -74,8 +74,8 @@ public sealed partial class Store
             var first = before.Count == 0 ? added : Iso(Now); // 登録したときからあったものは、新着にしない
             Exec(c, "DELETE FROM shoot WHERE source_id=$i", ("$i", sourceId));
             foreach (var e in entries)
-                Exec(c, "INSERT OR IGNORE INTO shoot(source_id, date, title, url, place, area, first_at) VALUES($i, $d, $t, $u, $p, $a, $f)",
-                    ("$i", sourceId), ("$d", e.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$t", e.Title), ("$u", e.Url), ("$p", e.Place), ("$a", e.Area),
+                Exec(c, "INSERT OR IGNORE INTO shoot(source_id, date, title, url, place, area, first_at, image) VALUES($i, $d, $t, $u, $p, $a, $f, $m)",
+                    ("$i", sourceId), ("$d", e.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), ("$t", e.Title), ("$u", e.Url), ("$p", e.Place), ("$a", e.Area), ("$m", e.Image),
                     ("$f", before.GetValueOrDefault((e.Date, e.Title, e.Url), first)));
         }
         Exec(c, "UPDATE shoot_source SET tried_at=$now, error=$e WHERE id=$i", ("$now", Iso(Now)), ("$e", entries.Count > 0 ? null : "ページから日程を読めませんでした。"), ("$i", sourceId));
@@ -100,11 +100,11 @@ public sealed partial class Store
 
     static List<Shoot> ReadShoots(Microsoft.Data.Sqlite.SqliteConnection c, long? sourceId)
     {
-        using var cmd = Cmd(c, "SELECT source_id, date, title, url, place, area, first_at FROM shoot WHERE $i IS NULL OR source_id=$i", ("$i", sourceId));
+        using var cmd = Cmd(c, "SELECT source_id, date, title, url, place, area, first_at, image FROM shoot WHERE $i IS NULL OR source_id=$i", ("$i", sourceId));
         using var r = cmd.ExecuteReader();
         var list = new List<Shoot>();
         while (r.Read())
-            list.Add(new(r.GetInt64(0), new(DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd", CultureInfo.InvariantCulture), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5)),
+            list.Add(new(r.GetInt64(0), new(DateOnly.ParseExact(r.GetString(1), "yyyy-MM-dd", CultureInfo.InvariantCulture), r.GetString(2), r.GetString(3), r.GetString(4), r.GetString(5), r.IsDBNull(7) ? "" : r.GetString(7)),
                 Dto(r, 6) ?? DateTimeOffset.MinValue));
         return list;
     }

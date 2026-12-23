@@ -36,6 +36,37 @@ public class ShootListTests
             <p>1月11日（月・祝）　架空 月子 個人撮影会</p>
             """));
 
+    /// <summary>名前のないカレンダーのマス・まとめて見るリンク・残りの枠の数を、人の名前と取り違えない。</summary>
+    [Fact]
+    public void DayLinksWithoutANameAreSkipped_AndSeatCountsAreNotNames() =>
+        Assert.Equal([("2026-12-25", "架空 花子", "https://example.com/e/a")], Read("""
+            <p>架空 花子</p><a href="/e/a"><span>12/25(金)</span><span>あと1枠</span></a><p>架空 月子</p>
+            <a href="/w"><span>12/23(水)〜12/28(月)</span><span>の撮影会を見る ›</span></a>
+            <a href="/d/31"><span>12/31(木)</span><span>31</span></a><span>1月</span><a href="/d/1"><span>1/1(金)</span><span>1</span></a>
+            """));
+
+    [Fact]
+    public void OneLetterNames_AreNotTakenForThePersonAbove() =>
+        Assert.Equal([("2026-12-24", "架空 花子", "https://example.com/e/a"), ("2026-12-25", "架", "https://example.com/e/b")],
+            Read("<p>架空 花子</p><a href='/e/a'>12/24(木)</a><p>架</p><a href='/e/b'><span>12/25(金)</span><span>満</span></a>"));
+
+    /// <summary>絵: 同じリンクの中・名前のすぐ前・同じ行き先のリンク。あとから読み込む形・小さい印・飾りも見分け、カレンダーだけの日は同じ人の絵を使う。</summary>
+    [Fact]
+    public void Pictures_AreTakenFromTheSameCard()
+    {
+        static string[] Images(string html) => [.. ShootListReader.Read(html, Page, Today).Select(e => $"{e.Date:MM-dd} {e.Image.Replace("https://example.com", "", StringComparison.Ordinal)}")];
+        Assert.Equal(["01-09 /a.webp"], Images("<a href='/e/1'><img src='data:image/gif;base64,AA' data-src='/a.webp' alt='x'><img src='/new.png' width='30' height='30'><span>1/9(土)</span><h3>架空の会</h3></a>"));
+        Assert.Equal(["12-24 /h.jpg", "12-25 /h.jpg", "12-27 /t.jpg"], Images("""
+            <a href="/m/1"><img src="/h.jpg" alt="架空花子"></a><p>架空 花子</p><a href="/e/a">12/24(木)</a><a href="/e/b">12/25(金)</a>
+            <a href="/m/2"><img src="/t.jpg" alt="架空月子"></a><p>架空 月子</p><a href="/e/c">12/27(日)</a>
+            """));
+        Assert.Equal(["12-25 /face.png"], Images("""
+            <h2><a href="/m/1">架空 花子</a></h2><a href="/m/1"><img src="/banner.png" width="700" height="150"></a><a href="/m/1"><img src="/face.png" width="98" height="140"></a>
+            <a href="/m/1">2026年12月25日(金)</a><a href="/m/1"><img src="/button.png"></a>
+            """));
+        Assert.Equal(["12-24 "], Images("<p>架空 花子</p><img src='/img/spacer.gif'><img src='/logo.svg'><a href='/e/a'>12/24(木)</a>"));
+    }
+
     /// <summary>名前と日付のリンクの間に会場がある形（前は、会場を名前と取り違えた）。</summary>
     [Fact]
     public void TheHallBetweenTheNameAndTheDate_IsThePlace()

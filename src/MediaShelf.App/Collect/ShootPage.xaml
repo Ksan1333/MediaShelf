@@ -37,32 +37,58 @@
                 </Setter>
             </Style>
             <DataTemplate DataType="{x:Type local:ShootDay}">
-                <StackPanel Orientation="Horizontal" Margin="2,16,0,6">
+                <StackPanel Orientation="Horizontal" Margin="2,12,0,8">
                     <TextBlock Text="{Binding Text}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextBrush}"/>
                     <TextBlock Text="{Binding CountText}" FontSize="13" Margin="10,0,0,1" VerticalAlignment="Bottom" Foreground="{DynamicResource MutedBrush}"/>
                 </StackPanel>
             </DataTemplate>
-            <DataTemplate DataType="{x:Type local:ShootRow}">
-                <Border x:Name="Row" Margin="0,0,6,4" Padding="14,0,14,0" MinHeight="42" CornerRadius="8" Background="{DynamicResource SurfaceBrush}" Cursor="Hand"
+            <!-- 絵（撮影会の絵は R-18 として、設定の「ぼかし」に従う） -->
+            <Style x:Key="Picture" TargetType="Image">
+                <Setter Property="RenderOptions.BitmapScalingMode" Value="HighQuality"/>
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsBlurred}" Value="True">
+                        <Setter Property="Effect">
+                            <Setter.Value><BlurEffect Radius="{Binding BlurRadius}" KernelType="Gaussian"/></Setter.Value>
+                        </Setter>
+                        <Setter Property="Margin" Value="-14"/> <!-- 縁が暗くならないよう、はみ出させて切る -->
+                    </DataTrigger>
+                    <MultiDataTrigger>
+                        <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Border, AncestorLevel=2}}" Value="True"/>
+                            <Condition Binding="{Binding RevealOnHover, RelativeSource={RelativeSource AncestorType=local:ShootPage}}" Value="True"/>
+                        </MultiDataTrigger.Conditions>
+                        <Setter Property="Effect" Value="{x:Null}"/>
+                    </MultiDataTrigger>
+                    <DataTrigger Binding="{Binding IsCancelled}" Value="True">
+                        <Setter Property="Opacity" Value="0.35"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <!-- 日程のカード：絵・札・名前・場所か主催者 -->
+            <DataTemplate x:Key="Card" DataType="{x:Type local:ShootRow}">
+                <Border x:Name="Row" Margin="0,0,10,10" CornerRadius="10" Background="{DynamicResource SurfaceBrush}" Cursor="Hand"
                         ToolTip="{Binding Hint}" MouseLeftButtonUp="OnRowClick" MouseRightButtonUp="OnRowRightClick">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" MaxWidth="560"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="Name" Text="{Binding Title}" FontSize="14" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextBrush}"/>
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                            <Border CornerRadius="10" Padding="8,1" Margin="0,0,6,0" Background="{DynamicResource AccentBrush}" Visibility="{Binding NewVisibility}">
-                                <TextBlock Text="新着" FontSize="13" Foreground="White"/>
-                            </Border>
-                            <Border CornerRadius="10" Padding="8,1" Background="{DynamicResource AccentSoftBrush}" Visibility="{Binding PersonVisibility}">
-                                <TextBlock Text="登録した人" FontSize="13" Foreground="{DynamicResource Accent2Brush}"/>
-                            </Border>
+                    <DockPanel>
+                        <Border DockPanel.Dock="Top" CornerRadius="10,10,0,0" Background="{DynamicResource Surface2Brush}" ClipToBounds="True">
+                            <Grid Height="{Binding CardImageHeight, RelativeSource={RelativeSource AncestorType=local:ShootPage}}" ClipToBounds="True" SizeChanged="OnPictureSizeChanged">
+                                <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE722;" FontSize="28" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Visibility="{Binding NoPictureVisibility}"/>
+                                <Image Style="{StaticResource Picture}" Source="{Binding Picture}" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Top"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="8">
+                                    <Border CornerRadius="10" Padding="8,1" Margin="0,0,6,0" Background="{DynamicResource AccentBrush}" Visibility="{Binding NewVisibility}">
+                                        <TextBlock Text="新着" FontSize="13" Foreground="White"/>
+                                    </Border>
+                                    <Border CornerRadius="10" Padding="8,1" Background="#D9202024" Visibility="{Binding PersonVisibility}">
+                                        <TextBlock Text="登録した人" FontSize="13" Foreground="White"/>
+                                    </Border>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <StackPanel Margin="11,8,11,10">
+                            <TextBlock x:Name="Name" Text="{Binding Title}" FontSize="14" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextBrush}"/>
+                            <TextBlock Text="{Binding Detail}" FontSize="13" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SubtleTextBrush}"/>
                         </StackPanel>
-                        <TextBlock Grid.Column="2" Text="{Binding Detail}" FontSize="13" Margin="16,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                   Foreground="{DynamicResource SubtleTextBrush}"/>
-                    </Grid>
+                    </DockPanel>
                 </Border>
                 <DataTemplate.Triggers>
                     <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
@@ -73,6 +99,13 @@
                         <Setter TargetName="Name" Property="TextDecorations" Value="Strikethrough"/>
                     </DataTrigger>
                 </DataTemplate.Triggers>
+            </DataTemplate>
+            <DataTemplate DataType="{x:Type local:ShootCards}">
+                <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource Card}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><UniformGrid Rows="1" Columns="{Binding CardColumns, RelativeSource={RelativeSource AncestorType=local:ShootPage}}"/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
             </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -115,7 +148,7 @@
         </DockPanel>
         <TextBlock x:Name="ErrorText" Grid.Row="1" Margin="2,10,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarnTextBrush}" Visibility="Collapsed"/>
         <ListBox x:Name="List" Grid.Row="2" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" Focusable="False">
+                 VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" Focusable="False" SizeChanged="OnListSizeChanged">
             <ListBox.ItemContainerStyle>
                 <Style TargetType="ListBoxItem">
                     <Setter Property="Focusable" Value="False"/>

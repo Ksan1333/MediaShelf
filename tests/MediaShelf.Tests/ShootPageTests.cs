@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Windows;
@@ -42,7 +43,7 @@ public sealed class ShootPageTests : IDisposable
 
     private static T Find<T>(ShootPage page, string name) where T : class => (T)page.FindName(name);
 
-    private static List<ShootRow> Rows(ShootPage page) => [.. Find<ListBox>(page, "List").Items.OfType<ShootRow>()];
+    private static List<ShootRow> Rows(ShootPage page) => [.. Find<ListBox>(page, "List").Items.OfType<ShootCards>().SelectMany(c => c.Rows)];
 
     private ShellViewModel OpenShell(HttpMessageHandler? web = null)
     {
@@ -50,6 +51,75 @@ public sealed class ShootPageTests : IDisposable
         shell.StartShootWatch(TimeSpan.FromHours(1), new ShootWatcher(_library.Data, web ?? new Web([])));
         return shell;
     }
+
+    private sealed class Pictures(byte[] picture) : HttpMessageHandler
+    {
+        public List<string> Asked { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            lock (Asked) Asked.Add(path);
+            var content = new ByteArrayContent(path == "/broken.png" ? "<html>"u8.ToArray() : picture);
+            content.Headers.ContentType = new(path == "/broken.png" ? "text/html" : "image/png");
+            if (path == "/events/")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Line(5, "架空コスフェス（東京都）")) });
+            return Task.FromResult(path == "/robots.txt" ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("User-agent: *\nDisallow: /private/") }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        }
+    }
+
+    /// <summary>絵は 1 回だけ取って取っておき、断られた場所・絵でないものは取らない。もう出さない日程の絵は、次に読んだときに消す（2026-12-23 ユーザー希望「コスプレイベントはサムネも載せてほしい。あと撮影会」）。</summary>
+    [Fact]
+    public async Task Pictures_AreFetchedOnce_AndOldOnesAreRemoved()
+    {
+        var web = new Pictures([1, 2, 3]);
+        _library.Open();
+        var store = _library.Store;
+        var source = store.AddShootSource(ShootKind.Cosplay, "架空の一覧", ShootFinder.CosplayUrl, null);
+        store.SaveShoots(source, [new(Today.AddDays(2), "架空の会", "https://example.com/e/1", Image: "https://example.com/a.png")]);
+        var watcher = new ShootWatcher(_library.Data, web);
+        Assert.Null(await watcher.PictureAsync("https://example.com/a.png", CancellationToken.None, fetch: false)); // 設定で止めている
+        Assert.Empty(web.Asked);
+        var path = await watcher.PictureAsync("https://example.com/a.png", CancellationToken.None);
+        Assert.Equal([1, 2, 3], await File.ReadAllBytesAsync(path!));
+        Assert.Equal(path, await watcher.PictureAsync("https://example.com/a.png", CancellationToken.None));
+        Assert.Null(await watcher.PictureAsync("https://example.com/private/b.png", CancellationToken.None));
+        Assert.Null(await watcher.PictureAsync("https://example.com/broken.png", CancellationToken.None));
+        Assert.Null(await watcher.PictureAsync("https://example.com/broken.png", CancellationToken.None));
+        Assert.Equal(["/robots.txt", "/a.png", "/broken.png"], web.Asked);
+
+        var old = Path.Combine(Path.GetDirectoryName(path)!, "old.img");
+        await File.WriteAllTextAsync(old, "x");
+        await watcher.CheckAsync(true, CancellationToken.None);
+        Assert.False(File.Exists(old));
+        Assert.False(File.Exists(path)); // 新しい一覧に、前の催しはもうない
+    }
+
+    /// <summary>撮影会の絵は「ぼかし」に従い、コスプレイベントの絵はぼかさない。</summary>
+    [Fact]
+    public void Pictures_FollowTheBlurSetting_OnlyForStudios() => UiThread.Run(async () =>
+    {
+        ShootPage.PicturesForSnapshot = DemoShoots.Picture;
+        try
+        {
+            DemoShoots.Write(_library.Store, Today);
+            var shell = OpenShell();
+            shell.BlurEnabled = true;
+            await shell.LoadShootsAsync();
+            shell.ShowNavPage(ShellViewModel.ShootLabel);
+            var (page, _, _) = Open(shell);
+            UiThread.Layout(page, 1200, 800);
+            Assert.All(Rows(page).Where(r => r.Item.Entry.Image.Length > 0), r => Assert.True(r.Picture is not null && r.IsBlurred));
+            Assert.All(Rows(page).Where(r => r.Item.Entry.Image.Length == 0), r => Assert.True(r.Picture is null && r.NoPictureVisibility == Visibility.Visible));
+            page.ShowKind(ShootKind.Cosplay);
+            Assert.NotEmpty(Rows(page));
+            Assert.All(Rows(page), r => Assert.True(r.Picture is not null && !r.IsBlurred));
+            shell.ShowNavPage(ShellViewModel.AuthorsLabel);
+            Assert.Empty(Rows(page));
+        }
+        finally { ShootPage.PicturesForSnapshot = null; }
+    });
 
     [Fact]
     public void Page_ListsTheDays_NarrowsThem_AndOpensTheOrganisersPage() => UiThread.Run(async () =>

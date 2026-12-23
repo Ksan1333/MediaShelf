@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using MediaShelf.Collecting;
 
 namespace MediaShelf.App.Diagnostics;
@@ -8,10 +9,14 @@ internal static class DemoShoots
     /// <summary>登録した人（この人の名前が入った日程に札が付く）。</summary>
     public const string Person = "架空 花子";
 
+    /// <summary>架空の絵（取りに行かない）。</summary>
+    public static Task<ImageSource?> Picture(string url) => Task.FromResult<ImageSource?>(DemoComike.Picture(url.Sum(c => c), 480, 330, null));
+
     public static void Write(Store store, DateOnly today, bool studios = true)
     {
         store.SaveCreator(null, new CreatorDraft(Person, null, false, ["コスプレ"], []));
-        ShootEntry Entry(int days, string title, string place = "", string area = "") => new(today.AddDays(days), title, $"https://example.com/shoot/{days}", place, area);
+        ShootEntry Entry(int days, string title, string place = "", string area = "") =>
+            new(today.AddDays(days), title, $"https://example.com/shoot/{days}", place, area, title.StartsWith("海野", StringComparison.Ordinal) ? "" : $"https://example.com/picture/{title}");
         if (studios)
         {
             var one = store.AddShootSource(ShootKind.Studio, "架空スタジオ撮影会", "https://example.com/studio", "モデルは 18 歳以上の方に限ります");

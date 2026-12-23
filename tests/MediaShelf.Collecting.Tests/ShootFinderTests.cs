@@ -71,6 +71,29 @@ public class ShootFinderTests
     [InlineData("User-agent: *\nDisallow: /*.pdf$", "/a/b.pdf?x", true)]
     public void Robots_UsesTheLongestRule(string text, string path, bool allowed) => Assert.Equal(allowed, RobotsRules.Parse(text).Allows(new Uri("https://example.com" + path)));
 
+    /// <summary>絵の列がない前の版（2026-12-23 の昼）のデータも、そのまま開けて、次に読むと絵が入る。</summary>
+    [Fact]
+    public void Store_AddsThePictureColumn_ToAnOlderDatabase()
+    {
+        using var db = new TestDb();
+        var entry = new ShootEntry(new(2027, 1, 9), "架空 花子", "https://example.com/9", Image: "https://example.com/a.jpg");
+        var id = db.Store.AddShootSource(ShootKind.Studio, "架空撮影会", "https://example.com/s", "モデルは18歳以上");
+        db.Store.SaveShoots(id, [entry]);
+        var path = Path.Combine(db.Folder, "test.db");
+        using (var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path}"))
+        {
+            c.Open();
+            using var drop = c.CreateCommand();
+            drop.CommandText = "ALTER TABLE shoot DROP COLUMN image";
+            drop.ExecuteNonQuery();
+        }
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        var store = new Store(path, db.Clock);
+        Assert.Equal("", Assert.Single(store.GetShoots(new(2027, 1, 1))).Entry.Image);
+        store.SaveShoots(id, [entry]);
+        Assert.Equal(entry, Assert.Single(store.GetShoots(new(2027, 1, 1))).Entry);
+    }
+
     [Fact]
     public void Store_KeepsWhenAnEntryWasFirstSeen_AndKeepsTheOldListWhenNothingIsRead()
     {

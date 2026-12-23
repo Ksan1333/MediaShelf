@@ -42,6 +42,7 @@ public sealed partial class Store
             FillCirclesFromComike(c);
         MoveKindsToTags(c);
         EnsureColumn(c, "item_account", "thumb", "TEXT");
+        EnsureColumn(c, "shoot", "image", "TEXT"); // 2026-12-23: 撮影会・コスプレイベントの絵
         // DLsite のサークルのページを「Web」でなく DLsite のアカウント（RG12345）として扱うようにしたので、前に登録したものも直す
         MigrateDlsiteAccounts(c);
         // hitomi.la の作者の URL を日本語の一覧にそろえる（2026-11-22 ユーザー希望「今の登録も書き換える」。1 回だけ）

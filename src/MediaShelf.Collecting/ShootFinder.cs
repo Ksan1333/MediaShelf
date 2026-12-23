@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
 
@@ -16,7 +17,7 @@ public sealed partial class ShootFinder(HttpMessageHandler? handler = null, Func
 
     private readonly TimeSpan _gap = handler is null ? TimeSpan.FromSeconds(2) : TimeSpan.Zero;
     private readonly Func<DateTimeOffset> _now = now ?? (() => DateTimeOffset.Now);
-    private readonly Dictionary<string, RobotsRules> _robots = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, RobotsRules> _robots = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _last = DateTimeOffset.MinValue;
 
     private DateOnly Today => DateOnly.FromDateTime(_now().LocalDateTime);
@@ -59,6 +60,37 @@ public sealed partial class ShootFinder(HttpMessageHandler? handler = null, Func
         var html = await ReadAsync(http, page, ct);
         if (source.Kind == ShootKind.Studio && ShootAges.HasMinors(html)) throw new ShootAgeException();
         return ShootListReader.Read(html, page, Today);
+    }
+
+    private const int LongestPicture = 8 << 20;
+    private readonly SemaphoreSlim _pictures = new(1, 1);
+    private HttpClient? _pictureClient;
+
+    /// <summary>日程の絵を 1 枚取る（1 枚ずつ、少し空けて）。取れなければ null。</summary>
+    public async Task<byte[]?> PictureAsync(string url, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var at) || at.Scheme is not ("http" or "https")) return null;
+        await _pictures.WaitAsync(ct);
+        try
+        {
+            var http = _pictureClient ??= Client();
+            if (!_robots.TryGetValue(at.Authority, out var rules))
+            {
+                using var robots = await http.GetAsync(new Uri(at, "/robots.txt"), ct);
+                _robots[at.Authority] = rules = RobotsRules.Parse(robots.StatusCode == HttpStatusCode.OK ? await robots.Content.ReadAsStringAsync(ct) : "");
+            }
+            if (!rules.Allows(at)) return null;
+            using var response = await http.GetAsync(at, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.Ordinal) != true || response.Content.Headers.ContentLength > LongestPicture) return null;
+            await response.Content.LoadIntoBufferAsync(LongestPicture, ct);
+            return await response.Content.ReadAsByteArrayAsync(ct);
+        }
+        catch (Exception e) when (e is HttpRequestException or InvalidOperationException || e is TaskCanceledException && !ct.IsCancellationRequested) { return null; }
+        finally
+        {
+            if (_gap > TimeSpan.Zero) await Task.Delay(_gap / 8, CancellationToken.None);
+            _pictures.Release();
+        }
     }
 
     private static Uri Address(string url, string what) => Uri.TryCreate(url.Trim(), UriKind.Absolute, out var at) && at.Scheme is "http" or "https" ? at

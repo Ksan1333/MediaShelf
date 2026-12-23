@@ -3,9 +3,12 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
 using MediaShelf.App.ViewModels;
 using MediaShelf.Collecting;
 using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
 
 namespace MediaShelf.App.Collect;
 
@@ -19,10 +22,45 @@ public sealed record ShootDay(DateOnly Date, int Count)
     public string CountText => $"{Count:N0} 件";
 }
 
-/// <summary>日程の 1 行。</summary>
-public sealed class ShootRow
+/// <summary>カードの 1 段。</summary>
+public sealed record ShootCards(IReadOnlyList<ShootRow> Rows);
+
+/// <summary>日程の 1 件（カード）。絵は、画面に出てから読む。</summary>
+public sealed class ShootRow : ObservableObject
 {
-    internal ShootRow(ShootItem item, IReadOnlyList<CreatorSummary> people) => (Item, People) = (item, people);
+    private readonly Action<ShootRow> load;
+    private ImageSource? picture;
+    private bool asked;
+
+    internal ShootRow(ShootItem item, IReadOnlyList<CreatorSummary> people, Action<ShootRow> load) => (Item, People, this.load) = (item, people, load);
+
+    public ImageSource? Picture
+    {
+        get
+        {
+            if (!asked)
+            {
+                asked = true;
+                load(this);
+            }
+            return picture;
+        }
+    }
+
+    public double BlurRadius { get; private set; }
+
+    public bool IsBlurred => BlurRadius > 0;
+
+    public Visibility NoPictureVisibility => picture is null ? Visibility.Visible : Visibility.Collapsed;
+
+    internal void SetPicture(ImageSource? value, double blur)
+    {
+        (picture, BlurRadius) = (value, blur);
+        OnPropertyChanged(nameof(Picture));
+        OnPropertyChanged(nameof(BlurRadius));
+        OnPropertyChanged(nameof(IsBlurred));
+        OnPropertyChanged(nameof(NoPictureVisibility));
+    }
 
     internal ShootItem Item { get; }
 
@@ -51,7 +89,12 @@ public sealed partial class ShootPage : UserControl
     private readonly Func<string, string?> accountOf;
     private readonly Func<long, CreatorSummary?> personOf;
     private readonly HashSet<(long, ShootEntry)> fresh = []; // この画面を出している間は「新着」の札を残す
+    private readonly Dictionary<string, Task<ImageSource?>> pictures = []; // 読んだ絵（URL ごと）
     private string? picked;
+    private List<(DateOnly Date, List<ShootRow> Rows)> days = [];
+
+    /// <summary>絵の読み方（見本・テストで差し替える）。</summary>
+    internal static Func<string, Task<ImageSource?>>? PicturesForSnapshot { get; set; }
 
     /// <param name="personOf">登録した人（消した人なら null）。</param>
     /// <param name="accountOf">その名前（別名義も）で登録した人の、X のアカウント。</param>
@@ -64,8 +107,14 @@ public sealed partial class ShootPage : UserControl
         shell.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ShellViewModel.ShootState)) Dispatcher.InvokeAsync(Refresh);
-            else if (e.PropertyName == nameof(ShellViewModel.IsShootPage) && !shell.IsShootPage) fresh.Clear();
+            else if (e.PropertyName == nameof(ShellViewModel.IsShootPage) && !shell.IsShootPage)
+            {
+                fresh.Clear();
+                pictures.Clear(); // 離れたら、絵を手放す（次に開いたとき、保存したファイルから読む）
+                (days, List.ItemsSource) = ([], null);
+            }
             else if (e.PropertyName == nameof(ShellViewModel.IsShootPage)) Refresh();
+            else if (e.PropertyName is nameof(ShellViewModel.BlurEnabled) or nameof(ShellViewModel.BlurFrom) or nameof(ShellViewModel.BlurStrength) or nameof(ShellViewModel.RevealOnHover)) Refresh();
         };
         Refresh();
     }
@@ -120,13 +169,9 @@ public sealed partial class ShootPage : UserControl
         var words = SearchBox.Text.Nfkc().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var shown = source.Where(i => (picked is null || GroupOf(i) == picked) && (IsCosplay || OnlyPeople.IsChecked != true || i.People.Count > 0)
             && words.All(w => $"{i.Entry.Title} {i.Entry.Place} {i.Source.Name}".Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
-        var rows = new List<object>();
-        foreach (var day in shown.GroupBy(i => i.Entry.Date))
-        {
-            rows.Add(new ShootDay(day.Key, day.Count()));
-            rows.AddRange(day.Select(i => new ShootRow(i with { IsNew = i.IsNew || fresh.Contains((i.Source.Id, i.Entry)) }, [.. i.People.Select(personOf).OfType<CreatorSummary>()])));
-        }
-        List.ItemsSource = rows;
+        RevealOnHover = shell.RevealOnHover;
+        days = [.. shown.GroupBy(i => i.Entry.Date).Select(day => (day.Key, day.Select(i => new ShootRow(i with { IsNew = i.IsNew || fresh.Contains((i.Source.Id, i.Entry)) }, [.. i.People.Select(personOf).OfType<CreatorSummary>()], LoadPicture)).ToList()))];
+        Arrange();
 
         var failed = state.Sources.Where(s => s.Error is not null && s.Kind == ShootKind.Cosplay == IsCosplay).ToList();
         ErrorText.Text = string.Join('\n', failed.Select(s => $"「{s.Name}」を読めませんでした：{s.Error}（{(state.Items.Any(i => i.Source.Id == s.Id) ? "前に読めた日程を出しています。" : "")}1 日に 1 回、読み直します）"));
@@ -134,6 +179,56 @@ public sealed partial class ShootPage : UserControl
         ShowEmpty(source.Count, shown.Count);
         shell.ShootCountText = $"{(IsCosplay ? "コスプレイベント" : "撮影会")} {shown.Count:N0} 件";
     }
+
+    // ───────────── カードの並びと絵 ─────────────
+
+    private const double CardWidth = 230, PictureRatio = 0.68; // 主催者の絵は 3:2 か 4:3 が多い
+
+    public static readonly DependencyProperty CardColumnsProperty = DependencyProperty.Register(nameof(CardColumns), typeof(int), typeof(ShootPage), new PropertyMetadata(4));
+    public static readonly DependencyProperty CardImageHeightProperty = DependencyProperty.Register(nameof(CardImageHeight), typeof(double), typeof(ShootPage), new PropertyMetadata(156.0));
+    public static readonly DependencyProperty RevealOnHoverProperty = DependencyProperty.Register(nameof(RevealOnHover), typeof(bool), typeof(ShootPage), new PropertyMetadata(false));
+
+    public int CardColumns { get => (int)GetValue(CardColumnsProperty); private set => SetValue(CardColumnsProperty, value); }
+
+    public double CardImageHeight { get => (double)GetValue(CardImageHeightProperty); private set => SetValue(CardImageHeightProperty, value); }
+
+    public bool RevealOnHover { get => (bool)GetValue(RevealOnHoverProperty); private set => SetValue(RevealOnHoverProperty, value); }
+
+    private void OnListSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var width = Math.Max(0, List.ActualWidth - SystemParameters.VerticalScrollBarWidth);
+        var columns = Math.Max(1, (int)((width + 10) / (CardWidth + 10)));
+        CardImageHeight = Math.Round((width / columns - 10) * PictureRatio);
+        if (columns == CardColumns)
+            return;
+        CardColumns = columns;
+        Arrange();
+    }
+
+    /// <summary>絵の上の角を、カードと同じ丸さに切る。</summary>
+    private void OnPictureSizeChanged(object sender, SizeChangedEventArgs e) =>
+        ((UIElement)sender).Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height + 10), 10, 10);
+
+    private void Arrange() => List.ItemsSource = days.SelectMany(d => new object[] { new ShootDay(d.Date, d.Rows.Count) }.Concat(d.Rows.Chunk(CardColumns).Select(r => new ShootCards(r)))).ToList();
+
+    /// <summary>撮影会の絵のぼかし（R-18 として、設定に従う。コスプレイベントの絵はぼかさない）。</summary>
+    private double BlurOf(ShootRow row) => row.Item.Source.Kind == ShootKind.Studio && shell.BlurEnabled && shell.BlurFrom <= AgeRating.R18 ? shell.BlurRadius : 0;
+
+    private async void LoadPicture(ShootRow row)
+    {
+        var url = row.Item.Entry.Image;
+        if (url.Length == 0)
+            return;
+        if (!pictures.TryGetValue(url, out var loading))
+            pictures[url] = loading = PicturesForSnapshot?.Invoke(url) ?? ReadPictureAsync(url);
+        if (await loading is { } image)
+            row.SetPicture(image, BlurOf(row));
+    }
+
+    private Task<ImageSource?> ReadPictureAsync(string url) => shell.Shoots is not { } watcher ? Task.FromResult<ImageSource?>(null) : ReadPictureAsync(watcher, url, shell.CheckShoots);
+
+    private static Task<ImageSource?> ReadPictureAsync(ShootWatcher watcher, string url, bool fetch) =>
+        Task.Run(async () => await watcher.PictureAsync(url, CancellationToken.None, fetch) is { } path ? SitePicture.Load(path, 480) : null);
 
     private void ShowEmpty(int all, int shown)
     {

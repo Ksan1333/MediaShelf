@@ -409,6 +409,8 @@ public static class SnapshotScenario
                 if (artists)
                     DemoCreators.Write(collectStore, library.GetRoots().Single().CurrentPath!, MediaShelf.App.Collect.CollectView.CollectFolder(data));
                 if (shoots)
+                    MediaShelf.App.Collect.ShootPage.PicturesForSnapshot = DemoShoots.Picture;
+                if (shoots)
                     DemoShoots.Write(collectStore, DateOnly.FromDateTime(DateTime.Today), studios: options.SettingsTab != "主催者なし");
                 if (comike)
                 {
