@@ -248,6 +248,7 @@ public sealed partial class CollectView : UserControl
                 foreach (var id in ids)
                     mover.Request(id); // 集めるで保存した作品を、作者のフォルダーへ移す
                 creatorTools.RaiseChanged();
+                shell.RestartShopNews(); // 登録した作者の店を探す
             };
             return page;
         };
@@ -598,6 +599,7 @@ public sealed partial class CollectView : UserControl
             return null;
         var saved = store.GetCreators().FirstOrDefault(c => c.Id == id)?.Name ?? key;
         creatorTools?.RaiseChanged();
+        shell.RestartShopNews();
         registered.Add(id);
         return saved;
     }

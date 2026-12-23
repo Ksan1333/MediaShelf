@@ -23,18 +23,11 @@ internal sealed class ShopNewsWatcher
 
     private const int LongestPicture = 8 * 1024 * 1024;
 
-    private sealed class Door(TimeSpan gap)
-    {
-        public TimeSpan Gap { get; } = gap;
-        public SemaphoreSlim Turn { get; } = new(1, 1);
-        public DateTimeOffset Last = DateTimeOffset.MinValue, RestUntil = DateTimeOffset.MinValue;
-    }
-
     private readonly ShopNewsStore _store;
     private readonly string _pictures;
     private readonly HttpClient _http;
     private readonly Func<DateTimeOffset> _now;
-    private readonly Dictionary<string, Door> _doors;
+    private readonly ShopReader _reader;
 
     public ShopNewsWatcher(string dataDirectory, HttpMessageHandler? handler = null, Func<DateTimeOffset>? now = null, TimeSpan? gap = null)
     {
@@ -43,7 +36,7 @@ internal sealed class ShopNewsWatcher
         _http = new HttpClient(handler ?? new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All }) { Timeout = TimeSpan.FromSeconds(30) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"MediaShelf/{typeof(ShopNewsWatcher).Assembly.GetName().Version?.ToString(3) ?? "0"} (personal library; new item check)");
         _now = now ?? (() => DateTimeOffset.Now);
-        _doors = Shops.All.ToDictionary(s => s, s => new Door(gap ?? Shops.GapOf(s)));
+        _reader = new(_http, _now, gap);
     }
 
     public IReadOnlyList<ShopNewsItem> Items() => _store.Items(_now());
@@ -66,9 +59,9 @@ internal sealed class ShopNewsWatcher
             var count = 0;
             foreach (var (account, page) in shop)
             {
-                if (_doors[shop.Key].RestUntil > _now())
+                if (_reader.IsResting(shop.Key))
                     break;
-                if (await ReadAsync(page, ct) is not { } html)
+                if (await _reader.ReadAsync(page, ct) is not { } html)
                     continue;
                 var fresh = await Task.Run(() => _store.Put(page, account, Shops.ItemsOn(page, html), _now()), ct);
                 if (fresh.Count == 0)
@@ -84,62 +77,25 @@ internal sealed class ShopNewsWatcher
         return counts.Sum();
     }
 
-    /// <summary>作者の名前で、店ごとにサークルを探す（読み終えた店から渡す）。</summary>
-    public async Task SearchAsync(string name, bool adult, Action<ShopSearch> found, CancellationToken ct) =>
-        await Task.WhenAll(Shops.SearchPages(name, adult).GroupBy(p => p.Shop).Select(async shop =>
+    /// <summary>まだ探していない作者の店を自動で探し、本人のものと分かった店をアカウントに足す（<see cref="ShopFinder"/>）。</summary>
+    public Task<ShopFill> FillAsync(Store store, bool adult, Action<CreatorSummary, IReadOnlyList<AccountRef>> added, CancellationToken ct) =>
+        new ShopFinder(_reader.ReadAsync).FillAsync(store, adult, _reader.IsResting, added, ct);
+
+    /// <summary>作者の名前（サークル名・別名義も）で、店ごとにサークルを探す（読み終えた店から渡す）。</summary>
+    public async Task SearchAsync(IReadOnlyList<string> names, bool adult, Action<ShopSearch> found, CancellationToken ct) =>
+        await Task.WhenAll(names.SelectMany(n => Shops.SearchPages(n, adult)).DistinctBy(p => p.Url).GroupBy(p => p.Shop).Select(async shop =>
         {
             var pages = new List<(ShopPage, string)>();
             var failed = false;
             foreach (var page in shop)
-                if (await ReadAsync(page, ct) is { Length: > 0 } html && !Shops.AsksAge(page, html))
+                if (await _reader.ReadAsync(page, ct) is { Length: > 0 } html && !Shops.AsksAge(page, html))
                     pages.Add((page, html));
                 else
                     failed = true;
-            var circles = await Task.Run(() => Shops.CirclesOn(name, pages), ct);
+            var circles = await Task.Run(() => Shops.CirclesOn(names, pages), ct);
             ct.ThrowIfCancellationRequested();
             found(new(shop.Key, circles, failed && circles.Count == 0));
         }));
-
-    /// <summary>ページを読む。つながらない・休んでいるときは null、ページがなければ空の文字。</summary>
-    private async Task<string?> ReadAsync(ShopPage page, CancellationToken ct)
-    {
-        var door = _doors[page.Shop];
-        await door.Turn.WaitAsync(ct);
-        try
-        {
-            if (door.RestUntil > _now())
-                return null;
-            if (door.Last + door.Gap - _now() is var wait && wait > TimeSpan.Zero)
-                await Task.Delay(wait, ct);
-            using var request = new HttpRequestMessage(HttpMethod.Get, page.Url);
-            if (page.Cookie is { } cookie)
-                request.Headers.Add("Cookie", cookie);
-            using var response = await _http.SendAsync(request, ct);
-            switch (response.StatusCode)
-            {
-                case HttpStatusCode.NotFound or HttpStatusCode.Gone:
-                    return ""; // 一般向けか成人向けのどちらかにしか、ページのないサークルもある
-                case HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable:
-                    var asked = response.Headers.RetryAfter is { } after ? after.Delta ?? after.Date - DateTimeOffset.Now ?? TimeSpan.Zero : TimeSpan.Zero;
-                    door.RestUntil = _now() + (asked > TimeSpan.FromHours(1) ? asked : TimeSpan.FromHours(1));
-                    return null;
-                case HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized:
-                    door.RestUntil = _now() + TimeSpan.FromDays(1);
-                    return null;
-                default:
-                    return response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync(ct) : null;
-            }
-        }
-        catch (Exception e) when (e is HttpRequestException or InvalidOperationException || e is TaskCanceledException && !ct.IsCancellationRequested)
-        {
-            return null;
-        }
-        finally
-        {
-            door.Last = _now();
-            door.Turn.Release();
-        }
-    }
 
     /// <summary>新しい品の絵を 1 枚だけ取っておく（取れなくても、題名で出せるので何もしない）。</summary>
     private async Task SavePictureAsync(ShopItem item, CancellationToken ct)

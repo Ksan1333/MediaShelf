@@ -508,6 +508,8 @@ internal sealed class CreatorTile : FrameworkElement, Themes.IRepaint
             lines.Add($"最後に届いたのは {ArtistRow.DayText(arrived.ToLocalTime())}");
         if (row.Data is { } c)
         {
+            if (c.OtherNamesText is { Length: > 0 } names)
+                lines.Add(names);
             if (c.Tags.Count > 0)
                 lines.Add(string.Join(" ", c.Tags.Select(t => "#" + t)));
             if (c.Accounts.Count > 0)

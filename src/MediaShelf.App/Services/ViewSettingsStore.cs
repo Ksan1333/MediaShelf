@@ -137,6 +137,7 @@ public sealed record ViewSettings(
     bool LookUpSeriesNames = true, // 2026-12-19: 漫画の題名と作者を Wikipedia と国立国会図書館サーチで調べて入れる
     bool CheckNewReleases = true, // 2026-12-18: 持っている漫画の新刊を国立国会図書館サーチで調べる（ホームのカード）
     bool CheckShopNews = true, // 2026-12-23: 登録した作者の新作を店のページで調べる（ホームのカード・おすすめの段）
+    bool FindAuthorShops = true, // 2026-12-23: 作者の店を自動で探して登録する
     bool ShopNewsAdult = false, // 2026-12-23: 作者の新作で、R-18 の店・品も見る（18 歳以上の人がオンにしたとき）
     Dictionary<string, bool>? Features = null, // 2026-12-19: 機能の入・切（FeatureFlags のキー → 入。ないものは初めの値）
     bool AskFeatures = false, // 2026-12-19: 新しく入れた人が、使う機能の型をまだ選んでいない（ホームの「ようこそ」）

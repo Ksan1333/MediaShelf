@@ -15,6 +15,10 @@ public sealed record ShopItem(string Shop, string Id, string Title, string Url, 
 /// <param name="IsSameName">サークルか作家の名前が、探した名前と同じ。</param>
 public sealed record ShopCircle(string Shop, string Name, string Url, string Sample, int Count, bool IsSameName);
 
+/// <summary>サークルと、探した名前のうち同じだったもの（<see cref="CreatorSiteSearch.Key"/> の形）。</summary>
+/// <param name="HasPeople">品に作家の名前が書いてある。</param>
+internal sealed record ShopCandidate(ShopCircle Circle, IReadOnlySet<string> AsCircle, IReadOnlySet<string> AsPerson, bool HasPeople);
+
 /// <summary>読むページ。</summary>
 /// <param name="Adult">成人向けも見る読み方（利用者が「18 歳以上」の設定をオンにしたとき）。</param>
 public sealed record ShopPage(string Shop, string Url, bool Adult = false)
@@ -116,14 +120,31 @@ public static partial class Shops
     public static IReadOnlyList<ShopItem> ItemsOn(ShopPage page, string html) => [.. RowsOn(page, html).Select(r => r.Item).DistinctBy(i => i.Id)];
 
     /// <summary>検索結果のページに出てくるサークル（名前が同じもの、品の多いものの順）。</summary>
-    public static IReadOnlyList<ShopCircle> CirclesOn(string name, IEnumerable<(ShopPage Page, string Html)> pages)
+    public static IReadOnlyList<ShopCircle> CirclesOn(IReadOnlyCollection<string> names, IEnumerable<(ShopPage Page, string Html)> pages) =>
+        [.. CandidatesOn(names, pages).Select(c => c.Circle)];
+
+    /// <summary>サークルごとに、どの名前がサークル名・作家名と同じだったかを付ける。</summary>
+    internal static IReadOnlyList<ShopCandidate> CandidatesOn(IReadOnlyCollection<string> names, IEnumerable<(ShopPage Page, string Html)> pages)
     {
-        var key = CreatorSiteSearch.Key(name);
+        var keys = names.Select(CreatorSiteSearch.Key).Where(k => k.Length > 0).ToHashSet(StringComparer.Ordinal);
         return [.. pages.SelectMany(p => RowsOn(p.Page, p.Html)).Where(r => r.CircleUrl is not null && Find(r.CircleUrl) is not null)
             .GroupBy(r => Find(r.CircleUrl)!.Value)
-            .Select(g => new ShopCircle(g.Key.Shop, g.First().Circle, g.First().CircleUrl!, g.First().Item.Title, g.Select(r => r.Item.Id).Distinct().Count(),
-                g.Any(r => CreatorSiteSearch.Key(r.Circle) == key || r.People.Any(a => CreatorSiteSearch.Key(a) == key))))
-            .OrderByDescending(c => c.IsSameName).ThenByDescending(c => c.Count)];
+            .Select(g =>
+            {
+                var circle = g.Select(r => CreatorSiteSearch.Key(r.Circle)).Where(keys.Contains).ToHashSet(StringComparer.Ordinal);
+                var people = g.SelectMany(r => r.People).Select(CreatorSiteSearch.Key).ToHashSet(StringComparer.Ordinal);
+                var first = g.First();
+                return new ShopCandidate(new(g.Key.Shop, first.Circle, first.CircleUrl!, first.Item.Title, g.Select(r => r.Item.Id).Distinct().Count(), circle.Count > 0 || people.Overlaps(keys)),
+                    circle, people.Where(keys.Contains).ToHashSet(StringComparer.Ordinal), people.Count > 0);
+            })
+            .OrderByDescending(c => c.Circle.IsSameName).ThenByDescending(c => c.Circle.Count)];
+    }
+
+    /// <summary>サークルのページの品のうち、その作家のものの割合（作家の名前が書いていない品は数えない。どれにも書いていなければ 0）。</summary>
+    internal static double ShareOf(IReadOnlySet<string> people, IEnumerable<(ShopPage Page, string Html)> pages)
+    {
+        var rows = pages.SelectMany(p => RowsOn(p.Page, p.Html)).Where(r => r.People.Count > 0).ToList();
+        return rows.Count == 0 ? 0 : (double)rows.Count(r => r.People.Any(a => people.Contains(CreatorSiteSearch.Key(a)))) / rows.Count;
     }
 
     // ---- ページの読み取り ----

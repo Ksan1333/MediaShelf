@@ -131,7 +131,7 @@ internal sealed partial class AuthorHeader : UserControl
         }
         Show(Tags, Tags.Children.Count > 0);
 
-        var memo = string.Join("　", new[] { c?.Kind, c?.Memo }.Where(t => !string.IsNullOrWhiteSpace(t)));
+        var memo = string.Join("　", new[] { c?.OtherNamesText, c?.Kind, c?.Memo }.Where(t => !string.IsNullOrWhiteSpace(t)));
         MemoText.Text = memo;
         MemoText.ToolTip = memo;
         Show(MemoText, memo.Length > 0);

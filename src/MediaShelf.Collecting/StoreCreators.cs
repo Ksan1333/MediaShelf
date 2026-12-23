@@ -4,8 +4,11 @@ namespace MediaShelf.Collecting;
 
 /// <summary>作者の登録内容（新規・編集で同じ形）。</summary>
 /// <param name="Adult">R-18（成人向け）の作者か。名前で探すときに成人向けのサイトも含める。</param>
+/// <param name="Circles">サークル名（null なら、今のまま変えない）。</param>
+/// <param name="Aliases">別名義（null なら、今のまま変えない）。</param>
 public sealed record CreatorDraft(string Name, string? Kind, string? Memo, bool Favorite,
-    IReadOnlyList<string> Tags, IReadOnlyList<AccountRef> Accounts, bool Adult = false);
+    IReadOnlyList<string> Tags, IReadOnlyList<AccountRef> Accounts, bool Adult = false,
+    IReadOnlyList<string>? Circles = null, IReadOnlyList<string>? Aliases = null);
 
 /// <summary>作者の一覧の1行。</summary>
 /// <param name="Checked">利用者が「確認済み」にした作者か（AI などで足した作者を確かめた印）。</param>
@@ -14,7 +17,21 @@ public sealed record CreatorDraft(string Name, string? Kind, string? Memo, bool 
 public sealed record CreatorSummary(long Id, string Name, string? Kind, string? Memo, bool Favorite,
     IReadOnlyList<string> Tags, IReadOnlyList<AccountRef> Accounts, int SavedCount, int KnownCount, DateTimeOffset UpdatedAt,
     bool Adult = false, bool AvatarChecked = false, bool LinksChecked = false,
-    DateTimeOffset? CreatedAt = null, DateTimeOffset? LastSavedAt = null, DateTimeOffset? ViewedAt = null);
+    DateTimeOffset? CreatedAt = null, DateTimeOffset? LastSavedAt = null, DateTimeOffset? ViewedAt = null)
+{
+    /// <summary>サークル名。</summary>
+    public IReadOnlyList<string> Circles { get; init; } = [];
+
+    /// <summary>別名義。</summary>
+    public IReadOnlyList<string> Aliases { get; init; } = [];
+
+    /// <summary>「サークル：架空の工房　別名義：架空堂」（なければ空）。</summary>
+    public string OtherNamesText => string.Join("　", new[]
+    {
+        Circles.Count > 0 ? "サークル：" + string.Join("、", Circles) : null,
+        Aliases.Count > 0 ? "別名義：" + string.Join("、", Aliases) : null,
+    }.OfType<string>());
+}
 
 /// <summary>作者の作品（保存済みか、作者ページで見つけた作品）。</summary>
 /// <param name="Thumb">作者ページで見つけたときのサムネイルの URL。</param>
@@ -100,6 +117,10 @@ public sealed partial class Store
         }
         foreach (var t in NormalizeTags(draft.Tags))
             Exec(c, "INSERT INTO creator_tag(creator_id, tag) VALUES($c, $t)", ("$c", cid), ("$t", t));
+        if (draft.Circles is { } circles)
+            Exec(c, "UPDATE creator SET circles=$n WHERE id=$id", ("$n", Names(NormalizeNames(circles))), ("$id", cid));
+        if (draft.Aliases is { } aliases)
+            Exec(c, "UPDATE creator SET aliases=$n WHERE id=$id", ("$n", Names(NormalizeNames(aliases, name))), ("$id", cid));
         tx.Commit();
         return cid;
     }
@@ -126,6 +147,7 @@ public sealed partial class Store
             """, ("$into", intoId), ("$from", fromId));
         Exec(c, "INSERT OR IGNORE INTO creator_tag(creator_id, tag) SELECT $into, tag FROM creator_tag WHERE creator_id=$from", ("$into", intoId), ("$from", fromId));
         Exec(c, "UPDATE comike_circle SET creator_id=$into WHERE creator_id=$from", ("$into", intoId), ("$from", fromId));
+        MergeNames(c, fromId, intoId);
         Exec(c, """
             UPDATE creator SET
               favorite = MAX(favorite, (SELECT favorite FROM creator WHERE id=$from)),
@@ -139,6 +161,20 @@ public sealed partial class Store
             """, ("$into", intoId), ("$from", fromId), ("$now", Iso(Now)));
         Exec(c, "DELETE FROM creator WHERE id=$id", ("$id", fromId));
         tx.Commit();
+    }
+
+    /// <summary>まとめる作者のサークル名と別名義を足し、違う名前だったなら、その名前も別名義として残す。</summary>
+    static void MergeNames(SqliteConnection c, long fromId, long intoId)
+    {
+        (string Name, List<string> Circles, List<string> Aliases) Read(long id)
+        {
+            using var cmd = Cmd(c, "SELECT name, circles, aliases FROM creator WHERE id=$id", ("$id", id));
+            using var r = cmd.ExecuteReader();
+            return r.Read() ? (r.GetString(0), SplitNames(Str(r, 1)), SplitNames(Str(r, 2))) : ("", [], []);
+        }
+        var (from, into) = (Read(fromId), Read(intoId));
+        Exec(c, "UPDATE creator SET circles=$c, aliases=$a WHERE id=$id", ("$c", Names(NormalizeNames([.. into.Circles, .. from.Circles]))),
+            ("$a", Names(NormalizeNames([.. into.Aliases, from.Name, .. from.Aliases], [into.Name, .. into.Circles, .. from.Circles]))), ("$id", intoId));
     }
 
     /// <summary>作者の名前だけを変える（統合で、フォルダーだけの作者の名前に合わせるとき）。</summary>
@@ -289,7 +325,7 @@ public sealed partial class Store
             while (r.Read()) counts[r.GetInt64(0)] = (r.GetInt32(1), r.GetInt32(2), Str(r, 3));
 
         var list = new List<CreatorSummary>();
-        using (var cmd = Cmd(c, "SELECT id, name, kind, memo, favorite, updated_at, adult, avatar_checked_at, links_checked_at, created_at, viewed_at FROM creator ORDER BY favorite DESC, name COLLATE NOCASE, id"))
+        using (var cmd = Cmd(c, "SELECT id, name, kind, memo, favorite, updated_at, adult, avatar_checked_at, links_checked_at, created_at, viewed_at, circles, aliases FROM creator ORDER BY favorite DESC, name COLLATE NOCASE, id"))
         using (var r = cmd.ExecuteReader())
             while (r.Read())
             {
@@ -298,7 +334,10 @@ public sealed partial class Store
                 list.Add(new(id, r.GetString(1), Str(r, 2), Str(r, 3), r.GetInt32(4) != 0,
                     tags.GetValueOrDefault(id) ?? [], accounts.GetValueOrDefault(id) ?? [], n.Saved, n.Known, Dto(r, 5)!.Value,
                     r.GetInt32(6) != 0, !r.IsDBNull(7), !r.IsDBNull(8), Dto(r, 9),
-                    n.Last is { } last && DateTimeOffset.TryParse(last, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : null, Dto(r, 10)));
+                    n.Last is { } last && DateTimeOffset.TryParse(last, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var at) ? at : null, Dto(r, 10))
+                {
+                    Circles = SplitNames(Str(r, 11)), Aliases = SplitNames(Str(r, 12)),
+                });
             }
         return list;
     }

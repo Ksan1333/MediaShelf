@@ -554,7 +554,7 @@ public sealed partial class ShellViewModel
     // ---- 残している元のファイル ----
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasKeptOriginals), nameof(KeptOriginalsHeading), nameof(CanDeleteOriginals), nameof(DeleteOriginalsText))]
+    [NotifyPropertyChangedFor(nameof(HasKeptOriginals), nameof(KeptOriginalsHeading), nameof(CanDeleteOriginals), nameof(CanDeleteAllOriginals), nameof(DeleteOriginalsText))]
     public partial IReadOnlyList<ShrinkKeptRow> KeptOriginals { get; private set; } = [];
 
     public bool HasKeptOriginals => KeptOriginals.Count > 0;
@@ -569,6 +569,8 @@ public sealed partial class ShellViewModel
     public bool CanTouchOriginals => !IsShrinkBusy;
 
     public bool CanDeleteOriginals => DueOriginals.Count > 0;
+
+    public bool CanDeleteAllOriginals => KeptOriginals.Any(k => k.IsConnected);
 
     public string DeleteOriginalsText => DueOriginals is { Count: > 0 } due ? $"{_shrinkKeepDays} 日たった {due.Count:N0} 件を消す…" : $"{_shrinkKeepDays} 日たったものを消す…";
 
@@ -636,17 +638,26 @@ public sealed partial class ShellViewModel
 
     /// <summary>日数がたった元のファイルを、一覧で確かめてから完全に消す。</summary>
     [RelayCommand]
-    private async Task DeleteOriginalsAsync()
+    private Task DeleteOriginalsAsync() => DeleteKeptAsync(DueOriginals);
+
+    /// <summary>日数を待たずに、元に戻せるものをすべて消す（2026-12-23 ユーザー希望「元に戻さずすべて削除するボタンがほしい」）。</summary>
+    [RelayCommand]
+    private Task DeleteAllOriginalsAsync() => DeleteKeptAsync([.. KeptOriginals.Where(k => k.IsConnected)]);
+
+    private async Task DeleteKeptAsync(IReadOnlyList<ShrinkKeptRow> rows)
     {
-        var due = DueOriginals;
-        if (due.Count == 0 || IsShrinkBusy
-            || !_dialogs.Confirm($"元のファイル {due.Count:N0} 件を完全に消しますか？", "変換したファイルは残ります。消すと、元の画質には戻せません（ごみ箱には入りません）。",
-                [.. due.Take(200).Select(k => $"{k.Name}（{k.SizeText}）"), .. due.Count > 200 ? [$"ほか {due.Count - 200:N0} 件"] : Array.Empty<string>()], "完全に消す"))
+        if (rows.Count == 0 || IsShrinkBusy)
             return;
-        var ids = due.Select(k => k.Job.Id).ToList();
-        var (freed, failed) = await Task.Run(() => _library.DeleteOriginals(ids));
+        var early = rows.Count(k => k.DaysLeft > 0);
+        if (!_dialogs.Confirm($"元のファイル {rows.Count:N0} 件を完全に消しますか？",
+                $"変換したファイルは残り、{MoveExecutor.FormatBytes(rows.Sum(k => k.Job.SizeBefore))} 空きます。消すと、元の画質には戻せません（ごみ箱には入りません）。"
+                + (early > 0 ? $"\n残しておく {_shrinkKeepDays} 日がまだたっていないものが {early:N0} 件あります。" : ""),
+                [.. rows.Take(200).Select(k => $"{k.Name}（{k.SizeText}）"), .. rows.Count > 200 ? [$"ほか {rows.Count - 200:N0} 件"] : Array.Empty<string>()], "完全に消す"))
+            return;
+        var ids = rows.Select(k => k.Job.Id).ToList();
+        var (_, failed) = await Task.Run(() => _library.DeleteOriginals(ids));
         await LoadKeptOriginalsAsync();
-        StatusText = $"{MoveExecutor.FormatBytes(freed)} 空けました" + (failed.Count > 0 ? $"（{failed.Count:N0} 件は残しました: {failed[0].Problem}）" : "");
+        StatusText = $"元のファイル {rows.Count - failed.Count:N0} 件を消しました" + (failed.Count > 0 ? $"（{failed.Count:N0} 件は残しました: {failed[0].Problem}）" : "");
     }
 
     // ---- 試しに変換 ----

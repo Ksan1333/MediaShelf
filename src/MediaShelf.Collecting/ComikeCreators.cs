@@ -28,7 +28,7 @@ public static class ComikeCreators
 
     /// <summary>
     /// 登録してある作者の中から、このサークルの作者を探す。pixiv・X・DLsite のアカウントが同じ作者を先に、
-    /// なければ「作者名 (サークル名)」と登録してあって、サークル名が同じ作者（4 文字以上。ありふれた短い名前は別の人のことがある）。
+    /// なければサークル名を登録してあるか「作者名 (サークル名)」と登録してあって、サークル名が同じ作者（4 文字以上。ありふれた短い名前は別の人のことがある）。
     /// </summary>
     public static CreatorSummary? Find(IReadOnlyList<CreatorSummary> creators, ComikeCircle circle)
     {
@@ -37,7 +37,7 @@ public static class ComikeCreators
             if (creators.FirstOrDefault(c => c.Accounts.Any(a => a.Source == account.Source && a.AccountId == account.AccountId)) is { } same)
                 return same;
         var name = Key(circle.Name);
-        return name.Length < 4 ? null : creators.FirstOrDefault(c => CircleIn(c.Name) is { } inner && Key(inner) == name);
+        return name.Length < 4 ? null : creators.FirstOrDefault(c => c.Circles.Any(n => Key(n) == name) || CircleIn(c.Name) is { } inner && Key(inner) == name);
     }
 
     /// <summary>「作者名 (サークル名)」のサークル名。</summary>
@@ -81,11 +81,13 @@ public static class ComikeCreators
                 id = existing.Id;
                 store.AddToCreator(id, tags, MemoLine(eventId, circle));
                 store.AddFoundCreatorAccounts(id, Accounts(circle));
+                store.AddCreatorCircles(id, [circle.Name]);
                 updated++;
             }
             else
             {
                 id = store.SaveCreator(null, new(NewName(creators, circle), null, MemoLine(eventId, circle), false, tags, Accounts(circle), circle.Adult));
+                store.AddCreatorCircles(id, [circle.Name]);
                 added++;
                 creators = store.GetCreators(); // 同じ作者のサークルが 2 つあれば、次からは今の作者に足す
             }

@@ -40,7 +40,7 @@ public sealed partial class ShopFindViewModel : ObservableObject
     /// <summary>1 つの店に並べる数（名前が同じもの、品の多いものの順）。</summary>
     internal const int Limit = 5;
 
-    private readonly Func<string, bool, Action<ShopSearch>, CancellationToken, Task> _search;
+    private readonly Func<IReadOnlyList<string>, bool, Action<ShopSearch>, CancellationToken, Task> _search;
     private readonly Func<ShopCircle, string?> _taken;
     private readonly Action<string> _open;
     private readonly Action<bool> _adultChanged;
@@ -48,12 +48,12 @@ public sealed partial class ShopFindViewModel : ObservableObject
 
     /// <param name="taken">もう登録してあるサークルの説明（なければ null）。</param>
     /// <param name="open">ページを開く。</param>
-    public ShopFindViewModel(string author, bool adult, Func<string, bool, Action<ShopSearch>, CancellationToken, Task> search, Func<ShopCircle, string?> taken,
+    public ShopFindViewModel(string author, IReadOnlyList<string> names, bool adult, Func<IReadOnlyList<string>, bool, Action<ShopSearch>, CancellationToken, Task> search, Func<ShopCircle, string?> taken,
         Action<string> open, Action<bool> adultChanged)
     {
         (_search, _taken, _open, _adultChanged) = (search, taken, open, adultChanged);
         Heading = $"「{author}」の店を探す";
-        Name = author;
+        Name = string.Join("、", names);
         Adult = adult;
         Groups = [.. Shops.All.Select(s => new ShopFindGroup(s))];
         _ready = true;
@@ -64,7 +64,7 @@ public sealed partial class ShopFindViewModel : ObservableObject
     public string Heading { get; }
     public IReadOnlyList<ShopFindGroup> Groups { get; }
 
-    /// <summary>探す名前（サークルの名前が作者の名前と違うときに書き換える）。</summary>
+    /// <summary>探す名前（はじめは作者名・サークル名・別名義。「、」で区切る）。</summary>
     [ObservableProperty]
     public partial string Name { get; set; }
 
@@ -92,22 +92,22 @@ public sealed partial class ShopFindViewModel : ObservableObject
     {
         Stop();
         _stop = new();
-        Searching = SearchAsync(Name.Trim(), _stop.Token);
+        Searching = SearchAsync(Store.SplitNames(Name), _stop.Token);
     }
 
-    private async Task SearchAsync(string name, CancellationToken ct)
+    private async Task SearchAsync(IReadOnlyList<string> names, CancellationToken ct)
     {
         foreach (var group in Groups)
         {
             group.Choices.Clear();
-            group.Status = name.Length == 0 ? "探す名前を入れてください" : "探しています…";
+            group.Status = names.Count == 0 ? "探す名前を入れてください" : "探しています…";
         }
         RaisePicked();
-        if (name.Length == 0)
+        if (names.Count == 0)
             return;
         try
         {
-            await _search(name, Adult, found =>
+            await _search(names, Adult, found =>
             {
                 if (ct.IsCancellationRequested || Groups.FirstOrDefault(g => g.Shop == found.Shop) is not { } group)
                     return;

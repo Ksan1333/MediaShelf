@@ -326,6 +326,29 @@ public sealed class ShrinkLibraryTests : IDisposable
         Assert.StartsWith("これまでに空けた大きさ", shell.ShrinkFreedText);
     }
 
+    /// <summary>2026-12-23 ユーザー希望「元に戻さずすべて削除するボタンがほしい」: 日数を待たずに、確かめてから全部消す。変換したものは残る。</summary>
+    [Fact]
+    public async Task Page_DeletesAllOriginals_WithoutWaitingForTheDays()
+    {
+        var source = Write("架空の旅.mov");
+        Register();
+        var dialogs = new Dialogs();
+        var shell = new ShellViewModel(_library, new ShellFileOpener(_ => null), dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")));
+        shell.Reload();
+        shell.SetFeature(Feature.Shrink, true);
+        Assert.False(shell.CanDeleteAllOriginals);
+        var again = Assert.Single(Shrink(source).Done);
+        await shell.LoadKeptOriginalsAsync();
+        Assert.Equal((false, true), (shell.CanDeleteOriginals, shell.CanDeleteAllOriginals));
+        dialogs.Asked.Clear();
+        await shell.DeleteAllOriginalsCommand.ExecuteAsync(null);
+        Assert.Equal(["元のファイル 1 件を完全に消しますか？"], dialogs.Asked);
+        Assert.False(shell.HasKeptOriginals);
+        Assert.False(File.Exists(Path.Combine(_drive, again.KeptPath)));
+        Assert.True(File.Exists(Path.Combine(_drive, again.MadePath)));
+        Assert.Equal("元のファイル 1 件を消しました", shell.StatusText);
+    }
+
     /// <summary>
     /// 2026-12-21 ユーザー「4K 動画もあると思うんだけど、ディスプレイ性能的にそこまで描けてない気がする」:
     /// 「画面の大きさまで縮める」を入れると、4K のままでは減らない動画も候補に出て、縮める先を変換に渡す。設定に覚える。

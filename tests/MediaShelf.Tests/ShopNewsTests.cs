@@ -113,10 +113,10 @@ public sealed class ShopNewsTests : IDisposable
             _ => (HttpStatusCode.OK, "<html></html>"),
         });
         var found = new System.Collections.Concurrent.ConcurrentBag<ShopSearch>(); // 画面では画面のスレッドに戻るが、テストでは店ごとに別のスレッドから来る
-        await Watcher(web).SearchAsync("架空の作家", adult: false, found.Add, CancellationToken.None);
+        await Watcher(web).SearchAsync(["架空の作家"], adult: false, found.Add, CancellationToken.None);
         Assert.Equal([(Shops.Booth, true), (Shops.Dlsite, false), (Shops.Melonbooks, false), (Shops.Toranoana, true)], found.Select(f => (f.Shop, f.Failed)).OrderBy(f => f.Shop, StringComparer.Ordinal));
         Assert.Empty(web.Cookies);
-        await Watcher(web).SearchAsync("架空の作家", adult: true, found.Add, CancellationToken.None);
+        await Watcher(web).SearchAsync(["架空の作家"], adult: true, found.Add, CancellationToken.None);
         Assert.Contains("adult=t", web.Cookies);
     }
 
@@ -198,10 +198,31 @@ public sealed class ShopNewsTests : IDisposable
     public void Settings_AreRemembered_AndAdultIsOffAtFirst()
     {
         var shell = Shell();
-        Assert.Equal((true, false), (shell.CheckShopNews, shell.ShopNewsAdult));
-        (shell.CheckShopNews, shell.ShopNewsAdult) = (false, true);
+        Assert.Equal((true, true, false), (shell.CheckShopNews, shell.FindAuthorShops, shell.ShopNewsAdult));
+        (shell.CheckShopNews, shell.FindAuthorShops, shell.ShopNewsAdult) = (false, false, true);
         var again = Shell();
-        Assert.Equal((false, true), (again.CheckShopNews, again.ShopNewsAdult));
+        Assert.Equal((false, false, true), (again.CheckShopNews, again.FindAuthorShops, again.ShopNewsAdult));
+    }
+
+    /// <summary>作者を登録すると、店を自動で探して登録し、知らせる（2026-12-23 ユーザー「アーティスト登録時にも自動で探すんよね？」）。設定で止められる。</summary>
+    [Fact]
+    public async Task ANewAuthor_GetsTheirShopAutomatically()
+    {
+        var store = Collect();
+        var web = new FakeShops(r => (HttpStatusCode.OK, r.RequestUri!.AbsoluteUri.Contains("search.php", StringComparison.Ordinal)
+            ? "<a href=\"/detail/detail.php?product_id=1\" title=\"架空の本\"></a><a href=\"/circle/index.php?circle_id=12\">架空の工房</a>" : "<html></html>"));
+        var shell = Shell();
+        shell.FindAuthorShops = false;
+        shell.StartShopNewsWatch(TimeSpan.Zero, Watcher(web));
+        store.SaveCreator(null, Author("架空の作家") with { Circles = ["架空の工房"] });
+        await shell.ShopNewsRound;
+        Assert.Empty(web.Asked);
+
+        shell.CheckShopNews = false;
+        (shell.FindAuthorShops, shell.CheckShopNews) = (true, true);
+        await WaitFor(() => store.GetCreators().Single().Accounts.Any(a => Shops.Find(a.Url) == (Shops.Melonbooks, "12")));
+        await WaitFor(() => shell.StatusText == "「架空の作家」の店を見つけて登録しました（メロンブックス）");
+        shell.CheckShopNews = false;
     }
 
     /// <summary>「店を探す」: はじめから選んではおかず、登録済みのものは選べない。</summary>
@@ -210,9 +231,9 @@ public sealed class ShopNewsTests : IDisposable
     {
         ShopCircle Circle(string name, bool same) => new(Shops.Booth, name, $"https://{name}.booth.pm/", "架空の品", 3, same);
         var asked = new List<(string, bool)>();
-        var finder = new ShopFindViewModel("架空の作家", adult: false, (name, adult, found, _) =>
+        var finder = new ShopFindViewModel("架空の作家", ["架空の作家", "架空の工房"], adult: false, (names, adult, found, _) =>
         {
-            asked.Add((name, adult));
+            asked.Add((string.Join("、", names), adult));
             found(new(Shops.Booth, [Circle("a", true), Circle("b", false), .. Enumerable.Range(0, 9).Select(i => Circle("c" + i, false))], false));
             found(new(Shops.Dlsite, [], true));
             found(new(Shops.Melonbooks, [], false));
@@ -232,7 +253,7 @@ public sealed class ShopNewsTests : IDisposable
         Assert.Equal("見つかりませんでした", finder.Groups.Single(g => g.Shop == Shops.Melonbooks).Status);
 
         finder.Adult = true; // 設定に入れて、探し直す
-        Assert.Equal([("架空の作家", false), ("設定", true), ("架空の作家", true)], asked);
+        Assert.Equal([("架空の作家、架空の工房", false), ("設定", true), ("架空の作家、架空の工房", true)], asked);
         finder.Name = " ";
         finder.SearchCommand.Execute(null);
         Assert.Equal(3, asked.Count);

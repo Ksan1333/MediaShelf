@@ -36,7 +36,11 @@ internal sealed partial class CreatorDesk
         if (reveal)
             Revealed?.Invoke(c.Name);
         tools.RaiseChanged();
+        shell.RestartShopNews(); // この作者の店を探す
     }
+
+    /// <summary>裏で作者のアカウントを足した（店を見つけた）。どの窓の一覧も読み直す。</summary>
+    internal void AccountsChanged() => tools.RaiseChanged();
 
     /// <summary>確かめる窓（作者別を開いていない窓から呼ばれて、窓が分からないこともある）。</summary>
     private MessageBoxResult Ask(string text, string title, MessageBoxButton buttons, MessageBoxImage image) =>
@@ -76,6 +80,7 @@ internal sealed partial class CreatorDesk
         if (name != c.Name && shell.IsAuthorPageOf(c.Name))
             shell.OpenAuthorByName(name);
         tools.RaiseChanged();
+        shell.RestartShopNews(); // 名前・サークル名・別名義が変わっていれば、店を探し直す
     }
 
     /// <summary>名前で店のサークルを探し、選んだものを作者のアカウントに足す（次から新作を見る）。</summary>
@@ -88,7 +93,7 @@ internal sealed partial class CreatorDesk
             foreach (var account in creator.Accounts)
                 if (Shops.Find(account.Url) is { } at)
                     owners.TryAdd(at, creator);
-        var picked = shell.FindShops(row.Name,
+        var picked = shell.FindShops(c.Name, ShopSeeker.Of(c).Names,
             circle => Shops.Find(circle.Url) is { } at && owners.TryGetValue(at, out var owner) ? owner.Id == c.Id ? "登録済み" : $"「{owner.Name}」に登録済み" : null, openUrl);
         if (picked.Count == 0)
             return;

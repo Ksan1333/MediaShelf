@@ -231,6 +231,7 @@
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" IsEnabled="{Binding CanTouchOriginals}">
                             <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Content="すべて元に戻す…" Command="{Binding RestoreAllShrunkCommand}" />
                             <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Content="{Binding DeleteOriginalsText}" IsEnabled="{Binding CanDeleteOriginals}" Command="{Binding DeleteOriginalsCommand}" />
+                            <Button Margin="8,0,0,0" Style="{StaticResource GhostButton}" Content="元に戻さず、すべて消す…" IsEnabled="{Binding CanDeleteAllOriginals}" Command="{Binding DeleteAllOriginalsCommand}" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Heading}" VerticalAlignment="Center" Text="{Binding KeptOriginalsHeading}" />
                     </DockPanel>

@@ -23,7 +23,7 @@ internal static class DemoShops
     /// <summary>「店を探す」: 名前の同じサークル・登録済みのもの・見つからない店・読めなかった店を 1 つずつ。</summary>
     public static async Task FindAsync(SnapshotDialogs dialogs)
     {
-        var finder = new ShopFindViewModel("架空の絵描き", adult: false, (_, _, found, _) =>
+        var finder = new ShopFindViewModel("架空の絵描き", ["架空の絵描き"], adult: false, (_, _, found, _) =>
         {
             found(new(Shops.Booth, [new(Shops.Booth, "架空の絵描き", "https://a.example.com/", "星空の測量士 設定画集", 12, true), new(Shops.Booth, "架空の雑貨店", "https://b.example.com/", "星空の便せん", 2, false)], false));
             found(new(Shops.Dlsite, [], false));

@@ -25,6 +25,7 @@ public sealed partial class Store
         Exec(c, "PRAGMA journal_mode=WAL;");
         Exec(c, Schema);
         Exec(c, ComikeSchema);
+        Exec(c, CreatorNameSchema);
         // 後から追加した列（既存のデータベースにも足す）
         EnsureColumn(c, "download_queue", "folder", "TEXT");
         EnsureColumn(c, "download_queue", "error", "TEXT"); // 2026-11-14: エラーで止まった作品も再起動後に残す
@@ -34,6 +35,9 @@ public sealed partial class Store
         EnsureColumn(c, "creator", "avatar_checked_at", "TEXT");
         EnsureColumn(c, "creator", "links_checked_at", "TEXT");
         EnsureColumn(c, "creator", "viewed_at", "TEXT"); // 2026-12-19: 作者のページを見た日時（久しぶりの人を選ぶ）
+        EnsureColumn(c, "creator", "aliases", "TEXT"); // 2026-12-23: 別名義（1 行に 1 つ）
+        if (EnsureColumn(c, "creator", "circles", "TEXT")) // 2026-12-23: サークル名（1 行に 1 つ）
+            FillCirclesFromComike(c);
         EnsureColumn(c, "item_account", "thumb", "TEXT");
         // DLsite のサークルのページを「Web」でなく DLsite のアカウント（RG12345）として扱うようにしたので、前に登録したものも直す
         MigrateDlsiteAccounts(c);

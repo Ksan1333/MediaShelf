@@ -106,12 +106,12 @@ public sealed class ShopsTests
     [Fact]
     public void Circles_AreFoundByTheAuthorsName()
     {
-        var found = Shops.CirclesOn("架空の 作家", [(new(Shops.Booth, ""), BoothSearch), (new(Shops.Dlsite, ""), Dlsite), (new(Shops.Melonbooks, ""), Melon), (new(Shops.Toranoana, ""), Tora)]);
+        var found = Shops.CirclesOn(["架空の 作家"], [(new(Shops.Booth, ""), BoothSearch), (new(Shops.Dlsite, ""), Dlsite), (new(Shops.Melonbooks, ""), Melon), (new(Shops.Toranoana, ""), Tora)]);
         Assert.Equal([(Shops.Dlsite, "架空のサークル", true), (Shops.Melonbooks, "架空のサークル", true), (Shops.Toranoana, "架空のサークル", true), (Shops.Booth, "架空の工房", false)],
             found.Select(c => (c.Shop, c.Name, c.IsSameName)));
         Assert.All(found, c => Assert.NotEmpty(Shops.PagesOf(c.Url, adult: false)));
         Assert.Equal("架空の栞", found[3].Sample);
-        Assert.True(Assert.Single(Shops.CirclesOn("架空の工房", [(new(Shops.Booth, ""), BoothSearch)])).IsSameName);
+        Assert.True(Assert.Single(Shops.CirclesOn(["架空の工房"], [(new(Shops.Booth, ""), BoothSearch)])).IsSameName);
     }
 }
 

@@ -23,6 +23,7 @@ public sealed record ShopNewsCard(ShopNewsItem News, string Author, ImageSource?
 /// 作者の新作（2026-12-23 ユーザー希望「登録している作者の新しいアイテムが出たら通知する機能」。中身は <see cref="ShopNewsWatcher"/>）。
 /// 起動して 2 分たったら、作者に登録した店のページを裏で読み、1 時間ごとに、読むころ（1 日に 1 回）のページを読む。
 /// 新しい品があればホームにカードを、おすすめに段を出す。設定の「集める」で止められる。
+/// 店をまだ登録していない作者は、作者名・サークル名・別名義で店を探し、本人のものと分かった店だけを足す（<see cref="ShopFinder"/>）。
 /// </summary>
 public sealed partial class ShellViewModel
 {
@@ -32,7 +33,7 @@ public sealed partial class ShellViewModel
     private ShopNewsWatcher? _shopWatcher;
     private Task? _shopLoop;
     private CancellationTokenSource? _shopStop;
-    private bool _checkShopNews = true, _shopNewsAdult;
+    private bool _checkShopNews = true, _findAuthorShops = true, _shopNewsAdult;
 
     /// <summary>作者の新作（新しく見つけた順）。</summary>
     public IReadOnlyList<ShopNewsCard> ShopNews { get; private set; } = [];
@@ -53,6 +54,19 @@ public sealed partial class ShellViewModel
                 _shopStop?.Cancel();
                 PutShopNews([]);
             }
+        }
+    }
+
+    /// <summary>作者の店を自動で探して登録する（設定）。</summary>
+    public bool FindAuthorShops
+    {
+        get => _findAuthorShops;
+        set
+        {
+            if (!SetProperty(ref _findAuthorShops, value))
+                return;
+            SaveSettings();
+            RestartShopNews();
         }
     }
 
@@ -118,14 +132,47 @@ public sealed partial class ShellViewModel
     {
         try
         {
-            var authors = await Task.Run(ReadShopAuthors, ct);
-            await _shopWatcher!.CheckAsync([.. authors.Keys], ShopNewsAdult, () => _ = ReadShopNewsAsync(ct), ct);
+            var finding = FindAuthorShops ? FillShopsAsync(ct) : Task.FromResult(false); // 登録したばかりの作者を待たせないよう、並べて進める
+            await CheckPagesAsync(ct);
+            if (await finding)
+                await CheckPagesAsync(ct); // 足した店に今並んでいる品を覚える（次からの新しい品が分かる）
             await ReadShopNewsAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             CrashLog.Write($"作者の新作を調べられなかった: {ex.Message}"); // 1 回の失敗で、次に起動するまで止めない
         }
+    }
+
+    private async Task CheckPagesAsync(CancellationToken ct)
+    {
+        var authors = await Task.Run(ReadShopAuthors, ct);
+        await _shopWatcher!.CheckAsync([.. authors.Keys], ShopNewsAdult, () => _ = ReadShopNewsAsync(ct), ct);
+    }
+
+    /// <summary>1 人ずつ知らせる人数（まとめて見つけたときは、終わってから数だけを知らせる）。</summary>
+    private const int ShopNoticesAtOnce = 3;
+
+    /// <summary>まだ探していない作者の店を探して足す。足したら true。</summary>
+    private async Task<bool> FillShopsAsync(CancellationToken ct)
+    {
+        if (_dataDirectory is null || !CollectTakeover.IsOwned(_dataDirectory))
+            return false;
+        var store = new Store(Path.Combine(_dataDirectory, CollectImport.FileName));
+        var found = new Dictionary<long, List<string>>();
+        IProgress<(CreatorSummary Creator, IReadOnlyList<AccountRef> Added)> notice = new Progress<(CreatorSummary Creator, IReadOnlyList<AccountRef> Added)>(n =>
+        {
+            if (!found.TryGetValue(n.Creator.Id, out var shops))
+                found[n.Creator.Id] = shops = [];
+            shops.AddRange(n.Added.Select(a => Shops.NameOf(Shops.Find(a.Url)!.Value.Shop)));
+            if (found.Count <= ShopNoticesAtOnce)
+                StatusText = $"「{n.Creator.Name}」の店を見つけて登録しました（{string.Join("・", shops.Distinct())}）";
+            Creators?.AccountsChanged();
+        });
+        var added = await _shopWatcher!.FillAsync(store, ShopNewsAdult, (creator, accounts) => notice.Report((creator, accounts)), ct);
+        if (found.Count > ShopNoticesAtOnce)
+            StatusText = $"作者 {found.Count:N0} 人の店を見つけて登録しました（{found.Values.Sum(s => s.Count):N0} 件）";
+        return added.Added > 0;
     }
 
     /// <summary>店を登録した作者（URL → 名前）。</summary>
@@ -238,11 +285,11 @@ public sealed partial class ShellViewModel
     }
 
     /// <summary>作者の「店を探す」の窓を出し、選んだサークルを返す（選ばなければ空）。</summary>
-    internal IReadOnlyList<ShopCircle> FindShops(string author, Func<ShopCircle, string?> taken, Action<string> open)
+    internal IReadOnlyList<ShopCircle> FindShops(string author, IReadOnlyList<string> names, Func<ShopCircle, string?> taken, Action<string> open)
     {
         if (ShopWatcher is not { } watcher)
             return [];
-        var finder = new ShopFindViewModel(author, ShopNewsAdult, watcher.SearchAsync, taken, open, adult => ShopNewsAdult = adult);
+        var finder = new ShopFindViewModel(author, names, ShopNewsAdult, watcher.SearchAsync, taken, open, adult => ShopNewsAdult = adult);
         return _dialogs.FindShops(finder) ? finder.Picked : [];
     }
 }

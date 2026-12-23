@@ -18,7 +18,7 @@ sealed class CreatorDialog
     static readonly string[] Kinds = ["クリエイター", "女優", "モデル", "サークル"];
 
     readonly Window window;
-    readonly TextBox name, tags, memo, accounts;
+    readonly TextBox name, circles, aliases, tags, memo, accounts;
     readonly ComboBox kind;
     readonly System.Windows.Controls.CheckBox favorite, adult;
     readonly TextBlock recognized, error;
@@ -33,6 +33,8 @@ sealed class CreatorDialog
         this.store = store;
         this.id = id;
         name = new TextBox { Text = initial.Name, PlaceholderText = "表示する名前", Margin = new Thickness(0, 4, 0, 12) };
+        circles = new TextBox { Text = string.Join("、", initial.Circles ?? []), PlaceholderText = "例：架空の工房", Margin = new Thickness(0, 4, 0, 12) };
+        aliases = new TextBox { Text = string.Join("、", initial.Aliases ?? []), PlaceholderText = "ほかの名前", Margin = new Thickness(0, 4, 0, 12) };
         kind = new ComboBox { IsEditable = true, ItemsSource = Kinds, Text = initial.Kind ?? "", Margin = new Thickness(0, 4, 0, 12),
             MinHeight = 40, FontSize = 14 }; // 隣のタグの欄と高さ・文字の大きさをそろえる
         tags = new TextBox { Text = string.Join(" ", initial.Tags), PlaceholderText = "例：イラスト 3D", Margin = new Thickness(0, 4, 0, 12) };
@@ -60,22 +62,10 @@ sealed class CreatorDialog
         error = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Foreground = Themes.Palette.Brush("DangerText"), Margin = new Thickness(0, 10, 0, 0), Visibility = Visibility.Collapsed };
 
         var form = new StackPanel { Width = 460 };
-        form.Children.Add(Label("名前"));
+        form.Children.Add(Label("作者名"));
         form.Children.Add(name);
-        var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) });
-        var kindPanel = new StackPanel();
-        kindPanel.Children.Add(Label("種類"));
-        kindPanel.Children.Add(kind);
-        var tagPanel = new StackPanel();
-        tagPanel.Children.Add(Label("タグ（空白かカンマで区切る）"));
-        tagPanel.Children.Add(tags);
-        Grid.SetColumn(tagPanel, 2);
-        row.Children.Add(kindPanel);
-        row.Children.Add(tagPanel);
-        form.Children.Add(row);
+        form.Children.Add(Pair("サークル名（あれば）", circles, "別名義（あれば。「、」で区切る）", aliases, 1));
+        form.Children.Add(Pair("種類", kind, "タグ（空白かカンマで区切る）", tags, 1.4));
         form.Children.Add(Label("アカウントの URL（1行に1つ。X・pixiv・FANZA・Pawchive・Rule34Video・hitomi.la のほか、どのサイトでも可）"));
         form.Children.Add(accounts);
         form.Children.Add(recognized);
@@ -105,6 +95,24 @@ sealed class CreatorDialog
         ShowRecognized();
     }
 
+    /// <summary>2 つの欄を横に並べる。</summary>
+    static Grid Pair(string leftLabel, UIElement left, string rightLabel, UIElement right, double rightWidth)
+    {
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(rightWidth, GridUnitType.Star) });
+        foreach (var (label, field, column) in new[] { (leftLabel, left, 0), (rightLabel, right, 2) })
+        {
+            var panel = new StackPanel();
+            panel.Children.Add(Label(label));
+            panel.Children.Add(field);
+            Grid.SetColumn(panel, column);
+            row.Children.Add(panel);
+        }
+        return row;
+    }
+
     /// <summary>新しく登録する（サイトの作者ページから登録するときは、そのアカウントと名前の候補を入れておく）。</summary>
     public static long? Add(Window? owner, Store store, AccountRef? account = null, string? name = null, bool adult = false) =>
         Add(owner, store, account is null ? [] : [account], name, adult);
@@ -114,12 +122,12 @@ sealed class CreatorDialog
             Adult: adult || accounts.Any(a => CreatorAccounts.IsAdultSite(a.Source))), "作者を追加");
 
     public static long? Edit(Window? owner, Store store, CreatorSummary c) =>
-        Show(owner, store, c.Id, new CreatorDraft(c.Name, c.Kind, c.Memo, c.Favorite, c.Tags, c.Accounts, c.Adult), "作者を編集");
+        Show(owner, store, c.Id, new CreatorDraft(c.Name, c.Kind, c.Memo, c.Favorite, c.Tags, c.Accounts, c.Adult, c.Circles, c.Aliases), "作者を編集");
 
     /// <summary>スナップショット用: 架空のアカウントを入れた「作者を追加」の窓を作る（表示はしない）。</summary>
     internal static Window CreateSample(Store store) =>
         new CreatorDialog(null, store, null, new CreatorDraft("架空の作者", "クリエイター", null, true, ["イラスト"],
-            CreatorAccounts.Parse("https://x.com/example_artist") is { } a ? [a] : [], false), "作者を追加").window;
+            CreatorAccounts.Parse("https://x.com/example_artist") is { } a ? [a] : [], false, ["架空の工房"], ["架空堂"]), "作者を追加").window;
 
     static long? Show(Window? owner, Store store, long? id, CreatorDraft initial, string title)
     {
@@ -155,10 +163,10 @@ sealed class CreatorDialog
     void Save()
     {
         var (list, bad) = ParseAccounts();
-        if (string.IsNullOrWhiteSpace(name.Text)) { ShowError("名前を入れてください。"); name.Focus(); return; }
+        if (string.IsNullOrWhiteSpace(name.Text)) { ShowError("作者名を入れてください。"); name.Focus(); return; }
         if (bad.Count > 0) { ShowError("URL として読めない行があります：" + bad[0]); accounts.Focus(); return; }
         var draft = new CreatorDraft(name.Text.Trim(), kind.Text, memo.Text, favorite.IsChecked == true, Store.SplitTags(tags.Text), list,
-            adult.IsChecked == true);
+            adult.IsChecked == true, Store.SplitNames(circles.Text), Store.SplitNames(aliases.Text));
         try
         {
             SavedId = store.SaveCreator(id, draft);
