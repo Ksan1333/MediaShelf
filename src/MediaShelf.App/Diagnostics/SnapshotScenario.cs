@@ -1061,7 +1061,7 @@ public static class SnapshotScenario
             {
                 Wait(options.SettingsTab?.StartsWith("催し", StringComparison.Ordinal) == true ? comikePage.ShowEventAsync(DemoComike.OtherEvent) : comikePage.ReloadAsync());
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale); // 幅から列の数を決める
-                comikePage.ShowSample(options.SettingsTab switch { "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", "ジャンル" => "genres", "原作" => "originals", _ => "cuts" }, options.Open);
+                comikePage.ShowSample(options.SettingsTab switch { "配置図" or "催しの地図" => "map", "催しのお品書き" => "large", "配置図を拡大" => "map-zoom", "サークルのサイト" => "site", "ジャンル" => "genres", "原作" => "originals", "すべての日" => "all-days", _ => "cuts" }, options.Open);
                 SnapshotRenderer.Render(shellView, options.Width, options.Height, options.Scale);
                 Wait(Task.Delay(1500)); // カットと作品の絵（画面に出てから裏で読む）
             }
@@ -1391,6 +1391,7 @@ public static class SnapshotScenario
             Wait(shell.ShowContentsCommand.ExecuteAsync(row));
         }
         var contents = shell.Contents ?? throw new InvalidOperationException("中身を表示できませんでした: " + shell.StatusText);
+        Wait(contents.LoadLengthsAsync());
         if (file.Length > 0 && contents.AllNodes.FirstOrDefault(n => !n.IsFolder && n.Name.Contains(file, StringComparison.Ordinal)) is { } node)
         {
             // 画面書き出しでは一覧をスクロールできないので、選ぶファイルのフォルダーだけを開いておく

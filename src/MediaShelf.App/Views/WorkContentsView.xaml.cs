@@ -37,12 +37,26 @@ public partial class WorkContentsView : UserControl
         _contents?.PropertyChanged += OnContentsChanged;
         EndMarquee();
         ApplySplit();
+        RevealCurrent();
     }
+
+    /// <summary>曲の多い作品では、再生中の曲が見えるところから出す。</summary>
+    private void RevealCurrent() => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+    {
+        if (Contents is { Tab: ContentTab.Tracks, CurrentTrack: { } track })
+            Reveal(track);
+    });
 
     private void OnContentsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(WorkContentsViewModel.IsSplit))
             ApplySplit();
+        else if (e.PropertyName is nameof(WorkContentsViewModel.Tab) or nameof(WorkContentsViewModel.Version) or nameof(WorkContentsViewModel.CurrentTrack))
+        {
+            if (e.PropertyName != nameof(WorkContentsViewModel.CurrentTrack))
+                SmoothScroll.ViewerOf(List)?.ScrollToTop(); // 並べるものが変わった
+            RevealCurrent();
+        }
         else if (e.PropertyName == nameof(WorkContentsViewModel.Focused) && Contents?.Focused is { } node)
             Reveal(node);
     }

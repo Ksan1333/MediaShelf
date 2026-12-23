@@ -32,6 +32,29 @@ public sealed partial class ContentNode : ObservableObject
 
     public bool IsGallery => Images.Count > 0;
 
+    /// <summary>区切りの見出し（「本編」「字幕」など。選べない）。</summary>
+    public bool IsHeading { get; private init; }
+
+    public static ContentNode Heading(string name) => new(name, null) { IsHeading = true };
+
+    /// <summary>木ではなく、並びの中に出している（字下げしない。曲は番号・曲名・長さの行にする）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IndentWidth), nameof(IsTrackRow))]
+    public partial bool IsFlat { get; set; }
+
+    public bool IsTrackRow => IsFlat && IsPlayable;
+
+    public string TrackNumber { get; internal set; } = "";
+
+    /// <summary>番号と拡張子を除いた曲名。</summary>
+    public string TrackTitle { get; internal set; } = "";
+
+    public const string UnknownLength = "…";
+
+    /// <summary>曲の長さ（「12:34」）。読むまでは「…」、読めなければ空。</summary>
+    [ObservableProperty]
+    public partial string Length { get; set; } = UnknownLength;
+
     /// <summary>画像の小さな絵（サムネイルの並びが画面に出たときに読む）。</summary>
     [ObservableProperty]
     public partial BitmapSource? Thumbnail { get; set; }
@@ -46,7 +69,7 @@ public sealed partial class ContentNode : ObservableObject
     public int Depth => Parent is { } parent ? parent.Depth + 1 : 0;
 
     /// <summary>行の左の空き。</summary>
-    public System.Windows.GridLength IndentWidth => new(Depth * 16);
+    public System.Windows.GridLength IndentWidth => new(IsFlat ? 0 : Depth * 16);
 
     /// <summary>行に「再生」を出す。</summary>
     public bool CanPlayRow => IsPlayable || CanPlayFolder;
@@ -56,7 +79,7 @@ public sealed partial class ContentNode : ObservableObject
 
     public ObservableCollection<ContentNode> Children { get; } = [];
 
-    public bool IsFolder => Entry is null && !IsGallery;
+    public bool IsFolder => Entry is null && !IsGallery && !IsHeading;
 
     public bool IsAudio => Entry?.Category == FileCategory.Audio;
 
@@ -156,6 +179,7 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         foreach (var root in Roots.Where(r => r.IsFolder))
             root.IsVariant = Variants.Contains(root.Name, StringComparer.OrdinalIgnoreCase);
         MarkDefaultVariant();
+        SortOut();
         FillRows();
         foreach (var folder in AllNodes.Where(n => n.IsFolder))
             folder.ExpandedChanged += OnExpandedChanged;
@@ -173,6 +197,8 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         {
             field = value;
             MarkDefaultVariant();
+            if (VersionOf(DefaultTracks().FirstOrDefault()) is { } version)
+                Choose(version);
         }
     }
 
@@ -194,6 +220,9 @@ public sealed partial class WorkContentsViewModel : ObservableObject
             return;
         foreach (var root in Roots.Where(r => r.IsVariant))
             root.IsDefaultVariant = ReferenceEquals(root, folder);
+        // 「フォルダー」の右クリックから変えたときは、「曲」の版も合わせる
+        if (Version is { } version && !version.Tracks.Any(t => ReferenceEquals(RootOf(t), folder)) && VersionOf(DefaultTracks().FirstOrDefault()) is { } chosen)
+            Choose(chosen);
         DefaultVariantRequested?.Invoke(folder.Name);
     }
 
@@ -263,14 +292,27 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     public string CloseToolTip => "しまう（Esc）。再生は続きます";
 
-    public bool CanResume => ResumeText is not null;
+    public bool CanResume => ResumeText is not null && IsDefaultShown;
 
     /// <summary>続きから再生（続きがなければ最初から）。</summary>
     [RelayCommand]
-    private void Resume() => PlayWorkRequested?.Invoke(!CanResume);
+    private void Resume()
+    {
+        if (CanResume)
+            PlayWorkRequested?.Invoke(false);
+        else
+            PlayFromStart();
+    }
 
     [RelayCommand]
-    private void PlayFromStart() => PlayWorkRequested?.Invoke(true);
+    private void PlayFromStart()
+    {
+        // 見ている版の曲だけを、並んでいる順に流す（作品の既定の一覧と同じなら、既定の一覧で）
+        if (Version is { } version && !version.Tracks.SequenceEqual(DefaultTracks()))
+            PlayRequested?.Invoke([.. version.Tracks.Select(Item)], 0, 0);
+        else
+            PlayWorkRequested?.Invoke(true);
+    }
 
     /// <summary>ダブルクリック・Enter: 曲は再生、画像・テキスト・PDF は見る場所に出す、フォルダーは開く/閉じる。</summary>
     [RelayCommand]
@@ -301,12 +343,13 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     [RelayCommand]
     private void Close() => CloseRequested?.Invoke();
 
-    /// <summary>選んだ曲と同じフォルダーの曲（または動画）を順に並べ、その曲から再生する。</summary>
+    /// <summary>
+    /// 曲を選んだ: 版の曲を上から順に並べ、その曲から再生する。「フォルダー」で見ているときと動画は、同じフォルダーのものだけ。
+    /// </summary>
     public void Play(ContentNode node, double seconds = 0)
     {
-        var siblings = (node.Parent?.Children ?? (IEnumerable<ContentNode>)Roots)
-            .Where(n => n.IsPlayable && n.Entry!.Category == node.Entry!.Category)
-            .ToList();
+        var siblings = Tab != ContentTab.Folders && node.IsAudio && VersionOf(node) is { } version ? version.Tracks.ToList()
+            : (node.Parent?.Children ?? (IEnumerable<ContentNode>)Roots).Where(n => n.IsPlayable && n.Entry!.Category == node.Entry!.Category).ToList();
         PlayRequested?.Invoke(siblings.Select(Item).ToList(), siblings.IndexOf(node), seconds);
     }
 
@@ -349,7 +392,12 @@ public sealed partial class WorkContentsViewModel : ObservableObject
         }
         if (ReferenceEquals(playing, CurrentTrack))
             return;
+        // 開いたとき・見ている版から別の版の曲へ移ったときは、その版を出す（ほかの版を見ているだけなら、変えない）
+        if (playing is not null && Version is { } shown && !shown.Tracks.Contains(playing) && (CurrentTrack is null || shown.Tracks.Contains(CurrentTrack)) && VersionOf(playing) is { } version)
+            Choose(version);
         CurrentTrack = playing;
+        OnPropertyChanged(nameof(CurrentTrack));
+        _ = LoadCaptionsAsync();
         Alignment = Task.WhenAll(Panes.Select(p => p.AlignAsync()));
     }
 

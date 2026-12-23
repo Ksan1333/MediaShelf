@@ -89,5 +89,6 @@ public sealed class EventGuideFinder(EventGuideFiles files, IGuideWeb web, Func<
 
     private static bool IsFailure(Exception e, CancellationToken ct) => e is HttpRequestException or FormatException or InvalidOperationException or TimeoutException || e is TaskCanceledException && !ct.IsCancellationRequested;
 
-    internal static IEnumerable<string> PicturesOf(IEnumerable<GuideBlock> blocks) => blocks.SelectMany(b => PicturesOf(b.Blocks ?? []).Concat(b.Image is { } url ? [url] : []));
+    /// <summary>本文に出てくる絵の URL。</summary>
+    public static IEnumerable<string> PicturesOf(IEnumerable<GuideBlock> blocks) => blocks.SelectMany(b => PicturesOf(b.Blocks ?? []).Concat(b.Image is { } url ? [url] : []));
 }

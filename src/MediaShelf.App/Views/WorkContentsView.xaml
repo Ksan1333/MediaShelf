@@ -126,6 +126,79 @@
                 </DataTemplate.Triggers>
             </DataTemplate>
 
+            <!-- 曲の行（番号・曲名・長さ）。乗せると、番号の所が再生のボタンになる -->
+            <DataTemplate x:Key="TrackRow" DataType="{x:Type vm:ContentNode}">
+                <Border x:Name="Row" MinHeight="38" CornerRadius="8" Background="Transparent" Padding="4,6,8,6" ToolTip="{Binding Name}" ToolTipService.InitialShowDelay="700"
+                        AutomationProperties.Name="{Binding Name}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="34" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" MinWidth="40" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="Number" Text="{Binding TrackNumber}" FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <TextBlock x:Name="Playing" Visibility="Collapsed" FontFamily="{StaticResource IconFont}" Text="&#xE767;" Foreground="{DynamicResource Accent2Brush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Button x:Name="PlayButton" Visibility="Collapsed" Style="{StaticResource GhostButton}" Width="28" Height="26" Padding="0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                FontFamily="{StaticResource IconFont}" FontSize="12" Content="&#xE768;" ToolTip="ここから再生" AutomationProperties.Name="ここから再生" Click="OnRowPlayClick" />
+                        <TextBlock x:Name="Label" Grid.Column="1" Text="{Binding TrackTitle}" FontSize="14" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" LineHeight="20" LineStackingStrategy="BlockLineHeight" MaxHeight="40"
+                                   VerticalAlignment="Center" HorizontalAlignment="Left" />
+                        <TextBlock Grid.Column="2" Margin="10,0,0,0" Text="{Binding Length}" FontSize="13" Foreground="{DynamicResource MutedBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                        <Setter TargetName="Number" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Playing" Property="Visibility" Value="Visible" />
+                        <Setter TargetName="Label" Property="Foreground" Value="{DynamicResource Accent2Brush}" />
+                        <Setter TargetName="Label" Property="FontWeight" Value="SemiBold" />
+                    </DataTrigger>
+                    <Trigger SourceName="Row" Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource HoverBrush}" />
+                        <Setter TargetName="Number" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="Playing" Property="Visibility" Value="Collapsed" />
+                        <Setter TargetName="PlayButton" Property="Visibility" Value="Visible" />
+                    </Trigger>
+                    <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+
+            <!-- 区切りの見出し（本編・おまけ・字幕 など） -->
+            <DataTemplate x:Key="HeadingRow" DataType="{x:Type vm:ContentNode}">
+                <TextBlock Text="{Binding Name}" Margin="9,10,8,4" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource SubtleTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}" />
+            </DataTemplate>
+
+            <!-- 一覧の上のタブ。Tag が True なら選んでいる -->
+            <Style x:Key="ListTab" TargetType="Button">
+                <Setter Property="Foreground" Value="{DynamicResource SubtleTextBrush}" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="FocusVisualStyle" Value="{StaticResource AccentFocusVisual}" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Bd" Margin="0,0,16,0" Padding="1,5,1,4" Background="Transparent" BorderThickness="0,0,0,2" BorderBrush="Transparent">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsEnabled" Value="False">
+                                    <Setter Property="Opacity" Value="0.5" />
+                                </Trigger>
+                                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                                    <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource TextBrush}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- 画像のサムネイルの並び。画面に出たら小さな絵を読む -->
             <DataTemplate x:Key="GalleryRow" DataType="{x:Type vm:ContentNode}">
                 <Grid Background="Transparent">
@@ -133,7 +206,17 @@
                         <ColumnDefinition Width="{Binding IndentWidth}" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Images}" Margin="24,4,0,6" Focusable="False" Loaded="OnGalleryLoaded" DataContextChanged="OnGalleryChanged">
+                    <ItemsControl Grid.Column="1" ItemsSource="{Binding Images}" Focusable="False" Loaded="OnGalleryLoaded" DataContextChanged="OnGalleryChanged">
+                        <ItemsControl.Style>
+                            <Style TargetType="ItemsControl">
+                                <Setter Property="Margin" Value="24,4,0,6" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsFlat}" Value="True">
+                                        <Setter Property="Margin" Value="4,4,0,6" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ItemsControl.Style>
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>
                                 <WrapPanel />
@@ -300,6 +383,16 @@
                     </DockPanel>
                 </Border>
 
+                <!-- 字幕（2026-12-23 ユーザー希望「字幕は画面下部に出してほしい」）。2 行ぶんの高さを空けておき、文が変わっても上は動かない -->
+                <Border x:Name="CaptionBand" DockPanel.Dock="Bottom" Height="76" Margin="0,10,0,0" CornerRadius="12" Background="{DynamicResource Veil2Brush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                        Visibility="{Binding HasCaptionBand, Converter={StaticResource BoolToVisibility}}">
+                    <Grid Margin="18,4">
+                        <TextBlock x:Name="CaptionWords" Text="{Binding CaptionText}" FontSize="21" LineHeight="31" LineStackingStrategy="BlockLineHeight" MaxHeight="62" FontWeight="SemiBold" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                   TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <TextBlock x:Name="CaptionNote" Text="{Binding CaptionNote}" FontSize="14" Foreground="{DynamicResource SubtleTextBrush}" TextWrapping="Wrap" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition x:Name="ListColumn" Width="340" MinWidth="220" MaxWidth="640" />
@@ -309,6 +402,30 @@
 
                     <!-- 左: 曲とファイルの一覧 -->
                     <Border Background="{DynamicResource VeilBrush}" CornerRadius="12" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                      <DockPanel>
+                        <WrapPanel x:Name="ListTabs" DockPanel.Dock="Top" Margin="14,6,0,2">
+                            <Button Style="{StaticResource ListTab}" Content="{Binding TracksTabText}" Tag="{Binding IsTracksTab}" Command="{Binding ChooseTabCommand}" CommandParameter="{x:Static vm:ContentTab.Tracks}" />
+                            <Button Style="{StaticResource ListTab}" Content="{Binding PicturesTabText}" Tag="{Binding IsPicturesTab}" IsEnabled="{Binding HasPictures}" Command="{Binding ChooseTabCommand}" CommandParameter="{x:Static vm:ContentTab.Pictures}" />
+                            <Button Style="{StaticResource ListTab}" Content="{Binding ScriptsTabText}" Tag="{Binding IsScriptsTab}" IsEnabled="{Binding HasScripts}" Command="{Binding ChooseTabCommand}" CommandParameter="{x:Static vm:ContentTab.Scripts}" />
+                            <Button Style="{StaticResource ListTab}" Content="フォルダー" Tag="{Binding IsFoldersTab}" Command="{Binding ChooseTabCommand}" CommandParameter="{x:Static vm:ContentTab.Folders}" ToolTip="元のフォルダーの形で見る" />
+                        </WrapPanel>
+                        <!-- 曲の版（mp3・wav・SEなし など）。1 つしかなければ出さない -->
+                        <ItemsControl x:Name="VersionButtons" DockPanel.Dock="Top" ItemsSource="{Binding Versions}" Margin="10,4,4,2" Focusable="False" AutomationProperties.Name="曲の版"
+                                      Visibility="{Binding ShowsVersions, Converter={StaticResource BoolToVisibility}}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type vm:VersionChoice}">
+                                    <Button Style="{StaticResource PillButton}" Height="28" Margin="0,0,6,6" Padding="11,0" Tag="{Binding IsChosen}" ToolTip="{Binding Name}"
+                                            Command="{Binding DataContext.ChooseVersionCommand, RelativeSource={RelativeSource AncestorType=views:WorkContentsView}}" CommandParameter="{Binding}">
+                                        <TextBlock Text="{Binding Name}" MaxWidth="260" TextTrimming="CharacterEllipsis" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <Grid ClipToBounds="True">
                             <ItemsControl x:Name="List" ItemsSource="{Binding Rows}" Focusable="True" FocusVisualStyle="{x:Null}" Background="Transparent" AutomationProperties.Name="曲とファイル"
                                           views:SmoothScroll.IsOn="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
@@ -333,6 +450,12 @@
                                             <DataTrigger Binding="{Binding IsGallery}" Value="True">
                                                 <Setter Property="ContentTemplate" Value="{StaticResource GalleryRow}" />
                                             </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsTrackRow}" Value="True">
+                                                <Setter Property="ContentTemplate" Value="{StaticResource TrackRow}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsHeading}" Value="True">
+                                                <Setter Property="ContentTemplate" Value="{StaticResource HeadingRow}" />
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </ItemsControl.ItemContainerStyle>
@@ -341,6 +464,7 @@
                                 <Border x:Name="MarqueeBox" Visibility="Collapsed" Background="{DynamicResource AccentSoftBrush}" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1" Opacity="0.55" />
                             </Canvas>
                         </Grid>
+                      </DockPanel>
                     </Border>
 
                     <GridSplitter Grid.Column="1" Style="{StaticResource Splitter}" />

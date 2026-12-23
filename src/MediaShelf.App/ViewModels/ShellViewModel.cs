@@ -238,6 +238,7 @@ public sealed partial class ShellViewModel : ObservableObject
             ViewerViewModel.SlideshowChoices.Contains(view.ReaderSlideshowSeconds) ? view.ReaderSlideshowSeconds : 5);
         _playerVolume = SavedVolume.Of(view.PlayerVolume, view.AudioBoost, view.VideoBoost);
         _readingTextSize = Math.Clamp(view.ReadingTextSize, 13, 30);
+        ShowsCaptions = view.ShowCaptions;
         IsInboxPreview = view.InboxPane;
         _inboxGrouping = Enum.IsDefined(view.InboxGrouping) ? view.InboxGrouping : InboxGrouping.Media;
         _folderGrouping = view.FolderGrouping is { } folderGrouping && Enum.IsDefined(folderGrouping) ? folderGrouping : null;
@@ -409,7 +410,7 @@ public sealed partial class ShellViewModel : ObservableObject
             CheckNewReleases: CheckNewReleases,
             CheckShoots: CheckShoots, CheckEvents: CheckEvents, CheckShopNews: CheckShopNews, FindAuthorShops: FindAuthorShops, ShopNewsAdult: ShopNewsAdult,
             LookUpSeriesNames: LookUpSeriesNames,
-            LookUpDlsiteInfo: LookUpDlsiteInfo,
+            LookUpDlsiteInfo: LookUpDlsiteInfo, ShowCaptions: ShowsCaptions,
             Features: _features.ToSaved(),
             AskFeatures: IsChoosingFeatures,
             PhoneAutostart: _phoneAutostart,

@@ -30,6 +30,7 @@ public sealed partial class EventGuidePage : UserControl
     private GuideIndex index = GuideIndex.Empty;
     private CancellationTokenSource? reading;
     private (int Done, int Total) progress;
+    private int noPictures;
     private string? current;
     private bool filling;
     private int version;
@@ -89,14 +90,17 @@ public sealed partial class EventGuidePage : UserControl
         var mine = ++version;
         if (shell.EventGuide is not { } files)
             return;
-        var (list, read) = await Task.Run(() =>
+        var (list, read, without) = await Task.Run(() =>
         {
             var saved = files.Load();
-            return (saved, saved.Pages.Select(p => files.LoadPage(p.Slug)).OfType<GuidePage>().ToDictionary(p => p.Slug));
+            var all = saved.Pages.Select(p => files.LoadPage(p.Slug)).OfType<GuidePage>().ToDictionary(p => p.Slug);
+            var urls = all.Values.SelectMany(p => EventGuideFinder.PicturesOf(p.Blocks)).Distinct().ToList();
+            // 一部だけないのは、元のサイトから消えた絵。1 枚もなければ、まだ取っていない
+            return (saved, all, urls.Exists(u => File.Exists(files.PicturePath(EventGuideFiles.PictureName(u)))) ? 0 : urls.Count);
         });
         if (mine != version || !shell.IsEventGuidePage)
             return;
-        (index, pages) = (list, read);
+        (index, pages, noPictures) = (list, read, without);
         shell.ShowEventGuideCount(index);
         if (current is null || !pages.ContainsKey(current))
             current = index.Pages.FirstOrDefault(p => pages.ContainsKey(p.Slug))?.Slug;
@@ -165,6 +169,8 @@ public sealed partial class EventGuidePage : UserControl
         BrowserPane.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         BrowserText.Text = progress.Total > 0 && progress.Done >= progress.Total ? "絵を保存しています…"
             : progress.Total > 0 ? $"読んでいます（{progress.Done} / {progress.Total} ページ）" : "サイトを開いています。確認の画面が出たら、答えてください。";
+        NoPicturesText.Text = $"絵がまだありません（{noPictures:N0} 枚）。「読み直す」を押すと、サイトから取ってこの PC に保存します。";
+        NoPicturesText.Visibility = noPictures > 0 ? Visibility.Visible : Visibility.Collapsed;
         ErrorText.Text = index.Error;
         ErrorText.Visibility = index.Error.Length > 0 && pages.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         var empty = pages.Count == 0;

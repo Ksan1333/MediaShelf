@@ -29,6 +29,9 @@ public sealed partial class ComikeTab(int day, string key, string text) : Observ
     public partial int Count { get; set; }
 }
 
+/// <summary>「すべての日」で、日の変わり目に置く見出し。</summary>
+public sealed record ComikeDayRow(string Text);
+
 /// <summary>カットのカードの 1 段。</summary>
 public sealed record ComikeCardRow(IReadOnlyList<ComikeEntry> Entries);
 
@@ -161,10 +164,11 @@ public partial class ComikePage : UserControl
     void ShowEventParts()
     {
         loading = true;
-        days = [.. Enumerable.Range(1, comike.DayCount).Select(d => new ComikeTab(d, "", comike.DayText(d)))];
+        days = [new(0, "", "すべての日"), .. Enumerable.Range(1, comike.DayCount).Select(d => new ComikeTab(d, "", comike.DayText(d)))];
         halls = [new(0, "", "すべて"), .. comike.Halls.Select(h => new ComikeTab(0, h.Key, h.Name.Replace("ホール", "")))];
         DayTabs.ItemsSource = days;
-        DayTabs.SelectedIndex = 0;
+        DayTabs.SelectedIndex = 1; // 0 は「すべての日」
+        backToAllDays = false;
         HallTabs.ItemsSource = halls;
         HallTabs.SelectedIndex = 0;
         genre = original = null;
@@ -180,7 +184,7 @@ public partial class ComikePage : UserControl
         SaveCutButton.Visibility = SaveNextButton.Visibility = comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
         CutFrame.Visibility = comike.IsComike ? Visibility.Visible : Visibility.Collapsed;
         NoWorks.Text = comike.IsComike ? "コミケラボの一覧に作品がありません。上のボタンから各サイトを開けます。" : "";
-        Cards.ItemTemplate = (DataTemplate)Resources[comike.IsComike ? "CutRow" : "LineRow"];
+        Cards.Resources[new DataTemplateKey(typeof(ComikeCardRow))] = Resources[comike.IsComike ? "CutRow" : "LineRow"];
         OnCenterSizeChanged(this, null);
     }
 
@@ -460,7 +464,7 @@ public partial class ComikePage : UserControl
         var today = comike.Days.ToList().IndexOf(DateOnly.FromDateTime(DateTime.Today)) + 1;
         var first = today > 0 ? today : favorites.Select(f => f.Circle.Day).DefaultIfEmpty(1).Min();
         loading = true;
-        DayTabs.SelectedIndex = Math.Clamp(first, 1, days.Count) - 1;
+        DayTabs.SelectedIndex = Math.Clamp(first, 1, comike.DayCount); // 0 は「すべての日」
         loading = false;
     }
 
@@ -470,7 +474,11 @@ public partial class ComikePage : UserControl
 
     View Mode => MapMode.IsChecked == true ? View.Map : SiteMode.IsChecked == true ? View.Site : GenreMode.IsChecked == true ? View.Genres : View.Cuts;
 
+    /// <summary>選んでいる日（0 は、すべての日）。</summary>
     int Day => (DayTabs.SelectedItem as ComikeTab)?.Day ?? 1;
+
+    /// <summary>「すべての日」から配置図へ移った（図は 1 日ずつなので日を選び、戻ったら「すべての日」に返す）。</summary>
+    bool backToAllDays;
 
     string Hall => (HallTabs.SelectedItem as ComikeTab)?.Key ?? "";
 
@@ -497,8 +505,8 @@ public partial class ComikePage : UserControl
         GenreText.Text = genre ?? original ?? "ジャンル";
         GenreButton.Tag = genre is not null || original is not null; // 絞り込んでいるときは、青い枠
         foreach (var tab in days)
-            tab.Count = matched.Count(e => e.Circle.Day == tab.Day);
-        var today = matched.Where(e => e.Circle.Day == Day).ToList();
+            tab.Count = tab.Day == 0 ? matched.Count : matched.Count(e => e.Circle.Day == tab.Day);
+        var today = Day == 0 ? [.. matched.OrderBy(e => e.Circle.Day)] : matched.Where(e => e.Circle.Day == Day).ToList();
         foreach (var tab in halls)
             tab.Count = tab.Key.Length == 0 ? today.Count : today.Count(e => e.Circle.Hall == tab.Key);
 
@@ -512,7 +520,11 @@ public partial class ComikePage : UserControl
         ShowGenres();
     }
 
-    void ShowCards() => Cards.ItemsSource = Mode == View.Cuts ? shown.Chunk(CardColumns).Select(row => new ComikeCardRow(row)).ToList() : null;
+    void ShowCards() => Cards.ItemsSource = Mode != View.Cuts ? null
+        : Day != 0 || comike.DayCount == 1 ? Rows(shown).ToList<object>()
+        : shown.GroupBy(e => e.Circle.Day).SelectMany(day => Rows(day).Prepend<object>(new ComikeDayRow($"{comike.DayText(day.Key)}　{day.Count():N0} サークル"))).ToList();
+
+    IEnumerable<ComikeCardRow> Rows(IEnumerable<ComikeEntry> list) => list.Chunk(CardColumns).Select(row => new ComikeCardRow(row));
 
     /// <summary>左下の数（お気に入りと、カットを保存した数）。</summary>
     void ShowCount() => shell.ComikeCountText = favorites.Count == 0 ? comike.Title
@@ -554,8 +566,8 @@ public partial class ComikePage : UserControl
             : noPlaces ? ("場所は、まだ決まっていません", "一覧に場所（A01a など）が入ったら、地図を描きます。")
             : nothing ? ("行きたいサークルを取り込みます", "コミケラボ（非公式）で入れたお気に入りの PDF を選ぶと、日とホールごとに並べ、配置図に場所を出します。")
             : needsMap ? ("配置図のデータがまだありません", "コミケラボから、配置図とサークルの一覧を取ります。1 回だけで、あとはこの PC のものを使います。")
-            : SearchBox.Text.Trim().Length > 0 ? ("見つかりません", comike.DayCount == 1 ? $"「{SearchBox.Text.Trim()}」に合うサークルはありません。" : $"{ComikeEvent.DayName(Day)}に「{SearchBox.Text.Trim()}」に合うサークルはありません。ほかの日の数は上のタブに出ています。")
-            : ("サークルがありません", (comike.DayCount == 1 ? "" : $"{ComikeEvent.DayName(Day)}に、") + "この絞り込みに合うサークルはありません。");
+            : SearchBox.Text.Trim().Length > 0 ? ("見つかりません", comike.DayCount == 1 || Day == 0 ? $"「{SearchBox.Text.Trim()}」に合うサークルはありません。" : $"{ComikeEvent.DayName(Day)}に「{SearchBox.Text.Trim()}」に合うサークルはありません。ほかの日の数は上のタブに出ています。")
+            : ("サークルがありません", (comike.DayCount == 1 || Day == 0 ? "" : $"{ComikeEvent.DayName(Day)}に、") + "この絞り込みに合うサークルはありません。");
     }
 
     void OnSearchChanged(object sender, TextChangedEventArgs e)
@@ -570,7 +582,12 @@ public partial class ComikePage : UserControl
 
     void OnMarkFilter(object sender, RoutedEventArgs e) => FilterChanged();
 
-    void OnDayChanged(object sender, SelectionChangedEventArgs e) => FilterChanged();
+    void OnDayChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!loading)
+            backToAllDays = false; // 自分で日を選んだ
+        FilterChanged();
+    }
 
     void OnHallChanged(object sender, SelectionChangedEventArgs e) => FilterChanged();
 
@@ -590,6 +607,12 @@ public partial class ComikePage : UserControl
     {
         if (loading || !IsInitialized)
             return;
+        if (Mode != View.Map && backToAllDays)
+        {
+            PickDay(0);
+            backToAllDays = false;
+            ShowCircles();
+        }
         ShowCards();
         ShowEmpty();
         ShowRegisterBar();
@@ -626,6 +649,15 @@ public partial class ComikePage : UserControl
     {
         if (!files.HasData)
             return;
+        if (Day == 0)
+        {
+            // 1 枚の図は 1 日のものなので、選んだサークルの日か、出しているサークルのいちばん多い日にする
+            var day = selected?.Circle.Day ?? shown.GroupBy(e => e.Circle.Day).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? 1;
+            backToAllDays = true;
+            PickDay(day);
+            ShowCircles(); // もう一度ここに来る
+            return;
+        }
         var hall = MapHall();
         if (comike.Halls.Count > 1 && Hall != hall)
         {
@@ -639,6 +671,15 @@ public partial class ComikePage : UserControl
             if (circle.Day == Day && circle.Hall == hall)
                 byPlace.TryAdd(circle.Place, EntryOf(circle));
         Map.Show(map, Day, byPlace, selected);
+    }
+
+    /// <summary>日のタブだけを替える（一覧は描き直さない）。</summary>
+    void PickDay(int day)
+    {
+        var before = loading;
+        loading = true;
+        DayTabs.SelectedItem = days.First(d => d.Day == day);
+        loading = before;
     }
 
     ComikeMap? MapOf(string hall)
@@ -667,6 +708,7 @@ public partial class ComikePage : UserControl
         if (entry is null)
             return;
         Select(entry);
+        backToAllDays |= Day == 0;
         loading = true;
         DayTabs.SelectedItem = days.First(d => d.Day == entry.Circle.Day);
         HallTabs.SelectedItem = halls.First(h => h.Key == entry.Circle.Hall);
@@ -712,8 +754,8 @@ public partial class ComikePage : UserControl
 
     void ScrollToCard(ComikeEntry entry)
     {
-        if (shown.IndexOf(entry) is var index and >= 0 && Cards.Items.Count > index / CardColumns)
-            Cards.ScrollIntoView(Cards.Items[index / CardColumns]);
+        if (Cards.Items.OfType<ComikeCardRow>().FirstOrDefault(r => r.Entries.Contains(entry)) is { } row)
+            Cards.ScrollIntoView(row);
     }
 
     void OnCardClick(object sender, MouseButtonEventArgs e)
@@ -739,7 +781,7 @@ public partial class ComikePage : UserControl
     /// <summary>カードの一覧のキー：矢印で選ぶサークルを動かし、Enter で配置図の場所を見る。</summary>
     void OnCardsKeyDown(object sender, KeyEventArgs e)
     {
-        var step = e.Key switch { Key.Left => -1, Key.Right => 1, Key.Up => -CardColumns, Key.Down => CardColumns, Key.Home => -shown.Count, Key.End => shown.Count, _ => 0 };
+        var step = e.Key switch { Key.Left => -1, Key.Right => 1, Key.Up => Beside(-1), Key.Down => Beside(+1), Key.Home => -shown.Count, Key.End => shown.Count, _ => 0 };
         if (e.Key == Key.Enter && selected is not null)
         {
             ShowOnMap(selected);
@@ -751,6 +793,17 @@ public partial class ComikePage : UserControl
             Select(shown[at < 0 ? 0 : Math.Clamp(at + step, 0, shown.Count - 1)]);
             e.Handled = true;
         }
+    }
+
+    /// <summary>選んだカードの、すぐ上・すぐ下までの数（日の変わり目の段は短いので、段ごとに数える）。</summary>
+    int Beside(int by)
+    {
+        var rows = Cards.Items.OfType<ComikeCardRow>().ToList();
+        var at = selected is null ? -1 : rows.FindIndex(r => r.Entries.Contains(selected));
+        if (at < 0 || at + by < 0 || at + by >= rows.Count)
+            return at < 0 ? by : 0;
+        var column = rows[at].Entries.ToList().IndexOf(selected!);
+        return shown.IndexOf(rows[at + by].Entries[Math.Min(column, rows[at + by].Entries.Count - 1)]) - shown.IndexOf(selected!);
     }
 
     /// <summary>右クリックのメニュー（カード・一覧・配置図で同じ）。</summary>
@@ -1607,6 +1660,8 @@ public partial class ComikePage : UserControl
         (mode switch { "map" or "map-zoom" => MapMode, "site" => SiteMode, "genres" or "originals" => GenreMode, _ => CutsMode }).IsChecked = true;
         if (mode == "originals")
             ByOriginal.IsChecked = true;
+        if (mode == "all-days")
+            DayTabs.SelectedIndex = 0;
         if (mode == "large" && selected is { } shown && files.MenusOf(shown.Circle.Id) is [var first, ..])
             ShowLarge(first);
     }

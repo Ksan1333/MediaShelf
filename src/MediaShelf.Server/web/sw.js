@@ -4,7 +4,7 @@
 // - 保存した作品の情報（作品・ページの一覧）は、PC に聞いてだめなら保存したものを返す
 // 保存は js/offline.js が「msgo-saved」に /saved/<作品 ID>/... の名前で入れる。
 // - コミケモードのカットと作品の絵も、js/comike-data.js が「msgo-comike」に API の道のまま入れたものを先に返す（会場で電波がなくても見られるように）
-const SHELL = 'msgo-shell-v34';
+const SHELL = 'msgo-shell-v35';
 const SAVED = 'msgo-saved';
 const COMIKE = 'msgo-comike';
 const GUIDE = 'msgo-guide';   // お役立ち情報（js/guide.js が入れる）

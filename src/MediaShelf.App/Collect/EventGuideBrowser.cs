@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -22,6 +23,9 @@ internal interface IGuideBrowser : IGuideWeb, IDisposable
 internal sealed class EventGuideBrowser(Func<Task<CoreWebView2Environment?>> environment) : UserControl, IGuideBrowser
 {
     private static readonly TimeSpan Gap = TimeSpan.FromSeconds(1.5), Patience = TimeSpan.FromSeconds(90), OneFetch = TimeSpan.FromSeconds(40);
+
+    private const int LargestPicture = 8_000_000;
+    private static readonly HttpClient Outside = new(new Services.LiveHttp.AnswerLimit(new SocketsHttpHandler { UseCookies = false })) { Timeout = OneFetch };
 
     private readonly WebView2 _view = new();
     private bool _opened;
@@ -51,7 +55,7 @@ internal sealed class EventGuideBrowser(Func<Task<CoreWebView2Environment?>> env
     public Task<byte[]?> PictureAsync(Uri url, CancellationToken ct) => Dispatcher.InvokeAsync(async () =>
     {
         if (!url.Host.Equals(new Uri(EventGuideFinder.HubUrl).Host, StringComparison.OrdinalIgnoreCase))
-            return null; // ほかのサイトの絵は、ページの中からは取れない
+            return await OutsidePictureAsync(url, ct); // ほかのサイトの絵は、ページの中からは取れない
         try
         {
             await Task.Delay(TimeSpan.FromMilliseconds(250), ct);
@@ -63,6 +67,25 @@ internal sealed class EventGuideBrowser(Func<Task<CoreWebView2Environment?>> env
             return null;
         }
     }).Task.Unwrap();
+
+    /// <summary>ほかのサイトに置いてある絵（ページに出ているもの）を、直に取る。取れなければ null。</summary>
+    internal static async Task<byte[]?> OutsidePictureAsync(Uri url, CancellationToken ct, HttpClient? http = null)
+    {
+        if (url.Scheme != Uri.UriSchemeHttps || url.HostNameType != UriHostNameType.Dns || !url.Host.Contains('.'))
+            return null; // 家の中の機器などへは、つながない
+        try
+        {
+            using var answer = await (http ?? Outside).GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!answer.IsSuccessStatusCode || answer.Content.Headers.ContentType?.MediaType?.StartsWith("image/", StringComparison.OrdinalIgnoreCase) != true || answer.Content.Headers.ContentLength > LargestPicture)
+                return null;
+            var bytes = await answer.Content.ReadAsByteArrayAsync(ct);
+            return bytes.Length is > 0 and <= LargestPicture ? bytes : null;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException || e is TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
 
     /// <summary>特集のページを画面に開き、本文が出るまで待つ。</summary>
     private async Task OpenAsync(CancellationToken ct)

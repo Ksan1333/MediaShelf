@@ -812,7 +812,9 @@ public sealed class PlaybackTests : IDisposable
         var row = Row(shell, "架空のささやき");
         var zip = library.FullPathOf(row.Work, library.GetRoots())!;
         var before = File.ReadAllBytes(zip);
-        var files = Directory.GetFileSystemEntries(_temp.Path, "*", SearchOption.AllDirectories).Length;
+        // index.db（曲の長さを覚える）は、開いたときにできる
+        int Files() => Directory.GetFileSystemEntries(_temp.Path, "*", SearchOption.AllDirectories).Count(f => !Path.GetFileName(f).StartsWith("index.db", StringComparison.Ordinal));
+        var files = Files();
         await shell.ShowContentsCommand.ExecuteAsync(row);
         var contents = shell.Contents!;
 
@@ -832,7 +834,7 @@ public sealed class PlaybackTests : IDisposable
 
         Assert.Equal(before, File.ReadAllBytes(zip));
         // 展開したファイルがない（DB の WAL 等は増えうるので、データの場所以外を数える）
-        Assert.Equal(files, Directory.GetFileSystemEntries(_temp.Path, "*", SearchOption.AllDirectories).Length);
+        Assert.Equal(files, Files());
     }
 
     [Fact]

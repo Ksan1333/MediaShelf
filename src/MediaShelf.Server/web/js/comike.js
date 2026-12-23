@@ -16,6 +16,7 @@ const SHOWS = [['fav', 'お気に入り'], ['must', '◎ 本命'], ['want', '○
 const PASS = { fav: (c) => !!c.mark, must: (c) => c.mark === 'must', want: (c) => c.mark === 'want', maybe: (c) => c.mark === 'maybe', creator: (c) => !!c.creator, all: () => true };
 
 /** 見ているもの（日・出すもの・ホールはこの端末が覚える）。genre・original は、ジャンルの一覧で選んだもの（どちらか片方だけ） */
+export const ALL_DAYS = -1;
 export const V = { day: 0, show: 'fav', hall: '', ...store.get('comike.view', {}), q: '', searching: false, genre: '', original: '' };
 const inGenre = (c) => (!V.genre || c.genre === V.genre) && (!V.original || !!c.originals?.includes(V.original));
 export const remember = () => store.set('comike.view', { day: V.day, show: V.show, hall: V.hall });
@@ -39,7 +40,7 @@ function chooseDay() {
   if (dayChosen) return;
   dayChosen = true;
   V.day = comike.board.days.find((d) => d.date === todayText())?.day ?? (V.day || (comike.board.circles.find((c) => c.mark) ?? comike.board.circles[0])?.day || 1);
-  if (!comike.board.days.some((d) => d.day === V.day)) V.day = 1;
+  if (!comike.board.days.some((d) => d.day === V.day) && (V.day !== ALL_DAYS || oneDay())) V.day = 1;
 }
 const oneDay = () => comike.board.days.length < 2;
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
@@ -171,20 +172,23 @@ async function fill(root) {
   }
   const words = wordsOf(V.searching ? V.q : '');
   const found = source.filter((c) => PASS[V.show](c) && inGenre(c) && matches(c, words));
+  const inDay = (c) => V.day === ALL_DAYS || c.day === V.day;
   const perDay = (day) => found.filter((c) => c.day === day).length;
-  root.querySelector('.cdays').innerHTML = b.days.map(({ day }) => {
+  root.querySelector('.cdays').innerHTML = `<button class="chip" data-day="${ALL_DAYS}" aria-pressed="${V.day === ALL_DAYS}"><b>すべて</b><span>${found.length.toLocaleString()}</span></button>` + b.days.map(({ day }) => {
     const d = dateOf(day);
     return `<button class="chip" data-day="${day}" aria-pressed="${day === V.day}"><b>${day}日目</b><span>${d ? `${d.getDate()}日 ${WEEK[d.getDay()]}・` : ''}${perDay(day).toLocaleString()}</span></button>`;
   }).join('');
-  const today = b.circles.filter((c) => c.day === V.day && inGenre(c) && matches(c, words));
+  const today = b.circles.filter((c) => inDay(c) && inGenre(c) && matches(c, words));
   root.querySelector('[data-show]').innerHTML = SHOWS.filter(([k]) => k !== 'all' || b.allCount).map(([k, label]) =>
     `<option value="${k}" ${k === V.show ? 'selected' : ''}>${label}${k === 'all' ? '' : `（${today.filter(PASS[k]).length}）`}</option>`).join('');
-  const ofDay = found.filter((c) => c.day === V.day);
+  const ofDay = found.filter(inDay);
   const halls = b.halls.map((h) => ({ ...h, list: ofDay.filter((c) => c.hall === h.id) })).filter((h) => h.list.length);
   const hall = halls.some((h) => h.id === V.hall) ? V.hall : '';
   root.querySelector('[data-halls]').innerHTML = halls.length < 2 ? '' : `<button class="chip" data-hall="" aria-pressed="${!hall}">全ホール</button>${halls.map((h) =>
     `<button class="chip" data-hall="${h.id}" aria-pressed="${h.id === hall}">${esc(hallShort(h.id))}<span>${h.list.length.toLocaleString()}</span></button>`).join('')}`;
-  const shown = halls.filter((h) => !hall || h.id === hall);
+  // 「すべて」のときは、日ごとに区切る
+  const shown = halls.filter((h) => !hall || h.id === hall).flatMap((h) => (V.day === ALL_DAYS ? b.days.map(({ day }) => ({ ...h, day, name: `${day}日目　${h.name}`, list: h.list.filter((c) => c.day === day) })) : [h]))
+    .filter((h) => h.list.length).sort((x, y) => (x.day ?? 0) - (y.day ?? 0));
   if (!shown.length) { body.innerHTML = emptyHtml(words.length > 0, b.days.filter((d) => perDay(d.day))); bindAllButton(body, root); return; }
   holdScroll(() => {
     body.innerHTML = shown.map((h) => `<section><h2 class="chall">${esc(h.name)}<span>${h.list.length.toLocaleString()}</span></h2><div class="crows"></div></section>`).join('');
@@ -195,7 +199,7 @@ function emptyHtml(searching, days) {
   const other = days.length ? `<p style="margin-top:16px">${days.map((d) => `<button class="btn" data-day="${d.day}" style="margin:0 4px 8px">${d.day}日目を見る</button>`).join('')}</p>` : '';
   if (V.show === 'all' && !comike.all) return `<div class="empty"><h2>この端末に保存していません</h2><p>すべてのサークルの一覧を PC から読みます（約 1.2 MB）。</p><p style="margin-top:16px"><button class="btn primary" data-act="all">${net.online ? '読む' : 'もう一度つなぐ'}</button></p></div>`;
   const what = SHOWS.find(([k]) => k === V.show)[1];
-  return `<div class="empty"><h2>${searching ? '見つかりませんでした' : `${oneDay() ? '' : `${V.day}日目の`}「${esc(what)}」はありません`}</h2>
+  return `<div class="empty"><h2>${searching ? '見つかりませんでした' : `${oneDay() || V.day === ALL_DAYS ? '' : `${V.day}日目の`}「${esc(what)}」はありません`}</h2>
     <p>${searching ? (V.show === 'all' ? '別の言葉で探してください。' : '「すべてのサークル」に変えると、お気に入りでないサークルも探せます。') : 'サークルを開いて ◎・○・△ を押すと、お気に入りに入ります。'}</p>${other}</div>`;
 }
 function bindAllButton(body, root) {
@@ -302,8 +306,8 @@ async function showGenres() {
   body.addEventListener('click', (e) => {
     const g = lists[B.by].find((x) => x.name === e.target.closest('.cg')?.dataset.name);
     if (!g) return;
-    // 選んだら、すべてのサークルから、いちばん多い日の全部のホールを並べる（PC と同じ）
-    Object.assign(V, { show: 'all', day: g.day, hall: '', q: '', searching: false, genre: B.by === 'genre' ? g.name : '', original: B.by === 'original' ? g.name : '' });
+    // 選んだら、すべてのサークルから、全部のホールを並べる。いくつもの日にいるものは「すべて」の日で出す（PC と同じ）
+    Object.assign(V, { show: 'all', day: g.days.filter(Boolean).length > 1 ? ALL_DAYS : g.day, hall: '', q: '', searching: false, genre: B.by === 'genre' ? g.name : '', original: B.by === 'original' ? g.name : '' });
     toTop = true;
     goBack('#/comike');
   });

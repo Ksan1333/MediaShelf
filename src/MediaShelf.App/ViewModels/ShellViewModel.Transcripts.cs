@@ -135,6 +135,7 @@ public partial class ShellViewModel
         MarkSpeech();
         RefreshTranscript();
         IProgress<(string Path, string? Problem)> finished = new Progress<(string Path, string? Problem)>(f => Transcribed(f.Path, f.Problem)); // 画面のスレッドに届く
+        IProgress<(string Path, double? Part)> heard = new Progress<(string Path, double? Part)>(h => Contents?.Hear(h.Path, h.Part));
         IndexResult? result = null;
         string? error = null;
         var (works, roots) = (_allWorks, _roots);
@@ -148,9 +149,13 @@ public partial class ShellViewModel
             try
             {
                 result = BackgroundIo.Run(() => _library.Transcribe(due, () => Create is { Run.IsActive: true },
-                    p => turns.Report(100 * (p.Done + (p.Part ?? 0)) / due.Count,
-                        $"{p.Done + 1:N0} / {due.Count:N0} 本{(p.Part is { } part ? $"・{part * 100:0}%" : "・生成が終わるのを待っています")}"
-                        + RemainingText(watch.Elapsed, p.Done + (p.Part ?? 0), due.Count), 100 * (p.Part ?? 0), due.Count > 1),
+                    p =>
+                    {
+                        heard.Report((due[Math.Min(p.Done, due.Count - 1)], p.Part)); // 音声の画面の字幕の所にも出す
+                        turns.Report(100 * (p.Done + (p.Part ?? 0)) / due.Count,
+                            $"{p.Done + 1:N0} / {due.Count:N0} 本{(p.Part is { } part ? $"・{part * 100:0}%" : "・生成が終わるのを待っています")}"
+                            + RemainingText(watch.Elapsed, p.Done + (p.Part ?? 0), due.Count), 100 * (p.Part ?? 0), due.Count > 1);
+                    },
                     (path, problem) => finished.Report((path, problem)), turns, turns.Cancel, adult.Contains, inEnglish.Contains));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

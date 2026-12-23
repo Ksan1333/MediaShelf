@@ -87,13 +87,13 @@ public sealed class ComikePageTests : IDisposable
         var all = o.Store.GetComikeFavorites("C109");
         int Of(int day, string? hall = null) => all.Count(f => f.Circle.Day == day && (hall is null || f.Circle.Hall == hall));
 
-        Assert.Equal([Of(1), Of(2), Of(3)], o.Counts("DayTabs"));
+        Assert.Equal([all.Count, Of(1), Of(2), Of(3)], o.Counts("DayTabs")); // いちばん左は「すべての日」
         Assert.Equal([Of(1), Of(1, "east123"), Of(1, "east7"), Of(1, "west12"), Of(1, "south12")], o.Counts("HallTabs"));
         Assert.Equal(Of(1), o.Page.Shown.Count);
         Assert.Same(o.Page.Shown[0], o.Page.Selected); // 初めて開いたときは最初のサークルを出す
         Assert.Equal($"C109　お気に入り {all.Count:N0}・カット {Directory.GetFiles(o.Files.CutFolder).Length:N0}", o.Shell.ComikeCountText);
 
-        o.Find<ListBox>("DayTabs").SelectedIndex = 1;
+        o.Find<ListBox>("DayTabs").SelectedIndex = 2;
         o.Find<ListBox>("HallTabs").SelectedIndex = 3;
         Assert.Equal(Of(2, "west12"), o.Page.Shown.Count);
         Assert.All(o.Page.Shown, e => Assert.Equal((2, "west12"), (e.Circle.Day, e.Circle.Hall)));
@@ -109,9 +109,9 @@ public sealed class ComikePageTests : IDisposable
         // 探すと、ほかの日の数も見つかった数になる（全角でも探せる）
         var target = all.First(f => f.Circle is { Day: 3, Hall: "east7" }).Circle;
         o.Page.SearchBox.Text = target.Place.Replace('0', '０');
-        for (var i = 0; i < 50 && o.Counts("DayTabs")[0] == Of(1); i++)
+        for (var i = 0; i < 50 && o.Counts("DayTabs")[1] == Of(1); i++)
             await Task.Delay(50);
-        Assert.Equal(all.Count(f => f.Circle.Place == target.Place && f.Circle.Day == 3), o.Counts("DayTabs")[2]);
+        Assert.Equal(all.Count(f => f.Circle.Place == target.Place && f.Circle.Day == 3), o.Counts("DayTabs")[3]);
         Assert.Empty(o.Page.Shown);
         Assert.Equal(Visibility.Visible, o.Find<StackPanel>("EmptyPane").Visibility);
         Assert.Equal("見つかりません", o.Find<TextBlock>("EmptyTitle").Text);
@@ -145,10 +145,45 @@ public sealed class ComikePageTests : IDisposable
     });
 
     [Fact]
+    public void AllDays_ListsEveryDay_AndTheMapPicksOneDayUntilYouComeBack() => UiThread.Run(async () =>
+    {
+        var o = await OpenAsync();
+        var all = o.Store.GetComikeFavorites("C109");
+        var days = o.Find<ListBox>("DayTabs");
+        ComikeTab Picked() => (ComikeTab)days.SelectedItem;
+
+        days.SelectedIndex = 0;
+        o.Layout();
+        Assert.Equal((all.Count, "すべての日"), (o.Page.Shown.Count, Picked().Text));
+        Assert.Equal(all.Count, o.Counts("HallTabs")[0]);
+        var rows = o.Find<ListBox>("Cards").Items.Cast<object>().ToList();
+        Assert.Equal(all.Select(f => f.Circle.Day).Distinct().Count(), rows.OfType<ComikeDayRow>().Count()); // 日ごとに見出しで区切る
+        Assert.StartsWith("1日目", Assert.IsType<ComikeDayRow>(rows[0]).Text);
+        Assert.Equal(o.Page.Shown.Select(e => e.Circle.Day).Order(), o.Page.Shown.Select(e => e.Circle.Day));
+        Assert.Equal(all.Count, rows.OfType<ComikeCardRow>().Sum(r => r.Entries.Count));
+
+        // 図は 1 日ずつ。戻ると「すべての日」のまま
+        var last = o.Page.Shown.Last(e => e.Circle.Day == 3);
+        o.Page.Select(last);
+        o.Page.ShowSample("map", null);
+        o.Layout();
+        Assert.Equal((3, last.Circle.Hall), (Picked().Day, ((ComikeTab)o.Find<ListBox>("HallTabs").SelectedItem).Key));
+        o.Page.ShowSample("cuts", null);
+        Assert.Equal(0, Picked().Day);
+
+        // 図の中で日を選んだら、その日のまま
+        o.Page.ShowSample("map", null);
+        days.SelectedIndex = 2;
+        o.Page.ShowSample("cuts", null);
+        Assert.Equal(2, Picked().Day);
+        Assert.All(o.Page.Shown, e => Assert.Equal(2, e.Circle.Day));
+    });
+
+    [Fact]
     public void Map_ShowsTheHallOfTheSelectedCircle_AndFollowsTheSelection() => UiThread.Run(async () =>
     {
         var o = await OpenAsync();
-        o.Find<ListBox>("DayTabs").SelectedIndex = 1;
+        o.Find<ListBox>("DayTabs").SelectedIndex = 2;
         var west = o.Page.Shown.First(e => e.Circle.Hall == "west12");
         o.Page.Select(west);
         o.Page.ShowSample("map", null);
@@ -260,7 +295,7 @@ public sealed class ComikePageTests : IDisposable
         await o.Page.ImportAsync([pdf]);
 
         Assert.Equal([(must.Id, ComikePriority.Must), (want.Id, ComikePriority.Want)], o.Store.GetComikeFavorites("C109").Select(f => (f.Circle.Id, f.Priority)));
-        Assert.Equal([0, 2, 0], o.Counts("DayTabs"));
+        Assert.Equal([2, 0, 2, 0], o.Counts("DayTabs"));
         Assert.Equal(2, ((ComikeTab)o.Find<ListBox>("DayTabs").SelectedItem).Day); // 取り込んだ日から見せる
         Assert.Contains("2 件読みました", Said(o).Status.Last());
         Assert.Contains("1 件は今の一覧にありません", Said(o).Status.Last());

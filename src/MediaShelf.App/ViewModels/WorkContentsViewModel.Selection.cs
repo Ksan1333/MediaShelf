@@ -16,7 +16,7 @@ public sealed partial class WorkContentsViewModel
     public ObservableCollection<ContentNode> Rows { get; } = [];
 
     /// <summary>選べる項目（サムネイルの並びは 1 枚ずつ）を、上から。</summary>
-    private IEnumerable<ContentNode> InOrder => Rows.SelectMany(r => r.IsGallery ? r.Images : (IEnumerable<ContentNode>)[r]);
+    private IEnumerable<ContentNode> InOrder => Rows.Where(r => !r.IsHeading).SelectMany(r => r.IsGallery ? r.Images : (IEnumerable<ContentNode>)[r]);
 
     public IReadOnlyList<ContentNode> Selected => [.. InOrder.Where(n => n.IsSelected)];
 
@@ -24,28 +24,12 @@ public sealed partial class WorkContentsViewModel
     internal IReadOnlyList<ContentNode> SelectedTracks =>
         [.. Selected.SelectMany(n => n.IsFolder ? n.Descendants().Where(d => d.IsAudio) : n.IsPlayable ? [n] : []).Distinct()];
 
-    private void FillRows()
-    {
-        Rows.Clear();
-        foreach (var root in Roots)
-            AddRows(root);
-
-        void AddRows(ContentNode node)
-        {
-            Rows.Add(node);
-            if (!node.IsExpanded)
-                return;
-            foreach (var child in node.Children)
-                AddRows(child);
-        }
-    }
-
     /// <summary>フォルダーを開いた・閉じた: その下の行だけを足す・外す。</summary>
     private void OnExpandedChanged(ContentNode folder)
     {
-        var at = Rows.IndexOf(folder);
+        var at = Tab == ContentTab.Folders ? Rows.IndexOf(folder) : -1;
         if (at < 0)
-            return; // 閉じたフォルダーの中
+            return; // 閉じたフォルダーの中・曲だけを並べている
         while (at + 1 < Rows.Count && Rows[at + 1].Depth > folder.Depth)
         {
             foreach (var node in Rows[at + 1].IsGallery ? Rows[at + 1].Images : [Rows[at + 1]])
@@ -59,6 +43,7 @@ public sealed partial class WorkContentsViewModel
         {
             foreach (var child in parent.Children)
             {
+                child.IsFlat = false;
                 Rows.Insert(++at, child);
                 if (child.IsExpanded)
                     Insert(child);

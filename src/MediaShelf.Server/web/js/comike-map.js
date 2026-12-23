@@ -3,7 +3,7 @@
 // - お気に入りは行きたさの色、作者別の人は緑。全体を見ているときは見つけられる大きさの丸、大きくすると机ごと塗って番号と a・b を書く
 import { net } from './api.js';
 import { comike, loadAll, loadMap, placeKey, placeOf } from './comike-data.js';
-import { V, bindPics, dayText, hallShort, hallName, markHtml, picHtml, pictureOf, remember } from './comike.js';
+import { ALL_DAYS, V, bindPics, dayText, hallShort, hallName, markHtml, picHtml, pictureOf, remember } from './comike.js';
 import { icon } from './icons.js';
 import { esc, goBack, h, replaceHash, swallowNextClick } from './main.js';
 
@@ -14,17 +14,21 @@ const RANK = { must: 3, want: 2, maybe: 1 };
 const FONT = (px, weight = 700) => `${weight} ${px}px "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif`;
 
 let cur = null;
+let shownDay = 1;           // 図は 1 日ずつ。一覧が「すべて」の日でも、図の日だけを替える
 const kept = new Map();     // ホールごとの、前に見ていた所 { x, y, z }（詳しい画面から戻ったとき、同じ所を出す）
 
 export function closeComikeMap() { cur?.close(); cur = null; }
+
+function showDay(day) { shownDay = day; if (V.day !== ALL_DAYS) V.day = day; }
 
 /** params：h（ホール）・c（場所を見せるサークル） */
 export function openComikeMap(params) {
   closeComikeMap();
   const circle = comike.byId.get(Number(params.get('c'))) ?? comike.all?.rows.find((x) => x.id === Number(params.get('c'))) ?? null;
-  if (circle) V.day = circle.day;
+  const most = () => comike.board.days.map((d) => [d.day, comike.board.circles.filter((c) => c.mark && c.day === d.day).length]).sort((a, b) => b[1] - a[1])[0][0];
+  showDay(circle?.day ?? (V.day === ALL_DAYS ? (comike.board.days.some((d) => d.day === Number(params.get('d'))) ? Number(params.get('d')) : most()) : V.day));
   const halls = comike.board.halls.map((x) => x.id);
-  const busiest = () => halls.map((id) => [id, comike.board.circles.filter((c) => c.mark && c.day === V.day && c.hall === id).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const busiest = () => halls.map((id) => [id, comike.board.circles.filter((c) => c.mark && c.day === shownDay && c.hall === id).length]).sort((a, b) => b[1] - a[1])[0][0];
   const hall = circle?.hall ?? (halls.includes(params.get('h')) ? params.get('h') : V.hall || busiest());
   cur = new MapScreen(hall, circle, params.get('see') !== '1');
 }
@@ -64,7 +68,7 @@ class MapScreen {
     on('in', () => this.zoomBy(1.6));
     on('out', () => this.zoomBy(1 / 1.6));
     on('fit', () => { this.fit(); this.draw(); });
-    this.el.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) { V.day = Number(b.dataset.day); remember(); this.index(); this.select(null); } });
+    this.el.querySelector('.seg').addEventListener('click', (e) => { const b = e.target.closest('[data-day]'); if (b) { showDay(Number(b.dataset.day)); remember(); this.index(); this.select(null); } });
     this.el.querySelector('.cmap-halls').addEventListener('click', (e) => { const b = e.target.closest('[data-hall]'); if (b && b.dataset.hall !== this.hall) { this.keep(); this.hall = b.dataset.hall; this.sel = null; this.load(); } });
     this.onKey = (e) => { if (e.key === 'Escape') goBack('#/comike'); };
     document.addEventListener('keydown', this.onKey);
@@ -114,18 +118,18 @@ class MapScreen {
   /** その日・そのホールの、場所ごとのサークル */
   index() {
     this.at = new Map();
-    const add = (c) => { if (c.day === V.day && c.hall === this.hall && !this.at.has(placeKey(c.place))) this.at.set(placeKey(c.place), c); };
+    const add = (c) => { if (c.day === shownDay && c.hall === this.hall && !this.at.has(placeKey(c.place))) this.at.set(placeKey(c.place), c); };
     comike.board.circles.forEach(add);
     comike.all?.rows.forEach(add);
     this.marked = [...this.at.values()].filter((c) => c.mark || c.creator).sort((a, b) => (RANK[a.mark] ?? 0) - (RANK[b.mark] ?? 0));
     this.shapes = null;
   }
   heads() {
-    this.el.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.day) === V.day)));
-    const count = (id) => comike.board.circles.filter((c) => c.day === V.day && c.hall === id && (c.mark || c.creator)).length;
+    this.el.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.day) === shownDay)));
+    const count = (id) => comike.board.circles.filter((c) => c.day === shownDay && c.hall === id && (c.mark || c.creator)).length;
     this.el.querySelector('.cmap-halls').innerHTML = (comike.board.halls.length < 2 ? [] : comike.board.halls).map((x) => `<button class="chip" data-hall="${x.id}" aria-pressed="${x.id === this.hall}">${esc(hallShort(x.id))}<span>${count(x.id)}</span></button>`).join('');
-    this.canvas.setAttribute('aria-label', `${hallName(this.hall)}の配置図。${dayText(V.day)}のお気に入りと作者別の人 ${this.marked.length} サークル`);
-    replaceHash(`#/comike/map?h=${this.hall}${this.sel ? `&c=${this.sel.id}&see=1` : ''}`);
+    this.canvas.setAttribute('aria-label', `${hallName(this.hall)}の配置図。${dayText(shownDay)}のお気に入りと作者別の人 ${this.marked.length} サークル`);
+    replaceHash(`#/comike/map?h=${this.hall}${V.day === ALL_DAYS ? `&d=${shownDay}` : ''}${this.sel ? `&c=${this.sel.id}&see=1` : ''}`);
   }
 
   // ---------- 大きさと場所 ----------
@@ -186,7 +190,7 @@ class MapScreen {
     const p = placeOf(place);
     if (!p || !this.map) return [];
     const block = this.map.area ? p.area + p.block : p.block;
-    return [this.map.desks.find((d) => d[5] === p.number && d[4] === block && !String(d[9]).includes(V.day)), p.side];
+    return [this.map.desks.find((d) => d[5] === p.number && d[4] === block && !String(d[9]).includes(shownDay)), p.side];
   }
   part(c) { const [desk, side] = this.deskOf(c.place); return desk ? partOf(desk, side) : null; }
 
@@ -196,7 +200,7 @@ class MapScreen {
   build() {
     const { map } = this;
     const rings = (shapes) => { const p = new Path2D(); for (const s of shapes) for (const r of s) { if (r.length < 3) continue; r.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y))); p.closePath(); } return p; };
-    const desks = map.desks.filter((d) => !String(d[9]).includes(V.day));
+    const desks = map.desks.filter((d) => !String(d[9]).includes(shownDay));
     const boxes = (list) => { const p = new Path2D(); for (const d of list) p.rect(d[0], d[1], d[2], d[3]); return p; };
     const blocks = new Set(desks.map((d) => d[4]));
     this.shapes = { desks, plain: boxes(desks.filter((d) => !d[8])), wall: boxes(desks.filter((d) => d[8])), buildings: rings(map.buildings), structures: rings(map.structures), labels: map.labels.filter((l) => blocks.has(l[3])) };

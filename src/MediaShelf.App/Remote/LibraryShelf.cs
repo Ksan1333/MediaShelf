@@ -272,8 +272,35 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
     public IReadOnlyList<ShelfSpokenHit> FindSpoken(string folder, IReadOnlyList<string> words, int most) =>
         [.. _library.FindSpoken(folder, words, most).Select(h => new ShelfSpokenHit(h.Path, h.StartMs, h.Text))];
 
-    /// <summary>曲と同じフォルダーの、同じ名前の字幕があればそれを、なければ文字起こしを使う（PC の音声の画面と同じ順）。</summary>
-    public IReadOnlyList<ShelfSpokenLine> Transcript(string path) =>
+    /// <summary>
+    /// 再生に合わせて出す字幕（PC の音声の画面と同じ順）: 曲と同じ名前の字幕、なければ台本の文に聞き取りの時刻を付けたもの、それもなければ文字起こし。
+    /// </summary>
+    public IReadOnlyList<ShelfSpokenLine> Transcript(string path)
+    {
+        var words = Spoken(path);
+        if (words.Count == 0 || FileClassifier.Classify(path) != FileCategory.Audio || WordsBeside(path).Count > 0)
+            return words;
+        return ScriptCaptions.Best(ScriptsAround(path), [.. words.Select(w => new TimedLine(w.StartMs, w.EndMs, w.Text))]) is { } made
+            ? [.. made.Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs!.Value, l.Text))] : words;
+    }
+
+    /// <summary>作品のフォルダーの中の、台本かもしれないテキスト（20 個まで）。</summary>
+    private List<string> ScriptsAround(string track)
+    {
+        try
+        {
+            return AlbumFolder(track) is not { } folder ? [] : [.. Directory.EnumerateFiles(folder, "*.txt", SearchOption.AllDirectories)
+                .Where(f => new FileInfo(f).Length is > 200 and < 4 * 1024 * 1024).Order(StringComparer.OrdinalIgnoreCase).Take(20)
+                .Select(f => MediaShelf.Remote.Files.TextFile.Read(f)?.Text).OfType<string>()];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>曲と同じフォルダーの、同じ名前の字幕があればそれを、なければ文字起こしを使う。</summary>
+    private IReadOnlyList<ShelfSpokenLine> Spoken(string path) =>
         FileClassifier.Classify(path) == FileCategory.Audio && WordsBeside(path) is { Count: > 0 } words
             ? [.. words.Select((l, i) => new ShelfSpokenLine(l.StartMs, l.EndMs ?? (i + 1 < words.Count ? words[i + 1].StartMs : l.StartMs + 5000), l.Text))]
         : _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs, l.Text))] : [];
@@ -307,7 +334,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
             return new([.. timed.Select(l => l.Text.ReplaceLineEndings(" "))], TimedText.BelongsTo(script, track) ? [.. timed.Select(l => (int?)l.StartMs)] : null,
                 TimedText.BelongsTo(script, track) ? null : "other_track");
         var lines = text.ReplaceLineEndings("\n").Split('\n');
-        var words = Transcript(track);
+        var words = Spoken(track);
         if (words.Count == 0)
             return new(lines, null, "no_words");
         var match = ScriptAlign.Match(lines, [.. words.Select(w => new TimedLine(w.StartMs, w.EndMs, w.Text))]);

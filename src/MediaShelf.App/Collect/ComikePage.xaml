@@ -239,6 +239,10 @@
                 </DataTrigger>
             </DataTemplate.Triggers>
         </DataTemplate>
+        <!-- 「すべての日」の、日の変わり目 -->
+        <DataTemplate DataType="{x:Type local:ComikeDayRow}">
+            <TextBlock Text="{Binding Text}" FontSize="15" FontWeight="SemiBold" Margin="2,10,0,8" Foreground="{DynamicResource TextBrush}"/>
+        </DataTemplate>
         <DataTemplate x:Key="CutRow" DataType="{x:Type local:ComikeCardRow}">
             <ItemsControl ItemsSource="{Binding Entries}" ItemTemplate="{StaticResource CircleCard}" Focusable="False">
                 <ItemsControl.ItemsPanel>

@@ -140,8 +140,9 @@ public sealed class EventPageTests : IDisposable
         UiThread.Layout(page, 1300, 900);
         Assert.True(Find<RadioButton>(page, "CutsMode").IsChecked);
         Assert.Equal(second.Name, Find<TextBlock>(page, "GenreText").Text);
-        Assert.Equal((true, 1), (Find<ListBox>(page, "DayTabs").IsHitTestVisible, Find<ListBox>(page, "DayTabs").SelectedIndex));
-        Assert.Equal(second.Genre.PerDay[1], page.Shown.Count);
+        // いくつもの日にいるジャンルは「すべての日」、1 日だけならその日を出す
+        Assert.Equal((true, second.Genre.PerDay.Count(n => n > 0) > 1 ? 0 : 2), (Find<ListBox>(page, "DayTabs").IsHitTestVisible, Find<ListBox>(page, "DayTabs").SelectedIndex));
+        Assert.Equal(second.Genre.Count, page.Shown.Count);
         Assert.All(page.Shown, e => Assert.Equal(second.Name, e.Circle.Genre));
 
         page.ShowSample("originals", null);

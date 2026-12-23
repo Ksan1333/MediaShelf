@@ -144,6 +144,24 @@
                         Visibility="{Binding IsVideo, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                 <Button Style="{StaticResource TextButton}" Click="OnTracksClick" Content="曲の一覧" ToolTip="曲を選んで再生する"
                         Visibility="{Binding HasManyItems, Converter={StaticResource BoolToVisibility}}" />
+                <!-- 音声の画面を出している間だけ（字幕は、その画面の下に出る。入のときは強調色） -->
+                <Button x:Name="CaptionButton" Content="字幕" ToolTip="画面の下に字幕を出す・消す（台本があれば台本の文で。まだなければ、押すと聞き取ります）"
+                        Command="{Binding DataContext.ToggleCaptionsCommand, RelativeSource={RelativeSource AncestorType=views:ShellView}}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource TextButton}">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding DataContext.IsContentsOpen, RelativeSource={RelativeSource AncestorType=views:ShellView}}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding DataContext.ShowsCaptions, RelativeSource={RelativeSource AncestorType=views:ShellView}}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource Accent2Brush}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
                 <Button Command="{Binding CycleRepeatCommand}" ToolTip="{Binding RepeatText}">
                     <Button.Style>
                         <Style TargetType="Button" BasedOn="{StaticResource TrackButton}">

@@ -74,6 +74,8 @@ public sealed partial class ShellViewModel
             OnPropertyChanged(nameof(CanSplitWithGallery));
         if (e.PropertyName is nameof(IsMediaListVisible) or nameof(IsViewerOnly) or nameof(SplitWithGallery))
             UpdateSplitShown();
+        if (e.PropertyName is nameof(IsMediaListVisible) or nameof(IsContentsOpen) && Jobs is not null)
+            RaiseActivity();
         if (AffectsCare(e.PropertyName))
             RefreshCare();
         if (e.PropertyName == nameof(BackupProgress))

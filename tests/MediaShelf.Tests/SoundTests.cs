@@ -1,5 +1,7 @@
 using System.IO;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
+using MediaShelf.Data;
 using MediaShelf.Playback;
 
 namespace MediaShelf.Tests;
@@ -90,6 +92,31 @@ public sealed class SoundTests : IDisposable
         var broken = _temp.Combine("壊れた.mp3");
         File.WriteAllText(broken, "MEDIASHELF-DEMO");
         Assert.Null(Sound.FindOnlySide(broken, CancellationToken.None));
+    }
+
+    /// <summary>曲の長さ（音声の画面の一覧）。フォルダーの曲も ZIP の中の曲も読め、2 回目は覚えているものを出す。音は出さない。</summary>
+    [Fact]
+    public void Lengths_AreReadSilently_AndRemembered()
+    {
+        var (first, second, broken, zip) = (_temp.Combine("01 朝.wav"), _temp.Combine("02 夜.mp3"), _temp.Combine("壊れた.mp3"), _temp.Combine("曲.zip"));
+        TestMedia.WriteStereo(first, 0.1, 0.1, seconds: 30);
+        TestMedia.WriteStereo(second, 0.1, 0.1, seconds: 12);
+        File.WriteAllText(broken, "MEDIASHELF-DEMO");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+            archive.CreateEntryFromFile(second, "本編/夜.mp3");
+        using (var reader = new LengthReader())
+        {
+            Assert.InRange(reader.Read(first, CancellationToken.None)!.Value, 29.9, 30.1);
+            Assert.Null(reader.Read(broken, CancellationToken.None));
+            Assert.InRange(reader.Read(second, CancellationToken.None)!.Value, 11.9, 12.2); // 読めない曲の次も読める
+            Assert.InRange(reader.Read(ZipMedia.Url(zip, "本編/夜.mp3"), CancellationToken.None)!.Value, 11.9, 12.2);
+        }
+
+        var index = new IndexStore(_temp.Combine("index.db"));
+        index.SaveLengths([("a", 10, 30.5), ("b|本編/夜.mp3", 20, 0)]);
+        index.SaveLengths([("a", 11, 31)]); // 変わったファイルは、新しい長さに置き換える
+        Assert.Equal(["a=31", "b|本編/夜.mp3=0"], index.GetLengths([("a", 11), ("b|本編/夜.mp3", 20), ("c", 1)]).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}"));
+        Assert.Empty(index.GetLengths([("a", 10)]));
     }
 
     [Fact]

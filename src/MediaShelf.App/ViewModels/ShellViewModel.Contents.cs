@@ -28,6 +28,7 @@ public sealed partial class ShellViewModel
     {
         oldValue?.IsShown = false;
         newValue?.IsShown = true;
+        newValue?.IsSheetShown = IsSheetExpanded;
         oldValue?.Release();
         OnPropertyChanged(nameof(IsContentsOpen));
         OnPropertyChanged(nameof(ShowVideoPlayer));
@@ -36,6 +37,7 @@ public sealed partial class ShellViewModel
 
     partial void OnIsSheetExpandedChanged(bool value)
     {
+        Contents?.IsSheetShown = value;
         OnPropertyChanged(nameof(IsContentsOpen));
         OnPropertyChanged(nameof(ShowVideoPlayer));
         OnPropertyChanged(nameof(IsSheetVisible));
@@ -111,6 +113,7 @@ public sealed partial class ShellViewModel
         Contents = contents;
         MarkPlayingInContents();
         _ = contents.LoadJacketAsync();
+        _ = contents.LoadLengthsAsync();
     }
 
     private async Task<WorkContentsViewModel?> BuildContentsAsync(WorkRow row, bool quiet = false)
@@ -134,12 +137,16 @@ public sealed partial class ShellViewModel
         var contents = new WorkContentsViewModel(row, entries) 
         {
             ResumeText = ResumeText(progress, playlist), PreferredVariant = preferred, TextSize = _readingTextSize, AllowsTranscribe = IsFeatureOn(Feature.Transcripts),
-            Transcript = path => ReadTranscript(path),
+            Transcript = path => ReadTranscript(path), ShowsCaptions = ShowsCaptions, ReadLengths = _library.ReadLengths,
         };
         contents.DefaultVariantRequested += variant =>
         {
             _variantSave = Task.Run(() => _library.SetPreferredVariant(work, variant));
-            StatusText = $"「{row.Title}」は「{variant}」を既定の版にしました（続きから再生・最初から再生で流します）";
+            var said = $"「{row.Title}」は「{variant}」を既定の版にしました（続きから再生・最初から再生で流します）";
+            if (contents.IsTracksTab)
+                Note(said); // 版のボタンを押しただけなので、見れば分かる
+            else
+                StatusText = said;
         };
         contents.PlayRequested += (items, index, seconds) => _ = PlayFromContentsAsync(row, items, index, seconds);
         contents.SeekRequested += seconds =>
@@ -157,6 +164,18 @@ public sealed partial class ShellViewModel
         contents.FileActionRequested += (action, nodes) => _ = ContentFileActionAsync(contents, action, nodes);
         contents.PlayWorkRequested += fromStart => _ = OpenPlayerAsync(row, fromStart);
         return contents;
+    }
+
+    /// <summary>音声の画面の下に字幕を出す（再生バーの「字幕」。終了しても覚える）。</summary>
+    [ObservableProperty]
+    public partial bool ShowsCaptions { get; private set; }
+
+    [RelayCommand]
+    private void ToggleCaptions()
+    {
+        ShowsCaptions = !ShowsCaptions;
+        Contents?.ShowsCaptions = ShowsCaptions;
+        SaveSettings();
     }
 
     /// <summary>台本を読む字の大きさ。</summary>

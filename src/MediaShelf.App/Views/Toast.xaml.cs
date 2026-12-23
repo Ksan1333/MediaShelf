@@ -11,7 +11,7 @@ namespace MediaShelf.App.Views;
 /// <summary>
 /// 操作の結果の知らせ（ShellView の部品）。前は左下にずっと出していた
 /// （2026-12-23 ユーザー「左下のメッセージが気になる。トースト通知にして一定時間で消えるようにするのはどう？」）。
-/// 見ていない間に終わった作業の結果を見落とさないように、窓を使っている間だけ時間を数える。
+/// 見ていない間に終わった作業の結果は、窓に戻るまで残す。窓を使っている間に出たもの（自分で押した結果など）は、ほかのアプリへ移っても消える。
 /// </summary>
 public partial class Toast : ShellPage
 {
@@ -23,11 +23,14 @@ public partial class Toast : ShellPage
     private readonly DispatcherTimer _clock;
     private TimeSpan _seen;
 
+    /// <summary>出したときに見ていなかったので、窓に戻るのを待っている。</summary>
+    private bool _waits;
+
     public Toast()
     {
         InitializeComponent();
         _clock = new DispatcherTimer(DispatcherPriority.Background) { Interval = Step };
-        _clock.Tick += (_, _) => Count(IsWatched());
+        _clock.Tick += (_, _) => Tick(IsHere(), Body.IsMouseOver || Body.IsKeyboardFocusWithin);
         DataContextChanged += (_, e) =>
         {
             if (e.OldValue is ShellViewModel old)
@@ -68,6 +71,7 @@ public partial class Toast : ShellPage
             return;
         }
         _seen = TimeSpan.Zero;
+        _waits = !IsHere();
         (Words.Text, Words.ToolTip) = (text, text);
         ToastUndo.Visibility = text.Contains("Ctrl+Z", StringComparison.Ordinal) ? Visibility.Visible : Visibility.Collapsed;
         if (Body.Visibility != Visibility.Visible)
@@ -81,6 +85,13 @@ public partial class Toast : ShellPage
         UIElementAutomationPeer.FromElement(Words)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
+    /// <summary>時計の 1 刻み。here は窓を使っているか、held は知らせに触っているか（読んでいる・ボタンを押そうとしている）。</summary>
+    internal void Tick(bool here, bool held)
+    {
+        _waits &= !here;
+        Count(!_waits && !held);
+    }
+
     /// <summary>1 刻み進める（見ている間だけ数える）。</summary>
     internal void Count(bool watched)
     {
@@ -91,7 +102,10 @@ public partial class Toast : ShellPage
             Hide();
     }
 
-    private bool IsWatched() => Window.GetWindow(this) is { IsActive: true } && !Body.IsMouseOver && !Body.IsKeyboardFocusWithin && UserIdle.Time() < Away;
+    /// <summary>この窓を使っているか（テストで替える）。</summary>
+    internal Func<bool>? Here { get; set; }
+
+    private bool IsHere() => Here?.Invoke() ?? (Window.GetWindow(this) is { IsActive: true } && UserIdle.Time() < Away);
 
     private void Hide()
     {

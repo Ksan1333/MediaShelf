@@ -133,15 +133,16 @@ public sealed partial class WorkContentsViewModel
     /// <summary>画面を片付ける（PDF のファイルを放すなど）。</summary>
     internal void Release()
     {
+        _lengths?.Cancel();
         foreach (var pane in Panes)
             pane.Clear();
     }
 
     /// <summary>開いているフォルダーと、見る場所に出しているもの（作品の中のパス）。</summary>
-    internal sealed record View(bool Follows, IReadOnlyDictionary<string, bool> Open, IReadOnlyList<string?> Shown);
+    internal sealed record View(bool Follows, IReadOnlyDictionary<string, bool> Open, IReadOnlyList<string?> Shown, ContentTab Tab, string? Version);
 
     internal View Remember() => new(FollowsPlayback, AllNodes.Where(n => n.IsFolder).ToDictionary(PlaceOf, n => n.IsExpanded, StringComparer.OrdinalIgnoreCase),
-        [.. Panes.Select(p => p.Node?.Entry?.RelativePath)]);
+        [.. Panes.Select(p => p.Node?.Entry?.RelativePath)], Tab, Version?.Name);
 
     private static string PlaceOf(ContentNode folder) => folder.Parent is { } parent ? PlaceOf(parent) + "\\" + folder.Name : folder.Name;
 
@@ -149,6 +150,9 @@ public sealed partial class WorkContentsViewModel
     internal async Task RestoreAsync(View before)
     {
         FollowsPlayback = before.Follows;
+        if (Versions.FirstOrDefault(v => v.Name == before.Version) is { IsChosen: false } version)
+            Choose(version);
+        Tab = before.Tab;
         foreach (var folder in AllNodes.Where(n => n.IsFolder).ToList())
             folder.IsExpanded = before.Open.GetValueOrDefault(PlaceOf(folder), folder.IsExpanded);
         for (var i = 0; i < before.Shown.Count; i++)
@@ -221,6 +225,7 @@ public sealed partial class WorkContentsViewModel
     {
         foreach (var node in _words.Keys.Where(n => paths.Contains(n.Entry!.FullPath, StringComparer.OrdinalIgnoreCase)).ToList())
             _words.Remove(node);
+        await LoadCaptionsAsync();
         foreach (var pane in Panes.ToList())
         {
             if (pane.Node is { IsPlayable: true } track && paths.Contains(track.Entry!.FullPath, StringComparer.OrdinalIgnoreCase))
@@ -233,6 +238,7 @@ public sealed partial class WorkContentsViewModel
     /// <summary>再生の位置が進んだ。</summary>
     internal void Follow(double seconds)
     {
+        FollowCaptions(seconds);
         foreach (var pane in Panes)
             pane.Follow(seconds);
     }

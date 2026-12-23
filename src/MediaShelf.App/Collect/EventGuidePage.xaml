@@ -97,6 +97,7 @@
                 <StackPanel>
                     <TextBlock x:Name="TitleText" FontSize="21" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource TextBrush}"/>
                     <TextBlock x:Name="MetaText" Style="{StaticResource Sub}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="NoPicturesText" FontSize="14" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{DynamicResource WarnTextBrush}" Visibility="Collapsed"/>
                 </StackPanel>
             </DockPanel>
             <Grid>

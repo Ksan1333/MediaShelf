@@ -80,6 +80,41 @@ public sealed class ToastTests : IDisposable
         Assert.Equal("", toast.Text);
     });
 
+    /// <summary>2026-12-23 ユーザー指摘「パスをコピーしましたのトーストが消えない」: 押したあと、貼り付ける相手のアプリへ移ると残り続けた。</summary>
+    [Fact]
+    public void WhatYouJustDid_GoesAway_EvenIfYouSwitchApps_ButWorkDoneWhileAway_Waits() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var shell = Shell();
+        var toast = new ShellView { DataContext = shell }.Toast;
+        var here = true;
+        toast.Here = () => here;
+        void Wait(double seconds, bool held = false)
+        {
+            for (var at = TimeSpan.Zero; at < TimeSpan.FromSeconds(seconds); at += Toast.Step)
+                toast.Tick(here, held);
+        }
+
+        shell.StatusText = "パスをコピーしました";
+        here = false;
+        Wait(6);
+        Assert.Equal("", toast.Text);
+
+        shell.StatusText = "完全バックアップが終わりました"; // ほかのアプリを使っている間に終わった
+        Wait(60);
+        Assert.Equal("完全バックアップが終わりました", toast.Text);
+        here = true;
+        Wait(2);
+        here = false; // 戻って見たあとは、また移っても消える
+        Wait(6);
+        Assert.Equal("", toast.Text);
+
+        here = true;
+        shell.StatusText = "保存しました";
+        Wait(60, held: true); // 触っている間は、消さない
+        Assert.Equal("保存しました", toast.Text);
+    });
+
     [Fact]
     public void ToldBeforeTheWindow_IsShownOnceTheWindowIsMade() => UiThread.Run(async () =>
     {

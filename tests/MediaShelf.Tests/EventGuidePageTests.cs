@@ -1,4 +1,5 @@
 using System.IO;
+using System.Net.Http;
 using System.Text.Json.Nodes;
 using System.Windows.Controls.Primitives;
 using System.Windows.Controls;
@@ -116,6 +117,46 @@ public sealed class EventGuidePageTests : IDisposable
         UiThread.Layout(page, 1300, 900);
         Assert.True(Has("新作の発表"));
     });
+
+    /// <summary>2026-12-23 ユーザー希望「お役立ち情報は画像も欲しい」: 文章だけがあって絵を 1 枚も取っていないときは、取り方を出す。</summary>
+    [Fact]
+    public void PagesWithoutAnyPicture_SayHowToGetThem() => UiThread.Run(async () =>
+    {
+        var (page, _, _) = await OpenAsync();
+        var note = Find<TextBlock>(page, "NoPicturesText");
+        Assert.Equal(Visibility.Collapsed, note.Visibility);
+
+        Directory.Delete(Path.Combine(ShellViewModel.EventGuideFolder(_library.Data), "pictures"), true);
+        await page.ReloadAsync();
+        Assert.Equal(Visibility.Visible, note.Visibility);
+        Assert.Contains("読み直す", note.Text);
+    });
+
+    /// <summary>ほかのサイトに置いてある絵は、直に取る。絵でないもの・家の中の機器の番地は取らない。</summary>
+    [Fact]
+    public async Task PicturesOnOtherSites_AreFetched_OnlyWhenTheyArePictures()
+    {
+        using var http = new HttpClient(new Pictures());
+        async Task<int?> Get(string url) => (await EventGuideBrowser.OutsidePictureAsync(new Uri(url), CancellationToken.None, http))?.Length;
+
+        Assert.Equal(3, await Get("https://www.example.com/map.png"));
+        Assert.Null(await Get("https://www.example.com/page.html"));
+        Assert.Null(await Get("https://www.example.com/gone.png"));
+        Assert.Null(await Get("http://www.example.com/map.png"));
+        Assert.Null(await Get("https://192.168.0.1/map.png"));
+        Assert.Null(await Get("https://router/map.png"));
+    }
+
+    private sealed class Pictures : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var name = request.RequestUri!.AbsolutePath;
+            var answer = new HttpResponseMessage(name == "/gone.png" ? System.Net.HttpStatusCode.NotFound : System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3]) };
+            answer.Content.Headers.ContentType = new(name.EndsWith(".png", StringComparison.Ordinal) ? "image/png" : "text/html");
+            return Task.FromResult(answer);
+        }
+    }
 
     [Fact]
     public void Empty_ExplainsWhatIsRead() => UiThread.Run(async () =>

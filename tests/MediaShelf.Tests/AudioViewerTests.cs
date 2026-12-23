@@ -73,7 +73,7 @@ public sealed class AudioViewerTests : IDisposable
             ["説明.pdf"] = [1],
         };
         return new WorkContentsViewModel(row, [.. files.Select(f => new ContentEntry(f.Key, f.Value.Length, @"X:\架空の棚\耳\" + (inZip ? "a.zip" : f.Key), inZip ? f.Key : null))],
-            (entry, _) => files[entry.RelativePath]) { AllowsTranscribe = true };
+            (entry, _) => files[entry.RelativePath]) { AllowsTranscribe = true, Tab = ContentTab.Folders };
     }
 
     private WorkRow AnyRow() => Shell().Shell.Works.First(w => w.HasContents);
@@ -312,7 +312,9 @@ public sealed class AudioViewerTests : IDisposable
     private static async Task<WorkContentsViewModel> OpenAsync(ShellViewModel shell, string title)
     {
         await shell.ShowContentsCommand.ExecuteAsync(shell.Works.First(w => w.Title.Contains(title, StringComparison.Ordinal)));
-        return Assert.IsType<WorkContentsViewModel>(shell.Contents);
+        var contents = Assert.IsType<WorkContentsViewModel>(shell.Contents);
+        contents.Tab = ContentTab.Folders; // 全部のファイルが並ぶ形で確かめる
+        return contents;
     }
 
     [Fact]
@@ -417,6 +419,200 @@ public sealed class AudioViewerTests : IDisposable
         Assert.True(shell.IsContentsOpen);
         Assert.Contains("架空の音声作品", shell.Contents!.Work.Title);
     }
+
+    /// <summary>2026-12-23 ユーザー希望「ビュワーを開いてるときは裏の作業を隠してほしい。もちろん音声ビュワーも」。</summary>
+    [Fact]
+    public void WhileTheScreenIsOpen_TheWorkPanelIsHidden_AndTheBarHasCaptions() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var (_, shell, _, folder) = Shell();
+        shell.BeginActivity("架空のコピー").Percent = 40;
+        var view = new ShellView { DataContext = shell };
+        UiThread.Layout(view, 1280, 800);
+        Assert.True(shell.ShowsActivityPanel);
+
+        var contents = await OpenAsync(shell, "架空の音声作品");
+        Assert.False(shell.ShowsActivityPanel);
+        contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => contents.CurrentTrack is not null, "再生");
+        UiThread.Layout(view, 1280, 800);
+        var button = (Button)All<MiniPlayerView>(view).Single().FindName("CaptionButton");
+        Assert.True(button.IsVisible || button.Visibility == Visibility.Visible);
+        button.Command.Execute(null);
+        Assert.True(shell.ShowsCaptions);
+        Assert.True(contents.HasCaptionBand);
+        await WaitUntil(() => contents.CaptionNote.Length > 1, "字幕の知らせ");
+        UiThread.Layout(view, 1280, 800);
+        Draw(view, "audio-captions", 1280, 800);
+
+        await shell.ToggleContentsCommand.ExecuteAsync(null);
+        Assert.True(shell.ShowsActivityPanel);
+        UiThread.Layout(view, 1280, 800);
+        Assert.Equal(Visibility.Collapsed, button.Visibility); // 画面をしまうと、出す場所がない
+        var place = Directory.GetParent(folder)!.Parent!.Parent!.Parent!.FullName;
+        Assert.True(new ViewSettingsStore(Path.Combine(place, "data", "settings.json")).Load().ShowCaptions);
+    });
+
+    // ---- 版と曲だけの並び（2026-12-23 ユーザー希望「音声の一覧が見にくい」） ----
+
+    private static WorkContentsViewModel Album(WorkRow row, params string[] names) =>
+        new(row, [.. names.Select(n => new ContentEntry(n, 100, @"X:\架空の棚\耳\" + n))], (_, _) => Picture()) { AllowsTranscribe = true };
+
+    private static List<string> Listed(WorkContentsViewModel contents) =>
+        [.. contents.Rows.Select(r => r.IsHeading ? $"[{r.Name}]" : r.IsGallery ? $"絵 {r.Images.Count}" : r.IsTrackRow ? $"{r.TrackNumber} {r.TrackTitle}" : r.Name)];
+
+    [Fact]
+    public void Tracks_AreListedByVersion_AndPicturesAndScriptsHaveTheirOwnTabs() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        var contents = Album(AnyRow(), @"SEあり\mp3\01_はじめに.mp3", @"SEあり\mp3\02_おやすみ.mp3", @"SEあり\wav\01_はじめに.wav", @"SEあり\wav\02_おやすみ.wav",
+            @"SEなし\mp3\01_はじめに.mp3", @"SEなし\mp3\02_おやすみ.mp3", @"おまけ\雨の音.mp3", @"絵\1.png", @"絵\2.png", "台本.txt", @"SEあり\mp3\01_はじめに.vtt");
+        Assert.Equal(ContentTab.Tracks, contents.Tab);
+        Assert.Equal(["SEあり / mp3", "SEあり / wav", "SEなし / mp3"], contents.Versions.Select(v => v.Name));
+        Assert.Equal(["[そのほか]", "1 はじめに", "2 おやすみ", "[おまけ]", "1 雨の音"], Listed(contents));
+        Assert.Equal(("曲 3", "画像 2", "台本 2", true), (contents.TracksTabText, contents.PicturesTabText, contents.ScriptsTabText, contents.ShowsVersions));
+
+        // 選んだ版を上から流す。区切りをまたいで続ける
+        var asked = new List<(string[] Names, int Index)>();
+        var preferred = new List<string>();
+        contents.PlayRequested += (items, index, _) => asked.Add(([.. items.Select(i => i.Name)], index));
+        contents.DefaultVariantRequested += preferred.Add;
+        contents.Play(contents.Rows[2]);
+        Assert.Equal((3, 1), (asked[^1].Names.Length, asked[^1].Index));
+
+        // 別版のフォルダーを選ぶと、次からもその版を流す。見えなくなった曲は、選んだままにしない
+        contents.Pick(contents.Rows[1]);
+        contents.ChooseVersionCommand.Execute(contents.Versions[2]);
+        Assert.Equal(["SEなし"], preferred);
+        Assert.Empty(contents.Selected);
+        Assert.Equal(@"SEなし\mp3\01_はじめに.mp3", contents.Rows[1].Entry!.RelativePath);
+
+        // wav は「続きから再生」の版ではないので、「再生」はその版を最初から流す
+        contents.ChooseVersionCommand.Execute(contents.Versions[1]);
+        contents.ResumeCommand.Execute(null);
+        Assert.Equal(0, asked[^1].Index);
+        Assert.StartsWith("01_はじめに.wav", asked[^1].Names[0]);
+
+        // 見出しは選べない
+        contents.PickAll();
+        Assert.Equal(3, contents.Selected.Count);
+
+        contents.Tab = ContentTab.Pictures;
+        Assert.Equal(["絵 2"], Listed(contents));
+        contents.Tab = ContentTab.Scripts;
+        Assert.Equal(["台本.txt", "[字幕]", "01_はじめに.vtt"], Listed(contents));
+        contents.Tab = ContentTab.Folders;
+        Assert.Equal("SEあり", contents.Rows[0].Name);
+        Assert.Contains(contents.Rows, r => r.Depth == 2);
+
+        // 流している曲の版を出す。ほかの版を見ているときは、曲が進んでも変えない
+        contents.Tab = ContentTab.Tracks;
+        contents.MarkCurrent(contents.Versions[0].Tracks.First().Entry!.MediaPath);
+        Assert.True(contents.Versions[0].IsChosen);
+        contents.ChooseVersionCommand.Execute(contents.Versions[2]);
+        contents.MarkCurrent(contents.Versions[0].Tracks.ElementAt(1).Entry!.MediaPath);
+        Assert.True(contents.Versions[2].IsChosen);
+    });
+
+    [Fact]
+    public void Lengths_ArriveInTheBackground_AndOnlyForTheShownVersion() => UiThread.Run(async () =>
+    {
+        var asked = new List<int>();
+        var contents = new WorkContentsViewModel(AnyRow(), [.. new[] { @"mp3\01 朝.mp3", @"mp3\02 夜.mp3", @"wav\01 朝.wav", @"wav\02 夜.wav" }.Select(n => new ContentEntry(n, 100, @"X:\架空の棚\" + n))])
+        {
+            ReadLengths = (tracks, found, _) =>
+            {
+                asked.Add(tracks.Count);
+                found(tracks[0], 754);
+                found(tracks[1], 0);
+            },
+        };
+        var (first, second) = (contents.Rows[0], contents.Rows[1]);
+        Assert.Equal(ContentNode.UnknownLength, first.Length);
+        await contents.LoadLengthsAsync();
+        await WaitUntil(() => second.Length.Length == 0, "長さ");
+        Assert.Equal("12:34", first.Length);
+        await contents.LoadLengthsAsync(); // 分かっているものは、もう読まない
+        Assert.Equal([2], asked);
+        contents.ChooseVersionCommand.Execute(contents.Versions[1]);
+        await WaitUntil(() => contents.Rows[0].Length == "12:34", "wav の長さ");
+        Assert.Equal([2, 2], asked);
+    });
+
+    // ---- 画面の下の字幕（2026-12-23 ユーザー希望「台本を字幕に」「字幕ボタンがほしい」） ----
+
+    [Fact]
+    public void Captions_UseTheScript_AndAskToListenOnlyOnce() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        IReadOnlyList<Core.Model.TimedLine>? heard = null;
+        var script = "タイトル：架空の夜\n【効果音：雨】\n話し手「こんばんは、今夜は静かな雨が降っていますね」\n話し手「窓のそばで、温かいお茶をゆっくり飲みましょうか」\n（ため息）\n話し手「それでは、目を閉じて深く息を吸ってください」";
+        var contents = new WorkContentsViewModel(AnyRow(), [new("01 雨.mp3", 1, @"X:\架空の棚\耳\01 雨.mp3"), new("台本.txt", 900, @"X:\架空の棚\耳\台本.txt")], (_, _) => Encoding.UTF8.GetBytes(script))
+        {
+            AllowsTranscribe = true, Transcript = _ => heard, ShowsCaptions = true, IsSheetShown = true,
+        };
+        var asked = 0;
+        contents.TranscribeRequested += (tracks, _) => asked += tracks.Count;
+        Assert.False(contents.HasCaptionBand); // 何も流していない
+        contents.MarkCurrent(contents.Rows[0].Entry!.MediaPath);
+        await WaitUntil(() => asked == 1, "聞き取りを頼む");
+        Assert.True(contents.HasCaptionBand);
+        Assert.Contains("順番を待っています", contents.CaptionNote);
+        contents.Hear(@"X:\架空の棚\耳\01 雨.mp3", 0.45);
+        Assert.Equal("聞き取っています… 45%", contents.CaptionNote);
+
+        // 聞き取れなかったら、もう一度は頼まない
+        await contents.RefreshWordsAsync([@"X:\架空の棚\耳\01 雨.mp3"]);
+        Assert.Equal((1, "この曲を聞き取れませんでした"), (asked, contents.CaptionNote));
+
+        // 聞き取った文は聞き間違いがあるが、出すのは台本の文
+        heard = [new(1000, 5000, "こんばんは 今夜は静かな飴が降っていますね"), new(6000, 11000, "窓のそばで暖かいお茶をゆっくり飲みましょうか"), new(14000, 19000, "それでは目を閉じて深く息を吸って下さい"), new(40000, 42000, "おやすみなさい")];
+        await contents.RefreshWordsAsync([@"X:\架空の棚\耳\01 雨.mp3"]);
+        Assert.Equal("", contents.CaptionNote);
+        contents.Follow(2);
+        Assert.Equal("こんばんは、今夜は静かな雨が降っていますね", contents.CaptionText);
+        contents.Follow(7);
+        Assert.Equal("窓のそばで、温かいお茶をゆっくり飲みましょうか", contents.CaptionText);
+        var view = new WorkContentsView { DataContext = contents };
+        UiThread.Layout(view, 1280, 620);
+        Draw(view, "audio-caption-words", 1280, 620);
+        contents.Follow(30);
+        Assert.Equal("", contents.CaptionText); // 話していない所
+        contents.Follow(41);
+        Assert.Equal("おやすみなさい", contents.CaptionText); // 台本にない所は、聞き取った文
+
+        contents.ShowsCaptions = false;
+        Assert.Equal((false, ""), (contents.HasCaptionBand, contents.CaptionText));
+    });
+
+    [Fact]
+    public void NewList_IsDrawn() => UiThread.Run(async () =>
+    {
+        await Task.Yield();
+        string[] titles = ["はじめに", "静かな雨の夜に、窓のそばで温かいお茶をゆっくり飲みながらお話しする時間", "耳かき（右）", "耳かき（左）", "肩たたき", "本の読み聞かせ「架空の森の小さな灯り」", "おやすみなさい"];
+        var names = new[] { @"SEあり\mp3", @"SEあり\wav", @"SEなし\mp3" }.SelectMany(f => titles.Select((t, i) => $@"本編\{f}\{i + 1:00}_{t}.{f[^3..]}"))
+            .Concat([@"おまけ\雨の音.mp3", @"おまけ\たき火の音.mp3", @"絵\1.png", @"絵\2.png", "台本.txt"]).ToArray();
+        var contents = Album(AnyRow(), names);
+        contents.ShowsCaptions = true;
+        contents.MarkCurrent(contents.Rows.Last(r => r.TrackTitle == "耳かき（右）").Entry!.MediaPath);
+        foreach (var (row, i) in contents.Rows.Where(r => r.IsTrackRow).Select((r, i) => (r, i)))
+            row.Length = PlayerViewModel.Clock(300 + (i * 217));
+        await WaitUntil(() => contents.CaptionNote != "…", "字幕");
+        foreach (var (width, height) in new[] { (1280.0, 620.0), (1000.0, 520.0) })
+        {
+            var view = new WorkContentsView { DataContext = contents };
+            UiThread.Layout(view, width, height);
+            Assert.Equal(76, ((Border)view.FindName("CaptionBand")).ActualHeight);
+            Assert.Equal(contents.Versions.Count, All<Button>((DependencyObject)view.FindName("VersionButtons")).Count());
+            var longRow = Part(view, "Row", contents.Rows.First(r => r.TrackTitle.StartsWith("静かな", StringComparison.Ordinal)).Name);
+            Assert.InRange(longRow.ActualHeight, 50, 54); // 長い曲名は 2 行まで
+            Draw(view, $"audio-list-{width}", width, height);
+        }
+        contents.Tab = ContentTab.Pictures;
+        var pictures = new WorkContentsView { DataContext = contents };
+        UiThread.Layout(pictures, 1280, 620);
+        Draw(pictures, "audio-pictures", 1280, 620);
+    });
 
     // ---- 描いた画面で ----
 

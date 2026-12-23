@@ -19,6 +19,11 @@ public partial class ShellViewModel
     public bool HasActivityPanel => Running.HasItems || Jobs.HasWork;
 
     /// <summary>
+    /// 「裏の作業」を画面に出すか。見る画面（ビューア・動画・音声の画面）を開いている間は出さない（作業は続き、閉じると戻る）。
+    /// </summary>
+    public bool ShowsActivityPanel => HasActivityPanel && !IsMediaListVisible && !IsContentsOpen;
+
+    /// <summary>
     /// パネルの見出し「動いている 2・待っている 4・休んでいる 1」（ない段は書かない）。列に乗らない作業も数える。
     /// 一覧を開いていない間は「動いている 2」だけにし、1 行だけのときは割合（いくつもあれば平均）も添える。
     /// </summary>
@@ -41,11 +46,12 @@ public partial class ShellViewModel
     }
 
     /// <summary>知らせのトーストが、右下に空けておく幅（パネルをほかの所へ動かしていれば 0）。</summary>
-    public int ToastRoom => !HasActivityPanel || Jobs.X < 0.5 || Jobs.Y < 0.75 ? 0 : (int)Jobs.Size + 1;
+    public int ToastRoom => !ShowsActivityPanel || Jobs.X < 0.5 || Jobs.Y < 0.75 ? 0 : (int)Jobs.Size + 1;
 
     private void RaiseActivity()
     {
         OnPropertyChanged(nameof(HasActivityPanel));
+        OnPropertyChanged(nameof(ShowsActivityPanel));
         OnPropertyChanged(nameof(ActivitySummary));
         OnPropertyChanged(nameof(ToastRoom));
     }

@@ -89,7 +89,7 @@ public partial class ComikePage
             OpenGenre(tile.Genre, ByOriginal.IsChecked == true);
     }
 
-    /// <summary>表で選んだ: この回のすべてのサークルから、いちばん多い日の全部のホールを並べる。</summary>
+    /// <summary>表で選んだ: この回のすべてのサークルから、全部のホールを並べる。いくつもの日にいるものは「すべての日」で出す。</summary>
     internal void OpenGenre(ComikeGenre picked, bool isOriginal)
     {
         loading = true;
@@ -98,7 +98,8 @@ public partial class ComikePage
         OnlyMust.IsChecked = OnlyWant.IsChecked = OnlyMaybe.IsChecked = false;
         SearchBox.Text = ""; // ジャンルの名前を探した言葉では、サークルが出ない
         searchTimer.Stop();
-        DayTabs.SelectedIndex = Math.Clamp(picked.MainDay, 1, days.Count) - 1;
+        backToAllDays = false;
+        DayTabs.SelectedIndex = picked.PerDay.Count(n => n > 0) > 1 ? 0 : Math.Clamp(picked.MainDay, 1, comike.DayCount);
         HallTabs.SelectedIndex = 0;
         CutsMode.IsChecked = true;
         loading = false;

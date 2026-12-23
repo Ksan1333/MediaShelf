@@ -215,6 +215,8 @@ public sealed partial class ShellViewModel
     {
         List<string> paths = [.. tracks.Select(WorkContentsViewModel.PathOf).OfType<string>()];
         await TranscribeAsync(paths, JobPriority.Started, english || paths.Count == 1 ? english : null);
+        if (Contents is { CaptionNote.Length: > 0 } contents)
+            await contents.LoadCaptionsAsync(); // 止めた・起こせなかったときも、「聞き取っています」のままにしない
     }
 
     /// <summary>作品をごみ箱へ移す前に、流している音声なら止め、中身の画面もしまう。</summary>

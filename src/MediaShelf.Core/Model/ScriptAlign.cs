@@ -174,12 +174,14 @@ public static partial class ScriptAlign
         return (text.ToString(), [.. starts]);
     }
 
-    /// <summary>台本の行のうち、声に出す所（ト書き・効果音の括弧は外す。「」があれば中だけ）の文字。</summary>
-    private static string Spoken(string line)
+    private static string Spoken(string line) => Letters(Said(line));
+
+    /// <summary>台本の行のうち、声に出す所（ト書き・効果音の括弧は外す。「」があれば中だけ）。</summary>
+    internal static string Said(string line)
     {
         var words = Notes().Replace(line, "");
         var quoted = Quoted().Matches(words);
-        return Letters(quoted.Count > 0 ? string.Concat(quoted.Select(m => m.Groups[1].Value)) : words);
+        return quoted.Count > 0 ? string.Join(' ', quoted.Select(m => m.Groups[1].Value)) : words;
     }
 
     /// <summary>文字と数字だけにし、カタカナはひらがなに、全角の英数字は半角の小文字にそろえる。</summary>
