@@ -99,7 +99,7 @@ public partial class ShellViewModel
     }
 
     private sealed record RecommendPicks(IReadOnlySet<string> Hidden, List<(WorkSummary Work, OpenedWork Opened)> Reading,
-        List<(NewVolume Volume, WorkSummary? Cover)> New, List<(string MediaId, List<(WorkSummary Work, bool Rarely)> Works)> Media);
+        List<(NewVolume Volume, WorkSummary? Cover)> New, List<(string MediaId, List<(WorkSummary Work, bool Rarely)> Works)> Media, IReadOnlySet<string> Albums);
 
     private async Task LoadRecommendAsync()
     {
@@ -165,7 +165,12 @@ public partial class ShellViewModel
             };
             List<(string Id, IReadOnlyDictionary<string, WorkSummary> Works)> media =
                 [.. matchers.Where(m => !m.Media.Hidden).Select(m => (m.Media.Id, (IReadOnlyDictionary<string, WorkSummary>)pool.Values.Where(m.Contains).ToDictionary(w => w.Id, StringComparer.Ordinal)))];
-            var today = _library.RecommendDay(day, media, opened, SeriesOf);
+            // 1 曲ずつの音声が並ぶフォルダーは、一覧と同じように 1 枚だけ出す（続きは、最後に聴いた曲）
+            var albums = AlbumKeys(works);
+            string? AlbumKeyOf(WorkSummary w) => AudioAlbum.Of(w)?.Key is { } key && albums.Contains(key) ? key : null;
+            var latest = opened.Values.OrderByDescending(o => o.OpenedUtc)
+                .DistinctBy(o => pool.TryGetValue(o.WorkId, out var w) && AlbumKeyOf(w) is { } key ? key : o.WorkId, StringComparer.OrdinalIgnoreCase);
+            var today = _library.RecommendDay(day, media, opened, w => AlbumKeyOf(w)?.ToUpperInvariant() ?? SeriesOf(w));
             var taken = new HashSet<string>(StringComparer.Ordinal); // 2 つのメディアに入る作品は、先のメディアの段にだけ出す
             List<(WorkSummary Work, bool Rarely)> Mix((string Id, IReadOnlyDictionary<string, WorkSummary> Works) one)
             {
@@ -176,8 +181,8 @@ public partial class ShellViewModel
                     .SelectMany(i => near.Skip(i).Take(1).Select(w => (w, false)).Concat(old.Skip(i).Take(1).Select(w => (w, true))));
                 return [.. mixed.Where(m => taken.Add(m.Item1.Id)).Take(RecommendLimit)];
             }
-            return new(hidden, [.. Recommender.Continue(pool, opened.Values).Where(c => Shown(c.Work))],
-                CoversOf(volumes, pool.Values.Where(Shown)), [.. media.Select(m => (m.Id, Mix(m)))]);
+            return new(hidden, [.. Recommender.Continue(pool, latest).Where(c => Shown(c.Work))],
+                CoversOf(volumes, pool.Values.Where(Shown)), [.. media.Select(m => (m.Id, Mix(m)))], albums);
         };
     }
 
@@ -231,7 +236,7 @@ public partial class ShellViewModel
         RecommendTile TileOf(WorkSummary work, string badge)
         {
             var row = RowFor(work);
-            return new(row, row.DisplayName, badge);
+            return new(row, AudioAlbum.Of(work) is { } album && picks.Albums.Contains(album.Key) ? album.Title : row.DisplayName, badge);
         }
         RecommendTile VolumeTile(NewVolume volume, WorkSummary? cover)
         {
@@ -292,7 +297,7 @@ public partial class ShellViewModel
         if (tile is not { IsWork: true, Row.Work: { } work })
             return;
         var name = UndoName(tile.Name);
-        IReadOnlyList<string> ids = [work.Id];
+        IReadOnlyList<string> ids = AlbumOf(work) is { } album ? [.. album.Tracks.Select(t => t.Id)] : [work.Id]; // フォルダーの 1 枚なら、どの曲も出さない
         await Task.Run(() => _library.HideRecommendations(ids, hide: true));
         PushUndo(new UndoStep($"「{name}」をおすすめに出さない", $"「{name}」を、またおすすめに出します", async () =>
         {

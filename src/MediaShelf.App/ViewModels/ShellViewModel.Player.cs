@@ -365,7 +365,7 @@ public sealed partial class ShellViewModel
             return;
         var kind = current.Work.Kind;
         // 左の一覧を絞っている（エクスプローラーから開いた動画の、同じフォルダーの動画）ときはその中で前後へ（v1.14.1）
-        var works = (_viewerList ?? ViewedSource).Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
+        var works = (_viewerList ?? (kind == MediaKind.Audio && IsTreeView ? TracksInView : ViewedSource)).Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
         var playing = AlbumOf(current.Work); // 同じフォルダーの曲は、もう続けて流した
         bool IsPlaying(WorkRow r) => r.Work.Id == current.Work.Id || playing?.Contains(r.Work.Id) == true;
         var index = (delta > 0 ? works.FindLastIndex(IsPlaying) : works.FindIndex(IsPlaying)) + delta;

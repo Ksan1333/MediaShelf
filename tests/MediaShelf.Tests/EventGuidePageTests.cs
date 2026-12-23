@@ -126,7 +126,12 @@ public sealed class EventGuidePageTests : IDisposable
         var note = Find<TextBlock>(page, "NoPicturesText");
         Assert.Equal(Visibility.Collapsed, note.Visibility);
 
-        Directory.Delete(Path.Combine(ShellViewModel.EventGuideFolder(_library.Data), "pictures"), true);
+        var pictures = Path.Combine(ShellViewModel.EventGuideFolder(_library.Data), "pictures");
+        for (var i = 0; Directory.Exists(pictures); i++)
+        {
+            try { Directory.Delete(pictures, true); }
+            catch (IOException) when (i < 250) { await Task.Delay(20); } // 画面が、まだ絵を読んでいる
+        }
         await page.ReloadAsync();
         Assert.Equal(Visibility.Visible, note.Visibility);
         Assert.Contains("読み直す", note.Text);

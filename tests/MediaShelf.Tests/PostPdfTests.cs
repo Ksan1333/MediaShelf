@@ -290,7 +290,8 @@ public sealed class PostPdfTests : IDisposable
         var count = 0;
         var (canceled, _) = await SavePost(asPdf: true, "架空の投稿", Mixed(), s => { if (++count == 3) s.Cancel(s.Find(Sources.Pawchive, PostId)!); });
         Assert.Equal(DownloadState.Canceled, canceled.State);
-        await Task.Delay(100);
+        for (var i = 0; i < 250 && Saved().Any(); i++) // 届いた分は、「キャンセル」になったあとに裏で消す
+            await Task.Delay(20);
         Assert.Equal([], Saved());
 
         var (failed, _) = await SavePost(asPdf: true, "架空の投稿", [("a.jpg", Picture(SKEncodedImageFormat.Jpeg)), ("b.jpg", null)]);

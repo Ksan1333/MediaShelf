@@ -342,13 +342,17 @@ public sealed partial class ShellViewModel
                 list = list.Where(w => words.All(word => w.Title.Contains(word, StringComparison.OrdinalIgnoreCase)
                     || w.FirstFact(NameFields.Author)?.Contains(word, StringComparison.OrdinalIgnoreCase) == true
                     || w.Tags.Any(t => t.Contains(word, StringComparison.OrdinalIgnoreCase))));
+            // 同じ走査で入った作品は時刻も同じなので、名前の順にする（曲がでたらめに並ばない）。数の多い一覧は、比べるのに時間がかかるので ID の順
+            var found = list.ToList();
+            list = found;
+            var byPlace = found.Count <= 5000;
             var sorted = (sort switch
             {
                 "hand" when opened?.Positions is { } at => list.OrderBy(w => at[w.Id]),
                 "name" => list.OrderBy(w => w.Title, ExplorerOrder.Instance),
                 "rating" => list.OrderByDescending(w => w.Rating).ThenByDescending(w => w.CreatedAt),
                 _ => list.OrderByDescending(w => w.CreatedAt),
-            }).ThenBy(w => w.Id, StringComparer.Ordinal).ToList();
+            }).ThenBy(w => byPlace ? w.SourcePath : "", ExplorerOrder.Instance).ThenBy(w => w.Id, StringComparer.Ordinal).ToList();
             var items = new JsonArray();
             foreach (var work in sorted.Skip(offset).Take(wanted.Count > 0 ? 500 : PhonePage))
             {

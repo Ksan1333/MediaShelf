@@ -59,8 +59,8 @@ public class EventTests
         Assert.Equal([("A01a", "架空工房", "架空太郎", "fic_one"), ("A01b", "架空の本棚", "架空花子", null)], copied.Select(c => (c.Place, c.Name, c.Author, c.X)));
 
         // 表計算の書き出し: 「"」で囲んだ中の「,」では分けない
-        var sheet = CircleListReader.Read("スペース,サークル名,ペンネーム\nA01a,\"架空工房, 別館\",架空太郎\nA01b,\"架空の\"\"本棚\"\"\",架空花子\n");
-        Assert.Equal([("A01a", "架空工房, 別館", "架空太郎"), ("A01b", "架空の\"本棚\"", "架空花子")], sheet.Select(c => (c.Place, c.Name, c.Author)));
+        var sheet = CircleListReader.Read("スペース,サークル名,ペンネーム\nA01a,\"架空工房, 別館\",架空太郎\nA01b,\"架空の\"\"本棚\"\"\",架空花子\nA02a, \"架空の灯, 本店\", 架空次郎\n");
+        Assert.Equal([("A01a", "架空工房, 別館", "架空太郎"), ("A01b", "架空の\"本棚\"", "架空花子"), ("A02a", "架空の灯, 本店", "架空次郎")], sheet.Select(c => (c.Place, c.Name, c.Author)));
         var typed = CircleListReader.Read("A01a 架空工房\nA01b 架空の本棚");
         Assert.Equal([("A01a", "架空工房"), ("A01b", "架空の本棚")], typed.Select(c => (c.Place, c.Name)));
 

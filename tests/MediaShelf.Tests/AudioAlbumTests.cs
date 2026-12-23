@@ -185,8 +185,16 @@ public sealed class AudioAlbumTests : IDisposable
         Assert.False(Card(shell, "作者^架空").IsAlbum);
         await shell.OpenItemCommand.ExecuteAsync(card);
         Assert.Equal("海辺の町", shell.Contents!.Title);
+
+        // 「次の作品」は、次のカードのフォルダーへ
+        shell.Contents.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player?.Title == "海辺の町", "再生");
+        shell.Player!.NextWorkCommand.Execute(null);
+        await WaitUntil(() => shell.Player?.Title == "雪の駅", "次のカード");
+        shell.ClosePlayerCommand.Execute(null);
         shell.CloseContentsCommand.Execute(null);
 
+        card = Card(shell, "海辺の町");
         shell.PrepareCardMenu(card);
         Assert.True(shell.CardCanListTracks);
         shell.ListAlbumTracksCommand.Execute(null);
@@ -221,6 +229,43 @@ public sealed class AudioAlbumTests : IDisposable
         // 戻した曲は、開いたままの画面にもすぐ出る
         Assert.True(shell.IsContentsOpen);
         Assert.Equal(3, shell.Contents!.AllNodes.Count(n => n.IsAudio));
+    }
+
+    [Fact]
+    public async Task Cover_FollowsThePicturesInTheFolder()
+    {
+        var shell = Shell();
+        await shell.AlbumCoversLoading;
+        Assert.EndsWith(".mp3", Card(shell, "雪の駅").Cover!.Work.SourcePath);
+        // あとから表紙を足す・消す
+        Put(@"音\雪の駅\表紙.jpg");
+        File.Delete(Path.Combine(_root, @"音\海辺の町\表紙.jpg"));
+        await WaitUntil(() => !shell.IsScanning, "始めの走査の終わり");
+        _library.ScanRoot(_library.GetRoots().Single());
+        shell.Reload();
+        await shell.AlbumCoversLoading;
+        Assert.EndsWith("表紙.jpg", Card(shell, "雪の駅").Cover!.Work.SourcePath);
+        Assert.EndsWith("え.jpg", Card(shell, "海辺の町").Cover!.Work.SourcePath);
+    }
+
+    [Fact]
+    public async Task Recommend_ShowsOneTileForEachFolder()
+    {
+        var shell = Shell();
+        WorkSummary Track(string name) => _library.ListWorks().Single(w => w.SourcePath.EndsWith(name, StringComparison.Ordinal));
+        _library.SaveProgress(Track("か 雪.mp3"), 0, 95_000);
+        _library.SaveProgress(Track("あ はじまり.mp3"), 0, 40_000);
+        _library.SaveProgress(Track("い 波の音.mp3"), 0, 65_000); // 最後に聴いた曲
+        await WaitUntil(() => !shell.IsScanning, "始めの走査の終わり");
+        shell.SelectedNav = shell.NavItems.First(n => n.IsRecommend);
+        await shell.RecommendLoading;
+        RecommendRow? Row() => shell.Recommendations.SingleOrDefault(r => r.Key == ShellViewModel.ContinueShelf);
+        Assert.Equal([("海辺の町", "1:05"), ("雪の駅", "1:35")], Row()!.Tiles.Select(t => (t.Name, t.Badge)));
+
+        // 「これを出さない」は、フォルダーのどの曲も出さない
+        await shell.HideRecommendedCommand.ExecuteAsync(Row()!.Tiles[0]);
+        await shell.RecommendLoading;
+        Assert.Equal(["雪の駅"], Row()!.Tiles.Select(t => t.Name));
     }
 
     [Fact]

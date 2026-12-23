@@ -102,6 +102,17 @@ public sealed class PhoneDeskTests : IDisposable
         Assert.All(items, i => Assert.True(File.Exists(i["place"]!.GetValue<string>())));
     });
 
+    /// <summary>同じ走査で入った曲は時刻も同じなので、新しい順でも名前の順に並べる。</summary>
+    [Fact]
+    public void Works_FoundInTheSameScan_AreInTheOrderOfTheirNames() => UiThread.Run(async () =>
+    {
+        foreach (var n in new[] { 10, 3, 1, 12, 2, 7 })
+            File.WriteAllBytes(Path.Combine(_root, "@tmp", $"架空の曲 {n}.mp3"), [1, 2, 3, (byte)n]);
+        _library.ScanRoot(_library.GetRoots().Single());
+        var titles = (await InboxAsync(Shell())).Select(i => i["title"]!.GetValue<string>()).Where(t => t.StartsWith("架空の曲", StringComparison.Ordinal));
+        Assert.Equal(["架空の曲 1", "架空の曲 2", "架空の曲 3", "架空の曲 7", "架空の曲 10", "架空の曲 12"], titles);
+    });
+
     /// <summary>コレクション（2026-12-20）: 見る・入れる・外す。鍵付きのものは、PC で開けている間も返さない。</summary>
     [Fact]
     public void Collections_CanBeSeenAndFilled_ButLockedOnesNeverReachThePhone() => UiThread.Run(async () =>

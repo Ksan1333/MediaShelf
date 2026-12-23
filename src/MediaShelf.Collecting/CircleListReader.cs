@@ -150,7 +150,7 @@ public static partial class CircleListReader
         var quoted = false;
         for (var i = 0; i < line.Length; i++)
         {
-            if (line[i] == '"' && (quoted || cell.Length == 0))
+            if (line[i] == '"' && (quoted || string.IsNullOrWhiteSpace(cell.ToString())))
             {
                 if (quoted && i + 1 < line.Length && line[i + 1] == '"')
                     cell.Append(line[i++]);

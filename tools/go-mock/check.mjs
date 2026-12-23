@@ -248,9 +248,9 @@ try {
     const plain = await peak({}), both = await peak({ both: true }), loud = await peak({ level: 200 }), most = await peak({ level: 200, both: true }, 0.95);
     return near(plain[0], 0.1) && plain[1] === 0 && near(both[0], 0.1) && near(both[1], 0.1) && near(loud[0], 0.39) && most[0] > 0.8 && most[0] <= 1 && most[1] <= 1;
   })()`));
-  await js(`document.querySelector('.fview audio').currentTime = 20`); await sleep(200);
+  await js(`document.querySelector('.fview audio').currentTime = 20; window.setAt = performance.now()`); await sleep(200);
   await tap('.fview [data-level="100"]'); await tap('.fview .fa-side button');
-  await check('どちらもやめると、続きからふつうの再生に戻る', await until(`document.querySelector('.fview .fa-hint').textContent === '' && Math.abs(document.querySelector('.fview audio').currentTime - 20) < 3 && !!document.querySelector('.fview .fv-lines')`));
+  await check('どちらもやめると、続きからふつうの再生に戻る', await until(`document.querySelector('.fview .fa-hint').textContent === '' && (() => { const past = document.querySelector('.fview audio').currentTime - 20; return past > -1 && past < 3 + (performance.now() - window.setAt) / 1000; })() && !!document.querySelector('.fview .fv-lines')`));
   await tap('.fview [data-s="close"]');
   await check('台本を閉じると、ジャケットと曲の一覧に戻る', await js(`getComputedStyle(document.querySelector('.fview .fa-more')).display !== 'none' && !document.querySelector('.fview').classList.contains('reading')`));
   await js(`document.querySelector('.fview [data-act="next"]').click()`);

@@ -26,6 +26,11 @@ public sealed partial class ShellViewModel
         return tracks.Count > 1 || tracks.Count == 1 && tracks[0].Id != work.Id ? new(album, tracks) : null;
     }
 
+    /// <summary>曲が 2 つ以上並ぶフォルダーの鍵（裏で呼べる）。</summary>
+    private static HashSet<string> AlbumKeys(IReadOnlyList<WorkSummary> works) =>
+        works.Where(w => w.Kind == MediaKind.Audio).Select(w => AudioAlbum.Of(w)?.Key).OfType<string>().GroupBy(k => k, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>曲が 2 つ以上あって、ほかの作品が混ざっていないフォルダーか。</summary>
     private static bool IsAlbum(string folderKey, List<WorkRow> rows) =>
         rows.Count > 1 && rows.TrueForAll(r => string.Equals(AudioAlbum.Of(r.Work)?.Key, folderKey, StringComparison.OrdinalIgnoreCase));
@@ -90,6 +95,10 @@ public sealed partial class ShellViewModel
 
     private readonly Dictionary<string, WorkRow?> _albumCovers = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>表紙を調べたときの作品の一覧。変わったら調べ直す（あとから足した・消した画像に合わせる）。</summary>
+    private IReadOnlyList<WorkSummary> _albumCoverWorks = [];
+    private readonly HashSet<string> _freshAlbumCovers = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>表紙を探し終わるまで（テスト・見本の絵）。</summary>
     internal Task AlbumCoversLoading { get; private set; } = Task.CompletedTask;
 
@@ -103,17 +112,32 @@ public sealed partial class ShellViewModel
 
     private async Task SetAlbumCoversAsync(List<(GroupCard Card, AudioAlbum Album)> cards)
     {
-        var missing = cards.Select(c => c.Album).Where(a => !_albumCovers.ContainsKey(a.Key)).ToList();
-        if (missing.Count > 0)
+        var works = _allWorks;
+        if (!ReferenceEquals(works, _albumCoverWorks))
         {
-            var works = _allWorks;
-            var found = await Task.Run(() => AlbumPictures(works, missing));
-            foreach (var album in missing)
-                _albumCovers[album.Key] = found.TryGetValue(album.Key, out var picture) ? RowFor(picture) : null;
+            _albumCoverWorks = works;
+            _freshAlbumCovers.Clear();
         }
-        foreach (var (card, album) in cards)
-            if (_albumCovers.GetValueOrDefault(album.Key) is { } cover)
-                card.Cover = cover;
+        var own = cards.Select(c => c.Card.Cover).ToList();
+        Show(); // 前に見つけた表紙は、調べ直す前に出す（一覧を作り直すたびに、絵がちらつかない）
+        var missing = cards.Select(c => c.Album).Where(a => !_freshAlbumCovers.Contains(a.Key)).DistinctBy(a => a.Key, StringComparer.OrdinalIgnoreCase).ToList();
+        if (missing.Count == 0)
+            return;
+        var found = await Task.Run(() => AlbumPictures(works, missing));
+        if (!ReferenceEquals(works, _albumCoverWorks))
+            return; // 調べている間に一覧が変わった（新しい一覧で調べ直している）
+        foreach (var album in missing)
+        {
+            _albumCovers[album.Key] = found.TryGetValue(album.Key, out var picture) ? RowFor(picture) : null;
+            _freshAlbumCovers.Add(album.Key);
+        }
+        Show();
+
+        void Show()
+        {
+            foreach (var ((card, album), first) in cards.Zip(own))
+                card.Cover = _albumCovers.GetValueOrDefault(album.Key) ?? first;
+        }
     }
 
     /// <summary>フォルダーごとの、表紙にする画像（選び方は、フォルダーで 1 作品のものと同じ）。</summary>
@@ -138,6 +162,9 @@ public sealed partial class ShellViewModel
     }
 
     // ---- 再生 ----
+
+    /// <summary>フォルダーの階層で見えている作品と、曲をまとめたカードの中の曲（次の作品・前の作品で、カードからカードへ進む）。</summary>
+    private List<WorkRow> TracksInView => [.. Items.SelectMany(i => i is GroupCard { IsAlbum: true } card ? card.Rows : i is WorkRow row ? [row] : [])];
 
     /// <summary>最後に聴いた曲と、その位置（どれも聴いていなければ null）。</summary>
     private (WorkSummary Track, long PositionMs)? LastHeardIn(AlbumTracks album) =>
