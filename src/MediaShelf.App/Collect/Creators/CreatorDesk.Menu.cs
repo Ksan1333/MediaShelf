@@ -70,6 +70,7 @@ internal sealed partial class CreatorDesk
             items.Add(Item("作者の登録を編集…", "\uE70F", () => Edit(row)));
             items.Add(Item(c.Favorite ? "作者をお気に入りから外す" : "作者をお気に入りにする", c.Favorite ? "\uE735" : "\uE734", () => ToggleFavorite(row)));
             items.Add(SearchMenu(row));
+            AddShootSearch(items, row);
             items.Add(Item("店を探す（新作の知らせ）…", "\uE719", () => FindShops(row)));
             items.Add(Item("アイコンを取り直す", "\uE895", () => RefetchAvatar(row)));
         }
@@ -77,6 +78,7 @@ internal sealed partial class CreatorDesk
         {
             items.Add(Item("作者に登録…", "\uE8FA", () => Register(row)));
             items.Add(SearchMenu(row));
+            AddShootSearch(items, row);
         }
         if (!ShellViewModel.IsTmpAuthorKey(row.Key)) // 「@tmp」の人は、登録してから
             items.Add(Item("ほかの作者と統合…", "\uE8AB", () => _ = MergeAsync(row)));
@@ -85,6 +87,18 @@ internal sealed partial class CreatorDesk
             items.Add(new Separator());
             items.Add(Item("作者の登録を削除…", "\uE74D", () => Delete(row)));
         }
+    }
+
+    /// <summary>「X で撮影会を探す」（2026-12-23 ユーザー決定）。本人の投稿と、名前の入った主催者の告知を、画面の中の X で検索する。</summary>
+    private void AddShootSearch(ItemCollection items, ArtistRow row)
+    {
+        if (!shell.IsFeatureOn(MediaShelf.Core.Features.Feature.Comike) || ShellViewModel.IsTmpAuthorKey(row.Key))
+            return;
+        items.Add(Item("X で撮影会を探す", "\uE722", () =>
+        {
+            openUrl(CreatorSearch.ShootUrl(row.Name, row.Data?.Accounts.FirstOrDefault(a => a.Source == Sources.X)?.AccountId));
+            Say($"「{row.Name}」の撮影会を X で探しています。");
+        }));
     }
 
     private static MenuItem Item(string header, string glyph, Action click, bool isBold = false)

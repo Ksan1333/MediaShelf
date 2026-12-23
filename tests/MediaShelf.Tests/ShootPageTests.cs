@@ -37,7 +37,7 @@ public sealed class ShootPageTests : IDisposable
     private (ShootPage Page, List<string> Opened, List<string> Registered) Open(ShellViewModel shell)
     {
         var (opened, registered) = (new List<string>(), new List<string>());
-        return (new ShootPage(shell, opened.Add, id => _library.Store.GetCreators().Find(c => c.Id == id)?.Name, registered.Add), opened, registered);
+        return (new ShootPage(shell, opened.Add, id => _library.Store.GetCreators().Find(c => c.Id == id), registered.Add, name => name == "架空 花子" ? "@fic_hanako" : null), opened, registered);
     }
 
     private static T Find<T>(ShootPage page, string name) where T : class => (T)page.FindName(name);
@@ -87,6 +87,28 @@ public sealed class ShootPageTests : IDisposable
         Assert.Equal(2, Rows(page).Count);
         Assert.Equal((Visibility.Collapsed, Visibility.Collapsed), (Find<ToggleButton>(page, "OnlyPeople").Visibility, Find<Button>(page, "AddButton").Visibility));
         Assert.Empty(registered);
+    });
+
+    /// <summary>日程にない人も、検索欄に名前を入れると、X の告知を探せる（2026-12-23 ユーザー決定）。</summary>
+    [Fact]
+    public void Search_OffersToLookOnX() => UiThread.Run(async () =>
+    {
+        DemoShoots.Write(_library.Store, Today);
+        var shell = OpenShell();
+        await shell.LoadShootsAsync();
+        shell.ShowNavPage(ShellViewModel.ShootLabel);
+        var (page, opened, _) = Open(shell);
+        UiThread.Layout(page, 1200, 800);
+        var button = Find<Button>(page, "FindOnX");
+        Assert.Equal(Visibility.Collapsed, button.Visibility);
+        page.SearchBox.Text = "日程にない人";
+        Assert.Equal((Visibility.Visible, 0), (button.Visibility, Rows(page).Count));
+        button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        page.SearchBox.Text = "架空 花子";
+        button.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.Equal([CreatorSearch.ShootUrl("日程にない人", null), CreatorSearch.ShootUrl("架空 花子", "fic_hanako")], opened);
+        page.ShowKind(ShootKind.Cosplay);
+        Assert.Equal(Visibility.Collapsed, button.Visibility);
     });
 
     /// <summary>ホームのカードは、登録した人が出る新しい日程があるときだけ。画面を見たら消え、画面の「新着」の札は、離れるまで残る。</summary>

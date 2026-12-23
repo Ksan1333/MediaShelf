@@ -104,6 +104,13 @@
                         <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE70D;" FontSize="9" Margin="7,1,0,0" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
+                <!-- 名前を検索欄に入れている間だけ出す（日程にない人も、X の告知を探せる） -->
+                <Button x:Name="FindOnX" Style="{StaticResource PillButton}" Margin="6,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" Click="OnFindOnX" ToolTip="撮影会の告知を、画面の中の X で検索します">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE721;" FontSize="12" Margin="0,1,7,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="FindOnXText" MaxWidth="320" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
             </WrapPanel>
         </DockPanel>
         <TextBlock x:Name="ErrorText" Grid.Row="1" Margin="2,10,0,0" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource WarnTextBrush}" Visibility="Collapsed"/>

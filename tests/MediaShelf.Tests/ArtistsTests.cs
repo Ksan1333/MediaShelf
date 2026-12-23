@@ -422,13 +422,13 @@ public sealed class ArtistsTests : IDisposable
         Assert.Equal("架空作家G", Assert.IsType<AuthorItem>(menu.DataContext).Name);
         Assert.Same(shell, view.Tag);
         var creatorItems = menu.Items.Cast<object>().SkipWhile(i => i is not MenuItem { Header: "作者に登録…" }).OfType<MenuItem>().Select(i => (string)i.Header).ToList();
-        Assert.Equal(["作者に登録…", "名前で探す", "ほかの作者と統合…"], creatorItems);
+        Assert.Equal(["作者に登録…", "名前で探す", "X で撮影会を探す", "ほかの作者と統合…"], creatorItems);
         Assert.True(menu.Items.Count > 8); // お気に入り・タグ・年齢区分・入れる先なども同じメニューにある
         Assert.Equal(menu.Items.Count, desk.MenuFor(desk.Book.FindByName("架空作家G")!, view).Items.Count); // 何度開いても、足した項目が重ならない
 
         var none = desk.MenuFor(desk.Book.FindByName("架空の作品のない人")!, view);
         Assert.Null(none.DataContext as AuthorItem);
-        Assert.Equal(["開く", "新しいタブで開く", "サイドバーにピン留め", "作者の登録を編集…", "作者をお気に入りにする", "名前で探す", "店を探す（新作の知らせ）…", "アイコンを取り直す", "ほかの作者と統合…", "作者の登録を削除…"],
+        Assert.Equal(["開く", "新しいタブで開く", "サイドバーにピン留め", "作者の登録を編集…", "作者をお気に入りにする", "名前で探す", "X で撮影会を探す", "店を探す（新作の知らせ）…", "アイコンを取り直す", "ほかの作者と統合…", "作者の登録を削除…"],
             none.Items.OfType<MenuItem>().Select(i => (string)i.Header));
         return 0;
     });

@@ -129,7 +129,7 @@ public sealed record SnapshotOptions(string OutputPath, int Width, int Height, d
     public static readonly IReadOnlyList<string> ComikeTabs = ["カット", "配置図", "配置図を拡大", "サークルのサイト", "催し", "催しの地図", "催しのお品書き", "お気に入りなし"];
 
     /// <summary>撮影会の見本（2026-12-23）: 「--page 撮影会 --settings-tab コスプレイベント」。</summary>
-    public static readonly IReadOnlyList<string> ShootTabs = ["コスプレイベント", "主催者なし"];
+    public static readonly IReadOnlyList<string> ShootTabs = ["コスプレイベント", "主催者なし", "日程にない人"];
 
     /// <summary>作るの見本（2026-12-16）: 「--page 生成 --settings-tab 生成中」など（DemoKiln.PoseAsync）。</summary>
     public static readonly IReadOnlyList<string> CreatePages = ["生成", "生成結果", "プロンプト", "モデル", "AIのサイト", "GPUの温度", "生成のコツ"];

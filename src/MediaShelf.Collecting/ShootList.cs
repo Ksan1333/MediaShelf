@@ -12,7 +12,8 @@ public sealed record ShootEntry(DateOnly Date, string Title, string Url, string 
 
 /// <summary>
 /// 主催者のスケジュールのページから、日程を読む（2026-12-23 ユーザー決定「主催者のページを登録」）。主催者ごとに形が違うので、日付を手がかりに、
-/// 同じリンクの中の文字 → 日付だけのリンクなら、その前の名前 → リンクのない日付なら、すぐあとの文字、の順に名前を探す。
+/// 同じリンクの中の文字 → 日付だけのリンクなら、その前の名前 → リンクのない日付なら、すぐあとの文字、の順に名前を探す。月のカレンダーの表は
+/// <see cref="ShootCalendarReader"/>。
 /// </summary>
 public static partial class ShootListReader
 {
@@ -31,15 +32,21 @@ public static partial class ShootListReader
                 if (DateOf(m, today) is not { } date || date < today || date > today.AddDays(AheadDays)) continue;
                 var around = pieces[i].Link > 0 ? pieces.Where(p => p.Link == pieces[i].Link).ToList() : After(pieces, i, m);
                 var names = around.Where(p => IsName(p.Text)).ToList();
-                if (names.Count == 0 && pieces[i].Link > 0 && Before(pieces, i) is { } before) names = [before];
+                var hall = around.Select(p => PlaceLabel().Match(p.Text)).FirstOrDefault(p => p.Success)?.Groups[1].Value ?? "";
+                if (names.Count == 0 && pieces[i].Link > 0 && Before(pieces, i) is { } before) (names, hall) = ([before.Name], before.Place);
                 if (names.Count == 0) continue;
                 var title = names.Find(p => p.IsHeading) ?? names.Find(p => AreaOf(p.Text).Length == 0) ?? names[0];
-                var place = names.Find(p => p != title && (AreaOf(p.Text).Length > 0 || PlaceWord().IsMatch(p.Text)))?.Text ?? "";
+                var place = names.Find(p => p != title && (AreaOf(p.Text).Length > 0 || PlaceWord().IsMatch(p.Text)))?.Text ?? hall;
                 var url = pieces[i].Link > 0 ? pieces[i].Url : around.Find(p => p.Url.Length > 0)?.Url ?? page.AbsoluteUri;
                 var entry = new ShootEntry(date, Short(title.Text), url, Short(place), AreaOf(place.Length > 0 ? place : title.Text));
                 found.TryAdd((date, entry.Title, url), entry);
             }
         }
+        // カレンダーにだけある日を足す（下に詳しい案内がある日は、そちらを使う）
+        var known = found.Values.ToLookup(e => e.Date, e => NameKey(e.Title));
+        foreach (var (date, text, url) in ShootCalendarReader.Read(Hidden().Replace(html, " "), page, IsName))
+            if (date >= today && date <= today.AddDays(AheadDays) && found.Count < MaxEntries && Short(text) is var name && NameKey(name) is var key && !known[date].Any(k => k.Contains(key, StringComparison.Ordinal)))
+                found.TryAdd((date, name, url), new(date, name, url));
         return [.. found.Values.OrderBy(e => e.Date)];
     }
 
@@ -53,19 +60,28 @@ public static partial class ShootListReader
         return around;
     }
 
-    /// <summary>日付だけのリンクが並ぶ形（「名前」の下に「12/24」「12/25」）の、上の名前。</summary>
-    private static Piece? Before(List<Piece> pieces, int at)
+    /// <summary>日付だけのリンクが並ぶ形（「名前」の下に「12/24」「12/25」）の、上の名前。同じ行き先のリンクの名前があれば、そちら。</summary>
+    private static (Piece Name, string Place)? Before(List<Piece> pieces, int at)
     {
+        var (nearest, place) = ((Piece?)null, "");
         for (var k = at - 1; k >= 0 && k >= at - 40; k--)
-            if (IsName(pieces[k].Text) && !DatePattern().IsMatch(pieces[k].Text)) return pieces[k];
-        return null;
+        {
+            if (nearest is null && place.Length == 0 && PlaceLabel().Match(pieces[k].Text) is { Success: true } p) place = p.Groups[1].Value;
+            if (!IsName(pieces[k].Text) || DatePattern().IsMatch(pieces[k].Text)) continue;
+            if (pieces[k].Url == pieces[at].Url) return (pieces[k], place);
+            nearest ??= pieces[k];
+        }
+        return nearest is null ? null : (nearest, place);
     }
+
+    /// <summary>同じ人か比べるときの形（「架空 花子 (カクウ ハナコ)」と「架空花子」）。</summary>
+    private static string NameKey(string name) => ComikeCreators.Key(Kana().Replace(name, ""));
 
     /// <summary>名前になりうる文字か（日付・時刻・料金・受付の札などは違う）。</summary>
     private static bool IsName(string text)
     {
         var left = Noise().Replace(DatePattern().Replace(text, " "), " ").Trim(Edges);
-        return left.Length is >= 2 and <= 120 && left.Any(char.IsLetter) && !Label().IsMatch(left);
+        return left.Length is >= 2 and <= 120 && left.Any(char.IsLetter) && !Label().IsMatch(left) && !PlaceLabel().IsMatch(text);
     }
 
     private static string Short(string text)
@@ -124,6 +140,10 @@ public static partial class ShootListReader
     private static partial Regex Href();
     [GeneratedRegex(@"\s+")]
     private static partial Regex Blank();
+    [GeneratedRegex(@"^(?:会場|場所|開催地|開催場所)\s*:\s*(.+)$")]
+    private static partial Regex PlaceLabel();
+    [GeneratedRegex(@"\([^)]*\)")]
+    private static partial Regex Kana();
 
     // 「1/2」のような分数を日付にしないよう、年・「月日」・曜日のどれかがあるものだけ
     [GeneratedRegex(@"(?<![\d/.])(?:(?<y>20\d\d)\s*[年/.\-]\s*(?<m>\d{1,2})\s*[月/.\-]\s*(?<d>\d{1,2})\s*日?(?:\s*[(\[]?\s*(?<w>[日月火水木金土])\s*(?:[・,]?\s*祝)?\s*[)\]])?|(?<m>\d{1,2})\s*月\s*(?<d>\d{1,2})\s*日(?:\s*[(\[]\s*(?<w>[日月火水木金土])[^)\]]{0,3}[)\]])?|(?<m>\d{1,2})\s*[/.]\s*(?<d>\d{1,2})\s*[(\[]\s*(?<w>[日月火水木金土])[^)\]]{0,3}[)\]])(?!\d)")]

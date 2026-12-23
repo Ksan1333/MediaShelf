@@ -36,6 +36,49 @@ public class ShootListTests
             <p>1月11日（月・祝）　架空 月子 個人撮影会</p>
             """));
 
+    /// <summary>名前と日付のリンクの間に会場がある形（前は、会場を名前と取り違えた）。</summary>
+    [Fact]
+    public void TheHallBetweenTheNameAndTheDate_IsThePlace()
+    {
+        var e = Assert.Single(ShootListReader.Read("""
+            <h2><a href="/m/1">架空 花子 (カクウ ハナコ)</a></h2><a href="/c/1">会場：5F</a><a href="/m/1"><img src="a.png"></a><a href="/m/1">2026年12月25日(金)</a><div>参加費：22000円(税込)</div>
+            """, Page, Today));
+        Assert.Equal((new DateOnly(2026, 12, 25), "架空 花子 (カクウ ハナコ)", "5F", "https://example.com/m/1"), (e.Date, e.Title, e.Place, e.Url));
+    }
+
+    private static string Weeks(Func<int, string> cell) => string.Concat(Enumerable.Range(0, 5).Select(w => "<tr>" + string.Concat(Enumerable.Range(0, 7).Select(d => cell(w * 7 + d - 1))) + "</tr>"));
+
+    /// <summary>日付と名前が同じマスにある、月のカレンダー（2026年12月は火曜から始まる）。前と次の月の日・休み・終わったあとの表は見ない。</summary>
+    [Fact]
+    public void MonthCalendar_WithNamesInTheDayCells() =>
+        Assert.Equal([("2026-12-24", "架空 花子", "https://example.com/m/1"), ("2026-12-26", "架空 月子", "https://example.com/schedule/"), ("2026-12-31", "架空 星子", "https://example.com/m/2")], Read(
+            "<h3>2026年12月</h3><table>" + Weeks(n => $"<td>{(n < 1 ? n + 30 : n > 31 ? n - 31 : n)}<br>" + n switch
+            {
+                10 => "終わった人", 24 => "<a href='/m/1'>架空 花子</a> 13:00〜", 25 => "定休日", 26 => "架空 月子", 31 => "<a href='/m/2'>架空 星子</a>", 33 => "次の月の人", _ => "",
+            } + "</td>") + "</table><table><tr><td>表の外</td><td>表の外の人</td></tr></table>"));
+
+    /// <summary>日付の段の下に、列をそろえて名前の段がある形（WordPress のカレンダーの部品）。下の案内と同じ人は 1 つにする。</summary>
+    [Fact]
+    public void MonthCalendar_WithNamesInTheRowBelow()
+    {
+        static string Week(string days, string events) => $"<tr><td colspan='7'><table><tr>{days}</tr></table><table><tr>{events}</tr></table></td></tr>";
+        static string Days(int from) => string.Concat(Enumerable.Range(from, 7).Select(d => $"<td><div>{d}</div></td>"));
+        var html = "<table><caption><span>2027年 2月</span></caption><thead><tr><th>日</th><th>月</th></tr></thead><tbody>"
+            + Week("<td>31</td>" + string.Concat(Enumerable.Range(1, 6).Select(d => $"<td>{d}</td>")), "<td></td><td><a href='/m/1'><span>架空花子</span></a></td><td colspan='2'></td><td><a href='/m/2'>架空月子</a></td>")
+            + Week(Days(7), "<td colspan='7'></td>") + Week(Days(14), "<td></td>") + Week(Days(21), "<td></td>")
+            + Week("<td>28</td><td>1</td>", "<td><a href='/m/3'>架空星子</a></td><td><a href='/m/4'>次の月の人</a></td>") + "</tbody></table>"
+            + "<h2><a href='/n/1'>架空 花子 (カクウ ハナコ)</a></h2><a href='/n/1'>2027年2月1日(月)</a>";
+        Assert.Equal([("2027-02-01", "架空 花子 (カクウ ハナコ)", "https://example.com/n/1"), ("2027-02-04", "架空月子", "https://example.com/m/2"), ("2027-02-28", "架空星子", "https://example.com/m/3")], Read(html));
+    }
+
+    [Fact]
+    public void ShootSearch_LooksForTheirOwnPostsAndTheOrganisers()
+    {
+        static string Query(string url) => Uri.UnescapeDataString(url["https://x.com/search?q=".Length..]);
+        Assert.Equal("\"架空 花子\" (撮影会 OR 個撮 OR 個人撮影 OR 団体撮影)&f=live", Query(CreatorSearch.ShootUrl("架空 花子", null)));
+        Assert.Equal("(from:fic_hanako OR \"架空 花子\") (撮影会 OR 個撮 OR 個人撮影 OR 団体撮影)&f=live", Query(CreatorSearch.ShootUrl("架空 花子(架空堂)", "@fic_hanako")));
+    }
+
     [Fact]
     public void PastDates_Fractions_AndDatesWithoutANameAreSkipped() => Assert.Empty(Read("<p>12/20(日) 終わった会</p><p>1/2 サイズの写真</p><p>12/30(水) 受付中</p>"));
 

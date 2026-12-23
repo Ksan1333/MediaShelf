@@ -246,7 +246,8 @@ public sealed partial class CollectView : UserControl
         });
         creatorTools = new CreatorTools(store, avatars, new SiteIconLoader(icons), mover);
         createShoots = () => new ShootPage(shell, url => OpenFrom(shell, url, ShellViewModel.ShootLabel, () => shell.ShowNavPage(ShellViewModel.ShootLabel)),
-            id => store.GetCreators().Find(c => c.Id == id)?.Name, name => CreatorsOf(shell)?.Add(name));
+            id => store.GetCreators().Find(c => c.Id == id), name => CreatorsOf(shell)?.Add(name),
+            name => new ShootPeople(store.GetCreators()).In(name) is [var id] ? store.GetCreators().Find(c => c.Id == id)?.Accounts.FirstOrDefault(a => a.Source == Sources.X)?.AccountId : null);
         createComike = () =>
         {
             var page = new ComikePage(shell, store, Path.Combine(folder, "comike"), SetStatus, BrowserEnvironmentAsync,

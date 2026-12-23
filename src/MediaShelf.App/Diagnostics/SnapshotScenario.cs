@@ -1038,6 +1038,8 @@ public static class SnapshotScenario
                 Wait(Task.Delay(300));
                 if (options.SettingsTab == "コスプレイベント")
                     shootPage.ShowKind(MediaShelf.Collecting.ShootKind.Cosplay);
+                if (options.SettingsTab == "日程にない人")
+                    shootPage.SearchBox.Text = "見本 ゆう";
             }
             if (comike && shellView.ComikeHost.Content is MediaShelf.App.Collect.ComikePage comikePage)
             {

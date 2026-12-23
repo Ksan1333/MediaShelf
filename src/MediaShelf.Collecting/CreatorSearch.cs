@@ -42,6 +42,15 @@ public static class CreatorSearch
         return adult ? list : list.Where(l => !l.Adult).ToList();
     }
 
+    /// <summary>X で、その人の撮影会の告知を探すページ（本人の投稿と、名前の入った主催者の投稿。新しい順）。X は自動の読み取りを断っているので、開くだけで、読み取らない。</summary>
+    /// <param name="account">本人の X のアカウント（分からなければ null）。</param>
+    public static string ShootUrl(string name, string? account)
+    {
+        var who = Quote(ComikeCreators.NameOnly(name.Trim()));
+        if (account?.TrimStart('@') is { Length: > 0 } id) who = $"(from:{id} OR {who})";
+        return $"https://x.com/search?q={Uri.EscapeDataString($"{who} (撮影会 OR 個撮 OR 個人撮影 OR 団体撮影)")}&f=live";
+    }
+
     /// <summary>「"名前" (site:a OR site:b …)」。</summary>
     public static string SiteQuery(string name, IEnumerable<string> sites) =>
         $"{Quote(name)} ({string.Join(" OR ", sites.Select(s => "site:" + s))})";

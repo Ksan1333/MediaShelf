@@ -22,12 +22,12 @@ public sealed record ShootDay(DateOnly Date, int Count)
 /// <summary>日程の 1 行。</summary>
 public sealed class ShootRow
 {
-    internal ShootRow(ShootItem item, IReadOnlyList<string> people) => (Item, People) = (item, people);
+    internal ShootRow(ShootItem item, IReadOnlyList<CreatorSummary> people) => (Item, People) = (item, people);
 
     internal ShootItem Item { get; }
 
-    /// <summary>登録した人の名前（作者のページを開くのに使う）。</summary>
-    internal IReadOnlyList<string> People { get; }
+    /// <summary>名前が入っている、登録した人。</summary>
+    internal IReadOnlyList<CreatorSummary> People { get; }
 
     public string Title => Item.Entry.Title;
 
@@ -48,15 +48,18 @@ public sealed partial class ShootPage : UserControl
 {
     private readonly ShellViewModel shell;
     private readonly Action<string> openUrl, register;
-    private readonly Func<long, string?> nameOf;
+    private readonly Func<string, string?> accountOf;
+    private readonly Func<long, CreatorSummary?> personOf;
     private readonly HashSet<(long, ShootEntry)> fresh = []; // この画面を出している間は「新着」の札を残す
     private string? picked;
 
-    /// <param name="nameOf">作者の名前（消した作者なら null）。</param>
+    /// <param name="personOf">登録した人（消した人なら null）。</param>
+    /// <param name="accountOf">その名前（別名義も）で登録した人の、X のアカウント。</param>
     /// <param name="register">この名前で作者に登録する窓を出す。</param>
-    internal ShootPage(ShellViewModel shell, Action<string> openUrl, Func<long, string?> nameOf, Action<string> register)
+    internal ShootPage(ShellViewModel shell, Action<string> openUrl, Func<long, CreatorSummary?> personOf, Action<string> register, Func<string, string?> accountOf)
     {
-        (this.shell, this.openUrl, this.nameOf, this.register) = (shell, openUrl, nameOf, register);
+        this.accountOf = accountOf;
+        (this.shell, this.openUrl, this.personOf, this.register) = (shell, openUrl, personOf, register);
         InitializeComponent();
         shell.PropertyChanged += (_, e) =>
         {
@@ -112,6 +115,8 @@ public sealed partial class ShootPage : UserControl
         PickButton.Visibility = source.Select(GroupOf).Distinct().Count() > 1 ? Visibility.Visible : Visibility.Collapsed;
         AddButton.Visibility = IsCosplay ? Visibility.Collapsed : Visibility.Visible;
 
+        FindOnX.Visibility = IsCosplay || string.IsNullOrWhiteSpace(SearchBox.Text) ? Visibility.Collapsed : Visibility.Visible;
+        FindOnXText.Text = $"「{SearchBox.Text.Trim()}」の撮影会を X で探す";
         var words = SearchBox.Text.Nfkc().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var shown = source.Where(i => (picked is null || GroupOf(i) == picked) && (IsCosplay || OnlyPeople.IsChecked != true || i.People.Count > 0)
             && words.All(w => $"{i.Entry.Title} {i.Entry.Place} {i.Source.Name}".Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
@@ -119,7 +124,7 @@ public sealed partial class ShootPage : UserControl
         foreach (var day in shown.GroupBy(i => i.Entry.Date))
         {
             rows.Add(new ShootDay(day.Key, day.Count()));
-            rows.AddRange(day.Select(i => new ShootRow(i with { IsNew = i.IsNew || fresh.Contains((i.Source.Id, i.Entry)) }, [.. i.People.Select(nameOf).OfType<string>()])));
+            rows.AddRange(day.Select(i => new ShootRow(i with { IsNew = i.IsNew || fresh.Contains((i.Source.Id, i.Entry)) }, [.. i.People.Select(personOf).OfType<CreatorSummary>()])));
         }
         List.ItemsSource = rows;
 
@@ -134,7 +139,7 @@ public sealed partial class ShootPage : UserControl
     {
         EmptyPane.Visibility = shown == 0 ? Visibility.Visible : Visibility.Collapsed;
         var hasStudio = shell.ShootState.Sources.Any(s => s.Kind == ShootKind.Studio);
-        (EmptyTitle.Text, EmptyText.Text) = all > 0 ? ("合う日程はありません", "絞り込みか、検索の言葉を変えてください。")
+        (EmptyTitle.Text, EmptyText.Text) = all > 0 ? ("合う日程はありません", IsCosplay || string.IsNullOrWhiteSpace(SearchBox.Text) ? "絞り込みか、検索の言葉を変えてください。" : "登録した主催者のページにはありません。上の「X で探す」で、本人やほかの主催者の告知を探せます。")
             : IsCosplay ? Loading is { IsCompleted: false } ? ("読んでいます…", "コスナビから、全国のコスプレイベントの日程を読んでいます。") : ("コスプレイベントの日程は、まだありません", "右上の「…」の「今すぐ読む」で、もう一度読めます。")
             : hasStudio ? ("これからの日程はありません", "登録した主催者のページを、1 日に 1 回読みます。")
             : ("主催者を登録すると、日程がここに並びます", "撮影会の主催者の、スケジュールのページの URL を入れてください。1 日に 1 回読みます。\n登録できるのは、出演者が 18 歳以上だと書いてある主催者だけです。\n予約は、主催者のページで行います。");
@@ -222,12 +227,24 @@ public sealed partial class ShootPage : UserControl
         if (row.Item.Source.Kind == ShootKind.Studio)
         {
             menu.Items.Add(new Separator());
-            foreach (var name in row.People)
-                menu.Items.Add(Item($"「{name}」の作者のページを開く", () => shell.OpenAuthorByName(name)));
+            foreach (var person in row.People)
+            {
+                menu.Items.Add(Item($"「{person.Name}」の作者のページを開く", () => shell.OpenAuthorByName(person.Name)));
+                menu.Items.Add(Item($"「{person.Name}」の撮影会を X で探す", () => openUrl(CreatorSearch.ShootUrl(person.Name, person.Accounts.FirstOrDefault(a => a.Source == Sources.X)?.AccountId))));
+            }
+            if (row.People.Count == 0)
+                menu.Items.Add(Item("この名前の撮影会を X で探す", () => openUrl(CreatorSearch.ShootUrl(row.Title, null))));
             if (row.People.Count == 0)
                 menu.Items.Add(Item("この名前で作者に登録…", () => register(row.Title)));
         }
         return menu;
+    }
+
+    /// <summary>検索欄の名前の撮影会を、X で探す（登録した人なら、本人のアカウントの投稿も）。</summary>
+    private void OnFindOnX(object sender, RoutedEventArgs e)
+    {
+        if (SearchBox.Text.Trim() is { Length: > 0 } name)
+            openUrl(CreatorSearch.ShootUrl(name, accountOf(name)));
     }
 
     private void OnMore(object sender, RoutedEventArgs e)
