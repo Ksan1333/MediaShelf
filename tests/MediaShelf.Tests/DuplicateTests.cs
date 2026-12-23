@@ -720,14 +720,15 @@ public sealed class DuplicateTests : IDisposable
         });
         int Count(int left, int right, int top, int bottom, Func<uint, bool> match) =>
             Enumerable.Range(top, bottom - top).Sum(y => Enumerable.Range(left, right - left).Count(x => match(pixels[y * 1280 + x] & 0xFFFFFF)));
-        static bool Red(uint c) => ((c >> 16) & 0xFF) > 0xE0 && ((c >> 8) & 0xFF) < 0x80 && (c & 0xFF) < 0x80;
+        // 2026-12-23 ユーザー指定: ツールの中の画面は紫の札（上の段と、画面の中とで少しずつ違う紫）
+        static bool Violet(uint c) => ((c >> 16) & 0xFF) is > 0x90 and < 0xD0 && ((c >> 8) & 0xFF) is > 0x60 and < 0xA0 && (c & 0xFF) > 0xE0;
 
         // 2026-11-24: 探すフォルダーの行の下に「似ている画像も探す」が入り、帯から下が 38 ピクセルほど下がった
         // 2026-11-27: 画面の中の種類のツリーをサイドバーへ移したので、中身が 236 ピクセル左へ（左の余白はほかの画面と同じ 32）。広くなって上の説明が折り返さず、帯から下が 22 ピクセルほど上がった
         // 2026-11-27 ユーザー希望「全ての画面のレイアウトを統一させたい」: どの画面にも検索バーとパンくずを出したので、中身が 53 下がった
         // 2026-12-15 ユーザー希望「こんな感じで設定とかアイコンとか配置したり…」: 検索を最上段へ移し、題名の行をなくし、左右の余白を 16 にした
         // 2026-12-17: 種類のツリーを画面の中の左へ移し、上の段が 2 段になった
-        Assert.True(Count(542, 586, 213, 257, Red) > 500, "重複の札が描かれていない");
+        Assert.True(Count(542, 586, 213, 257, Violet) > 500, "重複の札が描かれていない");
         Assert.True(Count(742, 896, 366, 398, c => c == 0xFF453A) > 2000, "ごみ箱へ移すボタンが赤で描かれていない");
         Assert.True(Count(524, 1258, 410, 2590, c => c == 0xFF453A) > 1500, "選んだカードの赤い枠・札が描かれていない");
         Assert.True(Count(524, 1258, 410, 2590, c => c == 0xFFD60A) > 300, "保管の札が描かれていない");
