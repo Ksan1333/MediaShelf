@@ -64,37 +64,38 @@ public static class NavTiles
     /// <summary>
     /// 既定の色。サイドバーは見出しごとに 1 つの色にまとめ、項目ごとに少しずつ変える（2026-12-23 ユーザー指定「作るを橙色基調で、集めるを赤色基調、
     /// ツールを紫色で、ライブラリを青基調、イベントを緑色基調、PCの色を白色で。んで色を少しずつ変えてほしい」）。PC の行は、一覧の行の側で白にする。
+    /// 上から順に、藍 → 水色 → 緑 → 黄橙 → 赤 → 紫と、虹の順に続くようにする（同日「サイドバーをもっと虹色になるように並べたい」）。
     /// </summary>
     public static Color DefaultColorOfScreen(string? label) => label switch
     {
         "ホーム" => Color.FromRgb(0x0A, 0x84, 0xFF),
         // ライブラリ：青
-        "フォルダー" => Color.FromRgb(0x56, 0xCC, 0xF2),
-        "メディア別" => Color.FromRgb(0x36, 0xB1, 0xFA),
+        "フォルダー" => Color.FromRgb(0x5C, 0x70, 0xF5),
+        "メディア別" => Color.FromRgb(0x3F, 0x7E, 0xFF),
         "作者別" => Color.FromRgb(0x2D, 0x96, 0xFF),
-        "おすすめ" => Color.FromRgb(0x3F, 0x7E, 0xFF),
-        "コレクション" => Color.FromRgb(0x5C, 0x70, 0xF5),
+        "おすすめ" => Color.FromRgb(0x36, 0xB1, 0xFA),
+        "コレクション" => Color.FromRgb(0x56, 0xCC, 0xF2),
+        // 作る：橙
+        "生成" => Color.FromRgb(0xFA, 0xAC, 0x1E),
+        "生成結果" => Color.FromRgb(0xFF, 0xA0, 0x2B),
+        "プロンプト" => Color.FromRgb(0xFF, 0x92, 0x33),
+        "モデル" => Color.FromRgb(0xFF, 0x83, 0x2C),
+        "AIのサイト" => Color.FromRgb(0xFF, 0x6C, 0x1A),
+        "GPUの温度" => Color.FromRgb(0xF0, 0x62, 0x1A),
+        "生成のコツ" => Color.FromRgb(0xE8, 0xA0, 0x58),
         // 集める：赤
         "サイト" => Color.FromRgb(0xFF, 0x45, 0x3A),
         "新着の整理" => Color.FromRgb(0xFF, 0x6F, 0x7D),
         "ダウンロード" => Color.FromRgb(0xE8, 0x44, 0x5A),
         "要確認" => Color.FromRgb(0xFF, 0x8A, 0x80),
-        // 作る：橙
-        "生成" => Color.FromRgb(0xFF, 0x74, 0x1A),
-        "生成結果" => Color.FromRgb(0xFF, 0x8B, 0x2B),
-        "プロンプト" => Color.FromRgb(0xFF, 0xA0, 0x3C),
-        "モデル" => Color.FromRgb(0xFF, 0xB3, 0x50),
-        "AIのサイト" => Color.FromRgb(0xFF, 0xC5, 0x6B),
-        "GPUの温度" => Color.FromRgb(0xF0, 0x62, 0x1A),
-        "生成のコツ" => Color.FromRgb(0xE8, 0xA0, 0x58),
         // イベント：緑
         "即売会" => Color.FromRgb(0x2F, 0xC6, 0x5A),
         "撮影会" or "登録した人が出る撮影会" => Color.FromRgb(0x7E, 0xD9, 0x57),
         // ツール：紫（お手入れの中の画面も）
-        "お手入れ" => Color.FromRgb(0x9D, 0x6B, 0xFF),
-        "スマホから見る" => Color.FromRgb(0xB2, 0x66, 0xFA),
-        "データの救出" => Color.FromRgb(0xC5, 0x68, 0xF0),
-        "記録" => Color.FromRgb(0xD5, 0x6F, 0xE3),
+        "お手入れ" => Color.FromRgb(0xD5, 0x6F, 0xE3),
+        "スマホから見る" => Color.FromRgb(0xC5, 0x68, 0xF0),
+        "データの救出" => Color.FromRgb(0xB2, 0x66, 0xFA),
+        "記録" => Color.FromRgb(0x9D, 0x6B, 0xFF),
         "バックアップ" => Color.FromRgb(0x8F, 0x7B, 0xFF),
         "重複" => Color.FromRgb(0xA3, 0x74, 0xFF),
         "掃除" => Color.FromRgb(0xB5, 0x7C, 0xF7),

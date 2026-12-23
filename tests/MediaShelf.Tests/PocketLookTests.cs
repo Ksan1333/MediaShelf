@@ -146,7 +146,7 @@ public sealed class PocketLookTests : IDisposable
     {
         var (home, folder, settings) = (NavTiles.ColorOfScreen("ホーム"), NavTiles.ColorOfScreen("フォルダー"), NavTiles.ColorOfScreen("設定"));
         Assert.Equal(Color.FromRgb(0x0A, 0x84, 0xFF), home);
-        Assert.Equal(Color.FromRgb(0x56, 0xCC, 0xF2), folder); // 2026-12-23: 見出しごとの色（ライブラリは青）
+        Assert.Equal(Color.FromRgb(0x5C, 0x70, 0xF5), folder); // 2026-12-23: 見出しごとの色（ライブラリは青。いちばん上は藍）
         Assert.Equal(Color.FromRgb(0x63, 0x63, 0x66), settings);
     }
 
@@ -167,7 +167,7 @@ public sealed class PocketLookTests : IDisposable
     [Fact]
     public void Sidebar_DrawsColoredTiles()
     {
-        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "side.png"), 1280, 800, 1.0, Demo: true) { Page = "メディア別" });
+        var pixels = Render(new SnapshotOptions(Path.Combine(_tempDir, "side.png"), 1280, 1100, 1.0, Demo: true) { Page = "メディア別" });
         bool Any(int top, int bottom, Func<int, int, int, bool> match) =>
             Enumerable.Range(top, bottom - top).Any(y => Enumerable.Range(22, 22).Any(x =>
             {
@@ -175,8 +175,9 @@ public sealed class PocketLookTests : IDisposable
                 return match((int)(p >> 16 & 255), (int)(p >> 8 & 255), (int)(p & 255));
             }));
         // 高さは、お気に入りの数と上の段で変わるので、左の列のどこかにあればよい
-        Assert.True(Any(40, 780, (r, g, b) => r < 40 && g is > 110 and < 170 && b > 230), "ホームのアイコンが青でない");
-        Assert.True(Any(40, 780, (r, g, b) => r > 240 && g is > 50 and < 110 && b < 100), "サイトのアイコンが赤でない");
+        // 「集める」は下のほうにあるので（2026-12-23 に虹の順）、高い窓で見る
+        Assert.True(Any(40, 1080, (r, g, b) => r < 40 && g is > 110 and < 170 && b > 230), "ホームのアイコンが青でない");
+        Assert.True(Any(40, 1080, (r, g, b) => r > 240 && g is > 50 and < 110 && b < 100), "サイトのアイコンが赤でない");
     }
 
     /// <summary>選んだカードには右上に強調色の丸と太い枠が出る（前は 1px の枠だけ）。3 件選ぶと、選んだカードだけ強調色が増える。</summary>

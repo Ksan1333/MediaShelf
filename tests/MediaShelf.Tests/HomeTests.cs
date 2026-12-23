@@ -87,7 +87,7 @@ public sealed class HomeTests : IDisposable
         }
         var ranges = new Dictionary<string, (double From, double To)>
         {
-            ["ライブラリ"] = (190, 235), ["集める"] = (345, 370), ["作る"] = (15, 40), ["イベント"] = (95, 145), ["ツール"] = (255, 305),
+            ["ライブラリ"] = (190, 235), ["イベント"] = (95, 145), ["作る"] = (15, 40), ["集める"] = (345, 370), ["ツール"] = (255, 305),
         };
         var navs = Shell().NavItems.Where(n => ranges.ContainsKey(n.Section) && !n.IsMedia).ToList();
         Assert.Equal(ranges.Keys, navs.Select(n => n.Section).Distinct());
@@ -98,6 +98,12 @@ public sealed class HomeTests : IDisposable
             Assert.True(hue >= from && hue <= to || hue + 360 >= from && hue + 360 <= to, $"{n.Section} › {n.Label} の色相 {hue:0}");
         });
         Assert.Equal(navs.Count, navs.Select(n => MediaShelf.App.Views.NavTiles.DefaultColorOfScreen(n.Label)).Distinct().Count()); // 同じ色はない
+
+        // 上から下へ、色相が同じ向きに 1 周より短く進む（虹の順。2026-12-23 ユーザー決定「サイドバーをもっと虹色になるように並べたい」）
+        var hues = navs.Select(n => Hue(MediaShelf.App.Views.NavTiles.DefaultColorOfScreen(n.Label))).ToList();
+        var steps = hues.Zip(hues.Skip(1), (above, below) => (above - below + 360) % 360).ToList();
+        Assert.All(steps, step => Assert.InRange(step, 0.5, 90));
+        Assert.InRange(steps.Sum(), 180, 359);
     }
 
     /// <summary>v0.60.0: 見出し「仕分け」（「整理」の下の「整理」をやめた）。準備中の「棚」は出さない。</summary>
@@ -127,7 +133,7 @@ public sealed class HomeTests : IDisposable
         Assert.Equal(["設定"], shell.FooterNavs.Select(n => n.Label)); // 2026-11-11 ガイドは削除
         // 2026-12-16: Kiln を統合した「作る」の欄。GPU の温度・生成のコツは、生成の画面から開く
         Assert.Equal(["生成", "生成結果", "プロンプト", "モデル", "AIのサイト"], shown.Where(n => n.Section == "作る").Select(n => n.Label));
-        Assert.Equal(["ライブラリ", "集める", "作る", "イベント", "ツール"], shown.Select(n => n.Section).Distinct());
+        Assert.Equal(["ライブラリ", "イベント", "作る", "集める", "ツール"], shown.Select(n => n.Section).Distinct());
         Assert.DoesNotContain(items, n => n.Section == "仕分け"); // v1.12.0: 前の「整理」の画面はなくしたまま
         Assert.DoesNotContain(items, n => n.Label == "一括命名");
         return Task.CompletedTask;

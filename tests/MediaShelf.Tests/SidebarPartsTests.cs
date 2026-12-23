@@ -90,7 +90,7 @@ public sealed class SidebarPartsTests : IDisposable
         {
             shell.SelectedNav = shell.NavItems.Single(n => n.Label == label);
             UiThread.Layout(view, 1400, 1400);
-            Assert.Equal(["ピン留め", "ライブラリ", "集める", "作る", "イベント", "ツール", "PC"], Headings());
+            Assert.Equal(["ピン留め", "ライブラリ", "イベント", "作る", "集める", "ツール", "PC"], Headings());
             Assert.Equal(label is "重複" or "バックアップ" or "設定" or "タグの一覧", shell.ShowInnerTree);
         }
         Assert.Equal("架空の棚 A", Assert.Single(shell.PinnedFolders).Header);

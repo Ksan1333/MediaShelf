@@ -171,21 +171,23 @@ public sealed partial class ShellViewModel : ObservableObject
             new("ライブラリ", CollectionsLabel, "\uE81E", null), // 2026-12-20
             // 2026-12-16: サイドバーから外した（設定の「タグ」から開く。IsNavShown）
             new("", TagsLabel, "", null),
-            // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト。ダウンロードは 2026-12-22 からサイトの右の欄。移行計画の画面イメージ①）
-            new(CollectSection, SitesLabel, "", null),
-            new(CollectSection, "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
-            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
+            // 2026-12-23 ユーザー決定（「サイドバーをもっと虹色になるように並べたい」）: ライブラリ（青）→ イベント（緑）→ 作る（橙）→ 集める（赤）→ ツール（紫）→ PC（白）。
+            // いちばん使うライブラリを上に残す向きの虹。色は NavTiles
+            // 2026-12-23 ユーザー決定: コミケモード（2026-12-15。ツールの中だった）をコミケ以外の即売会にも広げて、「イベント」の見出しに
+            new(EventSection, ComikeLabel, "", null),
+            new(EventSection, ShootLabel, "\uE722", null),
             // 2026-12-16: 作る（Kiln の統合）。GPU の温度はサイドバーの下のカードから、ガイドは生成の画面から開く
             new(CreateSection, GenerateLabel, "\uE945", null),
             new(CreateSection, ResultsLabel, "\uE91B", null),
             new(CreateSection, PromptsLabel, "\uE8D2", null),
             new(CreateSection, ModelsLabel, "\uE7B8", null),
             new(CreateSection, CreateSitesLabel, "\uE774", null),
-            // 2026-12-23 ユーザー決定: コミケモード（2026-12-15。ツールの中だった）をコミケ以外の即売会にも広げて、「イベント」の見出しに
-            new(EventSection, ComikeLabel, "", null),
-            new(EventSection, ShootLabel, "\uE722", null),
             new("", HeatLabel, "\uE9CA", null, Host: GenerateLabel),
             new("", GuideLabel, "\uE82D", null, Host: GenerateLabel),
+            // MediaPick の統合の段階3（2026-11-11）: 左の一覧に「集める」の欄（サイト。ダウンロードは 2026-12-22 からサイトの右の欄。移行計画の画面イメージ①）
+            new(CollectSection, SitesLabel, "", null),
+            new(CollectSection, "新着の整理", "", w => w.IsInInbox, TabLabel: "新しく入った作品"),
+            new("", "要確認", "", w => w.NeedsReview || w.Kind == MediaKind.Mixed || !IsInAnyMedia(w), Host: "新着の整理"),
             // 2026-12-17 ユーザー指定「ツールの並びをお手入れ、スマホから見る、コミケモードにしよう。新着の整理は集めるの３つ目に」
             // 2026-12-16 ユーザー「バックアップと重複がなんかいまいち…まとめちゃうのどうかな？」: 「お手入れ」1 つにし、中の 3 つ（掃除は設定から移した）はカードから開く
             new("ツール", CareLabel, "\uE90F", null),
