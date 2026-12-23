@@ -55,7 +55,7 @@ public sealed partial class ShellViewModel
         if (row is null)
             return [];
         // 2026-11-22: フォルダーの階層では、作品といっしょに選んだフォルダーのカードの中の作品も対象
-        return row.IsSelected && IsMultiSelected ? IsTreeView ? WorksInSelectedGroups() : SelectedWorks : [row];
+        return row.IsSelected && IsMultiSelected ? IsTreeView || _hasAlbumCards ? WorksInSelectedGroups() : SelectedWorks : [row];
     }
 
     /// <summary>
@@ -73,6 +73,8 @@ public sealed partial class ShellViewModel
             var filters = selected.Where(c => c.IsMediaCard).Select(c => MediaCardFilter(c.MediaId!)).ToList();
             return Works.Where(w => filters.Any(f => f(w.Work))).ToList();
         }
+        if (_hasAlbumCards && !IsTreeView)
+            return WorksInAlbumSelection(selected);
         if (IsTreeView)
             return WorksInTreeSelection(selected); // 2026-11-22: フォルダーの階層のカードは、下の階層も含めた中の作品（いっしょに選んだ作品も）
         var labels = selected.Select(c => c.Label).ToHashSet(StringComparer.Ordinal);
@@ -86,9 +88,11 @@ public sealed partial class ShellViewModel
         {
             var cards = Items.OfType<GroupCard>().Where(c => c.IsSelected).ToList();
             var count = WorksInSelectedGroups().Count;
+            var works = Items.OfType<WorkRow>().Count(r => r.IsSelected);
+            if (cards.Count > 0 && cards.TrueForAll(c => c.IsAlbum))
+                return cards.Count == 1 && works == 0 ? $"この {count:N0} 曲をまとめて変更" : $"選んだ {cards.Count + works:N0} 個（計 {count:N0} 件）をまとめて変更";
             if (IsTreeView)
             {
-                var works = Items.OfType<WorkRow>().Count(r => r.IsSelected);
                 return cards.Count <= 1 && works == 0 ? $"このフォルダーの {count:N0} 件をまとめて変更"
                     : works == 0 ? $"{cards.Count:N0} フォルダーの {count:N0} 件をまとめて変更"
                     : $"{cards.Count:N0} フォルダーと {works:N0} 件（計 {count:N0} 件）をまとめて変更";
@@ -242,6 +246,15 @@ public sealed partial class ShellViewModel
             var items = TreeItemsOf(rows);
             SelectedItem = items.FirstOrDefault();
             foreach (var item in items)
+                item.IsSelected = true;
+            OnSelectionChanged();
+            return;
+        }
+        if (_hasAlbumCards)
+        {
+            var shown = AlbumItemsOf(rows);
+            SelectedItem = shown.FirstOrDefault();
+            foreach (var item in shown)
                 item.IsSelected = true;
             OnSelectionChanged();
             return;

@@ -39,13 +39,17 @@ export const saved = {
   total() { return this.list().reduce((n, m) => n + (m.size || 0), 0); },
 };
 
-export async function removeSaved(id) {
-  const q = queue.get(id);
-  if (q) q.state = 'gone';   // 取っている途中なら、次の 1 つを入れる前に止まる
+/** 端末に入れたもの（ページ・かけら・絵）を消す。途中のものも */
+async function wipe(id) {
   const cache = await caches.open(CACHE);
   for (const req of await cache.keys()) {
     if (new URL(req.url).pathname.startsWith(`/saved/${encodeURIComponent(id)}/`)) await cache.delete(req);
   }
+}
+export async function removeSaved(id) {
+  const q = queue.get(id);
+  if (q) q.state = 'gone';   // 取っている途中なら、次の 1 つを入れる前に止まる
+  await wipe(id);
   saved.drop(id);
   queue.items = queue.items.filter((q) => q.id !== id);
   queue.persist();
@@ -123,6 +127,7 @@ export async function run() {
       }
       queue.persist(); changed();
       if (q.state === 'done' || q.state === 'gone') queue.items = queue.items.filter((x) => x !== q);
+      if (q.state === 'gone' && !queue.get(q.id) && !saved.has(q.id)) await wipe(q.id).catch(() => {});   // 消している間に、最後の 1 つが入ったかもしれない
     }
   } finally { running = false; queue.persist(); changed(); }
 }
@@ -131,6 +136,9 @@ async function saveOne(q) {
   const cache = await caches.open(CACHE);
   const pkg = await packageOf(q.id);
   const base = `/saved/${encodeURIComponent(q.id)}`;
+  if (q.version && q.version !== pkg.version) await wipe(q.id);   // 止まっている間に PC の本が変わった：前のページと混ぜない
+  q.version = pkg.version;
+  queue.persist();
   q.total = pkg.pages.length + 3;
   let done = 0;
   const put = async (key, url) => {
@@ -229,7 +237,7 @@ async function saveMedia(q) {
     else if (f.kind === 'video') f.type = VIDEO[extOf(f.name)];
     else if (f.kind === 'image' && ['heic', 'heif', 'tif', 'tiff', 'dng', 'avif'].includes(extOf(f.name))) { url = `/api/preview?${qs({ ...at, size: 2400 })}`; f.type = 'image/jpeg'; }
     else if (f.open === 'text') { url = `/api/text?${qs(at)}`; f.type = 'application/json'; }
-    const got = await savePieces(q, cache, `${base}/f/${i}`, url, tell);
+    const got = await savePieces(q, cache, `${base}/f/${i}`, url, tell, encodeURIComponent([f.path, f.size, f.modified ?? '', url.split('?')[0]].join('|')));
     f.stored = got.size;
     if (f.kind === 'video' || f.open === 'audio') {   // PC で文字に起こしていれば、字幕も入れる（2026-12-21）
       const sub = await fetch(`/api/subtitles?${qs(at)}`, { credentials: 'same-origin' }).catch(() => null);
@@ -248,9 +256,14 @@ async function saveMedia(q) {
 
 /** PC に見られる形へ作り直してもらい、できるまで待つ */
 async function makeLite(q, at) {
-  for (;;) {
+  for (let missed = 0; ;) {
     stopped(q);
-    const r = await request('POST', 'lite', at);
+    let r;
+    try { r = await request('POST', 'lite', at); missed = 0; } catch (e) {   // 何分もかかるので、電波が一瞬切れただけなら聞き直す
+      if ((e.status && e.status < 500) || ++missed > 5) throw e;
+      await new Promise((res) => setTimeout(res, 3000));
+      continue;
+    }
     if (r.status === 'ready') break;
     if (r.status === 'failed') throw new Error(r.message || 'PC が動画を作り直せませんでした');
     q.making = r.progress != null ? `${Math.round(r.progress * 100)}%` : '';
@@ -261,14 +274,14 @@ async function makeLite(q, at) {
   delete q.making;
 }
 
-/** 1 つのファイルを、かけらに分けて入れる。入れた大きさと、PC が返した種類を返す */
-async function savePieces(q, cache, base, url, tell) {
-  const put = (n, blob, size) => { stopped(q); return cache.put(`${base}/${n}`, new Response(blob, { headers: { 'X-Size': String(size), 'X-Type': type } })); };
+/** 1 つのファイルを、かけらに分けて入れる。入れた大きさと、PC が返した種類を返す。stamp はどのファイルのかけらかの印（止まっている間に中身や並びが変わったら、前のかけらを使わない） */
+async function savePieces(q, cache, base, url, tell, stamp) {
+  const put = (n, blob, size) => { stopped(q); return cache.put(`${base}/${n}`, new Response(blob, { headers: { 'X-Size': String(size), 'X-Type': type, 'X-Stamp': stamp } })); };
   let size = null, type = '';
   for (let n = 0; size == null || n * PART < size; n++) {
     stopped(q);
     const hit = await cache.match(`${base}/${n}`);
-    if (hit) { size = Number(hit.headers.get('X-Size')); type = hit.headers.get('X-Type') ?? ''; tell(Math.min(size, (n + 1) * PART)); continue; }
+    if (hit && hit.headers.get('X-Stamp') === stamp) { size = Number(hit.headers.get('X-Size')); type = hit.headers.get('X-Type') ?? ''; tell(Math.min(size, (n + 1) * PART)); continue; }
     const res = await fetchAgain(url, { headers: { Range: `bytes=${n * PART}-${(n + 1) * PART - 1}`, 'X-MediaShelf-Save': '1' } });
     if (res.status === 416) return { size: 0, type };   // 空のファイル
     type = res.headers.get('Content-Type') ?? '';
@@ -297,6 +310,34 @@ async function fetchAgain(url, options = {}) {
     if (res && (res.status < 500 || i >= 2)) throw new Error(`PC から ${res.status} が返りました`);
     await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
   }
+}
+
+/**
+ * 保存した曲の字幕を、PC につながるときに新しくする（あとから文字に起こした・時刻を直したもの）。字幕がそろった曲は、開いている間は聞き直さない。
+ * words は、PC にある字幕の元（none・file・heard・rough・silent）。where は PC の中の場所。PC に聞けないか、もう新しければ null
+ */
+const roots = new Map(), settled = new Set();
+export async function renewCaption(id, f) {
+  const m = saved.get(id), track = `${id}|${f.i}`, place = `/saved/${encodeURIComponent(id)}/s/${f.i}`;
+  if (!m || !net.canReadPc || settled.has(track)) return null;
+  try {
+    // 公開フォルダーのファイル（f:）でなければ、作品の番号は PC が動いている間だけのものなので聞き直す
+    if (!roots.has(id)) roots.set(id, id.startsWith('f:') ? m.root : (await findWorks([id]))[0]?.file?.root);
+    const where = { root: roots.get(id), path: f.path };
+    if (where.root == null) return null;
+    const { words } = await request('GET', `audio?${qs(where)}`), result = { where, words, changed: false };
+    if (words !== 'file' && words !== 'heard') return result;
+    settled.add(track);
+    const res = await fetch(`/api/subtitles?${qs(where)}`, { credentials: 'same-origin', cache: 'no-store' });
+    if (!res.ok) return result;
+    const cache = await caches.open(CACHE), text = await res.clone().text();
+    if (text === await (await cache.match(place))?.text()) return result;
+    await cache.put(place, res);
+    const files = await savedFiles(id), mine = files.find((x) => x.i === f.i);
+    if (mine && !mine.sub) { mine.sub = true; await cache.put(`/saved/${encodeURIComponent(id)}/files`, new Response(JSON.stringify(files), { headers: { 'Content-Type': 'application/json' } })); }
+    f.subs = place;
+    return { ...result, changed: true };
+  } catch { roots.delete(id); return null; }   // PC に聞けなくても、入れてある字幕は出る
 }
 
 /** 保存した作品の中のファイルの一覧 */

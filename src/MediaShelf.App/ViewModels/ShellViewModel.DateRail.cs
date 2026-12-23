@@ -86,7 +86,7 @@ public sealed partial class ShellViewModel
         var sortBy = SortBy;
         foreach (var item in items)
         {
-            switch (item)
+            switch (item is GroupCard { IsAlbum: true, FolderKey: null, Rows: [var track, ..] } ? track : item)
             {
                 case WorkRow row when sortBy == SortBy.Date:
                     var date = row.SortDateText;

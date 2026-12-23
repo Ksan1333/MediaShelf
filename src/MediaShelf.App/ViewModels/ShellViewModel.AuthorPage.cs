@@ -114,7 +114,7 @@ public sealed partial class ShellViewModel
             _openGroup = null; // なくなったメディア（覚えていたタブ・名前を変えたメディア）で絞ったままにしない
         UpdateAuthorPage(all);
         Works = [.. _filtered];
-        Items = _openGroup is null ? [.. Works] : [.. Works.Where(r => r.GroupLabel == _openGroup)];
+        Items = WithAlbums(_openGroup is null ? Works : [.. Works.Where(r => r.GroupLabel == _openGroup)]);
         RaiseGroupState();
     }
 

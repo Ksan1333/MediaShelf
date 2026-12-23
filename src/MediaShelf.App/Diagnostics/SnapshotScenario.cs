@@ -196,6 +196,11 @@ public static class SnapshotScenario
                         library.SetWorkTags(work, [.. work.Tags, "架空のよくあるタグ", .. i < ShellViewModel.RandomTagMinimum ? new[] { "架空の人気タグ" } : []]);
                 }
                 // 音楽フォルダーの見本（v0.25.0）: 音楽のフォルダーを開いて描くときだけ、架空のアルバムを足して音楽フォルダーにする
+                if (options.Dialog?.StartsWith("audio-albums", StringComparison.Ordinal) == true)
+                {
+                    DemoLibrary.AddAudioAlbums(root);
+                    library.ScanRoot(library.GetRoots().First(r => r.Root.Id == added.Root.Id));
+                }
                 if (options.Folder?.StartsWith(DemoLibrary.MusicFolder, StringComparison.Ordinal) == true)
                 {
                     DemoLibrary.AddMusicAlbum(root);
@@ -559,6 +564,10 @@ public static class SnapshotScenario
                     shell.CheckMedia(extension); // 2026-11-13: メディアの絞り込み（-Ext にメディアの名前。v0.56.0〜 は拡張子）
                 if (options.InGroup && shell.Items.OfType<GroupCard>().FirstOrDefault() is { } group)
                     shell.OpenItemCommand.Execute(group); // v0.80.0: グループに入った状態（新着の整理の入れる先が消えないかの確認）
+                if (options.Dialog == "audio-albums-open" && shell.Items.OfType<GroupCard>().FirstOrDefault(c => c.IsAlbum) is { } tracks)
+                    Wait(shell.OpenItemCommand.ExecuteAsync(tracks));
+                Wait(shell.AlbumCoversLoading);
+                shell.LoadThumbnailsNow(shell.Items.OfType<GroupCard>().Where(c => c.IsAlbum).Select(c => c.Cover!));
                 if (options.InGroup && shell.IsPostView)
                     Wait(shell.WhenPostFilesLoaded()); // v1.15.0: ファンサイトの作家のグループに入った投稿の一覧
                 if (shell.IsInboxPage && library.GetRoots().FirstOrDefault() is { } inboxRoot)

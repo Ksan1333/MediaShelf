@@ -74,7 +74,12 @@ public sealed partial class EventFinder(string root, HttpMessageHandler? handler
         var before = files.HasInfo ? files.Info : null;
         var today = DateOnly.FromDateTime(_now().LocalDateTime);
         if (before is null && found.Days.Count > 0 && found.Days[^1].AddDays(OldDays) < today) return null;
-        var info = found with { ListedAt = before?.ListedAt, CircleCount = before?.CircleCount ?? 0, MapUrl = before?.MapUrl ?? found.MapUrl };
+        var info = found with
+        {
+            // 主催者のページの形が変わって読めなくなったら、前に読んだ日付と会場を使う
+            Days = found.Days.Count > 0 ? found.Days : before?.Days ?? [], Venue = found.Venue ?? before?.Venue,
+            ListedAt = before?.ListedAt, CircleCount = before?.CircleCount ?? 0, MapUrl = before?.MapUrl ?? found.MapUrl,
+        };
         var due = info.ListedAt is not { } at || !info.IsOver(today) && (force || _now() - at >= Again);
         var circles = due && await ReadAsync(http, info.ListUrl!, sameAddress: true, ct) is { } page ? CircleListReader.Read(page) : [];
         // 作りかけのページや、形が変わって読めなくなったページで、前の一覧を消さない

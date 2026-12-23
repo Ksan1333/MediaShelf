@@ -8,9 +8,10 @@ import { api, net, reconnect, request, store } from './api.js';
 import { icon } from './icons.js';
 import { lazyList } from './lazy.js';
 import { finder, scriptPane, soundTools, toolsHtml, wakeIfUsed } from './listen.js';
+import { barHtml, captions, clock, lineAt, parseVtt, playBar } from './playbar.js';
 import { findWorks } from './desk.js';
 import { actionSheet, applyPendingScroll, ask, bindPress, calmSheet, dropSheet, esc, goBack, h, replaceHash, setScreen, stillHere, workPlace } from './main.js';
-import { saved, savedFiles, savedUrl } from './offline.js';
+import { saved, savedFiles, savedUrl, renewCaption } from './offline.js';
 import { keepOffline, offlineAction, thumbOf } from './saved.js';
 import { pushOver } from './trail.js';
 
@@ -34,7 +35,6 @@ let viewer = null;
 
 const qs = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v != null && v !== '')).toString();
 /** 秒を「1:02:03」「2:03」に */
-const clock = (s) => { const t = Math.floor(s ?? 0), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, x = String(t % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
 const relJoin = (dir, name) => (dir ? `${dir}/${name}` : name);
 const parentOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const baseName = (p) => p.slice(p.lastIndexOf('/') + 1);
@@ -441,10 +441,11 @@ const posKey = (e) => `${(e.saved ?? e.work ?? works.get(rootOf(e))?.work)?.id ?
 export const positionOf = (last) => { const p = new Map(store.get('pos', [])).get(`${last.id ?? last.root}|${last.path}`); return p ? Math.round(p[0] / p[1] * 100) : 0; };
 /** 動画・音声の続きから：5 秒おきに覚え、次に開いたときにそこから始める。終わりまで見たら忘れる。新しいほうから 300 件 */
 function keepPosition(media, entryOf) {
-  let wrote = 0;
+  let wrote = 0;   // この曲で、最後に覚えた所
   const put = (e, value) => { const k = posKey(e); store.set('pos', [...store.get('pos', []).filter(([x]) => x !== k), ...(value ? [[k, value]] : [])].slice(-300)); };
   media.addEventListener('loadedmetadata', () => {
     const e = entryOf();
+    wrote = 0;
     if (e.at != null) { media.currentTime = e.at; return; }   // セリフで見つけたものは、その所から
     const p = new Map(store.get('pos', [])).get(posKey(e));
     if (p && p[0] > 10 && p[0] < media.duration - 15) media.currentTime = p[0];
@@ -739,7 +740,7 @@ function addLineList(v, lines, media, before) {
   });
   let shown = -1;
   media.addEventListener('timeupdate', () => {
-    const t = media.currentTime, at = lines.findIndex((l) => l.from <= t && t < l.to);
+    const at = lineAt(lines, media.currentTime);
     if (at === shown) return;
     list.querySelector('.now')?.classList.remove('now');
     shown = at;
@@ -754,7 +755,7 @@ export function closeFileViewer() {
   const v = viewer;
   viewer = null;
   letGo(v.el);
-  v.find?.close(); v.script?.close(); v.sound?.close();
+  v.find?.close(); v.script?.close(); v.sound?.close(); v.bar?.close(); v.cc?.close();
   if (v.audio && 'mediaSession' in navigator) { navigator.mediaSession.metadata = null; for (const a of ['previoustrack', 'nexttrack']) navigator.mediaSession.setActionHandler(a, null); }
   v.el.remove();
   document.removeEventListener('keydown', v.onKey);
@@ -770,6 +771,11 @@ function openFileViewer(files, i) {
   viewer.onKey = (ev) => {
     if (ev.key === 'Escape') leaveViewer();
     else if (ev.target.matches?.('audio, video, input')) return;
+    else if (viewer.bar) {   // 音声：スペースで再生・一時停止、← → で 10 秒
+      if (ev.key === ' ' && !ev.target.closest?.('button, summary, a')) { ev.preventDefault(); viewer.bar.toggle(); }
+      else if (ev.key === 'ArrowLeft') viewer.bar.jump(-10);
+      else if (ev.key === 'ArrowRight') viewer.bar.jump(10);
+    }
     else if (ev.key === 'ArrowLeft') step(-1);
     else if (ev.key === 'ArrowRight') step(1);
   };
@@ -934,9 +940,13 @@ async function startLite(e, path) {
   const v = viewer, job = v.lite = { status: 'working', progress: null };
   const still = () => viewer === v && v.files[v.i] === e && v.lite === job;
   drawViewer();
-  while (still()) {
+  for (let missed = 0; still();) {
     let r;
-    try { r = await request('POST', 'lite', { root: rootOf(e), path }); } catch (err) { r = { status: 'failed', message: err.message }; }
+    try { r = await request('POST', 'lite', { root: rootOf(e), path }); missed = 0; } catch (err) {
+      // 何分もかかるので、電波が一瞬切れただけなら聞き直す
+      if (still() && !(err.status && err.status < 500) && ++missed <= 5) { await new Promise((res) => setTimeout(res, 3000)); continue; }
+      r = { status: 'failed', message: err.message };
+    }
     if (!still()) return;
     if (r.status === 'ready') { v.lite = null; v.play = 'lite'; drawViewer(); return; }
     if (r.status === 'failed') { v.lite = { status: 'failed', message: r.message || '低画質版を作れませんでした' }; drawViewer(); return; }
@@ -965,22 +975,21 @@ function openAudio() {
     <div class="fa-body"><div class="fa-in">
       <span class="fa-art">${icon.music(56)}${artUrl ? `<img src="${esc(artUrl)}" alt="">` : ''}</span>
       <h2 class="fa-title"></h2>
-      <audio controls preload="metadata"></audio>
-      <p class="fa-line" aria-live="off"></p>
-      <p class="note fa-note" role="status"></p>${toolsHtml()}
-      <div class="fa-btns"><button class="btn" data-act="prev">${icon.back(20)}前の曲</button><button class="btn" data-act="next">次の曲${icon.chevron(20)}</button></div>
+      <audio preload="metadata"></audio>${toolsHtml()}
       <div class="fa-more"><div class="list rows">${v.files.map((f, i) => `<button class="item" style="width:100%" data-t="${i}"><span class="grow fr-name">${esc(f.name)}</span><span class="val">${fmtBytes(f.size)}</span></button>`).join('')}</div>
       <div style="margin-top:12px">${keepBtn(e, 'btn block')}</div>
       <button class="btn block" data-act="download" style="margin-top:8px">${icon.download(20)}この曲をファイルとして保存</button></div>
-    </div></div>`;
+    </div></div>${barHtml(v.files.length > 1)}`;
   v.audio = v.el.querySelector('audio');
   v.sound = soundTools({ audio: () => v.audio, el: v.el, restart: () => renewAudio(v) });
   v.script = scriptPane({ audio: () => v.audio, el: v.el, open: v.el.querySelector('.fa-open') });
+  v.bar = playBar({ audio: () => v.audio, el: v.el });
+  v.cc = captions({ audio: () => v.audio, el: v.el, onLines: (lines) => addLineList(v, lines, v.audio, v.el.querySelector('.fa-more')) });
   v.album = { name: baseName(dir), art: artUrl };
   v.el.querySelector('.fa-art img')?.addEventListener('error', (ev) => ev.target.remove(), { once: true });
   const on = (act, fn) => v.el.querySelector(`[data-act="${act}"]`)?.addEventListener('click', fn);
   on('close', leaveViewer);
-  on('prev', () => step(-1));
+  on('prev', () => { if (v.audio.currentTime > 5 || v.i === 0) v.audio.currentTime = 0; else step(-1); });   // 途中なら、まず曲の頭へ（PC と同じ）
   on('next', () => step(1));
   on('download', () => saveFile(v.files[v.i]));
   bindKeep(v, () => v.files[v.i]);
@@ -998,7 +1007,8 @@ function openAudio() {
 function bindAudio(v) {
   keepPosition(v.audio, () => v.files[v.i]);
   v.audio.addEventListener('ended', () => step(1));   // 同じ audio のまま次の曲へ（iOS は、画面を消していても続けられる）
-  v.audio.addEventListener('timeupdate', () => { showLine(v); v.script.follow(); });
+  v.audio.addEventListener('timeupdate', () => v.script.follow());
+  v.bar.bind(); v.cc.bind();
   v.audio.addEventListener('seeked', () => v.script.follow());
   v.audio.addEventListener('play', () => v.sound.playing());
   v.audio.addEventListener('error', () => { if (v.audio.src) v.el.querySelector('.fa-note').textContent = 'この曲はここでは再生できない形式か、読み込めませんでした。「ファイルとして保存」で開いてください。'; });
@@ -1006,14 +1016,14 @@ function bindAudio(v) {
 /** 再生の部品を新しいものに替える（音の加工をやめたとき）。続きから鳴らす */
 function renewAudio(v) {
   const old = v.audio, { currentTime: at, paused, src } = old;
-  v.audio = h('<audio controls preload="metadata"></audio>');
+  v.audio = h('<audio preload="metadata"></audio>');
   old.replaceWith(v.audio);
   old.pause(); old.removeAttribute('src'); old.load();
   bindAudio(v);
   v.audio.addEventListener('loadedmetadata', () => { v.audio.currentTime = at; }, { once: true });
   v.audio.src = src;
   if (!paused) v.audio.play().catch(() => {});
-  loadLines(v, v.files[v.i]);
+  loadWords(v, v.files[v.i]);
 }
 function showTrack() {
   const v = viewer, e = v.files[v.i];
@@ -1021,9 +1031,8 @@ function showTrack() {
   v.el.querySelector('.fa-title').textContent = name;
   v.el.querySelector('[data-k="count"]').textContent = v.files.length > 1 ? `${v.i + 1} / ${v.files.length}` : '';
   v.el.querySelector('.fa-note').textContent = '';
-  v.el.querySelector('.fa-btns').hidden = v.files.length < 2;
-  v.el.querySelector('[data-act="prev"]').disabled = v.i === 0;
-  v.el.querySelector('[data-act="next"]').disabled = v.i === v.files.length - 1;
+  const next = v.el.querySelector('[data-act="next"]');
+  if (next) next.disabled = v.i === v.files.length - 1;
   v.el.querySelectorAll('[data-t]').forEach((b, i) => { if (i === v.i) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
   if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: name, artist: v.album.name, artwork: v.album.art ? [{ src: v.album.art, sizes: '640x640' }] : [] });
 }
@@ -1034,48 +1043,26 @@ function playTrack(i) {
   remember(v.files[i]);
   v.audio.src = srcOf(v.files[i]);
   v.audio.play().catch(() => { /* 自動で始められない端末では、再生ボタンを押してもらう */ });
-  loadLines(v, v.files[i]);
-  loadTools(v, v.files[i]);
+  loadWords(v, v.files[i]);
 }
-/** この曲といっしょに見られる台本と、片側だけの音か（端末に保存した曲は、PC に聞けないので大きさだけ） */
-async function loadTools(v, e) {
+/** この曲の字幕・いっしょに見られる台本・片側だけの音か（端末に保存した曲は、PC に聞けないので、字幕と大きさだけ） */
+async function loadWords(v, e) {
   const where = e.src ? null : { root: rootOf(e), path: pathOf(e) };
   v.sound.track(where);
+  v.cc.track({ where, url: e.src ? e.subs : `/api/subtitles?${qs({ ...where, v: ver(e) })}` });
   let about = { scripts: [], both: false };
   if (where) try { about = await request('GET', `audio?${qs(where)}`); } catch { /* なくても聞ける */ }
   if (viewer !== v || v.files[v.i] !== e) return;
   v.sound.saved(about.both);
   v.script.track(where, e.name, about.scripts);
-}
-
-/** PC で文字に起こした曲は、今の所の文を出す（2026-12-21。起こしていなければ何も出さない） */
-async function loadLines(v, e) {
-  v.lines = [];
-  showLine(v);
-  addLineList(v, [], v.audio, null);
-  if (e.src && !e.subs) return;
-  try {
-    const r = await fetch(e.subs ?? `/api/subtitles?${qs({ root: rootOf(e), path: pathOf(e), v: ver(e) })}`, { credentials: 'same-origin' });
-    if (!r.ok || viewer !== v || v.files[v.i] !== e) return;
-    v.lines = parseVtt(await r.text());
-    showLine(v);
-    addLineList(v, v.lines, v.audio, v.el.querySelector('.fa-btns'));
-  } catch { /* 字幕がなくても聞ける */ }
-}
-const vttTime = (t) => t.split(':').reduce((s, x) => s * 60 + Number(x), 0);
-function parseVtt(text) {
-  return text.replace(/\r/g, '').split(/\n\n+/).flatMap((block) => {
-    const m = block.match(/^([\d:.]+) --> ([\d:.]+)\n([\s\S]*)$/m);
-    return m ? [{ from: vttTime(m[1]), to: vttTime(m[2]), text: m[3].trim() }] : [];
-  });
-}
-function showLine(v) {
-  const el = v.el.querySelector('.fa-line');
-  if (!el) return;
-  const t = v.audio?.currentTime ?? 0;
-  const line = (v.lines ?? []).find((l) => l.from <= t && t < l.to);
-  const text = line?.text ?? '';
-  if (el.textContent !== text) el.textContent = text;
+  v.cc.words(about.words);
+  if (e.src && e.saved) {
+    // 端末に保存した曲：PC につながるなら、字幕を新しくする。ない曲・時刻の粗い曲は、「字幕」で PC に聞き取ってもらえるようにする
+    const now = await renewCaption(e.saved.id, e);
+    if (!now || viewer !== v || v.files[v.i] !== e || !(now.changed || now.words === 'rough' || now.words === 'none')) return;
+    v.cc.track({ where: now.where, url: `/api/subtitles?${qs(now.where)}` });
+    v.cc.words(now.words);
+  }
 }
 
 // ---------- 文字 ----------

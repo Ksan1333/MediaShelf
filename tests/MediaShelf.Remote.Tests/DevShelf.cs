@@ -34,6 +34,7 @@ public sealed class DevShelf : IShelf
     public string? Album { get; set; }
 
     public string? AlbumFolder(string path) => Album;
+    public string WordsOf(string path) => Spoken.ContainsKey(Path.GetFileName(path)) ? ShelfWords.Rough : ShelfWords.None;
     public bool BothSides(string path) => Both.Contains(Path.GetFileName(path));
     public string? OnlySide(string path, CancellationToken ct) => path.Contains("左", StringComparison.Ordinal) ? "left" : null;
 

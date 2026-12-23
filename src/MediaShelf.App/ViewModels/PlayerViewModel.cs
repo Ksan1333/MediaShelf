@@ -268,16 +268,31 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
 
     public void Seek(double seconds)
     {
+        _stepTarget = null;
+        MoveTo(seconds);
+    }
+
+    private void MoveTo(double seconds)
+    {
         IsFinished = false;
         _player.Seek(Math.Clamp(seconds, 0, Duration > 0 ? Duration : double.MaxValue));
     }
 
-    /// <summary>チャプターの一覧などから、その位置へ移る。</summary>
-    /// <summary>続けて回したとみなす間（ミリ秒）。</summary>
-    private const long WheelKeepMs = 800;
+    /// <summary>続けて回した・押したとみなす間（ミリ秒）。</summary>
+    private const long StepKeepMs = 800;
 
-    private double? _wheelTarget;
-    private long _lastWheel;
+    private double? _stepTarget;
+    private long _lastStep;
+
+    /// <summary>進む・戻るの元の位置。シークの結果が届く前に続けて押しても、押した回数だけ動くよう、前の行き先から数える。</summary>
+    private double StepBase => _stepTarget is { } target && Environment.TickCount64 - _lastStep < StepKeepMs ? target : Position;
+
+    private void StepTo(double seconds)
+    {
+        _lastStep = Environment.TickCount64;
+        _stepTarget = Math.Clamp(seconds, 0, Duration > 0 ? Duration : double.MaxValue);
+        MoveTo(_stepTarget.Value);
+    }
 
     /// <summary>
     /// 映像の上のホイール（2026-11-08 ユーザー希望「動画上でスクロールしたら動画が進んだり戻ったりしてほしい」）: 1 目盛り 10 秒。notches は正で進む。
@@ -288,25 +303,22 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
     {
         if (notches == 0 || Duration <= 0 || _scrub is not null)
             return;
-        var now = Environment.TickCount64;
-        var from = _wheelTarget is { } target && now - _lastWheel < WheelKeepMs ? target : Position;
-        _lastWheel = now;
         var last = Math.Max(Duration - 1, 0);
-        var next = Math.Clamp(from + (notches * SeekStep), 0, last);
+        var next = Math.Clamp(StepBase + (notches * SeekStep), 0, last);
         if (notches > 0 && next <= Position)
             return; // もう終わりの近く: 巻き戻さない
-        _wheelTarget = next;
-        Seek(next);
+        StepTo(next);
     }
 
+    /// <summary>チャプターの一覧などから、その位置へ移る。</summary>
     [RelayCommand]
     private void SeekTo(double seconds) => Seek(seconds);
 
     [RelayCommand]
-    private void SeekForward() => Seek(Position + SeekStep);
+    private void SeekForward() => StepTo(StepBase + SeekStep);
 
     [RelayCommand]
-    private void SeekBackward() => Seek(Position - SeekStep);
+    private void SeekBackward() => StepTo(StepBase - SeekStep);
 
     [RelayCommand]
     private void VolumeUp() => Volume = Math.Min(Volume < 100 ? 100 : Sound.MaxVolume, Volume + VolumeStep); // 100 では 1 度止まる
@@ -478,6 +490,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable, ISc
             return;
         Index = index;
         ItemTitle = Items[index].Title;
+        _stepTarget = null;
         IsFinished = false;
         IsLoading = true;
         Error = null;

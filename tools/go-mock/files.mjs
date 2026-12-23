@@ -92,6 +92,8 @@ const TONE = (() => {
 })();
 // 台本：2 秒に 1 行ずつ読む。ト書きと空の行には時刻がない
 const SCRIPT = ['架空の台本「島の朗読」', '', '（波の音）', ...Array.from({ length: 28 }, (_, i) => `${i + 1} 行目。架空の島の${['朝', '昼', '夕方', '夜'][i % 4]}の話を読みます`), '', '（終わり）'];
+const heard = new Set(), hearing = new Map();   // 聞き取った曲・聞き取りの様子
+const wordsOf = (path) => (path.includes('01_') || heard.has(path) ? 'heard' : path.includes('03_') ? 'silent' : 'none');
 const bothSides = new Set();   // 「両方から出す」にした作品（番号）
 let uploadDown = 0;      // 503 を返す残りの回数
 const ups = new Map();   // 受信の途中：id → { root, dir, name, size, sha256, modified, buf }
@@ -124,7 +126,15 @@ export async function handleFiles(req, res, p, url, send) {
   if (p === '/api/audio') {
     const r = findRoot(q.get('root'));
     const scripts = [...(r?.tree.get('')?.values() ?? [])].filter((e) => /\.(txt|srt|lrc)$/i.test(e.name)).map((e) => ({ path: e.name, name: e.name }));
-    return send(res, 200, { scripts, both: bothSides.has(q.get('root')) }), true;
+    return send(res, 200, { scripts, both: bothSides.has(q.get('root')), words: wordsOf(q.get('path') ?? '') }), true;
+  }
+  if (p === '/api/audio/hear') {   // 聞き取り：1 回目は「PC を起こしています」、そのあと 2 回で終わる
+    const b = await json(req), h = hearing.get(b.path) ?? { asked: 0, left: 2 };
+    hearing.set(b.path, h);
+    if (h.asked++ === 0) return send(res, 409, { error: 'desk_starting', message: 'PC の MediaShelf を起こしています' }), true;
+    if (h.left > 0) return send(res, 200, { hearing: true, part: h.left-- === 2 ? null : 0.45, paused: false }), true;
+    heard.add(b.path);
+    return send(res, 200, { hearing: false, part: null, paused: false }), true;
   }
   if (p === '/api/audio/script') {   // 1 曲目だけ、台本と言葉が合う
     const timed = (q.get('path') ?? '').includes('01_') && q.get('script') === '架空の台本.txt';
@@ -136,8 +146,9 @@ export async function handleFiles(req, res, p, url, send) {
     return send(res, 200, 'WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n波の音が聞こえます\n\n00:00:01.000 --> 00:00:02.000\nもうすぐ日が沈みます\n\n', 'text/vtt; charset=utf-8'), true;
   }
   if (p === '/api/subtitles') {   // 文字に起こした曲の見本（1 曲目だけ。ほかは起こしていない）
+    if (heard.has(q.get('path') ?? '')) return send(res, 200, 'WEBVTT\n\n00:00:00.000 --> 00:10:00.000\n聞き取ったばかりの、架空の文です\n\n', 'text/vtt; charset=utf-8'), true;
     if (!(q.get('path') ?? '').endsWith('01_架空の一曲目.mp3')) return send(res, 404, { error: 'no_subtitles', message: '文字に起こしていません' }), true;
-    return send(res, 200, 'WEBVTT\n\n00:00:00.000 --> 00:10:00.000\n今日は架空の島に来ています\n\n', 'text/vtt; charset=utf-8'), true;
+    return send(res, 200, 'WEBVTT\n\n00:00:00.000 --> 00:00:30.000\n今日は架空の島に来ています\n\n00:00:30.000 --> 00:00:33.000\n&lt;波の音&gt; 朝 &amp; 夕方\n\n00:00:40.000 --> 00:00:50.000\nとても長い字幕の見本です。画面の幅に入りきらないときは、2 行に分けて、いちばん下の帯の上に出します\n\n', 'text/vtt; charset=utf-8'), true;
   }
   if (p === '/api/thumb' || p === '/api/preview' || p === '/api/file') {
     const r = findRoot(q.get('root'));

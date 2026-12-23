@@ -786,13 +786,14 @@ public sealed record MoreRow(int Remaining) : GalleryRow
 /// 「フォルダーにまとめる」のグループ 1 つ（v0.58.0）。ダブルクリックで中に入る。
 /// 表紙はグループの最初の作品のサムネイル（ぼかしも作品と同じ）。v0.72.0: 2 件以上なら最初の 4 件を 2×2 に並べる。
 /// </summary>
-public sealed class GroupCard(string label, int count, long sizeBytes, MediaKind? kind, WorkRow? cover) : GalleryItem
+public sealed partial class GroupCard(string label, int count, long sizeBytes, MediaKind? kind, WorkRow? cover) : GalleryItem
 {
     public string Label { get; } = label;
     public int Count { get; } = count;
     public MediaKind? Kind { get; } = kind;
     /// <summary>表紙の作品（2026-11-23: 作品のないフォルダーの階層のカードは null で、フォルダーの絵を出す）。</summary>
-    public WorkRow? Cover { get; } = cover;
+    [ObservableProperty]
+    public partial WorkRow? Cover { get; set; } = cover;
     /// <summary>表紙に並べる作品（v0.72.0。最初の 4 件まで）。2 件以上なら 2×2 に並べる。</summary>
     public IReadOnlyList<WorkRow> Covers { get; init; } = cover is null ? [] : [cover];
     public bool IsMosaic => Covers.Count >= 2;
@@ -813,11 +814,14 @@ public sealed class GroupCard(string label, int count, long sizeBytes, MediaKind
     public string GroupKey => FolderKey ?? Label;
     public long SizeBytes => sizeBytes;
     public override string Title => Label.Length > 0 ? Label : "（なし）";
-    public override string KindLabel => IsMediaCard ? "メディア" : IsTreeFolder ? "フォルダー" : "グループ"; // v0.69.0: 「すべて」のメディアのカードは「メディア」
+    /// <summary>1 曲ずつの音声の作品が並ぶフォルダー（開くと、中の曲を並べた音声の画面。ShellViewModel.AudioAlbums）。</summary>
+    public bool IsAlbum { get; init; }
+    public string BadgeGlyph => IsAlbum ? "\uE8D6" : "\uE8B7";
+    public override string KindLabel => IsAlbum ? "音声" : IsMediaCard ? "メディア" : IsTreeFolder ? "フォルダー" : "グループ"; // v0.69.0: 「すべて」のメディアのカードは「メディア」
     public override bool IsFolder => true;
     public override string SizeText => WorkRow.FormatSize(sizeBytes);
-    public override string Reason => $"{Count:N0} 件";
-    public string Subtitle => $"{Count:N0} 件 · {SizeText}";
+    public override string Reason => IsAlbum ? $"{Count:N0} 曲" : $"{Count:N0} 件";
+    public string Subtitle => $"{Reason} · {SizeText}";
 
     /// <summary>中の作品（一覧の日付の列に、いちばん新しい作品の日付を出す。2026-11-27）。</summary>
     public IReadOnlyList<WorkRow> Rows { get; init; } = [];

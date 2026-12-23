@@ -273,7 +273,8 @@ public sealed partial class ShellViewModel
     private bool SelectionStays(IReadOnlyCollection<string> ids)
     {
         var rows = ShownRowsOf(ids);
-        IReadOnlyList<GalleryItem> wanted = IsTreeView ? TreeItemsOf(rows) // 2026-11-22: フォルダーの階層（RestoreSelection と同じ決め方）
+        IReadOnlyList<GalleryItem> wanted = _hasAlbumCards && !IsTreeView ? AlbumItemsOf(rows)
+            : IsTreeView ? TreeItemsOf(rows) // 2026-11-22: フォルダーの階層（RestoreSelection と同じ決め方）
             : Items.Count > 0 && Items[0] is GroupCard { IsMediaCard: true }
             ? [.. Items.OfType<GroupCard>().Where(c => rows.Any(r => MediaCardFilter(c.MediaId!)(r.Work)))]
             : Items.Count > 0 && Items[0] is GroupCard

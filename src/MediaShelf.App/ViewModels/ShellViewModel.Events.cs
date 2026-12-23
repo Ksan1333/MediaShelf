@@ -18,7 +18,7 @@ public sealed partial class ShellViewModel
     private EventWatcher? _eventWatcher;
     private Task? _eventLoop;
     private CancellationTokenSource? _eventStop;
-    private bool _checkEvents = true;
+    private bool _checkEvents = true, _canWatchEvents;
 
     internal EventState EventState { get; private set; } = EventState.Empty;
 
@@ -40,18 +40,21 @@ public sealed partial class ShellViewModel
     /// <summary>一覧との結び付けと、新しい回の見張りを始める（ライブラリを読み終えたあと）。</summary>
     internal void StartEventWatch(TimeSpan? firstDelay = null, EventWatcher? watcher = null)
     {
-        if (IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory) || !IsFeatureOn(Feature.Comike))
+        if (IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory))
             return;
+        _canWatchEvents = true;
         _eventStop?.Cancel();
+        if (!IsFeatureOn(Feature.Comike))
+            return; // 機能を入れたら始める
         _eventWatcher = watcher ?? Events;
         _eventStop = new CancellationTokenSource();
         _eventLoop = WatchEventsAsync(firstDelay ?? TimeSpan.FromSeconds(90), _eventStop.Token);
     }
 
-    /// <summary>作者を登録した・催しを足した・設定を変えた: すぐ結び付け直す。</summary>
+    /// <summary>作者を登録した・催しを足した・設定を変えた・機能を入れた（切った）: すぐ結び付け直す（切ったときは止める）。</summary>
     internal void RestartEvents()
     {
-        if (_eventLoop is not null)
+        if (_canWatchEvents)
             StartEventWatch(TimeSpan.FromSeconds(20));
     }
 
@@ -92,7 +95,7 @@ public sealed partial class ShellViewModel
             await LinkEventsAsync(check, ct);
             return check;
         }
-        catch (Exception ex) when (ex is DbException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (!ct.IsCancellationRequested) // 1 回の失敗で、次に起動するまで止めない
         {
             CrashLog.Write($"即売会の新しい回を調べられなかった: {ex.Message}");
             return new([], ["即売会"]);

@@ -81,7 +81,7 @@ public sealed partial class ShellViewModel
     public bool CardIsAuthor => _menuCard is AuthorItem or AuthorMediaCard;
 
     /// <summary>「新しいタブで開く」を出す（タグのまとまりは、タグ別の中で切り替えるだけなので出さない）。</summary>
-    public bool CardCanOpenInNewTab => _menuCard is not (TagGroupCard or GroupHeaderRow);
+    public bool CardCanOpenInNewTab => _menuCard is not (TagGroupCard or GroupHeaderRow or GroupCard { IsAlbum: true });
 
     public bool CardIsTag => _menuCard is TagItem;
 
@@ -106,7 +106,7 @@ public sealed partial class ShellViewModel
     /// <summary>作者のカードは、作者のフォルダーをアプリの中で開く（フォルダーのカードはもう中にいるので、エクスプローラーで開く）。</summary>
     public string CardRevealText => _menuCard is AuthorItem or AuthorMediaCard ? "フォルダーを開く" : "エクスプローラーで開く";
 
-    public bool CardCanReveal => _menuCard is FolderItem or AuthorItem or AuthorMediaCard or GroupCard { IsTreeFolder: true };
+    public bool CardCanReveal => _menuCard is FolderItem or AuthorItem or AuthorMediaCard or GroupCard { IsTreeFolder: true } or GroupCard { IsAlbum: true };
 
     private static string CardTitle(object card) => card switch
     {
@@ -154,7 +154,7 @@ public sealed partial class ShellViewModel
         foreach (var name in new[]
         {
             nameof(CardSelectionText), nameof(CardIsFolder), nameof(CardCanPin), nameof(CardPinText), nameof(CardCanDeleteFolder), nameof(CardIsAuthor), nameof(CardIsTag), nameof(CardHasFolderSettings),
-            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardRevealText), nameof(CardCanOpenInNewTab), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
+            nameof(CardHasTagAliases), nameof(CardCanReveal), nameof(CardRevealText), nameof(CardCanOpenInNewTab), nameof(CardCanListTracks), nameof(CardHasOwnActions), nameof(CardCanRenameFolder), nameof(CardCanChangeFolderSettings), nameof(FavoriteMenuText), nameof(EditTagsMenuText),
             nameof(CardIsMedia), nameof(CardCanArrangeMedia), nameof(CardCanHideMedia), nameof(CardCanDeleteMedia), nameof(CardCanMergeMedia), nameof(CardCanMarkMediaAdult), nameof(CardMediaAdultText), nameof(CardCanOpen), nameof(CardCanDelete), nameof(CardCanDeleteWorks), nameof(CardDeleteText), nameof(CardIsDiskFolder), nameof(CardCanCopyFolder),
             nameof(TagWithAiMenuText), nameof(CanTagWithAiMenu), nameof(TranscribeMenuText), nameof(TranscribeEnglishMenuText), nameof(CanTranscribeMenu), nameof(HasAiTagsInTargets),
         })

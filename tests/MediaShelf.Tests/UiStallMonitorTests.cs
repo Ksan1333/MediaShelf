@@ -102,7 +102,7 @@ public sealed class UiStallMonitorTests
         var places = lines.Where(l => l.StartsWith("画面の停止の場所", StringComparison.Ordinal)).ToList();
         var place = Assert.Single(places);
         Assert.Contains("アプリの中では MediaShelf.Tests.UiStallMonitorTests.StopTheUiThreadForTheTest", place);
-        Assert.Contains("Thread.Sleep", place);
+        Assert.True(place.Contains("Thread.Sleep", StringComparison.Ordinal), place); // 落ちたときに、読めたスタックを全部出す
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

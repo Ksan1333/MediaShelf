@@ -214,7 +214,10 @@ internal sealed class DlsiteInfoWatcher(string dataDirectory, ShopNewsWatcher sh
         var file = work.Id + ".jpg";
         if (!File.Exists(Path.Combine(_covers, file)) && !await shops.DownloadPictureAsync(url, Path.Combine(_covers, file), ct))
             return false;
-        _store.Put(info with { Cover = file });
+        // 取っている間に、持ち主がほかの作品に決め直していたら、そちらを残す
+        if (Get(key) is not { IsUsed: true, Work: { } now } latest || now.Id != work.Id)
+            return false;
+        _store.Put(latest with { Cover = file });
         return true;
     }
 

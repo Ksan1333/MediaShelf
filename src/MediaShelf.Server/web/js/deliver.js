@@ -40,14 +40,16 @@ function plan(ms) { clearTimeout(timer); if (wanted().length) timer = setTimeout
 export const startDelivery = () => plan(3000);
 
 let told = '';   // 同じ理由を、聞くたびに知らせない
+/** 受け取れなかったものがあれば false（次に聞いたときに、残りを受け取る） */
 async function take(items) {
   let n = 0;
   for (const w of items) {
     if (!w.file || saved.has(w.id) || queue.get(w.id)) continue;
-    try { if (w.kind === 'manga' && await onShelf(w)) { await enqueue(w); n++; } else if (await enqueueMedia(w)) n++; } catch (e) { if (e.message !== told) toast(told = e.message); return; }   // 上限など：次も同じ理由で入らない
+    try { if (w.kind === 'manga' && await onShelf(w)) { await enqueue(w); n++; } else if (await enqueueMedia(w)) n++; } catch (e) { if (e.message !== told) toast(told = e.message); return false; }   // 上限など：次も同じ理由で入らない
   }
   if (n) told = '';
   if (n) toast(`PC でできた ${n} 件を、この端末に保存します。`);
+  return true;
 }
 
 async function check() {
@@ -59,9 +61,9 @@ async function check() {
     const list = wanted(), made = list.find((w) => w.type === 'create'), asked = list.filter((w) => w.type === 'collect');
     if (made) {
       const now = await desk('create');
-      await take((await readPages('create-results', { since: made.at }, { want: Infinity })).items);   // 一度に届くのは 60 件まで
+      const all = await take((await readPages('create-results', { since: made.at }, { want: Infinity })).items);   // 一度に届くのは 60 件まで
       // 準備・生成・予約が残っていなければ、受け取り終わり（始まった直後の空きを終わりと間違えないよう、少し待つ）
-      if (!now.run.active && !now.queue && Date.now() - made.asked > 15000) done.push(made);
+      if (all && !now.run.active && !now.queue && Date.now() - made.asked > 15000) done.push(made);
     }
     if (asked.length) {
       const jobs = await desk('jobs');
@@ -72,8 +74,8 @@ async function check() {
         arrived.push(...r.arrived);
       }
       const got = asked.map((w) => [w, arrived.find((a) => a.source === w.source && a.id === w.id)?.work]).filter(([, work]) => work);
-      if (got.length) await take(await findWorks(got.map(([, work]) => work)));
-      done.push(...got.map(([w]) => w), ...asked.filter((w) => jobs.problems.some((j) => j.source === w.source && j.id === w.id)));
+      const all = !got.length || await take(await findWorks(got.map(([, work]) => work)));
+      done.push(...(all ? got.map(([w]) => w) : []), ...asked.filter((w) => jobs.problems.some((j) => j.source === w.source && j.id === w.id)));
     }
   } catch { /* 次に聞いたときに */ } finally {
     // 聞いている間に頼み直されたものは残す

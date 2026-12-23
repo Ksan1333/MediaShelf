@@ -83,6 +83,7 @@ public sealed partial class ShellViewModel
         RaisePostView(); // v1.15.0: ファンサイトの投稿の一覧に切り替わる
         BuildRows();
         BuildListItems();
+        FindAlbumCovers(value);
     }
 
     /// <summary>
@@ -204,6 +205,7 @@ public sealed partial class ShellViewModel
     /// <summary>絞り込み結果をグループ順に並べ替える。グループ内は並べ替えの設定の順のまま（安定な並べ替え）。</summary>
     private void ApplyGrouping()
     {
+        _hasAlbumCards = false;
         if (!UsesMediaCards)
             _openMedia = null;
         if (IsAuthorView)
@@ -241,7 +243,7 @@ public sealed partial class ShellViewModel
             _openGroup = null;
             _effectiveGroupBy = GroupBy.None;
             Works = _filtered.ToList();
-            Items = [.. Works];
+            Items = WithAlbums(Works);
             RaiseGroupState();
             return;
         }
@@ -293,7 +295,7 @@ public sealed partial class ShellViewModel
         {
             // v0.58.0 フォルダーにまとめる: グループを 1 枚のカードにし、ダブルクリックで中に入る
             if (_openGroup is not null && Works.Any(r => r.GroupLabel == _openGroup))
-                Items = [.. Works.Where(r => r.GroupLabel == _openGroup)];
+                Items = WithAlbums([.. Works.Where(r => r.GroupLabel == _openGroup)]);
             else
             {
                 _openGroup = null;
@@ -307,7 +309,7 @@ public sealed partial class ShellViewModel
             // 2026-11-23: 見出しで分けるときは、フォルダーはいつもいちばん上の「フォルダー」の見出し
             foreach (var folder in _folders)
                 folder.GroupLabel = IsFolderSectioned ? FolderGroupLabel : "";
-            Items = !IsFolderMode ? [.. Works] : SortDescending && !IsFolderSectioned ? [.. Works, .. _folders] : [.. _folders, .. Works];
+            Items = !IsFolderMode ? IsSectionGrouped ? [.. Works] : WithAlbums(Works) : SortDescending && !IsFolderSectioned ? [.. Works, .. _folders] : [.. _folders, .. Works];
         }
         RaiseGroupState();
     }

@@ -314,16 +314,55 @@ a { color: inherit; text-decoration: none; }
 /* 音声：ジャケット・曲名・再生・曲の一覧 */
 .faudio { touch-action: auto; display: flex; flex-direction: column; }
 .faudio .topbar { position: static; flex: none; }
-.fa-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 16px calc(var(--safe-b) + 24px); }
+.fa-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 16px 24px; }
 .fa-in { max-width: 520px; margin: 0 auto; }
 .fa-art { position: relative; display: flex; align-items: center; justify-content: center; width: min(64vw, 38vh); aspect-ratio: 1; margin: 0 auto 16px; border-radius: var(--r-book); overflow: hidden; background: var(--white); color: var(--ink3); box-shadow: var(--shadow-book); }
 .fa-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .fa-title { font-size: 17px; line-height: 1.4; margin: 0 0 12px; text-align: center; }
-.fa-line { min-height: 2.8em; margin: 10px 0 0; font-size: 16px; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
-.fa-in audio { display: block; width: 100%; }
+.fa-more { margin-top: 20px; }
 .fa-note:empty { display: none; }
-.fa-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 20px; }
-.fa-btns[hidden] { display: none; }
+/* 再生の帯（js/playbar.js。2026-12-24）：いつも画面の下に出しておく。字幕 2 行・位置・操作の順 */
+.pb { flex: none; padding: 6px 16px calc(var(--safe-b) + 10px); background: var(--bar); border-top: 1px solid var(--line); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.pb > * { max-width: 560px; margin-left: auto; margin-right: auto; }
+.pb .fa-note { margin-top: 0; margin-bottom: 0; text-align: center; }
+/* 文が出たり消えたりしても帯の高さが変わらないように、いつも同じだけ空けておく。長い文は小さくして 3 行 */
+.fa-line { height: 62px; margin-top: 2px; margin-bottom: 0; display: flex; align-items: safe center; justify-content: center; overflow-y: auto; font-size: 17px; font-weight: 700; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+.fa-line.long { font-size: 15px; line-height: 1.35; }
+.fa-line.told { font-size: 14px; font-weight: 400; color: var(--ink2); }
+.fa-line[hidden] { display: none; }
+.pb-seek { position: relative; height: 44px; touch-action: none; cursor: pointer; outline-offset: -4px; border-radius: var(--r-btn); }
+.pb-seek[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.pb-track { position: absolute; left: 0; right: 0; top: 19px; height: 6px; border-radius: 3px; background: rgb(var(--ink-rgb) / 0.15); overflow: hidden; }
+.pb-fill { display: block; width: 0; height: 100%; background: var(--violet); }
+.pb-knob { position: absolute; left: 0; top: 11px; width: 22px; height: 22px; margin-left: -11px; border-radius: 11px; background: #FFFFFF; box-shadow: 0 1px 4px rgba(21, 24, 31, 0.45); }
+.pb-seek.on .pb-track { top: 17px; height: 10px; border-radius: 5px; }
+.pb-seek.on .pb-knob { top: 7px; width: 30px; height: 30px; margin-left: -15px; border-radius: 15px; }
+.pb-tip { position: absolute; bottom: 44px; min-width: 56px; padding: 4px 10px; border-radius: var(--r-pill); background: var(--ink); color: var(--white); font-size: 15px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; transform: translateX(-50%); pointer-events: none; }
+.pb-tip[hidden] { display: none; }
+.pb-time { display: flex; justify-content: space-between; gap: 8px; margin-top: -8px; font-size: 13px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.pb-row { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+.pb-row button { flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.pb-btn { width: 48px; height: 56px; border-radius: var(--r-btn); color: var(--ink); }
+.pb-btn:active, .pb-small:active { background: var(--wash); }
+.pb-btn:disabled { opacity: 0.3; }
+.pb-play { width: 64px; height: 64px; border-radius: 32px; background: var(--violet); color: var(--on-violet); }
+.pb-play:active { filter: brightness(0.9); }
+.pb-small { width: 48px; height: 44px; border-radius: var(--r-btn); font-size: 14px; font-weight: 700; color: var(--ink2); }
+.pb-small[aria-pressed="true"], .pb-small.on { color: var(--violet-text); background: var(--wash); }
+.pb-vol { display: none; }
+@media (pointer: fine) { .pb-vol { display: flex; align-items: center; gap: 8px; } .pb-vol .slider { width: 120px; } }   /* マウスの PC だけ（スマホの音量は本体のボタン） */
+@media (max-width: 350px) { .pb { padding-left: 10px; padding-right: 10px; } .pb-btn { width: 38px; } .pb-small { width: 42px; } .pb-play { width: 56px; height: 56px; } }
+/* スマホを横にしたとき：位置と操作を 1 行に並べて、帯を低くする */
+@media (max-height: 480px) and (min-width: 560px) {
+  .pb { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 20px; align-items: center; padding-bottom: calc(var(--safe-b) + 4px); }
+  .pb > * { max-width: none; margin-left: 0; margin-right: 0; }
+  .pb .fa-note, .pb .fa-line { grid-column: 1 / -1; }
+  .pb .fa-line { height: 26px; }
+  .pb-seek { grid-column: 1; grid-row: 3; }
+  .pb-time { grid-column: 1; grid-row: 4; margin-top: -12px; }
+  .pb-row { grid-column: 2; grid-row: 3 / 5; gap: 4px; margin-top: 0; }
+  .pb-play { width: 52px; height: 52px; }
+}
 .fa-in .item[aria-current="true"] { background: var(--wash); font-weight: 700; }
 /* 音の大きさ・片側だけの音・台本（2026-12-23） */
 .fa-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 12px 0 0; }
@@ -352,10 +391,9 @@ a { color: inherit; text-decoration: none; }
 .fs-back { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); min-height: 40px; box-shadow: var(--shadow-badge); }
 .fs-back[hidden] { display: none; }
 /* 台本を開いている間は、ジャケットと曲の一覧をしまって、台本を広く出す */
-.reading .fa-body { overflow: hidden; padding-bottom: calc(var(--safe-b) + 12px); }
+.reading .fa-body { overflow: hidden; padding-bottom: 12px; }
 .reading .fa-in { height: 100%; display: flex; flex-direction: column; max-width: 720px; }
-.reading .fa-art, .reading .fa-line, .reading .fv-lines, .reading .fa-more { display: none; }
-.reading .fa-btns { margin: 8px 0 0; }
+.reading .fa-art, .reading .fv-lines, .reading .fa-more, .reading.follows .fa-line { display: none; }   /* 台本が再生に合わせて動く間は、同じ文が 2 か所に出ないように */
 .reading .fa-title { margin-bottom: 8px; }
 .reading .fa-script { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .reading .fs-box { flex: 1; min-height: 0; }

@@ -30,7 +30,7 @@ public sealed partial class ShellViewModel
     private string? _phoneResult;
 
     /// <summary>スマホから頼まれた操作の途中か（窓を出さない本体を終えてよいかを決める）。</summary>
-    internal bool IsPhoneBusy => _phoneRunning > 0;
+    internal bool IsPhoneBusy => _phoneRunning > 0 || _phoneHearing.Any(_transcribing.Contains);
 
     /// <summary>ライブラリの頼みごとに答える（画面のスレッドで呼ぶ）。知らない頼みごとなら null。</summary>
     internal async Task<DeskReply?> AnswerPhoneAsync(DeskRequest request)
@@ -125,6 +125,8 @@ public sealed partial class ShellViewModel
                 return await ChangeAsync(request, (works, _) => RestartGameForPhoneAsync(works[0]));
             case "play-window":
                 return Answer(await PlayWindowForServerAsync(args));
+            case "hear":
+                return await HearForPhoneAsync(Text(args, "path"), args["start"] is JsonValue s && s.TryGetValue<bool>(out var start) && start);
             case "undo":
                 return await UndoForPhoneAsync(args);
             default:

@@ -147,7 +147,10 @@ internal static class TransferApi
         return Task.FromResult(Results.Text(WebVtt(lines), "text/vtt; charset=utf-8"));
     }
 
-    /// <summary>WebVTT にする（区切りの行「-->」は文に入れない。長さ 0 の行は 1 秒見せる）。</summary>
+    /// <summary>
+    /// WebVTT にする（区切りの行「-->」は文に入れない。長さ 0 の行は 1 秒見せる）。
+    /// 「&lt;」「&amp;」は印と読まれて、その後ろの文が消えるので、決まりの書き方に替える。
+    /// </summary>
     public static string WebVtt(IReadOnlyList<Shelf.ShelfSpokenLine> lines)
     {
         var text = new System.Text.StringBuilder("WEBVTT\n\n");
@@ -159,7 +162,8 @@ internal static class TransferApi
             if (i + 1 < lines.Count && lines[i + 1].StartMs > line.StartMs)
                 end = Math.Min(end, Math.Max(line.EndMs, lines[i + 1].StartMs));
             text.Append(Time(line.StartMs)).Append(" --> ").Append(Time(end)).Append('\n')
-                .Append(line.Text.Replace("-->", "→", StringComparison.Ordinal).ReplaceLineEndings(" ").Trim()).Append("\n\n");
+                .Append(line.Text.Replace("-->", "→", StringComparison.Ordinal).Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal)
+                    .ReplaceLineEndings(" ").Trim()).Append("\n\n");
         }
         return text.ToString();
 

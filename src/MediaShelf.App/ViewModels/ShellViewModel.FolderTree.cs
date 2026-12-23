@@ -121,7 +121,7 @@ public sealed partial class ShellViewModel
         if (TreeFolder is not { } folder)
             return [.. SortTreeCards(bases.Select(b => (TreeCard(b, _treeBaseLabels[b], groups[b]), groups[b])))];
         if (HasTreeSearch)
-            return [.. Works.Where(r => IsInTreeFolder(r.GroupLabel, folder))]; // 検索: 今のフォルダーの中（下の階層も）の合う作品を平らに
+            return WithAlbums([.. Works.Where(r => IsInTreeFolder(r.GroupLabel, folder))]); // 検索: 今のフォルダーの中（下の階層も）の合う作品を平らに
         return BuildTreeFolderItems(folder);
     }
 
@@ -167,8 +167,8 @@ public sealed partial class ShellViewModel
         return SortDescending ? [.. works, .. cards] : [.. cards, .. works];
     }
 
-    private static GroupCard TreeCard(string key, string label, List<WorkRow> rows) =>
-        new(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { Covers = [.. rows.Take(4)], FolderKey = key, Rows = rows };
+    private static GroupCard TreeCard(string key, string label, List<WorkRow> rows) => IsAlbum(key, rows) ? AlbumCard(label, rows, key)
+        : new(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), null, rows[0]) { Covers = [.. rows.Take(4)], FolderKey = key, Rows = rows };
 
     /// <summary>
     /// フォルダーのカードの並び（フォルダー画面の SortFolders と同じ決め方）。名前は Windows の比べ方、容量は中の作品の合計、
@@ -204,6 +204,8 @@ public sealed partial class ShellViewModel
     /// <summary>下の数え方:「N フォルダー・M 件」（今のフォルダーの外にも作品があれば「（全 K 件）」を添える）。</summary>
     private string TreeCountText()
     {
+        if (HasTreeSearch)
+            return $"{Items.Count:N0} 件（全 {Works.Count:N0} 件）";
         var folders = Items.Count(i => i is GroupCard);
         var works = Items.Count - folders;
         var shown = folders == 0 ? $"{works:N0} 件" : works == 0 ? $"{folders:N0} フォルダー" : $"{folders:N0} フォルダー・{works:N0} 件";
@@ -313,14 +315,14 @@ public sealed partial class ShellViewModel
     /// <summary>作品を見せている項目（今のフォルダーにじかにあれば作品、下の階層ならそこへ向かうフォルダーのカード。Items の順）。</summary>
     private List<GalleryItem> TreeItemsOf(IEnumerable<WorkRow> rows)
     {
-        var cards = Items.OfType<GroupCard>().Where(c => c.FolderKey is not null).ToList();
+        var cards = Items.OfType<GroupCard>().Where(c => c.FolderKey is not null || c.IsAlbum).ToList();
         var shown = Items.OfType<WorkRow>().ToHashSet();
         var wanted = new HashSet<GalleryItem>(ReferenceEqualityComparer.Instance);
         foreach (var row in rows)
         {
             if (shown.Contains(row))
                 wanted.Add(row);
-            else if (cards.FirstOrDefault(c => IsInTreeFolder(row.GroupLabel, c.FolderKey!)) is { } card)
+            else if (cards.FirstOrDefault(c => c.FolderKey is { } key ? IsInTreeFolder(row.GroupLabel, key) : c.Rows.Contains(row)) is { } card)
                 wanted.Add(card);
         }
         return wanted.Count == 0 ? [] : [.. Items.Where(wanted.Contains)];
@@ -331,6 +333,7 @@ public sealed partial class ShellViewModel
     {
         var keys = cards.Select(c => c.FolderKey).OfType<string>().ToList();
         var picked = Items.OfType<WorkRow>().Where(r => r.IsSelected).ToHashSet();
+        picked.UnionWith(cards.Where(c => c.FolderKey is null).SelectMany(c => c.Rows)); // 検索で出た、曲をまとめたカード
         return [.. Works.Where(w => picked.Contains(w) || keys.Any(k => IsInTreeFolder(w.GroupLabel, k)))];
     }
 
@@ -338,17 +341,17 @@ public sealed partial class ShellViewModel
     [RelayCommand]
     private void RevealTreeFolder(GroupCard? card)
     {
-        if (card?.FolderKey is not { } key || key.IndexOf(TreeRootMark) is not (var mark and >= 0))
+        if ((card?.FolderKey ?? (card is { IsAlbum: true } ? AudioAlbum.Of(card.Rows[0].Work)?.Key : null)) is not { } key || key.IndexOf(TreeRootMark) is not (var mark and >= 0))
             return;
         var rootId = key[..mark];
         var root = _roots.FirstOrDefault(r => r.Root.Id == rootId);
         if (root is not { State: RootState.Online, CurrentPath: { } rootPath })
         {
-            StatusText = $"「{card.Title}」のドライブが接続されていません";
+            StatusText = $"「{card!.Title}」のドライブが接続されていません";
             return;
         }
         var path = Path.Combine(rootPath, key[(mark + 1)..]);
-        var title = card.Title;
+        var title = card!.Title;
         OpenInBackground(() => _opener.Open(path), result => result == OpenResult.Opened ? $"「{title}」を開きました" : $"「{title}」を開けませんでした");
     }
 }

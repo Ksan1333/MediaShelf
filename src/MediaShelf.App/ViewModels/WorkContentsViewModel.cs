@@ -228,7 +228,10 @@ public sealed partial class WorkContentsViewModel : ObservableObject
 
     public WorkRow Work { get; }
 
-    public string Title => Work.DisplayName; // 2026-11-23: ファイル名そのもの（拡張子つき）
+    /// <summary>1 曲ずつの作品が並ぶフォルダーを開いているときの、フォルダーの名前。</summary>
+    public string? AlbumTitle { get; init; }
+
+    public string Title => AlbumTitle ?? Work.DisplayName; // 2026-11-23: ファイル名そのもの（拡張子つき）
 
     // ---- 再生の画面（2026-11-12 ユーザー希望「音声はDlsiteみたいなUIで再生したい」）----
     // 左に大きなジャケット・作品名・作者・再生の操作、右に曲の木。この作品を再生中なら、左に再生の操作を出す（NowPlaying）。
@@ -262,7 +265,13 @@ public sealed partial class WorkContentsViewModel : ObservableObject
     public async Task LoadJacketAsync()
     {
         if (Work.Work is not { ThumbnailMode: ThumbnailMode.Image, ThumbnailPath: { Length: > 0 } thumb })
+        {
+            // 1 曲だけの作品: 隣（フォルダーの曲を並べているときは、フォルダーの中）の画像
+            if (Work.Work.Unit == WorkUnit.File
+                && Scanning.WorkDetector.AudioCoverOf(AllNodes.Where(n => n.IsImage && n.Entry!.ZipEntry is null), n => n.Entry!.RelativePath) is { Entry: { } picture })
+                LargeJacket = await Task.Run(() => _read(picture, MaxImageBytes) is { } bytes ? Decode(bytes, 800) : null);
             return;
+        }
         if (Path.IsPathRooted(thumb)) // DLsite の表紙（作品の外に保存してある）
         {
             LargeJacket = await Task.Run(() => BytesOf(thumb) is { } bytes ? Decode(bytes, 800) : null);

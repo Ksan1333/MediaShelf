@@ -93,6 +93,7 @@ public sealed partial class ShellViewModel
         {
             using var loading = BeginLoading("元に戻しています…");
             var error = await step.Undo();
+            await FollowUndoInContentsAsync();
             StatusText = error is null ? step.Undone : $"{step.Undone}。戻せなかったものがあります: {error}";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Data.Common.DbException)

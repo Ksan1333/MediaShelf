@@ -63,16 +63,29 @@ public sealed partial class ShellViewModel
     private bool IsTheWorkItself(WorkRow row, string path) =>
         row.Work.Unit == WorkUnit.File && string.Equals(_library.FullPathOf(row.Work, _roots), path, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>画面に並べた曲のうち、それだけで 1 つの作品のもの（ファイル 1 つの作品か、フォルダーに並ぶ 1 曲ずつの作品）。</summary>
+    private List<WorkRow> WorksAt(WorkRow row, IReadOnlyList<string> paths) =>
+        [.. (AlbumOf(row.Work)?.Tracks.Select(RowFor) ?? [row]).Where(w => paths.Any(p => IsTheWorkItself(w, p)))];
+
     private async Task DeleteContentFilesAsync(WorkContentsViewModel contents, IReadOnlyList<string> paths)
     {
         var row = contents.Work;
         if (paths.Count == 0)
             return;
-        if (paths.Any(p => IsTheWorkItself(row, p)))
+        if (AlbumOf(row.Work) is not null && await Task.Run(() => paths.Where(Directory.Exists).ToList()) is { Count: > 0 } folders)
+            paths = [.. paths.Except(folders).Concat(AlbumOf(row.Work)!.Tracks.Select(t => _library.FullPathOf(t, _roots)).OfType<string>().Where(p => folders.Exists(f => IsInside(p, f)))
+                .Concat(contents.AllNodes.Select(WorkContentsViewModel.PathOf).OfType<string>().Where(p => folders.Exists(f => IsInside(p, f)) && !folders.Contains(p)))).Distinct(StringComparer.OrdinalIgnoreCase)];
+        if (WorksAt(row, paths) is { Count: > 0 } own)
         {
-            await DeleteContentFilesAsync(contents, [.. paths.Where(p => !IsTheWorkItself(row, p))]); // 一緒に選んだ、隣の画像や台本
-            if (await PrepareDeleteAsync([row]) is { } change) // 作品そのもの（タグなども、戻すと元のとおり）
+            await DeleteContentFilesAsync(contents, [.. paths.Where(p => !own.Exists(w => IsTheWorkItself(w, p)))]); // 一緒に選んだ、画像や台本
+            var again = AlbumOf(row.Work) is null ? null : HoldTracks(row, paths);
+            if (await PrepareDeleteAsync(own) is { } change) // 作品そのもの（タグなども、戻すと元のとおり）
                 await change.Run();
+            if (AlbumOf(row.Work) is null)
+                return;
+            await RefreshContentsAsync(row);
+            if (again is not null)
+                await again(row, p => IsAt(p, paths) ? null : p);
             return;
         }
         var play = HoldTracks(row, paths);
@@ -103,16 +116,17 @@ public sealed partial class ShellViewModel
     private async Task RenameContentFileAsync(WorkContentsViewModel contents, string path)
     {
         var row = contents.Work;
-        if (IsTheWorkItself(row, path))
+        if (WorksAt(row, [path]) is [var own, ..])
         {
-            if (AskRename(row) is not { } title)
+            if (AskRename(own) is not { } title)
                 return;
             var again = HoldTracks(row, [path]);
-            await ApplyRenameAsync(row, title);
-            var renamed = _allWorks.FirstOrDefault(w => w.Id == row.Work.Id) is { } work ? RowFor(work) : row;
-            await RefreshContentsAsync(renamed);
+            await ApplyRenameAsync(own, title);
+            var renamed = _allWorks.FirstOrDefault(w => w.Id == own.Work.Id) is { } work ? RowFor(work) : own;
+            var shown = _allWorks.FirstOrDefault(w => w.Id == row.Work.Id) is { } lead ? RowFor(lead) : row;
+            await RefreshContentsAsync(shown);
             if (again is not null)
-                await again(renamed, p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase) ? _library.FullPathOf(renamed.Work, _roots) ?? p : p);
+                await again(shown, p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase) ? _library.FullPathOf(renamed.Work, _roots) ?? p : p);
             return;
         }
         var taken = await NamesInAsync(Path.GetDirectoryName(path) ?? "");
@@ -191,6 +205,13 @@ public sealed partial class ShellViewModel
         return fresh;
     }
 
+    /// <summary>操作を元に戻した: 開いているフォルダーの曲の並びも、今のファイルに合わせる（戻した曲を、その場で出す）。</summary>
+    private async Task FollowUndoInContentsAsync()
+    {
+        if (Contents is { } contents && AlbumOf(contents.Work.Work) is not null)
+            await RefreshContentsAsync(contents.Work);
+    }
+
     /// <summary>
     /// 作品のフォルダーだけを走査し直して、今の行を返す。フォルダーの中を分類し直すと、曲が減ったときに 1 曲ずつの作品へ分かれてタグが外れるので、
     /// 作品のフォルダーとして読む（ScanWorkFolder）。走査できなければ、今の行のまま（次の走査で合う）。
@@ -223,9 +244,10 @@ public sealed partial class ShellViewModel
     private void LetGoOf(IEnumerable<WorkRow> works)
     {
         var ids = works.Select(w => w.Work.Id).ToHashSet();
-        if (Player is { IsVideo: false } && _playerWork is { } playing && ids.Contains(playing.Work.Id))
+        if (Player is { IsVideo: false } player && _playerWork is { } playing && ids.Contains((_workAt?.Invoke(player.Index) ?? playing.Work).Id))
             StopPlayer();
-        if (Contents is { } contents && ids.Contains(contents.Work.Work.Id))
+        // フォルダーの曲の一部だけなら、残りの曲を並べ直す（DeleteContentFilesAsync）
+        if (Contents is { } contents && (AlbumOf(contents.Work.Work) is { } album ? album.Tracks.All(t => ids.Contains(t.Id)) || !IsSheetExpanded && album.Tracks.Any(t => ids.Contains(t.Id)) : ids.Contains(contents.Work.Work.Id)))
         {
             CloseContents();
             Contents = null;

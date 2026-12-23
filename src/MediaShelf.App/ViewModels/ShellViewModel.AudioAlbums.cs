@@ -1,0 +1,198 @@
+using System.IO;
+using CommunityToolkit.Mvvm.Input;
+using MediaShelf.App.Services;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Scanning;
+
+namespace MediaShelf.App.ViewModels;
+
+// 1 曲ずつの音声の作品が並ぶフォルダーを、1 枚のカードにする（2026-12-24 ユーザー決定「フォルダーごとに 1 枚のカードにします」）。
+// 見せ方だけで、作品はまとめない。曲ごとのタグ・お気に入り・続きの位置は、そのまま曲に残る。
+// - フォルダーの階層: フォルダーのカードがそのまま作品のカードになる（中の曲を並べるのは右クリックから）
+// - 平らな一覧（グループなし・検索・作者のページ・タグ）: 並んでいる曲のうち、最初の曲の場所に 1 枚だけ出す
+public sealed partial class ShellViewModel
+{
+    /// <summary>平らな一覧に、曲をまとめたカードが混ざっている（フォルダーの階層は、カードがあるのがふつうなので数えない）。</summary>
+    private bool _hasAlbumCards;
+
+    /// <summary>作品と同じフォルダーの曲（1 曲だけなら null）。</summary>
+    internal AlbumTracks? AlbumOf(WorkSummary work)
+    {
+        if (IsLoose(work) || AudioAlbum.Of(work) is not { } album)
+            return null;
+        var tracks = _allWorks.Where(w => w.Kind == MediaKind.Audio && w.RootId == album.RootId && album.IsSame(AudioAlbum.Of(w)))
+            .OrderBy(w => w.SourcePath, NaturalStringComparer.Instance).ToList();
+        return tracks.Count > 1 || tracks.Count == 1 && tracks[0].Id != work.Id ? new(album, tracks) : null;
+    }
+
+    /// <summary>曲が 2 つ以上あって、ほかの作品が混ざっていないフォルダーか。</summary>
+    private static bool IsAlbum(string folderKey, List<WorkRow> rows) =>
+        rows.Count > 1 && rows.TrueForAll(r => string.Equals(AudioAlbum.Of(r.Work)?.Key, folderKey, StringComparison.OrdinalIgnoreCase));
+
+    private static GroupCard AlbumCard(string label, List<WorkRow> rows, string? folderKey) =>
+        new(label, rows.Count, rows.Sum(r => r.Work.SizeBytes), MediaKind.Audio, rows.Find(r => r.Work.ThumbnailMode == ThumbnailMode.Image) ?? rows[0]) { FolderKey = folderKey, Rows = rows, IsAlbum = true };
+
+    /// <summary>平らな一覧の曲を、フォルダーごとに 1 枚のカードにする。</summary>
+    private List<GalleryItem> WithAlbums(IReadOnlyList<WorkRow> rows)
+    {
+        _hasAlbumCards = false;
+        if (IsFolderMode || IsInboxPage || IsCollectionView || !rows.Any(r => r.Kind == MediaKind.Audio))
+            return [.. rows];
+        var albums = new Dictionary<string, List<WorkRow>>(StringComparer.OrdinalIgnoreCase);
+        var keys = new string?[rows.Count];
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i].Kind != MediaKind.Audio || AudioAlbum.Of(rows[i].Work) is not { } album)
+                continue;
+            keys[i] = album.Key;
+            (albums.TryGetValue(album.Key, out var tracks) ? tracks : albums[album.Key] = []).Add(rows[i]);
+        }
+        var items = new List<GalleryItem>(rows.Count);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (keys[i] is not { } key || albums[key] is not { Count: > 1 } tracks)
+                items.Add(rows[i]);
+            else if (ReferenceEquals(tracks[0], rows[i]))
+            {
+                items.Add(AlbumCard(AudioAlbum.Of(rows[i].Work)!.Title, tracks, null));
+                _hasAlbumCards = true;
+            }
+        }
+        return items;
+    }
+
+    /// <summary>作品を見せている項目（まとめたカードの中なら、そのカード）。</summary>
+    private List<GalleryItem> AlbumItemsOf(IEnumerable<WorkRow> rows)
+    {
+        var wanted = rows.ToHashSet<WorkRow>(ReferenceEqualityComparer.Instance);
+        return wanted.Count == 0 ? [] : [.. Items.Where(i => i is WorkRow row ? wanted.Contains(row) : i is GroupCard card && card.Rows.Any(wanted.Contains))];
+    }
+
+    /// <summary>選んだカードの中の曲と、一緒に選んだ作品（並びの順）。</summary>
+    private List<WorkRow> WorksInAlbumSelection(IReadOnlyList<GroupCard> cards)
+    {
+        var picked = cards.SelectMany(c => c.Rows).Concat(Items.OfType<WorkRow>().Where(r => r.IsSelected)).ToHashSet<WorkRow>(ReferenceEqualityComparer.Instance);
+        return [.. Works.Where(picked.Contains)];
+    }
+
+    /// <summary>右クリックの「中の曲を並べる」（フォルダーの階層だけ。1 曲ずつ選ぶ・移すとき）。</summary>
+    public bool CardCanListTracks => _menuCard is GroupCard { IsAlbum: true, FolderKey: not null };
+
+    [RelayCommand]
+    private void ListAlbumTracks()
+    {
+        if (_menuCard is GroupCard { IsAlbum: true, FolderKey: { } key })
+            OpenGroup(key);
+    }
+
+    // ---- 表紙 ----
+
+    private readonly Dictionary<string, WorkRow?> _albumCovers = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>表紙を探し終わるまで（テスト・見本の絵）。</summary>
+    internal Task AlbumCoversLoading { get; private set; } = Task.CompletedTask;
+
+    /// <summary>表紙のファイルがないカードへ、フォルダーの中の画像の作品を表紙に付ける（なければ、曲に埋め込んだ絵のまま）。</summary>
+    private void FindAlbumCovers(IReadOnlyList<GalleryItem> items)
+    {
+        var bare = items.OfType<GroupCard>().Where(c => c.IsAlbum && c.Cover?.Work.ThumbnailMode != ThumbnailMode.Image).Select(c => (Card: c, Album: AudioAlbum.Of(c.Rows[0].Work)!)).ToList();
+        if (bare.Count > 0)
+            AlbumCoversLoading = SetAlbumCoversAsync(bare);
+    }
+
+    private async Task SetAlbumCoversAsync(List<(GroupCard Card, AudioAlbum Album)> cards)
+    {
+        var missing = cards.Select(c => c.Album).Where(a => !_albumCovers.ContainsKey(a.Key)).ToList();
+        if (missing.Count > 0)
+        {
+            var works = _allWorks;
+            var found = await Task.Run(() => AlbumPictures(works, missing));
+            foreach (var album in missing)
+                _albumCovers[album.Key] = found.TryGetValue(album.Key, out var picture) ? RowFor(picture) : null;
+        }
+        foreach (var (card, album) in cards)
+            if (_albumCovers.GetValueOrDefault(album.Key) is { } cover)
+                card.Cover = cover;
+    }
+
+    /// <summary>フォルダーごとの、表紙にする画像（選び方は、フォルダーで 1 作品のものと同じ）。</summary>
+    internal static Dictionary<string, WorkSummary> AlbumPictures(IReadOnlyList<WorkSummary> works, IReadOnlyList<AudioAlbum> albums)
+    {
+        var places = albums.Select(a => (a.Key, a.RootId, Prefix: a.Folder + "\\")).ToList();
+        var found = new Dictionary<string, List<WorkSummary>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var work in works)
+        {
+            if (work.Kind != MediaKind.Image || work.ThumbnailPath is null)
+                continue;
+            foreach (var (key, rootId, prefix) in places)
+                if (work.RootId == rootId && work.SourcePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    (found.TryGetValue(key, out var pictures) ? pictures : found[key] = []).Add(work);
+        }
+        var covers = new Dictionary<string, WorkSummary>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, _, prefix) in places)
+            if (found.TryGetValue(key, out var pictures)
+                && WorkDetector.AudioCoverOf(pictures.OrderBy(w => w.SourcePath, NaturalStringComparer.Instance), w => w.SourcePath[prefix.Length..]) is { } cover)
+                covers[key] = cover;
+        return covers;
+    }
+
+    // ---- 再生 ----
+
+    /// <summary>最後に聴いた曲と、その位置（どれも聴いていなければ null）。</summary>
+    private (WorkSummary Track, long PositionMs)? LastHeardIn(AlbumTracks album) =>
+        album.Tracks.Select(t => (Track: t, Progress: _library.GetProgress(t))).Where(t => t.Progress is not null).OrderByDescending(t => t.Progress!.UpdatedAt)
+            .Select(t => ((WorkSummary, long)?)(t.Track, t.Progress!.PositionMs ?? 0)).FirstOrDefault();
+
+    /// <summary>
+    /// フォルダーの曲を続けて流す。track を渡せばその曲から（なければ、最後に聴いた曲の続きか、最初の曲から）。位置は曲ごとに覚える。
+    /// </summary>
+    private async Task PlayAlbumAsync(AlbumTracks album, WorkSummary? track, bool fromStart, long? at = null)
+    {
+        await _variantSave;
+        await _progressSave;
+        var roots = _roots;
+        var request = ++_playerOpen;
+        var (items, from, position, error) = await Task.Run(() =>
+        {
+            var (entries, reason) = _library.ListAlbum(album, roots);
+            if (entries is null)
+                return (null, null, 0, reason);
+            var last = track is not null ? (track, _library.GetProgress(track)?.PositionMs ?? 0) : fromStart ? null : LastHeardIn(album);
+            var path = last is { } heard ? _library.FullPathOf(heard.Track, roots) : null;
+            var playlist = LibraryService.AlbumPlaylist(entries, _library.GetPreferredVariant(album.Lead), path);
+            return ((IReadOnlyList<PlaylistItem>?)playlist, path, last?.PositionMs ?? 0, playlist.Count == 0 ? "フォルダーの中に音声がありません" : null);
+        });
+        if (request != _playerOpen)
+            return; // あとから別の作品を開いた
+        if (error is not null || items is null)
+        {
+            StatusText = $"「{album.Album.Title}」を再生できません: {error}";
+            return;
+        }
+        var index = Math.Max(0, items.ToList().FindIndex(i => string.Equals(i.Path, from, StringComparison.OrdinalIgnoreCase)));
+        var start = fromStart ? 0 : (at ?? position) / 1000.0;
+        if (StartPlayer(RowFor(album.Lead), items, index, start, _ => 0, workAt: TrackFinder(album)))
+            Note(start > 0 || index > 0 ? $"「{album.Album.Title}」を {index + 1} 曲目の {PlayerViewModel.Clock(start)} から再生します{(at is null ? "（続きから）" : "")}" : $"「{album.Album.Title}」を再生します");
+    }
+
+    /// <summary>曲の場所から、その曲の作品を引く。</summary>
+    private Func<string, WorkSummary?> TrackFinder(AlbumTracks album)
+    {
+        var byPath = new Dictionary<string, WorkSummary>(StringComparer.OrdinalIgnoreCase);
+        foreach (var track in album.Tracks)
+            if (_library.FullPathOf(track, _roots) is { } path)
+                byPath[path] = track;
+        return byPath.GetValueOrDefault;
+    }
+
+    /// <summary>「続きから再生」に添える文。</summary>
+    private string? AlbumResumeText(AlbumTracks album, WorkSummary? track, IReadOnlyList<PlaylistItem> playlist, IReadOnlyList<RootStatus> roots)
+    {
+        if ((track is null ? LastHeardIn(album) : (track, _library.GetProgress(track)?.PositionMs ?? 0)) is not { } last || track is not null && last.PositionMs < 1000)
+            return null;
+        var path = _library.FullPathOf(last.Track, roots);
+        var index = playlist.ToList().FindIndex(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase));
+        return index < 0 ? null : ResumeText(new WorkProgress(index, last.PositionMs, default), playlist);
+    }
+}

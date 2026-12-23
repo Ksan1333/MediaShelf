@@ -18,7 +18,7 @@ public sealed partial class ShellViewModel
     private ShootWatcher? _shootWatcher;
     private Task? _shootLoop;
     private CancellationTokenSource? _shootStop;
-    private bool _checkShoots = true;
+    private bool _checkShoots = true, _canWatchShoots;
 
     public bool IsShootPage => SelectedNav?.IsShoot == true;
 
@@ -45,18 +45,21 @@ public sealed partial class ShellViewModel
 
     internal void StartShootWatch(TimeSpan? firstDelay = null, ShootWatcher? watcher = null)
     {
-        if (IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory) || !IsFeatureOn(Feature.Comike))
+        if (IsDetachedWindow || string.IsNullOrEmpty(_dataDirectory))
             return;
+        _canWatchShoots = true;
         _shootStop?.Cancel();
+        if (!IsFeatureOn(Feature.Comike))
+            return; // 機能を入れたら始める
         _shootWatcher = watcher ?? Shoots;
         _shootStop = new CancellationTokenSource();
         _shootLoop = WatchShootsAsync(firstDelay ?? TimeSpan.FromSeconds(150), _shootStop.Token);
     }
 
-    /// <summary>設定を変えた・作者を登録した: 結び付け直す。</summary>
+    /// <summary>設定を変えた・作者を登録した・機能を入れた（切った）: 結び付け直す（切ったときは止める）。</summary>
     internal void RestartShoots()
     {
-        if (_shootLoop is not null)
+        if (_canWatchShoots)
             StartShootWatch(TimeSpan.FromSeconds(30));
     }
 
@@ -89,7 +92,7 @@ public sealed partial class ShellViewModel
             if (await Task.Run(() => watcher.CheckAsync(force, ct), ct))
                 await LoadShootsAsync();
         }
-        catch (Exception ex) when (ex is DbException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception ex) when (!ct.IsCancellationRequested) // 1 回の失敗で、次に起動するまで止めない
         {
             CrashLog.Write($"撮影会の日程を読めなかった: {ex.Message}");
         }

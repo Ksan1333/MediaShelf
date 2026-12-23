@@ -15,7 +15,7 @@ const FONT = (px, weight = 700) => `${weight} ${px}px "Hiragino Sans", "Noto San
 
 let cur = null;
 let shownDay = 1;           // 図は 1 日ずつ。一覧が「すべて」の日でも、図の日だけを替える
-const kept = new Map();     // ホールごとの、前に見ていた所 { x, y, z }（詳しい画面から戻ったとき、同じ所を出す）
+const kept = new Map();     // 回とホールごとの、前に見ていた所 { x, y, z }（詳しい画面から戻ったとき、同じ所を出す）
 
 export function closeComikeMap() { cur?.close(); cur = null; }
 
@@ -29,7 +29,7 @@ export function openComikeMap(params) {
   showDay(circle?.day ?? (V.day === ALL_DAYS ? (comike.board.days.some((d) => d.day === Number(params.get('d'))) ? Number(params.get('d')) : most()) : V.day));
   const halls = comike.board.halls.map((x) => x.id);
   const busiest = () => halls.map((id) => [id, comike.board.circles.filter((c) => c.mark && c.day === shownDay && c.hall === id).length]).sort((a, b) => b[1] - a[1])[0][0];
-  const hall = circle?.hall ?? (halls.includes(params.get('h')) ? params.get('h') : V.hall || busiest());
+  const hall = circle?.hall ?? (halls.includes(params.get('h')) ? params.get('h') : halls.includes(V.hall) ? V.hall : busiest());
   cur = new MapScreen(hall, circle, params.get('see') !== '1');
 }
 
@@ -45,6 +45,7 @@ const cssColor = (name) => getComputedStyle(document.documentElement).getPropert
 class MapScreen {
   constructor(hall, circle, zoomTo) {
     this.hall = hall;
+    this.event = comike.board.event;
     this.sel = circle;
     this.zoomTo = zoomTo && circle;
     this.z = 1; this.x = 0; this.y = 0;
@@ -85,7 +86,7 @@ class MapScreen {
     document.removeEventListener('keydown', this.onKey);
     this.el.remove();
   }
-  keep() { if (this.map) kept.set(this.hall, { x: this.x, y: this.y, z: this.z, fitted: this.fitted }); }
+  keep() { if (this.map) kept.set(`${this.event} ${this.hall}`, { x: this.x, y: this.y, z: this.z, fitted: this.fitted }); }
 
   /** ホールの配置図を読んで出す */
   async load() {
@@ -105,7 +106,7 @@ class MapScreen {
     this.map = map;
     this.shapes = null;
     this.size();
-    const at = kept.get(hall);
+    const at = kept.get(`${this.event} ${hall}`);
     if (this.zoomTo) { this.showAt(this.sel, Math.max(30 / map.desk, this.fitZoom)); this.zoomTo = null; }
     else if (at) { Object.assign(this, at); if (this.fitted) this.fit(); }
     else this.fit();

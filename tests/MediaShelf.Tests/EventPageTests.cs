@@ -76,6 +76,26 @@ public sealed class EventPageTests : IDisposable
         Assert.Null(shell.WantedEvent);
     });
 
+    /// <summary>裏の見張りが一覧を取り直したら、次に開いたときに新しい場所で出す。書きかけのメモは残す。</summary>
+    [Fact]
+    public void ListTakenAgainInTheBackground_IsReadOnTheNextOpen() => UiThread.Run(async () =>
+    {
+        DemoComike.WriteOther(_library.Store, Folder);
+        var (page, _) = Open(_library.Open());
+        await page.ReloadAsync();
+        UiThread.Layout(page, 1200, 800);
+        var entry = page.Shown.First(e => e.IsFavorite);
+        page.Select(entry);
+        Find<TextBox>(page, "MemoBox").Text = "新刊 2 冊";
+
+        var list = Directory.EnumerateFiles(new ComikeFiles(Root, DemoComike.OtherEvent).Folder, "*.json", SearchOption.AllDirectories).Single(f => File.ReadAllText(f).Contains(entry.Circle.Place, StringComparison.Ordinal));
+        File.WriteAllText(list, File.ReadAllText(list).Replace($"\"{entry.Circle.Place}\"", "\"Z99a\"", StringComparison.Ordinal));
+        File.SetLastWriteTime(list, DateTime.Now.AddMinutes(1));
+        await page.ReloadAsync();
+        Assert.Same(entry, page.Selected);
+        Assert.Equal(("Z99a", "Z99a", "新刊 2 冊", "新刊 2 冊"), (entry.Circle.Place, Find<TextBlock>(page, "PlaceText").Text, entry.Memo, Find<TextBox>(page, "MemoBox").Text));
+    });
+
     [Fact]
     public void Menu_IsSaved_ShownOnTheCircle_AndRemoved() => UiThread.Run(async () =>
     {
@@ -187,6 +207,22 @@ public sealed class EventPageTests : IDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("", Encoding.UTF8), RequestMessage = request });
+    }
+
+    /// <summary>機能をあとから入れると、起動し直さずに結び付ける。</summary>
+    [Fact]
+    public async Task TurningTheFeatureOnLater_LinksAuthors()
+    {
+        DemoComike.WriteOther(_library.Store, Folder);
+        var shell = _library.Open();
+        Assert.True(shell.SetFeature(Core.Features.Feature.Comike, false));
+        shell.StartEventWatch(TimeSpan.FromHours(1), new EventWatcher(_library.Data, new NoWeb()));
+        await shell.EventRound;
+        Assert.Empty(shell.EventState.Links);
+        Assert.True(shell.SetFeature(Core.Features.Feature.Comike, true));
+        await shell.EventRound;
+        Assert.NotEmpty(shell.EventState.Links);
+        shell.SetFeature(Core.Features.Feature.Comike, false); // 切ると、調べるのも止まる
     }
 
     [Fact]

@@ -563,6 +563,7 @@ public sealed partial class ShellViewModel : ObservableObject
         ? Works.Count == 0 ? $"{_folders.Count:N0} フォルダー" : $"{_folders.Count:N0} フォルダー・{Works.Count:N0} ファイル" // v0.78.0: 作品がない階層では「0 件」を出さない
         : IsTreeView ? TreeCountText() // 2026-11-22: フォルダーの階層は「N フォルダー・M 件（全 K 件）」
         : IsInGroup ? $"{OpenGroupLabel}: {Items.Count:N0} 件（全 {Works.Count:N0} 件）"
+        : _hasAlbumCards ? $"{Items.Count:N0} 件（1 曲ずつ数えると {Works.Count:N0} 件）"
         : Items.Count > 0 && Items[0] is GroupCard ? $"{Items.Count:N0} グループ・{Works.Count:N0} 件"
         : IsFolderMode ? $"{Works.Count:N0} ファイル"
         : $"{Works.Count:N0} 件") + (IsMultiSelected ? $"（{SelectionCount:N0} 件を選択中）" : "");

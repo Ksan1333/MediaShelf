@@ -75,6 +75,7 @@ public partial class ComikePage : UserControl
     ComikeThumbnails thumbnails;
 
     IReadOnlyList<ComikeCircle> circles = [];
+    DateTime? circlesAt; // 出している一覧を取った日時（裏の見張りが取り直したら、次に開いたとき読み直す）
     Dictionary<long, ComikeCircle> byId = [];
     ILookup<string, ComikeCircle>? byPlaceText;
     readonly Dictionary<long, ComikeEntry> entries = [];
@@ -353,20 +354,22 @@ public partial class ComikePage : UserControl
     /// <summary>お気に入り・作者・コミケラボのデータを裏で読み、画面に出す。</summary>
     public async Task ReloadAsync()
     {
+        SaveMemo(); // 書いている途中のメモを、読み直した中身で消さない
         var version = ++reloadVersion;
         var wanted = shell.TakeWantedEvent();
         if (wanted is { Event: var id } && !id.Equals(comike.Id, StringComparison.OrdinalIgnoreCase))
             SwitchTo(id);
-        var (current, needCircles) = (files, circles.Count == 0);
+        var (current, have, haveAt) = (files, circles, circlesAt);
         Loading.Text = "読み込んでいます…";
         Loading.IsActive = !loaded;
-        (List<ComikeFavorite> Favorites, List<CreatorSummary> Creators, IReadOnlyList<ComikeCircle> Circles, List<(CreatorSummary Creator, ComikeCircle Circle)> Attending) data;
+        (List<ComikeFavorite> Favorites, List<CreatorSummary> Creators, IReadOnlyList<ComikeCircle> Circles, DateTime? At, List<(CreatorSummary Creator, ComikeCircle Circle)> Attending) data;
         try
         {
             data = await Run(() =>
             {
-                var (saved, creators, all) = (store.GetComikeFavorites(current.EventId), store.GetCreators(), needCircles && current.HasData ? current.LoadCircles() : circles);
-                return (saved, creators, all, ComikeCreators.Attending(creators, all.Count > 0 ? all : [.. saved.Select(f => f.Circle)], store.GetWrongEventLinks(current.EventId)));
+                var at = current.FetchedAt;
+                var (saved, creators, all) = (store.GetComikeFavorites(current.EventId), store.GetCreators(), at is not null && (have.Count == 0 || at != haveAt) ? current.LoadCircles() : have);
+                return (saved, creators, all, at, ComikeCreators.Attending(creators, all.Count > 0 ? all : [.. saved.Select(f => f.Circle)], store.GetWrongEventLinks(current.EventId)));
             });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or System.Text.Json.JsonException or Microsoft.Data.Sqlite.SqliteException)
@@ -382,6 +385,7 @@ public partial class ComikePage : UserControl
             return;
         if (wanted is not null)
             (ShowKnown.IsChecked, SearchBox.Text) = (true, "");
+        circlesAt = data.At;
         Apply(data.Favorites, data.Creators, data.Circles, data.Attending);
         Loading.IsActive = false;
         if (wanted is { Circle: { } circle } && circles.FirstOrDefault(c => c.Id == circle) is { } found)
@@ -411,6 +415,10 @@ public partial class ComikePage : UserControl
             HasGenres = all.Any(c => c.Genre.Length > 0);
             byId = all.ToDictionary(c => c.Id);
             byPlaceText = null;
+            maps.Clear();
+            foreach (var (id, entry) in entries)
+                if (byId.TryGetValue(id, out var circle) && !ReferenceEquals(circle, entry.Circle))
+                    entry.Update(circle);
         }
         var byCreator = creators.ToDictionary(c => c.Id);
         foreach (var entry in favorites.Concat(known))
@@ -1513,7 +1521,8 @@ public partial class ComikePage : UserControl
                 return;
             if (circles.Count == 0)
             {
-                circles = await Run(files.LoadCircles);
+                var current = files;
+                (circles, circlesAt) = await Run(() => (current.LoadCircles(), current.FetchedAt));
                 HasGenres = circles.Any(c => c.Genre.Length > 0);
                 byId = circles.ToDictionary(c => c.Id);
             }
@@ -1542,7 +1551,7 @@ public partial class ComikePage : UserControl
         files = new ComikeFiles(root, eventId);
         comike = files.Info;
         thumbnails = createThumbnails(files);
-        (circles, byId, byPlaceText, favorites, known, shown, loaded) = ([], [], null, [], [], [], false);
+        (circles, circlesAt, byId, byPlaceText, favorites, known, shown, loaded) = ([], null, [], null, [], [], [], false);
         entries.Clear();
         pictured.Clear();
         maps.Clear();
@@ -1572,7 +1581,7 @@ public partial class ComikePage : UserControl
             if (!ReferenceEquals(current, files))
                 return false;
             maps.Clear();
-            circles = await Run(current.LoadCircles);
+            (circles, circlesAt) = await Run(() => (current.LoadCircles(), current.FetchedAt));
             HasGenres = circles.Any(c => c.Genre.Length > 0);
             byId = circles.ToDictionary(c => c.Id);
             byPlaceText = null;

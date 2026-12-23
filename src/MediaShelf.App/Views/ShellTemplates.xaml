@@ -371,7 +371,7 @@
                     <!-- フォルダーの印と件数（右下） -->
                     <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="6" Style="{StaticResource ThumbBadge}">
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock FontFamily="{StaticResource IconFont}" Text="&#xE8B7;" FontSize="12" VerticalAlignment="Center"
+                            <TextBlock FontFamily="{StaticResource IconFont}" Text="{Binding BadgeGlyph}" FontSize="12" VerticalAlignment="Center"
                                        Foreground="White" />
                             <TextBlock Text="{Binding Count, StringFormat={}{0:N0}}" Margin="4,0,0,0" FontSize="12" FontWeight="Medium"
                                        Foreground="White" VerticalAlignment="Center" />
@@ -380,7 +380,7 @@
                     <!-- v0.72.0: 左上の「グループ」「メディア」の札はなくした（右下のフォルダーの印と件数で分かる） -->
                 </Grid>
                 <StackPanel Margin="4,6,4,6">
-                    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
+                    <TextBlock x:Name="Name" Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}"
                                FontSize="{Binding Data.CardTitleFontSize, Source={StaticResource Shell}}" />
                     <TextBlock Text="{Binding Subtitle}" Margin="0,1,0,0" Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis"
                                FontSize="{Binding Data.CardSubtitleFontSize, Source={StaticResource Shell}}" />
@@ -388,6 +388,15 @@
             </StackPanel>
         </Border>
         <DataTemplate.Triggers>
+            <!-- 1 曲ずつの音声が並ぶフォルダー: 作品のカードと同じ、2 行までの題名 -->
+            <DataTrigger Binding="{Binding IsAlbum}" Value="True">
+                <Setter TargetName="Name" Property="TextWrapping" Value="Wrap" />
+                <Setter TargetName="Name" Property="LineStackingStrategy" Value="BlockLineHeight" />
+                <Setter TargetName="Name" Property="LineHeight" Value="{Binding Data.CardTitleLineHeight, Source={StaticResource Shell}}" />
+                <Setter TargetName="Name" Property="Height" Value="{Binding Data.CardTitleHeight, Source={StaticResource Shell}}" />
+                <Setter TargetName="Glyph" Property="Text" Value="&#xE8D6;" />
+                <Setter TargetName="Glyph" Property="Foreground" Value="{DynamicResource MutedBrush}" />
+            </DataTrigger>
             <DataTrigger Binding="{Binding Cover.HasThumbnail}" Value="True">
                 <Setter TargetName="Glyph" Property="Visibility" Value="Collapsed" />
                 <Setter TargetName="Photo" Property="Visibility" Value="Visible" />

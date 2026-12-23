@@ -166,6 +166,25 @@ public sealed class ShopNewsTests : IDisposable
         shell.CheckShopNews = false;
     }
 
+    /// <summary>「調べる」を切ったまま起動して、あとから入れても、起動し直さずに始まる。</summary>
+    [Fact]
+    public async Task TurningItOnLater_StartsWithoutRestarting()
+    {
+        Collect().SaveCreator(null, Author("架空の作家", Booth));
+        var page = Item(10);
+        var web = new FakeShops(_ => (HttpStatusCode.OK, page));
+        await Watcher(web).CheckAsync([Booth], adult: false, null, CancellationToken.None);
+        (page, _now) = (Item(11) + page, _now.AddDays(1));
+        await Watcher(web).CheckAsync([Booth], adult: false, null, CancellationToken.None);
+        var shell = Shell();
+        shell.CheckShopNews = false;
+        shell.StartShopNewsWatch(TimeSpan.FromHours(1), Watcher(web)); // 切ってあるので、始まらない
+        Assert.Empty(shell.ShopNews);
+        shell.CheckShopNews = true;
+        await WaitFor(() => shell.ShopNews.Count == 1);
+        shell.CheckShopNews = false;
+    }
+
     private static async Task WaitFor(Func<bool> done)
     {
         for (var i = 0; i < 200 && !done(); i++)

@@ -70,14 +70,17 @@ public sealed partial class ShellViewModel
 
     /// <summary>作品の中身（音声のメニュー）を広げる。開いた直後の音声と、右クリックの「中身を表示」。まだ再生しない。</summary>
     [RelayCommand]
-    private async Task ShowContentsAsync(WorkRow? row)
+    private Task ShowContentsAsync(WorkRow? row) => ShowContentsAsync(row, wholeAlbum: false);
+
+    /// <param name="wholeAlbum">1 曲ずつの作品が並ぶフォルダーのカードを開いた（曲を開いたときは、その曲を選んでおく）。</param>
+    private async Task ShowContentsAsync(WorkRow? row, bool wholeAlbum)
     {
         if (row is null && SelectedItem is WorkRow selected)
             row = selected;
         if (row is null || !HasContents(row.Work))
             return;
         using var loading = BeginLoading($"「{row.Title}」の中身を読み込んでいます…");
-        if (await LoadContentsAsync(row))
+        if (await LoadContentsAsync(row, wholeAlbum))
             IsSheetExpanded = true;
     }
 
@@ -99,9 +102,9 @@ public sealed partial class ShellViewModel
         await ShowContentsAsync(row);
     }
 
-    private async Task<bool> LoadContentsAsync(WorkRow row)
+    private async Task<bool> LoadContentsAsync(WorkRow row, bool wholeAlbum = true)
     {
-        if (await BuildContentsAsync(row) is not { } contents)
+        if (await BuildContentsAsync(row, wholeAlbum: wholeAlbum) is not { } contents)
             return false;
         UseContents(contents);
         return true;
@@ -116,16 +119,28 @@ public sealed partial class ShellViewModel
         _ = contents.LoadLengthsAsync();
     }
 
-    private async Task<WorkContentsViewModel?> BuildContentsAsync(WorkRow row, bool quiet = false)
+    private async Task<WorkContentsViewModel?> BuildContentsAsync(WorkRow row, bool quiet = false, bool wholeAlbum = true)
     {
+        var album = AlbumOf(row.Work);
+        var opened = album is null || wholeAlbum ? null : row.Work;
+        if (album is not null)
+            row = RowFor(album.Lead);
         var work = row.Work;
         var roots = _roots;
-        var (entries, error, progress, playlist, preferred) = await Task.Run(() =>
+        if (album is not null)
+            await _progressSave;
+        var (entries, error, resume, preferred) = await Task.Run(() =>
         {
+            if (album is not null)
+            {
+                var (all, problem) = _library.ListAlbum(album, roots);
+                var version = _library.GetPreferredVariant(work);
+                return (all, problem, all is null ? null : AlbumResumeText(album, opened, LibraryService.AlbumPlaylist(all, version, opened is null ? null : _library.FullPathOf(opened, roots)), roots), version);
+            }
             var (list, reason) = _library.ListContents(work, roots);
             if (work.Unit == WorkUnit.File && list is [{ ZipEntry: null, Category: FileCategory.Audio } track])
                 list = [track, .. LibraryService.FilesBeside(track.FullPath)]; // 1 曲だけの作品でも、隣の台本や画像を一緒に見られるように
-            return (list, reason, list is null ? null : _library.GetProgress(work), list is null ? null : _library.OpenPlaylist(work, roots).Items,
+            return (list, reason, list is null ? null : ResumeText(_library.GetProgress(work), _library.OpenPlaylist(work, roots).Items),
                 list is null ? null : _library.GetPreferredVariant(work));
         });
         if (entries is null)
@@ -136,13 +151,13 @@ public sealed partial class ShellViewModel
         }
         var contents = new WorkContentsViewModel(row, entries) 
         {
-            ResumeText = ResumeText(progress, playlist), PreferredVariant = preferred, TextSize = _readingTextSize, AllowsTranscribe = IsFeatureOn(Feature.Transcripts),
+            AlbumTitle = album?.Album.Title, ResumeText = resume, PreferredVariant = preferred, TextSize = _readingTextSize, AllowsTranscribe = IsFeatureOn(Feature.Transcripts),
             Transcript = path => ReadTranscript(path), ShowsCaptions = ShowsCaptions, ReadLengths = _library.ReadLengths,
         };
         contents.DefaultVariantRequested += variant =>
         {
             _variantSave = Task.Run(() => _library.SetPreferredVariant(work, variant));
-            var said = $"「{row.Title}」は「{variant}」を既定の版にしました（続きから再生・最初から再生で流します）";
+            var said = $"「{contents.Title}」は「{variant}」を既定の版にしました（続きから再生・最初から再生で流します）";
             if (contents.IsTracksTab)
                 Note(said); // 版のボタンを押しただけなので、見れば分かる
             else
@@ -162,7 +177,9 @@ public sealed partial class ShellViewModel
         };
         contents.TranscribeRequested += (tracks, english) => _ = TranscribeContentsAsync(tracks, english);
         contents.FileActionRequested += (action, nodes) => _ = ContentFileActionAsync(contents, action, nodes);
-        contents.PlayWorkRequested += fromStart => _ = OpenPlayerAsync(row, fromStart);
+        contents.PlayWorkRequested += fromStart => _ = AlbumOf(row.Work) is { } tracks ? PlayAlbumAsync(tracks, opened, fromStart) : OpenPlayerAsync(row, fromStart);
+        if (opened is not null && _library.FullPathOf(opened, roots) is { } path)
+            contents.PickTrack(path);
         return contents;
     }
 
@@ -221,6 +238,12 @@ public sealed partial class ShellViewModel
     {
         if (_players is null || items.Count == 0)
             return;
+        if (AlbumOf(row.Work) is { } album)
+        {
+            if (StartPlayer(RowFor(album.Lead), items, index, seconds, _ => 0, paused, TrackFinder(album)) && !quiet)
+                Note($"「{album.Album.Title}」の {items[index].Title} を再生します");
+            return;
+        }
         var roots = _roots;
         var (defaults, _) = await Task.Run(() => _library.OpenPlaylist(row.Work, roots));
         var lookup = (defaults ?? []).Select((item, i) => (item.Path, i))

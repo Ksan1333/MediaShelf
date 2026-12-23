@@ -413,6 +413,43 @@ public sealed class TranscriptTests : IDisposable
         Assert.Contains("文字に起こしました", shell.StatusText);
     }
 
+    /// <summary>スマホの音声の画面の「字幕」：曲を 1 つ聞き取り、進みを答え、終わったら字幕を渡す（2026-12-24）。</summary>
+    [Fact]
+    public async Task Phone_AsksForOneTrack_AndFollowsTheProgress()
+    {
+        var shell = TestShell.Flat(new ShellViewModel(_library, new ShellFileOpener(_ => null), new WpfDialogService(), settings: new ViewSettingsStore(_temp.Combine("data", "settings.json"))));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        var voice = shell.Works.First(w => w.Work.Kind == MediaKind.Audio && w.Work.Unit == WorkUnit.Folder);
+        var path = _library.OpenPlaylist(voice.Work, _library.GetRoots()).Items![0].Path;
+        async Task<MediaShelf.Remote.Desk.DeskReply> Hear(bool start) =>
+            (await shell.AnswerPhoneAsync(new("hear", new() { ["path"] = path, ["start"] = start }, false)))!;
+
+        shell.SetFeature(Feature.Transcripts, false);
+        Assert.Contains("設定", (string)(await Hear(true)).Json["message"]!);
+        shell.SetFeature(Feature.Transcripts, true);
+        shell.IsWhisperInstalled = true;
+        Assert.False((bool)(await Hear(false)).Json["hearing"]!); // 様子を聞くだけでは、始めない
+        Assert.Empty(_fake.Heard);
+
+        using var hold = new ManualResetEventSlim();
+        _fake.While = _ => hold.Wait(TimeSpan.FromSeconds(20));
+        var first = await Hear(true);
+        Assert.Equal(200, first.Status);
+        Assert.True((bool)first.Json["hearing"]!);
+        Assert.True(shell.IsPhoneBusy); // 窓を出さない本体を、途中で終わらせない
+        Assert.True((bool)(await Hear(true)).Json["hearing"]!); // 2 度押しても、1 回だけ
+        hold.Set();
+        for (var i = 0; i < 400 && (shell.IsTranscribing || shell.IsPhoneBusy); i++)
+            await Task.Delay(25);
+        Assert.False((bool)(await Hear(false)).Json["hearing"]!);
+        Assert.False(shell.IsPhoneBusy);
+        Assert.Single(_fake.Heard);
+        using var shelf = new MediaShelf.App.Remote.LibraryShelf(_library, new CatalogDatabase(_temp.Combine("data", "library.db")), AppComposition.CreateThumbnails(_temp.Combine("data")), _temp.Combine("cache"));
+        Assert.NotEmpty(shelf.Transcript(path));
+        Assert.Equal(MediaShelf.Remote.Shelf.ShelfWords.Rough, shelf.WordsOf(path)); // 偽物は言葉の時刻を返さない
+    }
+
     /// <summary>R18 の作品だけ、言葉と書き方の手がかりを渡して、聞き違いを直し ♡ を付ける（2026-12-21）。</summary>
     [Fact]
     public async Task AdultWorks_GetTheAdultWording_OthersDoNot()

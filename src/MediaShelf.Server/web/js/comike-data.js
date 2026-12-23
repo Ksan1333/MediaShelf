@@ -53,7 +53,10 @@ async function readFiles() {
 
 /** 選んだ回（選んでいなければ空。PC が、これから開かれるいちばん近い回を返す） */
 const chosen = () => store.get('comike.event', '');
-const boardPath = () => (chosen() ? `/api/comike?event=${encodeURIComponent(chosen())}` : '/api/comike');
+const boardOf = (event) => `/api/comike?event=${encodeURIComponent(event)}`;
+const boardPath = () => (chosen() ? boardOf(chosen()) : '/api/comike');
+/** 一覧を端末に入れる。回を選ばずに開いた分は、その回の名前でも入れる（ほかの回を見たあと、会場で選び直しても開ける） */
+const keepBoardData = (path, data) => { keep(path, data); if (path !== boardOf(data.event)) keep(boardOf(data.event), data); };
 const allPath = (b) => `/api/comike/all?v=${encodeURIComponent(b.dataVersion)}&${eventQuery()}`;
 const mapPath = (b, hall) => `/api/comike/map/${hall}?v=${encodeURIComponent(b.dataVersion)}&${eventQuery()}`;
 
@@ -68,15 +71,18 @@ export function chooseEvent(id) {
 export async function loadBoard() {
   await readFiles();
   let data = null;
+  const path = boardPath();
   comike.why = '';
   if (net.canReadComike) {
-    try { data = await request('GET', boardPath().slice('/api/'.length)); } catch (e) {
+    try { data = await request('GET', path.slice('/api/'.length)); } catch (e) {
+      if (path !== boardPath()) return loadBoard();
       comike.why = e.message;
       if (e.status === 404 && chosen()) { chooseEvent(''); return loadBoard(); }   // PC で消した回
     }
-    if (data) keep(boardPath(), data);
+    if (path !== boardPath()) return loadBoard();   // 読んでいる間に、ほかの回へ切り替えた
+    if (data) keepBoardData(path, data);
   }
-  if (!data && !comike.board) data = await kept(boardPath());
+  if (!data && !comike.board) data = await kept(path);
   if (!data) return !!comike.board;
   comike.board = data;
   comike.byId = new Map(data.circles.map((c) => [c.id, c]));
@@ -142,7 +148,7 @@ export async function saveForVenue() {
   let missed = 0;
   try {
     const cache = await caches.open(CACHE);
-    const want = new Set([boardPath()]);
+    const want = new Set([boardPath(), boardOf(b.event)]);
     if (b.allCount) want.add(allPath(b));
     if (b.dataVersion) for (const h of b.halls) want.add(mapPath(b, h.id));
     if (pictures) for (const c of b.circles) {
@@ -175,6 +181,7 @@ export async function saveForVenue() {
     store.set('comike.saved', { at: Date.now(), event: b.event, missed, pictures: pictures || !!savedInfo()?.pictures });
     try { navigator.storage?.persist?.(); } catch { /* 頼めなくても保存はできる */ }
   } catch { missed++; } finally { comike.saving = null; changed(); }
+  if (comike.board && comike.board.event !== b.event) await saveForVenue();   // 保存している間に切り替えた回
 }
 
 // ---------- 印とメモ ----------
@@ -251,7 +258,7 @@ export function changeCircle(c, change) {
 }
 let keepTimer = null, sendTimer = null, sending = false, stuck = false;
 /** 端末に保存した一覧も新しくする（続けて変えたら、まとめて 1 回） */
-function keepBoard() { clearTimeout(keepTimer); keepTimer = setTimeout(() => { if (comike.board) keep(boardPath(), comike.board); }, 600); }
+function keepBoard() { clearTimeout(keepTimer); keepTimer = setTimeout(() => { if (comike.board) keepBoardData(boardPath(), comike.board); }, 600); }
 
 /** ためた変更を PC へ送る。つながらなければ残しておく */
 export async function sendChanges() {

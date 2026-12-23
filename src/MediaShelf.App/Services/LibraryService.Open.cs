@@ -179,6 +179,57 @@ public sealed partial class LibraryService
         return entries.Count == 0 ? (null, "フォルダーの中にファイルがありません") : (entries, null);
     }
 
+    /// <summary>1 曲ずつの作品が並ぶフォルダーの中身: 曲と、フォルダーの中（下も）の画像・台本・字幕・PDF。</summary>
+    internal (IReadOnlyList<ContentEntry>? Entries, string? Error) ListAlbum(AlbumTracks album, IReadOnlyList<RootStatus> roots)
+    {
+        if (RootPathOf(album.Lead, roots) is not { } rootPath)
+            return (null, "ドライブが接続されていません");
+        var folder = Path.Combine(rootPath, album.Album.Folder);
+        var entries = new List<ContentEntry>();
+        foreach (var track in album.Tracks)
+        {
+            var file = new FileInfo(Path.Combine(rootPath, track.SourcePath));
+            if (file.Exists)
+                entries.Add(new(Path.GetRelativePath(folder, file.FullName), file.Length, file.FullName));
+        }
+        if (entries.Count == 0)
+            return (null, "曲のファイルが見つかりません。再走査してください");
+        try
+        {
+            var beside = new DirectoryInfo(folder).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 4 }).Take(5000)
+                .Where(f => FileClassifier.Classify(f.Name) is FileCategory.Image or FileCategory.Pdf || ViewModels.WorkContentsViewModel.IsTextFile(f.Name)).ToList();
+            if (beside.Count > MostBeside)
+            {
+                var names = album.Tracks.Select(t => Path.GetFileNameWithoutExtension(t.SourcePath)).ToList();
+                beside = [.. beside.Where(f => names.Exists(n => f.Name.StartsWith(n, StringComparison.OrdinalIgnoreCase)))];
+            }
+            entries.AddRange(beside.Select(f => new ContentEntry(Path.GetRelativePath(folder, f.FullName), f.Length, f.FullName)));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 曲だけ並べる
+        }
+        return (entries, null);
+    }
+
+    /// <summary>
+    /// フォルダーの曲の並び。版の選び方はフォルダーで 1 作品のものと同じ。track（流したい曲）がその版になければ、その曲と同じフォルダーの曲にする。
+    /// </summary>
+    internal static IReadOnlyList<PlaylistItem> AlbumPlaylist(IReadOnlyList<ContentEntry> entries, string? preferred, string? track = null)
+    {
+        var audio = entries.Where(e => e.Category == FileCategory.Audio).DistinctBy(e => e.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(e => e.RelativePath, e => e.FullPath, StringComparer.OrdinalIgnoreCase);
+        var names = PlaylistOrder.PreferMp3(audio.Keys).Order(NaturalStringComparer.Instance).ToList();
+        List<string> kept = [.. PlaylistOrder.FirstVariant(names, preferred).Select(i => names[i])];
+        if (track is not null && !kept.Exists(n => string.Equals(audio[n], track, StringComparison.OrdinalIgnoreCase))
+            && audio.FirstOrDefault(a => string.Equals(a.Value, track, StringComparison.OrdinalIgnoreCase)).Key is { } wanted)
+        {
+            var place = Path.GetDirectoryName(wanted);
+            kept = [.. audio.Keys.Where(n => string.Equals(Path.GetDirectoryName(n), place, StringComparison.OrdinalIgnoreCase)).Order(NaturalStringComparer.Instance)];
+        }
+        return [.. kept.Select(n => new PlaylistItem(audio[n], n.Replace(Path.DirectorySeparatorChar.ToString(), " / ", StringComparison.Ordinal)))];
+    }
+
     /// <summary>隣のファイルがこれより多ければ、曲と同じ名前のものだけにする（いろいろなものを入れたフォルダー）。</summary>
     private const int MostBeside = 200;
 

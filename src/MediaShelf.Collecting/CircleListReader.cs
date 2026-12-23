@@ -63,6 +63,8 @@ public static partial class CircleListReader
                 foreach (var item in doc.RootElement.EnumerateArray())
                     if (item.ValueKind == JsonValueKind.Object && RowOf(item) is { } row) rows.Add(row);
                 if (rows.Count > best.Count) best = rows;
+                if (rows.Count > 0) // 読めた一覧の中を、もう一度読まない
+                    at = DataStart().Match(text, at.Index + Encoding.UTF8.GetCharCount(bytes, 0, (int)reader.BytesConsumed) - 1);
             }
             catch (JsonException)
             {
@@ -109,7 +111,7 @@ public static partial class CircleListReader
         var tables = TableStart().IsMatch(text)
             ? TableStart().Split(text).Skip(1).Select(t => (IReadOnlyList<List<Cell>>)[.. Rows().Matches(t).Select(r => Cells().Matches(r.Groups[1].Value).Select(c => CellOf(c.Groups[1].Value)).ToList())]).ToList()
             : [[.. text.Split('\n').Select(line => line.TrimEnd('\r')).Where(line => line.Contains('\t') || line.Contains(','))
-                .Select(line => (line.Contains('\t') ? line.Split('\t') : line.Split(',')).Select(c => CellOf(c.Trim().Trim('"'))).ToList())]];
+                .Select(line => SplitCells(line).Select(c => CellOf(c.Trim())).ToList())]];
         var found = new List<Row>();
         IReadOnlyList<Role> last = [];
         foreach (var table in tables)
@@ -137,6 +139,35 @@ public static partial class CircleListReader
             }
         }
         return found;
+    }
+
+    /// <summary>表計算の 1 行を分ける。「"」で囲んだ中の区切りでは分けず、「""」は「"」にする。</summary>
+    private static List<string> SplitCells(string line)
+    {
+        var separator = line.Contains('\t') ? '\t' : ',';
+        var cells = new List<string>();
+        var cell = new StringBuilder();
+        var quoted = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (line[i] == '"' && (quoted || cell.Length == 0))
+            {
+                if (quoted && i + 1 < line.Length && line[i + 1] == '"')
+                    cell.Append(line[i++]);
+                else
+                    quoted = !quoted;
+            }
+            else if (line[i] == separator && !(quoted && line.IndexOf('"', i) > 0))
+            {
+                cells.Add(cell.ToString());
+                cell.Clear();
+                quoted = false;
+            }
+            else
+                cell.Append(line[i]);
+        }
+        cells.Add(cell.ToString());
+        return cells;
     }
 
     /// <summary>見出しのない表: 場所の形の文字が半分より多い列が場所、残りのうち最初の、文字の入っている列が名前。</summary>

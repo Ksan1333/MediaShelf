@@ -48,7 +48,7 @@ public sealed partial class ShellViewModel
                 return;
             SaveSettings();
             if (value)
-                RestartShopNews();
+                StartShopNewsWatch(TimeSpan.FromSeconds(3)); // 切ったまま起動していても、ここから始める
             else
             {
                 _shopStop?.Cancel();

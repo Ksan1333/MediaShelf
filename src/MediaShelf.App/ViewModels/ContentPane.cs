@@ -15,7 +15,8 @@ public enum PaneKind { Jacket, Image, Text, Pages, Note }
 /// <summary>PDF の 1 ページ。画面に出たときに描く。</summary>
 public sealed partial class PdfPageItem(int number, double aspect, Func<int, BitmapSource?> draw) : ObservableObject
 {
-    private int _asked;
+    private bool _isShown;
+    private int _turn;
 
     public int Number => number;
 
@@ -29,20 +30,23 @@ public sealed partial class PdfPageItem(int number, double aspect, Func<int, Bit
     /// <summary>画面に出た: 裏で描く。</summary>
     public async Task ShowAsync()
     {
-        if (Interlocked.Exchange(ref _asked, 1) == 0)
-        {
-            if (await Task.Run(() => draw(number - 1)) is not { } image)
-                return;
-            Aspect = (double)image.PixelHeight / image.PixelWidth;
-            Image = image;
-        }
+        if (_isShown)
+            return;
+        _isShown = true;
+        var turn = ++_turn;
+        // 描く順番が来る前に画面から離れていれば、描かない（速く送っても、通り過ぎたページで待たせない）
+        if (await Task.Run(() => turn == Volatile.Read(ref _turn) ? draw(number - 1) : null) is not { } image || turn != _turn)
+            return;
+        Aspect = (double)image.PixelHeight / image.PixelWidth;
+        Image = image;
     }
 
     /// <summary>画面から離れた: 描いたものを手放す（ページの多い PDF でメモリを使いすぎない）。</summary>
     public void Drop()
     {
+        _turn++;
+        _isShown = false;
         Image = null;
-        Interlocked.Exchange(ref _asked, 0);
     }
 }
 

@@ -58,6 +58,9 @@ public class EventTests
         var copied = CircleListReader.Read("スペース\tサークル名\tペンネーム\tX\nA01a\t架空工房\t架空太郎\t@fic_one\nA01b\t架空の本棚\t架空花子\t");
         Assert.Equal([("A01a", "架空工房", "架空太郎", "fic_one"), ("A01b", "架空の本棚", "架空花子", null)], copied.Select(c => (c.Place, c.Name, c.Author, c.X)));
 
+        // 表計算の書き出し: 「"」で囲んだ中の「,」では分けない
+        var sheet = CircleListReader.Read("スペース,サークル名,ペンネーム\nA01a,\"架空工房, 別館\",架空太郎\nA01b,\"架空の\"\"本棚\"\"\",架空花子\n");
+        Assert.Equal([("A01a", "架空工房, 別館", "架空太郎"), ("A01b", "架空の\"本棚\"", "架空花子")], sheet.Select(c => (c.Place, c.Name, c.Author)));
         var typed = CircleListReader.Read("A01a 架空工房\nA01b 架空の本棚");
         Assert.Equal([("A01a", "架空工房"), ("A01b", "架空の本棚")], typed.Select(c => (c.Place, c.Name)));
 
@@ -172,9 +175,10 @@ public class EventTests
         using var db = new TestDb();
         var root = Path.Combine(db.Folder, "comike");
         var now = new DateTimeOffset(2026, 12, 23, 9, 0, 0, TimeSpan.FromHours(9));
-        var published = false;
+        var (published, broken) = (false, false);
         var site = new Site(url => url switch
         {
+            "https://www.comitia.co.jp/html/999.html" when broken => (HttpStatusCode.OK, "<p>終了しました</p>"),
             "https://www.comitia.co.jp/" => (HttpStatusCode.OK, "<a href='html/998.html'>前</a><a href='html/999.html'>次</a>"),
             "https://www.comitia.co.jp/html/999.html" => (HttpStatusCode.OK, "<b>日程</b>：2027年2月21日（日）11:00～16:00<br><b>場所</b>：架空の会場 東1ホール"),
             "https://www.comitia.co.jp/history/999list.html" when published => (HttpStatusCode.OK, Table(30)),
@@ -201,9 +205,11 @@ public class EventTests
         Assert.Equal((30, "架空の作者1", 30), (files.LoadCircles().Count, files.LoadCircles()[0].Author, files.LoadMap("all")!.Desks.Count));
 
         published = false; // ページが消えても、前の一覧は残す
+        broken = true; // 回のページの形が変わっても、日付と会場は残す
         now = now.AddDays(4);
         Assert.Empty((await Check()).Listed);
         Assert.Equal(30, new ComikeFiles(root, "COMITIA999").LoadCircles().Count);
+        Assert.Equal(("2027/2/21", "架空の会場 東1ホール"), new ComikeFiles(root, "COMITIA999").Info is var kept ? (kept.DateSpan, kept.Venue) : default);
     }
 
     [Fact]

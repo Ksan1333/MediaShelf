@@ -151,6 +151,11 @@ public sealed partial class ShellViewModel
             open.Resume();
             return;
         }
+        if (AlbumOf(work) is { } album)
+        {
+            await PlayAlbumAsync(album, work, fromStart, at);
+            return;
+        }
         if (work.Kind == MediaKind.Video)
             HoldSaves(OpeningLimit);
         _playerOpening = Stopwatch.GetTimestamp();
@@ -226,8 +231,9 @@ public sealed partial class ShellViewModel
     /// <summary>
     /// プレイヤーを作って再生を始める。resumeIndex は、この曲の一覧の何番目かを続きからの何曲目（作品の既定の一覧での番号）に直す
     /// （中身の画面でフォルダーの曲だけを流すとき。既定の一覧にない曲なら null で、位置は保存しない）。
+    /// workAt は、曲の場所からその曲の作品を引く（1 曲ずつの作品が並ぶフォルダー。位置と聴いた記録は、その曲に残す）。
     /// </summary>
-    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex, bool paused = false)
+    private bool StartPlayer(WorkRow row, IReadOnlyList<PlaylistItem> items, int index, double start, Func<int, int?> resumeIndex, bool paused = false, Func<string, WorkSummary?>? workAt = null)
     {
         var work = row.Work;
         var isVideo = work.Kind == MediaKind.Video;
@@ -257,7 +263,7 @@ public sealed partial class ShellViewModel
                 DisposeViewer(); // 読み込めてから切り替える（ビューアから動画へ移るときに一覧が見えない）
                 (_viewerList, _viewerListLabel) = kept;
             }
-            StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex, paused);
+            StartPlayerCore(row, media, items, index, start, isVideo, resumeIndex, paused, workAt);
             if (isVideo)
                 WatchOpening(Player!, _playerOpening is { } began && began < creating ? began : creating, creating, Stopwatch.GetTimestamp());
             _playerOpening = null;
@@ -266,15 +272,16 @@ public sealed partial class ShellViewModel
         {
             EndViewedSwap();
         }
-        SaveResume(work, resumeIndex(index), start); // 最後に開いた日時も残す
+        SaveResume(workAt?.Invoke(items[index].Path) ?? work, resumeIndex(index), start); // 最後に開いた日時も残す
         MarkPlayingInContents();
         return true;
     }
 
-    private void StartPlayerCore(WorkRow row, IMediaPlayer media, IReadOnlyList<PlaylistItem> items, int index, double start, bool isVideo, Func<int, int?> resumeIndex, bool paused)
+    private void StartPlayerCore(WorkRow row, IMediaPlayer media, IReadOnlyList<PlaylistItem> items, int index, double start, bool isVideo, Func<int, int?> resumeIndex, bool paused, Func<string, WorkSummary?>? workAt)
     {
         var work = row.Work;
-        var player = new PlayerViewModel(media, row.DisplayName, items, isVideo, index, start, paused,
+        WorkSummary At(int i) => workAt?.Invoke(items[i].Path) ?? work;
+        var player = new PlayerViewModel(media, workAt is null ? row.DisplayName : AudioAlbum.Of(work)?.Title ?? row.DisplayName, items, isVideo, index, start, paused,
             transcriptSubtitle: IsFeatureOn(Feature.Transcripts) ? _library.TranscriptSubtitleFile : null,
             sides: _players is { } players ? new(players.FindOnlySide, () => _library.GetBothSides(work), on => _library.SetBothSides(work, on)) : null) { Work = row, AutoNextWork = AutoNextWork };
         player.PlaylistFinished += () =>
@@ -282,7 +289,7 @@ public sealed partial class ShellViewModel
             if (AutoNextWork)
                 _ = OpenNeighborAsync(+1, auto: true);
         };
-        player.ProgressChanged += (i, seconds) => SaveResume(work, resumeIndex(i), seconds);
+        player.ProgressChanged += (i, seconds) => SaveResume(At(i), resumeIndex(i), seconds);
         player.WorkRequested += delta => _ = OpenNeighborAsync(delta);
         player.VolumeChanged += volume =>
         {
@@ -300,7 +307,14 @@ public sealed partial class ShellViewModel
             if (e.PropertyName is nameof(PlayerViewModel.IsPaused) or nameof(PlayerViewModel.IsFinished) or nameof(PlayerViewModel.Error))
                 TellJobConditions();
             if (e.PropertyName == nameof(PlayerViewModel.Index))
+            {
                 MarkPlayingInContents();
+                if (workAt is not null && ReferenceEquals(Player, player))
+                {
+                    EndPlaying();
+                    FollowPlaying(player, At(player.Index)); // 聴いた記録も、曲ごと
+                }
+            }
             else if (e.PropertyName == nameof(PlayerViewModel.AutoNextWork) && player.AutoNextWork != AutoNextWork)
             {
                 AutoNextWork = player.AutoNextWork; // 再生バーの「自動で次へ」
@@ -310,11 +324,15 @@ public sealed partial class ShellViewModel
         _playerWork = row;
         _playerTab = _activeTab;
         _resumeIndex = resumeIndex;
+        _workAt = At;
         Player = player;
-        FollowPlaying(player, work);
+        FollowPlaying(player, At(index));
     }
 
     private Func<int, int?> _resumeIndex = i => i;
+
+    /// <summary>流している一覧の何番目かの、作品（フォルダーに並ぶ 1 曲ずつの作品なら、その曲）。</summary>
+    private Func<int, WorkSummary>? _workAt;
 
     /// <summary>続きからを保存する。既定の一覧にない曲（null）は位置を保存せず、最後に開いた日時だけを残す。</summary>
     private void SaveResume(WorkSummary work, int? index, double seconds)
@@ -348,15 +366,20 @@ public sealed partial class ShellViewModel
         var kind = current.Work.Kind;
         // 左の一覧を絞っている（エクスプローラーから開いた動画の、同じフォルダーの動画）ときはその中で前後へ（v1.14.1）
         var works = (_viewerList ?? ViewedSource).Where(r => r.Work.Kind == kind && CanPlay(r.Work)).ToList();
-        var index = works.FindIndex(r => r.Work.Id == current.Work.Id) + delta;
+        var playing = AlbumOf(current.Work); // 同じフォルダーの曲は、もう続けて流した
+        bool IsPlaying(WorkRow r) => r.Work.Id == current.Work.Id || playing?.Contains(r.Work.Id) == true;
+        var index = (delta > 0 ? works.FindLastIndex(IsPlaying) : works.FindIndex(IsPlaying)) + delta;
         if (index < 0 || index >= works.Count)
         {
             StatusText = delta > 0 ? "一覧の最後の作品です" : "一覧の最初の作品です";
             return;
         }
+        var next = AlbumOf(works[index].Work);
         if (auto)
-            Note($"次の作品「{works[index].Title}」へ進みます");
-        if (IsLoose(works[index].Work))
+            Note($"次の作品「{next?.Album.Title ?? works[index].Title}」へ進みます");
+        if (next is not null)
+            await PlayAlbumAsync(next, null, fromStart: false);
+        else if (IsLoose(works[index].Work))
             await OpenLooseRowAsync(works[index]);
         else
             await OpenPlayerAsync(works[index]);
@@ -403,7 +426,7 @@ public sealed partial class ShellViewModel
         if (_playerWork is { } row)
         {
             var (index, seconds) = player.ResumePoint;
-            SaveResume(row.Work, _resumeIndex(index), seconds);
+            SaveResume(_workAt?.Invoke(index) ?? row.Work, _resumeIndex(index), seconds);
         }
         EndPlaying();
         player.Dispose();
@@ -428,6 +451,7 @@ public sealed partial class ShellViewModel
             }
         }
         _resumeIndex = i => i;
+        _workAt = null;
         MarkPlayingInContents();
     }
 

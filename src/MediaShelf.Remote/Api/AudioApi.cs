@@ -26,6 +26,7 @@ internal static class AudioApi
         app.MapGet("/api/audio/script", (Delegate)((HttpContext ctx) => Script(st, ctx)));
         app.MapGet("/api/audio/side", (Delegate)((HttpContext ctx) => Side(st, ctx)));
         app.MapPost("/api/audio/side", (Delegate)((HttpContext ctx) => SetSide(st, ctx)));
+        app.MapPost("/api/audio/hear", (Delegate)((HttpContext ctx) => Hear(st, ctx)));
     }
 
     private static (RemoteRoot Root, string Rel, string Path) Track(RemoteState st, HttpContext ctx)
@@ -35,7 +36,7 @@ internal static class AudioApi
         return (root, Req.QueryStr(ctx, "path"), TransferApi.ExistingFile(st, ctx).Path);
     }
 
-    /// <summary>曲と一緒に見られる台本と、両方から出す作品か。</summary>
+    /// <summary>曲と一緒に見られる台本・両方から出す作品か・字幕の元。</summary>
     private static IResult About(RemoteState st, HttpContext ctx)
     {
         var (root, _, track) = Track(st, ctx);
@@ -44,6 +45,7 @@ internal static class AudioApi
         {
             ["scripts"] = new JsonArray([.. Scripts(root, track, st.ShelfService?.Shelf.AlbumFolder(track)).Select(s => (JsonNode)new JsonObject { ["path"] = s, ["name"] = Path.GetFileName(s) })]),
             ["both"] = st.ShelfService?.Shelf.BothSides(track) ?? false,
+            ["words"] = st.ShelfService?.Shelf.WordsOf(track) ?? ShelfWords.None,
         });
     }
 
@@ -117,6 +119,21 @@ internal static class AudioApi
         }
         ctx.Response.Headers.CacheControl = "private, no-cache";
         return Endpoints.Json(new JsonObject { ["side"] = side });
+    }
+
+    /// <summary>
+    /// 曲の聞き取りを PC の MediaShelf に頼む（start）・様子を聞く。端末が送るのは公開フォルダーの中の場所だけで、PC の中の場所にするのはここ。
+    /// 返事の hearing が false になったら、終わった（字幕を取り直せばよい）。
+    /// </summary>
+    private static async Task<IResult> Hear(RemoteState st, HttpContext ctx)
+    {
+        Endpoints.Caller(st, ctx);
+        var req = await Req.JsonAsync(ctx);
+        var root = BrowseApi.FindRoot(st, Req.Long(req, "root") ?? throw ApiError.BadRequest("root を付けてください"));
+        var track = root.Resolve(Req.Str(req, "path") ?? "");
+        if (!File.Exists(track)) throw ApiError.BadRequest("ファイルではありません");
+        var reply = await DeskApi.AskAsync(st, "hear", new JsonObject { ["path"] = track, ["start"] = Req.Bool(req, "start") ?? false }, ctx.RequestAborted);
+        return Endpoints.Json(reply.Json);
     }
 
     /// <summary>「両方から出す」を作品ごとに覚える（PC の音声の画面と同じもの）。</summary>

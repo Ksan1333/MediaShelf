@@ -248,6 +248,8 @@ public sealed partial class ShellViewModel
             NavigateTo(folder.Location);
         else if (item is GroupCard { MediaId: { } mediaId })
             OpenMediaCard(mediaId); // v0.69.0: 「すべて」のメディアのカード
+        else if (item is GroupCard { IsAlbum: true, Rows: [var track, ..] })
+            await ShowContentsAsync(track, wholeAlbum: true);
         else if (item is GroupCard card)
             OpenGroup(card.GroupKey); // 2026-11-22: フォルダーの階層のカードはフォルダー（同じ名前のフォルダーがあっても見分ける）
         else if (item is WorkRow disk && IsFolderMode && IsLoose(disk.Work))

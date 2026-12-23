@@ -171,6 +171,17 @@ public static class DemoLibrary
     /// <summary>音楽フォルダーの見本の場所（v0.25.0。画面書き出しで使う。テストの架空ライブラリには入れない）。</summary>
     public const string MusicFolder = "80_music";
 
+    /// <summary>1 曲ずつの音声の作品が並ぶフォルダーを 2 つ足す（画面書き出しの --dialog audio-albums）。</summary>
+    public static void AddAudioAlbums(string root)
+    {
+        foreach (var (name, i) in new[] { "はじまりの潮騒", "灯台の夜話", "おやすみの波" }.Select((n, i) => (n, i)))
+            Media(root, $@"40_voice\架空の海辺の町でゆっくり眠る朗読\本編\{name}.mp3", hue: 0, tone: 294 + i * 40);
+        Image(root, @"40_voice\架空の海辺の町でゆっくり眠る朗読\表紙.jpg", 480, 480, seed: 9);
+        File(root, @"40_voice\架空の海辺の町でゆっくり眠る朗読\台本.txt", 900);
+        Media(root, @"40_voice\架空の雪の駅\雪の朝.mp3", hue: 0, tone: 330);
+        Media(root, @"40_voice\架空の雪の駅\汽車の音.mp3", hue: 0, tone: 392);
+    }
+
     /// <summary>架空のアルバム（曲番号の書き方がそろっていない 3 曲とジャケット画像）を足す。</summary>
     public static void AddMusicAlbum(string root)
     {

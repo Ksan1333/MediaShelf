@@ -95,6 +95,9 @@ public interface IShelf
     /// <summary>音声のファイルが入っている作品のフォルダー（フォルダーの作品でなければ null）。</summary>
     string? AlbumFolder(string path) => null;
 
+    /// <summary>曲の字幕の元（<see cref="ShelfWords"/>）。</summary>
+    string WordsOf(string path) => ShelfWords.None;
+
     /// <summary>台本を、曲の再生に合わせて送れるようにする（text は script の中身）。</summary>
     ShelfScript? FollowScript(string track, string script, string text) => null;
 
@@ -119,3 +122,22 @@ public sealed record ShelfSpokenHit(string Path, int StartMs, string Text);
 
 /// <summary>起こした文の 1 行（ミリ秒）。</summary>
 public sealed record ShelfSpokenLine(int StartMs, int EndMs, string Text);
+
+/// <summary>曲の字幕の元。端末は、None と Rough のとき PC に聞き取りを頼める（/api/audio/hear）。</summary>
+public static class ShelfWords
+{
+    /// <summary>なし（字幕のファイルも、聞き取ったものもない）。</summary>
+    public const string None = "none";
+
+    /// <summary>曲と同じ名前の字幕のファイル。</summary>
+    public const string File = "file";
+
+    /// <summary>聞き取ったもの。</summary>
+    public const string Heard = "heard";
+
+    /// <summary>言葉ごとの時刻を残す前に聞き取ったもの（声より早く出ることがある）。</summary>
+    public const string Rough = "rough";
+
+    /// <summary>聞き取ったが、言葉がなかった。</summary>
+    public const string Silent = "silent";
+}

@@ -48,7 +48,7 @@ const picturesOf = (blocks) => (blocks ?? []).flatMap((b) => [...(b.image ? [b.i
 export async function saveGuide() {
   if (!offlineSupported || G.saving || !net.online || !(net.place === 'home' || net.wifiHere)) return;
   if (!G.index && !(await loadIndex())) return;
-  const at = JSON.stringify(G.index.pages.map(pagePath));
+  const at = JSON.stringify([G.index.checkedAt, ...G.index.pages.map(pagePath)]);   // PC で読み直したら、足りなかった絵をもう一度取る
   if (G.asked === at || G.saving) return;   // この起動で、もう全部入れた
   G.saving = { done: 0, total: 0 };
   let missed = 0;

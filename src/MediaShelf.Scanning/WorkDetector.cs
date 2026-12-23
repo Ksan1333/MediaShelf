@@ -108,18 +108,21 @@ public static partial class WorkDetector
     private static CandidateAsset? AudioCover(WorkCandidate work)
     {
         var root = work.Unit == WorkUnit.Folder ? work.SourcePath.TrimEnd('\\') + "\\" : "";
-        return work.Assets
-            .Where(a => a.Role is AssetRole.Image or AssetRole.Cover)
-            .Select(a => (Asset: a, Inner: a.RelativePath.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? a.RelativePath[root.Length..] : a.RelativePath))
+        return AudioCoverOf(work.Assets.Where(a => a.Role is AssetRole.Image or AssetRole.Cover).OrderBy(a => a.Role == AssetRole.Cover ? 0 : 1).ThenBy(a => a.Ordinal),
+            a => a.RelativePath.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? a.RelativePath[root.Length..] : a.RelativePath, a => a.Role == AssetRole.Cover);
+    }
+
+    /// <summary>音声の作品の画像から、表紙にするものを選ぶ（同じくらいなら、渡した順で先のもの）。</summary>
+    /// <param name="innerPath">作品のフォルダーからの相対パス。</param>
+    public static T? AudioCoverOf<T>(IEnumerable<T> pictures, Func<T, string> innerPath, Func<T, bool>? isCover = null) where T : class =>
+        pictures.Select(p => (Picture: p, Inner: innerPath(p)))
             .Where(x => !(Path.GetDirectoryName(x.Inner) ?? "").Split('\\').Any(f => OtherWorksFolderPattern().IsMatch(f)))
-            .OrderBy(x => x.Asset.Role == AssetRole.Cover ? 0 : 1)
+            .OrderBy(x => isCover?.Invoke(x.Picture) == true ? 0 : 1)
             .ThenBy(x => JacketNamePattern().IsMatch(Path.GetFileNameWithoutExtension(x.Inner)) ? 0 : 1)
             .ThenBy(x => Path.GetFileNameWithoutExtension(x.Inner).Contains("差分", StringComparison.Ordinal) ? 1 : 0)
             .ThenBy(x => x.Inner.Count(c => c == '\\'))
-            .ThenBy(x => x.Asset.Ordinal)
-            .Select(x => x.Asset)
+            .Select(x => x.Picture)
             .FirstOrDefault();
-    }
 
     // ほかの作品の紹介: シリーズ続編情報 / 続編 / 他作品 / 宣伝 / 告知 / 新作 / おすすめ / 紹介
     [GeneratedRegex(@"シリーズ|続編|他作品|宣伝|告知|新作|おすすめ|オススメ|紹介")]

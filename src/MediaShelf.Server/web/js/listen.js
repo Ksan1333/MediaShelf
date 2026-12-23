@@ -235,7 +235,7 @@ export function scriptPane({ audio, el, open: openBtn }) {
     name.textContent = chosen.name;
     let r;
     try { r = await request('GET', `audio/script?${query({ ...where, script: chosen.path })}`); }
-    catch (e) { if (mine === version) { box.innerHTML = `<p class="note">${esc(e.message)}</p>`; shown = null; order = []; } return; }
+    catch (e) { if (mine === version) { box.innerHTML = `<p class="note">${esc(e.message)}</p>`; shown = null; order = []; el.classList.remove('follows'); } return; }
     if (mine !== version) return;
     order = (r.starts ?? []).flatMap((s, i) => (s == null ? [] : [[s, i]])).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const timed = new Set(order.map(([, i]) => i));
@@ -244,6 +244,7 @@ export function scriptPane({ audio, el, open: openBtn }) {
     [shown, now, hold] = [key, -1, 0];
     back.hidden = true;
     why.textContent = [order.length ? '' : WHY[r.why] ?? '', r.cut ? '長いので、初めの 1 MB だけを出しています。' : ''].filter(Boolean).join(' ');
+    el.classList.toggle('follows', order.length > 0);
     find.refresh();
     follow();
   };
@@ -266,7 +267,7 @@ export function scriptPane({ audio, el, open: openBtn }) {
     pane.hidden = !on;
     el.classList.toggle('reading', on);
     openBtn.setAttribute('aria-pressed', String(on));
-    if (on) load(); else { find.close(); version++; shown = null; }
+    if (on) load(); else { find.close(); version++; shown = null; el.classList.remove('follows'); }
   };
   openBtn.addEventListener('click', () => show(pane.hidden));
   pane.addEventListener('click', (e) => {
@@ -293,6 +294,7 @@ export function scriptPane({ audio, el, open: openBtn }) {
 export const toolsHtml = () => `
   <div class="fa-side" role="status" hidden><span class="grow"></span><button class="btn" type="button"></button></div>
   <div class="fa-tools"><span class="fa-label">音量</span><div class="seg fa-level" role="group" aria-label="音の大きさ">${LEVELS.map(([l, n]) => `<button type="button" data-level="${l}" aria-pressed="false">${n}</button>`).join('')}</div>
+    <label class="pb-vol"><span class="fa-label">この端末の音量</span><input class="slider" type="range" min="0" max="100" value="100" aria-label="この端末の音の大きさ"></label>
     <button class="btn fa-open" type="button" aria-pressed="false" hidden>${icon.text(20)}台本</button></div>
   <p class="note fa-hint" role="status"></p>
   <section class="fa-script" aria-label="台本" hidden>

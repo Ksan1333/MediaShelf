@@ -75,6 +75,16 @@ public sealed partial class WorkContentsViewModel
         NotifySelection();
     }
 
+    /// <summary>曲を選んでおく（ほかの版の曲なら、その版に切り替える）。</summary>
+    internal void PickTrack(string path)
+    {
+        if (AllNodes.FirstOrDefault(n => n.IsAudio && string.Equals(PathOf(n), path, StringComparison.OrdinalIgnoreCase)) is not { } node)
+            return;
+        if (VersionOf(node) is { IsChosen: false } version)
+            Choose(version);
+        Pick(node);
+    }
+
     /// <summary>右クリック: 選んだものの上ならそのまま、ほかならそれだけを選ぶ。</summary>
     public void PickForMenu(ContentNode node)
     {

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
+using System.Text.Json.Nodes;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MediaShelf.App.Collect;
@@ -12,6 +13,7 @@ using MediaShelf.Core.Features;
 using MediaShelf.Core.Jobs;
 using MediaShelf.Core.Model;
 using MediaShelf.Data;
+using MediaShelf.Remote.Desk;
 
 namespace MediaShelf.App.ViewModels;
 
@@ -75,6 +77,44 @@ public partial class ShellViewModel
             Transcript.Follow(player.Position);
     }
 
+    // ---- スマホの音声の画面の「字幕」 ----
+
+    /// <summary>今聞き取っているファイルと、その進み（生成が終わるのを待っている間は null）。</summary>
+    private (string Path, double? Part) _hearing = ("", null);
+
+    /// <summary>スマホから頼まれた曲（終わるまで、窓を出さない本体を終わらせない）。</summary>
+    private readonly HashSet<string> _phoneHearing = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 曲の聞き取りを始める（start）・様子を答える。path は、サーバーが公開フォルダーの中と確かめた場所。
+    /// hearing が false なら、もう聞き取っていない（終わった・止めた）。
+    /// </summary>
+    private async Task<DeskReply> HearForPhoneAsync(string path, bool start)
+    {
+        if (start && !_transcribing.Contains(path))
+        {
+            if (!IsFeatureOn(Feature.Transcripts))
+                return Failed("PC の設定で「動画と音声を文字に起こす」を切っています");
+            if (!LibraryService.CanTranscribe(path))
+                return Failed("この曲は聞き取れません");
+            if (!IsWhisperInstalled)
+                await RefreshWhisperStateAsync();
+            if (!IsWhisperInstalled)
+                return Failed("PC に文字起こしのプログラムが入っていません（PC の設定の「機能」の「検索」で入れられます）");
+            _phoneHearing.RemoveWhere(p => !_transcribing.Contains(p));
+            _phoneHearing.Add(path);
+            _ = TranscribeAsync([path], JobPriority.Started);
+        }
+        var isHearing = _transcribing.Contains(path);
+        var isNow = isHearing && _hearing.Path.Equals(path, StringComparison.OrdinalIgnoreCase);
+        return Answer(new JsonObject
+        {
+            ["hearing"] = isHearing,
+            ["part"] = isNow ? _hearing.Part : null,
+            ["paused"] = isNow && _hearing.Part is null,
+        });
+    }
+
     // ---- 右クリック ----
 
     private static bool IsSpeechTarget(WorkSummary work) => work.Kind is MediaKind.Video or MediaKind.Audio
@@ -135,7 +175,11 @@ public partial class ShellViewModel
         MarkSpeech();
         RefreshTranscript();
         IProgress<(string Path, string? Problem)> finished = new Progress<(string Path, string? Problem)>(f => Transcribed(f.Path, f.Problem)); // 画面のスレッドに届く
-        IProgress<(string Path, double? Part)> heard = new Progress<(string Path, double? Part)>(h => Contents?.Hear(h.Path, h.Part));
+        IProgress<(string Path, double? Part)> heard = new Progress<(string Path, double? Part)>(h =>
+        {
+            _hearing = h; // スマホにも、同じ進みを出す
+            Contents?.Hear(h.Path, h.Part);
+        });
         IndexResult? result = null;
         string? error = null;
         var (works, roots) = (_allWorks, _roots);
@@ -173,6 +217,7 @@ public partial class ShellViewModel
         {
             _speechJobs.Remove(job);
             _transcribing.ExceptWith(due);
+            _hearing = ("", null);
         }
         if (priority == JobPriority.Started || error is not null)
             StatusText = error is not null ? $"文字に起こせませんでした: {error}"

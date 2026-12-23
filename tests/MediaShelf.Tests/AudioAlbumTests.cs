@@ -1,0 +1,237 @@
+using MediaShelf.Platform;
+using MediaShelf.App.Diagnostics;
+using MediaShelf.App.Services;
+using MediaShelf.App.ViewModels;
+using MediaShelf.App.Views;
+using MediaShelf.Core.Catalog;
+using MediaShelf.Core.Model;
+using MediaShelf.Core.Platform;
+using MediaShelf.Data;
+using MediaShelf.Organizing;
+using MediaShelf.Playback;
+using MediaShelf.Scanning;
+using System.IO;
+using System.Text;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media.Imaging;
+using System.Windows.Media;
+using System.Windows;
+
+namespace MediaShelf.Tests;
+
+/// <summary>1 曲ずつの音声の作品が並ぶフォルダーを、1 枚のカードにする（2026-12-24 ユーザー決定）。</summary>
+public sealed class AudioAlbumTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly List<PlaybackTests.FakePlayer> _players = [];
+    private readonly RenameTo _dialogs = new();
+    private LibraryService _library = null!;
+    private string _root = "";
+    private Func<string>? Trace;
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        _temp.Dispose();
+    }
+
+    private sealed class RenameTo : IDialogService
+    {
+        public string? Name { get; set; }
+        public string? PickFolder(string title) => null;
+        public string? PromptRename(string heading, string currentName, string? extension, Func<string, RenamePreview> preview) => Name;
+        public bool Confirm(string heading, string message, IReadOnlyList<string> details, string confirmText) => true;
+        public string? PromptText(string heading, string message, string initial, string confirmText, IReadOnlyList<string> suggestions, Func<string, string?> validate) => null;
+    }
+
+    private sealed class Players(List<PlaybackTests.FakePlayer> made) : IMediaPlayerFactory
+    {
+        public IMediaPlayer Create(PlayerOptions options)
+        {
+            made.Add(new PlaybackTests.FakePlayer { Volume = options.Volume });
+            return made[^1];
+        }
+    }
+
+    private void Put(string relative, string text = "x")
+    {
+        var path = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text + relative);
+    }
+
+    /// <summary>棚: 曲 3 つの「海辺の町」（本編の下。走査が番号で 1 作品にしないように、番号は付けない）、曲 2 つの「雪の駅」、曲 1 つの「ひとり」、作者のフォルダーの直下の曲 2 つ、ふつうの動画。</summary>
+    private ShellViewModel Shell()
+    {
+        var volumes = new FakeVolumeCatalog();
+        volumes.Set("vol-e", _temp.Combine("E"));
+        _root = _temp.Combine("E", "棚");
+        foreach (var name in new[] { "あ はじまり", "い 波の音", "う おわり" })
+            Put($@"音\海辺の町\本編\{name}.mp3");
+        Put(@"音\海辺の町\台本.txt", "架空の台本");
+        Put(@"音\海辺の町\表紙.jpg");
+        Put(@"音\海辺の町\え.jpg");
+        Put(@"音\雪の駅\か 雪.mp3");
+        Put(@"音\雪の駅\き 汽車.mp3");
+        Put(@"音\ひとり\ひとりの夜.mp3");
+        Put(@"音\作者^架空\朝の歌.mp3");
+        Put(@"音\作者^架空\夜の歌.mp3");
+        Put(@"動画\架空.mp4");
+        var database = new CatalogDatabase(_temp.Combine("data", "library.db"));
+        database.Migrate();
+        _library = new LibraryService(new CatalogStore(database), volumes, new DirectoryWalker(new ZipInspector()), new FakeRecycleBin { Holding = _temp.Combine("ごみ箱") },
+            new OperationJournal(_temp.Combine("data", "journal", "operations.jsonl")));
+        _library.AddRoot(_root);
+        _library.ScanRoot(_library.GetRoots().Single());
+        Assert.All(_library.ListWorks().Where(w => w.Kind == MediaKind.Audio), w => Assert.Equal(WorkUnit.File, w.Unit));
+        var shell = TestShell.Flat(new ShellViewModel(_library, new ShellFileOpener(_ => null), _dialogs, settings: new ViewSettingsStore(_temp.Combine("data", "settings.json")), players: new Players(_players)));
+        shell.Reload();
+        TestShell.ShowAllMedia(shell);
+        shell.GroupBy = GroupBy.None;
+        Trace = () => $"{shell.StatusText} {shell.IsContentsOpen} {string.Join(",", shell.Contents?.AllNodes.Select(n => n.Name) ?? [])}";
+        return shell;
+    }
+
+    private static GroupCard Card(ShellViewModel shell, string title) => shell.Items.OfType<GroupCard>().Single(c => c.Title == title);
+
+    private async Task WaitUntil(Func<bool> condition, string what)
+    {
+        for (var i = 0; i < 400 && !condition(); i++)
+            await Task.Delay(20);
+        Assert.True(condition(), what + " " + Trace?.Invoke());
+    }
+
+    [Fact]
+    public async Task FlatList_ShowsOneCardForEachFolder()
+    {
+        var shell = Shell();
+        var card = Card(shell, "海辺の町");
+        Assert.Equal((true, 3, "3 曲", "音声"), (card.IsAlbum, card.Count, card.Reason, card.KindLabel));
+        Assert.Equal(["海辺の町", "雪の駅"], shell.Items.OfType<GroupCard>().Select(c => c.Title).Order());
+        // 1 曲だけのフォルダー・作者のフォルダーの直下の曲は、そのまま
+        Assert.Contains(shell.Items.OfType<WorkRow>(), r => r.Title.Contains("ひとりの夜", StringComparison.Ordinal));
+        Assert.Equal(2, shell.Items.OfType<WorkRow>().Count(r => r.Work.SourcePath.Contains("作者^架空", StringComparison.Ordinal)));
+        Assert.Contains("1 曲ずつ数えると", shell.CountText);
+        // 表紙は、フォルダーの中の表紙らしい画像
+        await shell.AlbumCoversLoading;
+        Assert.EndsWith("表紙.jpg", card.Cover!.Work.SourcePath);
+
+        // まとめて選んだら、中の曲とふつうの作品が相手
+        shell.SelectCommand.Execute(card);
+        shell.ToggleSelectCommand.Execute(shell.Items.OfType<WorkRow>().First(r => r.Title.Contains("ひとりの夜", StringComparison.Ordinal)));
+        await shell.ToggleFavoriteCommand.ExecuteAsync(null);
+        Assert.Equal(4, _library.ListWorks().Count(w => w.IsFavorite));
+        Assert.True(Card(shell, "海辺の町").IsSelected);
+
+        // 検索で 1 曲だけ合ったら、その曲
+        shell.SearchText = "波の音";
+        await WaitUntil(() => shell.Items.Count == 1, "絞り込み");
+        Assert.IsType<WorkRow>(shell.Items[0]);
+    }
+
+    [Fact]
+    public async Task Card_OpensTheTracks_AndEachTrackKeepsItsPlace()
+    {
+        var shell = Shell();
+        await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
+        var contents = Assert.IsType<WorkContentsViewModel>(shell.Contents);
+        Assert.Equal(("海辺の町", "3 曲", false), (contents.Title, contents.TrackCountText, contents.CanResume));
+        Assert.Contains(contents.AllNodes, n => n.Name == "台本.txt");
+        Assert.Empty(contents.Selected);
+
+        contents.Play(contents.AllNodes.Single(n => n.Name == "い 波の音.mp3"));
+        await WaitUntil(() => shell.Player is not null, "再生");
+        Assert.Equal((3, 1, "海辺の町"), (shell.Player!.Items.Count, shell.Player.Index, shell.Player.Title));
+        Assert.True(contents.IsNowPlaying);
+        _players[^1].Loaded();
+        shell.Player.Seek(42);
+        shell.ClosePlayerCommand.Execute(null);
+
+        // 位置は、流した曲の作品に残る
+        WorkSummary Track(string name) => _library.ListWorks().Single(w => w.SourcePath.EndsWith(name, StringComparison.Ordinal));
+        await WaitUntil(() => _library.GetProgress(Track("い 波の音.mp3"))?.PositionMs == 42_000, "位置の保存");
+        Assert.Null(_library.GetProgress(Track("あ はじまり.mp3")));
+
+        // もう一度開くと、その曲の続きから
+        await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
+        Assert.Contains("0:42", shell.Contents!.ResumeText);
+        shell.Contents.ResumeCommand.Execute(null);
+        await WaitUntil(() => shell.Player is not null, "続きから");
+        Assert.Equal((1, 42.0), (shell.Player!.Index, _players[^1].LoadedStart));
+        shell.ClosePlayerCommand.Execute(null);
+
+        // 曲を開いたら、その曲を選んでおき、「再生」でその曲から
+        shell.SearchText = "おわり";
+        await WaitUntil(() => shell.Items.Count == 1, "絞り込み");
+        await shell.OpenItemCommand.ExecuteAsync(shell.Items[0]);
+        Assert.Equal("う おわり.mp3", Assert.Single(shell.Contents!.Selected).Name);
+        Assert.False(shell.Contents.CanResume);
+        shell.Contents.ResumeCommand.Execute(null);
+        await WaitUntil(() => shell.Player is { Index: 2 }, "開いた曲から");
+    }
+
+    [Fact]
+    public async Task Tree_TheFolderCardOpensTheTracks_AndTracksCanStillBeListed()
+    {
+        var shell = Shell();
+        shell.SelectedNav = shell.NavItems.First(n => n.Label == "音声");
+        shell.GroupBy = GroupBy.Tree;
+        shell.GroupDisplay = GroupDisplay.Folders;
+        while (shell.Items.OfType<GroupCard>().FirstOrDefault(c => c.Title is "棚" or "音") is { } up)
+            await shell.OpenItemCommand.ExecuteAsync(up);
+        var card = Card(shell, "海辺の町");
+        Assert.True(card.IsAlbum);
+        Assert.False(Card(shell, "作者^架空").IsAlbum);
+        await shell.OpenItemCommand.ExecuteAsync(card);
+        Assert.Equal("海辺の町", shell.Contents!.Title);
+        shell.CloseContentsCommand.Execute(null);
+
+        shell.PrepareCardMenu(card);
+        Assert.True(shell.CardCanListTracks);
+        shell.ListAlbumTracksCommand.Execute(null);
+        shell.EndCardMenu(card);
+        Assert.DoesNotContain(shell.Items, i => i is GroupCard { IsAlbum: true, Title: "海辺の町" });
+        Assert.True(shell.IsInGroup);
+    }
+
+    [Fact]
+    public async Task Tracks_CanBeRenamedAndDeletedFromTheScreen()
+    {
+        var shell = Shell();
+        await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
+        var contents = shell.Contents!;
+        _dialogs.Name = "い 風の音";
+        await WaitUntil(() => !shell.IsScanning, "始めの走査の終わり");
+        contents.Pick(contents.AllNodes.Single(n => n.Name == "い 波の音.mp3"));
+        contents.FileActionCommand.Execute("rename");
+        await WaitUntil(() => shell.Contents is { } now && now.AllNodes.Any(n => n.Name == "い 風の音.mp3"), "名前の変更");
+        Assert.Contains(_library.ListWorks(), w => w.SourcePath.EndsWith("い 風の音.mp3", StringComparison.Ordinal));
+
+        // 最初の曲を消しても、残りの曲の画面のまま
+        contents = shell.Contents!;
+        contents.Pick(contents.AllNodes.Single(n => n.Name == "あ はじまり.mp3"));
+        contents.FileActionCommand.Execute("delete");
+        await WaitUntil(() => shell.Contents is { } now && now.AllNodes.Count(n => n.IsAudio) == 2, "1 曲減る");
+        Assert.True(shell.IsContentsOpen);
+        Assert.False(File.Exists(Path.Combine(_root, @"音\海辺の町\本編\あ はじまり.mp3")));
+        await WaitUntil(() => Card(shell, "海辺の町").Count == 2, "カードの曲の数");
+        await shell.UndoCommand.ExecuteAsync(null);
+        Assert.True(File.Exists(Path.Combine(_root, @"音\海辺の町\本編\あ はじまり.mp3")));
+        // 戻した曲は、開いたままの画面にもすぐ出る
+        Assert.True(shell.IsContentsOpen);
+        Assert.Equal(3, shell.Contents!.AllNodes.Count(n => n.IsAudio));
+    }
+
+    [Fact]
+    public async Task NextWork_SkipsTheTracksOfTheSameFolder()
+    {
+        var shell = Shell();
+        await shell.OpenItemCommand.ExecuteAsync(Card(shell, "海辺の町"));
+        shell.Contents!.PlayFromStartCommand.Execute(null);
+        await WaitUntil(() => shell.Player is not null, "再生");
+        shell.Player!.NextWorkCommand.Execute(null);
+        await WaitUntil(() => shell.Player?.Title == "雪の駅", "次の作品は、次のフォルダー");
+        Assert.Equal((2, 0), (shell.Player!.Items.Count, shell.Player.Index));
+    }
+}

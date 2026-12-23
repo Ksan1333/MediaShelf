@@ -27,7 +27,7 @@ export function offlineAction(works) {
 const canKeep = (w) => !!w.file && (w.file.kind !== 'file' || ['audio', 'text'].includes(w.file.open));
 const isVideo = (w) => w.file?.kind === 'video';
 /** 漫画のうち、PC の棚にあるもの（巻として保存する）。棚にない漫画（新着など）のフォルダーは、中の絵をそのまま保存する */
-export const onShelf = (w) => api.work(w.id).then(() => true, () => false);
+export const onShelf = (w) => api.work(w.id).then(() => true, (e) => { if (e.status && e.status < 500) return false; throw e; });   // つながらないだけなら、棚にないとは決めない
 
 /** 保存を頼む。外出先では使う量を出して確かめ、動画は元のままか小さくするかを選ぶ */
 export async function keepOffline(works) {
@@ -38,7 +38,9 @@ export async function keepOffline(works) {
   const todo = works.filter((w) => !saved.has(w.id) && !queue.get(w.id));
   if (!todo.length) { say('もう保存してあるか、保存の途中です。'); return; }
   const books = [], media = [];
-  for (const w of todo) if (w.kind === 'manga' && await onShelf(w)) books.push(w); else if (canKeep(w)) media.push(w);
+  try {
+    for (const w of todo) if (w.kind === 'manga' && await onShelf(w)) books.push(w); else if (canKeep(w)) media.push(w);
+  } catch (e) { await ask({ title: '保存できません', body: e.message, cancel: '閉じる' }); return; }
   if (books.length) await startSaving(books);
   if (!media.length) {
     if (todo.length && !books.length) await ask({ title: '保存できません', body: 'この端末で開けない種類のファイルか、まだ PC の棚に入っていない漫画です。漫画は、PC で漫画のフォルダーへ移すと保存できます。', cancel: '閉じる' });

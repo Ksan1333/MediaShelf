@@ -87,6 +87,20 @@ public sealed class PhoneAudioTests : IDisposable
         Assert.Equal((false, false, null), (shelf.SetBothSides(outside, true), shelf.BothSides(outside), shelf.AlbumFolder(outside)));
     }
 
+    /// <summary>字幕を探す所を、PC の音声の画面とそろえる（2026-12-24 ユーザー「GO で字幕が正しく出てない気がする」）。</summary>
+    [Fact]
+    public void Captions_AreFoundInTheOtherFoldersOfTheWork_LikeOnThePc()
+    {
+        var wav = Put(@"[RJ01000001] 架空の朗読\wav\01 島.wav");
+        Put(@"[RJ01000001] 架空の朗読\mp3\01 島.mp3");
+        Put(@"[RJ01000001] 架空の朗読\字幕\01 島.lrc", Lyrics);
+        var other = Put(@"[RJ01000001] 架空の朗読\wav\02 灯台.wav");
+        using var shelf = OpenShelf();
+        Assert.Equal((ShelfWords.File, ShelfWords.None), (shelf.WordsOf(wav), shelf.WordsOf(other)));
+        Assert.Equal([1000, 5000, 9500], shelf.Transcript(wav).Select(l => l.StartMs));
+        Assert.Empty(shelf.Transcript(other));
+    }
+
     [Fact]
     public void OnlySide_IsMeasuredOnThePc()
     {

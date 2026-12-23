@@ -1069,6 +1069,28 @@ public sealed class PlaybackTests : IDisposable
         Assert.Equal(59, fake.SeekedTo);
     }
 
+    /// <summary>「10 秒進む・戻る」を続けて押しても、押した回数だけ動く（前は、シークが終わる前の分が数えられなかった）。</summary>
+    [Fact]
+    public void StepButtons_CountQuickPresses()
+    {
+        var fake = new FakePlayer();
+        using var player = new PlayerViewModel(fake, "作品", Tracks(2), isVideo: false);
+        fake.Loaded(); // 60 秒
+        fake.SetPosition(20);
+        player.SeekForwardCommand.Execute(null);
+        fake.SetPosition(20.1); // シークの結果がまだ届いていない
+        player.SeekForwardCommand.Execute(null);
+        player.SeekForwardCommand.Execute(null);
+        Assert.Equal(50, fake.SeekedTo);
+        player.SeekBackwardCommand.Execute(null);
+        Assert.Equal(40, fake.SeekedTo);
+
+        player.Seek(10); // 自分で動かしたら、そこから数える
+        fake.SetPosition(10);
+        player.SeekForwardCommand.Execute(null);
+        Assert.Equal(20, fake.SeekedTo);
+    }
+
     /// <summary>操作の段の右の端は、お気に入り・情報・削除・「…」だけ。ほかの操作（名前の変更も）は「…」の中にある。</summary>
     private void ActionBar_ShowsFourButtons_AndTheRestIsInTheMoreMenu()
     {

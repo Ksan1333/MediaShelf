@@ -134,6 +134,31 @@ internal static class DeskTests
         Check.Eq((await e.Get(dev, $"/api/file?root={Root(0)}&path=")).Status, HttpStatusCode.NotFound);
     }
 
+    /// <summary>曲の聞き取りを頼む（2026-12-24）：PC の中の場所にするのはサーバーで、公開フォルダーの外は頼めない。端末から直に「hear」は頼めない。</summary>
+    [Test]
+    public static async Task Hear_SendsOnlyPlacesInsideTheSharedFolder()
+    {
+        var (env, _, desk) = await StartAsync();
+        await using var e = env;
+        var (root, token) = await e.Setup(false);
+        var dev = Env.Dev(token);
+        Directory.CreateDirectory(e.Root.Combine("架空の朗読"));
+        File.WriteAllText(e.Root.Combine("架空の朗読", "01.mp3"), "x");
+        desk.Answer = q => new DeskReply(200, new JsonObject { ["hearing"] = true, ["part"] = 0.45, ["paused"] = false });
+        JsonObject At(string path) => new() { ["root"] = root, ["path"] = path, ["start"] = true };
+        var r = await e.Send(dev, "POST", "/api/audio/hear", At("架空の朗読/01.mp3"));
+        Check.Eq((r.Status, (bool)r.Json()["hearing"]!, (double)r.Json()["part"]!), (HttpStatusCode.OK, true, 0.45));
+        Check.Eq((desk.Asked[^1].Op, (string?)desk.Asked[^1].Args["path"], (bool)desk.Asked[^1].Args["start"]!), ("hear", e.Root.Combine("架空の朗読", "01.mp3"), true));
+        var asked = desk.Asked.Count;
+        Check.Eq((await e.Send(dev, "POST", "/api/audio/hear", At("../x.mp3"))).Status, HttpStatusCode.BadRequest);
+        Check.Eq((await e.Send(dev, "POST", "/api/audio/hear", At("架空の朗読/ない.mp3"))).Status, HttpStatusCode.NotFound);
+        Check.Eq((await e.Send(dev, "POST", "/api/desk/hear", new JsonObject { ["path"] = "C:\\x.mp3" })).Status, HttpStatusCode.NotFound);
+        Check.Eq((await e.Send("token:nothing", "POST", "/api/audio/hear", At("架空の朗読/01.mp3"))).Status, HttpStatusCode.Unauthorized);
+        Check.Eq(desk.Asked.Count, asked);
+        desk.Answer = _ => null;
+        Check.Eq((string?)(await e.Send(dev, "POST", "/api/audio/hear", At("架空の朗読/01.mp3"))).Json()["error"], "desk_starting");
+    }
+
     [Test]
     public static async Task WithoutTheDesk_ThePhoneDoesNotShowIt()
     {

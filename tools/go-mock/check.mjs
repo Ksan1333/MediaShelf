@@ -186,7 +186,29 @@ try {
     && await js(`document.querySelectorAll('.fview [data-t]').length === 3 && !!document.querySelector('.fview .fa-art img')`));
   await check('文字に起こした曲は、今の所の文を出す', await until(`document.querySelector('.fview .fa-line')?.textContent === '今日は架空の島に来ています'`));
   await js(`document.querySelector('.fview .fv-lines').open = true`); await sleep(200);
-  await check('曲の下にも起こした文の一覧を出す', await js(`document.querySelectorAll('.fview .fv-lines [data-line]').length === 1`));
+  await check('曲の下にも起こした文の一覧を出す', await js(`document.querySelectorAll('.fview .fv-lines [data-line]').length === 3`));
+  // 自前の再生の帯と字幕（2026-12-24）
+  const audio = (expression) => js(`(() => { const a = document.querySelector('.fview audio'); return ${expression}; })()`);
+  await check('再生の帯：画面の下に 7 つの操作が収まり、どれも 40px 以上', await js(`(() => { const all = [...document.querySelectorAll('.fview .pb-row button')], r = all.map((b) => b.getBoundingClientRect()); return !document.querySelector('.fview audio').controls && all.length === 7 && r.every((b) => b.width >= 40 && b.height >= 40 && b.left >= 0 && b.right <= innerWidth && b.bottom <= innerHeight); })()`));
+  await until(`document.querySelector('.fview audio').readyState > 0`);
+  const seek = await js(`(() => { const b = document.querySelector('.fview .pb-seek').getBoundingClientRect(); return [b.x, b.y + b.height / 2, b.width]; })()`), was = await audio('a.currentTime');
+  const finger = (type, part) => send('Input.dispatchTouchEvent', { type, touchPoints: part == null ? [] : [{ x: seek[0] + seek[2] * part, y: seek[1] }] });
+  await finger('touchStart', 0.2); await finger('touchMove', 0.4); await finger('touchMove', 0.7); await sleep(80);
+  await check('位置をなぞる間は時刻だけを出し、曲は動かさない', await js(`document.querySelector('.fview .pb-tip').textContent === '0:42' && !document.querySelector('.fview .pb-tip').hidden`) && Math.abs(await audio('a.currentTime') - was) < 3);
+  await finger('touchEnd');
+  await check('離した所へ移る', await until(`Math.abs(document.querySelector('.fview audio').currentTime - 42) < 2 && document.querySelector('.fview .pb-tip').hidden`));
+  await js(`document.querySelector('.fview audio').currentTime = 31`);
+  await check('字幕の「<」「&」が消えない', await until(`document.querySelector('.fview .fa-line').textContent === '<波の音> 朝 & 夕方'`));
+  await js(`document.querySelector('.fview [data-p="back"]').click()`);
+  await check('10 秒戻る', await until(`Math.abs(document.querySelector('.fview audio').currentTime - 21.5) < 2`));
+  await js(`document.querySelector('.fview [data-p="cc"]').click()`);
+  await check('「字幕」を消す', await js(`document.querySelector('.fview .fa-line').hidden && document.querySelector('.fview [data-p="cc"]').getAttribute('aria-pressed') === 'false'`));
+  await js(`document.querySelector('.fview [data-p="cc"]').click()`);
+  await check('「字幕」をまた出す', await js(`!document.querySelector('.fview .fa-line').hidden && document.querySelector('.fview .fa-line').textContent.startsWith('今日は')`));
+  await js(`document.querySelector('.fview [data-p="speed"]').click()`); await item('1.5'); await sleep(50);
+  await check('速さを変える', await audio('a.playbackRate') === 1.5);
+  await js(`document.querySelector('.fview [data-p="speed"]').click()`); await sleep(50); await js(`[...document.querySelectorAll('.ask .item')][1].click()`);
+  await check('速さを戻す', await audio('a.playbackRate') === 1);
   // 台本・探す・音の大きさ・片側だけの音（2026-12-23）
   const tap = (selector) => send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(selector)}).click()`, userGesture: true });   // 音の部品は、押した操作の中でないと起きない
   await check('片側だけの音を知らせる', await until(`document.querySelector('.fview .fa-side:not([hidden])')?.textContent.includes('左からしか音が出ていません')`));
@@ -232,7 +254,11 @@ try {
   await tap('.fview [data-s="close"]');
   await check('台本を閉じると、ジャケットと曲の一覧に戻る', await js(`getComputedStyle(document.querySelector('.fview .fa-more')).display !== 'none' && !document.querySelector('.fview').classList.contains('reading')`));
   await js(`document.querySelector('.fview [data-act="next"]').click()`);
-  await check('起こしていない曲へ移ると、一覧を外す', await until(`!document.querySelector('.fview .fv-lines') && document.querySelector('.fview .fa-line')?.textContent === ''`));
+  await check('起こしていない曲へ移ると、一覧を外す', await until(`!document.querySelector('.fview .fv-lines') && !document.querySelector('.fview .fa-line')?.textContent.startsWith('今日は')`));
+  await check('字幕のない曲は PC に聞き取りを頼み、進みを出す', await until(`document.querySelector('.fview .fa-line').textContent === 'PC が聞き取っています… 45%'`, 12000));
+  await check('聞き取り終わると、そのまま字幕を出す', await until(`document.querySelector('.fview .fa-line').textContent === '聞き取ったばかりの、架空の文です' && document.querySelectorAll('.fview .fv-lines [data-line]').length === 1`, 9000));
+  await js(`document.querySelector('.fview [data-act="next"]').click()`);
+  await check('言葉のない曲は、そのことを出す', await until(`document.querySelector('.fview .fa-line').textContent === 'この曲には、聞き取れる言葉がありませんでした'`));
   await js(`history.back()`); await sleep(400);
   await check('鳴らした音声から、そのまま新着へ戻る', await until(`location.hash === '#/desk' && !document.querySelector('.fview')`));
   await go('#/settings'); await go('#/gallery?m=m5'); await until(`document.querySelector('.dwork[data-id="w78"]')`);
@@ -418,6 +444,22 @@ try {
   await js(`document.querySelector('[data-act="search"]').click()`);
   for (const word of ['架空の保存', '架空のタグ']) { await type(word); await sleep(200); await check(`保存済みを「${word}」で探す`, (await js(`document.querySelectorAll('.shelf .book').length`)) === 1); }
   await js(`document.querySelector('[data-act="search"]').click()`);
+  // 保存したあとに PC で文字に起こし直した曲：つながったときに、端末の字幕も新しくする
+  await check('保存した曲の字幕を新しくする', await js(`(async () => {
+    const { enqueueMedia, removeSaved, renewCaption, saved, savedFiles } = await import('/js/offline.js'), { findWorks } = await import('/js/desk.js'), c = await caches.open('msgo-saved');
+    await enqueueMedia((await findWorks(['w3']))[0]);
+    for (let i = 0; i < 100 && !saved.has('w3'); i++) await new Promise((r) => setTimeout(r, 100));
+    const f = (await savedFiles('w3')).find((x) => x.path.endsWith('01_架空の一曲目.mp3')), place = '/saved/w3/s/' + f.i;
+    await c.put(place, new Response('WEBVTT\\n\\n古い字幕'));
+    const first = await renewCaption('w3', f), text = await (await c.match(place)).text(), again = await renewCaption('w3', f);
+    await removeSaved('w3');
+    return first?.changed && text.includes('架空の島') && again === null && !(await c.match(place));
+  })()`) === true);
+  // 止まっている間に PC のファイルが変わった：前のかけらと混ぜない
+  await check('変わったファイルのかけらを混ぜない', await js(`(async () => {
+    const c = await caches.open('msgo-saved'), all = (await c.keys()).filter((r) => /\\/saved\\/[^/]+\\/f\\/\\d+\\/\\d+$/.test(new URL(r.url).pathname));
+    return all.length > 0 && (await Promise.all(all.map((r) => c.match(r)))).every((r) => !!r.headers.get('X-Stamp'));
+  })()`));
   // PC につながらなくても開ける
   await js(`document.querySelector('[data-kinds] [data-v="audio"]').click()`); await sleep(200);
   await js(`window.fetch = ((f) => (u, o) => (String(u).startsWith('/api/') ? Promise.reject(new TypeError('offline')) : f(u, o)))(window.fetch)`);
@@ -469,6 +511,14 @@ try {
   await check(`続きを出す間に増えても、同じ絵を 2 回並べない（${all.trim()}）`, shown.length > 60 && new Set(shown).size === shown.length);
   await js(`localStorage.setItem('msgo.wanted', JSON.stringify([{ type: 'create', at: Math.floor(Date.now() / 1000) - 300, asked: Date.now() - 20000 }])); document.dispatchEvent(new Event('visibilitychange'))`);
   await check('一度に 60 枚より多くできても、全部端末に届く', await until(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved') ?? '{}')).filter((k) => k.startsWith('gen:')).length >= 75`, 40000));
+  // 保存できない間（空きがない・一瞬つながらない）は、受け取り終わりにしない
+  const askMade = `(localStorage.setItem('msgo.wanted', JSON.stringify([{ type: 'create', at: Math.floor(Date.now() / 1000) - 300, asked: Date.now() - 20000 }])), document.dispatchEvent(new Event('visibilitychange')))`;
+  const deliveredBefore = await js(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length`);
+  await js(`(async () => { await fetch('/api/mock/made?add=2'); window.realRoom = navigator.storage.estimate; Object.defineProperty(navigator.storage, 'estimate', { configurable: true, value: async () => { window.askedRoom = true; return { quota: 1, usage: 1 }; } }); ${askMade}; })()`);
+  await until(`window.askedRoom`, 10000); await sleep(600);
+  await check('保存できなかった分は、あとで受け取るために残す', (await js(`JSON.parse(localStorage.getItem('msgo.wanted')).length`)) === 1);
+  await js(`(Object.defineProperty(navigator.storage, 'estimate', { configurable: true, value: () => window.realRoom.call(navigator.storage) }), document.dispatchEvent(new Event('visibilitychange')))`);
+  await check('保存できるようになったら、残りが届く', await until(`Object.keys(JSON.parse(localStorage.getItem('msgo.saved'))).length === ${deliveredBefore + 2}`, 30000));
   // 家と外を行き来する
   const moveTo = async (place) => { await fetch(`http://127.0.0.1:${PORT}/api/mock/place`, { method: 'POST', body: JSON.stringify({ place }) }); await js(`window.dispatchEvent(new Event('online'))`); };
   await go('#/gallery'); await until(`document.querySelector('.mcard')`); await moveTo('away');

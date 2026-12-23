@@ -162,7 +162,13 @@ public partial class ShellViewModel
 
     private void UseFeatures(FeatureFlags features)
     {
+        var hadEvents = IsFeatureOn(Feature.Comike);
         _features = features;
+        if (IsFeatureOn(Feature.Comike) != hadEvents)
+        {
+            RestartEvents();
+            RestartShoots();
+        }
         if (!IsFeatureOn(Feature.Records))
             (_viewing, _playing) = (null, null); // 切ったら、途中の分も書かない
         NavView.Refresh();

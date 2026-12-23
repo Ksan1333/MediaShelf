@@ -52,7 +52,7 @@ internal static class DeskApi
         });
     }
 
-    private static async Task<DeskReply> AskAsync(RemoteState st, string op, JsonObject args, CancellationToken ct)
+    internal static async Task<DeskReply> AskAsync(RemoteState st, string op, JsonObject args, CancellationToken ct)
     {
         var desk = st.Options.Desk ?? throw new ApiError(404, "desk_unavailable", "この PC では使えません");
         var reply = await desk.CallAsync(new DeskRequest(op, args, st.Settings.ShelfHideR18), ct)

@@ -277,17 +277,24 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
     /// </summary>
     public IReadOnlyList<ShelfSpokenLine> Transcript(string path)
     {
-        var words = Spoken(path);
-        var made = words.Count == 0 || FileClassifier.Classify(path) != FileCategory.Audio || WordsBeside(path).Count > 0 ? null : ScriptCaptions.Best(ScriptsAround(path), words);
+        var (words, isFile) = Spoken(path);
+        var made = words.Count == 0 || isFile || FileClassifier.Classify(path) != FileCategory.Audio ? null : ScriptCaptions.Best(ScriptsAround(path), words);
         return [.. (made ?? words).Select(l => new ShelfSpokenLine(l.StartMs, l.EndMs!.Value, l.Text))];
     }
 
-    /// <summary>作品のフォルダーの中の、台本かもしれないテキスト（20 個まで）。</summary>
+    public string WordsOf(string path) =>
+        FileClassifier.Classify(path) == FileCategory.Audio && WordsBeside(path).Count > 0 ? ShelfWords.File
+        : _library.GetTranscript(path) is not { } found ? ShelfWords.None
+        : found.Lines.Count == 0 ? ShelfWords.Silent
+        : found.Lines.All(l => l.Words is null) ? ShelfWords.Rough : ShelfWords.Heard;
+
+    /// <summary>作品のフォルダー（1 曲だけの作品なら、曲と同じフォルダー）の中の、台本かもしれないテキスト（20 個まで）。</summary>
     private List<string> ScriptsAround(string track)
     {
         try
         {
-            return AlbumFolder(track) is not { } folder ? [] : [.. Directory.EnumerateFiles(folder, "*.txt", SearchOption.AllDirectories)
+            var (folder, depth) = AlbumFolder(track) is { } album ? (album, SearchOption.AllDirectories) : (Path.GetDirectoryName(track)!, SearchOption.TopDirectoryOnly);
+            return [.. Directory.EnumerateFiles(folder, "*.txt", depth)
                 .Where(f => new FileInfo(f).Length is > 200 and < 4 * 1024 * 1024).Order(StringComparer.OrdinalIgnoreCase).Take(20)
                 .Select(f => MediaShelf.Remote.Files.TextFile.Read(f)?.Text).OfType<string>()];
         }
@@ -298,23 +305,27 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
     }
 
     /// <summary>曲と同じフォルダーの、同じ名前の字幕があればそれを、なければ文字起こしを使う。</summary>
-    private IReadOnlyList<TimedLine> Spoken(string path) =>
+    private (IReadOnlyList<TimedLine> Lines, bool IsFile) Spoken(string path) =>
         FileClassifier.Classify(path) == FileCategory.Audio && WordsBeside(path) is { Count: > 0 } words
-            ? [.. words.Select((l, i) => new TimedLine(l.StartMs, l.EndMs ?? (i + 1 < words.Count ? words[i + 1].StartMs : l.StartMs + 5000), l.Text))]
-        : _library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new TimedLine(l.StartMs, l.EndMs, l.Text, l.Words))] : [];
+            ? ([.. words.Select((l, i) => new TimedLine(l.StartMs, l.EndMs ?? (i + 1 < words.Count ? words[i + 1].StartMs : l.StartMs + 5000), l.Text))], true)
+        : (_library.GetTranscript(path) is { } found ? [.. found.Lines.Select(l => new TimedLine(l.StartMs, l.EndMs, l.Text, l.Words))] : [], false);
 
-    private static IReadOnlyList<TimedLine> WordsBeside(string track)
+    /// <summary>曲と同じ名前の字幕（同じフォルダーになければ、作品のフォルダーの中のもの。PC の音声の画面と同じ）。</summary>
+    private IReadOnlyList<TimedLine> WordsBeside(string track)
     {
         try
         {
-            return Path.GetDirectoryName(track) is { } folder
-                && Directory.EnumerateFiles(folder).Where(f => TimedText.IsTimedText(f) && TimedText.BelongsTo(f, track)).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault() is { } file
+            return Path.GetDirectoryName(track) is { } folder && (Find(folder, SearchOption.TopDirectoryOnly)
+                    ?? (AlbumFolder(track) is { } album ? Find(album, SearchOption.AllDirectories) : null)) is { } file
                 && MediaShelf.Remote.Files.TextFile.Read(file) is { } read ? TimedText.Parse(read.Text, file) : [];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return [];
         }
+
+        string? Find(string folder, SearchOption depth) => Directory.EnumerateFiles(folder, "*", depth)
+            .Where(f => TimedText.IsTimedText(f) && TimedText.BelongsTo(f, track)).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault();
     }
 
     // ---- 音声の画面 ----
@@ -332,7 +343,7 @@ internal sealed class LibraryShelf : IShelf, IBookFiles, IDisposable
             return new([.. timed.Select(l => l.Text.ReplaceLineEndings(" "))], TimedText.BelongsTo(script, track) ? [.. timed.Select(l => (int?)l.StartMs)] : null,
                 TimedText.BelongsTo(script, track) ? null : "other_track");
         var lines = text.ReplaceLineEndings("\n").Split('\n');
-        var words = Spoken(track);
+        var (words, _) = Spoken(track);
         if (words.Count == 0)
             return new(lines, null, "no_words");
         var match = ScriptAlign.Match(lines, words);
